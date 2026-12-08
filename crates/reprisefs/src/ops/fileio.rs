@@ -101,79 +101,18 @@ pub fn create_temp_beside(
 
 /// `.{name}.{random}.{suffix}` beside `path`.
 fn temp_name(path: &Path, suffix: &str) -> PathBuf {
-    use std::hash::{BuildHasher, Hasher};
     let dir = match path.parent() {
         Some(d) if !d.as_os_str().is_empty() => d,
         _ => Path::new("."),
     };
     let name = path.file_name().unwrap_or_default().to_string_lossy();
+    dir.join(format!(".{name}.{:016x}.{suffix}", temp_tag()))
+}
+
+fn temp_tag() -> u64 {
+    use std::hash::{BuildHasher, Hasher};
     // RandomState keys are OS-random per thread and step on every call.
-    let tag = std::hash::RandomState::new().build_hasher().finish();
-    dir.join(format!(".{name}.{tag:016x}.{suffix}"))
-}
-
-/// The new file of a write-then-rename save of `path`: unnamed (`O_TMPFILE`) in its folder, so a
-/// process killed while it fills leaves nothing behind, and named by [`create_temp_beside`] where
-/// the file system has no unnamed files. Its name, if it has one.
-fn new_file_beside(
-    path: &Path,
-    mode: Option<std::fs::Permissions>,
-) -> io::Result<(std::fs::File, Option<PathBuf>)> {
-    use std::os::unix::fs::OpenOptionsExt;
-    let dir = match path.parent() {
-        Some(d) if !d.as_os_str().is_empty() => d,
-        _ => Path::new("."),
-    };
-    let unnamed = std::fs::OpenOptions::new()
-        .write(true)
-        .mode(if mode.is_some() { 0o600 } else { 0o666 })
-        .custom_flags(libc::O_TMPFILE)
-        .open(dir);
-    match unnamed {
-        Ok(f) => {
-            if let Some(m) = mode {
-                f.set_permissions(m)?;
-            }
-            Ok((f, None))
-        }
-        Err(e)
-            if matches!(
-                e.raw_os_error(),
-                Some(libc::EOPNOTSUPP | libc::EISDIR | libc::EINVAL)
-            ) =>
-        {
-            create_temp_beside(path, mode).map(|(f, tmp)| (f, Some(tmp)))
-        }
-        Err(e) => Err(e),
-    }
-}
-
-/// Gives unnamed file `f` a temp name beside `path`, for the rename over it.
-fn link_beside(f: &std::fs::File, path: &Path) -> io::Result<PathBuf> {
-    use std::os::unix::ffi::OsStrExt;
-    let from = std::ffi::CString::new(format!("/proc/self/fd/{}", f.as_raw_fd()))?;
-    for _ in 0..16 {
-        let tmp = temp_name(path, "tmp");
-        let to = std::ffi::CString::new(tmp.as_os_str().as_bytes())?;
-        // SAFETY: both paths are NUL-terminated.
-        let rc = unsafe {
-            libc::linkat(
-                libc::AT_FDCWD,
-                from.as_ptr(),
-                libc::AT_FDCWD,
-                to.as_ptr(),
-                libc::AT_SYMLINK_FOLLOW,
-            )
-        };
-        if rc == 0 {
-            return Ok(tmp);
-        }
-        let e = io::Error::last_os_error();
-        if e.kind() != io::ErrorKind::AlreadyExists {
-            return Err(e);
-        }
-    }
-    Err(io::ErrorKind::AlreadyExists.into())
+    std::hash::RandomState::new().build_hasher().finish()
 }
 
 /// [`create_temp_beside`] named `.{name}.{random}.{suffix}`.
@@ -362,9 +301,9 @@ pub fn is_read_only(path: &Path) -> bool {
 /// Write `bytes` over a file a user edits so a crash or full disk never leaves it truncated:
 /// a new file, unnamed until it is synced so a kill leaves none, then a rename and a directory
 /// sync. Keeps mode, xattrs and group. A symlink's target is replaced and a dangling one's
-/// created. A hard-linked file, another user's file and one whose group the process cannot give
-/// a new file are written in place ([`write_in_place`]), since a rename would cut the link or hand
-/// the file to this user or group.
+/// created, when [`Spot::of`] lets the save follow it. A hard-linked file, another user's file and
+/// one whose group the process cannot give a new file are written in place ([`write_in_place_at`]),
+/// since a rename would cut the link or hand the file to this user or group.
 pub fn write_document(path: &Path, bytes: &[u8]) -> io::Result<()> {
     use std::io::Write;
     write_document_with(path, |mut f| f.write_all(bytes))
@@ -375,106 +314,430 @@ pub fn write_document_with(
     path: &Path,
     fill: impl FnOnce(&std::fs::File) -> io::Result<()>,
 ) -> io::Result<()> {
-    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
-    let resolved;
-    let mut path = path;
-    let mut meta = std::fs::symlink_metadata(path).ok();
-    if meta.as_ref().is_some_and(|m| m.file_type().is_symlink())
-        && let Ok(real) = std::fs::canonicalize(path)
-    {
-        resolved = real;
-        path = &resolved;
-        meta = std::fs::symlink_metadata(path).ok();
-    }
-    if meta.as_ref().is_some_and(|m| m.file_type().is_symlink()) {
-        let f = std::fs::File::create(path)?;
+    use std::os::unix::fs::MetadataExt;
+    let spot = Spot::of(path)?;
+    let meta = spot.meta.as_ref();
+    if spot.linked && meta.is_none() {
+        #[cfg(test)]
+        if let Some(swap) = AFTER_STAT.get() {
+            swap(&spot.shown);
+        }
+        let f = spot.open(
+            libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_NOCTTY,
+            0o666,
+        )?;
         fill(&f)?;
         return f.sync_all();
     }
-    let file = meta.as_ref().is_some_and(|m| m.is_file());
+    let file = meta.is_some_and(|m| m.is_file());
     if file {
-        std::fs::OpenOptions::new()
-            .write(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_NOCTTY)
-            .open(path)?;
+        spot.open(
+            libc::O_WRONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_NOCTTY,
+            0,
+        )?;
     }
     #[cfg(test)]
     if let Some(swap) = AFTER_STAT.get() {
-        swap(path);
+        swap(&spot.shown);
     }
-    if meta
-        .as_ref()
-        .is_some_and(|m| m.is_file() && (m.nlink() > 1 || m.uid() != euid()))
-    {
-        return write_in_place(path, fill);
+    if meta.is_some_and(|m| m.is_file() && (m.nlink() > 1 || m.uid() != euid())) {
+        return write_in_place_at(&spot, fill);
     }
-    let (f, mut tmp) = match new_file_beside(path, meta.as_ref().map(|m| m.permissions())) {
+    let (f, mut tmp) = match spot.new_file(meta.map(|m| m.permissions())) {
         // A file the user may write in a folder they may not: no temp file can sit beside it.
         Err(e) if e.kind() == io::ErrorKind::PermissionDenied && file => {
-            return write_in_place(path, fill);
+            return write_in_place_at(&spot, fill);
         }
         made => made?,
     };
     // A group the process is not a member of cannot be given to the new file.
-    if let Some(m) = &meta
+    if let Some(m) = meta
         && f.metadata()?.gid() != m.gid()
         && std::os::unix::fs::fchown(&f, None, Some(m.gid())).is_err()
     {
         drop(f);
         if let Some(t) = &tmp {
-            let _ = std::fs::remove_file(t);
+            spot.unlink(t);
         }
-        return write_in_place(path, fill);
+        return write_in_place_at(&spot, fill);
     }
     let written = (|| {
         if meta.is_some() {
-            copy_xattrs(path, &f);
+            spot.copy_xattrs(&f);
         }
         fill(&f)?;
         f.sync_all()?;
         let named = match &tmp {
             Some(t) => t.clone(),
-            None => tmp.insert(link_beside(&f, path)?).clone(),
+            None => tmp.insert(spot.link(&f)?).clone(),
         };
-        std::fs::rename(&named, path)
+        spot.rename_over(&named)
     })();
     if written.is_err() {
         if let Some(t) = &tmp {
-            let _ = std::fs::remove_file(t);
+            spot.unlink(t);
         }
         return written;
     }
     // The directory sync makes the rename durable; a file system that refuses it does not fail the save.
-    if let Some(dir) = tmp.as_deref().and_then(Path::parent)
-        && let Ok(d) = std::fs::File::open(dir)
-    {
+    if let Ok(d) = open_at(Some(&spot.dir), c".", libc::O_RDONLY | libc::O_DIRECTORY, 0) {
         let _ = d.sync_all();
     }
     Ok(())
 }
 
-/// The most of a file [`write_in_place`] holds in memory as its backup; a larger one in a folder
-/// the user cannot write is refused (`FileTooLarge`).
+/// Where a document save lands: its folder, held open so every write goes there, and the name in
+/// it. Nothing after [`Spot::of`] resolves a path again.
+struct Spot {
+    /// `O_PATH`.
+    dir: std::fs::File,
+    name: std::ffi::CString,
+    /// The path the walk took, for logs and test hooks.
+    shown: PathBuf,
+    /// What is at `name`, never a link.
+    meta: Option<std::fs::Metadata>,
+    /// Whether a link at the end of the path led here.
+    linked: bool,
+}
+
+/// One name of a path [`Spot::of`] walks.
+enum Step {
+    Root,
+    Up,
+    Name(std::ffi::CString),
+}
+
+impl Step {
+    fn all(path: &Path) -> io::Result<Vec<Step>> {
+        use std::os::unix::ffi::OsStrExt;
+        use std::path::Component;
+        let mut steps = Vec::new();
+        for c in path.components() {
+            steps.push(match c {
+                Component::RootDir => Step::Root,
+                Component::ParentDir => Step::Up,
+                Component::Normal(n) => Step::Name(std::ffi::CString::new(n.as_bytes())?),
+                Component::CurDir | Component::Prefix(_) => continue,
+            });
+        }
+        Ok(steps)
+    }
+}
+
+impl Spot {
+    /// Walks `path` a name at a time with `O_NOFOLLOW`, following each link met, folders' too, only
+    /// when [`may_follow`] lets it (else `PermissionDenied`), and at most 40 of them.
+    fn of(path: &Path) -> io::Result<Spot> {
+        use std::os::unix::ffi::OsStrExt;
+        let mut dir = match path.has_root() {
+            true => open_at(None, c"/", libc::O_PATH | libc::O_DIRECTORY, 0)?,
+            false => open_at(None, c".", libc::O_PATH | libc::O_DIRECTORY, 0)?,
+        };
+        let mut shown = PathBuf::new();
+        let mut todo = std::collections::VecDeque::from(Step::all(path)?);
+        let (mut links, mut linked) = (0, false);
+        while let Some(step) = todo.pop_front() {
+            let last = todo.is_empty();
+            let name = match step {
+                Step::Root => {
+                    dir = open_at(None, c"/", libc::O_PATH | libc::O_DIRECTORY, 0)?;
+                    shown = PathBuf::from("/");
+                    continue;
+                }
+                Step::Up => {
+                    dir = open_at(Some(&dir), c"..", libc::O_PATH | libc::O_DIRECTORY, 0)?;
+                    shown.push("..");
+                    continue;
+                }
+                Step::Name(name) => name,
+            };
+            let here = shown.join(std::ffi::OsStr::from_bytes(name.as_bytes()));
+            if !last {
+                // O_DIRECTORY gives ENOTDIR for a link, and mounts an automounted folder.
+                match open_at(
+                    Some(&dir),
+                    &name,
+                    libc::O_PATH | libc::O_NOFOLLOW | libc::O_DIRECTORY,
+                    0,
+                ) {
+                    Ok(sub) => {
+                        (dir, shown) = (sub, here);
+                        continue;
+                    }
+                    Err(e) if e.raw_os_error() != Some(libc::ENOTDIR) => return Err(e),
+                    Err(_) => {}
+                }
+            }
+            let at = match open_at(Some(&dir), &name, libc::O_PATH | libc::O_NOFOLLOW, 0) {
+                Err(e) if last && e.kind() == io::ErrorKind::NotFound => {
+                    let meta = None;
+                    return Ok(Spot {
+                        dir,
+                        name,
+                        shown: here,
+                        meta,
+                        linked,
+                    });
+                }
+                opened => opened?,
+            };
+            let meta = at.metadata()?;
+            if !meta.file_type().is_symlink() {
+                if !last {
+                    return Err(io::Error::from_raw_os_error(libc::ENOTDIR));
+                }
+                let meta = Some(meta);
+                return Ok(Spot {
+                    dir,
+                    name,
+                    shown: here,
+                    meta,
+                    linked,
+                });
+            }
+            if !may_follow(&dir.metadata()?, &meta) {
+                return Err(io::Error::from_raw_os_error(libc::EACCES));
+            }
+            links += 1;
+            if links > 40 {
+                return Err(io::Error::from_raw_os_error(libc::ELOOP));
+            }
+            #[cfg(test)]
+            if let Some(swap) = AFTER_LINK.get() {
+                swap(&here);
+            }
+            let to = read_link(&at)?;
+            linked |= last;
+            for step in Step::all(Path::new(std::ffi::OsStr::from_bytes(&to)))?
+                .into_iter()
+                .rev()
+            {
+                todo.push_front(step);
+            }
+        }
+        Err(io::Error::from_raw_os_error(libc::EISDIR))
+    }
+
+    /// `name` opened with `flags`, never through a link at it when they hold `O_NOFOLLOW`.
+    fn open(&self, flags: libc::c_int, mode: libc::mode_t) -> io::Result<std::fs::File> {
+        open_at(Some(&self.dir), &self.name, flags, mode)
+    }
+
+    /// The new file of a write-then-rename save, unnamed (`O_TMPFILE`) so a process killed while it
+    /// fills leaves nothing behind, or named where the file system has no unnamed files. `mode`
+    /// is the replaced file's, set past the umask.
+    fn new_file(
+        &self,
+        mode: Option<std::fs::Permissions>,
+    ) -> io::Result<(std::fs::File, Option<std::ffi::CString>)> {
+        let first = if mode.is_some() { 0o600 } else { 0o666 };
+        match open_at(
+            Some(&self.dir),
+            c".",
+            libc::O_WRONLY | libc::O_TMPFILE,
+            first,
+        ) {
+            Ok(f) => {
+                if let Some(m) = mode {
+                    f.set_permissions(m)?;
+                }
+                Ok((f, None))
+            }
+            Err(e)
+                if matches!(
+                    e.raw_os_error(),
+                    Some(libc::EOPNOTSUPP | libc::EISDIR | libc::EINVAL)
+                ) =>
+            {
+                self.create_temp(mode).map(|(f, tmp)| (f, Some(tmp)))
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    /// `.{name}.{random}.tmp` made beside `name` with `O_EXCL`, retried under a fresh name on a clash.
+    fn create_temp(
+        &self,
+        mode: Option<std::fs::Permissions>,
+    ) -> io::Result<(std::fs::File, std::ffi::CString)> {
+        let flags = libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW;
+        let first = if mode.is_some() { 0o600 } else { 0o666 };
+        for _ in 0..16 {
+            let tmp = self.temp_name();
+            match open_at(Some(&self.dir), &tmp, flags, first) {
+                Ok(f) => {
+                    if let Some(m) = mode
+                        && let Err(e) = f.set_permissions(m)
+                    {
+                        self.unlink(&tmp);
+                        return Err(e);
+                    }
+                    return Ok((f, tmp));
+                }
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+                Err(e) => return Err(e),
+            }
+        }
+        Err(io::ErrorKind::AlreadyExists.into())
+    }
+
+    fn temp_name(&self) -> std::ffi::CString {
+        let mut b = vec![b'.'];
+        b.extend_from_slice(self.name.as_bytes());
+        b.extend_from_slice(format!(".{:016x}.tmp", temp_tag()).as_bytes());
+        std::ffi::CString::new(b).expect("a name and hex hold no NUL")
+    }
+
+    /// Gives unnamed file `f` a temp name beside `name`, for the rename over it.
+    fn link(&self, f: &std::fs::File) -> io::Result<std::ffi::CString> {
+        let from = std::ffi::CString::new(format!("/proc/self/fd/{}", f.as_raw_fd()))?;
+        for _ in 0..16 {
+            let tmp = self.temp_name();
+            // SAFETY: both names are NUL-terminated and `self.dir` is open.
+            let rc = unsafe {
+                libc::linkat(
+                    libc::AT_FDCWD,
+                    from.as_ptr(),
+                    self.dir.as_raw_fd(),
+                    tmp.as_ptr(),
+                    libc::AT_SYMLINK_FOLLOW,
+                )
+            };
+            if rc == 0 {
+                return Ok(tmp);
+            }
+            let e = io::Error::last_os_error();
+            if e.kind() != io::ErrorKind::AlreadyExists {
+                return Err(e);
+            }
+        }
+        Err(io::ErrorKind::AlreadyExists.into())
+    }
+
+    fn rename_over(&self, tmp: &std::ffi::CStr) -> io::Result<()> {
+        let dir = self.dir.as_raw_fd();
+        // SAFETY: both names are NUL-terminated and `dir` is open.
+        match unsafe { libc::renameat(dir, tmp.as_ptr(), dir, self.name.as_ptr()) } {
+            0 => Ok(()),
+            _ => Err(io::Error::last_os_error()),
+        }
+    }
+
+    fn unlink(&self, leaf: &std::ffi::CStr) {
+        // SAFETY: `leaf` is NUL-terminated and `self.dir` is open.
+        unsafe { libc::unlinkat(self.dir.as_raw_fd(), leaf.as_ptr(), 0) };
+    }
+
+    /// [`copy_xattrs`] from the regular file at `name` onto `to`, which sits in the same folder.
+    fn copy_xattrs(&self, to: &std::fs::File) {
+        let Ok(held) = self.open(libc::O_PATH | libc::O_NOFOLLOW, 0) else {
+            return;
+        };
+        if held.metadata().is_ok_and(|m| m.is_file())
+            && let Ok(src) = std::ffi::CString::new(format!("/proc/self/fd/{}", held.as_raw_fd()))
+        {
+            copy_xattrs_from(&src, true, to, None);
+        }
+    }
+}
+
+/// `openat` with `O_CLOEXEC`, in `dir` or the working folder.
+fn open_at(
+    dir: Option<&std::fs::File>,
+    name: &std::ffi::CStr,
+    flags: libc::c_int,
+    mode: libc::mode_t,
+) -> io::Result<std::fs::File> {
+    use std::os::fd::FromRawFd;
+    let dir = dir.map_or(libc::AT_FDCWD, |d| d.as_raw_fd());
+    // SAFETY: `name` is NUL-terminated and `dir` is open or AT_FDCWD.
+    let fd = unsafe {
+        libc::openat(
+            dir,
+            name.as_ptr(),
+            flags | libc::O_CLOEXEC,
+            mode as libc::c_uint,
+        )
+    };
+    if fd < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: `fd` was just opened and nothing else owns it.
+    Ok(std::fs::File::from(unsafe { OwnedFd::from_raw_fd(fd) }))
+}
+
+/// The target of the link held `O_PATH` in `link`.
+fn read_link(link: &std::fs::File) -> io::Result<Vec<u8>> {
+    let mut to = vec![0u8; libc::PATH_MAX as usize];
+    // SAFETY: an empty name is the `O_PATH` descriptor's own link (Linux 2.6.39), and `to` holds
+    // `to.len()` bytes.
+    let n = unsafe {
+        libc::readlinkat(
+            link.as_raw_fd(),
+            c"".as_ptr(),
+            to.as_mut_ptr().cast(),
+            to.len(),
+        )
+    };
+    if n < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    to.truncate(n as usize);
+    Ok(to)
+}
+
+/// The kernel's `fs.protected_symlinks` rule in any folder others may write (sticky, or writable
+/// by group or anyone): the link must be the saver's, its folder owner's or root's.
+fn may_follow(folder: &std::fs::Metadata, link: &std::fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let shared = folder.mode() & (libc::S_ISVTX | libc::S_IWGRP | libc::S_IWOTH) != 0;
+    let owner = link_uid(link);
+    !shared || owner == 0 || owner == euid() || owner == folder_uid(folder)
+}
+
+fn folder_uid(folder: &std::fs::Metadata) -> u32 {
+    #[cfg(test)]
+    if let Some(uid) = FOLDER_UID.get() {
+        return uid;
+    }
+    std::os::unix::fs::MetadataExt::uid(folder)
+}
+
+fn link_uid(link: &std::fs::Metadata) -> u32 {
+    #[cfg(test)]
+    if let Some(uid) = LINK_UID.get() {
+        return uid;
+    }
+    std::os::unix::fs::MetadataExt::uid(link)
+}
+
+/// The most of a file [`write_in_place_at`] holds in memory as its backup; a larger one in a
+/// folder the user cannot write is refused (`FileTooLarge`).
 const HELD_BACKUP_MAX: u64 = 256 << 20;
 
-/// Rewrites the regular file at `path` in its own inode. A synced copy of the old bytes, 0600,
-/// waits beside it until the new ones are synced, and a failed write puts them back; in a folder
-/// the user cannot write the copy is held in memory, up to [`HELD_BACKUP_MAX`]. Both files are
-/// opened once and used only through their descriptors: a link or FIFO at `path` is refused
-/// without blocking, and no `O_CREAT` open of `path` is made, which a sticky folder refuses for
-/// another user's file.
+/// [`write_in_place_at`] of the file at `path`.
+#[cfg(test)]
 pub(crate) fn write_in_place(
     path: &Path,
     fill: impl FnOnce(&std::fs::File) -> io::Result<()>,
 ) -> io::Result<()> {
+    write_in_place_at(&Spot::of(path)?, fill)
+}
+
+/// Rewrites the regular file at `spot` in its own inode. A synced copy of the old bytes, 0600,
+/// waits beside it until the new ones are synced, and a failed write puts them back; in a folder
+/// the user cannot write the copy is held in memory, up to [`HELD_BACKUP_MAX`]. Both files are
+/// opened once and used only through their descriptors: a link or FIFO there is refused without
+/// blocking, and no `O_CREAT` open of it is made, which a sticky folder refuses for another
+/// user's file.
+fn write_in_place_at(
+    spot: &Spot,
+    fill: impl FnOnce(&std::fs::File) -> io::Result<()>,
+) -> io::Result<()> {
     use std::io::Seek;
-    use std::os::unix::fs::OpenOptionsExt;
-    let held = std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_PATH | libc::O_NOFOLLOW)
-        .open(path)?;
+    let held = spot.open(libc::O_PATH | libc::O_NOFOLLOW, 0)?;
     let f = reopen_held_as(held.into(), true)?;
-    let backup = match backup_beside(path, &f) {
+    let backup = match backup_beside(spot, &f) {
         Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
             (&f).rewind()?;
             Backup::Held(read_opened(&f, HELD_BACKUP_MAX)?)
@@ -489,48 +752,48 @@ pub(crate) fn write_in_place(
     })();
     if let Err(e) = written {
         match restore(&f, &backup) {
-            Ok(()) => backup.discard(),
+            Ok(()) => backup.discard(spot),
             Err(r) => match &backup {
                 Backup::Beside(_, at) => log::error!(
                     "restore {} from {}: {r}; the old text stays there",
-                    path.display(),
-                    at.display()
+                    spot.shown.display(),
+                    at.to_string_lossy()
                 ),
-                Backup::Held(_) => log::error!("restore {}: {r}", path.display()),
+                Backup::Held(_) => log::error!("restore {}: {r}", spot.shown.display()),
             },
         }
         return Err(e);
     }
-    backup.discard();
+    backup.discard(spot);
     Ok(())
 }
 
-/// The old bytes [`write_in_place`] puts back after a failed write: a copy beside the file, read
-/// back only through its descriptor, or held in memory.
+/// The old bytes [`write_in_place_at`] puts back after a failed write: a copy beside the file,
+/// read back only through its descriptor, or held in memory.
 enum Backup {
-    Beside(std::fs::File, PathBuf),
+    Beside(std::fs::File, std::ffi::CString),
     Held(Vec<u8>),
 }
 
 impl Backup {
-    fn discard(&self) {
+    fn discard(&self, spot: &Spot) {
         if let Backup::Beside(_, at) = self {
-            let _ = std::fs::remove_file(at);
+            spot.unlink(at);
         }
     }
 }
 
-/// A synced 0600 copy of `old`, the file at `path`, beside it, open to read.
-fn backup_beside(path: &Path, mut old: &std::fs::File) -> io::Result<Backup> {
+/// A synced 0600 copy of `old`, the file at `spot`, beside it, open to read.
+fn backup_beside(spot: &Spot, mut old: &std::fs::File) -> io::Result<Backup> {
     use std::os::unix::fs::PermissionsExt;
-    let (mut copy, at) = create_temp_beside(path, Some(std::fs::Permissions::from_mode(0o600)))?;
+    let (mut copy, at) = spot.create_temp(Some(std::fs::Permissions::from_mode(0o600)))?;
     let copied = std::io::copy(&mut old, &mut copy)
         .and_then(|_| copy.sync_all())
         .and_then(|()| std::fs::File::open(format!("/proc/self/fd/{}", copy.as_raw_fd())));
     match copied {
         Ok(back) => Ok(Backup::Beside(back, at)),
         Err(e) => {
-            let _ = std::fs::remove_file(&at);
+            spot.unlink(&at);
             Err(e)
         }
     }
@@ -594,6 +857,12 @@ thread_local! {
     pub(crate) static EUID: std::cell::Cell<Option<u32>> = const { std::cell::Cell::new(None) };
     /// Tests: what [`write_document_with`] runs on the path once it has looked at the file.
     pub(crate) static AFTER_STAT: std::cell::Cell<Option<fn(&Path)>> = const { std::cell::Cell::new(None) };
+    /// Tests: the uid [`Spot::of`] takes every link's folder to belong to.
+    pub(crate) static FOLDER_UID: std::cell::Cell<Option<u32>> = const { std::cell::Cell::new(None) };
+    /// Tests: the uid [`Spot::of`] takes every link to belong to.
+    pub(crate) static LINK_UID: std::cell::Cell<Option<u32>> = const { std::cell::Cell::new(None) };
+    /// Tests: what [`Spot::of`] runs on a link once it has let it be followed.
+    pub(crate) static AFTER_LINK: std::cell::Cell<Option<fn(&Path)>> = const { std::cell::Cell::new(None) };
 }
 
 /// The uid that owns a file this process creates.
@@ -745,14 +1014,27 @@ pub(super) fn copy_xattrs_as(
     if from_drive {
         return;
     }
-    use std::os::fd::AsRawFd;
     use std::os::unix::ffi::OsStrExt;
     let Ok(src) = std::ffi::CString::new(from.as_os_str().as_bytes()) else {
         return;
     };
+    copy_xattrs_from(&src, false, to, from_file);
+}
+
+/// [`copy_xattrs_as`] from the file at `src`, through a link at it when `follow`.
+fn copy_xattrs_from(
+    src: &std::ffi::CStr,
+    follow: bool,
+    to: &std::fs::File,
+    from_file: Option<&std::fs::File>,
+) {
+    use std::os::fd::AsRawFd;
+    let (list, get) = match follow {
+        true => (libc::listxattr as ListXattr, libc::getxattr as GetXattr),
+        false => (libc::llistxattr as ListXattr, libc::lgetxattr as GetXattr),
+    };
     // SAFETY: `src` is NUL-terminated and `buf` is writable for `len`.
-    let Some(names) = read_sized(|buf, len| unsafe { libc::llistxattr(src.as_ptr(), buf, len) })
-    else {
+    let Some(names) = read_sized(|buf, len| unsafe { list(src.as_ptr(), buf, len) }) else {
         return;
     };
     for name in names.split(|&b| b == 0).filter(|n| !n.is_empty()) {
@@ -770,9 +1052,8 @@ pub(super) fn copy_xattrs_as(
         }
         // SAFETY: `src` and `name` are NUL-terminated and `buf` is writable
         // for `len`.
-        let value = read_sized(|buf, len| unsafe {
-            libc::lgetxattr(src.as_ptr(), name.as_ptr(), buf.cast(), len)
-        });
+        let value =
+            read_sized(|buf, len| unsafe { get(src.as_ptr(), name.as_ptr(), buf.cast(), len) });
         let Some(value) = value else { continue };
         // SAFETY: the fd is open, `name` is NUL-terminated and `value`
         // is readable for its length.
@@ -791,6 +1072,14 @@ pub(super) fn copy_xattrs_as(
 /// Run a `*xattr` read that fills `buf` up to `len` and returns the byte
 /// count: once with no buffer for the size, then into a buffer that size,
 /// again if the value grew in between (`ERANGE`). `None` on any other error.
+type ListXattr = unsafe extern "C" fn(*const libc::c_char, *mut libc::c_char, usize) -> isize;
+type GetXattr = unsafe extern "C" fn(
+    *const libc::c_char,
+    *const libc::c_char,
+    *mut libc::c_void,
+    usize,
+) -> isize;
+
 fn read_sized(mut read: impl FnMut(*mut libc::c_char, usize) -> isize) -> Option<Vec<u8>> {
     for _ in 0..4 {
         let size = usize::try_from(read(std::ptr::null_mut(), 0)).ok()?;

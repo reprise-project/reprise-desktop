@@ -379,10 +379,10 @@ fn write(to: &Path, bytes: &[u8]) -> Result<(), String> {
 }
 
 /// Why writing `to` failed, worded for the file `to` links to when it is a link, else for `to`
-/// in the folder as picked.
+/// in the folder as picked. A link the save refused to follow is worded by its own folder.
 pub(crate) fn write_failed(to: &Path, e: &std::io::Error) -> String {
-    let target = std::fs::symlink_metadata(to)
-        .is_ok_and(|m| m.file_type().is_symlink())
+    let link = std::fs::symlink_metadata(to).is_ok_and(|m| m.file_type().is_symlink());
+    let target = (link && e.kind() != std::io::ErrorKind::PermissionDenied)
         .then(|| std::fs::canonicalize(to).ok())
         .flatten()
         .unwrap_or_else(|| to.to_path_buf());

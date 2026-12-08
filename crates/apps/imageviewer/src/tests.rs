@@ -2258,6 +2258,15 @@ mod saving {
             format!("{} is on a read-only drive.", real.display()),
             "a linked file is named where it leads"
         );
+        let other = dir.path().join("other");
+        std::fs::create_dir(&other).unwrap();
+        std::os::unix::fs::symlink(real.join("b.png"), other.join("planted.png")).unwrap();
+        let denied = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+        assert_eq!(
+            crate::save::write_failed(&other.join("planted.png"), &denied),
+            format!("you do not have permission to save in {}.", other.display()),
+            "a refused link is named by its own folder"
+        );
     }
 
     #[test]

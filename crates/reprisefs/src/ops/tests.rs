@@ -4031,6 +4031,236 @@ fn write_document_replaces_a_file_of_the_saving_uid() {
     );
 }
 
+/// The uids [`links_folder`] has the save run as, own every folder and own every link.
+const SAVER: u32 = 5001;
+const OWNER: u32 = 5002;
+const OTHER: u32 = 5003;
+
+/// A tempdir holding `secret` and a folder `shared` of `mode`. Saves run as [`SAVER`], every
+/// folder is [`OWNER`]'s and every link [`OTHER`]'s.
+fn links_folder(mode: u32) -> (tempfile::TempDir, PathBuf, PathBuf) {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let shared = tmp.path().join("shared");
+    fs::create_dir(&shared).expect("mkdir");
+    fs::set_permissions(&shared, fs::Permissions::from_mode(mode)).expect("chmod");
+    let secret = tmp.path().join("secret");
+    fs::write(&secret, "secret").expect("write");
+    super::fileio::EUID.set(Some(SAVER));
+    super::fileio::FOLDER_UID.set(Some(OWNER));
+    super::fileio::LINK_UID.set(Some(OTHER));
+    (tmp, shared, secret)
+}
+
+fn unseam() {
+    super::fileio::EUID.set(None);
+    super::fileio::FOLDER_UID.set(None);
+    super::fileio::LINK_UID.set(None);
+    super::fileio::AFTER_LINK.set(None);
+    super::fileio::AFTER_STAT.set(None);
+}
+
+#[test]
+fn a_save_refuses_another_users_link_in_a_folder_others_may_write() {
+    for mode in [0o1777, 0o775, 0o757] {
+        let (_tmp, shared, secret) = links_folder(mode);
+        let link = shared.join("notes.txt");
+        std::os::unix::fs::symlink(&secret, &link).expect("symlink");
+        let e = write_document(&link, b"new").expect_err("refused");
+        unseam();
+        assert_eq!(
+            e.kind(),
+            std::io::ErrorKind::PermissionDenied,
+            "mode {mode:o}"
+        );
+        assert_eq!(fs::read_to_string(&secret).expect("read"), "secret");
+    }
+}
+
+#[test]
+fn a_save_follows_the_savers_the_folder_owners_and_roots_link_in_a_shared_folder() {
+    for owner in [SAVER, OWNER, 0] {
+        let (_tmp, shared, secret) = links_folder(0o1777);
+        let link = shared.join("notes.txt");
+        std::os::unix::fs::symlink(&secret, &link).expect("symlink");
+        super::fileio::LINK_UID.set(Some(owner));
+        let saved = write_document(&link, b"new");
+        unseam();
+        saved.unwrap_or_else(|e| panic!("a link of uid {owner}: {e}"));
+        assert_eq!(fs::read_to_string(&secret).expect("read"), "new");
+        assert!(fs::symlink_metadata(&link).expect("lstat").is_symlink());
+    }
+}
+
+/// The first link sits in a folder only its owner writes, so it is followed whoever owns it; the
+/// second is another user's in a shared folder.
+#[test]
+fn a_save_refuses_a_chain_whose_later_link_is_another_users_in_a_shared_folder() {
+    use std::os::unix::fs::PermissionsExt;
+    let (tmp, shared, secret) = links_folder(0o1777);
+    let mine = tmp.path().join("mine");
+    fs::create_dir(&mine).expect("mkdir");
+    fs::set_permissions(&mine, fs::Permissions::from_mode(0o755)).expect("chmod");
+    std::os::unix::fs::symlink(&secret, shared.join("planted")).expect("symlink");
+    let link = mine.join("notes.txt");
+    std::os::unix::fs::symlink("../shared/planted", &link).expect("symlink");
+    let e = write_document(&link, b"new").expect_err("refused");
+    unseam();
+    assert_eq!(e.kind(), std::io::ErrorKind::PermissionDenied);
+    assert_eq!(fs::read_to_string(&secret).expect("read"), "secret");
+}
+
+/// `shared/proj`, a folder holding the document, is swapped for another user's link to `home`
+/// while the document is open.
+#[test]
+fn a_save_refuses_a_folder_another_user_swapped_for_a_link() {
+    for mode in [0o1777, 0o775] {
+        let (tmp, shared, _) = links_folder(mode);
+        let home = tmp.path().join("home");
+        fs::create_dir(&home).expect("mkdir");
+        fs::create_dir(shared.join("proj")).expect("mkdir");
+        fs::write(shared.join("proj/notes.txt"), "old").expect("write");
+        fs::rename(shared.join("proj"), shared.join("proj.old")).expect("rename");
+        std::os::unix::fs::symlink(&home, shared.join("proj")).expect("symlink");
+        let e = write_document(&shared.join("proj/notes.txt"), b"new").expect_err("refused");
+        unseam();
+        assert_eq!(
+            e.kind(),
+            std::io::ErrorKind::PermissionDenied,
+            "mode {mode:o}"
+        );
+        assert_eq!(
+            fs::read_dir(&home).expect("list").count(),
+            0,
+            "mode {mode:o}"
+        );
+    }
+}
+
+/// The user's own link leads into `shared/proj`, which is another user's link to `home`.
+#[test]
+fn a_save_refuses_another_users_folder_link_on_a_later_hop() {
+    use std::os::unix::fs::PermissionsExt;
+    let (tmp, shared, _) = links_folder(0o1777);
+    let home = tmp.path().join("home");
+    fs::create_dir(&home).expect("mkdir");
+    std::os::unix::fs::symlink(&home, shared.join("proj")).expect("symlink");
+    let mine = tmp.path().join("mine");
+    fs::create_dir(&mine).expect("mkdir");
+    fs::set_permissions(&mine, fs::Permissions::from_mode(0o755)).expect("chmod");
+    let link = mine.join("notes.txt");
+    std::os::unix::fs::symlink("../shared/proj/notes.txt", &link).expect("symlink");
+    let e = write_document(&link, b"new").expect_err("refused");
+    unseam();
+    assert_eq!(e.kind(), std::io::ErrorKind::PermissionDenied);
+    assert_eq!(fs::read_dir(&home).expect("list").count(), 0);
+}
+
+/// Once the path is checked, `shared/proj` is swapped for a link to `home`: the save still lands
+/// in the folder it checked, by a rename and in place.
+#[test]
+fn a_save_lands_in_the_folder_it_checked_though_the_folder_is_swapped_after() {
+    use std::os::unix::fs::MetadataExt;
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let me = fs::metadata(tmp.path()).expect("stat").uid();
+    for saver in [me, SAVER] {
+        let (tmp, shared, _) = links_folder(0o775);
+        let home = tmp.path().join("home");
+        fs::create_dir(&home).expect("mkdir");
+        fs::create_dir(shared.join("proj")).expect("mkdir");
+        fs::write(shared.join("proj/notes.txt"), "old").expect("write");
+        super::fileio::EUID.set(Some(saver));
+        super::fileio::AFTER_STAT.set(Some(|p| {
+            let proj = p.parent().expect("proj");
+            let shared = proj.parent().expect("shared");
+            fs::rename(proj, shared.join("proj.old")).expect("rename");
+            let home = shared.parent().expect("tmp").join("home");
+            std::os::unix::fs::symlink(home, proj).expect("symlink");
+        }));
+        let saved = write_document(&shared.join("proj/notes.txt"), b"new");
+        unseam();
+        saved.expect("save");
+        assert_eq!(
+            fs::read_to_string(shared.join("proj.old/notes.txt")).expect("read"),
+            "new",
+            "uid {saver}"
+        );
+        assert_eq!(fs::read_dir(&home).expect("list").count(), 0, "uid {saver}");
+    }
+}
+
+#[test]
+fn a_save_follows_forty_links_and_refuses_a_forty_first() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let dir = tmp.path();
+    for n in 0..41 {
+        std::os::unix::fs::symlink(format!("l{}", n + 1), dir.join(format!("l{n}")))
+            .expect("symlink");
+    }
+    write_document(&dir.join("l1"), b"new").expect("forty links");
+    assert_eq!(fs::read_to_string(dir.join("l41")).expect("read"), "new");
+    let e = write_document(&dir.join("l0"), b"new").expect_err("forty-one links");
+    assert_eq!(e.raw_os_error(), Some(libc::ELOOP));
+}
+
+#[test]
+fn a_save_through_another_users_dangling_link_in_a_shared_folder_creates_nothing() {
+    let (tmp, shared, _) = links_folder(0o1777);
+    let target = tmp.path().join("autostart.desktop");
+    std::os::unix::fs::symlink(&target, shared.join("notes.txt")).expect("symlink");
+    let e = write_document(&shared.join("notes.txt"), b"new").expect_err("refused");
+    unseam();
+    assert_eq!(e.kind(), std::io::ErrorKind::PermissionDenied);
+    assert!(fs::symlink_metadata(&target).is_err(), "no file made");
+}
+
+#[test]
+fn a_save_through_a_dangling_link_creates_its_target_but_not_through_a_link_made_there() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let secret = tmp.path().join("secret");
+    fs::write(&secret, "secret").expect("write");
+    let (made, raced) = (tmp.path().join("made"), tmp.path().join("raced"));
+    std::os::unix::fs::symlink("made.txt", &made).expect("symlink");
+    std::os::unix::fs::symlink("raced.txt", &raced).expect("symlink");
+    write_document(&made, b"new").expect("save");
+    assert_eq!(
+        fs::read_to_string(tmp.path().join("made.txt")).expect("read"),
+        "new"
+    );
+    assert!(fs::symlink_metadata(&made).expect("lstat").is_symlink());
+
+    super::fileio::AFTER_STAT.set(Some(|p| {
+        let secret = p.parent().expect("folder").join("secret");
+        std::os::unix::fs::symlink(secret, p).expect("symlink");
+    }));
+    let e = write_document(&raced, b"new").expect_err("refused");
+    unseam();
+    assert_eq!(e.kind(), std::io::ErrorKind::AlreadyExists);
+    assert_eq!(fs::read_to_string(&secret).expect("read"), "secret");
+}
+
+#[test]
+fn a_save_follows_the_link_it_checked_not_one_renamed_over_it() {
+    let (tmp, shared, secret) = links_folder(0o775);
+    let own = tmp.path().join("own.txt");
+    fs::write(&own, "old").expect("write");
+    let link = shared.join("notes.txt");
+    std::os::unix::fs::symlink(&own, &link).expect("symlink");
+    super::fileio::LINK_UID.set(Some(SAVER));
+    super::fileio::AFTER_LINK.set(Some(|p| {
+        let folder = p.parent().expect("folder");
+        let other = folder.join("other");
+        let secret = folder.parent().expect("up").join("secret");
+        std::os::unix::fs::symlink(secret, &other).expect("symlink");
+        fs::rename(&other, p).expect("rename over");
+    }));
+    let saved = write_document(&link, b"new");
+    unseam();
+    saved.expect("save");
+    assert_eq!(fs::read_to_string(&own).expect("read"), "new");
+    assert_eq!(fs::read_to_string(&secret).expect("read"), "secret");
+}
+
 #[test]
 fn a_hard_linked_file_keeps_its_bytes_and_inode_when_the_write_fails_midway() {
     use std::os::unix::fs::MetadataExt;
