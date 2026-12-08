@@ -829,13 +829,25 @@ impl Harness {
         c: &mut TestClient,
         app_id: &str,
         parent: Toplevel,
+        size: (i32, i32),
+    ) -> Toplevel {
+        self.map_modal_of(c, app_id, Some(parent), size)
+    }
+
+    /// [`Harness::map_modal`] with no parent when `parent` is None, as a background service's
+    /// password box is.
+    pub fn map_modal_of(
+        &mut self,
+        c: &mut TestClient,
+        app_id: &str,
+        parent: Option<Toplevel>,
         (w, h): (i32, i32),
     ) -> Toplevel {
         use wayland_protocols::xdg::dialog::v1::client::xdg_wm_dialog_v1::XdgWmDialogV1;
         self.map_toplevel_after(c, app_id, w, h, |hs, c, t| {
-            let owner = c.side.shells[parent.shell].toplevel.clone();
+            let owner = parent.map(|p| c.side.shells[p.shell].toplevel.clone());
             let toplevel = c.side.shells[t.shell].toplevel.clone();
-            toplevel.set_parent(Some(&owner));
+            toplevel.set_parent(owner.as_ref());
             let wm: XdgWmDialogV1 = c.bind("xdg_wm_dialog_v1", 1);
             wm.get_xdg_dialog(&toplevel, &c.qh(), ()).set_modal();
             hs.roundtrip(c);

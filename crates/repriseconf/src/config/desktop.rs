@@ -398,6 +398,45 @@ impl Default for ClipboardConfig {
     }
 }
 
+/// `[focus] prompts`' default: the KDE wallet's and the KDE file transfers' password services.
+pub const DEFAULT_PROMPTS: &[&str] = &["ksecretd", "kiod6"];
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FocusConfig {
+    /// Programs whose modal dialogs take the keyboard right after the user's input
+    /// ([`prompt_matches`]).
+    pub prompts: Vec<String>,
+}
+
+impl Default for FocusConfig {
+    fn default() -> Self {
+        FocusConfig {
+            prompts: DEFAULT_PROMPTS.iter().map(|s| s.to_string()).collect(),
+        }
+    }
+}
+
+/// Whether `[focus] prompts` entry `entry` names the program file `exe` (a `/proc/PID/exe`
+/// target). An absolute path names that file. A bare name names a file of that name a package
+/// installed: under `/usr`, outside `/usr/local`. This keeps a copy in the user's home from
+/// matching by accident; docs/security.md "Focus" says what it cannot stop.
+pub fn prompt_matches(entry: &str, exe: &[u8]) -> bool {
+    // The kernel appends " (deleted)" once an upgrade replaces the file.
+    let exe = exe.strip_suffix(b" (deleted)").unwrap_or(exe);
+    if entry.starts_with('/') {
+        return exe == entry.as_bytes();
+    }
+    if entry.is_empty() || entry.contains('/') {
+        return false;
+    }
+    let dir = exe
+        .strip_suffix(entry.as_bytes())
+        .and_then(|d| d.strip_suffix(b"/"));
+    dir.is_some_and(|d| {
+        d.starts_with(b"/usr/") && d != b"/usr/local" && !d.starts_with(b"/usr/local/")
+    })
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NotificationsConfig {
     pub sound: bool,

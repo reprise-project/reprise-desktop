@@ -156,12 +156,17 @@ pub struct Turns {
     /// Where the last press or key went: a client, or None for Reprise.
     last: Option<Option<ClientId>>,
     count: u64,
+    /// When the last press or key went to a client.
+    client_input: Option<Instant>,
 }
 
 impl Turns {
     /// The user's press or key goes to `client`, or to Reprise for None. A press counts before
     /// Reprise acts on it, so what is minted on it counts from it.
     pub fn input_to(&mut self, client: Option<&Client>) {
+        if client.is_some() {
+            self.client_input = Some(Instant::now());
+        }
         let portal = || client.is_some_and(crate::sandbox::is_portal_client);
         self.moved_to(client.map(|c| c.id()), portal);
     }
@@ -176,6 +181,18 @@ impl Turns {
 
     pub fn count(&self) -> u64 {
         self.count
+    }
+
+    /// Moves the last press or key into a client `by` into the past.
+    #[cfg(test)]
+    pub fn age_client_input(&mut self, by: Duration) {
+        self.client_input = self.client_input.map(|at| at - by);
+    }
+
+    /// Whether the user pressed or typed into a client within `within` before `now`.
+    pub fn client_input_within(&self, within: Duration, now: Instant) -> bool {
+        self.client_input
+            .is_some_and(|at| now.saturating_duration_since(at) < within)
     }
 }
 

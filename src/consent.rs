@@ -29,7 +29,7 @@ impl State {
     /// at map.
     pub fn prompt_window(&self, w: WindowId) -> bool {
         self.win(w).is_some_and(|x| x.consent || x.prompt)
-            || (self.keyring_grant.arm.as_ref()).is_some_and(|(a, _)| *a == w)
+            || self.keyring_grant.arm_ref(w).is_some()
     }
 
     /// Whether the press or key routed to `route` (the client with the keyboard when
@@ -157,8 +157,7 @@ impl State {
         let consent = |w| self.win(w).is_some_and(|x| x.consent);
         let keyring_shut = |w| {
             self.focused == Some(w)
-                && (self.keyring_grant.arm.as_ref())
-                    .is_some_and(|(a, arm)| *a == w && !arm.press(Instant::now()))
+                && (self.keyring_grant.arm_ref(w)).is_some_and(|arm| !arm.press(Instant::now()))
         };
         match self.scene_hit(pos) {
             Hit::Surface {
@@ -200,8 +199,8 @@ impl State {
     /// keyboard, while its arm is shut.
     pub fn keyring_refuses_drop(&self, surface: &WlSurface) -> bool {
         let w = self.window_for_surface(&crate::constraint::root_of(surface));
-        (self.keyring_grant.arm.as_ref())
-            .is_some_and(|(a, arm)| Some(*a) == w && !arm.is_open(Instant::now()))
+        w.and_then(|w| self.keyring_grant.arm_ref(w))
+            .is_some_and(|arm| !arm.is_open(Instant::now()))
     }
 
     /// [`State::consent_refuses_press`] for a button, finger or tablet tip going down at `pos`.
@@ -1244,7 +1243,7 @@ pub(crate) mod tests {
         let mut gcr = h.connect_as(crate::mapfocus::TEST_PROMPTER_PID);
         let prompt = h.map_toplevel(&mut gcr, "gcr-prompter", 300, 200);
         assert_eq!(h.state.focused, Some(prompt.id));
-        assert!(h.state.keyring_grant.arm.is_none());
+        assert!(h.state.keyring_grant.arm_ref(prompt.id).is_none());
         tap(&mut h, InputSource::Physical, KEY_A);
         h.roundtrip(&mut gcr);
         assert_eq!(gcr.side.keys, [(KEY_A, true), (KEY_A, false)]);

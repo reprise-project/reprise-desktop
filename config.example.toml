@@ -748,6 +748,19 @@ suspend_after = 0            # run [power] standby
 #                            # screen when it can't be seen) or "screen"; [sounds] bell
 #                            # says whether it sounds too
 
+# [focus]                    # which other programs' windows may take the keyboard as they open
+# prompts = ["ksecretd", "kiod6"]  # programs whose modal dialog takes the keyboard when it opens
+#                            # within 10 s of your key or click in a program's window, while
+#                            # a window has the keyboard: password boxes background services
+#                            # draw (the KDE wallet's unlock box, KDE file transfers' logins).
+#                            # A name matches a program file of that name a package installed
+#                            # under /usr (outside /usr/local); an absolute path matches that
+#                            # file. Sandboxed apps' and X11 windows never count. Any program
+#                            # can ask a listed one for a box, and kiod6 hands what is typed
+#                            # back to the program that asked. Not a security boundary: an
+#                            # unsandboxed program of yours can still pass as a listed one.
+#                            # Settings > Privacy > Password Prompts... See docs/security.md#focus
+
 # [windows]
 # remember = true            # an app's next window opens where its last one closed (size, place,
 #                            # screen, maximized); its further windows cascade from it. Each set
