@@ -215,7 +215,8 @@ impl Popup {
             Popup::StartPanel => state.start_panel_pointer(None),
             Popup::Switcher => state.switcher_hover(None),
             Popup::Overview => state.overview_hover(None),
-            Popup::NotifyCenter | Popup::Launcher | Popup::ClipView | Popup::EmojiView => {}
+            Popup::NotifyCenter => crate::notifycenter::hover(state, None),
+            Popup::Launcher | Popup::ClipView | Popup::EmojiView => {}
         }
     }
 }

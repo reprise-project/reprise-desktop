@@ -615,6 +615,7 @@ impl State {
             Hit::TrayFlyout { cell } => crate::trayflyout::hover(self, cell),
             Hit::Calendar { hit } => crate::calendarview::hover(self, Some(hit)),
             Hit::Displays { hit } => crate::displaysview::hover(self, Some(hit)),
+            Hit::NotifyCenter => crate::notifycenter::hover(self, Some((pos.x, pos.y))),
             _ => {}
         }
         crate::notifyview::hover(self, pos.x, pos.y, matches!(hit, Hit::Notification));
