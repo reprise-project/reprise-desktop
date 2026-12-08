@@ -41,6 +41,7 @@ impl Explorer {
             || self.marquee_from.is_some()
             || self.drag.is_some()
             || self.dragging.is_some()
+            || self.navrow.splitting.is_some()
             || self.resizing.is_some()
             || self.sv.moving.is_some()
             || self.sv.header.holding()
@@ -70,9 +71,10 @@ impl Explorer {
     }
 
     /// The release's end of every hold but an item drag's, each where the pointer left it; the
-    /// Explorer bar's splitter and a column resize keep their widths.
+    /// Explorer bar's splitter, the search field's splitter and a column resize keep their widths.
     fn let_go(&mut self) {
         self.pane_release();
+        self.navrow.splitting = None;
         self.tree.bars.release_bar();
         self.sv.bars.release_bar();
         self.sv.header.release();
@@ -123,6 +125,7 @@ impl Explorer {
                 BTN_LEFT => {
                     // The scrollbar part or column title under the press stays held until the
                     // release; every look draws a held title, only a styled one a lit bar part.
+                    self.nav_press_elsewhere(x, y, ctx);
                     let (tree, view) = self.bars_at(x, y, ctx);
                     let column = self.header_at(x, y, ctx);
                     let bars = self.tree.bars.press_bar(tree) | self.sv.bars.press_bar(view);
@@ -318,7 +321,7 @@ impl Explorer {
             return Reply::resize();
         }
 
-        if let Some(reply) = self.nav_row_press(x, y, ctx) {
+        if let Some(reply) = self.nav_row_press(x, y, time, ctx) {
             return reply;
         }
         if let Some(reply) = self.pane_press(x, y, mods.shift, ctx) {
@@ -721,7 +724,11 @@ impl Explorer {
     /// The pointer's shape at (`x`, `y`), from the control under it as `press` finds it; a held
     /// splitter or column edge keeps its arrow through the drag.
     pub(crate) fn shape_at(&self, x: i32, y: i32, ctx: &Ctx) -> Shape {
-        if self.dragging.is_some() || self.resizing.is_some() || self.on_pane_divider(x, y, ctx) {
+        if self.dragging.is_some()
+            || self.navrow.splitting.is_some()
+            || self.resizing.is_some()
+            || self.on_pane_divider(x, y, ctx)
+        {
             return Shape::ColResize;
         }
         if self.popup.is_some() || self.bar.open.is_some() || self.drag.is_some() {
@@ -775,6 +782,7 @@ impl Explorer {
             || self.marquee_from.is_some()
             || self.resizing.is_some()
             || self.dragging.is_some()
+            || self.navrow.splitting.is_some()
             || self.sv.moving.is_some_and(|m| m.live);
         let held = self.tree.bars.holding() || self.sv.bars.holding() || self.sv.header.holding();
         let (tree, view) = self.bars_at(x, y, ctx);
@@ -959,6 +967,9 @@ impl Explorer {
             };
         }
         if let Some(reply) = self.pane_drag_to(x, ctx) {
+            return reply;
+        }
+        if let Some(reply) = self.nav_splitter_drag(x, ctx) {
             return reply;
         }
         if self.pane_motion(x, y, ctx) {

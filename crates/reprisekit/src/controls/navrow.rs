@@ -5,8 +5,13 @@
 //! A host that edits the address in a field of its own passes that field ([`AddressBar`]) to
 //! [`hit`], [`draw`], [`access`] and [`shape`] while it holds the keyboard; the field covers the
 //! whole address, and the host takes the presses on it ([`Hit::Field`]).
+//!
+//! A host that keeps the search field's width lays the row out with [`split_layout`]: the gap
+//! between the address and the search field is then a splitter the pointer drags
+//! ([`NavRow::press_splitter`], [`NavRow::splitter_drag`]), and a double click on it asks for the
+//! default width back.
 
-use crate::access::{Tree, accesskit::NodeId};
+use crate::access::{self, Tree, accesskit::NodeId, accesskit::Role};
 use crate::controls::addressbar::{self, AddressBar};
 use crate::controls::breadcrumb::{self, Breadcrumb};
 use crate::controls::metrics::ControlMetrics;
@@ -14,7 +19,7 @@ use crate::controls::navbuttons::{self, NavButtons};
 use crate::controls::rebar;
 use crate::controls::searchfield::{self, SearchField};
 use crate::look::Paint;
-use crate::pointer::Shape;
+use crate::pointer::{Click, DoubleClick, Shape};
 use crate::raster::{Canvas, Rect};
 use crate::style::{Part, State};
 use crate::text::TextRenderer;
@@ -32,6 +37,8 @@ const NAV_FIELD_ROOM: i32 = 12;
 /// The narrowest the address gets at 100% text: the place's icon, one crumb, the history drop
 /// and Refresh.
 pub const ADDRESS_MIN: i32 = 120;
+/// The narrowest a dragged splitter leaves the search field at 100% text.
+pub const SEARCH_MIN: i32 = 70;
 
 /// The row's three parts.
 #[derive(Clone, Debug, Default)]
@@ -39,6 +46,9 @@ pub struct NavRow {
     pub buttons: NavButtons,
     pub crumbs: Breadcrumb,
     pub search: SearchField,
+    /// While the splitter is held: the press's x less the splitter's left edge.
+    pub splitting: Option<i32>,
+    splitter_clicks: DoubleClick<()>,
 }
 
 /// The part a press holds until the button comes up.
@@ -47,6 +57,7 @@ pub enum Held {
     Buttons,
     Crumbs,
     Clear,
+    Splitter,
 }
 
 /// The part of the row with the keyboard, for [`draw`].
@@ -62,6 +73,8 @@ pub struct Layout {
     pub buttons: navbuttons::Layout,
     pub address: Rect,
     pub search: Rect,
+    /// The gap between the address and the search field, under [`split_layout`] only.
+    pub splitter: Option<Rect>,
 }
 
 impl Layout {
@@ -109,7 +122,28 @@ pub fn layout(row: Rect, cm: &ControlMetrics) -> Layout {
         buttons,
         address,
         search,
+        splitter: None,
     }
+}
+
+/// [`layout`] with the search field `search_w` wide at 100% text, narrowed so the address keeps
+/// [`ADDRESS_MIN`] but never under [`SEARCH_MIN`], and the gap before it a splitter.
+pub fn split_layout(row: Rect, search_w: i32, cm: &ControlMetrics) -> Layout {
+    let mut lay = layout(row, cm);
+    let u = cm.text;
+    let right = lay.search.right();
+    let widest = right - lay.address.x - u.len(ADDRESS_MIN) - NAV_SEARCH_GAP;
+    let w = (u.len(search_w).min(widest))
+        .max(u.len(SEARCH_MIN))
+        .min(right - row.x)
+        .max(0);
+    lay.search.x = right - w;
+    lay.search.width = w;
+    lay.address.width = (lay.search.x - NAV_SEARCH_GAP - lay.address.x).max(0);
+    let gap_x = lay.address.right();
+    let gap_w = (lay.search.x - gap_x).max(0);
+    lay.splitter = Some(Rect::new(gap_x, row.y, gap_w, row.height));
+    lay
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -119,6 +153,8 @@ pub enum Hit {
     /// The host's own field, while it edits the address.
     Field(addressbar::Hit),
     Search(searchfield::Hit),
+    /// The gap between the address and the search field, under [`split_layout`].
+    Splitter,
     /// The row between its parts.
     Row,
 }
@@ -139,12 +175,19 @@ pub enum Event {
     SearchFocus,
     /// The clear button came up over itself and emptied the field.
     SearchCleared,
+    /// The held splitter let go: the host keeps the width it dragged to.
+    SplitterReleased,
+    /// A double click on the splitter: the search field goes back to
+    /// [`searchfield::NAV_WIDTH`].
+    SplitterReset,
 }
 
 impl NavRow {
     /// Which part holds the pointer.
     pub fn held(&self) -> Option<Held> {
-        if self.buttons.pressed.is_some() {
+        if self.splitting.is_some() {
+            Some(Held::Splitter)
+        } else if self.buttons.pressed.is_some() {
             Some(Held::Buttons)
         } else if self.search.clearing {
             Some(Held::Clear)
@@ -164,7 +207,7 @@ impl NavRow {
     }
 
     /// A press on what [`hit`] returned at `x`; a press on [`Hit::Field`] is the host's and
-    /// gives [`Event::None`].
+    /// one on [`Hit::Splitter`] goes to [`NavRow::press_splitter`], both giving [`Event::None`].
     pub fn press(
         &mut self,
         hit: Hit,
@@ -192,8 +235,39 @@ impl NavRow {
                 let bl = self.crumbs_layout(lay, text, px, cm);
                 Event::Crumb(self.crumbs.press(h, x, &bl, text, px, 1))
             }
-            Hit::Field(_) | Hit::Row => Event::None,
+            Hit::Field(_) | Hit::Splitter | Hit::Row => Event::None,
         }
+    }
+
+    /// A left press `at` on [`Hit::Splitter`]: the second of a double click gives
+    /// [`Event::SplitterReset`], any other press holds the splitter until the release.
+    pub fn press_splitter(&mut self, lay: &Layout, at: Click) -> Event {
+        let Some(s) = lay.splitter else {
+            return Event::None;
+        };
+        if self.splitter_clicks.press((), at) {
+            return Event::SplitterReset;
+        }
+        self.splitting = Some(at.x - s.x);
+        Event::Redraw
+    }
+
+    /// A left press off the splitter: the next press on it starts a new double click.
+    pub fn press_elsewhere(&mut self) {
+        self.splitter_clicks.reset();
+    }
+
+    /// The search field's width at 100% text that puts the held splitter under `x`, the
+    /// address keeping [`ADDRESS_MIN`] and the field [`SEARCH_MIN`]; `None` while it is not held.
+    pub fn splitter_drag(&self, lay: &Layout, x: i32, cm: &ControlMetrics) -> Option<i32> {
+        let grab = self.splitting?;
+        let u = cm.text;
+        let right = lay.search.right();
+        let widest = right - lay.address.x - u.len(ADDRESS_MIN) - NAV_SEARCH_GAP;
+        let w = (right - (x - grab) - NAV_SEARCH_GAP)
+            .min(widest)
+            .max(u.len(SEARCH_MIN));
+        Some(u.within(w))
     }
 
     /// The button came up at `(x, y)`: Back or Forward fire over the one they went down on, a
@@ -210,6 +284,10 @@ impl NavRow {
         y: i32,
     ) -> Option<Event> {
         match self.held()? {
+            Held::Splitter => {
+                self.splitting = None;
+                Some(Event::SplitterReleased)
+            }
             Held::Buttons => {
                 let h = navbuttons::hit(&lay.buttons, x, y);
                 Some(match self.buttons.release(h) {
@@ -298,6 +376,9 @@ pub fn hit(
     if let Some(h) = searchfield::nav_hit(&nr.search, lay.search, cm.text, x, y) {
         return Some(Hit::Search(h));
     }
+    if lay.splitter.is_some_and(|s| s.contains(x, y)) {
+        return Some(Hit::Splitter);
+    }
     if !lay.address.contains(x, y) {
         return Some(Hit::Row);
     }
@@ -357,6 +438,7 @@ pub fn shape(
         Hit::Search(searchfield::Hit::Field) => Shape::Text,
         Hit::Field(h) => h.shape(field?),
         Hit::Crumbs(h) => h.shape(&nr.crumbs),
+        Hit::Splitter => Shape::ColResize,
         _ => Shape::Default,
     })
 }
@@ -427,8 +509,8 @@ pub struct Nodes {
     pub search: NodeId,
 }
 
-/// The buttons' toolbar, the address (its crumbs, or `field` while the host edits it) and the
-/// search field with its clear button, under `parent`.
+/// The buttons' toolbar, the address (its crumbs, or `field` while the host edits it), the
+/// splitter where the layout has one and the search field with its clear button, under `parent`.
 #[allow(clippy::too_many_arguments)]
 pub fn access(
     nr: &NavRow,
@@ -451,6 +533,10 @@ pub fn access(
             breadcrumb::access(&nr.crumbs, &bl, text, px, tree, parent)
         }
     };
+    if let Some(s) = lay.splitter {
+        let node = access::titled(Role::Splitter, s, &tr!("navrow-splitter"));
+        tree.push(parent, "search splitter", node);
+    }
     let search = searchfield::access_nav(&nr.search, lay.search, cm.text, text, px, tree, parent);
     Nodes { address, search }
 }

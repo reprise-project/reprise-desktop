@@ -309,9 +309,11 @@ impl Nav {
     fn event(&mut self, ev: navrow::Event, l: &Layout, ctx: &Ctx) -> Out {
         match ev {
             navrow::Event::None => Out::None,
-            navrow::Event::Redraw | navrow::Event::SearchFocus | navrow::Event::EditAddress => {
-                Out::Redraw
-            }
+            navrow::Event::Redraw
+            | navrow::Event::SearchFocus
+            | navrow::Event::EditAddress
+            | navrow::Event::SplitterReleased
+            | navrow::Event::SplitterReset => Out::Redraw,
             navrow::Event::Back => Out::Back,
             navrow::Event::Forward => Out::Forward,
             navrow::Event::Recent(r) => Out::Menu(Menu::Recent, r),

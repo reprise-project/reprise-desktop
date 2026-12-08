@@ -202,6 +202,139 @@ fn access_names_the_buttons_each_crumb_and_the_search_field() {
     assert_eq!(search.role(), Role::TextInput);
 }
 
+fn split(search_w: i32) -> Layout {
+    let cm = cm();
+    split_layout(Rect::new(0, 0, ROW_W, height(&cm)), search_w, &cm)
+}
+
+fn click(x: i32, time: u32) -> Click {
+    Click {
+        x,
+        y: 10,
+        time,
+        double_ms: 500,
+    }
+}
+
+#[test]
+fn the_split_layout_at_the_default_width_is_the_plain_one_with_the_gap_a_splitter() {
+    let (l, plain) = (split(searchfield::NAV_WIDTH), lay());
+    assert_eq!((l.address, l.search), (plain.address, plain.search));
+    assert_eq!(plain.splitter, None);
+    assert_eq!(l.splitter, Some(Rect::new(675, 0, 6, 34)));
+}
+
+#[test]
+fn a_split_search_field_keeps_its_least_and_leaves_the_address_its_least() {
+    for pct in [100, 150, 200] {
+        let cm = glass(crate::glass::Mode::Light)
+            .with_text_size(pct)
+            .controls();
+        let row = Rect::new(0, 0, ROW_W, height(&cm));
+        let wide = split_layout(row, 5000, &cm);
+        assert_eq!(wide.address.width, cm.text.len(ADDRESS_MIN), "{pct}%");
+        assert_eq!(wide.search.right(), ROW_W - 2, "{pct}%");
+        let narrow = split_layout(row, 1, &cm);
+        assert_eq!(narrow.search.width, cm.text.len(SEARCH_MIN), "{pct}%");
+        let s = narrow.splitter.expect("the splitter");
+        assert_eq!(
+            (s.x, s.right()),
+            (narrow.address.right(), narrow.search.x),
+            "{pct}%"
+        );
+    }
+}
+
+#[test]
+fn the_gap_hits_the_splitter_with_the_sideways_arrow_only_in_the_split_layout() {
+    let (nr, l) = (trail(), split(searchfield::NAV_WIDTH));
+    let (x, y) = (677, 2);
+    let at = |l: &Layout| hit(&nr, l, None, &stub(), PX, &cm(), x, y);
+    assert_eq!(at(&l), Some(Hit::Splitter));
+    assert_eq!(at(&lay()), Some(Hit::Row));
+    assert_eq!(
+        shape(&nr, &l, None, &stub(), PX, &cm(), x, y),
+        Some(Shape::ColResize)
+    );
+}
+
+#[test]
+fn a_held_splitter_gives_the_width_under_the_pointer_and_lets_go_on_release() {
+    let mut nr = trail();
+    let l = split(searchfield::NAV_WIDTH);
+    assert_eq!(nr.press_splitter(&l, click(677, 0)), Event::Redraw);
+    assert_eq!(nr.held(), Some(Held::Splitter));
+    assert_eq!(nr.splitter_drag(&l, 627, &cm()), Some(159), "50 px left");
+    assert_eq!(nr.splitter_drag(&l, 0, &cm()), Some(790 - 76 - 120 - 6));
+    assert_eq!(nr.splitter_drag(&l, 2000, &cm()), Some(SEARCH_MIN));
+    let release = nr.release(&l, &stub(), PX, &cm(), 627, 10);
+    assert_eq!(release, Some(Event::SplitterReleased));
+    assert_eq!(nr.held(), None);
+    assert_eq!(nr.splitter_drag(&l, 627, &cm()), None);
+}
+
+#[test]
+fn a_drag_at_any_text_size_lands_the_splitter_on_the_pointer_and_keeps_the_address_least() {
+    for pct in [100, 150, 200] {
+        let cm = glass(crate::glass::Mode::Light)
+            .with_text_size(pct)
+            .controls();
+        let row = Rect::new(0, 0, ROW_W, height(&cm));
+        let l = split_layout(row, searchfield::NAV_WIDTH, &cm);
+        let s = l.splitter.expect("the splitter");
+        let mut nr = trail();
+        nr.press_splitter(&l, click(s.x + 2, 0));
+        for x in [s.x - 101, s.x - 50, s.x + 7] {
+            let w = nr.splitter_drag(&l, x, &cm).expect("held");
+            let to = split_layout(row, w, &cm).splitter.expect("the splitter");
+            let off = to.x - (x - 2);
+            assert!((0..cm.text.len(2)).contains(&off), "{pct}% x {x}: {off}");
+        }
+        let w = nr.splitter_drag(&l, 0, &cm).expect("held");
+        let wide = split_layout(row, w, &cm);
+        assert_eq!(wide.address.width, cm.text.len(ADDRESS_MIN), "{pct}%");
+    }
+}
+
+#[test]
+fn a_press_elsewhere_breaks_a_double_click_on_the_splitter() {
+    let mut nr = trail();
+    let l = split(searchfield::NAV_WIDTH);
+    nr.press_splitter(&l, click(677, 1000));
+    nr.release(&l, &stub(), PX, &cm(), 677, 10);
+    nr.press_elsewhere();
+    assert_eq!(nr.press_splitter(&l, click(677, 1100)), Event::Redraw);
+}
+
+#[test]
+fn a_double_click_on_the_splitter_asks_for_the_default_width_and_holds_nothing() {
+    let mut nr = trail();
+    let l = split(200);
+    nr.press_splitter(&l, click(677, 1000));
+    nr.release(&l, &stub(), PX, &cm(), 677, 10);
+    assert_eq!(
+        nr.press_splitter(&l, click(677, 1200)),
+        Event::SplitterReset
+    );
+    assert_eq!(nr.held(), None);
+    assert_eq!(
+        nr.press_splitter(&l, click(677, 1300)),
+        Event::Redraw,
+        "a third press starts over"
+    );
+}
+
+#[test]
+fn access_names_the_splitter_only_in_the_split_layout() {
+    let nr = trail();
+    for (l, shown) in [(lay(), false), (split(searchfield::NAV_WIDTH), true)] {
+        let mut t = Tree::window("Network Connections", (ROW_W, 40));
+        access(&nr, &l, None, &stub(), PX, &cm(), &mut t, access::ROOT);
+        let node = t.find(Role::Splitter, "Resize the search box");
+        assert_eq!(node.is_some(), shown);
+    }
+}
+
 /// The glass's own blue, which the row lies over.
 const GLASS: Color = Color::rgb(0x23, 0x60, 0x9C);
 

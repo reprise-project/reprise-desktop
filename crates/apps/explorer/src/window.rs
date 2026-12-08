@@ -98,6 +98,8 @@ pub struct ShellLayout {
     pub buttons: navbuttons::Layout,
     pub address: Rect,
     pub search: Rect,
+    /// The gap between the address and the search field, which drags the search field's width.
+    pub splitter: Rect,
     /// The menu bar's row while it shows.
     pub menu: Option<Rect>,
     pub command: Rect,
@@ -121,7 +123,8 @@ pub fn menu_row_height(cm: &ControlMetrics) -> i32 {
 
 /// The shell layout of a `size` client: the menu bar shows while `bar_active` (Alt, F10, an
 /// access key) or while `settings` keep it, the tab strip is `strip_h` tall, and the navigation
-/// pane `settings.nav_width` wide at 100% text, its divider after it.
+/// pane `settings.nav_width` wide at 100% text, its divider after it, and the search field
+/// `settings.search_width`.
 pub fn shell_layout(
     size: (i32, i32),
     settings: &Settings,
@@ -131,7 +134,7 @@ pub fn shell_layout(
 ) -> ShellLayout {
     let client = Rect::new(0, 0, size.0.max(1), size.1.max(1));
     let nav = Rect::new(client.x, client.y, client.width, navrow::height(cm));
-    let row = navrow::layout(nav, cm);
+    let row = navrow::split_layout(nav, settings.search_width, cm);
 
     let mut top = nav.bottom() + cm.rebar.closing;
     let mut take = |h: i32| {
@@ -175,6 +178,7 @@ pub fn shell_layout(
         buttons: row.buttons,
         address: row.address,
         search: row.search,
+        splitter: row.splitter.unwrap_or_default(),
         menu,
         command,
         tabs,
@@ -192,6 +196,7 @@ impl ShellLayout {
             buttons: self.buttons,
             address: self.address,
             search: self.search,
+            splitter: Some(self.splitter),
         }
     }
 }
@@ -720,7 +725,8 @@ pub fn access(ex: &Explorer, tree: &mut Tree, ctx: &Ctx) {
 }
 
 /// [`access`] for the shell layout: the nav row's buttons, the address (its crumbs, or the field
-/// while it is edited) and the search field, the menu bar while it shows, the tabs and the view.
+/// while it is edited), the splitter and the search field, the menu bar while it shows, the tabs
+/// and the view.
 fn access_shell(ex: &Explorer, tree: &mut Tree, ctx: &Ctx, sl: &ShellLayout) {
     let px = ctx.theme.fonts.size_px;
     let cm = ctx.theme.controls();

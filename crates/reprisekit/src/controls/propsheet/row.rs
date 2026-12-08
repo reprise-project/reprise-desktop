@@ -316,9 +316,11 @@ impl PropSheet {
     ) -> Event {
         match ev {
             navrow::Event::None => Event::None,
-            navrow::Event::Redraw | navrow::Event::EditAddress | navrow::Event::SearchFocus => {
-                Event::Redraw
-            }
+            navrow::Event::Redraw
+            | navrow::Event::EditAddress
+            | navrow::Event::SearchFocus
+            | navrow::Event::SplitterReleased
+            | navrow::Event::SplitterReset => Event::Redraw,
             navrow::Event::Back => self.history_step(-1),
             navrow::Event::Forward => self.history_step(1),
             navrow::Event::Recent(r) => self.ask(RowAsk::Menu(RowMenu::Recent, r)),

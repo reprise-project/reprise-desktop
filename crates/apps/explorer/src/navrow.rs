@@ -1,6 +1,7 @@
 //! The shell layout's nav row and command bar under the pointer: Back, Forward and the recent
 //! places, the breadcrumb address (the Address field's edit while it holds the keyboard), the
-//! search field with its clear button, and the command bar's commands. Every branch ends in a [`Command`] and [`Explorer::run`], or in
+//! splitter that sizes the search field, the search field with its clear button, and the
+//! command bar's commands. Every branch ends in a [`Command`] and [`Explorer::run`], or in
 //! the Address field's own events.
 
 use crate::commands::{Command, Menu};
@@ -11,7 +12,7 @@ use reprisekit::controls::addressbar;
 use reprisekit::controls::breadcrumb;
 use reprisekit::controls::commandbar;
 use reprisekit::controls::menu::MenuItem;
-use reprisekit::controls::navrow;
+use reprisekit::controls::{navrow, searchfield};
 use reprisekit::pointer::Shape;
 
 impl Explorer {
@@ -54,8 +55,14 @@ impl Explorer {
         true
     }
 
-    /// A left press on the nav row or the command bar; `None` off them.
-    pub(crate) fn nav_row_press(&mut self, x: i32, y: i32, ctx: &mut Ctx) -> Option<Reply> {
+    /// A left press at `time` on the nav row or the command bar; `None` off them.
+    pub(crate) fn nav_row_press(
+        &mut self,
+        x: i32,
+        y: i32,
+        time: u32,
+        ctx: &mut Ctx,
+    ) -> Option<Reply> {
         let sl = self.shell_layout(ctx)?;
         if sl.command.contains(x, y) {
             let l = self.cmdbar_layout(sl.command, ctx);
@@ -71,6 +78,16 @@ impl Explorer {
             let al = addressbar::field_layout(&self.address, sl.address, &cm);
             let ev = self.address.click(h, x, &al, &ctx.text, px, 1);
             return Some(self.address_event(ev, ctx));
+        }
+        if hit == navrow::Hit::Splitter {
+            let at = ctx.theme.metrics.click(x, y, time);
+            if self.navrow.press_splitter(&row, at) == navrow::Event::SplitterReset
+                && self.settings.search_width != searchfield::NAV_WIDTH
+            {
+                self.settings.search_width = searchfield::NAV_WIDTH;
+                self.settings_dirty = true;
+            }
+            return Some(Reply::redraw());
         }
         if let navrow::Hit::Buttons(_) = hit {
             self.navrow.buttons.can_back = self.can_back();
@@ -126,6 +143,30 @@ impl Explorer {
         let hot = commandbar::hit(&self.cmdbar, &l, x, y);
         lit |= std::mem::replace(&mut self.cmdbar.hot, hot) != hot;
         lit
+    }
+
+    /// The held splitter follows the pointer to `x`, the search field taking the width it
+    /// leaves, at most what the state file keeps; `None` while it is not held.
+    pub(crate) fn nav_splitter_drag(&mut self, x: i32, ctx: &Ctx) -> Option<Reply> {
+        let row = self.shell_layout(ctx)?.navrow();
+        let width = self.navrow.splitter_drag(&row, x, &ctx.theme.controls())?;
+        let width = width.min(crate::settings::MAX_PANE_W);
+        if width == self.settings.search_width {
+            return Some(Reply::none());
+        }
+        self.settings.search_width = width;
+        self.settings_dirty = true;
+        Some(Reply::redraw())
+    }
+
+    /// A left press at (`x`, `y`) anywhere but the splitter: its double click starts over.
+    pub(crate) fn nav_press_elsewhere(&mut self, x: i32, y: i32, ctx: &Ctx) {
+        let on = self
+            .shell_layout(ctx)
+            .is_some_and(|sl| sl.splitter.contains(x, y));
+        if !on {
+            self.navrow.press_elsewhere();
+        }
     }
 
     /// The pointer left the window.
