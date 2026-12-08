@@ -1202,11 +1202,25 @@ fn choose(
     pick: Pick,
     desk: Option<Vec<String>>,
 ) -> Result<Option<Chosen>, String> {
-    let wl = Wayland::connect()?;
-    let outputs = on_desk(wl.outputs(), desk.as_deref());
-    let toplevels = wl.toplevels();
-    drop(wl);
+    let list = || -> Result<_, String> {
+        let wl = Wayland::connect()?;
+        Ok((on_desk(wl.outputs(), desk.as_deref()), wl.toplevels()))
+    };
+    let (mut outputs, mut toplevels) = list()?;
+    let mut turn = None;
+    if needs_dialog(&pick, restore.as_ref(), &outputs, &toplevels) {
+        let Some(t) = picker::turn(&cancel) else {
+            return Ok(None);
+        };
+        turn = Some(t);
+        // Another picker may have been up meanwhile: list what is there now.
+        (outputs, toplevels) = list()?;
+    }
     choose_from(pick, types, &outputs, &toplevels, restore, |entries| {
+        let Some(turn) = turn else {
+            log::error!("Start: the share dialog came up without its turn, answering Cancel");
+            return None;
+        };
         let last = lastpick::load(app_id);
         let preselect = last.and_then(|t| entries.iter().position(|e| e.target == t));
         let extra = match offer_remember {
@@ -1214,6 +1228,7 @@ fn choose(
             false => picker::Extra::Nothing,
         };
         let picked = picker::pick(
+            turn,
             picker::Purpose::Share,
             &crate::remotedesktop::display_name(app_id),
             entries,
@@ -1262,18 +1277,14 @@ fn choose_from(
         Target::Output(n) => outputs.iter().find(|o| &o.name == n).cloned(),
         Target::Toplevel(_) => None,
     };
-    if let Some(t) = restore {
-        let exists = match &t {
-            Target::Output(n) => outputs.iter().any(|o| &o.name == n),
-            Target::Toplevel(i) => toplevels.iter().any(|w| &w.identifier == i),
-        };
-        if exists {
-            return Ok(Some(Chosen {
-                targets: vec![(t.clone(), info_for(&t))],
-                remembered: Some(t),
-                virtual_screens: false,
-            }));
-        }
+    if let Some(t) = restore
+        && still_there(&t, outputs, toplevels)
+    {
+        return Ok(Some(Chosen {
+            targets: vec![(t.clone(), info_for(&t))],
+            remembered: Some(t),
+            virtual_screens: false,
+        }));
     }
     let entries = share_entries(types, outputs, toplevels);
     if entries.is_empty() {
@@ -1287,6 +1298,29 @@ fn choose_from(
         remembered: remember.then_some(t),
         virtual_screens: false,
     }))
+}
+
+/// Whether [`choose_from`] asks the share dialog: [`Pick::Ask`] with no remembered target still
+/// among `outputs` and `toplevels`.
+fn needs_dialog(
+    pick: &Pick,
+    restore: Option<&Target>,
+    outputs: &[wayland::OutputInfo],
+    toplevels: &[wayland::ToplevelInfo],
+) -> bool {
+    *pick == Pick::Ask && !restore.is_some_and(|t| still_there(t, outputs, toplevels))
+}
+
+/// Whether remembered target `t` is among `outputs` and `toplevels`.
+fn still_there(
+    t: &Target,
+    outputs: &[wayland::OutputInfo],
+    toplevels: &[wayland::ToplevelInfo],
+) -> bool {
+    match t {
+        Target::Output(n) => outputs.iter().any(|o| &o.name == n),
+        Target::Toplevel(i) => toplevels.iter().any(|w| &w.identifier == i),
+    }
 }
 
 /// The outputs a picker offers and a screenshot takes: every one, or in lock mode only
@@ -1897,6 +1931,31 @@ mod tests {
             choose_from(missing, SOURCE_MONITOR, &outputs, &[], None, no_dialog).is_err(),
             "a screen that is not there fails the start"
         );
+    }
+
+    #[test]
+    fn the_turn_is_taken_exactly_when_the_share_dialog_comes_up() {
+        let outputs = [at("DP-1", 0, 0)];
+        let gone = Some(Target::Output("DP-9".into()));
+        let there = Some(Target::Output("DP-1".into()));
+        let cases = [
+            (Pick::Ask, None),
+            (Pick::Ask, gone.clone()),
+            (Pick::Ask, there.clone()),
+            (Pick::All, None),
+            (Pick::Recorder, gone),
+            (Pick::Remote(vec!["DP-1".into()]), there),
+        ];
+        for (pick, restore) in cases {
+            let needs = needs_dialog(&pick, restore.as_ref(), &outputs, &[]);
+            let mut asked = false;
+            let name = format!("{pick:?} {restore:?}");
+            let _ = choose_from(pick, SOURCE_MONITOR, &outputs, &[], restore, |_| {
+                asked = true;
+                None
+            });
+            assert_eq!(needs, asked, "{name}");
+        }
     }
 
     #[test]
