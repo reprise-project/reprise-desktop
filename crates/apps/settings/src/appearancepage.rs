@@ -199,6 +199,9 @@ pub fn scheme_id(i: Interface) -> &'static str {
     }
 }
 
+/// The note under Blue and Glass saying where the High Contrast schemes are.
+pub const HIGH_CONTRAST_NOTE: &str = "high_contrast_note";
+
 /// Classic's schemes, the High Contrast ones last.
 fn classic_rows() -> impl Iterator<Item = &'static str> {
     let contrast = |n: &&str| n.starts_with("High Contrast");
@@ -315,6 +318,20 @@ pub fn page(s: &Settings, a: Area) -> Form {
     };
     if i != Interface::Glass {
         items.extend(dark_hours(298));
+    }
+    let contrast_note = |y: i32, w: i32| {
+        Item::label_at(
+            HIGH_CONTRAST_NOTE,
+            X,
+            y,
+            w,
+            &tr!("appearancepage-high-contrast-note"),
+        )
+    };
+    match i {
+        Interface::Blue => items.push(contrast_note(344, lw)),
+        Interface::Glass => items.push(contrast_note(472, a.w)),
+        Interface::Classic => {}
     }
     if i == Interface::Classic {
         let dark: Vec<&str> = classic_rows()
