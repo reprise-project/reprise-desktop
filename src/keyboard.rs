@@ -218,6 +218,22 @@ impl State {
         if self.consent_refuses_key(&routed.route, keycode, pressed) {
             routed.route = KeyRoute::Swallow;
         }
+        let mut parked = false;
+        if k.pressed
+            && let KeyRoute::Menu(sym) = routed.route
+            && self.start_key_searches(sym)
+        {
+            self.search_from_start();
+            parked = self.ime_park_key(keycode - 8, time.millis());
+            routed.route = match parked {
+                true => KeyRoute::Swallow,
+                false => KeyRoute::Launcher,
+            };
+        } else if k.pressed && routed.route == KeyRoute::Launcher && self.ime_parking() {
+            self.ime_park_more(keycode - 8, time.millis(), true);
+            parked = true;
+            routed.route = KeyRoute::Swallow;
+        }
         // A release goes where its press went. A held-back key's reaches
         // no client; a global shortcut's program hears deactivated,
         // whatever the modifiers are by now, and no client hears the key.
@@ -228,6 +244,10 @@ impl State {
         };
         match &released {
             Some(Owner::Drag) => routed.route = KeyRoute::Swallow,
+            Some(Owner::Parked) => {
+                self.ime_park_more(keycode - 8, time.millis(), false);
+                routed.route = KeyRoute::Swallow;
+            }
             Some(Owner::Global(hits)) => {
                 for h in hits {
                     self.global_shortcut(h, false, time.millis());
@@ -298,7 +318,11 @@ impl State {
             self.settle_kept_swipe_shown();
         }
         if pressed {
-            let owner = if forward { Owner::Client } else { Owner::Taken };
+            let owner = match (parked, forward) {
+                (true, _) => Owner::Parked,
+                (_, true) => Owner::Client,
+                _ => Owner::Taken,
+            };
             self.key_input.held.press(keycode, owner);
         }
         let serial = SERIAL_COUNTER.next_serial();

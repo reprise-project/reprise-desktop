@@ -631,6 +631,7 @@ impl State {
             move |_, _, state| {
                 d.borrow_mut().dispatch_clients(state)?;
                 state.ime_sync_grab();
+                state.ime_send_parked();
                 state.clip_keep_orphaned();
                 Ok(PostAction::Continue)
             },

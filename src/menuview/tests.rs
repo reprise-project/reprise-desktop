@@ -1965,3 +1965,155 @@ fn control_panel_lists_settings_pages_among_the_programs_while_settings_is_insta
     assert_eq!(menu.page(1), Some("control-panel-display"));
     assert_eq!(menu.page(2), None, "a program");
 }
+
+const KEY_E: u32 = 18;
+const KEY_R: u32 = 19;
+const KEY_T: u32 = 20;
+const KEY_O: u32 = 24;
+const KEY_P: u32 = 25;
+const KEY_APOSTROPHE: u32 = 40;
+const KEY_LEFTSHIFT: u32 = 42;
+const KEY_Z: u32 = 44;
+const KEY_N: u32 = 49;
+const KEY_LEFTALT: u32 = 56;
+
+/// A Classic Start menu opened from the keyboard, with no programs, under `config` too.
+fn classic_start_from_keys_with(config: &str) -> crate::harness::Harness {
+    let text = format!("[appearance]\ninterface = \"classic\"\n{config}");
+    let mut h = crate::harness::Harness::with_config(crate::config::Config::parse(&text).unwrap());
+    h.output("TEST-1", 1024, 768);
+    h.pointer_to(512.0, 400.0);
+    h.state.toggle_start_from_keys();
+    h.dispatch();
+    assert_eq!(h.state.menus.len(), 1, "Classic Start is open");
+    h
+}
+
+fn classic_start_from_keys() -> crate::harness::Harness {
+    classic_start_from_keys_with("")
+}
+
+fn tap(h: &mut crate::harness::Harness, code: u32) {
+    h.key(code, true);
+    h.key(code, false);
+}
+
+fn launcher_query(h: &crate::harness::Harness) -> Option<String> {
+    (h.state.launcher.as_ref()).map(|v| v.model.query().to_string())
+}
+
+#[test]
+fn a_letter_no_classic_start_row_takes_opens_the_launcher_with_it_typed() {
+    let mut h = classic_start_from_keys();
+    h.key(KEY_LEFTSHIFT, true);
+    tap(&mut h, KEY_T);
+    h.key(KEY_LEFTSHIFT, false);
+    assert!(h.state.menus.is_empty(), "Start closes");
+    tap(&mut h, KEY_E);
+    assert_eq!(launcher_query(&h).as_deref(), Some("Te"));
+}
+
+#[test]
+fn keys_from_classic_start_wait_in_order_for_the_input_methods_grab() {
+    let mut h = classic_start_from_keys_with("[keyboard]\nlayout = \"us\"\nvariant = \"intl\"\n");
+    let mut m = h.connect();
+    m.input_method();
+    h.roundtrip(&mut m);
+    tap(&mut h, KEY_APOSTROPHE);
+    tap(&mut h, KEY_E);
+    h.roundtrip(&mut m);
+    assert!(h.state.menus.is_empty(), "the dead key closes Start");
+    assert!(
+        m.side.ims[0].active(),
+        "the input method serves the launcher"
+    );
+    m.grab_keyboard(0);
+    h.roundtrip(&mut m);
+    h.roundtrip(&mut m);
+    assert_eq!(
+        m.side.ims[0].grab_keys,
+        [
+            (KEY_APOSTROPHE, true),
+            (KEY_APOSTROPHE, false),
+            (KEY_E, true),
+            (KEY_E, false)
+        ],
+        "the grab hears the dead key and the letter typed before it came, in order"
+    );
+    assert_eq!(launcher_query(&h).as_deref(), Some(""), "until it commits");
+}
+
+#[test]
+fn keys_from_classic_start_with_an_input_method_that_never_grabs_are_typed_in_order() {
+    let mut h = classic_start_from_keys();
+    let mut m = h.connect();
+    m.input_method();
+    h.roundtrip(&mut m);
+    tap(&mut h, KEY_N);
+    tap(&mut h, KEY_O);
+    assert_eq!(
+        launcher_query(&h).as_deref(),
+        Some(""),
+        "the keys wait for a grab"
+    );
+    h.run_for(300);
+    assert_eq!(launcher_query(&h).as_deref(), Some("no"), "and none came");
+}
+
+#[test]
+fn a_letter_in_classic_start_during_a_drag_leaves_start_open() {
+    let mut h = classic_start_from_keys();
+    h.state.interaction = crate::input::Interaction::StartRowDrag {
+        x0: 512.0,
+        y0: 400.0,
+        started: true,
+    };
+    tap(&mut h, KEY_Z);
+    assert_eq!(h.state.menus.len(), 1, "Start stays open under the drag");
+    assert_eq!(launcher_query(&h), None);
+}
+
+#[test]
+fn a_letter_in_a_menu_outside_classic_start_opens_no_launcher() {
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    h.state.open_desktop_menu((300, 300));
+    tap(&mut h, KEY_Z);
+    assert_eq!(h.state.menus.len(), 1, "the desktop menu stays open");
+    assert_eq!(launcher_query(&h), None);
+
+    let config = crate::config::Config::parse("[appearance]\ninterface = \"blue\"\n").unwrap();
+    let mut h = crate::harness::Harness::with_config(config);
+    h.output("TEST-1", 1024, 768);
+    let bar = h.state.bars[0].tree;
+    h.state.toggle_start(bar);
+    h.state
+        .start_panel_click(reprisekit::startpanel::Spot::AllPrograms);
+    assert_eq!(h.state.menus.len(), 1, "All Programs is open");
+    tap(&mut h, KEY_Z);
+    assert_eq!(h.state.menus.len(), 1, "All Programs stays open");
+    assert_eq!(launcher_query(&h), None);
+}
+
+#[test]
+fn an_access_key_in_classic_start_runs_its_row_and_a_folder_passes_other_letters_on() {
+    let mut h = classic_start_from_keys();
+    tap(&mut h, KEY_P);
+    assert_eq!(h.state.menus.len(), 2, "P opens Programs");
+    assert_eq!(launcher_query(&h), None);
+    h.key(KEY_LEFTALT, true);
+    tap(&mut h, KEY_Z);
+    h.key(KEY_LEFTALT, false);
+    assert_eq!(launcher_query(&h), None, "Alt+Z is no search");
+    h.state.set_menu_hover(1, None);
+    tap(&mut h, KEY_R);
+    assert_eq!(
+        h.state.menus.len(),
+        2,
+        "Start's R under Programs with no lit row stays put"
+    );
+    assert_eq!(launcher_query(&h), None);
+    tap(&mut h, KEY_Z);
+    assert!(h.state.menus.is_empty());
+    assert_eq!(launcher_query(&h).as_deref(), Some("z"));
+}
