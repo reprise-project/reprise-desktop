@@ -15,4 +15,5 @@ pub mod taskbar;
 pub mod taskprogress;
 pub mod toolbar;
 pub mod trackbar;
+pub mod trayart;
 pub mod widgets;

@@ -1,9 +1,11 @@
 //! An interface's own notification-area pictures: one [`Strip`] per base picture and badge, and
 //! how a [`TrayArt`] lays them. A state is a base picture with badges over its bottom-right
 //! corner; when a network shows both, the VPN lock moves to [`TraySet::lock_aside`] and the
-//! do-not-disturb moon above an unseen count.
+//! do-not-disturb moon to [`TraySet::moon_up`] above an unseen count. A pixel-art set is never
+//! filtered: a size between its strip's draws the largest strip size that fits, centred, and
+//! past twice the largest, a whole enlargement of it.
 
-use crate::art::icons::Strip;
+use crate::art::icons::{STRIP_PX, Strip};
 use crate::art::neticon::NetIcon;
 use crate::art::powericon::Source;
 use crate::raster::Canvas;
@@ -59,12 +61,17 @@ pub struct TraySet {
     pub badge_count_many: Strip,
     /// The VPN lock's offset in the 16-unit grid when the bottom right holds another badge.
     pub lock_aside: (i32, i32),
+    /// The do-not-disturb moon's offset up the 16-unit grid above an unseen count.
+    pub moon_up: i32,
+    /// Every pixel opaque or clear, drawn on the pixel grid.
+    pub pixel_art: bool,
 }
 
 /// A strip and its offset in the 16-unit grid the strips are drawn on.
 pub(crate) type Layer = (&'static Strip, i32, i32);
 
-/// A badge's offset above the bottom-right corner badge: the moon over a count, and Blue's lock.
+/// A badge's offset above the bottom-right corner badge: the moon over a count in Glass and Blue,
+/// and Blue's lock.
 pub const UP: i32 = -7;
 
 macro_rules! strip {
@@ -78,6 +85,9 @@ pub(crate) use strip;
 /// interface's `scripts/*-tray/build.py`.
 macro_rules! tray_set {
     ($dir:literal, lock_aside: $aside:expr) => {
+        crate::trayset::tray_set!($dir, lock_aside: $aside, moon_up: crate::trayset::UP, pixel_art: false)
+    };
+    ($dir:literal, lock_aside: $aside:expr, moon_up: $up:expr, pixel_art: $pixel:expr) => {
         crate::trayset::TraySet {
             net_wired: crate::trayset::strip!($dir, "net-wired.png"),
             net_wireless: [
@@ -160,6 +170,8 @@ macro_rules! tray_set {
             ],
             badge_count_many: crate::trayset::strip!($dir, "badge-count-many.png"),
             lock_aside: $aside,
+            moon_up: $up,
+            pixel_art: $pixel,
         }
     };
 }
@@ -169,10 +181,21 @@ impl TraySet {
     /// `art` in a `px` square.
     pub fn draw(&'static self, art: TrayArt, px: i32) -> Canvas {
         let px = px.max(1);
+        let (side, k) = if self.pixel_art {
+            whole_fit(px)
+        } else {
+            (px, 1)
+        };
+        let cell = side * k;
+        let o = (px - cell) / 2;
         let mut c = Canvas::new(px as u32, px as u32);
         for (strip, dx, dy) in self.layers(art) {
-            let at = |d: i32| (d * px + d.signum() * 8) / 16;
-            c.blit_over(at(dx), at(dy), &strip.at(px));
+            let at = |d: i32| o + (d * cell + d.signum() * 8) / 16;
+            let mut part = strip.at(side);
+            if k > 1 {
+                part = part.resample_box(cell as u32, cell as u32);
+            }
+            c.blit_over(at(dx), at(dy), &part);
         }
         c
     }
@@ -274,7 +297,8 @@ impl TraySet {
                 };
                 let mut out = vec![on(&self.bell)];
                 if dnd {
-                    out.push((&self.badge_moon, 0, if count.is_some() { UP } else { 0 }));
+                    let dy = if count.is_some() { self.moon_up } else { 0 };
+                    out.push((&self.badge_moon, 0, dy));
                 }
                 out.extend(count.map(on));
                 out
@@ -336,16 +360,28 @@ impl TraySet {
     }
 }
 
+/// The largest strip size that fits in `px` and the whole enlargement of it that still fits; `px`
+/// itself below the smallest strip.
+fn whole_fit(px: i32) -> (i32, i32) {
+    (STRIP_PX.iter().rev().map(|&s| s as i32))
+        .find(|&s| s <= px)
+        .map_or((px, 1), |s| (s, px / s))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::art::icons::STRIP_PX;
 
-    fn sets() -> [(&'static str, &'static TraySet); 2] {
+    fn sets() -> [(&'static str, &'static TraySet); 3] {
         [
+            ("classic", &crate::classic::trayart::SET),
             ("glass", &crate::glass::trayart::SET),
             ("blue", &crate::blue::trayart::SET),
         ]
+    }
+
+    fn hard(c: &Canvas) -> bool {
+        c.pixels.iter().all(|p| matches!(p >> 24, 0 | 255))
     }
 
     #[test]
@@ -361,6 +397,9 @@ mod tests {
                         c.pixels.iter().any(|p| p >> 24 != 0),
                         "{name} {s:?} at {px} is blank"
                     );
+                    if set.pixel_art {
+                        assert!(hard(&c), "{name} {s:?} at {px}: opaque or clear");
+                    }
                 }
             }
         }
@@ -368,7 +407,7 @@ mod tests {
 
     #[test]
     fn a_size_between_strips_shrinks_the_next_larger() {
-        for (name, set) in sets() {
+        for (name, set) in sets().into_iter().filter(|(_, s)| !s.pixel_art) {
             let c = set.draw(TrayArt::Phone, 18);
             assert_eq!((c.width, c.height), (18, 18), "{name}");
             assert_eq!(c, set.phone.at(20).resample_box(18, 18), "{name}");
@@ -376,7 +415,43 @@ mod tests {
     }
 
     #[test]
-    fn edges_are_soft_and_corners_clear() {
+    fn a_pixel_art_size_between_strips_is_a_whole_drawn_size_centred() {
+        let classic = &crate::classic::trayart::SET;
+        assert!(classic.pixel_art);
+        for (px, side, k) in [
+            (17, 16, 1),
+            (18, 16, 1),
+            (22, 20, 1),
+            (28, 24, 1),
+            (50, 48, 1),
+        ] {
+            assert_eq!(whole_fit(px), (side, k), "{px}");
+        }
+        assert_eq!(whole_fit(100), (96, 1));
+        assert_eq!(
+            whole_fit(300),
+            (128, 2),
+            "past the strip, a whole enlargement"
+        );
+        for art in crate::trayart::every() {
+            for px in [17, 18, 22, 28, 50] {
+                let c = classic.draw(art, px);
+                assert_eq!((c.width, c.height), (px as u32, px as u32), "{art:?}");
+                assert!(hard(&c), "{art:?} at {px}: opaque or clear");
+                let cell = whole_fit(px).0;
+                let mut centred = Canvas::new(px as u32, px as u32);
+                let o = (px - cell) / 2;
+                centred.blit_over(o, o, &classic.draw(art, cell));
+                assert_eq!(
+                    c, centred,
+                    "{art:?} at {px}: the {cell} px picture, centred"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn edges_follow_the_set_and_corners_are_clear() {
         for (name, set) in sets() {
             for px in [16, 32] {
                 let c = set.draw(TrayArt::Microphone, px);
@@ -384,8 +459,11 @@ mod tests {
                 for i in [0, px - 1, px * (px - 1), px * px - 1] {
                     assert_eq!(c.pixels[i] >> 24, 0, "{name} corner {i} at {px}");
                 }
-                let partial = c.pixels.iter().filter(|p| !matches!(*p >> 24, 0 | 255));
-                assert!(partial.count() > 0, "{name}: anti-aliased curves at {px}");
+                if set.pixel_art {
+                    assert!(hard(&c), "{name}: opaque or clear at {px}");
+                } else {
+                    assert!(!hard(&c), "{name}: anti-aliased curves at {px}");
+                }
             }
         }
     }
@@ -411,6 +489,13 @@ mod tests {
                 limited: false,
             });
             assert!(lone.contains(&(lock, 0, 0)), "{name}");
+            let bell = |unseen, dnd| set.layers(TrayArt::Bell { unseen, dnd });
+            let (moon, three) = (&set.badge_moon, &set.badge_count[2]);
+            let both = bell(3, true);
+            assert!(both.contains(&(moon, 0, set.moon_up)), "{name}");
+            assert!(both.contains(&(three, 0, 0)), "{name}");
+            assert!(bell(0, true).contains(&(moon, 0, 0)), "{name}: dnd alone");
+            assert!(set.moon_up < 0, "{name}: the moon moves up");
         }
     }
 

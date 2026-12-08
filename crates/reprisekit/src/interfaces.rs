@@ -17,7 +17,7 @@ use crate::text::TextRenderer;
 use crate::theme::{Color, FontConfig, Theme};
 use crate::trayart::TrayArt;
 use crate::wallpapers::{self, Builtin, Design};
-use crate::{blue, controls, glass};
+use crate::{blue, classic, controls, glass};
 use std::sync::Arc;
 
 pub mod logon;
@@ -30,13 +30,12 @@ pub fn forget_clock_faces() {
     glass::clock::forget();
 }
 
-/// `art` as interface `i` draws it in the notification area, `px` square; None where `i` keeps
-/// the item's own picture (Classic).
+/// `art` as interface `i` draws it in the notification area, `px` square.
 pub fn tray_art(i: Interface, art: TrayArt, px: i32) -> Option<Canvas> {
     match i {
+        Interface::Classic => Some(classic::trayart::draw(art, px)),
         Interface::Blue => Some(blue::trayart::draw(art, px)),
         Interface::Glass => Some(glass::trayart::draw(art, px)),
-        Interface::Classic => None,
     }
 }
 

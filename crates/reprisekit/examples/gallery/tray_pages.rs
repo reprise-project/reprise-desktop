@@ -7,6 +7,7 @@ use reprisekit::interface::Interface;
 use reprisekit::interfaces;
 use reprisekit::look;
 use reprisekit::raster::Canvas;
+use reprisekit::schemes;
 use reprisekit::taskbar::{TaskbarCounts, TaskbarLayout, TaskbarState};
 use reprisekit::text::TextRenderer;
 use reprisekit::theme::{Color, FontConfig, Theme};
@@ -47,6 +48,16 @@ pub fn render_blue_tray(n: i32) -> Canvas {
     let themes = looks
         .map(|(v, dark)| interfaces::theme_with(Interface::Blue, v, dark, &Settings::default()));
     render(Interface::Blue, &themes, n)
+}
+
+/// Every Classic notification-area picture in its states on the Reprise Classic, Dracula and
+/// High Contrast Black schemes, at scale `n`.
+pub fn render_classic_tray(n: i32) -> Canvas {
+    let themes = ["Reprise Classic", "Dracula", "High Contrast Black"].map(|name| Theme {
+        colors: schemes::scheme(name).expect("a Classic scheme"),
+        ..interfaces::theme_for(Interface::Classic)
+    });
+    render(Interface::Classic, &themes, n)
 }
 
 /// Interface `i`'s pictures in every state, a row of bars each, with the hidden icons' flyout

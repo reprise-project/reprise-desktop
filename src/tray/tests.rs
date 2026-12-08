@@ -159,14 +159,16 @@ fn a_remembered_reprise_item_shows_the_interfaces_own_picture() {
         art: Some(art.into()),
     };
     let phone = row(&TrayArt::Phone.id());
-    for i in [Interface::Blue, Interface::Glass] {
+    let mut seen = Vec::new();
+    for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
         let drawn = past_art(i, &phone, 24).expect("draws the phone");
         let widths: Vec<u32> = drawn.iter().map(|s| s.width).collect();
         assert_eq!(widths, [16, 24, 32, 48], "{i:?}");
         let own = reprisekit::interfaces::tray_art(i, TrayArt::Phone, 24);
         assert_eq!(Some(drawn[1].to_canvas(24)), own, "{i:?}");
+        assert!(!seen.contains(&drawn), "{i:?} draws its own");
+        seen.push(drawn);
     }
-    assert_eq!(past_art(Interface::Classic, &phone, 24), None);
     let bell = row(&TrayArt::Bell {
         unseen: 0,
         dnd: false,
@@ -219,39 +221,27 @@ fn an_open_customize_list_repictures_its_rows_for_a_new_interface() {
         "a live row takes what it draws"
     );
     repicture(&mut t, live, &choices, &mut icons, Interface::Classic);
-    assert_eq!(
-        *t.entries[1].icon,
-        past_icon(&mut icons, Some(file), list)[..],
-        "Classic draws the kept icon"
-    );
+    let classic = past_art(Interface::Classic, &phone, list).expect("Classic draws the phone");
+    assert_ne!(classic, glass);
+    assert_eq!(*t.entries[1].icon, classic[..], "Classic's picture");
 }
 
 #[test]
-fn a_live_row_without_a_picture_of_its_own_shows_the_stand_in() {
+fn a_live_row_shows_the_interfaces_own_picture_over_its_named_icon() {
     let stand_in: Arc<[IconSource]> = vec![IconSource::from(Canvas::new(16, 16))].into();
     let restart = TrayItem {
         art: Some(TrayArt::Updates(reprisekit::trayart::Updates::Restart)),
+        named: vec![IconSource::from(Canvas::new(20, 20))].into(),
         ..item("updates", false)
     };
-    assert_eq!(
-        live_icon(Interface::Classic, &restart, 16, &stand_in),
-        stand_in,
-        "an item whose icon name no theme holds"
-    );
-    let named = TrayItem {
-        named: vec![IconSource::from(Canvas::new(20, 20))].into(),
-        ..restart.clone()
-    };
-    assert_eq!(
-        live_icon(Interface::Classic, &named, 16, &stand_in),
-        named.named,
-        "its named icon"
-    );
-    assert_ne!(
-        live_icon(Interface::Glass, &restart, 16, &stand_in),
-        stand_in,
-        "Glass's own picture"
-    );
+    let mut seen = Vec::new();
+    for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        let shown = live_icon(i, &restart, 16, &stand_in);
+        assert_ne!(shown, stand_in, "{i:?}");
+        assert_ne!(shown, restart.named, "{i:?}");
+        assert!(!seen.contains(&shown), "{i:?} draws its own");
+        seen.push(shown);
+    }
 }
 
 #[test]
@@ -318,17 +308,12 @@ fn a_balloon_about_a_tray_picture_draws_the_interfaces_own_at_each_size() {
         "no art, the sent icon"
     );
     n.art = Some(TrayArt::Phone);
-    for i in [Interface::Blue, Interface::Glass] {
+    for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
         for px in [18, 46, 50, 100] {
             let own = reprisekit::interfaces::tray_art(i, TrayArt::Phone, px);
             assert_eq!(n.app_icon().at(i, px), own, "{i:?} at {px}");
         }
     }
-    assert_eq!(
-        n.app_icon().at(Interface::Classic, 18),
-        sent,
-        "Classic draws the sent icon"
-    );
     assert_eq!(
         n.app_icon.as_slice(),
         theme_icon.as_slice(),
