@@ -424,6 +424,8 @@ pages-input-caps-lock = Ca&ps Lock:
 pages-input-model = &Model:
 pages-input-options = &Options:
 pages-input-model-default = (Default)
+# A keyboard model whose description another model shares, told apart by its xkb code: "Logitech Internet 350 (logii350)".
+pages-input-model-with-code = { $model } ({ $code })
 pages-input-options-hint = Options: xkb names, comma-separated (ctrl:nocaps).
 pages-input-repeat-rate = &Repeat rate:
 pages-input-a-second = a second

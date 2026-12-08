@@ -64,7 +64,7 @@ fn read(rules: &str) -> Option<String> {
         .ok()
 }
 
-/// The registry's keyboard models, in its order.
+/// The registry's keyboard models, in its order; a model with no name is left out.
 pub fn parse_models(xml: &str) -> Vec<Model> {
     let xml = strip_comments(xml);
     let Some(list) = blocks(&xml, "modelList").into_iter().next() else {
@@ -75,7 +75,7 @@ pub fn parse_models(xml: &str) -> Vec<Model> {
         .filter_map(|block| {
             let item = blocks(block, "configItem").into_iter().next()?;
             Some(Model {
-                name: text(item, "name")?,
+                name: text(item, "name").filter(|n| !n.is_empty())?,
                 description: text(item, "description").unwrap_or_default(),
             })
         })
@@ -277,6 +277,29 @@ mod tests {
         );
         assert_eq!(parse(XML).len(), 2, "no model among the layouts");
         assert_eq!(parse_models("<xkbConfigRegistry/>"), []);
+    }
+
+    #[test]
+    fn a_model_with_no_name_is_left_out_and_one_with_no_description_kept() {
+        let xml = "<modelList>\
+            <model><configItem><description>Nameless</description></configItem></model>\
+            <model><configItem><name> </name><description>Blank</description></configItem></model>\
+            <model><configItem><name>bare</name></configItem></model>\
+            <model><configItem><name>empty</name><description></description></configItem></model>\
+            </modelList>";
+        assert_eq!(
+            parse_models(xml),
+            [
+                Model {
+                    name: "bare".into(),
+                    description: String::new()
+                },
+                Model {
+                    name: "empty".into(),
+                    description: String::new()
+                },
+            ]
+        );
     }
 
     #[test]

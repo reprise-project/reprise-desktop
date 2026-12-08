@@ -437,7 +437,8 @@ fn a_plasma_account_becomes_reprise_changes() {
     );
     assert_eq!(
         cells(row(&p, "Keyboard model")),
-        ("System default", "pc105", false)
+        ("(Default)", "pc105", false),
+        "the model combo's own wording"
     );
     assert_eq!(cells(row(&p, "Layout per window")), ("Off", "On", false));
     assert_eq!(

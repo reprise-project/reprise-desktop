@@ -27,13 +27,15 @@ impl LabelTip {
 pub(super) const TIP_TICKS: u8 = 10;
 
 impl Form {
-    /// The label, else the check box or radio, else the list box row under (`x`, `y`), if any:
-    /// an ellipsized one shows its whole text in a tip ([`Form::tip_tick`]).
+    /// The label or drop-down list, else the check box or radio, else the list box row under
+    /// (`x`, `y`), if any: an ellipsized one shows its whole text in a tip ([`Form::tip_tick`]).
     pub(super) fn label_at(&self, x: i32, y: i32) -> Option<TipOn> {
         let cm = self.rendered.controls.get();
         let shown = |it: &Item| self.clip_of(it).is_none_or(|c| c.contains(x, y));
         let label = self.items.iter().position(|it| {
-            matches!(it.control, Control::Label { .. }) && self.at(it).contains(x, y) && shown(it)
+            matches!(it.control, Control::Label { .. } | Control::Combo(_))
+                && self.at(it).contains(x, y)
+                && shown(it)
         });
         let choices = self.rendered.choice_labels.borrow();
         label
@@ -75,10 +77,13 @@ impl Form {
         was
     }
 
+    /// A drop-down list opened under its own tip hides the tip.
     fn tip_shown(&self) -> bool {
-        self.tip.item.is_some_and(|on| {
-            self.own_tip(on).is_some() || self.rendered.ellipsized.borrow().contains(&on)
-        }) && (1..=TIP_TICKS).contains(&self.tip.ticks)
+        !self.popup_open()
+            && self.tip.item.is_some_and(|on| {
+                self.own_tip(on).is_some() || self.rendered.ellipsized.borrow().contains(&on)
+            })
+            && (1..=TIP_TICKS).contains(&self.tip.ticks)
     }
 
     /// The tip list box row `on` has of its own ([`listbox::ListBox::tips`]), or a label's
@@ -156,6 +161,7 @@ impl Form {
                 | Control::Radio { label: text, .. },
                 None,
             ) => Some(crate::text::split_mnemonic(text).0),
+            (Control::Combo(combo), None) => Some(combo.text().to_string()),
             (Control::ListBox { list, .. }, Some(row)) => list.items.get(row).cloned(),
             _ => None,
         }

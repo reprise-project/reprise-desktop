@@ -648,20 +648,33 @@ pub fn fit_preview(page: &mut Form, a: Area, u: TextUnits, rows: u32) -> (u32, u
 const HINT_ROW: i32 = 18;
 
 /// The model combo's rows: Default standing for an empty `[keyboard] model`, then `models` by
-/// description, each standing for its code.
+/// description (the code when it has none) ignoring case, each standing for its code. A
+/// description two models share names the code too.
 fn model_rows(models: &[Model]) -> Vec<ListItem> {
-    let mut models: Vec<&Model> = models.iter().collect();
-    models.sort_by(|a, b| a.description.cmp(&b.description));
-    let row = |text: String, value: &str| ListItem {
-        value: Some(value.to_string()),
-        ..ListItem::new(text)
-    };
     let shown = |m: &Model| match m.description.is_empty() {
         true => m.name.clone(),
         false => m.description.clone(),
     };
+    let mut models: Vec<(String, &Model)> = models.iter().map(|m| (shown(m), m)).collect();
+    models.sort_by_cached_key(|(text, m)| (text.to_lowercase(), m.name.clone()));
+    let shared = |text: &str| models.iter().filter(|(t, _)| t == text).count() > 1;
+    let row = |text: String, value: &str| ListItem {
+        value: Some(value.to_string()),
+        ..ListItem::new(text)
+    };
+    let rows = models.iter().map(|(text, m)| match shared(text) {
+        true => row(
+            tr!(
+                "pages-input-model-with-code",
+                model = text.as_str(),
+                code = m.name.as_str()
+            ),
+            &m.name,
+        ),
+        false => row(text.clone(), &m.name),
+    });
     std::iter::once(row(tr!("pages-input-model-default"), ""))
-        .chain(models.into_iter().map(|m| row(shown(m), &m.name)))
+        .chain(rows)
         .collect()
 }
 

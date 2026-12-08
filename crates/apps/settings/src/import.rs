@@ -278,7 +278,7 @@ impl Setting {
             ),
             Dark(_) => on(welcome::dark(s)),
             Layouts { .. } => layouts_text(&s.kb_layout, &s.kb_variant),
-            KbModel(_) if s.kb_model.is_empty() => tr!("import-system-default"),
+            KbModel(_) if s.kb_model.is_empty() => tr!("pages-input-model-default"),
             KbModel(_) => s.kb_model.clone(),
             KbOptions(_) if s.kb_options.is_empty() => tr!("import-none"),
             KbOptions(_) => s.kb_options.clone(),

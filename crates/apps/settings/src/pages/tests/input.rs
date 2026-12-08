@@ -996,6 +996,39 @@ fn the_keyboard_model_is_picked_from_the_registrys_models_by_description() {
 }
 
 #[test]
+fn the_model_rows_sort_ignoring_case_and_shared_descriptions_name_their_code() {
+    let model = |name: &str, description: &str| reprisefs::xkb::Model {
+        name: name.into(),
+        description: description.into(),
+    };
+    let models = [
+        model("logimel", "Logitech Internet 350"),
+        model("pc105", "Generic 105-key PC"),
+        model("emachines", "eMachines m6800 laptop"),
+        model("logii350", "Logitech Internet 350"),
+        model("bare", ""),
+    ];
+    let form = crate::pages::keyboard(Area::MIN, &models);
+    let Control::Combo(c) = &form.item(KB_MODEL).unwrap().control else {
+        panic!("the model combo");
+    };
+    let rows: Vec<(&str, Option<&str>)> = (c.items.iter())
+        .map(|i| (i.text.as_str(), i.value.as_deref()))
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ("(Default)", Some("")),
+            ("bare", Some("bare")),
+            ("eMachines m6800 laptop", Some("emachines")),
+            ("Generic 105-key PC", Some("pc105")),
+            ("Logitech Internet 350 (logii350)", Some("logii350")),
+            ("Logitech Internet 350 (logimel)", Some("logimel")),
+        ]
+    );
+}
+
+#[test]
 fn an_empty_cursor_theme_is_the_default_row() {
     let sheet = with(&Settings::default());
     let page = &sheet.pages[Page::Cursor.index()];
