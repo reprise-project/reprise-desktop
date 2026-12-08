@@ -3997,7 +3997,10 @@ fn a_dialog_mapping_with_a_trusted_activation_brings_its_minimized_owner_up() {
         let o = c.side.shells[owner.shell].toplevel.clone();
         c.side.shells[t.shell].toplevel.set_parent(Some(&o));
         hs.roundtrip(c);
-        hs.state.win_mut(t.id).unwrap().activate_on_map = Some(std::time::Instant::now());
+        hs.state.win_mut(t.id).unwrap().activate_on_map = Some(crate::activation::Ask {
+            made: std::time::Instant::now(),
+            hold: crate::activation::Hold::Lifetime,
+        });
     });
     assert!(!h.state.win(owner.id).unwrap().minimized);
     assert!(h.state.scene.enabled(h.state.win(dialog.id).unwrap().tree));

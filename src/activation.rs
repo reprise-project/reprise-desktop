@@ -1,8 +1,8 @@
 //! xdg-activation-v1. A trusted token focuses the window; any other only flags
-//! the taskbar button. Trust is stamped at mint ([`Trust`]), or granted by [`Raises`]. A token
-//! keeps its whole lifetime for a window's first map, since a slow launch needs it; a client's
-//! token raises a window already mapped only until the user turns to another program
-//! ([`token_raises`], [`Turns`]).
+//! the taskbar button. Trust is stamped at mint ([`Trust`]), or granted by [`Raises`]. A client's
+//! token raises a window only until the user turns to another program ([`token_raises`],
+//! [`Turns`]), except a first map by another program than the minter ([`Minter`]), a launched
+//! process, which keeps the token's whole lifetime since a slow launch needs it.
 
 use std::time::{Duration, Instant};
 
@@ -33,21 +33,72 @@ const TOKENS_PER_CLIENT: usize = 32;
 enum Trust {
     /// Reprise minted it for the user's own act: a launch, a tray click, a notification action.
     Reprise,
-    /// A client's token minted on the user's input, or one Reprise minted for a process the
-    /// keyboard's holder started; it raises a mapped window while [`Turns::count`] is `turns`.
-    Input { turns: u64 },
+    /// A client's token minted on the user's input (`minter`), or one Reprise minted for a process
+    /// the keyboard's holder started (no `minter`); it raises a window while [`Turns::count`] is
+    /// `turns`.
+    Input { turns: u64, minter: Option<Minter> },
 }
 
-/// Whether a `live` token minted with `trust` (None: untrusted or revoked) focuses its window
-/// when the user has turned to another program `turns` times ([`Turns`]). A window not yet
-/// `mapped` takes it on any trust; one already mapped on Reprise's, or on a client's only while
-/// the user has not turned to another program since mint.
-fn token_raises(trust: Option<&Trust>, live: bool, mapped: bool, turns: u64) -> bool {
-    live && trust.is_some_and(|t| match t {
-        _ if !mapped => true,
-        Trust::Reprise => true,
-        Trust::Input { turns: at_mint } => *at_mint == turns,
-    })
+/// The program behind a connection: the connection, its process and its Flatpak app. Another
+/// connection of the same process or the same Flatpak app is the same program; an unsandboxed
+/// helper process is not.
+#[derive(Clone, Debug)]
+struct Minter {
+    client: ClientId,
+    pid: Option<i32>,
+    app: Option<String>,
+}
+
+impl Minter {
+    fn same_program(&self, other: &Minter) -> bool {
+        self.client == other.client
+            || self.pid.is_some() && self.pid == other.pid
+            || self.app.is_some() && self.app == other.app
+    }
+}
+
+/// How long a verdict to raise a window holds: for the token's or grant's lifetime, or only while
+/// [`Turns::count`] stays at a count.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hold {
+    Lifetime,
+    WhileTurns(u64),
+}
+
+/// A trusted activation asked before its window mapped: when the token or grant behind it was
+/// made, and how long its verdict holds ([`honoured_at_map`]).
+#[derive(Clone, Copy, Debug)]
+pub struct Ask {
+    pub made: Instant,
+    pub hold: Hold,
+}
+
+/// Whether a `live` token minted with `trust` (None: untrusted or revoked) focuses a window of
+/// program `window` when the user has turned to another program `turns` times ([`Turns`]), and
+/// for how long. Reprise's token does for its lifetime, as does a client's for a window's first
+/// map (not yet `mapped`) by another program than the minter; otherwise a client's does while the
+/// user has not turned since mint.
+fn token_raises(
+    trust: Option<&Trust>,
+    live: bool,
+    mapped: bool,
+    window: Option<&Minter>,
+    turns: u64,
+) -> Option<Hold> {
+    match trust.filter(|_| live)? {
+        Trust::Reprise => Some(Hold::Lifetime),
+        Trust::Input { minter, .. }
+            if !mapped
+                && minter
+                    .as_ref()
+                    .is_none_or(|m| !window.is_some_and(|w| m.same_program(w))) =>
+        {
+            Some(Hold::Lifetime)
+        }
+        Trust::Input { turns: at_mint, .. } => {
+            (*at_mint == turns).then_some(Hold::WhileTurns(turns))
+        }
+    }
 }
 
 /// Set on every live token when a lock engages: trust minted before the lock is over.
@@ -206,6 +257,15 @@ impl LastPress {
 #[derive(Default)]
 pub struct Raises(Vec<Grant>);
 
+/// The window an activation asks to raise, as [`Raises::take`] weighs it. A sandboxed process,
+/// or a child of a granted one, takes no grant by process.
+struct Asking<'a> {
+    app: Option<&'a DesktopId>,
+    pid: Option<i32>,
+    sandboxed: bool,
+    mapped: bool,
+}
+
 struct Grant {
     app: Option<DesktopId>,
     pid: Option<i32>,
@@ -235,27 +295,32 @@ impl Raises {
         });
     }
 
-    /// Uses up the live grant for a window of `app`, else for one of process `pid`, that raises
-    /// a window `mapped` or not when the user's turns are `turns`, and returns when it was made.
-    /// A child of a granted process gets none: a launcher's tray item would otherwise hand the
-    /// raise to everything it started.
-    fn take(
-        &mut self,
-        app: Option<&DesktopId>,
-        pid: Option<i32>,
-        mapped: bool,
-        turns: u64,
-        now: Instant,
-    ) -> Option<Instant> {
+    /// Uses up the live grant for `window`'s app, else for its process, that raises it as a token
+    /// would ([`token_raises`]), the granted process standing for the minter.
+    fn take(&mut self, window: &Asking, turns: u64, now: Instant) -> Option<Ask> {
         (self.0).retain(|g| now.saturating_duration_since(g.at) < TOKEN_LIFETIME);
-        let raises = |g: &Grant| !mapped || g.turns == turns;
-        let by_app =
-            app.and_then(|app| (self.0.iter()).position(|g| g.names(Some(app), None) && raises(g)));
-        let by_pid = || {
-            pid.and_then(|pid| (self.0.iter()).position(|g| g.names(None, Some(pid)) && raises(g)))
+        let launched = |g: &Grant| g.pid.is_none_or(|p| window.pid.is_some_and(|o| o != p));
+        let hold = |g: &Grant| {
+            if !window.mapped && launched(g) {
+                Some(Hold::Lifetime)
+            } else {
+                (g.turns == turns).then_some(Hold::WhileTurns(turns))
+            }
         };
-        let i = by_app.or_else(by_pid)?;
-        Some(self.0.remove(i).at)
+        let by_app = (window.app).and_then(|app| {
+            (self.0.iter()).position(|g| g.names(Some(app), None) && hold(g).is_some())
+        });
+        let pid = window.pid.filter(|_| !window.sandboxed);
+        let by_pid = || {
+            pid.and_then(|pid| {
+                (self.0.iter()).position(|g| g.names(None, Some(pid)) && hold(g).is_some())
+            })
+        };
+        let g = self.0.remove(by_app.or_else(by_pid)?);
+        Some(Ask {
+            made: g.at,
+            hold: hold(&g)?,
+        })
     }
 
     pub fn clear(&mut self) {
@@ -301,13 +366,15 @@ impl XdgActivationHandler for State {
         }
         if dropped || pressed || client_token_trusted(serial_ok, token_client, focus_client) {
             let turns = self.turns.count();
-            data.user_data.insert_if_missing(|| Trust::Input { turns });
+            let minter = (data.client_id.as_ref()).map(|id| self.program_of(id));
+            data.user_data
+                .insert_if_missing(|| Trust::Input { turns, minter });
         }
         true
     }
 
-    /// Focus the window for a trusted token, else flag it. A window not yet mapped keeps when the
-    /// token or grant that trusts it was made, for `map_managed` ([`honoured_at_map`]).
+    /// Focus the window for a trusted token, else flag it. A window not yet mapped keeps a
+    /// trusted verdict for `map_managed` ([`honoured_at_map`]).
     fn request_activation(
         &mut self,
         token: XdgActivationToken,
@@ -330,18 +397,29 @@ impl XdgActivationHandler for State {
         });
         let mapped = self.win(w).is_some_and(|win| win.mapped);
         let turns = self.turns.count();
-        let by_token = token_raises(trust, live, mapped, turns).then_some(data.timestamp);
-        let pid = (self.client_pid(w)).filter(|_| !crate::sandbox::resource_sandboxed(&root));
-        let made = by_token.or_else(|| {
-            live.then(|| (self.raises).take(app.as_ref(), pid, mapped, turns, Instant::now()))
+        let program = root.client().map(|c| self.program_of(&c.id()));
+        let by_token = token_raises(trust, live, mapped, program.as_ref(), turns).map(|hold| Ask {
+            made: data.timestamp,
+            hold,
+        });
+        let pid = self.client_pid(w);
+        let sandboxed = crate::sandbox::resource_sandboxed(&root);
+        let window = Asking {
+            app: app.as_ref(),
+            pid,
+            sandboxed,
+            mapped,
+        };
+        let ask = by_token.or_else(|| {
+            live.then(|| (self.raises).take(&window, turns, Instant::now()))
                 .flatten()
         });
-        let trusted = made.is_some();
+        let trusted = ask.is_some();
         let Some(win) = self.win_mut(w) else {
             return;
         };
         if !mapped {
-            win.activate_on_map = made.or(win.activate_on_map);
+            win.activate_on_map = ask.or(win.activate_on_map);
             return;
         }
         let minimized = win.minimized;
@@ -364,10 +442,17 @@ impl XdgActivationHandler for State {
     }
 }
 
-/// Whether an activation asked before its window mapped, on a token or grant made `at`, still
-/// focuses the window as it maps: only within the token's lifetime.
-pub fn honoured_at_map(at: Option<Instant>) -> bool {
-    at.is_some_and(|at| at.elapsed() < TOKEN_LIFETIME)
+/// Whether a trusted activation asked before its window mapped still focuses the window as it
+/// maps, when the user has turned to another program `turns` times: within the lifetime of the
+/// token or grant, and while its verdict holds.
+pub fn honoured_at_map(ask: Option<Ask>, turns: u64) -> bool {
+    ask.is_some_and(|a| {
+        a.made.elapsed() < TOKEN_LIFETIME
+            && match a.hold {
+                Hold::Lifetime => true,
+                Hold::WhileTurns(n) => n == turns,
+            }
+    })
 }
 
 /// A lock engaged: no token minted before it focuses a window; each still flags its window.
@@ -393,7 +478,10 @@ impl State {
     /// only until the user turns to another program ([`token_raises`]).
     pub fn new_holder_token(&mut self) -> String {
         let turns = self.turns.count();
-        self.mint(Trust::Input { turns })
+        self.mint(Trust::Input {
+            turns,
+            minter: None,
+        })
     }
 
     fn mint(&mut self, trust: Trust) -> String {
@@ -414,6 +502,21 @@ impl State {
         AppId::new(app_id)
             .and_then(|a| reprisefs::apps::entry_for_app_id(&self.app_index, &a, |_| true))
             .map(|e| e.id.clone())
+    }
+
+    /// The program behind connection `id`. Xwayland's and Reprise's own connections carry no
+    /// `ClientState`, so they get no pid or app and match only themselves.
+    fn program_of(&self, id: &ClientId) -> Minter {
+        let data = self.dh.backend_handle().get_client_data(id.clone()).ok();
+        let state =
+            (data.as_deref()).and_then(|d| d.downcast_ref::<crate::compositor::ClientState>());
+        Minter {
+            client: id.clone(),
+            pid: state.and_then(|_| self.pid_of_client(id)),
+            app: state
+                .map(|s| &s.sandbox)
+                .and_then(|s| s.flatpak_app().filter(|_| s.sandboxed())),
+        }
     }
 
     /// The client whose surface has the keyboard.
@@ -831,6 +934,16 @@ pub(crate) mod tests {
 
     const MAPPED: bool = true;
 
+    /// An unsandboxed window of `app`, run by `pid`.
+    fn asking(app: Option<&DesktopId>, pid: Option<i32>, mapped: bool) -> Asking<'_> {
+        Asking {
+            app,
+            pid,
+            sandboxed: false,
+            mapped,
+        }
+    }
+
     #[test]
     fn token_from_the_keyboard_focused_client_is_trusted() {
         let (focused, _) = two_clients();
@@ -893,19 +1006,17 @@ pub(crate) mod tests {
         let id = |n: &str| Some(DesktopId::from_file_name(n).unwrap());
         r.grant(id("calc.desktop"), None, 0, at);
         assert!(
-            !r.take(id("chars.desktop").as_ref(), None, MAPPED, 0, at)
+            !r.take(&asking(id("chars.desktop").as_ref(), None, MAPPED), 0, at)
                 .is_some(),
             "another program"
         );
         assert!(
-            !r.take(None, None, MAPPED, 0, at).is_some(),
+            !r.take(&asking(None, None, MAPPED), 0, at).is_some(),
             "a window of no known program"
         );
         assert!(
             !r.take(
-                id("calc.desktop").as_ref(),
-                None,
-                MAPPED,
+                &asking(id("calc.desktop").as_ref(), None, MAPPED),
                 0,
                 at + TOKEN_LIFETIME
             )
@@ -916,11 +1027,11 @@ pub(crate) mod tests {
         r.grant(id("calc.desktop"), None, 0, at);
         let later = at + Duration::from_secs(1);
         assert!(
-            r.take(id("calc.desktop").as_ref(), None, MAPPED, 0, later)
+            r.take(&asking(id("calc.desktop").as_ref(), None, MAPPED), 0, later)
                 .is_some()
         );
         assert!(
-            !r.take(id("calc.desktop").as_ref(), None, MAPPED, 0, later)
+            !r.take(&asking(id("calc.desktop").as_ref(), None, MAPPED), 0, later)
                 .is_some(),
             "a second pick of the same program renews its grant, it doesn't add one"
         );
@@ -933,38 +1044,67 @@ pub(crate) mod tests {
         let mut r = Raises::default();
         r.grant(None, Some(pid), 0, at);
         assert!(
-            !r.take(None, Some(other), MAPPED, 0, at).is_some(),
+            !r.take(&asking(None, Some(other), MAPPED), 0, at).is_some(),
             "another process"
         );
         assert!(
-            !r.take(None, None, MAPPED, 0, at).is_some(),
+            !r.take(&asking(None, None, MAPPED), 0, at).is_some(),
             "a window of no known process"
         );
-        assert!(r.take(None, Some(pid), MAPPED, 0, at).is_some());
-        assert!(!r.take(None, Some(pid), MAPPED, 0, at).is_some(), "once");
+        assert!(r.take(&asking(None, Some(pid), MAPPED), 0, at).is_some());
+        assert!(
+            !r.take(&asking(None, Some(pid), MAPPED), 0, at).is_some(),
+            "once"
+        );
         r.grant(None, Some(pid), 0, at);
         assert!(
-            !r.take(None, Some(pid), MAPPED, 0, at + TOKEN_LIFETIME)
+            !r.take(&asking(None, Some(pid), MAPPED), 0, at + TOKEN_LIFETIME)
                 .is_some(),
             "expired"
         );
     }
 
     #[test]
-    fn a_raise_grant_lapses_once_the_user_turns_elsewhere_except_for_a_first_map() {
+    fn a_raise_grant_lapses_once_the_user_turns_elsewhere_except_for_another_processs_first_map() {
         let at = Instant::now();
         let id = |n: &str| Some(DesktopId::from_file_name(n).unwrap());
+        let chat = id("chat.desktop");
         let mut r = Raises::default();
-        r.grant(id("chat.desktop"), Some(7), 3, at);
+        r.grant(chat.clone(), Some(7), 3, at);
         assert!(
-            !r.take(id("chat.desktop").as_ref(), Some(7), MAPPED, 4, at)
+            !r.take(&asking(chat.as_ref(), Some(7), MAPPED), 4, at)
                 .is_some(),
             "moved"
         );
         assert!(
-            r.take(id("chat.desktop").as_ref(), Some(7), !MAPPED, 4, at)
+            !r.take(&asking(chat.as_ref(), Some(7), !MAPPED), 4, at)
                 .is_some(),
-            "a first map keeps the grant's whole lifetime"
+            "a first map by the granted process follows the turns"
+        );
+        assert!(
+            !r.take(&asking(chat.as_ref(), None, !MAPPED), 4, at)
+                .is_some(),
+            "a first map by a process not known"
+        );
+        let hold = |r: &mut Raises, pid: Option<i32>, turns: u64| {
+            (r.take(&asking(chat.as_ref(), pid, !MAPPED), turns, at)).map(|a| a.hold)
+        };
+        assert_eq!(
+            hold(&mut r, Some(8), 4),
+            Some(Hold::Lifetime),
+            "a first map by another process of the program keeps the grant's whole lifetime"
+        );
+        r.grant(chat.clone(), Some(7), 3, at);
+        assert_eq!(
+            hold(&mut r, Some(7), 3),
+            Some(Hold::WhileTurns(3)),
+            "the granted process's first map before the user turns, only until the user does"
+        );
+        r.grant(chat.clone(), None, 3, at);
+        assert!(
+            r.take(&asking(chat.as_ref(), Some(7), !MAPPED), 4, at)
+                .is_some(),
+            "a grant naming no process: a program a search result started cold"
         );
     }
 
@@ -976,36 +1116,135 @@ pub(crate) mod tests {
         r.grant(id("chat.desktop"), Some(7), 0, at);
         r.grant(None, Some(7), 0, at);
         assert!(
-            !r.take(id("chat.desktop").as_ref(), None, MAPPED, 0, at)
+            !r.take(&asking(id("chat.desktop").as_ref(), None, MAPPED), 0, at)
                 .is_some(),
             "the newer grant names no app"
         );
-        assert!(r.take(None, Some(7), MAPPED, 0, at).is_some());
+        assert!(r.take(&asking(None, Some(7), MAPPED), 0, at).is_some());
+    }
+
+    fn program(client: &ClientId, pid: Option<i32>, app: Option<&str>) -> Minter {
+        Minter {
+            client: client.clone(),
+            pid,
+            app: app.map(String::from),
+        }
     }
 
     #[test]
-    fn a_clients_token_raises_a_mapped_window_only_until_the_user_turns_to_another_program() {
-        let input = Trust::Input { turns: 4 };
+    fn a_clients_token_raises_only_until_the_user_turns_except_for_another_programs_first_map() {
+        let (minter, launched) = two_clients();
+        let own = program(&minter, Some(7), None);
+        let other = program(&launched, Some(8), None);
+        let input = Trust::Input {
+            turns: 4,
+            minter: Some(own.clone()),
+        };
+        let holder = Trust::Input {
+            turns: 4,
+            minter: None,
+        };
         let (live, mapped) = (true, true);
-        assert!(token_raises(Some(&input), live, mapped, 4));
-        assert!(
-            !token_raises(Some(&input), live, mapped, 5),
+        let (own, other) = (Some(&own), Some(&other));
+        let turns = Some(Hold::WhileTurns(4));
+        assert_eq!(token_raises(Some(&input), live, mapped, own, 4), turns);
+        assert_eq!(
+            token_raises(Some(&input), live, mapped, own, 5),
+            None,
             "the user turned to another program"
         );
-        assert!(
-            token_raises(Some(&input), live, !mapped, 5),
-            "a first map keeps the token's whole lifetime"
+        assert_eq!(
+            token_raises(Some(&input), live, !mapped, own, 4),
+            turns,
+            "the minter's first map, only until the user turns"
         );
-        assert!(
-            token_raises(Some(&Trust::Reprise), live, mapped, 5),
+        assert_eq!(
+            token_raises(Some(&input), live, !mapped, own, 5),
+            None,
+            "the minter's first map after the user turned"
+        );
+        assert_eq!(
+            token_raises(Some(&input), live, !mapped, other, 5),
+            Some(Hold::Lifetime),
+            "a launched program's first map keeps the token's whole lifetime"
+        );
+        assert_eq!(
+            token_raises(Some(&input), live, mapped, other, 5),
+            None,
+            "a launched program's window already mapped"
+        );
+        assert_eq!(
+            token_raises(Some(&holder), live, !mapped, own, 5),
+            Some(Hold::Lifetime),
+            "a first map with the token minted for a process the keyboard's holder started"
+        );
+        assert_eq!(
+            token_raises(Some(&Trust::Reprise), live, mapped, own, 5),
+            Some(Hold::Lifetime),
             "Reprise's token, from a tray click"
         );
-        assert!(!token_raises(Some(&input), !live, mapped, 4), "expired");
-        assert!(
-            !token_raises(Some(&Trust::Reprise), !live, !mapped, 4),
+        assert_eq!(
+            token_raises(Some(&input), !live, mapped, own, 4),
+            None,
             "expired"
         );
-        assert!(!token_raises(None, live, !mapped, 4), "untrusted");
+        assert_eq!(
+            token_raises(Some(&Trust::Reprise), !live, !mapped, own, 4),
+            None,
+            "expired"
+        );
+        assert_eq!(
+            token_raises(None, live, !mapped, other, 4),
+            None,
+            "untrusted"
+        );
+    }
+
+    #[test]
+    fn another_connection_of_the_same_process_or_sandboxed_app_is_the_same_program() {
+        let (a, b) = two_clients();
+        let flatpak = Some("org.example.Chat");
+        assert!(program(&a, Some(7), None).same_program(&program(&b, Some(7), None)));
+        assert!(program(&a, Some(7), flatpak).same_program(&program(&b, Some(8), flatpak)));
+        assert!(
+            !program(&a, Some(7), None).same_program(&program(&b, Some(8), None)),
+            "a helper process"
+        );
+        assert!(
+            !program(&a, None, None).same_program(&program(&b, None, None)),
+            "neither known"
+        );
+    }
+
+    #[test]
+    fn a_connection_without_client_state_is_its_own_minter_and_no_other() {
+        let mut h = Harness::new();
+        let mut sockets = Vec::new();
+        let mut connect = || {
+            let (a, b) = std::os::unix::net::UnixStream::pair().expect("pair");
+            sockets.push(b);
+            h.state
+                .dh
+                .insert_client(a, std::sync::Arc::new(NoData))
+                .expect("client")
+                .id()
+        };
+        let (x, y) = (connect(), connect());
+        let own = h.state.program_of(&x);
+        let input = Trust::Input {
+            turns: 4,
+            minter: Some(own.clone()),
+        };
+        assert_eq!(
+            token_raises(Some(&input), true, false, Some(&h.state.program_of(&x)), 5),
+            None,
+            "its own first map after the user turned"
+        );
+        assert_eq!(
+            token_raises(Some(&input), true, false, Some(&h.state.program_of(&y)), 5),
+            Some(Hold::Lifetime),
+            "another connection of the same process"
+        );
     }
 
     #[test]
@@ -1122,15 +1361,170 @@ pub(crate) mod tests {
         assert_eq!(m.h.state.focused, Some(m.sheet.id));
     }
 
+    /// Program `a`, whose `folder` minted `token` on a click while it had the keyboard, and
+    /// program `b`'s `other`.
+    struct Left {
+        h: Harness,
+        a: TestClient,
+        folder: Toplevel,
+        /// Its client stays connected while the test runs.
+        b: (TestClient, Toplevel),
+        token: String,
+    }
+
+    fn desk() -> Harness {
+        let mut h = Harness::new();
+        h.output("TEST-1", 1024, 768);
+        h
+    }
+
+    fn mint_in(mut h: Harness, mut a: TestClient, b_pid: i32) -> Left {
+        let folder = h.map_toplevel(&mut a, "test.folder", 300, 200);
+        let mut b = h.connect_as(b_pid);
+        let other = h.map_toplevel(&mut b, "test.other", 300, 200);
+        let click = click_on(&mut h, &mut a, folder);
+        a.token_on(click, folder);
+        h.roundtrip(&mut a);
+        let token = a.side.tokens.last().expect("a token").clone();
+        Left {
+            h,
+            a,
+            folder,
+            b: (b, other),
+            token,
+        }
+    }
+
+    /// [`mint_in`] for program `a` running as `a_pid`, after which the user clicked into `other`.
+    fn left(a_pid: i32, b_pid: i32) -> Left {
+        let mut h = desk();
+        let a = h.connect_as(a_pid);
+        let mut l = mint_in(h, a, b_pid);
+        l.turn_away();
+        l
+    }
+
+    /// `t` asks for activation on `token` before its first buffer, then maps.
+    fn map_with_token(h: &mut Harness, c: &mut TestClient, token: &str, t: Toplevel) {
+        ask_with_token(h, c, token, t);
+        h.resize_self(c, t, 300, 200);
+    }
+
+    fn ask_with_token(h: &mut Harness, c: &mut TestClient, token: &str, t: Toplevel) {
+        c.activate(token, t);
+        h.roundtrip(c);
+    }
+
+    impl Left {
+        /// A click into `other` where no window lies over it.
+        fn turn_away(&mut self) {
+            user_click(&mut self.h, &mut self.b.0, self.b.1, Corner::BottomRight);
+        }
+
+        /// `a` hides its `folder` with a null buffer.
+        fn hide_folder(&mut self) {
+            let folder = self.folder;
+            let surface = self.a.side.shells[folder.shell].surface.clone();
+            surface.attach(None, 0, 0);
+            surface.commit();
+            self.h.roundtrip(&mut self.a);
+            self.a.side.shells[folder.shell].size = (0, 0);
+            surface.commit();
+            self.h.roundtrip(&mut self.a);
+            assert!(
+                !self.h.state.win(folder.id).expect("folder").mapped,
+                "hidden"
+            );
+        }
+
+        fn flashed(&self, t: Toplevel) -> bool {
+            assert_eq!(
+                self.h.state.focused,
+                Some(self.b.1.id),
+                "the other keeps it"
+            );
+            (self.h.state.win(t.id)).is_some_and(|w| w.attention.is_some())
+        }
+    }
+
     #[test]
-    fn a_token_used_after_the_keyboard_moved_on_still_focuses_a_first_map() {
-        let mut m = minted();
-        m.click_other();
-        let new = m.h.open_toplevel(&mut m.a, "test.new", |_| {});
-        let token = m.token.clone();
-        m.present(&token, new);
-        m.h.resize_self(&mut m.a, new, 300, 200);
-        assert_eq!(m.h.state.focused, Some(new.id));
+    fn a_token_used_after_the_user_left_its_program_still_focuses_a_launched_programs_first_map() {
+        let mut l = left(i32::MAX - 466, i32::MAX - 467);
+        let mut c = l.h.connect_as(i32::MAX - 468);
+        let new = l.h.open_toplevel(&mut c, "test.new", |_| {});
+        map_with_token(&mut l.h, &mut c, &l.token, new);
+        assert_eq!(l.h.state.focused, Some(new.id));
+    }
+
+    #[test]
+    fn a_token_used_after_the_user_left_its_program_flashes_a_new_window_of_its_own() {
+        let mut l = left(i32::MAX - 469, i32::MAX - 470);
+        let new = l.h.open_toplevel(&mut l.a, "test.new", |_| {});
+        map_with_token(&mut l.h, &mut l.a, &l.token, new);
+        assert!(l.flashed(new));
+    }
+
+    #[test]
+    fn a_token_used_after_the_user_left_its_program_does_not_raise_its_window_shown_again() {
+        let mut l = left(i32::MAX - 471, i32::MAX - 472);
+        l.hide_folder();
+        let folder = l.folder;
+        map_with_token(&mut l.h, &mut l.a, &l.token, folder);
+        assert_eq!(l.h.state.focused, Some(l.b.1.id), "the other keeps it");
+    }
+
+    #[test]
+    fn a_new_window_asked_for_before_the_user_left_its_program_and_mapped_after_flashes() {
+        let mut h = desk();
+        let a = h.connect_as(i32::MAX - 475);
+        let mut l = mint_in(h, a, i32::MAX - 476);
+        let new = l.h.open_toplevel(&mut l.a, "test.new", |_| {});
+        ask_with_token(&mut l.h, &mut l.a, &l.token, new);
+        l.turn_away();
+        l.h.resize_self(&mut l.a, new, 300, 200);
+        assert!(l.flashed(new));
+    }
+
+    #[test]
+    fn a_window_asked_for_before_the_user_left_its_program_and_shown_again_after_stays_behind() {
+        let mut h = desk();
+        let a = h.connect_as(i32::MAX - 477);
+        let mut l = mint_in(h, a, i32::MAX - 478);
+        l.hide_folder();
+        let folder = l.folder;
+        // A while later: past the flicker and the handover that give a hidden window's
+        // program the keyboard back.
+        let win = l.h.state.win_mut(folder.id).expect("folder");
+        if let Some(f) = win.last_frame.as_mut() {
+            f.at -= Duration::from_secs(1);
+        }
+        l.h.state.focus_handover = None;
+        ask_with_token(&mut l.h, &mut l.a, &l.token, folder);
+        l.turn_away();
+        l.h.resize_self(&mut l.a, folder, 300, 200);
+        assert_eq!(l.h.state.focused, Some(l.b.1.id), "the other keeps it");
+    }
+
+    #[test]
+    fn a_token_used_after_the_user_left_its_program_flashes_a_window_of_its_second_connection() {
+        let mut l = left(i32::MAX - 479, i32::MAX - 480);
+        let mut again = l.h.connect_as(i32::MAX - 479);
+        let new = l.h.open_toplevel(&mut again, "test.new", |_| {});
+        map_with_token(&mut l.h, &mut again, &l.token, new);
+        assert!(l.flashed(new));
+    }
+
+    #[test]
+    fn a_token_used_after_the_user_left_its_sandboxed_app_flashes_a_window_of_another_process() {
+        const APP: &str = "org.example.Chat";
+        let mut h = desk();
+        let a = h.connect_in_flatpak_as(APP, i32::MAX - 481);
+        let mut l = mint_in(h, a, i32::MAX - 482);
+        l.turn_away();
+        let mut helper = l.h.connect_in_flatpak_as(APP, i32::MAX - 483);
+        let new = l.h.open_toplevel(&mut helper, "test.new", |_| {});
+        map_with_token(&mut l.h, &mut helper, &l.token, new);
+        assert!(l.flashed(new));
     }
 
     #[test]
@@ -1143,7 +1537,10 @@ pub(crate) mod tests {
         c.activate(&token, new);
         m.h.roundtrip(&mut c);
         let win = m.h.state.win_mut(new.id).expect("the new window");
-        win.activate_on_map = win.activate_on_map.map(|at| at - TOKEN_LIFETIME);
+        win.activate_on_map = (win.activate_on_map).map(|a| Ask {
+            made: a.made - TOKEN_LIFETIME,
+            ..a
+        });
         m.h.resize_self(&mut c, new, 300, 200);
         assert_eq!(m.h.state.focused, Some(m.other.id), "the other keeps it");
         assert!((m.h.state.win(new.id)).is_some_and(|w| w.attention.is_some()));
@@ -1331,14 +1728,21 @@ pub(crate) mod tests {
 
     /// The tray item "chat", served by `pid`.
     fn tray_item(h: &mut Harness, pid: i32) {
-        use std::os::fd::AsRawFd;
-        let (tx, wake, _heard) = crate::tray::headless(&mut h.state);
-        let item = crate::tray::TrayItem {
+        add_tray_item(h, chat_item(pid));
+    }
+
+    fn chat_item(pid: i32) -> crate::tray::TrayItem {
+        crate::tray::TrayItem {
             id: "chat".into(),
             key: "chat".into(),
             pid: Some(pid),
             ..Default::default()
-        };
+        }
+    }
+
+    fn add_tray_item(h: &mut Harness, item: crate::tray::TrayItem) {
+        use std::os::fd::AsRawFd;
+        let (tx, wake, _heard) = crate::tray::headless(&mut h.state);
         tx.send(crate::tray::TrayEvent::Added(item)).expect("send");
         // SAFETY: `wake` is an open eventfd and the buffer a live 8-byte local.
         let n = unsafe { libc::write(wake.as_raw_fd(), (&1u64 as *const u64).cast(), 8) };
@@ -1348,7 +1752,11 @@ pub(crate) mod tests {
 
     /// A click on the tray item `pid` serves; the press goes to Reprise.
     fn click_tray_item(h: &mut Harness, pid: i32) {
-        tray_item(h, pid);
+        click_item(h, chat_item(pid));
+    }
+
+    fn click_item(h: &mut Harness, item: crate::tray::TrayItem) {
+        add_tray_item(h, item);
         h.state.turns.input_to(None);
         let click = crate::tray::TrayCommand::Click {
             id: "chat".into(),
@@ -1372,6 +1780,32 @@ pub(crate) mod tests {
     #[test]
     fn a_program_whose_tray_item_was_not_clicked_flashes_its_task_button() {
         let mut b = own_token_behind(i32::MAX - 409, false);
+        b.present();
+        assert!(b.flashed());
+    }
+
+    #[test]
+    fn a_tray_click_lets_no_other_process_of_its_program_raise_a_window() {
+        let mut b = own_token_behind(i32::MAX - 473, false);
+        b.h.state.app_index = vec![reprisefs::apps::AppEntry {
+            plain_name: None,
+            name: "Chat".into(),
+            exec_line: String::new(),
+            terminal: false,
+            id: "test.chat.desktop".parse().unwrap(),
+            icon: None,
+            startup_wm_class: None,
+            categories: Vec::new(),
+            mime_types: Vec::new(),
+            shown: true,
+            path: None,
+            actions: Vec::new(),
+        }];
+        let item = crate::tray::TrayItem {
+            app_id: Some("test.chat".into()),
+            ..chat_item(i32::MAX - 474)
+        };
+        click_item(&mut b.h, item);
         b.present();
         assert!(b.flashed());
     }

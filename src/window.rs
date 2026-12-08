@@ -333,9 +333,8 @@ pub struct Window {
     pub attention: Option<std::time::Instant>,
     /// Whether an X11 window's client marks it urgent, as last seen.
     pub urgent: bool,
-    /// When the token or grant behind a trusted activation asked before it mapped was made
-    /// ([`crate::activation::honoured_at_map`]).
-    pub activate_on_map: Option<std::time::Instant>,
+    /// A trusted activation asked before it mapped ([`crate::activation::honoured_at_map`]).
+    pub activate_on_map: Option<crate::activation::Ask>,
     /// The launch that let this window take focus at map, returned if it withdraws still focused.
     pub launch: Option<crate::mapfocus::Launch>,
     /// It has held the keyboard since it last mapped; the keyboard falls back to a sticky note
@@ -795,15 +794,22 @@ impl State {
 
     /// The process of the Wayland client owning `surface`.
     pub fn surface_pid(&self, surface: &WlSurface) -> Option<i32> {
-        let client = surface.client()?;
+        self.pid_of_client(&surface.client()?.id())
+    }
+
+    /// The process of Wayland client `id`.
+    pub fn pid_of_client(
+        &self,
+        id: &smithay::reexports::wayland_server::backend::ClientId,
+    ) -> Option<i32> {
+        let handle = self.dh.backend_handle();
         #[cfg(test)]
-        if let Some(pid) = client
-            .get_data::<crate::compositor::ClientState>()
-            .and_then(|d| d.pid)
+        if let Some(pid) = (handle.get_client_data(id.clone()).ok())
+            .and_then(|d| d.downcast_ref::<crate::compositor::ClientState>()?.pid)
         {
             return Some(pid);
         }
-        let pid = client.get_credentials(&self.dh).ok()?.pid;
+        let pid = handle.get_client_credentials(id.clone()).ok()?.pid;
         (pid > 0).then_some(pid)
     }
 

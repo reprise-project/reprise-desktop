@@ -80,6 +80,8 @@ pub struct TrayItem {
     pub pid: Option<i32>,
     /// The app `service` runs as: a sandboxed app's id, else the Reprise app scope's desktop id.
     pub app_id: Option<String>,
+    /// `service` runs sandboxed: its windows take a raise by `app_id` only, never by `pid`.
+    pub sandboxed: bool,
     /// `Status` is `NeedsAttention`: the cell shows `attention` when it has one.
     pub needs_attention: bool,
     /// `AttentionIconName` and `AttentionIconPixmap`.
@@ -843,8 +845,9 @@ pub(crate) fn publish_lock(state: &mut State) {
 
 /// Queue a command for the D-Bus thread, if the tray is up. A click or a
 /// menu row is the user acting on the item, so the window it opens takes
-/// focus (`mapfocus::grant`), and its program may raise a window it has
-/// though it answers with a token of its own ([`crate::activation::Raises`]).
+/// focus (`mapfocus::grant`), and its process may raise a window it has
+/// though it answers with a token of its own ([`crate::activation::Raises`]); for a sandboxed
+/// item its app may, since a sandboxed window takes no raise by process.
 pub(crate) fn send(state: &mut State, cmd: TrayCommand) {
     let Some(tray) = state.tray.as_ref() else {
         return;
@@ -852,7 +855,7 @@ pub(crate) fn send(state: &mut State, cmd: TrayCommand) {
     if let TrayCommand::Click { id, .. } | TrayCommand::MenuEvent { id, .. } = &cmd
         && let Some(item) = tray.item(id)
     {
-        let (pid, app) = (item.pid, item.app_id.clone());
+        let (pid, app) = (item.pid, item.app_id.clone().filter(|_| item.sandboxed));
         if let Some(pid) = pid {
             crate::mapfocus::grant(pid);
         }

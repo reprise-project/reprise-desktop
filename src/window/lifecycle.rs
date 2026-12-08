@@ -528,8 +528,9 @@ impl State {
         // A dialog whose owner is on another desktop, minimized or a hidden tab, or a window on a
         // rule's target desktop, maps hidden and shows with its owner or desktop.
         let here = self.on_current_desktop(w);
-        let asked =
-            (self.win(w)).is_some_and(|x| crate::activation::honoured_at_map(x.activate_on_map));
+        let turns = self.turns.count();
+        let asked = (self.win(w))
+            .is_some_and(|x| crate::activation::honoured_at_map(x.activate_on_map, turns));
         // A trusted activation brings a minimized owner up with it.
         if here && !self.desktop_locked() && asked {
             self.restore_owners(w);
