@@ -150,6 +150,8 @@ pub struct Fields<'a> {
     pub field: bool,
     /// The button labels, `&` before an access key; every button takes the widest one's width.
     pub buttons: &'a [String],
+    /// The height the text's room takes at least; a text that fills it gets a line more, so
+    /// its last line keeps a blank line under it.
     pub text_h: Option<i32>,
 }
 
@@ -296,7 +298,11 @@ pub fn layout_at(
             )
         })
         .collect();
-    let text_bottom = body_y + text_span.max(f.text_h.unwrap_or(0));
+    let room = match f.text_h {
+        Some(h) => (text_span + cm.line_pitch).max(h),
+        None => text_span,
+    };
+    let text_bottom = body_y + room;
     let content_bottom = text_bottom.max(icon.map(|r| r.bottom()).unwrap_or(0));
     let mut y = content_bottom;
     let (mut field_label, mut field) = (None, None);
