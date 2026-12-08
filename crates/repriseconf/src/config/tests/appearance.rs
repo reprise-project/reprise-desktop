@@ -441,6 +441,7 @@ fn taskbar_defaults_follow_the_interface() {
             reveal_on_attention: true,
             attention_flash: 30,
             side_width: 0,
+            rows: 1,
             network_meter: false,
             calendar_events: true,
             icons_off: Vec::new(),

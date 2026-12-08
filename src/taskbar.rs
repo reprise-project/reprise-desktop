@@ -2,8 +2,8 @@
 //! `reprisekit::taskbar`; paint is `reprisekit::look::draw_taskbar`.
 
 pub use reprisekit::taskbar::{
-    Band, Bands, PagerButton, PopupCell, TaskEntry, TaskRow, TaskbarCounts, TaskbarHit,
-    TaskbarLayout, TaskbarNames, TaskbarShape, TaskbarState, access, quick_icon_origin, slot_at,
+    Band, Bands, PagerButton, PopupCell, TaskEntry, TaskRow, TaskRows, TaskbarCounts, TaskbarHit,
+    TaskbarLayout, TaskbarNames, TaskbarShape, TaskbarState, access, quick_icon_origin,
 };
 
 use crate::config::TaskbarButtons;
@@ -461,8 +461,9 @@ pub fn lay_slots(
         shape.labelled.gap
     };
     let least = layout.least_button(group_below(shape));
-    let avail = layout.tasks_limit()
-        - layout.tasks_x()
+    // A bar of rows lays its buttons in every row, as one row that long would.
+    let rows = layout.rows();
+    let avail = (layout.tasks_limit() - layout.tasks_x()) * rows + gap * (rows - 1)
         - idle * icon_pitch
         - dialogs.len() as i32 * (least + gap);
     let mut plan = plan_buttons(apps, avail, least, gap, mode);
@@ -569,52 +570,63 @@ pub fn row_units<W>(slots: &[Slot<W>]) -> Vec<std::ops::Range<usize>> {
     units
 }
 
-/// The gap among [`row_units`] that button `from`, dragged to `at` px along the row, drops its unit
-/// into (counted as `move_button` does); `tasks` in along/across form (`TaskbarLayout::along_rects`).
-/// A unit passes a neighbour once the pointer, offset by the grab, crosses the neighbour's centre. In
-/// place is the unit's own index.
-pub fn row_drop_slot<W>(tasks: &[Rect], slots: &[Slot<W>], from: usize, at: i32) -> usize {
+/// The gap among [`row_units`] that button `from`, dragged to `at` (along, across) on the task
+/// rows, drops its unit into (counted as `move_button` does); `tasks` in along/across form
+/// (`TaskbarLayout::along_rects`), laid in `rows`. A unit passes a neighbour in the pointer's row
+/// once the pointer, offset by the grab, crosses the neighbour's centre, and follows every unit
+/// of the rows before it. In place is the unit's own index.
+pub fn row_drop_slot<W>(
+    tasks: &[Rect],
+    rows: TaskRows,
+    slots: &[Slot<W>],
+    from: usize,
+    at: (i32, i32),
+) -> usize {
     let units = row_units(slots);
-    let rects = unit_rects(tasks, &units);
+    let rects = unit_rects(tasks, rows, &units);
+    let (along, across) = at;
+    let gap = |rects: &[Rect], along: i32| rows.gap(rects, along, across);
     let (Some(d), Some(grabbed)) = (
         units.iter().position(|u| u.contains(&from)),
         tasks.get(from),
     ) else {
-        return slot_at(&rects, at);
+        return gap(&rects, along);
     };
-    let Some(unit) = rects.get(d) else {
-        return slot_at(&rects, at);
-    };
-    let past = |r: &Rect, x: i32| x >= r.x + r.width / 2;
-    let lead = at - (grabbed.x - unit.x);
-    let before = rects[..d].iter().filter(|r| past(r, lead)).count();
+    // A unit wrapped across a row break is measured by its part in the grabbed button's row.
+    let row = rows.row_at(grabbed.y);
+    let unit = (tasks[units[d].start..units[d].end.min(tasks.len())].iter())
+        .filter(|r| rows.row_at(r.y) == row)
+        .fold(*grabbed, |a, r| a.union(r));
+    let before = gap(&rects[..d], along - (grabbed.x - unit.x));
     if before < d {
         return before;
     }
-    let lead = at + (unit.right() - grabbed.right());
-    match rects[d + 1..].iter().filter(|r| past(r, lead)).count() {
+    match gap(&rects[d + 1..], along + (unit.right() - grabbed.right())) {
         0 => d,
         after => d + 1 + after,
     }
 }
 
-/// The span each of `units` takes among `tasks`, for the units laid out (the row may leave some out).
-fn unit_rects(tasks: &[Rect], units: &[std::ops::Range<usize>]) -> Vec<Rect> {
+/// The span each of `units` takes among `tasks` in the row of its first button, for the units
+/// laid out (the rows may leave some out).
+fn unit_rects(tasks: &[Rect], rows: TaskRows, units: &[std::ops::Range<usize>]) -> Vec<Rect> {
     let span = |u: &std::ops::Range<usize>| {
         let first = *tasks.get(u.start)?;
+        let row = rows.row_at(first.y);
         Some(
-            tasks[u.start..u.end.min(tasks.len())]
-                .iter()
+            (tasks[u.start..u.end.min(tasks.len())].iter())
+                .filter(|r| rows.row_at(r.y) == row)
                 .fold(first, |a, r| a.union(r)),
         )
     };
     units.iter().filter_map(span).collect()
 }
 
-/// The gap among [`row_units`] that a launcher dropped `at` px along the row pins into: before a
-/// unit while `at` is short of its centre, after it from there on. `tasks` in along/across form.
-pub fn pin_drop_gap<W>(tasks: &[Rect], slots: &[Slot<W>], at: i32) -> usize {
-    slot_at(&unit_rects(tasks, &row_units(slots)), at)
+/// The gap among [`row_units`] that a launcher dropped at `at` (along, across) on the task rows
+/// pins into: after every unit of the rows before the pointer's, then before a unit in its row
+/// while `at` is short of its centre, after it from there on. `tasks` in along/across form.
+pub fn pin_drop_gap<W>(tasks: &[Rect], rows: TaskRows, slots: &[Slot<W>], at: (i32, i32)) -> usize {
+    rows.gap(&unit_rects(tasks, rows, &row_units(slots)), at.0, at.1)
 }
 
 /// The row once `n` new pins go into `gap` among its [`row_units`]: the Quick Launch index the
@@ -958,6 +970,15 @@ fn task_row(mode: TaskbarButtons, shape: &TaskbarShape) -> TaskRow {
         TaskbarButtons::WhenFull => TaskRow::Shared,
         TaskbarButtons::Never | TaskbarButtons::Group => TaskRow::AtLeast(group_below(shape)),
         TaskbarButtons::Combine => TaskRow::Icons,
+    }
+}
+
+/// The cursor over and while dragging the inner edge of a bar on `edge`.
+pub fn size_cursor(edge: reprisekit::taskbar::Edge) -> &'static str {
+    if edge.is_side() {
+        "ew-resize"
+    } else {
+        "ns-resize"
     }
 }
 

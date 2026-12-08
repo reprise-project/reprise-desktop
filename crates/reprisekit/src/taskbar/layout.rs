@@ -426,7 +426,8 @@ impl TaskbarLayout {
             button: btn_h,
             labels: true,
             more: None,
-            resize: None,
+            // Along the inner edge past Start, which keeps its own press.
+            resize: (!locked).then(|| Rect::new(start.right(), 0, width - start.right(), RESIZE_W)),
             clock_lines: shape.clock_baselines(height).filter(|_| clock.width > 0),
             bands: a.bands,
             clock,
@@ -1184,6 +1185,7 @@ impl TaskbarLayout {
             clock: m(self.clock),
             notification: m(self.notification),
             show_desktop: self.show_desktop.map(m),
+            resize: self.resize.map(m),
             start_above: self.start_above.map(m),
             start_disc: self
                 .start_disc

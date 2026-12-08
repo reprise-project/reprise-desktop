@@ -264,10 +264,10 @@ pub enum Interaction {
         p0: (f64, f64),
         target: Option<reprisekit::taskbar::Edge>,
     },
-    /// An unlocked side bar's inner edge held down: the bars take the
-    /// width the pointer gives them, `grab` px past its depth into the
-    /// output, and the release keeps it (`bardrag`).
-    BarWidth { bar: TreeId, grab: i32 },
+    /// An unlocked bar's inner edge held down: the bars take the width
+    /// or rows the pointer gives them, `grab` px past its depth into the
+    /// output, and the release keeps them (`bardrag`).
+    BarSize { bar: TreeId, grab: i32 },
     /// A button held on desktop icons or a Start menu program
     /// (`dragview`): past `desktop::DRAG_PX` from the press at (`x0`, `y0`)
     /// the drag has `started`; a right press that stays put opens the
@@ -341,7 +341,7 @@ impl Interaction {
             | Interaction::TrayPress { .. }
             | Interaction::Band { .. }
             | Interaction::BarMove { .. }
-            | Interaction::BarWidth { .. }
+            | Interaction::BarSize { .. }
             | Interaction::Drag { .. }
             | Interaction::StartRowDrag { .. }
             | Interaction::Marquee

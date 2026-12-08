@@ -609,6 +609,11 @@ impl Config {
                         )
                     })?;
             }
+            if let Some(r) = t.rows {
+                cfg.taskbar.rows = i32::try_from(r).ok().filter(|r| *r >= 1).ok_or_else(|| {
+                    format!("[taskbar] rows must be between 1 and {}, got {r}", i32::MAX)
+                })?;
+            }
             if let Some(v) = t.icons_off {
                 use reprisekit::trayart::SystemIcon;
                 let off = &mut cfg.taskbar.icons_off;

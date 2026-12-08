@@ -846,7 +846,7 @@ impl State {
                 }
                 let at = row_drop(&b.layout, hit, lx, ly)?;
                 let tasks = b.layout.along_rects(&b.layout.tasks);
-                let gap = crate::taskbar::pin_drop_gap(&tasks, &b.slots, at);
+                let gap = crate::taskbar::pin_drop_gap(&tasks, b.layout.task_rows(), &b.slots, at);
                 Some(DropTarget::Pin { bar, gap })
             }
             Hit::Desktop { index } => {
@@ -1238,12 +1238,13 @@ impl State {
     }
 }
 
-/// How far along the task row a drop at bar point (`x`, `y`) over `hit` lands, if on the row.
-fn row_drop(layout: &TaskbarLayout, hit: TaskbarHit, x: i32, y: i32) -> Option<i32> {
-    let at = layout.along(x, y);
+/// Where on the task rows (along, across) a drop at bar point (`x`, `y`) over `hit` lands, if on
+/// them.
+fn row_drop(layout: &TaskbarLayout, hit: TaskbarHit, x: i32, y: i32) -> Option<(i32, i32)> {
+    let p = layout.to_along(Rect::new(x, y, 1, 1));
     let on_row = matches!(hit, TaskbarHit::Task(_) | TaskbarHit::More)
-        || (hit == TaskbarHit::Nothing && at >= layout.tasks_x() && at < layout.tasks_limit());
-    on_row.then_some(at)
+        || (hit == TaskbarHit::Nothing && p.x >= layout.tasks_x() && p.x < layout.tasks_limit());
+    on_row.then_some((p.x, p.y))
 }
 
 impl State {

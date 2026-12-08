@@ -169,7 +169,7 @@ fn signals(state: &State, bar: &Bar) -> Signals {
             | Interaction::TrayPress { bar: t, .. }
             | Interaction::Band { bar: t, .. }
             | Interaction::BarMove { bar: t, .. }
-            | Interaction::BarWidth { bar: t, .. } if *t == bar.tree
+            | Interaction::BarSize { bar: t, .. } if *t == bar.tree
     );
     Signals {
         on_line: drawn.reserved.contains(x, y),

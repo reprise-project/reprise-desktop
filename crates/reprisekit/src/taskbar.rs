@@ -882,7 +882,7 @@ pub struct TaskbarLayout {
     pub notification: Rect,
     pub show_desktop: Option<Rect>,
     pub more: Option<Rect>,
-    /// Strip down an unlocked side bar's inner edge that drags its width; takes the pointer over what lies under it.
+    /// Strip along an unlocked bar's inner edge that drags its width or rows; takes the pointer over what lies under it.
     pub resize: Option<Rect>,
     pub clock_lines: Option<ClockLines>,
     /// Rows past the bar's screen-side edge covered by the orb's art, and the disc's box when it

@@ -685,7 +685,7 @@ impl State {
             bar_drag: matches!(
                 self.interaction,
                 Interaction::BarMove { .. }
-                    | Interaction::BarWidth { .. }
+                    | Interaction::BarSize { .. }
                     | Interaction::TrayPress { .. }
             ),
             pointer_move: matches!(self.interaction, Interaction::Move { origin: None, .. })

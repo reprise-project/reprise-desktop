@@ -362,14 +362,14 @@ impl State {
             | crate::input::Interaction::ArrowPress { bar: b }
             | crate::input::Interaction::TrayPress { bar: b, .. }
             | crate::input::Interaction::BarMove { bar: b, .. }
-            | crate::input::Interaction::BarWidth { bar: b, .. } => Some(b) == bar,
+            | crate::input::Interaction::BarSize { bar: b, .. } => Some(b) == bar,
             _ => false,
         };
         if on_it {
             if matches!(
                 self.interaction,
                 crate::input::Interaction::BarMove { .. }
-                    | crate::input::Interaction::BarWidth { .. }
+                    | crate::input::Interaction::BarSize { .. }
             ) {
                 self.cancel_bar_drag();
             }
@@ -986,7 +986,7 @@ impl State {
                     tb.position,
                     &theme.metrics,
                     &theme.taskbar_shape(),
-                    tb.side_width,
+                    (tb.side_width, tb.rows),
                     self.side_clock_w(),
                     b,
                 );

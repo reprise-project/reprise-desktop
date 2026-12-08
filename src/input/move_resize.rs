@@ -270,7 +270,7 @@ impl State {
             | Interaction::Band { .. } => {
                 self.end_taskbar_press();
             }
-            Interaction::BarMove { .. } | Interaction::BarWidth { .. } => {
+            Interaction::BarMove { .. } | Interaction::BarSize { .. } => {
                 let was = std::mem::take(&mut self.interaction);
                 self.end_bar_drag(was);
             }
@@ -369,7 +369,7 @@ impl State {
             | Interaction::ArrowPress { .. }
             | Interaction::TrayPress { .. }
             | Interaction::Band { .. } => self.cancel_taskbar_press(was),
-            Interaction::BarMove { .. } | Interaction::BarWidth { .. } => self.cancel_bar_drag(),
+            Interaction::BarMove { .. } | Interaction::BarSize { .. } => self.cancel_bar_drag(),
             Interaction::Drag { .. } => self.drag_view_cancel(),
             Interaction::StartRowDrag { .. } => self.start_row_drag_cancel(),
             Interaction::Marquee => self.end_marquee(),

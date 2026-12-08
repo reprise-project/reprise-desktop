@@ -478,7 +478,7 @@ impl State {
                 self.taskbar_press_moved();
                 return None;
             }
-            Interaction::BarMove { .. } | Interaction::BarWidth { .. } => {
+            Interaction::BarMove { .. } | Interaction::BarSize { .. } => {
                 self.pointer_motion(None, pos, time);
                 self.bar_drag_moved();
                 return None;
@@ -691,7 +691,7 @@ impl State {
             Hit::Taskbar { bar, hit } => {
                 self.pointer_motion(None, pos, time);
                 self.set_cursor(if hit == TaskbarHit::Resize {
-                    "ew-resize"
+                    crate::taskbar::size_cursor(self.config.taskbar.position)
                 } else {
                     "default"
                 });

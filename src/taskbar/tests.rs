@@ -236,6 +236,37 @@ fn keys(ids: &[&str]) -> Vec<String> {
     ids.iter().map(|s| s.to_string()).collect()
 }
 
+/// when_full groups an app's windows once every row of the bar is full.
+#[test]
+fn a_bar_of_rows_groups_only_once_every_row_is_full() {
+    use reprisekit::taskbar::{Bands, BarSpan, ClockText, Edge};
+    let m = reprisekit::theme::Metrics::default();
+    let shape = TaskbarShape::CLASSIC;
+    let mut apps = keys(&["a", "a"]);
+    apps.extend((0..14).map(|k| format!("app{k}")));
+    let counts = TaskbarCounts {
+        tasks: apps.len(),
+        ..TaskbarCounts::default()
+    };
+    let bar = |rows: i32| {
+        let span = BarSpan {
+            edge: Edge::Bottom,
+            length: 800,
+            thickness: rows * m.taskbar_height,
+        };
+        let clock = ClockText::default();
+        TaskbarLayout::compute_on(&m, &shape, span, true, counts, clock, Bands::default())
+    };
+    let plan = lay_buttons(&mut bar(1), &m, &shape, &apps, TaskbarButtons::WhenFull);
+    assert_eq!(
+        plan.len(),
+        15,
+        "one row of sixteen is full: the a windows share"
+    );
+    let plan = lay_buttons(&mut bar(2), &m, &shape, &apps, TaskbarButtons::WhenFull);
+    assert_eq!(plan.len(), 16, "two rows hold eight each");
+}
+
 /// Up a side, when_full groups an app's windows once the column holds no more full buttons, not at
 /// `GROUP_BELOW`; along the bottom the same windows stay apart.
 #[test]
@@ -802,17 +833,29 @@ fn a_dragged_button_drops_among_the_row_units() {
         Rect::new(186, 0, 60, 40),
     ];
     let pins = [Some(0), Some(0), Some(1), None];
-    assert_eq!(row_drop_slot(&tasks, &row_of(&pins, &[]), 3, 10), 0);
     assert_eq!(
-        row_drop_slot(&tasks, &row_of(&pins, &[]), 3, 60),
+        row_drop_slot(&tasks, TaskRows::ONE, &row_of(&pins, &[]), 3, (10, 0)),
+        0
+    );
+    assert_eq!(
+        row_drop_slot(&tasks, TaskRows::ONE, &row_of(&pins, &[]), 3, (60, 0)),
         0,
         "pin 0 spans 0..122"
     );
-    assert_eq!(row_drop_slot(&tasks, &row_of(&pins, &[]), 3, 61), 1);
-    assert_eq!(row_drop_slot(&tasks, &row_of(&pins, &[]), 3, 150), 1);
-    assert_eq!(row_drop_slot(&tasks, &row_of(&pins, &[]), 3, 160), 2);
     assert_eq!(
-        row_drop_slot(&tasks, &row_of(&pins, &[]), 3, 400),
+        row_drop_slot(&tasks, TaskRows::ONE, &row_of(&pins, &[]), 3, (61, 0)),
+        1
+    );
+    assert_eq!(
+        row_drop_slot(&tasks, TaskRows::ONE, &row_of(&pins, &[]), 3, (150, 0)),
+        1
+    );
+    assert_eq!(
+        row_drop_slot(&tasks, TaskRows::ONE, &row_of(&pins, &[]), 3, (160, 0)),
+        2
+    );
+    assert_eq!(
+        row_drop_slot(&tasks, TaskRows::ONE, &row_of(&pins, &[]), 3, (400, 0)),
         2,
         "the unpinned button stays last"
     );
@@ -820,7 +863,7 @@ fn a_dragged_button_drops_among_the_row_units() {
     assert!(move_button(
         &mut order,
         0,
-        row_drop_slot(&tasks, &row_of(&pins, &[]), 3, 160)
+        row_drop_slot(&tasks, TaskRows::ONE, &row_of(&pins, &[]), 3, (160, 0))
     ));
     assert_eq!(order, ["files", "foot"]);
 }
@@ -1192,34 +1235,110 @@ fn group_puts_a_new_window_by_its_apps_buttons() {
 }
 
 #[test]
+fn a_dragged_button_or_dropped_launcher_counts_the_units_of_its_own_row_and_the_rows_before() {
+    let tasks: Vec<Rect> = [0, 28]
+        .into_iter()
+        .flat_map(|y| [0, 60, 120].map(|x| Rect::new(x, y, 60, 24)))
+        .collect();
+    let rows = TaskRows {
+        top: 0,
+        pitch: 28,
+        count: 2,
+    };
+    let row = row_of(&[None; 6], &[]);
+    assert_eq!(
+        row_drop_slot(&tasks, rows, &row, 0, (100, 5)),
+        2,
+        "past button 1 in the top row; the second row's buttons under the pointer don't count"
+    );
+    assert_eq!(
+        row_drop_slot(&tasks, rows, &row, 0, (10, 30)),
+        3,
+        "into the second row: after every button of the first"
+    );
+    assert_eq!(
+        row_drop_slot(&tasks, rows, &row, 4, (10, 5)),
+        0,
+        "up into the first row"
+    );
+    assert_eq!(pin_drop_gap(&tasks, rows, &row, (100, 5)), 2);
+    assert_eq!(pin_drop_gap(&tasks, rows, &row, (10, 30)), 3);
+}
+
+#[test]
+fn a_run_wrapped_across_rows_grabbed_by_its_lower_part_stays_until_its_lead_passes_a_centre() {
+    let tasks: Vec<Rect> = [0, 60, 120, 180]
+        .map(|x| Rect::new(x, 0, 60, 24))
+        .into_iter()
+        .chain([0, 60].map(|x| Rect::new(x, 28, 60, 24)))
+        .collect();
+    let rows = TaskRows {
+        top: 0,
+        pitch: 28,
+        count: 2,
+    };
+    let run = Some("notepad".to_string());
+    let runs = [None, None, run.clone(), run.clone(), run, None];
+    let row = row_of(&[None; 6], &runs);
+    assert_eq!(
+        row_drop_slot(&tasks, rows, &row, 4, (10, 30)),
+        2,
+        "in place"
+    );
+    assert_eq!(
+        row_drop_slot(&tasks, rows, &row, 4, (15, 30)),
+        2,
+        "a few px along its own row part"
+    );
+    assert_eq!(
+        row_drop_slot(&tasks, rows, &row, 4, (29, 5)),
+        0,
+        "up into the first row, the lead short of the first centre"
+    );
+    assert_eq!(
+        row_drop_slot(&tasks, rows, &row, 4, (30, 5)),
+        1,
+        "the lead reaches the first button's centre"
+    );
+    assert_eq!(
+        row_drop_slot(&tasks, rows, &row, 4, (90, 30)),
+        4,
+        "the lead reaches the lone button's centre in its own row"
+    );
+}
+
+#[test]
 fn a_dragged_unit_passes_a_neighbour_by_its_leading_end() {
     let tasks = [0, 60, 120, 180].map(|x| Rect::new(x, 0, 60, 40));
     let pins = [None; 4];
     let run = Some("notepad".to_string());
     let runs = [run.clone(), run.clone(), run, None];
     assert_eq!(
-        row_drop_slot(&tasks, &row_of(&pins, &runs), 1, 90),
+        row_drop_slot(&tasks, TaskRows::ONE, &row_of(&pins, &runs), 1, (90, 0)),
         0,
         "in place"
     );
     assert_eq!(
-        row_drop_slot(&tasks, &row_of(&pins, &runs), 1, 89),
+        row_drop_slot(&tasks, TaskRows::ONE, &row_of(&pins, &runs), 1, (89, 0)),
         0,
         "the lead stays short of the lone button's centre"
     );
     assert_eq!(
-        row_drop_slot(&tasks, &row_of(&pins, &runs), 1, 150),
+        row_drop_slot(&tasks, TaskRows::ONE, &row_of(&pins, &runs), 1, (150, 0)),
         2,
         "the pointer carried to the run's last button (210) reaches the lone button's centre"
     );
     let tasks = [0, 60, 120, 180].map(|x| Rect::new(x, 0, 60, 40));
     let runs = [None, runs[0].clone(), runs[1].clone(), runs[2].clone()];
     assert_eq!(
-        row_drop_slot(&tasks, &row_of(&pins, &runs), 3, 150),
+        row_drop_slot(&tasks, TaskRows::ONE, &row_of(&pins, &runs), 3, (150, 0)),
         1,
         "grabbed in its tail, the pointer carried to the run's first button (30) reaches the centre"
     );
-    assert_eq!(row_drop_slot(&tasks, &row_of(&pins, &runs), 3, 149), 0);
+    assert_eq!(
+        row_drop_slot(&tasks, TaskRows::ONE, &row_of(&pins, &runs), 3, (149, 0)),
+        0
+    );
 }
 
 #[test]
@@ -1720,24 +1839,42 @@ fn a_launcher_dropped_on_the_row_pins_at_the_gap_nearest_the_pointer() {
         Rect::new(186, 0, 60, 40),
     ];
     let pins = [Some(0), Some(0), Some(1), None];
-    assert_eq!(pin_drop_gap(&tasks, &row_of(&pins, &[]), 10), 0);
     assert_eq!(
-        pin_drop_gap(&tasks, &row_of(&pins, &[]), 60),
+        pin_drop_gap(&tasks, TaskRows::ONE, &row_of(&pins, &[]), (10, 0)),
+        0
+    );
+    assert_eq!(
+        pin_drop_gap(&tasks, TaskRows::ONE, &row_of(&pins, &[]), (60, 0)),
         0,
         "pin 0 spans 0..122"
     );
-    assert_eq!(pin_drop_gap(&tasks, &row_of(&pins, &[]), 61), 1);
-    assert_eq!(pin_drop_gap(&tasks, &row_of(&pins, &[]), 153), 1);
-    assert_eq!(pin_drop_gap(&tasks, &row_of(&pins, &[]), 154), 2);
-    assert_eq!(pin_drop_gap(&tasks, &row_of(&pins, &[]), 215), 2);
-    assert_eq!(pin_drop_gap(&tasks, &row_of(&pins, &[]), 216), 3);
     assert_eq!(
-        pin_drop_gap(&tasks, &row_of(&pins, &[]), 400),
+        pin_drop_gap(&tasks, TaskRows::ONE, &row_of(&pins, &[]), (61, 0)),
+        1
+    );
+    assert_eq!(
+        pin_drop_gap(&tasks, TaskRows::ONE, &row_of(&pins, &[]), (153, 0)),
+        1
+    );
+    assert_eq!(
+        pin_drop_gap(&tasks, TaskRows::ONE, &row_of(&pins, &[]), (154, 0)),
+        2
+    );
+    assert_eq!(
+        pin_drop_gap(&tasks, TaskRows::ONE, &row_of(&pins, &[]), (215, 0)),
+        2
+    );
+    assert_eq!(
+        pin_drop_gap(&tasks, TaskRows::ONE, &row_of(&pins, &[]), (216, 0)),
+        3
+    );
+    assert_eq!(
+        pin_drop_gap(&tasks, TaskRows::ONE, &row_of(&pins, &[]), (400, 0)),
         3,
         "past the row"
     );
     assert_eq!(
-        pin_drop_gap(&tasks[..3], &row_of(&pins, &[]), 400),
+        pin_drop_gap(&tasks[..3], TaskRows::ONE, &row_of(&pins, &[]), (400, 0)),
         2,
         "a button the row left out takes no gap"
     );

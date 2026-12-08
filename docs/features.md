@@ -4,7 +4,7 @@ See [programs.md](programs.md) for bundled apps and [interfaces.md](interfaces.m
 
 ## Taskbar
 
-Place the taskbar on any edge with `[taskbar] position` (or drag it while unlocked). Auto-hide collapses the bar to a 2 px line and reveals it on pointer hover, Start, `Alt+Tab` or an attention request. Four button modes cover icons only, labelled and grouped when full, never grouped, or kept side by side per app.
+Place the taskbar on any edge with `[taskbar] position` (or drag it while unlocked), and give a top or bottom bar more rows with `[taskbar] rows` (or drag its inner edge). Auto-hide collapses the bar to a 2 px line and reveals it on pointer hover, Start, `Alt+Tab` or an attention request. Four button modes cover icons only, labelled and grouped when full, never grouped, or kept side by side per app.
 
 Pin programs to the task row or Quick Launch (overflowing behind `»` when narrow; task buttons shrink first, and the active window's button stays on the row while one button fits). Every monitor has a taskbar, and `[taskbar] per_monitor_buttons` restricts each bar to windows on that monitor. Drag buttons to reorder them, middle-click to launch another instance, or hover a dragged file for 0.5 s to raise the window.
 

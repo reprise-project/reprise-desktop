@@ -89,21 +89,41 @@ pub fn place(output: Rect, edge: Edge, thickness: i32) -> BarPlacement {
     }
 }
 
-/// How thick the bar is on `edge`: its height, or on a side `[taskbar] side_width` as
-/// [`TaskbarShape::side_width`] takes it, with `clock` the widest one-line clock in px.
+/// How thick the bar is on `edge`: `[taskbar] rows` rows ([`max_rows`] at most), or on a side
+/// `[taskbar] side_width` as [`TaskbarShape::side_width`] takes it, with `clock` the widest
+/// one-line clock in px.
 pub fn thickness(
     edge: Edge,
     m: &crate::theme::Metrics,
     shape: &TaskbarShape,
-    side_width: i32,
+    (side_width, rows): (i32, i32),
     clock: i32,
     output: Rect,
 ) -> i32 {
     if edge.is_side() {
         shape.side_width(m, side_width, output.width, clock)
     } else {
-        m.taskbar_height
+        m.taskbar_height * rows.clamp(1, max_rows(m, output))
     }
+}
+
+/// The most rows a top or bottom bar takes on `output`: whole rows in half its height, at least one.
+pub fn max_rows(m: &crate::theme::Metrics, output: Rect) -> i32 {
+    (output.height / 2 / m.taskbar_height.max(1)).max(1)
+}
+
+/// The rows a top or bottom bar takes with its inner edge dragged to `at`, held `grab` px from
+/// the pointer: the nearest whole row, one to [`max_rows`].
+pub fn dragged_rows(
+    edge: Edge,
+    m: &crate::theme::Metrics,
+    output: Rect,
+    at: (i32, i32),
+    grab: i32,
+) -> i32 {
+    let h = m.taskbar_height.max(1);
+    let wanted = depth(edge, output, at.0, at.1) + grab;
+    ((wanted + h / 2) / h).clamp(1, max_rows(m, output))
 }
 
 /// The edge of `output` whose diagonal triangle holds (`x`, `y`); on a diagonal
@@ -366,37 +386,83 @@ mod tests {
     }
 
     #[test]
+    fn a_top_or_bottom_bar_takes_its_rows_up_to_half_the_output() {
+        use reprisekit::taskbar::TaskbarShape;
+        let m = crate::theme::Metrics::default();
+        let c = TaskbarShape::CLASSIC;
+        let out = Rect::new(0, 0, 1920, 200);
+        assert_eq!(thickness(Edge::Bottom, &m, &c, (0, 3), 39, out), 84);
+        assert_eq!(max_rows(&m, out), 3, "three 28 px rows in 100 px");
+        assert_eq!(
+            thickness(Edge::Top, &m, &c, (0, 9), 39, out),
+            84,
+            "no more than fit"
+        );
+        assert_eq!(
+            thickness(Edge::Left, &m, &c, (0, 3), 39, out),
+            60,
+            "a side ignores rows"
+        );
+        let tiny = Rect::new(0, 0, 400, 40);
+        assert_eq!(
+            thickness(Edge::Bottom, &m, &c, (0, 2), 39, tiny),
+            28,
+            "always one row"
+        );
+    }
+
+    #[test]
+    fn a_dragged_inner_edge_snaps_to_the_nearest_row() {
+        let m = crate::theme::Metrics::default();
+        let out = Rect::new(0, 0, 800, 600);
+        // A bottom bar's inner edge at 600 - 28, grabbed on it.
+        let at = |y: i32| dragged_rows(Edge::Bottom, &m, out, (5, y), 0);
+        assert_eq!(at(600 - 28), 1);
+        assert_eq!(at(600 - 41), 1, "short of half the next row");
+        assert_eq!(at(600 - 42), 2, "half the next row");
+        assert_eq!(at(600 - 84), 3);
+        assert_eq!(at(0), 10, "half of 600 holds ten rows");
+        assert_eq!(at(599), 1);
+        let top = dragged_rows(Edge::Top, &m, out, (5, 70), 0);
+        assert_eq!(top, 3, "a top bar's edge counts from the top");
+    }
+
+    #[test]
     fn a_side_bar_takes_its_side_width_clamped_and_a_top_or_bottom_bar_its_height() {
         use reprisekit::taskbar::TaskbarShape;
         let m = crate::theme::Metrics::default();
         let c = TaskbarShape::CLASSIC;
         let out = Rect::new(0, 0, 1920, 1080);
         assert_eq!(
-            thickness(Edge::Bottom, &m, &c, 300, 39, out),
+            thickness(Edge::Bottom, &m, &c, (300, 1), 39, out),
             28,
             "the bar's height"
         );
-        assert_eq!(thickness(Edge::Top, &m, &c, 0, 39, out), 28);
+        assert_eq!(thickness(Edge::Top, &m, &c, (0, 1), 39, out), 28);
         assert_eq!(
-            thickness(Edge::Left, &m, &c, 0, 39, out),
+            thickness(Edge::Left, &m, &c, (0, 1), 39, out),
             60,
             "Classic's own width"
         );
-        assert_eq!(thickness(Edge::Right, &m, &c, 120, 39, out), 120);
+        assert_eq!(thickness(Edge::Right, &m, &c, (120, 1), 39, out), 120);
         assert_eq!(
-            thickness(Edge::Left, &m, &c, 5, 39, out),
+            thickness(Edge::Left, &m, &c, (5, 1), 39, out),
             28,
             "never under a slot"
         );
         assert_eq!(
-            thickness(Edge::Left, &m, &c, 900, 39, out),
+            thickness(Edge::Left, &m, &c, (900, 1), 39, out),
             640,
             "never past a third"
         );
-        let p = place(out, Edge::Left, thickness(Edge::Left, &m, &c, 0, 39, out));
+        let p = place(
+            out,
+            Edge::Left,
+            thickness(Edge::Left, &m, &c, (0, 1), 39, out),
+        );
         assert_eq!(p.shown, Rect::new(0, 0, 60, 1080));
         assert_eq!(
-            thickness(Edge::Left, &m, &c, 0, 82, out),
+            thickness(Edge::Left, &m, &c, (0, 1), 82, out),
             92,
             "a clock wider than Start widens the default"
         );
