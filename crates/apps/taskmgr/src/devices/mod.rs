@@ -11,6 +11,7 @@ pub mod net;
 mod nvml;
 pub mod parts;
 pub mod pcie;
+mod wifi;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -178,6 +179,8 @@ pub struct Sampler {
     nvml: Option<Option<nvml::Nvml>>,
     disk_prev: Option<(Instant, HashMap<String, disk::Stat>)>,
     net_meter: netspeed::Meter,
+    /// Wi-Fi link speeds; None off the live system, whose NetworkManager knows other adapters.
+    wifi: Option<wifi::Bitrates>,
     gpu_meter: fdinfo::Meter,
     /// Each process's DRM fds, by pid and start time.
     drm_fds: HashMap<(i32, u64), Vec<u32>>,
@@ -212,6 +215,7 @@ impl Sampler {
             nvml: None,
             disk_prev: None,
             net_meter: netspeed::Meter::default(),
+            wifi: (root == Path::new("/")).then(wifi::Bitrates::from_network_manager),
             gpu_meter: fdinfo::Meter::default(),
             drm_fds: HashMap::new(),
             proc_gpu: false,
@@ -366,10 +370,16 @@ impl Sampler {
             .net_meter
             .sample_each(now, &counters)
             .unwrap_or_default();
+        if let Some(w) = self.wifi.as_mut() {
+            let up_wifi = (self.nets.iter())
+                .filter(|(a, _)| a.kind == net::Kind::WiFi && net::up(&self.root, &a.name));
+            w.ask(up_wifi.map(|(a, _)| a.name.clone()).collect());
+        }
         let mut out: Vec<NetReading> = (self.nets.iter())
             .filter_map(|(a, mac)| {
                 let total = counters.iter().find(|(n, _)| *n == a.name)?.1;
                 let up = net::up(&self.root, &a.name);
+                let wifi = self.wifi.as_ref().filter(|_| a.kind == net::Kind::WiFi);
                 Some(NetReading {
                     adapter: a.clone(),
                     rate: (rates.iter())
@@ -377,7 +387,9 @@ impl Sampler {
                         .map(|(_, r)| *r),
                     total,
                     up,
-                    speed: up.then(|| net::speed(&self.root, &a.name)).flatten(),
+                    speed: up
+                        .then(|| net::speed(&self.root, &a.name).or_else(|| wifi?.get(&a.name)))
+                        .flatten(),
                     hw_address: mac.clone(),
                     addresses: found.get(&a.name).cloned().unwrap_or_default(),
                 })

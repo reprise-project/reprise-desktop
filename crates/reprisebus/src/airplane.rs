@@ -9,8 +9,8 @@ use zbus::{Connection, Proxy};
 
 use crate::rfkill::{self, Kind, Switch};
 
-const NM: &str = "org.freedesktop.NetworkManager";
-const NM_PATH: &str = "/org/freedesktop/NetworkManager";
+pub(crate) const NM: &str = "org.freedesktop.NetworkManager";
+pub(crate) const NM_PATH: &str = "/org/freedesktop/NetworkManager";
 pub const WIFI_KEY: &str = "WirelessEnabled";
 pub const WWAN_KEY: &str = "WwanEnabled";
 pub const RADIO_FLAGS_KEY: &str = "RadioFlags";

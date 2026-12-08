@@ -100,6 +100,7 @@ pub mod testsession;
 pub mod tray;
 pub mod units;
 pub mod view;
+pub mod wifi;
 
 use crate::mutex::lock;
 use futures_util::future::ready;
