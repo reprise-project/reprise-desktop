@@ -400,7 +400,7 @@ impl State {
                 .and_then(|f| f.client());
             self.last_press
                 .input_to(to.as_ref().map(|c| c.id()).as_ref());
-            self.turns.input_to(to.as_ref());
+            self.turns.key_to(to.as_ref());
         }
         if let Some(k) = field_key.as_mut() {
             k.edit = crate::editkeys::from_keyboard(&keyboard, self, code);

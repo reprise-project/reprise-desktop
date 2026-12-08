@@ -556,9 +556,14 @@ impl State {
         let locked = self.desktop_locked();
         let bar_keys = self.bar_shared.keys.is_some();
         let closing = self.keyring_on_map(w);
+        let kept = flicker.is_some_and(|l| {
+            use smithay::reexports::wayland_server::Resource;
+            let heir = (l.heir.and_then(|h| self.win(h))).and_then(|x| x.wl_surface().client());
+            l.keeps_focus(self.focused, &self.turns, heir.map(|c| c.id()).as_ref())
+        });
         let on_map = (!closing).then(|| {
             crate::mapfocus::on_map(locked, shown, bar_keys, &mut activated, |a| match flicker {
-                Some(l) if l.keeps_focus(turns) => true,
+                Some(_) if kept => true,
                 Some(l) if !l.focused => a,
                 // It lost the keyboard to the user's turn: weighed as a new map.
                 _ => self.takes_focus_on_map(w, a),
@@ -765,7 +770,7 @@ impl State {
         self.window_closing(w);
         let was_focused = self.focused == Some(w);
         let was_back = self.bar_returns_to(w);
-        let turns = self.turns.count();
+        let turns = self.turns.mark();
         if let Some(win) = self.win_mut(w) {
             win.last_frame = Some(LastFrame {
                 normal: win.user_normal_frame(),
@@ -773,6 +778,7 @@ impl State {
                 fullscreen: win.fullscreen,
                 focused: was_focused,
                 turns,
+                heir: None,
                 at: std::time::Instant::now(),
             });
         }
@@ -807,6 +813,10 @@ impl State {
             self.focus_after(over);
         } else if was_back {
             self.bar_back_left(over);
+        }
+        let heir = self.focused;
+        if let Some(l) = (self.win_mut(w)).and_then(|x| x.last_frame.as_mut()) {
+            l.heir = heir;
         }
         self.redraw_taskbars();
     }

@@ -183,6 +183,16 @@ pub struct Turns {
     client_input: Option<Instant>,
     /// The count when the act whose job answer runs now queued it ([`State::as_of`]).
     act: Option<u64>,
+    /// Every input but a key into a client, turn or not: presses, touches, taps and input to
+    /// Reprise.
+    others: u64,
+}
+
+/// Where [`Turns`] stood at a moment, for [`Turns::only_keys_into`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Mark {
+    count: u64,
+    others: u64,
 }
 
 /// The count before the user's first press or key: a start the session makes on its own is
@@ -190,17 +200,39 @@ pub struct Turns {
 pub const LOGIN_TURNS: u64 = 0;
 
 impl Turns {
-    /// The user's press or key goes to `client`, or to Reprise for None. A press counts before
-    /// Reprise acts on it, so what is minted on it counts from it.
+    /// The user's press, touch or tap goes to `client`, or input to Reprise for None. A press
+    /// counts before Reprise acts on it, so what is minted on it counts from it.
     pub fn input_to(&mut self, client: Option<&Client>) {
+        self.heard(client, false);
+    }
+
+    /// The user's key goes to `client`, or to Reprise for None.
+    pub fn key_to(&mut self, client: Option<&Client>) {
+        self.heard(client, true);
+    }
+
+    fn heard(&mut self, client: Option<&Client>, key: bool) {
         if client.is_some() {
             self.client_input = Some(Instant::now());
         }
         let portal = || client.is_some_and(crate::sandbox::is_portal_client);
-        if self.moved_to(client.map(|c| c.id()), portal) {
+        if self.moved(client.map(|c| c.id()), key, portal) {
             self.last_pid = (client.and_then(|c| c.get_data::<crate::compositor::ClientState>()))
                 .and_then(|d| d.peer_pid());
         }
+    }
+
+    /// [`Turns::moved_to`], counting into `others` all input but a `key` into a client.
+    fn moved(
+        &mut self,
+        client: Option<ClientId>,
+        key: bool,
+        portal: impl FnOnce() -> bool,
+    ) -> bool {
+        if !key || client.is_none() {
+            self.others += 1;
+        }
+        self.moved_to(client, portal)
     }
 
     /// What a turn is, and whether this input is one. A key into the window that kept the keyboard
@@ -213,6 +245,20 @@ impl Turns {
         self.last = Some(client);
         self.count += 1;
         true
+    }
+
+    pub fn mark(&self) -> Mark {
+        Mark {
+            count: self.count,
+            others: self.others,
+        }
+    }
+
+    /// Whether every input since `m` was a key, and any turn among them a key into `client`: the
+    /// user typed on into the window the keyboard fell to, and pressed nothing.
+    pub fn only_keys_into(&self, m: Mark, client: Option<&ClientId>) -> bool {
+        let into = || client.is_some() && self.last.as_ref().map(Option::as_ref) == Some(client);
+        self.others == m.others && (self.count == m.count || self.count == m.count + 1 && into())
     }
 
     /// The process the user's last press or key went to, when it went to a program: no turn has
@@ -1716,6 +1762,18 @@ pub(crate) mod tests {
         h.roundtrip(c);
     }
 
+    /// `c` hides `t` with a null buffer.
+    fn hide(h: &mut Harness, c: &mut TestClient, t: Toplevel) {
+        let surface = c.side.shells[t.shell].surface.clone();
+        surface.attach(None, 0, 0);
+        surface.commit();
+        h.roundtrip(c);
+        c.side.shells[t.shell].size = (0, 0);
+        surface.commit();
+        h.roundtrip(c);
+        assert!(!h.state.win(t.id).expect("the window").mapped, "hidden");
+    }
+
     impl Left {
         /// A click into `other` where no window lies over it.
         fn turn_away(&mut self) {
@@ -1724,18 +1782,7 @@ pub(crate) mod tests {
 
         /// `a` hides its `folder` with a null buffer.
         fn hide_folder(&mut self) {
-            let folder = self.folder;
-            let surface = self.a.side.shells[folder.shell].surface.clone();
-            surface.attach(None, 0, 0);
-            surface.commit();
-            self.h.roundtrip(&mut self.a);
-            self.a.side.shells[folder.shell].size = (0, 0);
-            surface.commit();
-            self.h.roundtrip(&mut self.a);
-            assert!(
-                !self.h.state.win(folder.id).expect("folder").mapped,
-                "hidden"
-            );
+            hide(&mut self.h, &mut self.a, self.folder);
         }
 
         /// `a` shows its hidden `folder` again.
@@ -1871,6 +1918,123 @@ pub(crate) mod tests {
             Some(l.folder.id),
             "a window of the program holding the keyboard takes it"
         );
+    }
+
+    impl Left {
+        /// `folder` hides with the keyboard, which falls to `other`.
+        fn hide_to_other(&mut self) {
+            self.hide_folder();
+            assert_eq!(
+                self.h.state.focused,
+                Some(self.b.1.id),
+                "the keyboard falls"
+            );
+        }
+
+        fn key_into_other(&mut self) {
+            self.h.key(KEY_A, true);
+            self.h.key(KEY_A, false);
+            self.h.roundtrip(&mut self.b.0);
+        }
+    }
+
+    #[test]
+    fn a_window_shown_again_at_once_after_keys_into_the_window_the_keyboard_fell_to_takes_it() {
+        let mut l = holding(i32::MAX - 940, i32::MAX - 941);
+        l.hide_to_other();
+        l.key_into_other();
+        l.key_into_other();
+        l.show_folder();
+        assert_eq!(l.h.state.focused, Some(l.folder.id));
+    }
+
+    #[test]
+    fn a_window_shown_again_at_once_after_keys_then_a_click_into_the_same_window_flashes() {
+        let mut l = holding(i32::MAX - 942, i32::MAX - 943);
+        l.hide_to_other();
+        l.key_into_other();
+        user_click(&mut l.h, &mut l.b.0, l.b.1, Corner::BottomRight);
+        l.show_folder();
+        assert!(l.flashed(l.folder), "a click after the key ends it");
+    }
+
+    #[test]
+    fn a_window_shown_again_at_once_after_a_key_reprise_kept_flashes() {
+        const KEY_PAUSE: u32 = 119;
+        let mut l = holding(i32::MAX - 944, i32::MAX - 945);
+        let (mods, keysym) = crate::config::parse_keybind("Pause").expect("a key");
+        let bind = crate::config::Keybind {
+            mods,
+            trigger: crate::config::Trigger::Key(keysym),
+            action: crate::config::Action::Center,
+        };
+        l.h.state.config.keybinds.insert(0, bind);
+        l.hide_to_other();
+        l.key_into_other();
+        let turns = l.h.state.turns.count();
+        l.h.key(KEY_PAUSE, true);
+        l.h.key(KEY_PAUSE, false);
+        l.h.roundtrip(&mut l.b.0);
+        assert_eq!(l.h.state.turns.count(), turns + 1, "Reprise kept the key");
+        l.show_folder();
+        assert!(l.flashed(l.folder));
+    }
+
+    #[test]
+    fn a_window_shown_again_at_once_after_the_keyboard_moved_on_unasked_maps_behind() {
+        let mut l = holding(i32::MAX - 946, i32::MAX - 947);
+        l.hide_to_other();
+        let mut c = l.h.connect_as(i32::MAX - 948);
+        let third = l.h.map_toplevel(&mut c, "test.third", 300, 200);
+        l.h.state.focus_window(third.id);
+        l.h.roundtrip(&mut c);
+        let turns = l.h.state.turns.count();
+        l.show_folder();
+        assert_eq!(l.h.state.turns.count(), turns, "no turn came");
+        assert_eq!(l.h.state.focused, Some(third.id), "the third keeps it");
+        let folder = l.h.state.win(l.folder.id).expect("folder");
+        assert!(folder.attention.is_some(), "it flashes");
+    }
+
+    #[test]
+    fn only_keys_into_one_client_keep_a_mark() {
+        let (a, b) = two_clients();
+        let app = || false;
+        let mut turns = Turns::default();
+        turns.moved(Some(a.clone()), false, app);
+        let m = turns.mark();
+        assert!(turns.only_keys_into(m, Some(&b)), "no input since");
+        turns.moved(Some(b.clone()), true, app);
+        turns.moved(Some(b.clone()), true, app);
+        assert!(turns.only_keys_into(m, Some(&b)), "keys into b");
+        assert!(
+            !turns.only_keys_into(m, Some(&a)),
+            "keys into another than a"
+        );
+        assert!(
+            !turns.only_keys_into(m, None),
+            "keys into a client, not Reprise"
+        );
+        let mut pressed = Turns::default();
+        pressed.moved(Some(a.clone()), false, app);
+        let m = pressed.mark();
+        pressed.moved(Some(a.clone()), false, app);
+        assert_eq!(
+            pressed.count(),
+            m.count,
+            "a press into the same client is no turn"
+        );
+        assert!(!pressed.only_keys_into(m, Some(&a)), "but it is no key");
+        let mut reprise = Turns::default();
+        let m = reprise.mark();
+        reprise.moved(None, true, app);
+        assert!(!reprise.only_keys_into(m, None), "a key Reprise kept");
+        let mut back = Turns::default();
+        back.moved(Some(a.clone()), true, app);
+        let m = back.mark();
+        back.moved(Some(b.clone()), true, app);
+        back.moved(Some(a.clone()), true, app);
+        assert!(!back.only_keys_into(m, Some(&a)), "two turns, back to a");
     }
 
     #[test]
@@ -2274,6 +2438,37 @@ pub(crate) mod tests {
         const PID: i32 = i32::MAX - 900;
         let (mut h, _busy) = run_by_enter(PID);
         assert!(first_window_focused(&mut h, PID));
+    }
+
+    #[test]
+    fn a_first_window_that_hides_with_the_keyboard_after_a_click_into_it_hands_its_launch_back() {
+        const PID: i32 = i32::MAX - 949;
+        let (mut h, _busy) = run_by_enter(PID);
+        let mut c = h.connect_as(PID);
+        let first = h.map_toplevel(&mut c, "test.first", 300, 200);
+        user_click(&mut h, &mut c, first, Corner::BottomRight);
+        hide(&mut h, &mut c, first);
+        let turns = h.state.turns.count();
+        let back = crate::mapfocus::take_recorded_launch(&[PID], None, turns);
+        assert!(back.is_some(), "handed back as of the click");
+    }
+
+    #[test]
+    fn a_first_window_that_hides_after_losing_the_keyboard_hands_no_launch_back() {
+        const PID: i32 = i32::MAX - 950;
+        let (mut h, (mut other, busy)) = run_by_enter(PID);
+        let mut c = h.connect_as(PID);
+        let first = h.map_toplevel(&mut c, "test.first", 300, 200);
+        h.state.focus_window(busy.id);
+        h.roundtrip(&mut other);
+        user_click(&mut h, &mut c, first, Corner::BottomRight);
+        hide(&mut h, &mut c, first);
+        let turns = h.state.turns.count();
+        assert_eq!(
+            crate::mapfocus::take_recorded_launch(&[PID], None, turns),
+            None,
+            "it used its launch up as the keyboard left it"
+        );
     }
 
     #[test]
