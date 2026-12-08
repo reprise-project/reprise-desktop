@@ -315,6 +315,8 @@ pub struct Prompt {
     pub size: (i32, i32),
     pub form: Form,
     pub icon: Option<Canvas>,
+    /// The icon theme name the window shows in its caption and on its task button.
+    pub window_icon: Option<&'static str>,
     pub accept: &'static str,
     pub cancel: &'static str,
     pub on_accept: Box<dyn FnMut(&Form) -> bool>,
@@ -485,6 +487,10 @@ impl repriseapp::Extended for Prompt {
         true
     }
 
+    fn window_icon(&self, _win: WinId) -> Option<&'static str> {
+        self.window_icon
+    }
+
     fn foreign_parent(&self) -> Option<String> {
         self.parent.clone()
     }
@@ -552,6 +558,7 @@ mod tests {
             size,
             form: Form::new(Vec::new()),
             icon: None,
+            window_icon: None,
             accept: "allow",
             cancel: "deny",
             on_accept: Box::new(|_| true),
@@ -583,6 +590,7 @@ mod tests {
             size: (360, 140),
             form: Form::new(header(360, "p".into(), "n".into()).into()),
             icon: None,
+            window_icon: None,
             accept: "allow",
             cancel: "deny",
             on_accept: Box::new(|_| true),
