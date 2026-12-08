@@ -776,9 +776,8 @@ impl DrivesApp {
             px: ctx.theme.fonts.size_px,
             within: Rect::new(0, 0, ctx.size.0, ctx.size.1),
         };
-        let at = (f.at.0 - ctx.origin.0, f.at.1 - ctx.origin.1);
         f.menu
-            .get_or_insert_with(|| open_menu(&f.tree, at, f.edge, &cx))
+            .get_or_insert_with(|| open_menu(&f.tree, ctx.anchor(), f.edge, &cx))
     }
 
     fn flyout_event(&mut self, ev: Event, ctx: &Ctx) -> Reply {
@@ -791,6 +790,10 @@ impl DrivesApp {
             px: ctx.theme.fonts.size_px,
             within: Rect::new(0, 0, ctx.size.0, ctx.size.1),
         };
+        // A new output size moves the click point: the menu opens again from it.
+        if ev == Event::Resized {
+            f.menu = None;
+        }
         Self::menu(f, ctx);
         let Some(menu) = f.menu.as_mut() else {
             return Reply::none();

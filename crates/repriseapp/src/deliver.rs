@@ -96,7 +96,7 @@ impl Host {
             // A hidden main window still takes events the host has no
             // surface for (a `Wake`, a blink); a child with no surface
             // does not exist at all.
-            None if win == MAIN => self.ctx.origin = (0, 0),
+            None if win == MAIN => self.ctx.flyout = None,
             None => return,
         }
         if let Event::Pointer(p) = &ev

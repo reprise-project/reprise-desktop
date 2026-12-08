@@ -27,6 +27,7 @@ mod event;
 pub mod fielddrop;
 mod filebox;
 pub mod filedlg;
+mod flyout;
 pub mod fontdlg;
 pub mod formscroll;
 mod grip;
@@ -140,6 +141,7 @@ pub use deliver::{TICK_MS, fake_focus_cues, focus_cues};
 pub use dnd::{Accept, Actions, DragAction, DragOut, DropKind, Dropped, Offered, Staged, Uri};
 pub use event::{BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, Event, FinePoint, KeyInput, Mods, PointerInput};
 pub use fielddrop::{DropForm, FileDrop};
+pub use flyout::FlyoutPoint;
 pub use hangup::{compositor_pid, rescue_wait};
 
 /// How long a hidden close waits for writes still out before the program quits without them.
@@ -221,7 +223,7 @@ struct Slot {
     pool: Option<SlotPool>,
     title: String,
     size: (i32, i32),
-    origin: (i32, i32),
+    flyout: Option<FlyoutPoint>,
     maximized: bool,
     asked: (Option<i32>, Option<i32>),
     own: bool,

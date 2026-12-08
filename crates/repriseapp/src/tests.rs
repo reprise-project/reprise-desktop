@@ -16,7 +16,7 @@ use crate::sizing::{
 };
 use crate::windows::{
     Placement, decoration_mode, decorations, failure_window, flyout_wanted, main_wanted, modality,
-    output_containing, placement, reconcile, reparent_to,
+    placement, reconcile, reparent_to,
 };
 use reprisefs::pipe::PasteBuf;
 use reprisekit::icontheme::{IconCache, IconTheme};
@@ -1139,11 +1139,81 @@ fn a_flyout_is_made_dropped_or_left() {
 #[test]
 fn the_flyout_goes_on_the_output_under_its_point() {
     let outputs = [(0, 0, 1920, 1080), (1920, 0, 1280, 1024)];
-    assert_eq!(output_containing(&outputs, (2000, 1000)), Some(1));
-    assert_eq!(output_containing(&outputs, (5, 1079)), Some(0));
-    assert_eq!(output_containing(&outputs, (5000, 5)), None);
+    let (i, p) = FlyoutPoint::place(&outputs, (2000, 1000));
+    assert_eq!((i, p.anchor((1280, 1024))), (Some(1), (80, 1000)));
+    let (i, p) = FlyoutPoint::place(&outputs, (5, 1079));
+    assert_eq!((i, p.anchor((1920, 1080))), (Some(0), (5, 1079)));
+    let below = [(0, 0, 1920, 1080), (0, 1080, 1920, 1080)];
+    let (i, p) = FlyoutPoint::place(&below, (100, 1110));
+    assert_eq!((i, p.anchor((1920, 1080))), (Some(1), (100, 30)));
     let left = [(-1920, -1080, 1920, 1080)];
-    assert_eq!(output_containing(&left, Flyout::UNDER_POINTER), None);
+    assert_eq!(FlyoutPoint::place(&left, Flyout::UNDER_POINTER).0, None);
+}
+
+#[test]
+fn a_flyout_point_on_no_known_output_moves_into_the_output_it_enters() {
+    let (i, mut p) = FlyoutPoint::place(&[], (2000, 1050));
+    assert_eq!((i, p.anchor((1280, 1024))), (None, (2000, 1050)));
+    assert!(
+        p.entered((1920, 0), (1280, 1080)),
+        "the first output entered places it"
+    );
+    assert_eq!(p.anchor((1280, 1080)), (80, 1050));
+    assert!(!p.entered((0, 0), (1920, 1080)), "a later enter leaves it");
+    assert_eq!(p.anchor((1280, 1080)), (80, 1050));
+}
+
+#[test]
+fn a_flyouts_point_keeps_its_place_on_the_taskbar_when_the_output_changes_size() {
+    let tray = FlyoutPoint::on_output((1727, 1057), (1920, 1080));
+    assert_eq!(
+        tray.anchor((960, 540)),
+        (767, 517),
+        "as far from the bottom right corner at scale 2"
+    );
+    assert_eq!(
+        tray.anchor((1920, 1080)),
+        (1727, 1057),
+        "and back at scale 1"
+    );
+    let top = FlyoutPoint::on_output((40, 25), (1920, 1080));
+    assert_eq!(
+        top.anchor((960, 540)),
+        (40, 25),
+        "a top bar's start keeps the top left corner"
+    );
+    let near = FlyoutPoint::on_output((900, 25), (1920, 1080));
+    assert_eq!(
+        near.anchor((768, 432)),
+        (767, 25),
+        "a shrink keeps it inside the canvas"
+    );
+    assert_eq!(near.anchor((960, 540)), (900, 25));
+    assert_eq!(
+        near.anchor((1920, 1080)),
+        (900, 25),
+        "a round trip lands where it opened"
+    );
+}
+
+#[test]
+fn a_configure_at_a_new_size_moves_the_flyouts_anchor_for_the_program() {
+    let mut ctx = Ctx::new(
+        Theme::default(),
+        TextRenderer::load(&reprisekit::theme::FontConfig::default()).into(),
+        IconCache::new(IconTheme::load("test", &[])),
+        crate::Waker::noop(),
+    );
+    assert_eq!(ctx.anchor(), (0, 0), "no flyout");
+    ctx.flyout = Some(FlyoutPoint::on_output((1727, 1057), (1920, 1080)));
+    ctx.size = (1920, 1080);
+    assert_eq!(ctx.anchor(), (1727, 1057));
+    ctx.size = (960, 540);
+    assert_eq!(
+        ctx.anchor(),
+        (767, 517),
+        "the size the program is handed moves it"
+    );
 }
 
 #[test]
