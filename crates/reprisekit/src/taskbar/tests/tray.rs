@@ -526,7 +526,7 @@ fn the_tray_arrow_is_a_button_reading_expanded_while_open() {
         arrow_counts(1, 2, 0),
         30,
     );
-    for (open, name) in [(false, "Show hidden icons"), (true, "Hide")] {
+    for (open, name) in [(false, "Show hidden icons"), (true, "Hide inactive icons")] {
         let names = TaskbarNames {
             hidden_open: open,
             ..TaskbarNames::default()

@@ -164,7 +164,7 @@ pub fn access(layout: &TaskbarLayout, names: &TaskbarNames, tree: &mut Tree, par
             n.set_has_popup(HasPopup::Dialog);
             n
         } else if names.hidden_open {
-            button(r, &tr!("taskbar-access-hide"))
+            button(r, &tr!("taskbar-access-hide-inactive-icons"))
         } else {
             button(r, &tr!("taskbar-access-show-hidden-icons"))
         };
