@@ -989,7 +989,11 @@ fn image_name_takes_the_spare_width_and_a_narrowed_column_gives_it_more() {
             .map(|c| c.width)
             .collect::<Vec<_>>()
     };
-    let own: Vec<i32> = t.columns.iter().map(|&c| columns::spec(c).width).collect();
+    let own_width = |c: ProcColumn| match c {
+        ProcColumn::Pid => pid_width(&ctx),
+        _ => columns::spec(c).width,
+    };
+    let own: Vec<i32> = t.columns.iter().map(|&c| own_width(c)).collect();
     let before = widths(&t);
     assert_eq!(
         before[1..],
@@ -1151,6 +1155,47 @@ fn a_sorted_last_column_past_the_lists_width_shows_its_title_whole_beside_the_ar
     );
 }
 
+/// A seven-digit PID shows whole on Applications and Processes, and the sorted Memory column's
+/// title with its figure fits beside the arrow on Applications.
+#[test]
+fn a_seven_digit_pid_and_a_sorted_title_show_whole() {
+    reprisekit::pins::fonts();
+    let mut ctx = themed_ctx(Theme::default());
+    let mut s = with_others(snapshot());
+    s.procs.push(proc(4_194_303, "worker", UID, 0.0, 1_024));
+    let mut t = mgr();
+    t.take(s, &mut ctx);
+    t.event(MAIN, Event::Resized, &mut ctx);
+    let col = |t: &TaskMgr, c| t.app_cols.iter().position(|&x| x == c).unwrap();
+    let memory = col(&t, TreeCol::Memory);
+    t.sort_apps(memory, &mut ctx);
+    pages::follow_form(&mut t, &ctx);
+    let r = pages::layout(&t, &ctx).apps_list;
+    let lay = t.apps.layout(r, &ctx);
+    let (p, px, u) = (ctx.theme.paint(), ctx.theme.fonts.size_px, ctx.theme.text);
+    let over = listview::header_overflows(&t.apps.view, &lay, &ctx.text, &p, px);
+    assert!(over.is_empty(), "every title fits: {over:?}");
+    let pid = col(&t, TreeCol::Pid);
+    let need = listview::cells_width(&t.apps.view.rows, pid, &ctx.text, px, u);
+    let width = t.apps.view.columns[pid].width;
+    assert!(
+        width >= need,
+        "Applications: PID is {width} wide and its cells need {need}"
+    );
+    open(&mut t, &mut ctx, Page::Processes);
+    let pid = t
+        .columns
+        .iter()
+        .position(|&c| c == ProcColumn::Pid)
+        .unwrap();
+    let need = listview::cells_width(&t.procs.view.rows, pid, &ctx.text, px, u);
+    let width = t.procs.view.columns[pid].width;
+    assert!(
+        width >= need,
+        "Processes: PID is {width} wide and its cells need {need}"
+    );
+}
+
 #[test]
 fn columns_widths_and_view_picks_persist_in_the_state_file() {
     let dir = tempfile::tempdir().unwrap();
@@ -1167,6 +1212,7 @@ fn columns_widths_and_view_picks_persist_in_the_state_file() {
     let l = t.procs.layout(r, &ctx);
     let edge = edges(&t, &l)[1];
     let y = l.header.y + 4;
+    let dragged = t.procs.view.columns[1].width + 30;
     t.event(
         MAIN,
         Event::Pointer(PointerInput::Press {
@@ -1185,17 +1231,17 @@ fn columns_widths_and_view_picks_persist_in_the_state_file() {
     );
     click_release(&mut t, &mut ctx, (edge + 30, y));
     assert_eq!(
-        t.procs.view.columns[1].width, 78,
+        t.procs.view.columns[1].width, dragged,
         "the divider drag widened PID"
     );
     let mut again = loaded(&mut ctx);
     again.restore(path.clone());
     assert_eq!(titles(&again), titles(&t));
-    assert_eq!(again.procs.view.columns[1].width, 78);
+    assert_eq!(again.procs.view.columns[1].width, dragged);
     assert_eq!((again.speed, again.per_core), (Speed::Low, true));
     let kept = std::fs::read_to_string(&path).unwrap();
     assert!(
-        kept.contains("command_line") && kept.contains("pid = 78"),
+        kept.contains("command_line") && kept.contains(&format!("pid = {dragged}")),
         "{kept}"
     );
 }
@@ -2959,13 +3005,21 @@ fn a_covered_window_lets_go_of_a_held_thumb_and_divider() {
     let r = pages::layout(&t, &ctx).list.unwrap();
     let l = t.procs.layout(r, &ctx);
     let (edge, y) = (edges(&t, &l)[1], l.header.y + 4);
+    let dragged = t.procs.view.columns[1].width + 30;
     press_at(&mut t, &mut ctx, (edge, y));
     let motion = |x| Event::Pointer(PointerInput::Motion { x, y });
     t.event(MAIN, motion(edge + 30), &mut ctx);
     repriseapp::cover(&mut t, MAIN, &ctx);
     t.event(MAIN, motion(edge + 60), &mut ctx);
-    assert_eq!(t.procs.view.columns[1].width, 78, "PID stays 78 wide");
-    assert_eq!(t.widths.get(&ProcColumn::Pid), Some(&78), "78 is kept");
+    assert_eq!(
+        t.procs.view.columns[1].width, dragged,
+        "PID stays where the drag left it before the cover"
+    );
+    assert_eq!(
+        t.widths.get(&ProcColumn::Pid),
+        Some(&dragged),
+        "and it is kept"
+    );
 }
 
 #[test]

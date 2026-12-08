@@ -1071,6 +1071,7 @@ impl TaskMgr {
             .collect();
         let at = self.app_cols.iter().position(|&c| c == self.app_sort.0);
         v.sort = at.map(|i| (i, self.app_sort.1));
+        v.arrow_room = None;
         for ((row, _), l) in v.rows.rows.0.iter_mut().zip(&self.lines) {
             row.cells = self.app_cols.iter().map(|&c| l.cell(c)).collect();
         }
@@ -1130,6 +1131,7 @@ impl TaskMgr {
         // title (with the arrow while sorted). Image Name then fills beside the bar, the list
         // nearly always scrolls; past the floors the list scrolls sideways.
         let (p, px) = (ctx.theme.paint(), ctx.theme.fonts.size_px);
+        let pid = pid_width(ctx);
         let sorted = self.procs.view.sort.map(|(i, _)| i);
         let cols = self.columns.iter().zip(&mut self.procs.view.columns);
         for (i, (c, col)) in cols.enumerate() {
@@ -1140,6 +1142,7 @@ impl TaskMgr {
             };
             col.width = match self.widths.get(c) {
                 Some(&dragged) if i > 0 => dragged,
+                _ if *c == ProcColumn::Pid => pid.max(title),
                 _ => columns::spec(*c).width.max(title),
             };
         }
@@ -1445,6 +1448,10 @@ impl TaskMgr {
         }
         let before: Vec<i32> = self.apps.view.columns.iter().map(|c| c.width).collect();
         let (p, px) = (ctx.theme.paint(), ctx.theme.fonts.size_px);
+        let pid = self.app_cols.iter().position(|&c| c == TreeCol::Pid);
+        if let Some(col) = pid.and_then(|i| self.apps.view.columns.get_mut(i)) {
+            col.width = col.width.max(pid_width(ctx));
+        }
         (self.apps.view).fit_titles(&ctx.text, &p, px, ctx.theme.text);
         self.refit |= self.apps.view.columns.iter().map(|c| c.width).ne(before);
     }
@@ -2705,10 +2712,19 @@ fn end_process_box(text: String, ctx: &mut Ctx) -> MsgBox {
 
 /// The Applications column `c`'s width at 100%; Name takes what the others leave
 /// ([`TaskMgr::fit_lists`]).
+/// The widest PID: systemd sets the kernel's `pid_max` to 4194304.
+const PID_MAX: &str = "4194304";
+
+/// The 100% width a PID column takes to show any PID whole.
+fn pid_width(ctx: &Ctx) -> i32 {
+    let (px, u) = (ctx.theme.fonts.size_px, ctx.theme.text);
+    listview::cell_width(PID_MAX, &ctx.text, px, u)
+}
+
 fn tree_width(c: TreeCol) -> i32 {
     match c {
         TreeCol::Name => NAME_MIN,
-        TreeCol::Pid => 42,
+        TreeCol::Pid => 48,
         TreeCol::Cpu | TreeCol::Gpu => 44,
         TreeCol::Memory | TreeCol::GpuMemory => 72,
         TreeCol::Connections | TreeCol::TcpIn | TreeCol::TcpOut => 72,
