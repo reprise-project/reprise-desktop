@@ -278,6 +278,17 @@ pub fn remove(dir: &Path, file: &str) {
     }
 }
 
+/// An action button's icon: Show Desktop's is Reprise's own picture, unless its file names another
+/// than the seeded one.
+fn own_icon(icon: Option<String>, action: &Action) -> Option<String> {
+    match (action, icon.as_deref()) {
+        (Action::ShowDesktop, None | Some(crate::config::SEEDED_SHOW_DESKTOP)) => {
+            Some(reprisekit::icontheme::SHOW_DESKTOP_ICON.into())
+        }
+        _ => icon,
+    }
+}
+
 /// One `.desktop` file's button. A compositor action travels as `X-Reprise-Action=`. An
 /// application entry runs the argument vector the Programs menu builds, or, read from a
 /// `launcher` ([`read`]), the plan built from it at each launch ([`Action::LaunchFile`]). A launcher
@@ -308,11 +319,14 @@ pub fn parse(
             label: app.name,
             icon: app.icon,
         },
-        Button::Action { name, icon, action } => QuickLaunchEntry {
-            label: name,
-            icon,
-            action: Action::from_parts(&action, None).ok()?,
-        },
+        Button::Action { name, icon, action } => {
+            let action = Action::from_parts(&action, None).ok()?;
+            QuickLaunchEntry {
+                label: name,
+                icon: own_icon(icon, &action),
+                action,
+            }
+        }
     })
 }
 
@@ -387,7 +401,7 @@ mod tests {
     fn actions_and_commands_round_trip_through_desktop_files() {
         let t = apps::launcher_text(
             "Show Desktop",
-            Some("user-desktop"),
+            Some(crate::config::SEEDED_SHOW_DESKTOP),
             Action::ShowDesktop.launch().unwrap(),
         )
         .unwrap();
@@ -395,7 +409,21 @@ mod tests {
         let p = parse(&t, &"a.desktop".parse().unwrap(), "foot", false).unwrap();
         assert_eq!(
             p,
-            entry("Show Desktop", Action::ShowDesktop).with_icon("user-desktop")
+            entry("Show Desktop", Action::ShowDesktop)
+                .with_icon(reprisekit::icontheme::SHOW_DESKTOP_ICON),
+            "the seeded icon gives way to Reprise's own picture"
+        );
+        let mine = apps::launcher_text(
+            "Show Desktop",
+            Some("my-desk"),
+            Action::ShowDesktop.launch().unwrap(),
+        )
+        .unwrap();
+        let p = parse(&mine, &"a.desktop".parse().unwrap(), "foot", false).unwrap();
+        assert_eq!(
+            p.icon.as_deref(),
+            Some("my-desk"),
+            "an icon the user picked stays"
         );
         let t = apps::launcher_text("Files", None, apps::Launch::Exec("nautilus 100%")).unwrap();
         let p = parse(&t, &"b.desktop".parse().unwrap(), "foot", false).unwrap();

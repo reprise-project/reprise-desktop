@@ -711,11 +711,14 @@ pub fn page_desk(
         use reprisekit::icontheme::{IconCache, IconTheme};
         let mut icons = IconCache::new(IconTheme::load("none", &[]));
         icons.set_scale(c.scale());
-        c.fill_rect(Rect::new(700, 5070, 172, 44), cs.window);
-        for (i, name) in ["text-plain", "printer", "printer-error"]
-            .iter()
-            .enumerate()
-        {
+        c.fill_rect(Rect::new(700, 5070, 228, 44), cs.window);
+        let names = [
+            "text-plain",
+            "printer",
+            "printer-error",
+            reprisekit::icontheme::SHOW_DESKTOP_ICON,
+        ];
+        for (i, name) in names.iter().enumerate() {
             for (x, px) in [(704, 16), (724, 32)] {
                 if let Some(icon) = icons.get(name, px) {
                     c.blit_over(x + 56 * i as i32, 5074, &icon);
