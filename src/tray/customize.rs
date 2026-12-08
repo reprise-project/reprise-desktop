@@ -3,7 +3,9 @@ use super::{TrayItem, behaviour_of, overflow_enabled, replace_all};
 use crate::compositor::State;
 use crate::icontheme::IconCache;
 use reprisekit::controls::shellview;
-use reprisekit::controls::traycustomize::{self, Behaviour, Choices, Entry, TrayCustomize};
+use reprisekit::controls::traycustomize::{
+    self, Behaviour, Choices, Entry, TrayCustomize, Wording,
+};
 use reprisekit::icon::IconSource;
 use reprisekit::interface::Interface;
 use reprisekit::trayart::TrayArt;
@@ -60,6 +62,29 @@ fn first_line<'a>(texts: &[&'a String]) -> &'a str {
         .unwrap_or("")
 }
 
+/// A live row's name and the line under it: Glass names the item by its title and puts its tip
+/// under that; Classic lists it by its tip.
+fn live_words(w: Wording, i: &TrayItem) -> (String, String) {
+    match w {
+        Wording::Glass => (
+            first_line(&[&i.title, &i.key]).to_string(),
+            first_line(&[&i.tooltip]).to_string(),
+        ),
+        Wording::Classic => (item_name(i).to_string(), String::new()),
+    }
+}
+
+/// A remembered row's name and the line under it: the kept name, else its key; Glass repeats
+/// it under the name.
+fn past_words(w: Wording, key: &str, r: &Remembered) -> (String, String) {
+    let name = if r.name.is_empty() { key } else { &r.name };
+    let detail = match w {
+        Wording::Glass => name.to_string(),
+        Wording::Classic => String::new(),
+    };
+    (name.to_string(), detail)
+}
+
 pub fn customize(state: &mut State) {
     crate::trayflyout::close(state);
     let Some(tray) = state.tray.as_ref() else {
@@ -67,22 +92,14 @@ pub fn customize(state: &mut State) {
     };
     let theme = &state.config.theme;
     let interface = state.config.interface;
-    let wording = traycustomize::Wording::of(theme);
+    let wording = Wording::of(theme);
     let list = shellview::list_icon_px(theme.controls().text);
     let mut keys = std::collections::HashSet::new();
     let current: Vec<Entry> = tray
         .all()
         .map(|i| {
             keys.insert(i.key.clone());
-            // Glass names the item by its title and puts its tip under
-            // that; Classic lists it by its tip.
-            let (name, detail) = match wording {
-                traycustomize::Wording::Glass => (
-                    first_line(&[&i.title, &i.key]).to_string(),
-                    first_line(&[&i.tooltip]).to_string(),
-                ),
-                traycustomize::Wording::Classic => (item_name(i).to_string(), String::new()),
-            };
+            let (name, detail) = live_words(wording, i);
             Entry {
                 key: i.key.clone(),
                 name,
@@ -99,22 +116,13 @@ pub fn customize(state: &mut State) {
         .filter(|(k, _)| !keys.contains(*k))
         .map(|(k, r)| (k.clone(), r.clone()))
         .collect();
-    let all_icons =
-        (wording == traycustomize::Wording::Glass).then(|| !overflow_enabled(&state.config));
+    let all_icons = (wording == Wording::Glass).then(|| !overflow_enabled(&state.config));
     let metrics = theme.controls();
     let past = past_keys
         .into_iter()
         .map(|(key, r)| {
             let icon = past_row_icon(&mut state.icons, interface, &r, list);
-            let name = if r.name.is_empty() {
-                key.clone()
-            } else {
-                r.name
-            };
-            let detail = match wording {
-                traycustomize::Wording::Glass => name.clone(),
-                traycustomize::Wording::Classic => String::new(),
-            };
+            let (name, detail) = past_words(wording, &key, &r);
             Entry {
                 name,
                 detail,
@@ -220,24 +228,48 @@ pub(crate) fn customize_icon_landed(state: &mut State, keys: &[&str]) {
 }
 
 /// The interface changed to `state.config.interface`: an open Customize dialog's rows take its
-/// pictures.
+/// words and pictures.
 pub(crate) fn customize_interface_changed(state: &mut State) {
     let Some(tray) = state.tray.as_ref() else {
         return;
     };
     let i = state.config.interface;
+    let w = Wording::of(&state.config.theme);
+    let items: Vec<&TrayItem> = tray.all().collect();
     let mut redrawn = Vec::new();
     for (n, v) in state.dialogs.views.iter_mut().enumerate() {
         if let Some(t) = v.dialog.tray_mut() {
             let live = |key: &str, list| {
-                (tray.all().find(|item| item.key == key)).map(|item| live_icon(i, item, list))
+                (items.iter().find(|item| item.key == key)).map(|item| live_icon(i, item, list))
             };
             repicture(t, live, &tray.choices, &mut state.icons, i);
+            reword(t, w, &items, &tray.choices);
             redrawn.push(n);
         }
     }
     for n in redrawn {
         state.redraw_dialog(n);
+    }
+}
+
+/// Gives each of `t`'s rows its name and the line under it in wording `w`: a live row from the
+/// item of `items` with its key, a remembered row from `choices`.
+pub(super) fn reword(
+    t: &mut TrayCustomize,
+    w: Wording,
+    items: &[&TrayItem],
+    choices: &BTreeMap<String, Remembered>,
+) {
+    let current = t.current;
+    for (row, e) in t.entries.iter_mut().enumerate() {
+        let words = if row < current {
+            (items.iter().find(|i| i.key == e.key)).map(|i| live_words(w, i))
+        } else {
+            (choices.get(&e.key)).map(|r| past_words(w, &e.key, r))
+        };
+        if let Some((name, detail)) = words {
+            (e.name, e.detail) = (name, detail);
+        }
     }
 }
 
