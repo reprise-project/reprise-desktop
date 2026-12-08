@@ -511,16 +511,20 @@ impl State {
         }
     }
 
-    /// A rename [`State::desktop_rename_started`] began landed or gave up: a read it held back
-    /// starts once no rename runs.
+    /// A rename [`State::desktop_rename_started`] began landed or gave up: once no rename runs, a
+    /// read it held back starts and a queued Undo runs ([`State::run_queued_undo`]).
     pub(crate) fn desktop_rename_ended(&mut self) {
         let Some(view) = self.desktop.as_mut() else {
             return;
         };
         view.renaming = view.renaming.saturating_sub(1);
-        if view.renaming == 0 && !view.scanning && std::mem::take(&mut view.rescan_again) {
+        if view.renaming > 0 {
+            return;
+        }
+        if !view.scanning && std::mem::take(&mut view.rescan_again) {
             self.rescan_desktop();
         }
+        self.run_queued_undo();
     }
 
     /// A desktop read is done: its icon files go into the icon cache, its plain files wear the
