@@ -10,9 +10,9 @@ Blue 1 greyed 1f6c1b7e2b0c58bb
 Blue 2 lit 46176082fcb9da48
 Blue 2 hot 08eea6d7823169b8
 Blue 2 greyed f4c79ccf2eb81f0a
-Glass 1 lit 6a984789adfcbc2f
-Glass 1 hot 57a6c91316f0a6fb
-Glass 1 greyed ccad4cac990a153d
-Glass 2 lit ff391309f0aa1070
-Glass 2 hot 2e3754aa899f7ce5
-Glass 2 greyed ad6c2c11e690fcee
+Glass 1 lit e14fc8b9e597972b
+Glass 1 hot 45fb25de404b605e
+Glass 1 greyed 9316f062641a65d2
+Glass 2 lit 7d8ce201c5329a3a
+Glass 2 hot 68f3f2f0d4dad6a8
+Glass 2 greyed 320b5a96c6dd79a3

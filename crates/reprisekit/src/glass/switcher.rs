@@ -92,34 +92,29 @@ const SHEEN_REACH: i32 = 176;
 /// have eased out by it and the shadow beside it matches every taller row's.
 const STRETCHED_ROW: i32 = 122;
 
-/// The box round the selected cell: a blue outline and a white line inside
-/// it round a light blue fill, darkening from top to bottom.
+/// White of the boxes round the selected and hot cells: over the panel's glass it lightens that
+/// glass, so a box reads as the panel's own material lit, in every glass colour.
+const LIT: Color = Color::rgb(255, 255, 255);
+/// The boxes' outer hairline: neutral dark, so a box keeps a rim on light glass, where white
+/// barely shows.
+const RIM: Color = Color::rgb(0, 0, 0);
+
+/// The box round the selected cell: a rounded pane of lit glass, a dark hairline round a light
+/// edge round a soft fill brightest along the top.
 pub const SELECT: LightBox = LightBox {
-    outline: (Color::rgb(111, 152, 201), 230),
-    line: Some((
-        (Color::rgb(238, 246, 255), 219),
-        (Color::rgb(219, 231, 244), 218),
-    )),
-    fill: (
-        (Color::rgb(190, 220, 255), 152),
-        (Color::rgb(112, 154, 201), 152),
-    ),
-    radius: 2.5,
+    outline: (RIM, 96),
+    line: Some(((LIT, 210), (LIT, 170))),
+    fill: ((LIT, 112), (LIT, 52)),
+    radius: 4.0,
     fade: Fade::Box,
 };
 
-/// The box round the hot cell: [`SELECT`]'s shape, fainter, its fill flat.
+/// The box round the hot cell: [`SELECT`]'s shape, fainter, its edge and fill flat.
 pub const HOT: LightBox = LightBox {
-    outline: (Color::rgb(112, 152, 202), 153),
-    line: Some((
-        (Color::rgb(221, 230, 242), 172),
-        (Color::rgb(221, 230, 242), 172),
-    )),
-    fill: (
-        (Color::rgb(108, 151, 200), 83),
-        (Color::rgb(108, 151, 200), 83),
-    ),
-    radius: 2.5,
+    outline: (RIM, 48),
+    line: Some(((LIT, 96), (LIT, 96))),
+    fill: ((LIT, 24), (LIT, 24)),
+    radius: 4.0,
     fade: Fade::Box,
 };
 
@@ -180,17 +175,21 @@ pub fn hot_part(d: i32) -> PartImage {
     cell_box(&HOT, d)
 }
 
-/// [`PICTURE_SHADOW`] as a part painted at `d`, 17x17 design px with 8 px borders.
+/// [`PICTURE_SHADOW`] as a part painted at `d`, 17x17 design px with 8 px borders. The shadow
+/// is a ring: clear under the picture, so a picture with see-through parts (a glass frame, round
+/// corners) shows the panel there, not the shadow.
 pub fn shadow_part(d: i32) -> PartImage {
     let m = PICTURE_SHADOW.margin;
-    PartImage::new(
-        panel::shadow(&PICTURE_SHADOW.at(d), 9 * d, 9 * d),
-        &[State::Normal],
-        Layout::Vertical,
-    )
-    .sizing(Insets::new(8, 8, 8, 8))
-    .outset(m)
-    .at_scale(d)
+    let mut ring = panel::shadow(&PICTURE_SHADOW.at(d), 9 * d, 9 * d);
+    for y in m.top * d..(m.top + 9) * d {
+        for x in m.left * d..(m.left + 9) * d {
+            ring.put_raw(x, y, 0);
+        }
+    }
+    PartImage::new(ring, &[State::Normal], Layout::Vertical)
+        .sizing(Insets::new(8, 8, 8, 8))
+        .outset(m)
+        .at_scale(d)
 }
 
 /// The title band's top rows the glow leaves alone: the outline and light line.
@@ -691,6 +690,8 @@ mod tests {
         let at = |r: Rect| Rect::new(r.x - a.x, r.y - a.y, r.width, r.height);
         let panel = at(Rect::new(0, 0, two.rect.width, two.rect.height));
         let boxes = [at(two.cells[0]), at(two.cells[1])];
+        // The shadow ring's edge against the cleared picture.
+        let picture = at(pic.scaled(2));
         panel::assert_twice_over(
             "Alt+Tab",
             &draw_at(&style, &one, &cells, 16),
@@ -698,7 +699,10 @@ mod tests {
             |x, y| {
                 panel::in_corner(panel, 7.0, x, y)
                     || panel::beside(panel, x, y)
-                    || boxes.iter().any(|&b| panel::in_corner(b, 2.5, x, y))
+                    || panel::beside(picture, x, y)
+                    || boxes
+                        .iter()
+                        .any(|&b| panel::in_corner(b, SELECT.radius, x, y))
             },
         );
     }
@@ -953,5 +957,137 @@ mod tests {
             rows.insert(l.rect.height);
         }
         assert_eq!(rows.len(), 3, "one, two and three rows: {rows:?}");
+    }
+
+    #[test]
+    fn the_selection_and_hot_boxes_pin_at_scale_1_and_2() {
+        let got: Vec<_> = [1, 2]
+            .into_iter()
+            .flat_map(|d| {
+                [("select", select_part(d)), ("hot", hot_part(d))]
+                    .map(|(name, p)| (format!("{name} s{d}"), crate::pins::fnv(&p.atlas)))
+            })
+            .collect();
+        crate::pins::check("glass/switcher_boxes", &got);
+    }
+
+    #[test]
+    fn the_boxes_curve_their_corners_at_scale_2_and_differ() {
+        let h = GRID.cell.1;
+        let select = panel::light_box(&SELECT, 9, h, 2);
+        let hot = panel::light_box(&HOT, 9, h, 2);
+        panel::assert_round_corner("select", &select, (0, 0), 2.0 * SELECT.radius, 90, 4);
+        panel::assert_round_corner("hot", &hot, (0, 0), 2.0 * HOT.radius, 20, 4);
+        for y in [8, h, 2 * h - 9] {
+            assert_ne!(
+                select.get(9, y),
+                hot.get(9, y),
+                "row {y}: the states differ"
+            );
+        }
+    }
+
+    #[test]
+    fn the_selection_and_hot_boxes_read_on_light_and_dark_glass() {
+        let style = crate::glass::style(&Settings::default());
+        let text = crate::look::caption_text(&style);
+        let l = SwitcherLayout::thumbnails(3, 1, Rect::new(0, 0, 1920, 1040), GRID);
+        let a = l.canvas();
+        for back in [Color::rgb(250, 250, 250), Color::rgb(16, 20, 28)] {
+            let paint = |selected: usize, hot: Option<usize>| {
+                let mut c = Canvas::new(a.width as u32, a.height as u32);
+                c.fill_rect(c.bounds(), back);
+                draw(&mut c, &style, &text, 16, &l, "", &[], None, selected, hot);
+                c
+            };
+            let (boxed, plain) = (paint(1, Some(2)), paint(usize::MAX, None));
+            // The most a cell's left edge, three columns in, moves a channel at mid-height.
+            let edge = |c: &Canvas, other: &Canvas, k: usize| {
+                let cell = l.cells[k];
+                let y = cell.y + cell.height / 2 - a.y;
+                (0..3)
+                    .flat_map(|dx| {
+                        let (p, q) = (c.get(cell.x + dx - a.x, y), other.get(cell.x + dx - a.x, y));
+                        [16, 8, 0]
+                            .map(|sh| (((p >> sh) & 255) as i32 - ((q >> sh) & 255) as i32).abs())
+                    })
+                    .max()
+                    .unwrap()
+            };
+            let what = format!("over {back:?}");
+            assert!(
+                edge(&boxed, &plain, 1) >= 40,
+                "{what}: the selection's edge shows"
+            );
+            assert!(
+                edge(&boxed, &plain, 2) >= 24,
+                "{what}: the hot box's edge shows"
+            );
+            let sel = l.cells[1];
+            let hot = l.cells[2];
+            let y = |c: Rect| c.y + c.height / 2 - a.y;
+            let diff = (0..3)
+                .flat_map(|dx| {
+                    let p = boxed.get(sel.x + dx - a.x, y(sel));
+                    let q = boxed.get(hot.x + dx - a.x, y(hot));
+                    [16, 8, 0].map(|sh| (((p >> sh) & 255) as i32 - ((q >> sh) & 255) as i32).abs())
+                })
+                .max()
+                .unwrap();
+            assert!(
+                diff >= 24,
+                "{what}: the selection and the hot box differ: {diff}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_picture_shadow_leaves_the_picture_clear() {
+        for d in [1, 2] {
+            let p = shadow_part(d);
+            let m = PICTURE_SHADOW.margin.scaled(d);
+            let inside = (m.left + 4 * d, m.top + 4 * d);
+            assert_eq!(
+                p.atlas.get(inside.0, inside.1),
+                0,
+                "x{d}: clear under the picture"
+            );
+            let below = (m.left + 4 * d, m.top + 9 * d + d);
+            assert!(
+                p.atlas.get(below.0, below.1) >> 24 > 40,
+                "x{d}: shadow below it"
+            );
+        }
+    }
+
+    #[test]
+    fn the_selection_lights_the_panels_glass_without_colouring_it() {
+        let style = crate::glass::style(&Settings::default());
+        let text = crate::look::caption_text(&style);
+        let l = SwitcherLayout::thumbnails(3, 1, Rect::new(0, 0, 1920, 1040), GRID);
+        let a = l.canvas();
+        let paint = |selected: usize| {
+            let mut c = Canvas::new(a.width as u32, a.height as u32);
+            c.fill_rect(c.bounds(), Color::rgb(64, 96, 160));
+            draw(&mut c, &style, &text, 16, &l, "", &[], None, selected, None);
+            c
+        };
+        let (lit, plain) = (paint(1), paint(usize::MAX));
+        let cell = l.cells[1];
+        let (x, y) = (cell.x + 6 - a.x, cell.y + 10 - a.y);
+        let ch = |p: u32, sh: u32| ((p >> sh) & 0xFF) as i32;
+        let lift: Vec<i32> = [16, 8, 0]
+            .iter()
+            .map(|&sh| ch(lit.get(x, y), sh) - ch(plain.get(x, y), sh))
+            .collect();
+        assert!(
+            lift.iter().all(|&d| d > 30),
+            "lighter in every channel: {lift:?}"
+        );
+        let blue = |p: u32| ch(p, 0) - ch(p, 16);
+        assert!(
+            blue(lit.get(x, y)) <= blue(plain.get(x, y)),
+            "a lift toward white, no bluer than the glass: {lift:?}"
+        );
     }
 }
