@@ -103,7 +103,8 @@ use smithay_client_toolkit::{
     activation::ActivationState,
     compositor::CompositorState,
     data_device_manager::{
-        DataDeviceManagerState, data_device::DataDevice, data_source::CopyPasteSource,
+        DataDeviceManagerState, data_device::DataDevice, data_offer::SelectionOffer,
+        data_source::CopyPasteSource,
     },
     output::OutputState,
     reexports::calloop::{LoopHandle, RegistrationToken, channel::Sender},
@@ -133,7 +134,7 @@ pub use app::{
     reader_forms, reader_popup, window_id,
 };
 pub use clipboard::{
-    clipboard_has_files, clipboard_has_image, clipboard_has_text, fake_clipboard_files,
+    CutId, clipboard_has_files, clipboard_has_image, clipboard_has_text, fake_clipboard_files,
     fake_clipboard_image, fake_clipboard_text,
 };
 pub use ctx::{Ctx, Poster, Waker};
@@ -416,6 +417,8 @@ struct Host {
     copy_text: Arc<[u8]>,
     /// The copied files, as each type they are offered as.
     copy_clip: Option<Vec<(&'static str, Vec<u8>)>>,
+    /// The clipboard offers the latest cut pastes read ([`Reply::clear_cut`]).
+    cut_reads: clipboard::CutReads<SelectionOffer>,
     drag_out: Option<Outgoing>,
     drag_in: Option<Incoming>,
     /// A drag over a window's `Extended::drop_form`.

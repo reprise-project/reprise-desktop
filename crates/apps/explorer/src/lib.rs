@@ -3655,7 +3655,7 @@ fn route(ex: &mut Explorer, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
             Reply::none()
         }
         Event::Pointer(p) => ex.pointer(p, ctx),
-        Event::PastedFiles(clip) => ex.pasted(clip, ctx),
+        Event::PastedFiles(clip, read) => ex.pasted_read(clip, read, ctx),
         Event::PastedImage(bytes) => ex.pasted_image(bytes, ctx),
         Event::Pasted(text) | Event::PastedPrimary(text) => ex.paste_text(&text),
         Event::Wake => ex.wake(ctx),

@@ -45,6 +45,185 @@ fn paste_greys_with_no_files_on_the_clipboard_but_ctrl_v_still_asks() {
     );
 }
 
+/// Pastes `paths` as a cut (or a copy) and runs it to its end, a failure box answered Cancel:
+/// whether the paste asked the clipboard to empty when it started, and when it ended.
+fn paste_to_its_end(
+    ex: &mut Explorer,
+    paths: Vec<PathBuf>,
+    cut: bool,
+    answer: impl FnOnce(&mut Explorer, &mut repriseapp::Ctx),
+    ctx: &mut repriseapp::Ctx,
+) -> (bool, bool) {
+    ex.run(Command::Paste, ctx);
+    let started = ex.pasted(FileClip { cut, paths }, ctx).clear_cut;
+    answer(ex, ctx);
+    let mut ended = ex.finish_puts(ctx);
+    if ex.holds_a_job() {
+        let cancel = reprisekit::controls::dlgtemplate::BUTTON_IDS[2];
+        ended =
+            ended.and(ex.dialog_outcome(reprisekit::controls::form::Event::Pressed(cancel), ctx));
+        ended = ended.and(ex.finish_puts(ctx));
+    }
+    (started.is_some(), ended.clear_cut.is_some())
+}
+
+/// Pastes `paths` as the cut read `read` into the folder shown.
+fn paste_cut(ex: &mut Explorer, paths: Vec<PathBuf>, read: u64, ctx: &mut repriseapp::Ctx) {
+    ex.run(Command::Paste, ctx);
+    let clip = FileClip { cut: true, paths };
+    let started = ex.pasted_read(clip, Some(repriseapp::CutId(read)), ctx);
+    assert_eq!(
+        started.clear_cut, None,
+        "a paste clears nothing when it starts"
+    );
+}
+
+/// The cut reads each put's end clears, in order, till every put ran.
+fn cut_clears(ex: &mut Explorer, ctx: &mut repriseapp::Ctx) -> Vec<u64> {
+    let mut cleared = Vec::new();
+    while ex.put.is_some() || !ex.put_queue.is_empty() {
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        let reply = ex.poll_put(ctx).unwrap_or_default();
+        cleared.extend(reply.clear_cut.map(|id| id.0));
+    }
+    ex.finish_puts(ctx);
+    cleared
+}
+
+#[test]
+fn a_cut_moving_clears_its_own_read_and_not_a_cut_read_since_that_moved_nothing() {
+    let t = tempfile::tempdir().expect("a temp dir");
+    let (src, dest) = (t.path().join("src"), t.path().join("dest"));
+    for d in [&src, &dest] {
+        std::fs::create_dir(d).expect("mkdir");
+    }
+    std::fs::write(src.join("a.txt"), "a").expect("write");
+    std::fs::write(dest.join("b.txt"), "b").expect("write");
+    let mut ctx = test_ctx();
+    let mut ex = crate::tests::test_explorer(Place::Folder(dest.clone()), &mut ctx);
+    paste_cut(&mut ex, vec![src.join("a.txt")], 1, &mut ctx);
+    assert!(ex.put.is_some(), "a's move runs");
+    paste_cut(&mut ex, vec![dest.join("b.txt")], 2, &mut ctx);
+    assert_eq!(
+        cut_clears(&mut ex, &mut ctx),
+        [1],
+        "a's end clears a's read alone"
+    );
+}
+
+#[test]
+fn a_cut_queued_behind_another_is_cleared_at_its_own_end() {
+    let t = tempfile::tempdir().expect("a temp dir");
+    let [one, two, dest] = ["one", "two", "dest"].map(|n| t.path().join(n));
+    for d in [&one, &two, &dest] {
+        std::fs::create_dir(d).expect("mkdir");
+    }
+    std::fs::write(one.join("a.txt"), "a").expect("write");
+    std::fs::write(two.join("b.txt"), "b").expect("write");
+    let mut ctx = test_ctx();
+    let mut ex = crate::tests::test_explorer(Place::Folder(dest.clone()), &mut ctx);
+    paste_cut(&mut ex, vec![one.join("a.txt")], 1, &mut ctx);
+    paste_cut(&mut ex, vec![two.join("b.txt")], 2, &mut ctx);
+    assert_eq!(ex.put_queue.len(), 1, "b waits behind a");
+    assert_eq!(
+        cut_clears(&mut ex, &mut ctx),
+        [1, 2],
+        "each end clears its own read"
+    );
+    assert!(dest.join("a.txt").exists() && dest.join("b.txt").exists());
+}
+
+#[test]
+fn a_cut_is_used_up_when_its_move_lands_and_a_copy_or_a_cut_left_in_place_is_not() {
+    let t = tempfile::tempdir().expect("a temp dir");
+    let [src, copies, dest] = ["src", "copies", "dest"].map(|n| t.path().join(n));
+    for d in [&src, &copies, &dest] {
+        std::fs::create_dir(d).expect("mkdir");
+    }
+    std::fs::write(src.join("a.txt"), "1").expect("write");
+    let mut ctx = test_ctx();
+    let mut paste = |into: &Path, cut: bool| {
+        let mut ex = crate::tests::test_explorer(Place::Folder(into.to_path_buf()), &mut ctx);
+        let paths = vec![src.join("a.txt")];
+        paste_to_its_end(&mut ex, paths, cut, |_, _| {}, &mut ctx)
+    };
+    assert_eq!(paste(&copies, false), (false, false), "a copy stays");
+    assert_eq!(
+        paste(&src, true),
+        (false, false),
+        "a cut pasted into its own folder stays"
+    );
+    assert_eq!(
+        paste(&dest, true),
+        (false, true),
+        "a cut is used up when its move has landed, not when the paste starts"
+    );
+    assert!(dest.join("a.txt").exists() && !src.join("a.txt").exists());
+}
+
+/// A cut of a.txt and b.txt pasted where a.txt is taken: Cancel at the replace box keeps the cut,
+/// and Skip moves b.txt alone, which uses it up.
+#[test]
+fn a_cut_cancelled_at_the_replace_box_stays_and_one_item_moved_uses_it_up() {
+    let mut ctx = test_ctx();
+    let mut paste = |answer: char| {
+        let t = tempfile::tempdir().expect("a temp dir");
+        let (src, dest) = (t.path().join("src"), t.path().join("dest"));
+        for d in [&src, &dest] {
+            std::fs::create_dir(d).expect("mkdir");
+            std::fs::write(d.join("a.txt"), d.to_string_lossy().as_bytes()).expect("write");
+        }
+        std::fs::write(src.join("b.txt"), "b").expect("write");
+        let mut ex = crate::tests::test_explorer(Place::Folder(dest.clone()), &mut ctx);
+        let paths = vec![src.join("a.txt"), src.join("b.txt")];
+        let key = |ex: &mut Explorer, ctx: &mut repriseapp::Ctx| {
+            assert!(
+                matches!(ex.dialog(), Some(Dialog::Replace(_))),
+                "a.txt is asked about"
+            );
+            match answer {
+                '\x1b' => ex.dialog_event(key_event_escape(), ctx),
+                c => ex.dialog_event(key_event_alt(c), ctx),
+            };
+        };
+        let ended = paste_to_its_end(&mut ex, paths, true, key, &mut ctx);
+        (ended, src.join("b.txt").exists())
+    };
+    assert_eq!(
+        paste('\x1b'),
+        ((false, false), true),
+        "Cancel keeps the cut and b.txt"
+    );
+    assert_eq!(
+        paste('s'),
+        ((false, true), false),
+        "Skip moves b.txt alone and uses the cut up"
+    );
+}
+
+#[test]
+fn a_cut_whose_every_item_fails_or_is_refused_stays_on_the_clipboard() {
+    let t = tempfile::tempdir().expect("a temp dir");
+    let (from, to) = (t.path().join("from"), t.path().join("to"));
+    std::fs::create_dir_all(from.join("inner")).expect("mkdir");
+    std::fs::create_dir(&to).expect("mkdir");
+    let mut ctx = test_ctx();
+    let mut ex = crate::tests::test_explorer(Place::Folder(to.clone()), &mut ctx);
+    let gone = vec![from.join("gone.txt")];
+    assert_eq!(
+        paste_to_its_end(&mut ex, gone, true, |_, _| {}, &mut ctx),
+        (false, false),
+        "a move that fails keeps the cut"
+    );
+    let mut ex = crate::tests::test_explorer(Place::Folder(from.join("inner")), &mut ctx);
+    let refused = paste_to_its_end(&mut ex, vec![from.clone()], true, |_, _| {}, &mut ctx);
+    assert!(
+        matches!(ex.dialog(), Some(Dialog::Message { .. })),
+        "a folder pasted into its own tree is refused with a box"
+    );
+    assert_eq!(refused, (false, false), "and keeps the cut");
+}
+
 #[test]
 fn a_paste_into_the_same_folder_lands_as_a_copy() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -1045,6 +1224,7 @@ fn a_skipped_item_takes_its_folder_flag_with_it() {
         folders: vec![true, false],
         dir: PathBuf::from("/srv/dest"),
         select_landed: false,
+        cut: None,
         zip: None,
     };
     pending.apply(&[Verdict::Skip, Verdict::Put]);
@@ -1080,6 +1260,7 @@ fn a_failure_read_with_the_end_of_its_put_ends_the_put_and_says_why() {
         folders: vec![false],
         dir: dest.clone(),
         select_landed: false,
+        cut: None,
         zip: None,
     };
     let ops = pending.ops();
@@ -1146,7 +1327,10 @@ fn enter_typed_ahead_of_a_paste_does_not_answer_the_replace_prompt_it_raises() {
         cut: false,
         paths: vec![src.join("a.txt")],
     };
-    wait.land(asked_for[0], Some(repriseapp::Event::PastedFiles(clip)));
+    wait.land(
+        asked_for[0],
+        Some(repriseapp::Event::PastedFiles(clip, None)),
+    );
     while let Some((win, held)) = wait.pop() {
         let repriseapp::Held::Event(ev) = held else {
             continue;

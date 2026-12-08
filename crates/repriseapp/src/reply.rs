@@ -222,6 +222,9 @@ pub struct Reply {
     /// already in its app scope, with its own folder and the app a failure box names.
     pub spawn_each: Vec<(Vec<OsString>, Option<PathBuf>, Option<AppId>)>,
     pub copy_files: Option<FileClip>,
+    /// Empty the clipboard if it still holds the cut read as this id: a paste that moved it used
+    /// it up.
+    pub clear_cut: Option<crate::CutId>,
     /// Arrives as `Event::PastedFiles` on the window this reply is for, as `paste` does.
     pub paste_files: bool,
     /// PNG bytes offered on the clipboard as `image/png`.
@@ -375,6 +378,7 @@ impl Reply {
             spawn_each: then_each,
             handoffs,
             copy_files,
+            clear_cut,
             paste_files,
             copy_image,
             paste_image,
@@ -431,6 +435,7 @@ impl Reply {
             spawn_each,
             handoffs: self.handoffs + handoffs,
             copy_files: self.copy_files.or(copy_files),
+            clear_cut: self.clear_cut.or(clear_cut),
             paste_files: self.paste_files || paste_files,
             copy_image: self.copy_image.or(copy_image),
             paste_image: self.paste_image || paste_image,

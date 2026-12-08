@@ -419,7 +419,7 @@ impl Notepad {
                 self.scroll_to_caret(ctx);
                 Reply::redraw_all()
             }
-            Event::PastedFiles(_)
+            Event::PastedFiles(..)
             | Event::PastedImage(_)
             | Event::FieldDropped(_)
             | Event::Wake
