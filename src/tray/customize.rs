@@ -87,13 +87,14 @@ fn past_words(w: Wording, key: &str, r: &Remembered) -> (String, String) {
 
 pub fn customize(state: &mut State) {
     crate::trayflyout::close(state);
+    let list = shellview::list_icon_px(state.config.theme.controls().text);
+    let stand_in = stand_in(&mut state.icons, list);
     let Some(tray) = state.tray.as_ref() else {
         return;
     };
     let theme = &state.config.theme;
     let interface = state.config.interface;
     let wording = Wording::of(theme);
-    let list = shellview::list_icon_px(theme.controls().text);
     let mut keys = std::collections::HashSet::new();
     let current: Vec<Entry> = tray
         .all()
@@ -104,7 +105,7 @@ pub fn customize(state: &mut State) {
                 key: i.key.clone(),
                 name,
                 detail,
-                icon: live_icon(interface, i, list),
+                icon: live_icon(interface, i, list, &stand_in),
                 passive: i.passive,
                 behaviour: behaviour_of(&tray.choices, i),
             }
@@ -193,6 +194,7 @@ fn system_entries(state: &mut State, w: Wording) -> Vec<Entry> {
     let interface = state.config.interface;
     let list = shellview::list_icon_px(state.config.theme.controls().text);
     let off = state.config.taskbar.icons_off.clone();
+    let stand_in = stand_in(&mut state.icons, list);
     let items: Vec<TrayItem> = (state.tray.iter())
         .flat_map(|t| t.all())
         .filter(|i| i.art.and_then(SystemIcon::of_art).is_some())
@@ -209,7 +211,7 @@ fn system_entries(state: &mut State, w: Wording) -> Vec<Entry> {
                 (Wording::Glass, None) => String::new(),
             };
             let picture = match item {
-                Some(i) => live_icon(interface, i, list),
+                Some(i) => live_icon(interface, i, list, &stand_in),
                 None => {
                     let art = icon
                         .art()
@@ -285,31 +287,62 @@ pub fn apply_choices(state: &mut State, picked: Choices) {
     replace_all(state);
 }
 
-/// Icons `keys` (icon files or theme names) landed: the remembered rows of an open Customize
-/// dialog that wear one take it.
+/// Icons `keys` (icon files or theme names) landed: the rows of an open Customize dialog that
+/// wear one take it, and an open system icons' list takes its pictures again.
 pub(crate) fn customize_icon_landed(state: &mut State, keys: &[&str]) {
+    let lists =
+        |l| (state.dialogs.views.iter()).any(|v| v.dialog.tray().is_some_and(|t| t.list == l));
+    let system =
+        lists(List::System).then(|| system_entries(state, Wording::of(&state.config.theme)));
+    let stand_in_landed = keys.contains(&crate::icon::STAND_IN);
     let Some(tray) = state.tray.as_ref() else {
         return;
     };
+    let i = state.config.interface;
+    let items: Vec<&TrayItem> = tray.all().collect();
     let mut refilled = Vec::new();
-    for (i, v) in state.dialogs.views.iter_mut().enumerate() {
-        if let Some(t) = v.dialog.tray_mut()
-            && (keys.iter()).fold(false, |r, k| {
-                refill_past(
-                    t,
-                    &tray.choices,
-                    &mut state.icons,
-                    k,
-                    state.config.interface,
-                ) | r
-            })
-        {
-            refilled.push(i);
+    for (n, v) in state.dialogs.views.iter_mut().enumerate() {
+        let Some(t) = v.dialog.tray_mut() else {
+            continue;
+        };
+        let changed = match &system {
+            Some(system) if t.list == List::System => take_system(t, system),
+            _ if t.list == List::System => false,
+            _ if stand_in_landed => {
+                let stand_in = stand_in(&mut state.icons, shellview::list_icon_px(t.metrics.text));
+                let live = |key: &str, list| {
+                    (items.iter().find(|item| item.key == key))
+                        .map(|item| live_icon(i, item, list, &stand_in))
+                };
+                repicture(t, live, &tray.choices, &mut state.icons, i);
+                true
+            }
+            _ => (keys.iter()).fold(false, |r, k| {
+                refill_past(t, &tray.choices, &mut state.icons, k, i) | r
+            }),
+        };
+        if changed {
+            refilled.push(n);
         }
     }
-    for i in refilled {
-        state.redraw_dialog(i);
+    for n in refilled {
+        state.redraw_dialog(n);
     }
+}
+
+/// Gives a system icons' list the pictures and lines of `system`, its rows as
+/// [`system_entries`] lists them now; true if any changed.
+fn take_system(t: &mut TrayCustomize, system: &[Entry]) -> bool {
+    let mut changed = false;
+    for e in &mut t.entries {
+        if let Some(f) = system.iter().find(|f| f.key == e.key)
+            && (e.icon != f.icon || e.detail != f.detail)
+        {
+            (e.icon, e.detail) = (f.icon.clone(), f.detail.clone());
+            changed = true;
+        }
+    }
+    changed
 }
 
 /// The interface changed to `state.config.interface`: an open Customize dialog's rows, and an
@@ -334,14 +367,12 @@ pub(crate) fn customize_interface_changed(state: &mut State) {
             continue;
         };
         if t.list == List::System {
-            for e in &mut t.entries {
-                if let Some(f) = system.iter().find(|f| f.key == e.key) {
-                    (e.icon, e.detail) = (f.icon.clone(), f.detail.clone());
-                }
-            }
+            take_system(t, &system);
         } else {
+            let stand_in = stand_in(&mut state.icons, shellview::list_icon_px(t.metrics.text));
             let live = |key: &str, list| {
-                (items.iter().find(|item| item.key == key)).map(|item| live_icon(i, item, list))
+                (items.iter().find(|item| item.key == key))
+                    .map(|item| live_icon(i, item, list, &stand_in))
             };
             repicture(t, live, &tray.choices, &mut state.icons, i);
             reword(t, w, &items, &tray.choices);
@@ -398,13 +429,24 @@ pub(super) fn repicture(
 }
 
 /// A live row's icon: interface `i`'s picture for the item's art at [`list_sizes`], else its
-/// pixmaps, else its named icon.
-fn live_icon(i: Interface, item: &TrayItem, list: i32) -> Arc<[IconSource]> {
+/// pixmaps, else its named icon, else `stand_in`, as the bar draws it.
+pub(super) fn live_icon(
+    i: Interface,
+    item: &TrayItem,
+    list: i32,
+    stand_in: &Arc<[IconSource]>,
+) -> Arc<[IconSource]> {
     match (item.art).and_then(|a| art_sources(i, a, &list_sizes(list))) {
         Some(art) => art.into(),
-        None if item.pixmaps.is_empty() => item.named.clone(),
-        None => item.pixmaps.clone(),
+        None if !item.pixmaps.is_empty() => item.pixmaps.clone(),
+        None if !item.named.is_empty() => item.named.clone(),
+        None => stand_in.clone(),
     }
+}
+
+/// The stand-in icon at [`list_sizes`], for a live row whose item has no picture.
+fn stand_in(icons: &mut IconCache, list: i32) -> Arc<[IconSource]> {
+    past_icon(icons, None, list).into()
 }
 
 /// A remembered row's icon: interface `i`'s picture for its art, else [`past_icon`].
