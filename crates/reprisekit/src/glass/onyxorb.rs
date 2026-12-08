@@ -174,6 +174,12 @@ pub fn above(d: i32) -> PartImage {
     frames(-REACH, REACH, d)
 }
 
+/// The whole disc from its top row, with the shade it casts under its lower half, for a bar of
+/// rows that holds it inside.
+pub fn disc(d: i32) -> PartImage {
+    frames(-RISE, DIAMETER + SHADE.1 as i32, d)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

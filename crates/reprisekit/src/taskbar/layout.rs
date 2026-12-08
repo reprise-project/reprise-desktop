@@ -194,31 +194,41 @@ impl TaskbarLayout {
                 c.time
             }
         });
-        let btn_h = height - shape.button_top - shape.button_bottom;
+        let rows = bar_rows(m, height);
+        let row_h = if rows > 1 { m.taskbar_height } else { height };
+        // Below row 0, from its top: the extra rows' height.
+        let more_rows = height - row_h;
+        let btn_h = row_h - shape.button_top - shape.button_bottom;
         let strip = show_desktop.then(|| {
             let w = shape.show_desktop_width.unwrap_or(btn_h);
             let margin = if shape.well_full_height { 0 } else { 2 };
-            Rect::new(width - margin - w, shape.button_top, w, btn_h)
+            Rect::new(width - margin - w, shape.button_top, w, btn_h + more_rows)
         });
         let end = strip.map_or(width, |r| r.x);
         let start_h = if shape.start.height == 0 {
             btn_h
         } else {
-            (shape.start.height + shape.line_growth).min(height - shape.start.y)
+            (shape.start.height + shape.line_growth).min(row_h - shape.start.y)
         };
-        let start = Rect::new(shape.start.x, shape.start.y, m.start_button_width, start_h);
+        // An orb on a bar of rows stands whole inside it, its disc centred down the bar.
+        let orb_inside = shape.orb && rows > 1;
+        let start = if orb_inside {
+            Rect::new(shape.start.x, 0, m.start_button_width, height)
+        } else {
+            Rect::new(shape.start.x, shape.start.y, m.start_button_width, start_h)
+        };
         let mut grips = Vec::new();
         let grip_y = shape.button_top + (btn_h - GRIP_H) / 2;
         let mut x = start.right() + shape.start_gap;
         if !locked {
-            grips.push(Rect::new(x + 2, grip_y, GRIP_W, GRIP_H));
+            grips.push(Rect::new(x + 2, grip_y, GRIP_W, GRIP_H + more_rows));
             x += 2 + GRIP_LEAD;
         }
         let band_x = x;
         let cb = shape.clock;
         let clock_w = clock_w.map_or(0, |w| (w + cb.pad).max(cb.min_width));
         let clock_x = (end - cb.right - clock_w).max(band_x);
-        let clock = Rect::new(clock_x, shape.button_top, clock_w, btn_h);
+        let clock = Rect::new(clock_x, shape.button_top, clock_w, btn_h + more_rows);
         let icon = shape.tray_icon();
         let tray_y = shape.button_top + (btn_h - icon + i32::from(shape.tray_low)) / 2;
         // Right to left from 6 px before the clock: shown cells, then the hidden cells whole inside the open run, then the ^ cell or arrow. Cells that would reach the clock are left out.
@@ -226,18 +236,21 @@ impl TaskbarLayout {
         let arrow = shape.tray_arrow.filter(|_| chevron);
         let shown_n = tray_count as i32;
         let (tail, gap) = tray_tail(shape, clock_w == 0, clock.x, end);
-        let meter = meter_size.map(|(w, _)| Rect::new(tail - gap - w, shape.button_top, w, btn_h));
+        let meter_y = shape.button_top + more_rows / 2;
+        let meter = meter_size.map(|(w, _)| Rect::new(tail - gap - w, meter_y, w, btn_h));
         let foot = meter.map_or(tail - gap, |r| r.x - 4);
         let cell_x = |k: i32| foot - icon - k * pitch;
         let q = shape.quick_w();
-        let quick_w = quick_count as i32 * q;
+        // On a bar of rows the cells take every row, in as few columns as hold them.
+        let quick_w = ceil_div(quick_count as i32, rows) * q;
         let pager_gap = if quick_count > 0 && pager_count > 0 {
             PAGER_GAP
         } else {
             0
         };
-        let tools_w = quick_w + pager_gap + pager_count as i32 * q;
-        let pager_w = pager_count as i32 * q;
+        let pager_cols = ceil_div(pager_count as i32, rows);
+        let pager_w = pager_cols * q;
+        let tools_w = quick_w + pager_gap + pager_w;
         let tools_least = if quick_count > 0 {
             pager_w + pager_gap + QUICK_MORE_W + shape.icon_grow
         } else {
@@ -246,9 +259,16 @@ impl TaskbarLayout {
         // A capped run stops short of the tools band, so the arrow is never under it.
         let tasks_min = shape.text.len(TASKS_MIN_W);
         let floor = bands_floor(band_x, (tools_least, tools_w), tasks_min, bands, locked);
+        // Columns of tray cells from `foot` back to `from` with `lead` px before them.
+        let cols_to =
+            |from: i32, lead: i32| ((foot - from - lead - icon).div_euclid(pitch) + 1).max(0);
         let hidden = arrow.map_or(0, |a| {
-            let room = cell_x(shown_n - 1) - a.gap - a.size.0 - floor;
-            counts_hidden.min((room.max(0) / pitch) as usize)
+            let room = if rows > 1 {
+                cols_to(floor, a.gap + a.size.0) * rows - shown_n
+            } else {
+                (cell_x(shown_n - 1) - a.gap - a.size.0 - floor).max(0) / pitch
+            };
+            counts_hidden.min(room.max(0) as usize)
         });
         let run_width = reveal_width(shape, hidden);
         let open = reveal.clamp(0, run_width);
@@ -271,21 +291,35 @@ impl TaskbarLayout {
             }
             rects.extend((0..shown_n).rev().map(|k| cell(cell_x(k))));
         }
-        let shift = rects.first().map_or(0, |r| (band_x - r.x).max(0));
-        let mut tray: Vec<Rect> = Vec::with_capacity(rects.len());
-        for r in rects {
-            let r = Rect::new(r.x + shift, r.y, r.width, r.height);
-            if r.right() > foot {
-                break;
-            }
-            tray.push(r);
-        }
+        let mut tray: Vec<Rect> = if rows > 1 {
+            // A grid keeps the first cells its columns hold, as a row keeps its first ones.
+            let lead = arrow.map_or(i32::from(chevron) * pitch, |a| a.gap + a.size.0);
+            let keep = usize::from(chevron) + (cols_to(band_x, lead) * rows) as usize;
+            rects.into_iter().take(keep).collect()
+        } else {
+            let shift = rects.first().map_or(0, |r| (band_x - r.x).max(0));
+            (rects.into_iter())
+                .map(|r| Rect::new(r.x + shift, r.y, r.width, r.height))
+                .take_while(|r| r.right() <= foot)
+                .collect()
+        };
         let chevron = if chevron && !tray.is_empty() {
             Some(tray.remove(0))
         } else {
             None
         };
         let tray_hidden = (run as usize).min(tray.len());
+        let (chevron, tray) = if rows > 1 {
+            let grid = TrayGrid {
+                rows,
+                row_h,
+                pitch,
+                foot,
+            };
+            grid.wrap(chevron, tray)
+        } else {
+            (chevron, tray)
+        };
         let row_x = chevron.or(tray.first().copied()).map(|r| r.x);
         // 4 px before the tray row, or 6 px before the clock without a tray.
         let limit = match row_x {
@@ -302,25 +336,39 @@ impl TaskbarLayout {
             task_count,
         );
         if let Some(g) = a.grip {
-            grips.push(Rect::new(g, grip_y, GRIP_W, GRIP_H));
+            grips.push(Rect::new(g, grip_y, GRIP_W, GRIP_H + more_rows));
         }
         let pager_x = a.tools;
+        // Cell `i` of a grid `cols` wide from `x0`, row by row.
+        let grid_cell = |x0: i32, cols: i32, i: i32| {
+            let (col, row) = (i % cols.max(1), i / cols.max(1));
+            Rect::new(x0 + col * q, shape.button_top + row * row_h, q, btn_h)
+        };
         let pager: Vec<Rect> = (0..pager_count as i32)
-            .map(|i| Rect::new(pager_x + i * q, shape.button_top, q, btn_h))
+            .map(|i| grid_cell(pager_x, pager_cols, i))
             .collect();
         let quick_x = pager_x + pager_w + pager_gap;
         let quick_room = a.tools_len - pager_w - pager_gap;
-        let shown = if quick_room >= quick_w {
-            quick_count
+        let more_w = QUICK_MORE_W + shape.icon_grow;
+        // A band longer than its grid takes more columns and fewer rows; one too short ends its
+        // last row in the » cell.
+        let (cols, shown) = if quick_room >= quick_w {
+            let cols = (quick_room / q).clamp(quick_w / q, quick_count as i32);
+            (cols, quick_count)
         } else {
-            (((quick_room - QUICK_MORE_W - shape.icon_grow).max(0) / q) as usize).min(quick_count)
+            let cols = (quick_room - more_w).max(0) / q;
+            (cols, ((cols * rows) as usize).min(quick_count))
         };
         let quick: Vec<Rect> = (0..shown as i32)
-            .map(|i| Rect::new(quick_x + i * q, shape.button_top, q, btn_h))
+            .map(|i| grid_cell(quick_x, if rows > 1 { cols } else { shown as i32 }, i))
             .collect();
         let quick_more = (shown < quick_count).then(|| {
-            let x = quick_x + shown as i32 * q;
-            Rect::new(x, shape.button_top, QUICK_MORE_W + shape.icon_grow, btn_h)
+            let (x, y) = if rows > 1 {
+                (quick_x + cols * q, shape.button_top + (rows - 1) * row_h)
+            } else {
+                (quick_x + shown as i32 * q, shape.button_top)
+            };
+            Rect::new(x, y, more_w, btn_h)
         });
         // One well around the tray and clock, starting `well_lead` left of the ^ cell or first icon; full height in `well_full_height` shapes, else sunken in the button row.
         let lead = match (arrow, chevron) {
@@ -348,6 +396,7 @@ impl TaskbarLayout {
                 }
                 None => cell(first.x - pitch),
             };
+            let r = Rect::new(r.x, r.y + (rows - 1) * row_h / 2, r.width, r.height);
             (r.x >= band_x).then_some(r)
         });
         let mut layout = TaskbarLayout {
@@ -372,6 +421,8 @@ impl TaskbarLayout {
             tasks_end: a.tasks_end,
             band_x,
             row: (shape.button_top, btn_h),
+            rows,
+            row_pitch: row_h,
             button: btn_h,
             labels: true,
             more: None,
@@ -381,18 +432,21 @@ impl TaskbarLayout {
             clock,
             notification,
             show_desktop: strip,
-            start_above: shape
-                .orb_rise
+            start_above: (shape.orb_rise)
+                .filter(|_| !orb_inside)
                 .map(|o| Rect::new(start.x, -o.reach, start.width, o.reach)),
-            start_disc: shape.orb_rise.filter(|o| o.rise > 0).map(|o| {
-                Rect::new(
-                    start.x + (start.width - o.diameter) / 2,
-                    -o.rise,
-                    o.diameter,
-                    o.diameter,
-                )
+            start_disc: (shape.orb_rise.filter(|o| o.rise > 0 || orb_inside)).map(|o| {
+                let y = if orb_inside {
+                    (height - o.diameter) / 2
+                } else {
+                    -o.rise
+                };
+                let x = start.x + (start.width - o.diameter) / 2;
+                Rect::new(x, y, o.diameter, o.diameter)
             }),
-            disc_hang: shape.orb_rise.map_or(0, |o| o.rise.max(0)),
+            disc_hang: (shape.orb_rise)
+                .filter(|_| !orb_inside)
+                .map_or(0, |o| o.rise.max(0)),
         };
         layout.lay_tasks(m, shape, &vec![1; task_count], TaskRow::Shared);
         layout.on_edge(span.edge)
@@ -676,6 +730,8 @@ impl TaskbarLayout {
             tasks_end: a.tasks_end,
             band_x: band_y,
             row: (left, room),
+            rows: 1,
+            row_pitch: t,
             button: btn,
             labels: room >= shape.labelled.text_x + LABEL_ROOM,
             bands: a.bands,
@@ -737,6 +793,10 @@ impl TaskbarLayout {
     pub fn lay_tasks(&mut self, m: &Metrics, shape: &TaskbarShape, stacks: &[u8], row: TaskRow) {
         if self.edge.is_side() {
             self.lay_column(shape, stacks, row);
+            return;
+        }
+        if self.rows > 1 {
+            self.lay_rows(m, shape, stacks, row);
             return;
         }
         let (icon_w, icon_pitch) = self.icon_step(shape);
@@ -819,6 +879,85 @@ impl TaskbarLayout {
         }
     }
 
+    /// `lay_tasks` on a bar of rows: each row shares its length among its share of the buttons,
+    /// and the buttons fill the top row first. The ones the last row cannot hold wait behind the
+    /// » cell ending it.
+    fn lay_rows(&mut self, m: &Metrics, shape: &TaskbarShape, stacks: &[u8], row: TaskRow) {
+        let (icon_w, icon_pitch) = self.icon_step(shape);
+        let limit = self.tasks_limit();
+        let gap = shape.labelled.gap;
+        let rows = self.rows as usize;
+        let labelled = stacks.iter().filter(|&&s| s != 0).count();
+        let per_row = labelled.div_ceil(rows) as i32;
+        let bare_row = (stacks.len() - labelled).div_ceil(rows) as i32;
+        let shared = if per_row == 0 {
+            1
+        } else {
+            let room = limit - self.tasks_x - bare_row * icon_pitch - gap * (per_row - 1);
+            (room / per_row).min(m.task_button_max_width)
+        };
+        let (w, after) = match row {
+            TaskRow::Shared => {
+                let least = least_shared(shape, m.task_button_max_width);
+                (shared.max(least).max(1), gap)
+            }
+            TaskRow::AtLeast(min) => (shared.max(min).min(m.task_button_max_width).max(1), gap),
+            TaskRow::Icons => (icon_w, icon_pitch - icon_w),
+        };
+        let step = |s: u8| match s {
+            0 => (icon_w, icon_pitch),
+            n if row == TaskRow::Icons && n >= 2 => {
+                (w + shape.stack_room, w + shape.stack_room + after)
+            }
+            _ => (w, w + after),
+        };
+        let y = |r: i32| self.row.0 + r * self.row_pitch;
+        // The buttons laid with the last row ending at `last_end`, and whether every one fit.
+        let lay = |last_end: i32| {
+            let mut out = Vec::with_capacity(stacks.len());
+            let (mut r, mut x) = (0, self.tasks_x);
+            for &s in stacks {
+                let (bw, pitch) = step(s);
+                let end = |r: i32| if r == self.rows - 1 { last_end } else { limit };
+                if x + bw > end(r) && x > self.tasks_x {
+                    r += 1;
+                    x = self.tasks_x;
+                }
+                if r >= self.rows || x + bw > end(r) {
+                    return (out, false);
+                }
+                out.push((Rect::new(x, y(r), bw, self.row.1), s));
+                x += pitch;
+            }
+            (out, true)
+        };
+        let more_w = TASK_MORE_W + shape.icon_grow;
+        let (mut laid, all) = lay(limit);
+        self.more = None;
+        if !all && limit - self.tasks_x >= more_w {
+            let more = Rect::new(limit - more_w, y(self.rows - 1), more_w, self.row.1);
+            self.more = Some(self.to_xy(more));
+            laid = lay(more.x - gap).0;
+        }
+        self.icons_only = row == TaskRow::Icons;
+        self.tasks = laid.iter().map(|&(r, _)| self.to_xy(r)).collect();
+        self.stacks = laid.iter().map(|&(_, s)| s).collect();
+    }
+
+    /// Rows of a Bottom or Top bar; 1 on a side bar.
+    pub fn rows(&self) -> i32 {
+        self.rows
+    }
+
+    /// Where the rows of task buttons lie across the bar.
+    pub fn task_rows(&self) -> TaskRows {
+        TaskRows {
+            top: self.row.0,
+            pitch: self.row_pitch,
+            count: self.rows,
+        }
+    }
+
     /// This layout without what `lay_tasks` sets per button: two layouts equal here differ only
     /// in their task buttons and » cell.
     pub(crate) fn but_task_row(&self) -> TaskbarLayout {
@@ -889,6 +1028,13 @@ impl TaskbarLayout {
                 .quick
                 .iter()
                 .filter(|r| r.bottom() <= y || (y >= r.y && x >= r.x + r.width / 2))
+                .count();
+        }
+        if self.rows > 1 {
+            // Along a bar of rows the cells run row by row from the row nearest the windows.
+            let p = self.to_along(Rect::new(x, y, 1, 1));
+            return (self.along_rects(&self.quick).iter())
+                .filter(|r| r.bottom() <= p.y || (p.y >= r.y && p.x >= r.x + r.width / 2))
                 .count();
         }
         slot_at(&self.along_rects(&self.quick), self.along(x, y))
@@ -1080,12 +1226,95 @@ impl TaskbarLayout {
             tasks_end: self.tasks_end * n,
             band_x: self.band_x * n,
             row: (self.row.0 * n, self.row.1 * n),
+            rows: self.rows,
+            row_pitch: self.row_pitch * n,
             button: self.button * n,
             bands: Bands {
                 tasks_first: self.bands.tasks_first,
                 first_width: self.bands.first_width.map(|w| w * n),
             },
         }
+    }
+}
+
+/// The rows of a bar's task buttons across it, in along/across form: row `k` starts `top + k *
+/// pitch` px from the inner edge.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TaskRows {
+    pub top: i32,
+    pub pitch: i32,
+    pub count: i32,
+}
+
+impl TaskRows {
+    /// One row, which every point and button is in.
+    pub const ONE: TaskRows = TaskRows {
+        top: 0,
+        pitch: 1,
+        count: 1,
+    };
+
+    /// The row `across` px from the inner edge lies in: a gap between two rows belongs to the row
+    /// before it, and a point past either end to the end row.
+    pub fn row_at(self, across: i32) -> i32 {
+        ((across - self.top).div_euclid(self.pitch.max(1))).clamp(0, self.count - 1)
+    }
+
+    /// The gap among `units` (along/across form, in row order) that the point `along`, `across`
+    /// falls in: every unit in an earlier row, then each unit in the point's row whose centre
+    /// `along` has reached. On one row it is [`slot_at`].
+    pub fn gap(self, units: &[Rect], along: i32, across: i32) -> usize {
+        let row = self.row_at(across);
+        (units.iter())
+            .filter(|r| match self.row_at(r.y).cmp(&row) {
+                std::cmp::Ordering::Less => true,
+                std::cmp::Ordering::Equal => along >= r.x + r.width / 2,
+                std::cmp::Ordering::Greater => false,
+            })
+            .count()
+    }
+}
+
+/// `n / d` rounded up, for `n` >= 0 and `d` > 0.
+fn ceil_div(n: i32, d: i32) -> i32 {
+    (n + d - 1) / d
+}
+
+/// Rows a Bottom or Top bar `thickness` px across holds: whole rows of `taskbar_height`, at least one.
+pub fn bar_rows(m: &Metrics, thickness: i32) -> i32 {
+    (thickness / m.taskbar_height.max(1)).max(1)
+}
+
+/// The tray of a bar of rows: one row of cells per bar row, in as few columns as hold them,
+/// ending at `foot`.
+struct TrayGrid {
+    rows: i32,
+    row_h: i32,
+    pitch: i32,
+    foot: i32,
+}
+
+impl TrayGrid {
+    /// The one-row tray `cells` (left to right) laid row by row from the top row; the `chevron`
+    /// (the ^ cell or tray arrow) keeps its gap before the grid, centred down the rows.
+    fn wrap(&self, chevron: Option<Rect>, cells: Vec<Rect>) -> (Option<Rect>, Vec<Rect>) {
+        let first_x = cells.first().map(|r| r.x);
+        let cols = ceil_div(cells.len() as i32, self.rows).max(1);
+        let cells: Vec<Rect> = (cells.into_iter().enumerate())
+            .map(|(i, r)| {
+                let (col, row) = (i as i32 % cols, i as i32 / cols);
+                let x = self.foot - r.width - (cols - 1 - col) * self.pitch;
+                Rect::new(x, r.y + row * self.row_h, r.width, r.height)
+            })
+            .collect();
+        let chevron = chevron.map(|c| {
+            let x = match (cells.first(), first_x) {
+                (Some(f), Some(x0)) => f.x - (x0 - c.x),
+                _ => c.x,
+            };
+            Rect::new(x, c.y + (self.rows - 1) * self.row_h / 2, c.width, c.height)
+        });
+        (chevron, cells)
     }
 }
 

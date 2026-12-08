@@ -37,6 +37,8 @@ pub enum Part {
     Taskbar,
     StartButton,
     StartAbove,
+    /// An orb's whole disc standing inside a bar of rows, in a box as wide as Start.
+    StartDisc,
     TaskButton,
     TaskStack,
     LabelRow,

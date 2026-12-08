@@ -129,6 +129,11 @@ pub(super) fn draw_orb(
             });
             draw_bloom(canvas, style, layout, state, dx, dy, s, at(st));
         }
+        (_, None) if let Some((disc, h)) = whole_disc(style, layout, look) => {
+            let r = Rect::new(st.x, disc.y, st.width, h * s);
+            style.draw(canvas, at(r), Part::StartDisc, look, s);
+            draw_bloom(canvas, style, layout, state, dx, dy, s, at(st));
+        }
         _ => {
             let button = orb_box(style, layout, st, look, s);
             style.draw(canvas, at(button), Part::StartButton, look, s);
@@ -157,6 +162,14 @@ fn orb_box(style: &Style, layout: &TaskbarLayout, st: Rect, look: State, s: i32)
         None => (st.height / s - h).max(0) / 2,
     };
     Rect::new(st.x, st.y + down * s, st.width, h * s)
+}
+
+/// The disc standing whole inside a bar of rows, and the design height of its
+/// [`Part::StartDisc`] art drawn from the disc's top row.
+fn whole_disc(style: &Style, layout: &TaskbarLayout, look: State) -> Option<(Rect, i32)> {
+    let disc = layout.start_disc.filter(|_| layout.start_above.is_none())?;
+    let h = design_size(style.part(Part::StartDisc)?, look).1;
+    Some((disc, h))
 }
 
 const START_MARK: Color = Color::rgb(0xff, 0xff, 0xff);

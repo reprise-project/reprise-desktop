@@ -405,6 +405,7 @@ fn onyx_orb(mut st: crate::style::Style, small_bar: bool, scale: i32) -> crate::
     st.taskbar.orb_rise = Some(onyxorb::ORB_RISE);
     st.with_painted(Part::StartButton, move || onyxorb::orb(bar, scale))
         .with_painted(Part::StartAbove, move || onyxorb::above(scale))
+        .with_painted(Part::StartDisc, move || onyxorb::disc(scale))
 }
 
 struct Kept<K, V> {
@@ -585,6 +586,7 @@ fn build_at(s: &Settings, scale: i32) -> crate::style::Style {
     .with_painted(Part::Taskbar, lazy(|s, d| bar::taskbar(s, BAR_HEIGHT, d)))
     .with_painted(Part::StartButton, lazy(paint::start_button))
     .with_painted(Part::StartAbove, lazy(paint::start_above))
+    .with_painted(Part::StartDisc, lazy(paint::start_disc))
     .with_painted(
         Part::TaskButton,
         lazy(|s, d| taskbutton::buttons_with_attention(s, BUTTON, d)),
