@@ -33,10 +33,20 @@ pub const CANCEL: &str = "cancel";
 pub struct Side {
     /// "512 bytes", "1.23 KB".
     pub size: String,
-    /// "modified: ...".
+    /// The modified date, "Today, September 28, 2026, 9:41:07 AM"; empty when unknown.
     pub modified: String,
     /// The file's 32 px icon; `None` leaves the slot empty.
     pub icon: Option<Canvas>,
+}
+
+impl Side {
+    /// The line under the size: "modified: " and the date, or nothing without a date.
+    fn date_line(&self) -> String {
+        match self.modified.is_empty() {
+            true => String::new(),
+            false => tr!("replacebox-modified", date = self.modified.as_str()),
+        }
+    }
 }
 
 /// What the prompt asks about.
@@ -299,7 +309,7 @@ pub fn client(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> (i32, i
         .iter()
         .map(|(l, _)| TEXT_X + u.design(text.measure(l, false, px)));
     let facts = p.sides.iter().flat_map(|(_, s)| {
-        [&s.size, &s.modified].map(|t| SIDE_TEXT_X + u.design(text.measure(t, false, px)))
+        [s.size.clone(), s.date_line()].map(|t| SIDE_TEXT_X + u.design(text.measure(&t, false, px)))
     });
     let widest = lines.chain(facts).max().unwrap_or(0);
     let w = (widest + MARGIN)
@@ -356,7 +366,8 @@ fn layout(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits, room: (i32, i3
         }
         let (x, ty, tw) = (SIDE_TEXT_X, y + SIDE_TEXT_DY, w - SIDE_TEXT_X - MARGIN);
         items.push(Item::label_at(size_id, x, ty, tw, &side.size));
-        items.push(Item::label_at(date_id, x, ty + LINE_H, tw, &side.modified));
+        let date = side.date_line();
+        items.push(Item::label_at(date_id, x, ty + LINE_H, tw, &date));
     }
     let row = buttons(f);
     let n = row.len();
@@ -395,7 +406,7 @@ mod tests {
     fn side(size: &str) -> Side {
         Side {
             size: size.into(),
-            modified: "modified: Monday, September 21, 2026, 4:05:12 PM".into(),
+            modified: "Monday, September 21, 2026, 4:05:12 PM".into(),
             icon: Some(Canvas::new(32, 32)),
         }
     }

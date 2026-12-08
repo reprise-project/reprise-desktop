@@ -1098,8 +1098,12 @@ fn the_read_only_tree_leaves_symlinked_files_and_folders_alone() {
     assert_eq!(mode(&tree.join("sub").join("a.txt")), 0o644);
 }
 
-/// Whether `text` names `day` where the long date puts the weekday: first when it leads.
+/// Whether `text` names `day` where the long date puts the weekday: first when it leads. Where
+/// the UI does not speak the LC_TIME locale's language, whether it leaves `day` out.
 fn names_day(text: &str, day: &str) -> bool {
+    if !crate::i18n::STRINGS.words_in("date-today", &crate::locale::time_locale()) {
+        return !text.contains(day);
+    }
     if crate::locale::long_date_format().starts_with("%A") {
         text.starts_with(day)
     } else {
@@ -1124,6 +1128,19 @@ fn times_name_today_and_carry_seconds() {
         old.starts_with(&format!("{long}, ")),
         "{old} is the locale's {long}"
     );
+}
+
+/// "Today" stands for the weekday only where the UI words it in the Formats locale's language;
+/// among another language's month names the weekday stays.
+#[test]
+fn today_stands_for_the_weekday_only_in_the_dates_own_language() {
+    let now = now_secs();
+    let long = crate::locale::long_date(&crate::locale::localtime(now));
+    let english = long_date_in(now, now, false, true, "C.UTF-8");
+    assert!(english.contains("Today"), "{english}");
+    let other = long_date_in(now, now, false, true, "hu_HU.UTF-8");
+    assert!(!other.contains("Today"), "{other}");
+    assert!(other.starts_with(&format!("{long}, ")), "{other} is {long}");
 }
 
 #[test]

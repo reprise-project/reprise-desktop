@@ -108,6 +108,11 @@ impl Strings {
         self.catalog().tr_args(id, args)
     }
 
+    /// [`Catalog::words_in`].
+    pub fn words_in(&self, id: &str, locale: &str) -> bool {
+        self.catalog().words_in(id, locale)
+    }
+
     fn catalog(&self) -> &Catalog {
         self.catalog.get_or_init(|| {
             if self.english_only && env("REPRISE_TEST_LOCALE").is_none_or(|v| v == "0") {
@@ -211,6 +216,21 @@ impl Catalog {
             })
             .collect();
         Catalog { bundles }
+    }
+
+    /// Whether the bundle that answers `id` is in the language of `locale` (`hu_HU.UTF-8`; `C`
+    /// is English), so its text can sit among words that locale writes.
+    pub fn words_in(&self, id: &str, locale: &str) -> bool {
+        let want = if is_posix(locale) {
+            Some(english())
+        } else {
+            langid(locale)
+        };
+        let answers =
+            (self.bundles.iter()).find(|b| b.get_message(id).is_some_and(|m| m.value().is_some()));
+        answers
+            .zip(want)
+            .is_some_and(|(b, w)| b.locales[0].language == w.language)
     }
 
     /// `id` formatted with `args`; the id itself when no bundle has it.

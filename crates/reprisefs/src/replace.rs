@@ -341,13 +341,6 @@ pub fn size_text(bytes: u64) -> String {
     }
 }
 
-/// The date line under a file on the prompt, from its modified time in
-/// seconds since the epoch: "modified: Today, September 28, 2026,
-/// 9:41:07 AM".
-pub fn modified_text(secs: i64, is_12h: bool) -> String {
-    format!("modified: {}", crate::props::format_time(secs, is_12h))
-}
-
 /// The folder the file `under` the merged folder `item` sits in, as the prompt names it: the
 /// merged folder's name and the folders below it (`Reports/2024`).
 pub fn merge_folder(item: &Path, under: &Path) -> String {
@@ -356,12 +349,15 @@ pub fn merge_folder(item: &Path, under: &Path) -> String {
     dir.to_string_lossy().into_owned()
 }
 
-/// The size and date lines for the file at `path`; a file that cannot be
-/// read shows neither.
+/// The size line and the modified date for the file at `path`; a file that cannot be read
+/// shows neither.
 pub fn facts(path: &Path, is_12h: bool) -> (String, String) {
     use std::os::unix::fs::MetadataExt;
     match std::fs::symlink_metadata(path) {
-        Ok(m) => (size_text(m.len()), modified_text(m.mtime(), is_12h)),
+        Ok(m) => (
+            size_text(m.len()),
+            crate::props::format_time(m.mtime(), is_12h),
+        ),
         Err(_) => (String::new(), String::new()),
     }
 }
@@ -721,6 +717,5 @@ mod tests {
     fn the_size_line_is_short() {
         assert_eq!(size_text(512), "512 bytes");
         assert_eq!(size_text(1260), "1.23 KB");
-        assert!(modified_text(0, true).starts_with("modified: "));
     }
 }
