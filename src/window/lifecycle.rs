@@ -557,8 +557,10 @@ impl State {
         let closing = self.keyring_on_map(w);
         let on_map = (!closing).then(|| {
             crate::mapfocus::on_map(locked, shown, bar_keys, &mut activated, |a| match flicker {
-                Some(l) => l.focused || a,
-                None => self.takes_focus_on_map(w, a),
+                Some(l) if l.keeps_focus(turns) => true,
+                Some(l) if !l.focused => a,
+                // It lost the keyboard to the user's turn: weighed as a new map.
+                _ => self.takes_focus_on_map(w, a),
             })
         });
         if let Some(win) = self.win_mut(w)
@@ -584,7 +586,10 @@ impl State {
             }
             Some(OnMap::Focus) => self.focus_window(w),
             Some(OnMap::Behind) => {
-                if flicker.is_none() && !self.win(w).is_some_and(Window::is_note) {
+                // A window that flickers back keeps its place unflagged, unless it lost the
+                // keyboard to the user's turn meanwhile.
+                let flagged = flicker.is_none_or(|l| l.focused);
+                if flagged && !self.win(w).is_some_and(Window::is_note) {
                     self.ask_attention(w);
                 }
                 self.place_behind_focus(w);
@@ -759,12 +764,14 @@ impl State {
         self.window_closing(w);
         let was_focused = self.focused == Some(w);
         let was_back = self.bar_returns_to(w);
+        let turns = self.turns.count();
         if let Some(win) = self.win_mut(w) {
             win.last_frame = Some(LastFrame {
                 normal: win.user_normal_frame(),
                 maximized: win.maximized,
                 fullscreen: win.fullscreen,
                 focused: was_focused,
+                turns,
                 at: std::time::Instant::now(),
             });
         }

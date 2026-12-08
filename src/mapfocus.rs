@@ -69,26 +69,32 @@ pub const HANDOVER: Duration = Duration::from_secs(1);
 pub const CLOSE_ANSWER: Duration = Duration::from_secs(5);
 
 /// A window that left while it had the keyboard, or was asked to close from another window
-/// ([`CLOSE_ANSWER`]): its client, the window that holds the keyboard meanwhile (`heir`), when,
-/// and for how long its program's next window may take the keyboard.
+/// ([`CLOSE_ANSWER`]): its client, the window that holds the keyboard meanwhile (`heir`), the
+/// user's turn count then, when, and for how long its program's next window may take the keyboard.
 #[derive(Clone, Copy, Debug)]
 pub struct Handover {
     pub client: usize,
     pub heir: Option<crate::window::WindowId>,
+    pub turns: u64,
     pub at: Instant,
     pub within: Duration,
 }
 
 impl Handover {
-    /// Whether a window of `client` mapping at `now` takes the keyboard: within `within`, with the
-    /// keyboard still on the heir (`focused`), so a window the user turned to since keeps it.
+    /// Whether a window of `client` mapping at `now`, at turn count `turns`, takes the keyboard:
+    /// within `within`, with the keyboard still on the heir (`focused`) and no turn since, so a
+    /// window the user turned to since keeps it.
     pub fn hands_to(
         &self,
         client: Option<usize>,
         focused: Option<crate::window::WindowId>,
+        turns: u64,
         now: Instant,
     ) -> bool {
-        client == Some(self.client) && focused == self.heir && !self.lapsed(now)
+        client == Some(self.client)
+            && focused == self.heir
+            && turns == self.turns
+            && !self.lapsed(now)
     }
 
     pub fn lapsed(&self, now: Instant) -> bool {
