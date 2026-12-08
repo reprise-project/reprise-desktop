@@ -2111,6 +2111,12 @@ fn a_branch_row_offers_the_toggle_a_reader_clicks_on_its_expander() {
     let (terminal, open) = row("Terminal");
     let (files, closed) = row("Files");
     let (top, leaf) = row("top");
+    let box_name = |row| {
+        tree.get(Tree::id_of(row, "expander"))
+            .and_then(|n| n.label())
+    };
+    assert_eq!(box_name(terminal), Some("Collapse Terminal"));
+    assert_eq!(box_name(files), Some("Expand Files"));
     assert!(open.supports_action(accesskit::Action::Collapse));
     assert!(!open.supports_action(accesskit::Action::Expand));
     assert!(closed.supports_action(accesskit::Action::Expand));

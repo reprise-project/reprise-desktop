@@ -1459,6 +1459,13 @@ detailspane-fact = { $name } { $value }
 # figure is a live reading the column shows after its name, such as the machine's total "34%".
 listview-header-figure = { $title } { $figure }
 
+## The box that opens or closes a list or tree row
+# What a screen reader calls the box; name is its row's name, action what a click does.
+expander-name = { $action ->
+        [collapse] Collapse { $name }
+       *[expand] Expand { $name }
+    }
+
 # Why a file could not be saved, ending a sentence that names it ("Cannot save photo.png: ...").
 # $folder is the folder it was saved in, $name the file's name.
 write-why =
