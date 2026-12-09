@@ -995,7 +995,7 @@ fn a_held_frame_leaves_the_backdrop_undrawn_until_the_next_blur() {
     let clear = Color32F::from([0.0, 0.0, 0.0, 1.0]);
     let frame = |renderer: &mut GlesRenderer, scene: &DeskScene, hold: Hold| {
         ctx.begin(&output, settings, Quality::Full, hold);
-        ctx.update_screen_backdrop(renderer, scene, &output, clear, true);
+        ctx.update_screen_backdrop(renderer, scene, &output, clear, true, Under::Anywhere);
     };
     frame(&mut renderer, &scene, Hold::No);
     scene.set_enabled(spot, true);
@@ -1040,7 +1040,7 @@ fn a_capture_after_a_held_frame_keeps_the_blur_the_screen_shows() {
     let clear = Color32F::from([0.0, 0.0, 0.0, 1.0]);
     let frame = |renderer: &mut GlesRenderer, scene: &DeskScene, hold: Hold| {
         ctx.begin(&output, settings, Quality::Full, hold);
-        ctx.update_screen_backdrop(renderer, scene, &output, clear, true);
+        ctx.update_screen_backdrop(renderer, scene, &output, clear, true, Under::Anywhere);
     };
     frame(&mut renderer, &scene, Hold::No);
     assert_eq!(ctx.capture_hold(&output), Hold::No, "nothing held");
@@ -1088,7 +1088,7 @@ fn a_frame_held_for_the_cursor_alone_leaves_nothing_to_blur_later() {
         Hold::Keep(Under::Nothing),
     ] {
         ctx.begin(&output, settings, Quality::Full, hold);
-        ctx.update_screen_backdrop(&mut renderer, &scene, &output, clear, true);
+        ctx.update_screen_backdrop(&mut renderer, &scene, &output, clear, true, Under::Anywhere);
     }
     assert!(
         !ctx.any_stale(),
@@ -1118,7 +1118,7 @@ fn a_frame_held_for_a_commit_away_from_glass_leaves_nothing_to_blur_later() {
     let clear = Color32F::from([0.0, 0.0, 0.0, 1.0]);
     let frame = |renderer: &mut GlesRenderer, hold: Hold| {
         ctx.begin(&output, settings, Quality::Full, hold);
-        ctx.update_screen_backdrop(renderer, &scene, &output, clear, true);
+        ctx.update_screen_backdrop(renderer, &scene, &output, clear, true, Under::Anywhere);
     };
     frame(&mut renderer, Hold::No);
     let away = Drawn {
@@ -1160,7 +1160,7 @@ fn a_frame_held_for_a_commit_in_a_glass_window_owes_a_blur_only_to_other_glass()
     let clear = Color32F::from([0.0, 0.0, 0.0, 1.0]);
     let frame = |renderer: &mut GlesRenderer, scene: &DeskScene, hold: Hold| {
         ctx.begin(&output, settings, Quality::Full, hold);
-        ctx.update_screen_backdrop(renderer, scene, &output, clear, true);
+        ctx.update_screen_backdrop(renderer, scene, &output, clear, true, Under::Anywhere);
     };
     let inside = Drawn {
         r: Rectangle::new((40, 40).into(), (80, 40).into()),
@@ -1204,7 +1204,7 @@ fn a_frame_held_for_a_commit_in_its_own_glass_owes_that_glass_a_catch_up() {
     let clear = Color32F::from([0.0, 0.0, 0.0, 1.0]);
     let frame = |renderer: &mut GlesRenderer, hold: Hold| {
         ctx.begin(&output, settings, Quality::Full, hold);
-        ctx.update_screen_backdrop(renderer, &scene, &output, clear, true);
+        ctx.update_screen_backdrop(renderer, &scene, &output, clear, true, Under::Anywhere);
     };
     let drawn = |x, y| Drawn {
         r: Rectangle::new((x, y).into(), (80, 40).into()),
@@ -1251,7 +1251,7 @@ fn a_capture_of_a_screen_that_owes_a_catch_up_leaves_it_owed() {
     };
     for hold in [Hold::No, Hold::Keep(Under::Within(inside))] {
         ctx.begin(&output, settings, Quality::Full, hold);
-        ctx.update_screen_backdrop(&mut renderer, &scene, &output, clear, true);
+        ctx.update_screen_backdrop(&mut renderer, &scene, &output, clear, true, Under::Anywhere);
     }
     assert!(
         ctx.owes(&output),
@@ -1736,7 +1736,7 @@ fn screen_frame_dragging(
     ctx.begin(output, trail_settings(), quality, Hold::No);
     let late = ctx.trails_on(output, dragged) && ctx.show_last(scene, output);
     if !late {
-        ctx.update_screen_backdrop(renderer, scene, output, clear, true);
+        ctx.update_screen_backdrop(renderer, scene, output, clear, true, Under::Anywhere);
     }
     let size = ctx.pass.get().output;
     let mut elements = scene.render_elements_for(renderer, output);
@@ -2302,4 +2302,313 @@ fn a_layer_surfaces_ring_of_glass_shows_the_backdrop_and_its_hole_shows_the_surf
         "the ring shows the white desktop, not the surface: {ring}"
     );
     assert!(hole < 30, "the hole shows the black surface: {hole}");
+}
+
+/// A screen frame, blur unheld, that only `under` asked for.
+fn asked_frame(renderer: &mut GlesRenderer, ctx: &GlassCtx, scene: &DeskScene, under: Under) {
+    let output = test_output_of(320, 200);
+    let settings = Settings {
+        streaks: false,
+        ..Settings::default()
+    };
+    let clear = Color32F::from([0.0, 0.0, 0.0, 1.0]);
+    ctx.begin(&output, settings, Quality::Full, Hold::No);
+    ctx.update_screen_backdrop(renderer, scene, &output, clear, true, under);
+}
+
+fn drew(x: i32, y: i32, w: i32, h: i32, window: Option<TreeId>) -> Under {
+    Under::Within(Drawn {
+        r: Rectangle::new((x, y).into(), (w, h).into()),
+        window: window.map(Into::into),
+    })
+}
+
+#[test]
+fn a_commit_no_glass_reads_leaves_the_backdrop_and_one_in_a_glass_or_its_margin_draws_it() {
+    let Ok(mut renderer) = reprisefx::headless::renderer() else {
+        reprisekit::pins::skipped("no renderer");
+        return;
+    };
+    let ctx = GlassCtx::new();
+    ctx.set_renderer(&mut renderer);
+    let mut scene = DeskScene::new();
+    let root = scene.root();
+    let desktop = scene.tree_create(root);
+    scene.rect_create(desktop, (320, 200), [1.0; 4]);
+    let spot = scene.tree_create(desktop);
+    scene.set_position(spot, 60, 40);
+    scene.rect_create(spot, (20, 20), [0.0, 0.0, 0.0, 1.0]);
+    scene.set_enabled(spot, false);
+    let windows = scene.tree_create(root);
+    let _glass = glass_window(&mut scene, &ctx, windows, (20, 20), (120, 80), None);
+    asked_frame(&mut renderer, &ctx, &scene, Under::Anywhere);
+    // The spot stands in for the pixels a program's commit changed.
+    scene.set_enabled(spot, true);
+    asked_frame(&mut renderer, &ctx, &scene, drew(250, 150, 60, 40, None));
+    assert!(
+        backdrop_red(&mut renderer, &ctx, (70, 50)) > 230,
+        "a commit clear of every glass's reach leaves the backdrop as it was"
+    );
+    asked_frame(&mut renderer, &ctx, &scene, drew(144, 50, 4, 4, None));
+    assert!(
+        backdrop_red(&mut renderer, &ctx, (70, 50)) < 20,
+        "a commit in the glass's blur margin draws it"
+    );
+    scene.set_enabled(spot, false);
+    asked_frame(&mut renderer, &ctx, &scene, drew(60, 40, 20, 20, None));
+    assert!(
+        backdrop_red(&mut renderer, &ctx, (70, 50)) > 230,
+        "a commit under the glass draws it"
+    );
+}
+
+/// The client of [`holed_window`]'s glass, window-local.
+const CLIENT: Rect = Rect::new(10, 30, 160, 100);
+
+/// A window at `at` whose left-out chrome holds a 180x140 frame of glass around `client`.
+fn holed_window(
+    scene: &mut DeskScene,
+    ctx: &Rc<GlassCtx>,
+    windows: TreeId,
+    at: (i32, i32),
+    client: Rect,
+) -> (TreeId, Backdrop) {
+    let window = scene.tree_create(windows);
+    scene.set_position(window, at.0, at.1);
+    let chrome = scene.tree_create(window);
+    leave_out(scene, chrome);
+    let mut pane = sheet_pane((180, 140), &[]);
+    pane.holes.push(client);
+    let mut glass = Backdrop::new(ctx);
+    glass.set(scene, ctx, chrome, Some(pane));
+    (window, glass)
+}
+
+#[test]
+fn a_windows_own_glass_reads_what_the_window_draws_only_outside_its_client() {
+    let Ok(mut renderer) = reprisefx::headless::renderer() else {
+        reprisekit::pins::skipped("no renderer");
+        return;
+    };
+    let ctx = GlassCtx::new();
+    ctx.set_renderer(&mut renderer);
+    let mut scene = DeskScene::new();
+    let root = scene.root();
+    let desktop = scene.tree_create(root);
+    scene.rect_create(desktop, (320, 200), [1.0; 4]);
+    let spot = scene.tree_create(desktop);
+    scene.set_position(spot, 20, 20);
+    scene.rect_create(spot, (20, 20), [0.0, 0.0, 0.0, 1.0]);
+    scene.set_enabled(spot, false);
+    let windows = scene.tree_create(root);
+    let (window, _glass) = holed_window(&mut scene, &ctx, windows, (10, 10), CLIENT);
+    asked_frame(&mut renderer, &ctx, &scene, Under::Anywhere);
+    scene.set_enabled(spot, true);
+    asked_frame(
+        &mut renderer,
+        &ctx,
+        &scene,
+        drew(20, 40, 160, 100, Some(window)),
+    );
+    assert!(
+        backdrop_red(&mut renderer, &ctx, (30, 30)) > 230,
+        "the window drawing in its client leaves its own glass's backdrop as it was"
+    );
+    asked_frame(&mut renderer, &ctx, &scene, drew(20, 40, 160, 100, None));
+    assert!(
+        backdrop_red(&mut renderer, &ctx, (30, 30)) < 20,
+        "another window drawing there draws it"
+    );
+    scene.set_enabled(spot, false);
+    asked_frame(
+        &mut renderer,
+        &ctx,
+        &scene,
+        drew(20, 30, 160, 110, Some(window)),
+    );
+    assert!(
+        backdrop_red(&mut renderer, &ctx, (30, 30)) > 230,
+        "the window drawing past its client onto its glass draws it"
+    );
+}
+
+#[test]
+fn glass_that_appears_draws_its_backdrop_in_a_frame_only_a_commit_asked_for() {
+    let Ok(mut renderer) = reprisefx::headless::renderer() else {
+        reprisekit::pins::skipped("no renderer");
+        return;
+    };
+    let ctx = GlassCtx::new();
+    ctx.set_renderer(&mut renderer);
+    let mut scene = DeskScene::new();
+    let root = scene.root();
+    let desktop = scene.tree_create(root);
+    scene.rect_create(desktop, (320, 200), [1.0; 4]);
+    let windows = scene.tree_create(root);
+    let _glass = glass_window(&mut scene, &ctx, windows, (10, 10), (80, 50), None);
+    asked_frame(&mut renderer, &ctx, &scene, Under::Anywhere);
+    assert!(
+        backdrop_red(&mut renderer, &ctx, (270, 160)) < 20,
+        "far from the glass the backdrop is left clear"
+    );
+    let _new = glass_window(&mut scene, &ctx, windows, (230, 130), (80, 60), None);
+    asked_frame(&mut renderer, &ctx, &scene, drew(150, 100, 4, 4, None));
+    assert!(
+        backdrop_red(&mut renderer, &ctx, (270, 160)) > 230,
+        "the new glass's backdrop is drawn"
+    );
+}
+
+#[test]
+fn a_windows_client_counts_as_unread_by_its_own_glass_at_fractional_scales() {
+    let mut scene = DeskScene::new();
+    let ctx = GlassCtx::new();
+    let root = scene.root();
+    let windows = scene.tree_create(root);
+    let client = Rect::new(9, 31, 161, 97);
+    let at = (21, 13);
+    let (window, _glass) = holed_window(&mut scene, &ctx, windows, at, client);
+    let (x, y) = (at.0 + client.x, at.1 + client.y);
+    let inside = |window: Option<TreeId>| Drawn {
+        r: Rectangle::new((x, y).into(), (client.width, client.height).into()),
+        window: window.map(Into::into),
+    };
+    for scale in [1.25, 1.5] {
+        let output = test_output_of(400, 250);
+        let scale_of = smithay::output::Scale::Fractional(scale);
+        output.change_current_state(None, None, Some(scale_of), None);
+        ctx.begin(&output, Settings::default(), Quality::Full, Hold::No);
+        assert_eq!(
+            ctx.readers(&scene, &output, inside(Some(window))),
+            Readers::Nobody,
+            "the window filling its client at scale {scale}"
+        );
+        assert_eq!(
+            ctx.readers(&scene, &output, inside(None)),
+            Readers::Other,
+            "another window there at scale {scale}"
+        );
+        let past = Drawn {
+            r: Rectangle::new((x, y - 4).into(), (client.width, client.height).into()),
+            window: Some(window.into()),
+        };
+        assert_eq!(
+            ctx.readers(&scene, &output, past),
+            Readers::Own,
+            "the window drawing past its client at scale {scale}"
+        );
+    }
+}
+
+#[test]
+fn a_held_frame_owes_a_windows_own_glass_only_what_it_draws_outside_its_client() {
+    let Ok(mut renderer) = reprisefx::headless::renderer() else {
+        reprisekit::pins::skipped("no renderer");
+        return;
+    };
+    let ctx = GlassCtx::new();
+    ctx.set_renderer(&mut renderer);
+    let mut scene = DeskScene::new();
+    let root = scene.root();
+    let desktop = scene.tree_create(root);
+    scene.rect_create(desktop, (320, 200), [1.0; 4]);
+    let windows = scene.tree_create(root);
+    let (window, _glass) = holed_window(&mut scene, &ctx, windows, (10, 10), CLIENT);
+    let output = test_output_of(320, 200);
+    asked_frame(&mut renderer, &ctx, &scene, Under::Anywhere);
+    held_frame(
+        &mut renderer,
+        &ctx,
+        &scene,
+        drew(20, 40, 160, 100, Some(window)),
+    );
+    assert!(!ctx.owes(&output), "drawing in its client owes nothing");
+    held_frame(
+        &mut renderer,
+        &ctx,
+        &scene,
+        drew(20, 30, 160, 110, Some(window)),
+    );
+    assert!(ctx.owes(&output), "drawing past its client owes its glass");
+}
+
+/// A screen frame that holds the blur, asked for by `under` alone.
+fn held_frame(renderer: &mut GlesRenderer, ctx: &GlassCtx, scene: &DeskScene, under: Under) {
+    let output = test_output_of(320, 200);
+    let settings = Settings {
+        streaks: false,
+        ..Settings::default()
+    };
+    let clear = Color32F::from([0.0, 0.0, 0.0, 1.0]);
+    ctx.begin(&output, settings, Quality::Full, Hold::Keep(under));
+    ctx.update_screen_backdrop(renderer, scene, &output, clear, true, under);
+}
+
+/// How a held frame left the glass window of [`commit_frame_after`].
+#[derive(Clone, Copy)]
+enum Left {
+    /// Another window drew under it: the blur waits (`skipped`).
+    Skipped,
+    /// The window drew under its own glass: it owes that glass a catch-up (`owed`).
+    Owed,
+    /// As `Owed`, and the catch-up was asked for (`take_owed`).
+    CatchingUp,
+}
+
+/// Whether a commit-only frame far from every glass, after a held frame `left` a change under a
+/// glass window unblurred, draws the backdrop under that glass again.
+fn commit_frame_after(left: Left) -> Option<bool> {
+    let Ok(mut renderer) = reprisefx::headless::renderer() else {
+        reprisekit::pins::skipped("no renderer");
+        return None;
+    };
+    let ctx = GlassCtx::new();
+    ctx.set_renderer(&mut renderer);
+    let mut scene = DeskScene::new();
+    let root = scene.root();
+    let desktop = scene.tree_create(root);
+    scene.rect_create(desktop, (320, 200), [1.0; 4]);
+    let spot = scene.tree_create(desktop);
+    scene.set_position(spot, 60, 40);
+    scene.rect_create(spot, (20, 20), [0.0, 0.0, 0.0, 1.0]);
+    scene.set_enabled(spot, false);
+    let windows = scene.tree_create(root);
+    let (window, _glass) = glass_window(&mut scene, &ctx, windows, (20, 20), (120, 80), None);
+    let output = test_output_of(320, 200);
+    asked_frame(&mut renderer, &ctx, &scene, Under::Anywhere);
+    scene.set_enabled(spot, true);
+    let by = match left {
+        Left::Skipped => None,
+        Left::Owed | Left::CatchingUp => Some(window),
+    };
+    held_frame(&mut renderer, &ctx, &scene, drew(60, 40, 20, 20, by));
+    if let Left::CatchingUp = left {
+        assert!(ctx.take_owed(&output), "the catch-up is asked for");
+    }
+    assert!(
+        backdrop_red(&mut renderer, &ctx, (70, 50)) > 230,
+        "the held frame leaves the change undrawn"
+    );
+    asked_frame(
+        &mut renderer,
+        &ctx,
+        &scene,
+        drew(250, 150, 60, 40, Some(window)),
+    );
+    Some(backdrop_red(&mut renderer, &ctx, (70, 50)) < 20)
+}
+
+#[test]
+fn a_commit_only_frame_after_a_held_change_under_other_glass_draws_it() {
+    assert_ne!(commit_frame_after(Left::Skipped), Some(false));
+}
+
+#[test]
+fn a_commit_only_frame_after_a_held_change_under_the_windows_own_glass_draws_it() {
+    assert_ne!(commit_frame_after(Left::Owed), Some(false));
+}
+
+#[test]
+fn a_commit_only_frame_after_the_catch_up_was_asked_for_draws_it() {
+    assert_ne!(commit_frame_after(Left::CatchingUp), Some(false));
 }

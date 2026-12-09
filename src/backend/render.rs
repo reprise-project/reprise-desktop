@@ -213,7 +213,8 @@ pub(super) fn render(state: &mut State, head: Head) {
     };
     let stepped = water.step(&mut b.renderer, &output);
     let drew = capture_drew(pointer_only, scene_kept, &stepped);
-    let glass_hold = glass_hold(hold, std::mem::take(&mut s.backdrop_changed), stepped.moved);
+    let under = glass_under(std::mem::take(&mut s.backdrop_changed), stepped.moved);
+    let glass_hold = glass_hold(hold, under);
     let quality = crate::glass::quality(interaction, &config.glass);
     glass.begin(&output, config.glass, quality, glass_hold);
     let clear = crate::render::clear_color(&config.theme.colors);
@@ -226,7 +227,7 @@ pub(super) fn render(state: &mut State, head: Head) {
         )
         && glass.show_last(scene, &output);
     if !late {
-        glass.update_screen_backdrop(&mut b.renderer, scene, &output, clear, wanted);
+        glass.update_screen_backdrop(&mut b.renderer, scene, &output, clear, wanted, under);
     }
     magnifier.still = config.effects.reduce_motion;
     let was_zoomed = magnifier.any_zoomed();
@@ -399,7 +400,7 @@ fn render_copy(
         source,
         config.glass,
         crate::glass::quality(interaction, &config.glass),
-        glass_hold(None, Under::Anywhere, false),
+        glass_hold(None, Under::Anywhere),
     );
     glass.update_copy_backdrop(&mut b.renderer, scene, source, clear, wanted);
     let parts = Parts {
@@ -742,13 +743,21 @@ pub(super) fn render_waiting(state: &mut State) {
     }
 }
 
-/// What a frame `hold`ing for a wait keeps of the last blur, its asks having changed what lies
-/// under glass at `asked`: water that `stepped` this frame changed it anywhere, whatever asked.
-pub(super) fn glass_hold(hold: Option<Duration>, asked: Under, stepped: bool) -> Hold {
+/// Where a frame's asks changed what lies under glass (`asked`): water that `stepped` this frame
+/// changed it anywhere, whatever asked.
+pub(super) fn glass_under(asked: Under, stepped: bool) -> Under {
+    match stepped {
+        true => Under::Anywhere,
+        false => asked,
+    }
+}
+
+/// What a frame `hold`ing for a wait keeps of the last blur, what lies under glass having changed
+/// at `under`.
+pub(super) fn glass_hold(hold: Option<Duration>, under: Under) -> Hold {
     match hold {
         None => Hold::No,
-        Some(_) if stepped => Hold::Keep(Under::Anywhere),
-        Some(_) => Hold::Keep(asked),
+        Some(_) => Hold::Keep(under),
     }
 }
 
