@@ -111,6 +111,8 @@ pub struct LastFrame {
     pub turns: crate::activation::Mark,
     /// The window the keyboard fell to as it left focused; None for none.
     pub heir: Option<WindowId>,
+    /// It had a prompt's input guard (`mapfocus::KeyringGrant::arm_window`).
+    pub guarded: bool,
     pub at: std::time::Instant,
 }
 
