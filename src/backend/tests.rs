@@ -2,8 +2,8 @@ use super::gamma::{GammaStep, Lut, gamma_step, lut_from_blob};
 use super::links::{LINK_TRIES, LinkStep, link_mode, link_step};
 use super::outputs::{Scan, ScanAction, asks_scan, replaced_monitor, replug, scan_action};
 use super::render::{
-    Due, INACTIVE_CALLBACK, callback_interval, due_now, frame_flags, glass_hold, offers_planes,
-    waits_for_frame,
+    Due, INACTIVE_CALLBACK, callback_interval, due_now, frame_flags, glass_hold, glass_under,
+    offers_planes, waits_for_frame,
 };
 use super::schedule::{Asked, Pending, pointer_ask_renders};
 use super::steps::{MODE_TRIES, PendingMode, Step, next_step};
@@ -345,14 +345,15 @@ fn a_held_frame_water_stepped_in_changed_what_lies_under_glass_anywhere() {
     use crate::glass::{Hold, Under};
     let wait = Some(std::time::Duration::from_millis(10));
     assert_eq!(
-        glass_hold(wait, Under::Nothing, true),
+        glass_hold(wait, glass_under(Under::Nothing, true)),
         Hold::Keep(Under::Anywhere)
     );
     assert_eq!(
-        glass_hold(wait, Under::Nothing, false),
+        glass_hold(wait, glass_under(Under::Nothing, false)),
         Hold::Keep(Under::Nothing)
     );
-    assert_eq!(glass_hold(None, Under::Nothing, true), Hold::No);
+    assert_eq!(glass_under(Under::Nothing, true), Under::Anywhere);
+    assert_eq!(glass_hold(None, Under::Anywhere), Hold::No);
 }
 
 #[test]

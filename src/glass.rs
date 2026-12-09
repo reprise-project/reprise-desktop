@@ -249,6 +249,9 @@ struct OutputBackdrop {
     /// A held frame left a window's own glass showing its program as it was: it blurs again
     /// within a `[glass] blur_rate` interval (`reblur`).
     owed: bool,
+    /// `GlassCtx::take_owed` asked a catch-up frame for the owed blur, and no update has drawn it
+    /// yet.
+    catching_up: bool,
     /// The clear colour it was last drawn on: the tracker sees a change only when it draws.
     clear: Option<Color32F>,
     /// The dragged window showed on the output at its last screen frame ([`GlassCtx::trails_on`]).
@@ -279,6 +282,15 @@ pub enum Under {
     /// Only a program's pixels within a box changed.
     Within(Drawn),
     Anywhere,
+}
+
+/// Which glass reads the backdrop where a program drew (`GlassCtx::readers`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Readers {
+    Nobody,
+    /// Only the drawing window's own glass.
+    Own,
+    Other,
 }
 
 /// A program's commit that changed only pixels: the box they lie in (layout) and the layer
@@ -466,6 +478,7 @@ impl GlassCtx {
             b.look = Some((pass.settings, pass.quality));
             b.skipped = false;
             b.owed = false;
+            b.catching_up = false;
         }
         if self.pass.get().settings.blur_frames {
             self.update_beneath(renderer, scene, output, clear, &own);
@@ -526,23 +539,52 @@ impl GlassCtx {
             .collect()
     }
 
-    /// Whether glass shown on `output` reads its backdrop where `d` drew. The drawing window's
-    /// own glass is left out: it may show its program a blur interval late.
-    fn reads_within(&self, scene: &DeskScene, output: &Output, d: Drawn) -> bool {
+    /// Which glass shown on `output` reads its backdrop where `d` drew. The drawing window's own
+    /// glass keeps its lookups clear of its client (its first hole, `keep_reach`), so it reads
+    /// what the window draws only outside that hole.
+    fn readers(&self, scene: &DeskScene, output: &Output, d: Drawn) -> Readers {
         let (Some(area), Some(mode)) = (reprisescene::output_rect(output), output.current_mode())
         else {
-            return true;
+            return Readers::Other;
         };
         let Some(r) = d.r.intersection(area) else {
-            return false;
+            return Readers::Nobody;
         };
         let seen = output.current_transform().transform_size(mode.size);
         let scale = output.current_scale().fractional_scale();
         let r = Rectangle::new(r.loc - area.loc, r.size).to_physical_precise_up(scale);
-        let others = |n: &Placed| d.window.is_none() || anchor(scene, n.node.into()) != d.window;
         let pass = self.pass.get();
-        let reads = self.reads_where(scene, area, seen, scale, &pass, others);
-        (reads.iter()).any(|(_, reads)| reads.reach.iter().any(|x| x.overlaps(r)))
+        let mut readers = Readers::Nobody;
+        let nodes = self.nodes.borrow();
+        for n in nodes.iter() {
+            if n.glass.strong_count() == 0 || !scene.is_alive(n.node) {
+                continue;
+            }
+            let Some((at, true)) = scene.coords(n.node) else {
+                continue;
+            };
+            let pane = n.pane.borrow();
+            if !Rectangle::new(at, pane.extent()).overlaps(area) {
+                continue;
+            }
+            let at = (at - area.loc).to_f64().to_physical(scale);
+            let own = d.window.is_some() && anchor(scene, n.node.into()) == d.window;
+            // Grown a pixel: `r` rounds out and the hole to the nearest pixel, and the lookups'
+            // push-out keeps two texels clear past the hole's edge.
+            let client = (pane.holes.first()).filter(|_| own).map(|&h| {
+                let c = physical(h, at, Scale::from(scale));
+                Rectangle::new(c.loc - Point::from((1, 1)), c.size + Size::from((2, 2)))
+            });
+            let read = r.subtract_rects(client);
+            let reads = Reads::of(&pane, at, seen, scale, &pass);
+            if (reads.reach.iter()).any(|x| read.iter().any(|y| x.overlaps(*y))) {
+                match own {
+                    true => readers = Readers::Own,
+                    false => return Readers::Other,
+                }
+            }
+        }
+        readers
     }
 
     /// The glass shown on the output at `area` that draws from a backdrop of its own, bottom
@@ -803,6 +845,9 @@ impl GlassCtx {
         b.picture.source()
     }
 
+    /// Update `output`'s backdrop for a screen frame whose asks changed what lies under glass at
+    /// `under`: a held blur and a frame only programs asked for, drawing where no glass reads, show
+    /// the pictures as they stand.
     pub fn update_screen_backdrop(
         &self,
         renderer: &mut GlesRenderer,
@@ -810,6 +855,7 @@ impl GlassCtx {
         output: &Output,
         clear: Color32F,
         wanted: bool,
+        under: Under,
     ) {
         let name = output.name();
         let pass = self.pass.get();
@@ -827,18 +873,57 @@ impl GlassCtx {
             if let (false, Hold::Keep(under)) = (b.hidden, pass.hold) {
                 match under {
                     Under::Anywhere => b.skipped = true,
-                    Under::Within(d) if self.reads_within(scene, output, d) => b.skipped = true,
-                    Under::Within(d) if d.window.is_some() => {
-                        let any = Drawn { window: None, ..d };
-                        b.owed |= self.reads_within(scene, output, any);
-                    }
-                    _ => {}
+                    Under::Within(d) => match self.readers(scene, output, d) {
+                        Readers::Other => b.skipped = true,
+                        Readers::Own => b.owed = true,
+                        Readers::Nobody => {}
+                    },
+                    Under::Nothing => {}
                 }
             }
             self.show_pictures(&name, b);
             return;
         }
+        if wanted
+            && let Under::Within(d) = under
+            && let Some(b) = self.backdrops.borrow().get(&name)
+            && !b.hidden
+            && b.drawn
+            && same(b)
+            && !self.owes_blur(&name, b)
+            && self.readers(scene, output, d) == Readers::Nobody
+            && self.reads_drawn(scene, output, b)
+        {
+            self.show_pictures(&name, b);
+            return;
+        }
         self.update_backdrop(renderer, scene, output, clear, wanted);
+    }
+
+    /// Whether an update of the output named `name` (its backdrop `b`) is owed a blur: a held
+    /// frame left a change unblurred where glass reads, or a catch-up waits for it.
+    fn owes_blur(&self, name: &str, b: &OutputBackdrop) -> bool {
+        b.skipped
+            || b.owed
+            || b.catching_up
+            || b.picture.is_stale()
+            || (self.beneath.borrow().iter())
+                .any(|((o, _), p)| o == name && p.reuse.in_use() && p.backdrop.picture.is_stale())
+            || (self.glasses.borrow().iter())
+                .filter_map(Weak::upgrade)
+                .any(|g| g.is_stale())
+    }
+
+    /// Whether each glass shown on `output` reads, where it is now, only what the last update of
+    /// its backdrop (`b`, the output's, or its own) drew: none moved past it or is new.
+    fn reads_drawn(&self, scene: &DeskScene, output: &Output, b: &OutputBackdrop) -> bool {
+        let beneath = self.beneath.borrow();
+        (self.reads_now(scene, output, &beneath).iter()).all(|(own, reads)| {
+            let held = own
+                .as_ref()
+                .map_or(&b.needed, |k| &beneath[k].backdrop.needed);
+            (reads.needed.iter()).all(|r| r.subtract_rects(held.iter().copied()).is_empty())
+        })
     }
 
     /// As `update_screen_backdrop`, for a frame that copies `output` (a capture, a mirror): what
@@ -854,7 +939,7 @@ impl GlassCtx {
     ) {
         let name = output.name();
         let owed = (self.backdrops.borrow().get(&name)).is_some_and(|b| b.owed);
-        self.update_screen_backdrop(renderer, scene, output, clear, wanted);
+        self.update_screen_backdrop(renderer, scene, output, clear, wanted, Under::Anywhere);
         if let Some(b) = self.backdrops.borrow_mut().get_mut(&name) {
             b.owed |= owed;
         }
@@ -901,18 +986,11 @@ impl GlassCtx {
         let Some(b) = backdrops.get(&name) else {
             return false;
         };
-        let beneath = self.beneath.borrow();
         let fits = !b.hidden
             && b.drawn
             && b.key == OutputBackdrop::key(pass.output, scale)
             && b.look.is_some_and(|(s, _)| s == pass.settings)
-            && (self.reads_now(scene, output, &beneath).iter()).all(|(own, reads)| {
-                let held = own
-                    .as_ref()
-                    .map_or(&b.needed, |k| &beneath[k].backdrop.needed);
-                (reads.needed.iter()).all(|r| r.subtract_rects(held.iter().copied()).is_empty())
-            });
-        drop(beneath);
+            && self.reads_drawn(scene, output, b);
         if fits {
             self.show_pictures(&name, b);
         }
@@ -1069,6 +1147,7 @@ impl GlassCtx {
         let owes = self.owes(output);
         if let Some(b) = self.backdrops.borrow_mut().get_mut(&output.name()) {
             b.owed = false;
+            b.catching_up |= owes;
         }
         owes
     }
@@ -1233,6 +1312,7 @@ impl OutputBackdrop {
             needed: Vec::new(),
             skipped: false,
             owed: false,
+            catching_up: false,
             clear: None,
             dragged: false,
         })
