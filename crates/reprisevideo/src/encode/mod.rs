@@ -153,7 +153,7 @@ mod tests {
         use hwmap::Gpu;
         let (source, half) = ((1920, 1080), (960, 540));
         let cut = |gpu: Gpu, origin, source, target| {
-            let (name, options) = gpu.to_nv12(origin, source, target).unwrap();
+            let (name, options) = gpu.to_nv12(origin, source, target, false).unwrap();
             format!("{name}={}", options.to_str().unwrap())
         };
         let options = |gpu: Gpu, target| cut(gpu, (0, 0), source, target);
@@ -187,6 +187,32 @@ mod tests {
                 options(Gpu::Vulkan, half)
             ),
             "libplacebo is told the part, at its odd origin"
+        );
+        let swapped = |gpu: Gpu| {
+            let (_, options) = gpu.to_nv12((0, 0), source, source, true).unwrap();
+            options.into_string().unwrap()
+        };
+        let shader = (swapped(Gpu::Vulkan).strip_prefix(&format!(
+            "{}:custom_shader_bin=",
+            options(Gpu::Vulkan, source)
+                .strip_prefix("libplacebo=")
+                .unwrap()
+        )))
+        .map(|hex| {
+            let byte = |i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap();
+            String::from_utf8((0..hex.len()).step_by(2).map(byte).collect()).unwrap()
+        });
+        assert_eq!(
+            shader.as_deref(),
+            Some(hwmap::SWAP_RED_BLUE),
+            "libplacebo is handed the swapping shader last, in hex"
+        );
+        assert_eq!(
+            swapped(Gpu::Vaapi),
+            options(Gpu::Vaapi, source)
+                .strip_prefix("scale_vaapi=")
+                .unwrap(),
+            "VA-API reads the channels in order"
         );
         for pass in 0..split::PASSES {
             assert_eq!(

@@ -10,12 +10,13 @@ use ffmpeg::ffi;
 use ffmpeg::format::Pixel;
 use ffmpeg::frame;
 use ffmpeg::software::scaling::Flags;
+use std::collections::HashMap;
 use std::ffi::{CStr, CString};
 use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::ptr::{self, NonNull};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock, Mutex};
 
 /// An owned reference to an FFmpeg buffer: a device or frames context.
 pub struct Ref(NonNull<ffi::AVBufferRef>);
@@ -79,12 +80,14 @@ impl Gpu {
     /// The filter and options turning mapped RGB of `source` into BT.709 NV12 of `target`; naming
     /// the primaries and transfer on both sides keeps drivers from converting them or using BT.601.
     /// A `source` read from an `origin` other than its top-left is read up to its bottom right:
-    /// libplacebo is told the part, VA-API reads it from each frame's crop.
+    /// libplacebo is told the part, VA-API reads it from each frame's crop. `swap_red_blue` has
+    /// libplacebo swap the channels back where it reads them swapped ([`needs_swap`]).
     pub(super) fn to_nv12(
         self,
         origin: (u32, u32),
         source: (u32, u32),
         target: (u32, u32),
+        swap_red_blue: bool,
     ) -> Result<(&'static str, CString), EncodeError> {
         let (name, mut options) = match self {
             Gpu::Vaapi => (
@@ -112,9 +115,70 @@ impl Gpu {
             let (w, h) = (source.0 - x, source.1 - y);
             options += &format!(":crop_x={x}:crop_y={y}:crop_w={w}:crop_h={h}");
         }
+        if self == Gpu::Vulkan && swap_red_blue {
+            let hex: String = SWAP_RED_BLUE.bytes().map(|b| format!("{b:02x}")).collect();
+            options += &format!(":custom_shader_bin={hex}");
+        }
         Ok((name, CString::new(options).expect("no NUL in the options")))
     }
 }
+
+/// Whether `gpu` may read frames of `sw` pixels with red and blue swapped: FFmpeg keeps
+/// BGR-ordered Vulkan frames in R8G8B8A8 images, which libplacebo's import of a Vulkan frame
+/// reads in the pixel format's R, G, B order. VA-API, CUDA and RGB-ordered frames read right.
+pub(super) fn may_swap(gpu: Gpu, sw: ffi::AVPixelFormat) -> bool {
+    gpu == Gpu::Vulkan && matches!(sw, ffi::AVPixelFormat::BGR0 | ffi::AVPixelFormat::BGRA)
+}
+
+/// Whether frames of DRM `fourcc` (of `sw` pixels) on `devices` need [`SWAP_RED_BLUE`], decided
+/// once per render node and format: a red LINEAR dma-buf goes through the stream's own DRM map
+/// and conversion without the shader, then with it, and the first that reads red wins. Fails
+/// closed: when neither does or the check cannot run, the answer is that error, kept, so the
+/// converter fails and the encoder is not offered rather than coding wrong colours.
+fn needs_swap(devices: &Devices, fourcc: u32, sw: ffi::AVPixelFormat) -> Result<bool, EncodeError> {
+    type Answers = HashMap<(PathBuf, u32), Result<bool, String>>;
+    static ANSWERS: LazyLock<Mutex<Answers>> = LazyLock::new(Mutex::default);
+    if !may_swap(devices.gpu, sw) {
+        return Ok(false);
+    }
+    let mut answers = ANSWERS.lock().unwrap_or_else(|e| e.into_inner());
+    let answer = answers
+        .entry((devices.node.clone(), fourcc))
+        .or_insert_with(|| reads_red_with(devices, fourcc, sw).map_err(|e| e.0));
+    answer.clone().map_err(EncodeError)
+}
+
+/// The first of no swap and a swap under which a red dma-buf of `fourcc` converts to red.
+fn reads_red_with(
+    devices: &Devices,
+    fourcc: u32,
+    sw: ffi::AVPixelFormat,
+) -> Result<bool, EncodeError> {
+    let red = super::probe::red_buffer(&devices.node, fourcc)?;
+    let side = red.size;
+    for swap in [false, true] {
+        let mapped = frames(&devices.device, devices.gpu.pixel(), sw, side, 0)?;
+        let sizes = ((0, 0), side, side);
+        let mut graph = graph(&devices.device, &mapped, devices.gpu, sizes, 1, swap)?;
+        let input = mapped_frame(&red, (0, 0), side, &mapped, devices.gpu)?;
+        let nv12 = download(&filter(&mut graph, &input)?)?;
+        let (x, y) = (side.0 as usize / 2, side.1 as usize / 2);
+        let at = y / 2 * nv12.stride(1) + x / 2 * 2;
+        let (cb, cr) = (nv12.data(1)[at], nv12.data(1)[at + 1]);
+        if i32::from(cr) - i32::from(cb) >= 64 {
+            return Ok(swap);
+        }
+        log::debug!("red converts to Cb {cb}, Cr {cr} with the swap {swap}");
+    }
+    Err(EncodeError(
+        "red reads as another colour with and without swapping red and blue".into(),
+    ))
+}
+
+/// An mpv user shader for libplacebo that swaps red and blue as it reads the picture, at the
+/// cost of one more full-size pass per frame.
+pub(super) const SWAP_RED_BLUE: &str = "//!HOOK NATIVE\n//!BIND HOOKED\n//!DESC swap red and blue\n\
+                             vec4 hook() { return HOOKED_tex(HOOKED_pos).bgra; }\n";
 
 /// The device one encoder runs on, of the GPU behind its render node.
 pub struct Devices {
@@ -368,9 +432,10 @@ impl Converter {
             Some(d) => {
                 let mapped = frames(&d.device, d.gpu.pixel(), sw, read, 0)?;
                 let sizes = (origin, read, target);
+                let swap = needs_swap(d, fourcc, sw)?;
                 Route::Filter {
                     gpu: d.gpu,
-                    graph: graph(&d.device, &mapped, d.gpu, sizes, frame_rate)?,
+                    graph: graph(&d.device, &mapped, d.gpu, sizes, frame_rate, swap)?,
                     mapped,
                 }
             }
@@ -623,17 +688,26 @@ fn mapped_frame(
     }
     let drm = drm_frame(objects, *fourcc, *modifier, planes, read)?;
     let mut input = map(&drm, mapped, gpu)?;
-    let (space, range) = INPUT_COLOUR;
+    tag_input(&mut input);
     // SAFETY: plain fields of a frame this function owns.
     unsafe {
         let f = input.as_mut_ptr();
         ((*f).crop_left, (*f).crop_top) = (origin.0 as usize, origin.1 as usize);
+    }
+    Ok(input)
+}
+
+/// Tags `frame` as full-range sRGB, as the conversion graph's source takes it.
+fn tag_input(frame: &mut frame::Video) {
+    let (space, range) = INPUT_COLOUR;
+    // SAFETY: plain fields of a frame the caller owns.
+    unsafe {
+        let f = frame.as_mut_ptr();
         (*f).colorspace = space;
         (*f).color_range = range;
         (*f).color_primaries = ffi::AVColorPrimaries::BT709;
         (*f).color_trc = ffi::AVColorTransferCharacteristic::IEC61966_2_1;
     }
-    Ok(input)
 }
 
 /// Calls `f` with the frame's first plane and its stride, mapping a linear dma-buf for reading.
@@ -710,9 +784,10 @@ fn graph(
     gpu: Gpu,
     (origin, (w, h), target): ((u32, u32), (u32, u32), (u32, u32)),
     frame_rate: u32,
+    swap_red_blue: bool,
 ) -> Result<ffmpeg::filter::Graph, EncodeError> {
     let mut graph = ffmpeg::filter::Graph::new();
-    let (convert, options) = gpu.to_nv12(origin, (w, h), target)?;
+    let (convert, options) = gpu.to_nv12(origin, (w, h), target, swap_red_blue)?;
     let find = |name| {
         ffmpeg::filter::find(name).ok_or_else(|| EncodeError(format!("FFmpeg has no {name}")))
     };
@@ -900,5 +975,77 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn only_vulkan_frames_of_bgr_pixels_may_need_the_swap() {
+        use ffi::AVPixelFormat as F;
+        for (gpu, sw, may) in [
+            (Gpu::Vulkan, F::BGR0, true),
+            (Gpu::Vulkan, F::BGRA, true),
+            (Gpu::Vulkan, F::RGB0, false),
+            (Gpu::Vulkan, F::RGBA, false),
+            (Gpu::Vaapi, F::BGR0, false),
+            (Gpu::Cuda, F::BGRA, false),
+        ] {
+            assert_eq!(may_swap(gpu, sw), may, "{gpu:?} with {sw:?}");
+        }
+    }
+
+    /// `picture` copied into a new frame of `frames`, tagged as the conversion's input.
+    fn upload(picture: &frame::Video, frames: &Ref) -> Result<frame::Video, EncodeError> {
+        let mut out = frame::Video::empty();
+        // SAFETY: `out` is empty and receives a frame of the live context `frames`, then a copy of
+        // `picture`, which matches that context's format and size.
+        unsafe {
+            let got = ffi::av_hwframe_get_buffer(frames.as_ptr(), out.as_mut_ptr(), 0);
+            check(got, "upload frame")?;
+            let copied = ffi::av_hwframe_transfer_data(out.as_mut_ptr(), picture.as_ptr(), 0);
+            check(copied, "upload")?;
+        }
+        tag_input(&mut out);
+        Ok(out)
+    }
+
+    #[test]
+    #[ignore = "needs a Vulkan device, lavapipe will do, and FFmpeg's libplacebo filter"]
+    fn the_swap_shader_trades_red_for_blue() {
+        let mut ptr = ptr::null_mut();
+        let kind = ffi::AVHWDeviceType::VULKAN;
+        // SAFETY: `ptr` receives an owned reference to the first Vulkan device.
+        let ret =
+            unsafe { ffi::av_hwdevice_ctx_create(&mut ptr, kind, ptr::null(), ptr::null_mut(), 0) };
+        let Some(device) = Ref::new(ptr).filter(|_| ret >= 0) else {
+            eprintln!("skipped: no Vulkan device ({})", ffmpeg::Error::from(ret));
+            return;
+        };
+        let (gpu, size) = (Gpu::Vulkan, (64, 32));
+        let mut picture = frame::Video::new(Pixel::BGRZ, size.0, size.1);
+        let stride = picture.stride(0);
+        for row in picture.data_mut(0).chunks_mut(stride) {
+            let (pixels, _) = row[..size.0 as usize * 4].as_chunks_mut();
+            let (red, blue) = pixels.split_at_mut(size.0 as usize / 2);
+            red.fill([0, 0, 255, 255]);
+            blue.fill([255, 0, 0, 255]);
+        }
+        let halves = |swap| {
+            let uploads = frames(&device, gpu.pixel(), ffi::AVPixelFormat::BGR0, size, 1).unwrap();
+            let sizes = ((0, 0), size, size);
+            let mut graph = graph(&device, &uploads, gpu, sizes, 30, swap).unwrap();
+            let input = upload(&picture, &uploads).unwrap();
+            let nv12 = download(&filter(&mut graph, &input).unwrap()).unwrap();
+            let chroma = |x: usize| {
+                let at = 8 * nv12.stride(1) + x / 2 * 2;
+                (nv12.data(1)[at], nv12.data(1)[at + 1])
+            };
+            (chroma(16), chroma(48))
+        };
+        let ((left, right), (swapped_left, swapped_right)) = (halves(false), halves(true));
+        assert_ne!(left, right, "red and blue convert to different chroma");
+        assert_eq!(
+            (swapped_left, swapped_right),
+            (right, left),
+            "the shader gives each half the other's chroma"
+        );
     }
 }

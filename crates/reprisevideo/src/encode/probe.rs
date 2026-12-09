@@ -566,6 +566,22 @@ fn test_buffer(
     Ok(frame)
 }
 
+/// A LINEAR test-sized dma-buf of `format` on `node` that is red all over, filled by the CPU;
+/// `format` keeps its bytes blue, green, red, alpha.
+pub(super) fn red_buffer(node: &Path, format: u32) -> Result<Frame, EncodeError> {
+    let gbm = gbm_device(node)?;
+    let mut bo = test_bo(&gbm, format, Some(DRM_FORMAT_MOD_LINEAR))?;
+    bo.map_mut(0, 0, TEST_SIDE, TEST_SIDE, |map| {
+        let stride = map.stride() as usize;
+        for row in map.buffer_mut().chunks_mut(stride).take(TEST_SIDE as usize) {
+            let (pixels, _) = row[..TEST_SIDE as usize * 4].as_chunks_mut();
+            pixels.fill([0, 0, 255, 255]);
+        }
+    })
+    .map_err(|e| EncodeError(format!("a red test buffer: {e}")))?;
+    frame_of(&bo, format)
+}
+
 /// An empty test-sized buffer of `format` and `modifier` (else the driver's choice).
 fn test_bo(
     gbm: &gbm::Device<File>,
@@ -1222,6 +1238,54 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// A dma-buf red on its left half and blue on its right converts to NV12 whose chroma
+    /// keeps them apart: red is high in Cr, blue in Cb.
+    fn keeps_red_and_blue(gpu: Gpu) {
+        if lacks(Need::Device(gpu)) {
+            return;
+        }
+        let node = Path::new(RENDER_NODE);
+        let devices = Devices::open(gpu, node).expect("the GPU's device");
+        let gbm = gbm_device(node).unwrap();
+        let size = (256, 64);
+        let pixel = |x, _| {
+            if x < size.0 / 2 {
+                [255, 0, 0]
+            } else {
+                [0, 0, 255]
+            }
+        };
+        let (frame, _, _bo) = crate::encode::split::tests::dmabuf_frame(&gbm, size, pixel);
+        let mut converter =
+            Converter::new(Some(&devices), XRGB8888, size, size, TEST_RATE).unwrap();
+        let nv12 = hwmap::download(&converter.convert(&frame).unwrap()).unwrap();
+        let chroma = |x: usize| {
+            let at = 16 * nv12.stride(1) + x / 2 * 2;
+            (nv12.data(1)[at], nv12.data(1)[at + 1])
+        };
+        let ((red_cb, red_cr), (blue_cb, blue_cr)) = (chroma(64), chroma(192));
+        assert!(
+            red_cr > 200 && red_cb < 128,
+            "red reads Cb {red_cb}, Cr {red_cr}"
+        );
+        assert!(
+            blue_cb > 200 && blue_cr < 128,
+            "blue reads Cb {blue_cb}, Cr {blue_cr}"
+        );
+    }
+
+    #[test]
+    #[ignore = "needs VA-API on /dev/dri/renderD128; run with --ignored where it has one"]
+    fn vaapi_keeps_red_and_blue() {
+        keeps_red_and_blue(Gpu::Vaapi);
+    }
+
+    #[test]
+    #[ignore = "needs Vulkan with libplacebo on /dev/dri/renderD128"]
+    fn vulkan_keeps_red_and_blue() {
+        keeps_red_and_blue(Gpu::Vulkan);
     }
 
     #[test]
