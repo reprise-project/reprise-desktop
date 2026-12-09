@@ -2122,9 +2122,9 @@ fn a_protocol_error_ends_the_loop_instead_of_spinning() {
     server.write_all(&bytes).expect("error event");
     drop(server);
     for _ in 0..100 {
-        if let Err(e) = turn(&mut event_loop, &mut (), &conn) {
+        if let Err(e) = turn(&mut event_loop, &mut ()) {
             assert!(
-                e.contains("protocol error"),
+                e.contains("Protocol error 0 on object wl_display@1: boom"),
                 "the loop ends on the protocol error, got {e}"
             );
             return;
