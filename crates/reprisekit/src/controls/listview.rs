@@ -1625,10 +1625,11 @@ fn draw_rows<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>>(
                     draw_focus_ring(c, hl, s, ink);
                 }
             } else {
-                let ink = match lv.rows.greyed(i) {
+                let ink = match (lv.rows.greyed(i), boxed && selected) {
                     _ if lv.full_row && selected && !boxed && !editing => cs.hilight_text,
-                    true => cs.gray_text,
-                    false => cs.button_text,
+                    (true, true) => item::dimmed_on_selection(p),
+                    (true, false) => cs.gray_text,
+                    (false, _) => cs.button_text,
                 };
                 text.draw(c, tr, &shown, false, ink, align, px);
             }

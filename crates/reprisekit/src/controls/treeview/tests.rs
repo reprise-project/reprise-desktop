@@ -1702,3 +1702,80 @@ fn reveal_on_a_layout_without_text_keeps_the_sideways_scroll() {
     assert!(!tv.reveal(2, &lay));
     assert_eq!(tv.left, 30);
 }
+
+#[test]
+fn dark_glass_lightens_a_greyed_node_on_its_selection_box() {
+    use crate::interface::Interface;
+    crate::pins::fonts();
+    let greyed = |label: &str| Node {
+        greyed: true,
+        ..Node::new(label, false)
+    };
+    let mut tv = TreeView {
+        roots: vec![greyed("Cut folder"), greyed("Hidden folder")],
+        selected: Some(vec![0]),
+        ..Default::default()
+    };
+    let mut got = Vec::new();
+    for (mode, on_box) in [
+        (crate::glass::Mode::Light, None),
+        (
+            crate::glass::Mode::Dark,
+            Some(crate::glass::DARK_DIMMED_ON_SELECTION),
+        ),
+    ] {
+        let g = crate::glass::Settings {
+            mode,
+            ..Default::default()
+        };
+        let base = crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
+        for (active, s) in [true, false].into_iter().flat_map(|a| [(a, 1), (a, 2)]) {
+            let theme = base.scaled(s);
+            let text = TextRenderer::load(&base.fonts);
+            let text = text.for_output(s);
+            let px = theme.fonts.size_px;
+            let lay = layout_without_text(&tv, Rect::new(0, 0, 200, 60), &base.controls());
+            tv.inactive = !active;
+            let p = Paint {
+                active,
+                ..theme.paint()
+            };
+            let mut c = Canvas::new(200 * s as u32, 60 * s as u32);
+            draw(&mut c, text, &p, &tv, &lay, None, px);
+            let at = format!("{mode:?} active {active} scale {s}");
+            got.push((at.clone(), crate::pins::fnv(&c)));
+            let label = |i: usize| {
+                let x = (lay.body.x + tv.label_x(0, lay.icon, lay.bare)) * s;
+                let w = text.measure(&tv.roots[i].label, false, px);
+                Rect::new(x, (lay.body.y + i as i32 * lay.row_h) * s, w, lay.row_h * s)
+            };
+            let pixels = |r: Rect| {
+                (r.y..r.bottom()).flat_map(move |y| (r.x..r.right()).map(move |x| (x, y)))
+            };
+            let lightest = |r: Rect| pixels(r).map(|(x, y)| (c.get(x, y) >> 16) & 0xFF).max();
+            let grey = u32::from(p.cs.gray_text.r);
+            match on_box {
+                // Grey ink blended over a darker ground never comes out lighter than itself.
+                Some(ink) => {
+                    assert!(
+                        lightest(label(0)).unwrap() > (grey + u32::from(ink.r)) / 2,
+                        "{at}: the selected node is lighter than gray_text"
+                    );
+                    assert!(
+                        lightest(label(1)).unwrap() <= grey,
+                        "{at}: a node off the box keeps gray_text"
+                    );
+                }
+                None => {
+                    let keeps_grey =
+                        |r: Rect| pixels(r).any(|(x, y)| c.get(x, y) == p.cs.gray_text.argb());
+                    assert!(
+                        keeps_grey(label(0)),
+                        "{at}: the selected node keeps gray_text"
+                    );
+                }
+            }
+        }
+    }
+    crate::pins::check("controls/treeview_glass_greyed_on_selection", &got);
+}

@@ -1,6 +1,6 @@
 use super::{FileDlg, Focus, cancel_label};
 use crate::access::{self, Tree, accesskit};
-use crate::classic::widgets::{self, edit_first_visible};
+use crate::classic::widgets;
 use crate::controls::combo;
 use crate::controls::pathcomplete;
 use crate::controls::placesbar;
@@ -65,16 +65,9 @@ impl FileDlg {
         let name = folder.map_or(unlisted.as_str(), |c| c.label.as_str());
         let shell = shellview::access(&self.shell, &lay.shell, text, px, tree, root, "shell", name);
         let l = label(tree, "filename label", lay.filename_label, &labels.filename);
-        let first = edit_first_visible(
-            text,
-            &self.filename,
-            lay.filename.inset(widgets::FIELD_PAD).width,
-            px,
-            0,
-        );
         let filename = widgets::access_edit(
             &self.filename,
-            first,
+            self.name_first(),
             false,
             lay.filename,
             true,

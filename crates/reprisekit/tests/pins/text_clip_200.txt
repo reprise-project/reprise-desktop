@@ -467,9 +467,11 @@ reprisekit-gallery.png "Text Do..." x1
 reprisekit-gallery.png "Text Docu..." x1
 reprisekit-gallery.png "Trackbar" x1
 reprisekit-gallery.png "Type" x2
+reprisekit-gallery.png "\"a.txt\" \"b.txt\"" x1
 reprisekit-gallery.png "hills.jpg" x2
 reprisekit-gallery.png "notepad readme.txt" x2
 reprisekit-gallery.png "notes.txt" x3
+reprisekit-gallery.png "readme.txt" x1
 reprisekit-gallery.png "report" x1
 reprisekit-gallery.png "report.odt" x4
 reprisekit-gallery.png "say nihao to all" x1

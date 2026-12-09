@@ -2787,3 +2787,97 @@ fn a_scroll_leaves_no_row_hot_until_the_pointer_moves() {
     lv.hover(&lay, x, y);
     assert_eq!(lv.hot, Some(3));
 }
+
+/// Greyed rows of a name and a detail.
+#[derive(Default)]
+struct GreyedRows;
+
+impl Rows for GreyedRows {
+    fn len(&self) -> usize {
+        2
+    }
+    fn icon(&self, _: usize) -> Option<&Canvas> {
+        None
+    }
+    fn cell(&self, row: usize, col: usize) -> Cow<'_, str> {
+        Cow::Borrowed(["Cut file", "Hidden file", "Moved", "Kept"][col * 2 + row])
+    }
+    fn greyed(&self, _: usize) -> bool {
+        true
+    }
+}
+
+#[test]
+fn dark_glass_lightens_a_greyed_row_on_its_selection_box() {
+    use crate::interface::Interface;
+    crate::pins::fonts();
+    let text = TextRenderer::load(&FontConfig::default());
+    let mut lv: ListView<GreyedRows> = ListView {
+        columns: vec![Column::new("Name", 80), Column::new("Detail", 80)],
+        frame: false,
+        ..Default::default()
+    };
+    let r = Rect::new(0, 0, 180, 80);
+    let mut got = Vec::new();
+    for (mode, on_box) in [
+        (crate::glass::Mode::Light, None),
+        (
+            crate::glass::Mode::Dark,
+            Some(crate::glass::DARK_DIMMED_ON_SELECTION),
+        ),
+    ] {
+        let g = crate::glass::Settings {
+            mode,
+            ..Default::default()
+        };
+        let theme = crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
+        let lay = layout(&lv, r, &theme.look.controls_at_100());
+        lv.select(Some(0), &lay);
+        for (active, s) in [true, false].into_iter().flat_map(|a| [(a, 1), (a, 2)]) {
+            lv.inactive = !active;
+            let p = Paint {
+                s,
+                active,
+                ..theme.paint()
+            };
+            let px = theme.fonts.size_px * s as u32;
+            let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
+            draw(&mut c, &text, &p, &lv, &lay, None, px);
+            let at = format!("{mode:?} active {active} scale {s}");
+            got.push((at.clone(), fnv(&c)));
+            let detail = |row: usize| {
+                let x = (lay.body.x + lay.col_w(&lv.columns[0]) + CELL_X) * s;
+                let w = text.measure(&lv.rows.cell(row, 1), false, px);
+                let y = lay.body.y * s + row as i32 * lay.row_h() * s;
+                Rect::new(x, y, w, lay.row_h() * s)
+            };
+            let pixels = |r: Rect| {
+                (r.y..r.bottom()).flat_map(move |y| (r.x..r.right()).map(move |x| (x, y)))
+            };
+            let lightest = |r: Rect| pixels(r).map(|(x, y)| (c.get(x, y) >> 16) & 0xFF).max();
+            let grey = u32::from(p.cs.gray_text.r);
+            match on_box {
+                // Grey ink blended over a darker ground never comes out lighter than itself.
+                Some(ink) => {
+                    assert!(
+                        lightest(detail(0)).unwrap() > (grey + u32::from(ink.r)) / 2,
+                        "{at}: the selected row is lighter than gray_text"
+                    );
+                    assert!(
+                        lightest(detail(1)).unwrap() <= grey,
+                        "{at}: a row off the box keeps gray_text"
+                    );
+                }
+                None => {
+                    let keeps_grey =
+                        |r: Rect| pixels(r).any(|(x, y)| c.get(x, y) == p.cs.gray_text.argb());
+                    assert!(
+                        keeps_grey(detail(0)),
+                        "{at}: the selected row keeps gray_text"
+                    );
+                }
+            }
+        }
+    }
+    crate::pins::check("controls/listview_glass_greyed_on_selection", &got);
+}
