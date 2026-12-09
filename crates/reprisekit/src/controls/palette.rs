@@ -88,7 +88,8 @@ pub fn hit(lay: &Layout, x: i32, y: i32) -> Option<usize> {
     lay.swatches.iter().position(|r| r.contains(x, y))
 }
 
-fn well(c: &mut Canvas, p: &Paint, r: Rect, fill: Color) {
+/// A sunken well over logical rect `r` filled with `fill`: a swatch, or the current colours' box.
+pub fn draw_swatch(c: &mut Canvas, p: &Paint, r: Rect, fill: Color) {
     let r = r.scaled(p.s);
     c.fill_rect(r, fill);
     draw_field_frame(c, p, r, fill);
@@ -97,12 +98,12 @@ fn well(c: &mut Canvas, p: &Paint, r: Rect, fill: Color) {
 pub fn draw(c: &mut Canvas, p: &Paint, pal: &Palette, lay: &Layout) {
     p.fill_back(c, lay.bounds.scaled(p.s));
     let cur = lay.current;
-    well(c, p, cur, p.cs.button_face);
+    draw_swatch(c, p, cur, p.cs.button_face);
     let chip = |(x, y): (i32, i32)| Rect::new(cur.x + x, cur.y + y, CHIP, CHIP);
-    well(c, p, chip(SECONDARY_AT), pal.secondary);
-    well(c, p, chip(PRIMARY_AT), pal.primary);
+    draw_swatch(c, p, chip(SECONDARY_AT), pal.secondary);
+    draw_swatch(c, p, chip(PRIMARY_AT), pal.primary);
     for ((color, _), &r) in pal.swatches.iter().zip(&lay.swatches) {
-        well(c, p, r, *color);
+        draw_swatch(c, p, r, *color);
     }
 }
 

@@ -1165,6 +1165,12 @@ notifyhistory-replied-at = { $replied }, { $time }
 notifyhistory-note-detail = { $body }, { $time }
 notifyhistory-dnd-until = { $dnd } until { $time }
 
+## A ribbon: its name, the quick access toolbar, a split command's arrow
+ribbon-name = Ribbon
+ribbon-quick-access = Quick Access Toolbar
+# command is the name of the command the arrow belongs to.
+ribbon-options = { $command } options
+
 ## filesheet general: the Attributes label
 filesheet-general-attributes = Attributes
 filesheet-general-attributes-colon = Attributes:
