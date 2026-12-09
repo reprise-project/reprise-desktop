@@ -347,8 +347,12 @@ impl State {
         let names: Vec<String> = recent.iter().map(name).collect();
         let home = std::env::var_os("HOME").map(PathBuf::from);
         for (file, shown) in recent.iter().zip(&names) {
-            let icon = reprisefs::icons::drawn_icon_for_file(file);
-            let art = self.menu_icon(items.len(), icon, px, &mut icons);
+            // A theme without the type's icon (Adwaita has no application-pdf) shows the generic.
+            let looks = [
+                reprisefs::icons::drawn_icon_for_file(file),
+                "text-x-generic",
+            ];
+            let art = self.menu_icon_first(items.len(), looks, px, &mut icons);
             let twin = names.iter().filter(|n| *n == shown).count() > 1;
             let folder = (file.parent())
                 .filter(|_| twin)

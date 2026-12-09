@@ -1209,6 +1209,40 @@ fn every_window_menu_and_window_list_row_with_an_arrow_opens_a_submenu() {
 }
 
 #[test]
+fn a_recent_document_whose_type_icon_the_theme_lacks_falls_back_to_the_generic_one() {
+    let dir = crate::harness::scratch().join("documents-icons");
+    std::fs::create_dir_all(&dir).unwrap();
+    let pdf = dir.join("manual.pdf");
+    std::fs::write(&pdf, "").unwrap();
+    let xbel = dir.join("recently-used.xbel");
+    let mark = format!("<bookmark href=\"file://{}\"></bookmark>", pdf.display());
+    std::fs::write(&xbel, format!("<xbel>{mark}</xbel>")).unwrap();
+    let config = crate::config::Config::parse("[appearance]\ninterface = \"classic\"\n").unwrap();
+    let mut h = crate::harness::Harness::with_config(config);
+    h.output("TEST-1", 1920, 1080);
+    h.state.recent = crate::recentdocs::RecentDocs::reading(xbel);
+    h.state.refresh_recent();
+    h.until("the recent files read", |s| {
+        !s.recent.current(10).is_empty()
+    });
+    let (items, _, icons) = h.state.documents_rows(16, false);
+    let row = (items.iter())
+        .position(|it| matches!(it, crate::startmenu::MenuItem::Entry { label, .. } if label == "manual.pdf"))
+        .expect("the PDF's row");
+    let names = (icons.from.iter()).find_map(|(r, from, _)| match from {
+        RowIcon::Names(names) if *r == row => Some(names.clone()),
+        _ => None,
+    });
+    assert_eq!(
+        names,
+        Some(vec![
+            "application-pdf".to_string(),
+            "text-x-generic".to_string()
+        ])
+    );
+}
+
+#[test]
 fn a_documents_submenu_narrows_to_the_room_beside_its_parent() {
     let dir = crate::harness::scratch().join("documents-room");
     std::fs::create_dir_all(&dir).unwrap();
