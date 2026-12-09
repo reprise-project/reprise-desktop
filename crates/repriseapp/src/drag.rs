@@ -580,7 +580,9 @@ impl DataDeviceHandler for Host {
         self.send(win, Event::DragMotion { x, y, action });
     }
 
-    fn selection(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice) {}
+    fn selection(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice) {
+        self.retry_cut_trim();
+    }
 
     fn drop_performed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice) {
         let Some(inc) = self.drag_in.take() else {

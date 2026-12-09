@@ -46,16 +46,17 @@ fn paste_greys_with_no_files_on_the_clipboard_but_ctrl_v_still_asks() {
 }
 
 /// Pastes `paths` as a cut (or a copy) and runs it to its end, a failure box answered Cancel:
-/// whether the paste asked the clipboard to empty when it started, and when it ended.
+/// whether the paste asked to trim the clipboard when it started, and the moved files its end
+/// takes off the clipboard.
 fn paste_to_its_end(
     ex: &mut Explorer,
     paths: Vec<PathBuf>,
     cut: bool,
     answer: impl FnOnce(&mut Explorer, &mut repriseapp::Ctx),
     ctx: &mut repriseapp::Ctx,
-) -> (bool, bool) {
+) -> (bool, Option<Vec<PathBuf>>) {
     ex.run(Command::Paste, ctx);
-    let started = ex.pasted(FileClip { cut, paths }, ctx).clear_cut;
+    let started = ex.pasted(FileClip { cut, paths }, ctx).cut_moved;
     answer(ex, ctx);
     let mut ended = ex.finish_puts(ctx);
     if ex.holds_a_job() {
@@ -64,7 +65,8 @@ fn paste_to_its_end(
             ended.and(ex.dialog_outcome(reprisekit::controls::form::Event::Pressed(cancel), ctx));
         ended = ended.and(ex.finish_puts(ctx));
     }
-    (started.is_some(), ended.clear_cut.is_some())
+    let ended = ended.cut_moved.into_iter().next();
+    (!started.is_empty(), ended.map(|m| m.moved))
 }
 
 /// Pastes `paths` as the cut read `read` into the folder shown.
@@ -73,18 +75,19 @@ fn paste_cut(ex: &mut Explorer, paths: Vec<PathBuf>, read: u64, ctx: &mut repris
     let clip = FileClip { cut: true, paths };
     let started = ex.pasted_read(clip, Some(repriseapp::CutId(read)), ctx);
     assert_eq!(
-        started.clear_cut, None,
+        started.cut_moved,
+        [],
         "a paste clears nothing when it starts"
     );
 }
 
-/// The cut reads each put's end clears, in order, till every put ran.
+/// The cut reads each put's end trims, in order, till every put ran.
 fn cut_clears(ex: &mut Explorer, ctx: &mut repriseapp::Ctx) -> Vec<u64> {
     let mut cleared = Vec::new();
     while ex.put.is_some() || !ex.put_queue.is_empty() {
         std::thread::sleep(std::time::Duration::from_millis(2));
         let reply = ex.poll_put(ctx).unwrap_or_default();
-        cleared.extend(reply.clear_cut.map(|id| id.0));
+        cleared.extend(reply.cut_moved.iter().map(|m| m.read.0));
     }
     ex.finish_puts(ctx);
     cleared
@@ -147,24 +150,24 @@ fn a_cut_is_used_up_when_its_move_lands_and_a_copy_or_a_cut_left_in_place_is_not
         let paths = vec![src.join("a.txt")];
         paste_to_its_end(&mut ex, paths, cut, |_, _| {}, &mut ctx)
     };
-    assert_eq!(paste(&copies, false), (false, false), "a copy stays");
+    assert_eq!(paste(&copies, false), (false, None), "a copy stays");
     assert_eq!(
         paste(&src, true),
-        (false, false),
+        (false, None),
         "a cut pasted into its own folder stays"
     );
     assert_eq!(
         paste(&dest, true),
-        (false, true),
+        (false, Some(vec![src.join("a.txt")])),
         "a cut is used up when its move has landed, not when the paste starts"
     );
     assert!(dest.join("a.txt").exists() && !src.join("a.txt").exists());
 }
 
 /// A cut of a.txt and b.txt pasted where a.txt is taken: Cancel at the replace box keeps the cut,
-/// and Skip moves b.txt alone, which uses it up.
+/// and Skip moves b.txt alone, which alone leaves the clipboard.
 #[test]
-fn a_cut_cancelled_at_the_replace_box_stays_and_one_item_moved_uses_it_up() {
+fn a_cut_cancelled_at_the_replace_box_stays_and_a_skip_takes_only_the_moved_item_off() {
     let mut ctx = test_ctx();
     let mut paste = |answer: char| {
         let t = tempfile::tempdir().expect("a temp dir");
@@ -186,18 +189,24 @@ fn a_cut_cancelled_at_the_replace_box_stays_and_one_item_moved_uses_it_up() {
                 c => ex.dialog_event(key_event_alt(c), ctx),
             };
         };
-        let ended = paste_to_its_end(&mut ex, paths, true, key, &mut ctx);
-        (ended, src.join("b.txt").exists())
+        let (started, moved) = paste_to_its_end(&mut ex, paths, true, key, &mut ctx);
+        let names = |m: Vec<PathBuf>| {
+            m.iter()
+                .map(|p| p.strip_prefix(&src).unwrap().into())
+                .collect()
+        };
+        let moved: Option<Vec<PathBuf>> = moved.map(names);
+        ((started, moved), src.join("b.txt").exists())
     };
     assert_eq!(
         paste('\x1b'),
-        ((false, false), true),
+        ((false, None), true),
         "Cancel keeps the cut and b.txt"
     );
     assert_eq!(
         paste('s'),
-        ((false, true), false),
-        "Skip moves b.txt alone and uses the cut up"
+        ((false, Some(vec![PathBuf::from("b.txt")])), false),
+        "Skip moves b.txt alone, and only b.txt leaves the cut"
     );
 }
 
@@ -212,7 +221,7 @@ fn a_cut_whose_every_item_fails_or_is_refused_stays_on_the_clipboard() {
     let gone = vec![from.join("gone.txt")];
     assert_eq!(
         paste_to_its_end(&mut ex, gone, true, |_, _| {}, &mut ctx),
-        (false, false),
+        (false, None),
         "a move that fails keeps the cut"
     );
     let mut ex = crate::tests::test_explorer(Place::Folder(from.join("inner")), &mut ctx);
@@ -221,7 +230,7 @@ fn a_cut_whose_every_item_fails_or_is_refused_stays_on_the_clipboard() {
         matches!(ex.dialog(), Some(Dialog::Message { .. })),
         "a folder pasted into its own tree is refused with a box"
     );
-    assert_eq!(refused, (false, false), "and keeps the cut");
+    assert_eq!(refused, (false, None), "and keeps the cut");
 }
 
 #[test]
@@ -1404,4 +1413,28 @@ fn a_move_that_left_its_source_whole_is_undone_as_a_copy() {
     );
     let undo = landed_undo(&src, DropOp::Move, dest, false, None, None, Stayed::Nothing);
     assert!(matches!(undo, Undoable::Move { .. }), "{undo:?}");
+}
+
+#[test]
+fn a_move_that_left_part_of_its_source_does_not_take_it_off_the_cut() {
+    use reprisefs::ops::{Left, LeftOut, Stayed, Why};
+    let gone = LeftOut::default();
+    assert!(moved_whole(DropOp::Move, &gone));
+    assert!(!moved_whole(DropOp::Copy, &gone), "a copy");
+    let skipped = LeftOut {
+        named: vec![Left {
+            path: PathBuf::from("r.txt"),
+            why: Why::Skipped,
+        }],
+        ..LeftOut::default()
+    };
+    assert!(!moved_whole(DropOp::Move, &skipped), "an entry left out");
+    let part = LeftOut {
+        stayed: Stayed::Part((1, 2)),
+        ..LeftOut::default()
+    };
+    assert!(
+        !moved_whole(DropOp::Move, &part),
+        "the source folder stayed"
+    );
 }

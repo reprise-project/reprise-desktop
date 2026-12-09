@@ -14,7 +14,9 @@ use smithay_client_toolkit::{
     },
 };
 use std::cell::RefCell;
+use std::collections::{HashSet, VecDeque};
 use std::io::Read;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -109,13 +111,19 @@ impl Host {
 
     pub(crate) fn copy_files(&mut self, clip: FileClip) {
         self.cut_reads.clear();
+        self.offer_files(clip);
+    }
+
+    /// [`Host::copy_files`] keeping the cut reads, for a trim of a cut this program offered.
+    fn offer_files(&mut self, clip: FileClip) {
         let (Some(manager), Some(device)) = (&self.data_device_manager, &self.data_device) else {
             return;
         };
         let Some(offers) = reprisefs::fileclip::offers(&clip) else {
             return;
         };
-        let source = manager.create_copy_paste_source(&self.qh, offers.iter().map(|(m, _)| *m));
+        let types = offers.iter().map(|(m, _)| *m).chain([own_files_mime()]);
+        let source = manager.create_copy_paste_source(&self.qh, types);
         source.set_selection(device, self.last_serial);
         self.copy_clip = Some(offers);
         self.copy_text = Arc::default();
@@ -206,7 +214,7 @@ impl Host {
             move |host: &mut Host, buf| {
                 let clip = buf.map(|b| pasted_files(mime, b.bytes(), kde_cut, sandboxed));
                 let ev = clip.map(|clip| {
-                    let cut = clip.cut.then(|| host.cut_reads.read(offer));
+                    let cut = (clip.cut).then(|| host.cut_reads.read(offer, clip.paths.clone()));
                     Event::PastedFiles(clip, cut)
                 });
                 host.paste_landed(id, ev);
@@ -217,17 +225,96 @@ impl Host {
         }
     }
 
-    /// Empty the clipboard if it still offers the cut read `id`. The compositor takes this only
-    /// from the focused program.
-    pub(crate) fn clear_pasted_cut(&mut self, id: CutId) {
-        let Some(read) = self.cut_reads.take(id) else {
+    /// A paste of a cut moved `done.moved`. [`Trim::of`] picks the change; without the keyboard,
+    /// which the compositor requires, it waits for [`Host::retry_cut_trim`].
+    pub(crate) fn cut_moved(&mut self, done: CutMoved) {
+        let Some((read, held)) = self.cut_reads.take(done.read) else {
             return;
         };
-        if self.selection_offer().as_ref() == Some(&read)
-            && let Some(device) = &self.data_device
-        {
-            device.unset_selection(self.last_serial);
+        let moved: HashSet<&PathBuf> = done.moved.iter().collect();
+        let left: Vec<PathBuf> = (held.iter())
+            .filter(|p| !moved.contains(p))
+            .cloned()
+            .collect();
+        let trim = Trim::of(left.clone(), offered_here(&read), self.exit);
+        if trim == Trim::Keep {
+            return;
         }
+        if self.kb_on.is_some() && self.selection_offer().as_ref() == Some(&read) {
+            return self.trim_cut(&held, trim);
+        }
+        self.cut_reads.defer(held, left);
+        self.retry_cut_trim();
+    }
+
+    /// Makes `trim` of the cut holding `held`.
+    fn trim_cut(&mut self, held: &[PathBuf], trim: Trim) {
+        match trim {
+            Trim::Keep => {}
+            Trim::Offer(paths) => {
+                self.cut_reads.rekey(held, &paths);
+                self.offer_files(FileClip { paths, cut: true });
+            }
+            Trim::Clear => {
+                if let Some(device) = &self.data_device {
+                    device.unset_selection(self.last_serial);
+                }
+            }
+        }
+    }
+
+    /// With the keyboard, makes the deferred trim of the cut the clipboard still holds. Runs on
+    /// each selection, which the compositor sends after every keyboard enter.
+    pub(crate) fn retry_cut_trim(&mut self) {
+        use reprisefs::fileclip;
+        if !self.cut_reads.has_due() || self.kb_on.is_none() {
+            return;
+        }
+        let Some(offer) = self.selection_offer() else {
+            return;
+        };
+        let Some(source) = offer.with_mime_types(fileclip::source) else {
+            return;
+        };
+        if !source.kde_cut {
+            return self.settle_cut(offer, source.files, false);
+        }
+        let Ok(pipe) = offer.receive(fileclip::KDE_CUT.to_string()) else {
+            return;
+        };
+        read_capped(
+            &self.loop_handle,
+            pipe,
+            PASTE_TIMEOUT,
+            move |host: &mut Host, buf| {
+                let marked = buf.is_some_and(|b| fileclip::is_cut_marker(b.bytes()));
+                host.settle_cut(offer, source.files, marked);
+            },
+        );
+    }
+
+    /// [`Host::retry_cut_trim`] once the cut marker, if any, is read: reads `offer`'s files.
+    fn settle_cut(&mut self, offer: SelectionOffer, mime: &'static str, marked: bool) {
+        let Ok(pipe) = offer.receive(mime.to_string()) else {
+            return;
+        };
+        read_capped(
+            &self.loop_handle,
+            pipe,
+            PASTE_TIMEOUT,
+            move |host: &mut Host, buf| {
+                // A newer offer, or a leave, brings its own retry.
+                let current = host.selection_offer().as_ref() == Some(&offer);
+                let (Some(buf), true, true) = (buf, current, host.kb_on.is_some()) else {
+                    return;
+                };
+                let held = held_cut(reprisefs::fileclip::decode(mime, buf.bytes()), marked);
+                if let Some(left) = host.cut_reads.settle(&held) {
+                    let trim = Trim::of(left, offered_here(&offer), host.exit);
+                    host.trim_cut(&held, trim);
+                }
+            },
+        );
     }
 
     pub(crate) fn copy_image(&mut self, png: Arc<Vec<u8>>) {
@@ -501,14 +588,68 @@ fn pasted_files(mime: &str, bytes: &[u8], kde_cut: bool, sandboxed: bool) -> Fil
 }
 
 /// Names one read of a cut off the clipboard ([`Event::PastedFiles`]), which
-/// [`crate::Reply::clear_cut`] then clears.
+/// [`crate::Reply::cut_moved`] then trims.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CutId(pub u64);
 
-/// The offers of the latest cut reads; a new selection always comes as a new offer.
+/// The files a paste of the cut read as `read` moved, which the clipboard loses ([`Trim`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CutMoved {
+    pub read: CutId,
+    pub moved: Vec<PathBuf>,
+}
+
+/// What a cut's end does with the clipboard ([`Host::cut_moved`]).
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Trim {
+    /// Every file moved.
+    Clear,
+    /// The files that stayed, offered by this program.
+    Offer(Vec<PathBuf>),
+    /// The cut stays whole.
+    Keep,
+}
+
+impl Trim {
+    /// The trim leaving `left` on the clipboard. Only the program that offered the cut offers the
+    /// rest, and not while quitting: the compositor keeps no file clipboard whose owner is gone.
+    pub(crate) fn of(left: Vec<PathBuf>, owner: bool, exit: bool) -> Trim {
+        match (left.is_empty(), owner && !exit) {
+            (true, _) => Trim::Clear,
+            (false, true) => Trim::Offer(left),
+            (false, false) => Trim::Keep,
+        }
+    }
+}
+
+/// A type only this process's file offers carry, which tells its clipboard from another
+/// program's, also when the compositor ignored a selection it set.
+fn own_files_mime() -> &'static str {
+    static MIME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    MIME.get_or_init(|| format!("application/x-reprise-files-of-{}", std::process::id()))
+}
+
+/// Whether this process offered the files `offer` holds ([`own_files_mime`]).
+fn offered_here(offer: &SelectionOffer) -> bool {
+    offer.with_mime_types(|types| types.iter().any(|t| t == own_files_mime()))
+}
+
+/// The files of a cut read as `clip`, its KDE cut marker read as `marked`; none for a copy.
+fn held_cut(clip: FileClip, marked: bool) -> Vec<PathBuf> {
+    match clip.cut || marked {
+        true => clip.paths,
+        false => Vec::new(),
+    }
+}
+
+/// The offers of the latest cut reads, with the files each held; a new selection always comes
+/// as a new offer.
 pub(crate) struct CutReads<O> {
     last: u64,
-    reads: std::collections::VecDeque<(CutId, O)>,
+    reads: VecDeque<(CutId, O, Vec<PathBuf>)>,
+    /// Trims the compositor may have refused (it takes a clipboard change only from the focused
+    /// program), as (the files the cut held, the files it keeps).
+    due: VecDeque<(Vec<PathBuf>, Vec<PathBuf>)>,
 }
 
 impl<O> CutReads<O> {
@@ -517,29 +658,61 @@ impl<O> CutReads<O> {
     pub(crate) const fn new() -> CutReads<O> {
         CutReads {
             last: 0,
-            reads: std::collections::VecDeque::new(),
+            reads: VecDeque::new(),
+            due: VecDeque::new(),
         }
     }
 
-    pub(crate) fn read(&mut self, offer: O) -> CutId {
+    pub(crate) fn read(&mut self, offer: O, held: Vec<PathBuf>) -> CutId {
         self.last += 1;
         let id = CutId(self.last);
         if self.reads.len() == Self::KEPT {
             self.reads.pop_front();
         }
-        self.reads.push_back((id, offer));
+        self.reads.push_back((id, offer, held));
         id
     }
 
-    /// The offer read as `id`, forgotten.
-    pub(crate) fn take(&mut self, id: CutId) -> Option<O> {
-        let i = self.reads.iter().position(|(read, _)| *read == id)?;
-        self.reads.remove(i).map(|(_, offer)| offer)
+    /// The offer read as `id` and the files it held, forgotten.
+    pub(crate) fn take(&mut self, id: CutId) -> Option<(O, Vec<PathBuf>)> {
+        let i = self.reads.iter().position(|(read, ..)| *read == id)?;
+        self.reads.remove(i).map(|(_, offer, held)| (offer, held))
+    }
+
+    /// The cut holding `held` keeps `left` once the clipboard is seen holding `held` again
+    /// ([`CutReads::settle`]).
+    pub(crate) fn defer(&mut self, held: Vec<PathBuf>, left: Vec<PathBuf>) {
+        if self.due.len() == Self::KEPT {
+            self.due.pop_front();
+        }
+        self.due.push_back((held, left));
+    }
+
+    /// A paste of the cut holding `held` left `left` of it: the other reads of that cut hold only
+    /// `left` now.
+    pub(crate) fn rekey(&mut self, held: &[PathBuf], left: &[PathBuf]) {
+        for (_, _, h) in self.reads.iter_mut().filter(|(.., h)| h == held) {
+            *h = left.to_vec();
+        }
+    }
+
+    pub(crate) fn has_due(&self) -> bool {
+        !self.due.is_empty()
+    }
+
+    /// The clipboard holds the cut of `held`: the files a deferred trim of it keeps. Every other
+    /// deferred trim is dropped, its cut no longer being on the clipboard.
+    pub(crate) fn settle(&mut self, held: &[PathBuf]) -> Option<Vec<PathBuf>> {
+        let hit = self.due.iter().position(|(h, _)| h == held);
+        let left = hit.and_then(|i| self.due.remove(i)).map(|(_, left)| left);
+        self.due.clear();
+        left
     }
 
     /// The program set the clipboard itself, so no cut read earlier is on it.
     pub(crate) fn clear(&mut self) {
         self.reads.clear();
+        self.due.clear();
     }
 }
 
@@ -550,11 +723,12 @@ mod tests {
     #[test]
     fn a_cut_read_is_taken_by_its_own_id_and_a_copy_forgets_every_read() {
         let mut reads = CutReads::new();
-        let (a, b) = (reads.read("a"), reads.read("b"));
+        let held = vec![PathBuf::from("/a")];
+        let (a, b) = (reads.read("a", held.clone()), reads.read("b", vec![]));
         assert_eq!(
             reads.take(a),
-            Some("a"),
-            "an older read names its own offer"
+            Some(("a", held)),
+            "an older read names its own offer and files"
         );
         assert_eq!(reads.take(a), None, "once");
         reads.clear();
@@ -563,11 +737,83 @@ mod tests {
             None,
             "a copy forgets the cuts read before it"
         );
-        let first = reads.read("c");
+        let first = reads.read("c", vec![]);
         for _ in 0..CutReads::<&str>::KEPT {
-            reads.read("d");
+            reads.read("d", vec![]);
         }
         assert_eq!(reads.take(first), None, "only the latest reads are kept");
+    }
+
+    #[test]
+    fn a_deferred_trim_lands_only_while_the_clipboard_holds_its_cut() {
+        let p = |s: &str| PathBuf::from(s);
+        let mut reads = CutReads::<&str>::new();
+        reads.defer(vec![p("/a"), p("/b")], vec![p("/b")]);
+        assert_eq!(
+            reads.settle(&[p("/a"), p("/b")]),
+            Some(vec![p("/b")]),
+            "the cut still on the clipboard keeps /b"
+        );
+        assert!(!reads.has_due(), "a trim lands once");
+        reads.defer(vec![p("/a")], vec![]);
+        assert_eq!(reads.settle(&[p("/c")]), None, "another cut is left alone");
+        assert!(!reads.has_due(), "and the trim of a cut gone is dropped");
+        reads.defer(vec![p("/a")], vec![]);
+        reads.clear();
+        assert!(!reads.has_due(), "a copy drops every trim");
+    }
+
+    #[test]
+    fn only_the_cuts_owner_offers_what_stayed_and_not_while_quitting() {
+        let b = vec![PathBuf::from("/b")];
+        assert_eq!(Trim::of(vec![], false, true), Trim::Clear, "all moved");
+        assert_eq!(Trim::of(b.clone(), true, false), Trim::Offer(b.clone()));
+        assert_eq!(
+            Trim::of(b.clone(), false, false),
+            Trim::Keep,
+            "another program's cut stays whole"
+        );
+        assert_eq!(Trim::of(b, true, true), Trim::Keep, "a quitting owner");
+    }
+
+    #[test]
+    fn a_copy_of_the_same_files_holds_no_cut() {
+        let paths = vec![PathBuf::from("/a")];
+        let clip = |cut| FileClip {
+            paths: paths.clone(),
+            cut,
+        };
+        assert_eq!(held_cut(clip(true), false), paths, "a gnome cut");
+        assert_eq!(held_cut(clip(false), true), paths, "a KDE cut marker");
+        assert_eq!(held_cut(clip(false), false), [] as [PathBuf; 0], "a copy");
+    }
+
+    #[test]
+    fn a_trim_leaves_the_other_reads_of_its_cut_holding_what_stayed() {
+        let p = |s: &str| PathBuf::from(s);
+        let mut reads = CutReads::new();
+        let (first, second) = (
+            reads.read("x", vec![p("/a"), p("/b")]),
+            reads.read("y", vec![p("/a"), p("/b")]),
+        );
+        let other = reads.read("z", vec![p("/c")]);
+        reads.take(first);
+        reads.rekey(&[p("/a"), p("/b")], &[p("/b")]);
+        assert_eq!(reads.take(second), Some(("y", vec![p("/b")])));
+        assert_eq!(reads.take(other), Some(("z", vec![p("/c")])), "another cut");
+    }
+
+    #[test]
+    fn a_reply_joined_to_another_keeps_both_cuts_moved() {
+        let moved = |read| CutMoved {
+            read: CutId(read),
+            moved: vec![PathBuf::from("/a")],
+        };
+        let reply = |read| Reply {
+            cut_moved: vec![moved(read)],
+            ..Reply::none()
+        };
+        assert_eq!(reply(1).and(reply(2)).cut_moved, [moved(1), moved(2)]);
     }
 
     #[test]
