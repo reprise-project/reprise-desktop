@@ -55,7 +55,11 @@ enum Want {
 
 impl Pane {
     fn new(ctx: &Ctx) -> Pane {
-        Pane::with_parts(ctx, Parts::installed())
+        #[cfg(test)]
+        let parts = Parts::unhurried();
+        #[cfg(not(test))]
+        let parts = Parts::installed();
+        Pane::with_parts(ctx, parts)
     }
 
     pub(crate) fn with_parts(ctx: &Ctx, parts: Parts) -> Pane {
