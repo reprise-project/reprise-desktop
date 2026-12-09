@@ -135,7 +135,8 @@ impl Screen {
     }
 }
 
-/// The display a duplicate copies: the primary one when connected, else the first.
+/// The display Extend lines the others up from: the primary one when connected, else the first.
+/// A duplicate copies it while it is on, else the first display on.
 fn source(screens: &[Screen], primary: Option<&str>) -> usize {
     primary
         .and_then(|p| screens.iter().position(|s| s.name == p))
@@ -230,8 +231,9 @@ fn overlap(screens: &[Screen], wants: &[Want]) -> bool {
 /// - Extend: a display on its own keeps what it runs. Each display goes at its home place when
 ///   every display going home has one, the primary is still the one they were saved with, and no
 ///   two overlap; else the primary display at its place and the others to its right in order.
-/// - Duplicate: every display at the primary's place and scale, in `common_mode`; with none in
-///   common each keeps its usual mode and the compositor fits the primary into the others.
+/// - Duplicate: every display at the primary's place and scale (the first display on's while the
+///   primary is off), in `common_mode`; with none in common each keeps its usual mode and the
+///   compositor fits the copied display into the others.
 /// - Only: that display, the others off.
 pub fn plan(screens: &[Screen], primary: Option<&str>, p: Projection) -> Option<Vec<Want>> {
     if !p.available(screens.len()) {
@@ -255,6 +257,9 @@ pub fn plan(screens: &[Screen], primary: Option<&str>, p: Projection) -> Option<
                 .collect(),
         ),
         Projection::Duplicate => {
+            let src = (Some(src).filter(|&i| screens[i].enabled))
+                .or_else(|| screens.iter().position(|s| s.enabled))
+                .unwrap_or(src);
             let s = &screens[src];
             let at = if s.enabled { s.position } else { (0, 0) };
             let common = common_mode(screens);
@@ -487,6 +492,20 @@ mod tests {
                     scale: 1.0,
                 },
             ]
+        );
+    }
+
+    #[test]
+    fn duplicate_with_the_primary_off_copies_the_display_on() {
+        let mut s = pair();
+        s[0].enabled = false;
+        s[0].current = None;
+        let plan = plan(&s, Some("eDP-1"), Projection::Duplicate).unwrap();
+        assert_eq!((plan[0].position, plan[1].position), ((2048, 0), (2048, 0)));
+        assert_eq!(
+            (plan[0].scale, plan[1].scale),
+            (1.0, 1.0),
+            "HDMI-A-1's scale"
         );
     }
 

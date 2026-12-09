@@ -487,26 +487,22 @@ impl State {
     pub fn set_primary(&mut self, name: &str) -> bool {
         let shown = (self.scene.outputs().iter())
             .filter(|o| !crate::virtualout::is_remote(o))
-            .find(|o| o.name() == name)
-            .cloned();
-        let Some(output) = shown else {
+            .any(|o| o.name() == name);
+        if !shown {
             return false;
-        };
+        }
         log::info!("output {name}: the primary one");
         self.saved_layouts.primary = Some(name.to_string());
-        self.save_layout_with(Some(output));
+        self.save_layout();
         self.update_layout();
         true
     }
 
     /// Save what the connected monitors run as their set's layout. Nothing while a display change
-    /// is on trial (`outputtrial`): its end saves what it keeps or puts back.
+    /// is on trial (`outputtrial`): its end saves what it keeps or puts back. The primary saved
+    /// is the connected monitor the saved layout or `[[outputs]]` names, on or off, so the one
+    /// standing in while it is off is never saved in its place.
     pub(crate) fn save_layout(&mut self) {
-        let primary = self.console_primary();
-        self.save_layout_with(primary);
-    }
-
-    fn save_layout_with(&mut self, primary: Option<Output>) {
         if self.outputs_mgmt.trial.on_trial() {
             log::info!("monitors: a display change is on trial, no layout saved");
             return;
@@ -515,6 +511,12 @@ impl State {
         if !heads.iter().any(|h| h.enabled) {
             return;
         }
+        let named = (self.saved_primary()).or_else(|| self.config.primary_output_name());
+        let primary = (heads.iter())
+            .map(|h| &h.output)
+            .find(|o| named == Some(o.name().as_str()))
+            .cloned()
+            .or_else(|| self.console_primary());
         let ids = ids_of(&heads);
         let on_screen: Vec<Output> = (self.scene.outputs().iter())
             .filter(|o| !crate::virtualout::is_remote(o))
@@ -561,7 +563,7 @@ impl State {
                     position,
                     scale: o.current_scale().fractional_scale() as f32,
                     transform: crate::output::config_transform(crate::output::chosen_transform(o)),
-                    primary: h.enabled && primary.as_ref() == Some(o),
+                    primary: primary.as_ref() == Some(o),
                 };
                 (id.clone(), m)
             })
@@ -569,7 +571,7 @@ impl State {
         let layout = Layout::new(monitors);
         let connectors: Vec<String> = heads.iter().map(|h| h.output.name()).collect();
         self.saved_layouts.primary = (heads.iter())
-            .find(|h| h.enabled && primary.as_ref() == Some(&h.output))
+            .find(|h| primary.as_ref() == Some(&h.output))
             .map(|h| h.output.name());
         let expected = (self.saved_layouts.seen.take())
             .unwrap_or_else(|| displays::outputs_fingerprint(&self.config.outputs));
@@ -1145,6 +1147,75 @@ mod tests {
         assert_eq!(a_on_2.current_location().x, 0, "A stays left on DP-2");
         assert_eq!(b_on_1.current_location().x, 1920, "B stays right on DP-1");
         assert!(h.state.test_mode_retries.is_empty(), "no mode retried");
+    }
+
+    /// Output management turning connector `name` on at (`x`, 0) or off, as wlr-randr does.
+    fn turn(h: &mut crate::harness::Harness, name: &str, on: Option<i32>) {
+        let req = HeadRequest {
+            enabled: on.is_some(),
+            mode: None,
+            position: on.map(|x| (x, 0)),
+            transform: Transform::Normal,
+            scale: 1.0,
+            adaptive_sync: None,
+        };
+        assert!(crate::outputmgmt::apply(
+            &mut h.state,
+            vec![(name.into(), req)]
+        ));
+        h.dispatch();
+        crate::state::flush();
+    }
+
+    /// The connector displays.toml saves as primary in the connected set's layout.
+    fn primary_on_file(h: &crate::harness::Harness) -> Option<String> {
+        let heads = crate::backend::heads(&h.state);
+        let ids = ids_of(&heads);
+        let connectors: Vec<String> = heads.iter().map(|h| h.output.name()).collect();
+        let text = std::fs::read_to_string(&h.state.saved_layouts.path).ok()?;
+        let layouts = Layouts::parse(&text);
+        let layout = layouts.find(&ids, &layouts.outputs_seen)?;
+        (by_connector(&connectors, &ids, layout).into_iter())
+            .find(|(_, m)| m.primary)
+            .map(|(c, _)| c)
+    }
+
+    /// DP-1 (A) and DP-2 (B) side by side, their layout saved with DP-1 primary.
+    fn saved_pair() -> (crate::harness::Harness, Output, Output) {
+        let mut h = crate::harness::Harness::new();
+        let a = driven(&mut h, "DP-1", "A");
+        let b = driven(&mut h, "DP-2", "B");
+        h.state.save_layout();
+        crate::state::flush();
+        assert_eq!(primary_on_file(&h).as_deref(), Some("DP-1"));
+        (h, a, b)
+    }
+
+    #[test]
+    fn the_primary_turned_off_and_on_is_primary_again_and_its_stand_in_is_not_saved() {
+        let (mut h, a, b) = saved_pair();
+        turn(&mut h, "DP-1", None);
+        assert_eq!(h.state.first_output(), Some(b), "DP-2 stands in");
+        assert_eq!(primary_on_file(&h).as_deref(), Some("DP-1"));
+        turn(&mut h, "DP-1", Some(0));
+        assert!(h.state.scene.outputs().contains(&a));
+        assert_eq!(h.state.first_output(), Some(a), "DP-1 is primary again");
+        assert_eq!(h.state.saved_primary(), Some("DP-1"));
+        assert_eq!(primary_on_file(&h).as_deref(), Some("DP-1"));
+    }
+
+    #[test]
+    fn a_primary_picked_while_both_are_on_is_kept_across_off_and_on() {
+        let (mut h, a, b) = saved_pair();
+        assert!(h.state.set_primary("DP-2"));
+        crate::state::flush();
+        assert_eq!(primary_on_file(&h).as_deref(), Some("DP-2"));
+        turn(&mut h, "DP-2", None);
+        assert_eq!(h.state.first_output(), Some(a), "DP-1 stands in");
+        assert_eq!(primary_on_file(&h).as_deref(), Some("DP-2"));
+        turn(&mut h, "DP-2", Some(1920));
+        assert_eq!(h.state.first_output(), Some(b), "DP-2 is primary again");
+        assert_eq!(primary_on_file(&h).as_deref(), Some("DP-2"));
     }
 
     /// [`one_head`] parked, with `[[outputs]]` asking 1920x1080 (mode 1) at scale 2.

@@ -212,6 +212,38 @@ mod tests {
     }
 
     #[test]
+    fn after_only_2_extend_puts_both_home_and_duplicate_copies_the_second() {
+        let (mut h, a, b) = pair((1920, 1080));
+        let head = |at: (i32, i32), scale: f64| HeadRequest {
+            enabled: true,
+            mode: None,
+            position: Some(at),
+            transform: Transform::Normal,
+            scale,
+            adaptive_sync: None,
+        };
+        assert!(h.state.apply_head(&a, &head((0, 0), 2.0)));
+        assert!(h.state.apply_head(&b, &head((960, 0), 1.0)));
+        h.state.update_layout();
+        project(&mut h, Projection::Only(1));
+        assert_eq!(h.state.saved_primary(), Some("DP-1"), "kept while off");
+        assert_eq!(h.state.console_primary(), Some(b.clone()), "DP-2 stands in");
+        project(&mut h, Projection::Extend);
+        assert_eq!(a.current_location().x, 0);
+        assert_eq!(b.current_location().x, 960, "DP-2 at its home");
+        assert_eq!(h.state.console_primary(), Some(a));
+        project(&mut h, Projection::Only(1));
+        project(&mut h, Projection::Duplicate);
+        assert_eq!(h.state.projection().0, Projection::Duplicate);
+        assert_eq!(b.current_location().x, 960, "DP-2 copied at its place");
+        assert_eq!(
+            b.current_scale().fractional_scale(),
+            1.0,
+            "DP-2's scale, not DP-1's"
+        );
+    }
+
+    #[test]
     fn only_2_turns_the_first_display_off_and_only_1_brings_it_back() {
         let (mut h, a, b) = pair((1920, 1080));
         project(&mut h, Projection::Only(1));
