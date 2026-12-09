@@ -919,6 +919,33 @@ fn wrap_breaks_on_width_and_newlines() {
 }
 
 #[test]
+fn wrap_capped_keeps_the_head_of_the_wrap_and_ends_a_cut_in_an_ellipsis() {
+    let r = renderer();
+    let body = "word ".repeat(400) + &"x".repeat(2000);
+    let full = wrap(&r, &body, 120, 11);
+    let capped = wrap_capped(&r, &body, 120, 11, false, 3);
+    assert_eq!(capped.len(), 3);
+    assert_eq!(capped[..2], full[..2]);
+    assert!(capped[2].ends_with("..."), "{:?} ends in ...", capped[2]);
+    assert!(r.measure(&capped[2], false, 11) <= 120);
+    let short = wrap_capped(&r, "one two", 120, 11, false, 3);
+    assert_eq!(short, ["one two"], "a body that fits is not cut");
+    let three = wrap_capped(&r, "one\ntwo\nthree", 120, 11, false, 3);
+    assert_eq!(
+        three,
+        ["one", "two", "three"],
+        "exactly max lines is not cut"
+    );
+    let blank = wrap_capped(&r, "\n\nfoo", 120, 11, false, 1);
+    assert_eq!(
+        blank,
+        ["..."],
+        "blank lines cut before the text still show the cut"
+    );
+    assert!(wrap_capped(&r, " \n ", 120, 11, false, 1).is_empty());
+}
+
+#[test]
 fn wrap_fills_each_line_to_the_measured_width() {
     let r = renderer();
     let body = "The quick brown fox jumps over the lazy dog and keeps running past the fence";

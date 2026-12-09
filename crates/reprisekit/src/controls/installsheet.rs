@@ -173,10 +173,10 @@ pub fn client(s: &Sheet) -> (i32, i32) {
     (W, button_y(s) + BUTTON_H + MARGIN)
 }
 
-/// `body` wrapped to the text column as text set at `px` grown by `u` fills it, at most `max` lines.
+/// `body` wrapped to the text column as text set at `px` grown by `u` fills it, at most `max` lines,
+/// the last ending in "..." when it is cut.
 fn wrapped(body: &str, max: usize, text: &TextRenderer, px: u32, u: TextUnits) -> Vec<String> {
-    let mut lines = crate::text::wrap(text, body, u.len(COL_W), px);
-    lines.truncate(max);
+    let lines = crate::text::wrap_capped(text, body, u.len(COL_W), px, false, max);
     lines.iter().map(|l| escape_mnemonic(l)).collect()
 }
 

@@ -12,10 +12,13 @@ pub fn wrap_bold(
     bold: bool,
 ) -> Vec<String> {
     let space = text.advance(' ', bold, size);
-    wrap_by(body, max_w, space, |w| text.measure(w, bold, size))
+    wrap_by(body, max_w, space, usize::MAX, |w| {
+        text.measure(w, bold, size)
+    })
 }
 
-/// `body` wrapped as [`wrap_bold`] does, at most `max` lines, the last kept ending in "...".
+/// `body` wrapped as [`wrap_bold`] does, at most `max` lines, the last kept ending in "...". The
+/// wrap stops one line past `max`, so a long body costs only the lines shown.
 pub fn wrap_capped(
     text: &TextRenderer,
     body: &str,
@@ -24,7 +27,10 @@ pub fn wrap_capped(
     bold: bool,
     max: usize,
 ) -> Vec<String> {
-    let mut lines = wrap_bold(text, body, max_w, size, bold);
+    let space = text.advance(' ', bold, size);
+    let mut lines = wrap_by(body, max_w, space, max.saturating_add(1), |w| {
+        text.measure(w, bold, size)
+    });
     if lines.len() > max {
         lines.truncate(max);
         if let Some(last) = lines.last_mut() {
@@ -38,15 +44,30 @@ pub fn wrap_capped(
 }
 
 pub fn wrap_chars(body: &str, cols: usize) -> Vec<String> {
-    wrap_by(body, cols as i32, 1, |w| w.chars().count() as i32)
+    wrap_by(body, cols as i32, 1, usize::MAX, |w| {
+        w.chars().count() as i32
+    })
 }
 
-fn wrap_by(body: &str, max_w: i32, space: i32, measure: impl Fn(&str) -> i32) -> Vec<String> {
+/// `body` broken into lines `max_w` wide, stopping once it holds `cap` lines.
+fn wrap_by(
+    body: &str,
+    max_w: i32,
+    space: i32,
+    cap: usize,
+    measure: impl Fn(&str) -> i32,
+) -> Vec<String> {
     let mut lines = Vec::new();
     for para in body.split('\n') {
+        if lines.len() >= cap {
+            break;
+        }
         let mut line = String::new();
         let mut line_w = 0;
         for word in para.split(breaks).filter(|w| !w.is_empty()) {
+            if lines.len() >= cap {
+                break;
+            }
             let word_w = measure(word);
             if !line.is_empty() && line_w + space + word_w <= max_w {
                 line.push(' ');
@@ -59,7 +80,7 @@ fn wrap_by(body: &str, max_w: i32, space: i32, measure: impl Fn(&str) -> i32) ->
             }
             let mut rest = word;
             let mut rest_w = word_w;
-            while rest_w > max_w {
+            while rest_w > max_w && lines.len() < cap {
                 let cut = word_break(rest, max_w, &measure);
                 if cut == rest.len() {
                     break;
@@ -73,7 +94,8 @@ fn wrap_by(body: &str, max_w: i32, space: i32, measure: impl Fn(&str) -> i32) ->
         }
         lines.push(line);
     }
-    if lines.iter().all(|l| l.is_empty()) {
+    lines.truncate(cap);
+    if body.chars().all(breaks) {
         lines.clear();
     }
     if lines.len() > 1 && crate::textlog::on() {
