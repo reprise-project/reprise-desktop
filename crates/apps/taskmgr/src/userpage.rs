@@ -53,6 +53,7 @@ impl UsersPage {
         list.view.frame = true;
         list.view.sort = Some((0, true));
         list.view.sorts = true;
+        list.view.full_row = true;
         UsersPage {
             list,
             rows: Vec::new(),

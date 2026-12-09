@@ -365,6 +365,9 @@ pub struct ListView<R: Rows = Vec<Row>, C = Vec<Column>, S = Selection> {
     pub edit: Option<(usize, TextEdit)>,
     /// The row a drag hovers: highlighted like a selected one, never focused.
     pub drop_row: Option<usize>,
+    /// A selected row's highlight and focus rectangle run from its name across every column,
+    /// rather than round the name alone; a look that boxes its items boxes the row either way.
+    pub full_row: bool,
     /// A check box per row; `None` for a plain list.
     pub checks: Option<Vec<bool>>,
     /// The row whose check box the pointer holds: pressed while over it, toggles on release over it.
@@ -443,6 +446,7 @@ impl<R: Rows + Default> Default for ListView<R> {
             focus_ring: false,
             edit: None,
             drop_row: None,
+            full_row: false,
             checks: None,
             held_check: Pointer::new(),
             groups: Vec::new(),
@@ -1524,6 +1528,10 @@ fn draw_rows<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>>(
         let selected = sel.is(i) || lv.drop_row == Some(i);
         let ring = lv.focus_ring && sel.focus == Some(i) && lv.drop_row != Some(i);
         let mut cx = body.x - lv.left_in(lay) * s;
+        let row_end = cx
+            + (lv.columns.as_ref().iter())
+                .map(|col| lay.col_w(col) * s)
+                .sum::<i32>();
         let boxed = item::draw_item(
             c,
             p,
@@ -1601,8 +1609,11 @@ fn draw_rows<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>>(
             let shown = text.ellipsize(&cell, tr.width, false, px);
             let align = if col.right { Align::Right } else { Align::Left };
             if ci == 0 && (selected || ring) && !boxed {
-                let w = text.measure(&shown, false, px);
-                let hl = Rect::new(tx - 2 * s, y, w + 4 * s, row_h).intersect(&body);
+                let end = match lv.full_row {
+                    true => row_end,
+                    false => tx + text.measure(&shown, false, px) + 2 * s,
+                };
+                let hl = Rect::new(tx - 2 * s, y, end - tx + 2 * s, row_h).intersect(&body);
                 let ink = if selected {
                     c.fill_rect(hl, cs.hilight);
                     cs.hilight_text
@@ -1615,6 +1626,7 @@ fn draw_rows<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>>(
                 }
             } else {
                 let ink = match lv.rows.greyed(i) {
+                    _ if lv.full_row && selected && !boxed && !editing => cs.hilight_text,
                     true => cs.gray_text,
                     false => cs.button_text,
                 };

@@ -985,6 +985,39 @@ fn every_selected_row_gets_the_highlight() {
 }
 
 #[test]
+fn a_full_row_selection_highlights_every_column_in_highlight_text() {
+    crate::pins::fonts();
+    let r = Rect::new(0, 0, 300, 100);
+    let mut pins = Vec::new();
+    for full_row in [false, true] {
+        let mut lv = ListView {
+            full_row,
+            ..view(3)
+        };
+        let lay = layout(&lv, r, &ControlMetrics::CLASSIC);
+        lv.select(Some(1), &lay);
+        let (c, lay, theme) = render(&lv, r);
+        let cs = &theme.colors;
+        let mid = lay.body.y + ROW_H + 8;
+        let end = lay.body.x + 120 + 60;
+        let lit = if full_row { cs.hilight } else { cs.window };
+        assert_eq!(c.get(end - 1, mid), lit.argb(), "the Size cell's end");
+        assert_eq!(c.get(end, mid), cs.window.argb(), "past the last column");
+        let mut size =
+            (lay.body.x + 120..end).flat_map(|x| (mid - 6..mid + 6).map(move |y| (x, y)));
+        let black_ink = size.any(|(x, y)| c.get(x, y) == cs.button_text.argb());
+        assert_eq!(
+            black_ink, !full_row,
+            "the Size text leaves black for highlight text"
+        );
+        let row_0 = (lay.body.x + 120..end).all(|x| c.get(x, mid - ROW_H) != cs.hilight.argb());
+        assert!(row_0, "an unselected row stays unlit");
+        pins.push((format!("full_row {full_row}"), crate::pins::fnv(&c)));
+    }
+    crate::pins::check("controls/listview_full_row", &pins);
+}
+
+#[test]
 fn scrolling_left_shifts_the_header_and_the_cells() {
     let mut lv = view(3);
     let r = Rect::new(0, 0, 300, 100);

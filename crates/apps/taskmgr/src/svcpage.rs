@@ -58,6 +58,7 @@ impl Svc {
         list.view.frame = true;
         list.view.sorts = true;
         list.view.reorder = true;
+        list.view.full_row = true;
         let mut svc = Svc {
             list,
             rows: Vec::new(),
