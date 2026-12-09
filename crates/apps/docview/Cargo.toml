@@ -26,13 +26,13 @@ reprisefs = { path = "../../reprisefs" }
 reprisebus = { path = "../../reprisebus" }
 repriseconfine = { path = "../../repriseconfine" }
 # hayro changes its API with each minor release; the renderer is written against this one.
-hayro = "=0.9.0"
+hayro = "=0.10.0"
 # The features url's idna enables, so one unit serves both.
 icu_normalizer = { version = "2", default-features = false, features = ["compiled_data"] }
 libc.workspace = true
 log.workspace = true
 # The version hayro reads fonts with, for a font program's ascent and descent: moves with hayro.
-skrifa = "0.49"
+skrifa = "0.50"
 
 [dev-dependencies]
 tempfile.workspace = true
