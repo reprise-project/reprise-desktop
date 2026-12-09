@@ -52,6 +52,7 @@ mod search;
 mod sendreads;
 mod settings;
 mod shares;
+mod shown;
 mod space;
 mod tabs;
 mod tree;
@@ -2286,6 +2287,7 @@ impl Explorer {
         self.place = place.clone();
         if !relisted {
             self.refill_address_rows(ctx);
+            shown::moved(&place);
         }
         self.tabs.set_label(self.title_of(&place));
         self.wear_tab_icons(ctx);
@@ -3789,6 +3791,7 @@ impl App for Lazy {
         if self.start.alone.is_some() {
             waker.wake();
         }
+        shown::wake_with(&waker);
         repriseapp::Start::Continue
     }
 
@@ -3832,7 +3835,12 @@ impl App for Lazy {
                 ex
             }
         };
-        let reply = opened.and(ex.event(win, ev, ctx));
+        let mut reply = opened.and(ex.event(win, ev, ctx));
+        if ex.closing || reply.quit {
+            shown::gone();
+        } else if let Some(handoff) = shown::asked() {
+            reply.activate = Some((MAIN, handoff));
+        }
         ex.hold_logout();
         if start.alone.is_some() && !ex.closing && ex.sheet_closed() {
             return reply.and(ex.close(ctx));
@@ -3921,7 +3929,14 @@ impl repriseapp::Extended for Lazy {
         match (&self.inner, &self.start.tabs) {
             (Some(ex), _) => ex.restored().arg(),
             (None, Some(tabs)) => tabs.arg(),
-            (None, None) => reopen_arg(&self.start.place),
+            (None, None) => tabs::Restored {
+                list: vec![(
+                    self.start.place.clone(),
+                    commands::mode_from_name(&Settings::load().mode),
+                )],
+                open: 0,
+            }
+            .arg(),
         }
     }
 
@@ -4344,6 +4359,34 @@ pub(crate) fn reopen_arg(p: &Place) -> Option<String> {
     }
 }
 
+/// Starts a window even when one shows its place already: File > New Window.
+pub(crate) const NEW_WINDOW: &str = "--new-window";
+
+/// The start `args` ask for, and whether it names a place to show, so a window showing that
+/// place already comes forward instead. A bare start, File > New Window, session restore
+/// (`--tabs=`), and one that selects items, searches or connects to a server open a window of
+/// their own.
+fn read_start(args: Vec<std::ffi::OsString>) -> (Start, bool) {
+    let new_window = args.first().is_some_and(|a| a == NEW_WINDOW);
+    let mut args = args.into_iter().skip(usize::from(new_window)).peekable();
+    let named = !new_window && args.peek().is_some_and(|a| names_place(a));
+    let start = parse_args(args);
+    let raises = named
+        && start.select.is_empty()
+        && start.search.is_none()
+        && start.tabs.is_none()
+        && start.connect.is_none();
+    (start, raises)
+}
+
+/// Whether [`parse_args`] reads `arg` as the place to show.
+fn names_place(arg: &std::ffi::OsStr) -> bool {
+    match arg.to_str() {
+        Some(s) => !s.starts_with("--") && Place::read_address(s, None, &[]).is_some(),
+        None => Path::new(arg).is_absolute(),
+    }
+}
+
 /// Runs the program; `args` are the command line after the program's name.
 pub fn main(args: Vec<std::ffi::OsString>) {
     reprisebus::journal::init_logger(reprisebus::journal::PROGRAM_FILTER);
@@ -4373,9 +4416,13 @@ pub fn main(args: Vec<std::ffi::OsString>) {
     if args.first().is_some_and(|a| a == filemanager::FLAG) {
         std::process::exit(filemanager::serve());
     }
+    let (start, raises) = read_start(args);
+    if start.alone.is_none() && !shown::claim(&start.place, raises) {
+        return;
+    }
     reprisefs::sendto::follow_phones();
     repriseapp::run(Box::new(Lazy {
-        start: parse_args(args),
+        start,
         inner: None,
         units: repriseapp::start_forms().text,
     }))

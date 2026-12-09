@@ -47,7 +47,7 @@ impl TabState {
     }
 }
 
-/// Leads the one argument a window of several tabs reopens with:
+/// Leads the one argument a folder window reopens with, of one tab or several:
 /// `--tabs=OPEN;MODE:PLACE;MODE:PLACE...`, OPEN the shown tab's index, each PLACE as
 /// [`reopen_arg`] names it with `%` and `;` escaped as `%25` and `%3B`.
 const TABS_ARG: &str = "--tabs=";
@@ -62,32 +62,31 @@ pub(crate) struct Restored {
 }
 
 impl Restored {
-    /// The argument that reopens these tabs: the shown tab's plain place when it is the only one
-    /// named. A tab with no nameable place is left out, and tabs from the end make room past
-    /// [`ARG_MAX`]; the shown tab always stays, and the window names none without it.
+    /// The argument that reopens these tabs, a lone one too, so a restored window opens even when
+    /// another restored one shows its place. A tab with no nameable place is left out, and tabs
+    /// from the end make room past [`ARG_MAX`]; the shown tab always stays, past it too when it
+    /// is the last one left, and the window names none without it.
     pub(crate) fn arg(&self) -> Option<String> {
         let named = |p: &Place| reopen_arg(p).filter(|a| !a.contains(char::is_control));
-        let shown = named(&self.list.get(self.open)?.0)?;
         let mut kept: Vec<(usize, String)> = (self.list.iter().enumerate())
             .filter_map(|(i, (place, mode))| {
                 let place = named(place)?.replace('%', "%25").replace(';', "%3B");
                 Some((i, format!("{}:{place}", mode_name(*mode))))
             })
             .collect();
-        while kept.len() > 1 {
+        loop {
             let open = kept.iter().position(|(i, _)| *i == self.open)?;
             let mut arg = format!("{TABS_ARG}{open}");
             for (_, tab) in &kept {
                 arg.push(';');
                 arg.push_str(tab);
             }
-            if arg.len() <= ARG_MAX {
+            if arg.len() <= ARG_MAX || kept.len() == 1 {
                 return Some(arg);
             }
             let last = kept.iter().rposition(|(i, _)| *i != self.open)?;
             kept.remove(last);
         }
-        Some(shown)
     }
 
     /// The tabs [`Restored::arg`] named in `arg`; None for any other argument.
@@ -102,7 +101,7 @@ impl Restored {
                 Some((place, mode_from_name(mode)))
             })
             .collect::<Option<Vec<_>>>()?;
-        (list.len() > 1 && open < list.len()).then_some(Restored { list, open })
+        (open < list.len()).then_some(Restored { list, open })
     }
 }
 
@@ -297,9 +296,13 @@ impl Explorer {
             (_, Some(dir)) => vec![dir.into()],
             (p, None) => reopen_arg(p).into_iter().map(OsString::from).collect(),
         };
-        let argv: Vec<&OsStr> = std::iter::once(OsStr::new("reprise-explorer"))
-            .chain(place.iter().map(OsString::as_os_str))
-            .collect();
+        let argv: Vec<&OsStr> = [
+            OsStr::new("reprise-explorer"),
+            OsStr::new(crate::NEW_WINDOW),
+        ]
+        .into_iter()
+        .chain(place.iter().map(OsString::as_os_str))
+        .collect();
         crate::spawn_in(&argv, "reprise-explorer")
     }
 
@@ -503,16 +506,28 @@ mod tests {
         let cmd = crate::commands::command_for_key(u32::from('n'), true, false, false);
         assert_eq!(cmd, Command::NewWindow);
         let r = ex.run(cmd, &mut ctx);
-        let argv: Vec<OsString> = vec!["reprise-explorer".into(), one.clone().into()];
+        let argv: Vec<OsString> = vec![
+            "reprise-explorer".into(),
+            crate::NEW_WINDOW.into(),
+            one.clone().into(),
+        ];
         assert_eq!(r.spawn, [argv]);
         assert_eq!(ex.place, Place::Folder(one), "this window stays");
         ex.go(Place::Computer, &mut ctx);
         let r = ex.run(Command::NewWindow, &mut ctx);
-        let argv: Vec<OsString> = vec!["reprise-explorer".into(), "Computer".into()];
+        let argv: Vec<OsString> = vec![
+            "reprise-explorer".into(),
+            crate::NEW_WINDOW.into(),
+            "Computer".into(),
+        ];
         assert_eq!(r.spawn, [argv]);
         ex.go(Place::Network("smb://nas/".into()), &mut ctx);
         let r = ex.run(Command::NewWindow, &mut ctx);
-        let argv: Vec<OsString> = vec!["reprise-explorer".into(), "smb://nas/".into()];
+        let argv: Vec<OsString> = vec![
+            "reprise-explorer".into(),
+            crate::NEW_WINDOW.into(),
+            "smb://nas/".into(),
+        ];
         assert_eq!(r.spawn, [argv], "a server's shares open on that server");
     }
 
