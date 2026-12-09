@@ -27,8 +27,11 @@ const ORANGE_X: i32 = 210;
 /// The banner's own strings. Every About box paints the same banner, so the wordmark and
 /// copyright belong to the box, not `Fields`.
 pub const BANNER_MARK: &str = "Reprise";
-/// The banner copyright: years, then the organisation; never the string the body row shows.
-pub const BANNER_COPYRIGHT: &str = "Copyright (C) 2026\nThe reprise authors";
+/// The banner copyright's two lines: years, then the organisation; never the string the body
+/// row shows.
+pub fn banner_copyright() -> [String; 2] {
+    [tr!("about-banner-years"), tr!("about-banner-holder")]
+}
 
 /// The Reprise mark before the wordmark: its size, and the gap to the wordmark's ink.
 const BANNER_LOGO: i32 = 24;
@@ -72,7 +75,7 @@ pub fn banner_wide(text: &TextRenderer, px: u32, w: i32, u: TextUnits) -> Canvas
     // Copyright, light on blue, two lines split on the newline. Its baselines keep their grown
     // distance above the bar, so the descenders clear it at every size.
     let white = Color::rgb(255, 255, 255);
-    for (i, line) in BANNER_COPYRIGHT.lines().take(2).enumerate() {
+    for (i, line) in banner_copyright().iter().enumerate() {
         let r = Rect::new(CR_X, CR_Y[i], 0, px as i32 + 4);
         let r = grown_text(text, r, false, px, u, |b| bar.y - u.len(ORANGE_TOP - b));
         let r = Rect {
@@ -501,7 +504,7 @@ mod tests {
         // The copyright's columns, all left of where the highlight starts.
         let first_ink =
             |c: &Canvas| (40..72).find(|&y| (7..46).any(|x| c.get(x, y) != BLUE_BASE.argb()));
-        for (i, line) in BANNER_COPYRIGHT.lines().enumerate() {
+        for (i, line) in banner_copyright().iter().enumerate() {
             let mut c = Canvas::new(BANNER_W as u32, BANNER_H as u32);
             c.fill_rect(c.bounds(), BLUE_BASE);
             let r = Rect::new(CR_X, CR_Y[i], BANNER_W - CR_X, px + 4);
@@ -530,11 +533,6 @@ mod tests {
         let white = Color::rgb(255, 255, 255).argb();
         let text = TextRenderer::load(&FontConfig::default());
         let c = banner(&text, 11);
-        assert_eq!(
-            BANNER_COPYRIGHT.lines().count(),
-            2,
-            "the banner copyright is the two-line string this test is about"
-        );
         for x in CR_X..=45 {
             for y in BAR_TOP..BANNER_H {
                 assert_ne!(c.get(x, y), white, "no copyright ink at ({x}, {y})");
