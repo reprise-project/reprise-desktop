@@ -9,14 +9,14 @@ use repriselogin::machine::firstlayout::{self, FirstOutput, MAX_FIRST_LAYOUT};
 use smithay::output::Output;
 
 use crate::{
-    backend::HeadState,
+    backend::{Enable, HeadState},
     compositor::State,
     output::{HeadRequest, ModeInfo, pick_mode, transform},
 };
 
 pub struct SavedLayouts {
-    /// The connected monitors' ids, sorted, as last looked up.
-    set: Vec<String>,
+    /// The connected monitors' ids with their connectors, as last looked up.
+    set: Vec<(String, String)>,
     /// The saved layout in force, by connector; None while `[[outputs]]` and automatic placement
     /// decide.
     active: Option<Vec<(String, MonitorLayout)>>,
@@ -80,6 +80,16 @@ fn first_file() -> std::path::PathBuf {
     return crate::harness::scratch().join("no-login-displays.toml");
     #[cfg(not(test))]
     firstlayout::FIRST_LAYOUT.into()
+}
+
+/// `heads`' monitor `ids` paired with their connectors, sorted: two monitors that swapped
+/// connectors make another set, whose saved layout maps by connector anew.
+fn connected_set(heads: &[HeadState], ids: &[String]) -> Vec<(String, String)> {
+    let mut set: Vec<_> = (ids.iter().cloned())
+        .zip(heads.iter().map(|h| h.output.name()))
+        .collect();
+    set.sort();
+    set
 }
 
 /// The ids of `heads`' monitors, in their order.
@@ -195,15 +205,58 @@ pub fn head_request(
     }
 }
 
+/// What a connector scan plugged and unplugged. Its events only record here, and
+/// [`State::connectors_changed`] lays out once after the last, so no layout is tried on a head
+/// the same scan takes away.
+#[must_use]
+#[derive(Debug, Default)]
+pub struct ConnectorChanges {
+    publish: bool,
+    relayout: bool,
+    plugged: Vec<Output>,
+}
+
+impl ConnectorChanges {
+    /// A monitor parked out of the layout.
+    pub fn parked(&mut self) {
+        self.publish = true;
+    }
+
+    /// A monitor gone from its connector.
+    pub fn unplugged(&mut self) {
+        self.publish = true;
+        self.relayout = true;
+    }
+
+    /// A monitor that joins the layout.
+    pub fn plugged(&mut self, output: Output) {
+        self.relayout = true;
+        self.plugged.push(output);
+    }
+}
+
 impl State {
+    /// One layout pass for a scan's `changes`: the connected set's saved layout, else each
+    /// plugged monitor placed from `[[outputs]]`.
+    pub fn connectors_changed(&mut self, changes: ConnectorChanges) {
+        if changes.publish {
+            crate::outputmgmt::publish(self);
+        }
+        if !changes.relayout || self.monitors_changed() {
+            return;
+        }
+        for output in &changes.plugged {
+            self.set_in_layout(output, true);
+        }
+    }
+
     /// When the connected set changed and has a saved layout, run it on every monitor and lay
     /// out; a mode the busy display refuses is tried again once it is idle. False otherwise: the
     /// caller places a new monitor from `[[outputs]]`.
     pub fn monitors_changed(&mut self) -> bool {
         let heads = crate::backend::heads(self);
         let ids = ids_of(&heads);
-        let mut set = ids.clone();
-        set.sort();
+        let set = connected_set(&heads, &ids);
         if set == self.saved_layouts.set {
             return false;
         }
@@ -234,19 +287,22 @@ impl State {
             return false;
         };
         log::info!("monitors {connectors:?}: their saved layout");
+        #[cfg(test)]
+        self.test_layouts.push(self.saved_layouts.set.clone());
         for head in &heads {
             let name = head.output.name();
             let Some((_, m)) = active.iter().find(|(c, _)| *c == name) else {
                 continue;
             };
             let req = head_request(m, &head.modes, head.current, head.enabled);
-            if self.apply_head(&head.output, &req) {
+            let applied = self.try_head(&head.output, &req);
+            if applied == Enable::Driven {
                 continue;
             }
             match req.mode.filter(|_| head.enabled && req.enabled) {
                 // A head lit just before this runs its first modeset still: busy until it lands.
                 Some(i) => crate::backend::retry_mode(self, &head.output, i),
-                None if crate::backend::enable_queued(self, &head.output) => {
+                None if applied == Enable::Queued => {
                     log::debug!("output {name}: the saved layout waits for its display");
                 }
                 None => log::warn!("output {name}: the saved layout was refused"),
@@ -522,11 +578,7 @@ impl State {
         self.saved_layouts.active = Some(by_connector(&connectors, &ids, &layout));
         self.saved_layouts.owed = false;
         self.saved_layouts.may_seed = false;
-        self.saved_layouts.set = {
-            let mut s = ids;
-            s.sort();
-            s
-        };
+        self.saved_layouts.set = connected_set(&heads, &ids);
         log::info!("monitors {connectors:?}: layout saved");
         let path = self.saved_layouts.path.clone();
         crate::state::run_in_order(move || {
@@ -970,6 +1022,174 @@ mod tests {
         assert_eq!(
             h.state.saved_layout_of(&dp5).map(|m| m.position),
             Some((1280, 0))
+        );
+    }
+
+    /// A monitor whose EDID carries `serial`, parked on connector `name` as a scan's plug
+    /// leaves it.
+    fn plugged(h: &mut crate::harness::Harness, name: &str, serial: &str) -> Output {
+        let o = Output::new(
+            name.into(),
+            smithay::output::PhysicalProperties {
+                size: (0, 0).into(),
+                subpixel: smithay::output::Subpixel::Unknown,
+                make: "Reprise".into(),
+                model: "Test".into(),
+                serial_number: serial.into(),
+            },
+        );
+        o.set_preferred(smithay::output::Mode {
+            size: (1920, 1080).into(),
+            refresh: 60_000,
+        });
+        let _global = o.create_global::<State>(&h.state.dh);
+        h.state.test_heads.push(o.clone());
+        o
+    }
+
+    /// A driven monitor whose EDID carries `serial` on connector `name`.
+    fn driven(h: &mut crate::harness::Harness, name: &str, serial: &str) -> Output {
+        let o = h.monitor(name, serial, 1920, 1080);
+        h.state.test_heads.push(o.clone());
+        o
+    }
+
+    /// A scan's unplug of the driven `o`.
+    fn unplug(h: &mut crate::harness::Harness, o: &Output, changes: &mut ConnectorChanges) {
+        h.state.leave_layout(o);
+        h.state.test_heads.retain(|t| t != o);
+        changes.unplugged();
+    }
+
+    /// Saves each of `layouts`, a list of (connector, serial, x, scale) monitors.
+    fn save_layouts(h: &crate::harness::Harness, layouts: &[&[(&str, &str, i32, f32)]]) {
+        let start = displays::outputs_fingerprint(&[]);
+        let mut all = Layouts::parse("");
+        for monitors in layouts {
+            let named: Vec<Monitor> = (monitors.iter())
+                .map(|&(connector, serial, _, _)| Monitor {
+                    connector,
+                    make: "Reprise",
+                    model: "Test",
+                    serial,
+                })
+                .collect();
+            let ids = displays::monitor_ids(&named);
+            let placed = (ids.into_iter().zip(monitors.iter()))
+                .map(|(id, &(_, _, x, scale))| {
+                    let m = MonitorLayout {
+                        scale,
+                        transform: T::Normal,
+                        ..saved("1920x1080@60", x)
+                    };
+                    (id, m)
+                })
+                .collect();
+            all.put(Layout::new(placed), &start, &start);
+        }
+        std::fs::write(&h.state.saved_layouts.path, all.render()).unwrap();
+    }
+
+    fn set_of(h: &crate::harness::Harness) -> Vec<(String, String)> {
+        let heads = crate::backend::heads(&h.state);
+        connected_set(&heads, &ids_of(&heads))
+    }
+
+    #[test]
+    fn another_monitor_on_a_connector_takes_its_own_saved_layout_in_one_pass() {
+        let mut h = crate::harness::Harness::new();
+        let a = driven(&mut h, "DP-1", "A");
+        save_layouts(&h, &[&[("DP-1", "A", 0, 1.0)], &[("DP-1", "B", 0, 1.5)]]);
+        h.state.saved_layouts.set.clear();
+        assert!(h.state.monitors_changed(), "A's layout is taken");
+        h.state.test_layouts.clear();
+        let mut changes = ConnectorChanges::default();
+        unplug(&mut h, &a, &mut changes);
+        let b = plugged(&mut h, "DP-1", "B");
+        changes.plugged(b.clone());
+        h.state.connectors_changed(changes);
+        assert_eq!(h.state.test_layouts, [set_of(&h)], "one layout, B's");
+        let names: Vec<String> = (crate::backend::heads(&h.state).iter())
+            .map(|h| h.output.name())
+            .collect();
+        assert_eq!(names, ["DP-1"], "one output on the connector");
+        assert!(h.state.scene.outputs().contains(&b));
+        assert!(!h.state.scene.outputs().contains(&a));
+        assert_eq!(b.current_scale().fractional_scale(), 1.5, "B's saved scale");
+        assert!(h.state.test_mode_retries.is_empty(), "no mode retried");
+    }
+
+    #[test]
+    fn monitors_that_swap_connectors_in_one_scan_keep_their_saved_places() {
+        let mut h = crate::harness::Harness::new();
+        let a = driven(&mut h, "DP-1", "A");
+        let b = driven(&mut h, "DP-2", "B");
+        save_layouts(&h, &[&[("DP-1", "A", 0, 1.0), ("DP-2", "B", 1920, 1.0)]]);
+        h.state.saved_layouts.set.clear();
+        assert!(h.state.monitors_changed(), "the layout is taken");
+        assert_eq!(b.current_location().x, 1920);
+        h.state.test_layouts.clear();
+        let mut changes = ConnectorChanges::default();
+        unplug(&mut h, &a, &mut changes);
+        unplug(&mut h, &b, &mut changes);
+        let b_on_1 = plugged(&mut h, "DP-1", "B");
+        let a_on_2 = plugged(&mut h, "DP-2", "A");
+        changes.plugged(b_on_1.clone());
+        changes.plugged(a_on_2.clone());
+        h.state.connectors_changed(changes);
+        assert_eq!(
+            h.state.test_layouts,
+            [set_of(&h)],
+            "one layout, the final set's"
+        );
+        assert_eq!(a_on_2.current_location().x, 0, "A stays left on DP-2");
+        assert_eq!(b_on_1.current_location().x, 1920, "B stays right on DP-1");
+        assert!(h.state.test_mode_retries.is_empty(), "no mode retried");
+    }
+
+    /// [`one_head`] parked, with `[[outputs]]` asking 1920x1080 (mode 1) at scale 2.
+    fn parked_at_scale_2() -> (crate::harness::Harness, Output) {
+        let (mut h, out) = one_head();
+        h.state.config.outputs.push(crate::config::OutputConfig {
+            name: "DP-9".into(),
+            scale: 2.0,
+            mode: Some(OutputMode::parse("1920x1080@60").unwrap()),
+            adaptive_sync: None,
+            transform: Default::default(),
+            position: None,
+            primary: false,
+            icc_profile: None,
+        });
+        h.state.leave_layout(&out);
+        (h, out)
+    }
+
+    #[test]
+    fn a_configured_mode_the_display_refuses_falls_back_to_the_preferred_mode_at_once() {
+        let (mut h, out) = parked_at_scale_2();
+        h.state.test_enable = vec![(1, Enable::Refused)];
+        h.state.set_in_layout(&out, true);
+        assert!(h.state.scene.outputs().contains(&out), "driven");
+        assert_eq!(
+            out.current_scale().fractional_scale(),
+            1.0,
+            "in the preferred mode at scale 1"
+        );
+    }
+
+    #[test]
+    fn a_configured_mode_queued_for_a_busy_display_takes_no_fallback() {
+        let (mut h, out) = parked_at_scale_2();
+        h.state.test_enable = vec![(1, Enable::Queued)];
+        h.state.set_in_layout(&out, true);
+        assert!(
+            !h.state.scene.outputs().contains(&out),
+            "not in the layout yet"
+        );
+        assert_eq!(
+            out.current_scale().fractional_scale(),
+            2.0,
+            "keeps the configured scale 2"
         );
     }
 

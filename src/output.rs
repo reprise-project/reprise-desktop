@@ -22,6 +22,7 @@ use smithay::{
 };
 
 use crate::{
+    backend::Enable,
     compositor::{DeskScene, State},
     config::{OutputMode, VrrPolicy},
     console::Side,
@@ -397,13 +398,16 @@ impl State {
         }
         let at = self.back_place(output);
         set_placement(output, at.map(Point::from));
-        if !self.enable_configured(output) {
-            if crate::backend::enable_queued(self, output) {
+        match self.enable_configured(output) {
+            Enable::Driven => {}
+            Enable::Queued => {
                 log::info!("output {name}: joins the layout once its display is free");
-            } else {
-                log::error!("output {name}: no output state accepted, leaving it out");
+                return;
             }
-            return;
+            Enable::Refused => {
+                log::error!("output {name}: no output state accepted, leaving it out");
+                return;
+            }
         }
         log::info!("output {name}: in the layout");
         self.output_added(output);
@@ -438,14 +442,14 @@ impl State {
 
     /// Drive the parked `output` with the saved layout's or else the config's mode, scale and
     /// transform, and the config's adaptive sync; falls back to the preferred mode at scale 1
-    /// untransformed when refused. Returns whether either went through.
-    fn enable_configured(&mut self, output: &Output) -> bool {
+    /// untransformed when refused. A queued enable takes no fallback: `Step::Reenable` comes back.
+    fn enable_configured(&mut self, output: &Output) -> Enable {
         let name = output.name();
         let Some(head) = crate::backend::heads(self)
             .into_iter()
             .find(|h| &h.output == output)
         else {
-            return false;
+            return Enable::Refused;
         };
         let saved = self.saved_layout_of(output).cloned();
         let want = match &saved {
@@ -453,7 +457,7 @@ impl State {
             None => self.config.mode_for_output_name(&name),
         };
         let Some(index) = pick_mode(&head.modes, want.as_ref()) else {
-            return false;
+            return Enable::Refused;
         };
         let missing = want.is_some_and(|w| !want_matches(&head.modes[index], &w));
         if let Some(want) = want.filter(|_| missing) {
@@ -480,15 +484,13 @@ impl State {
             Some(Scale::Fractional(f64::from(scale))),
             None,
         );
-        if !crate::backend::enable(self, output, index) {
-            if crate::backend::enable_queued(self, output) {
-                return false;
-            }
+        let mut enabled = crate::backend::enable(self, output, index);
+        if enabled == Enable::Refused {
             log::warn!(
                 "output {name}: the configured output state was refused, trying the preferred mode"
             );
             let Some(preferred) = pick_mode(&head.modes, None) else {
-                return false;
+                return Enable::Refused;
             };
             output.change_current_state(
                 None,
@@ -496,18 +498,24 @@ impl State {
                 Some(Scale::Fractional(1.0)),
                 None,
             );
-            if !crate::backend::enable(self, output, preferred) {
-                return false;
-            }
+            enabled = crate::backend::enable(self, output, preferred);
         }
-        self.vrr_policy.remove(&name);
-        self.sync_vrr();
-        true
+        if enabled == Enable::Driven {
+            self.vrr_policy.remove(&name);
+            self.sync_vrr();
+        }
+        enabled
     }
 
     /// Run one head of an output-management configuration. Returns whether
     /// it took; the caller lays out once at the end.
     pub fn apply_head(&mut self, output: &Output, req: &HeadRequest) -> bool {
+        self.try_head(output, req) == Enable::Driven
+    }
+
+    /// [`State::apply_head`], telling a refused head from one whose enable waits for its
+    /// display; `Enable::Driven` when the head took.
+    pub(crate) fn try_head(&mut self, output: &Output, req: &HeadRequest) -> Enable {
         let name = output.name();
         let driven = self.scene.outputs().contains(output);
         if let Some(p) = req.adaptive_sync {
@@ -518,7 +526,7 @@ impl State {
                 log::info!("output {name}: leaving the layout");
                 self.leave_layout(output);
             }
-            return true;
+            return Enable::Driven;
         }
         let scale = Scale::Fractional(f64::from(quarter_scale(req.scale as f32)));
         self.set_transform_scale(output, asked_transform(output, req.transform), scale);
@@ -527,11 +535,11 @@ impl State {
         if driven {
             if let Some(i) = req.mode {
                 if !crate::backend::set_mode(self, output, i) {
-                    return false;
+                    return Enable::Refused;
                 }
                 self.mode_set(&name);
             }
-            return match req.adaptive_sync {
+            let took = match req.adaptive_sync {
                 Some(VrrPolicy::On) => crate::backend::set_vrr(self, output, true),
                 Some(_) => {
                     self.sync_vrr();
@@ -539,8 +547,13 @@ impl State {
                 }
                 None => true,
             };
+            return if took {
+                Enable::Driven
+            } else {
+                Enable::Refused
+            };
         }
-        let ok = match req.mode {
+        let enabled = match req.mode {
             Some(i) => crate::backend::enable(self, output, i),
             None => {
                 let heads = crate::backend::heads(self);
@@ -552,17 +565,17 @@ impl State {
                     .iter()
                     .find(|h| &h.output == output)
                     .and_then(|h| pick_mode(&h.modes, want.as_ref()))
-                    .is_some_and(|i| crate::backend::enable(self, output, i))
+                    .map_or(Enable::Refused, |i| crate::backend::enable(self, output, i))
             }
         };
-        if !ok {
-            return false;
+        if enabled != Enable::Driven {
+            return enabled;
         }
         self.mode_set(&name);
         log::info!("output {name}: back in the layout");
         self.output_added(output);
         self.sync_vrr();
-        true
+        Enable::Driven
     }
 
     fn set_transform_scale(&mut self, output: &Output, t: Transform, scale: Scale) {

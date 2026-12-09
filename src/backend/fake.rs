@@ -1,10 +1,10 @@
 //! Connectors for tests: an output in `State::test_heads` is a head that `disable` parks and
-//! `enable` drives again, with the modes the harness gave it. `State::test_modes` says what a
-//! mode change does.
+//! `enable` drives again (or queues or refuses, as `State::test_enable` says for a mode), with the
+//! modes the harness gave it. `State::test_modes` says what a mode change does.
 
 use smithay::output::Output;
 
-use super::{HeadState, VrrSet};
+use super::{Enable, HeadState, VrrSet};
 use crate::{compositor::State, output::ModeInfo};
 
 pub(super) fn heads(state: &State) -> Vec<HeadState> {
@@ -35,14 +35,17 @@ pub(super) fn heads(state: &State) -> Vec<HeadState> {
     heads
 }
 
-pub(super) fn enable(state: &mut State, output: &Output) -> bool {
+pub(super) fn enable(state: &mut State, output: &Output, index: usize) -> Enable {
     if !state.test_heads.contains(output) {
-        return false;
+        return Enable::Refused;
+    }
+    if let Some(&(_, answer)) = state.test_enable.iter().find(|(i, _)| *i == index) {
+        return answer;
     }
     if !state.scene.outputs().contains(output) {
         state.scene.add_output(output);
     }
-    true
+    Enable::Driven
 }
 
 pub(super) fn disable(state: &mut State, output: &Output) -> bool {
