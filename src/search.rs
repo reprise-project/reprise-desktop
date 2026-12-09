@@ -35,9 +35,10 @@ fn next_generation() -> u64 {
     GENERATIONS.fetch_add(1, Ordering::Relaxed) + 1
 }
 
-/// The shown entries `query` finds, best first, at most `max`: by their names fuzzily, then by a
-/// keyword or their desktop file id ([`with_terms`]). Entries sharing a name all show, told apart
-/// by [`told_apart`]; a NoDisplay entry opens files but is not offered to launch.
+/// The shown entries `query` finds, best first, at most `max`: those it word-starts a name of,
+/// then those it finds by a keyword or their desktop file id ([`with_terms`]), then the rest whose
+/// names hold its letters in order. Entries sharing a name all show, told apart by
+/// [`told_apart`]; a NoDisplay entry opens files but is not offered to launch.
 pub fn rank_apps(
     query: &str,
     apps: &[AppEntry],
@@ -45,14 +46,25 @@ pub fn rank_apps(
     max: usize,
 ) -> Vec<usize> {
     let by_names = reprisekit::fuzzy::rank_any(query, apps.iter().map(AppEntry::search_names));
-    with_terms(by_names.into_iter(), query, apps, files, max)
+    let (by_starts, loose): (Vec<usize>, Vec<usize>) = (by_names.into_iter())
+        .partition(|&i| apps[i].search_names().any(|n| word_starts(query, n)));
+    with_terms(
+        by_starts.into_iter(),
+        loose.into_iter(),
+        query,
+        apps,
+        files,
+        max,
+    )
 }
 
-/// The shown entries of `by_names` and then those `query` word-starts a keyword or the desktop
-/// file id of ([`terms`]), each once, at most `max`. Of entries sharing a name, the one the menus
-/// list ([`reprisefs::apps::one_per_name`]) leads, so Enter starts the menus' program.
+/// The shown entries of `by_names`, then those `query` word-starts a keyword or the desktop file
+/// id of ([`terms`]), then those of `after`, each once, at most `max`. Of entries sharing a name,
+/// the one the menus list ([`reprisefs::apps::one_per_name`]) leads, so Enter starts the menus'
+/// program.
 pub(crate) fn with_terms(
     by_names: impl Iterator<Item = usize>,
+    after: impl Iterator<Item = usize>,
     query: &str,
     apps: &[AppEntry],
     files: &HashMap<DesktopId, EntryFile>,
@@ -64,7 +76,7 @@ pub(crate) fn with_terms(
         .into_iter()
         .filter(|&i| terms(i).any(|n| word_starts(query, n)));
     let mut seen = vec![false; apps.len()];
-    let found = (by_names.chain(by_terms))
+    let found = (by_names.chain(by_terms).chain(after))
         .filter(|&i| apps[i].shown && !std::mem::replace(&mut seen[i], true))
         .collect();
     // Reordered before the cap, so a pair across it keeps the menus' one.
@@ -1069,11 +1081,12 @@ mod tests {
     }
 
     #[test]
-    fn rank_apps_finds_a_keyword_or_the_desktop_file_id_after_the_fuzzy_names() {
+    fn rank_apps_finds_a_keyword_or_the_desktop_file_id_after_word_start_names_before_loose_ones() {
         let apps = [
             installed("org.gnome.Calculator.desktop", "Calculator"),
             installed("reprise-calc.desktop", "Calculator"),
             app("Grammar Helper", true),
+            app("Mahjongg", true),
         ];
         let file = |keywords: &[&str]| EntryFile {
             path: "/x.desktop".into(),
@@ -1088,7 +1101,11 @@ mod tests {
         assert_eq!(rank_apps("arith", &apps, &files, 8), [0]);
         assert_eq!(rank_apps("gnome", &apps, &files, 8), [0]);
         assert_eq!(rank_apps("gma", &apps, &files, 8), [2], "fuzzy names only");
-        assert_eq!(rank_apps("ma", &apps, &files, 8), [2, 0], "names first");
+        assert_eq!(
+            rank_apps("ma", &apps, &files, 8),
+            [3, 0, 2],
+            "a name it starts a word of, a keyword, then a name holding its letters"
+        );
     }
 
     #[test]
