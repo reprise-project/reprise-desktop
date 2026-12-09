@@ -23,6 +23,72 @@ thread_local! {
     /// The children listed at each `SIGCHLD` [`started`] raised on this thread.
     static LISTED_AT_RAISE: std::cell::RefCell<Vec<Vec<libc::pid_t>>> =
         const { std::cell::RefCell::new(Vec::new()) };
+    /// This thread's user manager commands, held by [`held_in_test`] in place of running them.
+    static USER_MANAGER: std::cell::RefCell<Vec<Vec<String>>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The user manager commands this thread would have run since the last call. A worker thread's
+/// (`begin_session`'s, takeback's) land in that thread's own list.
+#[cfg(test)]
+pub fn user_manager_calls() -> Vec<Vec<String>> {
+    USER_MANAGER.take()
+}
+
+/// Every command [`refuse_user_manager`] refused in this process, on any thread.
+#[cfg(test)]
+static REFUSED_USER_MANAGER: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+#[cfg(test)]
+pub fn refused_user_manager() -> Vec<String> {
+    lock(&REFUSED_USER_MANAGER).clone()
+}
+
+/// In a test build, holds `argv` for [`user_manager_calls`] and returns true, so no test reaches
+/// the machine's systemd user manager or bus activation environment.
+#[cfg(test)]
+fn held_in_test(argv: &[String]) -> bool {
+    USER_MANAGER.with_borrow_mut(|c| c.push(argv.to_vec()));
+    true
+}
+
+#[cfg(not(test))]
+fn held_in_test(_: &[String]) -> bool {
+    false
+}
+
+/// Programs that act on the systemd managers, logind or the bus activation environment.
+#[cfg(test)]
+const USER_MANAGER_PROGRAMS: [&str; 4] = [
+    "systemctl",
+    "systemd-run",
+    "loginctl",
+    "dbus-update-activation-environment",
+];
+
+/// Whether `c`'s program, an argument or a word of one names one of [`USER_MANAGER_PROGRAMS`],
+/// so no wrapper (`env`, `setsid`, `sh -c`, `xterm -e`) gets one past.
+#[cfg(test)]
+fn reaches_user_manager(c: &std::process::Command) -> bool {
+    let named =
+        |w: &str| (w.rsplit('/').next()).is_some_and(|n| USER_MANAGER_PROGRAMS.contains(&n));
+    (std::iter::once(c.get_program()).chain(c.get_args())).any(|a| {
+        (a.to_string_lossy())
+            .split(|ch: char| ch.is_whitespace() || ";&|()<>{}'\"`$=".contains(ch))
+            .any(named)
+    })
+}
+
+/// The guard under every spawn: a test build lists, then panics on, a user manager command that
+/// [`held_in_test`] did not hold. The list fails the next dropped harness when the panic was a
+/// worker thread's.
+#[cfg(test)]
+pub(crate) fn refuse_user_manager(c: &std::process::Command) {
+    if reaches_user_manager(c) {
+        let what = format!("{c:?}");
+        lock(&REFUSED_USER_MANAGER).push(what.clone());
+        panic!("a test would run {what} against the machine's user manager");
+    }
 }
 
 /// From here on, this thread's starts are only recorded; [`recorded`] lists them.
@@ -421,6 +487,9 @@ fn publish(env: &SessionEnv, argv: Vec<String>, taken_over: impl FnOnce() -> boo
         log::info!("a login manager's Reprise session runs; its user manager variables stay");
         return;
     }
+    if held_in_test(&argv) {
+        return;
+    }
     let mut c = std::process::Command::new(&argv[0]);
     c.args(&argv[1..]);
     // Not waited on: the tool round-trips the bus, and colour changes call this from the event
@@ -521,6 +590,9 @@ pub(crate) fn unset_unpublished(env: &SessionEnv) -> Option<Vec<String>> {
 
 /// Run `argv` and wait for it; a failure is logged.
 pub(crate) fn run_to_end(argv: &[String]) {
+    if held_in_test(argv) {
+        return;
+    }
     let mut c = std::process::Command::new(&argv[0]);
     c.args(&argv[1..]);
     detach(&mut c);
@@ -541,10 +613,18 @@ const PORTAL_GTK_UNIT: &str = "xdg-desktop-portal-gtk.service";
 /// says `theme`, on a nested run or beside another Reprise session.
 pub fn theme_portal_gtk(env: &SessionEnv, theme: &str) {
     if portal_gtk_drop_in(env, theme) {
-        let mut c = std::process::Command::new("sh");
-        c.arg("-c").arg(format!(
-            "systemctl --user daemon-reload && systemctl --user --no-block try-restart {PORTAL_GTK_UNIT}"
-        ));
+        let argv = vec![
+            "sh".to_string(),
+            "-c".into(),
+            format!(
+                "systemctl --user daemon-reload && systemctl --user --no-block try-restart {PORTAL_GTK_UNIT}"
+            ),
+        ];
+        if held_in_test(&argv) {
+            return;
+        }
+        let mut c = std::process::Command::new(&argv[0]);
+        c.args(&argv[1..]);
         if let Err(e) = start(c, "restart xdg-desktop-portal-gtk", None, None) {
             log::warn!("{PORTAL_GTK_UNIT}: {e}; the print dialog keeps its theme");
         }
@@ -923,6 +1003,9 @@ fn run_waited(cmds: Vec<Vec<String>>) {
     const WAIT: std::time::Duration = std::time::Duration::from_secs(2);
     let deadline = std::time::Instant::now() + WAIT;
     for argv in cmds {
+        if held_in_test(&argv) {
+            continue;
+        }
         let mut c = std::process::Command::new(&argv[0]);
         c.args(&argv[1..]);
         detach(&mut c);
@@ -1455,6 +1538,8 @@ fn spawn_detached(
     use std::ffi::{CString, OsStr, OsString};
     use std::os::fd::AsRawFd;
     use std::os::unix::ffi::OsStrExt;
+    #[cfg(test)]
+    refuse_user_manager(c);
     let cstr = |s: &OsStr| {
         CString::new(s.as_bytes())
             .map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidInput, "nul in argument"))
@@ -1556,6 +1641,8 @@ fn spawn_detached(
 /// ignored one survives exec, as when started with `&`) and the open-file limit the compositor
 /// started with.
 pub(crate) fn detach(c: &mut std::process::Command) {
+    #[cfg(test)]
+    refuse_user_manager(c);
     c.stdin(std::process::Stdio::null());
     let nofile = crate::fdlimit::original();
     // SAFETY: the closure runs between fork and exec; sigemptyset,
@@ -2214,10 +2301,10 @@ mod tests {
 
     #[test]
     fn a_text_login_stops_publishing_once_a_login_managers_reprise_session_runs() {
+        user_manager_calls();
         let publishes = |e: &SessionEnv, taken_over: bool| {
-            record();
             publish(e, export_argv(e), || taken_over);
-            recorded() == ["dbus-update-activation-environment"]
+            user_manager_calls() == [export_argv(e)]
         };
         let tty = env(None);
         assert!(publishes(&tty, false), "alone, a text login publishes");
@@ -2241,6 +2328,66 @@ mod tests {
             publishes(&nested, true),
             "a nested run publishes to its parent"
         );
+    }
+
+    #[test]
+    fn user_manager_commands_are_told_apart_behind_any_wrapper() {
+        let reaches = |program: &str, args: &[&str]| {
+            let mut c = std::process::Command::new(program);
+            c.args(args);
+            reaches_user_manager(&c)
+        };
+        let guarded: [(&str, &[&str]); 9] = [
+            ("systemctl", &["--user", "unset-environment", "DISPLAY"]),
+            (
+                "/usr/bin/dbus-update-activation-environment",
+                &["--systemd"],
+            ),
+            ("loginctl", &["terminate-session", "7"]),
+            ("sh", &["-c", "true && systemctl --user daemon-reload"]),
+            ("env", &["FOO=1", "systemctl", "--user", "start", "x"]),
+            ("setsid", &["/usr/bin/systemd-run", "--user", "true"]),
+            ("dash", &["-ec", "'systemctl' --user daemon-reload"]),
+            ("sh", &["-lc", "echo `loginctl list-sessions`"]),
+            ("xterm", &["-e", "systemctl"]),
+        ];
+        for (program, args) in guarded {
+            assert!(reaches(program, args), "{program} {args:?} is refused");
+        }
+        assert!(!reaches("sh", &["-c", "read p; echo '= 7'"]));
+        assert!(!reaches("mysystemctl", &["--systemctl-like"]));
+    }
+
+    /// Run in a child: the refusal it lists would fail every harness dropped after it.
+    #[test]
+    fn a_test_build_refuses_to_start_a_user_manager_command_and_lists_it() {
+        if !crate::harness::in_child(
+            "spawn::tests::a_test_build_refuses_to_start_a_user_manager_command_and_lists_it",
+        ) {
+            return;
+        }
+        let mut c = std::process::Command::new("systemctl");
+        c.args(["--user", "show-environment"]);
+        let started = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            start(c, "systemctl", None, None)
+        }));
+        assert!(started.is_err(), "the guard panics");
+        assert_eq!(refused_user_manager().len(), 1, "and lists the command");
+    }
+
+    #[test]
+    fn a_test_build_holds_the_session_end_commands() {
+        user_manager_calls();
+        let e = env(Some(":1"));
+        unpublish_x11(&e);
+        run_to_end(&argv(&["systemctl", "--user", "daemon-reload"]));
+        end_session_env(&e, false);
+        let mut expected = vec![
+            unset_x11_argv(),
+            argv(&["systemctl", "--user", "daemon-reload"]),
+        ];
+        expected.extend(end_commands(&e, false, another_session_runs_reprise()));
+        assert_eq!(user_manager_calls(), expected);
     }
 
     /// The user's other Reprise session keeps the variables, the session target, the portals
