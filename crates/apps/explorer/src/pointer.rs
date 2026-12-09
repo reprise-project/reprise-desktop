@@ -632,11 +632,12 @@ impl Explorer {
                     self.sv.selection.set_only(Some(i));
                     self.refresh_chrome(ctx);
                 }
-                if sl.cells.get(i).is_some() {
-                    self.arm_drag(i, BTN_RIGHT, x, y);
-                }
-                // Without an armed drag nothing waits for the release, so the menu opens now.
-                if self.drag.is_none() {
+                let armed =
+                    sl.cells.get(i).is_some() && self.arm_drag(i, BTN_RIGHT, x, y).is_some();
+                // Without an armed drag nothing waits for the release, so the menu opens now. A
+                // drag left by a press whose release never came goes too.
+                if !armed {
+                    self.drag = None;
                     return self.entry_menu_at(i, (x, y), ctx, false);
                 }
                 return Reply::redraw();
