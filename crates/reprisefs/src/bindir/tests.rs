@@ -213,6 +213,33 @@ fn a_drive_restore_never_follows_a_link_on_the_drive() {
     assert!(t.info.exists());
 }
 
+/// A restore into an open folder names it by the path it was opened as while that path is
+/// still the folder, though the kernel names it otherwise, and by where it is once it moved.
+#[test]
+fn a_restore_into_an_open_folder_names_it_as_opened_until_it_moves() {
+    use std::os::fd::AsFd;
+    let d = drive();
+    let real = d.top.join("Work");
+    fs::create_dir(&real).unwrap();
+    let linked = d.t.path().join("linked");
+    symlink(&real, &linked).unwrap();
+    let at = fs::File::open(&linked).unwrap();
+    let restore = |name: &str| {
+        let files = record(&d, name, &format!("Work/{name}"));
+        let bin = super::BinDir::open(&d.root).unwrap();
+        super::restore_into(&bin, &files, at.as_fd(), &linked, name.as_ref()).unwrap()
+    };
+    assert_eq!(restore("a.txt"), linked.join("a.txt"), "named as opened");
+    let moved = d.top.join("Moved");
+    fs::rename(&real, &moved).unwrap();
+    let moved = fs::canonicalize(&moved).unwrap();
+    assert_eq!(
+        restore("b.txt"),
+        moved.join("b.txt"),
+        "named where it is now"
+    );
+}
+
 #[test]
 fn a_drive_restore_makes_its_folders_and_numbers_a_taken_name() {
     let d = drive();

@@ -8,6 +8,7 @@ use std::ffi::{CStr, OsStr, OsString};
 use std::io;
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd};
 use std::os::unix::ffi::OsStringExt;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Component, Path, PathBuf};
 
 /// The most of a `.trashinfo` read: a record is a path and a date.
@@ -329,17 +330,27 @@ pub(crate) fn restore_into(
     for candidate in crate::names::numbered(name, crate::names::paren) {
         let to = c_name(&candidate)?;
         match rename_free(src, &from, at, &to) {
-            Ok(()) => {
-                let here = std::fs::read_link(format!("/proc/self/fd/{}", at.as_raw_fd()));
-                let here = here.ok().filter(|p| p.is_absolute());
-                return Ok(here.as_deref().unwrap_or(dir).join(candidate));
-            }
+            Ok(()) => return Ok(held_name(at, dir).join(candidate)),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
             Err(e) if e.raw_os_error() == Some(libc::EXDEV) => return Err(other_drive()),
             Err(e) => return Err(e),
         }
     }
     unreachable!("numbered never ends")
+}
+
+/// The folder held as `at`, opened as `dir`: `dir` while that is still the folder, else the
+/// kernel's name for it, as it moved since, when that names the folder.
+fn held_name(at: BorrowedFd, dir: &Path) -> PathBuf {
+    let held = stat_fd(at).ok().map(|s| (s.st_dev, s.st_ino));
+    let id = |p: &Path| std::fs::metadata(p).ok().map(|m| (m.dev(), m.ino()));
+    if held.is_none() || id(dir) == held {
+        return dir.to_path_buf();
+    }
+    let here = std::fs::read_link(format!("/proc/self/fd/{}", at.as_raw_fd()));
+    here.ok()
+        .filter(|p| p.is_absolute() && id(p) == held)
+        .unwrap_or_else(|| dir.to_path_buf())
 }
 
 /// The folder `path` under the drive's `top`, opened from `top` one step at a time through no
