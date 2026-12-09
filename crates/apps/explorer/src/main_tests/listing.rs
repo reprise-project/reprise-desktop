@@ -249,6 +249,29 @@ fn quick_navigation_past_nodes_that_do_not_answer_holds_one_read_of_each() {
     wake_until(&mut ex, &mut ctx, |ex| ex.filling.is_empty());
 }
 
+/// A window heads for the folder clicked while its listing is still read, so a start naming the
+/// folder it leaves opens a window of its own; going back drops the read and heads home again.
+#[test]
+fn a_window_heads_for_a_folder_whose_listing_is_still_read() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let next = Place::Folder(dir.path().join("next"));
+    std::fs::create_dir(dir.path().join("next")).expect("mkdir");
+    let here = Place::Folder(dir.path().to_path_buf());
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(here.clone(), &mut ctx);
+    assert_eq!(ex.heading(), &here);
+    let gate = Arc::new(RwLock::new(()));
+    let closed = gate.write().expect("lock");
+    ex.held_listings = Some(gate.clone());
+    ex.run(Command::GoTo(next.clone()), &mut ctx);
+    assert_eq!(ex.place, here, "the listing has not landed");
+    assert_eq!(ex.heading(), &next);
+    ex.run(Command::GoTo(here.clone()), &mut ctx);
+    assert_eq!(ex.heading(), &here, "going back drops the read");
+    drop(closed);
+    ex.held_listings = None;
+}
+
 /// A Folders node read again after a file operation (a folder made in it) reads on a listing
 /// thread: one that does not answer (a dead mount) leaves the node as it was and fills on a wake.
 #[test]

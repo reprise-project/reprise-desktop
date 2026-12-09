@@ -1881,6 +1881,11 @@ impl Explorer {
         reply
     }
 
+    /// The place the window is reading to show, else the one it shows.
+    pub(crate) fn heading(&self) -> &Place {
+        self.reading.as_ref().map_or(&self.place, |r| &r.key.0)
+    }
+
     /// Selects `paths` in `place`, the first scrolled into view ([`Explorer::once_listed`]).
     pub(crate) fn select_once_listed(&mut self, place: Place, paths: Vec<PathBuf>, ctx: &mut Ctx) {
         let _ = self.once_listed(place, AfterRead::Select(paths), ctx);
@@ -2292,7 +2297,6 @@ impl Explorer {
         self.place = place.clone();
         if !relisted {
             self.refill_address_rows(ctx);
-            shown::moved(&place);
         }
         self.tabs.set_label(self.title_of(&place));
         self.wear_tab_icons(ctx);
@@ -3843,8 +3847,11 @@ impl App for Lazy {
         let mut reply = opened.and(ex.event(win, ev, ctx));
         if ex.closing || reply.quit {
             shown::gone();
-        } else if let Some(handoff) = shown::asked() {
-            reply.activate = Some((MAIN, handoff));
+        } else {
+            shown::moved(ex.heading());
+            if let Some(handoff) = shown::asked() {
+                reply.activate = Some((MAIN, handoff));
+            }
         }
         ex.hold_logout();
         if start.alone.is_some() && !ex.closing && ex.sheet_closed() {

@@ -581,8 +581,12 @@ impl Application {
                 handoff.token = Some(t);
             }
         }
-        self.answers_for(header)?;
         let settled = {
+            // Held until the request is queued, so a move cannot let the name go in between.
+            let answers = self.answers.as_ref().map(|a| lock(a));
+            if let Some(answers) = &answers {
+                answers.check(header)?;
+            }
             let wake = lock(&self.wake);
             let starting = wake.is_none() && Instant::now() < self.starting_until;
             let settled = self.live.filter(|_| !starting).map(|_| Settled::default());
@@ -616,12 +620,17 @@ impl Application {
     /// Refuses a call to a [`claim_shown`] owner for a name it has let go of, or whose window
     /// went: the call may have been sent before.
     fn answers_for(&self, header: &Header<'_>) -> zbus::fdo::Result<()> {
-        let Some(answers) = &self.answers else {
-            return Ok(());
-        };
-        let answers = lock(answers);
+        match &self.answers {
+            Some(answers) => lock(answers).check(header),
+            None => Ok(()),
+        }
+    }
+}
+
+impl Answering {
+    fn check(&self, header: &Header<'_>) -> zbus::fdo::Result<()> {
         let called = header.path().map(|p| p.as_str());
-        if answers.gone || answers.path.is_none() || answers.path.as_deref() != called {
+        if self.gone || self.path.is_none() || self.path.as_deref() != called {
             return Err(zbus::fdo::Error::Failed(
                 "this window shows something else now".into(),
             ));
@@ -1106,6 +1115,33 @@ mod tests {
         requests.gone();
         assert!(activate(&b).is_err(), "a window that went answers nothing");
         assert_eq!(requests.next(), None);
+    }
+
+    /// A start is queued while the copy's name is held, so a move cannot let the name go between
+    /// the check and the queuing.
+    #[test]
+    fn a_shown_owner_queues_a_start_under_the_name_it_checked() {
+        let Some(bus) = crate::testbus::bus() else {
+            return;
+        };
+        let connect = || zbus::block_on(crate::testbus::connect(&bus.1));
+        let (server, caller) = (connect(), connect());
+        let answers = Answers::default();
+        let (app, requests) = owner(None, Some(answers.clone()));
+        let (held, heard) = channel();
+        let peek = answers.clone();
+        requests.wake_with(move || {
+            let _ = held.send(peek.try_lock().is_err());
+        });
+        let a = path("org.example.Shown.Held");
+        zbus::block_on(crate::testbus::serve(&server, a.as_str(), app));
+        lock(&answers).path = Some(a.clone());
+        let to = server.unique_name().unwrap().to_string();
+        let data = Handoff::default().platform_data();
+        zbus::block_on(call(&caller, (&to, a.as_str(), "Activate"), &(&data,))).unwrap();
+        assert_eq!(requests.next(), Some(Request::default()));
+        let held: Vec<bool> = heard.try_iter().collect();
+        assert_eq!(held, [true], "queued while the name was held");
     }
 
     #[test]
