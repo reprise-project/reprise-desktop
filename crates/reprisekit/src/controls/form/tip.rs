@@ -1,8 +1,8 @@
-//! The tip an ellipsized label, or a list box row cut short, shows of its whole text, and the tip
-//! a list box row has of its own.
+//! The tip an ellipsized label, a list box row or a drop-down list's picked value cut short shows
+//! of its whole text, and the tip a list box row has of its own.
 
 use super::item::Item;
-use super::{Control, Form};
+use super::{Control, Event, Form};
 use crate::controls::listbox;
 use crate::raster::Rect;
 
@@ -77,7 +77,7 @@ impl Form {
         was
     }
 
-    /// A drop-down list opened under its own tip hides the tip.
+    /// While a list or colour popup is open no tip shows.
     fn tip_shown(&self) -> bool {
         !self.popup_open()
             && self.tip.item.is_some_and(|on| {
@@ -99,11 +99,32 @@ impl Form {
         }
     }
 
+    /// `event`'s result; a list or colour popup it opened holds the tip ([`Form::hold_tip`]), so
+    /// a popup closed again before the next blink still leaves the tip a blink to wait.
+    pub(super) fn holding_tip(&mut self, event: impl FnOnce(&mut Form) -> Event) -> Event {
+        let was = self.popup_open();
+        let e = event(self);
+        if !was && self.popup_open() {
+            self.hold_tip();
+        }
+        e
+    }
+
+    /// A tip still to come or up goes back to the start of its rest.
+    fn hold_tip(&mut self) {
+        if self.tip.ticks <= TIP_TICKS {
+            self.tip.ticks = 0;
+        }
+    }
+
     /// One caret blink went by: an ellipsized label the pointer rests on shows its whole text
-    /// in a tip from the next blink on, for [`TIP_TICKS`] blinks. Whether the tip came or went.
+    /// in a tip from the next blink on, for [`TIP_TICKS`] blinks. An open popup holds a tip still
+    /// to come or up at the start of its rest. Whether the tip came or went.
     pub fn tip_tick(&mut self) -> bool {
         let before = self.tip_shown();
-        if self.tip.item.is_some() {
+        if self.popup_open() {
+            self.hold_tip();
+        } else if self.tip.item.is_some() {
             self.tip.ticks = self.tip.ticks.saturating_add(1);
         }
         before != self.tip_shown()

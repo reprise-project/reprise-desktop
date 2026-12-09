@@ -580,6 +580,10 @@ impl Form {
     /// A left press on `hit`. With a combo's list or a colour popup open, a press off that
     /// control only closes it: the control under the press is left alone.
     pub fn click(&mut self, hit: Option<Hit>) -> Event {
+        self.holding_tip(|f| f.click_now(hit))
+    }
+
+    fn click_now(&mut self, hit: Option<Hit>) -> Event {
         if self.off_popup(hit) {
             self.pointer.press(None, false);
             self.close_popups();

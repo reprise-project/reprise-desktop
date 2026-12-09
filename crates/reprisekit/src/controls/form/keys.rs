@@ -224,6 +224,10 @@ impl Form {
     }
 
     pub fn key(&mut self, key: Key) -> Event {
+        self.holding_tip(|f| f.key_now(key))
+    }
+
+    fn key_now(&mut self, key: Key) -> Event {
         if key == Key::Edit(EditKey::Paste) {
             self.ask_paste();
         }

@@ -649,20 +649,28 @@ const HINT_ROW: i32 = 18;
 
 /// The model combo's rows: Default standing for an empty `[keyboard] model`, then `models` by
 /// description (the code when it has none) ignoring case, each standing for its code. A
-/// description two models share names the code too.
+/// description two models share, in any case, names the code too.
 fn model_rows(models: &[Model]) -> Vec<ListItem> {
     let shown = |m: &Model| match m.description.is_empty() {
         true => m.name.clone(),
         false => m.description.clone(),
     };
-    let mut models: Vec<(String, &Model)> = models.iter().map(|m| (shown(m), m)).collect();
-    models.sort_by_cached_key(|(text, m)| (text.to_lowercase(), m.name.clone()));
-    let shared = |text: &str| models.iter().filter(|(t, _)| t == text).count() > 1;
+    let mut models: Vec<(String, String, &Model)> = (models.iter())
+        .map(|m| {
+            let text = shown(m);
+            (text.to_lowercase(), text, m)
+        })
+        .collect();
+    models.sort_by(|(a, _, m), (b, _, n)| (a, &m.name).cmp(&(b, &n.name)));
+    let shared = |i: usize| {
+        let key = &models[i].0;
+        (i > 0 && models[i - 1].0 == *key) || models.get(i + 1).is_some_and(|n| n.0 == *key)
+    };
     let row = |text: String, value: &str| ListItem {
         value: Some(value.to_string()),
         ..ListItem::new(text)
     };
-    let rows = models.iter().map(|(text, m)| match shared(text) {
+    let rows = (models.iter().enumerate()).map(|(i, (_, text, m))| match shared(i) {
         true => row(
             tr!(
                 "pages-input-model-with-code",

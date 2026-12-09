@@ -1007,6 +1007,8 @@ fn the_model_rows_sort_ignoring_case_and_shared_descriptions_name_their_code() {
         model("emachines", "eMachines m6800 laptop"),
         model("logii350", "Logitech Internet 350"),
         model("bare", ""),
+        model("kb1", "Kiosk keyboard"),
+        model("kb2", "kiosk Keyboard"),
     ];
     let form = crate::pages::keyboard(Area::MIN, &models);
     let Control::Combo(c) = &form.item(KB_MODEL).unwrap().control else {
@@ -1022,6 +1024,8 @@ fn the_model_rows_sort_ignoring_case_and_shared_descriptions_name_their_code() {
             ("bare", Some("bare")),
             ("eMachines m6800 laptop", Some("emachines")),
             ("Generic 105-key PC", Some("pc105")),
+            ("Kiosk keyboard (kb1)", Some("kb1")),
+            ("kiosk Keyboard (kb2)", Some("kb2")),
             ("Logitech Internet 350 (logii350)", Some("logii350")),
             ("Logitech Internet 350 (logimel)", Some("logimel")),
         ]
