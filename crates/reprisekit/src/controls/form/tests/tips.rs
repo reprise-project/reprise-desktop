@@ -427,7 +427,8 @@ fn a_tip_that_is_up_stays_on_its_label_when_the_label_moves_in_tab_order() {
 }
 
 #[test]
-fn a_drop_down_whose_pick_is_cut_tips_its_whole_text_until_its_list_opens() {
+fn a_drop_down_whose_pick_is_cut_tips_its_whole_text_until_its_list_opens_and_a_blink_after_it_closes()
+ {
     let text = tr();
     let theme = Theme::default();
     let mut form = Form::new(vec![
@@ -454,4 +455,51 @@ fn a_drop_down_whose_pick_is_cut_tips_its_whole_text_until_its_list_opens() {
         c.open = Some(1);
     }
     assert_eq!(tip(&form), None, "the open list hides the tip");
+    for _ in 0..3 {
+        form.tip_tick();
+    }
+    if let Some(Control::Combo(c)) = form.item_mut("long").map(|i| &mut i.control) {
+        c.open = None;
+    }
+    assert_eq!(tip(&form), None, "a closed list waits a blink again");
+    form.tip_tick();
+    assert_eq!(tip(&form).as_deref(), Some(LONG));
+}
+
+#[test]
+fn a_drop_down_list_opened_and_closed_between_two_blinks_still_waits_a_blink_to_tip() {
+    let text = tr();
+    let theme = Theme::default();
+    let mut form = Form::new(vec![Item::combo(
+        "long",
+        10,
+        40,
+        120,
+        &["Generic PC", LONG],
+        4,
+    )]);
+    if let Some(Control::Combo(c)) = form.item_mut("long").map(|i| &mut i.control) {
+        c.selected = 1;
+    }
+    form.focus_id("long");
+    let tip = |form: &Form| {
+        let mut c = Canvas::new(200, 100);
+        draw(&mut c, &text, &theme.paint(), form, false, PX);
+        c.take_tip().map(|t| t.text)
+    };
+    tip(&form);
+    form.motion(40, 45, None);
+    form.tip_tick();
+    assert_eq!(tip(&form).as_deref(), Some(LONG));
+    form.key(Key::Drop);
+    assert!(form.popup_open());
+    form.key(Key::Escape);
+    assert!(!form.popup_open());
+    assert_eq!(
+        tip(&form),
+        None,
+        "the list closed without a blink waits one again"
+    );
+    form.tip_tick();
+    assert_eq!(tip(&form).as_deref(), Some(LONG));
 }

@@ -54,7 +54,7 @@ struct DateTimeApp {
     applying: Option<Applying>,
     /// timedated's zone each time it changes.
     zones_moved: Option<Receiver<String>>,
-    /// The zones' offsets from UTC, worked out on a worker thread; taken once the sheet is up.
+    /// The zone combo's offsets from UTC, worked out on a worker thread from when the sheet is built.
     offsets: Option<Receiver<HashMap<String, i32>>>,
     waker: Option<repriseapp::Waker>,
     error: NoticeBox,
@@ -120,16 +120,14 @@ fn utc_offset(secs: i32) -> String {
     format!("{sign}{:02}:{:02}", min / 60, min % 60)
 }
 
-/// The offsets of `zones` and `current` at noon today ([`sheet::zone_offsets`]), worked out
-/// on a worker thread, which wakes the program when they are there.
+/// The offsets of `zones` at `at` ([`sheet::zone_offsets`]), worked out on a worker thread,
+/// which wakes the program when they are there.
 fn work_out_offsets(
     zones: &[String],
-    current: &str,
+    at: jiff::Timestamp,
     waker: repriseapp::Waker,
 ) -> Receiver<HashMap<String, i32>> {
-    let mut zones = zones.to_vec();
-    zones.push(current.to_string());
-    let at = sheet::noon(now());
+    let zones = zones.to_vec();
     let (tx, rx) = channel();
     std::thread::spawn(move || {
         let _ = tx.send(sheet::zone_offsets(&zones, at));
@@ -152,23 +150,28 @@ fn start_ticker(waker: repriseapp::Waker) {
 
 impl DateTimeApp {
     fn ensure(&mut self) -> &mut Sheet {
-        let (system, zones) = (&self.system, &self.zones);
-        self.sheet.get_or_insert_with(|| {
+        if self.sheet.is_none() {
             let today = reprisefs::locale::localtime(now_secs());
             let regional = regional_format(
                 &reprisefs::locale::time_locale(),
                 &reprisefs::locale::short_date(&today),
             );
-            Sheet::new(
-                system,
-                zones,
+            let s = Sheet::new(
+                &self.system,
+                &self.zones,
                 now(),
                 reprisefs::locale::first_weekday(),
                 reprisefs::locale::date_names(),
                 reprisefs::locale::is_12h(),
                 &regional,
-            )
-        })
+            );
+            if let Some(waker) = &self.waker {
+                let (zones, at) = s.offsets_wanted();
+                self.offsets = Some(work_out_offsets(zones, at, waker.clone()));
+            }
+            self.sheet = Some(s);
+        }
+        self.sheet.as_mut().expect("the sheet is built")
     }
 
     /// Starts `change`, or while an Apply is under way, has an OK or Cancel wait for it.
@@ -312,11 +315,6 @@ impl App for DateTimeApp {
             }
         }
         start_ticker(waker.clone());
-        self.offsets = Some(work_out_offsets(
-            &self.zones,
-            &self.system.zone,
-            waker.clone(),
-        ));
         let (tx, rx) = channel();
         timedate::follow_zone(tx, waker.clone());
         self.zones_moved = Some(rx);

@@ -1057,7 +1057,11 @@ pub fn draw(
 /// Whether [`draw`] cut a drop-down list's picked value to an ellipsis; `px` and `s` are what
 /// `draw` got. An editable field scrolls instead.
 pub fn value_cut(combo: &Combo, lay: &Layout, text: &TextRenderer, s: i32, px: u32) -> bool {
-    combo.edit.is_none() && text.ink_width(combo.text(), false, px) > lay.text.scaled(s).width
+    combo.edit.is_none() && !fits(text, combo.text(), lay.text.scaled(s).width, px)
+}
+
+fn fits(text: &TextRenderer, s: &str, width: i32, px: u32) -> bool {
+    text.ink_width(s, false, px) <= width
 }
 
 /// `s` whole while its ink fits `width`, else cut to an ellipsis keeping its last `keep` bytes.
@@ -1068,7 +1072,7 @@ fn fitted<'t>(
     width: i32,
     px: u32,
 ) -> std::borrow::Cow<'t, str> {
-    if text.ink_width(s, false, px) <= width {
+    if fits(text, s, width, px) {
         s.into()
     } else {
         text.ellipsize_keeping(s, keep, width, false, px)

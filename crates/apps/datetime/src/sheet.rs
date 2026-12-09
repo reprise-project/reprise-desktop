@@ -133,7 +133,7 @@ pub struct Sheet {
     /// opened.
     offsets_at: jiff::Timestamp,
     /// Each zone's offset from UTC in seconds at `offsets_at`, once [`Sheet::offsets_landed`]
-    /// brought them; a zone without one shows its name alone.
+    /// brought them or [`Sheet::zone_moved`] added the zone; a zone without one shows its name alone.
     offsets: HashMap<String, i32>,
     /// The user changed the date or the time since the last Apply.
     edited: bool,
@@ -331,6 +331,12 @@ impl Sheet {
         }
         self.write_zone();
         self.sheet.set_apply_enabled(self.dirty());
+    }
+
+    /// The zones the combo lists and when their offsets are taken: what the host's worker
+    /// looks up for [`Sheet::offsets_landed`].
+    pub fn offsets_wanted(&self) -> (&[String], jiff::Timestamp) {
+        (&self.zones, self.offsets_at)
     }
 
     /// The zones' offsets from UTC ([`zone_offsets`]), worked out off the UI thread, landed:
@@ -1291,6 +1297,47 @@ mod tests {
             (picked, Some(1)),
             "the pick and the open list stay"
         );
+    }
+
+    #[test]
+    fn a_zone_timedated_adds_gets_its_offset_and_keeps_it_when_the_rest_land() {
+        let row =
+            |s: &Sheet, zone: &str| match &s.sheet.pages[TAB_ZONE].item("zone").unwrap().control {
+                Control::Combo(c) => {
+                    let i = s.zones.iter().position(|z| z == zone).expect("listed");
+                    c.items[i].text.clone()
+                }
+                _ => panic!("the zone combo"),
+            };
+        let mut s = sheet();
+        s.zone_moved("Asia/Tokyo");
+        assert_eq!(row(&s, "Asia/Tokyo"), "Asia/Tokyo (UTC+09:00)");
+        let at = s.offsets_wanted().1;
+        s.offsets_landed(zone_offsets(&zones(), at));
+        assert_eq!(
+            row(&s, "Asia/Tokyo"),
+            "Asia/Tokyo (UTC+09:00)",
+            "offsets landing after the move keep the added zone's"
+        );
+    }
+
+    #[test]
+    fn the_offsets_wanted_cover_a_zone_timedated_did_not_list() {
+        let s = Sheet::new(
+            &System {
+                zone: "Etc/GMT+5".into(),
+                ..system()
+            },
+            &zones(),
+            now(),
+            0,
+            DateNames::english(),
+            true,
+            REGIONAL,
+        );
+        let (wanted, at) = s.offsets_wanted();
+        assert!(wanted.iter().any(|z| z == "Etc/GMT+5"), "{wanted:?}");
+        assert_eq!(at, noon(now()));
     }
 
     #[test]
