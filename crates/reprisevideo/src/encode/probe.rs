@@ -1238,32 +1238,44 @@ mod tests {
         assert_eq!(in_formats(&blob, &FORMATS), vec![8, 9]);
     }
 
-    /// `gpu` cuts a part at an odd origin out of a [`pattern`] frame: each luma is the
-    /// pattern's at the same place in the frame.
-    fn cuts_out_a_part(gpu: Gpu) {
+    /// `backend` cuts a part at an odd origin out of a [`pattern`] frame in each modifier it
+    /// offers a stream: each luma is the pattern's at the same place in the frame.
+    fn cuts_out_a_part(backend: Backend) {
+        let gpu = backend.gpu().expect("a GPU backend");
         if lacks(Need::Device(gpu)) {
             return;
         }
         let node = Path::new(RENDER_NODE);
         let devices = Devices::open(gpu, node).expect("the GPU's device");
-        let gbm = gbm_device(node).unwrap();
-        let frame = test_buffer(&gbm, &mut Painter::new(node), XRGB8888, &[]).unwrap();
         let (origin, size) = ((37, 51), (128, 96));
-        let mut converter =
-            Converter::cropped(Some(&devices), XRGB8888, origin, size, TEST_RATE).unwrap();
-        assert!(converter.on_gpu());
-        let cut = hwmap::download(&converter.convert(&frame).unwrap()).unwrap();
-        assert_eq!((cut.width(), cut.height()), size);
-        for y in (4..size.1).step_by(8) {
-            for x in (4..size.0).step_by(8) {
-                let got = luma_at(&cut, x, y).unwrap();
-                let want = pattern_luma(x + origin.0, y + origin.1);
-                assert!(
-                    (got - want).abs() <= 3.0,
-                    "luma {got} at ({x}, {y}), {want} in the frame"
-                );
+        let mut cut_from = 0;
+        for modifier in modifiers(backend, node) {
+            // NVIDIA's driver makes no LINEAR test frame, though LINEAR is always offered.
+            let frame = match test_frame(node, XRGB8888, &[modifier]) {
+                Ok(frame) => frame,
+                Err(e) => {
+                    eprintln!("no test frame in modifier {modifier:#x}: {e}");
+                    continue;
+                }
+            };
+            let mut converter =
+                Converter::cropped(Some(&devices), XRGB8888, origin, size, TEST_RATE).unwrap();
+            assert!(converter.on_gpu());
+            let cut = hwmap::download(&converter.convert(&frame).unwrap()).unwrap();
+            assert_eq!((cut.width(), cut.height()), size);
+            for y in (4..size.1).step_by(8) {
+                for x in (4..size.0).step_by(8) {
+                    let got = luma_at(&cut, x, y).unwrap();
+                    let want = pattern_luma(x + origin.0, y + origin.1);
+                    assert!(
+                        (got - want).abs() <= 3.0,
+                        "modifier {modifier:#x}: luma {got} at ({x}, {y}), {want} in the frame"
+                    );
+                }
             }
+            cut_from += 1;
         }
+        assert!(cut_from > 0, "a part is cut from at least one modifier");
     }
 
     /// A dma-buf red on its left half and blue on its right converts to NV12 whose chroma
@@ -1317,19 +1329,19 @@ mod tests {
     #[test]
     #[ignore = "needs VA-API on /dev/dri/renderD128; run with --ignored where it has one"]
     fn vaapi_cuts_a_part_out_of_the_frame() {
-        cuts_out_a_part(Gpu::Vaapi);
+        cuts_out_a_part(Backend::Vaapi { low_power: false });
     }
 
     #[test]
     #[ignore = "needs an NVIDIA GPU with NVENC"]
     fn cuda_cuts_a_part_out_of_the_frame() {
-        cuts_out_a_part(Gpu::Cuda);
+        cuts_out_a_part(Backend::Nvenc);
     }
 
     #[test]
     #[ignore = "needs Vulkan with libplacebo on /dev/dri/renderD128"]
     fn vulkan_cuts_a_part_out_of_the_frame() {
-        cuts_out_a_part(Gpu::Vulkan);
+        cuts_out_a_part(Backend::Vulkan);
     }
 
     #[test]
