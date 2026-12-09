@@ -40,8 +40,10 @@ pub use desktop::{
     FORGET_FRAMES, search, show_contents, show_events, show_snap_preview, switcher, taskbar,
     virtual_desktops, window_behavior,
 };
+#[cfg(test)]
+pub use input::click_test_standin;
 pub use input::{
-    CLICK_TEST, ClickTest, POINTER_SIZE_NOTE, cursor, fit_preview, keyboard, mouse,
+    CLICK_TEST, CLICK_TEST_PX, ClickTest, POINTER_SIZE_NOTE, cursor, fit_preview, keyboard, mouse,
     pointer_and_alerts, preview_size, shortcuts_page, text_and_keys, touchpad,
 };
 pub use lists::{

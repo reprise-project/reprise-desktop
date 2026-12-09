@@ -527,6 +527,73 @@ fn the_quick_launch_rows_icons_load_at_the_text_size_and_again_when_it_changes()
 }
 
 #[test]
+fn the_mouse_test_folder_is_the_theme_folder_at_the_text_size() {
+    let mut a = app("click-test-icon");
+    let root = tmp("click-test-theme");
+    let places = root.join("hicolor/scalable/places");
+    std::fs::create_dir_all(&places).unwrap();
+    std::fs::write(
+        root.join("hicolor/index.theme"),
+        "[Icon Theme]\nName=Hicolor\nDirectories=scalable/places\n\n[scalable/places]\nSize=32\nMinSize=8\nMaxSize=256\nType=Scalable\n",
+    )
+    .unwrap();
+    let svg = |name: &str, fill: &str| {
+        std::fs::write(
+            places.join(format!("{name}.svg")),
+            format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="{fill}"/></svg>"#),
+        )
+        .unwrap()
+    };
+    svg("folder", "red");
+    svg("folder-open", "red");
+    let mut ctx = test_ctx();
+    ctx.icons = reprisekit::icontheme::IconCache::new(IconTheme::load(
+        "hicolor",
+        std::slice::from_ref(&root),
+    ));
+    let folder = |a: &SettingsApp| match &a.sheet.pages[Page::Mouse.index()]
+        .item(pages::CLICK_TEST)
+        .unwrap()
+        .control
+    {
+        form::Control::Picture { canvas, .. } => canvas.clone().unwrap(),
+        c => panic!("the folder is a picture, not {c:?}"),
+    };
+    ctx.text_size = 200;
+    a.prime_icons(&mut ctx);
+    assert!(
+        folder(&a) == pages::click_test_standin(false, 64, 1),
+        "an open folder the same as the closed one keeps Reprise's own pair"
+    );
+    svg("folder-drag-accept", "blue");
+    ctx.icons = reprisekit::icontheme::IconCache::new(IconTheme::load(
+        "hicolor",
+        std::slice::from_ref(&root),
+    ));
+    a.click_test = pages::ClickTest::default();
+    a.prime_icons(&mut ctx);
+    let c = folder(&a);
+    assert_eq!((c.width, c.height), (64, 64), "64 px at 200% text");
+    assert_eq!(c.get(32, 32), 0xFFFF_0000, "the theme's folder");
+    ctx.text_size = 100;
+    a.prime_icons(&mut ctx);
+    assert_eq!(folder(&a).width, 32, "32 px once the text is back at 100%");
+    let click = |time| reprisekit::pointer::Click {
+        double_ms: 500,
+        ..ctx.theme.metrics.click(0, 0, time)
+    };
+    let (first, second) = (click(1000), click(1100));
+    a.click_test.press(true, first);
+    assert!(a.click_test.press(true, second), "a double click opens it");
+    a.prime_icons(&mut ctx);
+    assert_eq!(
+        folder(&a).get(16, 16),
+        0xFF00_00FF,
+        "the theme's open folder"
+    );
+}
+
+#[test]
 fn the_start_menu_tree_permission_rows_and_chooser_rows_load_their_icons_at_the_text_size() {
     let mut a = app("tree-icons");
     let root = tmp("tree-icons-theme");

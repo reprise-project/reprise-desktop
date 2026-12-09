@@ -1,7 +1,7 @@
 //! The Start Menu and Quick Launch pages with their Add Item and Rename dialogs.
 
 use crate::registry::Page;
-use crate::{SettingsApp, additem, menupage, quickpage, renamedlg, startmenu};
+use crate::{SettingsApp, additem, menupage, pages, quickpage, renamedlg, startmenu};
 use repriseapp::keys::form_input;
 use repriseapp::{Ctx, Event, Reply};
 use reprisekit::controls::openwith;
@@ -180,6 +180,13 @@ impl SettingsApp {
                     .map(std::rc::Rc::new);
             }
             self.permission_icons_due = false;
+        }
+        let px = u.len(pages::CLICK_TEST_PX);
+        let scale = ctx.icons.scale();
+        if self.click_test.due(px, scale) {
+            let page = &mut self.sheet.pages[Page::Mouse.index()];
+            self.click_test
+                .show(page, px, scale, |name| ctx.icons.get(name, px));
         }
         let mut get = |name: &str| ctx.icons.get(name, grouplist::icon_px(u));
         if let Some(c) = self.chooser.as_mut().filter(|c| c.icons_due) {
