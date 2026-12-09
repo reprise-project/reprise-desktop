@@ -309,7 +309,7 @@ pub fn custom_mode(modes: &[ModeInfo], w: i32, h: i32, mhz: i32) -> Option<usize
 
 /// [`apply_unsaved`], and one that went through is saved as the connected set's layout (which
 /// a trial holds back).
-fn apply(state: &mut State, reqs: Vec<(String, HeadRequest)>) -> bool {
+pub(crate) fn apply(state: &mut State, reqs: Vec<(String, HeadRequest)>) -> bool {
     state.save_side_by_side();
     let ok = apply_unsaved(state, reqs);
     if ok {
