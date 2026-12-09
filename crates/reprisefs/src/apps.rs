@@ -301,7 +301,7 @@ pub fn read_desktop_file(path: &Path) -> std::io::Result<String> {
 }
 
 /// A desktop entry's line under its name in a list: `GenericName`, else `Comment`, each
-/// [`localized`]; None when it has neither or that line says what the name does.
+/// [`localized`], skipping one equal to `Name`; None when neither is left.
 pub fn subtitle(text: &str) -> Option<String> {
     subtitle_in(text, reprisekit::i18n::ui_locales())
 }
@@ -313,8 +313,11 @@ fn subtitle_in(text: &str, locales: &[String]) -> Option<String> {
             .map(str::trim)
             .filter(|v| !v.is_empty())
     };
-    let line = get("GenericName").or_else(|| get("Comment"))?;
-    (Some(line) != get("Name")).then(|| line.to_string())
+    let name = get("Name");
+    let line = ["GenericName", "Comment"]
+        .into_iter()
+        .find_map(|k| get(k).filter(|&l| Some(l) != name))?;
+    Some(line.to_string())
 }
 
 pub fn parse_desktop(text: &str, id: &DesktopId) -> Option<AppEntry> {
