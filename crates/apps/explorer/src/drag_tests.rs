@@ -1321,6 +1321,30 @@ fn a_right_click_in_a_read_only_place_opens_the_item_menu() {
     assert_eq!(ex.sv.selection.set.iter().copied().collect::<Vec<_>>(), [0]);
 }
 
+/// A drag left armed by a press whose release never came holds no menu back.
+#[test]
+fn a_right_click_in_a_read_only_place_opens_the_menu_past_a_stale_drag() {
+    let mut ctx = test_ctx();
+    let mut ex = crate::tests::test_explorer(Place::Computer, &mut ctx);
+    ex.sv.mode = Mode::Icons;
+    ex.drag = Some(Drag {
+        button: BTN_LEFT,
+        origin: (0, 0),
+        started: false,
+        items: vec![0],
+        paths: vec![PathBuf::from("/stale")],
+        pending_click: None,
+        tab: None,
+        image: None,
+    });
+    let at = centre(&ex, &ctx, 0);
+
+    press(&mut ex, &mut ctx, at, BTN_RIGHT);
+
+    assert!(ex.popup.is_some(), "the drive's menu opened on the press");
+    assert!(ex.drag.is_none(), "the stale drag is gone");
+}
+
 /// A place that takes no writes (Computer's drives, the bin's contents) has nothing to drag.
 #[test]
 fn a_press_in_a_read_only_place_arms_nothing() {
