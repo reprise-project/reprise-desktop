@@ -1,5 +1,6 @@
 //! A trash's folders reached by descriptor, no link followed: every listing, erase and purge in
-//! a Recycle Bin goes through [`BinDir`], a drive item's Restore through [`restore_beneath`].
+//! a Recycle Bin goes through [`BinDir`], a drive item's Restore through [`restore_beneath`], and a
+//! drive folder's Restore merge into the folder [`open_beneath`] opens.
 
 use crate::ops::at::{c_name, c_path, cwd, open_at, open_dir, rename_free, stat_at, stat_fd};
 use crate::progress::Meter;
@@ -194,6 +195,42 @@ impl BinDir {
         self.unlink_info(&crate::trash::info_name(name))
     }
 
+    /// Move `name` from the open folder `dir` into `files/` under the first of `stems` free there,
+    /// its record `body` claimed first with `O_EXCL` as [`crate::trash::trash_in`] claims one; the
+    /// stem it took.
+    pub(crate) fn take(
+        &self,
+        (dir, name): (BorrowedFd, &CStr),
+        stems: impl Iterator<Item = String>,
+        body: &str,
+    ) -> io::Result<String> {
+        use std::io::Write;
+        let (Sub::Dir(files), Sub::Dir(info)) = (&self.files, &self.info) else {
+            return Err(io::ErrorKind::NotFound.into());
+        };
+        for stem in stems {
+            let record = c_name(&crate::trash::info_name(OsStr::new(&stem)))?;
+            let claim = match create_new(info.as_fd(), &record) {
+                Ok(fd) => fd,
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(e),
+            };
+            let moved = std::fs::File::from(claim)
+                .write_all(body.as_bytes())
+                .and_then(|()| rename_free(dir, name, files.as_fd(), &c_name(OsStr::new(&stem))?));
+            match moved {
+                Ok(()) => return Ok(stem),
+                Err(e) => {
+                    let _ = crate::ops::unlink_at(info.as_fd(), &record, 0);
+                    if e.kind() != io::ErrorKind::AlreadyExists {
+                        return Err(e);
+                    }
+                }
+            }
+        }
+        unreachable!("stems never end")
+    }
+
     /// The folder `parts` under `files/NAME`, opened through no link, each missing one made with
     /// the mode `mode` gives its index and noted in `made` with its parent. A folder without owner
     /// write takes one for the moment it holds a folder made in it ([`with_owner_write`]).
@@ -240,7 +277,7 @@ pub(crate) fn restore_beneath(
     let from = c_name(files.file_name().ok_or_else(outside)?)?;
     let mut made = Vec::new();
     let landed = (|| {
-        let at = open_steps(&c_path(top)?, &rel, &mut made)?;
+        let at = open_steps(&c_path(top)?, &rel, Some(&mut made))?;
         let src = bin.files_fd()?;
         for candidate in crate::names::numbered(name, crate::names::paren) {
             let to = c_name(&candidate)?;
@@ -261,27 +298,36 @@ pub(crate) fn restore_beneath(
     landed
 }
 
-/// Open `rel` under `top` one step at a time, making a missing folder (noted in `made` with its
-/// parent) and refusing a link, a file or another file system on the way.
+/// The folder `path` under the drive's `top`, opened from `top` one step at a time through no
+/// link, file or other file system; `InvalidData` when `path` is outside `top`.
+pub(crate) fn open_beneath(top: &Path, path: &Path) -> io::Result<OwnedFd> {
+    let rel = beneath(top, path).ok_or_else(outside)?;
+    open_steps(&c_path(top)?, &rel, None)
+}
+
+/// Open `rel` under `top` one step at a time, refusing a link, a file or another file system on
+/// the way. With `made`, a missing folder is made and noted there with its parent.
 fn open_steps(
     top: &CStr,
     rel: &Path,
-    made: &mut Vec<(OwnedFd, std::ffi::CString)>,
+    mut made: Option<&mut Vec<(OwnedFd, std::ffi::CString)>>,
 ) -> io::Result<OwnedFd> {
     let mut at = open_dir(cwd(), top, true)?;
     let dev = stat_fd(at.as_fd())?.st_dev;
     for part in rel.components() {
         let part = c_name(part.as_os_str())?;
-        // SAFETY: `part` is NUL-terminated; mkdirat takes the umask like any new folder.
-        let new = unsafe { libc::mkdirat(at.as_raw_fd(), part.as_ptr(), 0o777) } == 0;
-        if !new {
-            let e = io::Error::last_os_error();
-            if e.raw_os_error() != Some(libc::EEXIST) {
-                return Err(e);
+        if let Some(made) = made.as_deref_mut() {
+            // SAFETY: `part` is NUL-terminated; mkdirat takes the umask like any new folder.
+            let new = unsafe { libc::mkdirat(at.as_raw_fd(), part.as_ptr(), 0o777) } == 0;
+            if !new {
+                let e = io::Error::last_os_error();
+                if e.raw_os_error() != Some(libc::EEXIST) {
+                    return Err(e);
+                }
             }
-        }
-        if new {
-            made.push((at.try_clone()?, part.clone()));
+            if new {
+                made.push((at.try_clone()?, part.clone()));
+            }
         }
         at = open_dir(at.as_fd(), &part, false).map_err(|e| match e.raw_os_error() {
             Some(libc::ELOOP | libc::ENOTDIR) => io::Error::new(
@@ -297,7 +343,7 @@ fn open_steps(
     Ok(at)
 }
 
-fn other_drive() -> io::Error {
+pub(crate) fn other_drive() -> io::Error {
     io::Error::new(
         io::ErrorKind::CrossesDevices,
         "its original folder is on another drive",
@@ -389,28 +435,13 @@ fn make_dir(dir: BorrowedFd, name: &CStr, mode: u32) -> io::Result<bool> {
 fn write_temp(dir: BorrowedFd, stem: &str, bytes: &[u8]) -> io::Result<std::ffi::CString> {
     use std::hash::{BuildHasher, Hasher};
     use std::io::Write;
-    let flags = libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW;
     let (tmp, fd) = loop {
         let tag = std::hash::RandomState::new().build_hasher().finish();
         let tmp = std::ffi::CString::new(format!(".{stem}.{tag:016x}.tmp"))?;
-        // SAFETY: `tmp` is NUL-terminated and `dir` is an open folder.
-        let fd = unsafe {
-            libc::openat(
-                dir.as_raw_fd(),
-                tmp.as_ptr(),
-                flags | libc::O_CLOEXEC,
-                0o600,
-            )
-        };
-        if fd >= 0 {
-            // SAFETY: `fd` was just opened and is owned by nothing else.
-            break (tmp, unsafe {
-                <OwnedFd as std::os::fd::FromRawFd>::from_raw_fd(fd)
-            });
-        }
-        let e = io::Error::last_os_error();
-        if e.kind() != io::ErrorKind::AlreadyExists {
-            return Err(e);
+        match create_new(dir, &tmp) {
+            Ok(fd) => break (tmp, fd),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e),
         }
     };
     if let Err(e) = std::fs::File::from(fd).write_all(bytes) {
@@ -418,6 +449,18 @@ fn write_temp(dir: BorrowedFd, stem: &str, bytes: &[u8]) -> io::Result<std::ffi:
         return Err(e);
     }
     Ok(tmp)
+}
+
+/// A new file `name` (0600) in `dir`, opened to write; `AlreadyExists` when the name is taken.
+fn create_new(dir: BorrowedFd, name: &CStr) -> io::Result<OwnedFd> {
+    let flags = libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC;
+    // SAFETY: `name` is NUL-terminated and `dir` is an open folder.
+    let fd = unsafe { libc::openat(dir.as_raw_fd(), name.as_ptr(), flags, 0o600) };
+    if fd < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: `fd` was just opened and is owned by nothing else.
+    Ok(unsafe { <OwnedFd as std::os::fd::FromRawFd>::from_raw_fd(fd) })
 }
 
 fn rename_over(dir: BorrowedFd, from: &CStr, to: &CStr) -> io::Result<()> {

@@ -11,7 +11,7 @@
 //! ([`Stays`]); any other failure is an error, and the step stays on the history to try again.
 
 use reprisekit::tr;
-use std::ffi::{CString, OsStr, OsString};
+use std::ffi::{CStr, CString, OsStr, OsString};
 use std::io;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
@@ -404,7 +404,11 @@ fn undo_made(bin: &BinDir, name: &OsStr, made: bool, dirs: &[(OwnedFd, CString)]
 
 /// Move `h` from its bin to `leaf` in `folder`, then drop its record; why not, when it cannot go
 /// for good.
-fn put_back(h: &Trashed, folder: BorrowedFd, leaf: &CString) -> io::Result<Result<(), Stays>> {
+pub(super) fn put_back(
+    h: &Trashed,
+    folder: BorrowedFd,
+    leaf: &CStr,
+) -> io::Result<Result<(), Stays>> {
     let bin = BinDir::open(bin_root(&h.files)?)?;
     let name = item_name(&h.files)?;
     match put_rename(bin.files_fd()?, &c_name(name)?, folder, leaf) {
@@ -428,12 +432,7 @@ fn put_back(h: &Trashed, folder: BorrowedFd, leaf: &CString) -> io::Result<Resul
     Ok(Ok(()))
 }
 
-fn rename(
-    from_dir: BorrowedFd,
-    from: &CString,
-    to_dir: BorrowedFd,
-    to: &CString,
-) -> io::Result<()> {
+fn rename(from_dir: BorrowedFd, from: &CStr, to_dir: BorrowedFd, to: &CStr) -> io::Result<()> {
     rename_free(from_dir, from, to_dir, to)
 }
 
@@ -453,12 +452,7 @@ fn move_in(
 
 /// [`rename`] of a file out of the bin, which tests make cross drives with
 /// [`super::CROSS_MOUNTS`].
-fn put_rename(
-    from_dir: BorrowedFd,
-    from: &CString,
-    to_dir: BorrowedFd,
-    to: &CString,
-) -> io::Result<()> {
+fn put_rename(from_dir: BorrowedFd, from: &CStr, to_dir: BorrowedFd, to: &CStr) -> io::Result<()> {
     #[cfg(test)]
     if super::CROSS_MOUNTS.get() {
         return Err(io::Error::from_raw_os_error(libc::EXDEV));

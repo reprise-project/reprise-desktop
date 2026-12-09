@@ -450,6 +450,39 @@ impl Bins {
         self.trash_capped(path, None, false).map(|(t, _)| t)
     }
 
+    /// [`Bins::trash_unpurged`] of `name` in the open folder `dir`, known as `path`, into the drive
+    /// trash at `root`, never through a link: a drive Restore's merge sends a file there.
+    pub(crate) fn trash_beneath(
+        &self,
+        root: &Path,
+        (dir, name): (std::os::fd::BorrowedFd, &std::ffi::CStr),
+        path: &Path,
+    ) -> io::Result<Trashed> {
+        if self.rule_for(root).remove_immediately {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "its drive removes files immediately when deleted",
+            ));
+        }
+        let top = topdir_of(root).ok_or_else(bindir::outside)?;
+        let stored = path.strip_prefix(top).map_err(|_| bindir::outside())?;
+        let label = path.file_name().ok_or_else(not_in_bin)?.to_string_lossy();
+        let when = now();
+        let before = bincap::used(root);
+        let bin = BinDir::open_made(root)?;
+        let stem = bin.take((dir, name), candidates(&label), &trashinfo(stored, when))?;
+        let t = Trashed {
+            original: path.to_path_buf(),
+            name: label.into_owned(),
+            files: root.join("files").join(&stem),
+            info: root.join("info").join(info_name(stem.as_ref())),
+            deleted: Some(when),
+        };
+        let size = bincap::item_size(&t.files, u64::MAX).unwrap_or(0);
+        bincap::took(root, &t, size, before);
+        Ok(t)
+    }
+
     fn trash_capped(
         &self,
         path: &Path,
@@ -921,19 +954,17 @@ pub fn restore_over(
     let is_dir = |p: &Path| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir());
     if is_dir(&t.files) && is_dir(&t.original) {
         let root = bin_root(&t.files)?;
-        // A drive's item merges only into its drive, through no link on the way.
-        if topdir_of(root).is_some() && t.original.canonicalize()? != t.original {
-            return Err(bindir::outside());
-        }
+        let drive = topdir_of(root).map(|top| (root, top));
         let io = |e| match e {
             crate::ops::PutError::Io(e) => e,
             other => io::Error::other(other),
         };
-        let (merged, did) =
-            match crate::ops::merge_restoring(&t.files, &t.original, &over.files, bins, stop) {
-                Err(crate::ops::PutError::Occupied) => return freely(t),
-                refused => refused.map_err(io)?,
-            };
+        let paths = (t.files.as_path(), t.original.as_path());
+        let (merged, did) = match crate::ops::merge_restoring(paths, &over.files, bins, drive, stop)
+        {
+            Err(crate::ops::PutError::Occupied) => return freely(t),
+            refused => refused.map_err(io)?,
+        };
         // The merge took entries out of `t` and left its record as it was.
         bincap::gone(&t.files);
         forget_restored(t);
@@ -979,7 +1010,31 @@ fn now() -> i64 {
 /// Put `held`, sent to the bin for a restore that then failed with `failed`, back where it was;
 /// when it stays in the bin, the error text saying so.
 pub(crate) fn put_back(held: &Trashed, failed: &io::Error) -> Result<(), String> {
-    let again = match restore(held) {
+    put_back_as(held, failed, restore(held))
+}
+
+/// [`put_back`] of `held` to `name` in the open folder `dir`, never through a link.
+pub(crate) fn put_back_beneath(
+    held: &Trashed,
+    failed: &io::Error,
+    dir: std::os::fd::BorrowedFd,
+    name: &std::ffi::CStr,
+) -> Result<(), String> {
+    let again = match unmerge::put_back(held, dir, name) {
+        Ok(Ok(())) => Ok(LeftOut::default()),
+        Ok(Err(why)) => Err(io::Error::other(why.to_string())),
+        Err(e) => Err(e),
+    };
+    put_back_as(held, failed, again)
+}
+
+/// [`put_back`]'s answer, `again` being how the move back went.
+fn put_back_as(
+    held: &Trashed,
+    failed: &io::Error,
+    again: io::Result<LeftOut>,
+) -> Result<(), String> {
+    let again = match again {
         Ok(left) if left.is_empty() => return Ok(()),
         Ok(_) => "part of it stayed".to_string(),
         Err(again) => again.to_string(),
@@ -2888,6 +2943,31 @@ mod tests {
         assert_eq!(trashed(&put.files).unwrap(), put);
         assert!(read(&put.info).contains("Path=D\n"), "{}", read(&put.info));
         assert_eq!(names(&put.files), ["a.txt", "r.txt"]);
+    }
+
+    /// Once the merge sent `D/r.txt` to the bin, `D` is moved aside and a link off the drive takes
+    /// its name.
+    #[test]
+    fn a_drive_restore_merge_stays_in_its_folder_when_a_link_takes_its_name() {
+        let (t, bins, drive) = drives();
+        let elsewhere = t.path().join("media/elsewhere");
+        fs::create_dir(&elsewhere).unwrap();
+        crate::ops::AFTER_BINNING.set(Some(|to, _| {
+            let dir = to.parent().unwrap();
+            fs::rename(dir, dir.with_file_name("D.real")).unwrap();
+            let elsewhere = to.ancestors().nth(3).unwrap().join("elsewhere");
+            std::os::unix::fs::symlink(elsewhere, dir).unwrap();
+        }));
+        let old = [("r.txt", "old r"), ("z.txt", "z")];
+        let (_, put, back) = restore_merge(&bins, &drive, &old, &[("r.txt", "new r")], &["r.txt"]);
+        crate::ops::AFTER_BINNING.set(None);
+
+        assert!(back.left.is_empty(), "{:?}", back.left);
+        assert_eq!(names(&elsewhere), Vec::<String>::new());
+        let real = drive.join("D.real");
+        assert_eq!(names(&real), ["r.txt", "z.txt"]);
+        assert_eq!(read(&real.join("r.txt")), "old r");
+        assert!(!put.files.exists());
     }
 
     #[test]

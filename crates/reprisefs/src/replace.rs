@@ -51,8 +51,25 @@ impl Seen {
         })
     }
 
+    /// [`Seen::of`] from an `lstat` already made.
+    pub(crate) fn of_stat(st: &libc::stat) -> Seen {
+        Seen {
+            dev: st.st_dev,
+            ino: st.st_ino,
+            mtime: (st.st_mtime, st.st_mtime_nsec),
+            ctime: (st.st_ctime, st.st_ctime_nsec),
+            len: st.st_size as u64,
+            dir: st.st_mode & libc::S_IFMT == libc::S_IFDIR,
+        }
+    }
+
     pub fn still(&self, path: &Path) -> bool {
-        match Seen::of(path) {
+        self.still_as(Seen::of(path))
+    }
+
+    /// [`Seen::still`] given what the name holds `now`.
+    pub(crate) fn still_as(&self, now: Option<Seen>) -> bool {
+        match now {
             Some(now) if self.dir => now.dir && now.id() == self.id(),
             Some(now) => now == *self,
             None => false,
