@@ -16,7 +16,7 @@ use repriseconf::config::OnConnect;
 
 use crate::appicons::AppIcon;
 use crate::pipewire::meters::Target;
-use crate::pipewire::{App, Device, Snapshot};
+use crate::pipewire::{App, Device, Scale, Snapshot};
 
 pub const CLIENT: (i32, i32) = (361, 634);
 
@@ -26,7 +26,8 @@ fn tabs() -> [String; 2] {
 pub const AUDIO: usize = 0;
 pub const APPS: usize = 1;
 
-const STEPS: usize = 21;
+/// A volume trackbar's positions up to 100 %, one per 5 %.
+const PER_FULL: usize = 20;
 const ICON_CELL: i32 = 41;
 const ICON_PX: i32 = 32;
 /// The tall rows a device list shows whole.
@@ -236,10 +237,12 @@ pub struct Sheet {
     /// `[sounds] on_connect` as the config file has it, and as picked.
     connect: OnConnect,
     connect_pick: OnConnect,
+    /// `[sounds] allow_boost`: the playback and program sliders run on to 150 %.
+    boost: bool,
 }
 
 impl Sheet {
-    pub fn new(snap: &Snapshot, icons: Icons, connect: OnConnect) -> Sheet {
+    pub fn new(snap: &Snapshot, icons: Icons, connect: OnConnect, boost: bool) -> Sheet {
         let mut items = row_items(&SINK, SINK_Y, &tr!("group-playback"));
         items.extend(row_items(&SOURCE, SOURCE_Y, &tr!("group-recording")));
         items.push(Item::label_at(
@@ -274,9 +277,50 @@ impl Sheet {
             shown_apps: Vec::new(),
             connect,
             connect_pick: connect,
+            boost: false,
         };
-        sheet.write();
+        sheet.set_boost(boost);
         sheet
+    }
+
+    /// `[sounds] allow_boost` as saved now: the playback and program trackbars are rebuilt on
+    /// its scale. Turned off, pending volumes past 100 % come down to it, and a row that then
+    /// matches its applied position drops its change.
+    pub fn set_boost(&mut self, boost: bool) {
+        self.boost = boost;
+        let play = self.scale(true);
+        if !boost {
+            let v = self.pending.sink_volume.min(1.0);
+            let picked = self.pending.sink.and_then(|i| self.applied.sinks.get(i));
+            self.pending.sink_volume = match picked {
+                Some(d) if play.pos(d.volume) == play.pos(v) => d.volume,
+                _ => v,
+            };
+            let apps = &self.applied.apps;
+            self.pending.app_volume.retain(|key, v| {
+                *v = v.min(1.0);
+                let app = apps.iter().find(|a| a.key == *key);
+                app.is_none_or(|a| play.pos(a.volume) != play.pos(*v))
+            });
+        }
+        for (page, id) in [(AUDIO, SINK.track), (APPS, APP_TRACK)] {
+            let bar = volume_bar(play);
+            if let Some(Control::TrackBar(t)) =
+                self.sheet.pages[page].item_mut(id).map(|i| &mut i.control)
+            {
+                *t = TrackBar {
+                    enabled: t.enabled,
+                    ..bar
+                };
+            }
+        }
+        self.write();
+    }
+
+    /// The trackbar positions of the playback side (the playback row and the programs) or the
+    /// recording row's; only playback runs past 100 %.
+    fn scale(&self, sink: bool) -> Scale {
+        Scale::new(PER_FULL, self.boost && sink)
     }
 
     /// `[sounds] on_connect` as saved now; a pick not yet applied stays.
@@ -664,13 +708,15 @@ impl Sheet {
             } else {
                 self.applied.default_source.as_deref()
             };
-            row_changes(self.list(sink), default, sel, volume, mute, &mut out);
+            let row = (self.list(sink), default, sel);
+            row_changes(self.scale(sink), row, volume, mute, &mut out);
         }
+        let scale = self.scale(true);
         for app in &self.applied.apps {
             let (volume, mute) = self.app_values(app);
             for id in app.ids() {
-                if pos_of(volume) != pos_of(app.volume) {
-                    out.push(Change::Volume(id, quantized(volume)));
+                if scale.pos(volume) != scale.pos(app.volume) {
+                    out.push(Change::Volume(id, quantized(scale, volume)));
                 }
                 if mute != app.mute {
                     out.push(Change::Mute(id, mute));
@@ -762,6 +808,7 @@ impl Sheet {
     /// only spares the sheet a lit Apply in between.
     fn accept(&mut self) {
         let p = self.pending.clone();
+        let (play, record) = (self.scale(true), self.scale(false));
         for (id, on) in &p.cards {
             if let Some(c) = self.applied.cards.iter_mut().find(|c| c.id == *id) {
                 c.off = !on;
@@ -771,20 +818,26 @@ impl Sheet {
         if let Some(name) = self.selected_name(true) {
             let i = p.sink.expect("selected_name implies a pick");
             let d = &mut self.applied.sinks[i];
-            d.volume = quantized(p.sink_volume);
+            if play.pos(p.sink_volume) != play.pos(d.volume) {
+                d.volume = quantized(play, p.sink_volume);
+            }
             d.mute = p.sink_mute;
             self.applied.default_sink = Some(name);
         }
         if let Some(name) = self.selected_name(false) {
             let i = p.source.expect("selected_name implies a pick");
             let d = &mut self.applied.sources[i];
-            d.volume = quantized(p.source_volume);
+            if record.pos(p.source_volume) != record.pos(d.volume) {
+                d.volume = quantized(record, p.source_volume);
+            }
             d.mute = p.source_mute;
             self.applied.default_source = Some(name);
         }
         for app in &mut self.applied.apps {
-            if let Some(v) = p.app_volume.get(&app.key) {
-                app.volume = quantized(*v);
+            if let Some(v) = p.app_volume.get(&app.key)
+                && play.pos(*v) != play.pos(app.volume)
+            {
+                app.volume = quantized(play, *v);
             }
             if let Some(m) = p.app_mute.get(&app.key) {
                 app.mute = *m;
@@ -815,11 +868,12 @@ impl Sheet {
                 self.pending.cards.insert(c.id, !c.off);
             }
         }
+        let scale = self.scale(true);
         for app in &self.applied.apps {
             let Some(was) = snap.apps.iter().find(|a| a.key == app.key) else {
                 continue;
             };
-            if pos_of(was.volume) != pos_of(app.volume) {
+            if scale.pos(was.volume) != scale.pos(app.volume) {
                 self.pending.app_volume.insert(app.key.clone(), app.volume);
             }
             if was.mute != app.mute {
@@ -844,6 +898,7 @@ impl Sheet {
         let checked = |id| page.checked(id);
         let apps = &self.sheet.pages[APPS];
         let key = self.selected_app().map(|a| a.key.clone());
+        let (play, record) = (self.scale(true), self.scale(false));
         match id {
             _ if id == CONNECT => {
                 if let Some(&c) = page.combo_selected(id).and_then(|i| OnConnect::ALL.get(i)) {
@@ -852,7 +907,7 @@ impl Sheet {
             }
             _ if id == APP_TRACK => {
                 if let (Some(p), Some(k)) = (apps.track_pos(id), key) {
-                    self.pending.app_volume.insert(k, volume_of(p));
+                    self.pending.app_volume.insert(k, play.volume(p));
                 }
             }
             _ if id == APP_MUTE => {
@@ -870,12 +925,12 @@ impl Sheet {
             }
             _ if id == SINK.track => {
                 if let Some(p) = pos(id) {
-                    self.pending.sink_volume = volume_of(p);
+                    self.pending.sink_volume = play.volume(p);
                 }
             }
             _ if id == SOURCE.track => {
                 if let Some(p) = pos(id) {
-                    self.pending.source_volume = volume_of(p);
+                    self.pending.source_volume = record.volume(p);
                 }
             }
             _ if id == SINK.mute => {
@@ -962,6 +1017,7 @@ impl Sheet {
         let has_device = !self.list(ids.sink).is_empty();
         let icon = Some(self.icons[k].clone());
         let meters = self.row_meters(ids.sink);
+        let scale = self.scale(ids.sink);
         let page = &mut self.sheet.pages[AUDIO];
         if let Some(item) = page.item_mut(ids.list) {
             let (mut items, mut detail, mut greyed) = (Vec::new(), Vec::new(), Vec::new());
@@ -1005,8 +1061,8 @@ impl Sheet {
         // Through set_track, so a thumb the device moves to or from under
         // the pointer turns hot or cold.
         page.set_enabled(ids.track, on);
-        page.set_track(ids.track, pos_of(volume));
-        page.set_text(ids.percent, &volume_percent(volume));
+        page.set_track(ids.track, scale.pos(volume));
+        page.set_text(ids.percent, &volume_percent(scale, volume));
         page.set_enabled(ids.percent, on);
         page.set_enabled(ids.volume_label, on);
         if let Some(item) = page.item_mut(ids.mute) {
@@ -1026,6 +1082,7 @@ impl Sheet {
     /// selection on the same program), the chosen one's icon, its output,
     /// and its trackbar, percentage and Mute.
     fn write_apps(&mut self) {
+        let scale = self.scale(true);
         let old = self.selected_shown().cloned();
         let apps = &self.applied.apps;
         // A program whose stream changed its media name (the next track) keeps the selection.
@@ -1042,7 +1099,7 @@ impl Sheet {
                 let detail = if mute {
                     tr!("muted")
                 } else {
-                    volume_percent(volume)
+                    volume_percent(scale, volume)
                 };
                 let icon = self.app_icons.get(&a.key).and_then(|i| i.small.clone());
                 (crate::app_name(a), detail, icon)
@@ -1125,11 +1182,11 @@ impl Sheet {
         page.set_enabled(APP_OUTPUT, on);
         page.set_enabled(APP_OUTPUT_LABEL, on);
         page.set_enabled(APP_TRACK, on);
-        page.set_track(APP_TRACK, pos_of(volume));
+        page.set_track(APP_TRACK, scale.pos(volume));
         page.set_text(
             APP_PERCENT,
             &if on {
-                volume_percent(volume)
+                volume_percent(scale, volume)
             } else {
                 String::new()
             },
@@ -1204,7 +1261,7 @@ fn app_items() -> Vec<Item> {
         Item::new(
             APP_TRACK,
             Rect::new(120, APP_TRACK_Y, 130, trackbar::HEIGHT),
-            Control::TrackBar(TrackBar::new(0, STEPS)),
+            Control::TrackBar(volume_bar(Scale::new(PER_FULL, false))),
         )
         .valued_by(APP_PERCENT),
         Item::label_at(APP_PERCENT, 256, APP_TRACK_Y + 4, 30, ""),
@@ -1230,24 +1287,22 @@ fn button(label: &str, enabled: bool) -> Control {
 }
 
 /// A volume as the label beside its slider shows it, in steps of 5%.
-fn volume_percent(volume: f64) -> String {
-    tr!("volume-percent", percent = (pos_of(volume) * 5) as i64)
+fn volume_percent(scale: Scale, volume: f64) -> String {
+    tr!(
+        "volume-percent",
+        percent = scale.percent(scale.pos(volume)) as i64
+    )
 }
 
-fn pos_of(volume: f64) -> usize {
-    ((volume * (STEPS - 1) as f64)
-        .round()
-        .clamp(0.0, (STEPS - 1) as f64)) as usize
-}
-
-fn volume_of(pos: usize) -> f64 {
-    pos as f64 / (STEPS - 1) as f64
+/// A volume trackbar at position 0 on `scale`, shaded past 100 % when it runs on.
+fn volume_bar(scale: Scale) -> TrackBar {
+    TrackBar::new(0, scale.count()).boosted(scale.full_at())
 }
 
 /// A volume rounded to the trackbar's step, which is all the sheet can
 /// express and so all it ever compares.
-fn quantized(volume: f64) -> f64 {
-    volume_of(pos_of(volume))
+fn quantized(scale: Scale, volume: f64) -> f64 {
+    scale.volume(scale.pos(volume))
 }
 
 /// The index of the default device in `list`: the one the metadata names,
@@ -1266,9 +1321,8 @@ fn repoint(list: &[Device], name: Option<&str>) -> Option<usize> {
 /// One row's writes. Picking the device that is already default is not a
 /// change, so a sheet whose metadata names nothing still opens clean.
 fn row_changes(
-    list: &[Device],
-    default: Option<&str>,
-    sel: Option<usize>,
+    scale: Scale,
+    (list, default, sel): (&[Device], Option<&str>, Option<usize>),
     volume: f64,
     mute: bool,
     out: &mut Vec<Change>,
@@ -1279,8 +1333,8 @@ fn row_changes(
     if sel != default_index(list, default) {
         out.push(Change::Default(d.id));
     }
-    if pos_of(volume) != pos_of(d.volume) {
-        out.push(Change::Volume(d.id, quantized(volume)));
+    if scale.pos(volume) != scale.pos(d.volume) {
+        out.push(Change::Volume(d.id, quantized(scale, volume)));
     }
     if mute != d.mute {
         out.push(Change::Mute(d.id, mute));
@@ -1338,7 +1392,7 @@ fn row_items(ids: &Row, y: i32, title: &str) -> Vec<Item> {
         Item::new(
             ids.track,
             Rect::new(120, y + TRACK_DY, 130, trackbar::HEIGHT),
-            Control::TrackBar(TrackBar::new(0, STEPS)),
+            Control::TrackBar(volume_bar(Scale::new(PER_FULL, false))),
         )
         .valued_by(ids.percent),
         Item::label_at(ids.percent, 256, y + TRACK_DY + 4, 30, ""),
@@ -1443,7 +1497,7 @@ mod tests {
     }
 
     fn sheet(snap: &Snapshot) -> Sheet {
-        Sheet::new(snap, Icons::default(), OnConnect::Playback)
+        Sheet::new(snap, Icons::default(), OnConnect::Playback, false)
     }
 
     #[test]
@@ -1741,6 +1795,121 @@ mod tests {
             s.event(propsheet::Event::Apply),
             Outcome::Apply(vec![Change::Volume(52, 0.55)])
         );
+    }
+
+    fn loud() -> Snapshot {
+        let mut snap = playing();
+        snap.sinks[1].volume = 1.3;
+        snap.sources[0].volume = 1.3;
+        snap.apps[0].volume = 1.2;
+        snap
+    }
+
+    #[test]
+    fn with_boost_a_speaker_at_130_percent_reads_130_and_steps_down_from_there() {
+        let mut s = Sheet::new(&loud(), Icons::default(), OnConnect::Playback, true);
+        let t = track(&s, SINK.track);
+        assert_eq!((t.pos, t.count, t.full_at), (26, 31, Some(20)));
+        assert_eq!(label_text(&s, SINK.percent), "130%");
+        let mic = track(&s, SOURCE.track);
+        assert_eq!(
+            (mic.pos, mic.count, mic.full_at),
+            (20, 21, None),
+            "recording stops at 100 %"
+        );
+        assert!(!s.dirty());
+        s.sheet.open_mut().focus_id(SINK.track);
+        let ev = s.sheet.key(form::Key::Left, None);
+        s.event(ev);
+        assert_eq!(label_text(&s, SINK.percent), "125%");
+        assert_eq!(
+            s.event(propsheet::Event::Apply),
+            Outcome::Apply(vec![Change::Volume(52, 1.25)])
+        );
+    }
+
+    #[test]
+    fn with_boost_a_program_slider_runs_to_150_percent() {
+        let mut s = Sheet::new(&loud(), Icons::default(), OnConnect::Playback, true);
+        select_app(&mut s, 0);
+        let t = track(&s, APP_TRACK);
+        assert_eq!((t.pos, t.count, t.full_at), (24, 31, Some(20)));
+        assert_eq!(label_text(&s, APP_PERCENT), "120%");
+        assert_eq!(list(&s, APP_LIST).detail[0], "120%");
+        s.sheet.open_mut().focus_id(APP_TRACK);
+        let ev = s.sheet.key(form::Key::End, None);
+        s.event(ev);
+        assert_eq!(
+            s.event(propsheet::Event::Apply),
+            Outcome::Apply(vec![Change::Volume(90, 1.5), Change::Volume(91, 1.5)])
+        );
+    }
+
+    #[test]
+    fn turning_boost_on_and_off_rebuilds_the_volume_sliders() {
+        let mut s = sheet(&loud());
+        let t = track(&s, SINK.track);
+        assert_eq!((t.pos, t.count, t.full_at), (20, 21, None));
+        assert_eq!(label_text(&s, SINK.percent), "100%");
+        assert!(!s.dirty(), "a speaker past 100 % is left alone");
+        s.set_boost(true);
+        let t = track(&s, SINK.track);
+        assert_eq!((t.pos, t.count, t.full_at), (26, 31, Some(20)));
+        assert_eq!(label_text(&s, SINK.percent), "130%");
+        let app_count = |s: &Sheet| match s.sheet.pages[APPS].item(APP_TRACK).map(|i| &i.control) {
+            Some(Control::TrackBar(t)) => t.count,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(app_count(&s), 31);
+        s.set_boost(false);
+        assert_eq!(track(&s, SINK.track).count, 21);
+        assert_eq!(app_count(&s), 21);
+        assert_eq!(label_text(&s, SINK.percent), "100%");
+        assert!(!s.dirty());
+
+        s.set_boost(true);
+        s.sheet.open_mut().focus_id(SINK.track);
+        let ev = s.sheet.key(form::Key::End, None);
+        s.event(ev);
+        select_app(&mut s, 0);
+        s.sheet.open_mut().focus_id(APP_TRACK);
+        let ev = s.sheet.key(form::Key::End, None);
+        s.event(ev);
+        assert_eq!(label_text(&s, APP_PERCENT), "150%");
+        assert!(s.dirty());
+        s.set_boost(false);
+        assert!(
+            !s.dirty(),
+            "150 % pending comes down to 100 %, which the rows already show"
+        );
+        s.set_boost(true);
+        assert_eq!(
+            label_text(&s, APP_PERCENT),
+            "120%",
+            "the program's own volume"
+        );
+        s.sheet.tabs.open = AUDIO;
+        assert_eq!(
+            label_text(&s, SINK.percent),
+            "130%",
+            "the speaker's own volume"
+        );
+        assert!(!s.dirty());
+    }
+
+    #[test]
+    fn an_apply_leaves_an_untouched_volume_past_100_percent_alone() {
+        let mut s = sheet(&loud());
+        s.sheet.open_mut().focus_id(SINK.mute);
+        let ev = s.sheet.key(form::Key::Space, None);
+        s.event(ev);
+        assert_eq!(
+            s.event(propsheet::Event::Apply),
+            Outcome::Apply(vec![Change::Mute(52, true)])
+        );
+        assert_eq!(s.applied.sinks[1].volume, 1.3);
+        s.set_boost(true);
+        assert!(!s.dirty());
     }
 
     #[test]

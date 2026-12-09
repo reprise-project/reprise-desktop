@@ -334,7 +334,12 @@ impl Sound {
         }
         self.iconless = icons.is_none();
         let tab = self.sheet.as_ref().map(|s| s.sheet.tabs.open);
-        let mut s = sheet::Sheet::new(&self.snapshot, icons.unwrap_or_default(), self.on_connect);
+        let mut s = sheet::Sheet::new(
+            &self.snapshot,
+            icons.unwrap_or_default(),
+            self.on_connect,
+            self.boost,
+        );
         // A rebuild keeps the tab the tray menu picked.
         if let Some(tab) = tab {
             s.open(tab);
@@ -759,6 +764,9 @@ impl Sound {
             self.on_connect = repriseconf::current().sounds.on_connect;
             if let Some(s) = &mut self.sheet {
                 s.saved_connect(self.on_connect);
+                if boost_moved {
+                    s.set_boost(self.boost);
+                }
             }
         }
         let mut fresh = None;

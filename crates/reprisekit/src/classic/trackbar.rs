@@ -4,7 +4,7 @@
 use crate::paint::Paint;
 use crate::raster::{Canvas, EdgeStyle, Rect};
 use crate::theme::{Color, ColorScheme};
-use crate::trackbar::{Layout, THUMB_H, THUMB_W, boost_zone, vertical_ticks};
+use crate::trackbar::{Layout, THUMB_H, THUMB_W, boost_shade, boost_zone, vertical_ticks};
 
 /// A volume slider's channel past 100 % and its marks at 100 %.
 const BOOST: Color = Color::rgb(0xC0, 0x28, 0x18);
@@ -34,6 +34,13 @@ pub fn draw_held(c: &mut Canvas, p: &Paint, lay: &Layout, enabled: bool, held: b
         }
         let tall = if i == 0 || last { 4 } else { 3 };
         c.fill_rect(Rect::new(tx * s, base * s, g, tall * g), cs.button_text);
+    }
+    if let (Some(shade), Some(full)) = (boost_shade(lay), lay.full_at) {
+        let ink = if enabled { BOOST } else { cs.button_shadow };
+        c.fill_rect(shade.scaled(s), ink);
+        if lay.ticked {
+            c.fill_rect(Rect::new(lay.ticks[full], base, k, 4 * k).scaled(s), ink);
+        }
     }
     draw_thumb(c, cs, lay.thumb, !speckled, s, k);
 }
