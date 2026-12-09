@@ -58,6 +58,9 @@ pub struct Persisted {
     /// cell holding their centre. Converted into `desktop_cells` and never written, so an older
     /// build still finds them, as they stood at the update.
     pub desktop_positions: BTreeMap<String, (i32, i32)>,
+    /// The output each desktop icon stands on, by the name `desktop_cells` keys it under; an icon
+    /// absent stands on the primary output.
+    pub desktop_screens: BTreeMap<String, crate::outputset::MonitorId>,
     /// Commands typed into Run, newest first.
     pub run_history: Vec<String>,
     /// A place icon's label after an F2 rename, by its `system_icons` name; absent means the
@@ -219,16 +222,17 @@ fn parse_lenient(text: &str) -> Result<(Persisted, Vec<(String, String)>), Strin
     Ok((parse(table)?, dropped))
 }
 
-/// Queue a write of the desktop's keys (`auto_arrange`, `desktop_sort`, `desktop_cells` and the
-/// stamp `from` of the `desktop_positions` they came from) into the file, leaving every other key
-/// as it is.
+/// Queue a write of the desktop's keys (`auto_arrange`, `desktop_sort`, `desktop_cells`,
+/// `desktop_screens` and the stamp `from` of the `desktop_positions` they came from) into the
+/// file, leaving every other key as it is.
 pub fn save_desktop(
     arrange: (bool, crate::desktop::ArrangeBy),
     positions: &BTreeMap<String, (i32, i32)>,
+    screens: &BTreeMap<String, crate::outputset::MonitorId>,
     from: &str,
 ) {
     let path = path();
-    let keys = desktop_keys(arrange, positions, from);
+    let keys = desktop_keys(arrange, positions, screens, from);
     run_in_order(move || patch(&path, keys));
 }
 
@@ -453,8 +457,12 @@ impl Persisted {
 fn desktop_keys(
     (auto_arrange, sort): (bool, crate::desktop::ArrangeBy),
     positions: &BTreeMap<String, (i32, i32)>,
+    screens: &BTreeMap<String, crate::outputset::MonitorId>,
     from: &str,
 ) -> toml::Table {
+    let screens: toml::Table = (screens.iter())
+        .map(|(name, id)| (name.clone(), toml::Value::String(id.0.clone())))
+        .collect();
     let cells: toml::Table = positions
         .iter()
         .map(|(name, &(col, row))| {
@@ -466,6 +474,7 @@ fn desktop_keys(
         ("auto_arrange".to_string(), auto_arrange.into()),
         ("desktop_sort".to_string(), sort_key(sort)),
         ("desktop_cells".to_string(), cells.into()),
+        ("desktop_screens".to_string(), screens.into()),
         ("desktop_cells_from".to_string(), from.into()),
     ])
 }
@@ -1019,7 +1028,9 @@ desktop = 2
         let p = path.clone();
         let c = cells.clone();
         let sort = crate::desktop::ArrangeBy::Modified;
-        run_in_order(move || patch(&p, desktop_keys((true, sort), &c, "0")));
+        let screens = BTreeMap::from([("Reports".to_string(), "Reprise|Test|7".into())]);
+        let s = screens.clone();
+        run_in_order(move || patch(&p, desktop_keys((true, sort), &c, &s, "0")));
         let names = BTreeMap::from([("documents".to_string(), "Papers".to_string())]);
         let (p, n) = (path.clone(), names.clone());
         run_in_order(move || patch(&p, system_names_keys(&n)));
@@ -1028,6 +1039,7 @@ desktop = 2
         assert!(back.auto_arrange);
         assert_eq!(back.desktop_sort, crate::desktop::ArrangeBy::Modified);
         assert_eq!(back.desktop_cells, Some(cells));
+        assert_eq!(back.desktop_screens, screens);
         assert_eq!(
             back.desktop_positions,
             BTreeMap::from([("Old".to_string(), (9, 9))]),

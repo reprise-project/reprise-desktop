@@ -36,17 +36,17 @@ const RETRY_AFTER: Duration = Duration::from_secs(60);
 /// What a picture looked like at an icon size, `None` once the helper gave none.
 struct Worn {
     stamp: Option<(std::time::SystemTime, u64)>,
-    px: i32,
     canvas: Option<Arc<Canvas>>,
     at: Instant,
     /// Unique per landing, so a cell redraws when its picture changes.
     serial: u64,
 }
 
-/// The desktop's folder pictures, by picture path, and the round fetching more.
+/// The desktop's folder pictures, by picture path and icon size (one per output scale), and the
+/// round fetching more.
 #[derive(Default)]
 pub(crate) struct Pictures {
-    worn: HashMap<PathBuf, Worn>,
+    worn: HashMap<PathBuf, HashMap<i32, Worn>>,
     /// The round running: its icon size and its stop flag.
     round: Option<(i32, Arc<AtomicBool>)>,
     serial: u64,
@@ -55,13 +55,14 @@ pub(crate) struct Pictures {
 impl Pictures {
     /// The picture `path` at `px` device pixels and its landing's serial, once it has landed.
     pub(crate) fn shown(&self, path: &Path, px: i32) -> Option<(u64, Arc<Canvas>)> {
-        let w = self.worn.get(path).filter(|w| w.px == px)?;
+        let w = self.worn_at(path, px)?;
         Some((w.serial, w.canvas.clone()?))
     }
 
     /// The pictures `named` (the listed folders') that still want asking for at `px`: none yet
     /// at that size or changed since (a new stamp), then those that gave none over [`RETRY_AFTER`]
     /// ago, oldest first. Forgets the ones no folder names; a changed one shows meanwhile.
+    /// Another size keeps what it wears.
     fn wanted<'a>(
         &mut self,
         named: impl IntoIterator<Item = &'a FolderPicture>,
@@ -73,17 +74,16 @@ impl Pictures {
         self.worn.retain(|p, _| named.contains_key(p));
         let mut want: Vec<FolderPicture> = (named.into_values())
             .filter(|p| {
-                self.worn.get(&p.path).is_none_or(|w| {
-                    w.px != px
-                        || w.stamp != p.stamp
+                self.worn_at(&p.path, px).is_none_or(|w| {
+                    w.stamp != p.stamp
                         || (w.canvas.is_none() && now.duration_since(w.at) >= RETRY_AFTER)
                 })
             })
             .cloned()
             .collect();
         let gave_none = |p: &FolderPicture| {
-            (self.worn.get(&p.path))
-                .filter(|w| w.px == px && w.stamp == p.stamp && w.canvas.is_none())
+            (self.worn_at(&p.path, px))
+                .filter(|w| w.stamp == p.stamp && w.canvas.is_none())
                 .map(|w| w.at)
         };
         want.sort_by_cached_key(|p| (gave_none(p), p.path.clone()));
@@ -94,12 +94,23 @@ impl Pictures {
         self.serial += 1;
         let worn = Worn {
             stamp: picture.stamp,
-            px,
             canvas: canvas.map(Arc::new),
             at: now,
             serial: self.serial,
         };
-        self.worn.insert(picture.path, worn);
+        self.worn.entry(picture.path).or_default().insert(px, worn);
+    }
+
+    /// Forgets the pictures worn at a size no output draws at now (`pxs`).
+    fn keep_sizes(&mut self, pxs: &[i32]) {
+        for sizes in self.worn.values_mut() {
+            sizes.retain(|px, _| pxs.contains(px));
+        }
+        self.worn.retain(|_, sizes| !sizes.is_empty());
+    }
+
+    fn worn_at(&self, path: &Path, px: i32) -> Option<&Worn> {
+        self.worn.get(path)?.get(&px)
     }
 }
 
@@ -114,23 +125,32 @@ pub(crate) fn icon_of(thumb: &thumbpipe::Thumb, scale: i32) -> Canvas {
 
 impl State {
     /// Starts a round of the thumbnail helper for the listed folders' pictures that have not
-    /// landed at the desktop's icon size, unless one runs: a new size stops it, and the next
-    /// round starts when it ends.
+    /// landed at an icon size the outputs draw at, one size a round, unless one runs: a size no
+    /// output draws at any more stops it, and the next round starts when it ends.
     pub(crate) fn ask_desktop_pictures(&mut self) {
-        let px = ICON_PX * self.draw_scale_at(self.first_output().as_ref());
+        let pxs = self.desk_icon_sizes();
         let Some(view) = self.desktop.as_mut() else {
             return;
         };
+        // With no output in the layout the pictures wait for one to return.
+        if pxs.is_empty() {
+            return;
+        }
+        view.pictures.keep_sizes(&pxs);
         if let Some((at, stop)) = &view.pictures.round {
-            if *at != px {
+            if !pxs.contains(at) {
                 stop.store(true, Ordering::Release);
             }
             return;
         }
-        let named = view.entries.iter().filter_map(|e| e.picture.as_ref());
-        let want = view.pictures.wanted(named, px, Instant::now());
+        let now = Instant::now();
+        let asked = pxs.iter().find_map(|&px| {
+            let named = view.entries.iter().filter_map(|e| e.picture.as_ref());
+            let want = view.pictures.wanted(named, px, now);
+            (!want.is_empty()).then_some((px, want))
+        });
         // Without the loop's channel no picture could land.
-        let Some(to_loop) = self.fsjobs.sender().filter(|_| !want.is_empty()) else {
+        let (Some((px, want)), Some(to_loop)) = (asked, self.fsjobs.sender()) else {
             return;
         };
         let stop = Arc::new(AtomicBool::new(false));

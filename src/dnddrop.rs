@@ -1000,7 +1000,7 @@ mod tests {
         let (inside, outside) = (t.join("link/a.txt"), t.join("other/b.txt"));
         std::fs::write(t.join("real/a.txt"), "").unwrap();
         std::fs::write(&outside, "").unwrap();
-        let target = DropTarget::Desktop((0, 0));
+        let target = DropTarget::Desktop((0, 0).into());
         let dir = t.join("real");
         let one = sort(vec![Dropped::File(inside.clone())], &target, Some(&dir));
         assert!(one.in_place && one.same);

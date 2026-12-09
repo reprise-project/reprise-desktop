@@ -1220,47 +1220,37 @@ impl State {
         });
     }
 
-    /// Hold the desktop icons' cells flat in the first output's desktop field, where they lie,
-    /// leaving out the icons a placed drag carries; the other outputs' fields get none.
+    /// Hold the desktop icons' cells flat in each output's desktop field, where they lie, leaving
+    /// out the icons a placed drag carries.
     pub fn water_obstacles(&mut self) {
         if !self.ripples_on() {
             return;
         }
-        let first = self.first_output();
-        let rects = match (&first, self.desktop.as_ref()) {
-            (Some(out), Some(view)) => {
-                let dragged: Vec<usize> = self
-                    .drags
-                    .armed
-                    .as_ref()
-                    .filter(|d| d.water_last.is_some())
-                    .map(|d| {
-                        d.sources
-                            .iter()
-                            .filter_map(|s| match s {
-                                DragSource::Icon { id, .. } => {
-                                    crate::desktop::find(&view.entries, id)
-                                }
-                                _ => None,
-                            })
-                            .collect()
-                    })
-                    .unwrap_or_default();
-                let b = self.layout_box(Some(out));
-                let scale = out.current_scale().fractional_scale();
-                obstacle_rects(&view.cells, &dragged, (b.x, b.y), scale)
-            }
+        let dragged: Vec<usize> = match (self.drags.armed.as_ref(), self.desktop.as_ref()) {
+            (Some(d), Some(view)) if d.water_last.is_some() => (d.sources.iter())
+                .filter_map(|s| match s {
+                    DragSource::Icon { id, .. } => crate::desktop::find(&view.entries, id),
+                    _ => None,
+                })
+                .collect(),
             _ => Vec::new(),
         };
-        let first = first.map(|o| o.name());
         for (name, pane) in self.water.pane_keys() {
             if pane != Pane::Desktop {
                 continue;
             }
-            let field = if Some(&name) == first.as_ref() {
-                rects.clone()
-            } else {
-                Vec::new()
+            let out = (self.scene.outputs().iter()).find(|o| o.name() == name);
+            let field = match (out, self.desktop.as_ref()) {
+                (Some(out), Some(view)) => {
+                    let b = self.layout_box(Some(out));
+                    let skip: Vec<usize> = (view.cells.iter().enumerate())
+                        .filter(|(i, c)| dragged.contains(i) || !b.contains(c.x, c.y))
+                        .map(|(i, _)| i)
+                        .collect();
+                    let scale = out.current_scale().fractional_scale();
+                    obstacle_rects(&view.cells, &skip, (b.x, b.y), scale)
+                }
+                _ => Vec::new(),
             };
             self.water.set_obstacles(&name, field);
         }

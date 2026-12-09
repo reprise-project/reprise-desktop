@@ -317,11 +317,12 @@ impl State {
     /// pointer step draws nothing. A look with a selection box (Glass) shows that
     /// box instead.
     fn place_band(&mut self, band: Option<Rect>) {
-        let out = self.first_output();
-        let (scale, screen) = match &out {
-            Some(o) => (self.draw_scale_at(Some(o)).max(1), self.layout_box(Some(o))),
-            None => (1, Rect::default()),
-        };
+        // One strip serves every output: drawn at the finest scale, as wide as the widest.
+        let desks = self.desks();
+        let scale = desks.iter().map(|d| d.scale).max().unwrap_or(1);
+        let screen = (desks.iter())
+            .map(|d| self.layout_box(Some(&d.output)))
+            .fold((0, 0), |(w, h), b| (w.max(b.width), h.max(b.height)));
         let ink = self.config.theme.colors.background.inverted();
         let boxed = reprisekit::look::widgets::selection_box(&self.config.theme.look);
         let Some(view) = self.desktop.as_mut() else {
@@ -359,7 +360,7 @@ impl State {
             .band_strip
             .is_some_and(|(s, c, w, h)| s == scale && c == ink && w >= need_w && h >= need_h);
         if !fits {
-            let (w, h) = (need_w.max(screen.width + 1), need_h.max(screen.height + 1));
+            let (w, h) = (need_w.max(screen.0 + 1), need_h.max(screen.1 + 1));
             view.band_strip = Some((scale, ink, w, h));
             let across = band_strip(w, false, scale, ink);
             let down = band_strip(h, true, scale, ink);

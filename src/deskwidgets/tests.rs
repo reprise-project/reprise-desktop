@@ -169,7 +169,7 @@ fn widgets_stand_clear_of_icons_move_by_drag_and_come_back_after_a_restart() {
     assert_eq!(h.state.widgets.shown.len(), 3);
     let grid = h.state.desktop_grid();
     let area = h.state.usable_area(Some(&out));
-    let blocked = h.state.icon_blocked();
+    let blocked = h.state.icon_blocked_on(&out);
     let view = h.state.desktop.as_ref().unwrap();
     for r in &view.cells {
         let c = desktop::cell_at(grid, area, r.x, r.y);
