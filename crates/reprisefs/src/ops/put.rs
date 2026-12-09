@@ -1552,8 +1552,8 @@ type AfterBinning = Option<fn(&Path, &AtomicBool)>;
 
 #[cfg(test)]
 thread_local! {
-    /// Tests: what runs right after a restore's merge sent the file at this path to the bin,
-    /// given the merge's stop flag.
+    /// Tests: what runs right after a restore, or its merge, sent the file at this path to the bin,
+    /// given the restore's stop flag.
     pub(crate) static AFTER_BINNING: std::cell::Cell<AfterBinning> =
         const { std::cell::Cell::new(None) };
 }

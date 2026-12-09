@@ -198,7 +198,7 @@ impl BinDir {
     /// Move `name` from the open folder `dir` into `files/` under the first of `stems` free there,
     /// its record `body` claimed first with `O_EXCL` as [`crate::trash::trash_in`] claims one; the
     /// stem it took. An item other than `id` (device and inode), which took the name since the
-    /// caller looked, goes back under its name and fails as [`changed`].
+    /// caller looked, stays or goes back under its name and fails as [`changed`].
     pub(crate) fn take(
         &self,
         (dir, name): (BorrowedFd, &CStr),
@@ -210,6 +210,15 @@ impl BinDir {
         let (Sub::Dir(files), Sub::Dir(info)) = (&self.files, &self.info) else {
             return Err(io::ErrorKind::NotFound.into());
         };
+        // The moved entry is compared with this held item, not with `id`: an overlay copy-up can
+        // give a lower file a new id, which the held item shares; an item swapped in still differs.
+        let held = open_at(dir, name, libc::O_PATH | libc::O_NOFOLLOW)?;
+        let held_id = || stat_fd(held.as_fd()).map(|st| (st.st_dev, st.st_ino));
+        if held_id()? != id {
+            return Err(changed());
+        }
+        #[cfg(test)]
+        before_move();
         for stem in stems {
             let record = c_name(&crate::trash::info_name(OsStr::new(&stem)))?;
             let claim = match create_new(info.as_fd(), &record) {
@@ -223,7 +232,8 @@ impl BinDir {
                 .and_then(|()| rename_free(dir, name, files.as_fd(), &to));
             match moved {
                 Ok(())
-                    if stat_at(files.as_fd(), &to).is_ok_and(|st| (st.st_dev, st.st_ino) == id) =>
+                    if stat_at(files.as_fd(), &to)
+                        .is_ok_and(|st| held_id().ok() == Some((st.st_dev, st.st_ino))) =>
                 {
                     return Ok(stem);
                 }
@@ -292,21 +302,10 @@ pub(crate) fn restore_beneath(
     name: &OsStr,
 ) -> io::Result<PathBuf> {
     let rel = beneath(top, dir).ok_or_else(outside)?;
-    let from = c_name(files.file_name().ok_or_else(outside)?)?;
     let mut made = Vec::new();
     let landed = (|| {
         let at = open_steps(&c_path(top)?, &rel, Some(&mut made))?;
-        let src = bin.files_fd()?;
-        for candidate in crate::names::numbered(name, crate::names::paren) {
-            let to = c_name(&candidate)?;
-            match rename_free(src, &from, at.as_fd(), &to) {
-                Ok(()) => return Ok(top.join(&rel).join(candidate)),
-                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
-                Err(e) if e.raw_os_error() == Some(libc::EXDEV) => return Err(other_drive()),
-                Err(e) => return Err(e),
-            }
-        }
-        unreachable!("numbered never ends")
+        restore_into(bin, files, at.as_fd(), &top.join(&rel), name)
     })();
     if landed.is_err() {
         for (parent, part) in made.iter().rev() {
@@ -314,6 +313,33 @@ pub(crate) fn restore_beneath(
         }
     }
     landed
+}
+
+/// Move drive trash item `files` to `name` in the open folder `at`, known as `dir`, numbered
+/// beside a taken name; where it landed, by the folder's path now when it moved since.
+pub(crate) fn restore_into(
+    bin: &BinDir,
+    files: &Path,
+    at: BorrowedFd,
+    dir: &Path,
+    name: &OsStr,
+) -> io::Result<PathBuf> {
+    let from = c_name(files.file_name().ok_or_else(outside)?)?;
+    let src = bin.files_fd()?;
+    for candidate in crate::names::numbered(name, crate::names::paren) {
+        let to = c_name(&candidate)?;
+        match rename_free(src, &from, at, &to) {
+            Ok(()) => {
+                let here = std::fs::read_link(format!("/proc/self/fd/{}", at.as_raw_fd()));
+                let here = here.ok().filter(|p| p.is_absolute());
+                return Ok(here.as_deref().unwrap_or(dir).join(candidate));
+            }
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(e) if e.raw_os_error() == Some(libc::EXDEV) => return Err(other_drive()),
+            Err(e) => return Err(e),
+        }
+    }
+    unreachable!("numbered never ends")
 }
 
 /// The folder `path` under the drive's `top`, opened from `top` one step at a time through no
@@ -359,6 +385,22 @@ fn open_steps(
         }
     }
     Ok(at)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Tests: what runs once the item going to the bin is held and checked, before it moves.
+    pub(crate) static BEFORE_MOVE: std::cell::RefCell<Option<Box<dyn Fn()>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+pub(crate) fn before_move() {
+    BEFORE_MOVE.with_borrow(|then| {
+        if let Some(then) = then {
+            then();
+        }
+    });
 }
 
 /// What [`BinDir::take`] fails with when another item took the name it was sending to the bin.

@@ -254,6 +254,6 @@ fn landed_at(dir: BorrowedFd, name: &CStr, path: &Path) -> Option<Landed> {
     }
     Some(Landed {
         id,
-        contents: crate::undo::contents(path).ok()?,
+        contents: crate::undo::contents_at(dir, name).ok()?,
     })
 }

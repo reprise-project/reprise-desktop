@@ -1034,7 +1034,6 @@ pub fn landed(path: &Path) -> Option<Landed> {
 /// and a file's or link's size and modification time. Change times and folder times stay out,
 /// since a rename and its undo move them without changing anything in the copy.
 pub(crate) fn contents(path: &Path) -> io::Result<u64> {
-    use std::os::unix::ffi::OsStrExt;
     let mut sum = 0u64;
     let mut todo = vec![PathBuf::new()];
     while let Some(rel) = todo.pop() {
@@ -1045,24 +1044,64 @@ pub(crate) fn contents(path: &Path) -> io::Result<u64> {
             path.join(&rel)
         };
         let m = std::fs::symlink_metadata(&at)?;
-        let mut h = Fnv::default();
-        h.write(rel.as_os_str().as_bytes());
-        h.write(&[0]);
-        h.write(&m.ino().to_le_bytes());
-        h.write(&m.mode().to_le_bytes());
+        let file = (!m.is_dir()).then(|| (m.size(), m.mtime(), m.mtime_nsec()));
+        sum = sum.wrapping_add(entry_sum(&rel, m.ino(), m.mode(), file));
         if m.is_dir() {
             for e in std::fs::read_dir(&at)? {
                 todo.push(rel.join(e?.file_name()));
             }
-        } else {
-            h.write(&m.size().to_le_bytes());
-            h.write(&m.mtime().to_le_bytes());
-            h.write(&m.mtime_nsec().to_le_bytes());
         }
-        // A sum, so the order `read_dir` lists entries in does not count.
-        sum = sum.wrapping_add(h.0);
     }
     Ok(sum)
+}
+
+/// [`contents`] of `name` in the open folder `dir`, each folder in it opened from its parent's
+/// descriptor through no link.
+pub(crate) fn contents_at(dir: std::os::fd::BorrowedFd, name: &std::ffi::CStr) -> io::Result<u64> {
+    use crate::ops::at::{open_dir, stat_at, stat_fd};
+    use std::os::unix::ffi::OsStrExt;
+    use std::rc::Rc;
+    let mut sum = 0u64;
+    let mut todo = vec![(
+        PathBuf::new(),
+        Rc::new(dir.try_clone_to_owned()?),
+        name.to_owned(),
+    )];
+    while let Some((rel, parent, name)) = todo.pop() {
+        use std::os::fd::AsFd;
+        let st = stat_at(parent.as_fd(), &name)?;
+        if st.st_mode & libc::S_IFMT != libc::S_IFDIR {
+            let file = Some((st.st_size as u64, st.st_mtime, st.st_mtime_nsec));
+            sum = sum.wrapping_add(entry_sum(&rel, st.st_ino, st.st_mode, file));
+            continue;
+        }
+        // The folder's id is read off the folder opened, whose entries are the ones summed.
+        let fd = Rc::new(open_dir(parent.as_fd(), &name, false)?);
+        let st = stat_fd(fd.as_fd())?;
+        sum = sum.wrapping_add(entry_sum(&rel, st.st_ino, st.st_mode, None));
+        for (child, _) in crate::ops::entries_at(fd.as_fd())? {
+            let child_rel = rel.join(std::ffi::OsStr::from_bytes(child.to_bytes()));
+            todo.push((child_rel, fd.clone(), child));
+        }
+    }
+    Ok(sum)
+}
+
+/// One entry's share of [`contents`]: its path under the top, inode and type, and for a file or
+/// link its size and modification time. A sum, so the order a folder lists in does not count.
+fn entry_sum(rel: &Path, ino: u64, mode: u32, file: Option<(u64, i64, i64)>) -> u64 {
+    use std::os::unix::ffi::OsStrExt;
+    let mut h = Fnv::default();
+    h.write(rel.as_os_str().as_bytes());
+    h.write(&[0]);
+    h.write(&ino.to_le_bytes());
+    h.write(&mode.to_le_bytes());
+    if let Some((size, mtime, nsec)) = file {
+        h.write(&size.to_le_bytes());
+        h.write(&mtime.to_le_bytes());
+        h.write(&nsec.to_le_bytes());
+    }
+    h.0
 }
 
 /// 64-bit FNV-1a, stable across builds: a fingerprint is written to the session's history file
@@ -1485,6 +1524,27 @@ impl UndoStack {
 mod tests {
     use super::*;
     use std::fs;
+
+    /// A merge's Undo compares a fingerprint read through its folder's descriptor with one the
+    /// move recorded by path, so both reads sum alike.
+    #[test]
+    fn a_fingerprint_read_through_a_folder_matches_the_one_read_by_path() {
+        use crate::ops::at::{c_name, c_path, cwd, open_dir};
+        use std::os::fd::AsFd;
+        let t = tempfile::tempdir().unwrap();
+        let top = t.path().join("top");
+        fs::create_dir_all(top.join("a/b")).unwrap();
+        fs::write(top.join("a/b/f.txt"), "f").unwrap();
+        fs::write(top.join("g.txt"), "g").unwrap();
+        std::os::unix::fs::symlink("/", top.join("a/up")).unwrap();
+        let dir = open_dir(cwd(), &c_path(t.path()).unwrap(), true).unwrap();
+        let at = |name: &str| contents_at(dir.as_fd(), &c_name(name.as_ref()).unwrap()).unwrap();
+        assert_eq!(at("top"), contents(&top).unwrap());
+        let file = t.path().join("top/g.txt");
+        let sub = open_dir(dir.as_fd(), c"top", false).unwrap();
+        let g = contents_at(sub.as_fd(), c"g.txt").unwrap();
+        assert_eq!(g, contents(&file).unwrap());
+    }
 
     #[test]
     fn undo_of_empty_stack_is_none() {
