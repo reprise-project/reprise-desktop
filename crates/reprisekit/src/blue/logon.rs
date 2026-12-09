@@ -983,7 +983,8 @@ fn draw_password_row(
     pen.lines(c, &lines, (r.x, r.y, r.width), k, Align::Left);
 }
 
-/// A white field showing `part`'s edit; a read-only one keeps the face colour.
+/// A white field showing `part`'s edit, from its start without the focus; a read-only one keeps
+/// the face colour.
 fn draw_field(
     c: &mut Canvas,
     m: &Logon,
@@ -1021,8 +1022,11 @@ fn draw_field(
         at.height - 2 * s,
     );
     let p = Paint { s, ..theme.paint() };
-    let first = edit_first_visible(pen.text, &edit, inner.width, pen.px, 0);
     let caret = Caret::new(m.focus == part && !m.busy, true);
+    let first = match caret.focused() {
+        true => edit_first_visible(pen.text, &edit, inner.width, pen.px, 0),
+        false => 0,
+    };
     draw_edit(c, pen.text, &edit, inner, pen.px, &p, caret, first);
 }
 

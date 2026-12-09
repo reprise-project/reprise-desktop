@@ -1,7 +1,7 @@
 //! Drags, drops and pastes onto the File name field.
 
 use super::{FileDlg, Focus, Hit, NamePaste};
-use crate::classic::widgets::{LINE_H, edit_first_visible};
+use crate::classic::widgets::LINE_H;
 use crate::raster::Rect;
 use crate::text::TextRenderer;
 
@@ -22,10 +22,7 @@ impl FileDlg {
         }
         let first = match self.name_drop {
             Some((_, first)) => first,
-            None => {
-                let w = self.name_inner(text, px, r).width;
-                edit_first_visible(text, &self.filename, w, px, 0)
-            }
+            None => self.name_first(),
         };
         self.name_drop = Some((x, first));
         true

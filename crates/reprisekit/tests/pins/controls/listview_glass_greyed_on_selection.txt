@@ -1,0 +1,8 @@
+Light active true scale 1 bb643509000e22f2
+Light active true scale 2 4f4a878d29c72086
+Light active false scale 1 91a146b84f628e6c
+Light active false scale 2 6bf20c90d4c9847c
+Dark active true scale 1 2059186ea7a9c916
+Dark active true scale 2 6dbe407b5ce0102a
+Dark active false scale 1 6b44da1392aac18f
+Dark active false scale 2 72c50408587219e3

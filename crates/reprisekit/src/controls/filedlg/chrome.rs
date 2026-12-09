@@ -22,7 +22,7 @@ use super::{
     filename_label, split_mnemonic, views_items,
 };
 use crate::art::cmdglyph::{self, CmdGlyph};
-use crate::classic::widgets::{BUTTON_H, FIELD_PAD, edit_first_visible};
+use crate::classic::widgets::{BUTTON_H, FIELD_PAD};
 use crate::controls::breadcrumb::{self, Part};
 use crate::controls::combo;
 use crate::controls::commandbar::{self, Commandbar, RightItem};
@@ -1141,8 +1141,7 @@ impl FileDlg {
         let focus = match hit {
             Some(Hit::FileName) => {
                 let inner = self.name_inner(text, px, r);
-                let first = edit_first_visible(text, &self.filename, inner.width, px, 0);
-                let at = self.name_index_at(text, px, first, x - inner.x);
+                let at = self.name_index_at(text, px, self.name_first(), x - inner.x);
                 if !self.filename.press_middle(at) {
                     return false;
                 }
