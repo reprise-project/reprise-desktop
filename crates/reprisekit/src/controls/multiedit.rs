@@ -1097,12 +1097,14 @@ fn row_x(text: &TextRenderer, m: &Metrics, edit: &MultiEdit, wrap: Option<i32>, 
     rt.pen_at(&expand(raw, m.tab_cols), e, m.bold, m.font_px)
 }
 
-/// The renderer that lays out the rows of `line`, as one paragraph in the line's direction.
+/// The renderer that lays out the rows of `line`, as one paragraph in the line's direction and
+/// its CJK in the line's language.
 pub fn line_text<'t>(text: &'t TextRenderer, line: &str) -> &'t TextRenderer {
-    match crate::text::has_rtl(line) {
+    let text = match crate::text::has_rtl(line) {
         true => text.paragraph(crate::text::rtl_paragraph(line)),
         false => text,
-    }
+    };
+    text.lang_of(line)
 }
 
 /// The column on `row` nearest `x` px from the row's start.
@@ -1703,7 +1705,7 @@ pub fn draw(
         let line = composed.as_ref().map_or(line, |(t, ..)| t);
         let shown = expand(line, m.tab_cols);
         let mut row_hl = Vec::new();
-        let width = text.measure(&shown, m.bold, m.font_px);
+        let width = rt.measure(&shown, m.bold, m.font_px);
         let r = Rect::new(x0, y, width.max(inner.right() - x0).max(1), line_h);
         // From the inset to the box's edge: fitted to its advances, a row's end glyphs would move
         // at scale 2.
@@ -1931,8 +1933,8 @@ pub fn access(
             let row = edit.row(text, m, lay.wrap, ri);
             let run = &edit.lines[row.line][row.start..row.end];
             let y = lay.inner.y + 1 + (ri as i32 - view.top as i32) * m.line_h;
-            let w = text.measure(&expand(run, m.tab_cols), m.bold, m.font_px);
             let rt = line_text(text, &edit.lines[row.line]);
+            let w = rt.measure(&expand(run, m.tab_cols), m.bold, m.font_px);
             access::Placed {
                 parent: id,
                 line: access::Line {

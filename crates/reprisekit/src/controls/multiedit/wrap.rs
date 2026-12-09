@@ -30,6 +30,7 @@ impl Row {
 /// Where `line`'s rows after the first start at `width` px: before a word crossing the edge, or
 /// inside one wider than a row. Spaces ending a row hang past it; tabs stop from the row's start.
 pub fn breaks(text: &TextRenderer, m: &Metrics, line: &str, width: i32) -> Vec<usize> {
+    let text = text.lang_of(line);
     let tab_cols = m.tab_cols.max(1);
     let space = text.advance(' ', m.bold, m.font_px);
     // A cluster's advance as the whole line lays it out, so joined letters wrap at their width.

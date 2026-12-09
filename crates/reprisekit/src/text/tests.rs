@@ -515,14 +515,67 @@ fn tahoma_widths_match_hdmx() {
     assert_eq!(r.measure("Start", true, 11), 29);
 }
 
+#[test]
+fn the_cjk_chars_of_a_string_with_kana_or_hangul_take_its_language() {
+    let r = TextRenderer::with_faces(None, None, false);
+    let pieces = |text| r.pieces(text, false).map(|(.., p)| p).collect::<Vec<_>>();
+    use crate::fontfallback::Lang::{Ja, Ko};
+    assert_eq!(
+        pieces("a漢の"),
+        [
+            Piece::Char('a'),
+            Piece::Hinted('漢', Ja),
+            Piece::Hinted('の', Ja)
+        ]
+    );
+    assert_eq!(
+        pieces("漢한"),
+        [Piece::Hinted('漢', Ko), Piece::Hinted('한', Ko)]
+    );
+    assert_eq!(
+        pieces("汉字"),
+        [Piece::Char('汉'), Piece::Char('字')],
+        "Han alone keeps the locale's order"
+    );
+    let han = |text| {
+        (r.drawn(text, false).into_iter())
+            .find(|d| d.text == "漢")
+            .map(|d| d.piece)
+    };
+    assert_eq!(
+        han("の\u{5D0}漢"),
+        Some(Piece::Hinted('漢', Ja)),
+        "a run past right-to-left text takes the whole string's"
+    );
+}
+
+#[test]
+fn a_caret_in_cjk_text_measures_its_prefix_in_the_whole_text_s_language() {
+    let r = TextRenderer::cjk_stub(9, 12);
+    let text = "漢字の";
+    let drawn = r.measure_to(text, 6, false, 11);
+    assert_eq!(drawn, 24, "the line draws its Han in Japanese");
+    assert_eq!(r.pen_at(text, 6, false, 11), drawn);
+    assert_eq!(r.selection_boxes(text, 3..6, false, 11), [(3..6, 12, 24)]);
+}
+
+#[test]
+fn an_ellipsized_cut_guesses_from_what_it_shows() {
+    let r = TextRenderer::cjk_stub(9, 12);
+    let cut = r.ellipsize("漢字漢字の", 12 * 2 + 15, false, 11);
+    assert_eq!(cut, "漢字...");
+    let pieces: Vec<_> = r.pieces(&cut, false).map(|(.., p)| p).take(2).collect();
+    assert_eq!(pieces, [Piece::Char('漢'), Piece::Char('字')]);
+}
+
 fn missing_chars(r: &TextRenderer, n: usize) -> Vec<char> {
     let face = r.face(false).expect("a face");
     let v: Vec<char> = (0x10_0000u32..0x10_FFFD)
         .filter_map(char::from_u32)
         .filter(|&ch| face.get_char_index(ch as usize).is_none())
         .filter(|&ch| {
-            r.fallback_face(ch, false, false).is_none()
-                && r.fallback_face(ch, true, false).is_none()
+            r.fallback_face(ch, false, false, None).is_none()
+                && r.fallback_face(ch, true, false, None).is_none()
         })
         .take(n)
         .collect();
@@ -539,7 +592,7 @@ fn a_char_the_ui_face_lacks_draws_from_a_fallback_face() {
     let face = r.face(false).expect("a face");
     if face.get_char_index('中' as usize).is_some()
         || !matches!(
-            crate::fontfallback::fontconfig_face_for('中', false, false),
+            crate::fontfallback::fontconfig_face_for('中', false, false, None),
             Ok(Some(_))
         )
     {
@@ -577,13 +630,13 @@ fn mono_text_draws_a_fallback_char_from_a_bitmap_face_at_scale_1_only() {
     let face = r.face(false).expect("a face");
     if face.get_char_index('中' as usize).is_some()
         || !matches!(
-            crate::fontfallback::fontconfig_face_for('中', false, false),
+            crate::fontfallback::fontconfig_face_for('中', false, false, None),
             Ok(Some(_))
         )
     {
         return;
     }
-    let bitmap = r.fallback_face('中', false, true).is_some_and(|f| {
+    let bitmap = r.fallback_face('中', false, true, None).is_some_and(|f| {
         let strikes = fixed_sizes(&f)
             .iter()
             .map(|s| ((s.y_ppem + 32) >> 6) as u32);
@@ -687,7 +740,7 @@ fn a_bitmap_strike_at_the_device_size_draws_only_for_an_output_at_scale_1() {
         "the glyph inks at output scale 2"
     );
     assert_ne!(lit(&two), 22 * 22, "no strike block at output scale 2");
-    if let Ok(Some(_)) = crate::fontfallback::fontconfig_face_for('中', false, false) {
+    if let Ok(Some(_)) = crate::fontfallback::fontconfig_face_for('中', false, false, None) {
         assert!(
             two.pixels.iter().any(|&p| p != 0 && p != 0xFFFF_FFFF),
             "smoothed outline at output scale 2"

@@ -9,8 +9,8 @@ pub use crate::fontcache::{
 };
 pub use crate::fontfallback::{FaceFile, FaceQuery, system_face};
 use crate::fontfallback::{
-    FallbackCache, FallbackDraw, NoAnswer, fallback_draw, fallback_strike, fontconfig_face_for,
-    no_fallback,
+    FallbackCache, FallbackDraw, Lang, NoAnswer, cjk, fallback_draw, fallback_strike,
+    fontconfig_face_for, no_fallback,
 };
 use crate::raster::{Canvas, Rect};
 use crate::theme::{Color, FontConfig};
@@ -396,11 +396,13 @@ fn cluster_floor(text: &str, end: usize) -> usize {
         .unwrap_or(0)
 }
 
-/// What one glyph draws: a char, an emoji sequence the emoji face draws whole, as that glyph, or
-/// a glyph a run shaped to in the face in its slot ([`shape::Shapers`]).
+/// What one glyph draws: a char, a CJK char of a string guessed to be in a [`Lang`], an emoji
+/// sequence the emoji face draws whole, as that glyph, or a glyph a run shaped to in the face in
+/// its slot ([`shape::Shapers`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Piece {
     Char(char),
+    Hinted(char, Lang),
     Emoji(u32),
     Shaped { face: u8, gid: u32 },
 }
@@ -409,6 +411,10 @@ enum Piece {
 /// bold when `bold`.
 struct Pieces<'t, 'r> {
     r: &'r TextRenderer,
+    /// The language its CJK chars take: `None` until the first one asks [`TextRenderer::lang_for`]
+    /// of `rest` as it was made.
+    lang: Option<Option<Lang>>,
+    whole: &'t str,
     rest: &'t str,
     at: usize,
     bold: bool,
@@ -487,7 +493,13 @@ impl<'t> Iterator for Pieces<'t, '_> {
                 let gid = self.r.emoji_font()?.sequence(cluster)?;
                 Some((cluster, Piece::Emoji(gid)))
             });
-        let (s, piece) = sequence.unwrap_or_else(|| (&self.rest[..ch.len_utf8()], Piece::Char(ch)));
+        let (s, piece) = sequence.unwrap_or_else(|| {
+            let lang = cjk(ch)
+                .then(|| *self.lang.get_or_insert_with(|| self.r.lang_for(self.whole)))
+                .flatten();
+            let piece = lang.map_or(Piece::Char(ch), |lang| Piece::Hinted(ch, lang));
+            (&self.rest[..ch.len_utf8()], piece)
+        });
         let at = self.at;
         self.rest = &self.rest[s.len()..];
         self.at += s.len();
@@ -865,7 +877,7 @@ pub struct TextRenderer {
     ink_emoji: bool,
     pass: Pass,
     /// The inked, without-colour and colour-only variants, made on first use.
-    variants: [OnceCell<Box<TextRenderer>>; 5],
+    variants: [OnceCell<Box<TextRenderer>>; 7],
     /// Lines draw as paragraphs this way, right to left when true; `None` takes each line's first
     /// strong character ([`TextRenderer::paragraph`]).
     para: Option<bool>,
@@ -873,6 +885,9 @@ pub struct TextRenderer {
     face_scale: Option<[u32; 2]>,
     /// The faces runs shaped in, whose slots [`Piece::Shaped`] names; shared with `cache`.
     shapers: Rc<RefCell<shape::Shapers>>,
+    /// Every string's CJK chars take this language ([`TextRenderer::lang_of`]), else their own
+    /// string's guess.
+    lang: Option<Lang>,
 }
 
 fn coverage(bm: &freetype::Bitmap) -> Vec<u8> {
@@ -1009,6 +1024,7 @@ impl TextRenderer {
             para: None,
             face_scale: None,
             shapers: Rc::default(),
+            lang: None,
         }
     }
 
@@ -1059,6 +1075,7 @@ impl TextRenderer {
         t.pass = self.pass;
         t.face_scale = self.face_scale;
         t.para = self.para;
+        t.lang = self.lang;
         set(&mut t);
         t
     }
@@ -1106,6 +1123,47 @@ impl TextRenderer {
             Some(r) if r == rtl => self,
             _ => self.variant(3 + usize::from(rtl), |t| t.para = Some(rtl)),
         }
+    }
+
+    /// These faces drawing every string's CJK chars in `text`'s language: a part of `text` (a
+    /// wrapped row, a prefix measured for a caret) draws and measures as it does in `text`.
+    pub fn lang_of(&self, text: &str) -> &TextRenderer {
+        self.pinned(self.lang_for(text))
+    }
+
+    /// These faces with every string's CJK chars in `lang`, or this renderer for `None`.
+    pub(crate) fn pinned(&self, lang: Option<Lang>) -> &TextRenderer {
+        match lang {
+            None => self,
+            l if l == self.lang => self,
+            Some(Lang::Ja) => self.variant(5, |t| t.lang = Some(Lang::Ja)),
+            Some(Lang::Ko) => self.variant(6, |t| t.lang = Some(Lang::Ko)),
+        }
+    }
+
+    /// A stub renderer whose 漢, 字 and の are `hinted` px wide in Japanese and `plain` px wide
+    /// unhinted, so a measure shows which pieces it took.
+    #[cfg(test)]
+    pub(crate) fn cjk_stub(plain: i32, hinted: i32) -> TextRenderer {
+        let r = TextRenderer::stub(11, |_| 5);
+        for ch in ['漢', '字', 'の'] {
+            for (piece, advance) in [
+                (Piece::Char(ch), plain),
+                (Piece::Hinted(ch, Lang::Ja), hinted),
+            ] {
+                let g = Glyph {
+                    advance,
+                    ..Glyph::EMPTY
+                };
+                r.cache.borrow_mut().insert((Some(piece), false, 11, 1), g);
+            }
+        }
+        r
+    }
+
+    /// The language `text`'s CJK chars draw in: this renderer's own, else [`Lang::guess`].
+    pub(crate) fn lang_for(&self, text: &str) -> Option<Lang> {
+        self.lang.or_else(|| Lang::guess(text))
     }
 
     /// The advances of `text` up to each piece's end, from the start, with that end's byte: the
@@ -1339,8 +1397,9 @@ impl TextRenderer {
             return Some(f(g));
         }
         let (face, strike) = self.source(bold, size_px)?;
-        let ch = match piece {
-            Piece::Char(ch) => ch,
+        let (ch, lang) = match piece {
+            Piece::Char(ch) => (ch, None),
+            Piece::Hinted(ch, lang) => (ch, Some(lang)),
             Piece::Emoji(gid) => {
                 let glyph = self.colour_glyph(gid, bold, size_px, scale);
                 return Some(self.cached(key, glyph.unwrap_or(Glyph::EMPTY), f));
@@ -1362,12 +1421,12 @@ impl TextRenderer {
             Some(_) => None,
             None if self.own_glyphs || no_fallback(ch) => None,
             None => {
-                let strike = self.fallback_face(ch, bold, true).and_then(|fb| {
+                let strike = self.fallback_face(ch, bold, true, lang).and_then(|fb| {
                     let p = fallback_strike(strike_ppems(&fb), size_px)?;
                     Some((fb, p))
                 });
                 let outline = |px: u32| {
-                    let fb = self.fallback_face(ch, bold, false)?;
+                    let fb = self.fallback_face(ch, bold, false, lang)?;
                     let index = fb.get_char_index(ch as usize)?;
                     self.rasterize(&fb, index, px, None, true)
                 };
@@ -1478,8 +1537,21 @@ impl TextRenderer {
 
     /// `text` cut into the pieces its glyphs draw.
     fn pieces<'t>(&self, text: &'t str, bold: bool) -> Pieces<'t, '_> {
+        self.pieces_in(text, None, bold)
+    }
+
+    /// [`TextRenderer::pieces`] of `text` whose CJK chars take `lang` when it is `Some`: the
+    /// language of the string `text` is part of.
+    fn pieces_in<'t>(
+        &self,
+        text: &'t str,
+        lang: Option<Option<Lang>>,
+        bold: bool,
+    ) -> Pieces<'t, '_> {
         Pieces {
             r: self,
+            lang,
+            whole: text,
             rest: text,
             at: 0,
             bold,
@@ -1501,7 +1573,7 @@ impl TextRenderer {
         } else if self.own_glyphs {
             None
         } else {
-            let (file, face) = self.fallback_entry(run.chars().next()?, bold, false)?;
+            let (file, face) = self.fallback_entry(run.chars().next()?, bold, false, None)?;
             let slot = covers(&face).then(|| self.shapers.borrow_mut().slot(&file, &face, false));
             slot.flatten()
         }?;
@@ -1526,6 +1598,8 @@ impl TextRenderer {
             return self.pieces(text, bold).map(whole).collect();
         }
         let clusters = bidi::clusters(text, self.para);
+        // Once per line: each cluster's pieces guessing for themselves would rescan it.
+        let lang = Some(self.lang_for(text));
         let mut out = Vec::new();
         let mut k = 0;
         while k < clusters.len() {
@@ -1533,7 +1607,7 @@ impl TextRenderer {
             let (start, end) = (c.bytes.start, c.bytes.end);
             if !c.rtl {
                 out.extend(
-                    self.pieces(&text[start..end], bold)
+                    self.pieces_in(&text[start..end], lang, bold)
                         .map(|(at, s, piece)| Drawn {
                             at: start + at,
                             text: s,
@@ -1558,10 +1632,11 @@ impl TextRenderer {
             // In the text's order.
             let mut groups: Vec<DrawnCluster<'t>> = Vec::new();
             let mut open = false;
-            for (at, s, piece) in self.pieces(&text[lo..end], bold) {
+            for (at, s, piece) in self.pieces_in(&text[lo..end], lang, bold) {
                 let at = lo + at;
                 let piece = match piece {
                     Piece::Char(ch) => Piece::Char(bidi::mirrored(ch)),
+                    Piece::Hinted(ch, lang) => Piece::Hinted(bidi::mirrored(ch), lang),
                     p => p,
                 };
                 match groups.last_mut() {
@@ -1634,13 +1709,26 @@ impl TextRenderer {
     }
 
     /// The face that draws `ch`, which the UI face lacks: the block's previous face if it has it,
-    /// else the one fontconfig names (bitmap or outline per `bitmap`). `None` when no face has it.
-    fn fallback_face(&self, ch: char, bold: bool, bitmap: bool) -> Option<Face> {
-        self.fallback_entry(ch, bold, bitmap).map(|(_, f)| f)
+    /// else the one fontconfig names for `lang` (bitmap or outline per `bitmap`). `None` when no
+    /// face has it.
+    fn fallback_face(
+        &self,
+        ch: char,
+        bold: bool,
+        bitmap: bool,
+        lang: Option<Lang>,
+    ) -> Option<Face> {
+        self.fallback_entry(ch, bold, bitmap, lang).map(|(_, f)| f)
     }
 
     /// [`TextRenderer::fallback_face`] with the file it was opened from.
-    fn fallback_entry(&self, ch: char, bold: bool, bitmap: bool) -> Option<(FaceFile, Face)> {
+    fn fallback_entry(
+        &self,
+        ch: char,
+        bold: bool,
+        bitmap: bool,
+        lang: Option<Lang>,
+    ) -> Option<(FaceFile, Face)> {
         if bitmap && (self.antialias || self.prescaled) {
             return None;
         }
@@ -1671,9 +1759,9 @@ impl TextRenderer {
         } else {
             &self.fallback
         };
-        let find = |c: char, b: bool| fontconfig_face_for(c, b, bitmap);
+        let find = |c: char, b: bool| fontconfig_face_for(c, b, bitmap, lang);
         let mut cache = cache.borrow_mut();
-        let (file, face) = cache.pick_keyed(ch, bold, has, find, open)?;
+        let (file, face) = cache.pick_keyed(ch, bold, lang, has, find, open)?;
         Some((file.clone(), face.clone()))
     }
 
@@ -2251,7 +2339,7 @@ impl TextRenderer {
             let adv = self.with_piece(p, bold, size_px, s as u32, |g| g.advance);
             i64::from(adv.unwrap_or(0))
         };
-        let blank = |p: &Placed| matches!(p.piece, Piece::Char(c) if c.is_whitespace());
+        let blank = |p: &Placed| matches!(p.piece, Piece::Char(c) | Piece::Hinted(c, _) if c.is_whitespace());
         let mut a = 0;
         while a < placed.len() {
             let b = placed[a..]
@@ -2297,7 +2385,7 @@ impl TextRenderer {
     /// in left-to-right text, else where [`TextRenderer::caret_x`] puts it at scale 1.
     pub fn pen_at(&self, text: &str, at: usize, bold: bool, size_px: u32) -> i32 {
         if !self.bidi(text) {
-            return self.measure(&text[..at], bold, size_px);
+            return self.lang_of(text).measure(&text[..at], bold, size_px);
         }
         self.caret_x(text, at, 0, bold, size_px, 1)
     }
@@ -2350,7 +2438,8 @@ impl TextRenderer {
         size_px: u32,
     ) -> Vec<(std::ops::Range<usize>, i32, i32)> {
         if !self.bidi(text) {
-            let x = |i: usize| self.measure(&text[..i], bold, size_px);
+            let r = self.lang_of(text);
+            let x = |i: usize| r.measure(&text[..i], bold, size_px);
             return vec![(sel.clone(), x(sel.start), x(sel.end))];
         }
         let placed = self.pens(text, bold, size_px, 1, 0);

@@ -373,6 +373,7 @@ pub fn wrap_label(text: &TextRenderer, name: &str, max_w: i32, size_px: u32) -> 
         return Vec::new();
     }
     let shown = label_text(name);
+    let text = text.lang_of(&shown);
     let words: Vec<&str> = shown.split(' ').collect();
     let mut end = 1;
     while end < words.len() && text.measure(&words[..=end].join(" "), false, size_px) <= max_w {
@@ -403,6 +404,7 @@ pub fn label_cut(name: &str, lines: &[String]) -> bool {
 /// short, a too-wide word on its own line. Lines break at a single space, which
 /// belongs to neither line. Empty text is one empty line.
 pub fn wrap_edit(text: &TextRenderer, name: &str, max_w: i32, size_px: u32) -> Vec<Range<usize>> {
+    let text = text.lang_of(name);
     let mut lines = Vec::new();
     let (mut start, mut end) = (0, 0);
     let word_ends = name.match_indices(' ').map(|(i, _)| i).chain([name.len()]);
@@ -435,12 +437,14 @@ pub struct EditLine {
     /// The paragraph direction of the whole name when it holds right-to-left text: every line
     /// lays out as part of it.
     pub rtl: Option<bool>,
+    /// The language of the whole name's CJK, which every line draws in.
+    pub(crate) lang: Option<crate::fontfallback::Lang>,
 }
 
 impl EditLine {
-    /// `text` laying this line out in its name's paragraph direction.
+    /// `text` laying this line out in its name's paragraph direction and language.
     pub fn laid<'t>(&self, text: &'t TextRenderer) -> &'t TextRenderer {
-        self.rtl.map_or(text, |rtl| text.paragraph(rtl))
+        (self.rtl.map_or(text, |rtl| text.paragraph(rtl))).pinned(self.lang)
     }
 
     pub fn at(&self, text: &TextRenderer, font: u32, b: usize) -> i32 {
@@ -496,6 +500,7 @@ pub fn edit_layout_at(
     edit: &TextEdit,
     cell: Cell,
 ) -> EditLayout {
+    let text = text.lang_of(&edit.text);
     let size = cell.w * s;
     let step = (font as i32 + 2 * s).max(edit_ink_bottom(s, font, u, text, &edit.text));
     let ranges = wrap_edit(text, &edit.text, size - EDIT_WRAP_INSET * s, font);
@@ -525,6 +530,7 @@ pub fn edit_layout_at(
             width: widths[i],
             run,
             rtl,
+            lang: text.lang_for(&edit.text),
         });
     }
     EditLayout { rect, step, lines }
@@ -825,6 +831,7 @@ pub fn draw_cell_at(
         return;
     }
 
+    let text = text.lang_of(name);
     let label = label_layout(text, name, font, s, cell, theme.text);
     let l = label.rect;
     let rect = Rect::new(x0 + l.x, y0 + l.y, l.width, l.height);
@@ -921,6 +928,7 @@ pub fn label_layout(
     cell: Cell,
     u: TextUnits,
 ) -> LabelLayout {
+    let text = text.lang_of(name);
     let size = cell.w * s;
     let step = px as i32 + u.len(2) * s;
     let lines: Vec<LabelLine> = wrap_label(text, name, size - 4 * s, px)

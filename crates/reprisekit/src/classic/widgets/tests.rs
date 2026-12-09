@@ -1619,3 +1619,32 @@ fn grown_drop_buttons_pin() {
     }
     crate::pins::check("classic/drop_buttons_grown", &got);
 }
+
+#[test]
+fn a_scrolled_field_s_text_starts_where_its_line_lays_out_the_hidden_part() {
+    let text = TextRenderer::cjk_stub(9, 12);
+    let e = TextEdit::new("漢字の", false);
+    let mut t = access::Tree::window("Run", (200, 40));
+    let r = Rect::new(10, 10, 100, 21);
+    access_edit(
+        &e,
+        3,
+        false,
+        r,
+        true,
+        &text,
+        11,
+        &mut t,
+        access::ROOT,
+        "field",
+    );
+    let x0 = (t.nodes())
+        .filter(|(_, n)| n.role() == accesskit::Role::TextRun)
+        .filter_map(|(_, n)| n.bounds().map(|b| b.x0))
+        .fold(f64::MAX, f64::min);
+    assert_eq!(
+        x0,
+        f64::from(r.inset(FIELD_PAD).x - 12),
+        "漢 drawn 12 px wide"
+    );
+}
