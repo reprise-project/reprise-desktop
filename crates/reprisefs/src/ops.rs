@@ -241,7 +241,7 @@ pub fn rename_numbered(from: &Path, to: &Path) -> io::Result<PathBuf> {
     }
     Err(io::Error::new(
         io::ErrorKind::AlreadyExists,
-        "every numbered name is taken",
+        tr!("numbered-names-taken"),
     ))
 }
 

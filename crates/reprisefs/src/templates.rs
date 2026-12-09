@@ -1,6 +1,7 @@
 //! The New menus' templates: the visible files in `XDG_TEMPLATES_DIR`, each made as a copy under
 //! its own name.
 
+use reprisekit::tr;
 use std::io;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
@@ -71,7 +72,7 @@ pub fn make(template: &Path, dir: &Path) -> io::Result<PathBuf> {
     if !meta.is_file() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            "the template is not a file",
+            tr!("template-not-a-file"),
         ));
     }
     let name = template.file_name().unwrap_or_default().to_string_lossy();
