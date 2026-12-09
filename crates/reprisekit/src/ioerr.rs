@@ -14,6 +14,7 @@ pub fn write_why(e: &io::Error, folder: &str, read_only: Option<&str>) -> String
         K::StorageFull => "full",
         K::QuotaExceeded => "quota",
         K::NotFound | K::NotADirectory => "missing",
+        K::WouldBlock => "changed",
         _ => return e.to_string(),
     };
     let name = read_only.unwrap_or_default();
@@ -43,6 +44,10 @@ mod tests {
         );
         assert_eq!(os(libc::ENOENT), "/srv/pics/ro no longer exists.");
         assert_eq!(os(libc::ENOTDIR), os(libc::ENOENT));
+        assert_eq!(
+            os(libc::EAGAIN),
+            "the file changed while it was being saved. Try again."
+        );
     }
 
     #[test]

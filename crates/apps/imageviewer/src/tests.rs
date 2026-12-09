@@ -2261,11 +2261,30 @@ mod saving {
         let other = dir.path().join("other");
         std::fs::create_dir(&other).unwrap();
         std::os::unix::fs::symlink(real.join("b.png"), other.join("planted.png")).unwrap();
+        let refused = |link: std::path::PathBuf| {
+            std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                reprisefs::ops::LinkRefused { link },
+            )
+        };
+        assert_eq!(
+            crate::save::write_failed(
+                &other.join("planted.png"),
+                &refused(other.join("planted.png"))
+            ),
+            format!("you do not have permission to save in {}.", other.display()),
+            "a refused link is named by its own folder"
+        );
+        assert_eq!(
+            crate::save::write_failed(&linked.join("link.png"), &refused(real.join("hop.png"))),
+            format!("you do not have permission to save in {}.", real.display()),
+            "a link refused at a later hop is named by its own folder"
+        );
         let denied = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
         assert_eq!(
             crate::save::write_failed(&other.join("planted.png"), &denied),
-            format!("you do not have permission to save in {}.", other.display()),
-            "a refused link is named by its own folder"
+            format!("you do not have permission to save in {}.", real.display()),
+            "a link followed to a file the user may not write is named where it leads"
         );
     }
 

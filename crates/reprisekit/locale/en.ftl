@@ -1485,5 +1485,6 @@ write-why =
         [read-only] { $folder } is on a read-only drive.
         [full] the drive is full.
         [quota] you have used all the space you are allowed on this drive.
+        [changed] the file changed while it was being saved. Try again.
        *[missing] { $folder } no longer exists.
     }
