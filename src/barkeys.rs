@@ -497,6 +497,31 @@ mod tests {
         (h, c)
     }
 
+    #[test]
+    fn the_bars_focus_ring_stays_on_its_button_when_one_before_it_closes() {
+        let mut h = crate::harness::Harness::with_config(crate::config::Config::default());
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let [a, _, w] =
+            ["test.a", "test.b", "test.c"].map(|app| h.map_toplevel(&mut c, app, 300, 200));
+        h.roundtrip(&mut c);
+        let at = |h: &crate::harness::Harness| {
+            (h.state.bars[0].slots.iter()).position(|s| s.windows.contains(&w.id))
+        };
+        let i = at(&h).expect("its button");
+        let tree = h.state.bars[0].tree;
+        h.state.focus_bar_item(tree, TaskbarHit::Task(i));
+        c.destroy(a);
+        h.roundtrip(&mut c);
+        let moved = at(&h).expect("its button");
+        assert_eq!(moved, i - 1, "the button moved up a slot");
+        assert_eq!(
+            h.state.bar_shared.keys.map(|k| k.at),
+            Some(TaskbarHit::Task(moved)),
+            "the ring moved with it"
+        );
+    }
+
     /// Super+T, with Shift when asked: where the bar's keyboard is then.
     fn press(h: &mut crate::harness::Harness, shift: bool) -> Option<TaskbarHit> {
         h.key(KEY_LEFTMETA, true);

@@ -956,6 +956,21 @@ pub fn task_key<W: Copy>(slots: &[Slot<W>], i: usize) -> Option<TaskKey<W>> {
     }
 }
 
+/// Where button `i` of `old` stands in `new`: the button with its key, else the first sharing a
+/// window with it (a group whose first window closed). None once gone.
+pub fn follow_task<W: PartialEq + Copy>(
+    old: &[Slot<W>],
+    i: usize,
+    new: &[Slot<W>],
+) -> Option<usize> {
+    let key = task_key(old, i)?;
+    find_task(new, &key).or_else(|| {
+        let was = &old[i].windows;
+        new.iter()
+            .position(|s| s.windows.iter().any(|w| was.contains(w)))
+    })
+}
+
 /// The task button `key` names in the row as laid out now; None once gone.
 pub fn find_task<W: PartialEq>(slots: &[Slot<W>], key: &TaskKey<W>) -> Option<usize> {
     match key {

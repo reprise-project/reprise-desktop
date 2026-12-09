@@ -328,6 +328,12 @@ impl State {
             .collect();
         let group = mode == crate::config::TaskbarButtons::Group;
         let row_before = taskslide::Before::of(bar);
+        let ring = (self.bar_shared.keys.as_ref())
+            .filter(|k| k.bar == bar.tree)
+            .and_then(|k| match k.at {
+                TaskbarHit::Task(i) => Some((i, bar.slots.clone())),
+                _ => None,
+            });
         bar.slots = (slots.iter())
             .map(|s| crate::taskbar::Slot {
                 windows: s.windows.iter().map(|&i| windows[i]).collect(),
@@ -339,6 +345,12 @@ impl State {
                 dialog: s.dialog,
             })
             .collect();
+        if let Some((i, old)) = ring
+            && let Some(j) = crate::taskbar::follow_task(&old, i, &bar.slots)
+            && let Some(k) = self.bar_shared.keys.as_mut()
+        {
+            k.at = TaskbarHit::Task(j);
+        }
         bar.shown = shown;
         bar.layout = layout;
         bar.task_row_source = row_source;
