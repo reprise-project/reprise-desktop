@@ -2,7 +2,8 @@ use super::gamma::{GammaStep, Lut, gamma_step, lut_from_blob};
 use super::links::{LINK_TRIES, LinkStep, link_mode, link_step};
 use super::outputs::{Scan, ScanAction, asks_scan, replaced_monitor, replug, scan_action};
 use super::render::{
-    Due, INACTIVE_CALLBACK, callback_interval, due_now, frame_flags, glass_hold, waits_for_frame,
+    Due, INACTIVE_CALLBACK, callback_interval, due_now, frame_flags, glass_hold, offers_planes,
+    waits_for_frame,
 };
 use super::schedule::{Asked, Pending, pointer_ask_renders};
 use super::steps::{MODE_TRIES, PendingMode, Step, next_step};
@@ -841,4 +842,14 @@ fn a_frame_showing_a_yuv_buffer_keeps_the_primary_plane_to_the_swapchain_format(
         "a YUV buffer shown: no other format"
     );
     assert!(frame_flags(true).contains(FrameFlags::ALLOW_SCANOUT));
+}
+
+#[test]
+fn overlay_planes_are_offered_only_with_the_key_and_no_drag() {
+    assert!(offers_planes(true, false));
+    assert!(
+        !offers_planes(true, true),
+        "a drag keeps every surface in the frame"
+    );
+    assert!(!offers_planes(false, false), "the key off offers nothing");
 }

@@ -63,6 +63,12 @@ fn shows_yuv(renderer: &mut GlesRenderer, elements: &[OutputElement]) -> bool {
         })
 }
 
+/// Whether the screen offers its surfaces to overlay planes: with `[display] overlay_planes`, and
+/// not while a window is dragged or resized, which would move and retest the plane every frame.
+pub(super) fn offers_planes(overlay_planes: bool, dragging: bool) -> bool {
+    overlay_planes && !dragging
+}
+
 fn flip_time(
     state: &State,
     meta: Option<&DrmEventMetadata>,
@@ -233,6 +239,7 @@ pub(super) fn render(state: &mut State, head: Head) {
                 cursor,
                 cursors,
                 pointer,
+                scanout: offers_planes(config.overlay_planes, dragged.is_some()),
             },
             &output,
             clear,
@@ -400,6 +407,7 @@ fn render_copy(
         cursor,
         cursors,
         pointer,
+        scanout: false,
     };
     let shown = (source, output);
     let mut elements = crate::mirror::elements(
@@ -531,6 +539,7 @@ pub(super) fn pointer_frame(
         cursor,
         cursors,
         pointer,
+        scanout: false,
     };
     let elements =
         crate::render::pointer_elements(&mut b.renderer, parts, output, pointer - geo.loc.to_f64());

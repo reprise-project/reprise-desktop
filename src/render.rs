@@ -43,6 +43,8 @@ pub struct Parts<'a> {
     pub cursor: &'a CursorImageStatus,
     pub cursors: &'a mut Cursors,
     pub pointer: Point<f64, Logical>,
+    /// The screen's surfaces are offered to its overlay planes (`View::scanout`).
+    pub scanout: bool,
 }
 
 pub fn clear_color(colors: &reprisekit::theme::ColorScheme) -> Color32F {
@@ -101,11 +103,13 @@ pub fn untinted_elements(
     }
 
     let shift = Point::default() - origin;
+    let view = reprisescene::View::of(output).map(|v| reprisescene::View {
+        scanout: scene.scanout,
+        ..v
+    });
     out.extend(
-        scene
-            .scene
-            .render_elements_for(renderer, output)
-            .into_iter()
+        view.into_iter()
+            .flat_map(|v| scene.scene.render_elements(renderer, &v))
             .map(|e| {
                 OutputElement::Scene(RelocateRenderElement::from_element(
                     e,

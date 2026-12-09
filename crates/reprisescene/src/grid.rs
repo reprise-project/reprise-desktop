@@ -9,16 +9,18 @@
 use std::cell::Cell;
 
 use smithay::{
-    backend::allocator::{Fourcc, format::get_bpp},
+    backend::allocator::{Buffer, Fourcc, format::get_bpp},
     backend::renderer::{
         ImportAll, Renderer,
         element::{Kind, surface::WaylandSurfaceRenderElement},
         utils::{RendererSurfaceStateUserData, SurfaceView},
     },
     reexports::wayland_server::protocol::wl_surface::WlSurface,
-    utils::{Logical, Physical, Point, Rectangle, Scale},
-    wayland::compositor::{
-        SurfaceAttributes, SurfaceData, TraversalAction, with_surface_tree_downward,
+    utils::{Logical, Physical, Point, Rectangle, Scale, Size},
+    wayland::{
+        alpha_modifier::AlphaModifierSurfaceCachedState,
+        compositor::{SurfaceAttributes, SurfaceData, TraversalAction, with_surface_tree_downward},
+        dmabuf::get_dmabuf,
     },
 };
 
@@ -65,6 +67,7 @@ pub(crate) fn walk_tree(
 }
 
 /// The elements of `surface`'s tree, front to back, its root's top-left on device pixel `origin`.
+/// A `Kind::ScanoutCandidate` stays one only on the surfaces [`scannable`] keeps.
 pub fn surface_elements<R>(
     renderer: &mut R,
     surface: &WlSurface,
@@ -79,6 +82,10 @@ where
 {
     let mut out = Vec::new();
     walk_tree(surface, origin, scale, |surface, states, _, at| {
+        let kind = match kind {
+            Kind::ScanoutCandidate if !scannable(states) => Kind::Unspecified,
+            kind => kind,
+        };
         match WaylandSurfaceRenderElement::from_surface(
             renderer,
             surface,
@@ -96,11 +103,47 @@ where
     out
 }
 
+/// Whether a surface may go to an overlay plane: an RGB dma-buf ([`plane_format`]) at full
+/// opacity whose opaque region covers it whole, so nothing under it shows through and the plane
+/// takes the client's buffer as is.
+fn scannable(states: &SurfaceData) -> bool {
+    let faded = states
+        .cached_state
+        .get::<AlphaModifierSurfaceCachedState>()
+        .current()
+        .multiplier_f32()
+        .is_some_and(|m| m < 1.0);
+    let Some(data) = states.data_map.get::<RendererSurfaceStateUserData>() else {
+        return false;
+    };
+    let data = data.lock().unwrap();
+    let rgb = data
+        .buffer()
+        .and_then(|b| get_dmabuf(b).ok())
+        .is_some_and(|d| plane_format(d.format().code));
+    !faded
+        && rgb
+        && data
+            .surface_size()
+            .is_some_and(|size| covers(data.opaque_regions(), size))
+}
+
 /// Whether a buffer in `code` shows on a plane as the frame draws it: the RGB formats. A YUV
 /// buffer is converted with one colour encoding when drawn and another on a plane, so it stays
 /// in the frame.
 pub fn plane_format(code: Fourcc) -> bool {
     get_bpp(code).is_some() && !matches!(code, Fourcc::Nv12 | Fourcc::Yuv420)
+}
+
+/// Whether `regions` (surface-local) cover a surface of `size` whole.
+pub(crate) fn covers(
+    regions: Option<&[Rectangle<i32, Logical>]>,
+    size: Size<i32, Logical>,
+) -> bool {
+    let full = Rectangle::from_size(size);
+    regions.is_some_and(|r| {
+        Rectangle::subtract_rects_many(std::iter::once(full), r.iter().copied()).is_empty()
+    })
 }
 
 /// The device pixels `s`, at device `origin`, takes in a tree rooted at layout position `root`:

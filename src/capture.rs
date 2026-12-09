@@ -545,6 +545,7 @@ fn render_scene_into(
         cursor,
         cursors,
         pointer,
+        scanout: false,
     };
     let shown = (output, fitted.as_ref());
     let (elements, clear) = scene_elements(
@@ -1135,6 +1136,7 @@ fn fill_cursor(state: &mut State, session: &CursorSessionRef, frame: Frame) {
         cursor,
         cursors,
         pointer,
+        scanout: false,
     };
     let (elements, hotspot) = cursor_image(renderer, parts, Scale::from(scale));
     let at = ((side, side).into(), scale, Transform::Normal);
@@ -2144,6 +2146,7 @@ mod tests {
             cursor: &s.cursor,
             cursors: &mut s.cursors,
             pointer: pointer.unwrap_or_default(),
+            scanout: false,
         };
         output_elements(renderer, parts, output, Point::default(), pointer.is_some())
     }

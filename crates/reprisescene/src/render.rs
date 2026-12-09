@@ -35,6 +35,8 @@ use crate::{
 pub struct View {
     pub area: Rectangle<i32, Logical>,
     pub scale: Scale<f64>,
+    /// A screen render offers its opaque dma-buf surfaces to the display's overlay planes.
+    pub scanout: bool,
 }
 
 impl View {
@@ -42,6 +44,7 @@ impl View {
         View {
             area,
             scale: scale.into(),
+            scanout: false,
         }
     }
 
@@ -106,6 +109,22 @@ pub(crate) enum Mode<'a> {
         anchor: NodeId,
         passed: &'a Cell<bool>,
     },
+}
+
+impl Mode<'_> {
+    /// Whether this walk offers its surfaces to the display's planes: only the screen's own
+    /// render of a view that asks for it.
+    pub(crate) fn offers_planes(&self, view: &View) -> bool {
+        view.scanout && matches!(self, Mode::Screen)
+    }
+}
+
+/// The kind of a surface leaf's elements: a scanout candidate only when offered at full opacity.
+pub(crate) fn surface_kind(offered: bool, alpha: f32) -> Kind {
+    match offered && alpha == 1.0 {
+        true => Kind::ScanoutCandidate,
+        false => Kind::Unspecified,
+    }
 }
 
 impl Mode<'_> {
@@ -477,7 +496,9 @@ where
                 pass,
                 None,
                 &mut |_, n, pos, alpha, _, clip| {
-                    out.extend(Self::leaf_element(renderer, n, pos, alpha, view, clip))
+                    out.extend(Self::leaf_element(
+                        renderer, n, pos, alpha, view, clip, false,
+                    ))
                 },
             );
         }
@@ -486,6 +507,7 @@ where
 
     fn elements(&self, renderer: &mut R, view: &View, mode: Mode) -> Vec<SceneElement<R>> {
         let mut out = Vec::new();
+        let scanout = mode.offers_planes(view);
         let pass = Pass {
             view,
             mode,
@@ -500,7 +522,9 @@ where
             pass,
             None,
             &mut |_, n, pos, alpha, _, clip| {
-                out.extend(Self::leaf_element(renderer, n, pos, alpha, view, clip))
+                out.extend(Self::leaf_element(
+                    renderer, n, pos, alpha, view, clip, scanout,
+                ))
             },
         );
         out
@@ -650,7 +674,8 @@ where
     R::TextureId: Texture + Clone + Send + 'static,
 {
     /// The elements of leaf `n` at layout position `pos` and opacity
-    /// `alpha` in `view`, cut to `clip` (layout).
+    /// `alpha` in `view`, cut to `clip` (layout). With `scanout`, a surface
+    /// leaf at full opacity offers its scannable surfaces to the planes.
     fn leaf_element(
         renderer: &mut R,
         n: &crate::node::Node<R, D>,
@@ -658,8 +683,9 @@ where
         alpha: f32,
         view: &View,
         clip: Clip,
+        scanout: bool,
     ) -> Vec<SceneElement<R>> {
-        let elements = Self::leaf_elements(renderer, n, pos, alpha, view);
+        let elements = Self::leaf_elements(renderer, n, pos, alpha, view, scanout);
         // A surface can draw a device pixel past its logical box, so it is cropped by any clip.
         let crops = |c: &Rectangle<i32, Logical>| match &n.content {
             Content::Surface(_) => true,
@@ -682,6 +708,7 @@ where
         pos: Point<i32, Logical>,
         alpha: f32,
         view: &View,
+        scanout: bool,
     ) -> Vec<SceneElement<R>> {
         let location = view.to_physical(pos);
         match &n.content {
@@ -702,7 +729,7 @@ where
                 view.snap(pos),
                 view.scale,
                 alpha,
-                Kind::Unspecified,
+                surface_kind(scanout, alpha),
             )
             .into_iter()
             .map(SceneElement::Surface)

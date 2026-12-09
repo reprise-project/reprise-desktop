@@ -280,6 +280,7 @@ mod tests {
                 cursor: &s.cursor,
                 cursors: &mut s.cursors,
                 pointer: Point::default(),
+                scanout: false,
             };
             let shown = (&b, fitted.as_ref());
             let white = Color32F::new(1.0, 1.0, 1.0, 1.0);
@@ -323,6 +324,7 @@ mod tests {
                 cursor: &s.cursor,
                 cursors: &mut s.cursors,
                 pointer: Point::default(),
+                scanout: false,
             };
             let shown = (&a, &b);
             let elements = super::elements(

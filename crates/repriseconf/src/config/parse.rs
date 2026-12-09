@@ -972,6 +972,9 @@ impl Config {
         if let Some(on) = display.auto_rotate {
             cfg.auto_rotate = on;
         }
+        if let Some(on) = display.overlay_planes {
+            cfg.overlay_planes = on;
+        }
         if let Some(gpu) = display.gpu {
             let path = std::path::PathBuf::from(&gpu);
             if !path.is_absolute() {
