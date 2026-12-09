@@ -2171,3 +2171,19 @@ fn at_a_fractional_scale_each_device_pixel_hits_the_leaf_drawn_there_at_a_point_
     }
     assert!([left, right].iter().all(|r| leaves.contains(&r.node())));
 }
+
+#[test]
+fn only_rgb_buffers_go_to_a_plane() {
+    use crate::plane_format;
+    for rgb in [
+        Fourcc::Xrgb8888,
+        Fourcc::Argb8888,
+        Fourcc::Xrgb2101010,
+        Fourcc::Abgr16161616f,
+    ] {
+        assert!(plane_format(rgb), "{rgb:?} scans as drawn");
+    }
+    for yuv in [Fourcc::Nv12, Fourcc::Yuv420, Fourcc::P010, Fourcc::Yuyv] {
+        assert!(!plane_format(yuv), "{yuv:?} stays in the frame");
+    }
+}

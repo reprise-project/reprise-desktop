@@ -9,6 +9,7 @@
 use std::cell::Cell;
 
 use smithay::{
+    backend::allocator::{Fourcc, format::get_bpp},
     backend::renderer::{
         ImportAll, Renderer,
         element::{Kind, surface::WaylandSurfaceRenderElement},
@@ -93,6 +94,13 @@ where
         true
     });
     out
+}
+
+/// Whether a buffer in `code` shows on a plane as the frame draws it: the RGB formats. A YUV
+/// buffer is converted with one colour encoding when drawn and another on a plane, so it stays
+/// in the frame.
+pub fn plane_format(code: Fourcc) -> bool {
+    get_bpp(code).is_some() && !matches!(code, Fourcc::Nv12 | Fourcc::Yuv420)
 }
 
 /// The device pixels `s`, at device `origin`, takes in a tree rooted at layout position `root`:
