@@ -40,6 +40,8 @@ impl Flags {
     pub const MATCH_CURRENT: Flags = Flags(1 << 10);
     /// A hyperlink, dotted underneath; [`Flags::UNDERLINE`] on it draws the solid line instead.
     pub const LINK: Flags = Flags(1 << 11);
+    /// On a row's last cell: the row's text goes on in the next row (a soft wrap).
+    pub const WRAP: Flags = Flags(1 << 12);
 
     pub const fn contains(self, other: Flags) -> bool {
         self.0 & other.0 == other.0
@@ -145,6 +147,8 @@ pub struct Snapshot {
     pub cells: Vec<Cell>,
     /// (row, column, shape).
     pub cursor: (usize, usize, CursorShape),
+    /// The rows to draw. A changed row whose last cell has or had [`Flags::WRAP`] dirties the
+    /// next row too, as a sequence across the two may have come or gone.
     pub dirty: Vec<bool>,
     /// The default background, drawn at `alpha` where a cell shows it.
     pub bg: Rgb,
@@ -295,7 +299,7 @@ pub fn draw(
             bound,
         };
         for r in 0..snap.rows {
-            if !snap.dirty.get(r).copied().unwrap_or(false) {
+            if !redraws(snap, r) {
                 continue;
             }
             let y = oy + r as i32 * m.cell_h;
@@ -312,11 +316,47 @@ pub fn draw(
             drawn.push(logical(band, s));
         }
         let (r, col, shape) = snap.cursor;
-        if snap.dirty.get(r).copied().unwrap_or(false) && col < snap.cols {
+        if redraws(snap, r) && col < snap.cols {
             g.cursor(c, r, col, shape, ox, oy);
         }
     });
     drawn
+}
+
+/// Whether row `r` of `snap` soft-wraps into the next row.
+fn wraps(snap: &Snapshot, r: usize) -> bool {
+    r + 1 < snap.rows
+        && snap
+            .row(r)
+            .last()
+            .is_some_and(|c| c.flags.contains(Flags::WRAP))
+}
+
+/// Whether an emoji sequence may cross row `r`'s soft wrap: the chars on both sides of it may
+/// draw in colour. A sequence's parts are each such a char with zero-width marks.
+fn crosses(snap: &Snapshot, r: usize) -> bool {
+    if !wraps(snap, r) {
+        return false;
+    }
+    let cells = snap.row(r);
+    let before = cells
+        .iter()
+        .rev()
+        .find(|c| !c.flags.contains(Flags::WIDE_SPACER));
+    let after = snap.row(r + 1).first();
+    before.zip(after).is_some_and(|(b, a)| {
+        crate::emoji::may_draw_in_colour(b.ch) && crate::emoji::may_draw_in_colour(a.ch)
+    })
+}
+
+/// Whether [`draw`] draws row `r`: it is dirty, or a soft wrap joins it to a dirty row, whose
+/// change may move a sequence across the two.
+fn redraws(snap: &Snapshot, r: usize) -> bool {
+    let dirty = |r: usize| snap.dirty.get(r).copied().unwrap_or(false);
+    dirty(r)
+        || (wraps(snap, r) && dirty(r + 1))
+        || r.checked_sub(1)
+            .is_some_and(|up| wraps(snap, up) && dirty(up))
 }
 
 /// Fill `area` (logical px) with `snap`'s default background at its alpha, as the grid's own
@@ -446,16 +486,17 @@ impl Grid<'_> {
             runs.push((start, end, fg));
             start = end;
         }
-        let joins = joined(self.text, cells, self.size);
+        let (joins, carried) = self.joins(r);
         for (start, end, fg) in runs {
             for (i, cell) in cells.iter().enumerate().take(end).skip(start) {
                 let x = ox + i as i32 * m.cell_w;
                 match joins.iter().find(|j| (j.start..j.end).contains(&i)) {
                     Some(j) if j.start == i => {
-                        let span = Rect::new(x, y, (j.end - j.start) as i32 * m.cell_w, m.cell_h);
+                        let span = j.span(cells.len(), ox, y, m);
                         self.ink(c, &j.text, cell.flags, span, span, fg);
                     }
                     Some(_) => {}
+                    None if i < carried => {}
                     None => {
                         let spill = cells.get(i + 1).is_some_and(blank);
                         self.glyph(c, cell, x, y, fg, spill);
@@ -535,6 +576,40 @@ impl Grid<'_> {
         self.ink(c, s, cell.flags, to, to, color);
     }
 
+    /// Row `r`'s joined sequences, and how many cells at its start finish a sequence the row
+    /// above soft-wraps into it: those draw nothing, as the sequence draws once, in the row it
+    /// starts in. A sequence the row wraps into the next one ends past the row's last cell.
+    fn joins(&self, r: usize) -> (Vec<Joined>, usize) {
+        let snap = self.snap;
+        let cells = snap.row(r);
+        let carried = match r.checked_sub(1).filter(|&up| crosses(snap, up)) {
+            Some(up) => {
+                let above = snap.row(up);
+                let from = above
+                    .iter()
+                    .rposition(|c| {
+                        !c.flags.contains(Flags::WIDE_SPACER)
+                            && !crate::emoji::may_draw_in_colour(c.ch)
+                    })
+                    .map_or(0, |i| i + 1);
+                let both: Vec<&Cell> = above[from..].iter().chain(cells).collect();
+                let edge = above.len() - from;
+                joined(self.text, &both, 0, self.size)
+                    .into_iter()
+                    .find(|j| j.start < edge && j.end > edge)
+                    .map_or(0, |j| j.end - edge)
+            }
+            None => 0,
+        };
+        let mut row: Vec<&Cell> = cells.iter().collect();
+        if crosses(snap, r) {
+            row.extend(snap.row(r + 1));
+        }
+        let mut joins = joined(self.text, &row, carried, self.size);
+        joins.retain(|j| j.start < cells.len());
+        (joins, carried)
+    }
+
     fn face(&self, flags: Flags) -> &TextRenderer {
         match flags.contains(Flags::ITALIC) {
             true => self.text.italic(),
@@ -583,15 +658,13 @@ impl Grid<'_> {
                 fill(c, block, self.bound, ink);
                 let (_, bg, _) = colours(self.snap, cell);
                 let cells = self.snap.row(r);
-                match joined(self.text, cells, self.size)
-                    .into_iter()
-                    .find(|j| (j.start..j.end).contains(&col))
-                {
+                let (joins, carried) = self.joins(r);
+                match joins.into_iter().find(|j| (j.start..j.end).contains(&col)) {
                     Some(j) => {
-                        let x = ox + j.start as i32 * m.cell_w;
-                        let span = Rect::new(x, y, (j.end - j.start) as i32 * m.cell_w, m.cell_h);
+                        let span = j.span(cells.len(), ox, y, m);
                         self.ink(c, &j.text, cells[j.start].flags, span, block, bg);
                     }
+                    None if col < carried => {}
                     None => self.glyph(c, cell, x, y, bg, false),
                 }
             }
@@ -629,24 +702,38 @@ struct Joined {
     text: String,
 }
 
+impl Joined {
+    /// The device rect of the sequence's cells in a row of `len` cells from (`ox`, `y`).
+    fn span(&self, len: usize, ox: i32, y: i32, m: &Metrics) -> Rect {
+        let cells = self.end.min(len) - self.start;
+        Rect::new(
+            ox + self.start as i32 * m.cell_w,
+            y,
+            cells as i32 * m.cell_w,
+            m.cell_h,
+        )
+    }
+}
+
 /// The emoji sequences the emulator keeps in several cells (a flag's letters, a skin tone, a
-/// ZWJ family), each a grapheme cluster that `text` draws as one colour glyph. The cells keep the
-/// widths the emulator gave each char, as programs counting with wcwidth expect.
-fn joined(text: &TextRenderer, cells: &[Cell], size: u32) -> Vec<Joined> {
+/// ZWJ family) from cell `from`, each a grapheme cluster that `text` draws as one colour glyph.
+/// The cells keep the widths the emulator gave each char, as programs counting with wcwidth
+/// expect.
+fn joined(text: &TextRenderer, cells: &[&Cell], from: usize, size: u32) -> Vec<Joined> {
     let next = |i: usize| match cells[i].flags.contains(Flags::WIDE) {
         true => (i + 2).min(cells.len()),
         false => i + 1,
     };
     let mut out = Vec::new();
-    let mut i = 0;
+    let mut i = from;
     while i < cells.len() {
-        let lead = &cells[i];
+        let lead = cells[i];
         let mut end = next(i);
         if crate::emoji::may_draw_in_colour(lead.ch) {
             let mut s = cell_text(lead);
             let mut parts = 1;
             while end < cells.len() {
-                let longer = s.clone() + &cell_text(&cells[end]);
+                let longer = s.clone() + &cell_text(cells[end]);
                 if longer.graphemes(true).nth(1).is_some() {
                     break;
                 }
@@ -1449,6 +1536,136 @@ mod tests {
             }
         }
         crate::pins::check("termgrid_sequences", &got);
+    }
+
+    /// Two 10-cell rows: `parts` from column `col` of the first, each part in the cells wcwidth
+    /// gives it and soft-wrapped into the second row where it passes the first, then "ab".
+    fn wrapped_rows(parts: &[&str], col: usize) -> Snapshot {
+        let mut snap = Snapshot::new(10, 2, FG, BG);
+        let (mut row, mut col) = (0, col);
+        for part in parts.iter().copied().chain(["a", "b"]) {
+            let mut chars = part.chars();
+            let ch = chars.next().unwrap();
+            let rest: String = chars.collect();
+            let w = if narrow(ch) { 1 } else { 2 };
+            if col + w > 10 {
+                snap.cells[9].flags |= Flags::WRAP;
+                (row, col) = (1, 0);
+            }
+            let at = row * 10 + col;
+            snap.cells[at].ch = ch;
+            snap.cells[at].extra = (!rest.is_empty()).then(|| rest.into());
+            if w == 2 {
+                snap.cells[at].flags |= Flags::WIDE;
+                snap.cells[at + 1].flags |= Flags::WIDE_SPACER;
+            }
+            col += w;
+        }
+        snap.cursor = (1, col, CursorShape::Hidden);
+        snap
+    }
+
+    fn draw_rows(t: &TextRenderer, m: &Metrics, s: i32, snap: &Snapshot) -> (Canvas, Vec<Rect>) {
+        let (w, h) = (10 * m.cell_w / s + 1, 2 * m.cell_h / s + 1);
+        let mut c = Canvas::with_scale(w as u32, h as u32, s);
+        let drawn = draw(&mut c, t, m, Rect::new(0, 0, w, h), snap, 13);
+        (c, drawn)
+    }
+
+    /// The sequences a soft wrap splits, with the column each starts at and its cells on the
+    /// upper row.
+    fn split_sequences() -> [(&'static str, &'static [&'static str], usize, usize); 3] {
+        [
+            (SEQUENCES[0].0, SEQUENCES[0].3, 9, 1),
+            (SEQUENCES[1].0, SEQUENCES[1].3, 8, 2),
+            (SEQUENCES[2].0, SEQUENCES[2].3, 8, 2),
+        ]
+    }
+
+    #[test]
+    fn a_sequence_split_by_a_soft_wrap_draws_once_in_the_row_it_starts_in() {
+        crate::pins::fonts();
+        let t = tahoma();
+        for s in [1, 2] {
+            let m = metrics(&t, 13, s);
+            for (name, parts, col, upper) in split_sequences() {
+                let seq: String = parts.concat();
+                let (c, _) = draw_rows(&t, &m, s, &wrapped_rows(parts, col));
+                let (x0, span) = (col as i32 * m.cell_w, upper as i32 * m.cell_w);
+
+                let size = 13 * s as u32;
+                let fit = size.min(size * span as u32 / t.measure(&seq, false, size) as u32);
+                let mut alone = Canvas::with_scale(c.width, c.height, s);
+                alone.in_device_px(|a| {
+                    a.fill_rect(a.bounds(), BG);
+                    let clip = Rect::new(x0, 0, span, m.cell_h);
+                    t.draw_run(a, x0, m.baseline, clip, &seq, false, FG, fit);
+                });
+                let cells = x0..x0 + span;
+                assert!(
+                    columns(&c, cells.clone(), m.cell_h) == columns(&alone, cells, m.cell_h),
+                    "scale {s} {name}: the whole glyph fitted to its {upper} cells on the upper row"
+                );
+
+                let mut ab = wrapped_rows(&[], 0);
+                let below = wrapped_rows(parts, col).cursor.1 - 2;
+                ab.cells.fill(Cell::blank(FG, BG));
+                ab.cells[10 + below].ch = 'a';
+                ab.cells[10 + below + 1].ch = 'b';
+                let (after, _) = draw_rows(&t, &m, s, &ab);
+                let lower = |c: &Canvas| {
+                    (0..10 * m.cell_w)
+                        .flat_map(|x| (m.cell_h..2 * m.cell_h).map(move |y| px(c, x, y)))
+                        .collect::<Vec<_>>()
+                };
+                assert!(
+                    lower(&c) == lower(&after),
+                    "scale {s} {name}: the lower row shows only \"ab\" at column {below}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_row_soft_wrapped_to_a_changed_row_draws_again() {
+        crate::pins::fonts();
+        let t = tahoma();
+        let m = metrics(&t, 13, 1);
+        let mut snap = wrapped_rows(SEQUENCES[2].3, 8);
+        snap.dirty = vec![false, true];
+        assert_eq!(draw_rows(&t, &m, 1, &snap).1.len(), 2, "the upper row too");
+        snap.dirty = vec![true, false];
+        assert_eq!(draw_rows(&t, &m, 1, &snap).1.len(), 2, "the lower row too");
+        snap.cells[9].flags = Flags::WIDE_SPACER;
+        snap.dirty = vec![false, true];
+        assert_eq!(
+            draw_rows(&t, &m, 1, &snap).1.len(),
+            1,
+            "a hard line end keeps to its row"
+        );
+    }
+
+    #[test]
+    fn termgrid_wrapped_sequence_pins_at_scale_1_and_2() {
+        crate::pins::fonts();
+        let t = tahoma();
+        let mut got = Vec::new();
+        for s in [1, 2] {
+            let m = metrics(&t, 13, s);
+            for (name, parts, col, _) in split_sequences() {
+                let mut snap = wrapped_rows(parts, col);
+                got.push((format!("{name} {s}"), fnv(&draw_rows(&t, &m, s, &snap).0)));
+                snap.cursor = (0, col, CursorShape::Block);
+                got.push((
+                    format!("{name} cursor {s}"),
+                    fnv(&draw_rows(&t, &m, s, &snap).0),
+                ));
+                snap.cursor = (1, 0, CursorShape::Block);
+                let c = draw_rows(&t, &m, s, &snap).0;
+                got.push((format!("{name} cursor below {s}"), fnv(&c)));
+            }
+        }
+        crate::pins::check("termgrid_wrapped_sequences", &got);
     }
 
     #[test]

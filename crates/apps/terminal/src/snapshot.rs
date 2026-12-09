@@ -14,7 +14,8 @@ use crate::find::Marks;
 use crate::schemes::Scheme;
 
 /// Bring `out` up to `term`'s viewport and cursor in `scheme`'s colours, marking each changed row
-/// dirty (every row on a new size or default colours); [`move_cursor`] dirties the cursor's rows.
+/// dirty (every row on a new size or default colours) and the row after a changed one that soft
+/// wraps or did ([`Snapshot::dirty`]); [`move_cursor`] dirties the cursor's rows.
 #[cfg(test)]
 pub fn fill<T: EventListener>(term: &Term<T>, scheme: &Scheme, out: &mut Snapshot) {
     fill_marked(term, scheme, &Marks::default(), None, out);
@@ -42,6 +43,7 @@ pub fn fill_marked<T: EventListener>(
         out.accents = scheme.accents;
         out.dirty.fill(true);
     }
+    let wrapped: Vec<bool> = (0..rows).map(|r| wraps(out, r)).collect();
     let offset = content.display_offset as i32;
     let selection = content.selection;
     for indexed in content.display_iter {
@@ -76,6 +78,11 @@ pub fn fill_marked<T: EventListener>(
             out.dirty[row] = true;
         }
     }
+    for r in (0..rows.saturating_sub(1)).rev() {
+        if out.dirty[r] && (wrapped[r] || wraps(out, r)) {
+            out.dirty[r + 1] = true;
+        }
+    }
     out.scrollback = scrollback(term);
     let cursor = content.cursor;
     let row = usize::try_from(cursor.point.line.0 + offset)
@@ -85,6 +92,12 @@ pub fn fill_marked<T: EventListener>(
         Some(row) => (row, cursor.point.column.0, shape(cursor.shape)),
         None => (0, 0, CursorShape::Hidden),
     };
+}
+
+fn wraps(snap: &Snapshot, r: usize) -> bool {
+    snap.row(r)
+        .last()
+        .is_some_and(|c| c.flags.contains(Flags::WRAP))
 }
 
 /// Where `term`'s view stands in its scrollback; the alternate screen keeps none.
@@ -170,6 +183,7 @@ fn convert(
         (TermFlags::DIM, Flags::DIM),
         (TermFlags::WIDE_CHAR, Flags::WIDE),
         (TermFlags::WIDE_CHAR_SPACER, Flags::WIDE_SPACER),
+        (TermFlags::WRAPLINE, Flags::WRAP),
     ] {
         if f.contains(theirs) {
             flags |= ours;
@@ -350,6 +364,31 @@ mod tests {
     }
 
     #[test]
+    fn a_row_that_stops_or_starts_soft_wrapping_dirties_the_next_row() {
+        let mut t = term(6, 3);
+        feed(&mut t, "xxxxx\u{1F1EF}\u{1F1F5}ab".as_bytes());
+        let mut snap = filled(&t);
+        assert!(snap.row(0)[5].flags.contains(Flags::WRAP));
+        snap.dirty.fill(false);
+        feed(&mut t, "\x1b[A\rxxxxx\u{1F1EF}".as_bytes());
+        fill(&t, &scheme(), &mut snap);
+        assert!(!snap.row(0)[5].flags.contains(Flags::WRAP));
+        assert_eq!(
+            snap.dirty,
+            vec![true, true, false],
+            "the row the wrap left draws its first cell again"
+        );
+        snap.dirty.fill(false);
+        feed(&mut t, b"\x1b[1;1Hq");
+        fill(&t, &scheme(), &mut snap);
+        assert_eq!(
+            snap.dirty,
+            vec![true, false, false],
+            "a hard line end keeps to its row"
+        );
+    }
+
+    #[test]
     fn scrolling_dirties_every_moved_row() {
         let mut t = term(5, 3);
         feed(&mut t, b"a\r\nb\r\nc");
@@ -405,6 +444,62 @@ mod tests {
             assert_eq!(snap.row_text(0), format!("{seq}ab"), "{seq}");
             assert_eq!(snap.row(0)[cols].ch, 'a', "{seq} takes {cols} columns");
             assert_eq!(snap.cursor.1, cols + 2, "{seq}");
+        }
+    }
+
+    #[test]
+    fn a_sequence_at_the_row_end_splits_where_wcwidth_wraps_and_copies_whole() {
+        use alacritty_terminal::index::{Column, Line, Point};
+        // (name, sequence, first column, its cells on the upper row, the cursor after it)
+        let cases = [
+            ("flag", "\u{1F1EF}\u{1F1F5}", 5, 1, (1, 1)),
+            ("skin tone", "\u{1F44B}\u{1F3FD}", 4, 2, (1, 2)),
+            ("skin tone whole", "\u{1F44B}\u{1F3FD}", 5, 0, (1, 4)),
+            (
+                "family",
+                "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}",
+                4,
+                2,
+                (1, 4),
+            ),
+            ("keycap", "1\u{FE0F}\u{20E3}", 5, 1, (0, 5)),
+            ("heart", "\u{2764}\u{FE0F}", 5, 1, (0, 5)),
+        ];
+        for (name, seq, col, upper, cursor) in cases {
+            let mut t = term(6, 2);
+            feed(&mut t, format!("{}{seq}", "x".repeat(col)).as_bytes());
+            let snap = filled(&t);
+            assert_eq!(snap.cursor.0, cursor.0, "{name}: cursor row");
+            assert_eq!(snap.cursor.1, cursor.1, "{name}: cursor column");
+            let wrapped = cursor.0 == 1;
+            assert_eq!(
+                snap.row(0)[5].flags.contains(Flags::WRAP),
+                wrapped,
+                "{name}: the upper row's last cell marks the soft wrap"
+            );
+            let upper: String = snap.row(0)[col..col + upper]
+                .iter()
+                .filter(|c| !c.flags.contains(Flags::WIDE_SPACER))
+                .map(|c| format!("{}{}", c.ch, c.extra.as_deref().unwrap_or_default()))
+                .collect();
+            assert!(
+                seq.starts_with(&upper),
+                "{name}: {upper:?} starts the row end"
+            );
+            assert_eq!(
+                format!("{upper}{}", snap.row_text(1)),
+                seq,
+                "{name}: the lower row holds the rest"
+            );
+            let text = t.bounds_to_string(
+                Point::new(Line(0), Column(col)),
+                Point::new(Line(1), Column(5)),
+            );
+            assert_eq!(
+                text.trim_end(),
+                seq,
+                "{name}: a copy holds the whole sequence"
+            );
         }
     }
 
