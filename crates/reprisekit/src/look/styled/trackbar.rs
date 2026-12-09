@@ -6,7 +6,7 @@ use crate::look::Paint;
 use crate::pointer::Interaction;
 use crate::raster::{Canvas, Rect};
 use crate::style::{Part, State, Style};
-use crate::trackbar::{Layout, boost_zone, vertical_ticks};
+use crate::trackbar::{Layout, boost_shade, boost_zone, vertical_ticks};
 
 /// `false` when `st` lacks the track or thumb part; horizontal only.
 pub fn draw_trackbar(
@@ -40,6 +40,17 @@ pub fn draw_trackbar(
         }
         let len = if end { m.end_len } else { m.tick_len };
         c.fill_rect(Rect::new(tx * s, base * s, g, len * g), m.ink);
+    }
+    if let (Some(shade), Some(full)) = (boost_shade(lay), lay.full_at) {
+        let ink = if enabled { m.boost } else { m.ink };
+        let shade = Rect::new(shade.x, shade.y + k * m.drop, shade.width, shade.height);
+        c.fill_rect(shade.scaled(s), ink);
+        if lay.ticked {
+            c.fill_rect(
+                Rect::new(lay.ticks[full], base, k, k * m.end_len).scaled(s),
+                ink,
+            );
+        }
     }
     let thumb = thumb_state(p, enabled, focused, thumb);
     st.draw(c, lay.thumb.scaled(s), Part::TrackbarThumb, thumb, g);
@@ -465,5 +476,49 @@ mod tests {
             }
         }
         crate::pins::check("look/boosted_volume_slider", &got);
+    }
+
+    /// A flat volume slider at 130 % of 150 %, as the Sounds and Audio Devices sheet draws it.
+    fn boosted_flat(look: Interface, n: i32, enabled: bool) -> (Canvas, trackbar::Layout) {
+        let theme = theme_for(look);
+        let look = theme.look.at_scale(n);
+        let p = crate::look::Paint {
+            s: 1,
+            look: &look,
+            ..theme.paint()
+        };
+        let tb = trackbar::TrackBar::new(26, 31).boosted(Some(20));
+        let lay = trackbar::layout(&tb, 4, 4, 130);
+        let mut c = Canvas::with_scale(140, 40, n);
+        c.fill_rect(c.bounds(), theme.colors.button_face);
+        draw_trackbar(&mut c, &p, &lay, enabled, false, Interaction::Idle);
+        (c, lay)
+    }
+
+    #[test]
+    fn a_boosted_flat_volume_slider_is_shaded_past_100_in_every_look_at_scale_1_and_2() {
+        let mut got = Vec::new();
+        for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            for n in [1, 2] {
+                let (c, lay) = boosted_flat(look, n, true);
+                got.push((format!("{look:?} {n}"), fnv(&c)));
+                let mark = c.get(lay.ticks[20], lay.bounds.y + 24);
+                let ch = lay.channel;
+                let inked =
+                    |c: &Canvas, x: i32| (ch.y..ch.bottom() + 2).any(|y| c.get(x, y) == mark);
+                assert!(inked(&c, lay.ticks[29]), "{look:?} x{n}: shaded past 100 %");
+                assert!(
+                    !inked(&c, lay.ticks[10]),
+                    "{look:?} x{n}: plain below 100 %"
+                );
+                let (grey, _) = boosted_flat(look, n, false);
+                assert_ne!(
+                    grey.get(lay.ticks[20], lay.bounds.y + 24),
+                    mark,
+                    "{look:?} x{n}: greyed"
+                );
+            }
+        }
+        crate::pins::check("look/boosted_flat_volume_slider", &got);
     }
 }

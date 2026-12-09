@@ -846,7 +846,7 @@ pub fn render_tree_icons(pct: u32) -> Canvas {
 }
 
 /// Trackbars in each look, a look a row, at `pct` text and at scale 1 and 2: ticked, at rest,
-/// focused, greyed, and an upright volume slider past 100%, each grown with the text.
+/// focused, greyed, and a flat and an upright volume slider past 100%, each grown with the text.
 pub fn render_trackbars(pct: u32) -> Canvas {
     use reprisekit::look::widgets::draw_trackbar;
     use reprisekit::pointer::Interaction;
@@ -861,6 +861,7 @@ pub fn render_trackbars(pct: u32) -> Canvas {
             let theme = base.scaled(s);
             let w = base.text.len(120);
             let flat = TrackBar::new(3, 11);
+            let loud = TrackBar::new(13, 16).boosted(Some(10));
             let upright = TrackBar::new(12, 16).boosted(Some(10));
             let thumb = theme.look.controls_at_100().vtrack_thumb;
             let tall = base.text.len(90);
@@ -868,6 +869,7 @@ pub fn render_trackbars(pct: u32) -> Canvas {
                 (trackbar::layout_grown(&flat, 4, 4, w, k), true, false),
                 (trackbar::layout_grown(&flat, 4, 4, w, k), true, true),
                 (trackbar::layout_grown(&flat, 4, 4, w, k), false, false),
+                (trackbar::layout_grown(&loud, 4, 4, w, k), true, false),
                 (
                     trackbar::layout_vertical_with(&upright, 4, 4, tall, thumb, k),
                     true,

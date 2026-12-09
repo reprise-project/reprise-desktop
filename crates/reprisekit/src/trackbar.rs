@@ -295,21 +295,38 @@ pub fn vertical_ticks(lay: &Layout, every: usize, len: i32, end_len: i32) -> Vec
     out
 }
 
-/// A vertical trackbar's boost zone, logical: the channel above the 100 % position and the inner
-/// columns it is shaded in, then a mark either side of the thumb at 100 %, as long as an end tick.
-/// None on a plain or horizontal trackbar.
-pub fn boost_zone(lay: &Layout, end_len: i32) -> Option<(Rect, [Rect; 2])> {
+/// The channel's run past 100 %, logical, in its inner columns (rows on a horizontal trackbar):
+/// from the channel's top down to the 100 % position on a vertical trackbar, from just right of it
+/// to the channel's end on a horizontal one. None on a plain trackbar.
+pub fn boost_shade(lay: &Layout) -> Option<Rect> {
     let full = *lay.ticks.get(lay.full_at?)?;
+    let (ch, k) = (lay.channel, lay.grow);
+    Some(if lay.vertical {
+        Rect::new(
+            ch.x + k,
+            ch.y + k,
+            (ch.width - 2 * k).max(0),
+            (full - ch.y).max(0),
+        )
+    } else {
+        Rect::new(
+            full + k,
+            ch.y + k,
+            (ch.right() - k - (full + k)).max(0),
+            (ch.height - 2 * k).max(0),
+        )
+    })
+}
+
+/// A vertical trackbar's boost zone, logical: [`boost_shade`], then a mark either side of the
+/// thumb at 100 %, as long as an end tick. None on a plain or horizontal trackbar.
+pub fn boost_zone(lay: &Layout, end_len: i32) -> Option<(Rect, [Rect; 2])> {
     if !lay.vertical {
         return None;
     }
-    let (ch, k) = (lay.channel, lay.grow);
-    let shade = Rect::new(
-        ch.x + k,
-        ch.y + k,
-        (ch.width - 2 * k).max(0),
-        (full - ch.y).max(0),
-    );
+    let shade = boost_shade(lay)?;
+    let full = lay.ticks[lay.full_at?];
+    let k = lay.grow;
     let (left, right) = (lay.bounds.x + 4 * k, lay.bounds.right() - 4 * k);
     let len = k * end_len;
     Some((
@@ -397,6 +414,21 @@ mod tests {
             None
         );
         assert_eq!(boost_zone(&layout(&tb, 0, 0, 100), 4), None);
+    }
+
+    #[test]
+    fn a_horizontal_boost_shade_runs_from_right_of_100_percent_to_the_channel_end() {
+        let tb = TrackBar::new(0, 31).boosted(Some(20));
+        let one = layout(&tb, 0, 0, 71);
+        assert_eq!(one.ticks[20], 45);
+        assert_eq!(boost_shade(&one), Some(Rect::new(46, 8, 24, 2)));
+        let two = layout_grown(&tb, 0, 0, 142, 2);
+        assert_eq!(
+            boost_shade(&two),
+            Some(Rect::new(92, 16, 48, 4)),
+            "grown, it doubles"
+        );
+        assert_eq!(boost_shade(&layout(&TrackBar::new(0, 21), 0, 0, 71)), None);
     }
 
     #[test]
