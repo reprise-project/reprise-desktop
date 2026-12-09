@@ -2958,31 +2958,41 @@ fn a_list_tries_every_name_in_the_configured_theme_before_a_fallback() {
     fs::remove_dir_all(&root).unwrap();
 }
 
-#[test]
-fn show_desktop_is_reprises_monitor_in_any_theme() {
-    use crate::art::icons::{SHOW_DESKTOP_16, SHOW_DESKTOP_32};
+/// Any theme resolves `name` to `set`'s own drawing at 16, 24, 32 and 48 px, and to the 32 and
+/// 48 px drawings doubled at 64 and 96.
+fn draws_own_sizes(name: &str, set: &[&'static crate::art::icons::Icon]) {
     let root = fixture("test", INDEX, &[]);
     let mut c = IconCache::new(IconTheme::load("test", std::slice::from_ref(&root)));
-    assert!(c.has(SHOW_DESKTOP_ICON));
-    assert_eq!(c.get(SHOW_DESKTOP_ICON, 16), Some(SHOW_DESKTOP_16.canvas()));
-    assert_eq!(c.get(SHOW_DESKTOP_ICON, 32), Some(SHOW_DESKTOP_32.canvas()));
+    assert!(c.has(name));
+    let sides: Vec<u32> = set.iter().map(|i| i.size().0).collect();
+    assert_eq!(sides, [16, 24, 32, 48], "{name} ships 16, 24, 32 and 48 px");
+    for icon in set {
+        let px = icon.size().0 as i32;
+        assert_eq!(
+            c.get(name, px),
+            Some(icon.canvas()),
+            "{name} at {px} is its {px} px drawing"
+        );
+    }
+    for (px, icon) in [(64, set[2]), (96, set[3])] {
+        let mut doubled = Canvas::new(px as u32, px as u32);
+        icon.paint(&mut doubled, 0, 0, 2);
+        assert_eq!(
+            c.get(name, px),
+            Some(doubled),
+            "{name} at {px} doubles a drawing"
+        );
+    }
+}
+
+#[test]
+fn show_desktop_is_reprises_monitor_in_any_theme() {
+    draws_own_sizes(SHOW_DESKTOP_ICON, crate::art::icons::SHOW_DESKTOP);
 }
 
 #[test]
 fn magnifier_is_reprises_magnifying_glass_in_any_theme() {
-    use crate::art::icons::{MAGNIFIER_16, MAGNIFIER_32};
-    let root = fixture("test", INDEX, &[]);
-    let mut c = IconCache::new(IconTheme::load("test", std::slice::from_ref(&root)));
-    assert!(c.has(MAGNIFIER_ICON));
-    assert_eq!(c.get(MAGNIFIER_ICON, 16), Some(MAGNIFIER_16.canvas()));
-    assert_eq!(c.get(MAGNIFIER_ICON, 32), Some(MAGNIFIER_32.canvas()));
-    let mut doubled = Canvas::new(64, 64);
-    MAGNIFIER_32.paint(&mut doubled, 0, 0, 2);
-    assert_eq!(
-        c.get(MAGNIFIER_ICON, 64),
-        Some(doubled),
-        "64 px doubles the 32 px drawing"
-    );
+    draws_own_sizes(MAGNIFIER_ICON, crate::art::icons::MAGNIFIER);
 }
 
 /// A text file wears Reprise's lined page unless the configured theme has a text-plain (or the

@@ -36,6 +36,14 @@ printer-16.png at 1 2c1da985e31523e4
 printer-32.png at 1 0cc5c5e473269745
 run-32.png at 1 e2c7eca571f2838d
 run-64.png at 1 d032404931824764
+show-desktop-16.png at 1 019655c730df30be
+show-desktop-24.png at 1 e162d794329728da
+show-desktop-32.png at 1 084304c7c394888b
+show-desktop-48.png at 1 1cd06c9ab6b6bf57
+magnifier-16.png at 1 43788e10829d8eba
+magnifier-24.png at 1 7262bda4506ad6fa
+magnifier-32.png at 1 574e6f1e1d0e99e8
+magnifier-48.png at 1 ebb41448b9191e52
 shortcut 2 8e458d4c16aecf04
 set 2 7b798bbe03297dd7
 folder page 2 1de17bd6848f8467
@@ -54,3 +62,11 @@ printer-16.png at 2 6224154283c8f917
 printer-32.png at 2 a3991bc599654947
 run-32.png at 2 d21473a0e3eef8cf
 run-64.png at 2 21488d71cacc321f
+show-desktop-16.png at 2 1e80c79c4f75d1d7
+show-desktop-24.png at 2 b92286baafcee547
+show-desktop-32.png at 2 ae7ca767edaf41ef
+show-desktop-48.png at 2 2b9071ce77daa20f
+magnifier-16.png at 2 e52b1cd43d84953f
+magnifier-24.png at 2 15db92c9f540bf8f
+magnifier-32.png at 2 857b27e1a1329c07
+magnifier-48.png at 2 58e85c73e97183ff

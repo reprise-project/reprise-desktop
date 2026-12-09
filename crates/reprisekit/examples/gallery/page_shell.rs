@@ -729,13 +729,20 @@ pub fn page_desk(
     }
 
     {
-        use reprisekit::icontheme::{IconCache, IconTheme, MAGNIFIER_ICON};
+        use reprisekit::icontheme::{IconCache, IconTheme, MAGNIFIER_ICON, SHOW_DESKTOP_ICON};
         let mut icons = IconCache::new(IconTheme::load("none", &[]));
         icons.set_scale(c.scale());
-        c.fill_rect(Rect::new(380, 5130, 60, 40), cs.window);
-        for (x, px) in [(384, 16), (404, 32)] {
+        // Show Desktop's 16 and 32 are in the own-icon strip above.
+        c.fill_rect(Rect::new(380, 5128, 132, 52), cs.window);
+        for (x, px) in [(382, 16), (400, 24), (426, 32), (460, 48)] {
             if let Some(icon) = icons.get(MAGNIFIER_ICON, px) {
-                c.blit_over(x, 5134, &icon);
+                c.blit_over(x, 5130, &icon);
+            }
+        }
+        c.fill_rect(Rect::new(900, 4988, 50, 80), cs.window);
+        for (y, px) in [(4990, 24), (5018, 48)] {
+            if let Some(icon) = icons.get(SHOW_DESKTOP_ICON, px) {
+                c.blit_over(901, y, &icon);
             }
         }
     }
