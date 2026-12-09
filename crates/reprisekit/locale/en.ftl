@@ -1002,7 +1002,10 @@ palette-colors = Colors
 ## remotepassword
 
 ## replacebox
-replacebox-would-you-like-to-replace-the = Would you like to replace the existing file
+replacebox-would-you-like-to-replace-the = { $op ->
+    [restore] Would you like to move the existing file to the Recycle Bin and replace it
+   *[put] Would you like to replace the existing file
+}
 replacebox-with-this-one = with this one?
 
 ## The window switchers (Alt+Tab's panel and the 3D stack)
