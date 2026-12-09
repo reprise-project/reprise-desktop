@@ -757,3 +757,24 @@ fn blue_lock_now_playing_pins_at_scale_1_and_2() {
     }
     crate::pins::check("blue/logon-locked-media", &got);
 }
+
+#[test]
+fn the_user_name_shows_its_start_while_the_password_has_the_focus() {
+    let long = "a.very.long.user.name.that.overruns.the.field.".repeat(4);
+    let long = long.as_str();
+    let form = |name: &str, focus: Part| {
+        let mut m = Logon::new(Interface::Blue, Vec::new(), false, Some(name));
+        m.focus = focus;
+        let (c, l, ..) = drawn(&m, Variant::Blue, 1);
+        c.copy_rect(l.rect(Part::Name).unwrap()).pixels
+    };
+    let tail = format!("{long}.tail");
+    assert!(
+        form(long, Part::Password) == form(&tail, Part::Password),
+        "the field shows the name's start, whatever follows"
+    );
+    assert!(
+        form(long, Part::Name) != form(&tail, Part::Name),
+        "with the focus it shows the caret at the end"
+    );
+}

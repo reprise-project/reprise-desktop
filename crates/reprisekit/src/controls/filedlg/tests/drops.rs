@@ -57,6 +57,12 @@ fn a_drag_resting_at_file_names_edge_scrolls_it_and_draws_a_drop_caret() {
     let px = theme.fonts.size_px;
     let mut d = sample();
     d.set_file_name(&"long name ".repeat(12));
+    let shot = |d: &FileDlg| {
+        let mut c = Canvas::new(R.width as u32, R.height as u32);
+        d.draw(&mut c, &t, &classic_paint(&theme.colors, 1), R, px);
+        c
+    };
+    shot(&d);
     let f = name_field(&d, &t, px);
     let (y, left) = (f.y + 5, f.x + 2);
     assert!(d.drag_over(&t, px, R, f.x + 40, y));
@@ -66,13 +72,42 @@ fn a_drag_resting_at_file_names_edge_scrolls_it_and_draws_a_drop_caret() {
     assert!(d.drag_over(&t, px, R, left, y));
     assert!(d.drag_tick(&t, px, R));
     assert_eq!(d.name_drop, Some((left, end - 1)));
-    let shot = |d: &FileDlg| {
-        let mut c = Canvas::new(R.width as u32, R.height as u32);
-        d.draw(&mut c, &t, &classic_paint(&theme.colors, 1), R, px);
-        c
-    };
     let dropping = shot(&d);
     assert!(d.drag_leave());
     assert!(!d.drag_tick(&t, px, R), "no drag, no step");
     assert_ne!(dropping.pixels, shot(&d).pixels);
+}
+
+#[test]
+fn file_name_without_the_focus_shows_its_start_and_drops_count_from_it() {
+    let (t, theme) = (text(), Theme::default());
+    let px = theme.fonts.size_px;
+    let mut d = sample();
+    let long = "long name ".repeat(12);
+    d.set_file_name(&long);
+    let draw = |d: &FileDlg| {
+        let mut c = Canvas::new(R.width as u32, R.height as u32);
+        d.draw(&mut c, &t, &classic_paint(&theme.colors, 1), R, px);
+    };
+    draw(&d);
+    assert!(
+        d.name_first() > 0,
+        "the focused field keeps the caret at the end in view"
+    );
+    d.focus = Focus::Shell;
+    draw(&d);
+    assert_eq!(
+        d.name_first(),
+        0,
+        "without the focus the field shows its start"
+    );
+    let f = name_field(&d, &t, px);
+    let x = f.x + widgets::FIELD_PAD + t.measure("lo", false, px);
+    assert!(d.drag_over(&t, px, R, x, f.y + 5));
+    assert!(d.drop_text(&t, px, R, &crate::textedit::DropLine::Text("X".into())));
+    assert_eq!(
+        d.file_name(),
+        format!("loX{}", &long[2..]),
+        "the drop lands where it was drawn"
+    );
 }

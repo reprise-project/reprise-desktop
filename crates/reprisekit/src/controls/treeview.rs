@@ -1150,9 +1150,10 @@ pub fn draw(
         let shown = text.ellipsize(&node.label, tw, false, px);
         let tr = Rect::new(tx, y + tv.label_dy() * s, tw, row_h);
         if boxed {
-            let ink = match node.greyed {
-                true => cs.gray_text,
-                false => cs.button_text,
+            let ink = match (node.greyed, selected || drop) {
+                (true, true) => item::dimmed_on_selection(p),
+                (true, false) => cs.gray_text,
+                (false, _) => cs.button_text,
             };
             text.draw(&mut bc, tr, &shown, false, ink, Align::Left, px);
             continue;

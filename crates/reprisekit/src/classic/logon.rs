@@ -352,7 +352,8 @@ pub fn draw(
     }
 }
 
-/// A sunken field showing `edit`; a read-only one keeps the face colour.
+/// A sunken field showing `edit`, from its start without the focus; a read-only one keeps the
+/// face colour.
 fn field(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -366,7 +367,10 @@ fn field(
     if edit.is_read_only() {
         c.fill_rect(r.inset(2 * p.s), p.cs.button_face);
     }
-    let first = edit_first_visible(text, edit, inner.width, px, 0);
+    let first = match caret.focused() {
+        true => edit_first_visible(text, edit, inner.width, px, 0),
+        false => 0,
+    };
     widgets::draw_edit(c, text, edit, inner, px, p, caret, first);
 }
 

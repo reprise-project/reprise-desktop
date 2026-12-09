@@ -593,6 +593,8 @@ struct Drawn(
     Cell<i32>,
     /// The crumbs « held when it last opened.
     Cell<usize>,
+    /// File name's first byte shown at the last draw, which clicks and drops count from.
+    Cell<usize>,
 );
 
 impl PartialEq for Drawn {
@@ -608,6 +610,17 @@ impl std::fmt::Debug for Drawn {
 }
 
 impl FileDlg {
+    /// File name's first byte as last drawn, kept to the text it holds now.
+    fn name_first(&self) -> usize {
+        let n = self.drawn.8.get();
+        let t = &self.filename.text;
+        if n <= t.len() && t.is_char_boundary(n) {
+            n
+        } else {
+            0
+        }
+    }
+
     /// File name's completion and its edit, for a host that lists what it wants.
     pub fn completion(&mut self) -> (&mut PathComplete, &mut TextEdit) {
         (&mut self.complete, &mut self.filename)
