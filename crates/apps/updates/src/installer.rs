@@ -352,19 +352,7 @@ async fn read_package(c: &Connection, file: &Path, found: &mut Found) -> Plan {
             Plan::Nothing
         }
         Err(packagekit::Error::Failed(details)) => {
-            let unmet = guard::unmet(&details);
-            let blocks = if unmet.is_empty() {
-                Vec::new()
-            } else {
-                let set: Vec<&str> = std::iter::once(name).chain(unmet).collect();
-                guard::blocks(&set, &guard::essential(&set))
-            };
-            if blocks.is_empty() {
-                found.note = details;
-            } else {
-                found.note = guard::refusal(Verb::Uninstall, &blocks);
-                found.refused = true;
-            }
+            (found.note, found.refused) = guard::dry_run_failed(name, &details, guard::essential);
             Plan::Nothing
         }
         Err(e) => {
