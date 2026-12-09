@@ -1,5 +1,6 @@
 //! The main window: menu bar, tool box, the picture in its scrolled view, the colour box and the
-//! status bar; where each sits, how they are drawn, and the access tree.
+//! status bar, or the ribbon over the view in place of the bars and boxes; where each sits, how
+//! they are drawn, and the access tree.
 
 use super::*;
 use crate::art;
@@ -79,6 +80,8 @@ pub const FILLS: [FillStyle; 3] = [FillStyle::Outline, FillStyle::Both, FillStyl
 /// Where everything in the main window sits, logical px.
 #[derive(Clone, Copy, Debug)]
 pub struct Lay {
+    /// The ribbon, when the look shows it; the tool box and colour box are then empty.
+    pub ribbon: Option<Rect>,
     pub tools: Rect,
     /// The part of `area` the picture shows in.
     pub view: Rect,
@@ -97,7 +100,7 @@ pub struct Lay {
 pub struct Glyphs(RefCell<Option<(i32, Vec<Canvas>)>>);
 
 impl Glyphs {
-    fn tools(&self, s: i32) -> Vec<Canvas> {
+    pub(crate) fn tools(&self, s: i32) -> Vec<Canvas> {
         let mut slot = self.0.borrow_mut();
         if slot.as_ref().is_none_or(|(at, _)| *at != s) {
             *slot = Some((s, TOOLS.iter().map(|&t| art::tool_glyph(t, s)).collect()));
@@ -200,14 +203,20 @@ impl Paint {
     pub(crate) fn lay(&self, ctx: &Ctx) -> Lay {
         let cm = ctx.theme.controls();
         let (w, h) = ctx.size;
-        let top = menubar::bar_h(&cm);
+        let ribbon = crate::ribbon::shown(&ctx.theme)
+            .then(|| self.ribbon_layout(Rect::new(0, 0, w, 0), ctx).bounds);
+        let top = ribbon.map_or_else(|| menubar::bar_h(&cm), |r| r.bottom());
         let status_h = if self.status_bar {
             statusbar::height(&cm)
         } else {
             0
         };
-        let colors = Rect::new(0, h - status_h - palette::HEIGHT, w, palette::HEIGHT);
-        let tools = Rect::new(0, top, toolbox::WIDTH, colors.y - top);
+        let (boxes_w, palette_h) = match ribbon {
+            Some(_) => (0, 0),
+            None => (toolbox::WIDTH, palette::HEIGHT),
+        };
+        let colors = Rect::new(0, h - status_h - palette_h, w, palette_h);
+        let tools = Rect::new(0, top, boxes_w, colors.y - top);
         let area = Rect::new(tools.right(), top, w - tools.right(), colors.y - top);
         let (pw, ph) = self.extent();
         let bar = cm.scroll;
@@ -223,6 +232,7 @@ impl Paint {
         let left = scrollbar::held(self.hscroll.top, view.width, pw);
         let up = scrollbar::held(self.vscroll.top, view.height, ph);
         Lay {
+            ribbon,
             tools,
             view,
             vbar: vbar.then(|| Rect::new(view.right(), view.y, bar, view.height)),
@@ -357,7 +367,7 @@ impl Paint {
     }
 
     /// The options well's choices for the current tool, the picked one, and its columns.
-    fn choices(&self, s: i32, ctx: &Ctx) -> (Vec<Choice>, Option<usize>, usize) {
+    pub(crate) fn choices(&self, s: i32, ctx: &Ctx) -> (Vec<Choice>, Option<usize>, usize) {
         let o = &self.doc.opts;
         let ch = |name: String, glyph: Canvas| Choice {
             name,
@@ -539,12 +549,14 @@ impl Paint {
             }
         }
         c.with_clip(l.view, |c| self.draw_handles(c, &l, ctx));
-        let tb = self.toolbox(s, ctx);
-        let tlay = toolbox::layout(&tb, l.tools);
-        c.in_device_px(|d| toolbox::draw(d, &dev, &tb, &tlay));
-        let pal = self.palette();
-        let play = palette::layout(&pal, l.colors);
-        c.in_device_px(|d| palette::draw(d, &dev, &pal, &play));
+        if l.ribbon.is_none() {
+            let tb = self.toolbox(s, ctx);
+            let tlay = toolbox::layout(&tb, l.tools);
+            c.in_device_px(|d| toolbox::draw(d, &dev, &tb, &tlay));
+            let pal = self.palette();
+            let play = palette::layout(&pal, l.colors);
+            c.in_device_px(|d| palette::draw(d, &dev, &pal, &play));
+        }
         let (pw, ph) = self.extent();
         if let Some(b) = l.vbar {
             let (top, vis) = (self.vscroll.top as usize, l.view.height as usize);
@@ -560,8 +572,16 @@ impl Paint {
         if let Some((bar, r)) = self.status(&l, ctx) {
             statusbar::draw(c, &ctx.text, &paint, &bar, r, ctx.theme.fonts.size_px);
         }
-        let lay = self.bar_layout(ctx);
-        self.bar.draw(c, &ctx.text, &ctx.theme, &lay);
+        match l.ribbon {
+            Some(r) => {
+                let rl = self.ribbon_layout(r, ctx);
+                let px = ctx.theme.fonts.size_px;
+                reprisekit::controls::ribbon::draw(c, &ctx.text, &paint, &self.ribbon, &rl, px);
+            }
+            None => self
+                .bar
+                .draw(c, &ctx.text, &ctx.theme, &self.bar_layout(ctx)),
+        }
     }
 
     /// The picture over `r` as shown: a moved selection laid on it, the text box's text and
@@ -715,6 +735,16 @@ impl Paint {
 
     pub(crate) fn access_main(&self, tree: &mut Tree, ctx: &Ctx) {
         let l = self.lay(ctx);
+        if let Some(r) = l.ribbon {
+            let rl = self.ribbon_layout(r, ctx);
+            let at = reprisekit::controls::ribbon::access(&self.ribbon, &rl, tree, ROOT);
+            sizehandles::access(&self.handles(&l), tree, ROOT);
+            if let Some((bar, r)) = self.status(&l, ctx) {
+                statusbar::access(&bar, r, ctx.theme.text, tree, ROOT);
+            }
+            tree.set_focus(at);
+            return;
+        }
         let menus = self.bar.access(&self.bar_layout(ctx), tree, ROOT);
         let tb = self.toolbox(1, ctx);
         let tools = toolbox::access(&tb, &toolbox::layout(&tb, l.tools), tree, ROOT);

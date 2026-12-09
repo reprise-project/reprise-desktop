@@ -38,9 +38,11 @@ impl Paint {
             Event::Focus(false) => {
                 self.alt_arm.interrupt();
                 self.bar.close();
+                self.ribbon.close();
                 Reply::redraw()
             }
             Event::Resized => {
+                self.ribbon.close();
                 self.hold_scroll(ctx);
                 Reply::redraw()
             }
@@ -116,8 +118,12 @@ impl Paint {
         self.alt_arm.interrupt();
         let lay = self.bar_layout(ctx);
         let px = ctx.theme.fonts.size_px;
+        let ribbon = crate::ribbon::shown(&ctx.theme);
+        if ribbon && let Some(r) = self.ribbon_key(&k, ctx) {
+            return r;
+        }
         let bar_key = Key::from_input(k.sym, k.utf8.as_deref(), k.mods.shift, k.mods.alt);
-        if let Some(bk) = bar_key {
+        if !ribbon && let Some(bk) = bar_key {
             match self.bar.key(bk, &lay, &ctx.text, &ctx.theme, px) {
                 Action::Chosen { title, row, .. } => return self.command(title, row, ctx),
                 Action::Redraw => return Reply::redraw(),
@@ -185,6 +191,10 @@ impl Paint {
         if !self.alt_arm.release_alt() {
             return Reply::none();
         }
+        if crate::ribbon::shown(&ctx.theme) {
+            let a = self.ribbon.alt();
+            return self.ribbon_act(a, ctx);
+        }
         let lay = self.bar_layout(ctx);
         let px = ctx.theme.fonts.size_px;
         self.bar.key(Key::Activate, &lay, &ctx.text, &ctx.theme, px);
@@ -226,7 +236,7 @@ impl Paint {
         self.text.clear();
     }
 
-    fn pick_option(&mut self, i: usize) {
+    pub(crate) fn pick_option(&mut self, i: usize) {
         let o = &mut self.doc.opts;
         match options_of(self.tool) {
             Options::None => {}
@@ -327,7 +337,15 @@ impl Paint {
     }
 
     pub(crate) fn pointer(&mut self, p: PointerInput, ctx: &Ctx) -> Reply {
+        let (took, lit) = self.ribbon_pointer(p, ctx);
+        if let Some(r) = took {
+            return r;
+        }
         let reply = self.pointer_input(p, ctx);
+        let reply = Reply {
+            redraw: reply.redraw || lit,
+            ..reply
+        };
         match p {
             PointerInput::Motion { x, y } => Reply {
                 pointer: self.shape_at(x, y, ctx),

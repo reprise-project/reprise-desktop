@@ -14,6 +14,7 @@ mod input;
 mod mapping;
 mod menu;
 mod print;
+mod ribbon;
 mod shapes;
 mod state;
 mod textbox;
@@ -145,6 +146,9 @@ struct Paint {
     clicks: DoubleClick<()>,
     /// Presses on the colour box's wells, by well and button.
     well_clicks: DoubleClick<(usize, u32)>,
+    /// The last press inside an open drawer, by button. A press pairing with it into a double
+    /// click is swallowed: the drawer it was meant for has closed.
+    drawer_clicks: DoubleClick<u32>,
     /// The colour box's wells, which Edit Colors can change.
     wells: Vec<reprisekit::theme::Color>,
     /// The Color dialog's custom colours.
@@ -203,6 +207,12 @@ struct Paint {
     app_icon: Option<Canvas>,
     warn_icon: Option<Canvas>,
     glyphs: view::Glyphs,
+    /// Shown in place of the menu bar, tool box and colour box under a look with ribbon art.
+    ribbon: reprisekit::controls::ribbon::Ribbon,
+    ribbon_icons: ribbon::Icons,
+    ribbon_seen: Option<ribbon::RibbonInputs>,
+    /// The ribbon's Color 2 is picked: a swatch and Edit colors set the second colour.
+    slot2: bool,
     /// What a paste reads the clipboard's picture with.
     decoders: Decoders,
 }
@@ -246,11 +256,20 @@ impl Paint {
             hscroll: PageScroll::across(),
             vscroll: PageScroll::default(),
             bar: Bar::new(menu::menus()),
+            ribbon: reprisekit::controls::ribbon::Ribbon::new(
+                String::new(),
+                Vec::new(),
+                Vec::new(),
+            ),
+            ribbon_icons: ribbon::Icons::default(),
+            ribbon_seen: None,
+            slot2: false,
             held: None,
             hover: None,
             sizing: None,
             clicks: DoubleClick::default(),
             well_clicks: DoubleClick::default(),
+            drawer_clicks: DoubleClick::default(),
             wells: art::PALETTE.iter().map(|&(c, _)| c).collect(),
             custom: [reprisekit::theme::Color::rgb(0xFF, 0xFF, 0xFF);
                 reprisekit::controls::colordlg::CUSTOM],
@@ -333,6 +352,10 @@ impl Paint {
             }
         }
         self.host.icons.prime(&mut ctx.icons);
+        if ribbon::shown(&ctx.theme) {
+            self.ribbon_icons.load(&mut ctx.icons);
+            self.sync_ribbon(ctx, None);
+        }
     }
 
     fn file_dlg(&self, win: WinId) -> Option<&FileDlg> {
@@ -507,6 +530,9 @@ impl App for Paint {
             None => reply,
         };
         self.sync_menus();
+        if ribbon::shown(&ctx.theme) {
+            self.sync_ribbon(ctx, None);
+        }
         self.unsaved.store(self.unsaved_now(), Ordering::Relaxed);
         Reply {
             redraw_all: reply.redraw_all || printed,
@@ -550,6 +576,9 @@ impl App for Paint {
                 }
             }
             _ => {
+                if ribbon::shown(&ctx.theme) {
+                    self.sync_ribbon(ctx, Some(c.scale()));
+                }
                 self.layer_at = self.fraction.map(|_| self.lay(ctx).view);
                 self.draw_main(c, ctx)
             }
@@ -643,6 +672,9 @@ impl Extended for Paint {
         }
         if self.bar.open.is_some() {
             return Some(Box::new(&mut self.bar));
+        }
+        if ribbon::shown(&ctx.theme) && !self.ribbon.spots().is_empty() {
+            return Some(Box::new(&mut self.ribbon));
         }
         None
     }
