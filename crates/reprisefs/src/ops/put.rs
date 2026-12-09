@@ -1384,12 +1384,14 @@ fn merge_into(
                     kept = moving && from.exists();
                 }
                 Ok(there) if !kind.is_dir() && !there.is_dir() => {
-                    let Some(seen) = files.get(&under).filter(|seen| seen.still(&to)) else {
+                    let answered = run.put_back.get(&under).or(files.get(&under));
+                    let Some(seen) = answered.filter(|seen| seen.still(&to)) else {
                         log::info!("reprisefs: merge keeps {}", to.display());
                         return Ok((left, true));
                     };
                     if let Some(bins) = &run.bin {
-                        let held = bins.trash_unpurged(&to)?;
+                        let seen = *seen;
+                        let held = bins.trash_unpurged(&to, seen.id())?;
                         #[cfg(test)]
                         if let Some(then) = AFTER_BINNING.get() {
                             then(&to, stop);
@@ -1415,7 +1417,10 @@ fn merge_into(
                             }
                             // Told here: a Cancel ends the merge as having landed.
                             Err(e) => match crate::trash::put_back(&held, &e) {
-                                Ok(()) => Err(e.into()),
+                                Ok(()) => {
+                                    run.took_back(under.clone(), seen, Seen::of(&to));
+                                    Err(e.into())
+                                }
                                 Err(stays) => {
                                     restored
                                         .steps
@@ -1485,6 +1490,9 @@ struct Merging {
     bin: Option<crate::trash::Bins>,
     /// With `bin`, what the merge did, for its Undo.
     restored: Restored,
+    /// Files a restore sent to the bin and took back after the one coming in failed, as they are
+    /// now, by path under the top: a Retry puts the file over them as their Yes did.
+    put_back: BTreeMap<PathBuf, Seen>,
 }
 
 /// What a Restore's merge did, for its Undo ([`crate::undo::Undoable::Merged`]): what it did at
@@ -1561,6 +1569,15 @@ impl Merging {
 
     fn halted(&self, stop: &AtomicBool) -> bool {
         self.go_on(stop).is_err()
+    }
+
+    /// Note the file at `under`, answered as `seen`, taken back from the bin as `now`; a file
+    /// other than the one the Yes saw keeps no answer.
+    fn took_back(&mut self, under: PathBuf, seen: Seen, now: Option<Seen>) {
+        match now.and_then(|now| seen.renamed(now)) {
+            Some(now) => self.put_back.insert(under, now),
+            None => self.put_back.remove(&under),
+        };
     }
 }
 
