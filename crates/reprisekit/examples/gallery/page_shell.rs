@@ -1008,12 +1008,19 @@ pub fn page_desk(
             keep_both: false,
             ..folder.clone()
         };
+        let restore_file = replacebox::Fields {
+            op: replacebox::Op::Restore,
+            keep_both: false,
+            ..file.clone()
+        };
         // The file prompt is 229 tall; the batch's, 501 wide, sits in the free band by the
-        // switcher, and the restore's under the window previews.
+        // switcher, the folder restore's under the window previews and the file restore's under
+        // the desktop icons.
         for (fields, (x, y)) in [
             (file, (424, 6220)),
             (folder, (424, 6220 + 229 + 10)),
             (restore, (470, 6910)),
+            (restore_file, (440, 10019)),
             (batch, (445, 3300)),
         ] {
             let (w, h) = replacebox::client(&fields, text, px, reprisekit::theme::TextUnits::ONE);
