@@ -706,6 +706,10 @@ impl Folder {
             return redraw(moved);
         }
         match k.sym {
+            keysym::RETURN | keysym::KP_ENTER if k.mods.alt => match self.list.selected() {
+                Some(i) => self.properties(i, s),
+                None => Outcome::None,
+            },
             keysym::RETURN | keysym::KP_ENTER => match self.list.selected() {
                 Some(i) => self.activate(i, s),
                 None => Outcome::None,
@@ -902,6 +906,19 @@ impl Folder {
                     Outcome::VpnUp(conn.clone())
                 }
             }
+            None => Outcome::None,
+        }
+    }
+
+    /// Alt+Enter: what the row's menu's Properties does, nothing while it greys.
+    fn properties(&self, i: usize, s: &nm::Snapshot) -> Outcome {
+        match self.rows.get(i) {
+            Some(Row::Device(path)) => match s.devices.iter().any(|d| &d.path == path && d.managed)
+            {
+                true => Outcome::OpenStatus(path.clone()),
+                false => Outcome::None,
+            },
+            Some(Row::Vpn(conn)) => Outcome::VpnProperties(conn.clone()),
             None => Outcome::None,
         }
     }
@@ -1535,6 +1552,40 @@ mod tests {
             Outcome::OpenStatus("/dev/1".into())
         );
         assert_eq!(f.key(&key(keysym::DELETE), &s, &ctx), Outcome::None);
+    }
+
+    #[test]
+    fn alt_enter_opens_the_rows_properties_and_leaves_a_vpn_as_it_is() {
+        let ctx = ctx();
+        let mut s = snapshot();
+        let mut f = folder();
+        let alt_enter = KeyInput {
+            sym: keysym::RETURN,
+            utf8: None,
+            mods: repriseapp::Mods {
+                alt: true,
+                ..Default::default()
+            },
+            edit: None,
+        };
+        select(&mut f, &s, 2);
+        assert_eq!(
+            f.key(&alt_enter, &s, &ctx),
+            Outcome::VpnProperties("/settings/7".into())
+        );
+        select(&mut f, &s, 0);
+        assert_eq!(
+            f.key(&alt_enter, &s, &ctx),
+            Outcome::OpenStatus("/dev/1".into())
+        );
+        s.devices[0].managed = false;
+        f.refresh(&s, None);
+        select(&mut f, &s, 0);
+        assert_eq!(
+            f.key(&alt_enter, &s, &ctx),
+            Outcome::None,
+            "a disabled device's Properties greys"
+        );
     }
 
     #[test]
