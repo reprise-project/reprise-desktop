@@ -73,7 +73,7 @@ pub enum Op {
 /// The prompt's model.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Fields {
-    /// Words Confirm Folder Replace's paragraph.
+    /// Words Confirm File Replace's question and Confirm Folder Replace's paragraph.
     pub op: Op,
     /// The name both share.
     pub name: String,
@@ -180,12 +180,12 @@ const FOLDER_GIVES: [i32; 2] = [9, 16];
 /// The widest the first line runs: the prompt is at most 553 px wide.
 const FIRST_MAX_W: i32 = 480;
 
-fn merge_text(op: Op) -> String {
-    let op = match op {
+/// The `$op` selector of the messages a Restore words its own way.
+fn op_key(op: Op) -> &'static str {
+    match op {
         Op::Put => "put",
         Op::Restore => "restore",
-    };
-    tr!("replacebox-merge-text", op = op)
+    }
 }
 
 fn buttons(f: &Fields) -> Vec<(&'static str, String)> {
@@ -238,7 +238,10 @@ fn plan(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits, height: i32) -> 
         Subject::File { existing, incoming } => {
             let [question, old, with, new, buttons] = squeeze(over(FILE_BUTTON_Y), FILE_GIVES);
             lines.push((
-                tr!("replacebox-would-you-like-to-replace-the"),
+                tr!(
+                    "replacebox-would-you-like-to-replace-the",
+                    op = op_key(f.op)
+                ),
                 FILE_QUESTION_Y - question,
             ));
             lines.push((tr!("replacebox-with-this-one"), FILE_WITH_Y - with));
@@ -254,7 +257,8 @@ fn plan(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits, height: i32) -> 
             }
         }
         Subject::Folder => {
-            let para = crate::text::wrap(text, &merge_text(f.op), u.len(FOLDER_WRAP_W), px);
+            let merge = tr!("replacebox-merge-text", op = op_key(f.op));
+            let para = crate::text::wrap(text, &merge, u.len(FOLDER_WRAP_W), px);
             let button_y = FOLDER_PARA_Y + para.len() as i32 * LINE_H + FOLDER_BUTTON_GAP;
             let [up, buttons] = squeeze(over(button_y), FOLDER_GIVES);
             let mut y = FOLDER_PARA_Y - up;
@@ -802,16 +806,16 @@ mod tests {
         crate::pins::check("controls/replacebox_folder", &got);
     }
 
-    /// A Restore onto a folder says the files it replaces go to the bin, at scale 1 and 2; a
-    /// paste keeps its own words.
+    /// A Restore says what it replaces goes to the bin, onto a folder and onto a file, at scale 1
+    /// and 2; a paste keeps its own words.
     #[test]
-    fn a_restore_onto_a_folder_says_the_replaced_files_go_to_the_bin() {
+    fn a_restore_says_what_it_replaces_goes_to_the_bin() {
         crate::pins::fonts();
         let (text, px) = rend();
         let theme = Theme::default();
-        let restore = Fields {
+        let restore = |f: Fields| Fields {
             op: Op::Restore,
-            ..folder()
+            ..f
         };
         let words = |f: &Fields| {
             plan(f, &text, px, TextUnits::ONE, i32::MAX)
@@ -823,7 +827,7 @@ mod tests {
                 .join(" ")
         };
         assert_eq!(
-            words(&restore),
+            words(&restore(folder())),
             "If files in the existing folder have the same names as files in the folder you are \
              restoring, they will be moved to the Recycle Bin and replaced. Do you still want to \
              restore the folder?"
@@ -834,13 +838,28 @@ mod tests {
              moving or copying, they will be replaced. Do you still want to move or copy the \
              folder?"
         );
-        let f = form(&restore, &text, px, TextUnits::ONE);
-        let (w, h) = client(&restore, &text, px, TextUnits::ONE);
-        let got = [1, 2].map(|s| {
-            let mut c = Canvas::with_scale(w as u32, h as u32, s);
-            draw(&mut c, &text, &theme.paint(), &f, px);
-            (format!("restore {w}x{h} @{s}"), crate::pins::fnv(&c))
-        });
+        assert_eq!(
+            words(&restore(file())),
+            "Would you like to move the existing file to the Recycle Bin and replace it with this \
+             one?"
+        );
+        assert_eq!(
+            words(&file()),
+            "Would you like to replace the existing file with this one?"
+        );
+        let mut got = Vec::new();
+        for (what, fields) in [
+            ("restore", restore(folder())),
+            ("restore file", restore(file())),
+        ] {
+            let f = form(&fields, &text, px, TextUnits::ONE);
+            let (w, h) = client(&fields, &text, px, TextUnits::ONE);
+            for s in [1, 2] {
+                let mut c = Canvas::with_scale(w as u32, h as u32, s);
+                draw(&mut c, &text, &theme.paint(), &f, px);
+                got.push((format!("{what} {w}x{h} @{s}"), crate::pins::fnv(&c)));
+            }
+        }
         crate::pins::check("controls/replacebox_restore", &got);
     }
 
