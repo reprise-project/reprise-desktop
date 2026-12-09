@@ -236,6 +236,8 @@ impl TaskMgr {
         self.svc.list.view.selection.set_only(at);
         let n = self.svc.shown.len();
         self.svc.list.view.top = self.svc.list.view.top.min(n.saturating_sub(1));
+        // The last column fills what is left beside the vertical bar, which comes and goes with the rows.
+        self.refit = true;
     }
 
     pub(crate) fn sort_services(&mut self, col: usize) {
