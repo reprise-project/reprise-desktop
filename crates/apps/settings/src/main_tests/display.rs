@@ -380,7 +380,7 @@ fn a_refused_primary_puts_the_check_back_on_the_running_display() {
     assert!(app.error.is_shown(), "the error box is up");
     assert_eq!(
         app.display.model.primary_index(),
-        0,
+        Some(0),
         "DP-1 is the primary again"
     );
     assert_eq!(
@@ -476,7 +476,7 @@ fn the_page_takes_the_primary_from_the_saved_layout_over_config() {
     std::fs::write(&app.display.layouts, layouts.render()).unwrap();
     app.event(MAIN, Event::Heads(heads), &mut ctx);
     let d = &mut app.display.model;
-    assert_eq!(d.heads()[d.primary_index()].name, "HDMI-A-1");
+    assert_eq!(d.heads()[d.primary_index().unwrap()].name, "HDMI-A-1");
     d.pick_projection(0);
     let places: Vec<_> = (d.changes().unwrap().set.iter())
         .map(|(n, c)| (n.clone(), c.position))
