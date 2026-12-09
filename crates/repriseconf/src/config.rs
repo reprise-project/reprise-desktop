@@ -201,7 +201,7 @@ impl Default for Config {
             gpu: None,
             all_gpus: false,
             auto_rotate: true,
-            overlay_planes: false,
+            overlay_planes: true,
             outputs: Vec::new(),
             adaptive_sync: VrrPolicy::Off,
             window_snapping: SnapConfig::default(),
