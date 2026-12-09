@@ -322,12 +322,13 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, form: &Form, cues: b
                 // Kept in step here because only this place holds what computes it; `inner` is the text
                 // area in device px.
                 // A drag resting on the field scrolls it (`drag_tick`), so the caret no longer pins
-                // the view.
+                // the view. A field without the form's focus shows its start.
                 let drop = form.field_drop.filter(|d| d.item == i);
                 let from = visible_from(shown, first);
                 let from = match drop {
                     Some(_) => from,
-                    None => edit_first_visible(text, shown, inner.width, px, from),
+                    None if focused => edit_first_visible(text, shown, inner.width, px, from),
+                    None => 0,
                 };
                 first.set(from);
                 let greyed = greyed_field_scheme(p, *enabled);

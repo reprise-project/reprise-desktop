@@ -991,11 +991,12 @@ pub fn draw(
         });
     } else if let Some(edit) = &combo.edit {
         // A drag resting on the field scrolls it (`drag_tick`), so the caret no longer pins the
-        // view.
+        // view. A field without the focus shows its start.
         let from = crate::controls::form::visible_from(edit, &combo.first);
         let first = match combo.drop_x {
             Some(_) => from,
-            None => edit_first_visible(text, edit, tr.width, px, from),
+            None if focus => edit_first_visible(text, edit, tr.width, px, from),
+            None => 0,
         };
         combo.first.set(first);
         match combo.drop_x {
@@ -1079,7 +1080,8 @@ fn fitted<'t>(
     }
 }
 
-/// Where a click at logical `x` puts an editable combo's caret (a byte index); `px` and `s` are what `draw` got.
+/// Where a click at logical `x` puts an editable combo's caret (a byte index), counted from
+/// the scroll `draw` left; `px` and `s` are what `draw` got.
 pub fn index_at(
     combo: &Combo,
     lay: &Layout,
@@ -1092,8 +1094,7 @@ pub fn index_at(
         return 0;
     };
     let tr = lay.text.scaled(s);
-    let from = crate::controls::form::visible_from(edit, &combo.first);
-    let first = edit_first_visible(text, edit, tr.width, px, from);
+    let first = crate::controls::form::visible_from(edit, &combo.first);
     crate::textedit::field_index_at(text, &edit.text, first, x * s - tr.x, px)
 }
 
