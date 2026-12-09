@@ -731,5 +731,9 @@ fn a_stale_yes_lands_numbered_with_its_undo() {
         std::fs::read_to_string(dest.join("a (2).txt")).expect("read"),
         "new a"
     );
-    assert_eq!(ex.undo, Some("Copy"), "the numbered copy can be undone");
+    assert_eq!(
+        ex.undo,
+        Some(reprisefs::undo::Label::Copy),
+        "the numbered copy can be undone"
+    );
 }

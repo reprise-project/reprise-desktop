@@ -9,7 +9,7 @@ use std::sync::Arc;
 struct Left {
     up: Option<String>,
     boxes: usize,
-    undo: Option<&'static str>,
+    undo: Option<reprisefs::undo::Label>,
     browse_left: usize,
     connection: bool,
     put: bool,

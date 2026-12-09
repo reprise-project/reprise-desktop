@@ -54,13 +54,13 @@ pub enum Pastable {
 /// About Reprise and Properties. Paste and Paste Shortcut are greyed unless `paste` offers them
 /// ([`Pastable`]). With `show_files` false, New and the Paste pair are greyed (what they make would
 /// land in ~/Desktop, which is not shown). Under the Paste pair, Undo names `undo` (the entry the
-/// history's head names, its "Undo New", and whether it can run now), greyed while it cannot, the
+/// history's head names, what it undoes, and whether it can run now), greyed while it cannot, the
 /// files are off or there is nothing to undo. While a `slideshow` runs, "Next desktop background"
 /// follows Refresh, ahead of Open in Terminal.
 pub fn desktop_menu(
     paste: Pastable,
     show_files: bool,
-    undo: Option<(reprisefs::undo::EntryId, &str, bool)>,
+    undo: Option<(reprisefs::undo::EntryId, reprisefs::undo::Label, bool)>,
     slideshow: bool,
 ) -> (Vec<MenuItem>, Vec<Option<DesktopCommand>>) {
     use DesktopCommand::*;
@@ -124,12 +124,12 @@ pub fn desktop_menu(
 /// The desktop menu's Undo row: the entry `undo` names, live when it can run and the files show;
 /// plain Undo, greyed, with nothing to undo.
 fn undo_row(
-    undo: Option<(reprisefs::undo::EntryId, &str, bool)>,
+    undo: Option<(reprisefs::undo::EntryId, reprisefs::undo::Label, bool)>,
     show_files: bool,
 ) -> (MenuItem, Option<DesktopCommand>) {
     let (label, command) = match undo {
-        Some((id, label, live)) => (
-            format!("&{label}"),
+        Some((id, kind, live)) => (
+            tr!("desk-menu-undo-kind", kind = kind.key()),
             (live && show_files).then_some(DesktopCommand::Undo(id)),
         ),
         None => (tr!("desk-menu-undo"), None),

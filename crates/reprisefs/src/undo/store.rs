@@ -46,8 +46,8 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use super::{
-    EntryId, FileId, Landed, MergeStep, MergedFrom, Redo, Reversed, Rewrote, Undo, UndoStack,
-    Undoable, ZipFile,
+    EntryId, FileId, Label, Landed, MergeStep, MergedFrom, Redo, Reversed, Rewrote, Undo,
+    UndoStack, Undoable, ZipFile,
 };
 use crate::flock::Locked;
 use crate::trash::Trashed;
@@ -61,18 +61,26 @@ const RETRY_FOR: Duration = Duration::from_secs(30);
 
 const MAGIC: &[u8] = b"reprise-undo 7";
 
-/// Every [`Undoable`] label, as [`SharedUndo::label`] reads one back from the history's head.
-const LABELS: [&str; 7] = [
-    "Undo Move",
-    "Undo Rename",
-    "Undo Delete",
-    "Undo Copy",
-    "Undo Extract",
-    "Undo New",
-    "Undo Restore",
-];
+/// How the history's head and its Redo list write `label`. Only [`MAGIC`] changing may change
+/// these, since an older or newer process reads the same file.
+fn label_field(label: Label) -> &'static [u8] {
+    match label {
+        Label::Move => b"Undo Move",
+        Label::Rename => b"Undo Rename",
+        Label::Delete => b"Undo Delete",
+        Label::Copy => b"Undo Copy",
+        Label::Extract => b"Undo Extract",
+        Label::New => b"Undo New",
+        Label::Restore => b"Undo Restore",
+    }
+}
 
-/// Past [`MAGIC`], twice the longest of [`LABELS`] and the longest [`EntryId`]: the history's and
+/// The label [`label_field`] wrote as `field`.
+fn label_of(field: &[u8]) -> Option<Label> {
+    Label::ALL.into_iter().find(|l| label_field(*l) == field)
+}
+
+/// Past [`MAGIC`], twice the longest [`label_field`] and the longest [`EntryId`]: the history's and
 /// the Redo list's.
 const HEAD: u64 = 256;
 
@@ -389,14 +397,14 @@ impl SharedUndo {
     /// The entry Undo would reverse next and its label, read from the history's head alone, which
     /// a host's loop can afford: the whole history may run to [`MAX_SIZE`]. An Undo row offering
     /// the label takes that entry ([`SharedUndo::take_entry`]).
-    pub fn head(&self) -> Option<(EntryId, &'static str)> {
+    pub fn head(&self) -> Option<(EntryId, Label)> {
         self.heads().0
     }
 
     /// The entry Redo would take next and the label of the entry it redoes, read as
     /// [`SharedUndo::head`] reads. A Redo row offering it takes that entry
     /// ([`SharedUndo::take_redo`]).
-    pub fn redo_head(&self) -> Option<(EntryId, &'static str)> {
+    pub fn redo_head(&self) -> Option<(EntryId, Label)> {
         self.heads().1
     }
 
@@ -423,7 +431,7 @@ impl SharedUndo {
     }
 
     /// [`SharedUndo::head`]'s label.
-    pub fn label(&self) -> Option<&'static str> {
+    pub fn label(&self) -> Option<Label> {
         self.head().map(|(_, label)| label)
     }
 
@@ -651,10 +659,7 @@ impl Seen {
 }
 
 /// The top entry's id and label of the history and of the Redo list.
-pub type Heads = (
-    Option<(EntryId, &'static str)>,
-    Option<(EntryId, &'static str)>,
-);
+pub type Heads = (Option<(EntryId, Label)>, Option<(EntryId, Label)>);
 
 /// [`Heads`] from the start of a history file.
 fn head_of(head: &[u8]) -> Heads {
@@ -665,7 +670,7 @@ fn head_of(head: &[u8]) -> Heads {
     let mut next = || {
         let label = fields.next()?;
         let id = fields.next()?;
-        let label = LABELS.into_iter().find(|l| l.as_bytes() == label)?;
+        let label = label_of(label)?;
         let id = std::str::from_utf8(id).ok()?.parse().ok()?;
         Some((id, label))
     };
@@ -795,11 +800,15 @@ fn encode(stack: &mut UndoStack, max: u64) -> Vec<u8> {
     let redo = newest_that_fit(&mut stack.redo, redo_bytes, cap, &mut room);
     let mut out = Out(Vec::new(), None);
     out.field(MAGIC);
-    let undo_head = (stack.entries.last()).map(|(id, u)| (*id, u.label().unwrap_or("-")));
-    for head in [undo_head, stack.redo_head()] {
+    let undo_head =
+        (stack.entries.last()).map(|(id, u)| (*id, u.label().map_or(&b"-"[..], label_field)));
+    let redo_head = stack
+        .redo_head()
+        .map(|(id, label)| (id, label_field(label)));
+    for head in [undo_head, redo_head] {
         match head {
             Some((id, label)) => {
-                out.field(label.as_bytes());
+                out.field(label);
                 out.num(id);
             }
             None => (0..2).for_each(|_| out.field(b"-")),
@@ -848,7 +857,7 @@ fn newest_that_fit<T>(
 fn redo_bytes(r: &Redo) -> Vec<u8> {
     let mut out = Out(Vec::new(), None);
     out.num(r.id.n);
-    out.field(r.label.as_bytes());
+    out.field(label_field(r.label));
     out.item(&r.item);
     out.0
 }
@@ -880,7 +889,7 @@ fn decode(data: &[u8], kept: Option<&Path>) -> Option<UndoStack> {
         .map(|_| {
             let id = id(i.num()?);
             let label = i.field()?;
-            let label = LABELS.into_iter().find(|l| l.as_bytes() == label)?;
+            let label = label_of(label)?;
             let item = i.item(0)?;
             Some(Redo { id, item, label })
         })
@@ -1310,7 +1319,11 @@ mod tests {
             id: None,
         });
         a.push(Undoable::New("/a/New Folder".into(), None));
-        assert_eq!(b.label(), Some("Undo New"), "b sees a's latest");
+        assert_eq!(
+            b.label(),
+            Some(crate::undo::Label::New),
+            "b sees a's latest"
+        );
 
         let order: Vec<PathBuf> =
             std::iter::from_fn(|| a.take().map(|(u, _)| path_of(&u))).collect();
@@ -1329,7 +1342,11 @@ mod tests {
         let (undo, running) = a.take().expect("a takes the newest");
         assert!(b.take().is_none(), "b waits for a's undo");
         assert!(a.take().is_none(), "so does a second Undo in a");
-        assert_eq!(b.label(), Some("Undo Copy"), "the entry below stays");
+        assert_eq!(
+            b.label(),
+            Some(crate::undo::Label::Copy),
+            "the entry below stays"
+        );
         a.put_back(undo, running, 1, None, Reversed::default());
         let (undo, _) = b.take().expect("b's turn");
         assert_eq!(path_of(&undo), Path::new("/x"));
@@ -1355,7 +1372,7 @@ mod tests {
         old.push(Undoable::Copied("/x".into(), None));
         let (undo, running) = old.take().unwrap();
         old.push(Undoable::New("/y".into(), None));
-        assert_eq!(new.label(), Some("Undo New"));
+        assert_eq!(new.label(), Some(crate::undo::Label::New));
         new.forget();
         assert_eq!(new.label(), None);
         assert!(new.take().is_none(), "nothing to undo");
@@ -1632,7 +1649,7 @@ mod tests {
         assert!(!readable(&a));
         assert_eq!(
             a.label(),
-            Some("Undo New"),
+            Some(crate::undo::Label::New),
             "the label reads the head alone"
         );
     }
@@ -1743,7 +1760,11 @@ mod tests {
             assert_eq!(b.label(), label, "the head names {label:?}");
         }
         a.take().unwrap();
-        assert_eq!(b.label(), Some("Undo Copy"), "a take rewrites the head");
+        assert_eq!(
+            b.label(),
+            Some(crate::undo::Label::Copy),
+            "a take rewrites the head"
+        );
         std::fs::write(t.path().join("reprise-undo"), b"reprise-undo 4\0Undo New\0").unwrap();
         assert_eq!(b.label(), None, "an older history's head is not read");
     }
@@ -1771,7 +1792,7 @@ mod tests {
             b.take_entry(asked).is_none(),
             "the old id names no new entry"
         );
-        assert_eq!(b.label(), Some("Undo Copy"));
+        assert_eq!(b.label(), Some(crate::undo::Label::Copy));
     }
 
     fn locked(t: &tempfile::TempDir) -> Locked {
@@ -1845,7 +1866,7 @@ mod tests {
         a.push(Undoable::Copied("/x".into(), None));
         std::fs::create_dir(t.path().join("reprise-undo.run")).unwrap();
         assert!(a.take().is_none());
-        assert_eq!(a.label(), Some("Undo Copy"));
+        assert_eq!(a.label(), Some(crate::undo::Label::Copy));
     }
 
     #[test]
@@ -1854,7 +1875,7 @@ mod tests {
         std::fs::write(t.path().join("reprise-undo"), b"reprise-undo 5\0-\0-\0x\0").unwrap();
         assert_eq!(a.label(), None);
         a.push(Undoable::Copied("/x".into(), None));
-        assert_eq!(a.label(), Some("Undo Copy"));
+        assert_eq!(a.label(), Some(crate::undo::Label::Copy));
     }
 
     #[test]
@@ -1874,7 +1895,7 @@ mod tests {
 
         let (head, redo) = b.heads();
         let (id, label) = redo.expect("b reads the Redo list's head");
-        assert_eq!((head, label), (None, "Undo Rename"));
+        assert_eq!((head, label), (None, crate::undo::Label::Rename));
         let (redo, running) = b.take_redo(id).expect("the Redo entry");
         assert!(redo.redoing());
         assert!(a.take_redo(id).is_none(), "taken once");
@@ -1884,7 +1905,7 @@ mod tests {
         assert_eq!(a.heads().1, None);
         assert_eq!(
             a.label(),
-            Some("Undo Rename"),
+            Some(crate::undo::Label::Rename),
             "the redone rename undoes again"
         );
     }
@@ -1896,12 +1917,12 @@ mod tests {
         a.push(Undoable::Copied("/x".into(), None));
         a.push(Undoable::New("/y".into(), None));
         let top = a.top(|id, _| id);
-        assert_eq!(b.head(), top.map(|id| (id, "Undo New")));
+        assert_eq!(b.head(), top.map(|id| (id, crate::undo::Label::New)));
         let (undo, _) = b
             .take_entry(top.unwrap())
             .expect("the head's id takes its entry");
         assert_eq!(path_of(&undo), Path::new("/y"));
-        assert_eq!(b.head(), a.top(|id, _| (id, "Undo Copy")));
+        assert_eq!(b.head(), a.top(|id, _| (id, crate::undo::Label::Copy)));
     }
 
     fn copied(p: &str) -> Undoable {
@@ -1938,7 +1959,28 @@ mod tests {
             paths(&read),
             "the history keeps what it wrote"
         );
-        assert_eq!(head_of(&data).0, Some((stack.entries[0].0, "Undo Copy")));
+        assert_eq!(
+            head_of(&data).0,
+            Some((stack.entries[0].0, crate::undo::Label::Copy))
+        );
+    }
+
+    #[test]
+    fn each_label_reads_back_from_the_field_the_history_has_always_held() {
+        let fields = Label::ALL.map(label_field);
+        let held: [&[u8]; 7] = [
+            b"Undo Move",
+            b"Undo Rename",
+            b"Undo Delete",
+            b"Undo Copy",
+            b"Undo Extract",
+            b"Undo New",
+            b"Undo Restore",
+        ];
+        assert_eq!(fields, held);
+        for label in Label::ALL {
+            assert_eq!(label_of(label_field(label)), Some(label));
+        }
     }
 
     #[test]
@@ -2145,14 +2187,18 @@ mod tests {
             id: None,
         });
         b.forget_erased(&[t.path().join("Proj2/build.log")]);
-        assert_eq!(a.label(), Some("Undo Rename"));
+        assert_eq!(a.label(), Some(crate::undo::Label::Rename));
         assert!(
             copy.exists(),
             "an erase that reaches no entry keeps the copy"
         );
         b.forget_erased(&[t.path().join("Proj2/docs.zip")]);
         assert!(!copy.exists(), "the dropped Delete's copy goes with it");
-        assert_eq!(a.label(), Some("Undo Rename"), "the newer rename stays");
+        assert_eq!(
+            a.label(),
+            Some(crate::undo::Label::Rename),
+            "the newer rename stays"
+        );
     }
 
     #[test]
@@ -2201,7 +2247,7 @@ mod tests {
         );
         assert_eq!(
             b.label(),
-            Some("Undo Delete"),
+            Some(crate::undo::Label::Delete),
             "the entry stays to try again"
         );
         assert!(copy.exists());

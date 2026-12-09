@@ -2620,9 +2620,9 @@ impl Explorer {
             redo.filter(|_| held.is_none()),
         );
         self.undo_entry = head.map(|(id, _)| id);
-        self.undo = head.map(|(_, label)| label.trim_start_matches("Undo "));
+        self.undo = head.map(|(_, label)| label);
         self.redo_entry = redo.map(|(id, _)| id);
-        self.redo = redo.map(|(_, label)| label.trim_start_matches("Undo "));
+        self.redo = redo.map(|(_, label)| label);
     }
 
     pub(crate) fn bin_item(&self, i: usize) -> Option<BinItem> {

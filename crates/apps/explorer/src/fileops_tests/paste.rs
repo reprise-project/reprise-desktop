@@ -257,7 +257,7 @@ fn a_paste_into_the_same_folder_lands_as_a_copy() {
 
     assert!(dir.path().join("Copy of a.txt").exists());
     assert!(ex.items.iter().any(|it| it.name == "Copy of a.txt"));
-    assert_eq!(ex.undo, Some("Copy"));
+    assert_eq!(ex.undo, Some(reprisefs::undo::Label::Copy));
 }
 
 #[test]
@@ -419,7 +419,7 @@ fn a_paste_whose_second_file_fails_keeps_the_first_and_names_the_second() {
         .expect("the failure raises the failure box");
     assert_eq!(title, "Error Moving File or Folder");
     assert!(text.starts_with("Cannot move gone.txt: "), "{text}");
-    assert_eq!(ex.undo, Some("Move"));
+    assert_eq!(ex.undo, Some(reprisefs::undo::Label::Move));
     ex.run(Command::Undo, &mut ctx);
     ex.finish_puts(&mut ctx);
     assert!(from.join("a.txt").is_file(), "the one move is undone");
@@ -673,11 +673,11 @@ fn undo_in_one_window_reverses_the_newest_operation_of_any_window_first() {
     assert!(dir.join("a.txt").is_file() && dir.join("c.txt").is_file());
 
     copier.sync_undo();
-    assert_eq!(copier.undo, Some("Rename"));
+    assert_eq!(copier.undo, Some(reprisefs::undo::Label::Rename));
     copier.run(Command::Undo, &mut ctx);
     copier.finish_puts(&mut ctx);
     assert!(dir.join("b.txt").is_file() && !dir.join("c.txt").exists());
-    assert_eq!(copier.undo, Some("Copy"));
+    assert_eq!(copier.undo, Some(reprisefs::undo::Label::Copy));
     copier.run(Command::Undo, &mut ctx);
     copier.finish_puts(&mut ctx);
     assert!(!dir.join("a.txt").exists() && from.join("a.txt").is_file());
@@ -703,7 +703,7 @@ fn the_undo_row_takes_only_the_entry_it_named() {
     ex.popup = Some(crate::window::Popup::new((0, 0), menu, &ctx, false));
     push(&ex, &later);
     ex.sync_undo();
-    assert_eq!(ex.undo, Some("New"));
+    assert_eq!(ex.undo, Some(reprisefs::undo::Label::New));
 
     ex.popup = None;
     ex.run(Command::Undo, &mut ctx);
@@ -742,7 +742,7 @@ fn undo_greys_and_ctrl_z_says_so_while_another_window_undoes() {
     ex.take_up();
     other.put_back(undo, running, 1, None, Default::default());
     ex.sync_undo();
-    assert_eq!(ex.undo, Some("Copy"));
+    assert_eq!(ex.undo, Some(reprisefs::undo::Label::Copy));
 }
 
 /// While a clear the history lock kept out waits to land, the Undo rows grey and Ctrl+Z, with no
@@ -851,7 +851,11 @@ fn a_panicking_undo_history_edit_frees_the_window_and_the_edits_behind_it_run() 
         ex.poll_jobs(&mut ctx);
     }
     assert_eq!((ex.undo_edits_pending, ex.jobs_pending), (0, 0));
-    assert_eq!(ex.undo, Some("New"), "the edit behind the panic ran");
+    assert_eq!(
+        ex.undo,
+        Some(reprisefs::undo::Label::New),
+        "the edit behind the panic ran"
+    );
 }
 
 /// Undo of a move whose source folder vanished fails, says so, and keeps the batch, so Undo again once
@@ -877,7 +881,7 @@ fn undo_after_the_source_folder_vanished_keeps_the_batch_for_a_retry() {
         &mut ctx,
     );
     ex.finish_puts(&mut ctx);
-    assert_eq!(ex.undo, Some("Move"));
+    assert_eq!(ex.undo, Some(reprisefs::undo::Label::Move));
 
     std::fs::remove_dir_all(&from).expect("rmdir");
     ex.run(Command::Undo, &mut ctx);
@@ -890,7 +894,11 @@ fn undo_after_the_source_folder_vanished_keeps_the_batch_for_a_retry() {
         }
         _ => panic!("a message box"),
     }
-    assert_eq!(ex.undo, Some("Move"), "the batch stays for a retry");
+    assert_eq!(
+        ex.undo,
+        Some(reprisefs::undo::Label::Move),
+        "the batch stays for a retry"
+    );
     assert!(dir.join("a.txt").is_file() && dir.join("b.txt").is_file());
 
     ex.take_up();
@@ -1002,7 +1010,11 @@ fn a_close_waits_for_a_put_back_the_history_lock_kept_out() {
     held.join().expect("the lock's thread");
 
     assert!(!ex.undos.retrying(), "the work ended with the retry");
-    assert_eq!(ex.undo, Some("Copy"), "the batch's rest is back");
+    assert_eq!(
+        ex.undo,
+        Some(reprisefs::undo::Label::Copy),
+        "the batch's rest is back"
+    );
 }
 
 #[test]

@@ -387,7 +387,7 @@ fn with_earlier(ex: &mut Explorer, ctx: &mut repriseapp::Ctx, made: &Path) {
     std::fs::create_dir(made).expect("mkdir");
     let entry = reprisefs::undo::Undoable::New(made.to_path_buf(), reprisefs::undo::file_id(made));
     ex.record_undos(ctx, move |u| u.push(entry));
-    crate::tests::wake_until(ex, ctx, |ex| ex.undo == Some("New"));
+    crate::tests::wake_until(ex, ctx, |ex| ex.undo == Some(reprisefs::undo::Label::New));
 }
 
 fn paste_into(ex: &mut Explorer, paths: Vec<PathBuf>, ctx: &mut repriseapp::Ctx) {
@@ -416,7 +416,7 @@ fn undo_after_a_paste_into_a_compressed_folder_takes_out_what_it_added_and_nothi
         &mut ctx,
     );
     assert_eq!(zip_holds(&zip).len(), 4, "the file and the folder went in");
-    assert_eq!(ex.undo, Some("Copy"));
+    assert_eq!(ex.undo, Some(reprisefs::undo::Label::Copy));
 
     ex.undo_last(&mut ctx);
     ex.finish_puts(&mut ctx);
@@ -424,7 +424,11 @@ fn undo_after_a_paste_into_a_compressed_folder_takes_out_what_it_added_and_nothi
     assert_eq!(zip_holds(&zip), before, "the zip is back as it was");
     assert!(sub.join("in.txt").is_file() && zip.with_file_name("new.txt").is_file());
     assert!(earlier.is_dir(), "the earlier action is left alone");
-    assert_eq!(ex.undo, Some("New"), "the earlier entry is next");
+    assert_eq!(
+        ex.undo,
+        Some(reprisefs::undo::Label::New),
+        "the earlier entry is next"
+    );
 }
 
 #[test]
@@ -454,7 +458,7 @@ fn undo_of_a_paste_into_a_zip_refuses_a_folder_that_took_an_entry_since() {
     std::fs::write(sub.join("in.txt"), "in").expect("write");
     let mut ex = zip_view(&zip, "", &mut ctx);
     paste_into(&mut ex, vec![sub], &mut ctx);
-    assert_eq!(ex.undo, Some("Copy"));
+    assert_eq!(ex.undo, Some(reprisefs::undo::Label::Copy));
     let since = reprisefs::zipwrite::Adding {
         dir: zip.parent().expect("a parent").to_path_buf(),
         names: vec!["later.txt".into()],
@@ -488,7 +492,9 @@ fn undo_of_new_in_an_empty_zip_writes_it_empty_again() {
     let mut ex = zip_view(&zip, "", &mut ctx);
     ex.run(Command::NewFolder, &mut ctx);
     ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.undo == Some("New"));
+    crate::tests::wake_until(&mut ex, &mut ctx, |ex| {
+        ex.undo == Some(reprisefs::undo::Label::New)
+    });
 
     ex.undo_last(&mut ctx);
     ex.finish_puts(&mut ctx);
@@ -536,7 +542,7 @@ fn delete_in_a_compressed_folder_asks_then_takes_the_entry_out_and_undo_puts_it_
     }
     answer_yes(&mut ex, &mut ctx);
     assert_eq!(zip_holds(&zip), [("top.txt".into(), "top".into())]);
-    assert_eq!(ex.undo, Some("Delete"));
+    assert_eq!(ex.undo, Some(reprisefs::undo::Label::Delete));
 
     ex.undo_last(&mut ctx);
     ex.finish_puts(&mut ctx);
@@ -558,13 +564,17 @@ fn a_zip_deletes_undo_outlives_a_permanent_delete_of_an_unrelated_file() {
     select_in(&mut ex, &zip.join("docs/old.txt"), &mut ctx);
     ex.run(Command::Delete { erase: false }, &mut ctx);
     answer_yes(&mut ex, &mut ctx);
-    assert_eq!(ex.undo, Some("Delete"));
+    assert_eq!(ex.undo, Some(reprisefs::undo::Label::Delete));
 
     let log = t.path().join("dir/tmp.log");
     ex.delete_now(std::slice::from_ref(&log), &[true], &mut ctx);
     ex.finish_puts(&mut ctx);
     assert!(!log.exists());
-    assert_eq!(ex.undo, Some("Delete"), "the zip's Delete is still on top");
+    assert_eq!(
+        ex.undo,
+        Some(reprisefs::undo::Label::Delete),
+        "the zip's Delete is still on top"
+    );
 
     ex.undo_last(&mut ctx);
     ex.finish_puts(&mut ctx);
@@ -632,7 +642,7 @@ fn rename_in_a_compressed_folder_renames_and_selects_the_entry_refuses_a_held_na
         zip_holds(&zip),
         [("b.txt".into(), "b".into()), ("c.txt".into(), "a".into())]
     );
-    assert_eq!(ex.undo, Some("Rename"));
+    assert_eq!(ex.undo, Some(reprisefs::undo::Label::Rename));
     let renamed = zip.join("c.txt");
     crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.index_of(&renamed).is_some());
     assert_eq!(

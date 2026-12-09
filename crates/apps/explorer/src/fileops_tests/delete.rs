@@ -161,7 +161,7 @@ fn delete_trashes_the_selection_and_undo_restores_it() {
             .count(),
         1
     );
-    assert_eq!(ex.undo, Some("Delete"));
+    assert_eq!(ex.undo, Some(reprisefs::undo::Label::Delete));
     assert!(ex.items.is_empty(), "the view re-listed without it");
 
     ex.run(Command::Undo, &mut ctx);
@@ -368,7 +368,11 @@ fn a_permanent_delete_drops_the_undos_that_reach_it_and_keeps_a_later_rename() {
     ex.delete_now(std::slice::from_ref(&copy), &[true], &mut ctx);
     ex.finish_puts(&mut ctx);
     assert!(!copy.exists());
-    assert_eq!(ex.undo, Some("Rename"), "the rename stays undoable");
+    assert_eq!(
+        ex.undo,
+        Some(reprisefs::undo::Label::Rename),
+        "the rename stays undoable"
+    );
 
     ex.run(Command::Undo, &mut ctx);
     ex.finish_puts(&mut ctx);
@@ -412,7 +416,11 @@ fn undo_of_a_copy_on_a_remove_immediately_drive_asks_then_erases() {
     ex.dialog_outcome(form::Event::Pressed(no), &mut ctx);
     assert!(ex.dialog().is_none());
     assert!(copy.exists(), "No keeps the copy");
-    assert_eq!(ex.undo, Some("Copy"), "and the Undo row");
+    assert_eq!(
+        ex.undo,
+        Some(reprisefs::undo::Label::Copy),
+        "and the Undo row"
+    );
 
     ex.run(Command::Undo, &mut ctx);
     ex.finish_puts(&mut ctx);
@@ -676,7 +684,7 @@ fn a_mixed_delete_trashes_the_local_items_and_erases_only_the_shares() {
         .collect();
     trashed.sort();
     assert_eq!(trashed, ["a.txt", "b.txt"]);
-    assert_eq!(ex.undo, Some("Delete"));
+    assert_eq!(ex.undo, Some(reprisefs::undo::Label::Delete));
 
     ex.run(Command::Undo, &mut ctx);
     ex.finish_puts(&mut ctx);

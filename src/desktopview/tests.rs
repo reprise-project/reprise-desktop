@@ -906,10 +906,31 @@ fn with_the_files_off_the_desktop_menu_greys_new_and_paste() {
 }
 
 #[test]
+fn the_desktop_menu_s_undo_row_names_each_kind_of_action() {
+    let entry = "1:1".parse().unwrap();
+    let names = [
+        "Move", "Rename", "Delete", "Copy", "Extract", "New", "Restore",
+    ];
+    for (kind, name) in reprisefs::undo::Label::ALL.into_iter().zip(names) {
+        let (items, _) = desktop_menu(Pastable::Nothing, true, Some((entry, kind, true)), false);
+        let MenuItem::Entry { label, .. } = &items[7] else {
+            panic!("the Undo row is an entry");
+        };
+        assert_eq!(*label, format!("Undo {name}"));
+    }
+}
+
+#[test]
 fn the_desktop_and_computer_menus_give_each_live_row_its_own_access_key() {
     let entry = "1:1".parse().unwrap();
     let menus = [
-        desktop_menu(Pastable::Files, true, Some((entry, "Undo New", true)), true).0,
+        desktop_menu(
+            Pastable::Files,
+            true,
+            Some((entry, reprisefs::undo::Label::New, true)),
+            true,
+        )
+        .0,
         place_menu(desktop::Place::Computer, true, None).0,
     ];
     for items in menus {
@@ -3047,7 +3068,7 @@ fn a_delete_leaves_its_undo_entry_to_the_explorer_job_that_runs_it() {
     h.state.trash_selection(icon(&h, "report.pdf"));
     assert_eq!(
         h.state.desktop.as_ref().unwrap().undos.label(),
-        Some("Undo New")
+        Some(reprisefs::undo::Label::New)
     );
 }
 
@@ -3130,7 +3151,7 @@ fn plans_renamed_unlanded(name: &str) -> (crate::harness::Harness, std::path::Pa
     view.rename.as_mut().unwrap().1.text = "Plans".into();
     h.state.commit_rename();
     let pushed = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    while h.state.desktop.as_ref().unwrap().undos.label() != Some("Undo Rename") {
+    while h.state.desktop.as_ref().unwrap().undos.label() != Some(reprisefs::undo::Label::Rename) {
         assert!(std::time::Instant::now() < pushed, "the rename's entry");
         std::thread::yield_now();
     }
@@ -3151,7 +3172,7 @@ fn a_second_ctrl_z_waits_for_the_first_and_undo_rename_keeps_the_cell() {
     h.until("the undo", undone);
     assert!(desk.join("New Folder").is_dir(), "only the rename undone");
     let view = h.state.desktop.as_ref().unwrap();
-    assert_eq!(view.undos.label(), Some("Undo New"));
+    assert_eq!(view.undos.label(), Some(reprisefs::undo::Label::New));
     assert_eq!(view.positions.get("New Folder"), Some(&(300, 200)));
     ctrl_z(&mut h);
     h.until("the second undo", undone);
@@ -3167,7 +3188,7 @@ fn ctrl_z_while_a_rename_lands_runs_once_it_landed_and_keeps_the_cell() {
     assert!(view.queued_undo.is_some());
     h.until("the undo", |s| {
         let v = s.desktop.as_ref().unwrap();
-        v.renaming == 0 && !v.undoing && v.undos.label() == Some("Undo New")
+        v.renaming == 0 && !v.undoing && v.undos.label() == Some(reprisefs::undo::Label::New)
     });
     assert!(desk.join("New Folder").is_dir());
     assert!(!desk.join("Plans").exists());
@@ -3234,7 +3255,7 @@ fn the_desktop_menu_pins_in_every_look_at_scale_1_and_2() {
     let entry = "1:1".parse().unwrap();
     let menus = [
         ("nothing to undo", None),
-        ("undo new", Some((entry, "Undo New", true))),
+        ("undo new", Some((entry, reprisefs::undo::Label::New, true))),
     ]
     .map(|(name, undo)| (name, desktop_menu(Pastable::Nothing, true, undo, false).0));
     pin_menus(&menus, "tests/pins/desktop_menu.txt");
@@ -3244,7 +3265,7 @@ fn the_desktop_menu_pins_in_every_look_at_scale_1_and_2() {
 fn undo_is_greyed_and_ctrl_z_inert_while_the_files_are_off_or_an_undo_runs() {
     for (show_files, live) in [(false, true), (true, false)] {
         let entry = "1:1".parse().unwrap();
-        let undo = Some((entry, "Undo New", live));
+        let undo = Some((entry, reprisefs::undo::Label::New, live));
         let (items, commands) = desktop_menu(Pastable::Nothing, show_files, undo, false);
         assert!(matches!(items[7], MenuItem::Entry { enabled: false, .. }));
         assert_eq!(commands[7], None);
@@ -3257,7 +3278,7 @@ fn undo_is_greyed_and_ctrl_z_inert_while_the_files_are_off_or_an_undo_runs() {
     assert!(desk.join("New Folder").is_dir());
     assert_eq!(
         h.state.desktop.as_ref().unwrap().undos.label(),
-        Some("Undo New")
+        Some(reprisefs::undo::Label::New)
     );
 }
 
@@ -3298,7 +3319,7 @@ fn ctrl_z_asks_before_erasing_what_the_bin_refuses_and_yes_erases_only_that_item
     assert!(desk.join("New Folder").is_dir());
     assert_eq!(
         h.state.desktop.as_ref().unwrap().undos.label(),
-        Some("Undo New")
+        Some(reprisefs::undo::Label::New)
     );
 }
 
@@ -3318,7 +3339,7 @@ fn the_erase_answer_leaves_a_new_item_made_at_the_same_name_while_it_was_open() 
     assert_eq!(std::fs::read_to_string(&doc).unwrap(), "typed since");
     assert_eq!(
         h.state.desktop.as_ref().unwrap().undos.label(),
-        Some("Undo New")
+        Some(reprisefs::undo::Label::New)
     );
 }
 
@@ -3349,7 +3370,7 @@ fn ctrl_z_works_again_after_an_undo_fails_to_start_or_gives_up() {
     assert_eq!(d.title, "Undo");
     assert_eq!(
         h.state.desktop.as_ref().unwrap().undos.label(),
-        Some("Undo New"),
+        Some(reprisefs::undo::Label::New),
         "an undo that gave up before it began took nothing"
     );
 }
@@ -3385,7 +3406,7 @@ fn undo_stays_greyed_until_an_undo_that_gave_up_while_changing_lands() {
     );
     assert_eq!(
         h.state.desktop.as_ref().unwrap().undos.label(),
-        Some("Undo New")
+        Some(reprisefs::undo::Label::New)
     );
 }
 
@@ -3410,7 +3431,7 @@ fn ctrl_z_hands_an_entry_that_is_more_than_a_desktop_new_or_rename_to_explorer()
     assert!(desk.join("x.txt").exists(), "the desktop moved nothing");
     assert_eq!(
         h.state.desktop.as_ref().unwrap().undos.label(),
-        Some("Undo Move"),
+        Some(reprisefs::undo::Label::Move),
         "Explorer takes the entry"
     );
 }
@@ -3432,7 +3453,7 @@ fn hiding_a_system_icon_or_renaming_a_place_leaves_the_undo_history() {
     h.state.hide_system_icons(&shown[..1]);
     assert_eq!(
         h.state.desktop.as_ref().unwrap().undos.label(),
-        Some("Undo New")
+        Some(reprisefs::undo::Label::New)
     );
 }
 
@@ -3496,7 +3517,7 @@ fn new_lists_the_templates_under_text_document_above_the_zip_and_one_makes_a_cop
     let view = h.state.desktop.as_ref().unwrap();
     let (i, _) = view.rename.as_ref().expect("the copy's rename begins");
     assert_eq!(view.entries[*i].name, "Report.odt");
-    assert_eq!(view.undos.label(), Some("Undo New"));
+    assert_eq!(view.undos.label(), Some(reprisefs::undo::Label::New));
 }
 
 #[test]

@@ -17,7 +17,7 @@ fn new_folder_creates_the_folder_and_starts_a_rename() {
         .expect("the new folder is listed");
     assert_eq!(ex.sv.edit.as_ref().map(|(j, _)| *j), Some(i));
     ex.finish_puts(&mut ctx);
-    assert_eq!(ex.undo, Some("New"));
+    assert_eq!(ex.undo, Some(reprisefs::undo::Label::New));
 }
 
 #[test]
@@ -37,7 +37,7 @@ fn new_from_a_template_copies_it_under_its_name_and_starts_a_rename() {
     let i = ex.index_of(&made).expect("the copy is listed");
     assert_eq!(ex.sv.edit.as_ref().map(|(j, _)| *j), Some(i));
     ex.finish_puts(&mut ctx);
-    assert_eq!(ex.undo, Some("New"));
+    assert_eq!(ex.undo, Some(reprisefs::undo::Label::New));
 }
 
 /// A New Text Document whose name appeared after the last listing leaves that file as it was and reports the clash.
@@ -90,7 +90,7 @@ fn undo_reverses_a_rename() {
     ex.sv.edit = Some((0, reprisekit::textedit::TextEdit::new("b.txt", false)));
     ex.commit_rename(&mut ctx);
     ex.finish_puts(&mut ctx);
-    assert_eq!(ex.undo, Some("Rename"));
+    assert_eq!(ex.undo, Some(reprisefs::undo::Label::Rename));
 
     ex.run(Command::Undo, &mut ctx);
     ex.finish_puts(&mut ctx);
@@ -162,7 +162,7 @@ fn a_pasted_picture_saves_as_a_new_file_and_starts_a_rename() {
     let i = ex.index_of(&dir.path().join(name)).expect("listed");
     assert_eq!(ex.sv.edit.as_ref().map(|(j, _)| *j), Some(i));
     ex.finish_puts(&mut ctx);
-    assert_eq!(ex.undo, Some("New"));
+    assert_eq!(ex.undo, Some(reprisefs::undo::Label::New));
     repriseapp::fake_clipboard_image(false);
 }
 
@@ -205,7 +205,7 @@ fn new_shortcut_writes_a_launcher_for_the_location_selected_out_of_rename() {
         "the wizard named it, so no rename begins"
     );
     ex.finish_puts(&mut ctx);
-    assert_eq!(ex.undo, Some("New"));
+    assert_eq!(ex.undo, Some(reprisefs::undo::Label::New));
 }
 
 #[test]

@@ -69,7 +69,7 @@ fn send_to_a_folder_copies_on_a_job() {
     assert!(dest.path().join("a.txt").exists());
     assert!(dest.path().join("b.txt").exists());
     assert!(dir.path().join("a.txt").exists(), "Send To never moves");
-    assert_eq!(ex.undo, Some("Copy"));
+    assert_eq!(ex.undo, Some(reprisefs::undo::Label::Copy));
     ex.run(Command::Undo, &mut ctx);
     ex.finish_puts(&mut ctx);
     assert!(!dest.path().join("a.txt").exists(), "one undo takes both");

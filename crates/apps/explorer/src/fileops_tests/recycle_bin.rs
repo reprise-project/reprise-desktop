@@ -73,7 +73,11 @@ fn restore_puts_the_selection_back_then_everything() {
     );
     assert!(!dir.join("a.txt").exists(), "only the selection came back");
     assert_eq!(ex.items.len(), 1, "the bin re-listed without it");
-    assert_eq!(ex.undo, Some("Delete"), "a's delete is still undoable");
+    assert_eq!(
+        ex.undo,
+        Some(reprisefs::undo::Label::Delete),
+        "a's delete is still undoable"
+    );
 
     ex.sv.selection.set_only(None);
     ex.run(Command::Restore, &mut ctx);
@@ -404,7 +408,7 @@ fn emptying_the_bin_drops_only_the_trash_undos() {
     });
     ex.delete_now(&[dir.join("b.txt")], &[], &mut ctx);
     ex.finish_puts(&mut ctx);
-    assert_eq!(ex.undo, Some("Delete"));
+    assert_eq!(ex.undo, Some(reprisefs::undo::Label::Delete));
 
     let files = home.path().join("Trash/files");
     let _writable_again = Mode0700(files.clone());
@@ -419,7 +423,11 @@ fn emptying_the_bin_drops_only_the_trash_undos() {
         "the failure is reported"
     );
     assert_eq!(std::fs::read_dir(&files).expect("the trash").count(), 1);
-    assert_eq!(ex.undo, Some("Delete"), "nothing was forgotten");
+    assert_eq!(
+        ex.undo,
+        Some(reprisefs::undo::Label::Delete),
+        "nothing was forgotten"
+    );
 
     mode(0o700);
     ex.take_up();
@@ -427,7 +435,7 @@ fn emptying_the_bin_drops_only_the_trash_undos() {
     ex.finish_puts(&mut ctx);
 
     assert_eq!(std::fs::read_dir(&files).expect("the trash").count(), 0);
-    assert_eq!(ex.undo, Some("Move"));
+    assert_eq!(ex.undo, Some(reprisefs::undo::Label::Move));
 }
 
 /// An item in the bin that cannot go whole is named in the failure by its path in the bin.
@@ -706,7 +714,7 @@ fn restore_onto_a_taken_name_asks_and_carries_out_each_answer() {
     assert_eq!(read(&dir.join("c (2).txt")), "old c");
     assert!(!dir.join("a (2).txt").exists() && !dir.join("b (2).txt").exists());
     assert_eq!(bin_bodies(home.path()), ["new a", "old b"]);
-    assert_eq!(ex.undo, Some("Restore"));
+    assert_eq!(ex.undo, Some(reprisefs::undo::Label::Restore));
 
     ex.run(Command::Undo, &mut ctx);
     ex.finish_puts(&mut ctx);
@@ -794,7 +802,7 @@ fn undoing_a_restore_merge_takes_back_what_came_in_and_keeps_the_folder_s_undo_d
     assert_eq!(read(&dir.join("D/r.txt")), "old r");
     assert_eq!(read(&dir.join("D/only.txt")), "only");
     assert_eq!(read(&bin_d.join("s.txt")), "old s");
-    assert_eq!(ex.undo, Some("Restore"));
+    assert_eq!(ex.undo, Some(reprisefs::undo::Label::Restore));
 
     ex.run(Command::Undo, &mut ctx);
     ex.finish_puts(&mut ctx);
@@ -808,7 +816,7 @@ fn undoing_a_restore_merge_takes_back_what_came_in_and_keeps_the_folder_s_undo_d
     }
     let binned = std::fs::read_dir(home.path().join("Trash/files")).expect("the bin");
     assert_eq!(binned.count(), 1, "only the folder");
-    assert_eq!(ex.undo, Some("Delete"));
+    assert_eq!(ex.undo, Some(reprisefs::undo::Label::Delete));
 }
 
 /// A merge that takes the whole folder out of the bin drops the folder's Undo Delete: Undo of the
@@ -827,7 +835,7 @@ fn undoing_a_whole_restore_merge_leaves_no_undo_delete_of_the_folder() {
     }
     ex.finish_puts(&mut ctx);
     assert!(!bin_d.exists(), "the merge took all of it");
-    assert_eq!(ex.undo, Some("Restore"));
+    assert_eq!(ex.undo, Some(reprisefs::undo::Label::Restore));
 
     ex.run(Command::Undo, &mut ctx);
     ex.finish_puts(&mut ctx);
@@ -885,7 +893,7 @@ fn a_restore_merge_too_big_to_undo_leaves_nothing_earlier_to_undo() {
     for i in 0..=reprisefs::trash::MERGE_UNDO_MAX {
         std::fs::write(bin_d.join(format!("f{i}")), "f").expect("write");
     }
-    assert_eq!(ex.undo, Some("Delete"));
+    assert_eq!(ex.undo, Some(reprisefs::undo::Label::Delete));
 
     ex.run(Command::Restore, &mut ctx);
     for (name, key) in [("D", 'y'), ("r.txt", 's')] {
@@ -934,7 +942,7 @@ fn undoing_a_restore_over_an_edited_file_says_it_changed_since_it_was_restored()
     assert!(asked(&ex).is_some());
     ex.dialog_event(key_event_alt('r'), &mut ctx);
     ex.finish_puts(&mut ctx);
-    assert_eq!(ex.undo, Some("Restore"));
+    assert_eq!(ex.undo, Some(reprisefs::undo::Label::Restore));
     std::fs::write(dir.join("a.txt"), "old a, edited since").expect("write");
 
     ex.run(Command::Undo, &mut ctx);
