@@ -1739,6 +1739,33 @@ mod tests {
         crate::pins::check("controls/launcher_no_match", &got);
     }
 
+    #[test]
+    fn app_rows_sharing_a_name_pin_their_details_in_each_interface_at_scale_1_and_2() {
+        use crate::interface::Interface;
+        crate::pins::fonts();
+        let text = TextRenderer::load(&FontConfig::default());
+        let mut l = Launcher::new();
+        typed(&mut l, "calc");
+        let row = |detail: &str| FoundRow {
+            name: "Calculator".into(),
+            detail: detail.into(),
+            icon: Some(Canvas::new(16, 16)),
+        };
+        l.set_rows(vec![row("Scientific calculator"), row("org.kde.kcalc")]);
+        let mut got = Vec::new();
+        for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            for scale in [1, 2] {
+                let theme = Theme {
+                    scale,
+                    ..crate::interfaces::theme_for(i)
+                };
+                let c = draw(&theme, &text, &l, None, false, None);
+                got.push((format!("{i:?} {scale}"), fnv(&c)));
+            }
+        }
+        crate::pins::check("controls/launcher_app_details", &got);
+    }
+
     /// How many points down the list's middle hit a row.
     fn hit_rows(l: &Launcher, theme: &Theme) -> usize {
         let lay = layout(l, theme);
