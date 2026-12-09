@@ -119,6 +119,8 @@ pub struct MenuState {
     pub favorite_icons: [Option<Canvas>; 2],
     /// The special folders' own icons by name ([`crate::favorites::RowIcon::Special`]).
     pub special_icons: Vec<(&'static str, Option<Canvas>)>,
+    /// New's rows' icons, row by row ([`reprisefs::templates::new_menu_icons`]).
+    pub new_icons: Vec<Option<Canvas>>,
     /// The selection's own rows File starts with, read as the menu bar opens.
     pub item: Option<ItemRows>,
 }
@@ -179,6 +181,7 @@ impl Default for MenuState {
             favorites: Vec::new(),
             favorite_icons: [None, None],
             special_icons: Vec::new(),
+            new_icons: Vec::new(),
             item: None,
         }
     }
@@ -325,6 +328,11 @@ fn new_menu(state: &MenuState) -> Menu {
         row(tr!("menu-new-compressed-folder"), makes),
         Command::NewCompressedFolder,
     );
+    for (item, icon) in m.items_mut().iter_mut().zip(&state.new_icons) {
+        if let (MenuItem::Entry { icon: worn, .. }, Some(icon)) = (item, icon) {
+            *worn = Some(icon.clone());
+        }
+    }
     m
 }
 

@@ -88,10 +88,68 @@ pub fn make(template: &Path, dir: &Path) -> io::Result<PathBuf> {
     Ok(path)
 }
 
+/// The icon names of the New menus' rows, in their order: Folder, then none for Shortcut... and
+/// the separator, Text Document, each of `templates` by its type, and Compressed (zipped) Folder.
+/// `mime_of` gives a file name's type and `has` whether the icon theme carries a name.
+pub fn new_menu_icons(
+    templates: &[Template],
+    mime_of: &dyn Fn(&str) -> Option<String>,
+    has: &dyn Fn(&str) -> bool,
+) -> Vec<Option<String>> {
+    let text = crate::icons::drawn_icon_for_file(Path::new("a.txt"));
+    let mut names = vec![
+        Some("folder".to_string()),
+        None,
+        None,
+        Some(text.to_string()),
+    ];
+    names.extend(templates.iter().map(|t| {
+        let name = t.path.file_name().unwrap_or_default().to_string_lossy();
+        Some(crate::icons::pick_icon(
+            mime_of(&name).as_deref(),
+            &t.path,
+            has,
+        ))
+    }));
+    let zip = Path::new("New Compressed (zipped) Folder.zip");
+    names.push(Some(crate::icons::pick_icon(
+        Some("application/zip"),
+        zip,
+        has,
+    )));
+    names
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn the_new_menus_rows_wear_a_folder_a_text_file_each_templates_type_and_a_zip() {
+        let report = Template {
+            path: PathBuf::from("/t/Report.odt"),
+            label: "Report".into(),
+        };
+        let mime_of = |name: &str| {
+            (name == "Report.odt").then(|| "application/vnd.oasis.opendocument.text".to_string())
+        };
+        let has =
+            |n: &str| ["application-vnd.oasis.opendocument.text", "application-zip"].contains(&n);
+        let names = new_menu_icons(&[report], &mime_of, &has);
+        let names: Vec<Option<&str>> = names.iter().map(Option::as_deref).collect();
+        assert_eq!(
+            names,
+            [
+                Some("folder"),
+                None,
+                None,
+                Some("text-plain"),
+                Some("application-vnd.oasis.opendocument.text"),
+                Some("application-zip"),
+            ]
+        );
+    }
 
     #[test]
     fn templates_list_visible_files_by_label_without_extensions() {
