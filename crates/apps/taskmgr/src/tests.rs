@@ -2505,6 +2505,29 @@ fn a_process_list_that_scrolls_has_no_horizontal_bar() {
 }
 
 #[test]
+fn a_services_list_whose_rows_came_after_the_window_sized_has_no_horizontal_bar() {
+    let mut ctx = ctx();
+    let mut t = loaded(&mut ctx);
+    open(&mut t, &mut ctx, Page::Services);
+    t.event(MAIN, Event::Resized, &mut ctx);
+    let rows = (0..60)
+        .map(|i| {
+            service(
+                &format!("unit-{i}.service"),
+                Manager::User,
+                services::Status::Running,
+                services::Startup::Manual,
+            )
+        })
+        .collect();
+    list_services(&mut t, &mut ctx, rows, true);
+    let r = pages::layout(&t, &ctx).svc_list;
+    let lay = t.svc.list.layout(r, &ctx);
+    assert!(lay.scrollbar.is_some(), "sixty services scroll");
+    assert!(lay.hscroll.is_none(), "the columns fit beside the bar");
+}
+
+#[test]
 fn per_core_graphs_wrap_past_eight() {
     let r = reprisekit::raster::Rect::new(0, 0, 200, 100);
     assert_eq!(perf::core_rects(r, 2).len(), 2);
