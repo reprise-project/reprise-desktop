@@ -321,3 +321,36 @@ fn a_font_landing_draws_the_widgets_again() {
         "drawn again after the landing"
     );
 }
+
+#[test]
+fn a_widget_on_one_of_two_alike_monitors_stays_on_it_as_the_other_comes_and_goes() {
+    store::OWN_PATH.set(Some(crate::harness::scratch().join("widgets-alike.toml")));
+    let mut h = Harness::new();
+    h.monitor("TEST-1", "1", 1024, 768);
+    let a = h.monitor("TEST-2", "", 1024, 768);
+    let b = h.monitor("TEST-3", "", 1024, 768);
+    let id = h.state.monitor_id(&b).unwrap().0;
+    assert_eq!(id, "Reprise|Test||TEST-3");
+    let mut s = store::Store::default();
+    s.homes.insert(Kind::Clock, id.clone());
+    s.cells.insert(Kind::Clock, BTreeMap::from([(id, (1, 2))]));
+    h.state.take_widgets(s);
+    h.state.config.desktop_widgets = vec![Kind::Clock];
+    let stands = |h: &mut Harness| {
+        h.state.relayout_desktop();
+        let w = &h.state.widgets.shown[0];
+        (w.output.name(), w.spot)
+    };
+    let there = stands(&mut h);
+    assert_eq!(there.0, "TEST-3");
+    h.state.scene.remove_output(&a);
+    h.state.output_removed(&a);
+    h.dispatch();
+    assert_eq!(
+        stands(&mut h),
+        there,
+        "unplugging the other one leaves it in its cell"
+    );
+    h.monitor("TEST-2", "", 1024, 768);
+    assert_eq!(stands(&mut h), there, "plugging it back too");
+}

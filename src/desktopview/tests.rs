@@ -3032,6 +3032,7 @@ fn a_parked_cell_another_icon_took_on_its_output_is_not_given_back() {
         keep_cells(
             &names(present),
             Some(&one),
+            |a, b| a == b,
             positions,
             &mut screens,
             &mut parked,

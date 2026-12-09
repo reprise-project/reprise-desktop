@@ -74,6 +74,40 @@ pub fn monitor_ids(monitors: &[Monitor]) -> Vec<String> {
         .collect()
 }
 
+/// The id a place on a monitor (a desktop icon, a widget) is saved under: an EDID id from
+/// [`monitor_ids`] with its connector appended when it has none, so one of two identical monitors
+/// is told apart whether or not the other was connected when it was saved.
+pub fn saved_id(id: &str, connector: &str) -> String {
+    match id.matches('|').count() {
+        2 => format!("{id}|{connector}"),
+        _ => id.to_string(),
+    }
+}
+
+/// Which of the connected monitors, `(id, connector)` with ids from [`monitor_ids`] or
+/// [`saved_id`], a saved id names: the same id; else the same monitor on the connector the saved
+/// id carries; else the only connected monitor that is the same monitor. Two monitors of one
+/// model change ids as the other comes and goes, so an exact match alone loses them.
+pub fn find_saved(saved: &str, connected: &[(&str, &str)]) -> Option<usize> {
+    if let Some(i) = connected.iter().position(|(id, _)| *id == saved) {
+        return Some(i);
+    }
+    let (monitor, on) = match saved.rsplit_once('|') {
+        Some((m, c)) if saved.matches('|').count() == 3 => (m, Some(c)),
+        _ => (saved, None),
+    };
+    let same: Vec<usize> = (0..connected.len())
+        .filter(|&i| {
+            let (id, connector) = connected[i];
+            let bare = id.strip_suffix(connector).and_then(|s| s.strip_suffix('|'));
+            bare.unwrap_or(id) == monitor
+        })
+        .collect();
+    (same.iter().copied())
+        .find(|&i| on == Some(connected[i].1))
+        .or_else(|| (same.len() == 1).then(|| same[0]))
+}
+
 /// What one monitor of a saved arrangement runs.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MonitorLayout {
@@ -359,6 +393,64 @@ mod tests {
             mon("DP-3", "Acme", "X2", "Unknown"),
         ]);
         assert_eq!(got, ["Acme|X1||DP-1", "Acme|X1||DP-2", "Acme|X2|"]);
+    }
+
+    #[test]
+    fn a_saved_id_finds_its_monitor_as_one_of_two_alike_comes_and_goes() {
+        let both = [("Acme|X1||DP-1", "DP-1"), ("Acme|X1||DP-2", "DP-2")];
+        let dp2_alone = [("Acme|X1|", "DP-2")];
+        assert_eq!(find_saved("Acme|X1||DP-2", &both), Some(1));
+        assert_eq!(
+            find_saved("Acme|X1||DP-2", &dp2_alone),
+            Some(0),
+            "unplugging DP-1 keeps DP-2's monitor by its connector"
+        );
+        assert_eq!(
+            find_saved("Acme|X1||DP-1", &dp2_alone),
+            Some(0),
+            "the one monitor of the model left takes DP-1's"
+        );
+        assert_eq!(
+            find_saved("Acme|X1|", &both),
+            None,
+            "plugging the second in leaves an id without a connector to neither"
+        );
+        let plus_other = [
+            ("Acme|X1||DP-1", "DP-1"),
+            ("Acme|X1||DP-2", "DP-2"),
+            ("Acme|X2|", "DP-3"),
+        ];
+        assert_eq!(find_saved("Acme|X1||DP-2", &plus_other), Some(1));
+        assert_eq!(find_saved("Acme|X2|", &plus_other), Some(2));
+        assert_eq!(find_saved("Acme|X3|", &plus_other), None);
+        assert_eq!(find_saved("HDMI-A-1", &[("DP-1", "DP-1")]), None);
+    }
+
+    #[test]
+    fn a_saved_id_carries_the_connector_of_an_edid_id() {
+        assert_eq!(saved_id("Acme|X1|", "DP-2"), "Acme|X1||DP-2");
+        assert_eq!(saved_id("Acme|X1||DP-2", "DP-2"), "Acme|X1||DP-2");
+        assert_eq!(saved_id("Dell|U2720Q|ABC", "DP-3"), "Dell|U2720Q|ABC|DP-3");
+        assert_eq!(saved_id("HDMI-A-1", "HDMI-A-1"), "HDMI-A-1");
+        let alone = [("Acme|X1||DP-2", "DP-2")];
+        let both = [("Acme|X1||DP-1", "DP-1"), ("Acme|X1||DP-2", "DP-2")];
+        assert_eq!(find_saved("Acme|X1||DP-2", &alone), Some(0));
+        assert_eq!(
+            find_saved("Acme|X1||DP-2", &both),
+            Some(1),
+            "saved while DP-1 was out, found again once it is back"
+        );
+        let moved = [("Dell|U2720Q|ABC|DP-7", "DP-7")];
+        assert_eq!(
+            find_saved("Dell|U2720Q|ABC|DP-3", &moved),
+            Some(0),
+            "a monitor moved to another connector keeps its places"
+        );
+        assert_eq!(
+            find_saved("Dell|U2720Q|ABC", &moved),
+            Some(0),
+            "an id saved without its connector still finds it"
+        );
     }
 
     #[test]

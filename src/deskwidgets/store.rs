@@ -30,7 +30,7 @@ pub struct Store {
     pub face: Face,
     pub seconds: bool,
     pub meter: MeterStyle,
-    /// The monitor id (`outputlayouts::monitor_ids`) each widget stands on.
+    /// The monitor id (`State::saved_monitors`) each widget stands on.
     pub homes: BTreeMap<Kind, String>,
     /// Each widget's top-left cell by monitor id.
     pub cells: BTreeMap<Kind, BTreeMap<String, (i32, i32)>>,

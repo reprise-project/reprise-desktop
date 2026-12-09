@@ -169,10 +169,12 @@ fn folder_names(dir: &Path) -> Option<HashSet<String>> {
 /// Bring the saved cells and outputs in line with `present`, one whole listing of the folder, by
 /// the module header's rule: a file gone parks its cell and output, and a parked name listed again
 /// takes its output back, and its cell while no icon on that output holds it (`primary` stands
-/// for an icon with no output on record). True when either changed.
+/// for an icon with no output on record; `same` tells whether two saved ids name one output).
+/// True when either changed.
 pub(super) fn keep_cells(
     present: &HashSet<String>,
     primary: Option<&MonitorId>,
+    same: impl Fn(&MonitorId, &MonitorId) -> bool,
     positions: &mut BTreeMap<String, (i32, i32)>,
     screens: &mut BTreeMap<String, MonitorId>,
     parked: &mut HashMap<String, (i32, i32)>,
@@ -206,7 +208,11 @@ pub(super) fn keep_cells(
     }
     for (name, cell) in parked.extract_if(|name, _| present.contains(name)) {
         let on = |n: &str| screens.get(n).or(primary);
-        let held = (positions.iter()).any(|(n, &c)| c == cell && on(n) == on(&name));
+        let together = |a: &str, b: &str| match (on(a), on(b)) {
+            (Some(x), Some(y)) => same(x, y),
+            (x, y) => x == y,
+        };
+        let held = (positions.iter()).any(|(n, &c)| c == cell && together(n, &name));
         if !positions.contains_key(&name) && !held {
             positions.insert(name, cell);
             changed = true;
@@ -566,7 +572,8 @@ impl State {
         pxs: Vec<i32>,
         present: Option<HashSet<String>>,
     ) {
-        let primary = self.desks().into_iter().next().map(|d| d.screen);
+        let desks = self.desks();
+        let primary = desks.first().map(|d| d.screen.clone());
         let State {
             desktop: Some(view),
             icons,
@@ -619,6 +626,7 @@ impl State {
             save |= keep_cells(
                 present,
                 primary.as_ref(),
+                |a, b| super::desks::same_screen(&desks, a, b),
                 &mut view.positions,
                 &mut view.screens,
                 &mut view.parked,
