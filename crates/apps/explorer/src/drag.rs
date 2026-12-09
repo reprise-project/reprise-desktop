@@ -249,12 +249,12 @@ pub(crate) struct DragCopy {
 
 impl Explorer {
     /// The selection change is held back when the press lands on an
-    /// entry that is already selected: the press arms a drag of the
-    /// selection as it stands, so dragging one of several carries all
-    /// of them, and only a release that never became a drag applies the
-    /// click: collapsing a multi-selection to the one pressed, or
-    /// toggling it out under Ctrl. A press outside the selection
-    /// selects (or Ctrl-adds) at once and drags that.
+    /// entry that is already selected and arms a drag of the selection
+    /// as it stands, so dragging one of several carries all of them, and
+    /// only a release that never became a drag applies the click:
+    /// collapsing a multi-selection to the one pressed, or toggling it
+    /// out under Ctrl. A press that arms no drag (a read-only place)
+    /// and a press outside the selection select (or Ctrl-add) at once.
     pub(crate) fn press_entry(
         &mut self,
         i: usize,
@@ -280,13 +280,12 @@ impl Explorer {
         if !held_back {
             self.sv.selection.click(i, click);
         }
-        match cell {
-            Some(_) => {
-                self.arm_drag(i, BTN_LEFT, x, y);
-                if let Some(d) = self.drag.as_mut() {
-                    d.pending_click = held_back.then_some((i, click));
-                }
-            }
+        let armed = match cell {
+            Some(_) => self.arm_drag(i, BTN_LEFT, x, y),
+            None => None,
+        };
+        match armed {
+            Some(d) => d.pending_click = held_back.then_some((i, click)),
             None if held_back => self.sv.selection.click(i, click),
             None => {}
         }
@@ -297,10 +296,10 @@ impl Explorer {
     /// A read-only place arms nothing but a compressed folder, whose entries copy out: the
     /// drives under Computer and the bin's contents are not files to move, and every operation
     /// behind a drop ([`Explorer::put_all`]) refuses them anyway. The Desktop's rows stay
-    /// behind for the same reason.
-    pub(crate) fn arm_drag(&mut self, i: usize, button: u32, x: i32, y: i32) {
+    /// behind for the same reason. Returns the drag it armed.
+    pub(crate) fn arm_drag(&mut self, i: usize, button: u32, x: i32, y: i32) -> Option<&mut Drag> {
         if self.place.read_only() && !matches!(self.place, Place::Archive(..)) {
-            return;
+            return None;
         }
         let items: Vec<usize> = self.sv.selection.set.iter().copied().collect();
         let items = if items.contains(&i) { items } else { vec![i] };
@@ -312,9 +311,9 @@ impl Explorer {
             .filter_map(|&i| self.items.get(i).map(|it| it.path.clone()))
             .collect();
         if paths.is_empty() {
-            return;
+            return None;
         }
-        self.drag = Some(Drag {
+        Some(self.drag.insert(Drag {
             button,
             origin: (x, y),
             started: false,
@@ -323,7 +322,7 @@ impl Explorer {
             pending_click: None,
             tab: self.tabs.current().map(|t| t.id),
             image: None,
-        });
+        }))
     }
 
     pub(crate) fn drag_motion(&mut self, x: i32, y: i32, ctx: &mut Ctx) -> Reply {

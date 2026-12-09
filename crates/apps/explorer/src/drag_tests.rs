@@ -1339,6 +1339,64 @@ fn a_press_in_a_read_only_place_arms_nothing() {
     assert!(ex.drag.is_some());
 }
 
+/// In a place that arms no drag, a press on an entry of a multi-selection applies its click at
+/// once, leaving what a click and release leave in a folder: a plain click collapses the
+/// selection to it, Ctrl toggles it out, Shift picks the range from the anchor.
+#[test]
+fn a_press_that_arms_no_drag_applies_its_click_at_once() {
+    let places = [
+        Place::RecycleBin,
+        Place::Computer,
+        Place::network(),
+        Place::Device {
+            uri: "mtp://phone/".into(),
+            name: crate::place::DeviceName("Phone".into()),
+        },
+    ];
+    let plain = SeatMods::default();
+    let shift = SeatMods {
+        shift: true,
+        ..plain
+    };
+    let click = |place: Option<&Place>, mods: SeatMods, release_too: bool| {
+        let mut ctx = test_ctx();
+        let (_dir, mut ex) = explorer(&mut ctx);
+        if let Some(place) = place {
+            ex.place = place.clone();
+        }
+        select(&mut ex, &["Box", "a.txt", "Crate"]);
+        let at = centre(&ex, &ctx, index_of(&ex, "a.txt"));
+        press_with(&mut ex, &mut ctx, at, BTN_LEFT, mods);
+        let armed = ex.drag.is_some();
+        if release_too {
+            release(&mut ex, &mut ctx, at, BTN_LEFT, mods);
+        }
+        let mut got = selected(&ex);
+        got.sort();
+        (armed, got)
+    };
+    for mods in [plain, ctrl(), shift] {
+        let (_, want) = click(None, mods, true);
+        assert_ne!(
+            want,
+            ["Box", "Crate", "a.txt"],
+            "{mods:?} changes the selection in a folder"
+        );
+        for place in &places {
+            assert_eq!(
+                click(Some(place), mods, false),
+                (false, want.clone()),
+                "{place:?} {mods:?} on the press"
+            );
+            assert_eq!(
+                click(Some(place), mods, true).1,
+                want,
+                "{place:?} {mods:?} after the release"
+            );
+        }
+    }
+}
+
 /// A drive under Computer is a directory with a mount path, so `is_dir`
 /// alone would light it as a drop target; its place is read-only, so neither it nor its background is one.
 #[test]
