@@ -587,17 +587,26 @@ fn pick(state: &mut State, w: WindowId, close: bool) {
 /// window of that window's program (a save prompt) takes the panel down. An override-redirect
 /// popup or another program's window leaves it up.
 pub fn window_mapped(state: &mut State, w: WindowId) {
-    let v = &state.task_preview;
-    let Some(p) = v.shown.as_ref() else {
-        return;
-    };
-    let prompt = state
-        .win(w)
-        .is_some_and(|x| x.mapped && !x.override_redirect)
-        && (p.windows.iter()).any(|&c| v.closing.contains(&c) && state.same_program_as(w, c));
-    if prompt {
+    let managed = (state.win(w)).is_some_and(|x| x.mapped && !x.override_redirect);
+    if managed && closing_program(state, w) {
         hide(state);
     }
+}
+
+/// End Program opens over `w`, a window that did not answer its close: the box belongs to the
+/// closing program, so it takes the panel down as its save prompt would.
+pub fn end_program_opened(state: &mut State, w: WindowId) {
+    if closing_program(state, w) {
+        hide(state);
+    }
+}
+
+/// Whether the shown panel waits on a window it asked to close of `w`'s program.
+fn closing_program(state: &State, w: WindowId) -> bool {
+    let v = &state.task_preview;
+    v.shown.as_ref().is_some_and(|p| {
+        (p.windows.iter()).any(|&c| v.closing.contains(&c) && state.same_program_as(w, c))
+    })
 }
 
 /// `w` went away, inside [`State::hold_taskbars`]: a panel showing it goes with its last window,
@@ -2563,13 +2572,29 @@ mod tests {
         [crate::harness::Toplevel; 3],
         usize,
     ) {
+        group_with_keys_as(previews, None)
+    }
+
+    /// [`group_with_keys`], its windows' client claiming `pid`.
+    fn group_with_keys_as(
+        previews: bool,
+        pid: Option<i32>,
+    ) -> (
+        crate::harness::Harness,
+        crate::harness::TestClient,
+        [crate::harness::Toplevel; 3],
+        usize,
+    ) {
         let mut config = crate::config::Config::default();
         config.taskbar.pinned = true;
         config.taskbar.buttons = crate::config::TaskbarButtons::Combine;
         config.previews.taskbar = previews;
         let mut h = crate::harness::Harness::with_config(config);
         h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let mut c = match pid {
+            Some(pid) => h.connect_as(pid),
+            None => h.connect(),
+        };
         let a = h.map_titled(&mut c, "test.app", "Alpha", (300, 200));
         let b = h.map_titled(&mut c, "test.app", "Beta", (300, 200));
         let o = h.map_titled(&mut c, "test.other", "Other", (300, 200));
@@ -2784,6 +2809,22 @@ mod tests {
         let pid = i32::try_from(std::process::id()).unwrap();
         let mut helper = h.connect_as(pid);
         h.map_titled(&mut helper, "test.app", "Save changes?", (200, 100));
+        assert!(!h.state.task_preview.is_shown());
+    }
+
+    #[test]
+    fn end_program_over_the_window_a_close_waits_on_takes_the_panel_down() {
+        const PID: i32 = i32::MAX - 4_200;
+        let (mut h, mut c, [_, b, _], i) = group_with_keys_as(true, Some(PID));
+        tap(&mut h, KEY_ENTER);
+        tap(&mut h, KEY_DELETE);
+        h.roundtrip(&mut c);
+        assert!(on(&h.state, i), "the panel waits on the close");
+        h.state.ping_runs_out(b.id);
+        assert!(
+            (h.state.dialogs.views.iter()).any(|v| v.dialog.end_program_pid() == Some(PID)),
+            "End Program for the window that did not close"
+        );
         assert!(!h.state.task_preview.is_shown());
     }
 

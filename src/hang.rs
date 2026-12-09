@@ -559,6 +559,13 @@ impl State {
             .collect()
     }
 
+    /// The ping of `w`'s client runs out, as a client that never answers makes it.
+    #[cfg(test)]
+    pub(crate) fn ping_runs_out(&mut self, w: WindowId) {
+        let target = self.ping_target(w).expect("ping target");
+        self.ping_timed_out(target);
+    }
+
     /// Its windows are hung until it answers a ping or commits a frame.
     fn ping_timed_out(&mut self, target: Target) {
         self.hang.pings.remove(&target);
@@ -773,6 +780,7 @@ impl State {
             return;
         };
         log::info!("window {w:?} ({app_id:?}, pid {pid}) is not responding");
+        crate::taskpreview::end_program_opened(self, w);
         if let Some(name) = app_name(&self.app_index, &app_id) {
             self.open_dialog(Dialog::end_program(&name, pid));
             return;
