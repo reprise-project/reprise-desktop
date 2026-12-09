@@ -179,7 +179,7 @@ fn shrink_to_ink(c: &Canvas, px: u32) -> Canvas {
 pub(super) const SVG_MAX_BYTES: usize = 1 << 20;
 /// Work usvg may do to build an SVG's tree and resvg to draw it at its output size, together, in
 /// about nanoseconds of one core's CPU time; the draw gets what the build left. The weights
-/// below are resvg 0.50's.
+/// below are resvg 0.51's and filtra 0.1's.
 pub(super) const SVG_MAX_WORK: f64 = 78e6;
 /// Work to parse and convert one element, each `<use>` copy and each reference converted again
 /// counted once more, and one path vertex.
@@ -198,48 +198,63 @@ const WORK_BICUBIC: f64 = 90.0;
 const WORK_LAYER_PASS: f64 = 2_000.0;
 const WORK_CLIP_PASS: f64 = 8_000.0;
 const WORK_MASK_PASS: f64 = 16_000.0;
-/// Work per pixel of a layer (allocated, cleared, drawn back), of a clip path or mask over it
-/// (two pixmaps or more allocated, filled and applied), and of a filter on it (its region
-/// copied and drawn back).
+/// Work per pixel of a layer (allocated, cleared, drawn back), and of a clip path or mask over
+/// it (two pixmaps or more allocated, filled and applied).
 const WORK_LAYER: f64 = 18.0;
 const WORK_CLIP: f64 = 21.0;
 const WORK_MASK: f64 = 34.0;
-const WORK_FILTER: f64 = 25.0;
-/// Work per pixel of the filter region for each primitive, by kind. A filter interpolating
-/// linearRGB converts its result back, and each primitive reading the source converts it.
-const WORK_LINEAR_RGB: f64 = 10.0;
-const WORK_LINEAR_RGB_INPUT: f64 = 15.0;
-/// A Gaussian blur's passes along rows and along columns. resvg blurs a standard deviation from
-/// 2 px with box passes, a smaller one with IIR passes in f64 (converted from and back to
-/// bytes), whose column pass misses the cache on rows a multiple of 256 px (2 KiB) long.
-const WORK_BOX_PASS: f64 = 100.0;
-const WORK_IIR: f64 = 18.0;
-const WORK_IIR_ROWS: f64 = 270.0;
-const WORK_IIR_COLUMNS: f64 = 270.0;
-const WORK_IIR_COLUMNS_ALIASED: f64 = 660.0;
-/// A drop shadow's flood, conversion and two draws, besides its blur.
-const WORK_SHADOW: f64 = 70.0;
-const WORK_OFFSET: f64 = 15.0;
+/// Work per pixel of a filter's region: the filter's own (the part outside its region cleared,
+/// its result copied back), each image converted to or from linearRGB once, and the source's
+/// alpha read once. Each filter weight is at least three times the CPU time in ns that
+/// `svg_price_timings` in tests.rs reports for it. filtra works through a row 8 pixels at a
+/// time, so a filter pixel is one of a row rounded up to 8, and each primitive costs per row
+/// besides.
+const WORK_FILTER: f64 = 8.0;
+const WORK_CONVERT: f64 = 5.0;
+const WORK_ALPHA: f64 = 2.0;
+const FILTER_CHUNK: f64 = 8.0;
+const WORK_PRIMITIVE_ROW: f64 = 100.0;
+/// A Gaussian blur, per pass, then per row a pass reads or writes and per 8 pixels of that row:
+/// halving or doubling, and the Gaussian itself.
+const WORK_BLUR_PASS: f64 = 2_000.0;
+const WORK_RESAMPLE_ROW: f64 = 80.0;
+const WORK_RESAMPLE_CHUNK: f64 = 16.0;
+const WORK_GAUSS_ROW: f64 = 200.0;
+const WORK_GAUSS_CHUNK: f64 = 40.0;
+/// Work per pixel of each other primitive, by kind.
+const WORK_OFFSET: f64 = 1.5;
 /// A flood, and a picture's pixmap, besides what the picture draws.
-const WORK_FILL_REGION: f64 = 2.0;
-/// Composite, blend and displacement map: two inputs into one.
-const WORK_TWO_INPUTS: f64 = 30.0;
-const WORK_MERGE_INPUT: f64 = 13.0;
-const WORK_COLOR_MATRIX: f64 = 35.0;
-const WORK_COMPONENT_TRANSFER: f64 = 115.0;
-const WORK_TILE: f64 = 18.0;
-/// Morphology and convolution, besides each pixel they read per pixel.
-const WORK_MORPHOLOGY: f64 = 15.0;
-const WORK_MORPHOLOGY_TAP: f64 = 1.2;
-const WORK_CONVOLVE: f64 = 50.0;
-const WORK_CONVOLVE_TAP: f64 = 15.0;
-/// Turbulence's lattice set up once, then work per pixel and per octave.
+const WORK_FILL_REGION: f64 = 1.0;
+/// Composite and blend: two inputs into one. A displacement map reads its source at random,
+/// past the caches over a large region.
+const WORK_TWO_INPUTS: f64 = 12.0;
+const WORK_DISPLACEMENT: f64 = 19.0;
+/// Merge, per input: per pixel, and per segment of a row between two inputs' edges.
+const WORK_MERGE_INPUT: f64 = 1.5;
+const WORK_MERGE_SEGMENT: f64 = 7.0;
+const WORK_COLOR_MATRIX: f64 = 5.0;
+const WORK_COMPONENT_TRANSFER: f64 = 26.0;
+const WORK_TILE: f64 = 1.0;
+/// Morphology takes a sliding minimum or maximum, whatever its radius.
+const WORK_MORPHOLOGY: f64 = 12.0;
+/// Convolution, besides each pixel it reads per pixel.
+const WORK_CONVOLVE: f64 = 12.0;
+const WORK_CONVOLVE_TAP: f64 = 0.9;
+/// Turbulence's lattice set up once, then work per pixel and per octave, of which it draws 24
+/// at most.
 const WORK_TURBULENCE_INIT: f64 = 50_000.0;
-const WORK_TURBULENCE: f64 = 115.0;
-const WORK_OCTAVE: f64 = 190.0;
+const WORK_TURBULENCE: f64 = 5.0;
+const WORK_OCTAVE: f64 = 25.0;
+const MAX_OCTAVES: u32 = 24;
 /// Lighting from a distant light, and from a point or spot one.
-const WORK_DISTANT_LIGHT: f64 = 55.0;
-const WORK_NEAR_LIGHT: f64 = 165.0;
+const WORK_DISTANT_LIGHT: f64 = 10.0;
+const WORK_NEAR_LIGHT: f64 = 26.0;
+/// A luminance mask in linearRGB, converted pixel by pixel.
+const WORK_MASK_LINEAR_RGB: f64 = 27.0;
+/// Stops resvg adds between two stops of a linearRGB gradient, at most, and its work per pair of
+/// stops to add them, on every draw of a path the gradient paints.
+const LINEAR_RGB_STOPS: usize = 255;
+const WORK_LINEAR_RGB_PAIR: f64 = 12_000.0;
 /// Work per pixel row a path edge spans, and per pair of edges the rasterizer sorts.
 const WORK_EDGE_ROW: f64 = 50.0;
 const WORK_EDGE_PAIR: f64 = 0.35;
@@ -247,13 +262,16 @@ const WORK_EDGE_PAIR: f64 = 0.35;
 /// primitive's result alive, and the work budget alone allows about 150 MiB of cheap ones.
 const SVG_MAX_PIXMAP_BYTES: f64 = 64.0 * 1024.0 * 1024.0;
 /// Bytes per pixel: a pixmap, a clip path's (and its alpha mask), a mask's (and two alpha masks),
-/// a primitive's result and input copy, an IIR blur's f64 buffer, a drop shadow's extra pixmap.
+/// and a morphology's two passes. A convolution keeps a float per channel of each kernel row.
 const BYTES_PIXMAP: f64 = 4.0;
 const BYTES_CLIP: f64 = 5.0;
 const BYTES_MASK: f64 = 6.0;
-const BYTES_PRIMITIVE: f64 = 8.0;
-const BYTES_IIR: f64 = 8.0;
-const BYTES_SHADOW: f64 = 4.0;
+const BYTES_MORPHOLOGY: f64 = 8.0;
+const BYTES_CONVOLVE_ROW: f64 = 16.0;
+/// A blur's pass keeps 13 rows of 16-bit results, a row of output and a row of input per 8
+/// pixels of a row; a halved image is padded by 32 pixels each side of a row.
+const BYTES_BLUR_CHUNK: f64 = 13.0 * 64.0 + 32.0 + 32.0;
+const BLUR_PAD: f64 = 64.0;
 /// Element nesting usvg builds, `<use>` copies included, past which it refuses an SVG: it looks
 /// each element's inherited style up through its ancestors, so a deep tree costs past what
 /// its elements are priced at. Stock themes nest 11 deep at most.
@@ -354,7 +372,7 @@ fn area(r: Option<Rect>, target: (f32, f32)) -> f64 {
     })
 }
 
-/// resvg's bound on a layer drawn into a `target`-sized pixmap: five times it each way.
+/// resvg's bound on a filtered layer drawn into a `target`-sized pixmap: five times it each way.
 fn layer_bound(target: (f32, f32)) -> (f32, f32) {
     (5.0 * target.0, 5.0 * target.1)
 }
@@ -393,11 +411,15 @@ impl Cost {
     /// Counts a `size` pixmap of `bytes` per pixel and answers its pixels.
     fn pixmap(&mut self, size: (f32, f32), bytes: f64) -> f64 {
         let pixels = size.0 as f64 * size.1 as f64;
-        self.bytes += pixels * bytes;
+        self.alloc(pixels * bytes);
+        pixels
+    }
+
+    fn alloc(&mut self, bytes: f64) {
+        self.bytes += bytes;
         if self.bytes > SVG_MAX_PIXMAP_BYTES && self.over.is_none() {
             self.over = Some(PAST_PIXMAPS);
         }
-        pixels
     }
 
     fn children(&mut self, g: &Group, ts: Transform, target: (f32, f32), bound: (f32, f32)) {
@@ -439,7 +461,11 @@ impl Cost {
             [] => (bbox.width().ceil() + 4.0, bbox.height().ceil() + 4.0),
             _ => (bbox.width().ceil().max(1.0), bbox.height().ceil().max(1.0)),
         };
-        let layer = (w.min(bound.0), h.min(bound.1));
+        // resvg clips a layer without a filter to the pixmap it is drawn into.
+        let layer = match g.filters() {
+            [] => (w.min(target.0), h.min(target.1)),
+            _ => (w.min(bound.0), h.min(bound.1)),
+        };
         let pixels = self.pixmap(layer, BYTES_PIXMAP);
         self.add(WORK_LAYER_PASS + pixels * WORK_LAYER);
         for f in g.filters() {
@@ -452,87 +478,169 @@ impl Cost {
         let mut mask = g.mask();
         while let Some(m) = mask {
             self.pixmap(layer, BYTES_MASK);
-            self.add(WORK_MASK_PASS + pixels * WORK_MASK);
+            let linear = m.kind() == usvg::MaskType::Luminance
+                && m.color_interpolation() == usvg::ColorInterpolation::LinearRGB;
+            let convert = if linear { WORK_MASK_LINEAR_RGB } else { 0.0 };
+            self.add(WORK_MASK_PASS + pixels * (WORK_MASK + convert));
             self.children(m.root(), ts, layer, bound);
             mask = m.mask();
         }
     }
 
-    /// A filter over a `layer`-sized region: resvg runs each primitive over all of it.
+    /// A filter over a `layer`-sized region, as filtra plans it: each primitive writes an image of
+    /// the region, and a result read in the other colour space is converted once. Every image is
+    /// counted, though filtra reuses the buffer of one no longer read.
     fn filter(&mut self, f: &usvg::filter::Filter, ts: Transform, layer: (f32, f32)) {
-        use resvg::usvg::filter::{ColorInterpolation, Input, Kind, LightSource};
-        let pixels = self.pixmap(layer, BYTES_PIXMAP);
+        use resvg::usvg::filtra_types::{ColorInterpolation, Input, LightSource, Primitive};
+        let nodes = f.nodes();
+        let region = (f64::from(layer.0), f64::from(layer.1));
+        let pixels = chunked(region.0) * region.1;
         let (sx, sy) = ts.get_scale();
-        let blur = |x: f32, y: f32| blur(x * sx, y * sy, layer.0);
-        // A morphology reads up to the whole region around each pixel.
-        let taps = |r: f32, side: f32| (2.0 * r.round() + 1.0).min(side) as f64;
-        let light = |l: LightSource| match l {
-            LightSource::DistantLight(_) => WORK_DISTANT_LIGHT,
+        self.add(pixels * WORK_FILTER);
+        // Per result, then SourceGraphic and SourceAlpha: in linearRGB, and converted.
+        let mut linear = vec![false; nodes.len() + 2];
+        let mut converted = vec![false; nodes.len() + 2];
+        let mut alpha = false;
+        let light = |l: &LightSource| match l {
+            LightSource::Distant(_) => WORK_DISTANT_LIGHT,
             _ => WORK_NEAR_LIGHT,
         };
-        let linear =
-            |p: &usvg::filter::Primitive| p.color_interpolation() == ColorInterpolation::LinearRGB;
-        let converts = f.primitives().iter().any(linear);
-        self.add(pixels * (WORK_FILTER + if converts { WORK_LINEAR_RGB } else { 0.0 }));
-        for p in f.primitives() {
+        for (i, node) in nodes.iter().enumerate() {
             if self.over.is_some() {
                 return;
             }
-            let work = match p.kind() {
-                Kind::GaussianBlur(b) => blur(b.std_dev_x().get(), b.std_dev_y().get()),
-                Kind::DropShadow(d) => blur(d.std_dev_x().get(), d.std_dev_y().get()) + WORK_SHADOW,
-                Kind::Offset(_) => WORK_OFFSET,
-                Kind::Flood(_) => WORK_FILL_REGION,
-                Kind::Composite(_) | Kind::Blend(_) | Kind::DisplacementMap(_) => WORK_TWO_INPUTS,
-                Kind::Merge(m) => m.inputs().len() as f64 * WORK_MERGE_INPUT,
-                Kind::ColorMatrix(_) => WORK_COLOR_MATRIX,
-                Kind::ComponentTransfer(_) => WORK_COMPONENT_TRANSFER,
-                Kind::Tile(_) => WORK_TILE,
-                Kind::Morphology(m) => {
-                    let x = taps(m.radius_x().get() * sx, layer.0);
-                    let y = taps(m.radius_y().get() * sy, layer.1);
-                    WORK_MORPHOLOGY + x * y * WORK_MORPHOLOGY_TAP
+            let slot = |input: &Input| match *input {
+                Input::Result(r) if r < i => r,
+                Input::SourceAlpha => nodes.len() + 1,
+                _ => nodes.len(),
+            };
+            alpha |= node.inputs.contains(&Input::SourceAlpha);
+            let interpolation = node.color_interpolation == ColorInterpolation::LinearRgb;
+            let first = node.inputs.first().map(|input| linear[slot(input)]);
+            linear[i] = match (&node.primitive, first) {
+                (Primitive::Image(_) | Primitive::Flood(_), _) => false,
+                (
+                    Primitive::Offset(_) | Primitive::Tile(_) | Primitive::DisplacementMap(_),
+                    Some(first),
+                ) => first,
+                _ => interpolation,
+            };
+            // Lighting reads its input's alpha, and a displacement map its map in the node's
+            // interpolation.
+            let lighting = matches!(
+                node.primitive,
+                Primitive::DiffuseLighting(_) | Primitive::SpecularLighting(_)
+            );
+            let map = matches!(node.primitive, Primitive::DisplacementMap(_));
+            for (k, input) in node.inputs.iter().enumerate() {
+                let wanted = if map && k == 1 {
+                    interpolation
+                } else {
+                    linear[i]
+                };
+                if !lighting && linear[slot(input)] != wanted {
+                    converted[slot(input)] = true;
                 }
-                Kind::ConvolveMatrix(c) => {
-                    let taps = c.matrix().columns() as f64 * c.matrix().rows() as f64;
-                    WORK_CONVOLVE + taps * WORK_CONVOLVE_TAP
+            }
+            let mut bytes = BYTES_PIXMAP;
+            let work = match &node.primitive {
+                Primitive::GaussianBlur(b) => {
+                    self.blur((b.std_dev_x * sx, b.std_dev_y * sy), region);
+                    0.0
                 }
-                Kind::Turbulence(t) => {
+                // A blur, a colour matrix, an offset and a merge, each into an image of its own.
+                Primitive::DropShadow(d) => {
+                    bytes += 3.0 * BYTES_PIXMAP;
+                    self.blur((d.std_dev_x * sx, d.std_dev_y * sy), region);
+                    WORK_COLOR_MATRIX + WORK_OFFSET + 2.0 * WORK_MERGE_INPUT
+                }
+                Primitive::Offset(_) => WORK_OFFSET,
+                Primitive::Flood(_) => WORK_FILL_REGION,
+                Primitive::Composite(_) | Primitive::Blend(_) => WORK_TWO_INPUTS,
+                Primitive::DisplacementMap(_) => WORK_DISPLACEMENT,
+                // Each row splits at every input's edges, and each piece reads every input.
+                Primitive::Merge(_) => {
+                    let n = node.inputs.len() as f64;
+                    let segments = (2.0 * n + 1.0).min(region.0);
+                    self.add(region.1 * n * segments * WORK_MERGE_SEGMENT);
+                    n * WORK_MERGE_INPUT
+                }
+                Primitive::ColorMatrix(_) => WORK_COLOR_MATRIX,
+                Primitive::ComponentTransfer(_) => WORK_COMPONENT_TRANSFER,
+                Primitive::Tile(_) => WORK_TILE,
+                Primitive::Morphology(m) if m.radius_x > 0.0 && m.radius_y > 0.0 => {
+                    bytes += BYTES_MORPHOLOGY;
+                    WORK_MORPHOLOGY
+                }
+                Primitive::Morphology(_) => WORK_OFFSET,
+                Primitive::ConvolveMatrix(c) => {
+                    let (x, y) = match (c.order_x, c.order_y) {
+                        (0, _) | (_, 0) => (3, 3),
+                        order => order,
+                    };
+                    if u64::from(x) * u64::from(y) == c.kernel.len() as u64 {
+                        self.pixmap((layer.0 + x as f32, y as f32), BYTES_CONVOLVE_ROW);
+                        WORK_CONVOLVE + c.kernel.len() as f64 * WORK_CONVOLVE_TAP
+                    } else {
+                        WORK_OFFSET
+                    }
+                }
+                Primitive::Turbulence(t) => {
                     self.add(WORK_TURBULENCE_INIT);
-                    WORK_TURBULENCE + t.num_octaves() as f64 * WORK_OCTAVE
+                    let octaves = u32::try_from(t.num_octaves).unwrap_or(1).min(MAX_OCTAVES);
+                    WORK_TURBULENCE + f64::from(octaves) * WORK_OCTAVE
                 }
-                Kind::DiffuseLighting(l) => light(l.light_source()),
-                Kind::SpecularLighting(l) => light(l.light_source()),
+                Primitive::DiffuseLighting(l) => light(&l.light_source),
+                Primitive::SpecularLighting(l) => light(&l.light_source),
                 // Drawn into a pixmap of the region, at the device scale, which bounds its layers.
-                Kind::Image(i) => {
+                Primitive::Image(root) => {
                     self.add(WORK_LAYER_PASS);
-                    self.children(i.root(), Transform::from_scale(sx, sy), layer, layer);
+                    self.children(root, Transform::from_scale(sx, sy), layer, layer);
                     WORK_FILL_REGION
                 }
             };
-            let iir = |x: f32, y: f32| {
-                let (x, y) = (x * sx, y * sy);
-                let iir = x < 2.0 && y < 2.0 && (x, y) != (0.0, 0.0);
-                if iir { BYTES_IIR } else { 0.0 }
-            };
-            let bytes = BYTES_PRIMITIVE
-                + match p.kind() {
-                    Kind::GaussianBlur(b) => iir(b.std_dev_x().get(), b.std_dev_y().get()),
-                    Kind::DropShadow(d) => {
-                        iir(d.std_dev_x().get(), d.std_dev_y().get()) + BYTES_SHADOW
-                    }
-                    _ => 0.0,
-                };
             self.pixmap(layer, bytes);
-            let sources = [Input::SourceGraphic, Input::SourceAlpha];
-            let sources = sources.iter().filter(|i| p.kind().has_input(i)).count() as f64;
-            let converted = if linear(p) {
-                sources * WORK_LINEAR_RGB_INPUT
-            } else {
-                0.0
-            };
-            self.add(pixels * (work + converted));
+            self.add(pixels * work + region.1 * WORK_PRIMITIVE_ROW);
         }
+        if let Some(last) = nodes.len().checked_sub(1)
+            && linear[last]
+        {
+            converted[last] = true;
+        }
+        let conversions = converted.iter().filter(|c| **c).count() as f64;
+        let alpha = f64::from(u8::from(alpha));
+        self.pixmap(layer, (conversions + alpha) * BYTES_PIXMAP);
+        self.add(pixels * (conversions * WORK_CONVERT + alpha * WORK_ALPHA));
+    }
+
+    /// filtra's Gaussian blur of device standard deviations `d` over a `region`: a pass per level
+    /// down, one at the coarsest and one per level back up, each over every row it reads and
+    /// writes. An axis halved fewer times than the other keeps its length on the levels past.
+    /// Two halved images are alive at once, each row padded.
+    fn blur(&mut self, d: (f32, f32), region: (f64, f64)) {
+        let (hx, hy) = match (halvings(d.0), halvings(d.1)) {
+            (None, None) => return self.add(chunked(region.0) * region.1 * WORK_OFFSET),
+            (x, y) => (x.unwrap_or(0), y.unwrap_or(0)),
+        };
+        let levels = hx.max(hy);
+        let level = |l: u32| (halved(region.0, l.min(hx)), halved(region.1, l.min(hy)));
+        let pass = |(w, h): (f64, f64), rows_read: f64, (row, chunk): (f64, f64)| {
+            WORK_BLUR_PASS + (h + rows_read) * (row + chunks(w) * chunk)
+        };
+        let gauss = (WORK_GAUSS_ROW, WORK_GAUSS_CHUNK);
+        let resample = (WORK_RESAMPLE_ROW, WORK_RESAMPLE_CHUNK);
+        let mut work = pass(level(levels), level(levels).1, gauss);
+        for l in 1..=levels {
+            work += pass(level(l), level(l - 1).1, resample);
+            work += pass(level(l - 1), level(l).1, resample);
+        }
+        self.add(work);
+        let mut bytes = chunks(region.0) * BYTES_BLUR_CHUNK;
+        if levels > 0 {
+            let (w, h) = level(1);
+            bytes += 2.0 * (w + BLUR_PAD) * h * BYTES_PIXMAP;
+        }
+        self.alloc(bytes);
     }
 
     /// A clip path over a `layer`-sized pixmap: resvg fills its paths into a pixmap of the same
@@ -606,12 +714,20 @@ impl Cost {
     }
 
     fn paint(&mut self, paint: &Paint, ts: Transform, covered: f64, bound: (f32, f32)) {
-        let gradient =
-            |stops: usize| WORK_NODE + covered * (WORK_GRADIENT + stops as f64 * WORK_STOP);
+        let gradient = |g: &usvg::BaseGradient| {
+            let mut stops = g.stops().len();
+            let mut expand = 0.0;
+            if g.color_interpolation() == usvg::ColorInterpolation::LinearRGB {
+                let pairs = stops.saturating_sub(1);
+                stops += pairs * LINEAR_RGB_STOPS;
+                expand = pairs as f64 * WORK_LINEAR_RGB_PAIR;
+            }
+            WORK_NODE + expand + covered * (WORK_GRADIENT + stops as f64 * WORK_STOP)
+        };
         match paint {
             Paint::Color(_) => self.add(covered * WORK_FILL),
-            Paint::LinearGradient(g) => self.add(gradient(g.stops().len())),
-            Paint::RadialGradient(g) => self.add(gradient(g.stops().len())),
+            Paint::LinearGradient(g) => self.add(gradient(g)),
+            Paint::RadialGradient(g) => self.add(gradient(g)),
             Paint::Pattern(pattern) => {
                 // resvg draws the tile at the device scale, whatever its size, rounded to whole
                 // pixels, and its content at the scale that fills the rounded tile.
@@ -637,7 +753,7 @@ impl Cost {
         let kind = image.kind();
         if let ImageKind::SVG(tree) = kind {
             // resvg draws it through a layer the size of the pixmap, bounding the picture's own
-            // layers by five times that; a [`blank`] draws nothing more.
+            // filtered layers by five times that; a [`blank`] draws nothing more.
             self.images += usize::from(tree.root().has_children());
             let pixels = self.pixmap(target, BYTES_PIXMAP);
             self.add(WORK_LAYER_PASS + pixels * WORK_LAYER);
@@ -667,27 +783,34 @@ impl Cost {
     }
 }
 
-/// Work per pixel of a Gaussian blur of device standard deviations `x` and `y` over a region
-/// `width` px wide; resvg skips an axis under 0.05 px, and the whole blur for two zeros.
-fn blur(x: f32, y: f32, width: f32) -> f64 {
-    let (rows, columns) = (
-        f64::from(u8::from(x >= 0.05)),
-        f64::from(u8::from(y >= 0.05)),
-    );
-    if x == 0.0 && y == 0.0 {
-        return 0.0;
+/// Halvings filtra's blur takes along an axis of device standard deviation `d` (capped at 1e11),
+/// while its variance passes 4; `None` leaves the axis unblurred.
+fn halvings(d: f32) -> Option<u32> {
+    if d.is_nan() || d <= 0.0 {
+        return None;
     }
-    if x >= 2.0 || y >= 2.0 {
-        return (rows + columns) * WORK_BOX_PASS;
+    let mut variance = f64::from(d.min(1e11)).powi(2);
+    let mut n = 0;
+    while variance > 4.0 {
+        variance = (variance - 1.5) / 4.0;
+        n += 1;
     }
-    // resvg's region can be a pixel wider than its rect.
-    let aliased = (width.round() as u32 + 1) % 256 <= 2;
-    let column = if aliased {
-        WORK_IIR_COLUMNS_ALIASED
-    } else {
-        WORK_IIR_COLUMNS
-    };
-    WORK_IIR + rows * WORK_IIR_ROWS + columns * column
+    Some(n)
+}
+
+/// Pixels a row (or column) of `len` pixels keeps after `n` halvings, at most.
+fn halved(len: f64, n: u32) -> f64 {
+    (0..n).fold(len, |len, _| (len / 2.0).floor() + 2.0)
+}
+
+/// filtra's 8-pixel chunks in a row of `w` pixels.
+fn chunks(w: f64) -> f64 {
+    (w / FILTER_CHUNK).ceil()
+}
+
+/// A row of `w` pixels rounded up to whole chunks.
+fn chunked(w: f64) -> f64 {
+    chunks(w) * FILTER_CHUNK
 }
 
 /// The segments `p` draws, plus dashes counted along the control polygon (never shorter than
@@ -1010,13 +1133,15 @@ fn drawn_picture(href: &str, budget: f64, d: &mut Decoded) -> Option<(ImageKind,
     SPENT.with(|s| s.set((s.get().0 + 1, s.get().1)));
     let url = data_url::DataUrl::process(href).ok()?;
     let (data, _) = url.decode_to_vec().ok()?;
-    let no_pictures = usvg::Options {
-        image_href_resolver: usvg::ImageHrefResolver {
-            resolve_data: Box::new(|_, _, _| None),
-            resolve_string: Box::new(|_, _| None),
-        },
+    let options = usvg::Options {
         max_depth: SVG_MAX_DEPTH,
         ..Default::default()
+    };
+    let no_pictures = usvg::Resolvers {
+        image_href: usvg::ImageHrefResolver {
+            resolve_data: Box::new(|_, _, _, _| None),
+            resolve_string: Box::new(|_, _, _| None),
+        },
     };
     let mime = format!("{}/{}", url.mime_type().type_, url.mime_type().subtype);
     // usvg reads a UTF-8 payload of these types as an SVG, with its own parser.
@@ -1027,7 +1152,7 @@ fn drawn_picture(href: &str, budget: f64, d: &mut Decoded) -> Option<(ImageKind,
         if data_hrefs(&doc).next().is_some() {
             return None;
         }
-        let tree = usvg::Tree::from_xmltree(&doc, &no_pictures).ok()?;
+        let tree = usvg::Tree::from_xmltree(&doc, &options, &no_pictures).ok()?;
         d.work = work;
         d.size = Some(tree.size());
         // At 1 px only its nodes count: the icon's own walk prices its pixels where it is drawn.
@@ -1036,7 +1161,7 @@ fn drawn_picture(href: &str, budget: f64, d: &mut Decoded) -> Option<(ImageKind,
             .then_some((ImageKind::SVG(tree), 0));
     }
     let read = usvg::ImageHrefResolver::default_data_resolver();
-    let kind = read(&mime, data.into(), &no_pictures)?;
+    let kind = read(&mime, data.into(), &options, &no_pictures)?;
     let (w, h) = raster_size(&kind)?;
     d.size = Size::from_wh(w as f32, h as f32);
     (w <= MAX_ICON_DIMENSION && h <= MAX_ICON_DIMENSION).then_some((kind, w as usize * h as usize))
@@ -1047,7 +1172,12 @@ fn drawn_picture(href: &str, budget: f64, d: &mut Decoded) -> Option<(ImageKind,
 fn blank(size: Option<Size>) -> Option<ImageKind> {
     let (w, h) = size.map_or((1.0, 1.0), |s| (s.width(), s.height()));
     let text = format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}"/>"#);
-    let tree = usvg::Tree::from_str(&text, &usvg::Options::default()).ok()?;
+    let tree = usvg::Tree::from_str(
+        &text,
+        &usvg::Options::default(),
+        &usvg::Resolvers::default(),
+    )
+    .ok()?;
     Some(ImageKind::SVG(tree))
 }
 
@@ -1090,11 +1220,15 @@ fn tree_with(
         work,
         ..Spent::default()
     });
+    let options = usvg::Options {
+        max_depth: SVG_MAX_DEPTH,
+        ..Default::default()
+    };
     // No file references: the name comes from a peer, and usvg's default resolver would read
     // any `<image href>` path.
-    let options = usvg::Options {
-        image_href_resolver: usvg::ImageHrefResolver {
-            resolve_data: Box::new(|mime, data, _| {
+    let resolvers = usvg::Resolvers {
+        image_href: usvg::ImageHrefResolver {
+            resolve_data: Box::new(|mime, data, _, _| {
                 #[cfg(test)]
                 SPENT.with(|s| s.set((s.get().0, s.get().1 + data.len())));
                 let mut spent = spent.lock().unwrap_or_else(PoisonError::into_inner);
@@ -1124,13 +1258,11 @@ fn tree_with(
                 let size = decoded.and_then(|d| d.size);
                 p.blank.get_or_init(|| blank(size)).clone()
             }),
-            resolve_string: Box::new(|_, _| None),
+            resolve_string: Box::new(|_, _, _| None),
         },
-        max_depth: SVG_MAX_DEPTH,
-        ..Default::default()
     };
-    let tree = usvg::Tree::from_xmltree(doc, &options).map_err(|e| e.to_string())?;
-    drop(options);
+    let tree = usvg::Tree::from_xmltree(doc, &options, &resolvers).map_err(|e| e.to_string())?;
+    drop(resolvers);
     let work = spent
         .into_inner()
         .unwrap_or_else(PoisonError::into_inner)
