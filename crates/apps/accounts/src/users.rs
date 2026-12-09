@@ -310,8 +310,10 @@ impl Users {
         self.selected().map(|u| u.uid)
     }
 
-    /// The accounts as read, with pictures. The selection follows its account; with none, yours is picked.
+    /// The accounts as read, with pictures. The selection follows its account; with none, yours is
+    /// picked. The first read hands the keyboard to the list, the window's first stop.
     pub fn refresh(&mut self, rows: Vec<User>, pictures: Vec<Canvas>) {
+        let first = !self.loaded;
         let keep = self.selected_uid();
         self.rows = rows;
         self.pictures = pictures;
@@ -328,6 +330,9 @@ impl Users {
         self.failed = None;
         self.loaded = true;
         self.write();
+        if first {
+            self.focus_first();
+        }
     }
 
     /// The nav row's search changed: the list shows the accounts whose names hold it. A

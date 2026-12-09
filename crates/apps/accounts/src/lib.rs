@@ -1631,6 +1631,11 @@ mod tests {
                 edit: None,
             })
         };
+        assert!(app.users.list_focus, "the list has the keyboard once read");
+        app.main_event(key(keysym::TAB), &mut ctx);
+        let focused = app.users.form.focus().map(|i| app.users.form.items[i].id);
+        assert_eq!(focused, Some(users::ADD), "Tab from the list reaches Add");
+        app.users.list_focus = false;
         app.users.form.focus_id(users::CLOSE);
         app.main_event(key(keysym::TAB), &mut ctx);
         assert!(app.users.list_focus, "Tab from Close reaches the list");
