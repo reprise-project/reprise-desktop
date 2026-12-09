@@ -801,15 +801,20 @@ impl NetApp {
                             name,
                             kind,
                             data,
+                            held,
                         } if kind == "openvpn" => VpnWin::OpenVpn(vpnsheet::OvpnSheet::new(
                             &conn_path,
-                            &ovpn::from_data(&name, &data),
+                            &ovpn::Config {
+                                held,
+                                ..ovpn::from_data(&name, &data)
+                            },
                         )),
                         nm::VpnEdit::Plugin {
                             conn_path,
                             name,
                             kind,
                             data,
+                            ..
                         } => VpnWin::Plugin(vpnsheet::PluginSheet::new(
                             &conn_path, &name, &kind, &data,
                         )),
@@ -2430,6 +2435,7 @@ mod tests {
             name: conn.trim_start_matches("/conn/").into(),
             kind: "openvpn".into(),
             data: vec![],
+            held: None,
         };
         tx.send(nm::NmMsg::Vpn(edit)).unwrap();
         app.event(repriseapp::MAIN, Event::Wake, &mut test_ctx(folder::CLIENT))

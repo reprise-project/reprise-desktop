@@ -696,11 +696,13 @@ pub fn keep_password_cue() -> String {
     tr!("vpn-keep-password-cue")
 }
 
-fn password_cue(cfg: &ovpn::Config, flags_key: &str) -> String {
-    if cfg.greyed(flags_key) {
-        asked_cue()
-    } else {
-        keep_password_cue()
+/// The cue of an OpenVPN secret field: none when the type has no such secret or none is saved.
+fn secret_cue(used: bool, greyed: bool, saved: bool) -> String {
+    match (used, greyed, saved) {
+        (false, _, _) => String::new(),
+        (true, true, _) => asked_cue(),
+        (true, false, true) => keep_password_cue(),
+        (true, false, false) => String::new(),
     }
 }
 const STATIC_GROUP: Rect = Rect::new(12, ROW_Y + 4 * PITCH + 2, CLIENT.0 - 24, 4 * PITCH + 34);
@@ -764,7 +766,6 @@ fn general_page(cfg: &ovpn::Config) -> Form {
         ),
     ]);
     f.set_combo("type", cfg.auth.index());
-    set_cue(&mut f, "password", &password_cue(cfg, "password-flags"));
     f
 }
 
@@ -818,7 +819,6 @@ fn auth_page(cfg: &ovpn::Config) -> Form {
     ));
     let mut f = Form::new(items);
     f.set_combo("direction", cfg.direction);
-    set_cue(&mut f, "keypass", &password_cue(cfg, "cert-pass-flags"));
     f
 }
 
@@ -839,6 +839,9 @@ pub struct OvpnSheet {
     /// The password and the key's password are asked by a secret agent at each connect: their
     /// fields stay grey.
     greyed: (bool, bool),
+    /// Whether a password and a key's password are saved.
+    saved: (bool, bool),
+    held: Option<Vec<String>>,
 }
 
 impl OvpnSheet {
@@ -854,6 +857,8 @@ impl OvpnSheet {
             conn_path: conn_path.to_string(),
             rest: cfg.rest.clone(),
             greyed: (cfg.greyed("password-flags"), cfg.greyed("cert-pass-flags")),
+            saved: (cfg.saved("password-flags"), cfg.saved("cert-pass-flags")),
+            held: cfg.held.clone(),
         };
         s.sync_enabled();
         s.sheet.pages[TAB_GENERAL].focus_id("name");
@@ -881,6 +886,11 @@ impl OvpnSheet {
             g.set_enabled(id, a.user());
         }
         g.set_enabled("password", a.user() && !self.greyed.0);
+        set_cue(
+            g,
+            "password",
+            &secret_cue(a.user(), self.greyed.0, self.saved.0),
+        );
         let p = &mut self.sheet.pages[TAB_AUTH];
         for id in ["ca_l", "ca", "ca_browse"] {
             p.set_enabled(id, a.ca());
@@ -897,6 +907,11 @@ impl OvpnSheet {
             p.set_enabled(id, a.certs());
         }
         p.set_enabled("keypass", a.certs() && !self.greyed.1);
+        set_cue(
+            p,
+            "keypass",
+            &secret_cue(a.certs(), self.greyed.1, self.saved.1),
+        );
         for id in [
             "static_l",
             "static",
@@ -931,6 +946,7 @@ impl OvpnSheet {
             local_ip: t(p, "local"),
             remote_ip: t(p, "remote"),
             rest: self.rest.clone(),
+            held: self.held.clone(),
         }
     }
 
@@ -1362,7 +1378,7 @@ mod tests {
     }
 
     fn ovpn_cfg() -> ovpn::Config {
-        ovpn::from_data(
+        let mut cfg = ovpn::from_data(
             "Office",
             &[
                 ("connection-type".into(), "password-tls".into()),
@@ -1373,7 +1389,9 @@ mod tests {
                 ("key".into(), "/srv/vpn/u.key".into()),
                 ("dev".into(), "tun".into()),
             ],
-        )
+        );
+        cfg.held = Some(vec!["cert-pass".into(), "password".into()]);
+        cfg
     }
 
     fn live(f: &Form, id: &str) -> bool {
@@ -1396,6 +1414,67 @@ mod tests {
             cue_of(&s.sheet.pages[TAB_GENERAL], "password"),
             keep_password_cue()
         );
+    }
+
+    fn secret_cues(s: &OvpnSheet) -> (String, String) {
+        (
+            cue_of(&s.sheet.pages[TAB_GENERAL], "password").to_string(),
+            cue_of(&s.sheet.pages[TAB_AUTH], "keypass").to_string(),
+        )
+    }
+
+    #[test]
+    fn each_type_cues_only_the_saved_secrets_it_uses() {
+        let keep = keep_password_cue;
+        let none = String::new;
+        let cases = [
+            (ovpn::Auth::Tls, (none(), keep())),
+            (ovpn::Auth::Password, (keep(), none())),
+            (ovpn::Auth::PasswordTls, (keep(), keep())),
+            (ovpn::Auth::StaticKey, (none(), none())),
+        ];
+        for (auth, cues) in cases {
+            let mut cfg = ovpn_cfg();
+            cfg.auth = auth;
+            assert_eq!(
+                secret_cues(&OvpnSheet::new("/Settings/5", &cfg)),
+                cues,
+                "{auth:?}"
+            );
+            cfg.held = Some(vec![]);
+            assert_eq!(
+                secret_cues(&OvpnSheet::new("/Settings/5", &cfg)),
+                (none(), none()),
+                "{auth:?} with nothing saved"
+            );
+        }
+    }
+
+    #[test]
+    fn a_certificate_profile_without_a_password_has_no_password_cue() {
+        let cfg = ovpn::from_data(
+            "Office",
+            &[
+                ("connection-type".into(), "tls".into()),
+                ("remote".into(), "vpn.example.org".into()),
+                ("password-flags".into(), "2".into()),
+            ],
+        );
+        let s = OvpnSheet::new("/Settings/5", &cfg);
+        assert_eq!(secret_cues(&s), (String::new(), String::new()));
+    }
+
+    #[test]
+    fn a_type_change_moves_the_cues_with_it() {
+        let mut cfg = ovpn_cfg();
+        cfg.auth = ovpn::Auth::Tls;
+        let mut s = OvpnSheet::new("/Settings/5", &cfg);
+        s.sheet.pages[TAB_GENERAL].set_combo("type", ovpn::Auth::Password.index());
+        s.event(propsheet::Event::Page(
+            TAB_GENERAL,
+            form::Event::Changed("type"),
+        ));
+        assert_eq!(secret_cues(&s), (keep_password_cue(), String::new()));
     }
 
     #[test]
