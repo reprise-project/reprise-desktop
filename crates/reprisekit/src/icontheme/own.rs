@@ -27,6 +27,8 @@ static PRINTER: [&Icon; 2] = [&PRINTER_16, &PRINTER_32];
 
 /// The theme name of Reprise's Show Desktop picture.
 pub const SHOW_DESKTOP: &str = "reprise-show-desktop";
+/// The theme name of Reprise's Magnifier picture, which the Magnifier's desktop entry names.
+pub const MAGNIFIER: &str = "reprise-magnifier";
 
 pub(super) struct Own {
     /// Other names a theme may carry the picture under, tried after the name.
@@ -50,6 +52,7 @@ impl Own {
             }),
             // No theme carries it: Quick Launch's Show Desktop button asks for it.
             SHOW_DESKTOP => (&[][..], None, |dpx| icons::sized(icons::SHOW_DESKTOP, dpx)),
+            MAGNIFIER => (&[][..], None, |dpx| icons::sized(icons::MAGNIFIER, dpx)),
             // Control Panel's row: breeze's "other" is a placeholder-like circle of dots.
             "preferences-other" => (&["preferences-system"][..], None, programicon::draw),
             _ => return None,

@@ -2361,6 +2361,19 @@ fn a_program_dropped_as_a_launcher_written_over_as_it_lands_trusts_only_the_menu
 }
 
 #[test]
+fn the_magnifier_entry_names_reprises_own_picture() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../data/apps/reprise-magnifier.desktop");
+    let text = std::fs::read_to_string(path).unwrap();
+    let id = "reprise-magnifier.desktop".parse().unwrap();
+    let app = parse_desktop_on(&text, &id, &["reprise".into()], &[], |_| true).unwrap();
+    assert_eq!(
+        app.icon.as_deref(),
+        Some(reprisekit::icontheme::MAGNIFIER_ICON)
+    );
+}
+
+#[test]
 fn the_magnifier_and_screenshot_entries_file_under_accessories_on_reprise_only() {
     let data = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/apps");
     let entry = |stem: &str, desktops: &[&str]| {

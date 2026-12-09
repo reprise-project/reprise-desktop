@@ -291,12 +291,19 @@ icons! {
     SHOW_DESKTOP_16 = "show-desktop-16.png";
     /// The Show Desktop picture at 32x32.
     SHOW_DESKTOP_32 = "show-desktop-32.png";
+    /// Magnifier: a magnifying glass, its glint at the upper left and its dark handle at the lower
+    /// right, over the corner of a lined page, 16x16.
+    MAGNIFIER_16 = "magnifier-16.png";
+    /// The Magnifier picture at 32x32.
+    MAGNIFIER_32 = "magnifier-32.png";
 }
 
 /// The Run picture's drawings, smallest first, for [`sized`].
 pub static RUN: &[&Icon] = &[&RUN_32, &RUN_64];
 /// The Show Desktop picture's drawings, smallest first, for [`sized`].
 pub static SHOW_DESKTOP: &[&Icon] = &[&SHOW_DESKTOP_16, &SHOW_DESKTOP_32];
+/// The Magnifier picture's drawings, smallest first, for [`sized`].
+pub static MAGNIFIER: &[&Icon] = &[&MAGNIFIER_16, &MAGNIFIER_32];
 /// The mains plug's drawings, smallest first, for [`sized`].
 pub static PLUG: &[&Icon] = &[&AC_32, &AC_64];
 

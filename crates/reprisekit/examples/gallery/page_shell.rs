@@ -729,6 +729,18 @@ pub fn page_desk(
     }
 
     {
+        use reprisekit::icontheme::{IconCache, IconTheme, MAGNIFIER_ICON};
+        let mut icons = IconCache::new(IconTheme::load("none", &[]));
+        icons.set_scale(c.scale());
+        c.fill_rect(Rect::new(380, 5130, 60, 40), cs.window);
+        for (x, px) in [(384, 16), (404, 32)] {
+            if let Some(icon) = icons.get(MAGNIFIER_ICON, px) {
+                c.blit_over(x, 5134, &icon);
+            }
+        }
+    }
+
+    {
         use reprisekit::art::{goarrow, programicon};
         let d = c.scale();
         c.fill_rect(Rect::new(700, 5120, 200, 32), cs.window);

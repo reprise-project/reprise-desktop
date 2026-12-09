@@ -2958,9 +2958,6 @@ fn a_list_tries_every_name_in_the_configured_theme_before_a_fallback() {
     fs::remove_dir_all(&root).unwrap();
 }
 
-/// A text file wears Reprise's lined page unless the configured theme has a text-plain (or the
-/// legacy gnome-mime-text-plain) of its own: one that is the generic document (through any
-/// chain of links, or a copy), or one only a fallback theme carries, does not count.
 #[test]
 fn show_desktop_is_reprises_monitor_in_any_theme() {
     use crate::art::icons::{SHOW_DESKTOP_16, SHOW_DESKTOP_32};
@@ -2971,6 +2968,26 @@ fn show_desktop_is_reprises_monitor_in_any_theme() {
     assert_eq!(c.get(SHOW_DESKTOP_ICON, 32), Some(SHOW_DESKTOP_32.canvas()));
 }
 
+#[test]
+fn magnifier_is_reprises_magnifying_glass_in_any_theme() {
+    use crate::art::icons::{MAGNIFIER_16, MAGNIFIER_32};
+    let root = fixture("test", INDEX, &[]);
+    let mut c = IconCache::new(IconTheme::load("test", std::slice::from_ref(&root)));
+    assert!(c.has(MAGNIFIER_ICON));
+    assert_eq!(c.get(MAGNIFIER_ICON, 16), Some(MAGNIFIER_16.canvas()));
+    assert_eq!(c.get(MAGNIFIER_ICON, 32), Some(MAGNIFIER_32.canvas()));
+    let mut doubled = Canvas::new(64, 64);
+    MAGNIFIER_32.paint(&mut doubled, 0, 0, 2);
+    assert_eq!(
+        c.get(MAGNIFIER_ICON, 64),
+        Some(doubled),
+        "64 px doubles the 32 px drawing"
+    );
+}
+
+/// A text file wears Reprise's lined page unless the configured theme has a text-plain (or the
+/// legacy gnome-mime-text-plain) of its own: one that is the generic document (through any
+/// chain of links, or a copy), or one only a fallback theme carries, does not count.
 #[test]
 fn text_plain_is_the_themes_own_else_reprises_lined_page() {
     use crate::art::icons::{TEXT_16, TEXT_32};
