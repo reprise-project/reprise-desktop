@@ -187,12 +187,16 @@ impl Walk<'_> {
         if is_dir(&meta) || is_dir(&there) {
             return Err(PutError::Occupied);
         }
-        let seen = Some(Seen::of_stat(&there));
-        if !(self.files.get(under)).is_some_and(|s| s.still_as(seen)) {
+        let seen = Seen::of_stat(&there);
+        let answered = run.put_back.get(under).or(self.files.get(under));
+        if !answered.is_some_and(|s| s.still_as(Some(seen))) {
             log::info!("reprisefs: merge keeps {}", to.display());
             return Ok((LeftOut::default(), true));
         }
-        let held = self.bins.trash_beneath(self.root, (dest.fd, name), &to)?;
+        let id = (there.st_dev, there.st_ino);
+        let held = self
+            .bins
+            .trash_beneath(self.root, (dest.fd, name), &to, id)?;
         #[cfg(test)]
         if let Some(then) = super::AFTER_BINNING.get() {
             then(&to, self.stop);
@@ -213,7 +217,11 @@ impl Walk<'_> {
                 Ok((LeftOut::default(), true))
             }
             Err(e) => match crate::trash::put_back_beneath(&held, &e, dest.fd, name) {
-                Ok(()) => Err(e.into()),
+                Ok(()) => {
+                    let now = stat_at(dest.fd, name).ok().map(|st| Seen::of_stat(&st));
+                    run.took_back(under.to_path_buf(), seen, now);
+                    Err(e.into())
+                }
                 Err(stays) => {
                     steps.push((under.to_path_buf(), MergeStep::Binned(held)));
                     let mut left = LeftOut::default();

@@ -370,6 +370,8 @@ rate =
 no-trash = your Recycle Bin cannot be found
 # Why a restore failed ($why), ending a sentence, when the file that held the item's name ($name) went to the Recycle Bin first and could not go back.
 restore-held-stays = { $why }; '{ $name }', which held the name, stays in the Recycle Bin
+# Why a restore failed, ending a sentence: another item took the restored item's name after the question about it, and went back.
+bin-holder-changed = the item holding its name changed as it went to the Recycle Bin
 # Why a move, delete or merge refuses $path, ending a sentence.
 mount-root = { $path } is the root of a mounted drive
 exec-refused = Reprise cannot run '{ $name }' safely: { $why }

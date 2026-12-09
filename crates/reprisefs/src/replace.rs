@@ -79,6 +79,15 @@ impl Seen {
     pub fn id(&self) -> (u64, u64) {
         (self.dev, self.ino)
     }
+
+    /// `now`, when it is this file with only its ctime moved, as a rename away and back moves it.
+    pub(crate) fn renamed(&self, now: Seen) -> Option<Seen> {
+        (Seen {
+            ctime: now.ctime,
+            ..*self
+        } == now)
+            .then_some(now)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -197,10 +197,12 @@ impl BinDir {
 
     /// Move `name` from the open folder `dir` into `files/` under the first of `stems` free there,
     /// its record `body` claimed first with `O_EXCL` as [`crate::trash::trash_in`] claims one; the
-    /// stem it took.
+    /// stem it took. An item other than `id` (device and inode), which took the name since the
+    /// caller looked, goes back under its name and fails as [`changed`].
     pub(crate) fn take(
         &self,
         (dir, name): (BorrowedFd, &CStr),
+        id: (u64, u64),
         stems: impl Iterator<Item = String>,
         body: &str,
     ) -> io::Result<String> {
@@ -215,11 +217,27 @@ impl BinDir {
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
                 Err(e) => return Err(e),
             };
+            let to = c_name(OsStr::new(&stem))?;
             let moved = std::fs::File::from(claim)
                 .write_all(body.as_bytes())
-                .and_then(|()| rename_free(dir, name, files.as_fd(), &c_name(OsStr::new(&stem))?));
+                .and_then(|()| rename_free(dir, name, files.as_fd(), &to));
             match moved {
-                Ok(()) => return Ok(stem),
+                Ok(())
+                    if stat_at(files.as_fd(), &to).is_ok_and(|st| (st.st_dev, st.st_ino) == id) =>
+                {
+                    return Ok(stem);
+                }
+                Ok(()) => {
+                    if let Err(e) = rename_free(files.as_fd(), &to, dir, name) {
+                        // Listed by its record, it can be restored from the bin.
+                        log::warn!(
+                            "trash: an item that took a name being binned stays in the bin: {e}"
+                        );
+                        return Err(changed());
+                    }
+                    let _ = crate::ops::unlink_at(info.as_fd(), &record, 0);
+                    return Err(changed());
+                }
                 Err(e) => {
                     let _ = crate::ops::unlink_at(info.as_fd(), &record, 0);
                     if e.kind() != io::ErrorKind::AlreadyExists {
@@ -341,6 +359,11 @@ fn open_steps(
         }
     }
     Ok(at)
+}
+
+/// What [`BinDir::take`] fails with when another item took the name it was sending to the bin.
+pub(crate) fn changed() -> io::Error {
+    io::Error::other(reprisekit::tr!("bin-holder-changed"))
 }
 
 pub(crate) fn other_drive() -> io::Error {
