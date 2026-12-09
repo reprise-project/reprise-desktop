@@ -1466,6 +1466,19 @@ fn node(id: i32, label: &str) -> MenuNode {
 }
 
 #[test]
+fn a_name_row_sharing_a_marked_rows_letter_takes_no_key() {
+    let nodes = vec![
+        node(1, "Office"),
+        node(2, "Home"),
+        node(3, "_Open Network Connections"),
+        node(4, "Hotel"),
+    ];
+    let (items, _) = menu_items(&nodes);
+    let keys: Vec<Option<char>> = items.iter().map(MenuItem::access_key).collect();
+    assert_eq!(keys, vec![None, Some('h'), Some('o'), Some('h')]);
+}
+
+#[test]
 fn menu_items_maps_nodes_and_skips_invisible() {
     let nodes = vec![
         node(1, "_Connect"),

@@ -40,7 +40,9 @@ pub fn split_mnemonic(label: &str) -> (String, Option<usize>) {
 
 /// Map DBusMenu nodes to menu items, skipping invisible ones. The second
 /// vector runs parallel to the first and carries the node id to send back
-/// on click (`None` for separators).
+/// on click (`None` for separators). An unmarked row (a VPN or device name)
+/// whose first letter a marked row holds takes no access key, so the key runs
+/// the marked row.
 pub fn menu_items(nodes: &[MenuNode]) -> (Vec<MenuItem>, Vec<Option<i32>>) {
     let mut items = Vec::with_capacity(nodes.len());
     let mut ids = Vec::with_capacity(nodes.len());
@@ -61,6 +63,24 @@ pub fn menu_items(nodes: &[MenuNode]) -> (Vec<MenuItem>, Vec<Option<i32>>) {
             }
             items.push(row);
             ids.push(Some(n.id));
+        }
+    }
+    let marked: Vec<char> = (items.iter())
+        .filter(|it| {
+            matches!(
+                it,
+                MenuItem::Entry {
+                    mnemonic: Some(_),
+                    ..
+                }
+            )
+        })
+        .filter_map(MenuItem::access_key)
+        .collect();
+    for it in &mut items {
+        let unmarked = matches!(it, MenuItem::Entry { mnemonic: None, .. });
+        if unmarked && it.access_key().is_some_and(|k| marked.contains(&k)) {
+            *it = std::mem::replace(it, MenuItem::Separator).keyless(true);
         }
     }
     (items, ids)

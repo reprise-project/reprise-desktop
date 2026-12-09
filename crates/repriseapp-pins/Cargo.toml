@@ -14,7 +14,7 @@ description = "No code: turns on, for every build, the union of features the wor
 [dependencies]
 anstream = "1"
 const-oid = { version = "0.10", features = ["db"] }
-digest = { version = "0.11", features = ["rand_core"] }
+digest = { version = "0.11", features = ["mac", "rand_core"] }
 event-listener = "5"
 event-listener-strategy = "0.5"
 fastrand = "2"

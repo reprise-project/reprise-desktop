@@ -55,6 +55,8 @@ pub enum MenuItem {
         /// Runs only from Enter or a click; its access key selects it (a row that cannot be
         /// undone).
         enter_only: bool,
+        /// Takes no access key, not even its first letter.
+        keyless: bool,
     },
     Separator,
     /// A section's title over its rows, with a rule to the menu's edge; never lit or picked.
@@ -80,6 +82,7 @@ impl MenuItem {
             detail_unseen: false,
             glyph: None,
             enter_only: false,
+            keyless: false,
         }
     }
 
@@ -159,6 +162,12 @@ impl MenuItem {
         }
         self
     }
+    pub fn keyless(mut self, on: bool) -> MenuItem {
+        if let MenuItem::Entry { keyless, .. } = &mut self {
+            *keyless = on;
+        }
+        self
+    }
     pub fn bold(mut self, on: bool) -> MenuItem {
         if let MenuItem::Entry { bold, .. } = &mut self {
             *bold = on;
@@ -190,6 +199,7 @@ impl MenuItem {
             label,
             enabled: true,
             mnemonic,
+            keyless: false,
             ..
         } = self
         else {

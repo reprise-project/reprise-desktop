@@ -151,6 +151,22 @@ fn access_key_is_the_mnemonic_or_first_letter() {
 }
 
 #[test]
+fn a_keyless_row_takes_no_first_letter_and_others_keep_theirs() {
+    let (label, mnemonic) = split_mnemonic("&Open");
+    let open = MenuItem::entry(label).mnemonic(mnemonic);
+    let items = vec![MenuItem::entry("Office"), open.clone()];
+    let rows = |items: &[MenuItem], key| rows_for_key(items, key).collect::<Vec<_>>();
+    assert_eq!(
+        rows(&items, 'o'),
+        vec![0, 1],
+        "an unmarked row keeps its first letter next to a marked one"
+    );
+    let items = vec![MenuItem::entry("Office").keyless(true), open];
+    assert_eq!(items[0].access_key(), None);
+    assert_eq!(rows(&items, 'o'), vec![1]);
+}
+
+#[test]
 fn step_selection_wraps_and_skips_separators() {
     let mut items = items(); // Terminal, ---, Shut Down...
     assert_eq!(step_selection(&items, None, 1, KeyStops::Enabled), Some(0));
@@ -1090,7 +1106,7 @@ fn entry_constructor_defaults() {
     let e = MenuItem::entry("x");
     assert!(matches!(
         e,
-        MenuItem::Entry { ref label, icon: None, enabled: true, checked: false, toggle: false, radio: false, submenu: false, mnemonic: None, shortcut: None, bold: false, glyph: None, enter_only: false, detail: None, detail_unseen: false } if label == "x"
+        MenuItem::Entry { ref label, icon: None, enabled: true, checked: false, toggle: false, radio: false, submenu: false, mnemonic: None, shortcut: None, bold: false, glyph: None, enter_only: false, detail: None, detail_unseen: false, keyless: false } if label == "x"
     ));
 }
 
