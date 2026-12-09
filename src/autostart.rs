@@ -408,6 +408,8 @@ const LIST_LIMIT: Duration = Duration::from_secs(5);
 /// `cmd`'s stdout, or Err once it has run `limit` without ending; then it is killed.
 fn output_within(cmd: &mut std::process::Command, limit: Duration) -> Result<Vec<u8>, String> {
     use std::io::Read;
+    #[cfg(test)]
+    crate::spawn::refuse_user_manager(cmd);
     let mut child = (cmd.stdin(std::process::Stdio::null()))
         .stdout(std::process::Stdio::piped())
         .spawn()

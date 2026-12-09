@@ -1427,12 +1427,18 @@ mod tests {
             display: ":1".into(),
             authority: "/run/user/1000/reprise/xauth-1".into(),
         });
-        crate::spawn::record();
+        crate::spawn::user_manager_calls();
         give_up(&mut h.state, "test");
         assert_eq!(h.state.env.x11, None);
         assert_eq!(
-            crate::spawn::recorded(),
-            ["systemctl"],
+            crate::spawn::user_manager_calls(),
+            [[
+                "systemctl",
+                "--user",
+                "unset-environment",
+                "DISPLAY",
+                "XAUTHORITY"
+            ]],
             "one unset-environment, no publish"
         );
     }

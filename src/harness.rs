@@ -329,6 +329,20 @@ pub struct Harness {
     _clock: clock::Held,
 }
 
+/// Fails the test when a user manager command was refused on any thread, a worker's panic
+/// included ([`crate::spawn::refused_user_manager`]).
+impl Drop for Harness {
+    fn drop(&mut self) {
+        let refused = crate::spawn::refused_user_manager();
+        if !std::thread::panicking() {
+            assert!(
+                refused.is_empty(),
+                "a test ran user manager commands: {refused:?}"
+            );
+        }
+    }
+}
+
 impl Harness {
     pub fn new() -> Harness {
         Harness::with_config(Config::default())

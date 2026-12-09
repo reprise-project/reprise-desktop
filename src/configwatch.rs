@@ -1426,4 +1426,22 @@ mod tests {
         new.terminal = "xterm".into();
         assert_eq!(diff(&old, &new), Changes::default());
     }
+
+    #[test]
+    fn a_harness_look_change_holds_its_publish_in_place_of_running_it() {
+        let mut h = crate::harness::Harness::new();
+        crate::spawn::user_manager_calls();
+        let mut cfg = h.state.config.clone();
+        cfg.theme.colors.background = crate::theme::Color::rgb(0, 64, 64);
+        reload(&mut h.state, cfg);
+        let held = crate::spawn::user_manager_calls();
+        let export = held
+            .iter()
+            .find(|a| a[0] == "dbus-update-activation-environment")
+            .unwrap_or_else(|| panic!("the look is published: {held:?}"));
+        assert!(
+            export.contains(&"WAYLAND_DISPLAY=wayland-test".to_string()),
+            "{export:?}"
+        );
+    }
 }
