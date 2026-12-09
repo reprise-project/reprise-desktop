@@ -2,15 +2,16 @@
 //! a time ([`crate::undo::Undoable::Merged`]).
 //!
 //! Nothing moves until every check holds: the entry under the folder is the one that landed there,
-//! reached from the folder's parent through no link; the file it replaced is still listed in the
-//! bin as it went there; the bin opens as a trash. The entry then goes into the bin folder (made
-//! again under its record with the modes the merge saw, or numbered beside an unrelated item), and
-//! the replaced file into its place, both by `renameat2(RENAME_NOREPLACE)` between open folders. A
-//! replaced file that cannot follow takes the entry back out again, so a step ends as it was before
-//! the Restore or as after it. A check that fails for good leaves the step where it is and says why
-//! ([`Stays`]); any other failure is an error, and the step stays on the history to try again, as
-//! it does while the drive of a drive's trash is not mounted. A bin folder made read-only since
-//! takes the entry with owner write for the moment it moves.
+//! reached through no link from the folder's parent (from the drive's top for a drive's trash); the
+//! file it replaced is still listed in the bin as it went there; the bin opens as a trash. The
+//! entry then goes into the bin folder (made again under its record with the modes the merge saw,
+//! or numbered beside an unrelated item), and the replaced file into its place, both by
+//! `renameat2(RENAME_NOREPLACE)` between open folders. A replaced file that cannot follow takes the
+//! entry back out again, so a step ends as it was before the Restore or as after it. A check that
+//! fails for good leaves the step where it is and says why ([`Stays`]); any other failure is an
+//! error, and the step stays on the history to try again, as it does while the drive of a drive's
+//! trash is not mounted. A bin folder made read-only since takes the entry with owner write for the
+//! moment it moves.
 
 use reprisekit::tr;
 use std::ffi::{CStr, CString, OsStr, OsString};
@@ -22,7 +23,7 @@ use std::sync::Arc;
 
 use super::{Trashed, bin_root, deletion_date, info_name, item_name, original_path, topdir_of};
 use crate::bincap;
-use crate::bindir::{BinDir, with_owner_write};
+use crate::bindir::{BinDir, open_beneath, with_owner_write};
 use crate::ops::at::{c_name, c_path, cwd, open_dir, rename_free, stat_at};
 use crate::undo::{Changed, MergeStep, MergedFrom, Since, Undoable};
 
@@ -154,7 +155,7 @@ pub(crate) fn unmerge(
         return stays(Stays::HeldGone, false);
     }
     let held_stays = held.is_some();
-    let folder = match open_folder(&from.bin.original, &parts)? {
+    let folder = match open_folder(&from.bin.original, topdir_of(root), &parts)? {
         Ok(fd) => fd,
         Err(why) => return stays(why, held_stays),
     };
@@ -328,20 +329,32 @@ fn still_binned(h: &Trashed) -> io::Result<bool> {
     }
 }
 
-/// The folder `parts` under the folder `dir`, from `dir`'s parent (reached as any path is) through
-/// no link; why not, when it is gone or a link or a file now.
-fn open_folder(dir: &Path, parts: &[CString]) -> io::Result<Result<OwnedFd, Stays>> {
+/// The folder `parts` under the folder `dir`, through no link from `dir`'s parent, which is reached
+/// as any path is, or from the drive's `top` through no link on a drive's trash; why not, when it
+/// is gone or a link or a file now.
+fn open_folder(
+    dir: &Path,
+    top: Option<&Path>,
+    parts: &[CString],
+) -> io::Result<Result<OwnedFd, Stays>> {
     let (Some(parent), Some(name)) = (dir.parent(), dir.file_name()) else {
         return Err(io::ErrorKind::InvalidInput.into());
     };
-    let mut at = match open_dir(cwd(), &c_path(parent)?, true) {
+    let opened = match top {
+        Some(top) => open_beneath(top, parent),
+        None => open_dir(cwd(), &c_path(parent)?, true),
+    };
+    let mut at = match opened {
         Ok(fd) => fd,
         Err(e) => {
-            return match e.raw_os_error() {
-                Some(libc::ENOENT) => Ok(Err(Stays::FolderGone)),
-                Some(libc::ELOOP | libc::ENOTDIR) => {
+            return match (e.raw_os_error(), e.kind()) {
+                (Some(libc::ENOENT), _) => Ok(Err(Stays::FolderGone)),
+                // `open_beneath` refuses a link or a file on the way as InvalidData.
+                (Some(libc::ELOOP | libc::ENOTDIR), _) | (None, io::ErrorKind::InvalidData) => {
                     Ok(Err(Stays::NotAFolder(bincap::label(parent))))
                 }
+                // A drive mounted over a folder on the way hides the folder for good.
+                (None, io::ErrorKind::CrossesDevices) => Ok(Err(Stays::FolderGone)),
                 _ => Err(e),
             };
         }

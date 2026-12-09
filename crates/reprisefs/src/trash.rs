@@ -3526,6 +3526,67 @@ mod tests {
         assert_eq!(read(&root.join("files/r.txt")), "new r");
     }
 
+    /// A folder above the merged one swapped for a link to a folder on the same drive that holds
+    /// the same names: the Undo moves nothing through it.
+    #[test]
+    fn undoing_a_drive_restore_merge_follows_no_link_above_its_folder() {
+        let (_t, bins, drive) = drives();
+        let work = drive.join("Work");
+        let old = [("a.txt", "a"), ("r.txt", "old r")];
+        let (_, put, back) = restore_merge(&bins, &work, &old, &[("r.txt", "new r")], &["r.txt"]);
+        let other = drive.join("Other");
+        fs::rename(&work, &other).unwrap();
+        std::os::unix::fs::symlink(&other, &work).unwrap();
+
+        let (error, reversed) = undo_merge(back, &bins);
+
+        assert!(error.is_none(), "{error:?}");
+        assert_eq!(
+            kept(&reversed),
+            "D/r.txt stays where it is, so the file it replaced stays in the Recycle Bin: 'Work' is \
+             no longer a folder\nD/a.txt stays where it is: 'Work' is no longer a folder"
+        );
+        assert_eq!(names(&other.join("D")), ["a.txt", "r.txt"]);
+        assert_eq!(read(&other.join("D/r.txt")), "old r");
+        assert!(!put.files.exists());
+    }
+
+    /// A drive mounted over a folder above the merged one hides it for good.
+    #[test]
+    fn undoing_a_drive_restore_merge_under_a_folder_mounted_over_since_leaves_it_for_good() {
+        const INSIDE: &str = "REPRISE_UNMERGE_MOUNT_TEST";
+        if std::env::var_os(INSIDE).is_none() {
+            crate::testfs::in_own_namespace(
+                "trash::tests::undoing_a_drive_restore_merge_under_a_folder_mounted_over_since_leaves_it_for_good",
+                INSIDE,
+            );
+            return;
+        }
+        let (_t, bins, drive) = drives();
+        let work = drive.join("Work");
+        let (_, _, back) = restore_merge(&bins, &work, &[("a.txt", "a")], &[], &[]);
+        let at = std::ffi::CString::new(work.as_os_str().as_bytes()).unwrap();
+        // SAFETY: NUL-terminated strings that outlive the call; the mount is this namespace's own.
+        let mounted = unsafe {
+            libc::mount(
+                c"tmpfs".as_ptr(),
+                at.as_ptr(),
+                c"tmpfs".as_ptr(),
+                0,
+                std::ptr::null(),
+            )
+        };
+        assert_eq!(mounted, 0, "{}", io::Error::last_os_error());
+
+        let (error, reversed) = undo_merge(back, &bins);
+
+        assert!(error.is_none(), "{error:?}");
+        assert_eq!(
+            kept(&reversed),
+            "D/a.txt stays where it is: its folder was moved or deleted since"
+        );
+    }
+
     #[test]
     fn undoing_a_restore_merge_whose_folder_s_parent_moved_leaves_it_for_good() {
         let (t, root) = root();
