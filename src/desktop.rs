@@ -873,6 +873,38 @@ mod tests {
         }
     }
 
+    /// Holds a test's follow of a dead link, as a lookup on a stopped mount does, until its
+    /// [`Opens`] drops or a minute passes, so no follow thread outlives its test for long.
+    struct Gate {
+        open: std::sync::Mutex<bool>,
+        opened: std::sync::Condvar,
+    }
+
+    impl Gate {
+        const fn new() -> Gate {
+            Gate {
+                open: std::sync::Mutex::new(false),
+                opened: std::sync::Condvar::new(),
+            }
+        }
+
+        fn hold(&self) {
+            let open = self.open.lock().unwrap_or_else(|e| e.into_inner());
+            drop(
+                self.opened
+                    .wait_timeout_while(open, std::time::Duration::from_secs(60), |o| !*o),
+            );
+        }
+    }
+
+    struct Opens(&'static Gate);
+    impl Drop for Opens {
+        fn drop(&mut self) {
+            *self.0.open.lock().unwrap_or_else(|e| e.into_inner()) = true;
+            self.0.opened.notify_all();
+        }
+    }
+
     #[test]
     fn place_command_for_a_folder_that_is_not_utf8_is_none() {
         use std::os::unix::ffi::OsStrExt;
@@ -1353,30 +1385,25 @@ mod tests {
 
     #[test]
     fn scan_lists_a_link_whose_target_never_answers_as_a_plain_file() {
-        use std::os::unix::ffi::OsStrExt;
-        use std::os::unix::fs::FileTypeExt;
-        // Opening a FIFO blocks until a writer comes, as a lookup on a stopped mount does.
+        static DEAD: Gate = Gate::new();
         fn follow(p: &Path) -> Followed {
-            if std::fs::metadata(p).is_ok_and(|m| m.file_type().is_fifo()) {
-                let _ = std::fs::File::open(p);
+            if p.ends_with("b dead.desktop") {
+                DEAD.hold();
             }
             Followed::of(p)
         }
+        let _opens = Opens(&DEAD);
         let dir = fixture("dead_link");
         let _cleanup = Cleanup(dir.clone());
-        let fifo = dir.join("pipe");
-        let c = std::ffi::CString::new(fifo.as_os_str().as_bytes()).unwrap();
-        // SAFETY: `c` is a NUL-terminated path.
-        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
         std::fs::create_dir(dir.join("Reports")).unwrap();
         std::os::unix::fs::symlink(dir.join("Reports"), dir.join("a live")).unwrap();
-        std::os::unix::fs::symlink(&fifo, dir.join("b dead.desktop")).unwrap();
+        std::os::unix::fs::symlink(dir.join("Reports"), dir.join("b dead.desktop")).unwrap();
         let list = scan_with(
             &dir,
             &apps::MimeDb::empty(),
             (names::Extensions::Show, false),
             follow,
-            std::time::Duration::from_millis(200),
+            reprisefs::listing::LINK_WAIT,
         );
         let by = |n: &str| list.iter().find(|e| e.name == n).unwrap();
         assert!(
@@ -1387,28 +1414,22 @@ mod tests {
         assert!(dead.shortcut && !dead.is_dir && !dead.allow_launching);
         assert_eq!(dead.target, Target::Open(dir.join("b dead.desktop")));
         assert!(by("Reports").is_dir);
-        // Lets the blocked follow return.
-        drop(std::fs::File::options().write(true).open(&fifo));
     }
 
     #[test]
     fn scan_follows_a_live_link_sorted_after_a_dead_one() {
-        use std::os::unix::ffi::OsStrExt;
-        use std::os::unix::fs::{FileTypeExt, OpenOptionsExt};
+        static DEAD: Gate = Gate::new();
         fn follow(p: &Path) -> Followed {
-            if std::fs::metadata(p).is_ok_and(|m| m.file_type().is_fifo()) {
-                let _ = std::fs::File::open(p);
+            if p.ends_with("a dead") {
+                DEAD.hold();
             }
             Followed::of(p)
         }
+        let _opens = Opens(&DEAD);
         let dir = fixture("dead_link_first");
         let _cleanup = Cleanup(dir.clone());
-        let fifo = dir.join("pipe");
-        let c = std::ffi::CString::new(fifo.as_os_str().as_bytes()).unwrap();
-        // SAFETY: `c` is a NUL-terminated path.
-        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
         std::fs::create_dir(dir.join("Reports")).unwrap();
-        std::os::unix::fs::symlink(&fifo, dir.join("a dead")).unwrap();
+        std::os::unix::fs::symlink(dir.join("Reports"), dir.join("a dead")).unwrap();
         std::os::unix::fs::symlink(dir.join("Reports"), dir.join("b live")).unwrap();
         for _ in 0..3 {
             let list = scan_with(
@@ -1416,18 +1437,12 @@ mod tests {
                 &apps::MimeDb::empty(),
                 (names::Extensions::Show, false),
                 follow,
-                std::time::Duration::from_millis(100),
+                reprisefs::listing::LINK_WAIT,
             );
             let by = |n: &str| list.iter().find(|e| e.name == n).unwrap();
             assert!(!by("a dead").is_dir);
             assert!(by("b live").is_dir, "b live opens as a folder");
         }
-        drop(
-            std::fs::File::options()
-                .write(true)
-                .custom_flags(libc::O_NONBLOCK)
-                .open(&fifo),
-        );
     }
 
     #[test]
