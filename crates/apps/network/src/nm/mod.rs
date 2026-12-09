@@ -933,6 +933,9 @@ pub enum VpnEdit {
         name: String,
         kind: String,
         data: Vec<(String, String)>,
+        /// The `vpn.secrets` names NetworkManager gave out; read for OpenVPN only, `None` when
+        /// unread.
+        held: Option<Vec<String>>,
     },
 }
 
@@ -1216,6 +1219,7 @@ pub fn plugin_vpn(conn_path: &str, s: &HashMap<String, Props>) -> VpnEdit {
             .unwrap_or_default()
             .to_string(),
         data,
+        held: None,
     }
 }
 
@@ -2393,6 +2397,7 @@ mod tests {
                     ("dev".into(), "tun".into()),
                     ("remote".into(), "vpn.example.org".into()),
                 ],
+                held: None,
             }
         );
         let s = plugin_update(

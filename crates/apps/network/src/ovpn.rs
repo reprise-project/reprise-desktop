@@ -89,6 +89,9 @@ pub struct Config {
     pub remote_ip: String,
     /// Every other `vpn.data` key, kept as loaded.
     pub rest: Vec<(String, String)>,
+    /// The `vpn.secrets` names NetworkManager gave out for the saved profile; `None` when it
+    /// gave none out (the caller may not read them) or the profile is new.
+    pub held: Option<Vec<String>>,
 }
 
 const FORM_KEYS: [&str; 10] = [
@@ -191,24 +194,36 @@ pub fn secrets(cfg: &Config) -> Vec<(String, Psk)> {
 }
 
 impl Config {
+    fn flags(&self, flags_key: &str) -> Option<u32> {
+        (self.rest.iter())
+            .find(|(k, _)| k == flags_key)
+            .and_then(|(_, v)| v.trim().parse::<u32>().ok())
+    }
+
     /// Whether the profile leaves the secret whose flags are `flags_key` to a secret agent
     /// ([`crate::nm::AGENT_FLAGS`]).
     pub fn asked(&self, flags_key: &str) -> bool {
-        self.rest
-            .iter()
-            .find(|(k, _)| k == flags_key)
-            .and_then(|(_, v)| v.trim().parse::<u32>().ok())
+        self.flags(flags_key)
             .is_some_and(|f| crate::nm::agent_flags(f) != 0)
     }
 
     /// Whether the sheet can't take the secret whose flags are `flags_key`: an agent asks for it
     /// at each connect. One the agent keeps (AGENT_OWNED) can be typed anew.
     pub fn greyed(&self, flags_key: &str) -> bool {
-        let kept = (self.rest.iter())
-            .find(|(k, _)| k == flags_key)
-            .and_then(|(_, v)| v.trim().parse::<u32>().ok())
-            == Some(crate::rules::AGENT_OWNED);
-        self.asked(flags_key) && !kept
+        self.asked(flags_key) && self.flags(flags_key) != Some(crate::rules::AGENT_OWNED)
+    }
+
+    /// Whether a secret is saved for `flags_key`: the profile's agent keeps it (AGENT_OWNED),
+    /// or NetworkManager gave one out. Unread, one counts as saved when its flags are set to 0, as
+    /// the sheet writes them when it stores a typed secret.
+    pub fn saved(&self, flags_key: &str) -> bool {
+        let secret = flags_key.strip_suffix("-flags").unwrap_or(flags_key);
+        let flags = self.flags(flags_key);
+        flags == Some(crate::rules::AGENT_OWNED)
+            || match &self.held {
+                Some(held) => held.iter().any(|h| h == secret),
+                None => flags == Some(0),
+            }
     }
 }
 
@@ -364,5 +379,23 @@ mod tests {
         assert_eq!(check(&cfg).map(|p| p.0), Some("static"));
         cfg.static_key = "/k".into();
         assert_eq!(check(&cfg), None);
+    }
+
+    #[test]
+    fn a_secret_is_saved_when_networkmanager_gave_it_out_or_the_agent_keeps_it() {
+        let mut cfg = from_data("", &pairs(&[("cert-pass-flags", "1")]));
+        assert!(!cfg.saved("password-flags"));
+        assert!(cfg.saved("cert-pass-flags"), "the agent keeps it");
+        cfg.held = Some(vec!["password".into()]);
+        assert!(cfg.saved("password-flags"));
+        cfg.held = Some(vec![]);
+        assert!(!cfg.saved("password-flags"));
+    }
+
+    #[test]
+    fn an_unread_secret_is_saved_when_its_flags_say_networkmanager_stores_it() {
+        let cfg = from_data("", &pairs(&[("password-flags", "0")]));
+        assert!(cfg.saved("password-flags"));
+        assert!(!cfg.saved("cert-pass-flags"), "no flags: none was stored");
     }
 }

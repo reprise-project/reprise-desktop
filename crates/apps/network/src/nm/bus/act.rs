@@ -559,7 +559,7 @@ pub(super) async fn update_at(
 }
 
 /// A saved VPN for its Properties sheet; WireGuard keys come from `GetSecrets`, which may prompt;
-/// refused, the key fields are empty.
+/// refused, the key fields are empty. OpenVPN's secrets are read without a prompt.
 async fn load_vpn(conn: &Connection, conn_path: &str) -> Result<VpnEdit, Failure> {
     let settings = settings_of(conn, conn_path).await?;
     let kind = settings
@@ -567,7 +567,13 @@ async fn load_vpn(conn: &Connection, conn_path: &str) -> Result<VpnEdit, Failure
         .map(|c| text(c, "type"))
         .unwrap_or_default();
     if kind != "wireguard" {
-        return Ok(plugin_vpn(conn_path, &settings));
+        let mut edit = plugin_vpn(conn_path, &settings);
+        if let VpnEdit::Plugin { kind, held, .. } = &mut edit
+            && kind == "openvpn"
+        {
+            *held = held_secrets(conn, conn_path).await;
+        }
+        return Ok(edit);
     }
     let secrets = async {
         let p = proxy(conn, conn_path, CONNECTION_IFACE).await?;
@@ -585,6 +591,33 @@ async fn load_vpn(conn: &Connection, conn_path: &str) -> Result<VpnEdit, Failure
     })
 }
 
+/// The names of a plugin VPN's saved `vpn.secrets`, asked without an admin prompt: `None` when
+/// NetworkManager gives them out to no one but an admin.
+async fn held_secrets(conn: &Connection, conn_path: &str) -> Option<Vec<String>> {
+    let all = async {
+        let p = proxy(conn, conn_path, CONNECTION_IFACE).await?;
+        p.call::<_, _, HashMap<String, Props>>("GetSecrets", &("vpn",))
+            .await
+            .map_err(clean)
+    }
+    .await
+    .inspect_err(|e| log::info!("the secrets of {conn_path} are not readable: {e}"))
+    .ok()?;
+    let mut names: Vec<String> = (vpn_secrets_of(&all).into_iter())
+        .filter(|(_, v)| !v.is_empty())
+        .map(|(k, _)| k)
+        .collect();
+    names.sort();
+    Some(names)
+}
+
+fn vpn_secrets_of(all: &HashMap<String, Props>) -> HashMap<String, String> {
+    all.get("vpn")
+        .and_then(|v| v.get("secrets"))
+        .and_then(|s| HashMap::<String, String>::try_from(s.clone()).ok())
+        .unwrap_or_default()
+}
+
 /// A plugin VPN's saved `vpn.secrets`, which may prompt. A changed secret goes back to `Update`
 /// with these, so the ones the sheet left alone are sent as they were.
 async fn vpn_secrets(
@@ -595,11 +628,7 @@ async fn vpn_secrets(
     let all = call_auth::<_, HashMap<String, Props>>(&p, "GetSecrets", &("vpn",))
         .await?
         .unwrap_or_default();
-    Ok(all
-        .get("vpn")
-        .and_then(|v| v.get("secrets"))
-        .and_then(|s| HashMap::<String, String>::try_from(s.clone()).ok())
-        .unwrap_or_default())
+    Ok(vpn_secrets_of(&all))
 }
 
 /// Where a hotspot's passphrase `psk` is kept.
