@@ -1308,7 +1308,7 @@ impl NotifySays<'_> {
     /// The alert's name, announced when it appears or changes: "App: title. body", then "Answer
     /// with" `answer_key`.
     pub fn spoken(&self) -> String {
-        let text: Vec<&str> = [self.title, self.body]
+        let text: Vec<&str> = [self.shown_title(), self.body]
             .into_iter()
             .map(str::trim)
             .filter(|t| !t.is_empty())
@@ -1327,6 +1327,12 @@ impl NotifySays<'_> {
             ),
             None => said,
         }
+    }
+
+    /// The title, or nothing when it only repeats the app's name.
+    fn shown_title(&self) -> &str {
+        let title = self.title.trim();
+        if title == self.app.trim() { "" } else { title }
     }
 }
 
@@ -1373,11 +1379,10 @@ pub fn access_parts(
         Live::Polite
     });
     let id = tree.push(parent, ("alert", key), alert);
-    tree.push(
-        id,
-        "title",
-        access::label(p.title, &plain(says.title), true),
-    );
+    if !says.shown_title().is_empty() {
+        let title = access::label(p.title, &plain(says.title), true);
+        tree.push(id, "title", title);
+    }
     if !says.body.is_empty() {
         let mut body = access::label(p.body, &plain(says.body), true);
         if says.opens {
