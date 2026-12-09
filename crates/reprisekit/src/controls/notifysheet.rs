@@ -43,6 +43,7 @@ pub fn has_sheets(theme: &Theme) -> bool {
 
 /// What a sheet shows. `when` is the app line's time ("now"); `has_picture` and
 /// `has_app_icon` say which of [`SheetIcons`] the host will pass.
+#[derive(Clone, Copy)]
 pub struct SheetContent<'a> {
     pub app: &'a str,
     pub when: &'a str,

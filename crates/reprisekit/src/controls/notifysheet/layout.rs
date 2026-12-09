@@ -150,6 +150,12 @@ pub fn sheet_layout(
     expanded: bool,
 ) -> Option<SheetLayout> {
     let look = notify_look(theme)?;
+    // A title that repeats the app line's name says nothing the line does not.
+    let title = match c.title.trim() {
+        t if t.is_empty() || t == c.app.trim() => "",
+        _ => c.title,
+    };
+    let c = &SheetContent { title, ..*c };
     let frame = match shape {
         SheetShape::Lozenge => &LOZENGE,
         SheetShape::Halo => &HALO,
@@ -284,7 +290,11 @@ fn column_layout(
     let app_shown = text
         .ellipsize(&app_line(c), head_w * s, false, app_px)
         .into_owned();
-    let title = title_lines(text, c.title, title_w * s, true, title_px);
+    let title = if c.title.is_empty() {
+        Vec::new()
+    } else {
+        title_lines(text, c.title, title_w * s, true, title_px)
+    };
     let title_h = title.len() as i32 * g.title_h;
     let (title_y, body_y) = (text_y, text_y + title_h);
     let lines = wrap_capped(text, c.body, text_w * s, body_px, false, NOTIFY_BODY_LINES);
