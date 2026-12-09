@@ -627,11 +627,7 @@ pub fn bars_redrawn(state: &mut State) {
         .filter(|x| !gone.contains(x))
         .copied()
         .collect();
-    let (bar, was, hot) = (
-        p.bar,
-        p.button,
-        p.hot.map(|h| (h, p.windows.get(h).copied())),
-    );
+    let (bar, hot) = (p.bar, p.hot.map(|h| (h, p.windows.get(h).copied())));
     let button = (state.bar(bar))
         .and_then(|b| (b.slots.iter()).position(|s| rest.iter().all(|x| s.windows.contains(x))));
     let Some(button) = button.filter(|_| !rest.is_empty()) else {
@@ -640,13 +636,6 @@ pub fn bars_redrawn(state: &mut State) {
     };
     state.task_preview.shown.as_mut().expect("shown").button = button;
     reshow(state);
-    if state.task_preview.keyed
-        && let Some(k) = (state.bar_shared.keys.as_mut())
-            .filter(|k| k.bar == bar && k.at == TaskbarHit::Task(was))
-    {
-        k.at = TaskbarHit::Task(button);
-        state.redraw_taskbar(bar);
-    }
     let Some(p) = state.task_preview.shown.as_ref() else {
         return;
     };
