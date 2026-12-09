@@ -241,6 +241,50 @@ async fn a_layout_with_more_monitors_than_offered_is_ignored() {
 }
 
 #[tokio::test]
+async fn a_redraw_request_paints_every_screen_of_a_started_display_again() {
+    let area = InclusiveRectangle {
+        left: 0,
+        top: 0,
+        right: 99,
+        bottom: 99,
+    };
+    let mut display = display(ClientLayout::default());
+    display.request_redraw(area.clone());
+    let joint = Joint::alone();
+    let redraws = joint.redraws.subscribe();
+    *display.published_to.lock().unwrap() = Some(joint);
+    display.request_redraw(area);
+    assert!(redraws.has_changed().unwrap(), "the screens paint again");
+}
+
+#[test]
+fn redraw_requests_inside_the_gap_repaint_once_when_it_ends() {
+    let t0 = Instant::now();
+    let mut redraws = Redraws::default();
+    assert!(redraws.ask(t0), "the first request repaints at once");
+    assert_eq!(redraws.due_at(), None);
+    let soon = t0 + REDRAW_GAP / 3;
+    assert!(!redraws.ask(soon), "a request inside the gap waits");
+    assert!(!redraws.ask(soon + REDRAW_GAP / 3), "and so does the next");
+    assert_eq!(
+        redraws.due_at(),
+        Some(t0 + REDRAW_GAP),
+        "one repaint when the gap ends"
+    );
+    redraws.fire(t0 + REDRAW_GAP);
+    assert_eq!(redraws.due_at(), None, "both answered by it");
+    assert!(
+        !redraws.ask(t0 + REDRAW_GAP * 3 / 2),
+        "a new gap starts at that repaint"
+    );
+    assert!(
+        redraws.ask(t0 + REDRAW_GAP * 5),
+        "a request after the gap repaints at once"
+    );
+    assert_eq!(redraws.due_at(), None, "and answers the one held");
+}
+
+#[tokio::test]
 async fn request_layout_returns_without_waiting() {
     let client = crate::client::scaled(crate::client::two_monitors(), vec![], Some(150));
     let console = console::tests::configured(LaptopScreen::Lock, false).0;

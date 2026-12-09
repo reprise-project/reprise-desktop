@@ -20,6 +20,7 @@ use crate::listen::{Ending, Shown};
 use crate::portal::{self, Grant};
 use crate::stream::{self, CursorImage, DRM_FORMAT_MOD_LINEAR, Frame, Offer, SizeChange};
 use ironrdp_displaycontrol::pdu::DisplayControlMonitorLayout;
+use ironrdp_pdu::geometry::InclusiveRectangle;
 use ironrdp_pdu::pointer::PointerPositionAttribute;
 use ironrdp_pdu::rdp::server_error_info::ProtocolIndependentCode;
 use ironrdp_server::{
@@ -426,6 +427,14 @@ impl RdpServerDisplay for Display {
         }
     }
 
+    /// A Refresh Rect the server can't answer from its own copy: every screen is sent whole again,
+    /// spaced by [`Redraws`].
+    fn request_redraw(&mut self, _: InclusiveRectangle) {
+        if let Some(joint) = self.published_to.lock().unwrap().as_ref() {
+            joint.redraw();
+        }
+    }
+
     async fn updates(
         &mut self,
         _: DisplayContext,
@@ -566,12 +575,52 @@ struct HeldWarp {
     at: (u16, u16),
 }
 
+/// The least time between two repaints a client's redraw requests bring to one screen.
+const REDRAW_GAP: Duration = Duration::from_millis(300);
+
+/// Spaces the repaints a client's redraw requests bring: one at once, then at most one per
+/// [`REDRAW_GAP`], with requests inside a gap answered together when it ends.
+#[derive(Default)]
+struct Redraws {
+    last: Option<Instant>,
+    due: bool,
+}
+
+impl Redraws {
+    /// A request at `now`; true when the screen repaints at once.
+    fn ask(&mut self, now: Instant) -> bool {
+        match self.last {
+            Some(last) if now < last + REDRAW_GAP => {
+                self.due = true;
+                false
+            }
+            _ => {
+                self.fire(now);
+                true
+            }
+        }
+    }
+
+    /// When the requests held in a gap repaint.
+    fn due_at(&self) -> Option<Instant> {
+        self.last.filter(|_| self.due).map(|last| last + REDRAW_GAP)
+    }
+
+    /// The held requests repaint at `now`.
+    fn fire(&mut self, now: Instant) {
+        self.due = false;
+        self.last = Some(now);
+    }
+}
+
 /// One shared screen's picture on its way to the client.
 struct Live {
     /// This screen's index in `joint`'s desk.
     screen: usize,
     joint: Joint,
     relaid: watch::Receiver<u64>,
+    redraws: watch::Receiver<u64>,
+    redrawn: Redraws,
     /// The stream ended; the other screens go on.
     ended: bool,
     frames: UnboundedReceiver<Frame>,
@@ -644,6 +693,8 @@ impl Live {
         let mut live = Live {
             screen: 0,
             relaid: joint.relaid.subscribe(),
+            redraws: joint.redraws.subscribe(),
+            redrawn: Redraws::default(),
             joint,
             ended: false,
             frames,
@@ -685,6 +736,7 @@ impl Live {
         self.screen = screen;
         self.joint = joint.clone();
         self.relaid = joint.relaid.subscribe();
+        self.redraws = joint.redraws.subscribe();
         self
     }
 
@@ -722,6 +774,7 @@ impl Live {
             let wait = self.pending.is_some() && !self.busy;
             let at = tokio::time::Instant::from_std(self.next_at);
             let held = self.held.map(|h| tokio::time::Instant::from_std(h.until));
+            let redraw = self.redrawn.due_at().map(tokio::time::Instant::from_std);
             let opening = self
                 .held_resize
                 .and(self.h264.as_ref())
@@ -735,6 +788,16 @@ impl Live {
                 biased;
                 Ok(()) = self.config.changed() => self.follow_config(),
                 Ok(()) = self.relaid.changed() => self.follow_desk(),
+                Ok(()) = self.redraws.changed() => {
+                    self.redraws.borrow_and_update();
+                    if self.redrawn.ask(Instant::now()) {
+                        self.repaint();
+                    }
+                }
+                () = tokio::time::sleep_until(redraw.unwrap_or(at)), if redraw.is_some() => {
+                    self.redrawn.fire(Instant::now());
+                    self.repaint();
+                }
                 size = self.sizes.recv() => match size {
                     Some(s) => {
                         self.resize(s.size);
@@ -812,7 +875,8 @@ impl Live {
         }
     }
 
-    /// Send the last frame again, whole: another screen moved this one's surface.
+    /// Send the last frame again, whole: another screen moved this one's surface, or the client
+    /// asked for its picture again.
     fn repaint(&mut self) {
         self.relaid.borrow_and_update();
         self.keyframe = true;

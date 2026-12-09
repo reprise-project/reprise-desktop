@@ -179,6 +179,8 @@ pub(super) struct Joint {
     pub(super) desk: SharedDesk,
     /// Counts layout changes, so the other screens paint their surfaces again.
     pub(super) relaid: Arc<watch::Sender<u64>>,
+    /// Counts the client's redraw requests, which each screen answers at its own pace.
+    pub(super) redraws: Arc<watch::Sender<u64>>,
     pub(super) seat: Arc<Mutex<Seat>>,
 }
 
@@ -187,8 +189,14 @@ impl Joint {
         Joint {
             desk: Arc::new(Mutex::new(desk)),
             relaid: Arc::new(watch::Sender::new(0)),
+            redraws: Arc::new(watch::Sender::new(0)),
             seat: Arc::default(),
         }
+    }
+
+    /// The client asked for its picture again: every screen sends its last frame again, whole.
+    pub(super) fn redraw(&self) {
+        self.redraws.send_modify(|n| *n += 1);
     }
 
     /// The client's monitors are `client` now; the screens lay out again when that moved them.
