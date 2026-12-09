@@ -1,6 +1,6 @@
 use super::gamma::{GammaStep, Lut, gamma_step, lut_from_blob};
 use super::links::{LINK_TRIES, LinkStep, link_mode, link_step};
-use super::outputs::{Scan, ScanAction, asks_scan, scan_action};
+use super::outputs::{Scan, ScanAction, asks_scan, replaced_monitor, replug, scan_action};
 use super::render::{
     Due, INACTIVE_CALLBACK, callback_interval, due_now, glass_hold, waits_for_frame,
 };
@@ -9,6 +9,7 @@ use super::steps::{MODE_TRIES, PendingMode, Step, next_step};
 use super::{Ask, CrtcNow, StartPlan, pick_gpu, start_plan};
 use crate::config::OutputMode;
 use crate::output::ModeInfo;
+use smithay::output::{PhysicalProperties, Subpixel};
 use smithay::utils::{Point, Rectangle};
 use std::time::Duration;
 
@@ -664,6 +665,62 @@ fn a_connector_without_modes_is_parked_out_of_the_layout() {
     assert_eq!(
         scan_action(false, false, Scan::Connected, true),
         ScanAction::Connect
+    );
+}
+
+#[test]
+fn a_held_monitor_is_replaced_when_its_connector_stays_connected_with_another_edid() {
+    let monitor = |make: &str, serial: &str| PhysicalProperties {
+        size: (600, 340).into(),
+        subpixel: Subpixel::Unknown,
+        make: make.into(),
+        model: "M1".into(),
+        serial_number: serial.into(),
+    };
+    let held = monitor("AOC", "1");
+    let replaced = |edid: PhysicalProperties| replaced_monitor(&held, true, false, Some(&edid));
+    assert!(replaced(monitor("BBC", "1")), "another make");
+    assert!(replaced(monitor("AOC", "2")), "another serial");
+    assert!(!replaced(monitor("AOC", "1")), "the same monitor stays");
+    assert!(
+        !replaced_monitor(&held, true, false, None),
+        "an EDID that reads none keeps the output"
+    );
+    let other = monitor("BBC", "1");
+    assert!(
+        !replaced_monitor(&held, false, false, Some(&other)),
+        "a disconnected connector is the scan's unplug"
+    );
+    assert!(
+        !replaced_monitor(&held, true, true, Some(&other)),
+        "a connector the scan plugs or unplugs is left to that event"
+    );
+    let without_edid = monitor("Unknown", "Unknown");
+    assert!(
+        replaced_monitor(&without_edid, true, false, Some(&held)),
+        "an output made without an EDID is replaced once one parses"
+    );
+}
+
+#[test]
+fn a_replug_puts_every_unplug_before_every_plug_in_place_of_its_change() {
+    let events = vec![
+        (Scan::Changed, "HDMI-A-2"),
+        (Scan::Changed, "DP-1"),
+        (Scan::Connected, "DP-2"),
+        (Scan::Disconnected, "DP-3"),
+    ];
+    assert_eq!(
+        replug(events, vec!["HDMI-A-2", "HDMI-A-1"], |c| *c),
+        [
+            (Scan::Disconnected, "DP-3"),
+            (Scan::Disconnected, "HDMI-A-2"),
+            (Scan::Disconnected, "HDMI-A-1"),
+            (Scan::Connected, "DP-2"),
+            (Scan::Connected, "HDMI-A-2"),
+            (Scan::Connected, "HDMI-A-1"),
+            (Scan::Changed, "DP-1"),
+        ]
     );
 }
 

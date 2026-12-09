@@ -11,7 +11,7 @@ use smithay::{
 
 use crate::compositor::State;
 
-use super::links::{check_links, retrain_link};
+use super::links::{check_links, link_statuses, retrain_link};
 use super::outputs::{Probe, scan_connectors, set_mode};
 use super::render::{callbacks_after_a_frame, render_waiting};
 use super::session::reset_device;
@@ -346,6 +346,7 @@ fn quiet_step(state: &mut State) {
                 .filter_map(|(node, d)| Some((node, d.probe.take()?.infos)))
                 .collect();
             log::debug!("connector scan");
+            let links = link_statuses(state);
             for (node, infos) in probed {
                 scan_connectors(state, node, &infos);
             }
@@ -353,7 +354,7 @@ fn quiet_step(state: &mut State) {
             for node in late.unwrap_or_default() {
                 device_added(state, node);
             }
-            check_links(state);
+            check_links(state, &links);
         }
         Step::Reenable => {
             let Some(&head) = b.reenable.iter().find(|c| !b.retiring.contains_key(c)) else {

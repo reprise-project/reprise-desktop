@@ -359,6 +359,14 @@ pub fn is_virtual(output: &Output) -> bool {
     screen_of(output) == Some(Screen::Virtual)
 }
 
+/// Whether `output`'s enable waits for its display to be free (`Step::Reenable` drives it then).
+pub fn enable_queued(state: &State, output: &Output) -> bool {
+    let (Some(b), Some(Screen::Monitor(head))) = (state.backend.as_ref(), screen_of(output)) else {
+        return false;
+    };
+    b.reenable.contains(&head)
+}
+
 /// Whether a connector scan or an output enable is due, so a monitor may still come.
 pub fn outputs_pending(state: &State) -> bool {
     match state.backend.as_ref() {
