@@ -600,6 +600,17 @@ fn red_at(
     material: Material,
     points: &[(i32, i32)],
 ) -> Vec<u32> {
+    red_at_quality(renderer, ctx, scene, material, Quality::Full, points)
+}
+
+fn red_at_quality(
+    renderer: &mut GlesRenderer,
+    ctx: &GlassCtx,
+    scene: &DeskScene,
+    material: Material,
+    quality: Quality,
+    points: &[(i32, i32)],
+) -> Vec<u32> {
     let output = test_output_of(320, 200);
     let settings = Settings {
         material,
@@ -607,7 +618,7 @@ fn red_at(
         ..Settings::default()
     };
     let clear = Color32F::from([0.0, 0.0, 0.0, 1.0]);
-    ctx.begin(&output, settings, Quality::Full, Hold::No);
+    ctx.begin(&output, settings, quality, Hold::No);
     ctx.update_backdrop(renderer, scene, &output, clear, true);
     let elements = scene.render_elements_for(renderer, &output);
     let mut target = crate::offscreen::Target::new(renderer, (320, 200).into(), 1.0).unwrap();
@@ -742,6 +753,132 @@ fn the_outputs_blur_reads_only_for_glass_drawn_from_it() {
 }
 
 #[test]
+fn a_private_backdrop_of_moving_glass_draws_only_the_texels_it_newly_reads() {
+    let r = |x, y, w, h| Rectangle::<i32, Physical>::new((x, y).into(), (w, h).into());
+    let mut kept = Vec::new();
+    assert_eq!(
+        keep_within(&mut kept, r(10, 10, 40, 30), &[r(0, 0, 160, 100)], false),
+        vec![r(10, 10, 40, 30)],
+        "a fresh backdrop draws its cut"
+    );
+    assert_eq!(
+        keep_within(&mut kept, r(14, 10, 40, 30), &[], true),
+        vec![r(50, 10, 4, 30)],
+        "moved 4 texels right over a still scene: the strip it uncovers"
+    );
+    assert_eq!(
+        keep_within(&mut kept, r(10, 10, 40, 30), &[], true),
+        Vec::<Rectangle<i32, Physical>>::new(),
+        "moved back: every texel it reads is kept"
+    );
+    let changes = [r(52, 10, 20, 5), r(10, 20, 2, 4)];
+    assert_eq!(
+        keep_within(&mut kept, r(14, 10, 40, 30), &changes, true),
+        vec![r(52, 10, 2, 5)],
+        "a change inside the cut is drawn, one outside it is not"
+    );
+    let draw = keep_within(&mut kept, r(10, 10, 40, 30), &[], true);
+    let bounds = draw.iter().copied().reduce(|a, b| a.merge(b));
+    let area: i32 = draw.iter().map(|d| d.size.w * d.size.h).sum();
+    assert_eq!(
+        (bounds, area),
+        (Some(r(10, 20, 2, 4)), 8),
+        "moved back: what changed outside its cut meanwhile is drawn"
+    );
+    let draw = keep_within(&mut kept, r(10, 10, 40, 30), &[], false);
+    assert_eq!(
+        draw,
+        vec![r(10, 10, 40, 30)],
+        "a backdrop not current draws its cut whole"
+    );
+}
+
+#[test]
+fn only_moving_glass_draws_from_an_output_sized_backdrop_and_two_at_most() {
+    let now = Instant::now();
+    let ago = |s| now.checked_sub(Duration::from_secs(s));
+    assert!(!output_sized(None, now, 0), "glass that never moved");
+    assert!(output_sized(ago(1), now, 1), "moved a second ago");
+    assert!(
+        !output_sized(ago(3), now, 0),
+        "stopped over two seconds ago"
+    );
+    assert!(!output_sized(ago(1), now, 2), "two others hold one");
+
+    let Ok(mut renderer) = reprisefx::headless::renderer() else {
+        reprisekit::pins::skipped("no renderer");
+        return;
+    };
+    let ctx = GlassCtx::new();
+    ctx.set_renderer(&mut renderer);
+    ctx.clock.set(Some(now));
+    let mut scene = DeskScene::new();
+    let root = scene.root();
+    let desktop = scene.tree_create(root);
+    scene.rect_create(desktop, (320, 200), [1.0; 4]);
+    let windows = scene.tree_create(root);
+    let mut stack = Vec::new();
+    for i in 0..4 {
+        let at = (10 + 30 * i, 10 + 20 * i);
+        let (window, glass) = glass_window(&mut scene, &ctx, windows, at, (120, 80), None);
+        stack.push((window, at, glass));
+    }
+    let sized = |ctx: &GlassCtx| -> Vec<Option<bool>> {
+        let b = ctx.beneath.borrow();
+        (stack.iter())
+            .map(|(_, _, g)| {
+                let b = b.get(&("test".into(), Rc::as_ptr(&g.glass)))?;
+                Some(b.backdrop.within.is_some())
+            })
+            .collect()
+    };
+    let shift = |scene: &mut DeskScene, which: &[usize], by: i32| {
+        for &i in which {
+            let (window, at, _) = &stack[i];
+            scene.set_position(*window, at.0 + by, at.1);
+        }
+    };
+    red_at(&mut renderer, &ctx, &scene, Material::Frosted, &[]);
+    let still = sized(&ctx);
+    assert!(
+        still.iter().filter(|s| s.is_some()).count() >= 3,
+        "glass beneath other glass draws from a private backdrop: {still:?}"
+    );
+    assert!(
+        still.iter().all(|s| *s != Some(true)),
+        "still glass: feed-sized"
+    );
+    for quality in [Quality::Coarse, Quality::Full] {
+        red_at_quality(&mut renderer, &ctx, &scene, Material::Frosted, quality, &[]);
+        assert_eq!(sized(&ctx), still, "a drag's quality alone moves no glass");
+    }
+    shift(&mut scene, &[0, 1, 2, 3], 4);
+    red_at(&mut renderer, &ctx, &scene, Material::Frosted, &[]);
+    let moving = sized(&ctx);
+    assert_eq!(
+        moving.iter().filter(|s| **s == Some(true)).count(),
+        2,
+        "all moved: the lowest two output-sized: {moving:?}"
+    );
+    assert_eq!(moving[..2], [Some(true), Some(true)]);
+    shift(&mut scene, &[2], 8);
+    red_at(&mut renderer, &ctx, &scene, Material::Frosted, &[]);
+    assert_eq!(sized(&ctx), moving, "two still hold one within two seconds");
+    ctx.clock.set(Some(now + Duration::from_secs(3)));
+    red_at(&mut renderer, &ctx, &scene, Material::Frosted, &[]);
+    assert_eq!(
+        sized(&ctx),
+        still,
+        "stopped for three seconds: feed-sized again"
+    );
+    shift(&mut scene, &[2], 12);
+    red_at(&mut renderer, &ctx, &scene, Material::Frosted, &[]);
+    let mut one = still.clone();
+    one[2] = Some(true);
+    assert_eq!(sized(&ctx), one, "the glass moved again");
+}
+
+#[test]
 fn glass_beneath_other_glass_blurs_a_backdrop_without_the_windows_above_it() {
     let Ok(mut renderer) = reprisefx::headless::renderer() else {
         reprisekit::pins::skipped("no renderer");
@@ -781,7 +918,7 @@ fn glass_beneath_other_glass_blurs_a_backdrop_without_the_windows_above_it() {
     assert_eq!(
         size(&ctx),
         (texels.w, texels.h).into(),
-        "the private backdrop holds what feeds its glass"
+        "the private backdrop of still glass holds what feeds it"
     );
     scene.set_position(upper, 200, 120);
     red_at(&mut renderer, &ctx, &scene, Material::Frosted, &[]);
@@ -1313,6 +1450,8 @@ struct Layout {
     upper_size: (i32, i32),
     lower_on_top: bool,
     material: Material,
+    /// Seconds the live run's clock has gone on past its start.
+    idle: u64,
 }
 
 type Step = (&'static str, fn(&mut Layout));
@@ -1382,6 +1521,13 @@ fn frame(renderer: &mut GlesRenderer, laid: &Laid, material: Material) -> Vec<u3
     target.read(renderer).unwrap().pixels
 }
 
+/// Whether pixels `a` and `b` differ by more than a step in a channel. A fresh start's still glass
+/// samples a feed-sized picture where moved glass samples an output-sized one, at other texture
+/// coordinates: other steps compare exactly.
+fn apart(a: u32, b: u32) -> bool {
+    (0..4).any(|c| ((a >> (8 * c)) & 0xff).abs_diff((b >> (8 * c)) & 0xff) > 1)
+}
+
 #[test]
 fn glass_over_glass_draws_each_frame_as_a_fresh_start_would() {
     let Ok(mut renderer) = reprisefx::headless::renderer() else {
@@ -1396,9 +1542,10 @@ fn glass_over_glass_draws_each_frame_as_a_fresh_start_would() {
         upper_size: (150, 110),
         lower_on_top: false,
         material: Material::Frosted,
+        idle: 0,
     };
     let mut live = lay(&l, &mut renderer);
-    let steps: [Step; 13] = [
+    let steps: [Step; 14] = [
         ("as laid", |_| {}),
         ("the upper dragged", |l| l.upper = (110, 56)),
         ("dragged on", |l| l.upper = (124, 64)),
@@ -1412,14 +1559,23 @@ fn glass_over_glass_draws_each_frame_as_a_fresh_start_would() {
         ("Molten", |l| l.material = Material::Molten),
         ("the lower moved", |l| l.lower = (60, 30)),
         ("Frosted again", |l| l.material = Material::Frosted),
+        (
+            "both still for 3 s, the patch moved just below the lower",
+            |l| {
+                l.idle = 3;
+                l.patch = (20, 145);
+            },
+        ),
         ("a patch far from both moved", |l| l.patch = (540, 10)),
         ("both moved where the patch was", |l| {
             l.lower = (470, 100);
             l.upper = (490, 110);
         }),
     ];
+    let t0 = live.ctx.clock.get().expect("lay sets the clock");
     for (what, step) in steps {
         step(&mut l);
+        (live.ctx.clock).set(Some(t0 + Duration::from_secs(l.idle)));
         let s = &mut live.scene;
         s.rect_set_color(live.stripe, l.stripe);
         s.set_position(live.patch, l.patch.0, l.patch.1);
@@ -1443,8 +1599,19 @@ fn glass_over_glass_draws_each_frame_as_a_fresh_start_would() {
                 "both private backdrops kept, unused"
             );
         }
-        let differ = drawn.iter().zip(&fresh).filter(|(a, b)| a != b).count();
-        assert_eq!(differ, 0, "{what}: pixels unlike a fresh start's");
+        let output_sized =
+            (live.ctx.beneath.borrow().values()).any(|b| b.backdrop.within.is_some());
+        let differ: Vec<_> = (drawn.iter().zip(&fresh).enumerate())
+            .filter(|(_, (a, b))| match output_sized {
+                true => apart(**a, **b),
+                false => a != b,
+            })
+            .map(|(i, (a, b))| (i % 640, i / 640, format!("{a:08x} {b:08x}")))
+            .collect();
+        assert!(
+            differ.is_empty(),
+            "{what}: pixels unlike a fresh start's: {differ:?}"
+        );
     }
 }
 
@@ -1462,6 +1629,7 @@ fn an_output_that_stops_rendering_drops_the_private_backdrops_not_drawn_from() {
         upper_size: (150, 110),
         lower_on_top: false,
         material: Material::Frosted,
+        idle: 0,
     };
     let mut live = lay(&l, &mut renderer);
     frame(&mut renderer, &live, l.material);
@@ -1506,6 +1674,7 @@ fn a_removed_output_drops_its_backdrops() {
         upper_size: (150, 110),
         lower_on_top: false,
         material: Material::Frosted,
+        idle: 0,
     };
     let live = lay(&l, &mut renderer);
     frame(&mut renderer, &live, l.material);
@@ -1530,6 +1699,7 @@ fn glass_kept_while_hidden_resumes_its_private_backdrop_in_a_new_tree() {
         upper_size: (150, 110),
         lower_on_top: false,
         material: Material::Frosted,
+        idle: 0,
     };
     let mut live = lay(&l, &mut renderer);
     let glass = Rc::as_ptr(&live.upper.1.glass);

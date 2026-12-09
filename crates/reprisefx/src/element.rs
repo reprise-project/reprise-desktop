@@ -445,12 +445,14 @@ impl Glass {
         )
     }
 
-    /// Blur again in the next frame, held or not: called when `blur_rate`'s cap lets a held glass catch
-    /// up. Schedule a frame on the glass's outputs after it.
+    /// Draw whole and blur again in the next frame, held or not, forgetting what it caught up on:
+    /// called when `blur_rate`'s cap lets a held glass catch up, or when it draws from a new picture.
+    /// Schedule a frame on the glass's outputs after it.
     pub fn refresh(&self) {
         for d in self.screens.borrow_mut().iter_mut() {
             d.damage.reset();
         }
+        self.seen.borrow_mut().clear();
         self.refresh.set(true);
     }
 
