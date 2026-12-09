@@ -6,9 +6,11 @@ use repriseapp::{BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, KeyInput, Mods, PointerInput};
 use reprisefs::stillfile::{PngLevel, Still};
 use reprisekit::controls::menu::MenuItem;
 use reprisekit::controls::palette;
+use reprisekit::controls::ribbon::{self, Piece, Target};
 use reprisekit::controls::sizehandles;
 use reprisekit::controls::toolbox::{self, Hit};
 use reprisekit::interface::Interface;
+use reprisekit::textedit::keysym;
 use std::path::Path;
 
 const PNG: Still = Still::Png(PngLevel::Default);
@@ -113,10 +115,71 @@ fn tool_point(p: &Paint, ctx: &Ctx, tool: Tool) -> (i32, i32) {
 }
 
 fn pick(p: &mut Paint, ctx: &mut Ctx, tool: Tool) {
+    if p.lay(ctx).ribbon.is_some() {
+        click_command(p, ctx, &view::tool_name(tool), Piece::Main);
+        assert_eq!(p.tool, tool);
+        return;
+    }
     let (x, y) = tool_point(p, ctx, tool);
     p.event(MAIN, press(x, y, BTN_LEFT), ctx);
     p.event(MAIN, release(x, y, BTN_LEFT), ctx);
     assert_eq!(p.tool, tool);
+}
+
+fn glass_ctx(size: (i32, i32)) -> Ctx {
+    let mut ctx = test_ctx();
+    ctx.theme = reprisekit::interfaces::theme_for(Interface::Glass);
+    ctx.text = Rc::new(TextRenderer::load(&ctx.theme.fonts));
+    ctx.size = size;
+    ctx
+}
+
+fn ribbon_layout(p: &Paint, ctx: &Ctx) -> ribbon::Layout {
+    p.ribbon_layout(p.lay(ctx).ribbon.expect("the ribbon shows"), ctx)
+}
+
+fn centre(r: Rect) -> (i32, i32) {
+    (r.x + r.width / 2, r.y + r.height / 2)
+}
+
+fn click(p: &mut Paint, ctx: &mut Ctx, (x, y): (i32, i32), button: u32) -> Reply {
+    p.event(MAIN, press(x, y, button), ctx);
+    p.event(MAIN, release(x, y, button), ctx)
+}
+
+/// The current tab's command labelled `label`, its group opened first when folded.
+fn command_target(p: &mut Paint, ctx: &mut Ctx, label: &str, piece: Piece) -> Target {
+    p.sync_ribbon(ctx, Some(1));
+    let tab = &p.ribbon.tabs[p.ribbon.current];
+    let (group, command) = (tab.groups.iter().enumerate())
+        .find_map(|(g, gr)| {
+            let i = gr.commands.iter().position(|c| c.label == label)?;
+            Some((g, i))
+        })
+        .unwrap_or_else(|| panic!("no {label:?} on the current tab"));
+    let l = ribbon_layout(p, ctx);
+    if p.ribbon.drawer.is_none() {
+        match l.panel {
+            None => {
+                click(p, ctx, centre(l.tabs[p.ribbon.current]), BTN_LEFT);
+            }
+            Some(_) if l.groups[group].folded => {
+                click(p, ctx, centre(l.groups[group].bounds), BTN_LEFT);
+            }
+            Some(_) => {}
+        }
+    }
+    Target::Command {
+        group,
+        command,
+        piece,
+    }
+}
+
+fn click_command(p: &mut Paint, ctx: &mut Ctx, label: &str, piece: Piece) -> Reply {
+    let t = command_target(p, ctx, label, piece);
+    let r = p.ribbon.target_rect(&ribbon_layout(p, ctx), t).unwrap();
+    click(p, ctx, centre(r), BTN_LEFT)
 }
 
 #[test]
@@ -3377,4 +3440,270 @@ fn every_control_in_every_window_has_a_name() {
         check(&mut p, "printing", c.id, &ctx);
     }
     assert_eq!(found, Vec::<String>::new());
+}
+
+#[test]
+fn under_glass_the_ribbon_stands_in_for_the_menu_bar_tool_box_and_colour_box() {
+    let mut ctx = test_ctx();
+    let p = Paint::new(None);
+    let classic = p.lay(&ctx);
+    assert_eq!(classic.ribbon, None);
+    assert_eq!(classic.tools.width, toolbox::WIDTH);
+    ctx = glass_ctx(view::INITIAL_SIZE);
+    let l = p.lay(&ctx);
+    let r = l.ribbon.expect("Glass shows the ribbon");
+    assert_eq!((l.tools.width, l.colors.height), (0, 0));
+    assert_eq!((l.view.x, l.view.y), (0, r.bottom()));
+    let status = l.status.unwrap();
+    assert_eq!(l.view.bottom(), status.y - l.hbar.map_or(0, |b| b.height));
+}
+
+#[test]
+fn the_ribbon_picks_tools_colours_and_the_size() {
+    let mut ctx = glass_ctx((1200, 600));
+    let mut p = Paint::new(None);
+    pick(&mut p, &mut ctx, Tool::Line);
+    let l = ribbon_layout(&p, &ctx);
+    assert!(
+        l.groups.iter().all(|g| !g.folded),
+        "1200 px holds every group"
+    );
+
+    click_command(&mut p, &mut ctx, &tr!("ribbon-size"), Piece::Main);
+    assert!(p.ribbon.menu_open());
+    let rows = p.ribbon.menu_rows().unwrap();
+    assert_eq!(rows.len(), view::WIDTHS.len());
+    let width = view::WIDTHS.iter().position(|&w| w == p.doc.opts.width);
+    let ticked = rows
+        .iter()
+        .position(|r| matches!(r, MenuItem::Entry { checked: true, .. }));
+    assert_eq!(ticked, width, "the picked width is ticked");
+    p.event(MAIN, key(keysym::DOWN, false), &mut ctx);
+    p.event(MAIN, key(keysym::DOWN, false), &mut ctx);
+    p.event(MAIN, key(keysym::RETURN, false), &mut ctx);
+    assert!(!p.ribbon.menu_open());
+    assert_ne!(p.doc.opts.width, view::WIDTHS[0]);
+
+    let red = art::PALETTE.iter().position(|(_, n)| *n == "Red").unwrap();
+    let blue = art::PALETTE.iter().position(|(_, n)| *n == "Blue").unwrap();
+    click_command(&mut p, &mut ctx, &tr!("ribbon-color-2"), Piece::Main);
+    click_command(&mut p, &mut ctx, &tr!("ribbon-colors"), Piece::Swatch(red));
+    assert_eq!(
+        p.doc.secondary, 0xFFFF_0000,
+        "with Color 2 picked a swatch sets it"
+    );
+    click_command(&mut p, &mut ctx, &tr!("ribbon-color-1"), Piece::Main);
+    click_command(&mut p, &mut ctx, &tr!("ribbon-colors"), Piece::Swatch(blue));
+    assert_eq!(p.doc.primary, 0xFF00_00FF);
+    let t = command_target(&mut p, &mut ctx, &tr!("ribbon-colors"), Piece::Swatch(red));
+    let r = p.ribbon.target_rect(&ribbon_layout(&p, &ctx), t).unwrap();
+    click(&mut p, &mut ctx, centre(r), BTN_RIGHT);
+    assert_eq!(
+        p.doc.secondary, 0xFFFF_0000,
+        "a right click sets the second colour"
+    );
+    assert_eq!(p.doc.primary, 0xFF00_00FF);
+}
+
+#[test]
+fn key_tips_reach_a_tool_and_the_view_tab_s_zoom() {
+    let mut ctx = glass_ctx((1200, 600));
+    let mut p = Paint::new(None);
+    p.event(MAIN, key(keysym::F10, false), &mut ctx);
+    typed(&mut p, &mut ctx, "hb");
+    assert_eq!(p.tool, Tool::Brush);
+    assert!(!p.ribbon.active(), "a command's tip lets the keyboard go");
+
+    let zoom = p.zoom;
+    p.event(MAIN, alt('v'), &mut ctx);
+    typed(&mut p, &mut ctx, "i");
+    assert!(p.zoom > zoom, "Alt+V, I zooms in");
+}
+
+#[test]
+fn ctrl_f1_minimizes_the_ribbon_and_the_view_grows_into_its_panel() {
+    let mut ctx = glass_ctx(view::INITIAL_SIZE);
+    let mut p = Paint::new(None);
+    p.sync_ribbon(&ctx, Some(1));
+    let before = p.lay(&ctx).view;
+    p.event(MAIN, key(keysym::F1, true), &mut ctx);
+    assert!(p.ribbon.minimized);
+    let after = p.lay(&ctx).view;
+    assert!(after.y < before.y && after.height > before.height);
+    let tab = ribbon_layout(&p, &ctx).tabs[0];
+    click(&mut p, &mut ctx, centre(tab), BTN_LEFT);
+    assert!(
+        p.ribbon.drawer.is_some(),
+        "a tab opens its panel over the picture"
+    );
+    p.event(MAIN, key(keysym::F1, true), &mut ctx);
+    assert!(!p.ribbon.minimized);
+    assert_eq!(p.lay(&ctx).view, before);
+}
+
+#[test]
+fn a_narrow_window_folds_groups_inside_it_and_the_smallest_drops_the_panel() {
+    let mut ctx = glass_ctx((420, 480));
+    let mut p = Paint::new(None);
+    p.sync_ribbon(&ctx, Some(1));
+    let l = ribbon_layout(&p, &ctx);
+    assert!(l.groups.iter().any(|g| g.folded));
+    for g in &l.groups {
+        assert!(
+            g.bounds.right() <= ctx.size.0,
+            "{:?} lies inside the window",
+            g.bounds
+        );
+    }
+    pick(&mut p, &mut ctx, Tool::Ellipse);
+    assert!(p.ribbon.drawer.is_none(), "picking closes the drawer");
+
+    ctx.size = view::MIN_SIZE;
+    let l = p.lay(&ctx);
+    let rl = ribbon_layout(&p, &ctx);
+    assert!(rl.panel.is_none(), "the groups do not fit even folded");
+    assert_eq!(l.ribbon.unwrap().bottom(), rl.tab_row.bottom());
+    assert_eq!(l.view.y, rl.bounds.bottom());
+    pick(&mut p, &mut ctx, Tool::Brush);
+    assert!(p.ribbon.drawer.is_none());
+    p.event(MAIN, key(keysym::F1, true), &mut ctx);
+    assert!(!p.ribbon.minimized, "with no panel Ctrl+F1 leaves it");
+}
+
+#[test]
+fn at_the_smallest_window_switching_tabs_keeps_the_ribbon_height_and_the_picture() {
+    let mut ctx = glass_ctx(view::MIN_SIZE);
+    let mut p = Paint::new(None);
+    p.sync_ribbon(&ctx, Some(1));
+    let home = p.lay(&ctx);
+    let tabs = ribbon_layout(&p, &ctx).tabs;
+    let scroll = (p.hscroll.top, p.vscroll.top);
+    for i in [1, 0] {
+        click(&mut p, &mut ctx, centre(tabs[i]), BTN_LEFT);
+        assert_eq!(p.ribbon.current, i);
+        let l = p.lay(&ctx);
+        assert!(ribbon_layout(&p, &ctx).panel.is_none(), "tab {i}: no panel");
+        assert_eq!((l.ribbon, l.view), (home.ribbon, home.view), "tab {i}");
+        assert_eq!((p.hscroll.top, p.vscroll.top), scroll, "tab {i}");
+    }
+}
+
+#[test]
+fn a_drag_from_the_picture_up_over_the_ribbon_keeps_following() {
+    let mut ctx = glass_ctx((1200, 600));
+    let mut p = Paint::new(None);
+    pick(&mut p, &mut ctx, Tool::Line);
+    let l = p.lay(&ctx);
+    let a = at(&p, &l, 40, 10);
+    p.event(MAIN, press(a.0, a.1, BTN_LEFT), &mut ctx);
+    let over = centre(ribbon_layout(&p, &ctx).groups[0].bounds);
+    p.event(MAIN, motion(over.0, over.1), &mut ctx);
+    assert_eq!(p.ribbon.hot, None, "the ribbon lights nothing under a drag");
+    p.event(MAIN, release(over.0, over.1, BTN_LEFT), &mut ctx);
+    let top = (0..p.doc.img.w).any(|x| p.doc.img.get(x, 0) == Some(p.doc.primary));
+    assert!(top, "the line runs up to the picture's top edge");
+}
+
+#[test]
+fn a_swatch_recolours_the_open_text_box_and_a_double_click_edits_it() {
+    let mut ctx = glass_ctx((1200, 600));
+    let mut p = Paint::new(None);
+    pick(&mut p, &mut ctx, Tool::Text);
+    drag(&mut p, &mut ctx, (10, 10), (120, 60), BTN_LEFT);
+    assert!(p.doc.text_box.is_some());
+    let red = art::PALETTE.iter().position(|(_, n)| *n == "Red").unwrap();
+    click_command(&mut p, &mut ctx, &tr!("ribbon-colors"), Piece::Swatch(red));
+    assert!(
+        p.doc.text_box.is_some(),
+        "a swatch leaves the text box open"
+    );
+    assert_eq!(p.doc.primary, 0xFFFF_0000);
+    click_command(&mut p, &mut ctx, &tr!("ribbon-colors"), Piece::Swatch(red));
+    assert!(p.edit_colors.is_some(), "a double click opens Edit colors");
+}
+
+#[test]
+fn a_double_click_on_a_swatch_in_a_drawer_picks_it_paints_nothing_and_opens_no_dialog() {
+    let red = art::PALETTE.iter().position(|(_, n)| *n == "Red").unwrap();
+    let mut ctx = glass_ctx((1200, 600));
+    let mut p = Paint::new(None);
+    p.doc.img = Bitmap::new(1100, 500, WHITE);
+    p.event(MAIN, key(keysym::F1, true), &mut ctx);
+    assert!(p.ribbon.minimized);
+    let before = p.doc.img.clone();
+    let t = command_target(&mut p, &mut ctx, &tr!("ribbon-colors"), Piece::Swatch(red));
+    let at = centre(p.ribbon.target_rect(&ribbon_layout(&p, &ctx), t).unwrap());
+    assert!(
+        p.lay(&ctx).view.contains(at.0, at.1),
+        "Red lies over the picture"
+    );
+    click(&mut p, &mut ctx, at, BTN_LEFT);
+    assert_eq!(p.doc.primary, 0xFFFF_0000);
+    assert!(p.ribbon.drawer.is_none(), "the pick closes the drawer");
+    click(&mut p, &mut ctx, at, BTN_LEFT);
+    assert!(p.edit_colors.is_none(), "no Edit colors");
+    assert!(p.doc.img == before, "the second press is swallowed");
+    click(&mut p, &mut ctx, at, BTN_LEFT);
+    assert!(p.doc.img != before, "a later press there paints");
+}
+
+#[test]
+fn after_a_swatch_pick_in_a_drawer_typing_reaches_the_text_box() {
+    let mut ctx = glass_ctx((420, 480));
+    let mut p = Paint::new(None);
+    pick(&mut p, &mut ctx, Tool::Text);
+    drag(&mut p, &mut ctx, (10, 10), (120, 60), BTN_LEFT);
+    let red = art::PALETTE.iter().position(|(_, n)| *n == "Red").unwrap();
+    let t = command_target(&mut p, &mut ctx, &tr!("ribbon-colors"), Piece::Swatch(red));
+    assert!(p.ribbon.drawer.is_some(), "Colors folds at 420 px");
+    let r = p.ribbon.target_rect(&ribbon_layout(&p, &ctx), t).unwrap();
+    click(&mut p, &mut ctx, centre(r), BTN_LEFT);
+    assert_eq!(p.doc.primary, 0xFFFF_0000);
+    assert!(p.ribbon.drawer.is_none() && p.ribbon.pressed.is_none());
+    typed(&mut p, &mut ctx, "Hi");
+    assert!(p.doc.text_box.is_some());
+    assert_eq!(p.text.edit.text(), "Hi");
+}
+
+#[test]
+fn a_quick_second_press_on_the_picture_after_one_that_closed_a_drawer_paints() {
+    let mut ctx = glass_ctx((420, 480));
+    let mut p = Paint::new(None);
+    p.doc.img = Bitmap::new(400, 300, WHITE);
+    pick(&mut p, &mut ctx, Tool::Pencil);
+    let before = p.doc.img.clone();
+    let l = ribbon_layout(&p, &ctx);
+    let folded = (l.groups.iter()).rposition(|g| g.folded).unwrap();
+    click(&mut p, &mut ctx, centre(l.groups[folded].bounds), BTN_LEFT);
+    let drawer = p.ribbon.drawer.as_ref().expect("a folded group opens").rect;
+    let a = at(&p, &p.lay(&ctx), 300, 250);
+    assert!(!drawer.contains(a.0, a.1));
+    click(&mut p, &mut ctx, a, BTN_LEFT);
+    assert!(
+        p.ribbon.drawer.is_none() && p.doc.img == before,
+        "the first only closes"
+    );
+    click(&mut p, &mut ctx, a, BTN_LEFT);
+    assert!(p.doc.img != before, "the second paints");
+}
+
+#[test]
+fn a_double_click_on_a_tool_in_a_drawer_paints_nothing() {
+    let mut ctx = glass_ctx((420, 480));
+    let mut p = Paint::new(None);
+    let before = p.doc.img.clone();
+    let t = command_target(
+        &mut p,
+        &mut ctx,
+        &view::tool_name(Tool::Pencil),
+        Piece::Main,
+    );
+    let at = centre(p.ribbon.target_rect(&ribbon_layout(&p, &ctx), t).unwrap());
+    assert!(p.ribbon.drawer.is_some(), "Tools folds at 420 px");
+    click(&mut p, &mut ctx, at, BTN_LEFT);
+    assert!(p.ribbon.drawer.is_none(), "the tool closes the drawer");
+    click(&mut p, &mut ctx, at, BTN_LEFT);
+    assert!(p.doc.img == before, "the second press is swallowed");
+    click(&mut p, &mut ctx, at, BTN_LEFT);
+    assert!(p.doc.img != before, "a later press there paints");
 }
