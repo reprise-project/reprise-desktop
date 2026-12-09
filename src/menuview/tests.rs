@@ -2002,6 +2002,8 @@ fn control_panel_lists_settings_pages_among_the_programs_while_settings_is_insta
 
 const KEY_E: u32 = 18;
 const KEY_R: u32 = 19;
+const KEY_A: u32 = 30;
+const KEY_L: u32 = 38;
 const KEY_T: u32 = 20;
 const KEY_O: u32 = 24;
 const KEY_P: u32 = 25;
@@ -2108,24 +2110,12 @@ fn a_letter_in_classic_start_during_a_drag_leaves_start_open() {
 }
 
 #[test]
-fn a_letter_in_a_menu_outside_classic_start_opens_no_launcher() {
+fn a_letter_in_a_menu_outside_start_opens_no_launcher() {
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
     h.state.open_desktop_menu((300, 300));
     tap(&mut h, KEY_Z);
     assert_eq!(h.state.menus.len(), 1, "the desktop menu stays open");
-    assert_eq!(launcher_query(&h), None);
-
-    let config = crate::config::Config::parse("[appearance]\ninterface = \"blue\"\n").unwrap();
-    let mut h = crate::harness::Harness::with_config(config);
-    h.output("TEST-1", 1024, 768);
-    let bar = h.state.bars[0].tree;
-    h.state.toggle_start(bar);
-    h.state
-        .start_panel_click(reprisekit::startpanel::Spot::AllPrograms);
-    assert_eq!(h.state.menus.len(), 1, "All Programs is open");
-    tap(&mut h, KEY_Z);
-    assert_eq!(h.state.menus.len(), 1, "All Programs stays open");
     assert_eq!(launcher_query(&h), None);
 }
 
@@ -2149,5 +2139,49 @@ fn an_access_key_in_classic_start_runs_its_row_and_a_folder_passes_other_letters
     assert_eq!(launcher_query(&h), None);
     tap(&mut h, KEY_Z);
     assert!(h.state.menus.is_empty());
+    assert_eq!(launcher_query(&h).as_deref(), Some("z"));
+}
+
+/// A Blue Start menu opened from the keyboard, with no programs.
+fn blue_start_from_keys() -> crate::harness::Harness {
+    let config = crate::config::Config::parse("[appearance]\ninterface = \"blue\"\n").unwrap();
+    let mut h = crate::harness::Harness::with_config(config);
+    h.output("TEST-1", 1024, 768);
+    h.pointer_to(512.0, 400.0);
+    h.state.toggle_start_from_keys();
+    h.dispatch();
+    assert!(h.state.start_panel.is_some(), "Blue Start is open");
+    h
+}
+
+#[test]
+fn a_letter_no_blue_start_row_takes_opens_the_launcher_with_it_typed() {
+    let mut h = blue_start_from_keys();
+    h.key(KEY_LEFTSHIFT, true);
+    tap(&mut h, KEY_Z);
+    h.key(KEY_LEFTSHIFT, false);
+    assert!(h.state.start_panel.is_none(), "Start closes");
+    tap(&mut h, KEY_E);
+    assert_eq!(launcher_query(&h).as_deref(), Some("Ze"));
+}
+
+#[test]
+fn an_access_key_in_blue_start_runs_its_row_and_its_menu_passes_other_letters_on() {
+    let mut h = blue_start_from_keys();
+    h.key(KEY_LEFTALT, true);
+    tap(&mut h, KEY_Z);
+    h.key(KEY_LEFTALT, false);
+    assert_eq!(launcher_query(&h), None, "Alt+Z is no search");
+    tap(&mut h, KEY_A);
+    assert_eq!(h.state.menus.len(), 1, "A opens All Programs");
+    assert_eq!(launcher_query(&h), None);
+    h.state.set_menu_hover(0, None);
+    tap(&mut h, KEY_L);
+    assert!(
+        h.state.start_panel.is_some() && launcher_query(&h).is_none(),
+        "the panel's L under All Programs with no lit row stays put"
+    );
+    tap(&mut h, KEY_Z);
+    assert!(h.state.menus.is_empty() && h.state.start_panel.is_none());
     assert_eq!(launcher_query(&h).as_deref(), Some("z"));
 }

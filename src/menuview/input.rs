@@ -63,16 +63,22 @@ impl State {
         self.apply_menu_key(depth, act);
     }
 
-    /// Whether `sym`, pressed with Alt up and no drag while a Classic Start menu is on top, searches: a
-    /// letter or digit no row there takes as its access key, or a dead or Compose key. Under a
-    /// submenu opened by hover with no lit row, a letter its parent takes stays with the menus.
+    /// Whether `sym`, pressed with Alt, Ctrl and Super up and no drag while Classic or Blue Start
+    /// is on top, searches: a letter or digit no row there takes as its access key, or a dead or
+    /// Compose key. Under a submenu or Blue flyout opened by hover with no lit row, a letter its
+    /// parent menu or the Blue panel takes stays with them.
     pub fn start_key_searches(&self, sym: u32) -> bool {
-        let Some(depth) = self.menus.len().checked_sub(1) else {
-            return false;
-        };
-        let alt = (self.seat.get_keyboard()).is_some_and(|k| k.modifier_state().alt);
+        let held = (self.seat.get_keyboard()).is_some_and(|k| {
+            let m = k.modifier_state();
+            m.alt || m.ctrl || m.logo
+        });
         let dragging = self.drag_running() || self.own_menu_drag();
-        if alt || dragging || !self.lists_classic_start(depth) {
+        let depth = self.menus.len().checked_sub(1);
+        let on_start = match depth {
+            Some(d) => self.lists_start(d),
+            None => self.blue_start_panel(),
+        };
+        if held || dragging || !on_start {
             return false;
         }
         if (keys::KEY_dead_grave..=keys::KEY_dead_longsolidusoverlay).contains(&sym)
@@ -81,8 +87,12 @@ impl State {
             return true;
         }
         let ch = keys::key_char(sym).map(String::from);
-        let Some(key @ MenuKey::Char(_)) = MenuKey::from_keysym(sym, ch.as_deref()) else {
+        let Some(key @ MenuKey::Char(c)) = MenuKey::from_keysym(sym, ch.as_deref()) else {
             return false;
+        };
+        let panel_takes = (self.start_panel.as_ref()).is_some_and(|v| v.model.takes_letter(c));
+        let Some(depth) = depth else {
+            return !panel_takes;
         };
         let stops = KeyStops::of(&self.config.theme);
         let takes = |d: usize| {
@@ -92,14 +102,19 @@ impl State {
                 KeyAct::Nothing
             )
         };
-        let hover_opened = depth > 0 && self.menus[depth].hovered.is_none();
-        !takes(depth) && !(hover_opened && takes(depth - 1))
+        let parent_takes = match depth {
+            0 => self.menus[0].from == MenuFrom::StartPanel && panel_takes,
+            d => takes(d - 1),
+        };
+        let hover_opened = self.menus[depth].hovered.is_none();
+        !takes(depth) && !(hover_opened && parent_takes)
     }
 
     /// Closes Start and opens the launcher for a key [`Self::start_key_searches`] picked. The key
     /// then takes the launcher's own route, the input method's grab included.
     pub fn search_from_start(&mut self) {
         self.close_menu();
+        self.close_start_panel();
         if self.launcher.is_none() {
             self.toggle_launcher();
         }
@@ -107,12 +122,21 @@ impl State {
         self.ime_field_sync();
     }
 
-    /// Whether menu `depth` lists Classic Start's own rows: the Start menu, Programs and its
-    /// folders, Documents or Control Panel.
-    fn lists_classic_start(&self, depth: usize) -> bool {
-        let start = self.start_panel.is_none() && self.bars.iter().any(|b| b.start_pressed);
-        let root = (self.menus.first())
-            .is_some_and(|m| m.from == MenuFrom::Bar && matches!(m.kind, MenuKind::Entries(_)));
+    /// Whether menu `depth` lists Start's own rows: in Classic the Start menu, Programs and its
+    /// folders, Documents or Control Panel; in Blue All Programs and its folders or Recent Items.
+    fn lists_start(&self, depth: usize) -> bool {
+        let root = self.menus.first().is_some_and(|m| match m.from {
+            MenuFrom::Bar => {
+                self.start_panel.is_none()
+                    && self.bars.iter().any(|b| b.start_pressed)
+                    && matches!(m.kind, MenuKind::Entries(_))
+            }
+            MenuFrom::StartPanel => {
+                self.blue_start_panel()
+                    && matches!(m.kind, MenuKind::Groups { .. } | MenuKind::Documents { .. })
+            }
+            MenuFrom::Elsewhere => false,
+        });
         let listing = self.menus.get(depth).is_some_and(|m| {
             matches!(
                 m.kind,
@@ -122,7 +146,12 @@ impl State {
                     | MenuKind::Documents { .. }
             )
         });
-        start && root && listing
+        root && listing
+    }
+
+    fn blue_start_panel(&self) -> bool {
+        (self.start_panel.as_ref())
+            .is_some_and(|v| v.model.shape == reprisekit::startpanel::Shape::Blue)
     }
 
     /// Menu `depth`'s lit row and the middle of it on screen, where the Menu key opens its menu.

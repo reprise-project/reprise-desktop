@@ -219,8 +219,13 @@ impl State {
             routed.route = KeyRoute::Swallow;
         }
         let mut parked = false;
+        let start_sym = match routed.route {
+            KeyRoute::Menu(sym) => Some(sym),
+            KeyRoute::StartPanel => k.syms.first().copied(),
+            _ => None,
+        };
         if k.pressed
-            && let KeyRoute::Menu(sym) = routed.route
+            && let Some(sym) = start_sym
             && self.start_key_searches(sym)
         {
             self.search_from_start();

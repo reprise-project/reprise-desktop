@@ -1052,18 +1052,27 @@ impl StartPanel {
         }
     }
 
-    /// The rows whose jump letter is `c`: the one row runs; with more, the next one after the
-    /// lit row lights, wrapping round.
-    fn letter(&mut self, c: char) -> Event {
+    /// The rows whose jump letter is `c`, in [`Self::rows_in_order`].
+    fn letter_rows(&self, c: char) -> Vec<Spot> {
         let low: Vec<char> = c.to_lowercase().collect();
-        let hits: Vec<Spot> = self
-            .rows_in_order()
+        self.rows_in_order()
             .into_iter()
             .filter(|&s| {
                 self.jump_letter(s)
                     .is_some_and(|f| f.to_lowercase().eq(low.iter().copied()))
             })
-            .collect();
+            .collect()
+    }
+
+    /// Blue: whether typing `c` lights or runs a row.
+    pub fn takes_letter(&self, c: char) -> bool {
+        !self.letter_rows(c).is_empty()
+    }
+
+    /// The rows whose jump letter is `c`: the one row runs; with more, the next one after the
+    /// lit row lights, wrapping round.
+    fn letter(&mut self, c: char) -> Event {
+        let hits = self.letter_rows(c);
         match hits.as_slice() {
             [] => Event::None,
             &[only] => {
@@ -1867,6 +1876,8 @@ pub(crate) mod tests {
         assert_eq!(p.key(typed("q")), Event::None);
         assert_eq!(p.mode(), Mode::Home, "typing never searches");
         assert_eq!(p.query(), "");
+        assert!(p.takes_letter('N') && p.takes_letter('f'));
+        assert!(!p.takes_letter('q'), "Q is no row's letter");
     }
 
     #[test]
