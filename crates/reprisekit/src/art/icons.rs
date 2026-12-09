@@ -289,21 +289,34 @@ icons! {
     RUN_64 = "run-64.png";
     /// Show Desktop: a monitor showing an empty desktop, two icons and a taskbar, 16x16.
     SHOW_DESKTOP_16 = "show-desktop-16.png";
+    /// The Show Desktop picture at 24x24.
+    SHOW_DESKTOP_24 = "show-desktop-24.png";
     /// The Show Desktop picture at 32x32.
     SHOW_DESKTOP_32 = "show-desktop-32.png";
+    /// The Show Desktop picture at 48x48.
+    SHOW_DESKTOP_48 = "show-desktop-48.png";
     /// Magnifier: a magnifying glass, its glint at the upper left and its dark handle at the lower
     /// right, over the corner of a lined page, 16x16.
     MAGNIFIER_16 = "magnifier-16.png";
+    /// The Magnifier picture at 24x24.
+    MAGNIFIER_24 = "magnifier-24.png";
     /// The Magnifier picture at 32x32.
     MAGNIFIER_32 = "magnifier-32.png";
+    /// The Magnifier picture at 48x48.
+    MAGNIFIER_48 = "magnifier-48.png";
 }
 
 /// The Run picture's drawings, smallest first, for [`sized`].
 pub static RUN: &[&Icon] = &[&RUN_32, &RUN_64];
 /// The Show Desktop picture's drawings, smallest first, for [`sized`].
-pub static SHOW_DESKTOP: &[&Icon] = &[&SHOW_DESKTOP_16, &SHOW_DESKTOP_32];
+pub static SHOW_DESKTOP: &[&Icon] = &[
+    &SHOW_DESKTOP_16,
+    &SHOW_DESKTOP_24,
+    &SHOW_DESKTOP_32,
+    &SHOW_DESKTOP_48,
+];
 /// The Magnifier picture's drawings, smallest first, for [`sized`].
-pub static MAGNIFIER: &[&Icon] = &[&MAGNIFIER_16, &MAGNIFIER_32];
+pub static MAGNIFIER: &[&Icon] = &[&MAGNIFIER_16, &MAGNIFIER_24, &MAGNIFIER_32, &MAGNIFIER_48];
 /// The mains plug's drawings, smallest first, for [`sized`].
 pub static PLUG: &[&Icon] = &[&AC_32, &AC_64];
 
@@ -382,6 +395,14 @@ mod tests {
                 &PRINTER_32,
                 &RUN_32,
                 &RUN_64,
+                &SHOW_DESKTOP_16,
+                &SHOW_DESKTOP_24,
+                &SHOW_DESKTOP_32,
+                &SHOW_DESKTOP_48,
+                &MAGNIFIER_16,
+                &MAGNIFIER_24,
+                &MAGNIFIER_32,
+                &MAGNIFIER_48,
             ] {
                 out.push((format!("{icon:?} at {s}"), icon.canvas_at(s)));
             }
@@ -439,5 +460,53 @@ mod tests {
         assert_eq!(big.get(12, 20), outline);
         assert_eq!(big.get(20, 2) >> 24, 0, "a rounded prong tip");
         assert_ne!(big.pixels, small.resample_box(64, 64).pixels);
+    }
+
+    #[test]
+    fn own_icons_are_drawn_afresh_at_every_size() {
+        for set in [SHOW_DESKTOP, MAGNIFIER] {
+            for (i, big) in set.iter().enumerate() {
+                let side = big.size().0 as i32;
+                for small in &set[..i] {
+                    let cells = side / small.size().0 as i32;
+                    if cells * small.size().0 as i32 != side {
+                        continue;
+                    }
+                    let mut grown = Canvas::new(side as u32, side as u32);
+                    small.paint(&mut grown, 0, 0, cells);
+                    let pixels = big.canvas().pixels;
+                    let differ = (pixels.iter().zip(&grown.pixels))
+                        .filter(|(a, b)| a != b)
+                        .count();
+                    assert!(
+                        differ * 10 >= pixels.len(),
+                        "{big:?} differs from {small:?} grown in at least a tenth of its pixels, \
+                         not {differ} of {}",
+                        pixels.len()
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_magnifier_keeps_its_lens_handle_and_clear_corners_at_every_size() {
+        let (glass, handle) = (0xFFD6_E8FC, 0xFF22_262E);
+        for icon in MAGNIFIER {
+            let n = icon.size().0 as i32;
+            let c = icon.canvas();
+            let at =
+                |x: f64, y: f64| c.get((x * n as f64 / 16.0) as i32, (y * n as f64 / 16.0) as i32);
+            assert_eq!(at(8.0, 6.5), glass, "{icon:?}: the lens");
+            assert_eq!(at(14.0, 14.0), handle, "{icon:?}: the handle");
+            assert_eq!(c.get(n - 1, 0) >> 24, 0, "{icon:?}: top right clear");
+            assert_eq!(c.get(n - 1, n - 1) >> 24, 0, "{icon:?}: bottom right clear");
+        }
+        for icon in SHOW_DESKTOP {
+            let n = icon.size().0 as i32;
+            let c = icon.canvas();
+            assert_eq!(c.get(0, 0) >> 24, 0, "{icon:?}: top left clear");
+            assert_eq!(c.get(0, n - 1) >> 24, 0, "{icon:?}: bottom left clear");
+        }
     }
 }
