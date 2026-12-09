@@ -350,7 +350,7 @@ fn open_steps(
         at = open_dir(at.as_fd(), &part, false).map_err(|e| match e.raw_os_error() {
             Some(libc::ELOOP | libc::ENOTDIR) => io::Error::new(
                 io::ErrorKind::InvalidData,
-                "its original folder is a link or a file now",
+                reprisekit::tr!("restore-folder-not-a-folder"),
             ),
             _ => e,
         })?;
@@ -369,7 +369,7 @@ pub(crate) fn changed() -> io::Error {
 pub(crate) fn other_drive() -> io::Error {
     io::Error::new(
         io::ErrorKind::CrossesDevices,
-        "its original folder is on another drive",
+        reprisekit::tr!("restore-folder-other-drive"),
     )
 }
 
@@ -385,12 +385,12 @@ pub(crate) fn beneath(top: &Path, path: &Path) -> Option<PathBuf> {
 pub(crate) fn outside() -> io::Error {
     io::Error::new(
         io::ErrorKind::InvalidData,
-        "the Recycle Bin's record puts it outside its drive",
+        reprisekit::tr!("restore-record-outside-drive"),
     )
 }
 
 fn open_drive_root(top: &Path, root: &Path, uid: u32) -> io::Result<OwnedFd> {
-    let refused = |why: &str| io::Error::new(io::ErrorKind::PermissionDenied, why.to_string());
+    let refused = |why: String| io::Error::new(io::ErrorKind::PermissionDenied, why);
     let top_fd = open_dir(cwd(), &c_path(top)?, true)?;
     let name = c_name(root.file_name().unwrap_or_default())?;
     let own = if root.parent() == Some(top) {
@@ -398,13 +398,13 @@ fn open_drive_root(top: &Path, root: &Path, uid: u32) -> io::Result<OwnedFd> {
     } else {
         let shared = open_dir(top_fd.as_fd(), c".Trash", false).map_err(not_a_bin)?;
         if stat_fd(shared.as_fd())?.st_mode & libc::S_ISVTX == 0 {
-            return Err(refused("the drive's shared Recycle Bin is not sticky"));
+            return Err(refused(reprisekit::tr!("drive-bin-not-sticky")));
         }
         open_dir(shared.as_fd(), &name, false)
     }
     .map_err(not_a_bin)?;
     if stat_fd(own.as_fd())?.st_uid != uid {
-        return Err(refused("the drive's Recycle Bin is not yours"));
+        return Err(refused(reprisekit::tr!("drive-bin-not-yours")));
     }
     Ok(own)
 }
@@ -498,7 +498,7 @@ fn not_a_bin(e: io::Error) -> io::Error {
     match e.raw_os_error() {
         Some(libc::ELOOP | libc::ENOTDIR) => io::Error::new(
             io::ErrorKind::PermissionDenied,
-            "the drive's Recycle Bin is a link or a file",
+            reprisekit::tr!("drive-bin-not-a-folder"),
         ),
         _ => e,
     }

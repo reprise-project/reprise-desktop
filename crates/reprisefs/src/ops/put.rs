@@ -985,7 +985,7 @@ pub(crate) fn land_part(
     if crate::trash::name_taken(to).unwrap_or(false) {
         return Err(io::Error::new(
             io::ErrorKind::AlreadyExists,
-            format!("{} already exists", to.display()),
+            reprisekit::tr!("name-taken", path = to.display().to_string()),
         ));
     }
     let part = make_part(to.parent().unwrap_or(Path::new(".")), make)?;
