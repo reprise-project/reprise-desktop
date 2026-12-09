@@ -137,15 +137,15 @@ fn a_selection_change_while_a_read_is_out_waits_for_it_and_reads_only_the_latest
     let (_dir, mut ex) = shown(&mut ctx);
     let gate = Arc::new(std::sync::RwLock::new(()));
     let closed = gate.write().expect("lock");
-    let installed = crate::panereader::Parts::installed();
-    let real = installed.fetch.clone();
+    let base = crate::panereader::Parts::unhurried();
+    let real = base.fetch.clone();
     let held = gate.clone();
     let parts = crate::panereader::Parts {
         fetch: Arc::new(move |p, cap, opened| {
             drop(held.read());
             real(p, cap, opened)
         }),
-        ..installed
+        ..base
     };
     ex.pane = Some(Pane::with_parts(&ctx, parts));
     pick(&mut ex, &["notes.txt"], &mut ctx);
@@ -316,15 +316,15 @@ fn a_blocked_listing_pool_does_not_block_the_pane() {
 /// A pane whose reads block until the returned lock's write guard drops.
 fn gated(ctx: &Ctx) -> (Pane, Arc<std::sync::RwLock<()>>) {
     let gate = Arc::new(std::sync::RwLock::new(()));
-    let installed = crate::panereader::Parts::installed();
-    let real = installed.fetch.clone();
+    let base = crate::panereader::Parts::unhurried();
+    let real = base.fetch.clone();
     let held = gate.clone();
     let parts = crate::panereader::Parts {
         fetch: Arc::new(move |p, cap, opened| {
             drop(held.read());
             real(p, cap, opened)
         }),
-        ..installed
+        ..base
     };
     (Pane::with_parts(ctx, parts), gate)
 }
@@ -410,14 +410,14 @@ fn a_switch_into_glass_shows_the_selection_in_the_preview_pane() {
 fn stepped(ctx: &Ctx) -> (Pane, std::sync::mpsc::Sender<()>) {
     let (step, steps) = std::sync::mpsc::channel::<()>();
     let steps = std::sync::Mutex::new(steps);
-    let installed = crate::panereader::Parts::installed();
-    let real = installed.fetch.clone();
+    let base = crate::panereader::Parts::unhurried();
+    let real = base.fetch.clone();
     let parts = crate::panereader::Parts {
         fetch: Arc::new(move |p, cap, opened| {
             let _ = steps.lock().expect("steps").recv();
             real(p, cap, opened)
         }),
-        ..installed
+        ..base
     };
     (Pane::with_parts(ctx, parts), step)
 }

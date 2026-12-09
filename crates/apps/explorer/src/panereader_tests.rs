@@ -171,8 +171,8 @@ fn a_call_refused_for_a_full_budget_marks_nothing() {
     let path = dir.path().join("a.txt");
     std::fs::write(&path, "fine\n").expect("write");
     let refused = Arc::new(AtomicBool::new(true));
-    let (installed, refuse) = (Parts::installed(), refused.clone());
-    let guard = installed.guard.clone();
+    let (base, refuse) = (Parts::unhurried(), refused.clone());
+    let guard = base.guard.clone();
     let parts = Parts {
         guard: Arc::new(move |p, call| {
             if refuse.swap(false, Ordering::SeqCst) {
@@ -182,7 +182,7 @@ fn a_call_refused_for_a_full_budget_marks_nothing() {
             guard(p, call)
         }),
         cache: false,
-        ..installed
+        ..base
     };
     let mut marks = Marks::default();
     let first = read(&parts, &mut marks, &request(&path, Route::Text));
@@ -198,7 +198,7 @@ fn a_mark_expires() {
     std::fs::write(&path, "back\n").expect("write");
     let parts = Parts {
         cache: false,
-        ..Parts::installed()
+        ..Parts::unhurried()
     };
     let mut marks = Marks::default();
     let now = Instant::now();
@@ -222,7 +222,7 @@ fn a_route_that_panics_answers_no_preview_and_the_reader_goes_on() {
     let parts = Parts {
         sample: Arc::new(|_, _, _| panic!("a sampler bug")),
         cache: false,
-        ..Parts::installed()
+        ..Parts::unhurried()
     };
     let r = Reader::spawn(parts, Waker::noop());
     let answer = |r: &Reader| {

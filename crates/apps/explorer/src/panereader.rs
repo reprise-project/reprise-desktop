@@ -115,6 +115,16 @@ impl Parts {
             cache: true,
         }
     }
+
+    /// [`Parts::installed`] with each read run to its end: a test reading a small file has no
+    /// deadline a loaded run could make it miss.
+    #[cfg(test)]
+    pub(crate) fn unhurried() -> Parts {
+        Parts {
+            guard: Arc::new(|_, call| call()),
+            ..Parts::installed()
+        }
+    }
 }
 
 /// Folders whose open missed the deadline, and when.
