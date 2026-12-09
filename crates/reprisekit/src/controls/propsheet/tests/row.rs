@@ -352,6 +352,17 @@ fn tab_runs_address_search_list_page() {
 }
 
 #[test]
+fn esc_in_the_address_hands_the_keyboard_to_the_page() {
+    let theme = glass_theme(glass::Mode::Light);
+    let mut s = row_sheet(&theme);
+    s.row_key(keysym::F4, false, false, false);
+    assert!(s.editing_address());
+    assert_eq!(s.key(form::Key::Escape, None), Event::Redraw);
+    assert!(!s.editing_address());
+    assert_eq!(focused(&s), Some("check"));
+}
+
+#[test]
 fn ctrl_e_takes_the_search_field_and_esc_leaves_it() {
     let theme = glass_theme(glass::Mode::Light);
     let mut s = row_sheet(&theme);

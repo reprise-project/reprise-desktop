@@ -403,9 +403,11 @@ impl PropSheet {
         self.open().items.iter().any(|it| it.mnemonic() == Some(ch))
     }
 
-    /// A key while the address edits: Enter goes, Esc returns to the crumbs, Tab and Shift+Tab
-    /// leave for the search field and the page's last stop.
+    /// A key while the address edits: Enter goes, Esc returns to the crumbs and hands the
+    /// keyboard to the page's first stop (the list without one), Tab and Shift+Tab leave for the
+    /// search field and the page's last stop.
     pub(super) fn address_key(&mut self, key: form::Key) -> Event {
+        let escape = key == form::Key::Escape;
         let crumbs = &mut self.row.crumbs;
         let ev = match key {
             form::Key::Tab { back } => {
@@ -424,6 +426,9 @@ impl PropSheet {
                 None => return Event::None,
             },
         };
+        if escape && !self.editing_address() && !self.open_mut().focus_edge(false) {
+            self.tabs.focused = true;
+        }
         match ev {
             breadcrumb::Event::Go(t) => self.go(t),
             breadcrumb::Event::None => Event::None,
