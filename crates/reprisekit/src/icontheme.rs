@@ -19,6 +19,7 @@ pub use decode::{
 pub use extra::{EXTRA_MAX_ENTRIES, EXTRA_MAX_FILES, EXTRA_MAX_FOLDERS, ExtraTree};
 pub use index::{DirEntry, DirKind};
 pub use listing::{LISTING_PX, ListingIcons, ListingSizes};
+pub use own::MAGNIFIER as MAGNIFIER_ICON;
 pub use own::SHOW_DESKTOP as SHOW_DESKTOP_ICON;
 
 use crate::mutex::lock;
