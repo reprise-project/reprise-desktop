@@ -399,7 +399,7 @@ fn level<'m>(
     if Mount::with(fd.as_fd(), &st) != dev {
         return Err(io::Error::new(
             io::ErrorKind::ResourceBusy,
-            "a folder in it is a mounted drive",
+            reprisekit::tr!("erase-holds-mount"),
         ));
     }
     let mut left = entries_at(fd.as_fd())?;
@@ -469,9 +469,7 @@ fn reopen<'a>(
     if let Some(n) = REOPENS_BEFORE_FAIL.get() {
         REOPENS_BEFORE_FAIL.set(n.checked_sub(1));
         if n == 0 {
-            return Err(io::Error::other(
-                "a folder in it was replaced while it was removed",
-            ));
+            return Err(io::Error::other(reprisekit::tr!("erase-folder-replaced")));
         }
     }
     let top = stack.len() - 1;
@@ -488,9 +486,7 @@ fn reopen<'a>(
         let fd = open_dir(at, &stack[i].name, false).map_err(named)?;
         let st = stat_fd(fd.as_fd()).map_err(named)?;
         if Mount::with(fd.as_fd(), &st) != dev || st.st_ino != stack[i].ino {
-            return Err(io::Error::other(
-                "a folder in it was replaced while it was removed",
-            ));
+            return Err(io::Error::other(reprisekit::tr!("erase-folder-replaced")));
         }
         stack[i].fd = Some(fd);
         if let Some(far) = i.checked_sub(1).filter(|&j| top - j >= OPEN_LEVELS) {

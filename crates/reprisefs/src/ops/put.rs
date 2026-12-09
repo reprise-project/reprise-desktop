@@ -1111,7 +1111,7 @@ pub(crate) fn go_on(stop: &AtomicBool) -> io::Result<()> {
     match stop.load(Ordering::Relaxed) {
         true => Err(io::Error::new(
             io::ErrorKind::Interrupted,
-            "The copy was cancelled.",
+            reprisekit::tr!("copy-cancelled"),
         )),
         false => Ok(()),
     }
@@ -1236,9 +1236,9 @@ pub(super) fn preflight_merge(
         if crossing && !plain {
             return Err(PutError::Io(io::Error::new(
                 io::ErrorKind::InvalidInput,
-                format!(
-                    "{} cannot be moved to another drive.",
-                    from.file_name().unwrap_or_default().to_string_lossy()
+                reprisekit::tr!(
+                    "special-other-drive",
+                    name = from.file_name().unwrap_or_default().to_string_lossy()
                 ),
             )));
         }
@@ -1272,7 +1272,7 @@ pub(super) fn preflight_merge(
 fn too_deep() -> io::Error {
     io::Error::new(
         io::ErrorKind::InvalidInput,
-        format!("The folder is more than {MAX_DEPTH} levels deep."),
+        reprisekit::tr!("folder-too-deep", depth = MAX_DEPTH),
     )
 }
 
@@ -2094,7 +2094,7 @@ pub(crate) fn put_in_until(
             let text = shortcut(&name).ok_or_else(|| {
                 io::Error::new(
                     io::ErrorKind::InvalidInput,
-                    "a name with a control character cannot go in a shortcut",
+                    reprisekit::tr!("shortcut-control-character"),
                 )
             })?;
             go_on(stop)?;

@@ -60,10 +60,10 @@ pub fn refuse_holding_mount(root: &Path) -> io::Result<()> {
     if let Some(inner) = mount_under(root, dev_of, &mount_points())? {
         return Err(io::Error::new(
             io::ErrorKind::ResourceBusy,
-            format!(
-                "{} contains a mounted drive at {}",
-                root.display(),
-                inner.display()
+            reprisekit::tr!(
+                "holds-mount",
+                root = root.display().to_string(),
+                inner = inner.display().to_string()
             ),
         ));
     }
