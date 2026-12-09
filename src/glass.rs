@@ -89,11 +89,39 @@ struct Beneath {
     backdrop: OutputBackdrop,
     glass: Weak<Glass>,
     reuse: Reuse,
+    /// Where its glass lay at the last update ([`Stacked::place`]).
+    place: Rectangle<i32, Logical>,
+    /// When `place` last changed: its glass moved or resized.
+    moved: Option<Instant>,
+}
+
+impl Beneath {
+    /// Whether it is output-sized and stays so at `now`.
+    fn output_sized(&self, now: Instant) -> bool {
+        self.backdrop.within.is_some() && moving(self.moved, now)
+    }
 }
 
 /// How long a private backdrop outlives its last use: glass dragged past other glass resumes it,
 /// its damage tracker drawing only what changed in between.
 const KEEP_IDLE: Duration = Duration::from_secs(2);
+
+/// How many private backdrops an output holds output-sized at once: each is three textures the
+/// size of the output.
+const OUTPUT_SIZED: usize = 2;
+
+/// Whether glass whose feed last changed at `moved` draws from an output-sized private backdrop
+/// at `now`, `others` on its output doing so already: only glass that moves draws less from one.
+fn output_sized(moved: Option<Instant>, now: Instant, others: usize) -> bool {
+    others < OUTPUT_SIZED && moving(moved, now)
+}
+
+fn moving(moved: Option<Instant>, now: Instant) -> bool {
+    moved.is_some_and(|t| now.saturating_duration_since(t) <= KEEP_IDLE)
+}
+
+/// How many pieces a private backdrop keeps apart before it keeps only what its glass reads now.
+const KEPT_PIECES: usize = 16;
 
 /// When glass last drew from its private backdrop.
 #[derive(Debug, Default)]
@@ -124,9 +152,11 @@ impl Reuse {
 
 smithay::render_elements! {
     /// What a backdrop draws: the output's cut to the pieces its glass reads; a private one the
-    /// scene below its glass, cut to what feeds that glass and moved to the backdrop's top-left.
+    /// scene below its glass, cut to what feeds that glass and moved to the backdrop's top-left,
+    /// or when output-sized drawn only where it feeds that glass (`OutputBackdrop::within`).
     Private<=GlesRenderer>;
     Moved=RelocateRenderElement<CropRenderElement<Shared>>,
+    Whole=Shared,
     Cut=CropRenderElement<Shared>,
     Piece=NamespacedElement<CropRenderElement<Shared>>,
 }
@@ -228,6 +258,8 @@ struct Stacked {
     glass: Rc<Glass>,
     anchor: NodeId,
     reads: Reads,
+    /// Its pane's place in the layout: unlike its feed, a drag's quality leaves it alone.
+    place: Rectangle<i32, Logical>,
 }
 
 struct OutputBackdrop {
@@ -254,6 +286,12 @@ struct OutputBackdrop {
     catching_up: bool,
     /// The clear colour it was last drawn on: the tracker sees a change only when it draws.
     clear: Option<Color32F>,
+    /// The texels an output-sized private backdrop draws, where its glass reads the scene below
+    /// it; None for a backdrop that draws wherever its tracker finds a change.
+    within: Option<Rectangle<i32, Physical>>,
+    /// The texels an output-sized backdrop drew and keeps current, disjoint: they stay where they
+    /// lie on the output, so a moving glass draws only what it newly reads.
+    kept: Vec<Rectangle<i32, Physical>>,
     /// The dragged window showed on the output at its last screen frame ([`GlassCtx::trails_on`]).
     dragged: bool,
 }
@@ -615,12 +653,15 @@ impl GlassCtx {
                 ) else {
                     return None;
                 };
+                let pane = n.pane.borrow();
+                let place = Rectangle::new(at, pane.extent());
                 let at = (at - area.loc).to_f64().to_physical(scale);
-                let reads = Reads::of(&n.pane.borrow(), at, seen, scale, &pass);
+                let reads = Reads::of(&pane, at, seen, scale, &pass);
                 Some(Stacked {
                     glass,
                     anchor,
                     reads,
+                    place,
                 })
             })
             .collect();
@@ -682,48 +723,71 @@ impl GlassCtx {
                 r.intersection(whole).unwrap_or(r)
             });
             let key = (name.clone(), Rc::as_ptr(&glass));
-            if beneath
-                .get(&key)
-                .is_none_or(|b| b.backdrop.key != OutputBackdrop::key(held.size, scale))
-            {
-                let Some(backdrop) = OutputBackdrop::new(renderer, held, scale, &name) else {
+            let moved = match beneath.get(&key) {
+                Some(b) if b.place == n.place => b.moved,
+                Some(_) => Some(now),
+                None => None,
+            };
+            let others = (beneath.iter())
+                .filter(|(k, b)| k.0 == name && **k != key && b.output_sized(now))
+                .count();
+            let whole_sized = output_sized(moved, now, others);
+            let holds = if whole_sized { whole } else { held };
+            if beneath.get(&key).is_none_or(|b| {
+                b.backdrop.key != OutputBackdrop::key(holds.size, scale)
+                    || b.backdrop.within.is_some() != whole_sized
+            }) {
+                let Some(backdrop) = OutputBackdrop::new(renderer, holds, scale, &name) else {
                     continue;
                 };
-                let glass = Rc::downgrade(&glass);
-                let reuse = Reuse::default();
-                beneath.insert(
-                    key.clone(),
-                    Beneath {
-                        backdrop,
-                        glass,
-                        reuse,
-                    },
-                );
+                // A new picture: the glass draws whole from it once.
+                glass.refresh();
+                match beneath.get_mut(&key) {
+                    Some(b) => b.backdrop = backdrop,
+                    None => {
+                        let glass = Rc::downgrade(&glass);
+                        let reuse = Reuse::default();
+                        beneath.insert(
+                            key.clone(),
+                            Beneath {
+                                backdrop,
+                                glass,
+                                reuse,
+                                place: n.place,
+                                moved,
+                            },
+                        );
+                    }
+                }
             }
             let Some(b) = beneath.get_mut(&key) else {
                 continue;
             };
-            // Moved glass of the same size keeps the textures: the tracker sees every element move.
-            b.backdrop.area = held;
+            (b.place, b.moved) = (n.place, moved);
+            // A feed-sized backdrop of glass moved at the same size keeps its textures: the
+            // tracker sees every element move.
+            b.backdrop.area = holds;
             let cut = shrunk(held, d);
             let view = View::new(area, scale / f64::from(d));
             self.drawing_beneath.set(Some(d));
-            let elements: Vec<Private> = scene
-                .elements_below(renderer, anchor, &view)
-                .into_iter()
-                .filter_map(|e| {
-                    CropRenderElement::from_element(Shared(Rc::new(e)), view.scale, cut)
-                })
-                .map(|e| {
-                    let to = Point::from((-cut.loc.x, -cut.loc.y));
-                    Private::Moved(RelocateRenderElement::from_element(
-                        e,
-                        to,
-                        Relocate::Relative,
-                    ))
-                })
-                .collect();
+            let below = (scene.elements_below(renderer, anchor, &view).into_iter())
+                .map(|e| Shared(Rc::new(e)));
+            let elements: Vec<Private> = match whole_sized {
+                true => below.map(Private::Whole).collect(),
+                false => below
+                    .filter_map(|e| CropRenderElement::from_element(e, view.scale, cut))
+                    .map(|e| {
+                        let to = Point::from((-cut.loc.x, -cut.loc.y));
+                        Private::Moved(RelocateRenderElement::from_element(
+                            e,
+                            to,
+                            Relocate::Relative,
+                        ))
+                    })
+                    .collect(),
+            };
             self.drawing_beneath.set(None);
+            b.backdrop.within = whole_sized.then_some(cut);
             if let Some(source) = self.redraw(
                 renderer,
                 &mut b.backdrop,
@@ -737,8 +801,13 @@ impl GlassCtx {
                 used.push(key);
             }
         }
+        // An output-sized backdrop whose glass stopped moving goes: it comes back feed-sized.
         beneath.retain(|k, b| {
-            k.0 != name || used.contains(k) || (b.reuse.kept(now) && b.glass.strong_count() > 0)
+            k.0 != name
+                || used.contains(k)
+                || (b.reuse.kept(now)
+                    && b.glass.strong_count() > 0
+                    && (b.backdrop.within.is_none() || moving(b.moved, now)))
         });
     }
 
@@ -781,6 +850,8 @@ impl GlassCtx {
         // Without a capturing element the damage is known before drawing, so the picture's blur
         // can draw the backdrop inside its own frame.
         let inside = !elements.iter().any(Element::is_framebuffer_effect);
+        // keep_within counts every texel it names as drawn, which only the blur's own frame does.
+        debug_assert!(inside || b.within.is_none());
         let age = usize::from(b.drawn && (!inside || b.clear == Some(clear)));
         let rendered = match inside {
             true => b
@@ -805,6 +876,10 @@ impl GlassCtx {
                 b.drawn = false;
                 return None;
             }
+        };
+        let damage = match b.within {
+            Some(cut) => keep_within(&mut b.kept, cut, &damage, age > 0),
+            None => damage,
         };
         b.drawn = true;
         b.clear = Some(clear);
@@ -1314,16 +1389,48 @@ impl OutputBackdrop {
             owed: false,
             catching_up: false,
             clear: None,
+            within: None,
+            kept: Vec::new(),
             dragged: false,
         })
     }
+}
+
+/// The texels a backdrop drawn only within `cut` draws this update, disjoint: the tracker's
+/// `damage` there and what of `cut` it did not keep. `current` false: nothing drawn before is.
+/// `kept` becomes what is current after the draw: what the damage reaches outside `cut` is not.
+fn keep_within(
+    kept: &mut Vec<Rectangle<i32, Physical>>,
+    cut: Rectangle<i32, Physical>,
+    damage: &[Rectangle<i32, Physical>],
+    current: bool,
+) -> Vec<Rectangle<i32, Physical>> {
+    let before = match current {
+        true => std::mem::take(kept),
+        false => Vec::new(),
+    };
+    let fresh = Rectangle::subtract_rects_many_in_place(vec![cut], before.iter().copied());
+    let changed = damage.iter().filter_map(|r| r.intersection(cut)).collect();
+    let mut draw = Rectangle::subtract_rects_many_in_place(changed, fresh.iter().copied());
+    draw.extend(fresh);
+    draw.retain(|r| !r.is_empty());
+    let mut still = Rectangle::subtract_rects_many_in_place(
+        before,
+        damage.iter().copied().chain(std::iter::once(cut)),
+    );
+    if still.len() >= KEPT_PIECES {
+        still.clear();
+    }
+    still.push(cut);
+    *kept = still;
+    draw
 }
 
 #[derive(Debug, PartialEq)]
 struct Reads {
     needed: Vec<Rectangle<i32, Physical>>,
     reach: Vec<Rectangle<i32, Physical>>,
-    /// The bounds of `reach` grown by the blur's reach again: what a private backdrop holds. None
+    /// The bounds of `reach` grown by the blur's reach again: what a private backdrop draws. None
     /// for glass off the output.
     feed: Option<Rectangle<i32, Physical>>,
 }
