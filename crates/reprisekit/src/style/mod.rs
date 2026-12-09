@@ -868,6 +868,13 @@ impl Style {
         self
     }
 
+    /// [`Style::with_text_color`] for each (part, state, colour).
+    pub fn with_text_colors(self, inks: Vec<(Part, State, Color)>) -> Style {
+        inks.into_iter().fold(self, |st, (part, state, c)| {
+            st.with_text_color(part, state, c)
+        })
+    }
+
     pub fn text_color(&self, part: Part, state: State) -> Option<Color> {
         self.text_colors
             .get(&(part, state))

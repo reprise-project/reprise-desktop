@@ -1253,6 +1253,7 @@ pub mod keysym {
     pub const KP_PAGE_DOWN: u32 = 0xff9b;
     pub const KP_HOME: u32 = 0xff95;
     pub const KP_END: u32 = 0xff9c;
+    pub const F1: u32 = 0xffbe;
     pub const F2: u32 = 0xffbf;
     pub const F3: u32 = 0xffc0;
     pub const F4: u32 = 0xffc1;

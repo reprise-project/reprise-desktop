@@ -90,6 +90,21 @@ pub enum Part {
     CommandButton,
     /// A command bar's round help mark.
     CommandHelp,
+    /// A ribbon's band behind its quick access row and its tab row.
+    RibbonBar,
+    /// A ribbon's panel under its tabs, the face behind the current tab's groups and a drawer's.
+    RibbonPanel,
+    /// A ribbon tab: Hot, and Checked for the current tab, open at its foot into the panel.
+    /// Nothing at rest.
+    RibbonTab,
+    /// A ribbon group's separator down its right edge: Normal, and Hot under the pointer.
+    RibbonGroup,
+    /// A ribbon command's box: Hot, Pressed, Checked (latched) and CheckedHot. Nothing at rest.
+    RibbonButton,
+    /// A ribbon's application button: Normal, Hot and Pressed (its menu open).
+    RibbonApp,
+    /// A key tip's badge: Normal, and Disabled over a greyed command.
+    RibbonKeyTip,
     /// The nav row's pill behind Back and Forward, over the frame's glass.
     NavPill,
     /// Back's and Forward's round buttons: Normal, Hot, Pressed and Disabled.

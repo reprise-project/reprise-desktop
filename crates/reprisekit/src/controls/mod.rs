@@ -94,6 +94,7 @@ pub mod rebar;
 pub mod regionselect;
 pub mod remotepassword;
 pub mod replacebox;
+pub mod ribbon;
 pub mod rowsdlg;
 pub mod scrollbar;
 pub mod scrollview;

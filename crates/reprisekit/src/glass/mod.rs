@@ -42,6 +42,7 @@ mod pie;
 mod popups;
 pub mod preview;
 pub mod projector;
+mod ribbon;
 mod scrollbar;
 mod selbox;
 pub mod shadow;
@@ -389,6 +390,8 @@ fn made(s: &Settings, small_bar: bool, scale: i32) -> crate::style::Style {
                 State::Normal,
                 docstrip::glyph_ink(&docstrip::GLASS, s.mode),
             )
+            .with_painted_group(&ribbon::PARTS, move || ribbon::parts(s.mode, scale))
+            .with_text_colors(ribbon::inks(s.mode))
         }
     }
 }

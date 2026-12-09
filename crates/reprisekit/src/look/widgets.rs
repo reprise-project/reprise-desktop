@@ -153,6 +153,12 @@ pub fn draw_calc_display(c: &mut Canvas, p: &Paint, r: Rect) {
     }
 }
 
+/// A small down arrow, 5 x 3 design px at scale `s`, centred in device rect `r`.
+pub fn draw_small_arrow(c: &mut Canvas, s: i32, r: Rect, ink: Color) {
+    let (x, y) = (r.x + (r.width - 5 * s) / 2, r.y + (r.height - 3 * s) / 2);
+    classic::widgets::draw_small_arrow(c, x, y, s, ink);
+}
+
 /// A push button's face with nothing on it, for a control that draws its own
 /// content over it (the colour button's swatch and drop arrow).
 pub fn draw_button_face(c: &mut Canvas, p: &Paint, r: Rect, enabled: bool, ptr: Interaction) {
@@ -1094,11 +1100,7 @@ pub fn draw_doc_adder(
             None if !has_menu => classic::widgets::draw_doc_plus(c, plus, s, ink),
             None => {
                 classic::widgets::draw_doc_plus(c, plus, s, ink);
-                let (x, y) = (
-                    arrow.x + (arrow.width - 5 * s) / 2,
-                    arrow.y + (arrow.height - 3 * s) / 2,
-                );
-                classic::widgets::draw_small_arrow(c, x, y, s, ink);
+                draw_small_arrow(c, s, arrow, ink);
             }
         }
     });
