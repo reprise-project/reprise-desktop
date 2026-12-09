@@ -960,6 +960,18 @@ impl KeyboardGrab<State> for SplitGrab {
         }
     }
 
+    // A key the input method took never reached the client, so the handle drops its repeats.
+    fn input_repeat(
+        &mut self,
+        data: &mut State,
+        handle: &mut KeyboardInnerHandle<'_, State>,
+        keycode: Keycode,
+        serial: Serial,
+        time: smithay::backend::input::InputTime,
+    ) {
+        handle.input_repeat(data, keycode, serial, time);
+    }
+
     fn set_focus(
         &mut self,
         data: &mut State,

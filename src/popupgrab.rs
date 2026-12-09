@@ -452,6 +452,17 @@ mod tests {
             handle.input(data, keycode, state, modifiers, serial, time);
         }
 
+        fn input_repeat(
+            &mut self,
+            data: &mut State,
+            handle: &mut smithay::input::keyboard::KeyboardInnerHandle<'_, State>,
+            keycode: smithay::input::keyboard::Keycode,
+            serial: Serial,
+            time: InputTime,
+        ) {
+            handle.input_repeat(data, keycode, serial, time);
+        }
+
         fn set_focus(
             &mut self,
             data: &mut State,
