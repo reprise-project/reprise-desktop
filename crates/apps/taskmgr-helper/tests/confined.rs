@@ -155,6 +155,17 @@ fn inspecting_reads_another_processs_facts() {
     let id = h.child.id();
     let children = std::fs::read_to_string(format!("/proc/{id}/task/{id}/children")).unwrap();
     let sleeper: u32 = children.trim().parse().unwrap();
+    // The forked shell may not have exec'd sleep yet.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while !std::fs::read_link(format!("/proc/{sleeper}/exe"))
+        .is_ok_and(|exe| exe.as_os_str().as_encoded_bytes().ends_with(b"/sleep"))
+    {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the sleeper runs sleep"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
     let reply = h.ask(Request::Facts {
         pid: sleeper,
         fields: Fields::IO.with(Fields::EXE),
