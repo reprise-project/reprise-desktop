@@ -40,9 +40,11 @@ pub fn translate(msg: Msg) -> Option<TrayMsg> {
 pub fn rows() -> Rows<TrayMsg> {
     let mut rows = Rows::default();
     rows.add(TrayMsg::Open, |id| {
-        Node::row(id, tr!("tray-review")).as_default()
+        Node::row(id, tr!("tray-review")).marked().as_default()
     })
-    .add(TrayMsg::Check, |id| Node::row(id, tr!("tray-check")));
+    .add(TrayMsg::Check, |id| {
+        Node::row(id, tr!("tray-check")).marked()
+    });
     rows
 }
 

@@ -1,7 +1,7 @@
 use super::customize::{live_icon, past_art, past_icon, refill_past, remember, repicture, reword};
 use super::icons::icon_sizes;
 use super::icons::pixmap_to_source;
-use super::menu::{SubmenuRequest, menu_items, strip_mnemonic};
+use super::menu::{SubmenuRequest, menu_items, split_mnemonic};
 use super::place::{Change, Order, Place, arrange, merge_item, muted, placement, shows_chevron};
 use super::pointer::click_command;
 use crate::icontheme::IconCache;
@@ -530,12 +530,17 @@ fn closing_menus_drops_the_requests_they_belong_to() {
 }
 
 #[test]
-fn strip_mnemonic_drops_single_underscores_and_keeps_doubles() {
-    assert_eq!(strip_mnemonic("_File"), "File");
-    assert_eq!(strip_mnemonic("Save _As..."), "Save As...");
-    assert_eq!(strip_mnemonic("100__percent"), "100_percent");
-    assert_eq!(strip_mnemonic("plain"), "plain");
-    assert_eq!(strip_mnemonic(""), "");
+fn split_mnemonic_keys_the_first_single_underscore_and_keeps_doubles() {
+    assert_eq!(split_mnemonic("_File"), ("File".into(), Some(0)));
+    assert_eq!(
+        split_mnemonic("Save _As..."),
+        ("Save As...".into(), Some(5))
+    );
+    assert_eq!(split_mnemonic("100__percent"), ("100_percent".into(), None));
+    assert_eq!(split_mnemonic("a__b _c _d"), ("a_b c d".into(), Some(4)));
+    assert_eq!(split_mnemonic("Café _Öl"), ("Café Öl".into(), Some(5)));
+    assert_eq!(split_mnemonic("trailing_"), ("trailing".into(), None));
+    assert_eq!(split_mnemonic(""), (String::new(), None));
 }
 
 fn merge(bar: &mut Vec<TrayItem>, hidden: &mut Vec<TrayItem>, it: TrayItem) -> bool {
@@ -1491,7 +1496,11 @@ fn menu_items_maps_nodes_and_skips_invisible() {
     let (items, ids) = menu_items(&nodes);
     assert_eq!(items.len(), 5);
     assert_eq!(ids, vec![Some(1), None, Some(4), Some(5), Some(6)]);
-    assert_eq!(items[0], MenuItem::entry("Connect"));
+    assert_eq!(
+        items[0],
+        MenuItem::entry("Connect").mnemonic(Some(0)),
+        "the label's _ marks its access key"
+    );
     assert_eq!(items[1], MenuItem::Separator);
     assert_eq!(
         items[2],

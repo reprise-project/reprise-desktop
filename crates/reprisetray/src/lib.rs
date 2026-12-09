@@ -115,6 +115,8 @@ pub type Pixmaps = Vec<(i32, Vec<u8>)>;
 pub struct Node {
     pub id: i32,
     pub label: String,
+    /// The row's access key, a char index into `label`, set by [`Node::marked`].
+    pub mnemonic: Option<usize>,
     pub separator: bool,
     pub toggle: Option<bool>,
     /// The toggle is one of a set of radio rows (a bullet) rather than a checkmark.
@@ -133,6 +135,7 @@ impl Node {
         Node {
             id,
             label: label.into(),
+            mnemonic: None,
             separator: false,
             toggle: None,
             radio: false,
@@ -145,6 +148,7 @@ impl Node {
         Node {
             id,
             label: String::new(),
+            mnemonic: None,
             separator: true,
             toggle: None,
             radio: false,
@@ -159,6 +163,44 @@ impl Node {
             enabled: false,
             ..Node::row(id, label)
         }
+    }
+
+    /// Reads the first `&` in the label as the row's access key, as the kit's menus do; `&&` is a
+    /// literal `&`. For translated rows, never for names a row shows.
+    pub fn marked(self) -> Node {
+        let mut label = String::with_capacity(self.label.len());
+        let mut mnemonic = None;
+        let mut chars = self.label.chars().peekable();
+        while let Some(c) = chars.next() {
+            if c != '&' {
+                label.push(c);
+            } else if chars.peek() == Some(&'&') {
+                chars.next();
+                label.push('&');
+            } else if mnemonic.is_none() && chars.peek().is_some() {
+                mnemonic = Some(label.chars().count());
+            }
+        }
+        Node {
+            label,
+            mnemonic,
+            ..self
+        }
+    }
+
+    /// The label as dbusmenu sends it: `_` before the access key, every literal `_` doubled.
+    pub fn dbus_label(&self) -> String {
+        let mut out = String::with_capacity(self.label.len() + 1);
+        for (i, c) in self.label.chars().enumerate() {
+            if Some(i) == self.mnemonic {
+                out.push('_');
+            }
+            if c == '_' {
+                out.push('_');
+            }
+            out.push(c);
+        }
+        out
     }
 
     pub fn as_default(self) -> Node {
@@ -228,7 +270,7 @@ impl<T: Hash + PartialEq + Clone> Rows<T> {
 
     /// The Airplane Mode check row for `mode` as `row`. Under a hardware kill it greys, with
     /// `note`'s greyed row under it saying
-    /// `killed`. `label` is the check row's text.
+    /// `killed`. `label` is the check row's text, its `&` marking the access key.
     pub fn airplane(
         &mut self,
         row: T,
@@ -240,7 +282,7 @@ impl<T: Hash + PartialEq + Clone> Rows<T> {
         let held = mode == Mode::Killed;
         self.add(row, |id| Node {
             enabled: !held,
-            ..Node::toggle(id, label, mode.on())
+            ..Node::toggle(id, label, mode.on()).marked()
         });
         if held {
             self.add(note, |id| Node::inert(id, killed));
@@ -323,7 +365,7 @@ fn props(node: &Node) -> Vec<(&'static str, Variant<'static>)> {
         return vec![("type", Variant::from("separator"))];
     }
     let mut out = vec![
-        ("label", Variant::from(node.label.clone())),
+        ("label", Variant::from(node.dbus_label())),
         ("enabled", Variant::from(node.enabled)),
         ("visible", Variant::from(true)),
     ];
@@ -1783,6 +1825,31 @@ mod tests {
             "the separator row must carry type=separator"
         );
         assert_eq!(prop(&sep, "label"), None);
+    }
+
+    /// A marked row sends its access key as dbusmenu's `_`; a name's own `_` goes doubled, so
+    /// the host shows it and takes no key from it.
+    #[test]
+    fn labels_send_the_access_key_and_double_literal_underscores() {
+        let label = |n: Node| prop(&node_value(&n), "label");
+        assert_eq!(
+            label(Node::row(1, "Open Volume &Control").marked()),
+            Some(owned(Variant::from("Open Volume _Control")))
+        );
+        assert_eq!(
+            label(Node::row(1, "Tom && Jerry &Mode").marked()),
+            Some(owned(Variant::from("Tom & Jerry _Mode")))
+        );
+        assert_eq!(
+            label(Node::row(1, "HP_LaserJet")),
+            Some(owned(Variant::from("HP__LaserJet")))
+        );
+        assert_eq!(
+            label(Node::row(1, "my_&vpn").marked()),
+            Some(owned(Variant::from("my___vpn")))
+        );
+        let marked = Node::row(1, "E&xit").marked();
+        assert_eq!((marked.label.as_str(), marked.mnemonic), ("Exit", Some(1)));
     }
 
     #[test]

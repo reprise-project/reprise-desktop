@@ -143,11 +143,11 @@ battery-low-body = { $alias } has { $percent }% battery left.
 
 ## The notification area icon
 tray-title = Bluetooth
-tray-show = Show Bluetooth Devices
-tray-add = Add a Bluetooth Device
-tray-turn-off = Turn Bluetooth Off
-tray-turn-on = Turn Bluetooth On
-tray-exit = Exit
+tray-show = &Show Bluetooth Devices
+tray-add = A&dd a Bluetooth Device
+tray-turn-off = &Turn Bluetooth Off
+tray-turn-on = &Turn Bluetooth On
+tray-exit = E&xit
 tray-no-adapter = No Bluetooth adapter
 tray-off = Bluetooth is off
 tray-connected =

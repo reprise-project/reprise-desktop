@@ -57,11 +57,11 @@ pub fn menu(s: &Snapshot) -> Rows<TrayMsg> {
         }
     }
     rows.add(TrayMsg::Show, |id| {
-        Node::row(id, tr!("tray-show")).as_default()
+        Node::row(id, tr!("tray-show")).marked().as_default()
     });
     if let Some(a) = &s.adapter {
         if a.powered {
-            rows.add(TrayMsg::Add, |id| Node::row(id, tr!("tray-add")));
+            rows.add(TrayMsg::Add, |id| Node::row(id, tr!("tray-add")).marked());
         }
         let word = if a.powered {
             tr!("tray-turn-off")
@@ -69,7 +69,7 @@ pub fn menu(s: &Snapshot) -> Rows<TrayMsg> {
             tr!("tray-turn-on")
         };
         rows.separator()
-            .add(TrayMsg::TogglePower, |id| Node::row(id, word));
+            .add(TrayMsg::TogglePower, |id| Node::row(id, word).marked());
     }
     if let Some(mode) = s.airplane {
         rows.airplane(
@@ -81,7 +81,7 @@ pub fn menu(s: &Snapshot) -> Rows<TrayMsg> {
         );
     }
     rows.separator()
-        .add(TrayMsg::Exit, |id| Node::row(id, tr!("tray-exit")));
+        .add(TrayMsg::Exit, |id| Node::row(id, tr!("tray-exit")).marked());
     rows
 }
 

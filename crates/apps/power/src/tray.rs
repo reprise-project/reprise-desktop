@@ -41,17 +41,17 @@ pub fn menu(p: &Profiles, awake: bool) -> Rows<TrayMsg> {
         rows.separator();
     }
     rows.add(TrayMsg::OpenMeter, |id| {
-        Node::row(id, tr!("menu-meter")).as_default()
+        Node::row(id, tr!("menu-meter")).marked().as_default()
     })
     .add(TrayMsg::OpenProperties, |id| {
-        Node::row(id, tr!("menu-properties"))
+        Node::row(id, tr!("menu-properties")).marked()
     })
     .separator()
     .add(TrayMsg::KeepAwake, |id| {
-        Node::toggle(id, tr!("menu-keep-awake"), awake)
+        Node::toggle(id, tr!("menu-keep-awake"), awake).marked()
     })
     .separator()
-    .add(TrayMsg::Exit, |id| Node::row(id, tr!("menu-exit")));
+    .add(TrayMsg::Exit, |id| Node::row(id, tr!("menu-exit")).marked());
     rows
 }
 
