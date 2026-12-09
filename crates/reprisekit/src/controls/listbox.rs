@@ -491,7 +491,11 @@ pub fn draw(
             };
             let shown = text.ellipsize(d, dw, false, px);
             let dr = Rect::new(dx, dy, dw, line_h);
-            text.draw_clipped(c, dr, row, &shown, false, cs.gray_text, Align::Left, px);
+            let ink = match boxed && mark.selected {
+                true => item::dimmed_on_selection(p),
+                false => cs.gray_text,
+            };
+            text.draw_clipped(c, dr, row, &shown, false, ink, Align::Left, px);
         }
         if let (Some(Some(m)), Some(r)) = (lb.meters.get(i), meter_rect(lb, lay, i)) {
             c.with_clip(inner, |c| peakmeter::draw(c, p, m, &peakmeter::layout(r)));
@@ -950,6 +954,80 @@ mod tests {
             cs.window.argb(),
             "window between the highlight and the detail"
         );
+    }
+
+    #[test]
+    fn dark_glass_lightens_the_detail_on_a_selected_box_focused_or_not() {
+        use crate::interface::Interface;
+        crate::pins::fonts();
+        let mut lb = ListBox::new(vec!["Dummy Output".into(), "HDMI".into()], Some(0));
+        lb.detail = vec!["Default Device".into(); 2];
+        let mut got = Vec::new();
+        for (mode, on_box) in [
+            (crate::glass::Mode::Light, None),
+            (
+                crate::glass::Mode::Dark,
+                Some(crate::glass::DARK_DIMMED_ON_SELECTION),
+            ),
+        ] {
+            let g = crate::glass::Settings {
+                mode,
+                ..Default::default()
+            };
+            let base =
+                crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
+            let l = layout(&lb, Rect::new(0, 0, 300, 40), &base.controls());
+            for (active, s) in [true, false].into_iter().flat_map(|a| [(a, 1), (a, 2)]) {
+                let theme = base.scaled(s);
+                let text = TextRenderer::load(&theme.fonts);
+                let p = Paint {
+                    active,
+                    ..theme.paint()
+                };
+                let mut c = Canvas::new(300 * s as u32, 40 * s as u32);
+                draw(&mut c, &text, &p, &lb, &l, &[], None, theme.fonts.size_px);
+                let at = format!("{mode:?} active {active} scale {s}");
+                got.push((at.clone(), crate::pins::fnv(&c)));
+                let dx = l.inner.x + text_x(&lb, &l, &[]) + DETAIL_GAP;
+                let detail = |i: usize| {
+                    let x = dx * s + text.measure(&lb.items[i], false, theme.fonts.size_px);
+                    let y = (l.inner.y + i as i32 * l.row_h) * s;
+                    Rect::new(x, y, l.inner.right() * s - x, l.row_h * s)
+                };
+                let pixels = |r: Rect| {
+                    (r.y..r.bottom()).flat_map(move |y| (r.x..r.right()).map(move |x| (x, y)))
+                };
+                let red = |(x, y)| (c.get(x, y) >> 16) & 0xFF;
+                let grey = u32::from(p.cs.gray_text.r);
+                let keeps_grey =
+                    |r: Rect| pixels(r).any(|(x, y)| c.get(x, y) == p.cs.gray_text.argb());
+                match on_box {
+                    // Grey ink blended over a darker ground never comes out lighter than itself.
+                    Some(ink) => {
+                        let lightest = |r: Rect| pixels(r).map(red).max().unwrap_or(0);
+                        assert!(
+                            lightest(detail(0)) > (grey + u32::from(ink.r)) / 2,
+                            "{at}: the selected row's detail is lighter than gray_text"
+                        );
+                        assert!(
+                            lightest(detail(1)) <= grey,
+                            "{at}: a row off the box keeps gray_text"
+                        );
+                    }
+                    None => {
+                        assert!(
+                            keeps_grey(detail(0)),
+                            "{at}: the selected row keeps gray_text"
+                        );
+                        assert!(
+                            keeps_grey(detail(1)),
+                            "{at}: a row off the box keeps gray_text"
+                        );
+                    }
+                }
+            }
+        }
+        crate::pins::check("controls/listbox_glass_detail_on_selection", &got);
     }
 
     /// A checked list with icons, its detail in a right column: the column's entries end on one

@@ -13,6 +13,14 @@ pub fn boxed(p: &Paint) -> bool {
     p.look.style().is_some_and(styled::item::boxes_items)
 }
 
+/// Dimmed text (a row's detail) drawn on a selected item box: the style's
+/// [`dimmed_on_selection`](crate::style::Style::dimmed_on_selection), else `gray_text`.
+pub fn dimmed_on_selection(p: &Paint) -> Color {
+    (p.look.style())
+        .and_then(|st| st.dimmed_on_selection)
+        .unwrap_or(p.cs.gray_text)
+}
+
 /// `m`'s box across `r` (device px); true when the look boxes its items, whether or not `m`
 /// draws anything. A selection greys with `m.dim` when the window is inactive (`p.active`).
 pub fn draw_item(c: &mut Canvas, p: &Paint, r: Rect, m: Mark) -> bool {
