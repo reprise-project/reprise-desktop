@@ -11,6 +11,8 @@
 //! Until the owner's program calls [`Requests::wake_with`], for at most [`STARTING`] after the
 //! claim, it is still starting, and answers at once: the request waits in the queue for its first
 //! window.
+//! A program whose copies each show one of many things claims one name per thing instead
+//! ([`claim_shown`]): a start of a thing a copy shows hands its request to that copy.
 
 use crate::mutex::lock;
 use crate::peer::HostOnly;
@@ -131,7 +133,18 @@ impl Settled {
 pub struct Requests {
     rx: Receiver<(Request, Option<Settled>)>,
     wake: Wake,
+    answers: Option<Answers>,
 }
+
+/// What a [`claim_shown`] copy answers for: the object path of the name it asked for last, until
+/// [`Requests::gone`].
+#[derive(Default)]
+struct Answering {
+    path: Option<String>,
+    gone: bool,
+}
+
+type Answers = Arc<Mutex<Answering>>;
 
 impl Requests {
     /// Call `wake` after each request from now on. One that came before
@@ -139,6 +152,14 @@ impl Requests {
     /// this is called or [`STARTING`] passes, and waits for its loop from then on.
     pub fn wake_with(&self, wake: impl Fn() + Send + 'static) {
         *lock(&self.wake) = Some(Box::new(wake));
+    }
+
+    /// A [`claim_shown`] copy whose window is going, though the program still runs: every later
+    /// start is refused, and opens a window of its own.
+    pub fn gone(&self) {
+        if let Some(answers) = &self.answers {
+            lock(answers).gone = true;
+        }
     }
 
     /// The next request, taken: a [`claim_live`] owner answers its caller now. One its owner gave
@@ -193,6 +214,22 @@ fn claim_in(
             return Claim::Alone;
         }
     };
+    let (app, requests) = owner(live, None);
+    match own(&conn, name, app.clone(), RequestNameFlags::DO_NOT_QUEUE) {
+        Ok(true) => {
+            keep(name.to_string(), conn, app, connect);
+            Claim::First(requests)
+        }
+        Ok(false) => hand_over(&conn, name, action, live, proc),
+        Err(e) => {
+            log::warn!("could not own {name}: {e}");
+            Claim::Alone
+        }
+    }
+}
+
+/// An owner's object and the requests it takes.
+fn owner(live: Option<Duration>, answers: Option<Answers>) -> (Application, Requests) {
     let (tx, rx) = channel();
     let wake = Wake::default();
     let app = Application {
@@ -201,32 +238,144 @@ fn claim_in(
         host_only: HostOnly::default(),
         live: live.map(owner_wait),
         starting_until: Instant::now() + STARTING,
+        answers: answers.clone(),
     };
-    match own(&conn, name, app.clone()) {
-        Ok(true) => {
-            keep(name.to_string(), conn, app, connect);
-            return Claim::First(Requests { rx, wake });
-        }
-        Ok(false) => {}
-        Err(e) => {
-            log::warn!("could not own {name}: {e}");
-            return Claim::Alone;
-        }
-    }
-    let Some(owner) = crate::wait(crate::peer::owner(&conn, name)) else {
+    (app, Requests { rx, wake, answers })
+}
+
+/// Hands `action` to the copy that owns `name`, unless it runs in a sandbox under `proc`.
+fn hand_over(
+    conn: &Connection,
+    name: &str,
+    action: Option<(String, Vec<String>)>,
+    live: Option<Duration>,
+    proc: &Path,
+) -> Claim {
+    let Some(owner) = crate::wait(crate::peer::owner(conn, name)) else {
         log::info!("{name} lost its owner; running alone");
         return Claim::Alone;
     };
-    if crate::wait(crate::peer::sandboxed_under(&conn, &owner, proc)) {
+    if crate::wait(crate::peer::sandboxed_under(conn, &owner, proc)) {
         log::warn!("{name} is owned by a sandboxed program, which gets nothing; running alone");
         return Claim::Alone;
     }
-    match hand(&conn, &owner, name, action, live) {
+    match hand(conn, &owner, name, action, live) {
         Ok(()) => Claim::Handed,
         Err(e) => {
             log::warn!("the running copy of {name} did not answer: {e}");
             Claim::Alone
         }
+    }
+}
+
+/// What [`claim_shown`] found.
+pub enum Shown {
+    First(Requests, Showing),
+    /// A copy showing the same thing took the request: exit.
+    Handed,
+    /// No session bus: run as if alone.
+    Alone,
+}
+
+/// For a program each of whose copies shows one of many things at a time, one name per thing:
+/// a copy answers for the name of what it shows ([`Showing::show`]). With `hand`, a start of a
+/// thing a copy shows already hands that copy its request as [`claim_live`] does, and exits;
+/// without, or when that copy does not answer, this copy queues for the name and takes it over
+/// once the owner lets it go. A copy refuses a start for a name it no longer answers for.
+pub fn claim_shown(name: Option<&str>, hand: bool, within: Duration) -> Shown {
+    claim_shown_on(name, hand, within, crate::session)
+}
+
+/// [`claim_shown`] on the connections `connect` makes: one now, another once that one closes.
+fn claim_shown_on(
+    name: Option<&str>,
+    hand: bool,
+    within: Duration,
+    connect: impl Fn() -> zbus::Result<Connection> + Send + 'static,
+) -> Shown {
+    let conn = match connect() {
+        Ok(c) => c,
+        Err(e) => {
+            log::info!("no session bus, so no window takes another's start: {e}");
+            return Shown::Alone;
+        }
+    };
+    let answers = Answers::default();
+    let (app, requests) = owner(Some(within), Some(answers.clone()));
+    let mut showing = Showing {
+        conn,
+        connect: Box::new(connect),
+        app,
+        answers,
+        name: None,
+    };
+    if let Some(name) = name.filter(|_| hand) {
+        match showing.ask(name, RequestNameFlags::DO_NOT_QUEUE) {
+            Ok(true) => showing.name = Some(name.to_string()),
+            Ok(false) => {
+                let proc = Path::new("/proc");
+                let handed = hand_over(&showing.conn, name, None, Some(within), proc);
+                if let Claim::Handed = handed {
+                    return Shown::Handed;
+                }
+            }
+            Err(e) => log::warn!("could not own {name}: {e}"),
+        }
+    }
+    showing.show(name);
+    Shown::First(requests, showing)
+}
+
+/// The name a [`claim_shown`] copy answers for, moved as what it shows changes.
+pub struct Showing {
+    conn: Connection,
+    connect: Box<dyn Fn() -> zbus::Result<Connection> + Send>,
+    app: Application,
+    answers: Answers,
+    name: Option<String>,
+}
+
+impl Showing {
+    /// Answers for `name` from now on, queued behind a copy that owns it already, and no longer
+    /// for the name before; None answers for none. Blocks on the bus.
+    pub fn show(&mut self, name: Option<&str>) {
+        if self.conn.is_closed() {
+            match (self.connect)() {
+                // The names went with the closed connection.
+                Ok(conn) => (self.conn, self.name) = (conn, None),
+                Err(e) => log::warn!("no session bus to answer for what the window shows: {e}"),
+            }
+        }
+        if self.name.as_deref() == name {
+            return;
+        }
+        if let Some(old) = self.name.take() {
+            lock(&self.answers).path = None;
+            if let Err(e) = crate::wait(self.conn.release_name(old.as_str())) {
+                log::warn!("could not let go of {old}: {e}");
+            }
+            let path = path(&old);
+            let server = self.conn.object_server();
+            let _ = crate::wait(server.remove::<Application, _>(path.as_str()));
+        }
+        let Some(name) = name else {
+            return;
+        };
+        match self.ask(name, RequestNameFlags::empty()) {
+            Ok(_) => self.name = Some(name.to_string()),
+            Err(e) => log::warn!("could not ask for {name}: {e}"),
+        }
+    }
+
+    /// Answers for `name` and asks the bus for it with `flags`: whether this copy owns it.
+    fn ask(&mut self, name: &str, flags: RequestNameFlags) -> zbus::Result<bool> {
+        lock(&self.answers).path = Some(path(name));
+        let asked = own(&self.conn, name, self.app.clone(), flags);
+        let queued = flags.is_empty() && asked.is_ok();
+        if !matches!(asked, Ok(true)) && !queued {
+            lock(&self.answers).path = None;
+        }
+        asked
     }
 }
 
@@ -306,13 +455,20 @@ fn owner_wait(within: Duration) -> Duration {
     within.saturating_sub(Duration::from_millis(300))
 }
 
-/// Serves `app` on `conn`, then asks for `name`: whether this copy owns it. Served first, so no
-/// caller finds the name without it, and taken off again when another copy owns the name.
-fn own(conn: &Connection, name: &str, app: Application) -> zbus::Result<bool> {
+/// Serves `app` on `conn`, then asks for `name` with `flags`: whether this copy owns it. Served
+/// first, so no caller finds the name without it, and taken off again unless this copy owns the
+/// name or waits in its queue.
+fn own(
+    conn: &Connection,
+    name: &str,
+    app: Application,
+    flags: RequestNameFlags,
+) -> zbus::Result<bool> {
     let path = path(name);
     crate::wait(conn.object_server().at(path.as_str(), app))?;
-    match crate::wait(conn.request_name_with_flags(name, RequestNameFlags::DO_NOT_QUEUE)) {
+    match crate::wait(conn.request_name_with_flags(name, flags)) {
         Ok(RequestNameReply::PrimaryOwner) => Ok(true),
+        Ok(RequestNameReply::InQueue) => Ok(false),
         Ok(_) | Err(zbus::Error::NameTaken) => {
             let _ = crate::wait(conn.object_server().remove::<Application, _>(path.as_str()));
             Ok(false)
@@ -340,7 +496,10 @@ fn keep(
                 pause = crate::reconnect_pause(pause, up.elapsed());
                 conn = loop {
                     std::thread::sleep(pause);
-                    let owned = connect().and_then(|c| Ok((own(&c, &name, app.clone())?, c)));
+                    let owned = connect().and_then(|c| {
+                        let flags = RequestNameFlags::DO_NOT_QUEUE;
+                        Ok((own(&c, &name, app.clone(), flags)?, c))
+                    });
                     match owned {
                         Ok((true, c)) => break c,
                         Ok((false, _)) => {
@@ -381,6 +540,8 @@ struct Application {
     live: Option<Duration>,
     /// Until when an owner with no [`Requests::wake_with`] yet counts as starting.
     starting_until: Instant,
+    /// For a [`claim_shown`] owner, what it answers for: a call for anything else is refused.
+    answers: Option<Answers>,
 }
 
 impl Application {
@@ -398,6 +559,7 @@ impl Application {
         data: &HashMap<String, OwnedVariant>,
     ) -> zbus::fdo::Result<()> {
         self.host_only.check(conn, header).await?;
+        self.answers_for(header)?;
         let start = Instant::now();
         if self.live.is_some()
             && let (Some(caller), Some(path)) = (header.sender(), header.path())
@@ -419,6 +581,7 @@ impl Application {
                 handoff.token = Some(t);
             }
         }
+        self.answers_for(header)?;
         let settled = {
             let wake = lock(&self.wake);
             let starting = wake.is_none() && Instant::now() < self.starting_until;
@@ -443,6 +606,24 @@ impl Application {
             log::warn!("the event loop did not take a request within {wait:?}; refused");
             return Err(zbus::fdo::Error::Failed(
                 "the running copy is not answering".into(),
+            ));
+        }
+        Ok(())
+    }
+}
+
+impl Application {
+    /// Refuses a call to a [`claim_shown`] owner for a name it has let go of, or whose window
+    /// went: the call may have been sent before.
+    fn answers_for(&self, header: &Header<'_>) -> zbus::fdo::Result<()> {
+        let Some(answers) = &self.answers else {
+            return Ok(());
+        };
+        let answers = lock(answers);
+        let called = header.path().map(|p| p.as_str());
+        if answers.gone || answers.path.is_none() || answers.path.as_deref() != called {
+            return Err(zbus::fdo::Error::Failed(
+                "this window shows something else now".into(),
             ));
         }
         Ok(())
@@ -578,6 +759,7 @@ mod tests {
             host_only: HostOnly::under(proc),
             live: None,
             starting_until: Instant::now() + STARTING,
+            answers: None,
         };
         let path = path("org.example.App");
         let server_name = server.unique_name().unwrap().to_string();
@@ -728,6 +910,7 @@ mod tests {
             host_only: HostOnly::default(),
             live: Some(owner_wait(within)),
             starting_until: Instant::now(),
+            answers: None,
         };
         zbus::block_on(async {
             crate::testbus::serve(&owner, path(name).as_str(), app).await;
@@ -737,7 +920,11 @@ mod tests {
             claim_on(name, None, Some(within), connect),
             Claim::Alone
         ));
-        let requests = Requests { rx, wake };
+        let requests = Requests {
+            rx,
+            wake,
+            answers: None,
+        };
         assert_eq!(requests.next(), None, "the refused request is passed by");
     }
 
@@ -780,8 +967,13 @@ mod tests {
             host_only: HostOnly::default(),
             live: Some(owner_wait(within)),
             starting_until: Instant::now() + STARTING,
+            answers: None,
         };
-        let requests = Requests { rx, wake };
+        let requests = Requests {
+            rx,
+            wake,
+            answers: None,
+        };
         requests.wake_with(|| {});
         zbus::block_on(async {
             crate::testbus::serve(&owner, path(name).as_str(), SlowCheck { app, delay }).await;
@@ -826,6 +1018,96 @@ mod tests {
         assert_eq!(requests.next(), None, "both requests are passed by");
     }
 
+    /// A start of what a copy shows hands that copy its request. A copy started without handing
+    /// queues for the name and takes it over once the first copy shows something else.
+    #[test]
+    fn a_start_hands_its_request_to_the_copy_showing_the_same_thing() {
+        let Some(bus) = crate::testbus::bus() else {
+            return;
+        };
+        let address = bus.1.clone();
+        let connect = move || crate::connect(zbus::connection::Builder::address(address.as_str()));
+        let within = Duration::from_secs(2);
+        let (a, b) = ("org.example.Shown.A", "org.example.Shown.B");
+        let start = |name, hand| claim_shown_on(Some(name), hand, within, connect.clone());
+        let Shown::First(first, mut first_shows) = start(a, true) else {
+            panic!("the first start owns the name");
+        };
+        assert!(matches!(start(a, true), Shown::Handed));
+        assert_eq!(first.next(), Some(Request::default()));
+
+        let Shown::First(second, _second_shows) = start(a, false) else {
+            panic!("a start that does not hand runs");
+        };
+        first_shows.show(Some(b));
+        assert!(matches!(start(a, true), Shown::Handed));
+        assert_eq!(
+            second.next(),
+            Some(Request::default()),
+            "the queued copy took a over"
+        );
+        assert_eq!(first.next(), None);
+        assert!(matches!(start(b, true), Shown::Handed));
+        assert_eq!(first.next(), Some(Request::default()));
+    }
+
+    /// A copy whose window went refuses a start of what it showed at once, and the start opens a
+    /// window of its own, which answers for the name once the first copy lets it go.
+    #[test]
+    fn a_start_runs_when_the_copy_showing_its_thing_has_gone() {
+        let Some(bus) = crate::testbus::bus() else {
+            return;
+        };
+        let address = bus.1.clone();
+        let connect = move || crate::connect(zbus::connection::Builder::address(address.as_str()));
+        let within = Duration::from_secs(2);
+        let a = "org.example.Shown.Gone";
+        let start = |hand| claim_shown_on(Some(a), hand, within, connect.clone());
+        let Shown::First(first, mut first_shows) = start(true) else {
+            panic!("the first start owns the name");
+        };
+        first.gone();
+        let started = Instant::now();
+        let Shown::First(second, _second_shows) = start(true) else {
+            panic!("a start runs when the window it named has gone");
+        };
+        assert!(started.elapsed() < within, "refused at once");
+        assert_eq!(first.next(), None);
+        first_shows.show(None);
+        assert!(matches!(start(true), Shown::Handed));
+        assert_eq!(second.next(), Some(Request::default()));
+    }
+
+    /// A call sent for a name the copy has let go of since, or after its window went, is refused.
+    #[test]
+    fn a_shown_owner_refuses_a_call_for_what_it_no_longer_shows() {
+        let Some(bus) = crate::testbus::bus() else {
+            return;
+        };
+        let connect = || zbus::block_on(crate::testbus::connect(&bus.1));
+        let (server, caller) = (connect(), connect());
+        let answers = Answers::default();
+        let (app, requests) = owner(Some(Duration::from_secs(2)), Some(answers.clone()));
+        let (a, b) = (path("org.example.Shown.A"), path("org.example.Shown.B"));
+        zbus::block_on(async {
+            crate::testbus::serve(&server, a.as_str(), app.clone()).await;
+            crate::testbus::serve(&server, b.as_str(), app).await;
+        });
+        lock(&answers).path = Some(b.clone());
+        let to = server.unique_name().unwrap().to_string();
+        let data = Handoff::default().platform_data();
+        let activate = |at: &str| zbus::block_on(call(&caller, (&to, at, "Activate"), &(&data,)));
+        assert!(
+            activate(&a).is_err(),
+            "a start for what the copy showed before"
+        );
+        assert!(activate(&b).is_ok());
+        assert_eq!(requests.next(), Some(Request::default()));
+        requests.gone();
+        assert!(activate(&b).is_err(), "a window that went answers nothing");
+        assert_eq!(requests.next(), None);
+    }
+
     #[test]
     fn a_start_hands_nothing_to_a_sandboxed_owner() {
         let Some(bus) = crate::testbus::bus() else {
@@ -864,6 +1146,7 @@ mod tests {
                 host_only: HostOnly::default(),
                 live: None,
                 starting_until: Instant::now() + STARTING,
+                answers: None,
             };
             zbus::block_on(crate::testbus::serve(conn, path(name).as_str(), app));
             rx
@@ -913,6 +1196,7 @@ mod tests {
             host_only: HostOnly::under(std::path::Path::new("/proc")),
             live: None,
             starting_until: Instant::now() + STARTING,
+            answers: None,
         };
         let path = path("org.example.App");
         let server_name = server.unique_name().unwrap().to_string();

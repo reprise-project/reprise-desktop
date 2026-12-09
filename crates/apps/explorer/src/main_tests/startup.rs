@@ -25,6 +25,26 @@ fn the_command_line_takes_a_place() {
 }
 
 #[test]
+fn a_start_naming_a_place_raises_its_window_and_a_new_window_does_not() {
+    let raises = |a: &[&str]| read_start(a.iter().map(|s| s.into()).collect()).1;
+    assert!(raises(&["/srv"]));
+    assert!(raises(&["Recycle Bin"]));
+    assert!(!raises(&[]), "a bare start opens a window");
+    assert!(!raises(&[NEW_WINDOW, "/srv"]));
+    assert!(!raises(&["--select", "/srv/a"]));
+    assert!(!raises(&["--search", "/srv"]));
+    assert!(!raises(&["smb://nas/public"]));
+    assert!(!raises(&["--bogus"]), "an argument naming no place");
+    assert!(!raises(&["--select", "relative"]));
+    assert!(
+        !raises(&["--tabs=0;details:/srv"]),
+        "two restored windows on one place both open"
+    );
+    let (start, _) = read_start(vec![NEW_WINDOW.into(), "Computer".into()]);
+    assert_eq!(start.place, Place::Computer);
+}
+
+#[test]
 fn select_opens_the_folder_on_the_entry() {
     let dir = tempfile::tempdir().expect("a temp dir");
     for i in 0..60 {
@@ -458,10 +478,11 @@ fn a_folder_window_reopens_at_its_place() {
         inner: None,
         units: TextUnits::ONE,
     };
-    assert_eq!(
-        lazy(&["Computer"]).reopen(MAIN).as_deref(),
-        Some("Computer")
-    );
+    let arg = lazy(&["Computer"]).reopen(MAIN).expect("an argument");
+    assert!(arg.starts_with("--tabs=0;"), "{arg}");
+    let (start, raises) = read_start(vec![arg.into()]);
+    assert_eq!(start.place, Place::Computer);
+    assert!(!raises, "a restored window opens its own");
     assert_eq!(
         lazy(&["--bin-properties"]).reopen(MAIN),
         None,
@@ -514,8 +535,8 @@ fn a_window_of_tabs_reopens_each_tab_in_its_view_on_the_one_it_showed() {
     ex.run(Command::CloseTab, &mut ctx);
     assert_eq!(
         app.reopen(MAIN),
-        one.into_os_string().into_string().ok(),
-        "one tab left names its plain folder"
+        Some(format!("--tabs=0;details:{}", one.display())),
+        "one tab left is still a tabs argument"
     );
 }
 
@@ -550,11 +571,9 @@ fn tab_places_with_semicolons_and_percents_round_trip() {
     };
     let arg = tabs.arg().expect("an argument");
     assert_eq!(tabs::Restored::parse(&arg), Some(tabs));
-    assert_eq!(
-        parse_args(["--tabs=0;details:/a".into()]).place,
-        Place::Home,
-        "one tab is no tabs argument"
-    );
+    let one = parse_args(["--tabs=0;details:/a".into()]);
+    assert_eq!(one.place, Place::Folder("/a".into()));
+    assert_eq!(one.tabs.map(|t| t.list.len()), Some(1));
 }
 
 #[test]
@@ -587,7 +606,23 @@ fn tabs_past_1024_bytes_drop_from_the_end_and_the_shown_one_stays() {
         ],
         open: 0,
     };
-    assert_eq!(wide.arg(), Some(format!("/{}", "a".repeat(400))));
+    assert_eq!(
+        wide.arg(),
+        Some(format!("--tabs=0;list:/{}", "a".repeat(400)))
+    );
+    let lone = |list: Vec<(Place, Mode)>| tabs::Restored { list, open: 0 }.arg();
+    let deep = Place::Folder(format!("/{}", "c".repeat(1100)).into());
+    let deep_arg = Some(format!("--tabs=0;list:/{}", "c".repeat(1100)));
+    assert_eq!(
+        lone(vec![(deep.clone(), Mode::List)]),
+        deep_arg,
+        "a lone tab past the limit"
+    );
+    assert_eq!(
+        lone(vec![(deep, Mode::List), (long("a"), Mode::List)]),
+        deep_arg,
+        "the shown tab alone, when even it is past the limit"
+    );
 }
 
 #[test]

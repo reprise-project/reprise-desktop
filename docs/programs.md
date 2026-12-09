@@ -4,7 +4,7 @@ Reprise bundles built-in programs that match your active [interface](interfaces.
 
 ## Explorer
 
-Explorer is the default file manager.
+Explorer is the default file manager. Opening a folder, Computer or the Recycle Bin that a window already shows (from the desktop, the Start menu, a program or `reprise-explorer PLACE`) brings that window forward; `File > New Window` (`Ctrl+N`) always opens another.
 
 ### Browse and search
 
