@@ -61,9 +61,20 @@ pub enum Subject {
     Folder,
 }
 
+/// What lands on the taken name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Op {
+    /// A paste or a drop: a copy or a move.
+    Put,
+    /// A Restore from the Recycle Bin, which sends each item it replaces to the bin.
+    Restore,
+}
+
 /// The prompt's model.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Fields {
+    /// Words Confirm Folder Replace's paragraph.
+    pub op: Op,
     /// The name both share.
     pub name: String,
     /// For a file inside a folder merge, the folder holding it, from the merged folder down
@@ -169,8 +180,12 @@ const FOLDER_GIVES: [i32; 2] = [9, 16];
 /// The widest the first line runs: the prompt is at most 553 px wide.
 const FIRST_MAX_W: i32 = 480;
 
-fn merge_text() -> String {
-    tr!("replacebox-merge-text")
+fn merge_text(op: Op) -> String {
+    let op = match op {
+        Op::Put => "put",
+        Op::Restore => "restore",
+    };
+    tr!("replacebox-merge-text", op = op)
 }
 
 fn buttons(f: &Fields) -> Vec<(&'static str, String)> {
@@ -239,7 +254,7 @@ fn plan(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits, height: i32) -> 
             }
         }
         Subject::Folder => {
-            let para = crate::text::wrap(text, &merge_text(), u.len(FOLDER_WRAP_W), px);
+            let para = crate::text::wrap(text, &merge_text(f.op), u.len(FOLDER_WRAP_W), px);
             let button_y = FOLDER_PARA_Y + para.len() as i32 * LINE_H + FOLDER_BUTTON_GAP;
             let [up, buttons] = squeeze(over(button_y), FOLDER_GIVES);
             let mut y = FOLDER_PARA_Y - up;
@@ -413,6 +428,7 @@ mod tests {
 
     fn file() -> Fields {
         Fields {
+            op: Op::Put,
             name: "notes.txt".into(),
             folder: None,
             subject: Subject::File {
@@ -427,6 +443,7 @@ mod tests {
 
     fn folder() -> Fields {
         Fields {
+            op: Op::Put,
             name: "Reports".into(),
             folder: None,
             subject: Subject::Folder,
@@ -783,6 +800,48 @@ mod tests {
             (format!("folder {w}x{h} @{s}"), crate::pins::fnv(&c))
         });
         crate::pins::check("controls/replacebox_folder", &got);
+    }
+
+    /// A Restore onto a folder says the files it replaces go to the bin, at scale 1 and 2; a
+    /// paste keeps its own words.
+    #[test]
+    fn a_restore_onto_a_folder_says_the_replaced_files_go_to_the_bin() {
+        crate::pins::fonts();
+        let (text, px) = rend();
+        let theme = Theme::default();
+        let restore = Fields {
+            op: Op::Restore,
+            ..folder()
+        };
+        let words = |f: &Fields| {
+            plan(f, &text, px, TextUnits::ONE, i32::MAX)
+                .lines
+                .into_iter()
+                .skip(1)
+                .map(|(l, _)| l)
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        assert_eq!(
+            words(&restore),
+            "If files in the existing folder have the same names as files in the folder you are \
+             restoring, they will be moved to the Recycle Bin and replaced. Do you still want to \
+             restore the folder?"
+        );
+        assert_eq!(
+            words(&folder()),
+            "If files in the existing folder have the same names as files in the folder you are \
+             moving or copying, they will be replaced. Do you still want to move or copy the \
+             folder?"
+        );
+        let f = form(&restore, &text, px, TextUnits::ONE);
+        let (w, h) = client(&restore, &text, px, TextUnits::ONE);
+        let got = [1, 2].map(|s| {
+            let mut c = Canvas::with_scale(w as u32, h as u32, s);
+            draw(&mut c, &text, &theme.paint(), &f, px);
+            (format!("restore {w}x{h} @{s}"), crate::pins::fnv(&c))
+        });
+        crate::pins::check("controls/replacebox_restore", &got);
     }
 
     /// The pixels: the default ring around Replace, the plain bevel of Cancel,

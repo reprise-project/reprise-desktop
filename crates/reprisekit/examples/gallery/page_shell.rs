@@ -978,6 +978,7 @@ pub fn page_desk(
             icon: None,
         };
         let file = replacebox::Fields {
+            op: replacebox::Op::Put,
             name: "notes.txt".into(),
             folder: None,
             subject: replacebox::Subject::File {
@@ -989,6 +990,7 @@ pub fn page_desk(
             keep_both: true,
         };
         let folder = replacebox::Fields {
+            op: replacebox::Op::Put,
             name: "Reports".into(),
             folder: None,
             subject: replacebox::Subject::Folder,
@@ -1000,10 +1002,18 @@ pub fn page_desk(
             many: true,
             ..file.clone()
         };
-        // The file prompt is 229 tall; the batch's, 501 wide, sits in the free band by the switcher.
+        let restore = replacebox::Fields {
+            op: replacebox::Op::Restore,
+            many: false,
+            keep_both: false,
+            ..folder.clone()
+        };
+        // The file prompt is 229 tall; the batch's, 501 wide, sits in the free band by the
+        // switcher, and the restore's under the window previews.
         for (fields, (x, y)) in [
             (file, (424, 6220)),
             (folder, (424, 6220 + 229 + 10)),
+            (restore, (470, 6910)),
             (batch, (445, 3300)),
         ] {
             let (w, h) = replacebox::client(&fields, text, px, reprisekit::theme::TextUnits::ONE);
