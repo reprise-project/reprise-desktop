@@ -224,14 +224,12 @@ impl State {
         ));
     }
 
-    /// Paste (or Paste Shortcut) on the desktop: the cell under `at` (the
-    /// right click that opened the menu), else the first free one from the
-    /// top left.
-    pub fn paste_on_desktop(&mut self, at: Option<(i32, i32)>, shortcut: bool) {
+    /// Ctrl+V on the desktop: the clipboard's files land from the first free
+    /// cell at the top left, and a cut icon already on the desktop keeps its cell.
+    pub fn paste_on_desktop(&mut self) {
         let area = self.desktop_area();
-        let at = at.unwrap_or((area.x, area.y));
-        if let Some(target) = self.desktop_drop_at(at.0, at.1) {
-            self.paste_files(target, shortcut);
+        if let Some(target) = self.desktop_drop_at(area.x, area.y) {
+            self.paste_onto(target, false, true);
         }
     }
 
@@ -240,13 +238,19 @@ impl State {
     /// gets a launcher instead. The files may come from a client, so they
     /// land once its pipe has closed.
     pub fn paste_files(&mut self, target: DropTarget, shortcut: bool) {
+        self.paste_onto(target, shortcut, false);
+    }
+
+    /// [`Self::paste_files`]; with `keep_here`, cut files already in the
+    /// desktop folder stay where they are.
+    fn paste_onto(&mut self, target: DropTarget, shortcut: bool, keep_here: bool) {
         if self.desktop_locked() {
             return;
         }
         if !shortcut && !self.clip_has_files() && self.clip_has_image() {
             return self.paste_image(target);
         }
-        self.clip_files(move |state, clip| state.paste_clip(clip, &target, shortcut));
+        self.clip_files(move |state, clip| state.paste_clip(clip, &target, shortcut, keep_here));
     }
 
     /// Paste on a launcher: the clipboard's files open in `app`, as Open With would open them.
@@ -276,7 +280,7 @@ impl State {
     /// Reprise's clipboard once it has moved ([`Self::cut_moved`]), so a
     /// move that fails keeps it. A file gone since it was cut or copied is
     /// skipped.
-    fn paste_clip(&mut self, clip: FileClip, target: &DropTarget, shortcut: bool) {
+    fn paste_clip(&mut self, clip: FileClip, target: &DropTarget, shortcut: bool, keep_here: bool) {
         let dir = self.desktop.as_ref().map(|v| v.dir.clone());
         let target = target.clone();
         // A clipboard file may sit on a mount that never answers.
@@ -287,7 +291,7 @@ impl State {
                 None => Default::default(),
             };
             Box::new(move |state: &mut State| {
-                state.paste_found(paths, clip.cut, &here, &target, shortcut)
+                state.paste_found(paths, clip.cut, &here, &target, shortcut, keep_here)
             })
         });
     }
@@ -301,7 +305,11 @@ impl State {
         here: &std::collections::HashSet<PathBuf>,
         target: &DropTarget,
         shortcut: bool,
+        keep_here: bool,
     ) {
+        let (kept, paths): (Vec<PathBuf>, Vec<PathBuf>) =
+            (paths.into_iter()).partition(|p| keep_here && cut && !shortcut && here.contains(p));
+        self.cut_moved(&kept);
         if paths.is_empty() {
             return;
         }

@@ -2863,6 +2863,19 @@ fn a_placed_icon_deleted_and_brought_back_returns_to_its_cell() {
 }
 
 #[test]
+fn ctrl_v_on_the_desktop_leaves_an_icon_cut_from_it_in_its_cell() {
+    let (mut h, desk) = desktop_in("desktop-cut-paste-here", &["a.txt", "b.txt"]);
+    h.state.place_icon("b.txt", (3, 3).into());
+    let placed = cell_of(&h, "b.txt");
+    h.state.copy_icons(icon(&h, "b.txt"), true);
+    assert!(h.state.own_file_clip().is_some_and(|c| c.cut));
+    h.state.paste_on_desktop();
+    h.until("the cut is used up", |s| s.own_file_clip().is_none());
+    assert_eq!(cell_of(&h, "b.txt"), placed);
+    assert!(desk.join("b.txt").exists());
+}
+
+#[test]
 fn a_file_saved_by_rename_and_replace_keeps_its_cell() {
     let (mut h, desk) = desktop_in("desktop-save-replace", &["a.txt", "b.txt"]);
     h.state.place_icon("b.txt", (3, 3).into());
