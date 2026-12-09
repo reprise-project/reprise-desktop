@@ -1,0 +1,18 @@
+flag 1 ce43fcd3ce601a52
+flag cursor 1 8a7089bad4f84f9d
+flag cursor below 1 ef88582a36ceed52
+skin tone 1 9b07d0780f14e6e9
+skin tone cursor 1 cfd8931a11eeb5ac
+skin tone cursor below 1 bd90b7c370f8c8e9
+family 1 b1e3740f3af6eea8
+family cursor 1 3a912bc73fee5a6d
+family cursor below 1 54201f170e28c9a8
+flag 2 9a74477aa05fd1f5
+flag cursor 2 af8a7f30c2a8ad54
+flag cursor below 2 990d131320e0c875
+skin tone 2 eb17c1fc1ae263f9
+skin tone cursor 2 240dd3708e11af47
+skin tone cursor below 2 4e241bd11f4b1a79
+family 2 4abee0f3320f8ebc
+family cursor 2 9a2d6dfcc8358882
+family cursor below 2 938c06b871bc90bc
