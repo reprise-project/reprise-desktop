@@ -2978,7 +2978,7 @@ checksum = "007d6e6b91097094791302ccc6cd0588e0700ddac5c6829035bcd71eff4dc433"
 [[package]]
 name = "ironrdp-acceptor"
 version = "0.12.0"
-source = "git+https://github.com/reprise-project/IronRDP.git?rev=eb24da887bd66a3b9e59e38344452a9e5ebe0e9d#eb24da887bd66a3b9e59e38344452a9e5ebe0e9d"
+source = "git+https://github.com/reprise-project/IronRDP.git?rev=5ee46e411a1af73ddf281d42bcc87a0cc2111833#5ee46e411a1af73ddf281d42bcc87a0cc2111833"
 dependencies = [
  "async-trait",
  "ironrdp-async",
@@ -2997,7 +2997,7 @@ dependencies = [
 [[package]]
 name = "ironrdp-ainput"
 version = "0.10.0"
-source = "git+https://github.com/reprise-project/IronRDP.git?rev=eb24da887bd66a3b9e59e38344452a9e5ebe0e9d#eb24da887bd66a3b9e59e38344452a9e5ebe0e9d"
+source = "git+https://github.com/reprise-project/IronRDP.git?rev=5ee46e411a1af73ddf281d42bcc87a0cc2111833#5ee46e411a1af73ddf281d42bcc87a0cc2111833"
 dependencies = [
  "bitflags 2.13.2",
  "ironrdp-core",
@@ -3009,7 +3009,7 @@ dependencies = [
 [[package]]
 name = "ironrdp-async"
 version = "0.12.0"
-source = "git+https://github.com/reprise-project/IronRDP.git?rev=eb24da887bd66a3b9e59e38344452a9e5ebe0e9d#eb24da887bd66a3b9e59e38344452a9e5ebe0e9d"
+source = "git+https://github.com/reprise-project/IronRDP.git?rev=5ee46e411a1af73ddf281d42bcc87a0cc2111833#5ee46e411a1af73ddf281d42bcc87a0cc2111833"
 dependencies = [
  "bytes",
  "ironrdp-connector",
@@ -3022,12 +3022,12 @@ dependencies = [
 [[package]]
 name = "ironrdp-bulk"
 version = "0.2.0"
-source = "git+https://github.com/reprise-project/IronRDP.git?rev=eb24da887bd66a3b9e59e38344452a9e5ebe0e9d#eb24da887bd66a3b9e59e38344452a9e5ebe0e9d"
+source = "git+https://github.com/reprise-project/IronRDP.git?rev=5ee46e411a1af73ddf281d42bcc87a0cc2111833#5ee46e411a1af73ddf281d42bcc87a0cc2111833"
 
 [[package]]
 name = "ironrdp-cliprdr"
 version = "0.9.0"
-source = "git+https://github.com/reprise-project/IronRDP.git?rev=eb24da887bd66a3b9e59e38344452a9e5ebe0e9d#eb24da887bd66a3b9e59e38344452a9e5ebe0e9d"
+source = "git+https://github.com/reprise-project/IronRDP.git?rev=5ee46e411a1af73ddf281d42bcc87a0cc2111833#5ee46e411a1af73ddf281d42bcc87a0cc2111833"
 dependencies = [
  "bitflags 2.13.2",
  "ironrdp-core",
@@ -3039,7 +3039,7 @@ dependencies = [
 [[package]]
 name = "ironrdp-connector"
 version = "0.12.0"
-source = "git+https://github.com/reprise-project/IronRDP.git?rev=eb24da887bd66a3b9e59e38344452a9e5ebe0e9d#eb24da887bd66a3b9e59e38344452a9e5ebe0e9d"
+source = "git+https://github.com/reprise-project/IronRDP.git?rev=5ee46e411a1af73ddf281d42bcc87a0cc2111833#5ee46e411a1af73ddf281d42bcc87a0cc2111833"
 dependencies = [
  "ironrdp-core",
  "ironrdp-error",
@@ -3048,17 +3048,19 @@ dependencies = [
  "picky",
  "picky-asn1-der",
  "picky-asn1-x509",
+ "picky-krb",
  "rand 0.9.5",
  "serde_json",
  "sspi",
  "tracing",
  "url",
+ "zeroize",
 ]
 
 [[package]]
 name = "ironrdp-core"
 version = "0.3.1"
-source = "git+https://github.com/reprise-project/IronRDP.git?rev=eb24da887bd66a3b9e59e38344452a9e5ebe0e9d#eb24da887bd66a3b9e59e38344452a9e5ebe0e9d"
+source = "git+https://github.com/reprise-project/IronRDP.git?rev=5ee46e411a1af73ddf281d42bcc87a0cc2111833#5ee46e411a1af73ddf281d42bcc87a0cc2111833"
 dependencies = [
  "ironrdp-error",
 ]
@@ -3066,7 +3068,7 @@ dependencies = [
 [[package]]
 name = "ironrdp-displaycontrol"
 version = "0.10.0"
-source = "git+https://github.com/reprise-project/IronRDP.git?rev=eb24da887bd66a3b9e59e38344452a9e5ebe0e9d#eb24da887bd66a3b9e59e38344452a9e5ebe0e9d"
+source = "git+https://github.com/reprise-project/IronRDP.git?rev=5ee46e411a1af73ddf281d42bcc87a0cc2111833#5ee46e411a1af73ddf281d42bcc87a0cc2111833"
 dependencies = [
  "ironrdp-core",
  "ironrdp-dvc",
@@ -3078,7 +3080,7 @@ dependencies = [
 [[package]]
 name = "ironrdp-dvc"
 version = "0.10.0"
-source = "git+https://github.com/reprise-project/IronRDP.git?rev=eb24da887bd66a3b9e59e38344452a9e5ebe0e9d#eb24da887bd66a3b9e59e38344452a9e5ebe0e9d"
+source = "git+https://github.com/reprise-project/IronRDP.git?rev=5ee46e411a1af73ddf281d42bcc87a0cc2111833#5ee46e411a1af73ddf281d42bcc87a0cc2111833"
 dependencies = [
  "ironrdp-bulk",
  "ironrdp-core",
@@ -3090,7 +3092,7 @@ dependencies = [
 [[package]]
 name = "ironrdp-echo"
 version = "0.6.0"
-source = "git+https://github.com/reprise-project/IronRDP.git?rev=eb24da887bd66a3b9e59e38344452a9e5ebe0e9d#eb24da887bd66a3b9e59e38344452a9e5ebe0e9d"
+source = "git+https://github.com/reprise-project/IronRDP.git?rev=5ee46e411a1af73ddf281d42bcc87a0cc2111833#5ee46e411a1af73ddf281d42bcc87a0cc2111833"
 dependencies = [
  "ironrdp-core",
  "ironrdp-dvc",
@@ -3101,7 +3103,7 @@ dependencies = [
 [[package]]
 name = "ironrdp-egfx"
 version = "0.5.0"
-source = "git+https://github.com/reprise-project/IronRDP.git?rev=eb24da887bd66a3b9e59e38344452a9e5ebe0e9d#eb24da887bd66a3b9e59e38344452a9e5ebe0e9d"
+source = "git+https://github.com/reprise-project/IronRDP.git?rev=5ee46e411a1af73ddf281d42bcc87a0cc2111833#5ee46e411a1af73ddf281d42bcc87a0cc2111833"
 dependencies = [
  "bit_field",
  "bitflags 2.13.2",
@@ -3115,12 +3117,12 @@ dependencies = [
 [[package]]
 name = "ironrdp-error"
 version = "0.2.1"
-source = "git+https://github.com/reprise-project/IronRDP.git?rev=eb24da887bd66a3b9e59e38344452a9e5ebe0e9d#eb24da887bd66a3b9e59e38344452a9e5ebe0e9d"
+source = "git+https://github.com/reprise-project/IronRDP.git?rev=5ee46e411a1af73ddf281d42bcc87a0cc2111833#5ee46e411a1af73ddf281d42bcc87a0cc2111833"
 
 [[package]]
 name = "ironrdp-graphics"
 version = "0.11.0"
-source = "git+https://github.com/reprise-project/IronRDP.git?rev=eb24da887bd66a3b9e59e38344452a9e5ebe0e9d#eb24da887bd66a3b9e59e38344452a9e5ebe0e9d"
+source = "git+https://github.com/reprise-project/IronRDP.git?rev=5ee46e411a1af73ddf281d42bcc87a0cc2111833#5ee46e411a1af73ddf281d42bcc87a0cc2111833"
 dependencies = [
  "bit_field",
  "bitflags 2.13.2",
@@ -3137,7 +3139,7 @@ dependencies = [
 [[package]]
 name = "ironrdp-pdu"
 version = "0.11.0"
-source = "git+https://github.com/reprise-project/IronRDP.git?rev=eb24da887bd66a3b9e59e38344452a9e5ebe0e9d#eb24da887bd66a3b9e59e38344452a9e5ebe0e9d"
+source = "git+https://github.com/reprise-project/IronRDP.git?rev=5ee46e411a1af73ddf281d42bcc87a0cc2111833#5ee46e411a1af73ddf281d42bcc87a0cc2111833"
 dependencies = [
  "bit_field",
  "bitflags 2.13.2",
@@ -3161,7 +3163,7 @@ dependencies = [
 [[package]]
 name = "ironrdp-rdpdr"
 version = "0.9.0"
-source = "git+https://github.com/reprise-project/IronRDP.git?rev=eb24da887bd66a3b9e59e38344452a9e5ebe0e9d#eb24da887bd66a3b9e59e38344452a9e5ebe0e9d"
+source = "git+https://github.com/reprise-project/IronRDP.git?rev=5ee46e411a1af73ddf281d42bcc87a0cc2111833#5ee46e411a1af73ddf281d42bcc87a0cc2111833"
 dependencies = [
  "bitflags 2.13.2",
  "getrandom 0.3.4",
@@ -3175,7 +3177,7 @@ dependencies = [
 [[package]]
 name = "ironrdp-rdpeai"
 version = "0.2.0"
-source = "git+https://github.com/reprise-project/IronRDP.git?rev=eb24da887bd66a3b9e59e38344452a9e5ebe0e9d#eb24da887bd66a3b9e59e38344452a9e5ebe0e9d"
+source = "git+https://github.com/reprise-project/IronRDP.git?rev=5ee46e411a1af73ddf281d42bcc87a0cc2111833#5ee46e411a1af73ddf281d42bcc87a0cc2111833"
 dependencies = [
  "ironrdp-core",
  "ironrdp-dvc",
@@ -3188,7 +3190,7 @@ dependencies = [
 [[package]]
 name = "ironrdp-rdpei"
 version = "0.3.0"
-source = "git+https://github.com/reprise-project/IronRDP.git?rev=eb24da887bd66a3b9e59e38344452a9e5ebe0e9d#eb24da887bd66a3b9e59e38344452a9e5ebe0e9d"
+source = "git+https://github.com/reprise-project/IronRDP.git?rev=5ee46e411a1af73ddf281d42bcc87a0cc2111833#5ee46e411a1af73ddf281d42bcc87a0cc2111833"
 dependencies = [
  "bitflags 2.13.2",
  "ironrdp-core",
@@ -3201,7 +3203,7 @@ dependencies = [
 [[package]]
 name = "ironrdp-rdpemt"
 version = "0.1.0"
-source = "git+https://github.com/reprise-project/IronRDP.git?rev=eb24da887bd66a3b9e59e38344452a9e5ebe0e9d#eb24da887bd66a3b9e59e38344452a9e5ebe0e9d"
+source = "git+https://github.com/reprise-project/IronRDP.git?rev=5ee46e411a1af73ddf281d42bcc87a0cc2111833#5ee46e411a1af73ddf281d42bcc87a0cc2111833"
 dependencies = [
  "ironrdp-core",
  "ironrdp-error",
@@ -3212,7 +3214,7 @@ dependencies = [
 [[package]]
 name = "ironrdp-rdpeudp"
 version = "0.1.0"
-source = "git+https://github.com/reprise-project/IronRDP.git?rev=eb24da887bd66a3b9e59e38344452a9e5ebe0e9d#eb24da887bd66a3b9e59e38344452a9e5ebe0e9d"
+source = "git+https://github.com/reprise-project/IronRDP.git?rev=5ee46e411a1af73ddf281d42bcc87a0cc2111833#5ee46e411a1af73ddf281d42bcc87a0cc2111833"
 dependencies = [
  "bitflags 2.13.2",
  "ironrdp-core",
@@ -3223,7 +3225,7 @@ dependencies = [
 [[package]]
 name = "ironrdp-rdpeudp-tokio"
 version = "0.2.0"
-source = "git+https://github.com/reprise-project/IronRDP.git?rev=eb24da887bd66a3b9e59e38344452a9e5ebe0e9d#eb24da887bd66a3b9e59e38344452a9e5ebe0e9d"
+source = "git+https://github.com/reprise-project/IronRDP.git?rev=5ee46e411a1af73ddf281d42bcc87a0cc2111833#5ee46e411a1af73ddf281d42bcc87a0cc2111833"
 dependencies = [
  "bytes",
  "ironrdp-async",
@@ -3242,7 +3244,7 @@ dependencies = [
 [[package]]
 name = "ironrdp-rdpsnd"
 version = "0.11.0"
-source = "git+https://github.com/reprise-project/IronRDP.git?rev=eb24da887bd66a3b9e59e38344452a9e5ebe0e9d#eb24da887bd66a3b9e59e38344452a9e5ebe0e9d"
+source = "git+https://github.com/reprise-project/IronRDP.git?rev=5ee46e411a1af73ddf281d42bcc87a0cc2111833#5ee46e411a1af73ddf281d42bcc87a0cc2111833"
 dependencies = [
  "bitflags 2.13.2",
  "ironrdp-core",
@@ -3256,12 +3258,11 @@ dependencies = [
 [[package]]
 name = "ironrdp-server"
 version = "0.14.0"
-source = "git+https://github.com/reprise-project/IronRDP.git?rev=eb24da887bd66a3b9e59e38344452a9e5ebe0e9d#eb24da887bd66a3b9e59e38344452a9e5ebe0e9d"
+source = "git+https://github.com/reprise-project/IronRDP.git?rev=5ee46e411a1af73ddf281d42bcc87a0cc2111833#5ee46e411a1af73ddf281d42bcc87a0cc2111833"
 dependencies = [
  "async-trait",
  "bytes",
  "ironrdp-acceptor",
- "ironrdp-ainput",
  "ironrdp-async",
  "ironrdp-cliprdr",
  "ironrdp-connector",
@@ -3280,6 +3281,7 @@ dependencies = [
  "ironrdp-rdpeudp",
  "ironrdp-rdpeudp-tokio",
  "ironrdp-rdpsnd",
+ "ironrdp-server-session",
  "ironrdp-svc",
  "ironrdp-tokio",
  "qoicoubeh",
@@ -3292,9 +3294,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "ironrdp-server-session"
+version = "0.0.0"
+source = "git+https://github.com/reprise-project/IronRDP.git?rev=5ee46e411a1af73ddf281d42bcc87a0cc2111833#5ee46e411a1af73ddf281d42bcc87a0cc2111833"
+dependencies = [
+ "ironrdp-ainput",
+ "ironrdp-core",
+ "ironrdp-displaycontrol",
+ "ironrdp-dvc",
+ "ironrdp-error",
+ "ironrdp-pdu",
+ "ironrdp-rdpemt",
+ "ironrdp-svc",
+ "tracing",
+]
+
+[[package]]
 name = "ironrdp-svc"
 version = "0.10.0"
-source = "git+https://github.com/reprise-project/IronRDP.git?rev=eb24da887bd66a3b9e59e38344452a9e5ebe0e9d#eb24da887bd66a3b9e59e38344452a9e5ebe0e9d"
+source = "git+https://github.com/reprise-project/IronRDP.git?rev=5ee46e411a1af73ddf281d42bcc87a0cc2111833#5ee46e411a1af73ddf281d42bcc87a0cc2111833"
 dependencies = [
  "bitflags 2.13.2",
  "ironrdp-core",
@@ -3304,7 +3322,7 @@ dependencies = [
 [[package]]
 name = "ironrdp-tls"
 version = "0.3.0"
-source = "git+https://github.com/reprise-project/IronRDP.git?rev=eb24da887bd66a3b9e59e38344452a9e5ebe0e9d#eb24da887bd66a3b9e59e38344452a9e5ebe0e9d"
+source = "git+https://github.com/reprise-project/IronRDP.git?rev=5ee46e411a1af73ddf281d42bcc87a0cc2111833#5ee46e411a1af73ddf281d42bcc87a0cc2111833"
 dependencies = [
  "rustls-native-certs",
  "tokio",
@@ -3314,7 +3332,7 @@ dependencies = [
 [[package]]
 name = "ironrdp-tokio"
 version = "0.12.0"
-source = "git+https://github.com/reprise-project/IronRDP.git?rev=eb24da887bd66a3b9e59e38344452a9e5ebe0e9d#eb24da887bd66a3b9e59e38344452a9e5ebe0e9d"
+source = "git+https://github.com/reprise-project/IronRDP.git?rev=5ee46e411a1af73ddf281d42bcc87a0cc2111833#5ee46e411a1af73ddf281d42bcc87a0cc2111833"
 dependencies = [
  "ironrdp-async",
  "ironrdp-connector",
