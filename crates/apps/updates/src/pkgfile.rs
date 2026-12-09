@@ -152,6 +152,8 @@ fn copy_regular(from: &Path, to: &Path) -> io::Result<()> {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Facts {
     pub name: String,
+    /// A .deb's `Architecture`; empty for a pacman package.
+    pub arch: String,
     pub version: String,
     pub size: Option<u64>,
     pub packager: String,
@@ -288,6 +290,7 @@ fn parse_deb(out: &str) -> Facts {
         let v = v.trim();
         match k {
             "Package" => f.name = v.into(),
+            "Architecture" => f.arch = v.into(),
             "Version" => f.version = v.into(),
             "Installed-Size" => f.size = v.parse::<u64>().ok().map(|k| k * 1024),
             "Maintainer" => f.packager = v.into(),
@@ -320,7 +323,13 @@ pub fn read(path: &Path, kind: Kind) -> Result<Facts, String> {
     let facts = match kind {
         Kind::Pacman => parse_pacman(&output("pacman", &[os("-Qip"), os("--"), p])?),
         Kind::Deb => {
-            let fields = ["Package", "Version", "Installed-Size", "Maintainer"];
+            let fields = [
+                "Package",
+                "Architecture",
+                "Version",
+                "Installed-Size",
+                "Maintainer",
+            ];
             let mut args = vec![os("--field"), p];
             args.extend(fields.map(os));
             parse_deb(&output("dpkg-deb", &args)?)
@@ -887,12 +896,13 @@ mod tests {
                 ..Facts::default()
             }
         );
-        let deb = "Package: hello\nVersion: 2.10-3\nInstalled-Size: 280\n\
+        let deb = "Package: hello\nArchitecture: i386\nVersion: 2.10-3\nInstalled-Size: 280\n\
                    Maintainer: Santiago Vila <sanvila@debian.org>\n";
         assert_eq!(
             parse_deb(deb),
             Facts {
                 name: "hello".into(),
+                arch: "i386".into(),
                 version: "2.10-3".into(),
                 size: Some(280 * 1024),
                 packager: "Santiago Vila <sanvila@debian.org>".into(),

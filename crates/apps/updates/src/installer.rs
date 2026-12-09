@@ -2,6 +2,7 @@
 //! install sheet asks first, then PackageKit or Flatpak does the work under polkit. A launcher an
 //! app installed is deleted here.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::sync::{Arc, Mutex};
@@ -150,10 +151,18 @@ fn os_name() -> String {
     reprisefs::sysinfo::os_release(&text).name
 }
 
-/// How many package names `ids` hold, and them sorted: "a, b, c, d, e, f and 2 more".
-fn named(ids: &[String]) -> (usize, String) {
+/// The names of the packages PackageKit `ids` name, with apt's `:arch` on a foreign architecture
+/// given the `native` one.
+fn names(ids: &[String], native: &str) -> Vec<String> {
+    ids.iter()
+        .map(|id| guard::package_name(id, native))
+        .collect()
+}
+
+/// How many package `names` there are, and them sorted: "a, b, c, d, e, f and 2 more".
+fn named(names: &[String]) -> (usize, String) {
     const LISTED: usize = 6;
-    let mut names: Vec<&str> = ids.iter().map(|id| split_package_id(id).0).collect();
+    let mut names: Vec<&str> = names.iter().map(String::as_str).collect();
     names.sort_unstable();
     names.dedup();
     let n = names.len();
@@ -164,13 +173,13 @@ fn named(ids: &[String]) -> (usize, String) {
     (n, list)
 }
 
-/// "Uninstalling it also removes 2 packages that need it: a, b." for the other `ids` a change
-/// touches; empty when there are none.
-fn also(ids: &[String], verb: Verb) -> String {
-    if ids.is_empty() {
+/// "Uninstalling it also removes 2 packages that need it: a, b." for the other packages a change
+/// touches, by `names`; empty when there are none.
+fn also(names: &[String], verb: Verb) -> String {
+    if names.is_empty() {
         return String::new();
     }
-    let (n, list) = named(ids);
+    let (n, list) = named(names);
     match verb {
         Verb::Uninstall => tr!("installer-also-uninstall", count = n, list = list),
         Verb::Install => tr!("installer-also-install", count = n, list = list),
@@ -179,12 +188,12 @@ fn also(ids: &[String], verb: Verb) -> String {
 
 /// A package file's note for the other packages its dry run touches: [`also`]'s install sentence,
 /// then "Installing it removes 1 package: foo." (or "It removes ..." after the first).
-fn install_note(t: &packagekit::Touched) -> String {
-    let added = also(&t.added, Verb::Install);
+fn install_note(t: &packagekit::Touched, native: &str) -> String {
+    let added = also(&names(&t.added, native), Verb::Install);
     if t.removed.is_empty() {
         return added;
     }
-    let (n, list) = named(&t.removed);
+    let (n, list) = named(&names(&t.removed, native));
     if added.is_empty() {
         tr!("installer-note-removes", count = n, list = list)
     } else {
@@ -320,10 +329,12 @@ async fn read_package(c: &Connection, file: &Path, found: &mut Found) -> Plan {
             return Plan::Nothing;
         }
     };
-    let (name, version) = split_package_id(&id);
+    let native = guard::native_arch();
+    let name = guard::package_name(&id, native);
+    let version = split_package_id(&id).1;
     let size = packagekit::size(c, &id).await.ok().flatten();
     found.facts = vec![
-        fact(&tr!("installer-fact-package"), name),
+        fact(&tr!("installer-fact-package"), &name),
         fact(&tr!("installer-fact-version"), version),
         fact(&tr!("installer-fact-size"), size_text(size)),
         fact(
@@ -332,27 +343,15 @@ async fn read_package(c: &Connection, file: &Path, found: &mut Found) -> Plan {
         ),
     ];
     match packagekit::remove(c, &id, true, &mut |_, _| {}, &mut |_| {}).await {
-        Ok(others) => {
-            let set: Vec<&str> = std::iter::once(name)
-                .chain(others.iter().map(|o| split_package_id(o).0))
-                .collect();
-            let blocks = guard::blocks(&set, &guard::essential(&set));
-            if !blocks.is_empty() {
-                found.note = guard::refusal(Verb::Uninstall, &blocks);
-                found.refused = true;
-                return Plan::Nothing;
-            }
-            found.note = also(&others, Verb::Uninstall);
-            found.ready = true;
-            Plan::Remove(id)
-        }
+        Ok(others) => remove_plan(id, &others, native, guard::essential, found),
         Err(packagekit::Error::SystemPackage(details)) => {
             found.note = guard::held(&details);
             found.refused = true;
             Plan::Nothing
         }
         Err(packagekit::Error::Failed(details)) => {
-            (found.note, found.refused) = guard::dry_run_failed(name, &details, guard::essential);
+            let essential = |set: &[&str]| guard::essential(set, native);
+            (found.note, found.refused) = guard::dry_run_failed(&name, &details, essential);
             Plan::Nothing
         }
         Err(e) => {
@@ -360,6 +359,33 @@ async fn read_package(c: &Connection, file: &Path, found: &mut Found) -> Plan {
             Plan::Nothing
         }
     }
+}
+
+/// Removes package `id` unless its successful dry run, which also removes `others`, takes a
+/// package the guard keeps given the set `essential` marks (asked with the same `native`); the
+/// note says which. Packages of a foreign architecture go by `name:arch` (see
+/// [`guard::package_name`]).
+fn remove_plan(
+    id: String,
+    others: &[String],
+    native: &str,
+    essential: impl FnOnce(&[&str], &str) -> BTreeSet<String>,
+    found: &mut Found,
+) -> Plan {
+    let others = names(others, native);
+    let set: Vec<String> = std::iter::once(guard::package_name(&id, native))
+        .chain(others.iter().cloned())
+        .collect();
+    let set: Vec<&str> = set.iter().map(String::as_str).collect();
+    let blocks = guard::blocks(&set, &essential(&set, native));
+    if !blocks.is_empty() {
+        found.note = guard::refusal(Verb::Uninstall, &blocks);
+        found.refused = true;
+        return Plan::Nothing;
+    }
+    found.note = also(&others, Verb::Uninstall);
+    found.ready = true;
+    Plan::Remove(id)
 }
 
 /// The host part of a repository address.
@@ -471,8 +497,9 @@ fn read_file(path: &Path, signed: bool, conn: Option<&Connection>) -> (Found, Pl
                         _ => Vec::new(),
                     };
                     found.name = facts.name.clone();
+                    let name = guard::arch_name(&facts.name, &facts.arch, guard::native_arch());
                     found.facts = vec![
-                        fact(&tr!("installer-fact-package"), facts.name.clone()),
+                        fact(&tr!("installer-fact-package"), &name),
                         fact(&tr!("installer-fact-version"), facts.version),
                         fact(&tr!("installer-fact-size"), size_text(facts.size)),
                         fact(
@@ -490,7 +517,7 @@ fn read_file(path: &Path, signed: bool, conn: Option<&Connection>) -> (Found, Pl
                             pacman_plan(path, &facts.name, &conflicts, &mut found)
                         }
                         Some(c) if zbus::block_on(packagekit_takes_debs(c)) => {
-                            zbus::block_on(simulate_file(c, &arg, &facts.name, &mut found))
+                            zbus::block_on(simulate_file(c, &arg, &name, &mut found))
                         }
                         Some(_) if reprisefs::software::packagekit_present() => {
                             found.note = tr!("installer-note-other-packages");
@@ -523,7 +550,7 @@ async fn packagekit_takes_debs(c: &Connection) -> bool {
 fn pacman_plan(path: &Path, name: &str, conflicts: &[String], found: &mut Found) -> Plan {
     if !conflicts.is_empty() {
         let names: Vec<&str> = conflicts.iter().map(String::as_str).collect();
-        let blocks = guard::blocks(&names, &guard::essential(&names));
+        let blocks = guard::blocks(&names, &guard::essential(&names, guard::native_arch()));
         found.note = if blocks.is_empty() {
             conflict_note(conflicts)
         } else {
@@ -554,7 +581,7 @@ fn conflict_note(names: &[String]) -> String {
 
 async fn simulate_file(c: &Connection, file: &str, name: &str, found: &mut Found) -> Plan {
     match packagekit::install_file(c, file, name, true, &mut |_, _| {}, &mut |_| {}).await {
-        Ok(touched) => file_plan(&touched, file, name, found),
+        Ok(touched) => file_plan(&touched, guard::native_arch(), file, name, found),
         Err(e) => {
             found.note = pk_text(e);
             Plan::Nothing
@@ -563,18 +590,23 @@ async fn simulate_file(c: &Connection, file: &str, name: &str, found: &mut Found
 }
 
 /// Installs package file `file` (package `name`) unless its dry run, which `touched`, removes a
-/// package the guard keeps; the note says which.
-fn file_plan(touched: &packagekit::Touched, file: &str, name: &str, found: &mut Found) -> Plan {
-    let removed: Vec<&str> = (touched.removed.iter())
-        .map(|id| split_package_id(id).0)
-        .collect();
-    let blocks = guard::blocks(&removed, &guard::essential(&removed));
+/// package the guard keeps; the note says which. `native` is dpkg's architecture.
+fn file_plan(
+    touched: &packagekit::Touched,
+    native: &str,
+    file: &str,
+    name: &str,
+    found: &mut Found,
+) -> Plan {
+    let removed = names(&touched.removed, native);
+    let removed: Vec<&str> = removed.iter().map(String::as_str).collect();
+    let blocks = guard::blocks(&removed, &guard::essential(&removed, native));
     if !blocks.is_empty() {
         found.note = guard::refusal(Verb::Install, &blocks);
         found.refused = true;
         return Plan::Nothing;
     }
-    found.note = install_note(touched);
+    found.note = install_note(touched, native);
     found.ready = true;
     Plan::InstallFile {
         file: file.into(),
@@ -1190,20 +1222,15 @@ mod tests {
 
     #[test]
     fn the_note_names_the_other_packages_a_change_touches() {
-        let ids = |names: &[&str]| -> Vec<String> {
-            names
-                .iter()
-                .map(|n| format!("{n};1-1;x86_64;installed"))
-                .collect()
-        };
+        let names = |n: &[&str]| -> Vec<String> { n.iter().map(|n| n.to_string()).collect() };
         assert_eq!(also(&[], Verb::Uninstall), "");
         assert_eq!(
-            also(&ids(&["foot-terminfo"]), Verb::Uninstall),
+            also(&names(&["foot-terminfo"]), Verb::Uninstall),
             "Uninstalling it also removes 1 package that needs it: foot-terminfo."
         );
         assert_eq!(
             also(
-                &ids(&["b", "a", "c", "d", "e", "f", "g", "h"]),
+                &names(&["b", "a", "c", "d", "e", "f", "g", "h"]),
                 Verb::Install
             ),
             "Installing it also installs or updates 8 packages: a, b, c, d, e, f and 2 more."
@@ -1222,21 +1249,78 @@ mod tests {
                 .map(|n| format!("{n};1-1;amd64;installed"))
                 .collect(),
         };
-        assert_eq!(install_note(&touched(&[], &[])), "");
+        assert_eq!(install_note(&touched(&[], &[]), "amd64"), "");
         assert_eq!(
-            install_note(&touched(&[], &["foo"])),
+            install_note(&touched(&[], &["foo"]), "amd64"),
             "Installing it removes 1 package: foo."
         );
         assert_eq!(
-            install_note(&touched(&["libbar"], &["foo", "baz"])),
+            install_note(&touched(&["libbar"], &["foo", "baz"]), "amd64"),
             "Installing it also installs or updates 1 package: libbar. It removes 2 packages: \
              baz, foo."
         );
         let mut found = Found::default();
-        let plan = file_plan(&touched(&[], &["foo"]), "/d/x.deb", "x", &mut found);
+        let plan = file_plan(
+            &touched(&[], &["foo"]),
+            "amd64",
+            "/d/x.deb",
+            "x",
+            &mut found,
+        );
         assert!(matches!(plan, Plan::InstallFile { .. }), "{plan:?}");
         assert!(found.ready && !found.refused);
         assert_eq!(found.note, "Installing it removes 1 package: foo.");
+    }
+
+    #[test]
+    fn a_foreign_architecture_package_is_kept_only_for_its_own_flags() {
+        let dpkg = |amd64: &str, i386: &str| {
+            let out = format!("libc6\tamd64\t\t{amd64}\t\nlibc6\ti386\t\t{i386}\t\n");
+            move |_: &[&str], native: &str| guard::dpkg_essential(&out, native)
+        };
+        let id = || "libc6;2.42-2ubuntu1;i386;installed:resolute-main".to_string();
+        let others = ["wine32;10.0-1;i386;installed".to_string()];
+        let mut found = Found::default();
+        let plan = remove_plan(
+            id(),
+            &others,
+            "amd64",
+            dpkg("required", "optional"),
+            &mut found,
+        );
+        assert_eq!(plan, Plan::Remove(id()));
+        assert!(found.ready && !found.refused);
+        assert_eq!(
+            found.note,
+            "Uninstalling it also removes 1 package that needs it: wine32:i386."
+        );
+        let mut found = Found::default();
+        let plan = remove_plan(
+            id(),
+            &others,
+            "amd64",
+            dpkg("required", "required"),
+            &mut found,
+        );
+        assert_eq!(plan, Plan::Nothing);
+        assert!(found.refused && !found.ready);
+        assert_eq!(
+            found.note,
+            "Uninstalling it would remove libc6:i386 (needed by the system)."
+        );
+        for (amd64, i386) in [("required", "optional"), ("optional", "required")] {
+            let mut found = Found::default();
+            let plan = remove_plan(id(), &others, "", dpkg(amd64, i386), &mut found);
+            assert_eq!(
+                plan,
+                Plan::Nothing,
+                "an unknown native architecture refuses ({amd64}, {i386})"
+            );
+            assert_eq!(
+                found.note,
+                "Uninstalling it would remove libc6 (needed by the system)."
+            );
+        }
     }
 
     #[test]
@@ -1441,7 +1525,13 @@ mod tests {
             name: "x".into(),
             ..Found::default()
         };
-        let plan = file_plan(&touched, "/home/u/Downloads/x_1_amd64.deb", "x", &mut found);
+        let plan = file_plan(
+            &touched,
+            "amd64",
+            "/home/u/Downloads/x_1_amd64.deb",
+            "x",
+            &mut found,
+        );
         assert_eq!(plan, Plan::Nothing);
         app.worker_msg(Msg::Found(found));
         assert_eq!(app.sheet.stage, Stage::Refused);
