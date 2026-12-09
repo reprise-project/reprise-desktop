@@ -1,23 +1,26 @@
-//! After an output renders: output enter/leave, primary output, preferred scale, frame callbacks
-//! and presentation feedback for client surfaces, via Smithay's surface-tree helpers.
+//! After an output renders: output enter/leave, primary output, preferred scale, frame callbacks,
+//! presentation and dma-buf feedback for client surfaces, via Smithay's surface-tree helpers.
 
 use std::time::Duration;
 
 use smithay::{
     backend::renderer::{
         Renderer,
-        element::{RenderElementState, RenderElementStates},
+        element::{RenderElementState, RenderElementStates, utils::select_dmabuf_feedback},
     },
     desktop::utils::{
         OutputPresentationFeedback, bbox_from_surface_tree, output_update,
-        send_frames_surface_tree, surface_presentation_feedback_flags_from_states,
-        take_presentation_feedback_surface_tree, update_surface_primary_scanout_output,
-        with_surfaces_surface_tree,
+        send_dmabuf_feedback_surface_tree, send_frames_surface_tree,
+        surface_presentation_feedback_flags_from_states, take_presentation_feedback_surface_tree,
+        update_surface_primary_scanout_output, with_surfaces_surface_tree,
     },
     output::Output,
     reexports::wayland_server::protocol::wl_surface::WlSurface,
     utils::{Logical, Rectangle},
-    wayland::{compositor::send_surface_state, fractional_scale::with_fractional_scale},
+    wayland::{
+        compositor::send_surface_state, dmabuf::DmabufFeedback,
+        fractional_scale::with_fractional_scale,
+    },
 };
 
 use crate::{
@@ -239,6 +242,25 @@ impl<R: Renderer, D> Scene<R, D> {
         let output = &pass.output;
         for p in pass.shown() {
             send_frames_surface_tree(&p.surface, output, time, throttle, |_, _| p.primary.clone());
+        }
+    }
+
+    /// Sends each surface whose primary output this is `scanout` when the frame put it on a
+    /// plane or could not for its buffer, else `default`. A surface already told it hears nothing.
+    pub fn send_dmabuf_feedback(
+        &self,
+        pass: &SurfacePass,
+        states: &RenderElementStates,
+        default: &DmabufFeedback,
+        scanout: &DmabufFeedback,
+    ) {
+        for p in &pass.surfaces {
+            send_dmabuf_feedback_surface_tree(
+                &p.surface,
+                &pass.output,
+                |_, _| p.primary.clone(),
+                |s, _| select_dmabuf_feedback(s, states, default, scanout),
+            );
         }
     }
 

@@ -566,21 +566,22 @@ pub fn enable(state: &mut State, output: &Output, index: usize) -> Enable {
     let mode = WlMode::from(drm_mode);
     let old = output.current_mode();
     output.change_current_state(Some(mode), None, None, None);
-    let compositor = match new_compositor(b, head, drm_mode, connector, output) {
-        Ok(c) => c,
-        Err(e) => {
-            log::warn!(
-                "{name}: cannot drive it at {}x{}@{:.3}: {e}",
-                mode.size.w,
-                mode.size.h,
-                f64::from(mode.refresh) / 1000.0
-            );
-            if let Some(old) = old {
-                output.change_current_state(Some(old), None, None, None);
+    let (compositor, implicit_modifiers) =
+        match new_compositor(b, head, drm_mode, connector, output) {
+            Ok(c) => c,
+            Err(e) => {
+                log::warn!(
+                    "{name}: cannot drive it at {}x{}@{:.3}: {e}",
+                    mode.size.w,
+                    mode.size.h,
+                    f64::from(mode.refresh) / 1000.0
+                );
+                if let Some(old) = old {
+                    output.change_current_state(Some(old), None, None, None);
+                }
+                return Enable::Refused;
             }
-            return Enable::Refused;
-        }
-    };
+        };
     let vrr_capable = compositor
         .vrr_supported(connector)
         .is_ok_and(|v| v != VrrSupport::NotSupported);
@@ -671,6 +672,8 @@ pub fn enable(state: &mut State, output: &Output, index: usize) -> Enable {
                 ..Hw::default()
             },
             pending_mode: None,
+            plane_feedback: None,
+            implicit_modifiers,
         },
     );
     b.reenable.remove(&head);
@@ -680,14 +683,14 @@ pub fn enable(state: &mut State, output: &Output, index: usize) -> Enable {
 }
 
 /// A compositor for `head` at `mode`, retried with implicit modifiers when the explicit ones
-/// leave no working primary plane. Its first frame commits the modeset.
+/// leave no working primary plane, and whether it was. Its first frame commits the modeset.
 fn new_compositor(
     b: &mut Backend,
     head: Head,
     mode: smithay::reexports::drm::control::Mode,
     connector: connector::Handle,
     output: &Output,
-) -> Result<Compositor, String> {
+) -> Result<(Compositor, bool), String> {
     let d = b.devices.get_mut(head.node).ok_or("its GPU is gone")?;
     let mut new = |implicit: bool| {
         let surface = d
@@ -712,9 +715,9 @@ fn new_compositor(
         )
         .map_err(|e| e.to_string())
     };
-    new(false).or_else(|e| {
+    new(false).map(|c| (c, false)).or_else(|e| {
         log::warn!("{}: {e}; trying implicit modifiers", output.name());
-        new(true)
+        new(true).map(|c| (c, true))
     })
 }
 

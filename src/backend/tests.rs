@@ -3,7 +3,7 @@ use super::links::{LINK_TRIES, LinkStep, link_mode, link_step};
 use super::outputs::{Scan, ScanAction, asks_scan, replaced_monitor, replug, scan_action};
 use super::render::{
     Due, INACTIVE_CALLBACK, callback_interval, due_now, frame_flags, glass_hold, glass_under,
-    offers_planes, waits_for_frame,
+    offers_planes, sends_feedback, waits_for_frame,
 };
 use super::schedule::{Asked, Pending, pointer_ask_renders};
 use super::steps::{MODE_TRIES, PendingMode, Step, next_step};
@@ -853,4 +853,162 @@ fn overlay_planes_are_offered_only_with_the_key_and_no_drag() {
         "a drag keeps every surface in the frame"
     );
     assert!(!offers_planes(false, false), "the key off offers nothing");
+}
+
+#[test]
+fn a_drag_with_overlay_planes_sends_no_dma_buf_feedback() {
+    assert!(sends_feedback(true, false));
+    assert!(
+        !sends_feedback(true, true),
+        "a drag keeps each window's feedback"
+    );
+    assert!(sends_feedback(false, false));
+    assert!(
+        sends_feedback(false, true),
+        "the key off: a drag withholds nothing"
+    );
+}
+
+mod plane_feedback {
+    use super::super::feedback::{PlaneFeedback, current, scanout_feedback, scanout_formats};
+    use smithay::backend::allocator::{Format, Fourcc, Modifier, format::FormatSet};
+    use smithay::reexports::wayland_protocols::wp::linux_dmabuf::zv1::server::zwp_linux_dmabuf_feedback_v1::TrancheFlags;
+    use smithay::wayland::dmabuf::{DmabufFeedback, DmabufFeedbackBuilder};
+
+    const TILED: Modifier = Modifier::I915_x_tiled;
+    const RENDER_NODE: libc::dev_t = 1;
+    const CARD: libc::dev_t = 2;
+
+    fn set(formats: &[(Fourcc, Modifier)]) -> FormatSet {
+        (formats.iter())
+            .map(|&(code, modifier)| Format { code, modifier })
+            .collect()
+    }
+
+    fn list(formats: FormatSet) -> Vec<Format> {
+        formats.iter().copied().collect()
+    }
+
+    fn render() -> FormatSet {
+        set(&[
+            (Fourcc::Xrgb8888, TILED),
+            (Fourcc::Abgr16161616f, TILED),
+            (Fourcc::Nv12, TILED),
+        ])
+    }
+
+    fn xrgb() -> FormatSet {
+        set(&[(Fourcc::Xrgb8888, TILED)])
+    }
+
+    fn built(scanout: &FormatSet) -> Option<DmabufFeedback> {
+        scanout_feedback(RENDER_NODE, &render(), CARD, scanout).unwrap()
+    }
+
+    /// The render tranche on the render node, after `first` (device, flags, formats).
+    fn expected(first: &[(libc::dev_t, TrancheFlags, FormatSet)]) -> DmabufFeedback {
+        let mut b = DmabufFeedbackBuilder::new(RENDER_NODE, render().iter().copied());
+        for (device, flags, formats) in first {
+            b = b.add_preference_tranche(*device, *flags, formats.iter().copied(), 4..=6);
+        }
+        b.build().unwrap()
+    }
+
+    #[test]
+    fn the_scanout_tranche_holds_the_overlays_only_with_overlay_planes() {
+        let primary = set(&[(Fourcc::Xrgb8888, TILED), (Fourcc::Argb8888, TILED)]);
+        let overlay = set(&[(Fourcc::Abgr16161616f, TILED), (Fourcc::Nv12, TILED)]);
+        assert_eq!(
+            list(scanout_formats(
+                &primary,
+                [&overlay],
+                false,
+                false,
+                &render()
+            )),
+            list(xrgb()),
+            "the primary plane's formats the renderer imports"
+        );
+        assert_eq!(
+            list(scanout_formats(
+                &primary,
+                [&overlay],
+                true,
+                false,
+                &render()
+            )),
+            list(set(&[
+                (Fourcc::Xrgb8888, TILED),
+                (Fourcc::Abgr16161616f, TILED)
+            ])),
+            "plus the overlays' RGB formats; NV12 never goes to a plane"
+        );
+        assert!(
+            list(scanout_formats(&primary, [&overlay], true, true, &render())).is_empty(),
+            "implicit modifiers: nothing"
+        );
+    }
+
+    #[test]
+    fn the_scanout_tranche_comes_first_flagged_scanout_on_the_card() {
+        let scanout = (CARD, TrancheFlags::Scanout, xrgb());
+        assert_eq!(
+            built(&xrgb()),
+            Some(expected(std::slice::from_ref(&scanout)))
+        );
+        assert_ne!(
+            scanout_feedback(CARD, &render(), RENDER_NODE, &xrgb()).unwrap(),
+            Some(expected(std::slice::from_ref(&scanout))),
+            "the devices swapped"
+        );
+        assert_ne!(
+            built(&xrgb()),
+            Some(expected(&[(CARD, TrancheFlags::Sampling, xrgb())])),
+            "a sampling tranche"
+        );
+        let render_first = (RENDER_NODE, TrancheFlags::Sampling, render());
+        assert_ne!(
+            built(&xrgb()),
+            Some(expected(&[render_first, scanout])),
+            "the render tranche first"
+        );
+    }
+
+    #[test]
+    fn no_scannable_format_builds_no_feedback() {
+        assert_eq!(built(&FormatSet::default()), None);
+    }
+
+    #[test]
+    fn the_scanout_feedback_is_built_once_per_overlay_planes_setting() {
+        let mut slot: Option<PlaneFeedback> = None;
+        let mut builds = 0;
+        let mut ask = |slot: &mut Option<PlaneFeedback>, overlays: bool| {
+            current(slot, overlays, || {
+                builds += 1;
+                built(&xrgb())
+            })
+            .is_some()
+        };
+        assert!(ask(&mut slot, false));
+        assert!(ask(&mut slot, false));
+        assert!(ask(&mut slot, true));
+        assert!(ask(&mut slot, true));
+        drop(ask);
+        assert_eq!(builds, 2, "built on the first frame and on the switch");
+    }
+
+    #[test]
+    fn a_failed_build_waits_for_the_next_overlay_planes_switch() {
+        let mut slot: Option<PlaneFeedback> = None;
+        let mut builds = 0;
+        for _ in 0..3 {
+            let got = current(&mut slot, false, || {
+                builds += 1;
+                None
+            });
+            assert!(got.is_none());
+        }
+        assert_eq!(builds, 1, "no rebuild each frame after a failure");
+    }
 }

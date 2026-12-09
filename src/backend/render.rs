@@ -26,6 +26,7 @@ use crate::{
     waterview::Stepped,
 };
 
+use super::feedback;
 use super::gamma::{Gamma, flush_gamma};
 use super::links::retrain_link;
 use super::outputs::power_off;
@@ -67,6 +68,12 @@ fn shows_yuv(renderer: &mut GlesRenderer, elements: &[OutputElement]) -> bool {
 /// not while a window is dragged or resized, which would move and retest the plane every frame.
 pub(super) fn offers_planes(overlay_planes: bool, dragging: bool) -> bool {
     overlay_planes && !dragging
+}
+
+/// Whether a frame sends its surfaces dma-buf feedback: not while a drag withholds the overlay
+/// planes, which would send every window the default feedback and the scanout one after it.
+pub(super) fn sends_feedback(overlay_planes: bool, dragging: bool) -> bool {
+    offers_planes(overlay_planes, dragging) == overlay_planes
 }
 
 fn flip_time(
@@ -285,6 +292,25 @@ pub(super) fn render(state: &mut State, head: Head) {
             }
             let pass = scene.surface_pass(&output);
             scene.update_surfaces(&pass, &r.states);
+            let overlays = config.overlay_planes;
+            if sends_feedback(overlays, dragged.is_some()) {
+                let implicit = s.implicit_modifiers;
+                let scanout = feedback::current(&mut s.plane_feedback, overlays, || {
+                    let surface = compositor.surface();
+                    let name = output.name();
+                    feedback::for_surface(
+                        &b.renderer,
+                        b.render_node,
+                        surface,
+                        overlays,
+                        implicit,
+                        &name,
+                    )
+                });
+                let default = &b.default_feedback;
+                let scanout = scanout.unwrap_or(default);
+                scene.send_dmabuf_feedback(&pass, &r.states, default, scanout);
+            }
             if r.is_empty {
                 empty = true;
                 false
