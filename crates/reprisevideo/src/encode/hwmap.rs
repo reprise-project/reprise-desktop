@@ -19,7 +19,7 @@ use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::ptr::{self, NonNull};
-use std::sync::{Arc, LazyLock, Mutex, PoisonError};
+use std::sync::{Arc, Condvar, LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 /// An owned reference to an FFmpeg buffer: a device or frames context.
@@ -140,7 +140,7 @@ pub(super) fn may_swap(gpu: Gpu, sw: ffi::AVPixelFormat) -> bool {
 /// pattern in place wins. Fails closed: the converter fails and the encoder is not offered
 /// rather than coding wrong colours.
 fn needs_swap(devices: &Devices, fourcc: u32, sw: ffi::AVPixelFormat) -> Result<bool, EncodeError> {
-    static ANSWERS: LazyLock<Answers<(PathBuf, u32)>> = LazyLock::new(Answers::default);
+    static ANSWERS: LazyLock<Answers<(PathBuf, u32)>> = LazyLock::new(|| Answers::new(CHECK_WAIT));
     if !may_swap(devices.gpu, sw) {
         return Ok(false);
     }
@@ -153,13 +153,17 @@ fn needs_swap(devices: &Devices, fourcc: u32, sw: ffi::AVPixelFormat) -> Result<
 /// wait cannot run either, its error is kept.
 const RETRY_AFTER: [Duration; 2] = [Duration::from_secs(1), Duration::from_secs(10)];
 
+/// How long after a key's check started its other callers wait for it; then they fail, so a
+/// hung check sends their streams to another encoder.
+const CHECK_WAIT: Duration = Duration::from_secs(5);
+
 /// Why a red and blue check gave no answer.
 #[derive(Debug)]
 enum Failure {
     /// The pattern arrived in place but read wrong with and without the swap; kept.
     Wrong(EncodeError),
     /// The check could not run (an allocation, a busy device, an import refused, a picture that
-    /// did not arrive); a converter after [`RETRY_AFTER`] tries again.
+    /// did not arrive, a panic); a converter after [`RETRY_AFTER`] tries again.
     Unchecked(EncodeError),
 }
 
@@ -169,9 +173,25 @@ impl From<EncodeError> for Failure {
     }
 }
 
-/// Check answers kept per key. Each key has its own lock, held across its check, so one key is
-/// checked once at a time while other keys' checks run beside it.
-struct Answers<K>(Mutex<HashMap<K, Arc<Mutex<Answer>>>>);
+/// Check answers kept per key. One check of a key runs at a time, with no lock held across it;
+/// its other callers wait for it up to `wait` after it started.
+struct Answers<K> {
+    keys: Mutex<HashMap<K, Arc<Key>>>,
+    wait: Duration,
+}
+
+#[derive(Default)]
+struct Key {
+    answer: Mutex<Answer>,
+    /// Signalled when a check of the key ends.
+    checked: Condvar,
+}
+
+impl Key {
+    fn lock(&self) -> MutexGuard<'_, Answer> {
+        self.answer.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
 
 #[derive(Default)]
 struct Answer {
@@ -179,28 +199,97 @@ struct Answer {
     /// The last check that could not run, and when the next may.
     unchecked: Option<(EncodeError, Instant)>,
     retries: usize,
+    /// When the check running now started.
+    checking: Option<Instant>,
+    /// How many times a caller has waited for a running check.
+    #[cfg(test)]
+    waits: usize,
 }
 
-impl<K> Default for Answers<K> {
-    fn default() -> Self {
-        Answers(Mutex::default())
+impl Answer {
+    /// Takes in `got`, a check's result at `now`, and answers it.
+    fn settle(&mut self, got: Result<bool, Failure>, now: Instant) -> Result<bool, EncodeError> {
+        self.checking = None;
+        let got = match (got, RETRY_AFTER.get(self.retries)) {
+            (Ok(swap), _) => Ok(swap),
+            (Err(Failure::Wrong(e)), _) => Err(e),
+            (Err(Failure::Unchecked(e)), Some(wait)) => {
+                self.retries += 1;
+                self.unchecked = Some((e.clone(), now + *wait));
+                return Err(e);
+            }
+            (Err(Failure::Unchecked(e)), None) => Err(e),
+        };
+        self.kept = Some(got.clone());
+        got
+    }
+}
+
+/// A check of `key` that is running. Dropped without [`Running::settle`], as when the check
+/// panics, it counts as a check that could not run and wakes the key's waiters.
+struct Running<'a> {
+    key: &'a Key,
+    now: &'a dyn Fn() -> Instant,
+}
+
+impl Running<'_> {
+    fn settle(self, got: Result<bool, Failure>) -> Result<bool, EncodeError> {
+        let answer = self.key.lock().settle(got, (self.now)());
+        self.key.checked.notify_all();
+        std::mem::forget(self);
+        answer
+    }
+}
+
+impl Drop for Running<'_> {
+    fn drop(&mut self) {
+        let panicked = Failure::Unchecked(EncodeError("the check panicked".into()));
+        let _ = self.key.lock().settle(Err(panicked), (self.now)());
+        self.key.checked.notify_all();
     }
 }
 
 impl<K: Eq + std::hash::Hash> Answers<K> {
+    fn new(wait: Duration) -> Self {
+        Answers {
+            keys: Mutex::default(),
+            wait,
+        }
+    }
+
     /// The kept answer for `key`, else `check`'s. A check that could not run is not kept until
-    /// its last try; before its retry is due, its error is answered without checking.
+    /// its last try; before its retry is due, its error is answered without checking. A caller
+    /// that finds the key being checked waits for that check until `wait` after its start.
     fn get(
         &self,
         key: K,
         now: impl Fn() -> Instant,
         check: impl FnOnce() -> Result<bool, Failure>,
     ) -> Result<bool, EncodeError> {
-        let answer = {
-            let mut keys = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let key = {
+            let mut keys = self.keys.lock().unwrap_or_else(PoisonError::into_inner);
             keys.entry(key).or_default().clone()
         };
-        let mut answer = answer.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut answer = key.lock();
+        if let Some(started) = answer.checking {
+            let deadline = started + self.wait;
+            while answer.checking.is_some() {
+                let left = deadline.saturating_duration_since(Instant::now());
+                if left.is_zero() {
+                    return Err(EncodeError(format!(
+                        "the colour check of this format has run past {} s",
+                        self.wait.as_secs_f32()
+                    )));
+                }
+                #[cfg(test)]
+                {
+                    answer.waits += 1;
+                }
+                answer = (key.checked.wait_timeout(answer, left))
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .0;
+            }
+        }
         if let Some(kept) = &answer.kept {
             return kept.clone();
         }
@@ -209,18 +298,13 @@ impl<K: Eq + std::hash::Hash> Answers<K> {
         {
             return Err(e.clone());
         }
-        let got = match (check(), RETRY_AFTER.get(answer.retries)) {
-            (Ok(swap), _) => Ok(swap),
-            (Err(Failure::Wrong(e)), _) => Err(e),
-            (Err(Failure::Unchecked(e)), Some(wait)) => {
-                answer.retries += 1;
-                answer.unchecked = Some((e.clone(), now() + *wait));
-                return Err(e);
-            }
-            (Err(Failure::Unchecked(e)), None) => Err(e),
+        answer.checking = Some(Instant::now());
+        drop(answer);
+        let running = Running {
+            key: &key,
+            now: &now,
         };
-        answer.kept = Some(got.clone());
-        got
+        running.settle(check())
     }
 }
 
@@ -1132,7 +1216,7 @@ mod tests {
 
     #[test]
     fn an_answer_and_a_picture_read_wrong_both_ways_are_kept() {
-        let answers = Answers::default();
+        let answers = Answers::new(CHECK_WAIT);
         assert!(answers.get(1, Instant::now, || Ok(true)).unwrap());
         let again = answers.get(1, Instant::now, || panic!("checked again"));
         assert!(again.unwrap());
@@ -1147,7 +1231,7 @@ mod tests {
         let start = Instant::now();
         let clock = std::cell::Cell::new(start);
         let at = |secs| clock.set(start + Duration::from_secs(secs));
-        let answers = Answers::default();
+        let answers = Answers::new(CHECK_WAIT);
         let ask = |check: &dyn Fn() -> Result<bool, Failure>| {
             answers.get((), || clock.get(), check).unwrap_err().0
         };
@@ -1164,7 +1248,7 @@ mod tests {
         at(1000);
         assert_eq!(ask(&waits), "third", "the last try's error is kept");
 
-        let answers = Answers::default();
+        let answers = Answers::new(CHECK_WAIT);
         clock.set(start);
         let _ = answers.get((), || clock.get(), || unchecked("busy"));
         at(1);
@@ -1174,7 +1258,7 @@ mod tests {
 
     #[test]
     fn a_key_is_answered_while_another_key_is_checked() {
-        let answers = &Answers::default();
+        let answers = &Answers::new(CHECK_WAIT);
         let (started, on_start) = std::sync::mpsc::channel();
         let (answered, on_answer) = std::sync::mpsc::channel();
         std::thread::scope(|s| {
@@ -1193,6 +1277,79 @@ mod tests {
             let first = first.join().unwrap();
             assert!(first.is_ok(), "key 2 is answered while key 1 is checked");
         });
+    }
+
+    #[test]
+    fn a_hung_check_fails_the_other_callers_of_its_key_at_its_deadline() {
+        let answers = &Answers::new(Duration::from_secs(1));
+        let (started, on_start) = std::sync::mpsc::channel();
+        let (release, on_release) = std::sync::mpsc::channel::<()>();
+        std::thread::scope(|s| {
+            let hung = s.spawn(move || {
+                answers.get(1, Instant::now, || {
+                    started.send(()).unwrap();
+                    let _ = on_release.recv();
+                    Ok(true)
+                })
+            });
+            on_start.recv().unwrap();
+            let twice = || -> Result<bool, Failure> { panic!("two checks of one key at once") };
+            let waited = answers.get(1, Instant::now, twice).unwrap_err().0;
+            assert!(waited.contains("run past"), "{waited}");
+            let asked = Instant::now();
+            assert!(answers.get(1, Instant::now, twice).is_err());
+            let took = asked.elapsed();
+            assert!(
+                took < Duration::from_millis(500),
+                "a caller after the deadline: {took:?}"
+            );
+            assert_eq!(answers.get(2, Instant::now, || Ok(false)).ok(), Some(false));
+            release.send(()).unwrap();
+            assert_eq!(hung.join().unwrap().ok(), Some(true));
+        });
+        let kept = answers.get(1, Instant::now, || panic!("checked again"));
+        assert_eq!(
+            kept.ok(),
+            Some(true),
+            "the answer of the check that ended late is kept"
+        );
+    }
+
+    #[test]
+    fn a_check_that_panics_wakes_its_waiters_and_counts_as_a_try() {
+        let answers = &Answers::new(Duration::from_secs(30));
+        let (started, on_start) = std::sync::mpsc::channel();
+        let (go, on_go) = std::sync::mpsc::channel::<()>();
+        std::thread::scope(|s| {
+            let panicking = s.spawn(move || {
+                answers.get(1, Instant::now, || {
+                    started.send(()).unwrap();
+                    let _ = on_go.recv();
+                    panic!("a check that panics")
+                })
+            });
+            on_start.recv().unwrap();
+            let waiter = s.spawn(move || {
+                answers.get(1, Instant::now, || {
+                    panic!("checked before the retry is due")
+                })
+            });
+            let key = answers.keys.lock().unwrap()[&1].clone();
+            let parked = Instant::now() + Duration::from_secs(10);
+            while key.lock().waits == 0 {
+                assert!(Instant::now() < parked, "the waiter never waited");
+                std::thread::yield_now();
+            }
+            go.send(()).unwrap();
+            assert!(panicking.join().is_err());
+            assert_eq!(waiter.join().unwrap().unwrap_err().0, "the check panicked");
+        });
+        let due = Instant::now() + RETRY_AFTER[0];
+        assert_eq!(
+            answers.get(1, || due, || Ok(true)).ok(),
+            Some(true),
+            "a retry answers"
+        );
     }
 
     /// The test pattern converted to NV12, with red and blue traded when `traded`, and its
