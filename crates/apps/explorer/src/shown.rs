@@ -86,6 +86,8 @@ struct Link {
     requests: Option<Requests>,
     waker: Option<repriseapp::Waker>,
     gone: bool,
+    /// The place last sent to the `shown` thread.
+    shows: Option<Place>,
 }
 
 impl Link {
@@ -115,6 +117,7 @@ pub(crate) fn claim(place: &Place, raise: bool) -> bool {
         link: Mutex::default(),
         names,
     });
+    lock(&window.link).shows = Some(place.clone());
     let place = place.clone();
     let spawned = std::thread::Builder::new()
         .name("shown".into())
@@ -180,11 +183,15 @@ pub(crate) fn asked() -> Option<Handoff> {
         .map(|r| r.handoff)
 }
 
-/// The window shows `place` now.
+/// The window shows `place` now, or is reading it to show it: a start for the place it leaves
+/// opens a window of its own from here on.
 pub(crate) fn moved(place: &Place) {
-    if let Some(w) = WINDOW.get()
-        && !lock(&w.link).gone
-    {
+    let Some(w) = WINDOW.get() else {
+        return;
+    };
+    let mut link = lock(&w.link);
+    if !link.gone && link.shows.as_ref() != Some(place) {
+        link.shows = Some(place.clone());
         let _ = w.names.send(Some(place.clone()));
     }
 }
