@@ -13,7 +13,7 @@ use reprisekit::tr;
 use std::collections::{BTreeMap, BTreeSet};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -151,8 +151,6 @@ pub const LINK_WAIT: Duration = Duration::from_secs(2);
 /// Past this many stuck targets ([`stuck_key`]) a listing lists its links unfollowed, so blocked
 /// threads stay bounded.
 const MAX_STUCK_LINKS: usize = 8;
-
-const NOT_FOLLOWING: usize = usize::MAX;
 
 /// The links whose follow outlasted its wait and has not returned yet, by [`stuck_key`]. One
 /// blocked thread stands behind each key; a link with its key here is not followed again until
@@ -300,11 +298,11 @@ impl Halt<'_> {
 const HALT_POLL: Duration = Duration::from_millis(20);
 
 /// `follow` of each of `links`, read in order off the caller's thread; one per link. A link whose
-/// follow outlasts `wait` (counted from the previous answer, and only once the follow is under
-/// way) gives `T::default()` and the rest go on on a fresh thread; a link whose target is already
-/// stuck gives the default without a follow. Once `halt` is reached, the links not answered yet
-/// give the default. A thread left blocked ends when its mount answers or goes away; the folders
-/// that listed a link into it unfollowed meanwhile then go to every [`Relist`].
+/// follow outlasts `wait` (counted from when the thread starts that follow) gives `T::default()`
+/// and the rest go on on a fresh thread; a link whose target is already stuck gives the default
+/// without a follow. Once `halt` is reached, the links not answered yet give the default. A
+/// thread left blocked ends when its mount answers or goes away; the folders that listed a link
+/// into it unfollowed meanwhile then go to every [`Relist`].
 pub fn follow_links<T: Default + Send + 'static>(
     links: Vec<PathBuf>,
     follow: fn(&Path) -> T,
@@ -333,8 +331,9 @@ pub fn follow_links<T: Default + Send + 'static>(
             }
         }
         let (tx, rx) = std::sync::mpsc::channel::<(usize, Option<T>)>();
-        // The link the thread is inside `follow` of, else `NOT_FOLLOWING`; changed under STUCK.
-        let following = Arc::new(AtomicUsize::new(NOT_FOLLOWING));
+        // The link the thread is inside `follow` of and when that follow started; changed under
+        // STUCK.
+        let following: Arc<Mutex<Option<(usize, Instant)>>> = Arc::new(Mutex::new(None));
         // Raised under STUCK when the caller halts, so the thread starts no further follow.
         let quit = Arc::new(AtomicBool::new(false));
         let (l, k, f, q) = (links.clone(), keys.clone(), following.clone(), quit.clone());
@@ -353,7 +352,7 @@ pub fn follow_links<T: Default + Send + 'static>(
                                 true
                             }
                             None => {
-                                f.store(i, Ordering::Relaxed);
+                                *lock(&f) = Some((i, Instant::now()));
                                 false
                             }
                         }
@@ -362,7 +361,7 @@ pub fn follow_links<T: Default + Send + 'static>(
                     // Held over the send, so a caller giving up on `i` sees either the answer or
                     // the follow still under way.
                     let mut s = stuck();
-                    f.store(NOT_FOLLOWING, Ordering::Relaxed);
+                    *lock(&f) = None;
                     let due = match t.as_ref().and_then(|_| s.keys.remove(&k[i])) {
                         Some(mut folders) => {
                             folders.append(&mut s.capped);
@@ -416,12 +415,19 @@ pub fn follow_links<T: Default + Send + 'static>(
                 continue;
             }
             // A thread that has not reached `next` yet is late, not blocked.
-            if following.load(Ordering::Relaxed) != next {
-                if halted {
-                    quit.store(true, Ordering::Relaxed);
-                    break;
+            let started = match *lock(&following) {
+                Some((i, at)) if i == next => at,
+                _ => {
+                    if halted {
+                        quit.store(true, Ordering::Relaxed);
+                        break;
+                    }
+                    since = Instant::now();
+                    continue;
                 }
-                since = Instant::now();
+            };
+            if !halted && now < started + wait {
+                since = started;
                 continue;
             }
             (s.keys.entry(keys[next].clone()).or_default()).insert(folder_of(&links[next]));
@@ -1469,13 +1475,47 @@ mod tests {
         gate::open(&held, 1);
         std::thread::sleep(wait + wait / 2);
         gate::open_wake(&held, 1);
-        // A wait that runs out while `late` is being followed may still list it unfollowed;
-        // what counts is that the thread follows it and nothing stays marked.
+        // The thread follows `late` once the wake lets it through, and nothing stays marked.
         assert!(first.join().unwrap()[0], "held is followed");
         gate::entered(&late, 1);
         reprisebus::testbus::until("late is not marked stuck", || {
             !stuck().keys.contains_key(&late)
         });
+        gate::open(&held, 2);
+    }
+
+    #[test]
+    fn a_follow_that_starts_late_gets_its_whole_wait() {
+        let t = tempfile::tempdir().unwrap();
+        let (held, late) = (t.path().join("held"), t.path().join("held-late"));
+        let _relist = Relist::new(gate::wake);
+        let wait = Duration::from_secs(5);
+        let first = list_aside(vec![held.clone(), late.clone()], wait);
+        gate::entered(&held, 1);
+        let second = follow_links(
+            vec![held.clone()],
+            gate::follow,
+            Duration::from_millis(1),
+            None,
+        );
+        assert_eq!(second, [false], "the second listing gives up on the link");
+        // The first answer's wake holds the thread 3.5 s before it starts on `late`, whose follow
+        // then runs until 6 s: past the wait from the answer, 2.5 s inside the wait from its start.
+        let answered = Instant::now();
+        gate::open(&held, 1);
+        std::thread::sleep(Duration::from_millis(3500));
+        gate::open_wake(&held, 1);
+        gate::entered(&late, 1);
+        std::thread::sleep(
+            (answered + Duration::from_secs(6)).saturating_duration_since(Instant::now()),
+        );
+        gate::open(&late, 1);
+        gate::open_wake(&late, 1);
+        assert_eq!(
+            first.join().unwrap(),
+            [true, true],
+            "late answers within its wait"
+        );
         gate::open(&held, 2);
     }
 
