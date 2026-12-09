@@ -1051,7 +1051,7 @@ mod tests {
             c.copy(mimes, body.as_bytes());
             h.roundtrip(&mut c);
             assert!(!h.state.clip_has_files(), "{mimes:?} greys Paste");
-            h.state.paste_on_desktop(None, false);
+            h.state.paste_on_desktop();
             h.wait_out(100);
             h.roundtrip(&mut c);
             h.wait_out(100);
