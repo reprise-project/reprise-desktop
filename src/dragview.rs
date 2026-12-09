@@ -25,6 +25,7 @@ use smithay::utils::{Logical, Point};
 use crate::{
     compositor::State,
     desktop::{self, Target},
+    desktopview::DeskCell,
     dnddrop::Answer,
     fsjobs::Action,
     input::{BTN_LEFT, BTN_RIGHT, Hit, Interaction},
@@ -129,9 +130,9 @@ pub enum DropTarget {
     /// A zip icon on the desktop that takes copies of files dropped onto it (Explorer's
     /// `--add-to-zip`).
     Zip(PathBuf),
-    /// A desktop cell, its column and row: a drop's file work answers later, maybe after a text
-    /// size change has resized the grid (`State::desktop_drop_at`).
-    Desktop((i32, i32)),
+    /// A desktop cell, its output, column and row: a drop's file work answers later, maybe after a
+    /// text size change has resized the grid (`State::desktop_drop_at`).
+    Desktop(DeskCell),
     Trash,
 }
 
@@ -242,9 +243,9 @@ fn desktop_entry_named(entries: &[desktop::DesktopEntry], name: &str) -> Option<
         .position(|e| e.kind == desktop::Kind::File && e.name == name)
 }
 
-/// One source of a batch: its desktop cell (None in a folder or with auto-arrange) and the place
-/// a shortcut to a system icon opens.
-pub(crate) type Put = (DragSource, Option<(i32, i32)>, Option<PlaceLink>);
+/// One source of a batch: its desktop cell (None in a folder) and the place a shortcut to a system
+/// icon opens.
+pub(crate) type Put = (DragSource, Option<DeskCell>, Option<PlaceLink>);
 
 pub(crate) type Failure = (String, String);
 
@@ -877,14 +878,12 @@ impl State {
                         return (writes && files && !holds_zip).then(|| DropTarget::Zip(p.clone()));
                     }
                 }
-                // The icons live on the first output's desktop only.
                 let (x, y) = (pos.x as i32, pos.y as i32);
-                if !takes_cell(self.config.desktop_icons, sources)
-                    || !self.desktop_area().contains(x, y)
-                {
+                if !takes_cell(self.config.desktop_icons, sources) {
                     return None;
                 }
-                Some(self.desktop_drop_at(x, y))
+                let desk = self.desk_at(x, y)?;
+                Some(DropTarget::Desktop(self.cell_on_desk(&desk, x, y)))
             }
             _ => None,
         }
@@ -969,16 +968,21 @@ impl State {
                     .collect();
                 self.add_to_zip(zip, files);
             }
-            DropTarget::Desktop(cell) => {
-                let area = self.desktop_area();
+            DropTarget::Desktop(at) => {
+                // Every icon of the drop lands on the output under the drop.
+                let desks = self.desks();
+                let Some((k, _)) = crate::desktopview::desk_of(&desks, at.screen.as_ref()) else {
+                    return;
+                };
+                let (area, screen) = (desks[k].area, Some(desks[k].screen.clone()));
+                let blocked = self.icon_blocked_on(&desks[k].output);
                 let Some(view) = self.desktop.as_ref() else {
                     return;
                 };
                 let dir = view.dir.clone();
                 let existing: Vec<String> = view.entries.iter().map(|e| e.name.clone()).collect();
-                let auto = view.auto_arrange;
                 let grid = self.desktop_grid();
-                let cell = *cell;
+                let cell = at.cell;
                 let grid_of = |r: &Rect| desktop::cell_at(grid, area, r.x, r.y);
                 let index_of = |s: &DragSource| match s {
                     DragSource::Icon { id, .. } => desktop::find(&view.entries, id),
@@ -999,49 +1003,48 @@ impl State {
                     .cells
                     .iter()
                     .enumerate()
-                    .filter(|(i, _)| !moved.contains(i))
+                    .filter(|(i, r)| !moved.contains(i) && area.contains(r.x, r.y))
                     .map(|(_, r)| grid_of(r))
                     .collect();
-                taken.extend(self.icon_blocked());
-                let grabbed_grid = sources
+                taken.extend(blocked);
+                let grabbed = sources
                     .first()
                     .and_then(index_of)
-                    .and_then(|i| view.cells.get(i))
-                    .map(grid_of);
+                    .and_then(|i| view.cells.get(i));
                 // Cells are settled here on the loop; the file work runs on a thread and the names come back.
                 let mut puts: Vec<Put> = Vec::new();
-                let mut places: Vec<(String, (i32, i32))> = Vec::new();
+                let mut places: Vec<(String, DeskCell)> = Vec::new();
                 for source in sources {
                     if matches!(source, DragSource::Icon { .. }) && index_of(source).is_none() {
                         continue;
                     }
                     // Where this one would sit keeping its offset from the grabbed icon; the grabbed one (and a menu program) takes the drop cell.
-                    let wanted = match (
-                        grabbed_grid,
-                        index_of(source).and_then(|i| view.cells.get(i)),
-                    ) {
-                        (Some(g), Some(r)) => {
-                            let own = grid_of(r);
-                            (cell.0 + own.0 - g.0, cell.1 + own.1 - g.1)
-                        }
+                    // The offset is taken in layout px, so a group from another output keeps its shape.
+                    let wanted = match (grabbed, index_of(source).and_then(|i| view.cells.get(i))) {
+                        (Some(g), Some(r)) => (
+                            cell.0 + (r.x - g.x).div_euclid(grid.w),
+                            cell.1 + (r.y - g.y).div_euclid(grid.h),
+                        ),
                         _ => cell,
                     };
                     let cell = desktop::free_cell_near(grid, area, &taken, wanted);
                     taken.insert(cell);
+                    let cell = DeskCell {
+                        screen: screen.clone(),
+                        cell,
+                    };
                     match (source, op) {
                         (DragSource::Icon { .. }, DropOp::Move) => {
                             let key = index_of(source)
                                 .and_then(|i| view.entries.get(i))
                                 .map(|e| e.cell_key().into_owned());
-                            if let Some(key) = key.filter(|_| !auto) {
+                            if let Some(key) = key {
                                 places.push((key, cell));
                             }
                         }
                         // Another program's file already on the desktop moves to the drop cell as its icon would.
                         (DragSource::File { path, name }, DropOp::Move) if here.contains(path) => {
-                            if !auto {
-                                places.push((name.clone(), cell));
-                            }
+                            places.push((name.clone(), cell));
                         }
                         _ => {
                             let link = index_of(source)
@@ -1051,7 +1054,7 @@ impl State {
                                     icon: e.icon.clone(),
                                     command: desktop::place_command(e),
                                 });
-                            puts.push((source.clone(), (!auto).then_some(cell), link));
+                            puts.push((source.clone(), Some(cell), link));
                         }
                     }
                 }
@@ -1091,7 +1094,7 @@ impl State {
                     let name =
                         crate::filejobs::landing_name(s.path(), op, same_dir(s.path()), &taken)?;
                     taken.push(name.clone());
-                    Some((name, *cell))
+                    Some((name, cell.clone()))
                 })
                 .collect();
             let sources: Vec<PathBuf> = files
@@ -1134,7 +1137,7 @@ impl State {
                 match put_in(source, &dir, op, &taken, link.as_ref()) {
                     Ok(name) => {
                         taken.push(name.clone());
-                        landed.push((name, *cell));
+                        landed.push((name, cell.clone()));
                     }
                     Err(e) => {
                         log::warn!("drop into {}: {e}", dir.display());
@@ -1164,24 +1167,32 @@ impl State {
         }
         let (dir, cells) = match target {
             DropTarget::Folder(dir) => (dir.clone(), vec![None; links.len()]),
-            DropTarget::Desktop(cell) => {
-                let (area, grid) = (self.desktop_area(), self.desktop_grid());
-                let cell = *cell;
+            DropTarget::Desktop(at) => {
+                let desks = self.desks();
+                let Some((k, _)) = crate::desktopview::desk_of(&desks, at.screen.as_ref()) else {
+                    return;
+                };
+                let (area, grid) = (desks[k].area, self.desktop_grid());
+                let blocked = self.icon_blocked_on(&desks[k].output);
                 let Some(view) = self.desktop.as_ref() else {
                     return;
                 };
                 let mut taken: std::collections::HashSet<(i32, i32)> = view
                     .cells
                     .iter()
+                    .filter(|r| area.contains(r.x, r.y))
                     .map(|r| desktop::cell_at(grid, area, r.x, r.y))
                     .collect();
-                taken.extend(self.icon_blocked());
+                taken.extend(blocked);
                 let cells = links
                     .iter()
                     .map(|_| {
-                        let c = desktop::free_cell_near(grid, area, &taken, cell);
+                        let c = desktop::free_cell_near(grid, area, &taken, at.cell);
                         taken.insert(c);
-                        (!view.auto_arrange).then_some(c)
+                        Some(DeskCell {
+                            screen: Some(desks[k].screen.clone()),
+                            cell: c,
+                        })
                     })
                     .collect();
                 (view.dir.clone(), cells)
@@ -1292,25 +1303,6 @@ fn quick_drop(layout: &TaskbarLayout, hit: TaskbarHit, x: i32, y: i32) -> Option
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_desktop_drop_is_refused_off_the_output_holding_the_icons() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let two = h.output("TEST-2", 1024, 768);
-        let file = [DragSource::file("/x/notes.txt".into())];
-        let desk = crate::harness::scratch().join("desktop-drop-off-output");
-        std::fs::create_dir_all(&desk).unwrap();
-        crate::desktopview::create(&mut h.state, desk, Default::default(), None);
-        let on_one = Point::from((500.0, 300.0));
-        assert!(matches!(
-            h.state.drop_target_at(&file, on_one),
-            Some(DropTarget::Desktop(_))
-        ));
-        let x = f64::from(h.state.layout_box(Some(&two)).x + 500);
-        let on_two = Point::from((x, 300.0));
-        assert_eq!(h.state.drop_target_at(&file, on_two), None);
-    }
 
     #[test]
     fn a_dropped_link_marks_the_file_it_wrote_never_one_put_in_its_place() {
@@ -1658,7 +1650,7 @@ mod tests {
         };
         let folder = DropTarget::Folder(PathBuf::from("/d/Reports"));
         for target in [
-            DropTarget::Desktop((1, 2)),
+            DropTarget::Desktop((1, 2).into()),
             folder.clone(),
             DropTarget::Trash,
         ] {
@@ -1668,7 +1660,7 @@ mod tests {
         assert_eq!(left_drop_op(&app, &folder), DropOp::Copy);
         let file = DragSource::file(PathBuf::from("/x/b.txt"));
         assert_eq!(
-            left_drop_op(&file, &DropTarget::Desktop((0, 0))),
+            left_drop_op(&file, &DropTarget::Desktop((0, 0).into())),
             DropOp::Shortcut
         );
     }

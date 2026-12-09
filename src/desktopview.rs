@@ -1,5 +1,5 @@
-//! Desktop icons on the first output: one scene buffer per entry of the desktop
-//! directory and each system icon, click and marquee selection, double-click
+//! Desktop icons on every output (`desks` has the rules): one scene buffer per entry of the
+//! desktop directory and each system icon, click and marquee selection, double-click
 //! opening, the desktop's and icons' right-click menus, the drop menu, and an
 //! inotify watch that rescans on change. Dragging icons is `dragview`'s, other
 //! programs' drops are `dnddrop`'s; rename, the file clipboard and icon keys are
@@ -9,6 +9,7 @@
 //! the phones KDE Connect reaches (`sendto::phone_rows`).
 
 mod commands;
+mod desks;
 mod drives;
 mod layout;
 mod menus;
@@ -41,6 +42,8 @@ use crate::{
     theme::Theme,
 };
 
+pub use desks::DeskCell;
+pub(crate) use desks::desk_of;
 pub(crate) use drives::DriveBins;
 use layout::CellKey;
 pub use menus::{
@@ -55,6 +58,7 @@ pub use select::aimed_in;
 pub struct DesktopView {
     pub dir: PathBuf,
     pub entries: Vec<DesktopEntry>,
+    /// Each entry's cell, in layout px, on whichever output it stands.
     pub cells: Vec<Rect>,
     /// Lives in `layers.background`, above the wallpaper's buffers.
     tree: TreeId,
@@ -113,13 +117,15 @@ pub struct DesktopView {
     /// What each node was last drawn from, so `relayout_desktop` redraws only changed
     /// cells.
     drawn: Vec<Option<CellKey<'static>>>,
-    /// The config theme the cells were drawn from and its scaled copy; a change to
-    /// either clears `drawn`.
-    drawn_theme: Option<(Theme, Theme)>,
-    /// The icons' saved cells (column, row), by name.
+    /// The config theme the cells were drawn from and its copies at each draw scale; a change
+    /// to the theme clears `drawn`.
+    drawn_theme: Option<(Theme, BTreeMap<i32, Theme>)>,
+    /// The icons' saved cells (column, row) on their output, by name.
     pub positions: BTreeMap<String, (i32, i32)>,
-    /// The usable area the icons were last laid out in ([`DesktopView::area_settling`]).
-    laid_area: Option<Rect>,
+    /// The output each icon stands on, by name; one absent stands on the primary.
+    pub screens: BTreeMap<String, crate::outputset::MonitorId>,
+    /// The usable areas the icons were last laid out in ([`DesktopView::area_settling`]).
+    laid_area: Option<Vec<Rect>>,
     /// When `laid_area` last took a new area, the first one included.
     pub(crate) area_changed: Option<Instant>,
     /// Lays the icons out again once a changed area has settled.
@@ -132,6 +138,8 @@ pub struct DesktopView {
     /// Saved cells of files gone from the folder this session, by name, never written
     /// ([`scan::keep_cells`]).
     pub(crate) parked: HashMap<String, (i32, i32)>,
+    /// The outputs of those files, as `parked` keeps their cells.
+    pub(crate) parked_screens: HashMap<String, crate::outputset::MonitorId>,
     /// The first read with a whole listing checked the cells loaded at start for an older
     /// build's system-icon name keys ([`scan::migrate_system_keys`]); a name key saved since is a
     /// file's.
@@ -149,11 +157,12 @@ pub struct DesktopView {
     /// `queued_undo`.
     pub(crate) renaming: usize,
     stale: bool,
-    /// The icon size the last read decoded the icon files at, and the icon cache's
-    /// `file_drops` after it put them in: a change in either means a read again.
-    icons_read: (i32, u64),
+    /// The icon sizes the last read decoded the icon files at, one per draw scale of the outputs,
+    /// and the icon cache's `file_drops` after it put them in: a change in either means a read
+    /// again.
+    icons_read: (Vec<i32>, u64),
     /// Cells answers pinned since the last read finished, which `cells` does not show yet.
-    landed: Vec<(i32, i32)>,
+    landed: Vec<DeskCell>,
     pub(crate) send_to: Vec<reprisefs::sendto::SendToRow>,
     pub(crate) send_dirs: sendto::Dirs,
     pub(crate) drives: sendto::Drives,
@@ -185,7 +194,7 @@ impl DesktopView {
     pub(crate) fn save(&self) {
         if !self.unconverted {
             let arrange = (self.auto_arrange, self.sort);
-            crate::state::save_desktop(arrange, &self.positions, &self.cells_from);
+            crate::state::save_desktop(arrange, &self.positions, &self.screens, &self.cells_from);
         }
     }
 
@@ -209,10 +218,11 @@ impl DesktopView {
         self.save();
     }
 
-    /// Notes the `area` the icons are laid out in at `now`; how long until it has held for
+    /// Notes the `areas` the icons are laid out in at `now`; how long until they have held for
     /// [`AREA_SETTLE`]. A grid shrunk for a moment (a hotplug, a scale step) must not pin icons.
-    pub(crate) fn area_settling(&mut self, area: Rect, now: Instant) -> Option<Duration> {
-        if self.laid_area.replace(area) != Some(area) {
+    pub(crate) fn area_settling(&mut self, areas: &[Rect], now: Instant) -> Option<Duration> {
+        if self.laid_area.as_deref() != Some(areas) {
+            self.laid_area = Some(areas.to_vec());
             self.area_changed = Some(now);
         }
         let since = now.saturating_duration_since(self.area_changed?);
@@ -463,8 +473,14 @@ fn create_with(
         drawn_theme: None,
         unconverted,
         positions,
+        // Cells an older build saved all stand on the primary output.
+        screens: match unconverted {
+            true => BTreeMap::new(),
+            false => std::mem::take(&mut persisted.desktop_screens),
+        },
         cells_from: crate::state::positions_stamp(&persisted.desktop_positions),
         parked: HashMap::new(),
+        parked_screens: HashMap::new(),
         system_keys_checked: false,
         auto_arrange: persisted.auto_arrange,
         sort: persisted.desktop_sort,
@@ -474,7 +490,7 @@ fn create_with(
         rescan_again: false,
         renaming: 0,
         stale: false,
-        icons_read: (0, 0),
+        icons_read: (Vec::new(), 0),
         landed: Vec::new(),
         send_to: Vec::new(),
         send_dirs: sendto::Dirs::default(),
@@ -569,7 +585,7 @@ pub fn relist_on_loop(state: &mut State) {
 
 impl State {
     /// The primary output: the remote primary in lock mode, else [`State::console_primary`].
-    /// Icons sit on it; balloons and the media panel show there.
+    /// Icons with no output on record stand on it; balloons and the media panel show there.
     pub(crate) fn first_output(&self) -> Option<Output> {
         if crate::console::remote_side(self) {
             let remotes = crate::virtualout::remote_outputs(self);
@@ -602,14 +618,16 @@ impl State {
     }
 
     /// The desktop's icons as a reader hears them (`desktop::access`), while they show
-    /// ([`State::desktop_access_shown`]), placed at the usable area. A reader's Click on an icon
-    /// opens it ([`crate::access`]).
+    /// ([`State::desktop_access_shown`]), placed over the usable areas of every output. A reader's
+    /// Click on an icon opens it ([`crate::access`]).
     pub(crate) fn desktop_access(&self) -> Option<reprisekit::access::Tree> {
         if !self.desktop_access_shown() {
             return None;
         }
         let view = self.desktop.as_ref()?;
-        let area = self.desktop_area();
+        let desks = self.desks();
+        let first = desks.first().map(|d| d.area).unwrap_or_default();
+        let area = (desks.iter()).fold(first, |a, d| a.union(&d.area));
         let name = reprisekit::tr!("desk-pane");
         let mut tree = crate::access::root(reprisekit::access::accesskit::Role::Pane, &name, area);
         let kinds: Vec<String> = (view.entries.iter()).map(desktop::kind_text).collect();

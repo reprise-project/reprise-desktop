@@ -3,10 +3,11 @@
 //! A file's saved cell lives while the file exists, shown or not. A listing of the folder that
 //! misses a file drops its saved cell and parks it in memory for the session; when a file of that
 //! name comes back (Undo, Restore, an editor saving by rename and replace, a sync tool's swap,
-//! the file made again) it takes the parked cell if no other icon holds it, else the next free
-//! cell. Parked cells are never saved, so a file gone at the end of a session loses its cell. A
+//! the file made again) it takes the parked cell if no other icon on its output holds it, else
+//! the next free cell. Parked cells are never saved, so a file gone at the end of a session loses its cell. A
 //! listing that fails at any step, or that holds none of the saved files while some are saved (a
-//! drive not mounted yet), changes no cell. A system icon's cell is never dropped.
+//! drive not mounted yet), changes no cell. A system icon's cell is never dropped. The output a
+//! file's icon stands on is kept, parked and given back with its cell.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
@@ -21,6 +22,7 @@ use crate::{
     compositor::State,
     desktop::{self, DesktopEntry, ICON_PX, Target},
     dirwatch::{self, Want},
+    outputset::MonitorId,
 };
 
 const SETTLE_MS: u64 = 100;
@@ -164,29 +166,48 @@ fn folder_names(dir: &Path) -> Option<HashSet<String>> {
         .ok()
 }
 
-/// Bring the saved cells in line with `present`, one whole listing of the folder, by the module
-/// header's rule: a file gone parks its cell, and a parked name listed again takes its cell back
-/// while no saved cell holds it. True when `positions` changed.
+/// Bring the saved cells and outputs in line with `present`, one whole listing of the folder, by
+/// the module header's rule: a file gone parks its cell and output, and a parked name listed again
+/// takes its output back, and its cell while no icon on that output holds it (`primary` stands
+/// for an icon with no output on record). True when either changed.
 pub(super) fn keep_cells(
     present: &HashSet<String>,
+    primary: Option<&MonitorId>,
     positions: &mut BTreeMap<String, (i32, i32)>,
+    screens: &mut BTreeMap<String, MonitorId>,
     parked: &mut HashMap<String, (i32, i32)>,
+    parked_screens: &mut HashMap<String, MonitorId>,
 ) -> bool {
-    let mut files = positions.keys().filter(|k| !k.starts_with('/')).peekable();
+    let mut files = (positions.keys().chain(screens.keys()))
+        .filter(|k| !k.starts_with('/'))
+        .peekable();
     if files.peek().is_some() && !files.any(|k| present.contains(k)) {
         return false;
     }
+    let gone = |name: &String| !name.starts_with('/') && !present.contains(name);
     let mut changed = false;
     positions.retain(|name, &mut cell| {
-        let keep = name.starts_with('/') || present.contains(name);
-        if !keep {
+        if gone(name) {
             parked.insert(name.clone(), cell);
             changed = true;
         }
-        keep
+        !gone(name)
     });
+    screens.retain(|name, screen| {
+        if gone(name) {
+            parked_screens.insert(name.clone(), screen.clone());
+            changed = true;
+        }
+        !gone(name)
+    });
+    for (name, screen) in parked_screens.extract_if(|name, _| present.contains(name)) {
+        screens.entry(name).or_insert(screen);
+        changed = true;
+    }
     for (name, cell) in parked.extract_if(|name, _| present.contains(name)) {
-        if !positions.contains_key(&name) && !positions.values().any(|&c| c == cell) {
+        let on = |n: &str| screens.get(n).or(primary);
+        let held = (positions.iter()).any(|(n, &c)| c == cell && on(n) == on(&name));
+        if !positions.contains_key(&name) && !held {
             positions.insert(name, cell);
             changed = true;
         }
@@ -346,8 +367,10 @@ impl State {
     /// never answers; the icons on screen stay until the read lands. One read runs at a time, and
     /// none while one of the desktop's own renames runs.
     pub fn rescan_desktop(&mut self) {
-        let first = self.first_output();
-        let px = ICON_PX * self.draw_scale_at(first.as_ref());
+        let mut pxs = self.desk_icon_sizes();
+        if pxs.is_empty() {
+            pxs.push(ICON_PX);
+        }
         if self.config.system_icons.iter().any(|n| n == "recycle-bin") {
             self.read_drive_bins();
         }
@@ -408,7 +431,13 @@ impl State {
             }
             let present = folder_names(&dir);
             let pictures = picture_wants(&entries);
-            let art = icon_files(&entries, px);
+            let art: Vec<_> = (pxs.iter())
+                .flat_map(|&px| {
+                    icon_files(&entries, px)
+                        .into_iter()
+                        .map(move |(f, c)| (f, px, c))
+                })
+                .collect();
             let send_dirs = sendto::Dirs::read(
                 Some(dir.clone()),
                 places::user_dir("DOCUMENTS", "Documents"),
@@ -422,7 +451,7 @@ impl State {
                     view.templates = templates;
                 }
                 state.desktop_watched(want, pictures, added);
-                state.desktop_scanned(entries, art, px, present)
+                state.desktop_scanned(entries, art, pxs, present)
             })
         });
     }
@@ -527,16 +556,17 @@ impl State {
         self.run_queued_undo();
     }
 
-    /// A desktop read is done: its icon files go into the icon cache, its plain files wear the
-    /// theme's icons, and the icons on screen are replaced. `present` is the folder's every name,
-    /// None when the listing failed, for [`keep_cells`].
+    /// A desktop read is done: its icon files, decoded at each of the sizes `pxs`, go into the
+    /// icon cache, its plain files wear the theme's icons, and the icons on screen are replaced.
+    /// `present` is the folder's every name, None when the listing failed, for [`keep_cells`].
     pub(super) fn desktop_scanned(
         &mut self,
         mut entries: Vec<DesktopEntry>,
-        art: Vec<(String, Option<reprisekit::raster::Canvas>)>,
-        px: i32,
+        art: Vec<(String, i32, Option<reprisekit::raster::Canvas>)>,
+        pxs: Vec<i32>,
         present: Option<HashSet<String>>,
     ) {
+        let primary = self.desks().into_iter().next().map(|d| d.screen);
         let State {
             desktop: Some(view),
             icons,
@@ -552,8 +582,8 @@ impl State {
             return;
         }
         view.landed.clear();
-        icons.put_files(art.into_iter().map(|(f, c)| (f, px, c)).collect());
-        view.icons_read = (px, icons.file_drops());
+        icons.put_files(art);
+        view.icons_read = (pxs, icons.file_drops());
         desktop::wear_file_icons(&mut entries, &view.mime, &|n| icons.has_unread(n));
         let old = std::mem::replace(&mut view.entries, entries);
         let listed: std::collections::HashSet<&str> = old.iter().map(|e| e.name.as_str()).collect();
@@ -586,7 +616,14 @@ impl State {
             save |= migrate_system_keys(|name| present.contains(name), &mut view.positions);
         }
         if let Some(present) = &present {
-            save |= keep_cells(present, &mut view.positions, &mut view.parked);
+            save |= keep_cells(
+                present,
+                primary.as_ref(),
+                &mut view.positions,
+                &mut view.screens,
+                &mut view.parked,
+                &mut view.parked_screens,
+            );
         }
         if save {
             view.save();

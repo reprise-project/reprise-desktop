@@ -23,6 +23,7 @@ use reprisefs::undo::EntryId;
 use reprisekit::tr;
 
 use crate::compositor::State;
+use crate::desktopview::DeskCell;
 
 /// The program that runs the jobs.
 const EXPLORER: &str = "reprise-explorer";
@@ -66,9 +67,9 @@ pub struct Job {
     /// The command line after the program's name.
     pub args: Vec<OsString>,
     /// The desktop icons the job lands by name, each with its cell when it was put onto one.
-    landings: Vec<(String, Option<(i32, i32)>)>,
+    landings: Vec<(String, Option<DeskCell>)>,
     /// New > Shortcut's launcher, not landed yet, with its cell.
-    launcher: Option<Option<(i32, i32)>>,
+    launcher: Option<Option<DeskCell>>,
     /// One of `landings` has landed, so the next joins the selection.
     selected: bool,
     /// The desktop's selection, by name, when the put started.
@@ -120,7 +121,7 @@ impl State {
         dir: &Path,
         op: DropOp,
         sources: Vec<PathBuf>,
-        landings: Vec<(String, Option<(i32, i32)>)>,
+        landings: Vec<(String, Option<DeskCell>)>,
     ) {
         if sources.is_empty() {
             return;
@@ -245,11 +246,7 @@ impl State {
         let Some(dir) = self.desktop.as_ref().map(|v| v.dir.clone()) else {
             return;
         };
-        let auto = self.desktop.as_ref().is_some_and(|v| v.auto_arrange);
-        let area = self.desktop_area();
-        let cell = at
-            .filter(|_| !auto && area.width > 0)
-            .map(|(x, y)| crate::desktop::cell_at(self.desktop_grid(), area, x, y));
+        let cell = at.and_then(|(x, y)| self.desk_cell_at(x, y));
         let args = vec!["--new-shortcut".into(), dir.into()];
         self.file_job_at(What::NewShortcut, args, Vec::new(), Vec::new(), cell);
     }
@@ -262,7 +259,7 @@ impl State {
         &mut self,
         what: What,
         args: Vec<OsString>,
-        landings: Vec<(String, Option<(i32, i32)>)>,
+        landings: Vec<(String, Option<DeskCell>)>,
         moving: Vec<PathBuf>,
     ) {
         self.file_job_at(what, args, landings, moving, None);
@@ -273,9 +270,9 @@ impl State {
         &mut self,
         what: What,
         args: Vec<OsString>,
-        landings: Vec<(String, Option<(i32, i32)>)>,
+        landings: Vec<(String, Option<DeskCell>)>,
         moving: Vec<PathBuf>,
-        cell: Option<(i32, i32)>,
+        cell: Option<DeskCell>,
     ) {
         let argv: Vec<&std::ffi::OsStr> = std::iter::once(EXPLORER.as_ref())
             .chain(args.iter().map(|a| a.as_os_str()))
@@ -354,12 +351,12 @@ impl State {
             j.landings.retain(|(name, cell)| {
                 let found = fresh.contains(name);
                 if found {
-                    landed.push((name.clone(), *cell, select.then_some(first)));
+                    landed.push((name.clone(), cell.clone(), select.then_some(first)));
                     j.selected = true;
                 }
                 !found
             });
-            if let Some(cell) = j.launcher
+            if let Some(cell) = j.launcher.clone()
                 && let Some(name) =
                     (fresh.iter()).find(|n| reprisefs::apps::DesktopId::from_file_name(n).is_some())
             {

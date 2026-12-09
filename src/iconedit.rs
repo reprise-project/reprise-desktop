@@ -179,8 +179,9 @@ impl State {
         else {
             return;
         };
-        let target = self.desktop_drop_at(cell.x, cell.y);
-        self.perform_all(sources, &target, DropOp::Shortcut);
+        if let Some(target) = self.desktop_drop_at(cell.x, cell.y) {
+            self.perform_all(sources, &target, DropOp::Shortcut);
+        }
     }
 
     /// Cut or Copy aimed at icon `index`: its file and the other files of
@@ -229,7 +230,9 @@ impl State {
     pub fn paste_on_desktop(&mut self, at: Option<(i32, i32)>, shortcut: bool) {
         let area = self.desktop_area();
         let at = at.unwrap_or((area.x, area.y));
-        self.paste_files(self.desktop_drop_at(at.0, at.1), shortcut);
+        if let Some(target) = self.desktop_drop_at(at.0, at.1) {
+            self.paste_files(target, shortcut);
+        }
     }
 
     /// Paste the clipboard's files onto `target` as a drop there would:
@@ -830,12 +833,19 @@ fn restored_in(undo: &Undoable, dir: &Path) -> Vec<String> {
         .collect()
 }
 
-/// The saved cell of the icon named `from` moves to the name `to`.
+/// The saved cell and output of the icon named `from` move to the name `to`.
 fn move_cell(view: &mut crate::desktopview::DesktopView, from: &str, to: &str) {
-    if let Some(cell) = view.positions.remove(from) {
-        view.positions.insert(to.to_string(), cell);
-        view.save();
+    let (cell, screen) = (view.positions.remove(from), view.screens.remove(from));
+    if cell.is_none() && screen.is_none() {
+        return;
     }
+    if let Some(cell) = cell {
+        view.positions.insert(to.to_string(), cell);
+    }
+    if let Some(screen) = screen {
+        view.screens.insert(to.to_string(), screen);
+    }
+    view.save();
 }
 
 fn file_name(path: &Path) -> String {

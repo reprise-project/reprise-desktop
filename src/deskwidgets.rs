@@ -291,7 +291,6 @@ impl State {
         let Some(primary) = self.first_output() else {
             return;
         };
-        let icon_cells = self.icon_cells();
         let grid = self.desktop_grid();
         let cm = self.config.theme.controls();
         let mut saved_any = false;
@@ -315,9 +314,8 @@ impl State {
                     saved: (self.widgets.store.cells.get(&kind)).and_then(|c| c.get(id).copied()),
                 })
                 .collect();
-            let none = HashSet::new();
-            let icons = if *out == primary { &icon_cells } else { &none };
-            for (p, (spot, new)) in here.iter().zip(arrange(grid, area, &here, icons)) {
+            let icons = self.icon_cells(area);
+            for (p, (spot, new)) in here.iter().zip(arrange(grid, area, &here, &icons)) {
                 if new && !crate::virtualout::is_remote(out) {
                     let cells = self.widgets.store.cells.entry(p.kind).or_default();
                     cells.insert(id.clone(), desktop::to_saved(grid, spot.cell));
@@ -527,21 +525,21 @@ impl State {
         }
     }
 
-    /// The cells the widgets on the icons' output cover, which the icons flow round.
-    pub(crate) fn icon_blocked(&self) -> HashSet<(i32, i32)> {
-        let primary = self.first_output();
+    /// The cells the widgets on `output` cover, which its icons flow round.
+    pub(crate) fn icon_blocked_on(&self, output: &Output) -> HashSet<(i32, i32)> {
         covered(
             (self.widgets.shown.iter())
-                .filter(|s| primary.as_ref() == Some(&s.output))
+                .filter(|s| s.output == *output)
                 .map(|s| s.spot),
         )
     }
 
-    /// The cells the icons stand in, from their last layout.
-    fn icon_cells(&self) -> HashSet<(i32, i32)> {
-        let (grid, area) = (self.desktop_grid(), self.desktop_area());
+    /// The cells of `area`'s grid the icons stand in, from their last layout.
+    fn icon_cells(&self, area: Rect) -> HashSet<(i32, i32)> {
+        let grid = self.desktop_grid();
         (self.desktop.iter())
             .flat_map(|v| &v.cells)
+            .filter(|r| area.contains(r.x, r.y))
             .map(|r| desktop::cell_at(grid, area, r.x, r.y))
             .collect()
     }

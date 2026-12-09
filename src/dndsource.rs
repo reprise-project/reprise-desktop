@@ -342,7 +342,7 @@ mod tests {
 
     #[test]
     fn modifiers_pick_what_a_desktop_drop_does() {
-        let cell = DropTarget::Desktop((2, 3));
+        let cell = DropTarget::Desktop((2, 3).into());
         let at = |mods| put(answer(&icon("/d/a"), &cell, BTN_LEFT, mods));
         assert_eq!(at(NO_MODS), Some((MOVE, Plan::Put(Some(DropOp::Move)))));
         assert_eq!(at(CTRL), Some((COPY, Plan::Put(Some(DropOp::Copy)))));
@@ -359,7 +359,7 @@ mod tests {
 
     #[test]
     fn the_middle_button_drops_as_the_left_one_does() {
-        let cell = DropTarget::Desktop((2, 3));
+        let cell = DropTarget::Desktop((2, 3).into());
         for mods in [NO_MODS, CTRL, ALT] {
             assert_eq!(
                 put(answer(&icon("/d/a"), &cell, BTN_MIDDLE, mods)),
@@ -370,7 +370,7 @@ mod tests {
 
     #[test]
     fn the_right_button_asks_with_move_in_bold() {
-        for target in [DropTarget::Desktop((0, 0)), DropTarget::Trash] {
+        for target in [DropTarget::Desktop((0, 0).into()), DropTarget::Trash] {
             assert_eq!(
                 put(answer(&icon("/d/a"), &target, BTN_RIGHT, CTRL)),
                 Some((ASK, Plan::Ask(Some(DropOp::Move))))
@@ -389,7 +389,7 @@ mod tests {
 
     #[test]
     fn a_program_is_copied_and_quick_launch_takes_anything() {
-        let cell = DropTarget::Desktop((0, 0));
+        let cell = DropTarget::Desktop((0, 0).into());
         assert_eq!(
             put(answer(&app(), &cell, BTN_LEFT, NO_MODS)),
             Some((COPY, Plan::Put(Some(DropOp::Copy))))
@@ -413,7 +413,7 @@ mod tests {
 
     #[test]
     fn the_cursor_names_the_desktop_drop() {
-        let cell = DropTarget::Desktop((0, 0));
+        let cell = DropTarget::Desktop((0, 0).into());
         let cursor = |mods| {
             answer(&icon("/d/a"), &cell, BTN_LEFT, mods)
                 .unwrap()

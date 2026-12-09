@@ -11,6 +11,7 @@ use super::select::{band_crop, band_strip, source_of};
 use super::*;
 use crate::desktop::Target;
 use crate::dirwatch::Want;
+use crate::outputset::MonitorId;
 use crate::startmenu::MenuItem;
 use reprisefs::program::ScriptOpen;
 
@@ -425,6 +426,7 @@ fn cell_key_owned_copy_matches_its_borrowed_key_until_the_caret_blinks() {
         picture: None,
         shortcut: false,
         cell: Rect::default(),
+        scale: 1,
         mark: reprisekit::look::widgets::item::Mark {
             selected: true,
             ..Default::default()
@@ -677,7 +679,7 @@ fn an_answer_before_the_first_read_keeps_its_cell_through_the_conversion() {
     };
     create(&mut h.state, desk.clone(), persisted, None);
     assert!(h.state.desktop.as_ref().unwrap().unconverted);
-    h.state.land_icon("x.txt", (3, 2));
+    h.state.land_icon("x.txt", (3, 2).into());
     h.state.rescan_desktop();
     let view = h.state.desktop.as_ref().unwrap();
     assert_eq!(view.positions["x.txt"], (3, 2));
@@ -2831,7 +2833,7 @@ fn a_file_named_like_a_system_icon_deleted_with_none_shown_parks_its_cell() {
 #[test]
 fn a_placed_icon_deleted_and_brought_back_returns_to_its_cell() {
     let (mut h, desk) = desktop_in("desktop-gone-back", &["a.txt", "b.txt"]);
-    h.state.place_icon("b.txt", (3, 3));
+    h.state.place_icon("b.txt", (3, 3).into());
     let placed = cell_of(&h, "b.txt");
     std::fs::remove_file(desk.join("b.txt")).unwrap();
     h.state.rescan_desktop();
@@ -2863,7 +2865,7 @@ fn a_placed_icon_deleted_and_brought_back_returns_to_its_cell() {
 #[test]
 fn a_file_saved_by_rename_and_replace_keeps_its_cell() {
     let (mut h, desk) = desktop_in("desktop-save-replace", &["a.txt", "b.txt"]);
-    h.state.place_icon("b.txt", (3, 3));
+    h.state.place_icon("b.txt", (3, 3).into());
     let placed = cell_of(&h, "b.txt");
     std::fs::rename(desk.join("b.txt"), desk.join("b.txt.bak")).unwrap();
     h.state.rescan_desktop();
@@ -2981,16 +2983,40 @@ fn a_first_scan_without_the_folder_moves_an_old_system_key() {
 }
 
 #[test]
-fn a_parked_cell_another_icon_took_is_not_given_back() {
+fn a_parked_cell_another_icon_took_on_its_output_is_not_given_back() {
     let names = |n: &[&str]| n.iter().map(|n| n.to_string()).collect::<HashSet<_>>();
-    let mut positions = BTreeMap::from([("a".to_string(), (1, 1)), ("b".to_string(), (2, 2))]);
-    let mut parked = HashMap::new();
-    assert!(keep_cells(&names(&["a"]), &mut positions, &mut parked));
-    assert_eq!(parked, HashMap::from([("b".to_string(), (2, 2))]));
+    let one = MonitorId::from("Reprise|Test|1");
+    let two = MonitorId::from("Reprise|Test|2");
+    let mut positions = BTreeMap::from([
+        ("a".to_string(), (1, 1)),
+        ("b".to_string(), (2, 2)),
+        ("d".to_string(), (3, 3)),
+    ]);
+    let mut screens = BTreeMap::from([("d".to_string(), two.clone())]);
+    let (mut parked, mut parked_screens) = (HashMap::new(), HashMap::new());
+    let mut keep = |present: &[&str], positions: &mut BTreeMap<_, _>| {
+        keep_cells(
+            &names(present),
+            Some(&one),
+            positions,
+            &mut screens,
+            &mut parked,
+            &mut parked_screens,
+        )
+    };
+    assert!(keep(&["a"], &mut positions));
+    assert_eq!(positions.len(), 1, "b and d are parked");
     positions.insert("c".into(), (2, 2));
-    keep_cells(&names(&["a", "b", "c"]), &mut positions, &mut parked);
+    positions.insert("e".into(), (3, 3));
+    keep(&["a", "b", "c", "d", "e"], &mut positions);
     assert_eq!(positions.get("b"), None, "b flows to the next free cell");
+    assert_eq!(
+        positions.get("d"),
+        Some(&(3, 3)),
+        "e holds (3, 3) on the primary, d's is TEST-2's"
+    );
     assert!(parked.is_empty());
+    assert_eq!(screens.get("d"), Some(&two));
 }
 
 #[test]
@@ -3493,8 +3519,12 @@ fn a_drop_of_files_runs_in_explorer_and_an_icon_put_on_a_cell_lands_there() {
     let file = [DragSource::file(report.clone())];
     let folder = DropTarget::Folder(PathBuf::from("/srv/Reports"));
     h.state.put_all(&file, &folder, DropOp::Move, &none);
-    h.state
-        .put_all(&file, &DropTarget::Desktop((3, 2)), DropOp::Copy, &none);
+    h.state.put_all(
+        &file,
+        &DropTarget::Desktop((3, 2).into()),
+        DropOp::Copy,
+        &none,
+    );
     let d = desk.display().to_string();
     assert_eq!(
         job_args(&h),
@@ -3723,8 +3753,12 @@ fn a_paste_beside_its_source_selects_the_copy_once_the_desktop_lists_it() {
     let view = h.state.desktop.as_ref().unwrap();
     let sources = crate::iconedit::clip_sources(&view.entries, std::slice::from_ref(&a));
     let here = HashSet::from([a.clone()]);
-    h.state
-        .put_all(&sources, &DropTarget::Desktop((0, 3)), DropOp::Copy, &here);
+    h.state.put_all(
+        &sources,
+        &DropTarget::Desktop((0, 3).into()),
+        DropOp::Copy,
+        &here,
+    );
     std::fs::write(desk.join("Copy of a (2).txt"), "").unwrap();
     h.state.rescan_desktop();
 
@@ -3746,8 +3780,12 @@ fn two_pastes_landing_in_one_scan_select_both_and_a_changed_selection_stays() {
         let view = h.state.desktop.as_ref().unwrap();
         let sources = crate::iconedit::clip_sources(&view.entries, std::slice::from_ref(&src));
         let here = HashSet::from([src]);
-        h.state
-            .put_all(&sources, &DropTarget::Desktop((0, 3)), DropOp::Copy, &here);
+        h.state.put_all(
+            &sources,
+            &DropTarget::Desktop((0, 3).into()),
+            DropOp::Copy,
+            &here,
+        );
     };
     let selected = |h: &crate::harness::Harness| -> Vec<String> {
         let view = h.state.desktop.as_ref().unwrap();
@@ -3801,8 +3839,12 @@ fn a_pasted_launcher_beside_its_source_is_selected_once_the_desktop_lists_it() {
     let view = h.state.desktop.as_ref().unwrap();
     let sources = crate::iconedit::clip_sources(&view.entries, std::slice::from_ref(&src));
     let here = HashSet::from([src.clone()]);
-    h.state
-        .put_all(&sources, &DropTarget::Desktop((0, 3)), DropOp::Copy, &here);
+    h.state.put_all(
+        &sources,
+        &DropTarget::Desktop((0, 3).into()),
+        DropOp::Copy,
+        &here,
+    );
     std::fs::copy(&src, desk.join("Copy of editor.desktop")).unwrap();
     h.state.rescan_desktop();
     let copy = icon(&h, "Copy of editor.desktop");
@@ -3874,7 +3916,7 @@ fn a_start_menu_program_dropped_on_the_desktop_is_copied_there_without_explorer(
         entry: reprisefs::apps::parse_desktop(text, &"vim.desktop".parse().unwrap()).unwrap(),
         file,
     };
-    let target = DropTarget::Desktop((0, 0));
+    let target = DropTarget::Desktop((0, 0).into());
     h.state
         .put_all(&[app], &target, DropOp::Copy, &HashSet::new());
     h.until("the launcher lands", |_| desk.join("vim.desktop").exists());
@@ -4003,7 +4045,7 @@ fn a_read_running_when_a_rename_begins_is_dropped_so_the_renamed_icon_stays_sele
     h.state.desktop.as_mut().unwrap().scanning = true;
     h.state.commit_rename();
     h.state
-        .desktop_scanned(before, Vec::new(), crate::desktop::ICON_PX, None);
+        .desktop_scanned(before, Vec::new(), vec![crate::desktop::ICON_PX], None);
     let i = icon(&h, "b.txt");
     let view = h.state.desktop.as_ref().unwrap();
     assert!(
@@ -4062,7 +4104,7 @@ fn an_undone_rename_keeps_the_icon_selected_past_an_overlapping_read_and_f2_rena
     ctrl_z(&mut h);
     assert!(desk.join("a.txt").exists(), "the rename undone");
     h.state
-        .desktop_scanned(before, Vec::new(), crate::desktop::ICON_PX, None);
+        .desktop_scanned(before, Vec::new(), vec![crate::desktop::ICON_PX], None);
     let i = icon(&h, "a.txt");
     let view = h.state.desktop.as_ref().unwrap();
     assert!(
@@ -4441,7 +4483,10 @@ fn a_file_arriving_while_the_area_just_changed_pins_its_cell_once_the_area_settl
     let view = h.state.desktop.as_mut().unwrap();
     assert!(view.positions.contains_key("old.txt"));
     let now = std::time::Instant::now();
-    assert!(view.area_settling(Rect::new(0, 0, 300, 200), now).is_some());
+    assert!(
+        view.area_settling(&[Rect::new(0, 0, 300, 200)], now)
+            .is_some()
+    );
     std::fs::write(desk.join("new.txt"), "").unwrap();
     h.state.rescan_desktop();
     let view = h.state.desktop.as_mut().unwrap();

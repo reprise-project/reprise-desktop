@@ -15,7 +15,7 @@ use crate::{
     fsjobs::Action,
 };
 
-use super::DesktopCommand;
+use super::{DeskCell, DesktopCommand};
 
 impl State {
     fn send_to(&mut self, index: usize, row: usize) {
@@ -62,8 +62,9 @@ impl State {
             SendTo::DesktopShortcut => {
                 let area = self.desktop_area();
                 let (x, y) = beside.unwrap_or((area.x, area.y));
-                let target = self.desktop_drop_at(x, y);
-                self.perform_all(sources, &target, crate::dragview::DropOp::Shortcut);
+                if let Some(target) = self.desktop_drop_at(x, y) {
+                    self.perform_all(sources, &target, crate::dragview::DropOp::Shortcut);
+                }
             }
             SendTo::Mail if folder => {}
             SendTo::Mail => match reprisefs::sendto::mail_argv(&paths) {
@@ -451,16 +452,14 @@ impl State {
     }
 
     /// A new item `name` exists on disk, its Undo New pushed ([`record_new`]): land it in the cell
-    /// under `at` (unless Auto Arrange flows it), then rescan once; the scan that lists it selects
-    /// it and begins its rename.
+    /// under `at` (Auto Arrange flows it on that output), then rescan once; the scan that lists it
+    /// selects it and begins its rename.
     fn created(&mut self, name: &str, at: Option<(i32, i32)>) {
         if let Some(view) = self.desktop.as_mut() {
             view.made = Some(name.to_string());
         }
-        let area = self.desktop_area();
-        let auto = self.desktop.as_ref().is_none_or(|v| v.auto_arrange);
-        if let Some((x, y)) = at.filter(|_| !auto && area.width > 0) {
-            self.land_icon(name, desktop::cell_at(self.desktop_grid(), area, x, y));
+        if let Some(cell) = at.and_then(|(x, y)| self.desk_cell_at(x, y)) {
+            self.land_icon(name, cell);
         }
         self.rescan_desktop();
     }
@@ -490,7 +489,7 @@ impl State {
     fn write_pasted(
         &mut self,
         dir: PathBuf,
-        cell: Option<(i32, i32)>,
+        cell: Option<DeskCell>,
         file: std::io::Result<(Vec<u8>, &'static str)>,
     ) {
         let history = self.desktop_history();
@@ -518,7 +517,7 @@ impl State {
     }
 
     /// A pasted picture landed at `path`: on the desktop it takes `cell` and New's selection.
-    fn pasted_landed(&mut self, path: &Path, cell: Option<(i32, i32)>) {
+    fn pasted_landed(&mut self, path: &Path, cell: Option<DeskCell>) {
         let name = path.file_name().unwrap_or_default().to_string_lossy();
         let Some(view) = self
             .desktop
@@ -528,7 +527,7 @@ impl State {
             return;
         };
         view.made = Some(name.to_string());
-        if let Some(cell) = cell.filter(|_| !view.auto_arrange) {
+        if let Some(cell) = cell {
             self.land_icon(&name, cell);
         }
         self.rescan_desktop();
@@ -847,8 +846,9 @@ impl State {
                 // right click.
                 let area = self.desktop_area();
                 let at = self.desktop_menu_at.unwrap_or((area.x, area.y));
-                let target = self.desktop_drop_at(at.0, at.1);
-                self.paste_files(target, cmd == Dc::PasteShortcut);
+                if let Some(target) = self.desktop_drop_at(at.0, at.1) {
+                    self.paste_files(target, cmd == Dc::PasteShortcut);
+                }
             }
             Dc::PasteInto => {
                 let into = target

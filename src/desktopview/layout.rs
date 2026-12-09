@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -10,14 +11,17 @@ use reprisescene::BufferId;
 use crate::{
     compositor::State,
     desktop::{self, DesktopEntry, ICON_PX},
+    desktopview::{DeskCell, DesktopView, desks},
     output::upload_scaled,
+    outputset::MonitorId,
     raster::Rect,
     textedit::{Caret, TextEdit},
 };
 
-/// The cell of `grid` an answer landing `name` at `wanted` takes: `wanted` unless another icon is
-/// laid out there (`cells` runs parallel to `entries`), a widget covers it (`blocked`) or an
-/// earlier answer landed there since the last read, else the free cell nearest it. A late answer never evicts an icon.
+/// The cell of `grid` over `area` an answer landing `name` at `wanted` takes: `wanted` unless
+/// another icon is laid out there (`cells` runs parallel to `entries`; those off `area` stand on
+/// another output), a widget covers it (`blocked`) or an earlier answer landed there since the
+/// last read, else the free cell nearest it. A late answer never evicts an icon.
 #[expect(clippy::too_many_arguments)]
 pub(super) fn landing_cell(
     grid: desktop::Cell,
@@ -32,7 +36,7 @@ pub(super) fn landing_cell(
     let taken: std::collections::HashSet<(i32, i32)> = entries
         .iter()
         .zip(cells)
-        .filter(|(e, _)| e.name != name)
+        .filter(|(e, r)| e.name != name && area.contains(r.x, r.y))
         .map(|(_, r)| desktop::cell_at(grid, area, r.x, r.y))
         .chain(landed.iter().copied())
         .chain(blocked.iter().copied())
@@ -51,6 +55,7 @@ pub(super) struct CellKey<'a> {
     pub(super) picture: Option<u64>,
     pub(super) shortcut: bool,
     pub(super) cell: Rect,
+    pub(super) scale: i32,
     pub(super) mark: Mark,
     pub(super) cut: bool,
     pub(super) editing: Option<(Cow<'a, str>, std::ops::Range<usize>, usize, Caret)>,
@@ -74,6 +79,7 @@ struct Redraw {
     index: usize,
     node: BufferId,
     cell: Rect,
+    scale: i32,
     label: String,
     icon: String,
     picture: Option<std::sync::Arc<reprisekit::raster::Canvas>>,
@@ -81,6 +87,16 @@ struct Redraw {
     cut: bool,
     mark: desktop::CellMark,
     editing: Option<(TextEdit, Caret)>,
+}
+
+impl DesktopView {
+    /// Arranging moves the icons whose output is not in the layout onto the primary for good: they
+    /// forget that output. An empty `present` keeps every output.
+    fn keep_present_screens(&mut self, present: &[MonitorId]) {
+        if !present.is_empty() {
+            self.screens.retain(|_, s| present.contains(s));
+        }
+    }
 }
 
 impl State {
@@ -92,22 +108,20 @@ impl State {
             && self.field_letter_route() == crate::keyroute::KeyRoute::Rename
     }
 
-    /// Lay out the desktop widgets, then the icons round the cells they cover, and redraw what
-    /// changed.
+    /// Lay out the desktop widgets, then the icons on each output round the cells they cover
+    /// (`desks` has the rules), and redraw what changed.
     pub fn relayout_desktop(&mut self) {
         self.lay_out_widgets();
-        let blocked = self.icon_blocked();
-        let out = self.first_output();
-        let (area, scale) = match &out {
-            Some(o) => (self.usable_area(Some(o)), self.draw_scale_at(Some(o))),
-            None => (Rect::default(), 1),
-        };
+        let desks = self.desks();
+        let blocked: Vec<_> = (desks.iter())
+            .map(|d| self.icon_blocked_on(&d.output))
+            .collect();
         let keyboard = self.rename_has_keyboard();
         let caret = Caret::new(keyboard, self.caret.on);
         let preedit = self.ime_field_preedit(crate::caret::Editor::Rename);
         let grid = self.desktop_grid();
         let mut spot = None;
-        let px = ICON_PX * scale;
+        let pxs = self.desk_icon_sizes();
         // A Cut file shows its icon at half strength until it is pasted.
         let cut: Vec<PathBuf> = self
             .own_file_clip()
@@ -120,33 +134,83 @@ impl State {
         view.rename_keyed = keyboard;
         let was = self.scene.outputs_of(view.tree);
         // The icons' laid cells settle the conversion, so it waits for the first read.
-        if out.is_some() && view.unconverted && view.icons_read.0 > 0 {
+        if let Some(primary) = desks.first()
+            && view.unconverted
+            && !view.icons_read.0.is_empty()
+        {
             let keys: Vec<String> = (view.entries.iter()).map(|e| e.cell_key().into()).collect();
             let names: Vec<&str> = keys.iter().map(String::as_str).collect();
-            view.convert_old_cells(grid, area, &names, &blocked);
+            view.convert_old_cells(grid, primary.area, &names, &blocked[0]);
         }
         let order = desktop::arrange_order(&view.entries, view.sort);
-        let mut settling = None;
-        let laid = if out.is_none() {
-            Vec::new()
-        } else if view.auto_arrange {
-            desktop::layout_around(grid, area, view.entries.len(), &blocked)
-        } else {
-            settling = view.area_settling(area, Instant::now());
-            let keys: Vec<_> = order.iter().map(|&i| view.entries[i].cell_key()).collect();
-            let names: Vec<&str> = keys.iter().map(|k| k.as_ref()).collect();
-            let cells = desktop::layout_free(grid, area, &names, &view.positions, &blocked);
-            if settling.is_none()
-                && desktop::pin_flowed(grid, area, &names, &cells, &mut view.positions)
-            {
-                view.save();
+        let on: Vec<Option<(usize, bool)>> = (view.entries.iter())
+            .map(|e| desks::desk_of(&desks, view.screens.get(e.cell_key().as_ref())))
+            .collect();
+        let settling = match view.auto_arrange || desks.is_empty() {
+            true => None,
+            false => {
+                let areas: Vec<Rect> = desks.iter().map(|d| d.area).collect();
+                view.area_settling(&areas, Instant::now())
             }
-            cells
         };
-        // `laid` runs in `order`; the cells run parallel to the entries.
-        view.cells = vec![Rect::default(); laid.len()];
-        for (&i, r) in order.iter().zip(laid) {
-            view.cells[i] = r;
+        view.cells = match desks.is_empty() {
+            true => Vec::new(),
+            false => vec![Rect::default(); view.entries.len()],
+        };
+        let mut pinned = false;
+        // The desk each icon is laid on: its own, the primary for one away from its own, or the
+        // next one for one past the end of a desk's grid.
+        let mut laid_on: Vec<usize> = on.iter().map(|o| o.map_or(0, |(k, _)| k)).collect();
+        let at_home = |i: usize| on[i].is_some_and(|(_, home)| home);
+        let mut carried: Vec<usize> = Vec::new();
+        for (k, desk) in desks.iter().enumerate() {
+            let mut here: Vec<usize> = (order.iter().copied())
+                .filter(|&i| on[i].is_some_and(|(d, _)| d == k))
+                .collect();
+            let guests = std::mem::take(&mut carried);
+            let laid = if view.auto_arrange {
+                here.extend(&guests);
+                desktop::layout_around(grid, desk.area, here.len(), &blocked[k])
+            } else {
+                // The desk's own icons take their saved cells before those away from their own.
+                here.sort_by_key(|&i| !at_home(i));
+                here.extend(&guests);
+                let keys: Vec<_> = here.iter().map(|&i| view.entries[i].cell_key()).collect();
+                let names: Vec<&str> = keys.iter().map(|k| k.as_ref()).collect();
+                let saved: BTreeMap<String, (i32, i32)> = (here.iter().zip(&names))
+                    .filter(|&(&i, _)| !guests.contains(&i))
+                    .filter_map(|(_, n)| Some((n.to_string(), *view.positions.get(*n)?)))
+                    .collect();
+                let cells = desktop::layout_free(grid, desk.area, &names, &saved, &blocked[k]);
+                if settling.is_none() {
+                    let (homed, homed_cells): (Vec<&str>, Vec<Rect>) = (here.iter())
+                        .zip(names.iter().zip(&cells))
+                        .filter(|&(&i, _)| at_home(i) && !guests.contains(&i))
+                        .map(|(_, (n, r))| (*n, *r))
+                        .unzip();
+                    let mut now = saved.clone();
+                    if desktop::pin_flowed(grid, desk.area, &homed, &homed_cells, &mut now) {
+                        for (name, cell) in now.into_iter().filter(|(n, _)| !saved.contains_key(n))
+                        {
+                            view.screens.insert(name.clone(), desk.screen.clone());
+                            view.positions.insert(name, cell);
+                        }
+                        pinned = true;
+                    }
+                }
+                cells
+            };
+            for (&i, r) in here.iter().zip(laid) {
+                if k + 1 < desks.len() && !desk.area.contains(r.x, r.y) {
+                    carried.push(i);
+                } else {
+                    view.cells[i] = r;
+                    laid_on[i] = k;
+                }
+            }
+        }
+        if pinned {
+            view.save();
         }
         let count = view.cells.len();
         let mut changed = view.nodes.len() != count;
@@ -159,19 +223,19 @@ impl State {
             view.nodes.push(self.scene.buffer_create(view.tree));
         }
         let base = &self.config.theme;
-        if view
-            .drawn_theme
-            .as_ref()
-            .is_none_or(|(b, t)| b != base || t.scale != scale.max(1))
-        {
-            view.drawn_theme = Some((base.clone(), base.scaled(scale)));
+        if view.drawn_theme.as_ref().is_none_or(|(b, _)| b != base) {
+            view.drawn_theme = Some((base.clone(), BTreeMap::new()));
             view.drawn.clear();
+        }
+        if let Some((_, themes)) = view.drawn_theme.as_mut() {
+            for d in &desks {
+                (themes.entry(d.scale)).or_insert_with(|| base.scaled(d.scale));
+            }
         }
         view.drawn.resize(count, None);
         // Only a look with its own desktop box marks the icon under the pointer and greys the
         // selection while a window has the keyboard.
-        let boxed =
-            (view.drawn_theme.as_ref()).is_some_and(|(_, t)| item::boxes_desktop(&t.paint()));
+        let boxed = item::boxes_desktop(&base.paint());
         let keyed = boxed.then(|| self.desktop_has_keyboard());
         view.keyed = keyed;
         let mut redraw = Vec::new();
@@ -187,6 +251,8 @@ impl State {
                 e
             });
         for (i, (e, cell)) in view.entries.iter().zip(&view.cells).enumerate() {
+            let scale = desks.get(laid_on[i]).map_or(1, |d| d.scale);
+            let px = ICON_PX * scale;
             let is_cut = cut.contains(&e.path);
             let editing = view
                 .rename
@@ -211,6 +277,7 @@ impl State {
                 picture: picture.as_ref().map(|(serial, _)| *serial),
                 shortcut: e.shortcut,
                 cell: *cell,
+                scale,
                 mark,
                 cut: is_cut,
                 editing: editing.map(|(ed, on)| {
@@ -231,6 +298,7 @@ impl State {
                 index: i,
                 node: view.nodes[i],
                 cell: *cell,
+                scale,
                 label: e.label.clone(),
                 icon: e.icon.clone(),
                 picture: picture.map(|(_, c)| c),
@@ -244,8 +312,12 @@ impl State {
             });
         }
         let (mut undecoded, mut waiting) = (false, false);
-        if let Some((_, theme)) = view.drawn_theme.as_ref() {
+        if let Some((_, themes)) = view.drawn_theme.as_ref() {
             for r in &redraw {
+                let (scale, px) = (r.scale, ICON_PX * r.scale);
+                let Some(theme) = themes.get(&scale) else {
+                    continue;
+                };
                 // Icon files are decoded by the desktop's read, never here: one not decoded at
                 // this size (the scale changed, or the cache dropped it) shows no picture until
                 // a read decodes it. A theme icon still decoding draws its cell again on landing.
@@ -290,13 +362,13 @@ impl State {
                 if editing.is_some() {
                     self.scene.raise_to_top(r.node);
                     let origin = (r.cell.x - extra, r.cell.y);
-                    spot = Some((canvas.take_spot(), origin));
+                    spot = Some((canvas.take_spot(), origin, scale));
                 }
                 upload_scaled(&mut self.scene, r.node, &canvas, scale);
             }
         }
         changed |= !redraw.is_empty();
-        let reread = undecoded && view.icons_read != (px, self.icons.file_drops());
+        let reread = undecoded && view.icons_read != (pxs, self.icons.file_drops());
         let tree = view.tree;
         self.desktop = Some(view);
         if reread {
@@ -311,7 +383,7 @@ impl State {
         if let Some(left) = settling {
             self.relayout_desktop_after(left);
         }
-        if let Some((spot, origin)) = spot {
+        if let Some((spot, origin, scale)) = spot {
             self.ime_field_drawn(crate::caret::Editor::Rename, spot, origin, scale);
         }
         if changed {
@@ -357,6 +429,7 @@ impl State {
         }
     }
 
+    /// The primary output's usable area, where a paste or a New with no point of its own lands.
     pub(crate) fn desktop_area(&self) -> Rect {
         let out = self.first_output();
         self.usable_area(out.as_ref())
@@ -367,28 +440,39 @@ impl State {
         desktop::Cell::grown(self.config.theme.text)
     }
 
-    /// The drop target of the desktop cell under (`x`, `y`).
-    pub(crate) fn desktop_drop_at(&self, x: i32, y: i32) -> crate::dragview::DropTarget {
-        let grid = self.desktop_grid();
-        let cell = desktop::cell_at(grid, self.desktop_area(), x, y);
-        crate::dragview::DropTarget::Desktop(cell)
+    /// The drop target of the desktop cell under (`x`, `y`) ([`State::desk_cell_at`]); None with no
+    /// desk.
+    pub(crate) fn desktop_drop_at(&self, x: i32, y: i32) -> Option<crate::dragview::DropTarget> {
+        self.desk_cell_at(x, y)
+            .map(crate::dragview::DropTarget::Desktop)
     }
 
     pub(crate) fn desktop_auto_arrange(&self) -> bool {
         self.desktop.as_ref().is_some_and(|d| d.auto_arrange)
     }
 
-    pub(crate) fn place_icon(&mut self, name: &str, cell: (i32, i32)) {
-        self.pin_icon(name, cell);
+    pub(crate) fn place_icon(&mut self, name: &str, at: DeskCell) {
+        self.pin_icon(name, at);
         self.relayout_desktop();
     }
 
-    /// Remember grid cell `cell` for the icon called `name` and save it, without redrawing.
-    pub(crate) fn pin_icon(&mut self, name: &str, cell: (i32, i32)) {
+    /// Remember the cell `at` for the icon called `name` and save it, without redrawing. Under
+    /// Auto Arrange only its output is kept.
+    pub(crate) fn pin_icon(&mut self, name: &str, at: DeskCell) {
         let grid = self.desktop_grid();
+        let primary = self.desks().into_iter().next().map(|d| d.screen);
         let Some(view) = self.desktop.as_mut() else {
             return;
         };
+        let screen = at.screen.or_else(|| primary.clone());
+        match &screen {
+            Some(s) => view.screens.insert(name.to_string(), s.clone()),
+            None => view.screens.remove(name),
+        };
+        if view.auto_arrange {
+            view.save();
+            return;
+        }
         // Before the first read converts the older build's cells (a file job answering first),
         // the cell joins them as one: the conversion maps it back, and each of them compares as
         // the cell it converts into.
@@ -398,60 +482,89 @@ impl State {
             false => c,
         };
         // One icon per cell: whoever held it before falls back into the flow.
-        view.positions.retain(|_, c| held(*c) != cell);
+        let screens = &view.screens;
+        let on = |n: &str| screens.get(n).or(primary.as_ref());
+        (view.positions).retain(|n, c| on(n) != screen.as_ref() || held(*c) != at.cell);
         let saved = match unconverted {
-            true => desktop::to_saved(grid, cell),
-            false => cell,
+            true => desktop::to_saved(grid, at.cell),
+            false => at.cell,
         };
         view.positions.insert(name.to_string(), saved);
         view.save();
     }
 
-    /// Arrange Icons By `by`: the icons flow down the columns in its order, and the next layout
-    /// saves their cells as a drag's are.
+    /// Arrange Icons By `by`: the icons flow down the columns of their outputs in its order, and
+    /// the next layout saves their cells as a drag's are.
     pub(crate) fn arrange_by(&mut self, by: desktop::ArrangeBy) {
+        let present = self.desk_screens();
         if let Some(view) = self.desktop.as_mut() {
             view.sort = by;
             view.positions.clear();
             view.parked.clear();
+            view.keep_present_screens(&present);
             view.save();
         }
         self.relayout_desktop();
     }
 
-    /// Toggle Auto Arrange. Turning it on also drops the positions.
+    /// Toggle Auto Arrange. Turning it on also drops the positions; the icons keep their outputs.
     pub(super) fn toggle_auto_arrange(&mut self) {
+        let present = self.desk_screens();
         if let Some(view) = self.desktop.as_mut() {
             view.auto_arrange = !view.auto_arrange;
             if view.auto_arrange {
                 view.positions.clear();
                 view.parked.clear();
+                view.keep_present_screens(&present);
             }
             view.save();
         }
         self.relayout_desktop();
     }
 
+    /// The outputs an Arrange keeps icons on ([`DesktopView::keep_present_screens`]); none on the
+    /// remote side, whose desks leave the console's monitors out.
+    fn desk_screens(&self) -> Vec<MonitorId> {
+        if crate::console::remote_side(self) {
+            return Vec::new();
+        }
+        self.desks().into_iter().map(|d| d.screen).collect()
+    }
+
     /// Pin `name`, which an answer from the file jobs just put on the desktop, to `wanted`, the
-    /// cell picked when the job was asked, or to the free cell nearest it when an icon took it
-    /// while the answer was pending.
-    pub(crate) fn land_icon(&mut self, name: &str, wanted: (i32, i32)) {
-        let (area, grid) = (self.desktop_area(), self.desktop_grid());
-        let blocked = self.icon_blocked();
+    /// cell picked when the job was asked, or to the free cell nearest it on that output when an
+    /// icon took it while the answer was pending. An output gone meanwhile keeps the cell asked
+    /// for, to take once it is back.
+    pub(crate) fn land_icon(&mut self, name: &str, wanted: DeskCell) {
+        let grid = self.desktop_grid();
+        let desks = self.desks();
+        let desk = desks::desk_of(&desks, wanted.screen.as_ref())
+            .filter(|&(_, home)| home)
+            .map(|(k, _)| &desks[k]);
+        let Some(desk) = desk.filter(|_| !self.desktop_auto_arrange()) else {
+            return self.pin_icon(name, wanted);
+        };
+        let blocked = self.icon_blocked_on(&desk.output);
         let Some(view) = self.desktop.as_mut() else {
             return;
         };
+        let screen = Some(desk.screen.clone());
+        let landed: Vec<(i32, i32)> = (view.landed.iter())
+            .filter(|c| c.screen == screen)
+            .map(|c| c.cell)
+            .collect();
         let cell = landing_cell(
             grid,
-            area,
+            desk.area,
             &view.entries,
             &view.cells,
-            &view.landed,
+            &landed,
             &blocked,
             name,
-            wanted,
+            wanted.cell,
         );
-        view.landed.push(cell);
-        self.pin_icon(name, cell);
+        let at = DeskCell { screen, cell };
+        view.landed.push(at.clone());
+        self.pin_icon(name, at);
     }
 }
