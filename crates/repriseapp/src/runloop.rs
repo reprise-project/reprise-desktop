@@ -449,7 +449,7 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
             |host| {
                 host.decode_wanted_icons();
                 // Everything that dirties a slot is a source here, so nothing needs polling.
-                turn(&mut event_loop, host, &conn)?;
+                turn(&mut event_loop, host)?;
                 host.fonts_landed();
                 host.settle_pastes();
                 if host.icons_deferred && !host.slots.is_empty() {
@@ -518,20 +518,11 @@ pub(crate) fn rescued<D, T>(
     }
 }
 
-/// Runs one turn of a loop holding a `WaylandSource`. The source logs and drops a
-/// protocol error, and the closed socket then stays readable, so the stored error ends the loop here.
-pub(crate) fn turn<D>(
-    event_loop: &mut EventLoop<'_, D>,
-    data: &mut D,
-    conn: &Connection,
-) -> Result<(), String> {
+/// Runs one turn of a loop holding a `WaylandSource`; a lost connection or a protocol error ends it.
+pub(crate) fn turn<D>(event_loop: &mut EventLoop<'_, D>, data: &mut D) -> Result<(), String> {
     event_loop
         .dispatch(None, data)
-        .map_err(|e| format!("wayland connection lost: {e}"))?;
-    match conn.protocol_error() {
-        Some(e) => Err(format!("wayland protocol error: {e}")),
-        None => Ok(()),
-    }
+        .map_err(|e| format!("wayland connection lost: {e}"))
 }
 
 pub(crate) struct NoEvents;
