@@ -14,7 +14,8 @@
 //! until the focus moves on, whatever the pointer does. Enter on a group opens the panel at once with the arrows
 //! (`open_keys`): they move the hot cell, Enter brings its window up, Delete closes it, Escape goes back to the button.
 //! Closing a window (its close box or Delete) keeps the panel up: it shows the button's other windows once the
-//! window goes, and goes with the last one, or when a window maps while one it closed is still here, as a save prompt does.
+//! window goes, and goes with the last one, when no one button holds the rest (`when_full` split the group), or when a
+//! window maps while one it closed is still here, as a save prompt does.
 //! Under Onyx (`interfaces::onyx_previews`) the panel is sized to its window's picture and leaves the title out; a
 //! one-window panel shows the title in a tip over it once it has stayed up `TITLE_TIP_MS`.
 //! A window with a media player (`previewmedia`) gets Previous, Play or Pause, and Next under its picture, greyed where
@@ -550,8 +551,11 @@ fn reshow(state: &mut State) {
         Some(f) if p.framed => f.fade,
         _ => p.fade,
     };
+    let v = &mut state.task_preview;
+    let kept = (std::mem::take(&mut v.closing), std::mem::take(&mut v.gone));
     hold(state);
     take_down(state, Down::AtOnce);
+    (state.task_preview.closing, state.task_preview.gone) = kept;
     open(state, bar, button, Opening::Kept(fade));
     if let Some(p) = state.task_preview.shown.as_mut() {
         p.hot = hot.filter(|&h| h < p.windows.len());
@@ -608,23 +612,27 @@ pub fn window_gone(state: &mut State, w: WindowId) {
 }
 
 /// The bars redrew: a panel that lost windows ([`window_gone`]) shows the rest over the button now
-/// holding them all, the hot cell on its window or on the cell that took the gone one's place. When
-/// no one button holds them (`when_full` split the group), it goes.
+/// holding them all, or goes when no one button does (`when_full` split the group).
 pub fn bars_redrawn(state: &mut State) {
-    let v = &state.task_preview;
-    if v.gone.is_empty() {
-        return;
-    }
-    let Some(p) = v.shown.as_ref() else {
-        state.task_preview.gone.clear();
+    let gone = std::mem::take(&mut state.task_preview.gone);
+    let Some(p) = state
+        .task_preview
+        .shown
+        .as_ref()
+        .filter(|_| !gone.is_empty())
+    else {
         return;
     };
     let rest: Vec<WindowId> = (p.windows.iter())
-        .filter(|x| !v.gone.contains(x))
+        .filter(|x| !gone.contains(x))
         .copied()
         .collect();
-    let hot = p.hot.map(|h| (h, p.windows.get(h).copied()));
-    let button = (state.bar(p.bar))
+    let (bar, was, hot) = (
+        p.bar,
+        p.button,
+        p.hot.map(|h| (h, p.windows.get(h).copied())),
+    );
+    let button = (state.bar(bar))
         .and_then(|b| (b.slots.iter()).position(|s| rest.iter().all(|x| s.windows.contains(x))));
     let Some(button) = button.filter(|_| !rest.is_empty()) else {
         hide(state);
@@ -632,14 +640,26 @@ pub fn bars_redrawn(state: &mut State) {
     };
     state.task_preview.shown.as_mut().expect("shown").button = button;
     reshow(state);
-    state.task_preview.gone.clear();
-    if let Some(p) = state.task_preview.shown.as_mut() {
-        p.hot = hot.and_then(|(at, was)| {
-            let kept = was.and_then(|x| p.windows.iter().position(|&y| y == x));
-            kept.or_else(|| p.keys.then(|| at.min(p.windows.len().saturating_sub(1))))
-        });
+    if state.task_preview.keyed
+        && let Some(k) = (state.bar_shared.keys.as_mut())
+            .filter(|k| k.bar == bar && k.at == TaskbarHit::Task(was))
+    {
+        k.at = TaskbarHit::Task(button);
+        state.redraw_taskbar(bar);
     }
-    redraw(state);
+    let Some(p) = state.task_preview.shown.as_ref() else {
+        return;
+    };
+    let cell = if p.keys {
+        hot.and_then(|(at, was)| {
+            let kept = was.and_then(|x| p.windows.iter().position(|&y| y == x));
+            kept.or(Some(at.min(p.windows.len().saturating_sub(1))))
+        })
+    } else {
+        let at = state.pointer_location();
+        hit(state, at.x, at.y)
+    };
+    hover_panel(state, cell);
 }
 
 /// Enter on group button `i` of bar `bar`: its panel shows at once and takes the arrows, `start`'s
@@ -863,11 +883,8 @@ enum Down {
 
 /// `hide`, the panel going as `down` says; on an output that is gone, at once.
 fn take_down(state: &mut State, down: Down) {
-    // `reshow` takes it down `AtOnce` to lay the same panel out again.
-    if down != Down::AtOnce {
-        state.task_preview.closing.clear();
-        state.task_preview.gone.clear();
-    }
+    state.task_preview.closing.clear();
+    state.task_preview.gone.clear();
     let v = &state.task_preview;
     if v.pending.is_none() && v.shown.is_none() && !v.peeking {
         return;
@@ -1185,7 +1202,7 @@ pub fn retitled(state: &mut State, w: WindowId) {
     }
 }
 
-/// `w` is leaving the screen for another desktop: a panel showing it goes too.
+/// `w` is leaving the screen (another desktop, a minimized owner): a panel showing it goes too.
 pub fn forget_window(state: &mut State, w: WindowId) {
     if state
         .task_preview
@@ -2864,6 +2881,44 @@ mod tests {
     }
 
     #[test]
+    fn the_bars_focus_follows_its_panel_to_the_button_now_holding_its_windows() {
+        let mut config = crate::config::Config::default();
+        config.taskbar.buttons = crate::config::TaskbarButtons::Combine;
+        config.previews.taskbar = true;
+        let mut h = crate::harness::Harness::with_config(config);
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let a = h.map_titled(&mut c, "test.app", "Alpha", (300, 200));
+        let o = h.map_titled(&mut c, "test.other", "Other", (300, 200));
+        let b = h.map_titled(&mut c, "test.app", "Beta", (300, 200));
+        let g = h.map_titled(&mut c, "test.app", "Gamma", (300, 200));
+        h.dispatch();
+        let tree = h.state.bars[0].tree;
+        let at =
+            |s: &State, w: WindowId| (s.bars[0].slots.iter()).position(|s| s.windows.contains(&w));
+        let i = at(&h.state, a.id).expect("the group's button");
+        h.pointer_to(512.0, 300.0);
+        h.state.focus_bar_item(tree, TaskbarHit::Task(i));
+        h.until("the focused button's panel", |s| on(s, i));
+        c.destroy(a);
+        h.roundtrip(&mut c);
+        let moved = at(&h.state, b.id).expect("the group's button");
+        assert!(
+            moved > at(&h.state, o.id).unwrap(),
+            "the group moved past the other button"
+        );
+        assert!(on(&h.state, moved), "the panel is over the group's button");
+        let p = h.state.task_preview.shown.as_ref().unwrap();
+        assert!(p.windows.contains(&b.id) && p.windows.contains(&g.id));
+        let keys_at = h.state.bar_shared.keys.map(|k| k.at);
+        assert_eq!(
+            keys_at,
+            Some(TaskbarHit::Task(moved)),
+            "the focus ring follows"
+        );
+    }
+
+    #[test]
     fn a_click_on_a_thumbnails_close_box_keeps_the_panel_up_for_the_rest() {
         let (mut h, mut c, [a, b, g], i) =
             group_of_three(crate::config::TaskbarButtons::Combine, None, 1);
@@ -2897,8 +2952,12 @@ mod tests {
             p.windows.contains(&a.id) && p.windows.contains(&g.id),
             "the other two show"
         );
-        assert_eq!(p.hot, None, "no cell is hot");
         assert!(!p.keys, "the pointer gave it no keys");
+        let at = h.state.pointer_location();
+        let under = hit(&h.state, at.x, at.y);
+        assert!(under.is_some(), "a cell sits under the still pointer");
+        assert_eq!(p.hot, under, "the cell under the pointer is hot");
+        assert!(h.state.task_preview.peeking, "and peeked at");
     }
 
     #[test]
