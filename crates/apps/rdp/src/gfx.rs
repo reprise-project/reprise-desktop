@@ -22,6 +22,9 @@ use tokio::sync::mpsc::UnboundedSender;
 
 /// Frames per surface sent and not yet acknowledged before the display waits.
 const MAX_IN_FLIGHT: u32 = 3;
+/// How long a client may acknowledge nothing while frames wait before the display stops waiting
+/// for them: one that never acknowledges would otherwise hold every screen's picture for good.
+const ACK_DEADLINE: Duration = Duration::from_secs(5);
 /// How long after the channel is offered a resize waits for the client to open it: the
 /// reactivation drops the client's channel replies, which leaves the connection on bitmaps.
 pub const NEGOTIATION: Duration = Duration::from_secs(2);
@@ -57,6 +60,11 @@ struct Link {
     start: Instant,
     /// When the channel was offered to the client.
     offered: Option<tokio::time::Instant>,
+    /// Frames in flight when last looked at: fewer later means the client acknowledged some.
+    waiting: u32,
+    /// When the client last acknowledged a frame or had none to acknowledge; None makes the next
+    /// `prepare` count one at its `now`.
+    acked_at: Option<Instant>,
 }
 
 impl Default for Link {
@@ -67,6 +75,8 @@ impl Default for Link {
             surfaces: None,
             start: Instant::now(),
             offered: None,
+            waiting: 0,
+            acked_at: None,
         }
     }
 }
@@ -86,6 +96,8 @@ impl Gfx {
         link.server = Some(server.clone());
         link.surfaces = None;
         link.offered = Some(tokio::time::Instant::now());
+        link.waiting = 0;
+        link.acked_at = None;
         self.declined.store(false, Ordering::Relaxed);
         (GfxDvcBridge::new(server.clone()), server)
     }
@@ -134,8 +146,9 @@ impl Gfx {
 
     /// Ready `screen`'s surface for an H.264 frame at its target in `layout`. A desktop or
     /// monitors other than the surfaces', or a new advertisement, reset the client's graphics
-    /// first.
-    pub fn prepare(&self, layout: &Layout, screen: usize) -> Prepared {
+    /// first. Once the client has acknowledged nothing for [`ACK_DEADLINE`] at `now`, frames
+    /// older than that are no longer waited for.
+    pub fn prepare(&self, layout: &Layout, screen: usize, now: Instant) -> Prepared {
         let mut link = self.link.lock().unwrap();
         let Some(server) = link.server.clone() else {
             return Prepared::Unavailable;
@@ -163,6 +176,21 @@ impl Gfx {
                 made: Vec::new(),
             });
         }
+        let waiting = s.frames_in_flight();
+        if waiting == 0 || waiting < link.waiting || link.acked_at.is_none() {
+            link.acked_at = Some(now);
+        }
+        let stalled =
+            (link.acked_at).is_some_and(|at| ACK_DEADLINE <= now.saturating_duration_since(at));
+        if let Some(before) = now.checked_sub(ACK_DEADLINE).filter(|_| stalled) {
+            let expired = s.expire_frames(before).len();
+            if expired > 0 {
+                log::info!(
+                    "graphics pipeline: no acknowledgement for {ACK_DEADLINE:?}; {expired} frames given up"
+                );
+            }
+        }
+        link.waiting = s.frames_in_flight();
         let made = &mut link.surfaces.as_mut().expect("set above").made;
         let at = match made.iter().position(|m| m.screen == screen) {
             Some(at) => at,
@@ -198,13 +226,18 @@ impl Gfx {
     /// Send coded `video` that changes `regions` of `screen`'s surface; false if the channel
     /// would not take it.
     pub fn send(&self, screen: usize, video: Video<'_>, regions: &[Rect], qp: u8) -> bool {
-        let link = self.link.lock().unwrap();
+        let mut link = self.link.lock().unwrap();
         let (Some(server), Some(surface_id)) = (link.server.clone(), link.surface(screen)) else {
             return false;
         };
         let mut s = server.lock().unwrap();
         if regions.is_empty() || s.channel_id().is_none() || link.events.is_none() {
             return false;
+        }
+        // An acknowledgement since `prepare` would cancel out against this frame: the next
+        // `prepare` takes it as one at its `now`.
+        if s.frames_in_flight() < link.waiting {
+            link.acked_at = None;
         }
         let region = [bounds(regions, qp)];
         let ms = link.start.elapsed().as_millis() as u32;
@@ -228,6 +261,7 @@ impl Gfx {
                 }
             }
         };
+        link.waiting = s.frames_in_flight();
         queued.is_ok() && flush(&link, &mut s)
     }
 
@@ -736,20 +770,23 @@ pub(crate) mod tests {
     fn three_frames_the_client_has_not_acknowledged_hold_the_next() {
         let (gfx, server, mut events) = opened();
         assert!(matches!(
-            gfx.prepare(&one((64, 64)), 0),
+            gfx.prepare(&one((64, 64)), 0, Instant::now()),
             Prepared::Ready { new: true, .. }
         ));
         let whole = [Rect::full((64, 64))];
         for _ in 0..3 {
             assert!(gfx.send(0, Video::Avc420(AU), &whole, 22));
         }
-        assert!(matches!(gfx.prepare(&one((64, 64)), 0), Prepared::Behind));
+        assert!(matches!(
+            gfx.prepare(&one((64, 64)), 0, Instant::now()),
+            Prepared::Behind
+        ));
         let ids = frame_ids(&sent(&mut events));
         assert_eq!(ids.len(), 3);
         acknowledge(&server, ids[0], 1);
         assert!(
             matches!(
-                gfx.prepare(&one((64, 64)), 0),
+                gfx.prepare(&one((64, 64)), 0, Instant::now()),
                 Prepared::Ready { new: false, .. }
             ),
             "an acknowledgement frees a place"
@@ -757,15 +794,82 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn frames_are_given_up_once_the_client_acknowledges_nothing_for_the_deadline() {
+        let (gfx, server, _events) = opened();
+        let start = Instant::now();
+        gfx.prepare(&one((64, 64)), 0, start);
+        let whole = [Rect::full((64, 64))];
+        for _ in 0..MAX_IN_FLIGHT {
+            assert!(gfx.send(0, Video::Avc420(AU), &whole, 22));
+        }
+        assert!(
+            matches!(
+                gfx.prepare(&one((64, 64)), 0, start + ACK_DEADLINE / 2),
+                Prepared::Behind
+            ),
+            "a client silent for less than the deadline is waited for"
+        );
+        assert!(matches!(
+            gfx.prepare(&one((64, 64)), 0, Instant::now() + ACK_DEADLINE),
+            Prepared::Ready { new: false, .. }
+        ));
+        assert_eq!(server.lock().unwrap().frames_in_flight(), 0);
+    }
+
+    #[test]
+    fn an_acknowledgement_while_a_frame_encodes_keeps_the_client_live() {
+        let (gfx, server, mut events) = opened();
+        let start = Instant::now();
+        gfx.prepare(&one((64, 64)), 0, start);
+        let whole = [Rect::full((64, 64))];
+        assert!(gfx.send(0, Video::Avc420(AU), &whole, 22));
+        acknowledge(&server, frame_ids(&sent(&mut events))[0], 0);
+        assert!(gfx.send(0, Video::Avc420(AU), &whole, 22));
+        gfx.prepare(&one((64, 64)), 0, start + ACK_DEADLINE * 6 / 5);
+        assert_eq!(server.lock().unwrap().frames_in_flight(), 1);
+    }
+
+    #[test]
+    fn a_client_acknowledging_every_few_seconds_keeps_its_frames_in_flight() {
+        let (gfx, server, mut events) = opened();
+        let start = Instant::now();
+        gfx.prepare(&one((64, 64)), 0, start);
+        let whole = [Rect::full((64, 64))];
+        for _ in 0..MAX_IN_FLIGHT {
+            assert!(gfx.send(0, Video::Avc420(AU), &whole, 22));
+        }
+        let ids = frame_ids(&sent(&mut events));
+        let every = ACK_DEADLINE * 4 / 5;
+        acknowledge(&server, ids[0], 0);
+        assert!(matches!(
+            gfx.prepare(&one((64, 64)), 0, start + every),
+            Prepared::Ready { new: false, .. }
+        ));
+        assert!(gfx.send(0, Video::Avc420(AU), &whole, 22));
+        acknowledge(&server, ids[1], 0);
+        for at in [start + 2 * every, start + 3 * every] {
+            assert!(matches!(
+                gfx.prepare(&one((64, 64)), 0, at),
+                Prepared::Ready { new: false, .. }
+            ));
+            assert_eq!(
+                server.lock().unwrap().frames_in_flight(),
+                2,
+                "frames older than the deadline still wait while acknowledgements come"
+            );
+        }
+    }
+
+    #[test]
     fn a_client_advertising_again_gets_its_graphics_reset_and_new_surfaces() {
         let (gfx, server, mut events) = opened();
         let whole = [Rect::full((64, 64))];
-        gfx.prepare(&one((64, 64)), 0);
+        gfx.prepare(&one((64, 64)), 0, Instant::now());
         assert!(gfx.send(0, Video::Avc420(AU), &whole, 22));
         sent(&mut events);
         client_opens(&server);
         assert!(matches!(
-            gfx.prepare(&one((64, 64)), 0),
+            gfx.prepare(&one((64, 64)), 0, Instant::now()),
             Prepared::Ready { new: true, .. }
         ));
         let pdus = sent(&mut events);
@@ -787,7 +891,7 @@ pub(crate) mod tests {
     #[test]
     fn the_reset_lists_the_picture_as_one_primary_monitor() {
         let (gfx, _server, mut events) = opened();
-        gfx.prepare(&one((1920, 1080)), 0);
+        gfx.prepare(&one((1920, 1080)), 0, Instant::now());
         let [GfxPdu::ResetGraphics(reset), ..] = &sent(&mut events)[..] else {
             panic!("the first PDU is a reset");
         };
@@ -863,14 +967,14 @@ pub(crate) mod tests {
         for screen in [0, 1] {
             assert!(
                 matches!(
-                    gfx.prepare(&layout, screen),
+                    gfx.prepare(&layout, screen, Instant::now()),
                     Prepared::Ready { new: true, .. }
                 ),
                 "screen {screen} gets a new surface"
             );
         }
         assert!(matches!(
-            gfx.prepare(&layout, 0),
+            gfx.prepare(&layout, 0, Instant::now()),
             Prepared::Ready { new: false, .. }
         ));
         assert_eq!(
@@ -898,8 +1002,8 @@ pub(crate) mod tests {
             &[screen(0, 0, 1920, 1200), screen(1920, 0, 1920, 1080)],
             &client,
         );
-        gfx.prepare(&layout, 0);
-        gfx.prepare(&layout, 1);
+        gfx.prepare(&layout, 0, Instant::now());
+        gfx.prepare(&layout, 1, Instant::now());
         assert_eq!(
             made(&sent(&mut events)),
             (
@@ -921,16 +1025,16 @@ pub(crate) mod tests {
         ];
         let screens = [screen(0, 0, 1920, 1080), screen(1920, 0, 1920, 1080)];
         let before = Layout::new(&screens, &client);
-        gfx.prepare(&before, 0);
-        gfx.prepare(&before, 1);
+        gfx.prepare(&before, 0, Instant::now());
+        gfx.prepare(&before, 1, Instant::now());
         sent(&mut events);
         let after = Layout::new(&[screens[0], screen(1920, 0, 1920, 1200)], &client);
         assert!(matches!(
-            gfx.prepare(&after, 0),
+            gfx.prepare(&after, 0, Instant::now()),
             Prepared::Ready { new: false, .. }
         ));
         assert!(matches!(
-            gfx.prepare(&after, 1),
+            gfx.prepare(&after, 1, Instant::now()),
             Prepared::Ready { new: true, .. }
         ));
         let pdus = sent(&mut events);
@@ -958,8 +1062,8 @@ pub(crate) mod tests {
         ];
         let two = [screen(0, 0, 1920, 1080), screen(1920, 0, 1920, 1080)];
         let before = Layout::new(&two, &client);
-        gfx.prepare(&before, 0);
-        gfx.prepare(&before, 1);
+        gfx.prepare(&before, 0, Instant::now());
+        gfx.prepare(&before, 1, Instant::now());
         sent(&mut events);
         gfx.drop_surfaces();
         let deleted: Vec<u16> = (sent(&mut events).iter())
@@ -971,7 +1075,7 @@ pub(crate) mod tests {
         assert_eq!(deleted, [0, 1]);
         let after = Layout::new(&two[..1], &client);
         assert!(matches!(
-            gfx.prepare(&after, 0),
+            gfx.prepare(&after, 0, Instant::now()),
             Prepared::Ready { new: true, .. }
         ));
         assert_eq!(
@@ -1000,7 +1104,7 @@ pub(crate) mod tests {
     #[test]
     fn a_one_pixel_column_has_exclusive_edges() {
         let (gfx, _server, mut events) = opened();
-        gfx.prepare(&one((1920, 1080)), 0);
+        gfx.prepare(&one((1920, 1080)), 0, Instant::now());
         let column = Rect {
             x: 1047,
             y: 10,
@@ -1027,7 +1131,7 @@ pub(crate) mod tests {
     #[test]
     fn overlapping_damage_goes_as_its_bounds_up_to_the_pictures_edge() {
         let (gfx, _server, mut events) = opened();
-        gfx.prepare(&one((1920, 1080)), 0);
+        gfx.prepare(&one((1920, 1080)), 0, Instant::now());
         let column = Rect {
             x: 1047,
             y: 10,
@@ -1070,7 +1174,7 @@ pub(crate) mod tests {
                 flags: CapabilitiesV107Flags::empty(),
             });
             assert!(matches!(
-                gfx.prepare(&one((64, 64)), 0),
+                gfx.prepare(&one((64, 64)), 0, Instant::now()),
                 Prepared::Ready { avc444: true, .. }
             ));
             let block = Rect {
@@ -1124,7 +1228,7 @@ pub(crate) mod tests {
         let payload = ironrdp_core::encode_vec(&advertise).unwrap();
         server.lock().unwrap().process(0, &payload).unwrap();
         assert!(matches!(
-            gfx.prepare(&one((64, 64)), 0),
+            gfx.prepare(&one((64, 64)), 0, Instant::now()),
             Prepared::Ready { new: true, .. }
         ));
         let whole = [Rect::full((64, 64))];
@@ -1134,7 +1238,7 @@ pub(crate) mod tests {
         }
         assert!(
             matches!(
-                gfx.prepare(&one((64, 64)), 0),
+                gfx.prepare(&one((64, 64)), 0, Instant::now()),
                 Prepared::Ready { new: false, .. }
             ),
             "not behind"
@@ -1145,12 +1249,12 @@ pub(crate) mod tests {
     fn frames_flow_again_when_acknowledgements_resume_after_a_suspension() {
         const SUSPEND: u32 = 0xFFFF_FFFF;
         let (gfx, server, mut events) = opened();
-        gfx.prepare(&one((64, 64)), 0);
+        gfx.prepare(&one((64, 64)), 0, Instant::now());
         let whole = [Rect::full((64, 64))];
         let send = || assert!(gfx.send(0, Video::Avc420(AU), &whole, 22));
         let ready = || {
             matches!(
-                gfx.prepare(&one((64, 64)), 0),
+                gfx.prepare(&one((64, 64)), 0, Instant::now()),
                 Prepared::Ready { new: false, .. }
             )
         };
@@ -1172,21 +1276,21 @@ pub(crate) mod tests {
     fn a_suspension_outlasts_closing_and_reopening_the_surface() {
         const SUSPEND: u32 = 0xFFFF_FFFF;
         let (gfx, server, mut events) = opened();
-        gfx.prepare(&one((64, 64)), 0);
+        gfx.prepare(&one((64, 64)), 0, Instant::now());
         assert!(gfx.send(0, Video::Avc420(AU), &[Rect::full((64, 64))], 22));
         let first = frame_ids(&sent(&mut events))[0];
         acknowledge(&server, first, SUSPEND);
         for size in [(64, 64), (128, 96)] {
             gfx.close(0);
             assert!(matches!(
-                gfx.prepare(&one(size), 0),
+                gfx.prepare(&one(size), 0, Instant::now()),
                 Prepared::Ready { new: true, .. }
             ));
             for _ in 0..4 {
                 assert!(gfx.send(0, Video::Avc420(AU), &[Rect::full(size)], 22));
                 assert!(
                     matches!(
-                        gfx.prepare(&one(size), 0),
+                        gfx.prepare(&one(size), 0, Instant::now()),
                         Prepared::Ready { new: false, .. }
                     ),
                     "no acknowledgement is awaited at {size:?}"

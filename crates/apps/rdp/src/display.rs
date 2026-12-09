@@ -1042,7 +1042,7 @@ impl Live {
         if let Some(path) = &mut self.h264
             && self.using.is_some()
         {
-            match path.gfx.prepare(layout, self.screen) {
+            match path.gfx.prepare(layout, self.screen, now) {
                 Prepared::Ready {
                     new,
                     avc444: offered,
