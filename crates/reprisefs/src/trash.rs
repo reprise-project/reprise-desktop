@@ -3540,6 +3540,59 @@ mod tests {
         assert!(!put.files.exists());
     }
 
+    /// The drive's top goes as an unmount takes it, and comes back.
+    #[test]
+    fn an_undo_of_a_restore_merge_while_its_drive_is_away_stays_to_try_again() {
+        let (t, bins, drive) = drives();
+        let old = [("a.txt", "a"), ("r.txt", "old r")];
+        let (dir, put, back) =
+            restore_merge(&bins, &drive, &old, &[("r.txt", "new r")], &["r.txt"]);
+        let mut u = crate::undo::UndoStack::default();
+        u.push_all(vec![crate::undo::Undoable::Batch(back.merged)]);
+        let away = t.path().join("media/away");
+        fs::rename(&drive, &away).unwrap();
+
+        let first = u.undo_in(Some(&bins), false);
+        fs::rename(&away, &drive).unwrap();
+
+        assert!(matches!(first, Some(Err(_))), "{first:?}");
+        assert_eq!(
+            u.label(),
+            Some(crate::undo::Label::Restore),
+            "the step stays"
+        );
+        assert!(matches!(u.undo_in(Some(&bins), false), Some(Ok(()))));
+        assert_eq!(read(&dir.join("r.txt")), "new r");
+        assert_eq!(names(&put.files), ["a.txt", "r.txt"]);
+    }
+
+    /// The bin folder kept a skipped file, and was made read-only after the Restore.
+    #[test]
+    fn undoing_a_restore_merge_moves_back_into_a_bin_folder_made_read_only_since() {
+        // SAFETY: geteuid takes no arguments and cannot fail.
+        if unsafe { libc::geteuid() } == 0 {
+            return;
+        }
+        let (t, root) = root();
+        let bins = Bins::new(root.clone(), Vec::new());
+        let old = [("a.txt", "a"), ("s.txt", "old s")];
+        let (dir, put, back) = restore_merge(&bins, t.path(), &old, &[("s.txt", "new s")], &[]);
+        let set = |m| fs::set_permissions(&put.files, fs::Permissions::from_mode(m)).unwrap();
+        set(0o555);
+
+        let (error, reversed) = undo_merge(back, &bins);
+        let left = mode(&put.files);
+        set(0o755);
+
+        assert!(
+            error.is_none() && reversed.kept.is_empty(),
+            "{error:?} {reversed:?}"
+        );
+        assert_eq!(left, 0o555);
+        assert_eq!(names(&put.files), ["a.txt", "s.txt"]);
+        assert_eq!(names(&dir), ["s.txt"]);
+    }
+
     #[test]
     fn undoing_a_restore_merge_whose_recycle_bin_is_gone_leaves_it_for_good() {
         let (t, root) = root();

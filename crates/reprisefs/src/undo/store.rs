@@ -343,6 +343,23 @@ impl SharedUndo {
         }
     }
 
+    /// [`UndoStack::clear`] then [`UndoStack::push_all`] of `batch` in one edit, retried as a clear
+    /// is, so no edit lands between the two.
+    pub fn clear_then_push(&self, batch: Vec<Undoable>) {
+        let edit = move |store: &SharedUndo| {
+            store.edit(|s| {
+                s.clear();
+                s.push_all(batch.clone());
+            })
+        };
+        if let Err(e) = edit(self) {
+            self.warn("retrying a clear", &e);
+            if let Some(file) = &self.file {
+                self.retry((edit, || {}), hold_for_clear(file));
+            }
+        }
+    }
+
     /// Removes the history file, as a new session starts while no other session of the user runs
     /// (the compositor's `spawn::drops_undo_history`): the next push begins a history of its own,
     /// which no undo taken from the old one reaches. Every copy in its folder goes with it, but
@@ -1829,6 +1846,18 @@ mod tests {
         assert!(a.take().is_none(), "the retry holds every Undo off");
         until("the clear lands", || a.label().is_none());
         assert!(a.take().is_none());
+    }
+
+    #[test]
+    fn a_clear_and_push_the_lock_keeps_out_lands_whole_once_it_is_free() {
+        let (t, a, b) = two_windows();
+        a.push(Undoable::Copied("/old".into(), None));
+        let lock = locked(&t);
+        b.clear_then_push(vec![Undoable::Copied("/new".into(), None)]);
+        drop(lock);
+        b.settle();
+        assert_eq!(path_of(&a.take().unwrap().0), Path::new("/new"));
+        assert!(a.take().is_none(), "nothing from before the clear");
     }
 
     #[test]

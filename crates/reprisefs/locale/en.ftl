@@ -206,6 +206,8 @@ undo-restore-why-bin-taken = an item of that name is in its folder in the Recycl
 undo-restore-why-other-drive = the Recycle Bin is on another drive
 undo-restore-why-bin-gone = the Recycle Bin is gone or no longer yours
 undo-restore-why-failed = it could not be moved
+# Why an Undo of a Restore's merge waits, after "Cannot undo: "; it can be tried again.
+undo-restore-drive-away = the drive the restored folder is on is not connected
 undo-not-a-folder = '{ $name }' is no longer a folder
 
 ## What a copy left out, or a move left where it was

@@ -425,9 +425,10 @@ impl Explorer {
                 undos.forget_gone(&gone);
             }
             if cleared {
-                undos.clear();
+                undos.clear_then_push(batch);
+            } else {
+                undos.push_all(batch);
             }
-            undos.push_all(batch);
             let error = undo.and_then(|u| {
                 let items = u.undo.steps().len().saturating_sub(done);
                 let left = undos.put_back(u.undo, u.running, done, u.error.as_ref(), u.reversed);
