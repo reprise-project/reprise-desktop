@@ -436,6 +436,8 @@ pub struct Explorer {
     favorite_icons: [Option<Canvas>; 2],
     /// The special folders' icons by name, for their Favorites rows.
     special_icons: Vec<(&'static str, Option<Canvas>)>,
+    /// New's rows' icons at the menu's icon size, row by row ([`Explorer::wear_new_icons`]).
+    new_icons: Vec<Option<Canvas>>,
     pub status: StatusBar,
     pub settings: Settings,
     /// `settings` changed since the last write. A resize or a divider drag delivers a burst of
@@ -1092,6 +1094,7 @@ impl Explorer {
             chrome_waits: Default::default(),
             favorite_icons: [None, None],
             special_icons: Vec::new(),
+            new_icons: Vec::new(),
             status: StatusBar {
                 panels: Vec::new(),
                 grip: true,
@@ -1513,6 +1516,7 @@ impl Explorer {
             favorites: favorites::menu_rows(&self.favorites(), &self.specials),
             favorite_icons: self.favorite_icons.clone(),
             special_icons: self.special_icons.clone(),
+            new_icons: self.new_icons.clone(),
             item: None,
         }
     }
@@ -2255,6 +2259,7 @@ impl Explorer {
         } = read;
         if let Some(templates) = templates {
             self.templates = templates;
+            self.wear_new_icons(ctx);
         }
         // A place, a kind of listing or a folder seen empty opens afresh; a re-listing keeps Name.
         let fresh = self.set_columns(&place) || place != self.place || seen_empty;

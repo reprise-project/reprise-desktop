@@ -224,6 +224,10 @@ impl Menu {
         }
     }
 
+    pub fn items_mut(&mut self) -> &mut [MenuItem] {
+        &mut self.items
+    }
+
     pub fn items(&self) -> &[MenuItem] {
         &self.items
     }

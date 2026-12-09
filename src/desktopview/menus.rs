@@ -139,7 +139,7 @@ fn undo_row(
 }
 
 /// New's rows: Folder and Shortcut..., then Text Document with the `templates` under it, then
-/// Compressed (zipped) Folder.
+/// Compressed (zipped) Folder, wearing [`reprisefs::templates::new_menu_icons`].
 pub fn new_menu(
     templates: &[reprisefs::templates::Template],
 ) -> (Vec<MenuItem>, Vec<Option<DesktopCommand>>) {
@@ -163,9 +163,6 @@ pub fn new_menu(
     ));
     split(rows)
 }
-
-/// The icons of [`new_menu`]'s rows above its templates.
-pub const NEW_MENU_ICONS: [Option<&str>; 4] = [Some("folder"), None, None, Some("text-plain")];
 
 /// Arrange Icons By: the four sorts as one radio group, `sort` marked, then Auto Arrange and
 /// Align to Grid, which is always on (the icons sit in grid cells) and greyed.

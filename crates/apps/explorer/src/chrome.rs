@@ -228,6 +228,20 @@ impl Explorer {
         self.refill_tree_art(ctx);
     }
 
+    /// New's rows fetch their icons, for the templates the last listing read.
+    pub(crate) fn wear_new_icons(&mut self, ctx: &mut Ctx) {
+        let px = crate::fileops::menu_icon_px(&ctx.theme);
+        let names = reprisefs::templates::new_menu_icons(
+            &self.templates,
+            &|name| self.globs.mime_of_name(name),
+            &|n| ctx.icons.has_unread(n),
+        );
+        let waits = &mut self.chrome_waits;
+        self.new_icons = (names.iter())
+            .map(|n| waits.first(&mut ctx.icons, &[n.as_deref()?], px))
+            .collect();
+    }
+
     /// The toolbar, address bar, status bar and task pane fetch their icons again: the names
     /// their stand-ins waited on landed.
     pub(crate) fn rewear_chrome(&mut self, ctx: &mut Ctx) {
@@ -261,6 +275,7 @@ impl Explorer {
                 )
             })
             .collect();
+        self.wear_new_icons(ctx);
         self.wear_tab_icons(ctx);
         self.pane_key = None;
         self.refresh_chrome(ctx);

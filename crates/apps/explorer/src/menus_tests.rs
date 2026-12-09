@@ -1714,3 +1714,23 @@ fn the_menu_bar_shows_the_keys_that_run_its_rows() {
     let want: Vec<_> = want.map(|(l, s)| (l.to_string(), s.to_string())).into();
     assert_eq!(shown, want);
 }
+
+#[test]
+fn new_rows_wear_their_icons_row_by_row_past_the_templates() {
+    let icon = |w| Some(Canvas::new(w, 1));
+    let s = MenuState {
+        templates: vec![reprisefs::templates::Template {
+            path: "/t/Report.odt".into(),
+            label: "Report".into(),
+        }],
+        new_icons: vec![icon(1), None, None, icon(4), icon(5), icon(6)],
+        ..MenuState::default()
+    };
+    let worn: Vec<Option<u32>> = (new_menu(&s).items().iter())
+        .map(|it| match it {
+            MenuItem::Entry { icon, .. } => icon.as_ref().map(|c| c.width),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(worn, [Some(1), None, None, Some(4), Some(5), Some(6)]);
+}

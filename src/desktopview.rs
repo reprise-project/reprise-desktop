@@ -47,8 +47,8 @@ pub(crate) use desks::desk_of;
 pub(crate) use drives::DriveBins;
 use layout::CellKey;
 pub use menus::{
-    IconMenu, NEW_MENU_ICONS, Pastable, arrange_menu, desktop_menu, drop_menu, icon_menu, new_menu,
-    open_with_menu, send_to_menu,
+    IconMenu, Pastable, arrange_menu, desktop_menu, drop_menu, icon_menu, new_menu, open_with_menu,
+    send_to_menu,
 };
 #[cfg(test)]
 pub use menus::{bin_menu, place_menu};

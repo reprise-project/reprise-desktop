@@ -986,16 +986,11 @@ fn desktop_menu_lists_its_commands_with_separators() {
         MenuItem::Entry { label, mnemonic: Some(1), .. } if label == "Properties"
     ));
     let (items, commands) = new_menu(&[]);
-    assert_eq!(items.len(), NEW_MENU_ICONS.len() + 1);
+    assert_eq!(items.len(), 5);
     assert_eq!(commands[0], Some(DesktopCommand::NewFolder));
     assert_eq!(commands[1], Some(DesktopCommand::NewShortcut));
     assert!(matches!(items[2], MenuItem::Separator));
     assert_eq!(commands[3], Some(DesktopCommand::NewTextDocument));
-    assert_eq!(
-        NEW_MENU_ICONS[3],
-        Some(reprisefs::icons::drawn_icon_for_file(Path::new("a.txt"))),
-        "Text Document wears the icon a text file wears"
-    );
     assert_eq!(commands[4], Some(DesktopCommand::NewCompressedFolder));
     assert!(matches!(
         &items[4],
