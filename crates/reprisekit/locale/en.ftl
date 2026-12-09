@@ -219,6 +219,9 @@ colordlg-well = Color { NUMBER($n, useGrouping: "false") }: { $color }
 
 ## About boxes
 about-copy = &Copy
+# The About banner's copyright, drawn on two lines: this one, then about-banner-holder.
+about-banner-years = Copyright (C) 2026
+about-banner-holder = The Reprise authors
 
 ## The dialog listing programs that keep a session from ending
 endsession-title-log-off = Log Off Reprise
