@@ -647,6 +647,8 @@ impl TaskMgr {
         t.procs.view.sorts = true;
         t.procs.view.reorder = true;
         t.apps.view.reorder = true;
+        t.apps.view.full_row = true;
+        t.procs.view.full_row = true;
         t.set_menus();
         t
     }

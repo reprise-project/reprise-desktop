@@ -198,6 +198,7 @@ impl<T: Line> Table<T> {
         list.view.frame = true;
         list.view.sorts = true;
         list.view.inactive = true;
+        list.view.full_row = true;
         let sort = (col, true);
         list.view.sort = Some(sort);
         Table {
