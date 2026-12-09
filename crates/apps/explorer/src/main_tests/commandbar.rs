@@ -188,15 +188,29 @@ fn computer_offers_system_properties() {
 #[test]
 fn the_recycle_bin_offers_empty_and_restore_and_an_archive_extract_all() {
     let bin = |n, picked| runs(&facts(BarPlace::RecycleBin(n), picked));
-    assert_eq!(bin(3, Picked::Nothing)[1].1, Command::EmptyRecycleBin);
+    let empty = (
+        "Empty the Recycle Bin".to_string(),
+        Command::EmptyRecycleBin,
+    );
+    let restore = |label: &str| (label.to_string(), Command::Restore);
+    assert_eq!(
+        bin(3, Picked::Nothing)[1..],
+        [empty, restore("Restore all items")]
+    );
     assert_eq!(
         bin(0, Picked::Nothing).len(),
         1,
         "an empty bin: Organize alone"
     );
+    let file = Picked::File {
+        image: false,
+        archive: false,
+        print: false,
+    };
+    assert_eq!(bin(3, file)[1..], [restore("Restore this item")]);
     assert_eq!(
-        bin(3, Picked::Several { archives: false })[1].1,
-        Command::Restore
+        bin(3, Picked::Several { archives: false })[1..],
+        [restore("Restore the selected items")]
     );
     assert_eq!(
         runs(&facts(BarPlace::Archive, Picked::Nothing))[1].1,

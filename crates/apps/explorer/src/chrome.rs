@@ -922,12 +922,19 @@ pub(crate) fn commands_for(f: &BarFacts) -> Vec<(commandbar::Item, BarAct)> {
     let extract = || plain(tr!("commandbar-extract-all"), Command::ExtractAll);
     match (f.place, f.picked) {
         (BarPlace::RecycleBin(0), Picked::Nothing) => {}
-        (BarPlace::RecycleBin(_), Picked::Nothing) => rows.push(plain(
-            tr!("commandbar-empty-recycle-bin"),
-            Command::EmptyRecycleBin,
+        (BarPlace::RecycleBin(_), Picked::Nothing) => {
+            rows.push(plain(
+                tr!("commandbar-empty-recycle-bin"),
+                Command::EmptyRecycleBin,
+            ));
+            rows.push(plain(tr!("commandbar-restore-all-items"), Command::Restore));
+        }
+        (BarPlace::RecycleBin(_), Picked::Several { .. }) => rows.push(plain(
+            tr!("commandbar-restore-the-selected-items"),
+            Command::Restore,
         )),
         (BarPlace::RecycleBin(_), _) => {
-            rows.push(plain(tr!("commandbar-restore"), Command::Restore));
+            rows.push(plain(tr!("commandbar-restore-this-item"), Command::Restore))
         }
         (BarPlace::Archive, _) => rows.push(extract()),
         (BarPlace::Computer, picked) => {
