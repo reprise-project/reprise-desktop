@@ -8,7 +8,9 @@
 //! the replaced file into its place, both by `renameat2(RENAME_NOREPLACE)` between open folders. A
 //! replaced file that cannot follow takes the entry back out again, so a step ends as it was before
 //! the Restore or as after it. A check that fails for good leaves the step where it is and says why
-//! ([`Stays`]); any other failure is an error, and the step stays on the history to try again.
+//! ([`Stays`]); any other failure is an error, and the step stays on the history to try again, as
+//! it does while the drive of a drive's trash is not mounted. A bin folder made read-only since
+//! takes the entry with owner write for the moment it moves.
 
 use reprisekit::tr;
 use std::ffi::{CStr, CString, OsStr, OsString};
@@ -20,7 +22,7 @@ use std::sync::Arc;
 
 use super::{Trashed, bin_root, deletion_date, info_name, item_name, original_path, topdir_of};
 use crate::bincap;
-use crate::bindir::BinDir;
+use crate::bindir::{BinDir, with_owner_write};
 use crate::ops::at::{c_name, c_path, cwd, open_dir, rename_free, stat_at};
 use crate::undo::{Changed, MergeStep, MergedFrom, Since, Undoable};
 
@@ -137,6 +139,13 @@ pub(crate) fn unmerge(
         })
         .collect::<io::Result<Vec<_>>>()?;
     let leaf = parts.pop().ok_or(io::ErrorKind::InvalidInput)?;
+    let root = bin_root(&from.bin.files)?;
+    if drive_away(root) {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            tr!("undo-restore-drive-away"),
+        ));
+    }
     let at = from.bin.original.join(rel);
     let held = step.held();
     if let Some(h) = held
@@ -186,7 +195,6 @@ pub(crate) fn unmerge(
         then(&from.bin.original);
     }
 
-    let root = bin_root(&from.bin.files)?;
     let bin = match open_bin(root)? {
         Ok(bin) => bin,
         Err(why) => return stays(why, held_stays),
@@ -206,7 +214,15 @@ pub(crate) fn unmerge(
         }
     };
     let undo_made = || undo_made(&bin, &name, made, &dirs);
-    if let Err(e) = move_in(folder.as_fd(), &leaf, into.as_fd(), &leaf) {
+    let out = || {
+        with_owner_write(into.as_fd(), || {
+            rename(into.as_fd(), &leaf, folder.as_fd(), &leaf)
+        })
+    };
+    let moved = with_owner_write(into.as_fd(), || {
+        move_in(folder.as_fd(), &leaf, into.as_fd(), &leaf)
+    });
+    if let Err(e) = moved {
         undo_made();
         return match e.raw_os_error() {
             Some(libc::EEXIST) => stays(Stays::BinTaken, held_stays),
@@ -216,7 +232,7 @@ pub(crate) fn unmerge(
     }
     // An item swapped in between the check and the rename goes back out.
     if !stat_at(into.as_fd(), &leaf).is_ok_and(|st| (st.st_dev, st.st_ino) == landed.id) {
-        if let Err(e) = rename(into.as_fd(), &leaf, folder.as_fd(), &leaf) {
+        if let Err(e) = out() {
             log::warn!(
                 "trash: an item that took {} stays in the bin: {e}",
                 at.display()
@@ -238,7 +254,7 @@ pub(crate) fn unmerge(
         Err(e) => Err(e),
     };
     // The replaced file stays in the bin, so the entry takes its place again.
-    match rename(into.as_fd(), &leaf, folder.as_fd(), &leaf) {
+    match out() {
         Ok(()) => {
             undo_made();
             bincap::gone(&root.join("files").join(&name));
@@ -259,6 +275,15 @@ pub(crate) fn unmerge(
 
 fn stays(why: Stays, held: bool) -> io::Result<Unmerged> {
     Ok(Unmerged::Stays { why, held })
+}
+
+/// Whether `root` is a drive's trash whose drive is not mounted now: the trash is not there, nor
+/// is its drive's top a mount point.
+fn drive_away(root: &Path) -> bool {
+    topdir_of(root).is_some_and(|top| {
+        !crate::ops::is_mount_point(top)
+            && std::fs::symlink_metadata(root).is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
+    })
 }
 
 /// The trash at `root` with its `files` and `info` ([`BinDir::open_made`]); [`Stays::BinGone`]
