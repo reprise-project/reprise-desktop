@@ -5,7 +5,7 @@
 //! merge takes nothing off the drive.
 
 use super::{Entry, MAX_DEPTH, Merging, declined, merge_entry, stopped_part, too_deep};
-use crate::bindir::{BinDir, open_beneath, other_drive};
+use crate::bindir::{BinDir, open_beneath};
 use crate::ops::at::{c_name, open_dir, rename_free, stat_at, stat_fd};
 use crate::ops::left::{LeftOut, Why};
 use crate::ops::{PutError, entries_at, unlink_at};
@@ -146,7 +146,7 @@ impl Walk<'_> {
         let meta = stat_at(src.fd, name)?;
         let there = match stat_at(dest.fd, name) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                move_in(src.fd, dest.fd, name)?;
+                move_in(src.fd, dest.fd, name, &to)?;
                 let landed = landed_at(dest.fd, name, &to);
                 let step = MergeStep::Came {
                     landed,
@@ -164,7 +164,7 @@ impl Walk<'_> {
             let inner_src = open_dir(src.fd, name, false)?;
             let inner_dest = open_dir(dest.fd, name, false)?;
             if stat_fd(inner_dest.as_fd())?.st_dev != self.dev {
-                return Err(other_drive().into());
+                return Err(crate::ops::mounts::mount_root_error(&to).into());
             }
             let from = src.path.join(OsStr::from_bytes(name.to_bytes()));
             let left = self.merge(
@@ -198,7 +198,7 @@ impl Walk<'_> {
             then(&to, self.stop);
         }
         let steps = &mut run.restored.steps;
-        match move_in(src.fd, dest.fd, name) {
+        match move_in(src.fd, dest.fd, name, &to) {
             Ok(()) => {
                 let step = MergeStep::Came {
                     landed: landed_at(dest.fd, name, &to),
@@ -225,19 +225,27 @@ impl Walk<'_> {
     }
 }
 
-/// `name` from the folder `from` into the folder `to`, under the same name and never over an item.
-fn move_in(from: BorrowedFd, to: BorrowedFd, name: &CStr) -> io::Result<()> {
+/// `name` from the folder `from` into the folder `to`, under the same name and never over an item;
+/// `path` names it in `to`. Both folders are on the merge's drive, so `EXDEV` means a drive mounted
+/// on the way, as a bind mount of the same device.
+fn move_in(from: BorrowedFd, to: BorrowedFd, name: &CStr, path: &Path) -> io::Result<()> {
     rename_free(from, name, to, name).map_err(|e| match e.raw_os_error() {
-        Some(libc::EXDEV) => other_drive(),
+        Some(libc::EXDEV) => crate::ops::mounts::mount_root_error(path),
         _ => e,
     })
 }
 
-/// [`crate::undo::landed`] of `name` in `dir`, known as `path`, its id read through `dir`.
+/// [`crate::undo::landed`] of `name` in `dir`, known as `path`, its id read through `dir`. None when
+/// `path` no longer leads to it (a folder on the way swapped for a link), so nothing off the drive
+/// is read.
 fn landed_at(dir: BorrowedFd, name: &CStr, path: &Path) -> Option<Landed> {
     let st = stat_at(dir, name).ok()?;
+    let id = (st.st_dev, st.st_ino);
+    if crate::undo::file_id(path) != Some(id) {
+        return None;
+    }
     Some(Landed {
-        id: (st.st_dev, st.st_ino),
+        id,
         contents: crate::undo::contents(path).ok()?,
     })
 }
