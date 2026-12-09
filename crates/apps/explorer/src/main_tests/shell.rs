@@ -634,6 +634,7 @@ fn a_crumb_click_goes_to_its_folder() {
     let seg = bl.segments.iter().find(|s| s.crumb == i).expect("shown");
     let (x, y) = (seg.button.x + 2, seg.button.y + seg.button.height / 2);
     press_at(&mut ex, x, y, &mut ctx);
+    wake_until(&mut ex, &mut ctx, |ex| ex.checking.is_none());
     assert_eq!(ex.place, Place::Folder(a));
 }
 

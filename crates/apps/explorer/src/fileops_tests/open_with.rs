@@ -467,9 +467,12 @@ fn set_as_background_held_on_the_config_lock_says_it_may_still_change() {
     ex.held = Some(std::sync::Arc::new(std::sync::RwLock::new(())));
     ex.sv.selection.set_only(Some(0));
     let config = dir.path().join("reprise.toml");
-    let lock = std::fs::File::create(dir.path().join(".reprise.toml.lock")).expect("lock file");
+    let lock_path = dir.path().join(".reprise.toml.lock");
+    let lock = std::fs::File::create(&lock_path).expect("lock file");
     lock.lock().expect("lock");
     ex.set_background_in(config.clone(), &mut ctx);
+    // The deadline is checked on the wakes below; the work must be past its change by then.
+    wait_for_flock_waiter(&lock_path);
     crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
     match ex.dialog() {
         Some(Dialog::Message { text, .. }) => assert_eq!(
@@ -482,6 +485,29 @@ fn set_as_background_held_on_the_config_lock_says_it_may_still_change() {
     let end = std::time::Instant::now() + crate::LIST_WAIT;
     while !std::fs::read_to_string(&config).is_ok_and(|t| t.contains("shot.png")) {
         assert!(std::time::Instant::now() < end, "the config is written");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}
+
+/// Waits until a thread blocks on the `flock` of `lock`: `/proc/locks` lists a blocked request
+/// as `-> FLOCK ...` with the file's `major:minor:inode`.
+fn wait_for_flock_waiter(lock: &Path) {
+    use std::os::unix::fs::MetadataExt;
+    let inode = format!(":{}", std::fs::metadata(lock).expect("the lock file").ino());
+    let end = std::time::Instant::now() + crate::LIST_WAIT;
+    loop {
+        let locks = std::fs::read_to_string("/proc/locks").expect("/proc/locks");
+        let waits = |l: &str| {
+            let mut fields = l.split_whitespace();
+            fields.nth(1) == Some("->") && fields.any(|f| f.ends_with(&inode))
+        };
+        if locks.lines().any(waits) {
+            return;
+        }
+        assert!(
+            std::time::Instant::now() < end,
+            "the work waits on the config lock"
+        );
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
 }
