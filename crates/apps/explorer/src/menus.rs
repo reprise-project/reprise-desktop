@@ -13,6 +13,7 @@ use repriseapp::headermenu::{self, HeaderAct, HeaderRow};
 use reprisefs::itemmenu::{self, Verb};
 use reprisefs::ops::DropOp;
 use reprisefs::program::ScriptOpen;
+use reprisefs::undo::Label;
 use reprisekit::art::cmdglyph::CmdGlyph;
 use reprisekit::controls::accel;
 use reprisekit::controls::menu::MenuItem;
@@ -40,12 +41,11 @@ pub struct MenuState {
     pub can_paste: bool,
     /// It holds a picture alone, which Paste saves as a file and Paste Shortcut cannot link.
     pub can_paste_image: bool,
-    /// The verb of the undoable action ("Delete", "Move"), for Edit's first row;
-    /// `None` greys it.
-    pub can_undo: Option<&'static str>,
-    /// The verb Redo would redo; `None` greys Edit's and Organize's Redo row and leaves the
+    /// What Edit's first row undoes; `None` greys it.
+    pub can_undo: Option<Label>,
+    /// What Redo would redo; `None` greys Edit's and Organize's Redo row and leaves the
     /// background menu's out.
-    pub can_redo: Option<&'static str>,
+    pub can_redo: Option<Label>,
     pub folders: bool,
     pub status_bar: bool,
     /// Organize > Layout's checks under Glass: menu bar, details pane, navigation pane.
@@ -245,8 +245,8 @@ fn with(mut item: MenuItem, f: impl FnOnce(&mut MenuItem)) -> MenuItem {
 /// is something to undo, a greyed "Undo" when there is not.
 fn undo_row(state: &MenuState) -> MenuItem {
     match state.can_undo {
-        Some(verb) => keyed(
-            tr!("menu-undo-row-undo-verb", verb = verb),
+        Some(kind) => keyed(
+            tr!("menu-undo-row-undo-kind", kind = kind.key()),
             true,
             Command::Undo,
         ),
@@ -256,8 +256,8 @@ fn undo_row(state: &MenuState) -> MenuItem {
 
 fn redo_row(state: &MenuState) -> MenuItem {
     match state.can_redo {
-        Some(verb) => keyed(
-            tr!("menu-redo-row-redo-verb", verb = verb),
+        Some(kind) => keyed(
+            tr!("menu-redo-row-redo-kind", kind = kind.key()),
             true,
             Command::Redo,
         ),

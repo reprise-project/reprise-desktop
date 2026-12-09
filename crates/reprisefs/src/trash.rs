@@ -2828,7 +2828,7 @@ mod tests {
     fn undo_merge(back: RestoredOver, bins: &Bins) -> (Option<io::Error>, crate::undo::Reversed) {
         let mut u = crate::undo::UndoStack::default();
         u.push_all(vec![crate::undo::Undoable::Batch(back.merged)]);
-        assert_eq!(u.label(), Some("Undo Restore"));
+        assert_eq!(u.label(), Some(crate::undo::Label::Restore));
         let (_, error, reversed) = u.take().unwrap().reverse(Some(bins), false);
         (error, reversed)
     }
@@ -3399,7 +3399,11 @@ mod tests {
         fs::set_permissions(&info, fs::Permissions::from_mode(0o700)).unwrap();
 
         assert!(matches!(first, Some(Err(_))), "{first:?}");
-        assert_eq!(u.label(), Some("Undo Restore"), "the step stays");
+        assert_eq!(
+            u.label(),
+            Some(crate::undo::Label::Restore),
+            "the step stays"
+        );
         assert!(matches!(u.undo_in(Some(&bins), false), Some(Ok(()))));
         assert_eq!(names(&put.files), ["a.txt"]);
         assert_eq!(u.label(), None);
@@ -3473,7 +3477,11 @@ mod tests {
 
         assert!(matches!(first, Some(Err(_))), "{first:?}");
         assert_eq!(read(&dir.join("r.txt")), "old r", "the entry is back in D");
-        assert_eq!(u.label(), Some("Undo Restore"), "the step stays");
+        assert_eq!(
+            u.label(),
+            Some(crate::undo::Label::Restore),
+            "the step stays"
+        );
         assert!(matches!(u.undo_in(Some(&bins), false), Some(Ok(()))));
         assert_eq!(names(&dir), ["r.txt", "s.txt"]);
         assert_eq!(read(&dir.join("r.txt")), "new r");

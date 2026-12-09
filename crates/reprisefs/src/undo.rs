@@ -120,22 +120,60 @@ impl MergeStep {
     }
 }
 
+/// What an entry reverses, which its Undo and Redo rows name: hosts word each with a message of
+/// their own, picked by [`Label::key`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Label {
+    Move,
+    Rename,
+    Delete,
+    Copy,
+    Extract,
+    New,
+    Restore,
+}
+
+impl Label {
+    pub const ALL: [Label; 7] = [
+        Label::Move,
+        Label::Rename,
+        Label::Delete,
+        Label::Copy,
+        Label::Extract,
+        Label::New,
+        Label::Restore,
+    ];
+
+    /// The Fluent selector key a host's Undo or Redo message picks its wording by.
+    pub fn key(self) -> &'static str {
+        match self {
+            Label::Move => "move",
+            Label::Rename => "rename",
+            Label::Delete => "delete",
+            Label::Copy => "copy",
+            Label::Extract => "extract",
+            Label::New => "new",
+            Label::Restore => "restore",
+        }
+    }
+}
+
 impl Undoable {
-    fn label(&self) -> Option<&'static str> {
+    fn label(&self) -> Option<Label> {
         Some(match self {
-            Undoable::Move { .. } => "Undo Move",
-            Undoable::Rename { .. } => "Undo Rename",
-            Undoable::Trash(_) => "Undo Delete",
-            Undoable::Copied(..) => "Undo Copy",
-            Undoable::Extracted(..) => "Undo Extract",
+            Undoable::Move { .. } => Label::Move,
+            Undoable::Rename { .. } => Label::Rename,
+            Undoable::Trash(_) => Label::Delete,
+            Undoable::Copied(..) => Label::Copy,
+            Undoable::Extracted(..) => Label::Extract,
             Undoable::InZip { wrote, .. } => match wrote {
-                ZipUndo::Added { made: true, .. } => "Undo New",
-                ZipUndo::Added { made: false, .. } => "Undo Copy",
-                ZipUndo::Deleted(_) => "Undo Delete",
-                ZipUndo::Renamed { .. } => "Undo Rename",
+                ZipUndo::Added { made: true, .. } => Label::New,
+                ZipUndo::Added { made: false, .. } => Label::Copy,
+                ZipUndo::Deleted(_) => Label::Delete,
+                ZipUndo::Renamed { .. } => Label::Rename,
             },
-            Undoable::New(..) => "Undo New",
-            Undoable::Merged { .. } => "Undo Restore",
+            Undoable::New(..) => Label::New,
+            Undoable::Merged { .. } => Label::Restore,
             // A restore that sent the file holding its name to the bin ([`crate::removal`]).
             Undoable::Batch(items)
                 if matches!(
@@ -144,7 +182,7 @@ impl Undoable {
                         | [Undoable::Copied(..), Undoable::Trash(_)]
                 ) =>
             {
-                "Undo Restore"
+                Label::Restore
             }
             Undoable::Batch(items) => return items.last()?.label(),
         })
@@ -473,10 +511,10 @@ impl Undoable {
 
     /// The step a Redo's reversal recorded, as the entry it redid (`label`) records it: an item
     /// put back from the bin is an extraction or a new file again.
-    fn redone_as(self, label: Option<&str>) -> Undoable {
+    fn redone_as(self, label: Option<Label>) -> Undoable {
         match (self, label) {
-            (Undoable::Copied(p, Some(l)), Some("Undo Extract")) => Undoable::Extracted(p, l),
-            (Undoable::Copied(p, _), Some("Undo New")) => {
+            (Undoable::Copied(p, Some(l)), Some(Label::Extract)) => Undoable::Extracted(p, l),
+            (Undoable::Copied(p, _), Some(Label::New)) => {
                 let id = file_id(&p);
                 Undoable::New(p, id)
             }
@@ -532,7 +570,7 @@ pub struct Undo {
     /// Taken off the Redo list.
     redoing: bool,
     /// The label of the entry an Undo took, or of the one a Redo redoes ([`Redo::label`]).
-    label: Option<&'static str>,
+    label: Option<Label>,
     /// [`UndoStack::actions`] when it was taken.
     actions: u64,
 }
@@ -553,7 +591,7 @@ impl Undo {
     pub fn since(&self) -> Since {
         match (self.redoing, self.label) {
             (true, _) => Since::Restored,
-            (false, Some("Undo Restore")) => Since::BinRestored,
+            (false, Some(Label::Restore)) => Since::BinRestored,
             (false, _) => Since::Copied,
         }
     }
@@ -655,7 +693,7 @@ struct Leftover {
     asked: bool,
     /// Back on the Redo list, under this label, unless a new action came since `actions`.
     redoing: bool,
-    label: Option<&'static str>,
+    label: Option<Label>,
     actions: u64,
 }
 
@@ -666,7 +704,7 @@ struct Turn {
     epoch: u64,
     actions: u64,
     redoing: bool,
-    label: Option<&'static str>,
+    label: Option<Label>,
     inverses: Vec<Undoable>,
     lost: bool,
 }
@@ -677,7 +715,7 @@ struct Turn {
 struct Redo {
     id: EntryId,
     item: Undoable,
-    label: &'static str,
+    label: Label,
 }
 
 /// The error of an Undo of the Delete that left `kept` in `zip` that `e` refused. With the copy
@@ -1244,12 +1282,12 @@ impl UndoStack {
         self.redo.retain_mut(|r| r.item.retain_trash(gone));
     }
 
-    pub fn label(&self) -> Option<&'static str> {
+    pub fn label(&self) -> Option<Label> {
         self.entries.last()?.1.label()
     }
 
     /// The entry Redo would take next, and the label of the entry it redoes.
-    pub fn redo_head(&self) -> Option<(EntryId, &'static str)> {
+    pub fn redo_head(&self) -> Option<(EntryId, Label)> {
         self.redo.last().map(|r| (r.id, r.label))
     }
 
@@ -1285,7 +1323,7 @@ impl UndoStack {
         entry: Undoable,
         below: Vec<EntryId>,
         redoing: bool,
-        label: Option<&'static str>,
+        label: Option<Label>,
     ) -> Undo {
         let batch = matches!(entry, Undoable::Batch(_));
         let mut steps = Vec::new();
@@ -1495,7 +1533,7 @@ mod tests {
             to: to.clone(),
             id: file_id(&to),
         });
-        assert_eq!(u.label(), Some("Undo Rename"));
+        assert_eq!(u.label(), Some(Label::Rename));
 
         u.undo().unwrap().unwrap();
 
@@ -1517,7 +1555,7 @@ mod tests {
 
         let mut u = UndoStack::default();
         u.push(Undoable::Trash(trashed));
-        assert_eq!(u.label(), Some("Undo Delete"));
+        assert_eq!(u.label(), Some(Label::Delete));
 
         u.undo().unwrap().unwrap();
 
@@ -1549,9 +1587,9 @@ mod tests {
 
         u.retain_non_trash();
 
-        assert_eq!(u.label(), Some("Undo Rename"));
+        assert_eq!(u.label(), Some(Label::Rename));
         u.undo_in(None, false);
-        assert_eq!(u.label(), Some("Undo Copy"), "the copy is still here");
+        assert_eq!(u.label(), Some(Label::Copy), "the copy is still here");
         u.undo_in(None, false);
         assert_eq!(u.label(), None);
     }
@@ -1601,7 +1639,7 @@ mod tests {
         let left: Vec<_> = u.entries.iter().map(|(_, e)| e.label()).collect();
         assert_eq!(
             left,
-            [Some("Undo Rename")],
+            [Some(Label::Rename)],
             "the copy and what came before it go"
         );
         assert!(matches!(&u.entries[0].1, Undoable::Rename { to, .. } if *to == p("b.txt")));
@@ -2175,7 +2213,7 @@ mod tests {
 
         let mut u = UndoStack::default();
         u.push(Undoable::Copied(dir.clone(), landed(&dir)));
-        assert_eq!(u.label(), Some("Undo Copy"));
+        assert_eq!(u.label(), Some(Label::Copy));
 
         u.undo_in(Some(&trash::Bins::new(root.clone(), Vec::new())), false)
             .unwrap()
@@ -2215,7 +2253,7 @@ mod tests {
             "'b.txt' is on a drive that removes files immediately. Do you want to delete it permanently?"
         );
         assert!(a.exists() && b.exists(), "nothing erased unasked");
-        assert_eq!(u.label(), Some("Undo Copy"), "the entry stays");
+        assert_eq!(u.label(), Some(Label::Copy), "the entry stays");
         assert!(u.many());
 
         u.undo_in(Some(&bins), true).unwrap().unwrap();
@@ -2254,7 +2292,7 @@ mod tests {
             "'b.txt' is on a drive without a Recycle Bin. Do you want to delete it permanently?"
         );
         assert!(kept, "nothing erased unasked");
-        assert_eq!(label, Some("Undo Copy"), "the entry stays");
+        assert_eq!(label, Some(Label::Copy), "the entry stays");
         erased.unwrap();
         assert!(!a.exists() && !b.exists());
         assert_eq!(u.label(), None);
@@ -2269,7 +2307,7 @@ mod tests {
 
         let mut u = UndoStack::default();
         u.push(Undoable::New(file.clone(), None));
-        assert_eq!(u.label(), Some("Undo New"));
+        assert_eq!(u.label(), Some(Label::New));
 
         u.undo_in(Some(&trash::Bins::new(root.clone(), Vec::new())), false)
             .unwrap()
@@ -2466,7 +2504,7 @@ mod tests {
 
         assert_eq!(err.kind(), io::ErrorKind::AlreadyExists);
         assert!(from.exists() && !to.exists(), "the rename was reversed");
-        assert_eq!(u.label(), Some("Undo Move"), "the rest is still here");
+        assert_eq!(u.label(), Some(Label::Move), "the rest is still here");
 
         fs::remove_file(&moved_from).unwrap();
         u.undo().unwrap().unwrap();
@@ -2500,7 +2538,7 @@ mod tests {
 
         let mut u = UndoStack::default();
         u.push_all(batch);
-        assert_eq!(u.label(), Some("Undo Delete"));
+        assert_eq!(u.label(), Some(Label::Delete));
 
         u.undo().unwrap().unwrap();
 
@@ -2562,10 +2600,10 @@ mod tests {
         u.push_all(Vec::new());
         assert_eq!(u.label(), None);
         u.push_all(vec![Undoable::Copied(PathBuf::from("/x"), None)]);
-        assert_eq!(u.label(), Some("Undo Copy"));
+        assert_eq!(u.label(), Some(Label::Copy));
     }
 
-    fn redo_label(u: &UndoStack) -> Option<&'static str> {
+    fn redo_label(u: &UndoStack) -> Option<Label> {
         u.redo_head().map(|(_, label)| label)
     }
 
@@ -2589,11 +2627,11 @@ mod tests {
 
         u.undo().unwrap().unwrap();
         assert!(from.exists() && !to.exists());
-        assert_eq!((u.label(), redo_label(&u)), (None, Some("Undo Move")));
+        assert_eq!((u.label(), redo_label(&u)), (None, Some(Label::Move)));
 
         u.redo_in(None).unwrap().unwrap();
         assert!(!from.exists() && to.exists());
-        assert_eq!((u.label(), redo_label(&u)), (Some("Undo Move"), None));
+        assert_eq!((u.label(), redo_label(&u)), (Some(Label::Move), None));
 
         u.undo().unwrap().unwrap();
         assert!(
@@ -2617,12 +2655,12 @@ mod tests {
         let trashed = bins.trash(&deleted).unwrap().0;
         let mut u = UndoStack::default();
         for (entry, label) in [
-            (Undoable::Trash(trashed), "Undo Delete"),
+            (Undoable::Trash(trashed), Label::Delete),
             (
                 Undoable::Copied(copied.clone(), landed(&copied)),
-                "Undo Copy",
+                Label::Copy,
             ),
-            (Undoable::New(made.clone(), file_id(&made)), "Undo New"),
+            (Undoable::New(made.clone(), file_id(&made)), Label::New),
         ] {
             u.push(entry);
             u.undo_in(Some(&bins), false).unwrap().unwrap();
@@ -2631,7 +2669,7 @@ mod tests {
             assert_eq!(
                 u.label(),
                 Some(label),
-                "the redone entry is a {label} again"
+                "the redone entry is a {label:?} again"
             );
         }
         assert!(!deleted.exists() && copied.exists() && made.exists());
@@ -2720,7 +2758,7 @@ mod tests {
         let mut u = UndoStack::default();
         u.push(renamed());
         u.undo().unwrap().unwrap();
-        assert_eq!(redo_label(&u), Some("Undo Rename"));
+        assert_eq!(redo_label(&u), Some(Label::Rename));
         u.push(Undoable::Copied(t.path().join("y"), None));
         assert_eq!(redo_label(&u), None, "a new action drops it");
 
@@ -2730,7 +2768,7 @@ mod tests {
         u.push_all(Vec::new());
         assert_eq!(
             redo_label(&u),
-            Some("Undo Rename"),
+            Some(Label::Rename),
             "an empty push is no action"
         );
         let folder = t.path().join("New Folder");

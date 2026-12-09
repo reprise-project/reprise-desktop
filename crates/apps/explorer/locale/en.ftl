@@ -1,9 +1,27 @@
 # Explorer. An & marks the next letter as the access key.
 
 ## menu
-menu-undo-row-undo-verb = &Undo { $verb }
+# The Undo row naming what it undoes; $kind is move, rename, delete, copy, extract, new or restore.
+menu-undo-row-undo-kind = { $kind ->
+    [move] &Undo Move
+    [rename] &Undo Rename
+    [delete] &Undo Delete
+    [copy] &Undo Copy
+    [extract] &Undo Extract
+    [new] &Undo New
+   *[restore] &Undo Restore
+}
 menu-undo-row-undo = &Undo
-menu-redo-row-redo-verb = Re&do { $verb }
+# The Redo row naming what it redoes; $kind as for menu-undo-row-undo-kind.
+menu-redo-row-redo-kind = { $kind ->
+    [move] Re&do Move
+    [rename] Re&do Rename
+    [delete] Re&do Delete
+    [copy] Re&do Copy
+    [extract] Re&do Extract
+    [new] Re&do New
+   *[restore] Re&do Restore
+}
 menu-redo-row-redo = Re&do
 menu-modes-thumbnails = T&humbnails
 menu-modes-tiles = Tile&s

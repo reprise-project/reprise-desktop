@@ -334,7 +334,7 @@ fn a_move_onto_a_folder_moves_the_file() {
     assert!(!dir.path().join("a.txt").exists(), "and left the folder");
     assert!(ex.drag.is_none() && ex.sv.drop_target.is_none());
     assert!(ex.dialog().is_none(), "nothing went wrong");
-    assert_eq!(ex.undo, Some("Move"));
+    assert_eq!(ex.undo, Some(reprisefs::undo::Label::Move));
     assert!(!ex.items.iter().any(|it| it.name == "a.txt"));
 }
 
@@ -347,7 +347,7 @@ fn a_copy_onto_a_folder_leaves_the_original() {
 
     assert!(dir.path().join("Box/a.txt").is_file());
     assert!(dir.path().join("a.txt").is_file(), "the original stays");
-    assert_eq!(ex.undo, Some("Copy"));
+    assert_eq!(ex.undo, Some(reprisefs::undo::Label::Copy));
 }
 
 /// Dropped on its own folder, a move does nothing and a copy lands beside the original.
@@ -362,7 +362,7 @@ fn only_a_move_into_the_folder_it_came_from_does_nothing() {
     assert_eq!(std::fs::read_dir(dir.path()).expect("list").count(), 3);
 
     drop_at(&mut ex, &mut ctx, bg, paths.clone(), DragAction::Copy);
-    assert_eq!(ex.undo, Some("Copy"));
+    assert_eq!(ex.undo, Some(reprisefs::undo::Label::Copy));
     assert_eq!(std::fs::read_dir(dir.path()).expect("list").count(), 4);
 
     // Move Here from the menu does nothing too, and tells the source it copied.

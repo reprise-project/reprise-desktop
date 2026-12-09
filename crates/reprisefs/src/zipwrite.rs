@@ -2965,7 +2965,11 @@ mod tests {
             ),
             "{got:?}"
         );
-        assert_eq!(undo.label(), Some("Undo Delete"), "a retried push lands");
+        assert_eq!(
+            undo.label(),
+            Some(crate::undo::Label::Delete),
+            "a retried push lands"
+        );
     }
 
     #[test]
@@ -3159,7 +3163,11 @@ mod tests {
             );
             assert!(held(&out).contains(&"a.txt".into()), "the copy is set out");
             assert!(!copy.exists());
-            assert_eq!(undo.label(), Some("Undo New"), "the Delete's step is gone");
+            assert_eq!(
+                undo.label(),
+                Some(crate::undo::Label::New),
+                "the Delete's step is gone"
+            );
         }
 
         let (t, zip) = zip_of(&[("a.txt", "a"), ("b.txt", "b")], &[("a.txt", "new")]);
@@ -3172,7 +3180,7 @@ mod tests {
         assert!(crate::undo::CopyKept::of(&refused).is_some(), "{refused}");
         assert_eq!(
             undo.label(),
-            Some("Undo Delete"),
+            Some(crate::undo::Label::Delete),
             "a name taken since keeps the step to try again"
         );
         assert!(copy.exists());

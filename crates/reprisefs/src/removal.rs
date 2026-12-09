@@ -671,7 +671,7 @@ mod tests {
 
         let mut u = UndoStack::default();
         u.push_all(vec![(**undo).clone()]);
-        assert_eq!(u.label(), Some("Undo Restore"));
+        assert_eq!(u.label(), Some(crate::undo::Label::Restore));
         let (done, error, _) = u.take().expect("the restore").reverse(Some(&bins), false);
         assert!(error.is_none(), "{error:?}");
         assert_eq!(done, 2);
@@ -742,7 +742,7 @@ mod tests {
 
         let mut u = UndoStack::default();
         u.push_all(vec![(**undo).clone()]);
-        assert_eq!(u.label(), Some("Undo Restore"));
+        assert_eq!(u.label(), Some(crate::undo::Label::Restore));
         let (_, error, reversed) = u.take().expect("the restore").reverse(Some(&bins), false);
         assert!(
             error.is_none() && reversed.kept.is_empty(),

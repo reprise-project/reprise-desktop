@@ -452,14 +452,15 @@ pub struct Explorer {
     window_px: Option<(i32, i32)>,
     pub popup: Option<Popup>,
     pub focus: Focus,
-    /// The Undo rows' verb, None while greyed.
-    pub undo: Option<&'static str>,
+    /// What the Undo rows undo, None while greyed.
+    pub undo: Option<reprisefs::undo::Label>,
     /// The entry the Undo rows name, which they and Ctrl+Z take.
     pub(crate) undo_entry: Option<reprisefs::undo::EntryId>,
     /// An undo runs in some window ([`reprisefs::undo::Hold::Undo`]).
     pub(crate) undo_held: bool,
-    /// The Redo rows' verb and the entry they name, which they and Ctrl+Y take; None while greyed.
-    pub redo: Option<&'static str>,
+    /// What the Redo rows redo and the entry they name, which they and Ctrl+Y take; None while
+    /// greyed.
+    pub redo: Option<reprisefs::undo::Label>,
     pub(crate) redo_entry: Option<reprisefs::undo::EntryId>,
     pub undos: reprisefs::undo::SharedUndo,
     /// [`Explorer::edit_undos`]'s thread, and its edits whose results have yet to run.

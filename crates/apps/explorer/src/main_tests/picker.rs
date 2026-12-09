@@ -392,7 +392,11 @@ fn make_new_folder_keeps_open_subfolders_and_undoes() {
     assert!(made.is_dir());
     assert_eq!(sub_open(&ex), Some(true), "sub stays open");
     ex.finish_puts(&mut ctx);
-    assert_eq!(ex.undo, Some("New"), "Edit's first row offers the undo");
+    assert_eq!(
+        ex.undo,
+        Some(reprisefs::undo::Label::New),
+        "Edit's first row offers the undo"
+    );
     ex.undo_last(&mut ctx);
     ex.finish_puts(&mut ctx);
     assert!(!made.exists(), "Undo takes the new folder back");

@@ -194,7 +194,7 @@ fn edits_first_row_is_undo_and_names_the_action() {
     assert_eq!(label(&edit, 0), "Undo");
 
     let state = MenuState {
-        can_undo: Some("Delete"),
+        can_undo: Some(reprisefs::undo::Label::Delete),
         ..Default::default()
     };
     let edit = bar_rows(&state, 1);
@@ -203,10 +203,27 @@ fn edits_first_row_is_undo_and_names_the_action() {
 }
 
 #[test]
+fn the_undo_and_redo_rows_name_each_kind_of_action() {
+    let names = [
+        "Move", "Rename", "Delete", "Copy", "Extract", "New", "Restore",
+    ];
+    for (kind, name) in reprisefs::undo::Label::ALL.into_iter().zip(names) {
+        let state = MenuState {
+            can_undo: Some(kind),
+            can_redo: Some(kind),
+            ..Default::default()
+        };
+        let edit = bar_rows(&state, 1);
+        assert_eq!(label(&edit, 0), format!("Undo {name}"));
+        assert_eq!(label(&edit, 1), format!("Redo {name}"));
+    }
+}
+
+#[test]
 fn redo_follows_undo_in_edit_and_organize_and_joins_the_background_menu_when_there_is_one() {
     let none = MenuState::default();
     let redo = MenuState {
-        can_redo: Some("Move"),
+        can_redo: Some(reprisefs::undo::Label::Move),
         ..Default::default()
     };
     assert_eq!(command_for(1, &[1], &none), Command::Redo);
@@ -1415,7 +1432,7 @@ fn no_two_rows_of_a_menu_share_an_access_key() {
         MenuState {
             selection: 1,
             can_paste: true,
-            can_undo: Some("Delete"),
+            can_undo: Some(reprisefs::undo::Label::Delete),
             extract: Some("photos".into()),
             compress: Some("photos.zip".into()),
             local_paths: true,

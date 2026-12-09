@@ -826,12 +826,18 @@ mod tests {
         ex.run(Command::Undo, &mut ctx);
         ex.finish_puts(&mut ctx);
         assert_eq!(names(dir.path()), ["a.txt"]);
-        assert_eq!((ex.undo, ex.redo), (None, Some("Rename")));
+        assert_eq!(
+            (ex.undo, ex.redo),
+            (None, Some(reprisefs::undo::Label::Rename))
+        );
 
         ex.run(Command::Redo, &mut ctx);
         ex.finish_puts(&mut ctx);
         assert_eq!(names(dir.path()), ["b.txt"]);
-        assert_eq!((ex.undo, ex.redo), (Some("Rename"), None));
+        assert_eq!(
+            (ex.undo, ex.redo),
+            (Some(reprisefs::undo::Label::Rename), None)
+        );
     }
 
     #[test]
@@ -905,7 +911,7 @@ mod tests {
         );
         assert_eq!(ex.sv.selection.len(), 3, "the renamed items stay picked");
         ex.finish_puts(&mut ctx);
-        assert_eq!(ex.undo, Some("Rename"));
+        assert_eq!(ex.undo, Some(reprisefs::undo::Label::Rename));
 
         ex.run(Command::Undo, &mut ctx);
         ex.finish_puts(&mut ctx);

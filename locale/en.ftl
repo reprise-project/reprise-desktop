@@ -73,6 +73,16 @@ desk-menu-refresh = R&efresh
 desk-menu-paste = &Paste
 desk-menu-paste-shortcut = Paste &Shortcut
 desk-menu-undo = &Undo
+# The Undo row naming what it undoes; $kind is move, rename, delete, copy, extract, new or restore.
+desk-menu-undo-kind = { $kind ->
+    [move] &Undo Move
+    [rename] &Undo Rename
+    [delete] &Undo Delete
+    [copy] &Undo Copy
+    [extract] &Undo Extract
+    [new] &Undo New
+   *[restore] &Undo Restore
+}
 desk-menu-reprise-settings = Reprise Se&ttings
 desk-menu-about-reprise = &About Reprise
 desk-menu-next-desktop-background = Next desktop &background

@@ -198,7 +198,7 @@ fn a_pickers_new_folder_and_rename_landing_after_cancel_keep_their_undo() {
     ex.held = None;
     wake_until(&mut ex, &mut ctx, |ex| ex.undo.is_some());
     assert!(made.is_dir());
-    assert_eq!(ex.undo, Some("New"));
+    assert_eq!(ex.undo, Some(reprisefs::undo::Label::New));
 
     ex.open_browse(crate::browse::Pick::Copy, &mut ctx);
     click_at(&mut ex, 60, 328, &mut ctx);
@@ -212,7 +212,9 @@ fn a_pickers_new_folder_and_rename_landing_after_cancel_keep_their_undo() {
     assert!(ex.dialog().is_none(), "Cancel closes the picker");
     drop(closed);
     ex.held = None;
-    wake_until(&mut ex, &mut ctx, |ex| ex.undo == Some("Rename"));
+    wake_until(&mut ex, &mut ctx, |ex| {
+        ex.undo == Some(reprisefs::undo::Label::Rename)
+    });
     assert!(dir.path().join("Photos").is_dir() && !second.exists());
 }
 
@@ -233,7 +235,7 @@ fn a_pickers_new_folder_landing_after_its_close_box_keeps_its_undo() {
     ex.held = None;
     wake_until(&mut ex, &mut ctx, |ex| ex.undo.is_some());
     assert!(dir.path().join("New Folder").is_dir());
-    assert_eq!(ex.undo, Some("New"));
+    assert_eq!(ex.undo, Some(reprisefs::undo::Label::New));
 }
 
 /// A window closed while a picker's rename left by Cancel is still on disk waits for it and
@@ -259,7 +261,7 @@ fn closing_waits_for_a_pickers_rename_left_by_cancel() {
         if ex.wake(&mut ctx).quit {
             assert_eq!(
                 ex.undo,
-                Some("Rename"),
+                Some(reprisefs::undo::Label::Rename),
                 "the rename's undo lands before the quit"
             );
             assert!(dir.path().join("Photos").is_dir());

@@ -217,7 +217,7 @@ fn undo_after_extract_all_takes_back_the_folder_it_made_and_nothing_else() {
     ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
     assert!(to.join("pack/docs/a.txt").is_file());
     wake_until(&mut ex, &mut ctx, |ex| ex.undo.is_some());
-    assert_eq!(ex.undo, Some("Extract"));
+    assert_eq!(ex.undo, Some(reprisefs::undo::Label::Extract));
 
     ex.undo_last(&mut ctx);
     ex.finish_puts(&mut ctx);
@@ -241,7 +241,9 @@ fn a_merged_extract_here_leaves_undo_nothing_from_before_it_to_reach() {
     let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
     let entry = reprisefs::undo::Undoable::New(made.clone(), reprisefs::undo::file_id(&made));
     ex.record_undos(&ctx, move |u| u.push(entry));
-    wake_until(&mut ex, &mut ctx, |ex| ex.undo == Some("New"));
+    wake_until(&mut ex, &mut ctx, |ex| {
+        ex.undo == Some(reprisefs::undo::Label::New)
+    });
 
     ex.select_paths(std::slice::from_ref(&zip));
     ex.extract(true, &mut ctx);
@@ -1010,7 +1012,7 @@ fn a_password_added_or_removed_leaves_undo_nothing_from_before_it_to_reach() {
         std::fs::create_dir(made).expect("mkdir");
         let entry = reprisefs::undo::Undoable::New(made.into(), reprisefs::undo::file_id(made));
         ex.record_undos(ctx, move |u| u.push(entry));
-        wake_until(ex, ctx, |ex| ex.undo == Some("New"));
+        wake_until(ex, ctx, |ex| ex.undo == Some(reprisefs::undo::Label::New));
     }
     let (dir, zip) = pack();
     let mut ctx = test_ctx();

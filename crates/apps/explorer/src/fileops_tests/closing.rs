@@ -33,7 +33,7 @@ fn close_waits_for_a_copy_in_flight() {
     };
     assert!(quit, "the wake after the copy quits");
     assert!(dir.path().join("Copy of a.txt").exists());
-    assert_eq!(ex.undo, Some("Copy"));
+    assert_eq!(ex.undo, Some(reprisefs::undo::Label::Copy));
 }
 
 #[test]
