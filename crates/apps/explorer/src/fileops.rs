@@ -8,7 +8,7 @@ use crate::place::Place;
 use crate::{Explorer, Focus};
 use repriseapp::iconjobs::IconWaits;
 use repriseapp::openwith::ChooserInput;
-use repriseapp::{Ctx, CutId, FileClip, Reply};
+use repriseapp::{Ctx, CutId, CutMoved, FileClip, Reply};
 use reprisefs::apps::{self, Launch};
 use reprisefs::bincap::BinLack;
 use reprisefs::deadline::Gate;
@@ -67,8 +67,9 @@ pub(crate) struct Put {
     batch: Vec<Undoable>,
     /// The cut read the batch pastes ([`PendingPut::cut`]).
     cut: Option<CutId>,
-    /// A move of the cut landed, so the job's end empties the clipboard.
-    cut_moved: bool,
+    /// The cut's files a move took whole from their source, which the job's end takes off the
+    /// clipboard.
+    cut_moved: Vec<PathBuf>,
     /// Each item that landed ([`Put::note_landed`]): its path to select, or None.
     landed: Vec<Option<PathBuf>>,
     /// A folder landed, so the Folders tree refills.
@@ -147,6 +148,11 @@ pub(crate) type UndoEdit = Box<dyn FnOnce(&reprisefs::undo::SharedUndo) -> JobDo
 
 /// An item of a put: its source, op, display name and whether it is a folder ([`Checked`]).
 pub(crate) type ItemOp = (PathBuf, DropOp, String, bool);
+
+/// Whether a put of `op` that left `left` took its whole source away.
+fn moved_whole(op: DropOp, left: &reprisefs::ops::LeftOut) -> bool {
+    op == DropOp::Move && left.is_empty() && left.stayed == reprisefs::ops::Stayed::Nothing
+}
 
 /// Wake the window once a job just started may have run long enough to show its dialog.
 pub(crate) fn wake_to_show(ctx: &Ctx) {
@@ -672,8 +678,8 @@ impl Explorer {
         self.put_batch(paths, dir, plan, select_landed, None, ctx)
     }
 
-    /// [`Explorer::put_all`] for a paste of the cut read `cut`, which the job's end clears
-    /// ([`Reply::clear_cut`]) once a move of it landed.
+    /// [`Explorer::put_all`] for a paste of the cut read `cut`, whose moved files the job's end
+    /// takes off the clipboard ([`Reply::cut_moved`]).
     fn put_batch(
         &mut self,
         paths: &[PathBuf],
@@ -1031,7 +1037,7 @@ impl Explorer {
             ops,
             batch: Vec::new(),
             cut: pending.cut,
-            cut_moved: false,
+            cut_moved: Vec::new(),
             landed: Vec::new(),
             landed_folder: false,
             select_landed: pending.select_landed,
@@ -1140,7 +1146,9 @@ impl Explorer {
                     put.note_landed(dest.clone(), overtaken);
                     let (src, op, name, folder) = &put.ops[index];
                     put.landed_folder |= folder;
-                    put.cut_moved |= put.cut.is_some() && *op == DropOp::Move;
+                    if put.cut.is_some() && moved_whole(*op, &left) {
+                        put.cut_moved.push(src.clone());
+                    }
                     if !left.is_empty() {
                         let (title, text) = op.left_out(name, &left);
                         put.left_out.get_or_insert((title, Vec::new())).1.push(text);
@@ -1230,7 +1238,14 @@ impl Explorer {
             self.start_put(next, ops, ctx);
         }
         Some(Reply {
-            clear_cut: put.cut.filter(|_| put.cut_moved),
+            cut_moved: (put.cut)
+                .filter(|_| !put.cut_moved.is_empty())
+                .map(|read| CutMoved {
+                    read,
+                    moved: put.cut_moved,
+                })
+                .into_iter()
+                .collect(),
             ..reply
         })
     }

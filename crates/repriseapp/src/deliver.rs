@@ -359,8 +359,8 @@ impl Host {
         if let Some(text) = reply.copy {
             self.copy(text);
         }
-        if let Some(id) = reply.clear_cut {
-            self.clear_pasted_cut(id);
+        for done in reply.cut_moved {
+            self.cut_moved(done);
         }
         if let Some(clip) = reply.copy_files {
             self.copy_files(clip);

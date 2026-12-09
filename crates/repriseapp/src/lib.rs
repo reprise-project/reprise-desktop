@@ -134,8 +134,8 @@ pub use app::{
     reader_forms, reader_popup, window_id,
 };
 pub use clipboard::{
-    CutId, clipboard_has_files, clipboard_has_image, clipboard_has_text, fake_clipboard_files,
-    fake_clipboard_image, fake_clipboard_text,
+    CutId, CutMoved, clipboard_has_files, clipboard_has_image, clipboard_has_text,
+    fake_clipboard_files, fake_clipboard_image, fake_clipboard_text,
 };
 pub use ctx::{Ctx, Poster, Waker};
 pub use deliver::{TICK_MS, fake_focus_cues, focus_cues};
@@ -417,7 +417,7 @@ struct Host {
     copy_text: Arc<[u8]>,
     /// The copied files, as each type they are offered as.
     copy_clip: Option<Vec<(&'static str, Vec<u8>)>>,
-    /// The clipboard offers the latest cut pastes read ([`Reply::clear_cut`]).
+    /// The clipboard offers the latest cut pastes read ([`Reply::cut_moved`]).
     cut_reads: clipboard::CutReads<SelectionOffer>,
     drag_out: Option<Outgoing>,
     drag_in: Option<Incoming>,
