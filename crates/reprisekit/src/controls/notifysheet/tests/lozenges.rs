@@ -63,6 +63,29 @@ fn the_shadow_margin_takes_no_pointer() {
 }
 
 #[test]
+fn a_title_that_repeats_the_app_name_is_left_out() {
+    let named = lozenge(
+        &content("Network Connections", "Could not connect", "VPN failed"),
+        false,
+    );
+    let same = lozenge(
+        &content("Network Connections", "Network Connections", "VPN failed"),
+        false,
+    );
+    assert!(
+        same.title.is_empty(),
+        "no title lines, got {:?}",
+        same.title
+    );
+    assert_eq!(same.parts.title.height, 0);
+    assert_eq!(
+        same.parts.body.y, named.parts.title.y,
+        "the body moves up into the title's row"
+    );
+    assert_eq!(named.title, vec!["Could not connect".to_string()]);
+}
+
+#[test]
 fn title_is_bold_16_body_14_and_app_12() {
     let lay = lozenge(&content("Mail", "New", "Hi"), false);
     assert_eq!((lay.app_px, lay.title_px, lay.body_px), (12, 16, 14));
@@ -327,6 +350,41 @@ fn every_sheet_is_a_live_alert_naming_its_parts() {
             named(Role::Button, "Later"),
             named(Role::Button, "Close"),
         ]
+    );
+    let named_twice = lozenge(&content("Network", "Network", "VPN failed"), false);
+    let says_twice = NotifySays {
+        app: "Network",
+        title: "Network",
+        body: "VPN failed",
+        actions: &[],
+        ..says
+    };
+    let mut tree = Tree::window("", (lay.width, lay.height));
+    let alert = access_sheet(
+        1,
+        &named_twice,
+        (0, 0),
+        &says_twice,
+        None,
+        &t,
+        12,
+        &mut tree,
+        ROOT,
+    );
+    let n = tree.get(alert).unwrap();
+    assert_eq!(
+        n.label(),
+        Some("Network: VPN failed"),
+        "a title repeating the app is not said"
+    );
+    let said: Vec<String> = (n.children().iter())
+        .filter_map(|&k| tree.get(k))
+        .filter_map(|k| k.label().or(k.value()).map(str::to_string))
+        .collect();
+    assert_eq!(
+        said,
+        ["VPN failed", "Close"],
+        "no node for the left-out title"
     );
     let mut tree = Tree::window("", (800, 600));
     let alert = access_sheet(1, &lay, (300, 200), &says, None, &t, 12, &mut tree, ROOT);

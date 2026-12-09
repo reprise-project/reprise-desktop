@@ -228,7 +228,7 @@ fn a_long_title_wraps_whole_on_a_lozenge_and_a_halo_and_moves_the_body_down() {
                     sheet_layout(&theme, &t, shape, &content("Backup", title, "Done."), false)
                         .unwrap()
                 };
-                let (short, long) = (lay("Backup"), lay(CROWDED_TITLE));
+                let (short, long) = (lay("Saved"), lay(CROWDED_TITLE));
                 let n = long.title.len() as i32;
                 assert!(n >= 2, "{at}: {:?} wraps", long.title);
                 assert_eq!(long.title.join(" "), CROWDED_TITLE, "{at}: whole");
@@ -264,8 +264,8 @@ fn a_long_title_wraps_under_a_droplets_app_line_collapsed_and_expanded() {
                 let c = content("Backup", title, "Done.");
                 sheet_layout(&theme, &t, SheetShape::Droplet, &c, expanded).unwrap()
             };
-            let short = lay("Backup", false);
-            assert_eq!(short.title, ["Backup"]);
+            let short = lay("Saved", false);
+            assert_eq!(short.title, ["Saved"]);
             assert!(
                 short.app_box.x > short.parts.title.x,
                 "a short title keeps the app line beside it"
