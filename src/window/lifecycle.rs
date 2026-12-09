@@ -312,7 +312,7 @@ impl State {
                 s.refresh_owned();
             })
         });
-        crate::taskpreview::window_mapped(self);
+        crate::taskpreview::window_mapped(self, w);
     }
 
     fn map_managed(&mut self, w: WindowId) {

@@ -583,13 +583,17 @@ fn pick(state: &mut State, w: WindowId, close: bool) {
     release(state);
 }
 
-/// A window mapped: while the shown panel waits on a window it asked to close, the window's box
-/// (a save prompt) takes the panel down.
-pub fn window_mapped(state: &mut State) {
+/// Window `w` mapped: while the shown panel waits on a window it asked to close, a managed
+/// window (a save prompt) takes the panel down. An override-redirect popup leaves it up.
+pub fn window_mapped(state: &mut State, w: WindowId) {
     let v = &state.task_preview;
     let waiting =
         (v.shown.as_ref()).is_some_and(|p| p.windows.iter().any(|w| v.closing.contains(w)));
-    if waiting {
+    if waiting
+        && state
+            .win(w)
+            .is_some_and(|x| x.mapped && !x.override_redirect)
+    {
         hide(state);
     }
 }
@@ -2721,6 +2725,30 @@ mod tests {
         assert!(
             !h.state.task_preview.is_shown(),
             "the window's save prompt takes the panel down"
+        );
+    }
+
+    #[test]
+    fn a_popup_mapping_while_a_close_waits_leaves_the_panel_up() {
+        let (mut h, mut c, [_, _, o], _) = group_with_keys(true);
+        tap(&mut h, KEY_ENTER);
+        tap(&mut h, KEY_DELETE);
+        h.roundtrip(&mut c);
+        let popup = |h: &mut crate::harness::Harness, on: bool| {
+            if let Some(w) = h.state.win_mut(o.id) {
+                w.override_redirect = on;
+            }
+            window_mapped(&mut h.state, o.id);
+        };
+        popup(&mut h, true);
+        assert!(
+            h.state.task_preview.is_shown(),
+            "an override-redirect popup leaves the panel up"
+        );
+        popup(&mut h, false);
+        assert!(
+            !h.state.task_preview.is_shown(),
+            "a managed window takes it down"
         );
     }
 
