@@ -1383,6 +1383,11 @@ fn launcher_sample() -> launcher::Launcher {
             detail: String::new(),
             icon: Some(small.clone()),
         },
+        launcher::FoundRow {
+            name: "Notes".to_string(),
+            detail: "Sticky notes".to_string(),
+            icon: Some(small.clone()),
+        },
     ]);
     let row = |name: &str, folder: &str| launcher::FoundRow {
         name: name.to_string(),
