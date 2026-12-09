@@ -10,6 +10,7 @@ use reprisebus::Signal;
 use zbus::Connection;
 use zbus::{OwnedObjectPath, OwnedVariant};
 
+use crate::guard;
 use crate::model::{Kind, Origin, Restart, Update, split_package_id};
 
 pub const NAME: &str = "org.freedesktop.PackageKit";
@@ -539,13 +540,15 @@ pub async fn remove(
         simulate,
     };
     let said = transaction(conn, request, !simulate, progress, Some(watch)).await?;
-    let name = split_package_id(id).0;
-    let t = touched(said, |o| split_package_id(o).0 == name);
+    let native = guard::native_arch();
+    let name = guard::package_name(id, native);
+    let t = touched(said, |o| guard::package_name(o, native) == name);
     Ok(t.removed.into_iter().chain(t.added).collect())
 }
 
 /// Install the package in `file` with what it needs. With `simulate` nothing changes, and the
-/// answer lists the other packages it would touch, without the one named `name`.
+/// answer lists the other packages it would touch, without the one named `name` (as
+/// [`guard::arch_name`] gives it).
 pub async fn install_file(
     conn: &Connection,
     file: &str,
@@ -559,7 +562,8 @@ pub async fn install_file(
         simulate,
     };
     let said = transaction(conn, request, !simulate, progress, Some(watch)).await?;
-    Ok(touched(said, |o| split_package_id(o).0 == name))
+    let native = guard::native_arch();
+    Ok(touched(said, |o| guard::package_name(o, native) == name))
 }
 
 /// The content types the backend installs files of (`MimeTypes`).
@@ -706,6 +710,26 @@ mod tests {
                     "foot-terminfo;1.28.0-2;x86_64;installed".into(),
                     "oldbar;1-1;amd64;installed".into(),
                 ],
+            }
+        );
+    }
+
+    #[test]
+    fn a_crossgrade_s_removal_of_the_native_instance_stays_in_the_simulation() {
+        let row = |info, id: &str| (info, id.to_string(), String::new());
+        let said = Said {
+            packages: vec![
+                row(INFO_INSTALLING, "bash;5.3-1;i386;local"),
+                row(INFO_REMOVING, "bash;5.3-1;amd64;installed"),
+            ],
+            ..Said::default()
+        };
+        let own = |id: &str| guard::package_name(id, "amd64") == "bash:i386";
+        assert_eq!(
+            touched(said, own),
+            Touched {
+                added: vec![],
+                removed: vec!["bash;5.3-1;amd64;installed".into()],
             }
         );
     }

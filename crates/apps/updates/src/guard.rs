@@ -4,6 +4,7 @@
 
 use std::collections::BTreeSet;
 use std::path::Path;
+use std::sync::OnceLock;
 
 use reprisekit::controls::installsheet::Verb;
 use reprisekit::tr;
@@ -32,7 +33,8 @@ pub fn blocks(set: &[&str], essential: &BTreeSet<String>) -> Vec<(Why, String)> 
     let mut out: Vec<(Why, String)> = set
         .iter()
         .filter_map(|&n| {
-            let why = if OWN.contains(&n) {
+            let plain = n.split_once(':').map_or(n, |(name, _)| name);
+            let why = if OWN.contains(&plain) {
                 Why::Reprise
             } else if essential.contains(n) {
                 Why::System
@@ -328,7 +330,7 @@ const DPKG_FORMAT: &str = "${Package}\t${Architecture}\t${Essential}\t${Priority
 /// `Priority: required`, as apt names them: `name:arch`, and the plain name too for the `native`
 /// architecture and `all`, or for every one when `native` is unknown (empty), so the guard
 /// refuses rather than misses. A dpkg older than `Protected` leaves that field empty.
-fn dpkg_essential(out: &str, native: &str) -> BTreeSet<String> {
+pub(crate) fn dpkg_essential(out: &str, native: &str) -> BTreeSet<String> {
     let mut names = BTreeSet::new();
     for l in out.lines() {
         let mut f = l.split('\t');
@@ -349,27 +351,62 @@ fn dpkg_essential(out: &str, native: &str) -> BTreeSet<String> {
 }
 
 /// The packages among `set` this system marks essential: pacman's where its database is, else
-/// dpkg's, else none.
-pub fn essential(set: &[&str]) -> BTreeSet<String> {
+/// dpkg's given its `native` architecture (the one `set` was named with), else none.
+pub fn essential(set: &[&str], native: &str) -> BTreeSet<String> {
     if Path::new(PACMAN_LOCAL).is_dir() {
         let conf = std::fs::read_to_string(PACMAN_CONF).unwrap_or_default();
         return pacman_essential(&conf, pacman_installed());
     }
-    let run = |cmd: &str, args: &[&str]| {
-        std::process::Command::new(cmd)
-            .args(args)
-            .stderr(std::process::Stdio::null())
-            .output()
-            .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
-    };
-    let native = run("dpkg", &["--print-architecture"]).unwrap_or_default();
     match run(
         "dpkg-query",
         &[&["-W", "-f", DPKG_FORMAT][..], set].concat(),
     ) {
-        Ok(out) => dpkg_essential(&out, native.trim()),
+        Ok(out) => dpkg_essential(&out, native),
         Err(_) => BTreeSet::new(),
     }
+}
+
+fn run(cmd: &str, args: &[&str]) -> std::io::Result<String> {
+    std::process::Command::new(cmd)
+        .args(args)
+        .stderr(std::process::Stdio::null())
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+}
+
+/// dpkg's native architecture, kept once read: empty on a pacman system or when dpkg names none,
+/// and read again on the next call then.
+pub fn native_arch() -> &'static str {
+    static NATIVE: OnceLock<String> = OnceLock::new();
+    if let Some(native) = NATIVE.get() {
+        return native;
+    }
+    if Path::new(PACMAN_LOCAL).is_dir() {
+        return "";
+    }
+    let out = run("dpkg", &["--print-architecture"]).unwrap_or_default();
+    match out.trim() {
+        "" => "",
+        native => NATIVE.get_or_init(|| native.to_string()),
+    }
+}
+
+/// Package `name` of architecture `arch` as apt writes it on a system whose native architecture is
+/// `native`: `name:arch` for another architecture than `native` and `all`, else the plain name. An
+/// empty `native` keeps every name plain, which [`dpkg_essential`] matches.
+pub fn arch_name(name: &str, arch: &str, native: &str) -> String {
+    if native.is_empty() || arch.is_empty() || arch == native || arch == "all" {
+        name.to_string()
+    } else {
+        format!("{name}:{arch}")
+    }
+}
+
+/// [`arch_name`] of the package PackageKit id `id` names.
+pub fn package_name(id: &str, native: &str) -> String {
+    let mut f = id.split(';');
+    let name = f.next().unwrap_or(id);
+    arch_name(name, f.nth(1).unwrap_or(""), native)
 }
 
 #[cfg(test)]
@@ -506,6 +543,32 @@ mod tests {
                 (Why::System, "libc6".into()),
                 (Why::System, "libc6:amd64".into())
             ]
+        );
+    }
+
+    #[test]
+    fn a_package_id_names_a_foreign_architecture_as_apt_does() {
+        assert_eq!(
+            package_name("libc6;2.42-2;i386;installed", "amd64"),
+            "libc6:i386"
+        );
+        assert_eq!(
+            package_name("libc6;2.42-2;amd64;installed", "amd64"),
+            "libc6"
+        );
+        assert_eq!(
+            package_name("tzdata;2025b-1;all;installed", "amd64"),
+            "tzdata"
+        );
+        assert_eq!(package_name("glibc;2.42-1;x86_64;installed", ""), "glibc");
+        assert_eq!(package_name("odd", "amd64"), "odd");
+    }
+
+    #[test]
+    fn reprise_of_a_foreign_architecture_is_still_reprise_s_own() {
+        assert_eq!(
+            blocks(&["reprise:amd64", "foo:i386"], &BTreeSet::new()),
+            [(Why::Reprise, "reprise:amd64".into())]
         );
     }
 
