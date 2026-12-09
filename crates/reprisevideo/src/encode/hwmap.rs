@@ -140,13 +140,21 @@ pub(super) fn may_swap(gpu: Gpu, sw: ffi::AVPixelFormat) -> bool {
 /// pattern in place wins. Fails closed: the converter fails and the encoder is not offered
 /// rather than coding wrong colours.
 fn needs_swap(devices: &Devices, fourcc: u32, sw: ffi::AVPixelFormat) -> Result<bool, EncodeError> {
-    static ANSWERS: LazyLock<Answers<(PathBuf, u32)>> = LazyLock::new(|| Answers::new(CHECK_WAIT));
     if !may_swap(devices.gpu, sw) {
         return Ok(false);
     }
     ANSWERS.get((devices.node.clone(), fourcc), Instant::now, || {
         reads_right_with(devices, fourcc, sw)
     })
+}
+
+/// The red and blue checks' answers, per render node and DRM format.
+static ANSWERS: LazyLock<Answers<(PathBuf, u32)>> = LazyLock::new(|| Answers::new(CHECK_WAIT));
+
+/// When the soonest red and blue check on `node` that could not run is tried again, or one still
+/// running is past its wait; None when none is pending.
+pub(super) fn retry_due(node: &Path) -> Option<Instant> {
+    ANSWERS.due(|(n, _)| n == node)
 }
 
 /// How long a check that could not run waits before each retry; when the try after the last
@@ -255,6 +263,23 @@ impl<K: Eq + std::hash::Hash> Answers<K> {
             keys: Mutex::default(),
             wait,
         }
+    }
+
+    /// The soonest instant a key `of` picks may answer: the retry of a check that could not run,
+    /// or the deadline of one still running. None when every such key's answer is kept.
+    fn due(&self, of: impl Fn(&K) -> bool) -> Option<Instant> {
+        let keys = self.keys.lock().unwrap_or_else(PoisonError::into_inner);
+        (keys.iter())
+            .filter(|(k, _)| of(k))
+            .filter_map(|(_, key)| match &*key.lock() {
+                Answer { kept: Some(_), .. } => None,
+                Answer {
+                    checking: Some(started),
+                    ..
+                } => Some(*started + self.wait),
+                Answer { unchecked, .. } => unchecked.as_ref().map(|(_, due)| *due),
+            })
+            .min()
     }
 
     /// The kept answer for `key`, else `check`'s. A check that could not run is not kept until
@@ -1280,6 +1305,29 @@ mod tests {
     }
 
     #[test]
+    fn a_retry_is_due_only_for_a_check_that_could_not_run_and_has_tries_left() {
+        let start = Instant::now();
+        let clock = std::cell::Cell::new(start);
+        let answers = Answers::new(CHECK_WAIT);
+        let ask = |key, check: &dyn Fn() -> Result<bool, Failure>| {
+            let _ = answers.get(key, || clock.get(), check);
+        };
+        ask(1, &|| Ok(true));
+        ask(2, &|| Err(Failure::Wrong(EncodeError("wrong".into()))));
+        assert_eq!(answers.due(|_| true), None, "every answer is kept");
+        ask(3, &|| unchecked("busy"));
+        let first = start + RETRY_AFTER[0];
+        assert_eq!(answers.due(|_| true), Some(first));
+        assert_eq!(answers.due(|&k| k != 3), None, "another key's retry");
+        clock.set(first);
+        ask(3, &|| unchecked("busy"));
+        assert_eq!(answers.due(|_| true), Some(first + RETRY_AFTER[1]));
+        clock.set(first + RETRY_AFTER[1]);
+        ask(3, &|| unchecked("busy"));
+        assert_eq!(answers.due(|_| true), None, "the last try's error is kept");
+    }
+
+    #[test]
     fn a_hung_check_fails_the_other_callers_of_its_key_at_its_deadline() {
         let answers = &Answers::new(Duration::from_secs(1));
         let (started, on_start) = std::sync::mpsc::channel();
@@ -1304,9 +1352,14 @@ mod tests {
                 "a caller after the deadline: {took:?}"
             );
             assert_eq!(answers.get(2, Instant::now, || Ok(false)).ok(), Some(false));
+            let due = answers
+                .due(|&k| k == 1)
+                .expect("a running check is pending");
+            assert!(due <= asked, "due at the check's deadline");
             release.send(()).unwrap();
             assert_eq!(hung.join().unwrap().ok(), Some(true));
         });
+        assert_eq!(answers.due(|_| true), None, "an answer is kept");
         let kept = answers.get(1, Instant::now, || panic!("checked again"));
         assert_eq!(
             kept.ok(),

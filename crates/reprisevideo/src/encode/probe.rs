@@ -251,6 +251,13 @@ pub fn probe(
     (device, found)
 }
 
+/// When a probe on `device` may find more: a Vulkan colour check there could not run and is
+/// tried again at this instant, or is still running and its wait ends then. None: what the
+/// probe found does not rest on such a check.
+pub fn retry_due(device: &Path) -> Option<Instant> {
+    hwmap::retry_due(device)
+}
+
 /// `f` with FFmpeg's log silenced, as backends that are not there report errors. Calls may
 /// overlap across threads, a probe thread outliving the call that started it.
 pub(crate) fn quietly<T>(f: impl FnOnce() -> T) -> T {
