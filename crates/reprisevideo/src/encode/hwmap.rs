@@ -4,8 +4,11 @@
 use super::EncodeError;
 use super::colour::{self, FULL_RANGE};
 use super::dmabuf::DmabufRead;
+use super::probe;
 use super::split::CudaViews;
-use crate::stream::{ABGR8888, ARGB8888, Frame, FrameBuffer, Plane, XBGR8888, XRGB8888};
+use crate::stream::{
+    ABGR8888, ARGB8888, DRM_FORMAT_MOD_LINEAR, Frame, FrameBuffer, Plane, XBGR8888, XRGB8888,
+};
 use ffmpeg::ffi;
 use ffmpeg::format::Pixel;
 use ffmpeg::frame;
@@ -16,7 +19,8 @@ use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::ptr::{self, NonNull};
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 /// An owned reference to an FFmpeg buffer: a device or frames context.
 pub struct Ref(NonNull<ffi::AVBufferRef>);
@@ -131,48 +135,178 @@ pub(super) fn may_swap(gpu: Gpu, sw: ffi::AVPixelFormat) -> bool {
 }
 
 /// Whether frames of DRM `fourcc` (of `sw` pixels) on `devices` need [`SWAP_RED_BLUE`], decided
-/// once per render node and format: a red LINEAR dma-buf goes through the stream's own DRM map
-/// and conversion without the shader, then with it, and the first that reads red wins. Fails
-/// closed: when neither does or the check cannot run, the answer is that error, kept, so the
-/// converter fails and the encoder is not offered rather than coding wrong colours.
+/// per render node and format ([`Answers`]): a [`probe::test_frame`] goes through the stream's
+/// own DRM map and conversion without the shader, then with it, and the first that reads the
+/// pattern in place wins. Fails closed: the converter fails and the encoder is not offered
+/// rather than coding wrong colours.
 fn needs_swap(devices: &Devices, fourcc: u32, sw: ffi::AVPixelFormat) -> Result<bool, EncodeError> {
-    type Answers = HashMap<(PathBuf, u32), Result<bool, String>>;
-    static ANSWERS: LazyLock<Mutex<Answers>> = LazyLock::new(Mutex::default);
+    static ANSWERS: LazyLock<Answers<(PathBuf, u32)>> = LazyLock::new(Answers::default);
     if !may_swap(devices.gpu, sw) {
         return Ok(false);
     }
-    let mut answers = ANSWERS.lock().unwrap_or_else(|e| e.into_inner());
-    let answer = answers
-        .entry((devices.node.clone(), fourcc))
-        .or_insert_with(|| reads_red_with(devices, fourcc, sw).map_err(|e| e.0));
-    answer.clone().map_err(EncodeError)
+    ANSWERS.get((devices.node.clone(), fourcc), Instant::now, || {
+        reads_right_with(devices, fourcc, sw)
+    })
 }
 
-/// The first of no swap and a swap under which a red dma-buf of `fourcc` converts to red.
-fn reads_red_with(
+/// How long a check that could not run waits before each retry; when the try after the last
+/// wait cannot run either, its error is kept.
+const RETRY_AFTER: [Duration; 2] = [Duration::from_secs(1), Duration::from_secs(10)];
+
+/// Why a red and blue check gave no answer.
+#[derive(Debug)]
+enum Failure {
+    /// The pattern arrived in place but read wrong with and without the swap; kept.
+    Wrong(EncodeError),
+    /// The check could not run (an allocation, a busy device, an import refused, a picture that
+    /// did not arrive); a converter after [`RETRY_AFTER`] tries again.
+    Unchecked(EncodeError),
+}
+
+impl From<EncodeError> for Failure {
+    fn from(e: EncodeError) -> Failure {
+        Failure::Unchecked(e)
+    }
+}
+
+/// Check answers kept per key. Each key has its own lock, held across its check, so one key is
+/// checked once at a time while other keys' checks run beside it.
+struct Answers<K>(Mutex<HashMap<K, Arc<Mutex<Answer>>>>);
+
+#[derive(Default)]
+struct Answer {
+    kept: Option<Result<bool, EncodeError>>,
+    /// The last check that could not run, and when the next may.
+    unchecked: Option<(EncodeError, Instant)>,
+    retries: usize,
+}
+
+impl<K> Default for Answers<K> {
+    fn default() -> Self {
+        Answers(Mutex::default())
+    }
+}
+
+impl<K: Eq + std::hash::Hash> Answers<K> {
+    /// The kept answer for `key`, else `check`'s. A check that could not run is not kept until
+    /// its last try; before its retry is due, its error is answered without checking.
+    fn get(
+        &self,
+        key: K,
+        now: impl Fn() -> Instant,
+        check: impl FnOnce() -> Result<bool, Failure>,
+    ) -> Result<bool, EncodeError> {
+        let answer = {
+            let mut keys = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+            keys.entry(key).or_default().clone()
+        };
+        let mut answer = answer.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(kept) = &answer.kept {
+            return kept.clone();
+        }
+        if let Some((e, due)) = &answer.unchecked
+            && now() < *due
+        {
+            return Err(e.clone());
+        }
+        let got = match (check(), RETRY_AFTER.get(answer.retries)) {
+            (Ok(swap), _) => Ok(swap),
+            (Err(Failure::Wrong(e)), _) => Err(e),
+            (Err(Failure::Unchecked(e)), Some(wait)) => {
+                answer.retries += 1;
+                answer.unchecked = Some((e.clone(), now() + *wait));
+                return Err(e);
+            }
+            (Err(Failure::Unchecked(e)), None) => Err(e),
+        };
+        answer.kept = Some(got.clone());
+        got
+    }
+}
+
+/// The first of no swap and a swap under which the probe's test frame of `fourcc` reads right:
+/// in LINEAR, else in one of the driver's own modifiers when the LINEAR check cannot run.
+fn reads_right_with(
     devices: &Devices,
     fourcc: u32,
     sw: ffi::AVPixelFormat,
-) -> Result<bool, EncodeError> {
-    let red = super::probe::red_buffer(&devices.node, fourcc)?;
-    let side = red.size;
+) -> Result<bool, Failure> {
+    let linear = probe::test_frame(&devices.node, fourcc, &[DRM_FORMAT_MOD_LINEAR]);
+    let first = match linear
+        .map_err(Failure::from)
+        .and_then(|f| reads_right(devices, &f, sw))
+    {
+        Err(Failure::Unchecked(e)) => e,
+        done => return done,
+    };
+    log::debug!("a LINEAR test frame: {first}; trying the driver's modifiers");
+    let modifiers = probe::driver_modifiers(&devices.node);
+    let own = probe::test_frame(&devices.node, fourcc, &modifiers);
+    match own
+        .map_err(Failure::from)
+        .and_then(|f| reads_right(devices, &f, sw))
+    {
+        Err(Failure::Unchecked(e)) => Err(Failure::Unchecked(EncodeError(format!(
+            "LINEAR: {first}; the driver's modifiers: {e}"
+        )))),
+        done => done,
+    }
+}
+
+/// How a converted test frame reads.
+#[derive(Debug, PartialEq)]
+enum Read {
+    /// The pattern in place, with red where it has red.
+    Right,
+    /// The pattern in place, with red and blue traded or no colour.
+    Off,
+    /// Not the pattern: it did not arrive, or arrived in the wrong layout.
+    Missing,
+}
+
+/// How `nv12`, a converted [`probe::test_frame`], reads. Its luma tells the pattern from the
+/// pattern with red and blue traded; then red, at the right edge, must outweigh blue in chroma.
+fn read(nv12: &frame::Video) -> Result<Read, EncodeError> {
+    if probe::off_pattern(nv12, false)?.is_some() {
+        return Ok(match probe::off_pattern(nv12, true)? {
+            None => Read::Off,
+            Some(_) => Read::Missing,
+        });
+    }
+    let (x, y) = (nv12.width() as usize - 8, nv12.height() as usize / 2);
+    let at = y / 2 * nv12.stride(1) + x / 2 * 2;
+    let Some(&[cb, cr]) = nv12.data(1).get(at..at + 2) else {
+        return Err(EncodeError("a chroma plane short of the test frame".into()));
+    };
+    log::debug!("the pattern's right edge converts to Cb {cb}, Cr {cr}");
+    Ok(match i32::from(cr) - i32::from(cb) >= 32 {
+        true => Read::Right,
+        false => Read::Off,
+    })
+}
+
+/// The first of no swap and a swap under which `frame`, a [`probe::test_frame`], reads right.
+fn reads_right(devices: &Devices, frame: &Frame, sw: ffi::AVPixelFormat) -> Result<bool, Failure> {
+    let side = frame.size;
     for swap in [false, true] {
         let mapped = frames(&devices.device, devices.gpu.pixel(), sw, side, 0)?;
         let sizes = ((0, 0), side, side);
         let mut graph = graph(&devices.device, &mapped, devices.gpu, sizes, 1, swap)?;
-        let input = mapped_frame(&red, (0, 0), side, &mapped, devices.gpu)?;
+        let input = mapped_frame(frame, (0, 0), side, &mapped, devices.gpu)?;
         let nv12 = download(&filter(&mut graph, &input)?)?;
-        let (x, y) = (side.0 as usize / 2, side.1 as usize / 2);
-        let at = y / 2 * nv12.stride(1) + x / 2 * 2;
-        let (cb, cr) = (nv12.data(1)[at], nv12.data(1)[at + 1]);
-        if i32::from(cr) - i32::from(cb) >= 64 {
-            return Ok(swap);
+        match read(&nv12)? {
+            Read::Right => return Ok(swap),
+            Read::Off => log::debug!("the pattern reads off with the swap {swap}"),
+            Read::Missing => {
+                return Err(Failure::Unchecked(EncodeError(format!(
+                    "the test frame converts to another picture with the swap {swap}"
+                ))));
+            }
         }
-        log::debug!("red converts to Cb {cb}, Cr {cr} with the swap {swap}");
     }
-    Err(EncodeError(
-        "red reads as another colour with and without swapping red and blue".into(),
-    ))
+    Err(Failure::Wrong(EncodeError(
+        "red reads off with and without swapping red and blue".into(),
+    )))
 }
 
 /// An mpv user shader for libplacebo that swaps red and blue as it reads the picture, at the
@@ -732,7 +866,7 @@ pub(super) fn read_rgb(
             planes,
             ..
         } => {
-            if *modifier != crate::stream::DRM_FORMAT_MOD_LINEAR {
+            if *modifier != DRM_FORMAT_MOD_LINEAR {
                 return Err(EncodeError(format!(
                     "modifier {modifier:#x} cannot be read by the CPU"
                 )));
@@ -990,6 +1124,120 @@ mod tests {
         ] {
             assert_eq!(may_swap(gpu, sw), may, "{gpu:?} with {sw:?}");
         }
+    }
+
+    fn unchecked(why: &str) -> Result<bool, Failure> {
+        Err(Failure::Unchecked(EncodeError(why.into())))
+    }
+
+    #[test]
+    fn an_answer_and_a_picture_read_wrong_both_ways_are_kept() {
+        let answers = Answers::default();
+        assert!(answers.get(1, Instant::now, || Ok(true)).unwrap());
+        let again = answers.get(1, Instant::now, || panic!("checked again"));
+        assert!(again.unwrap());
+        let wrong = || Err(Failure::Wrong(EncodeError("wrong".into())));
+        assert_eq!(answers.get(2, Instant::now, wrong).unwrap_err().0, "wrong");
+        let again = answers.get(2, Instant::now, || panic!("checked again"));
+        assert_eq!(again.unwrap_err().0, "wrong");
+    }
+
+    #[test]
+    fn a_check_that_cannot_run_waits_before_each_retry_and_keeps_its_last_error() {
+        let start = Instant::now();
+        let clock = std::cell::Cell::new(start);
+        let at = |secs| clock.set(start + Duration::from_secs(secs));
+        let answers = Answers::default();
+        let ask = |check: &dyn Fn() -> Result<bool, Failure>| {
+            answers.get((), || clock.get(), check).unwrap_err().0
+        };
+        let waits = || -> Result<bool, Failure> { panic!("checked before the retry is due") };
+        assert_eq!(ask(&|| unchecked("first")), "first");
+        at(0);
+        assert_eq!(ask(&waits), "first");
+        at(1);
+        assert_eq!(ask(&|| unchecked("second")), "second");
+        at(10);
+        assert_eq!(ask(&waits), "second");
+        at(11);
+        assert_eq!(ask(&|| unchecked("third")), "third");
+        at(1000);
+        assert_eq!(ask(&waits), "third", "the last try's error is kept");
+
+        let answers = Answers::default();
+        clock.set(start);
+        let _ = answers.get((), || clock.get(), || unchecked("busy"));
+        at(1);
+        let later = answers.get((), || clock.get(), || Ok(false));
+        assert_eq!(later.ok(), Some(false), "a retry answers");
+    }
+
+    #[test]
+    fn a_key_is_answered_while_another_key_is_checked() {
+        let answers = &Answers::default();
+        let (started, on_start) = std::sync::mpsc::channel();
+        let (answered, on_answer) = std::sync::mpsc::channel();
+        std::thread::scope(|s| {
+            let first = s.spawn(move || {
+                answers.get(1, Instant::now, || {
+                    started.send(()).unwrap();
+                    match on_answer.recv_timeout(Duration::from_secs(5)) {
+                        Ok(()) => Ok(true),
+                        Err(_) => unchecked("key 2 was not answered"),
+                    }
+                })
+            });
+            on_start.recv().unwrap();
+            assert_eq!(answers.get(2, Instant::now, || Ok(false)).ok(), Some(false));
+            let _ = answered.send(());
+            let first = first.join().unwrap();
+            assert!(first.is_ok(), "key 2 is answered while key 1 is checked");
+        });
+    }
+
+    /// The test pattern converted to NV12, with red and blue traded when `traded`, and its
+    /// chroma neutral when not `coloured`.
+    fn converted_pattern(traded: bool, coloured: bool) -> frame::Video {
+        let side = probe::TEST_SIDE as usize;
+        let mut nv12 = frame::Video::new(Pixel::NV12, side as u32, side as u32);
+        let yuv = |x: usize, y: usize| {
+            let (r, g) = ((x as u8), (y as u8));
+            match traded {
+                false => colour::yuv(r, g, 128),
+                true => colour::yuv(128, g, r),
+            }
+        };
+        let stride = nv12.stride(0);
+        for y in 0..side {
+            for x in 0..side {
+                nv12.data_mut(0)[y * stride + x] = yuv(x, y)[0];
+            }
+        }
+        let stride = nv12.stride(1);
+        for y in 0..side / 2 {
+            for x in 0..side / 2 {
+                let [_, cb, cr] = yuv(x * 2, y * 2);
+                let at = y * stride + x * 2;
+                let chroma = if coloured { [cb, cr] } else { [128, 128] };
+                nv12.data_mut(1)[at..at + 2].copy_from_slice(&chroma);
+            }
+        }
+        nv12
+    }
+
+    #[test]
+    fn a_test_frame_reads_right_only_with_the_pattern_in_place_and_red_where_it_has_red() {
+        assert_eq!(read(&converted_pattern(false, true)).unwrap(), Read::Right);
+        assert_eq!(read(&converted_pattern(true, true)).unwrap(), Read::Off);
+        let grey = converted_pattern(false, false);
+        assert_eq!(read(&grey).unwrap(), Read::Off, "no colour");
+        let mut blank = converted_pattern(false, true);
+        blank.data_mut(0).fill(0);
+        assert_eq!(read(&blank).unwrap(), Read::Missing, "no picture");
+        let mut shifted = converted_pattern(false, true);
+        let stride = shifted.stride(0);
+        shifted.data_mut(0).rotate_left(stride / 2);
+        assert_eq!(read(&shifted).unwrap(), Read::Missing, "another layout");
     }
 
     /// `picture` copied into a new frame of `frames`, tagged as the conversion's input.

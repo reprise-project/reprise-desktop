@@ -352,8 +352,8 @@ fn test_picture(backend: Backend, device: &Path) -> Result<Frame, EncodeError> {
             let gbm = gbm_device(device)?;
             let mut painter = Painter::new(device);
             // NVIDIA renders into no LINEAR buffer.
-            test_buffer(&gbm, &mut painter, XRGB8888, Some(DRM_FORMAT_MOD_LINEAR))
-                .or_else(|_| test_buffer(&gbm, &mut painter, XRGB8888, None))
+            test_buffer(&gbm, &mut painter, XRGB8888, &[DRM_FORMAT_MOD_LINEAR])
+                .or_else(|_| test_buffer(&gbm, &mut painter, XRGB8888, &driver_modifiers(device)))
         }
         None => Ok(Frame::unleased(
             FrameBuffer::Shm {
@@ -493,7 +493,7 @@ pub fn cpu_modifiers(device: &Path) -> Vec<u64> {
 
 fn cpu_reads_painted(device: &Path) -> Result<(), EncodeError> {
     let gbm = gbm_device(device)?;
-    let bo = test_bo(&gbm, XRGB8888, Some(DRM_FORMAT_MOD_LINEAR))?;
+    let bo = test_bo(&gbm, XRGB8888, &[DRM_FORMAT_MOD_LINEAR])?;
     let frame = frame_of(&bo, XRGB8888)?;
     Painter::new(device).paint(&frame)?;
     let mut read = Ok(());
@@ -546,15 +546,15 @@ fn gbm_device(device: &Path) -> Result<gbm::Device<File>, EncodeError> {
     gbm::Device::new(file).map_err(err)
 }
 
-/// A dma-buf of `format` and `modifier` (else the driver's choice) holding [`pattern`], as a
-/// stream frame.
+/// A dma-buf of `format` in one of `modifiers` (none: the driver's choice) holding [`pattern`],
+/// as a stream frame.
 fn test_buffer(
     gbm: &gbm::Device<File>,
     painter: &mut Painter,
     format: u32,
-    modifier: Option<u64>,
+    modifiers: &[u64],
 ) -> Result<Frame, EncodeError> {
-    let mut bo = test_bo(gbm, format, modifier)?;
+    let mut bo = test_bo(gbm, format, modifiers)?;
     let mapped = bo.map_mut(0, 0, TEST_SIDE, TEST_SIDE, |map| {
         let stride = map.stride();
         map.buffer_mut()[..(stride * TEST_SIDE) as usize].copy_from_slice(&pattern(format, stride));
@@ -566,39 +566,49 @@ fn test_buffer(
     Ok(frame)
 }
 
-/// A LINEAR test-sized dma-buf of `format` on `node` that is red all over, filled by the CPU;
-/// `format` keeps its bytes blue, green, red, alpha.
-pub(super) fn red_buffer(node: &Path, format: u32) -> Result<Frame, EncodeError> {
-    let gbm = gbm_device(node)?;
-    let mut bo = test_bo(&gbm, format, Some(DRM_FORMAT_MOD_LINEAR))?;
-    bo.map_mut(0, 0, TEST_SIDE, TEST_SIDE, |map| {
-        let stride = map.stride() as usize;
-        for row in map.buffer_mut().chunks_mut(stride).take(TEST_SIDE as usize) {
-            let (pixels, _) = row[..TEST_SIDE as usize * 4].as_chunks_mut();
-            pixels.fill([0, 0, 255, 255]);
-        }
-    })
-    .map_err(|e| EncodeError(format!("a red test buffer: {e}")))?;
-    frame_of(&bo, format)
+/// A [`pattern`] dma-buf of `format` on `node` in one of `modifiers` (none: the driver's
+/// choice), as a stream frame.
+pub(super) fn test_frame(
+    node: &Path,
+    format: u32,
+    modifiers: &[u64],
+) -> Result<Frame, EncodeError> {
+    test_buffer(
+        &gbm_device(node)?,
+        &mut Painter::new(node),
+        format,
+        modifiers,
+    )
 }
 
-/// An empty test-sized buffer of `format` and `modifier` (else the driver's choice).
+/// The tiled modifiers `node`'s planes take, for a buffer in the driver's own layout. A buffer
+/// GBM allocates with no modifier list may report a modifier that is not its layout.
+pub(super) fn driver_modifiers(node: &Path) -> Vec<u64> {
+    let invalid: u64 = gbm::Modifier::Invalid.into();
+    let mut found = plane_modifiers(node);
+    found.retain(|&m| m != DRM_FORMAT_MOD_LINEAR && m != invalid);
+    found.sort_unstable();
+    found.dedup();
+    found
+}
+
+/// An empty test-sized buffer of `format` in one of `modifiers` (none: the driver's choice).
 fn test_bo(
     gbm: &gbm::Device<File>,
     format: u32,
-    modifier: Option<u64>,
+    modifiers: &[u64],
 ) -> Result<gbm::BufferObject<()>, EncodeError> {
     let gbm_format = gbm::Format::try_from(format).map_err(|e| EncodeError(e.to_string()))?;
     let flags = gbm::BufferObjectFlags::RENDERING;
-    match modifier {
-        Some(m) => gbm.create_buffer_object_with_modifiers2::<()>(
+    match modifiers {
+        [] => gbm.create_buffer_object::<()>(TEST_SIDE, TEST_SIDE, gbm_format, flags),
+        _ => gbm.create_buffer_object_with_modifiers2::<()>(
             TEST_SIDE,
             TEST_SIDE,
             gbm_format,
-            [gbm::Modifier::from(m)].into_iter(),
+            modifiers.iter().map(|&m| gbm::Modifier::from(m)),
             flags,
         ),
-        None => gbm.create_buffer_object::<()>(TEST_SIDE, TEST_SIDE, gbm_format, flags),
     }
     .map_err(|e| EncodeError(e.to_string()))
 }
@@ -757,21 +767,37 @@ fn converts(
     format: u32,
     modifier: u64,
 ) -> Result<(), EncodeError> {
-    let frame = test_buffer(gbm, painter, format, Some(modifier))?;
+    let frame = test_buffer(gbm, painter, format, &[modifier])?;
     let side = (TEST_SIDE, TEST_SIDE);
     let mut converter = Converter::new(Some(devices), format, side, side, TEST_RATE)?;
     let converted = hwmap::download(&converter.convert(&frame)?)?;
+    match off_pattern(&converted, false)? {
+        Some((x, y, got)) => Err(EncodeError(format!(
+            "modifier {modifier:#x}: luma {got} at ({x}, {y})"
+        ))),
+        None => Ok(()),
+    }
+}
+
+/// The first point of a 16-pixel grid where `picture`, a converted [`pattern`] (with red and
+/// blue traded when `traded`), is more than 4 levels off its luma: (x, y, the luma there).
+pub(super) fn off_pattern(
+    picture: &ffmpeg::frame::Video,
+    traded: bool,
+) -> Result<Option<(u32, u32, f64)>, EncodeError> {
     for y in (8..TEST_SIDE).step_by(16) {
         for x in (8..TEST_SIDE).step_by(16) {
-            let got = luma_at(&converted, x, y)?;
-            if (got - pattern_luma(x, y)).abs() > 4.0 {
-                return Err(EncodeError(format!(
-                    "modifier {modifier:#x}: luma {got} at ({x}, {y})"
-                )));
+            let got = luma_at(picture, x, y)?;
+            let want = match traded {
+                false => pattern_luma(x, y),
+                true => colour::luma(128.0, f64::from(y), f64::from(x)),
+            };
+            if (got - want).abs() > 4.0 {
+                return Ok(Some((x, y, got)));
             }
         }
     }
-    Ok(())
+    Ok(None)
 }
 
 struct Card(File);
@@ -1221,7 +1247,7 @@ mod tests {
         let node = Path::new(RENDER_NODE);
         let devices = Devices::open(gpu, node).expect("the GPU's device");
         let gbm = gbm_device(node).unwrap();
-        let frame = test_buffer(&gbm, &mut Painter::new(node), XRGB8888, None).unwrap();
+        let frame = test_buffer(&gbm, &mut Painter::new(node), XRGB8888, &[]).unwrap();
         let (origin, size) = ((37, 51), (128, 96));
         let mut converter =
             Converter::cropped(Some(&devices), XRGB8888, origin, size, TEST_RATE).unwrap();
