@@ -165,22 +165,10 @@ impl Node {
         }
     }
 
-    /// Reads the first `&` in the label as the row's access key, as the kit's menus do; `&&` is a
-    /// literal `&`. For translated rows, never for names a row shows.
+    /// Reads the label's access key as the kit's menus do (`split_mnemonic`). For translated rows,
+    /// never for names a row shows.
     pub fn marked(self) -> Node {
-        let mut label = String::with_capacity(self.label.len());
-        let mut mnemonic = None;
-        let mut chars = self.label.chars().peekable();
-        while let Some(c) = chars.next() {
-            if c != '&' {
-                label.push(c);
-            } else if chars.peek() == Some(&'&') {
-                chars.next();
-                label.push('&');
-            } else if mnemonic.is_none() && chars.peek().is_some() {
-                mnemonic = Some(label.chars().count());
-            }
-        }
+        let (label, mnemonic) = reprisekit::text::split_mnemonic(&self.label);
         Node {
             label,
             mnemonic,

@@ -6131,7 +6131,9 @@ dependencies = [
  "async-channel",
  "futures-util",
  "log",
+ "repriseapp-pins",
  "reprisebus",
+ "reprisekit",
  "zbus 6.6.0",
 ]
 

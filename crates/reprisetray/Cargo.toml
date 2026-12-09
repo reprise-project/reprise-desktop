@@ -13,6 +13,8 @@ workspace = true
 
 [dependencies]
 reprisebus = { path = "../reprisebus" }
+reprisekit = { path = "../reprisekit" }
+repriseapp-pins = { path = "../repriseapp-pins" }
 zbus.workspace = true
 async-channel.workspace = true
 futures-util.workspace = true
