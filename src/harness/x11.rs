@@ -52,25 +52,37 @@ impl Harness {
             std::fs::set_permissions(sockets, std::fs::Permissions::from_mode(0o1777))
                 .expect("the X11 socket folder's mode");
         }
-        if self.state.xwayland.display().is_none() {
-            crate::xwayland::start(&mut self.state);
-        }
-        let (display, cookie) = self.state.xwayland.display().expect("an X11 display");
-        // The server answers only once it is up, which takes this loop's turns.
-        let connecting = std::thread::spawn(move || crate::xwayland::connect(display, cookie).ok());
         let end = std::time::Instant::now() + super::CEILING;
-        while !connecting.is_finished() {
+        let conn = loop {
+            // Test processes share /tmp's display locks, so a display can be given up before its
+            // server runs, dropping the waiting connection; a fresh one is held then.
+            if self.state.xwayland.display().is_none() {
+                crate::xwayland::start(&mut self.state);
+            }
+            let (display, cookie) = self.state.xwayland.display().expect("an X11 display");
+            // The server answers only once it is up, which takes this loop's turns.
+            let connecting = std::thread::spawn(move || {
+                crate::xwayland::connect(display, cookie).map_err(|e| e.to_string())
+            });
+            while !connecting.is_finished() {
+                assert!(
+                    std::time::Instant::now() < end,
+                    "Xwayland answers within {:?}",
+                    super::CEILING
+                );
+                self.run_for(5);
+            }
+            let why = match connecting.join().expect("connect") {
+                Ok(conn) => break conn,
+                Err(why) => why,
+            };
             assert!(
                 std::time::Instant::now() < end,
-                "Xwayland answers within {:?}",
+                "an X connection within {:?}; the last attempt: {why}",
                 super::CEILING
             );
             self.run_for(5);
-        }
-        let conn = connecting
-            .join()
-            .expect("connect")
-            .expect("an X connection");
+        };
         let root = conn.setup().roots[0].root;
         let server = self.state.xwayland.server().expect("Xwayland's pidfd");
         Some(X11Client { conn, root, server })
