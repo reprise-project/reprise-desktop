@@ -94,6 +94,16 @@ impl State {
         owner_chain_has(w, owner, |x| self.parent_window(x))
     }
 
+    /// Whether `w` comes from the program behind `of`: `of` is up `w`'s parent chain, or both
+    /// share a Wayland client or a host process.
+    pub fn same_program_as(&self, w: WindowId, of: WindowId) -> bool {
+        let client = |x| self.win(x).and_then(Window::wl_client).map(|c| c.id());
+        let pid = |x| self.client_pid(x);
+        self.is_owner_of(of, w)
+            || client(w).is_some_and(|c| client(of) == Some(c))
+            || pid(w).is_some_and(|p| pid(of) == Some(p))
+    }
+
     pub fn stays_on_top(&self, w: WindowId) -> bool {
         let mut at = w;
         for _ in 0..=self.windows.len() {

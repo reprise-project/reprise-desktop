@@ -15,7 +15,7 @@
 //! (`open_keys`): they move the hot cell, Enter brings its window up, Delete closes it, Escape goes back to the button.
 //! Closing a window (its close box or Delete) keeps the panel up: it shows the button's other windows once the
 //! window goes, and goes with the last one, when no one button holds the rest (`when_full` split the group), or when a
-//! window maps while one it closed is still here, as a save prompt does.
+//! window of its program maps while one it closed is still here, as a save prompt does.
 //! Under Onyx (`interfaces::onyx_previews`) the panel is sized to its window's picture and leaves the title out; a
 //! one-window panel shows the title in a tip over it once it has stayed up `TITLE_TIP_MS`.
 //! A window with a media player (`previewmedia`) gets Previous, Play or Pause, and Next under its picture, greyed where
@@ -584,16 +584,18 @@ fn pick(state: &mut State, w: WindowId, close: bool) {
 }
 
 /// Window `w` mapped: while the shown panel waits on a window it asked to close, a managed
-/// window (a save prompt) takes the panel down. An override-redirect popup leaves it up.
+/// window of that window's program (a save prompt) takes the panel down. An override-redirect
+/// popup or another program's window leaves it up.
 pub fn window_mapped(state: &mut State, w: WindowId) {
     let v = &state.task_preview;
-    let waiting =
-        (v.shown.as_ref()).is_some_and(|p| p.windows.iter().any(|w| v.closing.contains(w)));
-    if waiting
-        && state
-            .win(w)
-            .is_some_and(|x| x.mapped && !x.override_redirect)
-    {
+    let Some(p) = v.shown.as_ref() else {
+        return;
+    };
+    let prompt = state
+        .win(w)
+        .is_some_and(|x| x.mapped && !x.override_redirect)
+        && (p.windows.iter()).any(|&c| v.closing.contains(&c) && state.same_program_as(w, c));
+    if prompt {
         hide(state);
     }
 }
@@ -2750,6 +2752,39 @@ mod tests {
             !h.state.task_preview.is_shown(),
             "a managed window takes it down"
         );
+    }
+
+    #[test]
+    fn another_programs_window_mapping_while_a_close_waits_leaves_the_panel_up() {
+        let (mut h, mut c, [_, b, _], i) = group_with_keys(true);
+        tap(&mut h, KEY_ENTER);
+        tap(&mut h, KEY_DELETE);
+        h.roundtrip(&mut c);
+        let mut other = h.connect_as(4_000_001);
+        h.map_titled(&mut other, "test.chat", "Chat", (300, 200));
+        assert!(
+            on(&h.state, i),
+            "another program's window leaves the panel up"
+        );
+        h.map_titled(&mut c, "test.app", "Save changes?", (200, 100));
+        assert!(
+            !h.state.task_preview.is_shown(),
+            "a window of the closing program takes it down"
+        );
+        assert!(h.state.win(b.id).is_some());
+    }
+
+    #[test]
+    fn a_window_of_the_closing_programs_process_on_another_connection_takes_the_panel_down() {
+        let (mut h, mut c, _, i) = group_with_keys(true);
+        tap(&mut h, KEY_ENTER);
+        tap(&mut h, KEY_DELETE);
+        h.roundtrip(&mut c);
+        assert!(on(&h.state, i));
+        let pid = i32::try_from(std::process::id()).unwrap();
+        let mut helper = h.connect_as(pid);
+        h.map_titled(&mut helper, "test.app", "Save changes?", (200, 100));
+        assert!(!h.state.task_preview.is_shown());
     }
 
     #[test]
