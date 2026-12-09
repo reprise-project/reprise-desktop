@@ -792,19 +792,65 @@ pub(super) fn off_pattern(
     picture: &ffmpeg::frame::Video,
     traded: bool,
 ) -> Result<Option<(u32, u32, f64)>, EncodeError> {
-    for y in (8..TEST_SIDE).step_by(16) {
-        for x in (8..TEST_SIDE).step_by(16) {
-            let got = luma_at(picture, x, y)?;
-            let want = match traded {
-                false => pattern_luma(x, y),
-                true => colour::luma(128.0, f64::from(y), f64::from(x)),
-            };
-            if (got - want).abs() > 4.0 {
-                return Ok(Some((x, y, got)));
-            }
+    for (x, y) in grid() {
+        let got = luma_at(picture, x, y)?;
+        if (got - pattern_luma_of(x, y, traded)).abs() > 4.0 {
+            return Ok(Some((x, y, got)));
         }
     }
     Ok(None)
+}
+
+/// Whether `picture`, a converted [`pattern`] off its luma, has the luma of the pattern (or of
+/// the pattern with red and blue traded) at another gain and offset: fitted over
+/// [`off_pattern`]'s grid, with a gain of 0.75 to 1.33, it is at most 3 levels RMS off. A
+/// picture read in another layout, blank or partly written is further off.
+pub(super) fn at_other_levels(picture: &ffmpeg::frame::Video) -> Result<bool, EncodeError> {
+    let got = grid()
+        .map(|(x, y)| luma_at(picture, x, y))
+        .collect::<Result<Vec<_>, _>>()?;
+    let fits = |traded| {
+        let want: Vec<f64> = grid().map(|(x, y)| pattern_luma_of(x, y, traded)).collect();
+        affine_fit(&want, &got)
+            .is_some_and(|(gain, rms)| (0.75..=1.33).contains(&gain) && rms <= 3.0)
+    };
+    Ok(fits(false) || fits(true))
+}
+
+/// The points [`off_pattern`] and [`at_other_levels`] read.
+fn grid() -> impl Iterator<Item = (u32, u32)> {
+    (8..TEST_SIDE)
+        .step_by(16)
+        .flat_map(|y| (8..TEST_SIDE).step_by(16).map(move |x| (x, y)))
+}
+
+/// The luma of [`pattern`] at (`x`, `y`), with red and blue traded when `traded`.
+pub(super) fn pattern_luma_of(x: u32, y: u32, traded: bool) -> f64 {
+    match traded {
+        false => pattern_luma(x, y),
+        true => colour::luma(128.0, f64::from(y), f64::from(x)),
+    }
+}
+
+/// The least-squares fit of `got` as `gain * want + offset`: its gain and RMS residual. None
+/// when `want` is flat.
+fn affine_fit(want: &[f64], got: &[f64]) -> Option<(f64, f64)> {
+    let n = want.len() as f64;
+    let (mean_w, mean_g) = (want.iter().sum::<f64>() / n, got.iter().sum::<f64>() / n);
+    let (mut ww, mut wg) = (0.0, 0.0);
+    for (w, g) in want.iter().zip(got) {
+        ww += (w - mean_w) * (w - mean_w);
+        wg += (w - mean_w) * (g - mean_g);
+    }
+    if ww <= 0.0 {
+        return None;
+    }
+    let gain = wg / ww;
+    let offset = mean_g - gain * mean_w;
+    let squares: f64 = (want.iter().zip(got))
+        .map(|(w, g)| (g - gain * w - offset).powi(2))
+        .sum();
+    Some((gain, (squares / n).sqrt()))
 }
 
 struct Card(File);

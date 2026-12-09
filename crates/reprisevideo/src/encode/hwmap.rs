@@ -168,7 +168,8 @@ const CHECK_WAIT: Duration = Duration::from_secs(5);
 /// Why a red and blue check gave no answer.
 #[derive(Debug)]
 enum Failure {
-    /// The pattern arrived in place but read wrong with and without the swap; kept.
+    /// The pattern arrived in place but read wrong with and without the swap, or arrived in
+    /// LINEAR at other levels; kept.
     Wrong(EncodeError),
     /// The check could not run (an allocation, a busy device, an import refused, a picture that
     /// did not arrive, a panic); a converter after [`RETRY_AFTER`] tries again.
@@ -343,17 +344,23 @@ fn reads_right_with(
     let linear = probe::test_frame(&devices.node, fourcc, &[DRM_FORMAT_MOD_LINEAR]);
     let first = match linear
         .map_err(Failure::from)
-        .and_then(|f| reads_right(devices, &f, sw))
+        .and_then(|f| reads_right(devices, &f, sw, true))
     {
         Err(Failure::Unchecked(e)) => e,
         done => return done,
     };
     log::debug!("a LINEAR test frame: {first}; trying the driver's modifiers");
     let modifiers = probe::driver_modifiers(&devices.node);
-    let own = probe::test_frame(&devices.node, fourcc, &modifiers);
+    let own = match modifiers.is_empty() {
+        true => Err(EncodeError(format!(
+            "{}'s planes list no tiled modifier",
+            devices.node.display()
+        ))),
+        false => probe::test_frame(&devices.node, fourcc, &modifiers),
+    };
     match own
         .map_err(Failure::from)
-        .and_then(|f| reads_right(devices, &f, sw))
+        .and_then(|f| reads_right(devices, &f, sw, false))
     {
         Err(Failure::Unchecked(e)) => Err(Failure::Unchecked(EncodeError(format!(
             "LINEAR: {first}; the driver's modifiers: {e}"
@@ -369,6 +376,8 @@ enum Read {
     Right,
     /// The pattern in place, with red and blue traded or no colour.
     Off,
+    /// The pattern's luma at another gain and offset: (x, y, the luma there) where it is off.
+    Levels(u32, u32, f64),
     /// Not the pattern: it did not arrive, or arrived in the wrong layout.
     Missing,
 }
@@ -376,9 +385,10 @@ enum Read {
 /// How `nv12`, a converted [`probe::test_frame`], reads. Its luma tells the pattern from the
 /// pattern with red and blue traded; then red, at the right edge, must outweigh blue in chroma.
 fn read(nv12: &frame::Video) -> Result<Read, EncodeError> {
-    if probe::off_pattern(nv12, false)?.is_some() {
+    if let Some((x, y, got)) = probe::off_pattern(nv12, false)? {
         return Ok(match probe::off_pattern(nv12, true)? {
             None => Read::Off,
+            Some(_) if probe::at_other_levels(nv12)? => Read::Levels(x, y, got),
             Some(_) => Read::Missing,
         });
     }
@@ -395,7 +405,14 @@ fn read(nv12: &frame::Video) -> Result<Read, EncodeError> {
 }
 
 /// The first of no swap and a swap under which `frame`, a [`probe::test_frame`], reads right.
-fn reads_right(devices: &Devices, frame: &Frame, sw: ffi::AVPixelFormat) -> Result<bool, Failure> {
+/// A `linear` frame whose luma is the pattern's at another gain and offset fails for good: the
+/// picture is in place, so the conversion's levels are wrong.
+fn reads_right(
+    devices: &Devices,
+    frame: &Frame,
+    sw: ffi::AVPixelFormat,
+    linear: bool,
+) -> Result<bool, Failure> {
     let side = frame.size;
     for swap in [false, true] {
         let mapped = frames(&devices.device, devices.gpu.pixel(), sw, side, 0)?;
@@ -406,7 +423,14 @@ fn reads_right(devices: &Devices, frame: &Frame, sw: ffi::AVPixelFormat) -> Resu
         match read(&nv12)? {
             Read::Right => return Ok(swap),
             Read::Off => log::debug!("the pattern reads off with the swap {swap}"),
-            Read::Missing => {
+            Read::Levels(x, y, got) if linear => {
+                return Err(Failure::Wrong(EncodeError(format!(
+                    "the LINEAR test frame converts with its levels off the pattern's: luma \
+                     {got:.0} at ({x}, {y}), not {:.0}",
+                    probe::pattern_luma_of(x, y, false)
+                ))));
+            }
+            Read::Levels(..) | Read::Missing => {
                 return Err(Failure::Unchecked(EncodeError(format!(
                     "the test frame converts to another picture with the swap {swap}"
                 ))));
@@ -1448,6 +1472,33 @@ mod tests {
         let stride = shifted.stride(0);
         shifted.data_mut(0).rotate_left(stride / 2);
         assert_eq!(read(&shifted).unwrap(), Read::Missing, "another layout");
+        let mut stretched = converted_pattern(false, true);
+        for y in stretched.data_mut(0) {
+            *y = ((f64::from(*y) - 16.0) * 255.0 / 219.0).clamp(0.0, 255.0) as u8;
+        }
+        let read_stretched = read(&stretched).unwrap();
+        let mut tiled = converted_pattern(false, true);
+        let (side, stride) = (probe::TEST_SIDE as usize, tiled.stride(0));
+        let linear: Vec<u8> = (0..side)
+            .flat_map(|y| tiled.data(0)[y * stride..y * stride + side].to_vec())
+            .collect();
+        // The LINEAR rows read as Y-tiled: 128-byte by 32-row tiles of 16-byte columns.
+        for y in 0..side {
+            for x in 0..side {
+                let tile = (y / 32) * (side / 128) + x / 128;
+                let at = tile * 4096 + (x % 128) / 16 * 512 + (y % 32) * 16 + x % 16;
+                tiled.data_mut(0)[y * stride + x] = linear[at];
+            }
+        }
+        assert_eq!(
+            read(&tiled).unwrap(),
+            Read::Missing,
+            "a LINEAR picture read as Y-tiled"
+        );
+        assert!(
+            matches!(read_stretched, Read::Levels(..)),
+            "luma at other levels: {read_stretched:?}"
+        );
     }
 
     /// `picture` copied into a new frame of `frames`, tagged as the conversion's input.
