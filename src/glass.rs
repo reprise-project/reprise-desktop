@@ -260,6 +260,8 @@ struct Stacked {
     reads: Reads,
     /// Its pane's place in the layout: unlike its feed, a drag's quality leaves it alone.
     place: Rectangle<i32, Logical>,
+    /// What a private backdrop of it holds ([`held_feed`]).
+    held: Option<Rectangle<i32, Physical>>,
 }
 
 struct OutputBackdrop {
@@ -428,17 +430,13 @@ impl GlassCtx {
         let mut screen = std::hash::DefaultHasher::new();
         output.name().hash(&mut screen);
         let scale = output.current_scale().fractional_scale();
-        let lead = match quality {
-            Quality::Coarse => (f64::from(LATE_LEAD) * scale).ceil() as i32,
-            Quality::Full => 0,
-        };
         self.pass.set(Pass {
             settings,
             output: size,
             screen: screen.finish(),
             quality,
             hold,
-            lead,
+            lead: lead(quality, scale),
         });
     }
 
@@ -657,11 +655,13 @@ impl GlassCtx {
                 let place = Rectangle::new(at, pane.extent());
                 let at = (at - area.loc).to_f64().to_physical(scale);
                 let reads = Reads::of(&pane, at, seen, scale, &pass);
+                let held = held_feed(&pane, at, seen, scale, &pass, &reads);
                 Some(Stacked {
                     glass,
                     anchor,
                     reads,
                     place,
+                    held,
                 })
             })
             .collect();
@@ -713,11 +713,11 @@ impl GlassCtx {
         let now = self.now();
         let d = reprisefx::blur::backdrop_downscale(scale);
         let s = &pass.settings;
-        let f = reprisefx::blur::texel(s.blur, s.material, pass.quality, scale);
+        let f = held_texel(s, scale);
         let whole = Rectangle::from_size(seen);
         for n in own {
             let (glass, anchor, reads) = (n.glass.clone(), n.anchor, &n.reads);
-            let held = reads.feed.map_or(whole, |r| {
+            let held = n.held.map_or(whole, |r| {
                 let r = shrunk(r, f);
                 let r = Rectangle::new(r.loc.upscale(f), r.size.upscale(f));
                 r.intersection(whole).unwrap_or(r)
@@ -1430,8 +1430,8 @@ fn keep_within(
 struct Reads {
     needed: Vec<Rectangle<i32, Physical>>,
     reach: Vec<Rectangle<i32, Physical>>,
-    /// The bounds of `reach` grown by the blur's reach again: what a private backdrop draws. None
-    /// for glass off the output.
+    /// The bounds of `reach` grown by the blur's reach again: what a backdrop must hold for the
+    /// glass. None for glass off the output.
     feed: Option<Rectangle<i32, Physical>>,
 }
 
@@ -1489,6 +1489,52 @@ impl Reads {
                 .intersection(output)
             });
         out
+    }
+}
+
+/// How far past what glass reads a pass of `quality` keeps its backdrop and picture
+/// ([`Pass::lead`]), physical pixels.
+fn lead(quality: Quality, scale: f64) -> i32 {
+    match quality {
+        Quality::Coarse => (f64::from(LATE_LEAD) * scale).ceil() as i32,
+        Quality::Full => 0,
+    }
+}
+
+/// What a private backdrop of `pane`'s glass holds, given what it reads in `pass` (`reads`): its
+/// feed at both qualities with `fast_drag`, so a drag's start and end keep the backdrop's size and
+/// textures.
+fn held_feed(
+    pane: &Pane,
+    at: Point<f64, Physical>,
+    seen: Size<i32, Physical>,
+    scale: f64,
+    pass: &Pass,
+    reads: &Reads,
+) -> Option<Rectangle<i32, Physical>> {
+    if !pass.settings.fast_drag {
+        return reads.feed;
+    }
+    let quality = match pass.quality {
+        Quality::Full => Quality::Coarse,
+        Quality::Coarse => Quality::Full,
+    };
+    let other = Pass {
+        quality,
+        lead: lead(quality, scale),
+        ..*pass
+    };
+    let feeds = [reads.feed, Reads::of(pane, at, seen, scale, &other).feed];
+    feeds.into_iter().flatten().reduce(|a, b| a.merge(b))
+}
+
+/// The coarsest texel, output pixels, of glass drawn with `s` at `scale` at either quality: a
+/// private backdrop's origin on it lies on the blur's texel grid at both.
+fn held_texel(s: &Settings, scale: f64) -> i32 {
+    let at = |q| reprisefx::blur::texel(s.blur, s.material, q, scale);
+    match s.fast_drag {
+        true => at(Quality::Full).max(at(Quality::Coarse)),
+        false => at(Quality::Full),
     }
 }
 

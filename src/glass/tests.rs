@@ -903,22 +903,28 @@ fn glass_beneath_other_glass_blurs_a_backdrop_without_the_windows_above_it() {
     red_at(&mut renderer, &ctx, &scene, Material::Frosted, &[]);
     assert!(own(&ctx), "under the upper glass");
     let (area, seen) = (Rectangle::from_size((320, 200).into()), (320, 200).into());
-    let feed = ctx
-        .drawn_beneath(&scene, area, seen, 1.0)
-        .iter()
+    let own_now = ctx.drawn_beneath(&scene, area, seen, 1.0);
+    let n = (own_now.iter())
         .find(|n| Rc::as_ptr(&n.glass) == lower)
-        .and_then(|n| n.reads.feed)
-        .expect("the lower glass reads a feed");
+        .expect("the lower glass draws from its own backdrop");
+    let (feed, held) = (n.reads.feed.unwrap(), n.held.unwrap());
+    assert!(
+        held.contains_rect(feed) && held != feed,
+        "it holds the full blur's feed and the coarse one's"
+    );
     let size = |ctx: &GlassCtx| {
         use smithay::backend::renderer::Texture;
         let b = ctx.beneath.borrow();
         b[&("test".into(), lower)].backdrop.texture.size()
     };
-    let texels = shrunk(feed, 2).size;
+    let f = held_texel(&Settings::default(), 1.0);
+    let r = shrunk(held, f);
+    let snapped = Rectangle::new(r.loc.upscale(f), r.size.upscale(f));
+    let texels = shrunk(snapped.intersection(Rectangle::from_size(seen)).unwrap(), 2).size;
     assert_eq!(
         size(&ctx),
         (texels.w, texels.h).into(),
-        "the private backdrop of still glass holds what feeds it"
+        "the private backdrop of still glass holds what feeds it at either quality"
     );
     scene.set_position(upper, 200, 120);
     red_at(&mut renderer, &ctx, &scene, Material::Frosted, &[]);
@@ -2051,6 +2057,58 @@ fn the_frame_after_a_drag_draws_fresh_glass() {
     );
     assert_ne!(last.red, fresh.red, "the drag's last frame trailed");
     assert_eq!(ended.red, fresh.red, "as a first frame of the same scene");
+}
+
+/// The texture and size of each private backdrop on the test output.
+fn private_textures(ctx: &GlassCtx) -> Vec<(u32, Size<i32, Physical>)> {
+    let beneath = ctx.beneath.borrow();
+    let mut out: Vec<_> = (beneath.values())
+        .map(|b| (b.backdrop.texture.tex_id(), b.backdrop.key.0))
+        .collect();
+    out.sort_by_key(|t| t.0);
+    out
+}
+
+#[test]
+fn a_drag_starting_and_ending_keeps_the_private_backdrops_of_still_glass() {
+    let Ok(mut renderer) = reprisefx::headless::renderer() else {
+        reprisekit::pins::skipped("no renderer");
+        return;
+    };
+    let ctx = GlassCtx::new();
+    ctx.set_renderer(&mut renderer);
+    let (mut scene, _spot, _window, _lower) = spot_under_glass(&ctx);
+    let windows = scene.tree_create(scene.root());
+    let _upper = glass_window(&mut scene, &ctx, windows, (100, 60), (120, 80), None);
+    let output = test_output_of(320, 200);
+    for scale in [1.0, 2.0] {
+        output.change_current_state(
+            None,
+            None,
+            Some(smithay::output::Scale::Fractional(scale)),
+            None,
+        );
+        screen_frame(&mut renderer, &ctx, &scene, &output, Quality::Full, &[]);
+        let still = private_textures(&ctx);
+        assert_eq!(
+            still.len(),
+            2,
+            "scale {scale}: each glass draws from its own backdrop"
+        );
+        screen_frame(&mut renderer, &ctx, &scene, &output, Quality::Coarse, &[]);
+        screen_frame(&mut renderer, &ctx, &scene, &output, Quality::Coarse, &[]);
+        assert_eq!(
+            private_textures(&ctx),
+            still,
+            "scale {scale}: the drag's start makes none"
+        );
+        screen_frame(&mut renderer, &ctx, &scene, &output, Quality::Full, &[]);
+        assert_eq!(
+            private_textures(&ctx),
+            still,
+            "scale {scale}: nor does its end"
+        );
+    }
 }
 
 #[test]
