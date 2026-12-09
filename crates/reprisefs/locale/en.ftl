@@ -209,6 +209,10 @@ undo-restore-why-failed = it could not be moved
 # Why an Undo of a Restore's merge waits, after "Cannot undo: "; it can be tried again.
 undo-restore-drive-away = the drive the restored folder is on is not connected
 undo-not-a-folder = '{ $name }' is no longer a folder
+# Why an Undo failed, each ending a sentence after "Cannot undo: ".
+undo-folder-not-empty = the folder is not empty
+undo-item-gone = '{ $name }' was moved or deleted since
+undo-item-replaced = a different item has the name '{ $name }' now
 
 ## What a copy left out, or a move left where it was
 left-out-move-title = Some Items Stay Where They Were
@@ -396,6 +400,10 @@ restore-no-original = it has no original location
 move-other-drive = it is on another drive
 # The same; $path is the full path of the item already holding the name.
 name-taken = { $path } already exists
+# The same, when every name from "NAME (2)" up is taken.
+numbered-names-taken = every numbered name is taken
+# Why a new item could not be made from a template, ending a sentence.
+template-not-a-file = the template is not a file
 # Why an item cannot go to the Recycle Bin, each ending a sentence.
 trash-no-bin = it is on a drive without a Recycle Bin
 trash-removes-immediately = its drive removes files immediately when deleted

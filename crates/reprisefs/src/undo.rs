@@ -463,7 +463,7 @@ impl Undoable {
                     if std::fs::read_dir(path)?.next().is_some() {
                         return Err(io::Error::new(
                             io::ErrorKind::DirectoryNotEmpty,
-                            "the folder is not empty",
+                            tr!("undo-folder-not-empty"),
                         ));
                     }
                     out.lost = true;
@@ -931,10 +931,7 @@ fn same_item(path: &Path, id: Option<FileId>) -> io::Result<std::fs::Metadata> {
     let meta = std::fs::symlink_metadata(path).map_err(|e| match e.kind() {
         io::ErrorKind::NotFound => io::Error::new(
             io::ErrorKind::NotFound,
-            format!(
-                "'{}' was moved or deleted since",
-                crate::bincap::label(path)
-            ),
+            tr!("undo-item-gone", name = crate::bincap::label(path)),
         ),
         _ => e,
     })?;
@@ -947,10 +944,7 @@ fn same_item(path: &Path, id: Option<FileId>) -> io::Result<std::fs::Metadata> {
 fn replaced(path: &Path) -> io::Error {
     io::Error::new(
         io::ErrorKind::NotFound,
-        format!(
-            "a different item has the name '{}' now",
-            crate::bincap::label(path)
-        ),
+        tr!("undo-item-replaced", name = crate::bincap::label(path)),
     )
 }
 
