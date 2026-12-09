@@ -243,7 +243,13 @@ fn read_mount_table() -> Vec<u8> {
 
 /// The file system mounted on top at `point` now.
 fn fs_on_top(point: &Path) -> Option<String> {
-    let table = places::mount_table(&read_mount_table());
+    fs_on_top_in(&read_mount_table(), point)
+}
+
+/// The file system mounted on top at `point` in the mount table `table`: its last line there, as
+/// an automount's drive is mounted over its autofs line.
+fn fs_on_top_in(table: &[u8], point: &Path) -> Option<String> {
+    let table = places::mount_table(table);
     table
         .into_iter()
         .rev()
@@ -3564,6 +3570,25 @@ mod tests {
         assert!(matches!(u.undo_in(Some(&bins), false), Some(Ok(()))));
         assert_eq!(read(&dir.join("r.txt")), "new r");
         assert_eq!(names(&put.files), ["a.txt", "r.txt"]);
+    }
+
+    /// A bind mount's top shares its parent's device, and an idle automount's top has autofs's.
+    #[test]
+    fn a_drive_is_away_by_the_mount_table_at_its_top() {
+        let t = tempfile::tempdir().unwrap();
+        let top = t.path().join("drive");
+        fs::create_dir(&top).unwrap();
+        let root = top.join(".Trash-1000");
+        let line = |fs: &str| format!("/dev/sdb1 {} {fs} rw 0 0\n", top.display());
+        let away = |table: &str| super::unmerge::drive_away(&root, || table.as_bytes().to_vec());
+
+        assert!(away(""), "no line at its top");
+        assert!(away(&line("autofs")), "an idle automount");
+        assert!(!away(&line("ext4")), "a bind mount, its trash deleted");
+        let up = format!("{}{}", line("autofs"), line("vfat"));
+        assert!(!away(&up), "an automount that brought its drive up");
+        fs::create_dir(&root).unwrap();
+        assert!(!away(""), "a trash still reached");
     }
 
     /// The bin folder kept a skipped file, and was made read-only after the Restore.
