@@ -19,21 +19,23 @@ pub struct MenuNode {
 
 pub const DEFAULT_PROP: &str = "x-reprise-default";
 
-/// Remove DBusMenu mnemonic markers: a single `_` is dropped, `__` becomes `_`.
-pub fn strip_mnemonic(label: &str) -> String {
+/// A DBusMenu label as its text and access key (a char index): the first single `_` marks the
+/// next character, later ones are dropped, and `__` is a literal `_`.
+pub fn split_mnemonic(label: &str) -> (String, Option<usize>) {
     let mut out = String::with_capacity(label.len());
+    let mut mnemonic = None;
     let mut chars = label.chars().peekable();
     while let Some(c) = chars.next() {
-        if c == '_' {
-            if chars.peek() == Some(&'_') {
-                chars.next();
-                out.push('_');
-            }
-        } else {
+        if c != '_' {
             out.push(c);
+        } else if chars.peek() == Some(&'_') {
+            chars.next();
+            out.push('_');
+        } else if mnemonic.is_none() && chars.peek().is_some() {
+            mnemonic = Some(out.chars().count());
         }
     }
-    out
+    (out, mnemonic)
 }
 
 /// Map DBusMenu nodes to menu items, skipping invisible ones. The second
@@ -47,7 +49,9 @@ pub fn menu_items(nodes: &[MenuNode]) -> (Vec<MenuItem>, Vec<Option<i32>>) {
             items.push(MenuItem::Separator);
             ids.push(None);
         } else {
-            let mut row = MenuItem::entry(strip_mnemonic(&n.label))
+            let (label, mnemonic) = split_mnemonic(&n.label);
+            let mut row = MenuItem::entry(label)
+                .mnemonic(mnemonic)
                 .enabled(n.enabled)
                 .radio(n.radio)
                 .submenu(n.has_children)

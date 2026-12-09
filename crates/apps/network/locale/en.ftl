@@ -230,15 +230,15 @@ status-details = &Details...
 status-repair = &Repair
 
 ## Tray menu and tooltip
-tray-disable = Disable
-tray-enable = Enable
-tray-status = Status
-tray-repair = Repair
-tray-stop-hotspot = Stop Hotspot
-tray-create-hotspot = Create Hotspot...
-tray-view-wireless = View Available Wireless Networks
-tray-open-folder = Open Network Connections
-tray-exit = Exit
+tray-disable = Disa&ble
+tray-enable = Ena&ble
+tray-status = &Status
+tray-repair = Re&pair
+tray-stop-hotspot = Stop &Hotspot
+tray-create-hotspot = Create &Hotspot...
+tray-view-wireless = &View Available Wireless Networks
+tray-open-folder = &Open Network Connections
+tray-exit = E&xit
 tray-signal-excellent = Excellent
 tray-signal-very-good = Very Good
 tray-signal-good = Good

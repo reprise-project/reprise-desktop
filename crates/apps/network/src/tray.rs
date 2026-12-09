@@ -75,11 +75,11 @@ impl Default for MenuShape {
 /// together, so two separators never meet.
 pub fn menu(shape: &MenuShape) -> Rows<TrayMsg> {
     let mut rows = Rows::default();
-    let row = |label: String| move |id| Node::row(id, label);
+    let row = |label: String| move |id| Node::row(id, label).marked();
     if shape.has_device {
         rows.add(TrayMsg::Toggle, row(shape.enabled_label.clone()))
             .add(TrayMsg::Status, |id| {
-                Node::row(id, tr!("tray-status")).as_default()
+                Node::row(id, tr!("tray-status")).marked().as_default()
             })
             .add(TrayMsg::Repair, row(tr!("tray-repair")))
             .separator();
@@ -541,7 +541,7 @@ mod tests {
         assert_eq!(
             menu_shape(&snap(vec![])),
             MenuShape {
-                enabled_label: "Disable".into(),
+                enabled_label: "Disa&ble".into(),
                 has_wifi: false,
                 has_device: false,
                 ..MenuShape::default()
@@ -552,7 +552,7 @@ mod tests {
         assert_eq!(
             menu_shape(&wire),
             MenuShape {
-                enabled_label: "Disable".into(),
+                enabled_label: "Disa&ble".into(),
                 has_wifi: false,
                 has_device: true,
                 ..MenuShape::default()
@@ -562,7 +562,7 @@ mod tests {
         // An unmanaged primary reads Enable.
         let mut off = wired(nm::State::Unmanaged, true, 0);
         off.managed = false;
-        assert_eq!(menu_shape(&snap(vec![off])).enabled_label, "Enable");
+        assert_eq!(menu_shape(&snap(vec![off])).enabled_label, "Ena&ble");
         // A radio anywhere puts the wireless row up, even when the
         // primary is the wired device.
         let both = snap(vec![

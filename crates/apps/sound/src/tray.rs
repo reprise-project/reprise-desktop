@@ -53,17 +53,19 @@ pub fn translate(msg: Msg) -> Option<TrayMsg> {
 pub fn menu(muted: bool, device: bool) -> Rows<TrayMsg> {
     let mut rows = Rows::default();
     rows.add(TrayMsg::VolumeControl, |id| {
-        Node::row(id, tr!("menu-volume-control")).as_default()
+        Node::row(id, tr!("menu-volume-control"))
+            .marked()
+            .as_default()
     })
     .add(TrayMsg::Properties, |id| {
-        Node::row(id, tr!("menu-properties"))
+        Node::row(id, tr!("menu-properties")).marked()
     })
     .add(TrayMsg::ToggleMute, |id| Node {
         enabled: device,
-        ..Node::toggle(id, tr!("menu-mute"), muted)
+        ..Node::toggle(id, tr!("menu-mute"), muted).marked()
     })
     .separator()
-    .add(TrayMsg::Exit, |id| Node::row(id, tr!("menu-exit")));
+    .add(TrayMsg::Exit, |id| Node::row(id, tr!("menu-exit")).marked());
     rows
 }
 

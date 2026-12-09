@@ -50,12 +50,12 @@ pub fn rows(devices: &[Device]) -> Rows<TrayMsg> {
         });
         if d.ring {
             rows.add(TrayMsg::Ring(d.id.clone()), |id| {
-                Node::row(id, tr!("menu-ring"))
+                Node::row(id, tr!("menu-ring")).marked()
             });
         }
         if d.share {
             rows.add(TrayMsg::Send(d.id.clone()), |id| {
-                Node::row(id, tr!("menu-send"))
+                Node::row(id, tr!("menu-send")).marked()
             });
         }
         rows.separator();
@@ -64,7 +64,7 @@ pub fn rows(devices: &[Device]) -> Rows<TrayMsg> {
         rows.separator();
     }
     rows.add(TrayMsg::Settings, |id| {
-        Node::row(id, tr!("menu-settings")).as_default()
+        Node::row(id, tr!("menu-settings")).marked().as_default()
     });
     rows
 }

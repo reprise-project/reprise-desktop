@@ -94,10 +94,10 @@ sleep-button-label = When I press the sleep button on my computer:
 
 ## Tray menu and tooltip
 tray-title = Power
-menu-meter = Open Power Meter
-menu-properties = Adjust Power Properties
-menu-keep-awake = Keep Awake
-menu-exit = Exit
+menu-meter = &Open Power Meter
+menu-properties = &Adjust Power Properties
+menu-keep-awake = &Keep Awake
+menu-exit = E&xit
 tip-awake = Keep Awake is on
 tip-ac = On AC power
 tip-ac-percent = On AC power ({ $percent }%)
