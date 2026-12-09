@@ -1,7 +1,7 @@
 mod beneath;
 
 use super::copy::{Declined, Ident, copy_read, in_tree};
-use super::left::{LeftOut, Why};
+use super::left::{LeftOut, Stayed, Why};
 use super::{
     DropOp, MAX_DEPTH, can_write, copy_dir_until, copy_new, inside, refuse_holding_mount,
     refuse_mount_point, resolved, unique_path,
@@ -1129,7 +1129,8 @@ fn is_itself(src: &Path, from: &std::fs::Metadata, dest: &std::fs::Metadata) -> 
 /// the file or link at `dest` in one rename, so `dest` is never missing:
 /// a copy is written beside it under a short hidden name first. A folder
 /// merges into the folder at `dest`, entry by entry; a moved folder is
-/// removed once it is empty.
+/// removed once it is empty, and one still holding an entry the merge
+/// kept is reported as [`Stayed::Part`].
 ///
 /// Refused before anything changes:
 /// - `dest` is `src` itself, another link to the same file, or what
@@ -1179,7 +1180,14 @@ fn replace_into(
             }
             preflight_merge(src, Some(dest), moving, crossing, 0)?;
             let run = &mut Merging::default();
-            let left = merge_into(src, dest, moving, (files, Path::new("")), stop, run)?;
+            let mut left = merge_into(src, dest, moving, (files, Path::new("")), stop, run)?;
+            let id = {
+                use std::os::unix::fs::MetadataExt;
+                (from.dev(), from.ino())
+            };
+            if moving && crate::undo::file_id(src) == Some(id) {
+                left.stayed = Stayed::Part(id);
+            }
             Ok((Swap::Replaced, left))
         }
         (false, false) => Ok(replace_file(src, dest, &from, moving, expect, stop)?),
