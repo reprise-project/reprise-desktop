@@ -115,6 +115,8 @@ install-no-packagekit = PackageKit is not installed.
 install-no-fwupd = fwupd is not installed.
 
 ## Install guard
+# A list of package names grown by one: $list holds the names before $name.
+package-list-next = { $list }, { $name }
 guard-more = { $list } and { NUMBER($count, useGrouping: "false") } more
 guard-group = { $list } ({ $reason })
 guard-reason-system = needed by the system

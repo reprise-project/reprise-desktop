@@ -13,7 +13,7 @@ Classic done 2 9b5a253647255b5e
 Classic failed 1 1ffa81411032ed22
 Classic failed 2 7082364a68edd6c2
 Classic refused 1 691ab6043309e4ee
-Classic refused 2 02e911976f6306ce
+Classic refused 2 45df071d1ad213d6
 Blue reading 1 ecc6fe8ce5624617
 Blue reading 2 7ec18e8469b30f86
 Blue asking 1 30ddcac3ca2a0779
@@ -29,7 +29,7 @@ Blue done 2 697349d3b652f63b
 Blue failed 1 70abf0af15c148a6
 Blue failed 2 2a20b7049cbbdffd
 Blue refused 1 9041e50eca9d8834
-Blue refused 2 83aecebe965bf19b
+Blue refused 2 09e637353da56733
 Glass Light reading 1 237db93e2bf8f7f8
 Glass Light reading 2 237785296e58e8ff
 Glass Light asking 1 2ba7287a98cb08f0
@@ -45,7 +45,7 @@ Glass Light done 2 f2b55abc395930f6
 Glass Light failed 1 dd20b40eb44ae3cd
 Glass Light failed 2 e29922d9c3419f6a
 Glass Light refused 1 676025c68c4c73ec
-Glass Light refused 2 7666a43964a95cd3
+Glass Light refused 2 12bb1196ace110ee
 Glass Dark reading 1 7308b44a736a8217
 Glass Dark reading 2 1ec4e69a054042cb
 Glass Dark asking 1 9222b49e7bceb882
@@ -61,4 +61,4 @@ Glass Dark done 2 c0970a6d6910551c
 Glass Dark failed 1 f3900a34170033e4
 Glass Dark failed 2 b3f0f35e0e9edd36
 Glass Dark refused 1 d263b9159736e6c9
-Glass Dark refused 2 1c813f54763fc0d3
+Glass Dark refused 2 0e6c52fbc3794fee

@@ -157,7 +157,7 @@ fn named(ids: &[String]) -> (usize, String) {
     names.sort_unstable();
     names.dedup();
     let n = names.len();
-    let mut list = names[..n.min(LISTED)].join(", ");
+    let mut list = guard::listed(&names[..n.min(LISTED)]);
     if n > LISTED {
         list = tr!("installer-more", list = list, count = n - LISTED);
     }

@@ -59,7 +59,7 @@ pub fn refusal(verb: Verb, blocks: &[(Why, String)]) -> String {
         if names.is_empty() {
             return None;
         }
-        let mut list = names[..names.len().min(LISTED)].join(", ");
+        let mut list = listed(&names[..names.len().min(LISTED)]);
         if names.len() > LISTED {
             list = tr!("guard-more", list = list, count = names.len() - LISTED);
         }
@@ -81,6 +81,15 @@ pub fn refusal(verb: Verb, blocks: &[(Why, String)]) -> String {
         _ => parts.join(""),
     };
     tr!("guard-refusal", verb = verb, parts = parts)
+}
+
+/// `names` as one list in the locale's way: "a, b, c".
+pub fn listed(names: &[&str]) -> String {
+    let mut names = names.iter();
+    let first = names.next().map(|n| n.to_string()).unwrap_or_default();
+    names.fold(first, |list, name| {
+        tr!("package-list-next", list = list, name = *name)
+    })
 }
 
 /// The note for an uninstall's dry run PackageKit refused because it would remove packages the
@@ -528,6 +537,13 @@ mod tests {
             (hold.into(), false),
             "no unmet line"
         );
+    }
+
+    #[test]
+    fn names_join_through_the_list_message() {
+        assert_eq!(listed(&[]), "");
+        assert_eq!(listed(&["glibc"]), "glibc");
+        assert_eq!(listed(&["base", "glibc", "pacman"]), "base, glibc, pacman");
     }
 
     #[test]

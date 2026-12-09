@@ -128,6 +128,21 @@ fn each_stage_says_where_it_stands_and_offers_its_buttons() {
     assert_eq!(install.title(), "Install Software");
 }
 
+#[test]
+fn a_long_note_shows_its_first_lines_and_ends_in_an_ellipsis() {
+    let (text, px) = rend();
+    let raw = "error: failed to prepare transaction (could not satisfy dependencies)\n".repeat(200);
+    let mut refused = sheet(Stage::Refused);
+    refused.note = raw;
+    let note = lines(&form(&refused, &text, px, TextUnits::ONE), NOTE);
+    assert_eq!(note.len(), NOTE_LINES);
+    assert!(note[0].starts_with("error: failed"), "{note:?}");
+    assert!(
+        note[NOTE_LINES - 1].ends_with("..."),
+        "{note:?} ends in ..."
+    );
+}
+
 /// Enter presses Cancel while asking, so only the Install or Uninstall button goes ahead; once it
 /// ended every way out closes.
 #[test]
