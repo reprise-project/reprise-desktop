@@ -46,7 +46,7 @@ pub fn trash_in(root: &Path, path: &Path) -> io::Result<Trashed> {
     if !recyclable_in(root, path) {
         return Err(io::Error::new(
             io::ErrorKind::CrossesDevices,
-            "it is on a drive without a Recycle Bin",
+            tr!("trash-no-bin"),
         ));
     }
     let files_dir = root.join("files");
@@ -479,7 +479,7 @@ impl Bins {
         if self.rule_for(root).remove_immediately {
             return Err(io::Error::new(
                 io::ErrorKind::Unsupported,
-                "its drive removes files immediately when deleted",
+                tr!("trash-removes-immediately"),
             ));
         }
         let top = topdir_of(root).ok_or_else(bindir::outside)?;
@@ -512,16 +512,13 @@ impl Bins {
         known: Option<bincap::Measured>,
         make_room: bool,
     ) -> io::Result<(Trashed, Vec<PathBuf>)> {
-        let root = self.bin_for(path, true).ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::CrossesDevices,
-                "it is on a drive without a Recycle Bin",
-            )
-        })?;
+        let root = self
+            .bin_for(path, true)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::CrossesDevices, tr!("trash-no-bin")))?;
         if self.rule_for(&root).remove_immediately {
             return Err(io::Error::new(
                 io::ErrorKind::Unsupported,
-                "its drive removes files immediately when deleted",
+                tr!("trash-removes-immediately"),
             ));
         }
         // By its real folder off the home trash's drive, so the record is
@@ -542,7 +539,7 @@ impl Bins {
         if size > cap {
             return Err(io::Error::new(
                 io::ErrorKind::FileTooLarge,
-                "it is too big for the Recycle Bin",
+                tr!("trash-too-big"),
             ));
         }
         // Moved before any purge, so a refused move leaves every item in the trash. A move
@@ -727,20 +724,16 @@ pub fn trashed(files: &Path) -> io::Result<Trashed> {
     let body = BinDir::open(root)
         .and_then(|bin| bin.read_info(info.file_name().unwrap_or_default()))
         .map_err(|e| match e.kind() {
-            io::ErrorKind::NotFound => io::Error::new(
-                io::ErrorKind::NotFound,
-                "the Recycle Bin has no record of where it came from",
-            ),
+            io::ErrorKind::NotFound => {
+                io::Error::new(io::ErrorKind::NotFound, tr!("restore-no-record"))
+            }
             _ => e,
         })?;
     // A relative record is against the drive's top, or for the home
     // trash the folder holding it.
     let top = topdir_of(root);
     let original = original_path(&body, top.or(root.parent())).ok_or_else(|| {
-        io::Error::new(
-            io::ErrorKind::InvalidData,
-            "the Recycle Bin's record of where it came from is unreadable",
-        )
+        io::Error::new(io::ErrorKind::InvalidData, tr!("restore-record-unreadable"))
     })?;
     if let Some(top) = top
         && bindir::beneath(top, &original).is_none()
@@ -837,9 +830,7 @@ pub fn check_listed(files: &Path, expected: Option<&Trashed>) -> io::Result<()> 
     if trashed(files).ok().as_ref() == expected {
         Ok(())
     } else {
-        Err(io::Error::other(
-            "it has changed since the Recycle Bin was listed",
-        ))
+        Err(io::Error::other(tr!("restore-changed-since-listed")))
     }
 }
 
@@ -859,10 +850,7 @@ fn bin_root(files: &Path) -> io::Result<&Path> {
 }
 
 fn not_in_bin() -> io::Error {
-    io::Error::new(
-        io::ErrorKind::InvalidInput,
-        "not an item in the Recycle Bin",
-    )
+    io::Error::new(io::ErrorKind::InvalidInput, tr!("restore-not-in-bin"))
 }
 
 pub(crate) fn info_name(name: &std::ffi::OsStr) -> std::ffi::OsString {
@@ -906,7 +894,7 @@ pub fn restore_free(t: &Trashed) -> io::Result<(PathBuf, LeftOut)> {
     let (Some(dir), Some(name)) = (t.original.parent(), t.original.file_name()) else {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
-            "it has no original location",
+            tr!("restore-no-original"),
         ));
     };
     let root = bin_root(&t.files)?;
@@ -1160,9 +1148,10 @@ pub(crate) fn empty_with(root: &Path, meter: Option<&Meter>) -> io::Result<usize
         None => Ok(count),
         Some(e) => Err(io::Error::new(
             e.kind(),
-            format!(
-                "{failed} item{} could not be deleted: {e}",
-                if failed == 1 { "" } else { "s" }
+            tr!(
+                "empty-bin-not-deleted",
+                failed = failed,
+                error = e.to_string()
             ),
         )),
     }
@@ -1397,7 +1386,7 @@ fn move_free(
     let taken = || {
         io::Error::new(
             io::ErrorKind::AlreadyExists,
-            format!("{} already exists", to.display()),
+            tr!("name-taken", path = to.display().to_string()),
         )
     };
     if let Some((old, new)) = on_gadget(from, to) {
@@ -1449,7 +1438,7 @@ fn move_free(
             Some(stop) => copy_then_remove(from, to, stop, stuck),
             None => Err(io::Error::new(
                 io::ErrorKind::CrossesDevices,
-                "it is on another drive",
+                tr!("move-other-drive"),
             )),
         },
         Some(libc::EINVAL) | Some(libc::ENOSYS) => {

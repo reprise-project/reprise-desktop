@@ -370,10 +370,36 @@ rate =
 no-trash = your Recycle Bin cannot be found
 # Why a restore failed ($why), ending a sentence, when the file that held the item's name ($name) went to the Recycle Bin first and could not go back.
 restore-held-stays = { $why }; '{ $name }', which held the name, stays in the Recycle Bin
-# Why a restore failed, ending a sentence: another item took the restored item's name after the question about it, and went back.
+# Why a restore failed, ending a sentence: another item took the restored item's name after the question about it, and was left where it was.
 bin-holder-changed = the item holding its name changed as it went to the Recycle Bin
 # Why a move, delete or merge refuses $path, ending a sentence.
 mount-root = { $path } is the root of a mounted drive
+# Why a restore failed, each ending a sentence after "Cannot restore NAME: ".
+restore-folder-not-a-folder = its original folder is a link or a file now
+restore-folder-other-drive = its original folder is on another drive
+restore-record-outside-drive = the Recycle Bin's record puts it outside its drive
+restore-no-record = the Recycle Bin has no record of where it came from
+restore-record-unreadable = the Recycle Bin's record of where it came from is unreadable
+restore-changed-since-listed = it has changed since the Recycle Bin was listed
+restore-not-in-bin = not an item in the Recycle Bin
+restore-no-original = it has no original location
+# Why a move, a copy, an Undo or a restore failed, ending a sentence after "Cannot move NAME: " or the like.
+move-other-drive = it is on another drive
+# The same; $path is the full path of the item already holding the name.
+name-taken = { $path } already exists
+# Why an item cannot go to the Recycle Bin, each ending a sentence.
+trash-no-bin = it is on a drive without a Recycle Bin
+trash-removes-immediately = its drive removes files immediately when deleted
+trash-too-big = it is too big for the Recycle Bin
+drive-bin-not-sticky = the drive's shared Recycle Bin is not sticky
+drive-bin-not-yours = the drive's Recycle Bin is not yours
+drive-bin-not-a-folder = the drive's Recycle Bin is a link or a file
+# Why emptying the Recycle Bin stopped, after "Cannot empty the Recycle Bin: "; $error is the first failure.
+empty-bin-not-deleted =
+    { $failed ->
+        [one] { NUMBER($failed, useGrouping: "false") } item could not be deleted: { $error }
+       *[other] { NUMBER($failed, useGrouping: "false") } items could not be deleted: { $error }
+    }
 exec-refused = Reprise cannot run '{ $name }' safely: { $why }
 # Why Reprise won't run a launcher, ending a sentence; $value is the path, program or terminal named.
 launch-refused-why =
