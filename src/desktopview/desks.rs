@@ -1,7 +1,8 @@
 //! The desktop spans the outputs in the layout. Each holds a grid of its own over its usable
 //! area, in logical px, and draws its icons at its own scale. The rules:
-//! - An icon's saved cell is a column and row on one output, named by its monitor id
-//!   ([`crate::outputset::MonitorId`]) in `screens`. An icon with no output on record (one saved
+//! - An icon's saved cell is a column and row on one output, named by its monitor id with its
+//!   connector (`State::saved_monitors`) in `screens`, and found again tolerantly
+//!   ([`crate::outputset::find_monitor`]). An icon with no output on record (one saved
 //!   before the desktop spanned outputs, or never placed) stands on the primary output.
 //! - An icon whose output is not in the layout (unplugged, swapped for another monitor, a lid
 //!   shut) stands on the primary: in its saved column and row when that cell is free once the
@@ -51,12 +52,26 @@ pub(crate) struct Desk {
     pub scale: i32,
 }
 
-/// The desk `screen` names among `desks`, the primary (the first) for `None` or an output that is
-/// gone; with it whether the desk is the one asked for.
+/// The desk `screen` names among `desks` ([`crate::outputset::find_monitor`]), the primary (the
+/// first) for `None` or an output that is gone; with it whether the desk is the one asked for.
 pub(crate) fn desk_of(desks: &[Desk], screen: Option<&MonitorId>) -> Option<(usize, bool)> {
-    match screen.and_then(|s| desks.iter().position(|d| d.screen == *s)) {
+    let monitors = || desks.iter().map(|d| (&d.output, d.screen.0.as_str()));
+    match screen.and_then(|s| crate::outputset::find_monitor(&s.0, monitors())) {
         Some(k) => Some((k, true)),
         None => (!desks.is_empty()).then_some((0, screen.is_none())),
+    }
+}
+
+/// Whether saved ids `a` and `b` name one output: the same desk among `desks`
+/// ([`crate::outputset::find_monitor`]), so an id saved before ids carried the connector and one
+/// saved after agree; for an output not in the layout, the same id.
+pub(crate) fn same_screen(desks: &[Desk], a: &MonitorId, b: &MonitorId) -> bool {
+    let monitors = || desks.iter().map(|d| (&d.output, d.screen.0.as_str()));
+    let find = |s: &MonitorId| crate::outputset::find_monitor(&s.0, monitors());
+    match (find(a), find(b)) {
+        (Some(x), Some(y)) => x == y,
+        (None, None) => a == b,
+        _ => false,
     }
 }
 
@@ -66,7 +81,7 @@ impl State {
     pub(crate) fn desks(&self) -> Vec<Desk> {
         let remote = crate::console::remote_side(self);
         let primary = self.first_output();
-        let monitors = self.monitors();
+        let monitors = self.saved_monitors();
         let console = (remote.then(|| self.console_primary()).flatten()).and_then(|c| {
             monitors
                 .iter()

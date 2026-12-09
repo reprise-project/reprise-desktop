@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+use smithay::output::Output;
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 
 use reprisekit::look::widgets::item::{self, Mark};
@@ -92,9 +93,11 @@ struct Redraw {
 impl DesktopView {
     /// Arranging moves the icons whose output is not in the layout onto the primary for good: they
     /// forget that output. An empty `present` keeps every output.
-    fn keep_present_screens(&mut self, present: &[MonitorId]) {
+    fn keep_present_screens(&mut self, present: &[(Output, MonitorId)]) {
         if !present.is_empty() {
-            self.screens.retain(|_, s| present.contains(s));
+            let monitors = || present.iter().map(|(o, m)| (o, m.0.as_str()));
+            (self.screens)
+                .retain(|_, s| crate::outputset::find_monitor(&s.0, monitors()).is_some());
         }
     }
 }
@@ -460,7 +463,8 @@ impl State {
     /// Auto Arrange only its output is kept.
     pub(crate) fn pin_icon(&mut self, name: &str, at: DeskCell) {
         let grid = self.desktop_grid();
-        let primary = self.desks().into_iter().next().map(|d| d.screen);
+        let desks = self.desks();
+        let primary = desks.first().map(|d| d.screen.clone());
         let Some(view) = self.desktop.as_mut() else {
             return;
         };
@@ -484,7 +488,11 @@ impl State {
         // One icon per cell: whoever held it before falls back into the flow.
         let screens = &view.screens;
         let on = |n: &str| screens.get(n).or(primary.as_ref());
-        (view.positions).retain(|n, c| on(n) != screen.as_ref() || held(*c) != at.cell);
+        let here = |n: &str| match (on(n), screen.as_ref()) {
+            (Some(a), Some(b)) => desks::same_screen(&desks, a, b),
+            (a, b) => a == b,
+        };
+        (view.positions).retain(|n, c| !here(n) || held(*c) != at.cell);
         let saved = match unconverted {
             true => desktop::to_saved(grid, at.cell),
             false => at.cell,
@@ -524,11 +532,14 @@ impl State {
 
     /// The outputs an Arrange keeps icons on ([`DesktopView::keep_present_screens`]); none on the
     /// remote side, whose desks leave the console's monitors out.
-    fn desk_screens(&self) -> Vec<MonitorId> {
+    fn desk_screens(&self) -> Vec<(Output, MonitorId)> {
         if crate::console::remote_side(self) {
             return Vec::new();
         }
-        self.desks().into_iter().map(|d| d.screen).collect()
+        self.desks()
+            .into_iter()
+            .map(|d| (d.output, d.screen))
+            .collect()
     }
 
     /// Pin `name`, which an answer from the file jobs just put on the desktop, to `wanted`, the

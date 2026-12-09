@@ -5,7 +5,7 @@ pub mod store;
 #[cfg(test)]
 mod tests;
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use reprisekit::access::Tree;
@@ -225,6 +225,24 @@ impl DeskWidgets {
     }
 }
 
+/// The output among `ids` that saved monitor id `saved` names ([`crate::outputset::find_monitor`]).
+fn named<'a>(ids: &'a [(Output, String)], saved: &str) -> Option<&'a Output> {
+    let k = crate::outputset::find_monitor(saved, ids.iter().map(|(o, i)| (o, i.as_str())))?;
+    Some(&ids[k].0)
+}
+
+/// `saved`'s entry for `out`, whose monitor id is `id`: under `id`, else under a saved id that
+/// names `out`.
+fn saved_on<'a, V>(
+    saved: &'a BTreeMap<String, V>,
+    ids: &[(Output, String)],
+    out: &Output,
+    id: &str,
+) -> Option<&'a V> {
+    (saved.get(id))
+        .or_else(|| (saved.iter()).find_map(|(k, v)| (named(ids, k) == Some(out)).then_some(v)))
+}
+
 impl State {
     /// Read the store again; the widgets come with the next layout.
     #[cfg(test)]
@@ -245,9 +263,9 @@ impl State {
         }
     }
 
-    /// [`State::monitors`] with the ids as the store keeps them.
+    /// [`State::saved_monitors`] with the ids as the store keeps them.
     fn monitor_ids(&self) -> Vec<(Output, String)> {
-        (self.monitors().into_iter())
+        (self.saved_monitors().into_iter())
             .map(|(o, id)| (o, id.0))
             .collect()
     }
@@ -300,18 +318,16 @@ impl State {
                 continue;
             }
             let home = |k: Kind| {
-                let id_of = |o: &Output| ids.iter().find(|(x, _)| x == o).map(|p| &p.1);
-                match self.widgets.store.homes.get(&k) {
-                    Some(h) if ids.iter().any(|(_, i)| i == h) => h == id,
-                    _ => id_of(&primary) == Some(id),
-                }
+                let saved = self.widgets.store.homes.get(&k);
+                saved.and_then(|h| named(&ids, h)).unwrap_or(&primary) == out
             };
             let here: Vec<Placing> = (wanted.iter().copied())
                 .filter(|&k| home(k))
                 .map(|kind| Placing {
                     kind,
                     size: deskwidget::size(&self.widget_content(kind), &cm),
-                    saved: (self.widgets.store.cells.get(&kind)).and_then(|c| c.get(id).copied()),
+                    saved: (self.widgets.store.cells.get(&kind))
+                        .and_then(|c| saved_on(c, &ids, out, id).copied()),
                 })
                 .collect();
             let icons = self.icon_cells(area);

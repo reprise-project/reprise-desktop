@@ -42,15 +42,38 @@ impl State {
             .collect()
     }
 
+    /// [`State::monitors`] with the ids a desktop icon or widget is saved under
+    /// (`displays::saved_id`).
+    pub fn saved_monitors(&self) -> Vec<(Output, MonitorId)> {
+        (self.monitors().into_iter())
+            .map(|(o, id)| {
+                let saved = repriseconf::displays::saved_id(&id.0, &o.name());
+                (o, MonitorId(saved))
+            })
+            .collect()
+    }
+
     /// `out`'s monitor id; None when it is not in the layout.
     pub fn monitor_id(&self, out: &Output) -> Option<MonitorId> {
         (self.monitors().into_iter()).find_map(|(o, id)| (o == *out).then_some(id))
     }
 
-    /// The output in the layout with monitor id `id`.
+    /// The output in the layout that saved monitor id `id` names ([`find_monitor`]).
     pub fn output_of_monitor(&self, id: &MonitorId) -> Option<Output> {
-        (self.monitors().into_iter()).find_map(|(o, m)| (m == *id).then_some(o))
+        let monitors = self.monitors();
+        let k = find_monitor(&id.0, monitors.iter().map(|(o, m)| (o, m.0.as_str())))?;
+        Some(monitors[k].0.clone())
     }
+}
+
+/// The index among `monitors` of the one saved id `saved` names (`displays::find_saved`).
+pub fn find_monitor<'a>(
+    saved: &str,
+    monitors: impl IntoIterator<Item = (&'a Output, &'a str)>,
+) -> Option<usize> {
+    let named: Vec<(&str, String)> = (monitors.into_iter()).map(|(o, m)| (m, o.name())).collect();
+    let connected: Vec<(&str, &str)> = (named.iter()).map(|(m, c)| (*m, c.as_str())).collect();
+    repriseconf::displays::find_saved(saved, &connected)
 }
 
 #[cfg(test)]

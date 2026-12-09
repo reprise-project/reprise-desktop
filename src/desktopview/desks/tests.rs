@@ -12,6 +12,9 @@ use crate::harness::Harness;
 
 const ONE: &str = "Reprise|Test|1";
 const TWO: &str = "Reprise|Test|2";
+/// The ids an icon placed on TEST-1 or TEST-2 is saved under (`State::saved_monitors`).
+const SAVED_ONE: &str = "Reprise|Test|1|TEST-1";
+const SAVED_TWO: &str = "Reprise|Test|2|TEST-2";
 
 /// TEST-1, the primary, and TEST-2 to its right, both 1024x768, and a desktop of `files` (no
 /// system icons) with the saved `cells` and `screens` an earlier session left.
@@ -111,7 +114,7 @@ fn an_icon_saved_on_another_output_stands_there_and_the_rest_flow_on_the_primary
         Some((0, 1)),
         "the primary fills on its own"
     );
-    let one_id = h.state.monitor_id(&one).unwrap().0;
+    let one_id = SAVED_ONE.to_string();
     assert_eq!(
         saved(&h, "a.txt"),
         (Some((0, 0)), Some(one_id)),
@@ -131,13 +134,16 @@ fn a_drop_on_the_second_output_lands_there_and_is_accepted() {
         .drop_target_at(&sources, at)
         .expect("a drop on TEST-2 is taken");
     let want = DeskCell {
-        screen: Some(TWO.into()),
+        screen: Some(SAVED_TWO.into()),
         cell: desktop::cell_at(h.state.desktop_grid(), b, b.x + 200, 300),
     };
     assert_eq!(target, DropTarget::Desktop(want.clone()));
     h.state.perform_all(&sources, &target, DropOp::Move);
     assert_eq!(cell_on(&h, &two, "a.txt"), Some(want.cell));
-    assert_eq!(saved(&h, "a.txt"), (Some(want.cell), Some(TWO.into())));
+    assert_eq!(
+        saved(&h, "a.txt"),
+        (Some(want.cell), Some(SAVED_TWO.into()))
+    );
 }
 
 #[test]
@@ -186,7 +192,7 @@ fn an_icon_whose_output_is_unplugged_stands_on_the_primary_and_returns_with_it()
     );
     assert_eq!(
         saved(&h, "b.txt"),
-        (Some((3, 2)), Some(TWO.into())),
+        (Some((3, 2)), Some(SAVED_TWO.into())),
         "its own cell stays saved"
     );
     let two = h.monitor("TEST-2", "2", 1024, 768);
@@ -274,7 +280,7 @@ fn an_icon_past_a_full_primary_flows_onto_the_next_output_unpinned_and_comes_bac
         Some((0, 0)),
         "back in TEST-1's freed cell"
     );
-    assert_eq!(saved(&h, last), (Some((0, 0)), Some(ONE.into())));
+    assert_eq!(saved(&h, last), (Some((0, 0)), Some(SAVED_ONE.into())));
 }
 
 #[test]
@@ -303,13 +309,13 @@ fn a_remote_session_keeps_the_console_primarys_cells_and_records_its_id() {
     assert_eq!(cell_on(&h, &remote, "b.txt"), Some((4, 4)));
     assert_eq!(
         saved(&h, "b.txt"),
-        (Some((4, 4)), Some(ONE.into())),
+        (Some((4, 4)), Some(SAVED_ONE.into())),
         "a placement there records the console primary"
     );
     h.state.arrange_by(desktop::ArrangeBy::Name);
     assert_eq!(
         saved(&h, "c.txt").1,
-        Some(TWO.into()),
+        Some(SAVED_TWO.into()),
         "an Arrange there keeps the console's second monitor"
     );
 }
@@ -366,7 +372,7 @@ fn auto_arrange_and_arrange_by_pack_each_output_and_keep_the_icons_outputs() {
         Some((0, 1)),
         "under Auto Arrange a drop takes the output and flows in order"
     );
-    assert_eq!(saved(&h, "b.txt"), (None, Some(TWO.into())));
+    assert_eq!(saved(&h, "b.txt"), (None, Some(SAVED_TWO.into())));
 }
 
 #[test]
@@ -438,4 +444,66 @@ fn each_output_draws_its_icons_at_its_own_scale() {
     let scale = |name: &str| view.drawn[index(&h, name)].as_ref().map(|k| k.scale);
     assert_eq!(scale("a.txt"), Some(1));
     assert_eq!(scale("b.txt"), Some(2));
+}
+
+#[test]
+fn an_icon_on_one_of_two_alike_monitors_stays_on_it_as_the_other_comes_and_goes() {
+    let mut h = Harness::new();
+    let one = h.monitor("TEST-1", "1", 1024, 768);
+    let a = h.monitor("TEST-2", "", 1024, 768);
+    let b = h.monitor("TEST-3", "", 1024, 768);
+    h.state.config.system_icons.clear();
+    let desk = crate::harness::scratch().join("desks-alike");
+    let _ = std::fs::remove_dir_all(&desk);
+    std::fs::create_dir_all(&desk).unwrap();
+    std::fs::write(desk.join("a.txt"), "").unwrap();
+    std::fs::write(desk.join("b.txt"), "").unwrap();
+    crate::desktopview::create(&mut h.state, desk, Default::default(), None);
+    h.state.rescan_desktop();
+    settle(&mut h);
+    let at = on_two(&h, &b, (3, 2));
+    h.state.place_icon("a.txt", at);
+    assert_eq!(
+        saved(&h, "a.txt").1.as_deref(),
+        Some("Reprise|Test||TEST-3")
+    );
+    unplug(&mut h, &a);
+    assert_eq!(
+        cell_on(&h, &b, "a.txt"),
+        Some((3, 2)),
+        "unplugging the other one leaves it on TEST-3, not on the primary"
+    );
+    assert_eq!(cell_on(&h, &one, "a.txt"), None);
+    let at = on_two(&h, &b, (5, 1));
+    h.state.place_icon("b.txt", at);
+    assert_eq!(
+        saved(&h, "b.txt").1.as_deref(),
+        Some("Reprise|Test||TEST-3"),
+        "placed while TEST-3 is the only one of its model, saved with its connector"
+    );
+    h.monitor("TEST-2", "", 1024, 768);
+    settle(&mut h);
+    assert_eq!(
+        cell_on(&h, &b, "a.txt"),
+        Some((3, 2)),
+        "plugging it back too"
+    );
+    assert_eq!(cell_on(&h, &b, "b.txt"), Some((5, 1)));
+}
+
+#[test]
+fn a_drop_on_the_cell_of_an_icon_saved_without_a_connector_takes_it() {
+    let cells = BTreeMap::from([("b.txt".to_string(), (2, 1))]);
+    let screens = BTreeMap::from([("b.txt".to_string(), TWO.into())]);
+    let (mut h, _, _, two) = two_screens("desks-bare-evict", &["a.txt", "b.txt"], cells, screens);
+    assert_eq!(cell_on(&h, &two, "b.txt"), Some((2, 1)));
+    let at = on_two(&h, &two, (2, 1));
+    h.state.place_icon("a.txt", at);
+    assert_eq!(cell_on(&h, &two, "a.txt"), Some((2, 1)));
+    assert_ne!(
+        saved(&h, "b.txt").0,
+        Some((2, 1)),
+        "the icon that held the cell gives it up and flows"
+    );
+    assert_ne!(cell_on(&h, &two, "b.txt"), Some((2, 1)));
 }
