@@ -379,14 +379,17 @@ fn write(to: &Path, bytes: &[u8]) -> Result<(), String> {
 }
 
 /// Why writing `to` failed, worded for the file `to` links to when it is a link, else for `to`
-/// in the folder as picked. A link the save refused to follow is worded by its own folder.
+/// in the folder as picked. A link the save refused to follow is worded by its own folder, as the
+/// walk reached it.
 pub(crate) fn write_failed(to: &Path, e: &std::io::Error) -> String {
     let link = std::fs::symlink_metadata(to).is_ok_and(|m| m.file_type().is_symlink());
-    let target = (link && e.kind() != std::io::ErrorKind::PermissionDenied)
+    let refused = (e.get_ref()).and_then(|i| i.downcast_ref::<reprisefs::ops::LinkRefused>());
+    let target = (link && refused.is_none())
         .then(|| std::fs::canonicalize(to).ok())
         .flatten()
         .unwrap_or_else(|| to.to_path_buf());
-    let folder = target.parent().unwrap_or(Path::new("/"));
+    let at = refused.map_or(target.as_path(), |r| r.link.as_path());
+    let folder = at.parent().unwrap_or(Path::new("/"));
     let name = reprisefs::bincap::label(to);
     let read_only = reprisefs::ops::is_read_only(&target).then_some(name.as_str());
     reprisekit::ioerr::write_why(e, &folder.display().to_string(), read_only)

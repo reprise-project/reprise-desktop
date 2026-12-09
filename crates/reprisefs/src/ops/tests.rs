@@ -4010,8 +4010,47 @@ fn an_in_place_write_refuses_a_fifo_swapped_in_after_the_stat_without_waiting() 
     let failed = got.expect("the save returns at once");
     assert_eq!(
         failed.expect_err("a FIFO is refused").kind(),
-        std::io::ErrorKind::InvalidInput
+        std::io::ErrorKind::WouldBlock,
+        "the name no longer leads to the file the walk held"
     );
+}
+
+#[test]
+fn an_in_place_write_refuses_another_file_renamed_in_after_the_stat() {
+    let (_tmp, doc, _) = others_file();
+    super::fileio::AFTER_STAT.set(Some(|p| {
+        let other = p.with_file_name("other.txt");
+        std::fs::write(&other, "other").expect("write");
+        std::fs::rename(&other, p).expect("rename");
+    }));
+    let failed = write_document(&doc, b"new");
+    super::fileio::AFTER_STAT.set(None);
+    super::fileio::EUID.set(None);
+    assert_eq!(
+        failed.expect_err("refused").kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+    assert_eq!(std::fs::read_to_string(&doc).expect("read"), "other");
+}
+
+#[test]
+fn a_save_keeps_a_name_too_long_for_its_temp_name_beside_it() {
+    use std::os::unix::fs::MetadataExt;
+    let tmp = tempfile::tempdir().expect("tempdir");
+    for name in ["a".repeat(250), "é".repeat(127)] {
+        let doc = tmp.path().join(&name);
+        std::fs::write(&doc, "old").expect("write");
+        super::fileio::EUID.set(Some(std::fs::metadata(&doc).expect("stat").uid()));
+        let saved = write_document(&doc, b"new");
+        super::fileio::EUID.set(None);
+        saved.unwrap_or_else(|e| panic!("{} bytes: {e}", name.len()));
+        assert_eq!(std::fs::read_to_string(&doc).expect("read"), "new");
+    }
+    let left: Vec<_> = (std::fs::read_dir(tmp.path()).expect("list"))
+        .map(|e| e.expect("entry").file_name())
+        .filter(|n| n.as_encoded_bytes().starts_with(b"."))
+        .collect();
+    assert!(left.is_empty(), "no temp file stays: {left:?}");
 }
 
 #[test]
@@ -4062,7 +4101,7 @@ fn unseam() {
 
 #[test]
 fn a_save_refuses_another_users_link_in_a_folder_others_may_write() {
-    for mode in [0o1777, 0o775, 0o757] {
+    for mode in [0o1777, 0o775, 0o757, 0o1755] {
         let (_tmp, shared, secret) = links_folder(mode);
         let link = shared.join("notes.txt");
         std::os::unix::fs::symlink(&secret, &link).expect("symlink");
@@ -4072,6 +4111,11 @@ fn a_save_refuses_another_users_link_in_a_folder_others_may_write() {
             e.kind(),
             std::io::ErrorKind::PermissionDenied,
             "mode {mode:o}"
+        );
+        assert!(e.get_ref().is_some_and(|i| i.is::<LinkRefused>()), "{e:?}");
+        assert_eq!(
+            e.to_string(),
+            io::Error::from_raw_os_error(libc::EACCES).to_string()
         );
         assert_eq!(fs::read_to_string(&secret).expect("read"), "secret");
     }
@@ -4090,6 +4134,38 @@ fn a_save_follows_the_savers_the_folder_owners_and_roots_link_in_a_shared_folder
         assert_eq!(fs::read_to_string(&secret).expect("read"), "new");
         assert!(fs::symlink_metadata(&link).expect("lstat").is_symlink());
     }
+}
+
+#[test]
+fn a_save_making_folders_refuses_a_planted_link_and_makes_no_folder_where_it_leads() {
+    let (tmp, shared, _) = links_folder(0o775);
+    let victim = tmp.path().join("victim");
+    fs::create_dir(&victim).expect("mkdir");
+    std::os::unix::fs::symlink(&victim, shared.join("drop")).expect("symlink");
+    let e = write_document_making_folders(&shared.join("drop/backups/out.txt"), b"new")
+        .expect_err("refused");
+    unseam();
+    assert!(e.get_ref().is_some_and(|i| i.is::<LinkRefused>()), "{e:?}");
+    assert!(
+        !victim.join("backups").exists(),
+        "no folder under the link's target"
+    );
+}
+
+#[test]
+fn a_save_making_folders_makes_them_under_a_trusted_link() {
+    let (tmp, shared, _) = links_folder(0o775);
+    let mine = tmp.path().join("mine");
+    fs::create_dir(&mine).expect("mkdir");
+    std::os::unix::fs::symlink(&mine, shared.join("drop")).expect("symlink");
+    super::fileio::LINK_UID.set(Some(SAVER));
+    let saved = write_document_making_folders(&shared.join("drop/a/b/out.txt"), b"new");
+    unseam();
+    saved.expect("saved");
+    assert_eq!(
+        fs::read_to_string(mine.join("a/b/out.txt")).expect("read"),
+        "new"
+    );
 }
 
 /// The first link sits in a folder only its owner writes, so it is followed whoever owns it; the
@@ -4157,9 +4233,10 @@ fn a_save_refuses_another_users_folder_link_on_a_later_hop() {
 }
 
 /// Once the path is checked, `shared/proj` is swapped for a link to `home`: the save still lands
-/// in the folder it checked, by a rename and in place.
+/// in the folder it checked, by a rename and in place, the in-place backup beside it there.
 #[test]
 fn a_save_lands_in_the_folder_it_checked_though_the_folder_is_swapped_after() {
+    use std::io::Write;
     use std::os::unix::fs::MetadataExt;
     let tmp = tempfile::tempdir().expect("tempdir");
     let me = fs::metadata(tmp.path()).expect("stat").uid();
@@ -4177,7 +4254,18 @@ fn a_save_lands_in_the_folder_it_checked_though_the_folder_is_swapped_after() {
             let home = shared.parent().expect("tmp").join("home");
             std::os::unix::fs::symlink(home, proj).expect("symlink");
         }));
-        let saved = write_document(&shared.join("proj/notes.txt"), b"new");
+        let (old, at) = (shared.join("proj.old"), home.clone());
+        let saved = write_document_with(&shared.join("proj/notes.txt"), |mut f| {
+            let names = |d: &Path| fs::read_dir(d).expect("list").count();
+            let beside = if saver == SAVER { 2 } else { 1 };
+            assert_eq!(
+                names(&old),
+                beside,
+                "uid {saver}: the backup is in the held folder"
+            );
+            assert_eq!(names(&at), 0, "uid {saver}");
+            f.write_all(b"new")
+        });
         unseam();
         saved.expect("save");
         assert_eq!(

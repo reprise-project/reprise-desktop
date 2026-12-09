@@ -411,12 +411,13 @@ fn folder_files(dir: &Path) -> std::io::Result<Vec<String>> {
     Ok(names)
 }
 
-/// `reprise-settings --export FILE`: writes the bundle as a document save does, so a link at a
-/// picked name is checked as Notepad checks it; an error line on failure.
+/// `reprise-settings --export FILE`: writes the bundle as a document save does, so a link on the
+/// path is checked as Notepad checks it, also where a missing folder is made; an error line on
+/// failure.
 pub fn export_to(path: &Path, roots: &Roots) -> Result<(), String> {
     let bundle = Bundle::gather(roots)
         .map_err(|e| tr!("backup-cannot-read-settings", why = e.to_string()))?;
-    reprisefs::ops::write_document(path, bundle.render().as_bytes()).map_err(|e| {
+    reprisefs::ops::write_document_making_folders(path, bundle.render().as_bytes()).map_err(|e| {
         tr!(
             "backup-cannot-write",
             path = path.display().to_string(),
@@ -496,6 +497,15 @@ mod tests {
         export_to(&file, &roots(a.path())).unwrap();
         assert_eq!(read_to(&other), read_to(&file));
         assert!(read_to(&other).contains("[taskbar]"));
+    }
+
+    #[test]
+    fn export_into_a_folder_that_does_not_exist_makes_it() {
+        let a = tempfile::tempdir().unwrap();
+        put(&roots(a.path()).config.join("config.toml"), "[taskbar]\n");
+        let file = a.path().join("new/deeper/out.reprise");
+        export_to(&file, &roots(a.path())).unwrap();
+        assert!(read_to(&file).contains("[taskbar]"));
     }
 
     #[test]

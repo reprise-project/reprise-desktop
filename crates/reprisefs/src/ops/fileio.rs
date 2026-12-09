@@ -298,15 +298,20 @@ pub fn is_read_only(path: &Path) -> bool {
         )
 }
 
-/// Write `bytes` over a file a user edits so a crash or full disk never leaves it truncated:
-/// a new file, unnamed until it is synced so a kill leaves none, then a rename and a directory
-/// sync. Keeps mode, xattrs and group. A symlink's target is replaced and a dangling one's
-/// created, when [`Spot::of`] lets the save follow it. A hard-linked file, another user's file and
-/// one whose group the process cannot give a new file are written in place ([`write_in_place_at`]),
-/// since a rename would cut the link or hand the file to this user or group.
+/// Write `bytes` over a file a user edits by a synced unnamed file renamed over it, keeping mode,
+/// xattrs and group; through a link only as [`Spot::of`] allows. A hard-linked file, another
+/// user's, or one whose group the process cannot give is rewritten in place
+/// ([`write_in_place_at`]), as a rename would cut the link or hand the file over.
 pub fn write_document(path: &Path, bytes: &[u8]) -> io::Result<()> {
     use std::io::Write;
     write_document_with(path, |mut f| f.write_all(bytes))
+}
+
+/// [`write_document`], making the folders `path` lacks during the same walk, so no folder is made
+/// through a link it refuses.
+pub fn write_document_making_folders(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    use std::io::Write;
+    save(Spot::of(path, true)?, |mut f| f.write_all(bytes))
 }
 
 /// [`write_document`] of what `fill` writes into the new file, which starts empty.
@@ -314,8 +319,11 @@ pub fn write_document_with(
     path: &Path,
     fill: impl FnOnce(&std::fs::File) -> io::Result<()>,
 ) -> io::Result<()> {
+    save(Spot::of(path, false)?, fill)
+}
+
+fn save(spot: Spot, fill: impl FnOnce(&std::fs::File) -> io::Result<()>) -> io::Result<()> {
     use std::os::unix::fs::MetadataExt;
-    let spot = Spot::of(path)?;
     let meta = spot.meta.as_ref();
     if spot.linked && meta.is_none() {
         #[cfg(test)]
@@ -394,7 +402,8 @@ struct Spot {
     name: std::ffi::CString,
     /// The path the walk took, for logs and test hooks.
     shown: PathBuf,
-    /// What is at `name`, never a link.
+    /// What is at `name`, never a link, held `O_PATH` as the walk found it.
+    held: Option<std::fs::File>,
     meta: Option<std::fs::Metadata>,
     /// Whether a link at the end of the path led here.
     linked: bool,
@@ -426,8 +435,9 @@ impl Step {
 
 impl Spot {
     /// Walks `path` a name at a time with `O_NOFOLLOW`, following each link met, folders' too, only
-    /// when [`may_follow`] lets it (else `PermissionDenied`), and at most 40 of them.
-    fn of(path: &Path) -> io::Result<Spot> {
+    /// when [`may_follow`] lets it (else `PermissionDenied`), and at most 40 of them. With
+    /// `make_folders` a missing folder is made in the folder the walk holds.
+    fn of(path: &Path, make_folders: bool) -> io::Result<Spot> {
         use std::os::unix::ffi::OsStrExt;
         let mut dir = match path.has_root() {
             true => open_at(None, c"/", libc::O_PATH | libc::O_DIRECTORY, 0)?,
@@ -454,12 +464,24 @@ impl Spot {
             let here = shown.join(std::ffi::OsStr::from_bytes(name.as_bytes()));
             if !last {
                 // O_DIRECTORY gives ENOTDIR for a link, and mounts an automounted folder.
-                match open_at(
-                    Some(&dir),
-                    &name,
-                    libc::O_PATH | libc::O_NOFOLLOW | libc::O_DIRECTORY,
-                    0,
-                ) {
+                let sub = || {
+                    open_at(
+                        Some(&dir),
+                        &name,
+                        libc::O_PATH | libc::O_NOFOLLOW | libc::O_DIRECTORY,
+                        0,
+                    )
+                };
+                let mut opened = sub();
+                if make_folders
+                    && opened
+                        .as_ref()
+                        .is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
+                {
+                    make_folder(&dir, &name)?;
+                    opened = sub();
+                }
+                match opened {
                     Ok(sub) => {
                         (dir, shown) = (sub, here);
                         continue;
@@ -470,12 +492,12 @@ impl Spot {
             }
             let at = match open_at(Some(&dir), &name, libc::O_PATH | libc::O_NOFOLLOW, 0) {
                 Err(e) if last && e.kind() == io::ErrorKind::NotFound => {
-                    let meta = None;
                     return Ok(Spot {
                         dir,
                         name,
                         shown: here,
-                        meta,
+                        held: None,
+                        meta: None,
                         linked,
                     });
                 }
@@ -486,17 +508,18 @@ impl Spot {
                 if !last {
                     return Err(io::Error::from_raw_os_error(libc::ENOTDIR));
                 }
-                let meta = Some(meta);
                 return Ok(Spot {
                     dir,
                     name,
                     shown: here,
-                    meta,
+                    held: Some(at),
+                    meta: Some(meta),
                     linked,
                 });
             }
             if !may_follow(&dir.metadata()?, &meta) {
-                return Err(io::Error::from_raw_os_error(libc::EACCES));
+                let refused = LinkRefused { link: here };
+                return Err(io::Error::new(io::ErrorKind::PermissionDenied, refused));
             }
             links += 1;
             if links > 40 {
@@ -523,9 +546,8 @@ impl Spot {
         open_at(Some(&self.dir), &self.name, flags, mode)
     }
 
-    /// The new file of a write-then-rename save, unnamed (`O_TMPFILE`) so a process killed while it
-    /// fills leaves nothing behind, or named where the file system has no unnamed files. `mode`
-    /// is the replaced file's, set past the umask.
+    /// The new file of a write-then-rename save: unnamed (`O_TMPFILE`) where the file system has
+    /// them, else named. `mode` is the replaced file's, set past the umask.
     fn new_file(
         &self,
         mode: Option<std::fs::Permissions>,
@@ -581,10 +603,22 @@ impl Spot {
         Err(io::ErrorKind::AlreadyExists.into())
     }
 
+    /// `.{name}.{random}.tmp`, `name` cut short (at a UTF-8 character's start) to stay within
+    /// `NAME_MAX`.
     fn temp_name(&self) -> std::ffi::CString {
+        let tag = format!(".{:016x}.tmp", temp_tag());
+        let mut name = self.name.as_bytes();
+        let room = 255 - 1 - tag.len();
+        if name.len() > room {
+            let mut cut = room;
+            while cut > 0 && name[cut] & 0xC0 == 0x80 {
+                cut -= 1;
+            }
+            name = &name[..cut];
+        }
         let mut b = vec![b'.'];
-        b.extend_from_slice(self.name.as_bytes());
-        b.extend_from_slice(format!(".{:016x}.tmp", temp_tag()).as_bytes());
+        b.extend_from_slice(name);
+        b.extend_from_slice(tag.as_bytes());
         std::ffi::CString::new(b).expect("a name and hex hold no NUL")
     }
 
@@ -666,6 +700,18 @@ fn open_at(
     Ok(std::fs::File::from(unsafe { OwnedFd::from_raw_fd(fd) }))
 }
 
+/// Makes folder `name` in `dir`; one made meanwhile by another is no error.
+fn make_folder(dir: &std::fs::File, name: &std::ffi::CStr) -> io::Result<()> {
+    // SAFETY: `name` is NUL-terminated and `dir` is open.
+    if unsafe { libc::mkdirat(dir.as_raw_fd(), name.as_ptr(), 0o777) } == 0 {
+        return Ok(());
+    }
+    match io::Error::last_os_error() {
+        e if e.kind() == io::ErrorKind::AlreadyExists => Ok(()),
+        e => Err(e),
+    }
+}
+
 /// The target of the link held `O_PATH` in `link`.
 fn read_link(link: &std::fs::File) -> io::Result<Vec<u8>> {
     let mut to = vec![0u8; libc::PATH_MAX as usize];
@@ -686,8 +732,23 @@ fn read_link(link: &std::fs::File) -> io::Result<Vec<u8>> {
     Ok(to)
 }
 
-/// The kernel's `fs.protected_symlinks` rule in any folder others may write (sticky, or writable
-/// by group or anyone): the link must be the saver's, its folder owner's or root's.
+/// A link the save would not follow ([`may_follow`]), as a `PermissionDenied` worded as `EACCES`.
+#[derive(Debug)]
+pub struct LinkRefused {
+    /// The link, on the path the walk took to it.
+    pub link: PathBuf,
+}
+
+impl std::fmt::Display for LinkRefused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        io::Error::from_raw_os_error(libc::EACCES).fmt(f)
+    }
+}
+
+impl std::error::Error for LinkRefused {}
+
+/// Whether a link in `folder` may be followed: always where only its owner may write, else when
+/// the link is the saver's, the folder owner's or root's. A sticky folder counts as shared.
 fn may_follow(folder: &std::fs::Metadata, link: &std::fs::Metadata) -> bool {
     use std::os::unix::fs::MetadataExt;
     let shared = folder.mode() & (libc::S_ISVTX | libc::S_IWGRP | libc::S_IWOTH) != 0;
@@ -721,22 +782,30 @@ pub(crate) fn write_in_place(
     path: &Path,
     fill: impl FnOnce(&std::fs::File) -> io::Result<()>,
 ) -> io::Result<()> {
-    write_in_place_at(&Spot::of(path)?, fill)
+    write_in_place_at(&Spot::of(path, false)?, fill)
 }
 
-/// Rewrites the regular file at `spot` in its own inode. A synced copy of the old bytes, 0600,
-/// waits beside it until the new ones are synced, and a failed write puts them back; in a folder
-/// the user cannot write the copy is held in memory, up to [`HELD_BACKUP_MAX`]. Both files are
-/// opened once and used only through their descriptors: a link or FIFO there is refused without
-/// blocking, and no `O_CREAT` open of it is made, which a sticky folder refuses for another
-/// user's file.
+/// Rewrites the file the walk found at `spot` in its own inode, a synced 0600 copy of the old bytes
+/// beside it (in memory up to [`HELD_BACKUP_MAX`] where none fits) restored on a failed write.
 fn write_in_place_at(
     spot: &Spot,
     fill: impl FnOnce(&std::fs::File) -> io::Result<()>,
 ) -> io::Result<()> {
     use std::io::Seek;
-    let held = spot.open(libc::O_PATH | libc::O_NOFOLLOW, 0)?;
-    let f = reopen_held_as(held.into(), true)?;
+    use std::os::unix::fs::MetadataExt;
+    let Some(held) = &spot.held else {
+        return Err(io::ErrorKind::NotFound.into());
+    };
+    let f = reopen_held_as(held.try_clone()?.into(), true)?;
+    let (was, now) = (
+        f.metadata()?,
+        spot.open(libc::O_PATH | libc::O_NOFOLLOW, 0)?.metadata()?,
+    );
+    // Another file at the name since the walk: the save may be tried again. The held file keeps
+    // its inode number from being reused meanwhile.
+    if (was.dev(), was.ino()) != (now.dev(), now.ino()) {
+        return Err(io::Error::from_raw_os_error(libc::EAGAIN));
+    }
     let backup = match backup_beside(spot, &f) {
         Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
             (&f).rewind()?;
