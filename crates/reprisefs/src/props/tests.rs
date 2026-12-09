@@ -1300,3 +1300,29 @@ fn edit_opens_a_picture_paint_saves_in_paint_and_text_in_the_text_editor() {
     assert_eq!(editor("/d/notes.txt", "text/plain"), Some(Editor::Text));
     assert_eq!(editor("/d/a.pdf", "application/pdf"), None);
 }
+
+#[test]
+fn open_runs_the_default_program_else_shows_the_file_in_its_folder() {
+    let path = Path::new("/home/u/Downloads/a.qqz");
+    let program = Opening {
+        argv: vec!["viewer".into(), path.into()],
+        app: Some("viewer.desktop".parse().unwrap()),
+        dir: Some("/opt/viewer".into()),
+    };
+    assert_eq!(open_command(path, Ok(Some(program.clone()))), program);
+    let shown = Opening {
+        argv: vec!["reprise-explorer".into(), "--select".into(), path.into()],
+        app: None,
+        dir: None,
+    };
+    assert_eq!(
+        open_command(path, Ok(None)),
+        shown,
+        "no program for the type"
+    );
+    let refused = apps::ExecRefused {
+        name: "viewer".into(),
+        why: Box::new(apps::Refusal::Quoted),
+    };
+    assert_eq!(open_command(path, Err(refused)), shown, "a refused Exec=");
+}

@@ -132,6 +132,8 @@ pub struct Job {
     pub k_octets: i32,
     pub pages: i32,
     pub created: i64,
+    /// When the job finished, 0 while it has not or cupsd did not say.
+    pub completed: i64,
     /// CUPS still holds the job's files, which Restart-Job needs.
     pub preserved: bool,
 }
@@ -155,6 +157,7 @@ impl Job {
                 .or_else(|| g.int("job-media-sheets-completed"))
                 .unwrap_or(0),
             created: g.int("time-at-creation").unwrap_or(0) as i64,
+            completed: g.int("time-at-completed").unwrap_or(0) as i64,
             preserved: g.bool("job-preserved").unwrap_or(false),
         }
     }
@@ -249,7 +252,7 @@ const PRINTER_ATTRS: [&str; 12] = [
     "printer-type",
 ];
 
-const JOB_ATTRS: [&str; 10] = [
+const JOB_ATTRS: [&str; 11] = [
     "job-id",
     "job-printer-uri",
     "job-name",
@@ -259,6 +262,7 @@ const JOB_ATTRS: [&str; 10] = [
     "job-impressions",
     "job-media-sheets-completed",
     "time-at-creation",
+    "time-at-completed",
     "job-preserved",
 ];
 

@@ -25,6 +25,7 @@ pub enum TrayMsg {
     Open,
     Queue(usize),
     Balloon(u32),
+    BalloonButton(u32, usize),
 }
 
 /// What `msg` means while the menu shows `user`'s printers in `s`.
@@ -33,7 +34,8 @@ pub fn translate(msg: Msg, s: &Snapshot, user: &str) -> Option<TrayMsg> {
         Msg::Activate(..) => TrayMsg::Open,
         Msg::Clicked(_) => return menu(s, user).translate(msg),
         Msg::BalloonClicked(tag) => TrayMsg::Balloon(tag),
-        Msg::SecondaryActivate | Msg::Scroll(_) | Msg::BalloonButton(..) => return None,
+        Msg::BalloonButton(tag, i) => TrayMsg::BalloonButton(tag, i),
+        Msg::SecondaryActivate | Msg::Scroll(_) => return None,
     })
 }
 

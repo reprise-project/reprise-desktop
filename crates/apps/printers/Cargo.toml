@@ -16,6 +16,7 @@ repriseapp = { path = "../../repriseapp" }
 reprisekit = { path = "../../reprisekit" }
 reprisetray = { path = "../../reprisetray" }
 reprisefs = { path = "../../reprisefs" }
+repriseconf = { path = "../../repriseconf" }
 reprisebus = { path = "../../reprisebus" }
 libc.workspace = true
 inotify.workspace = true

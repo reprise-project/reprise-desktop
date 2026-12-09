@@ -87,6 +87,16 @@ pub(crate) fn start_through(
     by_reprise(&start).unwrap_or_else(|| own(argv, dir, scope, handoff))
 }
 
+/// Starts `open` in its program's app scope and folder, handed `handoff`; a failure is only
+/// logged.
+pub fn spawn_opening(open: &reprisefs::props::Opening, handoff: &Handoff) {
+    let argv =
+        reprisefs::scope::in_scope(&open.argv, open.app.as_ref().map(|a| a.app_id()).as_ref());
+    if let Err(e) = spawn_handed(&argv, open.dir.as_deref(), None, handoff) {
+        log::warn!("could not start {argv:?}: {e}");
+    }
+}
+
 /// [`spawn_in`] handed `handoff` ([`Handoff::apply`]): an `Event::Handoff`'s, for a program that
 /// starts a process itself in place of [`Reply::spawn`] (off the loop, or to report the exec's
 /// error), or the token a request carried.

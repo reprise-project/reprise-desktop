@@ -439,11 +439,14 @@ impl BtApp {
                             let globs = reprisefs::apps::mime_globs();
                             let terminal = repriseconf::current().terminal.clone();
                             let found = reprisefs::props::open_in(path, &globs, &apps, &terminal);
-                            receive::open_command(path, found)
+                            reprisefs::props::open_command(path, found)
                         } else {
-                            receive::shown_in_folder(path)
+                            reprisefs::props::shown_in_folder(path)
                         };
-                        self.spawn_with_token(&open);
+                        let handoff = (self.tray.as_ref())
+                            .and_then(|t| t.take_handoff())
+                            .unwrap_or_default();
+                        repriseapp::spawn_opening(&open, &handoff);
                     }
                 }
                 tray::TrayMsg::Airplane => {
@@ -1114,19 +1117,6 @@ impl BtApp {
                 tag,
                 &receive::balloon_buttons().each_ref().map(String::as_str),
             );
-        }
-    }
-
-    /// Starts `open` in its program's app scope and folder with the tray's activation token, so
-    /// its window comes up.
-    fn spawn_with_token(&self, open: &reprisefs::props::Opening) {
-        let argv =
-            reprisefs::scope::in_scope(&open.argv, open.app.as_ref().map(|a| a.app_id()).as_ref());
-        let handoff = (self.tray.as_ref())
-            .and_then(|t| t.take_handoff())
-            .unwrap_or_default();
-        if let Err(e) = repriseapp::spawn_handed(&argv, open.dir.as_deref(), None, &handoff) {
-            log::warn!("could not start {argv:?}: {e}");
         }
     }
 

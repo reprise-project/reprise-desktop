@@ -5600,6 +5600,7 @@ dependencies = [
  "log",
  "repriseapp",
  "reprisebus",
+ "repriseconf",
  "reprisefs",
  "reprisekit",
  "reprisetray",

@@ -513,6 +513,7 @@ mod tests {
             k_octets: 12,
             pages: 3,
             created: 0,
+            completed: 0,
             preserved: false,
         }
     }
