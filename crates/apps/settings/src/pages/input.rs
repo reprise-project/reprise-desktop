@@ -18,7 +18,7 @@ use reprisekit::controls::form::{Control, Form, Item};
 use reprisekit::controls::listbox::ListBox;
 use reprisekit::keycap::shown_chord;
 use reprisekit::pointer::{Click, DoubleClick};
-use reprisekit::raster::Rect;
+use reprisekit::raster::{Canvas, Rect};
 use reprisekit::theme::TextUnits;
 use reprisekit::tr;
 use reprisekit::trackbar::{self, TrackBar};
@@ -305,6 +305,8 @@ fn scroll_speed(a: Area, y: i32, ids: [&'static str; 5]) -> Vec<Item> {
 /// The Mouse page's test folder.
 pub const CLICK_TEST: &str = "click_test";
 const CLICK_TEST_Y: i32 = 120;
+/// The test folder's side at 100% text; it grows with the text.
+pub const CLICK_TEST_PX: i32 = 32;
 /// How far the rows under the test folder sit below where they would without it.
 const TEST_DY: i32 = 38;
 
@@ -314,6 +316,8 @@ pub struct ClickTest {
     /// Paired by whether the press was on the folder.
     pairs: DoubleClick<bool>,
     open: bool,
+    /// The side, scale and state of the folder the page holds.
+    shown: Option<(i32, i32, bool)>,
 }
 
 impl ClickTest {
@@ -325,12 +329,42 @@ impl ClickTest {
         double
     }
 
-    /// The folder, open or closed, on `page`.
-    pub fn show(&self, page: &mut Form) {
-        page.set_picture(CLICK_TEST, click_test_icon(self.open).canvas());
+    /// Whether `page` holds another folder than the one wanted at `px` and `scale`.
+    pub fn due(&self, px: i32, scale: i32) -> bool {
+        self.shown != Some((px, scale, self.open))
+    }
+
+    /// The folder on `page` at `px`, from the theme through `get` (a name at `px`) when it has
+    /// an open folder that differs from its closed one, else Reprise's own pair at `scale`.
+    pub fn show(
+        &mut self,
+        page: &mut Form,
+        px: i32,
+        scale: i32,
+        mut get: impl FnMut(&str) -> Option<Canvas>,
+    ) {
+        let closed = get("folder");
+        let open = closed.as_ref().and_then(|closed| {
+            ["folder-open", "folder-drag-accept"]
+                .into_iter()
+                .filter_map(&mut get)
+                .find(|open| open != closed)
+        });
+        let icon = match (closed, open) {
+            (Some(closed), Some(open)) => {
+                if self.open {
+                    open
+                } else {
+                    closed
+                }
+            }
+            _ => click_test_standin(self.open, px, scale),
+        };
+        page.set_picture(CLICK_TEST, icon);
         if let Some(it) = page.item_mut(CLICK_TEST) {
             it.name = Some(click_test_name(self.open));
         }
+        self.shown = Some((px, scale, self.open));
     }
 }
 
@@ -339,11 +373,14 @@ fn click_test_name(open: bool) -> String {
     tr!("pages-input-test-folder", state = state)
 }
 
-fn click_test_icon(open: bool) -> &'static Icon {
-    match open {
+/// Reprise's own test folder, `px` square at `scale`, for a theme without the folder.
+pub fn click_test_standin(open: bool, px: i32, scale: i32) -> Canvas {
+    let s = scale.max(1);
+    let icon: &'static Icon = match open {
         true => &icons::FOLDER_PAGE,
         false => &icons::FOLDER_32,
-    }
+    };
+    icons::sized(&[icon], px * s).at_scale(s)
 }
 
 pub fn mouse(a: Area) -> Form {
@@ -376,15 +413,15 @@ pub fn mouse(a: Area) -> Form {
         GX,
         TrackBar::new(0, DOUBLE_CLICK.count),
     ));
-    let (side, _) = icons::FOLDER_32.size();
-    let side = side as i32;
+    let side = CLICK_TEST_PX;
     items.push(
         Item::picture(
             CLICK_TEST,
             Rect::new(GX, CLICK_TEST_Y, side, side),
-            Some(click_test_icon(false).canvas()),
+            Some(click_test_standin(false, side, 1)),
         )
-        .named(click_test_name(false)),
+        .named(click_test_name(false))
+        .grows(),
     );
     items.push(Item::label_at(
         "click_test_note",

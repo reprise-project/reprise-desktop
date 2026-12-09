@@ -607,7 +607,7 @@ fn the_mouse_folder_turns_on_a_double_click_at_the_speed_the_slider_shows() {
     let press = |a: &mut SettingsApp, ctx: &mut Ctx, time| press_at(a, ctx, folder, time);
     let open = |a: &SettingsApp| match &a.sheet.open().item(pages::CLICK_TEST).unwrap().control {
         form::Control::Picture { canvas, .. } => {
-            canvas.as_ref() == Some(&reprisekit::art::icons::FOLDER_PAGE.canvas())
+            canvas.as_ref() == Some(&pages::click_test_standin(true, 32, 1))
         }
         c => panic!("the folder is a picture, not {c:?}"),
     };
