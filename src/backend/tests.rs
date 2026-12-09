@@ -2,7 +2,7 @@ use super::gamma::{GammaStep, Lut, gamma_step, lut_from_blob};
 use super::links::{LINK_TRIES, LinkStep, link_mode, link_step};
 use super::outputs::{Scan, ScanAction, asks_scan, replaced_monitor, replug, scan_action};
 use super::render::{
-    Due, INACTIVE_CALLBACK, callback_interval, due_now, glass_hold, waits_for_frame,
+    Due, INACTIVE_CALLBACK, callback_interval, due_now, frame_flags, glass_hold, waits_for_frame,
 };
 use super::schedule::{Asked, Pending, pointer_ask_renders};
 use super::steps::{MODE_TRIES, PendingMode, Step, next_step};
@@ -826,4 +826,19 @@ fn an_inactive_start_defers_the_reset_the_scan_and_input() {
         },
         "an inactive seat resets, scans and takes input only on its first activation"
     );
+}
+
+#[test]
+fn a_frame_showing_a_yuv_buffer_keeps_the_primary_plane_to_the_swapchain_format() {
+    use smithay::backend::drm::compositor::FrameFlags;
+    let any = FrameFlags::ALLOW_PRIMARY_PLANE_SCANOUT_ANY;
+    assert!(
+        frame_flags(false).contains(any),
+        "RGB only: any format may scan out"
+    );
+    assert!(
+        !frame_flags(true).contains(any),
+        "a YUV buffer shown: no other format"
+    );
+    assert!(frame_flags(true).contains(FrameFlags::ALLOW_SCANOUT));
 }

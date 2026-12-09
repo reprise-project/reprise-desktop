@@ -36,6 +36,33 @@ use super::{
     screen_of, surface_mut,
 };
 
+/// The flags a frame renders with. A full-output client buffer may take the primary plane in any
+/// format the plane scans (a 10-bit video over the 8-bit swapchain); Smithay's test commit rejects
+/// what the plane cannot show. While a YUV buffer is shown it may not, so it never changes colour
+/// encoding between plane and frame (`reprisescene::plane_format`).
+pub(super) fn frame_flags(yuv_shown: bool) -> FrameFlags {
+    match yuv_shown {
+        true => FrameFlags::DEFAULT,
+        false => FrameFlags::DEFAULT | FrameFlags::ALLOW_PRIMARY_PLANE_SCANOUT_ANY,
+    }
+}
+
+/// Whether any of `elements` shows a client buffer in a format [`reprisescene::plane_format`]
+/// keeps off planes.
+fn shows_yuv(renderer: &mut GlesRenderer, elements: &[OutputElement]) -> bool {
+    use smithay::backend::{
+        allocator::Buffer,
+        renderer::element::{RenderElement, UnderlyingStorage},
+    };
+    elements
+        .iter()
+        .any(|e| match e.underlying_storage(renderer) {
+            Some(UnderlyingStorage::Wayland(b)) => smithay::wayland::dmabuf::get_dmabuf(b)
+                .is_ok_and(|d| !reprisescene::plane_format(d.format().code)),
+            _ => false,
+        })
+}
+
 fn flip_time(
     state: &State,
     meta: Option<&DrmEventMetadata>,
@@ -239,7 +266,8 @@ pub(super) fn render(state: &mut State, head: Head) {
     let mut empty = false;
     let shared = Arc::clone(&s.compositor);
     let mut compositor = lock(&shared);
-    let rendered = compositor.render_frame(&mut b.renderer, &elements, clear, FrameFlags::DEFAULT);
+    let flags = frame_flags(shows_yuv(&mut b.renderer, &elements));
+    let rendered = compositor.render_frame(&mut b.renderer, &elements, clear, flags);
     let modeset = compositor.surface().commit_pending();
     let mut feedback = None;
     let drawn = match rendered {
@@ -392,7 +420,8 @@ fn render_copy(
     let shared = Arc::clone(&s.compositor);
     let mut compositor = lock(&shared);
     let black = smithay::backend::renderer::Color32F::BLACK;
-    let rendered = compositor.render_frame(&mut b.renderer, &elements, black, FrameFlags::DEFAULT);
+    let flags = frame_flags(shows_yuv(&mut b.renderer, &elements));
+    let rendered = compositor.render_frame(&mut b.renderer, &elements, black, flags);
     let modeset = compositor.surface().commit_pending();
     let (drawn, empty) = match rendered {
         Ok(r) => (!r.is_empty, r.is_empty),

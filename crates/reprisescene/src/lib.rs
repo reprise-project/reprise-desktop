@@ -27,7 +27,7 @@ mod render;
 mod scene;
 mod surface;
 
-pub use grid::surface_elements;
+pub use grid::{plane_format, surface_elements};
 pub use node::{
     BufferId, CustomElement, CustomId, CustomNode, Input, NodeId, NodeType, RectId, SurfaceId,
     TreeId,
