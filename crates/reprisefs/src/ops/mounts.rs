@@ -33,12 +33,18 @@ pub fn is_mount_point(path: &Path) -> bool {
 /// source.
 pub fn refuse_mount_point(path: &Path) -> io::Result<()> {
     if is_mount_point(path) || mount_points().contains(&lexical_canonical(path)) {
-        return Err(io::Error::new(
-            io::ErrorKind::ResourceBusy,
-            format!("{} is the root of a mounted drive", path.display()),
-        ));
+        return Err(mount_root_error(path));
     }
     Ok(())
+}
+
+/// The error naming `path` as a mounted drive's root, which a move or merge does not take.
+pub(crate) fn mount_root_error(path: &Path) -> io::Error {
+    let path = path.display().to_string();
+    io::Error::new(
+        io::ErrorKind::ResourceBusy,
+        reprisekit::tr!("mount-root", path = path.as_str()),
+    )
 }
 
 /// `Err` when a folder anywhere under `root` is a [`mount_root`] or a mount point in the mount
