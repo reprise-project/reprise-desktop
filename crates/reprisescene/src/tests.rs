@@ -2173,6 +2173,58 @@ fn at_a_fractional_scale_each_device_pixel_hits_the_leaf_drawn_there_at_a_point_
 }
 
 #[test]
+fn an_opaque_region_covers_a_surface_only_whole() {
+    use crate::grid::covers;
+    let r = |x, y, w, h| Rectangle::<i32, Logical>::new((x, y).into(), (w, h).into());
+    let size = (100, 50).into();
+    assert!(
+        covers(Some(&[r(0, 0, 100, 50)]), size),
+        "one rect over the surface covers it"
+    );
+    assert!(
+        covers(Some(&[r(0, 0, 100, 20), r(0, 20, 100, 30)]), size),
+        "two rects tiling the surface cover it"
+    );
+    assert!(
+        !covers(Some(&[r(0, 0, 100, 49)]), size),
+        "a row left out is not covered"
+    );
+    assert!(!covers(None, size), "no opaque region covers nothing");
+}
+
+#[test]
+fn only_the_screen_render_offers_a_fully_opaque_surface_to_the_planes() {
+    use crate::render::{Mode, surface_kind};
+    let anchor = TestScene::new().root().node();
+    let passed = Cell::new(false);
+    let below = Mode::Below {
+        anchor,
+        passed: &passed,
+    };
+    let mut on = view(100, 100);
+    on.scanout = true;
+    let off = view(100, 100);
+    assert!(Mode::Screen.offers_planes(&on));
+    assert!(
+        !Mode::Screen.offers_planes(&off),
+        "a view that does not ask"
+    );
+    for mode in [Mode::Picture, Mode::Backdrop, below] {
+        assert!(
+            !mode.offers_planes(&on),
+            "pictures and backdrops never offer"
+        );
+    }
+    assert_eq!(surface_kind(true, 1.0), Kind::ScanoutCandidate);
+    assert_eq!(
+        surface_kind(true, 0.5),
+        Kind::Unspecified,
+        "a faded surface"
+    );
+    assert_eq!(surface_kind(false, 1.0), Kind::Unspecified);
+}
+
+#[test]
 fn only_rgb_buffers_go_to_a_plane() {
     use crate::plane_format;
     for rgb in [

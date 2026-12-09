@@ -77,6 +77,9 @@ pub struct Config {
     /// `[display] auto_rotate`: the built-in screen turns with the machine while an accelerometer
     /// reports which way up it is held; off is the rotation lock.
     pub auto_rotate: bool,
+    /// `[display] overlay_planes`: an opaque client buffer may go to an overlay plane instead of
+    /// being drawn into the frame, except while a window is dragged or resized.
+    pub overlay_planes: bool,
     pub outputs: Vec<OutputConfig>,
     pub adaptive_sync: VrrPolicy,
     pub window_snapping: SnapConfig,
@@ -198,6 +201,7 @@ impl Default for Config {
             gpu: None,
             all_gpus: false,
             auto_rotate: true,
+            overlay_planes: false,
             outputs: Vec::new(),
             adaptive_sync: VrrPolicy::Off,
             window_snapping: SnapConfig::default(),

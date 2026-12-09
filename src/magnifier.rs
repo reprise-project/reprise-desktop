@@ -580,6 +580,7 @@ pub fn output_elements(
         cursor,
         cursors,
         pointer,
+        scanout,
     } = parts;
     let p = (
         pointer.x - f64::from(geo.loc.x),
@@ -623,6 +624,7 @@ pub fn output_elements(
                     cursor,
                     cursors,
                     pointer,
+                    scanout,
                 };
                 return crate::render::output_elements(
                     renderer,
@@ -642,6 +644,7 @@ pub fn output_elements(
             cursor,
             cursors,
             pointer,
+            scanout: false,
         },
         output,
         (0, 0).into(),
@@ -673,6 +676,7 @@ pub fn output_elements(
                 cursor,
                 cursors,
                 pointer,
+                scanout: false,
             },
             output,
             at,

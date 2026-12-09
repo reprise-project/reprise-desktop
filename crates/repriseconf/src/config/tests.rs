@@ -314,6 +314,16 @@ fn display_all_gpus_is_off_unless_set() {
 }
 
 #[test]
+fn overlay_planes_are_off_unless_turned_on() {
+    assert!(!Config::default().overlay_planes);
+    assert!(
+        Config::parse("[display]\noverlay_planes = true\n")
+            .unwrap()
+            .overlay_planes
+    );
+}
+
+#[test]
 fn auto_rotate_is_on_unless_turned_off() {
     assert!(Config::default().auto_rotate);
     assert!(
