@@ -140,7 +140,7 @@ pub(crate) fn unmerge(
         .collect::<io::Result<Vec<_>>>()?;
     let leaf = parts.pop().ok_or(io::ErrorKind::InvalidInput)?;
     let root = bin_root(&from.bin.files)?;
-    if drive_away(root) {
+    if drive_away(root, super::read_mount_table) {
         return Err(io::Error::new(
             io::ErrorKind::NotFound,
             tr!("undo-restore-drive-away"),
@@ -277,12 +277,15 @@ fn stays(why: Stays, held: bool) -> io::Result<Unmerged> {
     Ok(Unmerged::Stays { why, held })
 }
 
-/// Whether `root` is a drive's trash whose drive is not mounted now: the trash is not there, nor
-/// is its drive's top a mount point.
-fn drive_away(root: &Path) -> bool {
+/// Whether `root` is a drive's trash whose drive is not mounted now: the trash cannot be reached,
+/// and the mount table `table` returns holds no drive at its top (no line, or an idle automount's
+/// autofs). By the table, since a bind mount's top has its parent's device and an autofs point has
+/// a device of its own.
+pub(super) fn drive_away(root: &Path, table: impl FnOnce() -> Vec<u8>) -> bool {
     topdir_of(root).is_some_and(|top| {
-        !crate::ops::is_mount_point(top)
-            && std::fs::symlink_metadata(root).is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
+        // The table is read after the trash is reached, which brings an automount's drive up.
+        std::fs::symlink_metadata(root).is_err()
+            && super::fs_on_top_in(&table(), top).is_none_or(|fs| fs == "autofs")
     })
 }
 
