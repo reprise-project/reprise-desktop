@@ -605,7 +605,10 @@ launcher-search = Search
 launcher-results = Results
 
 ## replacebox
-replacebox-merge-text = If files in the existing folder have the same names as files in the folder you are moving or copying, they will be replaced. Do you still want to move or copy the folder?
+replacebox-merge-text = { $op ->
+    [restore] If files in the existing folder have the same names as files in the folder you are restoring, they will be moved to the Recycle Bin and replaced. Do you still want to restore the folder?
+   *[put] If files in the existing folder have the same names as files in the folder you are moving or copying, they will be replaced. Do you still want to move or copy the folder?
+}
 
 ## traycustomize
 traycustomize-all-icons = &Always show all icons and notifications on the taskbar

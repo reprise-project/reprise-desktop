@@ -956,7 +956,12 @@ impl Explorer {
         // A put into a zip replaces whatever it lands on, and a file inside a merge has no
         // numbered name to take.
         let keep_both = ask.folder.is_none() && ask.pending.zip().is_none();
+        let op = match ask.pending {
+            Pending::Put(_) => replacebox::Op::Put,
+            Pending::Restore(_) => replacebox::Op::Restore,
+        };
         let fields = replacebox::Fields {
+            op,
             name: ask.name,
             folder: ask.folder,
             subject,
