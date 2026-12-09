@@ -4612,7 +4612,7 @@ fn erasing_what_was_made_that_stops_part_way_keeps_what_it_named_and_names_the_f
         [
             (
                 String::new(),
-                Why::Stuck("a folder in it was replaced while it was removed".into())
+                Why::Stuck(reprisekit::tr!("erase-folder-replaced"))
             ),
             ("sub/x".to_string(), Why::Changed),
         ]

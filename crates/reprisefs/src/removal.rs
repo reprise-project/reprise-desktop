@@ -154,7 +154,7 @@ impl Removal {
     fn run(&self, bins: Option<&Bins>, m: &Meter) -> io::Result<Removed> {
         match self {
             Removal::Trash { path, known } => {
-                let bins = bins.ok_or_else(|| io::Error::other("cannot find the Recycle Bin"))?;
+                let bins = bins.ok_or_else(trash::NoTrash::error)?;
                 let (trashed, purged) = bins.trash_measured(path, *known)?;
                 Ok(Removed::Trashed { trashed, purged })
             }
