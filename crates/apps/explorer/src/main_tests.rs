@@ -53,6 +53,11 @@ pub(crate) fn scratch_bin() {
     reprisefs::configfile::set_path(Some(scratch().join("config.toml")));
 }
 
+/// `$XDG_DATA_HOME` is process-wide, so tests that point the trash at a temporary home take turns,
+/// and so do the tests that trash into the scratch one ([`scratch_bin`]), whose bin would
+/// otherwise be the other test's. An Undo that takes back a copy or an extract trashes too.
+pub(crate) static TRASH_ENV: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// Saves land in a scratch state dir, thumbnails in a scratch cache dir and the Recycle Bin in
 /// [`scratch_bin`], never the developer's own, and `xdg-open` is a stand-in
 /// ([`stand_in_xdg_open`]); set once per process, before a test changes them.
@@ -307,6 +312,23 @@ pub(crate) fn wake_until(ex: &mut Explorer, ctx: &mut Ctx, done: impl Fn(&Explor
         std::thread::sleep(std::time::Duration::from_millis(10));
         ex.wake(ctx);
     }
+}
+
+/// Navigate to the typed `text`, waking `ex` until the check of it answered: the replies of both.
+/// The check waits only the listing wait, which a starved test thread can miss.
+#[track_caller]
+pub(crate) fn navigate(ex: &mut Explorer, text: &str, ctx: &mut Ctx) -> Reply {
+    let mut reply = ex.run(Command::Navigate(text.into()), ctx);
+    let end = std::time::Instant::now() + LIST_WAIT;
+    while ex.checking.is_some() {
+        assert!(
+            std::time::Instant::now() < end,
+            "the typed address was checked"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        reply = reply.and(ex.wake(ctx));
+    }
+    reply
 }
 
 /// Alt with `c`.

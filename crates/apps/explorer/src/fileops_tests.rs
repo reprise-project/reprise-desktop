@@ -4,7 +4,7 @@ use super::*;
 use crate::commands::Command;
 use crate::dialogs::Dialog;
 use crate::place::Place;
-use crate::tests::test_ctx;
+use crate::tests::{TRASH_ENV, test_ctx};
 use reprisebus::mutex::lock;
 use reprisefs::apps::AppEntry;
 use reprisefs::sendto::SendToRow;
@@ -87,11 +87,6 @@ fn app(name: &str, id: &str, mimes: &[&str]) -> AppEntry {
         dbus_activatable: false,
     }
 }
-
-/// `$XDG_DATA_HOME` is process-wide, so tests that point the trash at a temporary home take turns,
-/// and so do the tests that delete into the scratch one ([`crate::tests::scratch_bin`]), whose
-/// bin would otherwise be the other test's.
-static TRASH_ENV: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// Points `$XDG_DATA_HOME` at `dir` and `$XDG_CONFIG_HOME` at `dir/config` (the test's Recycle Bin
 /// settings), with no drives (only the home trash is listed), and puts back the scratch home on drop

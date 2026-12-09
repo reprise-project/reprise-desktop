@@ -207,6 +207,7 @@ fn extract_all_picks_a_folder_and_shows_the_archives_folder_made_in_it() {
 
 #[test]
 fn undo_after_extract_all_takes_back_the_folder_it_made_and_nothing_else() {
+    let _guard = reprisebus::mutex::lock(&TRASH_ENV);
     let (dir, zip) = pack();
     let to = dir.path().join("to");
     std::fs::create_dir(&to).expect("mkdir");

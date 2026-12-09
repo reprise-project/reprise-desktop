@@ -92,7 +92,7 @@ fn navigating_to_the_current_address_re_lists_the_folder() {
     assert_eq!(ex.items.len(), 1);
 
     std::fs::write(dir.path().join("two.txt"), "2").expect("write");
-    let reply = ex.run(Command::Navigate(here.address_in(&[])), &mut ctx);
+    let reply = navigate(&mut ex, &here.address_in(&[]), &mut ctx);
 
     assert!(reply.redraw);
     assert_eq!(ex.items.len(), 2, "the new file shows without a refresh");
@@ -146,7 +146,7 @@ fn a_typed_file_opens_with_its_program() {
     let mut ex = test_explorer(here.clone(), &mut ctx);
     ex.app_index = opener_index();
 
-    let reply = ex.run(Command::Navigate(notes.display().to_string()), &mut ctx);
+    let reply = navigate(&mut ex, &notes.display().to_string(), &mut ctx);
 
     assert!(opens(&reply, &notes), "the opener gets the file: {reply:?}");
     assert!(ex.dialog().is_none(), "no Cannot find box");
@@ -173,10 +173,10 @@ fn a_typed_launcher_runs_and_a_typed_disk_image_asks_to_mount() {
     let mut ctx = test_ctx();
     let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
 
-    let reply = ex.run(Command::Navigate(launcher.display().to_string()), &mut ctx);
+    let reply = navigate(&mut ex, &launcher.display().to_string(), &mut ctx);
     assert_eq!(reply.spawn, [vec![foot.into_os_string()]]);
 
-    ex.run(Command::Navigate(image.display().to_string()), &mut ctx);
+    navigate(&mut ex, &image.display().to_string(), &mut ctx);
     match ex.dialog() {
         Some(crate::dialogs::Dialog::Confirm(c)) => {
             assert!(c.mount, "the mount question");
@@ -707,7 +707,7 @@ fn a_typed_folder_that_is_not_there_leaves_its_text_selected() {
         typed.len()..typed.len(),
         "typed, nothing selected"
     );
-    ex.run(Command::Navigate(typed.clone()), &mut ctx);
+    navigate(&mut ex, &typed, &mut ctx);
     assert!(
         matches!(ex.dialog(), Some(crate::dialogs::Dialog::Message { text, .. }) if text.starts_with("Cannot find")),
         "the Cannot find box"
