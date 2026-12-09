@@ -93,6 +93,8 @@ pub struct Style {
     /// A dialog's content in the window colour over its button band, which a 1 px rule of this
     /// colour tops; None keeps the dialog one face.
     pub dialog_band: Option<Color>,
+    /// Dimmed text (a list row's detail) on a selected item box; None keeps `gray_text`.
+    pub dimmed_on_selection: Option<Color>,
     /// A program's work area round its document (a picture editor's canvas surround), top and
     /// foot of a gradient; None fills it with the scheme's button shadow.
     pub workspace: Option<[Color; 2]>,
@@ -253,6 +255,7 @@ impl Style {
             selection_box: None,
             desktop_label_edge: None,
             dialog_band: None,
+            dimmed_on_selection: None,
             workspace: None,
             caption_tabs: None,
             panes: None,
@@ -719,6 +722,11 @@ impl Style {
 
     pub fn with_selection_box(mut self, b: SelectionBox) -> Style {
         self.selection_box = Some(b);
+        self
+    }
+
+    pub fn with_dimmed_on_selection(mut self, ink: Color) -> Style {
+        self.dimmed_on_selection = Some(ink);
         self
     }
 

@@ -10,7 +10,7 @@ Glass Light replace with a clash 1 a2acd0570725af65
 Glass Light replace with a clash 2 b4512909d4c28f6f
 Glass Light number 1 eb46d065f6c7e7b2
 Glass Light number 2 8e375d1619b36e79
-Glass Dark replace with a clash 1 ee4f9553c26c8b65
-Glass Dark replace with a clash 2 5d3f136a1f8d3a66
+Glass Dark replace with a clash 1 a83cf6ddd806c96c
+Glass Dark replace with a clash 2 31ceeccd86befef4
 Glass Dark number 1 7d9ef01647376f85
 Glass Dark number 2 9ed27b62252c047f

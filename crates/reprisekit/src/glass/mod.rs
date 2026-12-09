@@ -680,6 +680,7 @@ fn build_at(s: &Settings, scale: i32) -> crate::style::Style {
         style
             .with_painted(Part::PlacesTile, move || items::dark_places(scale))
             .with_painted(Part::ListItem, move || items::dark_items(scale))
+            .with_dimmed_on_selection(DARK_DIMMED_ON_SELECTION)
     } else {
         style
     };
@@ -1015,6 +1016,10 @@ fn greyed_choice_text(mode: Mode) -> Color {
         Mode::Dark => Color::rgb(0x87, 0x87, 0x87),
     }
 }
+
+/// Dark Glass's dimmed text on a selected item box, focused or not: between [`DARK_TEXT`] and
+/// the grey text the box would swallow. Light Glass keeps `gray_text`.
+pub(crate) const DARK_DIMMED_ON_SELECTION: Color = Color::rgb(0xC4, 0xC8, 0xCD);
 
 /// A greyed push button's label in `mode`.
 fn greyed_button_text(mode: Mode) -> Color {
