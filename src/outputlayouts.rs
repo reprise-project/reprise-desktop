@@ -246,6 +246,9 @@ impl State {
             match req.mode.filter(|_| head.enabled && req.enabled) {
                 // A head lit just before this runs its first modeset still: busy until it lands.
                 Some(i) => crate::backend::retry_mode(self, &head.output, i),
+                None if crate::backend::enable_queued(self, &head.output) => {
+                    log::debug!("output {name}: the saved layout waits for its display");
+                }
                 None => log::warn!("output {name}: the saved layout was refused"),
             }
         }

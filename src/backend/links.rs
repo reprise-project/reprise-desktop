@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use smithay::{backend::drm::DrmDevice, reexports::drm::control::connector};
 
 use crate::{compositor::State, config::OutputMode, output::ModeInfo};
@@ -70,21 +72,35 @@ pub(super) fn link_mode(
         .or_else(|| crate::output::pick_mode(modes, None))
 }
 
+/// The link-status of each driven output, read before a scan: an unplug in the scan sends a
+/// commit out, and a read after it would wait on it.
+pub(super) fn link_statuses(state: &State) -> HashMap<Head, u64> {
+    let Some(b) = state.backend.as_ref() else {
+        return HashMap::new();
+    };
+    gated(b, "link-status read");
+    (b.surfaces.iter())
+        .filter_map(|(&head, s)| {
+            let d = b.devices.of(head)?;
+            Some((head, link_status(&d.drm, s.connector.handle())?.1))
+        })
+        .collect()
+}
+
 /// On a hotplug uevent the kernel expects every connector whose link-status went BAD to get a modeset with
 /// link-status GOOD, which trains the link again (drm-kms "link-status"): with the same mode, or a new
 /// one when the scan no longer lists it (`link_mode`), which is set first.
-pub(super) fn check_links(state: &mut State) {
+pub(super) fn check_links(state: &mut State, statuses: &HashMap<Head, u64>) {
     let Some(b) = state.backend.as_mut() else {
         return;
     };
-    gated(b, "link-status read");
     let mut due = Vec::new();
     let mut switch = Vec::new();
     for (&head, s) in b.surfaces.iter_mut() {
         let Some(d) = b.devices.of(head) else {
             continue;
         };
-        let status = link_status(&d.drm, s.connector.handle()).map(|(_, v)| v);
+        let status = statuses.get(&head).copied();
         log::debug!("{}: link-status {status:?}", s.output.name());
         match link_step(status == Some(LINK_BAD), s.hw.link_tries) {
             LinkStep::Good => {

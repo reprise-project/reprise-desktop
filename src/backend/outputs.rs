@@ -14,7 +14,7 @@ use smithay::{
     output::{Mode as WlMode, Output, PhysicalProperties},
     reexports::{
         calloop::timer::{TimeoutAction, Timer},
-        drm::control::{ModeTypeFlags, connector},
+        drm::control::{ModeTypeFlags, connector, crtc},
         wayland_server::backend::GlobalId,
     },
 };
@@ -71,14 +71,23 @@ pub(super) fn scan_connectors(
             return;
         }
     };
-    for event in events {
-        let (scan, connector, crtc) = match event {
-            DrmScanEvent::Connected { connector, crtc } => (Scan::Connected, connector, crtc),
-            DrmScanEvent::Changed { connector, crtc } => (Scan::Changed, connector, crtc),
-            DrmScanEvent::Disconnected { connector, crtc } => (Scan::Disconnected, connector, crtc),
-        };
+    let edids: Edids = (d.scanner.connectors().values())
+        .filter(|c| c.state() == connector::State::Connected)
+        .filter_map(|c| Some((c.handle(), edid_properties(&d.drm, c)?)))
+        .collect();
+    let events: Vec<_> = (events.into_iter())
+        .map(|event| match event {
+            DrmScanEvent::Connected { connector, crtc } => (Scan::Connected, (connector, crtc)),
+            DrmScanEvent::Changed { connector, crtc } => (Scan::Changed, (connector, crtc)),
+            DrmScanEvent::Disconnected { connector, crtc } => {
+                (Scan::Disconnected, (connector, crtc))
+            }
+        })
+        .collect();
+    let replaced = replaced(state, node, &events, &edids);
+    for (scan, (connector, crtc)) in replug(events, replaced, |(c, _)| c.handle()) {
         match crtc {
-            Some(crtc) => apply_scan(state, scan, connector, Head { node, crtc }),
+            Some(crtc) => apply_scan(state, scan, connector, Head { node, crtc }, &edids),
             None if scan == Scan::Connected => {
                 log::warn!("{}: no free CRTC", connector_name(&connector));
             }
@@ -86,8 +95,88 @@ pub(super) fn scan_connectors(
         }
     }
     for (connector, head) in unheld(state, node) {
-        apply_scan(state, Scan::Connected, connector, head);
+        apply_scan(state, Scan::Connected, connector, head, &edids);
     }
+}
+
+/// The monitors on a device's connected connectors as their EDIDs name them, read at the start
+/// of a scan: an unplug in the scan sends a commit out, and an EDID read then would wait on it.
+type Edids = HashMap<connector::Handle, PhysicalProperties>;
+
+/// The held connectors whose monitor `replaced_monitor` finds replaced, with their new infos.
+fn replaced(
+    state: &State,
+    node: DrmNode,
+    events: &[(Scan, (connector::Info, Option<crtc::Handle>))],
+    edids: &Edids,
+) -> Vec<(connector::Info, Option<crtc::Handle>)> {
+    let Some(b) = state.backend.as_ref() else {
+        return Vec::new();
+    };
+    let Some(d) = b.devices.get(node) else {
+        return Vec::new();
+    };
+    let plugged = |c: connector::Handle| {
+        (events.iter()).any(|(scan, (i, _))| *scan != Scan::Changed && i.handle() == c)
+    };
+    let held = (b.surfaces.iter().map(|(h, s)| (h, &s.output, &s.connector)))
+        .chain(b.parked.iter().map(|(h, p)| (h, &p.output, &p.connector)))
+        .filter(|(h, _, _)| h.node == node);
+    let mut replaced = Vec::new();
+    for (head, output, held) in held {
+        let Some(now) = d.scanner.connectors().get(&held.handle()) else {
+            continue;
+        };
+        let connected = now.state() == connector::State::Connected;
+        let edid = edids.get(&now.handle());
+        if replaced_monitor(
+            &output.physical_properties(),
+            connected,
+            plugged(now.handle()),
+            edid,
+        ) {
+            log::info!("{}: another monitor took its place", output.name());
+            replaced.push((now.clone(), Some(head.crtc)));
+        }
+    }
+    replaced
+}
+
+/// Whether a held output's monitor was replaced: connected, no plug or unplug of its own in the
+/// scan, and an EDID naming another monitor than `held` (any, for an output made without one).
+pub(super) fn replaced_monitor(
+    held: &PhysicalProperties,
+    connected: bool,
+    plugged: bool,
+    edid: Option<&PhysicalProperties>,
+) -> bool {
+    fn id(p: &PhysicalProperties) -> (&str, &str, &str) {
+        (&p.make, &p.model, &p.serial_number)
+    }
+    connected && !plugged && edid.is_some_and(|now| id(now) != id(held))
+}
+
+/// The scan's `events` with each `replaced` connector read as an unplug and a plug in place of
+/// its `Changed`. Unplugs go first, then plugs, so no step sees one monitor on two connectors.
+pub(super) fn replug<T: Clone, K: PartialEq>(
+    events: Vec<(Scan, T)>,
+    replaced: Vec<T>,
+    key: impl Fn(&T) -> K,
+) -> Vec<(Scan, T)> {
+    let is_replaced = |t: &T| replaced.iter().any(|r| key(r) == key(t));
+    let mut out: Vec<(Scan, T)> = (events.into_iter())
+        .filter(|(scan, t)| *scan != Scan::Changed || !is_replaced(t))
+        .collect();
+    for r in &replaced {
+        out.push((Scan::Disconnected, r.clone()));
+        out.push((Scan::Connected, r.clone()));
+    }
+    out.sort_by_key(|(scan, _)| match scan {
+        Scan::Disconnected => 0,
+        Scan::Connected => 1,
+        Scan::Changed => 2,
+    });
+    out
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -125,16 +214,22 @@ pub(super) fn scan_action(driven: bool, parked: bool, scan: Scan, modes: bool) -
     }
 }
 
-fn apply_scan(state: &mut State, scan: Scan, connector: connector::Info, head: Head) {
+fn apply_scan(
+    state: &mut State,
+    scan: Scan,
+    connector: connector::Info,
+    head: Head,
+    edids: &Edids,
+) {
     let Some(b) = state.backend.as_ref() else {
         return;
     };
     let driven = b.surfaces.contains_key(&head);
     let parked = b.parked.contains_key(&head);
     match scan_action(driven, parked, scan, !connector.modes().is_empty()) {
-        ScanAction::Connect => connector_connected(state, connector, head, true),
-        ScanAction::Park => connector_connected(state, connector, head, false),
-        ScanAction::Refresh => connector_changed(state, connector, head),
+        ScanAction::Connect => connector_connected(state, connector, head, true, edids),
+        ScanAction::Park => connector_connected(state, connector, head, false, edids),
+        ScanAction::Refresh => connector_changed(state, connector, head, edids),
         ScanAction::Disconnect => connector_disconnected(state, head),
         ScanAction::Ignore => {}
     }
@@ -223,28 +318,15 @@ fn connector_connected(
     connector: connector::Info,
     head: Head,
     into_layout: bool,
+    edids: &Edids,
 ) {
     let name = connector_name(&connector);
     let Some(b) = state.backend.as_mut() else {
         return;
     };
-    gated(b, "EDID read");
-    let Some(d) = b.devices.of(head) else {
-        return;
-    };
-    let info = display_info::for_connector(&d.drm, connector.handle());
-    let field = |f: Option<String>| f.unwrap_or_else(|| "Unknown".into());
-    let (w_mm, h_mm) = connector.size().unwrap_or((0, 0));
-    let output = Output::new(
-        name,
-        PhysicalProperties {
-            size: (w_mm as i32, h_mm as i32).into(),
-            subpixel: connector.subpixel().into(),
-            make: field(info.as_ref().and_then(|i| i.make())),
-            model: field(info.as_ref().and_then(|i| i.model())),
-            serial_number: field(info.as_ref().and_then(|i| i.serial())),
-        },
-    );
+    let props = (edids.get(&connector.handle()).cloned())
+        .unwrap_or_else(|| properties_without_edid(&connector));
+    let output = Output::new(name, props);
     set_preferred(&output, &connector);
     output
         .user_data()
@@ -273,6 +355,29 @@ fn connector_connected(
     }
 }
 
+/// The monitor on `connector` as its EDID names it; `None` when it has no EDID that parses.
+fn edid_properties(drm: &DrmDevice, connector: &connector::Info) -> Option<PhysicalProperties> {
+    let info = display_info::for_connector(drm, connector.handle())?;
+    let field = |f: Option<String>| f.unwrap_or_else(|| "Unknown".into());
+    Some(PhysicalProperties {
+        make: field(info.make()),
+        model: field(info.model()),
+        serial_number: field(info.serial()),
+        ..properties_without_edid(connector)
+    })
+}
+
+fn properties_without_edid(connector: &connector::Info) -> PhysicalProperties {
+    let (w_mm, h_mm) = connector.size().unwrap_or((0, 0));
+    PhysicalProperties {
+        size: (w_mm as i32, h_mm as i32).into(),
+        subpixel: connector.subpixel().into(),
+        make: "Unknown".into(),
+        model: "Unknown".into(),
+        serial_number: "Unknown".into(),
+    }
+}
+
 fn set_preferred(output: &Output, connector: &connector::Info) {
     if let Some(i) = crate::output::pick_mode(&mode_infos(connector), None) {
         output.set_preferred(WlMode::from(connector.modes()[i]));
@@ -281,8 +386,8 @@ fn set_preferred(output: &Output, connector: &connector::Info) {
 
 /// Give the output holding `head` the connector's new mode list. A driven output whose mode is
 /// gone takes another (`link_mode`); a parked one that had no modes is connected afresh, which
-/// also reads the EDID its first probe lacked.
-fn connector_changed(state: &mut State, connector: connector::Info, head: Head) {
+/// also takes the EDID its first probe lacked.
+fn connector_changed(state: &mut State, connector: connector::Info, head: Head, edids: &Edids) {
     let Some(b) = state.backend.as_mut() else {
         return;
     };
@@ -327,7 +432,7 @@ fn connector_changed(state: &mut State, connector: connector::Info, head: Head) 
         b.parked.remove(&head);
     }
     let into_layout = !connector.modes().is_empty();
-    connector_connected(state, connector, head, into_layout);
+    connector_connected(state, connector, head, into_layout, edids);
 }
 
 pub(super) fn connector_disconnected(state: &mut State, head: Head) {

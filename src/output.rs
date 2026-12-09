@@ -398,7 +398,11 @@ impl State {
         let at = self.back_place(output);
         set_placement(output, at.map(Point::from));
         if !self.enable_configured(output) {
-            log::error!("output {name}: no output state accepted, leaving it out");
+            if crate::backend::enable_queued(self, output) {
+                log::info!("output {name}: joins the layout once its display is free");
+            } else {
+                log::error!("output {name}: no output state accepted, leaving it out");
+            }
             return;
         }
         log::info!("output {name}: in the layout");
@@ -477,6 +481,9 @@ impl State {
             None,
         );
         if !crate::backend::enable(self, output, index) {
+            if crate::backend::enable_queued(self, output) {
+                return false;
+            }
             log::warn!(
                 "output {name}: the configured output state was refused, trying the preferred mode"
             );
