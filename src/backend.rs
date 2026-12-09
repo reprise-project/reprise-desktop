@@ -12,6 +12,7 @@ mod commit;
 mod devices;
 #[cfg(test)]
 pub mod fake;
+mod feedback;
 mod gamma;
 mod inputfds;
 mod links;
@@ -68,7 +69,7 @@ use smithay::{
         wayland_server::backend::GlobalId,
     },
     utils::DeviceFd,
-    wayland::dmabuf::{DmabufFeedbackBuilder, DmabufGlobal, DmabufState},
+    wayland::dmabuf::{DmabufFeedback, DmabufFeedbackBuilder, DmabufGlobal, DmabufState},
 };
 use smithay_drm_extras::drm_scanner::DrmScanner;
 
@@ -137,6 +138,8 @@ pub struct Backend {
     /// The other GPUs an inactive start left closed, opened after the first activation's scan.
     late_secondaries: Vec<DrmNode>,
     pub dmabuf: Option<(DmabufState, DmabufGlobal)>,
+    /// The dma-buf global's feedback: the render device's formats.
+    default_feedback: DmabufFeedback,
     pub shm_textures: crate::shmtex::ShmTextures,
     pub uploads: crate::dmaupload::Uploads,
 }
@@ -216,6 +219,10 @@ struct Surface {
     /// A mode `set_mode` refused while the display was busy, tried again by `Step::Mode`
     /// (`retry_mode`).
     pending_mode: Option<steps::PendingMode<smithay::reexports::drm::control::Mode>>,
+    /// The feedback sent to a surface on one of its planes (`feedback::current`).
+    plane_feedback: Option<feedback::PlaneFeedback>,
+    /// The swapchain runs on implicit modifiers (`new_compositor`'s fallback).
+    implicit_modifiers: bool,
 }
 
 /// A frame sent to the commit thread, finished on its `Done`.
@@ -623,6 +630,7 @@ pub fn init(state: &mut State) -> Result<(), Box<dyn std::error::Error>> {
         parked: HashMap::new(),
         late_secondaries: Vec::new(),
         dmabuf: Some((dmabuf_state, dmabuf_global)),
+        default_feedback: feedback,
         shm_textures,
         uploads,
     });
