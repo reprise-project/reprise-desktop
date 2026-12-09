@@ -50,6 +50,7 @@ mod motion;
 pub mod navrow;
 pub mod oneshot;
 mod ontop;
+mod opaque;
 pub mod openwith;
 mod outputmgmt;
 mod outputtrial;
@@ -271,6 +272,7 @@ struct Slot {
     /// The window's blur region object and the rects it last set.
     glass: Option<ext_background_effect_surface_v1::ExtBackgroundEffectSurfaceV1>,
     blur: Vec<reprisekit::raster::Rect>,
+    opaque: opaque::Opaque,
     /// The window's [`Extended::layer`], made the first time it shows one.
     layer: Option<layer::Layer>,
     /// The window's size when its layer's show failed: it draws without one until its scale or
