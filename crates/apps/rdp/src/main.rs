@@ -42,8 +42,9 @@ use std::cell::RefCell;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::sync::{Notify, mpsc, oneshot, watch};
 
 #[cfg(test)]
@@ -188,10 +189,12 @@ fn main() -> ExitCode {
             None => lock_wait.await,
         }
         let _watch = follow_config(config, status.clone(), probed.clone());
+        let lives = Arc::<AtomicUsize>::default();
         tokio::task::spawn_local(show_encoders(
             probed.clone(),
             config_rx.clone(),
             status.clone(),
+            lives.clone(),
         ));
         let identity_rx = identity.map(|(identity, identity_rx)| {
             tokio::task::spawn_local(regenerate_on_request(
@@ -206,7 +209,7 @@ fn main() -> ExitCode {
         let links = display::Links {
             config: config_rx.clone(),
             status: status.clone(),
-            lives: Arc::default(),
+            lives,
             portal_wait: match intake {
                 Some(_) => wayland::SESSION_READY_WAIT,
                 None => Duration::ZERO,
@@ -507,7 +510,13 @@ fn spawn_probe(
                         return;
                     }
                 }
-                tx.send_replace(Some(Arc::new(picture())));
+                probe_until_settled(
+                    picture,
+                    |found| {
+                        tx.send_replace(Some(Arc::new(found)));
+                    },
+                    |due| std::thread::sleep(due.saturating_duration_since(Instant::now())),
+                );
             }
         });
     if let Err(e) = spawned {
@@ -517,8 +526,30 @@ fn spawn_probe(
     rx
 }
 
-/// The H.264 backends that work and the stream modifiers each maps.
-fn picture() -> display::Picture {
+/// How many times a server probes again after its first probe.
+const REPROBES: usize = 2;
+
+/// Hands each of `probe`'s finds to `found`. A find that rests on a check that could not run
+/// comes with the instant that check is tried again; `wait` waits for it and the probe runs
+/// again, up to [`REPROBES`] times.
+fn probe_until_settled<P>(
+    mut probe: impl FnMut() -> (P, Option<Instant>),
+    mut found: impl FnMut(P),
+    mut wait: impl FnMut(Instant),
+) {
+    for probes in 0.. {
+        let (picture, due) = probe();
+        found(picture);
+        match due {
+            Some(due) if probes < REPROBES => wait(due),
+            _ => return,
+        }
+    }
+}
+
+/// The H.264 backends that work and the stream modifiers each maps, and when a check the find
+/// rests on, which could not run, is tried again.
+fn picture() -> (display::Picture, Option<Instant>) {
     let conn = wayland::connect().ok();
     let (device, working) =
         encode::probe::probe(conn.as_ref(), &[Codec::H264], encode::probe::live_test);
@@ -534,37 +565,58 @@ fn picture() -> display::Picture {
         log::info!("encoder: {}", choice::BITMAP_LABEL);
     }
     let cpu = encode::probe::cpu_modifiers(&device);
-    display::Picture {
+    let due = encode::probe::retry_due(&device);
+    if let Some(due) = due {
+        log::info!(
+            "a colour check on {} could not run; probing again in {:.0} s",
+            device.display(),
+            due.saturating_duration_since(Instant::now()).as_secs_f32()
+        );
+    }
+    let picture = display::Picture {
         device,
         working,
         cpu,
-    }
+    };
+    (picture, due)
 }
 
 /// Once the probe is in: `Encoders` lists what works and `Encoder` names what the config picks,
-/// with one line when the chosen encoder is not among them.
+/// with one line when the chosen encoder is not among them. A later probe's find updates both,
+/// `Encoder` only while no connection (of `lives`) names its own.
 async fn show_encoders(
     mut probed: display::Probed,
     config: watch::Receiver<RemoteDesktop>,
     status: watch::Sender<control::Status>,
+    lives: Arc<AtomicUsize>,
 ) {
-    let picture = display::probed(&mut probed).await;
-    let backends = picture.backends();
-    let cfg = *config.borrow();
-    let label = choice::configured(cfg.encoder, &backends);
-    let chosen = cfg.encoder;
-    if !matches!(chosen, EncoderChoice::Auto | EncoderChoice::None)
-        && !backends.iter().any(|b| b.choice() == chosen)
-    {
-        log::warn!(
-            "encoder {} is unavailable here; using {label}",
-            chosen.name()
-        );
+    let mut first = true;
+    loop {
+        let picture = display::probed(&mut probed).await;
+        let backends = picture.backends();
+        let cfg = *config.borrow();
+        let label = choice::configured(cfg.encoder, &backends);
+        let chosen = cfg.encoder;
+        if !matches!(chosen, EncoderChoice::Auto | EncoderChoice::None)
+            && !backends.iter().any(|b| b.choice() == chosen)
+        {
+            log::warn!(
+                "encoder {} is unavailable here; using {label}",
+                chosen.name()
+            );
+        }
+        let idle = first || lives.load(Ordering::Relaxed) == 0;
+        status.send_modify(|s| {
+            if idle {
+                s.encoder = label;
+            }
+            s.encoders = choice::names(&backends);
+        });
+        first = false;
+        if probed.changed().await.is_err() {
+            return;
+        }
     }
-    status.send_modify(|s| {
-        s.encoder = label;
-        s.encoders = choice::names(&backends);
-    });
 }
 
 /// `$XDG_DATA_HOME/reprise/rdp`.
@@ -577,6 +629,30 @@ fn cert_dir() -> PathBuf {
 #[cfg(test)]
 mod tests {
     use log::Log as _;
+
+    #[test]
+    fn the_probe_runs_again_at_each_due_retry_up_to_its_limit() {
+        use std::time::{Duration, Instant};
+        let start = Instant::now();
+        let at = |secs| start + Duration::from_secs(secs);
+        let run = |dues: &[Option<Instant>]| {
+            let (mut found, mut waits) = (Vec::new(), Vec::new());
+            let mut dues = dues.iter().copied().enumerate();
+            super::probe_until_settled(
+                || dues.next().unwrap(),
+                |probe| found.push(probe),
+                |due| waits.push(due),
+            );
+            (found, waits)
+        };
+        assert_eq!(run(&[None]), (vec![0], vec![]), "a settled find");
+        let (found, waits) = run(&[Some(at(1)), Some(at(11)), None]);
+        assert_eq!((found, waits), (vec![0, 1, 2], vec![at(1), at(11)]));
+        let always = [Some(at(1)); super::REPROBES + 2];
+        let (found, waits) = run(&always);
+        assert_eq!(found.len(), super::REPROBES + 1, "probes past the limit");
+        assert_eq!(waits.len(), super::REPROBES);
+    }
 
     #[tokio::test(start_paused = true)]
     async fn a_hand_over_server_shown_no_client_stops_after_the_quiet_wait() {
