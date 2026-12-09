@@ -11,6 +11,7 @@ use crate::avahi;
 use crate::cups::{self, Change, Client, Device, Job, JobOp, NewPrinter, Options, Ppd, Snapshot};
 use crate::lpwatch;
 use crate::notifier::{self, Lease};
+use crate::pdfout;
 
 /// While a window is up or a job waits with no notifier.
 const FAST: Duration = Duration::from_secs(2);
@@ -76,8 +77,8 @@ pub enum Cmd {
 #[derive(Debug)]
 pub enum Msg {
     Snapshot(Snapshot),
-    /// A job left the queue: how it ended.
-    JobEnded(Job),
+    /// A job left the queue: how it ended, and where a cups-pdf queue left the user's PDF.
+    JobEnded(Job, Option<pdfout::Written>),
     /// A request failed: the title and body of its message box, and the printer it was about.
     Failed {
         title: String,
@@ -141,6 +142,7 @@ struct State {
     lease: Option<Lease>,
     /// The system bus connection the avahi-daemon browsers live on; closing it ends them.
     network: Option<zbus::Connection>,
+    pdfs: pdfout::Finder,
 }
 
 fn run(rx: Receiver<Cmd>, tx: Sender<Cmd>, poster: Poster) {
@@ -160,6 +162,7 @@ fn run(rx: Receiver<Cmd>, tx: Sender<Cmd>, poster: Poster) {
         listening,
         lease: None,
         network: None,
+        pdfs: pdfout::Finder::default(),
     };
     st.keep_subscribed();
     st.refresh();
@@ -344,10 +347,32 @@ impl State {
             Vec::new()
         };
         let client = &self.client;
-        for j in self.jobs.read(self.last.as_ref(), &snap, finished, |id| {
+        let mut ended = self.jobs.read(self.last.as_ref(), &snap, finished, |id| {
             cups::job(client, id).ok()
-        }) {
-            self.poster.post(Msg::JobEnded(j));
+        });
+        ended.sort_by_key(|j| (j.completed, j.id));
+        for j in ended {
+            let pdf_queue = snap
+                .printer(&j.printer)
+                .map(|p| p.device_uri.clone())
+                .filter(|uri| pdfout::config_file(uri).is_some());
+            match pdf_queue {
+                Some(device_uri)
+                    if j.state == cups::JobState::Completed && j.owner == client.user =>
+                {
+                    let lookup = pdfout::Lookup {
+                        device_uri,
+                        user: client.user.clone(),
+                        created: j.created,
+                        completed: j.completed,
+                    };
+                    let poster = self.poster.clone();
+                    self.pdfs.find(lookup, move |written| {
+                        poster.post(Msg::JobEnded(j, written))
+                    });
+                }
+                _ => self.poster.post(Msg::JobEnded(j, None)),
+            }
         }
         if self.last.as_ref() != Some(&snap) {
             self.last = Some(snap.clone());

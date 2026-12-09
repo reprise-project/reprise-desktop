@@ -1121,6 +1121,29 @@ pub fn open_in(
         .transpose()
 }
 
+/// What a file's Open runs, given `found`, what [`open_in`] picked for `path`: that program,
+/// else Explorer on the file's folder with the file selected, for a type no program opens or a
+/// program whose `Exec=` is refused.
+pub fn open_command(path: &Path, found: Result<Option<Opening>, apps::ExecRefused>) -> Opening {
+    match found {
+        Ok(Some(open)) => open,
+        Ok(None) => shown_in_folder(path),
+        Err(refused) => {
+            log::warn!("{refused}");
+            shown_in_folder(path)
+        }
+    }
+}
+
+/// Explorer on the folder `path` sits in, with `path` selected.
+pub fn shown_in_folder(path: &Path) -> Opening {
+    Opening {
+        argv: apps::open_location_argv(path),
+        app: None,
+        dir: None,
+    }
+}
+
 pub fn default_app(mime: &str, apps: &[AppEntry]) -> Option<usize> {
     Defaults::read().default_app(mime, apps)
 }

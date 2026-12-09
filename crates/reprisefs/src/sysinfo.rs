@@ -340,6 +340,26 @@ pub fn full_name(uid: u32) -> Option<String> {
 
 /// The login and [`full_name`] of `uid`.
 pub fn account(uid: u32) -> Option<(String, String)> {
+    let entry = passwd(uid)?;
+    let login = entry.name?;
+    let name = display_name(&login, &entry.gecos.unwrap_or_default())?;
+    Some((login, name))
+}
+
+/// The home folder of `uid` through NSS. None for an unknown uid.
+pub fn home(uid: u32) -> Option<std::path::PathBuf> {
+    passwd(uid)?.dir.map(Into::into)
+}
+
+/// The string fields of a passwd entry read, each None when null.
+struct Passwd {
+    name: Option<String>,
+    gecos: Option<String>,
+    dir: Option<String>,
+}
+
+/// `uid`'s passwd entry through NSS. None for an unknown uid.
+fn passwd(uid: u32) -> Option<Passwd> {
     use std::ffi::CStr;
     let mut buf = vec![0u8; 1024];
     loop {
@@ -363,20 +383,19 @@ pub fn account(uid: u32) -> Option<(String, String)> {
             buf.resize(buf.len() * 2, 0);
             continue;
         }
-        if rc != 0 || result.is_null() || pwd.pw_name.is_null() {
+        if rc != 0 || result.is_null() {
             return None;
         }
         let text = |p: *const libc::c_char| {
-            if p.is_null() {
-                return String::new();
-            }
             // SAFETY: the call succeeded, so a non-null field is a
             // NUL-terminated string in `buf`, still in scope.
-            unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned()
+            (!p.is_null()).then(|| unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned())
         };
-        let login = text(pwd.pw_name);
-        let name = display_name(&login, &text(pwd.pw_gecos))?;
-        return Some((login, name));
+        return Some(Passwd {
+            name: text(pwd.pw_name),
+            gecos: text(pwd.pw_gecos),
+            dir: text(pwd.pw_dir),
+        });
     }
 }
 

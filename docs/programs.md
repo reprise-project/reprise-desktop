@@ -129,7 +129,7 @@ Configure power profiles, AC/battery timeouts, battery alarms, charge limits, li
 
 ## Printers
 
-View printers and queues, add USB or network printers with the Add Printer Wizard, and configure sharing, ports, paper size, duplex and colour under `Properties`. A tray icon tracks active print jobs.
+View printers and queues, add USB or network printers with the Add Printer Wizard, and configure sharing, ports, paper size, duplex and colour under `Properties`. A tray icon tracks active print jobs. A document printed on a cups-pdf queue (a PDF printer) ends with a balloon naming the PDF it wrote, with `Open` and `Open folder`: the folder is the one cups-pdf's `Out` setting names (`/etc/cups/cups-pdf.conf`, by default `/var/spool/cups-pdf/<user>`), and the PDF the oldest one there written while the document printed that no earlier balloon named. A click on the balloon opens the PDF. When none fits (a post-processing script moved it), or other users may write to the folder, the balloon names the folder and offers `Open folder` alone, and a click opens the queue.
 
 ## Task Manager
 
