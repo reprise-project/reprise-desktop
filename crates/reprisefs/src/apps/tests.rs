@@ -1889,6 +1889,12 @@ fn a_subtitle_is_in_the_ui_language() {
         None,
         "the translated line says the translated name"
     );
+    let generic_is_name = "[Desktop Entry]\nName=Volume Control\nGenericName=Volume Control\nComment=Adjust the volume level\n";
+    assert_eq!(
+        subtitle_in(generic_is_name, &locales(&["C"])).as_deref(),
+        Some("Adjust the volume level"),
+        "a GenericName saying the name gives way to the Comment"
+    );
 }
 
 #[test]
