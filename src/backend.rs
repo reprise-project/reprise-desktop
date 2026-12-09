@@ -80,7 +80,7 @@ pub use gamma::{gamma_size, set_gamma};
 use links::LINK_GOOD;
 pub(crate) use outputs::retire_global;
 pub use outputs::{
-    HeadState, VrrSet, disable, enable, heads, output_power, retry_mode, set_mode,
+    Enable, HeadState, VrrSet, disable, enable, heads, output_power, retry_mode, set_mode,
     set_output_power, set_vrr, try_vrr, vrr_of,
 };
 use outputs::{Probe, asks_scan, connector_disconnected, scan_connectors};
@@ -357,14 +357,6 @@ pub(crate) fn mark_virtual(output: &Output) {
 /// Whether `output` is a virtual screen.
 pub fn is_virtual(output: &Output) -> bool {
     screen_of(output) == Some(Screen::Virtual)
-}
-
-/// Whether `output`'s enable waits for its display to be free (`Step::Reenable` drives it then).
-pub fn enable_queued(state: &State, output: &Output) -> bool {
-    let (Some(b), Some(Screen::Monitor(head))) = (state.backend.as_ref(), screen_of(output)) else {
-        return false;
-    };
-    b.reenable.contains(&head)
 }
 
 /// Whether a connector scan or an output enable is due, so a monitor may still come.
@@ -806,9 +798,11 @@ fn device_removed(state: &mut State, node: DrmNode) {
     if let Some(t) = device.events.take() {
         state.handle.remove(t);
     }
+    let mut changes = crate::outputlayouts::ConnectorChanges::default();
     for head in heads {
-        connector_disconnected(state, head);
+        connector_disconnected(state, head, &mut changes);
     }
+    state.connectors_changed(changes);
 }
 
 /// The primary node of the device at `path`, which may name a card, its render node or a

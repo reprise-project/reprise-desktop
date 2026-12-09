@@ -20,7 +20,7 @@ use smithay::{
 };
 use smithay_drm_extras::{display_info, drm_scanner::DrmScanEvent};
 
-use crate::{compositor::State, output::ModeInfo};
+use crate::{compositor::State, output::ModeInfo, outputlayouts::ConnectorChanges};
 
 use super::gamma::{find_gamma, flush_gamma, read_lut};
 use super::render::send_job;
@@ -85,9 +85,13 @@ pub(super) fn scan_connectors(
         })
         .collect();
     let replaced = replaced(state, node, &events, &edids);
+    let mut changes = ConnectorChanges::default();
     for (scan, (connector, crtc)) in replug(events, replaced, |(c, _)| c.handle()) {
         match crtc {
-            Some(crtc) => apply_scan(state, scan, connector, Head { node, crtc }, &edids),
+            Some(crtc) => {
+                let head = Head { node, crtc };
+                apply_scan(state, scan, connector, head, &edids, &mut changes);
+            }
             None if scan == Scan::Connected => {
                 log::warn!("{}: no free CRTC", connector_name(&connector));
             }
@@ -95,8 +99,16 @@ pub(super) fn scan_connectors(
         }
     }
     for (connector, head) in unheld(state, node) {
-        apply_scan(state, Scan::Connected, connector, head, &edids);
+        apply_scan(
+            state,
+            Scan::Connected,
+            connector,
+            head,
+            &edids,
+            &mut changes,
+        );
     }
+    state.connectors_changed(changes);
 }
 
 /// The monitors on a device's connected connectors as their EDIDs name them, read at the start
@@ -220,6 +232,7 @@ fn apply_scan(
     connector: connector::Info,
     head: Head,
     edids: &Edids,
+    changes: &mut ConnectorChanges,
 ) {
     let Some(b) = state.backend.as_ref() else {
         return;
@@ -227,10 +240,10 @@ fn apply_scan(
     let driven = b.surfaces.contains_key(&head);
     let parked = b.parked.contains_key(&head);
     match scan_action(driven, parked, scan, !connector.modes().is_empty()) {
-        ScanAction::Connect => connector_connected(state, connector, head, true, edids),
-        ScanAction::Park => connector_connected(state, connector, head, false, edids),
-        ScanAction::Refresh => connector_changed(state, connector, head, edids),
-        ScanAction::Disconnect => connector_disconnected(state, head),
+        ScanAction::Connect => connector_connected(state, connector, head, true, edids, changes),
+        ScanAction::Park => connector_connected(state, connector, head, false, edids, changes),
+        ScanAction::Refresh => connector_changed(state, connector, head, edids, changes),
+        ScanAction::Disconnect => connector_disconnected(state, head, changes),
         ScanAction::Ignore => {}
     }
 }
@@ -312,13 +325,14 @@ pub(super) fn mode_infos(connector: &connector::Info) -> Vec<ModeInfo> {
         .collect()
 }
 
-/// Park a new output for `connector` on `head`, and put it into the layout when `into_layout`.
+/// Park a new output for `connector` on `head`, recorded to join the layout when `into_layout`.
 fn connector_connected(
     state: &mut State,
     connector: connector::Info,
     head: Head,
     into_layout: bool,
     edids: &Edids,
+    changes: &mut ConnectorChanges,
 ) {
     let name = connector_name(&connector);
     let Some(b) = state.backend.as_mut() else {
@@ -346,12 +360,10 @@ fn connector_connected(
             head.node
         );
     } else if into_layout {
-        if !state.monitors_changed() {
-            state.set_in_layout(&output, true);
-        }
+        changes.plugged(output);
     } else {
         log::debug!("{}: no modes yet; parked", output.name());
-        crate::outputmgmt::publish(state);
+        changes.parked();
     }
 }
 
@@ -387,7 +399,13 @@ fn set_preferred(output: &Output, connector: &connector::Info) {
 /// Give the output holding `head` the connector's new mode list. A driven output whose mode is
 /// gone takes another (`link_mode`); a parked one that had no modes is connected afresh, which
 /// also takes the EDID its first probe lacked.
-fn connector_changed(state: &mut State, connector: connector::Info, head: Head, edids: &Edids) {
+fn connector_changed(
+    state: &mut State,
+    connector: connector::Info,
+    head: Head,
+    edids: &Edids,
+    changes: &mut ConnectorChanges,
+) {
     let Some(b) = state.backend.as_mut() else {
         return;
     };
@@ -432,10 +450,14 @@ fn connector_changed(state: &mut State, connector: connector::Info, head: Head, 
         b.parked.remove(&head);
     }
     let into_layout = !connector.modes().is_empty();
-    connector_connected(state, connector, head, into_layout, edids);
+    connector_connected(state, connector, head, into_layout, edids, changes);
 }
 
-pub(super) fn connector_disconnected(state: &mut State, head: Head) {
+pub(super) fn connector_disconnected(
+    state: &mut State,
+    head: Head,
+    changes: &mut ConnectorChanges,
+) {
     let Some(b) = state.backend.as_ref() else {
         return;
     };
@@ -447,8 +469,7 @@ pub(super) fn connector_disconnected(state: &mut State, head: Head) {
     if let Some(b) = state.backend.as_mut()
         && b.parked.remove(&head).is_some()
     {
-        crate::outputmgmt::publish(state);
-        state.monitors_changed();
+        changes.unplugged();
     }
 }
 
@@ -494,27 +515,37 @@ pub fn heads(state: &State) -> Vec<HeadState> {
     heads
 }
 
-pub fn enable(state: &mut State, output: &Output, index: usize) -> bool {
+/// What `enable` did with a parked output.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Enable {
+    Driven,
+    /// Its display is busy or its last commit is out: `Step::Reenable` drives it once free.
+    Queued,
+    Refused,
+}
+
+/// Drive the parked `output` at its connector's mode `index`.
+pub fn enable(state: &mut State, output: &Output, index: usize) -> Enable {
     let head = match screen_of(output) {
         Some(Screen::Monitor(head)) => head,
         #[cfg(test)]
-        None => return super::fake::enable(state, output),
+        None => return super::fake::enable(state, output, index),
         #[cfg(not(test))]
-        None => return false,
-        Some(Screen::Virtual) => return false,
+        None => return Enable::Refused,
+        Some(Screen::Virtual) => return Enable::Refused,
     };
     let Some(b) = state.backend.as_mut() else {
-        return false;
+        return Enable::Refused;
     };
     let Some(p) = b.parked.get(&head) else {
-        return false;
+        return Enable::Refused;
     };
     let Some(&drm_mode) = p.connector.modes().get(index) else {
-        return false;
+        return Enable::Refused;
     };
     if !b.devices.is_primary(head.node) {
         log::warn!("{}: its GPU does not render; it stays off", output.name());
-        return false;
+        return Enable::Refused;
     }
     if b.retiring.contains_key(&head) {
         log::warn!(
@@ -522,12 +553,12 @@ pub fn enable(state: &mut State, output: &Output, index: usize) -> bool {
             output.name()
         );
         b.reenable.insert(head);
-        return false;
+        return Enable::Queued;
     }
     if !b.quiet() {
         log::warn!("{}: display busy; enabling it once quiet", output.name());
         b.reenable.insert(head);
-        return false;
+        return Enable::Queued;
     }
     gated(b, "output enable");
     let connector = p.connector.handle();
@@ -547,7 +578,7 @@ pub fn enable(state: &mut State, output: &Output, index: usize) -> bool {
             if let Some(old) = old {
                 output.change_current_state(Some(old), None, None, None);
             }
-            return false;
+            return Enable::Refused;
         }
     };
     let vrr_capable = compositor
@@ -566,7 +597,7 @@ pub fn enable(state: &mut State, output: &Output, index: usize) -> bool {
         );
     }
     let Some(d) = b.devices.of(head) else {
-        return false;
+        return Enable::Refused;
     };
     let kms = Kms {
         compositor: Arc::clone(&compositor),
@@ -582,11 +613,11 @@ pub fn enable(state: &mut State, output: &Output, index: usize) -> bool {
             if let Some(old) = old {
                 output.change_current_state(Some(old), None, None, None);
             }
-            return false;
+            return Enable::Refused;
         }
     };
     let Some(p) = b.parked.remove(&head) else {
-        return false;
+        return Enable::Refused;
     };
     let global = output.create_global::<State>(&state.dh);
     log::info!(
@@ -642,9 +673,10 @@ pub fn enable(state: &mut State, output: &Output, index: usize) -> bool {
             pending_mode: None,
         },
     );
+    b.reenable.remove(&head);
     state.scene.add_output(output);
     schedule(state, output);
-    true
+    Enable::Driven
 }
 
 /// A compositor for `head` at `mode`, retried with implicit modifiers when the explicit ones

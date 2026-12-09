@@ -356,6 +356,13 @@ pub struct State {
     /// Mode changes `backend::retry_mode` queued on `test_heads`.
     #[cfg(test)]
     pub test_mode_retries: Vec<(smithay::output::Output, usize)>,
+    /// What `backend::enable` answers for a mode index on `test_heads`; `Driven` for one not
+    /// listed.
+    #[cfg(test)]
+    pub test_enable: Vec<(usize, crate::backend::Enable)>,
+    /// The connected sets whose saved layout `monitors_changed` ran, in order.
+    #[cfg(test)]
+    pub test_layouts: Vec<Vec<(String, String)>>,
     /// Stands in for a connector scan or output enable due (`backend::outputs_pending`).
     #[cfg(test)]
     pub test_outputs_pending: bool,
@@ -904,6 +911,10 @@ impl State {
             test_power: Vec::new(),
             #[cfg(test)]
             test_mode_retries: Vec::new(),
+            #[cfg(test)]
+            test_enable: Vec::new(),
+            #[cfg(test)]
+            test_layouts: Vec::new(),
             #[cfg(test)]
             test_outputs_pending: false,
             #[cfg(test)]
