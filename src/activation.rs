@@ -1834,7 +1834,7 @@ pub(crate) mod tests {
     }
 
     /// `c` hides `t` with a null buffer.
-    fn hide(h: &mut Harness, c: &mut TestClient, t: Toplevel) {
+    pub(crate) fn hide(h: &mut Harness, c: &mut TestClient, t: Toplevel) {
         let surface = c.side.shells[t.shell].surface.clone();
         surface.attach(None, 0, 0);
         surface.commit();
@@ -2065,6 +2065,161 @@ pub(crate) mod tests {
         assert_eq!(l.h.state.focused, Some(third.id), "the third keeps it");
         let folder = l.h.state.win(l.folder.id).expect("folder");
         assert!(folder.attention.is_some(), "it flashes");
+    }
+
+    impl Left {
+        /// `a` drops its `folder` with the keyboard, which falls to `other`: a toolkit hiding a
+        /// window by destroying its toplevel.
+        fn drop_folder(&mut self) {
+            self.a.destroy(self.folder);
+            self.h.roundtrip(&mut self.a);
+            assert!(self.h.state.win(self.folder.id).is_none(), "gone");
+            assert_eq!(
+                self.h.state.focused,
+                Some(self.b.1.id),
+                "the keyboard falls"
+            );
+        }
+
+        /// `a` makes its `folder` again as a new toplevel.
+        fn remake_folder(&mut self) -> Toplevel {
+            self.h.map_toplevel(&mut self.a, "test.folder", 300, 200)
+        }
+    }
+
+    #[test]
+    fn a_window_made_again_at_once_after_keys_into_the_window_the_keyboard_fell_to_takes_it() {
+        let mut l = holding(i32::MAX - 949, i32::MAX - 950);
+        l.drop_folder();
+        l.key_into_other();
+        l.key_into_other();
+        let again = l.remake_folder();
+        assert_eq!(l.h.state.focused, Some(again.id));
+    }
+
+    #[test]
+    fn a_window_made_again_after_a_click_into_the_window_the_keyboard_fell_to_flashes() {
+        let mut l = holding(i32::MAX - 951, i32::MAX - 952);
+        l.drop_folder();
+        l.turn_away();
+        let again = l.remake_folder();
+        assert!(l.flashed(again));
+    }
+
+    #[test]
+    fn another_programs_window_like_the_one_that_left_does_not_take_its_place() {
+        let mut l = holding(i32::MAX - 953, i32::MAX - 954);
+        l.drop_folder();
+        let mut c = l.h.connect_as(i32::MAX - 955);
+        let stranger = l.h.map_toplevel(&mut c, "test.folder", 300, 200);
+        assert!(l.flashed(stranger));
+    }
+
+    #[test]
+    fn a_box_of_the_program_in_the_gap_leaves_the_place_to_the_window_made_again() {
+        let mut l = holding(i32::MAX - 956, i32::MAX - 957);
+        l.drop_folder();
+        l.key_into_other();
+        let dialog =
+            l.h.map_titled(&mut l.a, "test.folder", "Saving", (200, 100));
+        assert!(l.flashed(dialog), "another title is another window");
+        let again = l.remake_folder();
+        assert_eq!(l.h.state.focused, Some(again.id));
+    }
+
+    #[test]
+    fn a_window_made_again_past_half_a_second_after_keys_into_another_program_flashes() {
+        let mut l = holding(i32::MAX - 958, i32::MAX - 959);
+        l.drop_folder();
+        l.key_into_other();
+        for d in &mut l.h.state.departures {
+            d.frame.at -= std::time::Duration::from_millis(500);
+        }
+        let again = l.remake_folder();
+        assert!(l.flashed(again));
+    }
+
+    #[test]
+    fn a_window_made_again_in_the_place_of_one_without_the_keyboard_is_weighed_as_new() {
+        let mut l = holding(i32::MAX - 961, i32::MAX - 962);
+        let second = l.h.map_toplevel(&mut l.a, "test.second", 300, 200);
+        l.h.state.focus_window(l.folder.id);
+        l.h.roundtrip(&mut l.a);
+        l.a.destroy(second);
+        l.h.roundtrip(&mut l.a);
+        let again = l.h.map_toplevel(&mut l.a, "test.second", 300, 200);
+        assert_eq!(
+            l.h.state.focused,
+            Some(again.id),
+            "a window of the focused program takes it"
+        );
+    }
+
+    #[test]
+    fn a_background_window_made_again_at_once_maps_behind_without_flashing() {
+        let mut l = holding(i32::MAX - 963, i32::MAX - 964);
+        let (b, other) = (&mut l.b.0, l.b.1);
+        b.destroy(other);
+        l.h.roundtrip(b);
+        let again = l.h.map_toplevel(b, "test.other", 300, 200);
+        assert_eq!(l.h.state.focused, Some(l.folder.id), "the folder keeps it");
+        let again = l.h.state.win(again.id).expect("again");
+        assert!(again.attention.is_none(), "no flash");
+    }
+
+    #[test]
+    fn the_next_box_after_keys_into_the_window_the_keyboard_fell_to_flashes() {
+        use crate::window::FIXED_DIALOG_TAG;
+        let mut h = desk();
+        let mut b = h.connect_as(i32::MAX - 965);
+        let other = h.map_toplevel(&mut b, "test.other", 300, 200);
+        let mut job = h.connect_as(i32::MAX - 966);
+        let first = h.map_dialog(&mut job, "test.job", None, FIXED_DIALOG_TAG, (200, 100));
+        h.state.focus_window(first.id);
+        h.roundtrip(&mut job);
+        job.destroy(first);
+        h.roundtrip(&mut job);
+        assert_eq!(h.state.focused, Some(other.id), "the keyboard falls");
+        h.key(KEY_A, true);
+        h.key(KEY_A, false);
+        h.roundtrip(&mut b);
+        let next = h.map_dialog(&mut job, "test.job", None, FIXED_DIALOG_TAG, (200, 100));
+        assert_eq!(h.state.focused, Some(other.id), "the other keeps it");
+        let next = h.state.win(next.id).expect("the next box");
+        assert!(next.attention.is_some(), "it flashes");
+    }
+
+    #[test]
+    fn an_x11_window_shown_again_at_once_takes_the_keyboard_back_without_input() {
+        let mut h = desk();
+        let Some(x) = h.connect_x11() else {
+            return;
+        };
+        let mut b = h.connect_as(i32::MAX - 960);
+        let other = h.map_toplevel(&mut b, "test.other", 300, 200);
+        let game = h.map_x11(&x, "test.game", 300, 200);
+        h.state.focus_window(game);
+        let xid = h.hide_x11(&x, game);
+        assert_eq!(h.state.focused, Some(other.id), "the keyboard falls");
+        let again = h.reshow_x11(&x, xid);
+        assert_eq!(h.state.focused, Some(again));
+    }
+
+    #[test]
+    fn an_x11_main_window_transient_for_the_root_shown_again_at_once_takes_the_keyboard_back() {
+        let mut h = desk();
+        let Some(x) = h.connect_x11() else {
+            return;
+        };
+        let mut b = h.connect_as(i32::MAX - 967);
+        let other = h.map_toplevel(&mut b, "test.other", 300, 200);
+        let game = h.map_x11_for_root(&x, "test.game", 300, 200);
+        assert!(h.state.owner(game).is_none(), "a main window");
+        h.state.focus_window(game);
+        let xid = h.hide_x11(&x, game);
+        assert_eq!(h.state.focused, Some(other.id), "the keyboard falls");
+        let again = h.reshow_x11(&x, xid);
+        assert_eq!(h.state.focused, Some(again));
     }
 
     #[test]

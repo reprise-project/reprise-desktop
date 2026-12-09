@@ -94,6 +94,18 @@ impl State {
         }
     }
 
+    /// Who draws `w`, to know it when its program makes it again ([`mapfocus::Drawer`]).
+    pub(crate) fn drawer(&self, w: WindowId) -> Option<mapfocus::Drawer> {
+        let win = self.win(w)?;
+        match win.wl_client() {
+            Some(c) => Some(mapfocus::Drawer::Wayland(client_key(&c))),
+            None => (win.x11()).map(|x| mapfocus::Drawer::X11 {
+                xid: x.window_id(),
+                pid: win.x11_pid,
+            }),
+        }
+    }
+
     /// A press on the desktop gives it the keyboard ([`State::desktop_takes_keyboard`]) and is a
     /// turn; the desktop then holds it as a window would ([`State::desktop_pressed`]).
     pub fn focus_desktop(&mut self) {

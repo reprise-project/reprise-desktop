@@ -79,6 +79,22 @@ impl Harness {
     /// A `w`x`h` window of class `class` from `x`, mapped with its first buffer. The server
     /// paints its background into each size it is configured to.
     pub fn map_x11(&mut self, x: &X11Client, class: &str, w: i32, h: i32) -> WindowId {
+        self.map_x11_with(x, class, (w, h), false)
+    }
+
+    /// [`Harness::map_x11`] for a window transient for the root window, as a program marks a main
+    /// window of a window group: it has a parent handle and no owner.
+    pub fn map_x11_for_root(&mut self, x: &X11Client, class: &str, w: i32, h: i32) -> WindowId {
+        self.map_x11_with(x, class, (w, h), true)
+    }
+
+    fn map_x11_with(
+        &mut self,
+        x: &X11Client,
+        class: &str,
+        (w, h): (i32, i32),
+        for_root: bool,
+    ) -> WindowId {
         let before: Vec<WindowId> = self.state.windows.iter().map(|w| w.id).collect();
         let id = x.conn.generate_id().expect("an X id");
         let screen = &x.conn.setup().roots[0];
@@ -109,7 +125,23 @@ impl Harness {
                 wm_class.as_bytes(),
             )
             .expect("WM_CLASS");
-        x.conn.map_window(id).expect("map_window");
+        if for_root {
+            x.conn
+                .change_property32(
+                    PropMode::REPLACE,
+                    id,
+                    AtomEnum::WM_TRANSIENT_FOR,
+                    AtomEnum::WINDOW,
+                    &[x.root],
+                )
+                .expect("WM_TRANSIENT_FOR");
+        }
+        self.show_x11(x, id, before)
+    }
+
+    /// `x` maps its X window `xid`, and the window that shows for it, not among `before`.
+    fn show_x11(&mut self, x: &X11Client, xid: u32, before: Vec<WindowId>) -> WindowId {
+        x.conn.map_window(xid).expect("map_window");
         x.conn.flush().expect("X flush");
         let fresh =
             |w: &Window| !before.contains(&w.id) && w.mapped && matches!(w.kind, Kind::X11(_));
@@ -118,6 +150,25 @@ impl Harness {
             .find(|w| fresh(w))
             .map(|w| w.id)
             .expect("the X11 window")
+    }
+
+    /// `x` unmaps `window`, as a program hiding it does; the window goes with it. Returns its X
+    /// window.
+    pub fn hide_x11(&mut self, x: &X11Client, window: WindowId) -> u32 {
+        let xid = (self.state.win(window))
+            .and_then(Window::x11)
+            .map(|s| s.window_id())
+            .expect("an X11 window");
+        x.conn.unmap_window(xid).expect("unmap_window");
+        x.conn.flush().expect("X flush");
+        self.until("the X11 window goes", |s| s.win(window).is_none());
+        xid
+    }
+
+    /// `x` maps its X window `xid` again: a new window.
+    pub fn reshow_x11(&mut self, x: &X11Client, xid: u32) -> WindowId {
+        let before: Vec<WindowId> = self.state.windows.iter().map(|w| w.id).collect();
+        self.show_x11(x, xid, before)
     }
 
     /// Turns of the loop until `window` has drawn the size it was last configured to.

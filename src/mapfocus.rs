@@ -1,4 +1,16 @@
 //! Whether a toplevel takes the keyboard when it first maps: when it presents a trusted activation token, belongs to or is owned by the focused window's program, Reprise just started or clicked its program and the user has not turned since, follows its program's window that just left with the keyboard, is one of Reprise's own prompts (a Bluetooth device's, and the key box of a network the user is joining, included), is the prompter's first window while reprise-netagent's grant is armed (5 s at most, ended with its prompt), whichever program asked the prompter for it, and the network program or its agent holds the keyboard ([`KeyringGrant::map`]), is a modal box of a `[focus] prompts` program right after the user's input ([`runs_listed_prompt`], [`PROMPT_INPUT`]), or nothing has focus and the user did not press the desktop since. A sticky note is the exception: it takes the keyboard only with a token, so one restored at login or read late never holds it unasked. Any other window maps behind the focused one, so a background program cannot pop up mid-typing and read the keys.
+//!
+//! A window shown again within 0.5 s of hiding keeps the keyboard and its stacking place while the
+//! keyboard is still on the window it fell to and the user only typed into that window since
+//! (`LastFrame::keeps_focus`), and a prompt keeps its input guard. A main window made again in a
+//! hidden or closed one's place within those 0.5 s keeps them the same way
+//! ([`Departure::made_again_by`]): drawn by the same Wayland connection with the same app id and
+//! title, or by the same X11 process under the same class, in the same X window or with the same
+//! title (the same X window of the same class where X-Resource names neither process). It is
+//! placed as a new window: the departed one's frame, maximized and fullscreen state stay behind.
+//! A new window takes the newest departure it matches and each departure has one heir. A box (a
+//! window another one owns, a modal or a tagged dialog) leaves no departure, since it closes once
+//! answered: the program's next box follows the handover ([`Handover`]).
 
 use crate::mutex::lock;
 use crate::window::WindowId;
@@ -111,6 +123,72 @@ impl Handover {
     pub fn lapsed(&self, now: Instant) -> bool {
         now.saturating_duration_since(self.at) >= self.within
     }
+}
+
+/// Who draws a window, to know it when its program makes it again ([`Departure::made_again_by`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Drawer {
+    /// Its Wayland connection (`focus::client_key`).
+    Wayland(usize),
+    /// Its X window and the process X-Resource names, since every X11 window shares Xwayland's
+    /// connection.
+    X11 { xid: u32, pid: Option<i32> },
+}
+
+/// A managed window that hid or went while shown, for the window its program makes in its place
+/// within the flicker time ([`take_heir`]).
+#[derive(Clone, Debug)]
+pub struct Departure {
+    pub window: WindowId,
+    pub drawer: Drawer,
+    pub app_id: String,
+    pub title: String,
+    pub frame: crate::window::LastFrame,
+}
+
+impl Departure {
+    /// Whether a window `drawer` draws, with `app_id` and `title`, is this one made again: from
+    /// the same Wayland connection with the same app id and title, or from the same X11 process
+    /// under the same class, in the same X window or with the same title. Where X-Resource names
+    /// neither process, the same X window of the same class.
+    pub fn made_again_by(&self, drawer: Drawer, app_id: &str, title: &str) -> bool {
+        let class = self.app_id == app_id;
+        let titled = self.title == title;
+        match (self.drawer, drawer) {
+            (Drawer::Wayland(a), Drawer::Wayland(b)) => a == b && class && titled,
+            (Drawer::X11 { xid: a, pid: pa }, Drawer::X11 { xid: b, pid: pb }) => match (pa, pb) {
+                (Some(pa), Some(pb)) => pa == pb && class && (a == b || titled),
+                (None, None) => a == b && class,
+                _ => false,
+            },
+            _ => false,
+        }
+    }
+}
+
+/// The most departures kept; the oldest goes first.
+const DEPARTURES: usize = 16;
+
+/// Adds `d` to `departures`, dropping those past the flicker time, an older one of its window,
+/// and the oldest past [`DEPARTURES`].
+pub fn depart(departures: &mut Vec<Departure>, d: Departure) {
+    departures.retain(|x| x.frame.flicker() && x.window != d.window);
+    departures.push(d);
+    let over = departures.len().saturating_sub(DEPARTURES);
+    departures.drain(..over);
+}
+
+/// Drops the departures past the flicker time and takes the newest one window `drawer` draws
+/// with `app_id` and `title` makes again, so each departure has one heir.
+pub fn take_heir(
+    departures: &mut Vec<Departure>,
+    drawer: Drawer,
+    app_id: &str,
+    title: &str,
+) -> Option<Departure> {
+    departures.retain(|d| d.frame.flicker());
+    let i = (departures.iter()).rposition(|d| d.made_again_by(drawer, app_id, title))?;
+    Some(departures.remove(i))
 }
 
 #[derive(Clone, Debug, Default)]
@@ -784,6 +862,138 @@ mod tests {
             ..Arrival::default()
         };
         assert!(!takes_focus(&new, focused), "expected no focus");
+    }
+
+    fn departed(drawer: Drawer, app_id: &str, title: &str, ago: Duration) -> Departure {
+        Departure {
+            window: WindowId::next(),
+            drawer,
+            app_id: app_id.into(),
+            title: title.into(),
+            frame: crate::window::LastFrame {
+                normal: crate::raster::Rect::new(0, 0, 300, 200),
+                maximized: false,
+                fullscreen: false,
+                focused: true,
+                turns: Default::default(),
+                heir: None,
+                guarded: false,
+                at: Instant::now() - ago,
+            },
+        }
+    }
+
+    #[test]
+    fn a_wayland_window_is_made_again_by_its_connection_under_its_app_id_and_title() {
+        let gone = departed(Drawer::Wayland(EDITOR), "editor", "Notes", Duration::ZERO);
+        assert!(gone.made_again_by(Drawer::Wayland(EDITOR), "editor", "Notes"));
+        assert!(
+            !gone.made_again_by(Drawer::Wayland(OTHER), "editor", "Notes"),
+            "another connection"
+        );
+        assert!(
+            !gone.made_again_by(Drawer::Wayland(EDITOR), "editor", "Save As"),
+            "a box of the same program"
+        );
+        assert!(
+            !gone.made_again_by(Drawer::Wayland(EDITOR), "viewer", "Notes"),
+            "another app id"
+        );
+    }
+
+    #[test]
+    fn an_x11_window_is_made_again_by_its_process_under_its_class_in_its_x_window_or_title() {
+        let x11 = |xid, pid| Drawer::X11 { xid, pid };
+        let gone = departed(x11(7, Some(700)), "game", "Game", Duration::ZERO);
+        assert!(gone.made_again_by(x11(7, Some(700)), "game", "Game"));
+        assert!(
+            gone.made_again_by(x11(7, Some(700)), "game", "Game - Fullscreen"),
+            "its X window, retitled"
+        );
+        assert!(
+            gone.made_again_by(x11(9, Some(700)), "game", "Game"),
+            "a new X window"
+        );
+        assert!(
+            !gone.made_again_by(x11(9, Some(700)), "game", "Options"),
+            "a box of the same process"
+        );
+        assert!(
+            !gone.made_again_by(x11(7, Some(701)), "game", "Game"),
+            "another process given the freed X window"
+        );
+        assert!(
+            !gone.made_again_by(Drawer::Wayland(EDITOR), "game", "Game"),
+            "a Wayland window"
+        );
+        let unnamed = departed(x11(7, None), "game", "Game", Duration::ZERO);
+        assert!(
+            unnamed.made_again_by(x11(7, None), "game", "Other"),
+            "no process known: its X window of its class"
+        );
+        assert!(
+            !unnamed.made_again_by(x11(9, None), "game", "Game"),
+            "no process known: another X window"
+        );
+        assert!(
+            !unnamed.made_again_by(x11(7, None), "other", "Game"),
+            "no process known: another class"
+        );
+        assert!(
+            !unnamed.made_again_by(x11(7, Some(700)), "game", "Game"),
+            "one process known, the other not: another client"
+        );
+        assert!(
+            !gone.made_again_by(x11(7, None), "game", "Game"),
+            "the known process gone unnamed: another client"
+        );
+        assert!(
+            !gone.made_again_by(x11(7, Some(700)), "other", "Game"),
+            "one process's other program in the same X window"
+        );
+    }
+
+    #[test]
+    fn departures_keep_the_newest_sixteen_and_drop_the_lapsed() {
+        let wl = Drawer::Wayland(EDITOR);
+        let mut gone = vec![departed(wl, "editor", "Old", Duration::from_millis(500))];
+        for i in 0..20 {
+            depart(
+                &mut gone,
+                departed(wl, "editor", &i.to_string(), Duration::ZERO),
+            );
+        }
+        let titles: Vec<&str> = gone.iter().map(|d| d.title.as_str()).collect();
+        let newest: Vec<String> = (4..20).map(|i| i.to_string()).collect();
+        assert_eq!(
+            titles, newest,
+            "the lapsed one and the four oldest are dropped"
+        );
+        let again = departed(wl, "editor", "Again", Duration::ZERO);
+        let window = gone[0].window;
+        depart(&mut gone, Departure { window, ..again });
+        assert_eq!(
+            gone.iter().filter(|d| d.window == window).count(),
+            1,
+            "one departure per window"
+        );
+    }
+
+    #[test]
+    fn a_departure_has_one_heir_within_the_flicker_time() {
+        let wl = Drawer::Wayland(EDITOR);
+        let mut gone = vec![
+            departed(wl, "editor", "Notes", Duration::from_millis(500)),
+            departed(wl, "editor", "Notes", Duration::from_millis(100)),
+        ];
+        let newest = gone[1].window;
+        let heir = take_heir(&mut gone, wl, "editor", "Notes");
+        assert_eq!(heir.map(|d| d.window), Some(newest));
+        assert!(
+            take_heir(&mut gone, wl, "editor", "Notes").is_none(),
+            "the older one lapsed and the newer one is taken"
+        );
+        assert!(gone.is_empty(), "the lapsed one is dropped");
     }
 
     #[test]
@@ -1666,6 +1876,28 @@ mod tests {
             h.state.focused,
             Some(login.id),
             "the login box has the keyboard"
+        );
+        assert!(
+            h.state.keyring_grant.arm_of(login.id).is_some(),
+            "keys reach it only after its arm delay"
+        );
+    }
+
+    #[test]
+    fn a_listed_programs_box_shown_again_at_once_after_keys_into_the_asker_is_armed_again() {
+        let mut h = crate::harness::Harness::new();
+        let (editor, [mut c, mut kio]) = typed_into_editor(&mut h);
+        let login = h.map_modal_of(&mut kio, "org.kde.kiod6", None, (300, 200));
+        crate::activation::tests::hide(&mut h, &mut kio, login);
+        assert_eq!(h.state.focused, Some(editor), "the keyboard falls");
+        h.key(30, true);
+        h.key(30, false);
+        h.roundtrip(&mut c);
+        h.resize_self(&mut kio, login, 300, 200);
+        assert_eq!(
+            h.state.focused,
+            Some(login.id),
+            "it takes the keyboard back"
         );
         assert!(
             h.state.keyring_grant.arm_of(login.id).is_some(),

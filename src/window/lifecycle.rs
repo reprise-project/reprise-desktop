@@ -15,7 +15,7 @@ use smithay::{
 use crate::compositor::{SceneOwner, State};
 use crate::glass::Backdrop;
 use crate::input::Interaction;
-use crate::mapfocus::OnMap;
+use crate::mapfocus::{Departure, OnMap};
 use crate::raster::Rect;
 use crate::windowrules::{Position, Want, WindowState};
 
@@ -556,18 +556,29 @@ impl State {
         let locked = self.desktop_locked();
         let bar_keys = self.bar_shared.keys.is_some();
         let closing = self.keyring_on_map(w);
-        let kept = flicker.is_some_and(|l| {
+        let inherited = self.come_back(w, last.is_none());
+        // A window made again in a departed one's place counts as that window flickering back.
+        let returning = flicker.or(inherited);
+        let kept = returning.is_some_and(|l| {
             use smithay::reexports::wayland_server::Resource;
             let heir = (l.heir.and_then(|h| self.win(h))).and_then(|x| x.wl_surface().client());
             l.keeps_focus(self.focused, &self.turns, heir.map(|c| c.id()).as_ref())
         });
         let on_map = (!closing).then(|| {
-            crate::mapfocus::on_map(locked, shown, bar_keys, &mut activated, |a| match flicker {
-                Some(_) if kept => true,
-                Some(l) if !l.focused => a,
-                // It lost the keyboard to the user's turn: weighed as a new map.
-                _ => self.takes_focus_on_map(w, a),
-            })
+            crate::mapfocus::on_map(
+                locked,
+                shown,
+                bar_keys,
+                &mut activated,
+                |a| match returning {
+                    Some(_) if kept => true,
+                    // Only the window itself, shown again, keeps a place without the keyboard; one
+                    // made again in its place is weighed as new.
+                    Some(l) if !l.focused && flicker.is_some() => a,
+                    // It lost the keyboard to the user's turn: weighed as a new map.
+                    _ => self.takes_focus_on_map(w, a),
+                },
+            )
         });
         if let Some(win) = self.win_mut(w)
             && !activated
@@ -590,11 +601,17 @@ impl State {
                 }
                 self.place_behind_focus(w);
             }
-            Some(OnMap::Focus) => self.focus_window(w),
+            Some(OnMap::Focus) => {
+                // Armed before the keyboard enters, which starts the guard.
+                if kept && returning.is_some_and(|l| l.guarded) {
+                    self.keyring_grant.arm_window(w);
+                }
+                self.focus_window(w);
+            }
             Some(OnMap::Behind) => {
                 // A window that flickers back keeps its place unflagged, unless it lost the
                 // keyboard to the user's turn meanwhile.
-                let flagged = flicker.is_none_or(|l| l.focused);
+                let flagged = returning.is_none_or(|l| l.focused);
                 if flagged && !self.win(w).is_some_and(Window::is_note) {
                     self.ask_attention(w);
                 }
@@ -770,17 +787,10 @@ impl State {
         self.window_closing(w);
         let was_focused = self.focused == Some(w);
         let was_back = self.bar_returns_to(w);
-        let turns = self.turns.mark();
+        let frame = self.leaving_frame(w);
+        let departing = frame.and_then(|f| self.departure(w, f));
         if let Some(win) = self.win_mut(w) {
-            win.last_frame = Some(LastFrame {
-                normal: win.user_normal_frame(),
-                maximized: win.maximized,
-                fullscreen: win.fullscreen,
-                focused: was_focused,
-                turns,
-                heir: None,
-                at: std::time::Instant::now(),
-            });
+            win.last_frame = frame;
         }
         self.remember_window(w, true);
         self.remember_file_dialog(w, false);
@@ -818,7 +828,59 @@ impl State {
         if let Some(l) = (self.win_mut(w)).and_then(|x| x.last_frame.as_mut()) {
             l.heir = heir;
         }
+        if let Some(d) = departing {
+            self.departed(d, heir);
+        }
         self.redraw_taskbars();
+    }
+
+    /// How `w` leaves now: its frame, whether it has the keyboard, and the user's turns.
+    fn leaving_frame(&self, w: WindowId) -> Option<LastFrame> {
+        let win = self.win(w)?;
+        Some(LastFrame {
+            normal: win.user_normal_frame(),
+            maximized: win.maximized,
+            fullscreen: win.fullscreen,
+            focused: self.focused == Some(w),
+            turns: self.turns.mark(),
+            heir: None,
+            guarded: self.keyring_grant.arm_ref(w).is_some(),
+            at: std::time::Instant::now(),
+        })
+    }
+
+    /// `w` leaving as `frame`, for the window its program makes again in its place. A box leaves
+    /// none: it closes once answered, and the program's next box follows the handover.
+    fn departure(&self, w: WindowId, frame: LastFrame) -> Option<Departure> {
+        let win = (self.win(w).filter(|_| self.owner(w).is_none()))
+            .filter(|x| !x.is_modal() && x.dialog_tag == DialogTag::None)?;
+        Some(Departure {
+            window: w,
+            drawer: self.drawer(w)?,
+            app_id: win.app_id(),
+            title: win.title(),
+            frame,
+        })
+    }
+
+    /// Records `d` once the keyboard has fallen to `fallback`.
+    fn departed(&mut self, mut d: Departure, fallback: Option<WindowId>) {
+        d.frame.heir = fallback;
+        crate::mapfocus::depart(&mut self.departures, d);
+    }
+
+    /// The departure `w`, mapping, comes back as: its own, which it drops, or on its first map one
+    /// whose window it is made again in place of ([`mapfocus::take_heir`]).
+    fn come_back(&mut self, w: WindowId, first: bool) -> Option<LastFrame> {
+        self.departures.retain(|d| d.window != w);
+        if !first {
+            return None;
+        }
+        let win = self.win(w)?;
+        let (drawer, app_id, title) = (self.drawer(w)?, win.app_id(), win.title());
+        let d = crate::mapfocus::take_heir(&mut self.departures, drawer, &app_id, &title)?;
+        log::info!("window {w:?} is {:?} made again", d.window);
+        Some(d.frame)
     }
 
     /// Focused `w`, leaving, puts its shown owner next in `focus_order`, so the keyboard goes back
@@ -856,6 +918,9 @@ impl State {
         // Start, a menu or the desktop.
         let focused = self.focused == Some(w);
         let back = self.bar_returns_to(w);
+        let departing = (self.win(w).filter(|x| x.mapped && !x.override_redirect))
+            .and_then(|_| self.leaving_frame(w))
+            .and_then(|f| self.departure(w, f));
         if self.win(w).is_some_and(|x| x.mapped) {
             self.remember_window(w, true);
             self.remember_file_dialog(w, false);
@@ -885,6 +950,9 @@ impl State {
             self.focus_after(over);
         } else if back {
             self.bar_back_left(over);
+        }
+        if let Some(d) = departing {
+            self.departed(d, self.focused);
         }
         self.redraw_taskbars();
     }
