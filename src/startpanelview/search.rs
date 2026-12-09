@@ -28,7 +28,7 @@ pub(super) fn panel_matches(
     let by_names = reprisekit::fuzzy::rank_any(query, apps.iter().map(AppEntry::search_names))
         .into_iter()
         .filter(|&i| apps[i].search_names().any(|n| word_starts(query, n)));
-    with_terms(by_names, query, apps, files, max)
+    with_terms(by_names, std::iter::empty(), query, apps, files, max)
 }
 
 fn with_mime<R>(
