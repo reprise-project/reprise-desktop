@@ -523,6 +523,40 @@ fn typing_past_the_right_edge_scrolls_the_value_into_view() {
     assert_eq!(first(&f), 0, "the caret at the start shows the start");
 }
 
+#[test]
+fn a_field_without_the_focus_shows_the_start_of_a_long_value() {
+    let t = tr();
+    let theme = Theme::default();
+    let cs = &theme.colors;
+    let mut f = edit_form();
+    let Control::Edit { edit, .. } = &mut f.items[1].control else {
+        panic!("the fixture's second item is the edit")
+    };
+    *edit = TextEdit::new("abcdefghijklmnopqrstuvwxyz0123456789", false);
+    let first = |f: &Form| field(f).1;
+    let mut c = Canvas::new(200, 80);
+    let mut frame = |f: &Form| draw(&mut c, &t, &classic_paint(cs, 1), f, true, PX);
+
+    f.set_focus(Some(2));
+    frame(&f);
+    assert_eq!(
+        first(&f),
+        0,
+        "the caret at the end does not scroll a field without the focus"
+    );
+
+    f.set_focus(Some(1));
+    frame(&f);
+    assert!(
+        first(&f) > 0,
+        "the focused field scrolls to its caret at the end"
+    );
+
+    f.set_focus(Some(2));
+    frame(&f);
+    assert_eq!(first(&f), 0, "leaving the field shows its start again");
+}
+
 /// A focused password field shows no preedit and hands an input
 /// method no text, only that it is secret.
 #[test]

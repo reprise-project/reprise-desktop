@@ -766,11 +766,48 @@ fn a_click_at_scale_2_lands_on_the_character_drawn_there() {
         false,
     ));
     let lay = layout(&c, Rect::new(0, 0, 120, COMBO_H), &ControlMetrics::CLASSIC);
+    let theme = Theme::default();
+    let mut canvas = Canvas::new(240, 2 * COMBO_H as u32);
+    let p = classic_paint(&theme.colors, s);
+    let caret = Caret::new(true, true);
+    draw(
+        &mut canvas,
+        &text,
+        &p,
+        &c,
+        &lay,
+        false,
+        false,
+        Caret::Unfocused,
+        ComboLit::IDLE,
+        px,
+    );
+    assert_eq!(
+        c.first.get(),
+        0,
+        "without the focus the field shows its start"
+    );
+    assert_eq!(index_at(&c, &lay, &text, px, s, lay.text.x), 0);
+    draw(
+        &mut canvas,
+        &text,
+        &p,
+        &c,
+        &lay,
+        true,
+        false,
+        caret,
+        ComboLit::IDLE,
+        px,
+    );
     let edit = c.edit.as_ref().unwrap();
-    // The caret at the end scrolls the start out of view.
     let tr = lay.text.scaled(s);
-    let first = edit_first_visible(&text, edit, tr.width, px, 0);
-    assert!(first > 0);
+    let first = c.first.get();
+    assert_eq!(first, edit_first_visible(&text, edit, tr.width, px, 0));
+    assert!(
+        first > 0,
+        "the caret at the end scrolls the start out of view"
+    );
     let k = first + 3;
     let dx = tr.x + text.measure(&edit.text[first..k], false, px);
     assert_eq!(index_at(&c, &lay, &text, px, s, dx / s), k);
@@ -1005,7 +1042,7 @@ fn a_drag_resting_at_the_fields_edge_scrolls_it_and_the_drop_caret_shows() {
             &classic_paint(cs, 1),
             c,
             &lay,
-            false,
+            true,
             false,
             caret,
             ComboLit::IDLE,

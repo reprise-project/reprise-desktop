@@ -475,6 +475,7 @@ reprisekit-gallery.png "report.odt" x4
 reprisekit-gallery.png "say nihao to all" x1
 reprisekit-gallery.png "setup.exe" x3
 reprisekit-gallery.png "user@repris..." x1
+reprisekit-gallery.png "●●●●●●●●●●●●" x1
 taskbar-rows.png "10:58" x1
 taskbar-rows.png "12/8/2026" x10
 taskbar-rows.png "Tuesday" x7
