@@ -531,7 +531,7 @@ fn put_in_with_replace_merges_a_folder() {
 
 /// A merge puts a file over one inside only when the prompt's Yes covered it and it is still
 /// what the prompt saw: a file answered No, or changed since, keeps its contents, and a move
-/// leaves the incoming one in its folder.
+/// leaves the incoming one in its folder, which it reports as staying.
 #[test]
 fn a_merge_replaces_only_the_files_answered_yes() {
     let t = tempfile::tempdir().unwrap();
@@ -560,8 +560,26 @@ fn a_merge_replaces_only_the_files_answered_yes() {
         };
         fs::write(dest.join("R/changed.txt"), "changed since").unwrap();
         let sc = |_: &str| None;
-        let landed = put_in_with(&src, "R", false, &dest, op, &[], &sc, Some(&answered));
-        assert_eq!(landed.unwrap(), "R", "{op:?}");
+        let never = AtomicBool::new(false);
+        let id = crate::undo::file_id(&src).unwrap();
+        let landed = put_in_until(
+            &src,
+            "R",
+            false,
+            &dest,
+            op,
+            &[],
+            &sc,
+            Some(&answered),
+            &never,
+        )
+        .unwrap();
+        assert_eq!(landed.name, "R", "{op:?}");
+        let stayed = match op {
+            DropOp::Move => Stayed::Part(id),
+            _ => Stayed::Nothing,
+        };
+        assert_eq!(landed.left.stayed, stayed, "{op:?}");
         let read = |p: &str| fs::read_to_string(dest.join("R").join(p)).unwrap();
         assert_eq!(read("yes.txt"), "new", "{op:?}");
         assert_eq!(read("q1/no.txt"), "old", "{op:?}");
