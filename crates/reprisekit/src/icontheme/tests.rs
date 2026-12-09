@@ -505,7 +505,9 @@ fn a_jpeg_icon_file_decodes_by_its_content_and_a_named_one_by_path() {
 #[test]
 fn an_svg_embedding_an_image_past_the_limits_is_refused() {
     let over = |svg: String| {
-        let tree = resvg::usvg::Tree::from_data(svg.as_bytes(), &Default::default()).unwrap();
+        let tree =
+            resvg::usvg::Tree::from_data(svg.as_bytes(), &Default::default(), &Default::default())
+                .unwrap();
         svg_over_budget(&tree, true, 16, SVG_MAX_WORK)
     };
     let side = MAX_ICON_DIMENSION as usize;
@@ -956,7 +958,8 @@ fn budget_svg(body: &str) -> String {
 }
 
 fn budget_tree(body: &str) -> resvg::usvg::Tree {
-    resvg::usvg::Tree::from_str(&budget_svg(body), &Default::default()).unwrap()
+    resvg::usvg::Tree::from_str(&budget_svg(body), &Default::default(), &Default::default())
+        .unwrap()
 }
 
 const SHAPE: &str = r##"<rect width="14" height="14" fill="#f00"/>"##;
@@ -971,12 +974,12 @@ fn an_icon_with_a_blur_and_a_faded_layer_draws_at_its_size() {
     assert_eq!(svg_side(&icon, true, 256, SVG_MAX_WORK), Ok(256));
 }
 
-/// Each takes seconds to draw at its size without the budget.
+/// Each takes a large part of a second to draw at its size without the budget.
 #[test]
 fn an_svg_whose_pixels_cost_past_the_budget_draws_smaller_and_is_scaled_up() {
     let blurs = budget_tree(&format!(
         r##"<filter id="f">{}</filter><g filter="url(#f)">{SHAPE}</g>"##,
-        r#"<feGaussianBlur stdDeviation="4"/>"#.repeat(64)
+        r#"<feGaussianBlur stdDeviation="4"/>"#.repeat(1024)
     ));
     assert_eq!(svg_side(&blurs, true, 16, SVG_MAX_WORK), Ok(16));
     let side = svg_side(&blurs, true, 128, SVG_MAX_WORK).unwrap();
@@ -984,10 +987,7 @@ fn an_svg_whose_pixels_cost_past_the_budget_draws_smaller_and_is_scaled_up() {
         (32..128).contains(&side),
         "drawn between 32 and 127 px, not {side}"
     );
-    assert_eq!(
-        svg_side(&blurs, true, 512, SVG_MAX_WORK),
-        Err("past the render budget")
-    );
+    assert!(svg_side(&blurs, true, 512, SVG_MAX_WORK).is_err());
 
     let layers = budget_tree(&format!(r##"<g opacity=".5">{SHAPE}</g>"##).repeat(300));
     assert!(svg_side(&layers, true, 256, SVG_MAX_WORK).is_ok_and(|s| s < 256));
@@ -1056,40 +1056,21 @@ fn an_svg_whose_cost_does_not_shrink_with_its_size_is_refused() {
 /// A shadow over a region four times the icon's size each way, as a flag theme draws one.
 fn shadowed_tree() -> resvg::usvg::Tree {
     let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"><filter id="f" x="-200%" y="-200%" width="400%" height="400%" color-interpolation-filters="sRGB"><feGaussianBlur in="SourceGraphic" stdDeviation="4.3"/><feOffset dy="4" result="o"/><feFlood flood-opacity=".4"/><feComposite in2="o" operator="in" result="s"/><feBlend in="SourceGraphic" in2="s"/></filter><g filter="url(#f)"><rect x="6" y="14" width="244" height="228" fill="#c00"/></g></svg>"##;
-    resvg::usvg::Tree::from_str(svg, &Default::default()).unwrap()
+    resvg::usvg::Tree::from_str(svg, &Default::default(), &Default::default()).unwrap()
 }
 
-/// Each primitive is priced by its kind: the shadow's offset, flood, composite and blend cost
-/// a few percent of its blur.
+/// Each primitive is priced by its kind: the shadow's offset and flood cost a few percent of its
+/// blur.
 #[test]
-fn a_shadow_over_a_wide_region_draws_at_its_size_up_to_84_px() {
+fn a_shadow_over_a_wide_region_draws_at_its_size_up_to_256_px() {
     let shadowed = shadowed_tree();
-    for px in [16, 24, 32, 48, 64, 84] {
+    for px in [16, 24, 32, 48, 96, 128, 256] {
         assert_eq!(svg_side(&shadowed, true, px, SVG_MAX_WORK), Ok(px));
     }
-    let side = svg_side(&shadowed, true, 96, SVG_MAX_WORK).unwrap();
+    let side = svg_side(&shadowed, true, 320, SVG_MAX_WORK).unwrap();
     assert!(
-        (64..96).contains(&side),
-        "drawn between 64 and 95 px, not {side}"
-    );
-}
-
-/// resvg's IIR blur reads a region's columns from a buffer of f64 rows; rows a multiple of
-/// 256 px long land in the same cache sets.
-#[test]
-fn a_small_blur_over_rows_a_multiple_of_256_px_costs_more() {
-    let blurs = |width: u32| {
-        let svg = format!(
-            r##"<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><filter id="f" filterUnits="userSpaceOnUse" x="0" y="0" width="{width}" height="100">{}</filter><g filter="url(#f)">{SHAPE}</g></svg>"##,
-            r#"<feGaussianBlur stdDeviation="0.5"/>"#.repeat(2)
-        );
-        resvg::usvg::Tree::from_str(&svg, &Default::default()).unwrap()
-    };
-    let (aliased, other) = (blurs(256), blurs(250));
-    let ratio = least_budget(&aliased, 64) / least_budget(&other, 64);
-    assert!(
-        ratio > 1.5,
-        "a 256 px row costs 1.5 times a 250 px one or more, not {ratio}"
+        (192..320).contains(&side),
+        "drawn between 192 and 319 px, not {side}"
     );
 }
 
@@ -1114,27 +1095,142 @@ fn every_filter_primitive_is_priced_by_its_attributes() {
         let tree = filtered(cheap);
         assert_eq!(svg_side(&tree, true, 48, SVG_MAX_WORK), Ok(48), "{cheap}");
     }
-    let octaves = filtered(r#"<feTurbulence baseFrequency=".1" numOctaves="1000000"/>"#);
-    assert_eq!(
-        svg_side(&octaves, true, 16, SVG_MAX_WORK),
-        Err("past the render budget")
-    );
+    // Turbulence draws 24 octaves at most.
+    let octaves = |n: u32| {
+        let tree = filtered(&format!(
+            r#"<feTurbulence baseFrequency=".1" numOctaves="{n}"/>"#
+        ));
+        least_budget(&tree, 48)
+    };
+    assert!(octaves(2) < octaves(24));
+    assert_eq!(octaves(1_000_000), octaves(24));
     let kernel = vec!["1"; 99 * 99].join(" ");
     let order = filtered(&format!(
         r#"<feConvolveMatrix order="99" kernelMatrix="{kernel}"/>"#
     ));
-    let side = svg_side(&order, true, 48, SVG_MAX_WORK).unwrap();
+    assert_eq!(svg_side(&order, true, 48, SVG_MAX_WORK), Ok(48));
+    let side = svg_side(&order, true, 192, SVG_MAX_WORK).unwrap();
     assert!(
-        (12..48).contains(&side),
-        "drawn between 12 and 47 px, not {side}"
+        (48..192).contains(&side),
+        "drawn between 48 and 191 px, not {side}"
     );
-    // A radius reads at most the whole region around each pixel.
-    let radius = filtered(r#"<feMorphology radius="1000"/>"#);
-    assert_eq!(svg_side(&radius, true, 16, SVG_MAX_WORK), Ok(16));
-    let side = svg_side(&radius, true, 256, SVG_MAX_WORK).unwrap();
+    // A morphology slides its window, whatever its radius.
+    let radius = |r: u32| {
+        let tree = filtered(&format!(r#"<feMorphology radius="{r}"/>"#));
+        least_budget(&tree, 256)
+    };
+    assert_eq!(radius(1000), radius(1));
+}
+
+/// A Gaussian blur of `deviation` over a column 0.001 units wide and 2e5 tall, under
+/// `transform`.
+fn column_blur_tree(transform: &str, deviation: &str) -> resvg::usvg::Tree {
+    budget_tree(&format!(
+        r##"<filter id="f" filterUnits="userSpaceOnUse" x="0" y="-1e5" width="0.001" height="2e5"><feGaussianBlur stdDeviation="{deviation}"/></filter><g transform="{transform}"><g filter="url(#f)">{SHAPE}</g></g>"##
+    ))
+}
+
+/// A blur halving one axis passes over every row of the other at each level, down and back up:
+/// over a column 1 px wide that costs far more than its pixels, and under a steep skew the
+/// column's rows reach past the budget and its padded halved images past the pixmap cap.
+#[test]
+fn a_one_axis_blur_over_a_narrow_column_is_priced_per_row_and_level() {
+    let blur = |deviation: &str| least_budget(&column_blur_tree("skewX(0)", deviation), 48);
+    let (unhalved, halved) = (blur("2 0"), blur("1e11 0"));
     assert!(
-        (64..256).contains(&side),
-        "drawn between 64 and 255 px, not {side}"
+        halved > 5.0 * unhalved,
+        "36 halvings priced at {halved}, none at {unhalved}"
+    );
+    let upright = column_blur_tree("skewX(0)", "1e11 0");
+    assert_eq!(svg_side(&upright, true, 16, SVG_MAX_WORK), Ok(16));
+    // About 150 000 rows: drawn whole unblurred, and one halving pads them past the cap.
+    let skewed = |deviation: &str| {
+        svg_side(
+            &column_blur_tree("skewX(89.97)", deviation),
+            true,
+            16,
+            SVG_MAX_WORK,
+        )
+    };
+    assert_eq!(skewed("0"), Ok(16));
+    for deviation in ["1e11 0", "2.1 0"] {
+        assert!(
+            skewed(deviation).map_or(true, |side| side < 16),
+            "{deviation} under skewX(89.97) is not drawn at 16 px"
+        );
+    }
+}
+
+/// filtra works through a row 8 pixels at a time: a filter over a column 1 px wide costs per row
+/// what one 8 px wide does, and one 9 px wide a chunk more.
+#[test]
+fn a_filter_row_is_priced_in_whole_chunks_of_8_pixels() {
+    let matrices = |width: u32, n: usize| {
+        budget_tree(&format!(
+            r##"<filter id="f" filterUnits="userSpaceOnUse" x="0" y="0" width="{width}" height="16">{}</filter><g filter="url(#f)">{SHAPE}</g>"##,
+            r#"<feColorMatrix type="saturate" values=".5"/>"#.repeat(n)
+        ))
+    };
+    let cost = |width: u32| {
+        least_budget(&matrices(width, 201), 16) - least_budget(&matrices(width, 1), 16)
+    };
+    let (one, eight, nine) = (cost(1), cost(8), cost(9));
+    assert!((one / eight - 1.0).abs() < 0.05, "{one} against {eight}");
+    assert!(nine > 1.2 * eight, "{nine} against {eight}");
+}
+
+/// A merge splits each row at every input's edges and reads each input per piece: its price
+/// grows with the square of its inputs until the pieces are single pixels.
+#[test]
+fn a_merge_is_priced_per_piece_its_inputs_split_a_row_into() {
+    let merge = |n: usize| {
+        let tree = budget_tree(&format!(
+            r##"<filter id="f" filterUnits="userSpaceOnUse" x="0" y="0" width="16" height="16"><feMerge>{}</feMerge></filter><g filter="url(#f)">{SHAPE}</g>"##,
+            r#"<feMergeNode in="SourceGraphic"/>"#.repeat(n)
+        ));
+        least_budget(&tree, 48)
+    };
+    let base = merge(1);
+    let (eight, thirty_two) = (merge(8) - base, merge(32) - base);
+    assert!(thirty_two > 6.0 * eight, "{thirty_two} against {eight}");
+}
+
+/// A luminance mask in linearRGB converts each of its pixels.
+#[test]
+fn a_linear_rgb_mask_is_priced_per_pixel_over_an_srgb_one() {
+    let mask = |space: &str| {
+        let tree = budget_tree(&format!(
+            r##"<mask id="m" color-interpolation="{space}"><rect width="16" height="16" fill="#888"/></mask><rect width="16" height="16" fill="#0a0" mask="url(#m)"/>"##
+        ));
+        least_budget(&tree, 48)
+    };
+    let (linear, srgb) = (mask("linearRGB"), mask("sRGB"));
+    assert!(
+        linear - srgb > 48.0 * 48.0 * 10.0,
+        "{linear} against {srgb}"
+    );
+}
+
+/// resvg adds a linearRGB gradient's stops on every draw of a path it paints, however few pixels
+/// the path covers.
+#[test]
+fn a_linear_rgb_gradient_is_priced_per_path_it_paints() {
+    let paths = |space: &str, n: usize| {
+        let tree = budget_tree(&format!(
+            r##"<linearGradient id="g" color-interpolation="{space}"><stop stop-color="#00f"/><stop offset=".25" stop-color="#f00"/><stop offset=".5" stop-color="#00f"/><stop offset=".75" stop-color="#f00"/><stop offset="1" stop-color="#00f"/></linearGradient>{}"##,
+            r##"<rect width=".01" height=".01" fill="url(#g)"/>"##.repeat(n)
+        ));
+        least_budget(&tree, 16)
+    };
+    let expansion = |n: usize| paths("linearRGB", n) - paths("sRGB", n);
+    let (hundred, two_hundred) = (expansion(100), expansion(200));
+    assert!(
+        hundred > 100.0 * 4.0 * 1_000.0,
+        "four pairs of stops on 100 paths priced at {hundred}"
+    );
+    assert!(
+        two_hundred > 1.9 * hundred,
+        "{two_hundred} for 200 paths against {hundred} for 100"
     );
 }
 
@@ -1151,6 +1247,410 @@ fn least_budget(tree: &resvg::usvg::Tree, px: u32) -> f64 {
     hi
 }
 
+/// This thread's CPU time in ns, which other work on the machine leaves alone.
+fn thread_time() -> f64 {
+    let mut t = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: `t` is a valid timespec for the call to write.
+    unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut t) };
+    t.tv_sec as f64 * 1e9 + t.tv_nsec as f64
+}
+
+/// resvg's CPU time to draw `tree` at `px` square, in ns: the median of `runs` after one warm-up.
+fn draw_time(tree: &resvg::usvg::Tree, px: u32, runs: usize) -> f64 {
+    use resvg::tiny_skia::{Pixmap, Transform};
+    let ts = Transform::from_scale(
+        px as f32 / tree.size().width(),
+        px as f32 / tree.size().height(),
+    );
+    let mut times: Vec<f64> = (0..=runs)
+        .map(|_| {
+            let mut pixmap = Pixmap::new(px, px).unwrap();
+            let start = thread_time();
+            resvg::render(tree, ts, &mut pixmap.as_mut());
+            thread_time() - start
+        })
+        .skip(1)
+        .collect();
+    times.sort_by(f64::total_cmp);
+    times[runs / 2]
+}
+
+/// Where a timing case's filter runs at `w` px: over the canvas, a column 1 px wide or a row 1 px
+/// tall as long as resvg's layer reaches (five canvases), or five canvases a side.
+#[derive(Clone, Copy)]
+enum Region {
+    Canvas,
+    Column,
+    Row,
+    Wide,
+}
+
+impl Region {
+    fn rect(self, w: u32) -> (i64, i64, i64, i64) {
+        let w = i64::from(w);
+        match self {
+            Region::Canvas => (0, 0, w, w),
+            Region::Column => (0, -2 * w, 1, 5 * w),
+            Region::Row => (-2 * w, 0, 5 * w, 1),
+            Region::Wide => (-2 * w, -2 * w, 5 * w, 5 * w),
+        }
+    }
+
+    fn pixels(self, w: u32) -> f64 {
+        let (_, _, width, height) = self.rect(w);
+        (width * height) as f64
+    }
+}
+
+/// Times resvg against the SVG price, the method behind the work weights in decode.rs. Each
+/// case is drawn 64 and 256 px square with its primitive (or element) once and 17 times over
+/// (5 over a wide region, within the pixmap cap); the difference over the copies past the first
+/// is its CPU time per unit (a pixel of its region, or one path),
+/// printed next to the price's work per unit and their ratio. Every filter primitive also runs
+/// over a column 1 px wide. A primitive chains onto the copy before (`{i}` and `{p}` name the
+/// results; one without an input feeds an arithmetic composite of it), since filtra skips a
+/// result no primitive reads.
+/// Run it in a release build, `REPRISE_PRICE_CASE` naming part of the cases to run:
+/// `cargo test --profile vm -p reprisekit --lib svg_price_timings -- --ignored --nocapture`.
+#[test]
+#[ignore = "timing, run by hand"]
+fn svg_price_timings() {
+    type Make = Box<dyn Fn(u32, usize) -> String>;
+    let svg = |w: u32, defs: &str, body: &str| {
+        format!(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="{w}" height="{w}"><defs><rect id="r" width="8" height="8" fill="#0f0"/>{defs}</defs>{body}</svg>"##
+        )
+    };
+    let content = |w: u32| {
+        format!(
+            r##"<rect width="{w}" height="{w}" fill="#36c" fill-opacity=".8"/><circle cx="{c}" cy="{c}" r="{c}" fill="#c63"/>"##,
+            c = w / 2
+        )
+    };
+    // `prefix` runs once ahead of the copies.
+    let filtered = |space: &'static str,
+                    region: Region,
+                    prefix: fn(u32) -> String,
+                    primitive: String|
+     -> Make {
+        Box::new(move |w: u32, k: usize| {
+            let (x, y, width, height) = region.rect(w);
+            let defs = format!(
+                r#"<filter id="f" filterUnits="userSpaceOnUse" primitiveUnits="userSpaceOnUse" x="{x}" y="{y}" width="{width}" height="{height}" color-interpolation-filters="{space}">{}{}</filter>"#,
+                prefix(w),
+                (0..k)
+                    .map(|i| {
+                        let p = if i == 0 {
+                            "SourceGraphic".into()
+                        } else {
+                            format!("r{}", i - 1)
+                        };
+                        primitive
+                            .replace("{i}", &format!("r{i}"))
+                            .replace("{p}", &p)
+                    })
+                    .collect::<String>()
+            );
+            svg(
+                w,
+                &defs,
+                &format!(r#"<g filter="url(#f)">{}</g>"#, content(w)),
+            )
+        })
+    };
+    let none = |_: u32| String::new();
+    let drawn = |defs: &'static str, element: &'static str| -> Make {
+        Box::new(move |w: u32, k: usize| {
+            let element = element.replace("{w}", &w.to_string());
+            svg(w, defs, &format!("{}{}", content(w), element.repeat(k)))
+        })
+    };
+    // A case's name, its unit (a region's pixel, or `None` for one copy) and its SVG.
+    type Case = (String, Option<Region>, Make);
+    let primitives: [(&str, &str); 33] = [
+        (
+            "flood",
+            r#"<feFlood flood-color="red" flood-opacity=".5"/><feComposite in2="{p}" result="{i}" operator="arithmetic" k2=".5" k3=".5"/>"#,
+        ),
+        ("offset", r#"<feOffset dx="1" dy="1"/>"#),
+        (
+            "composite",
+            r#"<feComposite in2="SourceGraphic" operator="in"/>"#,
+        ),
+        (
+            "composite arithmetic",
+            r#"<feComposite in2="SourceGraphic" operator="arithmetic" k1=".1" k2=".5" k3=".5"/>"#,
+        ),
+        ("blend", r#"<feBlend in2="SourceGraphic" mode="multiply"/>"#),
+        (
+            "merge of 2",
+            r#"<feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>"#,
+        ),
+        (
+            "color matrix",
+            r#"<feColorMatrix type="saturate" values=".5"/>"#,
+        ),
+        (
+            "component transfer table",
+            r#"<feComponentTransfer><feFuncR type="table" tableValues="0 .5 1"/><feFuncA type="table" tableValues="0 1 .5"/></feComponentTransfer>"#,
+        ),
+        (
+            "component transfer gamma",
+            r#"<feComponentTransfer><feFuncR type="gamma" exponent="2"/><feFuncG type="gamma" exponent="2"/><feFuncB type="gamma" exponent="2"/><feFuncA type="gamma" exponent="2"/></feComponentTransfer>"#,
+        ),
+        (
+            "tile",
+            r#"<feOffset dx="0" width="7" height="5"/><feTile/>"#,
+        ),
+        (
+            "morphology r1",
+            r#"<feMorphology operator="dilate" radius="1"/>"#,
+        ),
+        (
+            "morphology r8",
+            r#"<feMorphology operator="dilate" radius="8"/>"#,
+        ),
+        (
+            "morphology r100",
+            r#"<feMorphology operator="erode" radius="100"/>"#,
+        ),
+        (
+            "convolve 3x3",
+            r#"<feConvolveMatrix order="3" kernelMatrix="1 2 1 2 4 2 1 2 1"/>"#,
+        ),
+        (
+            "convolve 9x9",
+            r#"<feConvolveMatrix order="9" kernelMatrix="1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1"/>"#,
+        ),
+        (
+            "turbulence 1 octave",
+            r#"<feTurbulence baseFrequency=".05" numOctaves="1"/><feComposite in2="{p}" result="{i}" operator="arithmetic" k2=".5" k3=".5"/>"#,
+        ),
+        (
+            "turbulence 4 octaves",
+            r#"<feTurbulence baseFrequency=".05" numOctaves="4"/><feComposite in2="{p}" result="{i}" operator="arithmetic" k2=".5" k3=".5"/>"#,
+        ),
+        (
+            "turbulence 4 stitched",
+            r#"<feTurbulence baseFrequency=".05" numOctaves="4" stitchTiles="stitch"/><feComposite in2="{p}" result="{i}" operator="arithmetic" k2=".5" k3=".5"/>"#,
+        ),
+        (
+            "diffuse distant",
+            r#"<feDiffuseLighting><feDistantLight azimuth="45" elevation="45"/></feDiffuseLighting>"#,
+        ),
+        (
+            "specular point",
+            r#"<feSpecularLighting specularExponent="20"><fePointLight x="4" y="4" z="10"/></feSpecularLighting>"#,
+        ),
+        (
+            "specular spot",
+            r#"<feSpecularLighting specularExponent="20"><feSpotLight x="4" y="4" z="10" pointsAtX="20" pointsAtY="20" specularExponent="3" limitingConeAngle="30"/></feSpecularLighting>"#,
+        ),
+        (
+            "displacement map",
+            r#"<feDisplacementMap in2="SourceGraphic" scale="4" xChannelSelector="R" yChannelSelector="G"/>"#,
+        ),
+        ("blur 0.5", r#"<feGaussianBlur stdDeviation="0.5"/>"#),
+        ("blur 1.9", r#"<feGaussianBlur stdDeviation="1.9"/>"#),
+        ("blur 2", r#"<feGaussianBlur stdDeviation="2"/>"#),
+        ("blur 4", r#"<feGaussianBlur stdDeviation="4"/>"#),
+        ("blur 30", r#"<feGaussianBlur stdDeviation="30"/>"#),
+        ("blur 1e6", r#"<feGaussianBlur stdDeviation="1000000"/>"#),
+        ("blur 4 x only", r#"<feGaussianBlur stdDeviation="4 0"/>"#),
+        (
+            "blur 0.5 x 30",
+            r#"<feGaussianBlur stdDeviation="0.5 30"/>"#,
+        ),
+        (
+            "drop shadow 2",
+            r#"<feDropShadow stdDeviation="2" dx="2" dy="2"/>"#,
+        ),
+        (
+            "drop shadow 0.5",
+            r#"<feDropShadow stdDeviation="0.5" dx="2" dy="2"/>"#,
+        ),
+        (
+            "image",
+            r##"<feImage xlink:href="#r"/><feComposite in2="{p}" result="{i}" operator="arithmetic" k2=".5" k3=".5"/>"##,
+        ),
+    ];
+    let mut cases: Vec<Case> = Vec::new();
+    for (region, suffix) in [(Region::Canvas, ""), (Region::Column, " column")] {
+        for (name, primitive) in primitives {
+            let make = filtered("sRGB", region, none, primitive.into());
+            cases.push((format!("{name}{suffix}"), Some(region), make));
+        }
+    }
+    let blur = |name: &str, region: Region, deviation: &str| -> Case {
+        let primitive = format!(r#"<feGaussianBlur stdDeviation="{deviation}"/>"#);
+        (
+            name.into(),
+            Some(region),
+            filtered("sRGB", region, none, primitive),
+        )
+    };
+    cases.extend([
+        blur("blur 1e11 0", Region::Canvas, "1e11 0"),
+        blur("blur 3 0 column", Region::Column, "3 0"),
+        blur("blur 1e11 0 column", Region::Column, "1e11 0"),
+        blur("blur 0 3 row", Region::Row, "0 3"),
+        blur("blur 0 1e11 row", Region::Row, "0 1e11"),
+        blur("blur 2 wide", Region::Wide, "2"),
+        // 32 inputs 1 px wide split every row into 65 pieces.
+        (
+            "merge of 33, 1 px inputs".into(),
+            Some(Region::Canvas),
+            filtered(
+                "sRGB",
+                Region::Canvas,
+                |w| {
+                    (0..32)
+                        .map(|j| {
+                            format!(
+                                r#"<feOffset in="SourceGraphic" x="{}" width="1" result="s{j}"/>"#,
+                                j * w / 32
+                            )
+                        })
+                        .collect()
+                },
+                format!(
+                    r#"<feMerge result="{{i}}"><feMergeNode in="{{p}}"/>{}</feMerge>"#,
+                    (0..32)
+                        .map(|j| format!(r#"<feMergeNode in="s{j}"/>"#))
+                        .collect::<String>()
+                ),
+            ),
+        ),
+    ]);
+    // A map of noise sends each pixel far off, past the caches.
+    for (region, suffix) in [(Region::Canvas, ""), (Region::Wide, " wide")] {
+        cases.push((
+            format!("displacement map scale 1000{suffix}"),
+            Some(region),
+            filtered(
+                "sRGB",
+                region,
+                |_| r#"<feTurbulence baseFrequency=".05" numOctaves="1" result="t"/>"#.into(),
+                r#"<feDisplacementMap in="{p}" in2="t" result="{i}" scale="1000" xChannelSelector="R" yChannelSelector="G"/>"#.into(),
+            ),
+        ));
+    }
+    let linear = |primitive: &str| filtered("linearRGB", Region::Canvas, none, primitive.into());
+    cases.extend([
+        (
+            "linearRGB color matrix".into(),
+            Some(Region::Canvas),
+            linear(r#"<feColorMatrix type="saturate" values=".5"/>"#),
+        ),
+        (
+            "linearRGB composite".into(),
+            Some(Region::Canvas),
+            linear(r#"<feComposite in2="SourceGraphic" operator="in"/>"#),
+        ),
+        (
+            "color matrices converting".into(),
+            Some(Region::Canvas),
+            filtered(
+                "sRGB",
+                Region::Canvas,
+                none,
+                r#"<feColorMatrix type="saturate" values=".5"/><feColorMatrix type="saturate" values=".5" color-interpolation-filters="linearRGB"/>"#.into(),
+            ),
+        ),
+    ]);
+    let drawn_cases: [(&str, Option<Region>, &str, &str); 9] = [
+        ("content only", Some(Region::Canvas), "", ""),
+        (
+            "layer",
+            Some(Region::Canvas),
+            "",
+            r##"<g opacity=".5"><rect width="{w}" height="{w}" fill="#0a0"/></g>"##,
+        ),
+        (
+            "mask",
+            Some(Region::Canvas),
+            r##"<mask id="m"><rect width="9999" height="9999" fill="#888"/></mask>"##,
+            r##"<rect width="{w}" height="{w}" fill="#0a0" mask="url(#m)"/>"##,
+        ),
+        (
+            "mask linearRGB",
+            Some(Region::Canvas),
+            r##"<mask id="m" color-interpolation="linearRGB"><rect width="9999" height="9999" fill="#888"/></mask>"##,
+            r##"<rect width="{w}" height="{w}" fill="#0a0" mask="url(#m)"/>"##,
+        ),
+        (
+            "gradient 2 stops",
+            Some(Region::Canvas),
+            r##"<linearGradient id="g"><stop stop-color="#f00"/><stop offset="1" stop-color="#00f"/></linearGradient>"##,
+            r##"<rect width="{w}" height="{w}" fill="url(#g)"/>"##,
+        ),
+        (
+            "gradient 2 stops linearRGB",
+            Some(Region::Canvas),
+            r##"<linearGradient id="g" color-interpolation="linearRGB"><stop stop-color="#f00"/><stop offset="1" stop-color="#00f"/></linearGradient>"##,
+            r##"<rect width="{w}" height="{w}" fill="url(#g)"/>"##,
+        ),
+        (
+            "gradient 8 stops linearRGB",
+            Some(Region::Canvas),
+            r##"<radialGradient id="g" color-interpolation="linearRGB"><stop stop-color="#f00"/><stop offset=".2" stop-color="#0f0"/><stop offset=".3" stop-color="#00f"/><stop offset=".4" stop-color="#ff0"/><stop offset=".5" stop-color="#0ff"/><stop offset=".6" stop-color="#f0f"/><stop offset=".8" stop-color="#000"/><stop offset="1" stop-color="#fff"/></radialGradient>"##,
+            r##"<rect width="{w}" height="{w}" fill="url(#g)"/>"##,
+        ),
+        // Blue to red takes the most stops between a pair; each path pays them again.
+        (
+            "linearRGB stops per path",
+            None,
+            r##"<linearGradient id="g" color-interpolation="linearRGB"><stop stop-color="#00f"/><stop offset=".25" stop-color="#f00"/><stop offset=".5" stop-color="#00f"/><stop offset=".75" stop-color="#f00"/><stop offset="1" stop-color="#00f"/></linearGradient>"##,
+            r##"<rect width=".01" height=".01" fill="url(#g)"/>"##,
+        ),
+        (
+            "linearRGB stops per stroke",
+            None,
+            r##"<linearGradient id="g" color-interpolation="linearRGB"><stop stop-color="#00f"/><stop offset=".25" stop-color="#f00"/><stop offset=".5" stop-color="#00f"/><stop offset=".75" stop-color="#f00"/><stop offset="1" stop-color="#00f"/></linearGradient>"##,
+            r##"<rect width=".01" height=".01" fill="url(#g)" stroke="url(#g)" stroke-width=".01"/>"##,
+        ),
+    ];
+    for (name, unit, defs, element) in drawn_cases {
+        cases.push((name.into(), unit, drawn(defs, element)));
+    }
+    let tree = |text: &str| {
+        resvg::usvg::Tree::from_str(text, &Default::default(), &Default::default()).unwrap()
+    };
+    println!(
+        "{:32} {:>5} {:>10} {:>10} {:>6} {:>10} {:>10} {:>6}",
+        "case", "px", "ns/unit", "work/unit", "ratio", "1x ns/u", "1x w/u", "ratio"
+    );
+    let only = std::env::var("REPRISE_PRICE_CASE").unwrap_or_default();
+    for (name, unit, make) in cases
+        .iter()
+        .filter(|(name, ..)| name.contains(only.as_str()))
+    {
+        for w in [64, 256] {
+            let runs = 15;
+            let copies = match unit {
+                Some(Region::Wide) => 5,
+                _ => 17,
+            };
+            let (one, many) = (tree(&make(w, 1)), tree(&make(w, copies)));
+            let units = unit.map_or(1.0, |r| r.pixels(w));
+            let extra = (copies - 1) as f64;
+            let (t1, tn) = (draw_time(&one, w, runs), draw_time(&many, w, runs));
+            let (p1, pn) = (least_budget(&one, w), least_budget(&many, w));
+            let (ns, work) = ((tn - t1) / extra / units, (pn - p1) / extra / units);
+            println!(
+                "{name:32} {w:5} {ns:10.2} {work:10.1} {:6.2} {:10.2} {:10.1} {:6.2}",
+                work / ns,
+                t1 / units,
+                p1 / units,
+                p1 / t1
+            );
+        }
+    }
+}
+
 /// A flood and three colour matrices over a region of 2e5 units a side, under `transform`.
 fn wide_filter_tree(transform: &str) -> resvg::usvg::Tree {
     budget_tree(&format!(
@@ -1159,11 +1659,11 @@ fn wide_filter_tree(transform: &str) -> resvg::usvg::Tree {
     ))
 }
 
-/// Work per pixel of [`wide_filter_tree`]'s layer: the layer, the filter, the flood and three
-/// colour matrices.
-const WIDE_FILTER_WORK: f64 = 18.0 + 25.0 + 2.0 + 3.0 * 35.0;
+/// Work per pixel of [`wide_filter_tree`]'s layer: the layer, the filter, the flood, three
+/// colour matrices and the flood converted to linearRGB and the result back.
+const WIDE_FILTER_WORK: f64 = 18.0 + 8.0 + 1.0 + 3.0 * 5.0 + 2.0 * 5.0;
 
-/// resvg 0.50's `render_group` for a filtered group under `ts` in `bound`: the bound inside it,
+/// resvg 0.51's `render_group` for a filtered group under `ts` in `bound`: the bound inside it,
 /// its layer's pixels and the transform inside it. None when resvg skips the group.
 fn resvg_filter_layer(
     ts: resvg::tiny_skia::Transform,
@@ -1197,29 +1697,44 @@ fn resvg_filter_layer(
 }
 
 /// The resvg whose layer bounds `Cost::group` and [`resvg_filter_layer`] were last checked
-/// against.
-const RESVG_CHECKED: &str = "0.50.0";
+/// against, and the filtra whose plan and kernels `Cost::filter` prices.
+const RESVG_CHECKED: &str = "0.51.0";
+const FILTRA_CHECKED: &str = "0.1.1";
 
 #[test]
 fn cargo_lock_holds_the_resvg_the_svg_price_was_checked_against() {
     let lock =
         fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../Cargo.lock")).unwrap();
-    let locked: Vec<&str> = lock
-        .split("name = \"resvg\"\nversion = \"")
-        .skip(1)
-        .filter_map(|rest| rest.split('"').next())
-        .collect();
+    let locked = |name: &str| -> Vec<String> {
+        lock.split(&format!("name = \"{name}\"\nversion = \""))
+            .skip(1)
+            .filter_map(|rest| rest.split('"').next().map(String::from))
+            .collect()
+    };
     assert_eq!(
-        locked,
+        locked("resvg"),
         [RESVG_CHECKED],
-        "Cargo.lock holds resvg {locked:?}; the SVG price transcribes resvg {RESVG_CHECKED}'s layer \
+        "Cargo.lock holds another resvg; the SVG price transcribes resvg {RESVG_CHECKED}'s layer \
          bound. Recheck the new resvg's src/render.rs `render_group` and `render_layer` (the layer \
-         bound under `inv_rest`, `fit_to_rect`, the +2 px pad) and src/lib.rs `max_filter_bbox` \
-         against crates/reprisekit/src/icontheme/decode.rs `layer_bound`, `unrotation`, \
-         `stretched` and `Cost::group`, and against `resvg_filter_layer` in {}; update them and \
-         the \"resvg 0.50\" notes there if they differ, then set RESVG_CHECKED there",
+         bound under `inv_rest`, `fit_to_rect` to `max_bbox` and `needed_bbox`, the +2 px pad) and \
+         src/lib.rs `max_filter_bbox` against crates/reprisekit/src/icontheme/decode.rs \
+         `layer_bound`, `unrotation`, `stretched` and `Cost::group`, and against \
+         `resvg_filter_layer` in {}; update them and the \"resvg 0.51\" notes there if they \
+         differ, then set RESVG_CHECKED there",
         file!()
     );
+    for name in ["filtra", "filtra_core", "filtra_kernels", "filtra_types"] {
+        assert_eq!(
+            locked(name),
+            [FILTRA_CHECKED],
+            "Cargo.lock holds another {name}; the SVG price's `Cost::filter` transcribes filtra \
+             {FILTRA_CHECKED}'s src/plan/planner.rs, `Cost::blur` filtra_core's src/blur.rs, and \
+             the work weights in crates/reprisekit/src/icontheme/decode.rs are filtra_kernels' \
+             times. Recheck the plan and the blur's passes, rerun `svg_price_timings` in {} and \
+             set FILTRA_CHECKED there",
+            file!()
+        );
+    }
 }
 
 /// The wide region at 16 px: its canvas bound and region.
@@ -1307,7 +1822,7 @@ fn nested_skewed_filter_regions_are_priced_at_least_at_the_layers_resvg_draws() 
         let pixels = first + second;
         let price = least_budget(&tree, 16);
         assert!(
-            price >= pixels * (18.0 + 25.0 + 2.0),
+            price >= pixels * (18.0 + 8.0 + 1.0),
             "skewX then skewY({angle}): {price} covers {pixels} px"
         );
     }
@@ -1330,18 +1845,20 @@ fn a_pattern_tile_rounded_up_prices_its_content_at_the_scale_resvg_draws_it() {
 }
 
 /// resvg draws an SVG picture through a pixmap the size of the one it lands in and bounds the
-/// picture's layers by five times that: in a layer five times the canvas, 25 times the canvas.
+/// picture's layers by five times that: in a filter's layer five times the canvas, 25 times the
+/// canvas.
 #[test]
 fn an_svg_picture_in_a_wide_layer_is_priced_with_the_layers_it_draws() {
     let picture = budget_svg(&format!(
         r##"<filter id="f" filterUnits="userSpaceOnUse" x="-1e5" y="-1e5" width="2e5" height="2e5"><feFlood/>{}</filter><g filter="url(#f)">{SHAPE}</g>"##,
-        r#"<feColorMatrix type="saturate" values=".5"/>"#.repeat(20)
+        r#"<feComponentTransfer><feFuncR type="gamma" exponent="2"/></feComponentTransfer>"#
+            .repeat(20)
     ));
     let href = data_url("image/svg+xml", picture.as_bytes());
     let at_canvas = budget_tree(&format!(r#"<image width="16" height="16" href="{href}"/>"#));
     assert_eq!(svg_side(&at_canvas, true, 16, SVG_MAX_WORK), Ok(16));
     let in_layer = budget_tree(&format!(
-        r#"<g opacity=".5"><image x="-32" y="-32" width="80" height="80" href="{href}"/></g>"#
+        r#"<filter id="o" filterUnits="userSpaceOnUse" x="-32" y="-32" width="80" height="80"><feOffset/></filter><g filter="url(#o)"><image x="-32" y="-32" width="80" height="80" href="{href}"/></g>"#
     ));
     let side = svg_side(&in_layer, true, 16, SVG_MAX_WORK).unwrap();
     assert!(
@@ -1350,13 +1867,18 @@ fn an_svg_picture_in_a_wide_layer_is_priced_with_the_layers_it_draws() {
     );
 }
 
-/// A filter keeps each primitive's result: 200 floods over a region five times a 48 px canvas
-/// cost little work but about 44 MiB of pixmaps.
+/// A merge keeps each flood it stacks: 300 floods over a region five times a 48 px canvas take
+/// about 66 MiB of pixmaps.
 #[test]
 fn an_svg_whose_pixmaps_pass_the_size_limit_draws_smaller() {
+    let floods: String = (0..300)
+        .map(|i| format!(r#"<feFlood flood-color="red" result="f{i}"/>"#))
+        .collect();
+    let nodes: String = (0..300)
+        .map(|i| format!(r#"<feMergeNode in="f{i}"/>"#))
+        .collect();
     let floods = budget_tree(&format!(
-        r##"<filter id="f" filterUnits="userSpaceOnUse" x="-32" y="-32" width="80" height="80">{}</filter><g filter="url(#f)">{SHAPE}</g>"##,
-        r#"<feFlood flood-color="red"/>"#.repeat(200)
+        r##"<filter id="f" filterUnits="userSpaceOnUse" x="-32" y="-32" width="80" height="80">{floods}<feMerge>{nodes}</feMerge></filter><g filter="url(#f)">{SHAPE}</g>"##
     ));
     assert_eq!(svg_side(&floods, true, 16, SVG_MAX_WORK), Ok(16));
     assert_eq!(
@@ -1377,7 +1899,8 @@ fn an_svg_whose_build_and_draw_together_pass_the_budget_is_refused() {
     let rects = |n| budget_svg(&r##"<rect width="16" height="16" fill="#f00"/>"##.repeat(n));
     assert!(decode_bytes(&p, rects(4_000).as_bytes(), 16, true).is_some());
     let many = rects(8_000);
-    let tree = resvg::usvg::Tree::from_str(&many, &Default::default()).unwrap();
+    let tree =
+        resvg::usvg::Tree::from_str(&many, &Default::default(), &Default::default()).unwrap();
     assert_eq!(
         svg_side(&tree, true, 16, SVG_MAX_WORK),
         Ok(16),
@@ -2829,15 +3352,15 @@ fn only_directories_that_exist_and_changed_since_the_cache_are_listed() {
 }
 
 /// Adwaita's user-trash-full builds and draws at 96 px, the 48 px desktop at scale 2, for about
-/// 77e6 work together; an icon of its shape and cost draws at its size.
+/// 28e6 work together; an icon of its shape at more than half again its cost draws at its size.
 #[test]
 fn an_icon_costing_what_user_trash_full_does_draws_at_96_px() {
     let svg = trash_shaped(47, 95);
     let (_, built) = parse_xml(&svg, SVG_MAX_WORK).unwrap();
-    let tree = resvg::usvg::Tree::from_str(&svg, &Default::default()).unwrap();
+    let tree = resvg::usvg::Tree::from_str(&svg, &Default::default(), &Default::default()).unwrap();
     assert!(
-        svg_over_budget(&tree, true, 96, 75e6 - built).is_some(),
-        "its build and draw pass 75e6 together"
+        svg_over_budget(&tree, true, 96, 45e6 - built).is_some(),
+        "its build and draw pass 45e6 together"
     );
     assert_eq!(svg_side(&tree, true, 96, SVG_MAX_WORK - built), Ok(96));
 }
