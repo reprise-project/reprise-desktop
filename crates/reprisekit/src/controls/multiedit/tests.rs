@@ -1961,3 +1961,12 @@ fn a_wrapped_right_to_left_line_lays_out_each_row_right_to_left() {
         "the row runs right to left, as its line does"
     );
 }
+
+#[test]
+fn a_wrapped_row_of_a_line_takes_the_line_s_language() {
+    use crate::fontfallback::Lang::Ja;
+    let t = TextRenderer::stub(11, |_| 5);
+    let line = "漢字 漢字 のファイル";
+    assert_eq!(line_text(&t, line).lang_for("漢字 "), Some(Ja));
+    assert_eq!(line_text(&t, "漢字 漢字").lang_for("漢字"), None);
+}

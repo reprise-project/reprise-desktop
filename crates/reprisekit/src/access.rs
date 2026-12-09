@@ -898,6 +898,7 @@ pub fn text_runs(
 /// its width, px. In bidi text it takes its caret span ([`TextRenderer::cluster_spans`]): a
 /// ligature's characters share its width.
 pub fn places(text: &TextRenderer, s: &str, bold: bool, px: u32) -> Vec<(f32, f32)> {
+    let text = text.lang_of(s);
     if !text.bidi(s) {
         let mut x = 0.0;
         return (characters(s))
@@ -1230,6 +1231,15 @@ fn floor_boundary(s: &str, mut i: usize) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_character_s_place_takes_its_line_s_language() {
+        let r = TextRenderer::cjk_stub(9, 12);
+        assert_eq!(
+            places(&r, "漢字の", false, 11),
+            [(0.0, 12.0), (12.0, 12.0), (24.0, 12.0)]
+        );
+    }
 
     #[test]
     fn the_focus_bounds_go_through_every_transform_above_the_node() {

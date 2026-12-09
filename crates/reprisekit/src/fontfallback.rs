@@ -35,6 +35,53 @@ struct BlockProbes {
     hit: bool,
 }
 
+/// The language a string's CJK chars are guessed to be in, which picks the shapes of its Han
+/// from the faces fontconfig orders for that language.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Lang {
+    Ja,
+    Ko,
+}
+
+impl Lang {
+    /// The string's first kana sets Japanese, its first Hangul Korean. Han alone says nothing:
+    /// `None` leaves the order to the user's locale. The middle dot and prolonged sound mark
+    /// (U+30FB, U+30FC) set nothing, as Chinese text uses them too.
+    pub(crate) fn guess(text: &str) -> Option<Lang> {
+        text.chars().find_map(|ch| match ch as u32 {
+            0x3040..=0x30FA | 0x30FD..=0x30FF | 0x31F0..=0x31FF => Some(Lang::Ja),
+            0xFF66..=0xFF9F | 0x1B000..=0x1B16F => Some(Lang::Ja),
+            0x1100..=0x11FF | 0x3130..=0x318F | 0xA960..=0xA97F | 0xAC00..=0xD7FF => Some(Lang::Ko),
+            0xFFA0..=0xFFDC => Some(Lang::Ko),
+            _ => None,
+        })
+    }
+
+    fn tag(self) -> &'static CStr {
+        match self {
+            Lang::Ja => c"ja",
+            Lang::Ko => c"ko",
+        }
+    }
+}
+
+/// Whether `ch` is a CJK char, whose shapes a [`Lang`] picks: Han, kana, Hangul, CJK punctuation
+/// and fullwidth forms.
+pub(crate) fn cjk(ch: char) -> bool {
+    matches!(
+        ch as u32,
+        0x1100..=0x11FF
+            | 0x2E80..=0x9FFF
+            | 0xA960..=0xA97F
+            | 0xAC00..=0xD7FF
+            | 0xF900..=0xFAFF
+            | 0xFE30..=0xFE4F
+            | 0xFF00..=0xFFEF
+            | 0x1B000..=0x1B16F
+            | 0x20000..=0x3FFFF
+    )
+}
+
 /// Whether `ch` is a control or unassigned code point, which no fallback face is looked up for.
 pub(crate) fn no_fallback(ch: char) -> bool {
     matches!(
@@ -50,9 +97,9 @@ pub(crate) fn no_fallback(ch: char) -> bool {
 /// [`BLOCK_MISSES`] times and never named a face for is asked about again until `expiry` passes.
 pub(crate) struct FallbackCache<K, F> {
     faces: Vec<(K, F)>,
-    blocks: HashMap<(u32, bool), Vec<usize>>,
-    missing: HashMap<(char, bool), Instant>,
-    block_probes: HashMap<(u32, bool), BlockProbes>,
+    blocks: HashMap<(u32, bool, Option<Lang>), Vec<usize>>,
+    missing: HashMap<(char, bool, Option<Lang>), Instant>,
+    block_probes: HashMap<(u32, bool, Option<Lang>), BlockProbes>,
     expiry: Duration,
 }
 
@@ -81,18 +128,21 @@ impl<K: PartialEq, F> FallbackCache<K, F> {
     ) -> Option<&F> {
         let find = |ch, bold| Ok(find(ch, bold));
         let open = |key: &K| Ok(open(key));
-        self.pick_keyed(ch, bold, has, find, open).map(|(_, f)| f)
+        self.pick_keyed(ch, bold, None, has, find, open)
+            .map(|(_, f)| f)
     }
 
-    /// The face that draws `ch` (in the bold face when `bold`) and the key
+    /// The face that draws `ch` (in the bold face when `bold`, for language `lang`) and the key
     /// it was opened from: one its block already used when `has` says it
     /// has `ch`, else what `find` names for it, opened by `open` unless an
     /// earlier find opened the same. `None` when no face has it, or `find`
-    /// or `open` had [`NoAnswer`], which is not remembered: the next pick asks again.
+    /// or `open` had [`NoAnswer`], which is not remembered: the next pick asks again. Each `lang`
+    /// keeps its own blocks and misses, so a `ja` run never takes the face an unhinted run found.
     pub fn pick_keyed(
         &mut self,
         ch: char,
         bold: bool,
+        lang: Option<Lang>,
         has: impl Fn(&F, char) -> bool,
         find: impl FnOnce(char, bool) -> Result<Option<K>, NoAnswer>,
         open: impl FnOnce(&K) -> Result<Option<F>, NoAnswer>,
@@ -100,12 +150,12 @@ impl<K: PartialEq, F> FallbackCache<K, F> {
         let expiry = self.expiry;
         if self
             .missing
-            .get(&(ch, bold))
+            .get(&(ch, bold, lang))
             .is_some_and(|at| at.elapsed() < expiry)
         {
             return None;
         }
-        let block = (ch as u32 >> BLOCK_BITS, bold);
+        let block = (ch as u32 >> BLOCK_BITS, bold, lang);
         let known = self
             .blocks
             .get(&block)
@@ -146,7 +196,7 @@ impl<K: PartialEq, F> FallbackCache<K, F> {
                 if self.missing.len() >= MISSING_CAP {
                     self.missing.clear();
                 }
-                self.missing.insert((ch, bold), Instant::now());
+                self.missing.insert((ch, bold, lang), Instant::now());
                 None
             }
         }
@@ -167,7 +217,7 @@ pub(crate) struct NoAnswer;
 pub type FaceFile = (PathBuf, u32);
 
 /// The file of the face fontconfig ranks first for sans-serif text that
-/// has `ch` (bold when `bold`), as the user's fontconfig rules and locale
+/// has `ch` (bold when `bold`) in `lang`, else as the user's fontconfig rules and locale
 /// order them. Outline faces, or with `bitmap` bitmap faces (fixed
 /// strikes: a bitmap CJK font for mono text); never a colour face (an
 /// emoji font). `None` when no such face has it, or fontconfig cannot
@@ -178,22 +228,28 @@ pub(crate) fn fontconfig_face_for(
     ch: char,
     bold: bool,
     bitmap: bool,
+    lang: Option<Lang>,
 ) -> Result<Option<FaceFile>, NoAnswer> {
     static ASKS: LazyLock<Worker> = LazyLock::new(|| Worker::new("fontconfig"));
     #[cfg(test)]
     FONTCONFIG_ASKS.set(FONTCONFIG_ASKS.get() + 1);
-    let q = move || FaceQuery {
-        family: c"sans-serif",
-        lang: None,
-        ch,
-        bold,
-        italic: None,
-    };
-    ASKS.ask(WAIT, move || sorted_face(&q(), bitmap))
+    let q = fallback_query(ch, bold, lang);
+    ASKS.ask(WAIT, move || sorted_face(&q, bitmap))
         .ok_or_else(|| {
             log::debug!("fontconfig does not answer; no fallback face for {ch:?} yet");
             NoAnswer
         })
+}
+
+/// What [`fontconfig_face_for`] asks fontconfig for.
+fn fallback_query(ch: char, bold: bool, lang: Option<Lang>) -> FaceQuery<'static> {
+    FaceQuery {
+        family: c"sans-serif",
+        lang: lang.map(Lang::tag),
+        ch,
+        bold,
+        italic: None,
+    }
 }
 
 /// What [`system_face`] looks for: a face of fontconfig family `family` (a generic name such
@@ -463,7 +519,10 @@ mod tests {
             Err(NoAnswer)
         };
         for ch in ['中', '中', '丁', '丂'] {
-            assert!(c.pick_keyed(ch, false, has, late, |_| Ok(None)).is_none());
+            assert!(
+                c.pick_keyed(ch, false, None, has, late, |_| Ok(None))
+                    .is_none()
+            );
         }
         assert_eq!(asked.get(), 4, "each pick asks again");
         let got = c.pick('中', false, has, |_, _| Some(1), |_| Some("中丁"));
@@ -478,9 +537,9 @@ mod tests {
     fn a_face_whose_file_has_not_read_yet_is_opened_at_the_next_pick() {
         let mut c = FallbackCache::<u32, Fake>::default();
         let found = |_: char, _: bool| Ok(Some(1));
-        let waiting = c.pick_keyed('中', false, has, found, |_| Err(NoAnswer));
+        let waiting = c.pick_keyed('中', false, None, has, found, |_| Err(NoAnswer));
         assert!(waiting.is_none());
-        let got = c.pick_keyed('中', false, has, found, |_| Ok(Some("中丁")));
+        let got = c.pick_keyed('中', false, None, has, found, |_| Ok(Some("中丁")));
         assert_eq!(got.map(|(_, f)| f), Some(&"中丁"));
     }
 
@@ -503,6 +562,81 @@ mod tests {
         );
         let got = c.pick('\u{1E7F}', false, has, |_, _| None, |_| None);
         assert_eq!(got, None, "a char no face has is still remembered");
+    }
+
+    #[test]
+    fn kana_makes_a_string_japanese_and_hangul_korean() {
+        assert_eq!(Lang::guess("漢字のファイル.txt"), Some(Lang::Ja));
+        assert_eq!(Lang::guess("ｶﾀｶﾅ"), Some(Lang::Ja), "halfwidth katakana");
+        assert_eq!(Lang::guess("漢字 한국어"), Some(Lang::Ko));
+        assert_eq!(
+            Lang::guess("한글 かな"),
+            Some(Lang::Ko),
+            "the first script wins"
+        );
+        assert_eq!(Lang::guess("汉字文件.txt"), None, "Han alone says nothing");
+        assert_eq!(Lang::guess("readme.txt"), None);
+        assert_eq!(
+            Lang::guess("列夫・托尔斯泰"),
+            None,
+            "the middle dot is no kana"
+        );
+        assert_eq!(Lang::guess("\u{30FC}"), None);
+    }
+
+    #[test]
+    fn han_kana_hangul_and_fullwidth_forms_are_cjk_and_latin_is_not() {
+        for ch in [
+            '中',
+            'の',
+            'ア',
+            '한',
+            '\u{3001}',
+            'Ａ',
+            '\u{20000}',
+            '\u{F900}',
+        ] {
+            assert!(cjk(ch), "U+{:04X}", ch as u32);
+        }
+        for ch in ['a', 'é', 'Ж', '\u{2014}', '\u{1F600}'] {
+            assert!(!cjk(ch), "U+{:04X}", ch as u32);
+        }
+    }
+
+    #[test]
+    fn a_hinted_fallback_asks_fontconfig_for_its_language() {
+        let tag = |lang| fallback_query('中', false, lang).lang;
+        assert_eq!(tag(Some(Lang::Ja)), Some(c"ja"));
+        assert_eq!(tag(Some(Lang::Ko)), Some(c"ko"));
+        assert_eq!(tag(None), None, "no hint leaves the order to the locale");
+        assert_eq!(fallback_query('中', true, None).family, c"sans-serif");
+    }
+
+    #[test]
+    fn each_language_keeps_its_own_face_for_a_block() {
+        let mut c = FallbackCache::<&str, Fake>::default();
+        let asked = Cell::new(0);
+        let mut pick = |ch, lang: Option<Lang>| {
+            let key = match lang {
+                Some(Lang::Ja) => "jp",
+                Some(Lang::Ko) => "kr",
+                None => "sc",
+            };
+            let find = |_: char, _: bool| {
+                asked.set(asked.get() + 1);
+                Ok(Some(key))
+            };
+            let open = |k: &&str| Ok(Some(if *k == "sc" { "中丁 sc" } else { "中丁" }));
+            c.pick_keyed(ch, false, lang, has, find, open)
+                .map(|(k, _)| *k)
+        };
+        assert_eq!(pick('中', None), Some("sc"));
+        assert_eq!(pick('中', Some(Lang::Ja)), Some("jp"), "not the sc face");
+        assert_eq!(pick('中', Some(Lang::Ko)), Some("kr"));
+        assert_eq!(asked.get(), 3, "each language asks on its own");
+        assert_eq!(pick('丁', Some(Lang::Ja)), Some("jp"));
+        assert_eq!(pick('丁', None), Some("sc"));
+        assert_eq!(asked.get(), 3, "each block's face draws the rest of it");
     }
 
     #[test]
@@ -600,12 +734,12 @@ mod tests {
     #[test]
     fn fontconfig_names_a_cjk_face_for_han_when_one_is_installed() {
         // Machines without a CJK font have nothing to name.
-        let Ok(Some((path, _))) = fontconfig_face_for('中', false, false) else {
+        let Ok(Some((path, _))) = fontconfig_face_for('中', false, false, None) else {
             return;
         };
         assert!(path.exists(), "{path:?}");
         assert_eq!(
-            fontconfig_face_for('\u{10FFFD}', false, false),
+            fontconfig_face_for('\u{10FFFD}', false, false, None),
             Ok(None),
             "no face has it"
         );

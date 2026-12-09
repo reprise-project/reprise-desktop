@@ -82,8 +82,9 @@ impl TextRenderer {
             g.colour.is_none().then_some(g.smooth)
         })??;
         let px = self.face_px(size_px);
-        let ch = match piece {
-            Piece::Char(ch) => ch,
+        let (ch, lang) = match piece {
+            Piece::Char(ch) => (ch, None),
+            Piece::Hinted(ch, lang) => (ch, Some(lang)),
             Piece::Shaped { face, gid } => {
                 let shapers = self.shapers.borrow();
                 let (file, face, _) = shapers.face(face)?;
@@ -101,7 +102,7 @@ impl TextRenderer {
             None if self.own_glyphs || no_fallback(ch) => own(0),
             // A fallback glyph drawn unsmoothed came from a bitmap strike.
             None if !smooth => None,
-            None => match self.fallback_entry(ch, bold, false) {
+            None => match self.fallback_entry(ch, bold, false, lang) {
                 Some((file, face)) => {
                     let gid = face.get_char_index(ch as usize)?;
                     (!from_strike(&face, gid, px)).then_some((file, gid))
