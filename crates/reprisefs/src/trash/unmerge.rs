@@ -184,8 +184,7 @@ pub(crate) fn unmerge(
         Err(e) if e.raw_os_error() == Some(libc::ENOENT) => return stays(Stays::Gone, held_stays),
         Err(e) => return Err(e),
     }
-    // A read only: the move checks the entry by its folder's descriptor.
-    if crate::undo::contents(&at).ok() != Some(landed.contents) {
+    if crate::undo::contents_at(folder.as_fd(), &leaf).ok() != Some(landed.contents) {
         return stays(
             Stays::Changed(Changed::error(&at, since, false)),
             held_stays,
