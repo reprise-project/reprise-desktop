@@ -592,9 +592,6 @@ impl SettingsApp {
                     ..ctx.theme.metrics.click(x, y, time)
                 };
                 let turned = self.click_test.press(on_folder, at);
-                if turned {
-                    self.click_test.show(self.sheet.open_mut());
-                }
                 let page_row = matches!(hit, Some(propsheet::Hit::Tab(_)));
                 let was = self.sheet.tabs.open;
                 let ev = self.sheet.press(hit, ctx.theme.metrics.click(x, y, time));
