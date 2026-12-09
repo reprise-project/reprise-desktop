@@ -11,7 +11,7 @@ use reprisekit::theme::TextUnits;
 use reprisekit::tr;
 use reprisescene::{BufferId, Input, TreeId};
 use smithay::{backend::input::InputTime, output::Output, utils::Rectangle};
-use std::time::Instant;
+use std::{rc::Rc, time::Instant};
 
 use crate::{
     animclock::Anim,
@@ -107,9 +107,9 @@ pub struct Switcher {
     /// The blurred backdrop under a glass panel; it shows nothing for
     /// Classic's icon panel, a look without glass or one drawn opaque.
     backdrop: Backdrop,
-    /// The desktop entry's wallpaper picture and the rect (device pixels,
-    /// panel-relative) it was fetched for; the wallpaper keeps it across
-    /// opens (`State::wallpaper_thumbnail`).
+    /// The desktop entry's wallpaper picture, in its cell or the well, and the rect (device
+    /// pixels, panel-relative) it was fetched for; the wallpaper keeps it across opens
+    /// (`State::wallpaper_thumbnail`).
     desktop_still: Option<(Rect, std::rc::Rc<Canvas>)>,
     thumb: Option<ThumbId>,
     thumbs: Vec<Option<ThumbId>>,
@@ -144,16 +144,14 @@ impl Switcher {
         icons: Option<switcher::Grid>,
         text: TextUnits,
     ) -> SwitcherLayout {
-        let n = self.entries.len();
+        let (n, at, area) = (self.entries.len(), self.selected, self.area);
         match (self.thumbnails, icons) {
-            (true, _) => SwitcherLayout::thumbnails(n, self.selected, self.area, grid),
+            (true, _) => SwitcherLayout::thumbnails(n, at, area, grid),
             (false, Some(icons)) if self.preview => {
-                SwitcherLayout::thumbnails_with_well(n, self.selected, self.area, icons)
+                SwitcherLayout::thumbnails_with_well(n, at, area, icons)
             }
-            (false, Some(icons)) => SwitcherLayout::thumbnails(n, self.selected, self.area, icons),
-            (false, None) => {
-                SwitcherLayout::compute(n, self.selected, self.area, self.preview, text)
-            }
+            (false, Some(icons)) => SwitcherLayout::thumbnails(n, at, area, icons),
+            (false, None) => SwitcherLayout::compute(n, at, area, self.preview, text),
         }
     }
 
@@ -236,19 +234,30 @@ impl State {
         switcher::start(len, self.keyboard_held(), self.config.switcher.desktop)
     }
 
-    /// Compose on a job the desktop entry's picture of the wallpaper for the output
-    /// under the pointer, as the next thumbnail panel there will want it,
-    /// so the first Alt+Tab after a wallpaper lands finds it kept.
+    /// Compose on a job the desktop entry's picture of the wallpaper for the output under the
+    /// pointer, in its thumbnail or the preview well as the next panel there will want it, so the
+    /// first Alt+Tab after a wallpaper lands finds it kept.
     pub fn warm_switcher_still(&mut self) {
         let c = &self.config.switcher;
-        if c.style != SwitcherStyle::Thumbnails || !c.desktop {
+        let thumbnails = c.style == SwitcherStyle::Thumbnails;
+        if !c.desktop || !(thumbnails || c.preview) {
             return;
         }
-        let grid = interfaces::switcher_grid(&self.config.theme).sized(c.size);
+        let (grid, icons, text) = self.switcher_grids();
         let p = self.pointer_location();
         let out = self.output_at(p.x, p.y);
         let area = self.usable_area(out.as_ref());
-        let well = SwitcherLayout::thumbnails(1, 0, area, grid).wells[0];
+        let well = match (thumbnails, icons) {
+            (true, _) => SwitcherLayout::thumbnails(1, 0, area, grid)
+                .wells
+                .first()
+                .copied(),
+            (false, Some(icons)) => SwitcherLayout::thumbnails_with_well(1, 0, area, icons).preview,
+            (false, None) => SwitcherLayout::compute(1, 0, area, true, text).preview,
+        };
+        let Some(well) = well else {
+            return;
+        };
         let ob = self.layout_box(out.as_ref());
         let pic = fit(ob.width, ob.height, well, 1).scaled(self.draw_scale_at(out.as_ref()));
         if !pic.is_empty() {
@@ -842,7 +851,7 @@ impl State {
         let shown = sw.entries[first..first + sw.layout.cells.len()].to_vec();
         let selected = sw.entries.get(sw.selected).copied();
         let named = sw.entries.get(sw.hot.unwrap_or(sw.selected)).copied();
-        let well = sw.layout.preview.is_some();
+        let well_rect = sw.layout.preview;
         let icons: Vec<Option<Canvas>> = shown.iter().map(|&e| self.switcher_icon(e, px)).collect();
         let title = named.map_or_else(String::new, |e| self.entry_title(e));
         let well_window = match selected {
@@ -855,9 +864,13 @@ impl State {
             .panel
             .as_ref()
             .is_some_and(|sw| sw.thumb.is_some());
-        let well_icon = match (well && !has_thumb, selected) {
-            (true, Some(e)) => self.switcher_icon(e, px),
-            _ => None,
+        let (well_icon, well_still) = match (well_rect.filter(|_| !has_thumb), selected) {
+            (Some(r), Some(Entry::Desktop)) => (
+                None,
+                (self.desktop_still(out.as_ref(), r, scale)).map(|(_, still)| still),
+            ),
+            (Some(_), Some(e)) => (self.switcher_icon(e, px), None),
+            _ => (None, None),
         };
         let Some(sw) = self.switcher.panel.as_ref() else {
             return;
@@ -878,7 +891,7 @@ impl State {
                 &icons,
                 sw.selected,
                 sw.hot,
-                well_icon.as_ref(),
+                well_still.as_deref().or(well_icon.as_ref()),
             );
         };
         let mut canvas = Canvas::new(w as u32, h as u32);
@@ -955,17 +968,9 @@ impl State {
         let shown = sw.entries[first..first + sw.layout.cells.len()].to_vec();
         let named = sw.entries.get(sw.hot.unwrap_or(sw.selected)).copied();
         let pictured = sw.thumbnails;
-        let ob = self.layout_box(out.as_ref());
-        let desktop = shown
-            .iter()
+        let desktop = (shown.iter())
             .position(|&e| pictured && e == Entry::Desktop)
-            .and_then(|k| {
-                let well = sw.layout.wells[k];
-                let pic = fit(ob.width, ob.height, well, 1).scaled(scale);
-                (!pic.is_empty()).then_some((k, pic))
-            });
-        let stale = desktop
-            .is_some_and(|(_, pic)| sw.desktop_still.as_ref().is_none_or(|(at, _)| *at != pic));
+            .map(|k| (k, sw.layout.wells[k]));
         let has_well = sw.layout.preview.is_some();
         let well_entry = sw.entries.get(sw.selected).copied().filter(|_| has_well);
         let icons: Vec<Option<Canvas>> = shown.iter().map(|&e| self.switcher_icon(e, px)).collect();
@@ -984,16 +989,19 @@ impl State {
         self.place_switcher_thumbs(&windows, scale);
         self.place_switcher_thumb(well_window, scale);
         let well_shown = (self.switcher.panel.as_ref()).is_some_and(|sw| sw.thumb.is_some());
-        let well_icon = match (well_shown, well_entry) {
-            (false, Some(e)) => self.switcher_icon(e, px),
+        let well_rect = (self.switcher.panel.as_ref()).and_then(|sw| sw.layout.preview);
+        let well_still = match (well_entry, well_rect) {
+            (Some(Entry::Desktop), Some(r)) => self.desktop_still(out.as_ref(), r, scale),
             _ => None,
         };
-        if let (true, Some((_, pic))) = (stale, desktop) {
-            let still = self.wallpaper_thumbnail(out.as_ref(), pic.width, pic.height);
-            if let Some(sw) = self.switcher.panel.as_mut() {
-                sw.desktop_still = Some((pic, still));
-            }
-        }
+        let well_icon = match (well_shown, well_entry) {
+            (false, Some(e)) if well_still.is_none() => self.switcher_icon(e, px),
+            _ => None,
+        };
+        let desktop = desktop.and_then(|(k, well)| {
+            let (pic, still) = self.desktop_still(out.as_ref(), well, scale)?;
+            Some((k, pic, still))
+        });
         let Some(sw) = self.switcher.panel.as_ref() else {
             return;
         };
@@ -1004,14 +1012,12 @@ impl State {
         let cells: Vec<ThumbCell> = (0..layout.cells.len())
             .map(|k| {
                 let window = windows[k].and_then(|w| self.win(w));
-                let (picture, still) = match (sw.thumbs.get(k), window, desktop) {
+                let (picture, still) = match (sw.thumbs.get(k), window, &desktop) {
                     (Some(Some(_)), Some(x), _) => {
                         let pic = fit_framed(x, sw.layout.wells[k]);
                         (Some(pic.scaled(scale)), None)
                     }
-                    (_, _, Some((d, pic))) if d == k => {
-                        (Some(pic), sw.desktop_still.as_ref().map(|(_, c)| &**c))
-                    }
+                    (_, _, Some((d, pic, still))) if *d == k => (Some(*pic), Some(&**still)),
                     _ => (None, None),
                 };
                 ThumbCell {
@@ -1023,10 +1029,17 @@ impl State {
             .collect();
         let well = sw.layout.preview.map(|r| {
             let window = well_window.filter(|_| well_shown).and_then(|w| self.win(w));
-            ThumbCell {
-                icon: well_icon.as_ref(),
-                picture: window.map(|x| fit_framed(x, r).scaled(scale)),
-                still: None,
+            match &well_still {
+                Some((pic, still)) => ThumbCell {
+                    icon: None,
+                    picture: Some(*pic),
+                    still: Some(&**still),
+                },
+                None => ThumbCell {
+                    icon: well_icon.as_ref(),
+                    picture: window.map(|x| fit_framed(x, r).scaled(scale)),
+                    still: None,
+                },
             }
         });
         // The canvas reaches past the panel by the look's shadow; the
@@ -1188,6 +1201,30 @@ impl State {
         }
     }
 
+    /// The desktop entry's picture in `well` (logical): `out`'s wallpaper fitted as a window's
+    /// picture is, its rect and canvas at `scale`, kept on the panel while the rect stays. None
+    /// when nothing fits.
+    fn desktop_still(
+        &mut self,
+        out: Option<&Output>,
+        well: Rect,
+        scale: i32,
+    ) -> Option<(Rect, Rc<Canvas>)> {
+        let ob = self.layout_box(out);
+        let pic = fit(ob.width, ob.height, well, 1).scaled(scale);
+        if pic.is_empty() {
+            return None;
+        }
+        let sw = self.switcher.panel.as_ref()?;
+        if let Some(kept) = sw.desktop_still.clone().filter(|(at, _)| *at == pic) {
+            return Some(kept);
+        }
+        let still = self.wallpaper_thumbnail(out, pic.width, pic.height);
+        let sw = self.switcher.panel.as_mut()?;
+        sw.desktop_still = Some((pic, still.clone()));
+        Some((pic, still))
+    }
+
     fn switcher_icon(&mut self, e: Entry, px: i32) -> Option<Canvas> {
         match e {
             Entry::Window(w) => self.window_icon(w, px),
@@ -1199,8 +1236,12 @@ impl State {
                 .and_then(|v| v.dialog.icon.clone())
                 .and_then(|name| crate::icon::unread(&mut self.icons, &name, px))
                 .map(std::sync::Arc::unwrap_or_clone),
-            Entry::Desktop => crate::icon::unread(&mut self.icons, "user-desktop", px)
-                .map(std::sync::Arc::unwrap_or_clone),
+            Entry::Desktop => crate::icon::unread(
+                &mut self.icons,
+                reprisekit::icontheme::SHOW_DESKTOP_ICON,
+                px,
+            )
+            .map(std::sync::Arc::unwrap_or_clone),
         }
     }
 }
@@ -1380,6 +1421,61 @@ mod tests {
     fn panel_canvas(h: &Harness) -> Vec<u32> {
         let p = h.state.switcher.panel.as_ref().expect("the panel");
         h.state.scene.buffer_canvas(p.buffer).expect("its canvas")
+    }
+
+    #[test]
+    fn the_desktop_entrys_preview_well_shows_the_desktop() {
+        for (look, scale) in [("classic", 1), ("classic", 2), ("glass", 1), ("glass", 2)] {
+            let text = format!(
+                "[appearance]\ninterface = \"{look}\"\n\
+                 [switcher]\npeek = false\npreview = true\ndesktop = true\n\
+                 [effects]\nswitcher_fade = false\nswitcher_glide = false\n"
+            );
+            let mut h = Harness::with_config(crate::config::Config::parse(&text).unwrap());
+            let out = h.output("TEST-1", 1024, 768);
+            out.change_current_state(
+                None,
+                None,
+                Some(smithay::output::Scale::Integer(scale)),
+                None,
+            );
+            let mut c = h.connect();
+            h.map_toplevel(&mut c, "one", 300, 200);
+            h.pointer_to(500.0, 400.0);
+            h.state.open_switcher(crate::keys::MOD_ALT);
+            let last = h
+                .state
+                .switcher
+                .panel
+                .as_ref()
+                .expect("the panel")
+                .entries
+                .len()
+                - 1;
+            h.state.switcher_select(last);
+            let sw = h.state.switcher.panel.as_ref().expect("the panel");
+            assert_eq!(sw.entries[last], super::Entry::Desktop);
+            let (pic, still) =
+                (sw.desktop_still.clone()).unwrap_or_else(|| panic!("{look} x{scale}: the still"));
+            let area = sw.layout.scaled(scale).canvas();
+            let (x, y) = (
+                pic.x - area.x + pic.width / 2,
+                pic.y - area.y + pic.height / 2,
+            );
+            assert_eq!(
+                panel_canvas(&h)[(y * area.width + x) as usize],
+                still.get(pic.width / 2, pic.height / 2),
+                "{look} x{scale}: the well holds the desktop's picture"
+            );
+            h.state.wallpaper_thumbnail(None, 7, 7);
+            h.state.redraw_switcher();
+            let sw = h.state.switcher.panel.as_ref().expect("the panel");
+            let kept = sw.desktop_still.as_ref().map(|(_, c)| c);
+            assert!(
+                kept.is_some_and(|c| std::rc::Rc::ptr_eq(c, &still)),
+                "{look} x{scale}: a redraw keeps the panel's still, whatever the wallpaper cached since"
+            );
+        }
     }
 
     /// The entry a Tab selects next.
