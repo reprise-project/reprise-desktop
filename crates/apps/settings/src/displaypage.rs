@@ -302,13 +302,15 @@ impl Display {
         }
     }
 
-    /// The index of the primary output: the one picked while it is listed, else the first, as the
-    /// compositor falls back.
-    pub fn primary_index(&self) -> usize {
-        self.primary
-            .as_deref()
-            .and_then(|p| self.heads.iter().position(|h| h.name == p))
-            .unwrap_or(0)
+    /// The index of the primary output among those listed: the one picked, else the first, as the
+    /// compositor falls back. None while the picked one is off: the output standing in for it is
+    /// not the lasting primary, which a pick can make it.
+    pub fn primary_index(&self) -> Option<usize> {
+        let Some(p) = self.primary.as_deref() else {
+            return Some(0);
+        };
+        (self.heads.iter().position(|h| h.name == p))
+            .or_else(|| (!self.connected.iter().any(|h| h.name == p)).then_some(0))
     }
 
     /// Make the shown output the primary one.
@@ -906,7 +908,7 @@ pub fn page(d: &Display, a: Area) -> Form {
         self::well(a),
         Control::Arrange(Box::new(well)),
     ));
-    let primary = d.primary_index() == d.monitor();
+    let primary = d.primary_index() == Some(d.monitor());
     items.push(
         Item::check(
             PRIMARY,
@@ -1654,7 +1656,7 @@ mod tests {
         assert_eq!(f.checked(PRIMARY), Some(false));
         f.set_check(PRIMARY, true);
         assert!(read(&mut d, &f, PRIMARY));
-        assert_eq!(d.primary_index(), 1);
+        assert_eq!(d.primary_index(), Some(1));
         assert_eq!(d.changes().unwrap().primary.as_deref(), Some("HDMI-A-1"));
         assert!(
             d.changes().unwrap().set.is_empty(),
@@ -1663,7 +1665,40 @@ mod tests {
         d.primary_saved();
         assert!(!d.dirty());
         d.set_primary_saved(Some("HDMI-A-9".into()));
-        assert_eq!(d.primary_index(), 0, "an output not listed: the first");
+        assert_eq!(
+            d.primary_index(),
+            Some(0),
+            "an output not connected: the first"
+        );
+    }
+
+    #[test]
+    fn a_primary_that_is_off_checks_no_output_and_a_pick_makes_one_on_primary() {
+        let mut off = test_head("DP-1");
+        off.enabled = false;
+        let mut b = test_head("HDMI-A-1");
+        b.position = (1920, 0);
+        let mut c = test_head("DP-3");
+        c.position = (3840, 0);
+        let mut d = Display::with_heads(vec![off, b, c]);
+        d.set_primary_saved(Some("DP-1".into()));
+        assert_eq!(d.primary_index(), None);
+        for i in 0..2 {
+            d.pick_monitor(i);
+            assert!(matches!(
+                page(&d, Area::MIN).item(PRIMARY).unwrap().control,
+                Control::Check {
+                    checked: false,
+                    enabled: true,
+                    ..
+                }
+            ));
+        }
+        let mut f = page(&d, Area::MIN);
+        f.set_check(PRIMARY, true);
+        assert!(read(&mut d, &f, PRIMARY));
+        assert_eq!(d.primary_index(), Some(1));
+        assert_eq!(d.changes().unwrap().primary.as_deref(), Some("DP-3"));
     }
 
     #[test]
