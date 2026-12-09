@@ -88,9 +88,18 @@ struct Link {
     gone: bool,
     /// The place last sent to the `shown` thread.
     shows: Option<Place>,
+    /// The place the `shown` thread answers for and its name, set before the bus hears of it.
+    answering: Option<(Place, String)>,
 }
 
 impl Link {
+    /// The name a start must have been checked under for the window to take it: the `shown`
+    /// thread's, while it is for the place the window shows.
+    fn answers(&self) -> Option<&str> {
+        let (place, name) = self.answering.as_ref()?;
+        same_name(&self.shows, &Some(place.clone())).then_some(name.as_str())
+    }
+
     fn wake(&self) {
         if let (Some(requests), Some(waker)) = (&self.requests, &self.waker) {
             let waker = waker.clone();
@@ -106,10 +115,13 @@ static WINDOW: OnceLock<Window> = OnceLock::new();
 /// the `shown` thread, so the window maps without waiting on the bus.
 pub(crate) fn claim(place: &Place, raise: bool) -> bool {
     let claimed = match raise {
-        true => match claim_shown(name(place).as_deref(), true, HANDOFF_WAIT) {
-            Shown::Handed => return false,
-            shown => Some(shown),
-        },
+        true => {
+            let named = name(place);
+            match claim_shown(named.as_deref(), true, HANDOFF_WAIT) {
+                Shown::Handed => return false,
+                shown => Some((shown, named)),
+            }
+        }
         false => None,
     };
     let (names, moves) = channel::<Option<Place>>();
@@ -122,8 +134,10 @@ pub(crate) fn claim(place: &Place, raise: bool) -> bool {
     let spawned = std::thread::Builder::new()
         .name("shown".into())
         .spawn(move || {
-            let shown = claimed
-                .unwrap_or_else(|| claim_shown(name(&place).as_deref(), false, HANDOFF_WAIT));
+            let (shown, named) = claimed.unwrap_or_else(|| {
+                let named = name(&place);
+                (claim_shown(named.as_deref(), false, HANDOFF_WAIT), named)
+            });
             let Shown::First(requests, mut showing) = shown else {
                 return;
             };
@@ -133,6 +147,7 @@ pub(crate) fn claim(place: &Place, raise: bool) -> bool {
                     requests.gone();
                 }
                 link.requests = Some(requests);
+                link.answering = named.map(|n| (place.clone(), n));
                 link.wake();
             }
             let mut shows = Some(place);
@@ -142,12 +157,15 @@ pub(crate) fn claim(place: &Place, raise: bool) -> bool {
                     continue;
                 }
                 // Let go first, so no start for the old place reaches a window that left it.
+                lock(&window.link).answering = None;
                 showing.show(None);
                 shows = next;
                 let Some(place) = &shows else {
                     return;
                 };
-                showing.show(name(place).as_deref());
+                let named = name(place);
+                lock(&window.link).answering = named.clone().map(|n| (place.clone(), n));
+                showing.show(named.as_deref());
             }
         });
     if let Err(e) = spawned {
@@ -174,11 +192,14 @@ pub(crate) fn wake_with(waker: &repriseapp::Waker) {
     }
 }
 
-/// The handoff of the last later start that named the window's place, to raise it with.
+/// The handoff of the last later start that named the window's place, to raise it with. A start
+/// that named a place the window has left since is refused, and opens a window of its own; one
+/// answered while the window was starting is dropped, leaving the window where it is.
 pub(crate) fn asked() -> Option<Handoff> {
     let link = lock(&WINDOW.get()?.link);
     let requests = link.requests.as_ref().filter(|_| !link.gone)?;
-    std::iter::from_fn(|| requests.next())
+    let shows = link.answers();
+    std::iter::from_fn(|| requests.next_for(shows))
         .last()
         .map(|r| r.handoff)
 }
@@ -232,6 +253,27 @@ mod tests {
         assert_ne!(named("/home/u/link"), named("/home/u"));
         let tidy = |p: &str| name_with(&Place::Folder(p.into()), resolve);
         assert_eq!(tidy("/nowhere/at/all/"), tidy("/nowhere/./at/all"));
+    }
+
+    #[test]
+    fn a_window_takes_starts_only_for_the_place_it_shows() {
+        let (a, b) = (Place::Folder("/a".into()), Place::Folder("/b".into()));
+        let mut link = Link {
+            shows: Some(a.clone()),
+            answering: Some((a.clone(), "n-a".into())),
+            ..Link::default()
+        };
+        assert_eq!(link.answers(), Some("n-a"));
+        link.shows = Some(b.clone());
+        assert_eq!(link.answers(), None, "moved on before the bus heard");
+        link.answering = Some((b, "n-b".into()));
+        assert_eq!(link.answers(), Some("n-b"));
+        link.shows = None;
+        assert_eq!(link.answers(), None, "gone");
+        let home = Place::Home.path().expect("a home");
+        link.shows = Some(Place::Folder(home));
+        link.answering = Some((Place::Home, "n-home".into()));
+        assert_eq!(link.answers(), Some("n-home"), "Home is the folder it is");
     }
 
     #[test]

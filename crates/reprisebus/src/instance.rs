@@ -12,13 +12,15 @@
 //! claim, it is still starting, and answers at once: the request waits in the queue for its first
 //! window.
 //! A program whose copies each show one of many things claims one name per thing instead
-//! ([`claim_shown`]): a start of a thing a copy shows hands its request to that copy.
+//! ([`claim_shown`]): a start of a thing a copy shows hands its request to that copy. One the
+//! copy answered while starting is dropped if its window has left that thing by the time it is
+//! taken.
 
 use crate::mutex::lock;
 use crate::peer::HostOnly;
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -114,24 +116,38 @@ pub enum Claim {
 
 type Wake = Arc<Mutex<Option<Box<dyn Fn() + Send>>>>;
 
-/// Settled once by whichever side comes first: the event loop taking a [`claim_live`] request,
-/// or the owner giving up on it.
+/// Settled once by whichever side comes first: the event loop taking or refusing a
+/// [`claim_live`] request, or the owner giving up on it.
 #[derive(Clone, Default)]
-struct Settled(Arc<AtomicBool>);
+struct Settled(Arc<AtomicU8>);
+
+const PENDING: u8 = 0;
+const TAKEN: u8 = 1;
+const REFUSED: u8 = 2;
 
 impl Settled {
-    /// Whether this call settled it.
-    fn settle(&self) -> bool {
-        !self.0.swap(true, Ordering::AcqRel)
+    /// Whether this call settled it, as `how`.
+    fn settle(&self, how: u8) -> bool {
+        (self.0)
+            .compare_exchange(PENDING, how, Ordering::AcqRel, Ordering::Acquire)
+            .is_ok()
     }
 
-    fn is_settled(&self) -> bool {
-        self.0.load(Ordering::Acquire)
+    fn is(&self, how: u8) -> bool {
+        self.0.load(Ordering::Acquire) == how
     }
 }
 
+/// A request as the owner queued it.
+struct Queued {
+    request: Request,
+    settled: Option<Settled>,
+    /// For a [`claim_shown`] owner, the object path the call was checked under.
+    under: Option<String>,
+}
+
 pub struct Requests {
-    rx: Receiver<(Request, Option<Settled>)>,
+    rx: Receiver<Queued>,
     wake: Wake,
     answers: Option<Answers>,
 }
@@ -165,10 +181,32 @@ impl Requests {
     /// The next request, taken: a [`claim_live`] owner answers its caller now. One its owner gave
     /// up on is skipped, as its caller runs alone.
     pub fn next(&self) -> Option<Request> {
+        self.take(|_| true)
+    }
+
+    /// [`Requests::next`] for a [`claim_shown`] copy whose window answers for `shows` now: a
+    /// request checked under another name, which the window has left since, is refused, and its
+    /// start opens a window of its own. One answered while the copy was starting, whose caller
+    /// has exited, is dropped.
+    pub fn next_for(&self, shows: Option<&str>) -> Option<Request> {
+        let shows = shows.map(path);
+        self.take(|q| q.under.is_none() || q.under == shows)
+    }
+
+    fn take(&self, keep: impl Fn(&Queued) -> bool) -> Option<Request> {
         loop {
-            let (req, settled) = self.rx.try_recv().ok()?;
-            if settled.is_none_or(|s| s.settle()) {
-                return Some(req);
+            let q = self.rx.try_recv().ok()?;
+            if !keep(&q) {
+                match &q.settled {
+                    Some(settled) => {
+                        settled.settle(REFUSED);
+                    }
+                    None => log::info!("a start answered while starting named a place left since"),
+                }
+                continue;
+            }
+            if q.settled.is_none_or(|s| s.settle(TAKEN)) {
+                return Some(q.request);
             }
         }
     }
@@ -533,7 +571,7 @@ const MINT_WAIT: Duration = Duration::from_secs(1);
 
 #[derive(Clone)]
 struct Application {
-    tx: Sender<(Request, Option<Settled>)>,
+    tx: Sender<Queued>,
     wake: Wake,
     host_only: HostOnly,
     /// For a [`claim_live`] owner, how long a call waits for the event loop to take its request.
@@ -590,9 +628,12 @@ impl Application {
             let wake = lock(&self.wake);
             let starting = wake.is_none() && Instant::now() < self.starting_until;
             let settled = self.live.filter(|_| !starting).map(|_| Settled::default());
-            if (self.tx)
-                .send((Request { action, handoff }, settled.clone()))
-                .is_ok()
+            let queued = Queued {
+                request: Request { action, handoff },
+                settled: settled.clone(),
+                under: answers.as_ref().and_then(|a| a.path.clone()),
+            };
+            if (self.tx).send(queued).is_ok()
                 && let Some(wake) = &*wake
             {
                 wake();
@@ -603,14 +644,17 @@ impl Application {
             return Ok(());
         };
         let until = start + wait;
-        while !settled.is_settled() && Instant::now() < until {
+        while settled.is(PENDING) && Instant::now() < until {
             async_io::Timer::after(Duration::from_millis(20)).await;
         }
-        if settled.settle() {
+        if settled.settle(REFUSED) {
             log::warn!("the event loop did not take a request within {wait:?}; refused");
             return Err(zbus::fdo::Error::Failed(
                 "the running copy is not answering".into(),
             ));
+        }
+        if settled.is(REFUSED) {
+            return Err(shows_else());
         }
         Ok(())
     }
@@ -631,12 +675,14 @@ impl Answering {
     fn check(&self, header: &Header<'_>) -> zbus::fdo::Result<()> {
         let called = header.path().map(|p| p.as_str());
         if self.gone || self.path.is_none() || self.path.as_deref() != called {
-            return Err(zbus::fdo::Error::Failed(
-                "this window shows something else now".into(),
-            ));
+            return Err(shows_else());
         }
         Ok(())
     }
+}
+
+fn shows_else() -> zbus::fdo::Error {
+    zbus::fdo::Error::Failed("this window shows something else now".into())
 }
 
 #[zbus::interface(name = "org.freedesktop.Application")]
@@ -785,7 +831,7 @@ mod tests {
                 _ => call(&caller, to, &(data,)).await,
             }
         });
-        (reply, rx.try_iter().map(|(r, _)| r).collect())
+        (reply, rx.try_iter().map(|q: Queued| q.request).collect())
     }
 
     /// A first copy whose bus went away owns its name on the bus that replaced it, where a later
@@ -1144,6 +1190,55 @@ mod tests {
         assert_eq!(held, [true], "queued while the name was held");
     }
 
+    /// A start queued for the place a window showed, taken after the window moved on, is refused
+    /// at once, so the start opens a window of its own; one for the place it shows is taken.
+    #[test]
+    fn a_start_queued_before_a_move_is_refused_once_taken() {
+        let Some(bus) = crate::testbus::bus() else {
+            return;
+        };
+        let connect = || zbus::block_on(crate::testbus::connect(&bus.1));
+        let (server, caller) = (connect(), connect());
+        let within = Duration::from_secs(5);
+        let answers = Answers::default();
+        let (app, requests) = owner(Some(within), Some(answers.clone()));
+        let (queued, heard) = channel();
+        requests.wake_with(move || {
+            let _ = queued.send(());
+        });
+        let (a, b) = ("org.example.Shown.Left", "org.example.Shown.Now");
+        zbus::block_on(crate::testbus::serve(&server, path(a).as_str(), app));
+        let to = server.unique_name().unwrap().to_string();
+        let start = || {
+            let (caller, to) = (caller.clone(), to.clone());
+            std::thread::spawn(move || {
+                let data = Handoff::default().platform_data();
+                let started = Instant::now();
+                let at = path(a);
+                let reply = zbus::block_on(call(&caller, (&to, &at, "Activate"), &(&data,)));
+                (reply, started.elapsed())
+            })
+        };
+        lock(&answers).path = Some(path(a));
+        let refused = start();
+        heard.recv().unwrap();
+        lock(&answers).path = Some(path(b));
+        assert_eq!(
+            requests.next_for(Some(b)),
+            None,
+            "not taken by the moved window"
+        );
+        let (reply, took) = refused.join().unwrap();
+        assert!(reply.is_err(), "the start runs alone");
+        assert!(took < within / 2, "refused at once, took {took:?}");
+
+        lock(&answers).path = Some(path(a));
+        let taken = start();
+        heard.recv().unwrap();
+        assert_eq!(requests.next_for(Some(a)), Some(Request::default()));
+        assert!(taken.join().unwrap().0.is_ok());
+    }
+
     #[test]
     fn a_start_hands_nothing_to_a_sandboxed_owner() {
         let Some(bus) = crate::testbus::bus() else {
@@ -1249,7 +1344,9 @@ mod tests {
             }
         });
         (
-            rx.try_iter().map(|(r, _)| r.handoff.token).collect(),
+            rx.try_iter()
+                .map(|q: Queued| q.request.handoff.token)
+                .collect(),
             caller_name,
         )
     }
