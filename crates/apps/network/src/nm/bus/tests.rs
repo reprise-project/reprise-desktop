@@ -208,6 +208,29 @@ fn a_vpn_whose_plugin_asks_again_after_connecting_names_the_login() {
 }
 
 #[test]
+fn a_vpn_whose_plugin_fails_by_itself_says_it_could_not_connect() {
+    let plugin_failed = [
+        Seen::Active(1, 1),
+        Seen::Vpn(2),
+        Seen::Vpn(3),
+        Seen::Active(4, 0),
+    ];
+    let mut s = Settle::default();
+    s.vpn = true;
+    let why = plugin_failed.iter().find_map(|&x| s.feed(x)).flatten();
+    assert_eq!(why, Some(Why::Other));
+    assert_eq!(
+        not_joined(&Joining::Vpn { asked: false }, "Office", Why::Other),
+        "Reprise could not connect to Office."
+    );
+    assert_eq!(
+        settled(&[Seen::Active(1, 1), Seen::Active(4, 0)]),
+        Some(None),
+        "not a plugin VPN"
+    );
+}
+
+#[test]
 fn a_connect_read_after_it_reached_connect_counts_an_ask_after_it() {
     let mut s = Settle::default();
     s.vpn_read(3);

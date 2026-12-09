@@ -9,6 +9,8 @@ use reprisekit::tr;
 /// `NMActiveConnectionState`.
 const ACTIVATED: u32 = 2;
 const DEACTIVATED: u32 = 4;
+/// `NMActiveConnectionStateReason`.
+const UNKNOWN: u32 = 0;
 /// `NMDeviceState`.
 const DEVICE_FAILED: u32 = 120;
 /// `NMVpnConnectionState`.
@@ -50,6 +52,8 @@ pub(super) enum Seen {
 /// its reason) just before the active connection deactivates as "device disconnected".
 #[derive(Debug, Default)]
 pub(super) struct Settle {
+    /// A plugin VPN: NetworkManager ends one whose plugin failed by itself with reason UNKNOWN.
+    pub(super) vpn: bool,
     device_failed: Option<u32>,
     vpn_connecting: bool,
     /// The VPN plugin asked again after it started connecting: the server refused its secrets.
@@ -78,6 +82,7 @@ impl Settle {
                 Some(r) => Some(device_why(r)),
                 None => match active_why(reason) {
                     Some(Why::Secrets) if self.vpn_asked_again => Some(Why::Login),
+                    None if self.vpn && reason == UNKNOWN => Some(Why::Other),
                     why => why,
                 },
             }),
@@ -216,7 +221,10 @@ async fn settle(conn: &Connection, active: &str, device: Option<&str>) -> Option
         None if flag(&props, "Vpn") => None,
         None => own_device(),
     };
-    let mut settle = Settle::default();
+    let mut settle = Settle {
+        vpn: flag(&props, "Vpn"),
+        ..Settle::default()
+    };
     if let Some(done) = settle.feed(Seen::Active(uint(&props, "State"), 0)) {
         return done.map(|why| (why, id));
     }
