@@ -111,17 +111,41 @@ fn held_names(details: &str) -> Option<Vec<&str>> {
 }
 
 /// The packages a dry run that failed on unmet dependencies says would lose one, from apt's lines
-/// "  dpkg: PreDepends: libc6 (>= 2.38) but it is not going to be installed".
+/// "  dpkg: PreDepends: libc6 (>= 2.38) but it is not going to be installed". apt translates the
+/// dependency type, so a line is known by its shape: indented, a package name and its colon, the
+/// type and its colon, then the package depended on.
 pub fn unmet(details: &str) -> Vec<&str> {
     details
         .lines()
         .filter_map(|line| {
-            let (name, rest) = line.trim_start().split_once(": ")?;
-            let field = rest.split_whitespace().next()?.strip_suffix(':')?;
-            let is_field = !field.is_empty() && field.chars().all(char::is_alphabetic);
-            (is_package(name) && is_field).then_some(name)
+            let (name, rest) = line.strip_prefix(' ')?.split_once(": ")?;
+            let name = name.trim();
+            let (kind, target) = rest.split_once(": ")?;
+            let target = target.split_whitespace().next()?;
+            (is_package(name) && !kind.trim().is_empty() && is_package(target)).then_some(name)
         })
         .collect()
+}
+
+/// The sheet's note for an uninstall of `target` whose dry run failed with `details`, and whether
+/// it refuses: [`refusal`] when the target or a package `details` names as losing a dependency is
+/// one `essential` (given that set) marks or Reprise's own, else the details as they are.
+pub fn dry_run_failed(
+    target: &str,
+    details: &str,
+    essential: impl FnOnce(&[&str]) -> BTreeSet<String>,
+) -> (String, bool) {
+    let unmet = unmet(details);
+    if unmet.is_empty() {
+        return (details.into(), false);
+    }
+    let set: Vec<&str> = std::iter::once(target).chain(unmet).collect();
+    let blocks = blocks(&set, &essential(&set));
+    if blocks.is_empty() {
+        (details.into(), false)
+    } else {
+        (refusal(Verb::Uninstall, &blocks), true)
+    }
 }
 
 /// [`refusal`] for an uninstall that would take `names`, each Reprise's own or else the system's.
@@ -289,20 +313,30 @@ fn pacman_essential(conf: &str, descs: impl IntoIterator<Item = String>) -> BTre
 }
 
 /// The dpkg format [`dpkg_essential`] reads.
-const DPKG_FORMAT: &str = "${Package}\t${Essential}\t${Priority}\t${Protected}\n";
+const DPKG_FORMAT: &str = "${Package}\t${Architecture}\t${Essential}\t${Priority}\t${Protected}\n";
 
 /// The packages `dpkg-query -W -f DPKG_FORMAT` lists as `Essential: yes`, `Protected: yes` or
-/// `Priority: required`. A dpkg older than `Protected` leaves that field empty.
-fn dpkg_essential(out: &str) -> BTreeSet<String> {
-    out.lines()
-        .filter_map(|l| {
-            let mut f = l.split('\t');
-            let (name, essential, priority) = (f.next()?, f.next()?, f.next()?);
-            let protected = f.next().unwrap_or("");
-            (essential == "yes" || protected == "yes" || priority == "required")
-                .then(|| name.to_string())
-        })
-        .collect()
+/// `Priority: required`, as apt names them: `name:arch`, and the plain name too for the `native`
+/// architecture and `all`, or for every one when `native` is unknown (empty), so the guard
+/// refuses rather than misses. A dpkg older than `Protected` leaves that field empty.
+fn dpkg_essential(out: &str, native: &str) -> BTreeSet<String> {
+    let mut names = BTreeSet::new();
+    for l in out.lines() {
+        let mut f = l.split('\t');
+        let (Some(name), Some(arch), Some(essential), Some(priority)) =
+            (f.next(), f.next(), f.next(), f.next())
+        else {
+            continue;
+        };
+        let protected = f.next().unwrap_or("");
+        if essential == "yes" || protected == "yes" || priority == "required" {
+            names.insert(format!("{name}:{arch}"));
+            if native.is_empty() || arch == native || arch == "all" {
+                names.insert(name.to_string());
+            }
+        }
+    }
+    names
 }
 
 /// The packages among `set` this system marks essential: pacman's where its database is, else
@@ -312,13 +346,19 @@ pub fn essential(set: &[&str]) -> BTreeSet<String> {
         let conf = std::fs::read_to_string(PACMAN_CONF).unwrap_or_default();
         return pacman_essential(&conf, pacman_installed());
     }
-    let out = std::process::Command::new("dpkg-query")
-        .args(["-W", "-f", DPKG_FORMAT])
-        .args(set)
-        .stderr(std::process::Stdio::null())
-        .output();
-    match out {
-        Ok(o) => dpkg_essential(&String::from_utf8_lossy(&o.stdout)),
+    let run = |cmd: &str, args: &[&str]| {
+        std::process::Command::new(cmd)
+            .args(args)
+            .stderr(std::process::Stdio::null())
+            .output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+    };
+    let native = run("dpkg", &["--print-architecture"]).unwrap_or_default();
+    match run(
+        "dpkg-query",
+        &[&["-W", "-f", DPKG_FORMAT][..], set].concat(),
+    ) {
+        Ok(out) => dpkg_essential(&out, native.trim()),
         Err(_) => BTreeSet::new(),
     }
 }
@@ -420,6 +460,76 @@ mod tests {
         assert!(unmet("Failed to download: http://archive.ubuntu.com/ubuntu").is_empty());
     }
 
+    /// German apt output, every line from apt's de.po msgstrs (the header, Depends, PreDepends,
+    /// "but it is not going to be installed"): one package has a second dependency on an indented
+    /// line, and apt-get's "name :" also parses.
+    #[test]
+    fn translated_unmet_dependencies_are_known_by_their_shape() {
+        let details = "Die folgenden Pakete haben unerfüllte Abhängigkeiten:\n  \
+            dpkg: Hängt ab von (vorher): libc6 (>= 2.38) soll aber nicht installiert werden\n  \
+            libparted2t64: Hängt ab von: libc6 (>= 2.38) soll aber nicht installiert werden\n                 \
+            Hängt ab von: libuuid1 (>= 2.16) soll aber nicht installiert werden\n \
+            libgcc-s1:i386 : Hängt ab von: libc6:i386 (>= 2.35) soll aber nicht installiert werden\n";
+        assert_eq!(unmet(details), ["dpkg", "libparted2t64", "libgcc-s1:i386"]);
+    }
+
+    #[test]
+    fn an_unknown_native_architecture_refuses_over_every_plain_name() {
+        let out = "libc6\tamd64\t\trequired\nlibc6\ti386\t\trequired\n";
+        assert_eq!(
+            dpkg_essential(out, ""),
+            names(&["libc6", "libc6:amd64", "libc6:i386"])
+        );
+    }
+
+    #[test]
+    fn a_foreign_architecture_stays_apart_from_the_native_one() {
+        let out =
+            "libc6\tamd64\t\trequired\nlibc6\ti386\t\toptional\nbase-files\tall\tyes\trequired\n";
+        let essential = dpkg_essential(out, "amd64");
+        assert_eq!(
+            blocks(
+                &["libc6", "libc6:amd64", "libc6:i386", "base-files"],
+                &essential
+            ),
+            [
+                (Why::System, "base-files".into()),
+                (Why::System, "libc6".into()),
+                (Why::System, "libc6:amd64".into())
+            ]
+        );
+    }
+
+    #[test]
+    fn a_failed_dry_run_refuses_only_over_an_essential_package() {
+        let unmet = "The following packages have unmet dependencies:\n  \
+            libparted2t64: Depends: libuuid1 (>= 2.16) but it is not going to be installed\n";
+        let refused = |n: &[&str]| -> BTreeSet<String> {
+            n.iter()
+                .filter(|&&n| n == "libuuid1")
+                .map(|n| n.to_string())
+                .collect()
+        };
+        let (note, refuses) = dry_run_failed("libuuid1", unmet, refused);
+        assert!(refuses, "the target joins the set it is checked with");
+        assert_eq!(
+            note,
+            refusal(Verb::Uninstall, &[(Why::System, "libuuid1".into())])
+        );
+        let none = |_: &[&str]| BTreeSet::new();
+        assert_eq!(
+            dry_run_failed("libuuid1", unmet, none),
+            (unmet.into(), false)
+        );
+        let hold = "error: failed to prepare transaction\nglibc: could not remove HoldPkg";
+        let all = |n: &[&str]| n.iter().map(|n| n.to_string()).collect();
+        assert_eq!(
+            dry_run_failed("glibc", hold, all),
+            (hold.into(), false),
+            "no unmet line"
+        );
+    }
+
     #[test]
     fn a_long_list_is_cut_short() {
         let set = ["a", "b", "c", "d", "e", "f", "g", "h"];
@@ -497,21 +607,33 @@ Include = /etc/pacman.d/mirrorlist
 
     #[test]
     fn dpkg_marks_essential_and_required_packages() {
-        let out = "libc6\t\trequired\ncoreutils\tyes\trequired\ndpkg\tyes\trequired\n\
-                   bash\tyes\trequired\nhtop\t\toptional\nmawk\t\trequired\ntzdata\t\timportant\n";
+        let out = "coreutils\tamd64\tyes\trequired\ndpkg\tamd64\tyes\trequired\n\
+                   htop\tamd64\t\toptional\nmawk\tamd64\t\trequired\ntzdata\tall\t\timportant\n";
         assert_eq!(
-            dpkg_essential(out),
-            names(&["bash", "coreutils", "dpkg", "libc6", "mawk"])
+            dpkg_essential(out, "amd64"),
+            names(&[
+                "coreutils",
+                "coreutils:amd64",
+                "dpkg",
+                "dpkg:amd64",
+                "mawk",
+                "mawk:amd64"
+            ])
         );
     }
 
     #[test]
     fn dpkg_marks_protected_packages() {
-        let out = "linux-image-generic\t\toptional\tyes\nhtop\t\toptional\t\n\
-                   grub-efi-amd64-signed\tno\toptional\tyes\nvim\t\toptional\tno\n";
+        let out = "linux-image-generic\tamd64\t\toptional\tyes\nhtop\tamd64\t\toptional\t\n\
+                   grub-efi-amd64-signed\tamd64\tno\toptional\tyes\nvim\tamd64\t\toptional\tno\n";
         assert_eq!(
-            dpkg_essential(out),
-            names(&["grub-efi-amd64-signed", "linux-image-generic"])
+            dpkg_essential(out, "amd64"),
+            names(&[
+                "grub-efi-amd64-signed",
+                "grub-efi-amd64-signed:amd64",
+                "linux-image-generic",
+                "linux-image-generic:amd64"
+            ])
         );
     }
 
