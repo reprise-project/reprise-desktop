@@ -12,7 +12,7 @@ use reprisekit::textedit::TextSpot;
 use smithay_client_toolkit::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay_client_toolkit::reexports::protocols::wp::fractional_scale::v1::client::wp_fractional_scale_v1;
 use smithay_client_toolkit::{
-    compositor::{CompositorHandler, FrameCallbackData},
+    compositor::{CompositorHandler, CompositorState, FrameCallbackData},
     dispatch2::Dispatch2,
     output::{OutputHandler, OutputState},
     shm::{
@@ -260,6 +260,12 @@ impl Host {
         let s = &mut self.slots[i];
         s.attached = k;
         s.canvas = canvas;
+        // The layer lies below the window's surface and shows only through non-opaque pixels,
+        // whose tiles stay out of the region.
+        s.opaque.update(&s.canvas.pixels, (bw, bh), &rects);
+        if let Some(region) = s.opaque.changed((w, h)) {
+            set_opaque(s.window.wl_surface(), &self.compositor, region);
+        }
         let surface = s.window.wl_surface();
         match &s.scaling.viewport {
             Some(v) => v.set_destination(w, h),
@@ -427,6 +433,27 @@ impl ShmTrouble {
     /// A frame got its buffer; whether that ended a run.
     pub(crate) fn drawn(&mut self) -> bool {
         std::mem::take(&mut self.failures) > 0
+    }
+}
+
+/// Set `surface`'s opaque region to `rects` (surface-local) from the next commit; none unsets it.
+fn set_opaque(
+    surface: &wl_surface::WlSurface,
+    compositor: &CompositorState,
+    rects: &[(i32, i32, i32, i32)],
+) {
+    if rects.is_empty() {
+        surface.set_opaque_region(None);
+        return;
+    }
+    match smithay_client_toolkit::compositor::Region::new(compositor) {
+        Ok(region) => {
+            for &(x, y, w, h) in rects {
+                region.add(x, y, w, h);
+            }
+            surface.set_opaque_region(Some(region.wl_region()));
+        }
+        Err(e) => log::warn!("opaque region: {e}"),
     }
 }
 
