@@ -280,6 +280,7 @@ pub fn draw<'a>(
             let hp = page::heading_px(px);
             let tr = text.line_box(title_r.scaled(s), false, hp);
             let line_h = hp as i32 + len(4);
+            let heading = text.lang_of(title);
             let lines = match subtitle {
                 Some(_) => vec![title.clone()],
                 None => {
@@ -290,15 +291,17 @@ pub fn draw<'a>(
                     let fit = (1..TITLE_LINES as i32)
                         .take_while(|&i| bottom(i) <= len(EXTERIOR_BODY.y))
                         .count();
-                    crate::text::wrap_capped(text, title, tr.width, hp, false, fit + 1)
+                    let lines =
+                        crate::text::wrap_capped(heading, title, tr.width, hp, false, fit + 1);
+                    lines.into_iter().map(String::from).collect()
                 }
             };
             for (i, line) in lines.iter().enumerate() {
                 let lr = Rect::new(tr.x, tr.y + i as i32 * line_h, tr.width, tr.height);
-                let shown = text.ellipsize(line, tr.width, false, hp);
+                let shown = heading.ellipsize(line, tr.width, false, hp).text;
                 match page::inks(p) {
-                    Some(inks) => page::draw_heading(c, text, &inks, lr, &shown, px),
-                    None => text.draw(c, lr, &shown, false, cs.window_text, Align::Left, hp),
+                    Some(inks) => page::draw_heading(c, heading, &inks, lr, &shown, px),
+                    None => heading.draw(c, lr, &shown, false, cs.window_text, Align::Left, hp),
                 }
             }
             if let Some(subtitle) = subtitle {
@@ -317,13 +320,22 @@ pub fn draw<'a>(
             let line_h = title_px as i32 + len(4);
             let x = len(EXT_TITLE_AT.0);
             let tr = Rect::new(x, len(EXT_TITLE_AT.1), cw - x - len(8), line_h);
+            let text = text.lang_of(title);
             for (i, line) in crate::text::wrap_bold(text, title, tr.width, title_px, true)
                 .iter()
                 .enumerate()
             {
                 let lr = Rect::new(tr.x, tr.y + i as i32 * line_h, tr.width, line_h);
-                let lr = text.ink_box(lr, line, true, title_px, 1);
-                text.draw(c, lr, line, true, cs.window_text, Align::Left, title_px);
+                let lr = text.ink_box(lr, &line.text, true, title_px, 1);
+                text.draw(
+                    c,
+                    lr,
+                    &line.text,
+                    true,
+                    cs.window_text,
+                    Align::Left,
+                    title_px,
+                );
             }
         }
         Style::Interior {

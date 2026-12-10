@@ -47,12 +47,8 @@ fn wrapped(text: &str, ctx: &Ctx) -> Vec<String> {
     let width = forms.text.len(nc::MSG_W);
     let mut out = Vec::new();
     for para in text.split('\n').filter(|l| !l.trim().is_empty()) {
-        out.extend(reprisekit::text::wrap(
-            &ctx.text,
-            para,
-            width,
-            forms.fonts.size_px,
-        ));
+        let lines = reprisekit::text::wrap(&ctx.text, para, width, forms.fonts.size_px);
+        out.extend(lines.into_iter().map(String::from));
     }
     out.truncate(nc::MSG_LINES);
     out

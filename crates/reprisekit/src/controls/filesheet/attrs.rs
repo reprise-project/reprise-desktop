@@ -98,12 +98,9 @@ pub fn advanced_form(
         _ => tr!("filesheet-attrs-options", kind = what),
     }];
     if is_dir {
-        lines.extend(crate::text::wrap(
-            text,
-            &tr!("filesheet-attrs-subfolders-asked"),
-            u.len(ADV_TEXT_W),
-            px,
-        ));
+        let asked = tr!("filesheet-attrs-subfolders-asked");
+        let asked = crate::text::wrap(text, &asked, u.len(ADV_TEXT_W), px);
+        lines.extend(asked.into_iter().map(String::from));
     }
     let mut items = vec![Item::picture(
         "icon",
@@ -250,7 +247,7 @@ pub fn attr_form(verb: &str, subject: Subject, text: &TextRenderer, px: u32, u: 
             ATTR_TEXT_X,
             ATTR_QUESTION_Y + i as i32 * LINE_H,
             width,
-            &line,
+            &line.text,
         ));
     }
     for (i, (id, text)) in [(ATTR_ONLY, &labels[0]), (ATTR_TREE, &labels[1])]

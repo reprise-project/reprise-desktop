@@ -91,9 +91,14 @@ struct Plan {
 /// width its column grows to.
 fn plan(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> Plan {
     let col = u.len(W - TEXT_X - MARGIN);
-    let question = crate::text::wrap(text, &f.question(), col, px);
+    let wrap = |body: &str| {
+        crate::text::wrap(text, body, col, px)
+            .into_iter()
+            .map(String::from)
+    };
+    let question: Vec<String> = wrap(&f.question()).collect();
     let detail_y = TEXT_Y + question.len() as i32 * LINE_H + GAP;
-    let detail = crate::text::wrap(text, &detail_text(), col, px);
+    let detail: Vec<String> = wrap(&detail_text()).collect();
     let check_y = (detail_y + detail.len() as i32 * LINE_H + GAP).max(ICON_XY.1 + ICON + GAP);
     let button_y = check_y + LINE_H + BUTTON_GAP_Y;
     Plan {

@@ -20,7 +20,7 @@ use crate::shape::{
     self, CLEAR, Px, Stops, centre, ellipse, over, premul, radial, rounded, rounded4, shares,
     stroke, unpack,
 };
-use crate::text::{Align, TextRenderer, split_mnemonic};
+use crate::text::{Align, Cut, TextRenderer, split_mnemonic};
 use crate::textedit::{Caret, TextEdit, edit_first_visible};
 use crate::theme::{Color, TextUnits, Theme};
 
@@ -557,7 +557,15 @@ impl Pen<'_> {
     fn line(&self, c: &mut Canvas, r: Rect, text: &str, bold: bool, px: u32, align: Align) {
         let r = self.at(r);
         let shown = self.text.ellipsize(text, r.width, bold, px);
-        self.put(self.text, c, r, &shown, bold, px, align);
+        self.put(
+            self.text.pinned(shown.lang),
+            c,
+            r,
+            &shown.text,
+            bold,
+            px,
+            align,
+        );
     }
 
     /// `text` in `with` in device rect `r`.
@@ -576,7 +584,7 @@ impl Pen<'_> {
     }
 
     /// `msg` wrapped to design width `w`, cut to `room` lines.
-    fn wrapped(&self, msg: &str, w: i32, room: usize) -> Vec<String> {
+    fn wrapped(&self, msg: &str, w: i32, room: usize) -> Vec<Cut<'static>> {
         message_lines(self.text, msg, w * self.s, self.px, room)
     }
 
@@ -584,14 +592,22 @@ impl Pen<'_> {
     fn lines(
         &self,
         c: &mut Canvas,
-        lines: &[String],
+        lines: &[Cut],
         (x, y, w): (i32, i32, i32),
         k: Lines,
         align: Align,
     ) {
         for (i, line) in lines.iter().enumerate() {
             let r = self.at(Rect::new(x, y + i as i32 * k.line, w, k.line));
-            self.put(self.text, c, r, line, false, self.px, align);
+            self.put(
+                self.text.pinned(line.lang),
+                c,
+                r,
+                &line.text,
+                false,
+                self.px,
+                align,
+            );
         }
     }
 }

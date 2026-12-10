@@ -1054,7 +1054,8 @@ pub fn draw_doc_tab(
             let r = at(r);
             c.blit_over(r.x, r.y, icon);
         }
-        text.draw(c, at(room), &label, false, ink, Align::Left, px);
+        text.pinned(label.lang)
+            .draw(c, at(room), &label.text, false, ink, Align::Left, px);
         match p.look.style() {
             Some(_) => {
                 styled::doctab::draw_glyph(c, at(cross), shape::Glyph::Cross, 7, glyph_ink, s)

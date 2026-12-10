@@ -56,7 +56,15 @@ pub fn draw(
         let end = close.map_or(row.right() - 8 * s, |b| b.x - 4 * s);
         if let Some(title) = text.ellipsize_showing(c.title, end - x, bold, size_px) {
             let at = Rect::new(x, row.y, end - x, row.height);
-            text.draw(canvas, at, &title, bold, white, Align::Left, size_px);
+            text.pinned(title.lang).draw(
+                canvas,
+                at,
+                &title.text,
+                bold,
+                white,
+                Align::Left,
+                size_px,
+            );
         }
         if let Some(b) = close {
             style.draw(canvas, b, Part::PreviewClose, State::Normal, s);

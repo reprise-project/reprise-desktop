@@ -33,14 +33,14 @@ fn ellipsize_keeps_fitting_text_and_trims_the_rest() {
     let full = r.measure("Printers", false, 11);
     assert_eq!(r.ellipsize("Printers", full, false, 11), "Printers");
     let short = r.ellipsize("Printers", full - 20, false, 11);
-    assert!(short.ends_with("..."), "{short}");
-    assert!(short.len() < "Printers".len());
-    assert!(r.measure(&short, false, 11) <= full - 20);
+    assert!(short.text.ends_with("..."), "{short:?}");
+    assert!(short.text.len() < "Printers".len());
+    assert!(r.pinned(short.lang).measure(&short.text, false, 11) <= full - 20);
     for width in 0..r.measure("Recycle Bin", false, 11) {
         let short = r.ellipsize("Recycle Bin", width, false, 11);
         assert!(
-            !short.ends_with(" ..."),
-            "no space before the dots: {short}"
+            !short.text.ends_with(" ..."),
+            "no space before the dots: {short:?}"
         );
     }
     let dots = r.measure("...", false, 11);
@@ -58,10 +58,10 @@ fn ellipsize_never_cuts_inside_a_grapheme_cluster() {
         ends.push(text.len());
         for width in 0..r.measure(text, false, 11) {
             let cut = r.ellipsize(text, width, false, 11);
-            let kept = cut.trim_end_matches('.').len();
+            let kept = cut.text.trim_end_matches('.').len();
             assert!(ends.contains(&kept), "{text:?} at {width}: {cut:?}");
             let tail = r.ellipsize_keeping(text, 4, width, false, 11);
-            if let Some(end) = tail.strip_prefix("...") {
+            if let Some(end) = tail.text.strip_prefix("...") {
                 let from = text.len() - end.len();
                 assert!(ends.contains(&from), "{text:?} at {width}: {tail:?}");
             }
@@ -74,12 +74,20 @@ fn ellipsize_showing_gives_up_below_its_least_characters() {
     let r = TextRenderer::load(&FontConfig::default());
     let w = |s: &str| r.measure(s, false, 11);
     let cut = |width| r.ellipsize_showing("Notepad", width, false, 11);
-    assert_eq!(cut(w("Notepad")).as_deref(), Some("Notepad"));
-    assert_eq!(cut(w("No...")).as_deref(), Some("No..."));
+    assert_eq!(
+        cut(w("Notepad")).map(|c| c.text).as_deref(),
+        Some("Notepad")
+    );
+    assert_eq!(cut(w("No...")).map(|c| c.text).as_deref(), Some("No..."));
     assert_eq!(cut(w("No...") - 1), None, "one letter says nothing");
     assert_eq!(cut(w("...")), None, "nor do the dots alone");
     assert_eq!(cut(0), None);
-    assert_eq!(r.ellipsize_showing("", 0, false, 11).as_deref(), Some(""));
+    assert_eq!(
+        r.ellipsize_showing("", 0, false, 11)
+            .map(|c| c.text)
+            .as_deref(),
+        Some("")
+    );
     let accent = "e\u{301}xplorer";
     assert_eq!(
         r.ellipsize_showing(accent, w("e\u{301}..."), false, 11),
@@ -111,7 +119,7 @@ fn ellipsize_keeping_cuts_before_the_kept_end_then_from_the_start() {
         "the start gives way"
     );
     for width in w("...") + 1..w(label) {
-        assert!(w(&cut(width)) <= width, "{width}: {}", cut(width));
+        assert!(w(&cut(width).text) <= width, "{width}: {:?}", cut(width));
     }
     assert_eq!(
         r.ellipsize_keeping(label, 0, w(label) - 40, false, 11),
@@ -560,12 +568,57 @@ fn a_caret_in_cjk_text_measures_its_prefix_in_the_whole_text_s_language() {
 }
 
 #[test]
-fn an_ellipsized_cut_guesses_from_what_it_shows() {
+fn a_japanese_name_cut_to_kanji_draws_its_kanji_in_japanese() {
+    use crate::fontfallback::Lang::Ja;
     let r = TextRenderer::cjk_stub(9, 12);
     let cut = r.ellipsize("漢字漢字の", 12 * 2 + 15, false, 11);
     assert_eq!(cut, "漢字...");
-    let pieces: Vec<_> = r.pieces(&cut, false).map(|(.., p)| p).take(2).collect();
-    assert_eq!(pieces, [Piece::Char('漢'), Piece::Char('字')]);
+    assert_eq!(cut.lang, Some(Ja));
+    let drawn = r.pinned(cut.lang);
+    let pieces: Vec<_> = drawn
+        .pieces(&cut.text, false)
+        .map(|(.., p)| p)
+        .take(2)
+        .collect();
+    assert_eq!(pieces, [Piece::Hinted('漢', Ja), Piece::Hinted('字', Ja)]);
+    assert_eq!(
+        drawn.measure(&cut.text, false, 11),
+        12 * 2 + 15,
+        "measured as it was cut"
+    );
+    let kept = r.ellipsize_keeping("漢字漢字の.txt", 4, 12 + 15 + 20, false, 11);
+    assert_eq!((&*kept.text, kept.lang), ("漢....txt", Some(Ja)));
+}
+
+#[test]
+fn a_wrapped_line_before_the_first_kana_draws_in_the_body_s_language() {
+    use crate::fontfallback::Lang::Ja;
+    let r = TextRenderer::cjk_stub(9, 12);
+    let lines = wrap(&r, "漢字 字の", 12 * 2, 11);
+    assert_eq!(lines, ["漢字", "字の"]);
+    assert!(lines.iter().all(|l| l.lang == Some(Ja)));
+    let first = &lines[0];
+    let pieces: Vec<_> = (r.pinned(first.lang).pieces(&first.text, false))
+        .map(|(.., p)| p)
+        .collect();
+    assert_eq!(pieces, [Piece::Hinted('漢', Ja), Piece::Hinted('字', Ja)]);
+    let capped = wrap_capped(&r, "漢字 字の 漢字", 12 * 2 + 15, 11, false, 1);
+    assert_eq!((&*capped[0].text, capped[0].lang), ("漢字...", Some(Ja)));
+}
+
+#[test]
+fn a_cut_of_latin_text_pins_no_language() {
+    let r = TextRenderer::cjk_stub(9, 12);
+    assert_eq!(r.ellipsize("Printers", 20, false, 11).lang, None);
+    assert!(
+        wrap(&r, "Printers and Faxes", 40, 11)
+            .iter()
+            .all(|l| l.lang.is_none())
+    );
+    assert!(
+        std::ptr::eq(r.pinned(None), &r),
+        "an unpinned cut draws with the renderer itself"
+    );
 }
 
 fn missing_chars(r: &TextRenderer, n: usize) -> Vec<char> {
@@ -936,13 +989,13 @@ fn wrap_breaks_a_word_wider_than_the_line_at_the_widest_prefix() {
     let max_w = r.measure(word, false, 11) / 3;
     let lines = wrap(&r, word, max_w, 11);
     assert!(lines.len() >= 3, "{lines:?}");
-    assert_eq!(lines.concat(), word);
+    assert_eq!(super::cut::texts(&lines).concat(), word);
     for pair in lines.windows(2) {
         assert!(
-            r.measure(&pair[0], false, 11) <= max_w,
+            r.measure(&pair[0].text, false, 11) <= max_w,
             "{pair:?} fits {max_w}"
         );
-        let more = format!("{}{}", pair[0], pair[1].chars().next().unwrap());
+        let more = format!("{}{}", pair[0].text, pair[1].text.chars().next().unwrap());
         assert!(
             r.measure(&more, false, 11) > max_w,
             "{more:?} is over {max_w}"
@@ -979,8 +1032,12 @@ fn wrap_capped_keeps_the_head_of_the_wrap_and_ends_a_cut_in_an_ellipsis() {
     let capped = wrap_capped(&r, &body, 120, 11, false, 3);
     assert_eq!(capped.len(), 3);
     assert_eq!(capped[..2], full[..2]);
-    assert!(capped[2].ends_with("..."), "{:?} ends in ...", capped[2]);
-    assert!(r.measure(&capped[2], false, 11) <= 120);
+    assert!(
+        capped[2].text.ends_with("..."),
+        "{:?} ends in ...",
+        capped[2]
+    );
+    assert!(r.measure(&capped[2].text, false, 11) <= 120);
     let short = wrap_capped(&r, "one two", 120, 11, false, 3);
     assert_eq!(short, ["one two"], "a body that fits is not cut");
     let three = wrap_capped(&r, "one\ntwo\nthree", 120, 11, false, 3);
@@ -1005,14 +1062,14 @@ fn wrap_fills_each_line_to_the_measured_width() {
     for bold in [false, true] {
         for max_w in [60, 90, 150] {
             let lines = wrap_bold(&r, body, max_w, 11, bold);
-            assert_eq!(lines.join(" "), body);
+            assert_eq!(super::cut::texts(&lines).join(" "), body);
             for pair in lines.windows(2) {
                 assert!(
-                    r.measure(&pair[0], bold, 11) <= max_w,
+                    r.measure(&pair[0].text, bold, 11) <= max_w,
                     "{pair:?} fits {max_w}"
                 );
-                let next = pair[1].split(' ').next().unwrap();
-                let joined = format!("{} {next}", pair[0]);
+                let next = pair[1].text.split(' ').next().unwrap();
+                let joined = format!("{} {next}", pair[0].text);
                 assert!(
                     r.measure(&joined, bold, 11) > max_w,
                     "{joined:?} is over {max_w}"

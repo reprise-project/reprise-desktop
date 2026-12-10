@@ -448,8 +448,8 @@ fn end_program_sets_its_text_and_buttons_in_the_second_dialog_font() {
     assert_eq!(
         got,
         want.iter()
-            .filter(|s| !s.is_empty())
-            .map(String::as_str)
+            .filter(|s| !s.text.is_empty())
+            .map(|s| &*s.text)
             .collect::<Vec<_>>()
     );
     assert!(l.lines.iter().all(|(r, _)| r.x == 57), "{:?}", l.lines);

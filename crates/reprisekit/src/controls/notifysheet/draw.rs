@@ -7,7 +7,7 @@ use crate::paint::Paint;
 use crate::raster::{Canvas, Rect};
 use crate::shape::{pack, rounded, scale, unpack};
 use crate::style::{NotifyLook, SQUIRCLE_ROUND, SheetShape, State, Well};
-use crate::text::{Align, TextRenderer};
+use crate::text::{Align, Cut, TextRenderer};
 use crate::textedit::{Caret, Preedit, TextEdit};
 use crate::theme::{Color, Theme};
 
@@ -161,10 +161,10 @@ pub(super) fn draw_parts(
 
     let inks = look.inks;
     let left = Align::Left;
-    text.draw(
+    text.pinned(lay.app_line.lang).draw(
         c,
         lay.app_box,
-        &lay.app_line,
+        &lay.app_line.text,
         false,
         inks.app,
         left,
@@ -174,7 +174,8 @@ pub(super) fn draw_parts(
     let title_h = tb.height / lay.title.len().max(1) as i32;
     for (i, line) in lay.title.iter().enumerate() {
         let r = Rect::new(tb.x, tb.y + i as i32 * title_h, tb.width, title_h);
-        text.draw(c, r, line, true, inks.title, left, lay.title_px);
+        text.pinned(line.lang)
+            .draw(c, r, &line.text, true, inks.title, left, lay.title_px);
     }
     let body = lay.parts.body;
     for (i, line) in lay.lines.iter().enumerate() {
@@ -184,7 +185,8 @@ pub(super) fn draw_parts(
             body.width,
             lay.line_h,
         );
-        text.draw(c, r, line, false, inks.text, left, lay.body_px);
+        text.pinned(line.lang)
+            .draw(c, r, &line.text, false, inks.text, left, lay.body_px);
     }
 
     let none = TextEdit::default();
@@ -203,7 +205,8 @@ pub(super) fn draw_parts(
         let composing = preedit.is_some() && caret.focused();
         if edit.text.is_empty() && !composing && !lay.parts.placeholder.is_empty() {
             let shown = text.ellipsize(&lay.parts.placeholder, inner.width, false, px);
-            text.draw(c, inner, &shown, false, inks.app, left, px);
+            text.pinned(shown.lang)
+                .draw(c, inner, &shown.text, false, inks.app, left, px);
         }
         let first = edit_first_visible(text, edit, inner.width, px, 0);
         draw_edit_text(c, text, edit, inner, px, p, caret, first);
@@ -231,7 +234,7 @@ pub(super) fn draw_parts(
 }
 
 /// A pill's label, or with none the icon of action `i`.
-fn face<'a>(label: &'a Option<String>, icons: &'a [Option<Canvas>], i: usize) -> Face<'a> {
+fn face<'a>(label: &'a Option<Cut>, icons: &'a [Option<Canvas>], i: usize) -> Face<'a> {
     match label {
         Some(l) => Face::Label(l),
         None => Face::Icon(icons.get(i).and_then(Option::as_ref)),
@@ -240,7 +243,7 @@ fn face<'a>(label: &'a Option<String>, icons: &'a [Option<Canvas>], i: usize) ->
 
 #[derive(Clone, Copy)]
 enum Face<'a> {
-    Label(&'a str),
+    Label(&'a Cut<'a>),
     Icon(Option<&'a Canvas>),
 }
 
@@ -253,7 +256,7 @@ fn pill_row(
     pushed: Option<NotifyHit>,
     hot: Option<NotifyHit>,
     s: i32,
-) -> Vec<(Rect, Option<String>, State)> {
+) -> Vec<(Rect, Option<Cut<'static>>, State)> {
     let mut row: Vec<_> = lay
         .parts
         .buttons
@@ -271,7 +274,10 @@ fn pill_row(
     if let Some(r) = lay.parts.more {
         row.push((
             r,
-            Some(NOTIFY_MORE.to_string()),
+            Some(Cut {
+                text: NOTIFY_MORE.into(),
+                lang: None,
+            }),
             pill_state(NotifyHit::More, pushed, hot),
         ));
     }
@@ -307,7 +313,10 @@ fn draw_pill(
         look.inks.title
     };
     match face {
-        Face::Label(label) => text.draw(c, r, label, true, ink, Align::Center, lay.pill_px),
+        Face::Label(label) => {
+            let text = text.pinned(label.lang);
+            text.draw(c, r, &label.text, true, ink, Align::Center, lay.pill_px)
+        }
         Face::Icon(Some(icon)) => {
             let (w, h) = (icon.width as i32, icon.height as i32);
             c.blit_over(r.x + (r.width - w) / 2, r.y + (r.height - h) / 2, icon);

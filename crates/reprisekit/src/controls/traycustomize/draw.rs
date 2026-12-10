@@ -70,7 +70,8 @@ impl TrayCustomize {
                 pitch,
             );
             let r = text.line_box(r.scaled(s), false, px);
-            text.draw(c, r, line, false, cs.button_text, Align::Left, px);
+            text.pinned(line.lang)
+                .draw(c, r, &line.text, false, cs.button_text, Align::Left, px);
         }
         let prompt = lay.prompt.scaled(s);
         text.draw(
@@ -99,7 +100,15 @@ impl TrayCustomize {
                     hr.height - g.header_under * s,
                 );
                 let title = text.ellipsize(&titles[i], tr.width, false, px);
-                text.draw(c, tr, &title, false, cs.button_text, Align::Left, px);
+                text.pinned(title.lang).draw(
+                    c,
+                    tr,
+                    &title.text,
+                    false,
+                    cs.button_text,
+                    Align::Left,
+                    px,
+                );
             }
             let end = lay.columns[1].right();
             let filler = Rect::new(
@@ -267,19 +276,23 @@ impl TrayCustomize {
         let heading_px = px * HEADING_SCALE.0 / HEADING_SCALE.1;
         let u = self.metrics.text;
         let pitch = u.len(PAGE_HEADING_LINE_H);
-        let one = [w.heading()];
-        let lines: Vec<String> = match self.heading.as_slice() {
-            [] => one.to_vec(),
-            lines => lines.to_vec(),
+        let heading = w.heading();
+        let one = [crate::text::Cut {
+            text: heading.as_str().into(),
+            lang: None,
+        }];
+        let lines = match self.heading.as_slice() {
+            [] => &one[..],
+            lines => lines,
         };
-        for (k, line) in lines.into_iter().enumerate() {
+        for (k, line) in lines.iter().enumerate() {
             let p = lay.prompt;
             let first = p.height - (self.heading.len().max(1) as i32 - 1) * pitch;
             let r = Rect::new(p.x, p.y + k as i32 * pitch, p.width, first);
-            text.draw(
+            text.pinned(line.lang).draw(
                 c,
                 r.scaled(s),
-                &line,
+                &line.text,
                 false,
                 inks.heading,
                 Align::Left,
@@ -294,7 +307,8 @@ impl TrayCustomize {
         let pitch = self.metrics.text.len(LINE_H) * s;
         for (k, line) in self.intro.iter().enumerate() {
             let r = Rect::new(intro.x, intro.y + k as i32 * pitch, intro.width, first);
-            text.draw(c, r, line, false, cs.window_text, Align::Left, px);
+            text.pinned(line.lang)
+                .draw(c, r, &line.text, false, cs.window_text, Align::Left, px);
         }
 
         let frame = lay.frame.scaled(s);
@@ -418,7 +432,8 @@ impl TrayCustomize {
             let b = u.rect(Rect { width: name_w, ..b });
             let tr = Rect::new(x0 + b.x, r.y + b.y, b.width, b.height).scaled(s);
             let shown = face.ellipsize(line, tr.width, false, px);
-            face.draw(c, tr, &shown, false, ink, Align::Left, px);
+            face.pinned(shown.lang)
+                .draw(c, tr, &shown.text, false, ink, Align::Left, px);
         }
         let Some(&(_, field)) = lay.fields.iter().find(|(j, _)| *j == i) else {
             return;
@@ -547,7 +562,8 @@ impl TrayCustomize {
                     draw_focus_ring_screen(c, hl, s, cs.hilight.inverted(), (0, 0));
                 }
             }
-            text.draw(c, name_r, &name, false, name_ink, Align::Left, px);
+            text.pinned(name.lang)
+                .draw(c, name_r, &name.text, false, name_ink, Align::Left, px);
             let bx = row.x + (g.columns[0] + CELL_X) * s;
             let br = Rect::new(
                 bx,
@@ -557,7 +573,8 @@ impl TrayCustomize {
             );
             let label = w.label(w.choices()[w.index(e.behaviour, e.passive)]);
             let label = text.ellipsize(&label, br.width, false, px);
-            text.draw(c, br, &label, false, ink, Align::Left, px);
+            text.pinned(label.lang)
+                .draw(c, br, &label.text, false, ink, Align::Left, px);
         }
     }
 

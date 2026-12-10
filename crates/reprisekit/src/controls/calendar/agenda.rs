@@ -206,7 +206,8 @@ pub(super) fn draw(
                 let x = when.right() + GAP * s;
                 let summary = Rect::new(x, inner.y, (inner.right() - x).max(0), inner.height);
                 let label = text.ellipsize(&e.summary, summary.width, false, px);
-                text.draw(c, summary, &label, false, ink, Align::Left, px);
+                text.pinned(label.lang)
+                    .draw(c, summary, &label.text, false, ink, Align::Left, px);
             }
             Row::More(_) => {
                 text.draw(c, inner, &row_label(*row), false, ink, Align::Left, px);

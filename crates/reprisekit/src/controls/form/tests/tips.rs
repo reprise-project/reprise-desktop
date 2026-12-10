@@ -191,13 +191,13 @@ fn a_long_label_ends_in_an_ellipsis_at_scale_1_and_2() {
         draw(&mut c, &text, &classic_paint(cs, 1), &form, false, PX);
 
         let cut = text.ellipsize(LONG, 120, false, PX);
-        assert!(cut.ends_with("...") && cut.len() < LONG.len());
+        assert!(cut.text.ends_with("...") && cut.text.len() < LONG.len());
         let mut want = Canvas::with_scale(160, 120, s);
         want.fill_rect(want.bounds(), cs.button_face);
         let plain = Form::new(vec![
-            Item::label_at("left", 10, 10, 120, &cut),
-            Item::value_at("right", 10, 30, 120, &cut),
-            Item::label_at("grey", 10, 50, 120, &cut).enabled(false),
+            Item::label_at("left", 10, 10, 120, &cut.text),
+            Item::value_at("right", 10, 30, 120, &cut.text),
+            Item::label_at("grey", 10, 50, 120, &cut.text).enabled(false),
         ]);
         draw(&mut want, &text, &classic_paint(cs, 1), &plain, false, PX);
         assert_eq!(c.pixels, want.pixels, "@{s}: drawn as the cut text");

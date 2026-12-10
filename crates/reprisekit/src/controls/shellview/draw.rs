@@ -52,7 +52,7 @@ pub(super) fn draw_list_row(
     let label_full = label_area(cell_s, s, slot);
     let shown = text.ellipsize(row.name, label_full.width, false, px);
     // A look that boxes its items boxes the icon and name, 3 px past its ink, under both; the text stays.
-    let ink_w = text.measure(&shown, false, px);
+    let ink_w = text.pinned(shown.lang).measure(&shown.text, false, px);
     let item_box = Rect::new(
         cell_s.x,
         cell_s.y,
@@ -82,7 +82,16 @@ pub(super) fn draw_list_row(
     } else {
         cs.window_text
     };
-    text.draw_clipped(c, label_full, label, &shown, false, fg, Align::Left, px);
+    text.pinned(shown.lang).draw_clipped(
+        c,
+        label_full,
+        label,
+        &shown.text,
+        false,
+        fg,
+        Align::Left,
+        px,
+    );
     if row.mark.ring && !boxed {
         crate::look::widgets::draw_focus_ring(c, p, lit, fg);
     }

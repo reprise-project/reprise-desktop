@@ -946,14 +946,19 @@ mod tests {
             ];
             for (secret, why) in secrets.into_iter().zip(greyed.into_iter().cycle()) {
                 for again in [false, true] {
-                    let mut lines =
-                        reprisekit::text::wrap(text, &intro("Home", "", secret, again), w, px);
-                    lines.extend(reprisekit::text::wrap(text, &wps(), w, px));
+                    let wrap = |s: &str| {
+                        reprisekit::text::wrap(text, s, w, px)
+                            .into_iter()
+                            .map(String::from)
+                            .collect::<Vec<_>>()
+                    };
+                    let mut lines = wrap(&intro("Home", "", secret, again));
+                    lines.extend(wrap(&wps()));
                     let row = Row {
                         checked: false,
                         greyed: Some(why),
                     };
-                    let note = reprisekit::text::wrap(text, &note(why, what(secret)), w, px);
+                    let note = wrap(&note(why, what(secret)));
                     let mut b = WifiBox::new(title("Home"), &lines, None, secret, row, &note);
                     type_into(&mut b, "short");
                     b.set_caps_lock(true);
@@ -1255,7 +1260,12 @@ mod tests {
                 };
                 let text = TextRenderer::load(&theme.fonts);
                 let px = theme.fonts.size_px;
-                let wrap = |s: &str| reprisekit::text::wrap(&text, s, INTRO_W, px);
+                let wrap = |s: &str| {
+                    reprisekit::text::wrap(&text, s, INTRO_W, px)
+                        .into_iter()
+                        .map(String::from)
+                        .collect::<Vec<_>>()
+                };
                 let tls: Vec<TlsSecret> = (st.tls.iter())
                     .map(|(s, card)| (*s, card.map(str::to_owned)))
                     .collect();

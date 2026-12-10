@@ -121,19 +121,20 @@ pub fn draw(
         let clip = Rect::new(x, band.y, band.right() - x - g.len(8), band.height);
         let size = g.px(NAME_PX);
         let shown = text.ellipsize(&p.user, clip.width, true, size);
+        let text = text.pinned(shown.lang);
         canvas.without_lcd(|canvas| {
             text.draw_run(
                 canvas,
                 x + d,
                 y + d,
                 clip,
-                &shown,
+                &shown.text,
                 true,
                 m.band_shadow,
                 size,
             );
         });
-        text.draw_run(canvas, x, y, clip, &shown, true, m.band_ink, size);
+        text.draw_run(canvas, x, y, clip, &shown.text, true, m.band_ink, size);
     }
 
     let lit = p.lit();
@@ -159,9 +160,22 @@ pub fn draw(
             let clip = Rect::new(x, r.y, r.right() - x - 2 * d, r.height);
             let shown = text.ellipsize(label, clip.width, bold, size);
             let base = r.y + g.len(base);
-            text.draw_run(canvas, x, base, clip, &shown, bold, ink, size);
-            if keyed && p.keys && shown.chars().next() == label.chars().next() {
-                key_mark(canvas, text, x, base, clip, (&shown, 0), bold, ink, size, d);
+            text.pinned(shown.lang)
+                .draw_run(canvas, x, base, clip, &shown.text, bold, ink, size);
+            if keyed && p.keys && shown.text.chars().next() == label.chars().next() {
+                let text = text.pinned(shown.lang);
+                key_mark(
+                    canvas,
+                    text,
+                    x,
+                    base,
+                    clip,
+                    (&shown.text, 0),
+                    bold,
+                    ink,
+                    size,
+                    d,
+                );
             }
         };
         match spot {

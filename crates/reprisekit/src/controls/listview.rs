@@ -866,14 +866,17 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>> ListView<R, C, S> {
         let (tx, room) = self.name_room(lay, row);
         let name = self.rows.cell(row, 0);
         let shown = text.ellipsize(&name, room.max(0), false, px);
-        let right = (tx + text.measure(&shown, false, px) + 2).min(tx + room + 2);
+        let right =
+            (tx + text.pinned(shown.lang).measure(&shown.text, false, px) + 2).min(tx + room + 2);
         Rect::new(tx - 2, y, (right - tx + 2).max(0), lay.row_h())
     }
 
     /// Whether the Name column cuts row `row`'s name short.
     pub fn name_cut(&self, lay: &Layout, row: usize, text: &TextRenderer, px: u32) -> bool {
         let name = self.rows.cell(row, 0);
-        text.ellipsize(&name, self.name_room(lay, row).1.max(0), false, px) != name
+        text.ellipsize(&name, self.name_room(lay, row).1.max(0), false, px)
+            .text
+            != name
     }
 
     /// Row `row`'s name's left edge and the px the Name column leaves it, at 1x.
@@ -1409,10 +1412,12 @@ fn draw_title<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>>(
     let align = if col.right { Align::Right } else { Align::Left };
     let header = col.header_text();
     let shown = text.ellipsize(&header, tr.width, false, px);
-    text.draw(c, tr, &shown, false, cs.button_text, align, px);
+    text.pinned(shown.lang)
+        .draw(c, tr, &shown.text, false, cs.button_text, align, px);
     if let Some((_, asc)) = sorted {
-        let ax =
-            right_arrow.unwrap_or_else(|| tr.x + text.measure(&shown, false, px) + ARROW_GAP * s);
+        let ax = right_arrow.unwrap_or_else(|| {
+            tr.x + text.pinned(shown.lang).measure(&shown.text, false, px) + ARROW_GAP * s
+        });
         header_widgets::draw_sort_arrow(c, p, ax, r, asc);
     }
 }
@@ -1611,7 +1616,7 @@ fn draw_rows<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>>(
             if ci == 0 && (selected || ring) && !boxed {
                 let end = match lv.full_row {
                     true => row_end,
-                    false => tx + text.measure(&shown, false, px) + 2 * s,
+                    false => tx + text.pinned(shown.lang).measure(&shown.text, false, px) + 2 * s,
                 };
                 let hl = Rect::new(tx - 2 * s, y, end - tx + 2 * s, row_h).intersect(&body);
                 let ink = if selected {
@@ -1620,7 +1625,8 @@ fn draw_rows<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>>(
                 } else {
                     cs.button_text
                 };
-                text.draw(c, tr, &shown, false, ink, align, px);
+                text.pinned(shown.lang)
+                    .draw(c, tr, &shown.text, false, ink, align, px);
                 if ring {
                     draw_focus_ring(c, hl, s, ink);
                 }
@@ -1631,7 +1637,8 @@ fn draw_rows<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>>(
                     (true, false) => cs.gray_text,
                     (false, _) => cs.button_text,
                 };
-                text.draw(c, tr, &shown, false, ink, align, px);
+                text.pinned(shown.lang)
+                    .draw(c, tr, &shown.text, false, ink, align, px);
             }
         }
     }
@@ -1698,7 +1705,8 @@ pub(crate) fn draw_group_header(
         title_box.1,
     );
     let shown = text.ellipsize(title, tr.width, true, px);
-    text.draw(c, tr, &shown, true, ink, Align::Left, px);
+    text.pinned(shown.lang)
+        .draw(c, tr, &shown.text, true, ink, Align::Left, px);
     let ly = r.y + rule.y * s;
     let span = rule.width.max(1);
     // Not `Canvas::hgradient`: that spreads the ramp over the rect and rounds; this runs at a fixed rate and truncates.

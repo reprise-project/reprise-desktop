@@ -280,7 +280,7 @@ pub(super) fn end_program(
         }
     }
     let h = tops.last().map_or(0, |t| t + LINE_H);
-    let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+    let lines: Vec<&str> = lines.iter().map(|l| &*l.text).collect();
     let mut items = vec![
         Item::picture(
             "icon",

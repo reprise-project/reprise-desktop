@@ -598,15 +598,9 @@ impl CopyProgress {
         let name = self.name_line();
         let ink = cs.button_text;
         let r = line(NAME_Y);
-        text.draw(
-            c,
-            r,
-            &text.ellipsize(&name, r.width, false, px),
-            false,
-            ink,
-            Align::Left,
-            px,
-        );
+        let cut = text.ellipsize(&name, r.width, false, px);
+        text.pinned(cut.lang)
+            .draw(c, r, &cut.text, false, ink, Align::Left, px);
         let r = line(FROM_Y);
         let from_to = if self.kind.has_dest() {
             tr!(
@@ -617,15 +611,9 @@ impl CopyProgress {
         } else {
             tr!("copyprogress-from", from = self.from.as_str())
         };
-        text.draw(
-            c,
-            r,
-            &text.ellipsize(&from_to, r.width, false, px),
-            false,
-            ink,
-            Align::Left,
-            px,
-        );
+        let cut = text.ellipsize(&from_to, r.width, false, px);
+        text.pinned(cut.lang)
+            .draw(c, r, &cut.text, false, ink, Align::Left, px);
         let bar = u.rect(Rect::new(MARGIN, BAR_Y, W - 2 * MARGIN, BAR_H));
         self.draw_bar(c, p, bar);
         let r = line(LEFT_Y);
@@ -733,10 +721,11 @@ impl CopyProgress {
                     LINE_H + 2,
                 ));
                 text.draw(c, l, label, false, cs.gray_text, Align::Left, px);
-                text.draw(
+                let value = text.ellipsize(value, v.width, false, px);
+                text.pinned(value.lang).draw(
                     c,
                     v,
-                    &text.ellipsize(value, v.width, false, px),
+                    &value.text,
                     false,
                     cs.window_text,
                     Align::Left,
@@ -813,17 +802,18 @@ impl CopyProgress {
         };
         let from = text.ellipsize(&self.from, each, false, px);
         let dest = if to.is_empty() {
-            String::new()
+            Default::default()
         } else {
-            text.ellipsize(&self.to, each, false, px).into_owned()
+            text.ellipsize(&self.to, each, false, px)
         };
         let mut x = r.x;
-        for (s, ink) in [
-            (lead.as_str(), p.cs.window_text),
-            (&from, p.cs.hot_light),
-            (to.as_str(), p.cs.window_text),
-            (&dest, p.cs.hot_light),
+        for (s, lang, ink) in [
+            (lead.as_str(), None, p.cs.window_text),
+            (&from.text, from.lang, p.cs.hot_light),
+            (to.as_str(), None, p.cs.window_text),
+            (&dest.text, dest.lang, p.cs.hot_light),
         ] {
+            let text = text.pinned(lang);
             let w = text.measure(s, false, px);
             text.draw(
                 c,

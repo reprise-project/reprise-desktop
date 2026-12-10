@@ -362,7 +362,7 @@ pub fn draw<T>(
         let trail = lay.text.len(list.trail.get(i).copied().unwrap_or(0)) * s;
         let tr = Rect::new(tx, y, (inner.right() - trail - tx).max(0), rh);
         let label = text.ellipsize(list.rows[i].label(), tr.width, false, px);
-        let tw = text.measure(&label, false, px);
+        let tw = text.pinned(label.lang).measure(&label.text, false, px);
         let fg = if list.selected == Some(i) {
             let hi = Rect::new(tx - SEL_PAD.0 * s, y, tw + SEL_PAD.1 * s, rh);
             if shown == Shown::Away {
@@ -382,12 +382,14 @@ pub fn draw<T>(
         } else {
             cs.button_text
         };
-        text.draw(c, tr, &label, false, fg, Align::Left, px);
+        text.pinned(label.lang)
+            .draw(c, tr, &label.text, false, fg, Align::Left, px);
         if let Some(d) = list.detail.get(i).filter(|d| !d.is_empty()) {
             let dx = tx + tw + lay.text.len(DETAIL_GAP) * s;
             let dr = Rect::new(dx, y, (tr.right() - dx).max(0), rh);
             let shown = text.ellipsize(d, dr.width, false, px);
-            text.draw(c, dr, &shown, false, cs.gray_text, Align::Left, px);
+            text.pinned(shown.lang)
+                .draw(c, dr, &shown.text, false, cs.gray_text, Align::Left, px);
         }
     }
 }

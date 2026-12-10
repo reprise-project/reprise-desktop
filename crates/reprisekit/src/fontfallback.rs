@@ -38,7 +38,7 @@ struct BlockProbes {
 /// The language a string's CJK chars are guessed to be in, which picks the shapes of its Han
 /// from the faces fontconfig orders for that language.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(crate) enum Lang {
+pub enum Lang {
     Ja,
     Ko,
 }

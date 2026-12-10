@@ -6,7 +6,7 @@
 use crate::access::{self, Tree, accesskit::NodeId};
 use crate::look::{Paint, widgets};
 use crate::raster::{Canvas, Rect};
-use crate::text::{Align, TextRenderer};
+use crate::text::{Align, Cut, TextRenderer};
 
 /// One row's texts and its bar's fill (0 to 1); a row without a fill greys its bar.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -35,7 +35,7 @@ pub struct Spacing {
 pub struct RowAt {
     pub name: Rect,
     pub aside: Rect,
-    pub lines: Vec<(Rect, String)>,
+    pub lines: Vec<(Rect, Cut<'static>)>,
     pub share: Rect,
     pub bar: Rect,
     pub used: Rect,
@@ -81,9 +81,9 @@ pub fn layout(
         let ly = aside.bottom() + lead;
         let mut wrapped = crate::text::wrap(text, &r.lines, lw.max(1), px);
         if wrapped.is_empty() {
-            wrapped.push(String::new());
+            wrapped.push(Cut::default());
         }
-        let lines: Vec<(Rect, String)> = (wrapped.into_iter().enumerate())
+        let lines: Vec<(Rect, Cut)> = (wrapped.into_iter().enumerate())
             .map(|(k, l)| (Rect::new(x, ly + k as i32 * s.step, lw.max(1), s.line), l))
             .collect();
         let under = ly + lines.len() as i32 * s.step;
@@ -106,16 +106,18 @@ pub fn layout(
 /// Draws `rows` at `lay` in the button text colour, each text ellipsized to its rect.
 pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, rows: &[Row], lay: &[RowAt], px: u32) {
     let ink = p.cs.button_text;
-    let put = |c: &mut Canvas, r: Rect, s: &str, align: Align| {
+    let put_in = |c: &mut Canvas, text: &TextRenderer, r: Rect, s: &str, align: Align| {
         let s = text.ellipsize(s, r.width, false, px);
-        let at = text.ink_box(r, &s, false, px, c.scale());
-        text.draw(c, at, &s, false, ink, align, px);
+        let text = text.pinned(s.lang);
+        let at = text.ink_box(r, &s.text, false, px, c.scale());
+        text.draw(c, at, &s.text, false, ink, align, px);
     };
+    let put = |c: &mut Canvas, r: Rect, s: &str, align: Align| put_in(c, text, r, s, align);
     for (r, at) in rows.iter().zip(lay) {
         put(c, at.name, &r.name, Align::Left);
         put(c, at.aside, &r.aside, Align::Right);
         for (l, s) in &at.lines {
-            put(c, *l, s, Align::Left);
+            put_in(c, text.pinned(s.lang), *l, &s.text, Align::Left);
         }
         put(c, at.share, &r.share, Align::Right);
         widgets::draw_share_bar(c, p, at.bar, r.fill.unwrap_or(0.0), r.fill.is_some());

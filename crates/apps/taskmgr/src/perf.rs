@@ -892,7 +892,7 @@ impl Content<'_> {
         if lines.is_empty() {
             vec![String::new()]
         } else {
-            lines
+            lines.into_iter().map(String::from).collect()
         }
     }
 }

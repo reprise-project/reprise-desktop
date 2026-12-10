@@ -307,14 +307,17 @@ impl TrayCustomize {
                 [] => width(&w.heading(), false, heading_px),
                 lines => lines
                     .iter()
-                    .map(|l| width(l, false, heading_px))
+                    .map(|l| text.pinned(l.lang).measure(&l.text, false, heading_px))
                     .max()
                     .unwrap_or(0),
             };
             put("heading", heading - lay.prompt.width);
             let intro = match self.intro.as_slice() {
                 [] => width(&w.intro(), false, px),
-                lines => lines.iter().map(|l| width(l, false, px)).max().unwrap_or(0),
+                lines => (lines.iter())
+                    .map(|l| text.pinned(l.lang).measure(&l.text, false, px))
+                    .max()
+                    .unwrap_or(0),
             };
             put("intro", intro - lay.intro.width);
             let right = lay.client.right();

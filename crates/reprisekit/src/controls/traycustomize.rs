@@ -342,9 +342,9 @@ pub struct TrayCustomize {
     pub room: Option<(i32, i32)>,
     /// The intro as [`TrayCustomize::fit`] wrapped it; empty before. The page draws an empty
     /// one on one line; Classic's grows past three lines by the rest.
-    intro: Vec<String>,
+    intro: Vec<crate::text::Cut<'static>>,
     /// The page's heading as [`TrayCustomize::fit`] wrapped it; empty when it fits one line.
-    heading: Vec<String>,
+    heading: Vec<crate::text::Cut<'static>>,
     /// Restore Defaults' width at 100%, as wide as [`TrayCustomize::fit`] found its label
     /// needs; `None` before.
     restore_w: Option<i32>,

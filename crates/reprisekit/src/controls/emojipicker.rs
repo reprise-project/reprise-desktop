@@ -671,10 +671,10 @@ pub fn draw(
         Some(e) => {
             let label = title(e.name);
             let fitted = text.ellipsize(&label, name.width, false, px);
-            text.draw(
+            text.pinned(fitted.lang).draw(
                 &mut c,
                 name,
-                &fitted,
+                &fitted.text,
                 false,
                 cs.button_text,
                 Align::Left,

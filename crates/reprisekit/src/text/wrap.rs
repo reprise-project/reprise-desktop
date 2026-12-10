@@ -1,20 +1,24 @@
-use super::TextRenderer;
+use super::{Cut, Lang, TextRenderer};
 
-pub fn wrap(text: &TextRenderer, body: &str, max_w: i32, size: u32) -> Vec<String> {
+pub fn wrap(text: &TextRenderer, body: &str, max_w: i32, size: u32) -> Vec<Cut<'static>> {
     wrap_bold(text, body, max_w, size, false)
 }
 
+/// `body` broken into lines `max_w` wide, each carrying `body`'s language ([`Cut`]).
 pub fn wrap_bold(
     text: &TextRenderer,
     body: &str,
     max_w: i32,
     size: u32,
     bold: bool,
-) -> Vec<String> {
+) -> Vec<Cut<'static>> {
+    let lang = text.lang_for(body);
+    let text = text.pinned(lang);
     let space = text.advance(' ', bold, size);
-    wrap_by(body, max_w, space, usize::MAX, |w| {
+    let lines = wrap_by(body, max_w, space, usize::MAX, |w| {
         text.measure(w, bold, size)
-    })
+    });
+    cuts(lines, lang)
 }
 
 /// `body` wrapped as [`wrap_bold`] does, at most `max` lines, the last kept ending in "...". The
@@ -26,7 +30,9 @@ pub fn wrap_capped(
     size: u32,
     bold: bool,
     max: usize,
-) -> Vec<String> {
+) -> Vec<Cut<'static>> {
+    let lang = text.lang_for(body);
+    let text = text.pinned(lang);
     let space = text.advance(' ', bold, size);
     let mut lines = wrap_by(body, max_w, space, max.saturating_add(1), |w| {
         text.measure(w, bold, size)
@@ -40,7 +46,16 @@ pub fn wrap_capped(
             *last = format!("{}...", last.trim_end());
         }
     }
-    lines
+    cuts(lines, lang)
+}
+
+fn cuts(lines: Vec<String>, lang: Option<Lang>) -> Vec<Cut<'static>> {
+    (lines.into_iter())
+        .map(|l| Cut {
+            text: l.into(),
+            lang,
+        })
+        .collect()
 }
 
 pub fn wrap_chars(body: &str, cols: usize) -> Vec<String> {

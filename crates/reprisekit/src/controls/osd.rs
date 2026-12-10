@@ -154,7 +154,9 @@ fn body(
     // A long title (a player's Identity, say) ends in an ellipsis rather
     // than being cut off mid-glyph at the padding.
     let title = text.ellipsize(&osd.title, title_r.width - percent_w, true, px);
-    let title_r = text.ink_box(title_r, &title, true, px, c.scale());
+    let title_r = text
+        .pinned(title.lang)
+        .ink_box(title_r, &title.text, true, px, c.scale());
     let title_r = text.ink_box(
         title_r,
         percent.as_deref().unwrap_or(""),
@@ -164,12 +166,12 @@ fn body(
     );
     if glass {
         let baseline = text.baseline(title_r, true, px).unwrap_or(title_r.bottom());
-        text.draw_run(
+        text.pinned(title.lang).draw_run(
             c,
             title_r.x,
             baseline,
             title_r,
-            &title,
+            &title.text,
             true,
             panel::INK,
             px,
@@ -179,7 +181,15 @@ fn body(
             text.draw_run(c, x, baseline, title_r, t, true, panel::INK, px);
         }
     } else {
-        text.draw(c, title_r, &title, true, cs.button_text, Align::Left, px);
+        text.pinned(title.lang).draw(
+            c,
+            title_r,
+            &title.text,
+            true,
+            cs.button_text,
+            Align::Left,
+            px,
+        );
         if let Some(t) = percent.as_deref() {
             text.draw(c, title_r, t, true, cs.button_text, Align::Right, px);
         }
@@ -355,7 +365,18 @@ fn lines_body(
     };
     let title_r = lay.title.scaled(s);
     let title = text.ellipsize(&lines.title, title_r.width, true, px);
-    put(c, text, title_r, &title, true, ink, Align::Left, px, glass);
+    let title_text = text.pinned(title.lang);
+    put(
+        c,
+        title_text,
+        title_r,
+        &title.text,
+        true,
+        ink,
+        Align::Left,
+        px,
+        glass,
+    );
     for (line, l) in lines.lines.iter().zip(&lay.lines) {
         line.icon.paint(c, l.icon.x * s, l.icon.y * s, s);
         let label_r = l.label.scaled(s);
@@ -363,9 +384,9 @@ fn lines_body(
         let label_ink = if line.level == Level::Fixed { dim } else { ink };
         put(
             c,
-            text,
+            text.pinned(label.lang),
             label_r,
-            &label,
+            &label.text,
             false,
             label_ink,
             Align::Left,
@@ -768,6 +789,7 @@ mod tests {
         let px = theme.fonts.size_px;
         assert!(
             text.ellipsize(&label, l.label.width, false, px)
+                .text
                 .ends_with("...")
         );
         let rows_with_ink = |r: Rect| {

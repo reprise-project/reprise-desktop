@@ -56,14 +56,23 @@ pub fn draw(
             c.title,
             s,
             c.icon.is_some(),
-            |t| text.measure(t, false, size),
+            |t| text.pinned(t.lang).measure(&t.text, false, size),
             |t, w| text.ellipsize(t, w, false, size),
         );
         if let Some(icon) = c.icon {
             canvas.blit_over(ix, row.y + (row.height - icon.height as i32) / 2, icon);
         }
         if let Some(base) = text.baseline(row, false, size) {
-            text.draw_run(canvas, tx, base, row, &title, false, cs.hilight_text, size);
+            (text.pinned(title.lang)).draw_run(
+                canvas,
+                tx,
+                base,
+                row,
+                &title.text,
+                false,
+                cs.hilight_text,
+                size,
+            );
         }
     }
 }

@@ -520,7 +520,8 @@ pub fn draw_message(
         px as i32 + 4,
     );
     let shown = text.ellipsize(message, r.width, false, px);
-    text.draw(c, line, &shown, false, ink, Align::Center, px);
+    text.pinned(shown.lang)
+        .draw(c, line, &shown.text, false, ink, Align::Center, px);
 }
 
 /// The picture as an image node named `name` under `parent`.

@@ -612,15 +612,15 @@ pub struct Cell<'a> {
 /// Where a title row's icon and text go: the icon's x, the text's pen x
 /// and the text as it fits. The icon, `ICON_GAP` and the text are
 /// centred as one in `row` (device pixels at scale `s`); `width` measures
-/// a string, `fit` shortens one to a width.
+/// the cut, `fit` shortens a string to a width.
 pub fn title_run<'t>(
     row: Rect,
     title: &'t str,
     s: i32,
     has_icon: bool,
-    width: impl Fn(&str) -> i32,
-    fit: impl Fn(&'t str, i32) -> std::borrow::Cow<'t, str>,
-) -> (i32, i32, std::borrow::Cow<'t, str>) {
+    width: impl Fn(&crate::text::Cut) -> i32,
+    fit: impl Fn(&'t str, i32) -> crate::text::Cut<'t>,
+) -> (i32, i32, crate::text::Cut<'t>) {
     let lead = if has_icon {
         (ICON_PX + ICON_GAP) * s
     } else {
@@ -990,18 +990,24 @@ mod tests {
             "abcd",
             1,
             true,
-            |s| 10 * s.len() as i32,
-            |s, _| s.into(),
+            |s| 10 * s.text.len() as i32,
+            |s, _| crate::text::Cut {
+                text: s.into(),
+                lang: None,
+            },
         );
         // 16 + 4 + 40 = 60 wide, centred in 200: from 170.
-        assert_eq!((ix, tx, t.as_ref()), (170, 190, "abcd"));
+        assert_eq!((ix, tx, t.text.as_ref()), (170, 190, "abcd"));
         let (ix, tx, _) = title_run(
             row,
             "abcd",
             1,
             false,
-            |s| 10 * s.len() as i32,
-            |s, _| s.into(),
+            |s| 10 * s.text.len() as i32,
+            |s, _| crate::text::Cut {
+                text: s.into(),
+                lang: None,
+            },
         );
         assert_eq!((ix, tx), (180, 180));
     }

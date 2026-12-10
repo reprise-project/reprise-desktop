@@ -15,7 +15,7 @@ use reprisekit::controls::commandbar::{Drop, Item};
 use reprisekit::controls::detailspane::{self, DetailsPane, Facts};
 use reprisekit::controls::navrow;
 use reprisekit::controls::shellview;
-use reprisekit::text::Align;
+use reprisekit::text::{Align, Cut};
 
 /// The desktop entry the crumbs name.
 pub const ME: &str = "reprise-printers.desktop";
@@ -515,7 +515,7 @@ impl Folder {
     }
 
     /// The list's lines saying CUPS is down, each with its rect and whether it is bold.
-    fn down_lines(&self, list: Rect, ctx: &Ctx) -> Vec<(Rect, String, bool)> {
+    fn down_lines(&self, list: Rect, ctx: &Ctx) -> Vec<(Rect, Cut<'static>, bool)> {
         if self.running {
             return Vec::new();
         }
@@ -530,7 +530,7 @@ impl Folder {
         let tail = wrap(tr!("folder-cups-install"), false)
             .into_iter()
             .map(|l| (l, false));
-        let lines: Vec<(String, bool)> = head.collect();
+        let lines: Vec<(Cut, bool)> = head.collect();
         let gap = lines.len() + 1;
         (lines.into_iter().enumerate())
             .chain(tail.enumerate().map(|(i, l)| (gap + i, l)))
@@ -550,9 +550,9 @@ impl Folder {
         let cs = &ctx.theme.colors;
         c.fill_rect(c.bounds(), cs.window);
         self.list.draw(c, sl.list, ctx);
-        for (r, text, bold) in self.down_lines(sl.list, ctx) {
-            ctx.text
-                .draw(c, r, &text, bold, cs.window_text, Align::Left, px);
+        for (r, line, bold) in self.down_lines(sl.list, ctx) {
+            let text = ctx.text.pinned(line.lang);
+            text.draw(c, r, &line.text, bold, cs.window_text, Align::Left, px);
         }
         let cm = ctx.theme.controls();
         let dl = detailspane::layout(&self.shell.details, &ctx.text, px, sl.details, &cm);
@@ -579,7 +579,7 @@ impl Folder {
             &tr!("folder-list"),
         );
         for (i, (r, text, _)) in self.down_lines(sl.list, ctx).into_iter().enumerate() {
-            let node = reprisekit::access::static_text(r, &text, true);
+            let node = reprisekit::access::static_text(r, &text.text, true);
             tree.push(ROOT, ("cups down", i), node);
         }
         let cm = ctx.theme.controls();

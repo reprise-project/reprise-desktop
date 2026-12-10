@@ -251,7 +251,8 @@ pub fn draw(
             cs.button_text
         };
         let shown = text.ellipsize(&eb.title, title.width, false, px);
-        text.draw(c, title, &shown, false, ink, Align::Left, px);
+        text.pinned(shown.lang)
+            .draw(c, title, &shown.text, false, ink, Align::Left, px);
         let ptr = if eb.hot_close {
             Interaction::Hot
         } else {

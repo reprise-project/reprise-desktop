@@ -435,7 +435,7 @@ fn with_cups_down_the_list_says_why_and_only_add_a_printer_shows_greyed() {
     let lines: Vec<String> = (f.down_lines(sl.list, &ctx).into_iter())
         .map(|(r, t, _)| {
             assert!(sl.list.contains(r.x, r.y), "{r:?} in the list");
-            t
+            String::from(t)
         })
         .collect();
     assert_eq!(lines.first().map(String::as_str), Some(title));

@@ -592,8 +592,12 @@ fn a_label_wider_than_the_row_takes_a_row_of_its_own_cut_to_it() {
     assert_eq!(later.y, cut.bottom() + BUTTON_GAP, "Later on a third row");
     assert_eq!(later.right(), lay.bubble_w - NOTIFY_PAD);
     assert_eq!(lay.labels[0], None, "the icon button shows its icon");
-    assert!(lay.labels[1].as_ref().is_some_and(|l| l.ends_with("...")));
-    assert_eq!(lay.labels[2].as_deref(), Some("Later"));
+    assert!(
+        lay.labels[1]
+            .as_ref()
+            .is_some_and(|l| l.text.ends_with("..."))
+    );
+    assert_eq!(lay.labels[2].as_ref().map(|l| &*l.text), Some("Later"));
 }
 
 #[test]
@@ -665,7 +669,14 @@ fn long_labels_show_whole_on_wrapped_rows_in_every_balloon_look_size_and_scale()
                     let shown = n.min(NOTIFY_BUTTONS);
                     let whole: Vec<Option<String>> =
                         acts[..shown].iter().map(|a| Some(a.to_string())).collect();
-                    assert_eq!(lay.labels, whole, "{at}");
+                    assert_eq!(
+                        lay.labels
+                            .iter()
+                            .map(|l| l.clone().map(String::from))
+                            .collect::<Vec<_>>(),
+                        whole,
+                        "{at}"
+                    );
                     assert_eq!(lay.more.is_some(), n > NOTIFY_BUTTONS, "{at}");
                     let (all, rows) = button_rows(&lay);
                     for (k, b) in all.iter().enumerate() {
@@ -1441,12 +1452,16 @@ fn a_title_too_long_for_its_line_wraps_whole_and_moves_the_body_down() {
                 let long = notify_layout(&theme, &t, LONG_TITLE, SAVED_BODY, &[], &[], None, false);
                 let n = long.title.len() as i32;
                 assert!(n >= 2, "{at}: {:?} wraps", long.title);
-                assert_eq!(long.title.join(" "), LONG_TITLE, "{at}: whole");
+                assert_eq!(
+                    crate::text::cut::texts(&long.title).join(" "),
+                    LONG_TITLE,
+                    "{at}: whole"
+                );
                 let tb = long.title_box;
                 for line in &long.title {
                     let bold = balloon_look(&theme).is_none();
                     assert!(
-                        t.measure(line, bold, long.title_px) <= tb.width,
+                        t.pinned(line.lang).measure(&line.text, bold, long.title_px) <= tb.width,
                         "{at}: {line:?} fits {}",
                         tb.width
                     );
@@ -1472,7 +1487,7 @@ fn a_title_past_its_line_cap_ends_its_last_line_in_dots() {
     let title = LONG_TITLE.repeat(4);
     let lay = notify_layout(&theme, &t, &title, "Body", &[], &[], None, false);
     assert_eq!(lay.title.len(), NOTIFY_TITLE_LINES);
-    assert!(lay.title[NOTIFY_TITLE_LINES - 1].ends_with("..."));
+    assert!(lay.title[NOTIFY_TITLE_LINES - 1].text.ends_with("..."));
     let empty = notify_layout(&theme, &t, "", "Body", &[], &[], None, false);
     let done = notify_layout(&theme, &t, "Done", "Body", &[], &[], None, false);
     assert_eq!(empty.body_y, done.body_y, "an empty title keeps its line");

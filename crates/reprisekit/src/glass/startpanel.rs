@@ -689,7 +689,8 @@ impl Draw<'_> {
         size: u32,
     ) {
         let shown = face.ellipsize(line, clip.right() - x, true, size);
-        face.draw_run(self.canvas, x, y, clip, &shown, true, color, size);
+        face.pinned(shown.lang)
+            .draw_run(self.canvas, x, y, clip, &shown.text, true, color, size);
     }
 }
 

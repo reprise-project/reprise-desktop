@@ -68,18 +68,19 @@ pub fn draw_caption_tab(
                 room.width,
                 room.height,
             );
-            text.draw_run(
+            text.pinned(title.lang).draw_run(
                 c,
                 clip.x,
                 baseline + sh.dy * s,
                 clip.intersect(&room),
-                &title,
+                &title.text,
                 bold,
                 sh.color,
                 size,
             );
         }
-        text.draw_run(c, room.x, baseline, room, &title, bold, ink, size);
+        text.pinned(title.lang)
+            .draw_run(c, room.x, baseline, room, &title.text, bold, ink, size);
     }
     if let Some((b, ptr)) = tab.close {
         let back = match ptr {

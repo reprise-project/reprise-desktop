@@ -786,9 +786,10 @@ fn no_figure_cut_in(ctx: Ctx) {
                     }
                     assert!(w(&l.share) <= at.share.width, "{size:?}: {}", l.share);
                     let bare = |s: &str| s.split_whitespace().collect::<String>();
-                    let shown: String = at.lines.iter().map(|(_, m)| bare(m)).collect();
+                    let shown: String = at.lines.iter().map(|(_, m)| bare(&m.text)).collect();
                     assert_eq!(shown, bare(&l.lines), "{size:?}: every mount point");
                     for (r, m) in &at.lines {
+                        let m = &m.text;
                         assert!(w(m) <= r.width, "{size:?}: {m} whole");
                         assert!(r.right() <= at.share.x, "{size:?}: {m} clear of the share");
                     }

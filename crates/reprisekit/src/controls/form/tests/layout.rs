@@ -32,6 +32,37 @@ fn a_label_wider_than_its_column_moves_the_field_after_it() {
 }
 
 #[test]
+fn a_cjk_line_without_kana_draws_and_measures_in_its_label_s_language() {
+    use crate::fontfallback::Lang::Ja;
+    let text = TextRenderer::cjk_stub(9, 12);
+    let theme = Theme::default();
+    let form = Form::new(vec![Item::lines_at("n", 10, 10, 100, &["漢字", "字の"])]);
+    let drawn = |r: &TextRenderer| {
+        let mut c = Canvas::new(120, 50);
+        draw(&mut c, r, &theme.paint(), &form, false, 11);
+        c
+    };
+    let (got, want) = (drawn(&text), drawn(text.pinned(Some(Ja))));
+    let ink = theme.colors.button_text.argb();
+    let first: Vec<i32> = (0..120)
+        .filter(|&x| (10..10 + LINE_H).any(|y| got.get(x, y) == ink))
+        .collect();
+    assert!(
+        matches!(first[..], [a, b] if b - a == 12),
+        "漢 drawn 12 px wide: {first:?}"
+    );
+    assert!(got.pixels == want.pixels, "drawn as in Japanese");
+
+    let boxed = Form::new(vec![
+        Item::group("g", Rect::new(0, 0, 60, 40), ""),
+        Item::check("c", 6, 12, "漢字漢字漢字\n字の"),
+    ]);
+    let over = boxed.overflows(&text, 11);
+    assert!(!over.is_empty(), "the premise");
+    assert_eq!(over, boxed.overflows(text.pinned(Some(Ja)), 11));
+}
+
+#[test]
 fn a_greyed_note_is_drawn_grey_and_rewraps() {
     crate::pins::fonts();
     let text = tr();

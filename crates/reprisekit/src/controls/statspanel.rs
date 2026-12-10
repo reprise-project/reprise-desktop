@@ -98,9 +98,13 @@ fn body(
         match ink {
             Some(ink) => {
                 let base = text.baseline(r, bold, px).unwrap_or(r.bottom());
-                text.draw_run(c, r.x, base, r, &t, bold, ink, px);
+                text.pinned(t.lang)
+                    .draw_run(c, r.x, base, r, &t.text, bold, ink, px);
             }
-            None => text.draw(c, r, &t, bold, paint.cs.button_text, Align::Left, px),
+            None => {
+                text.pinned(t.lang)
+                    .draw(c, r, &t.text, bold, paint.cs.button_text, Align::Left, px)
+            }
         }
     };
     put(lay.title, &p.title, true);

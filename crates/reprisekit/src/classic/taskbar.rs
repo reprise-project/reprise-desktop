@@ -255,10 +255,10 @@ pub fn draw_taskbar(
         let Some(Some((label, title))) = label else {
             continue;
         };
-        text.draw(
+        text.pinned(title.lang).draw(
             canvas,
             label,
-            &title,
+            &title.text,
             pressed,
             if asks {
                 cs.hilight_text

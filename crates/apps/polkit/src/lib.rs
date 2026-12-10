@@ -205,7 +205,12 @@ impl PolkitApp {
         let forms = ctx.forms();
         let (px, width) = (forms.fonts.size_px, forms.text.len(dialog::MSG_W));
         let text = &ctx.text;
-        let wrap = |m: &str| reprisekit::text::wrap(text, m, width, px);
+        let wrap = |m: &str| {
+            reprisekit::text::wrap(text, m, width, px)
+                .into_iter()
+                .map(String::from)
+                .collect::<Vec<_>>()
+        };
         self.open_next(&wrap, key, user);
         self.units = forms.text;
     }

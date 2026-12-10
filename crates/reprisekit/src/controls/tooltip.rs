@@ -12,7 +12,7 @@ use crate::pointer::Interaction;
 use crate::raster::{Canvas, Insets, Rect, rounded_border, rounded_fill};
 use crate::style::{BalloonLook, BalloonShadow};
 use crate::taskbar::Edge;
-use crate::text::{Align, TextRenderer, wrap, wrap_capped};
+use crate::text::{Align, Cut, TextRenderer, wrap, wrap_capped};
 use crate::textedit::{Caret, EditKey, Preedit, TextEdit, field_index_at};
 use crate::theme::Theme;
 
@@ -43,7 +43,7 @@ fn text_frame(theme: &Theme, pad: i32, line_h: i32) -> (Insets, i32) {
 pub(crate) fn box_size(
     text: &TextRenderer,
     theme: &Theme,
-    lines: &[String],
+    lines: &[Cut],
     pad: i32,
     line_h: i32,
 ) -> (i32, i32) {
@@ -52,7 +52,7 @@ pub(crate) fn box_size(
     let (m, line_h) = text_frame(theme, pad, line_h);
     let widest = lines
         .iter()
-        .map(|l| text.measure(l, false, size))
+        .map(|l| text.pinned(l.lang).measure(&l.text, false, size))
         .max()
         .unwrap_or(0);
     let n = lines.len().max(1) as i32;
@@ -70,7 +70,7 @@ pub(crate) fn box_size(
 pub(crate) fn draw_box(
     theme: &Theme,
     text: &TextRenderer,
-    lines: &[String],
+    lines: &[Cut],
     (pad, line_h): (i32, i32),
     canvas_scale: i32,
 ) -> Canvas {
@@ -93,7 +93,8 @@ pub(crate) fn draw_box(
         // Only the frame cuts a line's rows: descenders and `|` hang below a font-size text box.
         let clip = Rect::new(r.x, inside.y, r.width, inside.height);
         if let Some(baseline) = text.baseline(r, false, size) {
-            text.draw_run(&mut c, r.x, baseline, clip, line, false, ink, size);
+            let text = text.pinned(line.lang);
+            text.draw_run(&mut c, r.x, baseline, clip, &line.text, false, ink, size);
         }
         y += line_pitch(theme);
     }
@@ -157,11 +158,13 @@ pub fn task_tip(
 /// The lines a plain tip draws for `label`: split on `
 /// `, cut to [`TIP_LINES`]
 /// lines of [`TIP_CHARS`] chars.
-fn tip_lines(label: &str) -> Vec<String> {
-    label
-        .split('\n')
-        .take(TIP_LINES)
-        .map(|l| l.chars().take(TIP_CHARS).collect())
+fn tip_lines<'t>(text: &TextRenderer, label: &'t str) -> Vec<Cut<'t>> {
+    let lang = text.lang_for(label);
+    (label.split('\n').take(TIP_LINES))
+        .map(|l| Cut {
+            text: l.chars().take(TIP_CHARS).collect::<String>().into(),
+            lang,
+        })
         .collect()
 }
 
@@ -171,7 +174,7 @@ pub fn tip_size(text: &TextRenderer, theme: &Theme, label: &str) -> (i32, i32) {
     box_size(
         text,
         theme,
-        &tip_lines(label),
+        &tip_lines(text, label),
         PAD,
         theme.fonts.size_px as i32,
     )
@@ -185,7 +188,7 @@ pub fn draw_tip_at(theme: &Theme, text: &TextRenderer, label: &str, canvas_scale
     draw_box(
         theme,
         text,
-        &tip_lines(label),
+        &tip_lines(text, label),
         (PAD, theme.fonts.size_px as i32),
         canvas_scale,
     )
@@ -244,12 +247,12 @@ fn keep_in(screen: Rect, at: (i32, i32), (w, h): (i32, i32)) -> (i32, i32) {
 }
 
 /// `body` wrapped at `width` design px.
-fn wrap_at(text: &TextRenderer, theme: &Theme, body: &str, width: i32) -> Vec<String> {
+fn wrap_at(text: &TextRenderer, theme: &Theme, body: &str, width: i32) -> Vec<Cut<'static>> {
     let s = theme.scale.max(1);
     wrap(text, body, width * s, theme.fonts.size_px)
 }
 
-fn info_lines(text: &TextRenderer, theme: &Theme, body: &str) -> Vec<String> {
+fn info_lines(text: &TextRenderer, theme: &Theme, body: &str) -> Vec<Cut<'static>> {
     wrap_at(text, theme, body, INFO_TEXT_W)
 }
 
@@ -279,7 +282,7 @@ pub fn place_below(anchor: (i32, i32), size: (i32, i32), screen: Rect) -> (i32, 
     keep_in(screen, anchor, size)
 }
 
-fn balloon_lines(text: &TextRenderer, theme: &Theme, body: &str) -> Vec<String> {
+fn balloon_lines(text: &TextRenderer, theme: &Theme, body: &str) -> Vec<Cut<'static>> {
     wrap_at(text, theme, body, BALLOON_TEXT_W)
 }
 
@@ -295,7 +298,7 @@ pub fn balloon_size(text: &TextRenderer, theme: &Theme, title: &str, body: &str)
     let widest = |title_px: u32, bold: bool| {
         lines
             .iter()
-            .map(|l| text.measure(l, false, size))
+            .map(|l| text.pinned(l.lang).measure(&l.text, false, size))
             .chain([text.measure(title, bold, title_px)])
             .max()
             .unwrap_or(0)
@@ -378,8 +381,11 @@ pub fn draw_balloon_tip_at(
         let mut y = top + b.body_y * s;
         for line in balloon_lines(text, theme, body) {
             let r = Rect::new(tx, y, tw, b.line_h * s);
-            let r = text.ink_box(r, &line, false, size, c.scale());
-            text.draw(&mut c, r, &line, false, b.text, Align::Left, size);
+            let r = text
+                .pinned(line.lang)
+                .ink_box(r, &line.text, false, size, c.scale());
+            text.pinned(line.lang)
+                .draw(&mut c, r, &line.text, false, b.text, Align::Left, size);
             y += b.line_h * s;
         }
         return c;
@@ -412,8 +418,11 @@ pub fn draw_balloon_tip_at(
     let mut y = top + (BALLOON_BODY_Y + theme.line_growth()) * s;
     for line in balloon_lines(text, theme, body) {
         let r = Rect::new(tx, y, tw, line_h);
-        let r = text.ink_box(r, &line, false, size, c.scale());
-        text.draw(&mut c, r, &line, false, ink, Align::Left, size);
+        let r = text
+            .pinned(line.lang)
+            .ink_box(r, &line.text, false, size, c.scale());
+        text.pinned(line.lang)
+            .draw(&mut c, r, &line.text, false, ink, Align::Left, size);
         y += line_h;
     }
     c
@@ -520,7 +529,7 @@ pub struct NotifyLayout {
     pub close: Rect,
     pub buttons: Vec<Rect>,
     /// Each button's label; None shows its action's icon.
-    labels: Vec<Option<String>>,
+    labels: Vec<Option<Cut<'static>>>,
     pub more: Option<Rect>,
     /// The reply row's field and send button, when it is expanded
     /// ([`NotifyReply`]); then there are no other buttons.
@@ -532,8 +541,8 @@ pub struct NotifyLayout {
     pub icon_px: i32,
     placeholder: String,
     send_label: String,
-    lines: Vec<String>,
-    title: Vec<String>,
+    lines: Vec<Cut<'static>>,
+    title: Vec<Cut<'static>>,
     /// The icon's top-left, the title's first line box and size, the body's
     /// first line box's top, all from the bubble's top-left.
     icon_at: (i32, i32),
@@ -577,10 +586,10 @@ pub(crate) fn title_lines(
     width: i32,
     bold: bool,
     px: u32,
-) -> Vec<String> {
+) -> Vec<Cut<'static>> {
     let mut lines = wrap_capped(text, title, width, px, bold, NOTIFY_TITLE_LINES);
     if lines.is_empty() {
-        lines.push(String::new());
+        lines.push(Cut::default());
     }
     lines
 }
@@ -787,7 +796,9 @@ fn notify_width(
     };
     let mut lines = wrap(text, body, most - text_x - right, size);
     lines.truncate(NOTIFY_BODY_LINES);
-    let widest = lines.iter().map(|l| text.measure(l, false, size)).max();
+    let widest = (lines.iter())
+        .map(|l| text.pinned(l.lang).measure(&l.text, false, size))
+        .max();
     let row = widths.iter().sum::<i32>() + (widths.len() as i32 - 1).max(0) * BUTTON_GAP * s;
     [
         text_x + text.measure(title, bold, title_px) + title_right,
@@ -1069,11 +1080,13 @@ pub fn draw_notify_balloon(
     let tb = lay.title_box;
     for (i, line) in lay.title.iter().enumerate() {
         let r = Rect::new(tb.x, top + tb.y + i as i32 * tb.height, tb.width, tb.height);
-        let r = text.ink_box(r, line, look.is_none(), lay.title_px, c.scale());
-        text.draw(
+        let r =
+            text.pinned(line.lang)
+                .ink_box(r, &line.text, look.is_none(), lay.title_px, c.scale());
+        text.pinned(line.lang).draw(
             &mut c,
             r,
-            line,
+            &line.text,
             look.is_none(),
             title_ink,
             Align::Left,
@@ -1083,8 +1096,11 @@ pub fn draw_notify_balloon(
     let mut y = top + lay.body_y;
     for line in &lay.lines {
         let r = Rect::new(lay.text_x, y, lay.text_w, lay.line_h);
-        let r = text.ink_box(r, line, false, size, c.scale());
-        text.draw(&mut c, r, line, false, ink, Align::Left, size);
+        let r = text
+            .pinned(line.lang)
+            .ink_box(r, &line.text, false, size, c.scale());
+        text.pinned(line.lang)
+            .draw(&mut c, r, &line.text, false, ink, Align::Left, size);
         y += lay.line_h;
     }
     let none = TextEdit::default();
@@ -1106,7 +1122,15 @@ pub fn draw_notify_balloon(
                 inner.height,
             );
             let shown = text.ellipsize(&lay.placeholder, hint.width, false, size);
-            text.draw(&mut c, hint, &shown, false, cs.gray_text, Align::Left, size);
+            text.pinned(shown.lang).draw(
+                &mut c,
+                hint,
+                &shown.text,
+                false,
+                cs.gray_text,
+                Align::Left,
+                size,
+            );
         }
         let first = edit_first_visible(text, edit, inner.width, size, 0);
         draw_edit_text(&mut c, text, edit, inner, size, p, caret, first);
@@ -1123,10 +1147,11 @@ pub fn draw_notify_balloon(
         }
     };
     // A peer's label is plain text: `&` is not an access key marker.
-    let button = |c: &mut Canvas, r: Rect, label: &str, hit: NotifyHit, enabled: bool| {
-        let label = crate::text::escape_mnemonic(label);
+    let button = |c: &mut Canvas, r: Rect, label: &Cut, hit: NotifyHit, enabled: bool| {
+        let shown = crate::text::escape_mnemonic(&label.text);
         let ptr = ptr(hit, enabled);
-        draw_button(c, text, p, r, &label, false, ptr, enabled, false, size);
+        let text = text.pinned(label.lang);
+        draw_button(c, text, p, r, &shown, false, ptr, enabled, false, size);
     };
     for (i, (r, label)) in lay.buttons.iter().zip(&lay.labels).enumerate() {
         let hit = NotifyHit::Button(i);
@@ -1135,11 +1160,15 @@ pub fn draw_notify_balloon(
             (None, Some(icon)) => {
                 draw_icon_button(&mut c, text, p, *r, icon, true, ptr(hit, true), false, size)
             }
-            (None, None) => button(&mut c, *r, "", hit, true),
+            (None, None) => button(&mut c, *r, &Cut::default(), hit, true),
         }
     }
     if let Some(r) = lay.more {
-        button(&mut c, r, NOTIFY_MORE, NotifyHit::More, true);
+        let more = Cut {
+            text: NOTIFY_MORE.into(),
+            lang: None,
+        };
+        button(&mut c, r, &more, NotifyHit::More, true);
     }
     if let Some(r) = lay.send {
         let room = r.width - 2 * NOTIFY_LABEL_PAD * s;

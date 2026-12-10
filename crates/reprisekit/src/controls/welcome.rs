@@ -265,7 +265,8 @@ impl Welcome {
                 lines.push(String::new());
             }
             // A px short of the body, so a last glyph's ink past its advance stays inside.
-            lines.extend(wrap(text, p, forms.text.len(body.width) - 1, px));
+            let wrapped = wrap(text, p, forms.text.len(body.width) - 1, px);
+            lines.extend(wrapped.into_iter().map(String::from));
         }
         let refs: Vec<&str> = lines.iter().map(String::as_str).collect();
         let mut items = vec![Item::lines_at(KEYS, body.x, body.y, body.width, &refs)];

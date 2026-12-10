@@ -616,7 +616,8 @@ pub fn draw(
         );
         let shown = text.ellipsize(label, room.width * s, false, px);
         let r = room.scaled(s);
-        text.draw(c, r, &shown, false, ink, Align::Left, px);
+        text.pinned(shown.lang)
+            .draw(c, r, &shown.text, false, ink, Align::Left, px);
         if seg.chevron.width == 0 {
             continue;
         }

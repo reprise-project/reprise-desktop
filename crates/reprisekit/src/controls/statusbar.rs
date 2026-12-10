@@ -174,7 +174,8 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, sb: &StatusBar, r: R
         let t = Rect::new(pr.x + pad * s, pr.y, pr.width - pad * s, pr.height);
         let room = t.width - panel.pad * s;
         let shown = text.ellipsize(&panel.text, room, false, px);
-        text.draw(c, t, &shown, false, cs.button_text, Align::Left, px);
+        text.pinned(shown.lang)
+            .draw(c, t, &shown.text, false, cs.button_text, Align::Left, px);
     }
     if let (Some(sl), Some(lay)) = (&sb.slider, &slider) {
         draw_trackbar(c, p, lay, sl.track.enabled, false, sl.thumb);

@@ -738,6 +738,7 @@ mod tests {
             let end_lists = [("end list", &list[..]), ("unparsed end", &unparsed[..])];
             for (what, message) in std::iter::once(("message", message)).chain(end_lists) {
                 let lines = reprisekit::text::wrap(text, message, width, forms.fonts.size_px);
+                let lines: Vec<String> = lines.into_iter().map(String::from).collect();
                 forms_drawn.extend(
                     statuses
                         .iter()

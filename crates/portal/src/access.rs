@@ -149,7 +149,10 @@ pub fn build_form(
     let lines = |id, s: &str, max, items: &mut Vec<Item>, bottom: &mut Option<i32>| {
         let lines = capped(
             text,
-            reprisekit::text::wrap(text, s, wrap_w, px),
+            reprisekit::text::wrap(text, s, wrap_w, px)
+                .into_iter()
+                .map(String::from)
+                .collect(),
             max,
             wrap_w,
             px,
@@ -283,7 +286,7 @@ fn capped(
     lines.truncate(max);
     if let Some(last) = lines.last_mut() {
         let dotted = format!("{}...", last.trim_end());
-        *last = text.ellipsize(&dotted, col, false, px).into_owned();
+        *last = text.ellipsize(&dotted, col, false, px).into();
     }
     lines
 }
