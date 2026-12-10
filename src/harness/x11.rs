@@ -36,6 +36,17 @@ impl Drop for X11Client {
     }
 }
 
+/// The folder X11 path sockets live in. A session's tmpfiles make it; a test container may have
+/// none.
+pub fn make_socket_dir() {
+    let sockets = std::path::Path::new("/tmp/.X11-unix");
+    if std::fs::create_dir(sockets).is_ok() {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(sockets, std::fs::Permissions::from_mode(0o1777))
+            .expect("the X11 socket folder's mode");
+    }
+}
+
 impl Harness {
     /// An X client on a display of the harness's own, Xwayland started for it; None where no
     /// Xwayland is installed.
@@ -45,17 +56,11 @@ impl Harness {
             skipped("an X11 test", "no Xwayland", REQUIRE_XWAYLAND);
             return None;
         }
-        // A session's tmpfiles make it; a test container may have none.
-        let sockets = std::path::Path::new("/tmp/.X11-unix");
-        if std::fs::create_dir(sockets).is_ok() {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(sockets, std::fs::Permissions::from_mode(0o1777))
-                .expect("the X11 socket folder's mode");
-        }
+        make_socket_dir();
         let end = std::time::Instant::now() + super::CEILING;
         let conn = loop {
-            // Test processes share /tmp's display locks, so a display can be given up before its
-            // server runs, dropping the waiting connection; a fresh one is held then.
+            // A display given up before its server ran refuses the waiting connection; a fresh one
+            // is held then.
             if self.state.xwayland.display().is_none() {
                 crate::xwayland::start(&mut self.state);
             }
