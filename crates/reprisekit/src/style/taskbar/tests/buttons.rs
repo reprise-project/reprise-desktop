@@ -50,6 +50,45 @@ fn a_tasks_progress_draws_inside_its_button() {
     }
 }
 
+#[test]
+fn blue_and_glass_progress_painters_draw_nan_as_an_empty_bar() {
+    use crate::taskbar::{TaskProgress, TaskRow};
+    for iface in [Interface::Blue, Interface::Glass] {
+        let theme = theme_for(iface);
+        let s = theme.look.style().unwrap();
+        let counts = TaskbarCounts {
+            tasks: 1,
+            ..TaskbarCounts::default()
+        };
+        let mut layout = TaskbarLayout::compute(&theme.metrics, &s.taskbar, 400, true, counts, 40);
+        layout.lay_tasks(&theme.metrics, &s.taskbar, &[1], TaskRow::Shared);
+        let h = layout.height as u32;
+        let text = TextRenderer::load(&FontConfig::default());
+        let start = TextRenderer::load(&s.start_text.font());
+        let draw = |fraction: f64| {
+            let mut st = state_with_tasks(&["One"]);
+            st.task_progress = vec![Some(TaskProgress {
+                fraction,
+                paused: false,
+            })];
+            let mut c = Canvas::new(400, h);
+            draw_taskbar(&mut c, s, &theme, &text, &start, &layout, &st);
+            c
+        };
+        let same = |a: &Canvas, b: &Canvas| {
+            (0..h as i32)
+                .flat_map(|y| (0..400).map(move |x| (x, y)))
+                .all(|(x, y)| a.get(x, y) == b.get(x, y))
+        };
+        let empty = draw(0.0);
+        assert!(!same(&draw(0.5), &empty), "{iface:?} draws the progress");
+        assert!(
+            same(&draw(f64::NAN), &empty),
+            "{iface:?} draws a NaN progress as an empty bar"
+        );
+    }
+}
+
 /// An unread count lands in its button's top-right corner, its numerals white, in Blue and Glass.
 #[test]
 fn a_tasks_badge_draws_in_its_buttons_corner() {

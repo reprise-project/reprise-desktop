@@ -253,7 +253,9 @@ fn update_of(msg: &zbus::Message) -> Option<(String, String, Props)> {
 fn props_of(props: &Dict) -> Props {
     let get = |k| props.get(k);
     Props {
-        progress: get("progress").and_then(Value::float),
+        progress: get("progress")
+            .and_then(Value::float)
+            .filter(|p| p.is_finite()),
         visible: get("progress-visible").and_then(Value::bool),
         paused: get("progress-paused").and_then(Value::bool),
         // The convention's int64, or any other integer a sender picks; a negative one is 0.
@@ -506,6 +508,15 @@ mod tests {
         assert_eq!(count(Value::Str("5".into())), None);
         let wrong = decoded(vec![("count-visible", Value::I32(1))]);
         assert_eq!(wrong.count_visible, None, "a mistyped key is left out");
+    }
+
+    #[test]
+    fn a_non_finite_progress_is_left_out() {
+        use zbus::Variant as Value;
+        for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            let p = decoded(vec![("progress", Value::F64(bad))]);
+            assert_eq!(p.progress, None, "{bad} is left out");
+        }
     }
 
     #[test]
