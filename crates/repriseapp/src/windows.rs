@@ -275,6 +275,7 @@ impl Host {
             suspended: false,
             configured: false,
             dirty: true,
+            outputs: Vec::new(),
             frame_pending: false,
             motion: Default::default(),
             mapped: false,

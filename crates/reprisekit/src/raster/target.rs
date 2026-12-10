@@ -1,7 +1,7 @@
 //! What a canvas's device pixels land on: the scale it draws at and, for smoothed text on an
 //! opaque ground, the order of the screen's subpixels across the canvas. Text draws per subpixel
 //! only on a real output at fractional scale 1 whose subpixels run horizontally after
-//! the output's turn; [`Target::client`] holds that rule.
+//! the output's turn; [`Target::screen`] and [`Target::client`] hold that rule.
 
 /// The order of a pixel's red, green and blue stripes, left to right across the canvas.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -70,21 +70,20 @@ impl Target {
         fractional: f64,
         is_virtual: bool,
     ) -> Target {
-        let on = setting != Subpixel::Off;
-        Target::client(
-            on,
-            published(setting, physical, is_virtual),
-            turn,
-            fractional,
-        )
+        let order = published(setting, physical, is_virtual);
+        Target::drawn(setting, order, turn, fractional)
     }
 
-    /// A program's surface on an output that publishes `order`, with the setting `on` when it is
-    /// not [`Subpixel::Off`].
-    pub fn client(on: bool, order: Order, turn: Turn, fractional: f64) -> Target {
+    /// A program's surface on an output whose wl_output carries `order`. The setting applies
+    /// here as well, since wl_output keeps the order it had when the monitor connected.
+    pub fn client(setting: Subpixel, order: Order, turn: Turn, fractional: f64) -> Target {
+        Target::drawn(setting, published(setting, order, false), turn, fractional)
+    }
+
+    fn drawn(setting: Subpixel, order: Order, turn: Turn, fractional: f64) -> Target {
         let scale = draw_scale(fractional);
         // `draw_scale`'s tolerance: a hair over 1 draws at scale 1.
-        let lcd = if on && (fractional - 1.0).abs() < 1e-3 {
+        let lcd = if setting != Subpixel::Off && (fractional - 1.0).abs() < 1e-3 {
             across(order, turn)
         } else {
             None
@@ -107,13 +106,14 @@ impl Target {
 }
 
 /// The order an output publishes on wl_output: the `rgb` or `bgr` setting's on a real output,
-/// else the connector's; a virtual output has none.
+/// else the connector's. A virtual output, or a connector without subpixels, has none.
 pub fn published(setting: Subpixel, drm: Order, is_virtual: bool) -> Order {
-    match (setting, is_virtual) {
-        (_, true) => Order::Unknown,
-        (Subpixel::Rgb, false) => Order::Rgb,
-        (Subpixel::Bgr, false) => Order::Bgr,
-        (Subpixel::Off | Subpixel::Auto, false) => drm,
+    match (setting, drm) {
+        _ if is_virtual => Order::None,
+        (_, Order::None) => Order::None,
+        (Subpixel::Rgb, _) => Order::Rgb,
+        (Subpixel::Bgr, _) => Order::Bgr,
+        (Subpixel::Off | Subpixel::Auto, _) => drm,
     }
 }
 
@@ -279,22 +279,26 @@ mod tests {
     }
 
     #[test]
-    fn a_client_draws_grey_on_an_unknown_order_or_with_the_setting_off() {
-        let c = |on, order| Target::client(on, order, Turn::Normal, 1.0).lcd();
-        assert_eq!(c(true, Order::Rgb), Some(Lcd::Rgb));
-        assert_eq!(c(true, Order::Unknown), None);
-        assert_eq!(c(false, Order::Rgb), None);
+    fn a_client_applies_the_setting_to_its_outputs_order() {
+        let c = |s, order| Target::client(s, order, Turn::Normal, 1.0).lcd();
+        assert_eq!(c(Subpixel::Auto, Order::Rgb), Some(Lcd::Rgb));
+        assert_eq!(c(Subpixel::Auto, Order::Unknown), None);
+        assert_eq!(c(Subpixel::Off, Order::Rgb), None);
+        assert_eq!(c(Subpixel::Rgb, Order::Unknown), Some(Lcd::Rgb));
+        assert_eq!(c(Subpixel::Bgr, Order::Rgb), Some(Lcd::Bgr));
+        assert_eq!(c(Subpixel::Rgb, Order::None), None, "a virtual output");
     }
 
     #[test]
-    fn the_published_order_is_the_override_on_a_real_output_and_unknown_on_a_virtual_one() {
+    fn the_published_order_is_the_override_on_a_real_output_and_none_on_a_virtual_one() {
         for drm in ORDERS {
             assert_eq!(published(Subpixel::Off, drm, false), drm);
             assert_eq!(published(Subpixel::Auto, drm, false), drm);
-            assert_eq!(published(Subpixel::Rgb, drm, false), Order::Rgb);
-            assert_eq!(published(Subpixel::Bgr, drm, false), Order::Bgr);
+            let forced = |o| if drm == Order::None { Order::None } else { o };
+            assert_eq!(published(Subpixel::Rgb, drm, false), forced(Order::Rgb));
+            assert_eq!(published(Subpixel::Bgr, drm, false), forced(Order::Bgr));
             for s in [Subpixel::Off, Subpixel::Auto, Subpixel::Rgb, Subpixel::Bgr] {
-                assert_eq!(published(s, drm, true), Order::Unknown);
+                assert_eq!(published(s, drm, true), Order::None);
             }
         }
     }

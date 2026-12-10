@@ -112,7 +112,7 @@ pub fn create(state: &mut State, name: &str, spec: Spec, kind: Kind) -> Output {
         name.into(),
         PhysicalProperties {
             size: (0, 0).into(),
-            subpixel: Subpixel::Unknown,
+            subpixel: Subpixel::None,
             make: "Reprise".into(),
             model: "Virtual".into(),
             serial_number: String::new(),
