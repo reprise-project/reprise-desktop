@@ -10,6 +10,8 @@ use reprisekit::classic::assets::MONITOR_SIZE;
 use reprisekit::classic::widgets::LINE_H;
 use reprisekit::controls::form::{Control, Form, Item, Screen};
 use reprisekit::raster::{Canvas, Rect};
+use reprisekit::text::TextRenderer;
+use reprisekit::theme::Theme;
 use reprisekit::tr;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
@@ -22,6 +24,8 @@ const BUTTON_Y: i32 = 97;
 const REMEMBER_Y: i32 = 64;
 const ITEM_H: i32 = 16;
 const MAX_ITEMS: usize = 6;
+/// The most characters of an app's name a prompt shows, "..." included.
+const WHO_CHARS: usize = 40;
 /// The first listed line: 8 px under the prompt's row, leaving 8 px over
 /// the moved note.
 const ITEMS_Y: i32 = 12 + LINE_H + 8;
@@ -392,7 +396,8 @@ pub fn run_dialog() {
     };
     let answer = Arc::new(Mutex::new(Answer::Dismissed));
     let icon = dialog::icons().get(kind.icon(), dialog::ICON_PX);
-    let form = build_form(kind, &input);
+    let forms = dialog::start_forms();
+    let form = build_form(kind, &input, &TextRenderer::load(&forms.fonts), &forms);
     let size = client_size(&input);
     let mut p = prompt(kind, form, size, icon, input.parent, answer.clone());
     p.job = input.preview.map(|path| {
@@ -410,13 +415,39 @@ pub fn run_dialog() {
     }
 }
 
-/// How a prompt names the asking app: its display name, or "A program"
+/// How a prompt names the asking app: its display name cut to `WHO_CHARS`, or "A program"
 /// for an unsandboxed client, which sends none.
 pub fn who(app: &str) -> String {
+    use reprisekit::text::first_graphemes;
     if app.is_empty() {
         tr!("permit-unknown-app")
+    } else if first_graphemes(app, WHO_CHARS).len() < app.len() {
+        format!("{}...", first_graphemes(app, WHO_CHARS - 3).trim_end())
     } else {
         app.to_string()
+    }
+}
+
+/// The prompt line naming `who` in a client `w` wide, for text drawn with `text` at `forms`'
+/// size. When the line does not fit, the name is cut to end in "..." so the request's own words
+/// still show, and the whole line becomes its tip.
+fn prompt_line(kind: Kind, who: &str, w: i32, text: &TextRenderer, forms: &Theme) -> Item {
+    let whole = kind.prompt(who);
+    let [line, _] = dialog::header(w, whole.clone(), String::new());
+    let (room, px) = (forms.text.rect(line.rect).width, forms.fonts.size_px);
+    let ink = |s: &str| text.ink_width(s, false, px);
+    if ink(&whole) <= room {
+        return line;
+    }
+    let mut name_room = room - ink(&kind.prompt(""));
+    loop {
+        let shown = kind.prompt(&text.ellipsize(who, name_room, false, px).text);
+        let over = ink(&shown) - room;
+        if over <= 0 || name_room <= 0 {
+            let [line, _] = dialog::header(w, shown, String::new());
+            return line.tip(whole);
+        }
+        name_room -= over;
     }
 }
 
@@ -456,11 +487,13 @@ fn client_size(input: &Input) -> (i32, i32) {
 /// Remember check box when offered, Allow and Deny. Deny is the default button, so Enter never
 /// grants by accident, and Remember starts off. A consent form ([`Form::set_consent`]): a bare
 /// letter presses nothing. A preview starts black beside [`loading`], with Allow greyed until
-/// [`show_preview`] shows the picture.
-fn build_form(kind: Kind, input: &Input) -> Form {
+/// [`show_preview`] shows the picture. The prompt line fits `text` at `forms`' size
+/// ([`prompt_line`]).
+fn build_form(kind: Kind, input: &Input, text: &TextRenderer, forms: &Theme) -> Form {
     let (w, _) = CLIENT;
     let dy = grown_h(input);
-    let [prompt, mut note] = dialog::header(w, kind.prompt(&who(input.app.trim())), kind.note());
+    let prompt = prompt_line(kind, &who(input.app.trim()), w, text, forms);
+    let [_, mut note] = dialog::header(w, String::new(), kind.note());
     note.rect.y += dy;
     let mut items = vec![prompt];
     for (i, (id, line)) in ITEM_IDS.into_iter().zip(listed(&input.items)).enumerate() {
@@ -562,7 +595,8 @@ mod tests {
             preview: None,
         };
         for kind in Kind::ALL {
-            let over = crate::dialog::overflows(|_, _| build_form(kind, &input));
+            let over =
+                crate::dialog::overflows(|theme, text| build_form(kind, &input, text, theme));
             assert!(over.is_empty(), "{kind:?}:\n{}", over.join("\n"));
         }
         let previewed = Input {
@@ -570,8 +604,8 @@ mod tests {
             ..input
         };
         for status in [loading(), cannot_show()] {
-            let over = crate::dialog::overflows(|_, _| {
-                let mut f = build_form(Kind::Wallpaper, &previewed);
+            let over = crate::dialog::overflows(|theme, text| {
+                let mut f = build_form(Kind::Wallpaper, &previewed, text, theme);
                 if status == cannot_show() {
                     show_preview(&mut f, None);
                 }
@@ -596,6 +630,60 @@ mod tests {
         }
     }
 
+    /// [`build_form`] in the default theme.
+    fn built(kind: Kind, input: &Input) -> Form {
+        let text = TextRenderer::load(&reprisekit::theme::FontConfig::default());
+        build_form(kind, input, &text, &Theme::default())
+    }
+
+    #[test]
+    fn a_long_app_name_keeps_the_prompt_sentence() {
+        let names = [
+            "Wonderful Multimedia Workstation Manager for Many Monitors W".to_string(),
+            "M".repeat(60),
+            "W".repeat(200),
+        ];
+        for name in names {
+            let input = Input {
+                app: name.clone(),
+                ..Default::default()
+            };
+            for kind in Kind::ALL {
+                let marked = kind.prompt("\u{E000}");
+                let tail = marked.split('\u{E000}').next_back().unwrap();
+                let mut shown = Vec::new();
+                let over = crate::dialog::overflows(|theme, text| {
+                    let f = build_form(kind, &input, text, theme);
+                    shown.push(f.item("prompt").cloned().unwrap());
+                    f
+                });
+                assert!(over.is_empty(), "{kind:?}:\n{}", over.join("\n"));
+                for it in shown {
+                    let Control::Label { text, .. } = &it.control else {
+                        panic!("{kind:?}: the prompt is a label");
+                    };
+                    assert!(text.ends_with(tail), "{kind:?}: {text:?} ends in {tail:?}");
+                    assert!(text.contains("..."), "{kind:?}: {text:?} cuts the name");
+                    assert_eq!(it.tip, Some(kind.prompt(&who(&name))), "{kind:?}: the tip");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_long_app_name_is_cut_to_forty_characters() {
+        let name = "\u{1F468}\u{200D}\u{1F469}".repeat(50);
+        let cut = who(&name);
+        assert!(cut.ends_with("..."), "{cut:?} ends in ...");
+        assert_eq!(
+            reprisekit::text::first_graphemes(&cut, 40),
+            cut,
+            "40 characters"
+        );
+        assert!(cut.starts_with(reprisekit::text::first_graphemes(&name, 37)));
+        assert_eq!(who("Chromium"), "Chromium", "a short name stays whole");
+    }
+
     #[test]
     fn a_bare_letter_answers_no_permission_prompt() {
         use reprisekit::controls::form::{Event, Key};
@@ -605,7 +693,7 @@ mod tests {
             ..Default::default()
         };
         for kind in Kind::ALL {
-            let mut f = build_form(kind, &input);
+            let mut f = built(kind, &input);
             for ch in ['a', 'r', 'd'] {
                 assert_eq!(f.key(Key::Char(ch)), Event::None, "{kind:?}: {ch}");
             }
@@ -618,7 +706,7 @@ mod tests {
     fn up_then_enter_answers_no_permission_prompt_with_allow() {
         use reprisekit::controls::form::{Event, Key};
         for kind in Kind::ALL {
-            let mut f = build_form(kind, &Input::default());
+            let mut f = built(kind, &Input::default());
             f.key(Key::Up);
             assert_eq!(f.key(Key::Enter), Event::Pressed("deny"), "{kind:?}");
             f.key(Key::Tab { back: true });
@@ -635,7 +723,7 @@ mod tests {
             items: Vec::new(),
             preview: None,
         };
-        build_form(Kind::RemoteControl(Devices::Both), &input)
+        built(Kind::RemoteControl(Devices::Both), &input)
     }
 
     #[test]
@@ -647,7 +735,7 @@ mod tests {
             ..Default::default()
         };
         let kind = Kind::Wallpaper;
-        let f = build_form(kind, &input);
+        let f = built(kind, &input);
         let monitor = f.item("preview").unwrap();
         assert_eq!(monitor.control, Control::Monitor(Screen::Black));
         assert_eq!(monitor.rect, Rect::new(TEXT_X, ITEMS_Y + ITEM_H, 191, 168));
@@ -658,7 +746,7 @@ mod tests {
             preview: None,
             ..input
         };
-        assert!(build_form(kind, &bare).item("preview").is_none());
+        assert!(built(kind, &bare).item("preview").is_none());
         assert_eq!(client_size(&bare), (CLIENT.0, CLIENT.1 + ITEM_H));
     }
 
@@ -764,7 +852,7 @@ mod tests {
     #[test]
     fn a_shortcuts_prompt_lists_each_shortcut_and_grows_to_fit() {
         let input = two_shortcuts();
-        let f = build_form(Kind::Shortcuts, &input);
+        let f = built(Kind::Shortcuts, &input);
         assert_eq!(client_size(&input), (391, 131 + 2 * ITEM_H));
         let texts: Vec<&str> = f
             .items
@@ -841,7 +929,7 @@ mod tests {
         let px = theme.fonts.size_px;
         let text = TextRenderer::load(&FontConfig::default());
         let input = two_shortcuts();
-        let f = build_form(Kind::Shortcuts, &input);
+        let f = built(Kind::Shortcuts, &input);
         let (w, h) = client_size(&input);
         let mut c = Canvas::new(w as u32, h as u32);
         c.fill_rect(c.bounds(), cs.button_face);
@@ -878,7 +966,7 @@ mod tests {
             preview: Some("/proc/1/fd/9".into()),
             ..Default::default()
         };
-        let f = build_form(Kind::Wallpaper, &input);
+        let f = built(Kind::Wallpaper, &input);
         (input, f)
     }
 
@@ -947,7 +1035,7 @@ mod tests {
             app: "Wallpapers".into(),
             ..Default::default()
         };
-        let f = build_form(Kind::Wallpaper, &input);
+        let f = built(Kind::Wallpaper, &input);
         assert!(allow_enabled(&f) && f.item("status").is_none());
         assert_eq!(allow_answers(f), Answer::Allow { remember: false });
     }
@@ -1028,7 +1116,7 @@ mod tests {
                 .collect(),
             ..two_shortcuts()
         };
-        let f = build_form(Kind::Shortcuts, &input);
+        let f = built(Kind::Shortcuts, &input);
         let (w, h) = client_size(&input);
         let mut c = Canvas::new(w as u32, h as u32);
         c.fill_rect(c.bounds(), theme.colors.button_face);
