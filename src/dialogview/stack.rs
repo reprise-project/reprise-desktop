@@ -118,7 +118,7 @@ impl State {
         }
         let scale = self.draw_scale_at(Some(&out));
         let theme = &self.config.theme;
-        d.fit_in(theme, &self.text, (area.width, area.height));
+        d.fit_in(theme, &self.text, (area.width, area.height), scale);
         let layout = DialogLayout::compute_at(theme, &self.text, &d, scale);
         let (x, y) = match d.placement {
             Placement::ByStart => {
@@ -500,8 +500,8 @@ impl State {
                 FormKind::EndSession => crate::sessionend::prompting(self),
                 FormKind::Location(desktop_id) => crate::location::waiting(self, desktop_id),
                 FormKind::Launcher(..) => true,
+                FormKind::Message(_) => d.end_program_pid().is_none_or(|p| self.hangs(p)),
             },
-            Style::EndProgram => d.end_program_pid().is_some_and(|p| self.hangs(p)),
             Style::Classic { .. } | Style::Welcome(_) | Style::TrayCustomize(_) => true,
         }
     }
@@ -588,12 +588,12 @@ impl State {
                 FormKind::EndSession => {}
                 FormKind::Location(desktop_id) => crate::location::dismissed(self, desktop_id),
                 FormKind::Launcher(..) => {}
-            },
-            Style::EndProgram => {
-                if let (Gone::TornDown, Some(pid)) = (gone, d.end_program_pid()) {
-                    self.end_program_due(pid);
+                FormKind::Message(_) => {
+                    if let (Gone::TornDown, Some(pid)) = (gone, d.end_program_pid()) {
+                        self.end_program_due(pid);
+                    }
                 }
-            }
+            },
             Style::Classic { .. } | Style::Welcome(_) | Style::TrayCustomize(_) => {}
         }
     }

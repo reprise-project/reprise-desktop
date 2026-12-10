@@ -44,6 +44,8 @@ pub struct Item {
     pub value: Option<&'static str>,
     /// The whole text of a label its host cut short ([`Item::tip`]).
     pub tip: Option<String>,
+    /// A note's line tops at 100% from its rect's top ([`Item::tops`]).
+    pub tops: Option<Vec<i32>>,
 }
 
 /// How an item's rect is anchored. `UnderCheck`: under a check box's label, starting
@@ -72,6 +74,7 @@ impl Item {
             nav_back: false,
             value: None,
             tip: None,
+            tops: None,
         }
     }
 
@@ -211,6 +214,15 @@ impl Item {
             rect,
             Control::Lines(text.iter().map(|s| s.to_string()).collect()),
         )
+    }
+
+    /// A note whose line `k` sits `tops[k]` px under its rect's top at 100%, each line's rect
+    /// growing from the client's corner as any rect does. Its lines are not rewrapped.
+    pub fn tops(self, tops: Vec<i32>) -> Item {
+        Item {
+            tops: Some(tops),
+            ..self
+        }
     }
 
     pub fn lines_at(id: &'static str, x: i32, y: i32, w: i32, text: &[&str]) -> Item {

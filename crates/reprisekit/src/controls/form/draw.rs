@@ -194,13 +194,13 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, form: &Form, cues: b
             }
             Control::Lines(lines) | Control::GreyedLines(lines) => {
                 let r = at_ink(r);
-                let lines = note_lines(text, lines, r.width, px);
+                let lines = match &it.tops {
+                    Some(_) => std::borrow::Cow::Borrowed(&lines[..]),
+                    None => note_lines(text, lines, r.width, px),
+                };
                 let live = matches!(it.control, Control::Lines(_));
                 for (k, line) in lines.iter().enumerate() {
-                    let (top, bottom) = (
-                        grow.len(k as i32 * LINE_H),
-                        grow.len((k as i32 + 1) * LINE_H),
-                    );
+                    let (top, bottom) = form.note_line(it, k, grow);
                     let lr = Rect::new(r.x, r.y + top * s, r.width, (bottom - top) * s);
                     let lr = text.ink_box(lr, line, false, px, c.scale());
                     if live {
@@ -420,20 +420,9 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, form: &Form, cues: b
                     draw_focus_ring(c, r, s, cs.button_text);
                 }
             }
-            Control::Button {
-                label,
-                enabled,
-                default: is_default,
-            } => {
+            Control::Button { label, enabled, .. } => {
                 let enabled = &(*enabled && !(waiting && default == Some(i)));
-                let ring = if form
-                    .focus
-                    .is_some_and(|f| matches!(form.items[f].control, Control::Button { .. }))
-                {
-                    focused
-                } else {
-                    *is_default && form.enter_presses_default()
-                };
+                let ring = form.ringed(i);
                 let ptr = form.pointer.of((i, Light::Body));
                 match it.calc_key {
                     Some(key) => {

@@ -264,7 +264,7 @@ fn a_child_whose_parent_closed_raises_alone() {
 /// changes, and when it is moved onto an output at another scale.
 #[test]
 fn a_dialog_lays_its_text_out_at_its_outputs_scale() {
-    use crate::dialog::DialogLayout;
+    use reprisekit::controls::form::Control;
     use smithay::output::Scale;
     let mut h = Harness::new();
     let one = h.output("TEST-1", 1024, 768);
@@ -273,9 +273,20 @@ fn a_dialog_lays_its_text_out_at_its_outputs_scale() {
     h.state.update_layout();
     h.pointer_to(500.0, 400.0);
     let d = Dialog::confirm_hide(crate::desktop::Place::Documents, "Documents");
-    let at = |h: &Harness, s| DialogLayout::compute_at(&h.state.config.theme, &h.state.text, &d, s);
-    assert_ne!(at(&h, 1).lines, at(&h, 2).lines, "the text sets wider at 2");
-    let shown = |h: &Harness| h.state.dialogs.views[0].layout.clone();
+    let lines = |d: &Dialog| {
+        let form = d.form().unwrap().open_page();
+        match &form.item("text").unwrap().control {
+            Control::Lines(l) => l.clone(),
+            other => panic!("{other:?}"),
+        }
+    };
+    let at = |h: &Harness, s| {
+        let mut d = d.clone();
+        d.fit(&h.state.config.theme, &h.state.text, s);
+        lines(&d)
+    };
+    assert_ne!(at(&h, 1), at(&h, 2), "the text sets wider at 2");
+    let shown = |h: &Harness| lines(&h.state.dialogs.views[0].dialog);
     h.state.open_dialog(d.clone());
     assert_eq!(shown(&h), at(&h, 1), "opened on TEST-1 at 1");
     one.change_current_state(None, None, Some(Scale::Integer(2)), None);
@@ -372,6 +383,23 @@ fn a_hide_question_about_another_icon_opens_over_an_unanswered_one() {
         "the same question is raised"
     );
     assert_eq!(shown(&h).len(), 2, "and not opened twice");
+}
+
+#[test]
+fn a_second_hung_instance_gets_its_own_end_program() {
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    for pid in [4321, 4322, 4321] {
+        h.state.open_dialog(Dialog::end_program("foot", pid));
+    }
+    let pids: Vec<_> = (h.state.dialogs.views.iter())
+        .filter_map(|v| v.dialog.end_program_pid())
+        .collect();
+    assert_eq!(
+        pids,
+        [4322, 4321],
+        "one box per pid, the first raised again"
+    );
 }
 
 #[test]
@@ -710,18 +738,23 @@ fn ctrl_tab_moves_a_dialogs_focus_as_tab_does() {
     h.state.open_dialog(Dialog::end_program("foot", 4321));
     let focused = |h: &crate::harness::Harness| {
         let d = &h.state.dialogs.views.last().expect("the box").dialog;
-        d.buttons.iter().position(|b| b.default)
+        d.form().and_then(|f| f.open_page().focus())
     };
-    assert_eq!(focused(&h), Some(1), "Cancel has the focus at first");
+    let focused = |h: &crate::harness::Harness| {
+        let i = focused(h)?;
+        let form = h.state.dialogs.views.last()?.dialog.form()?.open_page();
+        Some(form.items[i].id)
+    };
+    assert_eq!(focused(&h), Some("btn1"), "Cancel has the focus at first");
     let tab = |mods| DialogKey {
         syms: vec![crate::keys::KEY_Tab],
         mods,
         edit: None,
     };
     h.state.dialog_key(&tab(crate::keys::MOD_CTRL));
-    assert_eq!(focused(&h), Some(0), "Ctrl+Tab wraps round to End Now");
+    assert_eq!(focused(&h), Some("btn0"), "Ctrl+Tab wraps round to End Now");
     h.state.dialog_key(&tab(0));
-    assert_eq!(focused(&h), Some(1), "and Tab on to Cancel");
+    assert_eq!(focused(&h), Some("btn1"), "and Tab on to Cancel");
 }
 
 #[test]
@@ -741,8 +774,10 @@ fn a_box_raised_under_a_welcome_panel_waits_until_the_panel_closes() {
         "held once"
     );
     h.state.close_dialog_at(0);
-    let shown: Vec<&Dialog> = h.state.dialogs.views.iter().map(|v| &v.dialog).collect();
-    assert_eq!(shown, [&error], "up once the panel closed");
+    let shown: Vec<_> = (h.state.dialogs.views.iter())
+        .map(|v| v.dialog.identity())
+        .collect();
+    assert_eq!(shown, [error.identity()], "up once the panel closed");
     assert!(h.state.dialogs.held.is_empty());
 }
 

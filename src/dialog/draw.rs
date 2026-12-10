@@ -55,10 +55,9 @@ pub fn draw_field(
     }
 }
 
-/// A template or End Program dialog's client and the top of the band its button row sits in, in
-/// logical px.
+/// A template dialog's client and the top of the band its button row sits in, in logical px.
 fn band(layout: &DialogLayout, d: &Dialog) -> Option<(Rect, i32)> {
-    if !matches!(d.style, Style::Classic { .. } | Style::EndProgram) {
+    if !matches!(d.style, Style::Classic { .. }) {
         return None;
     }
     let client = layout.frame?.client;
@@ -153,19 +152,13 @@ pub fn draw_at(
             ic,
         );
     }
-    if let (
-        Some(r),
-        Style::Classic {
-            delete_badge: true, ..
-        },
-    ) = (layout.icon, &d.style)
+    if let Some(r) = layout
+        .icon
+        .filter(|_| d.form().is_some_and(FormDialog::badge))
     {
         let r = r.scaled(s);
         draw_delete_badge(&mut c, r.x, r.y, s);
     }
-    // The dialog's own text and buttons, in the font it is set in; the
-    // frame and a form's pages above pick their own.
-    let text = text.dialog(d.font());
     let ink_scale = c.scale();
     for (r, line) in &layout.lines {
         text.draw(

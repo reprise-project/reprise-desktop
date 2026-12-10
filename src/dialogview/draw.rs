@@ -73,7 +73,8 @@ impl State {
         let v = &mut dialogs.views[index];
         let theme = &config.theme;
         let before = v.layout.size;
-        v.dialog.fit_in(theme, text, (area.width, area.height));
+        v.dialog
+            .fit_in(theme, text, (area.width, area.height), scale);
         v.layout = DialogLayout::compute_at(theme, text, &v.dialog, scale);
         if v.layout.size != before
             && let Some((x, y)) = refit_origin(&v.dialog, (v.x, v.y), v.layout.size, area)

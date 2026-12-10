@@ -2757,8 +2757,10 @@ pub(crate) mod tests {
 
     /// A click on the top Reprise box's first button.
     fn click_ok(h: &mut Harness) {
+        use reprisekit::controls::dlgtemplate::BUTTON_IDS;
         let v = h.state.dialogs.views.last().expect("a box");
-        let r = v.layout.buttons[0];
+        let form = v.dialog.form().expect("a form box").open_page();
+        let r = form.rect(BUTTON_IDS[0]).expect("its first button");
         let (x, y) = (v.x + r.x + r.width / 2, v.y + r.y + r.height / 2);
         h.click(f64::from(x), f64::from(y));
     }

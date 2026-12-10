@@ -6,10 +6,9 @@ use reprisekit::controls::form::{FocusedEdit, Key};
 use reprisekit::pointer::{Lit, Shape};
 
 impl Dialog {
-    /// A key. A form takes it first. Otherwise Enter presses the default button,
-    /// Escape cancels, text edits the field; without a field Space presses the focused button and a
-    /// letter the button with that access key. With Run's drop list open, Up/Down move the
-    /// highlight, Enter takes it, Escape closes the list only.
+    /// A key. A form takes it first. Otherwise Enter presses the default button, Escape cancels,
+    /// text edits the field. With Run's drop list open, Up/Down move the highlight, Enter takes it,
+    /// Escape closes the list only.
     pub fn key(&mut self, key: Key) -> Outcome {
         if let Some(f) = self.form_mut() {
             return f.key(key);
@@ -35,21 +34,6 @@ impl Dialog {
                 k => k,
             };
             return Self::tray_outcome(t.key(key));
-        }
-        if self.buttons_only() {
-            // Left and Right come in as editing keys; with no field to
-            // take them they are the plain arrows.
-            let arrow = match &key {
-                Key::Edit(EditKey::Left { .. }) => Key::Left,
-                Key::Edit(EditKey::Right { .. }) => Key::Right,
-                _ => key.clone(),
-            };
-            match arrow {
-                Key::Tab { back } => return self.move_default(!back, true),
-                Key::Right | Key::Down => return self.move_default(true, false),
-                Key::Left | Key::Up => return self.move_default(false, false),
-                _ => {}
-            }
         }
         if self.button_focus.is_none()
             && let Some(f) = self.field.as_mut().filter(|f| f.combo.open.is_none())
@@ -89,20 +73,13 @@ impl Dialog {
                 Some(f) => redraw_if(f.edit_key(EditKey::Backspace { word: false })),
                 None => Outcome::Nothing,
             },
-            // Typed text goes into the field. Without one the default
-            // button has the focus, so a space presses it and a letter
-            // is a button's access key.
             Key::Edit(EditKey::Insert(s)) => {
                 match self.field.as_mut().filter(|f| f.edit().is_some()) {
                     Some(f) => {
                         f.edit_key(EditKey::Insert(s));
                         Outcome::Redraw
                     }
-                    None if s == " " => match self.buttons.iter().position(|b| b.default) {
-                        Some(i) => self.press(i),
-                        None => Outcome::Nothing,
-                    },
-                    None => self.press_access(&s),
+                    None => Outcome::Nothing,
                 }
             }
             Key::Edit(k) => match self.field.as_mut() {
@@ -347,41 +324,6 @@ impl Dialog {
         redraw_if(f.combo.drag_bar(&cl, &f.thumb, y))
     }
 
-    /// A message box: a dialog whose only controls are its buttons, so the
-    /// keyboard focus is always on one of them.
-    fn buttons_only(&self) -> bool {
-        matches!(self.style, Style::Classic { .. } | Style::EndProgram) && self.field.is_none()
-    }
-
-    /// Move focus to the next enabled button (`forward`) or the previous. Tab wraps (`wrap`);
-    /// arrows stop at the ends. The focused button is the default.
-    fn move_default(&mut self, forward: bool, wrap: bool) -> Outcome {
-        let n = self.buttons.len();
-        let Some(from) = self.buttons.iter().position(|b| b.default) else {
-            return Outcome::Nothing;
-        };
-        let order: Vec<usize> = if forward {
-            (from + 1..n)
-                .chain(if wrap { 0..from } else { 0..0 })
-                .collect()
-        } else {
-            (0..from)
-                .rev()
-                .chain(if wrap {
-                    (from + 1..n).rev()
-                } else {
-                    (0..0).rev()
-                })
-                .collect()
-        };
-        let Some(to) = order.into_iter().find(|&i| self.buttons[i].enabled) else {
-            return Outcome::Nothing;
-        };
-        self.buttons[from].default = false;
-        self.buttons[to].default = true;
-        Outcome::Redraw
-    }
-
     /// A key in a dialog with a field when Tab or a focused button answers it: Tab/Shift+Tab walk
     /// the field and enabled buttons; on a button Left/Up and Right/Down move to the previous/next,
     /// Enter and Space press, Escape closes, a letter is an access key. `None` leaves the key to
@@ -517,8 +459,8 @@ impl Dialog {
         }
     }
 
-    /// Button `i` takes the keyboard: in a dialog with a field it wears the focus as Tab gives it,
-    /// in one of buttons only it becomes the default as the arrows make it.
+    /// Button `i` takes the keyboard in a dialog with a field, as Tab gives it; a Welcome panel
+    /// moves its own focus.
     fn focus_button(&mut self, i: usize) -> Outcome {
         if matches!(self.style, Style::Welcome(_)) {
             return self.welcome_focus(i);
@@ -526,20 +468,14 @@ impl Dialog {
         if !self.buttons.get(i).is_some_and(|b| b.enabled) {
             return Outcome::Nothing;
         }
-        if let Some(f) = self.field.as_mut() {
-            if self.button_focus == Some(i) {
-                return Outcome::Nothing;
-            }
-            f.combo.open = None;
-            self.button_focus = Some(i);
-            return Outcome::Redraw;
-        }
-        if !self.buttons_only() || self.buttons[i].default {
+        let Some(f) = self.field.as_mut() else {
+            return Outcome::Nothing;
+        };
+        if self.button_focus == Some(i) {
             return Outcome::Nothing;
         }
-        for (k, b) in self.buttons.iter_mut().enumerate() {
-            b.default = k == i;
-        }
+        f.combo.open = None;
+        self.button_focus = Some(i);
         Outcome::Redraw
     }
 
@@ -859,7 +795,6 @@ impl Dialog {
         let b = &self.buttons[i];
         match &b.action {
             DialogAction::Cancel => Outcome::Close,
-            DialogAction::Spawn(cmd) => Outcome::Spawn(cmd.clone()),
             DialogAction::StandBy(cmd) => Outcome::StandBy(cmd.clone()),
             DialogAction::Hibernate(cmd) => Outcome::Hibernate(cmd.clone()),
             DialogAction::EndSession(goal, cmd) => Outcome::EndSession(*goal, cmd.clone()),
@@ -873,29 +808,8 @@ impl Dialog {
             DialogAction::Disconnect => Outcome::Disconnect,
             DialogAction::GreeterPower(a) => Outcome::GreeterPower(*a),
             DialogAction::RestartInto => Outcome::RestartInto { keys: false },
-            DialogAction::PowerAnyway(again) => Outcome::PowerAnyway(again.clone()),
             DialogAction::BrowseRun => Outcome::BrowseRun,
             DialogAction::Act(a) => Outcome::Act(a.clone()),
-            DialogAction::HideSystemIcon(name) => Outcome::HideSystemIcon(name.clone()),
-            DialogAction::DeleteStartRow(edit) => Outcome::DeleteStartRow(edit.clone()),
-            DialogAction::DeleteIcons { hide, files } => Outcome::DeleteIcons {
-                hide: hide.clone(),
-                files: files.clone(),
-            },
-            DialogAction::EndProgram(pid) => Outcome::EndProgram(*pid),
-            DialogAction::TurnOn(aid) => Outcome::TurnOn(*aid),
-            DialogAction::Script { path, run, program } => Outcome::Script {
-                path: path.clone(),
-                run: *run,
-                program: *program,
-            },
-            DialogAction::OpenRunnable { path, with, recent } => Outcome::OpenRunnable {
-                path: path.clone(),
-                with: with.clone(),
-                recent: *recent,
-            },
-            DialogAction::MountImage(path) => Outcome::MountImage(path.clone()),
-            DialogAction::UndoErase(entry) => Outcome::UndoErase(*entry),
             DialogAction::RenameDesktop(n) => Outcome::RenameDesktop(
                 *n,
                 (self.field.as_ref()).map_or(String::new(), |f| f.combo.text().trim().to_string()),
