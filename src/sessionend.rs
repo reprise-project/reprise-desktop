@@ -53,6 +53,11 @@ const POWER_ASK_TIMEOUT: Duration = Duration::from_secs(60);
 const TELL_CLIENTS: Duration = Duration::from_secs(1);
 /// The longest a session end waits for screenshot files under way to be written.
 const SAVE_SHOTS: Duration = Duration::from_secs(15);
+/// The most holders a poll keeps from the portal, and from logind: the box lists no more.
+const HOLDERS_MAX: usize = 64;
+/// A holder's name keeps a whole app id, which is at most 255 characters.
+const HOLDER_WHO_CHARS: usize = 255;
+const HOLDER_WHY_CHARS: usize = 128;
 
 const PORTAL: &str = "org.freedesktop.impl.portal.desktop.reprise";
 const FRONTEND: &str = "org.freedesktop.portal.Desktop";
@@ -103,6 +108,7 @@ pub struct Ending {
     password: Password,
     /// The windows open when the closing began that are not asked to close yet ([`ask_windows`]).
     unasked: Vec<WindowId>,
+    drawn_from: Option<DrawnFrom>,
 }
 
 pub fn begin(state: &mut State, goal: Goal, cmd: Option<String>, origin: Origin) {
@@ -427,6 +433,7 @@ fn start(
         stage: Stage::Idle,
         password,
         unasked: Vec::new(),
+        drawn_from: None,
     });
     feed(state, Event::Start { critical });
     if ask_portal && !critical && !no_reports {
@@ -506,15 +513,18 @@ fn hear_report(state: &mut State, r: Report) {
         holders.extend(last.cloned());
     }
     e.holders = Some(holders);
-    let held = !holding_now(e).is_empty();
+    let held = holds_now(e).next().is_some();
     feed(state, Event::Report { held, unchecked });
 }
 
 /// The holds that keep `e` waiting: those its goal heeds, less those End Now overrode.
+fn holds_now(e: &Ending) -> impl Iterator<Item = &Holder> {
+    holding(e.holders.as_deref().unwrap_or(&[]), e.goal)
+        .filter(|h| !e.overridden.iter().any(|o| same_holder(o, h)))
+}
+
 fn holding_now(e: &Ending) -> Vec<Holder> {
-    let mut h = holding(e.holders.as_deref().unwrap_or(&[]), e.goal);
-    h.retain(|h| !e.overridden.iter().any(|o| same_holder(o, h)));
-    h
+    holds_now(e).cloned().collect()
 }
 
 /// Whether `a` and `b` are one holder, whatever reason each gives: a holder that rewords its
@@ -600,7 +610,7 @@ fn ask_windows(state: &mut State) {
     if e.holders.is_none() {
         return;
     }
-    let pids: Vec<i32> = holding_now(e).iter().filter_map(|h| h.pid).collect();
+    let pids: Vec<i32> = holds_now(e).filter_map(|h| h.pid).collect();
     let Some(e) = state.ending.as_mut() else {
         return;
     };
@@ -631,7 +641,7 @@ pub fn tick(state: &mut State) {
         return;
     };
     let done = e.holders.is_some()
-        && holding_now(e).is_empty()
+        && holds_now(e).next().is_none()
         && !crate::screenrecord::finishing(state)
         && programs(state).is_empty();
     feed(state, Event::Tick { done });
@@ -2093,12 +2103,8 @@ fn group<I: Copy + Eq>(windows: Vec<Shown<I>>) -> Vec<Program> {
     out.into_iter().map(|(_, p, _)| p).collect()
 }
 
-fn holding(holders: &[Holder], goal: Goal) -> Vec<Holder> {
-    holders
-        .iter()
-        .filter(|h| !h.shutdown_only || goal != Goal::LogOff)
-        .cloned()
-        .collect()
+fn holding(holders: &[Holder], goal: Goal) -> impl Iterator<Item = &Holder> {
+    (holders.iter()).filter(move |h| !h.shutdown_only || goal != Goal::LogOff)
 }
 
 /// Whether `h` is program `p` holding off the end: the same process when the portal named it,
@@ -2213,6 +2219,26 @@ fn show_row(state: &mut State, row: usize) {
     }
 }
 
+/// What the open prompt's rows were drawn from: while none of it changes, they stand. The rows
+/// also name apps from `app_index`, so [`apps_indexed`] forgets it.
+#[derive(PartialEq)]
+struct DrawnFrom {
+    goal: Goal,
+    critical: bool,
+    unchecked: bool,
+    recording: bool,
+    holders: Vec<Holder>,
+    reasons: Vec<Holder>,
+    programs: Vec<Program>,
+}
+
+/// A new `app_index` landed: the open prompt names its holders again on the next tick.
+pub fn apps_indexed(state: &mut State) {
+    if let Some(e) = state.ending.as_mut() {
+        e.drawn_from = None;
+    }
+}
+
 fn sync_prompt(state: &mut State) {
     let Some(e) = state.ending.as_ref().filter(|e| e.stage.prompted()) else {
         return;
@@ -2225,10 +2251,27 @@ fn sync_prompt(state: &mut State) {
     if state.scene.outputs().is_empty() {
         return;
     }
-    let goal = e.goal;
-    let holders = holding_now(e);
-    let unchecked = unchecked_asking(e);
-    let programs = listed_programs(state, e);
+    let from = DrawnFrom {
+        goal: e.goal,
+        critical: e.stage.critical(),
+        unchecked: unchecked_asking(e),
+        recording: crate::screenrecord::finishing(state),
+        holders: holding_now(e),
+        reasons: e.reasons.clone(),
+        programs: listed_programs(state, e),
+    };
+    if e.drawn_from.as_ref() == Some(&from) && prompt_index(state).is_some() {
+        return;
+    }
+    let DrawnFrom {
+        goal,
+        critical,
+        unchecked,
+        recording,
+        ref holders,
+        ref programs,
+        ..
+    } = from;
     let apps = &state.app_index;
     let name_of = |app_id: &str| {
         if app_id.is_empty() {
@@ -2239,7 +2282,7 @@ fn sync_prompt(state: &mut State) {
             .map(|e| e.name.clone())
             .unwrap_or_else(|| app_id.to_string())
     };
-    let mut rows = rows(&programs, &holders, name_of);
+    let mut rows = rows(programs, holders, name_of);
     if unchecked {
         let guess = tr!("pow-unchecked");
         // The first rows are `programs`, in order.
@@ -2254,11 +2297,11 @@ fn sync_prompt(state: &mut State) {
         goal,
         rows,
         icon: None,
-        critical: e.stage.critical(),
+        critical,
         unchecked,
         room: None,
     };
-    if crate::screenrecord::finishing(state) {
+    if recording {
         fields.rows.push(Row {
             name: tr!("pow-screen-recording"),
             reason: tr!("pow-screen-recording-reason"),
@@ -2269,6 +2312,7 @@ fn sync_prompt(state: &mut State) {
     if let Some(e) = state.ending.as_mut() {
         gained = listed.iter().any(|p| !e.listed.contains(p));
         e.listed = listed;
+        e.drawn_from = Some(from);
     }
     match prompt_index(state) {
         Some(i)
@@ -2578,16 +2622,7 @@ async fn portal_holders(
     match reply {
         Ok(v) => {
             outage.over();
-            Some(
-                v.into_iter()
-                    .map(|(who, why, pid)| Holder {
-                        who,
-                        why,
-                        shutdown_only: false,
-                        pid: i32::try_from(pid).ok().filter(|&p| p > 0),
-                    })
-                    .collect(),
-            )
+            Some(portal_list(v))
         }
         Err(e) => {
             outage.failed(format_args!("portal: {e}"));
@@ -2668,13 +2703,29 @@ fn blocks(
     list.filter(|(what, _, _, mode)| {
         matches!(mode.as_str(), "block" | "block-weak") && what.split(':').any(|w| w == blocked)
     })
-    .map(|(_, who, why, _)| Holder {
-        who,
-        why,
-        shutdown_only: true,
-        pid: None,
-    })
+    .take(HOLDERS_MAX)
+    .map(|(_, who, why, _)| holder_heard(&who, &why, true, None))
     .collect()
+}
+
+/// The portal's logout holds (app id, reason, pid) as holders.
+fn portal_list(list: Vec<(String, String, u32)>) -> Vec<Holder> {
+    (list.into_iter().take(HOLDERS_MAX))
+        .map(|(who, why, pid)| {
+            let pid = i32::try_from(pid).ok().filter(|&p| p > 0);
+            holder_heard(&who, &why, false, pid)
+        })
+        .collect()
+}
+
+/// A holder as told over the bus, its text reduced to one clean line the box can show.
+fn holder_heard(who: &str, why: &str, shutdown_only: bool, pid: Option<i32>) -> Holder {
+    Holder {
+        who: reprisefs::names::shown_line(who, HOLDER_WHO_CHARS),
+        why: reprisefs::names::shown_line(why, HOLDER_WHY_CHARS),
+        shutdown_only,
+        pid,
+    }
 }
 
 #[cfg(test)]
@@ -2721,6 +2772,7 @@ mod tests {
             stage: closing(machine::Mode::Prompted),
             password: Password::No,
             unasked: Vec::new(),
+            drawn_from: None,
         });
         sync_prompt(&mut h.state);
     }
@@ -2909,6 +2961,7 @@ mod tests {
             stage: closing(machine::Mode::Waiting),
             password: Password::Yes,
             unasked: Vec::new(),
+            drawn_from: None,
         });
         begin(
             &mut h.state,
@@ -2958,6 +3011,7 @@ mod tests {
             stage: closing(machine::Mode::Waiting),
             password: Password::No,
             unasked: Vec::new(),
+            drawn_from: None,
         });
         begin_into(&mut h.state, "true".into(), target_b(), Updates::Leave);
         let updates = |h: &crate::harness::Harness| h.state.ending.as_ref().unwrap().updates;
@@ -3093,6 +3147,7 @@ mod tests {
             stage: closing(machine::Mode::Waiting),
             password: Password::No,
             unasked: Vec::new(),
+            drawn_from: None,
         });
         let open = dialogs(&h);
         begin_updates(&mut h.state, Goal::TurnOff, "true".into(), Updates::Install);
@@ -3149,6 +3204,7 @@ mod tests {
             stage: closing(machine::Mode::Waiting),
             password: Password::No,
             unasked: Vec::new(),
+            drawn_from: None,
         });
         let open = dialogs(&h);
         // A late refusal brings the desktop back with the crash flag still set.
@@ -3906,6 +3962,7 @@ mod tests {
             stage: closing(machine::Mode::Prompted),
             password: Password::No,
             unasked: Vec::new(),
+            drawn_from: None,
         });
         sync_prompt(&mut h.state);
         crate::icon::land(&mut h);
@@ -4008,6 +4065,7 @@ mod tests {
             stage: closing(machine::Mode::Prompted),
             password: Password::No,
             unasked: Vec::new(),
+            drawn_from: None,
         });
         sync_prompt(&mut h.state);
         sync_prompt(&mut h.state);
@@ -4041,6 +4099,7 @@ mod tests {
             stage: closing(machine::Mode::Prompted),
             password: Password::No,
             unasked: Vec::new(),
+            drawn_from: None,
         });
         for _ in 0..3 {
             tick(&mut h.state);
@@ -4078,6 +4137,7 @@ mod tests {
             stage: closing(machine::Mode::Prompted),
             password: Password::No,
             unasked: Vec::new(),
+            drawn_from: None,
         });
         sync_prompt(&mut h.state);
         crate::consent::tests::arm(&mut h);
@@ -4342,6 +4402,7 @@ mod tests {
             stage: closing(machine::Mode::Prompted),
             password: Password::No,
             unasked: Vec::new(),
+            drawn_from: None,
         });
         tick(&mut h.state);
         assert!(h.state.ending.is_some(), "held");
@@ -4389,6 +4450,7 @@ mod tests {
             stage: closing(machine::Mode::Prompted),
             password: Password::No,
             unasked: vec![w],
+            drawn_from: None,
         });
         ask_windows(&mut h.state);
         tick(&mut h.state);
@@ -4435,6 +4497,7 @@ mod tests {
             stage: closing(machine::Mode::Waiting),
             password: Password::No,
             unasked: vec![notepad.id, save.id, find.id],
+            drawn_from: None,
         });
         ask_windows(&mut h.state);
         h.roundtrip(&mut c);
@@ -4713,9 +4776,9 @@ mod tests {
     #[test]
     fn shutdown_inhibitors_hold_only_a_shutdown() {
         let h = [holder("a", "", false), holder("b", "", true)];
-        assert_eq!(holding(&h, Goal::LogOff).len(), 1);
-        assert_eq!(holding(&h, Goal::TurnOff).len(), 2);
-        assert_eq!(holding(&h, Goal::Restart).len(), 2);
+        assert_eq!(holding(&h, Goal::LogOff).count(), 1);
+        assert_eq!(holding(&h, Goal::TurnOff).count(), 2);
+        assert_eq!(holding(&h, Goal::Restart).count(), 2);
     }
 
     fn closing(mode: machine::Mode) -> Stage {
@@ -4743,6 +4806,7 @@ mod tests {
             stage: Stage::Idle,
             password: Password::No,
             unasked: Vec::new(),
+            drawn_from: None,
         });
         feed(&mut h.state, Event::Start { critical: false });
     }
@@ -5785,6 +5849,100 @@ mod tests {
                 holder("packagekit", "Installing", true),
                 holder("portal", "Playing", true)
             ]
+        );
+    }
+
+    #[test]
+    fn holder_intake_caps_count_and_text() {
+        let long = "x".repeat(10_000);
+        let portal = portal_list(vec![("org.example.App".into(), long.clone(), 7); 10_000]);
+        let block = |who: &str, why: &str| {
+            (
+                "shutdown".to_string(),
+                who.to_string(),
+                why.to_string(),
+                "block".to_string(),
+            )
+        };
+        let logind = blocks((0..10_000).map(|_| block(&long, &long)), "shutdown");
+        for list in [&portal, &logind] {
+            assert_eq!(list.len(), HOLDERS_MAX);
+            assert!(
+                list.iter()
+                    .all(|h| h.who.chars().count() <= HOLDER_WHO_CHARS
+                        && h.why.chars().count() <= HOLDER_WHY_CHARS)
+            );
+        }
+        let dirty = "Back\u{202e}up\n\0 photos";
+        let portal = portal_list(vec![(dirty.into(), dirty.into(), 7)]);
+        let logind = blocks(std::iter::once(block(dirty, dirty)), "shutdown");
+        for h in portal.iter().chain(&logind) {
+            assert_eq!(
+                (h.who.as_str(), h.why.as_str()),
+                ("Backup photos", "Backup photos")
+            );
+        }
+        let text = reason(Act::TurnOff, &Refused::Held(logind));
+        assert_eq!(text.lines().count(), 2, "one line for the holder: {text:?}");
+    }
+
+    #[test]
+    fn a_tick_with_an_unchanged_report_keeps_the_rows() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        h.state.ending = Some(Ending {
+            goal: Goal::TurnOff,
+            cmd: None,
+            aim: Aim::Clear,
+            updates: Updates::Leave,
+            holders: Some(vec![holder("backup", "Copying", true)]),
+            overridden: Vec::new(),
+            listed: Vec::new(),
+            rows_added: None,
+            reasons: Vec::new(),
+            poll: None,
+            timer: None,
+            reports: None,
+            stage: closing(machine::Mode::Prompted),
+            password: Password::No,
+            unasked: Vec::new(),
+            drawn_from: None,
+        });
+        let row = |name: &str, reason: &str| Row {
+            name: name.into(),
+            reason: reason.into(),
+        };
+        let shows = |h: &mut crate::harness::Harness, r: Row| {
+            let i = prompt_index(&h.state).expect("the prompt");
+            let form = h.state.dialogs.views[i].dialog.end_session_form().unwrap();
+            endsession::set_rows(form, &[r]) == Refill::Same
+        };
+        tick(&mut h.state);
+        assert!(shows(&mut h, row("backup", "Copying")));
+        assert!(!shows(&mut h, row("stand-in", "")));
+        tick(&mut h.state);
+        assert!(
+            shows(&mut h, row("stand-in", "")),
+            "the rows were not rebuilt"
+        );
+        h.state.ending.as_mut().unwrap().holders = Some(vec![holder(
+            "org.example.Backup",
+            "Copying the photos",
+            false,
+        )]);
+        tick(&mut h.state);
+        assert!(
+            shows(&mut h, row("org.example.Backup", "Copying the photos")),
+            "a new report is shown"
+        );
+        let text = "[Desktop Entry]\nType=Application\nName=Backup\nExec=backup\n";
+        let id = "org.example.Backup.desktop".parse().expect("an id");
+        let entry = reprisefs::apps::parse_desktop(text, &id).expect("Backup");
+        crate::appindex::indexed(&mut h.state, vec![entry]);
+        tick(&mut h.state);
+        assert!(
+            shows(&mut h, row("Backup", "Copying the photos")),
+            "a new app index names the holder"
         );
     }
 

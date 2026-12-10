@@ -205,6 +205,7 @@ fn rescan(state: &mut State) {
 /// A scan's `apps` landed: show them, and start the session restore that waited for them.
 pub(crate) fn indexed(state: &mut State, apps: Vec<reprisefs::apps::AppEntry>) {
     state.app_index = apps;
+    crate::sessionend::apps_indexed(state);
     crate::tray::send_apps(state);
     state.session.owe();
     state.launcher_index_changed();

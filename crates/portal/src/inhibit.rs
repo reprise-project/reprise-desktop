@@ -32,6 +32,9 @@ const SESSION_ENDING: u32 = 3;
 /// So the frontend has the monitor session in hand before its first `StateChanged` comes.
 const FIRST_STATE_DELAY: std::time::Duration = std::time::Duration::from_millis(100);
 const REASON_CHARS: usize = 63;
+/// The most logout holds of one app (one process, for an app with no app id) a session end is
+/// told of.
+const LOGOUT_PER_APP: usize = 8;
 /// How long a session end waits for the monitors to answer query-end: the spec gives an app 1 s
 /// to call `QueryEndResponse`, after holding off log off if it will.
 const QUERY_END_ANSWER: std::time::Duration = std::time::Duration::from_secs(1);
@@ -157,7 +160,17 @@ impl Inhibits {
             .filter_map(|(k, h)| Some((k, h.logout.as_ref()?)))
             .collect();
         v.sort_by(|a, b| a.0.cmp(b.0));
-        v.into_iter().map(|(_, l)| l.clone()).collect()
+        let mut per_app: HashMap<(&str, u32), usize> = HashMap::new();
+        (v.into_iter())
+            .filter(|(_, (app, _, pid))| {
+                // A sandboxed app counts once over all its processes; host apps have no app id.
+                let pid = if app.is_empty() { *pid } else { 0 };
+                let n = per_app.entry((app.as_str(), pid)).or_default();
+                *n += 1;
+                *n <= LOGOUT_PER_APP
+            })
+            .map(|(_, l)| l.clone())
+            .collect()
     }
 
     /// Whether a source says the desktop is locked; false while neither has answered, where a
@@ -1102,6 +1115,39 @@ mod tests {
                 ("org.gnome.TextEditor".to_string(), "Unsaved".to_string(), 7),
             ]
         );
+    }
+
+    #[test]
+    fn logout_holders_list_at_most_eight_holds_of_one_app() {
+        let (shared, _rx) = shared();
+        let held = |app: &str, pid| Held {
+            logout: Some((app.to_string(), String::new(), pid)),
+            ..Held::default()
+        };
+        {
+            let mut h = shared.held.lock().unwrap();
+            for i in 0..1000 {
+                h.insert(format!("/r/a{i:04}"), held("org.example.Flood", 7 + i % 10));
+            }
+            for i in 0..10 {
+                h.insert(format!("/r/b{i}"), held("", 7 + i % 2));
+            }
+            h.insert("/r/c".into(), held("org.gnome.TextEditor", 7));
+        }
+        let listed = shared.logout_holders();
+        let of = |app: &str, pid: Option<u32>| {
+            (listed.iter())
+                .filter(|l| l.0 == app && pid.is_none_or(|p| l.2 == p))
+                .count()
+        };
+        assert_eq!(of("org.example.Flood", None), 8);
+        assert_eq!(
+            of("", Some(7)),
+            5,
+            "an app with no app id counts per process"
+        );
+        assert_eq!(of("", Some(8)), 5);
+        assert_eq!(of("org.gnome.TextEditor", None), 1);
     }
 
     #[test]
