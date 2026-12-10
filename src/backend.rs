@@ -373,6 +373,13 @@ pub fn is_virtual(output: &Output) -> bool {
     screen_of(output) == Some(Screen::Virtual)
 }
 
+/// The outputs of the monitors parked out of the layout.
+pub fn parked_outputs(state: &State) -> Vec<Output> {
+    state.backend.as_ref().map_or_else(Vec::new, |b| {
+        b.parked.values().map(|p| p.output.clone()).collect()
+    })
+}
+
 /// Whether a connector scan or an output enable is due, so a monitor may still come.
 pub fn outputs_pending(state: &State) -> bool {
     match state.backend.as_ref() {
