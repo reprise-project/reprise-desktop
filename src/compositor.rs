@@ -9,7 +9,6 @@ use std::{
     os::{fd::AsFd, unix::net::UnixStream},
     path::PathBuf,
     rc::Rc,
-    sync::Arc,
     time::Duration,
 };
 
@@ -25,7 +24,7 @@ use smithay::{
         },
         wayland_protocols_misc::server_decoration::server::org_kde_kwin_server_decoration_manager::Mode as KdeDefaultMode,
         wayland_server::{
-            Display, DisplayHandle,
+            Display, DisplayHandle, ListeningSocket,
             backend::{ClientData, ClientId, DisconnectReason},
         },
     },
@@ -40,7 +39,6 @@ use smithay::{
         shell::kde::decoration::KdeDecorationState,
         shell::xdg::{XdgShellState, decoration::XdgDecorationState, dialog::XdgDialogState},
         shm::ShmState,
-        socket::ListeningSocketSource,
         xdg_toplevel_tag::XdgToplevelTagManager,
         xwayland_keyboard_grab::XWaylandKeyboardGrabState,
     },
@@ -194,6 +192,8 @@ pub struct State {
     /// Clients `drop_client` disconnected, and the ping that has their objects freed.
     dropped_clients: Vec<ClientId>,
     drop_kick: Ping,
+    /// Live clients by process or sandboxed app, for the cap the listening sockets keep.
+    pub census: crate::accept::Census,
     /// Idles `insert_idle_woken` queued that have not run, and the ping `turn_end` wakes the next
     /// poll with while any is owed.
     idles_owed: u32,
@@ -614,13 +614,10 @@ impl State {
         host: Host,
     ) -> Result<State, Box<dyn std::error::Error>> {
         let listening = listen()?;
-        let socket = listening.socket_name().to_string_lossy().into_owned();
-        handle.insert_source(listening, |stream, _, state| {
-            let data = ClientState::of_stream(&stream, None);
-            if let Err(e) = state.dh.insert_client(stream, Arc::new(data)) {
-                log::warn!("client refused: {e}");
-            }
-        })?;
+        let socket = (listening.socket_name().unwrap_or_default())
+            .to_string_lossy()
+            .into_owned();
+        crate::accept::listen(&handle, listening, crate::accept::PER_PEER)?;
         State::on_display(config, config_path, handle, signal, socket, host)
     }
 
@@ -1066,6 +1063,7 @@ impl State {
             handle,
             dropped_clients: Vec::new(),
             drop_kick,
+            census: Default::default(),
             idles_owed: 0,
             idle_wake,
             signal,
@@ -1294,10 +1292,10 @@ impl State {
 
 /// The first free socket from `wayland-0` on, as clients and tools that
 /// assume the first display expect.
-fn listen() -> Result<ListeningSocketSource, Box<dyn std::error::Error>> {
+fn listen() -> Result<ListeningSocket, Box<dyn std::error::Error>> {
     let mut last = None;
     for n in 0..33 {
-        match ListeningSocketSource::with_name(&format!("wayland-{n}")) {
+        match ListeningSocket::bind(format!("wayland-{n}")) {
             Ok(s) => return Ok(s),
             Err(e) => last = Some(e),
         }
@@ -1396,6 +1394,8 @@ pub struct ClientState {
     /// Whether it is the installed reprise-portal, read at the first input to it
     /// (`sandbox::is_portal_client`).
     pub portal: std::sync::OnceLock<bool>,
+    /// Its place in `State::census`, given back when it disconnects.
+    place: std::sync::Mutex<Option<crate::accept::Held>>,
     /// The pid `State::client_pid` reports in place of the socket's, so a test's client can
     /// stand for another process; while the process `sandbox.pidfd` holds runs, if any. Without a
     /// pidfd it counts as running, where a production client without one has no pid.
@@ -1433,8 +1433,16 @@ impl ClientState {
             remote_capture: Default::default(),
             recorder_capture: Default::default(),
             portal: Default::default(),
+            place: Default::default(),
             #[cfg(test)]
             pid: None,
+        }
+    }
+
+    pub fn holding(self, place: crate::accept::Held) -> Self {
+        ClientState {
+            place: std::sync::Mutex::new(Some(place)),
+            ..self
         }
     }
 }
@@ -1443,6 +1451,9 @@ impl ClientData for ClientState {
     fn initialized(&self, _client_id: ClientId) {}
     fn disconnected(&self, _client_id: ClientId, reason: DisconnectReason) {
         crate::clientlog::disconnected(&self.sandbox, &self.peer, &reason);
+        if let Ok(mut place) = self.place.lock() {
+            place.take();
+        }
     }
 }
 
@@ -1454,6 +1465,7 @@ mod tests {
         protocol::wl_output::WlOutput,
     };
     use std::io::{Read, Write};
+    use std::sync::Arc;
 
     struct Flood;
     impl GlobalDispatch<WlOutput, ()> for Flood {

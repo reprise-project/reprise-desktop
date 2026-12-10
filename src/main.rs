@@ -2,6 +2,7 @@ use reprisekit::{icontheme, raster, text, textedit, theme};
 
 reprisekit::strings!("reprise");
 
+mod accept;
 mod access;
 mod activation;
 mod animclock;
@@ -574,13 +575,12 @@ fn run(
         .insert_idle(|_| log::info!("session up"));
     let ran = event_loop.run(None, &mut state, State::turn_end);
     crash::ending();
-    ran?;
     tray::shutdown(&mut state);
     // Open windows end with the session: their places and apps are what the next
     // one restores.
     session::end(&mut state);
     shutdown(state, event_loop);
-    Ok(())
+    ran.map_err(Into::into)
 }
 
 /// After the loop stopped: clients go with the display, the session's variables
