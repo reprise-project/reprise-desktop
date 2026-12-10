@@ -3396,3 +3396,72 @@ fn a_file_name_pick_is_offered_on_shift_up_and_a_middle_press_asks_for_the_prima
     assert!(dlg.paste("new"));
     assert!(dlg.file_name().contains("new"));
 }
+
+#[test]
+fn a_cancelled_dialogs_read_does_not_replace_the_next() {
+    let t = tempfile::tempdir().unwrap();
+    let file = t.path().join("filedialog.toml");
+    let (first, slow, doc) = (
+        t.path().join("first"),
+        t.path().join("slow"),
+        t.path().join("doc"),
+    );
+    for d in [&first, &slow, &doc] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    std::fs::write(slow.join("slow.txt"), "").unwrap();
+    std::fs::write(doc.join("doc.txt"), "").unwrap();
+    let u = Theme::default().text;
+    let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
+    let mut h = host_of(&file, "test.app");
+    let keep = |_: &Item| true;
+    let read_of = |dir: &Path| {
+        read(
+            dir.to_path_buf(),
+            false,
+            keep,
+            1,
+            reprisekit::icontheme::LISTING_PX,
+        )
+    };
+
+    let mut cancelled = h.open(&first, open_fields(), u);
+    h.ensure_listed(&mut cancelled, &mut icons, &keep);
+    let key = ReadKey::of(&cancelled, h.folders.id(&slow), icons.scale());
+    let (answer, job) = Job::pair();
+    let start: StartRead = Box::new(move |path: &Path, _| {
+        let path = path.to_path_buf();
+        Job::spawn(None, move || {
+            read(path, false, keep, 1, reprisekit::icontheme::LISTING_PX)
+        })
+    });
+    h.again = Some((key.clone(), slow.clone(), start));
+    h.reading = Some((key, job));
+    let held = (Job::pair(), Job::pair(), Job::pair());
+    h.restyling = Some((held.0).1);
+    h.climbing = Some((slow.clone(), (held.1).1));
+    h.chevron = Some((h.folders.id(&slow), (held.2).1));
+    drop(cancelled);
+
+    let mut dlg = h.open(&doc, open_fields(), u);
+    assert!(
+        h.restyling.is_none() && h.climbing.is_none() && h.chevron.is_none(),
+        "opening a dialog drops the last dialog's restyle, climb and chevron reads"
+    );
+    h.ensure_listed(&mut dlg, &mut icons, &keep);
+    let names =
+        |dlg: &FileDlg| -> Vec<String> { dlg.entries().iter().map(|e| e.name.clone()).collect() };
+    assert_eq!(
+        (dlg.folder(), names(&dlg)),
+        (Some(h.folders.id(&doc)), vec!["doc.txt".to_string()]),
+        "the new dialog lists the folder it opened on"
+    );
+
+    answer.send(read_of(&slow)).ok();
+    h.take_thumbs(&mut dlg, &mut icons);
+    assert_eq!(
+        (shown(&h), names(&dlg)),
+        (doc, vec!["doc.txt".to_string()]),
+        "the dialog and File name stay on doc once the cancelled read lands"
+    );
+}
