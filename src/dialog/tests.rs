@@ -9,10 +9,10 @@ use super::{
 };
 use crate::config::PowerConfig;
 use crate::raster::Canvas;
-use crate::text::{split_mnemonic, wrap};
+use crate::text::wrap;
 use crate::textedit::EditKey;
 use crate::theme::Color;
-use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W, BarHit, LINE_H};
+use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W, LINE_H};
 use reprisekit::controls::combo;
 use reprisekit::controls::form::Key;
 use reprisekit::controls::metrics::ControlMetrics;
@@ -41,17 +41,52 @@ fn yes_no(name: &str) -> Dialog {
         default: 0,
         text_h: None,
         badge: false,
+        field: None,
     };
     let answers = vec![Outcome::Close, Outcome::Close];
     message("Confirm File Delete", Some("user-trash-full"), t, answers)
 }
 
-/// `d` fitted to `theme` and laid out on a scale 1 output, a form's text lines and buttons filled
-/// in where its items draw them (`Form::note_line`).
-fn laid(theme: &Theme, text: &TextRenderer, d: &mut Dialog) -> DialogLayout {
+/// A dialog's layout with where a form's items draw: its text lines (`Form::note_line`), its
+/// field's label, field and drop button, and its buttons.
+struct Laid {
+    layout: DialogLayout,
+    lines: Vec<(Rect, String)>,
+    field_label: Option<Rect>,
+    field: Option<Rect>,
+    drop: Option<Rect>,
+    buttons: Vec<Rect>,
+    /// The look's control sizes the form was laid out with.
+    controls: ControlMetrics,
+}
+
+impl std::ops::Deref for Laid {
+    type Target = DialogLayout;
+
+    fn deref(&self) -> &DialogLayout {
+        &self.layout
+    }
+}
+
+/// `d` fitted to `theme` and laid out on a scale 1 output.
+fn laid(theme: &Theme, text: &TextRenderer, d: &mut Dialog) -> Laid {
+    laid_at(theme, text, d, 1)
+}
+
+/// [`laid`] on an output at `scale`.
+fn laid_at(theme: &Theme, text: &TextRenderer, d: &mut Dialog, scale: i32) -> Laid {
     use reprisekit::controls::{dlgtemplate::BUTTON_IDS, form::Control};
-    d.fit(theme, text, 1);
-    let mut l = DialogLayout::compute(theme, text, d);
+    d.fit(theme, text, scale);
+    let layout = DialogLayout::compute_at(theme, d, scale);
+    let mut l = Laid {
+        buttons: layout.buttons.clone(),
+        layout,
+        lines: Vec::new(),
+        field_label: None,
+        field: None,
+        drop: None,
+        controls: theme.look.controls_at_100().grown(theme.text),
+    };
     let Some(form) = d.form().map(FormDialog::open_page) else {
         return l;
     };
@@ -65,16 +100,50 @@ fn laid(theme: &Theme, text: &TextRenderer, d: &mut Dialog) -> DialogLayout {
             })
             .collect();
     }
+    l.field_label = form.rect("label");
+    l.field = form.rect(form::FIELD);
+    if let (Some(r), Some(c)) = (l.field, field_combo(d)) {
+        l.drop = Some(combo::layout(c, r, &l.controls).drop);
+    }
     l.buttons = BUTTON_IDS.iter().map_while(|id| form.rect(id)).collect();
     l
 }
 
+/// Run's or Rename Desktop's combo: the built form's, else the one it is built from.
+fn field_combo(d: &Dialog) -> Option<&combo::Combo> {
+    use reprisekit::controls::form::Control;
+    let f = d.form()?;
+    match f.form.item(form::FIELD).map(|i| &i.control) {
+        Some(Control::Combo(c)) => Some(c),
+        _ => match &f.measured {
+            Some(Measured::Template(TemplateBox { field: Some(t), .. })) => Some(&t.field.combo),
+            _ => None,
+        },
+    }
+}
+
+/// [`field_combo`] to change.
+fn field_combo_mut(d: &mut Dialog) -> &mut combo::Combo {
+    use reprisekit::controls::form::Control;
+    let f = d.form_mut().expect("a form");
+    if f.form.item(form::FIELD).is_some() {
+        return match f.form.item_mut(form::FIELD).map(|i| &mut i.control) {
+            Some(Control::Combo(c)) => c,
+            _ => unreachable!("the field is a combo"),
+        };
+    }
+    match &mut f.measured {
+        Some(Measured::Template(TemplateBox { field: Some(t), .. })) => &mut t.field.combo,
+        _ => panic!("a box with a field"),
+    }
+}
+
 /// A click on button `i` of `d` laid out as `l`: what its release answers.
-fn click_button(d: &mut Dialog, l: &DialogLayout, i: usize, text: &TextRenderer) -> Outcome {
+fn click_button(d: &mut Dialog, l: &Laid, i: usize, text: &TextRenderer) -> Outcome {
     let r = l.buttons[i];
     let px = Theme::default().fonts.size_px;
     let hit = l.hit(d, r.x + r.width / 2, r.y + r.height / 2, text, px);
-    d.click(hit);
+    d.click(hit, false);
     d.release(hit)
 }
 
@@ -121,7 +190,7 @@ fn tree_of(
     let text = TextRenderer::load(&FontConfig::default());
     let mut d = d.clone();
     d.fit(&theme, &text, 1);
-    let layout = DialogLayout::compute(&theme, &text, &d);
+    let layout = DialogLayout::compute(&theme, &d);
     let mut t = reprisekit::access::Tree::window(&d.title, layout.size);
     let focus = access(&d, &layout, &text, theme.fonts.size_px, &mut t);
     (t, focus)
@@ -138,7 +207,7 @@ fn history() -> Vec<String> {
 /// with little room, so its five commands scroll.
 fn run_squeezed() -> Dialog {
     let mut d = Dialog::run(&history());
-    d.field.as_mut().unwrap().combo.rows = 3;
+    field_combo_mut(&mut d).rows = 3;
     d
 }
 
@@ -154,10 +223,8 @@ fn render(theme: &Theme, text: &TextRenderer, l: &DialogLayout, d: &Dialog) -> C
         None,
         None,
         d,
-        false,
         Lit::default(),
         Cues::NONE,
-        true,
         true,
         None,
         None,

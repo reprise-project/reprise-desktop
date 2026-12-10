@@ -1962,8 +1962,8 @@ fn opening_a_launcher_not_allowed_yet_asks_and_allow_launching_launches_what_it_
             .collect::<Vec<_>>()
             .join("|");
         let enter = form.key(Key::Enter);
-        let press = |i| f.event(Event::Pressed(msgbox::button_id(i)));
-        (shown, f.event(enter), press(0), press(1))
+        let press = |i| f.outcome(Event::Pressed(msgbox::button_id(i)));
+        (shown, f.outcome(enter), press(0), press(1))
     };
 
     h.state.open_document(&path, None, Confirm::Ask, false);

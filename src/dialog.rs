@@ -5,13 +5,12 @@ use self::Kind as FormKind;
 use crate::config::Action;
 use crate::raster::Rect;
 use crate::text::{DialogFont, TextRenderer};
-use crate::textedit::{EditKey, TextEdit};
+use crate::textedit::TextEdit;
 use crate::theme::Theme;
 use reprisekit::controls::combo::Combo;
 use reprisekit::controls::dlgtemplate::Template;
 use reprisekit::controls::endsession::Goal;
-use reprisekit::controls::pathcomplete::{self, PathComplete};
-use reprisekit::controls::scrollbar::ThumbDrag;
+use reprisekit::controls::pathcomplete::PathComplete;
 use reprisekit::controls::traycustomize::{self, TrayCustomize};
 use reprisekit::frame::CaptionButton;
 use reprisekit::pointer::Pointer;
@@ -26,8 +25,8 @@ mod layout;
 mod tests;
 mod welcome;
 
-pub use self::draw::{access, draw_at, draw_drop, draw_field};
-pub use self::form::{FormDialog, Kind, Measured, TemplateBox};
+pub use self::draw::{access, draw_at, draw_drop};
+pub use self::form::{FormDialog, Kind, Measured, TemplateBox, TemplateField};
 pub(crate) use self::input::tray_part;
 pub(crate) use self::layout::FORM_CLIENT;
 use self::layout::{CAPTION_H, DIALOG_FRAME, client_shift};
@@ -38,12 +37,6 @@ use self::welcome::{IconButton, draw_icon_button, draw_welcome};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DialogAction {
     Cancel,
-    /// Run the text field's content; inert while it is empty.
-    RunField,
-    /// Name desktop n the text field's content; empty gives back its number.
-    RenameDesktop(usize),
-    /// Run's Browse...: open Browse, the pick lands in the field.
-    BrowseRun,
     /// Run this `[power]` standby command, reporting a refusal (`sessionend::sleep`).
     StandBy(String),
     /// Run this `[power]` hibernate command, as `StandBy` does.
@@ -85,39 +78,10 @@ pub struct DialogButton {
     pub tip: Option<String>,
 }
 
-/// Run's command line: an editable combo over earlier commands, newest first. Opens on the last
-/// command selected.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Field {
-    pub label: String,
-    pub combo: Combo,
-    pub thumb: ThumbDrag,
-    /// A typed path's completion.
-    pub complete: PathComplete,
-}
-
 pub const HISTORY_MAX: usize = 26;
 
 /// The most rows Run's drop list shows.
 pub const LIST_ROWS: usize = 8;
-
-impl Field {
-    pub fn edit(&self) -> Option<&TextEdit> {
-        self.combo.edit.as_ref()
-    }
-
-    fn edit_mut(&mut self) -> Option<&mut TextEdit> {
-        self.combo.edit.as_mut()
-    }
-
-    /// An editing key into the field, through its completion.
-    fn edit_key(&mut self, k: EditKey) -> bool {
-        match self.combo.edit.as_mut() {
-            Some(e) => self.complete.edit(e, k),
-            None => false,
-        }
-    }
-}
 
 /// Add `cmd` to the front of `history`, dropping an earlier copy and
 /// anything past `HISTORY_MAX`.
@@ -130,13 +94,11 @@ pub fn remember(history: &mut Vec<String>, cmd: &str) {
 /// How the dialog is drawn, with the state only that kind has.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Style {
-    /// The classic grey dialog with a caption bar, a field and a row of buttons on `template`.
-    Classic { template: Template },
     /// Log Off or Turn Off Computer: the Blue `powerpanel`, or under glass a framed dialog with
     /// push buttons unless the panel is to be Blue there too.
     Welcome(Box<Welcome>),
-    /// A form: the message boxes, End Program, and the forms laid out around their measured
-    /// text (the session-end prompt, the location prompt).
+    /// A form: the message boxes, Run, Rename Desktop, End Program, and the forms laid out
+    /// around their measured text (the session-end prompt, the location prompt).
     Form(Box<FormDialog>),
     /// The `traycustomize` control in a fixed frame.
     TrayCustomize(Box<TrayCustomize>),
@@ -202,12 +164,12 @@ pub struct Dialog {
     /// `icon`, which still names the caption's and the switcher's icon.
     pub art: Option<&'static [&'static reprisekit::art::icons::Icon]>,
     pub text: String,
-    pub field: Option<Field>,
+    /// A Welcome panel's buttons, drawn from its model ([`Dialog::sync_welcome`]).
     pub buttons: Vec<DialogButton>,
     /// ? button in the caption (Run).
     pub help: bool,
-    /// Classic button the pointer rests on or holds; a held one draws pushed while the pointer is
-    /// on it and acts on release there.
+    /// The Welcome panel's button the pointer rests on or holds; a held one draws pushed while
+    /// the pointer is on it and acts on release there.
     pub pointer: Pointer<usize>,
     /// The caption button a styled look lights under the pointer.
     pub caption_hot: Option<CaptionButton>,
@@ -216,18 +178,6 @@ pub struct Dialog {
     pub caption_box: Pointer<CaptionButton>,
     /// Pointer on the ? box; it does nothing when clicked.
     pub help_box: Pointer<()>,
-    /// Part of the text field the pointer rests on; the drop button lights only from itself.
-    pub field_lit: Pointer<FieldPart>,
-    /// In a dialog with a field, the button Tab moved focus to (`None`: the field). It wears the
-    /// default ring and dotted rectangle; Enter and Space press it.
-    pub button_focus: Option<usize>,
-}
-
-/// A part of a dialog's text field that the pointer lights.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FieldPart {
-    Edit,
-    Drop,
 }
 
 impl Dialog {
@@ -239,15 +189,12 @@ impl Dialog {
             icon: None,
             art: None,
             text: String::new(),
-            field: None,
             buttons: Vec::new(),
             help: false,
             pointer: Pointer::new(),
             caption_hot: None,
             caption_box: Pointer::new(),
             help_box: Pointer::new(),
-            field_lit: Pointer::new(),
-            button_focus: None,
         }
     }
 
@@ -350,8 +297,9 @@ impl Dialog {
                 | FormKind::Location(_)
                 | FormKind::Launcher(..)
                 | FormKind::Message(_) => true,
+                FormKind::Run | FormKind::Rename(_) => false,
             },
-            Style::Classic { .. } | Style::Welcome(_) | Style::TrayCustomize(_) => false,
+            Style::Welcome(_) | Style::TrayCustomize(_) => false,
         }
     }
 
@@ -372,6 +320,30 @@ impl Dialog {
 
 #[cfg(test)]
 impl Dialog {
+    /// Run's or Rename Desktop's line, once fitted.
+    pub(crate) fn field_edit(&self) -> Option<&crate::textedit::TextEdit> {
+        use reprisekit::controls::form::Control;
+        match &self.form()?.form.item(form::FIELD)?.control {
+            Control::Combo(c) => c.edit.as_ref(),
+            _ => None,
+        }
+    }
+
+    /// Where Run's or Rename Desktop's field draws, once fitted.
+    pub(crate) fn field_rect(&self) -> Option<Rect> {
+        self.form()?.form.rect(form::FIELD)
+    }
+
+    /// The field's path completion and its line, once fitted.
+    pub(crate) fn completion(
+        &mut self,
+    ) -> Option<(
+        &mut reprisekit::controls::pathcomplete::PathComplete,
+        &mut crate::textedit::TextEdit,
+    )> {
+        self.form_mut()?.form.completion_mut()
+    }
+
     /// A built form's push buttons in order: each label, whether it is live and whether it is
     /// the default.
     pub(crate) fn message_buttons(&self) -> Vec<(String, bool, bool)> {
@@ -452,7 +424,7 @@ pub enum Outcome {
     /// Run what the user typed in the field: spawned like `Spawn`, and
     /// remembered in the Run history.
     Run(String),
-    /// [`DialogAction::RenameDesktop`] with the field's trimmed text.
+    /// Rename Desktop's OK: desktop n's new name, the field's trimmed text.
     RenameDesktop(usize, String),
     Act(Action),
     BrowseRun,

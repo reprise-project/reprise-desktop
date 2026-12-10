@@ -54,6 +54,6 @@ impl State {
 
 /// The dialog's completion, its edit, and the folder a relative path names from.
 fn completion(d: &mut Dialog) -> Option<(&mut PathComplete, &mut TextEdit, Option<PathBuf>)> {
-    let f = d.field.as_mut()?;
-    Some((&mut f.complete, f.combo.edit.as_mut()?, None))
+    let (pc, edit) = d.form_mut()?.form.completion_mut()?;
+    Some((pc, edit, None))
 }

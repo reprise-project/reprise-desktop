@@ -1,69 +1,10 @@
 use super::*;
 use crate::raster::Canvas;
-use crate::text::Align;
-use reprisekit::classic::widgets::draw_label;
-use reprisekit::controls::combo;
-use reprisekit::controls::form::BAND_ABOVE;
 use reprisekit::cues::Cues;
 use reprisekit::frame::FrameState;
 use reprisekit::look::Paint;
-use reprisekit::look::widgets::{draw_button, draw_dialog_band, on_dialog_content};
+use reprisekit::look::widgets::draw_button;
 use reprisekit::pointer::{Interaction, Lit, lit_of};
-
-/// The Run box's sunken field, drop button and value. Its caret is the
-/// only one a dialog blinks, so a blink repaints just this over the kept
-/// canvas; the field fills its own background, so nothing blends twice.
-/// The focused field shows its caret and selection only while `keyed`.
-pub fn draw_field(
-    c: &mut Canvas,
-    theme: &Theme,
-    text: &TextRenderer,
-    layout: &DialogLayout,
-    d: &Dialog,
-    caret: bool,
-    keyed: bool,
-) {
-    let px = theme.fonts.size_px;
-    if let (Some(fr), Some(field)) = (layout.field, &d.field) {
-        let s = theme.scale.max(1);
-        let p = match band(layout, d) {
-            Some((client, y)) => on_dialog_content(&theme.paint(), client.scaled(s), y * s),
-            None => theme.paint(),
-        };
-        let focused = d.button_focus.is_none();
-        let lay = combo::layout(&field.combo, fr, &layout.controls);
-        let drop = d.field_lit.of(FieldPart::Drop);
-        let lit = combo::ComboLit {
-            frame: match drop {
-                Interaction::Idle => d.field_lit.of(FieldPart::Edit),
-                lit => lit,
-            },
-            drop,
-        };
-        combo::draw(
-            c,
-            text,
-            &p,
-            &field.combo,
-            &lay,
-            focused,
-            false,
-            reprisekit::textedit::Caret::new(focused && keyed, caret),
-            lit,
-            px,
-        );
-    }
-}
-
-/// A template dialog's client and the top of the band its button row sits in, in logical px.
-fn band(layout: &DialogLayout, d: &Dialog) -> Option<(Rect, i32)> {
-    if !matches!(d.style, Style::Classic { .. }) {
-        return None;
-    }
-    let client = layout.frame?.client;
-    let top = layout.buttons.iter().map(|b| b.y).min()?;
-    Some((client, top - BAND_ABOVE))
-}
 
 /// Render `d` at `theme.scale`; `layout` is the logical layout, `icon` the
 /// dialog's 32 px (times scale) icon unless `d.art` takes its place,
@@ -76,14 +17,11 @@ pub fn draw_at(
     icon: Option<&Canvas>,
     caption_icon: Option<&Canvas>,
     d: &Dialog,
-    caret: bool,
     lit: Lit<usize>,
     cues: Cues,
     // Whether the dialog has the keyboard. An inactive one draws a grey
     // caption, no default ring and no focus rectangle.
     active: bool,
-    // Whether typing reaches it, which lights its field (`draw_field`).
-    keyed: bool,
     preedit: Option<&reprisekit::textedit::Preedit>,
     // The clock its moving parts draw at, while it has the keyboard.
     clock: Option<std::time::Duration>,
@@ -127,10 +65,6 @@ pub fn draw_at(
             layout.help.map(|_| d.help_box.of(())),
         );
     }
-    let paint = match band(layout, d) {
-        Some((client, y)) => draw_dialog_band(&mut c, &paint, client.scaled(s), y * s),
-        None => paint,
-    };
 
     if let Some(f) = d.form() {
         draw_form(&mut c, &paint, theme, text, f, dots);
@@ -159,47 +93,9 @@ pub fn draw_at(
         let r = r.scaled(s);
         draw_delete_badge(&mut c, r.x, r.y, s);
     }
-    let ink_scale = c.scale();
-    for (r, line) in &layout.lines {
-        text.draw(
-            &mut c,
-            text.ink_box(r.scaled(s), line, false, px, ink_scale),
-            line,
-            false,
-            cs.button_text,
-            Align::Left,
-            px,
-        );
-    }
-    if let (Some(lr), Some(field)) = (layout.field_label, &d.field) {
-        draw_label(
-            &mut c,
-            text,
-            text.ink_box(
-                lr.scaled(s),
-                &reprisekit::text::split_mnemonic(&field.label).0,
-                false,
-                px,
-                ink_scale,
-            ),
-            &paint.label(&field.label),
-            false,
-            cs.button_text,
-            Align::Left,
-            px,
-            s,
-        );
-    }
-    draw_field(&mut c, theme, text, layout, d, caret, keyed);
     for (i, (r, b)) in layout.buttons.iter().zip(&d.buttons).enumerate() {
-        // With no field to hold the focus, the default button has it and
-        // wears the dotted focus rectangle. With one, a button Tab moved
-        // to has it and takes the ring from the default.
-        let (ring, focus) = match (&d.field, d.button_focus) {
-            (None, _) => (b.default, b.default && dots),
-            (Some(_), Some(f)) => (f == i, f == i && dots),
-            (Some(_), None) => (b.default, false),
-        };
+        // The default button has the focus and wears the dotted focus rectangle.
+        let (ring, focus) = (b.default, b.default && dots);
         if b.action == DialogAction::ToggleUpdates {
             let checked = welcome_installs(d);
             let ptr = lit_of(lit, i);
@@ -232,9 +128,6 @@ pub fn draw_at(
             px,
         );
     }
-    if let Some((f, l)) = layout.completion(d) {
-        pathcomplete::draw(&f.complete, &mut c, text, &paint, &l, px);
-    }
     c
 }
 
@@ -243,10 +136,9 @@ fn welcome_installs(d: &Dialog) -> bool {
     matches!(&d.style, Style::Welcome(w) if w.panel.installs_updates())
 }
 
-/// `d`'s `access` part under the dialog node `ROOT`, in dialog
-/// coordinates: its text, Run's labelled field, a form's controls, and the
-/// buttons. Returns the node with the focus: the field, the
-/// form's focused control, else the default button.
+/// `d`'s `access` part under the dialog node `ROOT`, in dialog coordinates: a form's controls,
+/// or a Welcome panel's buttons. Returns the node with the focus: the form's focused control,
+/// else the default button.
 pub fn access(
     d: &Dialog,
     layout: &DialogLayout,
@@ -263,40 +155,6 @@ pub fn access(
     if let Some(f) = d.form() {
         focus = f.form.access(tree, ROOT, text, px);
     }
-    if let Some((first, _)) = layout.lines.first() {
-        let all = layout.lines.iter().fold(*first, |u, (r, _)| u.union(r));
-        tree.push(
-            ROOT,
-            "text",
-            ax::label(all, &d.text.replace('\n', " "), true),
-        );
-    }
-    if let (Some(fr), Some(field)) = (layout.field, &d.field) {
-        let label = layout
-            .field_label
-            .map(|lr| tree.push(ROOT, "field label", ax::label(lr, &field.label, true)));
-        let lay = combo::layout(&field.combo, fr, &layout.controls);
-        focus = Some(combo::access_unlabelled(
-            &field.combo,
-            &lay,
-            text,
-            px,
-            tree,
-            ROOT,
-            "field",
-        ));
-        let combo_id = reprisekit::access::Tree::id_of(ROOT, "field");
-        // An editable combo's text input is what holds the keyboard, so it carries the name too.
-        let edit_id = reprisekit::access::Tree::id_of(combo_id, "edit");
-        for id in [combo_id, edit_id] {
-            if let (Some(l), Some(n)) = (label, tree.get_mut(id)) {
-                n.push_labelled_by(l);
-            }
-        }
-        if let Some((f, l)) = layout.completion(d) {
-            pathcomplete::access(&f.complete, &l, tree, combo_id);
-        }
-    }
     let mut default = None;
     for (i, (r, b)) in layout.buttons.iter().zip(&d.buttons).enumerate() {
         let n = if b.action == DialogAction::ToggleUpdates {
@@ -309,9 +167,6 @@ pub fn access(
         let id = tree.push(ROOT, ("button", i), n);
         if b.default {
             default = Some(id);
-        }
-        if d.button_focus == Some(i) {
-            focus = Some(id);
         }
     }
     focus.or(default).unwrap_or(ROOT)
@@ -337,33 +192,16 @@ pub fn draw_delete_badge(c: &mut Canvas, x: i32, y: i32, s: i32) {
     reprisekit::art::icons::DELETE_BADGE.paint(c, x + 3 * s, y + 18 * s, s);
 }
 
-/// Run's open drop list at `theme.scale` on a canvas of its own, which shows on a node over the
-/// dialog so the list can reach past its edges: the list with its shadow, and the canvas's rect
-/// in dialog px.
-pub fn draw_drop(
-    theme: &Theme,
-    text: &TextRenderer,
-    layout: &DialogLayout,
-    d: &Dialog,
-) -> Option<(Canvas, Rect)> {
-    let f = d.field.as_ref().filter(|f| f.combo.open.is_some())?;
-    let l = layout.list(d)?;
-    let (s, shadow) = (theme.scale.max(1), combo::list_shadow(theme));
+/// A form's open drop list at `theme.scale` on a canvas of its own, which shows on a node over
+/// the dialog so the list can reach past its edges: the list with its shadow, and the canvas's
+/// rect in dialog px.
+pub fn draw_drop(theme: &Theme, text: &TextRenderer, d: &Dialog) -> Option<(Canvas, Rect)> {
+    use reprisekit::controls::hosted::Hosted;
+    let form = &d.form()?.form;
+    let l = form.is_hosted().then(|| form.spots())?.first()?.rect;
+    let (s, shadow) = (theme.scale.max(1), form.shadow(theme));
     let at = Rect::new(l.x, l.y, l.width + shadow, l.height + shadow);
     let mut c = Canvas::new((at.width * s).max(1) as u32, (at.height * s).max(1) as u32);
-    let moved = |r: Rect| Rect::new(r.x - at.x, r.y - at.y, r.width, r.height);
-    combo::draw_list(
-        &mut c,
-        text,
-        &theme.paint(),
-        &f.combo.items,
-        f.combo.open,
-        f.combo.top,
-        f.combo.rows,
-        moved(l),
-        layout.scrollbar(d).map(moved),
-        None,
-        theme.fonts.size_px,
-    );
+    form.draw_level(0, &mut c, (-at.x, -at.y), theme, text);
     Some((c, at))
 }

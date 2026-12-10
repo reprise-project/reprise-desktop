@@ -849,13 +849,11 @@ impl State {
     /// Open Run box `d` (Run, or Task Manager's New Task) with the Start menu names its
     /// completion lists.
     pub fn open_run_box(&mut self, mut d: crate::dialog::Dialog) {
-        if let Some(f) = d.field.as_mut() {
-            let listed = reprisefs::apps::one_per_name(&self.app_index);
-            let names = (self.app_index.iter().zip(listed))
-                .filter(|(_, l)| *l)
-                .map(|(a, _)| a.name.clone());
-            f.complete.set_names(names.collect());
-        }
+        let listed = reprisefs::apps::one_per_name(&self.app_index);
+        let names = (self.app_index.iter().zip(listed))
+            .filter(|(_, l)| *l)
+            .map(|(a, _)| a.name.clone());
+        d.set_run_names(names.collect());
         self.open_dialog(d);
     }
 

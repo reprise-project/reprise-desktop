@@ -1,24 +1,17 @@
 use super::*;
-use crate::text::{access_key, split_mnemonic};
-use crate::textedit::EditKey;
-use reprisekit::controls::combo;
+use crate::text::split_mnemonic;
 use reprisekit::controls::form::{FocusedEdit, Key};
 use reprisekit::pointer::{Lit, Shape};
 
 impl Dialog {
-    /// A key. A form takes it first. Otherwise Enter presses the default button, Escape cancels,
-    /// text edits the field. With Run's drop list open, Up/Down move the highlight, Enter takes it,
-    /// Escape closes the list only.
+    /// A key: a form, a Welcome panel or the tray's page takes it.
     pub fn key(&mut self, key: Key) -> Outcome {
         if let Some(f) = self.form_mut() {
             return f.key(key);
         }
-        // Ctrl+Enter, Ctrl+Home and Ctrl+End are their own keys only in
-        // a form's memo.
+        // Ctrl+Enter is its own key only in a form's memo.
         let key = match key {
             Key::NewLine => Key::Enter,
-            Key::DocEdge { end: false, select } => Key::Edit(EditKey::Home { select }),
-            Key::DocEdge { end: true, select } => Key::Edit(EditKey::End { select }),
             k => k,
         };
         if matches!(self.style, Style::Welcome(_)) {
@@ -35,72 +28,13 @@ impl Dialog {
             };
             return Self::tray_outcome(t.key(key));
         }
-        if self.button_focus.is_none()
-            && let Some(f) = self.field.as_mut().filter(|f| f.combo.open.is_none())
-            && let Some(k) = pathcomplete::nav_key(&key)
-            && let Some(e) = f.combo.edit.as_mut()
-            && f.complete.nav(e, k)
-        {
-            return Outcome::Redraw;
-        }
-        if self.field.is_some()
-            && let Some(out) = self.field_focus_key(&key)
-        {
-            return out;
-        }
-        // Typing into the field closes its list.
-        if let Some(f) = self.field.as_mut().filter(|f| f.combo.open.is_some()) {
-            match (f.combo.key(key.clone()), &key) {
-                (
-                    combo::Act::None,
-                    Key::Access(_) | Key::Backspace | Key::Edit(_) | Key::Char(_) | Key::Space,
-                ) => f.combo.open = None,
-                (combo::Act::None, _) => return Outcome::Nothing,
-                _ => return Outcome::Redraw,
-            }
-        }
-        match key {
-            Key::Escape => Outcome::Close,
-            Key::Enter => match self.buttons.iter().position(|b| b.default) {
-                Some(i) => self.press(i),
-                None => Outcome::Nothing,
-            },
-            Key::Up | Key::Down | Key::Drop => match self.field.as_mut() {
-                Some(f) => redraw_if(f.combo.key(key) != combo::Act::None),
-                None => Outcome::Nothing,
-            },
-            Key::Backspace => match self.field.as_mut() {
-                Some(f) => redraw_if(f.edit_key(EditKey::Backspace { word: false })),
-                None => Outcome::Nothing,
-            },
-            Key::Edit(EditKey::Insert(s)) => {
-                match self.field.as_mut().filter(|f| f.edit().is_some()) {
-                    Some(f) => {
-                        f.edit_key(EditKey::Insert(s));
-                        Outcome::Redraw
-                    }
-                    None => Outcome::Nothing,
-                }
-            }
-            Key::Edit(k) => match self.field.as_mut() {
-                Some(f) => redraw_if(f.edit_key(k)),
-                None => Outcome::Nothing,
-            },
-            Key::Char(c) => self.key(Key::Edit(EditKey::Insert(c.to_string()))),
-            Key::Space => self.key(Key::Edit(EditKey::Insert(" ".into()))),
-            Key::Access(c) => self.press_access(&c.to_string()),
-            Key::Tab { .. } | Key::PageUp | Key::PageDown | Key::GoBack => Outcome::Nothing,
-            // Left, Right, Home and End reach a field folded into an
-            // `Edit` key; bare, they mean nothing here.
-            Key::Left | Key::Right | Key::Home | Key::End => Outcome::Nothing,
-            Key::NewLine | Key::DocEdge { .. } => unreachable!("read as Enter, Home or End above"),
-        }
+        Outcome::Nothing
     }
 
     /// What the close box and the Close bind answer: what Escape answers on the box as it opens.
     pub fn dismiss(&self) -> Outcome {
         match &self.style {
-            Style::Form(f) => f.event(reprisekit::controls::form::Event::Cancel),
+            Style::Form(f) => f.outcome(reprisekit::controls::form::Event::Cancel),
             _ => Outcome::Close,
         }
     }
@@ -108,14 +42,6 @@ impl Dialog {
     /// The pointer let go over `over`. A form's held push button acts now (on the release, not
     /// the press), and a held thumb lets go.
     pub fn release(&mut self, over: Option<DialogHit>) -> Outcome {
-        if self.field.as_mut().is_some_and(|f| f.thumb.release()) {
-            return Outcome::Redraw;
-        }
-        if self.field_lit.holding() {
-            self.field_lit.motion(field_part(over));
-            self.field_lit.release();
-            return Outcome::Redraw;
-        }
         if let Some(t) = self.tray_mut() {
             return Self::tray_outcome(t.release(tray_part(over)));
         }
@@ -138,54 +64,16 @@ impl Dialog {
             .is_some_and(|t| t.tick(now) != traycustomize::Event::None)
     }
 
-    /// A left press other than on a button. A form takes it first; on the drop arrow
-    /// it toggles the list, on a row takes the entry, on the scroll arrows scrolls, elsewhere
-    /// closes an open list. Not the file picker's (see `key`).
-    pub fn click(&mut self, hit: Option<DialogHit>) -> Outcome {
+    /// A left press other than on a Welcome panel's button: a form or the tray's page takes it.
+    /// With Shift held (`extend`) a press in a form's field extends its selection.
+    pub fn click(&mut self, hit: Option<DialogHit>, extend: bool) -> Outcome {
         if let Some(f) = self.form_mut() {
-            return f.click(hit);
+            return f.click(hit, extend);
         }
         if let Some(t) = self.tray_mut() {
             return Self::tray_outcome(t.click(tray_part(hit)));
         }
-        if hit == Some(DialogHit::Drop) && self.field.is_some() {
-            // The drop button draws held until the release, and the
-            // field takes the focus.
-            self.field_lit.press(Some(FieldPart::Drop), false);
-            self.button_focus = None;
-        }
-        let Some(f) = self.field.as_mut() else {
-            return Outcome::Nothing;
-        };
-        if let (Some(DialogHit::Completion(i)), Some(e)) = (hit, f.combo.edit.as_mut()) {
-            f.complete.take(e, i);
-            return Outcome::Redraw;
-        }
-        let completing = f.complete.is_open();
-        f.complete.close();
-        if completing {
-            return Outcome::Redraw;
-        }
-        let c = &mut f.combo;
-        let open = c.open.is_some();
-        match hit {
-            Some(DialogHit::Drop) => {
-                c.toggle();
-                Outcome::Redraw
-            }
-            Some(DialogHit::Row(i)) if open => {
-                c.pick(i);
-                Outcome::Redraw
-            }
-            // The bar is part of the list: a press on it keeps it open,
-            // and one on the thumb grabs it until the release.
-            Some(DialogHit::ListBar(bar)) if open => redraw_if(c.press_bar(bar, &mut f.thumb)),
-            _ if open => {
-                c.open = None;
-                Outcome::Redraw
-            }
-            _ => Outcome::Nothing,
-        }
+        Outcome::Nothing
     }
 
     /// The second press of a double click. In a form's edit field it selects the word there, on
@@ -198,18 +86,11 @@ impl Dialog {
             };
             return f.double_click(h);
         }
-        self.click(hit)
+        self.click(hit, false)
     }
 
-    /// The wheel turned `rows` rows (down is positive) while Run's completion list shows
-    /// `shown` rows: true when the list has a scrollbar and scrolled, so nothing under it does.
-    pub fn wheel_completion(&mut self, shown: usize, rows: i32) -> bool {
-        (self.field.as_mut()).is_some_and(|f| f.complete.wheel(shown, rows))
-    }
-
-    /// The wheel turned `rows` rows (down is positive) over `hit`. A form takes it as
-    /// `Form::wheel` does, Run's open drop list scrolls anywhere. Not the tray dialog's or the
-    /// file picker's.
+    /// The wheel turned `rows` rows (down is positive) over `hit`: a form takes it as
+    /// `Form::wheel` does. Not the tray dialog's.
     pub fn wheel(&mut self, hit: Option<DialogHit>, rows: i32) -> Outcome {
         if let Some(f) = self.form_mut() {
             let h = match hit {
@@ -219,217 +100,48 @@ impl Dialog {
             let ev = f.form.wheel(h, rows);
             return f.event(ev);
         }
-        match self.field.as_mut() {
-            Some(f) if f.combo.open.is_some() => redraw_if(f.combo.scroll(rows)),
-            _ => Outcome::Nothing,
-        }
+        Outcome::Nothing
     }
 
-    /// A press in the field `x` px from its text's origin (the list is
-    /// closed): the caret goes to the nearest char boundary, extending the
-    /// selection with Shift held (`extend`), else dropping it.
-    pub fn press_field(&mut self, text: &TextRenderer, px: u32, x: i32, extend: bool) -> Outcome {
-        let Some(f) = self.field.as_mut().filter(|f| f.combo.open.is_none()) else {
-            return Outcome::Nothing;
-        };
-        let i = f.combo.edit_index(text, px, x);
-        let closed = f.complete.is_open();
-        f.complete.close();
-        let placed = f.edit_mut().is_some_and(|e| e.place(i, extend));
-        redraw_if(self.button_focus.take().is_some() || placed || closed)
-    }
-
-    /// A right press, ahead of the edit menu: the field or a page's edit field under it takes
-    /// the keyboard, its caret moving to the press unless the press is inside its selection.
-    /// `false` when no field is there.
-    pub fn right_press(&mut self, text: &TextRenderer, px: u32, hit: Option<DialogHit>) -> bool {
+    /// A right press, ahead of the edit menu: a form's field under it takes the keyboard, its
+    /// caret moving to the press unless the press is inside its selection. `false` when no
+    /// field is there.
+    pub fn right_press(&mut self, hit: Option<DialogHit>) -> bool {
         match hit {
             Some(DialogHit::Control(h)) => self.form_mut().is_some_and(|f| {
                 f.form.right_press(Some(h)) != reprisekit::controls::form::Event::None
             }),
-            Some(DialogHit::Field(x)) => {
-                let Some(f) = self.field.as_mut().filter(|f| f.combo.open.is_none()) else {
-                    return false;
-                };
-                let i = f.combo.edit_index(text, px, x);
-                let Some(e) = f.edit_mut() else {
-                    return false;
-                };
-                e.press_for_menu(i);
-                self.button_focus = None;
-                true
-            }
             _ => false,
         }
     }
 
-    /// A middle press: the field or a page's edit field under it takes the keyboard and the caret
-    /// there, for the primary selection's text ([`Dialog::paste`]). `false` when no writable
-    /// field is there.
-    pub fn middle_press(&mut self, text: &TextRenderer, px: u32, hit: Option<DialogHit>) -> bool {
+    /// A middle press: a form's writable field under it takes the keyboard and the caret there,
+    /// for the primary selection's text ([`Dialog::paste`]). `false` when no such field is there.
+    pub fn middle_press(&mut self, hit: Option<DialogHit>) -> bool {
         match hit {
             Some(DialogHit::Control(h)) => self
                 .form_mut()
                 .is_some_and(|f| f.form.middle_press(Some(h))),
-            Some(DialogHit::Field(x)) => {
-                let Some(f) = self.field.as_mut().filter(|f| f.combo.open.is_none()) else {
-                    return false;
-                };
-                let i = f.combo.edit_index(text, px, x);
-                if !f.edit_mut().is_some_and(|e| e.press_middle(i)) {
-                    return false;
-                }
-                f.complete.close();
-                self.button_focus = None;
-                true
-            }
             _ => false,
         }
     }
 
     /// The focused field's pick, once it settles ([`TextEdit::settle_pick`]).
     pub fn settle_pick(&mut self) -> Option<String> {
-        match self.form_mut() {
-            Some(f) => f.form.settle_pick(),
-            None => self.field.as_mut()?.edit_mut()?.settle_pick(),
-        }
+        self.form_mut()?.form.settle_pick()
     }
 
-    pub fn double_click_field(&mut self, text: &TextRenderer, px: u32, x: i32) -> Outcome {
-        let Some(f) = self.field.as_mut().filter(|f| f.combo.open.is_none()) else {
-            return Outcome::Nothing;
-        };
-        let i = f.combo.edit_index(text, px, x);
-        let Some(e) = f.edit_mut() else {
-            return Outcome::Nothing;
-        };
-        let before = e.clone();
-        e.select_word_at(i);
-        redraw_if(*e != before)
-    }
-
-    pub fn drag_field(&mut self, text: &TextRenderer, px: u32, x: i32) -> Outcome {
-        self.press_field(text, px, x, true)
-    }
-
-    pub fn holding_thumb(&self) -> bool {
-        self.field.as_ref().is_some_and(|f| f.thumb.holding())
-    }
-
-    pub fn drag_list(&mut self, lay: &DialogLayout, y: i32) -> Outcome {
-        let (Some(f), Some(field)) = (self.field.as_mut(), lay.field) else {
-            return Outcome::Nothing;
-        };
-        let cl = combo::layout(&f.combo, field, &lay.controls);
-        redraw_if(f.combo.drag_bar(&cl, &f.thumb, y))
-    }
-
-    /// A key in a dialog with a field when Tab or a focused button answers it: Tab/Shift+Tab walk
-    /// the field and enabled buttons; on a button Left/Up and Right/Down move to the previous/next,
-    /// Enter and Space press, Escape closes, a letter is an access key. `None` leaves the key to
-    /// the field.
-    fn field_focus_key(&mut self, key: &Key) -> Option<Outcome> {
-        if let Key::Tab { back } = *key {
-            if let Some(f) = self.field.as_mut() {
-                f.combo.open = None;
-            }
-            let stops: Vec<Option<usize>> = std::iter::once(None)
-                .chain(
-                    (0..self.buttons.len())
-                        .filter(|&i| self.buttons[i].enabled)
-                        .map(Some),
-                )
-                .collect();
-            let at = stops
-                .iter()
-                .position(|&s| s == self.button_focus)
-                .unwrap_or(0);
-            let n = stops.len();
-            self.button_focus = stops[if back { (at + n - 1) % n } else { (at + 1) % n }];
-            return Some(Outcome::Redraw);
-        }
-        let i = self.button_focus?;
-        let enabled = |&j: &usize| self.buttons[j].enabled;
-        let arrow = match key {
-            Key::Left | Key::Up | Key::Edit(EditKey::Left { .. }) => {
-                Some((0..i).rev().find(enabled))
-            }
-            Key::Right | Key::Down | Key::Edit(EditKey::Right { .. }) => {
-                Some((i + 1..self.buttons.len()).find(enabled))
-            }
-            _ => None,
-        };
-        if let Some(to) = arrow {
-            let Some(to) = to else {
-                return Some(Outcome::Nothing);
-            };
-            self.button_focus = Some(to);
-            return Some(Outcome::Redraw);
-        }
-        Some(match key {
-            Key::Escape => Outcome::Close,
-            Key::Enter | Key::Space => self.press(i),
-            Key::Edit(EditKey::Insert(s)) if s == " " => self.press(i),
-            Key::Edit(EditKey::Insert(s)) => self.press_access(s),
-            Key::Char(c) | Key::Access(c) => self.press_access(&c.to_string()),
-            _ => Outcome::Nothing,
-        })
-    }
-
-    /// Press the enabled button whose access key is `s`'s first letter.
-    /// The field's label's access key puts the focus back on the field.
-    fn press_access(&mut self, s: &str) -> Outcome {
-        let key = s.chars().next().and_then(|c| c.to_lowercase().next());
-        if key.is_some()
-            && self.button_focus.is_some()
-            && self
-                .field
-                .as_ref()
-                .is_some_and(|f| access_key(&f.label) == key)
-        {
-            self.button_focus = None;
-            return Outcome::Redraw;
-        }
-        let hit = self
-            .buttons
-            .iter()
-            .position(|b| b.enabled && access_key(&b.label) == key);
-        match hit {
-            Some(i) => self.press(i),
-            None => Outcome::Nothing,
-        }
-    }
-
+    /// Puts `text` in Run's field, selected.
     pub fn set_field(&mut self, text: &str) -> Outcome {
-        match self.field.as_mut() {
-            Some(f) => {
-                f.combo.open = None;
-                if let Some(e) = f.edit_mut() {
-                    e.set_selected(text);
-                }
-                Outcome::Redraw
-            }
-            None => Outcome::Nothing,
-        }
+        redraw_if(self.form_mut().is_some_and(|f| f.set_field(text)))
     }
 
     pub fn paste(&mut self, text: &str) -> Outcome {
-        if let Some(f) = self.form_mut() {
-            let form = &mut f.form;
-            let ev = form.paste(text.to_string());
-            return f.event(ev);
-        }
-        match self.field.as_mut() {
-            Some(Field {
-                combo: Combo { edit: Some(e), .. },
-                complete,
-                ..
-            }) => {
-                complete.paste(e, text);
-                Outcome::Redraw
-            }
-            _ => Outcome::Nothing,
-        }
+        let Some(f) = self.form_mut() else {
+            return Outcome::Nothing;
+        };
+        let ev = f.form.paste(text.to_string());
+        f.event(ev)
     }
 
     /// A reader moved the keyboard to what lies at dialog point (`x`, `y`), as Tab would: a form's
@@ -459,28 +171,16 @@ impl Dialog {
         }
     }
 
-    /// Button `i` takes the keyboard in a dialog with a field, as Tab gives it; a Welcome panel
-    /// moves its own focus.
+    /// A Welcome panel's button `i` takes the keyboard, as Tab gives it.
     fn focus_button(&mut self, i: usize) -> Outcome {
         if matches!(self.style, Style::Welcome(_)) {
             return self.welcome_focus(i);
         }
-        if !self.buttons.get(i).is_some_and(|b| b.enabled) {
-            return Outcome::Nothing;
-        }
-        let Some(f) = self.field.as_mut() else {
-            return Outcome::Nothing;
-        };
-        if self.button_focus == Some(i) {
-            return Outcome::Nothing;
-        }
-        f.combo.open = None;
-        self.button_focus = Some(i);
-        Outcome::Redraw
+        Outcome::Nothing
     }
 
-    /// A reader asked to see row `row` of the list at dialog point (`x`, `y`): the tray's items, an
-    /// open drop list, or a form's list box or tree, scrolls it in.
+    /// A reader asked to see row `row` of the list at dialog point (`x`, `y`): the tray's items, or
+    /// a form's open drop list, list box or tree, scrolls it in.
     pub fn reveal(
         &mut self,
         layout: &DialogLayout,
@@ -494,14 +194,6 @@ impl Dialog {
             let hit = t.hit(&lay, x, y);
             return redraw_if(t.reveal(hit, row));
         }
-        if let (Some(f), Some(fr)) = (self.field.as_mut(), layout.field)
-            && f.combo.open.is_some()
-            && combo::layout(&f.combo, fr, &layout.controls)
-                .list
-                .contains(x, y)
-        {
-            return redraw_if(f.combo.reveal(row));
-        }
         let Some(f) = self.form_mut() else {
             return Outcome::Nothing;
         };
@@ -510,87 +202,41 @@ impl Dialog {
         f.event(ev)
     }
 
-    /// A drag at dialog point (`x`, `y`): Run's field, or a form's edit field, shows a drop
-    /// caret there and takes the drag (`true`); anywhere else the drop caret goes.
-    pub fn drag_over(
-        &mut self,
-        layout: &DialogLayout,
-        x: i32,
-        y: i32,
-        text: &TextRenderer,
-        px: u32,
-    ) -> bool {
-        if let Some(f) = self.form_mut() {
-            return f.form.drag_over(x, y, text, px);
-        }
-        match (self.field.as_mut(), layout.field) {
-            (Some(f), Some(r)) => {
-                f.combo
-                    .drag_over(&combo::layout(&f.combo, r, &layout.controls), x, y)
-            }
-            _ => false,
-        }
+    /// A drag at dialog point (`x`, `y`): a form's edit field shows a drop caret there and takes
+    /// the drag (`true`); anywhere else the drop caret goes.
+    pub fn drag_over(&mut self, x: i32, y: i32, text: &TextRenderer, px: u32) -> bool {
+        self.form_mut()
+            .is_some_and(|f| f.form.drag_over(x, y, text, px))
     }
 
     /// The drag left or ended: `true` when a drop caret was showing.
     pub fn drag_leave(&mut self) -> bool {
-        if let Some(f) = self.form_mut() {
-            return f.form.drag_leave();
-        }
-        self.field.as_mut().is_some_and(|f| f.combo.drag_leave())
+        self.form_mut().is_some_and(|f| f.form.drag_leave())
     }
 
     /// A drag resting at a field's edge scrolls it a step; `true` when it moved.
-    pub fn drag_tick(&mut self, layout: &DialogLayout, text: &TextRenderer, px: u32) -> bool {
-        if let Some(f) = self.form_mut() {
-            return f.form.drag_tick(text, px);
-        }
-        match (self.field.as_mut(), layout.field) {
-            (Some(f), Some(r)) => {
-                let lay = combo::layout(&f.combo, r, &layout.controls);
-                f.combo.drag_tick(&lay, text, px)
-            }
-            _ => false,
-        }
+    pub fn drag_tick(&mut self, text: &TextRenderer, px: u32) -> bool {
+        self.form_mut().is_some_and(|f| f.form.drag_tick(text, px))
     }
 
     /// A drag dropped `line` on the field under it: it goes in at the drop caret, selected, and
     /// the field takes the keyboard.
     pub fn drop_text(
         &mut self,
-        layout: &DialogLayout,
         line: &crate::textedit::DropLine,
         text: &TextRenderer,
         px: u32,
     ) -> Outcome {
-        if let Some(f) = self.form_mut() {
-            let form = &mut f.form;
-            let ev = form.drop_text(line, text, px);
-            return f.event(ev);
-        }
-        let (Some(f), Some(r)) = (self.field.as_mut(), layout.field) else {
+        let Some(f) = self.form_mut() else {
             return Outcome::Nothing;
         };
-        let lay = combo::layout(&f.combo, r, &layout.controls);
-        if !f.combo.drop_text(&lay, line, text, px) {
-            return Outcome::Nothing;
-        }
-        self.button_focus = None;
-        Outcome::Redraw
+        let ev = f.form.drop_text(line, text, px);
+        f.event(ev)
     }
 
-    /// The edit control that has the keyboard: a form's focused field or
-    /// memo, else the dialog's own field.
+    /// The edit control that has the keyboard: a form's focused field or memo.
     pub fn focused_edit(&self) -> Option<FocusedEdit<'_>> {
-        match self.form() {
-            Some(f) => f.form.focused_edit(),
-            None => self
-                .field
-                .as_ref()
-                .filter(|_| self.button_focus.is_none())
-                .and_then(Field::edit)
-                .map(FocusedEdit::Line),
-        }
+        self.form()?.form.focused_edit()
     }
 
     /// The balloon tip for button `i`: its label (access key stripped) over
@@ -609,35 +255,38 @@ impl Dialog {
         }
     }
 
-    /// The pointer went down on classic button `i`: it takes the focus, and the ring with it,
-    /// and draws pushed until the release. With the field's list open the press only closes it.
-    /// False (and nothing held) for a disabled button.
+    /// The pointer went down on a Welcome panel's button `i`: it takes the focus and draws
+    /// pushed until the release. False (and nothing held) for a disabled button.
     pub fn press_button(&mut self, i: usize) -> bool {
         if !self.buttons.get(i).is_some_and(|b| b.enabled) {
             return false;
-        }
-        self.close_completion();
-        if self
-            .field
-            .as_mut()
-            .is_some_and(|f| f.combo.open.take().is_some())
-        {
-            return true;
         }
         self.focus_button(i);
         self.pointer.press(Some(i), false);
         true
     }
 
-    /// Closes the field's completion until the next edit, so a listing that lands later opens
-    /// nothing. True when a list showed.
+    /// Closes a form field's completion until the next edit, so a listing that lands later
+    /// opens nothing. True when a list showed.
     pub fn close_completion(&mut self) -> bool {
-        let Some(f) = self.field.as_mut() else {
-            return false;
-        };
-        let showed = f.complete.is_open();
-        f.complete.close();
-        showed
+        self.form_mut().is_some_and(|f| f.form.close_completion())
+    }
+
+    /// Whether a press at `hit` lands on a button that closes the dialog unanswered.
+    pub fn cancels(&self, hit: Option<DialogHit>) -> bool {
+        use reprisekit::controls::form::{Control, Event};
+        match hit {
+            Some(DialogHit::Button(i)) => {
+                (self.buttons.get(i)).is_some_and(|b| b.action == DialogAction::Cancel)
+            }
+            Some(DialogHit::Control(h)) => self.form().is_some_and(|f| {
+                f.form.items.get(h.item).is_some_and(|it| {
+                    matches!(it.control, Control::Button { .. })
+                        && f.outcome(Event::Pressed(it.id)) == Outcome::Close
+                })
+            }),
+            _ => false,
+        }
     }
 
     pub fn holding_button(&self) -> bool {
@@ -650,10 +299,6 @@ impl Dialog {
         self.pointer.clear();
         self.caption_box.clear();
         self.help_box.clear();
-        self.field_lit.clear();
-        if let Some(f) = self.field.as_mut() {
-            f.thumb.release();
-        }
         if let Some(f) = self.form_mut() {
             f.form.cancel_pointer();
         }
@@ -691,10 +336,6 @@ impl Dialog {
         self.help_box.lit() != before
     }
 
-    pub fn drag_drop(&mut self, over: Option<DialogHit>) -> bool {
-        self.field_lit.holding() && self.field_lit.motion(field_part(over))
-    }
-
     pub fn drag_button(&mut self, over: Option<usize>) -> bool {
         self.pointer.holding() && self.pointer.motion(over)
     }
@@ -717,24 +358,14 @@ impl Dialog {
     }
 
     /// The pointer rests on `over` at dialog point (`x`, `y`) with nothing
-    /// held: the classic button, the closed tab or the page's control
-    /// under it lights, and the one it left goes cold. True when a look
-    /// that is `styled` has something to redraw; Classic draws no hot
-    /// state, except a Welcome panel's hot icon. While the field's list is open only it lights.
+    /// held: a Welcome panel's button or the page's control under it lights, and the one it
+    /// left goes cold. True when a look that is `styled` has something to redraw; Classic draws
+    /// no hot state, except a Welcome panel's hot icon.
     pub fn hover(&mut self, over: Option<DialogHit>, (x, y): (i32, i32), styled: bool) -> bool {
-        let listed = |h: &DialogHit| {
-            matches!(
-                h,
-                DialogHit::Row(_) | DialogHit::ListBar(_) | DialogHit::Drop
-            )
-        };
-        let open = self.field.as_ref().is_some_and(|f| f.combo.open.is_some());
-        let over = over.filter(|h| !open || listed(h));
         let button = self.live_button(over);
         let mut redraw = self.pointer.motion(button) && (styled || self.lights_icons());
         let help = matches!(over, Some(DialogHit::Help)).then_some(());
         redraw |= self.help_box.motion(help) && styled;
-        redraw |= self.field_lit.motion(field_part(over)) && styled;
         if let Some(t) = self.tray_mut() {
             redraw |= t.motion(tray_part(over)) != traycustomize::Event::None && styled;
         }
@@ -748,22 +379,19 @@ impl Dialog {
         redraw
     }
 
-    /// The pointer over `over`: the field's and the form's own ([`combo::Combo::shape`],
-    /// [`Form::shape`](reprisekit::controls::form::Form::shape)).
+    /// The pointer over `over`: the form's own
+    /// ([`Form::shape`](reprisekit::controls::form::Form::shape)).
     pub fn shape(&self, over: Option<DialogHit>) -> Shape {
-        let form = |h| self.form().map_or(Shape::Default, |f| f.form.shape(h));
-        match over {
-            Some(DialogHit::Field(_)) => (self.field.as_ref())
-                .filter(|f| f.combo.open.is_none())
-                .map_or(Shape::Default, |f| f.combo.shape(Some(combo::Hit::Field))),
-            Some(DialogHit::Control(h)) => form(Some(h)),
-            _ => form(None),
-        }
+        let h = match over {
+            Some(DialogHit::Control(h)) => Some(h),
+            _ => None,
+        };
+        self.form().map_or(Shape::Default, |f| f.form.shape(h))
     }
 
     pub fn leave(&mut self, styled: bool) -> bool {
         let mut redraw = self.pointer.leave() && (styled || self.lights_icons());
-        redraw |= (self.help_box.leave() | self.field_lit.leave()) && styled;
+        redraw |= self.help_box.leave() && styled;
         if let Some(t) = self.tray_mut() {
             redraw |= t.leave() != traycustomize::Event::None && styled;
         }
@@ -779,16 +407,11 @@ impl Dialog {
         matches!(self.style, Style::Welcome(_))
     }
 
-    /// Press button `i`; a disabled one does nothing. Run's Browse...
-    /// hands the focus back to the field, where the picker's answer (a
-    /// picked path, or nothing on Cancel) leaves Enter on OK.
+    /// Press a Welcome panel's button `i`; a disabled one does nothing.
     pub fn press(&mut self, i: usize) -> Outcome {
         let Some(b) = self.buttons.get(i).filter(|b| b.enabled) else {
             return Outcome::Nothing;
         };
-        if matches!(b.action, DialogAction::BrowseRun) {
-            self.button_focus = None;
-        }
         if matches!(b.action, DialogAction::ToggleUpdates) {
             return self.welcome_toggle_updates();
         }
@@ -808,24 +431,7 @@ impl Dialog {
             DialogAction::Disconnect => Outcome::Disconnect,
             DialogAction::GreeterPower(a) => Outcome::GreeterPower(*a),
             DialogAction::RestartInto => Outcome::RestartInto { keys: false },
-            DialogAction::BrowseRun => Outcome::BrowseRun,
             DialogAction::Act(a) => Outcome::Act(a.clone()),
-            DialogAction::RenameDesktop(n) => Outcome::RenameDesktop(
-                *n,
-                (self.field.as_ref()).map_or(String::new(), |f| f.combo.text().trim().to_string()),
-            ),
-            DialogAction::RunField => {
-                let cmd = self
-                    .field
-                    .as_ref()
-                    .map(|f| f.combo.text().trim().to_string())
-                    .unwrap_or_default();
-                if cmd.is_empty() {
-                    Outcome::Nothing
-                } else {
-                    Outcome::Run(cmd)
-                }
-            }
         }
     }
 }
@@ -834,14 +440,6 @@ impl Dialog {
 pub(crate) fn tray_part(over: Option<DialogHit>) -> Option<traycustomize::Hit> {
     match over {
         Some(DialogHit::Tray(h)) => Some(h),
-        _ => None,
-    }
-}
-
-fn field_part(hit: Option<DialogHit>) -> Option<FieldPart> {
-    match hit {
-        Some(DialogHit::Field(_)) => Some(FieldPart::Edit),
-        Some(DialogHit::Drop) => Some(FieldPart::Drop),
         _ => None,
     }
 }

@@ -103,12 +103,14 @@ fn a_readers_focus_brings_out_the_focus_rectangles_but_not_the_underlines() {
     let text = reprisekit::text::TextRenderer::load(&theme.fonts);
     let px = theme.fonts.size_px;
     let mut run = Dialog::run(&[]);
-    let l = DialogLayout::compute(&theme, &text, &run);
-    let b = l.buttons[1];
+    run.fit(&theme, &text, 1);
+    let l = DialogLayout::compute(&theme, &run);
+    let b = run.form().unwrap().form.rect("btn1").expect("Cancel");
     let at = (b.x + b.width / 2, b.y + b.height / 2);
     let mut cues = Cues::NONE;
     assert!(reader_focus(&mut run, &mut cues, &l, at, &text, px));
-    assert_eq!(run.button_focus, Some(1));
+    let form = &run.form().unwrap().form;
+    assert_eq!(form.focus().map(|i| form.items[i].id), Some("btn1"));
     assert_eq!(
         cues,
         Cues {
@@ -134,8 +136,7 @@ fn a_glass_dialogs_backdrop_covers_its_frame_only() {
     use reprisekit::interface::Interface;
     use reprisekit::interfaces::theme_for;
     let glass = theme_for(Interface::Glass);
-    let text = reprisekit::text::TextRenderer::load(&glass.fonts);
-    let run = DialogLayout::compute(&glass, &text, &Dialog::run(&[]));
+    let run = DialogLayout::compute(&glass, &Dialog::run(&[]));
     let f = run.frame.unwrap();
     let pane = glass_pane(&glass, true, &run).expect("glass under the frame");
     assert_eq!(pane.shapes.len(), 1);
@@ -149,19 +150,15 @@ fn a_glass_dialogs_backdrop_covers_its_frame_only() {
     assert_eq!(f.total, run.size, "the frame is the whole dialog");
     assert!(glass_pane(&glass, false, &run).is_none(), "opaque glass");
     let classic = crate::theme::Theme::default();
-    let cl = DialogLayout::compute(&classic, &text, &Dialog::run(&[]));
+    let cl = DialogLayout::compute(&classic, &Dialog::run(&[]));
     assert!(glass_pane(&classic, true, &cl).is_none(), "Classic");
     let welcome = DialogLayout::compute(
         &classic,
-        &text,
         &Dialog::log_off(Leave::SwitchUser { live: false }),
     );
     assert!(glass_pane(&classic, true, &welcome).is_none(), "Welcome");
-    let welcome = DialogLayout::compute(
-        &glass,
-        &text,
-        &Dialog::log_off(Leave::SwitchUser { live: false }),
-    );
+    let welcome =
+        DialogLayout::compute(&glass, &Dialog::log_off(Leave::SwitchUser { live: false }));
     assert!(
         glass_pane(&glass, true, &welcome).is_some(),
         "a Welcome panel under glass is framed"
@@ -175,8 +172,7 @@ fn a_dialogs_backdrop_content_is_its_client_area() {
     use reprisekit::interface::Interface;
     use reprisekit::interfaces::theme_for;
     let glass = theme_for(Interface::Glass);
-    let text = reprisekit::text::TextRenderer::load(&glass.fonts);
-    let run = DialogLayout::compute(&glass, &text, &Dialog::run(&[]));
+    let run = DialogLayout::compute(&glass, &Dialog::run(&[]));
     let client = run.frame.as_ref().unwrap().client;
     let (w, h) = (run.size.0 as u32 * 2, run.size.1 as u32 * 2);
     let mut canvas = Canvas::new(w, h);
@@ -198,7 +194,6 @@ fn a_dialogs_backdrop_content_is_its_client_area() {
     let classic = crate::theme::Theme::default();
     let welcome = DialogLayout::compute(
         &classic,
-        &text,
         &Dialog::log_off(Leave::SwitchUser { live: false }),
     );
     assert!(client_part(&canvas, &welcome, 2).is_none(), "Welcome");
@@ -875,13 +870,13 @@ fn a_press_on_runs_caption_or_its_boxes_while_its_folder_reads_keeps_the_late_li
     for hit in [DialogHit::Caption, DialogHit::Close, DialogHit::Help] {
         let mut h = Harness::new();
         h.output("TEST-1", 1024, 768);
-        let mut run = Dialog::run(&[]);
+        h.state.open_dialog(Dialog::run(&[]));
+        let d = &mut h.state.dialogs.views[0].dialog;
         for ch in "~/Do".chars() {
-            run.key(Key::Edit(EditKey::Insert(ch.to_string())));
+            d.key(Key::Edit(EditKey::Insert(ch.to_string())));
         }
-        let f = run.field.as_mut().unwrap();
-        let want = f.complete.take_want().expect("Run lists the typed folder");
-        h.state.open_dialog(run);
+        let (pc, _) = d.completion().unwrap();
+        let want = pc.take_want().expect("Run lists the typed folder");
         h.state.dialog_press(0, Some(hit), 0);
         let d = &mut h.state.dialogs.views[0].dialog;
         let held = match hit {
@@ -896,16 +891,15 @@ fn a_press_on_runs_caption_or_its_boxes_while_its_folder_reads_keeps_the_late_li
                 dir: true,
             })
             .to_vec();
-        let f = d.field.as_mut().unwrap();
-        f.complete
-            .set_listing(f.combo.edit.as_mut().unwrap(), &want, entries);
+        let (pc, e) = d.completion().unwrap();
+        pc.set_listing(e, &want, entries);
         assert!(
-            !f.complete.is_open(),
+            !pc.is_open(),
             "a press on {hit:?}: the listing that lands leaves the list shut"
         );
         d.key(Key::Edit(EditKey::Insert("w".into())));
         assert_eq!(
-            d.field.as_ref().unwrap().complete.rows(),
+            d.completion().unwrap().0.rows(),
             ["Downloads/"],
             "a press on {hit:?}: the next key opens the list"
         );
@@ -937,27 +931,45 @@ fn the_switcher_unlights_the_run_field_until_it_closes_and_a_picked_window_keeps
     h.key(SHIFT, false);
     let selected = |s: &State| {
         let d = &s.dialogs.views.last().unwrap().dialog;
-        d.field
-            .as_ref()
-            .unwrap()
-            .edit()
-            .unwrap()
-            .selected_text()
-            .to_string()
+        d.field_edit().unwrap().selected_text().to_string()
     };
     assert_eq!(selected(&h.state), "a");
+    // Whether Run's field draws its selection as the last draw left the form.
+    let lit = |s: &State| {
+        let v = s.dialogs.views.last().unwrap();
+        let theme = &s.config.theme;
+        let c = crate::dialog::draw_at(
+            theme,
+            &s.text,
+            &v.layout,
+            None,
+            None,
+            &v.dialog,
+            v.dialog.lit(),
+            v.cues,
+            s.dialog_has_keyboard(),
+            None,
+            None,
+        );
+        let f = v.dialog.field_rect().unwrap().inset(3);
+        let hl = theme.colors.hilight.argb();
+        (f.y..f.bottom()).any(|y| (f.x..f.right()).any(|x| c.get(x, y) == hl))
+    };
+    assert!(lit(&h.state), "the selection shows while Run takes typing");
 
     h.key(ALT, true);
     h.key(TAB, true);
     h.key(TAB, false);
     assert!(h.state.switcher.is_open());
     h.until("drawn unlit under the switcher", |s| !keyed(s));
+    assert!(!lit(&h.state), "under the switcher the field draws unlit");
     assert!(h.state.dialog_has_keyboard(), "Run keeps the keyboard");
     h.key(ESC, true);
     h.key(ESC, false);
     h.key(ALT, false);
     assert!(!h.state.switcher.is_open());
     h.until("lit again once the switcher closes unpicked", keyed);
+    assert!(lit(&h.state), "and lit again once it closes");
 
     h.key(ALT, true);
     h.key(TAB, true);
@@ -965,6 +977,7 @@ fn the_switcher_unlights_the_run_field_until_it_closes_and_a_picked_window_keeps
     h.key(ALT, false);
     assert!(h.state.focused.is_some(), "the release picks a window");
     h.until("drawn unlit under the window", |s| !keyed(s));
+    assert!(!lit(&h.state), "a picked window leaves it unlit");
     assert_eq!(selected(&h.state), "a", "the selection waits");
 }
 
@@ -981,15 +994,30 @@ fn runs_list_on_the_taskbar_opens_eight_rows_over_its_field_past_the_box_and_tak
     h.state.move_dialog(0, area.x, area.bottom() - size.1);
     let v = &h.state.dialogs.views[0];
     let (vx, vy) = (v.x, v.y);
-    let drop = v.layout.drop.expect("a drop button");
+    let field = v.dialog.field_rect().expect("a field");
+    let combo = |d: &Dialog| match &d
+        .form()
+        .unwrap()
+        .form
+        .item(reprisekit::controls::dlgtemplate::FIELD_IDS[1])
+        .unwrap()
+        .control
+    {
+        reprisekit::controls::form::Control::Combo(c) => c.clone(),
+        _ => unreachable!("the field is a combo"),
+    };
+    let theme = &h.state.config.theme;
+    let cm = theme.look.controls_at_100().grown(theme.text);
+    let drop = reprisekit::controls::combo::layout(&combo(&v.dialog), field, &cm).drop;
     h.click(
         f64::from(vx + drop.x + drop.width / 2),
         f64::from(vy + drop.y + drop.height / 2),
     );
     let v = &h.state.dialogs.views[0];
-    let field = v.layout.field.expect("a field");
-    let row = (v.dialog.field.as_ref().unwrap().combo).row_h(&v.layout.controls);
-    let list = v.layout.list(&v.dialog).expect("a list");
+    let row = combo(&v.dialog).row_h(&cm);
+    let theme = reprisekit::theme::Theme::default();
+    let text = reprisekit::text::TextRenderer::load(&theme.fonts);
+    let (_, list) = crate::dialog::draw_drop(&theme, &text, &v.dialog).expect("a list");
     let high = 8 * row + 2;
     assert_eq!(
         list,
@@ -1001,16 +1029,55 @@ fn runs_list_on_the_taskbar_opens_eight_rows_over_its_field_past_the_box_and_tak
         f64::from(vx + list.x + 10),
         f64::from(vy + list.y + 1 + row + row / 2),
     );
-    assert!(matches!(
-        h.state.scene_hit((x, y).into()),
-        crate::input::Hit::Dialog {
-            index: 0,
-            button: Some(DialogHit::Row(1))
-        }
-    ));
+    let hit = h.state.scene_hit((x, y).into());
+    assert!(
+        matches!(
+            hit,
+            crate::input::Hit::Dialog {
+                index: 0,
+                button: Some(DialogHit::Control(reprisekit::controls::form::Hit {
+                    part: reprisekit::controls::form::Part::Combo(
+                        reprisekit::controls::combo::Hit::Row(1)
+                    ),
+                    ..
+                }))
+            }
+        ),
+        "{hit:?}"
+    );
     h.click(x, y);
-    let f = h.state.dialogs.views[0].dialog.field.as_ref().unwrap();
-    assert_eq!((f.combo.open, f.combo.text()), (None, "cmd1"));
+    let d = &h.state.dialogs.views[0].dialog;
+    assert_eq!(
+        (combo(d).open, d.field_edit().unwrap().text.as_str()),
+        (None, "cmd1")
+    );
+}
+
+#[test]
+fn runs_list_widened_for_a_long_command_stays_on_the_output_at_its_right_edge() {
+    let mut h = Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let long = "explorer /home/user/a/folder/with/a/rather/long/path/in/it/too";
+    h.state
+        .open_dialog(Dialog::run(&[long.into(), "notepad".into()]));
+    let out = h.state.dialogs.views[0].output.clone();
+    let area = h.state.usable_area(Some(&out));
+    let size = h.state.dialogs.views[0].layout.size;
+    h.state.move_dialog(0, area.right() - size.0, area.y + 100);
+    h.state.dialogs.views[0].dialog.key(Key::Drop);
+    h.state.redraw_dialog(0);
+    let v = &h.state.dialogs.views[0];
+    let field = v.dialog.field_rect().expect("a field");
+    let theme = reprisekit::theme::Theme::default();
+    let text = reprisekit::text::TextRenderer::load(&theme.fonts);
+    let (_, list) = crate::dialog::draw_drop(&theme, &text, &v.dialog).expect("a list");
+    assert!(list.width > field.width, "the long command widens the list");
+    let on_screen = Rect::new(v.x + list.x, v.y + list.y, list.width, list.height);
+    assert_eq!(
+        on_screen.intersect(&area),
+        on_screen,
+        "the list stays inside the work area {area:?}"
+    );
 }
 
 #[test]

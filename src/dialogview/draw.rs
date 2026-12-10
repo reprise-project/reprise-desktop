@@ -25,34 +25,12 @@ impl State {
         }
     }
 
-    /// The caret timer fired: repaint only the field over the kept raster; full redraw if none or the scale moved.
+    /// The caret timer fired: the top dialog's raster again, its glass, list and reader tree
+    /// left as they are.
     pub fn blink_dialog(&mut self) {
-        let Some(i) = self.dialogs.views.len().checked_sub(1) else {
-            return;
-        };
-        let v = &self.dialogs.views[i];
-        let scale = self.draw_scale_at(Some(&v.output)).max(1);
-        let Some((still, at)) = v.still_canvas.as_ref().filter(|(_, at)| *at == scale) else {
-            self.redraw_dialog(i);
-            return;
-        };
-        let mut canvas = still.clone();
-        let keyed = self.dialog_takes_typing();
-        if self.caret.on {
-            let theme = self.config.theme.scaled(*at);
-            dialog::draw_field(
-                &mut canvas,
-                &theme,
-                self.text.for_output(theme.scale),
-                &v.layout,
-                &v.dialog,
-                true,
-                keyed,
-            );
+        if let Some(i) = self.dialogs.views.len().checked_sub(1) {
+            self.draw_dialog(i, true);
         }
-        let (buffer, tree) = (v.buffer, v.tree);
-        upload_scaled(&mut self.scene, buffer, &canvas, scale);
-        self.redraw_nodes(Vec::new(), &[tree.into()]);
     }
 
     /// Fit dialog `index` to the theme and its output's usable area and scale and lay it out again,
@@ -75,7 +53,7 @@ impl State {
         let before = v.layout.size;
         v.dialog
             .fit_in(theme, text, (area.width, area.height), scale);
-        v.layout = DialogLayout::compute_at(theme, text, &v.dialog, scale);
+        v.layout = DialogLayout::compute_at(theme, &v.dialog, scale);
         if v.layout.size != before
             && let Some((x, y)) = refit_origin(&v.dialog, (v.x, v.y), v.layout.size, area)
         {
@@ -131,23 +109,17 @@ impl State {
     }
 
     /// Places dialog `index`'s just opened drop list in its output's work area
-    /// ([`reprisekit::controls::combo::Combo::drop_within`]).
+    /// ([`reprisekit::controls::form::Form::drop_within`]).
     fn place_dialog_list(&mut self, index: usize) {
         let Some(out) = self.dialogs.views.get(index).map(|v| v.output.clone()) else {
             return;
         };
         let area = self.usable_area(Some(&out));
         let v = &mut self.dialogs.views[index];
-        let Some(fr) = v.layout.field else {
-            return;
-        };
-        let Some(f) = (v.dialog.field.as_mut())
-            .filter(|f| f.combo.open.is_some() && f.combo.list_at.is_none())
-        else {
-            return;
-        };
         let room = Rect::new(area.x - v.x, area.y - v.y, area.width, area.height);
-        (f.combo).drop_within(fr, &v.layout.controls, room, dialog::LIST_ROWS);
+        if let Some(f) = v.dialog.form_mut().filter(|f| f.form.is_hosted()) {
+            f.form.drop_within(room, dialog::LIST_ROWS);
+        }
     }
 
     /// Draw dialog `index` again: raster, caret on the blink's shown half while typing reaches it,
@@ -156,9 +128,10 @@ impl State {
         self.draw_dialog(index, false);
     }
 
-    /// [`State::redraw_dialog`]; a `moving` frame answers the dialog's moving parts alone
-    /// ([`Canvas::ask_frame`]): its raster again, its glass, list and reader tree left as they are.
-    fn draw_dialog(&mut self, index: usize, moving: bool) {
+    /// [`State::redraw_dialog`]; `raster_only`, for a moving frame of the dialog's moving parts
+    /// ([`Canvas::ask_frame`]) or a caret blink, draws its raster again and leaves its glass, list
+    /// and reader tree as they are.
+    fn draw_dialog(&mut self, index: usize, raster_only: bool) {
         self.place_dialog_list(index);
         let top = index + 1 == self.dialogs.views.len();
         let active = top && self.dialog_has_keyboard();
@@ -213,9 +186,11 @@ impl State {
         let Some((_, icons)) = v.icons.as_ref() else {
             return;
         };
-        // A form's focused edit field draws its caret on the blink's shown half.
+        // A form's focused edit field draws lit while typing reaches it, its caret on the
+        // blink's shown half.
         if let Some(page) = v.dialog.form_mut().map(|f| f.open_page_mut()) {
             page.caret = caret_on;
+            page.keyed = keyed;
         }
         let mut canvas = dialog::draw_at(
             &theme,
@@ -224,11 +199,9 @@ impl State {
             icons.icon.as_ref(),
             icons.caption.as_ref(),
             &v.dialog,
-            false,
             v.dialog.lit(),
             v.cues,
             active,
-            keyed,
             preedit.as_ref(),
             clock,
         );
@@ -236,9 +209,9 @@ impl State {
         v.keyed = keyed;
         // An ellipsized label's tip, over everything the dialog drew.
         reprisekit::controls::form::draw_tip(&mut canvas, text.for_output(scale), &theme);
-        // What the backdrop sees: the client area. A moving frame leaves it, as a part's phase does
-        // not show through a blur.
-        let part = (wanted && !moving)
+        // What the backdrop sees: the client area. A raster-only draw leaves it, as a part's
+        // phase does not show through a blur.
+        let part = (wanted && !raster_only)
             .then(|| client_part(&canvas, &v.layout, scale))
             .flatten();
         match part {
@@ -252,35 +225,21 @@ impl State {
                     v.content_shown = shown;
                 }
             }
-            None if moving => {}
+            None if raster_only => {}
             None => {
                 if v.content_shown.take().is_some() {
                     scene.buffer_clear(v.content);
                 }
             }
         }
-        if v.dialog.field.is_some() {
-            v.still_canvas = Some((canvas.clone(), scale));
-            if caret_on {
-                dialog::draw_field(
-                    &mut canvas,
-                    &theme,
-                    text.for_output(theme.scale),
-                    &v.layout,
-                    &v.dialog,
-                    true,
-                    keyed,
-                );
-            }
-        }
         upload_scaled(scene, v.buffer, &canvas, scale);
         let id = v.id;
-        if moving {
+        if raster_only {
             self.follow_dialog_ask(id, ask);
             self.redraw_nodes(was, &[tree.into()]);
             return;
         }
-        match dialog::draw_drop(&theme, text.for_output(scale), &v.layout, &v.dialog) {
+        match dialog::draw_drop(&theme, text.for_output(scale), &v.dialog) {
             Some((c, at)) => {
                 upload_scaled(scene, v.list, &c, scale);
                 scene.set_position(v.list, at.x, at.y);

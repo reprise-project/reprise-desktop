@@ -19,6 +19,7 @@ impl TemplateBox {
             default,
             text_h: None,
             badge: false,
+            field: None,
         }
     }
 
@@ -58,6 +59,35 @@ pub(super) fn message(
                 FormKind::Message(answers),
             ))),
             Placement::Center,
+        )
+    }
+}
+
+/// A box on Run's template titled `title` with the theme icon `icon`: `text` over the field
+/// `(label, combo, scope)` and `buttons`, the first the default.
+fn field_box(
+    title: String,
+    icon: &str,
+    text: String,
+    (label, combo, scope): (String, Combo, Scope),
+    buttons: Vec<String>,
+    kind: FormKind,
+    placement: Placement,
+) -> Dialog {
+    let t = TemplateBox {
+        field: Some(Box::new(TemplateField {
+            field: reprisekit::controls::dlgtemplate::Field { label, combo },
+            complete: PathComplete::new(scope),
+        })),
+        ..TemplateBox::new(Template::Run, text.clone(), buttons, 0)
+    };
+    Dialog {
+        icon: Some(icon.into()),
+        text,
+        ..Dialog::new(
+            title,
+            Style::Form(Box::new(FormDialog::unbuilt(Measured::Template(t), kind))),
+            placement,
         )
     }
 }
@@ -134,35 +164,24 @@ impl Dialog {
     /// The Run dialog: a command line, OK / Cancel / Browse. It opens on
     /// the last command in `history` (newest first), selected.
     pub fn run(history: &[String]) -> Dialog {
+        let items: Vec<&str> = history.iter().map(String::as_str).collect();
+        let mut combo = Combo::new(&items, 0, LIST_ROWS);
+        combo.edit = Some(TextEdit::new(
+            history.first().cloned().unwrap_or_default(),
+            !history.is_empty(),
+        ));
+        let buttons = vec![kit_tr!("ok"), kit_tr!("cancel"), tr!("dlg-run-browse")];
+        let field = (tr!("dlg-run-open"), combo, Scope::Shell);
         Dialog {
-            icon: Some("system-run".into()),
             art: Some(reprisekit::art::icons::RUN),
-            text: tr!("dlg-run-text"),
-            field: Some(Field {
-                label: tr!("dlg-run-open"),
-                combo: {
-                    let items: Vec<&str> = history.iter().map(String::as_str).collect();
-                    let mut c = Combo::new(&items, 0, LIST_ROWS);
-                    c.edit = Some(TextEdit::new(
-                        history.first().cloned().unwrap_or_default(),
-                        !history.is_empty(),
-                    ));
-                    c
-                },
-                thumb: ThumbDrag::default(),
-                complete: PathComplete::new(Scope::Shell),
-            }),
-            buttons: vec![
-                button(&kit_tr!("ok"), DialogAction::RunField, true),
-                button(&kit_tr!("cancel"), DialogAction::Cancel, false),
-                button(&tr!("dlg-run-browse"), DialogAction::BrowseRun, false),
-            ],
             help: true,
-            ..Dialog::new(
+            ..field_box(
                 tr!("dlg-run-title"),
-                Style::Classic {
-                    template: Template::Run,
-                },
+                "system-run",
+                tr!("dlg-run-text"),
+                field,
+                buttons,
+                FormKind::Run,
                 Placement::ByStart,
             )
         }
@@ -181,30 +200,31 @@ impl Dialog {
     /// Rename Desktop for desktop `n`: Run's box with its `name` (if any) in the field, selected.
     pub fn rename_desktop(n: usize, name: Option<&String>) -> Dialog {
         let name = name.map_or("", |s| s.trim());
-        Dialog {
-            icon: Some("preferences-desktop".into()),
-            text: tr!("dlg-rename-desktop-text", number = (n + 1).to_string()),
-            field: Some(Field {
-                label: tr!("dlg-rename-desktop-name"),
-                combo: {
-                    let mut c = Combo::new(&[], 0, LIST_ROWS);
-                    c.edit = Some(TextEdit::new(name.to_string(), !name.is_empty()));
-                    c
-                },
-                thumb: ThumbDrag::default(),
-                complete: PathComplete::new(Scope::Rooted),
-            }),
-            buttons: vec![
-                button(&kit_tr!("ok"), DialogAction::RenameDesktop(n), true),
-                button(&kit_tr!("cancel"), DialogAction::Cancel, false),
-            ],
-            ..Dialog::new(
-                tr!("dlg-rename-desktop-title"),
-                Style::Classic {
-                    template: Template::Run,
-                },
-                Placement::Center,
-            )
+        let mut combo = Combo::new(&[], 0, LIST_ROWS);
+        combo.edit = Some(TextEdit::new(name.to_string(), !name.is_empty()));
+        field_box(
+            tr!("dlg-rename-desktop-title"),
+            "preferences-desktop",
+            tr!("dlg-rename-desktop-text", number = (n + 1).to_string()),
+            (tr!("dlg-rename-desktop-name"), combo, Scope::Rooted),
+            vec![kit_tr!("ok"), kit_tr!("cancel")],
+            FormKind::Rename(n),
+            Placement::Center,
+        )
+    }
+
+    /// The Start menu's program `names` Run's completion lists for a line with no path.
+    pub fn set_run_names(&mut self, names: Vec<String>) {
+        if let Some(f) = self.form_mut() {
+            if let Some((pc, _)) = f.form.completion_mut() {
+                pc.set_names(names.clone());
+            }
+            if let Some(Measured::Template(TemplateBox {
+                field: Some(field), ..
+            })) = &mut f.measured
+            {
+                field.complete.set_names(names);
+            }
         }
     }
 

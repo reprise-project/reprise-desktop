@@ -13,7 +13,7 @@ fn render_key_aid_preview() {
         .map(|aid| {
             let mut d = Dialog::key_aid_prompt(aid, true);
             d.fit(&theme, &text, 1);
-            let l = DialogLayout::compute(&theme, &text, &d);
+            let l = DialogLayout::compute(&theme, &d);
             draw_at(
                 &theme,
                 &text,
@@ -21,10 +21,8 @@ fn render_key_aid_preview() {
                 None,
                 None,
                 &d,
-                true,
                 None,
                 Cues::ALL,
-                true,
                 true,
                 None,
                 None,
@@ -60,23 +58,26 @@ fn dialogs_preview(theme: &Theme, file: &str) {
         reprisebus::testsession::ICONS,
         &IconTheme::default_roots(),
     ));
-    let run = Dialog::run(&history());
-    let mut open = Dialog::run(&history());
-    open.key(Key::Drop);
     let dialogs = [
-        run,
-        open,
-        Dialog::confirm_hide(crate::desktop::Place::Computer, "Computer"),
-        Dialog::end_program("signal-desktop", 1234),
-        log_off(),
-        turn_off(),
+        (Dialog::run(&history()), false),
+        (Dialog::run(&history()), true),
+        (
+            Dialog::confirm_hide(crate::desktop::Place::Computer, "Computer"),
+            false,
+        ),
+        (Dialog::end_program("signal-desktop", 1234), false),
+        (log_off(), false),
+        (turn_off(), false),
     ];
     let canvases: Vec<Canvas> = dialogs
         .into_iter()
-        .map(|mut d| {
+        .map(|(mut d, open)| {
             d.fit(&theme, &text, 1);
+            if open {
+                d.key(Key::Drop);
+            }
             let d = &d;
-            let l = DialogLayout::compute(&theme, &text, d);
+            let l = DialogLayout::compute(&theme, d);
             let icon = d.icon.as_deref().and_then(|n| icons.get(n, ICON_PX));
             let caption = d
                 .icon
@@ -89,15 +90,13 @@ fn dialogs_preview(theme: &Theme, file: &str) {
                 icon.as_ref(),
                 caption.as_ref(),
                 d,
-                true,
                 None,
                 Cues::ALL,
-                true,
                 true,
                 None,
                 None,
             );
-            match draw_drop(&theme, &text, &l, d) {
+            match draw_drop(&theme, &text, d) {
                 Some((list, at)) => with_drop(&c, &list, at),
                 None => c,
             }

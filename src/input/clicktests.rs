@@ -294,9 +294,9 @@ fn clicks_ask_only_their_output(interface: &str) {
         matches!(
             h,
             Hit::Dialog {
-                button: Some(DialogHit::Field(_)),
+                button: Some(DialogHit::Control(c)),
                 ..
-            }
+            } if matches!(c.part, reprisekit::controls::form::Part::Edit(_))
         )
     };
     click(
@@ -307,16 +307,15 @@ fn clicks_ask_only_their_output(interface: &str) {
         false,
         hit(field),
     );
-    let button = |h: &Hit| {
-        matches!(
-            h,
-            Hit::Dialog {
-                button: Some(DialogHit::Button(_)),
-                ..
-            }
-        )
+    let button = |s: &State, h: &Hit| match h {
+        Hit::Dialog {
+            index,
+            button: Some(DialogHit::Control(c)),
+        } => (s.dialogs.views[*index].dialog.form())
+            .is_some_and(|f| f.form.items[c.item].id.starts_with("btn")),
+        _ => false,
     };
-    let (x, y) = find(&h, hit(button));
+    let (x, y) = find(&h, button);
     h.pointer_to(x, y);
     crate::backend::take_asks();
     h.button(LEFT, true);
