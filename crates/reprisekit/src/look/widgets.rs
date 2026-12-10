@@ -1453,7 +1453,7 @@ pub fn draw_media_button(
     let s = p.s;
     let (w, h) = (if glyph == MediaGlyph::Play { 4 } else { 6 }, 7);
     let (x, y) = glyph_at(p, r, ptr, (w * s, h * s));
-    ink_button_glyph(p, enabled, |d, ink| {
+    ink_button_glyph(p, enabled, ptr, |d, ink| {
         draw_media_glyph(c, x + d, y + d, s, glyph, ink)
     });
 }
@@ -1489,7 +1489,7 @@ fn ink_face_glyph(
     let s = p.s;
     let (x, y) = glyph_at(p, r, ptr, (size * s, size * s));
     let cs = c.scale();
-    ink_button_glyph(p, enabled, |d, ink| {
+    ink_button_glyph(p, enabled, ptr, |d, ink| {
         let g = crate::shape::glyph(glyph, size, s * cs, 1.0, crate::shape::premul(ink, 255));
         c.blit_over(x + d, y + d, &g.at_scale(cs));
     });
@@ -1533,7 +1533,7 @@ pub fn draw_icon_button(
     if enabled {
         c.blit_over(x, y, icon);
     } else if classic {
-        ink_button_glyph(p, false, |d, ink| {
+        ink_button_glyph(p, false, Interaction::Idle, |d, ink| {
             c.blit_over(x + d, y + d, &silhouette(icon, ink))
         });
     } else {
@@ -1585,13 +1585,15 @@ fn glyph_at(p: &Paint, r: Rect, ptr: Interaction, (w, h): (i32, i32)) -> (i32, i
 }
 
 /// Calls `ink` with an offset and a colour for each pass of a button glyph: once in the button's
-/// text colour; greyed, once in the style's Disabled push button ink if any, else once in grey
-/// text under a style, else etched: hilight a pixel down and right, then shadow over it.
-fn ink_button_glyph(p: &Paint, enabled: bool, mut ink: impl FnMut(i32, Color)) {
+/// text colour (held, the style's held push button ink if any); greyed, once in the style's
+/// Disabled push button ink if any, else once in grey text under a style, else etched: hilight a
+/// pixel down and right, then shadow over it.
+fn ink_button_glyph(p: &Paint, enabled: bool, ptr: Interaction, mut ink: impl FnMut(i32, Color)) {
     let style = p.look.style();
     let styled = styled_button(p);
     if enabled {
-        ink(0, p.cs.button_text);
+        let held = style.and_then(|st| styled::button::held_ink(st, Part::PushButton, ptr));
+        ink(0, held.unwrap_or(p.cs.button_text));
     } else if let Some(c) = style.and_then(|st| st.text_color(Part::PushButton, State::Disabled)) {
         ink(0, c);
     } else if styled {

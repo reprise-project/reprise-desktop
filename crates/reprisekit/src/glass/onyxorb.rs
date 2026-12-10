@@ -152,23 +152,15 @@ fn px(look: Look, top: i32, x: f64, y: f64, d: i32) -> Px {
     over(scale(gloss, strength * g), ring)
 }
 
-/// The orb in a High Contrast scheme `cs` at device (`x`, `y`), as [`px`] places it: the face
-/// inside an outline in the text colour, the outline [`FLAT_HOT_RING`] px wide in the highlight
-/// under the pointer, the disc filled with the highlight while held.
+/// The orb in a High Contrast scheme `cs` at device (`x`, `y`), as [`px`] places it
+/// ([`super::contrast::flat_orb`]).
 fn flat_px(cs: &ColorScheme, state: State, top: i32, x: f64, y: f64, d: i32) -> Px {
     let k = f64::from(d);
     let y = y + f64::from(top) * k;
-    let disc = |r: f64| ellipse(x, y, CX * k, CY * k, r * k, r * k);
-    let (ring, fill, width) = match state {
-        State::Hot => (cs.hilight, cs.button_face, FLAT_HOT_RING),
-        State::Pressed => (cs.button_text, cs.hilight, 1.0),
-        _ => (cs.button_text, cs.button_face, 1.0),
-    };
-    let (outer, inner) = (disc(R), disc(R - width));
-    shares(&[(opaque(ring), outer - inner), (opaque(fill), inner)])
+    super::contrast::flat_orb(cs, state, R, |r| {
+        ellipse(x, y, CX * k, CY * k, r * k, r * k)
+    })
 }
-
-const FLAT_HOT_RING: f64 = 2.0;
 
 /// The orb's three looks stacked, `h` rows each, the top row `top` design px below the bar's
 /// top edge, flat in `scheme` when given.

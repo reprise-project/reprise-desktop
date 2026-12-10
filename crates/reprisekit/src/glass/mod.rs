@@ -420,13 +420,17 @@ fn made(s: &Settings, small_bar: bool, scale: i32) -> crate::style::Style {
                 st.with_painted(part, move || navrow::contrast_orbs(&cs, forward, scale))
             });
         let st = match base.style {
-            Style::Onyx => onyx_orb(st, small_bar, scale, Some(c.colors())).with_text_color(
-                Part::StartButton,
-                State::Pressed,
-                c.colors().hilight_text,
-            ),
-            Style::Glass => st,
-        };
+            Style::Onyx => onyx_orb(st, small_bar, scale, Some(c.colors())),
+            Style::Glass => {
+                let bar = if small_bar {
+                    orb::Bar::Small
+                } else {
+                    orb::Bar::Full
+                };
+                orb::in_contrast(st, &c.colors(), bar, scale)
+            }
+        }
+        .with_text_color(Part::StartButton, State::Pressed, c.colors().hilight_text);
         let mut key = std::hash::DefaultHasher::new();
         (st.key, c).hash(&mut key);
         return st.with_key(key.finish());

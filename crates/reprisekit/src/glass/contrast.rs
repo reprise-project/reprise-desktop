@@ -3,9 +3,10 @@
 //! redrawn in two of the scheme's colours: a ground (the face, window or caption colour) and an
 //! ink (its text colour). A pixel near the art's face lightness takes the ground, one far from it
 //! the ink, so gloss and tint flatten into the ground while outlines and glyphs keep their shape.
-//! Lit, focused and held states draw their ink in the highlight colour; an open, held or flashing
-//! task button fills with it. The taskbar is the face under a rule, the command bar the face over
-//! one; lights and glows are dropped. Text, menus, panes and popups take the scheme's colours.
+//! Lit, focused and held states draw their ink in the highlight colour; a held push button, scroll
+//! or spin arrow and an open, held or flashing task button fill with it. The taskbar is the face
+//! under a rule, the command bar the face over one; lights and glows are dropped. Text, menus,
+//! panes and popups take the scheme's colours, balloons and notifications its window colours.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -13,6 +14,7 @@ use std::sync::Arc;
 use super::dark::SHADOW_LIGHTNESS;
 use crate::oklab::{channels as rgb, lab as oklab, premultiply, smoothstep, srgb, unpremultiply};
 use crate::raster::Canvas;
+use crate::shape::Px;
 use crate::style::{Part, PartImage, State};
 use crate::theme::{Color, ColorScheme};
 
@@ -88,7 +90,7 @@ fn role(part: Part) -> Role {
         Caption | MaxCaption | FrameLeft | FrameRight | FrameBottom | WindowSheet
         | WindowOutline | ClientGlass | MaxClientGlass | ClientTopEdge => Role::Caption,
         EditBorder | ListBorder | WellFrame | ComboList | CrumbField | SearchField | ListItem
-        | PlacesTile => Role::Field,
+        | PlacesTile | BalloonClose => Role::Field,
         MenuItem | MenuCheck | MenuCheckMark | MenuRadioMark | MenuBar => Role::Menu,
         Tooltip => Role::Tooltip,
         TaskButton | TaskStack | TaskLabel | TaskLabelEdge | PagerTile => Role::Task,
@@ -96,6 +98,23 @@ fn role(part: Part) -> Role {
         SlotLight | PagerLight | SlotEdge => Role::Glow,
         _ => Role::Face,
     }
+}
+
+/// A button whose held frame fills with the highlight, its glyph and label in the highlight text.
+fn held_fills(part: Part) -> bool {
+    use Part::*;
+    matches!(
+        part,
+        PushButton
+            | ScrollArrowUp
+            | ScrollArrowDown
+            | ScrollArrowLeft
+            | ScrollArrowRight
+            | SpinUp
+            | SpinDown
+            | StartShutdown
+            | StartShutdownArrow
+    )
 }
 
 /// The ground and ink `part` takes in `state`.
@@ -122,7 +141,7 @@ pub(super) fn inks(cs: &ColorScheme, part: Part, state: State) -> Inks {
             ink: cs.hilight_text,
             solid: true,
         },
-        Pressed if matches!(part, Part::StartShutdown | Part::StartShutdownArrow) => Inks {
+        Pressed if held_fills(part) => Inks {
             ground: cs.hilight,
             ink: cs.hilight_text,
             solid: false,
@@ -231,6 +250,24 @@ fn recolor_rect(c: &mut Canvas, (x0, y0, w, h): (usize, usize, usize, usize), in
     }
 }
 
+/// `img` with its Pressed frame replaced by its Normal one: a held button's shaded art has no
+/// face the recolouring can find, so it takes the resting art's face and glyph in its own inks.
+fn held_as_rest(mut img: PartImage) -> PartImage {
+    let at = |state| img.states.iter().position(|&s| s == state);
+    let (Some(rest), Some(held)) = (at(State::Normal), at(State::Pressed)) else {
+        return img;
+    };
+    let ((rx, ry, w, h), (hx, hy, ..)) = (frame_px(&img, rest), frame_px(&img, held));
+    let stride = img.atlas.width as usize * img.atlas.scale() as usize;
+    for y in 0..h {
+        let from = (ry + y) * stride + rx;
+        img.atlas
+            .pixels
+            .copy_within(from..from + w, (hy + y) * stride + hx);
+    }
+    img
+}
+
 /// How far a frame's alpha is raised, in 256ths, so translucent art reads as opaque: its faces
 /// are lifted to full while edges keep their ramp. None clears a faint frame whole, a glow or a
 /// wash that the scheme draws nothing for.
@@ -263,9 +300,30 @@ pub(super) fn recolorer(c: Contrast) -> Recolor {
             bar(img, inks(&cs, part, State::Normal), rule)
         }
         Role::Glow => clear(img),
+        _ if held_fills(part) => recolor(held_as_rest(img), |state| inks(&cs, part, state)),
         _ => recolor(img, |state| inks(&cs, part, state)),
     })
 }
+
+/// A High Contrast Start orb pixel, `disc(r)` its coverage at radius `r`: the face in a text
+/// outline, ringed in the highlight when lit, filled with it when held.
+pub(super) fn flat_orb(
+    cs: &ColorScheme,
+    state: State,
+    radius: f64,
+    disc: impl Fn(f64) -> f64,
+) -> Px {
+    let (ring, fill, width) = match state {
+        State::Hot => (cs.hilight, cs.button_face, FLAT_HOT_RING),
+        State::Pressed => (cs.button_text, cs.hilight, 1.0),
+        _ => (cs.button_text, cs.button_face, 1.0),
+    };
+    let opaque = |c: Color| crate::shape::premul(c, 255);
+    let (outer, inner) = (disc(radius), disc(radius - width));
+    crate::shape::shares(&[(opaque(ring), outer - inner), (opaque(fill), inner)])
+}
+
+const FLAT_HOT_RING: f64 = 2.0;
 
 /// The edge of a bar whose design px [`bar`] draws in the ink.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -326,7 +384,9 @@ pub(super) fn restyle(st: crate::style::Style, c: Contrast) -> crate::style::Sty
     ] {
         st = st.with_text_color(Part::TaskButton, state, cs.hilight_text);
     }
-    st = st.with_text_color(Part::StartShutdown, State::Pressed, cs.hilight_text);
+    for part in [Part::PushButton, Part::StartShutdown] {
+        st = st.with_text_color(part, State::Pressed, cs.hilight_text);
+    }
     st.caption_text.color = cs.title_text;
     st.caption_text.inactive = cs.inactive_title_text;
     st.caption_title.glow = None;
@@ -387,7 +447,15 @@ pub(super) fn restyle(st: crate::style::Style, c: Contrast) -> crate::style::Sty
     });
     st.dialog_band = st.dialog_band.map(|_| cs.button_text);
     st.notify = None;
-    st.balloon = None;
+    st.balloon = st.balloon.map(|b| crate::style::BalloonLook {
+        frame: cs.window_text,
+        fill: (cs.window, cs.window),
+        title: cs.window_text,
+        text: cs.window_text,
+        cross_ink: (cs.window_text, cs.window_text),
+        shadow: None,
+        ..b
+    });
     st.panes = None;
     st.caption_tabs = None;
     st.selection_box = None;
@@ -915,53 +983,185 @@ mod tests {
     }
 
     #[test]
-    fn the_onyx_orb_is_the_face_in_an_outline_lit_with_a_ring_and_held_in_the_highlight() {
-        for c in Contrast::ALL {
-            let cs = c.colors();
-            for d in [1, 2] {
-                let st = style(Style::Onyx, c, d);
-                let k = st.part(Part::StartDisc).unwrap().scale;
-                let px = |state, x: i32, y: i32| {
-                    rows(&st, Part::StartDisc, state, 0).0[y as usize][x as usize]
+    fn the_orb_is_the_face_in_an_outline_lit_with_a_ring_and_held_in_the_highlight() {
+        for (look, width, diameter) in [
+            (
+                Style::Glass,
+                super::super::orb::WIDTH,
+                2 * super::super::orb::RADIUS as i32,
+            ),
+            (
+                Style::Onyx,
+                super::super::onyxorb::WIDTH,
+                super::super::onyxorb::DIAMETER,
+            ),
+        ] {
+            for c in Contrast::ALL {
+                the_orb_is_flat(look, c, (width, diameter));
+            }
+        }
+    }
+
+    fn the_orb_is_flat(look: Style, c: Contrast, (width, diameter): (i32, i32)) {
+        let cs = c.colors();
+        for d in [1, 2] {
+            let st = style(look, c, d);
+            let k = st.part(Part::StartDisc).unwrap().scale;
+            let px = |state, x: i32, y: i32| {
+                rows(&st, Part::StartDisc, state, 0).0[y as usize][x as usize]
+            };
+            let (cx, cy) = (width / 2 * k, diameter / 2 * k);
+            let what = format!("{look:?} {} @{d}", c.name());
+            assert_eq!(
+                px(State::Normal, cx, cy),
+                cs.button_face.argb(),
+                "{what}: the face"
+            );
+            assert_eq!(
+                px(State::Normal, cx, k - 1),
+                cs.button_text.argb(),
+                "{what}: the outline"
+            );
+            assert_eq!(
+                px(State::Hot, cx, k),
+                cs.hilight.argb(),
+                "{what}: lit, the ring"
+            );
+            assert_eq!(
+                px(State::Pressed, cx, cy),
+                cs.hilight.argb(),
+                "{what}: held"
+            );
+            assert_eq!(
+                st.text_color(Part::StartButton, State::Pressed),
+                Some(cs.hilight_text),
+                "{what}: the mark on the held orb"
+            );
+            if d == 2 {
+                let orb = st.part(Part::StartButton).unwrap();
+                let partial = (orb.atlas.pixels.iter()).filter(|p| (1..0xFF).contains(&(*p >> 24)));
+                assert!(
+                    partial.count() > 0,
+                    "{what}: the orb's curve keeps its edge"
+                );
+            }
+        }
+    }
+
+    /// The device pixels of `part`'s frame for `state`.
+    fn frame(st: &crate::style::Style, part: Part, state: State) -> Vec<u32> {
+        let img = st.part(part).expect("the part is drawn");
+        let f = img.frame(state);
+        let (k, w) = (
+            img.atlas.scale(),
+            img.atlas.width as i32 * img.atlas.scale(),
+        );
+        (f.y * k..(f.y + f.height) * k)
+            .flat_map(|y| (f.x * k..(f.x + f.width) * k).map(move |x| (y * w + x) as usize))
+            .map(|i| img.atlas.pixels[i])
+            .collect()
+    }
+
+    #[test]
+    fn a_held_button_or_arrow_fills_with_the_highlight_under_its_text_and_differs_from_hot() {
+        for look in [Style::Glass, Style::Onyx] {
+            for c in Contrast::ALL {
+                let cs = c.colors();
+                for d in [1, 2] {
+                    let st = style(look, c, d);
+                    for part in [
+                        Part::PushButton,
+                        Part::ScrollArrowUp,
+                        Part::ScrollArrowDown,
+                        Part::ScrollArrowLeft,
+                        Part::ScrollArrowRight,
+                        Part::SpinUp,
+                        Part::SpinDown,
+                    ] {
+                        let what = format!("{look:?} {} {part:?} @{d}", c.name());
+                        let held = frame(&st, part, State::Pressed);
+                        let share = |ink: Color| {
+                            held.iter().filter(|&&p| p == ink.argb()).count() as f32
+                                / held.len() as f32
+                        };
+                        assert!(
+                            share(cs.hilight) > 0.4,
+                            "{what}: held fills with the highlight"
+                        );
+                        assert!(
+                            share(cs.hilight_text) > 0.0,
+                            "{what}: its ink is the highlight text"
+                        );
+                        assert_ne!(
+                            held,
+                            frame(&st, part, State::Hot),
+                            "{what}: held is not hot"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_held_push_buttons_label_or_glyph_is_in_the_highlight_text() {
+        use crate::look::widgets::{draw_button, draw_glyph_button, draw_media_button};
+        use crate::look::{Backdrop, Look, Paint};
+        use crate::pointer::Interaction;
+        use crate::raster::Rect;
+        crate::pins::fonts();
+        let text = crate::text::TextRenderer::load(&crate::theme::FontConfig::default());
+        for look in [Style::Glass, Style::Onyx] {
+            for c in Contrast::ALL {
+                let cs = c.colors();
+                let lk = Look::Styled(style(look, c, 1));
+                let p = Paint {
+                    cs: &cs,
+                    look: &lk,
+                    s: 1,
+                    back: Backdrop::Face,
+                    active: true,
+                    access_keys: false,
+                    maximized: false,
+                    text: crate::theme::TextUnits::ONE,
                 };
-                let (cx, cy) = (
-                    crate::glass::onyxorb::WIDTH / 2 * k,
-                    crate::glass::onyxorb::DIAMETER / 2 * k,
-                );
-                let what = format!("{} @{d}", c.name());
-                assert_eq!(
-                    px(State::Normal, cx, cy),
-                    cs.button_face.argb(),
-                    "{what}: the face"
-                );
-                assert_eq!(
-                    px(State::Normal, cx, k - 1),
-                    cs.button_text.argb(),
-                    "{what}: the outline"
-                );
-                assert_eq!(
-                    px(State::Hot, cx, k),
-                    cs.hilight.argb(),
-                    "{what}: lit, the ring"
-                );
-                assert_eq!(
-                    px(State::Pressed, cx, cy),
-                    cs.hilight.argb(),
-                    "{what}: held"
-                );
-                assert_eq!(
-                    st.text_color(Part::StartButton, State::Pressed),
-                    Some(cs.hilight_text),
-                    "{what}: the mark on the held orb"
-                );
-                if d == 2 {
-                    let orb = st.part(Part::StartButton).unwrap();
-                    let partial =
-                        (orb.atlas.pixels.iter()).filter(|p| (1..0xFF).contains(&(*p >> 24)));
-                    assert!(
-                        partial.count() > 0,
-                        "{what}: the orb's curve keeps its edge"
-                    );
+                let r = Rect::new(0, 0, 75, 23);
+                let held = Interaction::Pressed;
+                let draw = |what: &dyn Fn(&mut Canvas)| {
+                    let mut canvas = Canvas::new(75, 23);
+                    what(&mut canvas);
+                    canvas.pixels
+                };
+                let bare =
+                    draw(&|c| draw_button(c, &text, &p, r, "", false, held, true, false, 11));
+                let drawn: [(&str, Vec<u32>); 3] = [
+                    (
+                        "label",
+                        draw(&|c| {
+                            draw_button(c, &text, &p, r, "Held", false, held, true, false, 11)
+                        }),
+                    ),
+                    (
+                        "media glyph",
+                        draw(&|c| {
+                            let g = crate::media::MediaGlyph::Play;
+                            draw_media_button(c, &text, &p, r, g, true, held, false, 11)
+                        }),
+                    ),
+                    (
+                        "glyph",
+                        draw(&|c| {
+                            let g = (crate::shape::Glyph::Tick, 9);
+                            draw_glyph_button(c, &text, &p, r, g, true, held, false, 11)
+                        }),
+                    ),
+                ];
+                for (what, px) in drawn {
+                    let inked = (px.iter().zip(&bare))
+                        .filter(|&(a, b)| *a == cs.hilight_text.argb() && a != b)
+                        .count();
+                    let what = format!("{look:?} {}: the {what}", c.name());
+                    assert!(inked >= 6, "{what} is in the highlight text, {inked} px");
                 }
             }
         }
@@ -998,6 +1198,13 @@ mod tests {
                         Part::StartAbove,
                         Part::StartDisc,
                         Part::PushButton,
+                        Part::ScrollArrowUp,
+                        Part::ScrollArrowDown,
+                        Part::ScrollArrowLeft,
+                        Part::ScrollArrowRight,
+                        Part::SpinUp,
+                        Part::SpinDown,
+                        Part::BalloonClose,
                         Part::Taskbar,
                         Part::TaskButton,
                         Part::TaskStack,
@@ -1021,9 +1228,57 @@ mod tests {
                         let key = format!("{look:?} {} {part:?} @{d}", c.name());
                         got.push((key, crate::pins::fnv(&img.atlas)));
                     }
+                    let small = small_bar(look, c, d);
+                    for part in [Part::StartButton, Part::StartAbove] {
+                        let img = small.part(part).expect("the small bar draws its orb");
+                        let key = format!("{look:?} {} small {part:?} @{d}", c.name());
+                        got.push((key, crate::pins::fnv(&img.atlas)));
+                    }
                 }
             }
         }
         crate::pins::check("glass/contrast", &got);
+    }
+
+    fn small_bar(look: Style, c: Contrast, d: i32) -> Arc<crate::style::Style> {
+        crate::glass::small_bar_style(&Settings {
+            style: look,
+            contrast: Some(c),
+            ..Settings::default()
+        })
+        .at_scale(d)
+    }
+
+    #[test]
+    fn the_small_bars_glass_orb_is_flat_above_the_bar() {
+        for c in Contrast::ALL {
+            let cs = c.colors();
+            for d in [1, 2] {
+                let st = small_bar(Style::Glass, c, d);
+                let k = st.part(Part::StartAbove).unwrap().scale;
+                let px = |state, y: i32| {
+                    rows(&st, Part::StartAbove, state, 0).0[y as usize][27 * k as usize]
+                };
+                // The disc's top row is 5 rows over the bar, 8 rows into the 13 above it.
+                let top = 8 * k;
+                let what = format!("{} @{d}", c.name());
+                assert_eq!(
+                    px(State::Normal, top + k - 1),
+                    cs.button_text.argb(),
+                    "{what}: the outline"
+                );
+                assert_eq!(
+                    px(State::Hot, top + k),
+                    cs.hilight.argb(),
+                    "{what}: lit, the ring"
+                );
+                assert_eq!(
+                    px(State::Pressed, 12 * k),
+                    cs.hilight.argb(),
+                    "{what}: held"
+                );
+                assert_eq!(px(State::Normal, top - 1), 0, "{what}: clear over the disc");
+            }
+        }
     }
 }
