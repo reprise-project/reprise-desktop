@@ -719,6 +719,17 @@ const CLEAR_INK: [(i32, Ink); 3] = [
 ];
 const BLACK: [(i32, Ink); 1] = [(0, (255.0, 0x000000))];
 
+/// Shut down's halves for a High Contrast style to recolour, at `d`: the light button's solid art
+/// and plain arrow, its lit face held too.
+pub(super) fn contrast_shutdown(d: i32) -> Vec<(Part, PartImage)> {
+    let faces = [&LIGHT, &LIGHT_HOT, &LIGHT_HOT].map(|f| button(f, Some(ARROW_DARK), d));
+    let (main, arrow) = shutdown(&faces, &[State::Normal, State::Hot, State::Pressed], d);
+    vec![
+        (Part::StartShutdown, main),
+        (Part::StartShutdownArrow, arrow),
+    ]
+}
+
 pub(super) fn parts(s: &Settings, d: i32) -> Vec<(Part, PartImage)> {
     type Fixed = Vec<((i32, Mode), Vec<(Part, PartImage)>)>;
     static FIXED: Mutex<Fixed> = Mutex::new(Vec::new());

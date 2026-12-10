@@ -556,6 +556,9 @@ fn draw_contents(
                 let x = r.x - o.x + (g.len(at::SHUT_W) - w) / 2;
                 let y = r.y - o.y + g.len(at::SHUT_BASE);
                 let color = if light { inks.strong } else { right };
+                let color = (held.then(|| style.text_color(Part::StartShutdown, State::Pressed)))
+                    .flatten()
+                    .unwrap_or(color);
                 d.line(text, x, y, at(r), &label, color, size);
             }
             Spot::Picture => {

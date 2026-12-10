@@ -584,3 +584,28 @@ fn the_orb_over_the_bars_edge_pins_for_glass_and_onyx_at_scale_1_and_2() {
     }
     crate::pins::check("glass/orb_on_bar_edge", &got);
 }
+
+#[test]
+fn under_high_contrast_white_the_start_mark_is_inked_in_the_button_text() {
+    use crate::glass::{Settings, Style as Look, contrast::Contrast};
+    let ink = Contrast::White.colors().button_text.argb();
+    for look in [Look::Glass, Look::Onyx] {
+        let s = crate::glass::style(&Settings {
+            style: look,
+            contrast: Some(Contrast::White),
+            ..Settings::default()
+        });
+        let metrics = theme_for(Interface::Glass).metrics;
+        let counts = TaskbarCounts::default();
+        let layout = TaskbarLayout::compute(&metrics, &s.taskbar, 1920, true, counts, 60);
+        let mut st = state_with_tasks(&[]);
+        let (marked, _) = orb_on_bar(&s, &layout, &st, 1);
+        st.start_icon = Some(clear_start_logo());
+        let (bare, _) = orb_on_bar(&s, &layout, &st, 1);
+        let n = (0..marked.height as i32)
+            .flat_map(|y| (0..marked.width as i32).map(move |x| (x, y)))
+            .filter(|&(x, y)| marked.get(x, y) == ink && bare.get(x, y) != ink)
+            .count();
+        assert!(n >= 40, "{look:?}: the mark is in the button text, {n} px");
+    }
+}

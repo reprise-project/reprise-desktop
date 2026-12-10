@@ -1782,3 +1782,101 @@ fn a_checked_glass_buttons_icon_and_title_are_not_pushed_in() {
     assert!(ink(l.tasks[0]).0.is_some(), "the title inks");
     assert_eq!(ink(l.tasks[0]), ink(l.tasks[1]));
 }
+
+/// Glass or Onyx worn in High Contrast scheme `c`.
+fn contrast_theme(look: crate::glass::Style, c: crate::glass::contrast::Contrast) -> Theme {
+    let settings = crate::glass::Settings {
+        style: look,
+        contrast: Some(c),
+        ..crate::glass::Settings::default()
+    };
+    crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &settings)
+}
+
+#[test]
+fn a_hovered_task_shows_one_highlight_ring_round_its_labelled_stacked_or_pinned_slot_in_each_scheme()
+ {
+    use crate::glass::{Style as Look, contrast::Contrast};
+    for look in [Look::Glass, Look::Onyx] {
+        for c in Contrast::ALL {
+            let ink = c.colors().hilight.argb();
+            let theme = contrast_theme(look, c);
+            let s = theme.look.style().unwrap();
+            for d in [1, 2] {
+                let lit = |hot| (hot, None, None);
+                let labelled = |hot| glass_labelled_in(s, &[2, 1], &[false; 2], lit(hot), None, d);
+                let icons = |hot| glass_row_in(s, &[2, 1, 1], [false; 3], lit(hot), None, d);
+                let pinned = |hot| glass_row_in(s, &[0, 1, 1], [false; 3], lit(hot), None, d);
+                let mut rows = vec![
+                    ("stacked", icons(None), icons(Some(0))),
+                    ("pinned", pinned(None), pinned(Some(0))),
+                ];
+                if s.part(Part::TaskLabel).is_some() {
+                    rows.push(("labelled", labelled(None), labelled(Some(0))));
+                }
+                for (row, (idle, l), (hot, _)) in rows {
+                    let slot = l.tasks[0];
+                    let what = format!("{look:?} {} {row} @{d}", c.name());
+                    let n = newly_inked(&hot, &idle, slot, ink);
+                    assert!(
+                        n >= 2 * slot.height,
+                        "{what}: the hovered slot inks a ring in the highlight, {n} px"
+                    );
+                    let (front, edges) = stacked(s, slot, l.stacks.first().copied(), d);
+                    if edges.is_empty() {
+                        continue;
+                    }
+                    let inner = slot.height - 2 * d;
+                    let join = Rect::new(front.right() - d, slot.y + d, 2 * d, inner);
+                    let seam = newly_inked(&hot, &idle, join, ink);
+                    assert!(
+                        seam < inner,
+                        "{what}: no ring line where the button meets its stack, {seam} px"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_hovered_quick_launch_button_shows_a_highlight_ring_in_each_scheme() {
+    use crate::glass::{Style as Look, contrast::Contrast};
+    for look in [Look::Glass, Look::Onyx] {
+        for c in Contrast::ALL {
+            let ink = c.colors().hilight.argb();
+            let base = contrast_theme(look, c);
+            let s = base.look.style().unwrap();
+            for d in [1, 2] {
+                let counts = TaskbarCounts {
+                    quick: 2,
+                    ..TaskbarCounts::default()
+                };
+                let layout =
+                    TaskbarLayout::compute(&base.metrics, &s.taskbar, 1920, true, counts, 60)
+                        .scaled(d);
+                let theme = base.scaled(d);
+                let text = TextRenderer::load(&theme.fonts);
+                let start = TextRenderer::load(&s.start_text.font());
+                let px = theme.icon_size() as u32;
+                let mut white = Canvas::new(px, px);
+                white.fill_rect(white.bounds(), Color::rgb(0xFF, 0xFF, 0xFF));
+                let draw = |hot| {
+                    let mut st = state_with_tasks(&[]);
+                    st.quick_icons = vec![Some(white.clone().into()); 2];
+                    st.quick_hot = hot;
+                    let mut c = Canvas::new(layout.width as u32, layout.height as u32);
+                    draw_taskbar(&mut c, s, &theme, &text, &start, &layout, &st);
+                    c
+                };
+                let r = layout.quick[0];
+                let n = newly_inked(&draw(Some(0)), &draw(None), r, ink);
+                assert!(
+                    n >= 2 * r.height,
+                    "{look:?} {} @{d}: the hovered button inks a ring in the highlight, {n} px",
+                    c.name()
+                );
+            }
+        }
+    }
+}

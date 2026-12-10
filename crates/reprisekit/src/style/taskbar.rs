@@ -28,7 +28,7 @@ pub use buttons::{
 use buttons::{
     PAGER_DIM, Span, Spot, draw_dimmed_number, draw_labelled, draw_pager_dot, draw_slot_edges,
     draw_slot_light, draw_slot_light_foot, draw_spot, draw_task_button, is_lit, label_pair,
-    lights_slots, pager_tile_rect, stacked,
+    lights_slots, pager_tile_rect, ring_hovered, stacked,
 };
 pub use start::draw_start_above;
 use start::{draw_orb, draw_start_pill};
@@ -125,7 +125,7 @@ pub(crate) fn draw_taskbar_on(
         if state.quick_pressed == Some(i) {
             style.draw(canvas, *r, Part::TaskButton, State::Checked, s);
         } else if state.quick_hot == Some(i) {
-            style.draw(canvas, *r, Part::TaskButton, State::Hot, s);
+            draw_cell(canvas, style, *r, State::Hot, s);
         }
         let at = quick_icon_origin(*r, icon_px, s);
         let ic = state.quick_icons.get(i).and_then(Option::as_deref);
@@ -147,7 +147,7 @@ pub(crate) fn draw_taskbar_on(
     if let Some(r) = layout.quick_more {
         let lit = popup_state(state.quick_more);
         if let Some(st) = lit {
-            style.draw(canvas, r, Part::TaskButton, st, s);
+            draw_cell(canvas, style, r, st, s);
         }
         crate::taskbar::draw_more(canvas, r, popup_ink(lit), s);
     }
@@ -178,6 +178,7 @@ pub(crate) fn draw_taskbar_on(
                 }
                 if hot && !(asks && tile_asks) {
                     draw_slot_edges(canvas, style, *r, State::Hot, s, layout.edge);
+                    ring_hovered(canvas, style, *r, s);
                 }
                 let alpha = if b.current || asks { 0xFF } else { PAGER_DIM };
                 (style.bar_text, alpha)
@@ -191,7 +192,11 @@ pub(crate) fn draw_taskbar_on(
                     (false, false) => None,
                 };
                 if let Some(st) = tile {
-                    style.draw(canvas, pager_tile_rect(*r, s), Part::PagerTile, st, s);
+                    let at = pager_tile_rect(*r, s);
+                    style.draw(canvas, at, Part::PagerTile, st, s);
+                    if st == State::Hot {
+                        ring_hovered(canvas, style, at, s);
+                    }
                 }
                 (style.bar_text, 0xFF)
             }
@@ -206,7 +211,7 @@ pub(crate) fn draw_taskbar_on(
                     None
                 };
                 if let Some(st) = lit {
-                    style.draw(canvas, *r, Part::TaskButton, st, s);
+                    draw_cell(canvas, style, *r, st, s);
                 }
                 (popup_ink(lit), 0xFF)
             }
@@ -300,6 +305,9 @@ pub(crate) fn draw_taskbar_on(
                 };
                 draw_task_button(canvas, style, task, Part::TaskButton, *r, st, span, s);
             }
+            if bare == Some(State::Hot) {
+                ring_hovered(canvas, style, *r, s);
+            }
             let o = if held { s } else { 0 };
             let at = (
                 r.x + (r.width - task_px) / 2 + o,
@@ -349,6 +357,9 @@ pub(crate) fn draw_taskbar_on(
         } else {
             let part = Part::TaskButton;
             draw_task_button(canvas, style, task, part, *r, button_state, span, s);
+        }
+        if button_state == State::Hot {
+            ring_hovered(canvas, style, whole, s);
         }
         if let (Some(paint), Some(pr)) = (
             &style.task_progress,
@@ -410,7 +421,7 @@ pub(crate) fn draw_taskbar_on(
             popup_state(state.more)
         };
         let st = lit.unwrap_or(State::Normal);
-        style.draw(canvas, r, Part::TaskButton, st, s);
+        draw_cell(canvas, style, r, st, s);
         crate::taskbar::draw_more(canvas, r, popup_ink(lit), s);
     }
 
@@ -425,7 +436,7 @@ pub(crate) fn draw_taskbar_on(
         } else {
             let lit = popup_state(state.chevron);
             if let Some(st) = lit {
-                style.draw(canvas, r, Part::TaskButton, st, s);
+                draw_cell(canvas, style, r, st, s);
             }
             let ink = popup_ink(lit);
             layout.edge.draw_art(canvas, r, |c, at| {
@@ -472,8 +483,16 @@ pub(crate) fn draw_taskbar_on(
                 style.draw(c, at, Part::ShowDesktop, st, s)
             });
         } else {
-            style.draw(canvas, r, Part::TaskButton, st, s);
+            draw_cell(canvas, style, r, st, s);
         }
+    }
+}
+
+/// A bar cell `r` drawn as a lone task button in `state`, ringed when hovered ([`ring_hovered`]).
+fn draw_cell(canvas: &mut Canvas, style: &Style, r: Rect, state: State, s: i32) {
+    style.draw(canvas, r, Part::TaskButton, state, s);
+    if state == State::Hot {
+        ring_hovered(canvas, style, r, s);
     }
 }
 
