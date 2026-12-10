@@ -11,7 +11,8 @@
 //!
 //! [`charge`] reads and sets UPower's battery charge limit.
 //! [`a11y`] reports keys to the accessibility bus's registry for a screen
-//! reader. [`fprint`] asks fprintd whether a user has a finger enrolled.
+//! reader, and [`keymonitor`] serves a screen reader every key the seat
+//! types. [`fprint`] asks fprintd whether a user has a finger enrolled.
 //! [`instance`] keeps a program to one running copy.
 //! [`appearance`] follows the compositor's look from a running program.
 //! [`filetransfer`] hands dragged files to and from sandboxed programs.
@@ -75,6 +76,7 @@ pub mod inhibit;
 pub mod instance;
 pub mod journal;
 pub mod kdeconnect;
+pub mod keymonitor;
 pub mod launcher;
 pub mod locale;
 pub mod localsearch;

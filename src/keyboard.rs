@@ -27,6 +27,8 @@ use smithay::{
 };
 use std::time::Duration;
 
+use reprisebus::keymonitor::Verdict;
+
 use crate::{
     compositor::State,
     config::Action,
@@ -148,6 +150,7 @@ impl State {
             return;
         }
         if crate::console::physical(self) {
+            crate::keymonitor::console_key(self, code, pressed);
             crate::console::keys::key(self, code, pressed);
             return;
         }
@@ -196,6 +199,12 @@ impl State {
             self.aids_after_key();
             return;
         }
+        let mask = keys::mask(&mods_before);
+        let monitored = crate::keymonitor::key(self, code, &k, mask, time.millis());
+        if monitored == Verdict::Tapped {
+            return;
+        }
+        let grabbed = monitored == Verdict::Grabbed;
         crate::access::echo_key(self, code, &k, time.millis());
         // A rename left behind when a window took the keyboard ends with
         // the name typed so far; under a layer surface it waits, as under Run.
@@ -205,6 +214,16 @@ impl State {
         let modes = self.key_modes();
         let globals = self.global_binds();
         let mut routed = crate::keyroute::route(&modes, &k, &self.config.keybinds, &globals);
+        // A screen reader's command reaches neither Reprise nor a program, but for the keys
+        // Reprise keeps.
+        let reader_takes = grabbed && !crate::keyroute::outranks_reader(&routed.route);
+        if reader_takes {
+            routed = crate::keyroute::Routed {
+                route: KeyRoute::Swallow,
+                arm_super: pressed.then_some(false),
+                fire_super: false,
+            };
+        }
         if k.pressed
             && self.inputproto.source == InputSource::App
             && crate::keyroute::machine_key(&k.syms)
@@ -265,7 +284,7 @@ impl State {
             .key_input
             .chord
             .key(keycode, &k, &self.config.keybinds)
-            .filter(|a| crate::keyroute::chord_allowed(&modes, a));
+            .filter(|a| !reader_takes && crate::keyroute::chord_allowed(&modes, a));
         // During a drag a press spoils the chord held so far, and one
         // Reprise's own keys took spends the modifiers it used: the Alt of
         // Alt+Tab picks no drop action.

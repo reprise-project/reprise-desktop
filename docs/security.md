@@ -170,6 +170,10 @@ Windows can inhibit desktop shortcuts via `zwp_keyboard_shortcuts_inhibit_manage
 
 Press `Super+Shift+Escape` at any time to release shortcut inhibition or end an InputCapture/Deskflow session.
 
+### Screen reader keys
+
+The keyboard monitor (`org.freedesktop.a11y.KeyboardMonitor`, `org.freedesktop.a11y.Manager` on the session bus) serves only the connection that owns `org.gnome.Orca.KeyboardMonitor`, the name Orca takes before it asks; any other caller is refused, and a reader's watch and grabs end as soon as it gives that name up or its connection closes. Any process of the user can take that name while Orca does not hold it, as with any session bus service. The monitor neither reports nor grabs any key while the desktop is locked, on the login screen, while a password prompt has the keyboard (Reprise's polkit and network secret prompts, the keyring's prompter, GnuPG's pinentry, ksshaskpass, the KDE wallet and the programs `[focus] prompts` lists), while a window inhibits shortcuts or during an input capture: Orca's commands do not work there. A key pressed in one of those is not reported at its release either, even when it comes up after unlock or after the prompt closed. A prompter is recognised by its installed program file. A grab may hold back only Insert, KP_Insert or Caps Lock as the reader's key, never Shift, Control, Alt or Super, and never takes the power and sleep keys, a VT switch, or the binds that lock, log off, turn off, exit, open Task Manager or stop the screen reader, so a reader that stops answering cannot hold the keyboard. Keys go to the bus through a queue of 256 that drops keys when full, so typing never waits on the bus.
+
 ## Focus
 
 A new window receives focus on map only if:

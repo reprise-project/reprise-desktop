@@ -252,6 +252,30 @@ fn keys_held_at_the_computer_across_a_console_unlock_reach_no_client() {
 }
 
 #[test]
+fn a_key_held_through_a_console_unlock_is_not_reported_at_its_release() {
+    let mut h = computer();
+    let mut c = h.connect();
+    let t = mapped(&mut h, &mut c, 100, 100);
+    h.state.focus_window(t.id);
+    let (monitor, grabs, reports) = reprisebus::keymonitor::KeyMonitor::detached();
+    reprisebus::mutex::lock(&grabs).watch(":1.7", true);
+    h.state.access.monitor = Some(monitor);
+    let (_portal, _lock) = begin(&mut h);
+    let (&last, typed) = HUNTER2.split_last().expect("a password");
+    tap(&mut h, typed);
+    h.key(last, true);
+    tap(&mut h, &[ENTER]);
+    settle(&mut h);
+    assert!(!remote_side(&h.state), "the password ends lock mode");
+    h.key(last, false);
+    tap(&mut h, &[A]);
+    let heard: Vec<_> = (reports.try_iter())
+        .map(|r| (r.key.keycode - 8, r.key.pressed))
+        .collect();
+    assert_eq!(heard, [(A, true), (A, false)], "only the key after unlock");
+}
+
+#[test]
 fn a_console_unlock_focuses_the_window_the_remote_side_was_using() {
     let mut h = computer();
     let mut c = h.connect();

@@ -711,9 +711,9 @@ pub const TEST_PROMPTER_PID: i32 = i32::MAX - 5;
 /// may take the keyboard ([`runs_listed_prompt`]).
 pub const PROMPT_INPUT: Duration = Duration::from_secs(10);
 
-/// Whether process `pid` runs a program `[focus] prompts` (`prompts`) names
+/// Whether process `pid` runs a program `prompts` names as `[focus] prompts` entries do
 /// ([`crate::config::prompt_matches`]).
-pub fn runs_listed_prompt(pid: i32, prompts: &[String]) -> bool {
+pub fn runs_listed_prompt<S: AsRef<str>>(pid: i32, prompts: impl IntoIterator<Item = S>) -> bool {
     use std::os::unix::ffi::OsStrExt;
     let exe = match pid {
         #[cfg(test)]
@@ -724,9 +724,7 @@ pub fn runs_listed_prompt(pid: i32, prompts: &[String]) -> bool {
         },
     };
     let exe = exe.as_os_str().as_bytes();
-    prompts
-        .iter()
-        .any(|p| crate::config::prompt_matches(p, exe))
+    (prompts.into_iter()).any(|p| crate::config::prompt_matches(p.as_ref(), exe))
 }
 
 /// In tests, the pid [`runs_listed_prompt`] reads as running `/usr/lib/kf6/kiod6`.
