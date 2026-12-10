@@ -172,6 +172,9 @@ package() {
   install -Dm644 data/apps/reprise-install.desktop "$pkgdir/usr/share/applications/reprise-install.desktop"
   install -Dm644 data/mime/reprise.xml "$pkgdir/usr/share/mime/packages/reprise.xml"
   install -Dm644 data/thumbnailers/reprise-docview.thumbnailer "$pkgdir/usr/share/thumbnailers/reprise-docview.thumbnailer"
+  install -Dm644 data/fontconfig/64-reprise-cjk.conf "$pkgdir/usr/share/fontconfig/conf.avail/64-reprise-cjk.conf"
+  install -d "$pkgdir/usr/share/fontconfig/conf.default"
+  ln -s ../conf.avail/64-reprise-cjk.conf "$pkgdir/usr/share/fontconfig/conf.default/64-reprise-cjk.conf"
   install -Dm644 config.example.toml "$pkgdir/usr/share/doc/reprise/config.example.toml"
   install -Dm644 "$srcdir/THIRD-PARTY-NOTICES" "$pkgdir/usr/share/licenses/reprise/THIRD-PARTY-NOTICES"
   for ftl in data/locale/*/*.ftl; do

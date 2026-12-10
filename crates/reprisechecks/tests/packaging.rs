@@ -376,6 +376,34 @@ fn both_pkgbuilds_install_every_systemd_unit() {
     }
 }
 
+#[test]
+fn every_fontconfig_rule_is_installed_and_enabled_on_arch_and_debian() {
+    let rules = file_names("data/fontconfig");
+    assert!(rules.contains("64-reprise-cjk.conf"), "{rules:?}");
+    let mut paths = PKGBUILDS.to_vec();
+    paths.push("packaging/deb/build.sh");
+    for path in paths {
+        let text = std::fs::read_to_string(root().join(path)).expect("package script reads");
+        let has = |l: &str| text.lines().any(|t| t.trim() == l);
+        for rule in &rules {
+            let enable = if path.ends_with("build.sh") {
+                format!(
+                    r#"ln -s ../../../usr/share/fontconfig/conf.avail/{rule} "$root/etc/fonts/conf.d/{rule}""#
+                )
+            } else {
+                let install = format!(
+                    r#"install -Dm644 data/fontconfig/{rule} "$pkgdir/usr/share/fontconfig/conf.avail/{rule}""#
+                );
+                assert!(has(&install), "{path} installs {rule} into conf.avail");
+                format!(
+                    r#"ln -s ../conf.avail/{rule} "$pkgdir/usr/share/fontconfig/conf.default/{rule}""#
+                )
+            };
+            assert!(has(&enable), "{path} enables {rule}: {enable}");
+        }
+    }
+}
+
 /// Every double-quoted string in `js`.
 fn quoted(js: &str) -> BTreeSet<&str> {
     js.split('"').skip(1).step_by(2).collect()
