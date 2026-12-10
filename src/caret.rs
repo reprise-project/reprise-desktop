@@ -36,6 +36,8 @@ pub struct Caret {
     pub on: bool,
     /// A popup that takes every key held the keys at the last `follow_client_keyboard`.
     closing: bool,
+    /// [`State::shell_holds_keys`] at the last `follow_frame_keys`.
+    shell_keys: bool,
 }
 
 impl Default for Caret {
@@ -44,6 +46,7 @@ impl Default for Caret {
             timer: None,
             on: true,
             closing: false,
+            shell_keys: false,
         }
     }
 }
@@ -186,6 +189,28 @@ impl State {
         if closes && crate::popupgrab::open(self) {
             crate::popupgrab::dismiss(self);
             self.refocus_window_over_keyless_layer();
+        }
+        self.follow_frame_keys();
+    }
+
+    /// Whether a shell surface holds the keys the focused window would hear: the seat's keyboard
+    /// is withheld, or a layer surface or one of its popups has it.
+    pub(crate) fn shell_holds_keys(&self) -> bool {
+        let Some(keyboard) = self.seat.get_keyboard() else {
+            return false;
+        };
+        keyboard.is_withheld()
+            || (keyboard.current_focus()).is_some_and(|f| crate::layer::is_layer_or_popup(self, &f))
+    }
+
+    /// Redraws the focused window's frame when [`State::shell_holds_keys`] changed since the last
+    /// call; called after every keyboard move ([`State::draws_active`]).
+    pub(crate) fn follow_frame_keys(&mut self) {
+        let held = self.shell_holds_keys();
+        if std::mem::replace(&mut self.caret.shell_keys, held) != held
+            && let Some(w) = self.focused
+        {
+            self.redraw_changed(|s| s.redraw_frame(w));
         }
     }
 

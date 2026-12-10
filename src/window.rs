@@ -377,10 +377,6 @@ pub struct Window {
 }
 
 impl Window {
-    pub fn is_active(&self, focused: Option<WindowId>) -> bool {
-        focused == Some(self.id)
-    }
-
     pub fn hidden(&self) -> bool {
         self.minimized || self.tab_hidden
     }

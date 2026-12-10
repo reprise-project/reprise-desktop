@@ -151,6 +151,7 @@ pub fn popup_gone(state: &mut State, gone: &WlSurface, root: &WlSurface) {
         let to =
             to.filter(|s| !(state.desktop_locked() || crate::layer::under_console_lock(state, s)));
         keyboard.set_focus(state, to, SERIAL_COUNTER.next_serial());
+        state.follow_frame_keys();
     }
 }
 

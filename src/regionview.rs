@@ -194,6 +194,8 @@ impl State {
         let Some(v) = self.take_region() else {
             return;
         };
+        // The give-back idle runs after the still below, which would catch the caption inactive.
+        self.follow_client_keyboard();
         let area = match e {
             Event::Region(r) => Some(r),
             Event::Point(x, y) => Some(self.clicked_area(x, y)),

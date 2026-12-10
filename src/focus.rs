@@ -671,7 +671,7 @@ impl State {
     }
 
     /// Move the seat's keyboard to `w`. An exclusive layer surface keeps it
-    /// instead: the window's frame still draws as active.
+    /// instead, and the window's frame draws inactive until it goes.
     pub fn claim_keyboard(&mut self, w: WindowId) {
         if self.desktop_locked() || crate::layer::holds_keyboard(self) {
             return;
