@@ -28,7 +28,7 @@ fn outside(x: f64, y: f64, (x0, y0, x1, y1): (f64, f64, f64, f64)) -> bool {
 
 /// How much of the pixel at (`x`, `y`) a `w` x `h` rect at the origin with corners rounded over `r` covers.
 pub fn rounded(x: f64, y: f64, w: f64, h: f64, r: f64) -> f64 {
-    if w <= 0.0 || h <= 0.0 || x + 1.0 <= 0.0 || y + 1.0 <= 0.0 || x >= w || y >= h {
+    if !(w > 0.0 && h > 0.0) || x + 1.0 <= 0.0 || y + 1.0 <= 0.0 || x >= w || y >= h {
         return 0.0;
     }
     let r = r.min(w / 2.0).min(h / 2.0).max(0.0);
@@ -50,7 +50,7 @@ pub fn rounded(x: f64, y: f64, w: f64, h: f64, r: f64) -> f64 {
 
 /// [`rounded`] with each corner its own radius: top left, top right, bottom right, bottom left. Each is held to half the shorter side.
 pub fn rounded4(x: f64, y: f64, w: f64, h: f64, r: [f64; 4]) -> f64 {
-    if w <= 0.0 || h <= 0.0 || outside(x, y, (0.0, 0.0, w, h)) {
+    if !(w > 0.0 && h > 0.0) || outside(x, y, (0.0, 0.0, w, h)) {
         return 0.0;
     }
     let r = r.map(|r| r.min(w / 2.0).min(h / 2.0).max(0.0));
@@ -329,6 +329,14 @@ mod tests {
         assert_eq!(rounded(20.0, 0.0, 20.0, 10.0, 4.0), 0.0);
         assert_eq!(rounded(0.0, 10.0, 20.0, 10.0, 4.0), 0.0);
         assert_eq!(rounded(0.0, 0.0, 0.0, 10.0, 4.0), 0.0);
+    }
+
+    #[test]
+    fn a_rect_with_a_nan_size_covers_nothing() {
+        for (w, h) in [(f64::NAN, 10.0), (20.0, f64::NAN)] {
+            assert_eq!(rounded(0.0, 0.0, w, h, 4.0), 0.0, "{w} x {h}");
+            assert_eq!(rounded4(0.0, 0.0, w, h, [4.0; 4]), 0.0, "{w} x {h}");
+        }
     }
 
     #[test]
