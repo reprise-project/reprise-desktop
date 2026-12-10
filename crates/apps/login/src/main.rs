@@ -593,10 +593,6 @@ impl Runtime {
             Input::SessionRead { session, .. } => Some(session.id.clone()),
             _ => None,
         };
-        if let Input::Worker(w, FromWorker::Started { session_id, .. }) = &input {
-            self.workers.started(*w, session_id);
-            self.gate.borrow_mut().greeter_started(*w, session_id);
-        }
         let (logind, users) = (&self.logind, &mut self.users);
         let world = (self.world)
             .for_input(&input, &self.daemon, async || {
@@ -623,21 +619,22 @@ impl Runtime {
             log::warn!("a timed-out login left the console on its VT; showing the login screen");
             self.switch_to(GREETER_VT);
         }
-        let Some(id) = exit.session.filter(|_| exit.mode != Mode::Greeter) else {
+        let Some(WorkerSession { id, uid }) = exit.session.filter(|_| exit.mode != Mode::Greeter)
+        else {
             return;
         };
         let ended = self.logind.ended(&id).await;
         if orphaned(exit.mode, ended) {
-            self.report_orphan(id).await;
+            self.report_orphan(id, uid).await;
         } else if ended == Ended::Yes {
             let seat_active = self.logind.seat_active().await;
             self.input(Input::SessionRemoved { id, seat_active }).await;
         }
     }
 
-    /// Reports session `id` orphaned with the uid logind lists for it, or removed once logind
-    /// lists it closing or not at all. A failed read ends nothing.
-    async fn report_orphan(&mut self, id: String) {
+    /// Reports session `id` orphaned while logind lists it open as `uid`'s, or removed once
+    /// logind lists it closing or not at all. A failed read ends nothing.
+    async fn report_orphan(&mut self, id: String, uid: u32) {
         let listing = match self.logind.listing().await {
             Ok(listing) => Some(listing),
             Err(e) => {
@@ -645,7 +642,7 @@ impl Runtime {
                 None
             }
         };
-        match orphan_report(&id, listing.as_ref()) {
+        match orphan_report(&id, uid, listing.as_ref()) {
             OrphanReport::Orphaned { uid } => {
                 self.input(Input::SessionOrphaned { id, uid }).await;
             }
@@ -707,7 +704,9 @@ impl Runtime {
                 self.workers.spawn(worker, &job);
             }
             Effect::ToWorker { worker, msg } => self.workers.send(worker, &msg),
-            Effect::Kill(worker) => self.workers.kill(worker),
+            e @ (Effect::Kill(_) | Effect::SessionOf { .. }) => {
+                worker_effect(&mut self.workers, &mut self.gate.borrow_mut(), e);
+            }
             Effect::SwitchTo(vt) => self.switch_to(vt),
             Effect::Power(action) => {
                 let (l, events) = (self.logind.clone(), self.events.clone());
@@ -1092,6 +1091,19 @@ fn orphaned(mode: Mode, ended: Ended) -> bool {
     mode != Mode::Greeter && ended != Ended::Yes
 }
 
+/// `Kill` and `SessionOf` as the loop runs them on the worker table and the login screen's
+/// gate; any other effect is left alone.
+fn worker_effect(workers: &mut Workers, gate: &mut Gate, effect: Effect) {
+    match effect {
+        Effect::Kill(worker) => workers.kill(worker),
+        Effect::SessionOf { worker, id, uid } => {
+            gate.greeter_started(worker, &id);
+            workers.started(worker, WorkerSession { id, uid });
+        }
+        _ => {}
+    }
+}
+
 /// What the loop sends for a session whose worker exited while logind kept it open.
 #[derive(Debug, PartialEq)]
 enum OrphanReport {
@@ -1104,12 +1116,15 @@ enum OrphanReport {
     Nothing,
 }
 
-fn orphan_report(id: &str, listing: Option<&Listing>) -> OrphanReport {
+/// The report for session `id` of a worker whose session logind confirmed as `uid`'s; one that
+/// logind now lists open as another uid's is not that worker's to end.
+fn orphan_report(id: &str, uid: u32, listing: Option<&Listing>) -> OrphanReport {
     let Some(listing) = listing else {
         return OrphanReport::Nothing;
     };
     match listing.found.iter().find(|s| s.id == id) {
-        Some(s) if !s.closing => OrphanReport::Orphaned { uid: s.uid },
+        Some(s) if !s.closing && s.uid == uid => OrphanReport::Orphaned { uid },
+        Some(s) if !s.closing => OrphanReport::Nothing,
         None if listing.unread.iter().any(|u| u.id == id) => OrphanReport::Nothing,
         _ => OrphanReport::Removed,
     }
@@ -1165,7 +1180,14 @@ struct Worker {
     reader: Option<JoinHandle<()>>,
     eof: bool,
     exited: bool,
-    session: Option<String>,
+    session: Option<WorkerSession>,
+}
+
+/// The session a worker opened, as the daemon accepted it.
+#[derive(Debug, PartialEq)]
+struct WorkerSession {
+    id: String,
+    uid: u32,
 }
 
 /// A worker that exited, its socket drained.
@@ -1173,7 +1195,7 @@ struct Worker {
 struct Exited {
     id: WorkerId,
     mode: Mode,
-    session: Option<String>,
+    session: Option<WorkerSession>,
 }
 
 struct Workers {
@@ -1280,9 +1302,9 @@ impl Workers {
         }
     }
 
-    fn started(&mut self, id: WorkerId, session: &str) {
+    fn started(&mut self, id: WorkerId, session: WorkerSession) {
         if let Some(w) = self.running.get_mut(&id) {
-            w.session = Some(session.to_owned());
+            w.session = Some(session);
         }
     }
 
@@ -1831,11 +1853,11 @@ mod tests {
         };
         let both = listing(vec![open("c3", 1001), open("c1", 1000)]);
         assert_eq!(
-            orphan_report("c1", Some(&both)),
+            orphan_report("c1", 1000, Some(&both)),
             OrphanReport::Orphaned { uid: 1000 }
         );
         assert_eq!(
-            orphan_report("c1", Some(&listing(vec![open("c3", 1001)]))),
+            orphan_report("c1", 1000, Some(&listing(vec![open("c3", 1001)]))),
             OrphanReport::Removed,
             "closed between the two reads"
         );
@@ -1844,14 +1866,19 @@ mod tests {
             ..open("c1", 1000)
         };
         assert_eq!(
-            orphan_report("c1", Some(&listing(vec![closing]))),
+            orphan_report("c1", 1000, Some(&listing(vec![closing]))),
             OrphanReport::Removed,
             "closing since the first read"
         );
         assert_eq!(
-            orphan_report("c1", None),
+            orphan_report("c1", 1000, None),
             OrphanReport::Nothing,
             "logind could not be read"
+        );
+        assert_eq!(
+            orphan_report("c1", 1001, Some(&both)),
+            OrphanReport::Nothing,
+            "logind lists c1 as another uid's"
         );
     }
 
@@ -1866,7 +1893,154 @@ mod tests {
                 seat: "seat0".into(),
             }],
         };
-        assert_eq!(orphan_report("c1", Some(&listing)), OrphanReport::Nothing);
+        assert_eq!(
+            orphan_report("c1", 1000, Some(&listing)),
+            OrphanReport::Nothing
+        );
+    }
+
+    /// A real `Workers` table and `Daemon`, wired through `worker_effect` as `Runtime::run` is;
+    /// a worker that reports another uid's session leaves none on its exit.
+    #[tokio::test]
+    async fn a_refused_workers_exit_ends_no_session() {
+        use repriselogin::machine::MachineConfig;
+
+        fn drive(d: &mut Daemon, world: &World, input: Input) -> Vec<Effect> {
+            let mut out = Vec::new();
+            for e in d.handle(Instant::now(), world, input) {
+                match e {
+                    Effect::ResolveName { id, .. } => {
+                        out.extend(drive(d, world, Input::Resolved { id, uid: None }));
+                    }
+                    e => out.push(e),
+                }
+            }
+            out
+        }
+
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let anna = LogindSession {
+                    id: "c1".into(),
+                    user: "anna".into(),
+                    uid: 1000,
+                    vt: 7,
+                    seat: "seat0".into(),
+                    class: "user".into(),
+                    service: Mode::Login.service().into(),
+                    closing: false,
+                };
+                let mut world = World {
+                    users: Vec::new(),
+                    keyboard: Default::default(),
+                    kernel_open: 0,
+                    active_vt: 1,
+                    user_sessions: 0,
+                    login_sessions: Vec::new(),
+                };
+                let mut d = Daemon::new(MachineConfig::default(), Remembered::default());
+                d.recover(vec![anna.clone()], Some("c1"));
+                d.start(Instant::now(), &world);
+                let effects = drive(
+                    &mut d,
+                    &world,
+                    Input::Session {
+                        id: "c1".into(),
+                        request: SessionRequest::SwitchUser,
+                        seat_active: Some("c1".into()),
+                    },
+                );
+                let greeter = (effects.iter())
+                    .find_map(|e| match e {
+                        Effect::Spawn { worker, job } if job.mode == Mode::Greeter => Some(*worker),
+                        _ => None,
+                    })
+                    .unwrap_or_else(|| panic!("no login screen: {effects:?}"));
+                let create = GreeterRequest::CreateSession {
+                    user: "bert".into(),
+                };
+                let effects = drive(&mut d, &world, Input::GreeterRequest(greeter, create));
+                let (worker, job) = (effects.iter())
+                    .find_map(|e| match e {
+                        Effect::Spawn { worker, job } => Some((*worker, job.clone())),
+                        _ => None,
+                    })
+                    .unwrap_or_else(|| panic!("no login worker: {effects:?}"));
+                assert_eq!(job.mode, Mode::Login);
+                let authed = FromWorker::Authenticated {
+                    user: "bert".into(),
+                    uid: 1001,
+                    expired: false,
+                };
+                drive(&mut d, &world, Input::Worker(worker, authed));
+                let effects = drive(
+                    &mut d,
+                    &world,
+                    Input::GreeterRequest(greeter, GreeterRequest::StartSession),
+                );
+                assert!(
+                    (effects.iter()).any(|e| matches!(
+                        e,
+                        Effect::ToWorker {
+                            msg: ToWorker::Start { .. },
+                            ..
+                        }
+                    )),
+                    "bert's worker is told to start: {effects:?}"
+                );
+
+                // bert's PAM environment names anna's session; logind lists it as hers.
+                world.login_sessions = vec![anna.clone()];
+                let dir = tempfile::tempdir().unwrap();
+                let started = FromWorker::Started {
+                    session_id: "c1".into(),
+                    uid: 1001,
+                };
+                let mut bytes = Vec::new();
+                bytes.extend_from_slice(&frame::encode(&started).unwrap());
+                std::fs::write(dir.path().join("frames"), bytes).unwrap();
+                let program = script(
+                    dir.path(),
+                    "cat \"$(dirname \"$0\")/frames\" >&3\nexec sleep 30",
+                );
+                let (tx, mut rx) = mpsc::unbounded_channel();
+                let mut w = Workers::new(program, tx);
+                let mut gate = Gate::new(960);
+                w.spawn(worker, &job);
+
+                let mut killed = false;
+                let mut ended = Vec::new();
+                let deadline = Instant::now() + Duration::from_secs(10);
+                let exit = loop {
+                    assert!(Instant::now() < deadline, "the worker never exited");
+                    let waited = tokio::time::timeout(Duration::from_millis(20), rx.recv()).await;
+                    let exit = match waited {
+                        Ok(Some(Event::Input(input))) => {
+                            for e in drive(&mut d, &world, input) {
+                                match &e {
+                                    Effect::Kill(_) => killed = true,
+                                    Effect::TerminateSession(id) => ended.push(id.clone()),
+                                    _ => {}
+                                }
+                                worker_effect(&mut w, &mut gate, e);
+                            }
+                            None
+                        }
+                        Ok(Some(Event::WorkerEof(from))) => w.eof(from),
+                        Ok(Some(Event::EofLate(from))) => w.eof_late(from),
+                        _ => w.reap().pop(),
+                    };
+                    if let Some(exit) = exit {
+                        break exit;
+                    }
+                };
+                assert!(killed, "the unconfirmed Started kills bert's worker");
+                assert!(ended.is_empty(), "nothing ended yet: {ended:?}");
+                assert_eq!(exit.id, worker);
+                assert_eq!(exit.session, None, "bert's exit names no session");
+            })
+            .await;
     }
 
     fn world_on(active_vt: u16) -> World {

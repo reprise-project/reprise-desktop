@@ -297,19 +297,37 @@ impl Run {
     }
 
     /// A message from worker `w`; logind lists the session a `Started` reports, on the VT the
-    /// worker was told, while it is handled.
+    /// worker was told, while it is handled. The `SessionOf` an accepted `Started` must give is
+    /// checked and left out of the effects returned.
     pub(super) fn worker(&mut self, w: u32, msg: FromWorker) -> Vec<Effect> {
-        let listed = match &msg {
+        let worker = WorkerId(w);
+        let (listed, recorded) = match &msg {
             FromWorker::Started { session_id, uid } => {
-                let vt = self.d.session_vt(WorkerId(w)).unwrap_or(0);
-                Some(logind(session_id, "", *uid, vt, "user", ""))
+                let vt = self.d.session_vt(worker).unwrap_or(0);
+                let authed = self.d.authed.get(&worker);
+                let accepted = (self.d.acts_on_started(worker) || authed.is_some())
+                    && authed.is_none_or(|a| a == uid);
+                let recorded = accepted.then(|| Effect::SessionOf {
+                    worker,
+                    id: session_id.clone(),
+                    uid: *uid,
+                });
+                (Some(logind(session_id, "", *uid, vt, "user", "")), recorded)
             }
-            _ => None,
+            _ => (None, None),
         };
         let before = self.world.login_sessions.len();
         self.world.login_sessions.extend(listed);
-        let effects = self.on(Input::Worker(WorkerId(w), msg));
+        let mut effects = self.on(Input::Worker(worker, msg));
         self.world.login_sessions.truncate(before);
+        if let Some(recorded) = recorded {
+            let at = effects.iter().position(|e| *e == recorded);
+            effects.remove(at.unwrap_or_else(|| panic!("{recorded:?} in {effects:?}")));
+        }
+        assert!(
+            !(effects.iter()).any(|e| matches!(e, Effect::SessionOf { .. })),
+            "{effects:?}"
+        );
         effects
     }
 
@@ -1326,6 +1344,55 @@ fn a_started_session_logind_does_not_list_as_the_workers_ends_the_login() {
     assert!(
         effects.contains(&Effect::Kill(WorkerId(2))),
         "the uid PAM passed counts, not the one the report names: {effects:?}"
+    );
+}
+
+#[test]
+fn only_the_authenticated_uids_session_goes_on_a_worker() {
+    let records =
+        |effects: &[Effect]| (effects.iter()).any(|e| matches!(e, Effect::SessionOf { .. }));
+    let mut run = Run::booted();
+    run.greeter(create("anna"));
+    run.worker(2, authed("anna", 1000));
+    run.greeter(GreeterRequest::StartSession);
+    run.world.login_sessions = vec![logind("c9", "bert", 1001, 7, "user", "reprise-login")];
+    let effects = run.on(Input::Worker(WorkerId(2), started("c9", 1000)));
+    assert!(effects.contains(&Effect::Kill(WorkerId(2))), "{effects:?}");
+    assert!(
+        !records(&effects),
+        "bert's session stays off anna's worker: {effects:?}"
+    );
+
+    let mut run = Run::booted();
+    run.greeter(create("anna"));
+    run.worker(2, authed("anna", 1000));
+    run.greeter(GreeterRequest::StartSession);
+    run.world.login_sessions = vec![logind("c8", "anna", 1000, 7, "user", "reprise-login")];
+    let effects = run.on(Input::Worker(WorkerId(2), started("c8", 1000)));
+    let recorded = Effect::SessionOf {
+        worker: WorkerId(2),
+        id: "c8".into(),
+        uid: 1000,
+    };
+    assert!(effects.contains(&recorded), "{effects:?}");
+
+    let mut run = Run::booted();
+    run.greeter(create("anna"));
+    run.worker(2, authed("anna", 1000));
+    run.greeter(GreeterRequest::CancelSession);
+    run.world.login_sessions = vec![
+        logind("c8", "anna", 1000, 7, "user", "reprise-login"),
+        logind("c9", "bert", 1001, 7, "user", "reprise-login"),
+    ];
+    let effects = run.on(Input::Worker(WorkerId(2), started("c9", 1000)));
+    assert!(
+        !records(&effects),
+        "a cancelled login takes no other uid's session: {effects:?}"
+    );
+    let effects = run.on(Input::Worker(WorkerId(2), started("c8", 1000)));
+    assert!(
+        effects.contains(&recorded),
+        "a cancelled login's own session goes on its worker: {effects:?}"
     );
 }
 
