@@ -456,6 +456,8 @@ fn red_over_a_caption(blur_frames: bool) -> Option<u32> {
     let settings = Settings {
         blur_frames,
         streaks: false,
+        transmission: [100; 3],
+        inactive_lift: 0,
         ..Settings::default()
     };
     let clear = Color32F::from([0.0, 0.0, 0.0, 1.0]);
@@ -615,6 +617,8 @@ fn red_at_quality(
     let settings = Settings {
         material,
         streaks: false,
+        transmission: [100; 3],
+        inactive_lift: 0,
         ..Settings::default()
     };
     let clear = Color32F::from([0.0, 0.0, 0.0, 1.0]);

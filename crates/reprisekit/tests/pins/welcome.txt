@@ -10,9 +10,9 @@ Blue Ready 1 003a8053cfe5066c
 Blue Interface 2 cf882c00896a8864
 Blue Look 2 f9b6296f2172ae3f
 Blue Ready 2 aa8117217d6dd648
-Glass Interface 1 126296c8a80f5ea6
-Glass Look 1 6a8de542b318d9ce
+Glass Interface 1 0066a49cc9649bad
+Glass Look 1 9f353d3c9d676315
 Glass Ready 1 fa68bd58408e01b5
-Glass Interface 2 8b6403d25904d5cb
-Glass Look 2 37e16a238b09cdb8
+Glass Interface 2 8a8b6dc34f73666a
+Glass Look 2 ef4fbe58a6c2acdd
 Glass Ready 2 ff15d04121c611f7
