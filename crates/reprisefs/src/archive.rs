@@ -2143,11 +2143,13 @@ struct TreePlan<'a> {
 }
 
 /// The [`TreePlan`] for the entries `picked` of the listing `entries`, each path under the
-/// folder at most `room` bytes long; cancelling `m` stops it.
+/// folder at most `room` bytes long, refused as soon as it passes `most` items; cancelling `m`
+/// stops it.
 fn tree_plan<'a>(
     entries: &'a [Entry],
     picked: &[PathBuf],
     room: usize,
+    most: u64,
     m: &Meter,
 ) -> Result<TreePlan<'a>, String> {
     use std::collections::{HashMap, HashSet};
@@ -2194,6 +2196,9 @@ fn tree_plan<'a>(
                 Some(&n) if nodes[n].file.is_some() => break,
                 Some(&n) => n,
                 None => {
+                    if nodes.len() as u64 > most {
+                        return Err(tr!("archive-too-many", most = most));
+                    }
                     let file = (last && e.kind == Kind::File).then_some((i, e));
                     bytes = bytes.saturating_add(file.map_or(0, |(_, e)| e.size));
                     nodes.push(Node {
@@ -2283,7 +2288,8 @@ fn copy_tree_within(
     use crate::progress::{Phase, Totals};
     use std::os::unix::fs::DirBuilderExt;
     let room = (libc::PATH_MAX as usize).saturating_sub(into.as_os_str().len() + 2);
-    let TreePlan { nodes, bytes } = tree_plan(entries, picked, room, m)?;
+    let limits = extract::Limits::of(into);
+    let TreePlan { nodes, bytes } = tree_plan(entries, picked, room, limits.entries, m)?;
     if let Some(most) = drag_most.filter(|&most| bytes > most) {
         return Err(tr!(
             "archive-drag-too-large",
@@ -2292,10 +2298,6 @@ fn copy_tree_within(
         ));
     }
     let items = (nodes.len() - 1) as u64;
-    let limits = extract::Limits::of(into);
-    if items > limits.entries {
-        return Err(tr!("archive-too-many", most = limits.entries));
-    }
     let twice = dest.is_some_and(|d| same_device(into, d));
     let fits_dest = || dest.is_none_or(|d| twice || bytes <= extract::Limits::of(d).bytes);
     let need = if twice {
@@ -4393,7 +4395,8 @@ pub(crate) mod tests {
             .iter()
             .map(|c| PathBuf::from(c.to_string()))
             .collect();
-        let plan = tree_plan(&entries, &picked, 4000, &Meter::default()).expect("planned");
+        let plan =
+            tree_plan(&entries, &picked, 4000, MAX_ENTRIES, &Meter::default()).expect("planned");
         assert_eq!(
             plan.nodes.len(),
             firsts.len() * 1001 + 1,
@@ -4416,6 +4419,32 @@ pub(crate) mod tests {
         assert_eq!(refused, Err("it holds a path too long to copy out.".into()));
         assert!(started.elapsed().as_secs() < 5, "{:?}", started.elapsed());
         assert_eq!(std::fs::read_dir(into.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn a_copy_out_plan_stops_at_the_entry_limit() {
+        let deep = "/a".repeat(1990);
+        let mut entries: Vec<Entry> = (0..600)
+            .map(|i| entry(&format!("Photos/{i}{deep}/f"), Kind::File, 0))
+            .collect();
+        // Refused for its length too, so only a stop at the limit says too many.
+        entries.push(entry(
+            &format!("Photos/{}", "b".repeat(4001)),
+            Kind::File,
+            0,
+        ));
+        let picked = [PathBuf::from("Photos")];
+        let plan = |n, most| tree_plan(&entries[..n], &picked, 4000, most, &Meter::default());
+        // Photos, 0, 1,990 folders and f.
+        assert_eq!(plan(1, 1993).map(|p| p.nodes.len()), Ok(1994));
+        assert_eq!(
+            plan(1, 1992).map(|p| p.nodes.len()),
+            Err("it holds more than 1992 items.".into())
+        );
+        assert_eq!(
+            plan(601, 1000).map(|p| p.nodes.len()),
+            Err("it holds more than 1000 items.".into())
+        );
     }
 
     #[test]

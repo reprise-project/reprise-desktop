@@ -4636,6 +4636,45 @@ fn erasing_what_was_made_of_a_folder_gone_since_leaves_nothing() {
 }
 
 #[test]
+fn removing_a_built_tree_takes_one_past_path_max_through_closed_folders() {
+    use std::os::fd::{AsFd, AsRawFd, OwnedFd};
+    let t = tempfile::tempdir().unwrap();
+    let top = t.path().join("top");
+    fs::create_dir(&top).unwrap();
+    let name = std::ffi::CString::new("a".repeat(200)).unwrap();
+    let mut dir = OwnedFd::from(fs::File::open(&top).unwrap());
+    for _ in 0..25 {
+        // SAFETY: `name` is NUL-terminated and `dir` is an open folder.
+        let made = unsafe { libc::mkdirat(dir.as_raw_fd(), name.as_ptr(), 0o700) };
+        assert_eq!(made, 0);
+        let next = at::open_dir(dir.as_fd(), &name, false).unwrap();
+        // SAFETY: `dir` is an open folder.
+        assert_eq!(unsafe { libc::fchmod(dir.as_raw_fd(), 0o500) }, 0);
+        dir = next;
+    }
+    // SAFETY: the name is NUL-terminated and `dir` is an open folder.
+    let file = unsafe {
+        libc::openat(
+            dir.as_raw_fd(),
+            c"f".as_ptr(),
+            libc::O_CREAT | libc::O_WRONLY,
+            0o600,
+        )
+    };
+    assert!(file >= 0);
+    // SAFETY: `file` is ours and open, and `dir` is an open folder.
+    unsafe {
+        libc::close(file);
+        assert_eq!(libc::fchmod(dir.as_raw_fd(), 0), 0);
+    }
+    super::erase::remove_built(&top, None).unwrap();
+    assert!(
+        fs::symlink_metadata(&top).is_err(),
+        "the whole tree is gone"
+    );
+}
+
+#[test]
 fn erasing_what_was_made_goes_on_past_a_folder_it_cannot_write_and_names_it() {
     use std::os::unix::fs::PermissionsExt;
     let t = tempfile::tempdir().unwrap();
