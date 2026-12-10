@@ -7,8 +7,8 @@ use crate::glass::Settings;
 use crate::raster::Canvas;
 use crate::shape::{CLEAR, Px, Stops, draw, ellipse, over, pack, premul, scale, shares, smooth};
 use crate::style::startbloom::Bloom;
-use crate::style::{Layout, PartImage, State};
-use crate::theme::Color;
+use crate::style::{Layout, Part, PartImage, State, Style};
+use crate::theme::{Color, ColorScheme};
 
 pub const WIDTH: i32 = 54;
 pub const RADIUS: f64 = 18.0;
@@ -189,17 +189,43 @@ impl Inks {
     }
 
     fn frames(&self, cy: f64, top: i32, h: i32, d: i32) -> PartImage {
-        let mut atlas = Canvas::new((WIDTH * d) as u32, (3 * h * d) as u32);
-        for (i, &(_, lift)) in LIFTS.iter().enumerate() {
-            let f = draw(WIDTH, h, d, |x, y| {
-                let p = self.px(lift, cy, top, x, y, d);
-                if p.0 <= 0.0 { CLEAR } else { p }
-            });
-            atlas.blit_over(0, i as i32 * h * d, &f);
-        }
-        let states = LIFTS.map(|(st, _)| st);
-        PartImage::new(atlas, &states, Layout::Vertical).at_scale(d)
+        frames(h, d, |_, lift, x, y| self.px(lift, cy, top, x, y, d))
     }
+}
+
+/// The orb's three states stacked, `h` rows each, `px` giving each device pixel.
+fn frames(h: i32, d: i32, px: impl Fn(State, Lift, f64, f64) -> Px) -> PartImage {
+    let mut atlas = Canvas::new((WIDTH * d) as u32, (3 * h * d) as u32);
+    for (i, &(state, lift)) in LIFTS.iter().enumerate() {
+        let f = draw(WIDTH, h, d, |x, y| {
+            let p = px(state, lift, x, y);
+            if p.0 <= 0.0 { CLEAR } else { p }
+        });
+        atlas.blit_over(0, i as i32 * h * d, &f);
+    }
+    let states = LIFTS.map(|(st, _)| st);
+    PartImage::new(atlas, &states, Layout::Vertical).at_scale(d)
+}
+
+/// `st` with its orb on `bar`, the part above it and the whole disc drawn flat in a High Contrast
+/// scheme `cs` ([`super::contrast::flat_orb`]).
+pub(super) fn in_contrast(st: Style, cs: &ColorScheme, bar: Bar, d: i32) -> Style {
+    let flat = |cy: f64, top: i32, h: i32| {
+        let cs = cs.clone();
+        move || {
+            let k = f64::from(d);
+            frames(h, d, |state, _, x, y| {
+                let y = y + f64::from(top) * k;
+                super::contrast::flat_orb(&cs, state, RADIUS, |r| {
+                    ellipse(x, y, CX * k, cy * k, r * k, r * k)
+                })
+            })
+        }
+    };
+    let reach = bar.reach();
+    st.with_painted(Part::StartButton, flat(bar.cy(), 0, bar.height()))
+        .with_painted(Part::StartAbove, flat(bar.cy(), -reach, reach))
+        .with_painted(Part::StartDisc, flat(RADIUS, 0, (2.0 * RADIUS) as i32))
 }
 
 pub fn orb(s: &Settings, bar: Bar, d: i32) -> PartImage {

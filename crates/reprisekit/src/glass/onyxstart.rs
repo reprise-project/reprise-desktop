@@ -616,9 +616,17 @@ mod tests {
         for c in Contrast::ALL {
             let cs = c.colors();
             for d in [1, 2] {
+                let mut seen = std::collections::HashMap::new();
                 for &(name, states) in &STATES {
                     let flat = Flat::new(&cs, states);
                     let drawn = group_in(states, d, Some(&flat));
+                    if let Some(hot) = name
+                        .strip_suffix(" held")
+                        .map(|b| &seen[&format!("{b} hot")])
+                    {
+                        assert_ne!(&drawn, hot, "{} {name} {d}: held is not hot", c.name());
+                    }
+                    seen.insert(name.to_string(), drawn.clone());
                     let what = format!("{} {name} {d}", c.name());
                     let opaque = |rgb: u32| 0xFF00_0000 | rgb;
                     let (ground, ink) = flat.buttons[0];

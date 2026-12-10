@@ -48,7 +48,7 @@ pub fn draw_button(
 
 /// [`draw_button`] through `part`, a push button's stand-in with frames for some of its states:
 /// a state the part lacks draws its first frame, and its label takes the part's Normal text
-/// colour when the style names one.
+/// colour when the style names one (held, its Pressed one first).
 #[expect(clippy::too_many_arguments)]
 pub fn draw_part_button(
     st: &Style,
@@ -85,7 +85,8 @@ pub fn draw_part_button(
         pulse(st, c, r, part, p.s);
     }
     let ink = if enabled {
-        st.text_color(part, State::Normal)
+        held_ink(st, part, ptr)
+            .or_else(|| st.text_color(part, State::Normal))
             .unwrap_or(p.cs.button_text)
     } else {
         st.text_color(part, State::Disabled)
@@ -103,6 +104,13 @@ pub fn draw_part_button(
         draw_focus_ring_screen(c, ring, p.s, ink, origin);
     }
     true
+}
+
+/// The ink `st` names for `part`'s label or glyph while the pointer holds it.
+pub fn held_ink(st: &Style, part: Part, ptr: Interaction) -> Option<crate::theme::Color> {
+    (ptr == Interaction::Pressed)
+        .then(|| st.text_color(part, State::Pressed))
+        .flatten()
 }
 
 /// A default button's face breathing towards its style's [`State::Pulse`] frame while the
