@@ -44,14 +44,14 @@ enum Trust {
 /// connection of the same process or the same Flatpak app is the same program; an unsandboxed
 /// helper process is not.
 #[derive(Clone, Debug)]
-struct Minter {
+pub(crate) struct Minter {
     client: ClientId,
     pid: Option<i32>,
     app: Option<String>,
 }
 
 impl Minter {
-    fn same_program(&self, other: &Minter) -> bool {
+    pub(crate) fn same_program(&self, other: &Minter) -> bool {
         self.client == other.client
             || self.pid.is_some() && self.pid == other.pid
             || self.app.is_some() && self.app == other.app
@@ -59,11 +59,35 @@ impl Minter {
 }
 
 /// How long a verdict to raise a window holds: for the token's or grant's lifetime, or only while
-/// [`Turns::count`] stays at a count.
+/// [`Turns::count`] stays at a count. A program's raise of its own window (`OwnWhileTurns`) also
+/// yields while a prompt of another program holds the keyboard ([`State::keyboard_prompt`]),
+/// unless it is the prompt `over`, which held it as Reprise granted the raise.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hold {
     Lifetime,
     WhileTurns(u64),
+    OwnWhileTurns {
+        turns: u64,
+        over: Option<crate::window::WindowId>,
+    },
+}
+
+impl Hold {
+    fn own(turns: u64) -> Hold {
+        Hold::OwnWhileTurns { turns, over: None }
+    }
+
+    /// Whether the verdict still holds at `turns`, with `prompt` the prompt of another program
+    /// that holds the keyboard.
+    fn holds(self, turns: u64, prompt: Option<crate::window::WindowId>) -> bool {
+        match self {
+            Hold::Lifetime => true,
+            Hold::WhileTurns(n) => n == turns,
+            Hold::OwnWhileTurns { turns: n, over } => {
+                n == turns && prompt.is_none_or(|p| Some(p) == over)
+            }
+        }
+    }
 }
 
 /// A trusted activation asked before its window mapped: when the token or grant behind it was
@@ -95,9 +119,8 @@ fn token_raises(
         {
             Some(Hold::Lifetime)
         }
-        Trust::Input { turns: at_mint, .. } | Trust::Reprise { turns: at_mint } => {
-            (*at_mint == turns).then_some(Hold::WhileTurns(turns))
-        }
+        Trust::Input { turns: at_mint, .. } => (*at_mint == turns).then_some(Hold::own(turns)),
+        Trust::Reprise { turns: at_mint } => (*at_mint == turns).then_some(Hold::WhileTurns(turns)),
     }
 }
 
@@ -301,6 +324,11 @@ impl Turns {
         self.last_pid
     }
 
+    /// Where the user's last press or key went: a client, or Reprise for `Some(None)`.
+    pub fn last_to(&self) -> Option<Option<&ClientId>> {
+        self.last.as_ref().map(Option::as_ref)
+    }
+
     pub fn count(&self) -> u64 {
         self.count
     }
@@ -481,6 +509,8 @@ struct Grant {
     app: Option<DesktopId>,
     pid: Option<i32>,
     turns: u64,
+    /// The prompt that held the keyboard as Reprise granted the raise, which it may raise over.
+    over: Option<crate::window::WindowId>,
     at: Instant,
     stamp: Stamp,
     /// The program was not running when asked (a search provider the pick started): a first map
@@ -501,6 +531,7 @@ impl Raises {
         app: Option<DesktopId>,
         pid: Option<i32>,
         turns: u64,
+        over: Option<crate::window::WindowId>,
         now: Instant,
     ) -> Stamp {
         self.made += 1;
@@ -514,6 +545,7 @@ impl Raises {
             app,
             pid,
             turns,
+            over,
             at: now,
             stamp,
             starting: false,
@@ -543,7 +575,10 @@ impl Raises {
             if !window.mapped && launched(g) {
                 Some(Hold::Lifetime)
             } else {
-                (g.turns == turns).then_some(Hold::WhileTurns(turns))
+                (g.turns == turns).then_some(Hold::OwnWhileTurns {
+                    turns,
+                    over: g.over,
+                })
             }
         };
         let by_app = (window.app).and_then(|app| {
@@ -653,7 +688,8 @@ impl XdgActivationHandler for State {
             live.then(|| (self.raises).take(&window, turns, Instant::now()))
                 .flatten()
         });
-        let trusted = ask.is_some();
+        let prompt = self.keyboard_prompt(w);
+        let trusted = ask.is_some_and(|a| a.hold.holds(turns, prompt));
         let Some(win) = self.win_mut(w) else {
             return;
         };
@@ -682,16 +718,15 @@ impl XdgActivationHandler for State {
 }
 
 /// Whether a trusted activation asked before its window mapped still focuses the window as it
-/// maps, when the user has turned to another program `turns` times: within the lifetime of the
-/// token or grant, and while its verdict holds.
-pub fn honoured_at_map(ask: Option<Ask>, turns: u64) -> bool {
-    ask.is_some_and(|a| {
-        a.made.elapsed() < TOKEN_LIFETIME
-            && match a.hold {
-                Hold::Lifetime => true,
-                Hold::WhileTurns(n) => n == turns,
-            }
-    })
+/// maps, when the user has turned to another program `turns` times and `prompt` is the prompt of
+/// another program that holds the keyboard: within the lifetime of the token or grant, and while
+/// its verdict holds.
+pub fn honoured_at_map(
+    ask: Option<Ask>,
+    turns: u64,
+    prompt: Option<crate::window::WindowId>,
+) -> bool {
+    ask.is_some_and(|a| a.made.elapsed() < TOKEN_LIFETIME && a.hold.holds(turns, prompt))
 }
 
 /// A lock engaged: no token minted before it focuses a window; each still flags its window.
@@ -740,7 +775,8 @@ impl State {
     /// Lets the program `app` names, or process `pid`, raise a window once ([`Raises`]).
     pub fn grant_raise(&mut self, app: Option<DesktopId>, pid: Option<i32>) -> Stamp {
         let turns = self.turns.count();
-        (self.raises).grant(app, pid, turns, Instant::now())
+        let over = self.focused.filter(|&f| self.prompt_window(f));
+        (self.raises).grant(app, pid, turns, over, Instant::now())
     }
 
     /// Completes the raise grant `stamp` made with the process that heard the ask, or marks it as
@@ -758,7 +794,7 @@ impl State {
 
     /// The program behind connection `id`. Xwayland's and Reprise's own connections carry no
     /// `ClientState`, so they get no pid or app and match only themselves.
-    fn program_of(&self, id: &ClientId) -> Minter {
+    pub(crate) fn program_of(&self, id: &ClientId) -> Minter {
         let data = self.dh.backend_handle().get_client_data(id.clone()).ok();
         let state =
             (data.as_deref()).and_then(|d| d.downcast_ref::<crate::compositor::ClientState>());
@@ -769,6 +805,36 @@ impl State {
                 .map(|s| &s.sandbox)
                 .and_then(|s| s.flatpak_app().filter(|_| s.sandboxed())),
         }
+    }
+
+    /// Whether connection `id` is `program`'s, or its process descends from `program`'s or sits
+    /// in the session it leads: whose new window takes the keyboard from it on map
+    /// ([`crate::mapfocus::takes_focus`]).
+    pub(crate) fn program_or_child(&self, program: &Minter, id: &ClientId) -> bool {
+        let other = self.program_of(id);
+        program.same_program(&other)
+            || (program.pid.zip(other.pid)).is_some_and(|(parent, pid)| {
+                let (lineage, session) = crate::mapfocus::lineage(pid);
+                let holder = crate::mapfocus::Holder {
+                    pid: Some(parent),
+                    ..Default::default()
+                };
+                crate::mapfocus::holds_focus(&lineage, session, Some(holder))
+            })
+    }
+
+    /// The prompt window ([`State::prompt_window`]) of another program than `w`'s that holds the
+    /// keyboard. An X11 window is no program's here, so it is always another one.
+    pub(crate) fn keyboard_prompt(
+        &self,
+        w: crate::window::WindowId,
+    ) -> Option<crate::window::WindowId> {
+        let program = |w| (self.win(w)?.wl_client()).map(|c| self.program_of(&c.id()));
+        (self.focused).filter(|&f| {
+            f != w
+                && self.prompt_window(f)
+                && !(program(f).zip(program(w))).is_some_and(|(p, q)| p.same_program(&q))
+        })
     }
 
     /// The client whose surface has the keyboard.
@@ -1512,7 +1578,7 @@ pub(crate) mod tests {
         let at = Instant::now();
         let mut r = Raises::default();
         let id = |n: &str| Some(DesktopId::from_file_name(n).unwrap());
-        r.grant(id("calc.desktop"), None, 0, at);
+        r.grant(id("calc.desktop"), None, 0, None, at);
         assert!(
             !r.take(&asking(id("chars.desktop").as_ref(), None, MAPPED), 0, at)
                 .is_some(),
@@ -1531,8 +1597,8 @@ pub(crate) mod tests {
             .is_some(),
             "expired"
         );
-        r.grant(id("calc.desktop"), None, 0, at);
-        r.grant(id("calc.desktop"), None, 0, at);
+        r.grant(id("calc.desktop"), None, 0, None, at);
+        r.grant(id("calc.desktop"), None, 0, None, at);
         let later = at + Duration::from_secs(1);
         assert!(
             r.take(&asking(id("calc.desktop").as_ref(), None, MAPPED), 0, later)
@@ -1550,7 +1616,7 @@ pub(crate) mod tests {
         let at = Instant::now();
         let (pid, other) = (i32::MAX - 406, i32::MAX - 407);
         let mut r = Raises::default();
-        r.grant(None, Some(pid), 0, at);
+        r.grant(None, Some(pid), 0, None, at);
         assert!(
             !r.take(&asking(None, Some(other), MAPPED), 0, at).is_some(),
             "another process"
@@ -1564,7 +1630,7 @@ pub(crate) mod tests {
             !r.take(&asking(None, Some(pid), MAPPED), 0, at).is_some(),
             "once"
         );
-        r.grant(None, Some(pid), 0, at);
+        r.grant(None, Some(pid), 0, None, at);
         assert!(
             !r.take(&asking(None, Some(pid), MAPPED), 0, at + TOKEN_LIFETIME)
                 .is_some(),
@@ -1578,7 +1644,7 @@ pub(crate) mod tests {
         let id = |n: &str| Some(DesktopId::from_file_name(n).unwrap());
         let chat = id("chat.desktop");
         let mut r = Raises::default();
-        r.grant(chat.clone(), Some(7), 3, at);
+        r.grant(chat.clone(), Some(7), 3, None, at);
         assert!(
             !r.take(&asking(chat.as_ref(), Some(7), MAPPED), 4, at)
                 .is_some(),
@@ -1602,19 +1668,19 @@ pub(crate) mod tests {
             Some(Hold::Lifetime),
             "a first map by another process of the program keeps the grant's whole lifetime"
         );
-        r.grant(chat.clone(), Some(7), 3, at);
+        r.grant(chat.clone(), Some(7), 3, None, at);
         assert_eq!(
             hold(&mut r, Some(7), 3),
-            Some(Hold::WhileTurns(3)),
+            Some(Hold::own(3)),
             "the granted process's first map before the user turns, only until the user does"
         );
-        r.grant(chat.clone(), None, 3, at);
+        r.grant(chat.clone(), None, 3, None, at);
         assert!(
             r.take(&asking(chat.as_ref(), Some(7), !MAPPED), 4, at)
                 .is_none(),
             "a grant naming no process: the program is the one asked"
         );
-        let picked = r.grant(chat.clone(), None, 3, at);
+        let picked = r.grant(chat.clone(), None, 3, None, at);
         r.heard(picked, None);
         assert_eq!(
             hold(&mut r, Some(7), 4),
@@ -1628,8 +1694,8 @@ pub(crate) mod tests {
         let at = Instant::now();
         let id = |n: &str| Some(DesktopId::from_file_name(n).unwrap());
         let mut r = Raises::default();
-        r.grant(id("chat.desktop"), Some(7), 0, at);
-        r.grant(None, Some(7), 0, at);
+        r.grant(id("chat.desktop"), Some(7), 0, None, at);
+        r.grant(None, Some(7), 0, None, at);
         assert!(
             !r.take(&asking(id("chat.desktop").as_ref(), None, MAPPED), 0, at)
                 .is_some(),
@@ -1643,8 +1709,8 @@ pub(crate) mod tests {
         let at = Instant::now();
         let chat = Some(DesktopId::from_file_name("chat.desktop").unwrap());
         let mut r = Raises::default();
-        let picked = r.grant(chat.clone(), None, 3, at);
-        r.grant(chat.clone(), Some(7), 3, at);
+        let picked = r.grant(chat.clone(), None, 3, None, at);
+        r.grant(chat.clone(), Some(7), 3, None, at);
         r.heard(picked, None);
         assert!(
             r.take(&asking(chat.as_ref(), Some(7), !MAPPED), 4, at)
@@ -1673,7 +1739,7 @@ pub(crate) mod tests {
         let reprise = Trust::Reprise { turns: 4 };
         let (live, mapped) = (true, true);
         let (own, other) = (Some(&own), Some(&other));
-        let turns = Some(Hold::WhileTurns(4));
+        let turns = Some(Hold::own(4));
         assert_eq!(token_raises(Some(&input), live, mapped, own, 4), turns);
         assert_eq!(
             token_raises(Some(&input), live, mapped, own, 5),
@@ -1702,7 +1768,7 @@ pub(crate) mod tests {
         );
         assert_eq!(
             token_raises(Some(&reprise), live, mapped, own, 4),
-            turns,
+            Some(Hold::WhileTurns(4)),
             "Reprise's token, from a tray click"
         );
         for mapped in [mapped, !mapped] {
@@ -1726,6 +1792,35 @@ pub(crate) mod tests {
             token_raises(None, live, !mapped, other, 4),
             None,
             "untrusted"
+        );
+    }
+
+    #[test]
+    fn only_a_programs_own_raise_yields_to_another_programs_prompt() {
+        let (prompt, later) = (
+            crate::window::WindowId::next(),
+            crate::window::WindowId::next(),
+        );
+        assert!(Hold::own(4).holds(4, None));
+        assert!(!Hold::own(4).holds(4, Some(prompt)));
+        assert!(!Hold::own(4).holds(5, None), "turned");
+        let granted = Hold::OwnWhileTurns {
+            turns: 4,
+            over: Some(prompt),
+        };
+        assert!(granted.holds(4, Some(prompt)), "granted over that prompt");
+        assert!(
+            !granted.holds(4, Some(later)),
+            "another prompt took the keyboard since"
+        );
+        assert!(
+            Hold::WhileTurns(4).holds(4, Some(prompt)),
+            "Reprise's token"
+        );
+        assert!(!Hold::WhileTurns(4).holds(5, None), "turned");
+        assert!(
+            Hold::Lifetime.holds(5, Some(prompt)),
+            "a launch's first map"
         );
     }
 
@@ -1885,6 +1980,94 @@ pub(crate) mod tests {
     fn a_token_reprise_minted_raises_a_window_wherever_the_keyboard_is() {
         let mut m = minted();
         m.click_other();
+        let token = m.h.state.new_activation_token();
+        m.present(&token, m.sheet);
+        assert_eq!(m.h.state.focused, Some(m.sheet.id));
+    }
+
+    impl Minted {
+        /// A polkit box maps and takes the keyboard from `a` with no input from the user.
+        fn prompt_maps(&mut self) -> (TestClient, Toplevel) {
+            let mut p = self.h.connect_as(crate::mapfocus::TEST_PROMPT_PID);
+            let prompt = self.h.map_toplevel(&mut p, "reprise.polkit", 300, 200);
+            assert_eq!(
+                self.h.state.focused,
+                Some(prompt.id),
+                "the box takes the keyboard"
+            );
+            (p, prompt)
+        }
+    }
+
+    #[test]
+    fn a_token_minted_before_a_prompt_does_not_take_the_keyboard_back() {
+        let mut m = minted();
+        let (_p, prompt) = m.prompt_maps();
+        let token = m.token.clone();
+        m.present(&token, m.sheet);
+        assert_eq!(m.h.state.focused, Some(prompt.id), "the box keeps it");
+        assert!(
+            (m.h.state.win(m.sheet.id)).is_some_and(|w| w.attention.is_some()),
+            "the sheet asks for attention"
+        );
+    }
+
+    #[test]
+    fn a_new_window_with_a_token_minted_before_a_prompt_maps_behind_it() {
+        let mut m = minted();
+        let (_p, prompt) = m.prompt_maps();
+        let new = m.h.open_toplevel(&mut m.a, "test.new", |_| {});
+        let token = m.token.clone();
+        map_with_token(&mut m.h, &mut m.a, &token, new);
+        assert_eq!(m.h.state.focused, Some(prompt.id), "the box keeps it");
+    }
+
+    /// Program `pid`'s `chat`, then a polkit box that takes the keyboard from it; Reprise grants
+    /// the program a raise before the box maps (`before`) or while it has the keyboard. The
+    /// program then asks to raise `chat` with a token that carries no trust of its own.
+    fn granted_around_a_prompt(pid: i32, before: bool) -> (Harness, Toplevel, Toplevel) {
+        let mut h = Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut app = h.connect_as(pid);
+        let chat = h.map_toplevel(&mut app, "test.chat", 300, 200);
+        if before {
+            h.state.grant_raise(None, Some(pid));
+        }
+        let mut p = h.connect_as(crate::mapfocus::TEST_PROMPT_PID);
+        let prompt = h.map_toplevel(&mut p, "reprise.polkit", 300, 200);
+        assert_eq!(
+            h.state.focused,
+            Some(prompt.id),
+            "the box takes the keyboard"
+        );
+        if !before {
+            h.state.grant_raise(None, Some(pid));
+        }
+        app.mint_token();
+        h.roundtrip(&mut app);
+        let token = app.side.tokens.last().expect("a token").clone();
+        app.activate(&token, chat);
+        h.roundtrip(&mut app);
+        (h, chat, prompt)
+    }
+
+    #[test]
+    fn a_raise_granted_while_a_prompt_has_the_keyboard_raises_over_it() {
+        let (h, chat, _) = granted_around_a_prompt(i32::MAX - 401, false);
+        assert_eq!(h.state.focused, Some(chat.id));
+    }
+
+    #[test]
+    fn a_raise_granted_before_a_prompt_took_the_keyboard_yields_to_it() {
+        let (h, chat, prompt) = granted_around_a_prompt(i32::MAX - 402, true);
+        assert_eq!(h.state.focused, Some(prompt.id), "the box keeps it");
+        assert!((h.state.win(chat.id)).is_some_and(|w| w.attention.is_some()));
+    }
+
+    #[test]
+    fn a_token_reprise_minted_still_raises_a_window_over_a_prompt() {
+        let mut m = minted();
+        m.prompt_maps();
         let token = m.h.state.new_activation_token();
         m.present(&token, m.sheet);
         assert_eq!(m.h.state.focused, Some(m.sheet.id));

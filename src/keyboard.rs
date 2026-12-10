@@ -427,6 +427,7 @@ impl State {
             self.last_press
                 .input_to(to.as_ref().map(|c| c.id()).as_ref());
             self.turns.key_to(to.as_ref());
+            self.recheck_suspended_inhibitors();
         }
         if let Some(k) = field_key.as_mut() {
             k.edit = crate::editkeys::from_keyboard(&keyboard, self, code);
