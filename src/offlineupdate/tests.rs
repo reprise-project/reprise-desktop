@@ -478,8 +478,8 @@ fn an_unticked_trigger_that_will_not_cancel_asks_whether_to_turn_off_anyway() {
         "{}",
         d.text
     );
-    let again = d.buttons.iter().find_map(|b| match &b.action {
-        crate::dialog::DialogAction::PowerAnyway(a) => Some(a.clone()),
+    let again = d.answers().iter().find_map(|a| match a {
+        crate::dialog::Outcome::PowerAnyway(a) => Some(a.clone()),
         _ => None,
     });
     let again = again.expect("Turn Off Anyway");

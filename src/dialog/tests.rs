@@ -1,6 +1,6 @@
 use super::*;
 use super::{
-    build::button,
+    build::message,
     draw::draw_delete_badge,
     welcome::{
         GLASS_WELCOME_CELL, GLASS_WELCOME_MARGIN, GLASS_WELCOME_TOP, GLASS_WELCOME_W,
@@ -32,23 +32,50 @@ use crate::theme::FontConfig;
 /// A two-button message box over a file named `name`, Yes the default: the plain prompt the
 /// frame and fit tests draw in every look.
 fn yes_no(name: &str) -> Dialog {
-    Dialog {
-        icon: Some("user-trash-full".into()),
+    let t = TemplateBox {
+        template: Template::MessageBox,
         text: format!("Are you sure you want to send '{name}' to the Recycle Bin?"),
-        buttons: vec![
-            button("&Yes", DialogAction::Cancel, true),
-            button("&No", DialogAction::Cancel, false),
-        ],
-        ..Dialog::new(
-            "Confirm File Delete",
-            Style::Classic {
-                template: Template::MessageBox,
-                text_h: None,
-                delete_badge: false,
-            },
-            Placement::Center,
-        )
+        icon: true,
+        buttons: vec!["&Yes".into(), "&No".into()],
+        greyed: Vec::new(),
+        default: 0,
+        text_h: None,
+        badge: false,
+    };
+    let answers = vec![Outcome::Close, Outcome::Close];
+    message("Confirm File Delete", Some("user-trash-full"), t, answers)
+}
+
+/// `d` fitted to `theme` and laid out on a scale 1 output, a form's text lines and buttons filled
+/// in where its items draw them (`Form::note_line`).
+fn laid(theme: &Theme, text: &TextRenderer, d: &mut Dialog) -> DialogLayout {
+    use reprisekit::controls::{dlgtemplate::BUTTON_IDS, form::Control};
+    d.fit(theme, text, 1);
+    let mut l = DialogLayout::compute(theme, text, d);
+    let Some(form) = d.form().map(FormDialog::open_page) else {
+        return l;
+    };
+    if let (Some(it), Some(r)) = (form.item("text"), form.rect("text"))
+        && let Control::Lines(lines) = &it.control
+    {
+        l.lines = (lines.iter().enumerate())
+            .map(|(k, s)| {
+                let (top, bottom) = form.note_line(it, k, theme.text);
+                (Rect::new(r.x, r.y + top, r.width, bottom - top), s.clone())
+            })
+            .collect();
     }
+    l.buttons = BUTTON_IDS.iter().map_while(|id| form.rect(id)).collect();
+    l
+}
+
+/// A click on button `i` of `d` laid out as `l`: what its release answers.
+fn click_button(d: &mut Dialog, l: &DialogLayout, i: usize, text: &TextRenderer) -> Outcome {
+    let r = l.buttons[i];
+    let px = Theme::default().fonts.size_px;
+    let hit = l.hit(d, r.x + r.width / 2, r.y + r.height / 2, text, px);
+    d.click(hit);
+    d.release(hit)
 }
 
 fn tahoma() -> TextRenderer {
@@ -92,9 +119,11 @@ fn tree_of(
 ) {
     let theme = Theme::default();
     let text = TextRenderer::load(&FontConfig::default());
-    let layout = DialogLayout::compute(&theme, &text, d);
+    let mut d = d.clone();
+    d.fit(&theme, &text, 1);
+    let layout = DialogLayout::compute(&theme, &text, &d);
     let mut t = reprisekit::access::Tree::window(&d.title, layout.size);
-    let focus = access(d, &layout, &text, theme.fonts.size_px, &mut t);
+    let focus = access(&d, &layout, &text, theme.fonts.size_px, &mut t);
     (t, focus)
 }
 

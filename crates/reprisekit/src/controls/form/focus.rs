@@ -16,6 +16,20 @@ impl Form {
         })
     }
 
+    /// Whether push button `i` wears the default ring, which Enter presses: the focused push
+    /// button, else the default one while Enter reaches it. A consent form's Enter presses its
+    /// default wherever the focus is, so the ring stays there.
+    pub(crate) fn ringed(&self, i: usize) -> bool {
+        let on_button = |f: usize| matches!(self.items[f].control, Control::Button { .. });
+        match self.focus.filter(|&f| !self.consent && on_button(f)) {
+            Some(f) => f == i && self.items[i].focusable(),
+            None => {
+                matches!(self.items[i].control, Control::Button { default: true, .. })
+                    && self.enter_presses_default()
+            }
+        }
+    }
+
     /// Whether Enter on the focused control reaches the default button, which then draws its
     /// ring: not from a memo whose Enter breaks the line ([`super::Memo::enter_breaks`]).
     pub fn enter_presses_default(&self) -> bool {

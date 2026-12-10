@@ -1825,7 +1825,7 @@ fn documents_and_home_pin_and_unpin_from_their_menus() {
 
 #[test]
 fn opening_a_disk_image_asks_before_mounting_it_and_starts_nothing() {
-    use crate::dialog::DialogAction;
+    use crate::dialog::Outcome;
     use reprisefs::program::Confirm;
     let mime = reprisefs::apps::mime_globs().mime_of_name("stick.img");
     if !mime.is_some_and(|m| reprisefs::udisks::is_disk_image(&m)) {
@@ -1842,11 +1842,11 @@ fn opening_a_disk_image_asks_before_mounting_it_and_starts_nothing() {
     h.state.open_document(&img, None, Confirm::Ask, true);
     assert_eq!(
         asked(&h),
-        [DialogAction::MountImage(img.clone()), DialogAction::Cancel]
+        [Outcome::MountImage(img.clone()), Outcome::Close]
     );
     let d = &h.state.dialogs.views.last().unwrap().dialog;
     assert_eq!(d.title, reprisefs::udisks::mount_title());
-    assert!(d.buttons[1].default, "Enter cancels");
+    assert!(d.message_buttons()[1].2, "Enter cancels");
     assert_eq!(crate::spawn::recorded(), Vec::<String>::new());
 }
 
@@ -1869,7 +1869,7 @@ fn opening_a_file_no_program_takes_starts_explorers_open_with() {
 }
 
 /// The question `open_document` raised, as the actions of its buttons.
-fn asked(h: &crate::harness::Harness) -> Vec<crate::dialog::DialogAction> {
+fn asked(h: &crate::harness::Harness) -> Vec<crate::dialog::Outcome> {
     let d = &h
         .state
         .dialogs
@@ -1877,12 +1877,12 @@ fn asked(h: &crate::harness::Harness) -> Vec<crate::dialog::DialogAction> {
         .last()
         .expect("the run question")
         .dialog;
-    d.buttons.iter().map(|b| b.action.clone()).collect()
+    d.answers().to_vec()
 }
 
 #[test]
 fn opening_a_program_or_a_runnable_type_asks_and_records_only_on_run() {
-    use crate::dialog::DialogAction;
+    use crate::dialog::Outcome;
     use reprisefs::program::{Confirm, Program};
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
@@ -1894,12 +1894,12 @@ fn opening_a_program_or_a_runnable_type_asks_and_records_only_on_run() {
     assert_eq!(
         asked(&h),
         [
-            DialogAction::Script {
+            Outcome::Script {
                 path: elf.clone(),
                 run: Some(ScriptOpen::Run),
                 program: Program::Binary,
             },
-            DialogAction::Cancel
+            Outcome::Close
         ]
     );
     h.state.close_dialog_at(h.state.dialogs.views.len() - 1);
@@ -1913,10 +1913,7 @@ fn opening_a_program_or_a_runnable_type_asks_and_records_only_on_run() {
     }
     h.state.open_document(&exe, None, Confirm::Ask, true);
     match &asked(&h)[..] {
-        [
-            DialogAction::OpenRunnable { path, recent, .. },
-            DialogAction::Cancel,
-        ] => {
+        [Outcome::OpenRunnable { path, recent, .. }, Outcome::Close] => {
             assert_eq!(path, &exe);
             assert!(*recent, "Run, not the question, records the file");
         }
@@ -3294,8 +3291,8 @@ fn new_document_too_big_for_its_bin(h: &mut crate::harness::Harness, desk: &Path
 fn erase_question(h: &crate::harness::Harness) -> reprisefs::undo::EntryId {
     let d = &h.state.dialogs.views.last().expect("the question").dialog;
     assert_eq!(d.title, "Confirm File Delete");
-    match d.buttons[0].action {
-        crate::dialog::DialogAction::UndoErase(entry) => entry,
+    match d.answers()[0] {
+        crate::dialog::Outcome::UndoErase(entry) => entry,
         ref other => panic!("Yes is {other:?}"),
     }
 }

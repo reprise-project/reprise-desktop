@@ -711,15 +711,10 @@ mod tests {
         assert_eq!(rows, &[Some(StartRow::DeleteRow(hide.clone()))]);
         h.state.close_menus_above(2);
         assert!(h.state.start_row_key(2, mouse, keys::KEY_Delete));
-        let asks = h
-            .state
-            .dialogs
-            .views
-            .last()
-            .map(|v| &v.dialog.buttons[0].action);
+        let asks = h.state.dialogs.views.last().map(|v| &v.dialog.answers()[0]);
         assert_eq!(
             asks,
-            Some(&crate::dialog::DialogAction::DeleteStartRow(hide.clone()))
+            Some(&crate::dialog::Outcome::DeleteStartRow(hide.clone()))
         );
         h.state
             .apply_dialog(crate::dialog::Outcome::DeleteStartRow(hide));

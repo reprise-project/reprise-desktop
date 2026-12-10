@@ -12,6 +12,8 @@ pub enum Kind {
     Location(String),
     /// The box `LauncherAsk` before the untrusted launcher at this path opens; `launcher_event`.
     Launcher(std::path::PathBuf, Box<reprisefs::program::LauncherAsk>),
+    /// A message box: what each button answers, left to right; Escape and the close box close it.
+    Message(Vec<Outcome>),
 }
 
 /// A form dialog: its size at 100% text, its form, and which dialog it is. The client sits
@@ -36,18 +38,71 @@ pub enum Measured {
     Location(reprisekit::controls::locationprompt::Fields),
     /// A message box that grants something, a consent form ([`Form::set_consent`]).
     Consent(reprisekit::controls::msgbox::Fields),
+    /// A shell prompt on a fixed template.
+    Template(TemplateBox),
+    /// End Program: `text`'s paragraphs and End Now and Cancel on its fixed client.
+    EndProgram {
+        text: String,
+        buttons: Vec<String>,
+    },
+}
+
+/// What a box on a [`Template`] shows.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TemplateBox {
+    pub template: Template,
+    pub text: String,
+    /// Leaves the 32 px icon's room beside the text.
+    pub icon: bool,
+    pub buttons: Vec<String>,
+    /// The buttons drawn greyed and inert.
+    pub greyed: Vec<usize>,
+    pub default: usize,
+    /// The text's room at least, as `dlgtemplate::Fields::text_h` says.
+    pub text_h: Option<i32>,
+    /// The red exclamation badge over the icon (Confirm Delete).
+    pub badge: bool,
 }
 
 impl Measured {
-    /// The client size at 100% and the form, for text set at `px` that grows by `u`.
+    /// The client size at 100% and the form, for text set at `px` that grows by `u`, measured as
+    /// an output at `scale` draws it.
     fn build(
         &self,
         text: &TextRenderer,
         px: u32,
         u: TextUnits,
+        scale: i32,
     ) -> ((i32, i32), reprisekit::controls::form::Form) {
-        use reprisekit::controls::{endsession, locationprompt, msgbox};
+        use reprisekit::controls::{dlgtemplate, endsession, locationprompt, msgbox};
         match self {
+            Measured::Template(t) => {
+                let fields = dlgtemplate::Fields {
+                    text: &t.text,
+                    icon: t.icon,
+                    field: false,
+                    buttons: &t.buttons,
+                    text_h: t.text_h,
+                };
+                let lay = dlgtemplate::layout_at(
+                    t.template,
+                    text.for_output(scale),
+                    px,
+                    &fields,
+                    u,
+                    scale,
+                )
+                .client();
+                let mut form = dlgtemplate::form(&lay, None, &t.buttons, t.default);
+                for &i in &t.greyed {
+                    form.set_enabled(dlgtemplate::BUTTON_IDS[i], false);
+                }
+                (lay.size, form)
+            }
+            Measured::EndProgram { text: t, buttons } => {
+                let text = text.for_output(scale).dialog(DialogFont::ShellDlg);
+                super::layout::end_program(t, buttons, text, px, u, scale)
+            }
             Measured::EndSession(f) => (
                 endsession::client(f, text, px, u),
                 endsession::form(f, text, px, u),
@@ -74,21 +129,33 @@ impl FormDialog {
         px: u32,
         u: TextUnits,
     ) -> FormDialog {
-        let (size, form) = m.build(text, px, u);
+        let (size, form) = m.build(text, px, u, 1);
         FormDialog {
             measured: Some(m),
             ..FormDialog::from_client(size, form, kind)
         }
     }
 
-    /// Build a measured form again for text set at `px` that grows by `u`, keeping what its
-    /// controls hold; the frame is fitted again after.
-    pub(super) fn remeasure(&mut self, text: &TextRenderer, px: u32, u: TextUnits) {
+    /// A form `m` builds once the dialog is fitted ([`Dialog::fit`]), for a constructor that has
+    /// no text renderer.
+    pub fn unbuilt(m: Measured, kind: FormKind) -> FormDialog {
+        FormDialog {
+            measured: Some(m),
+            ..FormDialog::plain((0, 0), Form::new(Vec::new()), kind)
+        }
+    }
+
+    /// Build a measured form again for text set at `px` that grows by `u` on an output at
+    /// `scale`, keeping what its controls hold; the frame is fitted again after.
+    pub(super) fn remeasure(&mut self, text: &TextRenderer, px: u32, u: TextUnits, scale: i32) {
         let Some(m) = &self.measured else {
             return;
         };
-        let ((w, h), mut form) = m.build(text, px, u);
-        form.carry(&self.form);
+        let ((w, h), mut form) = m.build(text, px, u, scale);
+        // An unbuilt form (`FormDialog::unbuilt`) has nothing to carry, its focus least of all.
+        if !self.form.items.is_empty() {
+            form.carry(&self.form);
+        }
         if let Measured::EndSession(_) = m {
             reprisekit::controls::endsession::clamp_top(&mut form);
         }
@@ -186,7 +253,13 @@ impl FormDialog {
             FormKind::EndSession => session_end_event(ev),
             FormKind::Location(ref id) => location_event(self, id.clone(), ev),
             FormKind::Launcher(ref path, ref ask) => launcher_event(path, ask, ev),
+            FormKind::Message(ref answers) => message_event(&self.form, answers, ev),
         }
+    }
+
+    /// Whether the form draws the red exclamation badge over its icon.
+    pub fn badge(&self) -> bool {
+        matches!(&self.measured, Some(Measured::Template(t)) if t.badge)
     }
 
     pub(super) fn key(&mut self, key: Key) -> Outcome {
@@ -231,6 +304,28 @@ fn session_end_event(ev: reprisekit::controls::form::Event) -> Outcome {
         Some(c) => Outcome::SessionEnd(c),
         None if ev == Event::None => Outcome::Nothing,
         None => Outcome::Redraw,
+    }
+}
+
+/// A message box's events: a button gives its answer from `answers`, Enter the ringed button's.
+fn message_event(
+    form: &Form,
+    answers: &[Outcome],
+    ev: reprisekit::controls::form::Event,
+) -> Outcome {
+    use reprisekit::controls::{dlgtemplate::BUTTON_IDS, form::Event};
+    let answer = |id: &str| {
+        let i = BUTTON_IDS.iter().position(|b| *b == id)?;
+        answers.get(i).cloned()
+    };
+    match ev {
+        Event::Pressed(id) => answer(id).unwrap_or(Outcome::Nothing),
+        Event::Default => (form.default_button())
+            .and_then(|i| answer(form.items[i].id))
+            .unwrap_or(Outcome::Nothing),
+        Event::Cancel => Outcome::Close,
+        Event::None => Outcome::Nothing,
+        _ => Outcome::Redraw,
     }
 }
 

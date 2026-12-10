@@ -85,6 +85,19 @@ impl Form {
         r
     }
 
+    /// Note `it`'s line `k` as its top and bottom under the note's top, in px grown by `u`: at its
+    /// own height ([`Item::tops`]), else [`LINE_H`] under the line before.
+    pub fn note_line(&self, it: &Item, k: usize, u: TextUnits) -> (i32, i32) {
+        let y0 = self.flowed(it).y;
+        match it.tops.as_ref().and_then(|t| t.get(k)) {
+            Some(&t) => (
+                u.len(y0 + t) - u.len(y0),
+                u.len(y0 + t + LINE_H) - u.len(y0),
+            ),
+            None => (u.len(k as i32 * LINE_H), u.len((k as i32 + 1) * LINE_H)),
+        }
+    }
+
     /// The 100% rect, where the form has it now, of the part of the focused control the
     /// keyboard rests on: a tree's selected row while it shows in the tree, else the control's
     /// [`Form::flowed`] rect. None with no control focused.

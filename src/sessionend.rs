@@ -3772,13 +3772,14 @@ mod tests {
                     act.on("the")
                 )
             );
-            let labels: Vec<&str> = d.buttons.iter().map(|b| b.label.as_str()).collect();
+            let buttons = d.message_buttons();
+            let labels: Vec<&str> = buttons.iter().map(|b| b.0.as_str()).collect();
             assert_eq!(labels, [go, "Cancel"]);
             assert_eq!(
-                d.buttons[0].action,
-                crate::dialog::DialogAction::PowerAnyway(again(act))
+                d.answers()[0],
+                crate::dialog::Outcome::PowerAnyway(again(act))
             );
-            assert!(d.buttons[1].default, "Cancel is the default");
+            assert!(buttons[1].2, "Cancel is the default");
             h.state.close_dialog_at(dialogs(&h) - 1);
         }
     }

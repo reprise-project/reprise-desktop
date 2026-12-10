@@ -163,12 +163,9 @@ impl Form {
                     (tree.push(up, key, renamed(it, n)), None)
                 }
                 Control::Button {
-                    label: l,
-                    enabled,
-                    default,
+                    label: l, enabled, ..
                 } => {
-                    let n =
-                        access::button(r, l, *enabled, *default && self.enter_presses_default());
+                    let n = access::button(r, l, *enabled, self.ringed(i));
                     (tree.push(up, key, renamed(it, n)), None)
                 }
                 Control::Link {
