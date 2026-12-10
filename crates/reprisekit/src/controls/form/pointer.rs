@@ -65,6 +65,7 @@ impl Form {
                 Part::Body,
             ) => Light::Body,
             (Control::Edit { enabled: true, .. }, Part::Edit(_)) => Light::Body,
+            (Control::Combo(c), Part::Edit(_)) if c.enabled => Light::Field,
             (Control::HotKey(h), Part::Body) if h.enabled => Light::Body,
             (Control::Memo(m), Part::Memo(_)) if m.enabled => Light::Body,
             (Control::IconList(_), Part::IconList(_)) => Light::Body,
@@ -216,10 +217,25 @@ impl Form {
     }
 
     pub fn hit(&self, x: i32, y: i32, text: &TextRenderer, px: u32) -> Option<Hit> {
-        if let Some(h) = self.popup_hit(x, y) {
+        if let Some(h) = self.completion_hit(x, y).or_else(|| self.popup_hit(x, y)) {
             return Some(h);
         }
-        self.control_hit(x, y, text, px)
+        self.sweep_hit(x, y, text, px)
+            .or_else(|| self.control_hit(x, y, text, px))
+    }
+
+    /// While a sweep runs in a line field, a point above or below it over its width: the
+    /// index at that x, so the selection follows the pointer's x.
+    fn sweep_hit(&self, x: i32, y: i32, text: &TextRenderer, px: u32) -> Option<Hit> {
+        let Some(Drag::Edit(i)) = self.drag else {
+            return None;
+        };
+        let r = self.at(self.items.get(i)?);
+        if r.contains(x, y) || x < r.x || x >= r.right() {
+            return None;
+        }
+        self.control_hit(x, r.y + r.height / 2, text, px)
+            .filter(|h| h.item == i && matches!(h.part, Part::Edit(_)))
     }
 
     /// The open combo's list or colour popup at (`x`, `y`): it lies over the form and over
@@ -287,6 +303,11 @@ impl Form {
                 Control::Combo(c) => {
                     let lay = self.combo_layout(i, c, self.at(it));
                     match combo::hit(c, &lay, x, y) {
+                        // An editable combo's field puts the caret at the boundary under the
+                        // pointer, as an edit field does.
+                        Some(combo::Hit::Field) if c.edit.is_some() && c.enabled => {
+                            Part::Edit(c.edit_index(text, px, x - lay.text.x))
+                        }
                         Some(h) => Part::Combo(h),
                         None => continue,
                     }
@@ -474,14 +495,21 @@ impl Form {
         };
         let at = match (&self.items[item].control, part) {
             (Control::Edit { enabled: true, .. }, Part::Edit(at)) => at,
+            (Control::Combo(c), Part::Edit(at)) if c.enabled => at,
             (Control::UpDown(u), Part::UpDown(updown::Hit::Edit(at))) if u.enabled => at,
             _ => return Event::None,
         };
         self.close_popups();
+        self.close_completion();
         self.set_focus(Some(item));
         match &mut self.items[item].control {
             Control::Edit { edit, .. } => {
                 edit.press_for_menu(at);
+            }
+            Control::Combo(c) => {
+                if let Some(e) = c.edit.as_mut() {
+                    e.press_for_menu(at);
+                }
             }
             Control::UpDown(u) => u.press_for_menu(at),
             _ => {}
@@ -507,6 +535,7 @@ impl Form {
             ) => !edit.is_read_only(),
             (Control::Memo(m), Part::Memo(_)) => m.enabled && !m.edit.is_read_only(),
             (Control::UpDown(u), Part::UpDown(updown::Hit::Edit(_))) => u.enabled,
+            (Control::Combo(c), Part::Edit(_)) => c.enabled,
             _ => false,
         };
         if !takes {
@@ -520,8 +549,12 @@ impl Form {
             (Control::Edit { edit, .. }, Part::Edit(at)) => edit.press_middle(at),
             (Control::Memo(m), Part::Memo(at)) => m.edit.press_middle(at),
             (Control::UpDown(u), Part::UpDown(updown::Hit::Edit(at))) => u.press_middle(at),
+            (Control::Combo(c), Part::Edit(at)) => {
+                c.edit.as_mut().is_some_and(|e| e.press_middle(at))
+            }
             _ => false,
         };
+        self.close_completion();
         self.ask_paste();
         true
     }
@@ -540,6 +573,7 @@ impl Form {
         };
         match (&it.control, h.part) {
             (Control::Edit { enabled: true, .. }, Part::Edit(_)) => Shape::Text,
+            (Control::Combo(c), Part::Edit(_)) => c.shape(Some(combo::Hit::Field)),
             (Control::Memo(m), Part::Memo(_)) if m.enabled => Shape::Text,
             (Control::Combo(c), Part::Combo(ch)) => c.shape(Some(ch)),
             (Control::Link { enabled: true, .. }, Part::Body) => Shape::Hand,
@@ -580,10 +614,33 @@ impl Form {
     /// A left press on `hit`. With a combo's list or a colour popup open, a press off that
     /// control only closes it: the control under the press is left alone.
     pub fn click(&mut self, hit: Option<Hit>) -> Event {
-        self.holding_tip(|f| f.click_now(hit))
+        self.holding_tip(|f| f.click_now(hit, false))
     }
 
-    fn click_now(&mut self, hit: Option<Hit>) -> Event {
+    /// [`Form::click`] with Shift held: a press in a field extends its selection to there.
+    pub fn shift_click(&mut self, hit: Option<Hit>) -> Event {
+        self.holding_tip(|f| f.click_now(hit, true))
+    }
+
+    fn click_now(&mut self, hit: Option<Hit>, extend: bool) -> Event {
+        if let Some(Hit {
+            part: Part::Completion(row),
+            ..
+        }) = hit
+        {
+            return self.take_completion(row);
+        }
+        // A press anywhere else closes the completion's list, then goes on.
+        let closed = self.close_completion();
+        let ev = self.press_now(hit, extend);
+        if closed && ev == Event::None {
+            Event::Redraw
+        } else {
+            ev
+        }
+    }
+
+    fn press_now(&mut self, hit: Option<Hit>, extend: bool) -> Event {
         if self.off_popup(hit) {
             self.pointer.press(None, false);
             self.close_popups();
@@ -638,7 +695,7 @@ impl Form {
                 if !memo.enabled {
                     return Event::None;
                 }
-                memo.edit.place(at, false);
+                memo.edit.place(at, extend);
                 Event::Redraw
             }
             (Control::Memo(memo), Part::MemoBar { to, hit, span }) => {
@@ -662,8 +719,16 @@ impl Form {
                 if !*enabled {
                     return Event::None;
                 }
-                edit.place(at, false);
+                edit.place(at, extend);
                 self.drag = Some(Drag::Edit(i));
+                Event::Redraw
+            }
+            (Control::Combo(c), Part::Edit(at)) => {
+                c.open = None;
+                if let Some(e) = c.edit.as_mut().filter(|_| c.enabled) {
+                    e.place(at, extend);
+                    self.drag = Some(Drag::Edit(i));
+                }
                 Event::Redraw
             }
             (Control::Combo(c), Part::Combo(ch)) => match ch {
@@ -888,10 +953,13 @@ impl Form {
             _ => None,
         };
         match (&mut self.items[i].control, drag) {
-            (Control::Edit { edit, .. }, Drag::Edit(_)) => {
-                // The host hit-tested the pointer already, so the index
-                // under it arrives in `over`; past either edge the sweep
-                // runs to that end of the value.
+            (control, Drag::Edit(_)) => {
+                let Some(edit) = line_edit_mut(control) else {
+                    return lit;
+                };
+                // The host hit-tested the pointer already ([`Form::hit`] follows a sweep's x
+                // above and below the field), so the index under it arrives in `over`; past
+                // either edge the sweep runs to that end of the value.
                 let to = match over {
                     Some(h) if h.item == i => match h.part {
                         Part::Edit(at) => at,
@@ -970,6 +1038,19 @@ impl Form {
         }
         if let Some(Hit {
             item,
+            part: Part::Edit(at),
+            ..
+        }) = hit
+            && let Control::Combo(c) = &mut self.items[item].control
+            && let Some(edit) = c.edit.as_mut().filter(|_| c.enabled)
+        {
+            edit.select_word_at(at);
+            self.set_focus(Some(item));
+            self.drag = None;
+            return Event::Redraw;
+        }
+        if let Some(Hit {
+            item,
             part: Part::UpDown(updown::Hit::Edit(_)),
             ..
         }) = hit
@@ -998,6 +1079,9 @@ impl Form {
     /// The wheel turned `rows` rows (down positive) over `hit`. An open combo's list scrolls
     /// wherever the pointer is; an unfocused closed combo ignores the wheel.
     pub fn wheel(&mut self, hit: Option<Hit>, rows: i32) -> Event {
+        if self.wheel_completion(rows) {
+            return Event::Redraw;
+        }
         if let Some(i) = self.open_combo()
             && let Control::Combo(c) = &mut self.items[i].control
         {
@@ -1016,7 +1100,7 @@ impl Form {
         let grows = self.items[i].grows;
         let focused = self.focus() == Some(i);
         let moved = match &mut self.items[i].control {
-            Control::Combo(_) if !focused => false,
+            Control::Combo(c) if !focused || c.edit.is_some() => false,
             Control::Combo(c) => {
                 let notches = rows.signum() * (rows.abs() / WHEEL_ROWS).max(1);
                 let mut changed = false;
@@ -1156,5 +1240,14 @@ impl Form {
             }
             _ => Event::Redraw,
         }
+    }
+}
+
+/// A single-line field's edit: an edit's, or an editable combo's.
+fn line_edit_mut(control: &mut Control) -> Option<&mut crate::textedit::TextEdit> {
+    match control {
+        Control::Edit { edit, .. } => Some(edit),
+        Control::Combo(c) => c.edit.as_mut(),
+        _ => None,
     }
 }

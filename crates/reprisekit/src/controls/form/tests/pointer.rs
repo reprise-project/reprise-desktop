@@ -72,7 +72,11 @@ fn an_editable_blue_combo_lights_its_drop_only_from_the_drop() {
         let r = lay.drop;
         (r.y..r.bottom()).all(|y| (r.x..r.right()).all(|x| a.get(x, y) == b.get(x, y)))
     };
-    let (fx, fy) = point_on(&f, 0, Part::Combo(combo::Hit::Field));
+    let (fx, fy) = (f.items[0].rect.x + 20, f.items[0].rect.y + 10);
+    assert!(matches!(
+        at(&f, fx, fy).map(|h| h.part),
+        Some(Part::Edit(_))
+    ));
     f.motion(fx, fy, at(&f, fx, fy));
     assert_eq!(f.lit(0, Light::Field), Interaction::Hot, "the field lights");
     assert!(
@@ -441,7 +445,7 @@ fn carry_pointer_keeps_a_hot_edit_and_an_editable_combo_field_lit() {
     let theme = blue();
     for (id, part, light) in [
         ("edit", Part::Edit(0), Light::Body),
-        ("combo", Part::Combo(combo::Hit::Field), Light::Field),
+        ("combo", Part::Edit(0), Light::Field),
     ] {
         let mut f = form();
         drawn(&f, &theme);
@@ -536,4 +540,41 @@ fn the_pointer_is_an_i_beam_on_live_text_fields_and_a_hand_on_a_live_link() {
         Shape::Text,
         "a sweep through the edit keeps the I-beam off it"
     );
+}
+
+#[test]
+fn a_press_on_an_open_combo_lists_thumb_keeps_the_list_open_through_the_release() {
+    let names: Vec<String> = (0..20).map(|i| format!("item {i}")).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let mut f = Form::new(vec![Item::new(
+        "c",
+        Rect::new(10, 10, 140, combo::COMBO_H),
+        Control::Combo(Combo::new(&names, 0, 4)),
+    )]);
+    drawn(&f, &Theme::default());
+    f.key(Key::Drop);
+    let lay = match &f.items[0].control {
+        Control::Combo(c) => f.combo_layout(0, c, f.items[0].rect),
+        _ => unreachable!(),
+    };
+    let sb = lay.scrollbar.expect("20 rows in 4 scroll");
+    let thumb = (sb.y..sb.bottom())
+        .find_map(|y| {
+            at(&f, sb.x + sb.width / 2, y).filter(|h| {
+                matches!(
+                    h.part,
+                    Part::Combo(combo::Hit::Bar(crate::classic::widgets::BarHit::Thumb(_)))
+                )
+            })
+        })
+        .expect("the thumb");
+    f.click(Some(thumb));
+    assert!(
+        matches!(f.drag, Some(Drag::Bar { item: 0, .. })),
+        "the thumb is held"
+    );
+    let open = |f: &Form| matches!(&f.items[0].control, Control::Combo(c) if c.open.is_some());
+    assert!(open(&f), "the press keeps the list open");
+    f.release();
+    assert!(open(&f), "and so does the release");
 }

@@ -1,7 +1,11 @@
 //! A path box completing `~/Do` in each interface, the second match lit, written to
-//! `target/reprisekit-gallery-path-complete@<scale>.png`.
+//! `target/reprisekit-gallery-path-complete@<scale>.png`, and Run's box completing it on its
+//! form, written to `target/reprisekit-gallery-run-box@<scale>.png`.
 
 use crate::interfaces;
+use reprisekit::controls::combo::Combo;
+use reprisekit::controls::dlgtemplate::{self, FIELD_IDS, Field, Fields, Template};
+use reprisekit::controls::form::{self, Key as FormKey};
 use reprisekit::controls::pathcomplete::{self, Entry, Key, PathComplete, Scope};
 use reprisekit::interface::Interface;
 use reprisekit::look::widgets::{Interaction, draw_edit_field, draw_edit_text};
@@ -39,6 +43,67 @@ pub fn render(scale: i32) -> Canvas {
         let lay = pathcomplete::layout(&pc, field, None, &theme.controls());
         pathcomplete::draw(&pc, &mut cell, &text, &p, &lay, px);
         c.blit_canvas(i as i32 * W * scale, 0, &cell);
+    }
+    c
+}
+
+/// Run's box (client area) in each interface with `~/Do` typed and its folder listed.
+pub fn render_run(scale: i32) -> Canvas {
+    let buttons = ["OK".to_string(), "Cancel".into(), "&Browse...".into()];
+    let fields = Fields {
+        text: "Type the name of a program, folder, document, or Internet resource, and Reprise \
+               will open it for you.",
+        icon: true,
+        field: true,
+        buttons: &buttons,
+        text_h: None,
+    };
+    let cells: Vec<Canvas> = [Interface::Classic, Interface::Blue, Interface::Glass]
+        .into_iter()
+        .map(|look| {
+            let base = interfaces::theme_for(look);
+            let loaded = TextRenderer::load(&base.fonts);
+            let text = loaded.for_output(scale);
+            let px = base.fonts.size_px;
+            let lay =
+                dlgtemplate::layout_at(Template::Run, text, px, &fields, base.text, scale).client();
+            let mut combo = Combo::new(&["notepad"], 0, 8);
+            combo.edit = Some(TextEdit::new("", true));
+            let field = Field {
+                label: "&Open:".into(),
+                combo,
+            };
+            let mut f = dlgtemplate::field_form(&lay, None, field, &buttons, 0);
+            f.set_completion(FIELD_IDS[1], PathComplete::new(Scope::Shell));
+            for ch in "~/Do".chars() {
+                f.key(FormKey::Edit(EditKey::Insert(ch.to_string())));
+            }
+            if let Some((pc, edit)) = f.completion_mut()
+                && let Some(want) = pc.take_want()
+            {
+                let (listed, _) = completing("~/Do");
+                let rows = listed.rows().iter().map(|r| Entry {
+                    name: r.trim_end_matches('/').into(),
+                    dir: r.ends_with('/'),
+                });
+                pc.set_listing(edit, &want, rows.collect());
+            }
+            let theme = base.scaled(scale);
+            let (w, h) = lay.size;
+            let mut cell = Canvas::new((w * scale) as u32, (h * scale) as u32);
+            cell.fill_rect(cell.bounds(), theme.colors.button_face);
+            let px = theme.fonts.size_px;
+            form::draw(&mut cell, text, &theme.paint(), &f, true, px);
+            cell
+        })
+        .collect();
+    let w: u32 = cells.iter().map(|c| c.width).sum();
+    let h = cells.iter().map(|c| c.height).max().unwrap_or(1);
+    let mut c = Canvas::new(w, h);
+    let mut x = 0;
+    for cell in &cells {
+        c.blit_canvas(x, 0, cell);
+        x += cell.width as i32;
     }
     c
 }

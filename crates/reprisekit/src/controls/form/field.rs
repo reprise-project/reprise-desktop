@@ -47,6 +47,7 @@ impl Form {
             Control::Edit { edit, .. } => Some(FocusedEdit::Line(edit)),
             Control::Memo(m) => Some(FocusedEdit::Lines(&m.edit)),
             Control::UpDown(u) => u.edit().map(FocusedEdit::Line),
+            Control::Combo(c) => c.edit.as_ref().map(FocusedEdit::Line),
             _ => None,
         }
     }
@@ -57,6 +58,7 @@ impl Form {
             Control::Edit { edit, .. } => edit.settle_pick(),
             Control::Memo(m) => m.edit.settle_pick(),
             Control::UpDown(u) => u.settle_pick(),
+            Control::Combo(c) => c.edit.as_mut()?.settle_pick(),
             _ => None,
         }
     }
@@ -76,6 +78,11 @@ impl Form {
         let field = (self.paste_to)
             .filter(|&(i, id)| self.items.get(i).is_some_and(|it| it.id == id))
             .map(|(i, _)| i);
+        if let Some(i) = field.filter(|&i| matches!(self.items[i].control, Control::Combo(_))) {
+            let ev = self.combo_paste(i, &text);
+            text.zeroize();
+            return ev;
+        }
         let ev = match field.map(|i| (self.items[i].id, &mut self.items[i].control)) {
             Some((id, Control::Memo(m))) => {
                 if m.edit.paste(&text) {
@@ -118,7 +125,7 @@ impl Form {
             (Part::Edit(_), Control::Edit { edit, .. }) => {
                 !edit.is_secret() && !edit.is_read_only()
             }
-            (Part::Combo(combo::Hit::Field), Control::Combo(c)) => {
+            (Part::Combo(combo::Hit::Field) | Part::Edit(_), Control::Combo(c)) => {
                 c.drag_over(&combo::layout(c, placed, &cm), x, y)
             }
             _ => false,
