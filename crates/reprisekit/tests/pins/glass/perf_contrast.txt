@@ -1,0 +1,24 @@
+High Contrast #1 graph @1 be0f9af47430c5d0
+High Contrast #1 two lines @1 6829486cd93ad2d0
+High Contrast #1 meter @1 c4c4dcb3be026bc2
+High Contrast #1 graph @2 c3d0d7f2f0d556cc
+High Contrast #1 two lines @2 e6d2f98a4b32204c
+High Contrast #1 meter @2 7f2e057ed59cc768
+High Contrast #2 graph @1 ab71b86906e0c2f0
+High Contrast #2 two lines @1 8f1d8fc584ba98b0
+High Contrast #2 meter @1 53db156aaaf1f3e2
+High Contrast #2 graph @2 40adac4cc3f3294c
+High Contrast #2 two lines @2 85e01276704986cc
+High Contrast #2 meter @2 ad892a86797a17e8
+High Contrast Black graph @1 be0f9af47430c5d0
+High Contrast Black two lines @1 6829486cd93ad2d0
+High Contrast Black meter @1 c4c4dcb3be026bc2
+High Contrast Black graph @2 c3d0d7f2f0d556cc
+High Contrast Black two lines @2 e6d2f98a4b32204c
+High Contrast Black meter @2 7f2e057ed59cc768
+High Contrast White graph @1 5796659bb3a2fcf0
+High Contrast White two lines @1 dd6c844830071440
+High Contrast White meter @1 65d26d1edaae88e2
+High Contrast White graph @2 12b4a3ca1194f12c
+High Contrast White two lines @2 f38a2dec2565280c
+High Contrast White meter @2 61d62457e11e25c8

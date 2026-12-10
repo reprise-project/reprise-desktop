@@ -413,6 +413,12 @@ fn made(s: &Settings, small_bar: bool, scale: i32) -> crate::style::Style {
             Frame::Square => square::in_contrast(st, &c.colors(), scale),
             Frame::Rounded => buttons::in_contrast(st, &c.colors(), scale),
         };
+        let st = [(Part::NavBack, false), (Part::NavForward, true)]
+            .into_iter()
+            .fold(st, |st, (part, forward)| {
+                let cs = c.colors();
+                st.with_painted(part, move || navrow::contrast_orbs(&cs, forward, scale))
+            });
         let st = match base.style {
             Style::Onyx => onyx_orb(st, small_bar, scale, Some(c.colors())).with_text_color(
                 Part::StartButton,
