@@ -6,8 +6,8 @@
 # version check at the end catches a missed one.
 set -euo pipefail
 
-version=0.20.2
-sha256=9f12ed4c49936e09b48bf862b595cde2fe64fcbd9d74dfacac6131ca824c8d5f
+version=0.22.3
+sha256=f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c
 
 mirrors=$(mktemp)
 cp /etc/pacman.d/mirrorlist "$mirrors"

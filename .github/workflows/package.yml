@@ -24,7 +24,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     container:
-      image: ghcr.io/reprise-project/reprise-ci:2026-10-25-81419367cf7f
+      image: ghcr.io/reprise-project/reprise-ci:2026-12-09-79c797d61eb0
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
