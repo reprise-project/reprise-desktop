@@ -69,7 +69,7 @@ fn field_box(
     title: String,
     icon: &str,
     text: String,
-    (label, combo, scope): (String, Combo, Scope),
+    (label, combo, scope): (String, Combo, Option<Scope>),
     buttons: Vec<String>,
     kind: FormKind,
     placement: Placement,
@@ -77,7 +77,7 @@ fn field_box(
     let t = TemplateBox {
         field: Some(Box::new(TemplateField {
             field: reprisekit::controls::dlgtemplate::Field { label, combo },
-            complete: PathComplete::new(scope),
+            complete: scope.map(PathComplete::new),
         })),
         ..TemplateBox::new(Template::Run, text.clone(), buttons, 0)
     };
@@ -171,7 +171,7 @@ impl Dialog {
             !history.is_empty(),
         ));
         let buttons = vec![kit_tr!("ok"), kit_tr!("cancel"), tr!("dlg-run-browse")];
-        let field = (tr!("dlg-run-open"), combo, Scope::Shell);
+        let field = (tr!("dlg-run-open"), combo, Some(Scope::Shell));
         Dialog {
             art: Some(reprisekit::art::icons::RUN),
             help: true,
@@ -206,7 +206,7 @@ impl Dialog {
             tr!("dlg-rename-desktop-title"),
             "preferences-desktop",
             tr!("dlg-rename-desktop-text", number = (n + 1).to_string()),
-            (tr!("dlg-rename-desktop-name"), combo, Scope::Rooted),
+            (tr!("dlg-rename-desktop-name"), combo, None),
             vec![kit_tr!("ok"), kit_tr!("cancel")],
             FormKind::Rename(n),
             Placement::Center,
@@ -222,8 +222,9 @@ impl Dialog {
             if let Some(Measured::Template(TemplateBox {
                 field: Some(field), ..
             })) = &mut f.measured
+                && let Some(pc) = &mut field.complete
             {
-                field.complete.set_names(names);
+                pc.set_names(names);
             }
         }
     }

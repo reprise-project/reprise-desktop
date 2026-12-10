@@ -315,10 +315,11 @@ impl PathComplete {
         true
     }
 
-    fn sync(&mut self, edit: &TextEdit) {
+    fn sync(&mut self, edit: &mut TextEdit) {
         if edit.text != self.seen {
             self.reset();
         }
+        self.inline.settle(edit);
     }
 
     /// Lists the matches of the name before the caret and completes it inline after a typed key.
@@ -436,7 +437,8 @@ pub fn split(text: &str, scope: Scope) -> Option<(usize, usize)> {
         Scope::Relative => 0,
         Scope::Rooted if rooted(text) => 0,
         Scope::Rooted => {
-            let at = text.rfind(char::is_whitespace)? + 1;
+            let (i, c) = text.char_indices().rfind(|(_, c)| c.is_whitespace())?;
+            let at = i + c.len_utf8();
             rooted(&text[at..]).then_some(at)?
         }
         Scope::Shell => {

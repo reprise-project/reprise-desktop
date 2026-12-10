@@ -902,6 +902,22 @@ fn rename_desktop_opens_on_the_name_and_ok_gives_the_new_one() {
     assert_eq!(press(&mut d, 1), Outcome::Close);
 }
 
+#[test]
+fn rename_desktop_takes_a_name_with_a_no_break_space() {
+    let (mut d, _) = shown(Dialog::rename_desktop(0, None));
+    d.key(Key::Edit(EditKey::Insert("Work\u{a0}2".into())));
+    typed(&mut d, " ~/");
+    assert_eq!(edit(&d).text, "Work\u{a0}2 ~/");
+    assert!(
+        d.form_mut().unwrap().form.completion_mut().is_none(),
+        "a desktop name completes no path"
+    );
+    assert_eq!(
+        d.key(Key::Enter),
+        Outcome::RenameDesktop(0, "Work\u{a0}2 ~/".into())
+    );
+}
+
 /// Whether `field`'s inside holds any of `theme`'s highlight.
 fn shows_selection(c: &Canvas, field: Rect, theme: &Theme) -> bool {
     let inner = field.inset(3 * c.scale());

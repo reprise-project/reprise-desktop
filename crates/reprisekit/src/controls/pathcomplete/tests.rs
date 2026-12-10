@@ -76,6 +76,13 @@ fn split_finds_the_folder_part_and_the_name_being_typed() {
 }
 
 #[test]
+fn split_rooted_after_a_multibyte_space() {
+    assert_eq!(split("a\u{a0}b", Scope::Rooted), None);
+    assert_eq!(split("x\u{3000}~/Doc", Scope::Rooted), Some((4, 6)));
+    assert_eq!(split("x\u{a0}/usr/sh", Scope::Rooted), Some((3, 8)));
+}
+
+#[test]
 fn a_shell_line_completes_its_last_word_with_escaped_spaces() {
     assert_eq!(split("~/My\\ Al", Scope::Shell), Some((0, 2)));
     assert_eq!(split("mpv ~/My\\ Music/Al", Scope::Shell), Some((4, 16)));
@@ -354,6 +361,43 @@ fn a_move_over_the_tail_keeps_it_as_typed_text() {
         );
         assert_eq!(pc.inline.tail(), None, "{ek:?} leaves nothing shown");
     }
+}
+
+#[test]
+fn a_press_settles_the_completed_tail() {
+    let pressed = |at: usize| {
+        let mut pc = PathComplete::new(Scope::Rooted);
+        let mut edit = TextEdit::new("", false);
+        typed(&mut pc, &mut edit, "~/Dow");
+        serve(&mut pc, &mut edit, &[HOME]);
+        assert_eq!(shown(&edit), ("~/Dow", "nloads/"));
+        edit.place(at, false);
+        pc.close();
+        (pc, edit)
+    };
+    let (mut pc, mut edit) = pressed(12);
+    pc.edit(&mut edit, EditKey::Insert("x".into()));
+    assert_eq!(
+        edit.text, "~/Downloads/x",
+        "the key lands after the kept tail"
+    );
+    let left = EditKey::Left {
+        select: false,
+        word: false,
+    };
+    let (mut pc, mut edit) = pressed(8);
+    pc.edit(&mut edit, left);
+    assert_eq!(edit.text, "~/Downloads/");
+    assert_eq!((edit.caret(), edit.has_selection()), (7, false));
+    let (mut pc, mut edit) = pressed(12);
+    pc.paste(&mut edit, "x");
+    assert_eq!(
+        edit.text, "~/Downloads/x",
+        "a paste lands at the pressed caret"
+    );
+    pc.edit(&mut edit, EditKey::Undo);
+    pc.edit(&mut edit, EditKey::Undo);
+    assert_eq!(edit.text, "~/Dow", "the kept tail is one undo step");
 }
 
 #[test]
