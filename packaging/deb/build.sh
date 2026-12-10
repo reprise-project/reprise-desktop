@@ -31,7 +31,7 @@ rm -r "$root/usr/share/libalpm"
 # ships that link itself.
 rm -r "$root/usr/share/fontconfig/conf.default"
 install -d "$root/etc/fonts/conf.d"
-ln -s ../../../usr/share/fontconfig/conf.avail/64-reprise-cjk.conf "$root/etc/fonts/conf.d/64-reprise-cjk.conf"
+ln -s /usr/share/fontconfig/conf.avail/64-reprise-cjk.conf "$root/etc/fonts/conf.d/64-reprise-cjk.conf"
 
 "$here/pam.sh" "$root"
 install -Dm644 "$here/copyright" "$root/usr/share/doc/reprise/copyright"
