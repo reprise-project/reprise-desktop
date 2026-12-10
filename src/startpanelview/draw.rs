@@ -33,7 +33,7 @@ pub(super) struct RasterKey {
     pub(super) pressed: Option<Spot>,
     pub(super) caret: bool,
     pub(super) preedit: Option<Preedit>,
-    pub(super) scale: i32,
+    pub(super) target: reprisekit::raster::Target,
 }
 
 /// The last two canvases drawn, so a caret blink back to a drawn state reuses its canvas.
@@ -251,7 +251,8 @@ impl State {
         let overhang = layout::overhang(&v.model);
         let room = (area.width, panel_room(dock, &p, area, overhang));
         let text = self.config.theme.text;
-        let scale = self.draw_scale_at(Some(&v.output)).max(1);
+        let target = self.target_at(Some(&v.output));
+        let scale = target.scale();
         let mut refit = false;
         let mut rescaled = false;
         if let Some(v) = self.start_panel.as_mut() {
@@ -297,7 +298,7 @@ impl State {
             pressed: v.pressed,
             caret: self.caret.on && !blue,
             preedit: self.ime_field_preedit(crate::caret::Editor::StartPanel),
-            scale,
+            target,
         };
         let (raster, spot) = match v.rasters.find(&key) {
             Some(drawn) => drawn,
@@ -307,7 +308,7 @@ impl State {
                     reprisekit::interfaces::draw_blue_start_panel(
                         &mut canvas,
                         self.blue_start_variant(),
-                        self.text.for_output(scale),
+                        self.text.for_target(target),
                         &v.model,
                         &sl,
                         v.pressed,
@@ -320,7 +321,7 @@ impl State {
                         &mut canvas,
                         &theme,
                         &self.config.glass,
-                        self.start_panel_text.for_output(scale),
+                        self.start_panel_text.for_target(target),
                         &v.model,
                         &sl,
                         v.pressed,

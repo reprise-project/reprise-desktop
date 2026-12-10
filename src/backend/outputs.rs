@@ -335,12 +335,16 @@ fn connector_connected(
     changes: &mut ConnectorChanges,
 ) {
     let name = connector_name(&connector);
+    let setting = state.config.subpixel;
     let Some(b) = state.backend.as_mut() else {
         return;
     };
-    let props = (edids.get(&connector.handle()).cloned())
+    let mut props = (edids.get(&connector.handle()).cloned())
         .unwrap_or_else(|| properties_without_edid(&connector));
+    let drm = crate::output::order(props.subpixel);
+    props.subpixel = crate::output::subpixel(reprisekit::raster::published(setting, drm, false));
     let output = Output::new(name, props);
+    crate::output::set_panel_order(&output, drm);
     set_preferred(&output, &connector);
     output
         .user_data()

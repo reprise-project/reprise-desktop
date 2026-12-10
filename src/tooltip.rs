@@ -508,10 +508,11 @@ fn drawn_tip(
     output: &Output,
     cursor: (i32, i32),
 ) -> (crate::raster::Canvas, (i32, i32)) {
-    let scale = state.draw_scale_at(Some(output)).max(1);
+    let drawn_for = state.target_at(Some(output));
+    let scale = drawn_for.scale();
     let base = &state.config.theme;
     let theme = base.scaled(scale);
-    let text = state.text.for_output(scale);
+    let text = state.text.for_target(drawn_for);
     let layout = |(w, h): (i32, i32)| ((w + scale - 1) / scale, (h + scale - 1) / scale);
     let screen = state.layout_box(Some(output));
     // A taskbar tip opens on the screen side of the bar: above the

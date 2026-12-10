@@ -31,19 +31,20 @@ impl State {
             return;
         };
         let v = &self.dialogs.views[i];
-        let scale = self.draw_scale_at(Some(&v.output)).max(1);
-        let Some((still, at)) = v.still_canvas.as_ref().filter(|(_, at)| *at == scale) else {
+        let target = self.target_at(Some(&v.output));
+        let Some((still, _)) = v.still_canvas.as_ref().filter(|(_, at)| *at == target) else {
             self.redraw_dialog(i);
             return;
         };
         let mut canvas = still.clone();
         let keyed = self.dialog_takes_typing();
+        let scale = target.scale();
         if self.caret.on {
-            let theme = self.config.theme.scaled(*at);
+            let theme = self.config.theme.scaled(scale);
             dialog::draw_field(
                 &mut canvas,
                 &theme,
-                self.text.for_output(theme.scale),
+                self.text.for_target(target),
                 &v.layout,
                 &v.dialog,
                 true,
@@ -172,7 +173,8 @@ impl State {
         let was = self.scene.outputs_of(tree);
         let output = v.output.clone();
         let base = self.config.theme.clone();
-        let scale = self.draw_scale_at(Some(&output)).max(1);
+        let target = self.target_at(Some(&output));
+        let scale = target.scale();
         let theme = base.scaled(scale);
         let wanted = crate::glass::wanted(&self.config);
         let preedit = active
@@ -217,9 +219,10 @@ impl State {
         if let Some(page) = v.dialog.form_mut().map(|f| f.open_page_mut()) {
             page.caret = caret_on;
         }
+        let text = text.for_target(target);
         let mut canvas = dialog::draw_at(
             &theme,
-            text.for_output(scale),
+            text,
             &v.layout,
             icons.icon.as_ref(),
             icons.caption.as_ref(),
@@ -234,8 +237,9 @@ impl State {
         );
         let ask = canvas.take_frame_ask().map(|a| a.after);
         v.keyed = keyed;
+        v.drawn_for = Some(target);
         // An ellipsized label's tip, over everything the dialog drew.
-        reprisekit::controls::form::draw_tip(&mut canvas, text.for_output(scale), &theme);
+        reprisekit::controls::form::draw_tip(&mut canvas, text, &theme);
         // What the backdrop sees: the client area. A moving frame leaves it, as a part's phase does
         // not show through a blur.
         let part = (wanted && !moving)
@@ -260,17 +264,9 @@ impl State {
             }
         }
         if v.dialog.field.is_some() {
-            v.still_canvas = Some((canvas.clone(), scale));
+            v.still_canvas = Some((canvas.clone(), target));
             if caret_on {
-                dialog::draw_field(
-                    &mut canvas,
-                    &theme,
-                    text.for_output(theme.scale),
-                    &v.layout,
-                    &v.dialog,
-                    true,
-                    keyed,
-                );
+                dialog::draw_field(&mut canvas, &theme, text, &v.layout, &v.dialog, true, keyed);
             }
         }
         upload_scaled(scene, v.buffer, &canvas, scale);
@@ -280,7 +276,7 @@ impl State {
             self.redraw_nodes(was, &[tree.into()]);
             return;
         }
-        match dialog::draw_drop(&theme, text.for_output(scale), &v.layout, &v.dialog) {
+        match dialog::draw_drop(&theme, text, &v.layout, &v.dialog) {
             Some((c, at)) => {
                 upload_scaled(scene, v.list, &c, scale);
                 scene.set_position(v.list, at.x, at.y);

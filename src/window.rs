@@ -341,7 +341,8 @@ pub struct Window {
     /// The dialog this window stands over: a Browse... file dialog child's
     /// (`dialogview::browse`), stacked over the dialogs and owned by that dialog.
     pub over_dialog: Option<u64>,
-    pub frame_scale: i32,
+    /// What the frame was last drawn for: its output's scale and subpixel order.
+    pub frame_target: reprisekit::raster::Target,
     /// Capabilities last sent; `None` before the first send.
     pub wm_caps: Option<(bool, bool)>,
     pub placement: Option<Want>,

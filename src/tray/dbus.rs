@@ -1130,7 +1130,7 @@ impl Loop {
                     let _ = Notifications::action_invoked(&to, id, &key).await;
                 }
             }
-            TrayCommand::Appearance(a) => settings::update(&self.conn, &self.appearance, a).await,
+            TrayCommand::Appearance(a) => settings::update(&self.conn, &self.appearance, *a).await,
             TrayCommand::IconTheme(theme) => self.retheme(theme),
             TrayCommand::Apps(apps) => self.take_apps(apps),
             TrayCommand::IconSizes(sizes) => self.resize_icons(sizes),

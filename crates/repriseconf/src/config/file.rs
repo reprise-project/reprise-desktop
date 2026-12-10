@@ -14,6 +14,7 @@ pub struct FileFonts {
     pub family: Option<Vec<String>>,
     pub size_px: Option<u32>,
     pub antialias: Option<bool>,
+    pub subpixel: Option<String>,
     pub shell_dlg: Option<String>,
 }
 

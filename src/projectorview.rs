@@ -137,7 +137,8 @@ pub(crate) fn redraw(state: &mut State) {
     };
     let tree = s.tree;
     let was = state.scene.outputs_of(tree);
-    let scale = state.draw_scale_at(Some(&s.output)).max(1);
+    let target = state.target_at(Some(&s.output));
+    let scale = target.scale();
     let theme = state.config.theme.scaled(scale);
     let size = (s.layout.width, s.layout.height);
     let pane =
@@ -145,7 +146,7 @@ pub(crate) fn redraw(state: &mut State) {
     let canvas = interfaces::draw_projector(
         &theme,
         &s.layout.scaled(scale),
-        state.text.for_output(theme.scale),
+        state.text.for_target(target),
         &s.model,
     );
     let Some(s) = state.projector.shown.as_mut() else {

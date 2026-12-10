@@ -87,8 +87,10 @@ pub struct DialogView {
     icons: Option<(IconKey, DialogIcons)>,
     /// Jobs decoding icon files the icons wait for; they are looked up again when one lands.
     decodes: crate::fsjobs::Reads<IconFiles>,
-    /// Last full raster without its caret, and its scale: a blink repaints the field over a clone.
-    still_canvas: Option<(Canvas, i32)>,
+    /// Last full raster without its caret, and its target: a blink repaints the field over a clone.
+    still_canvas: Option<(Canvas, reprisekit::raster::Target)>,
+    /// The target the last draw was for; an output's turn or scale changing draws again.
+    drawn_for: Option<reprisekit::raster::Target>,
     /// Whether the last draw lit its field for typing ([`State::dialog_takes_typing`]).
     pub(crate) keyed: bool,
     /// Keyboard cues: a pointer-opened dialog starts without them ([`Cues::key`]), a key-opened one has them.

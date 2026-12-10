@@ -189,6 +189,7 @@ impl State {
             icons: None,
             decodes: Default::default(),
             still_canvas: None,
+            drawn_for: None,
             keyed: false,
             cues: Cues::opened(self.key_input.last_key_input),
             fade: None,
@@ -599,12 +600,16 @@ impl State {
     }
 
     /// Pull every dialog back inside its output's usable area after a layout change
-    /// (`update_layout`), laying out again the tray's Customize page and one whose scale changed.
+    /// (`update_layout`), laying out again the tray's Customize page and one whose scale changed,
+    /// and drawing again one whose output's subpixel order changed.
     pub fn keep_dialogs_inside(&mut self) {
         for i in 0..self.dialogs.views.len() {
             let v = &self.dialogs.views[i];
-            if v.dialog.tray().is_some() || v.layout.scale != self.draw_scale_at(Some(&v.output)) {
+            let target = self.target_at(Some(&v.output));
+            if v.dialog.tray().is_some() || v.layout.scale != target.scale() {
                 self.refit_dialog(i);
+                self.redraw_dialog(i);
+            } else if v.drawn_for != Some(target) {
                 self.redraw_dialog(i);
             }
             let v = &self.dialogs.views[i];
