@@ -71,11 +71,11 @@ pub struct TemplateBox {
     pub field: Option<Box<TemplateField>>,
 }
 
-/// A box's field and the completion of a path typed into it.
+/// A box's field and the completion of a path typed into it, if it takes one.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TemplateField {
     pub field: reprisekit::controls::dlgtemplate::Field,
-    pub complete: PathComplete,
+    pub complete: Option<PathComplete>,
 }
 
 /// The id of a template box's field ([`dlgtemplate::field_form`]).
@@ -119,7 +119,9 @@ impl Measured {
                             &t.buttons,
                             t.default,
                         );
-                        form.set_completion(FIELD, f.complete.clone());
+                        if let Some(pc) = &f.complete {
+                            form.set_completion(FIELD, pc.clone());
+                        }
                         // Its drop list shows on a node of its own, past the dialog's edges.
                         reprisekit::controls::hosted::Hosted::host(&mut form);
                         form
