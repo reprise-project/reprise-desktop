@@ -14,8 +14,8 @@
 //! for paths), the source hears the drop is done with the action it took and
 //! the drop runs through the desktop's put path (`State::perform_all`).
 //!
-//! Portal files are only ever copied: the portal lent them read-only. A key
-//! that brings no files is followed by a second read of the drag's URI list.
+//! Portal files, and those a sandboxed program names, are only ever copied: the portal lent them
+//! read-only. A key that brings no files is followed by a second read of the drag's URI list.
 
 use std::os::fd::OwnedFd;
 use std::time::Duration;
@@ -213,9 +213,10 @@ pub fn source_actions(actions: &[DndAction]) -> WlDndAction {
     }
 }
 
-/// Files through the portal are never moved, since the portal lent them read-only.
-pub fn read_as(actions: WlDndAction, mime: Option<&str>) -> WlDndAction {
-    if mime == Some(dropdata::FILE_TRANSFER) {
+/// Files through the portal, or named by a `sandboxed` program, are never moved, since the
+/// portal lent them read-only.
+pub fn read_as(actions: WlDndAction, mime: Option<&str>, sandboxed: bool) -> WlDndAction {
+    if sandboxed || mime == Some(dropdata::FILE_TRANSFER) {
         actions - WlDndAction::Move
     } else {
         actions
@@ -429,7 +430,7 @@ impl State {
         };
         let meta = source.metadata().unwrap_or_default();
         let mime = dropdata::pick_mime(&readable(source, meta.mime_types));
-        let allowed = read_as(source_actions(&meta.dnd_actions), mime);
+        let allowed = read_as(source_actions(&meta.dnd_actions), mime, source.sandboxed());
         let mods = self.drag_mods();
         let left = self.drag_button() == Some(BTN_LEFT);
         let answer = mime.and_then(|mime| {
@@ -1020,9 +1021,9 @@ mod tests {
 
     #[test]
     fn files_through_the_portal_are_only_copied() {
-        let portal = read_as(ALL, Some(dropdata::FILE_TRANSFER));
+        let portal = read_as(ALL, Some(dropdata::FILE_TRANSFER), false);
         assert_eq!(portal, W_COPY | W_ASK);
-        assert_eq!(read_as(ALL, Some(dropdata::URI_LIST)), ALL);
+        assert_eq!(read_as(ALL, Some(dropdata::URI_LIST), false), ALL);
         assert_eq!(
             plan(answer(false, Spot::Place, true, NO_MODS, portal)),
             Some((COPY, Plan::Put(None)))
@@ -1037,6 +1038,27 @@ mod tests {
         );
         assert_eq!(answer(false, Spot::Trash, true, NO_MODS, portal), None);
         assert!(!menu_rows(portal).moves);
+    }
+
+    #[test]
+    fn a_sandboxed_programs_uri_list_is_only_copied() {
+        let uris = Some(dropdata::URI_LIST);
+        let shift = (false, true, false);
+        let only_move = read_as(W_MOVE, uris, true);
+        assert_eq!(
+            answer(false, Spot::Place, true, NO_MODS, only_move),
+            None,
+            "a source allowing only a move"
+        );
+        let allowed = read_as(W_COPY | W_MOVE, uris, true);
+        assert_eq!(allowed, W_COPY);
+        assert_eq!(answer(false, Spot::Place, true, shift, allowed), None);
+        assert_eq!(answer(false, Spot::Trash, true, NO_MODS, allowed), None);
+        assert_eq!(
+            settle(Plan::Put(None), true, allowed),
+            Settle::Put(DropOp::Copy)
+        );
+        assert!(!menu_rows(allowed).moves);
     }
 
     #[test]
@@ -1157,6 +1179,7 @@ mod tests {
             let over = h.state.dnd.drops.over.take().expect("over the desktop");
             assert!(matches!(over.target, DropTarget::Desktop(_)), "{mimes:?}");
             let targets = c.side.source_targets.clone();
+            assert!(!over.allowed.contains(WlDndAction::Move), "{mimes:?}");
             if mimes == [dropdata::URI_LIST] {
                 let copy = Some(Answer {
                     action: DndAction::Copy,

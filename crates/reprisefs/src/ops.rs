@@ -10,7 +10,9 @@ mod parts;
 mod put;
 
 pub use copy::copy_dir_all;
-pub(crate) use copy::{Declined, build_dir, copy_dir_until, copy_new, copy_read, in_tree};
+pub(crate) use copy::{
+    Declined, build_dir, copy_dir_until, copy_new, copy_read, in_tree, open_source,
+};
 pub use erase::erase;
 pub(crate) use erase::{
     Failures, entries_at, erase_all_at, erase_at, erase_counted, erase_made, remove_built,
