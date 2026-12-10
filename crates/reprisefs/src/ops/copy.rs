@@ -1,10 +1,12 @@
 use super::MAX_DEPTH;
 use super::left::{LeftOut, Why};
+use super::parts::Dest;
 use crate::progress::Decision;
 use reprisekit::tr;
 use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
 use std::io;
+use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -158,13 +160,21 @@ impl Ident {
     }
 }
 
-/// [`copy_dir_until`] built straight at `dest`, which a failure removes whole. Returns what it
+/// [`copy_dir_until`] built straight at `to`, which a failure removes whole. Returns what it
 /// made, which is all of `src` unless the host skipped entries.
-pub(crate) fn build_dir(src: &Path, dest: &Path, stop: &AtomicBool) -> io::Result<Made> {
+pub(crate) fn build_dir(
+    src: &Path,
+    to: &(impl Dest + ?Sized),
+    stop: &AtomicBool,
+) -> io::Result<Made> {
+    let dest = to.path();
     let id = Ident::of(&std::fs::symlink_metadata(src)?);
     let entries = read_then_create(src, dest)?;
-    // `dest` is ours from here on, so a failure may remove it. Folders keep the mode they were
-    // made with until the whole tree has landed, so a read-only one never blocks the cleanup.
+    to.made();
+    let top = std::fs::symlink_metadata(dest).map(|m| (m.dev(), m.ino()))?;
+    // A failure removes `dest` only while it is still the folder made here. Folders keep the mode
+    // they were made with until the whole tree has landed, so a read-only one never blocks the
+    // cleanup.
     let mut folders = Vec::new();
     let mut made = Made::new(id);
     copy_entries(entries, dest, 0, stop, &mut folders, &mut made)
@@ -177,25 +187,8 @@ pub(crate) fn build_dir(src: &Path, dest: &Path, stop: &AtomicBool) -> io::Resul
         })
         .map(|()| made)
         .inspect_err(|_| {
-            let _ = remove_tree(dest);
+            let _ = super::erase::remove_built(dest, Some(top));
         })
-}
-
-/// `remove_dir_all`, making each folder writable before emptying it.
-pub(crate) fn remove_tree(path: &Path) -> io::Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-    let meta = std::fs::symlink_metadata(path)?;
-    if !meta.is_dir() {
-        return std::fs::remove_file(path);
-    }
-    let mode = meta.permissions().mode();
-    if mode & 0o300 != 0o300 {
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode | 0o700))?;
-    }
-    for entry in std::fs::read_dir(path)? {
-        remove_tree(&entry?.path())?;
-    }
-    std::fs::remove_dir(path)
 }
 
 /// Give the folder `to` the mode, xattrs and times of `from`, once its
@@ -403,13 +396,14 @@ fn twin_name(e: io::Error, to: &Path) -> io::Error {
 /// `from` must be a regular file (a link to one is followed): anything
 /// else is an `InvalidInput` error before `to` is made. The open is
 /// non-blocking, so a FIFO is refused instead of waiting for a writer.
-pub(crate) fn copy_new(from: &Path, to: &Path) -> io::Result<()> {
+pub(crate) fn copy_new(from: &Path, to: &(impl Dest + ?Sized)) -> io::Result<()> {
     copy_read(from, to).map(drop)
 }
 
 /// [`copy_new`], returning `from` as it was opened, sized by the bytes written.
-pub(crate) fn copy_read(from: &Path, to: &Path) -> io::Result<Ident> {
+pub(crate) fn copy_read(from: &Path, dest: &(impl Dest + ?Sized)) -> io::Result<Ident> {
     use std::os::unix::fs::OpenOptionsExt;
+    let to = dest.path();
     let mut src = std::fs::OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NONBLOCK)
@@ -425,6 +419,7 @@ pub(crate) fn copy_read(from: &Path, to: &Path) -> io::Result<Ident> {
         .write(true)
         .create_new(true)
         .open(to)?;
+    dest.made();
     // `create_new` made `to`, so it is ours to remove on failure.
     (|| {
         let size = match crate::progress::current() {
@@ -444,7 +439,12 @@ pub(crate) fn copy_read(from: &Path, to: &Path) -> io::Result<Ident> {
         // gvfs's FUSE folder of a phone sends an open file's data to the device before it
         // unlinks it; emptied first, a cancelled copy goes at once.
         let _ = dst.set_len(0);
-        let _ = std::fs::remove_file(to);
+        let ours = dst.metadata().map(|m| (m.dev(), m.ino()));
+        if ours
+            .is_ok_and(|id| std::fs::symlink_metadata(to).is_ok_and(|m| (m.dev(), m.ino()) == id))
+        {
+            let _ = std::fs::remove_file(to);
+        }
     })
 }
 

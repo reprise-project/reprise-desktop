@@ -2,6 +2,7 @@ mod beneath;
 
 use super::copy::{Declined, Ident, copy_read, in_tree};
 use super::left::{LeftOut, Stayed, Why};
+use super::parts::Part;
 use super::{
     DropOp, MAX_DEPTH, can_write, copy_dir_until, copy_new, inside, refuse_holding_mount,
     refuse_mount_point, resolved, unique_path,
@@ -535,7 +536,7 @@ fn swap_in(
 
 /// A hard link to `dest` under a part name in `dir`, keeping the file a plain rename is about to
 /// replace; None where the file system has no hard links.
-fn link_aside(dest: &Path, dir: &Path) -> Option<PathBuf> {
+fn link_aside(dest: &Path, dir: &Path) -> Option<Part> {
     #[cfg(test)]
     if NO_LINK.with(|f| f.get()) {
         return None;
@@ -962,10 +963,23 @@ fn read_only(folder: &Path) -> PutError {
 /// under a short hidden name naming this process (the file's name with more
 /// around it could run past the file system's limit), numbered past one
 /// already there, whether a file or a dangling link ([`at_free_name`]). Parts a program that is
-/// gone left in `dir` are removed first ([`super::parts::sweep`]). Returns its path.
-fn make_part(dir: &Path, make: impl Fn(&Path) -> io::Result<()>) -> io::Result<PathBuf> {
+/// gone left in `dir` are removed first ([`super::parts::sweep`]), and each name is recorded
+/// before `make` tries it. `make` calls [`super::parts::Dest::made`] once the top entry exists,
+/// before it fills it; one that makes the entry in one step need not.
+fn make_part(dir: &Path, make: impl Fn(&Part) -> io::Result<()>) -> io::Result<Part> {
     super::parts::sweep(dir);
-    Ok(dir.join(at_free_name(dir, &super::parts::own(), false, make)?))
+    let mut made = None;
+    at_free_name(dir, &super::parts::own(), false, |p| {
+        let part = Part::making(p.to_path_buf());
+        if let Err(e) = make(&part) {
+            part.give_up();
+            return Err(e);
+        }
+        part.made();
+        made = Some(part);
+        Ok(())
+    })?;
+    Ok(made.expect("the name taken was made"))
 }
 
 /// Make `to` under a hidden part name beside it ([`make_part`] with `make`), run `ready` on the
@@ -978,7 +992,7 @@ fn make_part(dir: &Path, make: impl Fn(&Path) -> io::Result<()>) -> io::Result<P
 /// the job reports it landed after all.
 pub(crate) fn land_part(
     to: &Path,
-    make: impl Fn(&Path) -> io::Result<()>,
+    make: impl Fn(&Part) -> io::Result<()>,
     ready: impl FnOnce(&Path) -> io::Result<()>,
     stop: &AtomicBool,
 ) -> io::Result<()> {
@@ -991,18 +1005,18 @@ pub(crate) fn land_part(
     let part = make_part(to.parent().unwrap_or(Path::new(".")), make)?;
     let gadget = Placed::gadget_at(&part);
     let mut placed = None;
-    ready(&part)
-        .and_then(|()| go_on(stop))
-        .and_then(|()| {
-            placed = landed_print(&part, gadget);
-            go_on(stop)?;
-            #[cfg(test)]
-            crate::testfs::dead::stall(to);
-            crate::trash::rename_free(&part, to)
-        })
-        .inspect_err(|_| {
-            let _ = super::remove_tree(&part);
-        })?;
+    let landed = ready(&part).and_then(|()| go_on(stop)).and_then(|()| {
+        placed = landed_print(&part, gadget);
+        go_on(stop)?;
+        #[cfg(test)]
+        crate::testfs::dead::stall(to);
+        crate::trash::rename_free(&part, to)
+    });
+    if let Err(e) = landed {
+        let _ = super::remove_built(&part, part.id());
+        part.give_up();
+        return Err(e);
+    }
     let Err(stopped) = go_on(stop) else {
         return Ok(());
     };

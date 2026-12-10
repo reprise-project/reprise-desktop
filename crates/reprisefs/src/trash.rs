@@ -1384,7 +1384,7 @@ fn copy_then_remove(
         .transpose()?;
     let made = std::cell::RefCell::new(None);
     let read = std::cell::Cell::new(None);
-    let make = |part: &Path| match &link {
+    let make = |part: &crate::ops::Part| match &link {
         Some(target) => std::os::unix::fs::symlink(target, part),
         None if kind.is_dir() => {
             *made.borrow_mut() = Some(build_dir(from, part, stop)?);

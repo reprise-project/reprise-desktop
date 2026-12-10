@@ -1,8 +1,9 @@
-use super::at::{open_dir, stat_at, stat_fd};
+use super::at::{open_at, open_dir, stat_at, stat_fd};
 use super::copy::{Ident, Made, in_tree};
 use super::left::{LeftOut, Stayed, Why};
 use super::{refuse_holding_mount, refuse_mount_point};
 use crate::progress::Meter;
+use crate::undo::FileId;
 use std::ffi::{CStr, CString};
 use std::io;
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd};
@@ -51,7 +52,14 @@ pub(crate) fn erase_made(path: &Path, made: &Made) -> io::Result<LeftOut> {
     let (parent, name) = parent_and_name(path)?;
     let mut failed = Failures::default();
     let id = made.id().file_id();
-    match remove_tree_at(parent.as_fd(), &name, None, Some(&mut failed), Some(made)) {
+    match remove_tree_at(
+        parent.as_fd(),
+        &name,
+        None,
+        Some(&mut failed),
+        Some(made),
+        Tree::Theirs,
+    ) {
         Ok(false) => Ok(failed.left),
         Ok(true) => Ok(LeftOut {
             stayed: Stayed::Part(id),
@@ -135,7 +143,7 @@ fn erase_entry_at(
         return Ok(());
     }
     refuse_holding_mount(path)?;
-    remove_tree_at(dir, name, meter, failed, None).map(drop)
+    remove_tree_at(dir, name, meter, failed, None, Tree::Theirs).map(drop)
 }
 
 /// Whether `name` in the folder open as `dir` is a folder, not a link to one.
@@ -180,7 +188,31 @@ pub(super) fn erase_tree(path: &Path, meter: Option<&Meter>) -> io::Result<()> {
     }
     refuse_holding_mount(path)?;
     let (parent, name) = parent_and_name(path)?;
-    remove_tree_at(parent.as_fd(), &name, meter, None, None).map(drop)
+    remove_tree_at(parent.as_fd(), &name, meter, None, None, Tree::Theirs).map(drop)
+}
+
+/// Remove `path`, a tree a copy built ([`Tree::Built`] with `id`): a file or link on its own, or a
+/// folder with everything under it.
+pub(crate) fn remove_built(path: &Path, id: Option<FileId>) -> io::Result<()> {
+    let (parent, name) = parent_and_name(path)?;
+    let st = stat_at(parent.as_fd(), &name)?;
+    if st.st_mode & libc::S_IFMT == libc::S_IFDIR {
+        return remove_tree_at(parent.as_fd(), &name, None, None, None, Tree::Built(id)).map(drop);
+    }
+    if id.is_some_and(|id| id != (st.st_dev, st.st_ino)) {
+        return Err(io::Error::other(reprisekit::tr!("erase-folder-replaced")));
+    }
+    unlink_at(parent.as_fd(), &name, 0)
+}
+
+/// Whose tree [`remove_tree_at`] removes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Tree {
+    /// The user's: a folder its owner cannot write stops the walk, or with `failed` stays.
+    Theirs,
+    /// One a copy built: each folder its owner cannot list, enter or write is opened up first,
+    /// and with an id the top goes only while it is still that folder.
+    Built(Option<FileId>),
 }
 
 /// The folder holding `path`, open, and `path`'s name in it.
@@ -230,10 +262,16 @@ pub(super) fn remove_tree_at(
     meter: Option<&Meter>,
     mut failed: Option<&mut Failures>,
     made: Option<&Made>,
+    tree: Tree,
 ) -> io::Result<bool> {
     let keep_going = failed.is_some();
     let dev = Mount::of(parent)?;
-    let mut stack = vec![level(parent, name, dev, made)?];
+    let mut stack = vec![level(parent, name, dev, made, tree)?];
+    // The id names the top only.
+    let tree = match tree {
+        Tree::Built(_) => Tree::Built(None),
+        Tree::Theirs => Tree::Theirs,
+    };
     note_changed(&mut stack, &mut failed);
     loop {
         let top = stack.len() - 1;
@@ -247,7 +285,7 @@ pub(super) fn remove_tree_at(
                 let made = entry.and_then(|e| e.folder());
                 let at = reopen(parent, &mut stack, dev).map_err(|e| stopped(e, keep_going))?;
                 let stays = if is_dir {
-                    match level(at, &child, dev, made) {
+                    match level(at, &child, dev, made, tree) {
                         Ok(next) => {
                             stack.push(next);
                             if let Some(far) = stack.len().checked_sub(OPEN_LEVELS + 1) {
@@ -393,16 +431,19 @@ fn level<'m>(
     name: &CStr,
     dev: Mount,
     made: Option<&'m Made>,
+    tree: Tree,
 ) -> io::Result<Level<'m>> {
-    let fd = open_dir(at, name, false)?;
+    let fd = match tree {
+        Tree::Theirs => open_dir(at, name, false)?,
+        Tree::Built(id) => open_built(at, name, dev, id)?,
+    };
     let st = stat_fd(fd.as_fd())?;
     if Mount::with(fd.as_fd(), &st) != dev {
-        return Err(io::Error::new(
-            io::ErrorKind::ResourceBusy,
-            reprisekit::tr!("erase-holds-mount"),
-        ));
+        return Err(other_mount());
     }
     let mut left = entries_at(fd.as_fd())?;
+    #[cfg(test)]
+    LISTED.with_borrow(|f| f.as_ref().map(|f| f(os(name))));
     let listed = left.len();
     let mut kept = false;
     let mut changed = Some(Vec::new());
@@ -432,6 +473,38 @@ fn level<'m>(
     })
 }
 
+fn other_mount() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::ResourceBusy,
+        reprisekit::tr!("erase-holds-mount"),
+    )
+}
+
+/// [`open_dir`] of folder `name` in `at` for [`Tree::Built`], first giving its owner read, write
+/// and search on it where it lacks one, through a descriptor held on the folder, never by name.
+/// One on another mount than `dev`, or not `id`, is refused untouched.
+fn open_built(at: BorrowedFd, name: &CStr, dev: Mount, id: Option<FileId>) -> io::Result<OwnedFd> {
+    use std::os::unix::fs::PermissionsExt;
+    let held = open_at(
+        at,
+        name,
+        libc::O_PATH | libc::O_DIRECTORY | libc::O_NOFOLLOW,
+    )?;
+    let st = stat_fd(held.as_fd())?;
+    if Mount::with(held.as_fd(), &st) != dev {
+        return Err(other_mount());
+    }
+    if id.is_some_and(|id| id != (st.st_dev, st.st_ino)) {
+        return Err(io::Error::other(reprisekit::tr!("erase-folder-replaced")));
+    }
+    if st.st_mode & 0o700 != 0o700 {
+        // fchmod refuses an O_PATH descriptor; its /proc link resolves to the folder it holds.
+        let mode = std::fs::Permissions::from_mode((st.st_mode & 0o7777) | 0o700);
+        std::fs::set_permissions(format!("/proc/self/fd/{}", held.as_raw_fd()), mode)?;
+    }
+    open_at(held.as_fd(), c".", libc::O_RDONLY | libc::O_DIRECTORY)
+}
+
 /// Whether entry `name` in `dir` is no longer `id`, as the copy read it.
 fn changed(dir: BorrowedFd, name: &CStr, id: &Ident) -> bool {
     differs(stat_at(dir, name), id)
@@ -452,10 +525,16 @@ fn os(name: &CStr) -> &std::ffi::OsStr {
 }
 
 #[cfg(test)]
+type Listed = Option<Box<dyn Fn(&std::ffi::OsStr)>>;
+
+#[cfg(test)]
 thread_local! {
     /// Tests: how many [`reopen`] calls on this thread pass before one fails, stopping the walk.
     pub(super) static REOPENS_BEFORE_FAIL: std::cell::Cell<Option<usize>> =
         const { std::cell::Cell::new(None) };
+    /// Tests: run with each folder's name once a removal on this thread has listed it.
+    pub(super) static LISTED: std::cell::RefCell<Listed> =
+        const { std::cell::RefCell::new(None) };
 }
 
 /// The open folder of `stack`'s last level, opening again by name the levels [`remove_tree_at`]

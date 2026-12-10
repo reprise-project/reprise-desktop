@@ -2959,6 +2959,33 @@ fn a_folder_copy_onto_a_drive_that_reads_two_names_as_one_fails_after_one_build(
 }
 
 #[test]
+fn a_failed_folder_copy_keeps_a_folder_put_at_its_name_while_it_ran() {
+    let t = tempfile::tempdir().unwrap();
+    let src = t.path().join("src");
+    fs::create_dir(&src).unwrap();
+    fs::write(src.join("a.txt"), "1").unwrap();
+    fs::write(src.join("b.txt"), "2").unwrap();
+    let dest = t.path().join("copy");
+    let (at, away) = (dest.clone(), t.path().join("away"));
+    super::copy::BEFORE_ENTRY.set(Some(Box::new(move |to: &Path| {
+        if to.file_name() == Some("a.txt".as_ref()) {
+            fs::rename(&at, &away).unwrap();
+            fs::create_dir_all(at.join("sub")).unwrap();
+            fs::write(at.join("sub/keep.txt"), "kept").unwrap();
+            fs::write(at.join("b.txt"), "kept").unwrap();
+        }
+    })));
+    let made = super::copy::build_dir(&src, &dest, &AtomicBool::new(false));
+    super::copy::BEFORE_ENTRY.take();
+    assert!(made.is_err(), "b.txt is taken, so the copy fails");
+    assert_eq!(
+        fs::read_to_string(dest.join("sub/keep.txt")).unwrap(),
+        "kept"
+    );
+    assert_eq!(fs::read_to_string(dest.join("b.txt")).unwrap(), "kept");
+}
+
+#[test]
 fn a_folder_copy_is_not_at_its_name_until_it_is_whole() {
     let t = tempfile::tempdir().unwrap();
     let src = t.path().join("Reports");
@@ -4499,8 +4526,14 @@ fn removing_a_tree_refuses_a_bind_mount_of_its_own_file_system_made_after_the_mo
     };
     assert_eq!(mounted, 0, "{}", io::Error::last_os_error());
     let parent = fs::File::open(t.path()).unwrap();
-    let removed =
-        super::erase::remove_tree_at(std::os::fd::AsFd::as_fd(&parent), c"tree", None, None, None);
+    let removed = super::erase::remove_tree_at(
+        std::os::fd::AsFd::as_fd(&parent),
+        c"tree",
+        None,
+        None,
+        None,
+        super::erase::Tree::Theirs,
+    );
     assert_eq!(
         removed.unwrap_err().kind(),
         io::ErrorKind::ResourceBusy,
@@ -4598,7 +4631,7 @@ fn erasing_what_was_made_takes_an_entry_deleted_since_the_copy_as_removed() {
 fn erasing_what_was_made_of_a_folder_gone_since_leaves_nothing() {
     let t = tempfile::tempdir().unwrap();
     let (src, made) = copied_tree(t.path());
-    remove_tree(&src).unwrap();
+    remove_built(&src, None).unwrap();
     assert_eq!(erase_made(&src, &made).unwrap(), LeftOut::default());
 }
 
