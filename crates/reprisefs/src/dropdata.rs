@@ -107,6 +107,10 @@ pub fn mark_sandboxed(offered: &mut Vec<String>, sandboxed: bool) {
 
 /// Where the document portal exports the files it grants sandboxed programs.
 pub fn document_root() -> PathBuf {
+    #[cfg(test)]
+    if let Some(root) = DOCUMENT_ROOT.with_borrow(Clone::clone) {
+        return root;
+    }
     let runtime = std::env::var_os("XDG_RUNTIME_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| {
@@ -116,13 +120,24 @@ pub fn document_root() -> PathBuf {
     runtime.join("doc")
 }
 
-/// Whether `path` lies under [`document_root`]: a sandboxed program can name a host file only
-/// there.
+#[cfg(test)]
+thread_local! {
+    /// Tests: the [`document_root`] on this thread.
+    pub(crate) static DOCUMENT_ROOT: std::cell::RefCell<Option<PathBuf>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Whether `path` names a file or folder inside one document under [`document_root`]
+/// (`<id>/<name>` or below), outside the per-program `by-app` views: a sandboxed program can
+/// name a host file only there. A copy reads it beneath the root, following no link.
 pub fn portal_exported(path: &Path) -> bool {
-    path.starts_with(document_root())
-        && path
-            .components()
-            .all(|c| c != std::path::Component::ParentDir)
+    use std::path::Component;
+    let Ok(rel) = path.strip_prefix(document_root()) else {
+        return false;
+    };
+    rel.components().count() >= 2
+        && rel.components().all(|c| matches!(c, Component::Normal(_)))
+        && rel.components().next() != Some(Component::Normal(OsStr::new("by-app")))
 }
 
 /// Whether a sandboxed program's `items` are taken: files only, each [`portal_exported`].
@@ -295,6 +310,21 @@ mod tests {
         assert!(portal_exported(&root.join("abc/x.png")));
         assert!(!portal_exported(&root.join("abc/../../../etc/passwd")));
         assert!(!portal_exported(Path::new("/home/u/x.png")));
+    }
+
+    #[test]
+    fn a_document_portal_path_names_a_file_in_one_document() {
+        let root = document_root();
+        assert!(
+            portal_exported(&root.join("abc/dir/x.png")),
+            "a file in a folder"
+        );
+        assert!(!portal_exported(&root), "the root");
+        assert!(!portal_exported(&root.join("abc")), "a document itself");
+        assert!(!portal_exported(
+            &root.join("by-app/org.example.App/abc/x.png")
+        ));
+        assert!(!portal_exported(&root.join("by-app")));
     }
 
     #[test]

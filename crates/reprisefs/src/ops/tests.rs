@@ -4874,3 +4874,50 @@ fn a_copy_onto_a_file_system_without_modes_lands_whole_and_other_mode_failures_f
         "the failed copy leaves no part"
     );
 }
+
+#[test]
+fn a_copy_out_of_the_document_portal_follows_no_link() {
+    use std::os::unix::fs::symlink;
+    let t = tempfile::tempdir().unwrap();
+    let outside = t.path().join("outside");
+    fs::create_dir_all(outside.join("sub")).unwrap();
+    fs::write(outside.join("key"), "secret").unwrap();
+    fs::write(outside.join("sub/k"), "secret").unwrap();
+    let root = t.path().join("doc");
+    let dir = root.join("abc/dir");
+    fs::create_dir_all(dir.join("tree")).unwrap();
+    symlink(&outside, dir.join("link")).unwrap();
+    symlink(&outside, dir.join("tree/out")).unwrap();
+    fs::write(dir.join("mine.txt"), "mine").unwrap();
+    fs::write(dir.join("tree/f"), "f").unwrap();
+    symlink(&outside, t.path().join("via")).unwrap();
+    let dest = t.path().join("dest");
+    fs::create_dir(&dest).unwrap();
+    crate::dropdata::DOCUMENT_ROOT.set(Some(root));
+    let sc = |_: &str| None;
+    let copy = |src: PathBuf| {
+        let name = src.file_name().unwrap().to_string_lossy().into_owned();
+        put_in(&src, &name, false, &dest, DropOp::Copy, &[], &sc)
+    };
+    assert!(copy(dir.join("link/key")).is_err(), "a file through a link");
+    assert!(
+        copy(dir.join("link/sub")).is_err(),
+        "a folder through a link"
+    );
+    assert!(!dest.join("key").exists() && !dest.join("sub").exists());
+    copy(dir.join("mine.txt")).unwrap();
+    assert_eq!(fs::read_to_string(dest.join("mine.txt")).unwrap(), "mine");
+    copy(dir.join("tree")).unwrap();
+    assert_eq!(fs::read_to_string(dest.join("tree/f")).unwrap(), "f");
+    let out = fs::symlink_metadata(dest.join("tree/out")).unwrap();
+    assert!(
+        out.is_symlink(),
+        "a link inside a folder is copied as a link"
+    );
+    copy(t.path().join("via/key")).unwrap();
+    assert_eq!(
+        fs::read_to_string(dest.join("key")).unwrap(),
+        "secret",
+        "outside the document portal a link on the way is followed"
+    );
+}

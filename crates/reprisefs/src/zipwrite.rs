@@ -1064,7 +1064,7 @@ fn rewrite_watched(
         Some(p) => _ = left_out.insert(p.to_path_buf()),
         None => outside = true,
     })?;
-    let adds = pick(&old, &left_out)?;
+    let (adds, portal) = beneath_portal(pick(&old, &left_out)?)?;
     let adds = adds.as_slice();
     let held = held_kinds(&old, &left_out);
     let edit = match writes {
@@ -1278,7 +1278,7 @@ fn rewrite_watched(
         run(
             &argvs,
             (input, sink),
-            &keys,
+            (&keys, &portal),
             (budget, out_most),
             (checked, total),
             m,
@@ -1420,7 +1420,14 @@ fn keep_copy(
         ));
     }
     let input = file.try_clone().map_err(io)?;
-    run(&[argv], (input, out), &[], (cpu, most), (0, total), m)?;
+    run(
+        &[argv],
+        (input, out),
+        (&[], &[]),
+        (cpu, most),
+        (0, total),
+        m,
+    )?;
     match edits::kept_whole(&kept.path, taken, listing, m) {
         true => Ok(kept),
         false => Err(tr!("archive-copy-mismatch")),
@@ -1755,6 +1762,23 @@ impl Drop for Temp {
     }
 }
 
+/// `adds` with each folder under the document portal's root opened as [`crate::ops::open_source`]
+/// opens it and named by its descriptor (`/proc/self/fd/N`), which the chain keeps open.
+fn beneath_portal(
+    mut adds: Vec<Adding>,
+) -> Result<(Vec<Adding>, Vec<std::os::fd::OwnedFd>), String> {
+    use std::os::fd::AsRawFd;
+    let root = crate::dropdata::document_root();
+    let mut held = Vec::new();
+    for a in adds.iter_mut().filter(|a| a.dir.starts_with(&root)) {
+        let dir = crate::ops::open_source(&a.dir, libc::O_PATH | libc::O_DIRECTORY)
+            .map_err(|e| e.to_string())?;
+        a.dir = format!("/proc/self/fd/{}", dir.as_raw_fd()).into();
+        held.push(dir);
+    }
+    Ok((adds, held))
+}
+
 /// The files and folders under `adds` as the rewritten zip lists them: regular files with their
 /// sizes and folders, by their paths in the zip. Links are not followed, and links and other
 /// kinds, which the zip keeps but its listing leaves out, are not counted. Refused past `most`
@@ -1942,13 +1966,14 @@ fn keyed_stage(zip: std::os::fd::RawFd, encrypt: bool) -> Vec<OsString> {
 
 /// Runs the chain `argvs`, the first reading `zip`, the last writing `out` and stopped past
 /// `out_most` bytes, each under `cpu` seconds, counting the entries the last writes against
-/// `total`, its bytes after the `from` counted before. Cancelling `m` kills them all; pausing it stops the last, and the rest wait on their
-/// pipes. With `keys` the chain is [`keyed_stage`], reading the keys on its stdin and the zip
-/// from the descriptor it names.
+/// `total`, its bytes after the `from` counted before. Cancelling `m` kills them all; pausing it
+/// stops the last, and the rest wait on their pipes. With `keys` the chain is [`keyed_stage`],
+/// reading the keys on its stdin and the zip from the descriptor it names. Every child keeps
+/// `keep` open ([`beneath_portal`]).
 fn run(
     argvs: &[Vec<OsString>],
     (zip, out): (std::fs::File, std::fs::File),
-    keys: &[Key],
+    (keys, keep): (&[Key], &[std::os::fd::OwnedFd]),
     (cpu, out_most): (u64, u64),
     (from, total): (u64, Totals),
     m: &Meter,
@@ -1975,6 +2000,9 @@ fn run(
         let env = |cmd: &mut std::process::Command| {
             cmd.env_remove("LANGUAGE").env("LC_ALL", "C.UTF-8");
             archive::limit(cmd, cpu, fsize);
+            for fd in keep {
+                archive::keep_open(cmd, std::os::fd::AsRawFd::as_raw_fd(fd));
+            }
         };
         let spawned = match keys {
             [] => extract::spawn_io(argv, (input, output), env),
@@ -2319,6 +2347,39 @@ mod tests {
         let wrote = pasting(&zip, &["a.txt"]).expect("written");
         assert!(matches!(wrote.0, Wrote::Unrecorded), "{wrote:?}");
         assert!(matches!(for_undo(&zip, wrote, false), ForUndo::Barrier));
+    }
+
+    #[test]
+    fn an_add_from_the_document_portal_follows_no_link_to_its_folder() {
+        let (_t, zip) = zip_of(
+            &[("d/x.txt", "x")],
+            &[
+                ("outside/key", "secret"),
+                ("doc/abc/dir/mine.txt", "mine"),
+                ("doc/abc/dir/link", "-> ../../../outside"),
+            ],
+        );
+        let src = zip.with_file_name("src");
+        crate::dropdata::DOCUMENT_ROOT.set(Some(src.join("doc")));
+        let add = |dir: &str, name: &str, under: &str| {
+            let adds = [Adding {
+                dir: src.join(dir),
+                names: vec![name.into()],
+                under: under.into(),
+                fresh: false,
+            }];
+            rewrite_wrote(&zip, &adds, &meter(), Bound::default()).map_err(|e| e.why())
+        };
+        let before = held(&zip);
+        assert!(add("doc/abc/dir/link", "key", "").is_err());
+        assert!(add("doc/abc/dir/link", "key", "d").is_err());
+        assert_eq!(held(&zip), before, "nothing through the link went in");
+        add("doc/abc/dir", "mine.txt", "").expect("a file in a document");
+        add("doc/abc/dir", "mine.txt", "d").expect("into a folder of the zip");
+        let now = held(&zip);
+        assert!(now.contains(&"mine.txt".into()), "{now:?}");
+        assert!(now.contains(&"d/mine.txt".into()), "{now:?}");
+        add("outside", "key", "").expect("a folder outside the document portal");
     }
 
     #[test]
