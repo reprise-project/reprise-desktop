@@ -224,7 +224,7 @@ struct Surface {
     /// A mode `set_mode` refused while the display was busy, tried again by `Step::Mode`
     /// (`retry_mode`).
     pending_mode: Option<steps::PendingMode<smithay::reexports::drm::control::Mode>>,
-    /// The feedback sent to a surface on one of its planes (`feedback::current`).
+    /// The feedbacks sent to a surface on one of its planes (`feedback::current`).
     plane_feedback: Option<feedback::PlaneFeedback>,
     /// The swapchain runs on implicit modifiers (`new_compositor`'s fallback).
     implicit_modifiers: bool,

@@ -245,21 +245,22 @@ impl<R: Renderer, D> Scene<R, D> {
         }
     }
 
-    /// Sends each surface whose primary output this is `scanout` when the frame put it on a
-    /// plane or could not for its buffer, else `default`. A surface already told it hears nothing.
-    pub fn send_dmabuf_feedback(
+    /// Sends each surface whose primary output this is its `scanout` feedback when the frame put
+    /// it on a plane or could not for its buffer, else `default`. A surface already told it
+    /// hears nothing.
+    pub fn send_dmabuf_feedback<'a>(
         &self,
         pass: &SurfacePass,
         states: &RenderElementStates,
-        default: &DmabufFeedback,
-        scanout: &DmabufFeedback,
+        default: &'a DmabufFeedback,
+        scanout: impl Fn(&WlSurface) -> &'a DmabufFeedback,
     ) {
         for p in &pass.surfaces {
             send_dmabuf_feedback_surface_tree(
                 &p.surface,
                 &pass.output,
                 |_, _| p.primary.clone(),
-                |s, _| select_dmabuf_feedback(s, states, default, scanout),
+                |s, _| select_dmabuf_feedback(s, states, default, scanout(s)),
             );
         }
     }
