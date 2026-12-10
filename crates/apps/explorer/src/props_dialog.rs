@@ -260,7 +260,7 @@ impl Props {
         if self.set.is_some() {
             return None;
         }
-        let now = filesheet::executable(self.general());
+        let now = filesheet::executable(self.general())?;
         (now != self.info.executable).then_some(now)
     }
 

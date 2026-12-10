@@ -1189,20 +1189,20 @@ fn exec_enabled(page: &Form) -> bool {
 #[test]
 fn the_executable_box_shows_the_bit_and_greys_where_it_cannot_change() {
     let mut file = exec_page(false, false, true);
-    assert!(!executable(&file) && exec_enabled(&file));
+    assert!(executable(&file) == Some(false) && exec_enabled(&file));
     file.focus_id(EXECUTABLE);
     file.key(Key::Space);
-    assert!(executable(&file), "a click ticks it");
+    assert_eq!(executable(&file), Some(true), "a click ticks it");
     file.key(Key::Space);
-    assert!(!executable(&file), "two states only");
+    assert_eq!(executable(&file), Some(false), "two states only");
     let theirs = exec_page(false, true, false);
     assert!(
-        executable(&theirs) && !exec_enabled(&theirs),
+        executable(&theirs) == Some(true) && !exec_enabled(&theirs),
         "greyed, ticked"
     );
     let folder = exec_page(true, true, true);
     assert!(
-        !executable(&folder) && !exec_enabled(&folder),
+        executable(&folder) == Some(false) && !exec_enabled(&folder),
         "a folder's is greyed"
     );
     assert!(

@@ -995,3 +995,58 @@ fn undoing_a_restore_of_two_same_named_items_brings_back_both_replaced_files() {
     }
     assert_eq!(bin_bodies(home.path()), ["old", "old"]);
 }
+
+#[test]
+fn ok_on_a_trashed_items_sheet_keeps_its_mode() {
+    use reprisekit::controls::propsheet;
+    use std::os::unix::fs::PermissionsExt;
+    let _guard = lock(&TRASH_ENV);
+    let home = tempfile::tempdir().expect("a temp dir");
+    let _data_home = DataHome::set(home.path());
+    let dir = home.path().join("folder");
+    let live = home.path().join("live");
+    std::fs::create_dir(&dir).expect("mkdir");
+    std::fs::create_dir(&live).expect("mkdir");
+    let mode = |p: &Path| std::fs::metadata(p).expect("stat").permissions().mode() & 0o777;
+    let chmod = |p: &Path, m| std::fs::set_permissions(p, std::fs::Permissions::from_mode(m));
+    chmod(&live, 0o755).expect("chmod");
+    let script = dir.join("run.sh");
+    std::fs::write(&script, "#!/bin/sh\n").expect("write");
+    chmod(&script, 0o755).expect("chmod");
+    let link = dir.join("to-live");
+    std::os::unix::fs::symlink(&live, &link).expect("symlink");
+    let mut ctx = test_ctx();
+    let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
+    ex.delete_now(&[script, link], &[], &mut ctx);
+    ex.finish_puts(&mut ctx);
+    ex.run(Command::GoTo(Place::RecycleBin), &mut ctx);
+    assert_eq!(ex.items.len(), 2);
+    for name in ["run.sh", "to-live"] {
+        let i = ex.items.iter().position(|it| it.name == name).expect(name);
+        ex.sv.selection.set_only(Some(i));
+        ex.run(Command::Properties, &mut ctx);
+        ex.finish_puts(&mut ctx);
+        let p = ex.props.as_ref().expect("the item's sheet");
+        assert!(p.restore.is_some(), "{name}: the bin's sheet");
+        assert_eq!(
+            p.executable(),
+            None,
+            "{name}: the sheet has no Executable box"
+        );
+        assert!(
+            !p.dirty(),
+            "{name}: a sheet just opened has nothing to apply"
+        );
+        ex.props_outcome(propsheet::Event::Ok, &mut ctx);
+        ex.finish_puts(&mut ctx);
+        assert!(ex.props.is_none(), "{name}: OK closed the sheet");
+        assert!(ex.dialog().is_none(), "{name}: OK raised no box");
+    }
+    let trashed = ex
+        .items
+        .iter()
+        .find(|it| it.name == "run.sh")
+        .expect("run.sh");
+    assert_eq!(mode(&trashed.path), 0o755, "the trashed program's mode");
+    assert_eq!(mode(&live), 0o755, "the linked folder's mode");
+}
