@@ -472,7 +472,7 @@ impl Notepad {
         match kept {
             Some(Ok(kept)) => {
                 log::error!("unsaved text kept in {}", kept.display());
-                if self.rescued.as_ref().is_some_and(|old| *old != kept) {
+                if self.rescued.as_ref().is_some_and(|old| old.path() != kept) {
                     self.forget_rescued();
                 }
             }
@@ -512,24 +512,27 @@ impl Notepad {
         !self.recycling.is_empty() || (self.writes.as_ref()).is_some_and(|w| !w.finished())
     }
 
-    /// Offers the recovery files, one prompt at a time; the dir is listed on [`Notepad::home`]
-    /// for [`START_WAIT`], and past it they are offered at the next start.
+    /// Offers the recovery files no other Notepad holds, one prompt at a time, each claimed while
+    /// its prompt waits; the dir is listed on [`Notepad::home`] for [`START_WAIT`], and past it
+    /// they are offered at the next start.
     pub(crate) fn offer_recovered(&mut self) {
         let Some(dir) = self.rescue_dir.clone() else {
             return;
         };
         let files = self.home().ask(START_WAIT, move || {
-            let files = recovered_in(&dir).into_iter();
-            files.map(|f| (recovered_name(&f), f)).collect::<Vec<_>>()
+            let claims = reprisefs::recovery::claim_found(&dir, "txt").into_iter();
+            claims
+                .map(|c| (recovered_name(c.path()), c))
+                .collect::<Vec<_>>()
         });
         let files = files.unwrap_or_else(|| {
             log::warn!("the recovery dir does not answer; its files are offered at the next start");
             Vec::new()
         });
         let count = files.len();
-        for (i, (name, file)) in files.into_iter().enumerate() {
+        for (i, (name, claim)) in files.into_iter().enumerate() {
             let prompt = self.recovered_box(&name, i + 1, count);
-            self.ask(prompt, Ask::Recovered(file, name));
+            self.ask(prompt, Ask::Recovered(claim, name));
         }
     }
 
@@ -549,29 +552,30 @@ impl Notepad {
         .sounding(repriseapp::sound::Event::Warning)
     }
 
-    /// Yes opens the text of `file` as an unsaved Untitled document and offers no more files: here
-    /// over an untouched Untitled, else in a Notepad of its own, so the document open stays. No
-    /// sends the file to the Recycle Bin, or says it stays when the bin refuses it, and the next
-    /// is offered. Closing the prompt keeps the
-    /// files for the next start.
+    /// Yes opens the text of the file `claim` holds as an unsaved Untitled document and offers no
+    /// more files: here over an untouched Untitled, else in a Notepad of its own, which claims it
+    /// in turn, so the document open stays. No sends the file to the Recycle Bin, or says it
+    /// stays when the bin refuses it, and the next is offered. Closing the prompt keeps the files
+    /// for the next start.
     pub(crate) fn recovered_answered(
         &mut self,
-        file: PathBuf,
+        claim: Claim,
         name: String,
         answer: Option<usize>,
     ) -> Reply {
         match answer {
             Some(0) => {
                 self.asks.withdraw(|ask| matches!(ask, Ask::Recovered(..)));
+                let file = claim.path().to_path_buf();
                 if self.path.is_some() || self.dirty() || self.opening() {
                     return Reply {
                         spawn: vec![recovered_argv(&file)],
                         ..Reply::redraw_all()
                     };
                 }
-                self.open_recovered(file);
+                self.open_recovered(file, Some(claim));
             }
-            Some(_) => self.recycle(file, name),
+            Some(_) => self.recycle(claim, name),
             None => {
                 self.asks.withdraw(|ask| matches!(ask, Ask::Recovered(..)));
             }
@@ -592,12 +596,16 @@ impl Notepad {
         })
     }
 
-    /// Sends `file`, offered as `name`, to the Recycle Bin, waiting [`RECOVERY_WAIT`] for it; a
-    /// refusal that comes later is told on a wake ([`Notepad::take_recycled`]).
-    fn recycle(&mut self, file: PathBuf, name: String) {
+    /// Sends the file `claim` holds, offered as `name`, to the Recycle Bin, waiting
+    /// [`RECOVERY_WAIT`] for it; a refusal that comes later is told on a wake
+    /// ([`Notepad::take_recycled`]).
+    fn recycle(&mut self, claim: Claim, name: String) {
         let home = self.home();
         let stuck = home.stuck();
-        let answer = home.send(move || reprisefs::recovery::recycle(&file, &recycled_name(&file)));
+        let answer = home.send(move || {
+            let file = claim.path();
+            reprisefs::recovery::recycle(file, &recycled_name(file))
+        });
         match (!stuck).then(|| answer.wait(RECOVERY_WAIT)).flatten() {
             Some(Err(e)) => self.fail(&recycle_failed(&name, &e)),
             Some(Ok(())) => {}
@@ -627,17 +635,22 @@ impl Notepad {
     }
 
     /// Opens recovery file `file`, directly in the recovery dir and not a link, as Untitled text,
-    /// read on [`Notepad::home`]; past [`RECOVERY_WAIT`], [`Notepad::take_recovering`] opens it.
-    pub(crate) fn open_recovered(&mut self, file: PathBuf) {
+    /// read on [`Notepad::home`] and claimed there unless `claim` holds it already; past
+    /// [`RECOVERY_WAIT`], [`Notepad::take_recovering`] opens it.
+    pub(crate) fn open_recovered(&mut self, file: PathBuf, claim: Option<Claim>) {
         let (dir, at) = (self.rescue_dir.clone(), file.clone());
         let home = self.home();
         let stuck = home.stuck();
         let answer = home.send(move || {
-            let ours = dir.as_deref().is_some_and(|dir| is_recovery_file(dir, &at));
-            ours.then(|| read_or_page_recovered(&at))
+            if !dir.as_deref().is_some_and(|dir| is_recovery_file(dir, &at)) {
+                return (Claim::unlocked(&at), None);
+            }
+            let claim = claim.or_else(|| reprisefs::recovery::claim(&at));
+            let claim = claim.unwrap_or_else(|| Claim::unlocked(&at));
+            (claim, Some(read_or_page_recovered(&at)))
         });
         match (!stuck).then(|| answer.wait(RECOVERY_WAIT)).flatten() {
-            Some(read) => self.recovered_read(file, read),
+            Some((claim, read)) => self.recovered_read(claim, read),
             None => self.recovering = Some((file, answer)),
         }
     }
@@ -646,10 +659,14 @@ impl Notepad {
     /// Untitled with no open out, else in a Notepad of its own, so the document open stays.
     pub(crate) fn take_recovering(&mut self) -> Option<Reply> {
         use std::sync::mpsc::TryRecvError;
-        let read = match self.recovering.as_ref()?.1.try_take() {
+        let (claim, read) = match self.recovering.as_ref()?.1.try_take() {
             Ok(read) => read,
             Err(TryRecvError::Empty) => return None,
-            Err(TryRecvError::Disconnected) => Some(Err(std::io::ErrorKind::Interrupted.into())),
+            Err(TryRecvError::Disconnected) => {
+                let file = &self.recovering.as_ref()?.0;
+                let interrupted = std::io::ErrorKind::Interrupted.into();
+                (Claim::unlocked(file), Some(Err(interrupted)))
+            }
         };
         let (file, _) = self.recovering.take()?;
         if self.path.is_some() || self.dirty() || self.opening() {
@@ -658,12 +675,14 @@ impl Notepad {
                 ..Reply::redraw_all()
             });
         }
-        self.recovered_read(file, read);
+        self.recovered_read(claim, read);
         Some(Reply::redraw_all())
     }
 
-    /// Shows what the read of recovery file `file` found; None is a file that is no recovery file.
-    fn recovered_read(&mut self, file: PathBuf, read: RecoveredRead) {
+    /// Shows what the read of the recovery file `claim` holds found, keeping the claim while the
+    /// text is open; None is a file that is no recovery file.
+    fn recovered_read(&mut self, claim: Claim, read: RecoveredRead) {
+        let file = claim.path().to_path_buf();
         let Some(read) = read else {
             log::warn!("recover {}: not a recovery file", file.display());
             let path = file.display().to_string();
@@ -674,22 +693,22 @@ impl Notepad {
             Ok(Recovered::Whole(text, format)) => {
                 self.show_document(&text, format, None, None);
                 self.edit.mark_unsaved();
-                self.rescued = Some(file);
+                self.rescued = Some(claim);
             }
             Ok(Recovered::Paged(opened)) => {
                 let name = unread_name(&file);
-                self.open_paged_recovered(file, &name, *opened);
+                self.open_paged_recovered(claim, &name, *opened);
             }
-            Err(e) => self.recovery_failed(file, &e),
+            Err(e) => self.recovery_failed(claim, &e),
         }
     }
 
     /// A damaged file offers its lossy copy; any other failure leaves the file for the next
     /// start.
-    fn recovery_failed(&mut self, file: PathBuf, e: &std::io::Error) {
+    fn recovery_failed(&mut self, claim: Claim, e: &std::io::Error) {
         use std::io::ErrorKind;
-        log::warn!("recover {}: {e}", file.display());
-        let name = unread_name(&file);
+        log::warn!("recover {}: {e}", claim.path().display());
+        let name = unread_name(claim.path());
         if let Some(bad) = e.get_ref().and_then(|e| e.downcast_ref::<Undecodable>()) {
             let text = tr!(
                 "recovered-undecodable",
@@ -698,7 +717,7 @@ impl Notepad {
             );
             self.ask(
                 self.lossy_box(text),
-                Ask::Lossy(bad.lossy.clone(), Some(file), None),
+                Ask::Lossy(bad.lossy.clone(), Some(claim), None),
             );
             return;
         }
@@ -710,16 +729,17 @@ impl Notepad {
 
     /// Whether `path` names the recovery file of the document shown, through a link or not.
     pub(crate) fn rescued_is(&self, path: &Path) -> bool {
-        (self.rescued.as_deref()).is_some_and(|r| document::same_file(r, path))
+        (self.rescued.as_ref()).is_some_and(|r| document::same_file(r.path(), path))
     }
 
     /// The recovered document was saved or discarded: its recovery file goes.
     pub(crate) fn forget_rescued(&mut self) {
-        if let Some(file) = self.rescued.take() {
+        if let Some(claim) = self.rescued.take() {
             let home = self.home();
             let stuck = home.stuck();
             let removed = home.send(move || {
-                if let Err(e) = std::fs::remove_file(&file) {
+                let file = claim.path();
+                if let Err(e) = std::fs::remove_file(file) {
                     log::warn!("remove {}: {e}", file.display());
                 }
             });
@@ -930,6 +950,10 @@ fn is_recovery_file(dir: &Path, file: &Path) -> bool {
 
 /// A recovery file's read: None for a file that is no recovery file.
 pub(crate) type RecoveredRead = Option<std::io::Result<Recovered>>;
+
+/// What [`Notepad::open_recovered`]'s job answers: the claim on the file, unlocked when another
+/// holds it, and its read.
+pub(crate) type Rescue = (Claim, RecoveredRead);
 
 /// A recovery file's text, or one too large to read whole opened a page at a time.
 pub(crate) enum Recovered {

@@ -13,7 +13,7 @@ pub enum PendingAction {
     /// A name picked in the Open dialog, with the encoding picked there (`None` detects it).
     Pick(PathBuf, Option<Encoding>),
     /// The undecodable file's Yes, with its lossy copy and the recovery file it came from.
-    Lossy(String, Option<PathBuf>),
+    Lossy(String, Option<reprisefs::recovery::Claim>),
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

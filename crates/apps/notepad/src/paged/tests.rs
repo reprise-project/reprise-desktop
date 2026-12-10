@@ -4,6 +4,7 @@ use crate::menu::{row, title};
 use crate::tests::test_ctx;
 use crate::{Ask, Notepad};
 use repriseapp::{App, Event, KeyInput, MAIN};
+use reprisefs::recovery::Claim;
 use reprisekit::controls::finddlg;
 use reprisekit::controls::form;
 use reprisekit::controls::menu::MenuItem;
@@ -876,7 +877,7 @@ fn save_as_of_recovered_text_lets_the_recovery_file_go() {
     let mut np = Notepad::new(None);
     np.open_paged_with(&kept, None, 64);
     np.path = None;
-    np.rescued = Some(kept.clone());
+    np.rescued = Some(Claim::unlocked(&kept));
     assert!(np.dirty());
     let copy = tmp.path().join("huge.txt");
     np.saveas_dialog();
@@ -898,7 +899,7 @@ fn save_as_onto_the_recovery_file_or_a_link_to_it_is_refused_and_keeps_it() {
     let mut np = Notepad::new(None);
     np.open_paged_with(&kept, None, 64);
     np.path = None;
-    np.rescued = Some(kept.clone());
+    np.rescued = Some(Claim::unlocked(&kept));
     for onto in [&kept, &hard, &soft] {
         np.saveas_dialog();
         np.saveas_write(onto.clone());

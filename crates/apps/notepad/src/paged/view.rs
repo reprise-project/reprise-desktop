@@ -5,6 +5,7 @@ use super::walk::{Found, Outcome, Task, Walk};
 use super::{Change, PAGE_BYTES, Page, Paged};
 use crate::{Ask, Notepad, Stamp, ok_box};
 use repriseapp::Reply;
+use reprisefs::recovery::Claim;
 use reprisekit::controls::multiedit::{self, FindOpts, MultiEdit, MultiKey, Pos, View};
 use reprisekit::tr;
 use reprisexdg::worker::WAIT;
@@ -70,15 +71,15 @@ impl Notepad {
     /// Untitled document it owns, from its first page as [`page_recovered`] read it: its Save As
     /// copies the text out and then lets the file go. A failure leaves the file for the next
     /// start.
-    pub(crate) fn open_paged_recovered(&mut self, file: PathBuf, name: &str, opened: Opened) {
+    pub(crate) fn open_paged_recovered(&mut self, claim: Claim, name: &str, opened: Opened) {
         match opened {
             Ok((p, first)) => {
                 if self.show_paged_from(p, first, None, None) {
-                    self.rescued = Some(file);
+                    self.rescued = Some(claim);
                 }
             }
             Err(e) => {
-                log::warn!("recover {}: {e}", file.display());
+                log::warn!("recover {}: {e}", claim.path().display());
                 let text = tr!("recovered-unread", name = name, error = e.to_string());
                 self.fail(&text);
             }
