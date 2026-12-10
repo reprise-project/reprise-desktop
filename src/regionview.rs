@@ -44,6 +44,11 @@ impl RegionView {
         self.opened
             .is_none_or(|t| now.saturating_duration_since(t) >= CONSENT_ARM)
     }
+
+    /// Whether a program asked for it, through the portal or over the bus.
+    pub(crate) fn asked(&self) -> bool {
+        self.opened.is_some()
+    }
 }
 
 /// `argb` (premultiplied) as the scene's float colour.
@@ -366,6 +371,71 @@ mod tests {
         h.roundtrip(&mut portal);
         assert_eq!(heard(&log), [Heard::Picked(100, 100, 200, 100)]);
         assert!(h.state.panels.region.is_none(), "the pick closes it");
+    }
+
+    #[test]
+    fn app_input_does_not_answer_a_portal_area_pick() {
+        use crate::inputproto::InputSource;
+        use smithay::backend::input::ButtonState;
+        let source_button = |h: &mut Harness, source, button: u32, down: bool| {
+            let state = match down {
+                true => ButtonState::Pressed,
+                false => ButtonState::Released,
+            };
+            h.from(source, |s| s.handle_button(button, state, InputTime::now()));
+        };
+        let source_to = |h: &mut Harness, source, x: f64, y: f64| {
+            h.from(source, |s| s.pointer_to((x, y).into(), InputTime::now()));
+        };
+        let mut h = Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut portal = h.connect_portal();
+        let (_pick, log) = portal.pick_area("Paint");
+        h.roundtrip(&mut portal);
+        armed(&mut h);
+        let app = InputSource::App;
+        source_to(&mut h, app, 100.0, 100.0);
+        source_button(&mut h, app, LEFT, true);
+        source_to(&mut h, app, 300.0, 200.0);
+        source_button(&mut h, app, LEFT, false);
+        source_button(&mut h, app, LEFT, true);
+        source_button(&mut h, app, LEFT, false);
+        for code in [28, KEY_V] {
+            h.from(app, |s| {
+                s.handle_key((code + 8).into(), true, InputTime::now());
+                s.handle_key((code + 8).into(), false, InputTime::now());
+            });
+        }
+        h.roundtrip(&mut portal);
+        assert_eq!(
+            heard(&log),
+            [],
+            "an app's drag, click and keys pick nothing"
+        );
+        let v = h.state.panels.region.as_ref().expect("it stays open");
+        assert!(!v.model.records(), "an app's V leaves it a screenshot");
+        source_button(&mut h, app, 0x111, true);
+        h.roundtrip(&mut portal);
+        assert_eq!(
+            heard(&log),
+            [Heard::Cancelled],
+            "an app's right press cancels"
+        );
+
+        let (_pick, log) = portal.pick_area("Paint");
+        h.roundtrip(&mut portal);
+        armed(&mut h);
+        let remote = InputSource::Remote;
+        source_to(&mut h, remote, 100.0, 100.0);
+        source_button(&mut h, remote, LEFT, true);
+        source_to(&mut h, remote, 300.0, 200.0);
+        source_button(&mut h, remote, LEFT, false);
+        h.roundtrip(&mut portal);
+        assert_eq!(
+            heard(&log),
+            [Heard::Picked(100, 100, 200, 100)],
+            "a remote drag picks"
+        );
     }
 
     #[test]

@@ -53,6 +53,11 @@ impl ColorPickView {
         self.opened
             .is_none_or(|t| now.saturating_duration_since(t) >= CONSENT_ARM)
     }
+
+    /// Whether a portal opened it for an app.
+    pub(crate) fn asked(&self) -> bool {
+        self.opened.is_some()
+    }
 }
 
 /// The picker's point over the stills.
@@ -385,6 +390,46 @@ mod tests {
         h.state.color_pick_button(BTN_LEFT, true);
         h.state.color_pick_button(BTN_LEFT, false);
         assert!(h.state.panels.colorpick.is_none(), "an armed click picks");
+    }
+
+    #[test]
+    fn app_input_does_not_answer_a_portal_colour_pick() {
+        use crate::harness::Harness;
+        use crate::inputproto::InputSource;
+        use smithay::backend::input::ButtonState;
+        let app = |h: &mut Harness, f: &dyn Fn(&mut State)| h.from(InputSource::App, f);
+        let now = InputTime::now;
+        let mut h = Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let r = h.state.layout_box(None);
+        let still = flat((r.width, r.height), 0xff11_2233);
+        h.state.show_color_pick(vec![(r, still)], Asker::Bind);
+        h.state.panels.colorpick.as_mut().expect("open").opened =
+            Some(Instant::now() - CONSENT_ARM);
+        app(&mut h, &|s| s.pointer_to((50.0, 50.0).into(), now()));
+        app(&mut h, &|s| {
+            s.handle_button(BTN_LEFT, ButtonState::Pressed, now())
+        });
+        app(&mut h, &|s| {
+            s.handle_button(BTN_LEFT, ButtonState::Released, now())
+        });
+        for down in [true, false] {
+            app(&mut h, &|s| s.handle_key((28u32 + 8).into(), down, now()));
+        }
+        assert!(
+            h.state.panels.colorpick.is_some(),
+            "an app's click and Enter pick nothing"
+        );
+        app(&mut h, &|s| {
+            s.handle_button(BTN_RIGHT, ButtonState::Pressed, now())
+        });
+        app(&mut h, &|s| {
+            s.handle_button(BTN_RIGHT, ButtonState::Released, now())
+        });
+        assert!(
+            h.state.panels.colorpick.is_none(),
+            "an app's right click cancels"
+        );
     }
 
     #[test]
