@@ -112,7 +112,7 @@ pub fn find_saved(saved: &str, connected: &[(&str, &str)]) -> Option<usize> {
 #[derive(Clone, Debug, PartialEq)]
 pub struct MonitorLayout {
     pub enabled: bool,
-    /// None on a disabled monitor.
+    /// On a disabled monitor, the mode it comes back on in; None when none was saved for it.
     pub mode: Option<OutputMode>,
     /// Top-left in the layout, logical pixels.
     pub position: (i32, i32),

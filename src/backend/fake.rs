@@ -1,6 +1,7 @@
 //! Connectors for tests: an output in `State::test_heads` is a head that `disable` parks and
-//! `enable` drives again (or queues or refuses, as `State::test_enable` says for a mode), with the
-//! modes the harness gave it. `State::test_modes` says what a mode change does.
+//! `enable` drives again in the mode it asks (or queues or refuses, as `State::test_enable` says
+//! for a mode), with the modes the harness gave it. `State::test_modes` says what a mode change
+//! does.
 
 use smithay::output::Output;
 
@@ -43,6 +44,8 @@ pub(super) fn enable(state: &mut State, output: &Output, index: usize) -> Enable
         return answer;
     }
     if !state.scene.outputs().contains(output) {
+        let mode = output.modes().get(index).copied();
+        output.change_current_state(mode, None, None, None);
         state.scene.add_output(output);
     }
     Enable::Driven

@@ -427,6 +427,13 @@ impl State {
         (self.output_places).back(&name, self.config.position_for_output_name(&name), &others)
     }
 
+    /// The mode `output` comes on in when none is asked: the saved layout's, else the
+    /// `[[outputs]]` one. `pick_mode` takes the preferred mode when this is None or not listed.
+    fn saved_mode(&self, output: &Output) -> Option<OutputMode> {
+        (self.saved_layout_of(output).and_then(|m| m.mode))
+            .or_else(|| self.config.mode_for_output_name(&output.name()))
+    }
+
     pub fn leave_layout(&mut self, output: &Output) {
         if self.scene.outputs().contains(output) {
             let at = placement(output)
@@ -452,10 +459,7 @@ impl State {
             return Enable::Refused;
         };
         let saved = self.saved_layout_of(output).cloned();
-        let want = match &saved {
-            Some(m) => m.mode,
-            None => self.config.mode_for_output_name(&name),
-        };
+        let want = self.saved_mode(output);
         let Some(index) = pick_mode(&head.modes, want.as_ref()) else {
             return Enable::Refused;
         };
@@ -557,10 +561,7 @@ impl State {
             Some(i) => crate::backend::enable(self, output, i),
             None => {
                 let heads = crate::backend::heads(self);
-                let want = match self.saved_layout_of(output) {
-                    Some(m) => m.mode,
-                    None => self.config.mode_for_output_name(&name),
-                };
+                let want = self.saved_mode(output);
                 heads
                     .iter()
                     .find(|h| &h.output == output)
