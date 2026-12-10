@@ -7,6 +7,61 @@ use reprisekit::controls::dlgtemplate::KEY_AID_TEXT_H;
 use reprisekit::controls::pathcomplete::Scope;
 use reprisekit::{kit_tr, tr};
 
+impl TemplateBox {
+    /// A box on `template` with the icon's room, `text` and `buttons`, the `default`-th focused.
+    fn new(template: Template, text: String, buttons: Vec<String>, default: usize) -> TemplateBox {
+        TemplateBox {
+            template,
+            text,
+            icon: true,
+            buttons,
+            greyed: Vec::new(),
+            default,
+            text_h: None,
+            badge: false,
+        }
+    }
+
+    /// A Confirm Delete box: the badge over the icon, Yes and No, Yes the default.
+    fn confirm_delete(text: String) -> TemplateBox {
+        TemplateBox {
+            badge: true,
+            ..TemplateBox::new(
+                Template::ShellNotice,
+                text,
+                vec![kit_tr!("yes"), kit_tr!("no")],
+                0,
+            )
+        }
+    }
+}
+
+/// A message box titled `title` with the theme icon `icon`: `t` with its buttons answering
+/// `answers`, left to right.
+pub(super) fn message(
+    title: impl Into<String>,
+    icon: Option<&str>,
+    t: TemplateBox,
+    answers: Vec<Outcome>,
+) -> Dialog {
+    let t = TemplateBox {
+        icon: icon.is_some(),
+        ..t
+    };
+    Dialog {
+        icon: icon.map(Into::into),
+        text: t.text.clone(),
+        ..Dialog::new(
+            title,
+            Style::Form(Box::new(FormDialog::unbuilt(
+                Measured::Template(t),
+                FormKind::Message(answers),
+            ))),
+            Placement::Center,
+        )
+    }
+}
+
 pub(super) fn button(label: &str, action: DialogAction, default: bool) -> DialogButton {
     DialogButton {
         label: label.into(),
@@ -107,8 +162,6 @@ impl Dialog {
                 tr!("dlg-run-title"),
                 Style::Classic {
                     template: Template::Run,
-                    text_h: None,
-                    delete_badge: false,
                 },
                 Placement::ByStart,
             )
@@ -149,8 +202,6 @@ impl Dialog {
                 tr!("dlg-rename-desktop-title"),
                 Style::Classic {
                     template: Template::Run,
-                    text_h: None,
-                    delete_badge: false,
                 },
                 Placement::Center,
             )
@@ -189,30 +240,21 @@ impl Dialog {
             }
             _ => tr!("dlg-hide-restore"),
         };
+        let text = tr!("dlg-hide-text", label = label, restore = restore);
         Dialog {
-            icon: Some("folder-documents".into()),
             art: {
                 use reprisekit::art::icons::{FOLDER_PAGE, Icon};
                 static ART: &[&Icon] = &[&FOLDER_PAGE];
                 Some(ART)
             },
-            text: tr!("dlg-hide-text", label = label, restore = restore),
-            buttons: vec![
-                button(
-                    &kit_tr!("yes"),
-                    DialogAction::HideSystemIcon(place.config_name().into()),
-                    true,
-                ),
-                button(&kit_tr!("no"), DialogAction::Cancel, false),
-            ],
-            ..Dialog::new(
+            ..message(
                 tr!("dlg-confirm-delete-title"),
-                Style::Classic {
-                    template: Template::ShellNotice,
-                    text_h: None,
-                    delete_badge: true,
-                },
-                Placement::Center,
+                Some("folder-documents"),
+                TemplateBox::confirm_delete(text),
+                vec![
+                    Outcome::HideSystemIcon(place.config_name().into()),
+                    Outcome::Close,
+                ],
             )
         }
     }
@@ -220,23 +262,12 @@ impl Dialog {
     /// "Confirm Delete" on the Start menu's row `label`: Yes makes `edit`, its Delete or Hide, No
     /// and Escape keep the row.
     pub fn confirm_delete_start_row(label: &str, edit: repriseconf::startmenu::RowEdit) -> Dialog {
-        Dialog {
-            icon: Some("user-trash-full".into()),
-            text: tr!("dlg-start-row-delete-text", label = label),
-            buttons: vec![
-                button(&kit_tr!("yes"), DialogAction::DeleteStartRow(edit), true),
-                button(&kit_tr!("no"), DialogAction::Cancel, false),
-            ],
-            ..Dialog::new(
-                tr!("dlg-confirm-delete-title"),
-                Style::Classic {
-                    template: Template::ShellNotice,
-                    text_h: None,
-                    delete_badge: true,
-                },
-                Placement::Center,
-            )
-        }
+        message(
+            tr!("dlg-confirm-delete-title"),
+            Some("user-trash-full"),
+            TemplateBox::confirm_delete(tr!("dlg-start-row-delete-text", label = label)),
+            vec![Outcome::DeleteStartRow(edit), Outcome::Close],
+        )
     }
 
     /// "Confirm Delete" on a multi-selection holding system icons, `hide`
@@ -250,31 +281,16 @@ impl Dialog {
         } else {
             tr!("dlg-icons-restore-files")
         };
-        let no = DialogAction::DeleteIcons {
+        let no = Outcome::DeleteIcons {
             hide: Vec::new(),
             files: files.clone(),
         };
-        Dialog {
-            icon: Some("folder".into()),
-            text: tr!("dlg-icons-text", restore = restore),
-            buttons: vec![
-                button(
-                    &kit_tr!("yes"),
-                    DialogAction::DeleteIcons { hide, files },
-                    true,
-                ),
-                button(&kit_tr!("no"), no, false),
-            ],
-            ..Dialog::new(
-                tr!("dlg-confirm-delete-title"),
-                Style::Classic {
-                    template: Template::ShellNotice,
-                    text_h: None,
-                    delete_badge: true,
-                },
-                Placement::Center,
-            )
-        }
+        message(
+            tr!("dlg-confirm-delete-title"),
+            Some("folder"),
+            TemplateBox::confirm_delete(tr!("dlg-icons-text", restore = restore)),
+            vec![Outcome::DeleteIcons { hide, files }, no],
+        )
     }
 
     /// What a key aid's shortcut asks: turn the aid on (Yes), leave it
@@ -293,29 +309,20 @@ impl Dialog {
                 tr!("dlg-key-aid-mouse-text"),
             ),
         };
+        let buttons = vec![kit_tr!("yes"), kit_tr!("no"), tr!("dlg-key-aid-settings")];
+        let t = TemplateBox {
+            greyed: if settings { Vec::new() } else { vec![2] },
+            text_h: Some(KEY_AID_TEXT_H),
+            ..TemplateBox::new(Template::KeyAid, text, buttons, 0)
+        };
+        let answers = vec![
+            Outcome::TurnOn(aid),
+            Outcome::Close,
+            Outcome::Spawn(aid.settings_argv().join(" ")),
+        ];
         Dialog {
-            text,
-            buttons: vec![
-                button(&kit_tr!("yes"), DialogAction::TurnOn(aid), true),
-                button(&kit_tr!("no"), DialogAction::Cancel, false),
-                DialogButton {
-                    enabled: settings,
-                    ..button(
-                        &tr!("dlg-key-aid-settings"),
-                        DialogAction::Spawn(aid.settings_argv().join(" ")),
-                        false,
-                    )
-                },
-            ],
-            ..Dialog::new(
-                title,
-                Style::Classic {
-                    template: Template::KeyAid,
-                    text_h: Some(KEY_AID_TEXT_H),
-                    delete_badge: false,
-                },
-                Placement::CenterAs(180),
-            )
+            placement: Placement::CenterAs(180),
+            ..message(title, None, t, answers)
         }
     }
 
@@ -323,20 +330,18 @@ impl Dialog {
     /// after it was asked to close. `program` names the program in the
     /// caption; End Now kills `pid`, Cancel (the default) leaves it running.
     pub fn end_program(program: &str, pid: i32) -> Dialog {
+        let text = tr!("dlg-end-program-text");
+        let m = Measured::EndProgram {
+            text: text.clone(),
+            buttons: vec![tr!("dlg-end-program-end"), kit_tr!("cancel")],
+        };
+        let answers = vec![Outcome::EndProgram(pid), Outcome::Close];
         Dialog {
             icon: Some("application-x-executable".into()),
-            text: tr!("dlg-end-program-text"),
-            buttons: vec![
-                button(
-                    &tr!("dlg-end-program-end"),
-                    DialogAction::EndProgram(pid),
-                    false,
-                ),
-                button(&kit_tr!("cancel"), DialogAction::Cancel, true),
-            ],
+            text,
             ..Dialog::new(
                 tr!("dlg-end-program-title", program = program),
-                Style::EndProgram,
+                Style::Form(Box::new(FormDialog::unbuilt(m, FormKind::Message(answers)))),
                 Placement::Center,
             )
         }
@@ -356,23 +361,19 @@ impl Dialog {
     ) -> Dialog {
         use reprisefs::program::{Asked, Program};
         let asked = Asked::of(program);
-        let labels = asked.buttons();
-        let script = |run| DialogAction::Script {
+        let script = |run| Outcome::Script {
             path: path.clone(),
             run,
             program,
         };
         let is_script = program == Program::Script;
-        let mut buttons = vec![button(&labels[0], script(Some(open)), is_script)];
+        let mut answers = vec![script(Some(open))];
         if is_script {
-            buttons.push(button(&labels[1], script(None), false));
+            answers.push(script(None));
         }
-        buttons.push(button(
-            &labels[labels.len() - 1],
-            DialogAction::Cancel,
-            !is_script,
-        ));
-        Dialog::run_question(&path, asked, buttons)
+        answers.push(Outcome::Close);
+        let default = if is_script { 0 } else { answers.len() - 1 };
+        Dialog::run_question(&path, asked, answers, default)
     }
 
     /// The question before `path`, which its type's program runs, opens in `with` (a desktop
@@ -382,18 +383,13 @@ impl Dialog {
         with: Option<reprisefs::apps::DesktopId>,
         recent: bool,
     ) -> Dialog {
-        let asked = reprisefs::program::Asked::Typed;
-        let labels = asked.buttons();
-        let run = DialogAction::OpenRunnable {
+        let run = Outcome::OpenRunnable {
             path: path.clone(),
             with,
             recent,
         };
-        let buttons = vec![
-            button(&labels[0], run, false),
-            button(&labels[1], DialogAction::Cancel, true),
-        ];
-        Dialog::run_question(&path, asked, buttons)
+        let asked = reprisefs::program::Asked::Typed;
+        Dialog::run_question(&path, asked, vec![run, Outcome::Close], 1)
     }
 
     /// The box `ask` before the `.desktop` file at `path`, which is not allowed to launch yet,
@@ -438,70 +434,49 @@ impl Dialog {
     /// [`reprisefs::undo::NoBin::question`]): Yes undoes `entry` again and deletes the item for
     /// good, No leaves the entry for a later Undo.
     pub fn ask_undo_erase(text: String, entry: reprisefs::undo::EntryId) -> Dialog {
-        Dialog {
-            icon: Some("text-x-generic".into()),
-            text,
-            buttons: vec![
-                button(&kit_tr!("yes"), DialogAction::UndoErase(entry), true),
-                button(&kit_tr!("no"), DialogAction::Cancel, false),
-            ],
-            ..Dialog::new(
-                tr!("dlg-confirm-file-delete-title"),
-                Style::Classic {
-                    template: Template::ShellNotice,
-                    text_h: None,
-                    delete_badge: true,
-                },
-                Placement::Center,
-            )
-        }
+        message(
+            tr!("dlg-confirm-file-delete-title"),
+            Some("text-x-generic"),
+            TemplateBox::confirm_delete(text),
+            vec![Outcome::UndoErase(entry), Outcome::Close],
+        )
     }
 
     /// The question before the disk image at `path` is mounted: Mount mounts it read-only,
     /// Cancel, the default, leaves it.
     pub fn ask_mount(path: std::path::PathBuf) -> Dialog {
         use reprisefs::udisks::{mount_buttons, mount_text, mount_title};
-        let [mount, cancel] = mount_buttons();
         let name = path.file_name().unwrap_or_default().to_string_lossy();
-        Dialog {
-            icon: Some("dialog-warning".into()),
-            text: mount_text(&name),
-            buttons: vec![
-                button(&mount, DialogAction::MountImage(path.clone()), false),
-                button(&cancel, DialogAction::Cancel, true),
-            ],
-            ..Dialog::new(
-                mount_title(),
-                Style::Classic {
-                    template: Template::MessageBox,
-                    text_h: None,
-                    delete_badge: false,
-                },
-                Placement::Center,
-            )
-        }
+        let t = TemplateBox::new(
+            Template::MessageBox,
+            mount_text(&name),
+            mount_buttons().into(),
+            1,
+        );
+        let answers = vec![Outcome::MountImage(path.clone()), Outcome::Close];
+        message(mount_title(), Some("dialog-warning"), t, answers)
     }
 
+    /// The run question `asked` about `path`, its buttons answering `answers`.
     fn run_question(
         path: &std::path::Path,
         asked: reprisefs::program::Asked,
-        buttons: Vec<DialogButton>,
+        answers: Vec<Outcome>,
+        default: usize,
     ) -> Dialog {
         let name = path.file_name().unwrap_or_default().to_string_lossy();
-        Dialog {
-            icon: Some("dialog-warning".into()),
-            text: asked.text(&name),
-            buttons,
-            ..Dialog::new(
-                reprisefs::program::ask_title(),
-                Style::Classic {
-                    template: Template::MessageBox,
-                    text_h: None,
-                    delete_badge: false,
-                },
-                Placement::Center,
-            )
-        }
+        let t = TemplateBox::new(
+            Template::MessageBox,
+            asked.text(&name),
+            asked.buttons(),
+            default,
+        );
+        message(
+            reprisefs::program::ask_title(),
+            Some("dialog-warning"),
+            t,
+            answers,
+        )
     }
 
     /// The question when a restart target held a power action back (`text`): `go` goes ahead with
@@ -512,41 +487,16 @@ impl Dialog {
         go: &str,
         again: crate::sessionend::Again,
     ) -> Dialog {
-        Dialog {
-            icon: Some("dialog-warning".into()),
-            text,
-            buttons: vec![
-                button(go, DialogAction::PowerAnyway(again), false),
-                button(&kit_tr!("cancel"), DialogAction::Cancel, true),
-            ],
-            ..Dialog::new(
-                title,
-                Style::Classic {
-                    template: Template::MessageBox,
-                    text_h: None,
-                    delete_badge: false,
-                },
-                Placement::Center,
-            )
-        }
+        let buttons = vec![go.to_string(), kit_tr!("cancel")];
+        let t = TemplateBox::new(Template::MessageBox, text, buttons, 1);
+        let answers = vec![Outcome::PowerAnyway(again), Outcome::Close];
+        message(title, Some("dialog-warning"), t, answers)
     }
 
     /// Message box with the error icon and OK.
     pub fn error(title: &str, text: String) -> Dialog {
-        Dialog {
-            icon: Some("dialog-error".into()),
-            text,
-            buttons: vec![button(&kit_tr!("ok"), DialogAction::Cancel, true)],
-            ..Dialog::new(
-                title,
-                Style::Classic {
-                    template: Template::MessageBox,
-                    text_h: None,
-                    delete_badge: false,
-                },
-                Placement::Center,
-            )
-        }
+        let t = TemplateBox::new(Template::MessageBox, text, vec![kit_tr!("ok")], 0);
+        message(title, Some("dialog-error"), t, vec![Outcome::Close])
     }
 
     /// Run's answer to a line whose program `word` is not there; the Run box stays open under it.

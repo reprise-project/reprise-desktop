@@ -285,7 +285,6 @@ pub fn layout_at(
     let lines: Vec<(Rect, String)> = wrapped
         .into_iter()
         .enumerate()
-        .filter(|(_, s)| !cm.centered || !s.is_empty())
         .map(|(i, s)| {
             (
                 Rect::new(
@@ -364,9 +363,9 @@ pub fn delete_default_index(buttons: &[impl AsRef<str>], erase: bool) -> usize {
         .unwrap_or(0)
 }
 
-/// A form over a client-side `lay` with no field: the icon, top-aligned text and `buttons` left to
-/// right, the `default`-th ringed and focused, the buttons on the band ([`Form::band`]). Panics
-/// past four buttons.
+/// A form over a client-side `lay` with no field: the icon, top-aligned text with each line where
+/// `lay` puts it ([`Item::tops`]) and `buttons` left to right, the `default`-th ringed and
+/// focused, the buttons on the band ([`Form::band`]). Panics past four buttons.
 pub fn form(lay: &Layout, icon: Option<Canvas>, buttons: &[String], default: usize) -> Form {
     let mut items = Vec::new();
     if let Some(r) = lay.icon {
@@ -380,7 +379,8 @@ pub fn form(lay: &Layout, icon: Option<Canvas>, buttons: &[String], default: usi
             .map_or(first.height, |(r, _)| r.bottom() - first.y);
         let step = lay.beside_icon().unwrap_or(0);
         let r = Rect::new(first.x - step, first.y, first.width + step, h);
-        items.push(Item::lines("text", r, &lines).indent_px(step));
+        let tops = lay.lines.iter().map(|(l, _)| l.y - first.y).collect();
+        items.push(Item::lines("text", r, &lines).indent_px(step).tops(tops));
     }
     for (i, (r, label)) in lay.buttons.iter().zip(buttons).enumerate() {
         items.push(Item::button(BUTTON_IDS[i], *r, label, true, i == default));
@@ -773,5 +773,87 @@ mod tests {
                 "erase {erase}"
             );
         }
+    }
+
+    fn notice() -> (Layout, Vec<String>) {
+        let (text, px) = rend();
+        notice_at(&text, px, TextUnits::ONE)
+    }
+
+    fn notice_at(text: &TextRenderer, px: u32, u: TextUnits) -> (Layout, Vec<String>) {
+        let buttons = vec!["&Yes".to_string(), "&No".to_string()];
+        let f = Fields {
+            text: "Delete it?\n\nIt comes back from the Recycle Bin.",
+            icon: true,
+            field: false,
+            buttons: &buttons,
+            text_h: None,
+        };
+        let lay = layout(Template::ShellNotice, text, px, &f, u).client();
+        (lay, buttons)
+    }
+
+    #[test]
+    fn a_notice_keeps_its_blank_line_and_puts_each_line_at_its_top() {
+        let (lay, buttons) = notice();
+        let lines: Vec<&str> = lay.lines.iter().map(|(_, s)| s.as_str()).collect();
+        assert_eq!(
+            lines,
+            ["Delete it?", "", "It comes back from the Recycle Bin."]
+        );
+        let f = form(&lay, None, &buttons, 0);
+        let text = f.item("text").expect("the text");
+        assert_eq!(text.tops, Some(vec![0, LINE_H, 2 * LINE_H]));
+    }
+
+    #[test]
+    fn a_notice_draws_its_blank_line_as_an_empty_band_at_100_and_150_percent() {
+        let mut got = Vec::new();
+        for pct in [100, 150] {
+            let theme = Theme::default().with_text_size(pct);
+            let (text, px) = (TextRenderer::load(&theme.fonts), theme.fonts.size_px);
+            let u = theme.text;
+            let (lay, buttons) = notice_at(&text, px, u);
+            let f = form(&lay, None, &buttons, 0);
+            let (w, h) = lay.size;
+            let face = theme.colors.button_face;
+            let mut c = Canvas::new(w as u32, h as u32);
+            c.fill_rect(c.bounds(), face);
+            crate::controls::form::draw(&mut c, &text, &theme.paint(), &f, false, px);
+            got.push((format!("{pct}%"), crate::pins::hash(&c)));
+            let (it, r) = (f.item("text").unwrap(), f.rect("text").unwrap());
+            let inked = |k: usize| {
+                let (top, bottom) = f.note_line(it, k, u);
+                (r.y + top + 2..r.y + bottom - 2).any(|y| {
+                    (r.x..r.right()).any(|x| c.pixels[(y * w + x) as usize] != face.argb())
+                })
+            };
+            assert_eq!(
+                [0, 1, 2].map(inked),
+                [true, false, true],
+                "{pct}%: the second line's band is empty"
+            );
+        }
+        crate::pins::check("controls/dlgtemplate_notice", &got);
+    }
+
+    #[test]
+    fn a_reader_hears_the_focused_button_as_the_default() {
+        use crate::access::accesskit::Role;
+        use crate::controls::form::Key;
+        let (text, px) = rend();
+        let (lay, buttons) = notice();
+        let mut f = form(&lay, None, &buttons, 0);
+        f.key(Key::Tab { back: false });
+        let mut tree = crate::access::Tree::window("Confirm Delete", lay.size);
+        let focus = f.access(&mut tree, crate::access::ROOT, &text, px);
+        let no = tree.get(focus.expect("a focused node")).unwrap();
+        assert_eq!(no.label(), Some("No"));
+        assert_eq!(no.role(), Role::DefaultButton);
+        let yes = tree
+            .nodes()
+            .find(|(_, n)| n.label() == Some("Yes"))
+            .unwrap();
+        assert_eq!(yes.1.role(), Role::Button, "the ring left Yes");
     }
 }

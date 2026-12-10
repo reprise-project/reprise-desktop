@@ -4,8 +4,8 @@ use super::*;
 fn classic_dialog_has_a_close_button_and_a_focus_ring() {
     let theme = Theme::default();
     let text = TextRenderer::load(&FontConfig::default());
-    let d = yes_no("x");
-    let l = DialogLayout::compute(&theme, &text, &d);
+    let mut d = yes_no("x");
+    let l = laid(&theme, &text, &mut d);
     let close = l.close.unwrap();
     assert_eq!(
         close,
@@ -102,11 +102,6 @@ fn a_classic_button_lights_under_the_pointer_and_a_leave_clears_it() {
     d.hover(on, (0, 0), true);
     assert!(d.leave(true));
     assert_eq!(d.lit(), None);
-    let mut m = Dialog::end_program("foot", 4321);
-    assert!(
-        !m.hover(Some(DialogHit::Button(0)), (0, 0), false),
-        "a Classic message box has nothing to redraw"
-    );
 }
 
 #[test]
@@ -296,9 +291,9 @@ fn a_blue_dialog_is_framed_by_the_style() {
     let blue = blue();
     let text = TextRenderer::load(&FontConfig::default());
     let px = blue.fonts.size_px;
-    let d = yes_no("x");
-    let cl = DialogLayout::compute(&classic, &text, &d);
-    let bl = DialogLayout::compute(&blue, &text, &d);
+    let mut d = yes_no("x");
+    let cl = laid(&classic, &text, &mut d);
+    let bl = laid(&blue, &text, &mut d);
     assert_eq!(bl.caption, Rect::new(3, 3, cl.caption.width, 26));
     assert_eq!(bl.size, (cl.size.0, cl.size.1 + 8));
     let down = |r: Rect| Rect::new(r.x, r.y + 8, r.width, r.height);
@@ -355,9 +350,9 @@ fn a_glass_dialog_wears_the_window_frame_with_a_lone_close_box() {
     let glass = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Glass);
     let text = TextRenderer::load(&FontConfig::default());
     let px = glass.fonts.size_px;
-    let d = yes_no("x");
-    let cl = DialogLayout::compute(&classic, &text, &d);
-    let gl = DialogLayout::compute(&glass, &text, &d);
+    let mut d = yes_no("x");
+    let cl = laid(&classic, &text, &mut d);
+    let gl = laid(&glass, &text, &mut d);
     let (w, h) = gl.size;
     assert_eq!((w, h), (cl.size.0 + 10, cl.size.1 + 14));
     let f = gl.frame.unwrap();
@@ -415,7 +410,7 @@ fn a_blue_dialogs_close_box_draws_hot() {
     let text = TextRenderer::load(&FontConfig::default());
     let mut d = yes_no("x");
     d.caption_hot = Some(CaptionButton::Close);
-    let l = DialogLayout::compute(&blue, &text, &d);
+    let l = laid(&blue, &text, &mut d);
     let c = draw_at(
         &blue,
         &text,
@@ -472,7 +467,7 @@ fn a_held_close_box_draws_pushed_only_while_the_pointer_is_on_it() {
     for theme in [&classic, &blue(), &glass] {
         let mut d = yes_no("x");
         d.caption_hot = Some(CaptionButton::Close);
-        let l = DialogLayout::compute(theme, &text, &d);
+        let l = laid(theme, &text, &mut d);
         let shot = |d: &Dialog| {
             draw_at(
                 theme,
@@ -519,7 +514,7 @@ fn a_held_close_box_draws_pushed_only_while_the_pointer_is_on_it() {
         );
     }
     let mut d = yes_no("x");
-    let l = DialogLayout::compute(&classic, &text, &d);
+    let l = laid(&classic, &text, &mut d);
     d.press_caption(CaptionButton::Close);
     let c = draw_at(
         &classic,
@@ -558,7 +553,7 @@ fn location_prompt(theme: &Theme, text: &TextRenderer) -> Dialog {
     };
     let (px, u) = (theme.fonts.size_px, theme.text);
     let mut d = Dialog::location_prompt(&fields, "maps.desktop".into(), text, px, u);
-    d.fit(theme, text);
+    d.fit(theme, text, 1);
     d
 }
 
@@ -573,8 +568,8 @@ fn a_form_dialog_fits_the_frame_it_is_shown_in() {
     let page = |d: &Dialog| d.form().map(|f| f.open_page()).unwrap().rect(DENY);
     let cl = DialogLayout::compute(&classic, &text, &d);
     let deny = page(&d).unwrap();
-    d.fit(&blue, &text);
-    d.fit(&blue, &text);
+    d.fit(&blue, &text, 1);
+    d.fit(&blue, &text, 1);
     let bl = DialogLayout::compute(&blue, &text, &d);
     assert_eq!(bl.size, (cl.size.0, cl.size.1 + 8));
     assert_eq!(bl.caption.height, 26);
@@ -587,7 +582,7 @@ fn a_form_dialog_fits_the_frame_it_is_shown_in() {
         bl.hit(&d, moved.x + 3, moved.y + 3, &text, px),
         Some(DialogHit::Control(_))
     ));
-    d.fit(&classic, &text);
+    d.fit(&classic, &text, 1);
     assert_eq!(DialogLayout::compute(&classic, &text, &d), cl);
     assert_eq!(page(&d).unwrap(), deny);
 }
@@ -597,7 +592,7 @@ fn a_blue_client_area_starts_under_the_styles_caption() {
     let text = TextRenderer::load(&FontConfig::default());
     let at = |theme: &Theme| {
         let mut d = super::fit::tray_dialog(theme);
-        d.fit(theme, &text);
+        d.fit(theme, &text, 1);
         DialogLayout::compute(theme, &text, &d)
     };
     let (classic, blue) = (at(&Theme::default()), at(&blue()));

@@ -1343,14 +1343,10 @@ mod tests {
     fn the_login_screens_sticky_keys_question_greys_settings() {
         let h = asked_for_sticky_keys(crate::compositor::Host::Greeter);
         let top = h.state.dialogs.views.last().unwrap();
-        let labels: Vec<_> = top
-            .dialog
-            .buttons
-            .iter()
-            .map(|b| b.label.as_str())
-            .collect();
+        let buttons = top.dialog.message_buttons();
+        let labels: Vec<_> = buttons.iter().map(|b| b.0.as_str()).collect();
         assert_eq!(labels, ["&Yes", "&No", "&Settings..."]);
-        let enabled: Vec<_> = top.dialog.buttons.iter().map(|b| b.enabled).collect();
+        let enabled: Vec<_> = buttons.iter().map(|b| b.1).collect();
         assert_eq!(enabled, [true, true, false], "Settings... is greyed");
     }
 
@@ -1358,7 +1354,7 @@ mod tests {
     fn the_login_screen_refuses_settings_past_the_greyed_button() {
         let mut h = asked_for_sticky_keys(crate::compositor::Host::Greeter);
         let top = h.state.dialogs.views.last().unwrap();
-        let crate::dialog::DialogAction::Spawn(cmd) = top.dialog.buttons[2].action.clone() else {
+        let crate::dialog::Outcome::Spawn(cmd) = top.dialog.answers()[2].clone() else {
             panic!("Settings... starts a program");
         };
         h.state.apply_dialog(crate::dialog::Outcome::Spawn(cmd));

@@ -211,12 +211,11 @@ fn a_readers_focus_on_a_button_moves_the_keyboard_without_pressing_it() {
     assert_eq!(run.button_focus, Some(2), "Tab goes on from Cancel");
 
     let mut ask = yes_no("a.txt");
-    let l = DialogLayout::compute(&theme, &text, &ask);
-    let no = ask.buttons.iter().position(|b| !b.default).unwrap();
-    let (x, y) = middle(l.buttons[no]);
+    let l = laid(&theme, &text, &mut ask);
+    let (x, y) = middle(l.buttons[1]);
     assert_eq!(ask.focus_at(&l, x, y, &text, px), Outcome::Redraw);
-    let defaults: Vec<bool> = ask.buttons.iter().map(|b| b.default).collect();
-    assert!(defaults[no] && defaults.iter().filter(|&&d| d).count() == 1);
+    let form = ask.form().unwrap().open_page();
+    assert_eq!(form.focus().map(|i| form.items[i].id), Some("btn1"));
 }
 
 #[test]

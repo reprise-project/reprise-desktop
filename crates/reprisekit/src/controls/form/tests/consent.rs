@@ -57,6 +57,25 @@ fn enter_on_a_consent_form_presses_the_refusing_default() {
 }
 
 #[test]
+fn a_consent_forms_reader_tree_keeps_the_refusing_default_with_the_focus_on_allow() {
+    use crate::access::{ROOT, Tree};
+    let mut f = consent();
+    assert_eq!(f.key(Key::Tab { back: true }), Event::Redraw);
+    assert_eq!(f.focus().map(|i| f.items[i].id), Some("allow"));
+    let mut t = Tree::window("", (800, 100));
+    f.access(&mut t, ROOT, &tr(), PX);
+    assert!(
+        t.find(Role::DefaultButton, "Deny").is_some(),
+        "Deny is the default button"
+    );
+    assert!(
+        t.find(Role::Button, "Allow").is_some(),
+        "Allow is a plain button"
+    );
+    assert_eq!(f.key(Key::Enter), Event::Pressed("deny"));
+}
+
+#[test]
 fn arrows_and_enter_still_press_the_focused_button_on_a_plain_form() {
     let mut f = prompt();
     assert_eq!(f.key(Key::Up), Event::Redraw);

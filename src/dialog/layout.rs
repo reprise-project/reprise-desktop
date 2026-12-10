@@ -142,10 +142,9 @@ impl DialogLayout {
             Style::TrayCustomize(t) => {
                 return Self::compute_client(t.client()).framed(theme, d.help);
             }
-            Style::EndProgram => Self::compute_end_program(theme, text.dialog(d.font()), d, scale),
-            Style::Classic {
-                template, text_h, ..
-            } => return Self::compute_template(theme, text, d, *template, *text_h, scale),
+            Style::Classic { template } => {
+                return Self::compute_template(theme, text, d, *template, scale);
+            }
         };
         body.grown(theme.text).framed(theme, d.help)
     }
@@ -216,7 +215,6 @@ impl DialogLayout {
         text: &TextRenderer,
         d: &Dialog,
         template: Template,
-        text_h: Option<i32>,
         scale: i32,
     ) -> DialogLayout {
         let u = theme.text;
@@ -233,7 +231,7 @@ impl DialogLayout {
                     .iter()
                     .map(|b| b.label.clone())
                     .collect::<Vec<_>>(),
-                text_h,
+                text_h: None,
             },
             u,
             scale,
@@ -254,49 +252,6 @@ impl DialogLayout {
             body.drop = Some(cl.drop);
         }
         body
-    }
-
-    /// End Program on its fixed template: each `\n`-separated paragraph
-    /// of the text wraps in the column and starts at its own height.
-    fn compute_end_program(
-        theme: &Theme,
-        text: &TextRenderer,
-        d: &Dialog,
-        scale: i32,
-    ) -> DialogLayout {
-        let px = theme.fonts.size_px * scale as u32;
-        let width = EP_W - EP_TEXT_RIGHT - EP_TEXT_X;
-        // The column is laid out at its ink: the second dialog font's pen
-        // sits a column left of it.
-        let x = EP_TEXT_X - text.lead();
-        let lines = d
-            .text
-            .split('\n')
-            .zip(EP_PARA_Y)
-            .flat_map(|(para, y)| {
-                wrap(text, para, theme.text.len(width) * scale, px)
-                    .into_iter()
-                    .enumerate()
-                    .map(move |(i, s)| (Rect::new(x, y + i as i32 * LINE_H, width, LINE_H), s))
-            })
-            .collect();
-        let buttons = (0..d.buttons.len() as i32)
-            .map(|i| {
-                Rect::new(
-                    EP_BUTTONS.0 + i * EP_BUTTON_PITCH,
-                    EP_BUTTONS.1,
-                    EP_BUTTON_W,
-                    BUTTON_H,
-                )
-            })
-            .collect();
-        DialogLayout {
-            size: (EP_W, EP_H),
-            icon: Some(Rect::new(EP_ICON.0, EP_ICON.1, ICON_PX, ICON_PX)),
-            lines,
-            buttons,
-            ..Default::default()
-        }
     }
 
     /// A control's client area `client` inside the fixed 3 px frame under
@@ -415,4 +370,56 @@ impl DialogLayout {
             .position(|r| r.contains(x, y))
             .map(DialogHit::Button)
     }
+}
+
+/// End Program's client at 100% and its form, for `text` set in the second dialog font at `px`
+/// that grows by `u`, wrapped as an output at `scale` draws it: each `\n`-separated paragraph of
+/// `body` wraps in the column and starts at its own height, `buttons` (End Now, Cancel) sit at the
+/// foot with Cancel the default.
+pub(super) fn end_program(
+    body: &str,
+    buttons: &[String],
+    text: &TextRenderer,
+    px: u32,
+    u: TextUnits,
+    scale: i32,
+) -> ((i32, i32), reprisekit::controls::form::Form) {
+    use reprisekit::controls::dlgtemplate::BUTTON_IDS;
+    use reprisekit::controls::form::{BAND_ABOVE, Form, Item};
+    let (ox, oy) = FORM_CLIENT;
+    let width = EP_W - EP_TEXT_RIGHT - EP_TEXT_X;
+    // The column is laid out at its ink: the second dialog font's pen sits a column left of it.
+    let x = EP_TEXT_X - text.lead() - ox;
+    let (mut lines, mut tops) = (Vec::new(), Vec::new());
+    for (para, y) in body.split('\n').zip(EP_PARA_Y) {
+        for (i, s) in wrap(text, para, u.len(width) * scale, px * scale as u32)
+            .into_iter()
+            .enumerate()
+        {
+            tops.push(y - EP_PARA_Y[0] + i as i32 * LINE_H);
+            lines.push(s);
+        }
+    }
+    let h = tops.last().map_or(0, |t| t + LINE_H);
+    let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+    let mut items = vec![
+        Item::picture(
+            "icon",
+            Rect::new(EP_ICON.0 - ox, EP_ICON.1 - oy, ICON_PX, ICON_PX),
+            None,
+        ),
+        Item::lines("text", Rect::new(x, EP_PARA_Y[0] - oy, width, h), &lines).tops(tops),
+    ];
+    let by = EP_BUTTONS.1 - oy;
+    for (i, label) in buttons.iter().enumerate() {
+        let bx = EP_BUTTONS.0 - ox + i as i32 * EP_BUTTON_PITCH;
+        let r = Rect::new(bx, by, EP_BUTTON_W, BUTTON_H);
+        items.push(Item::button(BUTTON_IDS[i], r, label, true, i == 1));
+    }
+    let mut form = Form::new(items);
+    form.font = DialogFont::ShellDlg;
+    form.focus_id(BUTTON_IDS[1]);
+    let (w, h) = (EP_W - 2 * ox, EP_H - ox - oy);
+    form.band = Some(Rect::new(0, by - BAND_ABOVE, w, h - (by - BAND_ABOVE)));
+    ((w, h), form)
 }

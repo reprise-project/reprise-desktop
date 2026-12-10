@@ -27,7 +27,7 @@ mod tests;
 mod welcome;
 
 pub use self::draw::{access, draw_at, draw_drop, draw_field};
-pub use self::form::{FormDialog, Kind, Measured};
+pub use self::form::{FormDialog, Kind, Measured, TemplateBox};
 pub(crate) use self::input::tray_part;
 pub(crate) use self::layout::FORM_CLIENT;
 use self::layout::{CAPTION_H, DIALOG_FRAME, client_shift};
@@ -44,7 +44,6 @@ pub enum DialogAction {
     RenameDesktop(usize),
     /// Run's Browse...: open Browse, the pick lands in the field.
     BrowseRun,
-    Spawn(String),
     /// Run this `[power]` standby command, reporting a refusal (`sessionend::sleep`).
     StandBy(String),
     /// Run this `[power]` hibernate command, as `StandBy` does.
@@ -68,37 +67,7 @@ pub enum DialogAction {
     GreeterPower(repriselogin::greeter::PowerAction),
     /// Open the boot entries to restart into under the button (`restartinto`).
     RestartInto,
-    /// Go ahead with a power action a restart target held back (`sessionend::anyway`).
-    PowerAnyway(crate::sessionend::Again),
     Act(Action),
-    HideSystemIcon(String),
-    /// Delete (or hide) a row of the Start menu.
-    DeleteStartRow(repriseconf::startmenu::RowEdit),
-    /// Take these `system_icons` off the desktop (none for No), then ask about deleting `files`.
-    DeleteIcons {
-        hide: Vec<String>,
-        files: Vec<std::path::PathBuf>,
-    },
-    EndProgram(i32),
-    TurnOn(crate::keyfilter::Aid),
-    /// The run question's answer for the `program` file at `path`: run it (a script as `run`
-    /// says), or (None) open it in Notepad.
-    Script {
-        path: std::path::PathBuf,
-        run: Option<reprisefs::program::ScriptOpen>,
-        program: reprisefs::program::Program,
-    },
-    /// The run question's Run for a file its type's program runs: open it in `with` (a desktop
-    /// entry id), else its default program, into the recent files with `recent`.
-    OpenRunnable {
-        path: std::path::PathBuf,
-        with: Option<reprisefs::apps::DesktopId>,
-        recent: bool,
-    },
-    /// The Mount Disk Image question's Mount for the disk image at this path.
-    MountImage(std::path::PathBuf),
-    /// The desktop Undo question's Yes: undo this entry again, deleting its item for good.
-    UndoErase(reprisefs::undo::EntryId),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -161,22 +130,14 @@ pub fn remember(history: &mut Vec<String>, cmd: &str) {
 /// How the dialog is drawn, with the state only that kind has.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Style {
-    /// The classic grey dialog with a caption bar and a row of buttons.
-    Classic {
-        /// Which template gives the margins.
-        template: Template,
-        /// Text box height when taller than the text (Confirm Folder Delete: 51 px).
-        text_h: Option<i32>,
-        /// Red exclamation badge over the icon's bottom-left (Confirm Delete on a system icon).
-        delete_badge: bool,
-    },
+    /// The classic grey dialog with a caption bar, a field and a row of buttons on `template`.
+    Classic { template: Template },
     /// Log Off or Turn Off Computer: the Blue `powerpanel`, or under glass a framed dialog with
     /// push buttons unless the panel is to be Blue there too.
     Welcome(Box<Welcome>),
-    /// A form laid out around its measured text: the session-end prompt, the location prompt.
+    /// A form: the message boxes, End Program, and the forms laid out around their measured
+    /// text (the session-end prompt, the location prompt).
     Form(Box<FormDialog>),
-    /// End Program: classic dialog on a fixed 354x243 template (see `EP_PARA_Y`).
-    EndProgram,
     /// The `traycustomize` control in a fixed frame.
     TrayCustomize(Box<TrayCustomize>),
 }
@@ -293,7 +254,7 @@ impl Dialog {
     /// [`Dialog::fit`] on an output whose usable area is `area` big: the tray's Customize page
     /// lays itself out in the client a frame that size leaves, and the session end's list gives
     /// up rows to fit its height.
-    pub fn fit_in(&mut self, theme: &Theme, text: &TextRenderer, area: (i32, i32)) {
+    pub fn fit_in(&mut self, theme: &Theme, text: &TextRenderer, area: (i32, i32), scale: i32) {
         let pad = DialogLayout::compute_client((0, 0))
             .framed(theme, self.help)
             .size;
@@ -306,15 +267,15 @@ impl Dialog {
             }
             _ => {}
         }
-        self.fit(theme, text);
+        self.fit(theme, text, scale);
     }
 
-    /// Fit a form dialog to `theme`: a form laid out around measured text is built again, and a
-    /// larger frame grows it.
-    pub fn fit(&mut self, theme: &Theme, text: &TextRenderer) {
+    /// Fit a form dialog to `theme` on an output at `scale`: a form laid out around measured
+    /// text is built again, and a larger frame grows it.
+    pub fn fit(&mut self, theme: &Theme, text: &TextRenderer, scale: i32) {
         match &mut self.style {
             Style::Form(f) => {
-                f.remeasure(text, theme.fonts.size_px, theme.text);
+                f.remeasure(text, theme.fonts.size_px, theme.text, scale.max(1));
                 let p = theme.paint();
                 f.form.drawn_with(&p);
                 f.fit_frame(client_shift(theme));
@@ -330,26 +291,26 @@ impl Dialog {
     }
 
     /// What makes this dialog "the same window" as one already open: its title, its text and,
-    /// for a message box, what its first button other than Cancel does. Two questions about
+    /// for a message box, what its first button other than Cancel answers. Two questions about
     /// hiding different place icons both stay up, as do two errors with one title and different
     /// text, while Run stays single.
-    pub fn identity(&self) -> (&str, &str, Option<&DialogAction>) {
-        let acts = match self.style {
-            Style::Classic { .. } => (self.buttons.iter())
-                .map(|b| &b.action)
-                .find(|a| **a != DialogAction::Cancel),
-            _ => None,
-        };
-        (self.title.as_str(), self.text.as_str(), acts)
+    pub fn identity(&self) -> (&str, &str, Option<&Outcome>) {
+        let answer = self.answers().iter().find(|a| **a != Outcome::Close);
+        (self.title.as_str(), self.text.as_str(), answer)
+    }
+
+    /// What a message box's buttons answer, left to right; none for any other dialog.
+    pub fn answers(&self) -> &[Outcome] {
+        match self.form().map(|f| &f.kind) {
+            Some(FormKind::Message(answers)) => answers,
+            _ => &[],
+        }
     }
 
     /// The pid End Program's End Now would kill; None for any other dialog.
     pub fn end_program_pid(&self) -> Option<i32> {
-        if !matches!(self.style, Style::EndProgram) {
-            return None;
-        }
-        self.buttons.iter().find_map(|b| match b.action {
-            DialogAction::EndProgram(pid) => Some(pid),
+        self.answers().iter().find_map(|a| match a {
+            Outcome::EndProgram(pid) => Some(*pid),
             _ => None,
         })
     }
@@ -357,7 +318,7 @@ impl Dialog {
     /// Whether the dialog has a taskbar button: End Program, which stands for an unresponsive
     /// program, and a box among the windows ([`Dialog::among_windows`]).
     pub fn on_taskbar(&self) -> bool {
-        matches!(self.style, Style::EndProgram) || self.among_windows()
+        self.end_program_pid().is_some() || self.among_windows()
     }
 
     /// Whether the box sits among the windows, so a window the user turns to steps over it: the
@@ -380,25 +341,17 @@ impl Dialog {
         }
     }
 
-    /// The dialog font the dialog's own text and buttons are set in: End
-    /// Program takes the second one. A form's pages pick their own.
-    pub fn font(&self) -> DialogFont {
-        match self.style {
-            Style::EndProgram => DialogFont::ShellDlg,
-            _ => DialogFont::Ui,
-        }
-    }
-
     /// A message box, whose window is an alert. A dialog with a field, a Welcome panel and the
     /// tray's page are not; an urgent prompt whose list only names what it waits on is.
     pub fn is_box(&self) -> bool {
         match &self.style {
-            Style::Classic { .. } => self.field.is_none(),
-            Style::EndProgram => true,
             Style::Form(f) => match f.kind {
-                FormKind::EndSession | FormKind::Location(_) | FormKind::Launcher(..) => true,
+                FormKind::EndSession
+                | FormKind::Location(_)
+                | FormKind::Launcher(..)
+                | FormKind::Message(_) => true,
             },
-            Style::Welcome(_) | Style::TrayCustomize(_) => false,
+            Style::Classic { .. } | Style::Welcome(_) | Style::TrayCustomize(_) => false,
         }
     }
 
@@ -414,6 +367,27 @@ impl Dialog {
             Style::Form(f) => Some(f),
             _ => None,
         }
+    }
+}
+
+#[cfg(test)]
+impl Dialog {
+    /// A built form's push buttons in order: each label, whether it is live and whether it is
+    /// the default.
+    pub(crate) fn message_buttons(&self) -> Vec<(String, bool, bool)> {
+        use reprisekit::controls::form::Control;
+        let Some(form) = self.form().map(|f| &f.form) else {
+            return Vec::new();
+        };
+        let default = form.default_button();
+        (form.items.iter().enumerate())
+            .filter_map(|(i, it)| match &it.control {
+                Control::Button { label, enabled, .. } => {
+                    Some((label.clone(), *enabled, default == Some(i)))
+                }
+                _ => None,
+            })
+            .collect()
     }
 }
 
@@ -447,22 +421,24 @@ pub enum Outcome {
     RestartInto {
         keys: bool,
     },
-    /// [`DialogAction::PowerAnyway`].
+    /// Go ahead with a power action a restart target held back (`sessionend::anyway`).
     PowerAnyway(crate::sessionend::Again),
     Notice(Box<Dialog>),
-    /// [`DialogAction::Script`].
+    /// The run question's answer for the `program` file at `path`: run it (a script as `run`
+    /// says), or (None) open it in Notepad.
     Script {
         path: std::path::PathBuf,
         run: Option<reprisefs::program::ScriptOpen>,
         program: reprisefs::program::Program,
     },
-    /// [`DialogAction::OpenRunnable`].
+    /// The run question's Run for a file its type's program runs: open it in `with` (a desktop
+    /// entry id), else its default program, into the recent files with `recent`.
     OpenRunnable {
         path: std::path::PathBuf,
         with: Option<reprisefs::apps::DesktopId>,
         recent: bool,
     },
-    /// [`DialogAction::MountImage`].
+    /// The Mount Disk Image question's Mount for the disk image at this path.
     MountImage(std::path::PathBuf),
     /// The untrusted launcher box's answer for the `.desktop` file at `path`: Allow Launching
     /// while it holds the bytes the box showed and run the plan it showed, or (None) open it in
@@ -471,7 +447,7 @@ pub enum Outcome {
         path: std::path::PathBuf,
         allow: Option<Box<reprisefs::program::LauncherAsk>>,
     },
-    /// [`DialogAction::UndoErase`].
+    /// The desktop Undo question's Yes: undo this entry again, deleting its item for good.
     UndoErase(reprisefs::undo::EntryId),
     /// Run what the user typed in the field: spawned like `Spawn`, and
     /// remembered in the Run history.
@@ -481,7 +457,9 @@ pub enum Outcome {
     Act(Action),
     BrowseRun,
     HideSystemIcon(String),
+    /// Delete (or hide) a row of the Start menu.
     DeleteStartRow(repriseconf::startmenu::RowEdit),
+    /// Take these `system_icons` off the desktop (none for No), then ask about deleting `files`.
     DeleteIcons {
         hide: Vec<String>,
         files: Vec<std::path::PathBuf>,

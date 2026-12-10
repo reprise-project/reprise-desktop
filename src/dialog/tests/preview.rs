@@ -11,7 +11,8 @@ fn render_key_aid_preview() {
     let canvases: Vec<Canvas> = [Aid::StickyKeys, Aid::SlowKeys, Aid::MouseKeys]
         .into_iter()
         .map(|aid| {
-            let d = Dialog::key_aid_prompt(aid, true);
+            let mut d = Dialog::key_aid_prompt(aid, true);
+            d.fit(&theme, &text, 1);
             let l = DialogLayout::compute(&theme, &text, &d);
             draw_at(
                 &theme,
@@ -73,7 +74,7 @@ fn dialogs_preview(theme: &Theme, file: &str) {
     let canvases: Vec<Canvas> = dialogs
         .into_iter()
         .map(|mut d| {
-            d.fit(&theme, &text);
+            d.fit(&theme, &text, 1);
             let d = &d;
             let l = DialogLayout::compute(&theme, &text, d);
             let icon = d.icon.as_deref().and_then(|n| icons.get(n, ICON_PX));
