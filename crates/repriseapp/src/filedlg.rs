@@ -910,6 +910,11 @@ impl Host {
         self.ask.drain();
         self.deleting = None;
         self.searching = None;
+        self.reading = None;
+        self.restyling = None;
+        self.again = None;
+        self.climbing = None;
+        self.chevron = None;
         if let Some(w) = &mut self.watch {
             w.clear();
             w.take_changed();
