@@ -17,8 +17,9 @@
 //! lives in huge pages, a format other than Argb8888 or Xrgb8888, a layout outside the pool or
 //! its file, a last page running past the file's end, the client's or the total pinned-memory
 //! budget spent, a failed wrap or import. Each reason is logged once, and a buffer refused for
-//! any reason but the budget is not tried again. Only Intel's integrated GPUs take this path:
-//! they read system memory as fast as their own, where a discrete GPU would read it over the bus.
+//! any reason but the budget is not tried again. Only Intel's integrated GPUs take this path, on
+//! a kernel with the udmabuf fixes (`reprisefs::gpucopy`): they read system memory as fast as
+//! their own, where a discrete GPU would read it over the bus.
 
 use crate::compositor::State;
 use smithay::backend::allocator::{
@@ -133,12 +134,6 @@ pub fn plan(
         size: (data.width, data.height),
         fourcc,
     })
-}
-
-/// Whether the GPU with this kernel driver at this PCI slot is an Intel integrated one: those
-/// always sit at slot 00:02.0.
-pub fn integrated_intel(driver: &str, slot: &str) -> bool {
-    matches!(driver, "i915" | "xe") && slot.ends_with(":00:02.0")
 }
 
 /// A buffer's texture, kept while its surface may show the buffer again.
@@ -268,6 +263,14 @@ impl<T: Clone, C> Cache<T, C> {
         if let Some(s) = self.surfaces.remove(id) {
             s.held.into_iter().for_each(release);
         }
+    }
+
+    /// Lets go of every surface, as with GPU copies turned off: held buffers go to `release`.
+    pub fn clear(&mut self, release: &mut impl FnMut(Buffer)) {
+        for (_, s) in self.surfaces.drain() {
+            s.held.into_iter().for_each(&mut *release);
+        }
+        self.refused.clear();
     }
 
     /// Drops what destroyed objects left: the surfaces gone without a `gone`, as with a client
@@ -508,24 +511,25 @@ impl ZeroCopy {
         node: &Path,
         handle: LoopHandle<'static, State>,
     ) -> Option<Self> {
-        let sys = Path::new("/sys/class/drm")
-            .join(node.file_name()?)
-            .join("device");
-        let name = |p: std::io::Result<std::path::PathBuf>| {
-            p.ok()
-                .and_then(|p| Some(p.file_name()?.to_string_lossy().into_owned()))
-                .unwrap_or_default()
-        };
-        let driver = name(std::fs::read_link(sys.join("driver")));
-        let slot = name(std::fs::canonicalize(&sys));
-        if !integrated_intel(&driver, &slot) {
-            log::info!("shm GPU copy off: {driver} at {slot} is no Intel integrated GPU");
-            return None;
+        use reprisefs::gpucopy::{self, Blocker};
+        let (driver, slot) = gpucopy::gpu_of(node);
+        let release = gpucopy::kernel_release();
+        match gpucopy::check(&driver, &slot, &release, true) {
+            Err(Blocker::NotIntel) => {
+                log::info!("shm GPU copy off: {driver} at {slot} is no Intel integrated GPU");
+                return None;
+            }
+            Err(Blocker::OldKernel) => {
+                let (major, minor) = gpucopy::MIN_KERNEL;
+                log::info!("shm GPU copy off: Linux {release} is older than {major}.{minor}");
+                return None;
+            }
+            Err(Blocker::NoDevice) | Ok(()) => {}
         }
         let device = match std::fs::File::options()
             .read(true)
             .write(true)
-            .open("/dev/udmabuf")
+            .open(gpucopy::DEVICE)
         {
             Ok(f) => OwnedFd::from(f),
             Err(e) => {
@@ -624,6 +628,15 @@ impl ZeroCopy {
     pub fn surface_gone(&mut self, renderer: &mut GlesRenderer, id: &ObjectId) {
         let mut released = Vec::new();
         self.cache.gone(id, &mut |b| released.push(b));
+        for buffer in released {
+            self.release(renderer, buffer);
+        }
+    }
+
+    /// Lets go of every surface, releasing the held buffers once the GPU is done with them.
+    pub fn clear(&mut self, renderer: &mut GlesRenderer) {
+        let mut released = Vec::new();
+        self.cache.clear(&mut |b| released.push(b));
         for buffer in released {
             self.release(renderer, buffer);
         }
@@ -841,16 +854,6 @@ mod tests {
             span.len, 40960,
             "a file that holds the whole page is wrapped"
         );
-    }
-
-    #[test]
-    fn only_intel_integrated_gpus_wrap() {
-        assert!(integrated_intel("i915", "0000:00:02.0"));
-        assert!(integrated_intel("xe", "0000:00:02.0"));
-        assert!(!integrated_intel("i915", "0000:03:00.0"), "an Arc card");
-        assert!(!integrated_intel("amdgpu", "0000:00:02.0"));
-        assert!(!integrated_intel("virtio_gpu", "virtio0"));
-        assert!(!integrated_intel("", ""));
     }
 
     #[test]
@@ -1187,6 +1190,27 @@ mod tests {
         assert_eq!(released.len(), 1, "the held buffer is handed over once");
         assert!(made[0].upgrade().is_none(), "no texture stays");
         assert!(!cache.shows(&id));
+    }
+
+    #[test]
+    fn turning_copies_off_drops_every_texture_and_releases_the_held_buffer() {
+        let s = scene(1);
+        let mut cache = TestCache::new();
+        let (mut made, mut copies, mut released) = (Vec::new(), Vec::new(), Vec::new());
+        let a = Buffer::with_implicit(s.buffers[0].1.clone());
+        cache.commit(
+            &s.surface,
+            Some(&a),
+            false,
+            |_| Ok(texture(&mut made)),
+            &mut drop,
+        );
+        cache.set_copy(&s.surface.id(), texture(&mut copies));
+        cache.clear(&mut |b| released.push(b));
+        assert_eq!(released.len(), 1, "the held buffer is released");
+        assert!(made[0].upgrade().is_none(), "the wrapped texture goes");
+        assert!(copies[0].upgrade().is_none(), "the surface's copy goes");
+        assert!(!cache.shows(&s.surface.id()));
     }
 
     #[test]

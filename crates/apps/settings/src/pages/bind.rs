@@ -21,8 +21,8 @@ use super::{
     BOUNCE_DELAY, CURSOR_FIXED_ROWS, DEBUG_IN_CAPTURES, DEBUG_OVERLAY, DELAY_MAX, DELAY_MIN,
     DOUBLE_CLICK, GTK_FIXED_ROWS, KB_ADD, KB_CAPS, KB_COMPOSE, KB_LAYOUTS, KB_MODEL, KB_REMOVE,
     KB_SWITCH_NOTE, KB_UP, KELVIN_MAX, KELVIN_MIN, KELVIN_STEP, MK_ACCEL, MK_SPEED,
-    PRIVACY_LOCATION, SCROLL_SPEED, SPEED_STEPS, Steps, THUMBNAILERS, THUMBS, THUMBS_MB,
-    THUMBS_SIZE, TRAY_CUSTOMIZE, WATER, WATER_STYLE, speed_text,
+    PRIVACY_LOCATION, SCROLL_SPEED, SHM_GPU_COPY, SHM_GPU_COPY_WHY, SPEED_STEPS, Steps,
+    THUMBNAILERS, THUMBS, THUMBS_MB, THUMBS_SIZE, TRAY_CUSTOMIZE, WATER, WATER_STYLE, speed_text,
 };
 use crate::capturepage as cap;
 use crate::notifypage::{AUTO_DND, QUIET, QUIET_DEFAULT, QUIET_TIMES};
@@ -324,6 +324,7 @@ pub(super) fn binds() -> Vec<Bind> {
         Bind::WaterStyle(WATER_STYLE, lens!(wallpaper_water)),
         Bind::Flag(DEBUG_OVERLAY, lens!(debug_overlay)),
         Bind::Flag(DEBUG_IN_CAPTURES, lens!(debug_overlay_in_captures)),
+        Bind::Flag(SHM_GPU_COPY, lens!(shm_gpu_copy)),
         Bind::Flag("launcher_files", lens!(launcher_files)),
         Bind::Flag("launcher_contents", lens!(launcher_contents)),
         Bind::Flag("launcher_windows", lens!(launcher_windows)),
@@ -1047,6 +1048,8 @@ pub fn follow(sheet: &mut PropSheet, s: &Settings) {
     follow_screen(rd);
     let adv = &mut sheet.pages[Page::Advanced.index()];
     adv.set_enabled(DEBUG_IN_CAPTURES, s.debug_overlay);
+    let here = reprisefs::gpucopy::here(s.display_gpu.as_deref());
+    show_gpu_copy(adv, s.shm_gpu_copy, here);
     for id in THUMBS_SIZE {
         adv.set_enabled(id, s.thumbnail_cache);
     }
@@ -1357,4 +1360,25 @@ pub(crate) fn names(text: &str) -> Vec<String> {
         list.pop();
     }
     list
+}
+
+/// The GPU copy check as `here` answers for this machine: greyed while off where the copies
+/// can't run, so a ticked one can always be cleared, with the reason under it.
+pub(super) fn show_gpu_copy(
+    page: &mut Form,
+    on: bool,
+    here: Result<(), reprisefs::gpucopy::Blocker>,
+) {
+    use reprisefs::gpucopy::{Blocker, MIN_KERNEL};
+    page.set_enabled(SHM_GPU_COPY, on || here.is_ok());
+    let why = match here {
+        Ok(()) => String::new(),
+        Err(Blocker::NotIntel) => tr!("pages-system-gpu-copy-needs-intel"),
+        Err(Blocker::OldKernel) => {
+            let version = format!("{}.{}", MIN_KERNEL.0, MIN_KERNEL.1);
+            tr!("pages-system-gpu-copy-needs-linux", version = version)
+        }
+        Err(Blocker::NoDevice) => tr!("pages-system-gpu-copy-needs-udmabuf"),
+    };
+    page.set_text(SHM_GPU_COPY_WHY, &why);
 }

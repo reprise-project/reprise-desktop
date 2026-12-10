@@ -496,6 +496,9 @@ pub fn reload(state: &mut State, cfg: Config) {
     if crate::autozone::wanted(&old) != crate::autozone::wanted(&state.config) {
         crate::autozone::config_changed(state);
     }
+    if old.shm_gpu_copy != state.config.shm_gpu_copy {
+        crate::backend::shm_gpu_copy_changed(state);
+    }
     if old.auto_rotate != state.config.auto_rotate {
         crate::autorotate::config_changed(state);
     }

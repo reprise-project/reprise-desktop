@@ -80,6 +80,9 @@ pub struct Config {
     /// `[display] overlay_planes`: an opaque client buffer may go to an overlay plane instead of
     /// being drawn into the frame, except while a window is dragged or resized.
     pub overlay_planes: bool,
+    /// `[display] shm_gpu_copy`: on an Intel integrated GPU with `/dev/udmabuf` access, a
+    /// shared-memory window's pixels are copied into its texture by the GPU instead of the CPU.
+    pub shm_gpu_copy: bool,
     pub outputs: Vec<OutputConfig>,
     pub adaptive_sync: VrrPolicy,
     pub window_snapping: SnapConfig,
@@ -202,6 +205,7 @@ impl Default for Config {
             all_gpus: false,
             auto_rotate: true,
             overlay_planes: true,
+            shm_gpu_copy: false,
             outputs: Vec::new(),
             adaptive_sync: VrrPolicy::Off,
             window_snapping: SnapConfig::default(),

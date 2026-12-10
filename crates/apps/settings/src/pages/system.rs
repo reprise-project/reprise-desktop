@@ -3,9 +3,9 @@
 use super::{
     ADD, AUDIO_DEVICES, Area, BACKUP_EXPORT, BACKUP_FROM_DESKTOP, BACKUP_IMPORT, BACKUP_STATUS,
     DEBUG_IN_CAPTURES, DEBUG_OVERLAY, EDIT_FILE, FORGET, GX, PASSWORD_PROMPTS, PRIVACY_LOCATION,
-    PROMPTS_ROW, REMOVE, THUMBNAILERS, THUMBS, THUMBS_CLEAR, THUMBS_CLEARED, THUMBS_MB,
-    THUMBS_SIZE, X, button, choice, combo, combo_of, edit, ends_track, field, grey_choices, group,
-    list, permissions, radio, spin, time,
+    PROMPTS_ROW, REMOVE, SHM_GPU_COPY, SHM_GPU_COPY_WHY, THUMBNAILERS, THUMBS, THUMBS_CLEAR,
+    THUMBS_CLEARED, THUMBS_MB, THUMBS_SIZE, X, button, choice, combo, combo_of, edit, ends_track,
+    field, grey_choices, group, list, permissions, radio, spin, time,
 };
 use crate::model::Label;
 use crate::model::{
@@ -23,8 +23,9 @@ use reprisekit::tr;
 use reprisekit::trackbar::TrackBar;
 
 /// The task manager, the switches with no page of their own, the Turn Off commands, the low
-/// disk space warning, the thumbnail cache, the debug overlay and the config file itself. The
-/// terminal is picked on Default Programs. Nothing on the page grows with its height.
+/// disk space warning, the thumbnail cache, the debug overlay, GPU copies of windows and the
+/// config file itself. The terminal is picked on Default Programs. Nothing on the page grows
+/// with its height.
 pub fn advanced(a: Area) -> Form {
     let gw = a.gw();
     let mut items = Vec::new();
@@ -178,10 +179,17 @@ pub fn advanced(a: Area) -> Form {
         )
         .under_check(),
     );
+    items.push(Item::check(
+        SHM_GPU_COPY,
+        X,
+        423,
+        &tr!("pages-system-copy-windows-on-the-graphics-card"),
+    ));
+    items.push(Item::label_at(SHM_GPU_COPY_WHY, X + 18, 441, a.w - 18, ""));
 
     items.push(Item::new(
         "note",
-        Rect::new(X, 423, a.w - BUTTON_W - 8, 2 * LINE_H),
+        Rect::new(X, 459, a.w - BUTTON_W - 8, 2 * LINE_H),
         Control::Lines(vec![
             tr!("pages-system-keys-no-page-sets-are-edited"),
             tr!("pages-system-config-toml-itself"),
@@ -190,7 +198,7 @@ pub fn advanced(a: Area) -> Form {
     items.push(button(
         EDIT_FILE,
         a.right() - BUTTON_W,
-        423,
+        459,
         &tr!("pages-system-edit-file"),
     ));
     Form::new(items)

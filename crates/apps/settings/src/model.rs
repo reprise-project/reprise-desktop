@@ -333,6 +333,10 @@ pub struct Settings {
     pub session_end_processes: bool,
     /// `[updates] restart_notice`.
     pub restart_notice: bool,
+    /// `[display] shm_gpu_copy`.
+    pub shm_gpu_copy: bool,
+    /// `[display] gpu`, which no page sets: the GPU `shm_gpu_copy` is checked against.
+    pub display_gpu: Option<std::path::PathBuf>,
 
     pub font_family: String,
     pub font_size_px: i64,
@@ -753,6 +757,8 @@ impl Settings {
             session_exclude: c.session.exclude.clone(),
             session_end_processes: c.session.end_processes,
             restart_notice: c.restart_notice,
+            shm_gpu_copy: c.shm_gpu_copy,
+            display_gpu: c.gpu.clone(),
 
             font_family: fonts.family.join(", "),
             font_size_px: fonts.size_px.into(),

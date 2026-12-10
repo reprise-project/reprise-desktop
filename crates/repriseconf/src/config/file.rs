@@ -238,6 +238,7 @@ pub struct FileDisplay {
     pub all_gpus: Option<bool>,
     pub auto_rotate: Option<bool>,
     pub overlay_planes: Option<bool>,
+    pub shm_gpu_copy: Option<bool>,
 }
 
 #[derive(Deserialize, Default)]
