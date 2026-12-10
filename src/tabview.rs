@@ -30,7 +30,7 @@ use crate::compositor::{SceneOwner, State};
 use crate::input::Interaction;
 use crate::session::Claim;
 use crate::tabs::Groups;
-use crate::window::{Kind, WindowId};
+use crate::window::{Kind, Window, WindowId};
 
 /// How long a dragged window rests over a caption before a release groups it.
 pub const DROP_DELAY: Duration = Duration::from_millis(450);
@@ -586,6 +586,18 @@ impl State {
 
     /// `join_tabs` without the focus. Returns whether `w` joined.
     fn join_tabs_quiet(&mut self, w: WindowId, target: WindowId, slot: usize, whole: bool) -> bool {
+        self.join_group(w, target, slot, whole, true)
+    }
+
+    /// `join_tabs_quiet` that shows `w` only when `front`, else the tab that showed stays.
+    fn join_group(
+        &mut self,
+        w: WindowId,
+        target: WindowId,
+        slot: usize,
+        whole: bool,
+        front: bool,
+    ) -> bool {
         if !self.tabbable(w) || !self.tabbable(target) {
             return false;
         }
@@ -597,7 +609,11 @@ impl State {
             self.leave_tabs_quiet(w);
         }
         let lead = self.tabs.groups.shown_of(target);
-        self.tabs.groups.join_at(w, target, slot);
+        if front {
+            self.tabs.groups.join_at(w, target, slot);
+        } else {
+            self.tabs.groups.join_behind(w, target, slot);
+        }
         let members = self.tabs.groups.members_of(w);
         self.regrouped(&members);
         self.retab(&members, Some(lead));
@@ -702,7 +718,7 @@ impl State {
             } => self.join_claimed(w, target, before, show),
             Claim::None => {
                 if let Some(l) = self.win_mut(w).and_then(|x| x.tab_leader.take()) {
-                    self.join_next_to(w, l);
+                    self.join_next_to(w, l, true);
                 } else if let Some(name) = self.win(w).and_then(|x| x.tab_group.clone()) {
                     let open = self
                         .windows
@@ -710,7 +726,8 @@ impl State {
                         .filter(|x| x.id != w && self.tabbable(x.id));
                     let open = open.map(|x| (x.id, x.tab_group.as_deref(), x.tab_pulled_out));
                     if let Some(t) = rule_target(open, &name) {
-                        self.join_tabs_quiet(w, t, usize::MAX, false);
+                        let front = self.joins_in_front(w, t);
+                        self.join_group(w, t, usize::MAX, false, front);
                     }
                 }
             }
@@ -724,7 +741,7 @@ impl State {
     /// reprise-tabs-v1's join: `w` joins `leader`'s group as it maps, or now when it is mapped.
     pub(crate) fn join_leader(&mut self, w: WindowId, leader: WindowId) {
         match self.win(w).map(|x| x.mapped) {
-            Some(true) => self.join_next_to(w, leader),
+            Some(true) => self.join_next_to(w, leader, false),
             Some(false) => {
                 if let Some(win) = self.win_mut(w) {
                     win.tab_leader = Some(leader);
@@ -734,16 +751,44 @@ impl State {
         }
     }
 
-    /// `w` joins `leader`'s group right after it and shows, with the focus when the group had it.
-    fn join_next_to(&mut self, w: WindowId, leader: WindowId) {
+    /// `w` joins `leader`'s group right after it and takes the focus when a window of its own
+    /// connection in the group had it. As `w` maps it shows as [`State::joins_in_front`] says;
+    /// once mapped it shows only next to its own connection's tab, and a `w` with the focus
+    /// that would go in behind does not join.
+    fn join_next_to(&mut self, w: WindowId, leader: WindowId, mapping: bool) {
         let members = self.tabs.groups.members_of(leader);
         let had_focus = self
             .focused
-            .is_some_and(|f| members.contains(&self.home(f)));
+            .is_some_and(|f| members.contains(&self.home(f)) && self.same_client(f, w));
         let slot = after(&members, leader);
-        if self.join_tabs_quiet(w, leader, slot, false) && had_focus {
+        let front = if mapping {
+            self.joins_in_front(w, leader)
+        } else {
+            let front = self.same_client(self.tabs.groups.shown_of(leader), w);
+            if !front && self.holds_focus(w) {
+                return;
+            }
+            front
+        };
+        if self.join_group(w, leader, slot, false, front) && front && had_focus {
             self.focus_window(w);
         }
+    }
+
+    /// Whether `w` joining `target`'s group as it maps shows in front: the group shows a window
+    /// of `w`'s own Wayland connection, or `w` holds the focus. Else it goes in behind.
+    fn joins_in_front(&self, w: WindowId, target: WindowId) -> bool {
+        let shown = self.tabs.groups.shown_of(target);
+        self.same_client(shown, w) || self.holds_focus(w)
+    }
+
+    fn holds_focus(&self, w: WindowId) -> bool {
+        self.focused.is_some_and(|f| self.home(f) == w)
+    }
+
+    fn same_client(&self, a: WindowId, b: WindowId) -> bool {
+        let client = |w| self.win(w).and_then(Window::wl_client).map(|c| c.id());
+        client(a).is_some_and(|c| client(b) == Some(c))
     }
 
     /// Take `w` out of its group, the group showing another tab in its
@@ -1291,6 +1336,93 @@ mod tests {
         assert_eq!(take_asked_outputs(), ["TEST-1"], "armed on TEST-1");
         h.state.end_tab_drop();
         assert_eq!(take_asked_outputs(), ["TEST-1"], "let go on TEST-1");
+    }
+
+    /// `t` of the program `a` shows and holds the focus in a group with `b1` of the sandboxed
+    /// program `b`.
+    fn group_with_another_programs_tab() -> (
+        crate::harness::Harness,
+        [crate::harness::TestClient; 2],
+        WindowId,
+        crate::harness::Toplevel,
+    ) {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut a = h.connect_as(i32::MAX - 1300);
+        let t = h.map_toplevel(&mut a, "term", 300, 200).id;
+        let mut b = h.connect_sandboxed_as(i32::MAX - 1301);
+        let b1 = h.map_toplevel(&mut b, "app", 300, 200);
+        h.state.join_tabs(b1.id, t, usize::MAX, false);
+        h.state.select_tab(t);
+        h.state.focus_window(t);
+        h.roundtrip(&mut b);
+        assert_eq!(h.state.focused, Some(t));
+        (h, [a, b], t, b1)
+    }
+
+    #[test]
+    fn a_sandboxed_join_stays_behind_another_programs_tab() {
+        let (mut h, [_a, mut b], t, b1) = group_with_another_programs_tab();
+        let tabs = b.bind_tabs();
+        let b2 = h.map_toplevel(&mut b, "app", 300, 200);
+        assert_eq!(h.state.focused, Some(t), "b2 opened behind");
+        let shells = &b.side.shells;
+        tabs.join(&shells[b2.shell].toplevel, &shells[b1.shell].toplevel);
+        h.roundtrip(&mut b);
+        assert_eq!(h.state.tabs.groups.members_of(t), vec![t, b1.id, b2.id]);
+        assert_eq!(h.state.tabs.groups.shown_of(t), t, "t still shows");
+        assert_eq!(h.state.focused, Some(t), "t keeps the focus");
+    }
+
+    #[test]
+    fn a_focused_window_does_not_join_behind_another_programs_tab() {
+        let (mut h, [_a, mut b], t, b1) = group_with_another_programs_tab();
+        let tabs = b.bind_tabs();
+        let b2 = h.map_toplevel(&mut b, "app", 300, 200);
+        h.state.focus_window(b2.id);
+        let shells = &b.side.shells;
+        tabs.join(&shells[b2.shell].toplevel, &shells[b1.shell].toplevel);
+        h.roundtrip(&mut b);
+        assert_eq!(h.state.tabs.groups.members_of(t), vec![t, b1.id]);
+        assert_eq!(h.state.tabs.groups.shown_of(t), t, "t still shows");
+        assert_eq!(h.state.focused, Some(b2.id), "b2 keeps the focus");
+    }
+
+    #[test]
+    fn a_join_asked_before_the_map_stays_behind_another_programs_tab() {
+        let (mut h, [_a, mut b], t, b1) = group_with_another_programs_tab();
+        let tabs = b.bind_tabs();
+        let b2 = h.map_toplevel_after(&mut b, "app", 300, 200, |hs, c, b2| {
+            let shells = &c.side.shells;
+            tabs.join(&shells[b2.shell].toplevel, &shells[b1.shell].toplevel);
+            hs.roundtrip(c);
+        });
+        h.roundtrip(&mut b);
+        assert_eq!(h.state.tabs.groups.members_of(t), vec![t, b1.id, b2.id]);
+        assert_eq!(h.state.tabs.groups.shown_of(t), t, "t still shows");
+        assert_eq!(h.state.focused, Some(t), "t keeps the focus");
+    }
+
+    #[test]
+    fn a_join_next_to_its_own_programs_shown_tab_shows_and_takes_the_focus() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let tabs = c.bind_tabs();
+        let one = h.map_toplevel(&mut c, "app", 300, 200);
+        let two = h.map_toplevel(&mut c, "app", 300, 200);
+        h.state.join_tabs(two.id, one.id, usize::MAX, false);
+        h.state.select_tab(one.id);
+        h.state.focus_window(one.id);
+        let three = h.map_toplevel(&mut c, "app", 300, 200);
+        h.state.focus_window(one.id);
+        let shells = &c.side.shells;
+        tabs.join(&shells[three.shell].toplevel, &shells[one.shell].toplevel);
+        h.roundtrip(&mut c);
+        let groups = &h.state.tabs.groups;
+        assert_eq!(groups.members_of(one.id), vec![one.id, three.id, two.id]);
+        assert_eq!(groups.shown_of(one.id), three.id, "the new tab shows");
+        assert_eq!(h.state.focused, Some(three.id), "with the focus");
     }
 
     #[test]

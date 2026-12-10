@@ -1636,6 +1636,16 @@ impl TestClient {
             .bind(name, 1, &self.qh(), ())
     }
 
+    pub fn bind_tabs(&self) -> tabs_client::reprise_tabs_v1::RepriseTabsV1 {
+        let name = (self.side.globals.iter())
+            .find(|(_, i, _)| i == "reprise_tabs_v1")
+            .map(|(n, _, _)| *n)
+            .expect("reprise_tabs_v1 is advertised");
+        (self.side.registry.as_ref())
+            .expect("wl_registry")
+            .bind(name, 1, &self.qh(), ())
+    }
+
     pub fn bind_reopen(&self) -> reopen_client::reprise_reopen_v1::RepriseReopenV1 {
         let name = (self.side.globals.iter())
             .find(|(_, i, _)| i == "reprise_reopen_v1")
@@ -2761,6 +2771,20 @@ pub mod reopen_client {
 }
 
 wc::delegate_noop!(ClientSide: ignore reopen_client::reprise_reopen_v1::RepriseReopenV1);
+
+pub mod tabs_client {
+    pub mod __interfaces {
+        use wayland_client::backend as wayland_backend;
+        use wayland_protocols::xdg::shell::client::__interfaces::*;
+        wayland_scanner::generate_interfaces!("protocols/reprise-tabs-v1.xml");
+    }
+    use self::__interfaces::*;
+    use wayland_client;
+    use wayland_protocols::xdg::shell::client::*;
+    wayland_scanner::generate_client_code!("protocols/reprise-tabs-v1.xml");
+}
+
+wc::delegate_noop!(ClientSide: ignore tabs_client::reprise_tabs_v1::RepriseTabsV1);
 
 pub mod caption_client {
     pub mod __interfaces {
