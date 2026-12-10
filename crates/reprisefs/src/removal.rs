@@ -524,6 +524,86 @@ mod tests {
         drop(stall);
     }
 
+    #[test]
+    fn a_slow_fingerprint_walk_is_no_stall() {
+        let t = tempfile::tempdir().unwrap();
+        let copy = t.path().join("copy");
+        tree(&copy, 500);
+        let landed = crate::undo::landed(&copy);
+        assert!(landed.is_some());
+        let root = t.path().join("Trash");
+        std::fs::create_dir_all(root.join("files")).unwrap();
+        crate::testfs::slow::set(&copy, Duration::from_millis(1));
+        let (wtx, woke) = channel();
+        let job = RemoveJob::start_metered(
+            vec![Removal::Undo {
+                step: crate::undo::Undoable::Copied(copy.clone(), landed),
+                erase: false,
+                since: Since::Copied,
+            }],
+            Some(Bins::new(root, Vec::new())),
+            Arc::new(Meter::default()),
+            Duration::from_millis(100),
+            move || {
+                let _ = wtx.send(());
+            },
+        );
+        let got = run(job, woke);
+        crate::testfs::slow::clear(&copy);
+        assert!(
+            matches!(
+                got.as_slice(),
+                [
+                    RemoveEvent::Done {
+                        index: 0,
+                        removed: Removed::Undone(_)
+                    },
+                    RemoveEvent::Finished,
+                ]
+            ),
+            "a walk that reads an entry each millisecond goes on past a 100 ms watch: {got:?}"
+        );
+        assert!(!copy.exists(), "the copy went to the bin");
+    }
+
+    #[test]
+    fn an_undo_cancelled_during_the_fingerprint_walk_leaves_the_copy() {
+        let t = tempfile::tempdir().unwrap();
+        let copy = t.path().join("copy");
+        tree(&copy, 500);
+        let landed = crate::undo::landed(&copy);
+        let root = t.path().join("Trash");
+        std::fs::create_dir_all(root.join("files")).unwrap();
+        crate::testfs::slow::set(&copy, Duration::from_millis(1));
+        let m = Arc::new(Meter::default());
+        let (wtx, woke) = channel();
+        let job = RemoveJob::start_metered(
+            vec![Removal::Undo {
+                step: crate::undo::Undoable::Copied(copy.clone(), landed),
+                erase: false,
+                since: Since::Copied,
+            }],
+            Some(Bins::new(root, Vec::new())),
+            m.clone(),
+            Duration::from_secs(30),
+            move || {
+                let _ = wtx.send(());
+            },
+        );
+        while m.phase() != Phase::Copying {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        std::thread::sleep(Duration::from_millis(50));
+        m.cancel();
+        let got = run(job, woke);
+        crate::testfs::slow::clear(&copy);
+        assert!(
+            matches!(got.as_slice(), [RemoveEvent::Finished]),
+            "a cancelled Undo undoes nothing: {got:?}"
+        );
+        assert!(copy.exists(), "the copy stays");
+    }
+
     /// An undo of a two-item move runs its steps last item first; once a step fails the rest
     /// stops, and what is left goes back on the stack in the batch's order.
     #[test]

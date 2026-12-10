@@ -2294,6 +2294,37 @@ mod tests {
     }
 
     #[test]
+    fn a_timed_out_zip_undo_keeps_its_copy() {
+        let not_responding = || io::Error::new(io::ErrorKind::TimedOut, "not responding");
+        let other = || io::Error::other("the zip cannot be read");
+        for (error, why) in [
+            (not_responding(), "a give-up is not the step's own answer"),
+            (other(), "no error but the step's own lets a copy go"),
+        ] {
+            let (t, a, b) = two_windows();
+            let (u, copy) = deleted_in(&a, &t.path().join("a.zip"), 1);
+            a.push(u);
+            let (undo, running) = a.take().unwrap();
+            let left = a.put_back(undo, running, 0, Some(&error), Reversed::default());
+            assert!(left.is_some(), "{why}: the entry goes back");
+            assert_eq!(b.label(), Some(crate::undo::Label::Delete), "{why}");
+            assert!(copy.is_file(), "{why}: the copy stays with its entry");
+        }
+
+        let (t, a, b) = two_windows();
+        let (u, copy) = deleted_in(&a, &t.path().join("a.zip"), 1);
+        a.push(u);
+        let (undo, running) = a.take().unwrap();
+        std::fs::remove_file(&copy).unwrap();
+        let left = a.put_back(undo, running, 0, Some(&other()), Reversed::default());
+        assert_eq!(
+            left, None,
+            "a Delete whose copy is gone can never be undone"
+        );
+        assert_eq!(b.label(), None);
+    }
+
+    #[test]
     fn a_new_session_removes_every_copy_of_its_own_history_but_one_held() {
         let (t, a, _) = two_windows();
         let zip = t.path().join("a.zip");

@@ -307,6 +307,10 @@ impl Undoable {
         out: &mut Reversed,
     ) -> io::Result<()> {
         let mut trash_in = |path: &Path, remove: fn(&Path) -> io::Result<()>| {
+            // A job given up on during the check before has put its entry back to try again.
+            if crate::progress::current().is_some_and(|m| m.cancelled()) {
+                return Err(io::ErrorKind::Interrupted.into());
+            }
             let bins = bins.ok_or_else(trash::NoTrash::error)?;
             match bins.trash(path) {
                 Ok((t, gone)) => {
@@ -394,7 +398,11 @@ impl Undoable {
                 Ok(())
             }
             Undoable::Trash(t) => {
-                let now = trash::trashed(&t.files)?;
+                let now = trash::trashed(&t.files).map_err(|e| {
+                    let bin_there = trash::info_path(&t.files)
+                        .is_ok_and(|info| info.parent().is_some_and(Path::is_dir));
+                    lost_if(e, bin_there)
+                })?;
                 if (&now.original, now.deleted) != (&t.original, t.deleted) {
                     return Err(replaced(&t.files));
                 }
@@ -506,6 +514,18 @@ impl Undoable {
             } => out.push(kept.copy.clone()),
             Undoable::Batch(items) => items.iter().for_each(|i| i.copies(out)),
             _ => {}
+        }
+    }
+
+    /// Whether it is a Delete in a zip whose copy is still a file: the copy is all that holds what
+    /// the Delete took out, so the step stays until it lands or the copy is set out.
+    fn holds_copy(&self) -> bool {
+        match self {
+            Undoable::InZip {
+                wrote: ZipUndo::Deleted(kept),
+                ..
+            } => std::fs::symlink_metadata(&kept.copy).is_ok_and(|meta| meta.is_file()),
+            _ => false,
         }
     }
 
@@ -662,15 +682,22 @@ impl Undo {
 
     /// What goes back on the stack once the first `done` steps were reversed and the next one
     /// failed with `error`, or a cancel stopped there (`None`). A step its Recycle Bin refused
-    /// ([`NoBin`]) keeps the rest for an Undo that erases, a Delete in a zip whose copy stays
-    /// ([`CopyKept`]) and a cancel keep it to try again, and another failure keeps a batch's rest
-    /// and drops a single step.
+    /// ([`NoBin`]) keeps the rest for an Undo that erases; a Delete in a zip whose copy is still
+    /// there, a job given up on as not responding and a cancel keep it to try again. A failure
+    /// no retry changes ([`settled`]) drops the failed step and keeps a batch's rest; any other
+    /// keeps a batch's rest with the failed step first and drops a single step.
     pub fn left(self, done: usize, error: Option<&io::Error>) -> Option<Undoable> {
-        let keep = match error {
-            Some(e) => NoBin::of(e).is_some() || CopyKept::of(e).is_some() || self.batch,
-            None => true,
+        let holds_copy = self.steps.get(done).is_some_and(Undoable::holds_copy);
+        let (keep, from) = match error {
+            None => (true, done),
+            Some(e) if e.kind() == io::ErrorKind::TimedOut || NoBin::of(e).is_some() => {
+                (true, done)
+            }
+            Some(e) if CopyKept::of(e).is_some() || holds_copy => (true, done),
+            Some(e) if settled(e) => (self.batch, done + 1),
+            Some(_) => (self.batch, done),
         };
-        let mut rest: Vec<Undoable> = self.steps.into_iter().skip(done).collect();
+        let mut rest: Vec<Undoable> = self.steps.into_iter().skip(from).collect();
         if rest.is_empty() || !keep {
             return None;
         }
@@ -929,10 +956,11 @@ fn unmerged_text(into: &Path, from: &Path, stayed: &crate::ops::Unmerged) -> Str
 /// now: it was moved, deleted or replaced since, so reversing it would act on the wrong file.
 fn same_item(path: &Path, id: Option<FileId>) -> io::Result<std::fs::Metadata> {
     let meta = std::fs::symlink_metadata(path).map_err(|e| match e.kind() {
-        io::ErrorKind::NotFound => io::Error::new(
-            io::ErrorKind::NotFound,
-            tr!("undo-item-gone", name = crate::bincap::label(path)),
-        ),
+        io::ErrorKind::NotFound => {
+            let label = crate::bincap::label(path);
+            let gone = io::Error::new(e.kind(), tr!("undo-item-gone", name = label));
+            lost_if(gone, id.is_some_and(|(dev, _)| on_drive(path, dev)))
+        }
         _ => e,
     })?;
     if id.is_some_and(|id| id != (meta.dev(), meta.ino())) {
@@ -941,11 +969,47 @@ fn same_item(path: &Path, id: Option<FileId>) -> io::Result<std::fs::Metadata> {
     Ok(meta)
 }
 
+/// Whether the nearest folder above `path` that exists is on the drive `dev`, so an item recorded
+/// there that is not found is gone, and not on a drive that is not mounted.
+fn on_drive(path: &Path, dev: u64) -> bool {
+    (path.ancestors().skip(1))
+        .find_map(|a| std::fs::metadata(a).ok())
+        .is_some_and(|m| m.dev() == dev)
+}
+
+/// `e` as [`Lost`] when it is a NotFound and the place that held the item is `there`.
+fn lost_if(e: io::Error, there: bool) -> io::Error {
+    if e.kind() == io::ErrorKind::NotFound && there {
+        io::Error::new(io::ErrorKind::NotFound, Lost(e.to_string()))
+    } else {
+        e
+    }
+}
+
 fn replaced(path: &Path) -> io::Error {
     io::Error::new(
         io::ErrorKind::NotFound,
-        tr!("undo-item-replaced", name = crate::bincap::label(path)),
+        Lost(tr!("undo-item-replaced", name = crate::bincap::label(path))),
     )
+}
+
+/// Why Undo stopped at an item that is gone or was replaced since it was recorded.
+#[derive(Debug)]
+struct Lost(String);
+
+impl std::fmt::Display for Lost {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Lost {}
+
+/// Whether a step failed with `e` for good: its item changed ([`Changed`]), is gone or was
+/// replaced ([`Lost`]) since, so a retry fails the same way.
+fn settled(e: &io::Error) -> bool {
+    e.get_ref()
+        .is_some_and(|e| e.is::<Changed>() || e.is::<Lost>())
 }
 
 /// A copy as it landed: its [`FileId`], and the fingerprint of everything in it then
@@ -960,7 +1024,7 @@ pub struct Landed {
 /// landed (`since`).
 fn unchanged(path: &Path, l: &Landed, since: Since) -> io::Result<()> {
     same_item(path, Some(l.id))?;
-    if contents(path)? != l.contents {
+    if contents(path, Walk::UntilCancel)? != l.contents {
         return Err(Changed::error(path, since, false));
     }
     Ok(())
@@ -1020,14 +1084,34 @@ impl std::error::Error for Changed {}
 pub fn landed(path: &Path) -> Option<Landed> {
     Some(Landed {
         id: file_id(path)?,
-        contents: contents(path).ok()?,
+        contents: contents(path, Walk::ToEnd).ok()?,
     })
+}
+
+/// How far a fingerprint walk goes when its job is cancelled.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Walk {
+    /// A put recording what landed: the item stays, and its Undo checks against this.
+    ToEnd,
+    /// The check before an Undo: it stops with Interrupted, as the Undo will not go on.
+    UntilCancel,
+}
+
+impl Walk {
+    /// One entry read: a step of this thread's job, so its watch sees the walk moving.
+    fn step(self) -> io::Result<()> {
+        crate::progress::step();
+        if self == Walk::UntilCancel && crate::progress::current().is_some_and(|m| m.cancelled()) {
+            return Err(io::ErrorKind::Interrupted.into());
+        }
+        Ok(())
+    }
 }
 
 /// A fingerprint of `path` and everything in it: each entry's path under `path`, inode and type,
 /// and a file's or link's size and modification time. Change times and folder times stay out,
 /// since a rename and its undo move them without changing anything in the copy.
-pub(crate) fn contents(path: &Path) -> io::Result<u64> {
+pub(crate) fn contents(path: &Path, walk: Walk) -> io::Result<u64> {
     let mut sum = 0u64;
     let mut todo = vec![PathBuf::new()];
     while let Some(rel) = todo.pop() {
@@ -1037,6 +1121,9 @@ pub(crate) fn contents(path: &Path) -> io::Result<u64> {
         } else {
             path.join(&rel)
         };
+        walk.step()?;
+        #[cfg(test)]
+        crate::testfs::slow::crawl(&at);
         let m = std::fs::symlink_metadata(&at)?;
         let file = (!m.is_dir()).then(|| (m.size(), m.mtime(), m.mtime_nsec()));
         sum = sum.wrapping_add(entry_sum(&rel, m.ino(), m.mode(), file));
@@ -1051,7 +1138,11 @@ pub(crate) fn contents(path: &Path) -> io::Result<u64> {
 
 /// [`contents`] of `name` in the open folder `dir`, each folder in it opened from its parent's
 /// descriptor through no link.
-pub(crate) fn contents_at(dir: std::os::fd::BorrowedFd, name: &std::ffi::CStr) -> io::Result<u64> {
+pub(crate) fn contents_at(
+    dir: std::os::fd::BorrowedFd,
+    name: &std::ffi::CStr,
+    walk: Walk,
+) -> io::Result<u64> {
     use crate::ops::at::{open_dir, stat_at, stat_fd};
     use std::os::unix::ffi::OsStrExt;
     use std::rc::Rc;
@@ -1063,6 +1154,7 @@ pub(crate) fn contents_at(dir: std::os::fd::BorrowedFd, name: &std::ffi::CStr) -
     )];
     while let Some((rel, parent, name)) = todo.pop() {
         use std::os::fd::AsFd;
+        walk.step()?;
         let st = stat_at(parent.as_fd(), &name)?;
         if st.st_mode & libc::S_IFMT != libc::S_IFDIR {
             let file = Some((st.st_size as u64, st.st_mtime, st.st_mtime_nsec));
@@ -1532,12 +1624,14 @@ mod tests {
         fs::write(top.join("g.txt"), "g").unwrap();
         std::os::unix::fs::symlink("/", top.join("a/up")).unwrap();
         let dir = open_dir(cwd(), &c_path(t.path()).unwrap(), true).unwrap();
-        let at = |name: &str| contents_at(dir.as_fd(), &c_name(name.as_ref()).unwrap()).unwrap();
-        assert_eq!(at("top"), contents(&top).unwrap());
+        let at = |name: &str| {
+            contents_at(dir.as_fd(), &c_name(name.as_ref()).unwrap(), Walk::ToEnd).unwrap()
+        };
+        assert_eq!(at("top"), contents(&top, Walk::ToEnd).unwrap());
         let file = t.path().join("top/g.txt");
         let sub = open_dir(dir.as_fd(), c"top", false).unwrap();
-        let g = contents_at(sub.as_fd(), c"g.txt").unwrap();
-        assert_eq!(g, contents(&file).unwrap());
+        let g = contents_at(sub.as_fd(), c"g.txt", Walk::ToEnd).unwrap();
+        assert_eq!(g, contents(&file, Walk::ToEnd).unwrap());
     }
 
     #[test]
@@ -2565,6 +2659,139 @@ mod tests {
 
         assert_eq!(fs::read_to_string(&moved_from).unwrap(), "moved");
         assert_eq!(u.label(), None);
+    }
+
+    #[test]
+    fn a_batch_with_a_changed_step_undoes_the_rest() {
+        let edited: fn(&Path) = |c| fs::write(c, "edited since it was copied").unwrap();
+        let gone: fn(&Path) = |c| fs::remove_file(c).unwrap();
+        let replaced: fn(&Path) = |c| {
+            let other = c.with_extension("new");
+            fs::write(&other, "c.txt").unwrap();
+            fs::rename(&other, c).unwrap();
+        };
+        for (row, since) in [("changed", edited), ("gone", gone), ("replaced", replaced)] {
+            let t = tempfile::tempdir().unwrap();
+            let p = |n: &str| t.path().join(n);
+            let bins = trash::Bins::new(p("Trash"), Vec::new());
+            let mut u = UndoStack::default();
+            fs::write(p("new.txt"), "renamed").unwrap();
+            u.push(Undoable::Rename {
+                from: p("old.txt"),
+                to: p("new.txt"),
+                id: file_id(&p("new.txt")),
+            });
+            let copies = ["a.txt", "b.txt", "c.txt"].map(|n| {
+                fs::write(p(n), n).unwrap();
+                Undoable::Copied(p(n), landed(&p(n)))
+            });
+            u.push_all(copies.to_vec());
+            since(&p("c.txt"));
+
+            u.undo_in(Some(&bins), false).unwrap().unwrap_err();
+            assert_eq!(u.label(), Some(Label::Copy), "{row}: the rest of the copy");
+            u.undo_in(Some(&bins), false).unwrap().unwrap();
+            assert!(!p("a.txt").exists() && !p("b.txt").exists(), "{row}");
+            assert_eq!(u.label(), Some(Label::Rename), "{row}: the entry below");
+            u.undo_in(Some(&bins), false).unwrap().unwrap();
+            assert!(p("old.txt").exists(), "{row}");
+            assert_eq!(u.label(), None, "{row}");
+        }
+    }
+
+    #[test]
+    fn a_batch_with_a_step_gone_from_the_bin_undoes_the_rest() {
+        let t = tempfile::tempdir().unwrap();
+        let p = |n: &str| t.path().join(n);
+        let root = p("Trash");
+        let bins = trash::Bins::new(root.clone(), Vec::new());
+        let mut u = UndoStack::default();
+        fs::write(p("new.txt"), "renamed").unwrap();
+        u.push(Undoable::Rename {
+            from: p("old.txt"),
+            to: p("new.txt"),
+            id: file_id(&p("new.txt")),
+        });
+        let binned = ["a.txt", "b.txt", "c.txt"].map(|n| {
+            fs::write(p(n), n).unwrap();
+            trash::trash_in(&root, &p(n)).unwrap()
+        });
+        let (files, info) = (binned[2].files.clone(), binned[2].info.clone());
+        u.push_all(binned.into_iter().map(Undoable::Trash).collect());
+        fs::remove_file(files).unwrap();
+        fs::remove_file(info).unwrap();
+
+        u.undo_in(Some(&bins), false).unwrap().unwrap_err();
+        assert_eq!(u.label(), Some(Label::Delete), "the rest of the Delete");
+        u.undo_in(Some(&bins), false).unwrap().unwrap();
+        assert!(p("a.txt").exists() && p("b.txt").exists());
+        assert_eq!(u.label(), Some(Label::Rename), "the entry below");
+    }
+
+    #[test]
+    fn a_step_on_a_drive_not_there_stays_to_try_again() {
+        let t = tempfile::tempdir().unwrap();
+        let p = |n: &str| t.path().join(n);
+        let bins = trash::Bins::new(p("Trash"), Vec::new());
+        fs::write(p("a.txt"), "a").unwrap();
+        fs::write(p("c.txt"), "c").unwrap();
+        let mut on_other_drive = landed(&p("c.txt")).unwrap();
+        on_other_drive.id.0 = on_other_drive.id.0.wrapping_add(1);
+        fs::remove_file(p("c.txt")).unwrap();
+        let mut u = UndoStack::default();
+        u.push_all(vec![
+            Undoable::Copied(p("a.txt"), landed(&p("a.txt"))),
+            Undoable::Copied(p("c.txt"), Some(on_other_drive)),
+        ]);
+
+        for _ in 0..2 {
+            u.undo_in(Some(&bins), false).unwrap().unwrap_err();
+            assert_eq!(u.label(), Some(Label::Copy), "the step stays first");
+        }
+        assert!(p("a.txt").exists(), "nothing below it is undone meanwhile");
+    }
+
+    #[test]
+    fn a_timed_out_step_stays_as_on_a_cancel() {
+        let t = tempfile::tempdir().unwrap();
+        let a = t.path().join("a.txt");
+        fs::write(&a, "a").unwrap();
+        let mut u = UndoStack::default();
+        u.push(Undoable::Copied(a.clone(), landed(&a)));
+        let undo = u.take().unwrap();
+        let timed_out = io::Error::new(io::ErrorKind::TimedOut, "not responding");
+        assert!(
+            matches!(undo.left(0, Some(&timed_out)), Some(Undoable::Copied(p, _)) if p == a),
+            "the step stays to try again"
+        );
+    }
+
+    #[test]
+    fn only_an_undo_check_stops_its_walk_on_a_cancel() {
+        let t = tempfile::tempdir().unwrap();
+        let copy = t.path().join("copy");
+        fs::create_dir_all(&copy).unwrap();
+        fs::write(copy.join("a.txt"), "a").unwrap();
+        let whole = contents(&copy, Walk::ToEnd).unwrap();
+        let m = std::sync::Arc::new(crate::progress::Meter::default());
+        m.cancel();
+        let (put, check) = crate::progress::metered(&m, || {
+            let dir = std::fs::File::open(t.path()).unwrap();
+            use std::os::fd::AsFd;
+            assert_eq!(
+                contents_at(dir.as_fd(), c"copy", Walk::UntilCancel)
+                    .unwrap_err()
+                    .kind(),
+                io::ErrorKind::Interrupted,
+                "a merge's check stops"
+            );
+            (
+                contents(&copy, Walk::ToEnd),
+                contents(&copy, Walk::UntilCancel),
+            )
+        });
+        assert_eq!(put.unwrap(), whole, "a put's walk reads to the end");
+        assert_eq!(check.unwrap_err().kind(), io::ErrorKind::Interrupted);
     }
 
     #[test]

@@ -1621,6 +1621,8 @@ fn take_lock(lock: std::fs::File, zip: &Path, m: &Meter) -> Result<Option<Locked
             waited = true;
             m.set_phase(Phase::Waiting);
         }
+        // A refused try is headway for the job's watch; a flock stuck in the kernel is none.
+        m.stir();
         #[cfg(test)]
         tests::reached(zip, tests::Hook::Waiting);
         std::thread::sleep(HELD_EVERY);
@@ -2495,6 +2497,42 @@ mod tests {
         REFUSED.lock().unwrap().retain(|(z, _)| *z != zip);
         assert!(out.is_err(), "another error fails the rewrite");
         assert_eq!(held(&zip), ["a.txt"]);
+    }
+
+    #[test]
+    fn a_wait_on_a_held_lock_is_no_stall() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let (_t, zip) = zip_of(&[("a.txt", "a")], &[]);
+        let m = meter();
+        let ended = Arc::new(AtomicBool::new(false));
+        let (gave_up, given) = std::sync::mpsc::channel();
+        crate::progress::watch(
+            &m,
+            &ended,
+            Duration::from_millis(100),
+            "lockwait",
+            move |_| {
+                let _ = gave_up.send(());
+            },
+        );
+        REFUSED
+            .lock()
+            .unwrap()
+            .push((zip.clone(), libc::EWOULDBLOCK));
+        let waiter = std::thread::spawn({
+            let (zip, m) = (zip.clone(), m.clone());
+            move || {
+                let lock = std::fs::File::open(&zip).unwrap();
+                take_lock(lock, &zip, &m).map(|l| l.is_some())
+            }
+        });
+        std::thread::sleep(Duration::from_millis(600));
+        REFUSED.lock().unwrap().retain(|(z, _)| *z != zip);
+        let got = waiter.join().unwrap();
+        ended.store(true, Ordering::Release);
+        assert_eq!(got, Ok(true), "the lock is taken once it is free");
+        assert!(given.try_recv().is_err(), "no give-up over six deadlines");
+        assert_eq!(m.phase(), Phase::Preparing);
     }
 
     #[test]

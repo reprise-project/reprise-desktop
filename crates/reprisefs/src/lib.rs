@@ -337,4 +337,32 @@ pub(crate) mod testfs {
                 })
         }
     }
+
+    /// Folders where each entry a walk reads ([`crawl`]) takes a set time, as on a mount where
+    /// every `lstat` is a round trip.
+    pub mod slow {
+        use std::path::{Path, PathBuf};
+        use std::sync::Mutex;
+        use std::time::Duration;
+
+        static SLOW: Mutex<Vec<(PathBuf, Duration)>> = Mutex::new(Vec::new());
+
+        pub fn set(dir: &Path, per: Duration) {
+            SLOW.lock().unwrap().push((dir.to_path_buf(), per));
+        }
+
+        pub fn clear(dir: &Path) {
+            SLOW.lock().unwrap().retain(|(d, _)| d != dir);
+        }
+
+        /// Sleeps the set time when `path` lies in a slow folder.
+        pub fn crawl(path: &Path) {
+            let per = (SLOW.lock().unwrap().iter())
+                .find(|(d, _)| path.starts_with(d))
+                .map(|(_, per)| *per);
+            if let Some(per) = per {
+                std::thread::sleep(per);
+            }
+        }
+    }
 }

@@ -25,7 +25,7 @@ use super::{Trashed, bin_root, deletion_date, info_name, item_name, original_pat
 use crate::bincap;
 use crate::bindir::{BinDir, open_beneath, with_owner_write};
 use crate::ops::at::{c_name, c_path, cwd, open_dir, rename_free, stat_at};
-use crate::undo::{Changed, MergeStep, MergedFrom, Since, Undoable};
+use crate::undo::{Changed, MergeStep, MergedFrom, Since, Undoable, Walk};
 
 #[cfg(test)]
 thread_local! {
@@ -184,7 +184,11 @@ pub(crate) fn unmerge(
         Err(e) if e.raw_os_error() == Some(libc::ENOENT) => return stays(Stays::Gone, held_stays),
         Err(e) => return Err(e),
     }
-    if crate::undo::contents_at(folder.as_fd(), &leaf).ok() != Some(landed.contents) {
+    let now = match crate::undo::contents_at(folder.as_fd(), &leaf, Walk::UntilCancel) {
+        Err(e) if e.kind() == io::ErrorKind::Interrupted => return Err(e),
+        now => now.ok(),
+    };
+    if now != Some(landed.contents) {
         return stays(
             Stays::Changed(Changed::error(&at, since, false)),
             held_stays,
