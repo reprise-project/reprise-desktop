@@ -7,7 +7,7 @@ use crate::sizing::draw_scale;
 use crate::{Event, Host, MAIN, Scaling, Shell, WinId, filedlg, shmpool};
 use reprisekit::controls::form;
 use reprisekit::controls::menu::MenuCtx;
-use reprisekit::raster::{Canvas, Rect};
+use reprisekit::raster::{Canvas, Order, Rect, Target, Turn};
 use reprisekit::textedit::TextSpot;
 use smithay_client_toolkit::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay_client_toolkit::reexports::protocols::wp::fractional_scale::v1::client::wp_fractional_scale_v1;
@@ -67,6 +67,41 @@ impl Host {
         if drawn != s.scaling.drawn || s.scaling.layer_scale() != layer_was {
             s.dirty = true;
             s.layer_failed = None;
+        }
+    }
+
+    /// What slot `i` draws for at `scale`: the target the outputs it is on agree on, or the only
+    /// output's before it has entered one.
+    fn target_for(&self, i: usize, scale: i32) -> Target {
+        let s = &self.slots[i];
+        let fractional = (s.scaling.fraction_120)
+            .map_or(f64::from(s.scaling.buffer_scale), |n| f64::from(n) / 120.0);
+        let all: Vec<wl_output::WlOutput>;
+        let on = if s.outputs.is_empty() {
+            all = self.output_state.outputs().collect();
+            if all.len() == 1 { &all[..] } else { &[] }
+        } else {
+            &s.outputs[..]
+        };
+        let targets = on.iter().map(|o| {
+            let info = self.output_state.info(o)?;
+            let order = order(info.subpixel);
+            Some(Target::client(
+                self.look.subpixel,
+                order,
+                turn(info.transform),
+                fractional,
+            ))
+        });
+        shared(targets, scale)
+    }
+
+    /// Marks slot `i` for drawing when the target its text takes has changed.
+    fn retarget(&mut self, i: usize) {
+        let s = &self.slots[i];
+        let scale = draw_scale(s.scaling.fraction_120, s.scaling.buffer_scale, s.size);
+        if self.target_for(i, scale) != s.canvas.target() {
+            self.slots[i].dirty = true;
         }
     }
 
@@ -175,14 +210,15 @@ impl Host {
             log::info!("shm buffers are back");
         }
         self.ctx.icons.set_scale(scale);
+        let target = self.target_for(i, scale);
         // Read once: the clear, the motion frame and the copy must agree on it.
         let keeps = self.app.keeps_canvas(id);
         // Cleared: an app may leave a region alone and expect it transparent.
         let mut canvas = std::mem::replace(&mut self.slots[i].canvas, Canvas::new(0, 0));
         let mut fresh =
-            (canvas.width, canvas.height, canvas.scale()) == (w as u32, h as u32, scale);
+            (canvas.width, canvas.height, canvas.target()) == (w as u32, h as u32, target);
         if !fresh {
-            canvas = Canvas::with_scale(w as u32, h as u32, scale);
+            canvas = Canvas::with_target(w as u32, h as u32, target);
         } else if !keeps {
             canvas.pixels.fill(0);
         }
@@ -687,6 +723,12 @@ impl CompositorHandler for Host {
         surface: &wl_surface::WlSurface,
         output: &wl_output::WlOutput,
     ) {
+        if let Some(i) = (self.slots.iter()).position(|s| s.window.wl_surface() == surface)
+            && !self.slots[i].outputs.contains(output)
+        {
+            self.slots[i].outputs.push(output.clone());
+            self.retarget(i);
+        }
         let info = self.output_state.info(output);
         if let Some(size) = info.as_ref().and_then(|i| i.logical_size)
             && self
@@ -713,9 +755,13 @@ impl CompositorHandler for Host {
         &mut self,
         _: &Connection,
         _: &QueueHandle<Self>,
-        _: &wl_surface::WlSurface,
-        _: &wl_output::WlOutput,
+        surface: &wl_surface::WlSurface,
+        output: &wl_output::WlOutput,
     ) {
+        if let Some(i) = (self.slots.iter()).position(|s| s.window.wl_surface() == surface) {
+            self.slots[i].outputs.retain(|o| o != output);
+            self.retarget(i);
+        }
     }
 }
 
@@ -726,11 +772,23 @@ impl OutputHandler for Host {
     fn new_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {
         self.outputs_changed(None);
     }
-    fn update_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {
+    fn update_output(&mut self, _: &Connection, _: &QueueHandle<Self>, o: wl_output::WlOutput) {
         self.outputs_changed(None);
+        // A turn may lay the panel's subpixels another way across the windows on it.
+        for i in 0..self.slots.len() {
+            if self.slots[i].outputs.contains(&o) {
+                self.retarget(i);
+            }
+        }
     }
     fn output_destroyed(&mut self, _: &Connection, _: &QueueHandle<Self>, o: wl_output::WlOutput) {
         self.outputs_changed(Some(&o));
+        for i in 0..self.slots.len() {
+            if self.slots[i].outputs.contains(&o) {
+                self.slots[i].outputs.retain(|x| x != &o);
+                self.retarget(i);
+            }
+        }
     }
 }
 
@@ -780,4 +838,71 @@ pub(crate) fn ring(panel: Rect, border: i32) -> Vec<Rect> {
             inner.height,
         ),
     ]
+}
+
+/// The target every one of `targets` agrees on at `scale`, else grey text at `scale`; `None` is an
+/// output not described yet.
+fn shared(targets: impl IntoIterator<Item = Option<Target>>, scale: i32) -> Target {
+    let mut targets = targets.into_iter();
+    let first = targets.next().flatten();
+    first
+        .filter(|t| t.scale() == scale && targets.all(|o| o == Some(*t)))
+        .unwrap_or(Target::plain(scale))
+}
+
+/// wl_output's subpixel order as the kit names it.
+fn order(s: wl_output::Subpixel) -> Order {
+    match s {
+        wl_output::Subpixel::None => Order::None,
+        wl_output::Subpixel::HorizontalRgb => Order::Rgb,
+        wl_output::Subpixel::HorizontalBgr => Order::Bgr,
+        wl_output::Subpixel::VerticalRgb => Order::Vrgb,
+        wl_output::Subpixel::VerticalBgr => Order::Vbgr,
+        _ => Order::Unknown,
+    }
+}
+
+/// wl_output's transform as the kit names it.
+fn turn(t: wl_output::Transform) -> Turn {
+    match t {
+        wl_output::Transform::_90 => Turn::R90,
+        wl_output::Transform::_180 => Turn::R180,
+        wl_output::Transform::_270 => Turn::R270,
+        wl_output::Transform::Flipped => Turn::Flipped,
+        wl_output::Transform::Flipped90 => Turn::Flipped90,
+        wl_output::Transform::Flipped180 => Turn::Flipped180,
+        wl_output::Transform::Flipped270 => Turn::Flipped270,
+        _ => Turn::Normal,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use reprisekit::raster::{Lcd, Subpixel};
+
+    fn on(order: Order) -> Option<Target> {
+        Some(Target::client(Subpixel::Auto, order, Turn::Normal, 1.0))
+    }
+
+    #[test]
+    fn a_window_on_outputs_that_agree_takes_their_order() {
+        let t = shared([on(Order::Rgb), on(Order::Rgb)], 1);
+        assert_eq!(t.lcd(), Some(Lcd::Rgb));
+    }
+
+    #[test]
+    fn a_window_across_outputs_whose_orders_differ_draws_grey() {
+        assert_eq!(
+            shared([on(Order::Rgb), on(Order::Bgr)], 1),
+            Target::plain(1)
+        );
+        assert_eq!(shared([on(Order::Rgb), None], 1), Target::plain(1));
+    }
+
+    #[test]
+    fn a_window_on_no_output_or_at_another_scale_draws_grey() {
+        assert_eq!(shared([], 1), Target::plain(1));
+        assert_eq!(shared([on(Order::Rgb)], 2), Target::plain(2));
+    }
 }

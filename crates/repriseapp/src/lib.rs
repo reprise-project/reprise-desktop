@@ -259,6 +259,8 @@ struct Slot {
     suspended: bool,
     configured: bool,
     dirty: bool,
+    /// The outputs the surface is on; its text takes their subpixel order when they agree.
+    outputs: Vec<wayland_client::protocol::wl_output::WlOutput>,
     /// The last buffer is not shown yet; `draw` waits for its frame
     /// callback so a lagging compositor cannot queue a pool per configure
     /// (EMFILE).
