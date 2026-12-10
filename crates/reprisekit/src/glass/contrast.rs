@@ -430,8 +430,18 @@ mod tests {
     use crate::glass::{Settings, Style};
 
     fn style(look: Style, c: Contrast, d: i32) -> Arc<crate::style::Style> {
+        framed(look, crate::glass::Frame::Rounded, c, d)
+    }
+
+    fn framed(
+        look: Style,
+        frame: crate::glass::Frame,
+        c: Contrast,
+        d: i32,
+    ) -> Arc<crate::style::Style> {
         crate::glass::style(&Settings {
             style: look,
+            frame,
             contrast: Some(c),
             ..Settings::default()
         })
@@ -597,6 +607,137 @@ mod tests {
         }
     }
 
+    /// The device pixels of `part`'s `n`th frame for `state` as rows, with the scale it was
+    /// painted at.
+    fn rows(st: &crate::style::Style, part: Part, state: State, n: usize) -> (Vec<Vec<u32>>, i32) {
+        let img = st.part(part).expect("the part is drawn");
+        let f = img.frame_nth(state, n);
+        let a = img.atlas.scale();
+        let stride = img.atlas.width as i32 * a;
+        let rows = (f.y * a..f.bottom() * a)
+            .map(|y| {
+                (f.x * a..f.right() * a)
+                    .map(|x| img.atlas.pixels[(y * stride + x) as usize])
+                    .collect()
+            })
+            .collect();
+        (rows, img.scale)
+    }
+
+    /// The box round every `ink` pixel in columns `x0..x1` (design px) below the top outline and
+    /// above the bottom one: (left, top, right, bottom), device px, inclusive.
+    fn ink_box(rows: &[Vec<u32>], k: i32, (x0, x1): (i32, i32), ink: u32) -> (i32, i32, i32, i32) {
+        let mut b = (i32::MAX, i32::MAX, -1, -1);
+        for (y, row) in rows
+            .iter()
+            .enumerate()
+            .skip(2 * k as usize)
+            .take(rows.len() - 5 * k as usize)
+        {
+            for x in x0 * k..x1 * k {
+                if row[x as usize] == ink {
+                    let y = y as i32;
+                    b = (b.0.min(x), b.1.min(y), b.2.max(x), b.3.max(y));
+                }
+            }
+        }
+        b
+    }
+
+    #[test]
+    fn square_caption_buttons_keep_a_whole_x_on_the_face_in_each_scheme() {
+        use crate::glass::square::{CLOSE_W, FILL_H, MIN_W};
+        for c in Contrast::ALL {
+            let cs = c.colors();
+            let (face, text) = (cs.button_face.argb(), cs.button_text.argb());
+            for d in [1, 2] {
+                let st = framed(Style::Glass, crate::glass::Frame::Square, c, d);
+                let what = format!("{} @{d}", c.name());
+                let (rows, k) = rows(&st, Part::CaptionGroup, State::Normal, 0);
+                let close = ink_box(&rows, k, (2 * MIN_W, 2 * MIN_W + CLOSE_W), text);
+                assert!(
+                    close.2 > close.0 && close.2 - close.0 < 12 * k && close.3 - close.1 < 12 * k,
+                    "{what}: the close cell's ink is the X alone, {close:?}"
+                );
+                let (cx, cy) = ((close.0 + close.2) / 2, (close.1 + close.3) / 2);
+                assert_eq!(
+                    rows[cy as usize][cx as usize], text,
+                    "{what}: the X crosses"
+                );
+                let low = rows[((FILL_H - 3) * k) as usize][((2 * MIN_W + 4) * k) as usize];
+                assert_eq!(low, face, "{what}: the close cell's lower half");
+            }
+        }
+    }
+
+    #[test]
+    fn caption_boxes_keep_their_pixels_at_a_grown_side_in_each_scheme() {
+        let mut got = Vec::new();
+        for look in [Style::Glass, Style::Onyx] {
+            for c in Contrast::ALL {
+                for d in [1, 2] {
+                    let st = style(look, c, d);
+                    let close = st.part(Part::CloseButton).expect("the part is drawn");
+                    let side = close.frame(State::Normal).height / close.scale + 4;
+                    let grown = st.at_button_side(side).expect("the grown side builds");
+                    for (at, st) in [("", &st), (" grown", &grown)] {
+                        for part in [Part::CaptionGroup, Part::CloseButton, Part::HelpButton] {
+                            let img = st.part(part).expect("the part is drawn");
+                            let key = format!("{look:?} {}{at} {part:?} @{d}", c.name());
+                            got.push((key, crate::pins::fnv(&img.atlas)));
+                        }
+                    }
+                }
+            }
+        }
+        crate::pins::check("glass/contrast_sides", &got);
+    }
+
+    #[test]
+    fn caption_buttons_are_flat_with_whole_glyphs_and_a_lit_cell_in_the_highlight() {
+        for look in [Style::Glass, Style::Onyx] {
+            for c in Contrast::ALL {
+                let cs = c.colors();
+                let (face, text) = (cs.button_face.argb(), cs.button_text.argb());
+                for d in [1, 2] {
+                    let st = style(look, c, d);
+                    let what = format!("{look:?} {} @{d}", c.name());
+                    for state in [State::Normal, State::Inactive] {
+                        let (rows, k) = rows(&st, Part::CaptionGroup, state, 0);
+                        let close = ink_box(&rows, k, (59, 101), text);
+                        assert!(
+                            close.2 - close.0 < 12 * k && close.3 - close.1 < 12 * k,
+                            "{what} {state:?}: the close cell's ink is the X alone, {close:?}"
+                        );
+                        let (cx, cy) = ((close.0 + close.2) / 2, (close.1 + close.3) / 2);
+                        assert_eq!(
+                            rows[cy as usize][cx as usize], text,
+                            "{what}: the X crosses"
+                        );
+                        let low = rows[(14 * k) as usize][(62 * k) as usize];
+                        assert_eq!(low, face, "{what} {state:?}: the close cell's lower half");
+                        let max = ink_box(&rows, k, (32, 54), text);
+                        let top = &rows[max.1 as usize][max.0 as usize..=max.2 as usize];
+                        assert!(
+                            max.2 > max.0 && top.iter().all(|&p| p == text),
+                            "{what} {state:?}: the maximize box's top edge is whole, {top:08x?}"
+                        );
+                    }
+                    let (hot, k) = rows(&st, Part::CaptionGroup, State::Hot, 2);
+                    let (held, _) = rows(&st, Part::CaptionGroup, State::Pressed, 2);
+                    assert_eq!(hot[(14 * k) as usize][(62 * k) as usize], cs.hilight.argb());
+                    assert_ne!(hot, held, "{what}: held differs from lit");
+                    let (dialog, k) = rows(&st, Part::CloseButton, State::Inactive, 0);
+                    let x = ink_box(&dialog, k, (4, 45), text);
+                    assert!(
+                        x.2 - x.0 < 12 * k,
+                        "{what}: a dialog's close box shows the X alone, {x:?}"
+                    );
+                }
+            }
+        }
+    }
+
     #[test]
     fn curved_edges_stay_smooth_at_scale_2() {
         let st = style(Style::Glass, Contrast::Black, 2);
@@ -619,6 +760,9 @@ mod tests {
                         Part::Caption,
                         Part::FrameLeft,
                         Part::CaptionGroup,
+                        Part::MaxCaptionGroup,
+                        Part::CloseButton,
+                        Part::MinCloseGroup,
                         Part::PushButton,
                         Part::Taskbar,
                         Part::TaskButton,
