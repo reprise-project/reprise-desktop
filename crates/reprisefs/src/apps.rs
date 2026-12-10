@@ -712,18 +712,21 @@ pub enum Launchable {
     No,
     /// Allow Launching applies to it, as read here.
     Asks(Box<Unlaunched>),
-    /// A program entry Allow Launching refuses: a symlink, or one the menus would not show (its
-    /// program missing, hidden, or meant for another desktop).
+    /// A program entry Allow Launching refuses: a symlink, a file name no desktop id takes, or one
+    /// the menus would not show (its program missing, hidden, or meant for another desktop).
     Refused,
 }
 
 /// What the `.desktop` file at `path` is to Allow Launching ([`Launchable`]); a launcher already
 /// ([`shortcut_at`]) is [`Launchable::No`]. Reads the file, so a host asks it off its event loop.
 pub fn launchable(path: &Path) -> Launchable {
-    let name = path.file_name().map(|n| n.to_string_lossy());
-    let Some(id) = name.and_then(|n| DesktopId::from_file_name(&n)) else {
+    let Some(name) = path.file_name().map(|n| n.to_string_lossy()) else {
         return Launchable::No;
     };
+    if !DesktopId::has_suffix(&name) {
+        return Launchable::No;
+    }
+    let id = DesktopId::from_file_name(&name);
     if std::fs::metadata(path).is_ok_and(|m| shortcut_at(path, &m).is_some()) {
         return Launchable::No;
     }
@@ -734,7 +737,7 @@ pub fn launchable(path: &Path) -> Launchable {
         return Launchable::No;
     }
     let link = std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink());
-    match unlaunched(&text, &id) {
+    match id.and_then(|id| unlaunched(&text, &id)) {
         Some(u) if !link => Launchable::Asks(Box::new(u)),
         _ => Launchable::Refused,
     }

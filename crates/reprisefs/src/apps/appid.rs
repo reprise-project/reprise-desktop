@@ -9,7 +9,7 @@ use std::borrow::Cow;
 const MAX_LEN: usize = 255;
 
 /// Not empty, at most [`MAX_LEN`] bytes of UTF-8, no C0, DEL or C1 control character.
-const fn valid(id: &[u8]) -> bool {
+pub(super) const fn valid(id: &[u8]) -> bool {
     if id.is_empty() || id.len() > MAX_LEN {
         return false;
     }

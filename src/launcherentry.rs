@@ -404,6 +404,7 @@ mod tests {
         );
         assert_eq!(app_key("file:///x.desktop"), None);
         assert_eq!(app_key("application://"), None);
+        assert_eq!(app_key("application://a\u{1}"), None);
     }
 
     #[test]

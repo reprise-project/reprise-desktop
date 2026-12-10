@@ -13,14 +13,22 @@ const MAX_LEN: usize = 255;
 pub struct DesktopId(String);
 
 impl DesktopId {
-    /// `name` when a desktop file can have it: a stem before `.desktop`, at most 255 bytes, no
-    /// `/` and no leading `.`.
+    /// `name` when a desktop file can have it: a stem before `.desktop` that is an app id, at most
+    /// 255 bytes, no `/` and no leading `.`.
     pub fn from_file_name(name: &str) -> Option<DesktopId> {
         let ok = name.len() <= MAX_LEN
             && !name.contains('/')
             && !name.starts_with('.')
-            && name.strip_suffix(SUFFIX).is_some_and(|s| !s.is_empty());
+            && name
+                .strip_suffix(SUFFIX)
+                .is_some_and(|s| super::appid::valid(s.as_bytes()));
         ok.then(|| DesktopId(name.to_string()))
+    }
+
+    /// Whether `name` ends in `.desktop`, whether or not [`from_file_name`](Self::from_file_name)
+    /// takes it.
+    pub(crate) fn has_suffix(name: &str) -> bool {
+        name.ends_with(SUFFIX)
     }
 
     /// The file `name` names the way `gtk-launch` and the portals read it: `name` itself when it
@@ -40,7 +48,7 @@ impl DesktopId {
 
     /// The [`stem`](Self::stem) as the app id it is.
     pub fn app_id(&self) -> AppId {
-        AppId::new(self.stem()).expect("a stem is a non-empty file name")
+        AppId::new(self.stem()).expect("from_file_name checks the stem is an app id")
     }
 
     /// Whether this is the file of the program going by `app_id`: `app_id` is exactly the stem.
@@ -103,7 +111,16 @@ mod tests {
             DesktopId::from_file_name("firefox.desktop").map(|d| d.stem().to_string()),
             Some("firefox".into())
         );
-        for bad in ["firefox", ".desktop", ".hidden.desktop", "a/b.desktop", ""] {
+        for bad in [
+            "firefox",
+            ".desktop",
+            ".hidden.desktop",
+            "a/b.desktop",
+            "",
+            "a\u{7f}.desktop",
+            "a\tb.desktop",
+            "a\u{85}.desktop",
+        ] {
             assert_eq!(DesktopId::from_file_name(bad), None, "{bad:?}");
             assert!(bad.parse::<DesktopId>().is_err(), "{bad:?}");
         }
