@@ -154,16 +154,23 @@ pub fn follow(on: impl FnMut(Option<Vec<Device>>) + Send + 'static) {
 }
 
 /// [`follow`] on `conn`, blocking the calling thread for as long as the bus is up. A burst of
-/// signals costs one read, and `on` hears only a list that differs from the last.
+/// signals, during a read or between reads, costs one more read, and `on` hears only a list that
+/// differs from the last.
 pub fn follow_on(conn: &Connection, mut on: impl FnMut(Option<Vec<Device>>)) {
     crate::wait(async {
         let mut signals = crate::signals(conn, NAME, rules()).await;
         let mut last = None;
         loop {
-            let now = read(conn).await;
+            let Some((now, again)) = crate::while_reading(&mut signals, read(conn), |_| true).await
+            else {
+                return;
+            };
             if last.as_ref() != Some(&now) {
                 on(now.clone());
                 last = Some(now);
+            }
+            if again {
+                continue;
             }
             match signals.next().await {
                 None => return,
@@ -199,6 +206,7 @@ pub async fn share(conn: &Connection, id: &str, urls: &[String]) -> zbus::Result
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex, mpsc};
     use std::time::Duration;
     use zbus::object_server::SignalEmitter;
@@ -214,16 +222,26 @@ mod tests {
 
     struct Daemon {
         ids: Vec<String>,
+        /// How many `deviceListChanged` the next `devices` sends ahead of its reply.
+        burst: AtomicUsize,
     }
 
     #[zbus::interface(name = "org.kde.kdeconnect.daemon")]
     impl Daemon {
         #[zbus(name = "devices")]
-        fn devices(&self, only_reachable: bool, only_paired: bool) -> Vec<String> {
+        async fn devices(
+            &self,
+            only_reachable: bool,
+            only_paired: bool,
+            #[zbus(signal_emitter)] e: SignalEmitter<'_>,
+        ) -> Vec<String> {
             assert!(
                 only_reachable && only_paired,
                 "asks for reachable paired ones"
             );
+            for _ in 0..self.burst.swap(0, Ordering::SeqCst) {
+                Self::device_list_changed(&e).await.unwrap();
+            }
             self.ids.clone()
         }
 
@@ -322,7 +340,8 @@ mod tests {
         let c = connect(address);
         crate::wait(async {
             let ids = devices.iter().map(|d| d.0.to_string()).collect();
-            crate::testbus::serve(&c, DAEMON_PATH, Daemon { ids }).await;
+            let burst = AtomicUsize::new(0);
+            crate::testbus::serve(&c, DAEMON_PATH, Daemon { ids, burst }).await;
             for (id, name, reachable, plugins, battery) in devices {
                 let path = device_path(id);
                 let device = FakeDevice {
@@ -444,5 +463,38 @@ mod tests {
 
         crate::wait(d.release_name(NAME)).unwrap();
         assert_eq!(next(), None, "kdeconnectd left the bus");
+    }
+
+    #[test]
+    fn follow_reads_on_through_a_burst_of_signals_during_a_read() {
+        let Some(bus) = bus() else {
+            return;
+        };
+        let calls = Calls::default();
+        let d = daemon(&bus.1, &[("p1", "Pixel", true, &ALL, None)], &calls);
+        let (tx, rx) = mpsc::channel();
+        let me = connect(&bus.1);
+        std::thread::spawn(move || follow_on(&me, move |d| drop(tx.send(d))));
+        let first = rx.recv_timeout(Duration::from_secs(5)).expect("a list");
+        assert_eq!(first.map(|v| v.len()), Some(1), "kdeconnectd is up");
+
+        crate::wait(async {
+            let server = d.object_server();
+            let device = server
+                .interface::<_, FakeDevice>(device_path("p1").as_str())
+                .await
+                .unwrap();
+            device.get_mut().await.name = "Renamed".into();
+            let daemon = server.interface::<_, Daemon>(DAEMON_PATH).await.unwrap();
+            daemon.get().await.burst.store(100, Ordering::SeqCst);
+            Daemon::device_list_changed(daemon.signal_emitter())
+                .await
+                .unwrap();
+        });
+        let renamed = rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("the list read behind 100 signals, within 2 s");
+        let names: Option<Vec<String>> = renamed.map(|v| v.into_iter().map(|d| d.name).collect());
+        assert_eq!(names, Some(vec!["Renamed".to_string()]));
     }
 }

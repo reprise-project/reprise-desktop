@@ -207,7 +207,7 @@ fn remote_held(state: &State) -> bool {
 
 /// Runs on the D-Bus thread until the bus goes away.
 async fn run(reports: Sender<Report>, calls: async_channel::Receiver<Call>) {
-    let conn = match Connection::system().await {
+    let conn = match system_bus().await {
         Ok(c) => c,
         Err(e) => {
             log::info!("power: no system bus ({e}); always plugged in");
@@ -253,11 +253,7 @@ async fn run(reports: Sender<Report>, calls: async_channel::Receiver<Call>) {
             },
             Err(e) => log::info!("power: no logind session ({e}); no lock-session, no hints"),
         }
-        let inhibitors = watch_inhibitors(login1.clone(), reports.clone());
-        std::thread::Builder::new()
-            .name("power-inhibitors".into())
-            .spawn(move || zbus::block_on(inhibitors))
-            .ok();
+        spawn_inhibitor_watch(reports.clone());
         let sleep = watch_sleep(login1, reports.clone(), DELAY_RETRY);
         std::thread::Builder::new()
             .name("power-sleep".into())
@@ -582,33 +578,74 @@ async fn watch_sleep(login1: Proxy<'static>, reports: Sender<Report>, retry: Dur
     }
 }
 
+/// A system bus connection whose calls give up after [`reprisebus::METHOD_TIMEOUT`].
+async fn system_bus() -> zbus::Result<Connection> {
+    zbus::connection::Builder::system()
+        .method_timeout(reprisebus::METHOD_TIMEOUT)
+        .build()
+        .await
+}
+
+/// Runs [`watch_inhibitors`] on a thread and a connection of its own, so a stall there holds
+/// back no other watcher's signals.
+fn spawn_inhibitor_watch(reports: Sender<Report>) {
+    let watch = async move {
+        let login1 = match system_bus().await {
+            Ok(conn) => Proxy::new(&conn, LOGIN1_NAME, LOGIN1_PATH, LOGIN1_MANAGER).await,
+            Err(e) => Err(e),
+        };
+        match login1 {
+            Ok(login1) => watch_inhibitors(login1, reports).await,
+            Err(e) => log::info!("power: no logind for the inhibitor list ({e})"),
+        }
+    };
+    std::thread::Builder::new()
+        .name("power-inhibitors".into())
+        .spawn(move || zbus::block_on(watch))
+        .ok();
+}
+
 /// logind's `BlockInhibited` changes as block inhibitors come and go; each change, and each new
-/// logind, reads `ListInhibitors` again. Only logind's own broadcasts get through.
+/// logind, reads `ListInhibitors` again. Only logind's own broadcasts get through. Changes that
+/// arrive during a read cost one more read.
 async fn watch_inhibitors(login1: Proxy<'static>, reports: Sender<Report>) {
     use futures_util::stream::StreamExt;
     let Some(rule) = signal_rule(LOGIN1_NAME, LOGIN1_PATH, PROPERTIES, "PropertiesChanged") else {
         return;
     };
     let mut changes = reprisebus::signals(login1.connection(), LOGIN1_NAME, vec![rule]).await;
-    read_inhibitors(&login1, &reports).await;
-    while let Some(sig) = changes.next().await {
-        if let reprisebus::Signal::Message(msg) = sig {
-            let Ok((iface, changed, invalidated)) = msg.body().deserialize::<(
-                String,
-                std::collections::HashMap<String, zbus::OwnedVariant>,
-                Vec<String>,
-            )>() else {
-                continue;
-            };
-            let block = "BlockInhibited";
-            if iface != LOGIN1_MANAGER
-                || !(changed.contains_key(block) || invalidated.iter().any(|p| p == block))
-            {
-                continue;
+    let mut read = true;
+    loop {
+        if read {
+            let call = read_inhibitors(&login1, &reports);
+            match reprisebus::while_reading(&mut changes, call, block_changed).await {
+                Some(((), again)) => read = again,
+                None => return,
             }
+            continue;
         }
-        read_inhibitors(&login1, &reports).await;
+        match changes.next().await {
+            Some(sig) => read = block_changed(&sig),
+            None => return,
+        }
     }
+}
+
+/// Whether `sig` is a new logind or a change of its `BlockInhibited`.
+fn block_changed(sig: &reprisebus::Signal) -> bool {
+    let reprisebus::Signal::Message(msg) = sig else {
+        return true;
+    };
+    let Ok((iface, changed, invalidated)) = msg.body().deserialize::<(
+        String,
+        std::collections::HashMap<String, zbus::OwnedVariant>,
+        Vec<String>,
+    )>() else {
+        return false;
+    };
+    let block = "BlockInhibited";
+    iface == LOGIN1_MANAGER
+        && (changed.contains_key(block) || invalidated.iter().any(|p| p == block))
 }
 
 async fn read_inhibitors(login1: &Proxy<'_>, reports: &Sender<Report>) {
@@ -904,7 +941,7 @@ pub fn setup_greeter(state: &mut State) {
 }
 
 async fn run_greeter(reports: Sender<Report>, calls: async_channel::Receiver<Call>) {
-    let login1 = match Connection::system().await {
+    let login1 = match system_bus().await {
         Ok(conn) => Proxy::new(&conn, LOGIN1_NAME, LOGIN1_PATH, LOGIN1_MANAGER).await,
         Err(e) => Err(e),
     };
@@ -912,11 +949,7 @@ async fn run_greeter(reports: Sender<Report>, calls: async_channel::Receiver<Cal
         Ok(p) => p,
         Err(e) => return log::info!("power: no logind ({e}); logind keeps the lid"),
     };
-    let inhibitors = watch_inhibitors(login1.clone(), reports.clone());
-    std::thread::Builder::new()
-        .name("power-inhibitors".into())
-        .spawn(move || zbus::block_on(inhibitors))
-        .ok();
+    spawn_inhibitor_watch(reports.clone());
     while let Ok(c) = calls.recv().await {
         if c != Call::HoldLid {
             continue;
@@ -1625,6 +1658,138 @@ mod tests {
                 "two refusals, then the hint"
             );
             assert_eq!(*heard.lock().expect("heard"), [true]);
+        }
+    }
+
+    mod inhibitor_burst {
+        use reprisebus::testbus::{bus, until};
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+        use std::time::{Duration, Instant};
+
+        use super::super::{
+            Inhibitor, LOGIN1_MANAGER, LOGIN1_NAME, LOGIN1_PATH, Report, watch_inhibitors,
+            watch_sleep,
+        };
+
+        async fn block_inhibited_changed(conn: &zbus::Connection) {
+            let changed =
+                std::collections::HashMap::from([("BlockInhibited", zbus::Variant::from("sleep"))]);
+            conn.emit_signal(
+                None::<zbus::names::BusName<'_>>,
+                LOGIN1_PATH,
+                "org.freedesktop.DBus.Properties",
+                "PropertiesChanged",
+                &(LOGIN1_MANAGER, changed, Vec::<&str>::new()),
+            )
+            .await
+            .expect("PropertiesChanged");
+        }
+
+        /// Its second `ListInhibitors` reply follows `burst` changes of `BlockInhibited`.
+        struct FakeManager {
+            burst: usize,
+            listed: Arc<AtomicU32>,
+            burst_sent: Arc<AtomicBool>,
+        }
+
+        #[zbus::interface(name = "org.freedesktop.login1.Manager")]
+        impl FakeManager {
+            fn inhibit(
+                &self,
+                _what: &str,
+                _who: &str,
+                _why: &str,
+                _mode: &str,
+            ) -> zbus::fdo::Result<zbus::OwnedFd> {
+                let null = std::fs::File::open("/dev/null").expect("/dev/null");
+                Ok(std::os::fd::OwnedFd::from(null).into())
+            }
+
+            async fn list_inhibitors(
+                &self,
+                #[zbus(connection)] conn: &zbus::Connection,
+            ) -> Vec<Inhibitor> {
+                if self.listed.fetch_add(1, Ordering::SeqCst) == 1 {
+                    for _ in 0..self.burst {
+                        block_inhibited_changed(conn).await;
+                    }
+                    self.burst_sent.store(true, Ordering::SeqCst);
+                }
+                Vec::new()
+            }
+        }
+
+        /// Both watchers share one connection without a method timeout, the case where a
+        /// stalled reader would stall them both for good.
+        #[test]
+        fn a_sleep_signal_after_an_inhibitor_burst_arrives() {
+            let Some(bus) = bus() else {
+                return;
+            };
+            let listed = Arc::new(AtomicU32::new(0));
+            let burst_sent = Arc::new(AtomicBool::new(false));
+            let fake = FakeManager {
+                burst: 200,
+                listed: listed.clone(),
+                burst_sent: burst_sent.clone(),
+            };
+            let (tx, rx) = smithay::reexports::calloop::channel::channel::<Report>();
+            let (logind, login1) = zbus::block_on(async {
+                let logind = zbus::connection::Builder::address(bus.1.as_str())
+                    .name(LOGIN1_NAME)
+                    .serve_at(LOGIN1_PATH, fake)
+                    .build()
+                    .await
+                    .expect("the fake logind");
+                let ours = zbus::connection::Builder::address(bus.1.as_str())
+                    .build()
+                    .await
+                    .expect("connect");
+                let login1 = zbus::Proxy::new(&ours, LOGIN1_NAME, LOGIN1_PATH, LOGIN1_MANAGER)
+                    .await
+                    .expect("proxy");
+                (logind, login1)
+            });
+            let inhibitors = watch_inhibitors(login1.clone(), tx.clone());
+            std::thread::spawn(move || zbus::block_on(inhibitors));
+            let sleep = watch_sleep(login1, tx, Duration::from_secs(60));
+            std::thread::spawn(move || zbus::block_on(sleep));
+
+            let (mut delay, mut read) = (false, false);
+            until("both watchers started", || {
+                match rx.try_recv() {
+                    Ok(Report::SleepDelay(_)) => delay = true,
+                    Ok(Report::RemoteElsewhere(_)) => read = true,
+                    _ => {}
+                }
+                delay && read
+            });
+
+            zbus::block_on(block_inhibited_changed(&logind));
+            until("the second listing", || burst_sent.load(Ordering::SeqCst));
+
+            zbus::block_on(logind.emit_signal(
+                None::<zbus::names::BusName<'_>>,
+                LOGIN1_PATH,
+                LOGIN1_MANAGER,
+                "PrepareForSleep",
+                &(true,),
+            ))
+            .expect("PrepareForSleep");
+            let end = Instant::now() + Duration::from_secs(2);
+            loop {
+                match rx.try_recv() {
+                    Ok(Report::Sleeping) => break,
+                    Ok(_) => {}
+                    Err(_) => std::thread::sleep(Duration::from_millis(5)),
+                }
+                assert!(
+                    Instant::now() < end,
+                    "the sleep is reported within 2 s, ListInhibitors asked {} times",
+                    listed.load(Ordering::SeqCst)
+                );
+            }
         }
     }
 

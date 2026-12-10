@@ -132,56 +132,86 @@ fn connected_change(m: &Message) -> Option<bool> {
         .flatten()
 }
 
+/// Whether `sig` can make a device listing out of date: anything but a `PropertiesChanged`
+/// that leaves `Connected` alone, as the RSSI updates of a discovery.
+fn stales_listing(sig: &Signal) -> bool {
+    match sig {
+        Signal::Message(m)
+            if m.header().member().map(|n| n.as_str()) == Some("PropertiesChanged") =>
+        {
+            connected_change(m).is_some()
+        }
+        _ => true,
+    }
+}
+
 /// The device's path and whether it is connected; a device BlueZ does not have, or BlueZ itself
-/// gone, is not.
-async fn look_up(conn: &Connection, target: &str) -> (Option<String>, bool) {
+/// gone, is not. None when BlueZ does not answer in time, which tells nothing.
+async fn look_up(conn: &Connection, target: &str) -> Option<(Option<String>, bool)> {
     match devices(conn).await {
-        Ok(all) => match all.into_iter().find(|d| d.is(target)) {
+        Ok(all) => Some(match all.into_iter().find(|d| d.is(target)) {
             Some(d) => (Some(d.path), d.connected),
             None => (None, false),
-        },
+        }),
+        Err(zbus::Error::InputOutput(e)) if e.kind() == std::io::ErrorKind::TimedOut => {
+            log::debug!("bluez: no device list in time; {target} keeps its last state");
+            None
+        }
         Err(e) => {
             log::info!("bluez: cannot list devices ({e}); {target} counts as gone");
-            (None, false)
+            Some((None, false))
         }
     }
 }
 
-/// Calls `seen` with whether `target` (an address or object path) is connected: once at the
-/// start, then on every change BlueZ broadcasts, the device or BlueZ going away being `false`.
-/// Returns only when the connection closes; drop the future to stop.
+/// Calls `seen` with whether `target` (an address or object path) is connected: once BlueZ
+/// first answers, then on every change it broadcasts, the device or BlueZ going away being
+/// `false`. A listing that times out keeps the last report and is asked again. Returns only when
+/// the connection closes; drop the future to stop.
 pub async fn follow(conn: &Connection, target: &str, mut seen: impl FnMut(bool)) {
     // Subscribed before the first read, so a change in between is not lost.
     let mut signals = crate::signals(conn, NAME, rules()).await;
-    let (mut path, connected) = look_up(conn, target).await;
-    seen(connected);
-    while let Some(sig) = signals.next().await {
-        let m = match sig {
-            Signal::OwnerChanged => None,
-            Signal::Message(m) => Some(m),
-        };
-        let member = m
-            .as_ref()
-            .and_then(|m| m.header().member().map(|n| n.to_string()));
-        if member.as_deref() == Some("PropertiesChanged") {
-            let Some(m) = m else { continue };
-            let here = m.header().path().map(|p| p.as_str()) == path.as_deref();
-            if let Some(c) = connected_change(&m).filter(|_| here) {
-                seen(c);
+    let mut path = None;
+    let mut read = true;
+    loop {
+        if read {
+            let Some((found, again)) =
+                crate::while_reading(&mut signals, look_up(conn, target), stales_listing).await
+            else {
+                return;
+            };
+            read = again || found.is_none();
+            if let Some((p, connected)) = found {
+                path = p;
+                seen(connected);
             }
             continue;
         }
-        let (p, connected) = look_up(conn, target).await;
-        path = p;
-        seen(connected);
+        let Some(sig) = signals.next().await else {
+            return;
+        };
+        let Signal::Message(m) = sig else {
+            read = true;
+            continue;
+        };
+        if m.header().member().map(|n| n.as_str()) != Some("PropertiesChanged") {
+            read = true;
+            continue;
+        }
+        let here = m.header().path().map(|p| p.as_str()) == path.as_deref();
+        if let Some(c) = connected_change(&m).filter(|_| here) {
+            seen(c);
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::mpsc;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::sync::{Arc, mpsc};
     use std::time::Duration;
+    use zbus::OwnedVariant;
 
     use crate::testbus::bus;
 
@@ -338,5 +368,137 @@ mod tests {
         while let Ok(c) = rx.recv_timeout(Duration::from_secs(2)) {
             assert!(!c, "BlueZ leaving the bus is gone too");
         }
+    }
+
+    /// An object manager listing the phone, whose next listing sends `burst` `InterfacesAdded`
+    /// ahead of its reply.
+    struct BurstyManager {
+        connected: Arc<AtomicBool>,
+        burst: Arc<AtomicUsize>,
+    }
+
+    #[zbus::interface(name = "org.freedesktop.DBus.ObjectManager")]
+    impl BurstyManager {
+        async fn get_managed_objects(&self, #[zbus(connection)] conn: &Connection) -> Objects {
+            for _ in 0..self.burst.swap(0, Ordering::SeqCst) {
+                interface_added(conn).await;
+            }
+            let props: Props = [
+                (
+                    "Address",
+                    OwnedVariant::from(zbus::Str::from("AA:BB:CC:DD:EE:01")),
+                ),
+                ("Alias", OwnedVariant::from(zbus::Str::from("Phone"))),
+                ("Paired", OwnedVariant::from(true)),
+                (
+                    "Connected",
+                    OwnedVariant::from(self.connected.load(Ordering::SeqCst)),
+                ),
+            ]
+            .into_iter()
+            .map(|(k, v)| (k.to_string(), v))
+            .collect();
+            let phone = HashMap::from([(DEVICE.to_string(), props)]);
+            HashMap::from([(OwnedObjectPath::try_from(PHONE).unwrap(), phone)])
+        }
+    }
+
+    async fn interface_added(conn: &Connection) {
+        let path = OwnedObjectPath::try_from(HEADSET).unwrap();
+        let ifaces: HashMap<String, Props> = HashMap::new();
+        conn.emit_signal(
+            None::<&str>,
+            ROOT,
+            OBJECT_MANAGER,
+            "InterfacesAdded",
+            &(path, ifaces),
+        )
+        .await
+        .unwrap();
+    }
+
+    #[test]
+    fn follow_reads_on_through_a_burst_of_signals_during_a_look_up() {
+        let Some(bus) = bus() else {
+            return;
+        };
+        let connected = Arc::new(AtomicBool::new(true));
+        let burst = Arc::new(AtomicUsize::new(0));
+        let manager = BurstyManager {
+            connected: connected.clone(),
+            burst: burst.clone(),
+        };
+        let bluez = zbus::block_on(async {
+            let c = connect(&bus.1).await;
+            crate::testbus::serve(&c, ROOT, manager).await;
+            c.request_name(NAME).await.unwrap();
+            c
+        });
+        let (tx, rx) = mpsc::channel();
+        let address = bus.1.clone();
+        std::thread::spawn(move || {
+            zbus::block_on(async {
+                let conn = connect(&address).await;
+                follow(&conn, "aa:bb:cc:dd:ee:01", |c| tx.send(c).unwrap()).await;
+            })
+        });
+        let first = rx.recv_timeout(Duration::from_secs(5)).expect("a report");
+        assert!(first, "connected at the start");
+
+        burst.store(200, Ordering::SeqCst);
+        zbus::block_on(interface_added(&bluez));
+        crate::testbus::until("the bursting listing", || burst.load(Ordering::SeqCst) == 0);
+        connected.store(false, Ordering::SeqCst);
+        let changed = HashMap::from([("Connected", zbus::Variant::from(false))]);
+        zbus::block_on(bluez.emit_signal(
+            None::<&str>,
+            PHONE,
+            PROPERTIES,
+            "PropertiesChanged",
+            &(DEVICE, changed, Vec::<&str>::new()),
+        ))
+        .unwrap();
+        loop {
+            let c = rx
+                .recv_timeout(Duration::from_secs(2))
+                .expect("the drop, behind 200 signals, within 2 s");
+            if !c {
+                break;
+            }
+        }
+    }
+
+    #[test]
+    fn a_listing_goes_stale_on_a_connected_change_but_not_on_an_rssi_update() {
+        let changed = |name: &str, value: zbus::Variant| {
+            let props = HashMap::from([(name, value)]);
+            Signal::Message(
+                Message::signal(HEADSET, PROPERTIES, "PropertiesChanged")
+                    .build(&(DEVICE, props, Vec::<&str>::new()))
+                    .unwrap(),
+            )
+        };
+        let added = Message::signal(ROOT, OBJECT_MANAGER, "InterfacesAdded")
+            .build(&(
+                OwnedObjectPath::try_from(HEADSET).unwrap(),
+                HashMap::<String, Props>::new(),
+            ))
+            .unwrap();
+        assert!(
+            !stales_listing(&changed("RSSI", zbus::Variant::from(-60i16))),
+            "an RSSI update leaves the listing current"
+        );
+        assert!(
+            stales_listing(&changed("Connected", zbus::Variant::from(true))),
+            "a Connected change makes the listing stale"
+        );
+        assert!(
+            stales_listing(&Signal::Message(added)),
+            "an added interface makes the listing stale"
+        );
+        assert!(
+            stales_listing(&Signal::OwnerChanged),
+            "an owner change makes the listing stale"
+        );
     }
 }
