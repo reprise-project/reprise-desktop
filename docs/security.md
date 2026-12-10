@@ -19,6 +19,8 @@ The trust boundary is the Wayland socket in `$XDG_RUNTIME_DIR`. Unsandboxed clie
 - **Caption** (`reprise_caption_v1`): leaves the window icon and title off a window's caption; the taskbar and Alt+Tab still name it.
 - **Tool windows** (`reprise_tool_window_v1`): tells a program where its own tool windows sit relative to their owner when it owns that window too, never the global position or another client's window place.
 
+A process holds at most 256 Wayland connections at once, and a sandboxed app (a Flatpak app, a snap, or the app a security context names) at most 256 across its processes and instances. Reprise closes a connection past that as soon as it comes in. The Wayland socket takes at most 8 new connections per turn of the event loop. When an accept fails (Reprise is out of file descriptors), Reprise leaves that socket unread for 200 ms and the desktop runs on.
+
 ### Sandboxed programs
 
 Reprise classifies a client as sandboxed via pidfd if it connects through `wp_security_context_manager_v1`, sees `/.flatpak-info`, runs in an `app-flatpak-*.scope`, or runs in a strict or devmode snap (`snap.*` AppArmor profile or scope). Classic snaps count as host programs. Clients that exit before inspection count as sandboxed.
