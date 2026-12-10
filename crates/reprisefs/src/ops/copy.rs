@@ -169,7 +169,7 @@ pub(crate) fn build_dir(
 ) -> io::Result<Made> {
     let dest = to.path();
     let id = Ident::of(&std::fs::symlink_metadata(src)?);
-    let entries = read_then_create(src, dest)?;
+    let names = read_then_create(src, dest)?;
     to.made();
     let top = std::fs::symlink_metadata(dest).map(|m| (m.dev(), m.ino()))?;
     // A failure removes `dest` only while it is still the folder made here. Folders keep the mode
@@ -177,7 +177,7 @@ pub(crate) fn build_dir(
     // cleanup.
     let mut folders = Vec::new();
     let mut made = Made::new(id);
-    copy_entries(entries, dest, 0, stop, &mut folders, &mut made)
+    copy_entries(src, names, dest, 0, stop, &mut folders, &mut made)
         .and_then(|()| {
             folders.push((src.to_path_buf(), dest.to_path_buf()));
             (folders.iter()).try_for_each(|(from, to)| {
@@ -198,26 +198,45 @@ fn copy_dir_meta(from: &Path, to: &Path) -> io::Result<()> {
     super::fileio::copy_meta(from, &meta, &std::fs::File::open(to)?, None)
 }
 
-/// The entries of `src` sorted by name, read before `dest` is created.
-fn read_then_create(src: &Path, dest: &Path) -> io::Result<Vec<std::fs::DirEntry>> {
-    let mut entries = std::fs::read_dir(src)?.collect::<io::Result<Vec<_>>>()?;
-    entries.sort_by_key(std::fs::DirEntry::file_name);
+/// The entry names of `src` sorted, read ([`open_source`]) before `dest` is created.
+fn read_then_create(src: &Path, dest: &Path) -> io::Result<Vec<OsString>> {
+    use std::os::fd::AsRawFd;
+    let dir = open_source(src, libc::O_RDONLY | libc::O_DIRECTORY)?;
+    let listed = std::fs::read_dir(format!("/proc/self/fd/{}", dir.as_raw_fd()))?;
+    let mut names = (listed.map(|e| e.map(|e| e.file_name()))).collect::<io::Result<Vec<_>>>()?;
+    names.sort();
     std::fs::create_dir(dest)?;
-    Ok(entries)
+    Ok(names)
 }
 
-/// Copy `entries` into `dest`, which sits `depth` folders below the top, each one copied whole
-/// entered in `made`. Each folder made is pushed on `folders` after its own entries, for its
-/// metadata to follow once all have landed.
+/// Opens `path` for a copy to read. Below the document portal's root it opens beneath that root
+/// and follows no link on the way, the last step included: a sandboxed program lays out what is
+/// there ([`crate::dropdata::portal_exported`]).
+pub(crate) fn open_source(path: &Path, flags: libc::c_int) -> io::Result<std::os::fd::OwnedFd> {
+    use super::at::{c_path, cwd, open_at, open_resolved};
+    use std::os::fd::AsFd;
+    let root = crate::dropdata::document_root();
+    let Ok(rel) = path.strip_prefix(&root) else {
+        return open_at(cwd(), &c_path(path)?, flags);
+    };
+    let held = open_at(cwd(), &c_path(&root)?, libc::O_PATH | libc::O_DIRECTORY)?;
+    let resolve = libc::RESOLVE_BENEATH | libc::RESOLVE_NO_SYMLINKS;
+    open_resolved(held.as_fd(), &c_path(rel)?, flags, resolve)
+}
+
+/// Copy the entries `names` of `src` into `dest`, which sits `depth` folders below the top, each
+/// one copied whole entered in `made`. Each folder made is pushed on `folders` after its own
+/// entries, for its metadata to follow once all have landed.
 fn copy_entries(
-    entries: Vec<std::fs::DirEntry>,
+    src: &Path,
+    names: Vec<OsString>,
     dest: &Path,
     depth: usize,
     stop: &AtomicBool,
     folders: &mut Vec<(std::path::PathBuf, std::path::PathBuf)>,
     made: &mut Made,
 ) -> io::Result<()> {
-    for entry in entries {
+    for name in names {
         if stop.load(Ordering::Relaxed) {
             return Err(io::Error::new(
                 io::ErrorKind::Interrupted,
@@ -225,13 +244,13 @@ fn copy_entries(
             ));
         }
         crate::progress::step();
-        let to = dest.join(entry.file_name());
+        let to = dest.join(&name);
         #[cfg(test)]
         if let Some(mut hook) = BEFORE_ENTRY.take() {
             hook(&to);
             BEFORE_ENTRY.set(Some(hook));
         }
-        let (name, from) = (entry.file_name(), entry.path());
+        let from = src.join(&name);
         loop {
             let e = match copy_entry(from.clone(), to.clone(), depth, stop, folders) {
                 Ok(Some(entry)) => {
@@ -303,9 +322,9 @@ fn copy_entry(
                 tr!("folder-too-deep", depth = MAX_DEPTH),
             ));
         }
-        let entries = read_then_create(&from, &to).map_err(clash)?;
+        let names = read_then_create(&from, &to).map_err(clash)?;
         let mut made = Made::new(Ident::of(&meta));
-        copy_entries(entries, &to, depth + 1, stop, folders, &mut made)?;
+        copy_entries(&from, names, &to, depth + 1, stop, folders, &mut made)?;
         folders.push((from, to));
         Ok(Some(Entry::Folder(made)))
     } else if kind.is_file() {
@@ -393,21 +412,17 @@ fn twin_name(e: io::Error, to: &Path) -> io::Error {
 /// created removes it; one whose process dies leaves it, so puts copy into a part
 /// ([`super::land_part`]).
 ///
-/// `from` must be a regular file (a link to one is followed): anything
-/// else is an `InvalidInput` error before `to` is made. The open is
-/// non-blocking, so a FIFO is refused instead of waiting for a writer.
+/// `from` must be a regular file (a link to one is followed, except under the document portal's
+/// root: [`open_source`]): anything else is an `InvalidInput` error before `to` is made. The open
+/// is non-blocking, so a FIFO is refused instead of waiting for a writer.
 pub(crate) fn copy_new(from: &Path, to: &(impl Dest + ?Sized)) -> io::Result<()> {
     copy_read(from, to).map(drop)
 }
 
 /// [`copy_new`], returning `from` as it was opened, sized by the bytes written.
 pub(crate) fn copy_read(from: &Path, dest: &(impl Dest + ?Sized)) -> io::Result<Ident> {
-    use std::os::unix::fs::OpenOptionsExt;
     let to = dest.path();
-    let mut src = std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NONBLOCK)
-        .open(from)?;
+    let mut src = std::fs::File::from(open_source(from, libc::O_RDONLY | libc::O_NONBLOCK)?);
     let opened = src.metadata()?;
     if !opened.is_file() {
         return Err(io::Error::new(
