@@ -5,7 +5,7 @@ use reprisebus::peer::{Placement, placement};
 use reprisebus::pidfd;
 use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::net::UnixStream;
-use std::sync::{Arc, RwLock};
+use std::sync::RwLock;
 
 use smithay::{
     reexports::wayland_server::{Client, Resource},
@@ -65,7 +65,7 @@ const DATA_CONTROL_GLOBALS: &[&str] = &[
 /// The sandbox engine name Flatpak gives its security contexts. Another
 /// engine's app id means what that engine says it means, so only Flatpak's
 /// is matched against `trusted_apps`.
-const FLATPAK_ENGINE: &str = "org.flatpak";
+pub const FLATPAK_ENGINE: &str = "org.flatpak";
 
 /// Whether a sandboxed client whose sandbox `engine` named it `app_id` may
 /// see the privileged global `name`: only a data control global, and only
@@ -410,14 +410,17 @@ impl SecurityContextHandler for State {
             context.app_id.as_deref().unwrap_or("(no app id)")
         );
         let sandbox = Sandbox::from(&context);
-        let inserted = self.handle.insert_source(source, move |stream, _, state| {
-            let data = Arc::new(ClientState::of_stream(&stream, Some(sandbox.clone())));
-            if let Err(e) = state.dh.insert_client(stream, data) {
-                log::warn!("sandboxed client refused: {e}");
-            }
-        });
+        let inserted = crate::accept::insert(
+            &self.handle,
+            "sandbox socket",
+            source,
+            move |stream, _, state| {
+                let context = Some(sandbox.clone());
+                crate::accept::admit(state, stream, context, crate::accept::PER_PEER);
+            },
+        );
         if let Err(e) = inserted {
-            log::warn!("sandbox socket: {}", e.error);
+            log::warn!("sandbox socket: {e}");
         }
     }
 }

@@ -83,8 +83,9 @@ fn run(link: GreeterLink, greeting: Greeting, socket: bool) -> Result<bool, Box<
         ),
         false => log::info!("greeter: running with no Wayland socket"),
     }
-    event_loop.run(None, &mut state, State::turn_end)?;
+    let ran = event_loop.run(None, &mut state, State::turn_end);
     state.stop_greeter_reader();
+    ran?;
     Ok(state.greeter.lost)
 }
 
