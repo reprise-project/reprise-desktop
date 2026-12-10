@@ -127,6 +127,7 @@ pub(super) fn ids(p: Page) -> &'static [(&'static str, &'static str)] {
             ("shell_dlg_browse", "pages-appearance-browse-shell-dlg"),
             ("font_size_px", "pages-appearance-size"),
             ("font_antialias", "pages-appearance-smooth-the-edges"),
+            ("font_subpixel", "pages-appearance-subpixels"),
             ("font_smoothing", "pages-appearance-other-programs"),
             ("icon_theme", "pages-appearance-theme"),
             ("frame_width", "pages-appearance-frame-width"),

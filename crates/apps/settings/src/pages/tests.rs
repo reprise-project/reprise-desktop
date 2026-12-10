@@ -43,6 +43,7 @@ fn with(s: &Settings) -> PropSheet {
             models: &models(),
             system_layout: "us",
             heads: &[crate::displaypage::test_head("eDP-1")],
+            smooth_w: SMOOTH_W,
         },
     )
 }

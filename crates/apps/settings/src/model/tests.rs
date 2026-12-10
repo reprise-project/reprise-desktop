@@ -962,6 +962,7 @@ fn save_round_trips_every_field() {
         font_family: "Verdana".into(),
         font_size_px: 13,
         font_antialias: true,
+        font_subpixel: "rgb".into(),
         font_shell_dlg: "/opt/fonts/dlg.ttf".into(),
         icon_theme: "hicolor".into(),
         gtk_theme: "Arc-Dark".into(),

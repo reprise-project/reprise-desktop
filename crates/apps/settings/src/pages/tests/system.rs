@@ -284,6 +284,7 @@ fn the_bell_and_the_sound_theme_write_their_keys() {
             models: &[],
             system_layout: "us",
             heads: &[],
+            smooth_w: SMOOTH_W,
         },
     );
     let p = Page::Sound;
