@@ -28,8 +28,8 @@ fn lookup(table: &str, zone: &str) -> Option<(f64, f64)> {
     entries(table).find(|(z, _)| *z == zone).map(|(_, at)| at)
 }
 
-/// Each zone and its towns of 15,000 people or more, thinned away from the zone's edges, as
-/// `zone lat,lon lat,lon ...` in hundredths of a degree.
+/// Each zone and its towns of 15,000 people or more (its `zone.tab` city when it has none),
+/// thinned away from the zone's edges, as `zone lat,lon lat,lon ...` in hundredths of a degree.
 const TOWNS: &str = include_str!("tzcity/cities.txt");
 
 /// The zone of the town nearest to `at` (degrees north and east). Should the installed tzdata
@@ -192,8 +192,40 @@ AU\t-3352+15113\tAustralia/Sydney\tNew South Wales (most areas)
             ("Tokyo", (35.69, 139.69), "Asia/Tokyo"),
             ("Mumbai", (19.08, 72.88), "Asia/Kolkata"),
             ("Sao Paulo", (-23.55, -46.63), "America/Sao_Paulo"),
+            ("Vincennes", (38.68, -87.53), "America/Indiana/Vincennes"),
+            (
+                "San Jose del Valle",
+                (20.76, -105.23),
+                "America/Bahia_Banderas",
+            ),
         ];
-        for (town, at, zone) in places {
+        assert_towns_in(&places);
+    }
+
+    #[test]
+    fn a_country_sharing_its_neighbours_clock_keeps_its_own_zone() {
+        assert_towns_in(&[
+            ("Stockholm", (59.33, 18.07), "Europe/Stockholm"),
+            ("Tromso", (69.65, 18.96), "Europe/Oslo"),
+            ("Copenhagen", (55.68, 12.57), "Europe/Copenhagen"),
+            ("Amsterdam", (52.37, 4.89), "Europe/Amsterdam"),
+            ("Reykjavik", (64.14, -21.90), "Atlantic/Reykjavik"),
+            ("Kuala Lumpur", (3.15, 101.70), "Asia/Kuala_Lumpur"),
+        ]);
+    }
+
+    #[test]
+    fn a_zone_without_a_large_town_is_found_at_its_principal_city() {
+        assert_towns_in(&[
+            ("Iqaluit", (63.75, -68.51), "America/Iqaluit"),
+            ("Puerto Ayora", (-0.74, -90.31), "Pacific/Galapagos"),
+            ("Waitangi", (-43.95, -176.56), "Pacific/Chatham"),
+            ("Kiritimati", (1.98, -157.47), "Pacific/Kiritimati"),
+        ]);
+    }
+
+    fn assert_towns_in(places: &[(&str, (f64, f64), &str)]) {
+        for &(town, at, zone) in places {
             assert_eq!(
                 nearest_in(towns(TOWNS), at).as_deref(),
                 Some(zone),
