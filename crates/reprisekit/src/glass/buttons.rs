@@ -8,7 +8,7 @@ use super::{SWATCHES, Settings};
 use crate::raster::Canvas;
 use crate::shape::{self, Px, Stops, centre, over, pack, rounded, smooth};
 use crate::style::{Layout, Part, PartImage, State};
-use crate::theme::Color;
+use crate::theme::{Color, ColorScheme};
 
 struct Strip {
     width: i32,
@@ -829,6 +829,98 @@ pub fn sided(s: &Settings, n: i32, side: i32) -> Vec<(Part, PartImage)> {
             frames(s, &MIN_CLOSE, &HELP_FRAMES, false, at),
         ),
     ]
+}
+
+/// `layout`'s strip in a High Contrast scheme, one frame per entry of `list`: the face inside an
+/// outline in the text colour, the dividers and glyphs in it too. A lit cell fills with the
+/// highlight under its highlight text, the glyph a pixel down and right while held.
+fn contrast_frames(
+    cs: &ColorScheme,
+    layout: &Strip,
+    list: &[(State, Option<usize>)],
+    maximized: bool,
+    (grow, n): (i32, i32),
+) -> PartImage {
+    let shape = Shape::of(layout, grow, n);
+    let laid = &shape.laid;
+    let (w, h) = (laid.width * n, (laid.rows - i32::from(maximized)) * n);
+    let skip = i32::from(maximized) * n;
+    let solid = |c: Color| shape::premul(c, 255);
+    let mut c = Canvas::new(w as u32, (h * list.len() as i32) as u32);
+    for (i, &(state, lit)) in list.iter().enumerate() {
+        let held = state == State::Pressed;
+        for xn in 0..w {
+            let x = xn / n;
+            let cell = laid
+                .cells
+                .iter()
+                .position(|&(x0, x1, _)| (x0..=x1).contains(&x));
+            let lit = cell.is_some() && cell == lit;
+            let (ground, glyph) = match lit {
+                true => (cs.hilight, cs.hilight_text),
+                false => (cs.button_face, cs.button_text),
+            };
+            let push = if lit && held { n } else { 0 };
+            let divider = laid.dividers.contains(&x);
+            for y in 0..h {
+                let yr = y + skip;
+                let cov = shape.cov[(yr * w + xn) as usize];
+                let (rule, face) = match y < n || divider {
+                    true => (cov[1], 0.0),
+                    false => (cov[1] - cov[2], cov[2]),
+                };
+                let px = shape::shares(&[(solid(cs.button_text), rule), (solid(ground), face)]);
+                let (gx, gy) = (xn - push, yr - push);
+                let ink = match gx >= 0 && gy >= 0 {
+                    true => shape.glyph(gx, gy)[0],
+                    false => 0.0,
+                };
+                let px = over(shape::scale(solid(glyph), ink), px);
+                c.put_raw(xn, i as i32 * h + y, pack(px));
+            }
+        }
+    }
+    let states: Vec<State> = list.iter().map(|&(st, _)| st).collect();
+    PartImage::new(c, &states, Layout::Vertical).at_scale(n)
+}
+
+/// The caption strips and boxes a High Contrast style redraws ([`in_contrast`]).
+const CONTRAST_PARTS: [Part; 5] = [
+    Part::CaptionGroup,
+    Part::MaxCaptionGroup,
+    Part::CloseButton,
+    Part::HelpButton,
+    Part::MinCloseGroup,
+];
+
+/// `part` in a High Contrast scheme for a restored strip `grow` rows past [`ROWS`], painted at `n`.
+fn contrast_part(cs: &ColorScheme, part: Part, grow: i32, n: i32) -> PartImage {
+    let (strip, list, maximized) = match part {
+        Part::MaxCaptionGroup => (&MAX_GROUP, &GROUP_FRAMES[..], true),
+        Part::CloseButton => (&DIALOG_CLOSE, &CLOSE_FRAMES[..], false),
+        Part::HelpButton => (&HELP, &HELP_FRAMES[..], false),
+        Part::MinCloseGroup => (&MIN_CLOSE, &HELP_FRAMES[..], false),
+        _ => (&GROUP, &GROUP_FRAMES[..], false),
+    };
+    contrast_frames(cs, strip, list, maximized, (grow, n))
+}
+
+/// `st` with its caption strips and boxes drawn flat in `cs` at `n`, grown or not.
+pub(super) fn in_contrast(
+    mut st: crate::style::Style,
+    cs: &ColorScheme,
+    n: i32,
+) -> crate::style::Style {
+    for part in CONTRAST_PARTS {
+        let cs = cs.clone();
+        st = st.with_painted(part, move || contrast_part(&cs, part, 0, n));
+    }
+    let cs = cs.clone();
+    st.with_button_side(move |side| {
+        (CONTRAST_PARTS.into_iter())
+            .map(|part| (part, contrast_part(&cs, part, side - ROWS, n)))
+            .collect()
+    })
 }
 
 #[cfg(test)]

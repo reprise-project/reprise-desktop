@@ -405,6 +405,10 @@ fn made(s: &Settings, small_bar: bool, scale: i32) -> crate::style::Style {
             ..contrast::base(s)
         };
         let st = contrast::restyle(made(&base, small_bar, scale), c);
+        let st = match base.frame {
+            Frame::Square => st,
+            Frame::Rounded => buttons::in_contrast(st, &c.colors(), scale),
+        };
         let mut key = std::hash::DefaultHasher::new();
         (st.key, c).hash(&mut key);
         return st.with_key(key.finish());
