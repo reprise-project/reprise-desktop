@@ -105,6 +105,15 @@ impl<T: Copy + Eq> Groups<T> {
     /// Put `w`, with its own group, into `target`'s at `slot` (past the
     /// end appends) and show it.
     pub fn join_at(&mut self, w: T, target: T, slot: usize) {
+        self.insert(w, target, slot, true);
+    }
+
+    /// [`Groups::join_at`] that keeps the window `target`'s group shows in front.
+    pub fn join_behind(&mut self, w: T, target: T, slot: usize) {
+        self.insert(w, target, slot, false);
+    }
+
+    fn insert(&mut self, w: T, target: T, slot: usize, show: bool) {
         if w == target
             || self.index_of(target).is_some() && self.index_of(target) == self.index_of(w)
         {
@@ -125,9 +134,10 @@ impl<T: Copy + Eq> Groups<T> {
             }
         };
         let g = &mut self.groups[gi];
+        let front = if show { w } else { g.shown() };
         let slot = slot.min(g.members.len());
         g.members.splice(slot..slot, incoming);
-        g.shown = g.members.iter().position(|&m| m == w).unwrap_or(0);
+        g.shown = g.members.iter().position(|&m| m == front).unwrap_or(0);
     }
 
     pub fn reorder(&mut self, w: T, slot: usize) {
@@ -217,6 +227,18 @@ mod tests {
         let mut g = Groups::default();
         g.join_at(2, 1, 0);
         assert_eq!(g.members_of(1), vec![2, 1], "before a lone window");
+    }
+
+    #[test]
+    fn joining_behind_keeps_the_shown_tab_in_front() {
+        let mut g = groups(&[(&[1, 2], 1)]);
+        g.join_behind(3, 1, 0);
+        assert_eq!(g.members_of(1), vec![3, 1, 2]);
+        assert_eq!(g.shown_of(1), 2);
+        let mut g = groups(&[(&[3, 4], 1)]);
+        g.join_behind(4, 1, usize::MAX);
+        assert_eq!(g.members_of(1), vec![1, 3, 4], "a whole group in order");
+        assert_eq!(g.shown_of(1), 1, "a lone target stays in front");
     }
 
     #[test]

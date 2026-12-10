@@ -21,8 +21,11 @@
     <request name="join">
       <description summary="tab toplevel next to leader">
         When toplevel maps, it joins the tab group leader is in (or starts
-        one with it) right after leader, and shows. Asked after toplevel
-        mapped, it joins at once. Ignored when either toplevel belongs to
+        one with it) right after leader, and shows. When the group shows
+        another client's toplevel, it goes in behind that one instead,
+        unless toplevel has the keyboard as it maps. Asked after toplevel
+        mapped, it joins at once, and is ignored when it would go in behind
+        while toplevel has the keyboard. Ignored when either toplevel belongs to
         another client, when they are the same, when leader is gone by
         then, or when the compositor keeps no tab groups. The user can
         pull the tab out again like any other.
