@@ -8,12 +8,14 @@
 //! the other one takes no output while hidden, so its links stay as many as when it was left.
 
 use std::collections::HashSet;
-use std::ffi::OsString;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::index::{Column, Line};
 use alacritty_terminal::term::Term;
+use reprisefs::apps::{AppEntry, MimeDb};
+use reprisefs::props::Opening;
 
 use crate::cwd;
 
@@ -52,16 +54,42 @@ pub fn osc8(payload: &[u8]) -> Osc8 {
     }
 }
 
-/// What xdg-open is handed for a click on `uri`: an http, https or mailto URI as it is, a
-/// `file://` one on this machine (`host`) as its path. None for any other scheme or host.
-pub fn target(uri: &str, host: &str) -> Option<OsString> {
+/// What a click on a link opens.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Target {
+    /// Handed to xdg-open as it is.
+    Uri(String),
+    /// A file on this machine, opened as [`opening`] says.
+    File(PathBuf),
+}
+
+/// What a click on `uri` opens: an http, https or mailto URI as it is, a `file://` one on this
+/// machine (`host`) as its path. None for any other scheme or host.
+pub fn target(uri: &str, host: &str) -> Option<Target> {
     let (scheme, rest) = uri.split_once(':')?;
     match scheme.to_ascii_lowercase().as_str() {
-        "http" | "https" if rest.len() > 2 && rest.starts_with("//") => Some(uri.into()),
-        "mailto" if !rest.is_empty() => Some(uri.into()),
-        "file" => cwd::osc7_path(&format!("file:{rest}"), host).map(Into::into),
+        "http" | "https" if rest.len() > 2 && rest.starts_with("//") => {
+            Some(Target::Uri(uri.into()))
+        }
+        "mailto" if !rest.is_empty() => Some(Target::Uri(uri.into())),
+        "file" => cwd::osc7_path(&format!("file:{rest}"), host).map(Target::File),
         _ => None,
     }
+}
+
+/// What a click on the file link `path` starts, as Explorer opens it: a folder in Explorer, a
+/// regular file with no execute bit, not a symlink, in its type's program from `globs` and
+/// `apps`. A file that would run when opened (a program, script, launcher or runnable type, by
+/// name or head) shows in its folder instead. Reads the file; call it off the loop.
+pub fn opening(path: &Path, globs: &MimeDb, apps: &[AppEntry], terminal: &str) -> Opening {
+    let mime = reprisefs::apps::mime_of_in(globs, path);
+    let runs = !path.is_dir()
+        && (!reprisefs::program::is_document(path)
+            || reprisefs::archive::runs_as_a_program(path, mime.as_deref()));
+    if runs {
+        return reprisefs::props::shown_in_folder(path);
+    }
+    reprisefs::props::open_command(path, reprisefs::props::open_in(path, globs, apps, terminal))
 }
 
 /// Unlink every cell of `term`'s screen and scrollback past its newest [`KEEP`] links, newest
@@ -285,19 +313,15 @@ mod tests {
     #[test]
     fn a_click_opens_web_mail_and_local_file_links_only() {
         let host = "box";
-        let open = |u: &str| target(u, host).map(|t| t.to_string_lossy().into_owned());
-        assert_eq!(
-            open("https://example.org/a").as_deref(),
-            Some("https://example.org/a")
-        );
-        assert_eq!(
-            open("HTTP://example.org").as_deref(),
-            Some("HTTP://example.org")
-        );
-        assert_eq!(open("mailto:a@b.c").as_deref(), Some("mailto:a@b.c"));
-        assert_eq!(open("file://box/tmp/a%20b").as_deref(), Some("/tmp/a b"));
-        assert_eq!(open("file:///tmp/a").as_deref(), Some("/tmp/a"));
-        assert_eq!(open("file://localhost/tmp").as_deref(), Some("/tmp"));
+        let open = |u: &str| target(u, host);
+        let uri = |u: &str| Some(Target::Uri(u.into()));
+        let file = |p: &str| Some(Target::File(p.into()));
+        assert_eq!(open("https://example.org/a"), uri("https://example.org/a"));
+        assert_eq!(open("HTTP://example.org"), uri("HTTP://example.org"));
+        assert_eq!(open("mailto:a@b.c"), uri("mailto:a@b.c"));
+        assert_eq!(open("file://box/tmp/a%20b"), file("/tmp/a b"));
+        assert_eq!(open("file:///tmp/a"), file("/tmp/a"));
+        assert_eq!(open("file://localhost/tmp"), file("/tmp"));
         assert_eq!(open("file://other/tmp/a"), None, "a file on another host");
         for refused in [
             "ssh://box",
@@ -309,5 +333,61 @@ mod tests {
         ] {
             assert_eq!(open(refused), None, "{refused}");
         }
+    }
+
+    #[test]
+    fn a_file_link_to_a_runnable_opens_its_folder() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let put = |name: &str, bytes: &[u8], mode: u32| {
+            let p = tmp.path().join(name);
+            std::fs::write(&p, bytes).unwrap();
+            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(mode)).unwrap();
+            p
+        };
+        let zip = b"PK\x03\x04META-INF/MANIFEST.MF";
+        let jar = put("x.jar", zip, 0o644);
+        let script = put("run", b"#!/bin/sh\necho hi\n", 0o755);
+        let marked = put("notes.txt", b"plain words\n", 0o744);
+        let exe = put("setup", b"MZ\x90\x00", 0o644);
+        let launcher = put("go.desktop", b"[Desktop Entry]\nType=Application\n", 0o644);
+        let text = put("a.txt", b"plain words\n", 0o644);
+        let disguised = put("y.txt", zip, 0o644);
+        let link = tmp.path().join("link.txt");
+        std::os::unix::fs::symlink(&text, &link).unwrap();
+        let globs = MimeDb::parse(["50:text/plain:*.txt\n50:application/java-archive:*.jar\n\
+             50:application/x-desktop:*.desktop\n"]);
+        let pad = reprisefs::apps::parse_desktop(
+            "[Desktop Entry]\nType=Application\nName=Pad\nExec=pad %f\nMimeType=text/plain;\n",
+            &"pad.desktop".parse().unwrap(),
+        )
+        .unwrap();
+        let open = |p: &Path| opening(p, &globs, std::slice::from_ref(&pad), "foot").argv;
+        let argv = |a: &[&std::ffi::OsStr]| a.iter().map(|s| s.to_os_string()).collect::<Vec<_>>();
+        for runs in [&jar, &script, &marked, &exe, &launcher, &link] {
+            assert_eq!(
+                open(runs),
+                argv(&[
+                    "reprise-explorer".as_ref(),
+                    "--select".as_ref(),
+                    runs.as_os_str()
+                ]),
+                "{} shows in its folder",
+                runs.display()
+            );
+        }
+        for doc in [&text, &disguised] {
+            assert_eq!(
+                open(doc),
+                argv(&["pad".as_ref(), doc.as_os_str()]),
+                "{} opens in its type's program by name",
+                doc.display()
+            );
+        }
+        assert_eq!(
+            open(tmp.path()),
+            argv(&["reprise-explorer".as_ref(), tmp.path().as_os_str()]),
+            "a folder opens in Explorer"
+        );
     }
 }

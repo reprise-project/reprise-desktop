@@ -2284,6 +2284,16 @@ fn ctrl_click_opens_a_link_whose_scheme_opens_and_ignores_any_other() {
         r.spawn.is_empty(),
         "the link's scheme opens nothing, nor its text"
     );
+
+    let mut t = linked(Settings::default(), "file:///tmp/x.jar", "here", &mut ctx);
+    t.draw(MAIN, &mut Canvas::new(640, 400), &ctx);
+    let r = ctrl_click(&mut t, &mut ctx, 5);
+    assert_eq!(
+        (r.spawn.len(), r.handoffs),
+        (0, 1),
+        "a file link starts off the loop with its token"
+    );
+    assert_eq!(t.files, [Path::new("/tmp/x.jar")]);
 }
 
 #[test]
