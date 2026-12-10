@@ -542,6 +542,11 @@ fn update_keyboard_interactivity(state: &mut State, wl: &WlSurface, mode: Keyboa
     }
 }
 
+/// Whether `surface` is a layer surface or a popup of one.
+pub(crate) fn is_layer_or_popup(state: &State, surface: &WlSurface) -> bool {
+    state.layer_of(surface).is_some() || popup_root(state, surface).is_some()
+}
+
 fn popup_root(state: &State, surface: &WlSurface) -> Option<WlSurface> {
     let kind = state.popups.find_popup(surface)?;
     let root = smithay::desktop::find_popup_root_surface(&kind).ok()?;

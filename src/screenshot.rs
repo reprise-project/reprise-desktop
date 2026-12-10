@@ -387,7 +387,7 @@ pub struct Shots {
     /// The screenshot that waits for its delay.
     waiting: Option<Waiting>,
     #[cfg(test)]
-    taken: Vec<Take>,
+    pub(crate) taken: Vec<Take>,
 }
 
 /// A delayed screenshot's timer, which ticks each time its count of seconds drops, and when it is due.

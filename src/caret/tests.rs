@@ -393,3 +393,152 @@ fn escape_from_start_over_a_bars_closed_menu_gives_the_window_the_keyboard() {
     settle(&mut h, &mut c);
     assert_eq!(keys_heard(&c), [(A, true), (A, false)]);
 }
+
+/// `w`'s caption strip as drawn.
+fn caption(h: &Harness, w: crate::window::WindowId) -> Vec<u32> {
+    let frame = h.state.win(w).unwrap().frame[0];
+    h.state.scene.buffer_canvas(frame).unwrap()
+}
+
+#[test]
+fn the_caption_draws_inactive_while_start_or_a_window_menu_holds_the_keys() {
+    type Open = fn(&mut Harness, crate::window::WindowId);
+    let openers: [(&str, Open); 2] = [
+        ("Start", |h, _| h.state.toggle_start_from_keys()),
+        ("a window menu", |h, w| {
+            h.state.open_window_menu_below(w, false)
+        }),
+    ];
+    for look in ["classic", "blue", "glass"] {
+        for (name, open) in openers {
+            let toml = format!("[appearance]\ninterface = \"{look}\"\n");
+            let mut h = Harness::with_config(crate::config::Config::parse(&toml).unwrap());
+            h.output("TEST-1", 1024, 768);
+            let mut c = h.connect();
+            let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+            settle(&mut h, &mut c);
+            let active = caption(&h, t.id);
+
+            open(&mut h, t.id);
+            settle(&mut h, &mut c);
+            assert!(!h.state.draws_active(t.id), "{look}, {name}: inactive");
+            assert_ne!(
+                caption(&h, t.id),
+                active,
+                "{look}, {name}: redrawn inactive"
+            );
+            assert_eq!(h.state.focused, Some(t.id), "{look}, {name}: still focused");
+
+            // The Glass Start panel's search takes the first Escape; elsewhere the second reaches
+            // the window.
+            for _ in 0..2 {
+                keys(&mut h, &[(ESC, true), (ESC, false)]);
+                settle(&mut h, &mut c);
+            }
+            assert!(h.state.draws_active(t.id), "{look}, {name}: active again");
+            assert_eq!(caption(&h, t.id), active, "{look}, {name}: redrawn active");
+        }
+    }
+}
+
+#[test]
+fn a_windows_own_menu_and_an_input_methods_grab_leave_its_caption_active() {
+    let mut h = Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    settle(&mut h, &mut c);
+    let active = caption(&h, t.id);
+
+    let mut ime = h.grabbing_input_method();
+    settle(&mut h, &mut ime);
+    assert!(h.state.draws_active(t.id), "under the input method's grab");
+
+    let menu = h.map_popup(&mut c, t, 120, 80);
+    settle(&mut h, &mut c);
+    assert_eq!(c.side.keyboard_focus.as_ref(), Some(&menu.surface));
+    assert!(h.state.draws_active(t.id), "under its own menu");
+    assert_eq!(caption(&h, t.id), active);
+}
+
+#[test]
+fn the_caption_draws_inactive_while_a_layer_surface_holds_the_keys() {
+    use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_shell_v1::Layer;
+    let mut h = Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    settle(&mut h, &mut c);
+    let active = caption(&h, t.id);
+
+    let mut flyout = h.connect();
+    let (s, layer) = h.map_exclusive_layer_on(&mut flyout, None, Layer::Top);
+    settle(&mut h, &mut c);
+    assert_eq!(c.side.keyboard_focus, None, "the window hears a leave");
+    assert_eq!(h.state.focused, Some(t.id));
+    assert!(!h.state.draws_active(t.id));
+    assert_ne!(caption(&h, t.id), active, "redrawn inactive");
+
+    layer.destroy();
+    s.destroy();
+    h.roundtrip(&mut flyout);
+    settle(&mut h, &mut c);
+    assert!(
+        c.side.keyboard_focus.is_some(),
+        "the window has the keys back"
+    );
+    assert!(h.state.draws_active(t.id));
+    assert_eq!(caption(&h, t.id), active, "redrawn active");
+}
+
+#[test]
+fn a_window_focused_under_a_menu_draws_active_once_the_menu_gives_the_keys_back() {
+    let mut h = Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let a = h.map_toplevel(&mut c, "test.a", 300, 200);
+    settle(&mut h, &mut c);
+    let a_active = caption(&h, a.id);
+    let b = h.map_toplevel(&mut c, "test.b", 300, 200);
+    settle(&mut h, &mut c);
+
+    h.state.open_window_menu_below(b.id, false);
+    settle(&mut h, &mut c);
+    h.state.focus_window(a.id);
+    settle(&mut h, &mut c);
+    assert_eq!(h.state.focused, Some(a.id));
+    assert!(!h.state.draws_active(a.id), "the menu still holds the keys");
+    assert_ne!(caption(&h, a.id), a_active);
+
+    h.state.close_menu();
+    settle(&mut h, &mut c);
+    assert!(h.state.draws_active(a.id));
+    assert_eq!(caption(&h, a.id), a_active, "redrawn active");
+}
+
+/// The still is taken inside the release, before any idle runs.
+#[test]
+fn an_area_shot_of_the_focused_window_takes_its_caption_active() {
+    use crate::input::BTN_LEFT;
+    let mut h = Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    settle(&mut h, &mut c);
+    let active = caption(&h, t.id);
+    let f = h.state.win(t.id).unwrap().frame_rect();
+
+    h.state.open_region(false);
+    settle(&mut h, &mut c);
+    assert!(!h.state.draws_active(t.id), "inactive under the overlay");
+    h.pointer_to(f64::from(f.x + f.width / 2), f64::from(f.y + f.height / 2));
+    h.state.region_button(BTN_LEFT, true);
+    h.state.region_button(BTN_LEFT, false);
+    assert!(
+        matches!(h.state.shots.taken[..], [crate::screenshot::Take::Area(_)]),
+        "{:?}",
+        h.state.shots.taken
+    );
+    assert!(h.state.draws_active(t.id), "active as the still is taken");
+    assert_eq!(caption(&h, t.id), active);
+}

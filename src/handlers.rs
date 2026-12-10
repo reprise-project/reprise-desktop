@@ -412,6 +412,7 @@ impl State {
             self.flush_motion();
             keyboard.set_focus(self, grab.current_grab(), serial);
             keyboard.set_grab(self, PopupKeyboardGrab::new(&grab), serial);
+            self.follow_frame_keys();
         }
         if let Some(pointer) = seat.get_pointer() {
             let parent = grab.previous_serial().unwrap_or_else(|| grab.serial());

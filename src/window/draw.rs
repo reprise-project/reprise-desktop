@@ -299,6 +299,11 @@ impl State {
         }
     }
 
+    /// Whether `w`'s frame draws active: focused, and no shell surface holds its keys.
+    pub(crate) fn draws_active(&self, w: WindowId) -> bool {
+        self.focused == Some(w) && !self.shell_holds_keys()
+    }
+
     pub fn redraw_caption(&mut self, w: WindowId) {
         if self.is_sheet(w) {
             return;
@@ -348,7 +353,7 @@ impl State {
         let now = std::time::Instant::now();
         let geom = win.geom.scaled(scale);
         let title = win.title();
-        let active = win.is_active(self.focused) && !self.carded(w);
+        let active = self.draws_active(w) && !self.carded(w);
         let state = FrameState {
             title: &title,
             active,
@@ -459,7 +464,7 @@ impl State {
         };
         let over =
             self.config.glass.see_through() && self.config.glass.material == Material::Molten;
-        let active = self.win(w).is_some_and(|x| x.is_active(self.focused)) && !self.carded(w);
+        let active = self.draws_active(w) && !self.carded(w);
         let surface = match sheet || active {
             true => tint::Surface::Active,
             false => tint::Surface::Inactive,
@@ -482,7 +487,7 @@ impl State {
     /// what lies behind the window. A sheet hides it on screen and keeps it for pictures of the
     /// client.
     fn place_client_glass(&mut self, w: WindowId, sheet: bool) {
-        let active = self.win(w).is_some_and(|x| x.is_active(self.focused)) && !self.carded(w);
+        let active = self.draws_active(w) && !self.carded(w);
         let scale = self.draw_scale_for_window(w);
         let theme = crate::theme::Theme {
             active,
@@ -548,7 +553,7 @@ impl State {
         let spec = self.config.theme.glass();
         let glass = spec.is_some();
         let square = spec.is_some_and(|g| g.corner.is_empty());
-        let focused = self.focused;
+        let active = self.draws_active(w);
         let Some(win) = self.win(w) else {
             return;
         };
@@ -562,7 +567,7 @@ impl State {
             && sheet != Some(Sheet::Outline)
             && !self.carded(w);
         let (fw, fh) = win.geom.total;
-        let active = win.is_active(focused) && sheet.is_none();
+        let active = active && sheet.is_none();
         let placed = shadow::place(Rect::new(0, 0, fw, fh), active, win.maximized || !on);
         let scale = win.frame_scale.max(1);
         let key = (scale, active, square);
