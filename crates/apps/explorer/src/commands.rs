@@ -532,8 +532,11 @@ impl Explorer {
             },
             Command::Mode(m) => {
                 self.show_mode(m, ctx);
-                self.settings.mode = mode_name(m).to_string();
-                self.settings_dirty = true;
+                // A view picked over search results lasts until the search ends.
+                if self.folder_mode.is_none() {
+                    self.settings.mode = mode_name(m).to_string();
+                    self.settings_dirty = true;
+                }
                 Reply::redraw()
             }
             Command::Sort(col) => {

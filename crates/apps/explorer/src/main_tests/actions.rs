@@ -325,6 +325,55 @@ fn search_for(ex: &mut Explorer, text: &str, ctx: &mut Ctx) {
     assert!(ex.search.caption(&[]).is_some(), "results for {text} shown");
 }
 
+/// A folder in Thumbnails holding `a/f1.txt` and `b/f1.txt`, its view saved.
+fn thumbnails_with_twins(ctx: &mut Ctx) -> (tempfile::TempDir, Explorer) {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    for sub in ["a", "b"] {
+        std::fs::create_dir(dir.path().join(sub)).expect("mkdir");
+        std::fs::write(dir.path().join(sub).join("f1.txt"), "x").expect("write");
+    }
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), ctx);
+    ex.search_run = find_search;
+    ex.run(Command::Mode(shellview::Mode::Thumbnails), ctx);
+    (dir, ex)
+}
+
+#[test]
+fn search_results_open_in_details_and_a_view_picked_over_them_is_not_saved() {
+    let mut ctx = test_ctx();
+    let (_dir, mut ex) = thumbnails_with_twins(&mut ctx);
+    search_for(&mut ex, "f1", &mut ctx);
+    assert_eq!(ex.sv.mode, shellview::Mode::Details);
+    assert_eq!(ex.sv.fields, shellview::search_fields(), "with In Folder");
+
+    ex.run(Command::Mode(shellview::Mode::List), &mut ctx);
+    assert_eq!(ex.sv.mode, shellview::Mode::List);
+    search_for(&mut ex, "f", &mut ctx);
+    assert_eq!(ex.sv.mode, shellview::Mode::List, "a new search keeps it");
+    assert_eq!(ex.settings.mode, "thumbnails");
+
+    press(&mut ex, keysym::ESCAPE, &mut ctx);
+    assert_eq!(ex.search.caption(&[]), None);
+    assert_eq!(ex.sv.mode, shellview::Mode::Thumbnails);
+    assert_eq!(ex.settings.mode, "thumbnails");
+}
+
+#[test]
+fn a_navigation_or_a_tab_out_of_search_results_keeps_the_folders_view() {
+    let mut ctx = test_ctx();
+    let (dir, mut ex) = thumbnails_with_twins(&mut ctx);
+    search_for(&mut ex, "f1", &mut ctx);
+    ex.run(Command::GoTo(Place::Folder(dir.path().join("a"))), &mut ctx);
+    assert_eq!(ex.sv.mode, shellview::Mode::Thumbnails);
+
+    search_for(&mut ex, "f1", &mut ctx);
+    assert_eq!(ex.restored().list[0].1, shellview::Mode::Thumbnails);
+    ex.run(Command::NewTab, &mut ctx);
+    assert_eq!(ex.sv.mode, shellview::Mode::Thumbnails, "the new tab's");
+    ex.switch_tab(0, &mut ctx);
+    assert_eq!(ex.sv.mode, shellview::Mode::Thumbnails, "the first tab's");
+}
+
 #[test]
 fn new_folder_over_search_results_ends_the_search_and_renames_it_in_its_folder() {
     let dir = tempfile::tempdir().expect("a temp dir");
