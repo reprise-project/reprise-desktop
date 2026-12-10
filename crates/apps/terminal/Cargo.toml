@@ -18,6 +18,7 @@ repriseapp = { path = "../../repriseapp" }
 reprisekit = { path = "../../reprisekit" }
 repriseconf = { path = "../../repriseconf" }
 reprisebus = { path = "../../reprisebus" }
+reprisefs = { path = "../../reprisefs" }
 libc.workspace = true
 log.workspace = true
 polling = "3"

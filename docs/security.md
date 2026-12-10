@@ -232,7 +232,7 @@ Revoke stored grants with `flatpak permissions`, `flatpak permission-remove <tab
 
 ## Programs and files
 
-- **Terminal output.** Control, bidi and zero-width characters are stripped from titles, oversized escapes are dropped, OSC 52 copies work only from the active tab of a focused window, and OSC 52 reads are refused.
+- **Terminal output.** Control, bidi and zero-width characters are stripped from titles, oversized escapes are dropped, OSC 52 copies work only from the active tab of a focused window, and OSC 52 reads are refused. A Ctrl+click or Open Link on a local `file://` link, from OSC 8 or plain text, opens a folder, or a regular file with no execute bit, not a symlink, in the program its name's type opens in; a program, script, launcher or runnable type shows in its folder instead.
 - **Bus data and ICC profiles.** Inputs from tray, notifications, LauncherEntry, media players, PipeWire program and stream names, calendars and ICC profiles are size-capped and stripped of control, bidi and zero-width characters.
 - **Search and providers.** Content search (`[launcher] contents`) is off by default so `localsearch` is not started. Search providers receive queries of 2+ characters unless disabled in Settings > Search, match only their own desktop entry, and cannot run commands or touch the clipboard until selected.
 - **Notifications and tray icons.** Sandboxed senders are labelled with their verified sandbox desktop entry and cannot pass `image-path` or `sound-file` host paths. Tray icon paths resolve only inside a Flatpak/snap sandbox, are capped (with an SVG time/memory budget) and time out after 2 s on hung mounts.

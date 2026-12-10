@@ -208,6 +208,8 @@ struct Terminal {
     primary: Option<String>,
     /// The look in its dark mode, which a dark console's scrollbar draws in; tests put their own in.
     dark_theme: fn() -> Option<Theme>,
+    /// File links clicked open, each waiting for the token its reply asked for.
+    files: std::collections::VecDeque<PathBuf>,
 }
 
 /// The arguments after `-e`, the program to run instead of the login shell.
@@ -391,6 +393,7 @@ impl Terminal {
             last_bell: None,
             primary: None,
             dark_theme: repriseapp::dark_theme,
+            files: Default::default(),
         }
     }
 
@@ -1426,6 +1429,9 @@ impl repriseapp::Extended for Terminal {
 impl Terminal {
     /// The event for window `win`, after any settings reload.
     fn route(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
+        if let Event::Handoff(handoff) = ev {
+            return self.open_file(handoff);
+        }
         if !matches!(ev, Event::Wake) || self.forms.is_none() {
             self.forms = Some((ctx.text.clone(), ctx.forms()));
         }

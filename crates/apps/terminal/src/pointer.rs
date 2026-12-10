@@ -9,6 +9,7 @@ use alacritty_terminal::term::cell::Hyperlink;
 use alacritty_terminal::term::{Term, TermMode};
 use repriseapp::tip::Rest;
 use repriseapp::{BTN_LEFT, BTN_RIGHT, Ctx, Mods, PointerInput, Reply};
+use reprisebus::instance::Handoff;
 use reprisekit::controls::termgrid::{self, Hit, Scrollback, Side};
 use reprisekit::controls::tooltip;
 use reprisekit::pointer::ClickCount;
@@ -605,27 +606,57 @@ impl Terminal {
         }
     }
 
-    /// Open the link or the URL drawn at `cell` with xdg-open; None when there is neither. A
-    /// link [`links::target`] refuses takes the click and opens nothing.
-    fn open_url(&self, (col, row): CellAt) -> Option<Reply> {
+    /// Open the link or the URL drawn at `cell`; None when there is neither. A link
+    /// [`links::target`] refuses takes the click and opens nothing.
+    fn open_url(&mut self, (col, row): CellAt) -> Option<Reply> {
         if row >= self.w.snap.rows {
             return None;
         }
+        let host = cwd::hostname();
         if let Some(link) = self.w.tabs.current()?.link_at((col, row)) {
-            let target = links::target(link.uri(), &cwd::hostname());
-            return Some(target.map_or_else(Reply::none, open_with));
+            let target = links::target(link.uri(), &host);
+            return Some(target.map_or_else(Reply::none, |t| self.open_target(t)));
         }
         let line: String = self.w.snap.row(row).iter().map(|c| c.ch).collect();
         let url = urls::at(&line, col)?;
-        Some(open_with(url.into()))
+        let target = match url.starts_with("file://") {
+            true => links::target(&url, &host),
+            false => Some(links::Target::Uri(url)),
+        };
+        Some(target.map_or_else(Reply::none, |t| self.open_target(t)))
     }
-}
 
-/// Hand `target` to xdg-open.
-pub fn open_with(target: std::ffi::OsString) -> Reply {
-    Reply {
-        spawn: vec![vec!["xdg-open".into(), target]],
-        ..Reply::none()
+    /// Open `target`: a URI with xdg-open, a file with the token the reply asks for
+    /// ([`Terminal::open_file`]).
+    pub(crate) fn open_target(&mut self, target: links::Target) -> Reply {
+        match target {
+            links::Target::Uri(uri) => Reply {
+                spawn: vec![vec!["xdg-open".into(), uri.into()]],
+                ..Reply::none()
+            },
+            links::Target::File(path) => {
+                self.files.push_back(path);
+                Reply {
+                    handoffs: 1,
+                    ..Reply::none()
+                }
+            }
+        }
+    }
+
+    /// Start the oldest file link waiting, handed `handoff`, on a thread: [`links::opening`]
+    /// reads the file, the MIME globs and the application folders.
+    pub(crate) fn open_file(&mut self, handoff: Handoff) -> Reply {
+        if let Some(path) = self.files.pop_front() {
+            let terminal = repriseconf::current().terminal.clone();
+            std::thread::spawn(move || {
+                let apps = reprisefs::apps::scan(&reprisefs::apps::default_dirs());
+                let globs = reprisefs::apps::mime_globs();
+                let open = links::opening(&path, &globs, &apps, &terminal);
+                repriseapp::spawn_opening(&open, &handoff);
+            });
+        }
+        Reply::none()
     }
 }
 

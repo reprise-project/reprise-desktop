@@ -2,8 +2,6 @@
 //! bars otherwise. A window with its tabs in the caption has no strip; its toolbar leads with
 //! the new-tab split button. The pointer on them, the new-tab menu and the grid's menu.
 
-use std::ffi::OsString;
-
 use repriseapp::ctxmenu::{self, Popup, Step};
 use repriseapp::{BTN_LEFT, BTN_RIGHT, Ctx, KeyInput, PointerInput, Reply};
 use reprisekit::controls::menu::MenuItem;
@@ -18,7 +16,7 @@ use reprisekit::tr;
 
 use crate::Terminal;
 use crate::newtab::{self, Choice};
-use crate::{cwd, links, pointer, sshhosts};
+use crate::{cwd, links, sshhosts};
 
 pub const NEW: &str = "new";
 pub const COPY: &str = "copy";
@@ -70,8 +68,8 @@ impl Chrome {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Pick {
     Tab(Choice),
-    /// Hand this to xdg-open.
-    Open(OsString),
+    /// Open this link.
+    Open(links::Target),
     /// Put this URI on the clipboard.
     Copy(String),
     /// Do what the toolbar button or grid menu row with this id does.
@@ -484,7 +482,7 @@ impl Terminal {
                 let closed = self.close_menu();
                 match pick {
                     Some(Pick::Tab(c)) => closed.and(self.new_tab(&c)),
-                    Some(Pick::Open(target)) => closed.and(pointer::open_with(target)),
+                    Some(Pick::Open(target)) => closed.and(self.open_target(target)),
                     Some(Pick::Copy(uri)) => Reply {
                         copy: Some(uri),
                         ..closed

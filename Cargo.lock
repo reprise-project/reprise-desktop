@@ -5834,6 +5834,7 @@ dependencies = [
  "repriseapp",
  "reprisebus",
  "repriseconf",
+ "reprisefs",
  "reprisekit",
  "reprisexdg",
  "serde",
