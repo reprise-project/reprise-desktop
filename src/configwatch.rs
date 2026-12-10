@@ -731,7 +731,10 @@ fn publish_look(state: &mut State) {
     crate::toolkits::refresh(state);
     let appearance = crate::tray::settings::Appearance::live(state);
     crate::spawn::theme_portal_gtk(&state.env, appearance.gtk_theme());
-    crate::tray::send(state, crate::tray::TrayCommand::Appearance(appearance));
+    crate::tray::send(
+        state,
+        crate::tray::TrayCommand::Appearance(Box::new(appearance)),
+    );
 }
 
 /// What `retheme` draws that `update_layout` leaves at the old draw scale: the open Start

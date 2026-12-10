@@ -104,9 +104,9 @@ impl State {
             return;
         };
         if framed || sheet.is_some() {
-            let scale = self.draw_scale_for_window(w);
+            let target = self.target_for_window(w);
             if let Some(win) = self.win_mut(w) {
-                win.frame_scale = scale;
+                win.frame_target = target;
             }
         }
         self.place_shadow(w);
@@ -212,7 +212,7 @@ impl State {
     /// in between. The sheet takes the pointer (`scene_hit` swallows it) except at its clear corners.
     fn draw_sheet(&mut self, w: WindowId, sheet: Sheet) {
         self.thumbs_frame(w);
-        let Some(scale) = self.win(w).map(|x| x.frame_scale.max(1)) else {
+        let Some(scale) = self.win(w).map(|x| x.frame_target.scale()) else {
             return;
         };
         let theme = self.config.theme.scaled(scale);
@@ -330,9 +330,10 @@ impl State {
 
     fn draw_strips(&mut self, w: WindowId, only_top: bool) {
         self.thumbs_frame(w);
-        let Some(scale) = self.win(w).map(|x| x.frame_scale) else {
+        let Some(target) = self.win(w).map(|x| x.frame_target) else {
             return;
         };
+        let scale = target.scale();
         let theme = self.config.theme.scaled(scale);
         let icon = {
             let State {
@@ -389,8 +390,8 @@ impl State {
             reprisekit::look::draw_frame(
                 &mut canvas,
                 &theme,
-                self.text.for_output(theme.scale),
-                self.caption_text.for_output(theme.scale),
+                self.text.for_target(target),
+                self.caption_text.for_target(target),
                 &at,
                 &state,
             );
@@ -398,8 +399,8 @@ impl State {
                 captiontabs::draw(
                     &mut canvas,
                     &theme,
-                    self.text.for_output(theme.scale),
-                    self.caption_text.for_output(theme.scale),
+                    self.text.for_target(target),
+                    self.caption_text.for_target(target),
                     &at,
                     tabs,
                     active,
@@ -488,7 +489,7 @@ impl State {
     /// client.
     fn place_client_glass(&mut self, w: WindowId, sheet: bool) {
         let active = self.draws_active(w) && !self.carded(w);
-        let scale = self.draw_scale_for_window(w);
+        let scale = self.target_for_window(w).scale();
         let theme = crate::theme::Theme {
             active,
             ..self.config.theme.scaled(scale)
@@ -569,7 +570,7 @@ impl State {
         let (fw, fh) = win.geom.total;
         let active = active && sheet.is_none();
         let placed = shadow::place(Rect::new(0, 0, fw, fh), active, win.maximized || !on);
-        let scale = win.frame_scale.max(1);
+        let scale = win.frame_target.scale();
         let key = (scale, active, square);
         // Upload only on a key change; all eight repaint, hidden ones too, since the key is kept
         // for all.
@@ -615,7 +616,7 @@ impl State {
         if !win.mapped || !win.has_frame() {
             return;
         }
-        if self.draw_scale_for_window(w) != win.frame_scale {
+        if self.target_for_window(w) != win.frame_target {
             self.redraw_frame(w);
         }
     }

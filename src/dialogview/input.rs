@@ -151,7 +151,7 @@ impl State {
         let onto = (self.output_at(f64::from(bar.0), f64::from(bar.1))).filter(|o| *o != v.output);
         let rescale = onto
             .as_ref()
-            .is_some_and(|o| self.draw_scale_at(Some(o)) != self.draw_scale_at(Some(&v.output)));
+            .is_some_and(|o| self.target_at(Some(o)) != self.target_at(Some(&v.output)));
         let v = &mut self.dialogs.views[index];
         v.x = x;
         v.y = y;

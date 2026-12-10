@@ -59,6 +59,8 @@ pub struct Appearance {
     /// (`crate::toolkits`), which "reprise" names; None until written.
     pub gtk_generated: Option<&'static str>,
     pub font_smoothing: FontSmoothing,
+    /// GTK's `font-rgba-order` ([`State::toolkit_rgba_order`](crate::compositor::State::toolkit_rgba_order)).
+    pub rgba_order: &'static str,
     pub reduce_motion: bool,
 }
 
@@ -103,6 +105,7 @@ impl Appearance {
             gtk_theme: cfg.toolkits.gtk_theme.clone(),
             gtk_generated: None,
             font_smoothing: cfg.toolkits.font_smoothing,
+            rgba_order: "rgb",
             reduce_motion: cfg.effects.reduce_motion,
         }
     }
@@ -115,6 +118,7 @@ impl Appearance {
     pub fn live(state: &crate::compositor::State) -> Appearance {
         Appearance {
             gtk_generated: state.toolkits.gtk_theme(),
+            rgba_order: state.toolkit_rgba_order(),
             ..Appearance::of(&state.config)
         }
     }
@@ -135,7 +139,7 @@ impl Appearance {
     }
 
     fn keys(&self) -> Vec<(&'static str, &'static str, zbus::Variant<'static>)> {
-        let (antialiasing, hinting, rgba_order) = self.font_smoothing.gnome_keys();
+        let (antialiasing, hinting) = self.font_smoothing.gnome_keys();
         vec![
             (
                 NAMESPACE,
@@ -279,7 +283,11 @@ impl Appearance {
                 zbus::Variant::from(antialiasing),
             ),
             (GNOME, "font-hinting", zbus::Variant::from(hinting)),
-            (GNOME, "font-rgba-order", zbus::Variant::from(rgba_order)),
+            (
+                GNOME,
+                "font-rgba-order",
+                zbus::Variant::from(self.rgba_order),
+            ),
             (
                 GNOME,
                 "text-scaling-factor",

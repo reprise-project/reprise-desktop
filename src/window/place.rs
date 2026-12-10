@@ -242,12 +242,13 @@ impl State {
         b
     }
 
-    pub fn draw_scale_for_window(&self, w: WindowId) -> i32 {
+    /// What window `w`'s frame draws for: the target of the output under its middle.
+    pub fn target_for_window(&self, w: WindowId) -> reprisekit::raster::Target {
         let Some(r) = self.win(w).map(Window::frame_rect) else {
-            return 1;
+            return reprisekit::raster::Target::plain(1);
         };
         let out = self.output_at((r.x + r.width / 2) as f64, (r.y + r.height / 2) as f64);
-        self.draw_scale_at(out.as_ref())
+        self.target_at(out.as_ref())
     }
 
     pub fn centre_window(&mut self, w: WindowId, output: Option<&smithay::output::Output>) {

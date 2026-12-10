@@ -7,8 +7,8 @@ use super::{
     OnConnect, OutputConfig, OutputMode, PREVIEW_FPS_MAX, PointerConfig, PowerAction,
     REPEAT_RATE_MAX, SNAP_DISTANCE_MAX, STARTMENU_PROGRAMS_MAX, SWITCH_MS_MAX, ShortcutOverlay,
     StartMenuStyle, StartPlace, SwitchStyle, SwitcherConfig, TabletConfig, TaskbarButtons,
-    TaskbarConfig, TitleDoubleClick, Transform, VrrPolicy, WORKSPACES_MAX, quarter_scale,
-    switcher_size,
+    TaskbarConfig, TitleDoubleClick, Transform, VrrPolicy, WORKSPACES_MAX, parse_subpixel,
+    quarter_scale, switcher_size,
 };
 use reprisekit::interface::Interface;
 use reprisekit::theme::{Color, FontConfig};
@@ -753,6 +753,11 @@ impl Config {
             }
             if let Some(a) = f.antialias {
                 cfg.theme.fonts.antialias = a;
+            }
+            if let Some(s) = f.subpixel {
+                cfg.subpixel = parse_subpixel(&s).ok_or_else(|| {
+                    format!("[fonts] subpixel = {s:?} is not off, auto, rgb or bgr")
+                })?;
             }
             cfg.theme.fonts.shell_dlg = f.shell_dlg.filter(|s| !s.trim().is_empty());
         }

@@ -13,11 +13,12 @@
 use std::cell::Cell;
 
 use reprisekit::controls::arrange;
+use reprisekit::raster::{Order, Target, Turn, draw_scale, published};
 use reprisekit::style::Part;
 use reprisescene::{BufferId, TreeId};
 use smithay::{
     backend::input::InputTime,
-    output::{Output, Scale},
+    output::{Output, Scale, Subpixel},
     utils::{Logical, Point, Rectangle, Size, Transform},
 };
 
@@ -30,14 +31,56 @@ use crate::{
     window::WindowId,
 };
 
-/// The integer scale chrome is drawn at on an output of `scale`: rounded
-/// up (a hair above a whole number still draws at it) and clamped to
-/// 1..=4, so the scene only ever scales a canvas down.
-pub(crate) fn draw_scale(scale: f32) -> i32 {
-    if scale.is_finite() {
-        ((scale - 1e-3).ceil() as i32).clamp(1, 4)
-    } else {
-        1
+/// The connector's own subpixel order, in an output's user data; wl_output carries the order
+/// [`published`] makes of it.
+struct PanelOrder(Order);
+
+/// Record `drm`, the connector's subpixel order, on a new monitor's `output`.
+pub(crate) fn set_panel_order(output: &Output, drm: Order) {
+    output.user_data().insert_if_missing(|| PanelOrder(drm));
+}
+
+/// `output`'s connector order: recorded at connect, else what wl_output carries.
+fn panel_order(output: &Output) -> Order {
+    match output.user_data().get::<PanelOrder>() {
+        Some(PanelOrder(o)) => *o,
+        None => order(output.physical_properties().subpixel),
+    }
+}
+
+pub(crate) fn order(s: Subpixel) -> Order {
+    match s {
+        Subpixel::Unknown => Order::Unknown,
+        Subpixel::None => Order::None,
+        Subpixel::HorizontalRgb => Order::Rgb,
+        Subpixel::HorizontalBgr => Order::Bgr,
+        Subpixel::VerticalRgb => Order::Vrgb,
+        Subpixel::VerticalBgr => Order::Vbgr,
+    }
+}
+
+pub(crate) fn subpixel(o: Order) -> Subpixel {
+    match o {
+        Order::Unknown => Subpixel::Unknown,
+        Order::None => Subpixel::None,
+        Order::Rgb => Subpixel::HorizontalRgb,
+        Order::Bgr => Subpixel::HorizontalBgr,
+        Order::Vrgb => Subpixel::VerticalRgb,
+        Order::Vbgr => Subpixel::VerticalBgr,
+    }
+}
+
+/// Smithay's transform as the kit names it; both follow wl_output.
+pub(crate) fn turn(t: Transform) -> Turn {
+    match t {
+        Transform::Normal => Turn::Normal,
+        Transform::_90 => Turn::R90,
+        Transform::_180 => Turn::R180,
+        Transform::_270 => Turn::R270,
+        Transform::Flipped => Turn::Flipped,
+        Transform::Flipped90 => Turn::Flipped90,
+        Transform::Flipped180 => Turn::Flipped180,
+        Transform::Flipped270 => Turn::Flipped270,
     }
 }
 
@@ -1069,10 +1112,40 @@ impl State {
         });
     }
 
-    pub fn draw_scale_at(&self, output: Option<&Output>) -> i32 {
-        output.map_or(1, |o| {
-            draw_scale(o.current_scale().fractional_scale() as f32)
+    /// What chrome on `output` draws for: its draw scale and the subpixel order of its text.
+    pub fn target_at(&self, output: Option<&Output>) -> Target {
+        output.map_or(Target::plain(1), |o| {
+            Target::screen(
+                self.config.subpixel,
+                panel_order(o),
+                turn(o.current_transform()),
+                o.current_scale().fractional_scale(),
+                crate::backend::is_virtual(o),
+            )
         })
+    }
+
+    /// [`State::target_at`]'s scale, for sizes and art.
+    pub fn draw_scale_at(&self, output: Option<&Output>) -> i32 {
+        self.target_at(output).scale()
+    }
+
+    /// The subpixel order toolkits are told: the primary output's across its turn, "rgb" while
+    /// `[fonts] subpixel` is off or the order is not known.
+    pub fn toolkit_rgba_order(&self) -> &'static str {
+        if self.config.subpixel == reprisekit::raster::Subpixel::Off {
+            return "rgb";
+        }
+        let Some(o) = self.console_primary() else {
+            return "rgb";
+        };
+        let drm = published(self.config.subpixel, panel_order(&o), false);
+        match drm.turned(turn(o.current_transform())) {
+            Order::Bgr => "bgr",
+            Order::Vrgb => "vrgb",
+            Order::Vbgr => "vbgr",
+            Order::Rgb | Order::None | Order::Unknown => "rgb",
+        }
     }
 }
 
@@ -1131,7 +1204,7 @@ fn finish_scale_warm(state: &mut State) {
 fn new_draw_scales(used: &[i32], scales: impl IntoIterator<Item = f32>) -> Vec<i32> {
     let mut out = Vec::new();
     for s in scales {
-        let n = draw_scale(quarter_scale(s));
+        let n = draw_scale(quarter_scale(s).into());
         if !used.contains(&n) && !out.contains(&n) {
             out.push(n);
         }
@@ -1165,6 +1238,56 @@ pub fn pick_mode(modes: &[ModeInfo], want: Option<&OutputMode>) -> Option<usize>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn toolkits_are_told_the_primary_outputs_order_across_its_turn() {
+        use reprisekit::raster::Subpixel as Setting;
+        let mut h = crate::harness::Harness::new();
+        let o = h.output("TEST-1", 1024, 768);
+        set_panel_order(&o, Order::Bgr);
+        assert_eq!(h.state.toolkit_rgba_order(), "rgb", "off tells rgb");
+        h.state.config.subpixel = Setting::Auto;
+        assert_eq!(h.state.toolkit_rgba_order(), "bgr");
+        o.change_current_state(None, Some(Transform::_90), None, None);
+        assert_eq!(h.state.toolkit_rgba_order(), "vbgr", "turned 90");
+        h.state.config.subpixel = Setting::Rgb;
+        assert_eq!(
+            h.state.toolkit_rgba_order(),
+            "vrgb",
+            "the setting's order, turned"
+        );
+    }
+
+    /// The GLES renderer projects output space through `transform.invert().matrix()` with y
+    /// flipped, so `_90` draws the canvas's +x up the panel: the way [`Turn::R90`] reads it.
+    #[test]
+    fn each_transform_reads_the_panel_order_the_way_the_scene_lays_the_canvas() {
+        use reprisekit::raster::{Lcd, Subpixel as Setting};
+        let all = [
+            Transform::Normal,
+            Transform::_90,
+            Transform::_180,
+            Transform::_270,
+            Transform::Flipped,
+            Transform::Flipped90,
+            Transform::Flipped180,
+            Transform::Flipped270,
+        ];
+        for t in all {
+            let x = t.invert().matrix().x_axis;
+            let step = (x.x.round() as i32, -x.y.round() as i32);
+            let (rgb, vrgb) = match step {
+                (1, 0) => (Some(Lcd::Rgb), None),
+                (-1, 0) => (Some(Lcd::Bgr), None),
+                (0, 1) => (None, Some(Lcd::Rgb)),
+                (0, -1) => (None, Some(Lcd::Bgr)),
+                other => panic!("{t:?} steps {other:?}"),
+            };
+            let lcd = |o| Target::screen(Setting::Auto, o, turn(t), 1.0, false).lcd();
+            assert_eq!(lcd(Order::Rgb), rgb, "an RGB panel at {t:?}");
+            assert_eq!(lcd(Order::Vrgb), vrgb, "a VRGB panel at {t:?}");
+        }
+    }
 
     fn unplug(h: &mut crate::harness::Harness, o: &Output) {
         h.state.scene.remove_output(o);
@@ -1207,23 +1330,6 @@ mod tests {
             Some(t.id),
             "the window has the keyboard again"
         );
-    }
-
-    #[test]
-    fn chrome_draws_at_the_scale_rounded_up() {
-        assert_eq!(draw_scale(1.0), 1);
-        assert_eq!(draw_scale(1.25), 2);
-        assert_eq!(draw_scale(1.5), 2);
-        assert_eq!(draw_scale(2.0), 2);
-        assert_eq!(
-            draw_scale(2.000_000_2),
-            2,
-            "float noise over a whole number"
-        );
-        assert_eq!(draw_scale(2.25), 3);
-        assert_eq!(draw_scale(0.5), 1);
-        assert_eq!(draw_scale(9.0), 4);
-        assert_eq!(draw_scale(f32::NAN), 1);
     }
 
     #[test]

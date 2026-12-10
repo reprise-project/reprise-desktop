@@ -111,7 +111,13 @@ pub(super) fn banner_parts(banner: &str) -> impl Iterator<Item = (String, bool)>
         .filter(|(part, _)| !part.is_empty())
 }
 
-fn draw_band(canvas: &mut Canvas, theme: &Theme, text: &TextRenderer, band: Rect, banner: &str) {
+pub(super) fn draw_band(
+    canvas: &mut Canvas,
+    theme: &Theme,
+    text: &TextRenderer,
+    band: Rect,
+    banner: &str,
+) {
     let cs = &theme.colors;
     let s = theme.scale.max(1);
     // Drawn sideways (text left to right, gradient bottom colour at the
@@ -124,18 +130,21 @@ fn draw_band(canvas: &mut Canvas, theme: &Theme, text: &TextRenderer, band: Rect
     }
     let size = banner_px(theme);
     let mut pen = theme.text.len(BANNER_PAD) * s;
-    for (part, is_bold) in banner_parts(banner) {
-        text.draw(
-            &mut strip,
-            Rect::new(pen, 0, (band.height - pen).max(0), band.width),
-            &part,
-            is_bold,
-            cs.menu_band_text,
-            Align::Left,
-            size,
-        );
-        pen += text.measure(&part, is_bold, size);
-    }
+    // The strip turns, so its subpixels would land down the screen.
+    strip.without_lcd(|strip| {
+        for (part, is_bold) in banner_parts(banner) {
+            text.draw(
+                strip,
+                Rect::new(pen, 0, (band.height - pen).max(0), band.width),
+                &part,
+                is_bold,
+                cs.menu_band_text,
+                Align::Left,
+                size,
+            );
+            pen += text.measure(&part, is_bold, size);
+        }
+    });
     canvas.blit_canvas(band.x, band.y, &strip.rotate_ccw());
 }
 

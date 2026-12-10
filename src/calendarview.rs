@@ -634,10 +634,10 @@ pub(crate) fn redraw(state: &mut State) {
     };
     let tree = v.tree;
     let was = state.scene.outputs_of(tree);
-    let scale = state.draw_scale_at(Some(&v.output)).max(1);
+    let target = state.target_at(Some(&v.output));
+    let scale = target.scale();
     let theme = state.config.theme.scaled(scale);
-    let base =
-        calendar::draw_popup_base(&theme, state.text.for_output(theme.scale), &v.model, v.hot);
+    let base = calendar::draw_popup_base(&theme, state.text.for_target(target), &v.model, v.hot);
     let mut shown = base.clone();
     if let Some(now) = v.model.now {
         calendar::draw_popup_clock(&theme, &mut shown, &base, now);

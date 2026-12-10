@@ -121,16 +121,18 @@ pub fn draw(
         let clip = Rect::new(x, band.y, band.right() - x - g.len(8), band.height);
         let size = g.px(NAME_PX);
         let shown = text.ellipsize(&p.user, clip.width, true, size);
-        text.draw_run(
-            canvas,
-            x + d,
-            y + d,
-            clip,
-            &shown,
-            true,
-            m.band_shadow,
-            size,
-        );
+        canvas.without_lcd(|canvas| {
+            text.draw_run(
+                canvas,
+                x + d,
+                y + d,
+                clip,
+                &shown,
+                true,
+                m.band_shadow,
+                size,
+            );
+        });
         text.draw_run(canvas, x, y, clip, &shown, true, m.band_ink, size);
     }
 
@@ -304,16 +306,18 @@ pub fn draw(
                 let pen = r.x + g.len(BUTTON_PEN);
                 let base = r.y + g.len(at::BUTTON_BASE);
                 let clip = Rect::new(pen, r.y, r.right() - pen, r.height);
-                text.draw_run(
-                    canvas,
-                    pen + d,
-                    base + d,
-                    clip,
-                    label,
-                    false,
-                    m.band_shadow,
-                    size,
-                );
+                canvas.without_lcd(|canvas| {
+                    text.draw_run(
+                        canvas,
+                        pen + d,
+                        base + d,
+                        clip,
+                        label,
+                        false,
+                        m.band_shadow,
+                        size,
+                    );
+                });
                 text.draw_run(canvas, pen, base, clip, label, false, m.band_ink, size);
                 if p.keys {
                     let (sx, sb) = (pen + d, base + d);
@@ -812,5 +816,42 @@ mod tests {
             })
             .collect();
         crate::pins::check("blue/start_panel_keys", &got);
+    }
+
+    #[test]
+    fn the_band_shadows_draw_grey_on_a_renderer_with_a_subpixel_order() {
+        use crate::raster::Lcd;
+        use crate::text::lcd_tests::{noto, target};
+        let t = noto(true);
+        let p = sample(None);
+        let paint = |lcd, ink, shadow| {
+            let text = t.for_target(target(lcd));
+            let mut p = p.clone();
+            p.foot_labels = foot_labels(text, Grow::at(1));
+            let l = layout(&p).scaled(1);
+            let mut s = *Variant::Blue.scheme();
+            (s.start_menu.band_ink, s.start_menu.band_shadow) = (ink, shadow);
+            let mut c = Canvas::new(l.canvas.width as u32, l.canvas.height as u32);
+            draw(&mut c, &s, text, &p, &l, None);
+            c.pixels
+        };
+        let (white, black) = (Color::rgb(0xFF, 0xFF, 0xFF), Color::rgb(0, 0, 0));
+        let shadow = Variant::Blue.scheme().start_menu.band_shadow;
+        let on = (
+            paint(Some(Lcd::Rgb), white, shadow),
+            paint(Some(Lcd::Rgb), black, shadow),
+        );
+        let off = (paint(None, white, shadow), paint(None, black, shadow));
+        assert_ne!(on.0, off.0, "the band's text draws per subpixel");
+        let moved = paint(None, white, Color::rgb(0xFF, 0, 0));
+        let mut shadow_seen = false;
+        for (i, m) in moved.iter().enumerate() {
+            let shadow_only = on.0[i] == on.1[i] && off.0[i] == off.1[i] && *m != off.0[i];
+            if shadow_only {
+                assert_eq!(on.0[i], off.0[i], "pixel {i} of a shadow");
+                shadow_seen = true;
+            }
+        }
+        assert!(shadow_seen, "the shadows show past the text");
     }
 }

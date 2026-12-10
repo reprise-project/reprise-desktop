@@ -467,7 +467,7 @@ pub enum TrayCommand {
         key: String,
         token: Option<String>,
     },
-    Appearance(settings::Appearance),
+    Appearance(Box<settings::Appearance>),
     /// The theme the compositor looks names up in now, read once for both.
     IconTheme(std::sync::Arc<crate::icontheme::IconTheme>),
     /// The app index now, where a notification's or item's desktop entry is looked up.
