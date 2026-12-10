@@ -538,8 +538,9 @@ impl State {
         // rule's target desktop, maps hidden and shows with its owner or desktop.
         let here = self.on_current_desktop(w);
         let turns = self.turns.count();
+        let prompt = self.keyboard_prompt(w);
         let asked = (self.win(w))
-            .is_some_and(|x| crate::activation::honoured_at_map(x.activate_on_map, turns));
+            .is_some_and(|x| crate::activation::honoured_at_map(x.activate_on_map, turns, prompt));
         // A trusted activation brings a minimized owner up with it.
         if here && !self.desktop_locked() && asked {
             self.restore_owners(w);

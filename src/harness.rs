@@ -40,6 +40,10 @@ use wayland_protocols::{
     wp::alpha_modifier::v1::client::{wp_alpha_modifier_surface_v1, wp_alpha_modifier_v1},
     wp::commit_timing::v1::client::{wp_commit_timer_v1, wp_commit_timing_manager_v1},
     wp::fifo::v1::client::{wp_fifo_manager_v1, wp_fifo_v1},
+    wp::keyboard_shortcuts_inhibit::zv1::client::{
+        zwp_keyboard_shortcuts_inhibit_manager_v1::ZwpKeyboardShortcutsInhibitManagerV1,
+        zwp_keyboard_shortcuts_inhibitor_v1::ZwpKeyboardShortcutsInhibitorV1,
+    },
     wp::presentation_time::client::{wp_presentation, wp_presentation_feedback},
     wp::text_input::zv3::client::{
         zwp_text_input_manager_v3::ZwpTextInputManagerV3,
@@ -1776,6 +1780,15 @@ impl TestClient {
             .activate(token.into(), &self.side.shells[t.shell].surface);
     }
 
+    /// Ask that toplevel `t` take the desktop's shortcuts while it has the keyboard, as a game or
+    /// a remote desktop viewer does.
+    pub fn inhibit_shortcuts(&self, t: Toplevel) -> ZwpKeyboardShortcutsInhibitorV1 {
+        let manager: ZwpKeyboardShortcutsInhibitManagerV1 =
+            self.bind("zwp_keyboard_shortcuts_inhibit_manager_v1", 1);
+        let seat = self.side.seat.as_ref().expect("wl_seat");
+        manager.inhibit_shortcuts(&self.side.shells[t.shell].surface, seat, &self.qh(), ())
+    }
+
     /// Ask for an activation token with nothing set on it, as any client may.
     pub fn mint_token(&self) {
         (self.side.activation.as_ref())
@@ -3101,6 +3114,8 @@ wc::delegate_noop!(ClientSide: ignore wl_shm_pool::WlShmPool);
 wc::delegate_noop!(ClientSide: ignore WlBuffer);
 wc::delegate_noop!(ClientSide: ignore wl_seat::WlSeat);
 wc::delegate_noop!(ClientSide: ignore XdgActivationV1);
+wc::delegate_noop!(ClientSide: ignore ZwpKeyboardShortcutsInhibitManagerV1);
+wc::delegate_noop!(ClientSide: ignore ZwpKeyboardShortcutsInhibitorV1);
 wc::delegate_noop!(ClientSide: ExtIdleNotifierV1);
 
 impl wc::Dispatch<ExtIdleNotificationV1, ()> for ClientSide {
