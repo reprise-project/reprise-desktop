@@ -688,6 +688,14 @@ impl Harness {
         })
     }
 
+    /// A client in a strict snap running `<snap>_<app>` `snap_app`.
+    pub fn connect_in_snap(&mut self, snap_app: &str) -> TestClient {
+        self.connect_with(None, |d| {
+            d.sandbox.process = crate::sandbox::Process::Snap;
+            d.sandbox.app_id = Some(snap_app.into());
+        })
+    }
+
     /// [`Harness::connect_in_flatpak`] for a client [`State::client_pid`] takes for process `pid`.
     pub fn connect_in_flatpak_as(&mut self, app_id: &str, pid: i32) -> TestClient {
         self.connect_with(Some(flatpak_context(app_id)), |d| {

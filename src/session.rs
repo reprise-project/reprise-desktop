@@ -987,7 +987,8 @@ impl Session {
 /// state file's write. Lock mode keeps the last one: its places are on Remote outputs, and so
 /// does a session whose app index holds no scan yet or whose state file is unread, or whose
 /// restore gave up ([`hold_ran_out`]) while no window is saved yet. A helper's windows are left
-/// out ([`saves`]).
+/// out ([`saves`]), and so is a sandboxed window naming another program than its own
+/// ([`crate::sandbox::may_claim`]).
 pub fn save(state: &mut State) {
     state.session.owed = false;
     #[cfg(test)]
@@ -1012,8 +1013,13 @@ pub fn save(state: &mut State) {
                 .and_then(|a| reprisefs::apps::entry_for_app_id(&state.app_index, &a, |e| e.shown))
                 .is_some()
         };
+        let claims = |w: &crate::window::Window| {
+            reprisefs::apps::AppId::new(&w.app())
+                .and_then(|a| reprisefs::apps::entry_for_app_id(&state.app_index, &a, |_| true))
+                .is_none_or(|e| crate::sandbox::may_claim(w, &e.id))
+        };
         let kept: std::collections::HashSet<crate::window::WindowId> = (state.windows.iter())
-            .filter(|w| w.mapped && w.placeable())
+            .filter(|w| w.mapped && w.placeable() && claims(w))
             .filter(|w| match state.client_pid(w.id) {
                 Some(pid) => saves(shown(&w.app()), || cgroup_of(pid), &own),
                 None => true,
@@ -1080,7 +1086,8 @@ pub fn save(state: &mut State) {
         }
         state.session.gave_up = false;
         let tabs = pick_tabs(&groups, &saved);
-        let snaps = crate::sessionsnap::pick_snaps(&state.snap_arrangements(), &saved);
+        let snaps =
+            crate::sessionsnap::pick_snaps(&state.snap_arrangements(|w| kept.contains(&w)), &saved);
         (saved, tabs, snaps)
     } else {
         (Vec::new(), Vec::new(), Vec::new())

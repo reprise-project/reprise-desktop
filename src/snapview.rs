@@ -1188,9 +1188,13 @@ impl State {
             .collect()
     }
 
-    /// The snap groups to keep for the next login, by monitor id; windows in a tab group are
-    /// left to the tab group's own restore, and a maximized or full-screen member comes back so.
-    pub(crate) fn snap_arrangements(&self) -> Vec<crate::sessionsnap::SavedSnap> {
+    /// The snap groups to keep for the next login, by monitor id, with only the members `saving`
+    /// keeps; windows in a tab group are left to the tab group's own restore, and a maximized or
+    /// full-screen member comes back so.
+    pub(crate) fn snap_arrangements(
+        &self,
+        saving: impl Fn(WindowId) -> bool,
+    ) -> Vec<crate::sessionsnap::SavedSnap> {
         let monitors = self.monitors();
         let monitor = |name: &str| {
             (monitors.iter()).find_map(|(o, id)| (o.name() == name).then(|| id.clone()))
@@ -1199,7 +1203,7 @@ impl State {
             .filter_map(|(output, desktop, layout, members)| {
                 let members = (members.iter())
                     .filter_map(|&(zone, m)| {
-                        let win = self.snap_kept(m)?;
+                        let win = self.snap_kept(m).filter(|_| saving(m))?;
                         Some(crate::sessionsnap::SavedZone {
                             zone,
                             app: win.app(),

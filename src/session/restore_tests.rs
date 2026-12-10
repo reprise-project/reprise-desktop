@@ -283,6 +283,64 @@ fn a_hidden_helper_the_bus_started_is_not_saved_while_a_hidden_app_in_a_scope_is
 }
 
 #[test]
+fn a_flatpak_window_with_a_host_app_id_is_not_restored() {
+    let (mut h, _c) = desk();
+    let mut other = h.connect_in_flatpak("org.other.App");
+    h.map_toplevel(&mut other, "foot", 400, 300);
+    let mut unproven = h.connect_sandboxed();
+    h.map_toplevel(&mut unproven, "foot", 400, 300);
+    let mut snap = h.connect_in_snap("chromium_chromium");
+    h.map_toplevel(&mut snap, "foot", 400, 300);
+    let (apps, ..) = saved(&mut h);
+    assert!(apps.is_empty(), "nothing saved, got {apps:?}");
+}
+
+#[test]
+fn a_window_left_out_keeps_no_zone_in_its_snap_group() {
+    let (mut h, mut c) = desk();
+    let left = foot(&mut h, &mut c, "left");
+    let mut other = h.connect_in_flatpak("org.other.App");
+    let right: Toplevel = h.map_titled(&mut other, "foot", "right", (500, 400));
+    let out = h.state.scene.outputs()[0].clone();
+    h.state.apply_layout(&out, halves(), false, left, 0);
+    h.state.apply_layout(&out, halves(), false, right.id, 1);
+    h.roundtrip(&mut c);
+    h.roundtrip(&mut other);
+    assert!(h.state.wm.snap.shares_group(left, right.id));
+    let (.., snaps) = saved(&mut h);
+    let titles: Vec<_> = (snaps.iter())
+        .flat_map(|g| g.members.iter().map(|m| m.title.as_str()))
+        .collect();
+    assert_eq!(titles, ["left"]);
+}
+
+#[test]
+fn a_snap_window_under_its_own_snap_entry_is_restored() {
+    let (mut h, _c) = desk();
+    let entry =
+        "[Desktop Entry]\nType=Application\nName=Firefox\nExec=firefox\nStartupWMClass=firefox\n";
+    let parsed =
+        reprisefs::apps::parse_desktop_any(entry, &"firefox_firefox.desktop".parse().unwrap());
+    h.state.app_index.push(parsed.unwrap());
+    let mut firefox = h.connect_in_snap("firefox_firefox");
+    h.map_toplevel(&mut firefox, "firefox", 400, 300);
+    let (apps, ..) = saved(&mut h);
+    let ids: Vec<_> = apps.iter().map(|a| a.app_id.as_str()).collect();
+    assert_eq!(ids, ["firefox"]);
+}
+
+#[test]
+fn a_flatpak_window_under_its_own_app_id_is_restored() {
+    let (mut h, _c) = desk();
+    install(&mut h, "org.example.Chars", true);
+    let mut chars = h.connect_in_flatpak("org.example.Chars");
+    h.map_toplevel(&mut chars, "org.example.Chars", 400, 300);
+    let (apps, ..) = saved(&mut h);
+    let ids: Vec<_> = apps.iter().map(|a| a.app_id.as_str()).collect();
+    assert_eq!(ids, ["org.example.Chars"]);
+}
+
+#[test]
 fn a_program_a_service_runs_is_saved_when_its_entry_is_shown() {
     let (mut h, _c) = desk();
     install(&mut h, "org.gnome.Papers", true);
