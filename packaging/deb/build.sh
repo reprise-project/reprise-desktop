@@ -27,6 +27,11 @@ mkdir -p "$root/DEBIAN"
 (package)
 # pacman's upgrade hook; the postinst does its work on Debian.
 rm -r "$root/usr/share/libalpm"
+# Arch's pacman hook links conf.default into /etc/fonts/conf.d; a Debian package
+# ships that link itself.
+rm -r "$root/usr/share/fontconfig/conf.default"
+install -d "$root/etc/fonts/conf.d"
+ln -s ../../../usr/share/fontconfig/conf.avail/64-reprise-cjk.conf "$root/etc/fonts/conf.d/64-reprise-cjk.conf"
 
 "$here/pam.sh" "$root"
 install -Dm644 "$here/copyright" "$root/usr/share/doc/reprise/copyright"
