@@ -259,9 +259,10 @@ const OK_X: i32 = 67;
 pub const APPEARANCE_SIZE: (i32, i32) = (346, 184);
 pub const THEMES_SIZE: (i32, i32) = (346, 218);
 
-/// The Appearance sample at `size` (logical px, no smaller than its grown [`APPEARANCE_SIZE`]),
-/// its message box no narrower than `message_w`: the width at which `frames` show the box's title
-/// whole, 0 for Classic's.
+/// The Appearance sample at `size` (logical px, no lower than its grown [`APPEARANCE_SIZE`]), its
+/// message box no narrower than `message_w`: the width at which `frames` show the box's title
+/// whole, 0 for Classic's. Narrower than that size, the two windows narrow with it, down to the
+/// width that keeps the message box whole.
 pub fn draw_appearance(
     theme: &Theme,
     text: &TextRenderer,
@@ -271,20 +272,21 @@ pub fn draw_appearance(
 ) -> Canvas {
     let (s, u) = (theme.scale.max(1), theme.text);
     let least = (u.len(APPEARANCE_SIZE.0), u.len(APPEARANCE_SIZE.1));
-    let (w, h) = (size.0.max(least.0), size.1.max(least.1));
-    let (dw, dh) = (w - least.0, h - least.1);
     let grown = |r: Rect, dw: i32, dh: i32| {
         let r = u.rect(r);
         Rect::new(r.x, r.y, r.width + dw, r.height + dh)
     };
-    let mut c = Canvas::new((w * s) as u32, (h * s) as u32);
-    c.fill_rect(c.bounds(), theme.colors.background);
-    // The message box rises where it would run within 6 px of the bottom.
     let message = grown(Rect::new(28, 110, MESSAGE_W, 63), 0, 0);
     let message = Rect {
         width: message.width.max(message_w),
         ..message
     };
+    let narrowest = least.0.min(message.right() + u.len(8));
+    let (w, h) = (size.0.max(narrowest), size.1.max(least.1));
+    let (dw, dh) = (w - least.0, h - least.1);
+    let mut c = Canvas::new((w * s) as u32, (h * s) as u32);
+    c.fill_rect(c.bounds(), theme.colors.background);
+    // The message box rises where it would run within 6 px of the bottom.
     let message_h = message.height + (message_growth(theme, text) + s - 1) / s;
     draw_window(
         &mut c,
@@ -373,6 +375,23 @@ mod tests {
         assert_eq!(below, 5, "Tahoma's g reaches 17 px under the caption");
         assert_eq!(c.get(95, 143 + below), cs.button_hilight.argb());
         assert_eq!(c.get(166, 166 + below), cs.button_dk_shadow.argb());
+    }
+
+    #[test]
+    fn a_narrower_appearance_sample_narrows_its_windows_to_fit() {
+        let theme = Theme::default();
+        let text = TextRenderer::load(&FontConfig::default());
+        let cs = &theme.colors;
+        let c = draw_appearance(&theme, &text, None, (330, APPEARANCE_SIZE.1), 0);
+        assert_eq!(c.width, 330);
+        assert_eq!(
+            c.get(326, 36),
+            cs.button_dk_shadow.argb(),
+            "the active window's right edge sits 4 px inside the sample"
+        );
+        assert_eq!(c.get(328, 36), cs.background.argb());
+        let least = draw_appearance(&theme, &text, None, (100, APPEARANCE_SIZE.1), 0);
+        assert_eq!(least.width, 243, "the message box stays whole");
     }
 
     #[test]
