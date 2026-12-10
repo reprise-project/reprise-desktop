@@ -154,7 +154,7 @@ Read remote login logs with:
 - **Xwayland:** Needed for X11 programs.
 - **Fonts and icons:** A UI font (`ttf-tahoma` from Arch AUR recommended, fallback DejaVu Sans) and an icon theme. See [assets](assets.md#fonts) and [assets](assets.md#icons). Ubuntu's `.deb` recommends `adwaita-icon-theme-legacy`.
 - **Desktop file system:** A file system with `user.` extended attributes (ext4, btrfs, xfs, or tmpfs) for desktop `.desktop` files marked `user.reprise.trusted`.
-- **Kernel features:** Linux 6.6 or later with DRM syncobj timelines for explicit sync (NVIDIA). Linux 6.16 or later for Deskflow and libei input (`SO_PASSRIGHTS`).
+- **Kernel features:** Linux 6.4 or later for non-blocking pipe writes, so other programs can paste what Reprise and its programs copied. Linux 6.6 or later with DRM syncobj timelines for explicit sync (NVIDIA). Linux 6.16 or later for Deskflow and libei input (`SO_PASSRIGHTS`).
 
 ### Optional
 

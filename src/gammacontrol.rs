@@ -3,8 +3,7 @@
 //!
 //! Follows niri's `src/protocols/gamma_control.rs` (GPL-3.0-or-later).
 
-use std::fs::File;
-use std::io::Read;
+use std::os::fd::{AsFd, BorrowedFd};
 
 use smithay::{
     output::Output,
@@ -146,40 +145,33 @@ where
     }
 }
 
-/// The ramp in `file`: exactly `gamma_size` entries per channel, native endian, there already. The
-/// file is made non-blocking first, so a pipe the client never fills fails instead of stalling the
-/// loop.
-fn read_ramp(file: &mut File, gamma_size: u32) -> Result<Vec<u16>, String> {
-    nonblocking(file).map_err(|e| e.to_string())?;
-    let mut bytes = vec![0u8; gamma_size as usize * 3 * 2];
-    file.read_exact(&mut bytes).map_err(|e| e.to_string())?;
-    match file.read(&mut [0]) {
-        Ok(0) => {}
-        Ok(_) => return Err("the ramp is too long".into()),
-        Err(e) => return Err(e.to_string()),
+/// The ramp in `fd`: exactly `gamma_size` entries per channel, native endian, there already.
+/// Every read is non-blocking, so a pipe the client never fills fails instead of stalling the loop.
+fn read_ramp(fd: BorrowedFd, gamma_size: u32) -> Result<Vec<u16>, String> {
+    let len = gamma_size as usize * 3 * 2;
+    let mut bytes = vec![0u8; len + 1];
+    let mut got = 0;
+    loop {
+        match reprisefs::pipe::read_nowait(fd, &mut bytes[got..]) {
+            Ok(0) => break,
+            Ok(n) => got += n,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e.to_string()),
+        }
+        if got > len {
+            return Err("the ramp is too long".into());
+        }
     }
+    if got < len {
+        return Err("the ramp is too short".into());
+    }
+    bytes.truncate(len);
     Ok(bytes
         .as_chunks::<2>()
         .0
         .iter()
         .map(|&b| u16::from_ne_bytes(b))
         .collect())
-}
-
-fn nonblocking(file: &File) -> std::io::Result<()> {
-    use std::os::fd::AsRawFd;
-    let fd = file.as_raw_fd();
-    // SAFETY: `fd` stays open while `file` lives; F_GETFL and F_SETFL
-    // touch only its status flags.
-    let ok = unsafe {
-        let flags = libc::fcntl(fd, libc::F_GETFL);
-        flags >= 0 && libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) >= 0
-    };
-    if ok {
-        Ok(())
-    } else {
-        Err(std::io::Error::last_os_error())
-    }
 }
 
 impl<D> Dispatch2<ZwlrGammaControlV1, D> for ControlData
@@ -205,7 +197,7 @@ where
                 else {
                     return;
                 };
-                let took = match read_ramp(&mut File::from(fd), self.gamma_size) {
+                let took = match read_ramp(fd.as_fd(), self.gamma_size) {
                     Ok(ramp) => state.set_gamma(&output, Some(ramp)),
                     Err(e) => {
                         log::warn!("gamma control on {}: {e}", output.name());
@@ -239,6 +231,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs::File;
     use std::io::{Seek, Write};
 
     fn file_with(bytes: &[u8]) -> File {
@@ -268,20 +261,27 @@ mod tests {
     #[test]
     fn a_ramp_from_an_empty_pipe_fails_at_once() {
         let (read, _write) = std::io::pipe().unwrap();
-        let mut file = File::from(std::os::fd::OwnedFd::from(read));
-        assert!(read_ramp(&mut file, 2).is_err(), "no ramp, no wait");
+        assert!(read_ramp(read.as_fd(), 2).is_err(), "no ramp, no wait");
+    }
+
+    #[test]
+    fn a_ramp_from_a_closed_pipe_reads() {
+        let (read, mut write) = std::io::pipe().unwrap();
+        write.write_all(&[7; 12]).unwrap();
+        drop(write);
+        assert_eq!(read_ramp(read.as_fd(), 2).unwrap(), vec![0x0707; 6]);
     }
 
     #[test]
     fn a_ramp_reads_three_channels_of_the_advertised_size() {
         let ramp: Vec<u16> = (0..6).map(|i| i * 1000).collect();
         let bytes: Vec<u8> = ramp.iter().flat_map(|v| v.to_ne_bytes()).collect();
-        assert_eq!(read_ramp(&mut file_with(&bytes), 2).unwrap(), ramp);
+        assert_eq!(read_ramp(file_with(&bytes).as_fd(), 2).unwrap(), ramp);
     }
 
     #[test]
     fn a_ramp_of_the_wrong_length_is_refused() {
-        assert!(read_ramp(&mut file_with(&[0; 10]), 2).is_err(), "short");
-        assert!(read_ramp(&mut file_with(&[0; 14]), 2).is_err(), "long");
+        assert!(read_ramp(file_with(&[0; 10]).as_fd(), 2).is_err(), "short");
+        assert!(read_ramp(file_with(&[0; 14]).as_fd(), 2).is_err(), "long");
     }
 }
