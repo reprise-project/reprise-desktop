@@ -193,7 +193,8 @@ fn read_at(dir: &std::fs::File) -> std::io::Result<Option<Old>> {
     // SAFETY: `openat` returned a fresh fd that nothing else owns.
     let file = unsafe { std::fs::File::from_raw_fd(fd) };
     let text = crate::ops::read_opened(&file, MAX)?;
-    let mode = file.metadata()?.permissions().mode() & 0o7777;
+    // A `.hidden` is never a program: setuid, setgid, sticky and exec bits stay behind.
+    let mode = file.metadata()?.permissions().mode() & 0o666;
     // SAFETY: the fd is open, the name NUL-terminated; a zero-length
     // query writes nothing.
     let created =
@@ -352,6 +353,19 @@ mod tests {
         assert_eq!(read(t.path()), "", "the user's list stays, emptied");
         let mode = std::fs::metadata(&file).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o600, "the list keeps its mode");
+    }
+
+    #[test]
+    fn a_rewritten_list_drops_set_id_and_exec_bits() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = tempfile::tempdir().unwrap();
+        let file = t.path().join(FILE);
+        std::fs::write(&file, "x\n").unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o6755)).unwrap();
+        edit(t.path(), &[os("y")], &[]).unwrap();
+        assert_eq!(read(t.path()), "x\ny\n");
+        let mode = std::fs::metadata(&file).unwrap().permissions().mode();
+        assert_eq!(mode & 0o7777, 0o644, "the rewritten list is 0o644");
     }
 
     /// A `.hidden` that is a FIFO or a link to a device lists nothing and an edit of it fails; neither blocks nor streams.
