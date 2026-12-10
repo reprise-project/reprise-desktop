@@ -41,6 +41,8 @@ pub const RETRY: Duration = Duration::from_millis(50);
 const DRAIN_READS: usize = 16;
 /// A link passes a viewer count on at most this often; meanwhile only the latest is kept.
 pub const VIEWERS_EVERY: Duration = Duration::from_millis(250);
+/// Reports a link may send within one `VIEWERS_EVERY`; a server past it is dropped.
+const MAX_REPORTS: u32 = 1024;
 /// How a lost link is opened again: every second for half a minute.
 pub const REOPEN: Retry = Retry {
     every: Duration::from_secs(1),
@@ -344,20 +346,39 @@ impl Queue {
 }
 
 /// A link's viewer counts on their way to the daemon: one passes at once, and those within
-/// `VIEWERS_EVERY` of it wait, only the latest kept.
+/// `VIEWERS_EVERY` of it wait, only the latest kept. Also the link's allowance of reports.
 struct Counts {
     held: Option<u32>,
     /// When the next count may pass.
     next: tokio::time::Instant,
+    /// Reports the server may still send before `window` ends.
+    left: u32,
+    window: tokio::time::Instant,
 }
 
 impl Counts {
     /// After the first report, which passed just now.
     fn new() -> Counts {
+        let now = tokio::time::Instant::now();
         Counts {
             held: None,
-            next: tokio::time::Instant::now() + VIEWERS_EVERY,
+            next: now + VIEWERS_EVERY,
+            left: MAX_REPORTS,
+            window: now + VIEWERS_EVERY,
         }
+    }
+
+    /// Spends one report of the allowance: false once the server is past `MAX_REPORTS`.
+    fn spend(&mut self, now: tokio::time::Instant) -> bool {
+        if now >= self.window {
+            self.left = MAX_REPORTS;
+            self.window = now + VIEWERS_EVERY;
+        }
+        let Some(left) = self.left.checked_sub(1) else {
+            return false;
+        };
+        self.left = left;
+        true
     }
 
     /// The held count once its turn has come.
@@ -704,6 +725,11 @@ async fn feed(
     input: &mpsc::Sender<Input>,
 ) -> io::Result<bool> {
     while let Some(report) = next_report(reader)? {
+        if !counts.spend(tokio::time::Instant::now()) {
+            return Err(io::Error::other(format!(
+                "more than {MAX_REPORTS} reports within {VIEWERS_EVERY:?}"
+            )));
+        }
         let fed = match report {
             IntakeReport::Viewers { count } => {
                 counts.held = Some(count);
@@ -769,7 +795,9 @@ async fn relay_until_broken(
                 ready?;
                 match stream.try_io(Interest::READABLE, || reader.read_from(stream.as_fd())) {
                     Ok(0) => return Ok(()),
-                    Ok(_) => {}
+                    // A socket that stays readable never makes this task wait, so each read
+                    // spends from its budget to let the daemon's other tasks run.
+                    Ok(_) => tokio::task::consume_budget().await,
                     Err(e) if e.kind() == io::ErrorKind::WouldBlock => continue,
                     Err(e) => return Err(e),
                 }
@@ -1856,5 +1884,94 @@ pub(crate) mod tests {
                 assert_eq!(got, hand_over(9));
             })
             .await;
+    }
+
+    #[test]
+    fn a_report_flood_does_not_starve_the_loop() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let (ours, theirs) = StdStream::pair().unwrap();
+        ours.set_nonblocking(true).unwrap();
+        let took = frame::encode(&IntakeReport::Took { conn: 0 }).unwrap();
+        let block = took.repeat(16384 / took.len());
+        let stop = Arc::new(AtomicBool::new(false));
+        let flooding = stop.clone();
+        let writer = std::thread::spawn(move || {
+            let mut theirs = theirs;
+            while !flooding.load(Ordering::Relaxed) && theirs.write_all(&block).is_ok() {}
+        });
+        let (tick, ticks) = std::sync::mpsc::channel();
+        let daemon = std::thread::spawn(move || {
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            let local = tokio::task::LocalSet::new();
+            local.block_on(&rt, async move {
+                tokio::task::spawn_local(async move {
+                    loop {
+                        tokio::time::sleep(Duration::from_millis(10)).await;
+                        if tick.send(()).is_err() {
+                            break;
+                        }
+                    }
+                });
+                let stream = UnixStream::from_std(ours).unwrap();
+                let (tx, mut rx) = mpsc::channel(ipc::QUEUE);
+                tokio::task::spawn_local(async move { while rx.recv().await.is_some() {} });
+                // Without MAX_REPORTS, so the flood goes on.
+                let mut counts = Counts::new();
+                counts.left = u32::MAX;
+                counts.window += Duration::from_secs(3600);
+                let mut reader = FdFrameReader::new();
+                let queue = Queue::default();
+                let relayed =
+                    relay_until_broken(1, &stream, &mut reader, &queue, &mut counts, &tx).await;
+                relayed.expect("the link outlasts the flood");
+            });
+        });
+        let until = std::time::Instant::now() + Duration::from_secs(3);
+        let mut ticked = Ok(());
+        while ticked.is_ok() && std::time::Instant::now() < until {
+            ticked = ticks.recv_timeout(Duration::from_millis(500));
+        }
+        stop.store(true, Ordering::Relaxed);
+        writer.join().unwrap();
+        drop(ticks);
+        daemon
+            .join()
+            .expect("the relay ends at the server's hang-up");
+        ticked.expect("the loop ticks every 10 ms while the server floods");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_server_past_max_reports_within_viewers_every_is_dropped() {
+        let (ours, theirs) = StdStream::pair().unwrap();
+        ours.set_nonblocking(true).unwrap();
+        let took = frame::encode(&IntakeReport::Took { conn: 0 }).unwrap();
+        (&theirs)
+            .write_all(&took.repeat(MAX_REPORTS as usize))
+            .unwrap();
+        let stream = UnixStream::from_std(ours).unwrap();
+        let (tx, _rx) = mpsc::channel(ipc::QUEUE);
+        let queue = Queue::default();
+        let mut reader = FdFrameReader::new();
+        let mut counts = Counts::new();
+        let first = tokio::time::timeout(
+            Duration::from_millis(100),
+            relay_until_broken(1, &stream, &mut reader, &queue, &mut counts, &tx),
+        )
+        .await;
+        assert!(first.is_err(), "{MAX_REPORTS} reports keep the link");
+
+        (&theirs).write_all(&took).unwrap();
+        let relayed = tokio::time::timeout(
+            WAIT,
+            relay_until_broken(1, &stream, &mut reader, &queue, &mut counts, &tx),
+        )
+        .await
+        .expect("the link is dropped at once");
+        assert!(relayed.is_err(), "one report more drops the link");
     }
 }
