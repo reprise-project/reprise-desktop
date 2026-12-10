@@ -2179,6 +2179,11 @@ fn allow_launching_applies_to_a_program_entry_until_it_launches() {
         launchable(&put("gone.desktop", missing, 0o644)),
         Launchable::Refused
     );
+    assert_eq!(
+        launchable(&put("a\tb.desktop", GOOD, 0o644)),
+        Launchable::Refused,
+        "a name no desktop id takes"
+    );
     if set_trusted(&app).is_err() {
         eprintln!("SKIPPED: {} takes no user xattrs", t.path().display());
         return;
