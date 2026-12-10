@@ -367,7 +367,8 @@ fn open_steps(
     rel: &Path,
     mut made: Option<&mut Vec<(OwnedFd, std::ffi::CString)>>,
 ) -> io::Result<OwnedFd> {
-    let mut at = open_dir(cwd(), top, true)?;
+    // O_PATH: each step is only a dirfd, so a folder on the way needs search permission alone.
+    let mut at = open_at(cwd(), top, libc::O_PATH | libc::O_DIRECTORY)?;
     let dev = stat_fd(at.as_fd())?.st_dev;
     for part in rel.components() {
         let part = c_name(part.as_os_str())?;
@@ -384,7 +385,8 @@ fn open_steps(
                 made.push((at.try_clone()?, part.clone()));
             }
         }
-        at = open_dir(at.as_fd(), &part, false).map_err(|e| match e.raw_os_error() {
+        let step = libc::O_PATH | libc::O_DIRECTORY | libc::O_NOFOLLOW;
+        at = open_at(at.as_fd(), &part, step).map_err(|e| match e.raw_os_error() {
             Some(libc::ELOOP | libc::ENOTDIR) => io::Error::new(
                 io::ErrorKind::InvalidData,
                 reprisekit::tr!("restore-folder-not-a-folder"),

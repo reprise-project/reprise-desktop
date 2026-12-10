@@ -447,7 +447,7 @@ impl Bins {
         path: &Path,
         known: Option<bincap::Measured>,
     ) -> io::Result<(Trashed, Vec<PathBuf>)> {
-        self.trash_capped(path, known, true)
+        self.trash_capped(path, known, true, None)
     }
 
     /// [`Bins::trash`] erasing nothing, the trash left over its cap until the next item comes in:
@@ -472,7 +472,7 @@ impl Bins {
         }
         #[cfg(test)]
         bindir::before_move();
-        let (t, _) = self.trash_capped(path, None, false)?;
+        let (t, _) = self.trash_capped(path, None, false, Some(id))?;
         if crate::undo::file_id(&t.files).is_some_and(|moved| Some(moved) == held_id()) {
             return Ok(t);
         }
@@ -500,35 +500,21 @@ impl Bins {
                 tr!("trash-removes-immediately"),
             ));
         }
-        let top = topdir_of(root).ok_or_else(bindir::outside)?;
-        let stored = path.strip_prefix(top).map_err(|_| bindir::outside())?;
-        let label = path.file_name().ok_or_else(not_in_bin)?.to_string_lossy();
-        let when = now();
         let before = bincap::used(root);
-        let bin = BinDir::open_made(root)?;
-        let stem = bin.take(
-            (dir, name),
-            id,
-            candidates(&label),
-            &trashinfo(stored, when),
-        )?;
-        let t = Trashed {
-            original: path.to_path_buf(),
-            name: label.into_owned(),
-            files: root.join("files").join(&stem),
-            info: root.join("info").join(info_name(stem.as_ref())),
-            deleted: Some(when),
-        };
+        let t = take_into(root, (dir, name), path, id)?;
         let size = bincap::item_size(&t.files, u64::MAX).unwrap_or(0);
         bincap::took(root, &t, size, before);
         Ok(t)
     }
 
+    /// `id`, when given, is the item `path` must still be as it moves ([`BinDir::take`]); only a
+    /// drive trash checks it.
     fn trash_capped(
         &self,
         path: &Path,
         known: Option<bincap::Measured>,
         make_room: bool,
+        id: Option<(u64, u64)>,
     ) -> io::Result<(Trashed, Vec<PathBuf>)> {
         let root = self
             .bin_for(path, true)
@@ -545,10 +531,25 @@ impl Bins {
             true => path.to_path_buf(),
             false => real(path)?,
         };
-        // `trash_in` refuses an item on another drive before any walk.
+        // An item on another drive is refused before any walk or move.
         if !recyclable_in(&root, &path) {
-            return trash_in(&root, &path).map(|t| (t, Vec::new()));
+            refuse_holding_mount(&path)?;
+            return Err(io::Error::new(
+                io::ErrorKind::CrossesDevices,
+                tr!("trash-no-bin"),
+            ));
         }
+        // Taken before the walk, so the item that moves is the one measured.
+        let drive_id = match topdir_of(&root) {
+            Some(_) if root != self.home => Some(match id {
+                Some(id) => id,
+                None => {
+                    use std::os::unix::fs::MetadataExt;
+                    std::fs::symlink_metadata(&path).map(|m| (m.dev(), m.ino()))?
+                }
+            }),
+            _ => None,
+        };
         let cap = self.cap(&root);
         let size = match known.and_then(|m| m.still(&path)) {
             Some(size) => size,
@@ -560,10 +561,17 @@ impl Bins {
                 tr!("trash-too-big"),
             ));
         }
+        #[cfg(test)]
+        if let Some(then) = PICKED.get() {
+            then(&root);
+        }
         // Moved before any purge, so a refused move leaves every item in the trash. A move
         // within the drive takes no space: the trash is over its cap only until the purge.
         let before = bincap::used(&root);
-        let t = trash_in(&root, &path)?;
+        let t = match drive_id {
+            Some(id) => trash_on_drive(&root, &path, id)?,
+            None => trash_in(&root, &path)?,
+        };
         let name = t.files.file_name().unwrap_or_default();
         let (used, purged) = match make_room {
             true => bincap::make_room(&root, before, size, cap, name),
@@ -653,6 +661,54 @@ impl Bins {
     }
 }
 
+/// Move `path`, its folder's links resolved, into the drive trash at `root` through the open
+/// trash folders ([`take_into`]) while it is `id`. Its folder is opened from the drive's top
+/// through no link ([`bindir::open_beneath`]).
+fn trash_on_drive(root: &Path, path: &Path, id: (u64, u64)) -> io::Result<Trashed> {
+    use crate::ops::at::c_name;
+    use std::os::fd::AsFd;
+    refuse_holding_mount(path)?;
+    refuse_mount_point(path)?;
+    let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "path has no file name",
+        ));
+    };
+    let top = topdir_of(root).ok_or_else(bindir::outside)?;
+    let dir = bindir::open_beneath(top, dir)?;
+    let name = c_name(name)?;
+    take_into(root, (dir.as_fd(), &name), path, id)
+}
+
+/// Move `name` in the open folder `dir`, known as `path`, into the drive trash at `root` while it
+/// is the item `id` ([`BinDir::take`]); a `root` that is not this user's own trash takes nothing.
+fn take_into(
+    root: &Path,
+    (dir, name): (std::os::fd::BorrowedFd, &std::ffi::CStr),
+    path: &Path,
+    id: (u64, u64),
+) -> io::Result<Trashed> {
+    let top = topdir_of(root).ok_or_else(bindir::outside)?;
+    let stored = path.strip_prefix(top).map_err(|_| bindir::outside())?;
+    let label = path.file_name().ok_or_else(not_in_bin)?.to_string_lossy();
+    let when = now();
+    let bin = BinDir::open_made(root)?;
+    let stem = bin.take(
+        (dir, name),
+        id,
+        candidates(&label),
+        &trashinfo(stored, when),
+    )?;
+    Ok(Trashed {
+        original: path.to_path_buf(),
+        name: label.into_owned(),
+        files: root.join("files").join(&stem),
+        info: root.join("info").join(info_name(stem.as_ref())),
+        deleted: Some(when),
+    })
+}
+
 /// `path` made absolute with its folder's links resolved and its own name
 /// kept: where it really is, without following a link that `path` itself
 /// is.
@@ -717,7 +773,26 @@ pub(crate) fn topdir_of(root: &Path) -> Option<&Path> {
 /// Move `t` back to its original path. Fails with `AlreadyExists` if
 /// something is there already. Returns what a move from another drive left in the bin
 /// ([`copy_then_remove`]); the info file goes once nothing is left, so a remainder stays listed.
+/// A drive's item goes back only into its folder opened from the drive's top, through no link,
+/// and is never copied: one whose folder lies on another drive now fails with `CrossesDevices`.
 pub fn restore(t: &Trashed) -> io::Result<LeftOut> {
+    if let Some(top) = topdir_of(bin_root(&t.files)?) {
+        use std::os::fd::AsFd;
+        let (Some(dir), Some(name)) = (t.original.parent(), t.original.file_name()) else {
+            return Err(bindir::outside());
+        };
+        let at = bindir::open_beneath(top, dir)?;
+        return match unmerge::put_back(t, at.as_fd(), &crate::ops::at::c_name(name)?)? {
+            Ok(()) => Ok(LeftOut::default()),
+            Err(Stays::Taken) => Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                tr!("name-taken", path = t.original.display().to_string()),
+            )),
+            Err(Stays::OtherDrive) => Err(bindir::other_drive()),
+            Err(Stays::HeldGone) => Err(io::Error::from_raw_os_error(libc::ENOENT)),
+            Err(why) => Err(io::Error::other(why.to_string())),
+        };
+    }
     let left = move_to_free_until(&t.files, &t.original, &AtomicBool::new(false))?;
     forget_restored(t);
     Ok(left)
@@ -1404,6 +1479,10 @@ thread_local! {
     /// Tests: a move's rename fails as crossing mounts (`EXDEV`), as between two mounts of one
     /// drive, so it copies.
     pub(crate) static CROSS_MOUNTS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Tests: runs with the trash a Delete picked, after the item is measured and before
+    /// anything in the trash is opened.
+    pub(crate) static PICKED: std::cell::Cell<Option<fn(&Path)>> =
+        const { std::cell::Cell::new(None) };
 }
 
 /// [`move_to_free`], copying across file systems only with `copy`, stopped by
@@ -1976,6 +2055,114 @@ mod tests {
         assert_eq!(found.original, src);
         restore_free(&found).unwrap();
         assert_eq!(fs::read_to_string(&src).unwrap(), "x");
+    }
+
+    #[test]
+    fn a_drive_trash_swapped_for_a_link_refuses_the_delete() {
+        let (_t, bins, drive) = drives();
+        let src = drive.join("x.txt");
+        fs::write(&src, "x").unwrap();
+        let away = drive.join("away");
+        fs::create_dir_all(away.join("files")).unwrap();
+        fs::create_dir_all(away.join("info")).unwrap();
+        PICKED.set(Some(|root| {
+            fs::rename(root, root.with_file_name("aside")).unwrap();
+            std::os::unix::fs::symlink(root.with_file_name("away"), root).unwrap();
+        }));
+
+        let refused = bins.trash(&src);
+        PICKED.set(None);
+
+        assert!(refused.is_err(), "{refused:?}");
+        assert_eq!(read(&src), "x");
+        assert!(names(&away.join("files")).is_empty());
+        assert!(names(&away.join("info")).is_empty());
+    }
+
+    #[test]
+    fn a_drive_delete_refuses_a_folder_swapped_for_a_link_after_measuring() {
+        let (_t, bins, drive) = drives();
+        for dir in ["proj", "private"] {
+            fs::create_dir(drive.join(dir)).unwrap();
+            fs::write(drive.join(dir).join("x.txt"), dir).unwrap();
+        }
+        PICKED.set(Some(|root| {
+            let drive = root.parent().unwrap();
+            fs::rename(drive.join("proj"), drive.join("aside")).unwrap();
+            std::os::unix::fs::symlink(drive.join("private"), drive.join("proj")).unwrap();
+        }));
+
+        let refused = bins.trash(&drive.join("proj/x.txt"));
+        PICKED.set(None);
+
+        assert!(refused.is_err(), "{refused:?}");
+        assert_eq!(read(&drive.join("aside/x.txt")), "proj");
+        assert_eq!(read(&drive.join("private/x.txt")), "private");
+    }
+
+    #[test]
+    fn undo_of_a_drive_delete_refuses_a_parent_swapped_for_a_link() {
+        let (t, bins, drive) = drives();
+        let work = drive.join("Work");
+        fs::create_dir(&work).unwrap();
+        fs::write(work.join("a.txt"), "a").unwrap();
+        let (put, _) = bins.trash(&work.join("a.txt")).unwrap();
+        let outside = t.path().join("outside");
+        fs::create_dir(&outside).unwrap();
+        fs::rename(&work, drive.join("Moved")).unwrap();
+        std::os::unix::fs::symlink(&outside, &work).unwrap();
+
+        let mut out = crate::undo::Reversed::default();
+        let undone = crate::undo::Undoable::Trash(put.clone()).reverse(
+            Some(&bins),
+            false,
+            crate::undo::Since::Restored,
+            &mut out,
+        );
+
+        assert!(undone.is_err(), "{undone:?}");
+        assert!(names(&outside).is_empty());
+        assert_eq!(read(&put.files), "a");
+        assert!(put.info.exists());
+    }
+
+    #[test]
+    fn undo_of_a_drive_delete_needs_only_search_permission_above_the_folder() {
+        use std::os::unix::fs::PermissionsExt;
+        let (_t, bins, drive) = drives();
+        let shared = drive.join("shared");
+        let mine = shared.join("me");
+        fs::create_dir_all(&mine).unwrap();
+        let src = mine.join("a.txt");
+        fs::write(&src, "a").unwrap();
+        fs::set_permissions(&shared, fs::Permissions::from_mode(0o311)).unwrap();
+        let (put, _) = bins.trash(&src).unwrap();
+
+        let undone = restore(&put);
+        fs::set_permissions(&shared, fs::Permissions::from_mode(0o755)).unwrap();
+
+        undone.unwrap();
+        assert_eq!(read(&src), "a");
+        assert!(!put.info.exists());
+    }
+
+    #[test]
+    fn undo_of_a_drive_delete_copies_nothing_across_mounts() {
+        let (_t, bins, drive) = drives();
+        let src = drive.join("a.txt");
+        fs::write(&src, "a").unwrap();
+        let (put, _) = bins.trash(&src).unwrap();
+
+        CROSS_MOUNTS.set(true);
+        let undone = restore(&put);
+        CROSS_MOUNTS.set(false);
+
+        assert_eq!(
+            undone.map(drop).unwrap_err().kind(),
+            io::ErrorKind::CrossesDevices
+        );
+        assert!(!src.exists());
+        assert_eq!(read(&put.files), "a");
     }
 
     #[test]
