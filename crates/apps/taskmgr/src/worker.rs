@@ -212,8 +212,7 @@ pub fn sample_after(tx: Sender<Cmd>, delay: Duration) {
 pub fn open_process(pid: i32, start: u64) -> std::io::Result<OwnedFd> {
     let gone = || std::io::Error::from_raw_os_error(libc::ESRCH);
     let fd = reprisebus::pidfd::open(u32::try_from(pid).map_err(|_| gone())?)?;
-    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat"))?;
-    match crate::procfs::parse_stat(&stat) {
+    match crate::procfs::read_stat(std::path::Path::new(&format!("/proc/{pid}/stat")))? {
         Some(s) if s.start == start => Ok(fd),
         _ => Err(gone()),
     }
@@ -307,6 +306,26 @@ mod tests {
             gone.raw_os_error(),
             Some(libc::ESRCH),
             "a reaped process takes no signal"
+        );
+    }
+
+    #[test]
+    fn a_process_named_with_a_bad_byte_can_be_ended() {
+        use std::os::unix::ffi::OsStrExt;
+        let dir = tempfile::tempdir().unwrap();
+        let prog = dir.path().join(std::ffi::OsStr::from_bytes(b"caf\xe9"));
+        std::os::unix::fs::symlink("/usr/bin/sleep", &prog).unwrap();
+        let mut child = std::process::Command::new(&prog).arg("60").spawn().unwrap();
+        let pid = child.id() as i32;
+        let stat = std::fs::read(format!("/proc/{pid}/stat")).unwrap();
+        let stat = crate::procfs::parse_stat(&crate::procfs::stat_text(&stat)).unwrap();
+        assert_eq!(stat.comm, "caf\u{FFFD}");
+        let fd = open_process(pid, stat.start).unwrap();
+        signal(&fd, libc::SIGTERM).unwrap();
+        let status = child.wait().unwrap();
+        assert_eq!(
+            std::os::unix::process::ExitStatusExt::signal(&status),
+            Some(libc::SIGTERM)
         );
     }
 

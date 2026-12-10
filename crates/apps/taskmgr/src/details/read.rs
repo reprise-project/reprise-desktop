@@ -152,6 +152,12 @@ impl Dir {
     }
 
     fn bytes(&self, name: &CStr) -> std::io::Result<Vec<u8>> {
+        let mut b = Vec::new();
+        self.file(name)?.read_to_end(&mut b)?;
+        Ok(b)
+    }
+
+    fn file(&self, name: &CStr) -> std::io::Result<std::fs::File> {
         // SAFETY: openat takes an open directory fd and a nul-terminated name.
         let fd = unsafe {
             libc::openat(
@@ -164,15 +170,11 @@ impl Dir {
             return Err(std::io::Error::last_os_error());
         }
         // SAFETY: openat returned a new fd that nothing else owns.
-        let mut f = std::fs::File::from(unsafe { OwnedFd::from_raw_fd(fd) });
-        let mut b = Vec::new();
-        f.read_to_end(&mut b)?;
-        Ok(b)
+        Ok(std::fs::File::from(unsafe { OwnedFd::from_raw_fd(fd) }))
     }
 
     fn text(&self, name: &CStr) -> std::io::Result<String> {
-        String::from_utf8(self.bytes(name)?)
-            .map_err(|e| std::io::Error::new(ErrorKind::InvalidData, e))
+        Ok(String::from_utf8_lossy(&self.bytes(name)?).into_owned())
     }
 
     fn link(&self, name: &CStr) -> std::io::Result<PathBuf> {
@@ -227,9 +229,7 @@ pub fn read_threads(dir: &Path) -> Got<Vec<Thread>> {
     };
     let threads = (entries.flatten())
         .filter_map(|e| {
-            // The kernel cuts a name at 15 bytes, which can split a character.
-            let stat = std::fs::read(e.path().join("stat")).ok()?;
-            let s = procfs::parse_stat(&String::from_utf8_lossy(&stat))?;
+            let s = procfs::read_stat(&e.path().join("stat")).ok()??;
             Some(Thread {
                 tid: s.pid,
                 name: printable(&s.comm),
@@ -425,7 +425,7 @@ impl Reader {
         let dir = root.join(pid.to_string());
         let fd = Dir::open(&dir).ok()?;
         let stat = || {
-            let s = procfs::parse_stat(&fd.text(c"stat").ok()?)?;
+            let s = procfs::parse_stat(&procfs::stat_text(&fd.bytes(c"stat").ok()?))?;
             (s.start == start).then_some(s)
         };
         let comm = stat()?.comm;
@@ -433,8 +433,8 @@ impl Reader {
         let status = text(c"status")
             .map(|s| parse_status(&s))
             .unwrap_or_default();
-        let argv = fd
-            .bytes(c"cmdline")
+        let argv = (fd.file(c"cmdline"))
+            .and_then(procfs::read_cmdline_bytes)
             .map(|b| {
                 let s = String::from_utf8_lossy(&b);
                 (procfs::args(&s, &comm).into_iter())
@@ -660,6 +660,36 @@ mod tests {
     }
 
     #[test]
+    fn a_process_with_a_cut_name_reads() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("42");
+        std::fs::create_dir(&dir).unwrap();
+        let mut stat = b"42 (".to_vec();
+        stat.extend_from_slice(&"программа".as_bytes()[..15]);
+        stat.extend_from_slice(b") S 1 42 42 0 -1 4194560 0 0 0 0 0 0 0 0 20 0 1 0 500 0 0");
+        std::fs::write(dir.join("stat"), stat).unwrap();
+        let groups: String = (100_000..165_536).map(|g| format!(" {g}")).collect();
+        let mut status = b"Name:\t\xd0\xbf\xd1\nGroups:\t".to_vec();
+        status.extend_from_slice(groups.as_bytes());
+        status.extend_from_slice(b"\nVmRSS:\t  51200 kB\n");
+        std::fs::write(dir.join("status"), status).unwrap();
+        let mut cmdline = "/tmp/п\0-cp\0".as_bytes().to_vec();
+        cmdline.resize(1 << 20, b'x');
+        std::fs::write(dir.join("cmdline"), cmdline).unwrap();
+        let r = reader().read(root.path(), 42, 500, 1500, None).unwrap();
+        assert_eq!(
+            r.status.rss,
+            Some(51200),
+            "a status with a cut name and 65536 groups reads whole"
+        );
+        assert_eq!(
+            r.argv,
+            ["/tmp/п", "-cp"],
+            "the argument the cap cuts is dropped"
+        );
+    }
+
+    #[test]
     fn a_retitled_childs_command_line_reads_an_argument_each() {
         let root = tempfile::tempdir().unwrap();
         let dir = root.path().join("4243");
@@ -791,12 +821,12 @@ mod tests {
                 },
                 Thread {
                     tid: 4251,
-                    name: "Grafikverarbei\u{fffd}".into(),
+                    name: "Grafikverarbei".into(),
                     state: 'S',
                     ticks: 50,
                 },
             ],
-            "a name the kernel cut mid-character is kept"
+            "a name the kernel cut mid-character is kept, less the cut letter"
         );
 
         let fd = dir.join("fd");
