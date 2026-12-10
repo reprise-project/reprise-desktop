@@ -35,8 +35,8 @@ fn hit_in(
         let drawn = b.drawn.as_ref()?;
         let (ox, oy) = drawn.origin();
         let (ax, ay) = place(b);
-        let lx = ((x - f64::from(ax)) * f64::from(b.scale)).floor() as i32 + ox;
-        let ly = ((y - f64::from(ay)) * f64::from(b.scale)).floor() as i32 + oy;
+        let lx = ((x - f64::from(ax)) * f64::from(b.target.scale())).floor() as i32 + ox;
+        let ly = ((y - f64::from(ay)) * f64::from(b.target.scale())).floor() as i32 + oy;
         let (w, h) = drawn.size();
         if !(0..w).contains(&lx) || !(0..h).contains(&ly) {
             return None;
@@ -147,7 +147,7 @@ fn lay_scale(state: &State) -> i32 {
     let v = &state.notify;
     replying(v)
         .or((!v.stack.is_empty()).then_some(0))
-        .map_or(1, |i| v.stack[i].scale)
+        .map_or(1, |i| v.stack[i].target.scale())
 }
 
 /// The pointer moved, `over` the stack or not: the part under it lights (on a sheet, its close
@@ -348,7 +348,10 @@ fn open_more_menu(state: &mut State, id: u32) {
     };
     let rest: Vec<(String, String)> = n.button_actions().skip(NOTIFY_BUTTONS).cloned().collect();
     let oy = drawn.origin().1;
-    let more_y = drawn.parts().more.map_or(0, |m| (m.y - oy) / b.scale);
+    let more_y = drawn
+        .parts()
+        .more
+        .map_or(0, |m| (m.y - oy) / b.target.scale());
     let at = (b.at.0, b.at.1 + more_y);
     crate::notifycenter::open_actions_menu(state, id, rest, at, true);
 }

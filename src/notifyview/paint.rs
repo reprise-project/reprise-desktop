@@ -22,7 +22,7 @@ use crate::caret::Editor;
 use crate::compositor::State;
 use crate::glass::Backdrop;
 use crate::output::upload_scaled;
-use crate::raster::{Canvas, Rect};
+use crate::raster::{Canvas, Rect, Target};
 
 use super::clock::{hold_clocks, rearm};
 use super::layout::{Drawn, Painted, lay_out_open, sheet_glass};
@@ -144,8 +144,8 @@ pub(super) fn lay_stack(state: &mut State, opening_only: bool) -> bool {
         .map(|b| {
             let t = b.motion.open.value(now);
             let (d, ends) = lay_out_open(
-                &state.config.theme.scaled(b.scale),
-                state.text.for_output(b.scale),
+                &state.config.theme.scaled(b.target.scale()),
+                state.text.for_target(b.target),
                 &b.item,
                 b.reply.is_some(),
                 p.edge,
@@ -156,10 +156,11 @@ pub(super) fn lay_stack(state: &mut State, opening_only: bool) -> bool {
             (d, ends, t)
         })
         .collect();
-    let chip_scale = state.draw_scale_at(Some(&output)).max(1);
+    let chip_target = state.target_at(Some(&output));
+    let chip_scale = chip_target.scale();
     let chip = chip_count(state.notify.queue.len(), cap(state)).map(|more| {
         let theme = state.config.theme.scaled(chip_scale);
-        let (w, h) = chip_layout(&theme, state.text.for_output(theme.scale), more);
+        let (w, h) = chip_layout(&theme, state.text.for_target(chip_target), more);
         (more, (w / chip_scale, h / chip_scale))
     });
     let footprints: Vec<(i32, i32)> = laid
@@ -167,7 +168,7 @@ pub(super) fn lay_stack(state: &mut State, opening_only: bool) -> bool {
         .zip(&state.notify.stack)
         .map(|((d, ..), b)| {
             let (w, h) = d.footprint();
-            (w / b.scale, h / b.scale)
+            (w / b.target.scale(), h / b.target.scale())
         })
         .collect();
     let (spots, chip_at) = place_stack(area, &footprints, chip.map(|c| c.1), p.edge);
@@ -182,7 +183,7 @@ pub(super) fn lay_stack(state: &mut State, opening_only: bool) -> bool {
     for (i, ((d, ends, t), spot)) in laid.into_iter().zip(spots).enumerate() {
         let b = &mut state.notify.stack[i];
         let at = match &d {
-            Drawn::Balloon(lay) => place_notify(area, lay, b.scale, p.edge),
+            Drawn::Balloon(lay) => place_notify(area, lay, b.target.scale(), p.edge),
             Drawn::Sheet(_) => spot,
         };
         let sheet = matches!(b.drawn, Some(Drawn::Sheet(_)));
@@ -191,7 +192,7 @@ pub(super) fn lay_stack(state: &mut State, opening_only: bool) -> bool {
             && let Some(old @ Drawn::Sheet(_)) = &b.drawn
             && b.at.0 == at.0
         {
-            let span = |d: &Drawn| d.footprint().1 / b.scale;
+            let span = |d: &Drawn| d.footprint().1 / b.target.scale();
             let (was, now_at) = ((b.at.1, span(old)), (at.1, span(&d)));
             follow_slot(
                 &mut b.motion,
@@ -209,7 +210,7 @@ pub(super) fn lay_stack(state: &mut State, opening_only: bool) -> bool {
         paint_one(state, i, d, ends, t, at);
     }
     match chip.zip(chip_at) {
-        Some(((more, size), at)) => draw_chip_at(state, more, at, size, chip_scale),
+        Some(((more, size), at)) => draw_chip_at(state, more, at, size, chip_target),
         None => drop_chip(state),
     }
     true
@@ -296,7 +297,7 @@ fn paint_one(
         hot: b.hot,
     };
     let fresh = b.reply.is_some() || b.painted.as_ref() != Some(&looks);
-    let scale = b.scale;
+    let (scale, text) = (b.target.scale(), state.text.for_target(b.target));
     let theme = state.config.theme.scaled(scale);
     let reply = b.reply.as_ref().map(|r| {
         (
@@ -312,7 +313,7 @@ fn paint_one(
                 let actions = b.item.button_icon_canvases(BUTTON_ICON * scale);
                 let mut c = draw_notify_balloon(
                     &theme,
-                    state.text.for_output(theme.scale),
+                    text,
                     lay,
                     icon.as_ref(),
                     &actions,
@@ -341,7 +342,7 @@ fn paint_one(
                     Some([shut, open]) => opening.draw(
                         &mut kept,
                         &theme,
-                        state.text.for_output(theme.scale),
+                        text,
                         shut,
                         open,
                         t,
@@ -353,7 +354,7 @@ fn paint_one(
                     ),
                     None => kept.draw(
                         &theme,
-                        state.text.for_output(theme.scale),
+                        text,
                         lay,
                         icons,
                         b.tint.flatten(),
@@ -448,7 +449,8 @@ fn paint_one(
 }
 
 /// Draws the chip saying `more` wait at `at`, `size` logical.
-fn draw_chip_at(state: &mut State, more: usize, at: (i32, i32), size: (i32, i32), scale: i32) {
+fn draw_chip_at(state: &mut State, more: usize, at: (i32, i32), size: (i32, i32), target: Target) {
+    let scale = target.scale();
     let c = match state.notify.chip.take() {
         Some(c) => c,
         None => {
@@ -466,7 +468,7 @@ fn draw_chip_at(state: &mut State, more: usize, at: (i32, i32), size: (i32, i32)
     };
     let canvas = draw_chip(
         &state.config.theme.scaled(scale),
-        state.text.for_output(scale),
+        state.text.for_target(target),
         more,
         c.hot,
     );

@@ -17,7 +17,7 @@ use crate::input::Interaction;
 use crate::keys;
 use crate::output::upload_scaled;
 use crate::panels::Picker;
-use crate::raster::Rect;
+use crate::raster::{Rect, Target};
 
 /// What outlives the panel: the font and catalog once loaded, and the recent picks.
 #[derive(Default)]
@@ -54,8 +54,8 @@ pub struct EmojiView {
     pub model: EmojiPicker,
     /// The panel's top-left in layout coordinates.
     pub origin: (i32, i32),
-    /// The scale of the output it opened on.
-    pub scale: i32,
+    /// The output it opened on as drawn then.
+    pub target: Target,
     /// The output it opened on; None with no output.
     output: Option<Output>,
     pub(crate) tree: TreeId,
@@ -144,7 +144,7 @@ impl State {
             f64::from(anchor.x + anchor.width / 2),
             f64::from(anchor.y + anchor.height / 2),
         );
-        let scale = self.draw_scale_at(out.as_ref()).max(1);
+        let target = self.target_at(out.as_ref());
         let emoji = &self.panels.emoji;
         let recent = emoji.recent.iter().filter_map(|e| Entry::get(e)).collect();
         let model = EmojiPicker::new(recent, emoji.catalog.clone());
@@ -164,7 +164,7 @@ impl State {
         self.panels.emojiview = Some(EmojiView {
             model,
             origin,
-            scale,
+            target,
             output: out,
             tree,
             glass_tree,
@@ -347,11 +347,11 @@ impl State {
         let Some(v) = panels.emojiview.as_ref() else {
             return;
         };
-        let theme = config.theme.scaled(v.scale);
+        let theme = config.theme.scaled(v.target.scale());
         let font = panels.emoji.font();
         let mut canvas = emojipicker::draw(
             &theme,
-            text.for_output(theme.scale),
+            text.for_target(v.target),
             font,
             &v.model,
             caret.on,
@@ -363,11 +363,11 @@ impl State {
         let Some(v) = panels.emojiview.as_mut() else {
             return;
         };
-        upload_scaled(scene, v.buffer, &canvas, v.scale);
+        upload_scaled(scene, v.buffer, &canvas, v.target.scale());
         glass::place_flyout(scene, v.buffer, &config.theme, size);
         v.glass.set(scene, glass_ctx, v.glass_tree, pane);
         let m = reprisekit::flyout::margin(&config.theme);
-        let (origin, scale) = ((v.origin.0 - m.left, v.origin.1 - m.top), v.scale);
+        let (origin, scale) = ((v.origin.0 - m.left, v.origin.1 - m.top), v.target.scale());
         let spot = canvas.take_spot();
         self.ime_field_drawn(crate::caret::Editor::EmojiView, spot, origin, scale);
         if let Some(tree) = self.panels.emojiview.as_ref().map(|v| v.tree) {

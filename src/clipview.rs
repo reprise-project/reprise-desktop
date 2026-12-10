@@ -18,14 +18,13 @@ use crate::input::Interaction;
 use crate::keys;
 use crate::output::upload_scaled;
 use crate::panels::Picker;
-use crate::raster::{Canvas, Rect};
+use crate::raster::{Canvas, Rect, Target};
 
 pub struct ClipView {
     pub model: ClipHistory,
     pub origin: (i32, i32),
-    /// The scale of the output it opened on; rows' thumbnails are sized
-    /// for it.
-    pub scale: i32,
+    /// The output it opened on as drawn then; rows' thumbnails are sized for its scale.
+    pub target: Target,
     /// The output it opened on; None with no output.
     output: Option<Output>,
     pub(crate) tree: TreeId,
@@ -102,7 +101,7 @@ impl State {
             f64::from(anchor.x + anchor.width / 2),
             f64::from(anchor.y + anchor.height / 2),
         );
-        let scale = self.draw_scale_at(out.as_ref()).max(1);
+        let target = self.target_at(out.as_ref());
         let rows = self
             .panels
             .history
@@ -114,7 +113,7 @@ impl State {
                 icon: e
                     .thumb
                     .as_ref()
-                    .map(|t| row_icon(t, &self.config.theme, scale)),
+                    .map(|t| row_icon(t, &self.config.theme, target.scale())),
             })
             .collect();
         let model = ClipHistory::new(rows);
@@ -132,7 +131,7 @@ impl State {
         self.panels.clipview = Some(ClipView {
             model,
             origin,
-            scale,
+            target,
             output: out,
             tree,
             glass_tree,
@@ -266,7 +265,7 @@ impl State {
 
     pub fn clip_thumb_ready(&mut self, id: u64, thumb: &Canvas) {
         if let Some(v) = self.panels.clipview.as_mut() {
-            let icon = row_icon(thumb, &self.config.theme, v.scale);
+            let icon = row_icon(thumb, &self.config.theme, v.target.scale());
             v.model.set_icon(id, icon);
             self.redraw_clipview();
         }
@@ -349,10 +348,10 @@ impl State {
         let Some(v) = panels.clipview.as_ref() else {
             return;
         };
-        let theme = config.theme.scaled(v.scale);
+        let theme = config.theme.scaled(v.target.scale());
         let mut canvas = cliphistory::draw(
             &theme,
-            text.for_output(theme.scale),
+            text.for_target(v.target),
             &v.model,
             caret.on,
             preedit.as_ref(),
@@ -362,11 +361,11 @@ impl State {
         let Some(v) = panels.clipview.as_mut() else {
             return;
         };
-        upload_scaled(scene, v.buffer, &canvas, v.scale);
+        upload_scaled(scene, v.buffer, &canvas, v.target.scale());
         glass::place_flyout(scene, v.buffer, &config.theme, size);
         v.glass.set(scene, glass_ctx, v.glass_tree, pane);
         let m = reprisekit::flyout::margin(&config.theme);
-        let (origin, scale) = ((v.origin.0 - m.left, v.origin.1 - m.top), v.scale);
+        let (origin, scale) = ((v.origin.0 - m.left, v.origin.1 - m.top), v.target.scale());
         let spot = canvas.take_spot();
         self.ime_field_drawn(crate::caret::Editor::ClipView, spot, origin, scale);
         if let Some(tree) = self.panels.clipview.as_ref().map(|v| v.tree) {

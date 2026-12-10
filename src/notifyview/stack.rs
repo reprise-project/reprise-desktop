@@ -503,7 +503,7 @@ pub(super) fn new_balloon(state: &mut State, item: Item) -> Option<Balloon> {
         }
         return None;
     };
-    let scale = state.draw_scale_at(Some(&output)).max(1);
+    let target = state.target_at(Some(&output));
     let ms = match &item {
         Item::Note(n) => timeout_ms(n),
         Item::Burst(_) => Some(DEFAULT_MS),
@@ -516,7 +516,7 @@ pub(super) fn new_balloon(state: &mut State, item: Item) -> Option<Balloon> {
         (true, SheetShape::Droplet) => Motion::drip(e, now),
         (true, SheetShape::Lozenge | SheetShape::Halo) => Motion::arrive(e, now),
     };
-    let tint = sheet_tint(&state.config.theme, item.app_icon(), scale);
+    let tint = sheet_tint(&state.config.theme, item.app_icon(), target.scale());
     let tree = balloon_tree(state);
     let glass_tree = state.scene.tree_create(tree);
     let buffer = state.scene.buffer_create(tree);
@@ -524,7 +524,7 @@ pub(super) fn new_balloon(state: &mut State, item: Item) -> Option<Balloon> {
     Some(Balloon {
         item,
         at: (0, 0),
-        scale,
+        target,
         tree,
         glass_tree,
         backdrop: None,
@@ -631,7 +631,7 @@ pub(super) fn retint(stack: &mut [Balloon], theme: &Theme) {
     let sheets = has_sheets(theme);
     for b in stack {
         if !sheets || b.tint.is_none() {
-            b.tint = sheet_tint(theme, b.item.app_icon(), b.scale);
+            b.tint = sheet_tint(theme, b.item.app_icon(), b.target.scale());
         }
     }
 }
@@ -640,7 +640,7 @@ pub(super) fn retint(stack: &mut [Balloon], theme: &Theme) {
 pub(super) fn join_burst(b: &mut Balloon, n: &Notification, theme: &Theme) {
     if let Item::Burst(burst) = &mut b.item {
         if burst.app_icon().is_empty() {
-            b.tint = sheet_tint(theme, n.app_icon(), b.scale);
+            b.tint = sheet_tint(theme, n.app_icon(), b.target.scale());
         }
         burst.add(n);
     }

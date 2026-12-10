@@ -1761,3 +1761,22 @@ fn a_large_user_picture_is_kept_at_256_px_a_side_and_a_small_one_as_it_is() {
     assert_eq!(side(0), (256, 256));
     assert_eq!(side(1), (96, 96));
 }
+
+#[test]
+fn the_login_screen_repaints_in_part_for_its_target_and_whole_for_a_new_one() {
+    use reprisekit::raster::{Order, Subpixel};
+    let (mut h, _d) = login(repriselogin::Interface::Classic);
+    let out = h.state.first_output().expect("the output");
+    crate::output::set_panel_order(&out, Order::Rgb);
+    h.state.config.effects.logon_animation = false;
+    redraw(&mut h.state);
+    let typed = |h: &mut Harness| {
+        crate::logonview::UPLOADS.set((0, 0, 0));
+        crate::logonview::type_text(&mut h.state, &HOST, "x");
+        crate::logonview::UPLOADS.get().0
+    };
+    assert!(typed(&mut h) > 0, "the same target repaints in part");
+    h.state.config.subpixel = Subpixel::Auto;
+    assert_eq!(typed(&mut h), 0, "a new target draws the screen whole");
+    assert!(typed(&mut h) > 0, "and in part again after");
+}

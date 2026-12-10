@@ -35,7 +35,7 @@ use std::time::{Duration, Instant};
 use crate::compositor::{SceneOwner, State};
 use crate::glass::{Backdrop, Pane};
 use crate::notifylog::{Log, Suppress, shows_balloon};
-use crate::raster::{Canvas, Rect};
+use crate::raster::{Canvas, Rect, Target};
 use crate::startmenu::MenuItem;
 use crate::theme::Color;
 use crate::tray::notify::{DEFAULT_ACTION, INLINE_REPLY, Picture, Urgency};
@@ -111,7 +111,8 @@ struct Balloon {
     item: Item,
     /// The canvas's top-left for a balloon, the footprint's for a sheet; logical.
     at: (i32, i32),
-    scale: i32,
+    /// The output it opened on as drawn then: its scale and subpixel order.
+    target: Target,
     tree: TreeId,
     glass_tree: TreeId,
     backdrop: Option<Backdrop>,
@@ -435,7 +436,7 @@ pub fn show(state: &mut State, n: Notification) {
 /// being typed stays when `n` still offers one.
 fn replace(state: &mut State, i: usize, n: Notification) {
     let ms = timeout_ms(&n);
-    let scale = state.notify.stack[i].scale;
+    let scale = state.notify.stack[i].target.scale();
     let tint = sheet_tint(&state.config.theme, n.app_icon(), scale);
     let v = &mut state.notify;
     v.shown += 1;

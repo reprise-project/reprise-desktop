@@ -354,3 +354,30 @@ fn a_widget_on_one_of_two_alike_monitors_stays_on_it_as_the_other_comes_and_goes
     h.monitor("TEST-2", "", 1024, 768);
     assert_eq!(stands(&mut h), there, "plugging it back too");
 }
+
+#[test]
+fn a_widget_draws_again_only_when_its_outputs_target_changes() {
+    use reprisekit::raster::{Lcd, Order, Subpixel};
+    store::OWN_PATH.set(Some(crate::harness::scratch().join("widgets-target.toml")));
+    let mut h = Harness::new();
+    let out = h.output("TEST-1", 1024, 768);
+    crate::output::set_panel_order(&out, Order::Rgb);
+    h.state.config.desktop_widgets = vec![Kind::Calendar];
+    h.state.relayout_desktop();
+    let buffer = h.state.widgets.shown[0].buffer;
+    let drawn_for = |h: &Harness| h.state.widgets.shown[0].drawn.as_ref().map(|d| d.1.lcd());
+    assert_eq!(drawn_for(&h), Some(None), "drawn grey with subpixel off");
+    h.state.scene.buffer_clear(buffer);
+    h.state.widgets_cover_changed();
+    assert!(
+        !h.state.scene.buffer_has_pixels(buffer),
+        "the same target keeps what was drawn"
+    );
+    h.state.config.subpixel = Subpixel::Auto;
+    h.state.widgets_cover_changed();
+    assert!(
+        h.state.scene.buffer_has_pixels(buffer),
+        "a new target draws again"
+    );
+    assert_eq!(drawn_for(&h), Some(Some(Lcd::Rgb)));
+}
