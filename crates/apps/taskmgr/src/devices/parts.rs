@@ -122,9 +122,10 @@ pub fn parse_mounts(root: &Path, s: &str) -> Vec<Mount> {
         .collect()
 }
 
+/// The mounts `root`'s `/proc/self/mounts` lists; a mount point named outside UTF-8 holds U+FFFD.
 pub fn read_mounts(root: &Path) -> Vec<Mount> {
-    std::fs::read_to_string(root.join("proc/self/mounts"))
-        .map(|s| parse_mounts(root, &s))
+    std::fs::read(root.join("proc/self/mounts"))
+        .map(|b| parse_mounts(root, &String::from_utf8_lossy(&b)))
         .unwrap_or_default()
 }
 

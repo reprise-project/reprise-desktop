@@ -1,6 +1,7 @@
 //! What `/proc` says of the processes, the CPU time counters and memory. The parsers take the
 //! files' text; [`read_process`] and friends read them from a root, `/proc` outside tests.
 
+use std::io::Read;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -230,7 +231,7 @@ const COMM_MAX: usize = 15;
 /// name of `argv0` it begins.
 pub fn image_name(comm: &str, argv0: &str) -> String {
     let file = argv0.rsplit('/').next().unwrap_or_default();
-    if comm.len() == COMM_MAX && file.len() > COMM_MAX && file.starts_with(comm) {
+    if cut_to(comm, file) {
         file.to_string()
     } else {
         comm.to_string()
@@ -240,7 +241,66 @@ pub fn image_name(comm: &str, argv0: &str) -> String {
 /// Whether `comm` is the program `path` names, whole or as the kernel cut it short.
 fn names(comm: &str, path: &str) -> bool {
     let file = path.rsplit('/').next().unwrap_or_default();
-    !comm.is_empty() && (file == comm || (comm.len() == COMM_MAX && file.starts_with(comm)))
+    !comm.is_empty() && (file == comm || cut_to(comm, file))
+}
+
+/// Whether `comm` is the longer `file` cut at [`COMM_MAX`] bytes, less a letter split there
+/// ([`stat_text`]).
+fn cut_to(comm: &str, file: &str) -> bool {
+    file.len() > COMM_MAX && file[..file.floor_char_boundary(COMM_MAX)] == *comm
+}
+
+/// The most of a command line read: a process sets its length. The kernel bounds the other
+/// `/proc` files, which are read whole.
+pub const MAX_CMDLINE: u64 = 64 << 10;
+
+/// A `cmdline` file's first [`MAX_CMDLINE`] bytes. A line longer than that ends at its last
+/// whole argument.
+pub fn read_cmdline_bytes(file: impl std::io::Read) -> std::io::Result<Vec<u8>> {
+    let mut b = Vec::new();
+    file.take(MAX_CMDLINE + 1).read_to_end(&mut b)?;
+    if b.len() as u64 > MAX_CMDLINE {
+        b.truncate(MAX_CMDLINE as usize);
+        if let Some(end) = b.iter().rposition(|&c| c == 0) {
+            b.truncate(end + 1);
+        }
+    }
+    Ok(b)
+}
+
+/// The file at `path` as text, a byte outside UTF-8 read as U+FFFD.
+fn lossy_text(path: &Path) -> std::io::Result<String> {
+    Ok(String::from_utf8_lossy(&std::fs::read(path)?).into_owned())
+}
+
+/// A `stat` file's text. Its name is raw bytes a process picks; the kernel cuts it at
+/// [`COMM_MAX`] bytes, so a letter split there is dropped, and any other byte outside UTF-8
+/// reads as U+FFFD.
+pub fn stat_text(b: &[u8]) -> String {
+    let name = (b.iter().position(|&c| c == b'('))
+        .zip(b.iter().rposition(|&c| c == b')'))
+        .filter(|(open, close)| open < close);
+    let Some((open, close)) = name else {
+        return String::from_utf8_lossy(b).into_owned();
+    };
+    let comm = &b[open + 1..close];
+    let kept = match comm.utf8_chunks().last() {
+        Some(c)
+            if comm.len() == COMM_MAX
+                && std::str::from_utf8(c.invalid()).is_err_and(|e| e.error_len().is_none()) =>
+        {
+            comm.len() - c.invalid().len()
+        }
+        _ => comm.len(),
+    };
+    let mut s = String::from_utf8_lossy(&b[..open + 1 + kept]).into_owned();
+    s.push_str(&String::from_utf8_lossy(&b[close..]));
+    s
+}
+
+/// [`parse_stat`] of the `stat` file at `path`; None where it does not parse.
+pub fn read_stat(path: &Path) -> std::io::Result<Option<Stat>> {
+    Ok(parse_stat(&stat_text(&std::fs::read(path)?)))
 }
 
 /// A process as read: its stat line and its owner.
@@ -263,12 +323,13 @@ pub fn pids(root: &Path) -> Vec<i32> {
 pub fn read_process(root: &Path, pid: i32) -> Option<Process> {
     let dir = root.join(pid.to_string());
     let uid = std::fs::metadata(&dir).ok()?.uid();
-    let stat = parse_stat(&std::fs::read_to_string(dir.join("stat")).ok()?)?;
+    let stat = read_stat(&dir.join("stat")).ok()??;
     Some(Process { stat, uid })
 }
 
 pub fn read_cmdline(root: &Path, pid: i32, comm: &str) -> Cmdline {
-    std::fs::read(root.join(pid.to_string()).join("cmdline"))
+    std::fs::File::open(root.join(pid.to_string()).join("cmdline"))
+        .and_then(read_cmdline_bytes)
         .map(|b| parse_cmdline(&b, comm))
         .unwrap_or_default()
 }
@@ -306,7 +367,7 @@ pub fn parse_swap(s: &str) -> Option<u64> {
 }
 
 pub fn read_swap(root: &Path, pid: i32) -> Option<u64> {
-    parse_swap(&std::fs::read_to_string(root.join(pid.to_string()).join("status")).ok()?)
+    parse_swap(&lossy_text(&root.join(pid.to_string()).join("status")).ok()?)
 }
 
 /// The program file `/proc/<pid>/exe` names in `link`, kept when it is an absolute path and not
@@ -530,5 +591,70 @@ mod tests {
             "firefox -contentproc"
         );
         assert_eq!(read_process(root.path(), 1), None);
+    }
+
+    #[test]
+    fn a_huge_cmdline_is_read_to_the_cap() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("42");
+        std::fs::create_dir(&dir).unwrap();
+        let mut cmdline = vec![0u8; 8 << 20];
+        cmdline.extend_from_slice(b"a\0");
+        std::fs::write(dir.join("cmdline"), cmdline).unwrap();
+        let c = read_cmdline(root.path(), 42, "a");
+        assert_eq!(c.line, "", "the argument past the cap is not read");
+        assert_eq!(c.argv0, "");
+
+        let mut cmdline = b"/usr/bin/java\0-cp\0".to_vec();
+        cmdline.resize(1 << 20, b'x');
+        std::fs::write(dir.join("cmdline"), cmdline).unwrap();
+        let c = read_cmdline(root.path(), 42, "java");
+        assert_eq!(
+            c.line, "/usr/bin/java -cp",
+            "an argument the cap cuts is dropped"
+        );
+    }
+
+    #[test]
+    fn a_stat_name_outside_utf8_reads_with_a_replacement() {
+        let line = |comm: &[u8]| {
+            let mut b = b"42 (".to_vec();
+            b.extend_from_slice(comm);
+            b.extend_from_slice(&STAT.as_bytes()[STAT.rfind(')').unwrap()..]);
+            parse_stat(&stat_text(&b)).unwrap()
+        };
+        let s = line(b"caf\xe9");
+        assert_eq!(
+            (s.pid, s.comm.as_str(), s.start),
+            (42, "caf\u{FFFD}", 98765)
+        );
+        let cut = &"программа".as_bytes()[..COMM_MAX];
+        assert_eq!(
+            line(cut).comm,
+            "програм",
+            "a letter the kernel cut at 15 bytes is dropped"
+        );
+        assert_eq!(line(b"\xff\xfebad").comm, "\u{FFFD}\u{FFFD}bad");
+    }
+
+    #[test]
+    fn a_name_cut_inside_a_letter_reads_whole_from_argv0() {
+        assert_eq!(
+            image_name("програм", "/tmp/программа"),
+            "программа",
+            "15 bytes cut inside the eighth letter"
+        );
+        assert_eq!(image_name("програм", "/tmp/програм"), "програм");
+        assert_eq!(
+            image_name("прог", "/tmp/программа"),
+            "прог",
+            "a name shorter than the cut is its own"
+        );
+        let args = args("/tmp/программа --x\0", "програм");
+        assert_eq!(
+            args,
+            ["/tmp/программа", "--x"],
+            "a retitle by the cut name is split"
+        );
     }
 }
