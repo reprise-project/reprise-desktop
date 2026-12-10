@@ -672,7 +672,7 @@ fn mono_text_draws_a_fallback_char_from_a_bitmap_face_at_scale_1_only() {
 }
 
 /// A BDF face with one strike at `px` whose only glyph, 中, is a solid `px` x `px` block.
-fn block_strike_face(px: u32) -> (PathBuf, Face) {
+pub(super) fn block_strike_face(px: u32) -> (PathBuf, Face) {
     let row = format!("{:06X}", ((1u32 << px) - 1) << (24 - px));
     let rows = vec![row; px as usize].join("\n");
     let bdf = format!(
@@ -1483,6 +1483,7 @@ fn a_smooth_glyphs_fringe_under_an_eighth_of_coverage_is_not_drawn_ink() {
         advance: 4,
         smooth,
         colour: None,
+        source: None,
     };
     assert_eq!(
         glyph(vec![0x1f, 0xff, 0x20], true).drawn_span(),

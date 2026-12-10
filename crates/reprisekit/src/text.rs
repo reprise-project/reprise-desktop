@@ -144,6 +144,9 @@ mod bidi_tests;
 mod emoji_tests;
 pub mod fontfile;
 mod fonts;
+mod lcd;
+#[cfg(test)]
+pub(crate) mod lcd_tests;
 mod mnemonic;
 mod outline;
 mod shape;
@@ -191,6 +194,8 @@ struct Glyph {
     smooth: bool,
     /// A colour glyph's premultiplied pixels, `bitmap` their alpha.
     colour: Option<Box<[u32]>>,
+    /// The outline a smoothed glyph was rendered from, for its subpixel plane.
+    source: Option<lcd::Source>,
 }
 
 impl Glyph {
@@ -297,6 +302,7 @@ impl Glyph {
         advance: 0,
         smooth: false,
         colour: None,
+        source: None,
     };
 
     fn scaled(self, k: usize) -> Glyph {
@@ -316,6 +322,7 @@ impl Glyph {
             advance: self.advance * k,
             smooth: self.smooth,
             colour: None,
+            source: None,
         }
     }
 
@@ -326,14 +333,7 @@ impl Glyph {
         {
             return self;
         }
-        let shift = |row: usize| (self.top - 1 - row as i32).div_euclid(SHEAR_RISE);
-        let lo = shift(self.height - 1);
-        let width = self.width + (shift(0) - lo) as usize;
-        let mut bitmap = vec![0; width * self.height];
-        for (row, ink) in self.bitmap.chunks(self.width).enumerate() {
-            let x = row * width + (shift(row) - lo) as usize;
-            bitmap[x..x + self.width].copy_from_slice(ink);
-        }
+        let (bitmap, width, lo) = lcd::shear(&self.bitmap, self.width, self.height, self.top, 1);
         Glyph {
             bitmap,
             width,
@@ -377,6 +377,9 @@ const SHEAR_RISE: i32 = 4;
 /// The glyph cache is bounded because clients pick the drawn text (titles); past this many entries
 /// it is dropped and refilled.
 const GLYPH_CAP: usize = 4096;
+
+/// [`GLYPH_CAP`] for subpixel planes, each three times a grey glyph's bytes.
+const LCD_CAP: usize = 1024;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum DialogFont {
@@ -849,6 +852,8 @@ pub struct TextRenderer {
     /// Shared with its [`TextRenderer::inked`], [`TextRenderer::without_colour`] and
     /// [`TextRenderer::colour_only`] variants, which draw the same glyphs.
     cache: Rc<RefCell<FxHashMap<GlyphKey, Glyph>>>,
+    /// Subpixel planes of the cached glyphs, `None` for one that draws grey; shared like `cache`.
+    lcd: Rc<RefCell<FxHashMap<GlyphKey, Option<lcd::LcdGlyph>>>>,
     /// (ascender, descender, line height) per (bold, size); asked of FreeType once because a size
     /// change invalidates the face's hinting state.
     metrics: RefCell<FxHashMap<(bool, u32), LineMetrics>>,
@@ -1004,6 +1009,7 @@ impl TextRenderer {
             bold,
             antialias,
             cache: Rc::default(),
+            lcd: Rc::default(),
             metrics: RefCell::default(),
             shell_dlg: None,
             line_faces: None,
@@ -1085,6 +1091,7 @@ impl TextRenderer {
         self.variants[slot].get_or_init(|| {
             let mut t = self.copy_with(&set);
             t.cache = Rc::clone(&self.cache);
+            t.lcd = Rc::clone(&self.lcd);
             t.shapers = Rc::clone(&self.shapers);
             Box::new(t)
         })
@@ -1264,6 +1271,7 @@ impl TextRenderer {
                         advance: advance(ch),
                         smooth: false,
                         colour: None,
+                        source: None,
                     };
                     cache.insert((Some(Piece::Char(ch)), bold, size_px, 1), g);
                 }
@@ -1353,6 +1361,8 @@ impl TextRenderer {
         face.load_glyph(index, LoadFlag::RENDER | target).ok()?;
         let slot = face.glyph();
         let bm = slot.bitmap();
+        // An embedded bitmap leaves the slot's outline empty.
+        let outline = smooth && strike.is_none() && slot.raw().outline.n_contours > 0;
         let glyph = Glyph {
             bitmap: coverage(&bm),
             width: bm.width() as usize,
@@ -1362,6 +1372,11 @@ impl TextRenderer {
             advance: (slot.advance().x >> 6) as i32,
             smooth,
             colour: None,
+            source: outline.then(|| lcd::Source {
+                face: face.clone(),
+                index,
+                px: load_px,
+            }),
         };
         Some(if k > 1 {
             glyph.scaled(k as usize)
@@ -1481,11 +1496,49 @@ impl TextRenderer {
         Some(if self.sheared { glyph.sheared() } else { glyph })
     }
 
+    /// Draw `g`'s subpixel plane in `order` with its pen and baseline at device `origin`, when it
+    /// has one and every pixel it can reach is opaque; whether it drew.
+    #[expect(clippy::too_many_arguments)]
+    fn draw_lcd(
+        &self,
+        canvas: &mut Canvas,
+        key: GlyphKey,
+        g: &Glyph,
+        origin: (i32, i32),
+        order: crate::raster::Lcd,
+        color: Color,
+        clip: Rect,
+    ) -> bool {
+        let mut planes = self.lcd.borrow_mut();
+        if !planes.contains_key(&key) {
+            if planes.len() >= LCD_CAP {
+                planes.clear();
+            }
+            let plane = g
+                .source
+                .as_ref()
+                .and_then(|src| lcd::rasterize_lcd(src, self.sheared));
+            planes.insert(key, plane);
+        }
+        let Some(Some(l)) = planes.get(&key) else {
+            return false;
+        };
+        let (x, y) = (origin.0 + l.left, origin.1 - l.top);
+        let reach = Rect::new(x, y, l.width as i32, l.height as i32);
+        if !canvas.opaque_under(reach.intersect(&clip.scaled(canvas.scale()))) {
+            return false;
+        }
+        let (w, h) = (l.width, l.height);
+        canvas.blit_mask_lcd(x, y, w, h, &l.plane, order, color, &lcd::LINEAR, clip);
+        true
+    }
+
     fn cached<R>(&self, key: GlyphKey, glyph: Glyph, f: impl FnOnce(&Glyph) -> R) -> R {
         let r = f(&glyph);
         let mut cache = self.cache.borrow_mut();
         if cache.len() >= GLYPH_CAP {
             cache.clear();
+            self.lcd.borrow_mut().clear();
         }
         cache.insert(key, glyph);
         r
@@ -1532,6 +1585,7 @@ impl TextRenderer {
             advance: g.advance,
             smooth: true,
             colour: Some(pixels.into()),
+            source: None,
         })
     }
 
@@ -1789,6 +1843,7 @@ impl TextRenderer {
     pub fn shared_copy(&self) -> TextRenderer {
         let mut t = self.copy_with(&|_: &mut TextRenderer| {});
         t.cache = Rc::clone(&self.cache);
+        t.lcd = Rc::clone(&self.lcd);
         t.shapers = Rc::clone(&self.shapers);
         t
     }
@@ -2742,6 +2797,21 @@ impl TextRenderer {
                     }
                     (Some(_), Pass::Mask) => left_out = true,
                     (None, Pass::All | Pass::Mask) => {
+                        let key = (Some(p), bold, size_px, s as u32);
+                        let lcd = canvas.target().lcd().filter(|_| g.smooth);
+                        if let Some(order) = lcd
+                            && self.draw_lcd(
+                                canvas,
+                                key,
+                                g,
+                                (gx - g.left, gy + g.top),
+                                order,
+                                color,
+                                clip,
+                            )
+                        {
+                            return;
+                        }
                         canvas.blit_mask(gx, gy, w, h, &g.bitmap, color, g.smooth, clip);
                     }
                     (None, Pass::Colour) => {}

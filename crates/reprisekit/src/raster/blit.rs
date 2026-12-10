@@ -1,4 +1,4 @@
-use super::{Canvas, Rect, fade_px, grey_px, over_px, screen_px};
+use super::{Canvas, Lcd, Rect, fade_px, grey_px, over_px, screen_px};
 use crate::theme::Color;
 
 impl Canvas {
@@ -228,6 +228,64 @@ impl Canvas {
             let a = lerp(dst >> 24, 0xFF);
             *d = a << 24 | r << 16 | g << 8 | b;
         });
+    }
+
+    /// Blend a subpixel coverage plane in `color` at device pixel (x, y) onto opaque pixels;
+    /// `clip` is logical. `plane` holds `w * h` pixels of three coverages in red, green, blue
+    /// order, which `lcd` lays across the pixel. Each channel moves toward the ink by its
+    /// coverage read through `map`, rounded down. The caller checks the pixels are opaque
+    /// ([`Canvas::opaque_under`]).
+    #[expect(clippy::too_many_arguments)]
+    pub fn blit_mask_lcd(
+        &mut self,
+        x: i32,
+        y: i32,
+        w: usize,
+        h: usize,
+        plane: &[u8],
+        lcd: Lcd,
+        color: Color,
+        map: &[u8; 256],
+        clip: Rect,
+    ) {
+        assert!(
+            plane.len() >= w * h * 3,
+            "blit_mask_lcd: {w}x{h} plane needs {} bytes, got {}",
+            w * h * 3,
+            plane.len()
+        );
+        let dst = Rect::new(x, y, w as i32, h as i32).intersect(&self.device_area(clip));
+        if dst.is_empty() {
+            return;
+        }
+        let (ox, oy) = ((dst.x - x) as usize, (dst.y - y) as usize);
+        let dw = self.device_size().0 as usize;
+        let n = dst.width as usize;
+        let lerp = |dc: u32, s: u8, cov: u8| -> u32 {
+            let cov = u32::from(map[usize::from(cov)]);
+            (dc * (255 - cov) + u32::from(s) * cov) / 255
+        };
+        for row in 0..dst.height as usize {
+            let d0 = (dst.y as usize + row) * dw + dst.x as usize;
+            let p0 = ((oy + row) * w + ox) * 3;
+            let drow = &mut self.pixels[d0..d0 + n];
+            for (d, c) in drow
+                .iter_mut()
+                .zip(plane[p0..p0 + n * 3].as_chunks::<3>().0)
+            {
+                let (cr, cg, cb) = match lcd {
+                    Lcd::Rgb => (c[0], c[1], c[2]),
+                    Lcd::Bgr => (c[2], c[1], c[0]),
+                };
+                if (cr, cg, cb) == (0, 0, 0) {
+                    continue;
+                }
+                let r = lerp((*d >> 16) & 0xFF, color.r, cr);
+                let g = lerp((*d >> 8) & 0xFF, color.g, cg);
+                let b = lerp(*d & 0xFF, color.b, cb);
+                *d = 0xFF00_0000 | r << 16 | g << 8 | b;
+            }
+        }
     }
 
     /// `color` at `src`'s alpha, `src`'s device pixels laid 1:1 from device pixel (x, y): a glyph
