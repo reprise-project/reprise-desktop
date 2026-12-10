@@ -111,7 +111,7 @@ fn a_caret_blink_reuses_the_canvas_drawn_for_that_phase_until_the_panel_changes(
         pressed: None,
         caret,
         preedit: None,
-        scale: 1,
+        target: reprisekit::raster::Target::plain(1),
     };
     let model = StartPanel::new();
     let (on, off) = (Rc::new(Canvas::new(2, 2)), Rc::new(Canvas::new(2, 2)));

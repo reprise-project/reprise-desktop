@@ -55,6 +55,10 @@ system_icons = ["documents", "computer", "home", "recycle-bin"]   # the desktop'
 # size_px = 11
 # antialias = false           # Reprise's own text; false: hinted monochrome; true: hinted grayscale
 #                             # programs' text follows [toolkits] font_smoothing
+# subpixel = "off"            # off | auto | rgb | bgr: Reprise's own smoothed text on scale-1 screens;
+#                             # auto takes each monitor's reported order, grey where none is reported;
+#                             # rgb and bgr also set the order toolkits are told. Screenshots, screen
+#                             # sharing, Remote Desktop and the magnifier show the coloured edges.
 # shell_dlg = ""              # second dialog font, a family or a .ttf path, for End Program,
 #                             # Power Options, a folder's Properties and the other dialogs
 #                             # docs/assets.md lists; unset, they use family

@@ -589,7 +589,8 @@ impl State {
             (at.0 + lay.width / 2) as f64,
             (at.1 + lay.height / 2) as f64,
         );
-        let scale = self.draw_scale_at(out.as_ref()).max(1);
+        let target = self.target_at(out.as_ref());
+        let scale = target.scale();
         let theme = self.config.theme.scaled(scale);
         // The canvas reaches past the panel by the glass shadow, if any.
         let m = panel::margin(&self.config.theme);
@@ -649,7 +650,7 @@ impl State {
         v.picked_waits = icons.waits() != waits;
         let mut canvas = launcher::draw(
             &theme,
-            text.for_output(scale),
+            text.for_target(target),
             &v.model,
             Some(&icon),
             caret.on,

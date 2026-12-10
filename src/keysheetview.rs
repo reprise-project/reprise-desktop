@@ -287,7 +287,8 @@ impl State {
     fn show_key_sheet_on(&mut self, out: Output) {
         self.drop_key_sheet();
         let usable = self.usable_area(Some(&out));
-        let scale = self.draw_scale_at(Some(&out)).max(1);
+        let target = self.target_at(Some(&out));
+        let scale = target.scale();
         let theme = self.config.theme.scaled(scale);
         let globals: Vec<(&GlobalShortcut, String)> = (self.config.global_shortcuts.iter())
             .map(|g| {
@@ -298,7 +299,7 @@ impl State {
             })
             .collect();
         let k = sheet(&self.config.keybinds, &globals);
-        let text = self.text.for_output(scale);
+        let text = self.text.for_target(target);
         let m = panel::margin(&self.config.theme);
         let room = (
             usable.width - m.left - m.right,

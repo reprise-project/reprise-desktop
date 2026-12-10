@@ -1,4 +1,4 @@
-use super::draw::centred;
+use super::draw::{centred, draw_band};
 use super::layout::{
     ARROW_SPACE, BANNER_PAD, BORDER, ICON_X, RIGHT_PAD, ROOT_RIGHT_PAD, SEPARATOR_H, TEXT_X,
 };
@@ -3185,4 +3185,19 @@ fn a_rename_box_and_a_drop_mark_draw_over_their_rows_at_scale_1_and_2() {
         }
     }
     crate::pins::check("menu_row_edit", &got);
+}
+
+#[test]
+fn the_turned_banner_draws_grey_for_a_subpixel_renderer() {
+    use crate::raster::Lcd;
+    use crate::text::lcd_tests::{noto, target};
+    let t = noto(true);
+    let theme = Theme::default();
+    let band = Rect::new(0, 0, 21, 160);
+    let draw = |text: &crate::text::TextRenderer| {
+        let mut c = Canvas::new(21, 160);
+        draw_band(&mut c, &theme, text, band, "Reprise Desktop");
+        c.pixels
+    };
+    assert_eq!(draw(t.for_target(target(Some(Lcd::Rgb)))), draw(&t));
 }

@@ -207,7 +207,8 @@ pub(crate) fn redraw(state: &mut State) {
 
 fn paint(state: &mut State) {
     let Some(output) = open_on(state) else { return };
-    let scale = state.draw_scale_at(Some(&output)).max(1);
+    let target = state.target_at(Some(&output));
+    let scale = target.scale();
     let items: Vec<crate::tray::TrayItem> = state
         .tray
         .as_ref()
@@ -235,7 +236,7 @@ fn paint(state: &mut State) {
     }
     let canvas = trayflyout::draw(
         &theme,
-        state.text.for_output(scale),
+        state.text.for_target(target),
         &v.layout.scaled(scale),
         &icons,
         v.link_hot,

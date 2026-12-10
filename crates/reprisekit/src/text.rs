@@ -12,7 +12,7 @@ use crate::fontfallback::{
     FallbackCache, FallbackDraw, Lang, NoAnswer, cjk, fallback_draw, fallback_strike,
     fontconfig_face_for, no_fallback,
 };
-use crate::raster::{Canvas, Rect};
+use crate::raster::{Canvas, Lcd, Rect, Target};
 use crate::theme::{Color, FontConfig};
 use freetype::Library;
 use freetype::face::LoadFlag;
@@ -881,8 +881,12 @@ pub struct TextRenderer {
     /// Colour glyphs draw as their coverage in the text's ink ([`TextRenderer::inked`]).
     ink_emoji: bool,
     pass: Pass,
-    /// The inked, without-colour and colour-only variants, made on first use.
-    variants: [OnceCell<Box<TextRenderer>>; 7],
+    /// The inked, without-colour, colour-only, paragraph, language and subpixel variants, made on
+    /// first use.
+    variants: [OnceCell<Box<TextRenderer>>; 9],
+    /// Smoothed text on an opaque scale-1 canvas draws in this subpixel order
+    /// ([`TextRenderer::for_target`]).
+    subpixel: Option<Lcd>,
     /// Lines draw as paragraphs this way, right to left when true; `None` takes each line's first
     /// strong character ([`TextRenderer::paragraph`]).
     para: Option<bool>,
@@ -1031,6 +1035,7 @@ impl TextRenderer {
             face_scale: None,
             shapers: Rc::default(),
             lang: None,
+            subpixel: None,
         }
     }
 
@@ -1062,6 +1067,19 @@ impl TextRenderer {
             .get_or_init(|| Box::new(self.prescaled_copy()))
     }
 
+    /// These faces for a host drawing for `target`: [`TextRenderer::for_output`] at its scale, and
+    /// on a target with a subpixel order, smoothed text on an opaque scale-1 canvas in that order.
+    pub fn for_target(&self, target: Target) -> &TextRenderer {
+        match target.lcd() {
+            None => self.for_output(target.scale()),
+            Some(order) if self.subpixel == Some(order) => self,
+            Some(order) => {
+                let slot = 7 + usize::from(order == Lcd::Bgr);
+                self.variant(slot, |t| t.subpixel = Some(order))
+            }
+        }
+    }
+
     fn prescaled_copy(&self) -> TextRenderer {
         self.copy_with(&|t| t.prescaled = true)
     }
@@ -1082,6 +1100,7 @@ impl TextRenderer {
         t.face_scale = self.face_scale;
         t.para = self.para;
         t.lang = self.lang;
+        t.subpixel = self.subpixel;
         set(&mut t);
         t
     }
@@ -2798,7 +2817,7 @@ impl TextRenderer {
                     (Some(_), Pass::Mask) => left_out = true,
                     (None, Pass::All | Pass::Mask) => {
                         let key = (Some(p), bold, size_px, s as u32);
-                        let lcd = canvas.target().lcd().filter(|_| g.smooth);
+                        let lcd = canvas.text_lcd(self.subpixel).filter(|_| g.smooth);
                         if let Some(order) = lcd
                             && self.draw_lcd(
                                 canvas,
