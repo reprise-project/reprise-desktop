@@ -47,9 +47,6 @@ impl Form {
         if old.arm.is_some() {
             self.arm = old.arm.clone();
         }
-        if old.completion.is_some() {
-            self.completion.clone_from(&old.completion);
-        }
     }
 
     /// Take the rows of `from`'s combos into this form's combos with the same ids

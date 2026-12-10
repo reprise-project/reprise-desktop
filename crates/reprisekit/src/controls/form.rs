@@ -16,7 +16,6 @@ use crate::controls::listbox::{self, ListBox};
 use crate::controls::metrics::ControlMetrics;
 use crate::controls::multiedit;
 use crate::controls::navbuttons;
-use crate::controls::pathcomplete::PathComplete;
 use crate::controls::scrollbar::ThumbDrag;
 use crate::controls::timefield::{self, TimeField};
 use crate::controls::treeview::{self, TreeView};
@@ -322,8 +321,6 @@ pub struct Form {
     /// The last left press on a field, by item, pairing the next into a double click
     /// ([`Form::press`]).
     clicks: DoubleClick<usize>,
-    /// The editable combo, by id, whose typed path completes ([`Form::set_completion`]).
-    completion: Option<(&'static str, Box<PathComplete>)>,
 }
 
 /// A scrolled form's window onto the surface: every item but those in `keep` draws and takes
@@ -623,7 +620,6 @@ impl Form {
             arm: None,
             paste_to: None,
             clicks: DoubleClick::default(),
-            completion: None,
         };
         let first = (0..form.items.len()).find(|&i| form.tab_stop(i));
         form.set_focus(first);

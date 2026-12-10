@@ -83,9 +83,8 @@ fn go_width(cm: &ControlMetrics, band_h: i32, label_w: i32) -> i32 {
 /// and the Go button, hot while the pointer is on it.
 #[derive(Clone, Debug)]
 pub struct AddressBar {
+    /// Its typed path completes ([`Combo::complete`], always set); the host lists what it wants.
     pub combo: Combo,
-    /// A typed path's completion; the host lists what it wants.
-    pub complete: PathComplete,
     pub go_icon: Option<Canvas>,
     pub go_hot: bool,
 }
@@ -99,9 +98,9 @@ impl AddressBar {
         let mut combo = Combo::with_items(items, selected, rows);
         combo.edit = Some(TextEdit::new(combo.value(), false));
         combo.icon = combo.items.get(selected).and_then(|i| i.icon.clone());
+        combo.complete = Some(Box::new(PathComplete::new(Scope::Rooted)));
         AddressBar {
             combo,
-            complete: PathComplete::new(Scope::Rooted),
             go_icon,
             go_hot: false,
         }
@@ -112,7 +111,9 @@ impl AddressBar {
     }
 
     pub fn set_place(&mut self, text: &str, icon: Option<Canvas>) {
-        self.complete.reset();
+        if let Some(pc) = self.combo.complete.as_mut() {
+            pc.reset();
+        }
         self.combo.set_text(text);
         self.combo.icon = icon;
     }
@@ -120,11 +121,8 @@ impl AddressBar {
     /// An editing key into the field. The open list's keys are [`Combo::step`]
     /// and [`Combo::toggle`]; Enter is [`AddressBar::enter`].
     pub fn key(&mut self, k: EditKey) -> Event {
-        match self.combo.edit.as_mut() {
-            Some(edit) => {
-                self.complete.edit(edit, k);
-                Event::Redraw
-            }
+        match self.combo.edit_key(k) {
+            Some(_) => Event::Redraw,
             None => Event::None,
         }
     }
@@ -172,9 +170,7 @@ impl AddressBar {
             }
             Hit::Combo(combo::Hit::Bar(BarHit::Thumb(_) | BarHit::Track)) => Event::Redraw,
             Hit::Completion(i) => {
-                if let Some(edit) = self.combo.edit.as_mut() {
-                    self.complete.take(edit, i);
-                }
+                self.combo.take_completion(Some(i));
                 Event::Redraw
             }
             Hit::Go => Event::Navigate(self.text().to_string()),
@@ -205,10 +201,7 @@ impl AddressBar {
     /// the row as a place. With the list closed only the drop key (F4, Alt+Down) answers, opening
     /// it. `None` for any key the field keeps.
     pub fn list_key(&mut self, key: &Key) -> Option<Event> {
-        if let (Some(nav), Some(edit)) = (pathcomplete::nav_key(key), self.combo.edit.as_mut())
-            && self.combo.open.is_none()
-            && self.complete.nav(edit, nav)
-        {
+        if self.combo.completion_key(key) {
             return Some(Event::Redraw);
         }
         match (self.combo.open, key) {
@@ -234,7 +227,7 @@ impl AddressBar {
         if matches!(hit, Hit::Completion(_)) {
             return false;
         }
-        self.complete.close();
+        self.combo.close_completion();
         if self.combo.open.is_none() || inside {
             return false;
         }
@@ -247,11 +240,10 @@ impl AddressBar {
     pub fn hover(&mut self, hit: Hit) -> bool {
         match hit {
             Hit::Combo(combo::Hit::Row(i)) => self.combo.hover(i),
-            Hit::Completion(i) => {
-                let moved = self.complete.hot != Some(i);
-                self.complete.hot = Some(i);
-                moved
-            }
+            Hit::Completion(i) => match self.combo.complete.as_mut() {
+                Some(pc) => pc.hot.replace(i) != Some(i),
+                None => false,
+            },
             _ => false,
         }
     }
@@ -298,7 +290,8 @@ pub struct Layout {
     pub label: Rect,
     pub field: Rect,
     pub combo: combo::Layout,
-    pub complete: pathcomplete::Layout,
+    /// The completion's list while it shows.
+    pub complete: Option<pathcomplete::Layout>,
     pub go: Rect,
 }
 
@@ -321,7 +314,7 @@ pub fn layout(
         label,
         field,
         combo: combo::layout(&ab.combo, field, cm),
-        complete: pathcomplete::layout(&ab.complete, field, None, cm),
+        complete: combo::completion_layout(&ab.combo, field, None, cm),
         go,
     }
 }
@@ -333,7 +326,7 @@ pub fn field_layout(ab: &AddressBar, field: Rect, cm: &ControlMetrics) -> Layout
         label: none,
         field,
         combo: combo::layout(&ab.combo, field, cm),
-        complete: pathcomplete::layout(&ab.complete, field, None, cm),
+        complete: combo::completion_layout(&ab.combo, field, None, cm),
         go: Rect::new(field.right(), field.y, 0, field.height),
     }
 }
@@ -357,9 +350,8 @@ impl Hit {
 }
 
 pub fn hit(ab: &AddressBar, lay: &Layout, x: i32, y: i32) -> Hit {
-    if ab.complete.is_open() && lay.complete.list.contains(x, y) {
-        return pathcomplete::hit(&ab.complete, &lay.complete, x, y)
-            .map_or(Hit::Nothing, Hit::Completion);
+    if let Some(row) = (lay.complete).and_then(|l| combo::completion_hit(&ab.combo, &l, x, y)) {
+        return row.map_or(Hit::Nothing, Hit::Completion);
     }
     if let Some(h) = combo::hit(&ab.combo, &lay.combo, x, y) {
         return Hit::Combo(h);
@@ -516,8 +508,8 @@ pub fn draw_list(
     lay: &Layout,
     px: u32,
 ) {
-    if ab.complete.is_open() && !ab.complete.hosted {
-        pathcomplete::draw(&ab.complete, c, text, p, &lay.complete, px);
+    if let Some(l) = &lay.complete {
+        combo::draw_completion(&ab.combo, c, text, p, l, px);
     }
     if ab.combo.open.is_none() || ab.combo.hosted {
         return;
@@ -569,7 +561,9 @@ pub fn access(
     if let Some(n) = tree.get_mut(combo) {
         n.push_labelled_by(label);
     }
-    pathcomplete::access(&ab.complete, &lay.complete, tree, combo);
+    if let Some(l) = &lay.complete {
+        combo::access_completion(&ab.combo, l, tree, combo);
+    }
     tree.push(bar, "go", access::button(lay.go, &go_label(), true, false));
     focus
 }
@@ -859,15 +853,15 @@ mod tests {
         for ch in "~/D".chars() {
             ab.key(EditKey::Insert(ch.to_string()));
         }
-        while let Some(want) = ab.complete.take_want() {
+        let (pc, edit) = ab.combo.completion_mut().expect("a completed field");
+        while let Some(want) = pc.take_want() {
             let names = ["Desktop", "Documents", "Downloads"].map(|name| pathcomplete::Entry {
                 name: name.into(),
                 dir: true,
             });
-            let edit = ab.combo.edit.as_mut().expect("an editable field");
-            ab.complete.set_listing(edit, &want, names.into());
+            pc.set_listing(edit, &want, names.into());
         }
-        assert_eq!(ab.complete.rows(), ["Desktop/", "Documents/", "Downloads/"]);
+        assert_eq!(pc.rows(), ["Desktop/", "Documents/", "Downloads/"]);
         ab
     }
 
@@ -881,7 +875,7 @@ mod tests {
         ] {
             let mut ab = completing();
             assert!(!ab.press_outside(hit), "a press on {hit:?} goes on");
-            assert!(!ab.complete.is_open(), "a press on {hit:?} closes the list");
+            assert!(!ab.combo.completing(), "a press on {hit:?} closes the list");
             assert_eq!(ab.text(), "~/D", "the typed text stays");
         }
     }
@@ -890,7 +884,7 @@ mod tests {
     fn a_press_on_the_completion_list_takes_its_row() {
         let mut ab = completing();
         assert!(!ab.press_outside(Hit::Completion(1)));
-        assert!(ab.complete.is_open(), "the list stays open under the press");
+        assert!(ab.combo.completing(), "the list stays open under the press");
         let text = TextRenderer::load(&FontConfig::default());
         let lay = layout(&ab, &text, 11, BAND, &ControlMetrics::CLASSIC);
         ab.click(Hit::Completion(1), 0, &lay, &text, 11, 1);

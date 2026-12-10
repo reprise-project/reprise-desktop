@@ -1518,3 +1518,92 @@ fn a_combo_and_its_text_input_carry_the_name_they_were_given() {
     let edit = tree.get(Tree::id_of(id, "edit")).unwrap();
     assert_eq!(edit.label(), Some("Address"));
 }
+
+/// An editable combo completing paths, `~/D` typed and its folder listed: Desktop/ and
+/// Documents/.
+fn completing() -> Combo {
+    use crate::controls::pathcomplete::{Entry, Scope};
+    use crate::textedit::EditKey;
+    let mut c = combo();
+    c.edit = Some(TextEdit::new(String::new(), false));
+    c.complete = Some(Box::new(PathComplete::new(Scope::Rooted)));
+    for ch in "~/D".chars() {
+        assert_eq!(c.edit_key(EditKey::Insert(ch.to_string())), Some(true));
+    }
+    let (pc, e) = c.completion_mut().expect("a completed field");
+    let want = pc.take_want().expect("the typed folder is asked for");
+    let entries = ["Desktop", "Documents"].map(|name| Entry {
+        name: name.into(),
+        dir: true,
+    });
+    pc.set_listing(e, &want, entries.into());
+    c
+}
+
+#[test]
+fn an_editable_combos_completion_lies_under_its_field_and_takes_keys_and_presses() {
+    use crate::controls::form::Key;
+    let cm = ControlMetrics::CLASSIC;
+    let field = Rect::new(10, 10, 120, COMBO_H);
+    let mut c = completing();
+    assert!(c.completing());
+    let lay = completion_layout(&c, field, None, &cm).expect("the list shows");
+    assert_eq!(
+        lay.list.y,
+        field.bottom(),
+        "the list starts under the field"
+    );
+    let (x, y) = (field.x + 10, field.bottom() + 1 + cm.combo_row / 2);
+    assert_eq!(completion_hit(&c, &lay, x, y), Some(Some(0)));
+    assert_eq!(completion_hit(&c, &lay, x, field.y + 2), None, "the field");
+    assert!(c.completion_key(&Key::Down), "Down lights the first row");
+    assert!(c.completion_key(&Key::Enter), "Enter takes it");
+    assert_eq!(c.text(), "~/Desktop/");
+
+    let mut c = completing();
+    c.toggle();
+    assert!(
+        !c.completion_key(&Key::Down),
+        "the open drop list keeps Down"
+    );
+    c.toggle();
+    c.take_completion(Some(1));
+    assert_eq!(c.text(), "~/Documents/", "a press takes its row");
+
+    let mut c = completing();
+    assert!(c.paste("x"));
+    assert!(!c.completing(), "nothing matches ~/Dx");
+    let mut c = completing();
+    assert!(c.close_completion(), "the list showed");
+    assert!(!c.close_completion());
+    assert_eq!(completion_layout(&c, field, None, &cm), None);
+}
+
+#[test]
+fn an_editable_combos_completion_reads_out_its_rows_and_draws_unless_hosted() {
+    use crate::access::{ROOT, Tree};
+    let cm = ControlMetrics::CLASSIC;
+    let field = Rect::new(10, 10, 120, COMBO_H);
+    let mut c = completing();
+    let lay = completion_layout(&c, field, None, &cm).expect("the list shows");
+    let mut t = Tree::window("t", (200, 200));
+    access_completion(&c, &lay, &mut t, ROOT);
+    let rows: Vec<&str> = (t.nodes())
+        .filter(|(_, n)| n.role() == Role::ListBoxOption)
+        .filter_map(|(_, n)| n.label())
+        .collect();
+    assert_eq!(rows, ["Desktop/", "Documents/"]);
+
+    let text = TextRenderer::load(&FontConfig::default());
+    let theme = Theme::default();
+    let face = theme.colors.button_face;
+    let (x, y) = (field.x + 2, field.bottom() + 3);
+    let mut canvas = Canvas::new(200, 200);
+    canvas.fill_rect(canvas.bounds(), face);
+    draw_completion(&c, &mut canvas, &text, &theme.paint(), &lay, 11);
+    assert_eq!(canvas.get(x, y), theme.colors.window.argb(), "the list");
+    c.complete.as_mut().expect("a completion").hosted = true;
+    canvas.fill_rect(canvas.bounds(), face);
+    draw_completion(&c, &mut canvas, &text, &theme.paint(), &lay, 11);
+    assert_eq!(canvas.get(x, y), face.argb(), "a host draws it on a popup");
+}

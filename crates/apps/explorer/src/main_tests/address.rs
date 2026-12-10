@@ -376,6 +376,11 @@ fn the_open_address_list_lights_the_row_under_the_pointer_and_enter_takes_it() {
     assert_eq!(ex.place, Place::Documents, "and goes to the lit row");
 }
 
+fn completion_rows(ex: &Explorer) -> &[String] {
+    let pc = ex.address.combo.complete.as_ref();
+    pc.expect("a completed field").rows()
+}
+
 /// browse_fixture's window with nothing selected and the Address field holding the folder's path
 /// and a `/`, typed, its completion list showing sub/ and a.txt.
 fn completing(ctx: &mut Ctx) -> (tempfile::TempDir, Explorer) {
@@ -395,8 +400,8 @@ fn completing(ctx: &mut Ctx) -> (tempfile::TempDir, Explorer) {
         },
         ctx,
     );
-    wake_until(&mut ex, ctx, |ex| ex.address.complete.is_open());
-    assert_eq!(ex.address.complete.rows(), ["sub/", "a.txt"]);
+    wake_until(&mut ex, ctx, |ex| ex.address.combo.completing());
+    assert_eq!(completion_rows(&ex), ["sub/", "a.txt"]);
     assert_eq!(ex.address.text(), typed);
     (dir, ex)
 }
@@ -418,7 +423,7 @@ fn a_press_on_a_file_closes_the_address_completion_and_selects_the_file() {
     let r = ex.layout(&ctx).address.expect("the address bar");
     let al = addressbar::layout(&ex.address, &ctx.text, px, r, &ctx.theme.controls());
     assert!(
-        !al.complete.list.contains(x, y),
+        !al.complete.is_some_and(|l| l.list.contains(x, y)),
         "the press lands clear of the list"
     );
     let press = PointerInput::Press {
@@ -429,7 +434,7 @@ fn a_press_on_a_file_closes_the_address_completion_and_selects_the_file() {
         mods: repriseapp::Mods::default(),
     };
     assert!(ex.pointer(press, &mut ctx).redraw);
-    assert!(!ex.address.complete.is_open(), "the list closed");
+    assert!(!ex.address.combo.completing(), "the list closed");
     assert_eq!(
         ex.sv.selection.single(),
         Some(a),
@@ -457,7 +462,7 @@ fn a_key_moving_the_focus_off_the_address_field_closes_its_completion() {
         k.mods.shift = shift;
         ex.key(k, &mut ctx);
         assert_ne!(ex.focus, Focus::Address, "{sym:#x} moves the focus");
-        assert!(!ex.address.complete.is_open(), "{sym:#x} closes the list");
+        assert!(!ex.address.combo.completing(), "{sym:#x} closes the list");
     }
 }
 
@@ -474,12 +479,16 @@ fn a_press_off_the_address_field_while_its_folder_reads_keeps_the_late_list_shut
     ex.focus = Focus::Address;
     let folder = dir.path().display().to_string();
     ex.address.set_place(&folder, None);
-    let edit = ex.address.combo.edit.as_mut().expect("the address field");
+    let (pc, edit) = ex
+        .address
+        .combo
+        .completion_mut()
+        .expect("the address field");
     edit.set_selection(folder.len(), folder.len());
-    ex.address.complete.edit(edit, EditKey::Insert("/".into()));
-    let want = (ex.address.complete.take_want()).expect("the typed folder is read");
+    pc.edit(edit, EditKey::Insert("/".into()));
+    let want = pc.take_want().expect("the typed folder is read");
     assert!(
-        !ex.address.complete.is_open(),
+        !ex.address.combo.completing(),
         "nothing shows while it reads"
     );
 
@@ -510,10 +519,14 @@ fn a_press_off_the_address_field_while_its_folder_reads_keeps_the_late_list_shut
             dir: false,
         },
     ];
-    let edit = ex.address.combo.edit.as_mut().expect("the address field");
-    ex.address.complete.set_listing(edit, &want, entries);
+    let (pc, edit) = ex
+        .address
+        .combo
+        .completion_mut()
+        .expect("the address field");
+    pc.set_listing(edit, &want, entries);
     assert!(
-        !ex.address.complete.is_open(),
+        !ex.address.combo.completing(),
         "the listing that lands leaves the list shut"
     );
 
@@ -528,7 +541,7 @@ fn a_press_off_the_address_field_while_its_folder_reads_keeps_the_late_list_shut
         &mut ctx,
     );
     assert_eq!(
-        ex.address.complete.rows(),
+        completion_rows(&ex),
         ["sub/"],
         "the next key opens the list"
     );

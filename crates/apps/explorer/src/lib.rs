@@ -1370,7 +1370,7 @@ impl Explorer {
         self.popup = None;
         self.bar.close();
         self.close_drop_menu();
-        self.address.complete.close();
+        self.address.combo.close_completion();
         self.address.combo.open = None;
         self.navrow.crumbs.cancel_edit();
         self.navrow.crumbs.menu_closed();
@@ -4021,14 +4021,14 @@ impl repriseapp::Extended for Lazy {
         if ex.popup.is_some() {
             return Some(Box::new(&mut ex.popup));
         }
-        if !ex.address.complete.is_open() {
+        if !ex.address.combo.completing() {
             ex.address.combo.open?;
         }
         let (px, cm) = (ctx.theme.fonts.size_px, ctx.theme.controls());
         let field = ex.address_layout(ctx)?.field;
-        if ex.address.complete.is_open() {
+        if ex.address.combo.completing() {
             return Some(Box::new(pathcomplete::Popped {
-                pc: &mut ex.address.complete,
+                pc: ex.address.combo.complete.as_deref_mut()?,
                 field,
                 cm,
                 px,
