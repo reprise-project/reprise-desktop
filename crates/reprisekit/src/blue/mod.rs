@@ -281,6 +281,7 @@ fn build(v: Tone, scale: i32) -> Style {
     .with_task_progress(taskprogress::painter(v))
     .with_task_badge(std::sync::Arc::new(taskbadge::paint))
     .with_flat_menus()
+    .with_hung_veil(frame::HUNG_VEIL)
     .with_desktop_label_edge(DESKTOP_LABEL_EDGE)
     .with_painted_group(&[Part::MenuFrame, Part::MenuItem], move || {
         menus::parts(v.scheme(), scale)

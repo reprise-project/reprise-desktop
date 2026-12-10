@@ -67,14 +67,17 @@ fn outputs(asked: &[(String, Ask)]) -> Vec<&str> {
 
 /// Click `button` on the target `want` finds and let what it starts settle: no output but
 /// TEST-1 is asked for a frame, and TEST-1 is when `redraws`. A click that changes nothing may
-/// still meet a caret blink or a clock tick there.
+/// still meet a caret blink or a clock tick there. `c` answers its pings first: a client that
+/// never reads is marked not responding, which every bar shows.
 fn click(
     h: &mut Harness,
+    c: &mut TestClient,
     what: &str,
     button: u32,
     redraws: bool,
     want: impl Fn(&State, &Hit) -> bool,
 ) {
+    h.roundtrip(c);
     let (x, y) = find(h, want);
     h.pointer_to(x, y);
     crate::backend::take_asks();
@@ -140,7 +143,7 @@ fn a_click_on_each_kind_of_target_asks_only_the_output_it_lies_on_in_glass() {
 fn clicks_ask_only_their_output(interface: &str) {
     use crate::dialog::DialogHit;
     use reprisekit::startpanel::Spot;
-    let (mut h, _c, a) = on_first_of_two(interface);
+    let (mut h, mut c, a) = on_first_of_two(interface);
     let frame = |part: FrameHit| {
         hit(move |h| {
             *h == Hit::Frame {
@@ -149,7 +152,14 @@ fn clicks_ask_only_their_output(interface: &str) {
             }
         })
     };
-    click(&mut h, "the caption", LEFT, false, frame(FrameHit::Title));
+    click(
+        &mut h,
+        &mut c,
+        "the caption",
+        LEFT,
+        false,
+        frame(FrameHit::Title),
+    );
     let client = hit(|h| {
         matches!(
             h,
@@ -159,11 +169,12 @@ fn clicks_ask_only_their_output(interface: &str) {
             }
         )
     });
-    click(&mut h, "the client", LEFT, false, client);
+    click(&mut h, &mut c, "the client", LEFT, false, client);
     let max = frame(FrameHit::Button(CaptionButton::Maximize));
-    click(&mut h, "Maximize", LEFT, true, max);
+    click(&mut h, &mut c, "Maximize", LEFT, true, max);
     click(
         &mut h,
+        &mut c,
         "the window menu",
         BTN_RIGHT,
         true,
@@ -171,32 +182,49 @@ fn clicks_ask_only_their_output(interface: &str) {
     );
     click(
         &mut h,
+        &mut c,
         "its Restore row",
         LEFT,
         true,
         row(|l, _| l == "Restore"),
     );
     let task = bar(|t| matches!(t, TaskbarHit::Task(_)));
-    click(&mut h, "a task button's menu", BTN_RIGHT, true, task);
+    click(
+        &mut h,
+        &mut c,
+        "a task button's menu",
+        BTN_RIGHT,
+        true,
+        task,
+    );
     h.state.close_menu();
 
     h.state.focus_desktop();
     h.run_for(400);
     let icon = hit(|h| matches!(h, Hit::Desktop { index: Some(_) }));
     let desktop = hit(|h| *h == Hit::Desktop { index: None });
-    click(&mut h, "a desktop icon", LEFT, true, &icon);
-    click(&mut h, "the empty desktop", LEFT, true, &desktop);
-    click(&mut h, "the icon's menu", BTN_RIGHT, true, &icon);
+    click(&mut h, &mut c, "a desktop icon", LEFT, true, &icon);
+    click(&mut h, &mut c, "the empty desktop", LEFT, true, &desktop);
+    click(&mut h, &mut c, "the icon's menu", BTN_RIGHT, true, &icon);
     click(
         &mut h,
+        &mut c,
         "its Rename row",
         LEFT,
         true,
         row(|l, _| l == "Rename"),
     );
-    click(&mut h, "the desktop menu", BTN_RIGHT, true, &desktop);
     click(
         &mut h,
+        &mut c,
+        "the desktop menu",
+        BTN_RIGHT,
+        true,
+        &desktop,
+    );
+    click(
+        &mut h,
+        &mut c,
         "its Refresh row",
         LEFT,
         true,
@@ -205,6 +233,7 @@ fn clicks_ask_only_their_output(interface: &str) {
 
     click(
         &mut h,
+        &mut c,
         "Start",
         LEFT,
         true,
@@ -216,11 +245,12 @@ fn clicks_ask_only_their_output(interface: &str) {
             spot: Some(Spot::AllPrograms),
         } || programs(s, h)
     };
-    click(&mut h, "All Programs", LEFT, true, all);
+    click(&mut h, &mut c, "All Programs", LEFT, true, all);
     let tray = bar(|t| matches!(t, TaskbarHit::Tray(_)));
-    click(&mut h, "the layout cell", LEFT, true, tray);
+    click(&mut h, &mut c, "the layout cell", LEFT, true, tray);
     click(
         &mut h,
+        &mut c,
         "its checked row",
         LEFT,
         true,
@@ -231,6 +261,7 @@ fn clicks_ask_only_their_output(interface: &str) {
     h.run_for(400);
     click(
         &mut h,
+        &mut c,
         "the clock",
         LEFT,
         true,
@@ -241,10 +272,24 @@ fn clicks_ask_only_their_output(interface: &str) {
             hit: reprisekit::controls::calendar::PopupHit::Next,
         }
     });
-    click(&mut h, "the calendar's next month", LEFT, true, next);
+    click(
+        &mut h,
+        &mut c,
+        "the calendar's next month",
+        LEFT,
+        true,
+        next,
+    );
 
     let sheet = hit(|h| matches!(h, Hit::Dialog { button: None, .. }));
-    click(&mut h, "a sheet, closing the calendar", LEFT, true, sheet);
+    click(
+        &mut h,
+        &mut c,
+        "a sheet, closing the calendar",
+        LEFT,
+        true,
+        sheet,
+    );
     let field = |h: &Hit| {
         matches!(
             h,
@@ -254,7 +299,14 @@ fn clicks_ask_only_their_output(interface: &str) {
             }
         )
     };
-    click(&mut h, "a sheet's focused field", LEFT, false, hit(field));
+    click(
+        &mut h,
+        &mut c,
+        "a sheet's focused field",
+        LEFT,
+        false,
+        hit(field),
+    );
     let button = |h: &Hit| {
         matches!(
             h,
@@ -275,10 +327,11 @@ fn clicks_ask_only_their_output(interface: &str) {
 fn a_right_click_on_start_offers_the_programs_folder_and_start_menu_settings_in_every_look() {
     use reprisekit::controls::menu::MenuItem;
     for look in ["classic", "blue", "glass"] {
-        let (mut h, _c, _) = on_first_of_two(look);
+        let (mut h, mut c, _) = on_first_of_two(look);
         crate::spawn::record();
         click(
             &mut h,
+            &mut c,
             "Start's menu",
             BTN_RIGHT,
             true,
@@ -294,6 +347,7 @@ fn a_right_click_on_start_offers_the_programs_folder_and_start_menu_settings_in_
         assert_eq!(labels, ["Open", "Explore", "Properties"], "{look}");
         click(
             &mut h,
+            &mut c,
             "Properties",
             LEFT,
             true,
@@ -317,6 +371,7 @@ fn a_program_started_from_starts_menu_takes_the_keyboard_from_the_window_clicked
     crate::spawn::record_as(PID);
     click(
         &mut h,
+        &mut c,
         "Start's menu",
         BTN_RIGHT,
         true,
@@ -324,6 +379,7 @@ fn a_program_started_from_starts_menu_takes_the_keyboard_from_the_window_clicked
     );
     click(
         &mut h,
+        &mut c,
         "Properties",
         LEFT,
         true,

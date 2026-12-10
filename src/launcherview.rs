@@ -421,7 +421,7 @@ impl State {
                     .and_then(|a| reprisefs::apps::entry_for_app_id(app_index, &a, |_| true))
                     .map_or(app_id.clone(), |e| e.name.clone());
                 WindowName {
-                    title: w.title(),
+                    title: w.shown_title(),
                     app,
                 }
             })

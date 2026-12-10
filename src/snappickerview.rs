@@ -176,7 +176,7 @@ pub(crate) fn cells_for(
             crate::snap::picker_layouts(work)
         }
     };
-    let title = |m: WindowId| state.win(m).map(|x| x.title()).unwrap_or_default();
+    let title = |m: WindowId| state.win(m).map(|x| x.shown_title()).unwrap_or_default();
     cells(
         suggestions,
         &state.config.window_snapping.layouts,

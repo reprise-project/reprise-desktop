@@ -880,6 +880,7 @@ fn unlock_side(state: &mut State, side: Side, fade: bool) {
         refocus(state, prev);
         state.rearm_consent();
         state.redraw_top_dialog();
+        state.ping_focused();
     }
     crate::access::touch(state);
     state.redraw_all();

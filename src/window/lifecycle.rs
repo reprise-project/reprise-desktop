@@ -93,6 +93,7 @@ impl State {
             surface,
             dim,
             dim_shade: Default::default(),
+            not_responding: false,
             popups: Vec::new(),
             x: 0,
             y: 0,
@@ -185,7 +186,6 @@ impl State {
 
     pub fn handle_commit(&mut self, w: WindowId) {
         self.apply_icon(w);
-        self.window_alive(w);
         self.thumbs_commit(w);
         let Some(win) = self.win_mut(w) else {
             return;

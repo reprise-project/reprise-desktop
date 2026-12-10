@@ -415,6 +415,7 @@ dlg-end-program-text =
     To go back to the desktop and give the program time to recover, click Cancel.
     Ending the program right away loses anything it has not saved. To end the program now, click End Now.
 dlg-end-program-end = End Now
+win-not-responding = { $title } (Not Responding)
 
 ## Run's Browse dialog
 dlg-browse-title = Browse

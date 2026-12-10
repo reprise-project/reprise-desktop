@@ -398,7 +398,7 @@ impl State {
     pub fn pager_tip(&self, n: usize) -> String {
         let titles: Vec<String> = (self.windows.iter())
             .filter(|w| self.has_task_button(w) && self.desktop_of(w.id) == Some(n))
-            .map(|w| crate::winmenu::short_title(w.title()))
+            .map(|w| crate::winmenu::short_title(w.shown_title()))
             .collect();
         let mut lines = vec![self.desktop_name(n)];
         lines.extend(titles.iter().take(PAGER_TIP_WINDOWS).cloned());

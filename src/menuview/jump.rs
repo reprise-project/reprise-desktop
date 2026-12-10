@@ -148,7 +148,7 @@ impl State {
         let (files, pinned) = self.jump_files(target);
         let titles: Vec<String> = (target.windows.iter())
             .filter_map(|&w| self.win(w))
-            .map(|w| w.title())
+            .map(|w| w.shown_title())
             .collect();
         let entry = target.entry.as_ref();
         let tasks = entry.map_or(&[][..], crate::taskbar::jump_tasks);

@@ -58,6 +58,8 @@ pub struct Style {
     pub task_nudge: bool,
     pub greyed_field_frame: bool,
     pub combo_edit_border: bool,
+    /// The wash over a hung window's client area.
+    pub hung_veil: crate::frame::Veil,
     parts: HashMap<Part, Art>,
     pub controls: ControlMetrics,
     text_colors: HashMap<(Part, State), Ink>,
@@ -240,6 +242,7 @@ impl Style {
             task_nudge: true,
             greyed_field_frame: false,
             combo_edit_border: false,
+            hung_veil: crate::frame::Veil::HALF_WHITE,
             parts: HashMap::new(),
             controls: ControlMetrics::CLASSIC,
             text_colors: HashMap::new(),
@@ -783,6 +786,11 @@ impl Style {
 
     pub fn with_flat_menus(mut self) -> Style {
         self.flat_menus = true;
+        self
+    }
+
+    pub fn with_hung_veil(mut self, veil: crate::frame::Veil) -> Style {
+        self.hung_veil = veil;
         self
     }
 

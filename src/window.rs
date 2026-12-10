@@ -248,6 +248,8 @@ pub struct Window {
     /// Over the surface, under the popups: `dim`'s shade.
     pub dim: RectId,
     pub dim_shade: crate::dim::Shade,
+    /// Its client does not answer pings (`State::is_hung`), shown on its title and as a veil.
+    pub not_responding: bool,
     popups: Vec<(WlSurface, SurfaceId)>,
     pub x: i32,
     pub y: i32,
@@ -514,6 +516,19 @@ impl Window {
             .unwrap_or_default(),
             Kind::X11(x) => x.title(),
         })
+    }
+
+    /// The title as its caption, task button, switcher entry and screen readers show it.
+    pub fn shown_title(&self) -> String {
+        self.mark_hung(self.title())
+    }
+
+    /// `name` marked "(Not Responding)" while the window's client does not answer.
+    pub fn mark_hung(&self, name: String) -> String {
+        match self.not_responding {
+            true => reprisekit::tr!("win-not-responding", title = name),
+            false => name,
+        }
     }
 
     /// A sticky note: it takes the keyboard by the user's act only ([`crate::mapfocus::NOTE_APP_ID`]).

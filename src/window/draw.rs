@@ -352,7 +352,7 @@ impl State {
         };
         let now = std::time::Instant::now();
         let geom = win.geom.scaled(scale);
-        let title = win.title();
+        let title = win.shown_title();
         let active = self.draws_active(w) && !self.carded(w);
         let state = FrameState {
             title: &title,

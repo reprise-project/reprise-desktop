@@ -36,7 +36,7 @@ impl State {
         let px = self.context_icon_px(&output);
         let titles: Vec<String> = wins
             .iter()
-            .map(|&w| self.win(w).map(|x| x.title()).unwrap_or_default())
+            .map(|&w| self.win(w).map(|x| x.shown_title()).unwrap_or_default())
             .collect();
         let recent = self.has_recent(wins[0]);
         let (items, rows) = crate::taskbar::window_list(&titles, self.desktops.count, recent);

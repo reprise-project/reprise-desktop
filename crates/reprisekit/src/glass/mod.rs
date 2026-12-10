@@ -562,6 +562,7 @@ fn build_at(s: &Settings, scale: i32) -> crate::style::Style {
         accent: accent(s, tint),
     })
     .with_caption_title(title)
+    .with_hung_veil(frame::HUNG_VEIL)
     .with_text_px(text_font().size_px)
     .with_label_glow(label_glow(s.material, s.mode))
     .with_panel_halo(paint::LABEL_HALO_DARK)

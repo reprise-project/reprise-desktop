@@ -73,6 +73,7 @@ pub(crate) fn activate(state: &mut State) {
     crate::greeterview::came_forward(state);
     crate::idle::resumed(state);
     state.redraw_top_dialog();
+    state.ping_focused();
     let Some(b) = state.backend.as_mut() else {
         // Without a device modes settle at once.
         crate::outputmgmt::release_held(state);
