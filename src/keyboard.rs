@@ -73,13 +73,15 @@ pub struct KeyInput {
 }
 
 /// A key held in a field route (`imefield::field_route`) or the lock screen: what it was and where it
-/// went, so each tick runs it again while the route, the focus and the key itself stay.
+/// went, so each tick runs it again while the route, the focus, the dialog with the keyboard and
+/// the key itself stay.
 #[derive(Debug)]
 pub struct FieldRepeat {
     code: Keycode,
     press: KeyPress,
     route: KeyRoute,
     focus: Option<WindowId>,
+    dialog: Option<u64>,
     /// The field key the route's handler took; None for the rename and lock routes.
     key: Option<DialogKey>,
     timer: RegistrationToken,
@@ -523,6 +525,7 @@ impl State {
             KeyRoute::Projector(sym) => crate::projectorview::key(self, sym),
             KeyRoute::Taskbar(sym) => self.bar_key(sym, k.mods),
             KeyRoute::NotifyCenter(sym) => crate::notifycenter::key(self, sym, k.mods),
+            KeyRoute::Region(sym) if self.consent_refuses_pick(sym == keys::KEY_Escape) => {}
             KeyRoute::Region(sym) if self.panels.colorpick.is_some() => self.color_pick_key(sym),
             KeyRoute::Region(sym) => self.region_key(sym),
             KeyRoute::Calendar(sym) => crate::calendarview::key(self, sym),
@@ -680,6 +683,7 @@ impl State {
             press,
             route,
             focus: self.focused,
+            dialog: self.active_dialog_id(),
             key,
             timer,
         });
@@ -691,8 +695,9 @@ impl State {
         }
     }
 
-    /// Run the held field key again, unless it was released, the focus moved or the route it went to
-    /// changed (a mode opened or closed); then the repeat ends.
+    /// Run the held field key again, unless it was released, the focus or the dialog with the
+    /// keyboard moved, the route it went to changed (a mode opened or closed) or a consent prompt
+    /// refuses it; then the repeat ends.
     pub(crate) fn field_repeat_tick(&mut self) -> TimeoutAction {
         let Some(r) = self.key_input.field_repeat.as_ref() else {
             return TimeoutAction::Drop;
@@ -700,14 +705,16 @@ impl State {
         let modes = self.key_modes();
         let globals = self.global_binds();
         let route = crate::keyroute::route(&modes, &r.press, &self.config.keybinds, &globals).route;
+        let (code, syms, key) = (r.code, r.press.syms.clone(), r.key.clone());
         if route != r.route
             || self.focused != r.focus
-            || !self.key_input.held.is_taken(r.code.raw())
+            || self.active_dialog_id() != r.dialog
+            || !self.key_input.held.is_taken(code.raw())
+            || self.consent_refuses_key(&route, code.raw(), true)
         {
             self.key_input.field_repeat = None;
             return TimeoutAction::Drop;
         }
-        let (code, syms, key) = (r.code, r.press.syms.clone(), r.key.clone());
         match (&route, key) {
             (KeyRoute::Lock, _) => crate::lockview::repeat_backspace(self),
             (KeyRoute::Greeter, _) => crate::greeterview::repeat_backspace(self),
@@ -1653,6 +1660,26 @@ mod tests {
         assert!(h.state.key_input.field_repeat.is_none());
         h.run_for(500);
         assert_eq!(run_box_text(&h.state), "aaa", "only the press deletes");
+    }
+
+    #[test]
+    fn a_held_key_does_not_repeat_into_a_new_consent_form() {
+        const KEY_SPACE: u32 = 57;
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        // The delay outlasts the test, so only the ticks driven here repeat.
+        h.state.config.keyboard.repeat_delay = 60_000;
+        h.state.open_dialog(crate::dialog::Dialog::run(&[]));
+        h.key(KEY_SPACE, true);
+        assert!(h.state.key_input.field_repeat.is_some(), "Space repeats");
+        crate::consent::tests::open_location_prompt(&mut h);
+        crate::consent::tests::arm(&mut h);
+        for _ in 0..3 {
+            h.state.field_repeat_tick();
+        }
+        assert_eq!(h.state.dialogs.views.len(), 2, "the prompt is still open");
+        assert!(h.state.key_input.field_repeat.is_none(), "the repeat ended");
+        h.key(KEY_SPACE, false);
     }
 
     #[test]

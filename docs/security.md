@@ -53,7 +53,7 @@ No program can read the history directly. Compositor memory is not locked agains
 
 ## The lock screen
 
-Locking uses `ext-session-lock-v1`. While locked, regular windows receive no input and virtual keyboards are dropped. Only power, sleep, media (not Wi-Fi), VT switch, layout switch and screen reader keys work. App RemoteDesktop sessions cannot type into the lock screen or press hardware/VT keys, though Reprise's own RDP server can unlock via the remote viewer.
+Locking uses `ext-session-lock-v1`. While locked, regular windows receive no input and virtual keyboards are dropped. Only power, sleep, media (not Wi-Fi), VT switch, layout switch and screen reader keys work. App RemoteDesktop sessions cannot type into the lock screen, press hardware/VT keys or let go of a key they do not hold, though Reprise's own RDP server can unlock via the remote viewer.
 
 The built-in lock screen locks to the session user and verifies passwords via `reprise --password-conversation=USER` using PAM's `reprise` service (`/etc/pam.d/reprise`, fallback `login`), running `auth` only (90 s timeout). With `/etc/pam.d/reprise-fingerprint`, a second helper handles fingerprints. Password buffers are zeroed.
 
@@ -210,7 +210,7 @@ Background apps cannot steal focus via `xdg_activation_v1`, except right after y
 Remembered permissions by portal:
 
 - **ScreenCast and RemoteDesktop.** Checking Remember saves a per-app restore token in xdg-desktop-portal (`screencast`, `remote-desktop`). Restored RemoteDesktop sessions still show the red dot and a persistent critical notification with Stop and forget.
-- **Screenshot.** Non-interactive and Active Window requests store permission in table `screenshot`. Interactive picks and area drags are one-shot. An app's area overlay takes only a drag, never a click on a window, and it and an app's colour picker ignore clicks and Enter for 500 ms after opening. Area and Active Window fail while locked.
+- **Screenshot.** Non-interactive and Active Window requests store permission in table `screenshot`. Interactive picks and area drags are one-shot. An app's area overlay takes only a drag, never a click on a window, and it and an app's colour picker ignore clicks and Enter for 500 ms after opening. An app's RemoteDesktop session can only cancel them. Area and Active Window fail while locked.
 - **Wallpaper.** Table `wallpaper` stores `yes` (Remember on Allow) or `no` (never remembered from Deny). Prompts preview sealed in-memory bytes and accept only BMP, JPEG, PNG, JPEG XL and AVIF within 16384 px and 512 MiB (max 1 open request per app, 4 total).
 - **InputCapture.** Remember saves Allow in table `input-capture` by app ID. A sandboxed app's Allow is marked `sandboxed`, and only a marked one covers a sandboxed app, so a Flatpak never inherits the Allow of a host program with the same desktop ID.
 - **GlobalShortcuts.** Allowed apps live in `[[global_shortcuts]]` and denied ones in `[portal] shortcuts_denied`. `[portal] shortcuts_sandboxed` lists the apps whose shortcuts a sandboxed app bound last; a sandboxed app whose app ID's shortcuts a host program bound is asked about all of them again. Reprise blocks unmodified typing/editing keys from being bound.
@@ -223,7 +223,7 @@ Email opens unsent messages with only passed files, Account prompts every time, 
 Permission prompts, share pickers, Access prompts and location prompts prevent accidental approval while typing:
 
 - Access keys require `Alt` (bare letters do nothing).
-- Input is ignored for 500 ms after gaining focus, and after the picture comes back from a display wake.
+- Input is ignored for 500 ms after gaining focus, and after the picture comes back from a display wake. A key held down before a prompt took the keyboard does not repeat into it.
 - `Enter` triggers Deny/Cancel regardless of focus, and `Space` cannot trigger Allow.
 - Prompts stack above always-on-top windows, mini views and X11 override-redirect windows, and accept only Wayland windows from the installed portal.
 - App RemoteDesktop sessions cannot send input to consent prompts (Reprise's own RDP viewer can).

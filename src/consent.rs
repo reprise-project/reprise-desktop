@@ -2,6 +2,7 @@
 //! prompt and the session-end box, consent forms ([`Form::set_consent`]). An app's RemoteDesktop
 //! session reaches none of them.
 //! The keyring prompt a grant gave the keyboard is armed too ([`crate::mapfocus::KeyringGrant`]).
+//! An app's session can only cancel the area overlay and colour picker a program asked for.
 
 use std::time::Instant;
 
@@ -121,6 +122,14 @@ impl State {
                 KeyRoute::Dialog => self.consent_dialog_mut().is_some(),
                 _ => false,
             }
+    }
+
+    /// Whether an app's RemoteDesktop session's button or key stays away from the area overlay
+    /// or colour picker a program asked for: only one that `cancels` reaches them.
+    pub fn consent_refuses_pick(&self, cancels: bool) -> bool {
+        let region = self.panels.region.as_ref().is_some_and(|v| v.asked());
+        let colour = self.panels.colorpick.as_ref().is_some_and(|v| v.asked());
+        self.app_input() && !cancels && (region || colour)
     }
 
     /// Whether key `code`, pressed or released and routed to `route`, stays away from a consent

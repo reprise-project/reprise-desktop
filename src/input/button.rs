@@ -77,6 +77,9 @@ impl State {
         // Under the desktop's lock a press goes to the lock screen (`press`), never to what is
         // open under it.
         let locked = self.desktop_locked();
+        if !locked && self.consent_refuses_pick(button != BTN_LEFT) {
+            return;
+        }
         if !locked && self.panels.region.is_some() {
             self.region_button(button, state == ButtonState::Pressed);
             self.redraw_all();

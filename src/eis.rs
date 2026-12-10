@@ -1009,6 +1009,8 @@ pub(crate) const KEYS: RangeInclusive<u32> = 0..=0x2ff;
 pub(crate) const BUTTONS: RangeInclusive<u32> = 0x100..=0x117;
 const MAX_HELD: usize = 32;
 
+/// Notes `code` down or up in `held`, and says whether it goes on to the seat: not when it is
+/// outside `valid`, a press past [`MAX_HELD`], or a release of a code `held` lacks.
 pub(crate) fn track(
     held: &mut Vec<u32>,
     valid: RangeInclusive<u32>,
@@ -1019,7 +1021,10 @@ pub(crate) fn track(
         return false;
     }
     if !pressed {
-        held.retain(|&x| x != code);
+        let Some(i) = held.iter().position(|&x| x == code) else {
+            return false;
+        };
+        held.remove(i);
     } else if !held.contains(&code) {
         if held.len() >= MAX_HELD {
             return false;
@@ -1767,6 +1772,41 @@ mod tests {
         send_key(&mut h, &peer, &keyboard, SHIFT, false);
         h.state.keys_key(keys, CTRL, false);
         assert_eq!(mods(&h), (false, false));
+    }
+
+    #[test]
+    fn a_remote_release_under_the_lock_leaves_the_seat_alone() {
+        const SHIFT: u32 = 42;
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        h.state.config.idle.screen_off_after = 60;
+        let keys = h.state.keys_create(Some(String::new()));
+        crate::lockview::engage(&mut h.state);
+        h.key(SHIFT, true);
+        let shift = |h: &crate::harness::Harness| {
+            h.state.seat.get_keyboard().unwrap().modifier_state().shift
+        };
+        assert!(shift(&h), "the seat's Shift is down");
+        crate::idle::idle_for(&mut h.state, std::time::Duration::from_secs(59));
+        assert!(!h.state.idle.steps.screen_off);
+        h.state.keys_key(keys, SHIFT, false);
+        assert!(shift(&h), "the seat's Shift stays down");
+        crate::idle::idle_for(&mut h.state, std::time::Duration::from_secs(2));
+        assert!(h.state.idle.steps.screen_off, "the release is no activity");
+        h.key(SHIFT, false);
+    }
+
+    #[test]
+    fn a_sender_does_not_let_go_of_a_key_it_does_not_hold() {
+        const SHIFT: u32 = 42;
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let (peer, keyboard) = sender_keyboard(&mut h);
+        h.key(SHIFT, true);
+        send_key(&mut h, &peer, &keyboard, SHIFT, false);
+        let shift = h.state.seat.get_keyboard().unwrap().modifier_state().shift;
+        assert!(shift, "the seat's Shift stays down");
+        h.key(SHIFT, false);
     }
 
     #[test]
