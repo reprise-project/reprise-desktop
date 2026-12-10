@@ -270,8 +270,8 @@ pub struct Settings {
 
 pub const BLUR_MAX: u8 = 5;
 
-pub const TRANSMISSION: [u8; 3] = [100, 100, 100];
-pub const INACTIVE_LIFT: u8 = 0;
+pub const TRANSMISSION: [u8; 3] = [94, 97, 100];
+pub const INACTIVE_LIFT: u8 = 15;
 pub const INACTIVE_LIFT_MAX: u8 = 50;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -287,7 +287,7 @@ fn the_glass_is_the_backdrop_through_the_cpu_lift() {
 }
 
 #[test]
-fn smoked_glass_and_glass_with_no_chrome_leave_the_backdrop() {
+fn smoked_glass_takes_only_the_transmission_and_no_chrome_leaves_the_backdrop() {
     let Some(mut r) = rig(200, 120) else { return };
     let b = [40, 90, 170];
     let back = r.backdrop(|_, _| b);
@@ -306,8 +306,8 @@ fn smoked_glass_and_glass_with_no_chrome_leave_the_backdrop() {
     ];
     let (p, _) = r.render(els, &back);
     assert!(
-        near(p.at(50, 40), b.map(f64::from), 1.0),
-        "Smoked: {:?}",
+        near(p.at(50, 40), lifted(&s, Surface::Active, b), 1.0),
+        "Smoked passes each channel by the transmission: {:?}",
         p.at(50, 40)
     );
     assert!(

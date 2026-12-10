@@ -882,8 +882,8 @@ mod tests {
         // The inactive window's left border and the focused one's right border, both over the desktop.
         let (inactive, active) = ((18, 60), (339, 60));
         for (desk, want) in [
-            (Color::rgb(232, 232, 236), [0xFFD5_E2F0_u32, 0xFFC2_D6ED]),
-            (Color::rgb(24, 30, 44), [0xFF46_4F5C_u32, 0xFF6F_7780]),
+            (Color::rgb(232, 232, 236), [0xFFDF_F2FB_u32, 0xFFBC_D3ED]),
+            (Color::rgb(24, 30, 44), [0xFF46_4F5C_u32, 0xFF6E_7780]),
         ] {
             let theme = sample_theme(Interface::Glass, "", false, &g, Some(desk));
             let mut flat = theme.clone();

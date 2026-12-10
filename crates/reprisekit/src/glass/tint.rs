@@ -442,12 +442,22 @@ mod tests {
 
     const SURFACES: [Surface; 3] = [Surface::Active, Surface::Inactive, Surface::Taskbar];
 
+    /// The defaults with every channel passed whole and no inactive lift, so a lift holds the
+    /// afterglow alone.
+    fn clear() -> Settings {
+        Settings {
+            transmission: [100; 3],
+            inactive_lift: 0,
+            ..Settings::default()
+        }
+    }
+
     fn settings(rgb: [u8; 3], intensity: u8, transparency: bool) -> Settings {
         Settings {
             color: Color::rgb(rgb[0], rgb[1], rgb[2]),
             intensity,
             transparency,
-            ..Settings::default()
+            ..clear()
         }
     }
 
@@ -651,7 +661,7 @@ mod tests {
         Settings {
             material,
             intensity,
-            ..Settings::default()
+            ..clear()
         }
     }
 
@@ -718,10 +728,10 @@ mod tests {
         let full = Settings {
             mode: Mode::Dark,
             intensity: 100,
-            ..Settings::default()
+            ..clear()
         };
         assert_eq!(material_glass(&full).1[1], 0.0, "no afterglow at 100");
-        assert_eq!(lift(&full, Surface::Inactive), Lift::NONE, "the defaults");
+        assert_eq!(lift(&full, Surface::Inactive), Lift::NONE, "clear glass");
         let lit = Settings {
             inactive_lift: 50,
             ..full
@@ -787,7 +797,7 @@ mod tests {
 
     #[test]
     fn light_backdrops_show_more_of_the_colour_and_dark_ones_less() {
-        let sky = Settings::default();
+        let sky = clear();
         let shift = |g: f32| {
             let (got, linear) = lifted_and_linear(&sky, Surface::Active, [g; 3]);
             [got[0] - linear[0], got[2] - linear[2]]
