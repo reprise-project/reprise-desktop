@@ -47,6 +47,24 @@ pub fn stem(path: &Path) -> Option<&str> {
 /// The recovery files in `dir` ending in `.<ext>`, by name. A link a crash left beside one
 /// mid-decline ([`trash_named`]) is removed.
 pub fn found(dir: &Path, ext: &str) -> Vec<PathBuf> {
+    let found = listed(dir, ext);
+    for file in &found {
+        drop_strays(dir, file);
+    }
+    found
+}
+
+/// The recovery files in `dir` ending in `.<ext>` that no other running instance holds, by name,
+/// each claimed ([`claim`]); a link a crash left beside one mid-decline is removed.
+pub fn claim_found(dir: &Path, ext: &str) -> Vec<Claim> {
+    let claims: Vec<Claim> = listed(dir, ext).iter().filter_map(|f| claim(f)).collect();
+    for c in &claims {
+        drop_strays(dir, &c.path);
+    }
+    claims
+}
+
+fn listed(dir: &Path, ext: &str) -> Vec<PathBuf> {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return Vec::new();
     };
@@ -62,16 +80,67 @@ pub fn found(dir: &Path, ext: &str) -> Vec<PathBuf> {
         })
         .collect();
     found.sort();
-    for file in &found {
-        drop_strays(dir, file);
-    }
     found
 }
 
+/// A recovery file one instance offers or holds open: an exclusive `flock` on it, let go when
+/// the last clone drops or the process ends, however it ends. Claims are equal by path.
+#[derive(Clone, Debug)]
+pub struct Claim {
+    path: PathBuf,
+    _lock: Option<std::sync::Arc<crate::flock::Locked>>,
+}
+
+impl Claim {
+    /// A claim on `file` that holds no lock, for a file this instance was handed by name.
+    pub fn unlocked(file: &Path) -> Claim {
+        Claim {
+            path: file.to_path_buf(),
+            _lock: None,
+        }
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl PartialEq for Claim {
+    fn eq(&self, other: &Claim) -> bool {
+        self.path == other.path
+    }
+}
+
+impl Eq for Claim {}
+
+/// Claims recovery file `file`, never through a link; None while another claim holds it or once
+/// it is gone. A file that takes no lock (a filesystem without `flock`) is claimed unlocked, so
+/// it is still offered.
+pub fn claim(file: &Path) -> Option<Claim> {
+    use std::os::unix::fs::MetadataExt;
+    let open = crate::ops::open_regular_nofollow(file).ok()?;
+    let lock = match crate::flock::Locked::try_new(open, libc::LOCK_EX) {
+        Ok(lock) => lock,
+        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => return None,
+        Err(e) => {
+            log::info!("{} is offered unclaimed: {e}", file.display());
+            return Some(Claim::unlocked(file));
+        }
+    };
+    // A holder can bin the file and let go between the open and the lock: then the lock is on
+    // an inode the name no longer holds.
+    let held = lock.metadata().ok()?;
+    let named = file.symlink_metadata().ok()?;
+    ((held.dev(), held.ino()) == (named.dev(), named.ino())).then(|| Claim {
+        path: file.to_path_buf(),
+        _lock: Some(std::sync::Arc::new(lock)),
+    })
+}
+
 /// Removes the names in `dir` other than recovery files that are hard links to `file`: only
-/// [`trash_named`] makes those in a program's private folder. Links are never followed. A
-/// second instance starting mid-decline can remove the link first; that decline then fails and
-/// the file is offered again.
+/// [`trash_named`] makes those in a program's private folder. Links are never followed. Without
+/// a [`Claim`], a second instance starting mid-decline can remove the link first; that decline
+/// then fails and the file is offered again.
 fn drop_strays(dir: &Path, file: &Path) {
     use std::os::unix::fs::MetadataExt;
     let Ok(meta) = file.symlink_metadata() else {
@@ -119,17 +188,32 @@ pub fn binned_name(file: &Path, untitled: &str) -> String {
 }
 
 /// Sends a declined recovery file to the Recycle Bin as `name` with its extension, or deletes it
-/// on a drive set to remove files immediately. One that can go neither way stays under its
-/// recovery name, for the next start to offer again, and the error says why. One the bin took
-/// but whose recovery name could not be removed stays too, sharing the binned file's inode, and
-/// counts as recycled.
+/// on a drive set to remove files immediately; one already gone counts as declined. One that can
+/// go neither way stays under its recovery name, for the next start to offer again, and the error
+/// says why. One the bin took but whose recovery name could not be removed stays too, sharing the
+/// binned file's inode, and counts as recycled.
 pub fn recycle(file: &Path, name: &str) -> std::io::Result<()> {
-    let bins = crate::trash::Bins::system().ok_or_else(crate::trash::NoTrash::error)?;
-    match bins.fate(file) {
-        crate::bincap::Fate::RemoveImmediately => std::fs::remove_file(file),
-        _ => trash_named(&bins, file, name),
+    let binned = || {
+        let bins = crate::trash::Bins::system().ok_or_else(crate::trash::NoTrash::error)?;
+        match bins.fate(file) {
+            crate::bincap::Fate::RemoveImmediately => std::fs::remove_file(file),
+            _ => trash_named(&bins, file, name),
+        }
+    };
+    binned()
+        .or_else(|e| gone(file, e))
+        .inspect_err(|e| log::warn!("{} is kept: {e}", file.display()))
+}
+
+/// A file another instance took meanwhile is as declined as one binned.
+fn gone(file: &Path, e: std::io::Error) -> std::io::Result<()> {
+    match file.symlink_metadata() {
+        Err(m) if m.kind() == std::io::ErrorKind::NotFound => {
+            log::info!("{} went before its decline", file.display());
+            Ok(())
+        }
+        _ => Err(e),
     }
-    .inspect_err(|e| log::warn!("{} is kept: {e}", file.display()))
 }
 
 /// Trashed through a hard link named `name` beside it, so the Recycle Bin shows that name; the
@@ -237,6 +321,63 @@ mod tests {
         write(&dir, 42, "cat", "png", b"newer").unwrap();
         assert!(!stray.exists(), "a rewrite removes the stray link");
         assert_eq!(std::fs::read(&file).unwrap(), b"newer");
+    }
+
+    #[test]
+    fn a_claimed_file_is_found_by_no_second_claim_until_the_first_drops() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = write(tmp.path(), 42, "cat", "png", b"picture").unwrap();
+        let first = claim_found(tmp.path(), "png");
+        assert_eq!(first.len(), 1);
+        assert_eq!(first[0].path(), file);
+        assert!(claim_found(tmp.path(), "png").is_empty());
+        assert!(claim(&file).is_none());
+        drop(first);
+        assert_eq!(claim_found(tmp.path(), "png").len(), 1);
+    }
+
+    #[test]
+    fn a_claim_whose_process_ended_is_taken_over() {
+        struct Killed(std::process::Child);
+        impl Drop for Killed {
+            fn drop(&mut self) {
+                let _ = self.0.kill();
+                let _ = self.0.wait();
+            }
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let file = write(tmp.path(), 42, "cat", "png", b"picture").unwrap();
+        let lock = std::fs::File::open(&file).unwrap();
+        lock.try_lock().unwrap();
+        // The command, and with it this process's copy of the file, drops with the statement.
+        let holder = Killed(
+            std::process::Command::new("sleep")
+                .arg("600")
+                .stdin(lock)
+                .spawn()
+                .unwrap(),
+        );
+        assert!(claim(&file).is_none(), "the holder's process still runs");
+        drop(holder);
+        // A test forked meanwhile can share the holder's file for a few milliseconds.
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while claim(&file).is_none() {
+            assert!(
+                std::time::Instant::now() < until,
+                "the claim was never free"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    fn a_file_gone_before_its_decline_counts_as_declined() {
+        let tmp = tempfile::tempdir().unwrap();
+        let _bin = crate::trash::TempBin::at(tmp.path());
+        let file = write(&tmp.path().join("paint"), 42, "cat", "png", b"picture").unwrap();
+        std::fs::remove_file(&file).unwrap();
+        assert!(recycle(&file, "cat (recovered)").is_ok());
+        assert!(claim(&file).is_none());
     }
 
     #[test]

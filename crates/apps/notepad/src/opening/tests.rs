@@ -3,6 +3,7 @@ use crate::document::write_recovery;
 use crate::pending::PendingAction;
 use crate::tests::{rerun, stop_home, test_ctx};
 use repriseapp::{App, Event, Extended, KeyInput, MAIN};
+use reprisefs::recovery::Claim;
 use reprisekit::controls::multiedit::MultiEdit;
 use std::time::Instant;
 
@@ -131,7 +132,7 @@ fn a_recovered_text_landing_while_an_open_is_out_opens_in_a_notepad_of_its_own()
     let mut np = Notepad::new(None);
     np.rescue_dir = Some(dir);
     let home = stop_home(&mut np);
-    np.open_recovered(kept.clone());
+    np.open_recovered(kept.clone(), None);
     let (go, gate) = std::sync::mpsc::channel();
     np.open_gate = Some(gate);
     np.open_within(path, None, Missing::Fails, Duration::ZERO);
@@ -162,7 +163,7 @@ fn cancel_on_an_open_after_no_keeps_the_text_and_its_recovery_file() {
         let (mut np, sender) = held_open();
         np.rescue_dir = Some(dir.clone());
         np.edit.mark_unsaved();
-        np.rescued = Some(kept.clone());
+        np.rescued = Some(Claim::unlocked(&kept));
         np.confirm_then(PendingAction::OpenFile(path.clone()));
         np.answer_box(Some(1));
         assert!(box_text(&np).is_some(), "the open is out");
@@ -174,7 +175,7 @@ fn cancel_on_an_open_after_no_keeps_the_text_and_its_recovery_file() {
     np.answer_box(Some(0));
     assert!(np.dirty(), "still unsaved");
     assert_eq!(np.edit.text(), "old");
-    assert_eq!(np.rescued, Some(kept.clone()));
+    assert_eq!(np.rescued, Some(Claim::unlocked(&kept)));
     assert!(kept.exists());
 
     let mut np = recovered(&mut go);

@@ -23,8 +23,7 @@ reprisekit::strings!("notepad");
 use dialogs::{Ask, FormStep, form_event, goto_form, ok_box};
 use document::{
     ENCODINGS, Encoding, Format, MAX_RECOVERED_BYTES, READ_AS, Stamp, Undecodable, encode,
-    encoding_name, open_failed_text, read_recovered, recovered_in, recovery_dir, shown_encoding,
-    write_recovery,
+    encoding_name, open_failed_text, read_recovered, recovery_dir, shown_encoding, write_recovery,
 };
 use drop::Hover;
 use menu::menus;
@@ -42,6 +41,7 @@ use repriseapp::{
     KeyInput, MAIN, PointerInput, Reply, Start, Waker, WinId,
 };
 use reprisefs::archivecopy::ZipOrigin;
+use reprisefs::recovery::Claim;
 use reprisekit::access::{ROOT, Tree};
 use reprisekit::classic::widgets::{self, Axis, ScrollHit};
 use reprisekit::controls::aboutbox;
@@ -148,8 +148,9 @@ struct Notepad {
     asks: Asks<Ask>,
     /// Where `emergency` leaves unsaved text and the next start finds it.
     rescue_dir: Option<PathBuf>,
-    /// The recovery file the open document came from, deleted once it is saved or discarded.
-    rescued: Option<PathBuf>,
+    /// The recovery file the open document came from, deleted once it is saved or discarded, and
+    /// claimed so no other Notepad offers it meanwhile.
+    rescued: Option<Claim>,
     /// Reads and writes the settings file and the recovery dir, in order, off the loop: both are
     /// under home ([`Notepad::home`]).
     home: Option<reprisexdg::worker::Worker>,
@@ -158,7 +159,7 @@ struct Notepad {
     /// Declined recovery files still on their way to the Recycle Bin: a refusal is told on a wake.
     recycling: Vec<(String, reprisexdg::worker::Answer<std::io::Result<()>>)>,
     /// A recovery file Yes opens whose read has not answered: it opens on the wake it lands on.
-    recovering: Option<(PathBuf, reprisexdg::worker::Answer<file::RecoveredRead>)>,
+    recovering: Option<(PathBuf, reprisexdg::worker::Answer<file::Rescue>)>,
     /// The open of a file whose read has not answered: its box holds the windows' input back.
     opening: Option<opening::Opening>,
     /// No on Save changes before an open, held while the Open dialog it opened is up: the text
@@ -795,7 +796,7 @@ pub fn main(args: Vec<std::ffi::OsString>) {
         notepad.recent.record(&p);
     }
     match recovered {
-        Some(file) => notepad.open_recovered(file),
+        Some(file) => notepad.open_recovered(file, None),
         None => notepad.offer_recovered(),
     }
     notepad.unsaved.store(notepad.dirty(), Ordering::Relaxed);

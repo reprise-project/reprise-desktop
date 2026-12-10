@@ -419,6 +419,7 @@ pub(crate) fn write_recovery(
 }
 
 /// The recovery files in `dir`, by name.
+#[cfg(test)]
 pub(crate) fn recovered_in(dir: &Path) -> Vec<PathBuf> {
     reprisefs::recovery::found(dir, "txt")
 }
