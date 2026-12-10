@@ -1,0 +1,635 @@
+//! High Contrast under Glass and Onyx (`[appearance] color_scheme` naming one of the four High
+//! Contrast schemes). The style is built as light Frosted glass, opaque, then every part's art is
+//! redrawn in two of the scheme's colours: a ground (the face, window or caption colour) and an
+//! ink (its text colour). A pixel near the art's face lightness takes the ground, one far from it
+//! the ink, so gloss and tint flatten into the ground while outlines and glyphs keep their shape.
+//! Lit, focused and held states draw their ink in the highlight colour; an open, held or flashing
+//! task button fills with it. The bar is the face under a rule, lights and glows are dropped.
+//! Text, menus, panes and popups take the scheme's colours.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use super::dark::SHADOW_LIGHTNESS;
+use crate::oklab::{channels as rgb, lab as oklab, premultiply, smoothstep, srgb, unpremultiply};
+use crate::raster::Canvas;
+use crate::style::{Part, PartImage, State};
+use crate::theme::{Color, ColorScheme};
+
+/// One of the High Contrast schemes, worn by Glass or Onyx, declared in [`Contrast::ALL`]'s order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Contrast {
+    One,
+    Two,
+    Black,
+    White,
+}
+
+impl Contrast {
+    pub const ALL: [Contrast; 4] = [
+        Contrast::One,
+        Contrast::Two,
+        Contrast::Black,
+        Contrast::White,
+    ];
+
+    /// The scheme's name, as `[appearance] color_scheme` holds it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Contrast::One => "High Contrast #1",
+            Contrast::Two => "High Contrast #2",
+            Contrast::Black => "High Contrast Black",
+            Contrast::White => "High Contrast White",
+        }
+    }
+
+    pub fn named(name: &str) -> Option<Contrast> {
+        Contrast::ALL.into_iter().find(|c| c.name() == name)
+    }
+
+    pub fn colors(self) -> ColorScheme {
+        crate::schemes::scheme(self.name()).expect("every High Contrast scheme is a scheme")
+    }
+}
+
+/// The two colours a part's frame is redrawn in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Inks {
+    pub ground: Color,
+    pub ink: Color,
+    /// The frame is the ground alone, opaque wherever it is drawn.
+    pub solid: bool,
+}
+
+/// What a part stands for, which picks its ground and ink.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Role {
+    /// The window frame and the glass that runs from it: the caption colours.
+    Caption,
+    /// A field, list or view: the window colour.
+    Field,
+    Menu,
+    Tooltip,
+    /// A task button: held, open and flashing ones fill with the highlight colour, their label
+    /// inked to match ([`restyle`]).
+    Task,
+    /// The bar's ground: the face colour with an ink rule along its inner edge.
+    Bar,
+    /// A light or glow: nothing.
+    Glow,
+    /// Everything else: the face colour.
+    Face,
+}
+
+fn role(part: Part) -> Role {
+    use Part::*;
+    match part {
+        Caption | MaxCaption | FrameLeft | FrameRight | FrameBottom | WindowSheet
+        | WindowOutline | ClientGlass | MaxClientGlass | ClientTopEdge => Role::Caption,
+        EditBorder | ListBorder | WellFrame | ComboList | CrumbField | SearchField | ListItem
+        | PlacesTile => Role::Field,
+        MenuItem | MenuCheck | MenuCheckMark | MenuRadioMark | MenuBar => Role::Menu,
+        Tooltip => Role::Tooltip,
+        TaskButton | TaskStack | TaskLabel | TaskLabelEdge | PagerTile => Role::Task,
+        Taskbar | TrayArea | LabelRow | SlotBand => Role::Bar,
+        SlotLight | PagerLight | SlotEdge => Role::Glow,
+        _ => Role::Face,
+    }
+}
+
+/// The ground and ink `part` takes in `state`.
+pub(super) fn inks(cs: &ColorScheme, part: Part, state: State) -> Inks {
+    use State::*;
+    let (ground, ink) = match role(part) {
+        Role::Caption if matches!(state, Inactive | InactiveHot) => {
+            (cs.inactive_title, cs.inactive_title_text)
+        }
+        Role::Caption => (cs.active_title, cs.title_text),
+        Role::Field => (cs.window, cs.window_text),
+        Role::Menu => (cs.menu, cs.menu_text),
+        Role::Tooltip => (cs.info_bk, cs.info_text),
+        Role::Face | Role::Task | Role::Bar | Role::Glow => (cs.button_face, cs.button_text),
+    };
+    match state {
+        Disabled => Inks {
+            ground,
+            ink: cs.gray_text,
+            solid: false,
+        },
+        Pressed | Checked | CheckedHot | Attention if role(part) == Role::Task => Inks {
+            ground: cs.hilight,
+            ink: cs.hilight_text,
+            solid: true,
+        },
+        Hot | BarHot | Focused | Default | Pulse | InactiveHot | Pressed | Checked | CheckedHot
+        | Attention
+            if role(part) != Role::Caption =>
+        {
+            Inks {
+                ground,
+                ink: cs.hilight,
+                solid: false,
+            }
+        }
+        _ => Inks {
+            ground,
+            ink,
+            solid: false,
+        },
+    }
+}
+
+/// How far a pixel's lightness lies from its frame's face before it starts and ends turning
+/// from the ground to the ink.
+const SPREAD: (f32, f32) = (0.15, 0.19);
+
+/// A frame whose opaque pixels cover less than this share of it is an outline: its face is
+/// taken to be white, as the light art's are.
+const SOLID_SHARE: f32 = 0.4;
+
+const OPAQUE: u32 = 0xF0;
+
+/// The alpha from which a pixel of the face turns opaque; fainter ones are edges and washes.
+const FACE_FILLED: u32 = 0x40;
+
+/// Frame `i` of `img`'s atlas as device px `(x, y, width, height)`.
+fn frame_px(img: &PartImage, i: usize) -> (usize, usize, usize, usize) {
+    let n = img.states.len().max(1);
+    let k = img.atlas.scale() as usize;
+    let (w, h) = (img.atlas.width as usize * k, img.atlas.height as usize * k);
+    match img.layout {
+        crate::style::Layout::Vertical => (0, i * (h / n), w, h / n),
+        crate::style::Layout::Horizontal => (i * (w / n), 0, w / n, h),
+    }
+}
+
+/// `img` redrawn in `inks` per state frame.
+pub(super) fn recolor(mut img: PartImage, inks: impl Fn(State) -> Inks) -> PartImage {
+    for i in 0..img.states.len().max(1) {
+        let state = img.states.get(i).copied().unwrap_or(State::Normal);
+        let frame = frame_px(&img, i);
+        recolor_rect(&mut img.atlas, frame, inks(state));
+    }
+    img
+}
+
+/// `img` with its `lit` frame ringed one design px wide in `ink` when the recolouring left it
+/// nothing solid its Normal frame lacks: a lit task button whose only art was a faint wash still
+/// shows the pointer over it.
+fn ring_unlit(mut img: PartImage, lit: State, ink: Color) -> PartImage {
+    let index = |state| img.states.iter().position(|&s| s == state);
+    let (Some(i), Some(n)) = (index(lit), index(State::Normal)) else {
+        return img;
+    };
+    let ((x0, y0, w, h), (nx, ny, _, _)) = (frame_px(&img, i), frame_px(&img, n));
+    let k = img.atlas.scale() as usize;
+    let stride = img.atlas.width as usize * k;
+    let solid = |x: usize, y: usize| img.atlas.pixels[y * stride + x] >> 24 >= 0x80;
+    let shows = (0..h).any(|y| (0..w).any(|x| solid(x0 + x, y0 + y) && !solid(nx + x, ny + y)));
+    if shows {
+        return img;
+    }
+    let px = premultiply(rgb(ink), 0xFF);
+    for y in 0..h {
+        for x in 0..w {
+            if x < k || y < k || x >= w - k || y >= h - k {
+                img.atlas.pixels[(y0 + y) * stride + x0 + x] = px;
+            }
+        }
+    }
+    img
+}
+
+fn recolor_rect(c: &mut Canvas, (x0, y0, w, h): (usize, usize, usize, usize), inks: Inks) {
+    let stride = c.width as usize * c.scale() as usize;
+    let rows = || (y0..y0 + h).flat_map(move |y| (x0..x0 + w).map(move |x| y * stride + x));
+    if inks.solid {
+        let ground = rgb(inks.ground);
+        for i in rows() {
+            let a = c.pixels[i] >> 24;
+            if a > 0 {
+                c.pixels[i] = premultiply(ground, (a * 4).min(255));
+            }
+        }
+        return;
+    }
+    let mut solid: Vec<f32> = rows()
+        .map(|i| c.pixels[i])
+        .filter(|p| p >> 24 >= OPAQUE)
+        .map(|p| oklab(unpremultiply(p))[0])
+        .collect();
+    let face = if (solid.len() as f32) < SOLID_SHARE * (w * h) as f32 {
+        1.0
+    } else {
+        let mid = solid.len() / 2;
+        *solid.select_nth_unstable_by(mid, f32::total_cmp).1
+    };
+    let lift = alpha_lift(rows().map(|i| c.pixels[i]));
+    let ground = oklab(rgb(inks.ground));
+    let ink = oklab(rgb(inks.ink));
+    let mut seen: HashMap<u32, u32> = HashMap::new();
+    for i in rows() {
+        let px = c.pixels[i];
+        c.pixels[i] = *seen.entry(px).or_insert_with(|| {
+            let a = px >> 24;
+            if a == 0 {
+                return 0;
+            }
+            let l = oklab(unpremultiply(px))[0];
+            if a < OPAQUE && l < SHADOW_LIGHTNESS && face > SHADOW_LIGHTNESS {
+                return px;
+            }
+            let t = smoothstep(SPREAD.0, SPREAD.1, (l - face).abs());
+            let mix = [0, 1, 2].map(|k| ground[k] + (ink[k] - ground[k]) * t);
+            let a = match lift {
+                // A face of glass is filled in, so a field or tile hides what lies under it.
+                Some(_) if t == 0.0 && a >= FACE_FILLED => 0xFF,
+                Some(k) => (a * k / 256).min(255),
+                None => 0,
+            };
+            premultiply(srgb(mix), a)
+        });
+    }
+}
+
+/// How far a frame's alpha is raised, in 256ths, so translucent art reads as opaque: its faces
+/// are lifted to full while edges keep their ramp. None clears a faint frame whole, a glow or a
+/// wash that the scheme draws nothing for.
+fn alpha_lift(px: impl Iterator<Item = u32>) -> Option<u32> {
+    let mut alpha: Vec<u32> = px.map(|p| p >> 24).filter(|&a| a >= 0x10).collect();
+    if alpha.is_empty() {
+        return Some(256);
+    }
+    let at = alpha.len() * 3 / 4;
+    let top = *alpha.select_nth_unstable(at).1;
+    match top {
+        OPAQUE.. => Some(256),
+        0x80.. => Some(256 * 255 / top),
+        _ => None,
+    }
+}
+
+pub(super) type Recolor = Arc<dyn Fn(Part, PartImage) -> PartImage + Send + Sync>;
+
+/// The recolouring every part of a style built for `c` goes through.
+pub(super) fn recolorer(c: Contrast) -> Recolor {
+    let cs = c.colors();
+    Arc::new(move |part, img| match role(part) {
+        Role::Bar => bar(img, inks(&cs, part, State::Normal), part == Part::Taskbar),
+        Role::Glow => clear(img),
+        Role::Task => {
+            let img = recolor(img, |state| inks(&cs, part, state));
+            ring_unlit(img, State::Hot, inks(&cs, part, State::Hot).ink)
+        }
+        _ => recolor(img, |state| inks(&cs, part, state)),
+    })
+}
+
+/// `img` filled with the ground wherever it is drawn, its top design px in the ink when `rule`.
+fn bar(mut img: PartImage, inks: Inks, rule: bool) -> PartImage {
+    let k = img.atlas.scale() as usize;
+    let w = img.atlas.width as usize * k;
+    let rule_rows = img.scale.max(1) as usize;
+    let n = img.states.len().max(1);
+    let frame_h = img.atlas.height as usize * k / n;
+    for (i, p) in img.atlas.pixels.iter_mut().enumerate() {
+        let a = *p >> 24;
+        if a == 0 {
+            continue;
+        }
+        let c = match rule && (i / w) % frame_h < rule_rows {
+            true => inks.ink,
+            false => inks.ground,
+        };
+        *p = premultiply(rgb(c), a);
+    }
+    img
+}
+
+fn clear(mut img: PartImage) -> PartImage {
+    img.atlas.pixels.fill(0);
+    img
+}
+
+/// `st`, built as light Frosted glass ([`base`]), worn in `c`'s colours. A look that falls back
+/// to Classic's drawing where it has none (popups, panes, graphs, the clock, task progress and
+/// badges, the tray arrow) gets none here.
+pub(super) fn restyle(st: crate::style::Style, c: Contrast) -> crate::style::Style {
+    use crate::style::{MenuLook, PageInks};
+    let cs = c.colors();
+    let mut st = st.with_parts_mapped(recolorer(c)).with_task_spot(None);
+    (st.task_progress, st.task_badge, st.tray_arrow) = (None, None, None);
+    for (part, state) in st.text_color_keys() {
+        st = st.with_text_color(part, state, inks(&cs, part, state).ink);
+    }
+    for state in [
+        State::Pressed,
+        State::Checked,
+        State::CheckedHot,
+        State::Attention,
+    ] {
+        st = st.with_text_color(Part::TaskButton, state, cs.hilight_text);
+    }
+    st.caption_text.color = cs.title_text;
+    st.caption_text.inactive = cs.inactive_title_text;
+    st.caption_title.glow = None;
+    st.max_title = None;
+    st.label_glow = None;
+    st.panel_halo = None;
+    st.task_glow = None;
+    st.start_bloom = None;
+    st.client_glass_edges = None;
+    st.bar_text = cs.button_text;
+    st.start_text.color = cs.button_text;
+    st.start_text.inactive = cs.button_text;
+    if let Some(g) = st.glass.as_mut() {
+        g.accent = cs.hilight;
+    }
+    let text = cs.window_text;
+    st.pane_inks = st.pane_inks.map(|_| text);
+    st.pane_inks.greyed = cs.gray_text;
+    let menu = |m: MenuLook| MenuLook {
+        frame: cs.menu_text,
+        ring: None,
+        face: Some(cs.menu),
+        gutter_fill: cs.menu,
+        divider: (cs.menu_text, cs.menu),
+        rule: (cs.menu_text, cs.menu),
+        arrow: cs.menu_text,
+        greyed: cs.gray_text,
+        heading: cs.menu_text,
+        shadow: None,
+        ..m
+    };
+    st.menu = st.menu.map(menu);
+    st.start_popup = st.start_popup.map(menu);
+    st.page = st.page.map(|_| PageInks {
+        heading: text,
+        link: cs.hot_light,
+        link_hot: cs.hot_light,
+        rule: text,
+        detail: text,
+        list_frame: text,
+        band_rule: [text; 5],
+        band: cs.button_face,
+        task: cs.hot_light,
+        pane: [cs.window; 4],
+        pane_text: None,
+    });
+    st.drop_list = st.drop_list.map(|_| crate::style::DropList {
+        top: text,
+        sides: text,
+        bottom: text,
+        top_corners: text,
+        bottom_corners: text,
+        shadow: None,
+    });
+    st.flyout = st.flyout.map(|f| crate::style::FlyoutLook {
+        opaque_under: cs.button_face,
+        ..f
+    });
+    st.dialog_band = st.dialog_band.map(|_| cs.button_text);
+    st.notify = None;
+    st.balloon = None;
+    st.panes = None;
+    st.caption_tabs = None;
+    st.selection_box = None;
+    st.workspace = None;
+    st.dimmed_on_selection = None;
+    st.copy_graph = None;
+    st.copy_flight = None;
+    st.clock_face = None;
+    st.pie = None;
+    st.perf = None;
+    st.peak = None;
+    st.chrome_colors = Some(cs.clone());
+    st.high_contrast = true;
+    st.colors = cs;
+    st
+}
+
+/// The glass a High Contrast style is built over: `s`'s shape keys on light, opaque Frosted
+/// glass of the first swatch.
+pub(super) fn base(s: &super::Settings) -> super::Settings {
+    let plain = super::Settings::default();
+    super::Settings {
+        color: plain.color,
+        intensity: plain.intensity,
+        transmission: plain.transmission,
+        inactive_lift: plain.inactive_lift,
+        transparency: false,
+        mode: super::Mode::Light,
+        material: super::Material::Frosted,
+        ..*s
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::glass::{Settings, Style};
+
+    fn style(look: Style, c: Contrast, d: i32) -> Arc<crate::style::Style> {
+        crate::glass::style(&Settings {
+            style: look,
+            contrast: Some(c),
+            ..Settings::default()
+        })
+        .at_scale(d)
+    }
+
+    /// The device pixel at (`fx`, `fy`) of `part`'s frame for `state`, as fractions of it.
+    fn at(st: &crate::style::Style, part: Part, state: State, (fx, fy): (f32, f32)) -> u32 {
+        let img = st.part(part).expect("the part is drawn");
+        let f = img.frame(state);
+        let k = img.atlas.scale();
+        let (x, y) = (
+            f.x * k + ((f.width * k) as f32 * fx) as i32,
+            f.y * k + ((f.height * k) as f32 * fy) as i32,
+        );
+        img.atlas.pixels[(y * img.atlas.width as i32 * k + x) as usize]
+    }
+
+    #[test]
+    fn every_scheme_is_named_and_found_by_its_name() {
+        for c in Contrast::ALL {
+            assert_eq!(Contrast::named(c.name()), Some(c));
+            assert_eq!(crate::schemes::name_of(&c.colors()), Some(c.name()));
+        }
+        assert_eq!(Contrast::named("Brick"), None);
+    }
+
+    #[test]
+    fn the_style_wears_the_scheme_and_draws_no_glow() {
+        for c in Contrast::ALL {
+            let cs = c.colors();
+            let st = style(Style::Glass, c, 1);
+            assert_eq!(st.colors, cs, "{}", c.name());
+            assert_eq!(
+                (st.caption_text.color, st.caption_text.inactive),
+                (cs.title_text, cs.inactive_title_text)
+            );
+            assert!(st.caption_title.glow.is_none() && st.label_glow.is_none());
+            assert!(st.task_spot().is_none() && st.task_glow.is_none());
+            assert_eq!(
+                st.text_color(Part::TaskButton, State::Checked),
+                Some(cs.hilight_text)
+            );
+        }
+    }
+
+    #[test]
+    fn the_caption_fills_with_the_title_colour_focused_and_not() {
+        for look in [Style::Glass, Style::Onyx] {
+            for c in Contrast::ALL {
+                let cs = c.colors();
+                let st = style(look, c, 1);
+                let what = format!("{look:?} {}", c.name());
+                for (state, want) in [
+                    (State::Normal, cs.active_title),
+                    (State::Inactive, cs.inactive_title),
+                ] {
+                    let px = at(&st, Part::Caption, state, (0.5, 0.5));
+                    assert_eq!(px, want.argb(), "{what} {state:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_button_is_the_face_inside_an_outline_in_its_text_colour() {
+        for c in Contrast::ALL {
+            let cs = c.colors();
+            let st = style(Style::Glass, c, 1);
+            let what = c.name();
+            let mid = at(&st, Part::PushButton, State::Normal, (0.5, 0.5));
+            assert_eq!(mid, cs.button_face.argb(), "{what}: the face");
+            let img = st.part(Part::PushButton).unwrap();
+            let f = img.frame(State::Normal);
+            let y = f.y + f.height / 2;
+            let row: Vec<u32> = (f.x..f.x + f.width / 2)
+                .map(|x| img.atlas.pixels[(y * img.atlas.width as i32 + x) as usize])
+                .collect();
+            assert!(
+                row.contains(&cs.button_text.argb()),
+                "{what}: the outline is in the text colour, row {row:08x?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_bar_is_the_face_under_a_rule_and_the_open_button_fills_with_the_highlight() {
+        for look in [Style::Glass, Style::Onyx] {
+            for c in Contrast::ALL {
+                let cs = c.colors();
+                let st = style(look, c, 1);
+                let what = format!("{look:?} {}", c.name());
+                assert_eq!(
+                    at(&st, Part::Taskbar, State::Normal, (0.5, 0.0)),
+                    cs.button_text.argb(),
+                    "{what}: the rule"
+                );
+                assert_eq!(
+                    at(&st, Part::Taskbar, State::Normal, (0.5, 0.5)),
+                    cs.button_face.argb(),
+                    "{what}: the ground"
+                );
+                assert_eq!(
+                    at(&st, Part::TaskButton, State::Checked, (0.5, 0.5)),
+                    cs.hilight.argb(),
+                    "{what}: the open window's button"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn task_buttons_and_fields_keep_their_ground_with_distinct_states_and_clear_corners() {
+        for look in [Style::Glass, Style::Onyx] {
+            for c in Contrast::ALL {
+                let cs = c.colors();
+                let (one, two) = (style(look, c, 1), style(look, c, 2));
+                let what = format!("{look:?} {}", c.name());
+                // Over the bar, whose ground is the face, an idle or lit button keeps the face.
+                let face = cs.button_face.argb();
+                let on_bar = |px: u32| crate::raster::over_round(px, face);
+                for state in [State::Normal, State::Hot] {
+                    assert_eq!(
+                        on_bar(at(&one, Part::TaskButton, state, (0.5, 0.5))),
+                        face,
+                        "{what}: a {state:?} task button is the face"
+                    );
+                }
+                let task = one.part(Part::TaskButton).unwrap();
+                let frame = |state| {
+                    let f = task.frame(state);
+                    (f.y..f.bottom())
+                        .flat_map(|y| (f.x..f.right()).map(move |x| (x - f.x, y)))
+                        .map(|(x, y)| task.atlas.get(f.x + x, y))
+                        .collect::<Vec<_>>()
+                };
+                let solid = |state| frame(state).iter().filter(|p| *p >> 24 >= 0x80).count();
+                assert!(
+                    solid(State::Hot) > solid(State::Normal),
+                    "{what}: a hot task button shows more than an idle one"
+                );
+                if one.part(Part::CrumbField).is_some() {
+                    assert_eq!(
+                        at(&one, Part::CrumbField, State::Normal, (0.5, 0.5)),
+                        cs.window.argb(),
+                        "{what}: the address field is the window colour"
+                    );
+                }
+                assert_eq!(
+                    at(&one, Part::Caption, State::Normal, (0.0, 0.0)) >> 24,
+                    0,
+                    "{what}: the caption's corner is clear"
+                );
+                for part in [Part::Caption, Part::PushButton, Part::TaskButton] {
+                    let (a, b) = (one.part(part).unwrap(), two.part(part).unwrap());
+                    assert_eq!(
+                        (2 * a.atlas.width, 2 * a.atlas.height, a.sizing, a.content),
+                        (b.atlas.width, b.atlas.height, b.sizing, b.content),
+                        "{what} {part:?}: the atlas doubles on the same design grid"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn curved_edges_stay_smooth_at_scale_2() {
+        let st = style(Style::Glass, Contrast::Black, 2);
+        let img = st.part(Part::Caption).unwrap();
+        let partial = (img.atlas.pixels.iter()).filter(|p| (1..0xFF).contains(&(*p >> 24)));
+        assert!(
+            partial.count() > 0,
+            "the caption's rounded corners keep their edge"
+        );
+    }
+
+    #[test]
+    fn the_frame_button_and_taskbar_keep_their_pixels_in_each_scheme() {
+        let mut got = Vec::new();
+        for look in [Style::Glass, Style::Onyx] {
+            for c in Contrast::ALL {
+                for d in [1, 2] {
+                    let st = style(look, c, d);
+                    for part in [
+                        Part::Caption,
+                        Part::FrameLeft,
+                        Part::CaptionGroup,
+                        Part::PushButton,
+                        Part::Taskbar,
+                        Part::TaskButton,
+                    ] {
+                        let img = st.part(part).expect("the part is drawn");
+                        let key = format!("{look:?} {} {part:?} @{d}", c.name());
+                        got.push((key, crate::pins::fnv(&img.atlas)));
+                    }
+                }
+            }
+        }
+        crate::pins::check("glass/contrast", &got);
+    }
+}

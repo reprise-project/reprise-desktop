@@ -84,6 +84,8 @@ mod fit_test;
 mod glass;
 #[path = "gallery/glass_caption.rs"]
 mod glass_caption;
+#[path = "gallery/glass_contrast.rs"]
+mod glass_contrast;
 #[path = "gallery/glass_controls.rs"]
 mod glass_controls;
 #[path = "gallery/glass_panes.rs"]
@@ -448,6 +450,10 @@ fn write_scale(n: i32) {
     write_preview(
         || render_task_fade(n.max(1)),
         &format!("reprisekit-gallery-task-fade@{}.png", n.max(1)),
+    );
+    write_preview(
+        || glass_contrast::render_glass_contrast(n.max(1)),
+        &format!("reprisekit-gallery-glass-contrast@{}.png", n.max(1)),
     );
     write_preview(
         || render_onyx_taskbar(n.max(1)),
@@ -969,6 +975,10 @@ fn write_pages(with_blue: bool, names: &[Option<&str>]) {
         write_preview(
             || render_glass_dialogs(1),
             "reprisekit-gallery-glass-dialogs.png",
+        );
+        write_preview(
+            glass_contrast::render_glass_contrast_controls,
+            "reprisekit-gallery-glass-contrast-controls.png",
         );
         write_preview(render_show_desktop, "reprisekit-gallery-show-desktop.png");
         write_preview(render_taskbar_top, "reprisekit-gallery-taskbar-top.png");

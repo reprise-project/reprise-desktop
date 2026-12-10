@@ -93,6 +93,9 @@ pub fn glass(s: &Settings) -> glass::Settings {
         blur_frames: s.glass_blur_frames,
         transmission: s.glass_transmission,
         inactive_lift: s.glass_inactive_lift,
+        contrast: (interface(s) == Interface::Glass)
+            .then(|| glass::contrast::Contrast::named(&s.color_scheme))
+            .flatten(),
         ..d
     }
 }
@@ -201,8 +204,18 @@ pub fn scheme_id(i: Interface) -> &'static str {
     }
 }
 
-/// The note under Blue and Glass saying where the High Contrast schemes are.
+/// The note under Blue saying where the High Contrast schemes are.
 pub const HIGH_CONTRAST_NOTE: &str = "high_contrast_note";
+
+/// Glass's High Contrast list: None, then each High Contrast scheme.
+pub const CONTRAST: &str = "high_contrast";
+const CONTRAST_W: i32 = 150;
+
+/// The High Contrast list's row for `[appearance] color_scheme` = `name`: None's for any name
+/// but a High Contrast scheme's.
+pub fn contrast_row(name: &str) -> usize {
+    glass::contrast::Contrast::named(name).map_or(0, |c| c as usize + 1)
+}
 
 /// Classic's schemes, the High Contrast ones last.
 fn classic_rows() -> impl Iterator<Item = &'static str> {
@@ -330,10 +343,24 @@ pub fn page(s: &Settings, a: Area) -> Form {
             &tr!("appearancepage-high-contrast-note"),
         )
     };
-    match i {
-        Interface::Blue => items.push(contrast_note(344, lw)),
-        Interface::Glass => items.push(contrast_note(472, a.w)),
-        Interface::Classic => {}
+    if i == Interface::Blue {
+        items.push(contrast_note(344, a.w));
+    }
+    if glass {
+        let rows: Vec<String> = std::iter::once(tr!("appearancepage-high-contrast-none"))
+            .chain(glass::contrast::Contrast::ALL.map(|c| c.name().to_string()))
+            .collect();
+        let rows: Vec<&str> = rows.iter().map(String::as_str).collect();
+        items.extend([
+            Item::label_at(
+                "high_contrast_label",
+                X,
+                474,
+                lw,
+                &tr!("appearancepage-high-contrast"),
+            ),
+            Item::combo(CONTRAST, rx, 470, rw.min(CONTRAST_W), &rows, rows.len()),
+        ]);
     }
     if i == Interface::Classic {
         let dark: Vec<&str> = classic_rows()
@@ -452,20 +479,33 @@ pub fn follow(sheet: &mut PropSheet, s: &Settings) {
         }
     }
     let form = &mut sheet.pages[at];
+    // A High Contrast scheme leaves the glass's colour and backdrop aside.
+    let glassy = glass(s).contrast.is_none();
     for id in [
         "glass_fast_drag",
         "glass_blur_frames",
         "blur_label",
         "glass_blur",
     ] {
-        form.set_enabled(id, s.glass_transparency);
+        form.set_enabled(id, glassy && s.glass_transparency);
     }
     // Onyx's maximized band follows the box with or without transparency.
     let onyx = glass::Style::parse(&s.glass_style).unwrap_or_default() == glass::Style::Onyx;
-    form.set_enabled("glass_opaque_max", s.glass_transparency || onyx);
+    form.set_enabled("glass_opaque_max", glassy && (s.glass_transparency || onyx));
     let frosted =
         glass::Material::parse(&s.glass_material).unwrap_or_default() == glass::Material::Frosted;
-    form.set_enabled("glass_streaks", s.glass_transparency && frosted);
+    form.set_enabled("glass_streaks", glassy && s.glass_transparency && frosted);
+    for id in [
+        "scheme_label",
+        GLASS_COLOR,
+        "glass_intensity",
+        "intensity_label",
+        "glass_material",
+        "material_label",
+        "glass_transparency",
+    ] {
+        form.set_enabled(id, glassy);
+    }
     if let Some(Control::TrackBar(t)) = form.item_mut("glass_intensity").map(|i| &mut i.control) {
         t.set(s.glass_intensity.clamp(0, 100) as usize);
     }

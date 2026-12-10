@@ -62,6 +62,7 @@ pub(super) fn ids(p: Page) -> &'static [(&'static str, &'static str)] {
             ("classic_scheme", "appearancepage-color-scheme"),
             ("blue_scheme", "appearancepage-color-scheme"),
             ("dark_scheme", "appearancepage-dark-color-scheme"),
+            ("high_contrast", "appearancepage-high-contrast"),
         ],
         Page::Background => &[
             ("wallpaper_mode", "backgroundpage-background"),

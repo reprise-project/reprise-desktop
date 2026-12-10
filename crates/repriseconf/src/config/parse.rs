@@ -660,6 +660,10 @@ impl Config {
         } else {
             reprisekit::glass::Mode::Light
         };
+        // Glass wears a High Contrast scheme named here and ignores any other name.
+        cfg.glass.contrast = (cfg.color_scheme.as_deref())
+            .filter(|_| cfg.interface == Interface::Glass)
+            .and_then(reprisekit::glass::contrast::Contrast::named);
         cfg.theme = reprisekit::interfaces::theme_with(
             cfg.interface,
             cfg.blue_variant,

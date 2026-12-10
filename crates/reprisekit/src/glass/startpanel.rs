@@ -242,7 +242,7 @@ pub fn draw(
 /// The panel's frame and glass over `panel` and its left pane over `pane`, on `canvas`.
 fn draw_frame(canvas: &mut Canvas, style: &Style, shape: Shape, panel: Rect, pane: Rect, s: i32) {
     match shape {
-        Shape::Onyx => super::onyxstart::panel(canvas, panel, s),
+        Shape::Onyx if !style.high_contrast => super::onyxstart::panel(canvas, panel, s),
         _ => style.draw(canvas, panel, Part::StartPanel, State::Normal, s),
     }
     style.draw(canvas, pane, Part::StartPane, State::Normal, s);
@@ -509,7 +509,10 @@ fn draw_contents(
                 };
                 let group = power.union(&arrow);
                 let states = spots.map(state);
-                super::onyxstart::buttons(d.canvas, group, [lock.x, arrow.x], states, s, s * k);
+                let flat = (style.high_contrast)
+                    .then(|| super::onyxstart::Flat::new(&style.colors, states));
+                let cuts = [lock.x, arrow.x];
+                super::onyxstart::buttons(d.canvas, group, cuts, states, s, s * k, flat.as_ref());
             }
             Spot::Shutdown => {
                 // The pointer lights both halves; a key lights the half it stands on.
@@ -2365,6 +2368,32 @@ mod tests {
             "the pinned row's grey line"
         );
         crate::pins::check("glass/onyx_start_panel", &got);
+    }
+
+    #[test]
+    fn an_onyx_panel_in_high_contrast_paints_its_frame_and_buttons_in_the_scheme() {
+        let hc = Settings {
+            contrast: Some(crate::glass::contrast::Contrast::Black),
+            ..onyx()
+        };
+        let drawn = render_in(&hc, &onyx_sample(Mode::Home, None), None);
+        let panel = drawn.l.panel;
+        assert_eq!(
+            drawn.at(panel.right() - 6, panel.bottom() - 6),
+            0xFF00_0000,
+            "the frame is the black face"
+        );
+        let group = [Spot::Shutdown, Spot::ShutdownArrow].map(|k| drawn.l.rect(k).unwrap());
+        let group = group[0].union(&group[1]);
+        let coloured = (group.y..group.bottom())
+            .flat_map(|y| (group.x..group.right()).map(move |x| (x, y)))
+            .map(|(x, y)| drawn.at(x, y))
+            .filter(|&px| {
+                let [r, g, b] = [16, 8, 0].map(|k| (px >> k) & 0xFF);
+                px >> 24 > 0 && (r != g || g != b)
+            })
+            .count();
+        assert_eq!(coloured, 0, "the buttons are black and white");
     }
 
     #[test]

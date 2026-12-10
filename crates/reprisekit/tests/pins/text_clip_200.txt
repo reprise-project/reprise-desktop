@@ -240,6 +240,24 @@ blue-variants.png "Steel: toolbar" x1
 blue-variants.png "Steel: tooltip" x1
 blue-variants.png "Type" x40
 desk-widgets@1.png "Memory 42%" x1
+glass-contrast-controls.png "(None)" x20
+glass-contrast-controls.png "10" x8
+glass-contrast-controls.png "Default" x4
+glass-contrast-controls.png "Disabled" x4
+glass-contrast-controls.png "Edit" x20
+glass-contrast-controls.png "File" x8
+glass-contrast-controls.png "First" x4
+glass-contrast-controls.png "Focused" x4
+glass-contrast-controls.png "Group box" x4
+glass-contrast-controls.png "Help" x8
+glass-contrast-controls.png "Inactive" x4
+glass-contrast-controls.png "Normal" x4
+glass-contrast-controls.png "On the page" x4
+glass-contrast-controls.png "Pressed" x4
+glass-contrast-controls.png "Second" x4
+glass-contrast-controls.png "Third" x4
+glass-contrast-controls.png "View" x8
+glass-contrast-controls.png "notepad" x16
 glass-dark.png "(None)" x6
 glass-dark.png "0..." x2
 glass-dark.png "1 KB" x3

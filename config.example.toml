@@ -98,8 +98,8 @@ theme = "hicolor"            # freedesktop icon theme for menus, taskbar, captio
 
 [appearance]
 interface = "classic"        # classic | blue | glass; an unknown value runs classic and the config notice names it
-# color_scheme = "Brick"     # Classic: a scheme name (Reprise Settings' Appearance page lists them); Blue: "Blue", "Olive Green", "Silver", "Slate", "Sapphire", "Obsidian", "Ember", "Cobalt", "Carbon" or "Steel"; Glass has none, see [glass] color
-#                            # a name from another interface takes that interface's default and the config notice names it; Glass ignores the key
+# color_scheme = "Brick"     # Classic: a scheme name (Reprise Settings' Appearance page lists them); Blue: "Blue", "Olive Green", "Silver", "Slate", "Sapphire", "Obsidian", "Ember", "Cobalt", "Carbon" or "Steel"; Glass: a High Contrast scheme's name, else the [glass] color
+#                            # a name from another interface takes that interface's default and the config notice names it; Glass ignores any name but the four High Contrast ones
 # mode = "light"             # light | dark | night (dark from sunset to sunrise, or between
 #                            # [night_light]'s fixed times, night light on or not) | hours;
 #                            # every interface, the portal (GTK, Qt, browsers) and the generated toolkit themes follow it

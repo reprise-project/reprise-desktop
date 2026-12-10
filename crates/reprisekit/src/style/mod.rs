@@ -117,6 +117,9 @@ pub struct Style {
     pub(crate) peak: Option<crate::perfart::PeakPainter>,
     pub(crate) client_glass_edges: Option<ClientGlassEdges>,
     pub chrome_colors: Option<ColorScheme>,
+    /// Drawn in a High Contrast scheme (`colors`): art painted at its size, outside the parts,
+    /// recolours itself to match.
+    pub(crate) high_contrast: bool,
     rescale: Option<Rescale>,
     /// The scale [`Style::at_scale`] built this style at; 1 for the style `rescale` came with.
     built_at: i32,
@@ -174,6 +177,8 @@ type Rescale = Arc<dyn Fn(i32) -> Style + Send + Sync>;
 /// Paints a look's caption and ? buttons, or its check box and radio button, `side` design px
 /// square at the style's scale.
 type ButtonSide = Arc<dyn Fn(i32) -> Vec<(Part, PartImage)> + Send + Sync>;
+/// Redraws a part's art ([`Style::with_parts_mapped`]).
+pub(crate) type MapPart = Arc<dyn Fn(Part, PartImage) -> PartImage + Send + Sync>;
 /// Paints the task pane's [`Part::TaskCollapseMark`] and [`Part::TaskExpandMark`] at a factor of
 /// their design size, at the style's scale ([`Style::with_task_marks`]).
 type TaskMarks = Arc<dyn Fn(f64) -> Vec<(Part, PartImage)> + Send + Sync>;
@@ -269,6 +274,7 @@ impl Style {
             peak: None,
             client_glass_edges: None,
             chrome_colors: None,
+            high_contrast: false,
             balloon: None,
             notify: None,
             flyout: None,
@@ -817,6 +823,40 @@ impl Style {
         })
     }
 
+    /// Every part's art, and the art the style paints afresh at a size (caption buttons, check
+    /// boxes, the Start pill, fold marks), passed through `f` as it is painted.
+    pub(crate) fn with_parts_mapped(mut self, f: MapPart) -> Style {
+        for (part, art) in std::mem::take(&mut self.parts) {
+            let f = f.clone();
+            self = self.with_painted(part, move || f(part, LazyLock::force(&art).clone()));
+        }
+        let each = |paint: ButtonSide| -> ButtonSide {
+            let f = f.clone();
+            Arc::new(move |side| {
+                (paint(side).into_iter())
+                    .map(|(part, img)| (part, f(part, img)))
+                    .collect()
+            })
+        };
+        self.button_side = self.button_side.take().map(each);
+        self.choice_side = self.choice_side.take().map(each);
+        if let Some(pill) = self.start_pill.take() {
+            let (f, paint) = (f.clone(), pill.paint);
+            self.start_pill = Some(StartPill {
+                label: pill.label,
+                paint: Arc::new(move |w, h| f(Part::StartButton, paint(w, h))),
+            });
+        }
+        if let Some(marks) = self.task_marks.take() {
+            self.task_marks = Some(Arc::new(move |k| {
+                (marks(k).into_iter())
+                    .map(|(part, img)| (part, f(part, img)))
+                    .collect()
+            }));
+        }
+        self
+    }
+
     pub fn without_part(mut self, part: Part) -> Style {
         self.parts.remove(&part);
         self
@@ -873,6 +913,11 @@ impl Style {
         inks.into_iter().fold(self, |st, (part, state, c)| {
             st.with_text_color(part, state, c)
         })
+    }
+
+    /// Every part and state this style gives a text colour of its own.
+    pub(crate) fn text_color_keys(&self) -> Vec<(Part, State)> {
+        self.text_colors.keys().copied().collect()
     }
 
     pub fn text_color(&self, part: Part, state: State) -> Option<Color> {

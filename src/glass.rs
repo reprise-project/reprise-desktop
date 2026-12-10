@@ -1603,7 +1603,7 @@ pub fn anchor(scene: &DeskScene, node: NodeId) -> Option<NodeId> {
 }
 
 pub fn wanted(config: &Config) -> bool {
-    config.theme.glass().is_some() && config.glass.transparency
+    config.theme.glass().is_some() && config.glass.see_through()
 }
 
 /// Logical pixels a window may move between frames under trailing glass before the glass reads

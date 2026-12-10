@@ -2840,3 +2840,13 @@ fn a_commit_only_frame_after_a_held_change_under_the_windows_own_glass_draws_it(
 fn a_commit_only_frame_after_the_catch_up_was_asked_for_draws_it() {
     assert_ne!(commit_frame_after(Left::CatchingUp), Some(false));
 }
+
+#[test]
+fn no_glass_blurs_under_a_high_contrast_scheme_with_transparency_on() {
+    let text = "[appearance]\ninterface = \"glass\"\ncolor_scheme = \"High Contrast Black\"\n";
+    let cfg = Config::parse(text).unwrap();
+    assert!(cfg.glass.transparency, "the setting is kept");
+    assert!(!wanted(&cfg));
+    let plain = Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap();
+    assert!(wanted(&plain), "without a scheme the glass blurs");
+}

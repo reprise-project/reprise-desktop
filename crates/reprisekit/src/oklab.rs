@@ -1,5 +1,6 @@
-//! OKLab colour maths for the dark looks: sRGB channels in 0..=1 to `[L, a, b]` and back, and
-//! the lightness curves and blends the dark mappings are built from.
+//! OKLab colour maths for the dark and High Contrast looks: sRGB channels in 0..=1 to `[L, a, b]`
+//! and back, premultiplied pixels to channels and back, and the lightness curves and blends the
+//! dark mappings are built from.
 
 use crate::theme::Color;
 
@@ -82,6 +83,18 @@ pub(crate) fn srgb(lab: [f32; 3]) -> [f32; 3] {
         -0.004_196_086_3 * l - 0.703_418_6 * m + 1.707_614_7 * s,
     ]
     .map(|c| to_srgb(c.clamp(0.0, 1.0)))
+}
+
+/// A premultiplied ARGB pixel's colour, its channels 0 to 1.
+pub(crate) fn unpremultiply(px: u32) -> [f32; 3] {
+    let a = (px >> 24) as f32;
+    [16, 8, 0].map(|sh| (((px >> sh) & 0xFF) as f32 / a).min(1.0))
+}
+
+/// `c` (channels 0 to 1) as a premultiplied ARGB pixel of alpha `a`.
+pub(crate) fn premultiply(c: [f32; 3], a: u32) -> u32 {
+    let ch = |v: f32| ((v.clamp(0.0, 1.0) * a as f32).round() as u32).min(a);
+    a << 24 | ch(c[0]) << 16 | ch(c[1]) << 8 | ch(c[2])
 }
 
 #[cfg(test)]

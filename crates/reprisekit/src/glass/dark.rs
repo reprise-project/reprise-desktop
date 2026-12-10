@@ -6,7 +6,7 @@
 
 use std::collections::HashMap;
 
-use crate::oklab::{curve, lab as oklab, smoothstep, srgb};
+use crate::oklab::{curve, lab as oklab, premultiply, smoothstep, srgb, unpremultiply};
 use crate::style::PartImage;
 use crate::theme::Color;
 
@@ -46,7 +46,8 @@ const CHROMA_KEPT: (f32, f32) = (0.10, 0.14);
 const KEPT_ABOVE: (f32, f32) = (0.40, 0.50);
 
 const SHADOW_ALPHA: u32 = 0xF0;
-const SHADOW_LIGHTNESS: f32 = 0.5;
+/// Translucent pixels darker than this are shadows, which a recolouring keeps as they are.
+pub(super) const SHADOW_LIGHTNESS: f32 = 0.5;
 
 pub fn remap_px(px: u32) -> u32 {
     let a = px >> 24;
@@ -78,16 +79,6 @@ pub fn remap_part(mut img: PartImage) -> PartImage {
         *p = *seen.entry(*p).or_insert_with(|| remap_px(*p));
     }
     img
-}
-
-fn unpremultiply(px: u32) -> [f32; 3] {
-    let a = (px >> 24) as f32;
-    [16, 8, 0].map(|sh| (((px >> sh) & 0xFF) as f32 / a).min(1.0))
-}
-
-fn premultiply(c: [f32; 3], a: u32) -> u32 {
-    let ch = |v: f32| ((v * a as f32).round() as u32).min(a);
-    a << 24 | ch(c[0]) << 16 | ch(c[1]) << 8 | ch(c[2])
 }
 
 #[cfg(test)]

@@ -43,6 +43,7 @@ pub struct Appearance {
     pub glass_opaque_max: bool,
     pub glass_color: reprisekit::theme::Color,
     pub glass_intensity: u8,
+    pub glass_contrast: Option<reprisekit::glass::contrast::Contrast>,
     /// `[cursor] theme`, else `XCURSOR_THEME`, else "default".
     pub cursor_theme: String,
     /// `[cursor] size` in pixels, else `XCURSOR_SIZE`, else 24.
@@ -64,13 +65,14 @@ pub struct Appearance {
 impl Appearance {
     /// Read the scheme: dark per `Config::looks_dark`, high contrast
     /// when the scheme is one of the High Contrast four, the accent the
-    /// glass colour under Glass, else the active caption's.
+    /// glass colour under Glass (the scheme's highlight while Glass wears
+    /// one), else the active caption's.
     pub fn of(cfg: &Config) -> Appearance {
         let colors = &cfg.theme.colors;
         let high_contrast =
             reprisekit::schemes::name_of(colors).is_some_and(|n| n.starts_with("High Contrast"));
         let a = if cfg.interface == Interface::Glass {
-            cfg.glass.color
+            cfg.glass.accent()
         } else {
             colors.active_title
         };
@@ -92,6 +94,7 @@ impl Appearance {
             glass_opaque_max: cfg.glass.opaque_when_maximized,
             glass_color: cfg.glass.color,
             glass_intensity: cfg.glass.intensity,
+            glass_contrast: cfg.glass.contrast,
             cursor_theme,
             cursor_size: cursor_size as i32,
             font_name: font_name(&cfg.theme.fonts, cfg.accessibility.text_factor()),
@@ -210,6 +213,11 @@ impl Appearance {
                 look::NAMESPACE,
                 look::GLASS_INTENSITY,
                 zbus::Variant::from(self.glass_intensity.to_string()),
+            ),
+            (
+                look::NAMESPACE,
+                look::GLASS_CONTRAST,
+                zbus::Variant::from(self.glass_contrast.map_or("", |c| c.name())),
             ),
             (
                 look::NAMESPACE,
@@ -520,7 +528,7 @@ mod tests {
         };
         assert_eq!(
             s.read_all(vec![look::NAMESPACE.into()])[look::NAMESPACE].len(),
-            16
+            17
         );
         let text = |key| String::try_from(s.lookup(look::NAMESPACE, key).unwrap()).unwrap();
         assert_eq!(text(look::INTERFACE), "blue");
@@ -536,6 +544,7 @@ mod tests {
         assert_eq!(text(look::GLASS_OPAQUE_MAXIMIZED), "false");
         assert_eq!(text(look::GLASS_COLOR), "#70affc");
         assert_eq!(text(look::GLASS_INTENSITY), "42");
+        assert_eq!(text(look::GLASS_CONTRAST), "");
         assert_eq!(text(look::TEXT_SIZE), "100");
         assert_eq!(text(look::DOUBLE_CLICK_MS), "500");
         assert_eq!(text(look::REDUCE_MOTION), "false");
@@ -562,6 +571,44 @@ mod tests {
             Appearance::of(&c).accent,
             (a.r as f64 / 255.0, a.g as f64 / 255.0, a.b as f64 / 255.0),
             "Classic keeps its caption colour"
+        );
+    }
+
+    #[test]
+    fn glass_in_a_high_contrast_scheme_reads_its_name_lightness_and_highlight() {
+        let parse = |scheme: &str, mode: &str| {
+            let text = format!(
+                "[appearance]\ninterface = \"glass\"\nmode = \"{mode}\"\ncolor_scheme = \"{scheme}\"\n"
+            );
+            Appearance::of(&crate::config::Config::parse(&text).unwrap())
+        };
+        let plain = parse("Brick", "light");
+        let black = parse("High Contrast Black", "light");
+        let white = parse("High Contrast White", "dark");
+        let key = |a: &Appearance| a.get(look::NAMESPACE, look::GLASS_CONTRAST);
+        assert_eq!(
+            key(&black),
+            Some(zbus::Variant::from("High Contrast Black"))
+        );
+        assert_eq!(
+            black.color_scheme, 1,
+            "High Contrast Black is dark in light mode"
+        );
+        assert_eq!(
+            white.color_scheme, 2,
+            "High Contrast White is light in dark mode"
+        );
+        let h = reprisekit::schemes::scheme("High Contrast Black")
+            .unwrap()
+            .hilight;
+        let rgb = |c: reprisekit::theme::Color| {
+            (c.r as f64 / 255.0, c.g as f64 / 255.0, c.b as f64 / 255.0)
+        };
+        assert_eq!(black.accent, rgb(h), "the accent is the scheme's highlight");
+        let moved = changed(&plain, &black);
+        assert!(
+            moved.iter().any(|(_, k, _)| *k == look::GLASS_CONTRAST),
+            "picking the scheme signals glass-contrast"
         );
     }
 

@@ -270,9 +270,10 @@ pub fn task_preview_grid(
 }
 
 /// Whether `theme`'s task preview leaves the titles out of the panel: Onyx shows a one-window
-/// panel's title in a tip over it once the panel has stayed up a while.
+/// panel's title in a tip over it once the panel has stayed up a while. Under a High Contrast
+/// scheme Onyx draws Glass's panel, whose parts wear the scheme.
 pub fn onyx_previews(theme: &Theme, glass: &glass::Settings) -> bool {
-    theme.glass().is_some() && glass.style == glass::Style::Onyx
+    theme.glass().is_some() && glass.style == glass::Style::Onyx && glass.contrast.is_none()
 }
 
 /// The task preview panel in `theme`'s look, then `media`'s buttons. `text`
@@ -577,7 +578,7 @@ pub fn draw_start_panel_backed(
         startpanel::Shape::Onyx => (glass::Style::Onyx, glass.onyx_menu.unwrap_or(glass.mode)),
         _ => (glass::Style::Glass, glass.mode),
     };
-    let glassy = theme.glass().is_some() && glass.transparency && glass.style == wanted;
+    let glassy = theme.glass().is_some() && glass.see_through() && glass.style == wanted;
     let style = match &theme.look {
         Look::Styled(s) if glassy && mode == glass.mode => s.clone(),
         _ => glass::style(&glass::Settings {
@@ -613,6 +614,31 @@ pub fn draw_start_panel_backed(
 mod tests {
     use super::*;
     use crate::raster::Insets;
+
+    #[test]
+    fn an_onyx_task_preview_in_high_contrast_is_opaque_in_the_scheme() {
+        use crate::glass::contrast::Contrast;
+        let glass = glass::Settings {
+            style: glass::Style::Onyx,
+            contrast: Some(Contrast::Black),
+            ..Default::default()
+        };
+        let theme = theme_with(Interface::Glass, crate::blue::Variant::Blue, false, &glass);
+        let grid = task_preview_grid(&theme, &glass, Some((400, 300)));
+        let button = Rect::new(300, 1040, 60, 40);
+        let screen = Rect::new(0, 0, 1920, 1080);
+        let l = TaskPreviewLayout::compute(grid, 1, button, screen, crate::taskbar::Edge::Bottom);
+        let a = l.canvas();
+        let mut c = Canvas::new(a.width as u32, a.height as u32);
+        draw_task_preview_frame(&mut c, &theme, &glass, &l);
+        let centre = c.get(a.width / 2, a.height / 2);
+        let cs = Contrast::Black.colors();
+        let opaque = |k: crate::theme::Color| u32::from_be_bytes([0xFF, k.r, k.g, k.b]);
+        assert!(
+            [opaque(cs.button_face), opaque(cs.window)].contains(&centre),
+            "the panel is the scheme's face, not see-through glass: {centre:08X}"
+        );
+    }
 
     #[test]
     fn an_opaque_bar_draws_its_taskbar_opaque_and_keeps_its_pixels() {

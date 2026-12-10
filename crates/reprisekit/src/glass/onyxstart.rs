@@ -337,10 +337,38 @@ fn mark(c: &mut Canvas, m: &Mark, (x, y): (i32, i32), k: i32, ink: impl Fn(f64) 
     }
 }
 
+/// The buttons in a High Contrast scheme: the outline and dividers in `line`, each button's face
+/// and glyph in its `(ground, ink)` (0xRRGGBB), no halo, gloss or glyph shadow.
+pub struct Flat {
+    pub line: u32,
+    pub buttons: [(u32, u32); 3],
+}
+
+impl Flat {
+    /// The buttons in `cs` as push buttons in `states`.
+    pub(super) fn new(cs: &crate::theme::ColorScheme, states: [State; 3]) -> Flat {
+        let hex = |c: crate::theme::Color| u32::from_be_bytes([0, c.r, c.g, c.b]);
+        let inks = |state| super::contrast::inks(cs, Part::PushButton, state);
+        Flat {
+            line: hex(inks(State::Normal).ink),
+            buttons: states.map(|state| (hex(inks(state).ground), hex(inks(state).ink))),
+        }
+    }
+}
+
 /// The power, lock and arrow buttons over `group` (device px, the outline's box) at `d` device px
 /// per design px, split at the dividers `cuts` (their device x), each in its own state; their
 /// glyphs drawn at `k` device px per design px.
-pub fn buttons(c: &mut Canvas, group: Rect, cuts: [i32; 2], states: [State; 3], d: i32, k: i32) {
+pub fn buttons(
+    c: &mut Canvas,
+    group: Rect,
+    cuts: [i32; 2],
+    states: [State; 3],
+    d: i32,
+    k: i32,
+    flat: Option<&Flat>,
+) {
+    let line = flat.map_or(GROUP_LINE, |f| opaque(f.line));
     let dk = f64::from(d);
     let (w, h) = (f64::from(group.width), f64::from(group.height));
     let rows = h / dk;
@@ -352,11 +380,15 @@ pub fn buttons(c: &mut Canvas, group: Rect, cuts: [i32; 2], states: [State; 3], 
     ];
     let face_at = |x: i32, yd: f64| -> Px {
         if cuts.iter().any(|&cut| (cut..cut + d).contains(&x)) {
-            return GROUP_LINE;
+            return line;
         }
-        let Some(&(x0, x1, kind, state)) = segments.iter().find(|s| (s.0..s.1).contains(&x)) else {
-            return GROUP_LINE;
+        let Some(i) = segments.iter().position(|s| (s.0..s.1).contains(&x)) else {
+            return line;
         };
+        if let Some(flat) = flat {
+            return opaque(flat.buttons[i].0);
+        }
+        let (x0, x1, kind, state) = segments[i];
         let f = face_of(kind, state);
         let row = cell(yd);
         let body = if row <= 1 {
@@ -413,11 +445,12 @@ pub fn buttons(c: &mut Canvas, group: Rect, cuts: [i32; 2], states: [State; 3], 
             } else {
                 CLEAR
             };
-            let p = shape::shares(&[
-                (px(GROUP_HALO), halo - c0),
-                (GROUP_LINE, c0 - c1),
-                (inner, c1),
-            ]);
+            let halo_ink = if flat.is_some() {
+                CLEAR
+            } else {
+                px(GROUP_HALO)
+            };
+            let p = shape::shares(&[(halo_ink, halo - c0), (line, c0 - c1), (inner, c1)]);
             let (cx, cy) = (group.x + x, group.y + y);
             c.put_raw(cx, cy, pack(over(p, unpack(c.get(cx, cy)))));
         }
@@ -427,29 +460,30 @@ pub fn buttons(c: &mut Canvas, group: Rect, cuts: [i32; 2], states: [State; 3], 
         let y = group.y + (group.height - m.h * k) / 2;
         (x, y)
     };
-    let white = |_| opaque(GLYPH_WHITE);
+    let glyph_ink = |i: usize| {
+        let ink = flat.map_or(GLYPH_WHITE, |f| f.buttons[i].1);
+        move |_| opaque(ink)
+    };
+    let shadow = if flat.is_some() {
+        (0.0, 0)
+    } else {
+        GLYPH_SHADOW
+    };
     let power = power_mark();
-    mark(
-        c,
-        &power,
-        centred(segments[0].0, segments[0].1, &power),
-        k,
-        white,
-        GLYPH_SHADOW,
-    );
+    let at = centred(segments[0].0, segments[0].1, &power);
+    mark(c, &power, at, k, glyph_ink(0), shadow);
     let lock = lock_mark();
-    mark(
-        c,
-        &lock,
-        centred(segments[1].0, segments[1].1, &lock),
-        k,
-        white,
-        GLYPH_SHADOW,
-    );
+    let at = centred(segments[1].0, segments[1].1, &lock);
+    mark(c, &lock, at, k, glyph_ink(1), shadow);
     let arrow = glyph::ARROW;
-    let arrow_ink = |y: f64| along(&ARROW_WHITE, y);
     let at = centred(segments[2].0, segments[2].1, &arrow);
-    mark(c, &arrow, at, k, arrow_ink, (ARROW_OUTLINE, 0x000000));
+    match flat {
+        Some(_) => mark(c, &arrow, at, k, glyph_ink(2), (0.0, 0)),
+        None => {
+            let arrow_ink = |y: f64| along(&ARROW_WHITE, y);
+            mark(c, &arrow, at, k, arrow_ink, (ARROW_OUTLINE, 0x000000));
+        }
+    }
 }
 
 #[cfg(test)]
@@ -562,12 +596,44 @@ mod tests {
         ("arrow held", [State::Normal, State::Normal, State::Pressed]),
     ];
 
-    /// The buttons at `d`, the group's outline at (2, 2) in a canvas with room for its halo.
-    fn group(states: [State; 3], d: i32) -> Canvas {
+    /// The buttons at `d`, the group's outline at (2, 2) in a canvas with room for its halo, flat
+    /// in a High Contrast scheme when `flat` is given.
+    fn group_in(states: [State; 3], d: i32, flat: Option<&Flat>) -> Canvas {
         let mut c = Canvas::new((131 * d) as u32, (26 * d) as u32);
         let g = Rect::new(2 * d, 2 * d, 127 * d, 22 * d);
-        buttons(&mut c, g, [g.x + 52 * d, g.x + 105 * d], states, d, d);
+        buttons(&mut c, g, [g.x + 52 * d, g.x + 105 * d], states, d, d, flat);
         c
+    }
+
+    fn group(states: [State; 3], d: i32) -> Canvas {
+        group_in(states, d, None)
+    }
+
+    #[test]
+    fn flat_buttons_keep_each_state_in_each_scheme_at_scale_1_and_2() {
+        use crate::glass::contrast::Contrast;
+        let mut got = Vec::new();
+        for c in Contrast::ALL {
+            let cs = c.colors();
+            for d in [1, 2] {
+                for &(name, states) in &STATES {
+                    let flat = Flat::new(&cs, states);
+                    let drawn = group_in(states, d, Some(&flat));
+                    let what = format!("{} {name} {d}", c.name());
+                    let opaque = |rgb: u32| 0xFF00_0000 | rgb;
+                    let (ground, ink) = flat.buttons[0];
+                    let face = drawn.get(2 * d + 6 * d, 2 * d + 11 * d);
+                    assert_eq!(face, opaque(ground), "{what}: the power face is the ground");
+                    let power = (2 * d..24 * d)
+                        .flat_map(|y| (2 * d..54 * d).map(move |x| (x, y)))
+                        .any(|(x, y)| drawn.get(x, y) == opaque(ink));
+                    assert!(power, "{what}: the power glyph is the ink");
+                    assert_eq!(drawn.get(0, 0), 0, "{what}: no halo in the corner");
+                    got.push((what, fnv(&drawn)));
+                }
+            }
+        }
+        crate::pins::check("glass/onyx_start_buttons_contrast", &got);
     }
 
     #[test]
