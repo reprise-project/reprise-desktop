@@ -17,11 +17,12 @@ use smithay_client_toolkit::reexports::protocols::xdg::shell::client::xdg_positi
 use smithay_client_toolkit::shell::xdg::popup::{Popup, PopupConfigure, PopupHandler};
 use smithay_client_toolkit::shell::xdg::{XdgPositioner, XdgSurface};
 use smithay_client_toolkit::shm::slot::{Buffer, SlotPool};
-use wayland_client::protocol::{wl_shm, wl_surface};
+use wayland_client::protocol::wl_surface;
 use wayland_client::{Connection, QueueHandle};
 
 use crate::draw::copy_pixels;
 use crate::editmenu::EditMenu;
+use crate::shmpool;
 use crate::{App, Ctx, Host, Shell, Slot, WinId};
 
 /// The popups of the open menu, one per level, root first.
@@ -480,11 +481,9 @@ impl Host {
                 c
             });
             let (bw, bh) = (canvas.width as i32 * scale, canvas.height as i32 * scale);
-            let stride = bw * 4;
-            let len = ((bh * stride) as usize + 63) & !63;
             let pool = match &mut ls.pool {
                 Some(p) => p,
-                None => match SlotPool::new(len.max(64), shm) {
+                None => match shmpool::new_pool(bw as usize * bh as usize * 4, shm) {
                     Ok(p) => ls.pool.insert(p),
                     Err(e) => {
                         log::warn!("menu pool: {e}");
@@ -492,14 +491,13 @@ impl Host {
                     }
                 },
             };
-            let (buffer, target) =
-                match pool.create_buffer(bw, bh, stride, wl_shm::Format::Argb8888) {
-                    Ok(b) => b,
-                    Err(e) => {
-                        log::warn!("menu buffer: {e}");
-                        continue;
-                    }
-                };
+            let (buffer, target) = match shmpool::create_buffer(pool, bw, bh) {
+                Ok(b) => b,
+                Err(e) => {
+                    log::warn!("menu buffer: {e}");
+                    continue;
+                }
+            };
             copy_pixels(target, &canvas.pixels);
             let surface = ls.popup.wl_surface();
             surface.set_buffer_scale(scale);

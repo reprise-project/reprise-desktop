@@ -2,6 +2,7 @@
 
 use crate::clipboard::read_capped;
 use crate::draw::copy_pixels;
+use crate::shmpool;
 use crate::sizing::MAX_SIDE;
 use crate::{
     Accept, Actions, BTN_LEFT, DragAction, DragOut, DropKind, Dropped, Event, Host, Mods, Offered,
@@ -28,7 +29,7 @@ use wayland_client::{
     Connection, Proxy, QueueHandle,
     protocol::{
         wl_data_device::WlDataDevice, wl_data_device_manager::DndAction,
-        wl_data_offer::WlDataOffer, wl_data_source::WlDataSource, wl_shm, wl_surface,
+        wl_data_offer::WlDataOffer, wl_data_source::WlDataSource, wl_surface,
     },
 };
 
@@ -66,10 +67,8 @@ fn icon_buffer(image: &Canvas, shm: &Shm) -> Option<(Buffer, SlotPool)> {
         return None;
     }
     let (dw, dh) = (dw as i32, dh as i32);
-    let mut pool = SlotPool::new((dw * dh * 4) as usize, shm).ok()?;
-    let (buffer, pixels) = pool
-        .create_buffer(dw, dh, dw * 4, wl_shm::Format::Argb8888)
-        .ok()?;
+    let mut pool = shmpool::new_pool((dw * dh * 4) as usize, shm).ok()?;
+    let (buffer, pixels) = shmpool::create_buffer(&mut pool, dw, dh).ok()?;
     copy_pixels(pixels, &image.pixels);
     Some((buffer, pool))
 }
