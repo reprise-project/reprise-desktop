@@ -1,10 +1,11 @@
 //! A VPN plugin's auth dialog run in the external UI mode. The profile's data and secrets go on
 //! its stdin only; its argv carries the uuid, name, service, flags and hints. It runs with an
-//! environment cleared to the locale, `PATH` and `XDG_RUNTIME_DIR`, stderr on `/dev/null`, in a
-//! process group of its own that is killed with everything in it once the run ends, however it
-//! ends, and when the agent's `main` returns or unwinds ([`KillLive`]). Its stdout is read up to
-//! [`OUTPUT_MAX`] within [`RUN_MAX`]. An agent killed outright takes only the dialog itself with it
-//! (`PR_SET_PDEATHSIG`); what the dialog started lives on until the session's scope ends.
+//! environment cleared to the locale, `PATH`, `XDG_RUNTIME_DIR` and a session bus that reaches
+//! nothing ([`NO_BUS`]), stderr on `/dev/null`, in a process group of its own that is killed with
+//! everything in it once the run ends, however it ends, and when the agent's `main` returns or
+//! unwinds ([`KillLive`]). Its stdout is read up to [`OUTPUT_MAX`] within [`RUN_MAX`]. An agent
+//! killed outright takes only the dialog itself with it (`PR_SET_PDEATHSIG`); what the dialog
+//! started lives on until the session's scope ends.
 
 use std::ffi::{OsStr, OsString};
 use std::fmt;
@@ -27,6 +28,9 @@ pub const OUTPUT_MAX: usize = 64 * 1024;
 pub const RUN_MAX: Duration = Duration::from_secs(10);
 /// The environment the dialog keeps, besides every `LC_*`.
 const KEPT_ENV: [&str; 3] = ["LANG", "PATH", "XDG_RUNTIME_DIR"];
+/// The dialog's session bus: none, so it cannot read the keyring itself. Without the variable a
+/// client falls back to `$XDG_RUNTIME_DIR/bus`.
+pub const NO_BUS: (&str, &str) = ("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent");
 /// How often a spawn is tried while the program is held open for writing (ETXTBSY).
 const SPAWN_TRIES: u32 = 5;
 
@@ -75,9 +79,16 @@ pub(super) fn kept(name: &OsStr) -> bool {
     KEPT_ENV.iter().any(|k| name == *k) || name.as_bytes().starts_with(b"LC_")
 }
 
-/// The part of `vars` the dialog keeps.
+/// The part of `vars` the dialog keeps, and [`NO_BUS`].
 pub fn env(vars: impl Iterator<Item = (OsString, OsString)>) -> Vec<(OsString, OsString)> {
-    vars.filter(|(k, _)| kept(k)).collect()
+    with_no_bus(vars.filter(|(k, _)| kept(k)))
+}
+
+pub(super) fn with_no_bus(
+    vars: impl Iterator<Item = (OsString, OsString)>,
+) -> Vec<(OsString, OsString)> {
+    let (k, v) = NO_BUS;
+    vars.chain([(k.into(), v.into())]).collect()
 }
 
 /// The dialog's stdin: each data item, each secret, then `DONE`. A key or value holding a newline
@@ -383,7 +394,7 @@ mod tests {
     }
 
     #[test]
-    fn the_environment_keeps_only_the_locale_path_and_runtime_dir() {
+    fn the_environment_keeps_only_the_locale_path_and_runtime_dir_and_has_no_session_bus() {
         let vars = [
             ("LANG", "de_DE.UTF-8"),
             ("LC_TIME", "C"),
@@ -396,8 +407,16 @@ mod tests {
             ("XLANG", "x"),
         ]
         .map(|(k, v)| (OsString::from(k), OsString::from(v)));
-        let kept: Vec<_> = env(vars.into_iter()).into_iter().map(|(k, _)| k).collect();
-        assert_eq!(kept, ["LANG", "LC_TIME", "PATH", "XDG_RUNTIME_DIR"]);
+        let kept: Vec<_> = env(vars.into_iter()).into_iter().collect();
+        let want = [
+            ("LANG", "de_DE.UTF-8"),
+            ("LC_TIME", "C"),
+            ("PATH", "/usr/bin"),
+            ("XDG_RUNTIME_DIR", "/run/user/1000"),
+            ("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent"),
+        ]
+        .map(|(k, v)| (OsString::from(k), OsString::from(v)));
+        assert_eq!(kept, want);
     }
 
     #[test]
@@ -459,7 +478,9 @@ mod tests {
         let fd2 = std::fs::read_to_string(seen.with_extension("fd")).unwrap();
         assert_eq!(fd2.trim(), "/dev/null", "stderr goes nowhere");
         let envs = std::fs::read_to_string(seen.with_extension("env")).unwrap();
-        for line in envs.lines() {
+        let no_bus = format!("{}={}", NO_BUS.0, NO_BUS.1);
+        assert!(envs.lines().any(|l| l == no_bus), "{envs}");
+        for line in envs.lines().filter(|l| *l != no_bus) {
             let name = line.split('=').next().unwrap();
             assert!(
                 kept(OsStr::new(name)) || ["PWD", "SHLVL", "_", "OLDPWD"].contains(&name),

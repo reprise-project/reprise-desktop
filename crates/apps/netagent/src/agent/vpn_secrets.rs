@@ -181,6 +181,10 @@ impl Agent {
             data.iter().map(|(k, v)| (k.as_str(), v.as_str())),
             known.0.iter().map(|(k, v)| (k.as_str(), v.as_str())),
         );
+        let handed: Vec<String> = (known.0.iter())
+            .filter(|(_, v)| !v.is_empty())
+            .map(|(k, _)| k.clone())
+            .collect();
         drop(known);
         let request = dialog::Request {
             uuid: &uuid,
@@ -244,10 +248,21 @@ impl Agent {
             Error::Failed(format!("the auth dialog's answer is unreadable: {e}"))
         })?;
         drop(out);
-        // A dialog may read the keyring itself: what it says of a refused secret is dropped too.
-        answer.given.0.retain(|(k, _)| !refused.contains(k));
+        // What a dialog gives for a refused secret, or for a kept one the agent did not hand it,
+        // is dropped, whatever its source; the box asks for a kept one the dialog gave as found.
+        let unhanded = |k: &String| kept.contains(k) && !handed.contains(k);
+        let withheld = |k: &String| refused.contains(k) || unhanded(k);
+        for row in answer.found.drain(..) {
+            if unhanded(&row.key)
+                && !refused.contains(&row.key)
+                && answer.asked.rows.len() < vpn::ROWS_MAX
+            {
+                answer.asked.rows.push(row);
+            }
+        }
+        answer.given.0.retain(|(k, _)| !withheld(k));
         for row in &mut answer.asked.rows {
-            if refused.contains(&row.key) {
+            if withheld(&row.key) {
                 row.value = Zeroizing::default();
             }
         }

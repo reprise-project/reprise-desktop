@@ -1,9 +1,10 @@
 //! A VPN plugin's auth dialog run with a window of its own, for a plugin without the external UI
 //! mode. It starts as [`super::dialog`] starts one (stdin only, a cleared environment, a process
 //! group of its own) and reads the same input, with the display's variables kept so it can show its
-//! window. It answers with `key\nvalue\n` pairs, ended by two empty lines, which the agent
-//! answers with `QUIT\n\n`. The answer counts once the dialog exits with 0; any other exit is the
-//! user's cancel. Its window is no prompt of the agent's, so it maps behind the focused one.
+//! window, and the accessibility bus's address so a screen reader sees it. It answers with
+//! `key\nvalue\n` pairs, ended by two empty lines, which the agent answers with `QUIT\n\n`. The
+//! answer counts once the dialog exits with 0; any other exit is the user's cancel. Its window is
+//! no prompt of the agent's, so it maps behind the focused one.
 
 use std::ffi::OsString;
 use std::fmt;
@@ -35,10 +36,16 @@ pub fn argv(r: &Request<'_>, takes_hints: bool) -> Vec<OsString> {
     dialog::args(r, takes_hints, false)
 }
 
-/// The part of `vars` the dialog keeps: [`dialog::env`]'s, and [`DISPLAY_ENV`].
-pub fn env(vars: impl Iterator<Item = (OsString, OsString)>) -> Vec<(OsString, OsString)> {
-    vars.filter(|(k, _)| dialog::kept(k) || DISPLAY_ENV.iter().any(|d| k == d))
-        .collect()
+/// The part of `vars` the dialog keeps: [`dialog::env`]'s and [`DISPLAY_ENV`], with the
+/// accessibility bus at `a11y`, which has no keyring, in place of the session bus.
+pub fn env(
+    vars: impl Iterator<Item = (OsString, OsString)>,
+    a11y: Option<&str>,
+) -> Vec<(OsString, OsString)> {
+    let a11y = a11y.map(|a| (OsString::from("AT_SPI_BUS_ADDRESS"), OsString::from(a)));
+    dialog::with_no_bus(
+        (vars.filter(|(k, _)| dialog::kept(k) || DISPLAY_ENV.iter().any(|d| k == d))).chain(a11y),
+    )
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -216,7 +223,7 @@ mod tests {
     }
 
     #[test]
-    fn the_argv_has_no_external_ui_mode_and_the_environment_keeps_the_display() {
+    fn the_argv_has_no_external_ui_mode_and_the_environment_has_the_display_and_a11y_bus() {
         let a: Vec<String> = argv(&req(), false)
             .into_iter()
             .map(|a| a.into_string().unwrap())
@@ -239,10 +246,35 @@ mod tests {
             ("WAYLAND_DISPLAY", "wayland-1"),
             ("DISPLAY", ":0"),
             ("HOME", "/home/user"),
+            ("DBUS_SESSION_BUS_ADDRESS", "unix:path=/run/user/1000/bus"),
         ]
         .map(|(k, v)| (OsString::from(k), OsString::from(v)));
-        let kept: Vec<_> = env(vars.into_iter()).into_iter().map(|(k, _)| k).collect();
-        assert_eq!(kept, ["LANG", "WAYLAND_DISPLAY", "DISPLAY"]);
+        let a11y = "unix:path=/run/user/1000/at-spi/bus";
+        let kept: Vec<_> = env(vars.clone().into_iter(), Some(a11y))
+            .into_iter()
+            .collect();
+        let want = [
+            ("LANG", "C"),
+            ("WAYLAND_DISPLAY", "wayland-1"),
+            ("DISPLAY", ":0"),
+            ("AT_SPI_BUS_ADDRESS", a11y),
+            ("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent"),
+        ]
+        .map(|(k, v)| (OsString::from(k), OsString::from(v)));
+        assert_eq!(kept, want);
+        let without: Vec<_> = env(vars.into_iter(), None)
+            .into_iter()
+            .map(|(k, _)| k)
+            .collect();
+        assert_eq!(
+            without,
+            [
+                "LANG",
+                "WAYLAND_DISPLAY",
+                "DISPLAY",
+                "DBUS_SESSION_BUS_ADDRESS"
+            ]
+        );
     }
 
     #[test]
@@ -298,7 +330,7 @@ mod tests {
         let program = crate::vpn::testdir::trusting(&[], d.path())
             .open(&script)
             .unwrap();
-        let env = env(std::env::vars_os());
+        let env = env(std::env::vars_os(), None);
         let a = argv(&req(), false);
         zbus::block_on(run(
             &program,
