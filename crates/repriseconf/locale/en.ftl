@@ -16,6 +16,7 @@ keybind-maximize = Maximize
 keybind-minimize = Minimize
 keybind-windowmenu = Window menu
 keybind-showdesktop = Show the desktop
+keybind-minimize-others = Minimize the other windows
 keybind-peek-desktop = Peek at the desktop
 keybind-toggleframe = Hide or show the frame
 keybind-alwaysontop = Always on top
