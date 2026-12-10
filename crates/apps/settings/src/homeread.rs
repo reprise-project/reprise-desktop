@@ -383,7 +383,13 @@ impl SettingsApp {
         let pages = [
             (
                 Page::FontsAndIcons,
-                crate::pages::fonts_and_icons(a, &themes.icons, &themes.gtk, themes.qt_tools),
+                crate::pages::fonts_and_icons(
+                    a,
+                    &themes.icons,
+                    &themes.gtk,
+                    themes.qt_tools,
+                    self.smooth_w,
+                ),
             ),
             (Page::Cursor, crate::pages::cursor(a, &themes.cursors)),
             (Page::Sound, crate::pages::sound(a, &themes.sounds)),

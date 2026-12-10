@@ -42,7 +42,7 @@ use crate::model::{
     ENCODERS, FONT_SMOOTHINGS, FRAME_RATES, GESTURE_FINGERS, HOT_CORNERS, INTERFACES, LOCK_GRACES,
     LOCK_MEDIA, Label, MENU_ANIMATIONS, PAGER_MARKS, PNG_COMPRESSIONS, POSITIONS,
     QT_PLATFORM_THEMES, RATE_MODES, RECORD_FRAME_RATES, REMOTE_ENCODERS, REMOTE_QUALITIES,
-    SHOT_FORMATS, STARTMENU_POWERS, STARTMENU_STYLES, SWITCH_ANIMATIONS, SWITCHER_SIZES,
+    SHOT_FORMATS, STARTMENU_POWERS, STARTMENU_STYLES, SUBPIXELS, SWITCH_ANIMATIONS, SWITCHER_SIZES,
     SWITCHER_STYLES, Settings, Shortcut, TASKBAR_BUTTONS, TASKBAR_POSITIONS, TEXT_SIZES,
     TITLE_DOUBLE_CLICKS, VIDEO_CODECS, VISUAL_BELLS, WATER_STYLES, XkbPick, keys_for,
     remote_quality_row,
@@ -334,6 +334,7 @@ pub(super) fn binds() -> Vec<Bind> {
         Bind::Text("font_family", lens!(font_family)),
         Bind::Num("font_size_px", lens!(font_size_px)),
         Bind::Flag("font_antialias", lens!(font_antialias)),
+        Bind::Named("font_subpixel", lens!(font_subpixel), SUBPIXELS),
         Bind::Text("font_shell_dlg", lens!(font_shell_dlg)),
         Bind::Choice("icon_theme", lens!(icon_theme)),
         Bind::ChoiceOrDefault("cursor_theme", lens!(cursor_theme), CURSOR_FIXED_ROWS),
@@ -918,6 +919,10 @@ pub fn follow(sheet: &mut PropSheet, s: &Settings) {
         DESKTOP_MOTION_NOTE,
         &if moving { String::new() } else { motion_note() },
     );
+    let fonts = &mut sheet.pages[Page::FontsAndIcons.index()];
+    for id in ["subpixel_label", "font_subpixel"] {
+        fonts.set_enabled(id, s.font_antialias);
+    }
     let nl = &mut sheet.pages[Page::NightLight.index()];
     for id in NL_CONTROLS {
         nl.set_enabled(id, s.nl_enabled);

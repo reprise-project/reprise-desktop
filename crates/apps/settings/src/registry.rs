@@ -26,6 +26,8 @@ pub struct Sources<'a> {
     /// The layout an empty `[keyboard] layout` gives ([`crate::pages::system_layout`]).
     pub system_layout: &'a str,
     pub heads: &'a [repriseapp::heads::Head],
+    /// What [`pages::smooth_w`] measured, or [`pages::SMOOTH_W`] before the text is known.
+    pub smooth_w: i32,
 }
 
 /// An installed theme: the folder the config names it by, and the name it shows.
@@ -49,9 +51,13 @@ pub fn build(p: Page, src: &Sources, a: Area) -> Form {
             a,
         ),
         Page::NightLight => pages::night_light(a),
-        Page::FontsAndIcons => {
-            pages::fonts_and_icons(a, src.icon_themes, src.gtk_themes, src.qt_tools)
-        }
+        Page::FontsAndIcons => pages::fonts_and_icons(
+            a,
+            src.icon_themes,
+            src.gtk_themes,
+            src.qt_tools,
+            src.smooth_w,
+        ),
         Page::Effects => pages::effects(a),
         Page::Taskbar => pages::taskbar(a),
         Page::StartMenu => crate::menupage::page(a, true),
@@ -167,6 +173,7 @@ mod tests {
                 models: &[],
                 system_layout: "us",
                 heads: &[],
+                smooth_w: pages::SMOOTH_W,
             },
         )
     }
@@ -389,6 +396,7 @@ mod tests {
             models: &[],
             system_layout: "us",
             heads: &[],
+            smooth_w: pages::SMOOTH_W,
         };
         let glass = Settings {
             interface: "glass".into(),

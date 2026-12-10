@@ -1143,6 +1143,7 @@ pub(crate) mod tests {
                 models: &[],
                 system_layout: "us",
                 heads: &[],
+                smooth_w: crate::pages::SMOOTH_W,
             },
         );
         sheet.tabs.open = Page::DefaultPrograms.index();

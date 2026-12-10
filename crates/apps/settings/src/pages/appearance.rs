@@ -7,11 +7,13 @@ use super::{
 use reprisekit::classic::widgets::LINE_H;
 use reprisekit::controls::form::{Control, Form, Item};
 use reprisekit::raster::Rect;
-use reprisekit::theme::FontConfig;
+use reprisekit::text::TextRenderer;
+use reprisekit::theme::{FontConfig, Theme};
 use reprisekit::trackbar::TrackBar;
 
 use crate::model::{
-    EFFECTS_MS_MAX, FONT_SMOOTHINGS, MENU_ANIMATIONS, QT_PLATFORM_THEMES, reprise_toolkit_row,
+    EFFECTS_MS_MAX, FONT_SMOOTHINGS, MENU_ANIMATIONS, QT_PLATFORM_THEMES, SUBPIXELS,
+    reprise_toolkit_row,
 };
 use crate::registry::ThemeRow;
 use reprisekit::tr;
@@ -19,6 +21,15 @@ use reprisekit::tr;
 const BROWSE_W: i32 = 66;
 /// The Fonts group's Size column: its up-down and the px after it.
 const SIZE_W: i32 = updown::WIDTH + 6 + 20;
+/// The Subpixels label and choice. They sit at [`SUBPIXEL_BESIDE`] in the group, right of the
+/// "Smooth the edges" check box, when the column is [`SUBPIXEL_SHARED_GW`] wide and the box with
+/// its label is at most [`SMOOTH_W`] wide; else on a row of their own under it.
+const SUBPIXEL_LABEL_W: i32 = 60;
+const SUBPIXEL_COMBO_W: i32 = 100;
+/// The room the "Smooth the edges" check box and its label have left of the Subpixels label.
+pub const SMOOTH_W: i32 = 128;
+const SUBPIXEL_BESIDE: i32 = 88 + SMOOTH_W + 8;
+const SUBPIXEL_SHARED_GW: i32 = SUBPIXEL_BESIDE + SUBPIXEL_LABEL_W + 4 + SUBPIXEL_COMBO_W;
 
 /// A font box in the Fonts group, its label on row `y`, its Browse... button (`browse`: id, text,
 /// accessible name) at the right of the edit.
@@ -36,12 +47,23 @@ fn font_field(
     [label, edit, button]
 }
 
+/// The "Smooth the edges" check box's width with its label at 100% text, drawn with `text` in
+/// `forms`: [`fonts_and_icons`] takes it to place the Subpixels row.
+pub fn smooth_w(text: &TextRenderer, forms: &Theme) -> i32 {
+    let label = tr!("pages-appearance-smooth-the-edges");
+    let (shown, _) = reprisekit::text::split_mnemonic(&label);
+    let w = forms.controls().check_label + text.measure(&shown, false, forms.fonts.size_px);
+    forms.text.design(w)
+}
+
 /// `qt_tools` is whether qt6ct or qt5ct is installed, which the Qt combo's Reprise row needs; without either it is greyed.
+/// `smooth_w` is what [`smooth_w`] measured.
 pub fn fonts_and_icons(
     a: Area,
     icon_themes: &[ThemeRow],
     gtk_themes: &[String],
     qt_tools: bool,
+    smooth_w: i32,
 ) -> Form {
     let gw = a.gw();
     let mut items = vec![group(
@@ -103,11 +125,13 @@ pub fn fonts_and_icons(
     ));
 
     let cw = a.combo(Area::MIN.gw() - 88);
+    let shared = a.gw() >= SUBPIXEL_SHARED_GW && smooth_w <= SMOOTH_W;
+    let dy = if shared { 0 } else { 26 };
     items.push(group(
         a,
         "smoothing_group",
         164,
-        72,
+        72 + dy,
         &tr!("pages-appearance-font-smoothing"),
     ));
     items.push(Item::label_at(
@@ -123,26 +147,45 @@ pub fn fonts_and_icons(
         186,
         &tr!("pages-appearance-smooth-the-edges"),
     ));
+    let (label_x, label_w, y) = match shared {
+        true => (GX + SUBPIXEL_BESIDE, SUBPIXEL_LABEL_W, 182),
+        false => (GX, 84, 208),
+    };
+    items.push(Item::label_at(
+        "subpixel_label",
+        label_x,
+        y + 4,
+        label_w,
+        &tr!("pages-appearance-subpixels"),
+    ));
+    let x = label_x + label_w + 4;
+    items.push(choice("font_subpixel", x, y, SUBPIXEL_COMBO_W, SUBPIXELS));
     items.push(Item::label_at(
         "smoothing_label",
         GX,
-        212,
+        212 + dy,
         84,
         &tr!("pages-appearance-other-programs"),
     ));
-    items.push(choice("font_smoothing", GX + 88, 208, cw, FONT_SMOOTHINGS));
+    items.push(choice(
+        "font_smoothing",
+        GX + 88,
+        208 + dy,
+        cw,
+        FONT_SMOOTHINGS,
+    ));
 
     items.push(group(
         a,
         "icons_group",
-        244,
+        244 + dy,
         48,
         &tr!("pages-appearance-icons"),
     ));
     items.push(Item::label_at(
         "theme_label",
         GX,
-        268,
+        268 + dy,
         56,
         &tr!("pages-appearance-theme"),
     ));
@@ -150,7 +193,7 @@ pub fn fonts_and_icons(
     let mut icon_combo = combo(
         "icon_theme",
         GX + 60,
-        264,
+        264 + dy,
         a.combo(Area::MIN.gw() - 60),
         &names,
         8,
@@ -165,7 +208,7 @@ pub fn fonts_and_icons(
     items.push(group(
         a,
         "windows_group",
-        300,
+        300 + dy,
         46,
         &tr!("pages-appearance-window-frames"),
     ));
@@ -173,7 +216,7 @@ pub fn fonts_and_icons(
         "frame_label",
         "frame_width",
         GX,
-        322,
+        322 + dy,
         76,
         &tr!("pages-appearance-frame-width"),
         (0, 32),
@@ -181,7 +224,7 @@ pub fn fonts_and_icons(
     items.push(Item::label_at(
         "frame_units",
         GX + 136,
-        322,
+        322 + dy,
         20,
         &tr!("units-px"),
     ));
@@ -189,7 +232,7 @@ pub fn fonts_and_icons(
         "caption_label",
         "caption_height",
         GX + 164,
-        322,
+        322 + dy,
         88,
         &tr!("pages-appearance-caption-height"),
         (12, 128),
@@ -197,7 +240,7 @@ pub fn fonts_and_icons(
     items.push(Item::label_at(
         "caption_units",
         GX + 312,
-        322,
+        322 + dy,
         20,
         &tr!("units-px"),
     ));
@@ -207,26 +250,32 @@ pub fn fonts_and_icons(
     items.push(group(
         a,
         "toolkits_group",
-        354,
+        354 + dy,
         88,
         &tr!("pages-appearance-programs"),
     ));
     items.push(Item::label_at(
         "gtk_label",
         GX,
-        376,
+        376 + dy,
         84,
         &tr!("pages-appearance-gtk-theme"),
     ));
-    items.push(combo("gtk_theme", GX + 88, 372, cw, &gtk, 8));
+    items.push(combo("gtk_theme", GX + 88, 372 + dy, cw, &gtk, 8));
     items.push(Item::label_at(
         "qt_label",
         GX,
-        402,
+        402 + dy,
         84,
         &tr!("pages-appearance-qt-style"),
     ));
-    let mut qt = choice("qt_platform_theme", GX + 88, 398, cw, QT_PLATFORM_THEMES);
+    let mut qt = choice(
+        "qt_platform_theme",
+        GX + 88,
+        398 + dy,
+        cw,
+        QT_PLATFORM_THEMES,
+    );
     if let Control::Combo(c) = &mut qt.control
         && let Some(row) = c.items.iter_mut().find(|i| i.text == reprise_toolkit_row())
     {
@@ -236,12 +285,12 @@ pub fn fonts_and_icons(
     items.push(Item::check(
         "gtk4_colors",
         GX,
-        424,
+        424 + dy,
         &tr!("pages-appearance-gtk4-and-libadwaita-in-the-looks"),
     ));
     items.push(Item::new(
         "toolkits_note",
-        Rect::new(X, 444, a.w, LINE_H),
+        Rect::new(X, 444 + dy, a.w, LINE_H),
         Control::Lines(vec![tr!("pages-appearance-qt-and-gtk4-programs-take-a")]),
     ));
 
