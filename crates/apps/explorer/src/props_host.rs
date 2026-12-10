@@ -1088,6 +1088,13 @@ impl Explorer {
         if p.labelling {
             return Reply::none();
         }
+        if p.restore.is_some() {
+            return if close {
+                self.close_props(ctx)
+            } else {
+                Reply::none()
+            };
+        }
         if let (Some(picked), Some(label)) = (p.relabel.clone(), p.label_move()) {
             return self.relabel_from_sheet(picked, label, sheet, close, ctx);
         }
