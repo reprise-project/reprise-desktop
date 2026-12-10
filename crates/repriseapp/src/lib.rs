@@ -66,6 +66,7 @@ mod reply;
 pub mod resizeform;
 mod runloop;
 pub mod saveas;
+mod shmpool;
 mod sizing;
 pub mod sound;
 mod tabgroup;

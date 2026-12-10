@@ -4,7 +4,7 @@ use crate::layer::Layer;
 use crate::look::CAPTION_FIT;
 use crate::runloop::NoEvents;
 use crate::sizing::draw_scale;
-use crate::{Event, Host, MAIN, Scaling, Shell, WinId, filedlg};
+use crate::{Event, Host, MAIN, Scaling, Shell, WinId, filedlg, shmpool};
 use reprisekit::controls::form;
 use reprisekit::controls::menu::MenuCtx;
 use reprisekit::raster::{Canvas, Rect};
@@ -23,7 +23,7 @@ use smithay_client_toolkit::{
 use std::time::{Duration, Instant};
 use wayland_client::{
     Connection, QueueHandle,
-    protocol::{wl_output, wl_shm, wl_surface},
+    protocol::{wl_output, wl_surface},
 };
 
 impl Host {
@@ -466,12 +466,9 @@ pub(crate) fn ready_buffer(
     shm: &Shm,
     (bw, bh): (i32, i32),
 ) -> Result<(usize, bool), String> {
-    let stride = bw * 4;
     if pool.is_none() {
-        // SCTK rounds a slot up to 64 bytes; a pool a byte short of
-        // that doubles itself on the first allocation.
-        let len = ((bh * stride) as usize + 63) & !63;
-        let made = SlotPool::new(len.max(64), shm).map_err(|e| format!("shm pool: {e}"))?;
+        let made = shmpool::new_pool(bw as usize * bh as usize * 4, shm)
+            .map_err(|e| format!("shm pool: {e}"))?;
         *pool = Some(made);
     }
     let pool = pool.as_mut().expect("made above");
@@ -480,9 +477,8 @@ pub(crate) fn ready_buffer(
         .map(|b| b.as_ref().map(|b| b.canvas(pool).is_some()));
     let (k, make) = next_buffer(free, attached);
     if make {
-        let (buffer, _) = pool
-            .create_buffer(bw, bh, stride, wl_shm::Format::Argb8888)
-            .map_err(|e| format!("shm buffer: {e}"))?;
+        let (buffer, _) =
+            shmpool::create_buffer(pool, bw, bh).map_err(|e| format!("shm buffer: {e}"))?;
         buffers[k] = Some(buffer);
     }
     Ok((k, make))
