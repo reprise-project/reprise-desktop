@@ -491,7 +491,8 @@ fn draw_day_box<'a>(
 }
 
 /// A month calendar's step-back (`Arrow::Left`) or step-on arrow in `r`: the
-/// style's bare arrow centred in `r`, else Classic's raised arrow button.
+/// style's bare arrow centred in `r`, else its push button with a
+/// [`CALENDAR_ARROW`] px arrow on it, else Classic's raised arrow button.
 pub fn draw_calendar_arrow(c: &mut Canvas, p: &Paint, r: Rect, arrow: Arrow, hot: bool) {
     let part = if arrow == Arrow::Left {
         Part::CalendarPrev
@@ -505,8 +506,25 @@ pub fn draw_calendar_arrow(c: &mut Canvas, p: &Paint, r: Rect, arrow: Arrow, hot
         st.draw(c, r, part, state, p.s);
         return;
     }
-    classic::widgets::draw_arrow_button(c, p, r, arrow, true)
+    if !styled_button(p) {
+        return classic::widgets::draw_arrow_button(c, p, r, arrow, true);
+    }
+    let ptr = if hot {
+        Interaction::Hot
+    } else {
+        Interaction::Idle
+    };
+    draw_button_face(c, p, r, true, ptr);
+    let glyph = if arrow == Arrow::Left {
+        shape::Glyph::ArrowLeft
+    } else {
+        shape::Glyph::ArrowRight
+    };
+    ink_face_glyph(c, p, r, ptr, (glyph, CALENDAR_ARROW), true);
 }
+
+/// The arrow's box on a styled calendar arrow button, px a side at scale 1.
+const CALENDAR_ARROW: i32 = 8;
 
 /// The clock popup's analog clock at `time` (hour 0..23, minute, second) in the square `r`
 /// (device px). Classic has none and draws nothing.
@@ -1455,6 +1473,19 @@ pub fn draw_glyph_button(
     px: u32,
 ) {
     draw_button(c, text, p, r, "", false, ptr, enabled, focus, px);
+    ink_face_glyph(c, p, r, ptr, (glyph, size), enabled);
+}
+
+/// `glyph` in a `size` px box on the button face `r`, placed and inked as
+/// [`draw_glyph_button`] places and inks it.
+fn ink_face_glyph(
+    c: &mut Canvas,
+    p: &Paint,
+    r: Rect,
+    ptr: Interaction,
+    (glyph, size): (crate::shape::Glyph, i32),
+    enabled: bool,
+) {
     let s = p.s;
     let (x, y) = glyph_at(p, r, ptr, (size * s, size * s));
     let cs = c.scale();
