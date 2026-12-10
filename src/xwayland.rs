@@ -77,9 +77,9 @@ pub struct Xwayland {
     pid: i32,
     /// The Xwayland server's pidfd, through which `stop` signals it.
     pidfd: Option<OwnedFd>,
-    /// The display, None once X11 programs cannot run.
+    /// The display, held from `start` to the end of the session.
     sockets: Option<sockets::Sockets>,
-    /// The display's cookie, beside `sockets`.
+    /// The display's cookie, None once X11 programs cannot run.
     cookie: Option<auth::Cookie>,
     /// The watches on the sockets while no server runs.
     watches: Vec<RegistrationToken>,
@@ -286,11 +286,9 @@ fn watch(state: &mut State) {
     }
 }
 
-/// Xwayland's arguments past Smithay's own: the handed-over sockets and the cookie file.
-fn server_args(sockets: Vec<String>, auth: &std::path::Path) -> Vec<std::ffi::OsString> {
-    let mut args: Vec<std::ffi::OsString> = sockets.into_iter().map(Into::into).collect();
-    args.extend(["-auth".into(), auth.as_os_str().to_owned()]);
-    args
+/// Xwayland's arguments past Smithay's own: the cookie file.
+fn server_args(auth: &std::path::Path) -> [std::ffi::OsString; 2] {
+    ["-auth".into(), auth.as_os_str().to_owned()]
 }
 
 /// An X11 program connected: spawn Xwayland with the display's sockets,
@@ -302,30 +300,22 @@ fn spawn(state: &mut State) {
     for token in state.xwayland.watches.drain(..) {
         state.handle.remove(token);
     }
-    let (Some(sockets), Some(cookie)) = (&mut state.xwayland.sockets, &state.xwayland.cookie)
-    else {
+    let (Some(sockets), Some(cookie)) = (&state.xwayland.sockets, &state.xwayland.cookie) else {
         return;
     };
     let display = sockets.display();
-    let auth = cookie.path().to_owned();
-    let handed = match sockets.hand_over() {
-        Ok(h) => h,
-        Err(e) => return give_up(state, &e.to_string()),
-    };
-    let args = server_args(handed.args(), &auth);
     let spawned = crate::spawn::with_signals_unblocked(|| {
-        XWayland::spawn(
+        XWayland::spawn_on_display(
             &state.dh,
             display,
+            &sockets.listeners(),
             std::iter::empty::<(&str, &str)>(),
-            args,
-            false,
+            server_args(cookie.path()),
             Stdio::null(),
             Stdio::inherit(),
             |_| {},
         )
     });
-    drop(handed);
     let (xwayland, client) = match spawned {
         Ok(x) => x,
         Err(e) => return give_up(state, &e.to_string()),
@@ -386,14 +376,13 @@ fn stop(state: &mut State) {
     }
 }
 
-/// After the X server went: hold the display again and wait for the next
-/// program, unless it was the [`EARLY_EXITS_MAX`]th to die at its start within
-/// [`EARLY_WINDOW`].
+/// After the X server went: wait for the next program on the display, unless
+/// it was the [`EARLY_EXITS_MAX`]th to die at its start within [`EARLY_WINDOW`].
 fn restart(state: &mut State) {
     if let Some(token) = state.xwayland.source.take() {
         state.handle.remove(token);
     }
-    if !state.xwayland.watches.is_empty() || state.xwayland.sockets.is_none() {
+    if !state.xwayland.watches.is_empty() || state.xwayland.cookie.is_none() {
         return;
     }
     let ran = state.xwayland.started.map(|t| t.elapsed());
@@ -406,26 +395,12 @@ fn restart(state: &mut State) {
     if ran.is_none_or(|r| r <= RESTART_AFTER) {
         log::warn!("Xwayland died at its start; the next X11 program starts it again");
     }
-    let Some(sockets) = state.xwayland.sockets.as_mut() else {
-        return;
-    };
-    if let Err(e) = sockets.take_back() {
-        log::warn!(
-            "X11 display :{} is taken ({e}); trying another",
-            sockets.display()
-        );
-        state.xwayland.sockets = None;
-        state.xwayland.cookie = None;
-        state.env.x11 = None;
-        start(state);
-        crate::spawn::export_session_env(&state.env);
-        return;
-    }
     watch(state);
 }
 
-/// X11 programs cannot run: let go of the display, take `DISPLAY` out
-/// of the session and say so once.
+/// X11 programs cannot run: refuse connections on the display, which stays
+/// held so no other server takes it, take `DISPLAY` out of the session and
+/// say so once.
 fn give_up(state: &mut State, why: &str) {
     log::warn!("{why}; X11 programs will not run");
     crate::notifyview::notice(
@@ -437,7 +412,9 @@ fn give_up(state: &mut State, why: &str) {
     for token in state.xwayland.watches.drain(..) {
         state.handle.remove(token);
     }
-    state.xwayland.sockets = None;
+    if let Some(Err(e)) = state.xwayland.sockets.as_ref().map(|s| s.refuse()) {
+        log::warn!("X11 display: {e}");
+    }
     state.xwayland.cookie = None;
     state.env.x11 = None;
     crate::spawn::unpublish_x11(&state.env);
@@ -1444,15 +1421,96 @@ mod tests {
     }
 
     #[test]
-    fn xwayland_is_told_the_cookie_file() {
-        let args = server_args(
-            vec!["-listenfd".into(), "7".into()],
-            std::path::Path::new("/run/user/1000/reprise/xauth-1"),
+    fn a_display_given_up_stays_held_and_refuses_programs() {
+        use std::io::{ErrorKind, Read};
+        use std::os::linux::net::SocketAddrExt;
+        use std::os::unix::net::{SocketAddr, UnixStream};
+        let mut h = crate::harness::Harness::new();
+        crate::harness::x11::make_socket_dir();
+        start(&mut h.state);
+        let (display, _) = h.state.xwayland.display().expect("a display");
+        let path = format!("/tmp/.X11-unix/X{display}");
+        let addr = SocketAddr::from_abstract_name(&path).unwrap();
+        let mut waiting = [
+            UnixStream::connect_addr(&addr).unwrap(),
+            UnixStream::connect(&path).unwrap(),
+        ];
+        give_up(&mut h.state, "test");
+
+        for stream in &mut waiting {
+            stream
+                .set_read_timeout(Some(std::time::Duration::from_secs(5)))
+                .unwrap();
+            let read = stream.read(&mut [0; 1]);
+            assert!(
+                matches!(read, Ok(0))
+                    || read.as_ref().is_err_and(|e| {
+                        !matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut)
+                    }),
+                "a queued connection is closed, got {read:?}"
+            );
+        }
+        assert_held(display);
+        assert_eq!(
+            UnixStream::connect_addr(&addr).unwrap_err().kind(),
+            ErrorKind::ConnectionRefused
         );
         assert_eq!(
-            args,
-            ["-listenfd", "7", "-auth", "/run/user/1000/reprise/xauth-1"]
+            UnixStream::connect(&path).unwrap_err().kind(),
+            ErrorKind::ConnectionRefused
         );
+    }
+
+    #[test]
+    fn a_display_stays_held_while_xwayland_runs_and_after_it_stops() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let Some(_x) = h.connect_x11() else {
+            return;
+        };
+        let (display, _) = h.state.xwayland.display().expect("a display");
+        assert_held(display);
+
+        stop(&mut h.state);
+        h.until("the display waits for the next program", |s| {
+            s.xwayland.source.is_none() && !s.xwayland.watches.is_empty()
+        });
+        assert_held(display);
+
+        let Some(_again) = h.connect_x11() else {
+            return;
+        };
+        assert_eq!(h.state.xwayland.display().map(|d| d.0), Some(display));
+        assert_held(display);
+    }
+
+    /// No other X server can take `display`: its lock file and abstract
+    /// name are taken.
+    fn assert_held(display: u32) {
+        use std::io::ErrorKind;
+        use std::os::linux::net::SocketAddrExt;
+        use std::os::unix::net::{SocketAddr, UnixListener};
+        let addr = SocketAddr::from_abstract_name(format!("/tmp/.X11-unix/X{display}")).unwrap();
+        assert_eq!(
+            UnixListener::bind_addr(&addr).unwrap_err().kind(),
+            ErrorKind::AddrInUse,
+            "the abstract name stays bound"
+        );
+        let lock = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(format!("/tmp/.X{display}-lock"));
+        assert_eq!(
+            lock.unwrap_err().kind(),
+            ErrorKind::AlreadyExists,
+            "the lock file stays"
+        );
+    }
+
+    #[test]
+    fn xwayland_is_told_the_cookie_file() {
+        let args = server_args(std::path::Path::new("/run/user/1000/reprise/xauth-1"));
+        assert_eq!(args, ["-auth", "/run/user/1000/reprise/xauth-1"]);
     }
 
     fn xterm() -> Premap {
