@@ -1,7 +1,8 @@
 //! Per-output commit threads. Main renders and assigns planes; each driven CRTC's thread runs
 //! the KMS commits (frames, power-off, gamma, link retrain) and finally drops the output's
-//! compositor, so a commit stuck in the kernel stalls that output alone. `Track` is main's view
-//! of one output; at most one job is outstanding per output.
+//! compositor, so a commit stuck in the kernel stalls that output alone. Main commits a
+//! cursor-only flip itself (`main_commits`). `Track` is main's view of one output; at most one
+//! job is outstanding per output.
 
 use std::{
     ops::{Deref, DerefMut},
@@ -85,7 +86,7 @@ pub enum Job<P> {
     Exit,
 }
 
-/// A finished job, as the thread reports it.
+/// A finished job, as the thread reports it or main's own cursor flip (`commit_here`).
 #[derive(Debug)]
 pub struct Done<O> {
     pub kind: Kind,
@@ -93,6 +94,8 @@ pub struct Done<O> {
     /// Around the commit itself, after any `REPRISE_COMMIT_DELAY` sleep.
     pub started: Instant,
     pub ended: Instant,
+    /// Main committed it (`commit_here`), not the thread.
+    pub on_main: bool,
 }
 
 #[derive(Debug)]
@@ -140,6 +143,15 @@ impl<C: Frames> Scanout<C> {
     /// Commits the rendered frame; fails while the last one waits for its vblank.
     pub fn queue_frame(&mut self) -> Result<(), String> {
         off_main();
+        self.queue()
+    }
+
+    /// Commits a frame that only moved the cursor plane, on main (`main_commits`).
+    pub fn queue_cursor_frame(&mut self) -> Result<(), String> {
+        self.queue()
+    }
+
+    fn queue(&mut self) -> Result<(), String> {
         if self.pending {
             return Err("the last frame still waits for its vblank".into());
         }
@@ -164,7 +176,8 @@ impl<C: Frames> Scanout<C> {
     }
 }
 
-/// Frames are committed on the output's thread only (main renders and assigns planes).
+/// Frames are committed on the output's thread (main renders and assigns planes), except a
+/// cursor-only flip (`queue_cursor_frame`).
 fn off_main() {
     debug_assert_ne!(
         std::thread::current().name(),
@@ -225,6 +238,9 @@ impl Delay {
 pub struct Thread<P> {
     jobs: mpsc::Sender<Job<P>>,
     handle: Option<JoinHandle<()>>,
+    delay: Option<Delay>,
+    /// A cursor flip main committed took past `MAIN_SLOW` (`main_took`).
+    main_slow: bool,
 }
 
 impl<P: Send + 'static> Thread<P> {
@@ -268,6 +284,7 @@ impl<P: Send + 'static> Thread<P> {
                         result,
                         started,
                         ended: Instant::now(),
+                        on_main: false,
                     };
                     if replies.send((id, Reply::Done(done))).is_err() {
                         break;
@@ -279,6 +296,8 @@ impl<P: Send + 'static> Thread<P> {
         Ok(Thread {
             jobs,
             handle: Some(handle),
+            delay,
+            main_slow: false,
         })
     }
 
@@ -287,10 +306,57 @@ impl<P: Send + 'static> Thread<P> {
         self.jobs.send(job).is_ok()
     }
 
+    /// Whether main commits a cursor-only frame of `kind` itself (`main_commits`): never again
+    /// once one it committed was slow (`main_took`).
+    pub fn main_commits(&self, kind: Kind, ready: bool) -> bool {
+        !self.main_slow && main_commits(kind, self.delay, ready)
+    }
+
+    /// A cursor flip main committed took `took`, wall time, so main preempted under load counts
+    /// too. Past `MAIN_SLOW` this output's cursor flips go to the thread until the output is
+    /// enabled again (a new thread); true when this one sent them there.
+    pub fn main_took(&mut self, took: Duration) -> bool {
+        let first = took > MAIN_SLOW && !self.main_slow;
+        self.main_slow |= first;
+        first
+    }
+
     /// Asks the thread to drop its committer and end once its current job is done.
     pub fn exit(&mut self) -> Option<JoinHandle<()>> {
         let _ = self.jobs.send(Job::Exit);
         self.handle.take()
+    }
+}
+
+/// A cursor flip main commits that takes longer than this freezes the pointer visibly; its
+/// output's cursor flips go back to the thread until it is enabled again (`Thread::main_took`).
+pub const MAIN_SLOW: Duration = Duration::from_millis(50);
+
+/// Whether main commits a frame that only moved the cursor plane itself instead of handing it to
+/// the thread: a page flip without a modeset, which the kernel queues without waiting, while
+/// `ready` (the device is `quiet` and the output's `Track` idle) and no `delay` holds that
+/// commit back. The flip then waits only on locks main's plane tests already take, and skips
+/// two wake-ups, a few hundred microseconds on a core in a deep idle state.
+pub fn main_commits(kind: Kind, delay: Option<Delay>, ready: bool) -> bool {
+    ready && kind == (Kind::Flip { modeset: false }) && !delay.is_some_and(|d| d.applies(kind))
+}
+
+/// Commit `kind`, a flip `main_commits` allowed, on main as the thread would: `track` takes it
+/// as sent, and the caller finishes the returned `Done` as the thread's reply.
+pub fn commit_here<C: Frames, M, O: Default>(
+    track: &mut Track<M>,
+    scanout: &mut Scanout<C>,
+    kind: Kind,
+) -> Done<O> {
+    let started = Instant::now();
+    track.sent(kind, started);
+    let result = scanout.queue_cursor_frame().map(|()| O::default());
+    Done {
+        kind,
+        result,
+        started,
+        ended: Instant::now(),
+        on_main: true,
     }
 }
 
@@ -312,7 +378,8 @@ pub fn join_until(threads: Vec<JoinHandle<()>>, deadline: Duration) -> usize {
     }
 }
 
-/// One commit's timings: main to thread, the commit itself, thread back to main.
+/// One commit's timings: main to thread, the commit itself, thread back to main. A flip main
+/// committed has only the commit.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Times {
     pub to_thread: Duration,
@@ -435,8 +502,9 @@ impl<M> Track<M> {
         self.retry_at
     }
 
-    /// A job went to the thread. A frame goes only from `Idle`; a power-off also from
-    /// `Flipping`, whose vblank may then come during the job.
+    /// A job went to the thread, or main commits a cursor flip itself (`commit_here`). A frame
+    /// goes only from `Idle`; a power-off also from `Flipping`, whose vblank may then come
+    /// during the job.
     pub fn sent(&mut self, kind: Kind, now: Instant) {
         debug_assert!(!self.busy(), "one job at a time per output");
         self.phase = Phase::Busy { kind, since: now };
@@ -917,6 +985,64 @@ mod tests {
         assert!(modesets.applies(MODESET) && !modesets.applies(FLIP));
         assert!(!modesets.applies(Kind::Clear));
         assert!(d("HDMI-A-1:20").unwrap().applies(Kind::Gamma));
+    }
+
+    #[test]
+    fn main_commits_only_a_ready_page_flip_no_delay_holds() {
+        let d = |v| Delay::parse(v, "HDMI-A-1");
+        assert!(main_commits(FLIP, None, true));
+        assert!(
+            !main_commits(FLIP, None, false),
+            "not while the device is busy or the output's job is out"
+        );
+        assert!(main_commits(FLIP, d("HDMI-A-1:20:modeset"), true));
+        assert!(!main_commits(FLIP, d("HDMI-A-1:20"), true));
+        for kind in [
+            MODESET,
+            Kind::Clear,
+            Kind::Gamma,
+            Kind::Retrain,
+            Kind::Reset,
+        ] {
+            assert!(!main_commits(kind, None, true), "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn one_slow_flip_on_main_sends_the_outputs_cursor_flips_to_the_thread() {
+        let (replies, _done) = smithay::reexports::calloop::channel::channel();
+        let mut t = Thread::<()>::spawn("A", 0u8, Quick, None, replies).unwrap();
+        assert!(!t.main_took(MAIN_SLOW), "a flip at the limit stays on main");
+        assert!(t.main_commits(FLIP, true));
+        assert!(t.main_took(MAIN_SLOW + Duration::from_millis(1)));
+        assert!(!t.main_commits(FLIP, true));
+        assert!(!t.main_took(Duration::from_secs(1)), "it is reported once");
+        assert!(!t.main_took(Duration::ZERO));
+        assert!(
+            !t.main_commits(FLIP, true),
+            "for as long as the thread runs"
+        );
+    }
+
+    #[test]
+    fn a_flip_main_commits_is_one_commit_and_leaves_the_track_as_the_thread_would() {
+        for ok in [true, false] {
+            let mut s = Scanout::new(Drm::default());
+            if !ok {
+                s.queue_frame().unwrap();
+            }
+            let mut t = Track::<u32>::default();
+            let done: Done<()> = commit_here(&mut t, &mut s, FLIP);
+            assert!(done.on_main && t.busy());
+            assert_eq!(done.result.is_ok(), ok);
+            assert_eq!(s.commits, 1, "one commit, none behind a pending frame");
+            t.done(ok, Instant::now());
+            assert_eq!(
+                t.idle(),
+                !ok,
+                "a flip that took waits for its vblank, a failed one leaves the output idle"
+            );
+        }
     }
 
     #[test]
