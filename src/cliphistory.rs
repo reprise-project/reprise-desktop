@@ -277,6 +277,15 @@ pub struct Recorder {
     /// Bumped by every capture, so a watch or timer of an abandoned one
     /// that still fires finds nothing to act on.
     generation: u64,
+    /// A thumbnail decode is running; one runs at a time.
+    thumbing: bool,
+    /// Picture entries waiting for their thumbnail, newest last. Each is in the history when
+    /// queued, so the list holds at most [`MAX_ENTRIES`].
+    thumbs_waiting: Vec<u64>,
+    #[cfg(test)]
+    thumbs_in_flight: usize,
+    #[cfg(test)]
+    thumbs_in_flight_peak: usize,
 }
 
 /// A selection being read, one type at a time. The selection stays the
@@ -510,35 +519,67 @@ impl State {
         let Some((kind, primary, offers)) = got.into_entry() else {
             return;
         };
-        let png = offers
-            .iter()
-            .find(|(m, _)| m == PNG)
-            .map(|(_, b)| b.clone());
         let r = &mut self.panels.history;
         let Some(id) = r.history.push(kind, primary, offers, sandboxed) else {
             return;
         };
         r.live = Some(id);
-        let needs_thumb = (r.history)
-            .get(id)
-            .is_some_and(|e| matches!(e.kind, Kind::Image { .. }) && e.thumb.is_none());
-        let Some(png) = png.filter(|_| needs_thumb) else {
+        let history = &r.history;
+        r.thumbs_waiting
+            .retain(|&w| w != id && history.get(w).is_some());
+        r.thumbs_waiting.push(id);
+        self.next_thumb();
+    }
+
+    /// Starts the decode of the newest waiting picture's thumbnail unless one is running. A
+    /// decode takes a while for a large picture, so it runs off the loop.
+    fn next_thumb(&mut self) {
+        let r = &mut self.panels.history;
+        if r.thumbing {
             return;
+        }
+        let (id, png) = loop {
+            let Some(id) = r.thumbs_waiting.pop() else {
+                return;
+            };
+            let png = (r.history.get(id))
+                .filter(|e| matches!(e.kind, Kind::Image { .. }) && e.thumb.is_none())
+                .and_then(|e| e.offers.iter().find(|(m, _)| m == PNG))
+                .map(|(_, b)| b.clone());
+            if let Some(png) = png {
+                break (id, png);
+            }
         };
-        // A decode takes a while for a large image, so it runs off the
-        // loop; the entry may be gone by the time it lands.
-        self.spawn_job(move || {
-            let thumb = thumbnail(&png);
-            Box::new(move |state: &mut State| {
-                let Some(thumb) = thumb else {
-                    return;
-                };
-                if let Some(e) = state.panels.history.history.get_mut(id) {
-                    e.thumb = Some(thumb.clone());
-                    state.clip_thumb_ready(id, &thumb);
-                }
-            })
+        r.thumbing = true;
+        let started = self.spawn_job(move || {
+            // Caught here, so a panic still lands and the next decode starts.
+            let thumb = crate::crash::guarded(|| thumbnail(&png)).ok().flatten();
+            Box::new(move |state: &mut State| state.thumb_landed(id, thumb))
         });
+        let r = &mut self.panels.history;
+        if !started {
+            r.thumbing = false;
+        }
+        #[cfg(test)]
+        if started {
+            r.thumbs_in_flight += 1;
+            r.thumbs_in_flight_peak = r.thumbs_in_flight_peak.max(r.thumbs_in_flight);
+        }
+    }
+
+    fn thumb_landed(&mut self, id: u64, thumb: Option<Canvas>) {
+        self.panels.history.thumbing = false;
+        #[cfg(test)]
+        {
+            self.panels.history.thumbs_in_flight -= 1;
+        }
+        if let Some(thumb) = thumb
+            && let Some(e) = self.panels.history.history.get_mut(id)
+        {
+            e.thumb = Some(thumb.clone());
+            self.clip_thumb_ready(id, &thumb);
+        }
+        self.next_thumb();
     }
 }
 
@@ -567,15 +608,9 @@ fn read_some(mut pipe: impl std::io::Read, buf: &mut Vec<u8>, limit: usize) -> R
 }
 
 fn thumbnail(png: &[u8]) -> Option<Canvas> {
-    let full = match reprisekit::icontheme::png_to_canvas(png, THUMB_MAX_SIDE) {
-        Ok(c) => c,
-        Err(e) => {
-            log::debug!("clipboard history: no thumbnail: {e}");
-            return None;
-        }
-    };
-    let (w, h) = fit(full.width, full.height, THUMB);
-    Some(full.resample_box(w, h))
+    reprisekit::icontheme::png_to_canvas_resampled(png, THUMB_MAX_SIDE, |w, h| fit(w, h, THUMB))
+        .map_err(|e| log::debug!("clipboard history: no thumbnail: {e}"))
+        .ok()
 }
 
 pub fn fit(w: u32, h: u32, side: u32) -> (u32, u32) {
@@ -927,6 +962,35 @@ mod tests {
         let history = &h.state.panels.history.history;
         assert_eq!(labels(history), ["Reprise's own"]);
         assert!(history.entries().all(|e| !e.sandboxed));
+    }
+
+    #[test]
+    fn fifty_png_selections_run_one_thumbnail_job_at_a_time() {
+        let mut h = crate::harness::Harness::new();
+        crate::fsjobs::setup(&mut h.state);
+        for i in 0..50u8 {
+            let mut c = Canvas::new(64, 48);
+            c.fill_rect(c.bounds(), reprisekit::theme::Color::rgb(i, 2, 3));
+            let got = Got {
+                png: Some(reprisekit::raster::to_png(&c).into()),
+                ..Got::default()
+            };
+            h.state.record(got, false);
+        }
+        assert_eq!(
+            h.state.panels.history.thumbs_in_flight, 1,
+            "one decode runs while the other pictures wait"
+        );
+        let newest = h.state.panels.history.live.unwrap();
+        h.until("the newest picture has its thumbnail", |s| {
+            (s.panels.history.history.get(newest)).is_some_and(|e| e.thumb.is_some())
+        });
+        h.until("every kept picture has its thumbnail", |s| {
+            (s.panels.history.history.entries()).all(|e| e.thumb.is_some())
+        });
+        let r = &h.state.panels.history;
+        assert_eq!(r.history.entries().count(), MAX_ENTRIES);
+        assert_eq!(r.thumbs_in_flight_peak, 1, "decodes never overlapped");
     }
 
     #[test]

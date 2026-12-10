@@ -2573,6 +2573,58 @@ fn png_to_canvas_names_the_size_it_refuses() {
 }
 
 #[test]
+fn a_resampled_png_decode_is_the_box_average_of_the_whole_picture() {
+    let (w, h) = (37u32, 23u32);
+    let rgba: Vec<u8> = (0..w * h)
+        .flat_map(|i| {
+            let (x, y) = (i % w, i / w);
+            [
+                (x * 7) as u8,
+                (y * 11) as u8,
+                (x * y) as u8,
+                (40 + x * 5) as u8,
+            ]
+        })
+        .collect();
+    let rgb: Vec<u8> = rgba
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .flat_map(|p| [p[0], p[1], p[2]])
+        .collect();
+    let encode = |color, data: &[u8]| {
+        let mut out = Vec::new();
+        let mut enc = png::Encoder::new(&mut out, w, h);
+        enc.set_color(color);
+        enc.set_depth(png::BitDepth::Eight);
+        let mut writer = enc.write_header().unwrap();
+        writer.write_image_data(data).unwrap();
+        writer.finish().unwrap();
+        out
+    };
+    for bytes in [
+        encode(png::ColorType::Rgba, &rgba),
+        encode(png::ColorType::Rgb, &rgb),
+    ] {
+        let whole = png_to_canvas(&bytes, 64).unwrap();
+        for size in [(10, 6), (37, 4), (5, 23), (37, 23), (1, 1)] {
+            let got = png_to_canvas_resampled(&bytes, 64, |_, _| size).unwrap();
+            assert_eq!(
+                got.pixels,
+                whole.resample_box(size.0, size.1).pixels,
+                "{size:?}"
+            );
+        }
+        let grown = png_to_canvas_resampled(&bytes, 64, |_, _| (80, 50)).unwrap();
+        assert_eq!((grown.width, grown.height), (w, h), "never larger");
+        assert_eq!(
+            png_to_canvas_resampled(&bytes, 36, |_, _| (1, 1)).unwrap_err(),
+            "refusing a 37x23 png"
+        );
+    }
+}
+
+#[test]
 fn decode_rejects_oversized_images() {
     // A real, well-formed image past the bound.
     let wide = tmp("wide.png");
