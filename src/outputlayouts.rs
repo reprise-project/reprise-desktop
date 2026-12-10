@@ -540,13 +540,15 @@ impl State {
                 let lid_held =
                     !h.enabled && self.power.lid_closed && crate::power::is_internal_output(&name);
                 let on = h.enabled || lid_held;
+                // An output off keeps the mode saved for it: it comes back on in that one.
                 let mode = (h.current.and_then(|i| h.modes.get(i)))
                     .filter(|_| on)
                     .map(|m| repriseconf::config::OutputMode {
                         width: m.width,
                         height: m.height,
                         refresh_mhz: Some(m.refresh_mhz),
-                    });
+                    })
+                    .or_else(|| self.saved_layouts.get(&name).and_then(|m| m.mode));
                 let at = o.current_location();
                 let position = if h.enabled {
                     (places.iter())
@@ -1151,9 +1153,14 @@ mod tests {
 
     /// Output management turning connector `name` on at (`x`, 0) or off, as wlr-randr does.
     fn turn(h: &mut crate::harness::Harness, name: &str, on: Option<i32>) {
+        turn_in(h, name, on, None);
+    }
+
+    /// [`turn`], asking for the connector's mode `mode` when given.
+    fn turn_in(h: &mut crate::harness::Harness, name: &str, on: Option<i32>, mode: Option<usize>) {
         let req = HeadRequest {
             enabled: on.is_some(),
-            mode: None,
+            mode,
             position: on.map(|x| (x, 0)),
             transform: Transform::Normal,
             scale: 1.0,
@@ -1167,17 +1174,140 @@ mod tests {
         crate::state::flush();
     }
 
-    /// The connector displays.toml saves as primary in the connected set's layout.
-    fn primary_on_file(h: &crate::harness::Harness) -> Option<String> {
+    /// The connected set's layout as displays.toml saves it, by connector.
+    fn on_file(h: &crate::harness::Harness) -> Vec<(String, MonitorLayout)> {
         let heads = crate::backend::heads(&h.state);
         let ids = ids_of(&heads);
         let connectors: Vec<String> = heads.iter().map(|h| h.output.name()).collect();
-        let text = std::fs::read_to_string(&h.state.saved_layouts.path).ok()?;
+        let text = std::fs::read_to_string(&h.state.saved_layouts.path).unwrap_or_default();
         let layouts = Layouts::parse(&text);
-        let layout = layouts.find(&ids, &layouts.outputs_seen)?;
-        (by_connector(&connectors, &ids, layout).into_iter())
+        (layouts.find(&ids, &layouts.outputs_seen))
+            .map_or_else(Vec::new, |l| by_connector(&connectors, &ids, l))
+    }
+
+    /// The connector displays.toml saves as primary in the connected set's layout.
+    fn primary_on_file(h: &crate::harness::Harness) -> Option<String> {
+        (on_file(h).into_iter())
             .find(|(_, m)| m.primary)
             .map(|(c, _)| c)
+    }
+
+    /// The mode displays.toml saves for `connector` in the connected set's layout.
+    fn mode_on_file(h: &crate::harness::Harness, connector: &str) -> Option<String> {
+        (on_file(h).into_iter())
+            .find(|(c, _)| c == connector)
+            .and_then(|(_, m)| m.mode)
+            .map(|m| m.to_string())
+    }
+
+    /// 1280x720 at 60 Hz, which [`with_hd`] lists as mode 1 beside the preferred 1920x1080.
+    fn hd() -> smithay::output::Mode {
+        smithay::output::Mode {
+            size: (1280, 720).into(),
+            refresh: 60_000,
+        }
+    }
+
+    fn with_hd(o: &Output) -> &Output {
+        o.add_mode(hd());
+        o
+    }
+
+    fn running(o: &Output) -> (i32, i32) {
+        let size = o.current_mode().expect("a mode").size;
+        (size.w, size.h)
+    }
+
+    /// [`saved_pair`] with DP-1 set to [`hd`] through output management and saved in it.
+    fn pair_in_hd() -> (crate::harness::Harness, Output) {
+        let (mut h, a, _) = saved_pair();
+        with_hd(&a);
+        h.state.test_modes = crate::backend::fake::Modes::Taken;
+        turn_in(&mut h, "DP-1", Some(0), Some(1));
+        assert_eq!(running(&a), (1280, 720));
+        assert_eq!(mode_on_file(&h, "DP-1").as_deref(), Some("1280x720@60"));
+        (h, a)
+    }
+
+    #[test]
+    fn an_output_turned_on_with_no_mode_comes_back_in_its_saved_mode() {
+        let (mut h, a) = pair_in_hd();
+        turn(&mut h, "DP-1", None);
+        assert!(!h.state.scene.outputs().contains(&a));
+        assert_eq!(
+            mode_on_file(&h, "DP-1").as_deref(),
+            Some("1280x720@60"),
+            "kept while it is off"
+        );
+        turn(&mut h, "DP-1", Some(0));
+        assert!(h.state.scene.outputs().contains(&a));
+        assert_eq!(running(&a), (1280, 720));
+    }
+
+    #[test]
+    fn an_output_turned_on_in_a_mode_runs_that_mode_over_the_saved_one() {
+        let (mut h, a) = pair_in_hd();
+        turn(&mut h, "DP-1", None);
+        turn_in(&mut h, "DP-1", Some(0), Some(0));
+        assert_eq!(running(&a), (1920, 1080));
+        assert_eq!(mode_on_file(&h, "DP-1").as_deref(), Some("1920x1080@60"));
+    }
+
+    #[test]
+    fn a_saved_mode_the_output_no_longer_lists_comes_back_in_the_preferred_one() {
+        let (mut h, a) = pair_in_hd();
+        turn(&mut h, "DP-1", None);
+        a.delete_mode(hd());
+        turn(&mut h, "DP-1", Some(0));
+        assert_eq!(running(&a), (1920, 1080));
+    }
+
+    #[test]
+    fn an_output_saved_off_with_no_mode_comes_back_in_its_outputs_mode_else_the_preferred_one() {
+        for (pin, back) in [(Some("1280x720@60"), (1280, 720)), (None, (1920, 1080))] {
+            let mut h = crate::harness::Harness::new();
+            let a = driven(&mut h, "DP-1", "A");
+            driven(&mut h, "DP-2", "B");
+            with_hd(&a).change_current_state(Some(hd()), None, None, None);
+            h.state.config.outputs = (pin.iter())
+                .map(|m| crate::config::OutputConfig {
+                    name: "DP-1".into(),
+                    scale: 1.0,
+                    mode: Some(OutputMode::parse(m).unwrap()),
+                    adaptive_sync: None,
+                    transform: Default::default(),
+                    position: None,
+                    primary: false,
+                    icc_profile: None,
+                })
+                .collect();
+            let fingerprint = displays::outputs_fingerprint(&h.state.config.outputs);
+            let ids = ids_of(&crate::backend::heads(&h.state));
+            let at = |x, enabled| MonitorLayout {
+                enabled,
+                mode: None,
+                scale: 1.0,
+                transform: T::Normal,
+                ..saved("1920x1080", x)
+            };
+            let layout = Layout::new(vec![
+                (ids[0].clone(), at(0, false)),
+                (ids[1].clone(), at(1920, true)),
+            ]);
+            let mut file = Layouts::parse("");
+            file.put(layout, &fingerprint, &fingerprint);
+            std::fs::write(&h.state.saved_layouts.path, file.render()).unwrap();
+            h.state.saved_layouts.set.clear();
+            h.state.saved_layouts.seen = None;
+            assert!(
+                h.state.monitors_changed(),
+                "{pin:?}: the saved layout is taken"
+            );
+            h.dispatch();
+            assert!(!h.state.scene.outputs().contains(&a), "{pin:?}: DP-1 off");
+            turn(&mut h, "DP-1", Some(0));
+            assert_eq!(running(&a), back, "{pin:?}");
+        }
     }
 
     /// DP-1 (A) and DP-2 (B) side by side, their layout saved with DP-1 primary.
