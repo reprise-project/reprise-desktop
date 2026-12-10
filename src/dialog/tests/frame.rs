@@ -44,10 +44,8 @@ fn classic_dialog_has_a_close_button_and_a_focus_ring() {
         None,
         None,
         &d,
-        true,
         None,
         Cues::ALL,
-        true,
         true,
         None,
         None,
@@ -61,8 +59,8 @@ fn classic_dialog_has_a_close_button_and_a_focus_ring() {
     assert_ne!(c.get(yes.x + 2, yes.y), cs.button_text.argb());
     let no = l.buttons[1].inset(4);
     assert_ne!(c.get(no.x, no.y), cs.button_text.argb());
-    let run = Dialog::run(&[]);
-    let rl = DialogLayout::compute(&theme, &text, &run);
+    let mut run = Dialog::run(&[]);
+    let rl = laid(&theme, &text, &mut run);
     let rc = draw_at(
         &theme,
         &text,
@@ -70,21 +68,15 @@ fn classic_dialog_has_a_close_button_and_a_focus_ring() {
         None,
         None,
         &run,
-        true,
         None,
         Cues::ALL,
-        true,
         true,
         None,
         None,
     );
     let ok = rl.buttons[0].inset(4);
     assert_ne!(rc.get(ok.x + 1, ok.y), cs.button_text.argb());
-    assert!(
-        DialogLayout::compute(&theme, &text, &log_off())
-            .close
-            .is_none()
-    );
+    assert!(DialogLayout::compute(&theme, &log_off()).close.is_none());
 }
 
 #[test]
@@ -126,7 +118,7 @@ fn a_blue_dialog_caption_shows_its_caption_icon_as_given() {
     let blue = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Blue);
     let text = TextRenderer::load(&blue.fonts);
     let d = location_prompt(&blue, &text);
-    let l = DialogLayout::compute(&blue, &text, &d);
+    let l = DialogLayout::compute(&blue, &d);
     let mut big = Canvas::new(32, 32);
     big.fill_rect(big.bounds(), Color::rgb(0x00, 0xFF, 0x00));
     let mut small = Canvas::new(16, 16);
@@ -138,10 +130,8 @@ fn a_blue_dialog_caption_shows_its_caption_icon_as_given() {
         Some(&big),
         Some(&small),
         &d,
-        false,
         Lit::default(),
         Cues::NONE,
-        true,
         true,
         None,
         None,
@@ -165,7 +155,7 @@ fn a_blue_form_dialog_lights_its_control_and_a_leave_clears_it() {
     let text = TextRenderer::load(&blue.fonts);
     let px = blue.fonts.size_px;
     let mut d = location_prompt(&blue, &text);
-    let l = DialogLayout::compute(&blue, &text, &d);
+    let l = DialogLayout::compute(&blue, &d);
     let page = d.form().unwrap().open_page();
     let deny = page.index_of(DENY).unwrap();
     let r = page.rect(DENY).unwrap();
@@ -213,8 +203,8 @@ fn a_cancelled_press_does_not_act_on_the_release() {
 fn an_inactive_dialog_has_a_grey_caption_and_no_default_ring() {
     let theme = Theme::default();
     let text = TextRenderer::load(&FontConfig::default());
-    let d = Dialog::run(&[]);
-    let l = DialogLayout::compute(&theme, &text, &d);
+    let mut d = Dialog::run(&[]);
+    let l = laid(&theme, &text, &mut d);
     let c = draw_at(
         &theme,
         &text,
@@ -222,10 +212,8 @@ fn an_inactive_dialog_has_a_grey_caption_and_no_default_ring() {
         None,
         None,
         &d,
-        false,
         None,
         Cues::ALL,
-        false,
         false,
         None,
         None,
@@ -250,7 +238,7 @@ fn an_inactive_glass_form_dialog_draws_its_default_button_plain() {
     let theme = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Glass);
     let text = TextRenderer::load(&FontConfig::default());
     let d = location_prompt(&theme, &text);
-    let l = DialogLayout::compute(&theme, &text, &d);
+    let l = DialogLayout::compute(&theme, &d);
     let ok = d
         .form()
         .map(|f| f.open_page())
@@ -270,10 +258,8 @@ fn an_inactive_glass_form_dialog_draws_its_default_button_plain() {
             None,
             None,
             &d,
-            false,
             None,
             Cues::NONE,
-            active,
             active,
             None,
             None,
@@ -324,10 +310,8 @@ fn a_blue_dialog_is_framed_by_the_style() {
             None,
             None,
             &d,
-            false,
             None,
             Cues::NONE,
-            active,
             active,
             None,
             None,
@@ -379,10 +363,8 @@ fn a_glass_dialog_wears_the_window_frame_with_a_lone_close_box() {
         None,
         None,
         &d,
-        false,
         None,
         Cues::NONE,
-        true,
         true,
         None,
         None,
@@ -418,10 +400,8 @@ fn a_blue_dialogs_close_box_draws_hot() {
         None,
         None,
         &d,
-        false,
         None,
         Cues::NONE,
-        true,
         true,
         None,
         None,
@@ -476,10 +456,8 @@ fn a_held_close_box_draws_pushed_only_while_the_pointer_is_on_it() {
                 None,
                 None,
                 d,
-                true,
                 None,
                 Cues::NONE,
-                true,
                 true,
                 None,
                 None,
@@ -523,10 +501,8 @@ fn a_held_close_box_draws_pushed_only_while_the_pointer_is_on_it() {
         None,
         None,
         &d,
-        true,
         None,
         Cues::NONE,
-        true,
         true,
         None,
         None,
@@ -566,11 +542,11 @@ fn a_form_dialog_fits_the_frame_it_is_shown_in() {
     let px = classic.fonts.size_px;
     let mut d = location_prompt(&classic, &text);
     let page = |d: &Dialog| d.form().map(|f| f.open_page()).unwrap().rect(DENY);
-    let cl = DialogLayout::compute(&classic, &text, &d);
+    let cl = DialogLayout::compute(&classic, &d);
     let deny = page(&d).unwrap();
     d.fit(&blue, &text, 1);
     d.fit(&blue, &text, 1);
-    let bl = DialogLayout::compute(&blue, &text, &d);
+    let bl = DialogLayout::compute(&blue, &d);
     assert_eq!(bl.size, (cl.size.0, cl.size.1 + 8));
     assert_eq!(bl.caption.height, 26);
     let moved = page(&d).unwrap();
@@ -583,7 +559,7 @@ fn a_form_dialog_fits_the_frame_it_is_shown_in() {
         Some(DialogHit::Control(_))
     ));
     d.fit(&classic, &text, 1);
-    assert_eq!(DialogLayout::compute(&classic, &text, &d), cl);
+    assert_eq!(DialogLayout::compute(&classic, &d), cl);
     assert_eq!(page(&d).unwrap(), deny);
 }
 
@@ -593,7 +569,7 @@ fn a_blue_client_area_starts_under_the_styles_caption() {
     let at = |theme: &Theme| {
         let mut d = super::fit::tray_dialog(theme);
         d.fit(theme, &text, 1);
-        DialogLayout::compute(theme, &text, &d)
+        DialogLayout::compute(theme, &d)
     };
     let (classic, blue) = (at(&Theme::default()), at(&blue()));
     assert_eq!(blue.page.map(|p| (p.x, p.y)), Some((3, 29)));

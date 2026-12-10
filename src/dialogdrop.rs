@@ -154,7 +154,7 @@ impl State {
         let v = &mut self.dialogs.views[index];
         let px = self.config.theme.fonts.size_px;
         let at = (pos.x as i32 - v.x, pos.y as i32 - v.y);
-        let takes = v.dialog.drag_over(&v.layout, at.0, at.1, &self.text, px);
+        let takes = v.dialog.drag_over(at.0, at.1, &self.text, px);
         let field = Field::Dialog(v.id);
         if takes || self.dnd.drops.field.is_some_and(|f| f.field == field) {
             self.redraw_dialog(index);
@@ -208,7 +208,7 @@ impl State {
         };
         let v = &mut self.dialogs.views[i];
         let px = self.config.theme.fonts.size_px;
-        if v.dialog.drag_tick(&v.layout, &self.text, px) {
+        if v.dialog.drag_tick(&self.text, px) {
             self.redraw_dialog(i);
         }
     }
@@ -352,7 +352,7 @@ impl State {
         };
         let v = &mut self.dialogs.views[i];
         let px = self.config.theme.fonts.size_px;
-        let outcome = v.dialog.drop_text(&v.layout, line, &self.text, px);
+        let outcome = v.dialog.drop_text(line, &self.text, px);
         v.dialog.drag_leave();
         let took = outcome != crate::dialog::Outcome::Nothing;
         if took && i + 1 == self.dialogs.views.len() {

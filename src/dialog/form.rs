@@ -2,6 +2,7 @@ use super::*;
 use crate::textedit::EditKey;
 use crate::theme::TextUnits;
 use reprisekit::controls::form::{Form, Key};
+use reprisekit::controls::pathcomplete::PathComplete;
 
 /// Which dialog a `FormDialog` is, so its events reach the right code.
 #[derive(Clone, Debug, PartialEq)]
@@ -14,6 +15,10 @@ pub enum Kind {
     Launcher(std::path::PathBuf, Box<reprisefs::program::LauncherAsk>),
     /// A message box: what each button answers, left to right; Escape and the close box close it.
     Message(Vec<Outcome>),
+    /// Run (or New Task): OK runs the field's line, Browse... picks a program for it.
+    Run,
+    /// Rename Desktop for desktop n: OK names it the field's text.
+    Rename(usize),
 }
 
 /// A form dialog: its size at 100% text, its form, and which dialog it is. The client sits
@@ -62,7 +67,19 @@ pub struct TemplateBox {
     pub text_h: Option<i32>,
     /// The red exclamation badge over the icon (Confirm Delete).
     pub badge: bool,
+    /// The labelled field under the text (Run, Rename Desktop).
+    pub field: Option<Box<TemplateField>>,
 }
+
+/// A box's field and the completion of a path typed into it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TemplateField {
+    pub field: reprisekit::controls::dlgtemplate::Field,
+    pub complete: PathComplete,
+}
+
+/// The id of a template box's field ([`dlgtemplate::field_form`]).
+pub(crate) const FIELD: &str = reprisekit::controls::dlgtemplate::FIELD_IDS[1];
 
 impl Measured {
     /// The client size at 100% and the form, for text set at `px` that grows by `u`, measured as
@@ -80,7 +97,7 @@ impl Measured {
                 let fields = dlgtemplate::Fields {
                     text: &t.text,
                     icon: t.icon,
-                    field: false,
+                    field: t.field.is_some(),
                     buttons: &t.buttons,
                     text_h: t.text_h,
                 };
@@ -93,7 +110,22 @@ impl Measured {
                     scale,
                 )
                 .client();
-                let mut form = dlgtemplate::form(&lay, None, &t.buttons, t.default);
+                let mut form = match &t.field {
+                    Some(f) => {
+                        let mut form = dlgtemplate::field_form(
+                            &lay,
+                            None,
+                            f.field.clone(),
+                            &t.buttons,
+                            t.default,
+                        );
+                        form.set_completion(FIELD, f.complete.clone());
+                        // Its drop list shows on a node of its own, past the dialog's edges.
+                        reprisekit::controls::hosted::Hosted::host(&mut form);
+                        form
+                    }
+                    None => dlgtemplate::form(&lay, None, &t.buttons, t.default),
+                };
                 for &i in &t.greyed {
                     form.set_enabled(dlgtemplate::BUTTON_IDS[i], false);
                 }
@@ -248,13 +280,69 @@ impl FormDialog {
         true
     }
 
-    pub(crate) fn event(&self, ev: reprisekit::controls::form::Event) -> Outcome {
+    /// What `ev` answers; Browse... hands the focus back to the field, where the picked path
+    /// lands.
+    pub(crate) fn event(&mut self, ev: reprisekit::controls::form::Event) -> Outcome {
+        let out = self.outcome(ev);
+        if out == Outcome::BrowseRun {
+            self.form.focus_id(FIELD);
+        }
+        out
+    }
+
+    pub(crate) fn outcome(&self, ev: reprisekit::controls::form::Event) -> Outcome {
         match self.kind {
             FormKind::EndSession => session_end_event(ev),
             FormKind::Location(ref id) => location_event(self, id.clone(), ev),
             FormKind::Launcher(ref path, ref ask) => launcher_event(path, ask, ev),
             FormKind::Message(ref answers) => message_event(&self.form, answers, ev),
+            FormKind::Run | FormKind::Rename(_) => self.field_event(ev),
         }
+    }
+
+    /// The field's text, trimmed.
+    pub fn field_text(&self) -> Option<String> {
+        use reprisekit::controls::form::Control;
+        match &self.form.item(FIELD)?.control {
+            Control::Combo(c) => Some(c.text().trim().to_string()),
+            _ => None,
+        }
+    }
+
+    /// Run's and Rename Desktop's events: OK (and Enter in the field) answers with the field's
+    /// text, a Run line only when there is one; Browse... asks for a program.
+    fn field_event(&self, ev: reprisekit::controls::form::Event) -> Outcome {
+        use reprisekit::controls::dlgtemplate::BUTTON_IDS;
+        use reprisekit::controls::form::Event;
+        let ok = || {
+            let text = self.field_text().unwrap_or_default();
+            match self.kind {
+                FormKind::Rename(n) => Outcome::RenameDesktop(n, text),
+                _ if text.is_empty() => Outcome::Nothing,
+                _ => Outcome::Run(text),
+            }
+        };
+        match ev {
+            Event::Default => ok(),
+            Event::Pressed(id) if id == BUTTON_IDS[0] => ok(),
+            Event::Pressed(id) if id == BUTTON_IDS[2] => Outcome::BrowseRun,
+            Event::Pressed(_) | Event::Cancel => Outcome::Close,
+            Event::None => Outcome::Nothing,
+            _ => Outcome::Redraw,
+        }
+    }
+
+    /// Puts `text` in the field, selected, its drop list closed.
+    pub fn set_field(&mut self, text: &str) -> bool {
+        use reprisekit::controls::form::Control;
+        let Some(Control::Combo(c)) = self.form.item_mut(FIELD).map(|i| &mut i.control) else {
+            return false;
+        };
+        c.open = None;
+        c.edit.as_mut().is_some_and(|e| {
+            e.set_selected(text);
+            true
+        })
     }
 
     /// Whether the form draws the red exclamation badge over its icon.
@@ -286,12 +374,15 @@ impl FormDialog {
         self.event(ev)
     }
 
-    pub(super) fn click(&mut self, hit: Option<DialogHit>) -> Outcome {
+    pub(super) fn click(&mut self, hit: Option<DialogHit>, extend: bool) -> Outcome {
         let h = match hit {
             Some(DialogHit::Control(h)) => Some(h),
             _ => None,
         };
-        let ev = self.form.click(h);
+        let ev = match extend {
+            true => self.form.shift_click(h),
+            false => self.form.click(h),
+        };
         self.event(ev)
     }
 }

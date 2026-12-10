@@ -38,11 +38,11 @@ fn welcome_panels_take_the_panels_layout() {
     let theme = Theme::default();
     let text = TextRenderer::load(&theme.fonts);
     let turn_off = turn_off();
-    let t = DialogLayout::compute(&theme, &text, &turn_off);
+    let t = DialogLayout::compute(&theme, &turn_off);
     let lay = t.power.as_ref().expect("the Blue panel's layout");
     assert_eq!(t.size, lay.size);
     assert_eq!(t.caption, lay.title);
-    assert!(t.frame.is_none() && t.lines.is_empty() && t.icon.is_none());
+    assert!(t.frame.is_none() && t.icon.is_none());
     assert_eq!(t.buttons[..3], lay.cells[..]);
     assert_eq!(t.buttons[3], lay.cancel);
     assert_eq!(
@@ -59,7 +59,7 @@ fn welcome_panels_take_the_panels_layout() {
         "the title band is no grip"
     );
     let grown = Theme::default().with_text_size(200);
-    let g = DialogLayout::compute(&grown, &text, &turn_off);
+    let g = DialogLayout::compute(&grown, &turn_off);
     assert_eq!(g.size, (628, 400), "the panel grows with the text");
 }
 
@@ -69,7 +69,7 @@ fn under_glass_the_panels_are_framed_unless_they_are_always_blue() {
     let theme = theme_for(Interface::Glass);
     let text = TextRenderer::load(&theme.fonts);
     for (d, icons) in [(log_off(), 3), (turn_off(), 3)] {
-        let l = DialogLayout::compute(&theme, &text, &d);
+        let l = DialogLayout::compute(&theme, &d);
         let client = l.frame.as_ref().expect("a frame").client;
         assert_eq!(client.width, GLASS_WELCOME_W, "{}", d.title);
         let row = &l.buttons[..icons];
@@ -93,10 +93,8 @@ fn under_glass_the_panels_are_framed_unless_they_are_always_blue() {
             None,
             None,
             &d,
-            true,
             None,
             Cues::NONE,
-            true,
             true,
             None,
             None,
@@ -113,7 +111,7 @@ fn under_glass_the_panels_are_framed_unless_they_are_always_blue() {
             }
         }
         let blue = d.clone().always_blue();
-        let b = DialogLayout::compute(&theme, &text, &blue);
+        let b = DialogLayout::compute(&theme, &blue);
         assert!(b.frame.is_none() && b.power.is_some(), "{}", d.title);
     }
 }
@@ -129,11 +127,10 @@ fn restart_into_is_a_button_after_cancel_left_of_it_under_glass() {
     assert_eq!(d.press(4), Outcome::RestartInto { keys: false });
     assert_eq!(d.key(Key::Access('i')), Outcome::RestartInto { keys: true });
     let classic = Theme::default();
-    let text = TextRenderer::load(&classic.fonts);
-    let l = DialogLayout::compute(&classic, &text, &d);
+    let l = DialogLayout::compute(&classic, &d);
     assert_eq!(Some(l.buttons[4]), l.power.as_ref().unwrap().restart_into);
     let glass = theme_for(Interface::Glass);
-    let g = DialogLayout::compute(&glass, &text, &d);
+    let g = DialogLayout::compute(&glass, &d);
     let (cancel, into) = (g.buttons[3], g.buttons[4]);
     assert_eq!(into.y, cancel.y);
     assert_eq!(
@@ -153,7 +150,7 @@ fn restart_into_is_a_button_after_cancel_left_of_it_under_glass() {
 fn assert_draws_as_the_power_panel(theme: &Theme, d: &Dialog, cancel: Option<&Theme>) {
     use reprisekit::powerpanel::Part;
     let text = TextRenderer::load(&theme.fonts);
-    let l = DialogLayout::compute(theme, &text, d);
+    let l = DialogLayout::compute(theme, d);
     let lay = l.power.as_ref().unwrap();
     let Style::Welcome(w) = &d.style else {
         unreachable!("a Welcome panel");
@@ -171,10 +168,8 @@ fn assert_draws_as_the_power_panel(theme: &Theme, d: &Dialog, cancel: Option<&Th
             None,
             None,
             d,
-            true,
             lit,
             Cues::ALL,
-            true,
             true,
             None,
             None,
@@ -245,7 +240,7 @@ fn keys_walk_the_focus_and_the_buttons_follow_it() {
     assert_eq!(focused(&d), Some(0), "Left from Turn Off to Stand By");
     let theme = Theme::default();
     let text = TextRenderer::load(&theme.fonts);
-    let l = DialogLayout::compute(&theme, &text, &d);
+    let l = DialogLayout::compute(&theme, &d);
     assert_eq!(
         d.focus_at(&l, 242, 100, &text, theme.fonts.size_px),
         Outcome::Redraw,
@@ -389,15 +384,14 @@ fn a_ticked_box_greys_restart_into_and_lays_out_beside_it() {
     assert_eq!(t.press(check.unwrap()), Outcome::Redraw);
     assert!(t.buttons[into].enabled, "live once unticked");
     let theme = Theme::default();
-    let text = TextRenderer::load(&theme.fonts);
     let glass = theme_for(Interface::Glass);
-    let g = DialogLayout::compute(&glass, &text, &t);
+    let g = DialogLayout::compute(&glass, &t);
     let (cancel, into, check) = (g.buttons[3], g.buttons[4], g.buttons[5]);
     assert!(
         check.right() < into.x && into.right() < cancel.x,
         "{check:?} {into:?} {cancel:?}"
     );
-    let l = DialogLayout::compute(&theme, &text, &t);
+    let l = DialogLayout::compute(&theme, &t);
     let lay = l.power.as_ref().unwrap();
     assert_eq!(
         (l.buttons[4], l.buttons[5]),
@@ -410,7 +404,7 @@ fn the_check_box_sits_left_of_cancel_in_the_panel_and_the_framed_dialog() {
     let t = turn_off_with_updates();
     let theme = Theme::default();
     let text = TextRenderer::load(&theme.fonts);
-    let l = DialogLayout::compute(&theme, &text, &t);
+    let l = DialogLayout::compute(&theme, &t);
     let lay = l.power.as_ref().unwrap();
     assert_eq!(Some(l.buttons[4]), lay.updates);
     assert_eq!(
@@ -418,16 +412,13 @@ fn the_check_box_sits_left_of_cancel_in_the_panel_and_the_framed_dialog() {
         Some(DialogHit::Button(4))
     );
     let glass = theme_for(Interface::Glass);
-    let g = DialogLayout::compute(&glass, &text, &t);
+    let g = DialogLayout::compute(&glass, &t);
     let client = g.frame.as_ref().expect("a frame").client;
     let (cancel, check) = (g.buttons[3], g.buttons[4]);
     assert_eq!((check.y, check.height), (cancel.y, cancel.height));
     assert_eq!(check.x, client.x + GLASS_WELCOME_MARGIN);
     assert!(check.right() < cancel.x);
-    assert_eq!(
-        g.size,
-        DialogLayout::compute(&glass, &text, &turn_off()).size
-    );
+    assert_eq!(g.size, DialogLayout::compute(&glass, &turn_off()).size);
 }
 
 #[test]
@@ -435,13 +426,13 @@ fn the_framed_dialog_draws_and_names_the_check_box() {
     let t = turn_off_with_updates();
     let glass = theme_for(Interface::Glass);
     let text = TextRenderer::load(&glass.fonts);
-    let l = DialogLayout::compute(&glass, &text, &t);
+    let l = DialogLayout::compute(&glass, &t);
     let with = render(&glass, &text, &l, &t);
     let plain = turn_off();
     let without = render(
         &glass,
         &text,
-        &DialogLayout::compute(&glass, &text, &plain),
+        &DialogLayout::compute(&glass, &plain),
         &plain,
     );
     let r = l.buttons[4];
@@ -486,7 +477,7 @@ fn under_glass_and_onyx_the_focused_icon_button_pins_at_scale_1_and_2() {
             let mut d = turn_off();
             let mut drawn = Vec::new();
             for focus in ["turn off", "restart"] {
-                let l = DialogLayout::compute_at(&theme, &text, &d, s);
+                let l = DialogLayout::compute_at(&theme, &d, s);
                 let c = draw_at(
                     &theme.scaled(s),
                     text.for_output(s),
@@ -494,10 +485,8 @@ fn under_glass_and_onyx_the_focused_icon_button_pins_at_scale_1_and_2() {
                     None,
                     None,
                     &d,
-                    true,
                     None,
                     dots,
-                    true,
                     true,
                     None,
                     None,

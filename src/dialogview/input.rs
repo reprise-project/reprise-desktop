@@ -120,11 +120,6 @@ impl State {
         if rows == 0 {
             return true;
         }
-        let shown = v.layout.completion(&v.dialog).map(|(_, l)| l.rows);
-        if shown.is_some_and(|n| v.dialog.wheel_completion(n, rows)) {
-            self.redraw_dialog(index);
-            return true;
-        }
         match v.dialog.wheel(over, rows) {
             Outcome::Nothing => {}
             Outcome::Redraw => self.redraw_dialog(index),
@@ -186,11 +181,7 @@ impl State {
             return;
         };
         let id = v.id;
-        let cancel = match hit {
-            Some(DialogHit::Button(i)) => (v.dialog.buttons.get(i))
-                .is_some_and(|b| b.action == crate::dialog::DialogAction::Cancel),
-            _ => false,
-        };
+        let cancel = v.dialog.cancels(hit);
         self.raise_dialog(index);
         if self.dialogs.views.last().is_some_and(|v| v.id != id)
             || (self.under_browse(id) && !cancel)
@@ -244,14 +235,6 @@ impl State {
                     Outcome::Nothing
                 }
             }
-            Some(DialogHit::Field(x))
-                if v.dialog
-                    .field
-                    .as_ref()
-                    .is_some_and(|f| f.combo.open.is_none()) =>
-            {
-                self.press_dialog_field(x, time_msec)
-            }
             other => self.press_dialog_body(other, time_msec),
         };
         self.apply_dialog(outcome);
@@ -268,12 +251,10 @@ impl State {
         if self.dialogs.views.last().is_none_or(|v| v.id != id) || self.under_browse(id) {
             return;
         }
-        let px = self.top_dialog_px();
-        let State { dialogs, text, .. } = self;
-        let Some(v) = dialogs.views.last_mut() else {
+        let Some(v) = self.dialogs.views.last_mut() else {
             return;
         };
-        if !v.dialog.right_press(text, px, hit) {
+        if !v.dialog.right_press(hit) {
             return;
         }
         self.restart_caret();
@@ -284,7 +265,7 @@ impl State {
     /// A middle press on dialog `index`: a field under it takes the keyboard and the caret there,
     /// and the primary selection's text pastes there.
     pub fn dialog_middle_press(&mut self, index: usize, hit: Option<DialogHit>) {
-        if !matches!(hit, Some(DialogHit::Field(_) | DialogHit::Control(_))) {
+        if !matches!(hit, Some(DialogHit::Control(_))) {
             return;
         }
         let Some(id) = self.dialogs.views.get(index).map(|v| v.id) else {
@@ -294,12 +275,10 @@ impl State {
         if self.dialogs.views.last().is_none_or(|v| v.id != id) || self.under_browse(id) {
             return;
         }
-        let px = self.top_dialog_px();
-        let State { dialogs, text, .. } = self;
-        let Some(v) = dialogs.views.last_mut() else {
+        let Some(v) = self.dialogs.views.last_mut() else {
             return;
         };
-        if !v.dialog.middle_press(text, px, hit) {
+        if !v.dialog.middle_press(hit) {
             return;
         }
         self.restart_caret();
@@ -319,37 +298,17 @@ impl State {
         self.config.theme.fonts.size_px
     }
 
-    /// A left press in the top dialog's field at text offset `x`: caret under the pointer (Shift
-    /// extends), maybe a drag-select; a second press in the double-click time selects the word.
-    fn press_dialog_field(&mut self, x: i32, time_msec: u32) -> Outcome {
+    /// A left press elsewhere on the top dialog: the dialog clicks `hit` (Shift extends a field's
+    /// selection), double-click on a repeat press on the same field or list row. A held thumb,
+    /// field sweep or form button keeps the pointer until release.
+    fn press_dialog_body(&mut self, hit: Option<DialogHit>, time_msec: u32) -> Outcome {
+        use reprisekit::controls::{form::Part, listbox};
         let at = self.dialog_click(time_msec);
         let shift = self
             .seat
             .get_keyboard()
             .is_some_and(|k| k.modifier_state().shift);
-        let px = self.top_dialog_px();
         self.restart_caret();
-        let State { dialogs, text, .. } = self;
-        let Some(v) = dialogs.views.last_mut() else {
-            return Outcome::Nothing;
-        };
-        if v.field_press.press((0, None), at) {
-            v.dialog.double_click_field(text, px, x)
-        } else {
-            let out = v.dialog.press_field(text, px, x, shift);
-            self.interaction = Interaction::FieldDrag {
-                editor: crate::caret::Editor::Dialog,
-            };
-            out
-        }
-    }
-
-    /// A left press elsewhere on the top dialog: the dialog clicks `hit`, double-click on a repeat
-    /// press on the same field or list row. A held thumb or form button keeps the pointer until
-    /// release.
-    fn press_dialog_body(&mut self, hit: Option<DialogHit>, time_msec: u32) -> Outcome {
-        use reprisekit::controls::{form::Part, listbox};
-        let at = self.dialog_click(time_msec);
         let Some(v) = self.dialogs.views.last_mut() else {
             return Outcome::Nothing;
         };
@@ -370,7 +329,7 @@ impl State {
         };
         let out = match double {
             true => v.dialog.double_click(hit),
-            false => v.dialog.click(hit),
+            false => v.dialog.click(hit, shift),
         };
         if v.dialog.ticking() {
             let id = v.id;
@@ -380,13 +339,11 @@ impl State {
             return out;
         };
         let page = v.dialog.form().map(|f| f.open_page());
-        if page.is_some_and(|p| p.drag.is_some()) || v.dialog.holding_thumb() {
+        if page.is_some_and(|p| p.drag.is_some()) {
             self.interaction = Interaction::FieldDrag {
                 editor: crate::caret::Editor::Dialog,
             };
-        } else if page.is_some_and(|p| p.holding())
-            || v.dialog.tray().is_some_and(|t| t.holding())
-            || v.dialog.field_lit.holding()
+        } else if page.is_some_and(|p| p.holding()) || v.dialog.tray().is_some_and(|t| t.holding())
         {
             // A held push button acts on release.
             self.interaction = Interaction::DialogPress;
@@ -428,22 +385,13 @@ impl State {
         let Some(v) = dialogs.views.last_mut() else {
             return;
         };
-        let outcome = if let Some(fd) = v.dialog.form_mut() {
-            let (x, y) = to_local(lx, ly, (v.x, v.y));
-            let over = fd.form.hit(x, y, text, px);
-            let ev = fd.form.motion(x, y, over);
-            fd.event(ev)
-        } else if v.dialog.holding_thumb() {
-            let y = to_local(lx, ly, (v.x, v.y)).1;
-            v.dialog.drag_list(&v.layout, y)
-        } else {
-            let Some(field) = v.layout.field else {
-                return;
-            };
-            let x =
-                to_local(lx, ly, (v.x, v.y)).0 - field.x - reprisekit::classic::widgets::FIELD_PAD;
-            v.dialog.drag_field(text, px, x)
+        let Some(fd) = v.dialog.form_mut() else {
+            return;
         };
+        let (x, y) = to_local(lx, ly, (v.x, v.y));
+        let over = fd.form.hit(x, y, text, px);
+        let ev = fd.form.motion(x, y, over);
+        let outcome = fd.event(ev);
         self.apply_dialog(outcome);
     }
 
@@ -472,12 +420,6 @@ impl State {
         }
         if v.dialog.help_box.holding() {
             if v.dialog.drag_help(matches!(over, Some(DialogHit::Help))) && styled {
-                self.redraw_dialog(i);
-            }
-            return;
-        }
-        if v.dialog.field_lit.holding() {
-            if v.dialog.drag_drop(over) && styled {
                 self.redraw_dialog(i);
             }
             return;

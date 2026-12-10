@@ -62,8 +62,8 @@ fn wrap_breaks_on_words_and_inside_words_too_long_for_a_line() {
 fn layout_stacks_text_field_and_buttons() {
     let theme = Theme::default();
     let text = tahoma();
-    let d = Dialog::run(&[]);
-    let l = DialogLayout::compute(&theme, &text, &d);
+    let mut d = Dialog::run(&[]);
+    let l = laid(&theme, &text, &mut d);
     assert_eq!(l.size, (347, 179));
     assert_eq!(l.icon.unwrap(), Rect::new(14, 40, 32, 32));
     assert_eq!(l.lines.len(), 2, "the Run text wraps next to the icon");
@@ -77,9 +77,10 @@ fn layout_stacks_text_field_and_buttons() {
     assert_eq!(l.buttons[1].x, 177);
     assert_eq!(l.buttons[2].right(), field.right() + 1);
     let b = l.buttons[1];
-    assert_eq!(
-        l.hit(&d, b.x + 1, b.y + 1, &text, theme.fonts.size_px),
-        Some(DialogHit::Button(1))
+    let hit = l.hit(&d, b.x + 1, b.y + 1, &text, theme.fonts.size_px);
+    assert!(
+        matches!(hit, Some(DialogHit::Control(h)) if d.form().unwrap().form.items[h.item].id == "btn1"),
+        "Cancel: {hit:?}"
     );
     assert_eq!(
         l.hit(&d, b.x - 1, b.y + 1, &text, theme.fonts.size_px),
@@ -216,7 +217,7 @@ fn confirm_delete_is_pinned_in_every_interface_at_1_and_2() {
             for s in [1, 2] {
                 let mut d = d.clone();
                 d.fit(&theme, &text, s);
-                let l = DialogLayout::compute_at(&theme, &text, &d, s);
+                let l = DialogLayout::compute_at(&theme, &d, s);
                 let c = draw_at(
                     &theme.scaled(s),
                     text.for_output(s),
@@ -224,10 +225,8 @@ fn confirm_delete_is_pinned_in_every_interface_at_1_and_2() {
                     None,
                     None,
                     &d,
-                    false,
                     Lit::default(),
                     Cues::NONE,
-                    true,
                     true,
                     None,
                     None,
@@ -282,10 +281,8 @@ fn confirm_hide_fits_its_text() {
         None,
         None,
         &docs,
-        true,
         None,
         Cues::ALL,
-        true,
         true,
         None,
         None,
@@ -383,8 +380,9 @@ fn space_presses_a_message_boxs_focused_button() {
     assert_eq!(d.key(Key::Space), Outcome::EndProgram(4321));
 
     let mut run = Dialog::run(&[]);
+    run.fit(&Theme::default(), &tahoma(), 1);
     assert_eq!(run.key(space()), Outcome::Redraw);
-    let field = run.field.as_ref().and_then(Field::edit);
+    let field = run.field_edit();
     assert_eq!(field.map(|e| e.text.as_str()), Some(" "));
 }
 
@@ -469,10 +467,8 @@ fn end_program_sets_its_text_and_buttons_in_the_second_dialog_font() {
         None,
         None,
         &d,
-        false,
         None,
         Cues::NONE,
-        true,
         true,
         None,
         None,
@@ -639,7 +635,7 @@ fn a_press_moves_the_focus_and_default_to_the_pressed_button() {
     assert_eq!(focused(&d), Some("btn1"), "Cancel starts as the default");
     let r = l.buttons[0];
     let hit = l.hit(&d, r.x + 2, r.y + 2, &text, theme.fonts.size_px);
-    d.click(hit);
+    d.click(hit, false);
     assert_eq!(focused(&d), Some("btn0"), "the held Mount has the ring");
     d.hover(None, (0, 0), true);
     assert_eq!(d.release(None), Outcome::Redraw);
@@ -671,11 +667,18 @@ fn the_undo_erase_questions_yes_undoes_again_deleting_the_item() {
 /// presses that button.
 #[test]
 fn a_press_on_runs_button_takes_the_focus_from_the_field() {
+    let (theme, text) = (Theme::default(), tahoma());
     let mut d = Dialog::run(&history());
-    assert!(d.press_button(1));
-    assert_eq!(d.button_focus, Some(1));
-    assert_eq!(d.release_button(None), Some(Outcome::Redraw));
-    assert_eq!(d.button_focus, Some(1));
+    let l = laid(&theme, &text, &mut d);
+    let r = l.buttons[1];
+    d.click(
+        l.hit(&d, r.x + 2, r.y + 2, &text, theme.fonts.size_px),
+        false,
+    );
+    assert_eq!(focused(&d), Some("btn1"));
+    d.hover(None, (0, 0), true);
+    assert_eq!(d.release(None), Outcome::Redraw);
+    assert_eq!(focused(&d), Some("btn1"));
     assert_eq!(d.key(Key::Enter), Outcome::Close);
 }
 
@@ -686,6 +689,9 @@ fn a_press_on_a_greyed_button_keeps_the_focus() {
     let mut d = Dialog::key_aid_prompt(crate::keyfilter::Aid::StickyKeys, false);
     let l = laid(&theme, &text, &mut d);
     let r = l.buttons[2];
-    d.click(l.hit(&d, r.x + 2, r.y + 2, &text, theme.fonts.size_px));
+    d.click(
+        l.hit(&d, r.x + 2, r.y + 2, &text, theme.fonts.size_px),
+        false,
+    );
     assert_eq!(focused(&d), Some("btn0"));
 }

@@ -360,7 +360,10 @@ mod tests {
     /// A click through the pointer on button `i` of Run, the only dialog.
     fn click_button(h: &mut Harness, i: usize) {
         let v = &h.state.dialogs.views[0];
-        let r = v.layout.buttons[i];
+        let form = &v.dialog.form().expect("Run's form").form;
+        let r = form
+            .rect(reprisekit::controls::dlgtemplate::BUTTON_IDS[i])
+            .expect("a button");
         let (x, y) = (v.x + r.x + r.width / 2, v.y + r.y + r.height / 2);
         h.click(f64::from(x), f64::from(y));
     }
@@ -423,7 +426,7 @@ mod tests {
         assert!(h.state.dialogs.browsing.is_empty());
         let v = &h.state.dialogs.views[0];
         assert_eq!(v.id, run);
-        let field = v.dialog.field.as_ref().unwrap().combo.text();
+        let field = v.dialog.field_edit().unwrap().text.clone();
         assert_eq!(field, "'/home/u/bin/my tool'");
     }
 
@@ -545,9 +548,12 @@ mod tests {
             over: run,
             pidfd: None,
         });
-        let before = h.state.dialogs.views[0].dialog.field.clone();
+        let before = h.state.dialogs.views[0].dialog.field_edit().cloned();
         h.state.browse_answered(run, Output::default());
-        assert_eq!(h.state.dialogs.views[0].dialog.field, before);
+        assert_eq!(
+            h.state.dialogs.views[0].dialog.field_edit().cloned(),
+            before
+        );
         assert!(h.state.dialogs.active, "Run has the keyboard");
     }
 }

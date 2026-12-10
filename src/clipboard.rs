@@ -1512,18 +1512,14 @@ mod tests {
 
     fn run_text(h: &crate::harness::Harness) -> String {
         let d = &h.state.dialogs.views[0].dialog;
-        let edit = d
-            .field
-            .as_ref()
-            .and_then(|f| f.edit())
-            .expect("Run's field");
+        let edit = d.field_edit().expect("Run's field");
         edit.text.clone()
     }
 
     /// Run's field at text offset `dx` from its left edge, in layout pixels.
     fn in_run_field(h: &crate::harness::Harness, dx: i32) -> (f64, f64) {
         let v = &h.state.dialogs.views[0];
-        let field = v.layout.field.expect("a field");
+        let field = v.dialog.field_rect().expect("a field");
         (
             f64::from(v.x + field.x + dx),
             f64::from(v.y + field.y + field.height / 2),
@@ -1678,8 +1674,17 @@ mod tests {
             "the Start menu's search has the keys",
         );
         h.state.clip_offer_primary("cd");
+        let d = &h.state.dialogs.views[0].dialog;
+        let item = (d.form().unwrap().form.items.iter())
+            .position(|it| it.id == reprisekit::controls::dlgtemplate::FIELD_IDS[1])
+            .expect("Run's field");
+        let hit = reprisekit::controls::form::Hit {
+            item,
+            part: reprisekit::controls::form::Part::Edit(0),
+            x: 0,
+        };
         h.state
-            .dialog_middle_press(0, Some(crate::dialog::DialogHit::Field(5)));
+            .dialog_middle_press(0, Some(crate::dialog::DialogHit::Control(hit)));
         h.dispatch();
         let search = h
             .state

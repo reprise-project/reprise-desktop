@@ -1,10 +1,8 @@
 use super::*;
 use crate::text::wrap;
 use crate::theme::TextUnits;
-use reprisekit::classic::widgets::{BUTTON_H, BarHit, LINE_H};
-use reprisekit::controls::combo;
+use reprisekit::classic::widgets::{BUTTON_H, LINE_H};
 use reprisekit::controls::dlgtemplate;
-use reprisekit::controls::metrics::ControlMetrics;
 use reprisekit::frame::{Chrome, FrameGeometry};
 
 /// Logical-pixel positions inside the dialog; `scaled` for drawing on a
@@ -22,18 +20,10 @@ pub struct DialogLayout {
     /// Caption ? button, 2 px left of the close button.
     pub help: Option<Rect>,
     pub icon: Option<Rect>,
-    pub lines: Vec<(Rect, String)>,
-    pub field_label: Option<Rect>,
-    pub field: Option<Rect>,
-    /// The combo box's drop button inside the field's right end, when the
-    /// field has a history.
-    pub drop: Option<Rect>,
+    /// A Welcome panel's buttons.
     pub buttons: Vec<Rect>,
     /// A control dialog's client area.
     pub page: Option<Rect>,
-    /// The look's control sizes it was laid out with, which `hit`,
-    /// `scrollbar` and `access` lay the Run list out with.
-    pub controls: ControlMetrics,
     /// A Blue Welcome panel's own layout, which `buttons` repeats: its cells, then Cancel.
     pub power: Option<reprisekit::powerpanel::Layout>,
     /// The output scale its text was measured at ([`DialogLayout::compute_at`]).
@@ -47,13 +37,6 @@ pub enum DialogHit {
     Close,
     Help,
     Caption,
-    /// The text field itself, with the point's x from the text's origin.
-    Field(i32),
-    /// A row of Run's completion list.
-    Completion(usize),
-    ListBar(BarHit),
-    Drop,
-    Row(usize),
     Control(reprisekit::controls::form::Hit),
     Tray(traycustomize::Hit),
 }
@@ -117,22 +100,21 @@ pub(super) fn client_shift(theme: &Theme) -> (i32, i32) {
 impl DialogLayout {
     /// [`DialogLayout::compute_at`] on a scale 1 output.
     #[cfg(test)]
-    pub fn compute(theme: &Theme, text: &TextRenderer, d: &Dialog) -> DialogLayout {
-        Self::compute_at(theme, text, d, 1)
+    pub fn compute(theme: &Theme, d: &Dialog) -> DialogLayout {
+        Self::compute_at(theme, d, 1)
     }
 
     /// Lay `d` out inside `theme`'s frame for an output at `scale`, a form dialog fitted first
-    /// ([`Dialog::fit`]): text is measured as [`super::draw`] sets it there, rounded up.
-    pub fn compute_at(theme: &Theme, text: &TextRenderer, d: &Dialog, scale: i32) -> DialogLayout {
+    /// ([`Dialog::fit`]).
+    pub fn compute_at(theme: &Theme, d: &Dialog, scale: i32) -> DialogLayout {
         let scale = scale.max(1);
         DialogLayout {
-            controls: theme.look.controls_at_100().grown(theme.text),
             scale,
-            ..Self::compute_body(theme, text.for_output(scale), d, scale)
+            ..Self::compute_body(theme, d)
         }
     }
 
-    fn compute_body(theme: &Theme, text: &TextRenderer, d: &Dialog, scale: i32) -> DialogLayout {
+    fn compute_body(theme: &Theme, d: &Dialog) -> DialogLayout {
         let body = match &d.style {
             Style::Welcome(w) if theme.glass().is_some() && !w.always_blue => {
                 Self::compute_welcome_glass(d)
@@ -141,9 +123,6 @@ impl DialogLayout {
             Style::Form(f) => return Self::compute_form(theme, d, f),
             Style::TrayCustomize(t) => {
                 return Self::compute_client(t.client()).framed(theme, d.help);
-            }
-            Style::Classic { template } => {
-                return Self::compute_template(theme, text, d, *template, scale);
             }
         };
         body.grown(theme.text).framed(theme, d.help)
@@ -157,15 +136,13 @@ impl DialogLayout {
             let g = u.rect(Rect::new(r.x - ox, r.y - oy, r.width, r.height));
             *r = Rect::new(g.x + ox, g.y + oy, g.width, g.height);
         };
-        [&mut self.field_label, &mut self.field, &mut self.page]
-            .into_iter()
-            .flatten()
-            .for_each(map);
+        if let Some(page) = &mut self.page {
+            map(page);
+        }
         if let Some(icon) = &mut self.icon {
             let g = u.at(Rect::new(icon.x - ox, icon.y - oy, icon.width, icon.height));
             *icon = Rect::new(g.x + ox, g.y + oy, g.width, g.height);
         }
-        self.lines.iter_mut().for_each(|(r, _)| map(r));
         self.buttons.iter_mut().for_each(map);
         let pad = (2 * DIALOG_FRAME, DIALOG_FRAME + FORM_CLIENT.1);
         let (w, h) = u.size((self.size.0 - pad.0, self.size.1 - pad.1));
@@ -182,15 +159,10 @@ impl DialogLayout {
             r.x += dx;
             r.y += dy;
         };
-        let rects = [
-            &mut self.icon,
-            &mut self.field_label,
-            &mut self.field,
-            &mut self.drop,
-            &mut self.page,
-        ];
-        rects.into_iter().flatten().for_each(mv);
-        self.lines.iter_mut().for_each(|(r, _)| mv(r));
+        [&mut self.icon, &mut self.page]
+            .into_iter()
+            .flatten()
+            .for_each(mv);
         self.buttons.iter_mut().for_each(mv);
         let f = DIALOG_FRAME;
         let (w, h) = (self.size.0 - 2 * f, self.size.1 - 2 * f - CAPTION_H);
@@ -207,51 +179,6 @@ impl DialogLayout {
             frame: Some(g),
             ..self
         }
-    }
-
-    /// A classic dialog on `template` (see [`dlgtemplate`]).
-    fn compute_template(
-        theme: &Theme,
-        text: &TextRenderer,
-        d: &Dialog,
-        template: Template,
-        scale: i32,
-    ) -> DialogLayout {
-        let u = theme.text;
-        let lay = dlgtemplate::layout_at(
-            template,
-            text,
-            theme.fonts.size_px,
-            &dlgtemplate::Fields {
-                text: &d.text,
-                icon: d.icon.is_some(),
-                field: d.field.is_some(),
-                buttons: &d
-                    .buttons
-                    .iter()
-                    .map(|b| b.label.clone())
-                    .collect::<Vec<_>>(),
-                text_h: None,
-            },
-            u,
-            scale,
-        )
-        .grown(u);
-        let mut body = DialogLayout {
-            size: lay.size,
-            icon: lay.icon,
-            lines: lay.lines,
-            field_label: lay.field_label,
-            field: lay.field,
-            buttons: lay.buttons,
-            ..Default::default()
-        }
-        .framed(theme, d.help);
-        if let (Some(fl), Some(box_r)) = (&d.field, body.field) {
-            let cl = combo::layout(&fl.combo, box_r, &theme.look.controls_at_100().grown(u));
-            body.drop = Some(cl.drop);
-        }
-        body
     }
 
     /// A control's client area `client` inside the fixed 3 px frame under
@@ -284,33 +211,6 @@ impl DialogLayout {
         .with_frame(g, d.help)
     }
 
-    /// Run's open completion list and its place, inside the dialog under its caption.
-    pub fn completion<'d>(&self, d: &'d Dialog) -> Option<(&'d Field, pathcomplete::Layout)> {
-        let f = d.field.as_ref().filter(|f| f.complete.is_open())?;
-        let (w, h) = self.size;
-        let top = self.caption.bottom();
-        let room = Rect::new(
-            DIALOG_FRAME,
-            top,
-            w - 2 * DIALOG_FRAME,
-            h - top - DIALOG_FRAME,
-        );
-        let lay = pathcomplete::layout(&f.complete, self.field?, Some(room), &self.controls);
-        Some((f, lay))
-    }
-
-    /// Run's drop list, where it shows while open: under the field, or where
-    /// `Combo::drop_within` placed it.
-    pub fn list(&self, d: &Dialog) -> Option<Rect> {
-        let f = d.field.as_ref()?;
-        Some(combo::layout(&f.combo, self.field?, &self.controls).list)
-    }
-
-    pub fn scrollbar(&self, d: &Dialog) -> Option<Rect> {
-        let f = d.field.as_ref()?;
-        combo::layout(&f.combo, self.field?, &self.controls).scrollbar
-    }
-
     /// What the dialog has at (`x`, `y`). The renderer and font size go in
     /// because a hit inside a form's edit field resolves to a byte index
     /// in its value, which takes measuring the text.
@@ -322,18 +222,9 @@ impl DialogLayout {
         text: &TextRenderer,
         px: u32,
     ) -> Option<DialogHit> {
-        // The open list lies over the rest, the caption too when it opens upwards.
-        if let (Some(f), Some(fr)) = (d.field.as_ref(), self.field)
-            && f.combo.open.is_some()
-        {
-            let lay = combo::layout(&f.combo, fr, &self.controls);
-            if lay.list.contains(x, y) {
-                return combo::hit(&f.combo, &lay, x, y).map(|h| match h {
-                    combo::Hit::Row(i) => DialogHit::Row(i),
-                    combo::Hit::Field | combo::Hit::Drop => DialogHit::Drop,
-                    h => h.bar().map_or(DialogHit::Drop, DialogHit::ListBar),
-                });
-            }
+        // An open list lies over the rest, the caption too when it opens upwards.
+        if let Some(h) = d.form().and_then(|f| f.form.popup_hit(x, y)) {
+            return Some(DialogHit::Control(h));
         }
         if self.close.is_some_and(|r| r.contains(x, y)) {
             return Some(DialogHit::Close);
@@ -352,18 +243,6 @@ impl DialogLayout {
         if let (Some(t), Some(client)) = (d.tray(), self.page) {
             let lay = t.layout(text, px, (client.x, client.y));
             return t.hit(&lay, x, y).map(DialogHit::Tray);
-        }
-        if let Some((f, lay)) = self.completion(d)
-            && lay.list.contains(x, y)
-        {
-            return pathcomplete::hit(&f.complete, &lay, x, y).map(DialogHit::Completion);
-        }
-        if self.drop.is_some_and(|r| r.contains(x, y)) {
-            return Some(DialogHit::Drop);
-        }
-        if let (Some(f), Some(r)) = (d.field.as_ref(), self.field.filter(|r| r.contains(x, y))) {
-            let origin = combo::layout(&f.combo, r, &self.controls).text.x;
-            return Some(DialogHit::Field(x - origin));
         }
         self.buttons
             .iter()

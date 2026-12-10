@@ -1589,12 +1589,7 @@ mod tests {
 
     fn run_box_text(s: &State) -> String {
         let d = &s.dialogs.views[0].dialog;
-        d.field
-            .as_ref()
-            .expect("the Run field")
-            .combo
-            .text()
-            .to_string()
+        d.field_edit().expect("the Run field").text.clone()
     }
 
     /// Press and release `code` in one turn, so a slow turn cannot start its repeat.

@@ -1395,7 +1395,7 @@ mod tests {
             .expect("the server's source");
         let source = SeatSource::new(crate::dnd::Origin::Client(ours));
         let v = &h.state.dialogs.views[0];
-        let r = v.layout.field.expect("the Run field");
+        let r = v.dialog.field_rect().expect("the Run field");
         let at = (
             (v.x + r.x + r.width / 2) as f64,
             (v.y + r.y + r.height / 2) as f64,
@@ -1412,12 +1412,7 @@ mod tests {
         assert!(h.state.field_drag_ended(&source, true));
         let text = |h: &crate::harness::Harness| {
             let d = &h.state.dialogs.views[0].dialog;
-            d.field
-                .as_ref()
-                .expect("the Run field")
-                .combo
-                .text()
-                .to_string()
+            d.field_edit().expect("the Run field").text.clone()
         };
         let end = std::time::Instant::now() + Duration::from_secs(3);
         while text(&h).is_empty() {
@@ -1447,7 +1442,7 @@ mod tests {
             .expect("the server's source");
         let source = SeatSource::new(crate::dnd::Origin::Client(ours));
         let v = &h.state.dialogs.views[0];
-        let r = v.layout.field.expect("the Run field");
+        let r = v.dialog.field_rect().expect("the Run field");
         let at = (
             (v.x + r.x + r.width / 2) as f64,
             (v.y + r.y + r.height / 2) as f64,
@@ -1457,12 +1452,7 @@ mod tests {
         assert!(h.state.field_drag_ended(&source, true));
         let text = |h: &crate::harness::Harness| {
             let d = &h.state.dialogs.views[0].dialog;
-            d.field
-                .as_ref()
-                .expect("the Run field")
-                .combo
-                .text()
-                .to_string()
+            d.field_edit().expect("the Run field").text.clone()
         };
         let end = std::time::Instant::now() + Duration::from_secs(3);
         while c.side.source_ends.is_empty() {

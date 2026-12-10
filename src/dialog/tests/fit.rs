@@ -30,8 +30,8 @@ fn an_open_dialog_lays_out_again_at_a_new_text_size() {
     for (mut d, fresh) in opened(&one).into_iter().zip(opened(&big)) {
         d.fit(&big, &text, 1);
         assert_eq!(
-            DialogLayout::compute(&big, &text, &d),
-            DialogLayout::compute(&big, &text, &fresh),
+            DialogLayout::compute(&big, &d),
+            DialogLayout::compute(&big, &fresh),
             "{}",
             d.title
         );
@@ -204,7 +204,7 @@ fn the_tray_customize_page_grows_and_fits_its_output() {
     assert_eq!(client(&d), big.text.size((1184, 602)));
     let huge = glass.with_text_size(200);
     d.fit_in(&huge, &text, AREA_1080P, 1);
-    let l = DialogLayout::compute(&huge, &text, &d);
+    let l = DialogLayout::compute(&huge, &d);
     assert!(
         l.size.0 <= AREA_1080P.0 && l.size.1 <= AREA_1080P.1,
         "{:?}",
@@ -231,7 +231,7 @@ fn the_glass_tray_customize_page_fits_an_800x600_output_at_200() {
         .with_text_size(200);
     let mut d = tray_dialog(&theme);
     d.fit_in(&theme, &text, AREA_600, 1);
-    let l = DialogLayout::compute(&theme, &text, &d);
+    let l = DialogLayout::compute(&theme, &d);
     assert!(
         l.size.0 <= AREA_600.0 && l.size.1 <= AREA_600.1,
         "{:?}",
@@ -257,15 +257,15 @@ fn the_tray_customize_dialog_fits_a_small_output_at_200() {
         let theme = reprisekit::interfaces::theme_for(i);
         let mut d = tray_dialog(&theme);
         d.fit(&theme, &text, 1);
-        let whole = DialogLayout::compute(&theme, &text, &d);
+        let whole = DialogLayout::compute(&theme, &d);
         d.fit_in(&theme, &text, AREA_768, 1);
-        let fitted = DialogLayout::compute(&theme, &text, &d);
+        let fitted = DialogLayout::compute(&theme, &d);
         if i != Interface::Glass {
             assert_eq!(fitted, whole, "{i:?} at 100%");
         }
         let huge = theme.with_text_size(200);
         d.fit_in(&huge, &text, AREA_768, 1);
-        let l = DialogLayout::compute(&huge, &text, &d);
+        let l = DialogLayout::compute(&huge, &d);
         assert!(
             l.size.0 <= AREA_768.0 && l.size.1 <= AREA_768.1,
             "{i:?}: {:?}",
@@ -299,7 +299,7 @@ fn the_session_end_box_gives_up_list_rows_to_fit_a_short_work_area() {
         d.fit_in(&theme, &text, AREA_1080P, 1);
         assert_eq!(list_h(&mut d), 106, "{i:?}: six rows on a tall screen");
         d.fit_in(&theme, &text, SHORT, 1);
-        let size = DialogLayout::compute(&theme, &text, &d).size;
+        let size = DialogLayout::compute(&theme, &d).size;
         assert!(size.1 <= SHORT.1, "{i:?}: {size:?}");
         let h = list_h(&mut d);
         assert!((2 * 17 + 4..106).contains(&h), "{i:?}: a shorter list, {h}");
@@ -346,7 +346,7 @@ fn template_dialogs() -> Vec<Dialog> {
     ds
 }
 
-/// Forms through `Form::overflows`; templates by their lines, field label and push buttons.
+/// Forms and templates through `Form::overflows`, the tray's sheets through theirs.
 #[test]
 fn every_dialog_fits_its_text_under_every_interface() {
     use reprisekit::interface::Interface;
@@ -377,36 +377,11 @@ fn every_dialog_fits_its_text_under_every_interface() {
                         for (id, by) in f.open_page().overflows(&text, px) {
                             put(&d.title, format!("{id} {by} px over"));
                         }
-                        continue;
-                    }
-                    let l = DialogLayout::compute(&theme, &text, &d);
-                    let t = &text;
-                    let width = |s: &str| t.measure(&split_mnemonic(s).0, false, px);
-                    for (r, line) in &l.lines {
-                        if width(line) > r.width {
-                            put(
-                                &d.title,
-                                format!("{line:?} {} px over", width(line) - r.width),
-                            );
-                        }
-                    }
-                    if let (Some(f), Some(r)) = (&d.field, l.field_label)
-                        && width(&f.label) > r.width
-                    {
-                        put(&d.title, format!("{:?} over", f.label));
-                    }
-                    if matches!(d.style, Style::Welcome(_)) {
-                        continue;
-                    }
-                    for (b, r) in d.buttons.iter().zip(&l.buttons) {
-                        if width(&b.label) > r.width - theme.text.len(6) {
-                            put(&d.title, format!("{:?} over its button", b.label));
-                        }
                     }
                 }
                 for mut d in [tray_dialog(&theme), system_dialog(&theme)] {
                     d.fit_in(&theme, &text, AREA_1080P, 1);
-                    let l = DialogLayout::compute(&theme, &text, &d);
+                    let l = DialogLayout::compute(&theme, &d);
                     if l.size.0 > AREA_1080P.0 || l.size.1 > AREA_1080P.1 {
                         put(&d.title, format!("{:?} past a 1080p output", l.size));
                     }
@@ -446,7 +421,7 @@ fn every_dialog_draws_its_text_uncut_at_scale_1_and_2() {
                     for s in [1, 2] {
                         let mut d = d.clone();
                         d.fit(&theme, &text, s);
-                        let l = DialogLayout::compute_at(&theme, &text, &d, s);
+                        let l = DialogLayout::compute_at(&theme, &d, s);
                         let (_, cuts) = reprisekit::pins::clipped_ink(|| {
                             render(&theme.scaled(s), text.for_output(s), &l, &d)
                         });
@@ -474,14 +449,13 @@ fn every_dialog_draws_its_text_uncut_at_scale_1_and_2() {
 #[test]
 fn run_grows_with_the_text_size() {
     let text = tahoma();
-    let one = DialogLayout::compute(&Theme::default(), &text, &Dialog::run(&history()));
+    let one = laid(&Theme::default(), &text, &mut Dialog::run(&history()));
     assert_eq!(one.size, (347, 179));
     for pct in [150, 200] {
         let theme = Theme::default().with_text_size(pct);
         let (u, px) = (theme.text, theme.fonts.size_px);
         let mut d = Dialog::run(&history());
-        d.fit(&theme, &text, 1);
-        let l = DialogLayout::compute(&theme, &text, &d);
+        let l = laid(&theme, &text, &mut d);
         let caption_grow = theme.metrics.caption_height - 18;
         assert_eq!(l.size.0, 2 * 3 + u.len(347 - 6), "{pct}%");
         assert_eq!(l.size.1, 21 + caption_grow + u.len(179 - 24) + 3, "{pct}%");
@@ -498,7 +472,8 @@ fn run_grows_with_the_text_size() {
             "{pct}%: the field holds a line"
         );
         assert!(l.lines.last().unwrap().0.bottom() <= field.y);
-        let list = l.list(&d).unwrap();
+        d.key(Key::Drop);
+        let (_, list) = draw_drop(&theme, &text, &d).unwrap();
         let rows = history().len() as i32;
         assert_eq!(list.height, rows * u.len(13) + 2, "{pct}%");
         for b in &l.buttons {
@@ -540,7 +515,7 @@ fn prompts_and_form_dialogs_grow_with_the_text_size() {
         let (px, u) = (theme.fonts.size_px, theme.text);
         let mut d = Dialog::location_prompt(&fields, "maps.desktop".into(), &text, px, u);
         d.fit(theme, &text, 1);
-        let l = DialogLayout::compute(theme, &text, &d);
+        let l = DialogLayout::compute(theme, &d);
         let deny = d.form().unwrap().open_page().rect(locationprompt::DENY);
         (d, l, deny.unwrap())
     };
@@ -573,7 +548,7 @@ fn bar_dialogs() -> Vec<Dialog> {
 /// Draws `d` fitted to `theme` as on a scale `s` output.
 fn drawn_at(theme: &Theme, text: &TextRenderer, mut d: Dialog, s: i32) -> Canvas {
     d.fit(theme, text, s);
-    let l = DialogLayout::compute_at(theme, text, &d, s);
+    let l = DialogLayout::compute_at(theme, &d, s);
     render(&theme.scaled(s), text.for_output(s), &l, &d)
 }
 
