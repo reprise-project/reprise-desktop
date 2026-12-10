@@ -852,6 +852,25 @@ fn font_smoothing_defaults_to_grayscale_and_an_unknown_value_is_an_error() {
 }
 
 #[test]
+fn fonts_subpixel_defaults_to_off_and_an_unknown_value_is_an_error() {
+    use reprisekit::raster::Subpixel;
+    assert_eq!(Config::default().subpixel, Subpixel::Off);
+    for (s, want) in [
+        ("off", Subpixel::Off),
+        ("auto", Subpixel::Auto),
+        ("rgb", Subpixel::Rgb),
+        ("bgr", Subpixel::Bgr),
+    ] {
+        let c = Config::parse(&format!("[fonts]\nsubpixel = \"{s}\"\n")).unwrap();
+        assert_eq!(c.subpixel, want, "{s}");
+    }
+    assert_eq!(
+        Config::parse("[fonts]\nsubpixel = \"vrgb\"\n").err(),
+        Some("[fonts] subpixel = \"vrgb\" is not off, auto, rgb or bgr".into())
+    );
+}
+
+#[test]
 fn cursor_section_parses_and_bounds_the_size() {
     let c = Config::parse("[cursor]\ntheme = \"Adwaita\"\nsize = 32\n").unwrap();
     assert_eq!(

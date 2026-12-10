@@ -296,6 +296,76 @@ fn a_dialog_lays_its_text_out_at_its_outputs_scale() {
     assert_eq!(shown(&h), at(&h, 2), "moved onto TEST-2 at 2");
 }
 
+/// A dialog moved onto an output whose subpixels run the other way draws again in their order.
+#[test]
+fn a_dialog_dragged_from_an_rgb_output_to_a_bgr_one_redraws_in_bgr() {
+    use reprisekit::raster::{Lcd, Order, Subpixel};
+    let mut h = Harness::new();
+    h.state.config.subpixel = Subpixel::Auto;
+    let one = h.output("TEST-1", 1024, 768);
+    let two = h.output("TEST-2", 1024, 768);
+    crate::output::set_panel_order(&one, Order::Rgb);
+    crate::output::set_panel_order(&two, Order::Bgr);
+    h.pointer_to(500.0, 400.0);
+    h.state.open_dialog(Dialog::run(&[]));
+    let drawn = |h: &Harness| {
+        let v = &h.state.dialogs.views[0];
+        v.drawn_for.map(|t| t.lcd())
+    };
+    assert_eq!(drawn(&h), Some(Some(Lcd::Rgb)), "opened on TEST-1");
+    let x = h.state.layout_box(Some(&two)).x + 20;
+    h.state.move_dialog(0, x, 40);
+    assert_eq!(h.state.dialogs.views[0].output, two);
+    assert_eq!(drawn(&h), Some(Some(Lcd::Bgr)), "moved onto TEST-2");
+}
+
+/// A dialog whose output turns draws again in the order the turn lays across it, and draws per
+/// subpixel only at scale 1.
+#[test]
+fn a_dialog_draws_again_when_its_output_turns_and_grey_at_scale_2() {
+    use reprisekit::raster::{Lcd, Order, Subpixel};
+    use smithay::output::Scale;
+    use smithay::utils::Transform;
+    // Reduce motion holds the default button's glow still, so two draws differ only by the order.
+    let toml = "[appearance]\ninterface = \"glass\"\n[effects]\nreduce_motion = true\n\
+                [fonts]\nantialias = true\nsubpixel = \"auto\"\n";
+    let mut h = Harness::with_config(crate::config::Config::parse(toml).expect("the config"));
+    let one = h.output("TEST-1", 1024, 768);
+    crate::output::set_panel_order(&one, Order::Rgb);
+    h.pointer_to(500.0, 400.0);
+    h.state.open_dialog(Dialog::run(&[]));
+    let drawn = |h: &mut Harness, s| {
+        h.state.config.subpixel = s;
+        h.state.redraw_dialog(0);
+        let v = &h.state.dialogs.views[0];
+        let pixels = h
+            .state
+            .scene
+            .buffer_canvas(v.buffer)
+            .expect("the dialog's raster");
+        (pixels, v.drawn_for.expect("drawn").lcd())
+    };
+    drawn(&mut h, Subpixel::Off);
+    let (fringed, lcd) = drawn(&mut h, Subpixel::Auto);
+    assert_eq!(lcd, Some(Lcd::Rgb));
+    assert_ne!(
+        fringed,
+        drawn(&mut h, Subpixel::Off).0,
+        "the text draws per subpixel"
+    );
+    h.state.config.subpixel = Subpixel::Auto;
+    one.change_current_state(None, Some(Transform::_180), None, None);
+    h.state.update_layout();
+    let v = &h.state.dialogs.views[0];
+    let turned = v.drawn_for.map(|t| t.lcd());
+    assert_eq!(turned, Some(Some(Lcd::Bgr)), "turned upside down");
+    one.change_current_state(None, Some(Transform::Normal), Some(Scale::Integer(2)), None);
+    h.state.update_layout();
+    let (doubled, lcd) = drawn(&mut h, Subpixel::Auto);
+    assert_eq!(lcd, None);
+    assert_eq!(doubled, drawn(&mut h, Subpixel::Off).0, "grey at scale 2");
+}
+
 #[test]
 fn create_new_task_opens_centred_on_its_window_on_that_windows_output() {
     let mut h = Harness::new();

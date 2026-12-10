@@ -303,3 +303,33 @@ fn a_scratch_keeps_its_canvas_s_subpixel_order() {
     assert_eq!(c.scratch(4, 4).target().lcd(), Some(Lcd::Bgr));
     assert_eq!(Canvas::new(8, 8).scratch(4, 4).target().lcd(), None);
 }
+
+#[test]
+fn a_renderer_for_a_subpixel_target_draws_per_subpixel_on_an_opaque_scale_one_canvas() {
+    let t = noto(true);
+    let rgb = t.for_target(target(Some(Lcd::Rgb)));
+    let draw = |c: &mut Canvas| {
+        c.pixels.fill(0xFFFF_FFFF);
+        let rect = Rect::new(2, 0, W as i32 - 4, H as i32);
+        rgb.draw(c, rect, SAMPLE, false, BLACK, Align::Left, 12);
+        c.pixels.clone()
+    };
+    let white = 0xFFFF_FFFF;
+    let plain = draw(&mut Canvas::new(W, H));
+    assert_eq!(plain, line(&t, Some(Lcd::Rgb), white, BLACK, SAMPLE));
+    let bgr = line(&t, Some(Lcd::Bgr), white, BLACK, SAMPLE);
+    assert_eq!(
+        draw(&mut Canvas::with_target(W, H, target(Some(Lcd::Bgr)))),
+        bgr,
+        "a canvas's own order before the renderer's"
+    );
+    let grey = line(&t, None, white, BLACK, SAMPLE);
+    let mut c = Canvas::new(W, H);
+    assert_eq!(c.without_lcd(|c| draw(c)), grey, "inside without_lcd");
+    let mut two = Canvas::with_scale(W, H, 2);
+    let mut want = Canvas::with_scale(W, H, 2);
+    want.pixels.fill(white);
+    let rect = Rect::new(2, 0, W as i32 - 4, H as i32);
+    t.draw(&mut want, rect, SAMPLE, false, BLACK, Align::Left, 12);
+    assert_eq!(draw(&mut two), want.pixels, "a scale-2 canvas");
+}

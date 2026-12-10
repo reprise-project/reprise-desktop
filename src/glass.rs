@@ -1757,7 +1757,7 @@ pub fn place_flyout(
 /// Molten or above scale 1, else cut into the table's rows. A corner on a square side stays square
 /// in both.
 pub(crate) fn drawn_shapes(pane: &Pane, material: Material, scale: f64) -> Vec<(Rect, [f32; 4])> {
-    let fine = crate::output::draw_scale(scale as f32) > 1;
+    let fine = reprisekit::raster::draw_scale(scale) > 1;
     if material == Material::Molten || fine {
         return round_shapes(pane);
     }

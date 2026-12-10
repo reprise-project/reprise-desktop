@@ -142,7 +142,7 @@ impl State {
             consent: false,
             prompt: false,
             over_dialog: None,
-            frame_scale: 1,
+            frame_target: reprisekit::raster::Target::plain(1),
             wm_caps: None,
             placement: None,
             icon_pending: false,

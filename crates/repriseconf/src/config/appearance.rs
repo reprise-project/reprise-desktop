@@ -1,4 +1,5 @@
 use reprisekit::interface::Interface;
+use reprisekit::raster::Subpixel;
 use std::path::PathBuf;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -53,12 +54,34 @@ impl FontSmoothing {
         }
     }
 
-    pub fn gnome_keys(self) -> (&'static str, &'static str, &'static str) {
+    /// GNOME's `font-antialiasing` and `font-hinting`.
+    pub fn gnome_keys(self) -> (&'static str, &'static str) {
         match self {
-            FontSmoothing::Grayscale => ("grayscale", "slight", "rgb"),
-            FontSmoothing::Subpixel => ("rgba", "slight", "rgb"),
-            FontSmoothing::None => ("none", "full", "rgb"),
+            FontSmoothing::Grayscale => ("grayscale", "slight"),
+            FontSmoothing::Subpixel => ("rgba", "slight"),
+            FontSmoothing::None => ("none", "full"),
         }
+    }
+}
+
+/// `[fonts] subpixel`'s config value.
+pub fn subpixel_name(s: Subpixel) -> &'static str {
+    match s {
+        Subpixel::Off => "off",
+        Subpixel::Auto => "auto",
+        Subpixel::Rgb => "rgb",
+        Subpixel::Bgr => "bgr",
+    }
+}
+
+/// `[fonts] subpixel` from its config value.
+pub fn parse_subpixel(s: &str) -> Option<Subpixel> {
+    match s {
+        "off" => Some(Subpixel::Off),
+        "auto" => Some(Subpixel::Auto),
+        "rgb" => Some(Subpixel::Rgb),
+        "bgr" => Some(Subpixel::Bgr),
+        _ => None,
     }
 }
 

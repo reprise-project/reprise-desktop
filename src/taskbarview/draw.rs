@@ -113,7 +113,8 @@ impl State {
             bar.layout = empty_layout();
             return BarLook::of(&self.scene, bar) != before;
         }
-        let scale = self.draw_scale_at(Some(&bar.output));
+        let target = self.target_at(Some(&bar.output));
+        let scale = target.scale();
         let p = self.bar_placement(&bar.output);
         let chevron = crate::tray::chevron_shown(self);
         let hide_offer = crate::tray::drag::offers_hide(self, bar);
@@ -464,8 +465,8 @@ impl State {
         };
         let layout = bar.layout.scaled(scale);
         let (text, start_text) = (
-            self.text.for_output(scale),
-            self.start_text.for_output(scale),
+            self.text.for_target(target),
+            self.start_text.for_target(target),
         );
         // The orb's own buffer: its rows past the bar, and held the whole
         // orb, which then stands over the menu unless a fullscreen window

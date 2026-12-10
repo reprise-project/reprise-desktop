@@ -119,7 +119,7 @@ pub fn published(setting: Subpixel, drm: Order, is_virtual: bool) -> Order {
 
 /// The whole scale a canvas draws at on an output at `fractional`: rounded up, a hair above a
 /// whole number counting as it, within 1..=4.
-fn draw_scale(fractional: f64) -> i32 {
+pub fn draw_scale(fractional: f64) -> i32 {
     if fractional.is_finite() {
         ((fractional - 1e-3).ceil() as i32).clamp(1, 4)
     } else {
@@ -127,27 +127,72 @@ fn draw_scale(fractional: f64) -> i32 {
     }
 }
 
+/// A direction on the panel.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Dir {
+    Right,
+    Left,
+    Down,
+    Up,
+}
+
+impl Dir {
+    fn back(self) -> Dir {
+        match self {
+            Dir::Right => Dir::Left,
+            Dir::Left => Dir::Right,
+            Dir::Down => Dir::Up,
+            Dir::Up => Dir::Down,
+        }
+    }
+}
+
+impl Turn {
+    /// The panel directions the canvas's +x and +y point along once this turn lays it on the panel.
+    fn axes(self) -> (Dir, Dir) {
+        match self {
+            Turn::Normal => (Dir::Right, Dir::Down),
+            Turn::R90 => (Dir::Up, Dir::Right),
+            Turn::R180 => (Dir::Left, Dir::Up),
+            Turn::R270 => (Dir::Down, Dir::Left),
+            Turn::Flipped => (Dir::Left, Dir::Down),
+            Turn::Flipped90 => (Dir::Down, Dir::Right),
+            Turn::Flipped180 => (Dir::Right, Dir::Up),
+            Turn::Flipped270 => (Dir::Up, Dir::Left),
+        }
+    }
+}
+
+impl Order {
+    /// This panel order as read on a canvas `turn` lays on the panel: across it (`Rgb`, `Bgr`) or
+    /// down it (`Vrgb`, `Vbgr`). `Unknown` and `None` stay as they are.
+    pub fn turned(self, turn: Turn) -> Order {
+        let red_to_blue = match self {
+            Order::Unknown | Order::None => return self,
+            Order::Rgb => Dir::Right,
+            Order::Bgr => Dir::Left,
+            Order::Vrgb => Dir::Down,
+            Order::Vbgr => Dir::Up,
+        };
+        let (x, y) = turn.axes();
+        if red_to_blue == x {
+            Order::Rgb
+        } else if red_to_blue == x.back() {
+            Order::Bgr
+        } else if red_to_blue == y {
+            Order::Vrgb
+        } else {
+            Order::Vbgr
+        }
+    }
+}
+
 /// `order` read left to right across the canvas once `turn` lays the canvas on the panel; `None`
 /// when the stripes run down the canvas or the order is not known.
 fn across(order: Order, turn: Turn) -> Option<Lcd> {
-    // The panel direction the canvas's +x points along: right, left, down or up.
-    enum Dir {
-        Right,
-        Left,
-        Down,
-        Up,
-    }
-    let dir = match turn {
-        Turn::Normal | Turn::Flipped180 => Dir::Right,
-        Turn::R180 | Turn::Flipped => Dir::Left,
-        Turn::R270 | Turn::Flipped90 => Dir::Down,
-        Turn::R90 | Turn::Flipped270 => Dir::Up,
-    };
-    match (order, dir) {
-        (Order::Rgb, Dir::Right) | (Order::Bgr, Dir::Left) => Some(Lcd::Rgb),
-        (Order::Bgr, Dir::Right) | (Order::Rgb, Dir::Left) => Some(Lcd::Bgr),
-        (Order::Vrgb, Dir::Down) | (Order::Vbgr, Dir::Up) => Some(Lcd::Rgb),
-        (Order::Vbgr, Dir::Down) | (Order::Vrgb, Dir::Up) => Some(Lcd::Bgr),
+    match order.turned(turn) {
+        Order::Rgb => Some(Lcd::Rgb),
+        Order::Bgr => Some(Lcd::Bgr),
         _ => None,
     }
 }
@@ -252,5 +297,32 @@ mod tests {
                 assert_eq!(published(s, drm, true), Order::Unknown);
             }
         }
+    }
+
+    #[test]
+    fn chrome_draws_at_the_scale_rounded_up() {
+        assert_eq!(draw_scale(1.0), 1);
+        assert_eq!(draw_scale(1.25), 2);
+        assert_eq!(draw_scale(1.5), 2);
+        assert_eq!(draw_scale(2.0), 2);
+        assert_eq!(
+            draw_scale(f64::from(2.000_000_2_f32)),
+            2,
+            "float noise over a whole number"
+        );
+        assert_eq!(draw_scale(2.25), 3);
+        assert_eq!(draw_scale(0.5), 1);
+        assert_eq!(draw_scale(9.0), 4);
+        assert_eq!(draw_scale(f64::NAN), 1);
+    }
+
+    #[test]
+    fn a_turned_horizontal_panel_reads_down_the_canvas() {
+        assert_eq!(Order::Rgb.turned(Turn::R90), Order::Vrgb);
+        assert_eq!(Order::Rgb.turned(Turn::R270), Order::Vbgr);
+        assert_eq!(Order::Bgr.turned(Turn::Flipped90), Order::Vbgr);
+        assert_eq!(Order::Vrgb.turned(Turn::Normal), Order::Vrgb);
+        assert_eq!(Order::Vrgb.turned(Turn::Flipped180), Order::Vbgr);
+        assert_eq!(Order::Unknown.turned(Turn::R90), Order::Unknown);
     }
 }

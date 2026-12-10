@@ -320,14 +320,15 @@ impl State {
         };
         let tree = m.tree;
         let was = self.scene.outputs_of(tree);
-        let scale = self.draw_scale_at(Some(&m.output));
+        let target = self.target_at(Some(&m.output));
+        let scale = target.scale();
         let theme = self.menu_theme(m.skin, scale);
         let layout = m.layout.scaled(scale);
         let mut canvas = Canvas::new(layout.width.max(1) as u32, layout.height.max(1) as u32);
         draw_menu(
             &mut canvas,
             &theme,
-            self.text.for_output(scale),
+            self.text.for_target(target),
             &layout,
             &m.items,
             m.hovered,
@@ -335,7 +336,7 @@ impl State {
             self.menu_keys,
         );
         if let Some((row, edit)) = &m.rename {
-            let text = self.text.for_output(scale);
+            let text = self.text.for_target(target);
             let preedit = self.ime_field_preedit(Editor::StartRename);
             draw_row_rename(
                 &mut canvas,
