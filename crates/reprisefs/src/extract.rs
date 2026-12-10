@@ -129,6 +129,8 @@ pub(crate) struct Listed {
     pub(crate) entries: u64,
     /// The bytes its files hold, as their headers say.
     pub(crate) bytes: u64,
+    /// The bytes of the longest path it writes under the folder, as [`path_len`] counts them.
+    pub(crate) longest: usize,
     /// A top-level entry's name starts with a `.`.
     pub(crate) hidden: bool,
     /// A top-level entry is named `bin`.
@@ -642,6 +644,7 @@ fn listing(argv: &[OsString], cpu_secs: u64, m: &Meter) -> Result<Listed, Failur
         }
         got.entries += 1;
         got.bytes = got.bytes.saturating_add(size);
+        got.longest = got.longest.max(path_len(kind, rest));
         let top = top_name(entry);
         got.hidden |= top.is_some_and(|n| n.starts_with(b"."));
         got.bin |= top == Some(b"bin".as_slice());
@@ -657,6 +660,27 @@ fn listing(argv: &[OsString], cpu_secs: u64, m: &Meter) -> Result<Listed, Failur
         s if s.success() => Ok(got),
         s if crate::archive::ran_out(&s) => Err(Failure::Refused(tr!("extract-list-too-long"))),
         _ => Err(Failure::Tool(said(&stderr, &tr!("archive-unread")))),
+    }
+}
+
+/// The most bytes a listed entry's paths take on disk, unescaped: the name up to the last link
+/// separator, so a name holding one still counts in full, and a hard link's target, which is also
+/// a path under the folder. A symlink's target never becomes one.
+fn path_len(kind: u8, rest: &[u8]) -> usize {
+    use crate::archive::unescape;
+    let sep: &[u8] = match kind {
+        b'l' => b" -> ",
+        b'h' => b" link to ",
+        _ => return unescape(rest).len(),
+    };
+    let Some(first) = rest.windows(sep.len()).position(|w| w == sep) else {
+        return unescape(rest).len();
+    };
+    let last = rest.windows(sep.len()).rposition(|w| w == sep);
+    let name = unescape(&rest[..last.unwrap_or(first)]).len();
+    match kind {
+        b'h' => name.max(unescape(&rest[first + sep.len()..]).len()),
+        _ => name,
     }
 }
 
@@ -734,6 +758,10 @@ fn extract(
         remove();
         e
     };
+    // The walks after bsdtar go by full path; a listed path that cannot fit in one is refused here.
+    if into.as_os_str().len() + 1 + listed.longest >= libc::PATH_MAX as usize {
+        return Err(undo(Failure::Refused(tr!("extract-path-too-long"))));
+    }
     let runs = runs(&extract_argv(&a.src, &into), keys, apart);
     let encrypted = match keys.is_empty() {
         true => Vec::new(),
@@ -2689,6 +2717,31 @@ mod tests {
     }
 
     #[test]
+    fn an_archive_with_a_path_too_long_for_the_folder_is_refused_and_leaves_nothing() {
+        let t = tempfile::tempdir().unwrap();
+        let d = t.path().join("d");
+        std::fs::create_dir(&d).unwrap();
+        std::fs::write(t.path().join("f"), "f").unwrap();
+        let long = format!("{}abcdefg", format!("{}/", "a".repeat(203)).repeat(20));
+        assert_eq!(long.len(), 4087);
+        let tar = d.join("pack.tar");
+        let rename = format!(",^f$,{long},");
+        bsdtar(
+            t.path(),
+            &["-cf", tar.to_str().unwrap(), "-s", &rename, "f"],
+        );
+        for here in [false, true] {
+            let got = only(&tar, here);
+            assert!(
+                matches!(&got[..], [ArchiveEvent::Failed { text, .. }, ArchiveEvent::Finished]
+                    if text == "Cannot extract pack.tar: it holds a path too long to extract here."),
+                "here={here}: {got:?}"
+            );
+            assert_eq!(names_in(&d), ["pack.tar"], "here={here}: nothing lands");
+        }
+    }
+
+    #[test]
     fn entries_that_fail_to_land_name_the_first_and_count_the_others() {
         let t = tempfile::tempdir().unwrap();
         let (d, src) = (t.path().join("d"), t.path().join("src"));
@@ -2815,7 +2868,7 @@ mod tests {
     }
 
     #[test]
-    fn the_listing_counts_entries_sums_file_sizes_and_sees_hidden_ones() {
+    fn the_listing_counts_entries_sums_file_sizes_and_sees_the_longest_and_hidden_ones() {
         let t = tempfile::tempdir().unwrap();
         let src = t.path().join("src");
         std::fs::create_dir_all(src.join("dir name")).unwrap();
@@ -2834,6 +2887,7 @@ mod tests {
             Listed {
                 entries: 5,
                 bytes: 8,
+                longest: "dir name/a b".len(),
                 ..Listed::default()
             },
             "a hard link adds no bytes"
@@ -2851,6 +2905,35 @@ mod tests {
         );
         bsdtar(&src, &["-cf", tar.to_str().unwrap(), "e", "bin"]);
         assert!(list(&tar, false, &Meter::default()).unwrap().bin);
+    }
+
+    #[test]
+    fn the_longest_path_counts_raw_name_bytes_and_no_symlink_target() {
+        use std::os::unix::ffi::OsStrExt;
+        let t = tempfile::tempdir().unwrap();
+        let src = t.path().join("src");
+        std::fs::create_dir_all(&src).unwrap();
+        let raw = [[0xff_u8; 100].as_slice(), [b'\\'; 50].as_slice()].concat();
+        std::fs::write(src.join(OsStr::from_bytes(&raw)), "").unwrap();
+        std::os::unix::fs::symlink(format!("/{}", "x".repeat(1000)), src.join("s")).unwrap();
+        let tar = t.path().join("p.tar");
+        let tar_arg = tar.to_str().unwrap();
+        bsdtar(&src, &["--format", "gnutar", "-cf", tar_arg, "."]);
+        assert_eq!(
+            list(&tar, false, &Meter::default()).unwrap().longest,
+            "./".len() + 150
+        );
+    }
+
+    #[test]
+    fn a_link_line_counts_its_whole_name_and_only_a_hard_link_target() {
+        assert_eq!(path_len(b'l', b"a -> b -> /far/away"), "a -> b".len());
+        assert_eq!(path_len(b'h', b"k link to dir/longer"), "dir/longer".len());
+        assert_eq!(
+            path_len(b'h', b"name link to x link to y"),
+            "name link to x".len()
+        );
+        assert_eq!(path_len(b'-', br"\377\\a"), 3);
     }
 
     #[test]

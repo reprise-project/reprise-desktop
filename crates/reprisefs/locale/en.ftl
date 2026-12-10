@@ -42,6 +42,7 @@ extract-too-many = it holds { NUMBER($entries, useGrouping: "false") } entries, 
 extract-no-room = it expands to { $size }, more than the { $room } the free space here allows.
 extract-climbs = it holds { $entry }, which would land outside the folder.
 extract-link-out = it holds { $entry }, a link to outside the folder.
+extract-path-too-long = it holds a path too long to extract here.
 extract-not-a-folder = it holds the folder { $folder }, which is not a folder here.
 # $why is why the merge stopped, a sentence of its own.
 extract-kept = { $why } Some of its entries stay in place, and the rest in { $folder }.
