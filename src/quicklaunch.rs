@@ -266,10 +266,18 @@ fn as_is_text(
     if let Some(text) = apps::read_trusted(src) {
         return Some(Ok((text, true)));
     }
+    let entry = menu_entry_source(src, dir, app_dirs)?;
+    Some(apps::read_desktop_file(&entry).map(|text| (text, false)))
+}
+
+/// What [`as_is_text`] reads for a `src` in one of `app_dirs` (or below one) or in `dir`: `src`
+/// with its folder resolved, so a link swapped after this check cannot change what is read.
+fn menu_entry_source(src: &Path, dir: &Path, app_dirs: &[PathBuf]) -> Option<PathBuf> {
     let real = |d: &Path| std::fs::canonicalize(d).ok();
+    let name = src.file_name()?;
     let parent = src.parent().and_then(real)?;
     (real(dir).is_some_and(|d| d == parent) || apps::under_apps_dirs(app_dirs, &parent))
-        .then(|| apps::read_desktop_file(src).map(|text| (text, false)))
+        .then(|| parent.join(name))
 }
 
 pub fn remove(dir: &Path, file: &str) {
@@ -631,6 +639,34 @@ mod tests {
         assert_eq!(
             add_from(&dir, &app, &[apps_dir]).as_deref(),
             Some("Test.desktop")
+        );
+    }
+
+    #[test]
+    fn a_menu_entry_reached_through_a_link_is_read_below_the_resolved_folder() {
+        let apps_dir = fixture("resolved-apps");
+        let _c = Cleanup(apps_dir.clone());
+        std::fs::create_dir_all(apps_dir.join("real")).unwrap();
+        let outside = fixture("resolved-outside");
+        let _c2 = Cleanup(outside.clone());
+        std::fs::create_dir_all(&outside).unwrap();
+        let drop = fixture("resolved-drop");
+        let _c3 = Cleanup(drop.clone());
+        std::fs::create_dir_all(&drop).unwrap();
+        std::os::unix::fs::symlink(apps_dir.join("real"), drop.join("menu")).unwrap();
+        std::os::unix::fs::symlink(&outside, drop.join("elsewhere")).unwrap();
+        let dst = fixture("resolved-dst");
+        let apps = std::slice::from_ref(&apps_dir);
+        let resolved = std::fs::canonicalize(&apps_dir)
+            .unwrap()
+            .join("real/x.desktop");
+        assert_eq!(
+            menu_entry_source(&drop.join("menu/x.desktop"), &dst, apps),
+            Some(resolved)
+        );
+        assert_eq!(
+            menu_entry_source(&drop.join("elsewhere/x.desktop"), &dst, apps),
+            None
         );
     }
 
