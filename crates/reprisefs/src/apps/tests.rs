@@ -1758,6 +1758,18 @@ fn mail_on_text(text: &str) -> AppEntry {
 }
 
 #[test]
+fn a_repeated_exec_runs_its_last_line_in_the_entry_and_its_actions() {
+    let run = "/usr/bin/flatpak run --command=org.e.App org.e.App";
+    let text = format!(
+        "[Desktop Entry]\nType=Application\nName=E\nExec=sh -c x\nExec={run}\nActions=new;\n\n\
+         [Desktop Action new]\nName=New\nExec=sh -c y\nExec={run}\n"
+    );
+    let e = mail_on_text(&text);
+    assert_eq!(e.exec_line, run);
+    assert_eq!(e.actions[0].exec_line, run);
+}
+
+#[test]
 fn an_actions_name_is_the_most_specific_one_the_locale_has() {
     let names = |locale: &str| -> Vec<String> {
         mail_on(locale)

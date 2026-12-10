@@ -210,12 +210,12 @@ mod tests {
     fn an_icon_theme_is_named_in_the_language_and_only_when_it_holds_icons() {
         let de = ["de_DE.UTF-8".to_string()];
         let index =
-            "[Icon Theme]\nName=Glacier\nName[de]=Gletscher\nName=Second\nDirectories=16x16/apps\n";
+            "[Icon Theme]\nName=First\nName[de]=Gletscher\nName=Glacier\nDirectories=16x16/apps\n";
         let name = |text: &str, locales: &[String]| icon_theme_name(text, "glacier", locales);
         assert_eq!(
             name(index, &[]).as_deref(),
             Some("Glacier"),
-            "the first Name wins"
+            "the last Name wins"
         );
         assert_eq!(name(index, &de).as_deref(), Some("Gletscher"));
         assert_eq!(

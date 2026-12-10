@@ -158,12 +158,14 @@ pub struct FlatpakRef {
     pub runtime_repo: String,
 }
 
-/// The `[Flatpak Ref]` group of `text`; None without a `Name`.
+/// The `[Flatpak Ref]` group of `text`; None when its `Name` is no valid app id
+/// ([`crate::flatpak::valid_app_id`]) or the group or a key in it is repeated, so the values
+/// shown are the only ones `flatpak` can read.
 pub fn flatpak_ref(text: &str) -> Option<FlatpakRef> {
-    let kv = reprisexdg::keyfile::group(text, "[Flatpak Ref]");
+    let kv = reprisexdg::keyfile::sole_group(text, "[Flatpak Ref]")?;
     let get = |k: &str| kv.get(k).map(|v| v.trim().to_string()).unwrap_or_default();
     let id = get("Name");
-    if id.is_empty() {
+    if !crate::flatpak::valid_app_id(&id) {
         return None;
     }
     let title = Some(get("Title")).filter(|t| !t.is_empty());
@@ -322,6 +324,25 @@ mod tests {
         assert_eq!(bare.title, "org.example.Bare");
         assert_eq!(bare.runtime_repo, "");
         assert_eq!(flatpak_ref("[Flatpak Ref]\nTitle=Nameless\n"), None);
+        assert_eq!(flatpak_ref("[Flatpak Ref]\nName=--help\n"), None);
+        assert_eq!(flatpak_ref("[Flatpak Ref]\nName=org.example\n"), None);
+    }
+
+    #[test]
+    fn a_flatpakref_with_a_repeated_key_is_refused() {
+        let base = "[Flatpak Ref]\nName=org.example.Pinball\nUrl=https://dl.example.org/repo/\n";
+        assert!(flatpak_ref(base).is_some());
+        for extra in [
+            "Name=org.example.Other\n",
+            "Url=https://other.example/repo/\n",
+            "\n[Flatpak Ref]\nBranch=master\n",
+            "\u{a0}[x]=y\nName=org.example.Other\nUrl=https://other.example/repo/\n",
+            "\u{2003}[x]=y\nName=org.example.Other\n",
+            "\u{3000}[x]=y\nName=org.example.Other\n",
+            "\u{85}[x]=y\nName=org.example.Other\n",
+        ] {
+            assert_eq!(flatpak_ref(&format!("{base}{extra}")), None, "{extra:?}");
+        }
     }
 
     #[test]
