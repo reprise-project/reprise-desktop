@@ -858,8 +858,9 @@ pub fn draw_cell_at(
         if let Some(ink) = shadow {
             let off = LABEL_SHADOW * s;
             let under = Rect::new(r.x + off, r.y + off, r.width, r.height);
-            text.inked()
-                .draw(c, under, &line.text, false, ink, Align::Left, font);
+            c.without_lcd(|c| {
+                (text.inked()).draw(c, under, &line.text, false, ink, Align::Left, font);
+            });
         }
         text.draw(c, r, &line.text, false, fg, Align::Left, font);
     }
@@ -1634,6 +1635,33 @@ mod tests {
             }
         }
         crate::pins::check("controls/desktop_label", &got);
+    }
+
+    #[test]
+    fn a_wallpaper_label_shadow_draws_grey_on_a_canvas_with_a_subpixel_order() {
+        use crate::text::lcd_tests::{assert_shadow_grey, noto, target};
+        let t = noto(true);
+        let mut theme = crate::interfaces::theme_for(crate::interface::Interface::Classic);
+        theme.colors.desktop_text = Color::rgb(0xFF, 0xFF, 0xFF);
+        assert_shadow_grey(|lcd, ground, text| {
+            let mut c = Canvas::with_target(CELL as u32, CELL as u32, target(lcd));
+            c.pixels.fill(ground);
+            let name = if text { "Recycle Bin" } else { "" };
+            draw_cell_at(
+                &mut c,
+                (0, 0),
+                Cell::square(CELL),
+                &theme,
+                &t,
+                name,
+                None,
+                false,
+                CellMark::default(),
+                None,
+                Ground::Wallpaper,
+            );
+            c.pixels
+        });
     }
 
     #[test]

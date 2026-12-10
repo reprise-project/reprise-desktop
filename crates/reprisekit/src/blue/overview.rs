@@ -72,8 +72,10 @@ pub fn draw(
         }
         if let Some(base) = text.baseline(row, true, size) {
             let clip = Rect::new(row.x, row.y, row.width + s, row.height + s);
-            let shadow = text.inked();
-            shadow.draw_run(canvas, tx + s, base + s, clip, &title, true, SHADOW, size);
+            canvas.without_lcd(|canvas| {
+                let shadow = text.inked();
+                shadow.draw_run(canvas, tx + s, base + s, clip, &title, true, SHADOW, size);
+            });
             text.draw_run(canvas, tx, base, clip, &title, true, WHITE, size);
         }
     }
@@ -131,6 +133,28 @@ mod tests {
         let mut c = Canvas::new(l.area.width as u32, l.area.height as u32);
         draw(&mut c, &theme, &text, &l, &cells, selected, hot);
         (c, l, theme)
+    }
+
+    #[test]
+    fn a_title_shadow_draws_grey_on_a_canvas_with_a_subpixel_order() {
+        use crate::text::lcd_tests::{assert_shadow_grey, noto, target};
+        let t = noto(true);
+        let theme = Theme::default();
+        let l = OverviewLayout::compute(2, Rect::new(0, 0, 640, 360), 0);
+        assert_shadow_grey(|lcd, ground, text| {
+            let title = if text { "Notepad" } else { "" };
+            let cells = [0, 1].map(|i| Cell {
+                title,
+                icon: None,
+                picture: Some(l.pictures[i]),
+                stand_in: None,
+            });
+            let (w, h) = (l.area.width as u32, l.area.height as u32);
+            let mut c = Canvas::with_target(w, h, target(lcd));
+            c.pixels.fill(ground);
+            draw(&mut c, &theme, &t, &l, &cells, usize::MAX, None);
+            c.pixels
+        });
     }
 
     fn split(px: u32) -> (u32, (u32, u32, u32)) {

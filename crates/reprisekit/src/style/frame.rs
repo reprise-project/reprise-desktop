@@ -263,16 +263,18 @@ fn draw_title(
             title_rect.width,
             title_rect.height,
         );
-        caption_text.inked().draw_clipped(
-            canvas,
-            shadow_rect,
-            title_rect,
-            &shown,
-            spec.bold,
-            sh.color,
-            Align::Left,
-            size,
-        );
+        canvas.without_lcd(|canvas| {
+            caption_text.inked().draw_clipped(
+                canvas,
+                shadow_rect,
+                title_rect,
+                &shown,
+                spec.bold,
+                sh.color,
+                Align::Left,
+                size,
+            );
+        });
     }
     caption_text.draw(
         canvas,
@@ -574,6 +576,46 @@ mod tests {
             0,
             "the client hole is clear"
         );
+    }
+
+    #[test]
+    fn a_blue_title_shadow_draws_grey_on_a_canvas_with_a_subpixel_order() {
+        use crate::raster::{Order, Subpixel, Target, Turn};
+        let theme = theme_for(Interface::Blue);
+        let g = FrameGeometry::layout(&theme.metrics, 300, 200, false, Chrome::WINDOW);
+        let draw = |lcd: bool, title, shadow: bool| {
+            let mut style = theme.look.style().unwrap().clone();
+            assert!(style.caption_text.shadow.is_some());
+            if !shadow {
+                style.caption_text.shadow = None;
+            }
+            let text = TextRenderer::load(&style.caption_text.font());
+            let setting = if lcd { Subpixel::Rgb } else { Subpixel::Off };
+            let target = Target::screen(setting, Order::Unknown, Turn::Normal, 1.0, false);
+            let mut c = Canvas::with_target(g.total.0 as u32, g.total.1 as u32, target);
+            let st = FrameState {
+                title,
+                ..state(true, false)
+            };
+            draw_frame(&mut c, &style, &theme, &text, &g, &st);
+            c.pixels
+        };
+        let (bare, grey, fringed) = (
+            draw(false, "", false),
+            draw(false, "Notes", false),
+            draw(true, "Notes", false),
+        );
+        assert_ne!(grey, fringed, "the title draws per subpixel");
+        let (off, on) = (draw(false, "Notes", true), draw(true, "Notes", true));
+        let mut shadow_seen = false;
+        for i in 0..bare.len() {
+            if grey[i] != bare[i] || fringed[i] != bare[i] {
+                continue;
+            }
+            assert_eq!(on[i], off[i], "pixel {i} of the shadow");
+            shadow_seen |= off[i] != bare[i];
+        }
+        assert!(shadow_seen, "the shadow shows past the title");
     }
 
     #[test]
