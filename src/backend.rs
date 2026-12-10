@@ -485,7 +485,12 @@ pub fn init(state: &mut State) -> Result<(), Box<dyn std::error::Error>> {
         .map_err(|e| e.error)?;
     state.water.set_renderer(&mut renderer);
 
-    let shm_textures = crate::shmtex::ShmTextures::new(gbm.clone(), &renderer);
+    let zero = crate::zerocopy::ZeroCopy::new(
+        &mut renderer,
+        &render_node.dev_path().unwrap_or_else(|| path.clone()),
+        state.handle.clone(),
+    );
+    let shm_textures = crate::shmtex::ShmTextures::new(gbm.clone(), &mut renderer, zero);
     let render_formats = renderer
         .egl_context()
         .dmabuf_render_formats()
