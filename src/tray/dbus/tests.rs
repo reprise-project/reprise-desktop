@@ -1610,7 +1610,7 @@ async fn owner_of(conn: &Connection, name: &str) -> Option<String> {
 }
 
 #[test]
-fn a_session_taking_its_names_back_takes_only_free_ones_and_a_later_session_replaces_them() {
+fn a_session_taking_its_names_back_takes_free_ones_and_a_later_one_replaces_all_but_the_tray() {
     let Some(bus) = reprisebus::testbus::bus() else {
         return;
     };
@@ -1636,6 +1636,9 @@ fn a_session_taking_its_names_back_takes_only_free_ones_and_a_later_session_repl
         );
         let later = connect().await;
         own(&later, SETTINGS_NAME, name_flags(false)).await.unwrap();
+        let tray = reprisebus::tray::NAME;
+        assert!(own(&later, tray, name_flags(false)).await.is_err());
+        assert_eq!(owner_of(&ours, tray).await, us, "{tray} stays with us");
         own(&later, SCREENSAVER_NAME, screensaver_flags(false))
             .await
             .unwrap();

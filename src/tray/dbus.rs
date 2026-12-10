@@ -1141,15 +1141,16 @@ impl Loop {
     }
 
     /// Ask again for every name not ours, without replacing a holder, so a session started
-    /// meanwhile keeps its own; a later one still replaces ours.
+    /// meanwhile keeps its own; a later one still replaces ours, except the tray's own name.
     async fn retake_names(&mut self) {
         use zbus::fdo::{RequestNameFlags, RequestNameReply};
         let flags = retake_flags();
         let queued = flags.difference(RequestNameFlags::DO_NOT_QUEUE);
+        let kept = flags.difference(RequestNameFlags::ALLOW_REPLACEMENT);
         for (name, flags) in [
             (NOTIFY_NAME, flags),
             (SETTINGS_NAME, flags),
-            (reprisebus::tray::NAME, flags),
+            (reprisebus::tray::NAME, kept),
             (SCREENSAVER_NAME, queued),
         ] {
             match self.conn.request_name_with_flags(name, flags).await {
