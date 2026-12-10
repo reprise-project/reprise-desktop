@@ -728,8 +728,8 @@ fn extract(
     let home = std::env::var_os("HOME").map(PathBuf::from);
     let here = a.here && !kept_apart(listed, dir, home.as_deref());
     let name = folder_name(a.src.file_name().unwrap_or_default());
-    let into = make_folder(dir, &if here { staging(&name) } else { name.clone() })?;
-    let remove = || discard(&into);
+    let (into, made) = make_folder(dir, &if here { staging(&name) } else { name.clone() })?;
+    let remove = || discard(&into, made);
     let undo = |e: Failure| {
         remove();
         e
@@ -926,7 +926,7 @@ fn extract(
             false => into.clone(),
         };
         if let Err(e) = set_modes(&into, &modes, |_| true) {
-            discard(&into);
+            discard(&into, made);
             return Err(io(e));
         }
         return Ok((into, true));
@@ -1051,8 +1051,9 @@ fn set_modes(
     Ok(())
 }
 
-fn discard(folder: &Path) {
-    if let Err(e) = crate::ops::remove_tree(folder) {
+/// Removes the folder an extraction made, while `folder` is still the one `made` names.
+fn discard(folder: &Path, made: crate::undo::FileId) {
+    if let Err(e) = crate::ops::remove_built(folder, Some(made)) {
         log::warn!("reprisefs: cannot remove {}: {e}", folder.display());
     }
 }
@@ -1233,13 +1234,15 @@ fn merge_at(
     Ok(())
 }
 
-/// Makes the first free folder `name`, `name (2)`... in `dir`.
-fn make_folder(dir: &Path, name: &OsStr) -> Result<PathBuf, Failure> {
+/// Makes the first free folder `name`, `name (2)`... in `dir`, returning it with its device and
+/// inode.
+fn make_folder(dir: &Path, name: &OsStr) -> Result<(PathBuf, crate::undo::FileId), Failure> {
+    use std::os::unix::fs::MetadataExt;
     loop {
         let free = names::first_free(name, |c| dir.join(c).symlink_metadata().is_ok());
         let path = dir.join(free);
-        match std::fs::create_dir(&path) {
-            Ok(()) => return Ok(path),
+        match std::fs::create_dir(&path).and_then(|()| std::fs::symlink_metadata(&path)) {
+            Ok(m) => return Ok((path, (m.dev(), m.ino()))),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(e) => return Err(Failure::Tool(e.to_string())),
         }

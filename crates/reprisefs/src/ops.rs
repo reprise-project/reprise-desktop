@@ -10,12 +10,11 @@ mod parts;
 mod put;
 
 pub use copy::copy_dir_all;
-pub(crate) use copy::{
-    Declined, build_dir, copy_dir_until, copy_new, copy_read, in_tree, remove_tree,
-};
+pub(crate) use copy::{Declined, build_dir, copy_dir_until, copy_new, copy_read, in_tree};
 pub use erase::erase;
 pub(crate) use erase::{
-    Failures, entries_at, erase_all_at, erase_at, erase_counted, erase_made, unlink_at,
+    Failures, entries_at, erase_all_at, erase_at, erase_counted, erase_made, remove_built,
+    unlink_at,
 };
 pub use fileio::{
     LinkRefused, copy_xattrs, create_temp_beside, is_read_only, locked_edit, locked_with,
@@ -26,6 +25,7 @@ pub use fileio::{
 pub(crate) use fileio::{create_temp_ending, gvfs_root, on_a_drive, read_held, read_opened};
 pub use left::{Left, LeftOut, Stayed, Why};
 pub use mounts::{is_mount_point, mount_root, refuse_holding_mount, refuse_mount_point};
+pub(crate) use parts::Part;
 #[cfg(test)]
 pub(crate) use put::{AFTER_BINNING, IN_FLUSH};
 pub(crate) use put::{
