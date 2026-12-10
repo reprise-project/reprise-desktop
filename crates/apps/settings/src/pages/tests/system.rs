@@ -337,6 +337,7 @@ fn advanced_groups_what_has_no_other_page() {
             ".task_manager",
             "debug.overlay",
             "debug.overlay_in_captures",
+            "display.shm_gpu_copy",
             "power.hibernate",
             "power.poweroff",
             "power.reboot",
@@ -408,8 +409,10 @@ fn advanced_groups_what_has_no_other_page() {
     assert_eq!(rect(&s, p, THUMBNAILERS), Rect::new(GX, 357, 13, 13));
     assert_eq!(rect(&s, p, DEBUG_OVERLAY), Rect::new(20, 387, 13, 13));
     assert_eq!(rect(&s, p, DEBUG_IN_CAPTURES), Rect::new(38, 405, 13, 13));
-    assert_eq!(rect(&s, p, "note"), Rect::new(20, 423, 275, 26));
-    assert_eq!(rect(&s, p, EDIT_FILE), Rect::new(303, 423, 75, 23));
+    assert_eq!(rect(&s, p, SHM_GPU_COPY), Rect::new(20, 423, 13, 13));
+    assert_eq!(rect(&s, p, SHM_GPU_COPY_WHY).y, 441);
+    assert_eq!(rect(&s, p, "note"), Rect::new(20, 459, 275, 26));
+    assert_eq!(rect(&s, p, EDIT_FILE), Rect::new(303, 459, 75, 23));
     inside_page(&s, p);
 }
 
@@ -605,6 +608,53 @@ fn the_thumbnailers_check_writes_external_thumbnailers() {
     let out = crate::model::save("", &got, &base).expect("parses");
     assert_eq!(out, "[thumbnail_cache]\nexternal_thumbnailers = false\n");
     assert!(!crate::model::load(&out).external_thumbnailers);
+}
+
+#[test]
+fn the_gpu_copy_check_greys_where_it_cannot_run_unless_ticked() {
+    use reprisefs::gpucopy::Blocker;
+    let mut s = built();
+    let page = &mut s.pages[Page::Advanced.index()];
+    let why = |page: &Form| match &page.item(SHM_GPU_COPY_WHY).unwrap().control {
+        Control::Label { text, .. } => text.clone(),
+        _ => panic!("a label"),
+    };
+    show_gpu_copy(page, false, Ok(()));
+    assert!(enabled(page, SHM_GPU_COPY));
+    assert_eq!(why(page), "");
+    for (blocker, text) in [
+        (
+            Blocker::NotIntel,
+            "Needs an Intel integrated graphics card.",
+        ),
+        (Blocker::OldKernel, "Needs Linux 6.13 or later."),
+        (
+            Blocker::NoDevice,
+            "Needs read and write access to /dev/udmabuf.",
+        ),
+    ] {
+        show_gpu_copy(page, false, Err(blocker));
+        assert!(!enabled(page, SHM_GPU_COPY), "{blocker:?} greys it");
+        assert_eq!(why(page), text);
+        show_gpu_copy(page, true, Err(blocker));
+        assert!(
+            enabled(page, SHM_GPU_COPY),
+            "a ticked check stays clearable under {blocker:?}"
+        );
+        assert_eq!(why(page), text, "the reason shows while it is ticked too");
+    }
+}
+
+#[test]
+fn the_gpu_copy_check_writes_shm_gpu_copy() {
+    let mut got = crate::model::load("");
+    let mut s = with(&got);
+    assert!(!got.shm_gpu_copy, "off unless set");
+    let base = got.clone();
+    tick(&mut s, &mut got, Page::Advanced, SHM_GPU_COPY, true);
+    let out = crate::model::save("", &got, &base).expect("parses");
+    assert_eq!(out, "[display]\nshm_gpu_copy = true\n");
+    assert!(crate::model::load(&out).shm_gpu_copy);
 }
 
 #[test]

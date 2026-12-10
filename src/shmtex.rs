@@ -102,6 +102,24 @@ impl ShmTextures {
         }
     }
 
+    /// Turns GPU copies on with `zero`, or off with `None`. Turning them off releases the buffers
+    /// they hold once the GPU is done with them and unpins the wrapped pages; each surface's copy
+    /// stays drawn until its next commit uploads again.
+    pub fn set_zero(
+        &mut self,
+        renderer: &mut GlesRenderer,
+        zero: Option<crate::zerocopy::ZeroCopy>,
+    ) {
+        if let Some(mut old) = self.zero.take() {
+            old.clear(renderer);
+        }
+        self.zero = zero;
+    }
+
+    pub fn copies_on_gpu(&self) -> bool {
+        self.zero.is_some()
+    }
+
     /// `id`'s surface was destroyed.
     pub fn surface_gone(&mut self, renderer: &mut GlesRenderer, id: &ObjectId) {
         self.committed.remove(id);

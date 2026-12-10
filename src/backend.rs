@@ -118,6 +118,8 @@ pub struct Backend {
     input_back: Option<RegistrationToken>,
     pub renderer: GlesRenderer,
     pub render_node: DrmNode,
+    /// `render_node`'s device file, or the GPU's primary node when it has none.
+    pub render_path: std::path::PathBuf,
     devices: DeviceSet<Device>,
     render_formats: Vec<DrmFormat>,
     replies: Sender<(Head, commit::Reply<Out>)>,
@@ -412,6 +414,26 @@ pub(crate) fn start_plan(active: bool) -> StartPlan {
     }
 }
 
+/// Turns shm GPU copies on or off after `[display] shm_gpu_copy` changed. Off, the device is
+/// closed and the wrapped pages unpinned; each surface's copy stays drawn until its next commit
+/// uploads again.
+pub fn shm_gpu_copy_changed(state: &mut State) {
+    let on = state.config.shm_gpu_copy;
+    let handle = state.handle.clone();
+    let Some(b) = state.backend.as_mut() else {
+        return;
+    };
+    let zero = if !on {
+        log::info!("shm GPU copy off");
+        None
+    } else if b.shm_textures.copies_on_gpu() {
+        return;
+    } else {
+        crate::zerocopy::ZeroCopy::new(&mut b.renderer, &b.render_path, handle)
+    };
+    b.shm_textures.set_zero(&mut b.renderer, zero);
+}
+
 pub fn init(state: &mut State) -> Result<(), Box<dyn std::error::Error>> {
     let (mut session, notifier) = LibSeatSession::new()?;
     let seat = session.seat();
@@ -485,11 +507,12 @@ pub fn init(state: &mut State) -> Result<(), Box<dyn std::error::Error>> {
         .map_err(|e| e.error)?;
     state.water.set_renderer(&mut renderer);
 
-    let zero = crate::zerocopy::ZeroCopy::new(
-        &mut renderer,
-        &render_node.dev_path().unwrap_or_else(|| path.clone()),
-        state.handle.clone(),
-    );
+    let render_path = render_node.dev_path().unwrap_or_else(|| path.clone());
+    let zero = state
+        .config
+        .shm_gpu_copy
+        .then(|| crate::zerocopy::ZeroCopy::new(&mut renderer, &render_path, state.handle.clone()))
+        .flatten();
     let shm_textures = crate::shmtex::ShmTextures::new(gbm.clone(), &mut renderer, zero);
     let render_formats = renderer
         .egl_context()
@@ -610,6 +633,7 @@ pub fn init(state: &mut State) -> Result<(), Box<dyn std::error::Error>> {
         input_back: None,
         renderer,
         render_node,
+        render_path,
         devices: DeviceSet::new(
             node,
             Device {

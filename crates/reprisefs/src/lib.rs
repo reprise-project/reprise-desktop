@@ -35,6 +35,7 @@ pub mod flatpak;
 mod flock;
 pub mod folders;
 pub mod folderwatch;
+pub mod gpucopy;
 pub mod gvfsmeta;
 pub mod hidden;
 pub mod history;

@@ -1,4 +1,4 @@
-use super::bind::binds;
+use super::bind::{binds, show_gpu_copy};
 use super::desktop::{
     DESKTOP_NAMES, DRAG_SNAP_CONTROLS, FLIP_NOTE, FPS_CONTROLS, OVERVIEW_NOTE, REVEAL_CONTROLS,
     SEARCH_NOTE, flip_note, overview_note, search_note,

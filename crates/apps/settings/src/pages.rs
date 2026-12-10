@@ -359,6 +359,10 @@ pub const PRIVACY_LOCATION: &str = "privacy_location";
 /// The Advanced page's debug overlay check and the one indented under it, greyed while the overlay is off.
 pub const DEBUG_OVERLAY: &str = "debug_overlay";
 pub const DEBUG_IN_CAPTURES: &str = "debug_overlay_in_captures";
+/// The Advanced page's check for `[display] shm_gpu_copy`, greyed while off where the copies
+/// can't run, and the line under it saying why.
+pub const SHM_GPU_COPY: &str = "shm_gpu_copy";
+pub const SHM_GPU_COPY_WHY: &str = "shm_gpu_copy_why";
 pub const FORGET: &str = "permission_forget";
 /// The Privacy page's button opening the Password Prompts dialog ([`crate::promptsdlg`]).
 pub const PASSWORD_PROMPTS: &str = "password_prompts";

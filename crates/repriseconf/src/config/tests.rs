@@ -314,6 +314,16 @@ fn display_all_gpus_is_off_unless_set() {
 }
 
 #[test]
+fn the_shm_gpu_copy_is_off_unless_turned_on() {
+    assert!(!Config::default().shm_gpu_copy);
+    assert!(
+        Config::parse("[display]\nshm_gpu_copy = true\n")
+            .unwrap()
+            .shm_gpu_copy
+    );
+}
+
+#[test]
 fn overlay_planes_are_on_unless_turned_off() {
     assert!(Config::default().overlay_planes);
     assert!(

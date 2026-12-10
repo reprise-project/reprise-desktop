@@ -711,6 +711,10 @@ pub(super) fn ids(p: Page) -> &'static [(&'static str, &'static str)] {
                 "debug_overlay_in_captures",
                 "pages-system-show-it-in-screenshots-and-screen",
             ),
+            (
+                "shm_gpu_copy",
+                "pages-system-copy-windows-on-the-graphics-card",
+            ),
             ("edit_file", "pages-system-edit-file"),
         ],
         Page::Backup => &[
