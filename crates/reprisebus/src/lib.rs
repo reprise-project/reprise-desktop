@@ -292,7 +292,8 @@ fn from_owner(
 /// are stream errors, which carry no sender to check.
 ///
 /// Each rule gets its own zbus queue, which blocks the connection's reader
-/// when full: poll the stream continuously.
+/// when full: poll the stream continuously, through [`while_reading`] while
+/// a call on the same connection runs.
 pub async fn signals(
     conn: &Connection,
     name: &'static str,
@@ -309,6 +310,27 @@ pub async fn owner_signals(
     rules: Vec<OwnedMatchRule>,
 ) -> BoxStream<'static, Signal> {
     owner_stream(conn, name, rules, true).await
+}
+
+/// Awaits `call` while taking the items of `signals`, so their queue never fills and holds the
+/// connection's reader ahead of the call's reply. Returns the call's output and whether an item
+/// `stale` picks arrived meanwhile (the output may predate it: read again); None when the
+/// stream ends first.
+pub async fn while_reading<S: Stream + Unpin, T>(
+    signals: &mut S,
+    call: impl Future<Output = T>,
+    mut stale: impl FnMut(&S::Item) -> bool,
+) -> Option<(T, bool)> {
+    use futures_util::future::{Either, select};
+    let mut call = std::pin::pin!(call);
+    let mut again = false;
+    loop {
+        match select(call.as_mut(), signals.next()).await {
+            Either::Left((out, _)) => return Some((out, again)),
+            Either::Right((Some(item), _)) => again |= stale(&item),
+            Either::Right((None, _)) => return None,
+        }
+    }
 }
 
 async fn owner_stream(

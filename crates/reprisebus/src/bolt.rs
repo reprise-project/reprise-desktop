@@ -2,6 +2,7 @@
 //! authorizing, enrolling and forgetting a device. boltd asks polkit for each change.
 
 use crate::{Props, prop};
+use futures_util::FutureExt;
 use futures_util::stream::StreamExt;
 use zbus::proxy::{CacheProperties, MethodFlags};
 use zbus::{Connection, OwnedMatchRule, OwnedObjectPath, Proxy, Variant};
@@ -219,9 +220,19 @@ async fn now(conn: &Connection) -> Option<Found> {
 pub async fn follow(conn: &Connection, mut seen: impl FnMut(Option<Found>)) {
     // Subscribed before the first read, so a change in between is not lost.
     let mut signals = crate::signals(conn, NAME, rules()).await;
-    seen(now(conn).await);
-    while signals.next().await.is_some() {
-        seen(now(conn).await);
+    loop {
+        let Some((found, again)) = crate::while_reading(&mut signals, now(conn), |_| true).await
+        else {
+            return;
+        };
+        seen(found);
+        if again {
+            continue;
+        }
+        if signals.next().await.is_none() {
+            return;
+        }
+        while let Some(Some(_)) = signals.next().now_or_never() {}
     }
 }
 
