@@ -388,7 +388,7 @@ fn every_fontconfig_rule_is_installed_and_enabled_on_arch_and_debian() {
         for rule in &rules {
             let enable = if path.ends_with("build.sh") {
                 format!(
-                    r#"ln -s ../../../usr/share/fontconfig/conf.avail/{rule} "$root/etc/fonts/conf.d/{rule}""#
+                    r#"ln -s /usr/share/fontconfig/conf.avail/{rule} "$root/etc/fonts/conf.d/{rule}""#
                 )
             } else {
                 let install = format!(
