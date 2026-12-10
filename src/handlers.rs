@@ -352,11 +352,16 @@ impl XdgShellHandler for State {
         if self.desktop_locked() {
             return;
         }
-        let kind = PopupKind::Xdg(surface);
+        let kind = PopupKind::Xdg(surface.clone());
         let Ok(root) = find_popup_root_surface(&kind) else {
             return;
         };
         if crate::layer::under_console_lock(self, &root) {
+            return;
+        }
+        if !self.popup_grab_heard(&root, serial) {
+            log::debug!("popup grab refused: its client holds no input under {serial:?}");
+            surface.send_popup_done();
             return;
         }
         let seat = self.seat.clone();
@@ -426,6 +431,22 @@ impl State {
 }
 
 impl State {
+    /// Whether the client of popup root `root` may grab under `serial`: it hears the keys (a
+    /// menu opened from the keyboard, or a submenu), it heard the last press at or before
+    /// `serial` (a panel that takes no keyboard), or a drag was just dropped on it (its drop
+    /// menu, whose serial may be stale), once.
+    fn popup_grab_heard(&mut self, root: &WlSurface, serial: Serial) -> bool {
+        let keys = (self.client_hearing_keys()).is_some_and(|s| s.id().same_client_as(&root.id()));
+        let Some(client) = root.client().map(|c| c.id()) else {
+            return keys;
+        };
+        let now = std::time::Instant::now();
+        if keys || self.last_press.heard_by(&client, serial, now) {
+            return true;
+        }
+        self.last_press.take_drop(&client, now)
+    }
+
     fn held_by(&mut self, surface: &ToplevelSurface, serial: Serial) -> Option<WindowId> {
         let w = self.window_for_surface(surface.wl_surface())?;
         let pointer = self.seat.get_pointer()?;

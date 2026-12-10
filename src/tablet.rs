@@ -21,8 +21,8 @@ use smithay::{
             },
         },
     },
-    reexports::wayland_server::{DisplayHandle, Resource, protocol::wl_surface::WlSurface},
-    utils::{Logical, Point, Rectangle, SERIAL_COUNTER, Size, Transform},
+    reexports::wayland_server::{Client, DisplayHandle, Resource, protocol::wl_surface::WlSurface},
+    utils::{Logical, Point, Rectangle, SERIAL_COUNTER, Serial, Size, Transform},
     wayland::tablet_manager::TabletManagerState,
 };
 
@@ -478,6 +478,7 @@ impl State {
         }
         // Smithay holds the surface (its down grab) until the tip is up.
         handle.down(self, &DownEvent { serial, time });
+        self.tool_heard(desc, serial);
     }
 
     /// A stylus button: to the tablet-v2 surface the tool is on, else a pointer
@@ -522,15 +523,19 @@ impl State {
                 true => ButtonState::Pressed,
                 false => ButtonState::Released,
             };
+            let serial = SERIAL_COUNTER.next_serial();
             handle.button(
                 self,
                 &ButtonEvent {
-                    serial: SERIAL_COUNTER.next_serial(),
+                    serial,
                     button,
                     state,
                     time,
                 },
             );
+            if pressed {
+                self.tool_heard(desc, serial);
+            }
         } else if let Some(b) = as_pointer
             && pressed
         {
@@ -541,12 +546,22 @@ impl State {
 
     /// The tool presses on the surface it is on: a press another client heard is over.
     fn tool_pressed(&mut self, desc: &TabletToolDescriptor) {
-        let client = (self.tool(desc))
-            .and_then(|t| t.focused.as_ref())
-            .and_then(|s| s.client());
+        let client = self.tool_client(desc);
         self.last_press
             .input_to(client.as_ref().map(|c| c.id()).as_ref());
         self.pressed_into(client.as_ref());
+    }
+
+    /// The surface the tool is on heard its press on `serial`, as a pointer press is heard.
+    fn tool_heard(&mut self, desc: &TabletToolDescriptor, serial: Serial) {
+        let client = self.tool_client(desc).map(|c| c.id());
+        self.last_press.heard(client, serial);
+    }
+
+    fn tool_client(&self, desc: &TabletToolDescriptor) -> Option<Client> {
+        (self.tool(desc))
+            .and_then(|t| t.focused.as_ref())
+            .and_then(|s| s.client())
     }
 
     /// Press or release pointer `button` for the tool, remembered until its release.
@@ -667,6 +682,45 @@ mod tests {
         l.h.state.tip(&desc, &handle, false, InputTime::now());
         l.h.state.tip(&desc, &handle, true, InputTime::now());
         assert_eq!(l.h.state.turns.count(), before + 1, "one turn to busy");
+    }
+
+    #[test]
+    fn a_stylus_button_or_tip_is_a_press_the_program_under_the_pen_heard() {
+        use smithay::backend::input::{TabletToolCapabilities, TabletToolType};
+        use std::time::Instant;
+        let mut l = crate::activation::tests::launcher();
+        let desc = TabletToolDescriptor {
+            tool_type: TabletToolType::Pen,
+            hardware_serial: 1,
+            hardware_id_wacom: 0,
+            capabilities: TabletToolCapabilities::empty(),
+        };
+        let handle = l.h.state.tool_handle(&desc);
+        let busy = (l.h.state.win(l.busy.1.id))
+            .expect("busy")
+            .wl_surface()
+            .clone();
+        let client = busy.client().expect("busy's client").id();
+        l.h.state.tool_mut(&desc).expect("the pen").focused = Some(busy);
+        let (x, y) = l.busy_point();
+        l.h.pointer_to(x, y);
+        l.h.state.last_press.end();
+        l.h.state
+            .stylus_button(&desc, BTN_STYLUS, true, InputTime::now());
+        let later = SERIAL_COUNTER.next_serial();
+        assert!(
+            (l.h.state.last_press).heard_by(&client, later, Instant::now()),
+            "the stylus button"
+        );
+        l.h.state
+            .stylus_button(&desc, BTN_STYLUS, false, InputTime::now());
+        l.h.state.last_press.end();
+        l.h.state.tip(&desc, &handle, true, InputTime::now());
+        let later = SERIAL_COUNTER.next_serial();
+        assert!(
+            (l.h.state.last_press).heard_by(&client, later, Instant::now()),
+            "the tip"
+        );
     }
 
     #[test]

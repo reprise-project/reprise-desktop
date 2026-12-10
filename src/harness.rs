@@ -2193,6 +2193,8 @@ pub struct ClientSide {
     layer_shell: Option<ZwlrLayerShellV1>,
     /// The layer surfaces the compositor closed, by their `wl_surface`.
     pub layers_closed: Vec<WlSurface>,
+    /// The popups that heard `xdg_popup.popup_done`, in order.
+    pub popups_done: Vec<xdg_popup::XdgPopup>,
     lock_manager: Option<ExtSessionLockManagerV1>,
     outputs: Vec<WlOutput>,
     /// Each `wl_data_source.target` a source heard: the type a drop target accepts, or none.
@@ -2977,7 +2979,20 @@ impl wc::Dispatch<XdgActivationTokenV1, ()> for ClientSide {
     }
 }
 wc::delegate_noop!(ClientSide: ignore xdg_positioner::XdgPositioner);
-wc::delegate_noop!(ClientSide: ignore xdg_popup::XdgPopup);
+impl wc::Dispatch<xdg_popup::XdgPopup, ()> for ClientSide {
+    fn event(
+        st: &mut Self,
+        popup: &xdg_popup::XdgPopup,
+        ev: xdg_popup::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let xdg_popup::Event::PopupDone = ev {
+            st.popups_done.push(popup.clone());
+        }
+    }
+}
 wc::delegate_noop!(ClientSide: ignore ZwpInputMethodManagerV2);
 wc::delegate_noop!(ClientSide: ignore ZwpTextInputManagerV3);
 impl wc::Dispatch<ZwpTextInputV3, usize> for ClientSide {

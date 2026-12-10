@@ -361,11 +361,16 @@ fn picked_trusted<C: PartialEq>(
 /// Trusted tokens one press may mint; a launcher may ask twice for one start.
 const TOKENS_PER_PRESS: u8 = 2;
 
-/// The seat's newest press (a finger down or a pointer button) and the client that heard it, until
-/// input goes to another client or to Reprise, or a lock engages. A panel that takes no keyboard
-/// may raise a window on that press's serial.
+/// The seat's newest press (a finger down, a pointer button, a pen tip or a stylus button) and the
+/// client that heard it, until input goes to another client or to Reprise, or a lock engages. A
+/// panel that takes no keyboard may raise a window on that press's serial or open a menu.
 #[derive(Default)]
-pub struct LastPress(Option<Press>);
+pub struct LastPress {
+    press: Option<Press>,
+    /// The client the last drag was dropped on, and when: it may open its drop menu once. Any
+    /// press, input to another client or to Reprise, or a lock ends it.
+    drop: Option<(ClientId, Instant)>,
+}
 
 struct Press {
     client: ClientId,
@@ -378,7 +383,7 @@ struct Press {
 impl LastPress {
     /// `client` heard a press on `serial`; None, a press Reprise kept, ends the last.
     pub fn heard(&mut self, client: Option<ClientId>, serial: Serial) {
-        self.0 = client.map(|client| Press {
+        self.press = client.map(|client| Press {
             client,
             serial,
             at: Instant::now(),
@@ -386,21 +391,55 @@ impl LastPress {
         });
     }
 
-    /// Input went to `client`, or to Reprise itself for None: a press on any other client is over.
+    /// Input went to `client`, or to Reprise itself for None: a press or drop on any other client
+    /// is over.
     pub fn input_to(&mut self, client: Option<&ClientId>) {
-        if self.0.as_ref().is_some_and(|p| Some(&p.client) != client) {
-            self.0 = None;
+        if self
+            .press
+            .as_ref()
+            .is_some_and(|p| Some(&p.client) != client)
+        {
+            self.press = None;
+        }
+        if self.drop.as_ref().is_some_and(|(c, _)| Some(c) != client) {
+            self.drop = None;
         }
     }
 
     pub fn end(&mut self) {
-        self.0 = None;
+        self.press = None;
+        self.drop = None;
+    }
+
+    /// A drag was just dropped on `client`.
+    pub fn dropped_on(&mut self, client: ClientId) {
+        self.drop = Some((client, Instant::now()));
+    }
+
+    /// Whether `client` may open its drop menu: the last drag was dropped on it within
+    /// [`PICK_GRACE`] before `now`, and no input ended that since. Spends the drop.
+    pub fn take_drop(&mut self, client: &ClientId, now: Instant) -> bool {
+        let taken = picked_trusted(self.drop.as_ref(), Some(client), now);
+        if taken {
+            self.drop = None;
+        }
+        taken
+    }
+
+    /// Whether `client` heard the press still current within [`PICK_GRACE`] before `now`, and
+    /// `serial` is its own or a later one (some toolkits name the release).
+    pub fn heard_by(&self, client: &ClientId, serial: Serial, now: Instant) -> bool {
+        (self.press.as_ref()).is_some_and(|p| {
+            &p.client == client
+                && serial.is_no_older_than(&p.serial)
+                && now.saturating_duration_since(p.at) < PICK_GRACE
+        })
     }
 
     /// Whether the press trusts `client`'s token on `serial`: the exact serial it was sent, within
     /// [`PICK_GRACE`], fewer than [`TOKENS_PER_PRESS`] minted on it.
     fn trusts(&mut self, serial: Option<Serial>, client: Option<&ClientId>, now: Instant) -> bool {
-        let Some(press) = self.0.as_mut() else {
+        let Some(press) = self.press.as_mut() else {
             return false;
         };
         let picked = (press.client.clone(), press.at);
@@ -409,7 +448,7 @@ impl LastPress {
         }
         press.spent += 1;
         if press.spent >= TOKENS_PER_PRESS {
-            self.0 = None;
+            self.press = None;
         }
         true
     }
@@ -4022,6 +4061,22 @@ pub(crate) mod tests {
         p.heard(Some(a.clone()), Serial::from(10));
         p.heard(None, Serial::from(11));
         assert!(!p.trusts(on(10), Some(&a), now), "a press Reprise kept");
+    }
+
+    #[test]
+    fn a_press_lets_its_client_name_it_or_a_later_serial_for_a_moment() {
+        let (a, b) = two_clients();
+        let mut p = LastPress::default();
+        p.heard(Some(a.clone()), Serial::from(7));
+        let now = Instant::now();
+        assert!(p.heard_by(&a, Serial::from(7), now), "the press");
+        assert!(p.heard_by(&a, Serial::from(8), now), "its release");
+        assert!(!p.heard_by(&a, Serial::from(6), now), "an older serial");
+        assert!(!p.heard_by(&b, Serial::from(7), now), "another client");
+        assert!(
+            !p.heard_by(&a, Serial::from(8), now + PICK_GRACE),
+            "the moment has passed"
+        );
     }
 
     /// A click in the middle of window `t`, given the keyboard first; the serial `c` heard for it.

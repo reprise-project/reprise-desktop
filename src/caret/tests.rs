@@ -373,6 +373,7 @@ fn escape_from_start_over_a_bars_closed_menu_gives_the_window_the_keyboard() {
     let mut bar = h.connect();
     let panel = h.map_panel(&mut bar);
     h.click(20.0, 10.0);
+    h.roundtrip(&mut bar);
     h.panel_popup(&mut bar, &panel, 120, 90, true);
     settle(&mut h, &mut c);
     assert!(

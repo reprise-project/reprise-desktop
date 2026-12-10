@@ -1359,6 +1359,9 @@ impl State {
         if dropped && !own_drop {
             let client = d.focus.as_ref().and_then(|f| f.client());
             self.dnd.dropped_on = client.map(|c| (c.id(), std::time::Instant::now()));
+            if let Some((c, _)) = &self.dnd.dropped_on {
+                self.last_press.dropped_on(c.clone());
+            }
         }
         self.own_drag_ended(dropped, own_drop);
         self.drop_drag_ended(&d.source, own_drop);

@@ -436,6 +436,143 @@ mod tests {
         assert!(c.side.keys.ends_with(&[(KEY_A, true), (KEY_A, false)]));
     }
 
+    #[test]
+    fn a_popup_grab_from_a_client_without_the_keyboard_or_the_press_gets_popup_done() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut other = h.connect_sandboxed();
+        let behind = h.map_toplevel(&mut other, "other.app", 200, 150);
+        let mut c = h.connect();
+        let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+        let window = c.side.shells[t.shell].surface.clone();
+        h.roundtrip(&mut other);
+        assert_eq!(c.side.keyboard_focus.as_ref(), Some(&window));
+        assert_eq!(other.side.keyboard_focus, None);
+
+        let menu = h.map_popup(&mut other, behind, 100, 80);
+        h.roundtrip(&mut c);
+        assert_eq!(
+            other.side.popups_done,
+            std::slice::from_ref(&menu.popup),
+            "the menu is dismissed"
+        );
+        assert!(!open(&h.state), "no popup grab is open");
+        h.key(KEY_A, true);
+        h.key(KEY_A, false);
+        h.roundtrip(&mut c);
+        h.roundtrip(&mut other);
+        assert_eq!(c.side.keyboard_focus.as_ref(), Some(&window));
+        assert!(c.side.keys.ends_with(&[(KEY_A, true), (KEY_A, false)]));
+        assert_eq!(other.side.keyboard_focus, None);
+        assert!(other.side.keys.is_empty(), "{:?}", other.side.keys);
+    }
+
+    #[test]
+    fn a_panel_without_the_keyboard_opens_its_menu_with_the_press_it_heard() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+        let mut bar = h.connect();
+        let panel = h.map_panel(&mut bar);
+        h.click(20.0, 10.0);
+        h.roundtrip(&mut bar);
+        h.roundtrip(&mut c);
+        assert_eq!(h.state.focused, Some(t.id), "the panel takes no focus");
+        let menu = h.panel_popup(&mut bar, &panel, 120, 90, true);
+        assert!(bar.side.popups_done.is_empty());
+        assert_eq!(bar.side.keyboard_focus.as_ref(), Some(&menu.surface));
+    }
+
+    #[test]
+    fn a_press_ends_its_menu_rights_once_the_user_types_into_another_window() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+        let window = c.side.shells[t.shell].surface.clone();
+        let mut bar = h.connect();
+        let panel = h.map_panel(&mut bar);
+        h.click(20.0, 10.0);
+        h.roundtrip(&mut bar);
+        h.key(KEY_A, true);
+        h.key(KEY_A, false);
+        h.roundtrip(&mut c);
+        assert!(c.side.keys.ends_with(&[(KEY_A, true), (KEY_A, false)]));
+        let menu = h.panel_popup(&mut bar, &panel, 120, 90, true);
+        assert_eq!(bar.side.popups_done, std::slice::from_ref(&menu.popup));
+        h.roundtrip(&mut c);
+        assert_eq!(c.side.keyboard_focus.as_ref(), Some(&window));
+    }
+
+    /// Drags text from a window of `a`, which keeps the keyboard, and drops it on one of `b`.
+    fn drop_from_a_onto_b() -> (
+        crate::harness::Harness,
+        crate::harness::TestClient,
+        crate::harness::TestClient,
+        crate::harness::Toplevel,
+    ) {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut b = h.connect_sandboxed();
+        let target = h.map_toplevel(&mut b, "target.app", 300, 200);
+        b.side.takes_drags = true;
+        b.data_device();
+        h.roundtrip(&mut b);
+        let mut a = h.connect();
+        let source = h.map_toplevel(&mut a, "source.app", 300, 200);
+        h.state.move_to(source.id, 40, 40);
+        h.state.move_to(target.id, 600, 400);
+        let centre = |h: &crate::harness::Harness, id| {
+            let w = h.state.win(id).expect("the window");
+            let c = w.geom.client;
+            (
+                f64::from(w.x + c.x + c.width / 2),
+                f64::from(w.y + c.y + c.height / 2),
+            )
+        };
+        let (sx, sy) = centre(&h, source.id);
+        h.pointer_to(sx, sy);
+        h.button(crate::input::BTN_LEFT, true);
+        h.roundtrip(&mut a);
+        a.start_text_drag(source.shell);
+        h.roundtrip(&mut a);
+        assert!(h.state.drag_running(), "the drag started");
+        let (tx, ty) = centre(&h, target.id);
+        h.pointer_to(tx, ty);
+        h.roundtrip(&mut b);
+        h.button(crate::input::BTN_LEFT, false);
+        h.roundtrip(&mut b);
+        assert_eq!(b.side.drops, 1, "the drop landed");
+        assert_eq!(h.state.focused, Some(source.id), "the drop takes no focus");
+        assert_eq!(b.side.keyboard_focus, None);
+        (h, a, b, target)
+    }
+
+    #[test]
+    fn a_window_a_drag_was_dropped_on_opens_its_drop_menu_without_the_keyboard() {
+        let (mut h, _a, mut b, target) = drop_from_a_onto_b();
+        let menu = h.map_popup(&mut b, target, 100, 80);
+        assert!(
+            b.side.popups_done.is_empty(),
+            "the drop menu keeps its grab: {:?}",
+            b.side.popups_done
+        );
+        assert_eq!(b.side.keyboard_focus.as_ref(), Some(&menu.surface));
+    }
+
+    #[test]
+    fn a_drop_ends_its_menu_rights_once_the_user_types_into_another_window() {
+        let (mut h, mut a, mut b, target) = drop_from_a_onto_b();
+        h.key(KEY_A, true);
+        h.key(KEY_A, false);
+        h.roundtrip(&mut a);
+        assert!(a.side.keys.ends_with(&[(KEY_A, true), (KEY_A, false)]));
+        let menu = h.map_popup(&mut b, target, 100, 80);
+        assert_eq!(b.side.popups_done, std::slice::from_ref(&menu.popup));
+        assert_eq!(b.side.keyboard_focus, None);
+    }
+
     /// Passes every key and focus change through, as an input method's grab does.
     struct Passthrough(smithay::input::keyboard::GrabStartData<State>);
 
