@@ -304,7 +304,7 @@ impl PutJob {
                                 id: crate::undo::file_id(&at),
                                 copied: (it.op != DropOp::Move
                                     || left.stayed == ops::Stayed::Whole)
-                                    .then(|| crate::undo::landed(&at))
+                                    .then(|| progress::metered(&m, || crate::undo::landed(&at)))
                                     .flatten(),
                                 landed,
                                 replaced,
@@ -582,6 +582,45 @@ mod tests {
         );
         assert!(dest.join("a.txt").exists() && src.join("a.txt").exists());
         assert!(dest.join("b.txt").exists() && !src.join("b.txt").exists());
+    }
+
+    #[test]
+    fn a_slow_walk_of_a_landed_copy_is_no_stall() {
+        let t = tempfile::tempdir().unwrap();
+        let (src, dest) = (t.path().join("src"), t.path().join("dest"));
+        std::fs::create_dir_all(src.join("copy")).unwrap();
+        std::fs::create_dir_all(&dest).unwrap();
+        for i in 0..500 {
+            std::fs::write(src.join(format!("copy/f{i}")), "x").unwrap();
+        }
+        crate::testfs::slow::set(&dest, Duration::from_millis(1));
+        let (wtx, woke) = channel();
+        let job = PutJob::start_until(
+            vec![item(src.join("copy"), DropOp::Copy)],
+            dest.clone(),
+            Vec::new(),
+            Arc::default(),
+            Duration::from_millis(100),
+            move || {
+                let _ = wtx.send(());
+            },
+        );
+        let got = run(job, woke);
+        crate::testfs::slow::clear(&dest);
+        assert!(
+            matches!(
+                got.as_slice(),
+                [
+                    PutEvent::Landed {
+                        index: 0,
+                        copied: Some(_),
+                        ..
+                    },
+                    PutEvent::Finished,
+                ]
+            ),
+            "a walk that reads an entry each millisecond goes on past a 100 ms watch: {got:?}"
+        );
     }
 
     #[test]

@@ -229,7 +229,8 @@ impl Meter {
         self.items.fetch_add(1, Ordering::Relaxed);
     }
 
-    fn stir(&self) {
+    /// One step of the job that no count shows, so [`watch`] sees it moving.
+    pub(crate) fn stir(&self) {
         self.stir.fetch_add(1, Ordering::Relaxed);
     }
 
