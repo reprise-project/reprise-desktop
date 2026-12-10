@@ -13,6 +13,12 @@ pub(crate) fn text(s: &str) -> &str {
     &s[..end]
 }
 
+/// `token` when it fits one `xdg_activation_v1.activate`; a cut token is useless, so a longer one
+/// is dropped.
+pub(crate) fn token(token: Option<String>) -> Option<String> {
+    token.filter(|t| t.len() <= TEXT_MAX)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -37,5 +43,12 @@ mod tests {
             1 + 255 * 4,
             "a char straddling the cap is left out whole"
         );
+    }
+
+    #[test]
+    fn a_token_over_the_byte_cap_is_not_presented() {
+        let fits = "a".repeat(TEXT_MAX);
+        assert_eq!(token(Some(fits.clone())), Some(fits));
+        assert_eq!(token(Some("a".repeat(5000))), None);
     }
 }

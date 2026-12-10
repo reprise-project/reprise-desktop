@@ -68,7 +68,7 @@ impl FileManager {
             None => None,
         };
         let handoff = Handoff {
-            token: minted.or(Some(startup_id).filter(|t| !t.is_empty())),
+            token: minted.or(crate::instance::usable_token(startup_id)),
             by_key: false,
         };
         let _ = self.tx.send(Request {
@@ -184,6 +184,11 @@ mod tests {
         assert_eq!(
             requests[0].handoff.token, None,
             "an empty startup_id carries no token"
+        );
+        let (_, requests) = called(&bus, host, "ShowItems", &["file:///a"], &"a".repeat(5000));
+        assert_eq!(
+            requests[0].handoff.token, None,
+            "a startup_id over the token limit carries no token"
         );
     }
 

@@ -472,7 +472,7 @@ impl Host {
             && let Some(s) = self.slots.iter_mut().find(|s| s.id == id)
         {
             s.dirty |= s.cues.reopen(handoff.by_key);
-            match (handoff.token, &self.activation) {
+            match (crate::wire::token(handoff.token), &self.activation) {
                 (Some(token), Some(activation)) => {
                     activation.activate::<Host>(s.window.wl_surface(), token);
                 }

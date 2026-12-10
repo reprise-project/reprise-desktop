@@ -820,7 +820,8 @@ impl Host {
         let toplevel = matches!(s.window, Shell::Toplevel(_));
         if first
             && toplevel
-            && let (Some(token), Some(activation)) = (self.start_token.take(), &self.activation)
+            && let (Some(token), Some(activation)) =
+                (wire::token(self.start_token.take()), &self.activation)
             && let Some(s) = self.slots.iter().find(|s| s.id == id)
         {
             activation.activate::<Host>(s.window.wl_surface(), token);
