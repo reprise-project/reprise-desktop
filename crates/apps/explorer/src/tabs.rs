@@ -178,7 +178,7 @@ impl Explorer {
         let open = self.tabs.strip.open;
         let list = (self.tabs.list.iter().enumerate())
             .map(|(i, t)| match i == open {
-                true => (self.place.clone(), self.sv.mode),
+                true => (self.place.clone(), self.own_mode()),
                 false => (t.place.clone(), t.mode),
             })
             .collect();
@@ -209,7 +209,7 @@ impl Explorer {
             id: self.tabs.list[self.tabs.strip.open].id,
             place: self.place.clone(),
             history,
-            mode: self.sv.mode,
+            mode: self.own_mode(),
             sort: self.sv.sort,
             selected: self.selection_paths(),
             scroll: (self.sv.top, self.sv.left),
@@ -238,6 +238,7 @@ impl Explorer {
             r.after.clear();
         }
         self.history = t.history;
+        self.folder_mode = None;
         self.sv.set_mode(t.mode);
         self.sv.sort = t.sort;
         self.tab_view = Some((t.place.clone(), t.selected, t.scroll));
@@ -281,7 +282,7 @@ impl Explorer {
 
     /// Ctrl+T: the folder shown again in a new tab with its own history.
     pub(crate) fn new_tab(&mut self, ctx: &mut Ctx) -> Reply {
-        let t = TabState::at(self.place.clone(), self.sv.mode, self.sv.sort);
+        let t = TabState::at(self.place.clone(), self.own_mode(), self.sv.sort);
         self.tabs.push(t, self.title_of(&self.place));
         self.wear_tab_icons(ctx);
         self.switch_tab(self.tabs.list.len() - 1, ctx)
@@ -309,7 +310,7 @@ impl Explorer {
     /// Middle-click on a folder and its menu's Open in New Tab: a tab behind the open one.
     pub(crate) fn open_in_new_tab(&mut self, place: Place, ctx: &mut Ctx) -> Reply {
         let label = self.title_of(&place);
-        let t = TabState::at(place, self.sv.mode, self.sv.sort);
+        let t = TabState::at(place, self.own_mode(), self.sv.sort);
         self.tabs.push(t, label);
         self.wear_tab_icons(ctx);
         Reply::redraw_all()

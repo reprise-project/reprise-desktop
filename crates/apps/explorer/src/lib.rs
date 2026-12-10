@@ -408,6 +408,8 @@ pub struct Explorer {
     /// The window opened to search the place shown (`--search`), which its title says until
     /// it shows another place.
     pub(crate) opened_to_search: bool,
+    /// The folder's own view while search results show in theirs ([`Explorer::search_view`]).
+    pub(crate) folder_mode: Option<shellview::Mode>,
     pub(crate) narrow: search::Narrow,
     /// The whole listing of the place shown while the Search field narrows it in memory
     /// ([`Explorer::renarrow`]); None otherwise, when `items` is the whole listing.
@@ -1074,6 +1076,7 @@ impl Explorer {
             crumb_menu: None,
             search: search::Search::default(),
             opened_to_search: false,
+            folder_mode: None,
             narrow: search::Narrow::default(),
             whole: None,
             unread: None,
@@ -2266,6 +2269,7 @@ impl Explorer {
             self.templates = templates;
             self.wear_new_icons(ctx);
         }
+        self.search_view();
         // A place, a kind of listing or a folder seen empty opens afresh; a re-listing keeps Name.
         let fresh = self.set_columns(&place) || place != self.place || seen_empty;
         self.unread = error.clone();
@@ -2619,6 +2623,23 @@ impl Explorer {
         self.show_note(shown, act);
         self.items = items;
         self.looks = read_icons;
+    }
+
+    /// Search results open in Details, whose In Folder column tells same-named hits apart, and
+    /// keep a view picked over them; the folder's listing brings back the folder's own view.
+    fn search_view(&mut self) {
+        let searched = self.search.shown().is_some();
+        if searched && self.folder_mode.is_none() {
+            self.folder_mode = Some(self.sv.mode);
+            self.sv.set_mode(shellview::Mode::Details);
+        } else if !searched && let Some(mode) = self.folder_mode.take() {
+            self.sv.set_mode(mode);
+        }
+    }
+
+    /// The view the folder shown keeps: its own while search results show in theirs.
+    pub(crate) fn own_mode(&self) -> shellview::Mode {
+        self.folder_mode.unwrap_or(self.sv.mode)
     }
 
     /// Details' columns for the Recycle Bin (with Original Location and Date
