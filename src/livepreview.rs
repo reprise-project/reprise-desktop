@@ -5,7 +5,7 @@
 //! window's `content` subtree is rendered into at thumbnail size, or a
 //! cell of a texture shared by thumbs made together ([`State::thumbs_create`]),
 //! drawn in one render: the
-//! client surface and its popups without the frame (but for the frame's
+//! client surface, its veil while hung, and its popups without the frame (but for the frame's
 //! glass under the client's blur region, laid on the colour that glass has
 //! with transparency off), drawn even while the
 //! window is covered, minimized or on another desktop (the subtree's own
@@ -24,8 +24,9 @@
 //! of a scene buffer.
 //!
 //! The pictures follow the window's commits at `[previews] fps` at most
-//! (100 ms by default): a commit marks the window's thumbs (a new focus
-//! or title marks its whole-window ones, `thumbs_frame`), and one timer
+//! (100 ms by default): a commit or a change of its hung veil (`dim`) marks
+//! the window's thumbs (a new focus or title marks its whole-window ones,
+//! `thumbs_frame`), and one timer
 //! draws every marked thumb a period after the last draw. A render draws
 //! only what changed since the thumb's last (the target's damage
 //! tracker), so a busy window costs its changed pixels and an idle one
@@ -471,7 +472,7 @@ impl State {
         Duration::from_millis(1000 / u64::from(fps))
     }
 
-    /// `w` committed: its pictures draw again within `[previews] fps`.
+    /// `w` committed or its veil changed (`dim`): its pictures draw again within `[previews] fps`.
     pub fn thumbs_commit(&mut self, w: WindowId) {
         self.thumbs_mark(w, false);
     }
@@ -1406,5 +1407,158 @@ mod tests {
             None,
             "a whole-window picture shows where its host puts it"
         );
+    }
+
+    const CLIENT: u32 = 0xFF30_6090;
+
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Case {
+        Live,
+        Dimmed,
+        Hung,
+    }
+
+    /// A 200x100 window drawn `CLIENT` under Classic with animations off while another program's
+    /// window has the focus: shaded by `dim_inactive` when `Dimmed`, hung when `Hung`.
+    fn client_window(
+        case: Case,
+    ) -> (
+        crate::harness::Harness,
+        crate::harness::TestClient,
+        crate::harness::TestClient,
+        WindowId,
+    ) {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        h.state.config.effects.window_animation = false;
+        let mut c = h.connect();
+        let t = h.map_titled(&mut c, "test.app", "Notes", (200, 100));
+        h.draw_self(&mut c, t, CLIENT);
+        let mut other = h.connect();
+        let b = h.map_titled(&mut other, "test.other", "Other", (200, 100));
+        h.state.focus_window(b.id);
+        match case {
+            Case::Live => {}
+            Case::Dimmed => {
+                h.state.config.dim_inactive = 30;
+                crate::dim::frame(&mut h.state);
+                let dim = h.state.win(t.id).unwrap().dim;
+                assert!(h.state.scene.enabled(dim), "dimmed on screen");
+            }
+            Case::Hung => {
+                hang(&mut h.state, t.id);
+                assert!(h.state.win(t.id).unwrap().not_responding, "hung");
+            }
+        }
+        (h, c, other, t.id)
+    }
+
+    /// Input pings `w`'s client, and the ping runs out unanswered.
+    fn hang(s: &mut State, w: WindowId) {
+        s.input_reached(w);
+        s.ping_runs_out(w);
+    }
+
+    /// The pixel at the client's centre in `w`'s picture at `scale`: a well's client
+    /// (`Framing::Client`: task previews, the mini view, snap assist, the overview), the whole
+    /// window (`Framing::Framed` and whole thumbs: Alt+Tab, the 3D switcher) or the still the
+    /// open and close animations take.
+    fn picture_centre(r: &mut GlesRenderer, s: &State, w: WindowId, path: &str, scale: f64) -> u32 {
+        let x = s.win(w).unwrap();
+        let (roots, rect) = match path {
+            "client" | "whole" => {
+                let shot = Shot::of(&s.scene, x, path == "whole").unwrap();
+                (shot.roots, shot.rect)
+            }
+            _ => (vec![x.tree.into()], x.frame_rect()),
+        };
+        let view = View::new(
+            Rectangle::new((rect.x, rect.y).into(), (rect.width, rect.height).into()),
+            scale,
+        );
+        let elements: Vec<_> = (roots.iter())
+            .flat_map(|&root| s.scene.render_elements_of(r, root, &view))
+            .collect();
+        let size = crate::offscreen::physical_size((rect.width, rect.height).into(), scale);
+        let mut target = Target::new(r, size, scale).unwrap();
+        target.render(r, &elements).unwrap();
+        let canvas = target.read(r).unwrap();
+        let (cx, cy) = (x.client_origin().0 + 100, x.client_origin().1 + 50);
+        let px = |v: i32, o: i32| (f64::from(v - o) * scale) as usize;
+        let (px, py) = (px(cx, rect.x), px(cy, rect.y));
+        canvas.pixels[py * size.w as usize + px]
+    }
+
+    #[test]
+    fn every_picture_of_a_hung_window_shows_its_veil_and_a_live_or_dimmed_ones_none() {
+        let Some(mut r) = reprisefx::headless::renderer()
+            .map_err(|e| reprisekit::pins::skipped(&e))
+            .ok()
+        else {
+            return;
+        };
+        let near = |a: u32, b: u32| {
+            (0..4).all(|k| ((a >> (8 * k)) & 0xFF).abs_diff((b >> (8 * k)) & 0xFF) <= 2)
+        };
+        for case in [Case::Live, Case::Dimmed, Case::Hung] {
+            let (h, _c, _o, w) = client_window(case);
+            let want = match case {
+                Case::Hung => {
+                    let v = reprisekit::look::hung_veil(&h.state.config.theme).premultiplied();
+                    let over = |k: usize| {
+                        let c = f32::from((CLIENT >> (16 - 8 * k)) as u8) / 255.0;
+                        ((v[k] + c * (1.0 - v[3])) * 255.0).round() as u32
+                    };
+                    0xFF00_0000 | over(0) << 16 | over(1) << 8 | over(2)
+                }
+                _ => CLIENT,
+            };
+            for path in ["client", "whole", "still"] {
+                for scale in [1.0, 2.0] {
+                    let got = picture_centre(&mut r, &h.state, w, path, scale);
+                    assert!(
+                        near(got, want),
+                        "{case:?} {path} at {scale}: {want:#010x}, got {got:#010x}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_veil_coming_and_going_redraws_the_windows_pictures_and_the_dim_shade_does_not() {
+        let unmark = |s: &mut State| s.live_previews.thumbs[0].marked = false;
+        for level in [0, 20] {
+            let (mut h, mut c, _o, w) = client_window(Case::Live);
+            h.roundtrip(&mut c);
+            let s = &mut h.state;
+            let tree = s.scene.tree_create(s.scene.root());
+            let id = s.thumb_create(w, tree, Rect::new(0, 0, 100, 80), 1, Framing::Client);
+            let id = id.expect("the window has a picture");
+            let dim = s.win(w).unwrap().dim;
+            unmark(s);
+            s.config.dim_inactive = level;
+            crate::dim::frame(s);
+            assert_eq!(s.scene.enabled(dim), level > 0, "{level}: the dim shade");
+            assert!(!s.thumb_marked(id), "{level}: leaves the pictures alone");
+            hang(s, w);
+            assert!(
+                s.thumb_marked(id),
+                "{level}: the veil redraws the picture of a window that draws nothing"
+            );
+            unmark(s);
+            h.roundtrip(&mut c);
+            let s = &h.state;
+            assert!(!s.win(w).unwrap().not_responding, "{level}: answered");
+            assert_eq!(
+                s.scene.enabled(dim),
+                level > 0,
+                "{level}: the dim shade back"
+            );
+            assert!(
+                s.thumb_marked(id),
+                "{level}: the answer redraws the picture"
+            );
+        }
     }
 }

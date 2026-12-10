@@ -1,7 +1,8 @@
 //! The shade over a window's client area. `[windows] dim_inactive` lays a black one over every
 //! window outside the focused window's family (its parent chain and their dialogs); a hung
-//! window takes its look's veil instead (`look::hung_veil`). Screen only: pictures of one window
-//! leave it out.
+//! window takes its look's veil instead (`look::hung_veil`). The black shade is screen only;
+//! the veil also shows in every picture of the window (`livepreview`, `windowstill`, a window
+//! screenshot), fading with the screen's.
 
 use std::time::{Duration, Instant};
 
@@ -10,14 +11,21 @@ use crate::window::WindowId;
 
 pub const FADE: Duration = Duration::from_millis(150);
 
-/// One window's shade: its alpha fading from `from` to `to` since `since`, in straight colour
-/// `rgb`.
+/// What a shade draws in: a straight colour, and whether it is a hung window's veil, which
+/// pictures of the window show too.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Tint {
+    rgb: [f32; 3],
+    veil: bool,
+}
+
+/// One window's shade: its alpha fading from `from` to `to` since `since`, in `tint`.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Shade {
     from: f32,
     to: f32,
     since: Option<Instant>,
-    rgb: [f32; 3],
+    tint: Tint,
 }
 
 impl Shade {
@@ -34,30 +42,34 @@ impl Shade {
             .is_some_and(|t| !fade.is_zero() && now.saturating_duration_since(t) < fade)
     }
 
-    /// Head for `to` in `rgb` from wherever the shade is now; whether anything is new. A shade
-    /// fading out keeps its colour, and a new colour waits for the old one to fade out first.
-    pub fn aim(&mut self, rgb: [f32; 3], to: f32, now: Instant, fade: Duration) -> bool {
-        let rgb = if to == 0.0 { self.rgb } else { rgb };
+    /// Head for `to` in `tint` from wherever the shade is now; whether anything is new. A shade
+    /// fading out keeps its tint, and a new tint waits for the old one to fade out first.
+    pub fn aim(&mut self, tint: Tint, to: f32, now: Instant, fade: Duration) -> bool {
+        let tint = if to == 0.0 { self.tint } else { tint };
         let shown = self.alpha(now, fade);
-        let (rgb, to) = if rgb != self.rgb && shown > 0.0 && !fade.is_zero() {
-            (self.rgb, 0.0)
+        let (tint, to) = if tint != self.tint && shown > 0.0 && !fade.is_zero() {
+            (self.tint, 0.0)
         } else {
-            (rgb, to)
+            (tint, to)
         };
-        if to == self.to && rgb == self.rgb {
+        if to == self.to && tint == self.tint {
             return false;
         }
-        self.from = if rgb == self.rgb { shown } else { 0.0 };
+        self.from = if tint == self.tint { shown } else { 0.0 };
         self.to = to;
-        self.rgb = rgb;
+        self.tint = tint;
         self.since = Some(now);
         true
+    }
+
+    pub fn veiled(&self) -> bool {
+        self.tint.veil
     }
 
     /// Premultiplied RGBA at `now`.
     pub fn color(&self, now: Instant, fade: Duration) -> [f32; 4] {
         let a = self.alpha(now, fade);
-        let [r, g, b] = self.rgb;
+        let [r, g, b] = self.tint.rgb;
         [r * a, g * a, b * a, a]
     }
 }
@@ -74,11 +86,13 @@ fn root(state: &State, w: WindowId) -> WindowId {
     at
 }
 
-const BLACK: [f32; 3] = [0.0; 3];
+const BLACK: Tint = Tint {
+    rgb: [0.0; 3],
+    veil: false,
+};
 
-/// The colour (straight) and alpha `w`'s shade heads for, the focused window's family having
-/// root `bright`.
-fn target(state: &State, w: WindowId, bright: Option<WindowId>) -> ([f32; 3], f32) {
+/// The tint and alpha `w`'s shade heads for, the focused window's family having root `bright`.
+fn target(state: &State, w: WindowId, bright: Option<WindowId>) -> (Tint, f32) {
     let level = state.config.dim_inactive;
     let Some(win) = state.win(w) else {
         return (BLACK, 0.0);
@@ -90,7 +104,8 @@ fn target(state: &State, w: WindowId, bright: Option<WindowId>) -> ([f32; 3], f3
         let v = reprisekit::look::hung_veil(&state.config.theme);
         let c = |x: u8| f32::from(x) / 255.0;
         let rgb = [c(v.color.r), c(v.color.g), c(v.color.b)];
-        return (rgb, f32::from(v.alpha) / 255.0);
+        let veil = Tint { rgb, veil: true };
+        return (veil, f32::from(v.alpha) / 255.0);
     }
     if level == 0 || bright == Some(root(state, w)) {
         return (BLACK, 0.0);
@@ -99,8 +114,8 @@ fn target(state: &State, w: WindowId, bright: Option<WindowId>) -> ([f32; 3], f3
 }
 
 /// Before a frame and on a focus change: every shade heads for its target, and the windows whose
-/// shade changed redraw, again each frame while one fades. Fades with `[effects]
-/// window_animation`, else snaps.
+/// shade changed redraw, again each frame while one fades, with their pictures while the shade
+/// is the veil. Fades with `[effects] window_animation`, else snaps.
 pub fn frame(state: &mut State) {
     let now = Instant::now();
     let fade = if state.config.effects.window_animation {
@@ -115,28 +130,41 @@ pub fn frame(state: &mut State) {
         return;
     }
     let bright = state.focused.map(|f| root(state, f));
-    let targets: Vec<(WindowId, ([f32; 3], f32))> = (state.windows.iter())
+    let targets: Vec<(WindowId, (Tint, f32))> = (state.windows.iter())
         .map(|w| (w.id, target(state, w.id, bright)))
         .collect();
     let mut redraw = Vec::new();
-    for (w, (rgb, to)) in targets {
+    let mut pictures = Vec::new();
+    for (w, (tint, to)) in targets {
         let Some(win) = state.win_mut(w) else {
             continue;
         };
-        win.dim_shade.aim(rgb, to, now, fade);
+        let was_veiled = win.dim_shade.veiled();
+        win.dim_shade.aim(tint, to, now, fade);
         let color = win.dim_shade.color(now, fade);
         let (a, fading) = (color[3], win.dim_shade.fading(now, fade));
+        let veiled = win.dim_shade.veiled();
         let (rect, tree) = (win.dim, win.tree);
-        if state.scene.rect_color(rect) != Some(color) {
+        // A veil that snaps to the black shade leaves the pictures it was in.
+        let was_pictured = was_veiled && state.scene.enabled(rect);
+        state.scene.set_in_pictures(rect, veiled);
+        let changed = state.scene.rect_color(rect) != Some(color);
+        if changed {
             state.scene.rect_set_color(rect, color);
             state.scene.set_enabled(rect, a > 0.0);
+        }
+        if changed || fading {
             redraw.push(tree.into());
-        } else if fading {
-            redraw.push(tree.into());
+            if veiled || was_pictured {
+                pictures.push(w);
+            }
         }
     }
     if !redraw.is_empty() {
         state.redraw_nodes(Vec::new(), &redraw);
+    }
+    for w in pictures {
+        state.thumbs_commit(w);
     }
 }
 
@@ -262,7 +290,10 @@ mod tests {
     #[test]
     fn a_new_colour_waits_for_the_old_to_fade_out_and_a_fade_out_keeps_its_colour() {
         let t0 = Instant::now();
-        let white = [1.0; 3];
+        let white = Tint {
+            rgb: [1.0; 3],
+            veil: true,
+        };
         let mut s = Shade::default();
         s.aim(BLACK, 0.2, t0, FADE);
         let t1 = t0 + FADE;
