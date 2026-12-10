@@ -257,11 +257,11 @@ enum Grow {
     None,
     /// No Exif segment: a new one goes in at this offset, after a JFIF header.
     Segment(usize),
-    /// The first Exif segment, starting at `seg` with its TIFF at `tiff`, has no Orientation
-    /// entry: a copy of IFD0 with one is appended at the segment's end and the header pointed
-    /// at it. Every other offset is from the TIFF's start, so nothing else moves.
+    /// The first Exif segment, its length field at `len_at` and its TIFF at `tiff`, has no
+    /// Orientation entry: a copy of IFD0 with one is appended at the segment's end and the header
+    /// pointed at it. Every other offset is from the TIFF's start, so nothing else moves.
     Ifd {
-        seg: usize,
+        len_at: usize,
         tiff: usize,
         end: usize,
     },
@@ -316,7 +316,7 @@ fn plan(jpeg: &[u8]) -> Result<Plan, Stuck> {
                         return Err(Stuck::Full);
                     }
                     plan.grow = Grow::Ifd {
-                        seg: first.start,
+                        len_at: first.body.start - 2,
                         tiff,
                         end: first.body.end,
                     };
@@ -378,7 +378,8 @@ pub fn jpeg_turn(jpeg: &[u8]) -> Result<(), Stuck> {
     plan(jpeg).map(|_| ())
 }
 
-/// `jpeg` shown `by` more than it was, its coded picture and every other segment kept.
+/// `jpeg` shown `by` more than it was, its coded picture and every other segment kept. Err
+/// unless the new bytes parse again and state the new facing.
 pub fn turned_jpeg(jpeg: &[u8], by: Orient) -> Result<Vec<u8>, Stuck> {
     let plan = plan(jpeg)?;
     let v = plan.was.then(by).exif();
@@ -399,18 +400,18 @@ pub fn turned_jpeg(jpeg: &[u8], by: Orient) -> Result<Vec<u8>, Stuck> {
         Grow::Segment(at) => {
             out.splice(at..at, exif_segment(v));
         }
-        Grow::Ifd { seg, tiff, end } => {
+        Grow::Ifd { len_at, tiff, end } => {
             let t = Tiff::of(&jpeg[tiff..end]).ok_or(Stuck::Unreadable)?;
             let pad = (end - tiff) % 2;
             let ifd = (end - tiff + pad) as u32;
             let mut added = vec![0; pad];
             added.extend(t.ifd_with_orientation(v));
-            let len = u16::from_be_bytes([out[seg + 2], out[seg + 3]]);
+            let len = u16::from_be_bytes([out[len_at], out[len_at + 1]]);
             let len = u16::try_from(added.len())
                 .ok()
                 .and_then(|n| len.checked_add(n))
                 .ok_or(Stuck::Full)?;
-            out[seg + 2..seg + 4].copy_from_slice(&len.to_be_bytes());
+            out[len_at..len_at + 2].copy_from_slice(&len.to_be_bytes());
             let b = if t.big {
                 ifd.to_be_bytes()
             } else {
@@ -420,7 +421,10 @@ pub fn turned_jpeg(jpeg: &[u8], by: Orient) -> Result<Vec<u8>, Stuck> {
             out.splice(end..end, added);
         }
     }
-    Ok(out)
+    match self::plan(&out) {
+        Ok(p) if p.was.exif() == v => Ok(out),
+        _ => Err(Stuck::Unreadable),
+    }
 }
 
 /// An APP1 Exif segment whose one IFD0 entry is Orientation `v`, big-endian.
@@ -676,6 +680,41 @@ mod tests {
                 );
                 let again = turned_jpeg(&after, by).unwrap();
                 assert_eq!(again.len(), after.len(), "the second turn rewrites the tag");
+            }
+        }
+    }
+
+    #[test]
+    fn an_exif_segment_after_fill_bytes_gets_an_orientation_and_its_length_grows() {
+        for (big, fill) in [false, true]
+            .into_iter()
+            .flat_map(|b| (1..=2).map(move |n| (b, n)))
+        {
+            let plain = jpeg(Some(tiff(big, None)));
+            let at = app1_at(&plain);
+            let mut before = plain[..at].to_vec();
+            before.resize(at + fill, 0xff);
+            before.extend_from_slice(&plain[at..]);
+            let app1 = segment_at(&before, at + fill);
+            let shown = decoded(&before);
+            for by in ALL {
+                let after = turned_jpeg(&before, by).expect("room for a tag");
+                assert!(segments(&after).is_some(), "{big} {fill} {by:?}: parses");
+                assert_eq!(after[..app1.start + 2], before[..app1.start + 2]);
+                let grown = segment_at(&after, app1.start);
+                assert_eq!(
+                    grown.len() - app1.len(),
+                    after.len() - before.len(),
+                    "{big} {fill} {by:?}: the length field counts the added IFD"
+                );
+                assert_eq!(after[grown.end..], before[app1.end..]);
+                let tags: Vec<u16> = ifd0(&after).iter().map(|e| e.0).collect();
+                assert_eq!(tags, [0x112, 0x128, 0x131], "{big} {fill} {by:?}");
+                let got = decoded(&after);
+                assert!(
+                    got.pixels == by.apply(&shown.pixels, (shown.width, shown.height)),
+                    "{big} {fill} {by:?}: the decoder shows the picture turned"
+                );
             }
         }
     }
