@@ -384,6 +384,7 @@ impl State {
         }
         log::info!("magnifier: off");
         self.sync_caret_reports();
+        self.sync_grey_text();
         for o in &zoomed {
             crate::backend::schedule(self, o);
         }
@@ -432,6 +433,7 @@ impl State {
         }
         log::info!("magnifier: {}x", zoom.level());
         self.sync_caret_reports();
+        self.sync_grey_text();
         crate::backend::schedule(self, &output);
     }
 

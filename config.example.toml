@@ -59,8 +59,9 @@ system_icons = ["documents", "computer", "home", "recycle-bin"]   # the desktop'
 #                             # auto takes each monitor's reported order, grey where none is reported;
 #                             # rgb and bgr set it on every monitor but one that reports no subpixels,
 #                             # which stays grey. They also set the order wl_output and toolkits
-#                             # are told. Screenshots, screen sharing, Remote Desktop and the
-#                             # magnifier show the coloured edges.
+#                             # are told. Screenshots and screen sharing show the coloured edges;
+#                             # Reprise's own text draws grey on a screen the magnifier zooms or
+#                             # Remote Desktop streams.
 # shell_dlg = ""              # second dialog font, a family or a .ttf path, for End Program,
 #                             # Power Options, a folder's Properties and the other dialogs
 #                             # docs/assets.md lists; unset, they use family

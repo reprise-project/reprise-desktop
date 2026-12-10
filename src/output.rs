@@ -1132,17 +1132,51 @@ impl State {
         });
     }
 
-    /// What chrome on `output` draws for: its draw scale and the subpixel order of its text.
+    /// What chrome on `output` draws for: its draw scale and the subpixel order of its text,
+    /// grey while the output is magnified or streamed.
     pub fn target_at(&self, output: Option<&Output>) -> Target {
         output.map_or(Target::plain(1), |o| {
-            Target::screen(
+            let t = Target::screen(
                 self.config.subpixel,
                 panel_order(o),
                 turn(o.current_transform()),
                 o.current_scale().fractional_scale(),
                 crate::backend::is_virtual(o),
-            )
+            );
+            if self.grey_text.contains(o) {
+                Target::plain(t.scale())
+            } else {
+                t
+            }
         })
+    }
+
+    /// Text on an output the magnifier zooms or the remote desktop server streams draws grey, as
+    /// its fringes enlarge or halo there. Called as either starts or stops; redraws once if a
+    /// target moved.
+    pub fn sync_grey_text(&mut self) {
+        let grey: Vec<Output> = (self.scene.outputs().iter())
+            .filter(|o| self.magnifier.zooms(o) || self.captures.streams_remotely(o))
+            .cloned()
+            .collect();
+        if grey == self.grey_text {
+            return;
+        }
+        let targets = |s: &Self| -> Vec<Target> {
+            (s.scene.outputs().iter())
+                .map(|o| s.target_at(Some(o)))
+                .collect()
+        };
+        let before = targets(self);
+        self.grey_text = grey;
+        if targets(self) == before {
+            return;
+        }
+        self.update_layout();
+        crate::configwatch::redraw_for_scale(self);
+        crate::configwatch::redraw_panels(self);
+        crate::trayflyout::redraw(self);
+        crate::tooltip::refont(self);
     }
 
     /// [`State::target_at`]'s scale, for sizes and art.

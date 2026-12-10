@@ -381,6 +381,7 @@ pub(super) fn render(state: &mut State, head: Head) {
     }
     if zoom_dropped {
         state.sync_caret_reports();
+        state.sync_grey_text();
     }
     if late_changed {
         request(state, &output, Ask::Glass);

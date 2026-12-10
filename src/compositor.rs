@@ -500,6 +500,8 @@ pub struct State {
     pub inputproto: crate::inputproto::InputProto,
     pub window_anims: crate::windowanim::WindowAnims,
     pub magnifier: crate::magnifier::Magnifier,
+    /// The outputs whose text draws grey while magnified or streamed (`sync_grey_text`).
+    pub grey_text: Vec<smithay::output::Output>,
     /// Each output that copies another, with the one it copies (`mirror`).
     pub copies: Vec<(smithay::output::Output, smithay::output::Output)>,
     pub copy_frames: crate::mirror::CopyFrames,
@@ -994,6 +996,7 @@ impl State {
             inputproto: crate::inputproto::InputProto::new(&dh),
             window_anims: Default::default(),
             magnifier: Default::default(),
+            grey_text: Vec::new(),
             copies: Vec::new(),
             copy_frames: Default::default(),
             switch_anim: Default::default(),
