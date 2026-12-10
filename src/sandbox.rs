@@ -125,7 +125,10 @@ pub struct ClientSandbox {
     /// As it connected, the Flatpak app id its scope and `/.flatpak-info` agreed on, or the snap
     /// `<snap>_<app>` its process showed.
     pub app_id: Option<String>,
+    /// The pid it connected with, which names its process only while [`Self::pidfd`] runs.
     pub pid: Option<i32>,
+    /// The process that connected, held from then on.
+    pub pidfd: Option<OwnedFd>,
 }
 
 impl ClientSandbox {
@@ -136,13 +139,32 @@ impl ClientSandbox {
             .ok()
             .map(|c| c.pid.as_raw_nonzero().get())
             .filter(|&p| p > 0);
-        let (process, app_id) = pid.map_or((Process::Unknown, None), |p| inspect(stream, p));
+        let pidfd = pid.and_then(|p| peer_pidfd(stream, p));
+        let (process, app_id) = match (pid, &pidfd) {
+            (Some(p), Some(fd)) => inspect(fd.as_fd(), p),
+            _ => (Process::Unknown, None),
+        };
         ClientSandbox {
             context,
             process,
             app_id,
             pid,
+            pidfd,
         }
+    }
+
+    /// Its pid while the process that connected runs; once that exited the number may name
+    /// another process.
+    pub fn live_pid(&self) -> Option<i32> {
+        self.pid
+            .filter(|_| (self.pidfd.as_ref()).is_some_and(|fd| !crate::hang::exited(fd)))
+    }
+
+    /// What `read` finds under `/proc` of its [`Self::live_pid`], kept only when the process
+    /// still runs after the read.
+    fn read_live<T>(&self, read: impl FnOnce(i32) -> Option<T>) -> Option<T> {
+        let found = read(self.live_pid()?);
+        self.live_pid().and(found)
     }
 
     pub fn sandboxed(&self) -> bool {
@@ -169,7 +191,7 @@ impl ClientSandbox {
     }
 
     /// Whether the client runs an installed reprise-portal, read afresh
-    /// from its pid. Same-user code that runs the portal binary itself (a
+    /// from its live pid. Same-user code that runs the portal binary itself (a
     /// preload, ptrace) still passes: the check keeps other clients from
     /// binding directly, it is no boundary against the user.
     fn is_portal(&self) -> bool {
@@ -177,27 +199,23 @@ impl ClientSandbox {
         if self.pid == Some(TEST_PORTAL_PID) {
             return true;
         }
-        self.pid.is_some_and(|pid| {
-            std::fs::read_link(format!("/proc/{pid}/exe")).is_ok_and(|exe| {
+        self.read_live(|pid| std::fs::read_link(format!("/proc/{pid}/exe")).ok())
+            .is_some_and(|exe| {
                 is_portal_exe(std::os::unix::ffi::OsStrExt::as_bytes(exe.as_os_str()))
             })
-        })
     }
 }
 
-/// What `stream`'s peer, process `pid` as it connected, shows of a sandbox
+/// What a client's process, `pidfd` and `pid` as it connected, shows of a sandbox
 /// ([`reprisebus::peer::placement`]), with its Flatpak app id
 /// ([`reprisebus::peer::scoped_flatpak_app`]) or snap `<snap>_<app>`.
-fn inspect(stream: &UnixStream, pid: i32) -> (Process, Option<String>) {
-    let Some(pidfd) = peer_pidfd(stream, pid) else {
-        return (Process::Unknown, None);
-    };
+fn inspect(pidfd: std::os::fd::BorrowedFd<'_>, pid: i32) -> (Process, Option<String>) {
     let proc = std::path::Path::new("/proc");
-    match placement(pidfd.as_fd(), pid, proc) {
+    match placement(pidfd, pid, proc) {
         Placement::Host { .. } => (Process::Host, None),
         Placement::Flatpak { .. } => (
             Process::Flatpak,
-            reprisebus::peer::scoped_flatpak_app(pidfd.as_fd(), pid, proc),
+            reprisebus::peer::scoped_flatpak_app(pidfd, pid, proc),
         ),
         Placement::Snap { app_id } => (Process::Snap, app_id),
         Placement::Unknown => (Process::Unknown, None),
@@ -414,12 +432,13 @@ pub fn window_context_app(win: &crate::window::Window) -> Option<String> {
 }
 
 /// The Flatpak app id of the sandbox `win`'s client runs in; an X11 window's is its X client's,
-/// by [`crate::window::Window::x11_pid`]. Err when that has no pid.
+/// by [`crate::window::Window::x11_live_pid`]. Err when that has no pid.
 pub fn window_app(win: &crate::window::Window) -> Result<Option<String>, ()> {
     match win.x11() {
         Some(_) => {
-            let pid = win.x11_pid.ok_or(())?;
-            Ok(reprisefs::flatpak::app_of_pid(pid as u32))
+            let app = reprisefs::flatpak::app_of_pid(win.x11_live_pid().ok_or(())? as u32);
+            win.x11_live_pid().ok_or(())?;
+            Ok(app)
         }
         None => Ok(win
             .wl_client()
@@ -430,11 +449,11 @@ pub fn window_app(win: &crate::window::Window) -> Result<Option<String>, ()> {
 /// Whether `win` may go by desktop id `app`, for a raise granted to it or a start at the next
 /// login. A sandboxed program picks its window's app id or X11 class itself, so only its own
 /// Flatpak app id (the one its scope and `/.flatpak-info` agree on) or snap `<snap>_<app>`
-/// counts. An X11 window is placed by its process ([`crate::window::Window::x11_pid`]) and fails
+/// counts. An X11 window is placed by its process ([`crate::window::Window::x11_live_pid`]) and fails
 /// when that can't be placed.
 pub fn may_claim(win: &crate::window::Window, app: &reprisefs::apps::DesktopId) -> bool {
     if win.x11().is_some() {
-        return x11_claims(win.x11_pid, app, std::path::Path::new("/proc"));
+        return x11_claims(win.x11_live_pid(), app, std::path::Path::new("/proc"));
     }
     let Some(client) = win.wl_client() else {
         return true;
@@ -492,6 +511,7 @@ mod tests {
             process: Process::Host,
             app_id: None,
             pid: None,
+            pidfd: None,
         }
     }
 

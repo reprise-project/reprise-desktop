@@ -500,7 +500,7 @@ impl State {
                 FormKind::EndSession => crate::sessionend::prompting(self),
                 FormKind::Location(desktop_id) => crate::location::waiting(self, desktop_id),
                 FormKind::Launcher(..) => true,
-                FormKind::Message(_) => d.end_program_pid().is_none_or(|p| self.hangs(p)),
+                FormKind::Message(_) => d.end_program_proc().is_none_or(|p| self.hangs(p)),
                 FormKind::Run | FormKind::Rename(_) => true,
             },
             Style::Welcome(_) | Style::TrayCustomize(_) => true,
@@ -590,8 +590,8 @@ impl State {
                 FormKind::Location(desktop_id) => crate::location::dismissed(self, desktop_id),
                 FormKind::Launcher(..) => {}
                 FormKind::Message(_) => {
-                    if let (Gone::TornDown, Some(pid)) = (gone, d.end_program_pid()) {
-                        self.end_program_due(pid);
+                    if let (Gone::TornDown, Some(p)) = (gone, d.end_program_proc()) {
+                        self.end_program_due(p);
                     }
                 }
                 FormKind::Run | FormKind::Rename(_) => {}

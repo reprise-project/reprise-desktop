@@ -65,7 +65,10 @@ fn dialogs_preview(theme: &Theme, file: &str) {
             Dialog::confirm_hide(crate::desktop::Place::Computer, "Computer"),
             false,
         ),
-        (Dialog::end_program("signal-desktop", 1234), false),
+        (
+            Dialog::end_program("signal-desktop", crate::hang::Proc::bare(1234)),
+            false,
+        ),
         (log_off(), false),
         (turn_off(), false),
     ];

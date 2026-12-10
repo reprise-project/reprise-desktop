@@ -161,6 +161,7 @@ impl State {
             tab_pulled_out: false,
             tab_leader: None,
             x11_pid: None,
+            x11_pidfd: None,
         });
         id
     }

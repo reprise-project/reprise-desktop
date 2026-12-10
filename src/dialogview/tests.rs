@@ -455,7 +455,8 @@ fn a_second_hung_instance_gets_its_own_end_program() {
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
     for pid in [4321, 4322, 4321] {
-        h.state.open_dialog(Dialog::end_program("foot", pid));
+        h.state
+            .open_dialog(Dialog::end_program("foot", crate::hang::Proc::bare(pid)));
     }
     let pids: Vec<_> = (h.state.dialogs.views.iter())
         .filter_map(|v| v.dialog.end_program_pid())
@@ -643,7 +644,10 @@ fn every_dialog(h: &Harness) -> Vec<(&'static str, Dialog)> {
             "key_aid_prompt",
             Dialog::key_aid_prompt(crate::keyfilter::Aid::StickyKeys, true),
         ),
-        ("end_program", Dialog::end_program("foot", 4321)),
+        (
+            "end_program",
+            Dialog::end_program("foot", crate::hang::Proc::bare(4321)),
+        ),
         (
             "ask_run",
             Dialog::ask_run(tool.clone(), ScriptOpen::Run, Program::Script),
@@ -800,7 +804,8 @@ fn ctrl_tab_moves_a_dialogs_focus_as_tab_does() {
     use crate::dialogview::DialogKey;
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
-    h.state.open_dialog(Dialog::end_program("foot", 4321));
+    h.state
+        .open_dialog(Dialog::end_program("foot", crate::hang::Proc::bare(4321)));
     let focused = |h: &crate::harness::Harness| {
         let d = &h.state.dialogs.views.last().expect("the box").dialog;
         d.form().and_then(|f| f.open_page().focus())

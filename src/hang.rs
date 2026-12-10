@@ -117,13 +117,36 @@ fn may_end(pid: i32, own: i32, xwayland: i32) -> bool {
     pid > 1 && pid != own && pid != xwayland
 }
 
-/// The index and pid of each End Program among `dialogs` (their `end_program_pid`s) whose pid
-/// `ends` picks.
-fn end_programs(dialogs: &[Option<i32>], ends: impl Fn(i32) -> bool) -> Vec<(usize, i32)> {
+/// The process a window's client connected as, which End Program, End Now and the exit watch
+/// act on. `ino` is the inode of the pidfd held since then, one per process on pidfs (Linux
+/// 6.9+), so a process that took `pid` since is another `Proc`; 0 without a pidfd.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Proc {
+    pub pid: i32,
+    ino: u64,
+}
+
+impl Proc {
+    /// The process of a test client without a pidfd.
+    #[cfg(test)]
+    pub fn bare(pid: i32) -> Proc {
+        Proc { pid, ino: 0 }
+    }
+}
+
+fn pidfd_ino(fd: &OwnedFd) -> u64 {
+    use std::os::unix::fs::MetadataExt;
+    let file = fd.try_clone().map(std::fs::File::from);
+    file.and_then(|f| f.metadata()).map_or(0, |m| m.ino())
+}
+
+/// The index and process of each End Program among `dialogs` (their `end_program_proc`s) whose
+/// process `ends` picks.
+fn end_programs(dialogs: &[Option<Proc>], ends: impl Fn(Proc) -> bool) -> Vec<(usize, Proc)> {
     dialogs
         .iter()
         .enumerate()
-        .filter_map(|(i, pid)| pid.filter(|&p| ends(p)).map(|p| (i, p)))
+        .filter_map(|(i, p)| p.filter(|&p| ends(p)).map(|p| (i, p)))
         .collect()
 }
 
@@ -270,8 +293,8 @@ fn exe_name(link: &str) -> Option<String> {
 pub struct Hang {
     windows: HashMap<WindowId, WindowHang>,
     pings: HashMap<Target, RegistrationToken>,
-    /// The threads watched per client pid with a window.
-    threads: HashMap<i32, Threads>,
+    /// The threads watched per client process with a window.
+    threads: HashMap<Proc, Threads>,
     /// The timer of the [`dying`] check and when it stops, while a kill is suspected and a pid in
     /// `threads` is not yet dropped.
     dying_check: Option<(RegistrationToken, Instant)>,
@@ -284,9 +307,9 @@ pub struct Hang {
     not_responding: Vec<reprisebus::tray::Hung>,
 }
 
-/// The pids the periodic [`dying`] check reads: those with a window not yet dropped. None stops
-/// the timer.
-fn dying_scan(threads: &HashMap<i32, Threads>) -> Vec<i32> {
+/// The processes the periodic [`dying`] check reads: those with a window not yet dropped. None
+/// stops the timer.
+fn dying_scan(threads: &HashMap<Proc, Threads>) -> Vec<Proc> {
     threads
         .iter()
         .filter(|(_, t)| !t.dropped)
@@ -532,7 +555,7 @@ impl State {
     /// The client of windows `ws` answered: close End Program for each that was hung, and forget a
     /// close asked of it, so End Program needs one asked during a later hang.
     fn recovered(&mut self, ws: &[WindowId]) {
-        let mut pids = Vec::new();
+        let mut procs = Vec::new();
         let mut any = false;
         for &w in ws {
             let was_hung = (self.hang.windows.get_mut(&w)).is_some_and(|h| {
@@ -540,13 +563,13 @@ impl State {
                 h.liveness.answered()
             });
             any |= was_hung;
-            if was_hung && let Some(pid) = self.client_pid(w) {
-                pids.push(pid);
+            if was_hung && let Some(p) = self.proc_of(w) {
+                procs.push(p);
             }
             self.show_hung(w);
         }
-        if !pids.is_empty() {
-            self.close_end_programs(|p| pids.contains(&p), "is responding again");
+        if !procs.is_empty() {
+            self.close_end_programs(|p| procs.contains(&p), "is responding again");
         }
         if any {
             self.publish_responding();
@@ -668,15 +691,18 @@ impl State {
 
     /// Watch threads of window `w`'s program (`thread_pidfds`), up to `WATCHED_THREADS` running,
     /// so a kill that leaves a thread stuck is known when the others exit rather than when a ping
-    /// times out, and the program's own exit (`process_pidfd`) for a socket another process
+    /// times out, and the program's own exit (its client's pidfd) for a socket another process
     /// still holds. Called at map and again at each ping for threads started since.
     pub fn watch_threads(&mut self, w: WindowId) {
         let Some(pid) = self.client_pid(w).filter(|&p| self.may_end(p)) else {
             return;
         };
-        let mut threads = self.hang.threads.remove(&pid).unwrap_or_default();
+        let Some(proc) = self.proc_of(w) else {
+            return;
+        };
+        let mut threads = self.hang.threads.remove(&proc).unwrap_or_default();
         if threads.exit.is_none() && !threads.dropped {
-            threads.exit = self.watch_exit(pid);
+            threads.exit = self.watch_exit(proc, w);
         }
         let known: Vec<i32> = threads.watched.iter().map(|&(t, _)| t).collect();
         let n = WATCHED_THREADS.saturating_sub(known.len());
@@ -688,28 +714,26 @@ impl State {
         for (tid, fd) in fresh {
             let source = Generic::new(fd, Interest::READ, Mode::Level);
             match self.handle.insert_source(source, move |_, _, state| {
-                state.thread_left(pid, tid);
+                state.thread_left(proc, tid);
                 Ok(PostAction::Remove)
             }) {
                 Ok(t) => threads.watched.push((tid, t)),
                 Err(e) => log::warn!("pidfd source: {}", e.error),
             }
         }
-        self.hang.threads.insert(pid, threads);
+        self.hang.threads.insert(proc, threads);
     }
 
-    /// A source that drops `pid`'s connections once it has exited, after `KILL_SETTLE` so the
-    /// last requests of a socket it shared with a child are still read.
-    fn watch_exit(&mut self, pid: i32) -> Option<RegistrationToken> {
-        let fd = process_pidfd(pid)
-            .inspect_err(|e| log::debug!("pidfd_open {pid}: {e}"))
-            .ok()?;
+    /// A source that drops the connections of `proc`, window `w`'s program, once it has exited,
+    /// after `KILL_SETTLE` so the last requests of a socket it shared with a child are still read.
+    fn watch_exit(&mut self, proc: Proc, w: WindowId) -> Option<RegistrationToken> {
+        let fd = self.client_pidfd(w)?;
         let source = Generic::new(fd, Interest::READ, Mode::Level);
         self.handle
             .insert_source(source, move |_, _, state| {
-                if let Some(t) = state.hang.threads.get_mut(&pid) {
+                if let Some(t) = state.hang.threads.get_mut(&proc) {
                     t.exit = None;
-                    state.settle_then_drop(pid, "exited", |_| true);
+                    state.settle_then_drop(proc, "exited", |_| true);
                 }
                 Ok(PostAction::Remove)
             })
@@ -741,10 +765,10 @@ impl State {
     /// Drops each program with a window found [`dying`]; the timer ends once none is left to read
     /// or `DYING_FOR` passed.
     fn dying_check(&mut self) -> TimeoutAction {
-        for pid in dying_scan(&self.hang.threads) {
-            if dying(pid) {
-                log::info!("pid {pid}: dying, found by the periodic check");
-                self.drop_program(pid);
+        for proc in dying_scan(&self.hang.threads) {
+            if dying(proc.pid) {
+                log::info!("pid {}: dying, found by the periodic check", proc.pid);
+                self.drop_program(proc);
             }
         }
         let until = self.hang.dying_check.map(|(_, u)| u);
@@ -756,29 +780,30 @@ impl State {
         }
     }
 
-    /// Thread `tid` of `pid` exited. A program still [`killed`] after `KILL_SETTLE` loses its
+    /// Thread `tid` of `proc` exited. A program still [`killed`] after `KILL_SETTLE` loses its
     /// connections; a thread that ended by itself changes nothing.
-    fn thread_left(&mut self, pid: i32, tid: i32) {
-        let Some(threads) = self.hang.threads.get_mut(&pid) else {
+    fn thread_left(&mut self, proc: Proc, tid: i32) {
+        let Some(threads) = self.hang.threads.get_mut(&proc) else {
             return;
         };
         threads.watched.retain(|&(t, _)| t != tid);
-        if threads.dropped || !killed(pid) {
+        if threads.dropped || !killed(proc.pid) {
             return;
         }
         self.arm_dying_check();
-        self.settle_then_drop(pid, &format!("killed, thread {tid} exited"), killed);
+        self.settle_then_drop(proc, &format!("killed, thread {tid} exited"), killed);
     }
 
-    /// After `KILL_SETTLE`, drop `pid`'s connections if it still has some and `still(pid)`.
-    fn settle_then_drop(&mut self, pid: i32, why: &str, still: fn(i32) -> bool) {
+    /// After `KILL_SETTLE`, drop `proc`'s connections if it still has some and `still(pid)`.
+    fn settle_then_drop(&mut self, proc: Proc, why: &str, still: fn(i32) -> bool) {
         let why = why.to_string();
         let timer =
             self.handle
                 .insert_source(Timer::from_duration(KILL_SETTLE), move |_, _, state| {
-                    if state.hang.threads.get(&pid).is_some_and(|t| !t.dropped) && still(pid) {
-                        log::info!("pid {pid}: {why}");
-                        state.drop_program(pid);
+                    let live = state.hang.threads.get(&proc).is_some_and(|t| !t.dropped);
+                    if live && still(proc.pid) {
+                        log::info!("pid {}: {why}", proc.pid);
+                        state.drop_program(proc);
                     }
                     TimeoutAction::Drop
                 });
@@ -787,23 +812,21 @@ impl State {
         }
     }
 
-    /// Disconnect every client behind `pid`'s windows, once.
-    fn drop_program(&mut self, pid: i32) {
-        let Some(threads) = self.hang.threads.get_mut(&pid).filter(|t| !t.dropped) else {
+    /// Disconnect every client behind `proc`'s windows, once.
+    fn drop_program(&mut self, proc: Proc) {
+        let Some(threads) = self.hang.threads.get_mut(&proc).filter(|t| !t.dropped) else {
             return;
         };
         threads.dropped = true;
-        let ws: Vec<WindowId> = self
-            .windows
-            .iter()
+        let ws: Vec<WindowId> = (self.windows.iter())
             .map(|w| w.id)
-            .filter(|&w| self.client_pid(w) == Some(pid))
+            .filter(|&w| self.proc_of(w) == Some(proc))
             .collect();
         let mut seen = Vec::new();
         for w in ws {
             if let Some(target) = self.ping_target(w).filter(|t| !seen.contains(t)) {
                 seen.push(target);
-                self.disconnect(w, pid);
+                self.disconnect(w, proc.pid);
             }
         }
     }
@@ -851,43 +874,50 @@ impl State {
             log::info!("window {w:?} ({app_id:?}) is not responding; the session end lists it");
             return;
         }
-        let Some(pid) = self.client_pid(w).filter(|&p| self.may_end(p)) else {
+        let Some(proc) = self.proc_of(w).filter(|p| self.may_end(p.pid)) else {
             log::info!("window {w:?} ({app_id:?}) is not responding; no pid to end");
             return;
         };
-        log::info!("window {w:?} ({app_id:?}, pid {pid}) is not responding");
+        log::info!(
+            "window {w:?} ({app_id:?}, pid {}) is not responding",
+            proc.pid
+        );
         crate::taskpreview::end_program_opened(self, w);
         if let Some(name) = app_name(&self.app_index, &app_id) {
-            self.open_dialog(Dialog::end_program(&name, pid));
+            self.open_dialog(Dialog::end_program(&name, proc));
             return;
         }
-        let d = Dialog::end_program(&title, pid);
+        let d = Dialog::end_program(&title, proc);
         let titled = d.title.clone();
         let id = self.open_dialog_id(d);
-        self.name_end_program_off_loop(pid, id, titled);
+        // `/proc` under the number of a process that exited names whoever took it since.
+        if self.client_pid(w).is_some() {
+            self.name_end_program_off_loop(proc, id, titled);
+        }
     }
 
     /// Name End Program's box `id` over `pid`, a window without an app id, by its process once
     /// `/proc` is read on a thread: a hung process can hold that read up. The box keeps the
     /// window's title for a process that forwards X11 windows ([`signalled`]) or has no name.
     /// A box held under a Welcome panel (`id` None) is named by its pid and `titled` caption.
-    fn name_end_program_off_loop(&mut self, pid: i32, id: Option<u64>, titled: String) {
-        let claims = self.pid_claims(pid);
+    fn name_end_program_off_loop(&mut self, proc: Proc, id: Option<u64>, titled: String) {
+        let claims = self.pid_claims(proc);
+        let pid = proc.pid;
         self.spawn_job(move || {
             let name = signals(pid, claims).then(|| program_name(pid)).flatten();
             Box::new(move |state: &mut State| {
                 if let Some(name) = name {
-                    state.rename_end_program(pid, id, &titled, &name);
+                    state.rename_end_program(proc, id, &titled, &name);
                 }
             })
         });
     }
 
     /// Name the program `name` in the caption of End Program's box `id` if it is still up, or in
-    /// a held box over `pid` still `titled`.
-    fn rename_end_program(&mut self, pid: i32, id: Option<u64>, titled: &str, name: &str) {
+    /// a held box over `proc` still `titled`.
+    fn rename_end_program(&mut self, proc: Proc, id: Option<u64>, titled: &str, name: &str) {
         for d in &mut self.dialogs.held {
-            if d.end_program_pid() == Some(pid) && d.title == titled {
+            if d.end_program_proc() == Some(proc) && d.title == titled {
                 d.name_end_program(name);
             }
         }
@@ -903,14 +933,12 @@ impl State {
     }
 
     /// A window went away: close each End Program and thread watch whose program has no window
-    /// left.
+    /// left. A program that exited keeps its watch while a window it connected is up.
     pub fn close_ended_programs(&mut self) {
-        let live: Vec<i32> = self
-            .windows
-            .iter()
-            .filter_map(|w| self.client_pid(w.id))
+        let live: Vec<Proc> = (self.windows.iter())
+            .filter_map(|w| self.proc_of(w.id))
             .collect();
-        let gone: Vec<i32> = self
+        let gone: Vec<Proc> = self
             .hang
             .threads
             .keys()
@@ -918,8 +946,8 @@ impl State {
             .filter(|p| !live.contains(p))
             .collect();
         let mut stale = Vec::new();
-        for pid in gone {
-            let threads = self.hang.threads.remove(&pid).unwrap_or_default();
+        for proc in gone {
+            let threads = self.hang.threads.remove(&proc).unwrap_or_default();
             stale.extend(threads.watched.into_iter().map(|(_, t)| t));
             stale.extend(threads.exit);
         }
@@ -940,22 +968,22 @@ impl State {
         self.close_end_programs(|p| !live.contains(&p), "has no window left");
     }
 
-    /// An End Program for `pid` was cleared away unanswered: it is offered again once no Welcome
+    /// An End Program for `proc` was cleared away unanswered: it is offered again once no Welcome
     /// panel is up ([`State::offer_due_ends`]), or at the next timed-out ping of its windows.
-    pub(crate) fn end_program_due(&mut self, pid: i32) {
+    pub(crate) fn end_program_due(&mut self, proc: Proc) {
         let ws: Vec<WindowId> = (self.windows.iter())
             .map(|w| w.id)
-            .filter(|&w| self.client_pid(w) == Some(pid))
+            .filter(|&w| self.proc_of(w) == Some(proc))
             .collect();
         for w in ws {
             self.window_hang(w).close_asked = true;
         }
     }
 
-    /// Whether a window of `pid` is hung.
-    pub(crate) fn hangs(&self, pid: i32) -> bool {
+    /// Whether a window of `proc` is hung.
+    pub(crate) fn hangs(&self, proc: Proc) -> bool {
         (self.hang.windows.iter())
-            .any(|(&w, h)| h.liveness.is_hung() && self.client_pid(w) == Some(pid))
+            .any(|(&w, h)| h.liveness.is_hung() && self.proc_of(w) == Some(proc))
     }
 
     /// Offer End Program for each hung window it is due for; none while a closing session end lists them.
@@ -972,33 +1000,26 @@ impl State {
         }
     }
 
-    fn close_end_programs(&mut self, ends: impl Fn(i32) -> bool, why: &str) {
-        let pids: Vec<Option<i32>> = self
-            .dialogs
-            .views
-            .iter()
-            .map(|v| v.dialog.end_program_pid())
+    fn close_end_programs(&mut self, ends: impl Fn(Proc) -> bool, why: &str) {
+        let procs: Vec<Option<Proc>> = (self.dialogs.views.iter())
+            .map(|v| v.dialog.end_program_proc())
             .collect();
-        for (i, pid) in end_programs(&pids, ends).into_iter().rev() {
-            log::info!("end program: pid {pid} {why}; closing");
+        for (i, p) in end_programs(&procs, ends).into_iter().rev() {
+            log::info!("end program: pid {} {why}; closing", p.pid);
             self.close_dialog_at(i);
         }
     }
 
-    /// End Program's End Now: [`State::end_process`] `pid` while a window still holds it, so a pid
-    /// reused since the dialog opened is spared.
-    pub fn end_program(&mut self, pid: i32) {
-        let owns = self
-            .windows
-            .iter()
-            .any(|w| self.client_pid(w.id) == Some(pid));
-        if !owns || !self.may_end(pid) {
-            log::info!("end program: pid {pid} has no window left");
+    /// End Program's End Now: [`State::end_process`] `proc` while a window is of it.
+    pub fn end_program(&mut self, proc: Proc) {
+        let owns = (self.windows.iter()).any(|w| self.proc_of(w.id) == Some(proc));
+        if !owns || !self.may_end(proc.pid) {
+            log::info!("end program: pid {} has no window left", proc.pid);
             return;
         }
-        log::info!("end program: ending pid {pid}");
+        log::info!("end program: ending pid {}", proc.pid);
         self.arm_dying_check();
-        self.end_process(pid);
+        self.end_process(proc);
     }
 
     /// The mapped windows: Task Manager lists a program only while it shows one, and a row for
@@ -1116,23 +1137,23 @@ impl State {
         self.offer_due_ends();
     }
 
-    /// Disconnect the clients of `pid`'s windows, which a thread stuck on a dead mount keeps
-    /// open, and end the process from a thread ([`end_now`]): its check reads `/proc`, which the
-    /// hung process can hold up. Never the compositor or Xwayland.
-    pub fn end_process(&mut self, pid: i32) {
+    /// Disconnect the clients of `proc`'s windows, which a thread stuck on a dead mount keeps
+    /// open, and end the process from a thread ([`end_now`]) through the pidfd its window's
+    /// client was held by since it connected: its check reads `/proc`, which the hung process can
+    /// hold up. Never the compositor or Xwayland.
+    pub fn end_process(&mut self, proc: Proc) {
+        let pid = proc.pid;
         if !self.may_end(pid) {
             return;
         }
-        let claims = self.pid_claims(pid);
-        // Before the disconnect, which may end the process and free its pid for another.
-        let fd = process_pidfd(pid);
-        self.drop_clients_of(pid);
-        let fd = match fd {
-            Ok(fd) => fd,
-            Err(e) => {
-                log::warn!("pidfd_open {pid}: {e}; disconnected its windows, no signal");
-                return;
-            }
+        let claims = self.pid_claims(proc);
+        let fd = (self.windows.iter())
+            .filter(|w| self.proc_of(w.id) == Some(proc))
+            .find_map(|w| self.client_pidfd(w.id));
+        self.drop_clients_of(proc);
+        let Some(fd) = fd else {
+            log::warn!("pid {pid}: no pidfd; disconnected its windows, no signal");
+            return;
         };
         self.spawn_job(move || {
             match end_now(pid, &fd, claims) {
@@ -1147,25 +1168,69 @@ impl State {
         });
     }
 
-    /// The pid each window of client `pid` claims: its own for a Wayland window, the
-    /// `_NET_WM_PID` an X11 window sets.
-    fn pid_claims(&self, pid: i32) -> Vec<Option<i32>> {
+    /// The process window `w`'s client connected as, also once it exited while another, a
+    /// child, holds the connection.
+    pub fn proc_of(&self, w: WindowId) -> Option<Proc> {
+        let pid = self.connected_pid(w)?;
+        let win = self.win(w)?;
+        let ino = match &win.kind {
+            Kind::Xdg(t) => t.wl_surface().client().and_then(|c| {
+                let data = c.get_data::<crate::compositor::ClientState>()?;
+                Some(pidfd_ino(data.sandbox.pidfd.as_ref()?))
+            }),
+            Kind::X11(_) => win.x11_pidfd.as_ref().map(pidfd_ino),
+        };
+        Some(Proc {
+            pid,
+            ino: ino.unwrap_or(0),
+        })
+    }
+
+    /// The running process `pid` behind a window.
+    pub fn running_proc(&self, pid: i32) -> Option<Proc> {
         (self.windows.iter())
             .filter(|w| self.client_pid(w.id) == Some(pid))
+            .find_map(|w| self.proc_of(w.id))
+    }
+
+    /// A copy of the pidfd `w`'s client process was held by since it connected (an X11 window's
+    /// since it was tied to its surface), while that process runs.
+    fn client_pidfd(&self, w: WindowId) -> Option<OwnedFd> {
+        let win = self.win(w)?;
+        let fd = match &win.kind {
+            Kind::Xdg(t) => {
+                let client = t.wl_surface().client()?;
+                let data = client.get_data::<crate::compositor::ClientState>()?;
+                data.peer_pid()?;
+                data.sandbox.pidfd.as_ref()?.try_clone()
+            }
+            Kind::X11(_) => {
+                win.x11_live_pid()?;
+                win.x11_pidfd.as_ref()?.try_clone()
+            }
+        };
+        fd.inspect_err(|e| log::warn!("pidfd dup: {e}")).ok()
+    }
+
+    /// The pid each window of `proc` claims: its own for a Wayland window, the `_NET_WM_PID` an
+    /// X11 window sets.
+    fn pid_claims(&self, proc: Proc) -> Vec<Option<i32>> {
+        (self.windows.iter())
+            .filter(|w| self.proc_of(w.id) == Some(proc))
             .map(|w| match &w.kind {
-                Kind::Xdg(_) => Some(pid),
+                Kind::Xdg(_) => Some(proc.pid),
                 Kind::X11(_) => w.claimed_pid(),
             })
             .collect()
     }
 
-    /// Disconnects the clients behind `pid`'s windows: each xdg window's Wayland client, and each
-    /// X11 window's X client while X-Resource still names `pid` as it.
-    fn drop_clients_of(&mut self, pid: i32) {
+    /// Disconnects the clients behind `proc`'s windows: each xdg window's Wayland client, and each
+    /// X11 window's X client while X-Resource still names its pid as it.
+    fn drop_clients_of(&mut self, proc: Proc) {
         let mut clients = Vec::new();
         let mut x11 = Vec::new();
         for w in self.windows.iter() {
-            if self.client_pid(w.id) != Some(pid) {
+            if self.proc_of(w.id) != Some(proc) {
                 continue;
             }
             match &w.kind {
@@ -1183,7 +1248,7 @@ impl State {
             self.drop_client(id);
         }
         for window in x11 {
-            self.xwayland.kill_owner(window, pid as u32);
+            self.xwayland.kill_owner(window, proc.pid as u32);
         }
     }
 }
@@ -1201,7 +1266,8 @@ enum Ended {
 
 /// SIGKILL the process `fd` holds, `pid`, unless it forwards X11 windows ([`signals`]) or has
 /// exited. The `/proc` read is trusted only while `fd` shows the process alive after it, and the
-/// signal goes through `fd`, so a pid freed and reused meanwhile is never signalled. Off the loop.
+/// signal goes through `fd`, held since the client connected, so a process that took the pid
+/// since is never signalled. Off the loop.
 fn end_now(pid: i32, fd: &OwnedFd, claims: Vec<Option<i32>>) -> Ended {
     let forwards = !signals(pid, claims);
     if exited(fd) {
@@ -1218,7 +1284,7 @@ fn end_now(pid: i32, fd: &OwnedFd, claims: Vec<Option<i32>>) -> Ended {
 }
 
 /// Whether the process a pidfd holds has exited: the pidfd reads ready then.
-fn exited(fd: &OwnedFd) -> bool {
+pub(crate) fn exited(fd: &OwnedFd) -> bool {
     use std::os::fd::AsRawFd;
     let mut p = libc::pollfd {
         fd: fd.as_raw_fd(),
@@ -1557,12 +1623,12 @@ mod tests {
 
     #[test]
     fn the_dying_check_reads_only_programs_not_yet_dropped_and_stops_without_one() {
-        let threads = |dropped: &[(i32, bool)]| -> HashMap<i32, Threads> {
+        let threads = |dropped: &[(i32, bool)]| -> HashMap<Proc, Threads> {
             dropped
                 .iter()
                 .map(|&(p, dropped)| {
                     (
-                        p,
+                        Proc::bare(p),
                         Threads {
                             dropped,
                             ..Threads::default()
@@ -1571,7 +1637,8 @@ mod tests {
                 })
                 .collect()
         };
-        let mut scan = dying_scan(&threads(&[(10, false), (20, true), (30, false)]));
+        let scan = dying_scan(&threads(&[(10, false), (20, true), (30, false)]));
+        let mut scan: Vec<i32> = scan.iter().map(|p| p.pid).collect();
         scan.sort_unstable();
         assert_eq!(scan, [10, 30], "a dropped program is not read again");
         assert!(
@@ -1592,7 +1659,7 @@ mod tests {
         let mut c = h.connect_as(PID);
         let t = h.map_toplevel(&mut c, "app", 200, 100);
         assert!(
-            h.state.hang.threads.contains_key(&PID),
+            h.state.hang.threads.keys().any(|p| p.pid == PID),
             "the map watches the program"
         );
         assert!(
@@ -2085,8 +2152,14 @@ mod tests {
 
     #[test]
     fn end_program_closes_once_its_program_has_no_window() {
-        let dialogs = [Some(10), None, Some(20), Some(10)];
-        let orphaned = |live: &[i32]| end_programs(&dialogs, |p| !live.contains(&p));
+        let dialogs = [10, 0, 20, 10].map(|p| (p > 0).then(|| Proc::bare(p)));
+        let orphaned = |live: &[i32]| {
+            let ended = end_programs(&dialogs, |p| !live.contains(&p.pid));
+            ended
+                .into_iter()
+                .map(|(i, p)| (i, p.pid))
+                .collect::<Vec<_>>()
+        };
         assert_eq!(orphaned(&[20, 30]), vec![(0, 10), (3, 10)]);
         assert_eq!(orphaned(&[10, 20]), vec![]);
         assert_eq!(orphaned(&[]), vec![(0, 10), (2, 20), (3, 10)]);
@@ -2151,10 +2224,10 @@ mod tests {
         };
         assert_eq!(
             title(&h),
-            Some(Dialog::end_program("Untitled", pid).title),
+            Some(Dialog::end_program("Untitled", Proc::bare(pid)).title),
             "the box opens at once, named by the window's title"
         );
-        let named = Dialog::end_program(&program, pid).title;
+        let named = Dialog::end_program(&program, Proc::bare(pid)).title;
         h.until("the box names the process", |s| {
             (s.dialogs.views.iter()).any(|v| v.dialog.title == named)
         });
@@ -2175,7 +2248,7 @@ mod tests {
         let target = h.state.ping_target(t.id).expect("ping target");
         h.state.ping_on_close(t.id, true);
         h.state.ping_timed_out(target);
-        let named = Dialog::end_program(&program, pid).title;
+        let named = Dialog::end_program(&program, Proc::bare(pid)).title;
         h.until("the held box names the process", |s| {
             (s.dialogs.held.iter()).any(|d| d.title == named)
         });
@@ -2213,6 +2286,136 @@ mod tests {
             matches!(end_now(pid, &fd, vec![Some(pid)]), Ended::Gone),
             "its pid is free for another process, which is left alone"
         );
+    }
+
+    /// A child that has exited and been reaped, held by its pidfd.
+    fn reaped_pidfd() -> OwnedFd {
+        let mut gone = std::process::Command::new("true").spawn().unwrap();
+        let fd = process_pidfd(gone.id() as i32).unwrap();
+        gone.wait().unwrap();
+        fd
+    }
+
+    fn sleeper() -> std::process::Child {
+        std::process::Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .unwrap()
+    }
+
+    /// A window `left` of a program that connected as the pid of a running `sleep`, and exited
+    /// before the sleep took that pid, and the sleep's own window `own`.
+    struct Reused {
+        sleep: std::process::Child,
+        fd: OwnedFd,
+        left: WindowId,
+        own: WindowId,
+        _clients: [crate::harness::TestClient; 2],
+    }
+
+    fn reused(h: &mut crate::harness::Harness) -> Reused {
+        let sleep = sleeper();
+        let pid = sleep.id() as i32;
+        h.output("o", 800, 600);
+        let mut a = h.connect_held(pid, reaped_pidfd());
+        let left = h.map_toplevel(&mut a, "app", 200, 100).id;
+        let mut b = h.connect_held(pid, process_pidfd(pid).unwrap());
+        let own = h.map_toplevel(&mut b, "app", 200, 100).id;
+        assert_eq!(
+            h.state.client_pid(left),
+            None,
+            "no pid once its process left"
+        );
+        assert_eq!(h.state.connected_pid(left), Some(pid));
+        assert_eq!(h.state.client_pid(own), Some(pid));
+        Reused {
+            sleep,
+            fd: process_pidfd(pid).unwrap(),
+            left,
+            own,
+            _clients: [a, b],
+        }
+    }
+
+    /// Window `w`'s ping times out after a close: the process End Program opens over.
+    fn hang_on_close(h: &mut crate::harness::Harness, w: WindowId) -> Proc {
+        let target = h.state.ping_target(w).expect("ping target");
+        h.state.ping_on_close(w, true);
+        h.state.ping_timed_out(target);
+        let proc = h.state.proc_of(w).expect("a process");
+        assert!(
+            (h.state.dialogs.views.iter()).any(|v| v.dialog.end_program_proc() == Some(proc)),
+            "End Program over the hung window"
+        );
+        proc
+    }
+
+    #[test]
+    fn end_now_over_an_exited_program_leaves_the_process_under_its_pid_and_its_window() {
+        let mut h = crate::harness::Harness::new();
+        let mut r = reused(&mut h);
+        let proc = hang_on_close(&mut h, r.left);
+        h.state.end_program(proc);
+        h.until("its window goes", |s| s.win(r.left).is_none());
+        assert!(!readable(&r.fd, 200), "the process under its pid runs on");
+        assert!(
+            h.state.win(r.own).is_some(),
+            "that process keeps its window"
+        );
+        let _ = r.sleep.kill();
+        let _ = r.sleep.wait();
+    }
+
+    #[test]
+    fn end_now_over_a_process_leaves_the_window_an_exited_program_left_under_its_pid() {
+        let mut h = crate::harness::Harness::new();
+        let mut r = reused(&mut h);
+        let proc = hang_on_close(&mut h, r.own);
+        h.state.end_program(proc);
+        assert!(readable(&r.fd, 5000), "it is killed");
+        let _ = r.sleep.wait();
+        h.until("its window goes", |s| s.win(r.own).is_none());
+        h.wait_out(200);
+        assert!(
+            h.state.win(r.left).is_some(),
+            "the exited program's window stays"
+        );
+    }
+
+    #[test]
+    fn an_exited_program_drops_its_clients_and_leaves_an_earlier_one_under_its_pid() {
+        let mut h = crate::harness::Harness::new();
+        let mut r = reused(&mut h);
+        let pid = r.sleep.id() as i32;
+        let mut c = h.connect_held(pid, process_pidfd(pid).unwrap());
+        let kept = h.map_toplevel(&mut c, "app", 200, 100).id;
+        let _ = r.sleep.kill();
+        let _ = r.sleep.wait();
+        h.until("its window goes", |s| s.win(r.own).is_none());
+        h.until("the connection a child keeps goes", |s| {
+            s.win(kept).is_none()
+        });
+        h.wait_out(200);
+        assert!(
+            h.state.win(r.left).is_some(),
+            "the earlier program's window stays"
+        );
+    }
+
+    #[test]
+    fn end_now_ends_a_running_client_through_the_pidfd_held_since_it_connected() {
+        let mut child = sleeper();
+        let pid = child.id() as i32;
+        let fd = process_pidfd(pid).unwrap();
+        let mut h = crate::harness::Harness::new();
+        h.output("o", 800, 600);
+        let mut c = h.connect_held(pid, process_pidfd(pid).unwrap());
+        let t = h.map_toplevel(&mut c, "app", 200, 100);
+        let proc = h.state.running_proc(pid).expect("its process");
+        h.state.end_program(proc);
+        assert!(readable(&fd, 5000), "it is killed");
+        let _ = child.wait();
+        h.until("its window goes", |s| s.win(t.id).is_none());
     }
 
     #[test]

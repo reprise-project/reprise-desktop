@@ -348,14 +348,14 @@ impl Dialog {
 
     /// End Program, over a window whose client did not answer a ping
     /// after it was asked to close. `program` names the program in the
-    /// caption; End Now kills `pid`, Cancel (the default) leaves it running.
-    pub fn end_program(program: &str, pid: i32) -> Dialog {
+    /// caption; End Now ends `proc`, Cancel (the default) leaves it running.
+    pub fn end_program(program: &str, proc: crate::hang::Proc) -> Dialog {
         let text = tr!("dlg-end-program-text");
         let m = Measured::EndProgram {
             text: text.clone(),
             buttons: vec![tr!("dlg-end-program-end"), kit_tr!("cancel")],
         };
-        let answers = vec![Outcome::EndProgram(pid), Outcome::Close];
+        let answers = vec![Outcome::EndProgram(proc), Outcome::Close];
         Dialog {
             icon: Some("application-x-executable".into()),
             text,

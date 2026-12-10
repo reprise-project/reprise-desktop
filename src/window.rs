@@ -377,9 +377,17 @@ pub struct Window {
     /// An X11 window's client process by the host pid Xwayland reports (X-Resource), looked up
     /// as the window is tied to its surface; None when the query failed. Never `_NET_WM_PID`.
     pub x11_pid: Option<i32>,
+    /// The process `x11_pid` named as the window was tied to its surface.
+    pub x11_pidfd: Option<std::os::fd::OwnedFd>,
 }
 
 impl Window {
+    /// [`Window::x11_pid`] while the process it named at the tie runs.
+    pub fn x11_live_pid(&self) -> Option<i32> {
+        self.x11_pid
+            .filter(|_| (self.x11_pidfd.as_ref()).is_some_and(|fd| !crate::hang::exited(fd)))
+    }
+
     pub fn hidden(&self) -> bool {
         self.minimized || self.tab_hidden
     }
@@ -797,12 +805,27 @@ impl State {
         self.windows.iter_mut().find(|w| w.id == id)
     }
 
-    /// The host pid of `w`'s client: the Wayland socket's peer, or an X11 window's
-    /// [`Window::x11_pid`].
+    /// The host pid of `w`'s client while its process runs: the Wayland socket's peer, or an
+    /// X11 window's [`Window::x11_live_pid`].
     pub fn client_pid(&self, w: WindowId) -> Option<i32> {
         let win = self.win(w)?;
         match &win.kind {
             Kind::Xdg(t) => self.surface_pid(t.wl_surface()),
+            Kind::X11(_) => win.x11_live_pid(),
+        }
+    }
+
+    /// [`State::client_pid`], also once the process exited and its number is free.
+    pub fn connected_pid(&self, w: WindowId) -> Option<i32> {
+        let win = self.win(w)?;
+        match &win.kind {
+            Kind::Xdg(t) => {
+                let client = t.wl_surface().client()?;
+                match client.get_data::<crate::compositor::ClientState>() {
+                    Some(d) => d.connected_pid(),
+                    None => self.pid_of_client(&client.id()),
+                }
+            }
             Kind::X11(_) => win.x11_pid,
         }
     }
@@ -826,17 +849,19 @@ impl State {
         self.pid_of_client(&surface.client()?.id())
     }
 
-    /// The process of Wayland client `id`.
+    /// The process of Wayland client `id` while it runs ([`ClientState::peer_pid`]); the socket's
+    /// peer for Xwayland and Reprise's own connections, which carry no `ClientState`.
+    ///
+    /// [`ClientState::peer_pid`]: crate::compositor::ClientState::peer_pid
     pub fn pid_of_client(
         &self,
         id: &smithay::reexports::wayland_server::backend::ClientId,
     ) -> Option<i32> {
         let handle = self.dh.backend_handle();
-        #[cfg(test)]
-        if let Some(pid) = (handle.get_client_data(id.clone()).ok())
-            .and_then(|d| d.downcast_ref::<crate::compositor::ClientState>()?.pid)
+        if let Ok(data) = handle.get_client_data(id.clone())
+            && let Some(d) = data.downcast_ref::<crate::compositor::ClientState>()
         {
-            return Some(pid);
+            return d.peer_pid();
         }
         let pid = handle.get_client_credentials(id.clone()).ok()?.pid;
         (pid > 0).then_some(pid)

@@ -647,7 +647,7 @@ fn end_holders(state: &mut State) {
     held.retain(|h| !h.shutdown_only);
     for pid in listed_of(e, holder_pids(&programs(state), &held)) {
         log::info!("session end: ending holder pid {pid}");
-        state.end_process(pid);
+        end_pid(state, pid);
     }
     if let Some(e) = state.ending.as_mut() {
         e.overridden.extend(held);
@@ -662,7 +662,14 @@ fn end_listed(state: &mut State) {
     let open = programs(state).iter().filter_map(|p| p.pid).collect();
     for pid in listed_of(e, open) {
         log::info!("session end: ending pid {pid}");
-        state.end_process(pid);
+        end_pid(state, pid);
+    }
+}
+
+/// End the running process `pid` behind a window.
+fn end_pid(state: &mut State, pid: i32) {
+    if let Some(p) = state.running_proc(pid) {
+        state.end_process(p);
     }
 }
 
@@ -679,12 +686,20 @@ fn holder_pids(programs: &[Program], listed: &[Holder]) -> Vec<i32> {
         .collect()
 }
 
-/// End every program with a window.
+/// End every program with a window, also one whose connecting process exited while a child
+/// holds its connection.
 fn end_all(state: &mut State) {
-    let pids: Vec<i32> = programs(state).iter().filter_map(|p| p.pid).collect();
-    for pid in pids {
-        log::info!("session end: ending pid {pid}");
-        state.end_process(pid);
+    let mut procs = Vec::new();
+    for w in (state.windows.iter()).filter(|w| w.mapped && !w.override_redirect) {
+        if let Some(p) = state.proc_of(w.id)
+            && !procs.contains(&p)
+        {
+            procs.push(p);
+        }
+    }
+    for p in procs {
+        log::info!("session end: ending pid {}", p.pid);
+        state.end_process(p);
     }
 }
 

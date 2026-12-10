@@ -81,9 +81,9 @@ impl State {
                 self.hide_system_icons(&hide);
                 self.trash_files(files);
             }
-            Outcome::EndProgram(pid) => {
+            Outcome::EndProgram(proc) => {
                 self.close_dialog();
-                self.end_program(pid);
+                self.end_program(proc);
             }
             Outcome::Script { path, run, program } => {
                 self.close_dialog();
