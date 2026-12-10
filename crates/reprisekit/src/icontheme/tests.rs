@@ -134,8 +134,8 @@ fn a_root_without_the_index_serves_the_themes_directories() {
 }
 
 #[test]
-fn a_repeated_key_keeps_its_first_value_and_a_repeated_directory_counts_once() {
-    let index = "[Icon Theme]\nDirectories=16x16/apps,16x16/apps\n\n[16x16/apps]\nSize=16\nSize=32\nType=Fixed\n";
+fn a_repeated_key_keeps_its_last_value_and_a_repeated_directory_counts_once() {
+    let index = "[Icon Theme]\nDirectories=16x16/apps,16x16/apps\n\n[16x16/apps]\nSize=32\nSize=16\nType=Fixed\n";
     let root = fixture("test", index, &[]);
     let t = IconTheme::load("test", std::slice::from_ref(&root));
     let test: Vec<_> = t.dirs[t.groups[0].clone()].iter().map(|d| d.size).collect();
