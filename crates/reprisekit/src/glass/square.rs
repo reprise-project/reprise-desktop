@@ -5,7 +5,7 @@ use super::shadow;
 use crate::raster::{Canvas, Rect};
 use crate::shape;
 use crate::style::{Layout, Part, PartImage, State, Style};
-use crate::theme::{CaptionGroup, Color, GroupPlace};
+use crate::theme::{CaptionGroup, Color, ColorScheme, GroupPlace};
 
 /// The caption buttons: minimize and maximize 26 px wide, close 45, no divider. Restored, the cells
 /// are 21 rows: the frame's outline row over the 20 the buttons fill.
@@ -67,6 +67,28 @@ pub fn frame(mut st: Style, n: i32) -> Style {
     st.joined_help = false;
     st.buttons_over_caption = true;
     st.centred_title = true;
+    with_buttons(st, ink, max_ink, n)
+}
+
+/// `st`, a Square-frame style worn in a High Contrast scheme, with its caption buttons drawn flat
+/// in `cs`: the face inside an outline in the button text colour, the glyph in it too. A lit cell
+/// fills with the highlight under the highlight text, the glyph a pixel down and right while held.
+pub fn in_contrast(st: Style, cs: &ColorScheme, n: i32) -> Style {
+    let ink = Ink {
+        active: premul(cs.button_text, 0xFF),
+        inactive: premul(cs.button_text, 0xFF),
+        edge: None,
+        flat: Some(Flat {
+            face: premul(cs.button_face, 0xFF),
+            text: premul(cs.button_text, 0xFF),
+            lit: premul(cs.hilight, 0xFF),
+            lit_text: premul(cs.hilight_text, 0xFF),
+        }),
+    };
+    with_buttons(st, ink, ink, n)
+}
+
+fn with_buttons(st: Style, ink: Ink, max_ink: Ink, n: i32) -> Style {
     st.with_part(Part::CaptionGroup, group(&ink, false, 0, n))
         .with_part(Part::MaxCaptionGroup, group(&max_ink, true, 0, n))
         .with_part(Part::CloseButton, lone(&ink, Glyph::Close, 0, n))
@@ -80,6 +102,17 @@ struct Ink {
     active: u32,
     inactive: u32,
     edge: Option<Color>,
+    /// Under a High Contrast scheme ([`in_contrast`]).
+    flat: Option<Flat>,
+}
+
+/// A High Contrast scheme's button colours, premultiplied.
+#[derive(Clone, Copy)]
+struct Flat {
+    face: u32,
+    text: u32,
+    lit: u32,
+    lit_text: u32,
 }
 
 impl Ink {
@@ -88,6 +121,7 @@ impl Ink {
             active: premul(st.caption_text.color, 0xFF),
             inactive: premul(st.caption_text.inactive, DIM_ALPHA),
             edge: st.caption_title.glow.map(|g| g.color),
+            flat: None,
         }
     }
 
@@ -98,6 +132,7 @@ impl Ink {
                 active: premul(active, 0xFF),
                 inactive: premul(inactive, DIM_ALPHA),
                 edge: glow.map(|g| g.color),
+                flat: None,
             },
             None => Ink::of(st),
         }
@@ -137,6 +172,11 @@ fn button(c: &mut Canvas, r: Rect, g: Glyph, lit: Lit, active: bool, ink: &Ink, 
     } else {
         ink.inactive
     };
+    let (fill, glyph, push) = match ink.flat {
+        Some(f) if lit == Lit::Rest => (f.face, f.text, 0),
+        Some(f) => (f.lit, f.lit_text, i32::from(lit == Lit::Pressed) * n),
+        None => (fill, glyph, 0),
+    };
     for y in r.y..r.bottom() {
         for x in r.x..r.right() {
             c.put_raw(x, y, fill);
@@ -144,8 +184,8 @@ fn button(c: &mut Canvas, r: Rect, g: Glyph, lit: Lit, active: bool, ink: &Ink, 
     }
     let mark = glyph::lines(g, f64::from(r.height) / f64::from(n * FILL_H));
     let (gx, gy) = (
-        r.x + n * ((r.width / n - mark.w) / 2),
-        r.y + n * ((r.height / n - mark.h) / 2),
+        r.x + n * ((r.width / n - mark.w) / 2) + push,
+        r.y + n * ((r.height / n - mark.h) / 2) + push,
     );
     // Pushed x-major, so `dots` is sorted for `edge_alpha`'s binary search.
     let mut dots = Vec::new();
@@ -170,6 +210,22 @@ fn button(c: &mut Canvas, r: Rect, g: Glyph, lit: Lit, active: bool, ink: &Ink, 
     for (x, y, k) in dots {
         let ink = shape::pack(shape::scale(shape::unpack(glyph), k));
         c.put_raw(x, y, over(c.get(x, y), ink));
+    }
+}
+
+/// Under a High Contrast scheme, `r`'s top and bottom design px in the text colour, and its left
+/// and right ones as `(left, right)` say: cells side by side share one rule between them.
+fn outline(c: &mut Canvas, r: Rect, (left, right): (bool, bool), ink: &Ink, n: i32) {
+    let Some(f) = ink.flat else {
+        return;
+    };
+    for y in r.y..r.bottom() {
+        for x in r.x..r.right() {
+            let edge = y < r.y + n || y >= r.bottom() - n;
+            if edge || (left && x < r.x + n) || (right && x >= r.right() - n) {
+                c.put_raw(x, y, f.text);
+            }
+        }
     }
 }
 
@@ -287,6 +343,7 @@ fn strip(
             let l = if lit_one == Some(b) { lit } else { Lit::Rest };
             let r = Rect::new(x, i as i32 * h + top, bw * n, fill);
             button(&mut a, r, g, l, active, ink, n);
+            outline(&mut a, r, (b == 0, true), ink, n);
             x += bw * n;
         }
     }
@@ -322,6 +379,8 @@ fn lone(ink: &Ink, g: Glyph, grow: i32, n: i32) -> PartImage {
         let (lit, active) = lit_of(state);
         let r = Rect::new(0, i as i32 * h + h - fill, w, fill);
         button(&mut a, r, g, lit, active, ink, n);
+        // The ? box stands against close, whose left edge is the rule between them.
+        outline(&mut a, r, (true, g != Glyph::Help), ink, n);
     }
     PartImage::new(a, &STATES, Layout::Vertical).at_scale(n)
 }

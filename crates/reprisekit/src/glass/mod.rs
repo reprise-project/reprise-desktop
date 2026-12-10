@@ -410,7 +410,7 @@ fn made(s: &Settings, small_bar: bool, scale: i32) -> crate::style::Style {
         );
         let st = contrast::restyle(st, c);
         let st = match base.frame {
-            Frame::Square => st,
+            Frame::Square => square::in_contrast(st, &c.colors(), scale),
             Frame::Rounded => buttons::in_contrast(st, &c.colors(), scale),
         };
         let st = match base.style {
