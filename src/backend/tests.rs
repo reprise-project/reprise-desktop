@@ -870,8 +870,12 @@ fn a_drag_with_overlay_planes_sends_no_dma_buf_feedback() {
 }
 
 mod plane_feedback {
-    use super::super::feedback::{PlaneFeedback, current, scanout_feedback, scanout_formats};
+    use super::super::feedback::{
+        PlaneFeedback, Scanout, current, on_primary, plane_formats, scanout, scanout_feedback,
+    };
     use smithay::backend::allocator::{Format, Fourcc, Modifier, format::FormatSet};
+    use smithay::backend::renderer::element::{Element, Id, Kind, solid::SolidColorRenderElement};
+    use smithay::utils::{Physical, Rectangle};
     use smithay::reexports::wayland_protocols::wp::linux_dmabuf::zv1::server::zwp_linux_dmabuf_feedback_v1::TrancheFlags;
     use smithay::wayland::dmabuf::{DmabufFeedback, DmabufFeedbackBuilder};
 
@@ -914,38 +918,100 @@ mod plane_feedback {
         b.build().unwrap()
     }
 
+    fn primary_plane() -> FormatSet {
+        set(&[(Fourcc::Xrgb8888, TILED), (Fourcc::Argb8888, TILED)])
+    }
+
+    fn overlay_plane() -> FormatSet {
+        set(&[(Fourcc::Abgr16161616f, TILED), (Fourcc::Nv12, TILED)])
+    }
+
+    fn fp16() -> FormatSet {
+        set(&[(Fourcc::Abgr16161616f, TILED)])
+    }
+
+    fn feedbacks(overlay_planes: bool) -> Scanout {
+        let formats = plane_formats(
+            &primary_plane(),
+            [&overlay_plane()],
+            overlay_planes,
+            false,
+            &render(),
+        );
+        scanout(RENDER_NODE, &render(), CARD, &formats).unwrap()
+    }
+
     #[test]
-    fn the_scanout_tranche_holds_the_overlays_only_with_overlay_planes() {
-        let primary = set(&[(Fourcc::Xrgb8888, TILED), (Fourcc::Argb8888, TILED)]);
-        let overlay = set(&[(Fourcc::Abgr16161616f, TILED), (Fourcc::Nv12, TILED)]);
+    fn each_plane_kind_offers_its_own_planes_formats() {
+        let formats = |overlay_planes, implicit| {
+            let (primary, overlay) = plane_formats(
+                &primary_plane(),
+                [&overlay_plane()],
+                overlay_planes,
+                implicit,
+                &render(),
+            );
+            (list(primary), list(overlay))
+        };
         assert_eq!(
-            list(scanout_formats(
-                &primary,
-                [&overlay],
-                false,
-                false,
-                &render()
-            )),
-            list(xrgb()),
-            "the primary plane's formats the renderer imports"
+            formats(true, false),
+            (list(xrgb()), list(fp16())),
+            "the formats each kind scans that the renderer imports; NV12 never goes to a plane"
         );
         assert_eq!(
-            list(scanout_formats(
-                &primary,
-                [&overlay],
-                true,
-                false,
-                &render()
-            )),
-            list(set(&[
-                (Fourcc::Xrgb8888, TILED),
-                (Fourcc::Abgr16161616f, TILED)
-            ])),
-            "plus the overlays' RGB formats; NV12 never goes to a plane"
+            formats(false, false),
+            (list(xrgb()), vec![]),
+            "the overlays offer nothing without overlay planes"
         );
-        assert!(
-            list(scanout_formats(&primary, [&overlay], true, true, &render())).is_empty(),
+        assert_eq!(
+            formats(true, true),
+            (vec![], vec![]),
             "implicit modifiers: nothing"
+        );
+    }
+
+    #[test]
+    fn a_windowed_surface_gets_the_overlays_formats_and_a_covering_one_the_primarys() {
+        let tranche =
+            |formats: FormatSet| Some(expected(&[(CARD, TrancheFlags::Scanout, formats)]));
+        let on = feedbacks(true);
+        assert_eq!(on.pick(true).cloned(), tranche(xrgb()));
+        assert_eq!(on.pick(false).cloned(), tranche(fp16()));
+        let off = feedbacks(false);
+        assert_eq!(off.pick(true).cloned(), tranche(xrgb()));
+        assert_eq!(
+            off.pick(false),
+            None,
+            "without overlay planes a window gets the default feedback"
+        );
+    }
+
+    #[test]
+    fn the_primary_plane_takes_a_covering_element_or_the_one_it_scans() {
+        let output = Rectangle::<i32, Physical>::from_size((1920, 1080).into());
+        let element = |r: Rectangle<i32, Physical>| {
+            SolidColorRenderElement::new(Id::new(), r, 0, [0.0, 0.0, 0.0, 1.0], Kind::Unspecified)
+        };
+        let window = element(Rectangle::new((100, 100).into(), (1280, 720).into()));
+        let fullscreen = element(output);
+        let larger = element(Rectangle::new((-10, -10).into(), (1940, 1100).into()));
+        let elements = [window.clone(), fullscreen.clone(), larger.clone()];
+        let ids = |scanned| on_primary(&elements, scanned, 1.0.into(), output);
+        assert_eq!(ids(None), [fullscreen.id().clone(), larger.id().clone()]);
+        assert!(
+            ids(Some(window.id())).contains(window.id()),
+            "the element the primary scans keeps the primary's formats"
+        );
+    }
+
+    #[test]
+    fn same_formats_offer_one_feedback_to_both_kinds() {
+        let same = plane_formats(&xrgb(), [&xrgb()], true, false, &render());
+        let same = scanout(RENDER_NODE, &render(), CARD, &same).unwrap();
+        assert_eq!(
+            same.pick(true),
+            same.pick(false),
+            "a surface moving between the kinds is sent nothing"
         );
     }
 
@@ -986,12 +1052,13 @@ mod plane_feedback {
         let mut ask = |slot: &mut Option<PlaneFeedback>, overlays: bool| {
             current(slot, overlays, || {
                 builds += 1;
-                built(&xrgb())
+                feedbacks(overlays)
             })
+            .pick(false)
             .is_some()
         };
-        assert!(ask(&mut slot, false));
-        assert!(ask(&mut slot, false));
+        assert!(!ask(&mut slot, false));
+        assert!(!ask(&mut slot, false));
         assert!(ask(&mut slot, true));
         assert!(ask(&mut slot, true));
         drop(ask);
@@ -1005,9 +1072,9 @@ mod plane_feedback {
         for _ in 0..3 {
             let got = current(&mut slot, false, || {
                 builds += 1;
-                None
+                Scanout::default()
             });
-            assert!(got.is_none());
+            assert!(got.pick(true).is_none());
         }
         assert_eq!(builds, 1, "no rebuild each frame after a failure");
     }

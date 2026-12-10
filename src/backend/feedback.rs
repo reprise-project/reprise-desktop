@@ -1,79 +1,145 @@
-//! Per-surface dma-buf feedback. Each output keeps a scanout feedback: a tranche of the formats
-//! its planes scan, marked for its display device, ahead of the render device's tranche. After a
-//! frame, a surface the display put on a plane, or tried to and could not for its format or the
-//! test commit, gets that feedback; every other surface gets the default one. Smithay sends a
-//! surface its feedback only when the selection differs from the last one sent.
+//! Per-surface dma-buf feedback. Each output keeps a scanout feedback per plane kind: a tranche
+//! of the formats its primary plane, or its overlay planes, scan, marked for its display device,
+//! ahead of the render device's tranche. After a frame, a surface the display put on a plane, or
+//! tried to and could not for its format or the test commit, gets the feedback of the plane kind
+//! that can take it; every other surface gets the default one. Smithay sends a surface its
+//! feedback only when the selection differs from the last one sent, so a surface is sent again
+//! only when it moves between the kinds, and not even then where both offer the same formats.
 //!
-//! The overlay planes' formats join the tranche only with `[display] overlay_planes`: without
-//! it no window is offered to an overlay, so only a full-output buffer reaches a plane, the
-//! primary one, and an overlay-only format would keep it composited. An output whose swapchain
-//! fell back to implicit modifiers offers no tranche: the planes' explicit modifiers left it
-//! without a working primary plane.
+//! Smithay offers the primary plane only the bottom-most element, when it covers the output and
+//! is opaque or the clear colour is black. A surface covering the output, or the one the primary
+//! scans already, stands in for that and gets the primary's formats; any other the overlays'.
+//! The overlays' feedback exists only with `[display] overlay_planes`: without it no window is
+//! offered to an overlay. An output whose swapchain fell back to implicit modifiers offers no
+//! tranche: the planes' explicit modifiers left it without a working primary plane.
 
 use smithay::{
     backend::{
-        allocator::format::FormatSet,
+        allocator::{Format, format::FormatSet},
         drm::{DrmNode, DrmSurface},
-        renderer::{ImportDma, gles::GlesRenderer},
+        renderer::{
+            ImportDma,
+            element::{Element, Id},
+            gles::GlesRenderer,
+        },
     },
     reexports::wayland_protocols::wp::linux_dmabuf::zv1::server::zwp_linux_dmabuf_feedback_v1::TrancheFlags,
+    utils::{Physical, Rectangle, Scale},
     wayland::dmabuf::{DmabufFeedback, DmabufFeedbackBuilder},
 };
 
-/// An output's scanout feedback and the `[display] overlay_planes` it was built for. It lives
-/// in the output's `Surface`, so it goes with the output; its planes belong to the CRTC, which a
-/// mode change keeps.
+/// An output's scanout feedbacks and the `[display] overlay_planes` they were built for. They
+/// live in the output's `Surface`, so they go with the output; its planes belong to the CRTC,
+/// which a mode change keeps.
 pub(super) struct PlaneFeedback {
     overlay_planes: bool,
-    /// None when there is nothing to offer or the build failed: every surface gets the default.
-    feedback: Option<DmabufFeedback>,
+    feedback: Scanout,
 }
 
-/// The scanout feedback in `slot`, built again by `build` when there is none or it was built
-/// for the other `overlay_planes`. A failed build is tried again only on the next switch. A
-/// rebuild equal to the old feedback keeps the old one, which Smithay compares by pointer.
+/// A scanout feedback per plane kind; None where there is nothing to offer or the build failed,
+/// and the surface gets the default. Value-equal kinds share one feedback.
+#[derive(Default)]
+pub(super) struct Scanout {
+    primary: Option<DmabufFeedback>,
+    overlay: Option<DmabufFeedback>,
+}
+
+impl Scanout {
+    pub(super) fn new(primary: Option<DmabufFeedback>, overlay: Option<DmabufFeedback>) -> Self {
+        let overlay = match overlay {
+            Some(o) if primary.as_ref() == Some(&o) => primary.clone(),
+            o => o,
+        };
+        Scanout { primary, overlay }
+    }
+
+    /// The feedback for a surface the primary plane can take, or for one only an overlay can.
+    pub(super) fn pick(&self, primary: bool) -> Option<&DmabufFeedback> {
+        match primary {
+            true => self.primary.as_ref(),
+            false => self.overlay.as_ref(),
+        }
+    }
+}
+
+/// The scanout feedbacks in `slot`, built again by `build` when there are none or they were
+/// built for the other `overlay_planes`. A failed build is tried again only on the next switch.
+/// A rebuilt feedback equal to the old one keeps the old one, which Smithay compares by pointer.
 pub(super) fn current(
     slot: &mut Option<PlaneFeedback>,
     overlay_planes: bool,
-    build: impl FnOnce() -> Option<DmabufFeedback>,
-) -> Option<&DmabufFeedback> {
+    build: impl FnOnce() -> Scanout,
+) -> &Scanout {
     if slot
         .as_ref()
         .is_none_or(|p| p.overlay_planes != overlay_planes)
     {
-        let old = slot.take().and_then(|p| p.feedback);
-        let feedback = match (build(), old) {
+        let old = slot.take().map(|p| p.feedback).unwrap_or_default();
+        let new = build();
+        let keep = |new: Option<DmabufFeedback>, old: Option<DmabufFeedback>| match (new, old) {
             (Some(new), Some(old)) if new == old => Some(old),
             (new, _) => new,
         };
+        let feedback = Scanout::new(
+            keep(new.primary, old.primary),
+            keep(new.overlay, old.overlay),
+        );
         *slot = Some(PlaneFeedback {
             overlay_planes,
             feedback,
         });
     }
-    slot.as_ref().and_then(|p| p.feedback.as_ref())
+    &slot.as_ref().expect("filled above").feedback
 }
 
-/// The formats a scanout tranche offers: the primary plane's, plus the overlays' with
-/// `overlay_planes`, that the renderer also imports (the fallback when a test commit fails) and
-/// that `reprisescene::plane_format` lets onto a plane; none with `implicit` modifiers.
-pub(super) fn scanout_formats<'a>(
+/// The ids of the `elements` treated as the primary plane's: the one it scans, `scanned`, and
+/// any covering `output` (physical, output-local), the common case of Smithay's primary rule.
+pub(super) fn on_primary<E: Element>(
+    elements: &[E],
+    scanned: Option<&Id>,
+    scale: Scale<f64>,
+    output: Rectangle<i32, Physical>,
+) -> Vec<Id> {
+    let covering = (elements.iter())
+        .filter(|e| e.geometry(scale).contains_rect(output))
+        .map(|e| e.id());
+    scanned.into_iter().chain(covering).cloned().collect()
+}
+
+/// The formats the primary plane's and the overlays' scanout tranches offer: each kind's
+/// that the renderer also imports (the fallback when a test commit fails) and
+/// `reprisescene::plane_format` lets onto a plane; the overlays' only with `overlay_planes`,
+/// and none with `implicit` modifiers.
+pub(super) fn plane_formats<'a>(
     primary: &FormatSet,
     overlays: impl IntoIterator<Item = &'a FormatSet>,
     overlay_planes: bool,
     implicit: bool,
     render: &FormatSet,
-) -> FormatSet {
-    if implicit {
-        return FormatSet::default();
-    }
-    let overlays = (overlays.into_iter())
-        .filter(|_| overlay_planes)
-        .flat_map(|s| s.iter());
-    (primary.iter().chain(overlays))
-        .filter(|f| render.contains(f) && reprisescene::plane_format(f.code))
-        .copied()
-        .collect()
+) -> (FormatSet, FormatSet) {
+    let scannable =
+        |f: &&Format| !implicit && render.contains(f) && reprisescene::plane_format(f.code);
+    let overlay = (overlays.into_iter().filter(|_| overlay_planes))
+        .flat_map(|s| s.iter())
+        .filter(scannable);
+    (
+        primary.iter().filter(scannable).copied().collect(),
+        overlay.copied().collect(),
+    )
+}
+
+/// The scanout feedbacks for the `primary` and `overlay` formats on the display device `kms`,
+/// each ahead of `render` on the render device `main`.
+pub(super) fn scanout(
+    main: libc::dev_t,
+    render: &FormatSet,
+    kms: libc::dev_t,
+    (primary, overlay): &(FormatSet, FormatSet),
+) -> std::io::Result<Scanout> {
+    Ok(Scanout::new(
+        scanout_feedback(main, render, kms, primary)?,
+        scanout_feedback(main, render, kms, overlay)?,
+    ))
 }
 
 /// A feedback whose first tranche is `scanout` on the display device `kms`, followed by the
@@ -93,8 +159,8 @@ pub(super) fn scanout_feedback(
         .map(Some)
 }
 
-/// The scanout feedback for `surface`'s planes, rendered on `main`; None when it offers
-/// nothing, and logged when the display device or the format table cannot be had.
+/// The scanout feedbacks for `surface`'s planes, rendered on `main`; none, and logged, when the
+/// display device or a format table cannot be had.
 pub(super) fn for_surface(
     renderer: &GlesRenderer,
     main: DrmNode,
@@ -102,10 +168,10 @@ pub(super) fn for_surface(
     overlay_planes: bool,
     implicit: bool,
     name: &str,
-) -> Option<DmabufFeedback> {
+) -> Scanout {
     let render = renderer.dmabuf_formats();
     let overlays = surface.planes().overlay.iter().map(|p| &p.formats);
-    let scanout = scanout_formats(
+    let formats = plane_formats(
         &surface.plane_info().formats,
         overlays,
         overlay_planes,
@@ -114,19 +180,19 @@ pub(super) fn for_surface(
     );
     let built = (surface.device_fd().dev_id())
         .map_err(std::io::Error::from)
-        .and_then(|kms| scanout_feedback(main.dev_id(), &render, kms, &scanout));
+        .and_then(|kms| scanout(main.dev_id(), &render, kms, &formats));
     match built {
-        Ok(None) => None,
-        Ok(Some(f)) => {
+        Ok(f) => {
             log::info!(
-                "{name}: scanout dma-buf feedback offers {} formats (overlay planes {overlay_planes})",
-                scanout.iter().count()
+                "{name}: scanout dma-buf feedback offers {} formats on the primary plane, {} on the overlays",
+                formats.0.iter().count(),
+                formats.1.iter().count()
             );
-            Some(f)
+            f
         }
         Err(e) => {
             log::warn!("{name}: no scanout dma-buf feedback: {e}");
-            None
+            Scanout::default()
         }
     }
 }

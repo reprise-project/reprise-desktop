@@ -6,13 +6,17 @@ use smithay::{
             DrmEventMetadata, DrmEventTime,
             compositor::{CursorMove, FrameFlags, PrimaryPlaneElement},
         },
-        renderer::{gles::GlesRenderer, utils::DamageSnapshot},
+        renderer::{
+            element::{Element, Id},
+            gles::GlesRenderer,
+            utils::DamageSnapshot,
+        },
         session::Session,
     },
     output::Output,
     reexports::calloop::timer::{TimeoutAction, Timer},
     reexports::wayland_protocols::wp::presentation_time::server::wp_presentation_feedback,
-    utils::Monotonic,
+    utils::{Monotonic, Rectangle},
     wayland::presentation::Refresh,
 };
 
@@ -265,7 +269,6 @@ pub(super) fn render(state: &mut State, head: Head) {
     }
     let zoom_dropped = was_zoomed && !magnifier.any_zoomed();
     if !border.is_empty() {
-        use smithay::backend::renderer::element::Element;
         let below_pointer = elements
             .iter()
             .position(|e| e.kind() != smithay::backend::renderer::element::Kind::Cursor)
@@ -308,9 +311,21 @@ pub(super) fn render(state: &mut State, head: Head) {
                         &name,
                     )
                 });
+                let scanned = match &r.primary_element {
+                    PrimaryPlaneElement::Element(e) => Some(e.id()),
+                    PrimaryPlaneElement::Swapchain(_) => None,
+                };
+                let area = (output.current_mode()).map(|m| {
+                    Rectangle::from_size(output.current_transform().transform_size(m.size))
+                });
+                let primary = area
+                    .map(|a| feedback::on_primary(&elements, scanned, scale, a))
+                    .unwrap_or_default();
                 let default = &b.default_feedback;
-                let scanout = scanout.unwrap_or(default);
-                scene.send_dmabuf_feedback(&pass, &r.states, default, scanout);
+                scene.send_dmabuf_feedback(&pass, &r.states, default, |s| {
+                    let primary = primary.contains(&Id::from(s));
+                    scanout.pick(primary).unwrap_or(default)
+                });
             }
             if r.is_empty {
                 empty = true;
