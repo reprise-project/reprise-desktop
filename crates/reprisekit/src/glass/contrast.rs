@@ -308,8 +308,8 @@ fn clear(mut img: PartImage) -> PartImage {
 }
 
 /// `st`, built as light Frosted glass ([`base`]), worn in `c`'s colours. A look that falls back
-/// to Classic's drawing where it has none (popups, panes, graphs, the clock, task progress and
-/// badges, the tray arrow) gets none here.
+/// to Classic's drawing where it has none (popups, panes, the clock, task progress and badges,
+/// the tray arrow) gets none here.
 pub(super) fn restyle(st: crate::style::Style, c: Contrast) -> crate::style::Style {
     use crate::style::{MenuLook, PageInks};
     let cs = c.colors();
@@ -397,7 +397,7 @@ pub(super) fn restyle(st: crate::style::Style, c: Contrast) -> crate::style::Sty
     st.copy_flight = None;
     st.clock_face = None;
     st.pie = None;
-    st.perf = None;
+    st.perf = Some(super::perfgraph::CONTRAST);
     st.peak = None;
     st.chrome_colors = Some(cs.clone());
     st.high_contrast = true;
@@ -569,6 +569,57 @@ mod tests {
                             row.iter().all(|&p| p == want),
                             "{what}: row {y} is {want:08x}, {row:08x?}"
                         );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn back_and_forward_are_the_face_in_a_ring_under_a_solid_arrow() {
+        for look in [Style::Glass, Style::Onyx] {
+            for c in Contrast::ALL {
+                let cs = c.colors();
+                for d in [1, 2] {
+                    let st = style(look, c, d);
+                    for part in [Part::NavBack, Part::NavForward] {
+                        let what = format!("{look:?} {} {part:?} @{d}", c.name());
+                        let lit = (cs.hilight, cs.button_text, cs.hilight_text);
+                        for (state, (ground, ring, arrow)) in [
+                            (
+                                State::Normal,
+                                (cs.button_face, cs.button_text, cs.button_text),
+                            ),
+                            (State::Hot, lit),
+                            (State::Pressed, lit),
+                            (
+                                State::Disabled,
+                                (cs.button_face, cs.gray_text, cs.gray_text),
+                            ),
+                        ] {
+                            let px = |f| at(&st, part, state, f);
+                            assert_eq!(px((0.5, 0.5)), arrow.argb(), "{what} {state:?}: arrow");
+                            assert_eq!(px((0.5, 0.16)), ground.argb(), "{what} {state:?}: face");
+                            let (rows, k) = rows(&st, part, state, 0);
+                            let (k, n) = (k as usize, rows.len());
+                            let mid = n / 2;
+                            let edges = [
+                                (0..k).any(|y| rows[y][mid] == ring.argb()),
+                                (n - k..n).any(|y| rows[y][mid] == ring.argb()),
+                                (0..k).any(|x| rows[mid][x] == ring.argb()),
+                                (n - k..n).any(|x| rows[mid][x] == ring.argb()),
+                            ];
+                            assert_eq!(edges, [true; 4], "{what} {state:?}: the ring all round");
+                        }
+                        let frame = |state| rows(&st, part, state, 0).0;
+                        assert_ne!(frame(State::Hot), frame(State::Normal), "{what}: lit");
+                        assert_ne!(frame(State::Pressed), frame(State::Hot), "{what}: held");
+                        if d == 2 {
+                            let img = st.part(part).unwrap();
+                            let partial = (img.atlas.pixels.iter())
+                                .filter(|p| (1..0xFF).contains(&(*p >> 24)));
+                            assert!(partial.count() > 0, "{what}: the ball's edge is smooth");
+                        }
                     }
                 }
             }
@@ -954,6 +1005,10 @@ mod tests {
                         Part::TaskLabelEdge,
                         Part::PagerTile,
                         Part::CommandBar,
+                        Part::NavBack,
+                        Part::NavForward,
+                        Part::NavPill,
+                        Part::NavRecent,
                     ] {
                         let Some(img) = st.part(part) else {
                             assert!(

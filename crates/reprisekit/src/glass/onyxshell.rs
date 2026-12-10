@@ -27,6 +27,8 @@ const ORB_REST: Orb = Orb {
     ],
     rim: Some(0x8FD8FF),
     arrow: (0xFFFFFF, 0xFF),
+    shadow: navrow::ARROW_SHADOW,
+    push: 0.0,
 };
 
 const ORB_HOT: Orb = Orb {
@@ -40,6 +42,8 @@ const ORB_HOT: Orb = Orb {
     ],
     rim: Some(0xA6E6FF),
     arrow: (0xFFFFFF, 0xFF),
+    shadow: navrow::ARROW_SHADOW,
+    push: 0.0,
 };
 
 const ORB_PRESSED: Orb = Orb {
@@ -53,6 +57,8 @@ const ORB_PRESSED: Orb = Orb {
     ],
     rim: None,
     arrow: (0xFFFFFF, 0xFF),
+    shadow: navrow::ARROW_SHADOW,
+    push: 0.0,
 };
 
 /// Greyed, a ball is pale silver glass under a faint arrow.
@@ -67,6 +73,8 @@ const ORB_GREYED: Orb = Orb {
     ],
     rim: None,
     arrow: (0xF6F9FC, 0xD0),
+    shadow: navrow::ARROW_SHADOW,
+    push: 0.0,
 };
 
 const RECENT: RecentInks = RecentInks {

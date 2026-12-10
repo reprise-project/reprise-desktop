@@ -9,7 +9,7 @@ use crate::raster::{Canvas, Insets};
 use crate::shape::{CLEAR, Glyph, Px, Stops, centre, draw, ellipse, glyph, over, polygon, premul};
 use crate::shape::{rounded, shares, stroke};
 use crate::style::{Layout, Part, PartImage, State};
-use crate::theme::Color;
+use crate::theme::{Color, ColorScheme};
 
 pub(super) const ORB: i32 = 25;
 pub(super) const PILL_W: i32 = 57;
@@ -45,7 +45,8 @@ fn solid(v: u32) -> Px {
 }
 
 /// One orb state: its ring top and bottom, the gloss over its upper half and the deep blue
-/// under the split, and the cyan its lower rim glows in.
+/// under the split, the cyan its lower rim glows in, the alpha of the arrow's shadow, and the
+/// design px the arrow sits right of and below its place.
 #[derive(Clone, Copy)]
 pub(super) struct Orb {
     pub ring: [u32; 2],
@@ -53,6 +54,8 @@ pub(super) struct Orb {
     pub lower: [(f64, u32); 4],
     pub rim: Option<u32>,
     pub arrow: (u32, u8),
+    pub shadow: u8,
+    pub push: f64,
 }
 
 const ORB_REST: Orb = Orb {
@@ -66,6 +69,8 @@ const ORB_REST: Orb = Orb {
     ],
     rim: Some(0x44A8EE),
     arrow: (0xFFFFFF, 0xFF),
+    shadow: ARROW_SHADOW,
+    push: 0.0,
 };
 
 const ORB_HOT: Orb = Orb {
@@ -79,6 +84,8 @@ const ORB_HOT: Orb = Orb {
     ],
     rim: Some(0x54C6FC),
     arrow: (0xFFFFFF, 0xFF),
+    shadow: ARROW_SHADOW,
+    push: 0.0,
 };
 
 const ORB_PRESSED: Orb = Orb {
@@ -92,6 +99,8 @@ const ORB_PRESSED: Orb = Orb {
     ],
     rim: None,
     arrow: (0xFFFFFF, 0xFF),
+    shadow: ARROW_SHADOW,
+    push: 0.0,
 };
 
 const ORB_GREYED: Orb = Orb {
@@ -105,6 +114,8 @@ const ORB_GREYED: Orb = Orb {
     ],
     rim: None,
     arrow: (0xE8EDF2, 0xA0),
+    shadow: ARROW_SHADOW,
+    push: 0.0,
 };
 
 /// The orb's arrow pointing left, in design px over the 25 px box: a 12 px head on a 4 px shaft.
@@ -117,7 +128,7 @@ const ARROW: [(f64, f64); 7] = [
     (12.0, 14.5),
     (12.0, 18.5),
 ];
-const ARROW_SHADOW: u8 = 0x50;
+pub(super) const ARROW_SHADOW: u8 = 0x50;
 
 const PILL_RING: (u32, u8) = (0x3F5779, 0xD0);
 const PILL_FACE: [(u32, u8); 2] = [(0x8FA8CA, 0x90), (0x4F6E99, 0xA0)];
@@ -240,6 +251,8 @@ impl Orb {
             lower: self.lower.map(|(at, v)| (at, t.orb_ink(v))),
             rim: self.rim.map(|v| t.orb_ink(v)),
             arrow: (t.orb_ink(self.arrow.0), self.arrow.1),
+            shadow: self.shadow,
+            push: self.push,
         }
     }
 }
@@ -326,6 +339,31 @@ pub(super) fn orb_inks(tint: Tint, state: State) -> Orb {
     .tinted(tint)
 }
 
+/// Back's (or, `forward`, Forward's) ball under a High Contrast scheme: the face in a ring of the
+/// text colour under a solid arrow in it; lit, the highlight under the highlight text, the arrow a
+/// pixel down and right while held; greyed, ring and arrow in the grey text.
+pub(super) fn contrast_orbs(cs: &ColorScheme, forward: bool, d: i32) -> PartImage {
+    let hex = |c: Color| c.argb() & 0xFF_FFFF;
+    let inks = |state| {
+        let (ground, ring, ink) = match state {
+            State::Hot | State::Pressed => (cs.hilight, cs.button_text, cs.hilight_text),
+            State::Disabled => (cs.button_face, cs.gray_text, cs.gray_text),
+            _ => (cs.button_face, cs.button_text, cs.button_text),
+        };
+        let g = hex(ground);
+        Orb {
+            ring: [hex(ring); 2],
+            upper: ORB_REST.upper.map(|(at, _)| (at, g)),
+            lower: ORB_REST.lower.map(|(at, _)| (at, g)),
+            rim: None,
+            arrow: (hex(ink), 0xFF),
+            shadow: 0,
+            push: f64::from(u8::from(state == State::Pressed)),
+        }
+    };
+    orbs(inks, forward, d)
+}
+
 /// Back's (or, `forward`, Forward's) ball in each of [`BUTTON_STATES`], inked by `inks`.
 pub(super) fn orbs(inks: impl Fn(State) -> Orb, forward: bool, d: i32) -> PartImage {
     let d = d.max(1);
@@ -355,7 +393,7 @@ fn orb(o: &Orb, forward: bool, d: i32) -> Canvas {
         pts.iter()
             .map(|&(x, y)| {
                 let x = if forward { f64::from(ORB) - x } else { x };
-                (x * k, (y + dy) * k)
+                ((x + o.push) * k, (y + dy + o.push) * k)
             })
             .collect()
     };
@@ -379,7 +417,7 @@ fn orb(o: &Orb, forward: bool, d: i32) -> Canvas {
             body = crate::shape::mix(body, solid(rim), low * near * 0.85);
         }
         let ball = shares(&[(Stops(&ring).at(cy), outer - inner), (body, inner)]);
-        let dark = crate::shape::scale(premul(BLACK, ARROW_SHADOW), polygon(x, y, &shadow));
+        let dark = crate::shape::scale(premul(BLACK, o.shadow), polygon(x, y, &shadow));
         let ink = crate::shape::scale(premul(rgb(o.arrow.0), o.arrow.1), polygon(x, y, &arrow));
         over(ink, over(dark, ball))
     })
