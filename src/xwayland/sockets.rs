@@ -1,37 +1,21 @@
-//! The X11 display held for Xwayland from login: lock file and listening
-//! sockets, handed to Xwayland on the first connection. Smithay's `XWayland::spawn`
-//! takes the lock and path socket itself, so `hand_over` gives them up and
-//! `take_back` regrabs them; the abstract socket stays here.
+//! The X11 display held for Xwayland from login to the end of the session:
+//! its lock file and its abstract and path sockets. Each Xwayland spawn
+//! listens on the sockets (`-listenfd`); none takes the lock or binds a name.
 
 use std::fs::{self, OpenOptions};
 use std::io::{self, Read, Write};
-use std::os::fd::{AsFd, AsRawFd, OwnedFd};
+use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::os::linux::net::SocketAddrExt;
 use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::net::{SocketAddr, UnixListener};
+use std::path::Path;
 
 const DISPLAYS: std::ops::Range<u32> = 0..33;
 
 pub struct Sockets {
     display: u32,
     abstract_socket: UnixListener,
-    path: Option<UnixListener>,
-    locked: bool,
-}
-
-/// The fds an Xwayland spawn listens on, without `CLOEXEC` so the server inherits them.
-pub struct HandOver {
-    fds: Vec<OwnedFd>,
-    _path: Option<UnixListener>,
-}
-
-impl HandOver {
-    pub fn args(&self) -> Vec<String> {
-        self.fds
-            .iter()
-            .flat_map(|fd| ["-listenfd".to_string(), fd.as_raw_fd().to_string()])
-            .collect()
-    }
+    path: UnixListener,
 }
 
 impl Sockets {
@@ -48,8 +32,7 @@ impl Sockets {
             Ok((abstract_socket, path)) => Ok(Sockets {
                 display: d,
                 abstract_socket,
-                path: Some(path),
-                locked: true,
+                path,
             }),
             Err(e) => {
                 let _ = fs::remove_file(lock_path(d));
@@ -63,37 +46,33 @@ impl Sockets {
     }
 
     pub fn watch_fds(&self) -> io::Result<Vec<OwnedFd>> {
-        let mut fds = vec![self.abstract_socket.as_fd().try_clone_to_owned()?];
-        if let Some(p) = &self.path {
-            fds.push(p.as_fd().try_clone_to_owned()?);
-        }
-        Ok(fds)
+        self.listeners()
+            .iter()
+            .map(|fd| fd.try_clone_to_owned())
+            .collect()
     }
 
-    /// Before a spawn: release the lock and path socket for Smithay.
-    pub fn hand_over(&mut self) -> io::Result<HandOver> {
-        let mut fds = vec![inheritable(&self.abstract_socket)?];
-        if let Some(p) = &self.path {
-            fds.push(inheritable(p)?);
-        }
-        if self.locked {
-            fs::remove_file(lock_path(self.display))?;
-            self.locked = false;
-        }
-        Ok(HandOver {
-            fds,
-            _path: self.path.take(),
-        })
+    /// The sockets an Xwayland server accepts X11 programs on.
+    pub fn listeners(&self) -> [BorrowedFd<'_>; 2] {
+        [self.abstract_socket.as_fd(), self.path.as_fd()]
     }
 
-    /// After the server went: hold both again.
-    pub fn take_back(&mut self) -> io::Result<()> {
-        if !self.locked {
-            lock(self.display)?;
-            self.locked = true;
-        }
-        if self.path.is_none() {
-            self.path = Some(bind_path(self.display)?);
+    /// X11 programs cannot run: connections are refused from now on, those
+    /// already queued are closed, and the display stays held until the
+    /// session ends.
+    pub fn refuse(&self) -> io::Result<()> {
+        for listener in [&self.abstract_socket, &self.path] {
+            // After the shutdown no connect can queue, and accept still
+            // dequeues the ones queued before it.
+            rustix::net::shutdown(listener, rustix::net::Shutdown::Both)?;
+            listener.set_nonblocking(true)?;
+            loop {
+                match listener.accept() {
+                    Ok(_) => {}
+                    Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
+                    Err(e) => return Err(e),
+                }
+            }
         }
         Ok(())
     }
@@ -101,12 +80,8 @@ impl Sockets {
 
 impl Drop for Sockets {
     fn drop(&mut self) {
-        if self.path.take().is_some() {
-            let _ = fs::remove_file(socket_path(self.display));
-        }
-        if self.locked {
-            let _ = fs::remove_file(lock_path(self.display));
-        }
+        let _ = fs::remove_file(socket_path(self.display));
+        let _ = fs::remove_file(lock_path(self.display));
     }
 }
 
@@ -126,37 +101,54 @@ fn lock_pid(contents: &str) -> Option<i32> {
     contents.trim().parse().ok().filter(|&p| p > 0)
 }
 
-/// Take display `d`'s lock file; one left by a dead process is taken over.
 fn lock(d: u32) -> io::Result<()> {
-    let name = lock_path(d);
+    lock_at(Path::new(&lock_path(d)))
+}
+
+/// Take the lock file at `name`; one left by a dead process is taken over.
+fn lock_at(name: &Path) -> io::Result<()> {
     let open = || {
         OpenOptions::new()
             .write(true)
             .create_new(true)
             .mode(0o444)
-            .open(&name)
+            .open(name)
     };
     let mut file = match open() {
         Ok(f) => f,
-        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-            let mut held = String::new();
-            fs::File::open(&name)?.read_to_string(&mut held)?;
-            match lock_pid(&held) {
-                Some(pid) if !alive(pid) => {
-                    fs::remove_file(&name)?;
-                    open()?
-                }
-                _ => return Err(e),
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => match holder(name) {
+            Some(pid) if !alive(pid) => {
+                fs::remove_file(name)?;
+                open()?
             }
-        }
+            _ => return Err(e),
+        },
         Err(e) => return Err(e),
     };
     let written = file.write_all(lock_contents(std::process::id()).as_bytes());
     if let Err(e) = written {
-        let _ = fs::remove_file(&name);
+        let _ = fs::remove_file(name);
         return Err(e);
     }
     Ok(())
+}
+
+/// The pid an existing lock file names. None, so the display counts as
+/// held, for anything but a regular file that starts with a pid.
+fn holder(name: &Path) -> Option<i32> {
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW | libc::O_NOCTTY)
+        .open(name)
+        .ok()?;
+    if !file.metadata().ok()?.is_file() {
+        return None;
+    }
+    let mut held = String::new();
+    file.take(lock_contents(0).len() as u64)
+        .read_to_string(&mut held)
+        .ok()?;
+    lock_pid(&held)
 }
 
 fn alive(pid: i32) -> bool {
@@ -175,13 +167,10 @@ fn bind_path(d: u32) -> io::Result<UnixListener> {
     UnixListener::bind(path)
 }
 
-fn inheritable(l: &UnixListener) -> io::Result<OwnedFd> {
-    Ok(rustix::io::dup(l)?)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::ffi::OsStrExt;
 
     #[test]
     fn a_lock_file_names_its_holder_as_x_servers_write_it() {
@@ -198,17 +187,43 @@ mod tests {
     }
 
     #[test]
-    fn a_hand_over_passes_each_socket_without_cloexec() {
-        let name = format!("reprise-test-listenfd-{}", std::process::id());
-        let l = UnixListener::bind_addr(&SocketAddr::from_abstract_name(name).unwrap()).unwrap();
-        let fd = inheritable(&l).unwrap();
-        let flags = rustix::io::fcntl_getfd(&fd).unwrap();
-        assert!(!flags.contains(rustix::io::FdFlags::CLOEXEC));
-        let h = HandOver {
-            fds: vec![fd],
-            _path: None,
-        };
-        let n = h.fds[0].as_raw_fd().to_string();
-        assert_eq!(h.args(), ["-listenfd".to_string(), n]);
+    fn a_lock_at_a_fifo_is_held_and_returns_at_once() {
+        let fifo = crate::harness::scratch().join("fifo-lock");
+        let c = std::ffi::CString::new(fifo.as_os_str().as_bytes()).unwrap();
+        // SAFETY: `c` is a valid NUL-terminated path.
+        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || tx.send(lock_at(&fifo).map_err(|e| e.kind())));
+        let taken = rx
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .expect("lock_at returns without a writer on the FIFO");
+        assert_eq!(taken, Err(io::ErrorKind::AlreadyExists));
+    }
+
+    #[test]
+    fn a_lock_is_read_only_as_far_as_its_pid() {
+        let name = crate::harness::scratch().join("long-lock");
+        let mut contents = lock_contents(i32::MAX as u32).into_bytes();
+        contents.resize(1 << 20, 0xff);
+        fs::write(&name, contents).unwrap();
+        lock_at(&name).expect("a lock naming a gone process is taken over");
+        assert_eq!(
+            fs::read_to_string(&name).unwrap(),
+            lock_contents(std::process::id())
+        );
+    }
+
+    #[test]
+    fn a_lock_through_a_link_is_held() {
+        let dir = crate::harness::scratch();
+        let target = dir.join("link-target");
+        fs::write(&target, lock_contents(i32::MAX as u32)).unwrap();
+        let link = dir.join("link-lock");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        assert_eq!(
+            lock_at(&link).map_err(|e| e.kind()),
+            Err(io::ErrorKind::AlreadyExists)
+        );
+        assert!(target.exists(), "the link's target is left alone");
     }
 }
