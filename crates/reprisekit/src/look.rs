@@ -2,7 +2,7 @@
 
 use crate::art::glyph::Glyph;
 use crate::classic;
-use crate::frame::{ButtonSet, CaptionButton, Chrome, FrameGeometry, FrameState, Glow};
+use crate::frame::{ButtonSet, CaptionButton, Chrome, FrameGeometry, FrameState, Glow, Veil};
 use crate::pointer::Interaction;
 use crate::raster::{Canvas, EdgeStyle, Rect};
 use crate::style::{Style, frame as style_frame, taskbar as style_taskbar};
@@ -41,6 +41,14 @@ pub fn draw_frame(
             }
         }
     }
+}
+
+/// The wash over a hung window's client area in `theme`'s look.
+pub fn hung_veil(theme: &Theme) -> Veil {
+    theme
+        .look
+        .style()
+        .map_or(classic::frame::HUNG_VEIL, |s| s.hung_veil)
 }
 
 /// How a window a peek hides is drawn.

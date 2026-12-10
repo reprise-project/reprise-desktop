@@ -867,7 +867,7 @@ impl State {
         };
         let titles: Vec<String> = windows
             .iter()
-            .map(|&w| self.win(w).map(|x| x.title()).unwrap_or_default())
+            .map(|&w| self.win(w).map(|x| x.shown_title()).unwrap_or_default())
             .collect();
         let grid = &v.grids[g];
         let logical = &v.layouts[g];
@@ -968,7 +968,7 @@ impl State {
         let titles: Vec<String> = v
             .windows
             .iter()
-            .map(|&w| self.win(w).map(|x| x.title()).unwrap_or_default())
+            .map(|&w| self.win(w).map(|x| x.shown_title()).unwrap_or_default())
             .collect();
         let (name, bounds) = match &v.assist {
             Some(_) => (tr!("bar-overview-snap-assist"), v.layouts[0].area),

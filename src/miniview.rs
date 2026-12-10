@@ -468,7 +468,10 @@ impl MiniViews {
 pub fn access(state: &State, id: u64) -> Option<reprisekit::access::Tree> {
     use reprisekit::access::{ROOT, accesskit::Role};
     let m = state.mini_views.get(id)?;
-    let title = state.win(m.window).map(|x| x.title()).unwrap_or_default();
+    let title = state
+        .win(m.window)
+        .map(|x| x.shown_title())
+        .unwrap_or_default();
     let mut tree = crate::access::root(Role::Window, &miniview::title(&title), m.rect);
     miniview::access(&m.layout(), m.hot, &mut tree, ROOT);
     Some(tree)

@@ -7,6 +7,9 @@ use crate::shape::{self, Px, Stops};
 use crate::style::{Layout, PartImage, State};
 use crate::theme::Color;
 
+/// A hung window's client area fades halfway to white.
+pub const HUNG_VEIL: crate::frame::Veil = crate::frame::Veil::HALF_WHITE;
+
 /// The caption atlas's stretchable middle, design px; flat along x, so any width works.
 const BAND_MIDDLE: i32 = 3;
 

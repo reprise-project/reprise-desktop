@@ -228,7 +228,7 @@ impl State {
             .iter()
             .filter_map(|&m| windows.iter().find(|x| x.id == m))
             .map(|win| StripTab {
-                title: win.title(),
+                title: win.shown_title(),
                 icon: crate::icon::window_icon(icons, app_index, win, px).or_else(|| {
                     let glyph = fallback.get_or_insert_with(|| {
                         std::sync::Arc::new(reprisekit::icon::fallback(&config.theme, px))
@@ -266,7 +266,7 @@ impl State {
             return;
         };
         let titles: Vec<String> = (members.iter())
-            .map(|&m| self.win(m).map(|x| x.title()).unwrap_or_default())
+            .map(|&m| self.win(m).map(|x| x.shown_title()).unwrap_or_default())
             .collect();
         let tabs = CaptionTabs {
             tabs: (titles.iter())

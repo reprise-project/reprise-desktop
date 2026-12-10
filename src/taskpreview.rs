@@ -402,7 +402,7 @@ fn draw_title_tip(state: &mut State) {
         .windows
         .first()
         .and_then(|&w| state.win(w))
-        .map(|w| w.title())
+        .map(|w| w.shown_title())
     else {
         return;
     };
@@ -1422,7 +1422,7 @@ fn redraw(state: &mut State) {
         let Some(win) = state.win(w) else {
             return;
         };
-        titles.push(win.title());
+        titles.push(win.shown_title());
         active.push(live == Some(w));
     }
     let icons: Vec<Option<Canvas>> = windows
@@ -1514,7 +1514,7 @@ pub fn access(state: &State) -> Option<reprisekit::access::Tree> {
         p.layout.rect,
     );
     let titles: Vec<String> = (p.windows.iter())
-        .map(|&w| state.win(w).map(|x| x.title()).unwrap_or_default())
+        .map(|&w| state.win(w).map(|x| x.shown_title()).unwrap_or_default())
         .collect();
     let titles: Vec<&str> = titles.iter().map(String::as_str).collect();
     let now_playing = p.now_playing();
@@ -2815,10 +2815,10 @@ mod tests {
     #[test]
     fn end_program_over_the_window_a_close_waits_on_takes_the_panel_down() {
         const PID: i32 = i32::MAX - 4_200;
-        let (mut h, mut c, [_, b, _], i) = group_with_keys_as(true, Some(PID));
+        let (mut h, _c, [_, b, _], i) = group_with_keys_as(true, Some(PID));
         tap(&mut h, KEY_ENTER);
         tap(&mut h, KEY_DELETE);
-        h.roundtrip(&mut c);
+        h.dispatch();
         assert!(on(&h.state, i), "the panel waits on the close");
         h.state.ping_runs_out(b.id);
         assert!(

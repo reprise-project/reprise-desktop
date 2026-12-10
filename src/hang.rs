@@ -29,9 +29,14 @@ pub const PING_EVERY: Duration = Duration::from_secs(2);
 /// (`State::watch_responding`).
 pub const WATCH_EVERY: Duration = Duration::from_secs(5);
 
-/// How long a client has to answer a ping (sent by input or by a close) before it counts as hung
-/// and a close asked of it opens End Program.
+/// How long a client has to answer a ping (sent by input, a close or the focus) before it counts
+/// as hung: its window shows "(Not Responding)" under a veil, and a close asked of it opens End
+/// Program.
 pub const PING_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Least time between two pings to the focused window while it has the focus, so a hang shows
+/// without input.
+pub const FOCUSED_EVERY: Duration = Duration::from_secs(5);
 
 /// How often programs with a window are checked for [`dying`] while a kill is suspected (a
 /// thread left, a ping timed out, End Now), for one whose kill nothing else reports.
@@ -54,11 +59,6 @@ pub struct Liveness {
 }
 
 impl Liveness {
-    /// Input reached the window at `now`: whether to ping its client.
-    pub fn input(&mut self, now: Instant, outstanding: bool) -> bool {
-        self.due(now, outstanding, PING_EVERY)
-    }
-
     /// Whether a ping is due at `now`: none is out and the last went `every` ago or more.
     pub fn due(&mut self, now: Instant, outstanding: bool, every: Duration) -> bool {
         self.settle(outstanding);
@@ -80,14 +80,20 @@ impl Liveness {
         self.hung = true;
     }
 
-    /// Whether its last ping timed out and nothing showed the client running since.
+    /// A ping went out of time while nobody could see the window: no hang, the next ping waits
+    /// again.
+    pub fn excused(&mut self) {
+        self.waiting = false;
+    }
+
+    /// Whether its last ping timed out and the client has not answered since.
     pub fn is_hung(&self) -> bool {
         self.hung
     }
 
-    /// The client showed it is running (it answered a ping or committed a new frame): whether it
-    /// was hung until now.
-    pub fn alive(&mut self) -> bool {
+    /// The client answered a ping: whether it was hung until now. A commit is no answer: a client
+    /// drawing from another thread may still not read its requests.
+    pub fn answered(&mut self) -> bool {
         self.waiting = false;
         std::mem::take(&mut self.hung)
     }
@@ -272,6 +278,8 @@ pub struct Hang {
     next_key: u64,
     /// The ping round's timer, while a Task Manager watches.
     watch: Option<RegistrationToken>,
+    /// The focused window's ping timer, while a window has the focus.
+    focused: Option<RegistrationToken>,
     /// The windows last reported not responding (`TrayCommand::NotResponding`).
     not_responding: Vec<reprisebus::tray::Hung>,
 }
@@ -370,26 +378,89 @@ impl State {
         if !outstanding {
             self.ping(w);
         }
+        self.show_hung(w);
         if hung && end_program {
             self.offer_end(w);
         }
     }
 
-    /// Input reached window `w`: ping its client when one is due (`Liveness::input`), so a client
+    /// Input reached window `w`: ping its client when one is due (`PING_EVERY`), so a client
     /// that stops answering is known before the window is asked to close; a [`dying`] one is
     /// dropped instead.
     pub fn input_reached(&mut self, w: WindowId) {
+        self.ping_when_due(w, PING_EVERY);
+        self.ping_focused();
+    }
+
+    /// Whether nobody can see window `w`: the session is off the seat, its side is locked, or its
+    /// output is powered off.
+    pub fn unseen(&self, w: WindowId) -> bool {
+        !crate::backend::session_active(self)
+            || self.window_locked(w)
+            || (self.window_output(w))
+                .is_some_and(|o| crate::backend::output_power(self, o) == Some(false))
+    }
+
+    /// Ping mapped window `w` unless one went out under `every` ago or is still out.
+    fn ping_when_due(&mut self, w: WindowId, every: Duration) {
         if !self.win(w).is_some_and(|x| x.mapped) {
             return;
         }
         let outstanding = self.ping_outstanding(w);
-        if self
-            .window_hang(w)
-            .liveness
-            .input(Instant::now(), outstanding)
+        if (self.window_hang(w).liveness).due(Instant::now(), outstanding, every)
             && !self.drop_exited(w)
         {
             self.ping(w);
+        }
+        self.show_hung(w);
+    }
+
+    /// A window took the focus, or input or an unlock showed it again: ping the focused window
+    /// every `FOCUSED_EVERY` until none has it or nobody can see it ([`State::unseen`]).
+    pub fn ping_focused(&mut self) {
+        if self.hang.focused.is_some() {
+            return;
+        }
+        let timer =
+            self.handle
+                .insert_source(Timer::from_duration(FOCUSED_EVERY), |_, _, state| {
+                    let Some(w) = state.focused.filter(|&w| !state.unseen(w)) else {
+                        state.hang.focused = None;
+                        return TimeoutAction::Drop;
+                    };
+                    state.ping_when_due(w, FOCUSED_EVERY);
+                    TimeoutAction::ToDuration(FOCUSED_EVERY)
+                });
+        match timer {
+            Ok(t) => self.hang.focused = Some(t),
+            Err(e) => log::warn!("focused ping timer: {}", e.error),
+        }
+    }
+
+    /// Whether window `w`'s client is known not to answer ([`Liveness::is_hung`]).
+    pub fn is_hung(&self, w: WindowId) -> bool {
+        (self.hang.windows.get(&w)).is_some_and(|h| h.liveness.is_hung())
+    }
+
+    /// Show window `w` as hung or not as its liveness says: its title, task button and switcher
+    /// entry read "(Not Responding)" and a veil covers its client area while it is.
+    fn show_hung(&mut self, w: WindowId) {
+        let hung = self.is_hung(w);
+        let Some(win) = self.win_mut(w) else {
+            return;
+        };
+        if std::mem::replace(&mut win.not_responding, hung) == hung {
+            return;
+        }
+        let title = crate::retitle::Changes {
+            title: true,
+            ..Default::default()
+        };
+        self.retitled(w, title);
+        crate::dim::frame(self);
+        let listed = crate::switcherview::Entry::Window(w);
+        if (self.switcher.panel.as_ref()).is_some_and(|sw| sw.entries.contains(&listed)) {
+            self.redraw_switcher();
         }
     }
 
@@ -429,6 +500,7 @@ impl State {
             if (self.window_hang(w).liveness).due(now, outstanding, WATCH_EVERY) {
                 self.ping(w);
             }
+            self.show_hung(w);
         }
         self.publish_responding();
     }
@@ -437,7 +509,7 @@ impl State {
     pub fn not_responding(&self) -> Vec<reprisebus::tray::Hung> {
         let mut out: Vec<reprisebus::tray::Hung> = (self.windows.iter())
             .filter(|w| w.mapped)
-            .filter(|w| (self.hang.windows.get(&w.id)).is_some_and(|h| h.liveness.is_hung()))
+            .filter(|w| self.is_hung(w.id))
             .map(|w| {
                 let pid = self.client_pid(w.id).and_then(|p| u32::try_from(p).ok());
                 (w.app_id(), pid.unwrap_or(0))
@@ -457,25 +529,21 @@ impl State {
         }
     }
 
-    /// Window `w` committed: its client is running.
-    pub fn window_alive(&mut self, w: WindowId) {
-        self.recovered(&[w]);
-    }
-
-    /// Windows `ws` showed their client is running: close End Program for each that was hung.
+    /// The client of windows `ws` answered: close End Program for each that was hung, and forget a
+    /// close asked of it, so End Program needs one asked during a later hang.
     fn recovered(&mut self, ws: &[WindowId]) {
         let mut pids = Vec::new();
         let mut any = false;
         for &w in ws {
-            let was_hung = self
-                .hang
-                .windows
-                .get_mut(&w)
-                .is_some_and(|h| h.liveness.alive());
+            let was_hung = (self.hang.windows.get_mut(&w)).is_some_and(|h| {
+                h.close_asked = false;
+                h.liveness.answered()
+            });
             any |= was_hung;
             if was_hung && let Some(pid) = self.client_pid(w) {
                 pids.push(pid);
             }
+            self.show_hung(w);
         }
         if !pids.is_empty() {
             self.close_end_programs(|p| pids.contains(&p), "is responding again");
@@ -566,16 +634,24 @@ impl State {
         self.ping_timed_out(target);
     }
 
-    /// Its windows are hung until it answers a ping or commits a frame.
+    /// Its windows are hung until it answers a ping. A window nobody can see ([`State::unseen`])
+    /// gets no frame callbacks, so a client waiting on one is excused.
     fn ping_timed_out(&mut self, target: Target) {
         self.hang.pings.remove(&target);
-        self.arm_dying_check();
         let ws = self.windows_of(target);
+        if ws.iter().all(|&w| self.unseen(w)) {
+            for w in ws {
+                self.window_hang(w).liveness.excused();
+            }
+            return;
+        }
+        self.arm_dying_check();
         if ws.first().is_some_and(|&w| self.drop_exited(w)) {
             return;
         }
         for w in ws {
             self.window_hang(w).liveness.timed_out();
+            self.show_hung(w);
             self.offer_end(w);
         }
         self.publish_responding();
@@ -1188,14 +1264,20 @@ mod tests {
     fn the_first_input_pings_and_later_input_waits_two_seconds() {
         let t0 = Instant::now();
         let mut l = Liveness::default();
-        assert!(l.input(t0, false), "first input pings");
+        assert!(l.due(t0, false, PING_EVERY), "first input pings");
         l.pinged(t0);
-        assert!(!l.input(at(t0, 100), true), "no ping while one is out");
         assert!(
-            !l.input(at(t0, 1500), false),
+            !l.due(at(t0, 100), true, PING_EVERY),
+            "no ping while one is out"
+        );
+        assert!(
+            !l.due(at(t0, 1500), false, PING_EVERY),
             "answered, but 1.5 s is too soon"
         );
-        assert!(l.input(at(t0, 2000), false), "pings again after 2 s");
+        assert!(
+            l.due(at(t0, 2000), false, PING_EVERY),
+            "pings again after 2 s"
+        );
     }
 
     #[test]
@@ -1207,7 +1289,7 @@ mod tests {
         l.timed_out();
         assert!(l.hung(false), "hung after the timeout");
         assert!(
-            l.input(at(t0, 5000), false),
+            l.due(at(t0, 5000), false, PING_EVERY),
             "input pings a hung window again"
         );
         l.pinged(at(t0, 5000));
@@ -1574,13 +1656,132 @@ mod tests {
     }
 
     #[test]
+    fn a_window_that_stops_answering_reads_not_responding_under_a_veil_until_it_answers() {
+        let mut h = crate::harness::Harness::new();
+        h.output("o", 800, 600);
+        h.state.config.effects.window_animation = false;
+        let mut c = h.connect();
+        let t = h.map_titled(&mut c, "app", "Notes", (200, 100));
+        h.state.focus_window(t.id);
+        assert!(
+            h.state.hang.focused.is_some(),
+            "the focus starts the slow ping"
+        );
+        let target = h.state.ping_target(t.id).expect("ping target");
+        h.state.input_reached(t.id);
+        assert!(h.state.hang.pings.contains_key(&target), "input pings it");
+        assert!(!h.state.is_hung(t.id), "not hung while the ping is out");
+        h.state.ping_timed_out(target);
+        let win = h.state.win(t.id).unwrap();
+        let marked = "Notes (Not Responding)";
+        assert_eq!(win.shown_title(), marked, "the caption");
+        assert_eq!(
+            crate::taskbar::task_title(&[], win),
+            marked,
+            "the task button"
+        );
+        let entry = crate::switcherview::Entry::Window(t.id);
+        assert_eq!(h.state.entry_title(entry), marked, "the switcher");
+        assert_eq!(win.title(), "Notes", "the client's own title is untouched");
+        let veil = reprisekit::look::hung_veil(&h.state.config.theme).premultiplied();
+        assert!(h.state.scene.enabled(win.dim));
+        assert_eq!(h.state.scene.rect_color(win.dim), Some(veil), "the veil");
+        h.roundtrip(&mut c);
+        let win = h.state.win(t.id).unwrap();
+        assert_eq!(win.shown_title(), "Notes", "the answer clears it");
+        assert!(!h.state.scene.enabled(win.dim), "and lifts the veil");
+    }
+
+    fn hung_notes() -> (
+        crate::harness::Harness,
+        crate::harness::TestClient,
+        WindowId,
+    ) {
+        let mut h = crate::harness::Harness::new();
+        h.output("o", 800, 600);
+        let mut c = h.connect();
+        let t = h.map_titled(&mut c, "app", "Notes", (200, 100));
+        h.roundtrip(&mut c);
+        (h, c, t.id)
+    }
+
+    fn marked(h: &crate::harness::Harness, w: WindowId) -> bool {
+        h.state.win(w).is_some_and(|x| x.not_responding)
+    }
+
+    #[test]
+    fn the_focused_window_is_pinged_without_input_until_nobody_sees_it() {
+        let (mut h, _c, w) = hung_notes();
+        h.state.focus_window(w);
+        let out = FOCUSED_EVERY + PING_TIMEOUT + Duration::from_millis(200);
+        h.run_for(out.as_millis() as u64);
+        assert!(
+            marked(&h, w),
+            "a focused window that stops answering is marked"
+        );
+        let (mut h, _c, w) = hung_notes();
+        h.state.focus_window(w);
+        h.state.lock.seat_away = true;
+        h.run_for(out.as_millis() as u64);
+        assert!(!marked(&h, w), "no ping while the session is away");
+        assert!(h.state.hang.focused.is_none(), "the timer stops");
+        h.state.lock.seat_away = false;
+        h.state.ping_focused();
+        assert!(h.state.hang.focused.is_some(), "and starts again on return");
+    }
+
+    #[test]
+    fn a_ping_that_runs_out_while_nobody_sees_the_window_marks_nothing() {
+        let (mut h, _c, w) = hung_notes();
+        let target = h.state.ping_target(w).expect("ping target");
+        h.state.input_reached(w);
+        h.state.lock.seat_away = true;
+        h.state.ping_timed_out(target);
+        h.state.lock.seat_away = false;
+        assert!(!marked(&h, w));
+        assert!(!h.state.is_hung(w));
+    }
+
+    #[test]
+    fn a_commit_leaves_the_mark_until_the_client_answers() {
+        let (mut h, mut c, w) = hung_notes();
+        let target = h.state.ping_target(w).expect("ping target");
+        h.state.input_reached(w);
+        h.state.ping_timed_out(target);
+        assert!(marked(&h, w));
+        h.state.handle_commit(w);
+        assert!(
+            marked(&h, w),
+            "a frame drawn by another thread is no answer"
+        );
+        h.roundtrip(&mut c);
+        assert!(!marked(&h, w), "the answer clears it");
+    }
+
+    #[test]
+    fn an_answered_close_opens_no_end_program_in_a_later_hang() {
+        let (mut h, mut c, w) = hung_notes();
+        let target = h.state.ping_target(w).expect("ping target");
+        h.state.ping_on_close(w, true);
+        h.roundtrip(&mut c);
+        assert!(
+            !h.state.window_hang(w).close_asked,
+            "the answer forgets the close"
+        );
+        h.state.input_reached(w);
+        h.state.ping_timed_out(target);
+        assert!(marked(&h, w));
+        assert!(h.state.dialogs.views.is_empty(), "no End Program");
+    }
+
+    #[test]
     fn a_ping_round_waits_five_seconds_per_window() {
         let t0 = Instant::now();
         let mut l = Liveness::default();
         assert!(l.due(t0, false, WATCH_EVERY), "never pinged");
         l.pinged(t0);
         assert!(!l.due(at(t0, 1000), true, WATCH_EVERY), "one is out");
-        l.alive();
+        l.answered();
         assert!(!l.due(at(t0, 4999), false, WATCH_EVERY));
         assert!(l.due(at(t0, 5000), false, WATCH_EVERY));
     }
@@ -2080,11 +2281,14 @@ mod tests {
     #[test]
     fn a_hung_window_answering_again_reports_its_recovery_once() {
         let mut l = Liveness::default();
-        assert!(!l.alive(), "a window never hung did not recover");
+        assert!(!l.answered(), "a window never hung did not recover");
         l.pinged(Instant::now());
         l.timed_out();
-        assert!(l.alive(), "the first answer after a timeout is a recovery");
-        assert!(!l.alive(), "a second answer is not");
+        assert!(
+            l.answered(),
+            "the first answer after a timeout is a recovery"
+        );
+        assert!(!l.answered(), "a second answer is not");
         assert!(!l.hung(false), "not hung after recovering");
     }
 

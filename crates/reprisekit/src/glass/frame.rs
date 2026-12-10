@@ -36,6 +36,13 @@ use crate::shape::{self, Px, centre, mix, over, pack, smooth};
 use crate::style::{Layout, PartImage, State};
 use crate::theme::Color;
 
+/// A hung window's client area fades toward white, a little less than the opaque looks so the
+/// glass round it still reads as the same window.
+pub const HUNG_VEIL: crate::frame::Veil = crate::frame::Veil {
+    color: Color::rgb(255, 255, 255),
+    alpha: 112,
+};
+
 /// The caption band's rows: outline, light line, 26 glass rows, the client's two edges.
 pub const BAND: i32 = 30;
 

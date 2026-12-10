@@ -329,6 +329,7 @@ impl State {
         crate::calendarview::close(self);
         let prev = self.focused;
         self.focused = Some(w);
+        self.ping_focused();
         self.desktop_pressed = false;
         if let Some(x) = self.win_mut(w) {
             x.had_keyboard = true;

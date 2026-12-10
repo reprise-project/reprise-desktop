@@ -3,8 +3,30 @@
 
 use crate::access::{self, Tree, accesskit};
 use crate::raster::{Canvas, Rect};
-use crate::theme::Metrics;
+use crate::theme::{Color, Metrics};
 use accesskit::{Action, HasPopup, NodeId, Role};
+
+/// The wash over the client area of a window whose program stopped answering: `color` at
+/// `alpha` of 255. Each look names its own (`look::hung_veil`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Veil {
+    pub color: Color,
+    pub alpha: u8,
+}
+
+impl Veil {
+    pub const HALF_WHITE: Veil = Veil {
+        color: Color::rgb(255, 255, 255),
+        alpha: 128,
+    };
+
+    /// Premultiplied RGBA, as a scene rect over the client takes it.
+    pub fn premultiplied(self) -> [f32; 4] {
+        let a = f32::from(self.alpha) / 255.0;
+        let c = |v: u8| f32::from(v) / 255.0 * a;
+        [c(self.color.r), c(self.color.g), c(self.color.b), a]
+    }
+}
 
 /// Resize edge bitflags; values match xdg_toplevel's `resize_edge` so they pass through.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -436,7 +436,7 @@ fn surfaces(state: &State) -> Vec<Surface> {
 /// buttons and the tab strip, placed where the frame stands.
 fn frame_tree(state: &State, w: WindowId) -> Option<Tree> {
     let win = state.win(w)?;
-    let title = win.title();
+    let title = win.shown_title();
     let mut t = root(Role::Window, &title, win.frame_rect());
     let strip = (state.tabs.groups.group_of(w).is_some())
         .then_some(|t: &mut Tree, bar| state.strip_access(w, t, bar));
