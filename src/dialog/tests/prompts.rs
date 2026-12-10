@@ -316,7 +316,7 @@ fn focused(d: &Dialog) -> Option<&'static str> {
 #[test]
 fn keys_move_the_focus_along_a_message_boxs_buttons() {
     let (theme, text) = (Theme::default(), tahoma());
-    let mut d = Dialog::end_program("foot", 4321);
+    let mut d = Dialog::end_program("foot", crate::hang::Proc::bare(4321));
     d.fit(&theme, &text, 1);
     assert_eq!(focused(&d), Some("btn1"), "Cancel has the focus at first");
     assert_eq!(d.key(Key::Tab { back: false }), Outcome::Redraw);
@@ -350,7 +350,10 @@ fn keys_move_the_focus_along_a_message_boxs_buttons() {
         reprisekit::access::accesskit::Role::DefaultButton,
         "a reader hears the focused button as the default"
     );
-    assert_eq!(d.key(Key::Enter), Outcome::EndProgram(4321));
+    assert_eq!(
+        d.key(Key::Enter),
+        Outcome::EndProgram(crate::hang::Proc::bare(4321))
+    );
 
     let mut aid = Dialog::key_aid_prompt(crate::keyfilter::Aid::StickyKeys, false);
     aid.fit(&theme, &text, 1);
@@ -367,17 +370,23 @@ fn space_presses_a_message_boxs_focused_button() {
     let space = || Key::Edit(EditKey::Insert(" ".into()));
     let (theme, text) = (Theme::default(), tahoma());
     let box_ = || {
-        let mut d = Dialog::end_program("foot", 4321);
+        let mut d = Dialog::end_program("foot", crate::hang::Proc::bare(4321));
         d.fit(&theme, &text, 1);
         d
     };
     assert_eq!(box_().key(space()), Outcome::Close, "Space presses Cancel");
     let mut d = box_();
     d.key(Key::Tab { back: false });
-    assert_eq!(d.key(space()), Outcome::EndProgram(4321));
+    assert_eq!(
+        d.key(space()),
+        Outcome::EndProgram(crate::hang::Proc::bare(4321))
+    );
     let mut d = box_();
     d.key(Key::Tab { back: false });
-    assert_eq!(d.key(Key::Space), Outcome::EndProgram(4321));
+    assert_eq!(
+        d.key(Key::Space),
+        Outcome::EndProgram(crate::hang::Proc::bare(4321))
+    );
 
     let mut run = Dialog::run(&[]);
     run.fit(&Theme::default(), &tahoma(), 1);
@@ -390,7 +399,7 @@ fn space_presses_a_message_boxs_focused_button() {
 fn end_program_lays_out_its_template() {
     let theme = Theme::default();
     let text = tahoma();
-    let mut d = Dialog::end_program("signal-desktop", 4321);
+    let mut d = Dialog::end_program("signal-desktop", crate::hang::Proc::bare(4321));
     assert_eq!(d.title, "End Program - signal-desktop");
     let l = laid(&theme, &text, &mut d);
     assert_eq!(l.size, (354, 243));
@@ -407,13 +416,13 @@ fn end_program_lays_out_its_template() {
     assert_eq!(d.key(Key::Escape), Outcome::Close);
     assert_eq!(
         click_button(&mut d, &l, 0, &text),
-        Outcome::EndProgram(4321)
+        Outcome::EndProgram(crate::hang::Proc::bare(4321))
     );
 }
 
 #[test]
 fn only_end_program_has_a_taskbar_button() {
-    assert!(Dialog::end_program("foot", 4321).on_taskbar());
+    assert!(Dialog::end_program("foot", crate::hang::Proc::bare(4321)).on_taskbar());
     assert!(!Dialog::run(&[]).on_taskbar());
     assert!(!log_off().on_taskbar());
     assert!(!Dialog::error("Title", "Text".into()).on_taskbar());
@@ -436,7 +445,7 @@ fn end_program_sets_its_text_and_buttons_in_the_second_dialog_font() {
     let theme = Theme::default();
     let text = TextRenderer::load(&FontConfig::default())
         .with_shell_dlg(TextRenderer::stub(11, shell_dlg_advance));
-    let mut d = Dialog::end_program("signal-desktop", 4321);
+    let mut d = Dialog::end_program("signal-desktop", crate::hang::Proc::bare(4321));
     let l = laid(&theme, &text, &mut d);
     assert_eq!(d.form().unwrap().open_page().font, DialogFont::ShellDlg);
     assert_eq!(l.size, (354, 243));

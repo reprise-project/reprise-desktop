@@ -149,6 +149,7 @@ mod tests {
             process: crate::sandbox::Process::Flatpak,
             app_id: None,
             pid: Some(42),
+            pidfd: None,
         }
     }
 

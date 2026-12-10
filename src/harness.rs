@@ -142,6 +142,12 @@ const REQUIRE_XWAYLAND: &str = "REPRISE_TEST_XWAYLAND";
 /// A child's exit status when it found no FUSE mount (automake's "skipped").
 const SKIPPED: i32 = 77;
 
+/// Makes client `d` stand for process `pid`, held by a pidfd when a process has that pid.
+fn stand_for(d: &mut ClientState, pid: i32) {
+    d.pid = Some(pid);
+    d.sandbox.pidfd = crate::hang::process_pidfd(pid).ok();
+}
+
 /// Reports that test `name` could not run here: fails it where variable `require` is set.
 fn skipped(name: &str, why: &str, require: &str) {
     use std::io::Write;
@@ -699,21 +705,30 @@ impl Harness {
     /// [`Harness::connect_in_flatpak`] for a client [`State::client_pid`] takes for process `pid`.
     pub fn connect_in_flatpak_as(&mut self, app_id: &str, pid: i32) -> TestClient {
         self.connect_with(Some(flatpak_context(app_id)), |d| {
-            d.pid = Some(pid);
+            stand_for(d, pid);
             d.sandbox.process = crate::sandbox::Process::Flatpak;
         })
     }
 
-    /// A client [`State::client_pid`] takes for process `pid`; pick one above the kernel's
-    /// pid limit so no real process answers to it.
+    /// A client [`State::client_pid`] takes for process `pid` while that runs; pick one above the
+    /// kernel's pid limit so no real process answers to it.
     pub fn connect_as(&mut self, pid: i32) -> TestClient {
-        self.connect_with(None, |d| d.pid = Some(pid))
+        self.connect_with(None, |d| stand_for(d, pid))
+    }
+
+    /// A client that connected as `pid` from the process `pidfd` holds, which may be another
+    /// process by now.
+    pub fn connect_held(&mut self, pid: i32, pidfd: std::os::fd::OwnedFd) -> TestClient {
+        self.connect_with(None, |d| {
+            d.pid = Some(pid);
+            d.sandbox.pidfd = Some(pidfd);
+        })
     }
 
     /// [`Harness::connect_as`] for a client in a Flatpak sandbox.
     pub fn connect_sandboxed_as(&mut self, pid: i32) -> TestClient {
         self.connect_with(None, |d| {
-            d.pid = Some(pid);
+            stand_for(d, pid);
             d.sandbox.process = crate::sandbox::Process::Flatpak;
         })
     }

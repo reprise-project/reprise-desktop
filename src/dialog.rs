@@ -254,18 +254,24 @@ impl Dialog {
         }
     }
 
-    /// The pid End Program's End Now would kill; None for any other dialog.
-    pub fn end_program_pid(&self) -> Option<i32> {
+    /// The process End Program's End Now would end; None for any other dialog.
+    pub fn end_program_proc(&self) -> Option<crate::hang::Proc> {
         self.answers().iter().find_map(|a| match a {
-            Outcome::EndProgram(pid) => Some(*pid),
+            Outcome::EndProgram(p) => Some(*p),
             _ => None,
         })
+    }
+
+    /// The pid of [`Dialog::end_program_proc`].
+    #[cfg(test)]
+    pub fn end_program_pid(&self) -> Option<i32> {
+        self.end_program_proc().map(|p| p.pid)
     }
 
     /// Whether the dialog has a taskbar button: End Program, which stands for an unresponsive
     /// program, and a box among the windows ([`Dialog::among_windows`]).
     pub fn on_taskbar(&self) -> bool {
-        self.end_program_pid().is_some() || self.among_windows()
+        self.end_program_proc().is_some() || self.among_windows()
     }
 
     /// Whether the box sits among the windows, so a window the user turns to steps over it: the
@@ -436,7 +442,7 @@ pub enum Outcome {
         hide: Vec<String>,
         files: Vec<std::path::PathBuf>,
     },
-    EndProgram(i32),
+    EndProgram(crate::hang::Proc),
     TurnOn(crate::keyfilter::Aid),
     TrayChoices(traycustomize::Choices),
     /// The tray's Customize asked for the system icons' list.

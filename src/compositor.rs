@@ -1394,14 +1394,25 @@ pub struct ClientState {
     /// (`sandbox::is_portal_client`).
     pub portal: std::sync::OnceLock<bool>,
     /// The pid `State::client_pid` reports in place of the socket's, so a test's client can
-    /// stand for another process.
+    /// stand for another process; while the process `sandbox.pidfd` holds runs, if any. Without a
+    /// pidfd it counts as running, where a production client without one has no pid.
     #[cfg(test)]
     pub pid: Option<i32>,
 }
 
 impl ClientState {
-    /// The process at the other end of its socket as it connected.
+    /// The process at the other end of its socket as it connected, while it runs.
     pub fn peer_pid(&self) -> Option<i32> {
+        #[cfg(test)]
+        if self.pid.is_some() {
+            let gone = (self.sandbox.pidfd.as_ref()).is_some_and(crate::hang::exited);
+            return self.pid.filter(|_| !gone);
+        }
+        self.sandbox.live_pid()
+    }
+
+    /// The pid it connected with, also once that process exited and the number is free.
+    pub fn connected_pid(&self) -> Option<i32> {
         #[cfg(test)]
         if self.pid.is_some() {
             return self.pid;

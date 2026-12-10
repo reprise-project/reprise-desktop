@@ -919,11 +919,13 @@ impl XWaylandShellHandler for State {
         let id = x.window_id();
         let untyped = x.window_type().is_none();
         let pid = client_pid(&x);
+        let pidfd = pid.and_then(|p| crate::hang::process_pidfd(p).ok());
         let w = self.add_window(Kind::X11(Box::new(x)), wl);
         if let Some(win) = self.win_mut(w) {
             win.override_redirect = or;
             win.csd = csd;
             win.x11_pid = pid;
+            win.x11_pidfd = pidfd;
         }
         self.xwayland.send(helper::Req::Icon(id));
         if or && untyped {

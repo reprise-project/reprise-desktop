@@ -324,7 +324,7 @@ fn template_dialogs() -> Vec<Dialog> {
         log_off(),
         turn_off(),
         Dialog::confirm_delete_icons(vec!["computer".into()], paths.clone()),
-        Dialog::end_program("Text Editor", 42),
+        Dialog::end_program("Text Editor", crate::hang::Proc::bare(42)),
         Dialog::error("Run", "Reprise cannot find 'frobnicate'.".into()),
     ];
     ds.extend(
@@ -539,7 +539,7 @@ fn bar_dialogs() -> Vec<Dialog> {
         Dialog::confirm_hide(crate::desktop::Place::Computer, "a|b"),
         Dialog::confirm_delete_icons(vec!["computer".into()], vec!["/d/a|b".into()]),
         Dialog::key_aid_prompt(crate::keyfilter::Aid::StickyKeys, false),
-        Dialog::end_program("a|b", 42),
+        Dialog::end_program("a|b", crate::hang::Proc::bare(42)),
         Dialog::run(&history()),
         Dialog::rename_desktop(0, Some(&"a|b".into())),
     ]
