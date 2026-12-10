@@ -1337,6 +1337,56 @@ mod tests {
         crate::pins::check("controls/calendar_popup_stops", &got);
     }
 
+    /// Blue's month arrows are its push buttons with an arrow in the button text colour, lit under
+    /// the pointer, in each scheme and its dark twin at scale 1 and 2.
+    #[test]
+    fn blues_month_arrows_are_its_push_buttons_lit_under_the_pointer() {
+        use crate::pointer::Interaction;
+        let mut got = Vec::new();
+        for v in crate::blue::Variant::ALL {
+            for dark in [false, true] {
+                for s in [1, 2] {
+                    let theme = crate::interfaces::blue_theme_in(v, dark).scaled(s);
+                    let p = theme.paint();
+                    let h = popup_layout(&theme.controls(), false).prev.height;
+                    let r = |x| Rect::new(x, 0, ARROW_W, h).scaled(s);
+                    let arrows = |hot: bool| {
+                        let mut c = Canvas::new((2 * ARROW_W * s) as u32, (h * s) as u32);
+                        draw_calendar_arrow(&mut c, &p, r(0), Arrow::Left, hot);
+                        draw_calendar_arrow(&mut c, &p, r(ARROW_W), Arrow::Right, hot);
+                        c
+                    };
+                    let (idle, hot) = (arrows(false), arrows(true));
+                    let what = format!("{v:?} dark {dark} @{s}");
+                    let mut face = Canvas::new((ARROW_W * s) as u32, (h * s) as u32);
+                    let all = face.bounds();
+                    crate::look::widgets::draw_button_face(
+                        &mut face,
+                        &p,
+                        all,
+                        true,
+                        Interaction::Idle,
+                    );
+                    let (mx, my) = (ARROW_W * s / 2, h * s / 2);
+                    assert_ne!(
+                        idle.get(mx, my),
+                        face.get(mx, my),
+                        "{what}: an arrow on the button's face"
+                    );
+                    assert_eq!(
+                        idle.get(3 * s, my),
+                        face.get(3 * s, my),
+                        "{what}: the back arrow stands on the push button's face"
+                    );
+                    assert_ne!(idle.pixels, hot.pixels, "{what}: lit under the pointer");
+                    got.push((format!("{what} idle"), crate::pins::fnv(&idle)));
+                    got.push((format!("{what} hot"), crate::pins::fnv(&hot)));
+                }
+            }
+        }
+        crate::pins::check("controls/calendar_blue_arrows", &got);
+    }
+
     /// Each look's popup with a day focused by the keyboard, at scale 1 and 2.
     #[test]
     fn the_popup_with_a_focused_day_pins_in_each_look_at_scale_1_and_2() {
