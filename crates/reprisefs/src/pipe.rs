@@ -2,8 +2,8 @@
 //! caller's thread with a bounded wait, since the receiver picks the pipe size
 //! and whether it ever reads.
 
-use std::os::fd::{AsRawFd, OwnedFd};
-use std::sync::{Arc, Mutex, OnceLock, mpsc};
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd};
+use std::sync::{Arc, OnceLock, mpsc};
 use std::time::{Duration, Instant};
 use zeroize::Zeroize;
 
@@ -12,6 +12,9 @@ pub const WRITE_TIMEOUT: Duration = Duration::from_secs(30);
 /// Readers the writer holds at once; past it the oldest is closed, so a
 /// client that never reads cannot run the compositor out of fds.
 const MAX_JOBS: usize = 256;
+
+/// Jobs handed over and not yet taken up by the writer; past it a new reader is closed at once.
+const MAX_QUEUED: usize = 4 * MAX_JOBS;
 
 /// Bytes a paste may bring in before the offer is dropped; the owner is any client.
 pub const MAX_PASTE_BYTES: usize = 8 << 20;
@@ -102,7 +105,7 @@ struct Job {
 }
 
 struct Writer {
-    jobs: Mutex<mpsc::Sender<Job>>,
+    jobs: mpsc::SyncSender<Job>,
     wake: OwnedFd,
 }
 
@@ -116,10 +119,6 @@ pub fn write_detached(fd: OwnedFd, bytes: Arc<[u8]>) {
 }
 
 fn submit(fd: OwnedFd, bytes: Arc<[u8]>, timeout: Duration) {
-    if let Err(e) = set_nonblocking(&fd) {
-        log::debug!("pipe write: {e}");
-        return;
-    }
     let Some(writer) = WRITER.get_or_init(start_writer) else {
         return;
     };
@@ -129,8 +128,13 @@ fn submit(fd: OwnedFd, bytes: Arc<[u8]>, timeout: Duration) {
         sent: 0,
         deadline: Instant::now() + timeout,
     };
-    if writer.jobs.lock().unwrap().send(job).is_err() {
-        return;
+    match writer.jobs.try_send(job) {
+        Ok(()) => {}
+        Err(mpsc::TrySendError::Full(_)) => {
+            log::warn!("pipe write: too many readers waiting, closing one");
+            return;
+        }
+        Err(mpsc::TrySendError::Disconnected(_)) => return,
     }
     // SAFETY: one readable byte, and `wake` is open for the program's life.
     unsafe { libc::write(writer.wake.as_raw_fd(), [1u8].as_ptr().cast(), 1) };
@@ -148,7 +152,7 @@ fn start_writer() -> Option<Writer> {
         log::warn!("pipe write: {e}");
         return None;
     }
-    let (tx, rx) = mpsc::channel();
+    let (tx, rx) = mpsc::sync_channel(MAX_QUEUED);
     let spawned = std::thread::Builder::new()
         .name("pipe-write".into())
         .spawn(move || run_writer(&woken, &rx));
@@ -156,10 +160,7 @@ fn start_writer() -> Option<Writer> {
         log::warn!("pipe write: cannot spawn: {e}");
         return None;
     }
-    Some(Writer {
-        jobs: Mutex::new(tx),
-        wake,
-    })
+    Some(Writer { jobs: tx, wake })
 }
 
 fn run_writer(woken: &OwnedFd, rx: &mpsc::Receiver<Job>) {
@@ -241,23 +242,88 @@ fn step(job: &mut Job, revents: libc::c_short) -> bool {
         return false;
     }
     while job.sent < job.bytes.len() {
-        let rest = &job.bytes[job.sent..];
-        // SAFETY: `rest` is `rest.len()` readable bytes, and `job.fd` is open.
-        let w = unsafe { libc::write(job.fd.as_raw_fd(), rest.as_ptr().cast(), rest.len()) };
-        if w < 0 {
-            let e = std::io::Error::last_os_error();
-            match e.kind() {
+        match write_nowait(job.fd.as_fd(), &job.bytes[job.sent..]) {
+            Ok(w) => job.sent += w,
+            Err(e) => match e.kind() {
                 std::io::ErrorKind::Interrupted => continue,
                 std::io::ErrorKind::WouldBlock => return true,
                 _ => {
                     log::debug!("pipe write: {e}");
                     return false;
                 }
-            }
+            },
         }
-        job.sent += w as usize;
     }
     false
+}
+
+/// One write that never sleeps, whatever `O_NONBLOCK` says on the open file the reader shares
+/// and can change. Any file but a socket, pipe or regular file fails with `EOPNOTSUPP`.
+fn write_nowait(fd: BorrowedFd, bytes: &[u8]) -> std::io::Result<usize> {
+    let raw = fd.as_raw_fd();
+    let ptr = bytes.as_ptr();
+    let len = bytes.len();
+    let w = match file_type(fd)? {
+        // SAFETY: `ptr` is `len` readable bytes, and `fd` is open while borrowed.
+        libc::S_IFSOCK => unsafe {
+            libc::send(
+                raw,
+                ptr.cast(),
+                len,
+                libc::MSG_DONTWAIT | libc::MSG_NOSIGNAL,
+            )
+        },
+        // A local file does not wait on its reader, and buffered RWF_NOWAIT writes fail on most.
+        // SAFETY: as above.
+        libc::S_IFREG => unsafe { libc::write(raw, ptr.cast(), len) },
+        _ => {
+            let iov = libc::iovec {
+                iov_base: ptr.cast_mut().cast(),
+                iov_len: len,
+            };
+            // SAFETY: `iov` is one buffer of `len` readable bytes, and `fd` is open.
+            unsafe { libc::pwritev2(raw, &iov, 1, -1, libc::RWF_NOWAIT) }
+        }
+    };
+    if w < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(w as usize)
+}
+
+/// One read that never sleeps, whatever `O_NONBLOCK` says on the open file a client sends.
+pub fn read_nowait(fd: BorrowedFd, buf: &mut [u8]) -> std::io::Result<usize> {
+    let raw = fd.as_raw_fd();
+    let ptr = buf.as_mut_ptr();
+    let len = buf.len();
+    let r = match file_type(fd)? {
+        // SAFETY: `ptr` is `len` writable bytes, and `fd` is open while borrowed.
+        libc::S_IFSOCK => unsafe { libc::recv(raw, ptr.cast(), len, libc::MSG_DONTWAIT) },
+        // SAFETY: as above.
+        libc::S_IFREG => unsafe { libc::read(raw, ptr.cast(), len) },
+        _ => {
+            let iov = libc::iovec {
+                iov_base: ptr.cast(),
+                iov_len: len,
+            };
+            // SAFETY: `iov` is one buffer of `len` writable bytes, and `fd` is open.
+            unsafe { libc::preadv2(raw, &iov, 1, -1, libc::RWF_NOWAIT) }
+        }
+    };
+    if r < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(r as usize)
+}
+
+fn file_type(fd: BorrowedFd) -> std::io::Result<libc::mode_t> {
+    let mut st = std::mem::MaybeUninit::<libc::stat>::uninit();
+    // SAFETY: `st` has room for one `stat`, and `fd` is open while borrowed.
+    if unsafe { libc::fstat(fd.as_raw_fd(), st.as_mut_ptr()) } < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    // SAFETY: fstat succeeded, so it filled `st`.
+    Ok(unsafe { st.assume_init() }.st_mode & libc::S_IFMT)
 }
 
 fn set_nonblocking(fd: &OwnedFd) -> std::io::Result<()> {
@@ -497,6 +563,84 @@ mod tests {
             !hung_up(reads.last().unwrap(), Duration::ZERO),
             "the newest reader stays open"
         );
+    }
+
+    #[test]
+    fn a_receiver_that_clears_nonblock_does_not_block_others() {
+        let (read, write) = pipe();
+        let theirs = write.try_clone().unwrap();
+        submit(
+            write,
+            vec![b'n'; 1 << 20].into(),
+            Duration::from_millis(500),
+        );
+        std::thread::sleep(Duration::from_millis(100));
+        // SAFETY: F_GETFL and F_SETFL take no pointers, and `theirs` is open.
+        unsafe {
+            let flags = libc::fcntl(theirs.as_raw_fd(), libc::F_GETFL);
+            let cleared = flags & !libc::O_NONBLOCK;
+            assert_eq!(libc::fcntl(theirs.as_raw_fd(), libc::F_SETFL, cleared), 0);
+        }
+        drop(theirs);
+        let mut page = [0u8; 4096];
+        // SAFETY: `page` is `page.len()` writable bytes, and `read` is open.
+        let n = unsafe { libc::read(read.as_raw_fd(), page.as_mut_ptr().cast(), page.len()) };
+        assert_eq!(n, 4096);
+        let (other, write) = pipe();
+        let small: Arc<[u8]> = vec![b'o'; 1000].into();
+        write_detached(write, small.clone());
+        let mut pfd = libc::pollfd {
+            fd: other.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        // SAFETY: `pfd` is one live `pollfd`, matching the count of 1.
+        let ready = unsafe { libc::poll(&mut pfd, 1, 5000) };
+        assert_eq!(ready, 1, "the other reader gets its bytes within 5 s");
+        assert_eq!(
+            read_all(other),
+            &small[..],
+            "the other reader gets them all"
+        );
+        assert!(
+            hung_up(&read, Duration::from_secs(5)),
+            "the stalled reader is closed at its deadline"
+        );
+    }
+
+    /// A file next to the test binary in `target/`, so it sits on a disk file system rather
+    /// than tmpfs, and a killed run leaves nothing in the source tree.
+    fn disk_file() -> tempfile::NamedTempFile {
+        let exe = std::env::current_exe().unwrap();
+        tempfile::NamedTempFile::new_in(exe.parent().unwrap()).unwrap()
+    }
+
+    #[test]
+    fn a_regular_file_on_disk_gets_every_byte() {
+        let file = disk_file();
+        let fd = OwnedFd::from(file.reopen().unwrap());
+        let bytes: Arc<[u8]> = (0..1 << 20).map(|i| i as u8).collect::<Vec<_>>().into();
+        write_detached(fd, bytes.clone());
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while std::fs::metadata(file.path()).unwrap().len() < bytes.len() as u64 {
+            assert!(Instant::now() < deadline, "the file gets 1 MiB within 5 s");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(std::fs::read(file.path()).unwrap(), &bytes[..]);
+    }
+
+    #[test]
+    fn a_regular_file_on_disk_reads_with_its_pages_out_of_cache() {
+        let mut file = disk_file();
+        std::io::Write::write_all(&mut file, &[7u8; 8192]).unwrap();
+        file.as_file().sync_all().unwrap();
+        let read = file.reopen().unwrap();
+        // SAFETY: plain advice on an open fd, no pointers.
+        unsafe { libc::posix_fadvise(read.as_raw_fd(), 0, 0, libc::POSIX_FADV_DONTNEED) };
+        let mut buf = [0u8; 8192];
+        let n = read_nowait(read.as_fd(), &mut buf).unwrap();
+        assert_eq!(n, 8192);
+        assert!(buf.iter().all(|&b| b == 7), "every byte is the file's");
     }
 
     #[test]
