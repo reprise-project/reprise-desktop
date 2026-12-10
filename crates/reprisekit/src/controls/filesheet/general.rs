@@ -346,9 +346,9 @@ pub fn hidden(page: &Form) -> bool {
     page.checked(HIDDEN).unwrap_or(false)
 }
 
-/// The Executable box's tick; false on a page without one.
-pub fn executable(page: &Form) -> bool {
-    page.checked(EXECUTABLE).unwrap_or(false)
+/// The Executable box's tick; None on a page without one.
+pub fn executable(page: &Form) -> Option<bool> {
+    page.checked(EXECUTABLE)
 }
 
 pub fn hidden_state(page: &Form) -> CheckState {
