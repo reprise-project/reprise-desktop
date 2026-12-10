@@ -697,6 +697,25 @@ fn rect_helpers() {
 }
 
 #[test]
+fn kept_in_moves_a_rect_inside_and_puts_an_oversized_side_at_the_start() {
+    let area = Rect::new(0, 0, 100, 50);
+    let inside = Rect::new(10, 10, 20, 20);
+    assert_eq!(inside.kept_in(area), inside);
+    assert_eq!(
+        Rect::new(-2, -3, 20, 20).kept_in(area),
+        Rect::new(0, 0, 20, 20)
+    );
+    assert_eq!(
+        Rect::new(90, 40, 20, 20).kept_in(area),
+        Rect::new(80, 30, 20, 20)
+    );
+    assert_eq!(
+        Rect::new(30, 5, 120, 70).kept_in(area),
+        Rect::new(0, 0, 120, 70)
+    );
+}
+
+#[test]
 fn rect_scaled_multiplies_all_four() {
     assert_eq!(Rect::new(2, 3, 10, 5).scaled(2), Rect::new(4, 6, 20, 10));
     assert_eq!(Rect::new(2, 3, 10, 5).scaled(0), Rect::new(2, 3, 10, 5));

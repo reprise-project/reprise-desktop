@@ -63,6 +63,14 @@ impl Rect {
         }
     }
 
+    /// Moved by the least that puts it inside `area`; along a side longer than `area`'s it
+    /// starts at `area`'s left or top.
+    pub fn kept_in(&self, area: Rect) -> Rect {
+        let x = self.x.min(area.right() - self.width).max(area.x);
+        let y = self.y.min(area.bottom() - self.height).max(area.y);
+        Rect::new(x, y, self.width, self.height)
+    }
+
     pub fn is_empty(&self) -> bool {
         self.width <= 0 || self.height <= 0
     }

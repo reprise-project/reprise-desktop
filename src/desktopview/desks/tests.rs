@@ -507,3 +507,182 @@ fn a_drop_on_the_cell_of_an_icon_saved_without_a_connector_takes_it() {
     );
     assert_ne!(cell_on(&h, &two, "b.txt"), Some((2, 1)));
 }
+
+/// A name with no break, wider than any cell.
+const WIDE: &str = "a_name_with_no_break_wider_than_any_cell";
+
+/// Pins each of `names` to its desk's cell and lays the desktop out.
+fn pin(h: &mut Harness, names: &[(&str, &str, (i32, i32))]) {
+    let view = h.state.desktop.as_mut().unwrap();
+    for &(name, screen, cell) in names {
+        view.positions.insert(name.to_string(), cell);
+        view.screens.insert(name.to_string(), screen.into());
+    }
+    settle(h);
+}
+
+/// Renames `name`, on `out`, whose box centred on its cell would leave `out`'s usable area, and
+/// checks the box moved back inside: the icon's drawing, the box presses land in and the reader's
+/// field all lie there, on `out` alone.
+fn rename_stays_inside(h: &mut Harness, name: &str, out: &Output) {
+    let i = index(h, name);
+    let area = h.state.usable_area(Some(out));
+    h.state.begin_rename(i);
+    let edit = &h.state.desktop.as_ref().unwrap().rename.as_ref().unwrap().1;
+    let (theme, grid) = (&h.state.config.theme, h.state.desktop_grid());
+    let free = desktop::edit_layout(theme, &h.state.text, edit, grid).rect;
+    let cell = rect(h, name);
+    let free = Rect::new(cell.x + free.x, cell.y + free.y, free.width, free.height);
+    assert_ne!(
+        free.kept_in(area),
+        free,
+        "{name}'s box centred on its cell leaves its desk"
+    );
+
+    let node = h.state.desktop.as_ref().unwrap().nodes[i];
+    let e = h
+        .state
+        .scene
+        .extents(node)
+        .expect("the renamed icon's extents");
+    let drawn = Rect::new(e.loc.x, e.loc.y, e.size.w, e.size.h);
+    let on: Vec<String> = (h.state.scene.outputs_of(node).iter())
+        .map(Output::name)
+        .collect();
+    assert_eq!(on, [out.name()], "{name} is drawn on its own output alone");
+    assert_eq!(
+        drawn.kept_in(area),
+        drawn,
+        "{name} is drawn inside {area:?}"
+    );
+    let r = h.state.rename_box().expect("the rename's box").rect();
+    assert_eq!(r.kept_in(area), r, "{name}'s box is inside {area:?}");
+    assert!(
+        drawn.contains(r.x, r.y),
+        "{name}'s box {r:?} is in its drawing {drawn:?}"
+    );
+
+    let desks = h.state.desks();
+    let all = (desks.iter()).fold(desks[0].area, |a, d| a.union(&d.area));
+    let tree = h.state.desktop_access().expect("the desktop's tree");
+    let field = tree.get(tree.focus()).expect("the rename field");
+    let at = Rect::new(r.x - all.x, r.y - all.y, r.width, r.height);
+    assert_eq!(
+        field.bounds(),
+        Some(reprisekit::access::bounds(at)),
+        "{name}'s field is its box"
+    );
+
+    let (x, y) = (r.x + 1, r.y + 1);
+    assert!(
+        h.state.rename_press(x.into(), y.into(), 0),
+        "{name}'s box takes a press at its corner"
+    );
+    assert!(
+        h.state.desktop.as_ref().unwrap().rename.is_some(),
+        "{name} is still renamed"
+    );
+    h.state.cancel_rename();
+}
+
+#[test]
+fn a_rename_box_past_its_desks_edge_moves_back_inside_and_stays_on_its_output() {
+    let (left, right) = (format!("l_{WIDE}.txt"), format!("r_{WIDE}.txt"));
+    let low = format!(
+        "{}.txt",
+        ["a b c d e f g h i j k l m n o p q r s t u v w x y z"; 3].join(" ")
+    );
+    let files = [left.as_str(), right.as_str(), low.as_str()];
+    let (mut h, _, one, two) = two_screens(
+        "desks-rename-edge",
+        &files,
+        BTreeMap::new(),
+        BTreeMap::new(),
+    );
+    let (grid, area) = (h.state.desktop_grid(), h.state.usable_area(Some(&one)));
+    let last = desktop::columns(grid, area) as i32 - 1;
+    let bottom = desktop::rows_per_column(grid, area) as i32 - 1;
+    pin(
+        &mut h,
+        &[
+            (&left, TWO, (0, 0)),
+            (&right, ONE, (last, 0)),
+            (&low, ONE, (1, bottom)),
+        ],
+    );
+    assert_eq!(cell_on(&h, &two, &left), Some((0, 0)), "TEST-2's left edge");
+    assert_eq!(
+        cell_on(&h, &one, &right),
+        Some((last, 0)),
+        "TEST-1's right edge"
+    );
+    assert_eq!(
+        cell_on(&h, &one, &low),
+        Some((1, bottom)),
+        "TEST-1's bottom row"
+    );
+    rename_stays_inside(&mut h, &left, &two);
+    rename_stays_inside(&mut h, &right, &one);
+    rename_stays_inside(&mut h, &low, &one);
+}
+
+#[test]
+fn a_rename_box_stays_inside_a_desk_with_its_bar_on_the_left_and_at_scale_2() {
+    let config = crate::config::Config::parse("[taskbar]\nposition = \"left\"\n").unwrap();
+    let mut h = Harness::with_config(config);
+    let one = h.monitor("TEST-1", "1", 1024, 768);
+    let two = h.monitor("TEST-2", "2", 1024, 768);
+    two.change_current_state(None, None, Some(Scale::Fractional(2.0)), None);
+    h.state.update_layout();
+    h.state.config.system_icons.clear();
+    let (first, left, right) = (
+        format!("a_{WIDE}.txt"),
+        format!("l_{WIDE}.txt"),
+        format!("r_{WIDE}.txt"),
+    );
+    let desk = crate::harness::scratch().join("desks-rename-bar-left");
+    let _ = std::fs::remove_dir_all(&desk);
+    std::fs::create_dir_all(&desk).unwrap();
+    for f in [&first, &left, &right] {
+        std::fs::write(desk.join(f), "").unwrap();
+    }
+    crate::desktopview::create(&mut h.state, desk, Default::default(), None);
+    h.state.rescan_desktop();
+    let (grid, area) = (h.state.desktop_grid(), h.state.usable_area(Some(&two)));
+    assert!(
+        h.state.usable_area(Some(&one)).x > 0,
+        "TEST-1's bar takes its left"
+    );
+    assert_eq!(
+        h.state.draw_scale_at(Some(&two)),
+        2,
+        "TEST-2 draws at scale 2"
+    );
+    let last = desktop::columns(grid, area) as i32 - 1;
+    pin(
+        &mut h,
+        &[
+            (&first, ONE, (0, 0)),
+            (&left, TWO, (0, 0)),
+            (&right, TWO, (last, 0)),
+        ],
+    );
+    assert_eq!(
+        cell_on(&h, &one, &first),
+        Some((0, 0)),
+        "beside TEST-1's bar"
+    );
+    assert_eq!(
+        cell_on(&h, &two, &left),
+        Some((0, 0)),
+        "beside TEST-2's bar"
+    );
+    assert_eq!(
+        cell_on(&h, &two, &right),
+        Some((last, 0)),
+        "TEST-2's right edge"
+    );
+    rename_stays_inside(&mut h, &first, &one);
+    rename_stays_inside(&mut h, &left, &two);
+    rename_stays_inside(&mut h, &right, &two);
+}

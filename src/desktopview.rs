@@ -641,7 +641,16 @@ impl State {
                 cell: Rect::new(c.x - area.x, c.y - area.y, c.width, c.height),
             })
             .collect();
-        let rename = view.rename.as_ref().map(|(i, edit)| (*i, edit));
+        let rename = (view.rename.as_ref())
+            .zip(self.rename_box())
+            .map(|((i, edit), b)| {
+                let r = b.rect();
+                (
+                    *i,
+                    edit,
+                    Rect::new(r.x - area.x, r.y - area.y, r.width, r.height),
+                )
+            });
         let focus = desktop::access(
             &mut tree,
             reprisekit::access::ROOT,
@@ -652,8 +661,6 @@ impl State {
             rename,
             self.text.for_output(1),
             self.config.theme.fonts.size_px,
-            self.config.theme.text,
-            self.desktop_grid(),
         );
         tree.set_focus(focus);
         Some(tree)
