@@ -103,6 +103,19 @@ impl Inline {
         }
     }
 
+    /// A tail no longer selected (a press moved the caret) stays as typed text, the selection as
+    /// it was.
+    pub fn settle(&mut self, edit: &mut TextEdit) {
+        let Some(i) = self.tail else {
+            return;
+        };
+        if edit.selection() != (i..edit.text.len()) {
+            let (anchor, caret) = (edit.anchor(), edit.caret());
+            self.accept(edit);
+            edit.set_selection(anchor, caret);
+        }
+    }
+
     /// The edit's text was set from outside: nothing is shown and the next offer may show.
     pub fn reset(&mut self) {
         self.tail = None;
