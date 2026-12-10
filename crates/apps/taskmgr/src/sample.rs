@@ -692,6 +692,23 @@ mod tests {
         assert_eq!(p.cmdline, format!("{helper} --serve"));
     }
 
+    #[test]
+    fn a_process_with_a_cut_name_is_listed() {
+        let root = tempfile::tempdir().unwrap();
+        let r = root.path();
+        let cpu = "cpu 100 0 0 900 0 0 0 0\ncpu0 100 0 0 900 0 0 0 0\n";
+        write(r, cpu, &[(42, stat(42, "x", 1, 5))]);
+        let file = "программа";
+        let mut line = b"42 (".to_vec();
+        line.extend_from_slice(&file.as_bytes()[..15]);
+        line.extend_from_slice(b") S 1 1 1 0 -1 0 0 0 0 0 1 0 0 0 20 0 3 0 5 1000 250 0");
+        std::fs::write(r.join("42/stat"), line).unwrap();
+        std::fs::write(r.join("42/cmdline"), format!("/tmp/{file}\0")).unwrap();
+        let snap = Sampler::new(r, None, HashMap::new()).sample();
+        let p = snap.procs.iter().find(|p| p.pid == 42).unwrap();
+        assert_eq!(p.name, file);
+    }
+
     /// A whole stat line with stat's `flags` and `arg_start`.
     fn stat_exec(pid: i32, comm: &str, flags: u64, arg_start: u64) -> String {
         let zeros = vec!["0"; 23].join(" ");

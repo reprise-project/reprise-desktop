@@ -144,6 +144,24 @@ mod tests {
     }
 
     #[test]
+    fn a_process_named_with_a_bad_byte_is_signalled() {
+        use std::os::unix::ffi::OsStrExt;
+        let dir = tempfile::tempdir().unwrap();
+        let prog = dir.path().join(std::ffi::OsStr::from_bytes(b"caf\xe9"));
+        std::os::unix::fs::symlink("/usr/bin/sleep", &prog).unwrap();
+        let mut child = std::process::Command::new(&prog).arg("60").spawn().unwrap();
+        let pid = child.id();
+        let stat = std::fs::read(format!("/proc/{pid}/stat")).unwrap();
+        let start = parse_stat(&String::from_utf8_lossy(&stat)).unwrap().1;
+        assert_eq!(
+            end(Path::new("/proc"), pid, start, Signal::Term),
+            Ended::Sent
+        );
+        use std::os::unix::process::ExitStatusExt;
+        assert_eq!(child.wait().unwrap().signal(), Some(libc::SIGTERM));
+    }
+
+    #[test]
     fn a_kernel_thread_is_refused() {
         // kthreadd, where the test sees the host's processes.
         let Some((flags, start)) = std::fs::read_to_string("/proc/2/stat")

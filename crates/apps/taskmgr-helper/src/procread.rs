@@ -51,15 +51,16 @@ fn dir(root: &Path, pid: u32) -> PathBuf {
     root.join(pid.to_string())
 }
 
-/// A file's text, up to [`MAX_FILE`] bytes.
+/// A file's text, up to [`MAX_FILE`] bytes. A process names itself in raw bytes, so a byte
+/// outside UTF-8 reads as U+FFFD.
 pub(crate) fn small_file(path: &Path) -> Option<String> {
-    let mut s = String::new();
+    let mut b = Vec::new();
     std::fs::File::open(path)
         .ok()?
         .take(MAX_FILE)
-        .read_to_string(&mut s)
+        .read_to_end(&mut b)
         .ok()?;
-    Some(s)
+    Some(String::from_utf8_lossy(&b).into_owned())
 }
 
 fn link(path: &Path) -> Option<Vec<u8>> {

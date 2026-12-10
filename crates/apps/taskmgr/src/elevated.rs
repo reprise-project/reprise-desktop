@@ -733,11 +733,7 @@ fn facts_of(
         return Ok(None);
     };
     let stat = PathBuf::from(format!("/proc/self/fd/{}/stat", dir.as_raw_fd()));
-    let started = || {
-        let s = std::fs::read_to_string(&stat).ok();
-        s.and_then(|s| procfs::parse_stat(&s))
-            .is_some_and(|s| s.start == start)
-    };
+    let started = || procfs::read_stat(&stat).is_ok_and(|s| s.is_some_and(|s| s.start == start));
     if !started() {
         return Ok(None);
     }
@@ -879,8 +875,8 @@ fn end_all_with(
 /// Whether process `key` under `root` is no longer running: its pid reads another start time, or
 /// has no entry while pid 1's shows that `root` hides no process. The helper would signal neither.
 fn gone(root: &Path, (pid, start): Key) -> bool {
-    match std::fs::read_to_string(root.join(pid.to_string()).join("stat")) {
-        Ok(stat) => procfs::parse_stat(&stat).is_some_and(|s| s.start != start),
+    match procfs::read_stat(&root.join(pid.to_string()).join("stat")) {
+        Ok(stat) => stat.is_some_and(|s| s.start != start),
         Err(e) => e.kind() == io::ErrorKind::NotFound && root.join("1").exists(),
     }
 }
