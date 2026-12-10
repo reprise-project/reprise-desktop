@@ -13,7 +13,7 @@ use crate::glass::{self, Backdrop};
 use crate::input::{BTN_LEFT, BTN_RIGHT};
 use crate::menuview::{MenuFrom, MenuKind};
 use crate::output::upload_scaled;
-use crate::raster::Rect;
+use crate::raster::{Rect, Target};
 use crate::startmenu::{MenuLayout, MenuStyle};
 use crate::tray::notify::DEFAULT_ACTION;
 
@@ -21,7 +21,8 @@ pub struct CenterView {
     model: History,
     /// Layout coordinates.
     at: (i32, i32),
-    scale: i32,
+    /// The output it opened on as drawn then.
+    target: Target,
     tree: TreeId,
     glass_tree: TreeId,
     glass: Backdrop,
@@ -55,7 +56,7 @@ fn open(state: &mut State, output: &Output, cell: Rect) {
     model.fit((usable.width, usable.height), &cm);
     let size = size(&model, &cm);
     let at = crate::barplace::bar_popup(&state.bar_placement(output), cell, size, usable);
-    let scale = state.draw_scale_at(Some(output)).max(1);
+    let target = state.target_at(Some(output));
     let scene = &mut state.scene;
     let tree = scene.tree_create(state.layers.menu);
     crate::glass::leave_out(scene, tree);
@@ -68,7 +69,7 @@ fn open(state: &mut State, output: &Output, cell: Rect) {
     state.notify.center = Some(CenterView {
         model,
         at,
-        scale,
+        target,
         tree,
         glass_tree,
         glass: Backdrop::new(&state.glass),
@@ -137,7 +138,7 @@ pub fn close(state: &mut State) {
 }
 
 pub fn refresh(state: &mut State) {
-    let Some(scale) = state.notify.center.as_ref().map(|v| v.scale) else {
+    let Some(scale) = state.notify.center.as_ref().map(|v| v.target.scale()) else {
         return;
     };
     let px = grouplist::icon_px(state.config.theme.controls().text) * scale;
@@ -200,15 +201,15 @@ pub(crate) fn redraw(state: &mut State) {
     };
     let tree = v.tree;
     let was = state.scene.outputs_of(tree);
-    let theme = state.config.theme.scaled(v.scale);
-    let canvas = notifyhistory::draw(&theme, state.text.for_output(theme.scale), &v.model);
+    let theme = state.config.theme.scaled(v.target.scale());
+    let canvas = notifyhistory::draw(&theme, state.text.for_target(v.target), &v.model);
     let size = size(&v.model, &state.config.theme.controls());
     let pane = glass::flyout_glass(&state.config, size);
     let Some(v) = state.notify.center.as_mut() else {
         return;
     };
     let scene = &mut state.scene;
-    upload_scaled(scene, v.buffer, &canvas, v.scale);
+    upload_scaled(scene, v.buffer, &canvas, v.target.scale());
     glass::place_flyout(scene, v.buffer, &state.config.theme, size);
     v.glass.set(scene, &state.glass, v.glass_tree, pane);
     state.redraw_nodes(was, &[tree.into()]);

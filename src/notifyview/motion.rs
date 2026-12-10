@@ -165,7 +165,7 @@ pub(super) fn pose_balloon(
     let Some(drawn) = &b.drawn else {
         return;
     };
-    let s = b.scale;
+    let s = b.target.scale();
     let ((ox, oy), (w, h), (fw, fh)) = (drawn.origin(), drawn.size(), drawn.footprint());
     let (ox, oy) = (ox / s, oy / s);
     let y = b.at.1 + b.motion.offset(now).round() as i32;

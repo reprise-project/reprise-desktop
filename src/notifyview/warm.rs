@@ -10,6 +10,7 @@ use smithay::reexports::calloop::channel;
 use std::time::Instant;
 
 use crate::compositor::State;
+use crate::raster::Target;
 use crate::text::TextRenderer;
 
 use super::layout::{Drawn, droplet_ends};
@@ -53,11 +54,11 @@ fn warm_one(
     if !b.motion.settled(now) || b.reply.is_some() || !matches!(b.drawn, Some(Drawn::Sheet(_))) {
         return;
     }
-    let theme = state.config.theme.scaled(b.scale);
+    let theme = state.config.theme.scaled(b.target.scale());
     let when = relative(b.shown_at.elapsed());
     let Some([shut, open]) = droplet_ends(
         &theme,
-        state.text.for_output(theme.scale),
+        state.text.for_target(b.target),
         &b.item,
         false,
         edge,
@@ -89,6 +90,7 @@ fn warm_one(
         serial: b.serial,
         generation: b.warm_gen,
         fonts_landed: state.fonts_landed,
+        target: b.target,
         job,
     };
     if tx.send(send).is_err() {
@@ -161,6 +163,8 @@ pub(super) struct WarmSend {
     pub(super) generation: u64,
     /// The loop's [`State::fonts_landed`] when the job was sent.
     pub(super) fonts_landed: u64,
+    /// The balloon's [`Balloon::target`], which its text draws for.
+    pub(super) target: Target,
     pub(super) job: WarmJob,
 }
 
@@ -176,6 +180,7 @@ pub(super) fn paint_warm_jobs(
         serial,
         generation,
         fonts_landed: landed,
+        target,
         job,
     } in jobs
     {
@@ -188,7 +193,7 @@ pub(super) fn paint_warm_jobs(
             let Some((_, _, text)) = &text else {
                 unreachable!("loaded above");
             };
-            build(job, text)
+            build(job, text.for_target(target))
         }));
         if built.is_err() {
             log::error!("notify: painting balloon {serial}'s opening panicked; it paints in frame");

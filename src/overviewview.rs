@@ -843,7 +843,8 @@ impl State {
         let output = v.grids[g].output.clone();
         let n = v.layouts[g].cells.len();
         let windows: Vec<WindowId> = v.windows[first..first + n].to_vec();
-        let scale = self.draw_scale_at(Some(&output));
+        let target = self.target_at(Some(&output));
+        let scale = target.scale();
         self.place_overview_thumbs(g, &windows, scale);
         self.place_assist_glass(g);
         let theme = self.config.theme.scaled(scale);
@@ -902,7 +903,7 @@ impl State {
             interfaces::draw_snap_assist(
                 &mut canvas,
                 &theme,
-                self.text.for_output(theme.scale),
+                self.text.for_target(target),
                 &layout,
                 &cells,
                 lit,
@@ -912,7 +913,7 @@ impl State {
             interfaces::draw_overview(
                 &mut canvas,
                 &theme,
-                self.text.for_output(theme.scale),
+                self.text.for_target(target),
                 &layout,
                 &cells,
                 selected,

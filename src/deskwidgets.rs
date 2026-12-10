@@ -27,7 +27,7 @@ use crate::desktop;
 use crate::desktopview::{DesktopCommand, entry};
 use crate::glass::{Backdrop, Pane, PaneShape};
 use crate::output::upload_scaled;
-use crate::raster::Rect;
+use crate::raster::{Rect, Target};
 use crate::startmenu::MenuItem;
 use crate::theme::Theme;
 
@@ -59,8 +59,8 @@ struct Shown {
     spot: Spot,
     /// The panel in layout coordinates.
     panel: Rect,
-    /// What the buffer shows, at which scale.
-    drawn: Option<(Content, i32)>,
+    /// What the buffer shows, and the target it was drawn for.
+    drawn: Option<(Content, Target)>,
 }
 
 /// A widget held by the left button: its grab offset from the panel's corner, and whether the
@@ -427,7 +427,7 @@ impl State {
         crate::access::touch(self);
     }
 
-    /// Redraw each standing widget whose content or scale changed since it was drawn, its
+    /// Redraw each standing widget whose content or target changed since it was drawn, its
     /// desktop showing.
     fn refresh_widgets(&mut self) {
         for i in 0..self.widgets.shown.len() {
@@ -439,12 +439,13 @@ impl State {
                 continue;
             }
             let content = self.widget_content(kind);
-            let scale = self.draw_scale_at(Some(&out)).max(1);
-            if self.widgets.shown[i].drawn.as_ref() == Some(&(content.clone(), scale)) {
+            let target = self.target_at(Some(&out));
+            if self.widgets.shown[i].drawn.as_ref() == Some(&(content.clone(), target)) {
                 continue;
             }
+            let scale = target.scale();
             let theme = self.config.theme.scaled(scale);
-            let canvas = deskwidget::draw(&theme, self.text.for_output(theme.scale), &content);
+            let canvas = deskwidget::draw(&theme, self.text.for_target(target), &content);
             let m = panel::margin(&self.config.theme);
             let size = deskwidget::size(&content, &self.config.theme.controls());
             let s = &mut self.widgets.shown[i];
@@ -455,7 +456,7 @@ impl State {
                 Input::Rect(Rectangle::new((m.left, m.top).into(), size.into())),
             );
             upload_scaled(scene, s.buffer, &canvas, scale);
-            s.drawn = Some((content, scale));
+            s.drawn = Some((content, target));
             let tree = s.tree;
             self.redraw_nodes(Vec::new(), &[tree.into()]);
             crate::access::frame_changed(self);

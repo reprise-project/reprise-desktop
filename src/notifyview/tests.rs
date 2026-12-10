@@ -691,7 +691,8 @@ fn button_spot(v: &NotifyView, i: usize, k: usize) -> (f64, f64) {
     let d = b.drawn.as_ref().expect("painted");
     let (r, (ox, oy)) = (d.parts().buttons[k], d.origin());
     let (x, y) = b.hit_at(Instant::now());
-    let mid = |at: i32, p: i32, o: i32, len: i32| f64::from(at + (p - o + len / 2) / b.scale);
+    let mid =
+        |at: i32, p: i32, o: i32, len: i32| f64::from(at + (p - o + len / 2) / b.target.scale());
     (mid(x, r.x, ox, r.width), mid(y, r.y, oy, r.height))
 }
 
@@ -770,7 +771,7 @@ fn a_classic_balloon_under_the_pointer_keeps_its_time_left_until_the_pointer_lea
         b.drawn.as_ref().unwrap().parts().body,
         b.hit_at(Instant::now()),
     );
-    let at = |o: i32, p: i32, len: i32| f64::from(o + (p + len / 2) / b.scale);
+    let at = |o: i32, p: i32, len: i32| f64::from(o + (p + len / 2) / b.target.scale());
     let (cx, cy) = (at(x, r.x, r.width), at(y, r.y, r.height));
     h.pointer_to(cx, cy);
     h.run_for(DEFAULT_MS as u64 + 1000);
@@ -1088,7 +1089,7 @@ fn balloon(scene: &mut crate::compositor::DeskScene, id: u32) -> Balloon {
     Balloon {
         item: Item::Note(note(id, "Mail")),
         at: (0, 0),
-        scale: 1,
+        target: Target::plain(1),
         tree,
         glass_tree: scene.tree_create(tree),
         backdrop: None,
@@ -1253,6 +1254,7 @@ fn a_warm_job_that_panics_is_landed_as_none_and_not_sent_again() {
             serial,
             generation: 1,
             fonts_landed: 0,
+            target: Target::plain(1),
             job,
         })
         .unwrap();
@@ -2693,10 +2695,10 @@ fn a_droplets_warm_up_that_alone_asks_a_cold_icon_warms_again_once_it_lands() {
         "the landing warms the opening again"
     );
     let b = &h.state.notify.stack[0];
-    let theme = h.state.config.theme.scaled(b.scale);
+    let theme = h.state.config.theme.scaled(b.target.scale());
     let ends = droplet_ends(
         &theme,
-        h.state.text.for_output(b.scale),
+        h.state.text.for_output(b.target.scale()),
         &b.item,
         false,
         Edge::Bottom,
@@ -2973,5 +2975,80 @@ fn a_program_named_late_is_renamed_in_the_history_and_its_balloon() {
     assert!(
         shown.contains(&"Software Updates"),
         "the balloon: {shown:?}"
+    );
+}
+
+#[test]
+fn a_balloon_keeps_its_open_time_target_after_its_output_turns() {
+    use crate::raster::{Lcd, Order};
+    let toml = "[fonts]\nantialias = true\nsubpixel = \"auto\"\n";
+    let config = crate::config::Config::parse(toml).expect("the config");
+    let mut h = crate::harness::Harness::with_config(config);
+    let out = h.output("TEST-1", 1024, 768);
+    crate::output::set_panel_order(&out, Order::Rgb);
+    show(&mut h.state, note(1, "Mail"));
+    h.until("the balloon is drawn", |s| {
+        s.notify.stack.first().is_some_and(|b| b.drawn.is_some())
+    });
+    let lcd = |h: &crate::harness::Harness| h.state.notify.stack[0].target.lcd();
+    assert_eq!(lcd(&h), Some(Lcd::Rgb), "opened on an RGB output");
+    out.change_current_state(None, Some(smithay::utils::Transform::_180), None, None);
+    assert_eq!(h.state.target_at(Some(&out)).lcd(), Some(Lcd::Bgr));
+    paint(&mut h.state);
+    assert_eq!(
+        lcd(&h),
+        Some(Lcd::Rgb),
+        "a repaint keeps the order it opened with"
+    );
+}
+
+#[test]
+fn a_warm_job_paints_for_its_balloons_target() {
+    use crate::raster::{Order, Subpixel, Turn};
+    use crate::text::Align;
+    let mut scene = crate::compositor::DeskScene::new();
+    let stack = [balloon(&mut scene, 1)];
+    let rgb = Target::screen(Subpixel::Rgb, Order::Rgb, Turn::Normal, 1.0, false);
+    let (tx, jobs) = std::sync::mpsc::channel();
+    for (serial, target) in [(1, Target::plain(1)), (2, rgb)] {
+        let job = warm_job(&stack[0]).0;
+        let generation = 1;
+        let fonts_landed = 0;
+        let send = WarmSend {
+            serial,
+            generation,
+            fonts_landed,
+            target,
+            job,
+        };
+        tx.send(send).unwrap();
+    }
+    drop(tx);
+    let lines = std::cell::RefCell::new(Vec::new());
+    paint_warm_jobs(
+        jobs,
+        |job, text| {
+            let mut c = Canvas::new(60, 16);
+            c.pixels.fill(0xFFFF_FFFF);
+            let black = Color::rgb(0, 0, 0);
+            text.draw(
+                &mut c,
+                Rect::new(0, 0, 60, 16),
+                "Mail",
+                false,
+                black,
+                Align::Left,
+                12,
+            );
+            lines.borrow_mut().push(c.pixels);
+            build_warm(job, text)
+        },
+        |_, _, built| built.is_some(),
+    );
+    let lines = lines.into_inner();
+    assert_eq!(lines.len(), 2);
+    assert_ne!(
+        lines[0], lines[1],
+        "the second job's text draws per subpixel"
     );
 }

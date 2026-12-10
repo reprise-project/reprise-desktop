@@ -256,10 +256,10 @@ impl State {
 
     /// Put up `shown`'s panel; false when it has none or stays hidden ([`Self::show_canvas`]).
     fn draw_panel(&mut self, shown: &Shown, restart_timer: bool) -> bool {
-        let Some((theme, scale)) = self.osd_theme() else {
+        let Some((theme, target)) = self.osd_theme() else {
             return false;
         };
-        let text = self.text.for_output(theme.scale);
+        let (scale, text) = (target.scale(), self.text.for_target(target));
         let (canvas, size) = match shown {
             Shown::Report(r) => {
                 let Some((osd, icon_name)) = describe(r, self.config.sounds.allow_boost) else {
@@ -287,11 +287,11 @@ impl State {
         self.show_canvas(canvas, size, restart_timer)
     }
 
-    /// The theme at the OSD output's scale, and that scale.
-    fn osd_theme(&self) -> Option<(reprisekit::theme::Theme, i32)> {
+    /// The theme at the OSD output's scale, and the output's target.
+    fn osd_theme(&self) -> Option<(reprisekit::theme::Theme, crate::raster::Target)> {
         let out = self.first_output()?;
-        let scale = self.draw_scale_at(Some(&out)).max(1);
-        Some((self.config.theme.scaled(scale), scale))
+        let target = self.target_at(Some(&out));
+        Some((self.config.theme.scaled(target.scale()), target))
     }
 
     /// Put `canvas` (a panel of `size` at scale 1) on the primary output in place of the last; false

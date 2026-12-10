@@ -406,10 +406,11 @@ fn draw_title_tip(state: &mut State) {
     else {
         return;
     };
-    let scale = state.draw_scale_at(Some(&p.output)).max(1);
+    let target = state.target_at(Some(&p.output));
+    let scale = target.scale();
     let theme = state.config.theme.scaled(scale);
     let canvas =
-        reprisekit::controls::tooltip::draw_tip(&theme, state.text.for_output(scale), &title);
+        reprisekit::controls::tooltip::draw_tip(&theme, state.text.for_target(target), &title);
     let (w, h) = (
         (canvas.width as i32 + scale - 1) / scale,
         (canvas.height as i32 + scale - 1) / scale,
@@ -1405,7 +1406,8 @@ fn redraw(state: &mut State) {
     let Some(p) = state.task_preview.shown.as_ref() else {
         return;
     };
-    let scale = state.draw_scale_at(Some(&p.output)).max(1);
+    let target = state.target_at(Some(&p.output));
+    let scale = target.scale();
     let theme = state.config.theme.scaled(scale);
     let windows = p.windows.clone();
     let has_thumb: Vec<bool> = p.thumbs.iter().map(Option::is_some).collect();
@@ -1464,7 +1466,7 @@ fn redraw(state: &mut State) {
         &mut canvas,
         &theme,
         &state.config.glass,
-        state.text.for_output(theme.scale),
+        state.text.for_target(target),
         &layout,
         &cells,
         hot,

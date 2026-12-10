@@ -10,7 +10,7 @@ use reprisekit::interfaces::logon::{
 };
 use reprisekit::logon::{self, Logon, LogonAction, LogonKey, LogonLayout, Motion, Moves, Part};
 use reprisekit::pointer::Interaction;
-use reprisekit::raster::{Canvas, Rect};
+use reprisekit::raster::{Canvas, Rect, Target};
 use reprisekit::text::TextRenderer;
 use reprisekit::textedit::{EditKey, key_for};
 use reprisekit::theme::Theme;
@@ -67,8 +67,9 @@ pub struct LogonView {
     /// When the busy ring would have been at step 0 had it turned since; None while it stands.
     pub ring: Option<Instant>,
     /// What the canvas shown was last painted for, or what plays on it settles on: the model as
-    /// [`Logon::drawn`], the theme at its scale and whether the screen was hidden.
-    painted: Option<(Logon, Theme, bool)>,
+    /// [`Logon::drawn`], the theme at its scale, the output's target and whether the screen was
+    /// hidden.
+    painted: Option<(Logon, Theme, Target, bool)>,
 }
 
 /// A change playing: its transition and when its first frame showed, drawn with no session
@@ -519,7 +520,7 @@ pub fn redraw(state: &mut State, host: &Host) {
 
 /// [`redraw`] after a change to the model, Caps Lock and the layout included: only what it can
 /// change repaints, or what it noted begins to play there, and only the screen's output is asked
-/// for a frame. A new theme or scale draws whole; a change to the covers takes [`redraw`].
+/// for a frame. A new theme or target draws whole; a change to the covers takes [`redraw`].
 pub fn update(state: &mut State, host: &Host) {
     if !state.redraw_changed(|s| draw_touched(s, host)) {
         redraw(state, host);
@@ -528,8 +529,8 @@ pub fn update(state: &mut State, host: &Host) {
 }
 
 /// Where the screen draws, the model brought up to the keyboard and the host's say on motion:
-/// its output and buffer, the output's layout box, its draw scale and theme.
-fn screen_at(state: &mut State, host: &Host) -> Option<(Output, BufferId, Rect, i32, Theme)> {
+/// its output and buffer, the output's layout box, its target and the theme at its scale.
+fn screen_at(state: &mut State, host: &Host) -> Option<(Output, BufferId, Rect, Target, Theme)> {
     let caps = (host.caps_lock)(state);
     let layout = state.layout_badge();
     let moves = (host.moves)(state);
@@ -539,20 +540,21 @@ fn screen_at(state: &mut State, host: &Host) -> Option<(Output, BufferId, Rect, 
     v.model.moves = moves;
     let (output, buffer) = (v.covers.iter()).find_map(|c| Some((c.output.clone(), c.screen?)))?;
     let b = state.layout_box(Some(&output));
-    let scale = state.draw_scale_at(Some(&output));
-    let theme = state.config.theme.scaled(scale);
-    Some((output, buffer, b, scale, theme))
+    let target = state.target_at(Some(&output));
+    let theme = state.config.theme.scaled(target.scale());
+    Some((output, buffer, b, target, theme))
 }
 
 /// [`redraw`] without asking for a frame; false when there is no screen to draw. A change the
 /// model noted starts playing, or carries on from the one playing.
 fn draw(state: &mut State, host: &Host) -> bool {
-    let Some((_, buffer, b, scale, theme)) = screen_at(state, host) else {
+    let Some((_, buffer, b, target, theme)) = screen_at(state, host) else {
         return false;
     };
     let Some((v, text)) = (host.view)(state) else {
         return false;
     };
+    let (scale, text) = (target.scale(), text.for_target(target));
     #[cfg(test)]
     if DRAW_PANICS.get() {
         panic!("draw_logon");
@@ -561,7 +563,7 @@ fn draw(state: &mut State, host: &Host) -> bool {
     let l = logon_fit_media(&mut v.model, &theme, text, b);
     let canvas = play(v, &l, (&theme, text, scale), now());
     v.layout = Some(l);
-    v.painted = Some((v.model.drawn(), theme.clone(), v.hidden));
+    v.painted = Some((v.model.drawn(), theme.clone(), target, v.hidden));
     let shown = !v.hidden;
     crate::output::upload_scaled(&mut state.scene, buffer, &canvas, scale);
     state.scene.set_enabled(buffer, shown);
@@ -574,16 +576,19 @@ fn draw(state: &mut State, host: &Host) -> bool {
 /// Repaint what changed over the canvas shown, or begin the change noted there, carrying on from
 /// what plays, when the kit can tell where it lies; false, drawing nothing, otherwise.
 fn draw_touched(state: &mut State, host: &Host) -> bool {
-    let Some((output, buffer, b, scale, theme)) = screen_at(state, host) else {
+    let Some((output, buffer, b, target, theme)) = screen_at(state, host) else {
         return false;
     };
     let Some((v, text)) = (host.view)(state) else {
         return false;
     };
+    let (scale, text) = (target.scale(), text.for_target(target));
     v.model.column = logon_column(&v.model, &theme, b);
     let l = logon_fit_media(&mut v.model, &theme, text, b);
     let hidden = v.hidden;
-    let Some(painted) = (v.painted.as_ref()).filter(|p| p.1 == theme && p.2 == hidden) else {
+    let Some(painted) =
+        (v.painted.as_ref()).filter(|p| p.1 == theme && p.2 == target && p.3 == hidden)
+    else {
         return false;
     };
     if hidden || v.model.moves != Moves::Full {
@@ -664,7 +669,7 @@ fn draw_touched(state: &mut State, host: &Host) -> bool {
         v.model.spin = 0;
     }
     v.layout = Some(l);
-    v.painted = Some((v.model.drawn(), theme, v.hidden));
+    v.painted = Some((v.model.drawn(), theme, target, v.hidden));
     v.play = play;
     let plays = v.play.is_some();
     if drawn.is_empty() {
@@ -818,7 +823,8 @@ fn note_upload<C>(within: &[Rectangle<i32, C>], changed: &[Rectangle<i32, C>]) {
 
 /// Turn the busy ring to its step for `now` and ask for the frame of the next one.
 fn turn(state: &mut State, host: &Host, output: &Output, buffer: BufferId, now: Instant) {
-    let scale = state.draw_scale_at(Some(output));
+    let target = state.target_at(Some(output));
+    let scale = target.scale();
     let theme = state.config.theme.scaled(scale);
     let Some((v, text)) = (host.view)(state) else {
         return;
@@ -830,7 +836,7 @@ fn turn(state: &mut State, host: &Host, output: &Output, buffer: BufferId, now: 
     let Some(l) = v.layout.as_ref() else {
         return;
     };
-    let scaled = text.for_output(scale);
+    let scaled = text.for_target(target);
     let Some(r) = spinner_rect(m, l, &theme, scaled, scale) else {
         return;
     };

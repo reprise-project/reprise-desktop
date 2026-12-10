@@ -844,7 +844,8 @@ impl State {
         };
         let r = sw.layout.rect;
         let out = self.output_at(f64::from(r.x + r.width / 2), f64::from(r.y + r.height / 2));
-        let scale = self.draw_scale_at(out.as_ref());
+        let target = self.target_at(out.as_ref());
+        let scale = target.scale();
         let theme = self.config.theme.scaled(scale);
         let px = switcher::ICON_PX * scale;
         let first = sw.layout.first;
@@ -880,8 +881,8 @@ impl State {
         let mut layout = sw.layout.scaled(scale);
         layout.gliding = glide.map(|(r, ..)| r);
         let (w, h) = (layout.rect.width.max(1), layout.rect.height.max(1));
+        let text = self.text.for_target(target);
         let draw = |canvas: &mut Canvas, title: &str| {
-            let text = self.text.for_output(theme.scale);
             switcher::draw(
                 canvas,
                 &theme,
@@ -897,7 +898,6 @@ impl State {
         let mut canvas = Canvas::new(w as u32, h as u32);
         match self.outgoing_title(glide, &title) {
             Some((was, level)) => {
-                let text = self.text.for_output(theme.scale);
                 draw(&mut canvas, "");
                 let mut old = canvas.clone();
                 switcher::draw_title(&mut canvas, &theme, text, &layout, &title);
@@ -961,7 +961,8 @@ impl State {
             return;
         };
         let out = self.output_at(f64::from(r.x + r.width / 2), f64::from(r.y + r.height / 2));
-        let scale = self.draw_scale_at(out.as_ref());
+        let target = self.target_at(out.as_ref());
+        let scale = target.scale();
         let theme = self.config.theme.scaled(scale);
         let px = switcher::ICON_PX * scale;
         let first = sw.layout.first;
@@ -1050,11 +1051,12 @@ impl State {
         let glide = sw.glide_at(scale, now);
         let mut layout = layout;
         layout.gliding = glide.map(|(r, ..)| r);
+        let text = self.text.for_target(target);
         let draw = |canvas: &mut Canvas, title: &str| {
             interfaces::draw_switcher(
                 canvas,
                 &theme,
-                self.text.for_output(theme.scale),
+                text,
                 &layout,
                 title,
                 &cells,
@@ -1066,7 +1068,6 @@ impl State {
         let mut canvas = Canvas::new(w, h);
         match self.outgoing_title(glide, &title) {
             Some((was, level)) => {
-                let text = self.text.for_output(theme.scale);
                 draw(&mut canvas, "");
                 let mut old = canvas.clone();
                 interfaces::draw_switcher_title(&mut canvas, &theme, text, &layout, &title);
