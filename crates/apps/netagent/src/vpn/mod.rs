@@ -70,6 +70,8 @@ pub struct Asked {
 pub struct Answer {
     pub given: Secrets,
     pub asked: Asked,
+    /// The row each secret in `given` would take in the box, its value empty.
+    pub found: Vec<Row>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -122,22 +124,24 @@ pub fn read(out: &[u8]) -> Result<Answer, Bad> {
             return Err(Bad::Key(group.to_owned()));
         }
         let value = k.string(group, "Value")?.unwrap_or_default();
+        let row = Row {
+            key: group.to_owned(),
+            label: crate::shown(
+                &text(&k, group, "Label")?.unwrap_or_else(|| group.to_owned()),
+                LABEL_MAX,
+                false,
+            ),
+            value: Zeroizing::default(),
+            secret: k.boolean(group, "IsSecret") != Some(false),
+        };
         if k.boolean(group, "ShouldAsk") == Some(true) {
             if answer.asked.rows.len() >= ROWS_MAX {
                 return Err(Bad::TooManyRows);
             }
-            answer.asked.rows.push(Row {
-                key: group.to_owned(),
-                label: crate::shown(
-                    &text(&k, group, "Label")?.unwrap_or_else(|| group.to_owned()),
-                    LABEL_MAX,
-                    false,
-                ),
-                value,
-                secret: k.boolean(group, "IsSecret") != Some(false),
-            });
+            answer.asked.rows.push(Row { value, ..row });
         } else if !value.is_empty() {
             answer.given.set(group, value);
+            answer.found.push(row);
         }
     }
     Ok(answer)
@@ -348,6 +352,10 @@ mod tests {
         );
         assert_eq!(a.given.get("cert-pass"), Some("stored"));
         assert_eq!(a.given.0.len(), 1, "an empty value given is no secret");
+        let found: Vec<_> = (a.found.iter())
+            .map(|r| (r.key.as_str(), r.label.as_str(), r.value.as_str()))
+            .collect();
+        assert_eq!(found, [("cert-pass", "Certificate password", "")]);
     }
 
     #[test]

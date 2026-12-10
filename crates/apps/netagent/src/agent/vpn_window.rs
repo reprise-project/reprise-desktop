@@ -23,6 +23,9 @@ pub(super) struct Window<'a> {
     pub end: Instant,
 }
 
+/// How long the accessibility bus's address is waited for before the dialog runs without it.
+const A11Y_MAX: Duration = Duration::from_secs(1);
+
 enum Ended {
     Ran(Result<Zeroizing<Vec<u8>>, Failed>),
     Withdrawn,
@@ -38,9 +41,12 @@ impl Agent {
         w: Window<'_>,
     ) -> Result<VpnSecrets, Error> {
         let uuid = w.uuid;
-        let env = oldstyle::env(std::env::vars_os());
         let allows = |e: &Expected| e.facts.map(|f| f.allow(w.expected));
-        let ran = async { Ended::Ran(oldstyle::run(w.program, &w.argv, &env, &w.input).await) };
+        let ran = async {
+            let a11y = a11y_address(&self.session).await;
+            let env = oldstyle::env(std::env::vars_os(), a11y.as_deref());
+            Ended::Ran(oldstyle::run(w.program, &w.argv, &env, &w.input).await)
+        };
         let cancel = async {
             watch.ended().await;
             Ended::Withdrawn
@@ -94,4 +100,19 @@ impl Agent {
         drop(out);
         Ok(secrets)
     }
+}
+
+/// The accessibility bus's address, or None when `session` gives none within [`A11Y_MAX`].
+async fn a11y_address(session: &zbus::Connection) -> Option<String> {
+    let asked = async {
+        (reprisebus::a11y::address(session).await)
+            .inspect_err(|e| log::info!("accessibility bus: {e}"))
+            .ok()
+    };
+    let late = async {
+        async_io::Timer::after(A11Y_MAX).await;
+        log::info!("accessibility bus: no address within {A11Y_MAX:?}");
+        None
+    };
+    futures_lite::future::or(asked, late).await
 }

@@ -258,7 +258,7 @@ fn status(session: &zbus::Connection) -> zbus::Result<()> {
                 &("org.a11y.Status",),
             )
             .await?;
-        zbus::connection::Builder::address(a11y_address(session).await?.as_str())
+        zbus::connection::Builder::address(address(session).await?.as_str())
             .build()
             .await?
             .call_method(
@@ -349,12 +349,12 @@ impl KeyEcho {
 
 /// A connection to the session's accessibility bus, whose address the session bus's `org.a11y.Bus` hands out.
 fn a11y_bus() -> zbus::Result<zbus::Connection> {
-    let address =
-        zbus::block_on(async { a11y_address(&zbus::Connection::session().await?).await })?;
-    crate::connect(zbus::connection::Builder::address(address.as_str()))
+    let at = zbus::block_on(async { address(&zbus::Connection::session().await?).await })?;
+    crate::connect(zbus::connection::Builder::address(at.as_str()))
 }
 
-async fn a11y_address(session: &zbus::Connection) -> zbus::Result<String> {
+/// The accessibility bus's address, from `org.a11y.Bus` on `session`.
+pub async fn address(session: &zbus::Connection) -> zbus::Result<String> {
     let reply = session
         .call_method(
             Some("org.a11y.Bus"),
