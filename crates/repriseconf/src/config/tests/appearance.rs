@@ -27,6 +27,48 @@ fn color_scheme_picks_the_blue_variant() {
 }
 
 #[test]
+fn glass_in_a_high_contrast_scheme_looks_as_dark_as_the_scheme_in_either_mode() {
+    let parse = |scheme: &str, mode: &str| {
+        let text = format!(
+            "[appearance]\ninterface = \"glass\"\nmode = \"{mode}\"\ncolor_scheme = \"{scheme}\"\n"
+        );
+        Config::parse(&text).unwrap()
+    };
+    assert!(!parse("High Contrast White", "dark").looks_dark());
+    assert!(parse("High Contrast Black", "light").looks_dark());
+    assert!(parse("Brick", "dark").looks_dark(), "without one, the mode");
+}
+
+#[test]
+fn glass_wears_a_high_contrast_scheme_and_ignores_any_other() {
+    use reprisekit::glass::contrast::Contrast;
+    let glass = |scheme: &str| {
+        let text = format!("[appearance]\ninterface = \"glass\"\ncolor_scheme = \"{scheme}\"\n");
+        Config::parse(&text).unwrap()
+    };
+    let c = glass("High Contrast White");
+    assert_eq!(c.glass.contrast, Some(Contrast::White));
+    assert_eq!(c.theme.colors, Contrast::White.colors());
+    assert!(!c.glass.see_through(), "nothing blurs behind it");
+    assert!(c.glass.transparency, "the transparency setting is kept");
+    let dark = Config::parse(
+        "[appearance]\ninterface = \"glass\"\nmode = \"dark\"\ncolor_scheme = \"High Contrast #2\"\n",
+    )
+    .unwrap();
+    assert_eq!(
+        dark.theme.colors,
+        Contrast::Two.colors(),
+        "dark mode keeps it"
+    );
+    assert_eq!(glass("Brick").glass.contrast, None);
+    let classic = Config::parse("[appearance]\ncolor_scheme = \"High Contrast Black\"\n").unwrap();
+    assert_eq!(
+        classic.glass.contrast, None,
+        "Classic wears it as its own scheme"
+    );
+}
+
+#[test]
 fn a_scheme_of_another_interface_is_an_error() {
     assert_eq!(
         Config::parse("[appearance]\ninterface = \"blue\"\ncolor_scheme = \"Brick\"\n").err(),

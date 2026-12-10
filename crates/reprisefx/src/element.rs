@@ -328,7 +328,7 @@ impl Glass {
     /// The element for this frame; None when the glass is opaque or has no shapes.
     pub fn element(&self, fx: &GlassFx, f: &GlassFrame<'_>) -> Option<GlassElement> {
         let k = f.downscale.max(1);
-        if !f.settings.transparency || f.shapes.is_empty() || (k > 1 && f.source.is_none()) {
+        if !f.settings.see_through() || f.shapes.is_empty() || (k > 1 && f.source.is_none()) {
             return None;
         }
         let material = f.settings.material;

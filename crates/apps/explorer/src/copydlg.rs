@@ -42,9 +42,9 @@ pub(crate) struct Progress {
 
 pub(crate) use repriseapp::jobbox::status;
 
-/// The glass colour `[glass] color` names, for the graph.
+/// The glass colour `[glass] color` names, or the High Contrast scheme's highlight, for the graph.
 fn accent() -> Color {
-    repriseconf::current().glass.color
+    repriseconf::current().glass.accent()
 }
 
 impl Progress {

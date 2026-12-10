@@ -443,7 +443,7 @@ impl State {
         let opaque_max = self.config.glass.opaque_when_maximized;
         let pane = match self.config.theme.glass() {
             _ if kind == Some(Sheet::Outline) => None,
-            Some(g) if self.config.glass.transparency => self
+            Some(g) if self.config.glass.see_through() => self
                 .win(w)
                 .filter(|win| sheet || win.has_frame())
                 .filter(|win| sheet || !(win.maximized && opaque_max))
@@ -457,7 +457,8 @@ impl State {
                 }),
             _ => None,
         };
-        let over = self.config.glass.material == Material::Molten;
+        let over =
+            self.config.glass.see_through() && self.config.glass.material == Material::Molten;
         let active = self.win(w).is_some_and(|x| x.is_active(self.focused)) && !self.carded(w);
         let surface = match sheet || active {
             true => tint::Surface::Active,
@@ -492,7 +493,17 @@ impl State {
             true => tint::Surface::Active,
             false => tint::Surface::Inactive,
         };
-        let [r, g, b] = tint::backing(&self.config.glass, surface).map(|v| f32::from(v) / 255.0);
+        // A High Contrast scheme fills it in the caption colour its client glass part wears.
+        let backing = match self.config.glass.contrast.map(|c| c.colors()) {
+            Some(cs) if active => [cs.active_title.r, cs.active_title.g, cs.active_title.b],
+            Some(cs) => [
+                cs.inactive_title.r,
+                cs.inactive_title.g,
+                cs.inactive_title.b,
+            ],
+            None => tint::backing(&self.config.glass, surface),
+        };
+        let [r, g, b] = backing.map(|v| f32::from(v) / 255.0);
         let fill = Color32F::new(r, g, b, 1.0);
         let State { scene, windows, .. } = self;
         let Some(win) = windows.iter_mut().find(|x| x.id == w) else {

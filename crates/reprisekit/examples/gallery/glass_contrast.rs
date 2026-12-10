@@ -1,0 +1,143 @@
+use super::cued;
+use super::glass_controls::{
+    render_glass_choices, render_glass_fields, render_glass_menus, render_glass_scrollbars,
+};
+use super::sheets::render_glass_sheet;
+use crate::interfaces;
+use reprisekit::classic::frame::{CaptionButton, Chrome, FrameGeometry, FrameState, Glow};
+use reprisekit::glass::contrast::Contrast;
+use reprisekit::glass::{Settings, Style};
+use reprisekit::interface::Interface;
+use reprisekit::look;
+use reprisekit::raster::Canvas;
+use reprisekit::taskbar::{Attention, TaskEntry, TaskbarCounts, TaskbarLayout, TaskbarState};
+use reprisekit::text::TextRenderer;
+use reprisekit::theme::{FontConfig, Theme};
+
+const W: i32 = 640;
+
+/// Glass, then Onyx, in each High Contrast scheme at scale `n`: a focused and an unfocused frame,
+/// the close box lit, and the taskbar with a lit, an open and a flashing button.
+pub fn render_glass_contrast(n: i32) -> Canvas {
+    let rows: Vec<Canvas> = [Style::Glass, Style::Onyx]
+        .into_iter()
+        .flat_map(|style| Contrast::ALL.map(|c| contrast_row(style, c, n)))
+        .collect();
+    stack(&rows, n)
+}
+
+/// [`render_glass_contrast`]'s Glass rows of controls, menus and fields in each scheme.
+pub fn render_glass_contrast_controls() -> Canvas {
+    let rows: Vec<Canvas> = Contrast::ALL
+        .into_iter()
+        .flat_map(|c| {
+            let theme = theme(Style::Glass, c);
+            [
+                render_glass_sheet(&theme),
+                render_glass_choices(&theme),
+                render_glass_fields(&theme),
+                render_glass_scrollbars(&theme),
+                render_glass_menus(&theme),
+            ]
+        })
+        .collect();
+    stack(&rows, 1)
+}
+
+fn theme(style: Style, c: Contrast) -> Theme {
+    let g = Settings {
+        style,
+        contrast: Some(c),
+        ..Settings::default()
+    };
+    cued(interfaces::theme_with(
+        Interface::Glass,
+        reprisekit::blue::Variant::default(),
+        false,
+        &g,
+    ))
+}
+
+fn contrast_row(style: Style, c: Contrast, n: i32) -> Canvas {
+    let text = TextRenderer::load(&FontConfig::default());
+    let theme = theme(style, c).scaled(n);
+    let st = theme.look.style().expect("Glass is styled");
+    let caption_text = TextRenderer::load(&st.caption_text.font());
+    let start_text = TextRenderer::load(&st.start_text.font());
+    let mut row = Canvas::with_scale(W as u32, 200, n);
+    row.fill_rect(row.bounds(), theme.colors.background);
+    let frame = |active: bool, lit: Option<CaptionButton>| {
+        let g = FrameGeometry::layout(&theme.metrics, 280, 90, false, Chrome::WINDOW);
+        let mut f = Canvas::with_scale(g.total.0 as u32, g.total.1 as u32, n);
+        let state = FrameState {
+            title: c.name(),
+            active,
+            maximized: false,
+            pressed: None,
+            glow: Glow::lit(lit),
+            icon: None,
+            tabbed: false,
+        };
+        look::draw_frame(&mut f, &theme, &text, &caption_text, &g, &state);
+        f.fill_rect(g.client, theme.colors.window);
+        f
+    };
+    row.blit_over(10, 10, &frame(true, None));
+    row.blit_over(330, 10, &frame(false, Some(CaptionButton::Close)));
+    let task = |title: &str, active: bool, attention| TaskEntry {
+        title: title.into(),
+        active,
+        attention,
+        icon: None,
+        glow: None,
+    };
+    let state = TaskbarState {
+        tasks: vec![
+            task("Notepad", false, Attention::None),
+            task("Explorer", true, Attention::None),
+            task("Paint", false, Attention::Steady),
+        ],
+        task_hot: Some(0),
+        clock: "3:45 PM".into(),
+        ..TaskbarState::default()
+    };
+    let counts = TaskbarCounts {
+        tasks: state.tasks.len(),
+        tray: 1,
+        ..TaskbarCounts::default()
+    };
+    let unscaled = theme.scaled(1);
+    let layout = TaskbarLayout::compute(
+        &unscaled.metrics,
+        &unscaled.taskbar_shape(),
+        W,
+        true,
+        counts,
+        text.measure("3:45 PM", false, unscaled.fonts.size_px),
+    );
+    let mut bar = Canvas::new((W * n) as u32, (layout.height * n) as u32);
+    look::draw_taskbar(
+        &mut bar,
+        &theme,
+        &text,
+        &start_text,
+        &layout.scaled(n),
+        &state,
+    );
+    let y = (200 - layout.height) * n;
+    row.in_device_px(|d| d.blit_canvas(0, y, &bar));
+    row
+}
+
+fn stack(rows: &[Canvas], n: i32) -> Canvas {
+    let gap = 10;
+    let w = rows.iter().map(|r| r.width).max().unwrap_or(0);
+    let h: i32 = rows.iter().map(|r| r.height as i32 + gap).sum();
+    let mut c = Canvas::with_scale(w, h as u32, n);
+    let mut y = 0;
+    for r in rows {
+        c.blit_over(0, y, r);
+        y += r.height as i32 + gap;
+    }
+    c
+}

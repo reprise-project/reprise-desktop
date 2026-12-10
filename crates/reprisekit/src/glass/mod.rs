@@ -9,6 +9,7 @@ mod buttons;
 mod calc;
 pub(crate) mod clock;
 pub mod commandbar;
+pub mod contrast;
 mod controls;
 mod copygraph;
 mod crumbs;
@@ -262,6 +263,9 @@ pub struct Settings {
     /// The mode Onyx's Start panel draws in; None follows `mode`. Only the panel's draw
     /// ([`crate::interfaces::draw_start_panel`]) reads it; `cached` ignores it.
     pub onyx_menu: Option<Mode>,
+    /// A High Contrast scheme worn in place of the glass's colours ([`contrast`]); every other
+    /// colour, material and mode key is then left aside.
+    pub contrast: Option<contrast::Contrast>,
 }
 
 pub const BLUR_MAX: u8 = 5;
@@ -322,7 +326,20 @@ impl Default for Settings {
             style: Style::Glass,
             opaque_when_maximized: false,
             onyx_menu: None,
+            contrast: None,
         }
+    }
+}
+
+impl Settings {
+    /// Whether the glass lets the backdrop show: transparency on and no High Contrast scheme.
+    pub fn see_through(&self) -> bool {
+        self.transparency && self.contrast.is_none()
+    }
+
+    /// The colour programs accent with: the glass colour, or the highlight of the scheme worn.
+    pub fn accent(&self) -> Color {
+        self.contrast.map_or(self.color, |c| c.colors().hilight)
     }
 }
 
@@ -367,6 +384,14 @@ fn cached(s: &Settings, small_bar: bool) -> Arc<crate::style::Style> {
         onyx_menu: None,
         ..*s
     };
+    // A scheme discards the glass colour, mode and material, so they key nothing then.
+    let key = match key.contrast {
+        Some(_) => Settings {
+            contrast: key.contrast,
+            ..contrast::base(&key)
+        },
+        None => key,
+    };
     styles.get_or_insert_with((key, small_bar), || {
         Arc::new(made(&key, small_bar, 1).with_rescale(move |n| made(&key, small_bar, n)))
     })
@@ -374,6 +399,16 @@ fn cached(s: &Settings, small_bar: bool) -> Arc<crate::style::Style> {
 
 fn made(s: &Settings, small_bar: bool, scale: i32) -> crate::style::Style {
     use std::hash::{Hash, Hasher};
+    if let Some(c) = s.contrast {
+        let base = Settings {
+            contrast: None,
+            ..contrast::base(s)
+        };
+        let st = contrast::restyle(made(&base, small_bar, scale), c);
+        let mut key = std::hash::DefaultHasher::new();
+        (st.key, c).hash(&mut key);
+        return st.with_key(key.finish());
+    }
     let mut key = std::hash::DefaultHasher::new();
     (s, small_bar).hash(&mut key);
     let full = build_at(s, scale).with_key(key.finish());

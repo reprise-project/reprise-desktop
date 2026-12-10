@@ -378,6 +378,21 @@ fn a_glass_colour_or_intensity_change_through_the_portal_relooks() {
 }
 
 #[test]
+fn a_high_contrast_scheme_through_the_portal_draws_glass_in_it_until_cleared() {
+    use reprisebus::appearance::GLASS_CONTRAST;
+    let mut look = Look {
+        interface: Some("glass".into()),
+        ..Look::default()
+    };
+    let before = look.theme();
+    assert!(look.set(GLASS_CONTRAST, "High Contrast Black".into()));
+    let black = reprisekit::schemes::scheme("High Contrast Black").unwrap();
+    assert_eq!(look.theme().colors, black);
+    assert!(look.set(GLASS_CONTRAST, String::new()));
+    assert_eq!(look.theme().look, before.look, "plain glass again");
+}
+
+#[test]
 fn a_malformed_glass_value_keeps_the_default_and_an_out_of_range_intensity_clamps() {
     use reprisebus::appearance::{GLASS_COLOR, GLASS_INTENSITY};
     let glass = |key: &str, value: &str| {

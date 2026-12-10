@@ -90,6 +90,9 @@ pub(super) enum Bind {
     /// The glass colour combo: a swatch row for its name, the Custom row, last, for
     /// `Settings::glass_custom`, whose swatch it shows.
     GlassColor(&'static str, Lens<Settings, String>),
+    /// The High Contrast combo under Glass: its first row (None) for any name but the four
+    /// High Contrast schemes', which keeps that name, each other row for its scheme's name.
+    Contrast(&'static str, Lens<Settings, String>),
     /// A trackbar whose position is the value less the first (glass intensity from 0, blur from 1).
     Level(&'static str, Lens<Settings, i64>, i64),
     /// A colour button against "#RRGGBB". Empty shows the desktop colour the look
@@ -188,6 +191,7 @@ pub(super) fn binds() -> Vec<Bind> {
             reprisekit::blue::Variant::default().name(),
         ),
         Bind::GlassColor(crate::appearancepage::GLASS_COLOR, lens!(glass_color)),
+        Bind::Contrast(crate::appearancepage::CONTRAST, lens!(color_scheme)),
         Bind::Named("mode", lens!(mode), crate::model::MODES),
         Bind::Scheme(
             crate::appearancepage::DARK_SCHEME,
@@ -529,6 +533,7 @@ impl Bind {
             | Bind::Quality(id, _)
             | Bind::Scheme(id, _, _)
             | Bind::GlassColor(id, _)
+            | Bind::Contrast(id, _)
             | Bind::Level(id, _, _)
             | Bind::Hex(id, _)
             | Bind::Icon(id, _)
@@ -565,6 +570,7 @@ impl Bind {
             | Bind::Quality(_, at)
             | Bind::Scheme(_, at, _)
             | Bind::GlassColor(_, at)
+            | Bind::Contrast(_, at)
             | Bind::Hex(_, at) => at.get_mut(s).push('\u{1}'),
             Bind::Num(_, at)
             | Bind::NamedNum(_, at, _)
@@ -847,6 +853,9 @@ pub fn write_form(form: &mut Form, s: &Settings) {
                     custom.swatch = Color::parse(&s.glass_custom);
                 }
                 c.selected = crate::appearancepage::glass_row(at.get(s), c.items.len());
+            }
+            (Bind::Contrast(_, at), Control::Combo(c)) => {
+                c.selected = crate::appearancepage::contrast_row(at.get(s));
             }
             (Bind::Level(_, at, first), Control::TrackBar(t)) => {
                 t.set((*at.get(s) - first).clamp(0, 100) as usize);
@@ -1279,6 +1288,16 @@ pub fn read_one(sheet: &PropSheet, id: &str, s: &mut Settings) {
                             s.glass_intensity = w.intensity.into();
                         }
                         *at.get_mut(s) = v;
+                    }
+                }
+                (Bind::Contrast(_, at), Control::Combo(c)) => {
+                    let picked = c.selected.checked_sub(1);
+                    match picked.and_then(|k| reprisekit::glass::contrast::Contrast::ALL.get(k)) {
+                        Some(k) => *at.get_mut(s) = k.name().into(),
+                        None if crate::appearancepage::contrast_row(at.get(s)) > 0 => {
+                            at.get_mut(s).clear()
+                        }
+                        None => {}
                     }
                 }
                 (Bind::Level(_, at, first), Control::TrackBar(t)) => {

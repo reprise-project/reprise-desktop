@@ -43,6 +43,10 @@ pub const GLASS_COLOR: &str = "glass-color";
 /// `[glass] intensity`, 0 to 100 ("42"); a program starts with `config.toml`'s.
 pub const GLASS_INTENSITY: &str = "glass-intensity";
 
+/// The High Contrast scheme Glass wears (`[appearance] color_scheme` under Glass), by name;
+/// empty for none. A program starts with `config.toml`'s.
+pub const GLASS_CONTRAST: &str = "glass-contrast";
+
 /// `[accessibility] text_size`, in percent ("150").
 pub const TEXT_SIZE: &str = "text-size";
 
@@ -52,7 +56,7 @@ pub const DOUBLE_CLICK_MS: &str = "double-click-ms";
 /// `[effects] reduce_motion`, `true` or `false`.
 pub const REDUCE_MOTION: &str = "reduce-motion";
 
-const KEYS: [&str; 16] = [
+const KEYS: [&str; 17] = [
     INTERFACE,
     BLUE_VARIANT,
     MODE,
@@ -61,6 +65,7 @@ const KEYS: [&str; 16] = [
     GLASS_OPAQUE_MAXIMIZED,
     GLASS_COLOR,
     GLASS_INTENSITY,
+    GLASS_CONTRAST,
     COLORS,
     ICON_THEME,
     SHELL_DLG,

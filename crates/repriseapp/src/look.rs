@@ -93,8 +93,8 @@ fn mode_dark(mode: &str) -> bool {
 /// interface named by [`reprisekit::interface::ENV`], light or dark per
 /// [`reprisekit::interface::MODE_ENV`] (Blue variant from [`reprisekit::blue::ENV`], Glass
 /// material, style and opaque maximized frames from [`reprisekit::glass::MATERIAL_ENV`],
-/// [`reprisekit::glass::STYLE_ENV`] and [`reprisekit::glass::OPAQUE_MAX_ENV`], colour and
-/// intensity from `glass`), else [`Theme::default`]; then a
+/// [`reprisekit::glass::STYLE_ENV`] and [`reprisekit::glass::OPAQUE_MAX_ENV`], colour,
+/// intensity and High Contrast scheme from `glass`), else [`Theme::default`]; then a
 /// [`reprisekit::theme::COLORS_ENV`] scheme is laid over it.
 pub(crate) fn theme_from_env(
     interface: Option<&str>,
@@ -130,6 +130,9 @@ pub(crate) fn theme_from_env(
                 .intensity
                 .and_then(|v| v.parse::<i64>().ok())
                 .map_or(plain.intensity, |i| i.clamp(0, 100) as u8),
+            contrast: glass
+                .contrast
+                .and_then(reprisekit::glass::contrast::Contrast::named),
             ..plain
         },
     );
@@ -150,6 +153,8 @@ pub(crate) struct GlassKeys<'a> {
     pub opaque_max: Option<&'a str>,
     pub color: Option<&'a str>,
     pub intensity: Option<&'a str>,
+    /// A High Contrast scheme's name, else none.
+    pub contrast: Option<&'a str>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -164,6 +169,8 @@ pub(crate) struct Look {
     /// through the portal after.
     glass_color: Option<String>,
     glass_intensity: Option<String>,
+    /// The High Contrast scheme Glass wears, read and followed as `glass_color` is.
+    glass_contrast: Option<String>,
     colors: Option<String>,
     icon_theme: String,
     /// `[fonts] shell_dlg`, read from `config.toml` at the start and
@@ -197,6 +204,7 @@ impl Look {
             glass_opaque_max: std::env::var(reprisekit::glass::OPAQUE_MAX_ENV).ok(),
             glass_color: Some(cfg.glass.color.hex()),
             glass_intensity: Some(cfg.glass.intensity.to_string()),
+            glass_contrast: cfg.glass.contrast.map(|c| c.name().into()),
             colors: std::env::var(reprisekit::theme::COLORS_ENV).ok(),
             icon_theme: std::env::var(reprisekit::icontheme::ENV)
                 .unwrap_or_else(|_| "hicolor".into()),
@@ -220,6 +228,7 @@ impl Look {
                 opaque_max: self.glass_opaque_max.as_deref(),
                 color: self.glass_color.as_deref(),
                 intensity: self.glass_intensity.as_deref(),
+                contrast: self.glass_contrast.as_deref(),
             },
             self.colors.as_deref(),
         );
@@ -298,6 +307,7 @@ impl Look {
             a::GLASS_OPAQUE_MAXIMIZED => self.glass_opaque_max.get_or_insert_default(),
             a::GLASS_COLOR => self.glass_color.get_or_insert_default(),
             a::GLASS_INTENSITY => self.glass_intensity.get_or_insert_default(),
+            a::GLASS_CONTRAST => self.glass_contrast.get_or_insert_default(),
             a::COLORS => self.colors.get_or_insert_default(),
             a::ICON_THEME => &mut self.icon_theme,
             _ => return false,

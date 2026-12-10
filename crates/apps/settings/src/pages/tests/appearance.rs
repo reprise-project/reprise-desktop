@@ -1703,17 +1703,78 @@ fn the_opaque_when_maximized_row_follows_the_style_default_and_writes_the_key() 
 }
 
 #[test]
-fn blue_and_glass_say_the_high_contrast_schemes_come_with_classic() {
+fn blue_says_the_high_contrast_schemes_come_with_classic_and_glass() {
     let id = crate::appearancepage::HIGH_CONTRAST_NOTE;
-    for interface in ["blue", "glass"] {
+    let s = under("blue");
+    assert_eq!(
+        lines(&s, Page::Appearance, id),
+        ["High contrast schemes come with Classic and Glass."]
+    );
+    inside_page(&s, Page::Appearance);
+    for interface in ["classic", "glass"] {
         let s = under(interface);
-        assert_eq!(
-            lines(&s, Page::Appearance, id),
-            ["High contrast schemes come with the Classic interface."],
+        assert!(
+            s.pages[Page::Appearance.index()].item(id).is_none(),
             "{interface}"
         );
-        inside_page(&s, Page::Appearance);
     }
-    let classic = under("classic");
-    assert!(classic.pages[Page::Appearance.index()].item(id).is_none());
+}
+
+#[test]
+fn glass_picks_a_high_contrast_scheme_and_greys_the_glass_rows() {
+    let p = Page::Appearance;
+    let id = appearancepage::CONTRAST;
+    let mut got = Settings {
+        interface: "glass".into(),
+        ..Settings::default()
+    };
+    let mut s = with(&got);
+    inside_page(&s, p);
+    assert_eq!(
+        rows(&s, p, id),
+        (
+            [
+                "None",
+                "High Contrast #1",
+                "High Contrast #2",
+                "High Contrast Black",
+                "High Contrast White"
+            ]
+            .map(String::from)
+            .to_vec(),
+            0
+        )
+    );
+    let glassy = ["glass_intensity", "glass_material", "glass_transparency"];
+    pick(&mut s, &mut got, p, id, 3);
+    assert_eq!(got.color_scheme, "High Contrast Black");
+    assert_eq!(
+        appearancepage::glass(&got).contrast,
+        Some(reprisekit::glass::contrast::Contrast::Black),
+        "the sample draws in it"
+    );
+    for row in glassy {
+        assert!(!enabled_on(&s, p, row), "{row} greys");
+    }
+    for row in ["glass_blur", "glass_streaks", "glass_opaque_max"] {
+        assert!(
+            !enabled_on(&s, p, row),
+            "{row} greys with the backdrop rows"
+        );
+    }
+    pick(&mut s, &mut got, p, id, 0);
+    assert_eq!(got.color_scheme, "");
+    for row in glassy {
+        assert!(enabled_on(&s, p, row), "{row} is back");
+    }
+    let brick = Settings {
+        color_scheme: "Brick".into(),
+        ..got.clone()
+    };
+    assert_eq!(
+        rows(&with(&brick), p, id).1,
+        0,
+        "a Classic scheme shows as None"
+    );
+    assert_eq!(appearancepage::glass(&brick).contrast, None);
 }

@@ -185,7 +185,7 @@ impl JobBox {
             if r.shown.is_some() || r.started.elapsed() < SHOW_AFTER {
                 return Woke::Nothing;
             }
-            let accent = repriseconf::current().glass.color;
+            let accent = repriseconf::current().glass.accent();
             r.shown = Some(CopyProgress::new(r.kind, &r.from, &r.to, accent));
             return Woke::Shown;
         }

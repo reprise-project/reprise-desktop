@@ -822,7 +822,10 @@ appearancepage-blue-scheme = { $variant ->
 }
 appearancepage-interface = &Interface:
 appearancepage-color-scheme = &Color scheme:
-appearancepage-high-contrast-note = High contrast schemes come with the Classic interface.
+appearancepage-high-contrast-note = High contrast schemes come with Classic and Glass.
+appearancepage-high-contrast = High contrast &palette:
+# The High contrast list's first row, for no High Contrast scheme.
+appearancepage-high-contrast-none = None
 appearancepage-mode = &Mode:
 # Between the two times of the dark hours.
 appearancepage-dark-hours-to = to

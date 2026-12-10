@@ -21,6 +21,8 @@ glass cut "Group box" x1
 glass cut "Message Text" x1
 glass cut "On the page" x1
 glass ellipsized "14/09/2026 21:40" x15
+glass-contrast-controls cut "Group box" x4
+glass-contrast-controls cut "On the page" x4
 glass-dark cut "Group box" x1
 glass-dark cut "Message Text" x1
 glass-dark cut "On the page" x1
