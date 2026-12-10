@@ -694,7 +694,7 @@ fn redraw_text(state: &mut State) {
 }
 
 /// The open popups and panels drawn in the fonts that keep their place on a fonts change.
-fn redraw_panels(state: &mut State) {
+pub(crate) fn redraw_panels(state: &mut State) {
     crate::calendarview::redraw(state);
     crate::notifycenter::redraw(state);
     crate::displaysview::refresh(state);

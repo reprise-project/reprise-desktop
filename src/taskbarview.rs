@@ -170,7 +170,7 @@ struct StartMix {
     dark: (Canvas, Option<Canvas>),
     lit: (Canvas, Option<Canvas>),
     held: bool,
-    scale: i32,
+    target: reprisekit::raster::Target,
     changed: Rect,
     /// What `lit` was drawn from; `dark` differs only in `start_hot`.
     state: TaskbarState,
@@ -181,7 +181,7 @@ struct StartMix {
 pub(crate) struct DrawnBar {
     pub(crate) state: TaskbarState,
     pub(crate) layout: TaskbarLayout,
-    pub(crate) scale: i32,
+    pub(crate) target: reprisekit::raster::Target,
     pub(crate) canvas: Canvas,
     pub(crate) orb: Option<Canvas>,
 }
@@ -263,9 +263,9 @@ impl Bar {
     /// Start's glow fades, the unlit end of the fade, which differs only in Start's cell.
     pub(crate) fn last_drawn(&self) -> Option<(&Canvas, &TaskbarLayout, &TaskbarState, i32)> {
         if let Some(d) = &self.drawn {
-            return Some((&d.canvas, &d.layout, &d.state, d.scale));
+            return Some((&d.canvas, &d.layout, &d.state, d.target.scale()));
         }
-        (self.start_mix.as_ref()).map(|m| (&m.dark.0, &m.layout, &m.state, m.scale))
+        (self.start_mix.as_ref()).map(|m| (&m.dark.0, &m.layout, &m.state, m.target.scale()))
     }
 }
 

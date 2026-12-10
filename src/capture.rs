@@ -257,6 +257,12 @@ impl Captures {
             || self.waiting.iter().any(|w| w.shows() == on)
     }
 
+    /// Whether a session of the remote desktop server shows `output`.
+    pub fn streams_remotely(&self, output: &Output) -> bool {
+        let on = Some(Shown::Output(output.clone()));
+        (self.sessions.iter()).any(|s| for_remote_desktop(s) && shown(&s.source()) == on)
+    }
+
     /// What the ongoing ext sessions show, those for the remote desktop server only `with_remote`,
     /// and those of the screen recorder's output `recorded` (an area of which it records) none.
     pub fn targets(
@@ -1760,6 +1766,7 @@ impl ImageCopyCaptureHandler for State {
     fn new_session(&mut self, session: Session) {
         let shows = shown(&session.source());
         self.captures.sessions.push(session);
+        self.sync_grey_text();
         if let Some(Shown::Window(w)) = shows
             && self.mark_suspended(w)
         {
@@ -1863,6 +1870,7 @@ impl ImageCopyCaptureHandler for State {
             .waiting
             .retain(|w| !matches!(w, Waiting::Ext { session: s, .. } if *s == session));
         crate::captureborder::refresh(self);
+        self.sync_grey_text();
         if let Some(Shown::Window(w)) = shows
             && self.mark_suspended(w)
         {

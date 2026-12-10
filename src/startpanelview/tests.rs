@@ -1256,7 +1256,7 @@ fn opening_and_closing_start_redraws_only_starts_part_of_the_bar() {
                 "{interface} open {open}: Start's part, not {part:?}"
             );
             assert_eq!(d.state.start_pressed, open);
-            let theme = h.state.config.theme.scaled(d.scale);
+            let theme = h.state.config.theme.scaled(d.target.scale());
             let mut want = Canvas::new(d.canvas.width, d.canvas.height);
             let s = &h.state;
             reprisekit::look::draw_taskbar(

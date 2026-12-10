@@ -562,9 +562,9 @@ mod tests {
         let mut want = Canvas::new(d.canvas.width, d.canvas.height);
         reprisekit::look::draw_taskbar(
             &mut want,
-            &h.state.config.theme.scaled(d.scale),
-            h.state.text.for_output(d.scale),
-            h.state.start_text.for_output(d.scale),
+            &h.state.config.theme.scaled(d.target.scale()),
+            h.state.text.for_output(d.target.scale()),
+            h.state.start_text.for_output(d.target.scale()),
             &d.layout,
             &d.state,
         );

@@ -366,6 +366,73 @@ fn a_dialog_draws_again_when_its_output_turns_and_grey_at_scale_2() {
     assert_eq!(doubled, drawn(&mut h, Subpixel::Off).0, "grey at scale 2");
 }
 
+/// A dialog and the taskbar draw grey while their output is magnified or streamed to a remote
+/// desktop, and per subpixel again once that stops.
+#[test]
+fn a_dialog_and_the_taskbar_draw_grey_while_their_output_is_magnified_or_streamed() {
+    use crate::magnifier::ZoomStep;
+    use crate::raster::Canvas;
+    use reprisekit::raster::{Lcd, Order, Target};
+    // The test set's Tahoma draws the bar grey; DejaVu Sans draws it per subpixel.
+    let toml = "[fonts]\nfamily = [\"DejaVu Sans\"]\nantialias = true\nsubpixel = \"auto\"\n";
+    let mut h = Harness::with_config(crate::config::Config::parse(toml).expect("the config"));
+    let one = h.output("TEST-1", 1024, 768);
+    crate::output::set_panel_order(&one, Order::Rgb);
+    h.pointer_to(500.0, 400.0);
+    h.state.open_dialog(Dialog::run(&[]));
+    let unseen = Some(Target::plain(7));
+    let lcd = |h: &Harness| h.state.dialogs.views[0].drawn_for.map(|t| t.lcd());
+    // The taskbar's kept picture, and the same bar drawn whole for `target`.
+    let bar = |h: &mut Harness, target: Target| {
+        h.state.redraw_taskbars();
+        let d = h.state.bars[0].drawn.as_ref().expect("the bar is drawn");
+        let mut whole = Canvas::new(d.canvas.width, d.canvas.height);
+        reprisekit::look::draw_taskbar(
+            &mut whole,
+            &h.state.config.theme.scaled(target.scale()),
+            h.state.text.for_target(target),
+            h.state.start_text.for_target(target),
+            &d.layout,
+            &d.state,
+        );
+        (d.target, d.canvas.pixels == whole.pixels)
+    };
+    let rgb = h.state.target_at(Some(&one));
+    let grey = Target::plain(1);
+    assert_eq!(rgb.lcd(), Some(Lcd::Rgb));
+    assert_eq!(lcd(&h), Some(Some(Lcd::Rgb)));
+    assert_eq!(bar(&mut h, rgb), (rgb, true));
+    assert!(!bar(&mut h, grey).1, "the bar's text is fringed");
+
+    h.state.zoom(ZoomStep::Toggle);
+    assert_eq!(h.state.target_at(Some(&one)), grey);
+    assert_eq!(lcd(&h), Some(None), "grey once zoomed");
+    assert_eq!(
+        bar(&mut h, grey),
+        (grey, true),
+        "the bar draws whole in grey"
+    );
+    h.state.dialogs.views[0].drawn_for = unseen;
+    h.state.zoom(ZoomStep::In);
+    assert_eq!(
+        h.state.dialogs.views[0].drawn_for, unseen,
+        "a deeper zoom draws nothing again"
+    );
+    h.state.toggle_magnifier();
+    assert_eq!(lcd(&h), Some(Some(Lcd::Rgb)), "back after");
+    assert_eq!(bar(&mut h, rgb), (rgb, true));
+
+    let mut rdp = h.connect_remote_capture((1024, 768));
+    let s = rdp.ext_session(&mut h);
+    assert_eq!(h.state.target_at(Some(&one)), grey);
+    assert_eq!(lcd(&h), Some(None), "grey once streamed");
+    assert_eq!(bar(&mut h, grey), (grey, true));
+    rdp.ext_end(&mut h, s);
+    assert_eq!(h.state.target_at(Some(&one)), rgb);
+    assert_eq!(lcd(&h), Some(Some(Lcd::Rgb)), "back after");
+    assert_eq!(bar(&mut h, rgb), (rgb, true));
+}
+
 #[test]
 fn create_new_task_opens_centred_on_its_window_on_that_windows_output() {
     let mut h = Harness::new();

@@ -502,7 +502,7 @@ impl State {
                 dark,
                 lit,
                 held,
-                scale,
+                target,
                 changed,
                 state,
                 layout: layout.clone(),
@@ -514,7 +514,7 @@ impl State {
             bar.start_mix = None;
             let size = (whole.width as u32, whole.height as u32);
             let (canvas, orb, damage) = match bar.drawn.take() {
-                Some(d) if d.scale == scale && (d.canvas.width, d.canvas.height) == size => {
+                Some(d) if d.target == target && (d.canvas.width, d.canvas.height) == size => {
                     let change = d.state.damage(&state, &d.layout, &layout);
                     let damage = reprisekit::look::taskbar_damage(&theme, text, &layout, change);
                     let mut canvas = d.canvas;
@@ -542,7 +542,7 @@ impl State {
             bar.drawn = Some(DrawnBar {
                 state,
                 layout,
-                scale,
+                target,
                 canvas,
                 orb: orb.map(|(c, _)| c),
             });
@@ -628,7 +628,7 @@ impl State {
             c.mix(h, c.bounds(), l);
             c
         });
-        let (held, scale) = (m.held, m.scale);
+        let (held, target) = (m.held, m.target);
         let whole = canvas.bounds();
         bar.orb_up = self
             .upload_bar(
@@ -637,7 +637,7 @@ impl State {
                 Some(whole),
                 orb.as_ref().map(|c| (c, true)),
                 held,
-                scale,
+                target.scale(),
             )
             .orb_up;
         self.place_bar(bar);
@@ -649,7 +649,7 @@ impl State {
             bar.drawn = Some(DrawnBar {
                 state,
                 layout: m.layout,
-                scale,
+                target,
                 canvas,
                 orb,
             });
