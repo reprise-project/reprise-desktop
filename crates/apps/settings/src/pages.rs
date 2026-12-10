@@ -31,7 +31,7 @@ mod network;
 mod system;
 mod thunderbolt;
 
-pub use appearance::{effects, fonts_and_icons, night_light, text_size_note};
+pub use appearance::{SMOOTH_W, effects, fonts_and_icons, night_light, smooth_w, text_size_note};
 pub use bind::{
     fill_layouts, follow, key_labels, keys_of, layout_selection, read_one, show_keys,
     system_layout, write, write_form, write_forms,

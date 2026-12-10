@@ -109,6 +109,11 @@ choices-qt-platform-themes-gtk3 = GTK 3
 choices-font-smoothings-grayscale = Grayscale
 choices-font-smoothings-subpixel = Subpixel (RGB)
 choices-font-smoothings-none = None
+# subpixels
+choices-subpixels-off = Off
+choices-subpixels-auto = Automatic
+choices-subpixels-rgb = RGB
+choices-subpixels-bgr = BGR
 # modes
 choices-modes-light = Light
 choices-modes-dark = Dark
@@ -266,6 +271,8 @@ pages-appearance-size = Si&ze:
 pages-appearance-font-smoothing = Font Smoothing
 pages-appearance-reprise-text = Reprise text:
 pages-appearance-smooth-the-edges = S&mooth the edges
+# The order of a screen's red, green and blue stripes that smoothed text draws its edges in.
+pages-appearance-subpixels = S&ubpixels:
 pages-appearance-other-programs = &Other programs:
 pages-appearance-icons = Icons
 pages-appearance-theme = &Theme:

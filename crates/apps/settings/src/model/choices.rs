@@ -242,6 +242,15 @@ pub const FONT_SMOOTHINGS: &Choices = &[
     ("none", || tr!("choices-font-smoothings-none")),
 ];
 
+/// `[fonts] subpixel`: the order Reprise's smoothed text draws its subpixels in. Mirrors
+/// `parse_subpixel` in `repriseconf::config`.
+pub const SUBPIXELS: &Choices = &[
+    ("off", || tr!("choices-subpixels-off")),
+    ("auto", || tr!("choices-subpixels-auto")),
+    ("rgb", || tr!("choices-subpixels-rgb")),
+    ("bgr", || tr!("choices-subpixels-bgr")),
+];
+
 /// `[appearance] mode`, in `AppearanceMode::ALL`'s order.
 pub const MODES: &Choices = &[
     ("light", || tr!("choices-modes-light")),
