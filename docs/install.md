@@ -177,6 +177,7 @@ Missing packages disable only their feature.
 - **iio-sensor-proxy:** Screen auto-rotation (`[display] auto_rotate`).
 - **colord:** Extra ICC profiles in Display > Color profile while colord runs.
 - **ddcutil and i2c-dev:** External monitor brightness over DDC/CI. Load `i2c-dev` at boot with `echo i2c-dev | sudo tee /etc/modules-load.d/i2c-dev.conf`.
+- **`/dev/udmabuf` access:** On Intel integrated graphics, windows drawn in shared memory are copied into textures by the GPU instead of the CPU. The `udmabuf` module (`CONFIG_UDMABUF`) makes the device. On Arch and Ubuntu it is `root:kvm` with mode 0660: add your user to `kvm`, or install a `uaccess` udev rule for it (libcamera ships one). Without it the CPU copies them.
 - **hwdata:** Graphics card names (`pci.ids`) in About Reprise and Task Manager.
 - **tzdata:** City coordinates (`zone1970.tab`) for night light times, `zone.tab` for automatic time zone, and the zone files for the time line on the Time Zone tab of Date and Time.
 - **Hardware video encoders:** VA-API (`intel-media-driver` on Intel, `libva-mesa-driver` or `mesa` on AMD) or `nvidia-utils` (CUDA and NVENC) for H.264, H.265, and AV1 encoding. Without one, FFmpeg encodes on CPU (`libx264`, `libx265`, `libsvtav1`), or Remote Desktop uses RemoteFX bitmaps.

@@ -142,7 +142,10 @@ impl Target {
 /// Sample `texture` past its edges as its edge pixels. A texture made to render into repeats by
 /// default, so a scaled draw of it (the magnifier, a shrinking still) would blend each edge with the
 /// opposite one; imported textures already clamp.
-fn clamp_to_edge(renderer: &mut GlesRenderer, texture: &GlesTexture) -> Result<(), String> {
+pub(crate) fn clamp_to_edge(
+    renderer: &mut GlesRenderer,
+    texture: &GlesTexture,
+) -> Result<(), String> {
     let id = texture.tex_id();
     renderer
         .with_context(|gl| {

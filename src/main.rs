@@ -259,6 +259,7 @@ mod windowrules;
 mod windowstill;
 mod winmenu;
 mod xwayland;
+mod zerocopy;
 mod zonewatch;
 
 use clap::Parser;

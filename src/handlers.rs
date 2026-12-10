@@ -77,7 +77,7 @@ impl CompositorHandler for State {
         let view = crate::samepixels::view(surface);
         on_commit_buffer_handler::<Self>(surface);
         if let Some(b) = self.backend.as_mut() {
-            b.shm_textures.committed(surface);
+            b.shm_textures.committed(&mut b.renderer, surface);
         }
         let view_kept = view == crate::samepixels::view(surface);
         let mut top = surface.clone();
@@ -137,7 +137,7 @@ impl CompositorHandler for State {
     fn destroyed(&mut self, surface: &WlSurface) {
         self.closing_destroy(surface);
         if let Some(b) = self.backend.as_mut() {
-            b.shm_textures.surface_gone(&surface.id());
+            b.shm_textures.surface_gone(&mut b.renderer, &surface.id());
         }
     }
 }

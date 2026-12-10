@@ -7,7 +7,8 @@
 //! resizing window gets a new texture on every commit and is left alone until it settles.
 //!
 //! Only `Argb8888` and `Xrgb8888` buffers are re-backed: both are stored as `Argb8888`,
-//! and an opaque buffer's alpha is ignored when drawn.
+//! and an opaque buffer's alpha is ignored when drawn. A buffer `zerocopy` copies on the GPU is
+//! left alone.
 
 use smithay::backend::allocator::{
     Allocator, Fourcc, Modifier,
@@ -35,6 +36,7 @@ pub struct ShmTextures {
     display: Arc<EGLDisplayHandle>,
     committed: HashMap<ObjectId, Weak<WlSurface>>,
     seen: HashMap<ObjectId, Entry>,
+    zero: Option<crate::zerocopy::ZeroCopy>,
 }
 
 struct Entry {
@@ -86,22 +88,33 @@ fn linear_format(format: wl_shm::Format) -> Option<Fourcc> {
 }
 
 impl ShmTextures {
-    pub fn new(gbm: GbmDevice<DrmDeviceFd>, renderer: &GlesRenderer) -> Self {
+    pub fn new(
+        gbm: GbmDevice<DrmDeviceFd>,
+        renderer: &mut GlesRenderer,
+        zero: Option<crate::zerocopy::ZeroCopy>,
+    ) -> Self {
         ShmTextures {
             allocator: GbmAllocator::new(gbm, GbmBufferFlags::RENDERING),
             display: renderer.egl_context().display().get_display_handle(),
             committed: HashMap::new(),
             seen: HashMap::new(),
+            zero,
         }
     }
 
     /// `id`'s surface was destroyed.
-    pub fn surface_gone(&mut self, id: &ObjectId) {
+    pub fn surface_gone(&mut self, renderer: &mut GlesRenderer, id: &ObjectId) {
         self.committed.remove(id);
         self.seen.remove(id);
+        if let Some(zero) = &mut self.zero {
+            zero.surface_gone(renderer, id);
+        }
     }
 
-    pub fn committed(&mut self, surface: &WlSurface) {
+    pub fn committed(&mut self, renderer: &mut GlesRenderer, surface: &WlSurface) {
+        if let Some(zero) = &mut self.zero {
+            zero.committed(renderer, surface);
+        }
         self.committed
             .entry(surface.id())
             .or_insert_with(|| surface.downgrade());
@@ -112,6 +125,9 @@ impl ShmTextures {
     /// renders. Surfaces not imported yet stay for the next frame.
     pub fn update(&mut self, renderer: &mut GlesRenderer) {
         prune(&mut self.seen);
+        if let Some(zero) = &mut self.zero {
+            zero.prune(renderer);
+        }
         if self.committed.is_empty() {
             return;
         }
@@ -138,6 +154,10 @@ impl ShmTextures {
         surface: &WlSurface,
     ) -> Option<()> {
         let id = surface.id();
+        if self.zero.as_ref().is_some_and(|z| z.shows(&id)) {
+            self.seen.remove(&id);
+            return Some(());
+        }
         let linear_commit = match self.seen.get(&id).map(|e| &e.seen) {
             Some(Seen::Linear(l)) => Some((l.texture.tex_id(), l.commit)),
             _ => None,
