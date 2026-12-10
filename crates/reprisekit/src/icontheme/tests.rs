@@ -1,7 +1,7 @@
 use super::cache::{HIT_CAP, MISS_CAP};
 use super::decode::{
-    SPENT, SVG_MAX_BYTES, SVG_MAX_IMAGES, SVG_MAX_PICTURE_PIXELS, SVG_MAX_WORK, parse_xml,
-    svg_over_budget, svg_side,
+    SPENT, SVG_MAX_BYTES, SVG_MAX_IMAGES, SVG_MAX_PICTURE_PIXELS, SVG_MAX_WORK, draw_svg,
+    parse_xml, svg_over_budget, svg_side,
 };
 use super::*;
 use crate::raster::Canvas;
@@ -2007,7 +2007,7 @@ fn an_svg_whose_pictures_name_nested_groups_is_refused_before_usvg_builds_it() {
 }
 
 /// usvg looks each element's inherited style up through its ancestors: 1000 nested groups
-/// around 18 000 rects take it a third of a second, priced as the rects alone.
+/// around 18 000 rects take it a third of a second.
 #[test]
 fn an_svg_nested_deeper_than_icons_nest_is_refused() {
     let nested = |depth: usize, rects: usize| {
@@ -2018,8 +2018,305 @@ fn an_svg_nested_deeper_than_icons_nest_is_refused() {
     let p = tmp("nested.svg");
     assert!(decode_bytes(&p, nested(60, 1).as_bytes(), 16, true).is_some());
     let deep = nested(1000, 18_000);
-    assert!(parse_xml(&deep, SVG_MAX_WORK).is_ok());
     assert!(decode_bytes(&p, deep.as_bytes(), 16, true).is_none());
+}
+
+/// usvg and resvg recurse once per level of nesting and per link of a reference chain, nesting
+/// inside each target included.
+#[test]
+fn parse_xml_refuses_references_nested_too_deep() {
+    fn chain(defs: &str, levels: usize) -> String {
+        let last = levels - 1;
+        budget_svg(&format!(
+            r##"{defs}<rect width="16" height="16" fill="url(#p{last})"/>"##
+        ))
+    }
+    fn pattern_defs(levels: usize, nest: usize) -> String {
+        let mut s = format!(r##"<pattern id="p0" width="1" height="1">{SHAPE}</pattern>"##);
+        for k in 1..levels {
+            s += &format!(
+                r##"<pattern id="p{k}" width="1" height="1">{}<rect width="9" height="9" fill="url(#p{})"/>{}</pattern>"##,
+                "<g>".repeat(nest),
+                k - 1,
+                "</g>".repeat(nest)
+            );
+        }
+        s
+    }
+    fn patterns(levels: usize, nest: usize) -> String {
+        chain(&pattern_defs(levels, nest), levels)
+    }
+    fn shared_ids(levels: usize) -> String {
+        let empty: String = (0..levels)
+            .map(|k| format!(r##"<pattern id="p{k}"/>"##))
+            .collect();
+        chain(&(empty + &pattern_defs(levels, 0)), levels)
+    }
+    fn spaced_hrefs(levels: usize) -> String {
+        let mut s = format!(r##"<pattern id="p0" width="1" height="1">{SHAPE}</pattern>"##);
+        for k in 1..levels {
+            s += &format!(
+                r##"<pattern id="p{k}" href=" #c{k}"/><pattern id="c{k}" width="1" height="1"><rect width="9" height="9" fill="url(#p{})"/></pattern>"##,
+                k - 1
+            );
+        }
+        chain(&s, levels)
+    }
+    fn inherited(levels: usize, attr: &str, tag: &str) -> String {
+        let shape = r##"<path d="M1 1L9 9"/>"##;
+        let mut s = format!(r##"<{tag} id="d0">{shape}</{tag}>"##);
+        for k in 1..levels {
+            s += &format!(
+                r##"<g {attr}="url(#d{})"><{tag} id="d{k}" width="1" height="1">{shape}</{tag}></g>"##,
+                k - 1
+            );
+        }
+        let last = levels - 1;
+        budget_svg(&format!(
+            r##"{s}<path d="M1 1L9 9" {attr}="url(#d{last})"/>"##
+        ))
+    }
+    fn masks(levels: usize) -> String {
+        let mut s = format!(r##"<mask id="m0">{SHAPE}</mask>"##);
+        for k in 1..levels {
+            s += &format!(
+                r##"<mask id="m{k}"><g mask="url(#m{})">{SHAPE}</g></mask>"##,
+                k - 1
+            );
+        }
+        let last = levels - 1;
+        budget_svg(&format!(r##"{s}<g mask="url(#m{last})">{SHAPE}</g>"##))
+    }
+    fn pictures(levels: usize) -> String {
+        let mut s = r##"<filter id="f0"><feFlood flood-color="#f00"/></filter>"##.to_string();
+        for k in 1..levels {
+            s += &format!(
+                r##"<filter id="f{k}"><feImage href="#g{k}"/></filter><g id="g{k}" filter="url(#f{})">{SHAPE}</g>"##,
+                k - 1
+            );
+        }
+        let last = levels - 1;
+        budget_svg(&format!(
+            r##"<defs>{s}</defs><g filter="url(#f{last})">{SHAPE}</g>"##
+        ))
+    }
+    fn used_patterns(levels: usize) -> String {
+        let mut s = format!(r##"<pattern id="p0" width="1" height="1">{SHAPE}</pattern>"##);
+        for k in 1..levels {
+            s += &format!(
+                r##"<pattern id="p{k}" width="1" height="1"><use href="#u{k}"/></pattern><g id="u{k}"><rect width="9" height="9" fill="url(#p{})"/></g>"##,
+                k - 1
+            );
+        }
+        chain(&format!("<defs>{s}</defs>"), levels)
+    }
+    fn clips(levels: usize) -> String {
+        let mut s = format!(r##"<clipPath id="c0">{SHAPE}</clipPath>"##);
+        for k in 1..levels {
+            s += &format!(
+                r##"<clipPath id="c{k}" clip-path="url(#c{})">{SHAPE}</clipPath>"##,
+                k - 1
+            );
+        }
+        let last = levels - 1;
+        budget_svg(&format!(r##"{s}<g clip-path="url(#c{last})">{SHAPE}</g>"##))
+    }
+    fn styled(levels: usize, lead: &str, between: &str) -> String {
+        let mut css = lead.to_string();
+        let mut s = format!(r##"<pattern id="p0" width="1" height="1">{SHAPE}</pattern>"##);
+        for k in 1..levels {
+            if k > 1 {
+                css += between;
+            }
+            css += &format!(".c{k}{{fill:url(#p{})}}", k - 1);
+            s += &format!(
+                r##"<pattern id="p{k}" width="1" height="1"><rect class="c{k}" width="9" height="9"/></pattern>"##
+            );
+        }
+        let last = levels - 1;
+        budget_svg(&format!(
+            r##"<style>{css}</style>{s}<rect width="16" height="16" fill="url(#p{last})"/>"##
+        ))
+    }
+    fn gradients(n: usize) -> String {
+        let (mut css, mut s) = (String::new(), String::new());
+        for k in 0..n {
+            css += &format!(".st{k}{{fill:url(#g{k});}}");
+            s += &format!(
+                r##"<linearGradient id="g{k}"><stop offset="0"/><stop offset="1" stop-color="#fff"/></linearGradient><rect class="st{k}" width="9" height="9"/>"##
+            );
+        }
+        budget_svg(&format!("<style>{css}</style><g>{s}</g>"))
+    }
+    fn clipped_gradients(n: usize) -> String {
+        let (mut css, mut s) = (String::new(), String::new());
+        for k in 0..n {
+            css += &format!(".st{k}{{fill:url(#g{k});}}");
+            s += &format!(
+                r##"<linearGradient id="g{k}"><stop offset="0"/></linearGradient><clipPath id="c{k}">{SHAPE}</clipPath><rect class="st{k}" clip-path="url(#c{k})" width="9" height="9"/>"##
+            );
+        }
+        budget_svg(&format!("<style>{css}</style><g>{s}</g>"))
+    }
+    let accepted = |svg: &str| parse_xml(svg, SVG_MAX_WORK).is_ok();
+    assert!(!accepted(&patterns(600, 0)), "600 patterns are refused");
+    assert!(!accepted(&clips(2_500)), "2500 clip paths are refused");
+    assert!(
+        !accepted(&patterns(32, 58)),
+        "32 patterns nested 58 deep are refused"
+    );
+    assert!(
+        !accepted(&styled(60, "", "")),
+        "60 patterns a style chains are refused"
+    );
+    assert!(
+        !accepted(&styled(60, "<!---->", "")),
+        "60 patterns a style chains after a comment are refused"
+    );
+    assert!(
+        !accepted(&styled(60, "", "<!---->")),
+        "60 patterns a style chains between comments are refused"
+    );
+    assert!(
+        !accepted(&shared_ids(600)),
+        "600 patterns each sharing its id with an empty pattern are refused"
+    );
+    assert!(
+        !accepted(&spaced_hrefs(600)),
+        "600 patterns named through an href with spaces are refused"
+    );
+    for (attr, tag) in [
+        ("fill", "pattern"),
+        ("stroke", "pattern"),
+        ("marker-start", "marker"),
+        ("marker-mid", "marker"),
+        ("marker-end", "marker"),
+    ] {
+        assert!(
+            !accepted(&inherited(600, attr, tag)),
+            "600 of {tag} each inside a group whose {attr} names the one before are refused"
+        );
+    }
+    let context = format!(
+        r##"<pattern id="p" width="1" height="1">{SHAPE}</pattern><marker id="m"><path d="M0 0L1 1" fill="context-fill"/></marker><path d="M1 1L9 9" fill="url(#p)" marker-start="url(#m)"/>"##
+    );
+    assert!(
+        !accepted(&budget_svg(&context)),
+        "a marker's context paint beside a pattern is refused"
+    );
+    assert!(accepted(&patterns(10, 0)), "10 patterns are accepted");
+    assert!(accepted(&clips(10)), "10 clip paths are accepted");
+    assert!(
+        accepted(&patterns(2, 58)),
+        "2 patterns nested 58 deep are accepted"
+    );
+    assert!(
+        accepted(&styled(6, "", "")),
+        "6 patterns a style chains are accepted"
+    );
+    assert!(
+        accepted(&gradients(30)),
+        "30 gradients a style names are accepted"
+    );
+    assert!(
+        accepted(&clipped_gradients(30)),
+        "30 clip paths beside 30 gradients a style names are accepted"
+    );
+    let longest = |chain: &dyn Fn(usize) -> String| {
+        (2..).take_while(|&n| accepted(&chain(n))).last().unwrap()
+    };
+    let flat = |n| patterns(n, 0);
+    let nested = |n| patterns(n, 58);
+    let css = |n| styled(n, "", "");
+    let filled = |n| inherited(n, "fill", "pattern");
+    let marked = |n| inherited(n, "marker-start", "marker");
+    let masked = |n| masks(n);
+    let pictured = |n| pictures(n);
+    let used = |n| used_patterns(n);
+    for svg in [
+        flat(longest(&flat)),
+        nested(longest(&nested)),
+        clips(longest(&clips)),
+        css(longest(&css)),
+        filled(longest(&filled)),
+        marked(longest(&marked)),
+        masked(longest(&masked)),
+        pictured(longest(&pictured)),
+        used(longest(&used)),
+    ] {
+        let on = |stack: usize, draw: fn(&[u8]) -> bool| {
+            let svg = svg.clone();
+            std::thread::Builder::new()
+                .stack_size(stack)
+                .spawn(move || draw(svg.as_bytes()))
+                .unwrap()
+                .join()
+                .unwrap()
+        };
+        assert!(
+            on(512 * 1024, |svg| draw_svg(&tmp("chain.svg"), svg, 16, true)
+                .is_some()),
+            "the deepest references accepted draw on a 512 KiB stack"
+        );
+        assert!(
+            on(256 * 1024, |svg| decode_bytes(
+                &tmp("chain.svg"),
+                svg,
+                16,
+                true
+            )
+            .is_some()),
+            "the deepest references accepted decode from a 256 KiB caller thread"
+        );
+    }
+}
+
+/// The pricing walk reads links usvg ignores, so a loop it meets need not be one usvg cuts.
+#[test]
+fn parse_xml_refuses_a_link_back_into_an_element_being_priced() {
+    let refused = |body: &str| parse_xml(&budget_svg(body), SVG_MAX_WORK).is_err();
+    let deep = |inside: &str| format!("{}{inside}{}", "<g>".repeat(58), "</g>".repeat(58));
+    let named: String = (1..=100).map(|k| format!(" url(#c{k})")).collect();
+    let mut nested = format!(
+        r##"<g data-x="{named}"/><pattern id="p0" width="1" height="1">{SHAPE}</pattern>"##
+    );
+    let mut used = nested.clone();
+    for k in 1..=100 {
+        let rect = format!(r##"<rect width="9" height="9" fill="url(#p{})"/>"##, k - 1);
+        let group = format!(r##"<g id="c{k}" data-y="url(#p{k})">{}</g>"##, deep(&rect));
+        nested += &format!(r##"<pattern id="p{k}" width="1" height="1">{group}</pattern>"##);
+        used += &format!(
+            r##"<pattern id="p{k}" width="1" height="1"><use href="#c{k}"/></pattern><defs>{group}</defs>"##
+        );
+    }
+    let fill = r##"<rect width="16" height="16" fill="url(#p100)"/>"##;
+    assert!(
+        refused(&format!("{nested}{fill}")),
+        "100 patterns whose groups name them back are refused"
+    );
+    assert!(
+        refused(&format!("{used}{fill}")),
+        "100 patterns whose used groups name them back are refused"
+    );
+    let rects = r#"<rect width="1" height="1"/>"#.repeat(8_000);
+    let masked = r##"<rect width="9" height="9" mask="url(#m)"/>"##.repeat(5_000);
+    let mask = format!(
+        r##"<g data-x="url(#c)"/><mask id="m"><g id="c" data-y="url(#m)">{rects}</g></mask>{masked}"##
+    );
+    assert!(
+        refused(&mask),
+        "a mask whose group names it back is refused"
+    );
+}
+
+/// usvg copies a `<tref>`'s target text for each one.
+#[test]
+fn parse_xml_refuses_a_text_reference() {
+    let body = r##"<text id="t">text</text><text><tref href="#t"/></text>"##;
+    assert_eq!(
+        parse_xml(&budget_svg(body), SVG_MAX_WORK).err(),
+        Some("a text reference")
+    );
 }
 
 #[test]
