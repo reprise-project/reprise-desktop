@@ -1049,6 +1049,38 @@ fn yes_on_the_recovered_question_opens_the_picture_unsaved_and_a_save_removes_th
 }
 
 #[test]
+fn a_recovery_file_one_paint_offers_or_holds_open_is_not_offered_by_another() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut ctx = test_ctx();
+    edited_picture(dir.path(), &mut ctx).keep_for_recovery(dir.path(), 1, "cat");
+    let kept = reprisefs::recovery::found(dir.path(), "png");
+    let started = || {
+        let mut p = Paint::new(None);
+        p.rescue_dir = Some(dir.path().to_path_buf());
+        p.offer_recovered();
+        p
+    };
+    let mut first = started();
+    let (what, win) = prompt_up(&first).expect("the question is up");
+    assert_eq!(what, Prompt::Recovered(kept[0].clone()));
+    assert!(
+        started().prompt.is_empty(),
+        "the first holds it while it asks"
+    );
+
+    first.event(win, key(0xff0d, false), &mut ctx);
+    assert_eq!(first.rescued, Some(kept[0].clone()));
+    assert!(started().prompt.is_empty(), "nor while its picture is open");
+
+    drop(first);
+    assert_eq!(
+        prompt_up(&started()).map(|(what, _)| what),
+        Some(Prompt::Recovered(kept[0].clone())),
+        "free once it closes"
+    );
+}
+
+#[test]
 fn no_on_the_recovered_question_sends_the_picture_to_the_recycle_bin_and_offers_the_next() {
     let tmp = tempfile::tempdir().unwrap();
     let _bin = reprisefs::trash::TempBin::at(tmp.path());

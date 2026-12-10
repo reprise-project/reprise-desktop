@@ -170,6 +170,8 @@ struct Paint {
     rescue_dir: Option<PathBuf>,
     /// The recovery file the picture came from, deleted once it is saved or let go.
     rescued: Option<PathBuf>,
+    /// The claims on the recovery files offered and on `rescued`, so no other Paint offers them.
+    claims: Vec<reprisefs::recovery::Claim>,
     /// Takes each file opened or saved.
     recent: Recent,
     /// The picture has unsaved changes, which holds off a log off; read on the bus's thread.
@@ -283,6 +285,7 @@ impl Paint {
             recent: Recent::at(DESKTOP, None),
             unsaved: Arc::default(),
             rescued: None,
+            claims: Vec::new(),
             edit_colors: None,
             alt_arm: AltArm::default(),
             shift: false,

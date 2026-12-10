@@ -536,16 +536,17 @@ impl Paint {
         }
     }
 
-    /// Offers the recovery files left in the recovery folder, one question at a time, each naming
-    /// its picture and its place in the run. The folder is listed on [`Paint::home`] for
+    /// Offers the recovery files left in the recovery folder that no other Paint holds, one
+    /// question at a time, each naming its picture and its place in the run, and claims them
+    /// while they are asked about. The folder is listed on [`Paint::home`] for
     /// [`state::START_WAIT`]; past it, or while the custom colours' read holds the worker, its
     /// files are offered at the next start.
     pub(crate) fn offer_recovered(&mut self) {
         let Some(dir) = self.rescue_dir.clone() else {
             return;
         };
-        let found = move || reprisefs::recovery::found(&dir, RECOVERY.extension());
-        let files = self
+        let found = move || reprisefs::recovery::claim_found(&dir, RECOVERY.extension());
+        let claims = self
             .home()
             .ask(state::START_WAIT, found)
             .unwrap_or_else(|| {
@@ -554,6 +555,8 @@ impl Paint {
                 );
                 Vec::new()
             });
+        let files: Vec<PathBuf> = claims.iter().map(|c| c.path().to_path_buf()).collect();
+        self.claims.extend(claims);
         let count = files.len();
         for (i, file) in files.into_iter().enumerate() {
             let (name, index) = (recovered_name(&file), i + 1);
@@ -566,13 +569,14 @@ impl Paint {
         }
     }
 
-    /// Yes opens the picture in `file` as an unsaved Untitled one and offers no more files; No
-    /// sends the file to the Recycle Bin, or says it stays when the bin refuses it, and the next is
-    /// offered. Closing the question keeps the files for the next start.
+    /// Yes opens the picture in `file` as an unsaved Untitled one, keeping its claim, and offers
+    /// no more files; No sends the file to the Recycle Bin, or says it stays when the bin refuses
+    /// it, and the next is offered. Closing the question keeps the files for the next start.
     pub(crate) fn recovered_answered(&mut self, file: PathBuf, answer: Option<usize>) -> Reply {
         match answer {
             Some(0) => {
                 self.prompt.withdraw(|p| matches!(p, Prompt::Recovered(_)));
+                self.claims.retain(|c| c.path() == file);
                 match file::load(&file) {
                     Ok(img) => {
                         self.doc = Doc::new(img);
@@ -583,11 +587,14 @@ impl Paint {
                         self.hscroll.top = 0;
                         self.vscroll.top = 0;
                     }
-                    Err(e) => self.error(tr!(
-                        "open-failed",
-                        path = file.display().to_string(),
-                        error = e
-                    )),
+                    Err(e) => {
+                        self.claims.clear();
+                        self.error(tr!(
+                            "open-failed",
+                            path = file.display().to_string(),
+                            error = e
+                        ));
+                    }
                 }
             }
             Some(_) => {
@@ -597,9 +604,11 @@ impl Paint {
                     let name = recovered_name(&file);
                     self.error(tr!("recycle-failed", name = name, error = e.to_string()));
                 }
+                self.claims.retain(|c| c.path() != file);
             }
             None => {
                 self.prompt.withdraw(|p| matches!(p, Prompt::Recovered(_)));
+                self.claims.clear();
             }
         }
         Reply::redraw_all()
@@ -607,10 +616,11 @@ impl Paint {
 
     /// The recovered picture was saved or let go: its recovery file goes.
     fn forget_rescued(&mut self) {
-        if let Some(file) = self.rescued.take()
-            && let Err(e) = std::fs::remove_file(&file)
-        {
-            log::warn!("remove {}: {e}", file.display());
+        if let Some(file) = self.rescued.take() {
+            if let Err(e) = std::fs::remove_file(&file) {
+                log::warn!("remove {}: {e}", file.display());
+            }
+            self.claims.retain(|c| c.path() != file);
         }
     }
 
