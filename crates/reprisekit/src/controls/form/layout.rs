@@ -201,7 +201,9 @@ impl Form {
                     } => fit::Kind::TextRight {
                         need: measure(text),
                     },
-                    Control::Combo(c) if c.elide => fit::Kind::Stretch { need: 0 },
+                    Control::Combo(c) if c.elide || c.edit.is_some() => {
+                        fit::Kind::Stretch { need: 0 }
+                    }
                     Control::Combo(c) => {
                         let inset = r.width - combo::layout(c, r, &cm).text.width;
                         let widest = c.items.iter().map(|i| measure(&i.text)).max();
@@ -308,9 +310,12 @@ impl Form {
         if bounds.is_empty() {
             return lay;
         }
-        // A popup's list stays where the compositor put it.
+        // A hosted list widens inside the host's room, else from where the host put it.
         if cb.list_at.is_some() {
-            bounds.x = lay.list.x;
+            match self.rendered.room.get() {
+                Some(room) => bounds = room,
+                None => bounds.x = lay.list.x,
+            }
         }
         combo::widen_within_to(&mut lay, need, bounds);
         lay

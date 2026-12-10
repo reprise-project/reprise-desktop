@@ -16,6 +16,7 @@ use crate::controls::listbox::{self, ListBox};
 use crate::controls::metrics::ControlMetrics;
 use crate::controls::multiedit;
 use crate::controls::navbuttons;
+use crate::controls::pathcomplete::PathComplete;
 use crate::controls::scrollbar::ThumbDrag;
 use crate::controls::timefield::{self, TimeField};
 use crate::controls::treeview::{self, TreeView};
@@ -39,6 +40,7 @@ pub use keys::{Key, ctrl_key, flat_key, shove_dir, special_key};
 use tip::LabelTip;
 
 mod access_tree;
+mod complete;
 mod consent;
 mod draw;
 mod field;
@@ -282,6 +284,9 @@ pub struct Form {
     /// The caret blink's shown half. reprisekit has no timer; the host flips
     /// this and redraws.
     pub caret: bool,
+    /// Whether typing reaches the form. False (a host's switcher or menu holds the keys) draws
+    /// its focused field unlit while the form keeps the focus.
+    pub keyed: bool,
     pub font: DialogFont,
     /// Whether the form's left-aligned labels and lines are laid out at
     /// the column their first glyph inks in, rather than at their pen:
@@ -317,6 +322,8 @@ pub struct Form {
     /// The last left press on a field, by item, pairing the next into a double click
     /// ([`Form::press`]).
     clicks: DoubleClick<usize>,
+    /// The editable combo, by id, whose typed path completes ([`Form::set_completion`]).
+    completion: Option<(&'static str, Box<PathComplete>)>,
 }
 
 /// A scrolled form's window onto the surface: every item but those in `keep` draws and takes
@@ -350,6 +357,9 @@ struct Rendered {
     list_need: RefCell<Vec<Option<(u64, i32)>>>,
     /// The last draw's canvas in logical px, which an open list widens inside.
     bounds: Cell<Rect>,
+    /// The room a host gave a hosted list ([`Form::drop_within`]), which it widens inside
+    /// in place of `bounds`.
+    room: Cell<Option<Rect>>,
     /// Whether the last draw's look lights parts under the pointer
     /// ([`crate::look::Look::lights_pointer`]); any other lights only a
     /// held push button.
@@ -567,6 +577,9 @@ pub enum Part {
         tile: usize,
         at: (i32, i32),
     },
+    /// An editable combo's path completion list ([`Form::set_completion`]): a row, or `None` on
+    /// its frame or scrollbar.
+    Completion(Option<usize>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -595,6 +608,7 @@ impl Form {
             pointer: Pointer::new(),
             point: None,
             caret: true,
+            keyed: true,
             font: DialogFont::Ui,
             labels_at_ink: false,
             field_drop: None,
@@ -609,6 +623,7 @@ impl Form {
             arm: None,
             paste_to: None,
             clicks: DoubleClick::default(),
+            completion: None,
         };
         let first = (0..form.items.len()).find(|&i| form.tab_stop(i));
         form.set_focus(first);

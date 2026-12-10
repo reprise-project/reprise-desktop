@@ -5,7 +5,8 @@
 //! takes [`Layout::client`] and [`form`], which grows with the form.
 
 use crate::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H, ROW_H};
-use crate::controls::form::{BAND_ABOVE, Form, Item};
+use crate::controls::combo::Combo;
+use crate::controls::form::{BAND_ABOVE, Control, Form, Item};
 use crate::controls::msgbox;
 use crate::raster::{Canvas, Rect};
 use crate::text::{TextRenderer, split_mnemonic, wrap};
@@ -363,10 +364,42 @@ pub fn delete_default_index(buttons: &[impl AsRef<str>], erase: bool) -> usize {
         .unwrap_or(0)
 }
 
+/// A template's field: its label, `&` before the access key, and the editable combo it labels.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Field {
+    pub label: String,
+    pub combo: Combo,
+}
+
+/// The ids of a field's label and combo in [`field_form`].
+pub const FIELD_IDS: [&str; 2] = ["label", "field"];
+
 /// A form over a client-side `lay` with no field: the icon, top-aligned text with each line where
 /// `lay` puts it ([`Item::tops`]) and `buttons` left to right, the `default`-th ringed and
 /// focused, the buttons on the band ([`Form::band`]). Panics past four buttons.
 pub fn form(lay: &Layout, icon: Option<Canvas>, buttons: &[String], default: usize) -> Form {
+    build(lay, icon, None, buttons, default)
+}
+
+/// [`form`] with `field` at `lay.field`, its label at `lay.field_label`: the field has the focus
+/// and the `default`-th button the ring.
+pub fn field_form(
+    lay: &Layout,
+    icon: Option<Canvas>,
+    field: Field,
+    buttons: &[String],
+    default: usize,
+) -> Form {
+    build(lay, icon, Some(field), buttons, default)
+}
+
+fn build(
+    lay: &Layout,
+    icon: Option<Canvas>,
+    field: Option<Field>,
+    buttons: &[String],
+    default: usize,
+) -> Form {
     let mut items = Vec::new();
     if let Some(r) = lay.icon {
         items.push(Item::picture("icon", r, icon));
@@ -382,11 +415,20 @@ pub fn form(lay: &Layout, icon: Option<Canvas>, buttons: &[String], default: usi
         let tops = lay.lines.iter().map(|(l, _)| l.y - first.y).collect();
         items.push(Item::lines("text", r, &lines).indent_px(step).tops(tops));
     }
+    let focus = match field.zip(lay.field_label.zip(lay.field)) {
+        Some((f, (label, at))) => {
+            let [label_id, field_id] = FIELD_IDS;
+            items.push(Item::label(label_id, label, &f.label));
+            items.push(Item::new(field_id, at, Control::Combo(f.combo)));
+            field_id
+        }
+        None => BUTTON_IDS[default],
+    };
     for (i, (r, label)) in lay.buttons.iter().zip(buttons).enumerate() {
         items.push(Item::button(BUTTON_IDS[i], *r, label, true, i == default));
     }
     let mut form = Form::new(items);
-    form.focus_id(BUTTON_IDS[default]);
+    form.focus_id(focus);
     if let Some(first) = lay.buttons.first() {
         let band_y = first.y - BAND_ABOVE;
         form.band = Some(Rect::new(0, band_y, lay.size.0, lay.size.1 - band_y));

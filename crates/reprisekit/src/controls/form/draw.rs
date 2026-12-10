@@ -162,7 +162,7 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, form: &Form, cues: b
     for (i, it) in form.items.iter().enumerate() {
         let focused = form.focus == Some(i) && it.focusable();
         let cue = focused && cues;
-        let keyed = focused && p.active;
+        let keyed = focused && p.active && form.keyed;
         let placed = form.at(it);
         let r = placed.scaled(s);
         let clip = form.clip_of(it);
@@ -361,7 +361,7 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, form: &Form, cues: b
                     &lay,
                     focused,
                     cue,
-                    Caret::Unfocused,
+                    Caret::new(keyed && combo.edit.is_some(), form.caret),
                     combo::ComboLit { frame, drop },
                     px,
                 );
@@ -711,4 +711,5 @@ fn draw_open_popups(c: &mut Canvas, text: &TextRenderer, p: &Paint, form: &Form,
             _ => {}
         }
     }
+    form.draw_completion(c, text, p, px);
 }

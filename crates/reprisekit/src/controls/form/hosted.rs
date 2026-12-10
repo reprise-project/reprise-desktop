@@ -8,6 +8,30 @@ use crate::theme::Theme;
 
 use super::{Control, Form};
 
+impl Form {
+    /// Whether a host shows the open combo list and colour popup ([`Hosted::host`]).
+    pub fn is_hosted(&self) -> bool {
+        self.hosted
+    }
+
+    /// Places the open combo's just opened list inside `room`, `most` rows at most, as
+    /// [`Combo::drop_within`](combo::Combo::drop_within) does, for a host that shows it past the
+    /// form's edges; a list wider than its field widens inside `room`. A list already placed
+    /// stays.
+    pub fn drop_within(&mut self, room: Rect, most: usize) {
+        let Some(i) = self.open_combo() else {
+            return;
+        };
+        self.rendered.room.set(Some(room));
+        let (field, cm) = (self.at(&self.items[i]), self.controls());
+        if let Control::Combo(c) = &mut self.items[i].control
+            && c.list_at.is_none()
+        {
+            c.drop_within(field, &cm, room, most);
+        }
+    }
+}
+
 /// The open combo's list or colour button's popup; dismissing it closes it.
 impl Hosted for Form {
     fn spots(&self) -> Vec<Spot> {

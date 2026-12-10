@@ -231,6 +231,9 @@ impl Form {
         if key == Key::Edit(EditKey::Paste) {
             self.ask_paste();
         }
+        if self.completion_key(&key) {
+            return Event::Redraw;
+        }
         // A control greyed through `item_mut` keeps the focus but takes no key. `set_enabled`
         // parks the focus instead, and a parked Enter below presses nothing either.
         if self.focus.is_some_and(|i| !self.items[i].focusable()) {
@@ -283,6 +286,16 @@ impl Form {
         if key == Key::Enter && self.retype_submit() {
             return Event::Redraw;
         }
+        // Typing into an editable combo closes its list.
+        if matches!(
+            key,
+            Key::Edit(_) | Key::Char(_) | Key::Space | Key::Backspace | Key::Access(_)
+        ) && let Some(i) = self.open_combo()
+            && let Control::Combo(c) = &mut self.items[i].control
+            && c.edit.is_some()
+        {
+            c.open = None;
+        }
         // An editing key goes to a focused edit field or spinner that takes it; elsewhere it
         // degrades to its flat key. Above the popup guard, since an open drop-list takes these keys too.
         if let Key::Edit(k) = &key {
@@ -295,11 +308,10 @@ impl Form {
                 return self.changed(i, ch);
             }
             let to_field = !open
-                && self.focus.is_some_and(|i| {
-                    matches!(
-                        self.items[i].control,
-                        Control::Edit { .. } | Control::Memo(_)
-                    )
+                && self.focus.is_some_and(|i| match &self.items[i].control {
+                    Control::Edit { .. } | Control::Memo(_) => true,
+                    Control::Combo(c) => c.edit.is_some(),
+                    _ => false,
                 });
             if !to_field {
                 return match flat_key(k) {
@@ -358,7 +370,7 @@ impl Form {
             }
             Key::Edit(k) => {
                 // The guard at the top of `key` sends editing keys only to a
-                // focused Control::Edit.
+                // focused edit, memo or editable combo.
                 let i = self
                     .focus
                     .expect("an editing key only reaches a focused control");
@@ -366,7 +378,8 @@ impl Form {
                 let changed = match &mut self.items[i].control {
                     Control::Edit { edit, .. } => edit.key(k).edited(),
                     Control::Memo(m) => m.edit.edit_key(k).edited(),
-                    _ => unreachable!("an editing key only reaches a Control::Edit or Memo"),
+                    Control::Combo(_) => return self.combo_edit(i, k),
+                    _ => unreachable!("an editing key only reaches an edit, memo or combo"),
                 };
                 if changed {
                     Event::Changed(id)
@@ -378,6 +391,11 @@ impl Form {
                 let Some(i) = self.focus else {
                     return Event::None;
                 };
+                if other == Key::Space
+                    && let Some(ev) = self.combo_typed(i, " ")
+                {
+                    return ev;
+                }
                 // A consent form's keyboard grants only through an Alt access key.
                 let plain = !self.consent;
                 let refusing = self.default_button() == Some(i);
@@ -639,6 +657,9 @@ impl Form {
     /// (type-ahead), else an access key, except on a consent form, which takes those with Alt only.
     fn char_key(&mut self, ch: char) -> Event {
         if let Some(i) = self.focus {
+            if let Some(ev) = self.combo_typed(i, &ch.to_string()) {
+                return ev;
+            }
             let id = self.items[i].id;
             let rect = self.at(&self.items[i]);
             match &mut self.items[i].control {

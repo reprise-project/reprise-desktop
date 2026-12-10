@@ -563,6 +563,10 @@ fn write_scale(n: i32) {
         &format!("reprisekit-gallery-path-complete@{}.png", n.max(1)),
     );
     write_preview(
+        || gallery_pathcomplete::render_run(n.max(1)),
+        &format!("reprisekit-gallery-run-box@{}.png", n.max(1)),
+    );
+    write_preview(
         || render_list_sheet_search(n.max(1)),
         &format!("reprisekit-gallery-list-sheet-search@{}.png", n.max(1)),
     );
@@ -746,6 +750,10 @@ fn write_pages(with_blue: bool, names: &[Option<&str>]) {
     write_preview(
         || gallery_pathcomplete::render(1),
         "reprisekit-gallery-path-complete.png",
+    );
+    write_preview(
+        || gallery_pathcomplete::render_run(1),
+        "reprisekit-gallery-run-box.png",
     );
     write_preview(
         || render_about_system(with_blue, 100),
