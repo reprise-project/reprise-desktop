@@ -232,6 +232,13 @@ pub enum Effect {
     /// Closes the worker's socket and sends it SIGTERM: before `Started` the worker unwinds
     /// its PAM handle, after it the worker passes the signal on to the session.
     Kill(WorkerId),
+    /// logind lists the session `id` `worker`'s `Started` named as `uid`'s, the authenticated
+    /// one: the worker's exit reports that session orphaned while logind keeps it open as `uid`'s.
+    SessionOf {
+        worker: WorkerId,
+        id: String,
+        uid: u32,
+    },
     SwitchTo(u16),
     Power(PowerAction),
     TerminateSession(String),
@@ -899,8 +906,9 @@ impl Daemon {
     /// A worker's `Started` as the daemon acts on it: its session id comes from the PAM
     /// environment, which a PAM module may let the user set, so logind must list that session
     /// as the uid the worker's `Authenticated` gave (the report's own for a worker that sent
-    /// none) and, for a worker told to open one, on its VT. Else the worker is killed and
-    /// reports a failure instead.
+    /// none) and, for a worker told to open one, on its VT. A listed one goes on its worker
+    /// through `SessionOf`, so its exit ends it; for a worker the daemon no longer acts on, only
+    /// when that uid is the authenticated one. Else the worker is killed and reports a failure.
     fn confirm_started(&self, world: &World, input: Input, out: &mut Vec<Effect>) -> Input {
         let Input::Worker(worker, FromWorker::Started { session_id, uid }) = input else {
             return input;
@@ -909,7 +917,15 @@ impl Daemon {
         let want = self.authed.get(&worker).copied().unwrap_or(uid);
         let listed = (world.login_sessions.iter())
             .any(|s| s.id == session_id && s.uid == want && vt.is_none_or(|vt| s.vt == vt));
-        if listed || !self.acts_on_started(worker) {
+        let acted = self.acts_on_started(worker);
+        if listed && (acted || self.authed.contains_key(&worker)) {
+            out.push(Effect::SessionOf {
+                worker,
+                id: session_id.clone(),
+                uid: want,
+            });
+        }
+        if listed || !acted {
             return Input::Worker(worker, FromWorker::Started { session_id, uid });
         }
         out.push(Effect::Log(
