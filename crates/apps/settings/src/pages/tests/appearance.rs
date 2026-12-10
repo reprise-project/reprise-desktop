@@ -986,28 +986,32 @@ fn the_fonts_and_icons_page_geometry() {
         rect(&s, p, "font_size_units"),
         Rect::new(GX + 56, 118, 20, 13)
     );
-    assert_eq!(rect(&s, p, "smoothing_group"), Rect::new(20, 164, 358, 72));
+    assert_eq!(rect(&s, p, "smoothing_group"), Rect::new(20, 164, 358, 98));
     assert_eq!(
         rect(&s, p, "font_antialias"),
         Rect::new(GX + 88, 186, 13, 13)
     );
-    assert_eq!(rect(&s, p, "font_smoothing").y, 208);
-    assert_eq!(rect(&s, p, "icons_group"), Rect::new(20, 244, 358, 48));
-    assert_eq!(rect(&s, p, "icon_theme"), Rect::new(92, 264, 274, 21));
-    assert_eq!(rect(&s, p, "windows_group"), Rect::new(20, 300, 358, 46));
-    assert_eq!(rect(&s, p, "frame_width"), Rect::new(112, 318, 50, 20));
-    assert_eq!(rect(&s, p, "frame_units"), Rect::new(168, 322, 20, 13));
-    assert_eq!(rect(&s, p, "caption_label"), Rect::new(196, 322, 88, 13));
-    assert_eq!(rect(&s, p, "caption_height"), Rect::new(288, 318, 50, 20));
-    assert_eq!(rect(&s, p, "caption_units"), Rect::new(344, 322, 20, 13));
-    assert_eq!(rect(&s, p, "toolkits_group"), Rect::new(20, 354, 358, 88));
-    assert_eq!(rect(&s, p, "gtk_theme"), Rect::new(120, 372, 246, 21));
+    assert_eq!(
+        rect(&s, p, "font_subpixel"),
+        Rect::new(GX + 88, 208, 100, 21)
+    );
+    assert_eq!(rect(&s, p, "font_smoothing").y, 234);
+    assert_eq!(rect(&s, p, "icons_group"), Rect::new(20, 270, 358, 48));
+    assert_eq!(rect(&s, p, "icon_theme"), Rect::new(92, 290, 274, 21));
+    assert_eq!(rect(&s, p, "windows_group"), Rect::new(20, 326, 358, 46));
+    assert_eq!(rect(&s, p, "frame_width"), Rect::new(112, 344, 50, 20));
+    assert_eq!(rect(&s, p, "frame_units"), Rect::new(168, 348, 20, 13));
+    assert_eq!(rect(&s, p, "caption_label"), Rect::new(196, 348, 88, 13));
+    assert_eq!(rect(&s, p, "caption_height"), Rect::new(288, 344, 50, 20));
+    assert_eq!(rect(&s, p, "caption_units"), Rect::new(344, 348, 20, 13));
+    assert_eq!(rect(&s, p, "toolkits_group"), Rect::new(20, 380, 358, 88));
+    assert_eq!(rect(&s, p, "gtk_theme"), Rect::new(120, 398, 246, 21));
     assert_eq!(
         rect(&s, p, "qt_platform_theme"),
-        Rect::new(120, 398, 246, 21)
+        Rect::new(120, 424, 246, 21)
     );
-    assert_eq!(rect(&s, p, "gtk4_colors"), Rect::new(32, 424, 13, 13));
-    assert_eq!(rect(&s, p, "toolkits_note").y, 444);
+    assert_eq!(rect(&s, p, "gtk4_colors"), Rect::new(32, 450, 13, 13));
+    assert_eq!(rect(&s, p, "toolkits_note").y, 470);
     let fi = &s.pages[p.index()];
     assert!(
         fi.item("menus_group").is_none(),
@@ -1027,7 +1031,7 @@ fn the_default_family_shows_whole_in_the_family_box() {
         let family = Settings::for_interface(i.as_str()).font_family;
         let mut over = Vec::new();
         for (name, a) in [("smallest", Area::MIN), ("cut short", cut)] {
-            let mut form = fonts_and_icons(a, &[], &[], true);
+            let mut form = fonts_and_icons(a, &[], &[], true, SMOOTH_W);
             if let Some(Control::Edit { edit, .. }) =
                 form.item_mut("font_family").map(|it| &mut it.control)
             {
@@ -1413,7 +1417,7 @@ fn reprise_toolkits_are_the_second_rows_and_qt_needs_a_tool() {
         ("reprise", "reprise")
     );
     let qt_row = |tools| {
-        let page = fonts_and_icons(Area::MIN, &[], &[], tools);
+        let page = fonts_and_icons(Area::MIN, &[], &[], tools, SMOOTH_W);
         match &page.item("qt_platform_theme").unwrap().control {
             Control::Combo(c) => (c.items[1].text.clone(), c.items[1].greyed),
             _ => unreachable!("the Qt style is a combo"),
@@ -1421,6 +1425,82 @@ fn reprise_toolkits_are_the_second_rows_and_qt_needs_a_tool() {
     };
     assert_eq!(qt_row(true), (reprise_toolkit_row(), false));
     assert_eq!(qt_row(false), (reprise_toolkit_row(), true));
+}
+
+/// A column wide enough sets the Subpixels choice beside the check box, and the groups below
+/// stand where they stood without it. A check box label wider than its room puts the choice on
+/// its own row, as on a narrow column.
+#[test]
+fn a_wide_fonts_and_icons_page_puts_subpixels_beside_smoothing_while_its_label_fits() {
+    let a = Area::of_size((CLIENT.0 + 100, CLIENT.1), 0);
+    let f = appearance::fonts_and_icons(a, &[], &[], true, SMOOTH_W);
+    let at =
+        |id| (f.item(id).unwrap()).placed(&reprisekit::controls::metrics::ControlMetrics::CLASSIC);
+    assert_eq!(at("smoothing_group").height, 72);
+    assert_eq!(at("subpixel_label"), Rect::new(GX + 224, 186, 60, 13));
+    assert_eq!(at("font_subpixel"), Rect::new(GX + 288, 182, 100, 21));
+    assert_eq!(at("font_smoothing").y, 208);
+    assert_eq!(at("icons_group").y, 244);
+    assert_eq!(at("toolkits_note").y, 444);
+    let long = appearance::fonts_and_icons(a, &[], &[], true, SMOOTH_W + 1);
+    let narrow = appearance::fonts_and_icons(Area::MIN, &[], &[], true, SMOOTH_W);
+    let at = |f: &Form, id| {
+        (f.item(id).unwrap()).placed(&reprisekit::controls::metrics::ControlMetrics::CLASSIC)
+    };
+    for id in ["subpixel_label", "font_subpixel"] {
+        assert_eq!(at(&long, id), at(&narrow, id), "{id} sits on its own row");
+    }
+    assert_eq!(at(&long, "font_smoothing").y, 234);
+    assert_eq!(at(&long, "smoothing_group").height, 98);
+}
+
+#[test]
+fn smooth_the_edges_fits_beside_subpixels_in_every_look() {
+    use reprisekit::interface::Interface;
+    for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        let theme = reprisekit::interfaces::theme_for(i);
+        let text = reprisekit::text::TextRenderer::load(&theme.fonts);
+        let w = appearance::smooth_w(&text, &theme);
+        assert!(
+            w <= SMOOTH_W,
+            "{i:?}: Smooth the edges is {w} px, its room {SMOOTH_W}"
+        );
+    }
+}
+
+#[test]
+fn subpixels_start_off_read_back_their_pick_and_grey_with_smoothing() {
+    let enabled = |s: &PropSheet, id: &str| match &s.pages[Page::FontsAndIcons.index()]
+        .item(id)
+        .unwrap()
+        .control
+    {
+        Control::Label { enabled, .. } => *enabled,
+        Control::Combo(c) => c.enabled,
+        _ => panic!("{id} has no greyed state here"),
+    };
+    let sheet = with(&Settings::default());
+    let page = &sheet.pages[Page::FontsAndIcons.index()];
+    assert_eq!(page.combo_selected("font_subpixel"), Some(0));
+    let rgb = Settings {
+        font_antialias: true,
+        font_subpixel: "rgb".into(),
+        ..Settings::default()
+    };
+    let sheet = with(&rgb);
+    let page = &sheet.pages[Page::FontsAndIcons.index()];
+    assert_eq!(page.combo_selected("font_subpixel"), Some(2));
+    assert!(enabled(&sheet, "font_subpixel"));
+    let mut got = Settings::default();
+    read_all(&sheet, &mut got);
+    assert_eq!(got.font_subpixel, "rgb");
+    let sheet = with(&Settings {
+        font_antialias: false,
+        ..rgb
+    });
+    for id in ["subpixel_label", "font_subpixel"] {
+        assert!(!enabled(&sheet, id), "{id} greys");
+    }
 }
 
 #[test]
