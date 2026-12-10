@@ -50,7 +50,9 @@ impl Handoff {
     /// This process's own start, from `XDG_ACTIVATION_TOKEN` and [`KEYBOARD_LAUNCH_ENV`].
     pub fn from_env() -> Handoff {
         Handoff {
-            token: std::env::var("XDG_ACTIVATION_TOKEN").ok(),
+            token: std::env::var("XDG_ACTIVATION_TOKEN")
+                .ok()
+                .and_then(usable_token),
             by_key: std::env::var_os(KEYBOARD_LAUNCH_ENV).is_some_and(|v| v == "1"),
         }
     }
@@ -87,13 +89,21 @@ impl Handoff {
             token: data
                 .get(TOKEN)
                 .and_then(|v| <&str>::try_from(&**v).ok())
-                .map(str::to_string),
+                .map(str::to_string)
+                .and_then(usable_token),
             by_key: data
                 .get(BY_KEY)
                 .and_then(|v| bool::try_from(&**v).ok())
                 .unwrap_or(false),
         }
     }
+}
+
+/// The longest activation token a start hands on; it must fit one 4096-byte Wayland request.
+const TOKEN_MAX: usize = 1024;
+
+pub(crate) fn usable_token(token: String) -> Option<String> {
+    Some(token).filter(|t| !t.is_empty() && t.len() <= TOKEN_MAX)
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -786,6 +796,21 @@ mod tests {
         assert!(!pointer.platform_data().contains_key(BY_KEY));
         assert_eq!(received(&pointer), pointer);
         assert_eq!(received(&Handoff::default()), Handoff::default());
+    }
+
+    #[test]
+    fn a_token_too_long_for_one_wayland_request_is_dropped() {
+        let with = |t: String| Handoff {
+            token: Some(t),
+            by_key: true,
+        };
+        let short = "a".repeat(100);
+        assert_eq!(received(&with(short.clone())), with(short.clone()));
+        assert_eq!(usable_token(short.clone()), Some(short));
+        let long = "a".repeat(5000);
+        assert_eq!(received(&with(long.clone())).token, None);
+        assert_eq!(usable_token(long), None);
+        assert_eq!(usable_token(String::new()), None);
     }
 
     async fn call(
