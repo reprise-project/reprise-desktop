@@ -189,6 +189,8 @@ pub(crate) struct Look {
     double_click_ms: Option<i32>,
     /// `[effects] reduce_motion`, read and followed as `shell_dlg` is.
     pub(crate) reduce_motion: bool,
+    /// `[fonts] subpixel`, read and followed as `shell_dlg` is.
+    pub(crate) subpixel: reprisekit::raster::Subpixel,
 }
 
 impl Look {
@@ -214,6 +216,7 @@ impl Look {
             text_size: cfg.accessibility.text_size,
             double_click_ms: Some(metrics.double_click_ms),
             reduce_motion: cfg.effects.reduce_motion,
+            subpixel: cfg.subpixel,
         }
     }
 
@@ -280,6 +283,14 @@ impl Look {
             };
             let changed = self.double_click_ms != Some(ms);
             self.double_click_ms = Some(ms);
+            return changed;
+        }
+        if key == a::FONT_SUBPIXEL {
+            let Some(s) = repriseconf::config::parse_subpixel(&value) else {
+                return false;
+            };
+            let changed = self.subpixel != s;
+            self.subpixel = s;
             return changed;
         }
         if key == a::REDUCE_MOTION {

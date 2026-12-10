@@ -37,6 +37,8 @@ pub struct Appearance {
     pub font_family: String,
     /// `[fonts] antialias`, as [`look::FONT_ANTIALIAS`] carries it.
     pub font_antialias: bool,
+    /// `[fonts] subpixel`, as [`look::FONT_SUBPIXEL`] carries it.
+    pub font_subpixel: reprisekit::raster::Subpixel,
     pub mode: reprisekit::glass::Mode,
     pub glass_material: reprisekit::glass::Material,
     pub glass_style: reprisekit::glass::Style,
@@ -90,6 +92,7 @@ impl Appearance {
             shell_dlg: cfg.theme.fonts.shell_dlg.clone().unwrap_or_default(),
             font_family: cfg.theme.fonts.family.join(","),
             font_antialias: cfg.theme.fonts.antialias,
+            font_subpixel: cfg.subpixel,
             mode: cfg.look_mode(),
             glass_material: cfg.glass.material,
             glass_style: cfg.glass.style,
@@ -187,6 +190,11 @@ impl Appearance {
                 look::NAMESPACE,
                 look::FONT_ANTIALIAS,
                 zbus::Variant::from(self.font_antialias.to_string()),
+            ),
+            (
+                look::NAMESPACE,
+                look::FONT_SUBPIXEL,
+                zbus::Variant::from(crate::config::subpixel_name(self.font_subpixel)),
             ),
             (
                 look::NAMESPACE,
@@ -531,12 +539,13 @@ mod tests {
                 c.theme.fonts.shell_dlg = Some("/usr/share/wine/fonts/sserife.fon".into());
                 c.theme.fonts.family = vec!["DejaVu Sans".into(), "Noto Sans".into()];
                 c.theme.fonts.antialias = true;
+                c.subpixel = reprisekit::raster::Subpixel::Bgr;
                 Appearance::of(&c)
             })),
         };
         assert_eq!(
             s.read_all(vec![look::NAMESPACE.into()])[look::NAMESPACE].len(),
-            17
+            18
         );
         let text = |key| String::try_from(s.lookup(look::NAMESPACE, key).unwrap()).unwrap();
         assert_eq!(text(look::INTERFACE), "blue");
@@ -546,6 +555,7 @@ mod tests {
         assert_eq!(text(look::SHELL_DLG), "/usr/share/wine/fonts/sserife.fon");
         assert_eq!(text(look::FONT_FAMILY), "DejaVu Sans,Noto Sans");
         assert_eq!(text(look::FONT_ANTIALIAS), "true");
+        assert_eq!(text(look::FONT_SUBPIXEL), "bgr");
         assert_eq!(text(look::MODE), "light", "Blue in light mode");
         assert_eq!(text(look::GLASS_MATERIAL), "frosted");
         assert_eq!(text(look::GLASS_STYLE), "glass");
