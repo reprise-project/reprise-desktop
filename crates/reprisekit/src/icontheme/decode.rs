@@ -22,11 +22,69 @@ pub fn canvas_from_rgba(w: u32, h: u32, rgba: &[u8]) -> Option<Canvas> {
         .take((w * h) as usize)
         .enumerate()
     {
-        let straight =
-            (px[3] as u32) << 24 | (px[0] as u32) << 16 | (px[1] as u32) << 8 | px[2] as u32;
-        c.pixels[i] = premultiply(straight);
+        c.pixels[i] = premultiplied(px);
     }
     Some(c)
+}
+
+fn premultiplied(px: &[u8; 4]) -> u32 {
+    premultiply((px[3] as u32) << 24 | (px[0] as u32) << 16 | (px[1] as u32) << 8 | px[2] as u32)
+}
+
+/// A PNG decoded straight into the `w` x `h` that `size(width, height)` picks (never larger than
+/// the PNG), the same box average as [`Canvas::resample_box`]. It holds only the source rows of
+/// one output row; an interlaced PNG is decoded whole, so its sides are held to
+/// [`MAX_ICON_DIMENSION`].
+pub fn png_to_canvas_resampled(
+    bytes: &[u8],
+    max_side: u32,
+    size: impl FnOnce(u32, u32) -> (u32, u32),
+) -> Result<Canvas, String> {
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
+    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+    let mut reader = decoder
+        .read_info()
+        .map_err(|e| format!("bad png header: {e}"))?;
+    let (sw, sh) = (reader.info().width, reader.info().height);
+    if sw == 0 || sh == 0 || sw > max_side || sh > max_side {
+        return Err(format!("refusing a {sw}x{sh} png"));
+    }
+    let (w, h) = size(sw, sh);
+    let (w, h) = (w.clamp(1, sw), h.clamp(1, sh));
+    if reader.info().interlaced {
+        drop(reader);
+        return Ok(png_to_canvas(bytes, max_side.min(MAX_ICON_DIMENSION))?.resample_box(w, h));
+    }
+    let (color, _) = reader.output_color_type();
+    let mut out = Canvas::new(w, h);
+    // Output row `y` averages source rows `y * sh / h` up to `(y + 1) * sh / h`, as
+    // `resample_box` splits them; `h <= sh` keeps each band at least one row tall.
+    let mut band: Vec<u32> = Vec::new();
+    let (mut y, mut sy) = (0u32, 0u64);
+    while y < h {
+        let row = reader
+            .next_row()
+            .map_err(|e| format!("png data: {e}"))?
+            .ok_or("png data shorter than its header")?;
+        let rgba = png_rgba(row.data(), color).ok_or("unsupported png color type")?;
+        let row = rgba.as_chunks::<4>().0;
+        if row.len() < sw as usize {
+            return Err("png row shorter than its header".into());
+        }
+        band.extend(row[..sw as usize].iter().map(premultiplied));
+        sy += 1;
+        if sy == (y as u64 + 1) * sh as u64 / h as u64 {
+            let rows = (band.len() / sw as usize) as u32;
+            let line = Canvas::resample_box_from(sw, rows, w, 1, |x, by| {
+                band[by as usize * sw as usize + x as usize]
+            });
+            let at = y as usize * w as usize;
+            out.pixels[at..at + w as usize].copy_from_slice(&line.pixels);
+            band.clear();
+            y += 1;
+        }
+    }
+    Ok(out)
 }
 
 /// Decode a PNG of any colour type into a premultiplied canvas, refusing a side past `max_side`
