@@ -4,8 +4,8 @@
 //! ink (its text colour). A pixel near the art's face lightness takes the ground, one far from it
 //! the ink, so gloss and tint flatten into the ground while outlines and glyphs keep their shape.
 //! Lit, focused and held states draw their ink in the highlight colour; an open, held or flashing
-//! task button fills with it. The bar is the face under a rule, lights and glows are dropped.
-//! Text, menus, panes and popups take the scheme's colours.
+//! task button fills with it. The taskbar is the face under a rule, the command bar the face over
+//! one; lights and glows are dropped. Text, menus, panes and popups take the scheme's colours.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -73,7 +73,8 @@ enum Role {
     /// A task button: held, open and flashing ones fill with the highlight colour, their label
     /// inked to match ([`restyle`]).
     Task,
-    /// The bar's ground: the face colour with an ink rule along its inner edge.
+    /// A bar's ground: the face colour, the taskbar with an ink rule along its inner edge, the
+    /// command bar along its foot.
     Bar,
     /// A light or glow: nothing.
     Glow,
@@ -91,7 +92,7 @@ fn role(part: Part) -> Role {
         MenuItem | MenuCheck | MenuCheckMark | MenuRadioMark | MenuBar => Role::Menu,
         Tooltip => Role::Tooltip,
         TaskButton | TaskStack | TaskLabel | TaskLabelEdge | PagerTile => Role::Task,
-        Taskbar | TrayArea | LabelRow | SlotBand => Role::Bar,
+        Taskbar | TrayArea | LabelRow | SlotBand | CommandBar => Role::Bar,
         SlotLight | PagerLight | SlotEdge => Role::Glow,
         _ => Role::Face,
     }
@@ -253,14 +254,29 @@ pub(super) type Recolor = Arc<dyn Fn(Part, PartImage) -> PartImage + Send + Sync
 pub(super) fn recolorer(c: Contrast) -> Recolor {
     let cs = c.colors();
     Arc::new(move |part, img| match role(part) {
-        Role::Bar => bar(img, inks(&cs, part, State::Normal), part == Part::Taskbar),
+        Role::Bar => {
+            let rule = match part {
+                Part::Taskbar => Rule::Top,
+                Part::CommandBar => Rule::Bottom,
+                _ => Rule::None,
+            };
+            bar(img, inks(&cs, part, State::Normal), rule)
+        }
         Role::Glow => clear(img),
         _ => recolor(img, |state| inks(&cs, part, state)),
     })
 }
 
-/// `img` filled with the ground wherever it is drawn, its top design px in the ink when `rule`.
-fn bar(mut img: PartImage, inks: Inks, rule: bool) -> PartImage {
+/// The edge of a bar whose design px [`bar`] draws in the ink.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Rule {
+    None,
+    Top,
+    Bottom,
+}
+
+/// `img` filled with the ground wherever it is drawn, its `rule` edge in the ink.
+fn bar(mut img: PartImage, inks: Inks, rule: Rule) -> PartImage {
     let k = img.atlas.scale() as usize;
     let w = img.atlas.width as usize * k;
     let rule_rows = img.scale.max(1) as usize;
@@ -271,7 +287,13 @@ fn bar(mut img: PartImage, inks: Inks, rule: bool) -> PartImage {
         if a == 0 {
             continue;
         }
-        let c = match rule && (i / w) % frame_h < rule_rows {
+        let row = (i / w) % frame_h;
+        let ruled = match rule {
+            Rule::None => false,
+            Rule::Top => row < rule_rows,
+            Rule::Bottom => row >= frame_h - rule_rows,
+        };
+        let c = match ruled {
             true => inks.ink,
             false => inks.ground,
         };
@@ -524,6 +546,31 @@ mod tests {
                     cs.hilight.argb(),
                     "{what}: the open window's button"
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn the_command_bar_is_the_face_over_a_rule_in_the_text_colour() {
+        for look in [Style::Glass, Style::Onyx] {
+            for c in Contrast::ALL {
+                let cs = c.colors();
+                for d in [1, 2] {
+                    let st = style(look, c, d);
+                    let what = format!("{look:?} {} @{d}", c.name());
+                    let (rows, k) = rows(&st, Part::CommandBar, State::Normal, 0);
+                    let foot = rows.len() - k as usize;
+                    for (y, row) in rows.iter().enumerate() {
+                        let want = match y < foot {
+                            true => cs.button_face.argb(),
+                            false => cs.button_text.argb(),
+                        };
+                        assert!(
+                            row.iter().all(|&p| p == want),
+                            "{what}: row {y} is {want:08x}, {row:08x?}"
+                        );
+                    }
+                }
             }
         }
     }
@@ -829,6 +876,7 @@ mod tests {
                         Part::TaskLabel,
                         Part::TaskLabelEdge,
                         Part::PagerTile,
+                        Part::CommandBar,
                     ] {
                         let Some(img) = st.part(part) else {
                             assert!(
