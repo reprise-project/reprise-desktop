@@ -512,9 +512,16 @@ fn key(
         local(*r).hash(&mut h);
     }
     lift.colour.map(f32::to_bits).hash(&mut h);
-    [lift.mean, lift.gain, lift.dim.knee, lift.dim.keep]
-        .map(f32::to_bits)
-        .hash(&mut h);
+    lift.transmit.map(f32::to_bits).hash(&mut h);
+    [
+        lift.mean,
+        lift.gain,
+        lift.boost,
+        lift.dim.knee,
+        lift.dim.keep,
+    ]
+    .map(f32::to_bits)
+    .hash(&mut h);
     (plan.factor, plan.sigma.to_bits(), plan.pairs.to_bits()).hash(&mut h);
     let s = f.settings;
     (
@@ -829,6 +836,8 @@ impl RenderElement<GlesRenderer> for GlassElement {
                 Uniform::new("radii", radii),
                 Uniform::new("colour", self.lift.colour),
                 Uniform::new("lift", [self.lift.mean, self.lift.gain]),
+                Uniform::new("transmit", self.lift.transmit),
+                Uniform::new("boost", self.lift.boost),
                 Uniform::new("dim", [self.lift.dim.knee, self.lift.dim.keep]),
                 Uniform::new("material", material),
                 Uniform::new(

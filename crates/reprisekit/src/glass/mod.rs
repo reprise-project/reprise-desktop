@@ -217,11 +217,11 @@ pub const OPAQUE_MAX_ENV: &str = "REPRISE_GLASS_OPAQUE_MAXIMIZED";
 
 /// `[glass]`: the colour, its intensity (0..100), translucency, `blur`, the
 /// reflection streaks, `fast_drag`, `blur_frames`, `blur_rate`, `orb_glow`,
-/// `mode`, `material`, `frame`, `style`, `opaque_when_maximized` and `onyx_menu`. Opaque
-/// glass needs no backdrop. Defaults: Sky at 42, translucent, blur 2 with
-/// streaks, fast drag, frames behind glass shown, 30 re-blurs a second, full
-/// orb glow, light, Frosted, Rounded, Glass, glass when maximized, an Onyx
-/// Start panel in `mode`.
+/// `transmission`, `inactive_lift`, `mode`, `material`, `frame`, `style`,
+/// `opaque_when_maximized` and `onyx_menu`. Opaque glass needs no backdrop. Defaults: Sky
+/// at 42, translucent, blur 2 with streaks, fast drag, frames behind glass shown, 30
+/// re-blurs a second, full orb glow, [`TRANSMISSION`], [`INACTIVE_LIFT`], light, Frosted,
+/// Rounded, Glass, glass when maximized, an Onyx Start panel in `mode`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Settings {
     pub color: Color,
@@ -245,6 +245,12 @@ pub struct Settings {
     /// How strongly the Start orb's icon glows, 0 to 100 percent; 0 draws none.
     /// Drawn by the taskbar (`TaskbarState::orb_glow`), so styles are shared.
     pub orb_glow: u8,
+    /// How much of each channel (red, green, blue) of the backdrop translucent glass lets
+    /// through, 0 to 100 percent ([`tint::lift`]); drawn by the compositor's glass shader.
+    pub transmission: [u8; 3],
+    /// How far an unfocused frame's glass brightens a light backdrop, 0 to
+    /// [`INACTIVE_LIFT_MAX`] percent at white; none under Smoked.
+    pub inactive_lift: u8,
     pub mode: Mode,
     pub material: Material,
     pub frame: Frame,
@@ -259,6 +265,10 @@ pub struct Settings {
 }
 
 pub const BLUR_MAX: u8 = 5;
+
+pub const TRANSMISSION: [u8; 3] = [100, 100, 100];
+pub const INACTIVE_LIFT: u8 = 0;
+pub const INACTIVE_LIFT_MAX: u8 = 50;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Swatch {
@@ -303,6 +313,8 @@ impl Default for Settings {
             blur_frames: true,
             blur_rate: 30,
             orb_glow: 100,
+            transmission: TRANSMISSION,
+            inactive_lift: INACTIVE_LIFT,
             mode: Mode::Light,
             material: Material::Frosted,
             frame: Frame::Rounded,

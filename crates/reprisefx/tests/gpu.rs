@@ -321,6 +321,155 @@ fn smoked_glass_and_glass_with_no_chrome_leave_the_backdrop() {
     );
 }
 
+/// `s`'s glass over a flat backdrop `b` under each of `surfaces`, side by side.
+fn glass_over(r: &mut Rig, s: &Settings, surfaces: &[Surface], b: [u8; 3]) -> Vec<[u8; 3]> {
+    let back = r.backdrop(|_, _| b);
+    let shapes: Vec<[Shape; 1]> = (0..surfaces.len() as i32)
+        .map(|i| [Shape::rect(rect(10 + 60 * i, 10, 40, 60))])
+        .collect();
+    let glasses: Vec<Glass> = surfaces.iter().map(|_| Glass::new()).collect();
+    let els = surfaces
+        .iter()
+        .zip(&shapes)
+        .zip(&glasses)
+        .map(|((surface, shape), g)| {
+            let f = GlassFrame {
+                surface: Some(*surface),
+                ..r.frame(shape, &[], s)
+            };
+            g.element(&r.fx, &f).unwrap()
+        })
+        .collect();
+    let (p, _) = r.render(els, &back);
+    (0..surfaces.len() as i32)
+        .map(|i| p.at(30 + 60 * i, 40))
+        .collect()
+}
+
+const SURFACES: [Surface; 3] = [Surface::Active, Surface::Inactive, Surface::Taskbar];
+
+/// Glass passing every channel whole with no lift draws the colour lift and dim alone.
+#[test]
+fn full_transmission_and_no_lift_leave_the_lifted_backdrop() {
+    let Some(mut r) = rig(200, 80) else { return };
+    let s = Settings {
+        transmission: [100; 3],
+        inactive_lift: 0,
+        ..plain(Material::Frosted)
+    };
+    for b in [[255, 255, 255], [0, 0, 0], [128, 128, 128], [40, 90, 170]] {
+        let got = glass_over(&mut r, &s, &SURFACES, b);
+        for (surface, got) in SURFACES.iter().zip(got) {
+            let l = tint::lift(&s, *surface);
+            let b = b.map(|v| f32::from(v) / 255.0);
+            let y = 0.299 * b[0] + 0.587 * b[1] + 0.114 * b[2];
+            let sum: [f32; 3] = std::array::from_fn(|i| {
+                let c = l.colour[i];
+                (b[i] + l.gain * (c * y - l.mean * b[i] - (c - l.mean) * 0.5)).clamp(0.0, 1.0)
+            });
+            let want = l.dim.over(sum).map(|v| f64::from(v) * 255.0);
+            assert!(
+                near(got, want, 1.0),
+                "{surface:?} over {b:?} is {want:?}: {got:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn transmission_lets_blue_through_more_than_red_over_grey() {
+    let Some(mut r) = rig(200, 80) else { return };
+    let whole = Settings {
+        transmission: [100; 3],
+        ..plain(Material::Frosted)
+    };
+    let cool = Settings {
+        transmission: [80, 90, 100],
+        ..whole
+    };
+    let grey = [128, 128, 128];
+    let before = glass_over(&mut r, &whole, &[Surface::Active], grey)[0];
+    let after = glass_over(&mut r, &cool, &[Surface::Active], grey)[0];
+    let drop: [i32; 3] = std::array::from_fn(|i| i32::from(before[i]) - i32::from(after[i]));
+    assert!(
+        drop[0] > drop[1] && drop[1] > drop[2] && drop[2] == 0,
+        "red falls most, blue not at all: {before:?} to {after:?}"
+    );
+    assert!(
+        near(after, lifted(&cool, Surface::Active, grey), 1.0),
+        "{after:?}"
+    );
+}
+
+#[test]
+fn the_inactive_lift_brightens_light_backdrops_only_under_an_unfocused_frame() {
+    let Some(mut r) = rig(200, 80) else { return };
+    let flat = Settings {
+        transmission: [100; 3],
+        inactive_lift: 0,
+        ..plain(Material::Frosted)
+    };
+    let lit = Settings {
+        inactive_lift: 50,
+        ..flat
+    };
+    let sum = |p: [u8; 3]| p.iter().map(|&v| u32::from(v)).sum::<u32>();
+    for (b, gain) in [([255, 255, 255], 1), ([190, 190, 190], 60)] {
+        let before = glass_over(&mut r, &flat, &SURFACES, b);
+        let after = glass_over(&mut r, &lit, &SURFACES, b);
+        assert!(
+            sum(after[1]) >= sum(before[1]) + gain,
+            "unfocused over {b:?}: {:?} to {:?}",
+            before[1],
+            after[1]
+        );
+        assert_eq!(
+            (after[0], after[2]),
+            (before[0], before[2]),
+            "focused and taskbar over {b:?}"
+        );
+        assert!(near(after[1], lifted(&lit, Surface::Inactive, b), 1.0));
+    }
+    let black = [0, 0, 0];
+    let dark = glass_over(&mut r, &lit, &SURFACES, black);
+    for (got, was) in dark
+        .into_iter()
+        .zip(glass_over(&mut r, &flat, &SURFACES, black))
+    {
+        assert!(
+            near(got, was.map(f64::from), 1.0),
+            "black stays: {was:?} to {got:?}"
+        );
+    }
+}
+
+/// Smoked glass passes each channel by the transmission but takes no lift.
+#[test]
+fn smoked_glass_takes_the_transmission_and_no_inactive_lift() {
+    let Some(mut r) = rig(200, 80) else { return };
+    let whole = plain(Material::Smoked);
+    let grey = [190, 190, 190];
+    let before = glass_over(&mut r, &whole, &SURFACES, grey);
+    let lit = Settings {
+        inactive_lift: 50,
+        ..whole
+    };
+    assert_eq!(glass_over(&mut r, &lit, &SURFACES, grey), before, "no lift");
+    let cool = Settings {
+        transmission: [80, 90, 100],
+        ..whole
+    };
+    for (surface, got) in SURFACES
+        .iter()
+        .zip(glass_over(&mut r, &cool, &SURFACES, grey))
+    {
+        assert!(
+            got[0] < got[1] && got[1] < got[2] && near(got, lifted(&cool, *surface, grey), 1.0),
+            "{surface:?}: {got:?}"
+        );
+    }
+}
+
 /// The blurred row through a black-to-white edge at `x = w/2`, with no
 /// tint: the distance between where it passes 15.9% and 84.1% of white,
 /// which is two sigmas of the blur on screen.

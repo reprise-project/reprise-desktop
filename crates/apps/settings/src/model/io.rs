@@ -18,6 +18,31 @@ use toml_edit::{Array, DocumentMut, Item, Value};
 /// Read for the Remote Desktop page and never written: no page sets it.
 const LOCKER: Key = k("power", "locker");
 
+/// `[glass] transmission` and `inactive_lift`, read for the Appearance sample and never written:
+/// no page sets them. A value the compositor would refuse leaves the default.
+fn read_glass_optics(doc: &DocumentMut, s: &mut Settings) {
+    let int = |v: &Value| v.as_integer().and_then(|i| u8::try_from(i).ok());
+    if let Some(t) = get(doc, &k("glass", "transmission"))
+        .and_then(Item::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(int)
+                .filter(|&c| c <= 100)
+                .collect::<Vec<u8>>()
+        })
+        .and_then(|t| <[u8; 3]>::try_from(t).ok())
+    {
+        s.glass_transmission = t;
+    }
+    if let Some(l) = get(doc, &k("glass", "inactive_lift"))
+        .and_then(Item::as_value)
+        .and_then(int)
+        .filter(|&l| l <= reprisekit::glass::INACTIVE_LIFT_MAX)
+    {
+        s.glass_inactive_lift = l;
+    }
+}
+
 fn defaults_in(doc: &DocumentMut) -> Settings {
     let text = |key| get(doc, key).and_then(Item::as_str).unwrap_or("");
     Settings::for_look(text(&INTERFACE), text(&GLASS_STYLE))
@@ -34,6 +59,7 @@ pub fn load(text: &str) -> Settings {
     settle_mode_keys(&mut doc);
     let mut s = defaults_in(&doc);
     repriseconf::fields::load(&doc, &fields(), &mut s);
+    read_glass_optics(&doc, &mut s);
     if let Some(list) = get(&doc, &KEYBINDS).and_then(read_shortcuts) {
         use repriseconf::keybind::{NONE, layered, same};
         // A default's "none" stays a row, shown and re-enabled from the list:

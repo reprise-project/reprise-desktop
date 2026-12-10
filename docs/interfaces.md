@@ -49,7 +49,7 @@ Glass also styles the Start menu, Alt+Tab, window overview, snap layouts, launch
 
 ### Colour and material
 
-Glass uses `[glass]` instead of colour schemes (see `config.example.toml`). Configure it on Settings > Appearance (except `blur_rate`), `orb_glow` on Taskbar, and `notification_style` on Notifications.
+Glass uses `[glass]` instead of colour schemes (see `config.example.toml`). Configure it on Settings > Appearance (except `blur_rate`, `transmission` and `inactive_lift`), `orb_glow` on Taskbar, and `notification_style` on Notifications.
 
 - Dark mode ([above](#dark-mode)) switches controls, dialogs, menus, titles and the portal to dark.
 - Disabling transparency uses opaque frames and taskbar (black taskbar labels in light mode, white in Smoked or dark mode).

@@ -359,6 +359,28 @@ fn glass_interface_and_settings_parse() {
             "orb_glow is 0..100, not {bad}"
         );
     }
+    assert_eq!(
+        (d.glass.transmission, d.glass.inactive_lift),
+        (
+            reprisekit::glass::TRANSMISSION,
+            reprisekit::glass::INACTIVE_LIFT
+        )
+    );
+    let t = Config::parse("[glass]\ntransmission = [80, 90, 100]\ninactive_lift = 50\n").unwrap();
+    assert_eq!(
+        (t.glass.transmission, t.glass.inactive_lift),
+        ([80, 90, 100], 50)
+    );
+    for bad in [
+        "transmission = [80, 90, 101]",
+        "transmission = [80, 90]",
+        "inactive_lift = 51",
+    ] {
+        assert!(
+            Config::parse(&format!("[glass]\n{bad}\n")).is_err(),
+            "{bad} is refused"
+        );
+    }
     assert_eq!((d.glass.blur, d.glass.streaks), (2, true));
     let b = Config::parse("[glass]\nblur = 5\nstreaks = false\n").unwrap();
     assert_eq!((b.glass.blur, b.glass.streaks), (5, false));
