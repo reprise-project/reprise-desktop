@@ -15,11 +15,12 @@ impl Rect {
             height,
         }
     }
+    /// Saturates at `i32::MAX` and `i32::MIN`, so a client's rect near the limits clips to nothing.
     pub fn right(&self) -> i32 {
-        self.x + self.width
+        self.x.saturating_add(self.width)
     }
     pub fn bottom(&self) -> i32 {
-        self.y + self.height
+        self.y.saturating_add(self.height)
     }
     pub fn contains(&self, x: i32, y: i32) -> bool {
         x >= self.x && y >= self.y && x < self.right() && y < self.bottom()
@@ -41,7 +42,12 @@ impl Rect {
         let y0 = self.y.max(o.y);
         let x1 = self.right().min(o.right());
         let y1 = self.bottom().min(o.bottom());
-        Rect::new(x0, y0, (x1 - x0).max(0), (y1 - y0).max(0))
+        Rect::new(
+            x0,
+            y0,
+            x1.saturating_sub(x0).max(0),
+            y1.saturating_sub(y0).max(0),
+        )
     }
     pub fn union(&self, o: &Rect) -> Rect {
         let x = self.x.min(o.x);
@@ -49,8 +55,8 @@ impl Rect {
         Rect::new(
             x,
             y,
-            self.right().max(o.right()) - x,
-            self.bottom().max(o.bottom()) - y,
+            self.right().max(o.right()).saturating_sub(x),
+            self.bottom().max(o.bottom()).saturating_sub(y),
         )
     }
 

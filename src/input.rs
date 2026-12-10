@@ -386,8 +386,8 @@ impl Interaction {
 /// `pos` held inside `area` (the outputs' bounding box), the right and
 /// bottom edges excluded.
 pub fn clamp_to(pos: Point<f64, Logical>, area: Rectangle<i32, Logical>) -> Point<f64, Logical> {
-    let max_x = f64::from(area.loc.x + area.size.w - 1).max(f64::from(area.loc.x));
-    let max_y = f64::from(area.loc.y + area.size.h - 1).max(f64::from(area.loc.y));
+    let max_x = (f64::from(area.loc.x) + f64::from(area.size.w) - 1.0).max(f64::from(area.loc.x));
+    let max_y = (f64::from(area.loc.y) + f64::from(area.size.h) - 1.0).max(f64::from(area.loc.y));
     (
         pos.x.clamp(f64::from(area.loc.x), max_x),
         pos.y.clamp(f64::from(area.loc.y), max_y),

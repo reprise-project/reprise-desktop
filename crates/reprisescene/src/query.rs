@@ -53,7 +53,7 @@ pub fn output_rect(output: &Output) -> Option<Rectangle<i32, Logical>> {
 
 /// `p` moved into `r`, by less than a pixel when it lies in a device pixel `r` draws.
 fn clamp_into(p: Point<f64, Logical>, r: Rectangle<i32, Logical>) -> Point<f64, Logical> {
-    let end = |a: i32, len: i32| f64::from(a + len) - 1e-3;
+    let end = |a: i32, len: i32| f64::from(a) + f64::from(len) - 1e-3;
     Point::from((
         p.x.clamp(f64::from(r.loc.x), end(r.loc.x, r.size.w)),
         p.y.clamp(f64::from(r.loc.y), end(r.loc.y, r.size.h)),

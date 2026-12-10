@@ -32,6 +32,20 @@ fn ink_coverage_is_full_under_the_ink_and_clear_elsewhere_per_device_pixel() {
 }
 
 #[test]
+fn edges_past_i32_max_stop_at_i32_max() {
+    let far = Rect::new(i32::MAX - 10, i32::MAX - 10, 64, 64);
+    assert_eq!((far.right(), far.bottom()), (i32::MAX, i32::MAX));
+    let buffer = Rect::new(0, 0, 200, 200);
+    assert!(Rect::new(i32::MAX, 0, 64, 64).intersect(&buffer).is_empty());
+    assert!(far.intersect(&buffer).is_empty());
+    assert!(!far.intersects(buffer));
+    assert_eq!(
+        Rect::new(-10, 0, 20, 5).union(&Rect::new(5, 0, i32::MAX, 5)),
+        Rect::new(-10, 0, i32::MAX, 5)
+    );
+}
+
+#[test]
 fn rects_sharing_only_an_edge_do_not_intersect() {
     let a = Rect::new(9, 0, 50, 25);
     assert!(!a.intersects(Rect::new(0, 25, 360, 80)));
