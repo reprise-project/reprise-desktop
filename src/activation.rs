@@ -593,7 +593,7 @@ impl XdgActivationHandler for State {
             return;
         };
         let app = (self.win(w)).and_then(|win| {
-            (self.desktop_id_of(&win.app_id())).filter(|id| crate::sandbox::may_take_raise(win, id))
+            (self.desktop_id_of(&win.app_id())).filter(|id| crate::sandbox::may_claim(win, id))
         });
         let mapped = self.win(w).is_some_and(|win| win.mapped);
         let turns = self.turns.count();

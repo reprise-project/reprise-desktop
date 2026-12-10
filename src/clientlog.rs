@@ -147,6 +147,7 @@ mod tests {
                 app_id: Some("org.signal.Signal".into()),
             }),
             process: crate::sandbox::Process::Flatpak,
+            app_id: None,
             pid: Some(42),
         }
     }

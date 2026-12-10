@@ -122,6 +122,9 @@ pub struct ClientSandbox {
     /// on (wp-security-context-v1), when it came in on one.
     pub context: Option<Sandbox>,
     pub process: Process,
+    /// As it connected, the Flatpak app id its scope and `/.flatpak-info` agreed on, or the snap
+    /// `<snap>_<app>` its process showed.
+    pub app_id: Option<String>,
     pub pid: Option<i32>,
 }
 
@@ -133,10 +136,11 @@ impl ClientSandbox {
             .ok()
             .map(|c| c.pid.as_raw_nonzero().get())
             .filter(|&p| p > 0);
-        let process = pid.map_or(Process::Unknown, |p| inspect(stream, p));
+        let (process, app_id) = pid.map_or((Process::Unknown, None), |p| inspect(stream, p));
         ClientSandbox {
             context,
             process,
+            app_id,
             pid,
         }
     }
@@ -145,12 +149,13 @@ impl ClientSandbox {
         self.context.is_some() || self.process != Process::Host
     }
 
-    /// The Flatpak app id of its sandbox: its context's when Flatpak
-    /// opened that, else the one in its process's `/.flatpak-info`.
+    /// The Flatpak app id of its sandbox: its context's when Flatpak opened that, else the one
+    /// its scope and `/.flatpak-info` agreed on as it connected.
     pub fn flatpak_app(&self) -> Option<String> {
-        self.context_flatpak_app().or_else(|| {
-            let pid = self.pid.filter(|_| self.process == Process::Flatpak)?;
-            reprisefs::flatpak::app_of_pid(pid as u32)
+        (self.context_flatpak_app()).or_else(|| {
+            self.app_id
+                .clone()
+                .filter(|_| self.process == Process::Flatpak)
         })
     }
 
@@ -181,16 +186,21 @@ impl ClientSandbox {
 }
 
 /// What `stream`'s peer, process `pid` as it connected, shows of a sandbox
-/// ([`reprisebus::peer::placement`]).
-fn inspect(stream: &UnixStream, pid: i32) -> Process {
+/// ([`reprisebus::peer::placement`]), with its Flatpak app id
+/// ([`reprisebus::peer::scoped_flatpak_app`]) or snap `<snap>_<app>`.
+fn inspect(stream: &UnixStream, pid: i32) -> (Process, Option<String>) {
     let Some(pidfd) = peer_pidfd(stream, pid) else {
-        return Process::Unknown;
+        return (Process::Unknown, None);
     };
-    match placement(pidfd.as_fd(), pid, std::path::Path::new("/proc")) {
-        Placement::Host { .. } => Process::Host,
-        Placement::Flatpak { .. } => Process::Flatpak,
-        Placement::Snap { .. } => Process::Snap,
-        Placement::Unknown => Process::Unknown,
+    let proc = std::path::Path::new("/proc");
+    match placement(pidfd.as_fd(), pid, proc) {
+        Placement::Host { .. } => (Process::Host, None),
+        Placement::Flatpak { .. } => (
+            Process::Flatpak,
+            reprisebus::peer::scoped_flatpak_app(pidfd.as_fd(), pid, proc),
+        ),
+        Placement::Snap { app_id } => (Process::Snap, app_id),
+        Placement::Unknown => (Process::Unknown, None),
     }
 }
 
@@ -228,14 +238,19 @@ pub fn x11_client(pid: Option<u32>, own: u32, proc: &std::path::Path) -> X11Clie
     if pid == own {
         return X11Client::Ours;
     }
-    let (Ok(signed), Ok(pidfd)) = (i32::try_from(pid), pidfd::open(pid)) else {
-        return X11Client::Unplaced;
-    };
-    match placement(pidfd.as_fd(), signed, proc) {
+    match place_pid(pid, proc) {
         Placement::Host { .. } => X11Client::Host,
         Placement::Flatpak { .. } | Placement::Snap { .. } => X11Client::Sandboxed,
         Placement::Unknown => X11Client::Unplaced,
     }
+}
+
+/// Where process `pid` runs, read under `proc` through a pidfd opened now.
+fn place_pid(pid: u32, proc: &std::path::Path) -> Placement {
+    let (Ok(signed), Ok(pidfd)) = (i32::try_from(pid), pidfd::open(pid)) else {
+        return Placement::Unknown;
+    };
+    placement(pidfd.as_fd(), signed, proc)
 }
 
 /// Whether a census lets an X11 file copy or drag go unmarked: every X client is a host process
@@ -412,22 +427,46 @@ pub fn window_app(win: &crate::window::Window) -> Result<Option<String>, ()> {
     }
 }
 
-/// Whether `win` may take a raise granted to desktop id `app`. A sandboxed Wayland client picks
-/// its window's app id itself, so only its own Flatpak id counts; host and X11 windows pass.
-pub fn may_take_raise(win: &crate::window::Window, app: &reprisefs::apps::DesktopId) -> bool {
+/// Whether `win` may go by desktop id `app`, for a raise granted to it or a start at the next
+/// login. A sandboxed program picks its window's app id or X11 class itself, so only its own
+/// Flatpak app id (the one its scope and `/.flatpak-info` agree on) or snap `<snap>_<app>`
+/// counts. An X11 window is placed by its process ([`crate::window::Window::x11_pid`]) and fails
+/// when that can't be placed.
+pub fn may_claim(win: &crate::window::Window, app: &reprisefs::apps::DesktopId) -> bool {
+    if win.x11().is_some() {
+        return x11_claims(win.x11_pid, app, std::path::Path::new("/proc"));
+    }
     let Some(client) = win.wl_client() else {
         return true;
     };
     let Some(data) = client.get_data::<ClientState>() else {
         return true;
     };
-    if !data.sandbox.sandboxed() {
+    let sandbox = &data.sandbox;
+    if !sandbox.sandboxed() {
         return true;
     }
-    data.sandbox
-        .flatpak_app()
-        .and_then(|id| reprisefs::apps::AppId::new(&id))
-        .is_some_and(|id| app.matches_app_id(&id))
+    (sandbox.context_flatpak_app())
+        .or_else(|| sandbox.app_id.clone())
+        .is_some_and(|id| names(&id, app))
+}
+
+/// [`may_claim`] for an X11 window of X client `pid`, placed under `proc`.
+fn x11_claims(pid: Option<i32>, app: &reprisefs::apps::DesktopId, proc: &std::path::Path) -> bool {
+    let pid = pid.and_then(|p| u32::try_from(p).ok());
+    match pid.map_or(Placement::Unknown, |p| place_pid(p, proc)) {
+        Placement::Host { .. } => true,
+        Placement::Flatpak { .. } => {
+            (pid.and_then(|p| x11_owner_app(p, proc))).is_some_and(|id| names(&id, app))
+        }
+        Placement::Snap { app_id } => app_id.is_some_and(|id| names(&id, app)),
+        Placement::Unknown => false,
+    }
+}
+
+/// Whether sandbox app id `id` names desktop id `app`.
+fn names(id: &str, app: &reprisefs::apps::DesktopId) -> bool {
+    reprisefs::apps::AppId::new(id).is_some_and(|id| app.matches_app_id(&id))
 }
 
 pub fn resource_sandboxed(resource: &impl Resource) -> bool {
@@ -451,6 +490,7 @@ mod tests {
                 app_id: Some(app_id.into()),
             }),
             process: Process::Host,
+            app_id: None,
             pid: None,
         }
     }
@@ -695,6 +735,30 @@ mod tests {
         assert_eq!(
             x11_client(Some(u32::MAX), me, proc),
             X11Client::Unplaced,
+            "gone since it connected"
+        );
+    }
+
+    #[test]
+    fn an_x11_window_claims_only_its_own_sandboxs_entry() {
+        let me = std::process::id() as i32;
+        let id = |s: &str| s.parse::<reprisefs::apps::DesktopId>().unwrap();
+        let info = "[Application]\nname=org.example.Pass\n";
+        let pass = test_proc("app-flatpak-org.example.Pass-7.scope", Some(info));
+        assert!(!x11_claims(Some(me), &id("foot.desktop"), &pass));
+        assert!(x11_claims(Some(me), &id("org.example.Pass.desktop"), &pass));
+        let info = "[Application]\nname=org.example.Other\n";
+        let other = test_proc("app-flatpak-org.example.Pass-7.scope", Some(info));
+        assert!(
+            !x11_claims(Some(me), &id("org.example.Other.desktop"), &other),
+            "an app id its scope doesn't name"
+        );
+        let host = test_proc("app-reprise-foot-1.scope", None);
+        assert!(x11_claims(Some(me), &id("foot.desktop"), &host));
+        let proc = std::path::Path::new("/proc");
+        assert!(!x11_claims(None, &id("foot.desktop"), proc), "over TCP");
+        assert!(
+            !x11_claims(Some(i32::MAX), &id("foot.desktop"), proc),
             "gone since it connected"
         );
     }
