@@ -82,7 +82,7 @@ fn para(
     forms: &Theme,
 ) -> (Item, i32) {
     let lines = wrap(text, s, forms.text.len(body.width), forms.fonts.size_px);
-    let refs: Vec<&str> = lines.iter().map(String::as_str).collect();
+    let refs: Vec<&str> = lines.iter().map(|l| &*l.text).collect();
     let item = Item::lines_at(id, body.x, y, body.width, &refs);
     (item, y + LINE_H * lines.len() as i32 + 12)
 }

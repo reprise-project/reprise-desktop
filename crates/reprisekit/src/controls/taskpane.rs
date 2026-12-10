@@ -7,7 +7,7 @@ use crate::look::Paint;
 use crate::look::widgets::taskpane as look;
 use crate::look::widgets::{Interaction, draw_scrollbar};
 use crate::raster::{Canvas, Rect};
-use crate::text::{Align, TextRenderer, wrap, wrap_bold};
+use crate::text::{Align, Cut, TextRenderer, wrap, wrap_bold};
 use crate::theme::TextUnits;
 use accesskit::{NodeId, Role};
 
@@ -118,8 +118,8 @@ pub struct Layout {
     pub rows: Vec<Vec<Rect>>,
     /// What a click on each row takes: its icon and its text's widest line, not the blank row after them.
     pub targets: Vec<Vec<Rect>>,
-    pub link_lines: Vec<Vec<Vec<String>>>,
-    pub lines: Vec<Vec<(String, bool)>>,
+    pub link_lines: Vec<Vec<Vec<Cut<'static>>>>,
+    pub lines: Vec<Vec<(Cut<'static>, bool)>>,
     pub bodies: Vec<Rect>,
     pub content_h: i32,
     pub scrollbar: Option<Rect>,
@@ -157,11 +157,16 @@ fn lines_width(sect_w: i32) -> i32 {
 }
 
 /// A `Lines` body's text wrapped to `w` px, each output line keeping its bold flag; an empty line stays one empty line.
-fn lines_of(text: &TextRenderer, lines: &[(String, bool)], w: i32, px: u32) -> Vec<(String, bool)> {
+fn lines_of(
+    text: &TextRenderer,
+    lines: &[(String, bool)],
+    w: i32,
+    px: u32,
+) -> Vec<(Cut<'static>, bool)> {
     let mut out = Vec::new();
     for (line, bold) in lines {
         if line.is_empty() {
-            out.push((String::new(), *bold));
+            out.push((Cut::default(), *bold));
             continue;
         }
         for part in wrap_bold(text, line, w.max(1), px, *bold) {
@@ -256,7 +261,9 @@ fn lay_in(
                     let wrapped = wrap(text, &row.text, text_w, px);
                     let h = (wrapped.len().max(1) as i32 * tm.line).max(icon) + ROW_PAD;
                     let row_r = Rect::new(sect_x + TEXT_INSET, ry, sect_w - TEXT_INSET, h);
-                    let ink = wrapped.iter().map(|l| text.measure(l, false, px)).max();
+                    let ink = (wrapped.iter())
+                        .map(|l| text.pinned(l.lang).measure(&l.text, false, px))
+                        .max();
                     let reach = text_x - row_r.x + ink.unwrap_or(0);
                     targets.push(Rect::new(row_r.x, ry, reach.min(row_r.width), h));
                     rows.push(row_r);
@@ -267,7 +274,10 @@ fn lay_in(
             }
             Body::Lines(lines) => {
                 body_lines = lines_of(text, lines, lines_width(sect_w), px);
-                let text_h: i32 = body_lines.iter().map(|(l, _)| line_h(l, tm.line)).sum();
+                let text_h: i32 = body_lines
+                    .iter()
+                    .map(|(l, _)| line_h(&l.text, tm.line))
+                    .sum();
                 BODY_TOP_PAD + text_h + LINES_BOTTOM_PAD + 1
             }
         };
@@ -464,9 +474,17 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, tp: &TaskPane, lay: 
                     for line in wrapped {
                         let lr = Rect::new(tx * s, ly * s, tw * s, lay.line_h * s);
                         let ink_r = text.line_box(lr, false, px);
-                        text.draw(c, ink_r, line, false, ink, Align::Left, px);
+                        text.pinned(line.lang).draw(
+                            c,
+                            ink_r,
+                            &line.text,
+                            false,
+                            ink,
+                            Align::Left,
+                            px,
+                        );
                         if hot {
-                            let w = text.measure(line, false, px);
+                            let w = text.pinned(line.lang).measure(&line.text, false, px);
                             c.fill_rect(Rect::new(lr.x, lr.bottom() - s, w, s), ink);
                         }
                         ly += lay.line_h;
@@ -480,8 +498,16 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, tp: &TaskPane, lay: 
                 for (line, bold) in lay.lines.get(i).into_iter().flatten() {
                     let lr = Rect::new(tx * s, ly * s, tw * s, lay.line_h * s);
                     let lr = text.line_box(lr, *bold, px);
-                    text.draw(c, lr, line, *bold, cs.window_text, Align::Left, px);
-                    ly += line_h(line, lay.line_h);
+                    text.pinned(line.lang).draw(
+                        c,
+                        lr,
+                        &line.text,
+                        *bold,
+                        cs.window_text,
+                        Align::Left,
+                        px,
+                    );
+                    ly += line_h(&line.text, lay.line_h);
                 }
             }
         }
@@ -553,7 +579,7 @@ pub fn access(tp: &TaskPane, lay: &Layout, tree: &mut Tree, parent: NodeId) -> O
             }
             Body::Lines(_) => {
                 let lines = lay.lines.get(k).map(Vec::as_slice).unwrap_or_default();
-                let text: Vec<&str> = lines.iter().map(|(l, _)| l.as_str()).collect();
+                let text: Vec<&str> = lines.iter().map(|(l, _)| &*l.text).collect();
                 tree.push(g, "lines", access::static_text(body, &text.join(" "), true));
             }
         }
@@ -781,23 +807,27 @@ mod tests {
         let sect_w = lay.bodies[2].width;
         let wrapped = &lay.lines[2];
         assert_eq!(wrapped.len(), 5);
-        assert_eq!(wrapped[0], ("My Documents".to_string(), true));
-        assert_eq!(wrapped[2], (String::new(), false), "the gap stays one line");
-        assert!(wrapped[3].0.starts_with("Date Modified: "));
-        assert!(!wrapped[4].0.is_empty());
+        assert_eq!((&*wrapped[0].0.text, wrapped[0].1), ("My Documents", true));
+        assert_eq!(
+            (&*wrapped[2].0.text, wrapped[2].1),
+            ("", false),
+            "the gap stays one line"
+        );
+        assert!(wrapped[3].0.text.starts_with("Date Modified: "));
+        assert!(!wrapped[4].0.text.is_empty());
         // A bold line wraps against the bold width: laid out regular it would fit on one line and then overrun the box when drawn.
         let long = "a very long file name that must wrap in the pane.txt";
         let bold = lines_of(&text, &[(long.into(), true)], lines_width(sect_w), px);
         assert!(bold.len() > 1, "{bold:?}");
         for (line, _) in &bold {
             assert!(
-                text.measure(line, true, px) <= lines_width(sect_w),
+                text.pinned(line.lang).measure(&line.text, true, px) <= lines_width(sect_w),
                 "{line:?} overruns the pane"
             );
         }
         assert_eq!(
             bold.iter()
-                .map(|(l, _)| l.as_str())
+                .map(|(l, _)| &*l.text)
                 .collect::<Vec<_>>()
                 .join(" "),
             long,

@@ -124,10 +124,10 @@ pub fn draw(theme: &Theme, text: &TextRenderer, layout: &ProjectorLayout, p: &Pr
         let caption = layout.caption(i);
         let label = choice.label();
         let label = text.ellipsize(&label, caption.width, false, size);
-        text.draw(
+        text.pinned(label.lang).draw(
             &mut c,
             caption,
-            &label,
+            &label.text,
             false,
             caption_ink,
             Align::Center,

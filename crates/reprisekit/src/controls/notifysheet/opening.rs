@@ -5,7 +5,7 @@ use crate::controls::tooltip::{NotifyHit, NotifyParts};
 use crate::raster::{Canvas, Rect};
 use crate::shape::{mix, over, pack, rounded, unpack};
 use crate::style::NotifyLook;
-use crate::text::{Align, TextRenderer};
+use crate::text::{Align, Cut, TextRenderer};
 use crate::textedit::{Caret, Preedit, TextEdit};
 use crate::theme::{Color, Theme};
 
@@ -128,7 +128,7 @@ impl OpeningKey {
         reply: Option<(&TextEdit, Caret, Option<&Preedit>)>,
     ) -> OpeningKey {
         let bare = |lay: &SheetLayout| SheetLayout {
-            app_line: String::new(),
+            app_line: Cut::default(),
             ..lay.clone()
         };
         OpeningKey {
@@ -351,7 +351,7 @@ impl SheetOpening {
                 let mut c =
                     Canvas::new(expanded.width.max(1) as u32, expanded.height.max(1) as u32);
                 let bare = SheetLayout {
-                    app_line: String::new(),
+                    app_line: Cut::default(),
                     ..open.clone()
                 };
                 draw_parts(&mut c, theme, text, &look, &bare, icons, None, None, reply);
@@ -381,10 +381,10 @@ impl SheetOpening {
             r,
             opening_fades(t),
         );
-        text.draw(
+        text.pinned(open.app_line.lang).draw(
             &mut c,
             open.app_box,
-            &open.app_line,
+            &open.app_line.text,
             false,
             look.inks.app,
             Align::Left,

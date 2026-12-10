@@ -696,14 +696,18 @@ fn line_canvas(text: &TextRenderer, line: &str, size_px: u32, max_w: i32, scale:
     let pad = (size_px / 2) as i32;
     let room = (max_w - 2 * pad).max(1);
     let shown = text.ellipsize(line, room, false, size_px);
-    let w = text.measure(&shown, false, size_px).min(room) + 2 * pad;
+    let w = text
+        .pinned(shown.lang)
+        .measure(&shown.text, false, size_px)
+        .min(room)
+        + 2 * pad;
     let h = (size_px as i32 * 3 / 2) + 2 * pad;
     let mut c = Canvas::with_scale(w.max(1) as u32, h.max(1) as u32, scale);
     c.fill_rect(c.bounds(), Color::rgb(0, 0, 0));
-    text.draw(
+    text.pinned(shown.lang).draw(
         &mut c,
         Rect::new(pad, pad, w - 2 * pad, h - 2 * pad),
-        &shown,
+        &shown.text,
         false,
         NOTE_INK,
         Align::Center,

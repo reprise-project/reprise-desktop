@@ -247,6 +247,7 @@ pub fn layout_at(
 ) -> Layout {
     let s = scale.max(1);
     let device_px = px * s as u32;
+    let text = text.lang_of(f.text);
     let wrap_in = |room: i32| wrap(text, f.text, room * s, device_px);
     let design = |device: i32| (device + s - 1) / s;
     let cm = template.metrics();
@@ -269,7 +270,7 @@ pub fn layout_at(
             let lines = wrap_in(u.len(cap - cm.right) - start);
             let widest = lines
                 .iter()
-                .map(|l| design(text.measure(l, false, device_px)))
+                .map(|l| design(text.measure(&l.text, false, device_px)))
                 .max()
                 .unwrap_or(0);
             (u.design(start + widest) + cm.right, lines)
@@ -294,7 +295,7 @@ pub fn layout_at(
                     right - text_x,
                     LINE_H,
                 ),
-                s,
+                s.text.into_owned(),
             )
         })
         .collect();

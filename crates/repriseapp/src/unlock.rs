@@ -108,7 +108,8 @@ pub fn message(name: &str) -> String {
 /// `message` wrapped to its rect at `forms`' text size.
 pub fn wrapped(message: &str, text: &TextRenderer, forms: &Theme) -> Vec<String> {
     let width = forms.text.len(MSG_W);
-    reprisekit::text::wrap(text, message, width, forms.fonts.size_px)
+    let lines = reprisekit::text::wrap(text, message, width, forms.fonts.size_px);
+    lines.into_iter().map(String::from).collect()
 }
 
 /// The first of `names` the theme has, grown with the text size as the box is; a blank

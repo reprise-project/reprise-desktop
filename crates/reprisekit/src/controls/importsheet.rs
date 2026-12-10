@@ -227,7 +227,7 @@ impl Sheet {
         let lines = |body: &str, max: usize| -> Vec<String> {
             let mut l = wrap(text, body, u.len(WIDE), px);
             l.truncate(max);
-            l.iter().map(|l| escape_mnemonic(l)).collect()
+            l.iter().map(|l| escape_mnemonic(&l.text)).collect()
         };
         let head = lines(&self.headline(), HEAD_LINES);
         let head: Vec<&str> = head.iter().map(String::as_str).collect();

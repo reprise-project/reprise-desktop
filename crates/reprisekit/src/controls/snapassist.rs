@@ -53,7 +53,8 @@ pub fn draw(
         let end = close.map_or(row.right() - 8 * s, |b| b.x - 4 * s);
         if let Some(title) = text.ellipsize_showing(c.title, end - x, false, size) {
             let at = Rect::new(x, row.y, end - x, row.height);
-            text.draw(canvas, at, &title, false, fg, Align::Left, size);
+            text.pinned(title.lang)
+                .draw(canvas, at, &title.text, false, fg, Align::Left, size);
         }
         if let Some(b) = close {
             widgets::draw_close_box(canvas, &p, b);

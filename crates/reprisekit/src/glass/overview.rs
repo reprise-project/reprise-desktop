@@ -34,7 +34,7 @@ pub fn draw(
             c.title,
             s,
             c.icon.is_some(),
-            |t| text.measure(t, bold, size_px),
+            |t| text.pinned(t.lang).measure(&t.text, bold, size_px),
             |t, w| text.ellipsize(t, w, bold, size_px),
         );
         if let Some(icon) = c.icon {
@@ -45,9 +45,20 @@ pub fn draw(
         };
         // A band as wide as the text, so `draw_title` centres it where
         // the title row put it.
-        let w = text.measure(&title, bold, size_px);
+        let text = text.pinned(title.lang);
+        let w = text.measure(&title.text, bold, size_px);
         let band = Rect::new(tx, row.y, w, row.height);
-        draw_title(canvas, style, text, size_px, band, base, whole, &title, s);
+        draw_title(
+            canvas,
+            style,
+            text,
+            size_px,
+            band,
+            base,
+            whole,
+            &title.text,
+            s,
+        );
     }
 }
 

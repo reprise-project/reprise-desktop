@@ -989,8 +989,10 @@ fn draw_whole(
         .collect::<Vec<_>>()
         .join("\n");
     let mut cap = WHOLE_LINES;
+    let text = text.lang_of(&whole);
     let lines = loop {
         let lines = wrap_capped(text, &whole, wrap_w, px, false, cap);
+        let lines: Vec<String> = lines.into_iter().map(String::from).collect();
         if cap == 1 || infotip::size(text, theme, &lines).1 <= inner.height {
             break lines;
         }

@@ -64,7 +64,17 @@ pub(crate) fn draw_line(
     let s = p.s.max(1);
     let shown = text.ellipsize(msg, line.width, false, px / s as u32);
     let ink = p.cs.window_text;
-    widgets::draw_label(c, text, p, line.scaled(s), &shown, ink, Align::Center, px);
+    let text = text.pinned(shown.lang);
+    widgets::draw_label(
+        c,
+        text,
+        p,
+        line.scaled(s),
+        &shown.text,
+        ink,
+        Align::Center,
+        px,
+    );
 }
 
 /// The note's text rect and its buttons' rects in `lay`, in logical px, the font `px` at scale

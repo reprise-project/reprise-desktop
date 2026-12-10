@@ -456,9 +456,15 @@ fn an_arabic_label_cut_with_dots_fits_its_width() {
     let (name, file) = ("سلام عليكم يا صديقي", "سلام عليكم يا صديقي.txt");
     for w in 0..=r.measure(file, false, PX) {
         let cut = r.ellipsize(name, w, false, PX);
-        assert!(r.measure(&cut, false, PX) <= w, "{cut} fits {w} px");
+        assert!(
+            r.pinned(cut.lang).measure(&cut.text, false, PX) <= w,
+            "{cut:?} fits {w} px"
+        );
         let cut = r.ellipsize_keeping(file, 4, w, false, PX);
-        assert!(r.measure(&cut, false, PX) <= w, "{cut} fits {w} px");
+        assert!(
+            r.pinned(cut.lang).measure(&cut.text, false, PX) <= w,
+            "{cut:?} fits {w} px"
+        );
     }
 }
 

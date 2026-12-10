@@ -379,7 +379,7 @@ pub fn wrap_label(text: &TextRenderer, name: &str, max_w: i32, size_px: u32) -> 
     while end < words.len() && text.measure(&words[..=end].join(" "), false, size_px) <= max_w {
         end += 1;
     }
-    let fit = |s: &str| text.ellipsize(s, max_w, false, size_px).into_owned();
+    let fit = |s: &str| String::from(text.ellipsize(s, max_w, false, size_px));
     let mut lines = vec![fit(&words[..end].join(" "))];
     if end < words.len() {
         lines.push(fit(&words[end..].join(" ")));

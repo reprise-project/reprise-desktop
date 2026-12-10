@@ -357,9 +357,7 @@ pub fn system_form(s: &System, text: &TextRenderer, px: u32, u: TextUnits) -> Fo
     let grown_w = u.rect(Rect::new(LINE_X, 0, line_w, 0)).width;
     let fit = |line: &str| {
         let shown = crate::text::split_mnemonic(line).0;
-        let cut = text
-            .ellipsize(&shown, grown_w, false, u.px(px))
-            .into_owned();
+        let cut = String::from(text.ellipsize(&shown, grown_w, false, u.px(px)));
         (cut != shown).then(|| (crate::text::escape_mnemonic(&cut), shown))
     };
     let mut lines = groups.iter().flat_map(|g| g.lines.iter());

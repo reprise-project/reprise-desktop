@@ -260,7 +260,7 @@ pub fn draw(
     let label_at = |row: Rect| Rect::new((g.label_x - o.x) * s, row.y, label_w, row.height);
     let label = |c: &mut Canvas, row: Rect, name: &str| {
         let name = text.ellipsize(name, label_w, false, px);
-        let name = p.label(&name);
+        let (text, name) = (text.pinned(name.lang), p.label(&name.text));
         let r = label_at(row);
         widgets::draw_label(c, text, r, &name, false, cs.button_text, Align::Left, px, s);
     };
@@ -274,7 +274,8 @@ pub fn draw(
         Some(q) => {
             let asked = text.ellipsize(&q.text, label_w, false, px);
             let r = label_at(password);
-            text.draw(c, r, &asked, false, cs.button_text, Align::Left, px);
+            text.pinned(asked.lang)
+                .draw(c, r, &asked.text, false, cs.button_text, Align::Left, px);
         }
         None => label(c, password, &strings::password()),
     }
@@ -306,7 +307,8 @@ pub fn draw(
     for (i, line) in lines.iter().enumerate() {
         let r = Rect::new(message.x, message.y + i as i32 * line_h, width, line_h);
         let r = text.line_box(r, false, px);
-        text.draw(c, r, line, false, cs.button_text, Align::Left, px);
+        text.pinned(line.lang)
+            .draw(c, r, &line.text, false, cs.button_text, Align::Left, px);
     }
     if let Some(short) = &m.layout {
         // The badge is the taskbar's picture: its label keeps the 100% size.
@@ -347,7 +349,8 @@ pub fn draw(
         for (line, words) in media::lines(np, theme.text, strip) {
             let r = text.line_box(at(line), false, px);
             let words = text.ellipsize(words, r.width, false, px);
-            text.draw(c, r, &words, false, cs.button_text, Align::Left, px);
+            text.pinned(words.lang)
+                .draw(c, r, &words.text, false, cs.button_text, Align::Left, px);
         }
     }
 }

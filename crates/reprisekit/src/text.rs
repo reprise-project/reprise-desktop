@@ -9,7 +9,7 @@ pub use crate::fontcache::{
 };
 pub use crate::fontfallback::{FaceFile, FaceQuery, system_face};
 use crate::fontfallback::{
-    FallbackCache, FallbackDraw, Lang, NoAnswer, cjk, fallback_draw, fallback_strike,
+    FallbackCache, FallbackDraw, NoAnswer, cjk, fallback_draw, fallback_strike,
     fontconfig_face_for, no_fallback,
 };
 use crate::raster::{Canvas, Lcd, Rect, Target};
@@ -140,6 +140,7 @@ pub fn first_graphemes(text: &str, n: usize) -> &str {
 mod bidi;
 #[cfg(test)]
 mod bidi_tests;
+pub(crate) mod cut;
 #[cfg(test)]
 mod emoji_tests;
 pub mod fontfile;
@@ -154,7 +155,9 @@ mod shape;
 mod tests;
 mod wrap;
 
+pub use crate::fontfallback::Lang;
 pub(crate) use bidi::{has_rtl, rtl_paragraph};
+pub use cut::Cut;
 pub use fonts::families;
 pub(crate) use fonts::font_bytes;
 pub(crate) use fonts::hide_tahoma;
@@ -1158,7 +1161,7 @@ impl TextRenderer {
     }
 
     /// These faces with every string's CJK chars in `lang`, or this renderer for `None`.
-    pub(crate) fn pinned(&self, lang: Option<Lang>) -> &TextRenderer {
+    pub fn pinned(&self, lang: Option<Lang>) -> &TextRenderer {
         match lang {
             None => self,
             l if l == self.lang => self,
@@ -1168,7 +1171,8 @@ impl TextRenderer {
     }
 
     /// A stub renderer whose 漢, 字 and の are `hinted` px wide in Japanese and `plain` px wide
-    /// unhinted, so a measure shows which pieces it took.
+    /// unhinted, so a measure shows which pieces it took. Every glyph inks one pixel at its pen,
+    /// and it and its Japanese variant draw lines at 11 px.
     #[cfg(test)]
     pub(crate) fn cjk_stub(plain: i32, hinted: i32) -> TextRenderer {
         let r = TextRenderer::stub(11, |_| 5);
@@ -1178,11 +1182,18 @@ impl TextRenderer {
                 (Piece::Hinted(ch, Lang::Ja), hinted),
             ] {
                 let g = Glyph {
+                    bitmap: vec![255],
+                    width: 1,
+                    height: 1,
+                    top: 1,
                     advance,
                     ..Glyph::EMPTY
                 };
                 r.cache.borrow_mut().insert((Some(piece), false, 11, 1), g);
             }
+        }
+        for t in [&r, r.pinned(Some(Lang::Ja))] {
+            t.metrics.borrow_mut().insert((false, 11), (9, -2, 13));
         }
         r
     }
@@ -2062,7 +2073,14 @@ impl TextRenderer {
     }
 
     /// `text` cut to end in "..." within `width`; only the dots that fit when even "..." doesn't.
-    pub fn ellipsize<'t>(
+    /// The cut keeps `text`'s language ([`Cut`]).
+    pub fn ellipsize<'t>(&self, text: &'t str, width: i32, bold: bool, size_px: u32) -> Cut<'t> {
+        let lang = self.lang_for(text);
+        let text = self.pinned(lang).ellipsized(text, width, bold, size_px);
+        Cut { text, lang }
+    }
+
+    fn ellipsized<'t>(
         &self,
         text: &'t str,
         width: i32,
@@ -2127,9 +2145,9 @@ impl TextRenderer {
         width: i32,
         bold: bool,
         size_px: u32,
-    ) -> Option<std::borrow::Cow<'t, str>> {
+    ) -> Option<Cut<'t>> {
         let cut = self.ellipsize(text, width, bold, size_px);
-        if let std::borrow::Cow::Owned(s) = &cut {
+        if let std::borrow::Cow::Owned(s) = &cut.text {
             let kept = s.strip_suffix("...").unwrap_or_default();
             if kept.graphemes(true).count() < LEAST_SHOWN {
                 return None;
@@ -2147,6 +2165,19 @@ impl TextRenderer {
         width: i32,
         bold: bool,
         size_px: u32,
+    ) -> Cut<'t> {
+        let lang = self.lang_for(text);
+        let text = (self.pinned(lang)).ellipsized_keeping(text, keep, width, bold, size_px);
+        Cut { text, lang }
+    }
+
+    fn ellipsized_keeping<'t>(
+        &self,
+        text: &'t str,
+        keep: usize,
+        width: i32,
+        bold: bool,
+        size_px: u32,
     ) -> std::borrow::Cow<'t, str> {
         let at = text.len().saturating_sub(keep);
         let dots = self.measure("...", bold, size_px);
@@ -2155,7 +2186,7 @@ impl TextRenderer {
             || dots > width
             || self.measure(text, bold, size_px) <= width
         {
-            return self.ellipsize(text, width, bold, size_px);
+            return self.ellipsized(text, width, bold, size_px);
         }
         crate::pins::shortened(text, width, size_px);
         if crate::textlog::on() {

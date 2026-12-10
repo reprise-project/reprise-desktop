@@ -302,8 +302,11 @@ pub(crate) fn draw_tile(
             (false, _) => cs.gray_text,
         };
         let shown = text.ellipsize(line, avail, false, px);
-        let r = text.ink_box(r, &shown, false, px, c.scale());
-        text.draw(c, r, &shown, false, fg, Align::Left, px);
+        let r = text
+            .pinned(shown.lang)
+            .ink_box(r, &shown.text, false, px, c.scale());
+        text.pinned(shown.lang)
+            .draw(c, r, &shown.text, false, fg, Align::Left, px);
     }
     if ring {
         let ink = if selected {
@@ -362,6 +365,7 @@ pub(crate) fn draw_thumb(
     } else {
         cs.window_text
     };
+    let text = text.lang_of(&e.name);
     for (k, line) in thumb_lines(text, &e.name, px, u, s).iter().enumerate() {
         let r = line_rect((label.x, label.y), label.width, k, px, u, s);
         let r = text.ink_box(r, line, false, px, c.scale());
@@ -402,8 +406,9 @@ pub(crate) fn draw_heading(
     let room = (r.right() - x - HEADING_RULE_GAP * s).max(0);
     let shown = text.ellipsize(title, room, false, px);
     let tr = Rect::new(x, line.y, room, line.height);
-    text.draw(c, tr, &shown, false, panes.heading, Align::Left, px);
-    let from = x + text.measure(&shown, false, px) + HEADING_RULE_GAP * s;
+    text.pinned(shown.lang)
+        .draw(c, tr, &shown.text, false, panes.heading, Align::Left, px);
+    let from = x + text.pinned(shown.lang).measure(&shown.text, false, px) + HEADING_RULE_GAP * s;
     let rule = Rect::new(
         from,
         line.y,
@@ -595,15 +600,13 @@ pub(crate) fn label_of(
         Mode::Tiles => {
             let lines = tile_lines(e);
             let avail = (cell.width - TILE_TEXT_X).max(0);
-            let shown: Vec<String> = lines
-                .iter()
-                .map(|l| text.ellipsize(l, avail * s, false, px).into_owned())
+            let shown: Vec<_> = (lines.iter())
+                .map(|l| text.ellipsize(l, avail * s, false, px))
                 .collect();
-            let (widest, _) = widths(
-                text,
-                &shown.iter().map(String::as_str).collect::<Vec<_>>(),
-                px,
-            );
+            let widest = (shown.iter())
+                .map(|l| text.pinned(l.lang).measure(&l.text, false, px))
+                .max()
+                .unwrap_or(0);
             let widest = match e.space {
                 Some(_) => widest.max(tile_bar_w(avail, u) * s),
                 None => widest,
@@ -619,7 +622,7 @@ pub(crate) fn label_of(
             let frame = thumb_frame(cell).scaled(s);
             let lines = thumb_lines(text, &e.name, px, u, s);
             let (widest, _) = widths(
-                text,
+                text.lang_of(&e.name),
                 &lines.iter().map(String::as_str).collect::<Vec<_>>(),
                 px,
             );
@@ -655,6 +658,52 @@ mod tests {
     const EXPECTED_GROUP_PITCH: i32 = 99;
     const EXPECTED_GROUP_RULE_Y: i32 = 18;
     const EXPECTED_GROUP_INDENT: i32 = 11;
+
+    #[test]
+    fn a_thumbnail_label_line_without_kana_draws_in_the_name_s_language() {
+        use crate::fontfallback::Lang::Ja;
+        let text = TextRenderer::cjk_stub(9, 12);
+        let mut theme = crate::theme::Theme::default();
+        theme.colors.window_text = Color::rgb(255, 0, 255);
+        let e = Entry {
+            name: "漢字漢字漢字 字の".into(),
+            ..Default::default()
+        };
+        let u = crate::theme::TextUnits::ONE;
+        assert_eq!(
+            thumb_lines(&text, &e.name, 11, u, 1),
+            ["漢字漢字漢字", "字の"],
+            "the premise"
+        );
+        let cell = Rect::new(0, 0, THUMB_CELL.0, THUMB_CELL.1);
+        let thumb = |r: &TextRenderer| {
+            let mut c = Canvas::new(cell.width as u32, cell.height as u32);
+            let label = label_of(Mode::Thumbnails, cell, &e, r, 11, u, 1);
+            draw_thumb(
+                &mut c,
+                r,
+                &theme.paint(),
+                &e,
+                None,
+                cell,
+                Some(label),
+                (false, false),
+                11,
+                u,
+            );
+            (label, c)
+        };
+        let (label, got) = thumb(&text);
+        let (want_label, want) = thumb(text.pinned(Some(Ja)));
+        assert_eq!(label, want_label);
+        assert_eq!(label.width, 6 * 12, "measured in Japanese");
+        let ink = theme.colors.window_text.argb();
+        let first: Vec<i32> = (0..got.width as i32)
+            .filter(|&x| (label.y..label.y + LINE_PITCH).any(|y| got.get(x, y) == ink))
+            .collect();
+        assert_eq!(first, (0..6).map(|k| label.x + 12 * k).collect::<Vec<_>>());
+        assert!(got.pixels == want.pixels, "drawn as in Japanese");
+    }
 
     #[test]
     fn a_tile_label_at_paint_scale_2_is_measured_in_device_px() {

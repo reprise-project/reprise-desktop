@@ -212,7 +212,15 @@ pub(super) fn draw_column(
     } else {
         // A program's name is plain text: an `&` in it is no access key.
         let name = text.ellipsize(&col.label, name_room(label), false, px);
-        text.draw(c, label, &name, false, cs.button_text, Align::Center, px);
+        text.pinned(name.lang).draw(
+            c,
+            label,
+            &name.text,
+            false,
+            cs.button_text,
+            Align::Center,
+            px,
+        );
     }
     let level = level_text(col);
     if live && !col.mute {
@@ -312,7 +320,8 @@ pub(super) fn draw_strip(
     for (r, line) in lines {
         let r = text.line_box(r, false, px);
         let cut = text.ellipsize(line, r.width, false, px);
-        text.draw(c, r, &cut, false, cs.button_text, Align::Left, px);
+        text.pinned(cut.lang)
+            .draw(c, r, &cut.text, false, cs.button_text, Align::Left, px);
     }
     for t in Transport::ALL {
         let (glyph, _) = np.glyph(t);

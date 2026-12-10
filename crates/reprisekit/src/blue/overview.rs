@@ -64,7 +64,7 @@ pub fn draw(
             c.title,
             s,
             c.icon.is_some(),
-            |t| text.measure(t, true, size),
+            |t| text.pinned(t.lang).measure(&t.text, true, size),
             |t, w| text.ellipsize(t, w, true, size),
         );
         if let Some(icon) = c.icon {
@@ -74,9 +74,27 @@ pub fn draw(
             let clip = Rect::new(row.x, row.y, row.width + s, row.height + s);
             canvas.without_lcd(|canvas| {
                 let shadow = text.inked();
-                shadow.draw_run(canvas, tx + s, base + s, clip, &title, true, SHADOW, size);
+                (shadow.pinned(title.lang)).draw_run(
+                    canvas,
+                    tx + s,
+                    base + s,
+                    clip,
+                    &title.text,
+                    true,
+                    SHADOW,
+                    size,
+                );
             });
-            text.draw_run(canvas, tx, base, clip, &title, true, WHITE, size);
+            (text.pinned(title.lang)).draw_run(
+                canvas,
+                tx,
+                base,
+                clip,
+                &title.text,
+                true,
+                WHITE,
+                size,
+            );
         }
     }
 }

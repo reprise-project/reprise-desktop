@@ -304,8 +304,10 @@ pub(super) fn draw_title(
 ) {
     let spec = &style.caption_text;
     let title = text.ellipsize(title, band.width, spec.bold, size);
-    let w = text.measure(&title, spec.bold, size);
-    if title.is_empty() || w <= 0 || band.height <= 0 {
+    let w = text
+        .pinned(title.lang)
+        .measure(&title.text, spec.bold, size);
+    if title.text.is_empty() || w <= 0 || band.height <= 0 {
         return;
     }
     let glow = style.caption_title.glow;
@@ -316,19 +318,21 @@ pub(super) fn draw_title(
     let clip = scratch.bounds();
     let mask = |text: &TextRenderer| {
         scratch.clone().ink_coverage(|c, white| {
-            text.draw_run(
+            text.pinned(title.lang).draw_run(
                 c,
                 reach,
                 baseline - band.y,
                 clip,
-                &title,
+                &title.text,
                 spec.bold,
                 white,
                 size,
             );
         })
     };
-    let colour = text.has_colour(&title, spec.bold, size);
+    let colour = text
+        .pinned(title.lang)
+        .has_colour(&title.text, spec.bold, size);
     let coverage = mask(text.inked());
     let ink = colour.then(|| mask(text.without_colour()));
     let (mx, my) = (x - reach, band.y);
@@ -348,8 +352,15 @@ pub(super) fn draw_title(
     if colour {
         let clip = Rect::new(mx, my, mw as i32, mh as i32).intersect(&glass);
         let colour = text.colour_only();
-        colour.draw_run(
-            canvas, x, baseline, clip, &title, spec.bold, spec.color, size,
+        colour.pinned(title.lang).draw_run(
+            canvas,
+            x,
+            baseline,
+            clip,
+            &title.text,
+            spec.bold,
+            spec.color,
+            size,
         );
     }
 }

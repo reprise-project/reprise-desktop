@@ -2,7 +2,7 @@
 
 use crate::controls::tooltip::{box_size, draw_box, line_pitch, place_below};
 use crate::raster::{Canvas, Rect};
-use crate::text::TextRenderer;
+use crate::text::{Cut, TextRenderer};
 use crate::theme::Theme;
 
 /// Padding between the border and the text, on every side; the menu infotip
@@ -16,13 +16,29 @@ pub const BELOW_POINTER: (i32, i32) = (0, 19);
 /// Size of the tip for `lines` in `theme`'s units: the widest line plus the padding and the 1 px
 /// border, a [`line_pitch`] per line.
 pub fn size(text: &TextRenderer, theme: &Theme, lines: &[String]) -> (i32, i32) {
-    box_size(text, theme, lines, PAD, line_pitch(theme))
+    box_size(text, theme, &whole(lines), PAD, line_pitch(theme))
+}
+
+/// `lines` as texts of their own, each finding its language.
+fn whole(lines: &[String]) -> Vec<Cut<'_>> {
+    (lines.iter())
+        .map(|l| Cut {
+            text: l.into(),
+            lang: None,
+        })
+        .collect()
 }
 
 /// Draw the tip into a canvas of [`size`] at `canvas_scale` (the scale of the canvas it is blitted
 /// onto).
 pub fn draw(theme: &Theme, text: &TextRenderer, lines: &[String], canvas_scale: i32) -> Canvas {
-    draw_box(theme, text, lines, (PAD, line_pitch(theme)), canvas_scale)
+    draw_box(
+        theme,
+        text,
+        &whole(lines),
+        (PAD, line_pitch(theme)),
+        canvas_scale,
+    )
 }
 
 /// Where a tip of `size` goes for a pointer at `cursor`: [`BELOW_POINTER`] from the hotspot, pushed

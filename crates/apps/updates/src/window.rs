@@ -225,8 +225,8 @@ impl Window {
         let picked = self.rows.iter().filter(|u| self.wanted(u)).count();
         let headline = model::headline(phase, updates, picked);
         let (w, px) = (forms.text.len(MSG_W), forms.fonts.size_px);
-        let mut lines = reprisekit::text::wrap(text, &headline, w, px);
-        lines.truncate(MSG_LINES);
+        let lines = reprisekit::text::wrap(text, &headline, w, px).into_iter();
+        let lines: Vec<String> = lines.take(MSG_LINES).map(String::from).collect();
         self.form.set_lines("message", &lines);
         self.list.focus_ring = self.list_focus;
         let about = self.selected().map(Update::about).unwrap_or_default();

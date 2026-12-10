@@ -1155,14 +1155,15 @@ pub fn draw(
                 (true, false) => cs.gray_text,
                 (false, _) => cs.button_text,
             };
-            text.draw(&mut bc, tr, &shown, false, ink, Align::Left, px);
+            text.pinned(shown.lang)
+                .draw(&mut bc, tr, &shown.text, false, ink, Align::Left, px);
             continue;
         }
         // A hot label is underlined in its own ink, `hot_light` off the band, a px below the baseline.
         let hot = tv.tracks() && tv.hot == Some(i);
         let underline = |bc: &mut Canvas, ink: Color| {
             if let Some(base) = text.baseline(tr, false, px) {
-                let w = text.measure(&shown, false, px);
+                let w = text.pinned(shown.lang).measure(&shown.text, false, px);
                 let ul = Rect::new(tx, base + s, w, s).intersect(&all);
                 bc.fill_rect(ul, ink);
             }
@@ -1175,7 +1176,7 @@ pub fn draw(
             } else {
                 (cs.hilight, cs.hilight_text)
             };
-            let w = text.measure(&shown, false, px);
+            let w = text.pinned(shown.lang).measure(&shown.text, false, px);
             let hl = Rect::new(
                 tx - BAND_BEFORE * s,
                 y,
@@ -1184,7 +1185,8 @@ pub fn draw(
             )
             .intersect(&all);
             bc.fill_rect(hl, fill);
-            text.draw(&mut bc, tr, &shown, false, ink, Align::Left, px);
+            text.pinned(shown.lang)
+                .draw(&mut bc, tr, &shown.text, false, ink, Align::Left, px);
             if hot {
                 underline(&mut bc, ink);
             }
@@ -1193,14 +1195,23 @@ pub fn draw(
                 draw_focus_ring(&mut bc, hl, s, cs.hilight_text);
             }
         } else if hot {
-            text.draw(&mut bc, tr, &shown, false, cs.hot_light, Align::Left, px);
+            text.pinned(shown.lang).draw(
+                &mut bc,
+                tr,
+                &shown.text,
+                false,
+                cs.hot_light,
+                Align::Left,
+                px,
+            );
             underline(&mut bc, cs.hot_light);
         } else {
             let ink = match node.greyed {
                 true => cs.gray_text,
                 false => cs.button_text,
             };
-            text.draw(&mut bc, tr, &shown, false, ink, Align::Left, px);
+            text.pinned(shown.lang)
+                .draw(&mut bc, tr, &shown.text, false, ink, Align::Left, px);
         }
     }
     if let Some(layer) = fading {

@@ -150,7 +150,16 @@ pub fn draw_cells(
         );
         let title = text.ellipsize(cell.title, clip.width, false, size_px);
         let baseline = r.y + BASELINE * s;
-        text.draw_run(canvas, clip.x, baseline, clip, &title, false, INK, size_px);
+        text.pinned(title.lang).draw_run(
+            canvas,
+            clip.x,
+            baseline,
+            clip,
+            &title.text,
+            false,
+            INK,
+            size_px,
+        );
         if let Some(p) = cell.picture {
             let b = at(well).inset(2 * s);
             let (w, h) = (p.width as i32, p.height as i32);

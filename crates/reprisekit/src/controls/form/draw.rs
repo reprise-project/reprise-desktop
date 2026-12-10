@@ -34,7 +34,7 @@ use super::field::visible_from;
 use super::item::Screen;
 use super::layout::{
     ChoiceText, check_label_rect, check_parts, choice_label_room, icon_list_layout, note_lines,
-    radio_label_rect, radio_parts,
+    note_text, radio_label_rect, radio_parts,
 };
 use super::{Control, Form, Light};
 
@@ -180,6 +180,7 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, form: &Form, cues: b
                 let shown = clip
                     .map_or(c.bounds(), |v| v.scaled(s).intersect(&c.bounds()))
                     .right();
+                let text = text.lang_of(label);
                 let label = &*ellipsized(form, i, text, label, r.right().min(shown) - r.x, px);
                 let r = text.ink_box(r, label, false, px, c.scale());
                 if *enabled {
@@ -194,6 +195,7 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, form: &Form, cues: b
             }
             Control::Lines(lines) | Control::GreyedLines(lines) => {
                 let r = at_ink(r);
+                let text = note_text(text, lines);
                 let lines = match &it.tops {
                     Some(_) => std::borrow::Cow::Borrowed(&lines[..]),
                     None => note_lines(text, lines, r.width, px),
@@ -262,6 +264,7 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, form: &Form, cues: b
                 }
                 let part = crate::style::Part::CheckBox;
                 let n = label.split('\n').count();
+                let text = text.lang_of(label);
                 let mut ring: Option<Rect> = None;
                 for (k, line) in label.split('\n').enumerate() {
                     let lr = check_label_rect(placed, k, n, &cm, 0);
@@ -291,6 +294,7 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, form: &Form, cues: b
                 }
                 let lr = radio_label_rect(placed, &cm, 0);
                 let room = choice_label_room(room.as_ref(), i, lr.x, clip, c, s);
+                let text = text.lang_of(label);
                 let label = &*ellipsized(form, i, text, label, room, px);
                 let part = crate::style::Part::Radio;
                 let ring = draw_choice_label(c, text, p, lr.scaled(s), label, *enabled, part, px);
@@ -437,7 +441,8 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, form: &Form, cues: b
                 task,
             } => {
                 let r = at_ink(r);
-                let shown = text.ellipsize(label, r.width, false, px);
+                let text = text.lang_of(label);
+                let shown = text.ellipsize(label, r.width, false, px).text;
                 let r = text.ink_box(r, &shown, false, px, c.scale());
                 let mut ring_ink = cs.button_text;
                 if let Some(inks) = page::inks(p) {
@@ -632,7 +637,7 @@ pub(super) fn ellipsized<'a>(
     if !noted.contains(&(i, None)) {
         noted.push((i, None));
     }
-    let cut = text.ellipsize(&plain, width, false, px);
+    let cut = text.ellipsize(&plain, width, false, px).text;
     let kept = cut.chars().count().saturating_sub(3);
     let mut out = String::with_capacity(cut.len() + 2);
     for (k, ch) in cut.chars().enumerate() {
@@ -670,8 +675,12 @@ pub fn draw_tip(c: &mut Canvas, text: &TextRenderer, theme: &Theme) -> Option<Re
     let s = theme.scale.max(1);
     let room = tooltip::shadow_room(theme, c.bounds());
     let frame = tooltip::tip_size(text, theme, "").0;
+    let text = text.lang_of(&full);
     let lines = crate::text::wrap(text, &full, room.width - 2 - frame, theme.fonts.size_px);
-    let label = lines.join("\n");
+    let label = (lines.iter())
+        .map(|l| &*l.text)
+        .collect::<Vec<_>>()
+        .join("\n");
     let size = tooltip::tip_size(text, theme, &label);
     let at = tooltip::place((x * s, y * s), size, room, true);
     let tip = tooltip::draw_tip_at(theme, text, &label, c.scale());

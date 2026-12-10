@@ -74,7 +74,9 @@ pub fn label_rect(sv: &ShellView, lay: &Layout, i: usize, text: &TextRenderer, p
             Rect::new(
                 cell.x + x,
                 cell.y,
-                text.measure(&shown, false, px).min(w),
+                text.pinned(shown.lang)
+                    .measure(&shown.text, false, px)
+                    .min(w),
                 cell.height,
             )
         }

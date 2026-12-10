@@ -306,7 +306,8 @@ pub fn draw_page(
                 false => PAPER_INK,
             };
             c.with_clip(r, |c| {
-                text.draw(c, line, &shown, false, ink, Align::Center, px)
+                text.pinned(shown.lang)
+                    .draw(c, line, &shown.text, false, ink, Align::Center, px)
             });
             return;
         }

@@ -114,8 +114,13 @@ fn a_body_cut_at_the_line_cap_ends_in_an_ellipsis() {
     for lay in [lozenge(&c, false), halo(&c), droplet(&c, true)] {
         assert_eq!(lay.lines.len(), NOTIFY_BODY_LINES);
         let last = lay.lines.last().unwrap();
-        assert!(last.ends_with("..."), "{:?}: {last:?}", lay.shape);
-        assert!(text().measure(last, false, lay.body_px) <= lay.parts.body.width);
+        assert!(last.text.ends_with("..."), "{:?}: {last:?}", lay.shape);
+        assert!(
+            text()
+                .pinned(last.lang)
+                .measure(&last.text, false, lay.body_px)
+                <= lay.parts.body.width
+        );
     }
     let fits = lozenge(&content("Mail", "t", "word word"), false);
     assert_eq!(fits.lines, ["word word"]);

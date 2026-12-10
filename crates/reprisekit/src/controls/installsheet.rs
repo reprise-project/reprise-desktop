@@ -177,7 +177,7 @@ pub fn client(s: &Sheet) -> (i32, i32) {
 /// the last ending in "..." when it is cut.
 fn wrapped(body: &str, max: usize, text: &TextRenderer, px: u32, u: TextUnits) -> Vec<String> {
     let lines = crate::text::wrap_capped(text, body, u.len(COL_W), px, false, max);
-    lines.iter().map(|l| escape_mnemonic(l)).collect()
+    lines.iter().map(|l| escape_mnemonic(&l.text)).collect()
 }
 
 /// Lay `s`'s stage out as a consent form ([`Form::set_consent`]) whose default is Cancel (Close once
@@ -206,7 +206,7 @@ pub fn form(s: &Sheet, text: &TextRenderer, px: u32, u: TextUnits) -> Form {
             TEXT_X + LABEL_W,
             y,
             value_w,
-            &escape_mnemonic(&value),
+            &escape_mnemonic(&value.text),
         ));
     }
     let y = note_y(s);
@@ -220,7 +220,7 @@ pub fn form(s: &Sheet, text: &TextRenderer, px: u32, u: TextUnits) -> Form {
                 TEXT_X,
                 y,
                 COL_W,
-                &escape_mnemonic(&doing),
+                &escape_mnemonic(&doing.text),
             ));
             let done = fraction.unwrap_or(0.0).clamp(0.0, 1.0) * f64::from(BAR_OF);
             items.push(Item::progress(BAR, bar_rect(s), done.round() as u32, BAR_OF).running());

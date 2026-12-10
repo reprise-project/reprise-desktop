@@ -1710,7 +1710,11 @@ mod tests {
                 let short = client.1 < 1000;
                 assert!(lines.len() > 1 || !short, "{name}: {lines:?}");
                 assert_eq!(
-                    lines.concat().replace(' ', ""),
+                    lines
+                        .iter()
+                        .map(|l| &*l.text)
+                        .collect::<String>()
+                        .replace(' ', ""),
                     words.replace(' ', ""),
                     "{name}: every word shows"
                 );

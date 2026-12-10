@@ -153,7 +153,14 @@ fn at_the_largest_text_size_a_crowded_sheet_holds_every_part_whole() {
                         .iter()
                         .map(|a| Some(a.to_string()))
                         .collect();
-                    assert_eq!(lay.labels, whole, "{at}");
+                    assert_eq!(
+                        lay.labels
+                            .iter()
+                            .map(|l| l.clone().map(String::from))
+                            .collect::<Vec<_>>(),
+                        whole,
+                        "{at}"
+                    );
                 }
                 let body = Rect::new(
                     p.body.x,
@@ -231,10 +238,17 @@ fn a_long_title_wraps_whole_on_a_lozenge_and_a_halo_and_moves_the_body_down() {
                 let (short, long) = (lay("Saved"), lay(CROWDED_TITLE));
                 let n = long.title.len() as i32;
                 assert!(n >= 2, "{at}: {:?} wraps", long.title);
-                assert_eq!(long.title.join(" "), CROWDED_TITLE, "{at}: whole");
+                assert_eq!(
+                    crate::text::cut::texts(&long.title).join(" "),
+                    CROWDED_TITLE,
+                    "{at}: whole"
+                );
                 let line_h = short.parts.title.height;
                 for line in &long.title {
-                    assert!(t.measure(line, true, long.title_px) <= long.parts.title.width);
+                    assert!(
+                        t.pinned(line.lang).measure(&line.text, true, long.title_px)
+                            <= long.parts.title.width
+                    );
                 }
                 assert_eq!(long.parts.title.height, n * line_h, "{at}");
                 assert_eq!(
@@ -275,7 +289,11 @@ fn a_long_title_wraps_under_a_droplets_app_line_collapsed_and_expanded() {
                 let long = lay(CROWDED_TITLE, expanded);
                 let (p, n) = (&long.parts, long.title.len() as i32);
                 assert!(n >= 2, "{at}: {:?} wraps", long.title);
-                assert_eq!(long.title.join(" "), CROWDED_TITLE, "{at}: whole");
+                assert_eq!(
+                    crate::text::cut::texts(&long.title).join(" "),
+                    CROWDED_TITLE,
+                    "{at}: whole"
+                );
                 assert_eq!(
                     long.title,
                     lay(CROWDED_TITLE, !expanded).title,
@@ -298,7 +316,8 @@ fn a_long_title_wraps_under_a_droplets_app_line_collapsed_and_expanded() {
                 assert_eq!(p.body.y, p.title.bottom(), "{at}: the body under the title");
                 for line in &long.title {
                     assert!(
-                        t.measure(line, true, long.title_px) <= p.title.width,
+                        t.pinned(line.lang).measure(&line.text, true, long.title_px)
+                            <= p.title.width,
                         "{at}: {line:?}"
                     );
                 }
@@ -312,7 +331,7 @@ fn a_long_title_wraps_under_a_droplets_app_line_collapsed_and_expanded() {
                 let cut = lay(&capped, expanded);
                 assert_eq!(cut.title.len(), NOTIFY_TITLE_LINES, "{at}");
                 assert!(
-                    cut.title[NOTIFY_TITLE_LINES - 1].ends_with("..."),
+                    cut.title[NOTIFY_TITLE_LINES - 1].text.ends_with("..."),
                     "{at}: {:?}",
                     cut.title
                 );

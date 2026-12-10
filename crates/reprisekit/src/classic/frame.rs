@@ -92,15 +92,9 @@ pub fn draw_frame(
     canvas.blit_canvas(geom.caption.x + 2 * s, icon_y, icon);
 
     let room = title_rect(geom, s, theme.metrics.icon_grow);
-    text.draw(
-        canvas,
-        room,
-        &text.ellipsize(state.title, room.width, true, size),
-        true,
-        ink,
-        Align::Left,
-        size,
-    );
+    let title = text.ellipsize(state.title, room.width, true, size);
+    text.pinned(title.lang)
+        .draw(canvas, room, &title.text, true, ink, Align::Left, size);
 
     draw_buttons(canvas, cs, geom, state, s);
     punch_client_hole(canvas, geom);

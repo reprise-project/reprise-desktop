@@ -263,7 +263,7 @@ fn plan(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits, height: i32) -> 
             let [up, buttons] = squeeze(over(button_y), FOLDER_GIVES);
             let mut y = FOLDER_PARA_Y - up;
             for l in para {
-                lines.push((l, y));
+                lines.push((l.into(), y));
                 y += LINE_H;
             }
             Plan {
@@ -312,7 +312,7 @@ fn first_line(f: &Fields, what: &str, text: &TextRenderer, px: u32, u: TextUnits
     }
     let dir = f.folder.as_ref().map(|_| dots);
     let room = max - text.measure(&line(dir, ""), false, px);
-    line(dir, &text.ellipsize(&f.name, room, false, px))
+    line(dir, &text.ellipsize(&f.name, room, false, px).text)
 }
 
 fn button_row_w(n: usize, button_w: i32) -> i32 {

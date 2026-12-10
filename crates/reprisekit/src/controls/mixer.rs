@@ -46,7 +46,7 @@ use crate::pointer::Pointer;
 use crate::raster::{Canvas, Rect};
 use crate::shape::Glyph;
 use crate::style::Part as StylePart;
-use crate::text::{Align, DialogFont, TextRenderer, wrap, wrap_capped};
+use crate::text::{Align, Cut, DialogFont, TextRenderer, wrap, wrap_capped};
 use crate::textedit::Caret;
 use crate::theme::{TextUnits, Theme};
 use crate::trackbar::{self, TrackBar};
@@ -1082,13 +1082,14 @@ fn check_ring(label: Rect) -> Rect {
 
 /// Glass's title rows for `title` `w` px wide: wrapped on two, each cut with "..." to fit, and
 /// whether anything of the title is left out.
-fn title_lines(text: &TextRenderer, title: &str, w: i32, px: u32) -> (Vec<String>, bool) {
+fn title_lines(text: &TextRenderer, title: &str, w: i32, px: u32) -> (Vec<Cut<'static>>, bool) {
+    let text = text.lang_of(title);
     let whole = wrap(text, title, w, px);
     let mut lines = wrap_capped(text, title, w, px, false, 2);
     let mut cut = whole.len() > 2;
     for line in &mut lines {
-        if text.cuts(line, w, false, px) {
-            *line = text.ellipsize(line, w, false, px).into_owned();
+        if text.cuts(&line.text, w, false, px) {
+            *line = text.ellipsize(&line.text, w, false, px).into_owned();
             cut = true;
         }
     }
@@ -1174,10 +1175,7 @@ fn draw_column(
             Align::Center,
         ),
         None => (
-            vec![
-                text.ellipsize(&col.title, cl.title.width, false, px)
-                    .into_owned(),
-            ],
+            vec![text.ellipsize(&col.title, cl.title.width, false, px)],
             Align::Left,
         ),
     };
@@ -1190,10 +1188,11 @@ fn draw_column(
             row_h,
         );
         let title_r = text.line_box(row, false, px);
+        let text = text.pinned(line.lang);
         if live {
-            text.draw(c, title_r, line, false, cs.button_text, align, px);
+            text.draw(c, title_r, &line.text, false, cs.button_text, align, px);
         } else {
-            let plain = crate::text::escape_mnemonic(line);
+            let plain = crate::text::escape_mnemonic(&line.text);
             draw_disabled_label(c, text, p, title_r, &plain, align, px, None);
         }
     }

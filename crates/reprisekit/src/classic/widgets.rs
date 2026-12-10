@@ -486,7 +486,8 @@ pub fn draw_caption_tab(
     let bold = tab.selected || tab.ghost;
     let room = Rect::new(x, r.y, (end - x).max(0), r.height);
     let title = text.ellipsize(tab.title, room.width, bold, px);
-    text.draw(c, room, &title, bold, ink, Align::Left, px);
+    text.pinned(title.lang)
+        .draw(c, room, &title.text, bold, ink, Align::Left, px);
     if let Some((b, ptr)) = tab.close {
         draw_caption_button(c, cs, b, Glyph::Close, ptr == Interaction::Pressed, s);
     }
@@ -874,15 +875,9 @@ pub fn draw_caption(
     let n = buttons.len() as i32;
     caption_gradient(c, caption, n, left, right, s);
     let room = caption_title_rect(caption, n, s);
-    text.draw(
-        c,
-        room,
-        &text.ellipsize(title, room.width, true, px),
-        true,
-        ink,
-        Align::Left,
-        px,
-    );
+    let title = text.ellipsize(title, room.width, true, px);
+    text.pinned(title.lang)
+        .draw(c, room, &title.text, true, ink, Align::Left, px);
     for &(r, glyph) in buttons {
         draw_caption_button(c, cs, r, glyph, false, s);
     }

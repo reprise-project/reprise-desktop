@@ -616,10 +616,10 @@ impl OpenWith {
             lay.file.height,
         );
         let name = text.ellipsize(&self.file, name_r.width * s, false, px);
-        text.draw(
+        text.pinned(name.lang).draw(
             c,
             name_r.scaled(s),
-            &name,
+            &name.text,
             false,
             cs.button_text,
             Align::Left,

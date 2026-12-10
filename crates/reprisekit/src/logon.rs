@@ -1137,11 +1137,13 @@ pub fn message_lines(
     width: i32,
     px: u32,
     room: usize,
-) -> Vec<String> {
+) -> Vec<crate::text::Cut<'static>> {
+    let text = text.lang_of(msg);
     let mut lines = crate::text::wrap(text, msg, width, px);
     if lines.len() > room {
         lines.truncate(room);
         if let Some(last) = lines.last_mut() {
+            let last = last.text.to_mut();
             while text.measure(&format!("{last}..."), false, px) > width && last.pop().is_some() {}
             last.truncate(last.trim_end().len());
             last.push_str("...");
@@ -1149,7 +1151,7 @@ pub fn message_lines(
     }
     lines
         .iter()
-        .map(|l| text.ellipsize(l, width, false, px).into_owned())
+        .map(|l| text.ellipsize(&l.text, width, false, px).into_owned())
         .collect()
 }
 

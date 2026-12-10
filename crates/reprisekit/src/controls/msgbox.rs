@@ -87,10 +87,12 @@ fn wrap_w(max_w: i32, u: TextUnits) -> i32 {
 fn lines(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> Vec<String> {
     let (tx, step) = text_x(f);
     let room = wrap_w(f.max_w, u) - u.len(tx) - step - u.len(MARGIN_X);
+    let text = text.lang_of(&f.text);
     let mut out = Vec::new();
     for line in f.text.split('\n') {
         if text.ink_reach(line, false, px) > room {
-            out.extend(crate::text::wrap(text, line, room.max(1), px));
+            let wrapped = crate::text::wrap(text, line, room.max(1), px);
+            out.extend(wrapped.into_iter().map(String::from));
         } else {
             out.push(line.to_string());
         }
@@ -160,9 +162,10 @@ pub fn alert(tree: &mut crate::access::Tree) {
 /// keeps its reserved rows whatever the text is). The window is `u.size` of it.
 pub fn client(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> (i32, i32) {
     let lines = lines(f, text, px, u);
+    let body = text.lang_of(&f.text);
     let widest = lines
         .iter()
-        .map(|l| text.ink_reach(l, false, px))
+        .map(|l| body.ink_reach(l, false, px))
         .max()
         .unwrap_or(0);
     let (tx, step) = text_x(f);

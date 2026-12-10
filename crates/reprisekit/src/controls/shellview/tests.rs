@@ -757,8 +757,11 @@ fn an_overrunning_label_is_ellipsized_to_the_fixed_column() {
         "the name must not already fit, or this test proves nothing"
     );
     let shown = text.ellipsize(long, EXPECTED_LABEL_W, false, px);
-    assert!(shown.len() < long.len(), "the shown text is trimmed");
-    assert!(shown.ends_with("..."), "an end ellipsis, not a bare cut");
+    assert!(shown.text.len() < long.len(), "the shown text is trimmed");
+    assert!(
+        shown.text.ends_with("..."),
+        "an end ellipsis, not a bare cut"
+    );
 
     let r = Rect::new(0, 0, 400, 100);
     let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
@@ -770,10 +773,10 @@ fn an_overrunning_label_is_ellipsized_to_the_fixed_column() {
     let mut want = Canvas::new(400, 100);
     want.fill_rect(Rect::new(0, 0, 400, 100), cs.window);
     let label = Rect::new(cell.x + 18, cell.y, EXPECTED_LABEL_W, cell.height);
-    text.draw(
+    text.pinned(shown.lang).draw(
         &mut want,
         label,
-        &shown,
+        &shown.text,
         false,
         cs.window_text,
         Align::Left,

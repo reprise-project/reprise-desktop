@@ -332,33 +332,37 @@ impl Form {
         self.lay_out_notes(text, 1, px);
         let text = text.dialog(self.font);
         let (cm, u) = (self.controls(), self.units());
-        let measure = |s: &str| text.ink_width(&crate::text::split_mnemonic(s).0, false, px);
-        let lead = |s: &str| text.ink_before(&crate::text::split_mnemonic(s).0, false, px);
+        let measure =
+            |t: &TextRenderer, s: &str| t.ink_width(&crate::text::split_mnemonic(s).0, false, px);
+        let lead =
+            |t: &TextRenderer, s: &str| t.ink_before(&crate::text::split_mnemonic(s).0, false, px);
         let room = self.choice_room(text, px);
         let (rects, kinds) = (&room.rects, &room.kinds);
         let mut over = Vec::new();
         for (i, it) in self.items.iter().enumerate() {
             let r = rects[i];
             let by = match (&it.control, kinds[i]) {
-                (Control::Label { text, .. }, _) => measure(text) - r.width,
+                (Control::Label { text: label, .. }, _) => measure(text, label) - r.width,
                 (Control::Link { label, .. }, _) => text.ink_width(label, false, px) - r.width,
                 (Control::Combo(_), fit::Kind::Stretch { need }) => need - r.width,
                 (Control::Check { label, .. }, _) => {
                     let n = label.split('\n').count();
+                    let text = text.lang_of(label);
                     let over = |(k, l): (usize, &str)| {
-                        let lr = check_label_rect(r, k, n, &cm, measure(l));
-                        lr.right() + lead(l) - room.edge(i, lr.x, self.clip_of(it))
+                        let lr = check_label_rect(r, k, n, &cm, measure(text, l));
+                        lr.right() + lead(text, l) - room.edge(i, lr.x, self.clip_of(it))
                     };
                     label.split('\n').enumerate().map(over).max().unwrap_or(0)
                 }
                 (Control::Radio { label, .. }, _) => {
-                    let lr = radio_label_rect(r, &cm, measure(label));
-                    lr.right() + lead(label) - room.edge(i, lr.x, self.clip_of(it))
+                    let lr = radio_label_rect(r, &cm, measure(text, label));
+                    lr.right() + lead(text, label) - room.edge(i, lr.x, self.clip_of(it))
                 }
                 (Control::Lines(lines) | Control::GreyedLines(lines), _) => {
                     let shown = note_lines(text, lines, r.width, px);
                     let room = (it.rect.height / LINE_H) as usize;
                     let rows = u.len(shown.len().saturating_sub(room) as i32 * LINE_H);
+                    let text = note_text(text, lines);
                     let widest = shown.iter().map(|l| text.measure(l, false, px)).max();
                     rows.max(widest.unwrap_or(0) - r.width)
                 }
@@ -512,11 +516,19 @@ pub(super) fn note_lines<'a>(
     width: i32,
     px: u32,
 ) -> std::borrow::Cow<'a, [String]> {
+    let text = note_text(text, lines);
     if lines.iter().all(|l| text.measure(l, false, px) <= width) {
         lines.into()
     } else {
-        crate::text::wrap(text, &lines.join(" "), width, px).into()
+        let lines = crate::text::wrap(text, &lines.join(" "), width, px);
+        lines.into_iter().map(|l| l.text.into_owned()).collect()
     }
+}
+
+/// `text` drawing a note's `lines` as the one text they are: the first kana or Hangul sets every
+/// line's language.
+pub(super) fn note_text<'r>(text: &'r TextRenderer, lines: &[String]) -> &'r TextRenderer {
+    text.pinned(lines.iter().find_map(|l| text.lang_for(l)))
 }
 
 /// How far down its placed rect a check box's or radio's glyph sits beyond where it does at

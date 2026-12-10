@@ -409,7 +409,8 @@ pub(crate) fn draw_taskbar_on(
         let Some(Some((label, title))) = label else {
             continue;
         };
-        text.draw(canvas, label, &title, false, ink, Align::Left, size);
+        text.pinned(title.lang)
+            .draw(canvas, label, &title.text, false, ink, Align::Left, size);
     }
     fade.end(canvas);
 

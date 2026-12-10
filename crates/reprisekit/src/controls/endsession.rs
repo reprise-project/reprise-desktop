@@ -142,10 +142,15 @@ struct Plan {
 /// The prompt at 100% for text set at `px`, which grows by `u`: each paragraph wraps at the
 /// width its column grows to.
 fn plan(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> Plan {
-    let intro = crate::text::wrap(text, &f.intro(), u.len(W - TEXT_X - MARGIN), px);
+    let wrap = |body: &str, w| {
+        crate::text::wrap(text, body, w, px)
+            .into_iter()
+            .map(String::from)
+    };
+    let intro: Vec<String> = wrap(&f.intro(), u.len(W - TEXT_X - MARGIN)).collect();
     let intro_end = TEXT_Y + intro.len() as i32 * LINE_H;
     let list_y = intro_end.max(ICON_XY.1 + ICON) + GAP;
-    let outro = crate::text::wrap(text, &f.outro(), u.len(W - 2 * MARGIN), px);
+    let outro: Vec<String> = wrap(&f.outro(), u.len(W - 2 * MARGIN)).collect();
     let below_list = GAP + outro.len() as i32 * LINE_H + BUTTON_GAP_Y + BUTTON_H + MARGIN;
     let over = f
         .room

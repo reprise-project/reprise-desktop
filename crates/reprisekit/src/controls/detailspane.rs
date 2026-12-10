@@ -205,7 +205,8 @@ pub fn draw(
                 _ => Rect::new(r.x, r.y, r.width + slack, r.height),
             };
             let shown = text.ellipsize(line, r.width, false, px);
-            text.draw(c, r, &shown, false, ink, align, px);
+            text.pinned(shown.lang)
+                .draw(c, r, &shown.text, false, ink, align, px);
         };
         put(lay.title, &f.title, cs.window_text, Align::Left);
         if let Some(r) = lay.subtitle {

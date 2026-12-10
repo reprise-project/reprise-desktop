@@ -986,10 +986,10 @@ pub fn draw(
         c.with_clip(clip, |c| {
             draw_disabled_label(
                 c,
-                text,
+                text.pinned(value.lang),
                 p,
                 tr,
-                &value,
+                &value.text,
                 Align::Left,
                 px,
                 Some(crate::style::Part::EditBorder),
@@ -1014,7 +1014,8 @@ pub fn draw(
             None => draw_edit_text(c, text, edit, tr, px, p, caret, first),
         }
     } else if list_button {
-        text.draw(c, tr, &value, false, cs.button_text, Align::Left, px);
+        text.pinned(value.lang)
+            .draw(c, tr, &value.text, false, cs.button_text, Align::Left, px);
         if focus && cue && combo.open.is_none() {
             // It starts where the highlight would (3 px in, or past an
             // icon a host draws over the field and moves the highlight
@@ -1040,14 +1041,15 @@ pub fn draw(
         // row.
         let hl = match lay.icon {
             Some(_) => {
-                let w = text.measure(&value, false, px);
+                let w = text.pinned(value.lang).measure(&value.text, false, px);
                 let h = p.text.len(LINE_H) * s;
                 Rect::new(tr.x, tr.y + (tr.height - h) / 2, w.min(tr.width), h)
             }
             None => lay.highlight.scaled(s),
         };
         c.fill_rect(hl, cs.hilight);
-        text.draw(c, tr, &value, false, cs.hilight_text, Align::Left, px);
+        text.pinned(value.lang)
+            .draw(c, tr, &value.text, false, cs.hilight_text, Align::Left, px);
         if cue {
             // The field's ring alternates the inverted highlight with
             // ink; the second pass, its origin off by one, takes the
@@ -1056,7 +1058,8 @@ pub fn draw(
             draw_focus_ring_screen(c, hl, s, cs.button_text, (1, 0));
         }
     } else {
-        text.draw(c, tr, &value, false, cs.button_text, Align::Left, px);
+        text.pinned(value.lang)
+            .draw(c, tr, &value.text, false, cs.button_text, Align::Left, px);
     }
     draw_combo_drop(c, p, lay.drop.scaled(s), combo.enabled, lit.drop, editable);
 }
@@ -1078,9 +1081,12 @@ fn fitted<'t>(
     keep: usize,
     width: i32,
     px: u32,
-) -> std::borrow::Cow<'t, str> {
+) -> crate::text::Cut<'t> {
     if fits(text, s, width, px) {
-        s.into()
+        crate::text::Cut {
+            text: s.into(),
+            lang: text.lang_for(s),
+        }
     } else {
         text.ellipsize_keeping(s, keep, width, false, px)
     }
@@ -1192,8 +1198,11 @@ pub fn draw_list_rows(
             let inset = plain_text_x(items, row_h, p.text) * s;
             let tr = Rect::new(r.x + inset, ty, r.width - inset, line);
             let label = fitted(text, &items[i].text, items[i].keep, tr.width, px);
-            let tr = text.ink_box(tr, &label, false, px, c.scale());
-            text.draw(c, tr, &label, false, fg, Align::Left, px);
+            let tr = text
+                .pinned(label.lang)
+                .ink_box(tr, &label.text, false, px, c.scale());
+            text.pinned(label.lang)
+                .draw(c, tr, &label.text, false, fg, Align::Left, px);
             continue;
         }
         let ix = r.x + (LIST_ICON_X + items[i].indent * INDENT_STEP) * s;
@@ -1218,7 +1227,7 @@ pub fn draw_list_rows(
             inner.right() - s - tx,
             px,
         );
-        let tw = text.measure(&label, false, px);
+        let tw = text.pinned(label.lang).measure(&label.text, false, px);
         if highlighted == Some(i) {
             let hl = Rect::new(tx - s, r.y + s, tw + 2 * s, r.height - s).intersect(&inner);
             c.fill_rect(hl, bg);
@@ -1226,8 +1235,11 @@ pub fn draw_list_rows(
             draw_focus_ring_screen(c, hl, s, cs.hilight.inverted(), (0, 0));
         }
         let tr = Rect::new(tx, r.y + s, (inner.right() - tx).max(0), r.height);
-        let tr = text.ink_box(tr, &label, false, px, c.scale());
-        text.draw(c, tr, &label, false, fg, Align::Left, px);
+        let tr = text
+            .pinned(label.lang)
+            .ink_box(tr, &label.text, false, px, c.scale());
+        text.pinned(label.lang)
+            .draw(c, tr, &label.text, false, fg, Align::Left, px);
     }
 }
 

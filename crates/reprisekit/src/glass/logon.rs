@@ -858,7 +858,7 @@ fn draw_block(
                     y: r.y + k as i32 * r.height,
                     ..r
                 };
-                label(c, text, row, line, ui, NOTE_INK, s);
+                label(c, text.pinned(line.lang), row, &line.text, ui, NOTE_INK, s);
             }
         }
     }
@@ -914,7 +914,9 @@ fn draw_block(
         let room = r.width - (ICON + ICON_GAP) * s;
         let msg = m.message.clone().unwrap_or_default();
         let lines = message_lines(text, &msg, room, ui, 2);
-        let widest = lines.iter().map(|l| text.measure(l, false, ui)).max();
+        let widest = (lines.iter())
+            .map(|l| text.pinned(l.lang).measure(&l.text, false, ui))
+            .max();
         let x = r.x + (room - widest.unwrap_or(0)) / 2;
         error_icon(c, x, r.y + (r.height - ICON * s) / 2, s);
         let line_h = r.height / 2;
@@ -927,7 +929,7 @@ fn draw_block(
                     k as i32 * line_h
                 };
             let row = Rect::new(left, y, r.right() - left, line_h);
-            left_label(c, text, row, line, ui, INK, s);
+            left_label(c, text.pinned(line.lang), row, &line.text, ui, INK, s);
         }
     }
     if let Some(b) = busy_row(m, g, theme, text, o, s) {
@@ -1281,8 +1283,18 @@ fn field(
 /// `words` centred on `r` in `color` over a dark halo, cut short to fit.
 fn label(c: &mut Canvas, text: &TextRenderer, r: Rect, words: &str, px: u32, color: Color, s: i32) {
     let shown = text.ellipsize(words, r.width, false, px);
-    let w = text.measure(&shown, false, px);
-    inked(c, text, r, r.x + (r.width - w) / 2, &shown, px, color, s);
+    let text = text.pinned(shown.lang);
+    let w = text.measure(&shown.text, false, px);
+    inked(
+        c,
+        text,
+        r,
+        r.x + (r.width - w) / 2,
+        &shown.text,
+        px,
+        color,
+        s,
+    );
 }
 
 fn left_label(
@@ -1295,7 +1307,16 @@ fn left_label(
     s: i32,
 ) {
     let shown = text.ellipsize(words, r.width, false, px);
-    inked(c, text, r, r.x, &shown, px, color, s);
+    inked(
+        c,
+        text.pinned(shown.lang),
+        r,
+        r.x,
+        &shown.text,
+        px,
+        color,
+        s,
+    );
 }
 
 #[expect(clippy::too_many_arguments)]

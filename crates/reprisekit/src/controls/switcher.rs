@@ -157,13 +157,13 @@ fn draw_band_title(
     };
     let band = layout.field;
     let title = text.ellipsize(title, band.width, true, size);
-    let w = text.measure(&title, true, size);
-    text.draw_run(
+    let w = text.pinned(title.lang).measure(&title.text, true, size);
+    text.pinned(title.lang).draw_run(
         canvas,
         band.x + (band.width - w) / 2,
         grid.title_baseline * s,
         band,
-        &title,
+        &title.text,
         true,
         theme.colors.button_text,
         size,

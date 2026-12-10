@@ -582,10 +582,11 @@ pub fn draw_tile(
     }
     let title = text.ellipsize(tile.title, title_right - tx, true, px);
     let tr = Rect::new(tx, r.y + name_y, title_right - tx, line_h);
-    text.draw(
+    text.pinned(title.lang).draw(
         c,
-        text.ink_box(tr, &title, true, px, c.scale()),
-        &title,
+        text.pinned(title.lang)
+            .ink_box(tr, &title.text, true, px, c.scale()),
+        &title.text,
         true,
         ink,
         Align::Left,
@@ -594,10 +595,11 @@ pub fn draw_tile(
     if !tile.detail.is_empty() {
         let detail = text.ellipsize(tile.detail, right - tx, false, px);
         let dr = Rect::new(tx, r.y + (name_y + caption_y) / 2, right - tx, line_h);
-        text.draw(
+        text.pinned(detail.lang).draw(
             c,
-            text.ink_box(dr, &detail, false, px, c.scale()),
-            &detail,
+            text.pinned(detail.lang)
+                .ink_box(dr, &detail.text, false, px, c.scale()),
+            &detail.text,
             false,
             ink,
             Align::Left,
@@ -606,10 +608,11 @@ pub fn draw_tile(
     }
     let caption = text.ellipsize(tile.caption, right - tx, false, px);
     let cr = Rect::new(tx, r.y + caption_y, right - tx, line_h);
-    text.draw(
+    text.pinned(caption.lang).draw(
         c,
-        text.ink_box(cr, &caption, false, px, c.scale()),
-        &caption,
+        text.pinned(caption.lang)
+            .ink_box(cr, &caption.text, false, px, c.scale()),
+        &caption.text,
         false,
         ink,
         Align::Left,

@@ -455,7 +455,7 @@ pub fn draw(
         };
         let tx = inner.x + text_x(lb, lay, icons) * s;
         let label = text.ellipsize(&lb.items[i], label_w, false, px);
-        let tw = text.measure(&label, false, px);
+        let tw = text.pinned(label.lang).measure(&label.text, false, px);
         let greyed = lb.greyed.get(i).copied().unwrap_or(false);
         let (fg, bg) = if lb.selected == Some(i) && !boxed {
             (cs.hilight_text, Some(cs.hilight))
@@ -472,7 +472,8 @@ pub fn draw(
         }
         // A partly shown row keeps the baseline of a whole one; only the clip shrinks.
         let tr = Rect::new(tx, y, (inner.right() - tx).max(0), line_h);
-        text.draw_clipped(c, tr, row, &label, false, fg, Align::Left, px);
+        text.pinned(label.lang)
+            .draw_clipped(c, tr, row, &label.text, false, fg, Align::Left, px);
         if let Some(d) = detail.filter(|_| column > 0) {
             let ink = match greyed && !mark.selected {
                 true => cs.gray_text,
@@ -480,7 +481,16 @@ pub fn draw(
             };
             let dr = Rect::new(inner.right() - 2 * s - column, y, column, line_h);
             let shown = text.ellipsize(d, column, false, px);
-            text.draw_clipped(c, dr, row, &shown, false, ink, Align::Right, px);
+            text.pinned(shown.lang).draw_clipped(
+                c,
+                dr,
+                row,
+                &shown.text,
+                false,
+                ink,
+                Align::Right,
+                px,
+            );
         } else if let Some(d) = detail {
             let (dx, dy, dw) = match lb.tall {
                 true => (tx, y + line_h, label_room(lb, lay, icons, s)),
@@ -495,7 +505,16 @@ pub fn draw(
                 true => item::dimmed_on_selection(p),
                 false => cs.gray_text,
             };
-            text.draw_clipped(c, dr, row, &shown, false, ink, Align::Left, px);
+            text.pinned(shown.lang).draw_clipped(
+                c,
+                dr,
+                row,
+                &shown.text,
+                false,
+                ink,
+                Align::Left,
+                px,
+            );
         }
         if let (Some(Some(m)), Some(r)) = (lb.meters.get(i), meter_rect(lb, lay, i)) {
             c.with_clip(inner, |c| peakmeter::draw(c, p, m, &peakmeter::layout(r)));

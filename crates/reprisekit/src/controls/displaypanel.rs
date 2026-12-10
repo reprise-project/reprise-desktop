@@ -445,7 +445,8 @@ pub fn draw(theme: &Theme, text: &TextRenderer, panel: &DisplayPanel) -> Canvas 
         };
         let lr = rl.label.scaled(s);
         let label = text.ellipsize(&row.label, lr.width, false, px);
-        text.draw(&mut c, lr, &label, false, label_ink, Align::Left, px);
+        text.pinned(label.lang)
+            .draw(&mut c, lr, &label.text, false, label_ink, Align::Left, px);
         match row.level {
             Level::At(v) => put(&mut c, rl.percent, &format!("{v}%"), cs.button_text, true),
             Level::Fixed => put(
@@ -855,6 +856,7 @@ mod tests {
         let c = draw(&theme, &text, &p);
         assert!(
             text.ellipsize(&long, lay.rows[0].label.width, false, 11)
+                .text
                 .ends_with("...")
         );
         for (r, ink) in [(&lay.rows[0], cs.button_text), (&lay.rows[1], cs.gray_text)] {

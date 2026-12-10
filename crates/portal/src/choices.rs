@@ -337,7 +337,7 @@ mod tests {
         else {
             panic!("a label");
         };
-        *shown = text.ellipsize(words, r.width, false, 11).into_owned();
+        *shown = text.ellipsize(words, r.width, false, 11).into();
         let theme = Theme::default();
         let draw = |f: &Form| {
             let mut c = Canvas::new(600, 520);
@@ -371,7 +371,7 @@ mod tests {
             panic!("a check box");
         };
         let room = 354 - ControlMetrics::CLASSIC.check_label;
-        *label = text.ellipsize(words, room, false, 11).into_owned();
+        *label = text.ellipsize(words, room, false, 11).into();
         assert!(label.ends_with("..."), "{label}");
         let theme = Theme::default();
         let draw = |f: &Form| {

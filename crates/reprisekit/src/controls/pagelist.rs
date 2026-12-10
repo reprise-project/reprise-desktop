@@ -13,7 +13,7 @@ use crate::look::widgets::page;
 use crate::look::widgets::{draw_field_frame, draw_focus_ring, draw_scrollbar, group_label_ink};
 use crate::pointer::{Axis, Interaction, Pointer, ScrollHit};
 use crate::raster::{Canvas, Rect};
-use crate::text::{Align, TextRenderer};
+use crate::text::{Align, Cut, TextRenderer};
 use accesskit::{NodeId, Role};
 use std::time::Instant;
 
@@ -512,7 +512,15 @@ pub fn draw(
                 page::link_ink(&k, true, false, false, cs.gray_text)
             });
             for (r, line) in no_match_lines(text, lay, s, px) {
-                text.draw(c, r.scaled(s), &line, false, ink, Align::Left, px);
+                (text.pinned(line.lang)).draw(
+                    c,
+                    r.scaled(s),
+                    &line.text,
+                    false,
+                    ink,
+                    Align::Left,
+                    px,
+                );
             }
         }
     });
@@ -520,7 +528,7 @@ pub fn draw(
 
 /// The note an empty filtered list shows in place of its rows, a line per row from the top,
 /// wrapped to the inside's width; rects at 1x.
-fn no_match_lines(text: &TextRenderer, lay: &Layout, s: i32, px: u32) -> Vec<(Rect, String)> {
+fn no_match_lines(text: &TextRenderer, lay: &Layout, s: i32, px: u32) -> Vec<(Rect, Cut<'static>)> {
     let inner = lay.inner;
     let w = inner.width - 2 * HEADING_X;
     let lines = crate::text::wrap(text, &tr!("pagelist-no-match"), w * s, px);
@@ -1659,7 +1667,7 @@ mod tests {
                 assert!(
                     lines
                         .iter()
-                        .all(|(r, l)| text.measure(l, false, px) <= r.width)
+                        .all(|(r, l)| text.pinned(l.lang).measure(&l.text, false, px) <= r.width)
                 );
                 let first = lines[0].0;
                 assert!(

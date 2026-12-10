@@ -475,10 +475,10 @@ fn body(
                 let date_text = text.ellipsize(&clock.date, date.width, false, px);
                 put_text(
                     c,
-                    text,
+                    text.pinned(date_text.lang),
                     glass,
                     date,
-                    &date_text,
+                    &date_text.text,
                     false,
                     ink,
                     Align::Center,

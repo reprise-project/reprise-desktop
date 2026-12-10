@@ -1430,17 +1430,22 @@ pub fn field_pen(text: &crate::text::TextRenderer, s: &str, first: usize, px: u3
     }
 }
 
-/// The text field `s` scrolled to byte `first` draws, and the byte it starts at: `s` from `first`,
-/// or bidi text whole ([`field_pen`]).
+/// The text field `s` scrolled to byte `first` draws, in `s`'s language, and the byte it starts
+/// at: `s` from `first`, or bidi text whole ([`field_pen`]).
 pub fn field_shown<'s>(
     text: &crate::text::TextRenderer,
     s: &'s str,
     first: usize,
-) -> (&'s str, usize) {
-    match text.bidi(s) {
+) -> (crate::text::Cut<'s>, usize) {
+    let (shown, from) = match text.bidi(s) {
         true => (s, 0),
         false => (&s[first..], first),
-    }
+    };
+    let cut = crate::text::Cut {
+        text: shown.into(),
+        lang: text.lang_for(s),
+    };
+    (cut, from)
 }
 
 /// Byte index in field text `s` scrolled to byte `first` nearest `x` px from the field's pen, as [`index_at`] reads the text the field draws.
@@ -1452,7 +1457,8 @@ pub fn field_index_at(
     px: u32,
 ) -> usize {
     let (shown, from) = field_shown(text, s, first);
-    from + index_at(text, shown, x - field_pen(text, s, first, px), px)
+    let x = x - field_pen(text, s, first, px);
+    from + index_at(text.pinned(shown.lang), &shown.text, x, px)
 }
 
 /// The scroll offset one character on for a drag resting `x` px into a field `inner_w` px wide that shows `s` from byte `first`, None when it stays: back a character in the `band` px at the left (or left of the field) while text is hidden there, on one in the band at the right while text runs past it. The host calls it on a tick while the drag rests.
@@ -1469,7 +1475,7 @@ pub fn drag_scroll(
     if x < band {
         return (first > 0).then(|| words::prev_cluster(s, first));
     }
-    if x >= inner_w - band && text.measure(&s[first..], false, px) > inner_w {
+    if x >= inner_w - band && text.lang_of(s).measure(&s[first..], false, px) > inner_w {
         return Some(words::next_cluster(s, first));
     }
     None
@@ -1548,6 +1554,20 @@ pub fn index_at_weight(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_scrolled_field_draws_its_kanji_slice_in_the_whole_name_s_language() {
+        let r = crate::text::TextRenderer::cjk_stub(9, 12);
+        let (shown, from) = field_shown(&r, "の漢字", 3);
+        assert_eq!((&*shown.text, from), ("漢字", 3));
+        assert_eq!(shown.lang, Some(crate::text::Lang::Ja));
+        assert_eq!(r.pinned(shown.lang).measure(&shown.text, false, 11), 24);
+        assert_eq!(
+            field_index_at(&r, "の漢字", 3, 16, 11),
+            6,
+            "nearest a 12 px kanji"
+        );
+    }
 
     #[test]
     fn a_menu_press_keeps_the_selection_under_it_and_moves_the_caret_off_it() {

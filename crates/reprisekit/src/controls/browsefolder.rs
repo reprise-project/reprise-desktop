@@ -733,7 +733,8 @@ fn draw_lines(
     let lines = text::wrap(text, body, r.width, px);
     for (i, line) in lines.iter().take((r.height / line_h) as usize).enumerate() {
         let lr = Rect::new(r.x, r.y + line_h * i as i32, r.width, line_h).scaled(s);
-        text.draw(c, lr, line, false, cs.button_text, Align::Left, px);
+        let text = text.pinned(line.lang);
+        text.draw(c, lr, &line.text, false, cs.button_text, Align::Left, px);
     }
 }
 

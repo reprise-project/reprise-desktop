@@ -381,7 +381,7 @@ fn underline_is_dropped_when_the_ellipsis_cuts_the_mnemonic() {
     let text_x = MenuLayout::compute(&theme.metrics, &[MenuItem::entry(label)]).text_x;
     let width = 90 - 2 * BORDER - text_x;
     let shown = text.ellipsize(label, width - ARROW_SPACE, false, theme.fonts.size_px);
-    let kept = shown.chars().count() - 3;
+    let kept = shown.text.chars().count() - 3;
     assert!(kept > 0);
     for m in 0..label.chars().count() {
         assert_eq!(underlined(m), m < kept, "access key at char {m}");
@@ -614,11 +614,11 @@ fn disabled_text_is_etched_and_long_labels_get_an_ellipsis() {
         false,
         theme.fonts.size_px,
     );
-    assert!(shown.ends_with("..."));
-    text.draw(
+    assert!(shown.text.ends_with("..."));
+    text.pinned(shown.lang).draw(
         &mut ref_c,
         text_rect,
-        &shown,
+        &shown.text,
         false,
         theme.colors.menu_text,
         Align::Left,
@@ -3062,10 +3062,10 @@ fn a_cut_detail_keeps_its_end() {
     let room = text.measure(folder, false, size) / 2;
     let cut = super::draw::cut_detail(&text, folder, room, size);
     assert!(
-        cut.starts_with("...") && cut.ends_with("/2026/q1"),
-        "the start goes, the end stays: {cut}"
+        cut.text.starts_with("...") && cut.text.ends_with("/2026/q1"),
+        "the start goes, the end stays: {cut:?}"
     );
-    assert!(text.measure(&cut, false, size) <= room);
+    assert!(text.pinned(cut.lang).measure(&cut.text, false, size) <= room);
     assert_eq!(super::draw::cut_detail(&text, folder, 999, size), folder);
 }
 
