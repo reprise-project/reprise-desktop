@@ -13,7 +13,7 @@
 use std::cell::Cell;
 
 use reprisekit::controls::arrange;
-use reprisekit::raster::{Order, Target, Turn, draw_scale, published};
+use reprisekit::raster::{Order, Subpixel as SubpixelSetting, Target, Turn, draw_scale, published};
 use reprisekit::style::Part;
 use reprisescene::{BufferId, TreeId};
 use smithay::{
@@ -45,6 +45,26 @@ fn panel_order(output: &Output) -> Order {
     match output.user_data().get::<PanelOrder>() {
         Some(PanelOrder(o)) => *o,
         None => order(output.physical_properties().subpixel),
+    }
+}
+
+/// The order `setting` publishes on monitor `output`'s wl_output, when it differs from what
+/// wl_output carries; None for an output without a recorded connector order.
+fn republished(setting: SubpixelSetting, output: &Output) -> Option<Subpixel> {
+    let PanelOrder(drm) = output.user_data().get::<PanelOrder>()?;
+    let want = subpixel(published(setting, *drm, false));
+    (output.physical_properties().subpixel != want).then_some(want)
+}
+
+/// `[fonts] subpixel` changed: each monitor whose published order moved sends it to its
+/// clients.
+pub(crate) fn republish_subpixel(state: &State) {
+    let mut outputs = state.scene.outputs().to_vec();
+    outputs.extend(crate::backend::parked_outputs(state));
+    for o in outputs {
+        if let Some(s) = republished(state.config.subpixel, &o) {
+            o.set_subpixel(s);
+        }
     }
 }
 
@@ -1133,7 +1153,7 @@ impl State {
     /// The subpixel order toolkits are told: the primary output's across its turn, "rgb" while
     /// `[fonts] subpixel` is off or the order is not known.
     pub fn toolkit_rgba_order(&self) -> &'static str {
-        if self.config.subpixel == reprisekit::raster::Subpixel::Off {
+        if self.config.subpixel == SubpixelSetting::Off {
             return "rgb";
         }
         let Some(o) = self.console_primary() else {
@@ -1255,6 +1275,30 @@ mod tests {
             h.state.toolkit_rgba_order(),
             "vrgb",
             "the setting's order, turned"
+        );
+    }
+
+    #[test]
+    fn a_reload_republishes_a_monitors_order_only_when_the_setting_moves_it() {
+        use reprisekit::raster::Subpixel as Setting;
+        let mut h = crate::harness::Harness::new();
+        let o = h.output("TEST-1", 1024, 768);
+        set_panel_order(&o, Order::Unknown);
+        let mut reload = |setting| {
+            let mut cfg = h.state.config.clone();
+            cfg.subpixel = setting;
+            crate::configwatch::reload(&mut h.state, cfg);
+            o.physical_properties().subpixel
+        };
+        assert_eq!(reload(Setting::Rgb), Subpixel::HorizontalRgb);
+        assert_eq!(reload(Setting::Bgr), Subpixel::HorizontalBgr);
+        assert_eq!(reload(Setting::Auto), Subpixel::Unknown, "the panel's own");
+        assert_eq!(republished(Setting::Auto, &o), None, "already published");
+        let unrecorded = h.output("TEST-2", 800, 600);
+        assert_eq!(
+            republished(Setting::Rgb, &unrecorded),
+            None,
+            "an output without a connector order keeps what it carries"
         );
     }
 

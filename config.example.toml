@@ -58,10 +58,9 @@ system_icons = ["documents", "computer", "home", "recycle-bin"]   # the desktop'
 # subpixel = "off"            # off | auto | rgb | bgr: Reprise's own smoothed text on scale-1 screens;
 #                             # auto takes each monitor's reported order, grey where none is reported;
 #                             # rgb and bgr set it on every monitor but one that reports no subpixels,
-#                             # which stays grey. They also set the order toolkits are told; one that
-#                             # reads it from the monitor (Qt) takes a change when it next connects.
-#                             # Screenshots, screen sharing, Remote Desktop and the magnifier show the
-#                             # coloured edges.
+#                             # which stays grey. They also set the order wl_output and toolkits
+#                             # are told. Screenshots, screen sharing, Remote Desktop and the
+#                             # magnifier show the coloured edges.
 # shell_dlg = ""              # second dialog font, a family or a .ttf path, for End Program,
 #                             # Power Options, a folder's Properties and the other dialogs
 #                             # docs/assets.md lists; unset, they use family
