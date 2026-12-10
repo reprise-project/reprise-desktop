@@ -255,9 +255,9 @@ pub fn place(outputs: &[Slot]) -> Vec<(i32, i32)> {
     let mut right: Option<(i32, i32)> = None;
     for &(fixed, (w, _)) in outputs {
         if let Some((x, y)) = fixed
-            && right.is_none_or(|(r, _)| x + w > r)
+            && right.is_none_or(|(r, _)| x.saturating_add(w) > r)
         {
-            right = Some((x + w, y));
+            right = Some((x.saturating_add(w), y));
         }
     }
     let (mut x, y) = right.unwrap_or((0, 0));
@@ -266,7 +266,7 @@ pub fn place(outputs: &[Slot]) -> Vec<(i32, i32)> {
         .map(|&(fixed, (w, _))| {
             fixed.unwrap_or_else(|| {
                 let at = (x, y);
-                x += w;
+                x = x.saturating_add(w);
                 at
             })
         })

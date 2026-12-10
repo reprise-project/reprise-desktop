@@ -100,8 +100,7 @@ impl State {
                 // Read outside the constraint's closure: it holds the surface's state lock, which
                 // `surface_size` takes too.
                 let size = surface_size(surface);
-                let rects =
-                    rects.unwrap_or_else(|| vec![(RectangleKind::Add, Rectangle::from_size(size))]);
+                let rects = within_surface(rects, size);
                 let Some(origin) = self.focus_origin(surface) else {
                     return Some(pos + delta);
                 };
@@ -232,6 +231,23 @@ fn surface_size(surface: &WlSurface) -> Size<i32, Logical> {
         .unwrap_or_default()
 }
 
+/// A confine region with its Add rects clipped to the surface; no region confines to the surface.
+fn within_surface(
+    rects: Option<Vec<(RectangleKind, Rectangle<i32, Logical>)>>,
+    size: Size<i32, Logical>,
+) -> Vec<(RectangleKind, Rectangle<i32, Logical>)> {
+    let whole = Rectangle::from_size(size);
+    match rects {
+        Some(rects) => (rects.into_iter())
+            .filter_map(|(kind, r)| match kind {
+                RectangleKind::Add => r.intersection(whole).map(|r| (kind, r)),
+                RectangleKind::Subtract => Some((kind, r)),
+            })
+            .collect(),
+        None => vec![(RectangleKind::Add, whole)],
+    }
+}
+
 /// `p`, surface-local, kept on the surface's last column and row: the pixel a surface's layout box
 /// adds past what it draws reports a point just past its size (see `reprisescene`'s grid).
 fn last_cell(p: Point<f64, Logical>, size: Size<i32, Logical>) -> Point<f64, Logical> {
@@ -268,8 +284,8 @@ pub fn confine(
         .iter()
         .filter(|(k, r)| matches!(k, RectangleKind::Add) && inside(&[(*k, *r)], from))
         .map(|(_, r)| {
-            let max_x = f64::from(r.loc.x + r.size.w) - 1.0 / 256.0;
-            let max_y = f64::from(r.loc.y + r.size.h) - 1.0 / 256.0;
+            let max_x = f64::from(r.loc.x) + f64::from(r.size.w) - 1.0 / 256.0;
+            let max_y = f64::from(r.loc.y) + f64::from(r.size.h) - 1.0 / 256.0;
             Point::from((
                 to.x.clamp(f64::from(r.loc.x), max_x),
                 to.y.clamp(f64::from(r.loc.y), max_y),
@@ -378,6 +394,63 @@ mod tests {
         assert!(
             waited < std::time::Duration::from_secs(1),
             "the poll returned at once, not after its 3 s timeout"
+        );
+    }
+
+    #[test]
+    fn confine_with_an_overflowing_region_stays_inside() {
+        let r = [add(1, 1, i32::MAX, i32::MAX)];
+        assert_eq!(confine(&r, p(50.0, 50.0), p(0.0, 50.0)), p(1.0, 50.0));
+        assert_eq!(confine(&r, p(50.0, 50.0), p(50.0, 0.5)), p(50.0, 1.0));
+    }
+
+    #[test]
+    fn a_region_is_clipped_to_the_surface() {
+        let size = Size::from((300, 200));
+        let clip = |rects| {
+            (within_surface(rects, size).into_iter())
+                .map(|(k, r)| (matches!(k, RectangleKind::Add), r))
+                .collect::<Vec<_>>()
+        };
+        let rect = |x, y, w, h| Rectangle::new((x, y).into(), (w, h).into());
+        assert_eq!(
+            clip(Some(vec![add(1, 1, i32::MAX, i32::MAX)])),
+            [(true, rect(1, 1, 299, 199))]
+        );
+        assert_eq!(
+            clip(Some(vec![add(400, 0, 10, 10), sub(5, 5, 900, 900)])),
+            [(false, rect(5, 5, 900, 900))],
+            "an Add rect off the surface is dropped, a Subtract rect is kept as is"
+        );
+        assert_eq!(clip(None), [(true, rect(0, 0, 300, 200))]);
+    }
+
+    #[test]
+    fn a_region_reaching_past_i32_max_holds_the_pointer_inside_the_surface() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (x, y) = h.state.win(t.id).unwrap().surface_origin();
+        h.pointer_to(f64::from(x + 50), f64::from(y + 50));
+        h.confine_pointer_in(&mut c, t, Some((1, 1, i32::MAX, i32::MAX)));
+        h.state.refresh_constraint();
+        let main = h.state.win(t.id).unwrap().wl_surface().clone();
+        assert_eq!(h.state.pointers.constrained.as_ref(), Some(&main));
+
+        let push = Point::from((-60.0, 0.0));
+        h.state.pointer_moved(push, (push, push), InputTime::now());
+        assert_eq!(
+            h.state.pointer_location(),
+            p(f64::from(x + 1), f64::from(y + 50)),
+            "held at the region's left edge"
+        );
+        let push = Point::from((1000.0, 0.0));
+        h.state.pointer_moved(push, (push, push), InputTime::now());
+        let at = h.state.pointer_location();
+        assert!(
+            at.x < f64::from(x + 300) && at.x > f64::from(x + 299),
+            "held at the surface's right edge: {at:?}"
         );
     }
 

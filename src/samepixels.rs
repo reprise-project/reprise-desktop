@@ -77,17 +77,20 @@ impl Plan {
 }
 
 impl Kept {
-    /// The plan for a buffer of `layout` committed under `damage`, with `pixels` reading a rect of it.
+    /// The plan for a buffer of `layout` committed under `damage`, with `pixels` reading a rect of
+    /// it (None for a rect outside the buffer, which forgets every kept rect).
     pub fn plan(
         &self,
         layout: Layout,
         damage: &[Rect],
-        mut pixels: impl FnMut(Rect) -> Vec<u8>,
+        mut pixels: impl FnMut(Rect) -> Option<Vec<u8>>,
     ) -> Plan {
         let mut same = Vec::new();
         let mut fresh = Vec::new();
         for r in damage.iter().filter(|r| is_small(**r)).take(MAX_CHECKED) {
-            let now = pixels(*r);
+            let Some(now) = pixels(*r) else {
+                return Plan::Forget;
+            };
             let known = self.layout == Some(layout)
                 && self.rects.iter().any(|(k, px)| k == r && *px == now);
             if known {
@@ -140,7 +143,7 @@ impl Kept {
 }
 
 fn is_small(r: Rect) -> bool {
-    !r.is_empty() && r.width * r.height <= MAX_AREA
+    !r.is_empty() && i64::from(r.width) * i64::from(r.height) <= i64::from(MAX_AREA)
 }
 
 fn bytes_per_pixel(format: wl_shm::Format) -> Option<usize> {
@@ -159,15 +162,26 @@ fn bytes_per_pixel(format: wl_shm::Format) -> Option<usize> {
     .then_some(4)
 }
 
-/// The bytes of `r` (inside the buffer) in a buffer of `stride` bytes per row and `bpp` bytes per pixel, row after row.
-fn read(bytes: &[u8], stride: usize, bpp: usize, r: Rect) -> Vec<u8> {
+/// The bytes of `r` in a buffer of `stride` bytes per row and `bpp` bytes per pixel, row after
+/// row; None when a row of `r` lies outside `bytes`.
+fn read(bytes: &[u8], stride: usize, bpp: usize, r: Rect) -> Option<Vec<u8>> {
     let (x, w) = (r.x.max(0) as usize * bpp, r.width.max(0) as usize * bpp);
     let mut out = Vec::with_capacity(w * r.height.max(0) as usize);
     for y in r.y.max(0)..r.bottom() {
-        let at = y as usize * stride + x;
-        out.extend_from_slice(&bytes[at..at + w]);
+        let at = (y as usize).checked_mul(stride)?.checked_add(x)?;
+        out.extend_from_slice(bytes.get(at..at.checked_add(w)?)?);
     }
-    out
+    Some(out)
+}
+
+/// `damage` clipped to a `width` x `height` buffer, empty rects dropped.
+fn clip(damage: &[Rect], width: i32, height: i32) -> Vec<Rect> {
+    let bounds = Rect::new(0, 0, width, height);
+    damage
+        .iter()
+        .map(|r| r.intersect(&bounds))
+        .filter(|r| !r.is_empty())
+        .collect()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -377,17 +391,12 @@ fn plan(attrs: &SurfaceAttributes, kept: &Kept) -> Plan {
             height: data.height,
             format: u32::from(data.format),
         };
-        let bounds = Rect::new(0, 0, layout.width, layout.height);
-        let damage: Vec<Rect> = damage
-            .iter()
-            .map(|r| r.intersect(&bounds))
-            .filter(|r| !r.is_empty())
-            .collect();
+        let damage = clip(&damage, layout.width, layout.height);
         let Some(bpp) = bytes_per_pixel(data.format) else {
             return Plan::Forget;
         };
         if !damage.iter().any(|r| is_small(*r)) {
-            return kept.plan(layout, &damage, |_| Vec::new());
+            return kept.plan(layout, &damage, |_| Some(Vec::new()));
         }
         let (offset, stride) = (data.offset.max(0) as usize, data.stride.max(0) as usize);
         let end = offset + stride * layout.height.max(0) as usize;
@@ -547,8 +556,34 @@ mod tests {
         let buf = buffer(|x, y| (x + 10 * y) as u8);
         assert_eq!(
             read(&buf, 100, 1, Rect::new(2, 3, 2, 2)),
-            vec![32, 33, 42, 43]
+            Some(vec![32, 33, 42, 43])
         );
+    }
+
+    #[test]
+    fn damage_at_i32_max_is_clipped() {
+        let far = [
+            Rect::new(i32::MAX, 0, 64, 64),
+            Rect::new(i32::MAX - 10, i32::MAX - 10, 64, 64),
+        ];
+        assert_eq!(clip(&far, 200, 200), vec![]);
+        assert_eq!(
+            clip(&[Rect::new(190, -5, 64, 64)], 200, 200),
+            vec![Rect::new(190, 0, 10, 59)]
+        );
+    }
+
+    #[test]
+    fn a_rect_past_the_buffer_reads_nothing_and_forgets() {
+        let buf = buffer(|_, _| 0);
+        assert_eq!(read(&buf, 100, 1, Rect::new(i32::MAX, 0, 4, 4)), None);
+        assert_eq!(read(&buf, 100, 1, Rect::new(98, 49, 4, 2)), None);
+        let mut kept = Kept::default();
+        commit(&mut kept, &buf, &[CARET]);
+        let plan = kept.plan(LAYOUT, &[CARET, Rect::new(0, 60, 4, 4)], |r| {
+            read(&buf, 100, 1, r)
+        });
+        assert!(matches!(plan, Plan::Forget));
     }
 
     #[test]

@@ -1091,13 +1091,38 @@ impl Harness {
 
     /// `c` confines the pointer to `t`'s whole surface, for as long as `t` lives.
     pub fn confine_pointer(&mut self, c: &mut TestClient, t: Toplevel) {
+        self.confine_pointer_in(c, t, None);
+    }
+
+    /// `c` confines the pointer to `t`'s surface, within the rect `(x, y, w, h)` when given.
+    pub fn confine_pointer_in(
+        &mut self,
+        c: &mut TestClient,
+        t: Toplevel,
+        rect: Option<(i32, i32, i32, i32)>,
+    ) {
         use wayland_protocols::wp::pointer_constraints::zv1::client::zwp_pointer_constraints_v1::{
             Lifetime, ZwpPointerConstraintsV1,
         };
         let constraints: ZwpPointerConstraintsV1 = c.bind("zwp_pointer_constraints_v1", 1);
+        let qh = c.qh();
+        let region = rect.map(|(x, y, w, h)| {
+            let region = (c.side.compositor.as_ref())
+                .expect("wl_compositor")
+                .create_region(&qh, ());
+            region.add(x, y, w, h);
+            region
+        });
         let surface = c.side.shells[t.shell].surface.clone();
         let pointer = c.side.pointer.clone().expect("wl_pointer");
-        constraints.confine_pointer(&surface, &pointer, None, Lifetime::Persistent, &c.qh(), ());
+        constraints.confine_pointer(
+            &surface,
+            &pointer,
+            region.as_ref(),
+            Lifetime::Persistent,
+            &qh,
+            (),
+        );
         self.roundtrip(c);
     }
 
