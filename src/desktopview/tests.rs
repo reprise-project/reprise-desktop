@@ -439,6 +439,7 @@ fn cell_key_owned_copy_matches_its_borrowed_key_until_the_caret_blinks() {
             crate::textedit::Caret::new(true, on),
         )),
         preedit: None,
+        room: Some(Rect::new(0, 0, 800, 570)),
     };
     let stored: CellKey<'static> = key(true).into_owned();
     assert!(matches!(stored.label, Cow::Owned(_)));

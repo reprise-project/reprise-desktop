@@ -62,6 +62,18 @@ pub(crate) fn desk_of(desks: &[Desk], screen: Option<&MonitorId>) -> Option<(usi
     }
 }
 
+/// The usable area of the desk holding `cell`'s origin, in layout px from that origin: the room a
+/// rename box stays in. None for a cell past the end of the last desk's grid.
+pub(crate) fn rename_room(desks: &[Desk], cell: Rect) -> Option<Rect> {
+    let area = desks.iter().find(|d| d.area.contains(cell.x, cell.y))?.area;
+    Some(Rect::new(
+        area.x - cell.x,
+        area.y - cell.y,
+        area.width,
+        area.height,
+    ))
+}
+
 /// Whether saved ids `a` and `b` name one output: the same desk among `desks`
 /// ([`crate::outputset::find_monitor`]), so an id saved before ids carried the connector and one
 /// saved after agree; for an output not in the layout, the same id.

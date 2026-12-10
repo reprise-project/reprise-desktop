@@ -164,18 +164,13 @@ impl State {
 
     /// The rename box under `pos`: it shows a drop caret at the character there.
     fn rename_field_under(&mut self, pos: Point<f64, Logical>) -> Option<Field> {
-        let view = self.desktop.as_ref()?;
-        let (index, edit) = view.rename.as_ref()?;
-        let cell = view.cells.get(*index)?;
-        let theme = &self.config.theme;
-        let lay = crate::desktop::edit_layout(theme, &self.text, edit, self.desktop_grid());
-        let (x, y) = (pos.x as i32 - cell.x, pos.y as i32 - cell.y);
-        if !lay.rect.contains(x, y) {
+        let b = self.rename_box()?;
+        if !b.contains(pos.x, pos.y) {
             return None;
         }
-        let at = lay.index_at(&self.text, theme.fonts.size_px, x, y);
-        let index = *index;
+        let at = b.index_at(&self.text, pos.x, pos.y);
         let view = self.desktop.as_mut()?;
+        let index = view.rename.as_ref()?.0;
         if view.rename_drop.replace(at) != Some(at) {
             self.relayout_desktop();
         }

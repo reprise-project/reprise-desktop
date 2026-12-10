@@ -763,6 +763,51 @@ pub fn draw_cell(
     c
 }
 
+/// [`draw_cell`] renaming, with the edit box moved by the least that keeps it inside `room`
+/// (device px from the cell's origin, [`Rect::kept_in`]). The canvas holds the cell and the box,
+/// its edges on whole logical px; returns it with its origin from the cell's, in logical px.
+#[allow(clippy::too_many_arguments)]
+pub fn draw_cell_in(
+    theme: &Theme,
+    text: &TextRenderer,
+    name: &str,
+    icon: Option<&Canvas>,
+    shortcut: bool,
+    mark: CellMark,
+    rename: (&TextEdit, Caret),
+    preedit: Option<&Preedit>,
+    room: Option<Rect>,
+) -> (Canvas, (i32, i32)) {
+    let cell = Cell::grown(theme.text);
+    let s = theme.scale.max(1);
+    let edit_box = edit_layout(theme, text, rename.0, cell).rect;
+    let kept = room.map_or(edit_box, |r| edit_box.kept_in(r));
+    let shift = (kept.x - edit_box.x, kept.y - edit_box.y);
+    let all = Rect::new(0, 0, cell.w * s, cell.h * s).union(&kept);
+    let (x0, y0) = (all.x.div_euclid(s), all.y.div_euclid(s));
+    let (x1, y1) = (
+        (all.right() + s - 1).div_euclid(s),
+        (all.bottom() + s - 1).div_euclid(s),
+    );
+    let mut c = Canvas::new(((x1 - x0) * s) as u32, ((y1 - y0) * s) as u32);
+    c.set_preedit(preedit.cloned());
+    draw_cell_with(
+        &mut c,
+        (-x0 * s, -y0 * s),
+        cell,
+        theme,
+        text,
+        name,
+        icon,
+        shortcut,
+        mark,
+        Some(rename),
+        Ground::Wallpaper,
+        shift,
+    );
+    (c, (x0, y0))
+}
+
 /// [`draw_cell`] into `c` at device px `pos`, in a `cell` sized in logical px.
 #[allow(clippy::too_many_arguments)]
 pub fn draw_cell_at(
@@ -777,6 +822,38 @@ pub fn draw_cell_at(
     mark: CellMark,
     rename: Option<(&TextEdit, Caret)>,
     ground: Ground,
+) {
+    draw_cell_with(
+        c,
+        pos,
+        cell,
+        theme,
+        text,
+        name,
+        icon,
+        shortcut,
+        mark,
+        rename,
+        ground,
+        (0, 0),
+    );
+}
+
+/// [`draw_cell_at`] with the rename box moved by `shift` device px.
+#[allow(clippy::too_many_arguments)]
+fn draw_cell_with(
+    c: &mut Canvas,
+    pos: (i32, i32),
+    cell: Cell,
+    theme: &Theme,
+    text: &TextRenderer,
+    name: &str,
+    icon: Option<&Canvas>,
+    shortcut: bool,
+    mark: CellMark,
+    rename: Option<(&TextEdit, Caret)>,
+    ground: Ground,
+    shift: (i32, i32),
 ) {
     let (x0, y0) = pos;
     let s = theme.scale.max(1);
@@ -825,7 +902,7 @@ pub fn draw_cell_at(
     if let Some((own, caret_state)) = rename {
         draw_edit(c, theme, text, own, caret_state, |edit| {
             let mut lay = edit_layout(theme, text, edit, cell);
-            lay.moved(x0, y0);
+            lay.moved(x0 + shift.0, y0 + shift.1);
             lay
         });
         return;
@@ -1121,9 +1198,9 @@ pub struct AccessIcon<'a, K> {
 /// icon named by its label, described by its kind and marked when `selection` holds it, in the
 /// order the arrows walk the grid: down each column, the columns left to right. An option offers
 /// Focus and Click, which the host carries out as a click and a double click, and
-/// ShowContextMenu. A rename in progress (`rename`, the icon's index and edit, laid out with `px`
-/// text at units `u` in `cell`) is a text input under its option. Returns the node with the
-/// focus: the rename field, else the focused icon, else the list.
+/// ShowContextMenu. A rename in progress (`rename`: the icon's index, its edit, and its box in
+/// `area`'s px, as drawn) is a text input under its option, read with `px` text. Returns the node
+/// with the focus: the rename field, else the focused icon, else the list.
 #[allow(clippy::too_many_arguments)]
 pub fn access(
     tree: &mut Tree,
@@ -1132,11 +1209,9 @@ pub fn access(
     name: &str,
     icons: &[AccessIcon<impl std::hash::Hash>],
     selection: &crate::selection::Selection,
-    rename: Option<(usize, &TextEdit)>,
+    rename: Option<(usize, &TextEdit, Rect)>,
     text: &TextRenderer,
     px: u32,
-    u: TextUnits,
-    cell: Cell,
 ) -> NodeId {
     let mut n = access::titled(Role::ListBox, area, name);
     n.set_multiselectable();
@@ -1157,9 +1232,7 @@ pub fn access(
         if selection.focus == Some(i) {
             focus = id;
         }
-        if let Some((_, edit)) = rename.filter(|(k, _)| *k == i) {
-            let r = edit_layout_at(1, px, u, text, edit, cell).rect;
-            let r = Rect::new(icon.cell.x + r.x, icon.cell.y + r.y, r.width, r.height);
+        if let Some((_, edit, r)) = rename.filter(|(k, _, _)| *k == i) {
             field = Some(crate::classic::widgets::access_edit(
                 edit, 0, false, r, true, text, px, tree, id, "rename",
             ));
@@ -2491,6 +2564,84 @@ mod tests {
     }
 
     #[test]
+    fn draw_cell_in_keeps_the_rename_box_in_its_room_and_the_icon_on_its_cell() {
+        crate::pins::fonts();
+        let t = text();
+        let name = "Reasdfghijklmnopqrst";
+        let edit = TextEdit::new(name, false);
+        let mut got = Vec::new();
+        for s in [1, 2] {
+            let theme = Theme::default().scaled(s);
+            let cell = Cell::grown(theme.text);
+            let size = cell.w * s;
+            let free = edit_layout(&theme, &t, &edit, cell).rect;
+            assert!(
+                free.x < 0 && free.right() > size,
+                "@{s}: the box overflows both sides"
+            );
+            let centred = draw_cell(
+                &theme,
+                &t,
+                name,
+                None,
+                false,
+                CellMark::default(),
+                Some((&edit, Caret::Shown)),
+                None,
+            );
+            let extra = -free.x.min(size - free.right());
+            let rooms = [
+                ("left", Rect::new(0, 0, 400 * s, 300 * s)),
+                ("right", Rect::new(size - 400 * s, 0, 400 * s, 300 * s)),
+            ];
+            for (edge, room) in rooms {
+                let (c, (x0, y0)) = draw_cell_in(
+                    &theme,
+                    &t,
+                    name,
+                    None,
+                    false,
+                    CellMark::default(),
+                    (&edit, Caret::Shown),
+                    None,
+                    Some(room),
+                );
+                let kept = free.kept_in(room);
+                let ox = -x0 * s;
+                assert_eq!(y0, 0, "@{s} {edge}: the canvas starts at the cell's top");
+                assert!(ox + kept.x >= 0, "@{s} {edge}: the canvas holds the box");
+                assert_eq!(
+                    c.width as i32,
+                    ox + (kept.right().max(size) + s - 1) / s * s,
+                    "@{s} {edge}: the canvas ends on the logical px past the box or the cell"
+                );
+                let by = kept.y + kept.height / 2;
+                assert_eq!(
+                    c.get(ox + kept.x, by),
+                    0xFF000000,
+                    "@{s} {edge}: left border"
+                );
+                assert_eq!(
+                    c.get(ox + kept.right() - 1, by),
+                    0xFF000000,
+                    "@{s} {edge}: right border"
+                );
+                for y in 0..kept.y {
+                    for x in 0..size {
+                        assert_eq!(
+                            c.get(ox + x, y),
+                            centred.get(extra + x, y),
+                            "@{s} {edge}: the icon stays on its cell at {x},{y}"
+                        );
+                    }
+                }
+                got.push((format!("{edge} @{s}"), fnv(&c)));
+            }
+        }
+        crate::pins::check("controls/desktop_rename_kept", &got);
+    }
+
+    #[test]
     fn wrap_edit_never_cuts_and_grows_past_two_lines() {
         let t = text();
         let font = Theme::default().fonts.size_px;
@@ -3286,20 +3437,9 @@ mod tests {
             placed: false,
         };
         let t = text();
-        let cell = Cell::grown(TextUnits::default());
         let area = Rect::new(0, 0, 800, 570);
         let focus = access(
-            &mut tree,
-            ROOT,
-            area,
-            "Desktop",
-            &icons,
-            &selection,
-            None,
-            &t,
-            11,
-            TextUnits::ONE,
-            cell,
+            &mut tree, ROOT, area, "Desktop", &icons, &selection, None, &t, 11,
         );
         let list = tree.find(Role::ListBox, "Desktop").expect("the list");
         assert!(tree.get(list).is_some_and(|n| n.is_multiselectable()));
@@ -3326,6 +3466,7 @@ mod tests {
 
         let mut tree = Tree::new(access::node(Role::Pane, Rect::new(0, 0, 800, 600)));
         let edit = TextEdit::new("diary.txt", false);
+        let r = Rect::new(CELL - 3, 40, 90, 17);
         let focus = access(
             &mut tree,
             ROOT,
@@ -3333,20 +3474,16 @@ mod tests {
             "Desktop",
             &icons,
             &selection,
-            Some((1, &edit)),
+            Some((1, &edit, r)),
             &t,
             11,
-            TextUnits::ONE,
-            cell,
         );
         let field = tree.get(focus).expect("the rename field");
         assert_eq!(field.role(), Role::TextInput);
-        let b = field.bounds().expect("bounds");
-        assert!(
-            b.x0 >= f64::from(CELL)
-                && b.y0 >= f64::from(cell.label_top() - 1)
-                && b.y1 <= f64::from(CELL),
-            "the field lies in diary's cell under its icon: {b:?}"
+        assert_eq!(
+            field.bounds(),
+            Some(access::bounds(r)),
+            "the field covers the box it is given"
         );
     }
 }

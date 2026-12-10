@@ -61,6 +61,8 @@ pub(super) struct CellKey<'a> {
     pub(super) cut: bool,
     pub(super) editing: Option<(Cow<'a, str>, std::ops::Range<usize>, usize, Caret)>,
     pub(super) preedit: Option<reprisekit::textedit::Preedit>,
+    /// The room a rename box stays in ([`desks::rename_room`]); None when not renaming.
+    pub(super) room: Option<Rect>,
 }
 
 impl CellKey<'_> {
@@ -88,6 +90,48 @@ struct Redraw {
     cut: bool,
     mark: desktop::CellMark,
     editing: Option<(TextEdit, Caret)>,
+    room: Option<Rect>,
+}
+
+/// A rename box laid out in device px at scale `s` over the layout (layout px times `s`), with
+/// `font` px text.
+pub(crate) struct RenameBox {
+    lay: desktop::EditLayout,
+    s: i32,
+    font: u32,
+}
+
+impl RenameBox {
+    /// The box in layout px, rounded out to whole px.
+    pub(crate) fn rect(&self) -> Rect {
+        let (r, s) = (self.lay.rect, self.s);
+        let (x, y) = (r.x.div_euclid(s), r.y.div_euclid(s));
+        let right = (r.right() + s - 1).div_euclid(s);
+        let bottom = (r.bottom() + s - 1).div_euclid(s);
+        Rect::new(x, y, right - x, bottom - y)
+    }
+
+    fn device(&self, lx: f64, ly: f64) -> (i32, i32) {
+        let s = f64::from(self.s);
+        ((lx * s).floor() as i32, (ly * s).floor() as i32)
+    }
+
+    /// Whether layout (`lx`, `ly`) is inside the box.
+    pub(crate) fn contains(&self, lx: f64, ly: f64) -> bool {
+        let (x, y) = self.device(lx, ly);
+        self.lay.rect.contains(x, y)
+    }
+
+    /// The text index nearest layout (`lx`, `ly`).
+    pub(crate) fn index_at(
+        &self,
+        text: &reprisekit::text::TextRenderer,
+        lx: f64,
+        ly: f64,
+    ) -> usize {
+        let (x, y) = self.device(lx, ly);
+        self.lay.index_at(text.for_output(self.s), self.font, x, y)
+    }
 }
 
 impl DesktopView {
@@ -109,6 +153,26 @@ impl State {
         self.editor() == Some(crate::caret::Editor::Rename)
             && self.desktop_has_keyboard()
             && self.field_letter_route() == crate::keyroute::KeyRoute::Rename
+    }
+
+    /// The rename's edit box as it is drawn ([`desktop::draw_cell_in`]): laid out at its desk's
+    /// scale and kept inside that desk. None when nothing is being renamed.
+    pub(crate) fn rename_box(&self) -> Option<RenameBox> {
+        let view = self.desktop.as_ref()?;
+        let (index, edit) = view.rename.as_ref()?;
+        let cell = *view.cells.get(*index)?;
+        let desks = self.desks();
+        let on = (desks.iter()).find(|d| d.area.contains(cell.x, cell.y));
+        let s = on.or(desks.last()).map_or(1, |d| d.scale);
+        let (theme, text) = (&self.config.theme, self.text.for_output(s));
+        let font = theme.fonts.size_px * s as u32;
+        let grid = self.desktop_grid();
+        let mut lay = desktop::edit_layout_at(s, font, theme.text, text, edit, grid);
+        let r = lay.rect;
+        let room = desks::rename_room(&desks, cell).map(|room| room.scaled(s));
+        let kept = room.map_or(r, |room| r.kept_in(room));
+        lay.moved(cell.x * s + kept.x - r.x, cell.y * s + kept.y - r.y);
+        Some(RenameBox { lay, s, font })
     }
 
     /// Lay out the desktop widgets, then the icons on each output round the cells they cover
@@ -274,6 +338,7 @@ impl State {
             };
             let picture = (e.picture.as_ref()).and_then(|p| view.pictures.shown(&p.path, px));
             unworn |= e.picture.is_some() && picture.is_none();
+            let room = editing.and_then(|_| desks::rename_room(&desks, *cell));
             let key = CellKey {
                 label: Cow::Borrowed(&e.label),
                 icon: Cow::Borrowed(&e.icon),
@@ -292,6 +357,7 @@ impl State {
                     )
                 }),
                 preedit: editing.and(preedit.clone()),
+                room,
             };
             if view.drawn[i].as_ref() == Some(&key) {
                 continue;
@@ -312,6 +378,7 @@ impl State {
                     origin: (cell.x, cell.y),
                 },
                 editing: editing.map(|(ed, on)| (ed.clone(), on)),
+                room,
             });
         }
         let (mut undecoded, mut waiting) = (false, false);
@@ -346,25 +413,33 @@ impl State {
                 {
                     std::sync::Arc::make_mut(ic).fade(1, 2);
                 }
+                let text = self.text.for_output(theme.scale);
+                let (label, icon) = (&r.label, icon.as_deref());
                 let editing = r.editing.as_ref().map(|(ed, caret)| (ed, *caret));
-                let mut canvas = desktop::draw_cell(
-                    theme,
-                    self.text.for_output(theme.scale),
-                    &r.label,
-                    icon.as_deref(),
-                    r.shortcut,
-                    r.mark,
-                    editing,
-                    editing.and(preedit.as_ref()),
-                );
-                // A rename box wider than the cell comes back on a wider
-                // canvas centred on the cell; it goes on top of its
-                // neighbours.
-                let extra = (canvas.width as i32 - grid.w * scale) / (2 * scale.max(1));
-                self.scene.set_position(r.node, r.cell.x - extra, r.cell.y);
+                let (mut canvas, (dx, dy)) = match editing {
+                    Some(rename) => desktop::draw_cell_in(
+                        theme,
+                        text,
+                        label,
+                        icon,
+                        r.shortcut,
+                        r.mark,
+                        rename,
+                        preedit.as_ref(),
+                        r.room.map(|room| room.scaled(scale)),
+                    ),
+                    None => {
+                        let c = desktop::draw_cell(
+                            theme, text, label, icon, r.shortcut, r.mark, None, None,
+                        );
+                        (c, (0, 0))
+                    }
+                };
+                let origin = (r.cell.x + dx, r.cell.y + dy);
+                self.scene.set_position(r.node, origin.0, origin.1);
+                // The rename box goes on top of its neighbours.
                 if editing.is_some() {
                     self.scene.raise_to_top(r.node);
-                    let origin = (r.cell.x - extra, r.cell.y);
                     spot = Some((canvas.take_spot(), origin, scale));
                 }
                 upload_scaled(&mut self.scene, r.node, &canvas, scale);

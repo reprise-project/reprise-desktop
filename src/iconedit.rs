@@ -454,15 +454,8 @@ impl State {
 
     /// The rename's text index under layout (`lx`, `ly`), when that is inside its edit box.
     fn rename_index_at(&self, lx: f64, ly: f64) -> Option<usize> {
-        let view = self.desktop.as_ref()?;
-        let (index, edit) = view.rename.as_ref()?;
-        let cell = view.cells.get(*index)?;
-        let theme = &self.config.theme;
-        let lay = desktop::edit_layout(theme, &self.text, edit, self.desktop_grid());
-        let (x, y) = (lx as i32 - cell.x, ly as i32 - cell.y);
-        lay.rect
-            .contains(x, y)
-            .then(|| lay.index_at(&self.text, theme.fonts.size_px, x, y))
+        let b = self.rename_box()?;
+        b.contains(lx, ly).then(|| b.index_at(&self.text, lx, ly))
     }
 
     /// A left press at layout (`lx`, `ly`) while a rename is in progress:
@@ -471,23 +464,15 @@ impl State {
     /// the caller can drag-select; elsewhere it commits the rename and
     /// returns false. False when nothing is being renamed.
     pub fn rename_press(&mut self, lx: f64, ly: f64, time_msec: u32) -> bool {
-        let Some(view) = self.desktop.as_ref() else {
+        let Some(b) = self.rename_box() else {
             return false;
         };
-        let Some((index, edit)) = view.rename.as_ref() else {
-            return false;
-        };
-        let Some(cell) = view.cells.get(*index) else {
-            return false;
-        };
-        let theme = &self.config.theme;
-        let lay = desktop::edit_layout(theme, &self.text, edit, self.desktop_grid());
-        let (x, y) = (lx as i32 - cell.x, ly as i32 - cell.y);
-        if !lay.rect.contains(x, y) {
+        if !b.contains(lx, ly) {
             self.commit_rename();
             return false;
         }
-        let i = lay.index_at(&self.text, theme.fonts.size_px, x, y);
+        let i = b.index_at(&self.text, lx, ly);
+        let theme = &self.config.theme;
         let shift = self
             .seat
             .get_keyboard()
@@ -512,23 +497,10 @@ impl State {
     /// The pointer, held since a press in the edit box, is at layout
     /// (`lx`, `ly`): extend the selection to the char under it.
     pub fn drag_rename(&mut self, lx: f64, ly: f64) {
-        let Some(view) = self.desktop.as_ref() else {
+        let Some(b) = self.rename_box() else {
             return;
         };
-        let Some((index, edit)) = view.rename.as_ref() else {
-            return;
-        };
-        let Some(cell) = view.cells.get(*index) else {
-            return;
-        };
-        let theme = &self.config.theme;
-        let lay = desktop::edit_layout(theme, &self.text, edit, self.desktop_grid());
-        let i = lay.index_at(
-            &self.text,
-            theme.fonts.size_px,
-            lx as i32 - cell.x,
-            ly as i32 - cell.y,
-        );
+        let i = b.index_at(&self.text, lx, ly);
         if let Some((_, edit)) = self.desktop.as_mut().and_then(|d| d.rename.as_mut())
             && edit.place(i, true)
         {
