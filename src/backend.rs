@@ -6,7 +6,8 @@
 //! (`Backend::parked`) is `output`'s call; the backend only enables, disables, changes mode
 //! (`set_mode`) or VRR (`set_vrr`). No leases, no multi-GPU copies. Each driven head owns its
 //! `DrmCompositor`; a modeset is never committed outside an output's own frame. Main renders;
-//! each output's commit thread (`commit`) runs its KMS commits and drops its compositor.
+//! each output's commit thread (`commit`) runs its KMS commits, all but a cursor-only flip,
+//! and drops its compositor.
 
 mod commit;
 mod devices;
@@ -182,8 +183,10 @@ struct Surface {
     flight: Option<InFlight>,
     /// The flipped frame's feedback, presented at its vblank.
     presenting: Option<OutputPresentationFeedback>,
-    /// Commit timings since the last frame-rate log line.
+    /// The thread's commit timings since the last frame-rate log line.
     commit_times: Vec<commit::Times>,
+    /// Main's cursor flip timings (`flip_here`) since the last frame-rate log line.
+    main_commit_times: Vec<commit::Times>,
     needs_redraw: bool,
     pointer_only: bool,
     catch_up: bool,
@@ -239,8 +242,9 @@ struct InFlight {
     prompts: Option<u64>,
 }
 
-/// Main's lock of an output's compositor. Main locks only while the output's thread is idle
-/// (`Track::busy` false), so this never waits; debug builds assert it.
+/// Main's lock of an output's compositor. The thread holds it only while it runs a job, and main
+/// locks only while none is out or for its own cursor flip (`flip_here`), so this never waits;
+/// debug builds assert it.
 fn lock(c: &Mutex<Scanout>) -> MutexGuard<'_, Scanout> {
     match c.try_lock() {
         Ok(g) => g,
@@ -266,6 +270,7 @@ enum Work {
 }
 
 /// A ramp the CRTC took, and the GAMMA_LUT blob now holding it.
+#[derive(Default)]
 struct Out {
     gamma: Option<(Lut, Option<u64>)>,
 }

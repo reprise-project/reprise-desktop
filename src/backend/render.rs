@@ -156,7 +156,8 @@ pub(super) fn render(state: &mut State, head: Head) {
         asked_at = s.asked_at.take();
         pointer_only = std::mem::take(&mut s.pointer_only);
         if pointer_only && let Some(ended) = pointer_frame(state, head, &output, started) {
-            // A queued cursor frame finishes on its `Done` (`committed`).
+            // A queued cursor frame finishes on its `Done` (`committed`), at once when main
+            // committed it.
             if let Some(ended) = ended {
                 finish(state, head, &output, ended, None, started);
             }
@@ -552,6 +553,7 @@ pub(super) fn pointer_frame(
     } = state;
     let cursor = crate::saverview::cursor(saver, own_cursor(own, cursor));
     let b = backend.as_mut()?;
+    let quiet = b.quiet();
     let s = b.surfaces.get_mut(&head)?;
     if magnifier.zooms(output) || s.callback_timer.is_some() || s.scene_seen != scene.changes() {
         return None;
@@ -577,7 +579,10 @@ pub(super) fn pointer_frame(
     let moved = compositor.reposition_cursor(element);
     let modeset = compositor.surface().commit_pending();
     drop(compositor);
-    cursor_moved(moved, drew, |drew| {
+    let kind = commit::Kind::Flip { modeset };
+    let ready = quiet && s.track.idle();
+    let mut here = None;
+    let ended = cursor_moved(moved, drew, |drew| {
         let flight = InFlight {
             started,
             held: None,
@@ -586,8 +591,32 @@ pub(super) fn pointer_frame(
             drew,
             prompts: None,
         };
-        send_flip(s, modeset, flight)
-    })
+        if !s.thread.main_commits(kind, ready) {
+            return send_flip(s, modeset, flight);
+        }
+        here = Some(flip_here(s, kind, flight));
+        true
+    });
+    if let Some(done) = here {
+        committed(state, head, done);
+    }
+    ended
+}
+
+/// Commit a cursor-only flip on main (`commit::main_commits`), as the thread would; the caller
+/// finishes it with `committed`. A slow one sends the output's cursor flips to its thread.
+fn flip_here(s: &mut Surface, kind: commit::Kind, flight: InFlight) -> commit::Done<Out> {
+    s.flight = Some(flight);
+    let done = commit::commit_here(&mut s.track, &mut lock(&s.compositor), kind);
+    let took = done.ended.saturating_duration_since(done.started);
+    if s.thread.main_took(took) {
+        log::warn!(
+            "{}: a cursor flip on main took {} ms (a slow kernel or main preempted); its cursor flips go to the commit thread until the output is enabled again",
+            s.output.name(),
+            took.as_millis()
+        );
+    }
+    done
 }
 
 /// How a pointer-only frame showing captures `drew` goes after its plane `moved`: None when it
@@ -649,7 +678,7 @@ pub(super) fn retired(state: &mut State, head: Head) {
     render_waiting(state);
 }
 
-/// The commit thread finished `done` on `head`.
+/// The commit thread, or main itself (`flip_here`), finished `done` on `head`.
 pub(super) fn committed(state: &mut State, head: Head, done: commit::Done<Out>) {
     let overlay = state.config.debug.overlay;
     let Some(s) = surface_mut(state, head) else {
@@ -676,7 +705,10 @@ pub(super) fn committed(state: &mut State, head: Head, done: commit::Done<Out>) 
             s.stats.committed(t.to_thread + t.to_main, t.ioctl);
         }
         if log::log_enabled!(log::Level::Debug) {
-            s.commit_times.push(t);
+            match done.on_main {
+                true => s.main_commit_times.push(t),
+                false => s.commit_times.push(t),
+            }
         }
     }
     let ok = done.result.is_ok();
@@ -925,17 +957,22 @@ fn count_frame(s: &mut Surface, overlay: bool, started: std::time::Instant, curs
     if s.frames == 120 {
         let secs = now.duration_since(from).as_secs_f64().max(1e-3);
         let t = commit::tail(&s.commit_times);
+        let m = commit::tail(&s.main_commit_times);
         log::debug!(
-            "{}: 120 frames in {secs:.2} s ({:.1}/s), {} held the glass's blur, {} cursor-only; commit p99 {} us to the thread, {} us in the kernel, {} us back",
+            "{}: 120 frames in {secs:.2} s ({:.1}/s), {} held the glass's blur, {} cursor-only; {} commits on the thread, p99 {} us to the thread, {} us in the kernel, {} us back; {} cursor flips on main, p99 {} us in the kernel",
             s.output.name(),
             119.0 / secs,
             s.held,
             s.cursor_frames,
+            s.commit_times.len(),
             t.to_thread.as_micros(),
             t.ioctl.as_micros(),
-            t.to_main.as_micros()
+            t.to_main.as_micros(),
+            s.main_commit_times.len(),
+            m.ioctl.as_micros()
         );
         s.commit_times.clear();
+        s.main_commit_times.clear();
         s.frames = 0;
         s.held = 0;
         s.cursor_frames = 0;

@@ -643,6 +643,7 @@ pub fn enable(state: &mut State, output: &Output, index: usize) -> Enable {
             flight: None,
             presenting: None,
             commit_times: Vec::new(),
+            main_commit_times: Vec::new(),
             needs_redraw: true,
             scene_changed: true,
             backdrop_changed: crate::glass::Under::Anywhere,
