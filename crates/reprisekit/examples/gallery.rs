@@ -9,6 +9,8 @@
 //! view's icon modes and each look's taskbar at that text size, About's system view, the caption tabs,
 //! the popups (media keys, notification and clipboard history, emoji) and the Start menus.
 //! `REPRISE_GALLERY_THREADS=<n>` draws the pages on `n` threads (default one per CPU).
+//! `REPRISE_GALLERY_LCD=rgb|bgr` writes only a page of smoothed text drawn in greys and per
+//! subpixel in that order.
 
 #[path = "gallery_checksums/mod.rs"]
 mod gallery_checksums;
@@ -193,6 +195,18 @@ fn render_onyx_panes(n: i32) -> Canvas {
 }
 
 fn main() {
+    if let Ok(order) = std::env::var("REPRISE_GALLERY_LCD") {
+        let setting = match order.as_str() {
+            "rgb" => reprisekit::raster::Subpixel::Rgb,
+            "bgr" => reprisekit::raster::Subpixel::Bgr,
+            _ => panic!("REPRISE_GALLERY_LCD is rgb or bgr"),
+        };
+        write_preview(
+            || render_subpixel_text(setting),
+            &format!("reprisekit-gallery-subpixel-text-{order}.png"),
+        );
+        return;
+    }
     if let Ok(n) = std::env::var("REPRISE_GALLERY_SCALE") {
         let n: i32 = n.parse().expect("REPRISE_GALLERY_SCALE is a whole number");
         draw_shared(|| write_scale(n));
@@ -215,6 +229,39 @@ fn main() {
         Some(name) => vec![Some(name)],
     };
     draw_shared(|| write_pages(with_blue, &names));
+}
+
+/// Smoothed text in greys and per subpixel in `setting`'s order, dark on white and white on the
+/// selection colour, one row each.
+fn render_subpixel_text(setting: reprisekit::raster::Subpixel) -> Canvas {
+    use reprisekit::raster::{Order, Subpixel, Target, Turn};
+    use reprisekit::text::{Align, TextRenderer};
+    let text = TextRenderer::load(&reprisekit::theme::FontConfig {
+        family: vec!["Noto Sans".into(), "DejaVu Sans".into()],
+        size_px: 12,
+        antialias: true,
+        ..Default::default()
+    });
+    let (w, row) = (360, 22);
+    let hilight = Theme::default().colors.hilight;
+    let rows = [
+        (Color::rgb(0xFF, 0xFF, 0xFF), Color::rgb(0, 0, 0)),
+        (hilight, Color::rgb(0xFF, 0xFF, 0xFF)),
+    ];
+    let mut out = Canvas::new(w, row * 2 * rows.len() as u32);
+    for (i, (ground, ink)) in rows.into_iter().enumerate() {
+        for (j, s) in [Subpixel::Off, setting].into_iter().enumerate() {
+            let target = Target::screen(s, Order::Unknown, Turn::Normal, 1.0, false);
+            let mut c = Canvas::with_target(w, row, target);
+            c.fill_rect(c.bounds(), ground);
+            let label = if j == 0 { "greys" } else { "subpixels" };
+            let line = format!("Reprise draws this line of text in {label}");
+            let r = Rect::new(6, 0, w as i32 - 12, row as i32);
+            text.draw(&mut c, r, &line, false, ink, Align::Left, 12);
+            out.blit_canvas(0, ((i * 2 + j) as u32 * row) as i32, &c);
+        }
+    }
+    out
 }
 
 /// The pages `REPRISE_GALLERY_SCALE=<n>` writes, drawn at scale `n` (at least 1).

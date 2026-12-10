@@ -9,12 +9,14 @@ mod blit;
 mod encode;
 mod geometry;
 mod paint;
+mod target;
 #[cfg(test)]
 mod tests;
 
 pub use encode::{to_png, write_preview};
 pub use geometry::{Fill, Insets, Rect, fit_size, nine_source};
 pub use paint::{EdgeStyle, rounded_border, rounded_fill};
+pub use target::{Lcd, Order, Subpixel, Target, Turn, published};
 
 /// A label tip a form drew no pixels for yet: its whole text and the pointer, in device px.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -55,6 +57,8 @@ pub struct Canvas {
     motion: Option<Box<Motion>>,
     /// Parts that move only for show keep still ([`Canvas::set_reduce_motion`]).
     reduce_motion: bool,
+    /// The subpixel order smoothed text on an opaque ground draws in ([`Canvas::with_target`]).
+    lcd: Option<Lcd>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -185,7 +189,15 @@ impl Canvas {
             reread: false,
             motion: None,
             reduce_motion: false,
+            lcd: None,
         }
+    }
+
+    /// A clear canvas drawn for `target`: at its scale, its text in its subpixel order.
+    pub fn with_target(width: u32, height: u32, target: Target) -> Self {
+        let mut c = Canvas::with_scale(width, height, target.scale());
+        c.lcd = target.lcd();
+        c
     }
 
     /// A canvas over `pixels`, row-major premultiplied ARGB, which must
@@ -207,6 +219,7 @@ impl Canvas {
             reread: false,
             motion: None,
             reduce_motion: false,
+            lcd: None,
         }
     }
 
@@ -233,12 +246,14 @@ impl Canvas {
         c.preedit = self.preedit.clone();
         c.set_clock(self.clock());
         c.reduce_motion = self.reduce_motion;
+        c.lcd = self.lcd;
         c
     }
 
     /// The coverage of what `draw` inks into this clear canvas in the colour it is handed, one
     /// byte per device pixel: drawn white, read back from the red channel.
     pub fn ink_coverage(mut self, draw: impl FnOnce(&mut Canvas, Color)) -> Vec<u8> {
+        self.lcd = None;
         draw(&mut self, Color::rgb(0xFF, 0xFF, 0xFF));
         self.pixels.iter().map(|&p| (p >> 16) as u8).collect()
     }
@@ -388,6 +403,31 @@ impl Canvas {
 
     pub fn scale(&self) -> i32 {
         self.scale
+    }
+
+    pub fn target(&self) -> Target {
+        Target::plain(self.scale).with_lcd(self.lcd)
+    }
+
+    /// Run `f` with text drawn in greys: ink that must not fringe, as a hard shadow under text.
+    pub fn without_lcd<T>(&mut self, f: impl FnOnce(&mut Canvas) -> T) -> T {
+        let lcd = self.lcd.take();
+        let out = f(self);
+        self.lcd = lcd;
+        out
+    }
+
+    /// Whether every device pixel of `r` that drawing can reach is opaque.
+    pub fn opaque_under(&self, r: Rect) -> bool {
+        let r = r.intersect(&self.area().scaled(self.scale));
+        if r.is_empty() {
+            return true;
+        }
+        let dw = self.device_size().0 as usize;
+        (r.y..r.bottom()).all(|y| {
+            let row = &self.pixels[y as usize * dw..][r.x as usize..r.right() as usize];
+            row.iter().all(|&p| p >> 24 == 0xFF)
+        })
     }
 
     /// The size of `pixels`: the logical size times the scale.

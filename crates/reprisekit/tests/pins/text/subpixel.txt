@@ -1,0 +1,3 @@
+black on white rgb 1f36a28b67aef37b
+black on white bgr 106570f66010d903
+white on selection rgb c1e13319de66f8ad
