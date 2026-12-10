@@ -166,6 +166,9 @@ pub struct Settings {
     pub glass_opaque_max: bool,
     /// `[glass] orb_glow`, 0 to 100.
     pub glass_orb_glow: i64,
+    /// `[glass] transmission` and `inactive_lift`, read for the sample only (`io::read_glass_optics`).
+    pub glass_transmission: [u8; 3],
+    pub glass_inactive_lift: u8,
     /// `[wallpaper] image`: a picture's path or a `reprise:` built-in;
     /// empty for none. Blue and Glass default to their own built-in.
     pub wallpaper: String,
@@ -648,6 +651,8 @@ impl Settings {
             glass_blur_frames: c.glass.blur_frames,
             glass_opaque_max: c.glass.opaque_when_maximized,
             glass_orb_glow: c.glass.orb_glow.into(),
+            glass_transmission: c.glass.transmission,
+            glass_inactive_lift: c.glass.inactive_lift,
             // The built-in as the file names it; the config holds its tinted variant.
             wallpaper: reprisekit::interfaces::default_wallpaper(interface)
                 .map(|b| b.uri())

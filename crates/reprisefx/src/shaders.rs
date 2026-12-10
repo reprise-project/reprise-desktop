@@ -64,9 +64,10 @@ void main() {
 ///
 /// ```text
 /// out = B + gain·(C·luma(B) - mean·B - (C - mean)/2)
+/// out = transmit·out·(1 + boost·luma(transmit·out))
 /// ```
 ///
-/// clamped, then dimmed past its knee (`reprisekit::backdrop::Dim`),
+/// each clamped, then dimmed past its knee (`reprisekit::backdrop::Dim`),
 /// inside the shape's rounded rectangle (anti-aliased over one pixel by its
 /// distance field), nothing outside. The caller cuts holes by leaving them out
 /// of the drawn damage.
@@ -109,6 +110,9 @@ uniform vec4 radii;
 uniform vec3 colour;
 // The lift's mean of C and gain; a gain of 0 shows the backdrop alone.
 uniform vec2 lift;
+// What each channel lets through and how far a light backdrop brightens; (1, 1, 1) and 0 keep it.
+uniform vec3 transmit;
+uniform float boost;
 // The dim's knee and keep; a knee of 1 dims nothing.
 uniform vec2 dim;
 // Which material: 0 Frosted, 1 Smoked, 2 Molten. Molten bends `uv` first.
@@ -195,6 +199,8 @@ void main() {
     }
     float l = dot(b, vec3(0.299, 0.587, 0.114));
     vec3 c = clamp(b + lift.y * (colour * l - lift.x * b - (colour - lift.x) * 0.5), 0.0, 1.0);
+    c *= transmit;
+    c = clamp(c * (1.0 + boost * dot(c, vec3(0.299, 0.587, 0.114))), 0.0, 1.0);
     float lc = dot(c, vec3(0.299, 0.587, 0.114));
     if (lc > dim.x) {
         c *= (dim.x + (lc - dim.x) * dim.y) / lc;
@@ -652,6 +658,8 @@ impl Programs {
                 UniformName::new("radii", UniformType::_4f),
                 UniformName::new("colour", UniformType::_3f),
                 UniformName::new("lift", UniformType::_2f),
+                UniformName::new("transmit", UniformType::_3f),
+                UniformName::new("boost", UniformType::_1f),
                 UniformName::new("dim", UniformType::_2f),
                 UniformName::new("material", UniformType::_1f),
                 UniformName::new("lens", UniformType::_4f),

@@ -516,6 +516,21 @@ impl Config {
                 }
                 cfg.glass.orb_glow = o;
             }
+            if let Some(t) = g.transmission {
+                if t.iter().any(|&c| c > 100) {
+                    return Err(format!(
+                        "[glass] transmission must be three values from 0 to 100, got {t:?}"
+                    ));
+                }
+                cfg.glass.transmission = t;
+            }
+            if let Some(l) = g.inactive_lift {
+                let max = reprisekit::glass::INACTIVE_LIFT_MAX;
+                if l > max {
+                    return Err(format!("[glass] inactive_lift must be 0 to {max}, got {l}"));
+                }
+                cfg.glass.inactive_lift = l;
+            }
             glass_mode = [g.mode, g.dark_from, g.dark_to];
             if let Some(m) = g.material {
                 cfg.glass.material = reprisekit::glass::Material::parse(&m).ok_or_else(|| {

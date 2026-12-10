@@ -285,7 +285,9 @@ pub fn plain(s: &Settings, surface: Surface) -> (f64, [f64; 3]) {
 /// glass, `P + (1 - a)·B`, misses `afterglow·(C·luma(B) - mean(C)·B - (C - mean(C))/2)` of the
 /// formula: nothing over mid grey, more colour over light backdrops and less over dark, a grey
 /// glass's afterglow greying a coloured backdrop. The lift adds that, at the surface's colour scale, through what the plain glass lets pass.
-/// Pale glass under white labels then dims the lifted backdrop by [`LABEL_DIM`].
+/// Each channel then passes by `transmission`, an unfocused frame brightens a light backdrop by
+/// `inactive_lift` (never under Smoked, whose unfocused glass stays dark under its white title), and
+/// pale glass under white labels dims the result by [`LABEL_DIM`].
 pub fn lift(s: &Settings, surface: Surface) -> Lift {
     if !s.transparency {
         return Lift::NONE;
@@ -296,14 +298,33 @@ pub fn lift(s: &Settings, surface: Surface) -> Lift {
     };
     let (c, [_, afterglow, _]) = material_glass(s);
     let pass = 1.0 - plain(s, surface).0 / 255.0;
-    if afterglow == 0.0 || pass <= 0.0 {
+    if pass <= 0.0 {
         return Lift::NONE;
+    }
+    let boost = match (surface, s.material) {
+        (_, Material::Smoked) => 0.0,
+        (Surface::Inactive, _) => f32::from(s.inactive_lift.min(super::INACTIVE_LIFT_MAX)) / 100.0,
+        _ => 0.0,
+    };
+    let transmit = s.transmission.map(|t| f32::from(t.min(100)) / 100.0);
+    if afterglow == 0.0 {
+        if transmit == [1.0; 3] && boost == 0.0 {
+            return Lift::NONE;
+        }
+        return Lift {
+            transmit,
+            boost,
+            dim,
+            ..Lift::NONE
+        };
     }
     let c = c.map(|v| v / 255.0);
     Lift {
         colour: c.map(|v| v as f32),
         mean: ((c[0] + c[1] + c[2]) / 3.0) as f32,
         gain: (surface.fit(s.material).colour.0 * afterglow / pass) as f32,
+        transmit,
+        boost,
         dim,
     }
 }
@@ -690,6 +711,30 @@ mod tests {
             assert!(bm > bf, "more blur than Frosted at {i}");
             assert!((cm + am + bm - 1.0).abs() < 1e-9, "the shares sum to 1");
         }
+    }
+
+    #[test]
+    fn glass_with_no_afterglow_keeps_the_label_dim_under_its_lift_and_smoked_takes_no_lift() {
+        let full = Settings {
+            mode: Mode::Dark,
+            intensity: 100,
+            ..Settings::default()
+        };
+        assert_eq!(material_glass(&full).1[1], 0.0, "no afterglow at 100");
+        assert_eq!(lift(&full, Surface::Inactive), Lift::NONE, "the defaults");
+        let lit = Settings {
+            inactive_lift: 50,
+            ..full
+        };
+        let l = lift(&lit, Surface::Inactive);
+        assert_eq!((l.boost, l.dim), (0.5, LABEL_DIM));
+        let smoked = Settings {
+            material: Material::Smoked,
+            transmission: [80, 90, 100],
+            ..lit
+        };
+        let l = lift(&smoked, Surface::Inactive);
+        assert_eq!((l.transmit, l.boost), ([0.8, 0.9, 1.0], 0.0));
     }
 
     /// `s`'s plain glass on `surface` over the backdrop `b` (0..1), in levels: as the art blends over the

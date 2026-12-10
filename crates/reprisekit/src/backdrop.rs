@@ -101,16 +101,20 @@ pub fn grow(r: Rect, by: i32) -> Rect {
 ///
 /// ```text
 /// b' = b + gain·(colour·luma(b) - mean·b - (colour - mean)/2)
+/// b" = transmit·b'·(1 + boost·luma(transmit·b'))
 /// ```
 ///
-/// clamped to 0..1, then dimmed ([`Dim`]). The chrome's one-alpha glass over `b'` shows its colour in
-/// step with the backdrop's brightness (`glass::tint::lift`). The compositor's glass shader runs the
-/// same sum.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+/// each clamped to 0..1, then dimmed ([`Dim`]). The chrome's one-alpha glass over `b"` shows its colour
+/// in step with the backdrop's brightness (`glass::tint::lift`), lets each channel through by its own
+/// share and, with a boost, brightens a light backdrop by up to `1 + boost`. The compositor's glass
+/// shader runs the same sum.
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Lift {
     pub colour: [f32; 3],
     pub mean: f32,
     pub gain: f32,
+    pub transmit: [f32; 3],
+    pub boost: f32,
     pub dim: Dim,
 }
 
@@ -153,16 +157,20 @@ impl Lift {
         colour: [0.0; 3],
         mean: 0.0,
         gain: 0.0,
+        transmit: [1.0; 3],
+        boost: 0.0,
         dim: Dim::NONE,
     };
 
     pub fn over(&self, b: [f32; 3]) -> [f32; 3] {
         let l = luma(b);
-        self.dim.over(std::array::from_fn(|i| {
+        let lifted: [f32; 3] = std::array::from_fn(|i| {
             let c = self.colour[i];
             let d = c * l - self.mean * b[i] - (c - self.mean) * 0.5;
-            (b[i] + self.gain * d).clamp(0.0, 1.0)
-        }))
+            (b[i] + self.gain * d).clamp(0.0, 1.0) * self.transmit[i]
+        });
+        let k = 1.0 + self.boost * luma(lifted);
+        self.dim.over(lifted.map(|v| (v * k).clamp(0.0, 1.0)))
     }
 
     /// An opaque `0xAARRGGBB` backdrop pixel, lifted and rounded.
@@ -177,7 +185,7 @@ impl Lift {
     /// Lifts the pixels of `c` that `art`, about to be laid at (`x`, `y`), covers with any alpha:
     /// the backdrop a CPU-drawn preview lays its glass art over. Both canvases at scale 1.
     pub fn under(&self, c: &mut Canvas, x: i32, y: i32, art: &Canvas) {
-        if self.gain == 0.0 && self.dim == Dim::NONE {
+        if *self == Lift::NONE {
             return;
         }
         let a = art.bounds();
@@ -222,6 +230,23 @@ mod tests {
             );
             last = l;
         }
+    }
+
+    #[test]
+    fn transmission_scales_each_channel_and_the_boost_lifts_light_backdrops_most() {
+        let cool = Lift {
+            transmit: [0.8, 0.9, 1.0],
+            ..Lift::NONE
+        };
+        assert_eq!(cool.over([0.5; 3]), [0.4, 0.45, 0.5]);
+        let boost = Lift {
+            boost: 0.5,
+            ..Lift::NONE
+        };
+        assert_eq!(boost.over([0.0; 3]), [0.0; 3], "black stays");
+        let mid = boost.over([0.6; 3]);
+        assert!(mid.iter().all(|v| (v - 0.78).abs() < 1e-6), "{mid:?}");
+        assert_eq!(boost.over([0.9; 3]), [1.0; 3], "clamped at white");
     }
 
     #[test]
