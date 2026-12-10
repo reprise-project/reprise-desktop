@@ -960,7 +960,7 @@ impl BtApp {
             return Reply::none();
         };
         let out = match ev {
-            Event::CloseRequest => pairdlg::Outcome::Done,
+            Event::CloseRequest => d.close(),
             Event::Blink => {
                 d.form.blink(ctx.caret_on);
                 return Reply::redraw();
@@ -1002,6 +1002,13 @@ impl BtApp {
             // Dropping the box answers an unanswered request Canceled.
             pairdlg::Outcome::Done => {
                 self.pair = None;
+                self.next_pair();
+                Reply::redraw_all()
+            }
+            pairdlg::Outcome::Refused => {
+                if let Some(d) = self.pair.take() {
+                    self.send(bz::Cmd::CancelPair(d.req.device));
+                }
                 self.next_pair();
                 Reply::redraw_all()
             }
@@ -1287,6 +1294,11 @@ impl repriseapp::Extended for BtApp {
 
     fn device_prompt(&self, win: WinId) -> bool {
         matches!(win, PAIR | OFFER)
+    }
+
+    fn holds_back(&mut self, win: WinId, ev: &Event) -> bool {
+        let d = self.pair.as_mut().filter(|_| win == PAIR);
+        d.is_some_and(|d| repriseapp::keys::form_holds_back(&mut d.form, ev))
     }
 
     fn hidden(&self) -> bool {
@@ -1582,6 +1594,44 @@ mod tests {
         });
         a.agent_cancel();
         assert!(a.pair.is_none());
+    }
+
+    #[test]
+    fn refusing_an_unsolicited_shown_code_asks_bluez_to_cancel() {
+        let (mut a, rx) = wired();
+        a.agent(bz::AgentRequest {
+            device: "/a/cans".into(),
+            ask: Ask::ShowPasskey(123_456),
+            done: None,
+        });
+        let out = a.pair.as_ref().unwrap().close();
+        a.pair_outcome(out);
+        assert!(a.pair.is_none());
+        let sent: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
+        assert!(
+            sent.iter()
+                .any(|c| matches!(c, bz::Cmd::CancelPair(p) if p == "/a/cans")),
+            "{sent:?}"
+        );
+    }
+
+    #[test]
+    fn the_pairing_box_holds_back_a_paste_until_its_wait_passes() {
+        let mut a = app();
+        a.snapshot_in(snap(true), 0);
+        let (done, _wait) = async_channel::bounded(1);
+        a.agent(bz::AgentRequest {
+            device: "/a/cans".into(),
+            ask: Ask::PinCode,
+            done: Some(done),
+        });
+        let paste = Event::Pasted("1234".into());
+        assert!(
+            !a.holds_back(PAIR, &Event::Focus(true)),
+            "getting the keyboard starts the wait"
+        );
+        assert!(a.holds_back(PAIR, &paste));
+        assert!(!a.holds_back(MAIN, &paste));
     }
 
     fn wired() -> (BtApp, async_channel::Receiver<bz::Cmd>) {
