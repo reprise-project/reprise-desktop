@@ -13,7 +13,6 @@ use crate::controls::addressbar::{self, AddressBar};
 use crate::controls::combo::{self, ListItem};
 use crate::controls::form::Key;
 use crate::controls::metrics::ControlMetrics;
-use crate::controls::pathcomplete;
 use crate::controls::searchfield;
 use crate::look::Paint;
 use crate::look::widgets::{draw_edit_field, toolbar};
@@ -193,7 +192,7 @@ impl Breadcrumb {
                 if !self.editing {
                     self.start_edit();
                 }
-                self.edit.complete.close();
+                self.edit.combo.close_completion();
                 if !self.edit.combo.items.is_empty() {
                     self.edit.combo.toggle();
                 }
@@ -268,8 +267,8 @@ impl Breadcrumb {
                 self.edit.combo.open = None;
                 Some(Event::Redraw)
             }
-            Key::Escape if self.edit.complete.is_open() => {
-                self.edit.complete.close();
+            Key::Escape if self.edit.combo.completing() => {
+                self.edit.combo.close_completion();
                 Some(Event::Redraw)
             }
             Key::Escape => {
@@ -295,7 +294,7 @@ impl Breadcrumb {
     pub fn focus_lost(&mut self) -> bool {
         let was = self.editing;
         if was {
-            self.edit.complete.close();
+            self.edit.combo.close_completion();
             self.cancel_edit();
         }
         was
@@ -317,7 +316,7 @@ impl Breadcrumb {
             addressbar::Event::None => Event::None,
             addressbar::Event::Redraw => Event::Redraw,
             addressbar::Event::Navigate(t) => {
-                self.edit.complete.close();
+                self.edit.combo.close_completion();
                 self.cancel_edit();
                 Event::Go(t)
             }
@@ -748,7 +747,9 @@ pub fn access(
             &addressbar::address(),
         );
         let combo = Tree::id_of(bar, "combo");
-        pathcomplete::access(&b.edit.complete, &lay.edit.complete, tree, combo);
+        if let Some(l) = &lay.edit.complete {
+            combo::access_completion(&b.edit.combo, l, tree, combo);
+        }
         focus
     } else {
         if lay.folded > 0 {

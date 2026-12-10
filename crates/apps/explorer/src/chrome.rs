@@ -125,7 +125,8 @@ impl Explorer {
         let text = self.place.address_in(&self.shares.shares);
         let typed = self.address_edited(&old);
         if keep_typed && typed && self.focus == crate::Focus::Address {
-            (self.address.combo.edit, self.address.complete) = (old.combo.edit, old.complete);
+            (self.address.combo.edit, self.address.combo.complete) =
+                (old.combo.edit, old.combo.complete);
             self.address.combo.icon = icon.clone();
             self.sync_nav_place(&text, icon);
             self.sync_nav_row();

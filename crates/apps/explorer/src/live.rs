@@ -52,7 +52,7 @@ impl Explorer {
     pub fn key(&mut self, k: KeyInput, ctx: &mut Ctx) -> Reply {
         self.follow_look(ctx);
         let tipped = self.hide_tip();
-        let completing = self.address.complete.is_open();
+        let completing = self.address.combo.completing();
         let field = self.text_field().map(FocusedEdit::Line);
         let clip = form_clipboard(field, &Event::Key(k.clone()));
         if clip.paste {
@@ -60,10 +60,10 @@ impl Explorer {
         }
         let mut reply = self.key_inner(k, ctx).with_clipboard(clip);
         if self.focus != Focus::Address {
-            self.address.complete.close();
+            self.address.combo.close_completion();
         }
         self.sync_nav_row();
-        reply.redraw |= tipped || (completing && !self.address.complete.is_open());
+        reply.redraw |= tipped || (completing && !self.address.combo.completing());
         reply
     }
 
@@ -71,10 +71,10 @@ impl Explorer {
         self.follow_look(ctx);
         self.status.grip = !ctx.maximized;
         let tipped = !matches!(p, PointerInput::Motion { .. }) && self.hide_tip();
-        let completing = self.address.complete.is_open();
+        let completing = self.address.combo.completing();
         let mut reply = self.pointer_inner(p, ctx);
         self.sync_nav_row();
-        reply.redraw |= tipped || (completing && !self.address.complete.is_open());
+        reply.redraw |= tipped || (completing && !self.address.combo.completing());
         reply.tick |= self.tip_pending(ctx);
         reply
     }

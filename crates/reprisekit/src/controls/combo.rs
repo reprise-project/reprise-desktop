@@ -12,6 +12,7 @@ use crate::classic::widgets::{
 use crate::controls::colorbutton::draw_swatch;
 use crate::controls::hosted::{Anchor, Hosted, Spot};
 use crate::controls::metrics::ControlMetrics;
+use crate::controls::pathcomplete::PathComplete;
 use crate::controls::scrollbar::RowScroll;
 use crate::controls::scrollbar::ThumbDrag;
 use crate::look::Paint;
@@ -33,7 +34,9 @@ use accesskit::{Node, NodeId, Role};
 use std::cell::Cell;
 
 mod act;
+mod complete;
 pub use act::{Act, list_above, widen_within, widen_within_to};
+pub use complete::{access_completion, completion_hit, completion_layout, draw_completion};
 
 /// One row of the drop list: label, optional 16 px icon and indent level (levels under the root). A list with no icon anywhere is plain and ignores indents. A greyed row draws in `gray_text` and is never highlighted or picked.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -188,6 +191,8 @@ pub struct Combo {
     pub chosen: bool,
     /// The letters typed on the field or the open list in a row, for type-ahead.
     pub typed: crate::selection::TypeAhead,
+    /// Completes the path typed into the editable field ([`Combo::edit_key`], [`completion_layout`]).
+    pub complete: Option<Box<PathComplete>>,
 }
 
 impl Combo {
@@ -217,6 +222,7 @@ impl Combo {
             elide: false,
             chosen: false,
             typed: Default::default(),
+            complete: None,
         }
     }
 

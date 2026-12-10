@@ -62,7 +62,9 @@ impl Explorer {
 
         // The address list's keys come ahead of the accelerators: open, it owns the keyboard
         // as a menu does, and F4 or Alt+Down open it from the field.
-        let completing = self.address.complete.is_open() || self.address.complete.shows_tail();
+        let completing = (self.address.combo.complete)
+            .as_ref()
+            .is_some_and(|pc| pc.is_open() || pc.shows_tail());
         if (self.focus == Focus::Address || self.address.combo.open.is_some())
             && let Some(key) = form::special_key(k.sym, k.mods.shift, k.mods.alt)
             && let Some(ev) = self.address.list_key(&key)
@@ -501,8 +503,9 @@ impl Explorer {
                 None => Reply::redraw(),
             },
             addressbar::Event::Redraw => {
-                self.address_job
-                    .start(&mut self.address.complete, None, &ctx.wake);
+                if let Some(pc) = self.address.combo.complete.as_mut() {
+                    self.address_job.start(pc, None, &ctx.wake);
+                }
                 Reply::redraw()
             }
             addressbar::Event::None => Reply::none(),
@@ -511,11 +514,10 @@ impl Explorer {
 
     /// The address completion's folder read answered: the field and its list take it.
     pub(crate) fn land_address_completion(&mut self, ctx: &Ctx) -> bool {
-        let Some(edit) = self.address.combo.edit.as_mut() else {
+        let Some((pc, edit)) = self.address.combo.completion_mut() else {
             return false;
         };
-        self.address_job
-            .land(&mut self.address.complete, edit, None, &ctx.wake)
+        self.address_job.land(pc, edit, None, &ctx.wake)
     }
 }
 
