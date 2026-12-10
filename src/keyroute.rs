@@ -922,6 +922,27 @@ pub fn runs_during_drag(a: &Action) -> bool {
     )
 }
 
+/// Whether a screen reader's grab leaves `route` to Reprise: the machine's keys, a VT switch, and
+/// the binds that lock, end the session, open Task Manager or stop the reader, so a reader that
+/// stops answering never holds the keyboard.
+pub(crate) fn outranks_reader(route: &KeyRoute) -> bool {
+    match route {
+        KeyRoute::PowerKey | KeyRoute::SleepKey | KeyRoute::VtSwitch(_) => true,
+        KeyRoute::Binds(actions) => actions.iter().any(|a| {
+            matches!(
+                a,
+                Action::ScreenReader
+                    | Action::Lock
+                    | Action::LogOff
+                    | Action::TurnOff
+                    | Action::Exit
+                    | Action::TaskManager
+            )
+        }),
+        _ => false,
+    }
+}
+
 /// Whether a bind's action runs while a dialog has the keyboard, a Welcome
 /// panel's included: the magnifier, lock, screenshots, the layout and the
 /// machine's toggles leave the dialog its focus.

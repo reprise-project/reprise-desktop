@@ -81,6 +81,7 @@ mod journal;
 mod kblayout;
 mod keyboard;
 mod keyfilter;
+mod keymonitor;
 mod launcherentry;
 mod livepreview;
 mod location;
@@ -468,6 +469,7 @@ fn run(
     // leaves a running session's theme files and bus names alone.
     toolkits::refresh(&mut state);
     tray::setup(&mut state);
+    keymonitor::setup(&mut state);
     startread::read_late(&mut state);
     loginlink::setup(&mut state);
     lockview::find_listed(&mut state);

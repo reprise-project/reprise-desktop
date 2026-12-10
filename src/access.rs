@@ -103,6 +103,8 @@ pub struct Access {
     pub bus_wait: Option<BusWait>,
     queued: bool,
     keys: Option<KeyEcho>,
+    /// The session's keyboard monitor for a screen reader (`keymonitor`).
+    pub monitor: Option<reprisebus::keymonitor::KeyMonitor>,
     /// Where a click the compositor makes itself ([`click`]) lands, while
     /// it runs: `State::pointer_location` reads this instead of the
     /// pointer.
@@ -881,12 +883,15 @@ pub fn echo_key(state: &mut State, code: Keycode, k: &KeyPress, time: u32) {
         .send(note);
 }
 
-/// What `echo_key` reports, or None. Never under the desktop's lock or at the login screen: every
-/// key typed there goes to its fields. The computer's own keys in lock mode never get here
-/// (`console::keys`).
+/// Whether keys stay in the compositor: under the desktop's lock or at the login screen every key
+/// typed goes to its fields. The computer's own keys in lock mode never get here (`console::keys`).
+pub fn keys_private(state: &State) -> bool {
+    state.desktop_locked() || state.host == crate::compositor::Host::Greeter
+}
+
+/// What `echo_key` reports, or None: never while the keys are private ([`keys_private`]).
 fn key_note(state: &mut State, code: Keycode, k: &KeyPress, time: u32) -> Option<KeyNote> {
-    let greeter = state.host == crate::compositor::Host::Greeter;
-    if state.desktop_locked() || greeter || focus_of(&keyboard(state)).is_none() {
+    if keys_private(state) || focus_of(&keyboard(state)).is_none() {
         return None;
     }
     let kb = state.seat.get_keyboard()?;

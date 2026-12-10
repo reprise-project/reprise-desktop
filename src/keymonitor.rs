@@ -1,0 +1,319 @@
+//! The seat's keys for a screen reader's keyboard monitor (`reprisebus::keymonitor`), asked from
+//! `State::route_key`. Nothing is reported or grabbed while the keys are private
+//! (`access::keys_private`: the lock and the login screen), while a password prompt has the
+//! keyboard ([`secret_prompt`]), while a window inhibits shortcuts, or while an input capture
+//! takes the keys: they go on as if no monitor ran. A key pressed then is not reported at its
+//! release either, even after unlock or once the prompt closed. A grab never takes the keys
+//! Reprise keeps (`keyroute::outranks_reader`).
+
+use reprisebus::keymonitor::{Key, KeyMonitor, Verdict};
+use smithay::input::keyboard::Keycode;
+
+use crate::compositor::State;
+use crate::keyroute::KeyPress;
+
+/// The app ids of Reprise's own password prompts.
+const SECRET_PROMPTS: [&str; 2] = ["reprise.polkit", "reprise.netagent"];
+
+/// The secret prompters other programs ask for a password or passphrase: the keyring's, GnuPG's,
+/// ssh-agent's and the KDE wallet's, by program file name (`config::prompt_matches`).
+const SECRET_PROGRAMS: &[&str] = &[
+    "gcr-prompter",
+    "pinentry-gnome3",
+    "pinentry-gtk",
+    "pinentry-gtk-2",
+    "pinentry-qt",
+    "pinentry-qt5",
+    "pinentry-fltk",
+    "ksshaskpass",
+    "ssh-askpass",
+    "gnome-ssh-askpass",
+    "x11-ssh-askpass",
+    "ksecretd",
+    "kwalletd5",
+    "kwalletd6",
+];
+
+pub fn setup(state: &mut State) {
+    state.access.monitor = Some(KeyMonitor::spawn(None));
+}
+
+/// What the monitor makes of key `code`, decoded as `k` under `mods`, the X modifier mask before it.
+pub fn key(state: &State, code: Keycode, k: &KeyPress, mods: u32, time: u32) -> Verdict {
+    let Some(monitor) = &state.access.monitor else {
+        return Verdict::Pass;
+    };
+    let keysym = k.syms.first().copied().unwrap_or(0);
+    let unichar = crate::keys::key_char(keysym).filter(|c| !c.is_control());
+    let key = Key {
+        pressed: k.pressed,
+        keysym,
+        mods,
+        keycode: code.raw(),
+        unichar: unichar.map_or(0, u32::from),
+        time_ms: time,
+    };
+    // A window holding the shortcuts or an input capture takes every key as it is.
+    let elsewhere = state.key_input.inhibit.active() || state.inputproto.gated();
+    if crate::access::keys_private(state) || elsewhere || secret_prompt(state) {
+        monitor.withheld(&key);
+        return Verdict::Pass;
+    }
+    if !monitor.listening() {
+        return Verdict::Pass;
+    }
+    monitor.key(key, state.config.keyboard.repeat_delay.max(0) as u32)
+}
+
+/// Key `code` taken by the console's lock in lock mode (`console::keys`): private, so its release
+/// is never reported either, even once unlock hands the keyboard back.
+pub fn console_key(state: &State, code: Keycode, pressed: bool) {
+    if let Some(monitor) = &state.access.monitor {
+        monitor.withheld(&Key {
+            pressed,
+            keysym: 0,
+            mods: 0,
+            keycode: code.raw(),
+            unichar: 0,
+            time_ms: 0,
+        });
+    }
+}
+
+/// Whether the window with the keyboard is a password prompt: Reprise's polkit and network secret
+/// prompts, or a window of a [`SECRET_PROGRAMS`] or `[focus] prompts` program. Matching one only
+/// hides the matching program's own keys, so a program passing as one gains nothing.
+fn secret_prompt(state: &State) -> bool {
+    let Some(surface) = state.client_hearing_keys() else {
+        return false;
+    };
+    let window = state.windows.iter().find(|w| w.wl_surface() == &surface);
+    if window.is_some_and(|w| SECRET_PROMPTS.contains(&w.app_id().as_str())) {
+        return true;
+    }
+    let pid = match window {
+        Some(w) => state.client_pid(w.id),
+        None => state.surface_pid(&surface),
+    };
+    let listed = SECRET_PROGRAMS
+        .iter()
+        .copied()
+        .chain(state.config.focus.prompts.iter().map(String::as_str));
+    pid.is_some_and(|pid| crate::mapfocus::runs_listed_prompt(pid, listed))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::harness::{Harness, TestClient};
+    use reprisebus::keymonitor::{Grabs, Report};
+    use reprisebus::mutex::lock;
+    use std::sync::mpsc::Receiver;
+    use std::sync::{Arc, Mutex};
+
+    const KEY_LEFTCTRL: u32 = 29;
+    const KEY_LEFTSHIFT: u32 = 42;
+    const KEY_LEFTMETA: u32 = 125;
+    const KEY_L: u32 = 38;
+    const KEY_S: u32 = 31;
+    const KEY_INSERT: u32 = 110;
+    const KEY_ENTER: u32 = 28;
+    const XK_S: u32 = 0x73;
+    const XK_INSERT: u32 = 0xff63;
+    const CTRL: u32 = 4;
+
+    /// A focused `app_id` window and a reader watching every key, grabbing Insert as its key and
+    /// Ctrl+S.
+    fn reader_over(app_id: &str) -> (Harness, TestClient, Arc<Mutex<Grabs>>, Receiver<Report>) {
+        let mut h = Harness::new();
+        h.output("eDP-1", 1920, 1080);
+        let mut c = h.connect();
+        h.map_toplevel(&mut c, app_id, 400, 300);
+        h.roundtrip(&mut c);
+        let (monitor, grabs, reports) = KeyMonitor::detached();
+        lock(&grabs).watch(":1.7", true);
+        (lock(&grabs).set_key_grabs(":1.7", vec![XK_INSERT], vec![(XK_S, CTRL)])).unwrap();
+        h.state.access.monitor = Some(monitor);
+        (h, c, grabs, reports)
+    }
+
+    fn keys(h: &mut Harness, keys: &[(u32, bool)]) {
+        for &(code, pressed) in keys {
+            h.key(code, pressed);
+        }
+    }
+
+    fn heard(reports: &Receiver<Report>) -> Vec<(u32, bool)> {
+        (reports.try_iter())
+            .map(|r| (r.key.keycode - 8, r.key.pressed))
+            .collect()
+    }
+
+    #[test]
+    fn a_readers_chord_reaches_no_program_and_plain_typing_does() {
+        let (mut h, mut c, _grabs, reports) = reader_over("notepad");
+        let typed = [
+            (KEY_LEFTCTRL, true),
+            (KEY_S, true),
+            (KEY_S, false),
+            (KEY_LEFTCTRL, false),
+            (KEY_S, true),
+            (KEY_S, false),
+        ];
+        keys(&mut h, &typed);
+        h.roundtrip(&mut c);
+        assert_eq!(
+            c.side.keys,
+            [
+                (KEY_LEFTCTRL, true),
+                (KEY_LEFTCTRL, false),
+                (KEY_S, true),
+                (KEY_S, false)
+            ],
+            "Ctrl reaches the window, Ctrl+S does not, a plain s does"
+        );
+        assert_eq!(heard(&reports), typed, "the reader hears every key");
+    }
+
+    #[test]
+    fn the_readers_key_reaches_a_program_only_pressed_twice() {
+        let (mut h, mut c, _grabs, _reports) = reader_over("notepad");
+        keys(
+            &mut h,
+            &[
+                (KEY_INSERT, true),
+                (KEY_S, true),
+                (KEY_S, false),
+                (KEY_INSERT, false),
+            ],
+        );
+        h.roundtrip(&mut c);
+        assert!(
+            c.side.keys.is_empty(),
+            "Insert+S reaches nothing: {:?}",
+            c.side.keys
+        );
+        keys(
+            &mut h,
+            &[
+                (KEY_INSERT, true),
+                (KEY_INSERT, false),
+                (KEY_INSERT, true),
+                (KEY_INSERT, false),
+            ],
+        );
+        h.roundtrip(&mut c);
+        assert_eq!(c.side.keys, [(KEY_INSERT, true), (KEY_INSERT, false)]);
+    }
+
+    #[test]
+    fn under_the_lock_nothing_is_reported_or_grabbed() {
+        let (mut h, _c, _grabs, reports) = reader_over("notepad");
+        let chord = crate::keyboard::key_press(vec![XK_S], CTRL, true);
+        let code = Keycode::new(KEY_S + 8);
+        assert_eq!(key(&h.state, code, &chord, CTRL, 0), Verdict::Grabbed);
+        assert_eq!(reports.try_iter().count(), 1);
+        crate::lockview::lock(&mut h.state);
+        assert_eq!(key(&h.state, code, &chord, CTRL, 10), Verdict::Pass);
+        keys(&mut h, &[(KEY_S, true), (KEY_S, false)]);
+        assert!(
+            reports.try_recv().is_err(),
+            "a key typed into the lock is not reported"
+        );
+    }
+
+    #[test]
+    fn a_key_held_through_unlock_is_not_reported_at_its_release() {
+        let (mut h, _c, _grabs, reports) = reader_over("notepad");
+        crate::lockview::lock(&mut h.state);
+        keys(&mut h, &[(KEY_S, true), (KEY_ENTER, true)]);
+        crate::lockview::unlock(&mut h.state);
+        assert!(!h.state.desktop_locked());
+        keys(&mut h, &[(KEY_S, false), (KEY_ENTER, false)]);
+        assert_eq!(
+            heard(&reports),
+            [],
+            "no release of a key typed into the lock"
+        );
+        keys(&mut h, &[(KEY_S, true), (KEY_S, false)]);
+        assert_eq!(heard(&reports), [(KEY_S, true), (KEY_S, false)]);
+    }
+
+    #[test]
+    fn a_key_held_as_a_password_prompt_closes_is_not_reported_at_its_release() {
+        let (mut h, mut c, _grabs, reports) = reader_over("notepad");
+        let mut agent = h.connect_as(crate::mapfocus::TEST_PROMPT_PID);
+        let prompt = h.map_toplevel(&mut agent, "reprise.polkit", 300, 200);
+        h.roundtrip(&mut agent);
+        assert!(secret_prompt(&h.state), "the prompt has the keyboard");
+        keys(&mut h, &[(KEY_S, true), (KEY_ENTER, true)]);
+        agent.destroy(prompt);
+        h.roundtrip(&mut agent);
+        h.roundtrip(&mut c);
+        assert!(!secret_prompt(&h.state), "the keyboard is back in notepad");
+        keys(&mut h, &[(KEY_S, false), (KEY_ENTER, false)]);
+        assert_eq!(
+            heard(&reports),
+            [],
+            "no release of a key typed into the prompt"
+        );
+        keys(&mut h, &[(KEY_S, true), (KEY_S, false)]);
+        assert_eq!(heard(&reports), [(KEY_S, true), (KEY_S, false)]);
+    }
+
+    #[test]
+    fn in_a_password_prompt_nothing_is_reported_or_grabbed() {
+        for prompt in SECRET_PROMPTS {
+            let (mut h, mut c, grabs, reports) = reader_over(prompt);
+            {
+                let mut g = lock(&grabs);
+                let printable =
+                    (0x20..0x7f).flat_map(|sym| [(sym, 0), (sym, 1), (sym, 16), (sym, 17)]);
+                g.set_key_grabs(":1.7", vec![0xffe1, XK_INSERT], printable.collect())
+                    .unwrap();
+                g.grab_all(":1.7", true);
+            }
+            let typed = [
+                (KEY_LEFTSHIFT, true),
+                (KEY_S, true),
+                (KEY_S, false),
+                (KEY_LEFTSHIFT, false),
+                (KEY_LEFTCTRL, true),
+                (KEY_S, true),
+                (KEY_S, false),
+                (KEY_LEFTCTRL, false),
+            ];
+            keys(&mut h, &typed);
+            h.roundtrip(&mut c);
+            assert_eq!(c.side.keys, typed, "{prompt} gets every key");
+            assert!(
+                reports.try_recv().is_err(),
+                "the reader hears none in {prompt}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_window_of_a_listed_prompt_program_is_a_password_prompt() {
+        let mut h = Harness::new();
+        h.output("eDP-1", 1920, 1080);
+        let mut kiod = h.connect_as(crate::mapfocus::TEST_LISTED_PROMPT_PID);
+        h.map_toplevel(&mut kiod, "org.kde.kiod6", 300, 200);
+        h.roundtrip(&mut kiod);
+        assert!(
+            secret_prompt(&h.state),
+            "kiod6 is in [focus] prompts by default"
+        );
+    }
+
+    #[test]
+    fn a_reader_grabbing_the_keyboard_leaves_the_lock_bind_to_reprise() {
+        let (mut h, mut c, grabs, _reports) = reader_over("notepad");
+        lock(&grabs).grab_all(":1.7", true);
+        keys(&mut h, &[(KEY_S, true), (KEY_S, false)]);
+        h.roundtrip(&mut c);
+        assert!(c.side.keys.is_empty(), "the reader takes plain keys");
+        keys(&mut h, &[(KEY_LEFTMETA, true), (KEY_L, true)]);
+        assert!(h.state.desktop_locked(), "Super+L locks");
+    }
+}
