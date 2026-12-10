@@ -121,6 +121,11 @@ pub(super) fn inks(cs: &ColorScheme, part: Part, state: State) -> Inks {
             ink: cs.hilight_text,
             solid: true,
         },
+        Pressed if matches!(part, Part::StartShutdown | Part::StartShutdownArrow) => Inks {
+            ground: cs.hilight,
+            ink: cs.hilight_text,
+            solid: false,
+        },
         Hot | BarHot | Focused | Default | Pulse | InactiveHot | Pressed | Checked | CheckedHot
         | Attention
             if role(part) != Role::Caption =>
@@ -169,33 +174,6 @@ pub(super) fn recolor(mut img: PartImage, inks: impl Fn(State) -> Inks) -> PartI
         let state = img.states.get(i).copied().unwrap_or(State::Normal);
         let frame = frame_px(&img, i);
         recolor_rect(&mut img.atlas, frame, inks(state));
-    }
-    img
-}
-
-/// `img` with its `lit` frame ringed one design px wide in `ink` when the recolouring left it
-/// nothing solid its Normal frame lacks: a lit task button whose only art was a faint wash still
-/// shows the pointer over it.
-fn ring_unlit(mut img: PartImage, lit: State, ink: Color) -> PartImage {
-    let index = |state| img.states.iter().position(|&s| s == state);
-    let (Some(i), Some(n)) = (index(lit), index(State::Normal)) else {
-        return img;
-    };
-    let ((x0, y0, w, h), (nx, ny, _, _)) = (frame_px(&img, i), frame_px(&img, n));
-    let k = img.atlas.scale() as usize;
-    let stride = img.atlas.width as usize * k;
-    let solid = |x: usize, y: usize| img.atlas.pixels[y * stride + x] >> 24 >= 0x80;
-    let shows = (0..h).any(|y| (0..w).any(|x| solid(x0 + x, y0 + y) && !solid(nx + x, ny + y)));
-    if shows {
-        return img;
-    }
-    let px = premultiply(rgb(ink), 0xFF);
-    for y in 0..h {
-        for x in 0..w {
-            if x < k || y < k || x >= w - k || y >= h - k {
-                img.atlas.pixels[(y0 + y) * stride + x0 + x] = px;
-            }
-        }
     }
     img
 }
@@ -277,10 +255,6 @@ pub(super) fn recolorer(c: Contrast) -> Recolor {
     Arc::new(move |part, img| match role(part) {
         Role::Bar => bar(img, inks(&cs, part, State::Normal), part == Part::Taskbar),
         Role::Glow => clear(img),
-        Role::Task => {
-            let img = recolor(img, |state| inks(&cs, part, state));
-            ring_unlit(img, State::Hot, inks(&cs, part, State::Hot).ink)
-        }
         _ => recolor(img, |state| inks(&cs, part, state)),
     })
 }
@@ -330,6 +304,7 @@ pub(super) fn restyle(st: crate::style::Style, c: Contrast) -> crate::style::Sty
     ] {
         st = st.with_text_color(Part::TaskButton, state, cs.hilight_text);
     }
+    st = st.with_text_color(Part::StartShutdown, State::Pressed, cs.hilight_text);
     st.caption_text.color = cs.title_text;
     st.caption_text.inactive = cs.inactive_title_text;
     st.caption_title.glow = None;
@@ -570,19 +545,6 @@ mod tests {
                         "{what}: a {state:?} task button is the face"
                     );
                 }
-                let task = one.part(Part::TaskButton).unwrap();
-                let frame = |state| {
-                    let f = task.frame(state);
-                    (f.y..f.bottom())
-                        .flat_map(|y| (f.x..f.right()).map(move |x| (x - f.x, y)))
-                        .map(|(x, y)| task.atlas.get(f.x + x, y))
-                        .collect::<Vec<_>>()
-                };
-                let solid = |state| frame(state).iter().filter(|p| *p >> 24 >= 0x80).count();
-                assert!(
-                    solid(State::Hot) > solid(State::Normal),
-                    "{what}: a hot task button shows more than an idle one"
-                );
                 if one.part(Part::CrumbField).is_some() {
                     assert_eq!(
                         at(&one, Part::CrumbField, State::Normal, (0.5, 0.5)),
@@ -739,6 +701,98 @@ mod tests {
     }
 
     #[test]
+    fn shut_downs_arrow_is_solid_in_the_text_colour_on_the_face_lit_and_held_in_the_highlight() {
+        for c in Contrast::ALL {
+            let cs = c.colors();
+            for d in [1, 2] {
+                let st = style(Style::Glass, c, d);
+                let what = format!("{} @{d}", c.name());
+                for (state, ground, ink) in [
+                    (State::Normal, cs.button_face, cs.button_text),
+                    (State::Hot, cs.button_face, cs.hilight),
+                    (State::Pressed, cs.hilight, cs.hilight_text),
+                ] {
+                    let (rows, k) = rows(&st, Part::StartShutdownArrow, state, 0);
+                    let all = || rows.iter().flatten();
+                    let inked = all().filter(|&&p| p == ink.argb()).count() as i32;
+                    let face = all().filter(|&&p| p == ground.argb()).count() as i32;
+                    assert!(
+                        inked >= 20 * k * k,
+                        "{what} {state:?}: the arrow and outline, {inked} px"
+                    );
+                    assert!(face > inked, "{what} {state:?}: on the ground, {face} px");
+                }
+                for part in [Part::StartShutdown, Part::StartShutdownArrow] {
+                    assert_ne!(
+                        rows(&st, part, State::Hot, 0),
+                        rows(&st, part, State::Pressed, 0),
+                        "{what} {part:?}: held differs from lit"
+                    );
+                }
+            }
+            assert_eq!(
+                style(Style::Glass, c, 1).text_color(Part::StartShutdown, State::Pressed),
+                Some(cs.hilight_text),
+                "{}: the held label",
+                c.name()
+            );
+        }
+    }
+
+    #[test]
+    fn the_onyx_orb_is_the_face_in_an_outline_lit_with_a_ring_and_held_in_the_highlight() {
+        for c in Contrast::ALL {
+            let cs = c.colors();
+            for d in [1, 2] {
+                let st = style(Style::Onyx, c, d);
+                let k = st.part(Part::StartDisc).unwrap().scale;
+                let px = |state, x: i32, y: i32| {
+                    rows(&st, Part::StartDisc, state, 0).0[y as usize][x as usize]
+                };
+                let (cx, cy) = (
+                    crate::glass::onyxorb::WIDTH / 2 * k,
+                    crate::glass::onyxorb::DIAMETER / 2 * k,
+                );
+                let what = format!("{} @{d}", c.name());
+                assert_eq!(
+                    px(State::Normal, cx, cy),
+                    cs.button_face.argb(),
+                    "{what}: the face"
+                );
+                assert_eq!(
+                    px(State::Normal, cx, k - 1),
+                    cs.button_text.argb(),
+                    "{what}: the outline"
+                );
+                assert_eq!(
+                    px(State::Hot, cx, k),
+                    cs.hilight.argb(),
+                    "{what}: lit, the ring"
+                );
+                assert_eq!(
+                    px(State::Pressed, cx, cy),
+                    cs.hilight.argb(),
+                    "{what}: held"
+                );
+                assert_eq!(
+                    st.text_color(Part::StartButton, State::Pressed),
+                    Some(cs.hilight_text),
+                    "{what}: the mark on the held orb"
+                );
+                if d == 2 {
+                    let orb = st.part(Part::StartButton).unwrap();
+                    let partial =
+                        (orb.atlas.pixels.iter()).filter(|p| (1..0xFF).contains(&(*p >> 24)));
+                    assert!(
+                        partial.count() > 0,
+                        "{what}: the orb's curve keeps its edge"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
     fn curved_edges_stay_smooth_at_scale_2() {
         let st = style(Style::Glass, Contrast::Black, 2);
         let img = st.part(Part::Caption).unwrap();
@@ -763,11 +817,27 @@ mod tests {
                         Part::MaxCaptionGroup,
                         Part::CloseButton,
                         Part::MinCloseGroup,
+                        Part::StartShutdown,
+                        Part::StartShutdownArrow,
+                        Part::StartButton,
+                        Part::StartAbove,
+                        Part::StartDisc,
                         Part::PushButton,
                         Part::Taskbar,
                         Part::TaskButton,
+                        Part::TaskStack,
+                        Part::TaskLabel,
+                        Part::TaskLabelEdge,
+                        Part::PagerTile,
                     ] {
-                        let img = st.part(part).expect("the part is drawn");
+                        let Some(img) = st.part(part) else {
+                            assert!(
+                                look == Style::Onyx
+                                    && matches!(part, Part::TaskLabel | Part::TaskLabelEdge),
+                                "{look:?} draws {part:?}"
+                            );
+                            continue;
+                        };
                         let key = format!("{look:?} {} {part:?} @{d}", c.name());
                         got.push((key, crate::pins::fnv(&img.atlas)));
                     }

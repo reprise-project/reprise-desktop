@@ -143,7 +143,16 @@ pub(super) fn draw_orb(
     let i = start_icon_box(style, layout, state, s);
     match &state.start_icon {
         Some(ic) => canvas.blit_canvas(i.x + dx, i.y + dy, ic),
-        None => logo::draw_path(canvas, i.x + dx, i.y + dy, i.width, START_MARK),
+        None => logo::draw_path(canvas, i.x + dx, i.y + dy, i.width, mark_ink(style, look)),
+    }
+}
+
+/// The orb's mark: white, or under a High Contrast scheme the orb's ink for `look`, else the
+/// button text.
+fn mark_ink(style: &Style, look: State) -> Color {
+    match style.high_contrast {
+        false => START_MARK,
+        true => (style.text_color(Part::StartButton, look)).unwrap_or(style.colors.button_text),
     }
 }
 

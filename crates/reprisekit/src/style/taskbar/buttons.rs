@@ -189,6 +189,24 @@ pub(super) fn draw_labelled(
     }
 }
 
+/// Under a High Contrast scheme, hovered cell `r` ringed one design px wide in the highlight, its
+/// corners left out: the scheme's flat art draws nothing else for the pointer. One ring goes round
+/// a whole labelled or stacked button, so its pieces show no seam.
+pub(super) fn ring_hovered(canvas: &mut Canvas, style: &Style, r: Rect, s: i32) {
+    if !style.high_contrast {
+        return;
+    }
+    let (w, h) = (r.width - 2 * s, r.height - 2 * s);
+    for side in [
+        Rect::new(r.x + s, r.y, w, s),
+        Rect::new(r.x + s, r.bottom() - s, w, s),
+        Rect::new(r.x, r.y + s, s, h),
+        Rect::new(r.right() - s, r.y + s, s, h),
+    ] {
+        canvas.fill_rect(side, style.colors.hilight);
+    }
+}
+
 pub(super) fn lights_slots(style: &Style) -> bool {
     style.has_parts(&[Part::SlotEdge, Part::SlotLight])
 }

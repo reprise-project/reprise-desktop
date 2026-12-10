@@ -180,6 +180,14 @@ fn same_columns(a: &Canvas, b: &Canvas, xs: std::ops::Range<i32>) -> Result<(), 
     Ok(())
 }
 
+/// The device pixels of `r` that `hot` draws in `ink` and `idle` does not.
+fn newly_inked(hot: &Canvas, idle: &Canvas, r: Rect, ink: u32) -> i32 {
+    (r.y..r.bottom())
+        .flat_map(|y| (r.x..r.right()).map(move |x| (x, y)))
+        .filter(|&(x, y)| hot.get(x, y) == ink && idle.get(x, y) != ink)
+        .count() as i32
+}
+
 fn lum(px: u32) -> i32 {
     let [r, g, b] = over_grey(px);
     (r * 299 + g * 587 + b * 114) / 1000

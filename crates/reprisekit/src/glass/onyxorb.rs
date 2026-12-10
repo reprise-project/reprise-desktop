@@ -9,7 +9,7 @@ use crate::raster::Canvas;
 use crate::shape::{CLEAR, Px, Stops, draw, ellipse, over, premul, radial, scale, shares, smooth};
 use crate::style::{Layout, PartImage, State};
 use crate::taskbar::OrbRise;
-use crate::theme::Color;
+use crate::theme::{Color, ColorScheme};
 
 /// The Start cell: the disc centred in it, 9 px in from the screen's edge.
 pub const WIDTH: i32 = 59;
@@ -152,12 +152,33 @@ fn px(look: Look, top: i32, x: f64, y: f64, d: i32) -> Px {
     over(scale(gloss, strength * g), ring)
 }
 
+/// The orb in a High Contrast scheme `cs` at device (`x`, `y`), as [`px`] places it: the face
+/// inside an outline in the text colour, the outline [`FLAT_HOT_RING`] px wide in the highlight
+/// under the pointer, the disc filled with the highlight while held.
+fn flat_px(cs: &ColorScheme, state: State, top: i32, x: f64, y: f64, d: i32) -> Px {
+    let k = f64::from(d);
+    let y = y + f64::from(top) * k;
+    let disc = |r: f64| ellipse(x, y, CX * k, CY * k, r * k, r * k);
+    let (ring, fill, width) = match state {
+        State::Hot => (cs.hilight, cs.button_face, FLAT_HOT_RING),
+        State::Pressed => (cs.button_text, cs.hilight, 1.0),
+        _ => (cs.button_text, cs.button_face, 1.0),
+    };
+    let (outer, inner) = (disc(R), disc(R - width));
+    shares(&[(opaque(ring), outer - inner), (opaque(fill), inner)])
+}
+
+const FLAT_HOT_RING: f64 = 2.0;
+
 /// The orb's three looks stacked, `h` rows each, the top row `top` design px below the bar's
-/// top edge.
-fn frames(top: i32, h: i32, d: i32) -> PartImage {
+/// top edge, flat in `scheme` when given.
+fn frames(scheme: Option<&ColorScheme>, top: i32, h: i32, d: i32) -> PartImage {
     let mut atlas = Canvas::new((WIDTH * d) as u32, (3 * h * d) as u32);
-    for (i, &(_, look)) in LOOKS.iter().enumerate() {
-        let f = draw(WIDTH, h, d, |x, y| px(look, top, x, y, d));
+    for (i, &(state, look)) in LOOKS.iter().enumerate() {
+        let f = draw(WIDTH, h, d, |x, y| match scheme {
+            Some(cs) => flat_px(cs, state, top, x, y, d),
+            None => px(look, top, x, y, d),
+        });
         atlas.blit_over(0, i as i32 * h * d, &f);
     }
     let states = LOOKS.map(|(st, _)| st);
@@ -165,19 +186,19 @@ fn frames(top: i32, h: i32, d: i32) -> PartImage {
 }
 
 /// The orb's rows inside a bar `bar_height` px tall.
-pub fn orb(bar_height: i32, d: i32) -> PartImage {
-    frames(0, bar_height, d)
+pub fn orb(scheme: Option<&ColorScheme>, bar_height: i32, d: i32) -> PartImage {
+    frames(scheme, 0, bar_height, d)
 }
 
 /// The [`REACH`] rows over the bar: the disc's top [`RISE`] rows at their foot.
-pub fn above(d: i32) -> PartImage {
-    frames(-REACH, REACH, d)
+pub fn above(scheme: Option<&ColorScheme>, d: i32) -> PartImage {
+    frames(scheme, -REACH, REACH, d)
 }
 
-/// The whole disc from its top row, with the shade it casts under its lower half, for a bar of
-/// rows that holds it inside.
-pub fn disc(d: i32) -> PartImage {
-    frames(-RISE, DIAMETER + SHADE.1 as i32, d)
+/// The whole disc from its top row, with the shade it casts under its lower half (none when
+/// flat), for a bar of rows that holds it inside.
+pub fn disc(scheme: Option<&ColorScheme>, d: i32) -> PartImage {
+    frames(scheme, -RISE, DIAMETER + SHADE.1 as i32, d)
 }
 
 #[cfg(test)]
@@ -202,21 +223,21 @@ mod tests {
         for d in [1, 2, 3] {
             let d32 = d as u32;
             for h in [30, 40] {
-                let o = orb(h, d);
+                let o = orb(None, h, d);
                 assert_eq!(
                     (o.atlas.width, o.atlas.height),
                     (59 * d32, 3 * h as u32 * d32)
                 );
                 assert_eq!(o.states, STATES);
             }
-            let a = above(d);
+            let a = above(None, d);
             assert_eq!((a.atlas.width, a.atlas.height), (59 * d32, 3 * 11 * d32));
         }
     }
 
     #[test]
     fn the_disc_stands_4_rows_over_the_bar_9_px_from_its_edge() {
-        let a = above(1);
+        let a = above(None, 1);
         for st in STATES {
             for y in 0..7 {
                 for x in 0..59 {
@@ -225,7 +246,7 @@ mod tests {
             }
             assert!(at(&a, st, 29, 7) >> 24 > 100, "the disc's top row {st:?}");
         }
-        let o = orb(30, 1);
+        let o = orb(None, 30, 1);
         for st in STATES {
             assert_eq!(at(&o, st, 8, 15) >> 24, 0, "left of the disc {st:?}");
             assert!(at(&o, st, 9, 15) >> 24 > 200, "the disc's left edge {st:?}");
@@ -239,7 +260,7 @@ mod tests {
 
     #[test]
     fn the_body_is_opaque_glass_blue_under_a_pale_gloss_and_a_cyan_foot() {
-        let o = orb(30, 1);
+        let o = orb(None, 30, 1);
         let [r, g, b] = rgb(at(&o, State::Normal, 29, 20));
         assert!(b > 90 && r < 20 && g < 90, "dark blue body: {r} {g} {b}");
         let [r, g, b] = rgb(at(&o, State::Normal, 29, 0));
@@ -264,7 +285,11 @@ mod tests {
     fn the_disc_is_opaque_to_within_a_px_of_its_edge_in_every_state() {
         for d in [1, 2] {
             let k = f64::from(d);
-            for (img, top) in [(orb(30, d), 0), (orb(40, d), 0), (above(d), -REACH)] {
+            for (img, top) in [
+                (orb(None, 30, d), 0),
+                (orb(None, 40, d), 0),
+                (above(None, d), -REACH),
+            ] {
                 for st in STATES {
                     let f = img.frame(st);
                     for y in 0..f.height {
@@ -286,7 +311,7 @@ mod tests {
     /// [`above`] over [`orb`] at scale `d`: the pixel `y` device rows below the bar's top edge
     /// (negative over the bar).
     fn stacked(d: i32) -> impl Fn(State, i32, i32) -> u32 {
-        let (a, o) = (above(d), orb(30, d));
+        let (a, o) = (above(None, d), orb(None, 30, d));
         move |st, x, y| {
             if y < 0 {
                 at(&a, st, x, y + REACH * d)
@@ -351,7 +376,7 @@ mod tests {
 
     #[test]
     fn lit_brightens_and_held_darkens_the_body() {
-        let o = orb(30, 1);
+        let o = orb(None, 30, 1);
         let lum = |st| rgb(at(&o, st, 14, 22)).iter().sum::<u32>();
         let (rest, hot, held) = (lum(State::Normal), lum(State::Hot), lum(State::Pressed));
         assert!(hot > rest + 60, "lit {hot}, rest {rest}");
@@ -360,7 +385,7 @@ mod tests {
 
     #[test]
     fn the_edge_is_smooth_at_scale_2() {
-        let o = orb(30, 2);
+        let o = orb(None, 30, 2);
         let diag = (0..30).map(|i| at(&o, State::Normal, 24 + i, 2 * i) >> 24);
         assert!(diag.clone().any(|a| a > 0 && a < 255), "AA on the curve");
         let doubled = (0..59).all(|x| {
@@ -377,9 +402,9 @@ mod tests {
         let mut got = Vec::new();
         for d in [1, 2] {
             for h in [30, 40] {
-                got.push((format!("orb {h} {d}"), fnv(&orb(h, d).atlas)));
+                got.push((format!("orb {h} {d}"), fnv(&orb(None, h, d).atlas)));
             }
-            got.push((format!("above {d}"), fnv(&above(d).atlas)));
+            got.push((format!("above {d}"), fnv(&above(None, d).atlas)));
         }
         crate::pins::check("glass/onyx_orb", &got);
     }

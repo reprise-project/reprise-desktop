@@ -404,10 +404,22 @@ fn made(s: &Settings, small_bar: bool, scale: i32) -> crate::style::Style {
             contrast: None,
             ..contrast::base(s)
         };
-        let st = contrast::restyle(made(&base, small_bar, scale), c);
+        let st = made(&base, small_bar, scale).with_painted_group(
+            &[Part::StartShutdown, Part::StartShutdownArrow],
+            move || startparts::contrast_shutdown(scale),
+        );
+        let st = contrast::restyle(st, c);
         let st = match base.frame {
             Frame::Square => st,
             Frame::Rounded => buttons::in_contrast(st, &c.colors(), scale),
+        };
+        let st = match base.style {
+            Style::Onyx => onyx_orb(st, small_bar, scale, Some(c.colors())).with_text_color(
+                Part::StartButton,
+                State::Pressed,
+                c.colors().hilight_text,
+            ),
+            Style::Glass => st,
         };
         let mut key = std::hash::DefaultHasher::new();
         (st.key, c).hash(&mut key);
@@ -427,7 +439,12 @@ fn made(s: &Settings, small_bar: bool, scale: i32) -> crate::style::Style {
         full
     };
     match s.style {
-        Style::Onyx => onyx_orb(onyx::restyle(st, s, small_bar, scale), small_bar, scale),
+        Style::Onyx => onyx_orb(
+            onyx::restyle(st, s, small_bar, scale),
+            small_bar,
+            scale,
+            None,
+        ),
         Style::Glass => {
             let s = *s;
             st.with_painted(Part::ClientTopEdge, move || {
@@ -448,8 +465,13 @@ fn made(s: &Settings, small_bar: bool, scale: i32) -> crate::style::Style {
 }
 
 /// `st` with Onyx's Start orb ([`onyxorb`]) in place of Glass's: wider, standing
-/// [`onyxorb::RISE`] px over the bar on either bar.
-fn onyx_orb(mut st: crate::style::Style, small_bar: bool, scale: i32) -> crate::style::Style {
+/// [`onyxorb::RISE`] px over the bar on either bar, flat in `scheme` when given.
+fn onyx_orb(
+    mut st: crate::style::Style,
+    small_bar: bool,
+    scale: i32,
+    scheme: Option<ColorScheme>,
+) -> crate::style::Style {
     let bar = if small_bar {
         SMALL_TASKBAR_HEIGHT
     } else {
@@ -457,9 +479,14 @@ fn onyx_orb(mut st: crate::style::Style, small_bar: bool, scale: i32) -> crate::
     };
     st.metrics.start_button_width = onyxorb::WIDTH;
     st.taskbar.orb_rise = Some(onyxorb::ORB_RISE);
-    st.with_painted(Part::StartButton, move || onyxorb::orb(bar, scale))
-        .with_painted(Part::StartAbove, move || onyxorb::above(scale))
-        .with_painted(Part::StartDisc, move || onyxorb::disc(scale))
+    let (a, b) = (scheme.clone(), scheme.clone());
+    st.with_painted(Part::StartButton, move || {
+        onyxorb::orb(a.as_ref(), bar, scale)
+    })
+    .with_painted(Part::StartAbove, move || onyxorb::above(b.as_ref(), scale))
+    .with_painted(Part::StartDisc, move || {
+        onyxorb::disc(scheme.as_ref(), scale)
+    })
 }
 
 struct Kept<K, V> {

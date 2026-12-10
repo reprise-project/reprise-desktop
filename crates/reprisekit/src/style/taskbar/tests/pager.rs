@@ -372,3 +372,61 @@ fn a_dimmed_label_dims_its_colour_glyphs_too() {
         );
     }
 }
+
+#[test]
+fn a_hovered_pager_cell_shows_the_highlight_in_each_scheme_under_either_mark() {
+    use crate::glass::{Settings, Style as Look, contrast::Contrast};
+    use crate::taskbar::PagerMark;
+    for look in [Look::Glass, Look::Onyx] {
+        for c in Contrast::ALL {
+            let ink = c.colors().hilight.argb();
+            let settings = Settings {
+                style: look,
+                contrast: Some(c),
+                ..Settings::default()
+            };
+            let theme = crate::interfaces::theme_with(
+                Interface::Glass,
+                Default::default(),
+                false,
+                &settings,
+            );
+            let s = theme.look.style().unwrap();
+            for (mark, sc) in PagerMark::ALL.into_iter().flat_map(|m| [(m, 1), (m, 2)]) {
+                let counts = TaskbarCounts {
+                    pager: 4,
+                    ..TaskbarCounts::default()
+                };
+                let mut layout =
+                    TaskbarLayout::compute(&theme.metrics, &s.taskbar, 400, true, counts, 60);
+                layout.lay_tasks(
+                    &theme.metrics,
+                    &s.taskbar,
+                    &[],
+                    crate::taskbar::TaskRow::Icons,
+                );
+                let (theme, layout) = (theme.scaled(sc), layout.scaled(sc));
+                let text = TextRenderer::load(&theme.fonts);
+                let start = TextRenderer::load(&s.start_text.font());
+                let draw = |hot| {
+                    let mut st = state_with_tasks(&[]);
+                    st.pager = vec![crate::taskbar::PagerButton::default(); 4];
+                    st.pager[1].current = true;
+                    st.pager_hot = hot;
+                    st.pager_mark = mark;
+                    let mut c = Canvas::new(layout.width as u32, layout.height as u32);
+                    draw_taskbar(&mut c, s, &theme, &text, &start, &layout, &st);
+                    c
+                };
+                let cell = layout.pager[2];
+                let n = newly_inked(&draw(Some(2)), &draw(None), cell, ink);
+                assert!(
+                    n >= 2 * pager_tile_rect(cell, sc).height,
+                    "{look:?} {} {} @{sc}: the hovered cell inks a ring in the highlight, {n} px",
+                    c.name(),
+                    mark.name()
+                );
+            }
+        }
+    }
+}
