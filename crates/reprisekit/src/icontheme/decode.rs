@@ -334,6 +334,15 @@ const BLUR_PAD: f64 = 64.0;
 /// each element's inherited style up through its ancestors, so a deep tree costs past what
 /// its elements are priced at. Stock themes nest 11 deep at most.
 const SVG_MAX_DEPTH: u32 = 64;
+/// Recursion usvg and resvg go through, in element levels, past which an SVG is refused: one per
+/// level of nesting and `LINK_LEVELS` per `url(#id)` or `href` link, inside a target included,
+/// bounded as `built_elements` says. Stock themes come to 18 levels at most.
+const SVG_MAX_LEVELS: u32 = 96;
+/// Stack one link takes, in levels of element nesting.
+const LINK_LEVELS: u32 = 4;
+/// Nesting and links the pricing walk follows before it refuses an SVG, a few times what an
+/// accepted one takes.
+const WALK_MAX_DEPTH: usize = 4 * SVG_MAX_LEVELS as usize;
 /// Embedded PNG, JPEG and SVG pictures drawn, each use of one counted again.
 pub(super) const SVG_MAX_IMAGES: usize = 4;
 /// Pixels of every embedded PNG and JPEG drawn, summed; each is decoded again per use.
@@ -899,6 +908,22 @@ thread_local! {
     pub(super) static SPENT: std::cell::Cell<(usize, usize)> = const { std::cell::Cell::new((0, 0)) };
 }
 
+/// [`SPENT`] on this thread, carried over to the thread an SVG is drawn on and back.
+#[cfg(test)]
+fn spent() -> (usize, usize) {
+    SPENT.with(|s| s.get())
+}
+#[cfg(test)]
+fn set_spent(spent: (usize, usize)) {
+    SPENT.with(|s| s.set(spent));
+}
+#[cfg(not(test))]
+fn spent() -> (usize, usize) {
+    (0, 0)
+}
+#[cfg(not(test))]
+fn set_spent(_: (usize, usize)) {}
+
 /// Mime of the stand-in `data:` href [`hoist_pictures`] writes, its data the picture's index.
 const PICTURE_MIME: &str = "image/x-reprise-picture";
 
@@ -940,37 +965,65 @@ pub(super) fn parse_xml(
         ..Default::default()
     };
     let doc = roxmltree::Document::parse_with_options(text, options).map_err(|_| "bad xml")?;
+    // usvg copies a `<tref>`'s target text once per `<tref>`, and draws no text.
+    if doc.descendants().any(|n| n.has_tag_name("tref")) {
+        return Err("a text reference");
+    }
     // A reference too deep to price counts as infinite, and NaN once multiplied by no vertices.
-    let work = built_elements(&doc) * WORK_ELEMENT;
+    let (built, levels) = built_elements(&doc);
+    let work = built * WORK_ELEMENT;
     if work.is_nan() || work > budget {
         return Err("too many elements once uses and references expand");
+    }
+    if levels > SVG_MAX_LEVELS {
+        return Err("elements or references nested too deep");
     }
     Ok((doc, work))
 }
 
-/// Elements usvg builds from `doc`, over-estimated: a `<use>` copies its target, a clip path,
-/// mask or filter is converted for each element naming it, and another `url(#id)` or `href`
-/// converts its target again for each element under the one naming it (each vertex, for a
-/// marker). A `<style>` reference counts against every element, and a path vertex as the part
-/// of an element its work is. usvg also searches each element an `<feImage>` names for
-/// reference loops, once, whether its filter is used or not.
-fn built_elements(doc: &roxmltree::Document) -> f64 {
+/// Elements usvg builds from `doc`, over-estimated, and a bound on the levels usvg and resvg
+/// recurse through. A `<use>` copies its target, a clip path, mask or filter is converted for
+/// each element naming it, and another `url(#id)` or `href` converts its target again for each
+/// element under the one naming it (each vertex, for a marker). A `<style>` reference counts
+/// against every element, and a path vertex as the part of an element its work is. usvg also
+/// searches each element an `<feImage>` names for reference loops, once, whether its filter is
+/// used or not. An id held by more than one element counts each of them.
+///
+/// Levels: usvg cuts every reference loop, so a chain passes each definition once. Without
+/// resolving references, the bound adds the nesting outside the definitions, a link plus the
+/// nesting of each definition whose contents or ancestors may name a reference, the same for as
+/// many others as a style sheet can add references to, and the deepest of the rest for the
+/// chain's end. A marker's context paint can draw a pattern again, so an SVG holding markers,
+/// patterns and a `context-` paint is refused.
+fn built_elements(doc: &roxmltree::Document) -> (f64, u32) {
     use std::collections::HashMap;
     type Node<'a, 'i> = roxmltree::Node<'a, 'i>;
-    /// Elements under a node, what usvg builds from them, and the vertices a marker can be drawn
-    /// at.
+    /// Elements under a node, what usvg builds from them, the vertices a marker can be drawn
+    /// at, and, `<use>` copies included, the node's levels of nesting (`main` skipping the
+    /// definitions), whether an element under it may name a reference (`names`) or a clip path
+    /// (`clips`), and whether one is an `<feImage>`.
     #[derive(Clone, Copy, Default)]
     struct Built {
         elements: f64,
         built: f64,
         vertices: f64,
+        levels: u32,
+        main: u32,
+        names: bool,
+        clips: bool,
+        pictures: bool,
     }
     struct Walk<'a, 'i> {
-        ids: HashMap<&'a str, Node<'a, 'i>>,
+        ids: HashMap<&'a str, Vec<Node<'a, 'i>>>,
         /// None while a walk of the node is under way.
         seen: HashMap<roxmltree::NodeId, Option<Built>>,
+        /// The node whose walk is innermost.
+        current: Option<roxmltree::NodeId>,
         /// Elements an `<feImage>` names.
         pictured: std::collections::HashSet<roxmltree::NodeId>,
+        /// Attributes that may name a target the document holds, and a clip path.
+        kinds: Vec<&'static str>,
+        clip_kinds: Vec<&'static str>,
     }
     const DEFINITIONS: [&str; 9] = [
         "defs",
@@ -983,11 +1036,53 @@ fn built_elements(doc: &roxmltree::Document) -> f64 {
         "radialGradient",
         "symbol",
     ];
-    /// The ids `value` names through `url(#id)`.
+    /// Which references a style sheet can add to a target that carries none: any (`Styled`), only
+    /// a clip path (`Clip`), or none, so the target can only end a chain (`Ends`).
+    #[derive(Clone, Copy, PartialEq)]
+    enum Pool {
+        Styled,
+        Clip,
+        Ends,
+    }
+    /// Definitions whose contents usvg converts where a reference names them.
+    const TARGETS: [&str; 5] = ["clipPath", "filter", "marker", "mask", "pattern"];
+    /// svgtypes' white space.
+    fn space(c: char) -> bool {
+        matches!(c, ' ' | '\t' | '\n' | '\r')
+    }
+    /// Whether attribute `name` set to `value` may name a target through one of `kinds`, itself
+    /// or a declaration of a `style`: usvg reads a reference only from a `url(`, or from an
+    /// ancestor's value through `inherit`.
+    fn may_name(name: &str, value: &str, kinds: &[&str]) -> bool {
+        let named = match name {
+            "style" => {
+                let value = value.to_ascii_lowercase();
+                kinds.iter().any(|k| value.contains(k))
+            }
+            _ => kinds.contains(&name),
+        };
+        named && (value.contains('(') || value.contains("inherit"))
+    }
+    /// The id an `href` names, as svgtypes reads an IRI.
+    fn iri(value: &str) -> Option<&str> {
+        let rest = value.trim_start_matches(space).strip_prefix('#')?;
+        let (id, tail) = rest.split_once(' ').unwrap_or((rest, ""));
+        (!id.is_empty() && tail.trim_start_matches(space).is_empty()).then_some(id)
+    }
+    /// The ids `value` may name through `url(#id)`, as svgtypes reads a paint, a FuncIRI or a
+    /// filter list.
     fn urls(value: &str) -> impl Iterator<Item = &str> {
-        value.split("url(").skip(1).filter_map(|r| {
-            let r = r.split(')').next()?.trim().trim_matches(['"', '\'']);
-            r.strip_prefix('#')
+        value.split("url").skip(1).filter_map(|r| {
+            let r = r.trim_start_matches(space).strip_prefix('(')?;
+            let r = r.trim_start_matches(space);
+            let id = match r.chars().next() {
+                Some(q @ ('"' | '\'')) => {
+                    let r = r[1..].trim_start_matches(space).strip_prefix('#')?;
+                    r.split(q).next()?.trim_end()
+                }
+                _ => r.strip_prefix('#')?.split([' ', ')']).next()?,
+            };
+            (!id.is_empty()).then_some(id)
         })
     }
     fn numbers(v: &str) -> f64 {
@@ -995,12 +1090,23 @@ fn built_elements(doc: &roxmltree::Document) -> f64 {
         tokens.filter(|t| !t.is_empty()).count() as f64
     }
     impl<'a, 'i> Walk<'a, 'i> {
+        fn targets(&self, id: &str) -> Vec<Node<'a, 'i>> {
+            self.ids.get(id).cloned().unwrap_or_default()
+        }
         fn walk(&mut self, n: Node<'a, 'i>, depth: usize) -> Built {
             match self.seen.get(&n.id()) {
                 Some(Some(known)) => return *known,
-                // A reference back into itself, which usvg skips.
-                Some(None) => return Built::default(),
-                None if depth > 1024 => {
+                // An element naming itself costs nothing more. A link back into an enclosing node
+                // still being walked would price that node too low, and the walk follows links
+                // usvg ignores, so usvg need not cut such a loop: it is refused.
+                Some(None) if self.current == Some(n.id()) => return Built::default(),
+                Some(None) => {
+                    return Built {
+                        built: f64::INFINITY,
+                        ..Built::default()
+                    };
+                }
+                None if depth > WALK_MAX_DEPTH => {
                     return Built {
                         built: f64::INFINITY,
                         ..Built::default()
@@ -1009,15 +1115,28 @@ fn built_elements(doc: &roxmltree::Document) -> f64 {
                 None => {}
             }
             self.seen.insert(n.id(), None);
+            let outer = self.current.replace(n.id());
             let mut b = Built {
                 elements: 1.0,
                 built: 1.0,
                 vertices: 0.0,
+                levels: 1,
+                main: 1,
+                names: (n.attributes()).any(|a| may_name(a.name(), a.value(), &self.kinds)),
+                clips: (n.attributes()).any(|a| may_name(a.name(), a.value(), &self.clip_kinds)),
+                pictures: n.has_tag_name("feImage"),
             };
             for c in n.children().filter(|c| c.is_element()) {
                 let built = self.walk(c, depth + 1);
                 b.elements += built.elements;
                 b.vertices += built.vertices;
+                b.levels = b.levels.max(built.levels.saturating_add(1));
+                b.names |= built.names;
+                b.clips |= built.clips;
+                b.pictures |= built.pictures;
+                if !TARGETS.contains(&c.tag_name().name()) {
+                    b.main = b.main.max(built.main.saturating_add(1));
+                }
                 // A definition is converted where it is named, not where it stands.
                 b.built += if DEFINITIONS.contains(&c.tag_name().name()) {
                     built.elements
@@ -1043,14 +1162,13 @@ fn built_elements(doc: &roxmltree::Document) -> f64 {
                 };
                 for (name, value) in declarations {
                     let ids: Vec<&str> = if name == "href" {
-                        value.strip_prefix('#').into_iter().collect()
+                        iri(value).into_iter().collect()
                     } else {
                         urls(value).collect()
                     };
-                    for id in ids {
-                        let Some(t) = self.ids.get(id).copied() else {
-                            continue;
-                        };
+                    let targets: Vec<Node> =
+                        ids.into_iter().flat_map(|id| self.targets(id)).collect();
+                    for t in targets {
                         if name == "href" && n.has_tag_name("feImage") {
                             self.pictured.insert(t.id());
                         }
@@ -1059,6 +1177,12 @@ fn built_elements(doc: &roxmltree::Document) -> f64 {
                             b.elements += t.elements;
                             b.built += t.built;
                             b.vertices += t.vertices;
+                            let levels = t.levels.saturating_add(LINK_LEVELS);
+                            b.levels = b.levels.max(levels);
+                            b.main = b.main.max(levels);
+                            b.names |= t.names;
+                            b.clips |= t.clips;
+                            b.pictures |= t.pictures;
                         } else if name.starts_with("marker") {
                             marked += t.built;
                         } else if matches!(name, "clip-path" | "mask" | "filter") {
@@ -1070,35 +1194,143 @@ fn built_elements(doc: &roxmltree::Document) -> f64 {
                 }
             }
             b.built += once + refs * b.elements + marked * b.vertices;
+            self.current = outer;
             self.seen.insert(n.id(), Some(b));
             b
         }
     }
-    let mut ids = HashMap::new();
+    let mut ids: HashMap<&str, Vec<Node>> = HashMap::new();
     for n in doc.descendants() {
         if let Some(id) = n.attribute("id") {
-            ids.entry(id).or_insert(n);
+            ids.entry(id).or_default().push(n);
         }
     }
+    // usvg joins every text child, so a comment does not end the sheet.
+    let sheets: Vec<String> = (doc.descendants())
+        .filter(|n| n.has_tag_name("style"))
+        .map(|n| {
+            let texts = n.children().filter(|c| c.is_text());
+            texts.filter_map(|c| c.text()).collect()
+        })
+        .collect();
+    let lower: Vec<String> = sheets.iter().map(|s| s.to_ascii_lowercase()).collect();
+    // A kind of target no attribute or style sheet may name is never reached, and an attribute
+    // continues a chain only through a kind the document holds, a filter through an `<feImage>`.
+    let tags: std::collections::HashSet<&str> =
+        doc.descendants().map(|n| n.tag_name().name()).collect();
+    let (mut reached, mut kinds) = (Vec::new(), Vec::new());
+    for (tag, names) in [
+        ("clipPath", &["clip-path"][..]),
+        ("filter", &["filter"]),
+        (
+            "marker",
+            &["marker", "marker-end", "marker-mid", "marker-start"],
+        ),
+        ("mask", &["mask"]),
+        ("pattern", &["fill", "stroke"]),
+    ] {
+        let named = (doc.descendants())
+            .any(|n| (n.attributes()).any(|a| may_name(a.name(), a.value(), names)))
+            || (lower.iter()).any(|s| names.iter().any(|k| s.contains(k)));
+        if !named {
+            continue;
+        }
+        reached.push(tag);
+        if tags.contains(if tag == "filter" { "feImage" } else { tag }) {
+            kinds.extend(names);
+        }
+    }
+    let clip_kinds = kinds
+        .iter()
+        .copied()
+        .filter(|&k| k == "clip-path")
+        .collect();
     let mut w = Walk {
         ids,
         seen: HashMap::new(),
+        current: None,
         pictured: Default::default(),
+        kinds,
+        clip_kinds,
     };
     let root = w.walk(doc.root_element(), 0);
-    let styles = doc.descendants().filter(|n| n.has_tag_name("style"));
-    // After the walk: a picture can name a group around it, still being walked when it is met.
+    // After the walk, so each element a picture names is priced in full.
     let searched: f64 = (w.pictured.iter())
         .filter_map(|id| w.seen.get(id).copied().flatten())
         .map(|b| b.elements)
         .sum();
     let mut built = root.built + searched;
-    for id in styles.flat_map(|n| n.text()).flat_map(urls) {
-        if let Some(t) = w.ids.get(id).copied() {
+    for sheet in &sheets {
+        let targets: Vec<Node> = urls(sheet).flat_map(|id| w.targets(id)).collect();
+        for t in targets {
             built += w.walk(t, 0).built * (root.elements + root.vertices);
         }
     }
-    built
+    if !built.is_finite() {
+        return (built, 0);
+    }
+    // Whether an ancestor of each element may name a reference, or a clip path.
+    let mut above: HashMap<roxmltree::NodeId, (bool, bool)> = HashMap::new();
+    let mut contexts = false;
+    let (mut chained, mut rest) = (0u32, Vec::new());
+    for n in doc.descendants().filter(|n| n.is_element()) {
+        let parent = n.parent_element().filter(|p| p.is_element());
+        let (up_names, up_clips) = parent.map_or((false, false), |p| {
+            let (names, clips) = above.get(&p.id()).copied().unwrap_or_default();
+            let own =
+                |kinds: &[&str]| (p.attributes()).any(|a| may_name(a.name(), a.value(), kinds));
+            (names || own(&w.kinds), clips || own(&w.clip_kinds))
+        });
+        above.insert(n.id(), (up_names, up_clips));
+        contexts |= n.attributes().any(|a| a.value().contains("context-"));
+        let tag = n.tag_name().name();
+        let gradient = matches!(tag, "linearGradient" | "radialGradient");
+        if !gradient && !reached.contains(&tag) {
+            continue;
+        }
+        let b = w.walk(n, 0);
+        let mut link = b.levels.saturating_add(LINK_LEVELS);
+        // Whether the target's contents or ancestors carry a reference further, and else which
+        // ones a style sheet can add: inside a clip path only a `clip-path` counts, and a
+        // gradient's stops and a filter's primitives carry none.
+        let (continues, pool) = match tag {
+            "clipPath" => (b.clips || up_clips, Pool::Clip),
+            // An `<feImage>` converts the element it names, nested no deeper than the document.
+            "filter" if b.pictures => {
+                link = link.saturating_add(LINK_LEVELS + root.levels);
+                (true, Pool::Ends)
+            }
+            "filter" => (false, Pool::Ends),
+            _ if gradient => (false, Pool::Ends),
+            _ => (b.names || up_names, Pool::Styled),
+        };
+        if continues {
+            chained = chained.saturating_add(link);
+        } else {
+            rest.push((link, pool));
+        }
+    }
+    contexts |= sheets.iter().any(|s| s.contains("context-"));
+    if contexts && reached.contains(&"marker") && reached.contains(&"pattern") {
+        return (built, u32::MAX);
+    }
+    // A style sheet adds a reference with each `url(`, a clip path's with each `clip-path`.
+    let urls: usize = sheets.iter().map(|s| s.matches('(').count()).sum();
+    let clips: usize = lower.iter().map(|s| s.matches("clip-path").count()).sum();
+    rest.sort_unstable_by_key(|&(link, _)| std::cmp::Reverse(link));
+    let deepest = |pool: Pool, n: usize| {
+        (rest.iter())
+            .filter(|&&(_, p)| p == pool)
+            .take(n)
+            .fold(0u32, |sum, &(link, _)| sum.saturating_add(link))
+    };
+    let styled = deepest(Pool::Styled, urls).saturating_add(deepest(Pool::Clip, clips.min(urls)));
+    let last = rest.iter().map(|&(link, _)| link).max().unwrap_or(0);
+    let levels = (root.main)
+        .saturating_add(chained)
+        .saturating_add(styled)
+        .saturating_add(last);
+    (built, levels)
 }
 
 /// Why the entities `text` declares are refused: a value holding markup or a reference, or more
@@ -1328,7 +1560,44 @@ fn tree_with(
     Ok((tree, work))
 }
 
+/// Stack, in bytes, of the thread an SVG is built and drawn on. usvg and resvg recurse per level
+/// of nesting and link, and `parse_xml` keeps an accepted SVG within a 512 KiB stack; this
+/// leaves a wide margin should its bound miss a path, on any caller thread. The kernel commits
+/// only the pages touched.
+const SVG_STACK: usize = 64 << 20;
+
+/// [`draw_svg`] on a thread of its own with [`SVG_STACK`], so the caller's stack size does not
+/// matter. A failed spawn or a panic refuses the SVG.
 fn decode_svg(path: &Path, bytes: &[u8], px: u32, images: bool) -> Option<Canvas> {
+    let before = spent();
+    std::thread::scope(|s| {
+        let drawn = std::thread::Builder::new()
+            .name("svg".into())
+            .stack_size(SVG_STACK)
+            .spawn_scoped(s, || {
+                set_spent(before);
+                let canvas = draw_svg(path, bytes, px, images);
+                (canvas, spent())
+            });
+        match drawn.map(|t| t.join()) {
+            Ok(Ok((canvas, after))) => {
+                set_spent(after);
+                canvas
+            }
+            Ok(Err(_)) => {
+                log::warn!("icon {}: svg drawing panicked", path.display());
+                None
+            }
+            Err(e) => {
+                log::warn!("icon {}: no thread to draw the svg on: {e}", path.display());
+                None
+            }
+        }
+    })
+}
+
+/// An SVG icon built and drawn at `px` on the calling thread.
+pub(super) fn draw_svg(path: &Path, bytes: &[u8], px: u32, images: bool) -> Option<Canvas> {
     use resvg::tiny_skia;
     if bytes.len() > SVG_MAX_BYTES {
         log::warn!("icon {}: svg larger than an icon", path.display());
