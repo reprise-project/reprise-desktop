@@ -13,15 +13,13 @@ pub const ITEM_INTERFACE: &str = "org.reprise.TrayItem";
 
 /// Ask the compositor to open the tray's Customize dialog. Blocks for at most [`crate::METHOD_TIMEOUT`].
 pub fn customize() -> zbus::Result<()> {
-    let conn = crate::session()?;
-    crate::wait(conn.call_method(Some(NAME), PATH, Some(INTERFACE), "Customize", &()))?;
+    call("Customize", &())?;
     Ok(())
 }
 
 /// Ask the compositor to turn the computer off for a critical battery: it asks programs to close, ends what is left after a few seconds, and runs `[power] poweroff`. Blocks for at most [`crate::METHOD_TIMEOUT`].
 pub fn critical_turn_off() -> zbus::Result<()> {
-    let conn = crate::session()?;
-    crate::wait(conn.call_method(Some(NAME), PATH, Some(INTERFACE), "CriticalTurnOff", &()))?;
+    call("CriticalTurnOff", &())?;
     Ok(())
 }
 
@@ -29,47 +27,41 @@ pub fn critical_turn_off() -> zbus::Result<()> {
 /// so their save prompts come up, and the session-end prompt can still cancel it. Blocks for at
 /// most [`crate::METHOD_TIMEOUT`].
 pub fn restart() -> zbus::Result<()> {
-    let conn = crate::session()?;
-    crate::wait(conn.call_method(Some(NAME), PATH, Some(INTERFACE), "Restart", &()))?;
+    call("Restart", &())?;
     Ok(())
 }
 
 /// Ask the compositor running in logind session `session` to log off as Start's Log Off does:
 /// programs are asked to close, so their save prompts come up. False when it does not: the
-/// desktop is locked, or the name's owner runs in another session of the user. Blocks for at
-/// most [`crate::METHOD_TIMEOUT`].
+/// desktop is locked, or `session` is not the display compositor's. Blocks for at most
+/// [`crate::METHOD_TIMEOUT`].
 pub fn log_off(session: &str) -> zbus::Result<bool> {
     own_session_call("LogOff", session)
 }
 
 /// Ask the compositor running in logind session `session` to leave it running and show the
 /// login screen: Disconnect for a remote viewer, Switch User at the computer. False when it does
-/// not: the desktop is locked or has no login screen, or the name's owner runs in another
-/// session. Blocks for at most [`crate::METHOD_TIMEOUT`].
+/// not: the desktop is locked or has no login screen, or `session` is not the display
+/// compositor's. Blocks for at most [`crate::METHOD_TIMEOUT`].
 pub fn disconnect(session: &str) -> zbus::Result<bool> {
     own_session_call("Disconnect", session)
 }
 
 fn own_session_call(method: &str, session: &str) -> zbus::Result<bool> {
-    let conn = crate::session()?;
-    let body = (session,);
-    let call = conn.call_method(Some(NAME), PATH, Some(INTERFACE), method, &body);
-    crate::wait(call)?.body().deserialize()
+    call(method, &(session,))?.body().deserialize()
 }
 
 /// Ask the compositor to open Task Manager's Create New Task box over the calling process's window.
 /// Blocks for at most [`crate::METHOD_TIMEOUT`].
 pub fn show_run() -> zbus::Result<()> {
-    let conn = crate::session()?;
-    crate::wait(conn.call_method(Some(NAME), PATH, Some(INTERFACE), "ShowRun", &()))?;
+    call("ShowRun", &())?;
     Ok(())
 }
 
 /// Ask the compositor to empty the Recycle Bin, with its usual question first. Blocks for at most
 /// [`crate::METHOD_TIMEOUT`].
 pub fn empty_recycle_bin() -> zbus::Result<()> {
-    let conn = crate::session()?;
-    crate::wait(conn.call_method(Some(NAME), PATH, Some(INTERFACE), "EmptyRecycleBin", &()))?;
+    call("EmptyRecycleBin", &())?;
     Ok(())
 }
 
@@ -89,25 +81,104 @@ pub fn show_screenshot_picker() -> Result<(), String> {
     this_session_call("ShowScreenshotPicker", "the desktop is locked")
 }
 
-/// Calls `method` with the logind session's id on the compositor whose display (`WAYLAND_DISPLAY`)
-/// this process was started on, reached by its unique name: the shared [`NAME`] may be held by
-/// another Reprise desktop of the user. An error too when the compositor did nothing, saying
-/// `refused`, or when the session is not its own. Blocks for at most
-/// [`crate::METHOD_TIMEOUT`] a call.
+/// Calls `method` with the logind session's id on this display's compositor ([`call`]). An error
+/// too when the compositor did nothing, saying `refused`, or when the session is not its own.
+/// Blocks for at most [`crate::METHOD_TIMEOUT`] a call.
 fn this_session_call(method: &str, refused: &str) -> Result<(), String> {
-    let pid = display_compositor()?;
-    let session = crate::netagent::session(Some(pid));
+    let to = Compositor::of_display()?;
     let conn = crate::session().map_err(|e| e.to_string())?;
-    let owner = crate::wait(compositor_name(&conn, &session, pid))?;
-    let body = (session.as_str(),);
-    let call = conn.call_method(Some(owner.as_str()), PATH, Some(INTERFACE), method, &body);
-    let reply = crate::wait(call).map_err(|e| e.to_string())?;
+    let body = (to.session.as_str(),);
+    let reply = crate::wait(call_on(&conn, &to, method, &body)).map_err(|e| e.to_string())?;
     let done: bool = reply.body().deserialize().map_err(|e| e.to_string())?;
     match done {
         true => Ok(()),
         false => Err(format!(
-            "{refused}, or session {session:?} is not the compositor's"
+            "{refused}, or session {:?} is not the compositor's",
+            to.session
         )),
+    }
+}
+
+/// Calls `method` with `body` on the compositor whose display (`WAYLAND_DISPLAY`) this process
+/// was started on, reached by its unique name ([`Compositor::owner`]). Blocks for at most
+/// [`crate::METHOD_TIMEOUT`] a call.
+fn call<B>(method: &str, body: &B) -> zbus::Result<zbus::Message>
+where
+    B: serde::Serialize + zbus::zvariant::DynamicType,
+{
+    let conn = crate::session()?;
+    let to = Compositor::of_display().map_err(zbus::Error::Failure)?;
+    crate::wait(call_on(&conn, &to, method, body))
+}
+
+async fn call_on<B>(
+    conn: &zbus::Connection,
+    to: &Compositor,
+    method: &str,
+    body: &B,
+) -> zbus::Result<zbus::Message>
+where
+    B: serde::Serialize + zbus::zvariant::DynamicType,
+{
+    let owner = to.owner(conn).await.map_err(zbus::Error::Failure)?;
+    let call = conn.call_method(Some(owner.as_str()), PATH, Some(INTERFACE), method, body);
+    call.await
+}
+
+/// The compositor a tray call goes to: process `pid`, serving logind session `session`. Its
+/// unique name is looked up for each call, since another connection may hold or queue for the
+/// shared [`NAME`].
+#[derive(Clone)]
+struct Compositor {
+    pid: u32,
+    /// A pidfd for `pid`, which tells when the process is gone.
+    pidfd: std::sync::Arc<std::os::fd::OwnedFd>,
+    session: String,
+    /// Where its process is read: `/proc`, but for tests.
+    proc: PathBuf,
+}
+
+/// The last [`Compositor::of_display`] found, until its process is gone.
+static FOUND: std::sync::Mutex<Option<Compositor>> = std::sync::Mutex::new(None);
+
+impl Compositor {
+    /// The compositor serving `WAYLAND_DISPLAY`, kept while its process runs ([`FOUND`]). In this
+    /// crate's tests, the test process itself, which serves the stand-in tray.
+    fn of_display() -> Result<Compositor, String> {
+        let mut found = FOUND.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(found) = &*found {
+            return Ok(found.clone());
+        }
+        let pid = match cfg!(test) {
+            true => std::process::id(),
+            false => display_compositor()?,
+        };
+        let pidfd = crate::pidfd::open(pid).map_err(|e| format!("the compositor's pidfd: {e}"))?;
+        let to = Compositor {
+            pid,
+            pidfd: std::sync::Arc::new(pidfd),
+            session: crate::netagent::session(Some(pid)),
+            proc: PathBuf::from("/proc"),
+        };
+        Ok(found.insert(to).clone())
+    }
+
+    /// Its unique name ([`compositor_name`]), refused unless its process runs on the host
+    /// ([`crate::peer::on_host`]).
+    async fn owner(&self, conn: &zbus::Connection) -> Result<String, String> {
+        let owner = (compositor_name(conn, &self.session, self.pid).await).inspect_err(|_| {
+            let mut found = FOUND.lock().unwrap_or_else(|e| e.into_inner());
+            let gone = matches!(crate::pidfd::pid_of(&*self.pidfd), Ok(None));
+            if gone && found.as_ref().is_some_and(|f| f.pid == self.pid) {
+                *found = None;
+            }
+        })?;
+        match crate::peer::on_host(conn, &owner, &self.proc).await {
+            true => Ok(owner),
+            false => Err(format!(
+                "{owner}, holding the compositor's name, runs in a sandbox"
+            )),
+        }
     }
 }
 
@@ -188,31 +259,19 @@ impl Pad {
 
 /// The tablet pads connected now, in the order they came. Blocks for at most [`crate::METHOD_TIMEOUT`].
 pub fn tablet_pads() -> zbus::Result<Vec<Pad>> {
-    let conn = crate::session()?;
-    let reply =
-        crate::wait(conn.call_method(Some(NAME), PATH, Some(INTERFACE), "TabletPads", &()))?;
-    let list: Vec<PadWire> = reply.body().deserialize()?;
+    let list: Vec<PadWire> = call("TabletPads", &())?.body().deserialize()?;
     Ok(list.into_iter().map(Pad::from_wire).collect())
 }
 
 /// The programs that sent notifications this session, as (key, name): the key is what
 /// `[notifications] no_balloons` and `no_sounds` list. Blocks for at most [`crate::METHOD_TIMEOUT`].
 pub fn notification_programs() -> zbus::Result<Vec<(String, String)>> {
-    let conn = crate::session()?;
-    let reply = crate::wait(conn.call_method(
-        Some(NAME),
-        PATH,
-        Some(INTERFACE),
-        "NotificationPrograms",
-        &(),
-    ))?;
-    reply.body().deserialize()
+    call("NotificationPrograms", &())?.body().deserialize()
 }
 
 /// Ask the compositor to show each output's number, big in its middle for 2 s. Blocks for at most [`crate::METHOD_TIMEOUT`].
 pub fn identify(outputs: &[String]) -> zbus::Result<()> {
-    let conn = crate::session()?;
-    crate::wait(conn.call_method(Some(NAME), PATH, Some(INTERFACE), "Identify", &(outputs,)))?;
+    call("Identify", &(outputs,))?;
     Ok(())
 }
 
@@ -220,39 +279,29 @@ pub fn identify(outputs: &[String]) -> zbus::Result<()> {
 /// no shown output has that name. Answers once the layout is on disk; blocks for at most
 /// [`crate::METHOD_TIMEOUT`].
 pub fn set_primary(output: &str) -> zbus::Result<bool> {
-    let conn = crate::session()?;
-    let reply =
-        crate::wait(conn.call_method(Some(NAME), PATH, Some(INTERFACE), "SetPrimary", &(output,)))?;
-    reply.body().deserialize()
+    call("SetPrimary", &(output,))?.body().deserialize()
 }
 
 /// Ask the compositor to forget where every program's windows were closed, on every set of screens. Blocks for at most [`crate::METHOD_TIMEOUT`].
 pub fn forget_window_frames() -> zbus::Result<()> {
-    let conn = crate::session()?;
-    crate::wait(conn.call_method(Some(NAME), PATH, Some(INTERFACE), "ForgetWindowFrames", &()))?;
+    call("ForgetWindowFrames", &())?;
     Ok(())
 }
 
 /// Ask the compositor to reread where windows and file dialogs open (`windows.toml`,
 /// `filedialog.toml`), after Settings imported them. Blocks for at most [`crate::METHOD_TIMEOUT`].
 pub fn reload_remembered() -> zbus::Result<()> {
-    let conn = crate::session()?;
-    crate::wait(conn.call_method(Some(NAME), PATH, Some(INTERFACE), "ReloadRemembered", &()))?;
+    call("ReloadRemembered", &())?;
     Ok(())
 }
 
 /// A trusted activation token for a window opened for bus peer `caller` while its process holds
 /// the keyboard. Ask before replying to the caller: the compositor reads it through the bus.
 pub async fn activation_for(conn: &zbus::Connection, caller: &str) -> Option<String> {
-    let reply = conn
-        .call_method(
-            Some(NAME),
-            PATH,
-            Some(INTERFACE),
-            "ActivationFor",
-            &(caller,),
-        )
-        .await
+    let to = (Compositor::of_display())
+        .inspect_err(|e| log::info!("no activation for {caller}: {e}"))
+        .ok()?;
+    let reply = (call_on(conn, &to, "ActivationFor", &(caller,)).await)
         .inspect_err(|e| log::info!("no activation for {caller}: {e}"))
         .ok()?;
     let token: String = reply.body().deserialize().ok()?;
@@ -298,19 +347,13 @@ impl WindowAct {
 /// Do `act` to the window the compositor lists as `id` ([`AppWindow::id`]). False when no such
 /// window is mapped. Blocks for at most [`crate::METHOD_TIMEOUT`].
 pub fn window_act(id: u64, act: WindowAct) -> zbus::Result<bool> {
-    let conn = crate::session()?;
-    let reply =
-        crate::wait(conn.call_method(Some(NAME), PATH, Some(INTERFACE), act.method(), &(id,)))?;
-    reply.body().deserialize()
+    call(act.method(), &(id,))?.body().deserialize()
 }
 
 /// Every mapped window: Task Manager lists a program while it shows one, and a row for each
 /// window with a task button. Blocks for at most [`crate::METHOD_TIMEOUT`].
 pub fn windows_by_app() -> zbus::Result<Vec<AppWindow>> {
-    let conn = crate::session()?;
-    let reply =
-        crate::wait(conn.call_method(Some(NAME), PATH, Some(INTERFACE), "TaskWindows", &()))?;
-    task_windows(&reply)
+    task_windows(&call("TaskWindows", &())?)
 }
 
 /// A `TaskWindows` reply, also from a compositor older than [`AppWindow::owner`], which reads as
@@ -333,9 +376,7 @@ fn task_windows(reply: &zbus::Message) -> zbus::Result<Vec<AppWindow>> {
 }
 
 fn windows_call(method: &str, pids: &[i32]) -> zbus::Result<u32> {
-    let conn = crate::session()?;
-    let reply = crate::wait(conn.call_method(Some(NAME), PATH, Some(INTERFACE), method, &(pids,)))?;
-    reply.body().deserialize()
+    call(method, &(pids,))?.body().deserialize()
 }
 
 /// The icon of the window a program plays sound from, as `WindowIcon` finds it.
@@ -385,27 +426,14 @@ impl WindowIcon {
 /// The icon of the window whose process is one of `pids` (host pids, best first) or an ancestor
 /// of one, else of the window titled `title`. Blocks for at most [`crate::METHOD_TIMEOUT`].
 pub fn window_icon(pids: &[u32], title: &str) -> zbus::Result<Option<WindowIcon>> {
-    let conn = crate::session()?;
-    let reply = crate::wait(conn.call_method(
-        Some(NAME),
-        PATH,
-        Some(INTERFACE),
-        "WindowIcon",
-        &(pids, title),
-    ))?;
-    Ok(WindowIcon::from_wire(reply.body().deserialize()?))
+    Ok(WindowIcon::from_wire(
+        call("WindowIcon", &(pids, title))?.body().deserialize()?,
+    ))
 }
 
 /// Ask the compositor to show the screen saver `name` full screen until the next input. Blocks for at most [`crate::METHOD_TIMEOUT`].
 pub fn preview_screen_saver(name: &str) -> zbus::Result<()> {
-    let conn = crate::session()?;
-    crate::wait(conn.call_method(
-        Some(NAME),
-        PATH,
-        Some(INTERFACE),
-        "PreviewScreenSaver",
-        &(name,),
-    ))?;
+    call("PreviewScreenSaver", &(name,))?;
     Ok(())
 }
 
@@ -433,11 +461,24 @@ pub struct AppWindow {
 
 /// Call `changed` from a thread of its own with the windows not answering pings: once when the
 /// watch starts, then on each change. While the watch runs, the compositor pings every window
-/// every few seconds. A session without Reprise gets no calls.
+/// every few seconds. When the compositor leaves the bus, the watch starts again once it is back.
+/// A session without Reprise gets no calls.
 pub fn watch_responding(mut changed: impl FnMut(Vec<Hung>) + Send + 'static) {
     let run = move || {
-        if let Err(e) = follow_responding(&mut changed) {
-            log::info!("not responding: {e}; every program reads as running");
+        let mut pause = std::time::Duration::ZERO;
+        let mut told = false;
+        loop {
+            let began = std::time::Instant::now();
+            match follow_responding(&mut changed) {
+                Ok(()) => log::info!("not responding: the compositor left the session bus"),
+                Err(e) if !told => {
+                    told = true;
+                    log::info!("not responding: {e}; every program reads as running");
+                }
+                Err(e) => log::debug!("not responding: {e}"),
+            }
+            pause = crate::reconnect_pause(pause, began.elapsed());
+            std::thread::sleep(pause);
         }
     };
     if let Err(e) = std::thread::Builder::new()
@@ -450,18 +491,26 @@ pub fn watch_responding(mut changed: impl FnMut(Vec<Hung>) + Send + 'static) {
 
 fn follow_responding(changed: &mut impl FnMut(Vec<Hung>)) -> zbus::Result<()> {
     let conn = crate::session()?;
-    let proxy: zbus::Proxy = crate::wait(
-        zbus::proxy::Builder::new(&conn)
-            .destination(NAME)
-            .path(PATH)
-            .interface(INTERFACE)
-            .cache_properties(zbus::proxy::CacheProperties::No)
-            .build(),
-    )?;
-    // Subscribed before the first read, so a change in between is not lost.
-    let signals = crate::wait(proxy.receive_signal("NotRespondingChanged"))?;
-    changed(crate::wait(proxy.call("WatchResponding", &()))?);
-    for msg in crate::blocking_iter(signals) {
+    let to = Compositor::of_display().map_err(zbus::Error::Failure)?;
+    crate::wait(follow_responding_on(&conn, &to, changed))
+}
+
+/// Follows `to`'s `NotRespondingChanged` until its unique name leaves the bus.
+async fn follow_responding_on(
+    conn: &zbus::Connection,
+    to: &Compositor,
+    changed: &mut impl FnMut(Vec<Hung>),
+) -> zbus::Result<()> {
+    use futures_util::StreamExt;
+    let owner = to.owner(conn).await.map_err(zbus::Error::Failure)?;
+    let bus = zbus::fdo::DBusProxy::new(conn).await?;
+    let gone = (bus.receive_name_owner_changed_with_args(&[(0, owner.as_str())])).await?;
+    let proxy = tray_proxy(conn, owner).await?;
+    // Subscribed before the first read, so a change or a leaving in between is not lost.
+    let signals = proxy.receive_signal("NotRespondingChanged").await?;
+    changed(proxy.call("WatchResponding", &()).await?);
+    let mut events = futures_util::stream::select(signals.map(Some), gone.map(|_| None));
+    while let Some(Some(msg)) = events.next().await {
         if let Ok(hung) = msg.body().deserialize::<Vec<Hung>>() {
             changed(hung);
         }
@@ -532,20 +581,28 @@ pub fn started_from_wire((errno, text): StartedWire) -> std::io::Result<()> {
 pub const LAUNCH_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// Asks Reprise to make `start` (docs/security.md "Focus"); blocks. None when Reprise did not take
-/// it, so the caller starts it; no answer is `ETIMEDOUT`, another failure counts as started.
+/// it, so the caller starts it; no answer is `ETIMEDOUT`, another failure counts as started. The
+/// start goes only to this display's compositor ([`call`]).
 pub fn launch(start: &Start) -> Option<std::io::Result<()>> {
     let conn = (crate::session())
         .inspect_err(|e| log::info!("no session bus to ask Reprise for a start: {e}"))
         .ok()?;
-    crate::wait(launch_on(&conn, start, LAUNCH_WAIT))
+    let to = (Compositor::of_display())
+        .inspect_err(|e| log::info!("no compositor to ask for a start: {e}"))
+        .ok()?;
+    crate::wait(launch_on(&conn, &to, start, LAUNCH_WAIT))
 }
 
 async fn launch_on(
     conn: &zbus::Connection,
+    to: &Compositor,
     start: &Start,
     wait: std::time::Duration,
 ) -> Option<std::io::Result<()>> {
-    let proxy = (tray_proxy(conn).await)
+    let owner = (to.owner(conn).await)
+        .inspect_err(|e| log::info!("no compositor to ask for a start: {e}"))
+        .ok()?;
+    let proxy = (tray_proxy(conn, owner).await)
         .inspect_err(|e| log::info!("no proxy to ask Reprise for a start: {e}"))
         .ok()?;
     // call_with_flags skips the connection's method timeout, which LAUNCH_WAIT replaces.
@@ -573,9 +630,10 @@ async fn launch_on(
     }
 }
 
-async fn tray_proxy(conn: &zbus::Connection) -> zbus::Result<zbus::Proxy<'static>> {
+/// A proxy for the tray at unique name `owner` ([`Compositor::owner`]).
+async fn tray_proxy(conn: &zbus::Connection, owner: String) -> zbus::Result<zbus::Proxy<'static>> {
     zbus::proxy::Builder::<zbus::Proxy>::new(conn)
-        .destination(NAME)
+        .destination(owner)
         .path(PATH)
         .interface(INTERFACE)
         .cache_properties(zbus::proxy::CacheProperties::No)
@@ -708,6 +766,119 @@ mod tests {
         ) -> zbus::fdo::Result<StartedWire> {
             (self.answer)()
         }
+
+        fn task_windows(&self) -> Vec<AppWindow> {
+            Vec::new()
+        }
+
+        fn watch_responding(&self) -> Vec<Hung> {
+            vec![("org.example.Hung".into(), 7)]
+        }
+    }
+
+    /// This test process as the compositor, its process read under `/proc`.
+    fn here() -> Compositor {
+        Compositor {
+            pid: std::process::id(),
+            pidfd: std::sync::Arc::new(crate::pidfd::open(std::process::id()).unwrap()),
+            session: String::new(),
+            proc: PathBuf::from("/proc"),
+        }
+    }
+
+    #[test]
+    fn tray_calls_go_only_to_the_displays_compositor_on_the_host() {
+        let Some(bus) = crate::testbus::bus_with_no_services() else {
+            return;
+        };
+        let start = Start {
+            argv: vec!["true".into()],
+            ..Start::default()
+        };
+        let cgroup = ("cgroup", "0::/user.slice/user-1000.slice/session-2.scope\n");
+        let status = ("status", "NSpid:\t4242\n");
+        let flatpak = crate::peer::tests::proc_showing(&[
+            (
+                "root/.flatpak-info",
+                "[Application]\nname=org.example.Tray\n",
+            ),
+            cgroup,
+            status,
+        ]);
+        let hidden_root = crate::peer::tests::proc_showing(&[cgroup, status]);
+        std::fs::remove_dir(
+            hidden_root
+                .path()
+                .join(format!("{}/root", std::process::id())),
+        )
+        .unwrap();
+        let under = |proc: &tempfile::TempDir| Compositor {
+            proc: proc.path().to_path_buf(),
+            ..here()
+        };
+        let other = Compositor { pid: 1, ..here() };
+        zbus::block_on(async {
+            let caller = crate::testbus::connect(&bus.1).await;
+            let tray = crate::testbus::connect(&bus.1).await;
+            let answer = || Ok((0, String::new()));
+            crate::testbus::serve(&tray, PATH, FakeTray { answer }).await;
+            tray.request_name(NAME).await.unwrap();
+            for (to, why) in [
+                (here(), "the display's compositor"),
+                (under(&hidden_root), "a compositor whose root is hidden"),
+            ] {
+                assert!(
+                    matches!(
+                        launch_on(&caller, &to, &start, LAUNCH_WAIT).await,
+                        Some(Ok(()))
+                    ),
+                    "{why} takes the start"
+                );
+                let windows = call_on(&caller, &to, "TaskWindows", &()).await;
+                assert!(windows.is_ok(), "{why} is asked for its windows");
+            }
+            for (to, why) in [
+                (under(&flatpak), "a sandboxed holder"),
+                (other, "a holder that is not the display's compositor"),
+            ] {
+                assert!(
+                    launch_on(&caller, &to, &start, LAUNCH_WAIT).await.is_none(),
+                    "{why} gets no start, so the caller makes it"
+                );
+                let windows = call_on(&caller, &to, "TaskWindows", &()).await;
+                assert!(windows.is_err(), "{why} is asked for no windows");
+            }
+        });
+    }
+
+    #[test]
+    fn following_not_responding_ends_when_the_compositor_leaves_the_bus() {
+        let Some(bus) = crate::testbus::bus_with_no_services() else {
+            return;
+        };
+        zbus::block_on(async {
+            let caller = crate::testbus::connect(&bus.1).await;
+            let tray = crate::testbus::connect(&bus.1).await;
+            let answer = || Ok((0, String::new()));
+            crate::testbus::serve(&tray, PATH, FakeTray { answer }).await;
+            tray.request_name(NAME).await.unwrap();
+            let (seen, read) = async_channel::unbounded();
+            let to = here();
+            let mut changed = |h| seen.try_send(h).unwrap();
+            let follow = follow_responding_on(&caller, &to, &mut changed);
+            let leave = async {
+                let first = read.recv().await.unwrap();
+                assert_eq!(first, [("org.example.Hung".to_string(), 7)]);
+                tray.close().await.unwrap();
+                std::future::pending().await
+            };
+            let ended = futures_lite::future::or(follow, leave);
+            let timeout = async {
+                async_io::Timer::after(std::time::Duration::from_secs(10)).await;
+                Err(zbus::Error::Failure("still following".into()))
+            };
+            futures_lite::future::or(ended, timeout).await.unwrap();
+        });
     }
 
     /// A stand-in for a Reprise from before `Launch`.
@@ -753,7 +924,7 @@ mod tests {
             crate::testbus::serve(&tray, PATH, HungTray).await;
             tray.request_name(NAME).await.unwrap();
             let wait = std::time::Duration::from_millis(200);
-            launch_on(&caller, &start, wait).await
+            launch_on(&caller, &here(), &start, wait).await
         });
         let e = got.expect("answered").expect_err("not started");
         assert_eq!(e.raw_os_error(), Some(libc::ETIMEDOUT));
@@ -785,7 +956,7 @@ mod tests {
                 }
                 None => None,
             };
-            launch_on(&caller, &start, LAUNCH_WAIT).await
+            launch_on(&caller, &here(), &start, LAUNCH_WAIT).await
         });
         Some(match got {
             None => Got::NotTaken,
@@ -816,7 +987,9 @@ mod tests {
         zbus::block_on(async {
             let caller = crate::testbus::connect(&bus.1).await;
             assert!(
-                launch_on(&caller, &start, LAUNCH_WAIT).await.is_none(),
+                launch_on(&caller, &here(), &start, LAUNCH_WAIT)
+                    .await
+                    .is_none(),
                 "no owner yet"
             );
             let tray = crate::testbus::connect(&bus.1).await;
@@ -824,7 +997,7 @@ mod tests {
             crate::testbus::serve(&tray, PATH, FakeTray { answer }).await;
             tray.request_name(NAME).await.unwrap();
             assert!(matches!(
-                launch_on(&caller, &start, LAUNCH_WAIT).await,
+                launch_on(&caller, &here(), &start, LAUNCH_WAIT).await,
                 Some(Ok(()))
             ));
         });
@@ -844,7 +1017,11 @@ mod tests {
             let tray = crate::testbus::connect(&bus.1).await;
             crate::testbus::serve(&tray, PATH, OlderTray).await;
             tray.request_name(NAME).await.unwrap();
-            assert!(launch_on(&caller, &start, LAUNCH_WAIT).await.is_none());
+            assert!(
+                launch_on(&caller, &here(), &start, LAUNCH_WAIT)
+                    .await
+                    .is_none()
+            );
         });
     }
 

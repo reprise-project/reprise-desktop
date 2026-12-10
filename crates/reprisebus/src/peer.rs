@@ -563,6 +563,18 @@ pub(crate) async fn sandboxed_under(conn: &Connection, peer: &str, proc: &Path) 
     shows_flatpak_info(proc, pid) || !host || pid_of(&fd) != Some(pid)
 }
 
+/// Whether `peer` on `conn` runs outside any sandbox by [`placement`] alone: unlike
+/// [`sandboxed`], a hidden root (a non-dumpable process) passes when its cgroup and status do.
+pub(crate) async fn on_host(conn: &Connection, peer: &str, proc: &Path) -> bool {
+    let Ok(Some(fd)) = process_fd(conn, peer).await else {
+        return false;
+    };
+    let Some(pid) = pid_of(&fd).and_then(|pid| i32::try_from(pid).ok()) else {
+        return false;
+    };
+    matches!(placement(fd.as_fd(), pid, proc), Placement::Host { .. })
+}
+
 /// Refuses method calls from sandboxed peers ([`sandboxed`]) with AccessDenied. Flatpak lets an
 /// app own and call any name under its app id, and a snap's AppArmor profile is all that keeps it
 /// off a name, so a service on an `org.reprise.*` name checks each caller. A Flatpak caller's
