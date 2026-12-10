@@ -885,15 +885,21 @@ fn restore(mut f: &std::fs::File, backup: &Backup) -> io::Result<()> {
 
 /// Give the fresh copy `to` the xattrs (trust from `from_file`, its data's source), mode and times
 /// of `from`; xattrs first, as the mode may drop the write bit. Only a file's mode must succeed,
-/// unless the file system keeps none (`EOPNOTSUPP`: gvfs's FUSE folder of a phone).
+/// unless the file system keeps none (`EOPNOTSUPP`: gvfs's FUSE folder of a phone). A file's
+/// set-user-ID and set-group-ID bits stay behind, as the copy belongs to whoever copies.
 pub(crate) fn copy_meta(
     from: &Path,
     from_meta: &std::fs::Metadata,
     to: &std::fs::File,
     from_file: Option<&std::fs::File>,
 ) -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
     copy_xattrs_as(from, to, from_drive(from, to), from_file);
-    match set_mode(to, from_meta.permissions()) {
+    let mut mode = from_meta.permissions();
+    if !from_meta.is_dir() {
+        mode.set_mode(mode.mode() & 0o1777);
+    }
+    match set_mode(to, mode) {
         Err(e) if !from_meta.is_dir() && e.raw_os_error() != Some(libc::EOPNOTSUPP) => {
             return Err(e);
         }

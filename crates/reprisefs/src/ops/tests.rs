@@ -3627,6 +3627,44 @@ fn copy_new_keeps_a_read_only_launcher_trusted() {
 }
 
 #[test]
+fn a_copied_file_drops_its_set_id_bits() {
+    use std::os::unix::fs::PermissionsExt;
+    let t = tempfile::tempdir().unwrap();
+    let (share, mine) = (t.path().join("share"), t.path().join("mine"));
+    fs::create_dir_all(share.join("tools")).unwrap();
+    fs::create_dir_all(&mine).unwrap();
+    let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o7777;
+    for file in [share.join("tools/sh"), share.join("one")] {
+        fs::write(&file, "#!/bin/sh\n").unwrap();
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o6755)).unwrap();
+    }
+    let paste = |name: &str| {
+        let sc = |_: &str| None;
+        put_in(
+            &share.join(name),
+            name,
+            false,
+            &mine,
+            DropOp::Copy,
+            &[],
+            &sc,
+        )
+        .unwrap();
+    };
+    paste("tools");
+    paste("one");
+    copy_new(&share.join("one"), &mine.join("two")).unwrap();
+
+    assert_eq!(
+        mode(&mine.join("tools/sh")),
+        0o755,
+        "a pasted folder's file"
+    );
+    assert_eq!(mode(&mine.join("one")), 0o755, "a pasted file");
+    assert_eq!(mode(&mine.join("two")), 0o755, "a new copy");
+}
+
+#[test]
 fn a_copy_of_a_trusted_launcher_written_over_in_place_trusts_only_its_trusted_text() {
     use crate::apps::tests::{Flipping, trusted_good};
     let t = tempfile::tempdir().unwrap();
