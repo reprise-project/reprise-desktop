@@ -71,22 +71,29 @@ impl Color {
     }
 
     pub fn luminance(self) -> f64 {
-        let lin = |v: u8| {
-            let v = f64::from(v) / 255.0;
-            if v <= 0.04045 {
-                v / 12.92
-            } else {
-                ((v + 0.055) / 1.055).powf(2.4)
-            }
-        };
+        static LINEAR: std::sync::LazyLock<[f64; 256]> = std::sync::LazyLock::new(|| {
+            std::array::from_fn(|v| {
+                let v = v as f64 / 255.0;
+                if v <= 0.04045 {
+                    v / 12.92
+                } else {
+                    ((v + 0.055) / 1.055).powf(2.4)
+                }
+            })
+        });
+        let lin = |v: u8| LINEAR[usize::from(v)];
         0.2126 * lin(self.r) + 0.7152 * lin(self.g) + 0.0722 * lin(self.b)
     }
 
     /// The WCAG 2 contrast ratio of the two colours, 1 to 21.
     pub fn contrast(self, other: Color) -> f64 {
-        let (a, b) = (self.luminance(), other.luminance());
-        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+        contrast_of(self.luminance(), other.luminance())
     }
+}
+
+/// The WCAG 2 contrast ratio of two relative luminances, 1 to 21.
+pub(crate) fn contrast_of(a: f64, b: f64) -> f64 {
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
 }
 
 /// A struct of same-typed fields addressable by config name. A field may

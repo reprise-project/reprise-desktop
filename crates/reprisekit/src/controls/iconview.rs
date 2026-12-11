@@ -861,6 +861,7 @@ fn draw_cell_with(
     let size = cell.w * s;
     let icon_px = cell.icon * s;
     let fallback;
+    let built_here = icon.is_none();
     let icon = match icon {
         Some(i) => i,
         None => {
@@ -877,7 +878,10 @@ fn draw_cell_with(
     let grounded;
     let icon = match ground {
         Ground::Window => {
-            grounded = crate::icon::on_ground(icon, cs.window, cs.window_text, s);
+            grounded = match built_here {
+                true => crate::icon::on_ground_once(icon, cs.window, cs.window_text, s),
+                false => crate::icon::on_ground(icon, cs.window, cs.window_text, s),
+            };
             &*grounded
         }
         Ground::Wallpaper => icon,

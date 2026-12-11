@@ -1575,11 +1575,10 @@ fn draw_rows<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>>(
                             true => {
                                 half = ic.clone();
                                 half.fade(1, 2);
-                                &half
+                                crate::icon::on_ground_once(&half, cs.window, cs.window_text, s)
                             }
-                            false => ic,
+                            false => crate::icon::on_ground(ic, cs.window, cs.window_text, s),
                         };
-                        let ic = crate::icon::on_ground(ic, cs.window, cs.window_text, s);
                         let dx = match icon_w > ICON_PX {
                             true => (icon_w * s - ic.width as i32).max(0) / 2,
                             false => 0,
