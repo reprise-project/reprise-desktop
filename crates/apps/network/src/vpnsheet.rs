@@ -317,6 +317,7 @@ pub struct WgSheet {
     mtu: Option<u32>,
     stored_key: bool,
     key_flags: u32,
+    agent_key: Psk,
 }
 
 impl WgSheet {
@@ -335,6 +336,7 @@ impl WgSheet {
             mtu: cfg.mtu,
             stored_key: cfg.stored_key,
             key_flags: cfg.key_flags,
+            agent_key: cfg.agent_key.clone(),
         };
         s.show_peer((!cfg.peers.is_empty()).then_some(0));
         s.sheet.pages[TAB_IFACE].focus_id("name");
@@ -429,12 +431,18 @@ impl WgSheet {
         let f = &self.sheet.pages[TAB_PEERS];
         let keepalive = f.edit_text("keepalive").trim();
         let public_key = f.edit_text("pk").trim().to_string();
-        // A stored preshared key belongs to the public key it was saved with.
-        let stored_psk = self.peers[i].stored_psk && self.peers[i].public_key == public_key;
+        // A stored or agent-held preshared key belongs to the public key it was saved with.
+        let same = self.peers[i].public_key == public_key;
+        let stored_psk = self.peers[i].stored_psk && same;
         let peer = wg::Peer {
             public_key,
             stored_psk,
             psk_flags: self.peers[i].psk_flags,
+            agent_psk: if same {
+                self.peers[i].agent_psk.clone()
+            } else {
+                Psk::default()
+            },
             preshared_key: Psk::new(f.edit_text("psk").trim()),
             endpoint: f.edit_text("endpoint").trim().to_string(),
             allowed_ips: wg::split(f.edit_text("allowed")),
@@ -462,6 +470,7 @@ impl WgSheet {
             peers: self.peers.clone(),
             stored_key: self.stored_key,
             key_flags: self.key_flags,
+            agent_key: self.agent_key.clone(),
         }
     }
 
@@ -1535,6 +1544,22 @@ mod tests {
         assert_eq!((out.key_flags, out.peers[0].psk_flags), (1, 1));
         assert_eq!(&*out.private_key, KEY_A);
         assert_eq!(&*out.peers[0].preshared_key, KEY_B);
+    }
+
+    #[test]
+    fn an_agent_held_preshared_key_stays_with_the_public_key_it_was_saved_for() {
+        let mut c = cfg();
+        c.key_flags = 1;
+        c.agent_key = Psk::new(KEY_A);
+        c.peers[0].psk_flags = 1;
+        c.peers[0].agent_psk = Psk::new(KEY_A);
+        let mut s = WgSheet::new(&c, Some("/Settings/4".into()));
+        s.take_peer_fields();
+        let out = s.config();
+        assert_eq!((&*out.agent_key, &*out.peers[0].agent_psk), (KEY_A, KEY_A));
+        set_field(&mut s.sheet.pages[TAB_PEERS], "pk", KEY_A);
+        s.take_peer_fields();
+        assert_eq!(&*s.config().peers[0].agent_psk, "");
     }
 
     #[test]

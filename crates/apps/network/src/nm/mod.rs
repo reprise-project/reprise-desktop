@@ -1283,6 +1283,17 @@ pub fn plugin_update(
     out
 }
 
+/// Whether a secret in `typed` goes to NetworkManager agent-owned by its `<key>-flags` in `data`,
+/// for an agent to keep.
+pub fn vpn_agent_typed(data: &[(String, String)], typed: &[&str]) -> bool {
+    data.iter().any(|(key, value)| {
+        let flags = value.trim().parse::<u32>();
+        key.strip_suffix("-flags")
+            .is_some_and(|s| typed.contains(&s))
+            && flags.is_ok_and(|n| n & AGENT_FLAGS == crate::rules::AGENT_OWNED)
+    })
+}
+
 /// Puts back each old `*-flags` entry (`was`) leaving a secret the user didn't type (`typed`) to
 /// an agent, where `data` drops it or gives one that doesn't. NetworkManager keyfiles the secret
 /// it folds into a write with none, or the agent's value of it that the write carries.
@@ -2480,6 +2491,20 @@ mod tests {
             ])),
             "only the typed password may leave the agent"
         );
+    }
+
+    #[test]
+    fn a_typed_vpn_secret_is_the_agents_to_keep_only_when_its_flags_save_it_there() {
+        let data = |flags: &str| vec![("password-flags".to_string(), flags.to_string())];
+        assert!(vpn_agent_typed(&data("1"), &["password"]));
+        assert!(vpn_agent_typed(&data("5"), &["password"]), "not required");
+        assert!(
+            !vpn_agent_typed(&data("0"), &["password"]),
+            "in the profile"
+        );
+        assert!(!vpn_agent_typed(&data("3"), &["password"]), "never saved");
+        assert!(!vpn_agent_typed(&data("1"), &["cert-pass"]), "not typed");
+        assert!(!vpn_agent_typed(&data("1"), &[]));
     }
 
     #[test]
