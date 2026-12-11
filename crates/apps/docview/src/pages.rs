@@ -403,6 +403,8 @@ impl Viewer {
         let b = f.lay.device_view();
         let view = (b.width as u32, b.height as u32);
         let shown = f.shown();
+        let bytes = |r: [u32; 4]| u64::from(r[2]) * u64::from(r[3]) * 4;
+        let mut in_view = 0;
         for i in shown.clone() {
             if self.failed.contains(&(i as u32)) {
                 continue;
@@ -410,23 +412,32 @@ impl Viewer {
             let Some(need) = need(f, i, sizes[i]) else {
                 continue;
             };
-            if self.cache.find(i as u32, sc, need).is_none() {
-                wants.push(Ask {
-                    page: i as u32,
-                    scale: sc,
-                    rect: piece(sizes[i], f.scale, need, view),
-                });
+            if let Some(p) = self.cache.find(i as u32, sc, need) {
+                in_view += bytes(p.rect);
+                continue;
             }
+            let rect = piece(sizes[i], f.scale, need, view);
+            in_view += bytes(rect);
+            wants.push(Ask {
+                page: i as u32,
+                scale: sc,
+                rect,
+            });
         }
         let next = shown.end;
         if next < sizes.len() && !self.failed.contains(&(next as u32)) {
             let (pw, ph) = proto::page_px(sizes[next], sc);
             let need = [0, 0, pw, ph.min(b.height.max(1) as u32)];
-            if self.cache.find(next as u32, sc, need).is_none() {
+            let rect = piece(sizes[next], f.scale, need, view);
+            // A next page that cannot sit in the cache beside the pages in view would evict them;
+            // the quarter left over holds the sidebar's thumbnails.
+            if self.cache.find(next as u32, sc, need).is_none()
+                && in_view + bytes(rect) <= view::CACHE_BYTES as u64 * 3 / 4
+            {
                 wants.push(Ask {
                     page: next as u32,
                     scale: sc,
-                    rect: piece(sizes[next], f.scale, need, view),
+                    rect,
                 });
             }
         }

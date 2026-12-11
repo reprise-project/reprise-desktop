@@ -124,8 +124,12 @@ impl<K: Clone + PartialEq + Send + 'static> Worker<K> {
             {
                 s.stop.store(true, Ordering::Relaxed);
             }
+            // A stopped picture is dropped, so once a stop is set the key being drawn stays
+            // wanted and is drawn again after it.
+            let stopping = s.stop.load(Ordering::Relaxed);
             wants.retain(|w| {
-                s.drawing.as_ref() != Some(&w.key) && !s.posted.iter().any(|(_, k)| *k == w.key)
+                (stopping || s.drawing.as_ref() != Some(&w.key))
+                    && !s.posted.iter().any(|(_, k)| *k == w.key)
             });
             s.wants = wants;
         });
@@ -217,6 +221,8 @@ fn work<K: Clone + PartialEq>(
                 if matches!(got, Err(PageError::Stopped)) {
                     continue;
                 }
+                // Kept wanted by a stop it finished before seeing.
+                s.wants.retain(|w| w.key != want.key);
                 s.seq += 1;
                 let seq = s.seq;
                 s.posted.push((seq, want.key.clone()));
