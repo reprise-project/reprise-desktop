@@ -702,3 +702,39 @@ fn the_deb_password_stacks_check_the_password_with_pam_unix_and_no_reader() {
     assert!(modules.iter().any(|m| m == "pam_fprintd.so"), "{modules:?}");
     std::fs::remove_dir_all(&tree).unwrap();
 }
+
+/// The folder makepkg extracts a source entry into: the name before `::`, else the URL's last
+/// path component less any `.git` suffix (`get_filename` in makepkg's `util/source.sh`).
+fn source_folder(entry: &str, url: &str) -> String {
+    if let Some((name, _)) = entry.split_once("::") {
+        return name.to_string();
+    }
+    let url = entry.replace("${url}", url).replace("$url", url);
+    let path = url.split(['#', '?']).next().unwrap().trim_end_matches('/');
+    let last = path.rsplit('/').next().unwrap();
+    last.split(".git").next().unwrap().to_string()
+}
+
+#[test]
+fn the_git_pkgbuild_enters_the_folder_its_source_extracts_into() {
+    let text = std::fs::read_to_string(root().join("packaging/arch/PKGBUILD")).expect("reads");
+    let url = (text.lines())
+        .find_map(|l| l.strip_prefix("url="))
+        .expect("the PKGBUILD sets url")
+        .trim_matches('"');
+    let sources = deps(&text, "source");
+    assert_eq!(sources.len(), 1, "one source: {sources:?}");
+    let folder = source_folder(sources[0].trim_matches('"'), url);
+    for function in ["pkgver", "build", "package"] {
+        let head = format!("\n{function}() {{\n");
+        let at = text
+            .find(&head)
+            .unwrap_or_else(|| panic!("{function}() is defined"));
+        let first = text[at + head.len()..].lines().next().unwrap().trim();
+        assert_eq!(
+            first,
+            format!("cd {folder}"),
+            "{function}() enters {folder}"
+        );
+    }
+}
