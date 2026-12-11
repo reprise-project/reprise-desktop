@@ -1134,8 +1134,8 @@ pub fn caret_point(
     let below = row.saturating_sub(view.top) as i32 + 1;
     let i = lay.inner;
     (
-        (i.x + 1 + x).clamp(i.x, i.right()),
-        (i.y + 1 + below * m.line_h).clamp(i.y, i.bottom()),
+        (i.x + 1 + x).min(i.right()).max(i.x),
+        (i.y + 1 + below * m.line_h).min(i.bottom()).max(i.y),
     )
 }
 
@@ -1205,6 +1205,7 @@ pub fn layout(text: &TextRenderer, m: &Metrics, edit: &MultiEdit, r: Rect, s: i3
             box_w -= sb;
             total = edit.row_count(text, m, Some(width(box_w)));
         }
+        let box_w = box_w.max(0);
         edit.wraps.borrow_mut().laid = Some(width(box_w));
         return Layout {
             frame: r,
@@ -1231,6 +1232,7 @@ pub fn layout(text: &TextRenderer, m: &Metrics, edit: &MultiEdit, r: Rect, s: i3
             box_w -= sb;
         }
     }
+    let (box_w, box_h) = (box_w.max(0), box_h.max(0));
     let inner_box = Rect::new(inner.x, inner.y, box_w, box_h);
     Layout {
         frame: r,
@@ -1624,8 +1626,8 @@ pub fn select_drag(
     let i = lay.inner;
     let full = i.y + s + lay.rows.max(1) as i32 * m.line_h.max(1) * s - 1;
     let (x, y) = (
-        x.clamp(i.x, i.right() - 1),
-        y.clamp(i.y, full.min(i.bottom() - 1)),
+        x.min(i.right() - 1).max(i.x),
+        y.min(full).min(i.bottom() - 1).max(i.y),
     );
     let before = *view;
     if tick && let Some(v) = drag_scroll(text, m, edit, lay, *view, x, y, s) {
@@ -1821,7 +1823,7 @@ pub fn draw(
             c.fill_rect(ul.intersect(&clip), cs.button_text);
         }
         if let Some((bar, bar_on, placed)) = row_caret {
-            let spot = Rect::new(bar.x.clamp(clip.x, clip.right() - s), y, s, line_h);
+            let spot = Rect::new(bar.x.min(clip.right() - s).max(clip.x), y, s, line_h);
             caret_bar = Some((spot, placed.as_ref().map_or(spot, |p| p.rect(c))));
             if let Some(placed) = &placed
                 && caret.shown()
@@ -1843,7 +1845,7 @@ pub fn draw(
                 clip.bottom() - line_h
             };
             let cx = x0 + x_of(text, m, edit, lay, edit.caret);
-            Rect::new(cx.clamp(clip.x, clip.right() - s), y, s, line_h)
+            Rect::new(cx.min(clip.right() - s).max(clip.x), y, s, line_h)
         });
         c.report_spot(edit.spot(lay.frame, bar));
         if c.blink_only() {
