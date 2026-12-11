@@ -11,7 +11,8 @@
 //! Hidden columns and Advanced Controls persist ([`state`]). Under Glass the
 //! columns wear their programs' icons (looked up as the tray's volume popup
 //! does), a title cut to fit shows whole in a tip, and in the Playback view
-//! a peak meter beside each volume trackbar follows what the line plays.
+//! a peak meter beside each volume trackbar follows what the line plays while
+//! the window shows.
 
 #[cfg(test)]
 reprisebus::test_session!();
@@ -170,6 +171,8 @@ struct Volume {
     device_icons: [Option<Canvas>; 2],
     /// The recorders behind the meters; `None` before the event loop starts.
     meters: Option<Meters>,
+    /// The compositor suspended the main window: nothing of it shows, so nothing is metered.
+    suspended: bool,
     /// The column whose cut title the pointer rests on, and whether its tip is up.
     tip: Option<(Rest<usize>, bool)>,
 }
@@ -214,6 +217,7 @@ impl Volume {
             app_icons: Resolver::default(),
             device_icons: [None, None],
             meters: None,
+            suspended: false,
             tip: None,
         }
     }
@@ -243,13 +247,15 @@ impl Volume {
 
     /// Each metered column's key and node, the output device first: its monitor, then for each
     /// shown program one stream, a playing one before a paused one, the newer of two alike. Only
-    /// Glass's Playback view meters.
+    /// Glass's Playback view meters, and only while the window is not suspended.
     fn targets(&self) -> Vec<(String, Target)> {
-        if !(self.glass && self.opts.view == View::Playback) {
+        if !(self.glass && self.opts.view == View::Playback) || self.suspended {
             return Vec::new();
         }
         let snap = &self.snapshot;
-        let sink = view::sink(snap, self.opts.device.as_deref())
+        let sink = (!self.opts.hidden.contains(view::MASTER))
+            .then(|| view::sink(snap, self.opts.device.as_deref()))
+            .flatten()
             .and_then(|d| Target::monitor(snap, d))
             .map(|t| (view::MASTER.to_string(), t));
         let streams = self.mixer.columns.iter().filter_map(|c| {
@@ -280,9 +286,12 @@ impl Volume {
         moved
     }
 
-    /// Whether the meters want the 20 Hz tick their levels are read on.
+    /// Whether the meters want the 20 Hz tick their levels are read on: a level is above silence,
+    /// or an ended recorder waits for its restart. A recorder wakes the loop when its level rises
+    /// from silence or it ends.
     fn metering(&self) -> bool {
-        self.meters.as_ref().is_some_and(Meters::active)
+        self.mixer.levels.values().any(|&l| l > 0.0)
+            || self.meters.as_ref().is_some_and(Meters::retrying)
     }
 
     /// The pointer moved to `at` (`None`: it left or pressed): a cut title under it starts a rest
@@ -1004,7 +1013,8 @@ impl App for Volume {
     fn start(&mut self, waker: repriseapp::Waker) -> repriseapp::Start {
         self.waker = Some(waker.clone());
         self.app_icons.set_waker(waker.clone());
-        self.meters = Some(Meters::default());
+        let w = waker.clone();
+        self.meters = Some(Meters::default().waking(move || w.wake()));
         let w = waker.clone();
         self.config = repriseconf::watch(move || w.wake());
         self.snapshots = Some(repriseaudio::watch(move || waker.wake()));
@@ -1024,12 +1034,17 @@ impl App for Volume {
         }
         self.forms = ctx.forms();
         self.dialog_px = ctx.base_px();
-        let tick = win == repriseapp::MAIN && matches!(ev, Event::Tick);
+        if let (repriseapp::MAIN, Event::Suspended(on)) = (win, &ev) {
+            self.suspended = *on;
+        }
+        // A wake may be a recorder whose level rose or which ended.
+        let read = win == repriseapp::MAIN
+            && matches!(ev, Event::Tick | Event::Wake | Event::Suspended(_));
         let mut reply = match ev {
             Event::Wake => self.wake(ctx),
             ev => self.styled_event(win, ev, ctx),
         };
-        if tick {
+        if read {
             let now = Instant::now();
             self.keep_meters(now);
             reply.redraw |= self.read_levels(now);
@@ -1585,5 +1600,56 @@ mod tests {
         let mut rec = Volume::new(View::Recording, snap, state);
         rec.glass = true;
         assert_eq!(rec.targets(), [], "a recording device is never metered");
+    }
+
+    fn glass_ctx() -> Ctx {
+        let mut ctx = test_ctx();
+        ctx.theme = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Glass);
+        ctx
+    }
+
+    fn speakers() -> Snapshot {
+        Snapshot {
+            sinks: vec![device(40, "speakers")],
+            default_sink: Some("speakers".into()),
+            ..Snapshot::default()
+        }
+    }
+
+    #[test]
+    fn targets_are_empty_while_suspended() {
+        let mut v = Volume::new(View::Playback, speakers(), State::default());
+        let mut ctx = glass_ctx();
+        v.event(repriseapp::MAIN, Event::Focus(true), &mut ctx);
+        let keys = |v: &Volume| v.targets().into_iter().map(|(k, _)| k).collect::<Vec<_>>();
+        assert_eq!(keys(&v), [view::MASTER], "shown: the output device");
+        v.event(repriseapp::MAIN, Event::Suspended(true), &mut ctx);
+        assert_eq!(keys(&v), Vec::<String>::new(), "suspended: nothing");
+        v.event(repriseapp::MAIN, Event::Suspended(false), &mut ctx);
+        assert_eq!(keys(&v), [view::MASTER], "shown again");
+    }
+
+    #[test]
+    fn a_hidden_output_device_is_not_metered() {
+        let state = State {
+            hidden: [view::MASTER.to_string()].into(),
+            advanced: false,
+        };
+        let mut v = Volume::new(View::Playback, speakers(), state);
+        v.glass = true;
+        assert_eq!(v.targets(), []);
+    }
+
+    #[test]
+    fn a_silent_tick_asks_for_no_tick() {
+        let mut v = Volume::new(View::Playback, speakers(), State::default());
+        let mut ctx = glass_ctx();
+        v.event(repriseapp::MAIN, Event::Focus(true), &mut ctx);
+        v.mixer.levels = [(view::MASTER.to_string(), 0.0)].into();
+        let r = v.event(repriseapp::MAIN, Event::Tick, &mut ctx);
+        assert!(!r.tick, "every meter silent: no tick");
+        v.mixer.levels = [(view::MASTER.to_string(), 0.0), ("app".to_string(), 0.4)].into();
+        let r = v.event(repriseapp::MAIN, Event::Tick, &mut ctx);
+        assert!(r.tick, "one level above silence ticks on");
     }
 }
