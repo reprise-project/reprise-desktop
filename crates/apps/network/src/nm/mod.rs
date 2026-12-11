@@ -963,6 +963,12 @@ pub enum NmMsg {
         /// Saved, with where the key went when that was not where it was asked to go.
         note: Option<String>,
     },
+    /// A [`Cmd::SaveWireGuard`] or [`Cmd::SavePluginVpn`] of connection `name` that kept a
+    /// typed secret elsewhere than asked, with where (`note`).
+    VpnSaved {
+        name: String,
+        note: String,
+    },
     /// [`Cmd::LoadKeys`]'s list, or the list after a [`Cmd::RemoveKeys`] with why it failed, if
     /// it did (empty for a dismissed password prompt).
     Keys {
@@ -1283,15 +1289,31 @@ pub fn plugin_update(
     out
 }
 
-/// Whether a secret in `typed` goes to NetworkManager agent-owned by its `<key>-flags` in `data`,
+/// The secrets in `typed` that go to NetworkManager agent-owned by their `<key>-flags` in `data`,
 /// for an agent to keep.
-pub fn vpn_agent_typed(data: &[(String, String)], typed: &[&str]) -> bool {
-    data.iter().any(|(key, value)| {
-        let flags = value.trim().parse::<u32>();
-        key.strip_suffix("-flags")
-            .is_some_and(|s| typed.contains(&s))
-            && flags.is_ok_and(|n| n & AGENT_FLAGS == crate::rules::AGENT_OWNED)
-    })
+pub fn vpn_agent_keys<'a>(data: &[(String, String)], typed: &[&'a str]) -> Vec<&'a str> {
+    let agent_owned = |k: &str| {
+        data.iter().any(|(key, value)| {
+            let flags = value.trim().parse::<u32>();
+            key.strip_suffix("-flags") == Some(k)
+                && flags.is_ok_and(|n| n & AGENT_FLAGS == crate::rules::AGENT_OWNED)
+        })
+    };
+    typed.iter().copied().filter(|k| agent_owned(k)).collect()
+}
+
+/// `data` with each secret in `keys` kept in the profile: the agent bits of its `<key>-flags`
+/// cleared.
+pub fn vpn_in_profile(mut data: Vec<(String, String)>, keys: &[&str]) -> Vec<(String, String)> {
+    for (key, value) in &mut data {
+        if let Some(flags) = (key.strip_suffix("-flags"))
+            .filter(|k| keys.contains(k))
+            .and_then(|_| value.trim().parse::<u32>().ok())
+        {
+            *value = (flags & !AGENT_FLAGS).to_string();
+        }
+    }
+    data
 }
 
 /// Puts back each old `*-flags` entry (`was`) leaving a secret the user didn't type (`typed`) to
@@ -2496,15 +2518,54 @@ mod tests {
     #[test]
     fn a_typed_vpn_secret_is_the_agents_to_keep_only_when_its_flags_save_it_there() {
         let data = |flags: &str| vec![("password-flags".to_string(), flags.to_string())];
-        assert!(vpn_agent_typed(&data("1"), &["password"]));
-        assert!(vpn_agent_typed(&data("5"), &["password"]), "not required");
-        assert!(
-            !vpn_agent_typed(&data("0"), &["password"]),
-            "in the profile"
+        let keys = vpn_agent_keys;
+        assert_eq!(keys(&data("1"), &["password", "cert-pass"]), ["password"]);
+        assert_eq!(
+            keys(&data("5"), &["password"]),
+            ["password"],
+            "not required"
         );
-        assert!(!vpn_agent_typed(&data("3"), &["password"]), "never saved");
-        assert!(!vpn_agent_typed(&data("1"), &["cert-pass"]), "not typed");
-        assert!(!vpn_agent_typed(&data("1"), &[]));
+        assert!(keys(&data("0"), &["password"]).is_empty(), "in the profile");
+        assert!(keys(&data("3"), &["password"]).is_empty(), "never saved");
+        assert!(keys(&data("1"), &["cert-pass"]).is_empty(), "not typed");
+        assert!(keys(&data("1"), &[]).is_empty());
+    }
+
+    #[test]
+    fn a_vpn_secret_kept_in_the_profile_goes_into_vpn_secrets_with_its_flags_cleared() {
+        let entries = |e: &[(&str, &str)]| -> HashMap<String, String> {
+            e.iter()
+                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                .collect()
+        };
+        let data = vec![
+            ("remote".to_string(), "vpn.example.org".to_string()),
+            ("password-flags".to_string(), "1".to_string()),
+            ("cert-pass-flags".to_string(), "1".to_string()),
+            ("proxy-password-flags".to_string(), "5".to_string()),
+        ];
+        let kept = vpn_in_profile(data, &["password", "proxy-password"]);
+        let current = HashMap::from([(
+            "vpn".to_string(),
+            props(vec![("data", Variant::from(entries(&[("remote", "old")])))]),
+        )]);
+        let secrets = HashMap::from([
+            ("password".to_string(), "typed".to_string()),
+            ("cert-pass".to_string(), "held".to_string()),
+        ]);
+        let typed = ["password", "proxy-password"];
+        let s = plugin_update(current, "Office", &kept, &typed, secrets.clone());
+        assert_eq!(
+            s["vpn"]["data"],
+            Variant::from(entries(&[
+                ("remote", "vpn.example.org"),
+                ("password-flags", "0"),
+                ("cert-pass-flags", "1"),
+                ("proxy-password-flags", "4"),
+            ])),
+            "only the named secrets leave the agent, other bits kept"
+        );
+        assert_eq!(s["vpn"]["secrets"], Variant::from(secrets));
     }
 
     #[test]

@@ -504,26 +504,48 @@ pub fn settings(cfg: &Config, owner: Option<&str>) -> Settings {
     ])
 }
 
-/// Whether [`settings`] sends a key typed into `cfg` under AGENT_OWNED, for an agent to keep.
-pub fn agent_typed(cfg: &Config) -> bool {
-    let agent = |s| matches!(s, Secret::New(_, crate::rules::AGENT_OWNED));
-    agent(cfg.private_secret()) || cfg.peers.iter().any(|p| agent(p.psk_secret()))
+/// The name the secret agent gives a peer's preshared key in the `wireguard` setting.
+fn psk_key(peer: &Peer) -> String {
+    format!("peers.{}.preshared-key", peer.public_key.trim())
+}
+
+/// Each secret of `cfg` as the secret agent names it, with what [`settings`] sends of it.
+fn secrets(cfg: &Config) -> impl Iterator<Item = (String, Secret<'_>)> {
+    let peers = cfg.peers.iter().map(|p| (psk_key(p), p.psk_secret()));
+    std::iter::once(("private-key".to_owned(), cfg.private_secret())).chain(peers)
+}
+
+/// The keys typed into `cfg` that [`settings`] sends under AGENT_OWNED, for an agent to keep,
+/// named as in [`typed_keys`].
+pub fn agent_keys(cfg: &Config) -> Vec<String> {
+    (secrets(cfg))
+        .filter(|(_, s)| matches!(s, Secret::New(_, crate::rules::AGENT_OWNED)))
+        .map(|(k, _)| k)
+        .collect()
+}
+
+/// `cfg` with each of `keys` ([`agent_keys`]) kept in the profile at flags 0 instead.
+pub fn in_profile(mut cfg: Config, keys: &[String]) -> Config {
+    if keys.iter().any(|k| k == "private-key") {
+        cfg.key_flags = 0;
+    }
+    for p in &mut cfg.peers {
+        if keys.contains(&psk_key(p)) {
+            p.psk_flags = 0;
+        }
+    }
+    cfg
 }
 
 /// The secrets typed into `cfg` that [`settings`] sends, as the secret agent names them: the
 /// setting, the key and the value.
 pub fn typed_keys(cfg: &Config) -> Vec<(&'static str, String, &str)> {
-    let mut out = Vec::new();
-    if let Secret::New(v, _) = cfg.private_secret() {
-        out.push(("wireguard", "private-key".to_owned(), v));
-    }
-    for p in &cfg.peers {
-        if let Secret::New(v, _) = p.psk_secret() {
-            let key = format!("peers.{}.preshared-key", p.public_key.trim());
-            out.push(("wireguard", key, v));
-        }
-    }
-    out
+    (secrets(cfg))
+        .filter_map(|(k, s)| match s {
+            Secret::New(v, _) => Some(("wireguard", k, v)),
+            _ => None,
+        })
+        .collect()
 }
 
 /// The `ipv4` and `ipv6` groups: each family's addresses as `manual`, or
@@ -1099,7 +1121,10 @@ AllowedIPs = 0.0.0.0/0
             (&*c.private_key, &*c.peers[0].preshared_key),
             (KEY_A, KEY_A)
         );
-        assert!(!agent_typed(&c), "the agent's own keys are not typed");
+        assert!(
+            agent_keys(&c).is_empty(),
+            "the agent's own keys are not typed"
+        );
         assert!(typed_keys(&c).is_empty());
         let s = settings(&c, None);
         assert!(!s["wireguard"].contains_key("private-key"));
@@ -1110,11 +1135,47 @@ AllowedIPs = 0.0.0.0/0
         assert_eq!(peers[0]["preshared-key-flags"], Variant::from(1u32));
         let mut psk = c.clone();
         psk.peers[0].preshared_key = Psk::new(KEY_B);
-        assert!(agent_typed(&psk), "a changed preshared key is typed");
+        assert_eq!(
+            agent_keys(&psk),
+            [format!("peers.{KEY_B}.preshared-key")],
+            "a changed preshared key is typed"
+        );
         let mut key = c.clone();
         key.private_key = Psk::new(KEY_B);
-        assert!(agent_typed(&key), "a changed private key is typed");
+        assert_eq!(
+            agent_keys(&key),
+            ["private-key"],
+            "a changed private key is typed"
+        );
         assert_eq!(typed_keys(&key).len(), 1);
+    }
+
+    #[test]
+    fn a_preshared_key_kept_in_the_profile_goes_to_its_own_peer_alone() {
+        let mut c = good();
+        c.key_flags = 1;
+        c.peers[0].psk_flags = 1;
+        c.peers[0].preshared_key = Psk::new(KEY_A);
+        c.peers.push(Peer {
+            public_key: KEY_A.into(),
+            preshared_key: Psk::new(KEY_B),
+            psk_flags: 1,
+            ..Peer::default()
+        });
+        let typed = format!("peers.{KEY_A}.preshared-key");
+        assert_eq!(agent_keys(&c).len(), 3);
+        let s = settings(&in_profile(c, std::slice::from_ref(&typed)), None);
+        assert_eq!(s["wireguard"]["private-key-flags"], Variant::from(1u32));
+        let peers =
+            Vec::<HashMap<String, Variant>>::try_from(s["wireguard"]["peers"].clone()).unwrap();
+        assert_eq!(peers[0]["preshared-key"], Variant::from(KEY_A));
+        assert_eq!(
+            peers[0]["preshared-key-flags"],
+            Variant::from(1u32),
+            "the other peer's key stays the agent's"
+        );
+        assert_eq!(peers[1]["preshared-key"], Variant::from(KEY_B));
+        assert_eq!(peers[1]["preshared-key-flags"], Variant::from(0u32));
     }
 
     #[test]

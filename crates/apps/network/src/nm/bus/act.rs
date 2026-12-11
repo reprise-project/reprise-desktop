@@ -127,6 +127,16 @@ pub(super) async fn command(
                 note,
             }))
         }
+        Cmd::SaveWireGuard { conn_path, cfg } => {
+            let note = save_wireguard(conn, conn_path.as_deref(), cfg).await?;
+            let name = cfg.name.trim().to_string();
+            Ok(note.map(|note| NmMsg::VpnSaved { name, note }))
+        }
+        Cmd::SavePluginVpn { name, .. } => {
+            let note = save_plugin_vpn(conn, cmd).await?;
+            let name = name.trim().to_string();
+            Ok(note.map(|note| NmMsg::VpnSaved { name, note }))
+        }
         Cmd::LoadKeys | Cmd::RemoveKeys(_) => {
             super::keys::run(conn, cmd, wakes.clone());
             Ok(None)
@@ -880,33 +890,41 @@ async fn kept_by_agent(uuid: &str, setting: &str, key: &str, since: u64) -> bool
     kept
 }
 
-/// Puts `value` back into the profile at `path` at flags 0, for a secret written AGENT_OWNED
-/// that the agent did not keep, so it isn't left with no copy but NetworkManager's memory. Written
-/// at the profile's `VersionId` ([`update_at`]) and tried twice, as the write before it just went
-/// through.
+/// Writes the profile at `path` as `fresh` makes it from the settings read then, putting the
+/// secrets `what` names back into it at flags 0: secrets written AGENT_OWNED that the agent did not
+/// keep, so they aren't left with no copy but NetworkManager's memory. Written at the profile's
+/// `VersionId` ([`update_at`]) and tried twice, as the write before it just went through. False
+/// when `fresh` gives nothing for the settings read, and nothing is written.
 async fn into_keyfile(
     conn: &Connection,
     path: &str,
-    (setting, key, value): (&str, &str, &str),
-) -> Result<(), Failure> {
-    log::warn!("{setting}/{key} isn't in the keyring; it goes back to the profile");
+    what: &str,
+    fresh: impl Fn(HashMap<String, Props>) -> Option<crate::wg::Settings>,
+) -> Result<bool, Failure> {
+    log::warn!("{what} isn't in the keyring; it goes back to the profile");
     let write = || {
         once_more(|| async {
             let (version, current) = read_versioned(conn, path).await?;
-            let fresh = back_in_profile(current, (setting, key, value));
-            update_at(conn, path, fresh, version).await
+            let Some(settings) = fresh(current) else {
+                return Ok(false);
+            };
+            update_at(conn, path, settings, version)
+                .await
+                .map(|()| true)
         })
     };
-    if let Err(e) = write().await {
-        log::info!("{setting}/{key} of {path} isn't back in the profile ({e:?}); again");
-        return write().await.inspect_err(|e| {
-            log::error!(
-                "{path} keeps {setting}/{key} at flags 1 with no keyring item: \
-                 the key is only in NetworkManager's memory ({e:?})"
-            );
-        });
+    match write().await {
+        Err(e) => {
+            log::info!("{what} of {path} isn't back in the profile ({e:?}); again");
+            write().await.inspect_err(|e| {
+                log::error!(
+                    "{path} keeps {what} at flags 1 with no keyring item: \
+                     the key is only in NetworkManager's memory ({e:?})"
+                );
+            })
+        }
+        written => written,
     }
-    Ok(())
 }
 
 /// `current` with the secret `value` at `setting`/`key` and its flags at 0 ([`into_keyfile`]).
@@ -934,7 +952,179 @@ async fn keyring_or_keyfile(
     if kept_by_agent(uuid, slot.0, slot.1, since).await {
         return Ok(true);
     }
-    into_keyfile(conn, path, slot).await.map(|()| false)
+    let what = format!("{}/{}", slot.0, slot.1);
+    let fresh = |current| Some(back_in_profile(current, slot));
+    into_keyfile(conn, path, &what, fresh).await.map(|_| false)
+}
+
+/// Those of `keys`, secrets of `uuid`'s `setting` written AGENT_OWNED by a write begun at `since`,
+/// whose keyring item did not appear ([`kept_by_agent`]).
+async fn unkept<K: AsRef<str>>(uuid: &str, setting: &str, keys: Vec<K>, since: u64) -> Vec<K> {
+    let kept = (keys.iter()).map(|k| kept_by_agent(uuid, setting, k.as_ref(), since));
+    let kept = futures_util::future::join_all(kept).await;
+    (keys.into_iter().zip(kept))
+        .filter(|(_, kept)| !kept)
+        .map(|(k, _)| k)
+        .collect()
+}
+
+/// This user's login name when the profile `current` is theirs alone.
+async fn own_profile(conn: &Connection, current: &HashMap<String, Props>) -> Option<String> {
+    login_name(conn).await.filter(|me| owned(current, me))
+}
+
+/// A VPN save's note once the secrets `what` names, which the agent did not keep, go back into the
+/// profile at `path` as `fresh` makes it ([`into_keyfile`]). Written only while the profile read
+/// then is still `me`'s alone; otherwise, or when the write fails, they are only in
+/// NetworkManager's memory.
+async fn vpn_into_keyfile(
+    conn: &Connection,
+    path: &str,
+    what: &str,
+    me: &str,
+    fresh: impl Fn(HashMap<String, Props>) -> crate::wg::Settings,
+) -> String {
+    match into_keyfile(conn, path, what, |c| owned(&c, me).then(|| fresh(c))).await {
+        Ok(true) => tr!("nm-key-in-keyfile"),
+        Ok(false) => {
+            log::warn!("{path} is no longer {me}'s alone; it keeps {what} at flags 1");
+            tr!("nm-vpn-secret-in-memory")
+        }
+        Err(_) => tr!("nm-vpn-secret-in-memory"),
+    }
+}
+
+/// Where a VPN save puts the secrets typed for an agent to keep (`typed`): true when they go into
+/// the profile at flags 0 instead, as no agent can keep them and the profile is the user's alone
+/// (`mine`); refused for another profile.
+async fn in_profile_instead(typed: bool, mine: bool) -> Result<bool, Failure> {
+    match typed && !agent_keeps().await {
+        false => Ok(false),
+        true if mine => Ok(true),
+        true => Err(tr!("nm-vpn-secret-not-kept").into()),
+    }
+}
+
+/// A WireGuard save ([`Cmd::SaveWireGuard`]) of the profile at `conn_path`, or a new one; a note
+/// when a key typed for the keyring went to the profile instead, as in [`save_wifi`]. A key the
+/// agent did not keep goes back to a profile that is the user's alone, and is only in
+/// NetworkManager's memory for another, said in the note. The write back sends every secret the
+/// save did: an update carrying any secret drops each held one it leaves out.
+pub(super) async fn save_wireguard(
+    conn: &Connection,
+    conn_path: Option<&str>,
+    cfg: &crate::wg::Config,
+) -> Result<Option<String>, Failure> {
+    let keys = crate::wg::agent_keys(cfg);
+    let Some(path) = conn_path else {
+        let owner = new_owner(conn).await?;
+        let moved = in_profile_instead(!keys.is_empty(), true).await?;
+        let cfg = match moved {
+            true => crate::wg::in_profile(cfg.clone(), &keys),
+            false => cfg.clone(),
+        };
+        add_connection(conn, crate::wg::settings(&cfg, Some(&owner))).await?;
+        return Ok(moved.then(|| tr!("nm-key-in-keyfile")));
+    };
+    let current = settings_of(conn, path).await?;
+    let uuid = uuid_of(&current);
+    let me = match keys.is_empty() {
+        true => None,
+        false => own_profile(conn, &current).await,
+    };
+    let mut cfg = cfg.clone();
+    let mut note = None;
+    if in_profile_instead(!keys.is_empty(), me.is_some()).await? {
+        cfg = crate::wg::in_profile(cfg, &keys);
+        note = Some(tr!("nm-key-in-keyfile"));
+    }
+    let fresh = |current, cfg: &crate::wg::Config| {
+        crate::wg::merge(current, crate::wg::settings(cfg, None))
+    };
+    let typed = crate::wg::typed_keys(&cfg);
+    let told: Vec<_> = (typed.iter())
+        .map(|(s, k, v)| (*s, k.as_str(), *v))
+        .collect();
+    let since = now();
+    typed_update(&uuid, &told, update(conn, path, fresh(current, &cfg))).await?;
+    let unkept = unkept(&uuid, "wireguard", crate::wg::agent_keys(&cfg), since).await;
+    if unkept.is_empty() {
+        return Ok(note);
+    }
+    let Some(me) = me else {
+        log::warn!("{path} keeps {unkept:?} at flags 1 with no keyring item");
+        return Ok(Some(tr!("nm-vpn-secret-in-memory")));
+    };
+    let what = format!("wireguard {unkept:?}");
+    let cfg = crate::wg::in_profile(cfg, &unkept);
+    let back = |c| fresh(c, &cfg);
+    Ok(Some(vpn_into_keyfile(conn, path, &what, &me, back).await))
+}
+
+/// A plugin VPN save ([`Cmd::SavePluginVpn`]); its secrets go where [`save_wireguard`] puts a
+/// WireGuard key, and its note says the same.
+pub(super) async fn save_plugin_vpn(
+    conn: &Connection,
+    cmd: &Cmd,
+) -> Result<Option<String>, Failure> {
+    let Cmd::SavePluginVpn {
+        conn_path,
+        name,
+        data,
+        secrets,
+    } = cmd
+    else {
+        unreachable!("save_plugin_vpn takes Cmd::SavePluginVpn");
+    };
+    let current = settings_of(conn, conn_path).await?;
+    let uuid = uuid_of(&current);
+    let typed: Vec<&str> = secrets.iter().map(|(k, _)| k.as_str()).collect();
+    let keys = crate::nm::vpn_agent_keys(data, &typed);
+    let me = match keys.is_empty() {
+        true => None,
+        false => own_profile(conn, &current).await,
+    };
+    let mut data = data.clone();
+    let mut note = None;
+    if in_profile_instead(!keys.is_empty(), me.is_some()).await? {
+        data = crate::nm::vpn_in_profile(data, &keys);
+        note = Some(tr!("nm-key-in-keyfile"));
+    }
+    let told: Vec<_> = (secrets.iter())
+        .map(|(k, v)| ("vpn", k.as_str(), &**v))
+        .collect();
+    let all = if secrets.is_empty() {
+        HashMap::new()
+    } else {
+        let mut all = vpn_secrets(conn, conn_path).await?;
+        all.extend(secrets.iter().map(|(k, v)| (k.clone(), v.to_string())));
+        all
+    };
+    let fresh = |current, data: &[(String, String)]| {
+        plugin_update(current, name, data, &typed, all.clone())
+    };
+    let since = now();
+    typed_update(&uuid, &told, update(conn, conn_path, fresh(current, &data))).await?;
+    let unkept = unkept(
+        &uuid,
+        "vpn",
+        crate::nm::vpn_agent_keys(&data, &typed),
+        since,
+    )
+    .await;
+    if unkept.is_empty() {
+        return Ok(note);
+    }
+    let Some(me) = me else {
+        log::warn!("{conn_path} keeps {unkept:?} at flags 1 with no keyring item");
+        return Ok(Some(tr!("nm-vpn-secret-in-memory")));
+    };
+    let what = format!("vpn {unkept:?}");
+    let data = crate::nm::vpn_in_profile(data, &unkept);
+    let back = |c| fresh(c, &data);
+    Ok(Some(
+        vpn_into_keyfile(conn, conn_path, &what, &me, back).await,
+    ))
 }
 
 async fn add_connection(conn: &Connection, settings: crate::wg::Settings) -> Result<(), Failure> {
@@ -955,23 +1145,7 @@ pub(super) async fn update(
         .map(|_| ())
 }
 
-/// Whether a VPN save hands a typed secret to an agent to keep, which NetworkManager then writes
-/// nowhere else.
-fn agent_typed(cmd: &Cmd) -> bool {
-    match cmd {
-        Cmd::SaveWireGuard { cfg, .. } => crate::wg::agent_typed(cfg),
-        Cmd::SavePluginVpn { data, secrets, .. } => {
-            let typed: Vec<&str> = secrets.iter().map(|(k, _)| k.as_str()).collect();
-            crate::nm::vpn_agent_typed(data, &typed)
-        }
-        _ => false,
-    }
-}
-
 pub(super) async fn act(conn: &Connection, cmd: &Cmd) -> Result<(), Failure> {
-    if agent_typed(cmd) && !agent_keeps().await {
-        return Err(tr!("nm-vpn-secret-not-kept").into());
-    }
     match cmd {
         Cmd::Disconnect(device) => disconnect(conn, device).await,
         Cmd::Disable(device) => {
@@ -1026,50 +1200,6 @@ pub(super) async fn act(conn: &Connection, cmd: &Cmd) -> Result<(), Failure> {
                 Some(active) => deactivate(conn, active).await,
                 None => Err(tr!("nm-hotspot-not-running").into()),
             }
-        }
-        Cmd::SaveWireGuard { conn_path, cfg } => match conn_path {
-            Some(path) => {
-                let current = settings_of(conn, path).await?;
-                let fresh = crate::wg::settings(cfg, None);
-                let uuid = uuid_of(&current);
-                let typed = crate::wg::typed_keys(cfg);
-                let told: Vec<_> = (typed.iter())
-                    .map(|(s, k, v)| (*s, k.as_str(), *v))
-                    .collect();
-                typed_update(
-                    &uuid,
-                    &told,
-                    update(conn, path, crate::wg::merge(current, fresh)),
-                )
-                .await
-            }
-            None => {
-                let owner = new_owner(conn).await?;
-                add_connection(conn, crate::wg::settings(cfg, Some(&owner))).await
-            }
-        },
-        Cmd::SavePluginVpn {
-            conn_path,
-            name,
-            data,
-            secrets,
-        } => {
-            let current = settings_of(conn, conn_path).await?;
-            let uuid = uuid_of(&current);
-            let told: Vec<_> = (secrets.iter())
-                .map(|(k, v)| ("vpn", k.as_str(), &**v))
-                .collect();
-            let typed: Vec<&str> = secrets.iter().map(|(k, _)| k.as_str()).collect();
-            let secrets = if secrets.is_empty() {
-                HashMap::new()
-            } else {
-                let mut all = vpn_secrets(conn, conn_path).await?;
-                all.extend(secrets.iter().map(|(k, v)| (k.clone(), v.to_string())));
-                all
-            };
-            let changed = plugin_update(current, name, data, &typed, secrets);
-            let update = update(conn, conn_path, changed);
-            typed_update(&uuid, &told, update).await
         }
         Cmd::RenameProfile {
             conn_path, name, ..
@@ -1159,6 +1289,8 @@ pub(super) async fn act(conn: &Connection, cmd: &Cmd) -> Result<(), Failure> {
         | Cmd::Connect { .. }
         | Cmd::VpnUp(_)
         | Cmd::SaveWifi { .. }
+        | Cmd::SaveWireGuard { .. }
+        | Cmd::SavePluginVpn { .. }
         | Cmd::LoadKeys
         | Cmd::RemoveKeys(_) => {
             unreachable!("`command` answers {cmd:?} itself")

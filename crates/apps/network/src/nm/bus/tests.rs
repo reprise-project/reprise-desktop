@@ -1808,11 +1808,13 @@ impl FakeSettings {
 
 /// A saved profile at `path`, its settings made by `settings`, at `VersionId` 7 plus each write.
 /// Records every write in `calls`; the first `stale` writes are refused as changed meanwhile,
-/// and the profile then reads back renamed ([`EDITED`]).
+/// and the profile then reads back renamed ([`EDITED`]). An `Update` leaves it with the settings
+/// `later` makes, when set.
 struct FakeProfile {
     calls: Calls,
     path: &'static str,
     settings: fn() -> HashMap<String, Props>,
+    later: Option<fn() -> HashMap<String, Props>>,
     version: u64,
     stale: u32,
     edited: bool,
@@ -1831,6 +1833,7 @@ impl FakeProfile {
             calls,
             path,
             settings,
+            later: None,
             version: 7,
             stale: 0,
             edited: false,
@@ -1920,6 +1923,9 @@ impl FakeProfile {
             .push(("Update", interactive(&hdr)));
         self.record(None, settings);
         self.version += 1;
+        if let Some(later) = self.later.take() {
+            self.settings = later;
+        }
     }
 
     fn update2(
@@ -2681,48 +2687,100 @@ fn a_rename_rewrites_the_profile_with_the_password_prompt_allowed() {
     assert_eq!(*calls.lock().unwrap(), vec![("Update", true)]);
 }
 
-/// Runs `cmd` against the profile "Home" with the keyring answering whether an agent `keeps`
-/// what it is given: the result and the calls made.
-fn acts_with_keyring(cmd: &Cmd, keeps: bool) -> (Result<(), Failure>, Calls) {
-    let calls = Calls::default();
+/// Saves `cmd` against the profile "Home" made by `profile`, logind naming the user alice and the
+/// keyring answering `keyring` ([`super::act::KEYRING`]): the result and the calls made.
+fn saves_vpn(
+    profile: fn() -> HashMap<String, Props>,
+    cmd: &Cmd,
+    keyring: (bool, bool),
+) -> (Result<Option<NmMsg>, Failure>, Calls) {
+    saves_vpn_to(
+        FakeProfile::new(Calls::default(), HOME, profile),
+        cmd,
+        keyring,
+    )
+}
+
+/// [`saves_vpn`] against `served`, which records into its own calls.
+fn saves_vpn_to(
+    served: FakeProfile,
+    cmd: &Cmd,
+    keyring: (bool, bool),
+) -> (Result<Option<NmMsg>, Failure>, Calls) {
+    let calls = served.calls.clone();
     let (a, b) = std::os::unix::net::UnixStream::pair().unwrap();
-    let recorded = calls.clone();
-    super::act::KEYRING.set(Some((keeps, false)));
+    super::act::KEYRING.set(Some(keyring));
     let result = zbus::block_on(async move {
         let (server, client) = futures_util::future::join(
             zbus::connection::Builder::unix_stream(a)
                 .server(zbus::Guid::generate())
                 .p2p()
-                .serve_at(HOME, FakeProfile::new(recorded, HOME, home))
+                .serve_at(HOME, served)
+                .serve_at("/org/freedesktop/login1/user/self", FakeUser)
                 .build(),
             zbus::connection::Builder::unix_stream(b).p2p().build(),
         )
         .await;
         let (_server, client) = (server.unwrap(), client.unwrap());
-        act(&client, cmd).await
+        let (wakes, _woken) = async_channel::unbounded();
+        command(&client, cmd, &wakes).await
     });
     super::act::KEYRING.set(None);
     (result, calls)
 }
 
-#[test]
-fn a_vpn_secret_typed_for_the_keyring_is_refused_while_no_agent_can_keep_it() {
-    let wireguard = Cmd::SaveWireGuard {
+/// A WireGuard save of "Home" whose private key is typed for the keyring.
+fn wireguard_typed() -> Cmd {
+    Cmd::SaveWireGuard {
         conn_path: Some(HOME.into()),
         cfg: Box::new(crate::wg::Config {
+            name: "Away".into(),
             private_key: Psk::new("typed key"),
             key_flags: AGENT_OWNED,
             ..Default::default()
         }),
-    };
-    let plugin = Cmd::SavePluginVpn {
+    }
+}
+
+/// A plugin VPN save of "Home" whose password is typed for the keyring.
+fn plugin_typed() -> Cmd {
+    Cmd::SavePluginVpn {
         conn_path: HOME.into(),
         name: "Office".into(),
         data: vec![("password-flags".into(), AGENT_OWNED.to_string())],
         secrets: vec![("password".into(), Psk::new("typed password"))],
-    };
-    for cmd in [wireguard, plugin] {
-        let (result, calls) = acts_with_keyring(&cmd, false);
+    }
+}
+
+fn vpn_saved(name: &str, note: String) -> Option<NmMsg> {
+    Some(NmMsg::VpnSaved {
+        name: name.into(),
+        note,
+    })
+}
+
+/// The typed secret and its flags in a write of [`wireguard_typed`] or [`plugin_typed`].
+fn typed_secret(w: &Written) -> (String, String) {
+    match w.settings.get("vpn") {
+        Some(vpn) => {
+            let dict = |key| HashMap::<String, String>::try_from(vpn[key].clone()).unwrap();
+            let (data, secrets) = (dict("data"), dict("secrets"));
+            (secrets["password"].clone(), data["password-flags"].clone())
+        }
+        None => {
+            let wg = &w.settings["wireguard"];
+            (
+                text(wg, "private-key"),
+                uint(wg, "private-key-flags").to_string(),
+            )
+        }
+    }
+}
+
+#[test]
+fn a_vpn_secret_typed_for_the_keyring_of_a_shared_profile_is_refused_while_no_agent_can_keep_it() {
+    for cmd in [wireguard_typed(), plugin_typed()] {
+        let (result, calls) = saves_vpn(home, &cmd, (false, false));
         assert_eq!(
             result,
             Err(Failure::Text(
@@ -2733,10 +2791,147 @@ fn a_vpn_secret_typed_for_the_keyring_is_refused_while_no_agent_can_keep_it() {
             "{cmd:?}"
         );
         assert!(calls.lock().unwrap().is_empty(), "no Update: {cmd:?}");
-        let (result, calls) = acts_with_keyring(&cmd, true);
-        assert_eq!(result, Ok(()), "{cmd:?}");
+        let (result, calls) = saves_vpn(home, &cmd, (true, true));
+        assert_eq!(result, Ok(None), "{cmd:?}");
         assert_eq!(*calls.lock().unwrap(), vec![("Update", true)], "{cmd:?}");
     }
+}
+
+#[test]
+fn a_vpn_secret_typed_for_the_keyring_goes_to_the_users_own_profile_while_no_agent_can_keep_it() {
+    for (cmd, name, typed) in [
+        (wireguard_typed(), "Away", "typed key"),
+        (plugin_typed(), "Office", "typed password"),
+    ] {
+        let (result, calls) = saves_vpn(home_of_alice, &cmd, (false, false));
+        assert_eq!(
+            result,
+            Ok(vpn_saved(name, reprisekit::tr!("nm-key-in-keyfile"))),
+            "{cmd:?}"
+        );
+        assert_eq!(*calls.lock().unwrap(), vec![("Update", true)], "{cmd:?}");
+        let written = calls.written();
+        assert_eq!(typed_secret(&written[0]), (typed.into(), "0".into()));
+    }
+}
+
+#[test]
+fn a_vpn_secret_the_keyring_did_not_keep_goes_back_to_the_users_own_profile() {
+    for (cmd, name, typed) in [
+        (wireguard_typed(), "Away", "typed key"),
+        (plugin_typed(), "Office", "typed password"),
+    ] {
+        let (result, calls) = saves_vpn(home_of_alice, &cmd, (true, false));
+        assert_eq!(
+            result,
+            Ok(vpn_saved(name, reprisekit::tr!("nm-key-in-keyfile"))),
+            "{cmd:?}"
+        );
+        assert_eq!(
+            *calls.lock().unwrap(),
+            vec![("Update", true), ("Update2", true)],
+            "{cmd:?}"
+        );
+        let written = calls.written();
+        let [to_agent, back] = &written[..] else {
+            panic!("a write for the agent and one back into the profile: {written:?}");
+        };
+        let agent_owned = AGENT_OWNED.to_string();
+        assert_eq!(typed_secret(to_agent), (typed.into(), agent_owned));
+        assert_eq!(typed_secret(back), (typed.into(), "0".into()));
+        assert!(
+            back.version.is_some(),
+            "written at the version read after the save"
+        );
+        let (result, calls) = saves_vpn(home_of_alice, &cmd, (true, true));
+        assert_eq!(result, Ok(None), "kept: {cmd:?}");
+        assert_eq!(*calls.lock().unwrap(), vec![("Update", true)], "{cmd:?}");
+    }
+}
+
+#[test]
+fn a_vpn_secret_the_keyring_did_not_keep_stays_out_of_a_shared_profile() {
+    for (cmd, name) in [(wireguard_typed(), "Away"), (plugin_typed(), "Office")] {
+        let (result, calls) = saves_vpn(home, &cmd, (true, false));
+        assert_eq!(
+            result,
+            Ok(vpn_saved(name, reprisekit::tr!("nm-vpn-secret-in-memory"))),
+            "{cmd:?}"
+        );
+        assert_eq!(*calls.lock().unwrap(), vec![("Update", true)], "{cmd:?}");
+    }
+}
+
+#[test]
+fn a_vpn_secret_the_keyring_did_not_keep_stays_out_of_a_profile_shared_since_the_save() {
+    for (cmd, name) in [(wireguard_typed(), "Away"), (plugin_typed(), "Office")] {
+        let served = FakeProfile {
+            later: Some(home),
+            ..FakeProfile::new(Calls::default(), HOME, home_of_alice)
+        };
+        let (result, calls) = saves_vpn_to(served, &cmd, (true, false));
+        assert_eq!(
+            result,
+            Ok(vpn_saved(name, reprisekit::tr!("nm-vpn-secret-in-memory"))),
+            "{cmd:?}"
+        );
+        assert_eq!(*calls.lock().unwrap(), vec![("Update", true)], "{cmd:?}");
+    }
+}
+
+#[test]
+fn a_vpn_secret_that_cannot_go_back_to_the_profile_is_saved_in_memory() {
+    for (cmd, name) in [(wireguard_typed(), "Away"), (plugin_typed(), "Office")] {
+        let served = FakeProfile {
+            stale: u32::MAX,
+            ..FakeProfile::new(Calls::default(), HOME, home_of_alice)
+        };
+        let (result, calls) = saves_vpn_to(served, &cmd, (true, false));
+        assert_eq!(
+            result,
+            Ok(vpn_saved(name, reprisekit::tr!("nm-vpn-secret-in-memory"))),
+            "{cmd:?}"
+        );
+        assert_eq!(calls.lock().unwrap()[0], ("Update", true), "{cmd:?}");
+        assert_eq!(
+            calls.lock().unwrap().len(),
+            5,
+            "two writes back, each read again once"
+        );
+    }
+}
+
+#[test]
+fn a_preshared_key_the_keyring_did_not_keep_goes_back_to_its_own_peer() {
+    let peer = |public_key: &str, psk: &str| crate::wg::Peer {
+        public_key: public_key.into(),
+        preshared_key: Psk::new(psk),
+        psk_flags: AGENT_OWNED,
+        agent_psk: Psk::new("held"),
+        ..Default::default()
+    };
+    let cmd = Cmd::SaveWireGuard {
+        conn_path: Some(HOME.into()),
+        cfg: Box::new(crate::wg::Config {
+            name: "Away".into(),
+            stored_key: true,
+            peers: vec![peer("peer a", "held"), peer("peer b", "typed psk")],
+            ..Default::default()
+        }),
+    };
+    let (result, calls) = saves_vpn(home_of_alice, &cmd, (true, false));
+    assert_eq!(
+        result,
+        Ok(vpn_saved("Away", reprisekit::tr!("nm-key-in-keyfile")))
+    );
+    let written = calls.written();
+    let [_, back] = &written[..] else {
+        panic!("a write for the agent and one back into the profile: {written:?}");
+    };
+    let peers = Vec::<Props>::try_from(back.settings["wireguard"]["peers"].clone()).unwrap();
+    let psk = |p: &Props| (text(p, "preshared-key"), uint(p, "preshared-key-flags"));
+    assert_eq!(psk(&peers[0]), (String::new(), AGENT_OWNED), "the agent's");
+    assert_eq!(psk(&peers[1]), ("typed psk".into(), 0));
 }
 
 #[test]
@@ -2755,8 +2950,8 @@ fn a_vpn_secret_typed_for_the_profile_is_saved_with_no_agent() {
         secrets: vec![("password".into(), Psk::new("typed password"))],
     };
     for cmd in [wireguard, plugin] {
-        let (result, calls) = acts_with_keyring(&cmd, false);
-        assert_eq!(result, Ok(()), "{cmd:?}");
+        let (result, calls) = saves_vpn(home, &cmd, (false, false));
+        assert_eq!(result, Ok(None), "{cmd:?}");
         assert_eq!(*calls.lock().unwrap(), vec![("Update", true)], "{cmd:?}");
     }
 }
