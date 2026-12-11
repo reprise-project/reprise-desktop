@@ -816,7 +816,7 @@ impl State {
         let app = crate::spawn::command_app(&terminal, &self.app_index);
         let launch = self.new_launch();
         let argv = reprisefs::apps::terminal_argv(&terminal);
-        crate::spawn::spawn_argv_in(&argv, app.as_ref(), Some(dir), &self.env, Some(&launch));
+        self.spawn_in_folder(&argv, app.as_ref(), Some(dir), &launch, |_, _| {});
     }
 
     /// The line typed in Run box `from`: one that names a folder opens it in Explorer, a document
@@ -1166,14 +1166,52 @@ impl State {
         dir: Option<&std::path::Path>,
         launch: &crate::spawn::Launch,
     ) {
-        let started = crate::spawn::spawn_argv_in(argv, Some(app), dir, &self.env, Some(launch));
-        if let Some(dir) = dir.filter(|d| !started && !d.is_dir()) {
-            let name = reprisefs::apps::entry_for_app_id(&self.app_index, app, |_| true)
-                .map_or_else(|| app.as_str().to_string(), |e| e.name.clone());
-            self.exec_refused(&reprisefs::apps::ExecRefused {
+        let entry = app.clone();
+        let no_folder = move |state: &mut State, dir: std::path::PathBuf| {
+            let name = reprisefs::apps::entry_for_app_id(&state.app_index, &entry, |_| true)
+                .map_or_else(|| entry.as_str().to_string(), |e| e.name.clone());
+            state.exec_refused(&reprisefs::apps::ExecRefused {
                 name,
-                why: Box::new(reprisefs::apps::Refusal::Folder(dir.to_path_buf())),
+                why: Box::new(reprisefs::apps::Refusal::Folder(dir)),
             });
+        };
+        self.spawn_in_folder(argv, Some(app), dir, launch, no_folder);
+    }
+
+    /// [`crate::spawn::spawn_argv_in`]; one with a `dir` runs on a start thread, as the chdir
+    /// before its exec waits on the folder's mount, and is dropped once it has waited
+    /// [`crate::fsjobs::START_WAIT`] for one. A `dir` that is no folder starts nothing and runs
+    /// `no_folder` on the loop.
+    pub fn spawn_in_folder(
+        &mut self,
+        argv: &[std::ffi::OsString],
+        app: Option<&AppId>,
+        dir: Option<&std::path::Path>,
+        launch: &crate::spawn::Launch,
+        no_folder: impl FnOnce(&mut State, std::path::PathBuf) + Send + 'static,
+    ) {
+        let Some(dir) = dir else {
+            crate::spawn::spawn_argv_in(argv, app, None, &self.env, Some(launch));
+            return;
+        };
+        let (argv, app, dir) = (argv.to_vec(), app.cloned(), dir.to_path_buf());
+        let (env, launch) = (self.env.clone(), launch.clone());
+        let program = argv.first().cloned();
+        let (asked, wait) = (std::time::Instant::now(), self.fsjobs.start_wait());
+        self.fsjobs.drop_unwanted_starts();
+        let queued = self.spawn_start_job(
+            move || {
+                if !dir.is_dir() {
+                    log::warn!("start {:?}: its folder is gone", argv.first());
+                    return Box::new(move |state: &mut State| no_folder(state, dir));
+                }
+                crate::spawn::spawn_argv_in(&argv, app.as_ref(), Some(&dir), &env, Some(&launch));
+                Box::new(|_| {})
+            },
+            Box::new(move || asked.elapsed() < wait),
+        );
+        if !queued {
+            log::error!("start {program:?}: no thread to start it on");
         }
     }
 
@@ -3445,6 +3483,92 @@ pub(crate) mod tests {
             START_TIMERS_FIRED.get(),
             0,
             "its wait limit went with the start"
+        );
+    }
+
+    /// An entry `id` running a program the session refuses, in folder `dir`.
+    fn entry_in(id: &str, dir: &std::path::Path) -> reprisefs::apps::AppEntry {
+        reprisefs::apps::AppEntry {
+            plain_name: None,
+            name: format!("{id} entry"),
+            exec_line: format!("{id}-program"),
+            terminal: false,
+            id: format!("{id}.desktop").parse().unwrap(),
+            icon: None,
+            startup_wm_class: None,
+            categories: Vec::new(),
+            mime_types: Vec::new(),
+            shown: true,
+            path: Some(dir.to_path_buf()),
+            actions: Vec::new(),
+            dbus_activatable: false,
+        }
+    }
+
+    #[test]
+    fn a_start_in_a_folder_waits_for_a_start_thread_and_not_the_loop() {
+        let mut h = desk();
+        crate::fsjobs::setup(&mut h.state);
+        h.state.env.refuses_programs = true;
+        h.state.config.terminal = "reprise-test-folder-terminal".into();
+        let entry = entry_in("reprise-test-folder-entry", &std::env::temp_dir());
+        h.state.fsjobs.hold_start_threads(true);
+        h.state.launch_entry(&entry);
+        h.state.spawn_terminal_in(&std::env::temp_dir());
+        assert_eq!(h.state.fsjobs.starts_waiting(), 2, "both wait for a thread");
+        let app = entry.id.app_id().to_string();
+        let terminal = "reprise-test-folder-terminal";
+        assert!(
+            !crate::spawn::refused(&app),
+            "the entry was not started on the loop"
+        );
+        assert!(
+            !crate::spawn::refused(terminal),
+            "the terminal was not started on the loop"
+        );
+        h.state.fsjobs.hold_start_threads(false);
+        h.until("both starts", |_| {
+            crate::spawn::refused(&app) && crate::spawn::refused(terminal)
+        });
+    }
+
+    #[test]
+    fn a_start_in_a_folder_that_is_gone_opens_the_folder_box_and_starts_nothing() {
+        let mut h = desk();
+        crate::fsjobs::setup(&mut h.state);
+        h.state.env.refuses_programs = true;
+        let gone = std::env::temp_dir().join(format!("reprise-gone-{}", std::process::id()));
+        let entry = entry_in("reprise-test-gone-folder-entry", &gone);
+        h.state.app_index = vec![entry.clone()];
+        h.state.launch_entry(&entry);
+        h.until("the box", |s| !s.dialogs.views.is_empty());
+        let shown = &h.state.dialogs.views[0].dialog.title;
+        assert_eq!(
+            shown, "reprise-test-gone-folder-entry entry",
+            "titled by the entry"
+        );
+        h.until("the start thread ends", |s| s.fsjobs.starts_idle());
+        assert!(
+            !crate::spawn::refused(&entry.id.app_id().to_string()),
+            "nothing started"
+        );
+    }
+
+    #[test]
+    fn a_start_in_a_folder_that_waited_past_the_start_wait_is_dropped() {
+        let mut h = desk();
+        crate::fsjobs::setup(&mut h.state);
+        h.state.env.refuses_programs = true;
+        h.state.fsjobs.start_wait = Some(Duration::ZERO);
+        let entry = entry_in("reprise-test-late-folder-entry", &std::env::temp_dir());
+        h.state.fsjobs.hold_start_threads(true);
+        h.state.launch_entry(&entry);
+        assert_eq!(h.state.fsjobs.starts_waiting(), 1, "it waits for a thread");
+        h.state.fsjobs.hold_start_threads(false);
+        assert!(h.state.fsjobs.starts_idle(), "the late start is dropped");
+        assert!(
+            !crate::spawn::refused(&entry.id.app_id().to_string()),
+            "nothing started"
         );
     }
 

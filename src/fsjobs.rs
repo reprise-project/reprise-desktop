@@ -155,7 +155,7 @@ impl FsJobs {
         thread(tx, work, None)
     }
 
-    /// Starts waiting jobs on the threads that have come back.
+    /// Starts the waiting jobs still wanted on the threads that have come back.
     fn start_waiting(&mut self, now: Instant) {
         let Some(tx) = self.tx.clone() else {
             return;
@@ -209,9 +209,12 @@ impl Pool {
     fn start_waiting(&mut self, tx: &Sender<OnLoop>, what: &str, now: Instant) {
         let mut started = false;
         while self.running.load(Ordering::Acquire) < MAX_THREADS {
-            let Some((work, _)) = self.waiting.pop_front() else {
+            let Some((work, wanted)) = self.waiting.pop_front() else {
                 break;
             };
+            if wanted.is_some_and(|w| !w()) {
+                continue;
+            }
             self.spawn(tx.clone(), work, now);
             started = true;
         }

@@ -1300,13 +1300,7 @@ fn restore_now(state: &mut State, autostarted: &[Entry]) {
         log::info!("session: restoring {} ({id})", s.app_id);
         for argv in argvs {
             let bare = crate::spawn::Launch::at_login();
-            crate::spawn::spawn_argv_in(
-                argv,
-                Some(&id.app_id()),
-                dir.as_deref(),
-                &state.env,
-                Some(&bare),
-            );
+            state.spawn_in_folder(argv, Some(&id.app_id()), dir.as_deref(), &bare, |_, _| {});
         }
     }
     await_windows(state, &started, now);
@@ -1367,9 +1361,10 @@ pub fn settle_restart(state: &mut State, app_id: &str) {
         let Ok(argv) = reprisefs::apps::launch_argv(e, &state.config.terminal) else {
             return TimeoutAction::Drop;
         };
+        let (id, dir) = (e.id.app_id(), e.path.clone());
         for _ in 0..n {
             let bare = crate::spawn::Launch::at_login();
-            crate::spawn::spawn_argv_in(&argv, Some(&e.id.app_id()), e.path.as_deref(), &state.env, Some(&bare));
+            state.spawn_in_folder(&argv, Some(&id), dir.as_deref(), &bare, |_, _| {});
         }
         state.session.restoring.restarted(&app, n);
         TimeoutAction::Drop
@@ -2700,6 +2695,25 @@ mod tests {
         restore(&mut h.state, &[]);
         assert_eq!(crate::spawn::recorded().len(), 1, "foot starts");
         assert!(h.state.session.started);
+    }
+
+    #[test]
+    fn a_restored_app_with_a_working_folder_waits_for_a_start_thread() {
+        let mut h = crate::harness::Harness::new();
+        crate::fsjobs::setup(&mut h.state);
+        h.state.env.refuses_programs = true;
+        let id = "reprise-test-restore-in-folder";
+        h.state.app_index = vec![AppEntry {
+            path: Some(std::env::temp_dir()),
+            ..app(id, id, None)
+        }];
+        h.state.session.apps = vec![saved(id, &format!("{id}.desktop"), 0)];
+        h.state.fsjobs.hold_start_threads(true);
+        restore_now(&mut h.state, &[]);
+        assert_eq!(h.state.fsjobs.starts_waiting(), 1, "it waits for a thread");
+        assert!(!crate::spawn::refused(id), "it was not started on the loop");
+        h.state.fsjobs.hold_start_threads(false);
+        h.until("the start", |_| crate::spawn::refused(id));
     }
 
     #[test]
