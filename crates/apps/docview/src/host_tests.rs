@@ -1692,3 +1692,50 @@ fn a_deep_zoom_settles_once_the_view_is_drawn() {
     );
     assert!(v.cache.bytes() <= view::CACHE_BYTES);
 }
+
+#[test]
+fn the_bands_at_a_page_boundary_fit_the_cache_together_on_a_large_output() {
+    let mut v = opened(fixture::pages(&[(612, 792); 3]));
+    let mut ctx = test_ctx().with_size((3840, 2160));
+    v.follow_scale(MAIN, 2, &mut ctx);
+    key(&mut v, u32::from(b'0'), true, &mut ctx);
+    for _ in 0..6 {
+        key(&mut v, u32::from(b'='), true, &mut ctx);
+    }
+    let f = ctx.at_scale(2, |ctx| v.frame(ctx)).unwrap();
+    assert_eq!(f.scale, 8.0 * 2.0 * view::POINT);
+    v.pages.top = f.col.rects[1].y - f.lay.device_view().height / 2;
+    v.pages.pan(0, 0, &f.lay);
+    let mut asked = Vec::new();
+    for _ in 0..6 {
+        let mut c = Canvas::with_scale(3840, 2160, 2);
+        ctx.at_scale(2, |ctx| v.draw(MAIN, &mut c, ctx));
+        asked.push(v.wants.len());
+        let jobs: Vec<Job> = v.wants.iter().map(|w| w.job).collect();
+        for (job, seq) in jobs.into_iter().zip(v.seen + 1..) {
+            let Job::Draw(a) = job else { continue };
+            let px = vec![0; a.rect[2] as usize * a.rect[3] as usize];
+            v.handle(Msg::Drawn {
+                generation: v.generation,
+                seq,
+                key: job,
+                got: Ok(Got::Pixels(px)),
+            });
+        }
+    }
+    assert!(
+        asked[2..].iter().all(|n| *n == 0),
+        "after the first replies nothing is asked again: {asked:?}"
+    );
+    assert!(v.cache.bytes() <= view::CACHE_BYTES);
+    let f = ctx.at_scale(2, |ctx| v.frame(ctx)).unwrap();
+    assert_eq!(f.shown(), 0..2, "the first two pages share the view");
+    let sizes = v.doc.as_ref().unwrap().pages.clone();
+    for i in f.shown() {
+        let need = pages::need(&f, i, sizes[i]).unwrap();
+        assert!(
+            v.cache.find(i as u32, f.scale as f32, need).is_some(),
+            "page {i}'s part in view is drawn"
+        );
+    }
+}

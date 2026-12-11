@@ -3,7 +3,8 @@
 //!
 //! A page whose picture at the zoom stays under [`WHOLE`] pixels is drawn whole, so scrolling
 //! over it asks nothing more. A larger one is drawn in bands: the part in view and half a view
-//! round it, its edges snapped to [`SNAP`] px so a small scroll stays inside the last band.
+//! round it, its edges snapped to [`SNAP`] px so a small scroll stays inside the last band. The
+//! pages in view share three quarters of the cache, so a band past its share loses its margins.
 
 use reprisekit::controls::imageview;
 use reprisekit::raster::Canvas;
@@ -57,10 +58,17 @@ pub fn step(ratio: f64, up: bool, max: f64) -> f64 {
 }
 
 /// The rect of a page `size` points at `scale` device px per point to draw while its part
-/// `shown` (x, y, width, height in page px) is in a view `view` px.
-pub fn piece(size: (f32, f32), scale: f64, shown: [u32; 4], view: (u32, u32)) -> [u32; 4] {
+/// `shown` (x, y, width, height in page px) is in a view `view` px, at most `cap` px in area.
+pub fn piece(
+    size: (f32, f32),
+    scale: f64,
+    shown: [u32; 4],
+    view: (u32, u32),
+    cap: u64,
+) -> [u32; 4] {
+    let cap = cap.min(proto::MAX_AREA);
     let (pw, ph) = proto::page_px(size, scale as f32);
-    if u64::from(pw) * u64::from(ph) <= WHOLE {
+    if u64::from(pw) * u64::from(ph) <= WHOLE.min(cap) {
         return [0, 0, pw, ph];
     }
     let span = |at: u32, len: u32, room: u32, snap: u32, page: u32| {
@@ -74,7 +82,7 @@ pub fn piece(size: (f32, f32), scale: f64, shown: [u32; 4], view: (u32, u32)) ->
         let (y0, y1) = span(shown[1], shown[3], room.1, snap, ph);
         [x0, y0, x1 - x0, y1 - y0]
     };
-    let fits = |r: &[u32; 4]| u64::from(r[2]) * u64::from(r[3]) <= proto::MAX_AREA;
+    let fits = |r: &[u32; 4]| u64::from(r[2]) * u64::from(r[3]) <= cap;
     // Past the area cap the margins go first, then the snapping, so the band holds the part
     // shown whenever that alone fits.
     let tries = [
@@ -91,7 +99,7 @@ pub fn piece(size: (f32, f32), scale: f64, shown: [u32; 4], view: (u32, u32)) ->
         return r;
     }
     let r = band((0, 0), 1);
-    let rows = (proto::MAX_AREA / u64::from(r[2])).min(u64::from(MAX_SIDE)) as u32;
+    let rows = (cap / u64::from(r[2])).clamp(1, u64::from(MAX_SIDE)) as u32;
     [r[0], r[1], r[2], r[3].min(rows)]
 }
 
@@ -249,7 +257,7 @@ mod tests {
     #[test]
     fn a_page_under_the_whole_limit_is_drawn_whole() {
         assert_eq!(
-            piece(LETTER, 2.0, [0, 100, 800, 600], (800, 600)),
+            piece(LETTER, 2.0, [0, 100, 800, 600], (800, 600), proto::MAX_AREA),
             [0, 0, 1224, 1584]
         );
     }
@@ -257,15 +265,39 @@ mod tests {
     #[test]
     fn a_large_page_is_drawn_in_snapped_bands_round_the_view() {
         // 12240 x 15840 px: past the whole limit.
-        let r = piece(LETTER, 20.0, [1000, 5000, 800, 600], (800, 600));
+        let r = piece(
+            LETTER,
+            20.0,
+            [1000, 5000, 800, 600],
+            (800, 600),
+            proto::MAX_AREA,
+        );
         assert_eq!(r, [512, 4608, 2048, 1536]);
         assert!(holds(r, [1000, 5000, 800, 600]));
-        let near = piece(LETTER, 20.0, [1010, 5010, 800, 600], (800, 600));
+        let near = piece(
+            LETTER,
+            20.0,
+            [1010, 5010, 800, 600],
+            (800, 600),
+            proto::MAX_AREA,
+        );
         assert_eq!(near, r, "a small scroll asks for the same band");
-        let end = piece(LETTER, 20.0, [11_440, 15_240, 800, 600], (800, 600));
+        let end = piece(
+            LETTER,
+            20.0,
+            [11_440, 15_240, 800, 600],
+            (800, 600),
+            proto::MAX_AREA,
+        );
         assert_eq!(end[0] + end[2], 12_240, "held to the page's right edge");
         assert_eq!(end[1] + end[3], 15_840, "and its bottom");
-        let huge = piece(LETTER, 80.0, [0, 0, 100_000, 100_000], (100_000, 100_000));
+        let huge = piece(
+            LETTER,
+            80.0,
+            [0, 0, 100_000, 100_000],
+            (100_000, 100_000),
+            proto::MAX_AREA,
+        );
         assert!(huge[2] <= MAX_SIDE && huge[3] <= MAX_SIDE);
         assert!(u64::from(huge[2]) * u64::from(huge[3]) <= proto::MAX_AREA);
     }
@@ -273,9 +305,24 @@ mod tests {
     #[test]
     fn a_band_for_a_large_view_still_holds_the_part_shown() {
         let shown = [1000, 5000, 7680, 4320];
-        let r = piece(LETTER, 20.0, shown, (7680, 4320));
+        let r = piece(LETTER, 20.0, shown, (7680, 4320), proto::MAX_AREA);
         assert!(holds(r, shown), "{r:?}");
         assert!(u64::from(r[2]) * u64::from(r[3]) <= proto::MAX_AREA);
+    }
+
+    #[test]
+    fn a_capped_band_holds_the_part_shown_within_its_cap() {
+        let shown = [1000, 5000, 7680, 2000];
+        let cap = 7680 * 3000;
+        let r = piece(LETTER, 20.0, shown, (7680, 4320), cap);
+        assert!(holds(r, shown), "{r:?}");
+        assert!(u64::from(r[2]) * u64::from(r[3]) <= cap, "{r:?}");
+        let whole = piece(LETTER, 2.0, [0, 0, 1224, 100], (1224, 100), 1224 * 400);
+        assert_eq!(
+            whole,
+            [0, 0, 1224, 100],
+            "a page past its cap is not drawn whole"
+        );
     }
 
     #[test]

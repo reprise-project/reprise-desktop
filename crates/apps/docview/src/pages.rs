@@ -87,7 +87,7 @@ fn hash_boxes(boxes: &[[f32; 4]], h: &mut impl Hasher) {
     boxes.iter().for_each(|b| b.map(f32::to_bits).hash(h));
 }
 
-fn need(f: &Frame, i: usize, size: (f32, f32)) -> Option<[u32; 4]> {
+pub(crate) fn need(f: &Frame, i: usize, size: (f32, f32)) -> Option<[u32; 4]> {
     let r = f.page(i);
     let (pw, ph) = proto::page_px(size, f.scale as f32);
     let seen =
@@ -404,19 +404,24 @@ impl Viewer {
         let view = (b.width as u32, b.height as u32);
         let shown = f.shown();
         let bytes = |r: [u32; 4]| u64::from(r[2]) * u64::from(r[3]) * 4;
+        let area = |r: [u32; 4]| u64::from(r[2]) * u64::from(r[3]);
+        // The pages in view share three quarters of the cache; the quarter left over holds the
+        // sidebar's thumbnails. Each band gets its part in view and an equal share of the rest,
+        // worked out from every page shown so a band keeps its size as another lands.
+        let needs: Vec<(usize, [u32; 4])> = (shown.clone())
+            .filter(|i| !self.failed.contains(&(*i as u32)))
+            .filter_map(|i| Some((i, need(f, i, sizes[i])?)))
+            .collect();
+        let budget = view::CACHE_BYTES as u64 * 3 / 4;
+        let spare = (budget / 4).saturating_sub(needs.iter().map(|(_, n)| area(*n)).sum());
+        let share = spare / needs.len().max(1) as u64;
         let mut in_view = 0;
-        for i in shown.clone() {
-            if self.failed.contains(&(i as u32)) {
-                continue;
-            }
-            let Some(need) = need(f, i, sizes[i]) else {
-                continue;
-            };
+        for (i, need) in needs {
             if let Some(p) = self.cache.find(i as u32, sc, need) {
                 in_view += bytes(p.rect);
                 continue;
             }
-            let rect = piece(sizes[i], f.scale, need, view);
+            let rect = piece(sizes[i], f.scale, need, view, area(need) + share);
             in_view += bytes(rect);
             wants.push(Ask {
                 page: i as u32,
@@ -428,12 +433,9 @@ impl Viewer {
         if next < sizes.len() && !self.failed.contains(&(next as u32)) {
             let (pw, ph) = proto::page_px(sizes[next], sc);
             let need = [0, 0, pw, ph.min(b.height.max(1) as u32)];
-            let rect = piece(sizes[next], f.scale, need, view);
-            // A next page that cannot sit in the cache beside the pages in view would evict them;
-            // the quarter left over holds the sidebar's thumbnails.
-            if self.cache.find(next as u32, sc, need).is_none()
-                && in_view + bytes(rect) <= view::CACHE_BYTES as u64 * 3 / 4
-            {
+            let rect = piece(sizes[next], f.scale, need, view, proto::MAX_AREA);
+            // A next page that cannot sit in the cache beside the pages in view would evict them.
+            if self.cache.find(next as u32, sc, need).is_none() && in_view + bytes(rect) <= budget {
                 wants.push(Ask {
                     page: next as u32,
                     scale: sc,
