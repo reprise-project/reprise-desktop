@@ -140,6 +140,9 @@ pub fn first_graphemes(text: &str, n: usize) -> &str {
 mod bidi;
 #[cfg(test)]
 mod bidi_tests;
+pub(crate) mod contrast;
+#[cfg(test)]
+mod contrast_tests;
 pub(crate) mod cut;
 #[cfg(test)]
 mod emoji_tests;
@@ -157,6 +160,7 @@ mod wrap;
 
 pub use crate::fontfallback::Lang;
 pub(crate) use bidi::{has_rtl, rtl_paragraph};
+pub use contrast::{Contrast, current_contrast, set_contrast};
 pub use cut::Cut;
 pub use fonts::families;
 pub(crate) use fonts::font_bytes;
@@ -909,6 +913,8 @@ pub struct TextRenderer {
     /// Smoothed text on an opaque scale-1 canvas draws in this subpixel order
     /// ([`TextRenderer::for_target`]).
     subpixel: Option<Lcd>,
+    /// Smoothed text draws at this contrast; `None` takes [`current_contrast`].
+    contrast: Option<Contrast>,
     /// Lines draw as paragraphs this way, right to left when true; `None` takes each line's first
     /// strong character ([`TextRenderer::paragraph`]).
     para: Option<bool>,
@@ -1058,6 +1064,7 @@ impl TextRenderer {
             shapers: Rc::default(),
             lang: None,
             subpixel: None,
+            contrast: None,
         }
     }
 
@@ -1102,6 +1109,16 @@ impl TextRenderer {
         }
     }
 
+    /// These faces drawing smoothed text at `level` whatever [`set_contrast`] says.
+    pub fn with_contrast(&self, level: Contrast) -> TextRenderer {
+        self.copy_with(&|t| t.contrast = Some(level))
+    }
+
+    /// The contrast smoothed text draws at here.
+    pub(crate) fn contrast(&self) -> Contrast {
+        self.contrast.unwrap_or_else(current_contrast)
+    }
+
     fn prescaled_copy(&self) -> TextRenderer {
         self.copy_with(&|t| t.prescaled = true)
     }
@@ -1123,6 +1140,7 @@ impl TextRenderer {
         t.para = self.para;
         t.lang = self.lang;
         t.subpixel = self.subpixel;
+        t.contrast = self.contrast;
         set(&mut t);
         t
     }
@@ -1578,7 +1596,8 @@ impl TextRenderer {
             return false;
         }
         let (w, h) = (l.width, l.height);
-        canvas.blit_mask_lcd(x, y, w, h, &l.plane, order, color, &lcd::LINEAR, clip);
+        let map = contrast::curve(self.contrast(), color).unwrap_or(&lcd::LINEAR);
+        canvas.blit_mask_lcd(x, y, w, h, &l.plane, order, color, map, clip);
         true
     }
 
@@ -2883,7 +2902,14 @@ impl TextRenderer {
                         {
                             return;
                         }
-                        canvas.blit_mask(gx, gy, w, h, &g.bitmap, color, g.smooth, clip);
+                        match contrast::curve(self.contrast(), color).filter(|_| g.smooth) {
+                            Some(map) => {
+                                canvas.blit_mask_mapped(gx, gy, w, h, &g.bitmap, color, map, clip)
+                            }
+                            None => {
+                                canvas.blit_mask(gx, gy, w, h, &g.bitmap, color, g.smooth, clip)
+                            }
+                        }
                     }
                     (None, Pass::Colour) => {}
                 }

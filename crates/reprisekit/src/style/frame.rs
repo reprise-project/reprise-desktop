@@ -2,7 +2,7 @@ use crate::frame::{ButtonSet, CaptionButton, FrameGeometry, FrameState, Glow};
 use crate::icon;
 use crate::raster::{Canvas, Rect};
 use crate::style::{GlowMask, Part, State, Style, TitleGlow};
-use crate::text::{Align, TextRenderer};
+use crate::text::{Align, Contrast, TextRenderer};
 use crate::theme::{Color, Theme};
 
 fn button_part(kind: CaptionButton, maximized: bool) -> Part {
@@ -240,7 +240,7 @@ fn draw_title(
 
     if translucent {
         if let (Some(title), Some(run)) = (title, run) {
-            title.ink(canvas, ink);
+            title.ink(canvas, ink, run.text.contrast());
             let (x, clip) = (run.clip.x, run.clip);
             let colour = run.text.colour_only();
             colour.draw_run(
@@ -410,18 +410,16 @@ impl TitleMask {
         );
     }
 
-    fn ink(&self, canvas: &mut Canvas, ink: Color) {
+    /// Inks the title at `level`: the mask was drawn white on clear pixels, which take coverage
+    /// as it is, so the contrast curve applies here.
+    fn ink(&self, canvas: &mut Canvas, ink: Color, level: Contrast) {
         let all = canvas.bounds();
-        canvas.blit_mask(
-            self.x,
-            self.y,
-            self.width,
-            self.height,
-            self.ink_coverage.as_ref().unwrap_or(&self.coverage),
-            ink,
-            true,
-            all,
-        );
+        let mask = self.ink_coverage.as_ref().unwrap_or(&self.coverage);
+        let (x, y, w, h) = (self.x, self.y, self.width, self.height);
+        match crate::text::contrast::curve(level, ink) {
+            Some(map) => canvas.blit_mask_mapped(x, y, w, h, mask, ink, map, all),
+            None => canvas.blit_mask(x, y, w, h, mask, ink, true, all),
+        }
     }
 }
 
@@ -616,6 +614,32 @@ mod tests {
             shadow_seen |= off[i] != bare[i];
         }
         assert!(shadow_seen, "the shadow shows past the title");
+    }
+
+    #[test]
+    fn a_translucent_glass_title_inks_heavier_at_a_higher_contrast() {
+        use crate::text::Contrast;
+        let theme = theme_for(Interface::Glass);
+        let style = theme.look.style().unwrap();
+        let g = FrameGeometry::layout(&theme.metrics, 300, 200, false, Chrome::WINDOW);
+        let draw = |level| {
+            let text = TextRenderer::load(&style.caption_text.font()).with_contrast(level);
+            let mut c = Canvas::new(g.total.0 as u32, g.total.1 as u32);
+            let st = FrameState {
+                title: "Notes",
+                ..state(true, false)
+            };
+            draw_frame(&mut c, style, &theme, &text, &g, &st);
+            c.pixels
+        };
+        let ink = |px: &[u32]| -> u64 { px.iter().map(|&p| u64::from((p >> 8) & 0xFF)).sum() };
+        let (off, mild, strong) = (
+            draw(Contrast::Off),
+            draw(Contrast::Mild),
+            draw(Contrast::Strong),
+        );
+        assert!(ink(&mild) < ink(&off), "mild inks darker than off");
+        assert!(ink(&strong) < ink(&mild), "strong inks darker than mild");
     }
 
     #[test]

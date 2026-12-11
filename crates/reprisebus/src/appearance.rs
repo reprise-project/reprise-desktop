@@ -25,6 +25,8 @@ pub const FONT_FAMILY: &str = "font-family";
 pub const FONT_ANTIALIAS: &str = "font-antialias";
 /// `[fonts] subpixel`, `off`, `auto`, `rgb` or `bgr`.
 pub const FONT_SUBPIXEL: &str = "font-subpixel";
+/// `[fonts] contrast`, `off`, `mild` or `strong`.
+pub const FONT_CONTRAST: &str = "font-contrast";
 
 /// The look's mode in force, `light` or `dark`, as `REPRISE_MODE`: `[appearance] mode`, or under
 /// its schedule the compositor's pick.
@@ -58,7 +60,7 @@ pub const DOUBLE_CLICK_MS: &str = "double-click-ms";
 /// `[effects] reduce_motion`, `true` or `false`.
 pub const REDUCE_MOTION: &str = "reduce-motion";
 
-const KEYS: [&str; 18] = [
+const KEYS: [&str; 19] = [
     INTERFACE,
     BLUE_VARIANT,
     MODE,
@@ -74,6 +76,7 @@ const KEYS: [&str; 18] = [
     FONT_FAMILY,
     FONT_ANTIALIAS,
     FONT_SUBPIXEL,
+    FONT_CONTRAST,
     TEXT_SIZE,
     DOUBLE_CLICK_MS,
     REDUCE_MOTION,

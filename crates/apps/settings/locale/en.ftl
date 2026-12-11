@@ -114,6 +114,10 @@ choices-subpixels-off = Off
 choices-subpixels-auto = Automatic
 choices-subpixels-rgb = RGB
 choices-subpixels-bgr = BGR
+# contrasts
+choices-contrasts-off = Off
+choices-contrasts-mild = Mild
+choices-contrasts-strong = Strong
 # modes
 choices-modes-light = Light
 choices-modes-dark = Dark
@@ -273,6 +277,8 @@ pages-appearance-reprise-text = Reprise text:
 pages-appearance-smooth-the-edges = S&mooth the edges
 # The order of a screen's red, green and blue stripes that smoothed text draws its edges in.
 pages-appearance-subpixels = S&ubpixels:
+# How much heavier smoothed text in dark ink draws.
+pages-appearance-contrast = Co&ntrast:
 pages-appearance-other-programs = &Other programs:
 pages-appearance-icons = Icons
 pages-appearance-theme = &Theme:

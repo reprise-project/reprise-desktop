@@ -251,6 +251,14 @@ pub const SUBPIXELS: &Choices = &[
     ("bgr", || tr!("choices-subpixels-bgr")),
 ];
 
+/// `[fonts] contrast`: how much heavier Reprise's smoothed text in dark ink draws. Mirrors
+/// `parse_contrast` in `repriseconf::config`.
+pub const CONTRASTS: &Choices = &[
+    ("off", || tr!("choices-contrasts-off")),
+    ("mild", || tr!("choices-contrasts-mild")),
+    ("strong", || tr!("choices-contrasts-strong")),
+];
+
 /// `[appearance] mode`, in `AppearanceMode::ALL`'s order.
 pub const MODES: &Choices = &[
     ("light", || tr!("choices-modes-light")),

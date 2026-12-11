@@ -1,0 +1,4 @@
+mild black on white 129578c3472ee534
+mild light on dark 4602a7856c5c4fa7
+strong black on white 98ec3ad2319bd192
+strong light on dark 33fe4a1c9487c5e3

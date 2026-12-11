@@ -62,6 +62,9 @@ system_icons = ["documents", "computer", "home", "recycle-bin"]   # the desktop'
 #                             # are told. Screenshots and screen sharing show the coloured edges;
 #                             # Reprise's own text draws grey on a screen the magnifier zooms or
 #                             # Remote Desktop streams.
+# contrast = "off"            # off | mild | strong: Reprise's own smoothed text in dark ink draws
+#                             # heavier; light ink keeps its weight. Does nothing while antialias
+#                             # is off
 # shell_dlg = ""              # second dialog font, a family or a .ttf path, for End Program,
 #                             # Power Options, a folder's Properties and the other dialogs
 #                             # docs/assets.md lists; unset, they use family

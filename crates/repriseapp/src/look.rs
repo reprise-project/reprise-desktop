@@ -191,6 +191,8 @@ pub(crate) struct Look {
     pub(crate) reduce_motion: bool,
     /// `[fonts] subpixel`, read and followed as `shell_dlg` is.
     pub(crate) subpixel: reprisekit::raster::Subpixel,
+    /// `[fonts] contrast`, read and followed as `shell_dlg` is.
+    pub(crate) text_contrast: reprisekit::text::Contrast,
 }
 
 impl Look {
@@ -217,6 +219,7 @@ impl Look {
             double_click_ms: Some(metrics.double_click_ms),
             reduce_motion: cfg.effects.reduce_motion,
             subpixel: cfg.subpixel,
+            text_contrast: cfg.text_contrast,
         }
     }
 
@@ -291,6 +294,14 @@ impl Look {
             };
             let changed = self.subpixel != s;
             self.subpixel = s;
+            return changed;
+        }
+        if key == a::FONT_CONTRAST {
+            let Some(c) = repriseconf::config::parse_contrast(&value) else {
+                return false;
+            };
+            let changed = self.text_contrast != c;
+            self.text_contrast = c;
             return changed;
         }
         if key == a::REDUCE_MOTION {
@@ -520,6 +531,7 @@ impl Host {
             set_session_dark(self.look.mode.as_deref().is_some_and(mode_dark));
         }
         let theme = self.look.theme();
+        reprisekit::text::set_contrast(self.look.text_contrast, theme.fonts.antialias);
         self.ctx.text = text_for(&theme.fonts);
         publish_theme(&theme);
         publish_look(&self.look, self.app.text_sized());

@@ -466,6 +466,13 @@ pub fn reload(state: &mut State, cfg: Config) {
     if old.subpixel != state.config.subpixel {
         crate::output::republish_subpixel(state);
     }
+    let fonts = &state.config.theme.fonts;
+    reprisekit::text::set_contrast(state.config.text_contrast, fonts.antialias);
+    // Desktop cells and widgets key their pixels on the theme, which holds no contrast.
+    if old.text_contrast != state.config.text_contrast {
+        state.invalidate_desktop();
+        state.widgets.redraw_all();
+    }
     // A bar's kept picture may be of the old theme or fonts.
     for bar in &mut state.bars {
         bar.drop_picture();

@@ -279,6 +279,18 @@ fn the_subpixel_setting_follows_its_key() {
 }
 
 #[test]
+fn the_text_contrast_setting_follows_its_key() {
+    use reprisebus::appearance as a;
+    use reprisekit::text::Contrast;
+    let mut look = Look::default();
+    assert_eq!(look.text_contrast, Contrast::Off);
+    assert!(look.set(a::FONT_CONTRAST, "strong".into()));
+    assert!(!look.set(a::FONT_CONTRAST, "strong".into()));
+    assert!(!look.set(a::FONT_CONTRAST, "high".into()), "not a setting");
+    assert_eq!(look.text_contrast, Contrast::Strong);
+}
+
+#[test]
 fn the_configured_double_click_time_reaches_the_themes_metrics() {
     use reprisebus::appearance as a;
     let mut look = Look::default();
