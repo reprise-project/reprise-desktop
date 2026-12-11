@@ -105,7 +105,8 @@ fn kind(group: &str, key: &str) -> Option<Kind> {
             | "pac-file",
         ) => Kind::Str,
         ("802-1x", "system-ca-certs") => Kind::Bool,
-        ("802-1x", "auth-timeout") | ("vpn", "timeout") => Kind::I32,
+        ("802-1x", "auth-timeout") => Kind::I32,
+        ("vpn", "timeout") => Kind::U32,
         (
             "802-1x",
             "private-key" | "phase2-private-key" | "password-raw" | "ca-cert" | "phase2-ca-cert"
@@ -730,6 +731,12 @@ mod tests {
         };
         assert_eq!(timeout(60), 60);
         assert_eq!(timeout(-1), 0);
+    }
+
+    #[test]
+    fn the_vpn_timeout_is_read_as_a_uint32_count_of_seconds() {
+        let d = dict(&[("vpn", vec![("timeout", V::from(120u32))])]);
+        assert_eq!(read(&d).map(|s| s.uint("vpn", "timeout")), Ok(120));
     }
 
     #[test]
