@@ -446,6 +446,19 @@ fn clip_cuts_on_a_char_boundary() {
 }
 
 #[test]
+fn clip_and_shorten_release_the_cut_off_capacity() {
+    let clipped = clip("x".repeat(1 << 20), 255);
+    assert!(
+        clipped.capacity() < 1024,
+        "clip kept {}",
+        clipped.capacity()
+    );
+    let shortened = shorten("x".repeat(1 << 20), 255);
+    let kept = shortened.capacity();
+    assert!(kept < 1024, "shorten kept {kept}");
+}
+
+#[test]
 fn shorten_ends_a_cut_summary_in_dots_before_the_word_it_would_split() {
     assert_eq!(shorten("short".into(), 5), "short");
     assert_eq!(shorten("abcdefgh".into(), 6), "abc...");

@@ -176,6 +176,7 @@ impl Notifications {
         let apps = lock(&self.apps).clone();
         let app_id = app_id_of(&identity, &apps);
         let (app_name, app_icon) = as_sent_by(&identity, &mut hints, app_name, app_icon);
+        let app_name = clip(app_name, notify::KEY_CHARS);
         let pid = owner_pid(conn, &sender).await;
         let other = lock(&self.senders).other_sender(replaces_id, &sender, pid, &app_name);
         let left = match other {
@@ -240,7 +241,7 @@ impl Notifications {
                 app,
                 key,
                 summary: shown_line(&shorten(summary, SUMMARY_CHARS), SUMMARY_CHARS),
-                body: shorten(notify::plain_text(&body), BODY_CHARS),
+                body: shorten(notify::plain_text(&body, BODY_CHARS + 1), BODY_CHARS),
                 app_icon,
                 image: image.sources,
                 picture: image.whole.map(Arc::new),

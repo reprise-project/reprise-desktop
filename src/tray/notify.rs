@@ -6,7 +6,7 @@ use crate::raster::Canvas;
 use repriseaudio::sounds::Sound;
 use reprisebus::notify::ART_HINT;
 use reprisefs::apps::AppId;
-use reprisefs::names::shown_line;
+use reprisefs::names::{invisible, shown_line};
 use reprisekit::icon::IconSource;
 use reprisekit::trayart::TrayArt;
 use serde::de::{self, Deserialize, Deserializer, IgnoredAny, SeqAccess, Visitor};
@@ -27,6 +27,11 @@ pub enum Urgency {
 pub const MAX_ACTIONS: usize = 16;
 pub const ACTION_LABEL_CHARS: usize = 63;
 const ACTION_KEY_BYTES: usize = 255;
+
+/// The longest `sound-name` and `sound-file` kept; a longer one is dropped, as no theme sound or
+/// path that long can play.
+const SOUND_NAME_BYTES: usize = 255;
+const SOUND_FILE_BYTES: usize = 4096;
 
 pub const DEFAULT_ACTION: &str = "default";
 
@@ -248,9 +253,11 @@ pub fn hints(mut raw: HashMap<String, Hint<'_>>) -> Hints<'_> {
     let reply_placeholder = text(take(&["x-kde-reply-placeholder-text"]));
     let reply_send = text(take(&["x-kde-reply-submit-button-text"]));
     let file = text(take(&["sound-file"]))
-        .filter(|p| p.starts_with('/'))
+        .filter(|p| p.starts_with('/') && p.len() <= SOUND_FILE_BYTES)
         .map(|p| Sound::File(p.into()));
-    let name = text(take(&["sound-name"])).map(Sound::Name);
+    let name = text(take(&["sound-name"]))
+        .filter(|n| n.len() <= SOUND_NAME_BYTES)
+        .map(Sound::Name);
     let suppress_sound = flag(take(&["suppress-sound"]));
     let action_icons = flag(take(&["action-icons"]));
     let art = text(take(&[ART_HINT])).and_then(|id| TrayArt::from_item(&id));
@@ -475,38 +482,63 @@ pub fn program_key(hint: Option<&str>, app_name: &str) -> String {
     }
 }
 
-/// `markup` as text, its line breaks kept and every other control and format character dropped.
-pub fn plain_text(markup: &str) -> String {
-    let text = markup_text(markup);
-    let lines: Vec<String> = text
-        .split('\n')
-        .map(|l| shown_line(l, usize::MAX))
-        .collect();
-    lines.join("\n")
+/// The first `max` chars of `markup` as text, its line breaks kept and every other control and
+/// format character dropped. The work stops there, however long `markup` is.
+pub fn plain_text(markup: &str, max: usize) -> String {
+    let mut out = Shown {
+        text: String::new(),
+        room: max,
+    };
+    markup_text(markup, &mut out);
+    out.text
 }
 
-fn markup_text(markup: &str) -> String {
-    let mut out = String::with_capacity(markup.len());
+/// Text that keeps at most `room` more chars.
+struct Shown {
+    text: String,
+    room: usize,
+}
+
+impl Shown {
+    fn push(&mut self, c: char) {
+        if self.room > 0 && (c == '\n' || !(c.is_control() || invisible(c))) {
+            self.text.push(c);
+            self.room -= 1;
+        }
+    }
+
+    fn push_str(&mut self, s: &str) {
+        for c in s.chars() {
+            if self.room == 0 {
+                return;
+            }
+            self.push(c);
+        }
+    }
+}
+
+fn markup_text(markup: &str, out: &mut Shown) {
     let mut rest = markup;
-    while let Some(i) = rest.find(['<', '&']) {
+    while out.room > 0
+        && let Some(i) = rest.find(['<', '&'])
+    {
         out.push_str(&rest[..i]);
         rest = &rest[i..];
         if rest.starts_with('<') {
             let Some(end) = rest.find('>') else {
                 out.push_str(rest);
-                return out;
+                return;
             };
             let tag = rest[1..end].trim();
             let name = tag
                 .trim_start_matches('/')
                 .split(|c: char| c.is_whitespace() || c == '/')
                 .next()
-                .unwrap_or("")
-                .to_ascii_lowercase();
-            match name.as_str() {
-                "br" => out.push('\n'),
-                "img" => out.push_str(&markup_text(&attribute(tag, "alt").unwrap_or_default())),
-                _ => {}
+                .unwrap_or("");
+            if name.eq_ignore_ascii_case("br") {
+                out.push('\n');
+            } else if name.eq_ignore_ascii_case("img") {
+                markup_text(attribute(tag, "alt").unwrap_or_default(), out);
             }
             rest = &rest[end + 1..];
         } else {
@@ -516,7 +548,6 @@ fn markup_text(markup: &str) -> String {
         }
     }
     out.push_str(rest);
-    out
 }
 
 fn entity(s: &str) -> Option<(char, usize)> {
@@ -541,12 +572,12 @@ fn entity(s: &str) -> Option<(char, usize)> {
     Some((ch, end + 1))
 }
 
-fn attribute(tag: &str, name: &str) -> Option<String> {
+fn attribute<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
     let at = tag.find(&format!("{name}="))? + name.len() + 1;
     let rest = &tag[at..];
     let quote = rest.chars().next().filter(|c| *c == '"' || *c == '\'')?;
     let body = &rest[1..];
-    Some(body[..body.find(quote)?].to_string())
+    Some(&body[..body.find(quote)?])
 }
 
 #[cfg(test)]
@@ -591,21 +622,25 @@ mod tests {
         );
     }
 
+    fn plain(markup: &str) -> String {
+        plain_text(markup, usize::MAX)
+    }
+
     #[test]
     fn markup_becomes_plain_text() {
-        assert_eq!(plain_text("<b>Bold</b> and <i>it</i>"), "Bold and it");
+        assert_eq!(plain("<b>Bold</b> and <i>it</i>"), "Bold and it");
         assert_eq!(
-            plain_text("See <a href=\"https://x.org/?a=1&amp;b=2\">the site</a>"),
+            plain("See <a href=\"https://x.org/?a=1&amp;b=2\">the site</a>"),
             "See the site"
         );
-        assert_eq!(plain_text("a &lt; b &amp;&amp; c &gt; d"), "a < b && c > d");
-        assert_eq!(plain_text("&quot;q&quot; &apos;&#65;&#x42;"), "\"q\" 'AB");
-        assert_eq!(plain_text("one<br/>two<BR>three"), "one\ntwo\nthree");
-        assert_eq!(plain_text("<img src=\"x.png\" alt=\"a cat\"/>!"), "a cat!");
-        assert_eq!(plain_text("x < y"), "x < y");
-        assert_eq!(plain_text("fish & chips &bogus;"), "fish & chips &bogus;");
+        assert_eq!(plain("a &lt; b &amp;&amp; c &gt; d"), "a < b && c > d");
+        assert_eq!(plain("&quot;q&quot; &apos;&#65;&#x42;"), "\"q\" 'AB");
+        assert_eq!(plain("one<br/>two<BR>three"), "one\ntwo\nthree");
+        assert_eq!(plain("<img src=\"x.png\" alt=\"a cat\"/>!"), "a cat!");
+        assert_eq!(plain("x < y"), "x < y");
+        assert_eq!(plain("fish & chips &bogus;"), "fish & chips &bogus;");
         assert_eq!(
-            plain_text("&\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}"),
+            plain("&\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}"),
             "&\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}"
         );
     }
@@ -633,7 +668,7 @@ mod tests {
         let shown = actions(&["k".into(), "Op\u{202e}en\u{200b}\u{0}".into()]);
         assert_eq!(shown[0].1, "Open");
         assert_eq!(
-            plain_text("a\u{202e}b&#x202E;c\nd\u{7}"),
+            plain("a\u{202e}b&#x202E;c\nd\u{7}"),
             "abc\nd",
             "line breaks stay in a body"
         );
@@ -839,6 +874,52 @@ mod tests {
         map.insert("sound-name", Variant::from("bell"));
         map.insert("suppress-sound", Variant::Bool(true));
         assert_eq!(read(map).1, None);
+    }
+
+    #[test]
+    fn hints_drop_a_long_sound_name_or_file() {
+        let read = |map: HashMap<&str, Variant>| {
+            let bytes = round_trip(map);
+            let data = zbus::wire::serialized::Data::new(&bytes[..], Context::new(LE, 0));
+            let (raw, _): (HashMap<String, Hint>, _) = data.deserialize().unwrap();
+            hints(raw).sound
+        };
+        let long_name = "b".repeat(300);
+        let mut map: HashMap<&str, Variant> = HashMap::new();
+        map.insert("sound-name", Variant::from(long_name.as_str()));
+        assert_eq!(read(map), None, "a 300 byte sound name is dropped");
+
+        let name = "b".repeat(255);
+        let mut map: HashMap<&str, Variant> = HashMap::new();
+        map.insert("sound-name", Variant::from(name.as_str()));
+        assert_eq!(
+            read(map),
+            Some(Sound::Name(name)),
+            "a 255 byte sound name is kept"
+        );
+
+        let long_file = format!("/{}", "f".repeat(4096));
+        let mut map: HashMap<&str, Variant> = HashMap::new();
+        map.insert("sound-file", Variant::from(long_file.as_str()));
+        map.insert("sound-name", Variant::from("bell"));
+        assert_eq!(
+            read(map),
+            Some(Sound::Name("bell".into())),
+            "a sound file path over 4096 bytes is dropped"
+        );
+    }
+
+    #[test]
+    fn plain_text_stops_at_its_char_budget() {
+        let shown = plain_text(&"\n".repeat(1 << 20), 256);
+        assert_eq!(shown, "\n".repeat(256));
+        assert!(
+            shown.capacity() < 1024,
+            "under 1 KiB kept, not {}",
+            shown.capacity()
+        );
+        assert_eq!(plain_text("<b>abc</b>&amp;def", 4), "abc&");
+        assert_eq!(plain_text("a<img alt=\"bcd\"/>e", 3), "abc");
     }
 
     #[test]
