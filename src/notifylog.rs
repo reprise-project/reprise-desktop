@@ -85,6 +85,15 @@ impl Log {
         }
     }
 
+    /// Hold `older`, oldest first, ahead of the held ones, as [`Log::hold`] would had they come
+    /// first.
+    pub fn hold_before(&mut self, older: Vec<Notification>) {
+        let newer = std::mem::take(&mut self.held);
+        for n in older.into_iter().chain(newer) {
+            self.hold(n);
+        }
+    }
+
     pub fn unhold(&mut self, id: u32) {
         self.held.retain(|h| h.id != id);
     }
@@ -503,6 +512,23 @@ mod tests {
         let out: Vec<u32> = log.release().iter().map(|n| n.id).collect();
         assert_eq!(out, [3, 5, 7, 8, 9, 10], "closed and unheld ones stay back");
         assert!(log.held.is_empty());
+    }
+
+    #[test]
+    fn notes_held_before_go_ahead_and_the_oldest_falls_off() {
+        let mut log = Log::default();
+        let newer = 10..10 + MAX_HELD as u32 - 1;
+        for id in newer.clone() {
+            log.hold(note(id));
+        }
+        log.hold_before(vec![note(1), note(2), note(12)]);
+        let ids: Vec<u32> = log.held.iter().map(|n| n.id).collect();
+        let mut want = vec![2, 12];
+        want.extend(newer.filter(|&id| id != 12));
+        assert_eq!(
+            ids, want,
+            "1 went first; the newer 12 takes the older one's place"
+        );
     }
 
     #[test]

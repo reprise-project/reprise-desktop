@@ -269,6 +269,36 @@ fn a_focused_full_screen_window_holds_balloons_unless_auto_dnd_is_off() {
 }
 
 #[test]
+fn queued_notes_are_held_when_fullscreen_starts() {
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "video", 300, 200);
+    h.roundtrip(&mut c);
+    show(&mut h.state, note(1, "Mail"));
+    show(&mut h.state, note(2, "Chat"));
+    assert_eq!(cap(&h.state), 1, "Classic shows one balloon at a time");
+    assert!(h.state.notify.queue.front().is_some_and(|q| q.is(2)));
+    h.state.set_fullscreen(t.id, true);
+    h.roundtrip(&mut c);
+    suppress_changed(&mut h.state);
+    assert!(h.state.notify.queue.is_empty(), "the chip counts nothing");
+    show(&mut h.state, note(3, "News"));
+    let held: Vec<u32> = h.state.notify.log.held.iter().map(|n| n.id).collect();
+    assert_eq!(held, [2, 3], "the queued note stays ahead of a newer one");
+    h.state.notify.stack[0].clock = Clock::start(Some(1), Instant::now() - Duration::from_secs(1));
+    super::clock::due(&mut h.state);
+    assert!(!balloon_up(&h.state), "the held notes do not come up");
+    h.state.set_fullscreen(t.id, false);
+    h.roundtrip(&mut c);
+    suppress_changed(&mut h.state);
+    assert!(
+        h.state.notify.stack.first().is_some_and(|b| b.item.is(2)),
+        "it shows once the window leaves full screen"
+    );
+}
+
+#[test]
 fn a_balloon_arriving_over_a_focused_modal_dialog_waits_until_it_loses_the_focus() {
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);

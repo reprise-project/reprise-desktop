@@ -401,8 +401,10 @@ pub(super) fn take_queued(
 }
 
 /// Shows the queue's next items in every free slot, nearest the tray as the queue is newer than the
-/// stack, then repaints the stack and chip.
+/// stack, then repaints the stack and chip. What the automatic Do Not Disturb holds leaves the
+/// queue first ([`hold_queued`]).
 pub(super) fn display_next(state: &mut State) {
+    hold_queued(state);
     let cap = cap(state);
     let modal = state.focused_modal().is_some();
     loop {
@@ -421,6 +423,33 @@ pub(super) fn display_next(state: &mut State) {
         }
     }
     paint(state);
+}
+
+/// While the automatic Do Not Disturb is on, the queue keeps only critical items, as [`super::show`]
+/// would have for them: a note it holds goes into the log's hold ahead of the held ones, a
+/// transient one closes, and the rest (bursts too) stay in the history only. Returns whether the
+/// queue changed.
+pub(super) fn hold_queued(state: &mut State) -> bool {
+    if state.notify.queue.iter().all(Item::critical) {
+        return false;
+    }
+    let s = super::suppress(state);
+    if !s.automatic() {
+        return false;
+    }
+    let (mut held, mut gone) = (Vec::new(), Vec::new());
+    for item in std::mem::take(&mut state.notify.queue) {
+        match item {
+            _ if item.critical() => state.notify.queue.push_back(item),
+            Item::Note(n) if s.holds(&n, state.config.notifications.shows_balloons(&n.key)) => {
+                held.push(n);
+            }
+            item => gone.push(item),
+        }
+    }
+    state.notify.log.hold_before(held);
+    close_transient(state, &gone);
+    true
 }
 
 /// Queues `item` last, where [`lead`] may move it up. Returns what [`trim_queue`] dropped.
