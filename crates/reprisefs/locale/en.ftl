@@ -147,6 +147,10 @@ shortcut-failed = Cannot create a shortcut to { $name }: { $why }
 # A flush of the written data failed after the items landed; $why is the error.
 put-unflushed = Some of the items may not have been written completely: { $why }
 copy-cancelled = The copy was cancelled.
+# The copy being made was renamed, or its name taken by another item, before it was finished.
+copy-moved = The copy was moved or replaced before it was finished.
+# $name, inside the item copied, became another item between being found and being read.
+copy-entry-changed = { $name } changed while it was being copied.
 # An item reported as not responding whose drive answered later, after it had landed. $name is
 # the name it landed under; $op is move, copy or link.
 landed-late-title =

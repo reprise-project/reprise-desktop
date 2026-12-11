@@ -1,11 +1,16 @@
 use super::MAX_DEPTH;
+use super::at;
 use super::left::{LeftOut, Why};
 use super::parts::Dest;
 use crate::progress::Decision;
+use crate::undo::FileId;
 use reprisekit::tr;
 use std::collections::HashMap;
-use std::ffi::{OsStr, OsString};
+use std::ffi::{CStr, CString, OsStr, OsString};
+use std::fs::File;
 use std::io;
+use std::os::fd::{AsFd, BorrowedFd};
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -14,24 +19,73 @@ use std::sync::atomic::{AtomicBool, Ordering};
 /// (`AlreadyExists`, left untouched). A symlink is copied as a symlink, as
 /// `cp -a` does: following one would lose the shortcut and let a link pointing
 /// back up the tree recurse. Entries are listed before `dest` exists, so a `dest`
-/// inside `src` is never walked. The tree is built under a hidden part name beside
-/// `dest` and renamed to it once whole ([`super::land_part`]): a copy that fails
-/// part way removes only the part. Entries that are neither files, folders nor
-/// links (a FIFO, a socket) are skipped: `fs::copy` would block opening them.
-/// Under a put that asks, an entry that fails is put to the host, which may skip
-/// it ([`crate::progress::entry_failed`]).
+/// inside `src` is never walked. Both trees are walked through folders held open, so a folder
+/// renamed or replaced by a link while the copy runs neither feeds it nor receives entries. The
+/// tree is built under a hidden part name beside `dest` and renamed to it once whole
+/// ([`super::land_part`]): a copy that fails part way removes only the part. Entries that are
+/// neither files, folders nor links (a FIFO, a socket) are skipped: `fs::copy` would block opening
+/// them. Under a put that asks, an entry that fails is put to the host, which may skip it
+/// ([`crate::progress::entry_failed`]).
 pub fn copy_dir_all(src: &Path, dest: &Path) -> io::Result<()> {
-    copy_dir_until(src, dest, &AtomicBool::new(false)).map(drop)
+    copy_dir_until(src, Top::Follow, dest, &AtomicBool::new(false)).map(drop)
 }
 
-/// [`copy_dir_all`], checking `stop` before each entry. Once it is set
+/// How a copy opens its top item, the one entry it reaches by path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Top {
+    /// Through a link at its name, except under the document portal's root ([`open_source`]): the
+    /// item the user picked.
+    Follow,
+    /// Only while it is still the file or folder with this device and inode, as a walk found it.
+    Is(FileId),
+}
+
+impl Top {
+    /// What a walk's `lstat` (or a `stat`, for an item the user picked) found.
+    pub(crate) fn is(meta: &std::fs::Metadata) -> Top {
+        Top::Is((meta.dev(), meta.ino()))
+    }
+
+    /// Open `path` with `flags` ([`open_source`]), then check it is the item this names.
+    fn open(self, path: &Path, flags: libc::c_int) -> io::Result<File> {
+        let file = File::from(open_source(path, libc::O_RDONLY | flags)?);
+        if let Top::Is(id) = self {
+            same_entry(&file, id, path.file_name().unwrap_or_default())?;
+        }
+        Ok(file)
+    }
+}
+
+/// Fails unless the open `file` is entry `id`, which a walk found as `name`.
+fn same_entry(file: &File, id: FileId, name: &OsStr) -> io::Result<()> {
+    let meta = file.metadata()?;
+    if (meta.dev(), meta.ino()) == id {
+        return Ok(());
+    }
+    Err(entry_changed(name))
+}
+
+/// The error for an entry `name` that is no longer what a walk found.
+fn entry_changed(name: &OsStr) -> io::Error {
+    io::Error::other(tr!(
+        "copy-entry-changed",
+        name = name.to_string_lossy().into_owned()
+    ))
+}
+
+/// [`copy_dir_all`] of `src` opened as `top`, checking `stop` before each entry. Once it is set
 /// the copy fails with `Interrupted` and removes its part. Returns what it left out.
-pub(crate) fn copy_dir_until(src: &Path, dest: &Path, stop: &AtomicBool) -> io::Result<LeftOut> {
+pub(crate) fn copy_dir_until(
+    src: &Path,
+    top: Top,
+    dest: &Path,
+    stop: &AtomicBool,
+) -> io::Result<LeftOut> {
     let made = std::cell::RefCell::new(None);
     super::land_part(
         dest,
         |part| {
-            *made.borrow_mut() = Some(build_dir(src, part, stop)?);
+            *made.borrow_mut() = Some(build_dir(src, top, part, stop)?);
             Ok(())
         },
         |_| Ok(()),
@@ -161,52 +215,72 @@ impl Ident {
 }
 
 /// [`copy_dir_until`] built straight at `to`, which a failure removes whole. Returns what it
-/// made, which is all of `src` unless the host skipped entries.
+/// made, which is all of `src` unless the host skipped entries. Each folder is made private and
+/// takes its source's mode once its own entries have landed. Fails when the folder opened at `to`
+/// cannot be the one made there ([`own_made`]), or `to` no longer names it once they have.
 pub(crate) fn build_dir(
     src: &Path,
+    top: Top,
     to: &(impl Dest + ?Sized),
     stop: &AtomicBool,
 ) -> io::Result<Made> {
     let dest = to.path();
     let id = Ident::of(&std::fs::symlink_metadata(src)?);
-    let names = read_then_create(src, dest)?;
-    to.made();
-    let top = std::fs::symlink_metadata(dest).map(|m| (m.dev(), m.ino()))?;
-    // A failure removes `dest` only while it is still the folder made here. Folders keep the mode
-    // they were made with until the whole tree has landed, so a read-only one never blocks the
-    // cleanup.
-    let mut folders = Vec::new();
+    let from = top.open(src, libc::O_DIRECTORY)?;
+    let entries = listing(from.as_fd())?;
+    let (parent, name) = super::erase::parent_and_name(dest)?;
+    at::mkdir_at(parent.as_fd(), &name, 0o700)?;
+    let made_here = File::from(at::open_dir(parent.as_fd(), &name, false)?);
+    let st = at::stat_fd(made_here.as_fd())?;
+    own_made(&at::stat_fd(parent.as_fd())?, &st)?;
+    let here = (st.st_dev, st.st_ino);
+    to.made_as(here);
     let mut made = Made::new(id);
-    copy_entries(src, names, dest, 0, stop, &mut folders, &mut made)
-        .and_then(|()| {
-            folders.push((src.to_path_buf(), dest.to_path_buf()));
-            (folders.iter()).try_for_each(|(from, to)| {
-                let under = to.strip_prefix(dest).unwrap_or(Path::new(""));
-                copy_dir_meta(from, to).map_err(|e| in_tree(under, e))
-            })
-        })
+    let (held_from, held_to) = (
+        Held {
+            dir: &from,
+            path: src,
+        },
+        Held {
+            dir: &made_here,
+            path: dest,
+        },
+    );
+    copy_entries(held_from, held_to, entries, 0, stop, &mut made)
+        .and_then(|()| still_at(parent.as_fd(), &name, here))
+        .and_then(|()| copy_dir_meta(&from, &made_here))
         .map(|()| made)
         .inspect_err(|_| {
-            let _ = super::erase::remove_built(dest, Some(top));
+            let _ = super::erase::remove_built(dest, Some(here));
         })
+}
+
+/// Fails unless the folder opened at the name a copy just made in `parent` (`made`) can be that
+/// folder: where any account may rename (group or other write, no sticky bit), one owned by
+/// neither this user nor `parent`'s owner was put there by another.
+pub(super) fn own_made(parent: &libc::stat, made: &libc::stat) -> io::Result<()> {
+    let shared = parent.st_mode & (libc::S_IWGRP | libc::S_IWOTH) != 0
+        && parent.st_mode & libc::S_ISVTX == 0;
+    if shared && ![super::fileio::euid(), parent.st_uid].contains(&made.st_uid) {
+        return Err(io::Error::other(tr!("copy-moved")));
+    }
+    Ok(())
+}
+
+/// Fails unless `name` in `dir` is still entry `id`, which a copy made there.
+pub(crate) fn still_at(dir: BorrowedFd, name: &CStr, id: FileId) -> io::Result<()> {
+    match at::stat_at(dir, name) {
+        Ok(st) if (st.st_dev, st.st_ino) == id => Ok(()),
+        Ok(_) => Err(io::Error::other(tr!("copy-moved"))),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Err(io::Error::other(tr!("copy-moved"))),
+        Err(e) => Err(e),
+    }
 }
 
 /// Give the folder `to` the mode, xattrs and times of `from`, once its
 /// entries have landed: each one landing moves the folder's mtime.
-fn copy_dir_meta(from: &Path, to: &Path) -> io::Result<()> {
-    let meta = std::fs::metadata(from)?;
-    super::fileio::copy_meta(from, &meta, &std::fs::File::open(to)?, None)
-}
-
-/// The entry names of `src` sorted, read ([`open_source`]) before `dest` is created.
-fn read_then_create(src: &Path, dest: &Path) -> io::Result<Vec<OsString>> {
-    use std::os::fd::AsRawFd;
-    let dir = open_source(src, libc::O_RDONLY | libc::O_DIRECTORY)?;
-    let listed = std::fs::read_dir(format!("/proc/self/fd/{}", dir.as_raw_fd()))?;
-    let mut names = (listed.map(|e| e.map(|e| e.file_name()))).collect::<io::Result<Vec<_>>>()?;
-    names.sort();
-    std::fs::create_dir(dest)?;
-    Ok(names)
+fn copy_dir_meta(from: &File, to: &File) -> io::Result<()> {
+    super::fileio::copy_meta(from, &from.metadata()?, to, false)
 }
 
 /// Opens `path` for a copy to read. Below the document portal's root it opens beneath that root
@@ -214,7 +288,6 @@ fn read_then_create(src: &Path, dest: &Path) -> io::Result<Vec<OsString>> {
 /// there ([`crate::dropdata::portal_exported`]).
 pub(crate) fn open_source(path: &Path, flags: libc::c_int) -> io::Result<std::os::fd::OwnedFd> {
     use super::at::{c_path, cwd, open_at, open_resolved};
-    use std::os::fd::AsFd;
     let root = crate::dropdata::document_root();
     let Ok(rel) = path.strip_prefix(&root) else {
         return open_at(cwd(), &c_path(path)?, flags);
@@ -224,19 +297,36 @@ pub(crate) fn open_source(path: &Path, flags: libc::c_int) -> io::Result<std::os
     open_resolved(held.as_fd(), &c_path(rel)?, flags, resolve)
 }
 
-/// Copy the entries `names` of `src` into `dest`, which sits `depth` folders below the top, each
-/// one copied whole entered in `made`. Each folder made is pushed on `folders` after its own
-/// entries, for its metadata to follow once all have landed.
+/// The names in the folder open as `dir`, sorted.
+fn listing(dir: BorrowedFd) -> io::Result<Vec<CString>> {
+    let mut names: Vec<_> = (super::erase::entries_at(dir)?)
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect();
+    names.sort();
+    Ok(names)
+}
+
+/// A folder a copy holds open, and its path, which names it to the host and in tests. A walk holds
+/// two per level, at most `2 * MAX_DEPTH` (512) descriptors, half the usual soft open-file limit:
+/// reopening by name above a cap would follow a folder swapped for a link.
+#[derive(Clone, Copy)]
+struct Held<'a> {
+    dir: &'a File,
+    path: &'a Path,
+}
+
+/// Copy `entries` of `from` into `to`, which sits `depth` folders below the top, each one copied
+/// whole entered in `made`.
 fn copy_entries(
-    src: &Path,
-    names: Vec<OsString>,
-    dest: &Path,
+    from: Held,
+    to: Held,
+    entries: Vec<CString>,
     depth: usize,
     stop: &AtomicBool,
-    folders: &mut Vec<(std::path::PathBuf, std::path::PathBuf)>,
     made: &mut Made,
 ) -> io::Result<()> {
-    for name in names {
+    for name in entries {
         if stop.load(Ordering::Relaxed) {
             return Err(io::Error::new(
                 io::ErrorKind::Interrupted,
@@ -244,31 +334,39 @@ fn copy_entries(
             ));
         }
         crate::progress::step();
-        let to = dest.join(&name);
+        let os = OsStr::from_bytes(name.to_bytes());
+        let (from_path, to_path) = (from.path.join(os), to.path.join(os));
         #[cfg(test)]
         if let Some(mut hook) = BEFORE_ENTRY.take() {
-            hook(&to);
+            hook(&to_path);
             BEFORE_ENTRY.set(Some(hook));
         }
-        let from = src.join(&name);
+        let entry_from = Held {
+            dir: from.dir,
+            path: &from_path,
+        };
+        let entry_to = Held {
+            dir: to.dir,
+            path: &to_path,
+        };
         loop {
-            let e = match copy_entry(from.clone(), to.clone(), depth, stop, folders) {
+            let e = match copy_entry(entry_from, entry_to, &name, depth, stop) {
                 Ok(Some(entry)) => {
-                    made.entries.insert(name.clone(), entry);
+                    made.entries.insert(os.to_os_string(), entry);
                     break;
                 }
                 Ok(None) => {
-                    made.left.push((name.clone(), Why::Special));
+                    made.left.push((os.to_os_string(), Why::Special));
                     break;
                 }
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => return Err(e),
                 Err(e) => e,
             };
-            match crate::progress::entry_failed(&from, e) {
-                Err(e) => return Err(in_tree(name.as_ref(), e)),
+            match crate::progress::entry_failed(&from_path, e) {
+                Err(e) => return Err(in_tree(os.as_ref(), e)),
                 Ok(Decision::Retry) => {}
                 Ok(Decision::Skip) => {
-                    made.left.push((name.clone(), Why::Skipped));
+                    made.left.push((os.to_os_string(), Why::Skipped));
                     break;
                 }
                 Ok(Decision::Abort | Decision::Pending) => {
@@ -299,38 +397,76 @@ impl std::fmt::Display for Declined {
 
 impl std::error::Error for Declined {}
 
-/// One entry of [`copy_entries`], `from` copied to `to`, and what was made of it: none for a
-/// FIFO, socket or device, which is left as it is.
+/// One entry of [`copy_entries`], `name` in `from.dir` copied to `name` in `to.dir`, and what was
+/// made of it: none for a FIFO, socket or device, which is left as it is. Nothing is followed: a
+/// link is copied as a link, and an entry that is no longer what the `lstat` found fails.
 fn copy_entry(
-    from: std::path::PathBuf,
-    to: std::path::PathBuf,
+    from: Held,
+    to: Held,
+    name: &CStr,
     depth: usize,
     stop: &AtomicBool,
-    folders: &mut Vec<(std::path::PathBuf, std::path::PathBuf)>,
 ) -> io::Result<Option<Entry>> {
-    let clash = |e: io::Error| twin_name(e, &to);
-    // `symlink_metadata`, not `is_dir`: the latter follows the link.
-    let meta = std::fs::symlink_metadata(&from)?;
-    let kind = meta.file_type();
-    if kind.is_symlink() {
-        std::os::unix::fs::symlink(std::fs::read_link(&from)?, &to).map_err(clash)?;
-        Ok(Some(Entry::Leaf(Ident::of(&meta))))
-    } else if kind.is_dir() {
-        if depth + 1 >= MAX_DEPTH {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                tr!("folder-too-deep", depth = MAX_DEPTH),
-            ));
+    let clash = |e: io::Error| twin_name(e, to.path);
+    let st = at::stat_at(from.dir.as_fd(), name)?;
+    let id = Ident::of_stat(&st);
+    let entry = from.path.file_name().unwrap_or_default();
+    let open = |flags| -> io::Result<File> {
+        let file = File::from(
+            at::open_at(
+                from.dir.as_fd(),
+                name,
+                libc::O_RDONLY | libc::O_NOFOLLOW | flags,
+            )
+            // A link (ELOOP) or a file where a folder was (ENOTDIR) took the entry's place.
+            .map_err(|e| match e.raw_os_error() {
+                Some(libc::ELOOP | libc::ENOTDIR) => entry_changed(entry),
+                _ => e,
+            })?,
+        );
+        same_entry(&file, id.file_id(), entry)?;
+        Ok(file)
+    };
+    match st.st_mode & libc::S_IFMT {
+        libc::S_IFLNK => {
+            let target = at::read_link_at(from.dir.as_fd(), name)?;
+            at::symlink_at(&target, to.dir.as_fd(), name).map_err(clash)?;
+            Ok(Some(Entry::Leaf(id)))
         }
-        let names = read_then_create(&from, &to).map_err(clash)?;
-        let mut made = Made::new(Ident::of(&meta));
-        copy_entries(&from, names, &to, depth + 1, stop, folders, &mut made)?;
-        folders.push((from, to));
-        Ok(Some(Entry::Folder(made)))
-    } else if kind.is_file() {
-        Ok(Some(Entry::Leaf(copy_read(&from, &to).map_err(clash)?)))
-    } else {
-        Ok(None)
+        libc::S_IFDIR => {
+            if depth + 1 >= MAX_DEPTH {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    tr!("folder-too-deep", depth = MAX_DEPTH),
+                ));
+            }
+            let src = open(libc::O_DIRECTORY)?;
+            let entries = listing(src.as_fd())?;
+            at::mkdir_at(to.dir.as_fd(), name, 0o700).map_err(clash)?;
+            let dst = File::from(at::open_dir(to.dir.as_fd(), name, false)?);
+            let mut made = Made::new(id);
+            let (from, to) = (
+                Held {
+                    dir: &src,
+                    path: from.path,
+                },
+                Held {
+                    dir: &dst,
+                    path: to.path,
+                },
+            );
+            copy_entries(from, to, entries, depth + 1, stop, &mut made)?;
+            copy_dir_meta(&src, &dst)?;
+            Ok(Some(Entry::Folder(made)))
+        }
+        libc::S_IFREG => {
+            #[cfg(test)]
+            before_read(from.path);
+            let src = open(libc::O_NONBLOCK)?;
+            let made = copy_file(src, from.path, to.dir.as_fd(), name, |_| {});
+            Ok(Some(Entry::Leaf(made.map_err(clash)?)))
+        }
+        _ => Ok(None),
     }
 }
 
@@ -388,6 +524,21 @@ thread_local! {
         const { std::cell::Cell::new(None) };
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Tests: run with each source file a copy is about to open.
+    pub(crate) static BEFORE_READ: std::cell::Cell<Option<EntryHook>> =
+        const { std::cell::Cell::new(None) };
+}
+
+#[cfg(test)]
+fn before_read(from: &Path) {
+    if let Some(mut hook) = BEFORE_READ.take() {
+        hook(from);
+        BEFORE_READ.set(Some(hook));
+    }
+}
+
 /// An `AlreadyExists` at `to`, inside a folder the copy made: two names the drive reads as one
 /// (`Makefile` and `makefile` on FAT or exFAT). Its own kind, so no caller takes it for a taken
 /// destination name and numbers past it.
@@ -408,21 +559,35 @@ fn twin_name(e: io::Error, to: &Path) -> io::Error {
 /// instead of being overwritten: the name was picked as free a moment
 /// ago and nothing else may have taken it since. Keeps `from`'s mode, less its set-ID bits, where the
 /// file system keeps modes ([`super::fileio::copy_meta`]), xattrs (the launcher trust marker re-made for the copy) and
-/// times. A copy that fails after `to` was
+/// times; until then the copy has no group or other bits. A copy that fails after `to` was
 /// created removes it; one whose process dies leaves it, so puts copy into a part
 /// ([`super::land_part`]).
 ///
-/// `from` must be a regular file (a link to one is followed, except under the document portal's
-/// root: [`open_source`]): anything else is an `InvalidInput` error before `to` is made. The open
-/// is non-blocking, so a FIFO is refused instead of waiting for a writer.
-pub(crate) fn copy_new(from: &Path, to: &(impl Dest + ?Sized)) -> io::Result<()> {
-    copy_read(from, to).map(drop)
+/// `from`, opened as `top` ([`open_source`]), must be a regular file: anything else is an `InvalidInput` error
+/// before `to` is made. The open is non-blocking, so a FIFO is refused instead of waiting for a
+/// writer.
+pub(crate) fn copy_new(from: &Path, top: Top, to: &(impl Dest + ?Sized)) -> io::Result<()> {
+    copy_read(from, top, to).map(drop)
 }
 
 /// [`copy_new`], returning `from` as it was opened, sized by the bytes written.
-pub(crate) fn copy_read(from: &Path, dest: &(impl Dest + ?Sized)) -> io::Result<Ident> {
-    let to = dest.path();
-    let mut src = std::fs::File::from(open_source(from, libc::O_RDONLY | libc::O_NONBLOCK)?);
+pub(crate) fn copy_read(from: &Path, top: Top, dest: &(impl Dest + ?Sized)) -> io::Result<Ident> {
+    #[cfg(test)]
+    before_read(from);
+    let src = top.open(from, libc::O_NONBLOCK)?;
+    let (dir, name) = super::erase::parent_and_name(dest.path())?;
+    copy_file(src, from, dir.as_fd(), &name, |id| dest.made_as(id))
+}
+
+/// [`copy_read`] of the open `src`, read from path `from`, into a new file `name` in `dir`, with
+/// `made` run with its device and inode once that exists.
+fn copy_file(
+    mut src: File,
+    from: &Path,
+    dir: BorrowedFd,
+    name: &CStr,
+    made: impl FnOnce(FileId),
+) -> io::Result<Ident> {
     let opened = src.metadata()?;
     if !opened.is_file() {
         return Err(io::Error::new(
@@ -430,13 +595,12 @@ pub(crate) fn copy_read(from: &Path, dest: &(impl Dest + ?Sized)) -> io::Result<
             "Only files and folders can be copied.",
         ));
     }
-    let mut dst = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(to)?;
-    dest.made();
-    // `create_new` made `to`, so it is ours to remove on failure.
+    // Owner read and write until `copy_meta`: setting an xattr needs write permission.
+    let mut dst = File::from(at::create_at(dir, name, 0o600)?);
+    // `create_at` made `name`, so it is ours to remove on failure.
     (|| {
+        let st = at::stat_fd(dst.as_fd())?;
+        made((st.st_dev, st.st_ino));
         let size = match crate::progress::current() {
             Some(meter) => {
                 meter.set_current(from.file_name().unwrap_or_default());
@@ -444,7 +608,7 @@ pub(crate) fn copy_read(from: &Path, dest: &(impl Dest + ?Sized)) -> io::Result<
             }
             None => io::copy(&mut src, &mut dst)?,
         };
-        super::fileio::copy_meta(from, &src.metadata()?, &dst, Some(&src))?;
+        super::fileio::copy_meta(&src, &src.metadata()?, &dst, true)?;
         Ok(Ident {
             size,
             ..Ident::of(&opened)
@@ -455,10 +619,8 @@ pub(crate) fn copy_read(from: &Path, dest: &(impl Dest + ?Sized)) -> io::Result<
         // unlinks it; emptied first, a cancelled copy goes at once.
         let _ = dst.set_len(0);
         let ours = dst.metadata().map(|m| (m.dev(), m.ino()));
-        if ours
-            .is_ok_and(|id| std::fs::symlink_metadata(to).is_ok_and(|m| (m.dev(), m.ino()) == id))
-        {
-            let _ = std::fs::remove_file(to);
+        if ours.is_ok_and(|id| still_at(dir, name, id).is_ok()) {
+            let _ = super::erase::unlink_at(dir, name, 0);
         }
     })
 }

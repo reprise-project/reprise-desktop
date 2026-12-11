@@ -670,7 +670,7 @@ impl Spot {
         if held.metadata().is_ok_and(|m| m.is_file())
             && let Ok(src) = std::ffi::CString::new(format!("/proc/self/fd/{}", held.as_raw_fd()))
         {
-            copy_xattrs_from(&src, true, to, None);
+            copy_xattrs_from(XattrSource::Path(&src, true), to, None);
         }
     }
 }
@@ -883,18 +883,22 @@ fn restore(mut f: &std::fs::File, backup: &Backup) -> io::Result<()> {
     f.sync_all()
 }
 
-/// Give the fresh copy `to` the xattrs (trust from `from_file`, its data's source), mode and times
-/// of `from`; xattrs first, as the mode may drop the write bit. Only a file's mode must succeed,
-/// unless the file system keeps none (`EOPNOTSUPP`: gvfs's FUSE folder of a phone). A file's
-/// set-user-ID and set-group-ID bits stay behind, as the copy belongs to whoever copies.
+/// Give the fresh copy `to` the xattrs (with `trust`, the trust marker made anew), mode and times
+/// of the open file or folder `from`; xattrs first, as the mode may drop the write bit. Only a
+/// file's mode must succeed, unless the file system keeps none (`EOPNOTSUPP`: gvfs's FUSE folder
+/// of a phone). A file's set-user-ID and set-group-ID bits stay behind, as the copy belongs to
+/// whoever copies.
 pub(crate) fn copy_meta(
-    from: &Path,
+    from: &std::fs::File,
     from_meta: &std::fs::Metadata,
     to: &std::fs::File,
-    from_file: Option<&std::fs::File>,
+    trust: bool,
 ) -> io::Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-    copy_xattrs_as(from, to, from_drive(from, to), from_file);
+    use std::os::fd::AsFd;
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    if !leaves_drive(mount_id(from), || Some(from_meta.dev()), to) {
+        copy_xattrs_from(XattrSource::Open(from.as_fd()), to, trust.then_some(from));
+    }
     let mut mode = from_meta.permissions();
     if !from_meta.is_dir() {
         mode.set_mode(mode.mode() & 0o1777);
@@ -941,7 +945,7 @@ thread_local! {
 }
 
 /// The uid that owns a file this process creates.
-fn euid() -> u32 {
+pub(super) fn euid() -> u32 {
     #[cfg(test)]
     if let Some(uid) = EUID.get() {
         return uid;
@@ -960,15 +964,25 @@ pub fn copy_xattrs(from: &Path, to: &std::fs::File) {
 /// btrfs file's device number is its subvolume's, which the mount table never lists. Without
 /// mount ids (a kernel before 5.8), one device counts as one mount.
 fn from_drive(from: &Path, to: &std::fs::File) -> bool {
-    let (src, dst) = (path_mount_id(from), mount_id(to));
+    use std::os::unix::fs::MetadataExt;
+    let from_dev = || std::fs::symlink_metadata(from).ok().map(|m| m.dev());
+    leaves_drive(path_mount_id(from), from_dev, to)
+}
+
+/// [`from_drive`] for a source on mount `src`, whose device `from_dev` gives.
+fn leaves_drive(
+    src: Option<u64>,
+    from_dev: impl FnOnce() -> Option<u64>,
+    to: &std::fs::File,
+) -> bool {
+    let dst = mount_id(to);
     if src.is_some() && src == dst {
         return false;
     }
     if src.is_none() && dst.is_none() {
         use std::os::unix::fs::MetadataExt;
-        let dev = |m: io::Result<std::fs::Metadata>| m.map(|m| m.dev()).ok();
-        let from_dev = dev(std::fs::symlink_metadata(from));
-        if from_dev.is_some() && from_dev == dev(to.metadata()) {
+        let from_dev = from_dev();
+        if from_dev.is_some() && from_dev == to.metadata().ok().map(|m| m.dev()) {
             return false;
         }
     }
@@ -1084,23 +1098,46 @@ pub(super) fn copy_xattrs_as(
     let Ok(src) = std::ffi::CString::new(from.as_os_str().as_bytes()) else {
         return;
     };
-    copy_xattrs_from(&src, false, to, from_file);
+    copy_xattrs_from(XattrSource::Path(&src, false), to, from_file);
 }
 
-/// [`copy_xattrs_as`] from the file at `src`, through a link at it when `follow`.
-fn copy_xattrs_from(
-    src: &std::ffi::CStr,
-    follow: bool,
-    to: &std::fs::File,
-    from_file: Option<&std::fs::File>,
-) {
+/// Where [`copy_xattrs_from`] reads: the file at a path, through a link at it when `follow`, or
+/// an open file.
+enum XattrSource<'a> {
+    Path(&'a std::ffi::CStr, bool),
+    Open(std::os::fd::BorrowedFd<'a>),
+}
+
+impl XattrSource<'_> {
+    fn list(&self, buf: *mut libc::c_char, len: usize) -> isize {
+        // SAFETY: the path is NUL-terminated or the fd open, and `buf` is writable for `len`.
+        unsafe {
+            match *self {
+                XattrSource::Path(p, true) => libc::listxattr(p.as_ptr(), buf, len),
+                XattrSource::Path(p, false) => libc::llistxattr(p.as_ptr(), buf, len),
+                XattrSource::Open(fd) => libc::flistxattr(fd.as_raw_fd(), buf, len),
+            }
+        }
+    }
+
+    fn get(&self, name: &std::ffi::CStr, buf: *mut libc::c_void, len: usize) -> isize {
+        let name = name.as_ptr();
+        // SAFETY: the path and `name` are NUL-terminated or the fd open, and `buf` is writable
+        // for `len`.
+        unsafe {
+            match *self {
+                XattrSource::Path(p, true) => libc::getxattr(p.as_ptr(), name, buf, len),
+                XattrSource::Path(p, false) => libc::lgetxattr(p.as_ptr(), name, buf, len),
+                XattrSource::Open(fd) => libc::fgetxattr(fd.as_raw_fd(), name, buf, len),
+            }
+        }
+    }
+}
+
+/// [`copy_xattrs_as`] from `src`.
+fn copy_xattrs_from(src: XattrSource, to: &std::fs::File, from_file: Option<&std::fs::File>) {
     use std::os::fd::AsRawFd;
-    let (list, get) = match follow {
-        true => (libc::listxattr as ListXattr, libc::getxattr as GetXattr),
-        false => (libc::llistxattr as ListXattr, libc::lgetxattr as GetXattr),
-    };
-    // SAFETY: `src` is NUL-terminated and `buf` is writable for `len`.
-    let Some(names) = read_sized(|buf, len| unsafe { list(src.as_ptr(), buf, len) }) else {
+    let Some(names) = read_sized(|buf, len| src.list(buf, len)) else {
         return;
     };
     for name in names.split(|&b| b == 0).filter(|n| !n.is_empty()) {
@@ -1116,10 +1153,7 @@ fn copy_xattrs_from(
             }
             continue;
         }
-        // SAFETY: `src` and `name` are NUL-terminated and `buf` is writable
-        // for `len`.
-        let value =
-            read_sized(|buf, len| unsafe { get(src.as_ptr(), name.as_ptr(), buf.cast(), len) });
+        let value = read_sized(|buf, len| src.get(&name, buf.cast(), len));
         let Some(value) = value else { continue };
         // SAFETY: the fd is open, `name` is NUL-terminated and `value`
         // is readable for its length.
@@ -1138,14 +1172,6 @@ fn copy_xattrs_from(
 /// Run a `*xattr` read that fills `buf` up to `len` and returns the byte
 /// count: once with no buffer for the size, then into a buffer that size,
 /// again if the value grew in between (`ERANGE`). `None` on any other error.
-type ListXattr = unsafe extern "C" fn(*const libc::c_char, *mut libc::c_char, usize) -> isize;
-type GetXattr = unsafe extern "C" fn(
-    *const libc::c_char,
-    *const libc::c_char,
-    *mut libc::c_void,
-    usize,
-) -> isize;
-
 fn read_sized(mut read: impl FnMut(*mut libc::c_char, usize) -> isize) -> Option<Vec<u8>> {
     for _ in 0..4 {
         let size = usize::try_from(read(std::ptr::null_mut(), 0)).ok()?;

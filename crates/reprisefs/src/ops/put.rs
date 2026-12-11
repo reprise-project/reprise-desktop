@@ -1,6 +1,6 @@
 mod beneath;
 
-use super::copy::{Declined, Ident, copy_read, in_tree};
+use super::copy::{Declined, Ident, Top, copy_read, in_tree};
 use super::left::{LeftOut, Stayed, Why};
 use super::parts::Part;
 use super::{
@@ -198,8 +198,13 @@ fn copy_numbered(
     let name = at_free_name(dir, name, is_dir, |dest| {
         go_on(stop)?;
         match is_dir {
-            true => left = copy_dir_until(src, dest, stop)?,
-            false => land_part(dest, |part| copy_new(src, part), |_| Ok(()), stop)?,
+            true => left = copy_dir_until(src, Top::Follow, dest, stop)?,
+            false => land_part(
+                dest,
+                |part| copy_new(src, Top::Follow, part),
+                |_| Ok(()),
+                stop,
+            )?,
         }
         Ok(())
     })?;
@@ -1010,6 +1015,10 @@ pub(crate) fn land_part(
         go_on(stop)?;
         #[cfg(test)]
         crate::testfs::dead::stall(to);
+        if let Some(id) = part.id() {
+            let (dir, name) = super::erase::parent_and_name(&part)?;
+            super::copy::still_at(std::os::fd::AsFd::as_fd(&dir), &name, id)?;
+        }
         crate::trash::rename_free(&part, to)
     });
     if let Err(e) = landed {
@@ -1381,11 +1390,12 @@ fn merge_into(
                             run.restored.steps.push((under.clone(), step));
                         }
                     } else if kind.is_dir() {
-                        left = copy_dir_until(&from, &to, stop)?;
+                        left = copy_dir_until(&from, Top::is(&meta), &to, stop)?;
                     } else if kind.is_symlink() {
                         std::os::unix::fs::symlink(std::fs::read_link(&from)?, &to)?;
                     } else {
-                        land_part(&to, |part| copy_new(&from, part), |_| Ok(()), stop)?;
+                        let top = Top::is(&meta);
+                        land_part(&to, |part| copy_new(&from, top, part), |_| Ok(()), stop)?;
                     }
                 }
                 Err(e) => return Err(e.into()),
@@ -1822,7 +1832,7 @@ pub(super) fn replace_file(
         make_part(dir, |p| std::os::unix::fs::symlink(&target, p))?
     } else {
         make_part(dir, |p| {
-            read.set(Some(copy_read(src, p)?));
+            read.set(Some(copy_read(src, Top::is(from), p)?));
             Ok(())
         })?
     };

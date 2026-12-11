@@ -152,6 +152,55 @@ pub(crate) fn open_dir(dir: BorrowedFd, name: &CStr, follow: bool) -> io::Result
     open_at(dir, name, libc::O_RDONLY | libc::O_DIRECTORY | nofollow)
 }
 
+/// Make the file `name` in `dir` with `mode`, open for writing; any entry already there, a link
+/// included, fails with `AlreadyExists`.
+pub(crate) fn create_at(dir: BorrowedFd, name: &CStr, mode: libc::mode_t) -> io::Result<OwnedFd> {
+    let flags = libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC;
+    // SAFETY: `name` is NUL-terminated and `dir` is open (or AT_FDCWD).
+    let fd = unsafe { libc::openat(dir.as_raw_fd(), name.as_ptr(), flags, mode as libc::c_uint) };
+    if fd < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: `fd` was just opened and is owned by nothing else.
+    Ok(unsafe { OwnedFd::from_raw_fd(fd) })
+}
+
+pub(crate) fn mkdir_at(dir: BorrowedFd, name: &CStr, mode: libc::mode_t) -> io::Result<()> {
+    // SAFETY: `name` is NUL-terminated and `dir` is open.
+    match unsafe { libc::mkdirat(dir.as_raw_fd(), name.as_ptr(), mode) } {
+        0 => Ok(()),
+        _ => Err(io::Error::last_os_error()),
+    }
+}
+
+pub(crate) fn symlink_at(target: &CStr, dir: BorrowedFd, name: &CStr) -> io::Result<()> {
+    // SAFETY: both strings are NUL-terminated and `dir` is open.
+    match unsafe { libc::symlinkat(target.as_ptr(), dir.as_raw_fd(), name.as_ptr()) } {
+        0 => Ok(()),
+        _ => Err(io::Error::last_os_error()),
+    }
+}
+
+/// The target of the link `name` in `dir`.
+pub(crate) fn read_link_at(dir: BorrowedFd, name: &CStr) -> io::Result<CString> {
+    let mut buf = vec![0u8; libc::PATH_MAX as usize];
+    // SAFETY: `name` is NUL-terminated, `dir` is open and `buf` is writable for its length.
+    let n = unsafe {
+        libc::readlinkat(
+            dir.as_raw_fd(),
+            name.as_ptr(),
+            buf.as_mut_ptr().cast(),
+            buf.len(),
+        )
+    };
+    let n = usize::try_from(n).map_err(|_| io::Error::last_os_error())?;
+    if n >= buf.len() {
+        return Err(io::Error::from_raw_os_error(libc::ENAMETOOLONG));
+    }
+    buf.truncate(n);
+    Ok(CString::new(buf)?)
+}
+
 pub(crate) fn stat_fd(fd: BorrowedFd) -> io::Result<libc::stat> {
     // SAFETY: a zeroed `stat` is a valid out-buffer and `fd` is open.
     unsafe {

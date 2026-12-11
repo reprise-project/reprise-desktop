@@ -2407,11 +2407,11 @@ fn copy_new_refuses_an_existing_destination() {
     let to = t.path().join("b");
     fs::write(&from, "new").unwrap();
     fs::write(&to, "old").unwrap();
-    let e = copy_new(&from, &to).unwrap_err();
+    let e = copy_new(&from, Top::Follow, &to).unwrap_err();
     assert_eq!(e.kind(), io::ErrorKind::AlreadyExists);
     assert_eq!(fs::read_to_string(&to).unwrap(), "old");
     fs::remove_file(&to).unwrap();
-    copy_new(&from, &to).unwrap();
+    copy_new(&from, Top::Follow, &to).unwrap();
     assert_eq!(fs::read_to_string(&to).unwrap(), "new");
 }
 
@@ -2421,7 +2421,7 @@ fn copy_new_refuses_an_existing_destination() {
 fn copy_new_removes_the_destination_when_the_read_fails() {
     let t = tempfile::tempdir().unwrap();
     let to = t.path().join("b");
-    assert!(copy_new(Path::new("/proc/self/mem"), &to).is_err());
+    assert!(copy_new(Path::new("/proc/self/mem"), Top::Follow, &to).is_err());
     assert!(!to.exists(), "partial copy left behind");
 }
 
@@ -2580,7 +2580,7 @@ fn a_stopped_copy_fails_interrupted_and_removes_what_it_made() {
     fs::create_dir_all(src.join("2005")).unwrap();
     fs::write(src.join("2005/a.txt"), "1").unwrap();
     let dest = t.path().join("Copy");
-    let e = copy_dir_until(&src, &dest, &AtomicBool::new(true)).unwrap_err();
+    let e = copy_dir_until(&src, Top::Follow, &dest, &AtomicBool::new(true)).unwrap_err();
     assert_eq!(e.kind(), io::ErrorKind::Interrupted);
     assert!(!dest.exists(), "no partial copy left behind");
     assert!(src.join("2005/a.txt").exists(), "the source is untouched");
@@ -2975,7 +2975,7 @@ fn a_failed_folder_copy_keeps_a_folder_put_at_its_name_while_it_ran() {
             fs::write(at.join("b.txt"), "kept").unwrap();
         }
     })));
-    let made = super::copy::build_dir(&src, &dest, &AtomicBool::new(false));
+    let made = super::copy::build_dir(&src, Top::Follow, &dest, &AtomicBool::new(false));
     super::copy::BEFORE_ENTRY.take();
     assert!(made.is_err(), "b.txt is taken, so the copy fails");
     assert_eq!(
@@ -2995,7 +2995,7 @@ fn a_folder_copy_is_not_at_its_name_until_it_is_whole() {
     let stop = AtomicBool::new(false);
     land_part(
         &dest,
-        |part| super::copy::build_dir(&src, part, &stop).map(drop),
+        |part| super::copy::build_dir(&src, Top::Follow, part, &stop).map(drop),
         |part| {
             assert!(!dest.exists(), "Copy is not there while it is built");
             assert_eq!(fs::read_to_string(part.join("a.txt")).unwrap(), "1");
@@ -3069,7 +3069,7 @@ fn a_failed_copy_of_a_read_only_folder_leaves_nothing_behind() {
     fs::set_permissions(&bad, fs::Permissions::from_mode(0o000)).unwrap();
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o555)).unwrap();
     let dest = t.path().join("Copy");
-    let e = copy_dir_until(&src, &dest, &AtomicBool::new(false)).unwrap_err();
+    let e = copy_dir_until(&src, Top::Follow, &dest, &AtomicBool::new(false)).unwrap_err();
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
     assert_eq!(e.kind(), io::ErrorKind::PermissionDenied);
     assert!(!dest.exists(), "no partial copy left behind");
@@ -3481,7 +3481,7 @@ fn copy_new_keeps_the_mtime_and_xattrs() {
     set_mtime(&from, an_hour_ago());
     let to = t.path().join("copy.jpg");
 
-    copy_new(&from, &to).unwrap();
+    copy_new(&from, Top::Follow, &to).unwrap();
 
     let modified = |p: &Path| fs::metadata(p).unwrap().modified().unwrap();
     assert_eq!(modified(&to), modified(&from), "the copy keeps the mtime");
@@ -3644,7 +3644,7 @@ fn copy_new_keeps_a_read_only_launcher_trusted() {
     fs::set_permissions(&from, fs::Permissions::from_mode(0o555)).unwrap();
     let to = t.path().join("copy.desktop");
 
-    copy_new(&from, &to).unwrap();
+    copy_new(&from, Top::Follow, &to).unwrap();
 
     assert!(crate::apps::is_trusted(&to), "the copy is trusted");
     assert_eq!(
@@ -3680,7 +3680,7 @@ fn a_copied_file_drops_its_set_id_bits() {
     };
     paste("tools");
     paste("one");
-    copy_new(&share.join("one"), &mine.join("two")).unwrap();
+    copy_new(&share.join("one"), Top::Follow, &mine.join("two")).unwrap();
 
     assert_eq!(
         mode(&mine.join("tools/sh")),
@@ -3701,7 +3701,7 @@ fn a_copy_of_a_trusted_launcher_written_over_in_place_trusts_only_its_trusted_te
     let _flip = Flipping::over(&from);
     for n in 0..300 {
         let to = t.path().join(format!("copy{n}.desktop"));
-        copy_new(&from, &to).unwrap();
+        copy_new(&from, Top::Follow, &to).unwrap();
         if crate::apps::is_trusted(&to) {
             assert_eq!(fs::read_to_string(&to).unwrap(), crate::apps::tests::GOOD);
         }
@@ -4573,7 +4573,7 @@ fn copied_tree(t: &Path) -> (PathBuf, super::copy::Made) {
     fs::write(src.join("a.txt"), "a").unwrap();
     fs::write(src.join("sub/c.txt"), "c").unwrap();
     std::os::unix::fs::symlink(t.join("outside/kept.txt"), src.join("ln")).unwrap();
-    let made = build_dir(&src, &t.join("copy"), &AtomicBool::new(false)).unwrap();
+    let made = build_dir(&src, Top::Follow, &t.join("copy"), &AtomicBool::new(false)).unwrap();
     (src, made)
 }
 
@@ -4682,7 +4682,13 @@ fn erasing_what_was_made_goes_on_past_a_folder_it_cannot_write_and_names_it() {
     fs::create_dir_all(src.join("locked")).unwrap();
     fs::write(src.join("locked/in.txt"), "in").unwrap();
     fs::write(src.join("z.txt"), "z").unwrap();
-    let made = build_dir(&src, &t.path().join("copy"), &AtomicBool::new(false)).unwrap();
+    let made = build_dir(
+        &src,
+        Top::Follow,
+        &t.path().join("copy"),
+        &AtomicBool::new(false),
+    )
+    .unwrap();
     fs::set_permissions(src.join("locked"), fs::Permissions::from_mode(0o555)).unwrap();
     let writable = can_write(&src.join("locked"));
     let out = erase_made(&src, &made);
@@ -4708,7 +4714,13 @@ fn erasing_what_was_made_that_stops_part_way_keeps_what_it_named_and_names_the_f
     fs::create_dir_all(src.join("sub")).unwrap();
     fs::write(src.join("sub/x"), "x").unwrap();
     fs::write(src.join("sub/y"), "y").unwrap();
-    let made = build_dir(&src, &t.path().join("copy"), &AtomicBool::new(false)).unwrap();
+    let made = build_dir(
+        &src,
+        Top::Follow,
+        &t.path().join("copy"),
+        &AtomicBool::new(false),
+    )
+    .unwrap();
     fs::remove_file(src.join("sub/x")).unwrap();
     fs::create_dir(src.join("sub/x")).unwrap();
     let id = crate::undo::file_id(&src).unwrap();
@@ -4805,7 +4817,13 @@ fn erasing_what_was_made_leaves_a_fifo_and_a_socket_with_their_folder() {
     fs::write(src.join("a.txt"), "a").unwrap();
     mkfifo(&src.join("sub/pipe"));
     let _socket = std::os::unix::net::UnixListener::bind(src.join("sub/sock")).unwrap();
-    let made = build_dir(&src, &t.path().join("copy"), &AtomicBool::new(false)).unwrap();
+    let made = build_dir(
+        &src,
+        Top::Follow,
+        &t.path().join("copy"),
+        &AtomicBool::new(false),
+    )
+    .unwrap();
     assert!(erase_made(&src, &made).unwrap().named.is_empty());
     assert_eq!(
         named(&made.into_left()),
@@ -5006,5 +5024,272 @@ fn a_copy_out_of_the_document_portal_follows_no_link() {
         fs::read_to_string(dest.join("key")).unwrap(),
         "secret",
         "outside the document portal a link on the way is followed"
+    );
+}
+
+#[test]
+fn a_part_swapped_for_a_link_gets_no_entries() {
+    let t = tempfile::tempdir().unwrap();
+    let downloads = t.path().join("Downloads");
+    let src = downloads.join("Pack");
+    fs::create_dir_all(src.join("b")).unwrap();
+    fs::write(src.join("a.bin"), "first").unwrap();
+    fs::write(src.join("b/inner.conf"), "inner").unwrap();
+    fs::write(src.join("c.desktop"), "last").unwrap();
+    let outside = t.path().join("outside");
+    fs::create_dir(&outside).unwrap();
+    let target = outside.clone();
+    super::copy::BEFORE_ENTRY.set(Some(Box::new(move |to: &Path| {
+        if to.file_name() == Some("b".as_ref()) {
+            let part = to.parent().unwrap();
+            fs::rename(part, part.with_extension("gone")).unwrap();
+            std::os::unix::fs::symlink(&target, part).unwrap();
+        }
+    })));
+    let put = put_in(&src, "Pack", false, &downloads, DropOp::Copy, &[], &|_| {
+        None
+    });
+    super::copy::BEFORE_ENTRY.take();
+    assert!(put.is_err(), "the copy fails, got {put:?}");
+    assert!(
+        names_in(&outside).is_empty(),
+        "the folder the link names gets nothing, got {:?}",
+        names_in(&outside)
+    );
+}
+
+#[test]
+fn a_part_swapped_for_a_link_before_it_lands_is_not_renamed_in() {
+    let t = tempfile::tempdir().unwrap();
+    let src = t.path().join("notes.txt");
+    fs::write(&src, "notes").unwrap();
+    let (dest, outside) = (t.path().join("dest"), t.path().join("outside"));
+    fs::create_dir(&dest).unwrap();
+    fs::create_dir(&outside).unwrap();
+    let to = dest.join("notes.txt");
+    let landed = land_part(
+        &to,
+        |part| super::copy::copy_new(&src, super::copy::Top::Follow, part),
+        |part| {
+            fs::rename(part, part.with_extension("gone"))?;
+            std::os::unix::fs::symlink(&outside, part)
+        },
+        &AtomicBool::new(false),
+    );
+    assert!(landed.is_err(), "the put fails, got {landed:?}");
+    assert!(
+        names_in(&outside).is_empty(),
+        "the link's folder gets nothing"
+    );
+    assert!(
+        fs::symlink_metadata(&to).is_err(),
+        "the name does not hold the link"
+    );
+}
+
+#[test]
+fn a_part_folder_owned_by_a_third_account_where_any_account_may_rename_fails_the_copy() {
+    let me = super::fileio::euid();
+    let (owner, other) = (me + 1, me + 2);
+    let stat = |mode, uid| {
+        // SAFETY: an all-zero `stat` is a valid value of a plain C struct.
+        let mut st: libc::stat = unsafe { std::mem::zeroed() };
+        (st.st_mode, st.st_uid) = (libc::S_IFDIR | mode, uid);
+        st
+    };
+    let kept = |parent_mode, made_uid| {
+        super::copy::own_made(&stat(parent_mode, owner), &stat(0o700, made_uid)).is_ok()
+    };
+    assert!(
+        !kept(0o777, other),
+        "a third account's folder in a 0777 folder fails"
+    );
+    assert!(
+        !kept(0o770, other),
+        "a third account's folder in a 0770 folder fails"
+    );
+    assert!(
+        kept(0o777, me),
+        "this user's folder in a 0777 folder is kept"
+    );
+    assert!(
+        kept(0o777, owner),
+        "the shared folder's owner's folder is kept"
+    );
+    assert!(
+        kept(0o1777, other),
+        "a folder in a sticky 01777 folder is kept"
+    );
+    assert!(kept(0o755, other), "a folder in a 0755 folder is kept");
+}
+
+#[test]
+fn a_copy_lands_in_a_folder_its_owner_can_write_but_not_list() {
+    use std::os::unix::fs::PermissionsExt;
+    if !crate::testfs::modes_bind() {
+        return;
+    }
+    let t = tempfile::tempdir().unwrap();
+    let src = t.path().join("Pack");
+    fs::create_dir(&src).unwrap();
+    fs::write(src.join("a.txt"), "a").unwrap();
+    fs::write(t.path().join("notes.txt"), "notes").unwrap();
+    let drop_box = t.path().join("drop");
+    fs::create_dir(&drop_box).unwrap();
+    let mode = |m| fs::set_permissions(&drop_box, fs::Permissions::from_mode(m)).unwrap();
+    mode(0o300);
+    let folder = put_in(&src, "Pack", false, &drop_box, DropOp::Copy, &[], &|_| None);
+    let file = put_in(
+        &t.path().join("notes.txt"),
+        "notes.txt",
+        false,
+        &drop_box,
+        DropOp::Copy,
+        &[],
+        &|_| None,
+    );
+    mode(0o700);
+    assert_eq!(folder.unwrap(), "Pack");
+    assert_eq!(file.unwrap(), "notes.txt");
+    assert_eq!(
+        fs::read_to_string(drop_box.join("Pack/a.txt")).unwrap(),
+        "a"
+    );
+    assert_eq!(
+        fs::read_to_string(drop_box.join("notes.txt")).unwrap(),
+        "notes"
+    );
+}
+
+#[test]
+fn a_source_folder_swapped_for_a_link_is_not_copied() {
+    let t = tempfile::tempdir().unwrap();
+    let home = t.path().join("home");
+    fs::create_dir_all(home.join("keys")).unwrap();
+    fs::write(home.join("keys/secret"), "SECRET").unwrap();
+    let src = t.path().join("shared/src");
+    fs::create_dir_all(src.join("a/keys")).unwrap();
+    fs::write(src.join("a/!first"), "first").unwrap();
+    let dest = t.path().join("dest");
+    fs::create_dir(&dest).unwrap();
+    let (a, away, target) = (src.join("a"), t.path().join("shared/away"), home.clone());
+    super::copy::BEFORE_ENTRY.set(Some(Box::new(move |to: &Path| {
+        if to.file_name() == Some("keys".as_ref()) && !away.exists() {
+            fs::rename(&a, &away).unwrap();
+            std::os::unix::fs::symlink(&target, &a).unwrap();
+        }
+    })));
+    let put = put_in(&src, "src", false, &dest, DropOp::Copy, &[], &|_| None);
+    super::copy::BEFORE_ENTRY.take();
+    let copy = dest.join("src");
+    assert!(
+        !copy.join("a/keys/secret").exists(),
+        "the copy holds no secret (put_in: {put:?})"
+    );
+    assert_eq!(names_in(&dest), ["src"], "no part stays behind");
+}
+
+#[test]
+fn a_private_folder_copy_stays_private_while_it_runs() {
+    use std::os::unix::fs::PermissionsExt;
+    let t = tempfile::tempdir().unwrap();
+    let src = t.path().join("Private");
+    fs::create_dir(&src).unwrap();
+    fs::write(src.join("a.txt"), "a").unwrap();
+    fs::write(src.join("b.txt"), "b").unwrap();
+    fs::set_permissions(&src, fs::Permissions::from_mode(0o700)).unwrap();
+    let dest = t.path().join("dest");
+    fs::create_dir(&dest).unwrap();
+    let checked = std::rc::Rc::new(std::cell::Cell::new(0));
+    let seen = checked.clone();
+    super::copy::BEFORE_ENTRY.set(Some(Box::new(move |to: &Path| {
+        let part = fs::metadata(to.parent().unwrap()).unwrap();
+        assert_eq!(part.permissions().mode() & 0o077, 0, "the part is private");
+        seen.set(seen.get() + 1);
+    })));
+    let put = put_in(&src, "Private", false, &dest, DropOp::Copy, &[], &|_| None);
+    super::copy::BEFORE_ENTRY.take();
+    assert_eq!(put.unwrap(), "Private");
+    assert_eq!(checked.get(), 2);
+    let mode = fs::metadata(dest.join("Private"))
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o777, 0o700, "the copy takes the folder's own mode");
+}
+
+#[test]
+fn a_file_copied_where_modes_cannot_be_set_has_no_group_or_other_bits() {
+    use std::os::unix::fs::PermissionsExt;
+    let t = tempfile::tempdir().unwrap();
+    let (src, phone) = (t.path().join("notes.txt"), t.path().join("phone"));
+    fs::write(&src, "notes").unwrap();
+    fs::set_permissions(&src, fs::Permissions::from_mode(0o644)).unwrap();
+    fs::create_dir(&phone).unwrap();
+    super::fileio::MODE_FAILS.set(Some(libc::EOPNOTSUPP));
+    let put = put_in(&src, "notes.txt", false, &phone, DropOp::Copy, &[], &|_| {
+        None
+    });
+    super::fileio::MODE_FAILS.set(None);
+    assert_eq!(put.unwrap(), "notes.txt");
+    let mode = fs::metadata(phone.join("notes.txt"))
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o077, 0, "made with no group or other bits");
+}
+
+/// Copies or merges folder `shared` (one file, `note.txt`) into `out`, swapping `note.txt` for a
+/// link to a private file just before the copy opens it. Returns what the copy's `note.txt` holds.
+fn copy_with_note_swapped(merge: bool) -> Option<Vec<u8>> {
+    let t = tempfile::tempdir().unwrap();
+    let secret = t.path().join("secret");
+    fs::write(&secret, "private key").unwrap();
+    let src = t.path().join("shared");
+    fs::create_dir(&src).unwrap();
+    let note = src.join("note.txt");
+    fs::write(&note, "note").unwrap();
+    let out = t.path().join("out");
+    fs::create_dir(&out).unwrap();
+    let replace = merge.then(|| {
+        fs::create_dir(out.join("shared")).unwrap();
+        yes(Seen::of(&out.join("shared"))).unwrap()
+    });
+    super::copy::BEFORE_READ.set(Some(Box::new(move |from: &Path| {
+        if from == note && !fs::symlink_metadata(&note).unwrap().is_symlink() {
+            fs::remove_file(&note).unwrap();
+            std::os::unix::fs::symlink(&secret, &note).unwrap();
+        }
+    })));
+    let _ = put_in_with(
+        &src,
+        "shared",
+        false,
+        &out,
+        DropOp::Copy,
+        &[],
+        &|_| None,
+        replace.as_ref(),
+    );
+    super::copy::BEFORE_READ.take();
+    let copy = out.join("shared/note.txt");
+    fs::symlink_metadata(&copy)
+        .is_ok_and(|m| m.is_file())
+        .then(|| fs::read(&copy).unwrap())
+}
+
+#[test]
+fn a_folder_copy_never_reads_through_a_link_swapped_in_for_a_file() {
+    assert_ne!(
+        copy_with_note_swapped(false).as_deref(),
+        Some(&b"private key"[..])
+    );
+}
+
+#[test]
+fn a_merge_never_reads_through_a_link_swapped_in_for_a_file() {
+    assert_ne!(
+        copy_with_note_swapped(true).as_deref(),
+        Some(&b"private key"[..])
     );
 }
