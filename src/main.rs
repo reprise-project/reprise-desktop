@@ -445,12 +445,13 @@ fn run(
     // Before any lock: a lock raised while nsswitch hangs would leave the desktop on screen.
     lock::current_user();
     lock::real_name();
-    let on_bus = spawn::another_session_on_bus();
-    let another_session = on_bus.unwrap_or(false);
+    let others = spawn::Others {
+        on_bus: spawn::another_session_on_bus(),
+        elsewhere: spawn::another_session_runs_reprise(),
+    };
     // A display manager's session takes the user manager over; a text login defers to the
     // Reprise session already running.
-    state.env.defers_user_units =
-        state.env.is_text_login() && spawn::another_session_runs_reprise();
+    state.env.defers_user_units = state.env.is_text_login() && others.elsewhere;
     if state.env.defers_user_units {
         log::info!("another Reprise session of this user runs; its user manager setup stays");
     }
@@ -481,16 +482,10 @@ fn run(
     spawn::stop_stale_scopes(
         &state.env,
         state.config.session.end_processes,
-        another_session,
+        others,
         after_crash,
     );
-    let defers = state.env.defers_user_units;
-    if spawn::drops_undo_history(
-        after_crash,
-        defers,
-        on_bus,
-        spawn::another_session_runs_reprise,
-    ) {
+    if spawn::drops_undo_history(after_crash, state.env.defers_user_units, others) {
         reprisefs::undo::SharedUndo::session().forget();
     }
     let active = backend::session_active(&state);
