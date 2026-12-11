@@ -181,23 +181,25 @@ thread_local! {
 }
 
 impl Taker {
-    fn of(pid: i32) -> Taker {
+    /// The taker of a client's still: its pid as it connected once that process exited.
+    fn of(sandbox: &crate::sandbox::ClientSandbox) -> Option<Taker> {
+        let pid = sandbox.pid?;
         #[cfg(test)]
         TAKERS_READ.set(TAKERS_READ.get() + 1);
-        std::fs::read_link(format!("/proc/{pid}/exe")).map_or(Taker::Pid(pid), Taker::Exe)
+        let exe = sandbox.read_live(|live| std::fs::read_link(format!("/proc/{live}/exe")).ok());
+        Some(exe.map_or(Taker::Pid(pid), Taker::Exe))
     }
 }
 
 /// `client` was handed a frame of a `window` or a screen; its program's second within `STILL_HOLD`
 /// lights the dot. Called after the fill, so the frame that lights the dot never shows it.
 pub fn frame_taken(state: &mut State, client: Option<&Client>, window: bool) {
-    let Some(pid) = client
+    let Some(taker) = client
         .and_then(|c| c.get_data::<crate::compositor::ClientState>())
-        .and_then(|d| d.sandbox.pid)
+        .and_then(|d| Taker::of(&d.sandbox))
     else {
         return;
     };
-    let taker = Taker::of(pid);
     let now = Instant::now();
     let p = &mut state.privacy;
     p.takers
@@ -1328,34 +1330,72 @@ mod tests {
         assert_eq!(dot(&h), None, "one ext still, after the last one's hold");
     }
 
-    #[test]
-    fn two_runs_of_one_program_are_one_taker() {
+    /// A running `cat`, past the exec that names its executable.
+    fn running_cat() -> std::process::Child {
         use std::io::{BufRead, Write};
         use std::process::Stdio;
-        let run = || {
-            let mut c = std::process::Command::new("cat")
-                .stdin(Stdio::piped())
-                .stdout(Stdio::piped())
-                .spawn()
-                .unwrap();
-            // spawn can return before /proc/<pid>/exe names the new image; the echo means it does.
-            c.stdin.as_mut().unwrap().write_all(b"up\n").unwrap();
-            let mut echo = String::new();
-            std::io::BufReader::new(c.stdout.as_mut().unwrap())
-                .read_line(&mut echo)
-                .unwrap();
-            assert_eq!(echo, "up\n");
-            c
-        };
-        let (mut a, mut b) = (run(), run());
-        let taker = |c: &std::process::Child| Taker::of(c.id() as i32);
-        assert_eq!(taker(&a), taker(&b), "a shell loop of one-shot tools");
-        assert_ne!(taker(&a), Taker::of(std::process::id() as i32));
+        let mut c = std::process::Command::new("cat")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        // spawn can return before /proc/<pid>/exe names the new image; the echo means it does.
+        c.stdin.as_mut().unwrap().write_all(b"up\n").unwrap();
+        let mut echo = String::new();
+        std::io::BufReader::new(c.stdout.as_mut().unwrap())
+            .read_line(&mut echo)
+            .unwrap();
+        assert_eq!(echo, "up\n");
+        c
+    }
+
+    /// A client that connected as the running process `pid`.
+    fn sandbox_of(pid: u32) -> crate::sandbox::ClientSandbox {
+        crate::sandbox::ClientSandbox {
+            pid: Some(pid as i32),
+            pidfd: Some(reprisebus::pidfd::open(pid).unwrap()),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn two_runs_of_one_program_are_one_taker() {
+        let (mut a, mut b) = (running_cat(), running_cat());
+        let (sa, sb) = (sandbox_of(a.id()), sandbox_of(b.id()));
+        let me = std::process::id();
+        assert_eq!(
+            Taker::of(&sa),
+            Taker::of(&sb),
+            "a shell loop of one-shot tools"
+        );
+        assert_ne!(Taker::of(&sa), Taker::of(&sandbox_of(me)));
         for c in [&mut a, &mut b] {
             let _ = c.kill();
             let _ = c.wait();
         }
-        assert_eq!(taker(&a), Taker::Pid(a.id() as i32), "a process gone");
+        assert_eq!(
+            Taker::of(&sa),
+            Some(Taker::Pid(a.id() as i32)),
+            "a process gone"
+        );
+    }
+
+    #[test]
+    fn a_taker_whose_process_exited_is_its_pid_whatever_now_runs_under_it() {
+        let mut gone = running_cat();
+        let held = reprisebus::pidfd::open(gone.id()).unwrap();
+        let _ = gone.kill();
+        let _ = gone.wait();
+        let mut other = running_cat();
+        let sandbox = crate::sandbox::ClientSandbox {
+            pid: Some(other.id() as i32),
+            pidfd: Some(held),
+            ..Default::default()
+        };
+        let taker = Taker::of(&sandbox);
+        let _ = other.kill();
+        let _ = other.wait();
+        assert_eq!(taker, Some(Taker::Pid(other.id() as i32)));
     }
 
     #[test]
