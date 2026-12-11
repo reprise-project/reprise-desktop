@@ -191,7 +191,8 @@ impl Printing {
         let poster = self.poster(ctx);
         std::thread::spawn(move || {
             let browsing = std::thread::spawn(|| {
-                reprisebus::avahi::browse(&reprisebus::avahi::IPP_TYPES, BROWSE_BUDGET)
+                use reprisebus::avahi::{IPP_TYPES, UNSPEC, browse};
+                browse(&IPP_TYPES, UNSPEC, BROWSE_BUDGET)
             });
             let mut queues = cups::queues(&http::Server::find(), &login_name());
             let laid = lay();
