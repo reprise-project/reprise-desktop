@@ -899,8 +899,9 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         let path = dir.join("reprise-decode");
         let ran = dir.join("ran");
+        // A 1-byte core limit skips the core dump handler; a limit of 0 still runs it.
         let script = format!(
-            "#!/bin/sh\ncat >/dev/null\ntouch '{}'\n{body}\n",
+            "#!/bin/sh\nprlimit --core=1 --pid $$\ncat >/dev/null\ntouch '{}'\n{body}\n",
             ran.display()
         );
         std::fs::write(&path, script).unwrap();

@@ -1174,7 +1174,7 @@ mod tests {
     /// (where rav1d allocates infallibly), which reprise-decode's caller reads as too large.
     #[test]
     fn a_decode_refused_any_one_large_allocation_fails_as_memory_or_aborts() {
-        use std::os::unix::process::ExitStatusExt;
+        use std::os::unix::process::{CommandExt, ExitStatusExt};
         if let Some(asked) = std::env::var_os(SWEEP_REFUSE) {
             let asked = asked.into_string().unwrap();
             let (nth, path) = asked.split_once(' ').unwrap();
@@ -1199,7 +1199,21 @@ mod tests {
             let picture = format!("SWEPT picture {}", hash(&whole));
             assert!(all.large > 0, "{name}");
             for nth in 0..all.large {
-                let out = std::process::Command::new(std::env::current_exe().unwrap())
+                let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+                // A 1-byte core limit skips the core dump handler (a limit of 0 still runs it).
+                // A refused limit, under a hard limit of 0, only loses that speed-up.
+                // SAFETY: setrlimit is async-signal-safe and reads one rlimit from `core`.
+                unsafe {
+                    child.pre_exec(|| {
+                        let core = libc::rlimit {
+                            rlim_cur: 1,
+                            rlim_max: 1,
+                        };
+                        libc::setrlimit(libc::RLIMIT_CORE, &raw const core);
+                        Ok(())
+                    })
+                };
+                let out = child
                     .args(["--exact", SWEEP_TEST, "--nocapture", "--test-threads=1"])
                     .env(SWEEP_REFUSE, format!("{nth} {}", path.display()))
                     .stderr(std::process::Stdio::null())

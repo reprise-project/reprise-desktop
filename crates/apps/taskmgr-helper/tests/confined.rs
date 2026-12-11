@@ -378,6 +378,13 @@ fn clock_call_under_the_filter(clock: libc::clockid_t) -> std::process::ExitStat
             tv_sec: 0,
             tv_nsec: 0,
         };
+        // A 1-byte core limit skips the core dump handler on SIGSYS; a limit of 0 still runs it.
+        let core = libc::rlimit {
+            rlim_cur: 1,
+            rlim_max: 1,
+        };
+        // SAFETY: setrlimit reads one rlimit from `core`.
+        unsafe { libc::setrlimit(libc::RLIMIT_CORE, &raw const core) };
         let confined =
             repriseconfine::no_new_privs().is_ok() && repriseconfine::seccomp::install(&f).is_ok();
         // SAFETY: clock_gettime writes one timespec to `ts`.

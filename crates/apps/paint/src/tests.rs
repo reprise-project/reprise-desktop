@@ -404,7 +404,9 @@ fn with_fake_helper(dir: &Path, body: &str) -> Paint {
     use repriseapp::decode::{Format, HelperDecoder};
     use std::os::unix::fs::PermissionsExt;
     let path = dir.join("reprise-decode");
-    std::fs::write(&path, format!("#!/bin/sh\ncat >/dev/null\n{body}\n")).unwrap();
+    // A 1-byte core limit skips the core dump handler; a limit of 0 still runs it.
+    let script = format!("#!/bin/sh\nprlimit --core=1 --pid $$\ncat >/dev/null\n{body}\n");
+    std::fs::write(&path, script).unwrap();
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
     let mut p = Paint::new(None);
     p.decoders = Decoders::built_in();

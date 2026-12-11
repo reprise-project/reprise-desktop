@@ -647,7 +647,8 @@ mod tests {
 
     fn child(script: &str) -> Result<Vec<u8>, Failed> {
         let mut c = std::process::Command::new("sh");
-        c.args(["-c", script]);
+        // A 1-byte core limit skips the core dump handler; a limit of 0 still runs it.
+        c.args(["-c", &format!("prlimit --core=1 --pid $$; {script}")]);
         in_child(c, REQUEST, &[0; 6], limits(Duration::from_secs(30)))
     }
 
