@@ -252,6 +252,8 @@ pub struct Receiving {
     waiting: Option<bool>,
     links: Vec<(String, Option<String>)>,
     in_place: bool,
+    /// A read waiting for a drop thread holds a `Weak` of it and is dropped once the drop is.
+    alive: std::sync::Arc<()>,
 }
 
 #[derive(Default)]
@@ -560,6 +562,7 @@ impl State {
             waiting: None,
             links: Vec::new(),
             in_place: false,
+            alive: std::sync::Arc::new(()),
         });
         self.receive_drop(id, &source, mime);
     }
@@ -574,10 +577,10 @@ impl State {
             }
         };
         source.send(mime, write);
-        let target = (self.dnd.drops.receiving.iter())
+        let found = (self.dnd.drops.receiving.iter())
             .find(|r| r.id == id)
-            .map(|r| r.target.clone());
-        let Some(target) = target else {
+            .map(|r| (r.target.clone(), std::sync::Arc::downgrade(&r.alive)));
+        let Some((target, alive)) = found else {
             return;
         };
         let mark = source.mark();
@@ -605,10 +608,11 @@ impl State {
                 .map(|items| sort(items, &target, dir.as_deref()));
             Box::new(move |state| state.drop_received(id, got))
         };
-        // A long wait takes a thread of its own, not one of the file jobs' few.
+        // A long wait takes a drop read's thread, not one of the file jobs'.
         let deadline = match staged {
             true => {
-                self.spawn_job(work);
+                let wanted = Box::new(move || alive.strong_count() > 0);
+                self.spawn_drop_job(work, Some(wanted));
                 dropdata::STAGED_WAIT + self.fsjobs.deadline()
             }
             false => {
@@ -641,6 +645,7 @@ impl State {
         );
         let title = give_up_title(r.answer.plan);
         end(r, None);
+        self.fsjobs.drop_unwanted();
         let text = reprisefs::deadline::not_responding(true, false);
         self.open_dialog(crate::dialog::Dialog::error(&title, text));
     }
@@ -1522,11 +1527,13 @@ mod tests {
     }
 
     /// A drag source that takes the drop's pipe and never writes, as a drop onto a folder on a
-    /// mount that stopped answering never sorts. Dropping the pipes ends the read.
+    /// mount that stopped answering never sorts. Dropping the pipes ends the read. It offers a
+    /// URI list, and the staged mark when `staged`.
     #[derive(Default)]
     struct Stall {
         pipes: std::sync::Mutex<Vec<OwnedFd>>,
         cancelled: std::sync::atomic::AtomicBool,
+        staged: bool,
     }
 
     impl IsAlive for Stall {
@@ -1537,8 +1544,12 @@ mod tests {
 
     impl Source for Stall {
         fn metadata(&self) -> Option<smithay::input::dnd::SourceMetadata> {
+            let mut mime_types = vec![dropdata::URI_LIST.to_string()];
+            if self.staged {
+                mime_types.push(dropdata::STAGED.into());
+            }
             Some(smithay::input::dnd::SourceMetadata {
-                mime_types: vec![dropdata::URI_LIST.into()],
+                mime_types,
                 dnd_actions: [DndAction::Move].into_iter().collect(),
             })
         }
@@ -1597,5 +1608,133 @@ mod tests {
             ["Error Moving File or Folder"],
             "the read ending later changes nothing"
         );
+    }
+
+    /// Drags `text` from a new client onto the Run box's field and drops it there.
+    fn drop_text_on_the_run_box(
+        h: &mut crate::harness::Harness,
+        text: &[u8],
+    ) -> crate::harness::TestClient {
+        use smithay::reexports::wayland_server::protocol::wl_data_source::WlDataSource;
+        use wayland_client::{Proxy, protocol::wl_data_device_manager::DndAction as WcAction};
+        h.pointer_to(500.0, 400.0);
+        h.state.open_dialog(crate::dialog::Dialog::run(&[]));
+        let mut c = h.connect();
+        let theirs = c.data_source(&["text/plain"], text);
+        theirs.set_actions(WcAction::Copy);
+        h.roundtrip(&mut c);
+        let ours: WlDataSource = (c.server)
+            .object_from_protocol_id(&h.state.dh, theirs.id().protocol_id())
+            .expect("the server's source");
+        let source = SeatSource::new(crate::dnd::Origin::Client(ours));
+        let v = &h.state.dialogs.views[0];
+        let r = v.dialog.field_rect().expect("the Run field");
+        let at = (
+            (v.x + r.x + r.width / 2) as f64,
+            (v.y + r.y + r.height / 2) as f64,
+        );
+        assert!(h.state.drop_over(&source, at.into()).is_some());
+        h.roundtrip(&mut c);
+        assert!(h.state.field_drag_ended(&source, true));
+        c
+    }
+
+    fn run_box_text(h: &crate::harness::Harness) -> String {
+        let d = &h.state.dialogs.views[0].dialog;
+        d.field_edit().expect("the Run field").text().to_string()
+    }
+
+    #[test]
+    fn a_staged_read_and_a_field_read_wait_for_a_drop_thread_while_every_one_is_held() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        crate::fsjobs::setup(&mut h.state);
+        h.state.fsjobs.hold_drop_threads(true);
+        let stall = std::sync::Arc::new(Stall {
+            staged: true,
+            ..Default::default()
+        });
+        let source = SeatSource::new(crate::dnd::Origin::Own(stall.clone()));
+        let over = Over {
+            target: DropTarget::Folder("/srv/share".into()),
+            mime: Some(dropdata::URI_LIST),
+            answer: Some(Answer {
+                action: DndAction::Move,
+                plan: Plan::Put(Some(DropOp::Move)),
+            }),
+            allowed: W_MOVE,
+        };
+        h.state.drop_released(source, over);
+        assert_eq!(h.state.fsjobs.drops_waiting(), 1, "the staged read waits");
+
+        let mut c = drop_text_on_the_run_box(&mut h, b"notepad");
+        h.until("the field read to queue", |s| s.fsjobs.drops_waiting() == 2);
+        assert_eq!(run_box_text(&h), "", "nothing read yet");
+
+        h.state.fsjobs.hold_drop_threads(false);
+        let end = std::time::Instant::now() + Duration::from_secs(3);
+        while c.side.source_ends.is_empty() {
+            assert!(std::time::Instant::now() < end, "the drop never ended");
+            h.roundtrip(&mut c);
+            h.run_for(5);
+        }
+        assert_eq!(run_box_text(&h), "notepad");
+        assert_eq!(c.side.source_ends, [true], "the text is taken");
+        stall.pipes.lock().unwrap().clear();
+        h.until("the drop reads to end", |s| s.fsjobs.drops_idle());
+    }
+
+    #[test]
+    fn a_staged_read_waiting_for_a_thread_leaves_the_queue_when_its_drop_is_given_up() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        crate::fsjobs::setup(&mut h.state);
+        h.state.fsjobs.hold_drop_threads(true);
+        let stall = std::sync::Arc::new(Stall {
+            staged: true,
+            ..Default::default()
+        });
+        let source = SeatSource::new(crate::dnd::Origin::Own(stall.clone()));
+        let over = Over {
+            target: DropTarget::Folder("/srv/share".into()),
+            mime: Some(dropdata::URI_LIST),
+            answer: Some(Answer {
+                action: DndAction::Move,
+                plan: Plan::Put(Some(DropOp::Move)),
+            }),
+            allowed: W_MOVE,
+        };
+        h.state.drop_released(source, over);
+        assert_eq!(h.state.fsjobs.drops_waiting(), 1, "the staged read waits");
+        let id = h.state.dnd.drops.receiving[0].id;
+        h.state.drop_gave_up(id);
+        assert_eq!(h.state.fsjobs.drops_waiting(), 0, "it left the queue");
+        h.state.fsjobs.hold_drop_threads(false);
+        h.run_for(50);
+        assert!(h.state.fsjobs.drops_idle(), "no thread reads for it");
+    }
+
+    #[test]
+    fn a_field_read_waiting_for_a_thread_past_its_limit_is_refused_and_the_field_gets_nothing() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        crate::fsjobs::setup(&mut h.state);
+        h.state.fsjobs.drop_wait = Some(Duration::from_millis(100));
+        h.state.fsjobs.hold_drop_threads(true);
+        let mut c = drop_text_on_the_run_box(&mut h, b"notepad");
+        let end = std::time::Instant::now() + Duration::from_secs(3);
+        while c.side.source_ends.is_empty() {
+            assert!(std::time::Instant::now() < end, "the drop never ended");
+            h.roundtrip(&mut c);
+            h.run_for(5);
+        }
+        assert_eq!(c.side.source_ends, [false], "the source hears a refusal");
+        assert_eq!(h.state.fsjobs.drops_waiting(), 0, "it left the queue");
+        h.state.fsjobs.hold_drop_threads(false);
+        h.run_for(100);
+        h.roundtrip(&mut c);
+        assert_eq!(run_box_text(&h), "", "the field gets nothing");
+        assert_eq!(c.side.source_ends, [false], "answered once");
+        assert!(h.state.fsjobs.drops_idle());
     }
 }
