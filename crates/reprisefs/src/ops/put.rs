@@ -837,7 +837,7 @@ fn sync_tree(path: &Path) -> io::Result<()> {
     }
     if meta.is_dir() || meta.is_file() {
         match std::fs::File::open(path) {
-            Ok(f) => f.sync_all()?,
+            Ok(f) => sync_file(&f)?,
             // A file this process can write but not read back (mode 0200)
             // is flushed with its folder instead.
             Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {}
@@ -852,20 +852,35 @@ thread_local! {
     /// Tests: run by the next flush, such as a job's watch giving up on a flush that stalls.
     pub(crate) static IN_FLUSH: std::cell::Cell<Option<Box<dyn FnOnce()>>> =
         const { std::cell::Cell::new(None) };
+    /// Tests: how many files and file systems [`sync_landed`] flushed on this thread.
+    pub(crate) static FLUSHES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// Flush `path` and the folder entry that names it.
+/// Flush `path` and `dir`, the folder holding it. A folder on a drive is flushed with one `syncfs`
+/// ([`crate::jobs::flushes_at_end`]), anything else file by file. `dir` is opened before `path` is
+/// written: `syncfs` reports only the errors met since its descriptor was opened.
 /// Under a job it runs outside the job's watch: a slow disk takes as long as it takes.
-pub(crate) fn sync_landed(path: &Path) -> io::Result<()> {
+pub(crate) fn sync_landed(path: &Path, dir: &std::fs::File) -> io::Result<()> {
     #[cfg(test)]
     if let Some(hook) = IN_FLUSH.take() {
         hook();
     }
     crate::progress::flushing(|| {
-        sync_tree(path)?;
-        let dir = path.parent().unwrap_or(Path::new("."));
-        std::fs::File::open(dir)?.sync_all()
+        if std::fs::symlink_metadata(path)?.is_dir() && crate::jobs::flushes_at_end(dir) {
+            #[cfg(test)]
+            FLUSHES.set(FLUSHES.get() + 1);
+            crate::progress::sync_fs(dir)?;
+        } else {
+            sync_tree(path)?;
+        }
+        sync_file(dir)
     })
+}
+
+fn sync_file(f: &std::fs::File) -> io::Result<()> {
+    #[cfg(test)]
+    FLUSHES.set(FLUSHES.get() + 1);
+    f.sync_all()
 }
 
 /// Refuse a move to another drive whose original cannot be removed once
@@ -1826,6 +1841,7 @@ pub(super) fn replace_file(
         }
     }
     let dir = dest.parent().unwrap_or(Path::new("."));
+    let held = moving.then(|| std::fs::File::open(dir)).transpose()?;
     let read = std::cell::Cell::new(None);
     let part = if from.file_type().is_symlink() {
         let target = std::fs::read_link(src)?;
@@ -1836,17 +1852,17 @@ pub(super) fn replace_file(
             Ok(())
         })?
     };
-    let landed = match (moving, from.file_type().is_symlink()) {
-        (true, _) => sync_landed(&part),
+    let landed = match (&held, from.file_type().is_symlink()) {
+        (Some(held), _) => sync_landed(&part, held),
         // The swap unlinks the file it replaces, so the copy's data is on the disk first. A copy
         // its owner cannot read back (mode 0044) is left to writeback, as in `sync_tree`.
-        (false, false) => crate::progress::flushing(|| {
+        (None, false) => crate::progress::flushing(|| {
             match std::fs::File::open(&part).and_then(|f| f.sync_data()) {
                 Err(e) if e.kind() == io::ErrorKind::PermissionDenied => Ok(()),
                 synced => synced,
             }
         }),
-        (false, true) => Ok(()),
+        (None, true) => Ok(()),
     };
     if let Err(e) = landed.and_then(|()| go_on(stop)) {
         let _ = std::fs::remove_file(&part);
@@ -1859,11 +1875,11 @@ pub(super) fn replace_file(
             let _ = std::fs::remove_file(&part);
         }
     })?;
-    if !moving {
+    let Some(held) = held else {
         return Ok((swap, LeftOut::default()));
-    }
+    };
     // The new name is on the disk before the original goes.
-    let left = match std::fs::File::open(dir).and_then(|d| d.sync_all()) {
+    let left = match held.sync_all() {
         Ok(()) => remove_moved(src, read.get()),
         Err(e) => kept_whole(src, e),
     };

@@ -65,15 +65,16 @@ pub struct PutJob {
 
 #[cfg(test)]
 thread_local! {
-    /// Tests: whether a put started on this thread ends with a flush, as on a drive
+    /// Tests: whether puts and move flushes on this thread treat their target as a drive
     /// ([`flushes_at_end`]), in place of the mount table.
     pub(crate) static ONTO_A_DRIVE: std::cell::Cell<Option<bool>> =
         const { std::cell::Cell::new(None) };
 }
 
-/// Whether a put into `dir` ends with a `syncfs`: only on a drive. On an internal disk it would
-/// also wait for every other writer's data, so writeback takes it, as in [`Meter::wrote_file`].
-fn flushes_at_end(dir: &std::fs::File) -> bool {
+/// Whether a put into `dir` ends with a `syncfs`, and a folder moved into it is flushed with one
+/// ([`ops::sync_landed`]): only on a drive. On an internal disk it would also wait for every other
+/// writer's data, so writeback takes it, as in [`Meter::wrote_file`].
+pub(crate) fn flushes_at_end(dir: &std::fs::File) -> bool {
     #[cfg(test)]
     if let Some(drive) = ONTO_A_DRIVE.get() {
         return drive;

@@ -1402,7 +1402,8 @@ fn copy_then_remove(
             Ok(())
         }
     };
-    crate::ops::land_part(to, make, crate::ops::sync_landed, stop)?;
+    let dir = std::fs::File::open(to.parent().unwrap_or(Path::new(".")))?;
+    crate::ops::land_part(to, make, |part| crate::ops::sync_landed(part, &dir), stop)?;
     let stuck = |e: io::Error| {
         log::warn!(
             "reprisefs: moved {} to {}, but the original stays: {e}",
@@ -1412,8 +1413,7 @@ fn copy_then_remove(
         Why::Stuck(e.to_string())
     };
     // The new name is on the disk before the original goes.
-    let dir = to.parent().unwrap_or(Path::new("."));
-    if let Err(e) = std::fs::File::open(dir).and_then(|d| d.sync_all()) {
+    if let Err(e) = dir.sync_all() {
         return Ok(LeftOut::whole(stuck(e)));
     }
     if let Some(made) = made.into_inner() {
@@ -4572,6 +4572,83 @@ mod tests {
             std::fs::read_to_string(folder.join("inner.txt")).unwrap(),
             "b"
         );
+    }
+
+    #[test]
+    fn a_folder_move_to_a_drive_flushes_once() {
+        let t = tempfile::tempdir().unwrap();
+        let from = t.path().join("proj");
+        for d in 0..4 {
+            std::fs::create_dir_all(from.join(format!("d{d}"))).unwrap();
+            for f in 0..25 {
+                std::fs::write(from.join(format!("d{d}/f{f}.txt")), "x").unwrap();
+            }
+        }
+        let flushes = |onto_a_drive: bool, to: &str| {
+            let (from, to) = (t.path().join("proj"), t.path().join(to));
+            crate::jobs::ONTO_A_DRIVE.set(Some(onto_a_drive));
+            crate::ops::FLUSHES.set(0);
+            let left = copy_then_remove(&from, &to, &AtomicBool::new(false), Stuck::Leave);
+            crate::jobs::ONTO_A_DRIVE.set(None);
+            assert_eq!(left.unwrap(), crate::ops::LeftOut::default());
+            assert_eq!(std::fs::read_to_string(to.join("d3/f24.txt")).unwrap(), "x");
+            std::fs::rename(&to, &from).unwrap();
+            crate::ops::FLUSHES.get()
+        };
+        assert_eq!(flushes(true, "usb"), 2, "the tree, then its folder");
+        assert_eq!(
+            flushes(false, "disk"),
+            100 + 4 + 1 + 1,
+            "each file and folder, then the folder holding them"
+        );
+    }
+
+    #[test]
+    fn a_folder_move_to_a_drive_that_cannot_flush_keeps_the_original() {
+        let t = tempfile::tempdir().unwrap();
+        let (from, to) = (t.path().join("proj"), t.path().join("usb"));
+        std::fs::create_dir(&from).unwrap();
+        std::fs::write(from.join("a.txt"), "a").unwrap();
+        crate::jobs::ONTO_A_DRIVE.set(Some(true));
+        crate::progress::FLUSH_FAULT.set(Some(crate::progress::FlushFault::Eio));
+        let moved = copy_then_remove(&from, &to, &AtomicBool::new(false), Stuck::Leave);
+        crate::progress::FLUSH_FAULT.set(None);
+        crate::jobs::ONTO_A_DRIVE.set(None);
+        assert_eq!(moved.unwrap_err().raw_os_error(), Some(libc::EIO));
+        assert_eq!(std::fs::read_to_string(from.join("a.txt")).unwrap(), "a");
+        assert!(!to.exists(), "no copy is left");
+    }
+
+    #[test]
+    fn a_folder_move_to_a_drive_flushes_through_the_folder_opened_before_the_copy() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = tempfile::tempdir().unwrap();
+        let (from, drive) = (t.path().join("proj"), t.path().join("drive"));
+        std::fs::create_dir(&from).unwrap();
+        std::fs::create_dir(&drive).unwrap();
+        std::fs::write(from.join("a.txt"), "a").unwrap();
+        // Once the copy has started the folder cannot be opened, so the flush works only through a
+        // descriptor opened before it.
+        let shut = drive.clone();
+        crate::ops::BEFORE_READ.set(Some(Box::new(move |_: &Path| {
+            std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o300)).unwrap();
+        })));
+        crate::jobs::ONTO_A_DRIVE.set(Some(true));
+        let moved = copy_then_remove(
+            &from,
+            &drive.join("usb"),
+            &AtomicBool::new(false),
+            Stuck::Leave,
+        );
+        crate::jobs::ONTO_A_DRIVE.set(None);
+        crate::ops::BEFORE_READ.take();
+        std::fs::set_permissions(&drive, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(moved.unwrap(), crate::ops::LeftOut::default());
+        assert_eq!(
+            std::fs::read_to_string(drive.join("usb/a.txt")).unwrap(),
+            "a"
+        );
+        assert!(!from.exists(), "the original is gone");
     }
 
     #[test]
