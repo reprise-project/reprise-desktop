@@ -1,6 +1,8 @@
 //! Renaming several items at once: the new names a find and replace or a numbered base name
 //! gives, which of them cannot be taken, and the order of renames that applies them.
 
+use std::borrow::Cow;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -72,21 +74,28 @@ pub fn plan(items: &[(&Path, bool)], others: &[&Path], opts: &Options) -> Vec<Ro
             }
         })
         .collect();
-    let folder = |i: usize| items[i].0.parent();
-    let kept: Vec<(Option<&Path>, String)> = (rows.iter().enumerate())
+    let folders: Vec<Option<&Path>> = items.iter().map(|(p, _)| p.parent()).collect();
+    let mut given: HashMap<(Option<&Path>, &str), usize> = HashMap::new();
+    for (&f, r) in folders.iter().zip(&rows) {
+        *given.entry((f, &r.new)).or_default() += 1;
+    }
+    let kept: HashSet<(Option<&Path>, Cow<str>)> = (folders.iter().zip(&rows))
         .filter(|(_, r)| !r.changes())
-        .map(|(i, r)| (folder(i), r.old.clone()))
-        .chain(others.iter().filter_map(|p| Some((p.parent(), name(p)?))))
+        .map(|(&f, r)| (f, Cow::Borrowed(r.old.as_str())))
+        .chain(
+            others
+                .iter()
+                .filter_map(|p| Some((p.parent(), p.file_name()?.to_string_lossy()))),
+        )
         .collect();
-    let problems: Vec<Option<Problem>> = (rows.iter().enumerate())
-        .map(|(i, r)| {
-            let here = |(j, o): (usize, &Row)| folder(j) == folder(i) && o.new == r.new;
+    let problems: Vec<Option<Problem>> = (folders.iter().zip(&rows))
+        .map(|(&f, r)| {
             if !r.changes() {
                 None
             } else if !valid(&r.new) {
                 Some(Problem::Invalid)
-            } else if kept.iter().any(|(f, n)| *f == folder(i) && *n == r.new)
-                || rows.iter().enumerate().filter(|&o| here(o)).count() > 1
+            } else if kept.contains(&(f, Cow::Borrowed(r.new.as_str())))
+                || given[&(f, r.new.as_str())] > 1
             {
                 Some(Problem::Taken)
             } else {
@@ -115,9 +124,8 @@ pub fn steps(paths: &[PathBuf], rows: &[Row], tag: &str) -> Vec<(PathBuf, PathBu
         .filter(|(_, r)| r.changes())
         .collect();
     let target = |p: &Path, name: &str| p.with_file_name(name);
-    let crossed = moves
-        .iter()
-        .any(|(_, r)| moves.iter().any(|(_, o)| o.old == r.new));
+    let olds: HashSet<&str> = moves.iter().map(|(_, r)| r.old.as_str()).collect();
+    let crossed = moves.iter().any(|(_, r)| olds.contains(r.new.as_str()));
     if !crossed {
         return moves
             .iter()
@@ -459,5 +467,99 @@ mod tests {
         let rows = plan(&at(&items), &[], &number("Photo", true));
         assert_eq!(news(&rows), ["Photo (1)", "Photo (2)"]);
         assert!(ready(&rows), "each name is freed by the other's rename");
+    }
+
+    /// The problems of `rows` checked pair by pair: a changed, valid name is taken when an item
+    /// kept in the same folder has it or another row in that folder is given it too.
+    fn pairwise(items: &[(&Path, bool)], others: &[&Path], rows: &[Row]) -> Vec<Option<Problem>> {
+        let folder = |p: &Path| p.parent().map(Path::to_path_buf);
+        let name = |p: &Path| p.file_name().map(|n| n.to_string_lossy().into_owned());
+        let kept: Vec<(Option<PathBuf>, String)> = (items.iter().zip(rows))
+            .filter(|(_, r)| !r.changes())
+            .map(|((p, _), r)| (folder(p), r.old.clone()))
+            .chain(others.iter().filter_map(|p| Some((folder(p), name(p)?))))
+            .collect();
+        (items.iter().zip(rows))
+            .map(|((p, _), r)| {
+                let f = folder(p);
+                let given = (items.iter().zip(rows))
+                    .filter(|((q, _), o)| folder(q) == f && o.new == r.new)
+                    .count();
+                if !r.changes() {
+                    None
+                } else if !valid(&r.new) {
+                    Some(Problem::Invalid)
+                } else if kept.contains(&(f, r.new.clone())) || given > 1 {
+                    Some(Problem::Taken)
+                } else {
+                    None
+                }
+            })
+            .collect()
+    }
+
+    #[test]
+    fn problems_follow_the_pairwise_rule_across_folders() {
+        let items: Vec<(PathBuf, bool)> = (0..60)
+            .map(|i| {
+                let dir = ["/a", "/b", "/a/c"][i % 3];
+                let name = match i % 5 {
+                    0 => format!("x{}.txt", i % 4),
+                    1 => format!("y{}.txt", i % 7),
+                    2 => format!("y{i}"),
+                    3 => format!("x{i}.txt"),
+                    _ => "keep".to_string(),
+                };
+                (Path::new(dir).join(name), i % 11 == 0)
+            })
+            .collect();
+        let items: Vec<(&Path, bool)> = items.iter().map(|(p, d)| (p.as_path(), *d)).collect();
+        let others = [
+            Path::new("/a/y1.txt"),
+            Path::new("/b/y3.txt"),
+            Path::new("/a/c/y0.txt"),
+            Path::new("/d/y2.txt"),
+            Path::new("/b/y (7).txt"),
+        ];
+        let mut seen = Vec::new();
+        for opts in [
+            replace("x", "y", false, true),
+            replace("X", "y", true, false),
+            replace("x", "", false, true),
+            replace("txt", "/", false, false),
+            number("y", true),
+        ] {
+            let rows = plan(&items, &others, &opts);
+            let found: Vec<_> = rows.iter().map(|r| r.problem).collect();
+            assert_eq!(found, pairwise(&items, &others, &rows), "{opts:?}");
+            seen.extend(found);
+        }
+        for p in [None, Some(Problem::Taken), Some(Problem::Invalid)] {
+            assert!(seen.contains(&p), "the sample gives {p:?}");
+        }
+    }
+
+    #[test]
+    fn planning_twenty_thousand_items_finishes_in_seconds() {
+        let paths: Vec<PathBuf> = (0..40_000)
+            .map(|i| PathBuf::from(format!("/home/u/Pictures/photo {i}.jpg")))
+            .collect();
+        let (picked, rest) = paths.split_at(20_000);
+        let items: Vec<(&Path, bool)> = picked.iter().map(|p| (p.as_path(), false)).collect();
+        let others: Vec<&Path> = rest.iter().map(PathBuf::as_path).collect();
+        let start = std::time::Instant::now();
+        for opts in [
+            number("holiday", true),
+            replace("photo", "image", false, true),
+        ] {
+            let rows = plan(&items, &others, &opts);
+            assert!(ready(&rows), "{opts:?}");
+            assert_eq!(steps(picked, &rows, "t").len(), 20_000);
+        }
+        let took = start.elapsed();
+        assert!(
+            took < std::time::Duration::from_secs(10),
+            "two plans and steps of 20,000 items beside 20,000 others take under 10 s, took {took:?}"
+        );
     }
 }

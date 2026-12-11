@@ -8,6 +8,7 @@
 //! nothing to redo (an item erased, a folder removed, a zip rewritten).
 
 use reprisekit::tr;
+use std::collections::HashSet;
 use std::io;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -1399,6 +1400,7 @@ impl UndoStack {
     /// trash from `files` (its path under `files/`), restored or deleted
     /// for good, so it is no longer there to put back.
     pub fn forget_gone(&mut self, files: &[PathBuf]) {
+        let files: HashSet<&PathBuf> = files.iter().collect();
         self.retain_trash(&|t| files.contains(&t.files));
     }
 
@@ -1417,7 +1419,7 @@ impl UndoStack {
     }
 
     /// The copies its entries' Deletes in zips keep, which those entries own.
-    fn copies(&self) -> std::collections::HashSet<PathBuf> {
+    fn copies(&self) -> HashSet<PathBuf> {
         let mut out = Vec::new();
         self.entries.iter().for_each(|(_, u)| u.copies(&mut out));
         out.into_iter().collect()
