@@ -3,6 +3,7 @@
 use crate::fielddrop::FILE_NAME;
 use crate::pastewait::{Held, PASTE_HOLD, PasteId};
 use crate::{Event, FileClip, Host, KeyInput, MAIN, Reply, WinId};
+use reprisefs::dropdata::Mark;
 use reprisefs::pipe::{PASTE_TIMEOUT, PasteBuf};
 use reprisekit::controls::form::Event::Changed;
 use reprisekit::textedit::EditKey;
@@ -16,7 +17,7 @@ use smithay_client_toolkit::{
 use std::cell::RefCell;
 use std::collections::{HashSet, VecDeque};
 use std::io::Read;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -160,9 +161,9 @@ impl Host {
         let Some(source) = offer.with_mime_types(fileclip::source) else {
             return;
         };
-        let sandboxed = offer.with_mime_types(reprisefs::dropdata::sandboxed);
+        let mark = offer.with_mime_types(Mark::of);
         if !source.kde_cut {
-            return self.paste_files_as(win, &offer, None, source.files, false, sandboxed);
+            return self.paste_files_as(win, &offer, None, source.files, false, mark);
         }
         let Ok(read_pipe) = offer.receive(fileclip::KDE_CUT.to_string()) else {
             return;
@@ -176,7 +177,7 @@ impl Host {
             move |host: &mut Host, buf| {
                 let cut = buf.is_some_and(|b| fileclip::is_cut_marker(b.bytes()));
                 let out = Some((id, asked));
-                host.paste_files_as(win, &offer, out, source.files, cut, sandboxed);
+                host.paste_files_as(win, &offer, out, source.files, cut, mark);
             },
         );
         if !reading {
@@ -193,7 +194,7 @@ impl Host {
         out: Option<(PasteId, Instant)>,
         mime: &'static str,
         kde_cut: bool,
-        sandboxed: bool,
+        mark: Mark,
     ) {
         let pipe = offer.receive(mime.to_string()).ok();
         let Some(pipe) = pipe else {
@@ -212,17 +213,33 @@ impl Host {
             pipe,
             timeout,
             move |host: &mut Host, buf| {
-                let clip = buf.map(|b| pasted_files(mime, b.bytes(), kde_cut, sandboxed));
-                let ev = clip.map(|clip| {
-                    let cut = (clip.cut).then(|| host.cut_reads.read(offer, clip.paths.clone()));
-                    Event::PastedFiles(clip, cut)
-                });
-                host.paste_landed(id, ev);
+                let Some(buf) = buf else {
+                    return host.paste_landed(id, None);
+                };
+                let Mark::Sandboxed(app) = mark else {
+                    let clip = pasted_files(mime, buf.bytes(), kde_cut);
+                    return host.files_pasted(id, offer, clip);
+                };
+                let bytes = buf.bytes().to_vec();
+                host.off_loop(
+                    move || {
+                        let clip = pasted_files(mime, &bytes, kde_cut);
+                        let root = reprisefs::dropdata::document_root();
+                        sandboxed_files(&root, app.as_deref(), clip)
+                    },
+                    move |host, clip| host.files_pasted(id, offer, clip),
+                );
             },
         );
         if !reading {
             self.paste_wait.land(id, None);
         }
+    }
+
+    /// Lands paste `id` of `clip`, read through `offer`.
+    fn files_pasted(&mut self, id: PasteId, offer: SelectionOffer, clip: FileClip) {
+        let cut = (clip.cut).then(|| self.cut_reads.read(offer, clip.paths.clone()));
+        self.paste_landed(id, Some(Event::PastedFiles(clip, cut)));
     }
 
     /// A paste of a cut moved `done.moved`. [`Trim::of`] picks the change; without the keyboard,
@@ -574,13 +591,18 @@ pub fn fake_clipboard_image(on: bool) {
     CLIPBOARD_IMAGE.set(on);
 }
 
-/// The files a paste of `bytes`, read as `mime`, lands. A sandboxed program's
-/// ([`reprisefs::dropdata::SANDBOXED`]) lands none unless
-/// [`reprisefs::fileclip::sandboxed_list_taken`] takes it.
-fn pasted_files(mime: &str, bytes: &[u8], kde_cut: bool, sandboxed: bool) -> FileClip {
+/// The files a paste of `bytes`, read as `mime`, lands.
+fn pasted_files(mime: &str, bytes: &[u8], kde_cut: bool) -> FileClip {
     let mut clip = reprisefs::fileclip::decode(mime, bytes);
     clip.cut |= kde_cut;
-    if sandboxed && !reprisefs::fileclip::sandboxed_list_taken(&clip) {
+    clip
+}
+
+/// The files a paste of a sandboxed program's `clip` lands: none unless
+/// [`reprisefs::fileclip::sandboxed_list_taken`] takes it for the program's document portal `app`
+/// below `root`. The check can wait on the portal's mount.
+fn sandboxed_files(root: &Path, app: Option<&str>, clip: FileClip) -> FileClip {
+    if !reprisefs::fileclip::sandboxed_list_taken(root, app, &clip) {
         log::info!("paste: a sandboxed program's file list is refused");
         return FileClip::default();
     }
@@ -817,40 +839,71 @@ mod tests {
     }
 
     #[test]
-    fn a_sandboxed_programs_clip_pastes_only_a_copy_of_document_portal_files() {
-        use reprisefs::dropdata::{GNOME_FILES, URI_LIST, document_root};
-        let doc = document_root().join("abc/x.png");
+    fn a_sandboxed_programs_clip_pastes_only_a_copy_of_documents_lent_to_it() {
+        use reprisefs::dropdata::{GNOME_FILES, URI_LIST};
+        let t = tempfile::tempdir().unwrap();
+        let root = t.path().join("doc");
+        for (doc, app) in [("abc", "org.example.App"), ("def", "org.example.Other")] {
+            std::fs::create_dir_all(root.join(doc)).unwrap();
+            std::fs::write(root.join(doc).join("x.png"), "png").unwrap();
+            std::fs::create_dir_all(root.join("by-app").join(app).join(doc)).unwrap();
+        }
+        let app = Some("org.example.App");
+        let doc = root.join("abc/x.png");
         let doc_uri = format!("file://{}", doc.display());
+        let other_uri = format!("file://{}", root.join("def/x.png").display());
         let key = "file:///home/u/.ssh/id_ed25519";
-        let copy = format!("copy\n{doc_uri}");
-        let got = pasted_files(GNOME_FILES, copy.as_bytes(), false, true);
-        assert_eq!(got.paths, [doc], "a copy of a portal file");
+        let paste = |mime, body: &str, kde_cut, app| {
+            sandboxed_files(&root, app, pasted_files(mime, body.as_bytes(), kde_cut))
+        };
+        let got = paste(GNOME_FILES, &format!("copy\n{doc_uri}"), false, app);
+        assert_eq!(got.paths, [doc], "a copy of a document lent to it");
         assert!(!got.cut);
-        for (mime, body, kde_cut, why) in [
+        for (mime, body, kde_cut, app, why) in [
             (
                 GNOME_FILES,
                 format!("copy\n{key}"),
                 false,
+                app,
                 "a path in the sandbox",
             ),
             (
                 GNOME_FILES,
                 format!("copy\n{doc_uri}\n{key}"),
                 false,
+                app,
                 "one path outside",
             ),
-            (GNOME_FILES, format!("cut\n{doc_uri}"), false, "a cut"),
+            (
+                GNOME_FILES,
+                format!("copy\n{other_uri}"),
+                false,
+                app,
+                "a document lent to another app",
+            ),
+            (
+                GNOME_FILES,
+                format!("copy\n{doc_uri}"),
+                false,
+                None,
+                "no app",
+            ),
+            (GNOME_FILES, format!("cut\n{doc_uri}"), false, app, "a cut"),
             (
                 URI_LIST,
                 format!("{doc_uri}\r\n"),
                 true,
+                app,
                 "a cut marked beside a URI list",
             ),
         ] {
-            let got = pasted_files(mime, body.as_bytes(), kde_cut, true);
-            assert_eq!(got, FileClip::default(), "{why}");
+            assert_eq!(
+                paste(mime, &body, kde_cut, app),
+                FileClip::default(),
+                "{why}"
+            );
         }
-        let host = pasted_files(GNOME_FILES, format!("cut\n{key}").as_bytes(), false, false);
+        let host = pasted_files(GNOME_FILES, format!("cut\n{key}").as_bytes(), false);
         assert!(host.cut && !host.paths.is_empty(), "a host program's cut");
     }
 

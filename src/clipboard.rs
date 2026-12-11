@@ -30,7 +30,7 @@ use smithay::{
     xwayland::xwm::XwmId,
 };
 
-use reprisefs::dropdata::GNOME_FILES;
+use reprisefs::dropdata::{GNOME_FILES, Mark};
 pub use reprisefs::fileclip::FileClip;
 use reprisefs::fileclip::{self, KDE_CUT};
 use reprisefs::pipe::{PASTE_TIMEOUT, PasteBuf};
@@ -69,8 +69,9 @@ pub struct Clip {
     pub primary: PrimarySelectionState,
     /// Read through [`State::clip_offered`].
     pub(crate) offered: Vec<String>,
-    /// Whether a sandboxed client set the clipboard, or the recorded entry Reprise offers again.
-    pub(crate) sandboxed: bool,
+    /// Who set the clipboard, or the recorded entry Reprise offers again: a sandboxed program's
+    /// mark names its portal app.
+    pub(crate) mark: Mark,
     /// The types a client's or an X11 program's primary selection offers.
     pub(crate) primary_offered: Vec<String>,
     /// The field whose pick [`State::settle_pick`] offers ([`State::follow_pick_field`]).
@@ -81,7 +82,8 @@ pub struct Clip {
     dirty: bool,
     #[cfg(test)]
     relayouts: usize,
-    /// The newest portal paste waiting for its files, by serial.
+    /// The newest paste waiting for its files off the loop (a portal key's, or a sandboxed list's
+    /// check), by serial.
     portal_paste: Option<(u64, FilesDone)>,
     portal_serial: u64,
 }
@@ -91,7 +93,7 @@ impl Clip {
         Clip {
             primary: PrimarySelectionState::new::<State>(dh),
             offered: Vec::new(),
-            sandboxed: false,
+            mark: Mark::Host,
             primary_offered: Vec::new(),
             pick_field: None,
             paste: None,
@@ -242,19 +244,20 @@ impl SelectionHandler for State {
         source: Option<SelectionSource>,
         _: Seat<Self>,
     ) {
-        let sandboxed = source.as_ref().is_some_and(|s| match s.client() {
-            Some(c) => crate::sandbox::client_sandboxed(&c),
-            None => self.clip_owner_sandboxed(),
-        });
+        let mark = match source.as_ref().map(|s| s.client()) {
+            Some(Some(c)) => crate::sandbox::client_mark(&c),
+            Some(None) if self.clip_owner_sandboxed() => Mark::Sandboxed(None),
+            Some(None) | None => Mark::Host,
+        };
         // Smithay offers the selection to clients after this returns, so they see the mark.
         if let Some(s) = &source {
-            s.edit_mime_types(|m| reprisefs::dropdata::mark_sandboxed(m, sandboxed));
+            s.edit_mime_types(|m| reprisefs::dropdata::mark_sandboxed(m, &mark));
         }
         let mimes = source.as_ref().map(|s| s.mime_types());
         match ty {
             SelectionTarget::Clipboard => {
                 self.clip.offered = mimes.clone().unwrap_or_default();
-                self.clip.sandboxed = sandboxed;
+                self.clip.mark = mark;
             }
             SelectionTarget::Primary => {
                 self.clip.primary_offered = mimes.clone().unwrap_or_default()
@@ -310,7 +313,7 @@ impl State {
     pub fn clip_offer_each(&mut self, offers: Vec<Offer>) {
         let mimes: Vec<String> = offers.iter().map(|(m, _)| m.clone()).collect();
         self.clip.offered.clear();
-        self.clip.sandboxed = false;
+        self.clip.mark = Mark::Host;
         self.wayland_selection_to_x11(SelectionTarget::Clipboard, Some(mimes.clone()));
         set_data_device_selection(
             &self.dh,
@@ -398,14 +401,14 @@ impl State {
 
     pub fn clip_has_files(&self) -> bool {
         match self.own_offers() {
-            // No stat: a file gone since is skipped by the paste.
-            Some(offers) => own_files(&offers).is_some_and(|c| {
-                !c.paths.is_empty() && (!self.clip.sandboxed || fileclip::sandboxed_list_taken(&c))
-            }),
-            // A sandboxed list is refused unless every path is under the document portal, which
-            // only reading the offer tells, so Paste greys for it.
-            None => match files_from(self.clip_offered(), self.clip.sandboxed) {
-                Some(Files::List(_)) => !self.clip.sandboxed,
+            // No stat: a file gone since is skipped by the paste. A sandboxed list greys Paste, as
+            // only the portal's mount tells whether it lends the documents to the list's program.
+            Some(offers) => own_files(&offers)
+                .is_some_and(|c| !c.paths.is_empty() && !self.clip.mark.sandboxed()),
+            // A sandboxed list is refused unless every path is in a document the portal lends its
+            // program, which only reading the offer tells, so Paste greys for it.
+            None => match files_from(self.clip_offered(), self.clip.mark.sandboxed()) {
+                Some(Files::List(_)) => !self.clip.mark.sandboxed(),
                 Some(Files::Portal) => true,
                 None => false,
             },
@@ -452,17 +455,14 @@ impl State {
     /// Read the files on the clipboard and hand them to `done` once all arrived. A cut marked
     /// in [`KDE_CUT`] is read first, then the files.
     pub fn clip_files(&mut self, done: impl FnOnce(&mut State, FileClip) + 'static) {
+        let mark = self.clip.mark.clone();
         if let Some(offers) = self.own_offers() {
-            match own_files(&offers) {
-                Some(clip) if self.clip.sandboxed && !fileclip::sandboxed_list_taken(&clip) => {
-                    log::debug!("paste: a sandboxed program's recorded file list is refused");
-                }
-                Some(clip) => done(self, clip),
-                None => {}
+            if let Some(clip) = own_files(&offers) {
+                self.clip_taken_files(clip, mark, done);
             }
             return;
         }
-        let source = match files_from(self.clip_offered(), self.clip.sandboxed) {
+        let source = match files_from(self.clip_offered(), mark.sandboxed()) {
             Some(Files::List(source)) => source,
             Some(Files::Portal) => return self.clip_portal_files(done),
             None => {
@@ -470,7 +470,7 @@ impl State {
                 return;
             }
         };
-        let (sandboxed, changes) = (self.clip.sandboxed, self.clip.changes);
+        let changes = self.clip.changes;
         let read_files = move |state: &mut State, kde_cut: bool| {
             if state.clip.changes != changes {
                 log::debug!("paste: the clipboard changed while its files were read");
@@ -483,11 +483,7 @@ impl State {
                 }
                 let mut clip = fileclip::decode(source.files, buf.bytes());
                 clip.cut |= kde_cut;
-                if sandboxed && !fileclip::sandboxed_list_taken(&clip) {
-                    log::debug!("paste: a sandboxed program's file list is refused");
-                    return;
-                }
-                done(state, clip)
+                state.clip_taken_files(clip, mark, done)
             });
         };
         if source.kde_cut {
@@ -511,6 +507,33 @@ impl State {
                 let got = crate::dnddrop::portal_files(&bytes);
                 Box::new(move |state| state.portal_answered(serial, got))
             });
+        });
+    }
+
+    /// Hands `clip`, from a selection marked `mark`, to `done`. A sandboxed program's goes only
+    /// once [`fileclip::sandboxed_list_taken`] took it, which reads the document portal's mount, so
+    /// it is checked off the loop and ends as a portal paste.
+    fn clip_taken_files(
+        &mut self,
+        clip: FileClip,
+        mark: Mark,
+        done: impl FnOnce(&mut State, FileClip) + 'static,
+    ) {
+        let Mark::Sandboxed(app) = mark else {
+            return done(self, clip);
+        };
+        self.clip.portal_serial += 1;
+        let serial = self.clip.portal_serial;
+        self.clip.portal_paste = Some((serial, Box::new(done)));
+        self.spawn_fs_job(move || {
+            let root = crate::dnddrop::document_root();
+            let got = match fileclip::sandboxed_list_taken(&root, app.as_deref(), &clip) {
+                true => Ok(clip.paths),
+                false => Err(std::io::Error::other(
+                    "a sandboxed program's file list is refused",
+                )),
+            };
+            Box::new(move |state| state.portal_answered(serial, got))
         });
     }
 
@@ -1062,7 +1085,7 @@ mod tests {
         h.roundtrip(&mut c);
         assert!(h.state.clip_has_files(), "the portal key is pastable");
         assert_eq!(
-            files_from(h.state.clip_offered(), h.state.clip.sandboxed),
+            files_from(h.state.clip_offered(), h.state.clip.mark.sandboxed()),
             Some(Files::Portal)
         );
         let mut host_client = h.connect();
@@ -1095,20 +1118,28 @@ mod tests {
     }
 
     #[test]
-    fn a_sandboxed_programs_file_list_is_taken_only_for_uncut_document_portal_files() {
+    fn a_sandboxed_programs_file_list_is_taken_only_for_uncut_documents_lent_to_it() {
         use reprisefs::dropdata::URI_LIST;
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
-        let mut c = h.connect_sandboxed();
+        crate::fsjobs::setup(&mut h.state);
+        let root = crate::dnddrop::test_document_root();
+        let mut c = h.connect_in_flatpak("org.example.App");
         h.map_toplevel(&mut c, "test.app", 300, 200);
-        let exported = reprisefs::dropdata::document_root().join("abc/x.png");
+        let exported = root.join("abc/x.png");
         let exported_uri = format!("file://{}", exported.display());
         let cases = [
             (
                 vec![URI_LIST],
                 format!("{exported_uri}\r\n"),
                 true,
-                "exported",
+                "lent to it",
+            ),
+            (
+                vec![URI_LIST],
+                format!("file://{}\r\n", root.join("def/x.png").display()),
+                false,
+                "a document lent to another app",
             ),
             (
                 vec![URI_LIST],
@@ -1126,15 +1157,8 @@ mod tests {
         for (mimes, body, taken, what) in cases {
             c.copy(&mimes, body.as_bytes());
             h.roundtrip(&mut c);
-            let got = std::rc::Rc::new(std::cell::RefCell::new(None));
-            let sink = got.clone();
-            h.state
-                .clip_files(move |_, clip| *sink.borrow_mut() = Some(clip.paths));
-            h.wait_out(100);
-            h.roundtrip(&mut c);
-            h.wait_out(100);
             let expected = taken.then(|| vec![exported.clone()]);
-            assert_eq!(*got.borrow(), expected, "{what}");
+            assert_eq!(clip_paths(&mut h, &mut c), expected, "{what}");
         }
     }
 
@@ -1177,7 +1201,7 @@ mod tests {
         manager.control_copy(&[GNOME_FILES], CUT_THESIS);
         h.roundtrip(&mut manager);
         assert!(
-            h.state.clip.sandboxed,
+            h.state.clip.mark.sandboxed(),
             "the selection is the sandboxed manager's"
         );
         assert_eq!(clip_paths(&mut h, &mut manager), None);
@@ -1193,7 +1217,7 @@ mod tests {
         manager.control_copy(&[GNOME_FILES], CUT_THESIS);
         h.roundtrip(&mut manager);
         assert!(
-            !h.state.clip.sandboxed,
+            !h.state.clip.mark.sandboxed(),
             "the selection is the host manager's"
         );
         assert_eq!(
@@ -1217,7 +1241,7 @@ mod tests {
             h.roundtrip(&mut c);
             recorded(&mut h, 1);
             let entry = h.state.panels.history.history.entries().next().unwrap();
-            assert_eq!(entry.sandboxed, sandboxed);
+            assert_eq!(entry.mark.sandboxed(), sandboxed);
             assert!(
                 answer(&entry.offers, GNOME_FILES).is_some(),
                 "the list is recorded"
@@ -1225,7 +1249,7 @@ mod tests {
             source.destroy();
             h.roundtrip(&mut c);
             assert!(h.state.own_offers().is_some(), "Reprise offers the entry");
-            assert_eq!(h.state.clip.sandboxed, sandboxed);
+            assert_eq!(h.state.clip.mark.sandboxed(), sandboxed);
             let expected =
                 (!sandboxed).then(|| vec![std::path::PathBuf::from("/home/u/thesis.odt")]);
             assert_eq!(h.state.clip_has_files(), !sandboxed);
@@ -1283,12 +1307,13 @@ mod tests {
 
     #[test]
     fn a_sandboxed_programs_selection_reaches_other_programs_marked_its_history_copy_too() {
-        use reprisefs::dropdata::{SANDBOXED, URI_LIST};
+        use reprisefs::dropdata::{SANDBOXED, SANDBOXED_APP, URI_LIST};
         const UTF8: &str = "text/plain;charset=utf-8";
-        let marked = |mimes: Vec<String>| mimes.iter().any(|m| m == SANDBOXED);
+        let app_mark = Mark::Sandboxed(Some("org.example.App".into()));
+        let marked = |mimes: Vec<String>| Mark::of(&mimes) == app_mark;
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
-        let mut app = h.connect_sandboxed();
+        let mut app = h.connect_in_flatpak("org.example.App");
         h.map_toplevel(&mut app, "test.app", 300, 200);
         let list = b"copy\nfile:///home/u/.ssh/id_ed25519";
         app.copy_each(&[(UTF8, b"id_ed25519"), (GNOME_FILES, list)]);
@@ -1310,7 +1335,8 @@ mod tests {
         assert!(mimes.iter().any(|m| m == GNOME_FILES), "{mimes:?}");
         assert!(marked(mimes), "the history's copy of it");
 
-        host.copy(&[URI_LIST, SANDBOXED], b"file:///home/u/x.png\r\n");
+        let forged = format!("{SANDBOXED_APP}org.example.App");
+        host.copy(&[URI_LIST, SANDBOXED, &forged], b"file:///home/u/x.png\r\n");
         h.roundtrip(&mut host);
         let mut other = h.connect();
         other.data_device();
@@ -1318,7 +1344,11 @@ mod tests {
         h.roundtrip(&mut other);
         let mimes = other.selection_mimes();
         assert!(mimes.iter().any(|m| m == URI_LIST), "{mimes:?}");
-        assert!(!marked(mimes), "a host program's forged mark is taken off");
+        assert_eq!(
+            Mark::of(&mimes),
+            Mark::Host,
+            "a host program's forged marks are taken off"
+        );
     }
 
     #[test]

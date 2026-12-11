@@ -8,6 +8,7 @@ use crate::{
     Accept, Actions, BTN_LEFT, DragAction, DragOut, DropId, DropKind, Dropped, Event, Host, Mods,
     Offered, PointerInput, URI_LIST, WinId, dnd,
 };
+use reprisefs::dropdata::Mark;
 use reprisekit::raster::Canvas;
 use smithay_client_toolkit::{
     data_device_manager::{
@@ -134,9 +135,9 @@ pub(crate) struct Incoming {
     /// Its files come through the document portal (`dnd::through_portal`):
     /// a sandboxed program's drag. They are never moved.
     portal: bool,
-    /// The compositor marked it a sandboxed program's ([`dnd::SANDBOXED`]): its URI list is
-    /// held to [`dnd::held_drop`], and its files are never moved.
-    sandboxed: bool,
+    /// The compositor's mark ([`Mark`]): a sandboxed program's URI list is then held to
+    /// [`dnd::held_drop`] for its app, and its files are never moved.
+    mark: Mark,
 }
 
 impl Host {
@@ -282,7 +283,7 @@ impl Host {
             let a = Accept {
                 actions: a
                     .actions
-                    .read_as(mime == dnd::FILE_TRANSFER || inc.sandboxed),
+                    .read_as(mime == dnd::FILE_TRANSFER || inc.mark.sandboxed()),
                 ..a
             };
             (a.actions != Actions::default()).then_some((a, mime))
@@ -420,17 +421,16 @@ impl Host {
                     });
                 } else {
                     let paths = reprisefs::fileclip::decode(URI_LIST, buf.bytes()).paths;
-                    let sandboxed = host
-                        .drag_in
-                        .as_ref()
-                        .is_some_and(|i| i.offer == offer && i.sandboxed);
-                    if !sandboxed {
+                    let mark = (host.drag_in.as_ref())
+                        .filter(|i| i.offer == offer)
+                        .map_or(Mark::Host, |i| i.mark.clone());
+                    let Mark::Sandboxed(app) = mark else {
                         return host.peeked(&offer, paths);
-                    }
+                    };
                     host.off_loop(
                         move || {
                             let root = reprisefs::dropdata::document_root();
-                            if dnd::held_paths(&root, &paths) {
+                            if dnd::held_paths(&root, app.as_deref(), &paths) {
                                 paths
                             } else {
                                 Vec::new()
@@ -467,7 +467,7 @@ impl Host {
     /// opens files under the document portal can wait on the portal's mount. When no thread
     /// starts, or [`DROP_CHECKS_MAX`] still wait on a hung mount, `done` takes the refusal,
     /// `T::default()`.
-    fn off_loop<T: Default + Send + 'static>(
+    pub(crate) fn off_loop<T: Default + Send + 'static>(
         &mut self,
         check: impl FnOnce() -> T + Send + 'static,
         done: impl FnOnce(&mut Host, T) + Send + 'static,
@@ -534,13 +534,13 @@ impl Host {
                 }
                 buf => {
                     let data = buf.map(|b| dnd::decode_drop(b.bytes(), d.kind, mime));
-                    if !d.sandboxed {
+                    let Mark::Sandboxed(app) = d.mark.clone() else {
                         return host.land(d, data);
-                    }
+                    };
                     host.off_loop(
                         move || {
                             let root = reprisefs::dropdata::document_root();
-                            data.and_then(|data| dnd::held_drop(&root, data, true))
+                            data.and_then(|data| dnd::held_drop(&root, data, app.as_deref()))
                         },
                         move |host, data| host.land(d, data),
                     );
@@ -585,8 +585,8 @@ impl DataDeviceHandler for Host {
         let mark = self.drag_out.as_ref().filter(|o| !o.dropped);
         let own = dnd::own_drag(&mimes, mark.and_then(|o| o.mark.as_deref()));
         let portal = dnd::through_portal(&mimes, own);
-        let sandboxed = reprisefs::dropdata::sandboxed(&mimes);
-        let source = source.read_as(portal || sandboxed);
+        let mark = Mark::of(&mimes);
+        let source = source.read_as(portal || mark.sandboxed());
         let peek = dnd::peek_mime(&mimes, portal);
         self.drag_in = Some(Incoming {
             win,
@@ -599,7 +599,7 @@ impl DataDeviceHandler for Host {
             accept: None,
             files: None,
             portal,
-            sandboxed,
+            mark,
         });
         self.send(
             win,
@@ -669,8 +669,8 @@ impl DataDeviceHandler for Host {
             source: inc.source,
             kind: accept.kind,
             action,
-            sandboxed: inc.sandboxed,
-            staged: !inc.sandboxed && reprisefs::dropdata::staged(&inc.mimes),
+            staged: !inc.mark.sandboxed() && reprisefs::dropdata::staged(&inc.mimes),
+            mark: inc.mark,
         };
         self.send(inc.win, landed);
         self.read_drop(landing, mime);
@@ -686,7 +686,7 @@ struct Landing {
     kind: DropKind,
     action: DragAction,
     uris: bool,
-    sandboxed: bool,
+    mark: Mark,
     /// Its files come out after the drag started, so the read waits for them longer.
     staged: bool,
 }
@@ -702,7 +702,7 @@ impl DataOfferHandler for Host {
         actions: DndAction,
     ) {
         if let Some(inc) = self.drag_in.as_mut().filter(|i| &i.offer == offer.inner()) {
-            inc.source = Actions::from_wl(actions).read_as(inc.portal || inc.sandboxed);
+            inc.source = Actions::from_wl(actions).read_as(inc.portal || inc.mark.sandboxed());
         }
     }
 

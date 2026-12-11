@@ -3,6 +3,7 @@
 
 use reprisebus::peer::{Placement, placement};
 use reprisebus::pidfd;
+use reprisefs::dropdata::Mark;
 use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::net::UnixStream;
 use std::sync::RwLock;
@@ -189,6 +190,18 @@ impl ClientSandbox {
                 .clone()
                 .filter(|_| self.process == Process::Flatpak)
         })
+    }
+
+    /// The app id the document portal lends it documents under: its [`Self::flatpak_app`], or a
+    /// snap's `snap.<instance name>`.
+    pub fn portal_app(&self) -> Option<String> {
+        if let Some(app) = self.flatpak_app() {
+            return Some(app);
+        }
+        let snap_app = (self.app_id.as_deref()).filter(|_| self.process == Process::Snap)?;
+        // Snap app names hold no `_`, so the last one ends the instance name.
+        let (snap, _) = snap_app.rsplit_once('_')?;
+        Some(format!("snap.{snap}"))
     }
 
     /// The app id Flatpak gave the security context it came in on, which the app can't change.
@@ -505,6 +518,18 @@ pub fn resource_sandboxed(resource: &impl Resource) -> bool {
     resource.client().is_some_and(|c| client_sandboxed(&c))
 }
 
+/// How a drag or selection of `resource`'s client is marked for its targets.
+pub fn resource_mark(resource: &impl Resource) -> Mark {
+    resource.client().map_or(Mark::Host, |c| client_mark(&c))
+}
+
+pub fn client_mark(client: &Client) -> Mark {
+    match client.get_data::<ClientState>() {
+        Some(d) if d.sandbox.sandboxed() => Mark::Sandboxed(d.sandbox.portal_app()),
+        _ => Mark::Host,
+    }
+}
+
 pub fn client_sandboxed(client: &Client) -> bool {
     client
         .get_data::<ClientState>()
@@ -681,6 +706,24 @@ mod tests {
             &[],
             || false
         ));
+    }
+
+    #[test]
+    fn the_portal_app_is_the_flatpak_id_or_the_snaps_instance() {
+        let app = |process, app_id: Option<&str>| ClientSandbox {
+            process,
+            app_id: app_id.map(str::to_string),
+            ..ClientSandbox::default()
+        };
+        let flatpak = app(Process::Flatpak, Some("org.example.App"));
+        assert_eq!(flatpak.portal_app().as_deref(), Some("org.example.App"));
+        let context = in_sandbox(FLATPAK_ENGINE, "org.example.App");
+        assert_eq!(context.portal_app().as_deref(), Some("org.example.App"));
+        let snap = app(Process::Snap, Some("chat_beta_chat"));
+        assert_eq!(snap.portal_app().as_deref(), Some("snap.chat_beta"));
+        assert_eq!(app(Process::Flatpak, None).portal_app(), None);
+        let host = app(Process::Host, Some("org.example.App"));
+        assert_eq!(host.portal_app(), None, "an app id outside a sandbox");
     }
 
     #[test]

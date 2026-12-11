@@ -44,7 +44,7 @@ use smithay::{
     },
 };
 
-use reprisefs::dropdata;
+use reprisefs::dropdata::{self, Mark};
 use reprisefs::ops::DropOp;
 
 use crate::xwayland::{
@@ -135,16 +135,16 @@ pub fn host_mark(offered: &[String], sandboxed: bool) -> Option<bool> {
     }
 }
 
-/// The types a drag offering `offered` reaches targets with: [`host_mark`]'s, and
-/// [`reprisefs::dropdata::SANDBOXED`] on exactly the drags of sandboxed programs.
-fn marked(mut offered: Vec<String>, sandboxed: bool) -> Vec<String> {
+/// The types a drag offering `offered` reaches targets with: [`host_mark`]'s, and `mark`'s
+/// ([`reprisefs::dropdata::Mark`]), which only the drags of sandboxed programs carry.
+fn marked(mut offered: Vec<String>, mark: &Mark) -> Vec<String> {
     use reprisefs::dropdata::HOST_FILES;
-    match host_mark(&offered, sandboxed) {
+    match host_mark(&offered, mark.sandboxed()) {
         Some(true) => offered.push(HOST_FILES.to_string()),
         Some(false) => offered.retain(|m| m != HOST_FILES),
         None => {}
     }
-    reprisefs::dropdata::mark_sandboxed(&mut offered, sandboxed);
+    reprisefs::dropdata::mark_sandboxed(&mut offered, mark);
     offered
 }
 
@@ -429,6 +429,16 @@ impl DragSource {
         }
     }
 
+    /// Its [`Self::sandboxed`] as a mark. An X11 program's drag names no app, as its owner is not
+    /// known for sure.
+    pub(crate) fn mark(&self) -> Mark {
+        match &self.origin {
+            Origin::Client(s) => crate::sandbox::resource_mark(s),
+            _ if self.sandboxed() => Mark::Sandboxed(None),
+            _ => Mark::Host,
+        }
+    }
+
     /// Cancel the source, even one whose drop Reprise took: the drop it
     /// reads (`dnddrop`) came to nothing.
     pub(crate) fn refuse(&self) {
@@ -459,7 +469,7 @@ impl Source for DragSource {
     fn metadata(&self) -> Option<SourceMetadata> {
         match &self.origin {
             Origin::Client(s) => s.metadata().map(|mut m| {
-                m.mime_types = marked(m.mime_types, crate::sandbox::resource_sandboxed(s));
+                m.mime_types = marked(m.mime_types, &crate::sandbox::resource_mark(s));
                 m
             }),
             Origin::Local(s) => s.metadata(),
@@ -470,7 +480,7 @@ impl Source for DragSource {
                         m.dnd_actions.push(*a);
                     }
                 }
-                m.mime_types = marked(m.mime_types, self.sandboxed());
+                m.mime_types = marked(m.mime_types, &self.mark());
                 m
             }),
         }
@@ -1562,27 +1572,73 @@ mod tests {
 
     #[test]
     fn a_target_sees_the_marked_types() {
-        use reprisefs::dropdata::{FILE_TRANSFER, HOST_FILES, SANDBOXED, URI_LIST};
+        use reprisefs::dropdata::{FILE_TRANSFER, HOST_FILES, SANDBOXED, SANDBOXED_APP, URI_LIST};
         let m = |ms: &[&str]| ms.iter().map(|m| m.to_string()).collect::<Vec<_>>();
+        let sandboxed = Mark::Sandboxed(None);
         assert_eq!(
-            marked(m(&[FILE_TRANSFER, URI_LIST]), false),
+            marked(m(&[FILE_TRANSFER, URI_LIST]), &Mark::Host),
             m(&[FILE_TRANSFER, URI_LIST, HOST_FILES])
         );
         assert_eq!(
-            marked(m(&[HOST_FILES, FILE_TRANSFER, HOST_FILES]), true),
+            marked(m(&[HOST_FILES, FILE_TRANSFER, HOST_FILES]), &sandboxed),
             m(&[FILE_TRANSFER, SANDBOXED])
         );
-        assert_eq!(marked(m(&[URI_LIST]), false), m(&[URI_LIST]));
+        assert_eq!(marked(m(&[URI_LIST]), &Mark::Host), m(&[URI_LIST]));
         assert_eq!(
-            marked(m(&[URI_LIST]), true),
+            marked(m(&[URI_LIST]), &sandboxed),
             m(&[URI_LIST, SANDBOXED]),
             "a sandboxed URI list alone"
         );
         assert_eq!(
-            marked(m(&[SANDBOXED, URI_LIST, SANDBOXED]), false),
+            marked(m(&[SANDBOXED, URI_LIST, SANDBOXED]), &Mark::Host),
             m(&[URI_LIST]),
             "a host program's forged mark"
         );
+        let forged = format!("{SANDBOXED_APP}org.example.Other");
+        let own = format!("{SANDBOXED_APP}org.example.App");
+        assert_eq!(
+            marked(m(&[&forged, URI_LIST]), &Mark::Host),
+            m(&[URI_LIST]),
+            "a host program's forged app"
+        );
+        assert_eq!(
+            marked(
+                m(&[&forged, URI_LIST]),
+                &Mark::Sandboxed(Some("org.example.App".into()))
+            ),
+            m(&[URI_LIST, SANDBOXED, &own]),
+            "a sandboxed program's forged app gives way to its own"
+        );
+    }
+
+    #[test]
+    fn a_flatpak_programs_drag_names_its_app_and_a_host_programs_names_none() {
+        use smithay::reexports::wayland_server::protocol::wl_data_source::WlDataSource;
+        use wayland_client::Proxy;
+        let mut h = crate::harness::Harness::new();
+        let offered = |c: &mut crate::harness::TestClient, h: &mut crate::harness::Harness| {
+            let theirs = c.data_source(&[dropdata::URI_LIST], b"file:///tmp/a\r\n");
+            h.roundtrip(c);
+            let ours: WlDataSource = (c.server)
+                .object_from_protocol_id(&h.state.dh, theirs.id().protocol_id())
+                .expect("the server's source");
+            let source = DragSource::new(Origin::Client(ours));
+            Mark::of(&source.metadata().unwrap().mime_types)
+        };
+        let mut flatpak = h.connect_in_flatpak("org.example.App");
+        assert_eq!(
+            offered(&mut flatpak, &mut h),
+            Mark::Sandboxed(Some("org.example.App".into()))
+        );
+        let mut snap = h.connect_in_snap("chat_chat");
+        assert_eq!(
+            offered(&mut snap, &mut h),
+            Mark::Sandboxed(Some("snap.chat".into()))
+        );
+        let mut unnamed = h.connect_sandboxed();
+        assert_eq!(offered(&mut unnamed, &mut h), Mark::Sandboxed(None));
+        let mut host = h.connect();
+        assert_eq!(offered(&mut host, &mut h), Mark::Host);
     }
 
     #[test]
