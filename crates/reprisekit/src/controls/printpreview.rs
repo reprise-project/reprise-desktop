@@ -104,9 +104,12 @@ impl Preview {
     }
 
     /// Show `canvas`, the drawing of page `page` the host made for [`Preview::wanted`]; a
-    /// drawing of a page no longer shown is dropped.
+    /// drawing of a page no longer shown is dropped, and that page is asked for again.
     pub fn show(&mut self, page: u32, canvas: Canvas) {
         if page != self.page {
+            if self.asked.is_some_and(|(p, _)| p == page) {
+                self.asked = None;
+            }
             return;
         }
         self.view.size = (canvas.width, canvas.height);
@@ -114,7 +117,8 @@ impl Preview {
     }
 
     /// The page and its size in device px the host should draw next, once each time they
-    /// change: the page shown, as large as the zoom makes it in `lay`.
+    /// change or `show` drops that page's drawing: the page shown, as large as the zoom
+    /// makes it in `lay`.
     pub fn wanted(&mut self, lay: &Layout) -> Option<(u32, (u32, u32))> {
         if self.pages == 0 {
             return None;
