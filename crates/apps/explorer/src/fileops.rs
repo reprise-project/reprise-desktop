@@ -565,7 +565,7 @@ impl Explorer {
         }
         let how = repriseconf::current().screenshot.still();
         self.spawn_read_job(ctx, move || {
-            let file = stillfile::pasted_file(&bytes, &how);
+            let file = stillfile::pasted_file(&bytes, None, &how);
             Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| ex.write_pasted(dir, file, ctx))
         });
         Reply::none()
