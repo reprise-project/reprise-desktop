@@ -242,7 +242,7 @@ pub(super) fn render(state: &mut State, head: Head) {
         glass.update_screen_backdrop(&mut b.renderer, scene, &output, clear, wanted, under);
     }
     magnifier.still = config.effects.reduce_motion;
-    let was_zoomed = magnifier.any_zoomed();
+    let was_zoomed = magnifier.zooms(&output);
     let mut build = |renderer: &mut GlesRenderer| {
         crate::magnifier::output_elements(
             magnifier,
@@ -267,7 +267,7 @@ pub(super) fn render(state: &mut State, head: Head) {
         glass.update_backdrop(&mut b.renderer, scene, &output, clear, wanted);
         elements = build(&mut b.renderer);
     }
-    let zoom_dropped = was_zoomed && !magnifier.any_zoomed();
+    let zoom_dropped = was_zoomed && !magnifier.zooms(&output);
     if !border.is_empty() {
         let below_pointer = elements
             .iter()

@@ -133,6 +133,7 @@ pub(super) fn lay_stack(state: &mut State, opening_only: bool) -> bool {
     {
         state.notify.left.push(old);
     }
+    retarget(state, &output);
     let p = state.bar_placement(&output);
     let area = crate::barplace::clear_of(state.usable_area(Some(&output)), &p);
     let shape = state.config.glass.notification.shape();
@@ -216,6 +217,21 @@ pub(super) fn lay_stack(state: &mut State, opening_only: bool) -> bool {
     true
 }
 
+/// Each balloon takes [`State::target_keeping`] on `output`; one whose target moved draws again,
+/// its opening layers too.
+fn retarget(state: &mut State, output: &Output) {
+    let targets: Vec<Target> = (state.notify.stack.iter())
+        .map(|b| state.target_keeping(Some(output), b.target))
+        .collect();
+    for (b, target) in state.notify.stack.iter_mut().zip(targets) {
+        if b.target != target {
+            b.target = target;
+            b.opening.forget_layers();
+            b.warm_gen += 1;
+        }
+    }
+}
+
 /// A sheet whose app icon is missing shows the stock one in its slot, unless its picture fills it.
 pub(super) fn slot_needs_icon(lay: &SheetLayout, has_picture: bool) -> bool {
     !has_picture || lay.picture != Some(lay.icon)
@@ -292,6 +308,7 @@ fn paint_one(
     };
     let looks = Painted {
         drawn: drawn.clone(),
+        target: b.target,
         open: t,
         pushed,
         hot: b.hot,

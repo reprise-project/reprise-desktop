@@ -54,7 +54,7 @@ pub struct EmojiView {
     pub model: EmojiPicker,
     /// The panel's top-left in layout coordinates.
     pub origin: (i32, i32),
-    /// The output it opened on as drawn then.
+    /// What it last drew for, at the scale it opened at.
     pub target: Target,
     /// The output it opened on; None with no output.
     output: Option<Output>,
@@ -329,11 +329,25 @@ impl State {
         self.set_xkb_mask(mask);
     }
 
+    /// Redraws the open panel when its output's text target moved under it, as after a turn.
+    pub fn retarget_emoji(&mut self) {
+        if (self.panels.emojiview.as_ref())
+            .is_some_and(|v| self.target_keeping(v.output.as_ref(), v.target) != v.target)
+        {
+            self.redraw_emoji();
+        }
+    }
+
     /// Redraw the panel. The caret blink lands here too.
     pub fn redraw_emoji(&mut self) {
         let was = (self.panels.emojiview.as_ref())
             .map(|v| self.scene.outputs_of(v.tree))
             .unwrap_or_default();
+        let Some(target) = (self.panels.emojiview.as_ref())
+            .map(|v| self.target_keeping(v.output.as_ref(), v.target))
+        else {
+            return;
+        };
         let preedit = self.ime_field_preedit(crate::caret::Editor::EmojiView);
         let State {
             panels,
@@ -344,9 +358,10 @@ impl State {
             glass: glass_ctx,
             ..
         } = self;
-        let Some(v) = panels.emojiview.as_ref() else {
+        let Some(v) = panels.emojiview.as_mut() else {
             return;
         };
+        v.target = target;
         let theme = config.theme.scaled(v.target.scale());
         let font = panels.emoji.font();
         let mut canvas = emojipicker::draw(
