@@ -38,6 +38,9 @@ const CARET_ROOM: i32 = 3;
 /// A clicked box's width at first, in ems of its font.
 const CLICKED_EMS: i32 = 4;
 
+/// The bytes at each end of a line read for the ink its end glyphs lean past its advances.
+const INK_ENDS: usize = 256;
+
 /// An underline's thickness at a font size: one px per this many px of size, at least one.
 const UNDERLINE_PER_PX: u32 = 16;
 
@@ -116,28 +119,11 @@ impl TextBox {
         }
     }
 
-    /// The width rows wrap at in a box `w` px wide, as the kit's edit lays it out; laying it out
-    /// is also what Up, Down, Home and End move by.
-    fn wrap_at(&self, r: &TextRenderer, m: &Metrics, w: i32) -> i32 {
+    /// The kit's layout of a box `w` px wide: the width its rows wrap at and how many there are.
+    /// Laying it out is also what Up, Down, Home and End move by.
+    fn laid(&self, r: &TextRenderer, m: &Metrics, w: i32) -> multiedit::Layout {
         let tall = Rect::new(0, 0, w.max(1), 1 << 20);
         multiedit::layout(r, m, &self.edit, tall, 1)
-            .wrap
-            .unwrap_or(w)
-    }
-
-    /// Each row in a box `w` px wide: its line and byte range.
-    fn rows(&self, r: &TextRenderer, m: &Metrics, w: i32) -> Vec<(usize, usize, usize)> {
-        let width = self.wrap_at(r, m, w);
-        let mut out = Vec::new();
-        for (i, line) in self.edit.lines().iter().enumerate() {
-            let mut start = 0;
-            for b in multiedit::breaks(r, m, line, width) {
-                out.push((i, start, b));
-                start = b;
-            }
-            out.push((i, start, line.len()));
-        }
-        out
     }
 
     pub fn clear(&mut self) {
@@ -164,13 +150,14 @@ impl TextBox {
         let slot = self.renderer.borrow();
         let (_, r) = slot.as_ref().expect("loaded above");
         let r = self.face(r);
-        self.wrap_at(r, &m, w);
+        self.laid(r, &m, w);
         self.edit.key(key, r, &m)
     }
 
-    /// Pastes `text`, keeping at most `max_lines` lines in the box: a line past the picture's
-    /// bottom would never land.
-    pub fn paste(&mut self, text: &str, max_lines: usize) -> bool {
+    /// Pastes `text` into a box `w` px wide, keeping at most `max_lines` lines in the box and
+    /// `max_lines` times the widest the box can get in chars: each char moves the pen at least a
+    /// px, so text past that wraps below the picture's bottom and would never land.
+    pub fn paste(&mut self, text: &str, max_lines: usize, w: i32) -> bool {
         let (from, to) = self.edit.selection();
         let kept = self.edit.lines().len() - (to.line - from.line);
         let room = max_lines.saturating_sub(kept);
@@ -178,10 +165,16 @@ impl TextBox {
             Some((i, _)) => &text[..i],
             None => text,
         };
+        let widest = self.grow.unwrap_or(w).max(w).max(1) as usize;
+        let text = match text.char_indices().nth(max_lines.saturating_mul(widest)) {
+            Some((i, _)) => &text[..i],
+            None => text,
+        };
         self.edit.paste(text)
     }
 
-    /// `r` grown down to hold every row, and for a clicked box right to hold its widest line.
+    /// `r` grown down to hold every row, and for a clicked box right to hold its widest line. The
+    /// rows are the kit's, wrapped once per edit.
     pub fn fit(&self, r: Rect) -> Rect {
         let m = self.metrics();
         let (w, rows) = self.with_renderer(|t| {
@@ -191,22 +184,30 @@ impl TextBox {
                 }
                 None => r.width,
             };
-            (w, self.rows(t, &m, w).len())
+            (w, self.laid(t, &m, w).total)
         });
         let h = rows as i32 * self.line_h();
         Rect::new(r.x, r.y, w, r.height.max(h))
     }
 
     /// How wide the widest line reaches, its ink included: a slanted last glyph leans past its
-    /// advance, a slanted descender left of the pen.
+    /// advance, a slanted descender left of the pen. A line's width is the kit's, kept until the
+    /// line changes; only its ends are read again.
     fn widest_ink(&self, t: &TextRenderer, m: &Metrics) -> i32 {
         let (px, bold) = (self.font.px, self.font.bold);
-        let ink = self.edit.lines().iter().map(|l| t.ink_reach(l, bold, px));
-        ink.fold(multiedit::widest_px(t, m, &self.edit), i32::max)
+        let ink = (self.edit.lines().iter().enumerate()).map(|(i, l)| {
+            let head = &l[..l.floor_char_boundary(INK_ENDS)];
+            let tail = &l[l.ceil_char_boundary(l.len().saturating_sub(INK_ENDS))..];
+            multiedit::line_px(t, m, &self.edit, i)
+                + t.ink_before(head, bold, px)
+                + t.ink_after(tail, bold, px)
+        });
+        ink.max().unwrap_or(0)
     }
 
     /// One byte of coverage per pixel of a `w`x`h` box, the text's anti-aliased coverage, read from the red channel of white ink as `Canvas::ink_coverage` does.
-    /// An underline runs one px under the baseline, as wide as the row's text.
+    /// An underline runs one px under the baseline, as wide as the row's text. Only the rows the
+    /// box shows are read.
     pub fn cover(&self, w: i32, h: i32) -> Vec<u8> {
         let mut c = Canvas::new(w.max(1) as u32, h.max(1) as u32);
         let lh = self.line_h();
@@ -215,9 +216,12 @@ impl TextBox {
         let ink = Color::rgb(255, 255, 255);
         let thick = (px / UNDERLINE_PER_PX).max(1) as i32;
         self.with_renderer(|r| {
-            let shown = (h.max(1) + lh - 1) / lh;
-            let rows = self.rows(r, &m, w).into_iter().take(shown as usize);
-            for (i, (line, start, end)) in rows.enumerate() {
+            let lay = self.laid(r, &m, w);
+            let shown = ((h.max(1) + lh - 1) / lh) as usize;
+            for i in 0..shown.min(lay.total) {
+                let multiedit::Row {
+                    line, start, end, ..
+                } = self.edit.row(r, &m, lay.wrap, i);
                 let rect = Rect::new(0, i as i32 * lh, w, lh);
                 let text = &lines[line][start..end];
                 let r = multiedit::line_text(r, &lines[line]);
@@ -242,12 +246,11 @@ impl TextBox {
         let (px, bold) = (self.font.px, self.font.bold);
         let (lines, m) = (self.edit.lines(), self.metrics());
         self.with_renderer(|r| {
-            let rows = self.rows(r, &m, w);
-            let row = rows
-                .iter()
-                .rposition(|&(l, start, _)| l == pos.line && start <= pos.col)
-                .unwrap_or(0);
-            let (line, start, end) = rows[row];
+            let wrap = self.laid(r, &m, w).wrap;
+            let row = self.edit.row_of(r, &m, wrap, pos);
+            let multiedit::Row {
+                line, start, end, ..
+            } = self.edit.row(r, &m, wrap, row);
             let col = pos.col.clamp(start, lines[line].len());
             let rt = multiedit::line_text(r, &lines[line]);
             let hook = rt.hook_room(&lines[line][start..end], bold, px, w);

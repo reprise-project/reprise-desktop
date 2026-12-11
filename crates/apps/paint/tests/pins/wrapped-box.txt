@@ -1,0 +1,8 @@
+dragged fit 48547200207e39ca
+dragged carets a50676edddbc9ef0
+dragged cover abb890f5a424d270
+dragged cover cut a127adc25309b5ef
+clicked fit 9ef4a6c7966f50c4
+clicked carets 5df36c471d7c0b3c
+clicked cover 39f7c1a722afbabc
+clicked cover cut b6ca83ba32ef0705

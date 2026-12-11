@@ -1,9 +1,21 @@
 //! Soft wrapping: the rows a [`MultiEdit`]'s lines break into at a width.
 
 use super::{Metrics, MultiEdit, Pos};
-use crate::text::TextRenderer;
+use crate::text::{FaceStamp, TextRenderer};
 use crate::textedit::words;
+use std::cell::Cell;
 use unicode_segmentation::UnicodeSegmentation;
+
+thread_local! {
+    static WRAPPED: Cell<usize> = const { Cell::new(0) };
+}
+
+/// The bytes [`breaks`] walked on this thread since the last call, for tests that bound the work
+/// behind a redraw.
+#[doc(hidden)]
+pub fn take_wrapped() -> usize {
+    WRAPPED.with(|c| c.replace(0))
+}
 
 /// One drawn row of text: bytes `start..end` of line `line`, the whole line unless wrapping.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,6 +42,7 @@ impl Row {
 /// Where `line`'s rows after the first start at `width` px: before a word crossing the edge, or
 /// inside one wider than a row. Spaces ending a row hang past it; tabs stop from the row's start.
 pub fn breaks(text: &TextRenderer, m: &Metrics, line: &str, width: i32) -> Vec<usize> {
+    WRAPPED.with(|c| c.set(c.get() + line.len()));
     let text = text.lang_of(line);
     let tab_cols = m.tab_cols.max(1);
     let space = text.advance(' ', m.bold, m.font_px);
@@ -121,8 +134,8 @@ pub fn breaks(text: &TextRenderer, m: &Metrics, line: &str, width: i32) -> Vec<u
 /// Each line's breaks at one width, with the row each line starts on.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Slot {
-    /// Font px, weight, tab columns and width.
-    key: Option<(u32, bool, usize, i32)>,
+    /// Face, font px, weight, tab columns and width.
+    key: Option<(FaceStamp, u32, bool, usize, i32)>,
     breaks: Vec<Option<Vec<usize>>>,
     /// Per line, its first row's index, and one more entry holding the row count. `None` until
     /// every line's breaks are known.
@@ -173,7 +186,7 @@ impl MultiEdit {
         f: impl FnOnce(&[usize], &[Option<Vec<usize>>]) -> R,
     ) -> R {
         let mut w = self.wraps.borrow_mut();
-        let key = Some((m.font_px, m.bold, m.tab_cols, width));
+        let key = Some((text.face_stamp(), m.font_px, m.bold, m.tab_cols, width));
         let n = self.lines.len();
         let found = (w.slots.iter()).position(|s| s.key == key && s.breaks.len() == n);
         let i = found.unwrap_or_else(|| {
@@ -209,13 +222,7 @@ impl MultiEdit {
     }
 
     /// The row `p` is drawn on; a position at a soft break starts the next row.
-    pub(super) fn row_of(
-        &self,
-        text: &TextRenderer,
-        m: &Metrics,
-        wrap: Option<i32>,
-        p: Pos,
-    ) -> usize {
+    pub fn row_of(&self, text: &TextRenderer, m: &Metrics, wrap: Option<i32>, p: Pos) -> usize {
         let p = self.clamp(p);
         match wrap {
             None => p.line,
@@ -226,8 +233,9 @@ impl MultiEdit {
         }
     }
 
-    /// Row `i`, or the last row past the end.
-    pub(super) fn row(&self, text: &TextRenderer, m: &Metrics, wrap: Option<i32>, i: usize) -> Row {
+    /// Row `i` of the text wrapped at `wrap` px (a line per row at `None`), or the last row past
+    /// the end. The rows are kept until an edit, so reading one is cheap.
+    pub fn row(&self, text: &TextRenderer, m: &Metrics, wrap: Option<i32>, i: usize) -> Row {
         let whole = |line: usize| Row {
             line,
             start: 0,

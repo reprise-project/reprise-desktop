@@ -2154,6 +2154,84 @@ fn a_paste_keeps_the_lines_that_start_on_the_picture_and_counts_a_replaced_selec
 }
 
 #[test]
+fn a_wrapped_box_fits_draws_and_places_its_caret_as_pinned() {
+    reprisekit::pins::fonts();
+    let text =
+        "The quick brown fox jumps over the lazy dog.\nA wordtoolongforoneofthisboxsrows, then j";
+    let bytes = |b: &[u8]| {
+        (b.iter()).fold(0xcbf2_9ce4_8422_2325_u64, |h, &x| {
+            (h ^ x as u64).wrapping_mul(0x100_0000_01b3)
+        })
+    };
+    let mut got = Vec::new();
+    for (name, to) in [("dragged", (90, 25)), ("clicked", (10, 10))] {
+        let mut ctx = test_ctx();
+        let mut p = Paint::new(None);
+        p.doc.img = Bitmap::new(160, 200, WHITE);
+        pick(&mut p, &mut ctx, Tool::Text);
+        p.text.font = textbox::Font {
+            family: "Tahoma".into(),
+            px: 16,
+            italic: true,
+            ..textbox::Font::default()
+        };
+        drag(&mut p, &mut ctx, (10, 10), to, BTN_LEFT);
+        p.event(MAIN, Event::Pasted(text.into()), &mut ctx);
+        let fit = p.text.fit(p.doc.text_box.expect("the box is open"));
+        assert!(fit.height >= 4 * p.text.line_h(), "the text wraps: {fit:?}");
+        let mut carets = Vec::new();
+        for (line, l) in text.lines().enumerate() {
+            for col in 0..=l.len() {
+                (p.text.edit).place(reprisekit::controls::multiedit::Pos { line, col }, false);
+                carets.push(p.text.caret(fit.width));
+            }
+        }
+        let whole = p.text.cover(fit.width, fit.height);
+        let cut = p.text.cover(fit.width, fit.height / 2);
+        got.extend([
+            (format!("{name} fit"), bytes(format!("{fit:?}").as_bytes())),
+            (
+                format!("{name} carets"),
+                bytes(format!("{carets:?}").as_bytes()),
+            ),
+            (format!("{name} cover"), bytes(&whole)),
+            (format!("{name} cover cut"), bytes(&cut)),
+        ]);
+    }
+    check_pins("wrapped-box", &got);
+}
+
+#[test]
+fn a_long_pasted_line_keeps_what_the_box_can_hold_and_a_redraw_wraps_nothing() {
+    reprisekit::pins::fonts();
+    let mut ctx = test_ctx();
+    let mut p = Paint::new(None);
+    p.doc.img = Bitmap::new(200, 200, WHITE);
+    pick(&mut p, &mut ctx, Tool::Text);
+    p.text.font = textbox::Font {
+        family: "Tahoma".into(),
+        px: 16,
+        ..textbox::Font::default()
+    };
+    drag(&mut p, &mut ctx, (10, 10), (90, 25), BTN_LEFT);
+    let b = p.doc.text_box.expect("the box is open");
+    let most = ((200 - b.y) / p.text.line_h() + 1) as usize * b.width as usize;
+    p.event(MAIN, Event::Pasted("x".repeat(1 << 20)), &mut ctx);
+    let kept = p.text.edit.text().chars().count();
+    assert_eq!(kept, most, "the box's lines times its width in chars land");
+    let mut c = Canvas::new(ctx.size.0 as u32, ctx.size.1 as u32);
+    p.draw(MAIN, &mut c, &ctx);
+    reprisekit::controls::multiedit::take_wrapped();
+    p.draw(MAIN, &mut c, &ctx);
+    p.draw(MAIN, &mut c, &ctx);
+    assert_eq!(
+        reprisekit::controls::multiedit::take_wrapped(),
+        0,
+        "two redraws with no edit wrap no line again"
+    );
+}
+
+#[test]
 fn a_long_wrapped_paste_inks_a_box_cut_to_the_picture() {
     reprisekit::pins::fonts();
     let mut ctx = test_ctx();

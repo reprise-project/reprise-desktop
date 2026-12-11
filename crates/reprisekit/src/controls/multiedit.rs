@@ -14,7 +14,7 @@ use crate::textedit::{
 use accesskit::{NodeId, Role};
 use std::cell::RefCell;
 use std::rc::Rc;
-pub use wrap::{Row, breaks};
+pub use wrap::{Row, breaks, take_wrapped};
 
 mod wrap;
 
@@ -1289,6 +1289,11 @@ pub fn caret_point(
         (i.x + 1 + x).min(i.right()).max(i.x),
         (i.y + 1 + below * m.line_h).min(i.bottom()).max(i.y),
     )
+}
+
+/// Line `li`'s width in px at `m.font_px`, kept until the line changes.
+pub fn line_px(text: &TextRenderer, m: &Metrics, edit: &MultiEdit, li: usize) -> i32 {
+    edit.line_px(text, m, li)
 }
 
 /// The widest line's width in px at `m.font_px`.
