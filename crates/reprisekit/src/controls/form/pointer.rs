@@ -929,6 +929,9 @@ impl Form {
         {
             return Event::Redraw;
         }
+        if self.drag.is_none() && self.hover_completion(over) {
+            return Event::Redraw;
+        }
         let Some(drag) = self.drag else {
             return lit;
         };

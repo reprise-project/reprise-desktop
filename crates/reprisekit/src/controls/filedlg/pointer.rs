@@ -48,8 +48,8 @@ impl FileDlg {
         }
         let lay = self.layout(text, px, r, &lay_cm);
         let complete = self.completion_layout(&lay, (!self.hosted).then_some(r));
-        if self.complete.is_open() && complete.list.contains(x, y) {
-            return pathcomplete::hit(&self.complete, &complete, x, y).map(Hit::Completion);
+        if let Some(row) = pathcomplete::list_hit(&self.complete, &complete, x, y) {
+            return row.map(Hit::Completion);
         }
         if let Some((i, _)) = &self.shell.edit
             && shellview::rename_rect(&self.shell, &lay.shell, *i, text, px)
