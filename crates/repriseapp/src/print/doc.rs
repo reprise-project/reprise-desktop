@@ -145,10 +145,16 @@ impl Laid {
     /// The pages `range` covers, each handed to `out`: a text page as its glyphs, else drawn and
     /// deflated one after the other. A text page with a glyph drawn from a bitmap (a colour
     /// emoji), or one `out` refuses (returns `false` for) as its fonts do not embed, is handed
-    /// over again drawn. Returns the pages (from 0) handed over blank, as [`Laid::draw`] does.
-    pub fn render(&self, range: Range, mut out: impl FnMut(pdf::Page) -> bool) -> Vec<u32> {
+    /// over again drawn. No further page is drawn once `go` is false. Returns the pages (from 0)
+    /// handed over blank, as [`Laid::draw`] does.
+    pub fn render(
+        &self,
+        range: Range,
+        go: impl Fn() -> bool,
+        mut out: impl FnMut(pdf::Page) -> bool,
+    ) -> Vec<u32> {
         let Doc::Text { font, lines } = &self.doc else {
-            return self.draw(range, |_, c, at| {
+            return self.draw_while(range, &go, |_, c, at| {
                 out(page(&self.setup, c, at));
             });
         };
@@ -156,7 +162,7 @@ impl Laid {
         let face = face_of(&face, font);
         let m = font.metrics(face);
         let stamp = self.stamp();
-        for i in range.of(self.pages()) {
+        for i in range.of(self.pages()).take_while(|_| go()) {
             let Some((runs, size, at)) = self.text_sheet(face, &m, lines, i, &stamp) else {
                 continue;
             };
@@ -177,7 +183,17 @@ impl Laid {
     /// 0, its drawing and where that goes on the page (hundredths of a millimetre) handed to
     /// `out`, then dropped. Print Preview draws its pages here. Returns the pages (from 0) of a
     /// [`Doc::Pages`] its drawer could not draw, handed over blank.
-    pub fn draw(&self, range: Range, mut out: impl FnMut(u32, &Canvas, Rect)) -> Vec<u32> {
+    pub fn draw(&self, range: Range, out: impl FnMut(u32, &Canvas, Rect)) -> Vec<u32> {
+        self.draw_while(range, &|| true, out)
+    }
+
+    /// [`Laid::draw`], drawing no further page once `go` is false.
+    fn draw_while(
+        &self,
+        range: Range,
+        go: &dyn Fn() -> bool,
+        mut out: impl FnMut(u32, &Canvas, Rect),
+    ) -> Vec<u32> {
         let mut blank = Vec::new();
         match &self.doc {
             Doc::Text { font, lines } => {
@@ -185,7 +201,7 @@ impl Laid {
                 let face = face_of(&face, font);
                 let m = font.metrics(face);
                 let stamp = self.stamp();
-                for i in range.of(self.pages()) {
+                for i in range.of(self.pages()).take_while(|_| go()) {
                     let Some((runs, size, at)) = self.text_sheet(face, &m, lines, i, &stamp) else {
                         continue;
                     };
@@ -201,7 +217,7 @@ impl Laid {
                 out(0, &raw.0, at);
             }
             Doc::Pages { sizes, draw } => {
-                for i in range.of(self.pages()) {
+                for i in range.of(self.pages()).take_while(|_| go()) {
                     let Some(&size) = sizes.get(i as usize) else {
                         continue;
                     };

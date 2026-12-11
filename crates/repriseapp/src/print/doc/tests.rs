@@ -70,14 +70,18 @@ fn a_long_text_prints_as_glyphs_and_draws_no_page() {
     LIVE.with(|l| l.set((0, 0)));
     let mut w = pdf::Writer::new();
     let mut n = 0;
-    laid.render(Range::All, |p| {
-        n += 1;
-        assert!(!text(&p).is_empty());
-        w.page(&p)
-    });
+    laid.render(
+        Range::All,
+        || true,
+        |p| {
+            n += 1;
+            assert!(!text(&p).is_empty());
+            w.page(&p)
+        },
+    );
     assert_eq!(n, laid.pages());
     assert_eq!(LIVE.with(Cell::get), (0, 0), "no page drawn");
-    assert!(w.finish().starts_with(b"%PDF-1.5"));
+    assert!(w.finish().unwrap().starts_with(b"%PDF-1.5"));
 }
 
 #[test]
@@ -101,10 +105,14 @@ fn a_printed_text_reads_back_page_by_page_as_its_rows_header_and_footer() {
     );
     assert!(laid.pages() >= 3, "{} pages", laid.pages());
     let mut pages = Vec::new();
-    laid.render(Range::All, |p| {
-        pages.push(p);
-        true
-    });
+    laid.render(
+        Range::All,
+        || true,
+        |p| {
+            pages.push(p);
+            true
+        },
+    );
     let pdf = pdf::write(&pages);
     let doc = pdf::read::Pdf::parse(&pdf);
     assert_eq!(doc.pages().len(), laid.rows.len());
@@ -134,10 +142,14 @@ fn a_page_with_a_colour_emoji_prints_as_a_picture_and_the_others_as_glyphs() {
     );
     assert_eq!(laid.pages(), 2);
     let mut pages = Vec::new();
-    laid.render(Range::All, |p| {
-        pages.push(p);
-        true
-    });
+    laid.render(
+        Range::All,
+        || true,
+        |p| {
+            pages.push(p);
+            true
+        },
+    );
     assert_eq!(text(&pages[0]).len(), laid.rows[0].len());
     let (image, at) = picture(&pages[1]);
     assert_eq!((image.width, image.height), (1890, 2917));
@@ -160,10 +172,14 @@ fn a_text_wraps_between_the_margins_and_a_range_draws_only_its_pages() {
     );
     assert_eq!(laid.pages(), 2);
     let mut pages = Vec::new();
-    laid.render(Range::Pages(2, 2), |p| {
-        pages.push(p);
-        true
-    });
+    laid.render(
+        Range::Pages(2, 2),
+        || true,
+        |p| {
+            pages.push(p);
+            true
+        },
+    );
     assert_eq!(pages.len(), 1);
     let p = &pages[0];
     assert!((p.size.0 - 595.28).abs() < 0.01 && (p.size.1 - 841.89).abs() < 0.01);
@@ -206,10 +222,14 @@ fn a_header_or_footer_prints_the_strip_between_the_side_margins_top_to_bottom() 
         "notes.txt",
     );
     let mut pages = Vec::new();
-    laid.render(Range::All, |p| {
-        pages.push(p);
-        true
-    });
+    laid.render(
+        Range::All,
+        || true,
+        |p| {
+            pages.push(p);
+            true
+        },
+    );
     let [row, footer] = text(&pages[0]) else {
         panic!("a row and the footer");
     };
@@ -241,10 +261,14 @@ fn a_large_picture_is_drawn_at_300_dpi_of_its_place_and_a_small_one_at_its_own_s
         "notes.txt",
     );
     let mut got = Vec::new();
-    laid.render(Range::All, |p| {
-        got.push(p);
-        true
-    });
+    laid.render(
+        Range::All,
+        || true,
+        |p| {
+            got.push(p);
+            true
+        },
+    );
     let (image, at) = picture(&got[0]);
     assert_eq!(
         (image.width, image.height),
@@ -317,10 +341,14 @@ fn an_icon_prints_at_its_own_size_unless_page_setup_fits_it() {
             "icon.png",
         );
         let mut got = Vec::new();
-        laid.render(Range::All, |p| {
-            got.push(p);
-            true
-        });
+        laid.render(
+            Range::All,
+            || true,
+            |p| {
+                got.push(p);
+                true
+            },
+        );
         let (image, at) = picture(&got[0]);
         (at[2], (image.width, image.height))
     };
@@ -355,10 +383,14 @@ fn print_preview_inks_every_glyph_print_sets_where_print_sets_it() {
         "the same document cuts into the same pages"
     );
     let mut printed = Vec::new();
-    laid.render(Range::All, |p| {
-        printed.push(p);
-        true
-    });
+    laid.render(
+        Range::All,
+        || true,
+        |p| {
+            printed.push(p);
+            true
+        },
+    );
     let face = mono(12).load();
     let font_px = mono(12).metrics(&face).font_px;
     let mut previewed = 0;
@@ -415,10 +447,14 @@ fn a_document_prints_each_page_on_its_own_sheet_drawn_at_300_dpi_of_its_place() 
     assert_eq!(laid.pages(), 3);
     let mut got = Vec::new();
     LIVE.with(|l| l.set((0, 0)));
-    let blank = laid.render(Range::Pages(1, 3), |p| {
-        got.push(p);
-        true
-    });
+    let blank = laid.render(
+        Range::Pages(1, 3),
+        || true,
+        |p| {
+            got.push(p);
+            true
+        },
+    );
     assert_eq!(blank, [1], "the page not drawn is named");
     assert_eq!(LIVE.with(Cell::get), (0, 1), "one raw page at most");
     let asked = asked.lock().unwrap().clone();
@@ -451,13 +487,17 @@ fn a_text_page_the_pdf_refuses_is_handed_over_again_drawn() {
     assert_eq!(laid.pages(), 2);
     let mut taken = Vec::new();
     LIVE.with(|l| l.set((0, 0)));
-    laid.render(Range::All, |p| {
-        let picture = matches!(p.content, pdf::Content::Picture { .. });
-        if picture {
-            taken.push(p);
-        }
-        picture
-    });
+    laid.render(
+        Range::All,
+        || true,
+        |p| {
+            let picture = matches!(p.content, pdf::Content::Picture { .. });
+            if picture {
+                taken.push(p);
+            }
+            picture
+        },
+    );
     assert_eq!(taken.len(), 2, "each page drawn once refused");
     assert_eq!(LIVE.with(Cell::get), (0, 1), "one raw page at most");
     let (image, _) = picture(&taken[0]);

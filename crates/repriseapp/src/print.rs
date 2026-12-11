@@ -10,6 +10,7 @@ mod doc;
 pub mod http;
 pub mod ipp;
 pub mod pdf;
+mod spool;
 
 pub use doc::{Doc, PageDrawer, TextFont};
 
@@ -779,11 +780,11 @@ fn send(
         }
         None => queue.to_string(),
     };
-    let mut pdf = pdf::Writer::new();
-    let blank = laid.render(range, |p| pdf.page(&p));
+    let (pdf, blank) =
+        spool::to_file(laid, range).map_err(|e| cups::Error::Spool(e.to_string()))?;
     let job = cups::Job {
         title: title.into(),
-        pdf: pdf.finish(),
+        pdf,
         copies,
         media: laid.setup().paper().media.to_string(),
     };

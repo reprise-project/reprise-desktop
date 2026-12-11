@@ -71,6 +71,8 @@ pub enum Error {
     NotReady(String),
     /// cupsd answered a temporary queue with this destination, which prints elsewhere.
     Taken(String),
+    /// The job could not be written to or read back from its file, with the system's words.
+    Spool(String),
 }
 
 impl Error {
@@ -88,6 +90,7 @@ impl Error {
             Error::NotReady(m) if m.is_empty() => tr!("print-not-ready"),
             Error::NotReady(m) => tr!("print-not-ready-why", why = m.as_str()),
             Error::Taken(name) => tr!("print-name-taken", name = name.as_str()),
+            Error::Spool(why) => tr!("print-spool-failed", why = why.as_str()),
         }
     }
 }
@@ -233,7 +236,8 @@ fn same_printer(a: &Service, b: &Service) -> bool {
 /// A document for [`print`]: a PDF, its title in the queue, and what the job asks of the printer.
 pub struct Job {
     pub title: String,
-    pub pdf: Vec<u8>,
+    /// Sent from its start to its end.
+    pub pdf: std::fs::File,
     pub copies: u32,
     /// The paper as a PWG media name (`iso_a4_210x297mm`).
     pub media: String,
@@ -249,9 +253,23 @@ fn call(
     data: &[u8],
     timeout: Duration,
 ) -> Result<ipp::Response, Error> {
+    let len = data.len() as u64;
+    call_read(server, user, resource, req, &mut &*data, len, timeout)
+}
+
+/// [`call`] with the `len` bytes `data` reads after the request.
+fn call_read(
+    server: &Server,
+    user: &str,
+    resource: &str,
+    req: Request,
+    data: &mut dyn std::io::Read,
+    len: u64,
+    timeout: Duration,
+) -> Result<ipp::Response, Error> {
     let req = req.op_attr("requesting-user-name", Value::name(&ipp_name(user)));
     let head = req.encode_head();
-    let reply = http::post_parts(server, resource, &[&head, data], user, timeout)?;
+    let reply = http::post_read(server, resource, &head, data, len, user, timeout)?;
     let resp = ipp::parse(&reply.body).map_err(|e| {
         log::warn!("print: unreadable IPP reply: {}", e.0);
         Error::BadReply
@@ -473,7 +491,7 @@ fn dest(g: &ipp::Group) -> Dest {
 }
 
 /// Send `job` to queue `queue`; the job id cupsd gave it.
-pub fn print(server: &Server, user: &str, queue: &str, job: Job) -> Result<i32, Error> {
+pub fn print(server: &Server, user: &str, queue: &str, mut job: Job) -> Result<i32, Error> {
     let req = Request::new(PRINT_JOB)
         .op_attr("printer-uri", Value::uri(&printer_uri(queue)))
         .op_attr("job-name", Value::name(&ipp_name(&job.title)))
@@ -485,8 +503,25 @@ pub fn print(server: &Server, user: &str, queue: &str, job: Job) -> Result<i32, 
         )
         .add(JOB, "media", vec![Value::keyword(&job.media)]);
     let resource = format!("/printers/{}", escape(queue));
-    let r = call(server, user, &resource, req, &job.pdf, http::TIMEOUT)?;
+    let len = spooled(&mut job.pdf).map_err(|e| Error::Spool(e.to_string()))?;
+    let r = call_read(
+        server,
+        user,
+        &resource,
+        req,
+        &mut job.pdf,
+        len,
+        http::TIMEOUT,
+    )?;
     Ok(r.first(JOB).and_then(|g| g.int("job-id")).unwrap_or(0))
+}
+
+/// The length of `f`, rewound to be read from its start.
+fn spooled(f: &mut std::fs::File) -> std::io::Result<u64> {
+    use std::io::Seek;
+    let len = f.seek(std::io::SeekFrom::End(0))?;
+    f.rewind()?;
+    Ok(len)
 }
 
 /// The queue printed on unless the user picks another: the account's own lpoptions default when

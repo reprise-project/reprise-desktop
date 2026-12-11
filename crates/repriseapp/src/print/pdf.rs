@@ -92,11 +92,15 @@ pub struct Glyph {
     pub text: String,
 }
 
-/// The document as its pages come: the catalog first, then a page, its content and its picture
-/// per [`Writer::page`], and at [`Writer::finish`] the fonts, the page tree and the
-/// cross-reference table that finds them.
-pub struct Writer {
-    out: Vec<u8>,
+/// The document written to `out` as its pages come: the catalog first, then a page, its content
+/// and its picture per [`Writer::page`], and at [`Writer::finish`] the fonts, the page tree and
+/// the cross-reference table that finds them. Only each object's offset is kept, not its bytes.
+pub struct Writer<W: Write = Vec<u8>> {
+    out: W,
+    /// Bytes written to `out`.
+    at: usize,
+    /// The first write that failed; nothing is written after it.
+    failed: Option<std::io::Error>,
     /// Each object's offset, by number from 1; 0 while reserved.
     offsets: Vec<usize>,
     pages: Vec<usize>,
@@ -107,6 +111,8 @@ pub struct Writer {
 
 const CATALOG: usize = 1;
 const PAGE_TREE: usize = 2;
+/// The cross-reference table holds each offset in ten digits.
+const LAST_OFFSET: usize = 9_999_999_999;
 
 impl Default for Writer {
     fn default() -> Writer {
@@ -116,17 +122,45 @@ impl Default for Writer {
 
 impl Writer {
     pub fn new() -> Writer {
+        Writer::to(Vec::new())
+    }
+}
+
+impl<W: Write> Writer<W> {
+    pub fn to(out: W) -> Writer<W> {
         let mut w = Writer {
-            out: b"%PDF-1.5\n%\xe2\xe3\xcf\xd3\n".to_vec(),
+            out,
+            at: 0,
+            failed: None,
             offsets: Vec::new(),
             pages: Vec::new(),
             fonts: Vec::new(),
             refused: Vec::new(),
         };
+        w.put(b"%PDF-1.5\n%\xe2\xe3\xcf\xd3\n");
         let (catalog, tree) = (w.reserve(), w.reserve());
         debug_assert_eq!((catalog, tree), (CATALOG, PAGE_TREE));
         w.object(CATALOG, b"<< /Type /Catalog /Pages 2 0 R >>");
         w
+    }
+
+    /// Whether a write has failed, after which pages add nothing.
+    pub fn failed(&self) -> bool {
+        self.failed.is_some()
+    }
+
+    fn put(&mut self, bytes: &[u8]) {
+        if self.failed.is_some() {
+            return;
+        }
+        if self.at + bytes.len() > LAST_OFFSET {
+            self.failed = Some(std::io::ErrorKind::FileTooLarge.into());
+            return;
+        }
+        match self.out.write_all(bytes) {
+            Ok(()) => self.at += bytes.len(),
+            Err(e) => self.failed = Some(e),
+        }
     }
 
     fn reserve(&mut self) -> usize {
@@ -135,10 +169,16 @@ impl Writer {
     }
 
     fn object(&mut self, id: usize, body: &[u8]) {
-        self.offsets[id - 1] = self.out.len();
-        self.out.extend(format!("{id} 0 obj\n").as_bytes());
-        self.out.extend(body);
-        self.out.extend(b"\nendobj\n");
+        self.object_parts(id, &[body]);
+    }
+
+    fn object_parts(&mut self, id: usize, body: &[&[u8]]) {
+        self.offsets[id - 1] = self.at;
+        self.put(format!("{id} 0 obj\n").as_bytes());
+        for part in body {
+            self.put(part);
+        }
+        self.put(b"\nendobj\n");
     }
 
     /// `p` added as the next page; `false`, adding nothing, for a text page whose glyphs a font
@@ -176,7 +216,8 @@ impl Writer {
                         "DeviceRGB"
                     }
                 );
-                self.object(im, &stream(&dict, &image.deflated));
+                let head = stream_head(&dict, image.deflated.len());
+                self.object_parts(im, &[&head, &image.deflated, STREAM_END]);
                 page
             }
             Content::Text(runs) => {
@@ -324,7 +365,8 @@ impl Writer {
         self.fonts[f].ids[part]
     }
 
-    pub fn finish(mut self) -> Vec<u8> {
+    /// The document ended in `out`; the first write to it that failed, if any did.
+    pub fn finish(mut self) -> std::io::Result<W> {
         for f in std::mem::take(&mut self.fonts) {
             match &f.kind {
                 Kind::Subset { .. } => {
@@ -349,18 +391,21 @@ impl Writer {
             self.pages.len()
         );
         self.object(PAGE_TREE, tree.as_bytes());
-        let xref = self.out.len();
+        let xref = self.at;
         let size = self.offsets.len() + 1;
-        self.out
-            .extend(format!("xref\n0 {size}\n0000000000 65535 f \n").as_bytes());
+        let mut table = format!("xref\n0 {size}\n0000000000 65535 f \n");
         for o in &self.offsets {
-            self.out.extend(format!("{o:010} 00000 n \n").as_bytes());
+            let _ = writeln!(table, "{o:010} 00000 n ");
         }
-        self.out.extend(
-            format!("trailer\n<< /Size {size} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n")
-                .as_bytes(),
+        let _ = write!(
+            table,
+            "trailer\n<< /Size {size} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n"
         );
-        self.out
+        self.put(table.as_bytes());
+        match self.failed.take() {
+            Some(e) => Err(e),
+            None => self.out.flush().map(|()| self.out),
+        }
     }
 
     /// `f` as Type0 font object `id` with Identity-H: its CID font, descriptor, font `program`
@@ -541,15 +586,21 @@ pub fn write(pages: &[Page]) -> Vec<u8> {
     for p in pages {
         assert!(w.page(p), "a page refused");
     }
-    w.finish()
+    w.finish().expect("writing to a Vec cannot fail")
 }
 
 fn stream(dict: &str, data: &[u8]) -> Vec<u8> {
-    let mut s = format!("<< {dict}/Length {} >>\nstream\n", data.len()).into_bytes();
+    let mut s = stream_head(dict, data.len());
     s.extend(data);
-    s.extend(b"\nendstream");
+    s.extend(STREAM_END);
     s
 }
+
+fn stream_head(dict: &str, len: usize) -> Vec<u8> {
+    format!("<< {dict}/Length {len} >>\nstream\n").into_bytes()
+}
+
+const STREAM_END: &[u8] = b"\nendstream";
 
 /// `v` with at most two decimals, as PDF numbers are written.
 fn num(v: f64) -> String {
