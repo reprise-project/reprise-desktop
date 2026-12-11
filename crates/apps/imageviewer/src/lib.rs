@@ -58,7 +58,7 @@ const DELETE: WinId = WinId::named("delete");
 
 const OPEN: WinId = WinId::named("open");
 
-/// How long each picture of a slideshow shows.
+/// How long each picture of a slideshow shows, counted from when it opened.
 const SLIDE: Duration = Duration::from_secs(3);
 
 /// What the box shows while no picture is decoded.
@@ -83,6 +83,8 @@ struct Viewer {
     frame: usize,
     frame_due: Option<Instant>,
     slide_due: Option<Instant>,
+    /// A test's stopped clock; `None` reads the system's.
+    clock: Option<Instant>,
     /// Launched with `--slideshow`: the slideshow starts once the main window is on an output, as
     /// full screen asked for before that leaves the window at its first width.
     slideshow_at_start: bool,
@@ -187,6 +189,7 @@ impl Viewer {
             frame: 0,
             frame_due: None,
             slide_due: None,
+            clock: None,
             slideshow_at_start: false,
             rendered: None,
             asked: None,
@@ -340,11 +343,13 @@ impl Viewer {
                         }
                         self.view.reset(p.size());
                         self.frame = 0;
-                        self.frame_due =
-                            p.animated().then(|| Instant::now() + delay(p.frames[0].1));
+                        self.frame_due = p.animated().then(|| self.now() + delay(p.frames[0].1));
                         self.picture = Some(p);
                     }
                     Err(e) => self.blank = Blank::Failed(e),
+                }
+                if self.slide_due.is_some() {
+                    self.slide_due = Some(self.now() + SLIDE);
                 }
                 self.arm();
             }
@@ -379,14 +384,15 @@ impl Viewer {
             }
             Msg::Fate { path, mode } => return self.fated(path, mode),
             Msg::Deleted { path, result } => self.deleted(&path, result),
-            Msg::Due => self.due(Instant::now()),
+            Msg::Due => self.due(),
         }
         true
     }
 
     /// The timer's deadline passed: the slideshow steps (holding on a picture turned on screen
     /// only, or one still opening) and a moving picture shows its next frame.
-    fn due(&mut self, now: Instant) {
+    fn due(&mut self) {
+        let now = self.now();
         if self.slide_due.is_some_and(|at| at <= now) {
             self.slide_due = Some(now + SLIDE);
             let opened = self.picture.is_some() || self.blank != Blank::Loading;
@@ -401,6 +407,10 @@ impl Viewer {
             self.frame_due = Some(now + delay(p.frames[self.frame].1));
         }
         self.arm();
+    }
+
+    fn now(&self) -> Instant {
+        self.clock.unwrap_or_else(Instant::now)
     }
 
     /// Point the timer at the next of the slide's and the frame's deadlines.
@@ -424,7 +434,7 @@ impl Viewer {
             return Reply::none();
         }
         if self.slide_due.is_some() {
-            self.slide_due = Some(Instant::now() + SLIDE);
+            self.slide_due = Some(self.now() + SLIDE);
         }
         self.load_current();
         Reply::redraw()
@@ -445,7 +455,7 @@ impl Viewer {
 
     /// Start a slideshow, full screen, or end it.
     fn slideshow(&mut self, on: bool) -> Reply {
-        self.slide_due = on.then(|| Instant::now() + SLIDE);
+        self.slide_due = on.then(|| self.now() + SLIDE);
         self.arm();
         if on {
             self.full_screen(true)

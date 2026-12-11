@@ -328,15 +328,15 @@ fn a_slideshow_goes_full_screen_and_steps_every_three_seconds() {
     let mut ctx = test_ctx();
     assert_eq!(press(&mut v, keysym::F5, &mut ctx).fullscreen, Some(true));
     let due = v.slide_due.expect("a slide is due");
-    v.due(due - Duration::from_millis(1));
+    due_at(&mut v, due - Duration::from_millis(1));
     assert_eq!(name(&v), "1.bmp");
-    v.due(due);
+    due_at(&mut v, due);
     assert_eq!(name(&v), "2.bmp");
     assert_eq!(v.slide_due, Some(due + SLIDE));
-    v.due(due + SLIDE);
+    due_at(&mut v, due + SLIDE);
     assert_eq!(name(&v), "1.bmp", "and round again");
     ctrl(&mut v, u32::from(b'r'), &mut ctx);
-    v.due(due + SLIDE * 2);
+    due_at(&mut v, due + SLIDE * 2);
     assert_eq!(
         name(&v),
         "1.bmp",
@@ -358,9 +358,66 @@ fn a_slideshow_holds_while_the_picture_is_still_opening() {
     let due = v.slide_due.expect("a slide is due");
     v.picture = None;
     v.blank = Blank::Loading;
-    v.due(due);
+    due_at(&mut v, due);
     assert_eq!(name(&v), "1.bmp");
     assert_eq!(v.slide_due, Some(due + SLIDE));
+}
+
+/// The clock stopped at `at`, and the timer's deadline passing then.
+fn due_at(v: &mut Viewer, at: Instant) {
+    v.clock = Some(at);
+    v.due();
+}
+
+/// A slideshow on the first of three pictures whose opens wait for [`Msg::Opened`] by hand,
+/// stepped onto the second at its first deadline.
+fn slow_slideshow(ctx: &mut Ctx) -> (tempfile::TempDir, Viewer, Instant, Receiver<Job>) {
+    let dir = folder(&[("1.bmp", 4, 4), ("2.bmp", 4, 4), ("3.bmp", 4, 4)]);
+    let mut v = opened(dir.path().join("1.bmp"));
+    press(&mut v, keysym::F5, ctx);
+    let start = v.slide_due.expect("a slide is due");
+    let (tx, rx) = std::sync::mpsc::channel();
+    v.jobs = Some(tx);
+    due_at(&mut v, start);
+    assert_eq!(name(&v), "2.bmp");
+    assert_eq!(v.blank, Blank::Loading);
+    (dir, v, start, rx)
+}
+
+#[test]
+fn a_slideshow_shows_a_slow_picture_for_three_seconds_once_it_opens() {
+    let mut ctx = test_ctx();
+    let (dir, mut v, start, _jobs) = slow_slideshow(&mut ctx);
+    due_at(&mut v, start + SLIDE);
+    assert_eq!(name(&v), "2.bmp", "it holds while the picture opens");
+    let opened_at = start + Duration::from_secs(5);
+    v.clock = Some(opened_at);
+    v.handle(load::run(Job::Open {
+        generation: v.generation,
+        path: dir.path().join("2.bmp"),
+    }));
+    assert!(v.picture.is_some());
+    assert_eq!(v.slide_due, Some(opened_at + SLIDE));
+    due_at(&mut v, start + SLIDE * 2);
+    assert_eq!(name(&v), "2.bmp", "one second after it opened");
+    due_at(&mut v, opened_at + SLIDE);
+    assert_eq!(name(&v), "3.bmp", "three seconds after it opened");
+}
+
+#[test]
+fn a_slideshow_steps_on_three_seconds_after_a_picture_fails_to_open() {
+    let mut ctx = test_ctx();
+    let (_dir, mut v, start, _jobs) = slow_slideshow(&mut ctx);
+    let failed_at = start + Duration::from_secs(5);
+    v.clock = Some(failed_at);
+    v.handle(Msg::Opened {
+        generation: v.generation,
+        picture: Err("broken".into()),
+        copied: None,
+    });
+    assert_eq!(v.slide_due, Some(failed_at + SLIDE));
+    due_at(&mut v, failed_at + SLIDE);
+    assert_eq!(name(&v), "3.bmp");
 }
 
 #[test]
@@ -382,10 +439,10 @@ fn a_moving_picture_steps_its_frames_as_they_come_due() {
         }),
     });
     let first = v.frame_due.expect("the first frame ends");
-    v.due(first);
+    due_at(&mut v, first);
     assert_eq!(v.frame, 1);
     assert_eq!(v.frame_due, Some(first + Duration::from_millis(250)));
-    v.due(first + Duration::from_millis(250));
+    due_at(&mut v, first + Duration::from_millis(250));
     assert_eq!(v.frame, 0);
     v.handle(Msg::Opened {
         copied: None,
@@ -2358,7 +2415,7 @@ mod saving {
         let mut v = opened(dir.path().join("a.bmp"));
         v.slideshow(true);
         v.saveas_dialog();
-        v.due(Instant::now() + SLIDE * 2);
+        due_at(&mut v, Instant::now() + SLIDE * 2);
         assert_eq!(name(&v), "a.bmp", "held while Save As is up");
         v.go(Step::Next);
         assert_eq!(name(&v), "b.bmp");
