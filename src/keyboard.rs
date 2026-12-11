@@ -521,6 +521,7 @@ impl State {
                 }
             }
             KeyRoute::TrayFlyoutClose => crate::trayflyout::close(self),
+            KeyRoute::TrayFlyout(sym) => crate::trayflyout::key(self, sym, k.mods),
             KeyRoute::SnapPicker(sym) => crate::snappickerview::key(self, sym),
             KeyRoute::Projector(sym) => crate::projectorview::key(self, sym),
             KeyRoute::Taskbar(sym) => self.bar_key(sym, k.mods),
@@ -569,6 +570,7 @@ impl State {
                         Some(Action::EmojiPicker),
                     ),
                     (modes.calendar_open, Popup::Calendar, None),
+                    (modes.tray_flyout_keys, Popup::TrayFlyout, None),
                 ];
                 for (open, popup, own) in past {
                     if open && !shot && own.is_none_or(|o| !actions.contains(&o)) {
@@ -590,6 +592,9 @@ impl State {
             KeyRoute::Global(hits) => {
                 if modes.calendar_open {
                     crate::calendarview::close(self);
+                }
+                if modes.tray_flyout_keys {
+                    crate::trayflyout::close(self);
                 }
                 for h in &self.key_input.held.press_global(keycode, hits) {
                     self.global_shortcut(h, true, time.millis());
@@ -752,6 +757,7 @@ impl State {
             dialog_modal: self.dialog_is_modal(),
             snap_assist_open: self.snap_assist_open(),
             snap_picker_keys: self.snap_picker.has_keys(),
+            tray_flyout_keys: crate::trayflyout::has_keys(self),
             notify_reply_focused: crate::notifyview::reply_focused(self),
             region_open: self.panels.takes_pointer(),
             dragging: self.drag_running() || self.own_menu_drag(),

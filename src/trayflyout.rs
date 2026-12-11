@@ -1,17 +1,19 @@
 //! The hidden icons' flyout on the scene graph: a `reprisekit::trayflyout` panel on the menu layer, opened from the
-//! taskbar's ^ cell, listing the tray items whose status is Passive.
+//! taskbar's ^ cell, listing the tray items whose status is Passive. Opened from the bar's keys it
+//! holds the keyboard (`key`) until it closes.
 
 use crate::barplace::BarPlacement;
 use crate::compositor::{SceneOwner, State};
 use crate::glass::{self, Backdrop};
-use crate::input::BTN_LEFT;
+use crate::input::{BTN_LEFT, BTN_RIGHT};
+use crate::keys::MOD_SHIFT;
 use crate::output::upload_scaled;
 use crate::popupfade::PopupKey;
 use crate::raster::Rect;
 use reprisekit::icon::ICON_SIZE;
 use reprisekit::taskbar::Edge;
 use reprisekit::tr;
-use reprisekit::trayflyout::{self, FlyoutLayout};
+use reprisekit::trayflyout::{self, FlyoutKey, FlyoutLayout};
 use reprisescene::{BufferId, TreeId};
 use smithay::output::Output;
 use std::sync::Arc;
@@ -31,6 +33,8 @@ pub struct FlyoutView {
     ids: Vec<String>,
     wheel: Option<(usize, bool, reprisekit::pointer::WheelCarry)>,
     link_hot: bool,
+    /// The stop with the keyboard (`FlyoutLayout::key`) while the flyout holds it.
+    keys: Option<usize>,
     #[cfg(test)]
     pub draws: usize,
 }
@@ -54,6 +58,55 @@ fn view(state: &mut State) -> Option<&mut FlyoutView> {
 
 pub fn open_on(state: &State) -> Option<Output> {
     Some(state.tray.as_ref()?.flyout.as_ref()?.output.clone())
+}
+
+/// Whether the open flyout holds the keyboard.
+pub fn has_keys(state: &State) -> bool {
+    (state.tray.as_ref()).is_some_and(|t| t.flyout.as_ref().is_some_and(|v| v.keys.is_some()))
+}
+
+/// The open flyout takes the keyboard on its first stop: Enter on the ^ opened it.
+pub(crate) fn take_keys(state: &mut State) {
+    let Some(v) = view(state) else { return };
+    if v.keys.is_none() {
+        v.keys = Some(0);
+        redraw(state);
+    }
+}
+
+/// A press for the flyout with the keyboard: its first keysym and the modifiers held. Escape
+/// closes it, handing the keys back to the bar; Enter and the Menu key click the stop.
+pub fn key(state: &mut State, sym: u32, mods: u32) {
+    let Some(v) = view(state) else { return };
+    let Some(at) = v.keys else { return };
+    match v.layout.key(at, sym, mods & MOD_SHIFT != 0) {
+        None => {}
+        Some(FlyoutKey::Close) => close(state),
+        Some(FlyoutKey::Focus(to)) => {
+            if to != at {
+                v.keys = Some(to);
+                redraw(state);
+            }
+        }
+        Some(k @ (FlyoutKey::Activate | FlyoutKey::Menu)) => {
+            let button = if k == FlyoutKey::Activate {
+                BTN_LEFT
+            } else {
+                BTN_RIGHT
+            };
+            let (output, link) = (v.output.clone(), at == v.ids.len());
+            let menus_were = state.menus.len();
+            crate::autohideview::tray_pressed(state, &output);
+            if !link {
+                activate(state, Some(at), button);
+            } else if button == BTN_LEFT {
+                crate::tray::customize(state);
+            }
+            if menus_were == 0 && !state.menus.is_empty() {
+                state.enter_menu_keys();
+            }
+        }
+    }
 }
 
 /// A press on bar `bar`'s ^ cell: a left click opens the flyout unless it
@@ -92,6 +145,7 @@ fn open(state: &mut State, output: Output) {
         ids: Vec::new(),
         wheel: None,
         link_hot: false,
+        keys: None,
         #[cfg(test)]
         draws: 0,
     };
@@ -170,6 +224,15 @@ fn refresh(state: &mut State) {
     let usable = state.usable_area(Some(&output));
     let at = place(cell, (layout.width, layout.height), &p, usable);
     let Some(v) = view(state) else { return };
+    // The keyboard stays on the same item, or on the link one past the icons.
+    let last = layout.stops().saturating_sub(1);
+    v.keys = v.keys.map(|k| {
+        let to = match v.ids.get(k) {
+            Some(id) => ids.iter().position(|i| i == id),
+            None => Some(ids.len()),
+        };
+        to.unwrap_or(k).min(last)
+    });
     v.layout = layout;
     v.at = at;
     v.ids = ids;
@@ -189,7 +252,7 @@ pub fn access(state: &State) -> Option<reprisekit::access::Tree> {
         .iter()
         .map(crate::tray::TrayItem::name)
         .collect();
-    trayflyout::access(&v.layout, &names, &mut tree, ROOT);
+    trayflyout::access(&v.layout, &names, v.keys, &mut tree, ROOT);
     Some(tree)
 }
 
@@ -240,6 +303,7 @@ fn paint(state: &mut State) {
         &v.layout.scaled(scale),
         &icons,
         v.link_hot,
+        v.keys,
     );
     let scene = &mut state.scene;
     let tree = v.tree;
@@ -475,6 +539,49 @@ mod tests {
         assert!((at - half).abs() < 0.02, "it goes on from {half}, got {at}");
         crate::animclock::step(&mut h.state, t + std::time::Duration::from_secs(1));
         assert_eq!(h.state.scene.opacity(again), Some(1.0));
+    }
+
+    #[test]
+    fn the_keyboard_keeps_its_stop_when_the_hidden_items_change() {
+        use crate::tray::{TrayEvent, TrayItem};
+        use std::os::fd::AsRawFd;
+        let config = crate::config::Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap();
+        let mut h = crate::harness::Harness::with_config(config);
+        let out = h.output("TEST-1", 1024, 768);
+        let (tx, wake, _heard) = passive_items(&mut h);
+        open(&mut h.state, out);
+        take_keys(&mut h.state);
+        let send = |h: &mut crate::harness::Harness, e: TrayEvent| {
+            tx.send(e).expect("send");
+            // SAFETY: `wake` is an open eventfd and the buffer a live 8-byte local.
+            let wrote = unsafe { libc::write(wake.as_raw_fd(), (&1u64 as *const u64).cast(), 8) };
+            assert_eq!(wrote, 8);
+            h.dispatch();
+        };
+        let v = view(&mut h.state).expect("the flyout is open");
+        assert!(v.layout.link.is_some(), "Glass draws the Customize... link");
+        v.keys = Some(v.ids.len());
+        let item = TrayItem {
+            id: "f".into(),
+            key: "f".into(),
+            service: "f".into(),
+            path: "/StatusNotifierItem".into(),
+            title: "f".into(),
+            passive: true,
+            ..Default::default()
+        };
+        send(&mut h, TrayEvent::Added(item));
+        let v = view(&mut h.state).expect("the flyout is open");
+        assert_eq!(v.ids.len(), 6, "the new passive item is listed");
+        assert_eq!(v.keys, Some(6), "the keyboard stays on the link");
+        v.keys = v.ids.iter().position(|i| i == "c");
+        let first = v.ids[0].clone();
+        assert_ne!(first, "c");
+        send(&mut h, TrayEvent::Removed(first));
+        let v = view(&mut h.state).expect("the flyout is open");
+        assert_eq!(v.ids.len(), 5, "the removed item is gone");
+        let on = v.keys.map(|k| v.ids[k].as_str());
+        assert_eq!(on, Some("c"), "the keyboard stays on c");
     }
 
     #[test]

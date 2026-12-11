@@ -3,6 +3,7 @@
 use crate::access::{self, Tree, accesskit};
 use crate::art::glyph::{Glyph, draw_glyph_fitted};
 use crate::paint::Paint;
+pub use crate::paint::draw_focus_ring;
 use crate::pointer::Lit;
 pub use crate::pointer::{Axis, ScrollHit};
 use crate::raster::{Canvas, EdgeStyle, Rect};
@@ -61,18 +62,6 @@ pub fn draw_disabled_label(
         s,
     );
     draw_label(c, text, r, label, false, cs.button_shadow, align, px, s);
-}
-
-pub fn draw_focus_ring(c: &mut Canvas, ring: Rect, s: i32, ink: Color) {
-    let s = s.max(1);
-    for x in (ring.x..ring.right()).step_by(2 * s as usize) {
-        c.fill_rect(Rect::new(x, ring.y, s, s), ink);
-        c.fill_rect(Rect::new(x, ring.bottom() - s, s, s), ink);
-    }
-    for y in (ring.y..ring.bottom()).step_by(2 * s as usize) {
-        c.fill_rect(Rect::new(ring.x, y, s, s), ink);
-        c.fill_rect(Rect::new(ring.right() - s, y, s, s), ink);
-    }
 }
 
 /// [`draw_focus_ring`] over a solid line in `paper`, so the dots read on any picture.

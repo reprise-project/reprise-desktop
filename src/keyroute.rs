@@ -121,6 +121,8 @@ pub struct Modes {
     pub dragging_from_menu: bool,
     /// The tray's hidden icons flyout is open.
     pub tray_flyout_open: bool,
+    /// That flyout holds the keyboard (`trayflyout::has_keys`).
+    pub tray_flyout_keys: bool,
     /// The taskbar has the keyboard (Super+T, `taskbarview::BarKeys`).
     pub taskbar_keys: bool,
     pub renaming: bool,
@@ -223,6 +225,8 @@ pub enum KeyRoute {
     Displays,
     /// Escape closes the tray's hidden icons flyout.
     TrayFlyoutClose,
+    /// The hidden icons flyout with the keyboard takes the press (its first keysym).
+    TrayFlyout(u32),
     /// The taskbar with the keyboard takes the press (its first keysym).
     Taskbar(u32),
     Rename,
@@ -553,7 +557,20 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
             (true, None) => KeyRoute::Swallow,
         });
     }
-    // The hidden icons flyout takes only Escape, which closes it.
+    // The hidden icons flyout the bar's keys opened takes every press that is not a bind or a
+    // global shortcut, as the clock's popup; one the pointer opened takes only Escape.
+    if modes.tray_flyout_keys && k.pressed {
+        let actions = bound(k, binds);
+        if !actions.is_empty() {
+            return with(KeyRoute::Binds(actions));
+        }
+        let hits = bound_global(k, globals);
+        return with(match (hits.is_empty(), k.syms.first()) {
+            (false, _) => KeyRoute::Global(hits),
+            (true, Some(&sym)) => KeyRoute::TrayFlyout(sym),
+            (true, None) => KeyRoute::Swallow,
+        });
+    }
     if modes.tray_flyout_open && k.pressed && k.has(KEY_Escape) {
         return with(KeyRoute::TrayFlyoutClose);
     }

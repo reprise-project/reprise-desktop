@@ -1,9 +1,11 @@
 //! The hidden icons flyout: tray items kept off the bar, as a grid of 16 px icons opened by the ^
-//! cell, with a Customize... link under it.
+//! cell, with a Customize... link under it. Opened from the bar's keys it holds the keyboard on a
+//! stop: a cell, or the link one past them.
 
 use crate::access::accesskit::{Action, NodeId, Role};
 use crate::access::{self, Tree};
 use crate::icon::{ICON_SIZE, TrayIcon};
+use crate::paint::draw_focus_ring;
 use crate::raster::{Canvas, EdgeStyle, Rect};
 use crate::text::TextRenderer;
 use crate::theme::Theme;
@@ -17,6 +19,18 @@ const GLASS_PAD: i32 = 2;
 pub const LINK_H: i32 = 41;
 pub fn link() -> String {
     tr!("trayflyout-link")
+}
+
+/// A key on the flyout holding the keyboard ([`FlyoutLayout::key`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FlyoutKey {
+    /// The keyboard moves to this stop.
+    Focus(usize),
+    /// Enter or Space: the left click on the stop.
+    Activate,
+    /// The Menu key or Shift+F10: the right click.
+    Menu,
+    Close,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -63,6 +77,41 @@ impl FlyoutLayout {
         }
     }
 
+    /// The stops the keyboard walks: each cell, then the link.
+    pub fn stops(&self) -> usize {
+        self.cells.len() + usize::from(self.link.is_some())
+    }
+
+    /// What `sym` does with the keyboard on stop `at`: the arrows walk the grid, Down from the
+    /// last row onto the link; Tab and Shift+Tab walk every stop, wrapping.
+    pub fn key(&self, at: usize, sym: u32, shift: bool) -> Option<FlyoutKey> {
+        use crate::textedit::keysym::*;
+        let (n, stops) = (self.cells.len(), self.stops());
+        let last = stops.saturating_sub(1);
+        let at = at.min(last);
+        let to = match sym {
+            ESCAPE => return Some(FlyoutKey::Close),
+            RETURN | KP_ENTER | SPACE => return Some(FlyoutKey::Activate),
+            MENU => return Some(FlyoutKey::Menu),
+            F10 if shift => return Some(FlyoutKey::Menu),
+            _ if stops == 0 => return None,
+            LEFT | KP_LEFT => at.saturating_sub(1),
+            RIGHT | KP_RIGHT => (at + 1).min(last),
+            UP | KP_UP if at >= n => n.saturating_sub(1),
+            UP | KP_UP => at.checked_sub(COLS).unwrap_or(at),
+            DOWN | KP_DOWN if at + COLS < n => at + COLS,
+            DOWN | KP_DOWN if at < n && self.link.is_some() => n,
+            DOWN | KP_DOWN => at,
+            ISO_LEFT_TAB => (at + last) % stops,
+            TAB if shift => (at + last) % stops,
+            TAB => (at + 1) % stops,
+            HOME | KP_HOME => 0,
+            END | KP_END => last,
+            _ => return None,
+        };
+        Some(FlyoutKey::Focus(to))
+    }
+
     pub fn hit(&self, x: i32, y: i32) -> Option<usize> {
         self.cells
             .iter()
@@ -75,14 +124,16 @@ impl FlyoutLayout {
     }
 }
 
+/// The flyout with the focus ring on stop `focus` while it holds the keyboard.
 pub fn draw(
     theme: &Theme,
     text: &TextRenderer,
     layout: &FlyoutLayout,
     icons: &[Option<TrayIcon>],
     link_hot: bool,
+    focus: Option<usize>,
 ) -> Canvas {
-    let panel = draw_panel(theme, text, layout, icons, link_hot);
+    let panel = draw_panel(theme, text, layout, icons, link_hot, focus);
     crate::flyout::shadowed(theme, panel)
 }
 
@@ -92,6 +143,7 @@ fn draw_panel(
     layout: &FlyoutLayout,
     icons: &[Option<TrayIcon>],
     link_hot: bool,
+    focus: Option<usize>,
 ) -> Canvas {
     let cs = &theme.colors;
     let s = theme.scale.max(1);
@@ -116,6 +168,9 @@ fn draw_panel(
             crate::taskbar::draw_tray_icon(&mut c, x, y, ic, ink);
         }
     }
+    if let Some(r) = focus.and_then(|i| layout.cells.get(i)) {
+        draw_focus_ring(&mut c, r.inset(2 * s), s, ink);
+    }
     if let (Some(l), Some(f)) = (layout.link, layout.frame) {
         let page = theme.look.style().and_then(|st| st.page);
         // The band runs from the panel's left edge to its right and foot.
@@ -131,26 +186,42 @@ fn draw_panel(
         let w = text.measure(&link(), false, px);
         let tr = Rect::new(band.x + (band.width - w) / 2, band.y, w, band.height);
         crate::flyout::draw_link(&mut c, text, &theme.paint(), tr, &link(), link_hot, px);
+        if focus == Some(layout.cells.len())
+            && let Some((top, height)) = text.line(tr, false, px)
+        {
+            let ring = Rect::new(tr.x - 2 * s, top - s, w + 4 * s, height + 2 * s);
+            draw_focus_ring(&mut c, ring, s, ink);
+        }
     }
     c
 }
 
 /// The flyout's `access` part, from its top-left: one button per cell,
-/// named from `names` (the item's tip). The flyout takes no keyboard
-/// focus, so neither do its buttons.
-pub fn access(layout: &FlyoutLayout, names: &[String], tree: &mut Tree, parent: NodeId) {
+/// named from `names` (the item's tip), then the link; stop `focus` has the focus while the
+/// flyout holds the keyboard.
+pub fn access(
+    layout: &FlyoutLayout,
+    names: &[String],
+    focus: Option<usize>,
+    tree: &mut Tree,
+    parent: NodeId,
+) {
+    let mut ids = Vec::new();
     for (i, (r, name)) in layout.cells.iter().zip(names).enumerate() {
         let mut n = access::node(Role::Button, *r);
         if !name.is_empty() {
             n.set_label(name.as_str());
         }
         n.add_action(Action::Click);
-        tree.push(parent, i, n);
+        ids.push(tree.push(parent, i, n));
     }
     if let Some(l) = layout.link {
         let mut n = access::named(Role::Link, l, &link());
         n.add_action(Action::Click);
-        tree.push(parent, "link", n);
+        ids.push(tree.push(parent, "link", n));
+    }
+    if let Some(&id) = focus.and_then(|i| ids.get(i)) {
+        tree.set_focus(id);
     }
 }
 
@@ -213,7 +284,7 @@ mod tests {
         let theme = Theme::default();
         let l = FlyoutLayout::compute(&theme, 1);
         let icon = Canvas::from_pixels(16, 16, vec![0xFFFF_0000; 256]);
-        let c = draw_panel(&theme, &text(), &l, &[Some(icon.into())], false);
+        let c = draw_panel(&theme, &text(), &l, &[Some(icon.into())], false, None);
         let cs = &theme.colors;
         assert_eq!(c.get(1, 1), cs.button_hilight.argb(), "raised edge");
         assert_eq!(c.get(3, 3), cs.menu.argb(), "panel");
@@ -227,7 +298,7 @@ mod tests {
     fn the_glass_flyout_has_translucent_borders_round_an_opaque_panel() {
         let theme = glass_theme();
         let l = FlyoutLayout::compute(&theme, 1);
-        let c = draw_panel(&theme, &text(), &l, &[None], false);
+        let c = draw_panel(&theme, &text(), &l, &[None], false, None);
         let alpha = |x, y| c.get(x, y) >> 24;
         for (x, y) in [(20, 0), (0, 20), (147, 20), (20, 92)] {
             assert!(alpha(x, y) > 0, "outline at ({x}, {y})");
@@ -244,7 +315,7 @@ mod tests {
         let theme = glass_theme();
         let l = FlyoutLayout::compute(&theme, 2);
         let icon = || Some(Canvas::from_pixels(16, 16, vec![0xFFFF_0000; 256]).into());
-        let c = draw_panel(&theme, &text(), &l, &[icon(), icon()], false);
+        let c = draw_panel(&theme, &text(), &l, &[icon(), icon()], false, None);
         let window = theme.colors.window.argb();
         for x0 in [18, 50] {
             assert_eq!(c.get(x0, 18), 0xFFFF_0000, "icon at ({x0}, 18)");
@@ -264,7 +335,7 @@ mod tests {
         };
         let classic = Theme::default();
         let l = FlyoutLayout::compute(&classic, 2);
-        let c = draw_panel(&classic, &text(), &l, &[white(16), red(16)], false);
+        let c = draw_panel(&classic, &text(), &l, &[white(16), red(16)], false, None);
         let mid = |c: &Canvas, l: &FlyoutLayout, i: usize| {
             let r = l.cells[i];
             c.get(r.x + r.width / 2, r.y + r.height / 2)
@@ -285,7 +356,7 @@ mod tests {
                 let theme = base.scaled(s);
                 let px = 16 * s as u32;
                 let l = l.scaled(s);
-                let c = draw_panel(&theme, &text(), &l, &[white(px), red(px)], false);
+                let c = draw_panel(&theme, &text(), &l, &[white(px), red(px)], false, None);
                 let ink = theme.colors.window_text.argb();
                 assert_eq!(mid(&c, &l, 0), ink, "{mode:?} {s}: the window text ink");
                 let colour = mid(&c, &l, 1);
@@ -301,7 +372,14 @@ mod tests {
         let mut theme = glass_theme();
         let l = FlyoutLayout::compute(&theme, 5);
         let l = FlyoutLayout { link: None, ..l };
-        let one = draw_panel(&theme, &text(), &l, &[None, None, None, None, None], false);
+        let one = draw_panel(
+            &theme,
+            &text(),
+            &l,
+            &[None, None, None, None, None],
+            false,
+            None,
+        );
         theme.scale = 2;
         let two = draw_panel(
             &theme,
@@ -309,6 +387,7 @@ mod tests {
             &l.scaled(2),
             &[None, None, None, None, None],
             false,
+            None,
         );
         assert!(
             crate::look::styled::fixture::doubles_at_scale_1(&one, &two),
@@ -321,7 +400,7 @@ mod tests {
         let theme = glass_theme();
         let inks = theme.look.style().and_then(|st| st.page).unwrap();
         let l = FlyoutLayout::compute(&theme, 2);
-        let c = draw_panel(&theme, &text(), &l, &[None, None], false);
+        let c = draw_panel(&theme, &text(), &l, &[None, None], false, None);
         assert_eq!(c.get(8, 42), inks.band_rule[0].argb());
         assert_eq!(c.get(139, 46), inks.band_rule[4].argb());
         assert_eq!(c.get(8, 47), inks.band.argb());
@@ -350,7 +429,7 @@ mod tests {
             ((y0 - 42) - (84 - y1)).abs() <= 2,
             "centred down: {y0}..{y1}"
         );
-        let hot = draw_panel(&theme, &text(), &l, &[None, None], true);
+        let hot = draw_panel(&theme, &text(), &l, &[None, None], true, None);
         let under = (y1 + 1..85)
             .find(|&y| (x0 + 1..x1).all(|x| hot.get(x, y) == link))
             .expect("an underline under the link");
@@ -361,7 +440,7 @@ mod tests {
     fn the_glass_flyout_casts_the_window_shadow() {
         let theme = glass_theme();
         let l = FlyoutLayout::compute(&theme, 1);
-        let c = draw(&theme, &text(), &l, &[None], false);
+        let c = draw(&theme, &text(), &l, &[None], false, None);
         let m = crate::flyout::margin(&theme);
         assert_eq!(
             (c.width as i32, c.height as i32),
@@ -375,6 +454,7 @@ mod tests {
             &FlyoutLayout::compute(&Theme::default(), 1),
             &[None],
             false,
+            None,
         );
         assert_eq!(
             (classic.width, classic.height),
@@ -387,20 +467,117 @@ mod tests {
     fn each_cell_is_a_named_button() {
         let l = FlyoutLayout::compute(&Theme::default(), 2);
         let mut t = Tree::window("Hidden icons", (l.width, l.height));
-        access(&l, &["Battery".into(), "Mail".into()], &mut t, access::ROOT);
+        access(
+            &l,
+            &["Battery".into(), "Mail".into()],
+            None,
+            &mut t,
+            access::ROOT,
+        );
         assert!(t.find(Role::Button, "Battery").is_some());
         assert!(t.find(Role::Button, "Mail").is_some());
         let l = FlyoutLayout::compute(&glass_theme(), 2);
         let mut t = Tree::window("Hidden icons", (l.width, l.height));
-        access(&l, &["Battery".into(), "Mail".into()], &mut t, access::ROOT);
+        access(
+            &l,
+            &["Battery".into(), "Mail".into()],
+            None,
+            &mut t,
+            access::ROOT,
+        );
         assert!(t.find(Role::Link, "Customize...").is_some());
+    }
+
+    #[test]
+    fn the_arrows_walk_the_grid_and_down_from_the_last_row_reaches_the_link() {
+        use crate::textedit::keysym::*;
+        let l = FlyoutLayout::compute(&glass_theme(), 6);
+        let go = |at, sym| l.key(at, sym, false);
+        assert_eq!(l.stops(), 7);
+        assert_eq!(go(0, RIGHT), Some(FlyoutKey::Focus(1)));
+        assert_eq!(go(0, LEFT), Some(FlyoutKey::Focus(0)), "stays on the first");
+        assert_eq!(go(1, DOWN), Some(FlyoutKey::Focus(5)));
+        assert_eq!(go(2, DOWN), Some(FlyoutKey::Focus(6)), "no cell under it");
+        assert_eq!(go(5, DOWN), Some(FlyoutKey::Focus(6)));
+        assert_eq!(go(6, DOWN), Some(FlyoutKey::Focus(6)));
+        assert_eq!(go(6, UP), Some(FlyoutKey::Focus(5)), "the last cell");
+        assert_eq!(go(5, UP), Some(FlyoutKey::Focus(1)));
+        assert_eq!(go(1, UP), Some(FlyoutKey::Focus(1)));
+        assert_eq!(go(6, TAB), Some(FlyoutKey::Focus(0)), "Tab wraps");
+        assert_eq!(l.key(0, TAB, true), Some(FlyoutKey::Focus(6)));
+        assert_eq!(go(0, ISO_LEFT_TAB), Some(FlyoutKey::Focus(6)));
+        assert_eq!(go(3, END), Some(FlyoutKey::Focus(6)));
+        assert_eq!(go(3, HOME), Some(FlyoutKey::Focus(0)));
+        assert_eq!(go(3, RETURN), Some(FlyoutKey::Activate));
+        assert_eq!(go(3, MENU), Some(FlyoutKey::Menu));
+        assert_eq!(l.key(3, F10, true), Some(FlyoutKey::Menu));
+        assert_eq!(go(3, ESCAPE), Some(FlyoutKey::Close));
+        assert_eq!(go(3, 'a' as u32), None);
+        let menu = FlyoutLayout::compute(&Theme::default(), 2);
+        assert_eq!(menu.stops(), 2, "the menu panel has no link");
+        assert_eq!(menu.key(1, DOWN, false), Some(FlyoutKey::Focus(1)));
+        assert_eq!(menu.key(1, RIGHT, false), Some(FlyoutKey::Focus(1)));
+    }
+
+    #[test]
+    fn the_focus_ring_rings_the_focused_cell_or_the_link_alone() {
+        crate::pins::fonts();
+        let mut got = Vec::new();
+        for (name, base) in [("classic", Theme::default()), ("glass", glass_theme())] {
+            let l = FlyoutLayout::compute(&base, 2);
+            for s in [1, 2] {
+                let theme = base.scaled(s);
+                let l = l.scaled(s);
+                let plain = draw_panel(&theme, &text(), &l, &[None, None], false, None);
+                for focus in 0..l.stops() {
+                    let c = draw_panel(&theme, &text(), &l, &[None, None], false, Some(focus));
+                    let changed: Vec<(i32, i32)> = (0..l.height)
+                        .flat_map(|y| (0..l.width).map(move |x| (x, y)))
+                        .filter(|&(x, y)| c.get(x, y) != plain.get(x, y))
+                        .collect();
+                    assert!(!changed.is_empty(), "{name} {s}: stop {focus} draws a ring");
+                    let within = l.cells.get(focus).copied().or(l.link).unwrap();
+                    assert!(
+                        changed.iter().all(|&(x, y)| within.contains(x, y)),
+                        "{name} {s}: the ring stays on stop {focus}"
+                    );
+                    got.push((format!("{name} {s} {focus}"), crate::pins::fnv(&c)));
+                }
+            }
+        }
+        crate::pins::check("trayflyout/focus", &got);
+    }
+
+    #[test]
+    fn the_focused_stop_has_the_readers_focus() {
+        let l = FlyoutLayout::compute(&glass_theme(), 2);
+        let names = ["Battery".into(), "Mail".into()];
+        let mut t = Tree::window("Hidden icons", (l.width, l.height));
+        access(&l, &names, Some(1), &mut t, access::ROOT);
+        assert_eq!(t.focus(), t.find(Role::Button, "Mail").unwrap());
+        let mut t = Tree::window("Hidden icons", (l.width, l.height));
+        access(&l, &names, Some(2), &mut t, access::ROOT);
+        assert_eq!(t.focus(), t.find(Role::Link, "Customize...").unwrap());
+        let mut t = Tree::window("Hidden icons", (l.width, l.height));
+        access(&l, &names, None, &mut t, access::ROOT);
+        assert_eq!(
+            t.focus(),
+            access::ROOT,
+            "the pointer's flyout takes no focus"
+        );
     }
 
     #[test]
     fn a_reader_can_press_each_cell_and_the_link() {
         let l = FlyoutLayout::compute(&glass_theme(), 2);
         let mut t = Tree::window("Hidden icons", (l.width, l.height));
-        access(&l, &["Battery".into(), "Mail".into()], &mut t, access::ROOT);
+        access(
+            &l,
+            &["Battery".into(), "Mail".into()],
+            None,
+            &mut t,
+            access::ROOT,
+        );
         for (role, name) in [
             (Role::Button, "Battery"),
             (Role::Button, "Mail"),

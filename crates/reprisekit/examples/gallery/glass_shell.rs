@@ -259,14 +259,14 @@ pub fn render_glass_frames() -> Canvas {
         c.blit_over(
             fx - m.left,
             890 - fl.height - m.top,
-            &trayflyout::draw(&glass_theme, &text, &fl, &icons, false),
+            &trayflyout::draw(&glass_theme, &text, &fl, &icons, false, None),
         );
         let classic = cued(interfaces::classic());
         let fl = FlyoutLayout::compute(&classic, icons.len());
         c.blit_canvas(
             15,
             890 - fl.height,
-            &trayflyout::draw(&classic, &text, &fl, &icons, false),
+            &trayflyout::draw(&classic, &text, &fl, &icons, false, None),
         );
     }
     c
