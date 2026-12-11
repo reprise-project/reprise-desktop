@@ -928,15 +928,17 @@ pub fn end_session_env(env: &SessionEnv, end_processes: bool) {
 
 /// The command that stops the app scopes a previous session left behind when it crashed, before
 /// this one starts any. None when nested (the scopes are the parent's), with `end_processes` off
-/// (they were left on purpose), while `another_running` (the user manager's scopes are that
-/// session's), or `after_crash`: the programs that outlived the crash keep running.
+/// (they were left on purpose), while another session may run (see [`Others::may_run`]) or
+/// this session defers to another (the user manager's scopes are that session's), or
+/// `after_crash`: the programs that outlived the crash keep running.
 pub fn stale_scopes_command(
     env: &SessionEnv,
     end_processes: bool,
-    another_running: bool,
+    others: Others,
     after_crash: bool,
 ) -> Option<Vec<String>> {
-    (end_processes && env.parent.is_empty() && !another_running && !after_crash).then(|| {
+    let others = others.may_run() || env.defers_user_units;
+    (end_processes && env.parent.is_empty() && !others && !after_crash).then(|| {
         [
             "systemctl",
             "--user",
@@ -950,16 +952,11 @@ pub fn stale_scopes_command(
 }
 
 /// Run `stale_scopes_command`, waited on so its pattern matches only scopes that existed before.
-pub fn stop_stale_scopes(
-    env: &SessionEnv,
-    end_processes: bool,
-    another_running: bool,
-    after_crash: bool,
-) {
+pub fn stop_stale_scopes(env: &SessionEnv, end_processes: bool, others: Others, after_crash: bool) {
     run_waited(Vec::from_iter(stale_scopes_command(
         env,
         end_processes,
-        another_running,
+        others,
         after_crash,
     )));
 }
@@ -984,17 +981,28 @@ pub fn another_session_on_bus() -> Option<bool> {
         .ok()
 }
 
+/// What a starting compositor found of the user's other Reprise sessions.
+#[derive(Clone, Copy, Debug)]
+pub struct Others {
+    /// [`another_session_on_bus`].
+    pub on_bus: Option<bool>,
+    /// [`another_session_runs_reprise`].
+    pub elsewhere: bool,
+}
+
+impl Others {
+    /// Whether another Reprise session of this user may run, sharing its user manager and
+    /// runtime directory: unless both the bus and logind's sessions say none runs.
+    pub fn may_run(self) -> bool {
+        self.on_bus != Some(false) || self.elsewhere
+    }
+}
+
 /// Whether a compositor starting a session drops the undo history the runtime directory still
-/// holds: not after a crash, nor while another Reprise session may share the directory, which
-/// takes both the bus (`on_bus`, None when it did not answer) and logind's sessions
-/// (`elsewhere`) saying none runs.
-pub fn drops_undo_history(
-    after_crash: bool,
-    defers: bool,
-    on_bus: Option<bool>,
-    elsewhere: impl FnOnce() -> bool,
-) -> bool {
-    !after_crash && !defers && on_bus == Some(false) && !elsewhere()
+/// holds: not after a crash, while it `defers` to another session, or while another session
+/// may share the directory.
+pub fn drops_undo_history(after_crash: bool, defers: bool, others: Others) -> bool {
+    !after_crash && !defers && !others.may_run()
 }
 
 /// Run `cmds` in order, giving all of them `WAIT` together. Best effort: failures are logged,
@@ -1770,9 +1778,10 @@ pub fn end_signal_pending() -> bool {
 mod tests {
     #[test]
     fn the_undo_history_drops_only_when_every_check_finds_no_other_session() {
-        assert!(super::drops_undo_history(false, false, Some(false), || {
-            false
-        }));
+        let drops = |after_crash, defers, on_bus, elsewhere| {
+            super::drops_undo_history(after_crash, defers, super::Others { on_bus, elsewhere })
+        };
+        assert!(drops(false, false, Some(false), false));
         let kept = [
             (true, false, Some(false), false),
             (false, true, Some(false), false),
@@ -1782,13 +1791,18 @@ mod tests {
         ];
         for (after_crash, defers, on_bus, elsewhere) in kept {
             assert!(
-                !super::drops_undo_history(after_crash, defers, on_bus, || elsewhere),
+                !drops(after_crash, defers, on_bus, elsewhere),
                 "kept for {after_crash} {defers} {on_bus:?} {elsewhere}"
             );
         }
     }
 
     use super::*;
+
+    const ALONE: Others = Others {
+        on_bus: Some(false),
+        elsewhere: false,
+    };
     use std::ffi::OsStr;
 
     fn env_of(c: &std::process::Command, key: &str) -> Option<Option<String>> {
@@ -2259,7 +2273,7 @@ mod tests {
                 "xdg-desktop-portal.service",
             ]))
         );
-        assert_eq!(stale_scopes_command(&e, false, false, false), None);
+        assert_eq!(stale_scopes_command(&e, false, ALONE, false), None);
     }
 
     /// Scopes a crashed session left are stopped before the next one starts
@@ -2267,7 +2281,7 @@ mod tests {
     #[test]
     fn a_session_starts_by_stopping_app_scopes_left_by_the_last() {
         assert_eq!(
-            stale_scopes_command(&env(None), true, false, false),
+            stale_scopes_command(&env(None), true, ALONE, false),
             Some(argv(&[
                 "systemctl",
                 "--user",
@@ -2280,7 +2294,7 @@ mod tests {
             parent: vec![("WAYLAND_DISPLAY", "wayland-0".into())],
             ..env(None)
         };
-        assert_eq!(stale_scopes_command(&nested, true, false, false), None);
+        assert_eq!(stale_scopes_command(&nested, true, ALONE, false), None);
         assert!(
             !end_commands(&nested, true, false)
                 .concat()
@@ -2512,13 +2526,30 @@ mod tests {
     }
 
     #[test]
-    fn a_second_session_leaves_the_running_ones_scopes() {
-        assert_eq!(stale_scopes_command(&env(None), true, true, false), None);
+    fn a_second_session_leaves_the_running_ones_scopes_unless_bus_and_logind_find_none() {
+        for (on_bus, elsewhere) in [(None, false), (Some(true), false), (Some(false), true)] {
+            let others = Others { on_bus, elsewhere };
+            assert_eq!(
+                stale_scopes_command(&env(None), true, others, false),
+                None,
+                "scopes kept for {on_bus:?} {elsewhere}"
+            );
+        }
+        assert!(stale_scopes_command(&env(None), true, ALONE, false).is_some());
+    }
+
+    #[test]
+    fn a_deferring_session_leaves_the_scopes_running() {
+        let e = SessionEnv {
+            defers_user_units: true,
+            ..env(None)
+        };
+        assert_eq!(stale_scopes_command(&e, true, ALONE, false), None);
     }
 
     #[test]
     fn a_restart_after_a_crash_leaves_the_scopes_running() {
-        assert_eq!(stale_scopes_command(&env(None), true, false, true), None);
+        assert_eq!(stale_scopes_command(&env(None), true, ALONE, true), None);
     }
 
     /// A nested run puts the parent session's values back, unsets what the
