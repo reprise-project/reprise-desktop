@@ -519,6 +519,7 @@ pub fn authenticate(
     authenticate_at(
         PathBuf::from(SOCKET),
         PathBuf::from(SETUID_HELPER),
+        crate::agent::current_user,
         reprisebus::fprint::has_finger,
         user,
         cookie,
@@ -527,12 +528,13 @@ pub fn authenticate(
     )
 }
 
-/// [`authenticate`] with the socket, the binary and the finger check
-/// given, so a test can stand in for all three.
+/// [`authenticate`] with the socket, the binary, the session user and the
+/// finger check given, so a test can stand in for all four.
 #[allow(clippy::too_many_arguments)]
 fn authenticate_at(
     socket: PathBuf,
     helper: PathBuf,
+    session_user: fn() -> Option<String>,
     finger: fn(&str) -> bool,
     user: String,
     cookie: String,
@@ -550,7 +552,9 @@ fn authenticate_at(
                     wake();
                 }
             };
-            let early = finger(&user);
+            // fprintd asks polkit before it answers about another user's
+            // fingers, and that question would come back to this agent.
+            let early = session_user().as_deref() == Some(user.as_str()) && finger(&user);
             run(
                 &socket,
                 &helper,
@@ -1189,6 +1193,7 @@ mod tests {
         let session = authenticate_at(
             sock,
             dir.join("no-helper"),
+            || Some("alice".into()),
             |_| true,
             "alice".into(),
             "c-5".into(),
@@ -1241,6 +1246,7 @@ mod tests {
             authenticate_at(
                 sock.clone(),
                 dir.join("no-helper"),
+                || Some("alice".into()),
                 |_| false,
                 "alice".into(),
                 "c-8".into(),
@@ -1302,6 +1308,36 @@ mod tests {
                 Report::Done(Verdict::Success)
             ]
         );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn no_finger_check_for_another_user() {
+        static ASKED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+        let dir = scratch("other-user");
+        for user in ["bob", "alice"] {
+            let (tx, rx) = mpsc::channel();
+            let session = authenticate_at(
+                dir.join("agent-helper.socket"),
+                dir.join("no-helper"),
+                || Some("alice".into()),
+                |user| {
+                    lock(&ASKED).push(user.to_string());
+                    false
+                },
+                user.into(),
+                "c-12".into(),
+                tx,
+                Box::new(|| {}),
+            )
+            .expect("the thread starts");
+            drop(session);
+            assert_eq!(
+                rx.recv_timeout(Duration::from_secs(5)),
+                Err(RecvTimeoutError::Disconnected)
+            );
+        }
+        assert_eq!(*lock(&ASKED), ["alice"]);
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -1402,6 +1438,7 @@ mod tests {
             let session = authenticate_at(
                 dir.join("agent-helper.socket"),
                 dir.join("no-helper"),
+                || Some("alice".into()),
                 if finger { |_| true } else { |_| false },
                 "alice".into(),
                 "c-10".into(),
@@ -1463,6 +1500,7 @@ mod tests {
         let session = authenticate_at(
             dir.join("agent-helper.socket"),
             dir.join("no-helper"),
+            || Some("alice".into()),
             |_| false,
             "alice".into(),
             "c-11".into(),
@@ -1499,6 +1537,7 @@ mod tests {
         let session = authenticate_at(
             dir.join("agent-helper.socket"),
             dir.join("no-helper"),
+            || Some("alice".into()),
             |_| false,
             "alice".into(),
             "c-12".into(),
