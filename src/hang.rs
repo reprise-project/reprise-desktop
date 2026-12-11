@@ -1060,19 +1060,53 @@ impl State {
     /// Task Manager's End Task: the mapped windows whose client is one of `pids`, each asked to
     /// close as its X button does, the box it answers with taking the keyboard
     /// ([`State::note_close_asked`]), with no End Program: Task Manager offers End Now for the
-    /// program, the bus name `caller`. Returns how many there are.
+    /// program, the bus name `caller`. Returns how many there are. They are asked in
+    /// [`State::owners_last`] order: a program drops a close on a window while a box it raised
+    /// over it is up.
     pub fn end_task_windows(&mut self, pids: &[i32], caller: Option<&str>) -> usize {
-        let shown: Vec<WindowId> = (self.windows.iter())
+        let mut shown: Vec<WindowId> = (self.windows.iter())
             .filter(|w| w.mapped && !w.override_redirect)
             .filter(|w| self.client_pid(w.id).is_some_and(|p| pids.contains(&p)))
             .map(|w| w.id)
             .collect();
+        self.owners_last(&mut shown);
         for &w in &shown {
-            self.note_close_asked(w);
-            self.ask_close(w, false);
-            self.window_hang(w).end_task_by = caller.map(String::from);
+            self.end_task_ask(w, caller);
         }
         shown.len()
+    }
+
+    /// End Task's close of window `w`, for the bus name `caller`.
+    fn end_task_ask(&mut self, w: WindowId, caller: Option<&str>) {
+        self.note_close_asked(w);
+        self.ask_close(w, false);
+        self.window_hang(w).end_task_by = caller.map(String::from);
+    }
+
+    /// The mapped windows of `w`'s process that `w` owns, in [`State::owners_last`] order.
+    fn owned_by_own_process(&self, w: WindowId) -> Vec<WindowId> {
+        let Some(pid) = self.client_pid(w) else {
+            return Vec::new();
+        };
+        let mut owned: Vec<WindowId> = (self.windows.iter())
+            .filter(|x| x.mapped && !x.override_redirect && x.id != w)
+            .filter(|x| self.client_pid(x.id) == Some(pid) && self.is_owner_of(w, x.id))
+            .map(|x| x.id)
+            .collect();
+        self.owners_last(&mut owned);
+        owned
+    }
+
+    /// Reorders `ws` so each window comes before every window up its parent chain, newest
+    /// first otherwise.
+    fn owners_last(&self, ws: &mut [WindowId]) {
+        let depth = |w| {
+            std::iter::successors(Some(w), |&x| self.parent_window(x))
+                .take(self.windows.len() + 1)
+                .count()
+        };
+        ws.reverse();
+        ws.sort_by_cached_key(|&w| std::cmp::Reverse(depth(w)));
     }
 
     /// The frame of process `pid`'s last focused shown Task Manager window, for Create New Task's
@@ -1116,10 +1150,11 @@ impl State {
                 self.note_close_asked(w);
                 self.close(w);
             }
+            // The windows `w` owns first, as [`State::end_task_windows`] orders them.
             WindowAct::EndTask => {
-                self.note_close_asked(w);
-                self.ask_close(w, false);
-                self.window_hang(w).end_task_by = caller.map(String::from);
+                for x in self.owned_by_own_process(w).into_iter().chain([w]) {
+                    self.end_task_ask(x, caller);
+                }
             }
         }
         true
@@ -1908,10 +1943,66 @@ mod tests {
         assert_eq!(h.state.end_task_windows(&[PID, 1], None), 2);
         h.roundtrip(&mut c);
         h.roundtrip(&mut other);
-        assert_eq!(c.side.closes, [0, 1], "each window is asked to close");
+        assert_eq!(c.side.closes, [1, 0], "each window is asked to close");
         assert!(
             other.side.closes.is_empty(),
             "another process with the same app id keeps its window"
+        );
+    }
+
+    #[test]
+    fn end_task_asks_a_box_to_close_before_the_window_it_covers() {
+        const PID: i32 = i32::MAX - 817;
+        let mut h = crate::harness::Harness::new();
+        h.output("o", 800, 600);
+        let mut c = h.connect_as(PID);
+        let main = h.map_toplevel(&mut c, "app", 200, 100);
+        h.map_modal(&mut c, "app", main, (100, 80));
+        assert_eq!(h.state.end_task_windows(&[PID], None), 2);
+        h.roundtrip(&mut c);
+        assert_eq!(
+            c.side.closes,
+            [1, 0],
+            "the box is asked first, then the main window"
+        );
+    }
+
+    #[test]
+    fn end_task_asks_a_box_before_an_owner_made_after_it() {
+        const PID: i32 = i32::MAX - 819;
+        let mut h = crate::harness::Harness::new();
+        h.output("o", 800, 600);
+        let mut c = h.connect_as(PID);
+        let boxed = h.map_toplevel(&mut c, "app", 100, 80);
+        let main = h.map_toplevel(&mut c, "app", 200, 100);
+        let owner = c.side.shells[main.shell].toplevel.clone();
+        c.side.shells[boxed.shell].toplevel.set_parent(Some(&owner));
+        h.roundtrip(&mut c);
+        assert_eq!(h.state.end_task_windows(&[PID], None), 2);
+        h.roundtrip(&mut c);
+        assert_eq!(
+            c.side.closes,
+            [0, 1],
+            "the box is asked first, then the window that owns it"
+        );
+    }
+
+    #[test]
+    fn end_task_on_a_window_asks_the_windows_it_owns_first() {
+        use reprisebus::tray::WindowAct;
+        let mut h = crate::harness::Harness::new();
+        h.output("o", 800, 600);
+        let mut c = h.connect_as(i32::MAX - 818);
+        let main = h.map_toplevel(&mut c, "app", 200, 100);
+        let find = h.map_dialog(&mut c, "app", Some(main), "", (100, 80));
+        h.map_modal(&mut c, "app", find, (80, 60));
+        h.map_toplevel(&mut c, "app", 200, 100);
+        assert!(h.state.task_window(main.id.raw(), WindowAct::EndTask, None));
+        h.roundtrip(&mut c);
+        assert_eq!(
+            c.side.closes,
+            [2, 1, 0],
+            "the windows main owns go newest first, then main; the program's other window stays"
         );
     }
 

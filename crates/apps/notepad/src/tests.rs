@@ -3002,6 +3002,28 @@ fn a_recovered_document_opens_in_a_new_window_over_an_open_file() {
 }
 
 #[test]
+fn closing_the_recovered_prompt_then_the_window_quits_an_unchanged_file_and_keeps_the_text() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let dir = tmp.path().join("recovery");
+    let kept = write_recovery(&dir, 1, "a", &["lost"], Format::default()).expect("write");
+    let path = tmp.path().join("open.txt");
+    std::fs::write(&path, "open").expect("write");
+    let mut np = Notepad::new(Some(path));
+    np.rescue_dir = Some(dir);
+    np.offer_recovered();
+    let mut ctx = test_ctx();
+    let prompt = box_win(&np);
+    assert!(!np.event(prompt, Event::CloseRequest, &mut ctx).quit);
+    assert!(np.asks.is_empty(), "closing the prompt offers no more");
+    let reply = np.event(MAIN, Event::CloseRequest, &mut ctx);
+    assert!(
+        reply.quit,
+        "an unchanged file quits on the close that follows"
+    );
+    assert!(kept.exists(), "the recovered text waits for the next start");
+}
+
+#[test]
 fn declining_a_recovered_document_sends_it_to_the_recycle_bin_and_offers_the_next() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let bin = reprisefs::trash::TempBin::at(tmp.path());
