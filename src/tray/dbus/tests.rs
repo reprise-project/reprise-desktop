@@ -5,7 +5,8 @@ use super::notifications::{
     picture_file,
 };
 use super::watcher::{
-    Admission, MAX_REGISTRATIONS, MAX_REGISTRATIONS_PER_APP, admit, resolve_registration,
+    Admission, MAX_ITEM_PATH, MAX_REGISTRATIONS, MAX_REGISTRATIONS_PER_APP, admit,
+    resolve_registration,
 };
 use super::*;
 use crate::tray::{
@@ -1183,6 +1184,31 @@ fn a_registration_takes_a_path_a_bus_or_both() {
     let both = ":1.42/org/ayatana/NotificationItem/x";
     assert_eq!(reg(both), own(":1.42", "/org/ayatana/NotificationItem/x"));
     assert_eq!(reg(""), None);
+}
+
+#[test]
+fn resolve_registration_refuses_a_long_path() {
+    let reg = |service: &str| resolve_registration(service, Some(":1.5"));
+    let longest = format!("/{}", "a".repeat(MAX_ITEM_PATH - 1));
+    assert!(
+        reg(&longest).is_some(),
+        "a {MAX_ITEM_PATH}-byte path registers"
+    );
+    let long = format!("/{}", "a".repeat(MAX_ITEM_PATH));
+    assert_eq!(reg(&long), None);
+    assert_eq!(reg(&format!(":1.42{long}")), None);
+    let bus = format!("org.{}", "a".repeat(256));
+    assert_eq!(reg(&bus), None, "a bus name is at most 255 bytes");
+}
+
+#[test]
+fn resolve_registration_refuses_what_the_bus_cannot_address() {
+    let reg = |service: &str| resolve_registration(service, Some(":1.5"));
+    assert_eq!(reg("not a name/x"), None);
+    assert_eq!(reg("org.x.App/trailing/"), None);
+    assert_eq!(reg("org.x.App//x"), None);
+    assert_eq!(reg("/x"), Some((":1.5".to_string(), "/x".to_string())));
+    assert_eq!(resolve_registration("/x", None), None);
 }
 
 fn published(app: &str, n: usize) -> Vec<Published> {
