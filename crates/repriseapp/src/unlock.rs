@@ -24,6 +24,7 @@ const ICON: Rect = Rect::new(10, 12, 32, 32);
 const MSG_X: i32 = 52;
 const MSG_Y: i32 = 10;
 pub const MSG_W: i32 = CLIENT.0 - MSG_X - 16;
+const MSG_LINES: usize = 3;
 const LABEL_X: i32 = 29;
 const FIELD_X: i32 = 134;
 const FIELD_Y: i32 = 60;
@@ -105,10 +106,16 @@ pub fn message(name: &str) -> String {
     reprisekit::tr!("unlock-message", name = name)
 }
 
-/// `message` wrapped to its rect at `forms`' text size.
+fn message_rect(lines: usize) -> Rect {
+    Rect::new(MSG_X, MSG_Y, MSG_W, LINE_H * lines.min(MSG_LINES) as i32)
+}
+
+/// `message` wrapped to its rect at `forms`' text size, its last line cut with "..." past
+/// the rect's lines.
 pub fn wrapped(message: &str, text: &TextRenderer, forms: &Theme) -> Vec<String> {
     let width = forms.text.len(MSG_W);
-    let lines = reprisekit::text::wrap(text, message, width, forms.fonts.size_px);
+    let px = forms.fonts.size_px;
+    let lines = reprisekit::text::wrap_capped(text, message, width, px, false, MSG_LINES);
     lines.into_iter().map(String::from).collect()
 }
 
@@ -193,11 +200,7 @@ impl Unlock {
         };
         let mut items = vec![
             Item::picture("icon", ICON, icon),
-            Item::lines(
-                "message",
-                Rect::new(MSG_X, MSG_Y, MSG_W, LINE_H * refs.len().min(3) as i32),
-                &refs,
-            ),
+            Item::lines("message", message_rect(refs.len()), &refs),
             Item::label(
                 "passphrase_l",
                 Rect::new(LABEL_X, FIELD_Y + LABEL_DY, 100, LINE_H),
@@ -317,6 +320,9 @@ impl Unlock {
             Event::Resized => {
                 let lines = wrapped(&self.words.message, &ctx.text, &ctx.forms());
                 self.form.set_lines("message", &lines);
+                if let Some(it) = self.form.item_mut("message") {
+                    it.rect = message_rect(lines.len());
+                }
                 self.wear_icon(ctx);
                 Outcome::Redraw
             }
@@ -438,24 +444,71 @@ mod tests {
     #[test]
     fn the_box_fits_its_text() {
         let over = reprisekit::interfaces::form_overflows(|_, forms, text| {
-            let name = "Kingston DataTraveler";
-            let mut d = Unlock::new(
-                "sdc".into(),
-                Words::drive(name),
-                &wrapped(&message(name), text, forms),
-                None,
-            );
-            let fresh = d.form.clone();
-            d.fail(&wrong());
-            let failed = d.form.clone();
-            d.fail(&reprisekit::tr!("unlock-retype"));
-            vec![
-                ("unlock".into(), fresh),
-                ("wrong".into(), failed),
-                ("retype".into(), d.form.clone()),
-            ]
+            let mut forms_of = Vec::new();
+            for (tag, name) in [("", "Kingston DataTraveler"), (" long", LONG_NAME)] {
+                let mut d = Unlock::new(
+                    "sdc".into(),
+                    Words::drive(name),
+                    &wrapped(&message(name), text, forms),
+                    None,
+                );
+                forms_of.push((format!("unlock{tag}"), d.form.clone()));
+                d.fail(&wrong());
+                forms_of.push((format!("wrong{tag}"), d.form.clone()));
+                d.fail(&reprisekit::tr!("unlock-retype"));
+                forms_of.push((format!("retype{tag}"), d.form.clone()));
+            }
+            forms_of
         });
         assert!(over.is_empty(), "{}", over.join("\n"));
+    }
+
+    /// A drive name that wraps the message past its lines at every text size.
+    const LONG_NAME: &str = "Kingston DataTraveler Elite holding the family photo archive, \
+        the scanned letters, the tax returns of every year and the backups of three laptops";
+
+    #[test]
+    fn a_long_name_wraps_the_message_to_three_lines_ending_in_an_ellipsis() {
+        let nowhere = Path::new("/nonexistent");
+        for pct in [100, 125, 150, 175, 200] {
+            let ctx = ctx_on(nowhere, "none", pct);
+            let lines = wrapped(&message(LONG_NAME), &ctx.text, &ctx.forms());
+            assert_eq!(lines.len(), 3, "{pct}%: {lines:?}");
+            assert!(lines[2].ends_with("..."), "{pct}%: {lines:?} ends in ...");
+            let short = wrapped(&message("VAULT"), &ctx.text, &ctx.forms());
+            assert!(!short.concat().contains("..."), "{pct}%: {short:?}");
+        }
+    }
+
+    /// The box with a long drive name draws its message in three lines above the passphrase.
+    #[test]
+    fn a_box_with_a_long_name_draws_three_message_lines() {
+        use reprisekit::interface::Interface;
+        use reprisekit::interfaces::theme_for;
+        let nowhere = Path::new("/nonexistent");
+        let mut got = Vec::new();
+        for (name, theme) in [
+            ("classic", theme_for(Interface::Classic)),
+            ("blue", theme_for(Interface::Blue)),
+            ("glass", theme_for(Interface::Glass)),
+        ] {
+            for pct in [100, 200] {
+                let mut ctx = ctx_on(nowhere, "none", pct);
+                ctx.text = std::rc::Rc::new(TextRenderer::load(&theme.fonts));
+                ctx.theme = theme.clone();
+                let lines = wrapped(&message(LONG_NAME), &ctx.text, &ctx.forms());
+                let d = Unlock::new("sdc".into(), Words::drive(LONG_NAME), &lines, None);
+                let u = ctx.form_units();
+                let (w, h) = (u.len(CLIENT.0), u.len(CLIENT.1));
+                for s in [1, 2] {
+                    let mut c = Canvas::with_scale(w as u32, h as u32, s);
+                    ctx.at_scale(s, |ctx| d.draw(&mut c, ctx));
+                    got.push((format!("{name} {pct}% {s}"), reprisekit::pins::hash(&c)));
+                }
+            }
+        }
+        let file = reprisekit::crate_dir!().join("tests/pins/unlock_long.txt");
+        reprisekit::pins::check_file(&file, &got);
     }
 
     /// A context at `text_size` whose icon theme has the drive icon at 32 and 64 px.
@@ -516,6 +569,18 @@ mod tests {
             Some((64, 64)),
             "64 px when opened at 200%"
         );
+    }
+
+    #[test]
+    fn a_text_size_change_sizes_the_message_rect_to_its_new_lines() {
+        let nowhere = Path::new("/nonexistent");
+        let mut ctx = ctx_on(nowhere, "none", 100);
+        let mut d = Unlock::new("sdc".into(), Words::drive(LONG_NAME), &["".into()], None);
+        let height = |d: &Unlock| d.form.item("message").map(|i| i.rect.height);
+        assert_eq!(height(&d), Some(LINE_H), "one line before the rewrap");
+
+        d.input(Event::Resized, &mut ctx);
+        assert_eq!(height(&d), Some(3 * LINE_H), "three lines after it");
     }
 
     /// A context whose icon theme's drive icon is the scalable `svg`.
