@@ -435,9 +435,13 @@ impl Explorer {
         Some(press)
     }
 
-    /// A middle press: on a tab it closes it, on a folder in the view it opens it behind.
+    /// A middle press: on a tab it closes it, on a folder in the view it opens it behind. The
+    /// address field's open lists take it first, as they take a left press.
     pub(crate) fn middle_press(&mut self, x: i32, y: i32, ctx: &mut Ctx) -> Reply {
         self.popup = None;
+        if let Some(reply) = self.address_press_outside(x, y, ctx) {
+            return reply;
+        }
         if let Some(reply) = self.field_middle_press(x, y, ctx) {
             return reply;
         }

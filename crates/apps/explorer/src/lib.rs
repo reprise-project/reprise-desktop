@@ -3749,11 +3749,13 @@ fn route(ex: &mut Explorer, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
             let lit = ex.bar.is_active();
             ex.bar.close();
             let closed = ex.close_drop_menu();
+            let completed = ex.address.combo.close_completion();
             let tipped = ex.hide_tip();
             ex.flush_settings(ctx);
             Reply {
                 redraw: lit
                     || closed
+                    || completed
                     || tipped
                     || matches!(
                         ex.focus,
