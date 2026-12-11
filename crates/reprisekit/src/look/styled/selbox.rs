@@ -14,14 +14,17 @@ pub fn draw_marquee(st: &Style, c: &mut Canvas, r: Rect, s: i32) -> bool {
             c.fill_rect(q, color);
             continue;
         }
-        let q = q.intersect(&c.bounds());
-        for y in q.y..q.bottom() {
-            for x in q.x..q.right() {
-                let v = c.get(x, y);
-                let under = crate::theme::Color::rgb((v >> 16) as u8, (v >> 8) as u8, v as u8);
-                c.put(x, y, under.toward(color, alpha));
+        let k = c.scale();
+        c.in_device_px(|c| {
+            let q = q.scaled(k).intersect(&c.bounds());
+            for y in q.y..q.bottom() {
+                for x in q.x..q.right() {
+                    let v = c.get(x, y);
+                    let under = crate::theme::Color::rgb((v >> 16) as u8, (v >> 8) as u8, v as u8);
+                    c.put(x, y, under.toward(color, alpha));
+                }
             }
-        }
+        });
     }
     true
 }

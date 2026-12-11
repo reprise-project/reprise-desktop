@@ -76,6 +76,41 @@ mod tests {
         assert_eq!(c.get(25, 12), 0xFFB9_D5F1, "the fill starts 2 px down");
     }
 
+    #[test]
+    fn the_fill_tints_each_device_pixel_on_a_scale_2_canvas() {
+        let theme = theme_for(Interface::Glass);
+        let (black, white) = (Color::rgb(0, 0, 0), Color::rgb(255, 255, 255));
+        let mut c = Canvas::with_scale(60, 40, 2);
+        c.in_device_px(|c| {
+            for y in 0..80 {
+                for x in 0..120 {
+                    c.put(x, y, if (x + y) % 2 == 0 { black } else { white });
+                }
+            }
+        });
+        draw_marquee(
+            &mut c,
+            &theme.paint(),
+            Rect::new(10, 5, 30, 20),
+            Color::rgb(0, 0, 0),
+        );
+        let dw = c.device_size().0 as usize;
+        for y in 2 * 6..2 * 24 {
+            for x in 2 * 11..2 * 39 {
+                let want = if (x + y) % 2 == 0 {
+                    0xFF00_1C38
+                } else {
+                    0xFFB9_D5F1
+                };
+                assert_eq!(
+                    c.pixels[y * dw + x],
+                    want,
+                    "device pixel ({x}, {y}) tinted over its own checker"
+                );
+            }
+        }
+    }
+
     /// Scene rects: the fill inside, then four lines tiling the box without
     /// overlap; a box two px across is all line.
     #[test]

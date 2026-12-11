@@ -1413,6 +1413,81 @@ mod tests {
         crate::pins::check("doc_tab_labels", &got);
     }
 
+    /// `strip` drawn in `theme` at scale 1 on a canvas of `scale` device pixels per pixel.
+    fn doc_strip_on_canvas(theme: &Theme, strip: &TabStrip, scale: i32) -> Canvas {
+        let text = TextRenderer::load(&theme.fonts);
+        let area = Rect::new(2, 2, 300, doc_height(TextUnits::ONE));
+        let l = doc_layout(&text, theme.fonts.size_px, strip, area, TextUnits::ONE);
+        let mut c = Canvas::with_scale(304, (area.bottom() + 2) as u32, scale);
+        doc_draw(
+            &mut c,
+            &text,
+            &theme.paint(),
+            strip,
+            &l,
+            true,
+            theme.fonts.size_px,
+        );
+        c
+    }
+
+    #[test]
+    fn labelled_glass_tab_pins_on_a_scale_2_canvas() {
+        crate::pins::fonts();
+        let strip = TabStrip::document(vec!["user@host:~".into(); 2], 0);
+        let got: Vec<_> = glass_label_looks()
+            .into_iter()
+            .map(|(name, theme)| (name, fnv(&doc_strip_on_canvas(&theme, &strip, 2))))
+            .collect();
+        crate::pins::check("doc_tab_labels_canvas_2", &got);
+    }
+
+    /// On a scale 2 canvas a closed glass tab's label rasterises per device pixel, and the glow
+    /// around its close cross and the new-tab glyph is laid per device pixel.
+    #[test]
+    fn a_closed_glass_tabs_ink_is_drawn_per_device_pixel_on_a_scale_2_canvas() {
+        crate::pins::fonts();
+        let labelled = TabStrip::document(vec!["user@host:~".into(); 2], 0);
+        let bare = TabStrip::document(vec![String::new(); 2], 0);
+        for (name, theme) in glass_label_looks() {
+            let c = doc_strip_on_canvas(&theme, &labelled, 2);
+            let under = doc_strip_on_canvas(&theme, &bare, 2);
+            let text = TextRenderer::load(&theme.fonts);
+            let area = Rect::new(2, 2, 300, doc_height(TextUnits::ONE));
+            let l = doc_layout(&text, theme.fonts.size_px, &labelled, area, TextUnits::ONE);
+            let dw = c.device_size().0 as usize;
+            let block = |c: &Canvas, x: i32, y: i32| {
+                let at =
+                    |dx: i32, dy: i32| c.pixels[(2 * y + dy) as usize * dw + (2 * x + dx) as usize];
+                [at(0, 0), at(1, 0), at(0, 1), at(1, 1)]
+            };
+            let split = |b: [u32; 4]| b[0] != b[1] || b[2] != b[3];
+            let fine = |r: Rect, over: &Canvas| {
+                (r.x..r.right())
+                    .flat_map(|x| (r.y..r.bottom()).map(move |y| (x, y)))
+                    .filter(|&(x, y)| split(block(&c, x, y)) && !split(block(over, x, y)))
+                    .count()
+            };
+            let (tab, close) = (l.tabs[1], l.closes[1]);
+            let label = Rect::new(tab.x, tab.y, close.x - tab.x, tab.height);
+            let b = c.bounds();
+            let clear = Canvas::with_scale(b.width as u32, b.height as u32, 2);
+            assert!(
+                fine(label, &under) > 0,
+                "{name}: the label rasterises per device pixel"
+            );
+            assert!(
+                fine(close, &clear) > 0,
+                "{name}: the glow around the close cross is laid per device pixel"
+            );
+            let well = Rect::new(l.add.x + 2, l.add.y + 3, l.add.width - 4, l.add.height - 5);
+            assert!(
+                fine(well, &clear) > 0,
+                "{name}: the glow around the new-tab glyph is laid per device pixel"
+            );
+        }
+    }
+
     /// The glow layer under a closed glass tab's label keeps the glyphs' anti-aliased edges:
     /// only the pixels the glyphs cover whole are solid ink.
     #[test]
