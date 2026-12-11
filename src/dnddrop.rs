@@ -329,6 +329,19 @@ fn holds(path: &std::path::Path, zip: &std::path::Path) -> bool {
     }
 }
 
+/// Tests: the document portal's root for drops read off the loop, so it reaches the worker.
+#[cfg(test)]
+static TEST_DOCUMENT_ROOT: std::sync::Mutex<Option<std::path::PathBuf>> =
+    std::sync::Mutex::new(None);
+
+fn document_root() -> std::path::PathBuf {
+    #[cfg(test)]
+    if let Some(root) = TEST_DOCUMENT_ROOT.lock().unwrap().clone() {
+        return root;
+    }
+    dropdata::document_root()
+}
+
 fn same_path(a: &std::path::Path, b: &std::path::Path) -> bool {
     match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
         (Ok(a), Ok(b)) => a == b,
@@ -346,7 +359,7 @@ fn items(mime: &str, bytes: &[u8], sandboxed: bool) -> std::io::Result<Vec<Dropp
             let refused = match dropdata::is_link_mime(mime) {
                 true => (items.iter().any(|d| matches!(d, Dropped::File(_))))
                     .then_some("a sandboxed program's link names a file"),
-                false => (!dropdata::all_exported(&items)).then_some(
+                false => (!dropdata::all_exported(&document_root(), &items)).then_some(
                     "a sandboxed program's list names files outside the document portal",
                 ),
             };
@@ -1202,10 +1215,11 @@ mod tests {
             }
             (targets, c.side.source_ends.clone())
         };
-        let exported = format!(
-            "file://{}/abc/x.png",
-            reprisefs::dropdata::document_root().display()
-        );
+        let root = crate::harness::scratch().join("sandboxed-drop-doc");
+        std::fs::create_dir_all(root.join("abc")).unwrap();
+        std::fs::write(root.join("abc/x.png"), b"png").unwrap();
+        *TEST_DOCUMENT_ROOT.lock().unwrap() = Some(root.clone());
+        let exported = format!("file://{}/abc/x.png", root.display());
         let uris = Some(dropdata::URI_LIST.to_string());
         assert_eq!(
             drop(&[dropdata::URI_LIST], &exported),
