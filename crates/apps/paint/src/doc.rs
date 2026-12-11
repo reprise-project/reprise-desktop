@@ -168,6 +168,9 @@ pub struct Doc {
     /// Some edit was made since the picture was opened or saved.
     pub dirty: bool,
     base: Option<Bitmap>,
+    /// Outside this rect the picture equals `base`, as the last shape, curve or polygon preview
+    /// left it; None when unknown.
+    preview: Option<Rect>,
     /// Where the open step's floating selection was picked up and the secondary colour then;
     /// while both still hold, laying it down changes nothing.
     lifted_from: Option<(Rect, u32)>,
@@ -193,6 +196,7 @@ impl Doc {
             text_box: None,
             dirty: false,
             base: None,
+            preview: None,
             lifted_from: None,
             drag: None,
             poly: Vec::new(),
@@ -219,13 +223,25 @@ impl Doc {
     /// Keeps the picture as it is now for the step that starts.
     pub fn begin(&mut self) {
         self.lifted_from = None;
+        self.preview = None;
         if self.base.is_none() {
             self.base = Some(self.img.clone());
         }
     }
 
+    /// Opens a shape, curve or polygon step, whose picture changes only through
+    /// `plot_preview`.
+    fn begin_preview(&mut self) {
+        let fresh = self.base.is_none();
+        self.begin();
+        if fresh {
+            self.preview = Some(Rect::default());
+        }
+    }
+
     /// Ends the running step, recording it when it changed anything.
     pub fn commit(&mut self) {
+        self.preview = None;
         if let Some(b) = self.base.take()
             && self.hist.record(&b, &self.img)
         {
@@ -234,9 +250,44 @@ impl Doc {
     }
 
     fn restore(&mut self) {
+        self.preview = None;
         if let Some(b) = &self.base {
             self.img.clone_from(b);
         }
+    }
+
+    /// Takes back the last preview: only the rows of its rect when that is known, else the
+    /// whole picture.
+    fn unpreview(&mut self) {
+        match (self.preview.take(), &self.base) {
+            (Some(r), Some(b)) if (b.w, b.h) == (self.img.w, self.img.h) => {
+                let r = r.intersect(&self.img.bounds());
+                for y in r.y..r.bottom() {
+                    let i = (y * self.img.w + r.x) as usize;
+                    let row = i..i + r.width as usize;
+                    self.img.px[row.clone()].copy_from_slice(&b.px[row]);
+                }
+            }
+            _ => self.restore(),
+        }
+        self.preview = Some(Rect::default());
+    }
+
+    /// Plots part of a preview, growing the preview's rect to hold it.
+    fn plot_preview(&mut self, pts: &[P], c: u32) {
+        self.img.plot(pts, c);
+        let Some(r) = self.preview else {
+            return;
+        };
+        let b = self.img.bounds();
+        let mut on = pts.iter().filter(|p| b.contains(p.0, p.1));
+        let Some(&(x, y)) = on.next() else {
+            return;
+        };
+        let (x0, y0, x1, y1) = on.fold((x, y, x, y), |(x0, y0, x1, y1), &(x, y)| {
+            (x0.min(x), y0.min(y), x1.max(x), y1.max(y))
+        });
+        self.preview = Some(r.join(&Rect::new(x0, y0, x1 - x0 + 1, y1 - y0 + 1)));
     }
 
     /// The whole picture replaced by `img` as one step, the selection dropped first.
@@ -306,7 +357,7 @@ impl Doc {
                 Effect::Redraw
             }
             Tool::Line | Tool::Rect | Tool::Ellipse | Tool::RoundRect => {
-                self.begin();
+                self.begin_preview();
                 self.drag = Some(Drag::Shape { from: at, ink });
                 self.shape(tool, at, at, ink, m);
                 Effect::Redraw
@@ -314,7 +365,7 @@ impl Doc {
             Tool::Curve => {
                 match self.curve {
                     None => {
-                        self.begin();
+                        self.begin_preview();
                         self.drag = Some(Drag::Shape { from: at, ink });
                         self.shape(tool, at, at, ink, m);
                     }
@@ -330,7 +381,7 @@ impl Doc {
             }
             Tool::Polygon => {
                 if self.poly.is_empty() {
-                    self.begin();
+                    self.begin_preview();
                     self.poly = vec![at, at];
                     self.poly_ink = ink;
                 } else {
@@ -561,7 +612,7 @@ impl Doc {
     }
 
     fn shape(&mut self, tool: Tool, from: P, to: P, ink: Ink, m: Mods) {
-        self.restore();
+        self.unpreview();
         let (line, fill) = (self.color(ink), self.other(ink));
         let w = self.opts.width;
         let to = match tool {
@@ -575,7 +626,7 @@ impl Doc {
             Tool::RoundRect => BoxShape::RoundRect,
             Tool::Rect => BoxShape::Rect,
             _ => {
-                self.img.plot(
+                self.plot_preview(
                     &shapes::stamp(&shapes::line(from, to), Brush::square(w)),
                     line,
                 );
@@ -584,12 +635,12 @@ impl Doc {
         };
         let r = shapes::span(from, to);
         match self.opts.fill {
-            FillStyle::Outline => self.img.plot(&shapes::outline(kind, r, w), line),
+            FillStyle::Outline => self.plot_preview(&shapes::outline(kind, r, w), line),
             FillStyle::Both => {
-                self.img.plot(&shapes::interior(kind, r, w), fill);
-                self.img.plot(&shapes::outline(kind, r, w), line);
+                self.plot_preview(&shapes::interior(kind, r, w), fill);
+                self.plot_preview(&shapes::outline(kind, r, w), line);
             }
-            FillStyle::Fill => self.img.plot(&shapes::interior(kind, r, 0), line),
+            FillStyle::Fill => self.plot_preview(&shapes::interior(kind, r, 0), line),
         }
     }
 
@@ -597,7 +648,7 @@ impl Doc {
         let Some(c) = self.curve else {
             return;
         };
-        self.restore();
+        self.unpreview();
         let (c1, c2) = match c.c1 {
             None => (at, at),
             Some(c1) => (c1, at),
@@ -607,23 +658,23 @@ impl Doc {
             Brush::square(self.opts.width),
         );
         let ink = self.color(c.ink);
-        self.img.plot(&pts, ink);
+        self.plot_preview(&pts, ink);
     }
 
     fn draw_polyline(&mut self) {
-        self.restore();
+        self.unpreview();
         let pts = shapes::stamp(
             &shapes::polyline(&self.poly),
             Brush::square(self.opts.width),
         );
         let c = self.color(self.poly_ink);
-        self.img.plot(&pts, c);
+        self.plot_preview(&pts, c);
     }
 
     fn close_polygon(&mut self) {
         let mut corners = std::mem::take(&mut self.poly);
         corners.dedup();
-        self.restore();
+        self.unpreview();
         let (line, fill) = (self.color(self.poly_ink), self.other(self.poly_ink));
         let w = self.opts.width;
         let inner = shapes::polygon_fill(&corners);
