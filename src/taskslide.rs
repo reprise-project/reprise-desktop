@@ -236,9 +236,14 @@ pub fn draw_state(bar: &mut Bar, now: Instant, scale: i32) -> Motion {
 fn slide_state(bar: &mut Bar, now: Instant) -> (Vec<i32>, Option<(usize, i32)>) {
     let float = bar.task_float.and_then(|(k, s)| {
         let i = crate::taskbar::find_task(&bar.slots, &k)?;
-        Some((i, s.x(now)))
+        let slot = bar.layout.to_along(*bar.layout.tasks.get(i)?).x;
+        Some((i, s.x(now), slot))
     });
-    bar.task_float_drawn = float.map(|(_, x)| x);
+    // A relayout can push the floated button behind the » cell.
+    if float.is_none() {
+        bar.task_float = None;
+    }
+    bar.task_float_drawn = float.map(|(_, x, _)| x);
     let mut shift = if bar.task_slides.is_empty() {
         Vec::new()
     } else {
@@ -250,17 +255,17 @@ fn slide_state(bar: &mut Bar, now: Instant) -> (Vec<i32>, Option<(usize, i32)>) 
             })
             .collect()
     };
-    if let Some((i, x)) = float {
-        let off = x - bar.layout.to_along(bar.layout.tasks[i]).x;
-        let mates: Vec<usize> = unit_mates(bar, i).collect();
+    if let Some((i, x, slot)) = float {
+        let n = bar.layout.tasks.len();
+        let mates: Vec<usize> = unit_mates(bar, i).filter(|&j| j < n).collect();
         if !mates.is_empty() {
-            shift.resize(bar.layout.tasks.len(), 0);
+            shift.resize(n, 0);
             for j in mates {
-                shift[j] = off;
+                shift[j] = x - slot;
             }
         }
     }
-    (shift, float)
+    (shift, float.map(|(i, x, _)| (i, x)))
 }
 
 impl State {
@@ -450,6 +455,41 @@ mod tests {
         let end = Instant::now() + std::time::Duration::from_millis(u64::from(GLIDE_MS));
         crate::animclock::assert_steps_until(&mut h.state, Anim::TaskSlide, &[&output], from, end);
         assert!(h.state.bar(tree).unwrap().task_float.is_none(), "it landed");
+    }
+
+    #[test]
+    fn a_float_pushed_behind_the_overflow_cell_is_dropped() {
+        let config = crate::config::Config::parse("[taskbar]\nbuttons = \"never\"\n").unwrap();
+        let mut h = crate::harness::Harness::with_config(config);
+        h.output("TEST-1", 640, 480);
+        let mut c = h.connect();
+        for i in 0..12 {
+            h.map_titled(&mut c, &format!("app{i}"), &format!("w{i}"), (300, 200));
+        }
+        h.dispatch();
+        h.state.redraw_taskbars();
+        let tree = h.state.bars[0].tree;
+        let bar = h.state.bar(tree).unwrap();
+        assert!(bar.layout.more.is_some(), "twelve buttons overrun 640 px");
+        let (key, x) = *row(bar).last().unwrap();
+        h.pointer_to(f64::from(x - 40), 480.0 - 15.0);
+        h.state.interaction = Interaction::TaskPress {
+            bar: tree,
+            key,
+            along0: f64::from(x),
+            grab: 0,
+            dragging: true,
+        };
+        h.state.slide_follow(tree, key, 0);
+        assert!(h.state.bar(tree).unwrap().task_float.is_some(), "it floats");
+
+        h.map_titled(&mut c, "app12", "w12", (300, 200));
+        h.dispatch();
+        h.state.redraw_taskbars();
+        let bar = h.state.bar(tree).unwrap();
+        let i = crate::taskbar::find_task(&bar.slots, &key).unwrap();
+        assert!(i >= bar.layout.tasks.len(), "the dragged button is hidden");
+        assert!(bar.task_float.is_none(), "its float is dropped");
     }
 
     /// Three windows' buttons on a bar at rest; the harness, its output's name and the toplevels.
