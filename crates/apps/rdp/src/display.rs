@@ -997,13 +997,25 @@ impl Live {
         true
     }
 
-    /// Queue a resize of the client to `want`.
+    /// Queue a resize of the client to `want`. While H.264 goes over the pipeline, its reset
+    /// resizes the client and the last frame is painted again; otherwise the client reactivates.
     fn tell(&mut self, want: DesktopSize) {
         self.told.set(want);
-        self.pending = None;
         self.epoch += 1;
-        self.queue.push_back(DisplayUpdate::Resize(want));
         self.keyframe = true;
+        let reset = (self.h264.as_ref()).is_some_and(|path| {
+            path.on && path.gfx.reset(self.joint.desk.lock().unwrap().layout())
+        });
+        match reset {
+            true => {
+                self.queue.push_back(DisplayUpdate::GraphicsResize(want));
+                self.pending = self.last.clone();
+            }
+            false => {
+                self.queue.push_back(DisplayUpdate::Resize(want));
+                self.pending = None;
+            }
+        }
     }
 
     /// Take `frame`, merged with any newer ones already waiting, as the next to encode.
@@ -1011,12 +1023,15 @@ impl Live {
         while let Ok(newer) = self.frames.try_recv() {
             frame = merge(frame, newer);
         }
+        self.last = Some(frame.clone());
         if self.resize(frame.size) {
-            self.last = Some(frame);
+            // Pending only after a pipeline reset, which leaves the client active.
+            if self.pending.is_some() {
+                self.pointer_updates(&frame);
+            }
             return;
         }
         self.pointer_updates(&frame);
-        self.last = Some(frame.clone());
         self.pending = Some(match self.pending.take() {
             Some(older) => merge(older, frame),
             None => frame,

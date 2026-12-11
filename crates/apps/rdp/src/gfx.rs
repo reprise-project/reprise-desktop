@@ -25,8 +25,8 @@ const MAX_IN_FLIGHT: u32 = 3;
 /// How long a client may acknowledge nothing while frames wait before the display stops waiting
 /// for them: one that never acknowledges would otherwise hold every screen's picture for good.
 const ACK_DEADLINE: Duration = Duration::from_secs(5);
-/// How long after the channel is offered a resize waits for the client to open it: the
-/// reactivation drops the client's channel replies, which leaves the connection on bitmaps.
+/// How long after the channel is offered a resize waits for the client to open it: a
+/// reactivation then drops the client's channel replies, which leaves the connection on bitmaps.
 pub const NEGOTIATION: Duration = Duration::from_secs(2);
 
 /// Shared between the connection's server, which opens the channel, and its display, which
@@ -168,16 +168,7 @@ impl Gfx {
             (u.desktop, &u.monitors, u.advertised) != (layout.desktop, &layout.monitors, advertised)
         });
         if reset {
-            let (w, h) = layout.desktop;
-            s.resize_with_monitors(w, h, layout.monitors.clone());
-            let surfaces = layout.placed.len().max(1) as u32;
-            s.set_max_frames_in_flight(MAX_IN_FLIGHT * surfaces);
-            link.surfaces = Some(Surfaces {
-                desktop: layout.desktop,
-                monitors: layout.monitors.clone(),
-                advertised,
-                made: Vec::new(),
-            });
+            link.reset(&mut s, layout, advertised);
         }
         let waiting = s.frames_in_flight();
         if waiting == 0 || waiting < link.waiting || link.acked_at.is_none() {
@@ -287,6 +278,22 @@ impl Gfx {
         queued.is_ok() && flush(&link, &mut s)
     }
 
+    /// Reset the client's graphics to `layout` when the pipeline is open, dropping every surface;
+    /// true once the reset is handed to the connection, which then needs no reactivation.
+    pub fn reset(&self, layout: &Layout) -> bool {
+        let mut link = self.link.lock().unwrap();
+        let Some(server) = link.server.clone() else {
+            return false;
+        };
+        let mut s = server.lock().unwrap();
+        if !s.is_ready() {
+            return false;
+        }
+        let advertised = self.advertised.load(Ordering::Relaxed);
+        link.reset(&mut s, layout, advertised);
+        s.output_dimensions() == layout.desktop && flush(&link, &mut s)
+    }
+
     /// Give back the place `prepare` kept for `screen`'s frame, which is not sent.
     pub fn release(&self, screen: usize) {
         self.link.lock().unwrap().release(screen);
@@ -341,6 +348,20 @@ struct Surface {
 }
 
 impl Link {
+    /// Reset the client's graphics to `layout`; the surfaces are made again as frames come.
+    fn reset(&mut self, s: &mut GraphicsPipelineServer, layout: &Layout, advertised: u32) {
+        let (w, h) = layout.desktop;
+        s.resize_with_monitors(w, h, layout.monitors.clone());
+        let surfaces = layout.placed.len().max(1) as u32;
+        s.set_max_frames_in_flight(MAX_IN_FLIGHT * surfaces);
+        self.surfaces = Some(Surfaces {
+            desktop: layout.desktop,
+            monitors: layout.monitors.clone(),
+            advertised,
+            made: Vec::new(),
+        });
+    }
+
     fn surface(&self, screen: usize) -> Option<u16> {
         let surfaces = self.surfaces.as_ref()?;
         let surface = surfaces.made.iter().find(|m| m.screen == screen)?;

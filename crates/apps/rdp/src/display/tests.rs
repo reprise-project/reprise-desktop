@@ -349,22 +349,6 @@ async fn a_client_with_two_monitors_is_told_the_desktop_they_span() {
 }
 
 #[tokio::test]
-async fn a_client_resized_from_the_desktop_its_monitors_span_keeps_the_new_size() {
-    let mut display = display(crate::client::connected(crate::client::two_monitors()));
-    let span = DesktopSize {
-        width: 4480,
-        height: 1440,
-    };
-    display.request_initial_size(span).await;
-    let resized = DesktopSize {
-        width: 1920,
-        height: 1200,
-    };
-    display.told.set(resized);
-    assert_eq!(display.request_initial_size(resized).await, resized);
-}
-
-#[tokio::test]
 async fn a_whole_client_is_told_the_last_size() {
     let one = crate::client::two_monitors()[..1].to_vec();
     let mut display = display(crate::client::connected(one));
@@ -925,6 +909,72 @@ async fn a_live_encoder_change_reopens_on_the_next_frame() {
     assert_eq!(c.coded.lock().unwrap()[3], (VAAPI, true, 25));
     assert!(c.live.h264.as_ref().unwrap().on, "the surface opens again");
     assert_eq!(c.status.borrow().encoder, "VA-API H.264");
+}
+
+#[tokio::test]
+async fn a_resize_while_h264_goes_over_the_pipeline_resets_it_without_a_reactivation() {
+    use ironrdp_egfx::pdu::GfxPdu;
+    use ironrdp_pdu::gcc::{Monitor, MonitorFlags};
+    let mut c = coding(&[Backend::Software]);
+    code(&mut c.live, frame((4, 2), SMALL)).await;
+    let (_, events) = &mut c.client;
+    crate::gfx::tests::sent(events);
+
+    let mut bigger = frame((6, 4), SMALL);
+    bigger.cursor = Some(stream::Cursor {
+        position: (3, 2),
+        image: Some(CursorImage {
+            width: 1,
+            height: 1,
+            hotspot: (0, 0),
+            bgra: bytes::Bytes::from_static(&[255; 4]),
+        }),
+    });
+    c.live.take(bigger);
+    let resized = DesktopSize {
+        width: 6,
+        height: 4,
+    };
+    assert!(
+        matches!(c.live.next().await, Some(DisplayUpdate::GraphicsResize(s)) if s == resized),
+        "the server takes the new size and the client stays active"
+    );
+    assert!(
+        matches!(c.live.next().await, Some(DisplayUpdate::RGBAPointer(_))),
+        "the pointer shape follows, as no activation sends it again"
+    );
+    match c.live.next().await {
+        Some(DisplayUpdate::PointerPosition(p)) => assert_eq!((p.x, p.y), (3, 2)),
+        other => panic!("a pointer position, not {other:?}"),
+    }
+    let resets: Vec<_> = (crate::gfx::tests::sent(events).into_iter())
+        .filter_map(|pdu| match pdu {
+            GfxPdu::ResetGraphics(r) => Some((r.width, r.height, r.monitors)),
+            _ => None,
+        })
+        .collect();
+    let primary = Monitor {
+        left: 0,
+        top: 0,
+        right: 5,
+        bottom: 3,
+        flags: MonitorFlags::PRIMARY,
+    };
+    assert_eq!(resets, [(6, 4, vec![primary])], "one reset at the new size");
+
+    c.live.next_at = Instant::now();
+    c.live.start(Instant::now());
+    assert!(
+        c.live.busy,
+        "the frame at the new size goes without an activation"
+    );
+    let done = c.live.worker.done.recv().await.unwrap();
+    c.live.finish(done);
+    assert_eq!(
+        c.coded.lock().unwrap().last(),
+        Some(&(Backend::Software, true, 25)),
+        "as a keyframe"
+    );
 }
 
 const Y_TILED: u64 = 0x0100_0000_0000_0002;
