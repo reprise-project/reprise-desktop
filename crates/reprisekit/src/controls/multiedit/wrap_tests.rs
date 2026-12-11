@@ -415,3 +415,47 @@ fn a_row_that_starts_inside_a_joined_word_fits_drawn_alone() {
         }
     }
 }
+
+#[test]
+fn the_kept_rows_are_the_breaks_of_each_line_and_a_second_read_wraps_nothing() {
+    let (text, m) = (font(), wrapping());
+    let lines = ["xx xx xx xxxxxxxxxxxx xx", "", "yy yy yy"];
+    let t = MultiEdit::new(&lines.join("\n"));
+    let w = text.measure("xx xx", false, m.font_px);
+    let mut want = Vec::new();
+    for (line, l) in lines.iter().enumerate() {
+        let b = breaks(&text, &m, l, w);
+        let ends = b.iter().copied().chain([l.len()]);
+        let starts = [0].into_iter().chain(b.iter().copied());
+        for (k, (start, end)) in starts.zip(ends).enumerate() {
+            let last = k == b.len();
+            want.push(Row {
+                line,
+                start,
+                end,
+                last,
+            });
+        }
+    }
+    take_wrapped();
+    let got: Vec<Row> = (0..want.len())
+        .map(|i| t.row(&text, &m, Some(w), i))
+        .collect();
+    assert_eq!(got, want);
+    assert_eq!(take_wrapped(), lines.iter().map(|l| l.len()).sum::<usize>());
+    for (i, r) in want.iter().enumerate() {
+        let at = Pos {
+            line: r.line,
+            col: r.start,
+        };
+        assert_eq!(
+            t.row_of(&text, &m, Some(w), at),
+            i,
+            "row {i} starts at {at:?}"
+        );
+    }
+    assert_eq!(take_wrapped(), 0, "the rows are kept");
+    let other = font();
+    t.row(&other, &m, Some(w), 0);
+    assert!(take_wrapped() > 0, "another face wraps the lines again");
+}

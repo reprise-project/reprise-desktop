@@ -31,7 +31,7 @@ impl Paint {
                     return Reply::none();
                 };
                 let lines = (self.doc.img.h - b.y) / self.text.line_h() + 1;
-                if self.text.paste(&text, lines.max(1) as usize) {
+                if self.text.paste(&text, lines.max(1) as usize, b.width) {
                     return Reply::redraw();
                 }
                 Reply::none()
