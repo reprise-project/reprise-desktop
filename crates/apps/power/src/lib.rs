@@ -689,11 +689,7 @@ impl PowerApp {
                     };
                 }
                 tray::TrayMsg::KeepAwake => self.set_awake(self.awake.is_none()),
-                tray::TrayMsg::Profile(i) => {
-                    if let Some(p) = self.profiles.available.get(i).cloned() {
-                        self.set_profile(p);
-                    }
-                }
+                tray::TrayMsg::Profile(name) => self.set_profile(name),
                 tray::TrayMsg::OpenMeter | tray::TrayMsg::OpenProperties => {
                     self.reload_settings();
                     self.build(None);

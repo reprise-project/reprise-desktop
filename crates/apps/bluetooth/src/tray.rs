@@ -10,13 +10,13 @@ use crate::bz::{self, Device, Snapshot};
 
 pub const BUS_NAME: &str = "reprise.bluetooth";
 
-#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
+#[derive(Clone, Debug, Hash, PartialEq, Eq)]
 pub enum TrayMsg {
     Show,
     Add,
     TogglePower,
-    /// A connected device's row, by its index into [`connected`]: opens its Properties.
-    Device(usize),
+    /// A connected device's row, by its object path: opens its Properties.
+    Device(String),
     /// Button `i` of the received-file balloon `tag`.
     Balloon(u32, usize),
     Airplane,
@@ -49,8 +49,10 @@ pub fn menu(s: &Snapshot) -> Rows<TrayMsg> {
     let mut rows = Rows::default();
     if s.adapter.as_ref().is_some_and(|a| a.powered) {
         let devices = connected(s);
-        for (i, d) in devices.iter().enumerate() {
-            rows.add(TrayMsg::Device(i), |id| Node::row(id, bz::battery_row(d)));
+        for d in &devices {
+            rows.add(TrayMsg::Device(d.path.clone()), |id| {
+                Node::row(id, bz::battery_row(d))
+            });
         }
         if !devices.is_empty() {
             rows.separator();
@@ -207,7 +209,8 @@ mod tests {
             "a row per connected device, then a separator"
         );
         let click = |row| translate(Rows::clicked(&row), &s);
-        assert_eq!(click(TrayMsg::Device(1)), Some(TrayMsg::Device(1)));
+        let device = TrayMsg::Device("/a/1".into());
+        assert_eq!(click(device.clone()), Some(device));
         assert_eq!(connected(&s)[1].path, "/a/1");
         assert_eq!(
             labels(&snap(false, 2))[0],
