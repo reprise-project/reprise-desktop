@@ -12,9 +12,8 @@ use crate::look::Paint;
 use crate::look::styled;
 use crate::pointer::Interaction;
 use crate::raster::{Canvas, EdgeStyle, Rect};
-
-#[cfg(doc)]
 use crate::style::Part;
+use crate::theme::Color;
 
 /// Classic's sort arrow: rows of 1, 3, 5 and 7 px, 6 rows under the
 /// header's top.
@@ -64,6 +63,15 @@ pub fn draw_item(c: &mut Canvas, p: &Paint, r: Rect, ptr: Interaction, sorted: b
     classic_title_rect(p, r, ptr)
 }
 
+/// The ink of a title on an item lit for `ptr`: the style's held ink while held, else
+/// `button_text`.
+pub fn title_ink(p: &Paint, ptr: Interaction) -> Color {
+    p.look
+        .style()
+        .and_then(|st| styled::button::held_ink(st, Part::HeaderItem, ptr))
+        .unwrap_or(p.cs.button_text)
+}
+
 /// The rect [`draw_item`] returns, without drawing.
 pub fn item_title_rect(p: &Paint, r: Rect, ptr: Interaction, sorted: bool) -> Rect {
     p.look
@@ -101,9 +109,16 @@ pub fn sort_arrow_width(p: &Paint) -> i32 {
         .unwrap_or(ARROW_W)
 }
 
-pub fn draw_sort_arrow(c: &mut Canvas, p: &Paint, x: i32, header: Rect, asc: bool) {
+pub fn draw_sort_arrow(
+    c: &mut Canvas,
+    p: &Paint,
+    x: i32,
+    header: Rect,
+    asc: bool,
+    ptr: Interaction,
+) {
     if let Some(st) = p.look.style()
-        && styled::header::draw_sort_arrow(st, c, p, x, header, asc)
+        && styled::header::draw_sort_arrow(st, c, p, x, header, asc, ptr)
     {
         return;
     }

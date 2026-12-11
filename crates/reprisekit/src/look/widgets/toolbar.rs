@@ -102,14 +102,14 @@ pub fn draw_label(
     classic::toolbar::draw_label(c, text, p, r, label, state, px)
 }
 
-/// The ink a drop arrow takes: `button_text`, or once greyed the style's
-/// own greyed arrow ink, else `gray_text`.
-pub fn arrow_ink(p: &Paint, enabled: bool) -> Color {
-    if enabled {
-        return p.cs.button_text;
-    }
-    p.look
-        .style()
-        .and_then(|st| st.text_color(Part::ToolbarDrop, State::Disabled))
-        .unwrap_or(p.cs.gray_text)
+/// The ink a drop arrow takes in `state`: the style's own held or greyed
+/// arrow ink where it has one, else `button_text`, or `gray_text` greyed.
+pub fn arrow_ink(p: &Paint, state: State) -> Color {
+    let own = matches!(state, State::Pressed | State::Disabled)
+        .then(|| p.look.style()?.text_color(Part::ToolbarDrop, state))
+        .flatten();
+    own.unwrap_or(match state {
+        State::Disabled => p.cs.gray_text,
+        _ => p.cs.button_text,
+    })
 }

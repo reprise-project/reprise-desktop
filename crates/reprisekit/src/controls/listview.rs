@@ -1398,7 +1398,7 @@ fn draw_title<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>>(
     ptr: Interaction,
     px: u32,
 ) {
-    let Paint { cs, s, .. } = *p;
+    let Paint { s, .. } = *p;
     let arrow_w = header_widgets::sort_arrow_width(p);
     let arrow_over = p.look.controls_at_100().header_arrow_over;
     let sorted = lv.sort.filter(|&(i, _)| i == ci);
@@ -1406,20 +1406,27 @@ fn draw_title<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>>(
     // An arrow over the column centres there and leaves the title where it is unsorted.
     if let Some((_, asc)) = sorted.filter(|_| arrow_over) {
         let ax = r.x + (r.width / s - arrow_w + 1) / 2 * s;
-        header_widgets::draw_sort_arrow(c, p, ax, r, asc);
+        header_widgets::draw_sort_arrow(c, p, ax, r, asc, ptr);
     }
     let sorted = sorted.filter(|_| !arrow_over);
     let (tr, right_arrow) = title_room(p, col, t, sorted.is_some());
     let align = if col.right { Align::Right } else { Align::Left };
     let header = col.header_text();
     let shown = text.ellipsize(&header, tr.width, false, px);
-    text.pinned(shown.lang)
-        .draw(c, tr, &shown.text, false, cs.button_text, align, px);
+    text.pinned(shown.lang).draw(
+        c,
+        tr,
+        &shown.text,
+        false,
+        header_widgets::title_ink(p, ptr),
+        align,
+        px,
+    );
     if let Some((_, asc)) = sorted {
         let ax = right_arrow.unwrap_or_else(|| {
             tr.x + text.pinned(shown.lang).measure(&shown.text, false, px) + ARROW_GAP * s
         });
-        header_widgets::draw_sort_arrow(c, p, ax, r, asc);
+        header_widgets::draw_sort_arrow(c, p, ax, r, asc, ptr);
     }
 }
 

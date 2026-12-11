@@ -72,6 +72,8 @@ pub fn sort_arrow_width(st: &Style) -> Option<i32> {
 /// The sort arrow with its left edge at `x`, over the header `header`:
 /// the frame is the header's height and carries the arrow on its rows,
 /// the rising one in its Normal frame and the falling one in Checked.
+/// Over an item held for `ptr` it takes the held title's ink where the
+/// style has one.
 pub fn draw_sort_arrow(
     st: &Style,
     c: &mut Canvas,
@@ -79,6 +81,7 @@ pub fn draw_sort_arrow(
     x: i32,
     header: Rect,
     asc: bool,
+    ptr: Interaction,
 ) -> bool {
     let Some(img) = st.part(Part::HeaderSortArrow) else {
         return false;
@@ -91,7 +94,16 @@ pub fn draw_sort_arrow(
         f.width / img.scale * p.s,
         f.height / img.scale * p.s,
     );
-    st.draw(c, r, Part::HeaderSortArrow, state, p.s);
+    match super::button::held_ink(st, Part::HeaderItem, ptr) {
+        Some(ink) => {
+            let k = c.scale();
+            let mut arrow = Canvas::with_scale(r.width as u32, r.height as u32, k);
+            let at = Rect::new(0, 0, r.width, r.height);
+            st.draw(&mut arrow, at, Part::HeaderSortArrow, state, p.s);
+            c.blit_alpha(r.x * k, r.y * k, &arrow, ink);
+        }
+        None => st.draw(c, r, Part::HeaderSortArrow, state, p.s),
+    }
     true
 }
 
@@ -325,7 +337,14 @@ mod tests {
             let ink = v.scheme().system.gray_text.argb();
             for asc in [true, false] {
                 let mut c = Canvas::new(9, H as u32);
-                draw_sort_arrow(&mut c, &theme.paint(), 0, Rect::new(0, 0, 60, H), asc);
+                draw_sort_arrow(
+                    &mut c,
+                    &theme.paint(),
+                    0,
+                    Rect::new(0, 0, 60, H),
+                    asc,
+                    Interaction::Idle,
+                );
                 let (tip, base) = if asc { (7, 11) } else { (11, 7) };
                 assert_eq!(c.get(4, tip), ink, "{v:?} {asc}: the tip");
                 assert_eq!(c.get(2, tip), 0, "{v:?} {asc}: beside the tip");
@@ -362,7 +381,7 @@ mod tests {
             draw_strip(&mut c, &p, Rect::new(0, 0, 96, H).scaled(p.s));
             let r = Rect::new(0, 0, 70, H).scaled(p.s);
             draw_item(&mut c, &p, r, Interaction::Hot, true);
-            draw_sort_arrow(&mut c, &p, 40 * p.s, r, true);
+            draw_sort_arrow(&mut c, &p, 40 * p.s, r, true, Interaction::Idle);
             c
         };
         let (one, two) = (draw(&theme), draw(&theme.scaled(2)));

@@ -400,6 +400,21 @@ fn draw_box(c: &mut Canvas, p: &Paint, r: Rect, state: State, keyed: bool) {
     }
 }
 
+/// The ink of a mark or label on a box in `state`: the style's held ink on a held box.
+fn ink_on(p: &Paint, state: State) -> Color {
+    held_ink(p, state).unwrap_or_else(|| ink(p, state != State::Disabled))
+}
+
+fn held_ink(p: &Paint, state: State) -> Option<Color> {
+    (state == State::Pressed)
+        .then(|| {
+            p.look
+                .style()?
+                .text_color(Part::CommandButton, State::Pressed)
+        })
+        .flatten()
+}
+
 fn ink(p: &Paint, enabled: bool) -> Color {
     let state = if enabled {
         State::Normal
@@ -466,22 +481,18 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, bar: &Commandbar, l:
     let pad = p.text.len(PAD) * s;
     for (i, (slot, item)) in l.items.iter().zip(&bar.left).enumerate() {
         let main = slot.main.scaled(s);
-        let ink = ink(p, item.enabled);
+        let (mut main_state, mut drop_state) = (State::Disabled, State::Disabled);
         if item.enabled {
             let twin = slot.drop.map(|_| Hit::ItemDrop(i));
             let keyed = |h| bar.focus == Some(h);
-            draw_box(
-                c,
-                p,
-                main,
-                state_of(bar, Hit::Item(i), twin),
-                keyed(Hit::Item(i)),
-            );
+            main_state = state_of(bar, Hit::Item(i), twin);
+            draw_box(c, p, main, main_state, keyed(Hit::Item(i)));
             if let Some(drop) = slot.drop {
-                let st = state_of(bar, Hit::ItemDrop(i), Some(Hit::Item(i)));
-                draw_box(c, p, drop.scaled(s), st, keyed(Hit::ItemDrop(i)));
+                drop_state = state_of(bar, Hit::ItemDrop(i), Some(Hit::Item(i)));
+                draw_box(c, p, drop.scaled(s), drop_state, keyed(Hit::ItemDrop(i)));
             }
         }
+        let ink = ink_on(p, main_state);
         let after = match item.drop {
             Drop::Split => p.text.len(SPLIT_GAP) * s,
             _ => pad,
@@ -503,15 +514,19 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, bar: &Commandbar, l:
             _ => None,
         };
         if let Some(r) = arrow_at {
+            let ink = match item.drop {
+                Drop::Split => ink_on(p, drop_state),
+                _ => ink,
+            };
             draw_mark(c, p, r, (ARROW_W, ARROW_H), ink, arrow);
         }
     }
-    let live = ink(p, true);
     if let Some(more) = l.more {
         let r = more.scaled(s);
         let keyed = bar.focus == Some(Hit::More);
-        draw_box(c, p, r, state_of(bar, Hit::More, None), keyed);
-        draw_mark(c, p, r, MORE_MARK, live, chevrons);
+        let state = state_of(bar, Hit::More, None);
+        draw_box(c, p, r, state, keyed);
+        draw_mark(c, p, r, MORE_MARK, ink_on(p, state), chevrons);
     }
     if let Some((cycle, drop)) = l.views {
         let (cycle, drop) = (cycle.scaled(s), drop.scaled(s));
@@ -522,13 +537,8 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, bar: &Commandbar, l:
             state_of(bar, Hit::ViewsCycle, Some(Hit::ViewsDrop)),
             bar.focus == Some(Hit::ViewsCycle),
         );
-        draw_box(
-            c,
-            p,
-            drop,
-            state_of(bar, Hit::ViewsDrop, Some(Hit::ViewsCycle)),
-            bar.focus == Some(Hit::ViewsDrop),
-        );
+        let drop_state = state_of(bar, Hit::ViewsDrop, Some(Hit::ViewsCycle));
+        draw_box(c, p, drop, drop_state, bar.focus == Some(Hit::ViewsDrop));
         let cs = c.scale();
         let art = viewsicon::draw16_at(s * p.text.small() * cs).at_scale(cs);
         c.blit_over(
@@ -536,7 +546,7 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, bar: &Commandbar, l:
             cycle.y + (cycle.height - icon) / 2,
             &art,
         );
-        draw_mark(c, p, drop, (ARROW_W, ARROW_H), live, arrow);
+        draw_mark(c, p, drop, (ARROW_W, ARROW_H), ink_on(p, drop_state), arrow);
     }
     if let Some(pane) = l.pane {
         let r = pane.scaled(s);
@@ -546,10 +556,11 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, bar: &Commandbar, l:
         };
         draw_box(c, p, r, state, bar.focus == Some(Hit::PreviewPane));
         let cs = c.scale();
-        let ink = p
-            .look
-            .style()
-            .and_then(|st| st.text_color(Part::CommandBar, State::Normal));
+        let ink = held_ink(p, state).or_else(|| {
+            p.look
+                .style()
+                .and_then(|st| st.text_color(Part::CommandBar, State::Normal))
+        });
         let glyph = cmdglyph::canvas_inked(CmdGlyph::PreviewPane, icon, cs, ink);
         c.blit_over(
             r.x + (r.width - icon) / 2,
