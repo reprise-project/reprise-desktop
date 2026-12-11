@@ -232,7 +232,10 @@ fn add_from(dir: &Path, src: &Path, app_dirs: &[PathBuf]) -> Option<String> {
             return None;
         };
         let Some(text) = apps::launcher_text(&name, Some(icon), apps::Launch::Exec(&cmd)) else {
-            log::warn!("quicklaunch: {name:?} has a control character in its name");
+            log::warn!(
+                "quicklaunch: {name:?} or {} cannot go in a launcher",
+                src.display()
+            );
             return None;
         };
         (

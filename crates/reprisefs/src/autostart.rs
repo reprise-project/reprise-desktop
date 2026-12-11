@@ -4,7 +4,10 @@ use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-use crate::apps::{desktop_entry_kv, escape_value, exec_argv, split_list, strip_field_codes};
+use crate::apps::{
+    desktop_entry_kv, escape_value, exec_argv, exec_text, label_value, split_list,
+    strip_field_codes,
+};
 
 /// The app ids Reprise's own windowless helpers run under: the tray applets and the password and
 /// network agents it starts at login. Ending one would take its tray icon or prompts away, so Task
@@ -250,6 +253,17 @@ pub fn merge(system: Vec<Entry>, user: Vec<Entry>) -> Vec<Entry> {
     // from run to run.
     entries.sort_by_cached_key(|e| (e.name.to_lowercase(), e.id.clone()));
     entries
+}
+
+/// The text of a user autostart entry named `label` running command line `cmd`; None when `cmd`
+/// holds a control character. [`Entry::argv`] splits `cmd` without the launch plan, so any other
+/// whitespace stays as written.
+pub fn launcher_text(label: &str, cmd: &str) -> Option<String> {
+    Some(format!(
+        "[Desktop Entry]\nType=Application\nName={}\nExec={}\n",
+        label_value(label),
+        exec_text(cmd)?
+    ))
 }
 
 pub fn override_text(e: &Entry) -> String {

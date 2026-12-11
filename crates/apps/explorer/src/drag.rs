@@ -191,37 +191,26 @@ pub fn split_drop(data: Dropped) -> (Vec<PathBuf>, Vec<WebLink>) {
 }
 
 pub fn write_links(links: &[WebLink], dir: &Path) -> Result<(), String> {
-    use std::io::Write;
     let mut failed = None;
     for link in links {
         let label = reprisefs::dropdata::link_name(&link.url, link.title.as_deref());
-        let name = format!("{label}.desktop");
         let Some(text) = reprisefs::apps::link_text(&label, &link.url) else {
             continue;
         };
-        let written = reprisefs::names::numbered(name.as_ref(), reprisefs::names::paren)
-            .take(1000)
-            .map(|n| {
-                std::fs::OpenOptions::new()
-                    .write(true)
-                    .create_new(true)
-                    .open(dir.join(&n))
-                    .and_then(|mut f| f.write_all(text.as_bytes()))
-            })
-            .find(|r| !matches!(r, Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists));
-        match written {
-            Some(Ok(())) => {}
-            Some(Err(e)) => {
+        let name = format!("{label}.desktop");
+        match reprisefs::apps::write_link(dir, &label, &text) {
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                failed.get_or_insert(tr!(
+                    "drag-write-links-cannot-create-name-every-name-is",
+                    name = name
+                ));
+            }
+            Err(e) => {
                 failed.get_or_insert(tr!(
                     "drag-write-links-cannot-create-name-e",
                     name = name,
                     e = e.to_string()
-                ));
-            }
-            None => {
-                failed.get_or_insert(tr!(
-                    "drag-write-links-cannot-create-name-every-name-is",
-                    name = name
                 ));
             }
         }

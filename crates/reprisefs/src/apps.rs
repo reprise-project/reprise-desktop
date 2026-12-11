@@ -563,13 +563,21 @@ pub fn exec_arg(arg: &str) -> String {
 
 /// Command line `cmd` as an `Exec=` value: `%` doubled so nothing reads as
 /// a field code, then string-escaped. None when `cmd` holds a control
-/// character: the spec allows none in a string, and dropping it would
-/// run a different command.
+/// character or whitespace other than a space, which the launch plan
+/// refuses to run.
 pub fn exec_value(cmd: &str) -> Option<String> {
-    if cmd.contains(char::is_control) {
-        return None;
-    }
-    Some(escape_value(&cmd.replace('%', "%%")))
+    plan::plain(cmd).then(|| exec_text(cmd)).flatten()
+}
+
+/// [`exec_value`] refusing only a control character, which the spec allows
+/// in no string: for an autostart entry, which runs without the launch plan.
+pub(crate) fn exec_text(cmd: &str) -> Option<String> {
+    (!cmd.contains(char::is_control)).then(|| escape_value(&cmd.replace('%', "%%")))
+}
+
+/// Folder `dir` as a `Path=` value; None where [`exec_value`] refuses or not UTF-8.
+pub fn path_value(dir: &Path) -> Option<String> {
+    dir.to_str().filter(|d| plan::plain(d)).map(escape_value)
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -594,6 +602,27 @@ pub fn launcher_text(label: &str, icon: Option<&str>, launch: Launch) -> Option<
         Launch::Action(name) => s.push_str(&format!("X-Reprise-Action={}\n", label_value(name))),
     }
     Some(s)
+}
+
+/// [`launcher_text`] running program `app` as its entry does: its icon, `Exec=` with field codes
+/// dropped, `Terminal=` and `Path=` (left out when [`path_value`] refuses it).
+pub fn app_launcher_text(label: &str, app: &AppEntry) -> Option<String> {
+    let command = command_line(&exec_argv(&app.exec_line));
+    let mut text = launcher_text(label, app.icon.as_deref(), Launch::Exec(&command))?;
+    if app.terminal {
+        text.push_str("Terminal=true\n");
+    }
+    if let Some(dir) = &app.path {
+        match path_value(dir) {
+            Some(dir) => text.push_str(&format!("Path={dir}\n")),
+            None => log::info!(
+                "{}: Path= {} left out of its shortcut",
+                app.id,
+                dir.display()
+            ),
+        }
+    }
+    Some(text)
 }
 
 /// The `.desktop` text of a web link: `Type=Link`, shown as `label`,
@@ -776,6 +805,33 @@ pub fn write_launcher(path: &Path, text: &str) -> std::io::Result<()> {
     written
 }
 
+/// Write link file `text` as `label.desktop` in `dir`, numbered past a taken name, and mark it
+/// executable and trusted; a failed write leaves no file. Where that cannot be set (no `user.`
+/// xattrs) the file stays as a plain `.desktop` file, which runs nothing. Returns its path.
+pub fn write_link(dir: &Path, label: &str, text: &str) -> std::io::Result<PathBuf> {
+    write_link_then(dir, label, text, |_| {})
+}
+
+/// [`write_link`], `written` run on its path between the write and the marking.
+fn write_link_then(
+    dir: &Path,
+    label: &str,
+    text: &str,
+    written: impl FnOnce(&Path),
+) -> std::io::Result<PathBuf> {
+    use std::io::Write;
+    let (mut file, dest) = crate::ops::create_new_numbered(dir, &format!("{label}.desktop"))?;
+    if let Err(e) = file.write_all(text.as_bytes()) {
+        let _ = std::fs::remove_file(&dest);
+        return Err(e);
+    }
+    written(&dest);
+    if let Err(e) = allow_written(&file, text.as_bytes()) {
+        log::info!("{}: kept as a plain file: {e}", dest.display());
+    }
+    Ok(dest)
+}
+
 /// The desktop entry for `program`, a program file picked by path (Open
 /// With's Browse...), so a file type can have it as default:
 /// `reprise-userapp-<file name>.desktop` in the user's applications folder.
@@ -800,7 +856,7 @@ pub fn program_entry_in(
         .to_str()
         .filter(|_| program.is_absolute())
         .ok_or_else(|| refuse("not an absolute UTF-8 path"))?;
-    let exec = exec_value(&exec_arg(prog)).ok_or_else(|| refuse("a control character"))?;
+    let exec = exec_value(&exec_arg(prog)).ok_or_else(|| refuse("a character Exec cannot hold"))?;
     let name = program
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())

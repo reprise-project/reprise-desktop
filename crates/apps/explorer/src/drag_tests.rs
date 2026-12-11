@@ -860,6 +860,29 @@ fn a_move_only_source_writes_no_link() {
 }
 
 #[test]
+fn a_dropped_web_link_is_a_trusted_link() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    if let Err(e) = reprisefs::apps::write_launcher(&dir.path().join("probe"), "x") {
+        eprintln!(
+            "SKIPPED: {} takes no user xattrs ({e})",
+            dir.path().display()
+        );
+        return;
+    }
+    let links = [WebLink {
+        url: "https://example.org/page".into(),
+        title: Some("Example Page".into()),
+    }];
+    assert_eq!(write_links(&links, dir.path()), Ok(()));
+    let file = dir.path().join("Example Page.desktop");
+    let meta = std::fs::metadata(&file).expect("written");
+    match reprisefs::apps::shortcut_at(&file, &meta) {
+        Some(reprisefs::apps::Shortcut::Link(l)) => assert_eq!(l.url, "https://example.org/page"),
+        other => panic!("a link shortcut, got {other:?}"),
+    }
+}
+
+#[test]
 fn write_links_keeps_going_past_a_failure() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let links = [
