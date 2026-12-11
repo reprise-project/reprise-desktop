@@ -124,6 +124,67 @@ fn line_follows_the_pointer_until_release() {
 }
 
 #[test]
+fn a_line_preview_restores_only_its_bounds() {
+    let mut d = doc(2000, 2000);
+    d.press(Tool::Line, (10, 10), Ink::Primary, NO, false);
+    assert_eq!(d.preview, Some(Rect::new(10, 10, 1, 1)));
+    d.motion(Tool::Line, (40, 10), NO);
+    assert_eq!(d.preview, Some(Rect::new(10, 10, 31, 1)));
+    d.img.set(1500, 1500, RED);
+    d.motion(Tool::Line, (10, 40), NO);
+    assert_eq!(
+        d.img.get(40, 10),
+        Some(WHITE),
+        "the earlier preview is gone"
+    );
+    assert_eq!(d.img.get(10, 40), Some(BLACK));
+    assert_eq!(d.preview, Some(Rect::new(10, 10, 1, 31)));
+    assert_eq!(
+        d.img.get(1500, 1500),
+        Some(RED),
+        "a pixel outside the last preview is not copied back"
+    );
+    d.release(Tool::Line, (10, 40), NO);
+    assert_eq!(d.preview, None);
+}
+
+#[test]
+fn wide_previews_leave_no_trail() {
+    let path = [(5, 5), (30, 28), (2, 33), (20, 12), (12, 18)];
+    let end = [path[0], path[4]];
+    let paint = |tool: Tool, fill: FillStyle, p: &[P]| {
+        let mut d = doc(36, 36);
+        d.secondary = RED;
+        d.opts.width = 5;
+        d.opts.fill = fill;
+        drag(&mut d, tool, p, Ink::Primary, NO);
+        if tool == Tool::Curve {
+            drag(&mut d, Tool::Curve, &p[1..], Ink::Primary, NO);
+        }
+        if tool == Tool::Polygon {
+            d.finish();
+        }
+        rows(&d)
+    };
+    for tool in [
+        Tool::Line,
+        Tool::Rect,
+        Tool::Ellipse,
+        Tool::RoundRect,
+        Tool::Curve,
+        Tool::Polygon,
+    ] {
+        for fill in [FillStyle::Outline, FillStyle::Both, FillStyle::Fill] {
+            assert_eq!(
+                paint(tool, fill, &path),
+                paint(tool, fill, &end),
+                "{tool:?} {fill:?} dragged the long way draws only its last shape"
+            );
+        }
+    }
+}
+
+#[test]
 fn rectangle_outline_both_and_fill() {
     let mut d = doc(5, 4);
     drag(&mut d, Tool::Rect, &[(0, 0), (4, 3)], Ink::Primary, NO);
