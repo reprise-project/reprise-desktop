@@ -442,8 +442,7 @@ fn a_pasted_dropped_or_completed_name_in_save_picks_its_type() {
     let end = f.x + widgets::FIELD_PAD + t.measure("photo.jpg", false, px) + 4;
     d.set_file_name("photo");
     assert!(d.drag_over(&t, px, R, end, f.y + 5));
-    let dropped = crate::textedit::DropLine::Text(".bmp".into());
-    assert!(d.drop_text(&t, px, R, &dropped));
+    assert!(drop_line(&mut d, &t, px, ".bmp"));
     assert_eq!(d.file_name(), "photo.bmp");
     assert_eq!(d.filter(), 2, "dropped text picks Bitmap");
 

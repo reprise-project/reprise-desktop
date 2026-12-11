@@ -95,9 +95,14 @@ impl Host {
             Some(s) => self.ctx.aim(s),
             // A hidden main window still takes events the host has no
             // surface for (a `Wake`, a blink); a child with no surface
-            // does not exist at all.
+            // does not exist at all, and a drop that landed on it is let go.
             None if win == MAIN => self.ctx.flyout = None,
-            None => return,
+            None => {
+                if let Event::DragLeave { landed: Some(drop) } = ev {
+                    self.field_landed.remove(&drop);
+                }
+                return;
+            }
         }
         if let Event::Pointer(p) = &ev
             && let Some((x, y)) = p.position()
@@ -249,22 +254,29 @@ impl Host {
                 | Event::DragMotion { .. }
                 | Event::DragFiles { .. }
                 | Event::DragLeave { .. }
+                | Event::DragLanded { .. }
                 | Event::DragDrop { .. }
         );
-        let mut hover = self.field_drag.filter(|(w, _)| *w == win).map(|(_, h)| h);
+        let was = self.field_drag.filter(|(w, _)| *w == win).map(|(_, h)| h);
+        let mut hover = was;
         if !drag && !(hover.is_some() && *ev == Event::Tick) {
             return None;
         }
         let base = self.ctx.base_px();
+        let landed = &mut self.field_landed;
         let out = if let Some(DropForm { form, px }) = self.app.drop_form(win) {
             let px = px.unwrap_or_else(|| form.units().px(base));
-            fielddrop::event(form, &mut hover, ev, &self.ctx.text, px)
-        } else {
+            fielddrop::event(form, &mut hover, landed, ev, &self.ctx.text, px)
+        } else if let Some(mut file) = self.app.drop_file_dialog(win) {
             let px = self.ctx.form_units().px(base);
-            let mut file = self.app.drop_file_dialog(win)?;
-            fielddrop::event(&mut file, &mut hover, ev, &self.ctx.text, px)
+            fielddrop::event(&mut file, &mut hover, landed, ev, &self.ctx.text, px)
+        } else {
+            return fielddrop::orphan(landed, ev);
         };
-        self.field_drag = hover.map(|h| (win, h));
+        // A drop's data can come while another drag hovers another window.
+        if hover != was {
+            self.field_drag = hover.map(|h| (win, h));
+        }
         out
     }
 

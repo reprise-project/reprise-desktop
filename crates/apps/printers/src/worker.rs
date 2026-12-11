@@ -886,6 +886,53 @@ mod tests {
     }
 
     #[test]
+    fn a_file_dropped_on_a_printer_deleted_before_it_arrived_is_told_in_a_box() {
+        use crate::cups::tests::FakeCupsd;
+        use crate::ipp::{Request, Value};
+        let cupsd = FakeCupsd::start(|_| {
+            Request::new(0x0406).op_attr(
+                "status-message",
+                Value::text("The printer or class does not exist."),
+            )
+        });
+        let dir = std::env::temp_dir().join(format!("reprise-drop-gone-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("Report.txt");
+        std::fs::write(&path, b"text\n").unwrap();
+        let (poster, rx) = Poster::channel(repriseapp::Waker::noop());
+        let mut st = State {
+            client: cupsd.client(),
+            poster,
+            last: None,
+            jobs: Jobs::default(),
+            watching: false,
+            listening: false,
+            lease: None,
+            network: None,
+            pdfs: pdfout::Finder::default(),
+        };
+        st.handle(Cmd::PrintFile {
+            printer: "Laser".into(),
+            path,
+        });
+        std::fs::remove_dir_all(&dir).ok();
+        let posted: Vec<Msg> = rx.try_iter().collect();
+        let [
+            Msg::Failed {
+                title,
+                body,
+                printer,
+            },
+        ] = posted.as_slice()
+        else {
+            panic!("one box tells it, got {posted:?}");
+        };
+        assert_eq!(title, "Could not print Report.txt");
+        assert_eq!(body, "The printer or class does not exist.");
+        assert_eq!(printer.as_deref(), Some("Laser"));
+    }
+
+    #[test]
     fn a_dropped_file_cupsd_refuses_names_the_file_and_is_told_as_a_print_refusal() {
         let print = Cmd::PrintFile {
             printer: "Office".into(),

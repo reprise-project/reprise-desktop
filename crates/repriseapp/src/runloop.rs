@@ -260,6 +260,7 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
         drag_out: None,
         drag_in: None,
         field_drag: None,
+        field_landed: Default::default(),
         edit_menu: Default::default(),
         menu_popups: None,
         menu_hover: None,
