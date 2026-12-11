@@ -33,7 +33,7 @@ use std::time::{Duration, Instant};
 
 use reprise_sound::appicons::Resolver;
 use repriseapp::keys::{AltArm, form_input};
-use repriseapp::oneshot;
+use repriseapp::oneshot::{self, Shown};
 use repriseapp::tip::Rest;
 use repriseapp::{App, BTN_LEFT, Child, Ctx, Event, KeyInput, PointerInput, Reply, WinId};
 use repriseaudio::Snapshot;
@@ -146,7 +146,8 @@ struct Volume {
     alt_arm: AltArm,
     props: Option<dialogs::Props>,
     advanced: Option<Form>,
-    about: bool,
+    /// The About box is up, with the form it drew last.
+    about: Option<Shown>,
     app_icon: Option<Canvas>,
     dialog_text: Rc<TextRenderer>,
     dialog_px: u32,
@@ -200,7 +201,7 @@ impl Volume {
             alt_arm: AltArm::default(),
             props: None,
             advanced: None,
-            about: false,
+            about: None,
             app_icon: None,
             dialog_text: repriseapp::start_text(),
             dialog_px: repriseapp::start_px(),
@@ -580,7 +581,7 @@ impl Volume {
                 ..Reply::none()
             },
             (title::HELP, row::ABOUT) => {
-                self.about = true;
+                self.about = Some(Default::default());
                 Reply::redraw_all()
             }
             _ => Reply::redraw(),
@@ -833,7 +834,10 @@ impl Volume {
 
     fn about_event(&mut self, ev: Event) -> Reply {
         let theme = self.about_theme(&self.forms);
-        let step = oneshot::event(&ev, &self.dialog_text, &theme, || {
+        let Some(shown) = &self.about else {
+            return Reply::none();
+        };
+        let step = oneshot::event(&ev, &self.dialog_text, &theme, shown, || {
             self.about_form(theme.text)
         });
         match step {
@@ -841,7 +845,7 @@ impl Volume {
             | oneshot::Step::Out(
                 form::Event::Cancel | form::Event::Default | form::Event::Pressed(aboutbox::OK),
             ) => {
-                self.about = false;
+                self.about = None;
                 Reply::redraw_all()
             }
             oneshot::Step::None | oneshot::Step::Out(form::Event::None) => Reply::none(),
@@ -998,7 +1002,7 @@ impl App for Volume {
                 modal: true,
             });
         }
-        if self.about {
+        if self.about.is_some() {
             kids.push(Child {
                 id: ABOUT_WIN,
                 title: tr!("about-title"),
@@ -1075,7 +1079,9 @@ impl App for Volume {
             ABOUT_WIN => {
                 let theme = self.about_theme(&forms);
                 let f = self.about_form(theme.text);
-                Volume::draw_form(c, &theme, &f, &self.dialog_text);
+                if let Some(shown) = &self.about {
+                    shown.show(f, |f| Volume::draw_form(c, &theme, f, &self.dialog_text));
+                }
             }
             _ => self.draw_main(c, ctx),
         }

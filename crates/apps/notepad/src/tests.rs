@@ -1022,7 +1022,7 @@ fn about_shows_notepads_product_row_and_icon() {
 #[test]
 fn about_opens_as_a_fixed_modal_child() {
     let mut np = Notepad::new(None);
-    np.about = true;
+    np.about = Some(Default::default());
     let kid = np
         .children()
         .into_iter()
@@ -1223,6 +1223,49 @@ fn new_on_a_dirty_document_prompts() {
     assert_eq!(np.children().len(), kids_before + 1);
     box_win(&np);
     assert!(matches!(np.asks.up(), Some((_, Ask::SaveChanges(_)))));
+}
+
+#[test]
+fn the_save_prompt_stays_while_no_is_held_and_closes_on_its_release() {
+    let mut np = Notepad::new(None);
+    np.edit.mark_unsaved();
+    np.confirm_then(PendingAction::New);
+    let win = box_win(&np);
+    let (b, _) = np.asks.up().unwrap();
+    let f = reprisekit::controls::msgbox::form(
+        &b.fields,
+        &np.dialog_text,
+        np.forms.fonts.size_px,
+        np.forms.text,
+    );
+    let no = f
+        .item(reprisekit::controls::msgbox::button_id(1))
+        .unwrap()
+        .rect;
+    let (x, y) = (no.x + 2, no.y + 2);
+    let mut ctx = test_ctx();
+    let press = PointerInput::Press {
+        x,
+        y,
+        button: BTN_LEFT,
+        mods: Default::default(),
+        time: 0,
+    };
+    np.event(win, Event::Pointer(press), &mut ctx);
+    assert!(
+        matches!(np.asks.up(), Some((_, Ask::SaveChanges(_)))),
+        "the prompt stays while No is held"
+    );
+    assert!(np.dirty());
+    let release = PointerInput::Release {
+        x,
+        y,
+        button: BTN_LEFT,
+        mods: Default::default(),
+    };
+    np.event(win, Event::Pointer(release), &mut ctx);
+    assert!(np.asks.is_empty(), "the release on No closed the prompt");
+    assert!(!np.dirty(), "No discarded the text for the new document");
 }
 
 #[test]

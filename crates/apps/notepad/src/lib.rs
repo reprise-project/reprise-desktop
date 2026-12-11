@@ -33,7 +33,7 @@ use repriseapp::filedlg::{Driven, Host};
 use repriseapp::jobbox::{JobBox, Woke};
 use repriseapp::keys::AltArm;
 use repriseapp::keys::{dialog_key, form_clipboard};
-use repriseapp::oneshot::{self, MsgBox};
+use repriseapp::oneshot::{self, MsgBox, Shown};
 use repriseapp::print::Printing;
 use repriseapp::recent::Recent;
 use repriseapp::{
@@ -131,8 +131,8 @@ struct Notepad {
     font_sample: Option<repriseapp::fontdlg::Sample>,
     last_query: Option<(String, multiedit::FindOpts)>,
     info_icon: Option<Canvas>,
-    /// The About dialog is open; its fields never change.
-    about: bool,
+    /// The About dialog is open, with the form it drew last; its fields never change.
+    about: Option<Shown>,
     /// The window holds the keyboard, so it draws the caret.
     focused: bool,
     /// The Find or Replace window holds the keyboard, so the edit keeps showing a found match.
@@ -259,7 +259,7 @@ impl Notepad {
             font_sample: None,
             last_query: None,
             info_icon: None,
-            about: false,
+            about: None,
             focused: false,
             find_focused: None,
             event_win: MAIN,
@@ -440,7 +440,7 @@ impl App for Notepad {
         if self.font.is_some() {
             kids.push(repriseapp::fontdlg::child(FONT, self.forms.text));
         }
-        if self.about {
+        if self.about.is_some() {
             kids.push(Child {
                 id: ABOUT,
                 title: tr!("title-about"),
@@ -626,19 +626,16 @@ impl App for Notepad {
             w if self.printing.owns(w) => self.printing.draw(w, c, ctx),
             w if self.asks.owns(w) => self.asks.draw(c, &self.forms, &self.dialog_text),
             ABOUT => {
-                c.fill_rect(c.bounds(), cs.button_face);
-                let f = self.about_form();
-                form::draw(
-                    c,
-                    &self.dialog_text,
-                    &Paint {
-                        s: 1,
-                        ..self.forms.paint()
-                    },
-                    &f,
-                    true,
-                    self.forms.fonts.size_px,
-                );
+                if let Some(shown) = &self.about {
+                    shown.show(self.about_form(), |f| {
+                        c.fill_rect(c.bounds(), cs.button_face);
+                        let p = Paint {
+                            s: 1,
+                            ..self.forms.paint()
+                        };
+                        form::draw(c, &self.dialog_text, &p, f, true, self.forms.fonts.size_px);
+                    });
+                }
             }
             OPEN | SAVEAS => {
                 if let Some(d) = self.file_dlg(win) {

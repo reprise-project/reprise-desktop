@@ -234,7 +234,7 @@ pub(crate) mod tests {
         let go = stop_home(&mut p);
         p.custom[0] = red;
         p.save_custom();
-        p.about = true;
+        p.about = Some(Default::default());
         let reply = p.event(MAIN, Event::CloseRequest, &mut ctx);
         assert!(!reply.quit, "the colours are still out");
         assert!(p.hidden(), "the window is hidden");

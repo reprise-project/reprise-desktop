@@ -1,7 +1,8 @@
-//! One-shot dialogs: boxes with no state beyond being open. Their form is rebuilt on every event,
-//! so a press resolves its release at once. [`MsgBox`] wraps the common case. The theme they take
-//! is the one their forms draw in ([`crate::Ctx::forms`]), whose text size the forms grow with.
-//! The form drawn last stays in a [`Shown`], so a cut label tips its whole text.
+//! One-shot dialogs: boxes with no state beyond being open. Their form is rebuilt for every draw
+//! and key, and the form drawn last stays in a [`Shown`]: the pointer acts on it, so a pressed
+//! button draws pressed and acts on its release over it, and a cut label tips its whole text.
+//! [`MsgBox`] wraps the common case. The theme they take is the one their forms draw in
+//! ([`crate::Ctx::forms`]), whose text size the forms grow with.
 
 use crate::asks::{Answer, Asks};
 use crate::keys::dialog_key;
@@ -26,70 +27,108 @@ pub enum Step {
     Out(form::Event),
 }
 
-pub fn event(ev: &Event, text: &TextRenderer, theme: &Theme, build: impl FnOnce() -> Form) -> Step {
-    let px = theme.fonts.size_px;
+/// An event for a box `build` makes and `shown` draws: keys go to a fresh form, the pointer to
+/// the one drawn last.
+pub fn event(
+    ev: &Event,
+    text: &TextRenderer,
+    theme: &Theme,
+    shown: &Shown,
+    build: impl Fn() -> Form,
+) -> Step {
+    if let Some(step) = shown.event(ev, text, theme, &build) {
+        return step;
+    }
     match ev {
         Event::CloseRequest => Step::Closed,
-        Event::Blink => Step::Redraw,
-        Event::Key(k) => {
-            let Some(key) = dialog_key(k) else {
-                return Step::None;
-            };
-            let mut f = build();
-            Step::Out(f.key(key))
-        }
-        Event::Pointer(PointerInput::Press {
-            x,
-            y,
-            button: BTN_LEFT,
-            ..
-        }) => {
-            let mut f = build();
-            f.drawn_with(&theme.paint());
-            let hit = f.hit(*x, *y, text, px);
-            f.click(hit);
-            Step::Out(f.release())
-        }
+        Event::Key(k) => match dialog_key(k) {
+            Some(key) => Step::Out(build().key(key)),
+            None => Step::None,
+        },
         _ => Step::None,
     }
 }
 
-/// The form a box drew last. The pointer's rest on it times the tip of a cut label
-/// ([`Form::tip_tick`]), and the next draw carries that rest over.
+/// The form a box drew last. The pointer acts on it: a button held there stays held through
+/// the next draw, which builds the form again, and the pointer's rest times the tip of a cut
+/// label ([`Form::tip_tick`]).
 #[derive(Default)]
 pub struct Shown(RefCell<Option<Form>>);
 
 impl Shown {
     /// Fills the window and draws `f` over it; the runtime draws the label tip it reports.
-    pub fn draw(&self, c: &mut Canvas, theme: &Theme, text: &TextRenderer, mut f: Form) {
+    pub fn draw(&self, c: &mut Canvas, theme: &Theme, text: &TextRenderer, f: Form) {
+        self.show(f, |f| {
+            c.fill_rect(c.bounds(), theme.colors.button_face);
+            let p = Paint {
+                s: 1,
+                ..theme.paint()
+            };
+            form::draw(c, text, &p, f, true, theme.fonts.size_px);
+        });
+    }
+
+    /// Hands `f` the pointer and the label tip of the form drawn last, draws it with `draw` and
+    /// keeps it, for a box that paints its form itself.
+    pub fn show(&self, mut f: Form, draw: impl FnOnce(&Form)) {
         let mut last = self.0.borrow_mut();
         if let Some(old) = &*last {
+            f.carry_pointer(old);
             f.carry_tip(old);
         }
-        c.fill_rect(c.bounds(), theme.colors.button_face);
-        let p = Paint {
-            s: 1,
-            ..theme.paint()
-        };
-        form::draw(c, text, &p, &f, true, theme.fonts.size_px);
+        draw(&f);
         *last = Some(f);
     }
 
-    /// The motion, leave and blink that time the tip; `None` for any other event.
-    fn event(&self, ev: &Event) -> Option<Step> {
+    /// The pointer and the blink on the form drawn last; `None` for any other event. A press
+    /// before the first draw lands on a form `build` makes.
+    fn event(
+        &self,
+        ev: &Event,
+        text: &TextRenderer,
+        theme: &Theme,
+        build: impl Fn() -> Form,
+    ) -> Option<Step> {
+        let px = theme.fonts.size_px;
         let mut last = self.0.borrow_mut();
-        let changed = match ev {
-            Event::Blink => last.as_mut().is_some_and(Form::tip_tick),
-            Event::Pointer(PointerInput::Motion { x, y }) => last
-                .as_mut()
-                .is_some_and(|f| f.rest_pointer(Some((*x, *y)))),
+        let out = match ev {
+            Event::Blink if last.as_mut().is_some_and(Form::tip_tick) => form::Event::Redraw,
+            Event::Blink => form::Event::None,
+            Event::Pointer(PointerInput::Motion { x, y }) => match last.as_mut() {
+                Some(f) => {
+                    let hit = f.hit(*x, *y, text, px);
+                    f.motion(*x, *y, hit)
+                }
+                None => form::Event::None,
+            },
             Event::Pointer(PointerInput::Leave) => {
-                last.as_mut().is_some_and(|f| f.rest_pointer(None))
+                last.as_mut().map_or(form::Event::None, Form::leave)
             }
+            Event::Pointer(PointerInput::Press {
+                x,
+                y,
+                button: BTN_LEFT,
+                ..
+            }) => {
+                let f = last.get_or_insert_with(|| {
+                    let f = build();
+                    f.drawn_with(&theme.paint());
+                    f
+                });
+                let hit = f.hit(*x, *y, text, px);
+                f.click(hit)
+            }
+            Event::Pointer(PointerInput::Release {
+                button: BTN_LEFT, ..
+            }) => last.as_mut().map_or(form::Event::None, Form::release),
             _ => return None,
         };
         crate::keys::note_tip(last.as_ref().is_some_and(Form::tip_waiting));
-        Some(if changed { Step::Redraw } else { Step::None })
+        Some(match out {
+            form::Event::None => Step::None,
+            form::Event::Redraw => Step::Redraw,
+            out => Step::Out(out),
+        })
     }
 }
 
@@ -119,11 +158,8 @@ fn box_event(
     shown: &Shown,
     build: impl Fn(&Fields) -> Form,
 ) -> Step {
-    if let Some(step) = shown.event(ev) {
-        return step;
-    }
     let Event::Key(k) = ev else {
-        return event(ev, text, theme, || build(fields));
+        return event(ev, text, theme, shown, || build(fields));
     };
     let Some(key) = dialog_key(k) else {
         return Step::None;
@@ -868,18 +904,112 @@ mod tests {
             b.event(&Event::CloseRequest, &text, &Theme::default()),
             Outcome::Closed(None)
         );
-        let f = msgbox::form(&b.fields, &text, px, TextUnits::ONE);
-        let yes = f.item(msgbox::button_id(0)).expect("Yes").rect;
-        let press = Event::Pointer(PointerInput::Press {
-            x: yes.x + 2,
-            y: yes.y + 2,
+        let (press, release) = on_button(&b, 0, &text);
+        assert_eq!(b.event(&press, &text, &Theme::default()), Outcome::Redraw);
+        assert_eq!(
+            b.event(&release, &text, &Theme::default()),
+            Outcome::Closed(Some(0))
+        );
+    }
+
+    /// A left press and its release on button `i` of `b`.
+    fn on_button(b: &MsgBox, i: usize, text: &TextRenderer) -> (Event, Event) {
+        let f = msgbox::form(&b.fields, text, 11, TextUnits::ONE);
+        let r = f.item(msgbox::button_id(i)).expect("the button").rect;
+        let (x, y) = (r.x + 2, r.y + 2);
+        let press = PointerInput::Press {
+            x,
+            y,
             button: BTN_LEFT,
             mods: Default::default(),
             time: 0,
-        });
+        };
+        let release = PointerInput::Release {
+            x,
+            y,
+            button: BTN_LEFT,
+            mods: Default::default(),
+        };
+        (Event::Pointer(press), Event::Pointer(release))
+    }
+
+    #[test]
+    fn a_press_on_ok_holds_it_and_the_release_over_it_answers_ok() {
+        let text = TextRenderer::load(&FontConfig::default());
+        let theme = Theme::default();
+        let mut b = MsgBox::new("T", short());
+        let (press, release) = on_button(&b, 0, &text);
+        assert_eq!(b.event(&press, &text, &theme), Outcome::Redraw, "held");
+        assert_eq!(b.event(&release, &text, &theme), Outcome::Closed(Some(0)));
+    }
+
+    #[test]
+    fn a_release_off_the_held_button_answers_nothing_and_the_box_stays() {
+        let text = TextRenderer::load(&FontConfig::default());
+        let theme = Theme::default();
+        let mut b = MsgBox::new("T", short());
+        b.draw(&mut Canvas::new(200, 100), &theme, &text);
+        let (press, _) = on_button(&b, 0, &text);
+        let off = PointerInput::Motion { x: 1, y: 1 };
+        let release = PointerInput::Release {
+            x: 1,
+            y: 1,
+            button: BTN_LEFT,
+            mods: Default::default(),
+        };
+        b.event(&press, &text, &theme);
         assert_eq!(
-            b.event(&press, &text, &Theme::default()),
-            Outcome::Closed(Some(0))
+            b.event(&Event::Pointer(off), &text, &theme),
+            Outcome::Redraw,
+            "OK draws raised off it"
         );
+        assert_eq!(
+            b.event(&Event::Pointer(release), &text, &theme),
+            Outcome::Redraw
+        );
+        let (press, release) = on_button(&b, 0, &text);
+        b.event(&press, &text, &theme);
+        assert_eq!(
+            b.event(&release, &text, &theme),
+            Outcome::Closed(Some(0)),
+            "the box still answers"
+        );
+    }
+
+    #[test]
+    fn a_button_held_through_a_redraw_still_answers_on_its_release() {
+        let text = TextRenderer::load(&FontConfig::default());
+        let theme = Theme::default();
+        let mut b = two_buttons();
+        let (press, release) = on_button(&b, 0, &text);
+        b.draw(&mut Canvas::new(200, 100), &theme, &text);
+        assert_eq!(b.event(&press, &text, &theme), Outcome::Redraw);
+        b.draw(&mut Canvas::new(200, 100), &theme, &text);
+        assert_eq!(b.event(&release, &text, &theme), Outcome::Closed(Some(0)));
+    }
+
+    #[test]
+    fn a_box_draws_its_ok_pressed_while_it_is_held() {
+        use reprisekit::interface::Interface;
+        let mut got = Vec::new();
+        for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            let theme = reprisekit::interfaces::theme_for(i);
+            let text = TextRenderer::load(&theme.fonts);
+            let mut b = MsgBox::new("T", short());
+            let (w, h) = msgbox::client(&b.fields, &text, theme.fonts.size_px, theme.text);
+            let drawn = |b: &MsgBox| {
+                let mut c = Canvas::new(w as u32, h as u32);
+                b.draw(&mut c, &theme, &text);
+                reprisekit::pins::hash(&c)
+            };
+            let idle = drawn(&b);
+            let (press, _) = on_button(&b, 0, &text);
+            b.event(&press, &text, &theme);
+            let held = drawn(&b);
+            assert_ne!(held, idle, "{i:?}: OK draws pressed");
+            got.push((format!("{i:?} held"), held));
+        }
+        let file = reprisekit::crate_dir!().join("tests/pins/msgbox_held.txt");
+        reprisekit::pins::check_file(&file, &got);
     }
 }
