@@ -15,6 +15,7 @@ use std::mem::size_of;
 use std::os::fd::{AsRawFd, BorrowedFd, OwnedFd};
 use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 pub const DRM_FORMAT_MOD_LINEAR: u64 = 0;
@@ -35,6 +36,8 @@ const FORMATS: [(u32, u32); 4] = [
 pub const MAX_DAMAGE_RECTS: i32 = 16;
 /// The largest cursor image the cursor meta is sized for.
 const MAX_CURSOR_PX: u32 = 256;
+/// The most frames a second a stream asks for; a producer with a lower rate sends at its own.
+pub const MAX_RATE: u32 = 360;
 
 /// A rectangle of the picture, in stream pixels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -147,21 +150,30 @@ pub struct SizeChange {
 /// The running stream; dropping it ends the stream's thread.
 pub struct Stream {
     control: pipewire::channel::Sender<Control>,
+    rate: Arc<AtomicU32>,
 }
 
 impl Stream {
     pub fn offer(&self) -> Offer {
-        Offer(self.control.clone())
+        Offer {
+            control: self.control.clone(),
+            rate: self.rate.clone(),
+        }
     }
 }
 
-/// Changes the dma-buf modifiers the stream takes; the producer then negotiates again.
+/// Changes the dma-buf modifiers and the frame rate the stream takes; the producer then
+/// negotiates again.
 #[derive(Clone)]
-pub struct Offer(pipewire::channel::Sender<Control>);
+pub struct Offer {
+    control: pipewire::channel::Sender<Control>,
+    /// The rate last asked for.
+    rate: Arc<AtomicU32>,
+}
 
 impl Offer {
     pub fn modifiers(&self, modifiers: &[u64]) {
-        let _ = self.0.send(Control::Modifiers {
+        let _ = self.control.send(Control::Modifiers {
             modifiers: modifiers.to_vec(),
             again: false,
         });
@@ -169,10 +181,22 @@ impl Offer {
 
     /// Offer `modifiers` even if they are already offered, so the producer negotiates again.
     pub fn again(&self, modifiers: &[u64]) {
-        let _ = self.0.send(Control::Modifiers {
+        let _ = self.control.send(Control::Modifiers {
             modifiers: modifiers.to_vec(),
             again: true,
         });
+    }
+
+    /// Ask for at most `rate` frames a second, clamped to 1..=[`MAX_RATE`].
+    pub fn max_rate(&self, rate: u32) {
+        let rate = rate.clamp(1, MAX_RATE);
+        self.rate.store(rate, Ordering::Relaxed);
+        let _ = self.control.send(Control::Rate(rate));
+    }
+
+    /// The frames a second last asked for.
+    pub fn asked_rate(&self) -> u32 {
+        self.rate.load(Ordering::Relaxed)
     }
 }
 
@@ -185,6 +209,7 @@ impl Drop for Stream {
 enum Control {
     Release { buf: usize, generation: u64 },
     Modifiers { modifiers: Vec<u64>, again: bool },
+    Rate(u32),
     Stop,
 }
 
@@ -205,11 +230,13 @@ impl Drop for Lease {
 }
 
 /// Consume `node`'s stream on the PipeWire remote `fd` for program `app`, offering dma-bufs with
-/// `modifiers` and memfds; the receivers close when it ends, after `gone` runs if its screen went.
+/// `modifiers` and memfds at up to `max_rate` frames a second (see [`Offer::max_rate`]); the
+/// receivers close when it ends, after `gone` runs if its screen went.
 pub fn spawn(
     fd: OwnedFd,
     node: u32,
     modifiers: &[u64],
+    max_rate: u32,
     app: &'static str,
     gone: impl Fn() + Send + 'static,
 ) -> Result<
@@ -220,7 +247,11 @@ pub fn spawn(
     ),
     String,
 > {
-    let modifiers = modifiers.to_vec();
+    let offered = Offered {
+        modifiers: modifiers.to_vec(),
+        rate: max_rate.clamp(1, MAX_RATE),
+    };
+    let rate = Arc::new(AtomicU32::new(offered.rate));
     let (frames_tx, frames) = unbounded_channel();
     let (sizes_tx, sizes) = unbounded_channel();
     let (control, control_rx) = pipewire::channel::channel();
@@ -233,12 +264,38 @@ pub fn spawn(
                 sizes: sizes_tx,
                 control: back,
             };
-            if let Err(e) = run(fd, node, modifiers, app, out, control_rx, gone) {
+            if let Err(e) = run(fd, node, offered, app, out, control_rx, gone) {
                 log::warn!("screen stream: {e}");
             }
         })
         .map_err(|e| e.to_string())?;
-    Ok((Stream { control }, frames, sizes))
+    Ok((Stream { control, rate }, frames, sizes))
+}
+
+/// What the stream offers the producer.
+struct Offered {
+    modifiers: Vec<u64>,
+    rate: u32,
+}
+
+impl Offered {
+    /// Take `modifiers`; true when the producer is to negotiate again, always with `again`.
+    fn set_modifiers(&mut self, modifiers: Vec<u64>, again: bool) -> bool {
+        let changed = again || modifiers != self.modifiers;
+        self.modifiers = modifiers;
+        changed
+    }
+
+    /// Take `rate`; true when it changed.
+    fn set_rate(&mut self, rate: u32) -> bool {
+        let changed = rate != self.rate;
+        self.rate = rate;
+        changed
+    }
+
+    fn params(&self) -> Vec<OwnedPod> {
+        format_params(&self.modifiers, self.rate)
+    }
 }
 
 struct Out {
@@ -333,7 +390,7 @@ impl Data {
 fn run(
     fd: OwnedFd,
     node: u32,
-    modifiers: Vec<u64>,
+    offered: Offered,
     app: &str,
     out: Out,
     control: pipewire::channel::Receiver<Control>,
@@ -369,7 +426,7 @@ fn run(
         },
     )
     .map_err(|e| e.to_string())?;
-    let params = format_params(&modifiers);
+    let params = offered.params();
     let data = Rc::new(RefCell::new(Data {
         out,
         format: None,
@@ -414,7 +471,7 @@ fn run(
         .map_err(|e| e.to_string())?;
     let returned = stream.clone();
     let weak = main_loop.downgrade();
-    let offered = RefCell::new(modifiers);
+    let offered = RefCell::new(offered);
     let _control = control.attach(main_loop.loop_(), move |c| match c {
         Control::Release { buf, generation } => {
             if release(&mut data.borrow_mut().held, buf, generation) {
@@ -423,20 +480,19 @@ fn run(
                 unsafe { returned.queue_raw_buffer(buf as *mut pw_sys::pw_buffer) };
             }
         }
-        Control::Modifiers {
-            modifiers: m,
-            again,
-        } => {
-            if !again && m == *offered.borrow() {
-                return;
+        Control::Modifiers { modifiers, again } => {
+            let mut offered = offered.borrow_mut();
+            if offered.set_modifiers(modifiers, again) {
+                let m = &offered.modifiers;
+                renegotiate(&returned, &offered, format_args!("modifiers {m:#x?}"));
             }
-            let params = format_params(&m);
-            let mut refs: Vec<&Pod> = params.iter().map(|p| p.pod()).collect();
-            match returned.update_params(&mut refs) {
-                Ok(()) => log::info!("screen stream: offering modifiers {m:#x?}"),
-                Err(e) => log::warn!("screen stream: update_params: {e}"),
+        }
+        Control::Rate(rate) => {
+            let mut offered = offered.borrow_mut();
+            if offered.set_rate(rate) {
+                let rate = offered.rate;
+                renegotiate(&returned, &offered, format_args!("at most {rate} frames/s"));
             }
-            *offered.borrow_mut() = m;
         }
         Control::Stop => {
             if let Some(l) = weak.upgrade() {
@@ -447,6 +503,16 @@ fn run(
     main_loop.run();
     let _ = stream.disconnect();
     Ok(())
+}
+
+/// Offer the producer `offered`, logged as `what`; it then negotiates again.
+fn renegotiate(stream: &pipewire::stream::Stream, offered: &Offered, what: std::fmt::Arguments) {
+    let params = offered.params();
+    let mut refs: Vec<&Pod> = params.iter().map(|p| p.pod()).collect();
+    match stream.update_params(&mut refs) {
+        Ok(()) => log::info!("screen stream: offering {what}"),
+        Err(e) => log::warn!("screen stream: update_params: {e}"),
+    }
 }
 
 fn on_param(stream: &pipewire::stream::Stream, d: &mut Data, id: u32, pod: Option<&Pod>) {
@@ -943,8 +1009,12 @@ fn prop(key: u32, value: pod::Value) -> pod::Property {
 }
 
 /// The `EnumFormat` pods: each format as a dma-buf with `modifiers` (left to the producer to
-/// fixate), then each as shared memory.
-fn format_params(modifiers: &[u64]) -> Vec<OwnedPod> {
+/// fixate), then each as shared memory, at up to `max_rate` frames a second.
+fn format_params(modifiers: &[u64], max_rate: u32) -> Vec<OwnedPod> {
+    let max_rate = Fraction {
+        num: max_rate.clamp(1, MAX_RATE),
+        denom: 1,
+    };
     let dmabuf = modifiers.split_first().map(|(first, _)| pod::Property {
         key: spa_sys::SPA_FORMAT_VIDEO_modifier,
         flags: pod::PropertyFlags::MANDATORY | pod::PropertyFlags::DONT_FIXATE,
@@ -997,15 +1067,16 @@ fn format_params(modifiers: &[u64]) -> Vec<OwnedPod> {
                     pod::Value::Fraction(Fraction { num: 0, denom: 1 }),
                 ),
                 // PipeWire fixates on this side's default when it lies in the producer's range,
-                // so the default is the max and the producer's own rate (the refresh rate) wins.
+                // so the default is the max: the producer's own rate (the refresh rate) wins
+                // when it is lower, and `max_rate` otherwise.
                 prop(
                     spa_sys::SPA_FORMAT_VIDEO_maxFramerate,
                     pod::Value::Choice(pod::ChoiceValue::Fraction(Choice(
                         ChoiceFlags::empty(),
                         ChoiceEnum::Range {
-                            default: Fraction { num: 360, denom: 1 },
+                            default: max_rate,
                             min: Fraction { num: 1, denom: 1 },
-                            max: Fraction { num: 360, denom: 1 },
+                            max: max_rate,
                         },
                     ))),
                 ),
@@ -1097,7 +1168,10 @@ fn buffer_params(dmabuf: bool) -> Vec<OwnedPod> {
 impl Offer {
     /// An offer no stream hears.
     pub fn detached() -> Offer {
-        Offer(pipewire::channel::channel().0)
+        Offer {
+            control: pipewire::channel::channel().0,
+            rate: Arc::new(AtomicU32::new(MAX_RATE)),
+        }
     }
 }
 
@@ -1135,33 +1209,70 @@ mod tests {
         assert_eq!(got, &data[4196..4496]);
     }
 
-    #[test]
-    fn max_framerate_default_equals_its_max() {
-        let pods = format_params(&[0, 1]);
+    /// Each pod's `maxFramerate` range as (default, max) in frames a second.
+    fn offered_rates(pods: &[OwnedPod]) -> Vec<(u32, u32)> {
         assert!(!pods.is_empty());
-        for owned in &pods {
-            let (_, value) = PodDeserializer::deserialize_any_from(&owned.0).expect("pod");
-            let pod::Value::Object(object) = value else {
-                panic!("a format is an object");
-            };
-            let rate = object
-                .properties
-                .iter()
-                .find(|p| p.key == spa_sys::SPA_FORMAT_VIDEO_maxFramerate)
-                .expect("every format offers maxFramerate");
-            let pod::Value::Choice(pod::ChoiceValue::Fraction(Choice(
-                _,
-                ChoiceEnum::Range { default, max, .. },
-            ))) = rate.value
-            else {
-                panic!("maxFramerate is a fraction range");
-            };
-            assert_eq!(
-                (default.num, default.denom),
-                (max.num, max.denom),
-                "the default is the range's max, 360/1"
-            );
-        }
+        (pods.iter())
+            .map(|owned| {
+                let (_, value) = PodDeserializer::deserialize_any_from(&owned.0).expect("pod");
+                let pod::Value::Object(object) = value else {
+                    panic!("a format is an object");
+                };
+                let rate = (object.properties.iter())
+                    .find(|p| p.key == spa_sys::SPA_FORMAT_VIDEO_maxFramerate)
+                    .expect("every format offers maxFramerate");
+                let pod::Value::Choice(pod::ChoiceValue::Fraction(Choice(
+                    _,
+                    ChoiceEnum::Range { default, max, .. },
+                ))) = rate.value
+                else {
+                    panic!("maxFramerate is a fraction range");
+                };
+                assert_eq!((default.denom, max.denom), (1, 1));
+                (default.num, max.num)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn max_framerate_defaults_to_the_asked_rate_as_its_max() {
+        let all = |rate| vec![(rate, rate); 2 * FORMATS.len()];
+        assert_eq!(offered_rates(&format_params(&[0, 1], 30)), all(30));
+        assert_eq!(offered_rates(&format_params(&[0, 1], MAX_RATE)), all(360));
+        assert_eq!(offered_rates(&format_params(&[0, 1], 1000)), all(360));
+        assert_eq!(offered_rates(&format_params(&[0, 1], 0)), all(1));
+    }
+
+    #[test]
+    fn an_asked_rate_is_clamped_to_one_through_max_rate() {
+        let offer = Offer::detached();
+        offer.max_rate(1000);
+        assert_eq!(offer.asked_rate(), MAX_RATE);
+        offer.max_rate(0);
+        assert_eq!(offer.asked_rate(), 1);
+    }
+
+    #[test]
+    fn a_rate_change_renegotiates_and_later_modifier_offers_keep_it() {
+        let offer = Offer::detached();
+        offer.max_rate(30);
+        assert_eq!(offer.asked_rate(), 30);
+        let mut offered = Offered {
+            modifiers: vec![0, 1],
+            rate: MAX_RATE,
+        };
+        assert!(offered.set_rate(30));
+        assert!(
+            !offered.set_rate(30),
+            "an unchanged rate negotiates nothing"
+        );
+        assert!(offered.set_modifiers(vec![0], false));
+        assert!(!offered.set_modifiers(vec![0], false));
+        assert!(offered.set_modifiers(vec![0], true));
+        assert_eq!(
+            offered_rates(&offered.params()),
+            vec![(30, 30); 2 * FORMATS.len()]
+        );
     }
 
     fn held(buf: usize, generation: u64) -> Held {

@@ -304,7 +304,6 @@ mod tests {
             let (sizes_tx, sizes_rx) = unbounded_channel();
             let path = gfx.map(|(gfx, working)| H264 {
                 gfx: gfx.clone(),
-                offer: Offer::detached(),
                 picture: picture(working),
                 modifiers: vec![DRM_FORMAT_MOD_LINEAR],
                 on: false,
@@ -314,6 +313,7 @@ mod tests {
                 sizes_rx,
                 told.clone(),
                 Worker::spawn(switch(screen)).unwrap(),
+                Offer::detached(),
                 path,
                 SharedMoves::default(),
                 links.clone(),

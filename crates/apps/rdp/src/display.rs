@@ -319,12 +319,17 @@ impl Sharing {
         let (mut streams, mut lives) = (Vec::new(), Vec::new());
         let started = (|| -> ServerResult<()> {
             for (screen, fd) in grant.screens.iter().zip(fds) {
-                let (stream, frames, sizes) =
-                    stream::spawn(fd, screen.node, &self.picture.cpu, APP, gone.clone())
-                        .map_err(|e| unshared("the screen stream did not start", e))?;
+                let (stream, frames, sizes) = stream::spawn(
+                    fd,
+                    screen.node,
+                    &self.picture.cpu,
+                    self.links.config.borrow().frame_rate,
+                    APP,
+                    gone.clone(),
+                )
+                .map_err(|e| unshared("the screen stream did not start", e))?;
                 let path = self.gfx.as_ref().map(|gfx| H264 {
                     gfx: gfx.clone(),
-                    offer: stream.offer(),
                     picture: self.picture.clone(),
                     modifiers: self.picture.cpu.clone(),
                     on: false,
@@ -343,6 +348,7 @@ impl Sharing {
                     sizes,
                     self.told.clone(),
                     worker,
+                    stream.offer(),
                     path,
                     self.moves.clone(),
                     self.links.clone(),
@@ -559,7 +565,6 @@ impl RdpServerDisplayUpdates for Updates {
 /// The H.264 path of one screen.
 struct H264 {
     gfx: Gfx,
-    offer: Offer,
     picture: Arc<Picture>,
     /// What the stream offers while the backend in use codes.
     modifiers: Vec<u64>,
@@ -628,6 +633,7 @@ struct Live {
     sizes: UnboundedReceiver<SizeChange>,
     told: Told,
     worker: Worker,
+    offer: Offer,
     /// None when no H.264 encoder works.
     h264: Option<H264>,
     config: watch::Receiver<RemoteDesktop>,
@@ -673,11 +679,13 @@ struct Live {
 }
 
 impl Live {
+    #[allow(clippy::too_many_arguments)]
     fn new(
         frames: UnboundedReceiver<Frame>,
         sizes: UnboundedReceiver<SizeChange>,
         told: Told,
         worker: Worker,
+        offer: Offer,
         h264: Option<H264>,
         moves: SharedMoves,
         links: Links,
@@ -690,6 +698,8 @@ impl Live {
         } = links;
         lives.fetch_add(1, Ordering::Relaxed);
         let cfg = *config.borrow_and_update();
+        // The config may have moved on since the stream started.
+        offer.max_rate(cfg.frame_rate);
         let joint = Joint::alone();
         let mut live = Live {
             screen: 0,
@@ -702,6 +712,7 @@ impl Live {
             sizes,
             told,
             worker,
+            offer,
             h264,
             config,
             status,
@@ -920,6 +931,9 @@ impl Live {
         let cfg = *self.config.borrow_and_update();
         let recode = (cfg.quality, cfg.frame_rate) != (self.quality, self.frame_rate);
         self.quality = cfg.quality;
+        if cfg.frame_rate != self.frame_rate {
+            self.offer.max_rate(cfg.frame_rate);
+        }
         self.frame_rate = cfg.frame_rate;
         self.interval = frame_interval(cfg.frame_rate);
         if cfg.encoder != self.choice {
@@ -960,7 +974,7 @@ impl Live {
             Some(b) => {
                 path.modifiers = h264_modifiers(path.picture.modifiers(b));
                 if path.on {
-                    path.offer.modifiers(&path.modifiers);
+                    self.offer.modifiers(&path.modifiers);
                 }
             }
             None if path.on => {
@@ -968,7 +982,7 @@ impl Live {
                 self.coding = None;
                 path.on = false;
                 path.gfx.close(self.screen);
-                path.offer.modifiers(&path.picture.cpu);
+                self.offer.modifiers(&path.picture.cpu);
                 self.keyframe = true;
             }
             None => {}
@@ -1067,7 +1081,7 @@ impl Live {
                     if !path.on {
                         log::info!("sending H.264");
                         path.on = true;
-                        path.offer.modifiers(&path.modifiers);
+                        self.offer.modifiers(&path.modifiers);
                         show_encoder(&self.status, &choice::label(self.choice, self.using));
                     }
                     self.keyframe |= new;
@@ -1083,7 +1097,7 @@ impl Live {
                     if path.on {
                         log::info!("the graphics pipeline closed; sending bitmaps");
                         path.on = false;
-                        path.offer.modifiers(&path.picture.cpu);
+                        self.offer.modifiers(&path.picture.cpu);
                         self.keyframe = true;
                     }
                     show_encoder(&self.status, &choice::label(self.choice, None));
@@ -1158,8 +1172,8 @@ impl Live {
             }
             if let Some(path) = &self.h264 {
                 match h264 {
-                    true => path.offer.again(&path.modifiers),
-                    false => path.offer.again(&path.picture.cpu),
+                    true => self.offer.again(&path.modifiers),
+                    false => self.offer.again(&path.picture.cpu),
                 }
             }
         }

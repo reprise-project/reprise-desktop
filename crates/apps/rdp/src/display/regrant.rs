@@ -256,6 +256,7 @@ mod tests {
     use crate::input::SharedMoves;
     use crate::layout::{Desk, Pairing, ScreenRect};
     use crate::listen::End;
+    use crate::stream::Offer;
     use ironrdp_server::{DesktopSize, DisplayUpdate};
     use std::sync::atomic::Ordering;
     use std::sync::{Arc, Mutex};
@@ -325,6 +326,7 @@ mod tests {
                     sizes_rx,
                     told.clone(),
                     Worker::spawn(Switch::bitmaps).unwrap(),
+                    Offer::detached(),
                     None,
                     SharedMoves::default(),
                     links.clone(),

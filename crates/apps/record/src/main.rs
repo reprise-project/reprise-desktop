@@ -219,7 +219,8 @@ fn record(args: &Args, stop: libc::sigset_t) -> Result<Outcome, String> {
         making.coding.rate_hint
     );
     let fd = cast.pipewire()?;
-    let (stream, mut frames, _sizes) = stream::spawn(fd, screen.node, modifiers, APP, || {})?;
+    let (stream, mut frames, _sizes) =
+        stream::spawn(fd, screen.node, modifiers, making.stream_rate, APP, || {})?;
     let video_tx = tx.clone();
     std::thread::Builder::new()
         .name("reprise-record-frames".into())
@@ -332,6 +333,8 @@ fn open_sound(
 struct Making {
     coding: Coding,
     pacer: Pacer,
+    /// The most frames a second the screen stream is asked for.
+    stream_rate: u32,
     /// What plays is recorded with this encoder; None records no sound.
     sound: Option<Sound>,
 }
@@ -340,9 +343,17 @@ struct Making {
 /// a 144 or 240 Hz screen.
 const CONSTANT_SCREEN_HZ: u32 = 60;
 
+/// The portal asks for each frame a period after the last ask, so its frames come a little
+/// slower than the rate asked: a stream feeding a grid of `hz` slots a second asks for this many
+/// more, so each slot gets a frame.
+fn stream_margin(hz: u32) -> u32 {
+    hz.div_ceil(10)
+}
+
 /// `settings` for a screen refreshing at `refresh_hz` (60 when unknown): the rate hint and the
 /// pacer's grid are the frame rate cap or the refresh, and Constant bitrate codes every slot of
-/// it, at most [`CONSTANT_SCREEN_HZ`] when no cap is set.
+/// it, at most [`CONSTANT_SCREEN_HZ`] when no cap is set. The stream is asked for a little more
+/// than that grid's rate, or with neither a cap nor Constant bitrate for every frame.
 fn making(settings: &Recording, refresh_hz: Option<u32>, sound: Option<Sound>) -> Making {
     let screen_hz = refresh_hz.unwrap_or(60);
     let rate_hint = match (settings.frame_rate, settings.rate) {
@@ -356,6 +367,10 @@ fn making(settings: &Recording, refresh_hz: Option<u32>, sound: Option<Sound>) -
         RateMode::Quality => RateControl::Quality(settings.quality),
     };
     let pacer = Pacer::new(rate_hint, settings.rate == RateMode::Constant);
+    let stream_rate = match (settings.frame_rate, settings.rate) {
+        (0, RateMode::Constant) | (1.., _) => rate_hint + stream_margin(rate_hint),
+        (0, _) => stream::MAX_RATE,
+    };
     let coding = Coding {
         codec: settings.codec,
         rate,
@@ -365,6 +380,7 @@ fn making(settings: &Recording, refresh_hz: Option<u32>, sound: Option<Sound>) -
     Making {
         coding,
         pacer,
+        stream_rate,
         sound,
     }
 }
@@ -1183,6 +1199,7 @@ mod tests {
         let aac = Sound::open(AudioCodec::Aac, 160, true, 5).unwrap();
         let m = making(&at(RateMode::Quality, 0), Some(144), Some(aac));
         assert_eq!(m.coding.rate_hint, 144);
+        assert_eq!(m.stream_rate, 360, "every frame the screen makes");
         assert_eq!(
             m.pacer,
             Pacer::new(144, false),
@@ -1196,7 +1213,10 @@ mod tests {
             (RateControl::Average(8000), 30)
         );
         assert_eq!(m.pacer, Pacer::new(30, false));
+        assert_eq!(m.stream_rate, 33);
         assert!(m.sound.is_none());
+        let m = making(&at(RateMode::Average, 0), None, None);
+        assert_eq!(m.stream_rate, 360, "an unknown refresh caps nothing");
         let m = making(&at(RateMode::Constant, 0), None, None);
         assert_eq!(
             (m.coding.rate, m.coding.rate_hint),
@@ -1207,13 +1227,49 @@ mod tests {
             Pacer::new(60, true),
             "at the screen's rate when none is set"
         );
+        assert_eq!(m.stream_rate, 66);
         let m = making(&at(RateMode::Constant, 0), Some(144), None);
         assert_eq!(m.coding.rate_hint, 60, "a 144 Hz screen");
         assert_eq!(m.pacer, Pacer::new(60, true));
+        assert_eq!(m.stream_rate, 66);
         let m = making(&at(RateMode::Constant, 0), Some(50), None);
         assert_eq!(m.coding.rate_hint, 50);
+        assert_eq!(m.stream_rate, 55);
         let m = making(&at(RateMode::Constant, 144), Some(144), None);
         assert_eq!(m.pacer, Pacer::new(144, true), "a cap set");
+        assert_eq!(m.stream_rate, 159);
+    }
+
+    /// Slots of a fixed 30 Hz grid that repeat a picture over a minute of a moving screen at 60 Hz,
+    /// with the portal asking `rate` frames a second, each ask 0.1 ms late.
+    fn repeated_slots(rate: u32) -> usize {
+        let vblank = 1000.0 / 60.0;
+        let mut arrivals = Vec::new();
+        let mut ask = 0.0f64;
+        while ask < 60_000.0 {
+            arrivals.push(((ask / vblank).ceil() * vblank).round() as i64);
+            ask += 1000.0 / f64::from(rate) + 0.1;
+        }
+        let mut pacer = Pacer::new(30, true);
+        let (mut held, mut repeats) = (false, 0);
+        for at in arrivals {
+            while let Some(wake) = pacer.wake(held).filter(|w| *w < at) {
+                if pacer.tick(wake, held).is_some() && !std::mem::take(&mut held) {
+                    repeats += 1;
+                }
+            }
+            held = pacer.frame(at) == Pace::Hold;
+        }
+        repeats
+    }
+
+    #[test]
+    fn a_stream_asked_above_the_grid_fills_every_slot() {
+        assert!(
+            repeated_slots(30) > 0,
+            "frames asked at the grid's rate fall behind it"
+        );
+        assert_eq!(repeated_slots(30 + stream_margin(30)), 0);
     }
 
     #[test]
