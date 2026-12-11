@@ -19,6 +19,7 @@ use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::os::unix::ffi::OsStrExt;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// Autostart entries for what Reprise does itself: geoclue's demo agent
@@ -64,7 +65,7 @@ pub fn start(state: &mut State, session_begun: std::thread::JoinHandle<()>, afte
     let desktops = reprisefs::autostart::desktop_names(Some(&state.env.desktop));
     let terminal = state.config.terminal.clone();
     let mut env = state.env.clone();
-    state.helpers.starting = Some(Vec::new());
+    let token = state.helpers.begin_start();
     state.spawn_job(move || {
         let _ = session_begun.join();
         let run = find(&desktops);
@@ -84,7 +85,7 @@ pub fn start(state: &mut State, session_begun: std::thread::JoinHandle<()>, afte
         let kept = surviving(&run, &children, &started, &terminal);
         started.extend(kept);
         Box::new(move |state: &mut State| {
-            let early = state.helpers.started(started);
+            let early = state.helpers.started(token, started, Instant::now());
             helpers_ended(state, &early);
             crate::session::restore(state, &run)
         })
@@ -98,8 +99,11 @@ const RESTART_WINDOW: Duration = Duration::from_secs(60);
 /// shutdown from outside reaps the helpers before the compositor reads its SIGTERM) is seen by
 /// then, and a killed applet's bus name is free again.
 const RESTART_DELAY: Duration = Duration::from_secs(1);
-/// The most ends kept while the login's start job runs.
+/// The most ends kept while a start job runs.
 const EARLY_ENDS: usize = 64;
+/// How long a kept end waits for a start job's answer: a helper's end follows its exec, which
+/// comes just before the answer, so an older one is a stray child's whose pid may be reused.
+const EARLY_AGE: Duration = crate::fsjobs::START_WAIT;
 
 /// The helpers autostart started, to start again when one ends unasked.
 #[derive(Debug)]
@@ -108,11 +112,16 @@ pub struct Helpers {
     running: Vec<(u32, Entry)>,
     /// When each was started again, within the last [`RESTART_WINDOW`].
     restarts: HashMap<String, Vec<Instant>>,
-    /// While the login's start job runs: the ends of children not watched yet, which may be
-    /// helpers it started.
-    starting: Option<Vec<Ended>>,
+    /// One clone per start job in flight (the login's, a restart's), dropped by its answer or
+    /// with the job.
+    starts: Arc<()>,
+    /// While a start job is in flight: the ends of children not watched yet, which may be
+    /// helpers it started, with when each came, for [`EARLY_AGE`].
+    early: Vec<(Ended, Instant)>,
     /// Reads the entries again for a restart, on a job thread ([`find`]).
     reread: fn(&[String]) -> Vec<Entry>,
+    /// Starts a helper again, on a start thread ([`launch`]).
+    start: fn(&Entry, &str, &crate::spawn::SessionEnv) -> Option<u32>,
 }
 
 impl Default for Helpers {
@@ -120,8 +129,10 @@ impl Default for Helpers {
         Helpers {
             running: Vec::new(),
             restarts: HashMap::new(),
-            starting: None,
+            starts: Arc::new(()),
+            early: Vec::new(),
             reread: find,
+            start: launch,
         }
     }
 }
@@ -134,22 +145,46 @@ impl Helpers {
         }
     }
 
-    /// Watch what the start job `started`; the ends that came before, to go through again.
-    fn started(&mut self, started: Vec<(u32, Entry)>) -> Vec<Ended> {
+    /// The token a start job holds until its answer passes it to [`Helpers::started`].
+    fn begin_start(&mut self) -> Arc<()> {
+        if !self.starting() {
+            self.early.clear();
+        }
+        Arc::clone(&self.starts)
+    }
+
+    fn starting(&self) -> bool {
+        Arc::strong_count(&self.starts) > 1
+    }
+
+    /// Watch what the start job holding `token` started; the ends that came before, within
+    /// [`EARLY_AGE`] of `now`, to go through again.
+    fn started(&mut self, token: Arc<()>, started: Vec<(u32, Entry)>, now: Instant) -> Vec<Ended> {
+        drop(token);
         for (pid, e) in started {
             self.watch(pid, e);
         }
-        self.starting.take().unwrap_or_default()
+        self.drop_old_ends(now);
+        std::mem::take(&mut self.early)
+            .into_iter()
+            .map(|(end, _)| end)
+            .collect()
+    }
+
+    fn drop_old_ends(&mut self, now: Instant) {
+        self.early
+            .retain(|(_, at)| now.saturating_duration_since(*at) < EARLY_AGE);
     }
 
     /// The entry to start again for `ended`, when it is a watched helper that ended unasked
     /// within the restart limit at `now`.
     fn ended(&mut self, ended: Ended, now: Instant) -> Option<Entry> {
         let Some(at) = self.running.iter().position(|(pid, _)| *pid == ended.pid) else {
-            if let Some(early) = &mut self.starting
-                && early.len() < EARLY_ENDS
-            {
-                early.push(ended);
+            if self.starting() {
+                self.drop_old_ends(now);
+                if self.early.len() < EARLY_ENDS {
+                    self.early.push((ended, now));
+                }
             }
             return None;
         };
@@ -199,7 +234,7 @@ pub fn helpers_ended(state: &mut State, ended: &[Ended]) {
 }
 
 /// Read the entries again on a job thread (the scan may wait on the home folder and the user
-/// manager), then start the one with `e`'s id on the loop; none left there leaves it gone.
+/// manager), then start the one with `e`'s id ([`start_again`]); none left there leaves it gone.
 fn restart(state: &mut State, e: Entry) {
     let desktops = reprisefs::autostart::desktop_names(Some(&state.env.desktop));
     let reread = state.helpers.reread;
@@ -214,11 +249,58 @@ fn restart(state: &mut State, e: Entry) {
                 log::info!("autostart: {} stays gone, the session ends", e.id);
                 return;
             }
-            if let Some(pid) = launch(&e, &state.config.terminal, &state.env) {
-                state.helpers.watch(pid, e);
-            }
+            start_again(state, e);
         })
     });
+}
+
+/// Start `e` on a start thread (its `Path=` may be on a mount that does not answer) and watch it
+/// on the loop, unless the session ended meanwhile. One that waits past
+/// [`crate::fsjobs::START_WAIT`] for a thread, or until the session ends, is dropped and stays
+/// gone.
+fn start_again(state: &mut State, e: Entry) {
+    let start = state.helpers.start;
+    let token = state.helpers.begin_start();
+    let (terminal, env) = (state.config.terminal.clone(), state.env.clone());
+    let (asked, wait) = (Instant::now(), state.fsjobs.start_wait());
+    let (id, late) = (e.id.clone(), e.id.clone());
+    state.fsjobs.drop_unwanted_starts();
+    let queued = state.spawn_start_job(
+        move || {
+            let pid = start(&e, &terminal, &env);
+            Box::new(move |state: &mut State| {
+                let started = match pid {
+                    Some(_) if session_ending() => {
+                        log::info!(
+                            "autostart: {} started as the session ends; not watched",
+                            e.id
+                        );
+                        Vec::new()
+                    }
+                    Some(pid) => vec![(pid, e)],
+                    None => Vec::new(),
+                };
+                let early = state.helpers.started(token, started, Instant::now());
+                helpers_ended(state, &early);
+            })
+        },
+        Box::new(move || {
+            if session_ending() {
+                log::info!(
+                    "autostart: {late} waits for a start thread as the session ends; it stays gone"
+                );
+                return false;
+            }
+            let wanted = asked.elapsed() < wait;
+            if !wanted {
+                log::warn!("autostart: {late} waited {wait:?} for a start thread; it stays gone");
+            }
+            wanted
+        }),
+    );
+    if !queued {
+        log::error!("autostart: {id}: no thread to start it on");
+    }
 }
 
 /// Log Off, Turn Off or Restart went past the point of no return, or a SIGTERM or SIGINT waits.
@@ -830,18 +912,177 @@ mod tests {
         );
     }
 
+    /// A start that blocks until `go` (at most a few seconds), then answers [`HELD_PID`].
+    struct Held {
+        go: std::sync::atomic::AtomicBool,
+        on: std::sync::Mutex<Option<std::thread::ThreadId>>,
+        count: std::sync::atomic::AtomicUsize,
+    }
+
+    const HELD_PID: u32 = 4242;
+
+    impl Held {
+        const fn new() -> Held {
+            Held {
+                go: std::sync::atomic::AtomicBool::new(false),
+                on: std::sync::Mutex::new(None),
+                count: std::sync::atomic::AtomicUsize::new(0),
+            }
+        }
+
+        fn start(&self) -> Option<u32> {
+            self.count.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+            *self.on.lock().unwrap() = Some(std::thread::current().id());
+            let until = Instant::now() + Duration::from_secs(5);
+            while !self.go.load(std::sync::atomic::Ordering::Acquire) && Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            Some(HELD_PID)
+        }
+
+        fn began(&self) -> bool {
+            self.on.lock().unwrap().is_some()
+        }
+
+        fn starts(&self) -> usize {
+            self.count.load(std::sync::atomic::Ordering::Acquire)
+        }
+
+        fn let_go(&self) {
+            self.go.store(true, std::sync::atomic::Ordering::Release);
+        }
+    }
+
+    /// A harness with job threads whose watched sound tray, pid 41, was killed; its restart
+    /// starts it through `start`.
+    fn restarting(
+        start: fn(&Entry, &str, &crate::spawn::SessionEnv) -> Option<u32>,
+    ) -> crate::harness::Harness {
+        let mut h = crate::harness::Harness::new();
+        crate::fsjobs::setup(&mut h.state);
+        h.state.helpers.reread = |_| vec![helper("reprise-sound")];
+        h.state.helpers.start = start;
+        h.state.helpers.watch(41, helper("reprise-sound"));
+        helpers_ended(&mut h.state, &[killed(41)]);
+        h
+    }
+
+    fn watched(h: &crate::harness::Harness) -> Vec<u32> {
+        h.state
+            .helpers
+            .running
+            .iter()
+            .map(|(pid, _)| *pid)
+            .collect()
+    }
+
+    #[test]
+    fn a_restart_starts_its_helper_on_a_start_thread_and_watches_it_in_the_answer() {
+        static HELD: Held = Held::new();
+        let mut h = restarting(|_, _, _| HELD.start());
+        h.until("the start begins", |_| HELD.began());
+        assert_ne!(
+            *HELD.on.lock().unwrap(),
+            Some(std::thread::current().id()),
+            "the start runs off the loop"
+        );
+        h.wait_out(50);
+        assert!(
+            watched(&h).is_empty(),
+            "nothing watched while the start runs"
+        );
+        HELD.let_go();
+        h.until("the watch", |s| !s.helpers.running.is_empty());
+        assert_eq!(watched(&h), [HELD_PID]);
+    }
+
+    #[test]
+    fn a_restart_whose_start_answers_after_the_session_ends_watches_nothing() {
+        static HELD: Held = Held::new();
+        let mut h = restarting(|_, _, _| HELD.start());
+        h.until("the start begins", |_| HELD.began());
+        crate::crash::ending();
+        HELD.let_go();
+        h.until("the answer", |s| !s.helpers.starting());
+        crate::crash::not_ending();
+        assert!(watched(&h).is_empty(), "nothing watched");
+    }
+
+    #[test]
+    fn a_restarted_helper_that_ends_before_its_start_answers_starts_again() {
+        static HELD: Held = Held::new();
+        let mut h = restarting(|_, _, _| HELD.start());
+        h.until("the start begins", |_| HELD.began());
+        helpers_ended(&mut h.state, &[killed(HELD_PID)]);
+        HELD.let_go();
+        h.until("the second start", |_| HELD.starts() == 2);
+        h.until("the watch", |s| !s.helpers.running.is_empty());
+        assert_eq!(watched(&h), [HELD_PID]);
+        assert!(
+            h.state.helpers.early.is_empty(),
+            "no ends kept once the starts answered"
+        );
+    }
+
+    #[test]
+    fn a_restart_waiting_for_a_thread_as_the_session_ends_is_dropped() {
+        static HELD: Held = Held::new();
+        HELD.let_go();
+        let mut h = restarting(|_, _, _| HELD.start());
+        h.state.fsjobs.hold_start_threads(true);
+        h.until("the start waits", |s| s.fsjobs.starts_waiting() == 1);
+        crate::crash::ending();
+        h.state.fsjobs.hold_start_threads(false);
+        crate::crash::not_ending();
+        assert!(h.state.fsjobs.starts_idle(), "the start is dropped");
+        h.wait_out(100);
+        assert!(!HELD.began(), "nothing started");
+        assert!(!h.state.helpers.starting(), "no start in flight");
+    }
+
+    #[test]
+    fn a_restart_that_waited_past_the_start_wait_is_dropped() {
+        static HELD: Held = Held::new();
+        HELD.let_go();
+        let mut h = restarting(|_, _, _| HELD.start());
+        h.state.fsjobs.start_wait = Some(Duration::ZERO);
+        h.state.fsjobs.hold_start_threads(true);
+        h.until("the start waits", |s| s.fsjobs.starts_waiting() == 1);
+        h.state.fsjobs.hold_start_threads(false);
+        assert!(h.state.fsjobs.starts_idle(), "the late start is dropped");
+        h.wait_out(100);
+        assert!(!HELD.began(), "nothing started");
+        assert!(watched(&h).is_empty(), "nothing watched");
+    }
+
     #[test]
     fn a_helper_that_ends_before_the_login_job_watches_it_is_still_seen() {
-        let mut helpers = Helpers {
-            starting: Some(Vec::new()),
-            ..Helpers::default()
-        };
+        let mut helpers = Helpers::default();
+        let token = helpers.begin_start();
         assert_eq!(helpers.ended(killed(7), Instant::now()), None);
-        let early = helpers.started(vec![(7, helper("reprise-sound"))]);
+        let early = helpers.started(token, vec![(7, helper("reprise-sound"))], Instant::now());
         assert_eq!(early, [killed(7)]);
         assert!(helpers.ended(killed(7), Instant::now()).is_some());
         assert_eq!(helpers.ended(killed(8), Instant::now()), None);
-        assert_eq!(helpers.starting, None, "kept only while the job runs");
+        assert!(helpers.early.is_empty(), "kept only while the job runs");
+    }
+
+    #[test]
+    fn an_end_kept_past_the_early_age_is_not_passed_on() {
+        let mut helpers = Helpers::default();
+        let _stuck = helpers.begin_start();
+        let t = Instant::now();
+        for pid in 0..EARLY_ENDS as u32 {
+            helpers.ended(killed(100 + pid), t);
+        }
+        let token = helpers.begin_start();
+        assert_eq!(helpers.ended(killed(7), t + EARLY_AGE), None);
+        let early = helpers.started(token, Vec::new(), t + EARLY_AGE);
+        assert_eq!(
+            early,
+            [killed(7)],
+            "only the fresh end once the old ones aged out"
+        );
     }
 
     #[test]
