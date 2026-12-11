@@ -423,14 +423,9 @@ impl BtApp {
                     self.open_wizard();
                     shown = Some(WIZARD);
                 }
-                tray::TrayMsg::Device(i) => {
-                    if let Some(path) = tray::connected(&self.snapshot)
-                        .get(i)
-                        .map(|d| d.path.clone())
-                    {
-                        self.open_props(&path);
-                        shown = Some(PROPS);
-                    }
+                tray::TrayMsg::Device(path) => {
+                    self.open_props(&path);
+                    shown = Some(PROPS);
                 }
                 tray::TrayMsg::Balloon(tag, i) => {
                     if let Some(path) = self.received.get(&tag) {

@@ -10,13 +10,14 @@ use crate::upower::{Battery, Power, State};
 
 pub const BUS_NAME: &str = "reprise.power";
 
-#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
+#[derive(Clone, Debug, Hash, PartialEq, Eq)]
 pub enum TrayMsg {
     OpenMeter,
     OpenProperties,
     KeepAwake,
     Exit,
-    Profile(usize),
+    /// A power profile's radio row, by the daemon's name for it.
+    Profile(String),
 }
 
 /// What `msg` means while the menu shows `p`'s profiles.
@@ -32,8 +33,8 @@ pub fn translate(msg: Msg, p: &Profiles) -> Option<TrayMsg> {
 /// Properties, the Keep Awake check (on while `awake`) and Exit.
 pub fn menu(p: &Profiles, awake: bool) -> Rows<TrayMsg> {
     let mut rows = Rows::default();
-    for (i, name) in p.available.iter().enumerate() {
-        rows.add(TrayMsg::Profile(i), |id| {
+    for name in &p.available {
+        rows.add(TrayMsg::Profile(name.clone()), |id| {
             Node::radio(id, profiles::label(name), *name == p.active)
         });
     }
@@ -310,7 +311,7 @@ mod tests {
         assert_eq!(unique.len(), ids.len(), "every row has its own id");
         assert_eq!(
             translate(Msg::Clicked(nodes[1].id), &p),
-            Some(TrayMsg::Profile(1))
+            Some(TrayMsg::Profile(p.available[1].clone()))
         );
     }
 

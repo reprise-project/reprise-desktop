@@ -7,7 +7,7 @@
 use reprisekit::trayart::TrayArt;
 use reprisetray::{Config, Icon, Msg, Node, Raise, Rows, Shown};
 
-use crate::model::Entry;
+use crate::model::{Entry, Target};
 
 pub const BUS_NAME: &str = "reprise.drives";
 /// The tooltip, which is also the program's title.
@@ -16,12 +16,13 @@ pub fn tip() -> &'static str {
     TIP.get_or_init(|| reprisekit::tr!("tip"))
 }
 
-#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
+#[derive(Clone, Debug, Hash, PartialEq, Eq)]
 pub enum TrayMsg {
     /// Left click at its click point (`Msg::Activate`): the menu.
     Open(i32, i32),
-    /// The dbusmenu's row `i`: safely remove that drive or device.
-    Remove(usize),
+    /// A dbusmenu row: safely remove that drive or device. Keyed by target, so a click on a
+    /// menu the host still shows from an earlier layout means the same drive or nothing.
+    Remove(Target),
     /// A clickable balloon, by its tag.
     Balloon(u32),
     /// Button `i` of a balloon with buttons, by its tag.
@@ -35,8 +36,10 @@ pub fn rows(entries: &[Entry]) -> Rows<TrayMsg> {
     if entries.is_empty() {
         rows.add(TrayMsg::Nothing, |id| Node::inert(id, nothing_to_remove()));
     }
-    for (i, e) in entries.iter().enumerate() {
-        rows.add(TrayMsg::Remove(i), |id| Node::row(id, e.label.clone()));
+    for e in entries {
+        rows.add(TrayMsg::Remove(e.target.clone()), |id| {
+            Node::row(id, e.label.clone())
+        });
     }
     rows
 }
@@ -93,7 +96,6 @@ pub fn start(waker: repriseapp::Waker) -> reprisetray::Started {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::Target;
 
     #[test]
     fn menu_rows_map_back_to_their_drive() {
@@ -110,7 +112,10 @@ mod tests {
         let n = rows(&entries).into_nodes();
         assert_eq!(n[1].label, "Safely remove B - Y");
         let translate = |msg| translate(msg, &entries);
-        assert_eq!(translate(Msg::Clicked(n[1].id)), Some(TrayMsg::Remove(1)));
+        assert_eq!(
+            translate(Msg::Clicked(n[1].id)),
+            Some(TrayMsg::Remove(Target::Disk("b".into())))
+        );
         assert_eq!(translate(Msg::Clicked(0)), None);
         assert_eq!(translate(Msg::Activate(5, 6)), Some(TrayMsg::Open(5, 6)));
         assert_eq!(translate(Msg::BalloonClicked(3)), Some(TrayMsg::Balloon(3)));
@@ -118,6 +123,21 @@ mod tests {
             translate(Msg::BalloonButton(3, 1)),
             Some(TrayMsg::Button(3, 1))
         );
+    }
+
+    #[test]
+    fn a_stale_row_id_hits_its_drive_or_nothing() {
+        let entry = |name: &str| Entry {
+            target: Target::Disk(name.into()),
+            label: format!("Safely remove {name}"),
+        };
+        let shown = rows(&[entry("a"), entry("b")]).into_nodes();
+        let now = [entry("b")];
+        assert_eq!(
+            translate(Msg::Clicked(shown[1].id), &now),
+            Some(TrayMsg::Remove(Target::Disk("b".into())))
+        );
+        assert_eq!(translate(Msg::Clicked(shown[0].id), &now), None);
     }
 
     #[test]

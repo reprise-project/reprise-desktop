@@ -743,8 +743,8 @@ impl DrivesApp {
                         menu: None,
                     });
                 }
-                Some(tray::TrayMsg::Remove(i)) => {
-                    if let Some(e) = self.entries.get(i).cloned() {
+                Some(tray::TrayMsg::Remove(target)) => {
+                    if let Some(e) = self.entries.iter().find(|e| e.target == target).cloned() {
                         self.remove(&e);
                     }
                 }
