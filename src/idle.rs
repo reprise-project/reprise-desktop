@@ -124,8 +124,8 @@ impl Steps {
     }
 }
 
-/// How often activity reaches the idle-notify clients: each time restarts
-/// every client's timer, which a 1000 Hz mouse would do 1000 times a
+/// How often activity reaches the idle-notify clients: each time walks
+/// every client's seat, which a 1000 Hz mouse would do 1000 times a
 /// second. The last activity of a burst still reaches them, at most this
 /// late.
 const NOTIFY_EVERY: Duration = Duration::from_millis(50);
@@ -184,7 +184,11 @@ impl IdleState {
         handle: smithay::reexports::calloop::LoopHandle<'static, State>,
     ) -> IdleState {
         IdleState {
-            notifier: IdleNotifierState::new(dh, handle),
+            notifier: IdleNotifierState::new_with_filter(
+                dh,
+                handle,
+                crate::sandbox::filter("ext_idle_notifier_v1"),
+            ),
             notified_at: None,
             notify_timer: None,
             _inhibit: IdleInhibitManagerState::new::<State>(dh),
@@ -1264,6 +1268,108 @@ mod tests {
             "the inhibitor holds the outputs on"
         );
         assert!(h.state.idle.was_inhibited);
+    }
+
+    mod notify {
+        use crate::harness::{Harness, TestClient};
+        use smithay::wayland::idle_notify::MAX_NOTIFICATIONS_PER_CLIENT;
+        use wayland_client::Proxy;
+        use wayland_client::protocol::wl_seat::WlSeat;
+        use wayland_protocols::ext::idle_notify::v1::client::ext_idle_notifier_v1::ExtIdleNotifierV1;
+
+        /// The interface of the protocol error `c` caused, once the compositor read it.
+        fn error_of(h: &mut Harness, c: &mut TestClient, on: &impl Proxy) -> Option<String> {
+            c.queue.flush().expect("client flush");
+            h.dispatch();
+            if let Some(guard) = c.queue.prepare_read() {
+                let _ = guard.read();
+            }
+            let _ = c.queue.dispatch_pending(&mut c.side);
+            let backend = on.backend().upgrade()?;
+            let error = wayland_client::Connection::from_backend(backend).protocol_error()?;
+            Some(error.object_interface)
+        }
+
+        #[test]
+        fn idle_notifications_past_the_cap_are_refused() {
+            let mut h = Harness::new();
+            let mut c = h.connect();
+            let notifier: ExtIdleNotifierV1 = c.bind("ext_idle_notifier_v1", 2);
+            let _held: Vec<_> = (0..MAX_NOTIFICATIONS_PER_CLIENT)
+                .map(|_| notifier.get_idle_notification(60_000, c.seat(), &c.qh(), ()))
+                .collect();
+            assert_eq!(error_of(&mut h, &mut c, &notifier), None);
+            let _more: Vec<_> = (0..1000)
+                .map(|_| notifier.get_input_idle_notification(60_000, c.seat(), &c.qh(), ()))
+                .collect();
+            assert_eq!(
+                error_of(&mut h, &mut c, &notifier).as_deref(),
+                Some("ext_idle_notifier_v1"),
+                "one past {MAX_NOTIFICATIONS_PER_CLIENT} is a protocol error"
+            );
+        }
+
+        #[test]
+        fn notifications_on_a_released_seat_still_count_toward_the_cap() {
+            let mut h = Harness::new();
+            let mut c = h.connect();
+            let notifier: ExtIdleNotifierV1 = c.bind("ext_idle_notifier_v1", 2);
+            let first: WlSeat = c.bind("wl_seat", 7);
+            let mut held: Vec<_> = (0..MAX_NOTIFICATIONS_PER_CLIENT)
+                .map(|_| notifier.get_idle_notification(60_000, &first, &c.qh(), ()))
+                .collect();
+            first.release();
+            held.pop().expect("a notification").destroy();
+            assert_eq!(error_of(&mut h, &mut c, &notifier), None);
+            let second: WlSeat = c.bind("wl_seat", 7);
+            let _more: Vec<_> = (0..2)
+                .map(|_| notifier.get_idle_notification(60_000, &second, &c.qh(), ()))
+                .collect();
+            assert_eq!(
+                error_of(&mut h, &mut c, &notifier).as_deref(),
+                Some("ext_idle_notifier_v1"),
+                "the {} left on the released seat plus 2 pass {MAX_NOTIFICATIONS_PER_CLIENT}",
+                MAX_NOTIFICATIONS_PER_CLIENT - 1
+            );
+        }
+
+        #[test]
+        fn a_sandboxed_client_is_not_offered_the_idle_notifier() {
+            let mut h = Harness::new();
+            let mut host = h.connect();
+            h.roundtrip(&mut host);
+            assert!(host.offered("ext_idle_notifier_v1"));
+            let mut boxed = h.connect_sandboxed();
+            h.roundtrip(&mut boxed);
+            assert!(!boxed.offered("ext_idle_notifier_v1"));
+        }
+
+        #[test]
+        fn a_notification_idles_its_timeout_after_the_last_input_and_input_resumes_it() {
+            let mut h = Harness::new();
+            let mut c = h.connect();
+            let notifier: ExtIdleNotifierV1 = c.bind("ext_idle_notifier_v1", 2);
+            let _n = notifier.get_idle_notification(200, c.seat(), &c.qh(), ());
+            h.roundtrip(&mut c);
+            let seat = h.state.seat.clone();
+            h.run_for(150);
+            h.state.idle.notifier.notify_activity(&seat);
+            h.run_for(150);
+            h.roundtrip(&mut c);
+            assert!(
+                c.side.idle.is_empty(),
+                "150 ms after the input, still active"
+            );
+            h.run_for(100);
+            h.roundtrip(&mut c);
+            assert_eq!(c.side.idle, [true], "idle 200 ms after the input");
+            h.state.idle.notifier.notify_activity(&seat);
+            h.roundtrip(&mut c);
+            assert_eq!(c.side.idle, [true, false], "input resumes it");
+            h.run_for(250);
+            h.roundtrip(&mut c);
+            assert_eq!(c.side.idle, [true, false, true], "and counts down again");
+        }
     }
 
     mod remote {

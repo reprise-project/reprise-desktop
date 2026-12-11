@@ -13,6 +13,7 @@ The trust boundary is the Wayland socket in `$XDG_RUNTIME_DIR`. Unsandboxed clie
 - **Data control** (`ext_data_control_manager_v1`, `zwlr_data_control_manager_v1`): reads and replaces the clipboard and primary selection at any time.
 - **Screen capture** (`zwlr_screencopy_manager_v1`, `ext_image_copy_capture_manager_v1`): captures screens or windows without prompting. Active captures show the red border (`[privacy] capture_border`), and repeated stills light the screen-sharing dot. The Remote Desktop server hides the border unless `[remote_desktop] capture_border` is set.
 - **Session lock** (`ext_session_lock_manager_v1`): locks the screen ([The lock screen](#the-lock-screen)).
+- **Idle notifications** (`ext_idle_notifier_v1`): tells when the user stops and resumes using the computer. A client holds at most 16 notifications.
 - **Outputs and gamma** (`zwlr_output_manager_v1`, `zwlr_output_power_manager_v1`, `zwlr_gamma_control_manager_v1`, `reprise_output_trial_manager_v1`): changes display layout, power and gamma. Trials revert after at most 60 s and block saving display changes while active.
 - **On top** (`reprise_on_top_v1`): keeps a window above others, below [consent prompts](#consent-prompts).
 - **Reopen** (`reprise_reopen_v1`): registers up to 32 session-restore launch arguments per program in `$XDG_STATE_HOME/reprise/state.toml`.
