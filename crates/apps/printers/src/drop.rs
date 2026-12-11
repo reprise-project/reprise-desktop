@@ -43,7 +43,7 @@ impl PrintersApp {
                 self.drag_to(Some((x, y)), ctx)
             }
             Event::DragMotion { x, y, .. } => self.drag_to(Some((x, y)), ctx),
-            Event::DragLeave => self.drag_to(None, ctx),
+            Event::DragLeave { .. } => self.drag_to(None, ctx),
             Event::DragDrop {
                 x,
                 y,
@@ -208,6 +208,7 @@ mod tests {
             data: Dropped::Files(paths),
             action: DragAction::Ask,
             source: Actions::default(),
+            drop: repriseapp::DropId(0),
         };
         app.drag_event(&ev, ctx).expect("a drag event")
     }
@@ -248,7 +249,7 @@ mod tests {
         let (x, _) = row_point(&app, &ctx, "Inkjet");
         let laser = row_point(&app, &ctx, "Laser");
         enter(&mut app, &ctx, laser);
-        app.drag_event(&Event::DragLeave, &ctx);
+        app.drag_event(&Event::DragLeave { landed: None }, &ctx);
         assert_eq!(app.folder.drop_printer(), None);
         let below = (x, folder::CLIENT.1 - 4);
         drop(&mut app, &ctx, below, vec!["/tmp/a.pdf".into()]);

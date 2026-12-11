@@ -231,7 +231,7 @@ pub(crate) fn event(
                 ..over(form, &h, text, px)
             }
         }
-        Event::DragLeave => {
+        Event::DragLeave { .. } => {
             *hover = None;
             Reply {
                 redraw: form.drag_leave(),
@@ -315,6 +315,7 @@ mod tests {
             data,
             action,
             source: Actions::ALL,
+            drop: crate::DropId(0),
         }
     }
 
@@ -442,7 +443,7 @@ mod tests {
             event(&mut f, &mut h, &Event::Tick, &t, PX).is_none(),
             "a tick with nothing to scroll goes to the program"
         );
-        event(&mut f, &mut h, &Event::DragLeave, &t, PX);
+        event(&mut f, &mut h, &Event::DragLeave { landed: None }, &t, PX);
         assert!(event(&mut f, &mut h, &Event::Tick, &t, PX).is_none());
     }
 

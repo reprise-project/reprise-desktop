@@ -263,6 +263,7 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
         menu_popups: None,
         menu_hover: None,
         asked_drop: None,
+        next_drop: 0,
         file_box: None,
         ticking: Vec::new(),
         portal_done,

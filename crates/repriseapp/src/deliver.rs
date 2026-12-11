@@ -248,7 +248,7 @@ impl Host {
             Event::DragEnter { .. }
                 | Event::DragMotion { .. }
                 | Event::DragFiles { .. }
-                | Event::DragLeave
+                | Event::DragLeave { .. }
                 | Event::DragDrop { .. }
         );
         let mut hover = self.field_drag.filter(|(w, _)| *w == win).map(|(_, h)| h);
@@ -607,6 +607,7 @@ pub(crate) fn input_blocked(ev: &Event, modal: Option<WinId>, win: WinId, flyout
             | Event::DragEnter { .. }
             | Event::DragMotion { .. }
             | Event::DragFiles { .. }
+            | Event::DragLanded { .. }
             | Event::DragDrop { .. }
             | Event::CloseRequest
     );

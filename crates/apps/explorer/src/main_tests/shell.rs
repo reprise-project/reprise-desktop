@@ -683,11 +683,13 @@ fn a_drop_on_a_crumb_moves_into_its_folder() {
         "the Address shows no drop caret"
     );
 
+    ex.drag_landed(at.0, at.1, repriseapp::DropId(0), &ctx);
     ex.drag_drop(
         at,
         Dropped::Files(vec![file.clone()]),
         DragAction::Move,
         Actions::ALL,
+        repriseapp::DropId(0),
         &mut ctx,
     );
     ex.finish_puts(&mut ctx);

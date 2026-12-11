@@ -126,7 +126,15 @@ fn drop_at(
     paths: Vec<PathBuf>,
     action: DragAction,
 ) -> Reply {
-    let reply = ex.drag_drop(at, Dropped::Files(paths), action, Actions::ALL, ctx);
+    ex.drag_landed(at.0, at.1, DropId(0), ctx);
+    let reply = ex.drag_drop(
+        at,
+        Dropped::Files(paths),
+        action,
+        Actions::ALL,
+        DropId(0),
+        ctx,
+    );
     ex.finish_puts(ctx);
     reply
 }
@@ -366,11 +374,13 @@ fn only_a_move_into_the_folder_it_came_from_does_nothing() {
     assert_eq!(std::fs::read_dir(dir.path()).expect("list").count(), 4);
 
     // Move Here from the menu does nothing too, and tells the source it copied.
+    ex.drag_landed(bg.0, bg.1, DropId(0), &ctx);
     ex.drag_drop(
         bg,
         Dropped::Files(paths),
         DragAction::Ask,
         Actions::ALL,
+        DropId(0),
         &mut ctx,
     );
     let r = ex.run(Command::Drop(DropOp::Move), &mut ctx);
@@ -427,11 +437,13 @@ fn the_replace_prompt_of_a_drop_asks_to_come_up() {
     std::fs::write(&src, "newer").expect("write");
 
     let bg = background(&ex, &ctx);
+    ex.drag_landed(bg.0, bg.1, DropId(0), &ctx);
     let dropped = ex.drag_drop(
         bg,
         Dropped::Files(vec![src]),
         DragAction::Copy,
         Actions::ALL,
+        DropId(0),
         &mut ctx,
     );
     let finished = ex.finish_puts(&mut ctx);
@@ -759,19 +771,23 @@ fn a_dropped_link_becomes_a_link_file() {
         title: Some("Example Page".into()),
     };
     let bg = background(&ex, &ctx);
+    ex.drag_landed(bg.0, bg.1, DropId(0), &ctx);
     let r = ex.drag_drop(
         bg,
         Dropped::Uris(vec![link.clone()]),
         DragAction::Copy,
         Actions::ALL,
+        DropId(0),
         &mut ctx,
     );
     assert!(r.redraw, "the drop highlight goes at once");
+    ex.drag_landed(bg.0, bg.1, DropId(0), &ctx);
     ex.drag_drop(
         bg,
         Dropped::Uris(vec![link, Uri::File(far)]),
         DragAction::Copy,
         Actions::ALL,
+        DropId(0),
         &mut ctx,
     );
     ex.finish_puts(&mut ctx);
@@ -798,11 +814,13 @@ fn a_browsers_link_to_a_file_is_only_copied() {
     let bg = background(&ex, &ctx);
     ex.drag_enter(bg.0, bg.1, link, false, &ctx);
     ex.drag_files(vec![far.clone()], &ctx);
+    ex.drag_landed(bg.0, bg.1, DropId(0), &ctx);
     ex.drag_drop(
         bg,
         Dropped::Uris(vec![Uri::File(far.clone())]),
         DragAction::Move,
         Actions::ALL,
+        DropId(0),
         &mut ctx,
     );
     ex.finish_puts(&mut ctx);
@@ -810,11 +828,13 @@ fn a_browsers_link_to_a_file_is_only_copied() {
     assert!(far.is_file(), "and stayed where it was");
 
     ex.drag_enter(bg.0, bg.1, link, false, &ctx);
+    ex.drag_landed(bg.0, bg.1, DropId(0), &ctx);
     ex.drag_drop(
         bg,
         Dropped::Uris(vec![Uri::File(far.clone())]),
         DragAction::Ask,
         Actions::ALL,
+        DropId(0),
         &mut ctx,
     );
     let p = ex.pending_drop.as_ref().expect("the drop menu asks");
@@ -844,6 +864,7 @@ fn a_move_only_source_writes_no_link() {
         move_: true,
         ask: true,
     };
+    ex.drag_landed(bg.0, bg.1, DropId(0), &ctx);
     let r = ex.drag_drop(
         bg,
         Dropped::Uris(vec![Uri::Url {
@@ -852,6 +873,7 @@ fn a_move_only_source_writes_no_link() {
         }]),
         DragAction::Ask,
         move_only,
+        DropId(0),
         &mut ctx,
     );
     ex.finish_puts(&mut ctx);
@@ -1478,11 +1500,20 @@ fn a_drop_on_the_address_bar_goes_into_its_field() {
     assert_eq!(a.kind, DropKind::Text);
     assert!(ex.address.combo.drop_x.is_some(), "the drop caret shows");
     ex.address.combo.edit = Some(reprisekit::textedit::TextEdit::new("", false));
+    ex.drag_landed(at.0, at.1, DropId(0), &ctx);
+    assert!(
+        ex.address.combo.drop_x.is_none(),
+        "the landing ends the drag"
+    );
+    let bg = background(&ex, &ctx);
+    ex.drag_enter(bg.0, bg.1, FILES, false, &ctx);
+    ex.drag_gone(None);
     let r = ex.drag_drop(
         at,
         Dropped::Text("/tmp".into()),
         DragAction::Ask,
         Actions::ALL,
+        DropId(0),
         &mut ctx,
     );
     assert_eq!(r.answer_drop, Some(Some(DragAction::Copy)));
@@ -1640,6 +1671,34 @@ fn a_closed_tab_whose_folder_is_gone_takes_no_drop() {
 }
 
 #[test]
+fn a_closed_tab_whose_folder_goes_before_the_data_comes_takes_no_drop() {
+    let mut ctx = test_ctx();
+    let (dir, mut ex) = explorer(&mut ctx);
+    ex.open_in_new_tab(Place::Folder(dir.path().join("Box")), &mut ctx);
+    start(&mut ex, &mut ctx, "a.txt", BTN_LEFT);
+    let paths = ex.drag.as_ref().expect("dragging").paths.clone();
+
+    let at = tab_centre(&ex, &ctx, 1);
+    ex.drag_enter(at.0, at.1, FILES, true, &ctx);
+    ex.drag_landed(at.0, at.1, DropId(0), &ctx);
+    std::fs::rename(dir.path().join("Box"), dir.path().join("Bin")).expect("rename");
+    let data = Dropped::Files(paths);
+    ex.drag_drop(
+        at,
+        data,
+        DragAction::Move,
+        Actions::ALL,
+        DropId(0),
+        &mut ctx,
+    );
+    ex.finish_puts(&mut ctx);
+    ex.drag_ended();
+    assert!(dir.path().join("a.txt").exists(), "the file stayed");
+    assert!(!dir.path().join("Bin/a.txt").exists());
+    assert!(ex.dialog().is_none(), "no failed operation box");
+}
+
+#[test]
 fn a_drag_keeps_its_image_when_another_tab_opens_under_it() {
     let mut ctx = test_ctx();
     let (dir, mut ex) = explorer(&mut ctx);
@@ -1770,11 +1829,13 @@ fn a_link_drop_past_its_deadline_writes_nothing() {
         title: Some("Example Page".into()),
     };
     let bg = background(&ex, &ctx);
+    ex.drag_landed(bg.0, bg.1, DropId(0), &ctx);
     ex.drag_drop(
         bg,
         Dropped::Uris(vec![link]),
         DragAction::Copy,
         Actions::ALL,
+        DropId(0),
         &mut ctx,
     );
     crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
@@ -2203,11 +2264,13 @@ fn a_move_onto_the_files_own_folder_before_their_facts_answer_moves_nothing() {
     let bg = background(&ex, &ctx);
     ex.drag_enter(bg.0, bg.1, FILES, false, &ctx);
     ex.drag_files(vec![a.clone()], &ctx);
+    ex.drag_landed(bg.0, bg.1, DropId(0), &ctx);
     ex.drag_drop(
         bg,
         Dropped::Uris(vec![Uri::File(a.clone())]),
         DragAction::Move,
         Actions::ALL,
+        DropId(0),
         &mut ctx,
     );
     drop(closed);
@@ -2426,6 +2489,163 @@ fn a_folder_opens_in_a_window_of_its_own_under_new_window() {
         Place::Folder(dir.path().to_path_buf()),
         "this window stays"
     );
+}
+
+/// The data of a drop that comes after the window opened another folder goes where the drop
+/// landed.
+#[test]
+fn a_slow_drop_lands_in_the_folder_under_the_drop() {
+    let mut ctx = test_ctx();
+    let (dir, mut ex) = explorer(&mut ctx);
+    let other = tempfile::tempdir().expect("a temp dir");
+    let far = other.path().join("far.txt");
+    std::fs::write(&far, "x").expect("write");
+    let bg = background(&ex, &ctx);
+    ex.drag_enter(bg.0, bg.1, FILES, false, &ctx);
+    ex.drag_files(vec![far.clone()], &ctx);
+    ex.drag_landed(bg.0, bg.1, DropId(0), &ctx);
+
+    ex.go(Place::Folder(dir.path().join("Box")), &mut ctx);
+    assert_eq!(ex.drop_dir(), Some(dir.path().join("Box")));
+    ex.drag_drop(
+        bg,
+        Dropped::Files(vec![far]),
+        DragAction::Copy,
+        Actions::ALL,
+        DropId(0),
+        &mut ctx,
+    );
+    ex.finish_puts(&mut ctx);
+    assert!(
+        dir.path().join("far.txt").is_file(),
+        "the copy is in the folder dropped on"
+    );
+    assert!(
+        !dir.path().join("Box/far.txt").exists(),
+        "Box, opened since, has none"
+    );
+}
+
+/// A drop on a folder's icon goes into that folder when the listing moved before its data came.
+#[test]
+fn a_slow_drop_on_a_folder_follows_it_through_a_relist() {
+    let mut ctx = test_ctx();
+    let (dir, mut ex) = explorer(&mut ctx);
+    let other = tempfile::tempdir().expect("a temp dir");
+    let far = other.path().join("far.txt");
+    std::fs::write(&far, "x").expect("write");
+    let on_box = centre(&ex, &ctx, index_of(&ex, "Box"));
+    ex.drag_enter(on_box.0, on_box.1, FILES, false, &ctx);
+    ex.drag_files(vec![far.clone()], &ctx);
+    ex.drag_landed(on_box.0, on_box.1, DropId(0), &ctx);
+
+    std::fs::create_dir(dir.path().join("Aardvark")).expect("mkdir");
+    ex.refresh(&mut ctx);
+    crate::tests::wake_until(&mut ex, &mut ctx, |ex| {
+        ex.items.iter().any(|it| it.name == "Aardvark")
+    });
+    ex.draw_list_icons(&mut ctx);
+    assert_eq!(
+        centre(&ex, &ctx, index_of(&ex, "Aardvark")),
+        on_box,
+        "Aardvark sits where Box was"
+    );
+    ex.drag_drop(
+        on_box,
+        Dropped::Files(vec![far]),
+        DragAction::Copy,
+        Actions::ALL,
+        DropId(0),
+        &mut ctx,
+    );
+    ex.finish_puts(&mut ctx);
+    assert!(
+        dir.path().join("Box/far.txt").is_file(),
+        "the copy is in Box"
+    );
+    assert!(
+        !dir.path().join("Aardvark/far.txt").exists(),
+        "none in Aardvark"
+    );
+}
+
+/// Drops whose data is still on its way each go where they landed, whatever other drags pass
+/// over the window or land in the meantime.
+#[test]
+fn overlapping_slow_drops_each_land_where_they_were_dropped() {
+    let mut ctx = test_ctx();
+    let (dir, mut ex) = explorer(&mut ctx);
+    let other = tempfile::tempdir().expect("a temp dir");
+    let (one, two) = (other.path().join("one.txt"), other.path().join("two.txt"));
+    std::fs::write(&one, "1").expect("write");
+    std::fs::write(&two, "2").expect("write");
+    let on_box = centre(&ex, &ctx, index_of(&ex, "Box"));
+    let bg = background(&ex, &ctx);
+    ex.drag_enter(on_box.0, on_box.1, FILES, false, &ctx);
+    ex.drag_files(vec![one.clone()], &ctx);
+    ex.drag_landed(on_box.0, on_box.1, DropId(1), &ctx);
+
+    ex.drag_enter(bg.0, bg.1, FILES, false, &ctx);
+    ex.drag_gone(None);
+    ex.drag_gone(Some(DropId(9)));
+    ex.drag_enter(bg.0, bg.1, FILES, false, &ctx);
+    ex.drag_files(vec![two.clone()], &ctx);
+    ex.drag_landed(bg.0, bg.1, DropId(2), &ctx);
+
+    let band = ex.layout(&ctx).address.expect("the address bar shows");
+    let field = (band.x + band.width / 2, band.y + band.height / 2);
+    ex.drag_enter(field.0, field.1, FILES, false, &ctx);
+    assert!(
+        ex.address.combo.drop_x.is_some(),
+        "a third drag rests on the address field"
+    );
+    let typed = ex.address.text().to_string();
+    for (file, drop, at) in [(one, DropId(1), on_box), (two, DropId(2), bg)] {
+        let data = Dropped::Files(vec![file]);
+        ex.drag_drop(at, data, DragAction::Copy, Actions::ALL, drop, &mut ctx);
+        ex.finish_puts(&mut ctx);
+    }
+    assert_eq!(ex.address.text(), typed, "the address field took no paths");
+    assert!(
+        ex.address.combo.drop_x.is_some() && ex.incoming.is_some(),
+        "the third drag still rests on the address field"
+    );
+    assert!(dir.path().join("Box/one.txt").is_file(), "one is in Box");
+    assert!(dir.path().join("two.txt").is_file(), "two is in the folder");
+    assert!(!dir.path().join("one.txt").exists(), "one is only in Box");
+    assert!(
+        !dir.path().join("Box/two.txt").exists(),
+        "two is not in Box"
+    );
+    assert!(ex.landed.is_empty(), "both drops are done");
+}
+
+/// A drop whose data does not come is forgotten, and a late copy of it is refused.
+#[test]
+fn a_drop_whose_data_failed_is_forgotten() {
+    let mut ctx = test_ctx();
+    let (dir, mut ex) = explorer(&mut ctx);
+    let other = tempfile::tempdir().expect("a temp dir");
+    let far = other.path().join("far.txt");
+    std::fs::write(&far, "x").expect("write");
+    let bg = background(&ex, &ctx);
+    ex.drag_enter(bg.0, bg.1, FILES, false, &ctx);
+    ex.drag_files(vec![far.clone()], &ctx);
+    ex.drag_landed(bg.0, bg.1, DropId(3), &ctx);
+    ex.drag_gone(Some(DropId(3)));
+    assert!(ex.landed.is_empty());
+
+    let data = Dropped::Files(vec![far]);
+    ex.drag_drop(
+        bg,
+        data,
+        DragAction::Copy,
+        Actions::ALL,
+        DropId(3),
+        &mut ctx,
+    );
+    ex.finish_puts(&mut ctx);
+    assert!(!dir.path().join("far.txt").exists(), "nothing was copied");
 }
 
 /// `pack.tar.gz` holding `a.txt`, open as a compressed folder in Icons view, with the point

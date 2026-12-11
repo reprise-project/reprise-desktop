@@ -153,7 +153,7 @@ impl App for Demo {
                 self.say(format!("carries {} file(s)", paths.len()));
                 Reply::redraw()
             }
-            Event::DragLeave => {
+            Event::DragLeave { .. } => {
                 self.hover = false;
                 self.say("leave".into());
                 Reply::redraw()
