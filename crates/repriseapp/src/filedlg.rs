@@ -2,7 +2,7 @@
 //! folder listings and the search Enter runs below the folder shown. Folder ids are handles in the
 //! program's `FolderTable`.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -825,14 +825,21 @@ struct Pictures {
     ids: HashMap<PathBuf, u64>,
     /// The folders wearing each picture ([`Listing::worn`]), by their entries' ids.
     worn: HashMap<PathBuf, Vec<u64>>,
-    /// The folders' pictures are queued, which only Thumbnails view draws.
-    worn_asked: bool,
+    /// [`Pictures::worn`] the other way: each folder's picture, by the folder entry's id.
+    wears: HashMap<u64, PathBuf>,
+    /// The pictures whose answer Tiles took its size line from, which it asks for no more.
+    answered: HashSet<PathBuf>,
     /// Bumped by every listing, so thumbnails for an earlier one are dropped.
     generation: u64,
-    /// This listing's pictures are queued for decoding.
-    asked: bool,
-    /// The scale the window drew at when the thumbnails were asked for.
+    /// The scale the window draws at, the one thumbnails are asked for at.
     scale: i32,
+}
+
+impl Pictures {
+    /// The picture a file entry lists.
+    fn file(&self, e: &Entry) -> Option<&PathBuf> {
+        self.paths.get(usize::try_from(e.id.checked_sub(1)?).ok()?)
+    }
 }
 
 impl Host {
@@ -1245,24 +1252,39 @@ impl Host {
         }
     }
 
-    /// Queues this listing's pictures once Views shows Thumbnails or Tiles, and the folders'
-    /// pictures once it shows Thumbnails.
+    /// In Thumbnails and Tiles, queues the pictures near the view ([`FileDlg::near_view`]),
+    /// nearest first, and in Thumbnails the folders' pictures. Thumbnails asks for those without
+    /// a thumbnail at the window's scale; Tiles, which draws none, for those it has no answer for.
+    /// Requests for entries that left the view are forgotten.
     fn ask_thumbs(&mut self, dlg: &FileDlg) {
         let Some(worker) = &mut self.thumbs else {
             return;
         };
-        let p = &mut self.pictures;
-        if !p.asked && matches!(dlg.view(), Mode::Thumbnails | Mode::Tiles) {
-            p.asked = true;
-            for path in &p.paths {
-                worker.request(path.clone(), p.generation, p.scale);
-            }
-        }
-        if !p.worn_asked && dlg.view() == Mode::Thumbnails {
-            p.worn_asked = true;
-            for path in p.worn.keys() {
-                worker.request(path.clone(), p.generation, p.scale);
-            }
+        let p = &self.pictures;
+        let mode = dlg.view();
+        let near = match mode {
+            Mode::Thumbnails | Mode::Tiles => dlg.near_view(),
+            _ => Vec::new(),
+        };
+        let entries = dlg.entries();
+        let wanted: Vec<&PathBuf> = (near.into_iter())
+            .filter_map(|i| {
+                let e = entries.get(i)?;
+                let path = match e.is_dir {
+                    true => p.wears.get(&e.id).filter(|_| mode == Mode::Thumbnails)?,
+                    false => p.file(e)?,
+                };
+                let needed = match mode {
+                    Mode::Thumbnails => e.thumb.as_ref().is_none_or(|t| t.scale() != p.scale),
+                    _ => !p.answered.contains(path),
+                };
+                needed.then_some(path)
+            })
+            .collect();
+        let keep: HashSet<&Path> = wanted.iter().map(|p| p.as_path()).collect();
+        worker.retain(|path, scale| scale == p.scale && keep.contains(path));
+        for path in wanted {
+            worker.request(path.clone(), p.generation, p.scale);
         }
     }
 
@@ -1295,10 +1317,7 @@ impl Host {
         let sizes = shellview::listing_px(dlg.text());
         self.list_icons
             .follow(scale, sizes, icons, dlg.entries_mut(), wake);
-        let p = &mut self.pictures;
-        if p.scale != scale {
-            p.scale = scale;
-            (p.asked, p.worn_asked) = (false, false);
+        if std::mem::replace(&mut self.pictures.scale, scale) != scale {
             self.ask_thumbs(dlg);
         }
     }
@@ -1411,9 +1430,11 @@ impl Host {
             };
         }
         let mut shown = icons;
+        let thumbnails = dlg.view() == Mode::Thumbnails;
         for d in done {
             let wearing = (self.pictures.worn.get(&d.path).into_iter().flatten())
-                .filter_map(|id| dirs.get(id));
+                .filter_map(|id| dirs.get(id))
+                .filter(|_| thumbnails);
             for &i in wearing {
                 let e = &mut dlg.entries_mut()[i];
                 e.thumb = Some(shellview::folder_thumb(&d.thumb, d.dims, d.scale).into());
@@ -1423,11 +1444,17 @@ impl Host {
                 continue;
             };
             let e = &mut dlg.entries_mut()[i];
-            e.thumb = Some(shellview::frame_thumb(d.thumb, d.dims, d.scale).into());
+            if thumbnails {
+                e.thumb = Some(shellview::frame_thumb(d.thumb, d.dims, d.scale).into());
+            }
             if d.sized {
                 e.detail = shellview::image_detail(d.dims, &e.kind);
             }
+            self.pictures.answered.insert(d.path);
             shown = true;
+        }
+        if thumbnails {
+            dlg.trim_thumbs();
         }
         shown
     }
@@ -2134,7 +2161,7 @@ impl Host {
         self.restyling = None;
         let p = &mut self.pictures;
         p.generation += 1;
-        (p.asked, p.worn_asked) = (false, false);
+        p.answered.clear();
         p.scale = icons.scale();
         p.ids = (1..)
             .zip(&l.pictures)
@@ -2142,13 +2169,22 @@ impl Host {
             .collect();
         p.paths = l.pictures;
         p.worn.clear();
+        p.wears.clear();
         for (id, picture) in l.worn {
-            p.worn.entry(picture).or_default().push(id);
+            p.worn.entry(picture.clone()).or_default().push(id);
+            p.wears.insert(id, picture);
         }
         if let Some(t) = &mut self.thumbs {
             t.cancel_all(p.generation);
         }
         dlg.set_listing(l.folder);
+        // A relist carries unchanged pictures' size lines over: Tiles asks for those no more.
+        let p = &mut self.pictures;
+        let sized: Vec<PathBuf> = (dlg.entries().iter())
+            .filter(|e| !e.is_dir && e.detail != shellview::tile_detail(e))
+            .filter_map(|e| p.file(e).cloned())
+            .collect();
+        p.answered.extend(sized);
         let text = match reprisefs::places::is_recent(&read_path) {
             true => reprisefs::places::recent_label(),
             false => read_path.to_string_lossy().into_owned(),

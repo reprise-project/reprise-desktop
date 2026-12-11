@@ -33,6 +33,7 @@ use crate::textedit::TextEdit;
 use crate::theme::TextUnits;
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::rc::Rc;
 
 mod access_tree;
@@ -568,14 +569,13 @@ struct KeptView {
     placed: bool,
     edit: Option<(String, TextEdit)>,
     scroll: (i32, usize),
-    thumbs: Vec<KeptThumb>,
+    thumbs: HashMap<String, KeptThumb>,
 }
 
-/// A thumbnail with the Tiles lines it brought, by its entry's name and stamp.
+/// A picture's thumbnail and the Tiles lines it brought, by its entry's stamp.
 struct KeptThumb {
-    name: String,
     mtime: Option<i64>,
-    thumb: Rc<Canvas>,
+    thumb: Option<Rc<Canvas>>,
     detail: Vec<String>,
 }
 
@@ -869,7 +869,7 @@ impl FileDlg {
     }
 
     /// What a relist keeps of the view, by entry name: the selection, focus and anchor, a rename
-    /// in progress, the scroll, and each picture's thumbnail until its new one arrives.
+    /// in progress, the scroll, and each picture's thumbnail and size until new ones arrive.
     fn kept_view(&self) -> KeptView {
         let sv = &self.shell;
         let name = |i: Option<usize>| Some(sv.entries.get(i?)?.name.clone());
@@ -883,13 +883,14 @@ impl FileDlg {
             edit: (sv.edit.as_ref()).and_then(|(i, ed)| Some((name(Some(*i))?, ed.clone()))),
             scroll: (sv.left, sv.top),
             thumbs: (sv.entries.iter())
-                .filter_map(|e| {
-                    Some(KeptThumb {
-                        name: e.name.clone(),
+                .filter(|e| e.thumb.is_some() || e.detail != shellview::tile_detail(e))
+                .map(|e| {
+                    let kept = KeptThumb {
                         mtime: e.mtime,
-                        thumb: e.thumb.clone()?,
+                        thumb: e.thumb.clone(),
                         detail: e.detail.clone(),
-                    })
+                    };
+                    (e.name.clone(), kept)
                 })
                 .collect(),
         }
@@ -913,10 +914,9 @@ impl FileDlg {
         sv.selection = selection;
         for e in &mut sv.entries {
             if e.thumb.is_none()
-                && let Some(k) =
-                    (kept.thumbs.iter()).find(|k| k.name == e.name && k.mtime == e.mtime)
+                && let Some(k) = kept.thumbs.get(&e.name).filter(|k| k.mtime == e.mtime)
             {
-                e.thumb = Some(k.thumb.clone());
+                e.thumb = k.thumb.clone();
                 e.detail = k.detail.clone();
             }
         }
@@ -1371,6 +1371,23 @@ impl FileDlg {
     /// For a host filling in what arrives after the listing, such as a picture's thumbnail.
     pub fn entries_mut(&mut self) -> &mut [shellview::Entry] {
         &mut self.shell.entries
+    }
+
+    /// The view's layout at the last drawn control sizes.
+    fn view_layout(&self) -> Rc<shellview::Layout> {
+        let cm = self.drawn.0.get();
+        self.shell_layout(Rect::new(0, 0, self.size.0, self.size.1), &cm)
+    }
+
+    /// The entries a host fetches thumbnails for ([`shellview::near_view`]).
+    pub fn near_view(&self) -> Vec<usize> {
+        shellview::near_view(&self.view_layout())
+    }
+
+    /// Drops the thumbnails far from the view over the budget ([`shellview::trim_thumbs`]).
+    pub fn trim_thumbs(&mut self) -> bool {
+        let lay = self.view_layout();
+        shellview::trim_thumbs(&mut self.shell, &lay)
     }
 
     /// The view picked from Views.

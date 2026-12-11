@@ -1525,16 +1525,27 @@ fn a_new_icon_theme_gives_the_listed_entries_its_icons() {
 }
 
 #[test]
-fn tiles_and_thumbnails_show_a_pictures_thumbnail_and_size() {
+fn tiles_show_a_pictures_size_and_thumbnails_its_thumbnail() {
     let t = pictures_folder();
     let mut icons = flat_icons(t.path());
     let mut h = host_in(&t.path().join("list"));
     thumbs_without_cache(&mut h);
     let mut dlg = open_dlg(&mut h);
     h.ensure_listed(&mut dlg, &mut icons, &|_| true);
-    assert!(!h.pictures.asked, "List decodes nothing");
+    let path = t.path().join("list/pic.png");
+    let asked = |h: &Host| h.thumbs.as_ref().unwrap().asked(&path, 1);
+    assert!(!asked(&h), "List decodes nothing");
     view(&mut h, &mut dlg, Mode::Tiles);
-    assert!(h.pictures.asked);
+    assert!(asked(&h));
+    settle_thumbs(&mut h, &mut dlg, &mut icons);
+    let pic = entry(&dlg, "pic.png");
+    assert!(pic.thumb.is_none(), "Tiles draws the 48 px icon");
+    assert_eq!(pic.detail, ["40 x 30".to_string(), pic.kind.clone()]);
+    h.ask_thumbs(&dlg);
+    assert!(!asked(&h), "the size is not asked for again");
+
+    view(&mut h, &mut dlg, Mode::Thumbnails);
+    assert!(asked(&h));
     settle_thumbs(&mut h, &mut dlg, &mut icons);
     let pic = entry(&dlg, "pic.png");
     let thumb = pic.thumb.as_ref().expect("the picture's thumbnail");
@@ -1542,6 +1553,102 @@ fn tiles_and_thumbnails_show_a_pictures_thumbnail_and_size() {
     assert_eq!(thumb.get(20, 15), PIXELS);
     assert_eq!(pic.detail, ["40 x 30".to_string(), pic.kind.clone()]);
     assert!(entry(&dlg, "notes.txt").thumb.is_none());
+}
+
+#[test]
+fn a_relist_in_tiles_keeps_a_pictures_size() {
+    let t = pictures_folder();
+    let mut icons = flat_icons(t.path());
+    let mut h = host_in(&t.path().join("list"));
+    thumbs_without_cache(&mut h);
+    let mut dlg = open_dlg(&mut h);
+    h.ensure_listed(&mut dlg, &mut icons, &|_| true);
+    view(&mut h, &mut dlg, Mode::Tiles);
+    settle_thumbs(&mut h, &mut dlg, &mut icons);
+
+    std::fs::write(t.path().join("list/new.txt"), "").unwrap();
+    let id = h.folder.unwrap();
+    h.list(&mut dlg, id, &mut icons, &|_| true);
+    assert!(has(&dlg, "new.txt"), "the folder is listed again");
+    assert_eq!(entry(&dlg, "pic.png").detail[0], "40 x 30");
+    let path = t.path().join("list/pic.png");
+    assert!(
+        !h.thumbs.as_ref().unwrap().asked(&path, 1),
+        "the size is not asked for again"
+    );
+}
+
+#[test]
+fn thumbnail_requests_follow_the_dialogs_view() {
+    use reprisekit::controls::filedlg::Event as E;
+    const PICTURES: usize = 5000;
+    let t = tempfile::tempdir().unwrap();
+    for i in 0..PICTURES {
+        std::fs::write(t.path().join(format!("{i:04}.png")), "x").unwrap();
+    }
+    let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
+    let mut h = host_in(t.path());
+    thumbs_without_cache(&mut h);
+    let mut dlg = open_dlg(&mut h);
+    h.ensure_listed(&mut dlg, &mut icons, &|_| true);
+    view(&mut h, &mut dlg, Mode::Thumbnails);
+    let paths = h.pictures.paths.clone();
+    assert_eq!(paths.len(), PICTURES);
+    let asked = |h: &Host| -> Vec<PathBuf> {
+        let worker = h.thumbs.as_ref().unwrap();
+        (paths.iter())
+            .filter(|p| worker.asked(p, 1))
+            .cloned()
+            .collect()
+    };
+    let near = dlg.near_view().len();
+    assert!(near < PICTURES / 10, "{near} entries near the view");
+    let first = asked(&h).len();
+    assert!(first > 0 && first <= near, "{first} asked");
+
+    let (w, ht) = dlg.client();
+    let r = Rect::new(0, 0, w, ht);
+    let held = |dlg: &FileDlg| -> usize {
+        (dlg.entries().iter())
+            .filter_map(|e| e.thumb.as_ref())
+            .map(|t| std::mem::size_of_val(t.pixels.as_slice()))
+            .sum()
+    };
+    let mut held_most = 0;
+    loop {
+        for path in asked(&h) {
+            h.thumbs.as_ref().unwrap().deliver(crate::thumbs::Done {
+                sized: true,
+                path,
+                thumb: Canvas::new(94, 71),
+                dims: (800, 600),
+                generation: h.pictures.generation,
+                scale: 1,
+            });
+        }
+        h.take_thumbs(&mut dlg, &mut icons);
+        held_most = held_most.max(held(&dlg));
+        let hit = Some(Hit::Shell(shellview::Hit::Background));
+        if matches!(
+            dlg.wheel(r, hit, 4 * reprisekit::pointer::WHEEL_ROWS),
+            E::None
+        ) {
+            break;
+        }
+        h.ask_thumbs(&dlg);
+        let now = asked(&h).len();
+        assert!(now <= dlg.near_view().len(), "{now} asked after a scroll");
+    }
+    let last = &dlg.entries()[PICTURES - 1];
+    assert!(last.thumb.is_some(), "the last picture shows");
+    assert!(
+        held_most <= shellview::THUMB_BUDGET,
+        "{held_most} bytes of thumbnails held"
+    );
+    assert!(
+        dlg.entries()[1].thumb.is_none(),
+        "the second picture's went"
+    );
 }
 
 #[test]
@@ -2084,6 +2191,7 @@ fn the_dialog_draws_tiles_icons_and_thumbnails_pictures() {
         "Tiles keeps the icon"
     );
     view(&mut h, &mut dlg, Mode::Thumbnails);
+    settle_thumbs(&mut h, &mut dlg, &mut icons);
     let thumbnails = drawn(&dlg);
     let pic = found(&thumbnails, PIXELS).expect("the picture");
     assert_eq!((pic.width, pic.height), (40, 30), "at its own size");
@@ -3020,14 +3128,16 @@ fn a_folder_with_a_picture_wears_it_in_thumbnails_view_only() {
     thumbs_without_cache(&mut h);
     let mut dlg = open_dlg(&mut h);
     h.ensure_listed(&mut dlg, &mut icons, &|_| true);
+    let cover = sub.join("cover.png");
+    let asked = |h: &Host| h.thumbs.as_ref().unwrap().asked(&cover, 1);
     view(&mut h, &mut dlg, Mode::Tiles);
     settle_thumbs(&mut h, &mut dlg, &mut icons);
-    assert!(entry(&dlg, "pic.png").thumb.is_some());
-    assert!(!h.pictures.worn_asked, "Tiles draws a folder's icon");
+    assert!(entry(&dlg, "pic.png").detail[0].contains(" x "));
+    assert!(!asked(&h), "Tiles draws a folder's icon");
     assert!(entry(&dlg, "sub").thumb.is_none());
 
     view(&mut h, &mut dlg, Mode::Thumbnails);
-    assert!(h.pictures.worn_asked);
+    assert!(asked(&h));
     until(&mut h, &mut dlg, &mut icons, |d| {
         entry(d, "sub").thumb.is_some()
     });
