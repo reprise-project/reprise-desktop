@@ -1671,12 +1671,14 @@ const DEFAULT_FILTER: &str = "info,zbus=warn,tracing::span=warn";
 fn main() {
     reprisebus::journal::init_logger(DEFAULT_FILTER);
     // A panic in a handler can leave a process that holds the bus name and answers nothing;
-    // exiting lets the unit restart.
+    // exiting lets the unit restart. A panic drawing an SVG icon only refuses that icon.
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         default_hook(info);
         log::error!("{info}");
-        std::process::exit(101);
+        if !reprisekit::icontheme::on_svg_thread() {
+            std::process::exit(101);
+        }
     }));
     if std::env::args().any(|a| a == "--pick") {
         picker::run_dialog();
