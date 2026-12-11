@@ -119,7 +119,7 @@ fn the_window_opens_most_of_the_output_tall_with_room_for_the_whole_page() {
 }
 
 #[test]
-fn a_page_is_asked_for_once_per_page_and_size() {
+fn a_page_is_asked_for_once_per_page_and_size_until_dropped() {
     let theme = Theme::default();
     let cm = theme.controls();
     let r = Rect::new(0, 0, CLIENT.0, CLIENT.1);
@@ -145,6 +145,11 @@ fn a_page_is_asked_for_once_per_page_and_size() {
         "a late page 2 is dropped while page 1 shows"
     );
     assert!(pv.go(1));
+    assert_eq!(
+        pv.wanted(&lay),
+        Some((1, first.1)),
+        "page 2 is asked for again after its late drawing was dropped"
+    );
     pv.zoom_to(Zoom::Actual);
     let lay = layout(&pv, r, 1, TextUnits::ONE, &cm);
     assert_eq!(
