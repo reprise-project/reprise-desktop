@@ -1989,6 +1989,69 @@ fn the_text_caret_inverts_the_picture_so_a_stem_under_it_shows_white() {
 }
 
 #[test]
+fn a_text_box_right_of_the_view_draws() {
+    reprisekit::pins::fonts();
+    let mut ctx = test_ctx();
+    let mut p = Paint::new(None);
+    p.doc.img = Bitmap::new(160, 100, WHITE);
+    p.doc.opts.opaque = true;
+    pick(&mut p, &mut ctx, Tool::Text);
+    drag(&mut p, &mut ctx, (10, 10), (90, 25), BTN_LEFT);
+    let view = Rect::new(0, 0, 5, 20);
+    for caret_on in [false, true] {
+        assert_eq!(p.shown(view, caret_on), p.doc.composite(view));
+    }
+}
+
+fn open_text_box_on_480x320(ctx: &mut Ctx) -> Paint {
+    let mut p = Paint::new(None);
+    p.doc.img = Bitmap::new(480, 320, WHITE);
+    pick(&mut p, ctx, Tool::Text);
+    p.text.font = textbox::Font {
+        family: "Tahoma".into(),
+        px: 16,
+        ..textbox::Font::default()
+    };
+    drag(&mut p, ctx, (10, 10), (90, 25), BTN_LEFT);
+    p
+}
+
+#[test]
+fn a_paste_keeps_the_lines_that_start_on_the_picture_and_counts_a_replaced_selection_out() {
+    reprisekit::pins::fonts();
+    let mut ctx = test_ctx();
+    let mut p = open_text_box_on_480x320(&mut ctx);
+    let most = ((320 - 10) / p.text.line_h() + 1) as usize;
+    p.event(MAIN, Event::Pasted("x\n".repeat(100_000)), &mut ctx);
+    assert_eq!(p.text.edit.lines().len(), most);
+    p.text.edit.select_all();
+    let again = vec!["y"; most].join("\n");
+    p.event(MAIN, Event::Pasted(again.clone()), &mut ctx);
+    assert_eq!(
+        p.text.edit.text(),
+        again,
+        "every line of the replacement lands"
+    );
+}
+
+#[test]
+fn a_long_wrapped_paste_inks_a_box_cut_to_the_picture() {
+    reprisekit::pins::fonts();
+    let mut ctx = test_ctx();
+    let mut p = open_text_box_on_480x320(&mut ctx);
+    p.event(MAIN, Event::Pasted("x".repeat(5_000)), &mut ctx);
+    let fit = p.text.fit(p.doc.text_box.expect("the box is open"));
+    assert!(
+        fit.bottom() > 320,
+        "the wrapped rows run past the picture: {fit:?}"
+    );
+    let b = p.text_ink_box().expect("the box is open");
+    assert_eq!(b.bottom(), 320);
+    let all = p.doc.img.bounds();
+    assert_ne!(p.shown(all, true), p.doc.composite(all));
+}
+
+#[test]
 fn typed_text_wraps_at_the_box_and_lands_with_the_same_breaks() {
     reprisekit::pins::fonts();
     let mut ctx = test_ctx();

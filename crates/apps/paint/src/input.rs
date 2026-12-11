@@ -27,7 +27,11 @@ impl Paint {
             Event::KeyUp(k) => self.key_up(k, ctx),
             Event::Pointer(p) => self.pointer(p, ctx),
             Event::Pasted(text) | Event::PastedPrimary(text) => {
-                if self.doc.text_box.is_some() && self.text.paste(&text) {
+                let Some(b) = self.doc.text_box else {
+                    return Reply::none();
+                };
+                let lines = (self.doc.img.h - b.y) / self.text.line_h() + 1;
+                if self.text.paste(&text, lines.max(1) as usize) {
                     return Reply::redraw();
                 }
                 Reply::none()
@@ -223,10 +227,9 @@ impl Paint {
 
     /// Lays the text box's text on the picture.
     pub(crate) fn commit_text(&mut self) {
-        let Some(b) = self.doc.text_box else {
+        let Some(b) = self.text_ink_box() else {
             return;
         };
-        let b = self.text.fit(b).intersect(&self.doc.img.bounds());
         if self.text.is_empty() || b.is_empty() {
             self.doc.text_box = None;
         } else {
