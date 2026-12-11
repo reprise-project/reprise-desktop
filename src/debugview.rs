@@ -4,8 +4,8 @@
 //! output ([`FrameStats`]) and a count of clients, windows and surfaces.
 //! Its trees in `layers.overlay` are tagged `SceneOwner::Debug`; the
 //! buffer lets the pointer through. A panel is redrawn only when its text
-//! changes, and the renders a redraw causes come off its renders per
-//! second, so an idle screen reads 0.
+//! or its output's target changes, and the renders a redraw causes come
+//! off its renders per second, so an idle screen reads 0.
 //!
 //! Captures leave the panels out unless `[debug] overlay_in_captures`
 //! ([`State::without_debug_panels`]).
@@ -23,7 +23,7 @@ use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use crate::compositor::{SceneOwner, State};
 use crate::glass::{Backdrop, Pane, PaneShape};
 use crate::output::upload_scaled;
-use crate::raster::Rect;
+use crate::raster::{Rect, Target};
 
 const PERIOD: Duration = Duration::from_millis(500);
 const GAP: i32 = 8;
@@ -228,6 +228,8 @@ struct Panel {
     backdrop: Backdrop,
     buffer: BufferId,
     shown: StatsPanel,
+    /// The target `shown` was drawn for.
+    target: Target,
     /// Redraws since the counters were last read: the renders they cost.
     own: u32,
 }
@@ -327,7 +329,7 @@ fn tick(state: &mut State) {
                 if state.scene.position(p.tree) != Some(origin.into()) {
                     state.scene.set_position(p.tree, origin.0, origin.1);
                 }
-                if p.shown != want {
+                if p.shown != want || p.target != state.target_at(Some(o)) {
                     draw(state, p, want);
                 }
             }
@@ -353,6 +355,7 @@ fn build(state: &mut State, output: &Output, origin: (i32, i32), want: StatsPane
         backdrop: Backdrop::new(&state.glass),
         buffer,
         shown: StatsPanel::default(),
+        target: Target::plain(1),
         own: 0,
     };
     draw(state, &mut p, want);
@@ -360,9 +363,10 @@ fn build(state: &mut State, output: &Output, origin: (i32, i32), want: StatsPane
 }
 
 fn draw(state: &mut State, p: &mut Panel, want: StatsPanel) {
-    let scale = state.draw_scale_at(Some(&p.output)).max(1);
+    let target = state.target_at(Some(&p.output));
+    let scale = target.scale();
     let theme = state.config.theme.scaled(scale);
-    let canvas = statspanel::draw(&theme, state.text.for_output(theme.scale), &want);
+    let canvas = statspanel::draw(&theme, state.text.for_target(target), &want);
     let m = panel::margin(&state.config.theme);
     let (w, h) = statspanel::size(want.rows.len(), state.config.theme.text);
     let pane = match state.config.theme.glass() {
@@ -384,6 +388,7 @@ fn draw(state: &mut State, p: &mut Panel, want: StatsPanel) {
     state.scene.set_position(p.buffer, -m.left, -m.top);
     upload_scaled(&mut state.scene, p.buffer, &canvas, scale);
     p.shown = want;
+    p.target = target;
     p.own += 1;
     crate::backend::schedule(state, &p.output);
 }
@@ -535,6 +540,35 @@ mod tests {
         let below = first.1 + h + GAP;
         assert_eq!(at(&a), first.into());
         assert_eq!(at(&b), (first.0, below).into(), "DP-2's panel under DP-1's");
+    }
+
+    #[test]
+    fn a_panel_draws_its_text_per_subpixel_once_its_outputs_target_has_an_order() {
+        use crate::harness::Harness;
+        use reprisekit::raster::{Lcd, Order, Subpixel};
+        let toml = "[fonts]\nfamily = [\"DejaVu Sans\"]\nantialias = true\n";
+        let mut h = Harness::with_config(crate::config::Config::parse(toml).expect("the config"));
+        let out = h.output("TEST-1", 1024, 768);
+        crate::output::set_panel_order(&out, Order::Rgb);
+        h.state.config.debug.overlay = true;
+        config_changed(&mut h.state);
+        assert_eq!(h.state.debug.panels[0].target.lcd(), None);
+        h.state.config.subpixel = Subpixel::Rgb;
+        tick(&mut h.state);
+        let s = &h.state;
+        let p = &s.debug.panels[0];
+        assert_eq!(p.target.lcd(), Some(Lcd::Rgb), "the next tick draws again");
+        let drawn = s.scene.buffer_canvas(p.buffer).expect("the panel's raster");
+        let theme = s.config.theme.scaled(1);
+        let with = |text| statspanel::draw(&theme, text, &p.shown).pixels;
+        assert!(
+            drawn == with(s.text.for_target(p.target)),
+            "drawn for its target"
+        );
+        assert!(
+            drawn != with(s.text.for_output(1)),
+            "the text draws per subpixel"
+        );
     }
 
     #[test]

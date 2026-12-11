@@ -426,7 +426,7 @@ fn cell_key_owned_copy_matches_its_borrowed_key_until_the_caret_blinks() {
         picture: None,
         shortcut: false,
         cell: Rect::default(),
-        scale: 1,
+        target: crate::raster::Target::plain(1),
         mark: reprisekit::look::widgets::item::Mark {
             selected: true,
             ..Default::default()
@@ -2610,12 +2610,22 @@ fn desktop_saved_with(
     positions: BTreeMap<String, (i32, i32)>,
     prep: impl FnOnce(&mut crate::harness::Harness),
 ) -> (crate::harness::Harness, std::path::PathBuf) {
+    desktop_on(crate::harness::Harness::new(), name, files, positions, prep)
+}
+
+/// [`desktop_saved_with`] on the harness `h`.
+fn desktop_on(
+    mut h: crate::harness::Harness,
+    name: &str,
+    files: &[&str],
+    positions: BTreeMap<String, (i32, i32)>,
+    prep: impl FnOnce(&mut crate::harness::Harness),
+) -> (crate::harness::Harness, std::path::PathBuf) {
     let persisted = crate::state::Persisted {
         desktop_cells: Some(positions),
         desktop_cells_from: Some(crate::state::positions_stamp(&BTreeMap::new())),
         ..Default::default()
     };
-    let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
     prep(&mut h);
     let desk = crate::harness::scratch().join(name);
@@ -4642,4 +4652,67 @@ fn the_desktop_and_the_type_tree_never_wait_on_a_stopped_home() {
     );
     h.dispatch();
     drop(stopped);
+}
+
+/// The rename box's text draws per subpixel on its opaque ground with `[fonts] subpixel` on and
+/// grey with it off; an unselected label, on a clear canvas, stays grey either way.
+#[test]
+fn the_rename_box_draws_per_subpixel_once_its_outputs_target_has_an_order() {
+    use reprisekit::raster::{Order, Subpixel};
+    let toml = "[fonts]\nfamily = [\"DejaVu Sans\"]\nantialias = true\n";
+    let config = crate::config::Config::parse(toml).expect("the config");
+    let (mut h, _) = desktop_on(
+        crate::harness::Harness::with_config(config),
+        "desktop-rename-subpixel",
+        &["a.txt", "b.txt"],
+        BTreeMap::new(),
+        |h| {
+            let out = h.state.scene.outputs()[0].clone();
+            crate::output::set_panel_order(&out, Order::Rgb);
+        },
+    );
+    let (a, b) = (icon(&h, "a.txt"), icon(&h, "b.txt"));
+    h.state.begin_rename(a);
+    let view = h.state.desktop.as_mut().unwrap();
+    let edit = &mut view.rename.as_mut().unwrap().1;
+    edit.place(edit.text().len(), false);
+    h.state.relayout_desktop();
+    // The rename box's inside, past its border, and the whole of b's cell.
+    let drawn = |h: &crate::harness::Harness| {
+        let view = h.state.desktop.as_ref().unwrap();
+        let pixels = |i: usize| {
+            let node = view.nodes[i];
+            let e = h.state.scene.extents(node).expect("the cell's extents");
+            let canvas = h
+                .state
+                .scene
+                .buffer_canvas(node)
+                .expect("the cell's canvas");
+            (e, canvas)
+        };
+        let (e, canvas) = pixels(a);
+        let r = h.state.rename_box().expect("the rename box").rect();
+        let inside: Vec<u32> = ((r.y + 2)..(r.bottom() - 2))
+            .flat_map(|y| ((r.x + 2)..(r.right() - 2)).map(move |x| (x, y)))
+            .map(|(x, y)| canvas[((y - e.loc.y) * e.size.w + x - e.loc.x) as usize])
+            .collect();
+        (inside, pixels(b).1)
+    };
+    // The box is white with black text: any pixel whose channels differ is a subpixel fringe.
+    let coloured = |px: &[u32]| {
+        (px.iter()).any(|p| {
+            let (r, g, b) = ((p >> 16) & 0xff, (p >> 8) & 0xff, p & 0xff);
+            r != g || g != b
+        })
+    };
+    let (grey, label) = drawn(&h);
+    assert!(!coloured(&grey), "the rename box is grey with subpixel off");
+    h.state.config.subpixel = Subpixel::Rgb;
+    h.state.update_layout();
+    let (fringed, unselected) = drawn(&h);
+    assert!(
+        coloured(&fringed),
+        "the rename box draws per subpixel once its output's target has an order"
+    );
+    assert_eq!(unselected, label, "an unselected label stays grey");
 }

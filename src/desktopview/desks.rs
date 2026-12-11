@@ -27,7 +27,12 @@ mod tests;
 
 use smithay::output::Output;
 
-use crate::{compositor::State, desktop, outputset::MonitorId, raster::Rect};
+use crate::{
+    compositor::State,
+    desktop,
+    outputset::MonitorId,
+    raster::{Rect, Target},
+};
 
 /// A desktop cell: a column and row of one output's grid. `None` is the primary output.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
@@ -50,6 +55,8 @@ pub(crate) struct Desk {
     /// Its usable area, in layout px.
     pub area: Rect,
     pub scale: i32,
+    /// The target its cells draw for; `scale` is `target.scale()`.
+    pub target: Target,
 }
 
 /// The desk `screen` names among `desks` ([`crate::outputset::find_monitor`]), the primary (the
@@ -104,11 +111,15 @@ impl State {
             .filter(|(o, _)| {
                 crate::virtualout::is_remote(o) == remote && self.copy_source(o).is_none()
             })
-            .map(|(o, id)| Desk {
-                area: self.usable_area(Some(&o)),
-                scale: self.draw_scale_at(Some(&o)).max(1),
-                screen: id,
-                output: o,
+            .map(|(o, id)| {
+                let target = self.target_at(Some(&o));
+                Desk {
+                    area: self.usable_area(Some(&o)),
+                    scale: target.scale(),
+                    target,
+                    screen: id,
+                    output: o,
+                }
             })
             .filter(|d| !d.area.is_empty())
             .collect();

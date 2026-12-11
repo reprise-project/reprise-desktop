@@ -603,8 +603,8 @@ mod tests {
         reprisekit::look::draw_taskbar(
             &mut want,
             &h.state.config.theme.scaled(d.target.scale()),
-            h.state.text.for_output(d.target.scale()),
-            h.state.start_text.for_output(d.target.scale()),
+            h.state.text.for_target(d.target),
+            h.state.start_text.for_target(d.target),
             &d.layout,
             &d.state,
         );
@@ -735,9 +735,16 @@ mod tests {
 
     #[test]
     fn a_closing_button_redraws_only_the_task_row_while_it_moves() {
-        for interface in ["classic", "blue", "glass"] {
-            let toml = format!("[appearance]\ninterface = \"{interface}\"\n");
+        // DejaVu Sans draws the bar per subpixel; the test set's Tahoma draws it grey.
+        let rgb = "[fonts]\nfamily = [\"DejaVu Sans\"]\nantialias = true\nsubpixel = \"rgb\"\n";
+        for (interface, fonts) in ["classic", "blue", "glass"]
+            .into_iter()
+            .flat_map(|i| [(i, ""), (i, rgb)])
+        {
+            let toml = format!("[appearance]\ninterface = \"{interface}\"\n{fonts}");
             let (mut h, mut c, _, mut tops) = three_at_rest(config(&toml));
+            let target = h.state.bars[0].drawn.as_ref().expect("drawn").target;
+            assert_eq!(target.lcd().is_some(), !fonts.is_empty(), "{interface}");
             h.state.bars[0].drawn_parts.clear();
             c.destroy(tops.remove(1));
             h.roundtrip(&mut c);
