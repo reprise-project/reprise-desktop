@@ -1733,13 +1733,13 @@ fn a_scale_change_mid_enter_carries_the_enter_on_from_where_it_was() {
 }
 
 #[test]
-fn a_large_user_picture_is_kept_at_256_px_a_side_and_a_small_one_as_it_is() {
+fn a_user_picture_over_256_px_a_side_is_kept_at_256_square_and_a_small_one_as_it_is() {
     let dir = std::env::temp_dir().join(format!("reprise-greeter-picture-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let mut users = vec![];
-    for (name, side) in [("ann", 1024), ("bob", 96)] {
+    for (name, w, h) in [("ann", 600, 300), ("bob", 100, 100), ("cy", 600, 100)] {
         let path = dir.join(name);
-        std::fs::write(&path, reprisekit::raster::to_png(&Canvas::new(side, side))).unwrap();
+        std::fs::write(&path, reprisekit::raster::to_png(&Canvas::new(w, h))).unwrap();
         users.push(repriselogin::greeter::UserEntry {
             picture: Some(path),
             ..user(name)
@@ -1755,7 +1755,8 @@ fn a_large_user_picture_is_kept_at_256_px_a_side_and_a_small_one_as_it_is() {
         (p.width, p.height)
     };
     assert_eq!(side(0), (256, 256));
-    assert_eq!(side(1), (96, 96));
+    assert_eq!(side(1), (100, 100));
+    assert_eq!(side(2), (256, 256), "the short side grows to 256");
 }
 
 #[test]
