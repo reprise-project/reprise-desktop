@@ -673,7 +673,7 @@ pub fn fill(form: &mut Form, d: &Defaults, terminal: &str, row: Option<usize>) {
     form.set_combo_rows(TERMINAL, &rows, at, DROP_ROWS);
     if let Some(Control::Edit { edit, first, .. }) =
         form.item_mut(TERMINAL_ARGS).map(|i| &mut i.control)
-        && edit.text.trim() != args
+        && edit.text().trim() != args
     {
         *edit = reprisekit::textedit::TextEdit::new(args, false);
         first.set(0);
@@ -1067,7 +1067,7 @@ pub(crate) mod tests {
         let d = defaults();
         let mut form = page(Area::MIN);
         let args = |f: &Form| match f.item(TERMINAL_ARGS).map(|i| &i.control) {
-            Some(Control::Edit { edit, .. }) => edit.text.clone(),
+            Some(Control::Edit { edit, .. }) => edit.text().to_string(),
             _ => panic!("the arguments field is an edit"),
         };
         fill(

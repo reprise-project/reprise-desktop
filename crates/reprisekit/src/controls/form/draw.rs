@@ -344,7 +344,7 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, form: &Form, cues: b
                 match drop {
                     Some(d) => {
                         let dx = d.x * s - inner.x;
-                        let at = crate::textedit::field_index_at(text, &shown.text, from, dx, px);
+                        let at = crate::textedit::field_index_at(text, shown.text(), from, dx, px);
                         draw_edit_text_dropping(c, text, shown, inner, px, &ep, caret, from, at);
                     }
                     None => draw_edit_text(c, text, shown, inner, px, &ep, caret, from),

@@ -360,7 +360,7 @@ impl SheetOpening {
             }
         };
         let mut open_parts = layers.open_parts[i].1.clone();
-        let edit_empty = reply.is_none_or(|(e, ..)| e.text.trim().is_empty());
+        let edit_empty = reply.is_none_or(|(e, ..)| e.text().trim().is_empty());
         relight(
             &mut open_parts,
             text,

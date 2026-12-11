@@ -1611,16 +1611,16 @@ mod tests {
         assert_eq!(typed(&mut l, "n"), Event::QueryChanged);
         assert_eq!(l.query(), "n");
         l.set_rows(apps(&["Notepad", "Notion"]));
-        assert_eq!(l.edit.text, "notepad");
+        assert_eq!(l.edit.text(), "notepad");
         assert_eq!(l.edit.selection(), 1..7);
         assert_eq!(l.query(), "n");
         // Typing over the tail replaces it (the tail is the selection);
         // the query keeps growing in the casing actually typed.
         assert_eq!(typed(&mut l, "o"), Event::QueryChanged);
         assert_eq!(l.query(), "no");
-        assert_eq!(l.edit.text, "no");
+        assert_eq!(l.edit.text(), "no");
         l.set_rows(apps(&["Notepad", "Notion"]));
-        assert_eq!(l.edit.text, "notepad");
+        assert_eq!(l.edit.text(), "notepad");
         assert_eq!(l.edit.selection(), 2..7);
         assert_eq!(l.selected(), 0);
     }
@@ -1630,7 +1630,7 @@ mod tests {
         let mut l = Launcher::new();
         typed(&mut l, "np");
         l.set_rows(apps(&["Notepad"]));
-        assert_eq!(l.edit.text, "np");
+        assert_eq!(l.edit.text(), "np");
         assert!(!l.edit.has_selection());
         assert_eq!(l.list.items, vec!["Notepad".to_string()]);
     }
@@ -1644,13 +1644,13 @@ mod tests {
             l.key(Key::Char(EditKey::Backspace { word: false })),
             Event::QueryChanged
         );
-        assert_eq!(l.edit.text, "no");
+        assert_eq!(l.edit.text(), "no");
         assert_eq!(l.query(), "no");
         l.set_rows(apps(&["Notepad"]));
-        assert_eq!(l.edit.text, "no");
+        assert_eq!(l.edit.text(), "no");
         typed(&mut l, "t");
         l.set_rows(apps(&["Notepad"]));
-        assert_eq!(l.edit.text, "notepad");
+        assert_eq!(l.edit.text(), "notepad");
         assert_eq!(l.edit.selection(), 3..7);
     }
 
@@ -1661,7 +1661,7 @@ mod tests {
         l.set_rows(apps(&["Notepad", "Notion"]));
         assert_eq!(l.key(Key::Down), Event::None);
         assert_eq!(l.selected(), 1);
-        assert_eq!(l.edit.text, "notepad");
+        assert_eq!(l.edit.text(), "notepad");
         assert_eq!(l.key(Key::Down), Event::None);
         assert_eq!(l.selected(), 1);
         assert_eq!(l.key(Key::Up), Event::None);
@@ -1800,7 +1800,7 @@ mod tests {
             word: false,
         }));
         assert_eq!(typed(&mut l, "x"), Event::QueryChanged);
-        assert_eq!(l.edit.text, "nxotepad");
+        assert_eq!(l.edit.text(), "nxotepad");
         assert_eq!(l.query(), "nxotepad");
     }
 
@@ -1812,7 +1812,7 @@ mod tests {
         l.key(Key::Char(EditKey::Backspace { word: false }));
         l.key(Key::Char(EditKey::Home { select: false }));
         l.set_rows(apps(&["Notepad"]));
-        assert_eq!(l.edit.text, "no");
+        assert_eq!(l.edit.text(), "no");
         assert!(!l.edit.has_selection());
     }
 
@@ -1835,7 +1835,7 @@ mod tests {
             l.key(Key::Char(EditKey::Backspace { word: false })),
             Event::QueryChanged
         );
-        assert_eq!(l.edit.text, "no");
+        assert_eq!(l.edit.text(), "no");
     }
 
     #[test]
@@ -1853,7 +1853,7 @@ mod tests {
         l.inline.offer(&mut l.edit, "n", "");
         assert_eq!(l.drop_query("foot\nbar"), Event::QueryChanged);
         assert_eq!(
-            (l.query(), l.edit.text.as_str(), l.inline.tail()),
+            (l.query(), l.edit.text(), l.inline.tail()),
             ("foot", "foot", None)
         );
         assert_eq!(l.drop_query("foot"), Event::None, "the same query");
@@ -1879,17 +1879,17 @@ mod tests {
         // Checkpoints the 9-byte "hxxxxÉyo" for Undo, then replaces the
         // 4-byte selection with "i".
         typed(&mut l, "i");
-        assert_eq!(l.edit.text, "ixÉyo");
+        assert_eq!(l.edit.text(), "ixÉyo");
         l.set_rows(apps(&["ixÉyoZZZ"]));
-        assert_eq!(l.edit.text, "ixÉyoZZZ");
+        assert_eq!(l.edit.text(), "ixÉyoZZZ");
         assert_eq!(l.key(Key::Char(EditKey::Undo)), Event::QueryChanged);
-        assert_eq!(l.edit.text, "ixÉyo");
+        assert_eq!(l.edit.text(), "ixÉyo");
         assert!(!l.edit.has_selection());
         // Undo dropping the tail also holds completion off, same as
         // Backspace: the same rows come back unchanged instead of
         // re-completing to "ixÉyoZZZ".
         l.set_rows(apps(&["ixÉyoZZZ"]));
-        assert_eq!(l.edit.text, "ixÉyo");
+        assert_eq!(l.edit.text(), "ixÉyo");
         assert!(!l.edit.has_selection());
     }
 
@@ -1900,13 +1900,13 @@ mod tests {
         l.set_rows(apps(&["Firefox"]));
         typed(&mut l, "i");
         l.set_rows(apps(&["Firefox"]));
-        assert_eq!(l.edit.text, "firefox");
+        assert_eq!(l.edit.text(), "firefox");
         l.key(Key::Char(EditKey::Undo));
-        assert_eq!(l.edit.text, "fi", "the first undo drops the completion");
+        assert_eq!(l.edit.text(), "fi", "the first undo drops the completion");
         l.key(Key::Char(EditKey::Undo));
-        assert_eq!(l.edit.text, "", "the typing run is one step");
+        assert_eq!(l.edit.text(), "", "the typing run is one step");
         l.key(Key::Char(EditKey::Redo));
-        assert_eq!(l.edit.text, "fi");
+        assert_eq!(l.edit.text(), "fi");
     }
 
     #[test]
@@ -1914,14 +1914,14 @@ mod tests {
         let mut l = Launcher::new();
         typed(&mut l, "no");
         l.set_rows(apps(&["Notepad"]));
-        assert_eq!(l.edit.text, "notepad");
+        assert_eq!(l.edit.text(), "notepad");
         l.key(Key::Char(EditKey::SelectAll));
-        assert_eq!(l.edit.text, "notepad", "the tail stays as typed text");
+        assert_eq!(l.edit.text(), "notepad", "the tail stays as typed text");
         assert_eq!(l.edit.selection(), 0..7);
         l.set_rows(apps(&["Notepad Plus"]));
-        assert_eq!(l.edit.text, "notepad", "nothing completes on its own");
+        assert_eq!(l.edit.text(), "notepad", "nothing completes on its own");
         assert_eq!(typed(&mut l, "x"), Event::QueryChanged);
-        assert_eq!(l.edit.text, "x");
+        assert_eq!(l.edit.text(), "x");
     }
 
     #[test]
@@ -2560,7 +2560,7 @@ mod tests {
         assert_eq!(l.list.greyed, [false, false, true, false, true, false]);
         assert_eq!(l.picked(), Some(Pick::Calc), "the answer is highlighted");
         assert_eq!(l.key(Key::Enter), Event::Launch(Pick::Calc));
-        assert_eq!(l.edit.text, "2+3*4", "no completion under the answer");
+        assert_eq!(l.edit.text(), "2+3*4", "no completion under the answer");
         l.key(Key::Down);
         assert_eq!(l.picked(), Some(Pick::App(0)));
         l.key(Key::Down);
@@ -2595,7 +2595,7 @@ mod tests {
         );
         assert_eq!(l.list.greyed, [true, false, true, false]);
         assert_eq!(l.picked(), Some(Pick::Window(0)));
-        assert_eq!(l.edit.text, "fire", "no completion while a window leads");
+        assert_eq!(l.edit.text(), "fire", "no completion while a window leads");
         assert_eq!(l.key(Key::Enter), Event::Launch(Pick::Window(0)));
         assert_eq!(l.key(Key::Menu), Event::None, "a window row has no menu");
         l.key(Key::Down);
@@ -2624,7 +2624,7 @@ mod tests {
             ]
         );
         assert_eq!(l.picked(), Some(Pick::App(0)));
-        assert_eq!(l.edit.text, "terminal", "completed in the typed casing");
+        assert_eq!(l.edit.text(), "terminal", "completed in the typed casing");
         l.key(Key::Down);
         assert_eq!(l.picked(), Some(Pick::Window(0)));
         l.set_windows(Vec::new(), true);

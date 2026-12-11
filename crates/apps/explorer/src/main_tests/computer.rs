@@ -795,11 +795,11 @@ fn a_drive_mounting_keeps_an_address_edit_back_at_the_place_text_and_a_paste_on_
     edit.key(reprisekit::textedit::EditKey::Home { select: false });
     edit.key(reprisekit::textedit::EditKey::Insert("x".into()));
     edit.key(reprisekit::textedit::EditKey::Backspace { word: false });
-    assert_eq!(edit.text, place);
+    assert_eq!(edit.text(), place);
     ex.build_address(&mut ctx, true);
     let edit = ex.address.combo.edit.as_ref().unwrap();
     assert_eq!(
-        (edit.text.as_str(), edit.selection()),
+        (edit.text(), edit.selection()),
         (place.as_str(), 0..0),
         "the edit stays, its caret where it was"
     );
@@ -1567,7 +1567,7 @@ fn rename_sets_a_drives_label_through_udisks() {
         .set_only(Some(row(&ex, "/run/media/u/BACKUP")));
     ex.begin_rename(&mut ctx);
     let (_, edit) = ex.sv.edit.as_ref().expect("the rename box");
-    assert_eq!(edit.text, LONG, "the label whole, past the 32 shown");
+    assert_eq!(edit.text(), LONG, "the label whole, past the 32 shown");
     ex.sv.edit = None;
 
     let rename = |ex: &mut Explorer, ctx: &mut repriseapp::Ctx, to: &str| {
@@ -1576,7 +1576,7 @@ fn rename_sets_a_drives_label_through_udisks() {
         assert!(ex.menu_state().relabel);
         ex.begin_rename(ctx);
         let (i, edit) = ex.sv.edit.as_mut().expect("the rename box");
-        assert_eq!((*i, edit.text.as_str()), (at, "STICK"));
+        assert_eq!((*i, edit.text()), (at, "STICK"));
         *edit = reprisekit::textedit::TextEdit::new(to, true);
         ex.commit_rename(ctx);
     };
@@ -1612,12 +1612,12 @@ fn rename_sets_a_drives_label_through_udisks() {
     );
     let (i, edit) = ex.sv.edit.as_mut().expect("the rename box is open again");
     assert_eq!(
-        (*i, edit.text.as_str()),
+        (*i, edit.text()),
         (stick_row, "A:B"),
         "the box holds the typed name to fix"
     );
     edit.key(reprisekit::textedit::EditKey::Insert("AB".into()));
-    assert_eq!(edit.text, "AB", "the typed name opens selected");
+    assert_eq!(edit.text(), "AB", "the typed name opens selected");
     ex.commit_rename(&mut ctx);
     wake_until(&mut ex, &mut ctx, |_| labels.lock().unwrap().len() == 2);
     assert_eq!(labels.lock().unwrap()[1], "AB", "the fixed name renames");
@@ -1634,7 +1634,7 @@ fn rename_sets_a_drives_label_through_udisks() {
     ex.begin_rename(&mut ctx);
     let (_, edit) = ex.sv.edit.as_mut().expect("the rename box");
     edit.key(reprisekit::textedit::EditKey::Insert("HOLIDAY 2026".into()));
-    assert_eq!(edit.text, "HOLIDAY 202", "a FAT label holds 11 bytes");
+    assert_eq!(edit.text(), "HOLIDAY 202", "a FAT label holds 11 bytes");
     ex.sv.edit = None;
 
     ex.begin_rename(&mut ctx);

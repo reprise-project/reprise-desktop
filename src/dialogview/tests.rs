@@ -1190,7 +1190,7 @@ fn runs_list_on_the_taskbar_opens_eight_rows_over_its_field_past_the_box_and_tak
     h.click(x, y);
     let d = &h.state.dialogs.views[0].dialog;
     assert_eq!(
-        (combo(d).open, d.field_edit().unwrap().text.as_str()),
+        (combo(d).open, d.field_edit().unwrap().text()),
         (None, "cmd1")
     );
 }

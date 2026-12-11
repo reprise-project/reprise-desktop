@@ -33,8 +33,8 @@ fn line(f: &mut Form) -> String {
     f.completion_mut()
         .expect("a completed field")
         .1
-        .text
-        .clone()
+        .text()
+        .to_string()
 }
 
 fn focused(f: &Form) -> Option<&'static str> {

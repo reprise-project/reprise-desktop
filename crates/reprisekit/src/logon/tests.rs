@@ -23,11 +23,11 @@ fn typed(m: &mut Logon, s: &str) {
 fn classic_starts_typed_with_the_last_user_filled_in() {
     let m = Logon::new(Interface::Classic, users(3), true, Some("user1"));
     assert_eq!(m.screen, Screen::Typed);
-    assert_eq!(m.name.text, "user1");
+    assert_eq!(m.name.text(), "user1");
     assert_eq!(m.focus, Part::Password);
     assert!(m.password.is_secret());
     let fresh = Logon::new(Interface::Classic, users(3), true, None);
-    assert_eq!((fresh.name.text.as_str(), fresh.focus), ("", Part::Name));
+    assert_eq!((fresh.name.text(), fresh.focus), ("", Part::Name));
 }
 
 #[test]
@@ -46,7 +46,7 @@ fn glass_starts_on_the_last_users_tile() {
     assert_eq!(m.user().as_deref(), Some("user2"));
     let unknown = Logon::new(Interface::Glass, users(3), true, Some("gone"));
     assert_eq!(unknown.screen, Screen::Tile(0));
-    assert_eq!(unknown.name.text, "user0");
+    assert_eq!(unknown.name.text(), "user0");
 }
 
 #[test]
@@ -146,7 +146,7 @@ fn enter_with_a_password_submits_the_shown_user() {
     assert_eq!(m.key(LogonKey::Enter), None, "Enter on the name moves on");
     assert_eq!(m.focus, Part::Password);
     typed(&mut m, "hunter2");
-    assert_eq!(m.password.text, "hunter2");
+    assert_eq!(m.password.text(), "hunter2");
     let submit = Some(LogonAction::Submit {
         user: "alice".into(),
     });
@@ -187,7 +187,7 @@ fn escape_on_a_glass_tile_goes_to_the_tiles() {
     typed(&mut g, "half");
     assert_eq!(g.key(LogonKey::Escape), None);
     assert_eq!((g.screen, g.focus), (Screen::Tiles, Part::Tile(1)));
-    assert!(g.password.text.is_empty(), "the password is wiped");
+    assert!(g.password.text().is_empty(), "the password is wiped");
     assert_eq!(g.click(Part::OtherUser), None);
     assert_eq!((g.screen, g.focus), (Screen::Typed, Part::Name));
     assert_eq!(
@@ -213,7 +213,7 @@ fn escape_on_a_glass_tile_goes_to_the_tiles() {
     let mut c = Logon::new(Interface::Classic, users(3), true, Some("user0"));
     typed(&mut c, "pw");
     assert_eq!(c.key(LogonKey::Escape), Some(LogonAction::Cancel));
-    assert!(c.name.text.is_empty() && c.password.text.is_empty());
+    assert!(c.name.text().is_empty() && c.password.text().is_empty());
     assert_eq!(c.focus, Part::Name);
 }
 
@@ -247,9 +247,9 @@ fn fail_clears_the_password_and_keeps_the_name() {
     typed(&mut m, "wrong");
     m.set_busy(true);
     m.fail(text::incorrect());
-    assert!(m.password.text.is_empty());
+    assert!(m.password.text().is_empty());
     assert!(m.password.is_secret());
-    assert_eq!(m.name.text, "alice");
+    assert_eq!(m.name.text(), "alice");
     assert_eq!(m.message.as_deref(), Some(text::incorrect().as_str()));
     assert_eq!(
         (m.screen, m.focus, m.busy),
@@ -270,7 +270,7 @@ fn fail_clears_the_password_and_keeps_the_name() {
     assert_eq!((g.screen, g.focus), (Screen::Message, Part::MessageOk));
     assert_eq!(g.key(LogonKey::Enter), None);
     assert_eq!((g.screen, g.focus), (Screen::Tile(1), Part::Password));
-    assert_eq!(g.name.text, "user1");
+    assert_eq!(g.name.text(), "user1");
 }
 
 #[test]
@@ -330,7 +330,7 @@ fn busy_ignores_everything_but_tab_and_power() {
     for key in &ignored {
         assert_eq!(m.key(key.clone()), None, "{key:?}");
     }
-    assert_eq!((m.password.text.as_str(), m.focus), ("pw", Part::Password));
+    assert_eq!((m.password.text(), m.focus), ("pw", Part::Password));
     for part in [Part::Submit, Part::Cancel, Part::Name, Part::Layout] {
         assert_eq!(m.click(part), None, "{part:?}");
     }
@@ -349,8 +349,8 @@ fn busy_ignores_everything_but_tab_and_power() {
         m.key(LogonKey::Tab { back: false });
         m.key(key.clone());
     }
-    assert_eq!(m.name.text, "alice", "no text goes in while busy");
-    assert_eq!(m.password.text, "pw");
+    assert_eq!(m.name.text(), "alice", "no text goes in while busy");
+    assert_eq!(m.password.text(), "pw");
 }
 
 #[test]
@@ -361,7 +361,7 @@ fn space_presses_the_focused_button_and_types_into_a_field() {
     assert_eq!(m.key(LogonKey::Text(" ")), Some(LogonAction::Power));
     m.key(LogonKey::Tab { back: false });
     typed(&mut m, "a b");
-    assert_eq!(m.name.text, "a b", "a field takes the space");
+    assert_eq!(m.name.text(), "a b", "a field takes the space");
 
     let mut lock = Logon::locked(Interface::Classic, users(1).remove(0), true, true);
     typed(&mut lock, "abc");
@@ -375,7 +375,8 @@ fn space_presses_the_focused_button_and_types_into_a_field() {
         })
     );
     assert_eq!(
-        lock.password.text, "abc",
+        lock.password.text(),
+        "abc",
         "the space went to OK, not the password"
     );
     lock.key(LogonKey::Tab { back: true });
@@ -582,12 +583,7 @@ fn the_admin_form_starts_empty_and_escape_leaves_it() {
         m.admin(PowerAction::PowerOff);
         assert_eq!(m.purpose, Purpose::Admin(PowerAction::PowerOff), "{i:?}");
         assert_eq!(
-            (
-                m.screen,
-                m.name.text.as_str(),
-                m.focus,
-                m.message.as_deref()
-            ),
+            (m.screen, m.name.text(), m.focus, m.message.as_deref()),
             (Screen::Typed, "", Part::Name, None),
             "{i:?}: the typed form, empty, with no old message"
         );
@@ -600,7 +596,7 @@ fn the_admin_form_starts_empty_and_escape_leaves_it() {
             _ => Screen::Tiles,
         };
         assert_eq!(m.screen, start, "{i:?}");
-        assert_eq!(m.name.text, "", "{i:?}: the administrator's name is gone");
+        assert_eq!(m.name.text(), "", "{i:?}: the administrator's name is gone");
     }
     let mut g = Logon::new(Interface::Glass, users(2), true, None);
     g.admin(PowerAction::Reboot);
@@ -750,18 +746,18 @@ fn escape_and_cancel_on_the_lock_only_clear_the_password() {
         let screen = m.screen;
         typed(&mut m, "half");
         assert_eq!(m.key(LogonKey::Escape), Some(LogonAction::Cancel), "{i:?}");
-        assert!(m.password.text.is_empty(), "{i:?}: the password is wiped");
+        assert!(m.password.text().is_empty(), "{i:?}: the password is wiped");
         assert_eq!((m.screen, m.focus), (screen, Part::Password), "{i:?}");
-        assert_eq!(m.name.text, "user0", "{i:?}: the name stays");
+        assert_eq!(m.name.text(), "user0", "{i:?}: the name stays");
         assert!(m.name.is_read_only(), "{i:?}: and stays fixed");
         typed(&mut m, "again");
         m.click(Part::Cancel);
-        assert!(m.password.text.is_empty(), "{i:?}: Cancel wipes it too");
-        assert_eq!((m.screen, m.name.text.as_str()), (screen, "user0"));
+        assert!(m.password.text().is_empty(), "{i:?}: Cancel wipes it too");
+        assert_eq!((m.screen, m.name.text()), (screen, "user0"));
         m.click(Part::Name);
         typed(&mut m, "x");
         m.key(LogonKey::Edit(EditKey::Backspace { word: true }));
-        assert_eq!(m.name.text, "user0", "{i:?}: nothing edits the name");
+        assert_eq!(m.name.text(), "user0", "{i:?}: nothing edits the name");
     }
 }
 
@@ -807,7 +803,7 @@ fn a_failed_unlock_keeps_the_user_fixed() {
         );
         m.set_busy(true);
         m.fail(text::incorrect());
-        assert!(m.password.text.is_empty(), "{i:?}");
+        assert!(m.password.text().is_empty(), "{i:?}");
         assert!(m.name.is_read_only(), "{i:?}");
         if i == Interface::Glass {
             assert_eq!(m.screen, Screen::Message);
@@ -883,7 +879,7 @@ fn switch_users_screen_opens_on_the_tiles_or_with_an_empty_name_where_none_are_l
         typed(&mut m, "half");
         assert_eq!(m.pick_user(), None, "{i:?}: nothing was waiting");
         assert_eq!(m.screen, Screen::Tiles, "{i:?}");
-        assert!(m.password.text.is_empty(), "{i:?}: the password is wiped");
+        assert!(m.password.text().is_empty(), "{i:?}: the password is wiped");
         m.click(Part::Tile(2));
         m.ask(Prompt {
             text: "Code:".into(),
@@ -898,7 +894,7 @@ fn switch_users_screen_opens_on_the_tiles_or_with_an_empty_name_where_none_are_l
         assert_eq!(m.pick_user(), None, "{i:?}: nothing was waiting");
         assert_eq!(m.screen, Screen::Typed, "{i:?}: no tiles to show");
         assert_eq!(
-            (m.name.text.as_str(), m.password.text.as_str(), m.focus),
+            (m.name.text(), m.password.text(), m.focus),
             ("", "", Part::Name),
             "{i:?}: the name is emptied for whoever logs on next"
         );
@@ -922,25 +918,29 @@ fn a_locks_field_holds_512_bytes_under_a_prompt_and_after_a_failure_too() {
     for i in ALL {
         let mut m = locked(i, false);
         typed(&mut m, &long);
-        assert_eq!(m.password.text.len(), UNLOCK_MAX, "{i:?}");
+        assert_eq!(m.password.text().len(), UNLOCK_MAX, "{i:?}");
         m.set_busy(true);
         m.fail(text::incorrect());
         m.click(Part::MessageOk);
         typed(&mut m, &long);
-        assert_eq!(m.password.text.len(), UNLOCK_MAX, "{i:?}: after a failure");
+        assert_eq!(
+            m.password.text().len(),
+            UNLOCK_MAX,
+            "{i:?}: after a failure"
+        );
         for echo in [false, true] {
             m.ask(Prompt {
                 text: "Code:".into(),
                 echo,
             });
             typed(&mut m, &long);
-            assert_eq!(m.password.text.len(), UNLOCK_MAX, "{i:?}: echo {echo}");
+            assert_eq!(m.password.text().len(), UNLOCK_MAX, "{i:?}: echo {echo}");
         }
     }
     let mut login = Logon::new(Interface::Classic, Vec::new(), false, Some("alice"));
     typed(&mut login, &long);
     assert_eq!(
-        login.password.text.len(),
+        login.password.text().len(),
         600,
         "the login screen's is not capped"
     );

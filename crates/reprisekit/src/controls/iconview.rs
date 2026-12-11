@@ -500,13 +500,13 @@ pub fn edit_layout_at(
     edit: &TextEdit,
     cell: Cell,
 ) -> EditLayout {
-    let text = text.lang_of(&edit.text);
+    let text = text.lang_of(edit.text());
     let size = cell.w * s;
-    let step = (font as i32 + 2 * s).max(edit_ink_bottom(s, font, u, text, &edit.text));
-    let ranges = wrap_edit(text, &edit.text, size - EDIT_WRAP_INSET * s, font);
+    let step = (font as i32 + 2 * s).max(edit_ink_bottom(s, font, u, text, edit.text()));
+    let ranges = wrap_edit(text, edit.text(), size - EDIT_WRAP_INSET * s, font);
     let widths: Vec<i32> = ranges
         .iter()
-        .map(|r| text.measure(&edit.text[r.clone()], false, font))
+        .map(|r| text.measure(&edit.text()[r.clone()], false, font))
         .collect();
     let widest = widths.iter().copied().max().unwrap_or(0);
     let rect_x = (size + 2 * s - widest) / 2 - 2 * s;
@@ -517,20 +517,20 @@ pub fn edit_layout_at(
         ranges.len() as i32 * step + 4 * s,
     );
     let space = text.measure(" ", false, font);
-    let rtl = crate::text::has_rtl(&edit.text).then(|| crate::text::rtl_paragraph(&edit.text));
+    let rtl = crate::text::has_rtl(edit.text()).then(|| crate::text::rtl_paragraph(edit.text()));
     let mut lines = Vec::new();
     for (i, r) in ranges.into_iter().enumerate() {
         let last = i + 1 == widths.len();
         let run = widths[i] + if last { 0 } else { space };
         lines.push(EditLine {
             start: r.start,
-            text: edit.text[r].to_string(),
+            text: edit.text()[r].to_string(),
             x: rect.x + s + (rect.width - 2 * s - run) / 2,
             y: rect.y + 2 * s + i as i32 * step,
             width: widths[i],
             run,
             rtl,
-            lang: text.lang_for(&edit.text),
+            lang: text.lang_for(edit.text()),
         });
     }
     EditLayout { rect, step, lines }

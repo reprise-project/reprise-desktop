@@ -48,7 +48,7 @@ fn a_press_in_the_search_field_takes_the_keyboard_and_edits_report_the_text() {
     edit(&mut s, EditKey::Paste);
     assert_eq!(s.paste("power\nignored".into()), Event::Search);
     assert_eq!(s.row.search.text(), "power");
-    assert!(matches!(s.focused_edit(), Some(form::FocusedEdit::Line(e)) if e.text == "power"));
+    assert!(matches!(s.focused_edit(), Some(form::FocusedEdit::Line(e)) if e.text() == "power"));
     assert_eq!(s.wheel(Some(Hit::Search(0)), 3), Event::None);
     s.click(s.hit(170, 55, &text, 11));
     assert!(!s.search_focused, "a page control takes the keyboard back");

@@ -247,11 +247,7 @@ fn a_command_runs_on_its_printer_and_organize_renames_it_in_place() {
     let step = (f.popup.as_mut().unwrap()).press(x, sl.command.bottom() + 8, &ctx);
     assert_eq!(f.popup_step(step), Outcome::Redraw);
     assert_eq!(
-        f.list
-            .view
-            .edit
-            .as_ref()
-            .map(|(i, e)| (*i, e.text.as_str())),
+        f.list.view.edit.as_ref().map(|(i, e)| (*i, e.text())),
         Some((1, "Laser"))
     );
     assert_eq!(f.shell.cmdbar.bar.pressed, None, "Organize lets go");

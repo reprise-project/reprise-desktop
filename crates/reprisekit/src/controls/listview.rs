@@ -895,7 +895,7 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>> ListView<R, C, S> {
     /// The rename box over `row`'s name cell, border included, sized to its text.
     pub fn edit_rect(&self, lay: &Layout, row: usize, text: &TextRenderer, px: u32) -> Rect {
         let shown = match &self.edit {
-            Some((i, ed)) if *i == row => ed.text.as_str(),
+            Some((i, ed)) if *i == row => ed.text(),
             _ => &self.rows.cell(row, 0),
         };
         let y = lay.body.y + self.slot_y(row, lay);
@@ -918,7 +918,7 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>> ListView<R, C, S> {
         let (_, ed) = self.edit.as_ref().filter(|(i, _)| *i == row)?;
         let r = self.edit_rect(lay, row, text, px);
         r.contains(x, y)
-            .then(|| crate::textedit::index_at(text, &ed.text, x - r.x - EDIT_PAD_L, px))
+            .then(|| crate::textedit::index_at(text, ed.text(), x - r.x - EDIT_PAD_L, px))
     }
 
     /// The top row a thumb grabbed `grab` px below its top scrolls to when the pointer is at `y`, at

@@ -261,7 +261,7 @@ fn sep(id: &'static str, y: i32, right: i32) -> Item {
 /// The text in each of `ids`' fields, empty for one the page lacks.
 fn field_texts<const N: usize>(page: &Form, ids: [&str; N]) -> [String; N] {
     ids.map(|id| match page.item(id).map(|i| &i.control) {
-        Some(Control::Edit { edit, .. }) => edit.text.clone(),
+        Some(Control::Edit { edit, .. }) => edit.text().to_string(),
         Some(Control::Memo(m)) => m.edit.text(),
         _ => String::new(),
     })

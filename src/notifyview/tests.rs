@@ -512,10 +512,10 @@ fn reply_brings_back_its_notifications_draft_focused() {
     };
     let mut drafts = vec![(1, typed("see you")), (2, typed("ok"))];
     let back = take_draft(&mut drafts, 1);
-    assert_eq!((back.edit.text.as_str(), back.focused), ("see you", true));
+    assert_eq!((back.edit.text(), back.focused), ("see you", true));
     assert_eq!(drafts.len(), 1);
     let fresh = take_draft(&mut drafts, 3);
-    assert!(fresh.edit.text.is_empty() && fresh.focused);
+    assert!(fresh.edit.text().is_empty() && fresh.focused);
 }
 
 #[test]
@@ -581,7 +581,7 @@ fn the_switcher_unlights_the_reply_field_until_it_closes_and_a_picked_window_tak
     h.key(B, true);
     h.key(B, false);
     let v = &h.state.notify;
-    let typed = (replying(v).and_then(|i| v.stack[i].reply.as_ref())).map(|r| r.edit.text.as_str());
+    let typed = (replying(v).and_then(|i| v.stack[i].reply.as_ref())).map(|r| r.edit.text());
     assert_eq!(
         typed,
         Some("a"),
@@ -615,7 +615,7 @@ fn super_tab_opens_the_3d_switcher_over_the_reply_field_and_its_pick_takes_the_k
     h.until("drawn with the keyboard", keyed);
     h.key(A, true);
     h.key(A, false);
-    let typed = |s: &State| reply_edit(s).map(|e| e.text.clone());
+    let typed = |s: &State| reply_edit(s).map(|e| e.text().to_string());
 
     h.key(SUPER, true);
     h.key(TAB, true);
@@ -655,7 +655,7 @@ fn super_tab_opens_the_3d_switcher_over_the_reply_field_and_its_pick_takes_the_k
     h.key(B, true);
     h.key(B, false);
     let v = &h.state.notify;
-    let text = (replying(v).and_then(|i| v.stack[i].reply.as_ref())).map(|r| r.edit.text.as_str());
+    let text = (replying(v).and_then(|i| v.stack[i].reply.as_ref())).map(|r| r.edit.text());
     assert_eq!(
         text,
         Some("a"),
@@ -697,7 +697,7 @@ fn a_window_mapping_with_the_focus_takes_the_keyboard_from_the_reply_field() {
     h.key(B, true);
     h.key(B, false);
     let v = &h.state.notify;
-    let text = (replying(v).and_then(|i| v.stack[i].reply.as_ref())).map(|r| r.edit.text.as_str());
+    let text = (replying(v).and_then(|i| v.stack[i].reply.as_ref())).map(|r| r.edit.text());
     assert_eq!(
         text,
         Some("a"),

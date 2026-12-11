@@ -38,7 +38,8 @@ impl Limit {
 /// Text with a caret and a selection anchor, byte offsets on char boundaries; `caret == anchor` means nothing selected. A `secret` edit holds a password: no undo snapshot, no buffer freed without zeroizing, zeroized on drop, `Debug` redacted, drawn as bullets unless [`TextEdit::set_shown`]. A `read_only` edit refuses every key that would change its text; the caret, the selection and Copy work as ever.
 #[derive(Clone, PartialEq, Eq, Default)]
 pub struct TextEdit {
-    pub text: String,
+    /// Changed only through the undo log, [`TextEdit::set_text`] or an unlogged completion tail.
+    text: String,
     caret: usize,
     anchor: usize,
     undo: Undo<usize>,
@@ -855,6 +856,40 @@ impl TextEdit {
         if !self.secret {
             self.undo.checkpoint(kind, self.caret, self.anchor);
         }
+    }
+
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    /// Puts in `text` from outside and forgets the undo log; the caret and anchor stay, clamped
+    /// into the new text.
+    pub fn set_text(&mut self, text: impl Into<String>) {
+        if self.secret {
+            self.text.zeroize();
+        }
+        self.text = text.into();
+        self.undo.clear();
+        let len = self.text.len();
+        self.set_selection(self.anchor.min(len), self.caret.min(len));
+    }
+
+    /// Replaces `range` with `s` as one undo step of its own, the caret after it.
+    pub fn replace_range(&mut self, range: std::ops::Range<usize>, s: impl Into<String>) -> Took {
+        self.set_selection(range.start, range.end);
+        self.undo.last = Edit::None;
+        let took = self.key(EditKey::Insert(s.into()));
+        self.undo.last = Edit::None;
+        took
+    }
+
+    /// Puts `tail` in place of the text from `at` without logging it: a shown completion, which
+    /// [`crate::completion::Inline`] takes off before any key reaches the edit.
+    pub(crate) fn set_tail(&mut self, at: usize, tail: &str) {
+        self.text.truncate(at);
+        self.text.push_str(tail);
+        let len = self.text.len();
+        self.set_selection(self.anchor.min(len), self.caret.min(len));
     }
 
     pub fn set_selected(&mut self, text: impl Into<String>) {

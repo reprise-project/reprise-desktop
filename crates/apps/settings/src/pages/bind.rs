@@ -763,12 +763,12 @@ pub fn write_form(form: &mut Form, s: &Settings) {
             continue;
         };
         match (&b, &mut item.control) {
-            (Bind::Text(_, at), Control::Edit { edit, first, .. }) if edit.text != *at.get(s) => {
+            (Bind::Text(_, at), Control::Edit { edit, first, .. }) if edit.text() != *at.get(s) => {
                 *edit = TextEdit::new(at.get(s).clone(), false);
                 first.set(0);
             }
             (Bind::Names(_, at) | Bind::Ids(_, at), Control::Edit { edit, first, .. })
-                if b.list(&edit.text) != *at.get(s) =>
+                if b.list(edit.text()) != *at.get(s) =>
             {
                 *edit = TextEdit::new(at.get(s).join(", "), false);
                 first.set(0);
@@ -943,7 +943,7 @@ pub fn follow(sheet: &mut PropSheet, s: &Settings) {
     // A drop-down's pick rewrites the options the edit shows; typing there leaves them equal.
     if let Some(Control::Edit { edit, first, .. }) =
         kb.item_mut("kb_options").map(|i| &mut i.control)
-        && edit.text != s.kb_options
+        && edit.text() != s.kb_options
     {
         *edit = TextEdit::new(s.kb_options.clone(), false);
         first.set(0);
@@ -1171,10 +1171,10 @@ pub fn read_one(sheet: &PropSheet, id: &str, s: &mut Settings) {
             };
             match (&b, &item.control) {
                 (Bind::Text(_, at), Control::Edit { edit, .. }) => {
-                    *at.get_mut(s) = edit.text.clone()
+                    *at.get_mut(s) = edit.text().to_string()
                 }
                 (Bind::Names(_, at) | Bind::Ids(_, at), Control::Edit { edit, .. }) => {
-                    *at.get_mut(s) = b.list(&edit.text)
+                    *at.get_mut(s) = b.list(edit.text())
                 }
                 (Bind::Num(_, at), Control::UpDown(u)) => *at.get_mut(s) = u.value() as i64,
                 (Bind::Flag(_, at), Control::Check { checked, .. }) => *at.get_mut(s) = *checked,

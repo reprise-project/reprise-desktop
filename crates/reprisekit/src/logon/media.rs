@@ -252,7 +252,7 @@ pub(crate) mod tests {
             m.focus = Part::Media(Transport::Next);
             assert_eq!(m.key(LogonKey::Text("x")), None, "typing presses nothing");
             assert_eq!(
-                (m.focus, m.password.text.as_str()),
+                (m.focus, m.password.text()),
                 (Part::Password, "x"),
                 "{i:?}: typing goes to the password"
             );

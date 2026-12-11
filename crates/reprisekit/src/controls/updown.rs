@@ -163,7 +163,11 @@ impl UpDown {
                     return None;
                 }
                 let sel = edit.selection();
-                let typed = format!("{}{s}{}", &edit.text[..sel.start], &edit.text[sel.end..]);
+                let typed = format!(
+                    "{}{s}{}",
+                    &edit.text()[..sel.start],
+                    &edit.text()[sel.end..]
+                );
                 let zeros = typed.bytes().take_while(|&b| b == b'0').count();
                 let zeros = zeros.min(typed.len() - 1);
                 if typed.len() - zeros > digits {
@@ -171,7 +175,7 @@ impl UpDown {
                 }
                 if zeros > 0 {
                     let caret = (sel.start + s.len()).saturating_sub(zeros);
-                    let all = edit.text.len();
+                    let all = edit.text().len();
                     edit.set_selection(0, all);
                     edit.key(EditKey::Insert(typed[zeros..].to_string()));
                     edit.place(caret, false);
@@ -198,7 +202,10 @@ impl UpDown {
 
     /// Take the edited digits' value, clamped, or `min` for an empty field. Whether it changed.
     fn follow(&mut self) -> bool {
-        let typed = self.edit.as_ref().and_then(|e| e.text.parse::<i32>().ok());
+        let typed = self
+            .edit
+            .as_ref()
+            .and_then(|e| e.text().parse::<i32>().ok());
         let next = self.bound(typed.unwrap_or(self.min));
         let changed = next != self.value;
         self.value = next;
@@ -249,7 +256,7 @@ impl UpDown {
 
     pub fn shown(&self) -> String {
         match &self.edit {
-            Some(e) => e.text.clone(),
+            Some(e) => e.text().to_string(),
             None if self.blank => String::new(),
             None => self.value.to_string(),
         }
@@ -535,9 +542,9 @@ pub fn access(
         n.clear_numeric_value();
     }
     if let Some(e) = &ud.edit
-        && e.text != ud.value.to_string()
+        && e.text() != ud.value.to_string()
     {
-        n.set_value(e.text.as_str());
+        n.set_value(e.text());
     }
     let id = tree.push(parent, key, n);
     let shown = ud.shown();

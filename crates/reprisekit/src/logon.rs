@@ -500,19 +500,19 @@ impl Logon {
     /// The user a submit logs on: the name shown, trimmed, unless it is empty or the screen
     /// only lists the users.
     pub fn user(&self) -> Option<String> {
-        let name = self.name.text.trim();
+        let name = self.name.text().trim();
         (self.screen != Screen::Tiles && !name.is_empty()).then(|| name.to_owned())
     }
 
     /// The tile `name` belongs to, if any.
     fn selected(&self) -> Option<usize> {
-        self.users.iter().position(|u| u.name == self.name.text)
+        self.users.iter().position(|u| u.name == self.name.text())
     }
 
     /// Where the focus starts on the current screen.
     fn home(&self) -> Part {
         match self.screen {
-            Screen::Typed if self.name.text.is_empty() => Part::Name,
+            Screen::Typed if self.name.text().is_empty() => Part::Name,
             Screen::Typed | Screen::Tile(_) => Part::Password,
             Screen::Tiles => Part::Tile(self.selected().unwrap_or(0)),
             Screen::Message => Part::MessageOk,
@@ -1081,11 +1081,11 @@ pub fn access(m: &Logon, l: &LogonLayout, tree: &mut Tree) {
         let node = match part {
             Part::Name | Part::Password => {
                 let (role, value) = match part {
-                    Part::Name => (Role::TextInput, m.name.text.clone()),
+                    Part::Name => (Role::TextInput, m.name.text().to_string()),
                     _ if m.password.is_secret() => {
-                        (Role::PasswordInput, m.password.masked().text.clone())
+                        (Role::PasswordInput, m.password.masked().text().to_string())
                     }
-                    _ => (Role::TextInput, m.password.text.clone()),
+                    _ => (Role::TextInput, m.password.text().to_string()),
                 };
                 let mut n = ax::named(role, r, &label);
                 ax::focusable(&mut n, live(part));

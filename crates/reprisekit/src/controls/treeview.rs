@@ -797,7 +797,7 @@ impl TreeView {
         let row_h = lay.row_h;
         let x = lay.body.x - self.left_in(lay) + self.label_x(rows[i].depth, lay.icon, lay.bare)
             - EDIT_BACK;
-        let w = listview::EDIT_PAD_L + text.measure(&ed.text, false, px) + listview::EDIT_PAD_R;
+        let w = listview::EDIT_PAD_L + text.measure(ed.text(), false, px) + listview::EDIT_PAD_R;
         Some(Rect::new(
             x,
             lay.body.y + (i - self.top) as i32 * row_h,
@@ -829,7 +829,7 @@ impl TreeView {
             .filter(|r| r.contains(x, y))?;
         Some(crate::textedit::index_at(
             text,
-            &ed.text,
+            ed.text(),
             x - r.x - listview::EDIT_PAD_L,
             px,
         ))

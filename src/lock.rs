@@ -481,7 +481,7 @@ mod tests {
             Line::Error("Failed to match fingerprint".into())
         ));
         assert_eq!(m.message.as_deref(), Some("Failed to match fingerprint"));
-        assert_eq!(m.password.text, "hunt", "a miss keeps what was typed");
+        assert_eq!(m.password.text(), "hunt", "a miss keeps what was typed");
         m.message = None;
         assert_eq!(m.said().as_deref(), Some(prompt), "the prompt shows again");
         assert!(finger(&mut m, Line::Result(ffi::PAM_SUCCESS)));
@@ -506,14 +506,14 @@ mod tests {
             );
             assert_eq!(m.hint, None);
             assert_eq!(m.message, None, "code {rc} adds no text of its own");
-            assert_eq!(m.password.text, "hunter", "code {rc} leaves the password");
+            assert_eq!(m.password.text(), "hunter", "code {rc} leaves the password");
         }
         let mut m = typed_screen();
         finger(&mut m, Line::Info("Swipe your finger".into()));
         assert!(!finger(&mut m, Line::Result(ffi::PAM_MAXTRIES)));
         assert_eq!(m.hint, None);
         assert_eq!(m.message.as_deref(), Some(finger_too_many().as_str()));
-        assert_eq!(m.password.text, "hunter", "too many fingers leave it too");
+        assert_eq!(m.password.text(), "hunter", "too many fingers leave it too");
     }
 
     /// The screen with "hunter" typed into its field.

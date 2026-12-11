@@ -535,7 +535,7 @@ impl State {
         let Some(view) = self.desktop.as_mut() else {
             return;
         };
-        let typed = edit.text.trim().to_string();
+        let typed = edit.text().trim().to_string();
         let ext = std::mem::take(&mut view.rename_ext);
         let Some(entry) = view.entries.get(index).cloned() else {
             self.relayout_desktop();
@@ -1090,7 +1090,7 @@ mod tests {
         };
         let typed = |s: &State| {
             let (_, edit) = s.desktop.as_ref().unwrap().rename.as_ref().unwrap();
-            edit.text.clone()
+            edit.text().to_string()
         };
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);

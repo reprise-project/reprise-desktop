@@ -404,7 +404,7 @@ fn keys_typed_while_the_block_fades_in_show_at_the_end() {
         s: 1,
     };
     p.t.refresh_now(&d, &p.still(&p.m));
-    assert_eq!(p.m.password.text, "abc");
+    assert_eq!(p.m.password.text(), "abc");
     assert!(
         p.at(p.t.ms()).pixels == p.still(&p.m).pixels,
         "the end shows three bullets"

@@ -216,7 +216,7 @@ fn the_address_edits_from_alt_d_and_goes_on_enter() {
     let edit = |s: &mut PropSheet, k| s.key(form::Key::Edit(k), None);
     edit(&mut s, EditKey::SelectAll);
     edit(&mut s, EditKey::Insert("mouse".into()));
-    assert!(matches!(s.focused_edit(), Some(form::FocusedEdit::Line(e)) if e.text == "mouse"));
+    assert!(matches!(s.focused_edit(), Some(form::FocusedEdit::Line(e)) if e.text() == "mouse"));
     assert_eq!(s.key(form::Key::Enter, None), Event::Row);
     assert_eq!(s.take_row(), Some(RowAsk::Go("mouse".into())));
     assert!(!s.editing_address(), "going returns to the crumbs");
@@ -251,7 +251,7 @@ fn a_shift_pick_in_the_address_settles_and_a_middle_press_pastes_at_the_press() 
     );
     assert!(s.row_middle_press(t.x + 1, t.y + t.height / 2, &text, 11));
     assert_eq!(s.paste("x".into()), Event::Redraw);
-    assert!(matches!(s.focused_edit(), Some(form::FocusedEdit::Line(e)) if e.text == "xmouse"));
+    assert!(matches!(s.focused_edit(), Some(form::FocusedEdit::Line(e)) if e.text() == "xmouse"));
 }
 
 #[test]
@@ -275,7 +275,7 @@ fn a_middle_press_on_the_row_search_takes_it_from_the_address_and_pastes_at_the_
     assert!(s.search_focused, "the search took the keyboard");
     assert!(!s.editing_address(), "the address left edit mode");
     assert_eq!(s.paste("x".into()), Event::Search);
-    assert_eq!(s.row.search.edit.text, "xmouse");
+    assert_eq!(s.row.search.edit.text(), "xmouse");
 }
 
 /// A live switch to a look without the row, mid-edit, gives the keys back to the sheet.

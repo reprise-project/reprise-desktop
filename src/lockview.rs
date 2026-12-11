@@ -1341,10 +1341,10 @@ fn submit(state: &mut State, side: Side) {
         return;
     };
     let m = &mut l.view.model;
-    if m.password.text.is_empty() {
+    if m.password.text().is_empty() {
         return;
     }
-    let password = Zeroizing::new(m.password.text.clone());
+    let password = Zeroizing::new(m.password.text().to_string());
     m.sent();
     m.message = None;
     if let Some(p) = l.pending.as_mut() {
@@ -1592,7 +1592,7 @@ pub fn splashes(l: &Lock, pos: Point<f64, Logical>) -> bool {
 #[cfg(test)]
 impl Lock {
     pub fn input(&self) -> &str {
-        &self.view.model.password.text
+        self.view.model.password.text()
     }
 
     pub fn set_input(&mut self, text: &str) {

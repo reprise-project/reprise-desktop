@@ -210,7 +210,7 @@ impl Form {
                     let (shown, from) = if edit.is_secret() {
                         let from = match edit.is_shown() {
                             true => {
-                                edit.text[..visible_from(edit, first)].chars().count()
+                                edit.text()[..visible_from(edit, first)].chars().count()
                                     * BULLET.len()
                             }
                             false => first.get(),

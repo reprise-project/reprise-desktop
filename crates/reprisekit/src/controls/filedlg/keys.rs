@@ -179,7 +179,7 @@ impl FileDlg {
         let focused = self.shell.selection.picked();
         if let Some(entry) = focused.and_then(|i| self.shell.entries.get(i))
             && entry.is_dir
-            && (self.filename.text.is_empty() || self.filename.text == entry.name)
+            && (self.filename.text().is_empty() || self.filename.text() == entry.name)
         {
             if folder_pick {
                 return Event::Accept(vec![self.pick_name(entry)]);
@@ -187,7 +187,7 @@ impl FileDlg {
             let (id, name) = (entry.id, entry.name.clone());
             return self.enter(id, &name);
         }
-        let names = split_names(&self.filename.text);
+        let names = split_names(self.filename.text());
         if let [name] = &names[..]
             && let Some(ev) = self.take_wildcard(name)
         {
@@ -352,7 +352,7 @@ impl FileDlg {
             Focus::FileName => match key {
                 form::Key::Edit(ek) => {
                     if self.complete.edit(&mut self.filename, ek) {
-                        self.typed = self.filename.text.clone();
+                        self.typed = self.filename.text().to_string();
                         Event::Redraw
                     } else {
                         Event::None
@@ -478,7 +478,7 @@ impl FileDlg {
         let Some((i, ed)) = self.shell.edit.take() else {
             return Event::None;
         };
-        let to = ed.text.trim();
+        let to = ed.text().trim();
         match self.shell.entries.get(i) {
             Some(e) if !to.is_empty() && to != e.name => Event::Rename {
                 from: e.name.clone(),

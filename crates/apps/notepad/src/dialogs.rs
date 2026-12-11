@@ -231,7 +231,7 @@ impl Notepad {
 
     pub(crate) fn field(form: &Form, id: &str) -> String {
         match &form.item(id).expect("the field exists").control {
-            Control::Edit { edit, .. } => edit.text.clone(),
+            Control::Edit { edit, .. } => edit.text().to_string(),
             other => panic!("{id} is {other:?}, not an edit"),
         }
     }

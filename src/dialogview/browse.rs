@@ -426,7 +426,7 @@ mod tests {
         assert!(h.state.dialogs.browsing.is_empty());
         let v = &h.state.dialogs.views[0];
         assert_eq!(v.id, run);
-        let field = v.dialog.field_edit().unwrap().text.clone();
+        let field = v.dialog.field_edit().unwrap().text().to_string();
         assert_eq!(field, "'/home/u/bin/my tool'");
     }
 

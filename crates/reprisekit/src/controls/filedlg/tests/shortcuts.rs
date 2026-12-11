@@ -164,7 +164,7 @@ fn f2_renames_the_selected_entry_in_place() {
         (1, "a"),
         "the name but its extension is selected"
     );
-    assert!(d.focused_edit().is_some_and(|e| e.text == "a.txt"));
+    assert!(d.focused_edit().is_some_and(|e| e.text() == "a.txt"));
     assert!(
         press(&mut d, keysym::F5, false, false, false).is_none(),
         "the box takes F5"
@@ -252,10 +252,7 @@ fn a_refused_name_comes_back_in_the_box() {
     let mut d = multi(DlgMode::Open, false);
     assert!(d.resume_rename("a.txt", "b.txt"));
     let (i, ed) = d.shell.edit.as_ref().unwrap();
-    assert_eq!(
-        (*i, ed.text.as_str(), ed.selected_text()),
-        (1, "b.txt", "b.txt")
-    );
+    assert_eq!((*i, ed.text(), ed.selected_text()), (1, "b.txt", "b.txt"));
     assert!(!d.resume_rename("missing", "x"));
 }
 
@@ -288,7 +285,7 @@ fn a_rename_pick_settles_and_a_middle_press_pastes_at_the_press_without_a_slash(
     assert!(!d.middle_press(&text, 11, R, Some(Hit::Places(0)), at.0));
     assert!(d.middle_press(&text, 11, R, hit, at.0));
     assert!(d.paste("x/y"));
-    assert_eq!(d.focused_edit().map(|e| e.text.as_str()), Some("xyb2.txt"));
+    assert_eq!(d.focused_edit().map(|e| e.text()), Some("xyb2.txt"));
     d.ask_paste();
     d.commit_rename();
     assert!(!d.paste("late"), "the box closed before the answer");

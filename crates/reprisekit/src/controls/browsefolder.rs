@@ -230,7 +230,7 @@ impl BrowseFolder {
     /// Close the rename box, handing its node and name to the host.
     fn commit_edit(&mut self) -> Event {
         match self.tree.edit.take() {
-            Some((path, ed)) => Event::Rename(path, ed.text.clone()),
+            Some((path, ed)) => Event::Rename(path, ed.text().to_string()),
             None => Event::None,
         }
     }
@@ -1178,7 +1178,7 @@ mod tests {
             d.tree
                 .edit
                 .as_ref()
-                .map(|(p, e)| (p.clone(), e.text.clone()))
+                .map(|(p, e)| (p.clone(), e.text().to_string()))
         };
         assert_eq!(ed(&d), Some((vec![0, 1], "Stuff".into())), "open on it");
         let lay = d.layout(&t, 11, &ControlMetrics::CLASSIC);
@@ -1217,10 +1217,7 @@ mod tests {
         assert!(!d.middle_press(&lay, &t, 11, lay.cancel.x + 5, lay.cancel.y + 5));
         assert!(d.middle_press(&lay, &t, 11, r.x + 2, r.y + 8));
         assert!(d.paste("a/b"));
-        assert_eq!(
-            d.tree.edit.as_ref().map(|(_, e)| e.text.as_str()),
-            Some("abPix")
-        );
+        assert_eq!(d.tree.edit.as_ref().map(|(_, e)| e.text()), Some("abPix"));
     }
 
     #[test]
@@ -1233,10 +1230,7 @@ mod tests {
         d.key(&lay, form::Key::Escape);
         d.reopen_edit(vec![0, 2], "Other");
         assert!(!d.paste("late"), "the box that asked is gone");
-        assert_eq!(
-            d.tree.edit.as_ref().map(|(_, e)| e.text.as_str()),
-            Some("Other")
-        );
+        assert_eq!(d.tree.edit.as_ref().map(|(_, e)| e.text()), Some("Other"));
         d.ask_paste();
         d.key(&lay, form::Key::Escape);
         assert!(!d.paste("late"), "no box is open");

@@ -3177,7 +3177,7 @@ fn a_rename_box_and_a_drop_mark_draw_over_their_rows_at_scale_1_and_2() {
                 assert_eq!(at(b.x + 5), Some(0), "{look}: the text's left is its start");
                 assert_eq!(
                     at(b.right() - 1),
-                    Some(edit.text.len()),
+                    Some(edit.text().len()),
                     "{look}: past it, its end"
                 );
                 assert_eq!(at(b.x - 1), None, "{look}: left of the box");

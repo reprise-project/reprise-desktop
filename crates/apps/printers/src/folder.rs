@@ -444,7 +444,7 @@ impl Folder {
         let Some(old) = self.names.get(i).cloned() else {
             return Outcome::Redraw;
         };
-        match check_name(&old, &ed.text, s) {
+        match check_name(&old, ed.text(), s) {
             Ok(None) => Outcome::Redraw,
             Ok(Some(new)) => Outcome::Rename { old, new },
             Err(why) => Outcome::BadName(why),
@@ -1098,7 +1098,7 @@ mod tests {
         );
         assert!(f.clipboard(&ctrl(EditKey::Paste), &ctx).paste);
         assert_eq!(f.paste("Laser\nmore", &s), Outcome::Redraw);
-        assert_eq!(edit(&mut f).text, "Laserjet");
+        assert_eq!(edit(&mut f).text(), "Laserjet");
 
         edit(&mut f).key(EditKey::Home { select: false });
         edit(&mut f).key(EditKey::Right {
@@ -1133,7 +1133,7 @@ mod tests {
         );
         assert!(repriseapp::keys::take_clipboard_for_tests().paste_primary);
         assert_eq!(f.paste("My ", &s), Outcome::Redraw);
-        assert_eq!(edit(&mut f).text, "My Laserjet");
+        assert_eq!(edit(&mut f).text(), "My Laserjet");
 
         f.press(one(at.0, at.1), BTN_MIDDLE, &s, &ctx);
         f.key(&key(keysym::ESCAPE), &s, &ctx);

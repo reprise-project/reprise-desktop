@@ -169,8 +169,8 @@ fn a_long_run_command_scrolls_instead_of_overflowing_the_field() {
         field.height,
     );
     let e = edit(&d);
-    assert!(text.measure(&e.text[from..], false, px) <= inner.width);
-    assert!(text.measure(&e.text[from..e.caret()], false, px) <= inner.width);
+    assert!(text.measure(&e.text()[from..], false, px) <= inner.width);
+    assert!(text.measure(&e.text()[from..e.caret()], false, px) <= inner.width);
 
     d.key(Key::Edit(EditKey::Home { select: false }));
     let _ = draw(&theme, &text, &l, &d, true);
@@ -248,7 +248,7 @@ fn the_wheel_scrolls_run_s_open_list_wherever_the_pointer_is() {
     assert_eq!(d.wheel(None, 3), Outcome::Nothing, "at the bottom");
     assert_eq!(d.wheel(None, -3), Outcome::Redraw);
     assert_eq!(top(&d), 0);
-    assert_eq!(edit(&d).text, "notepad");
+    assert_eq!(edit(&d).text(), "notepad");
 }
 
 #[test]
@@ -555,19 +555,16 @@ fn the_run_lists_bottom_frame_row_hits_no_row() {
 #[test]
 fn run_opens_on_the_last_command_selected_and_typing_replaces_it() {
     let mut d = run(&history());
-    assert_eq!(edit(&d).text, "notepad");
+    assert_eq!(edit(&d).text(), "notepad");
     assert!(edit(&d).all_selected());
     assert_eq!(
         d.key(Key::Edit(EditKey::Insert("x".into()))),
         Outcome::Redraw
     );
-    assert_eq!(
-        (edit(&d).text.as_str(), edit(&d).has_selection()),
-        ("x", false)
-    );
+    assert_eq!((edit(&d).text(), edit(&d).has_selection()), ("x", false));
     let mut d = run(&history());
     assert_eq!(d.key(Key::Backspace), Outcome::Redraw);
-    assert_eq!(edit(&d).text, "");
+    assert_eq!(edit(&d).text(), "");
     let mut d = run(&history());
     assert_eq!(d.key(Key::Enter), Outcome::Run("notepad".into()));
 }
@@ -575,7 +572,7 @@ fn run_opens_on_the_last_command_selected_and_typing_replaces_it() {
 #[test]
 fn up_and_down_walk_the_history_and_f4_opens_the_list() {
     let (mut d, _) = shown(run_squeezed());
-    let value = |d: &Dialog| edit(d).text.clone();
+    let value = |d: &Dialog| edit(d).text().to_string();
     d.key(Key::Up);
     assert_eq!(value(&d), "notepad", "newest already");
     d.key(Key::Down);
@@ -647,7 +644,7 @@ fn text_dropped_on_runs_field_lands_at_the_drop_caret_and_takes_the_keyboard() {
         d.drop_text(&crate::textedit::DropLine::Text("X".into()), &text, px),
         Outcome::Redraw
     );
-    assert_eq!(edit(&d).text, "foXot");
+    assert_eq!(edit(&d).text(), "foXot");
     assert_eq!(edit(&d).selected_text(), "X");
     assert_eq!(focused(&d), Some(form::FIELD), "the field has the keyboard");
     assert_eq!(
@@ -696,7 +693,7 @@ fn combo_layout_and_clicks() {
     click_at(&mut d, &l, (list.x + 5, list.y + 1 + 13 + 6));
     assert_eq!(
         (
-            edit(&d).text.as_str(),
+            edit(&d).text(),
             field_combo(&d).unwrap().open,
             edit(&d).all_selected()
         ),
@@ -710,15 +707,15 @@ fn combo_layout_and_clicks() {
     let end = (field.x + field.width - 30, field.y + 5);
     assert_eq!(click_at(&mut d, &l, end), Outcome::Redraw);
     assert!(!edit(&d).has_selection());
-    assert_eq!(edit(&d).caret(), edit(&d).text.len());
+    assert_eq!(edit(&d).caret(), edit(&d).text().len());
     let hit = at(&d, &l, (field.x + 3, field.y + 5));
     assert_eq!(d.click(hit, true), Outcome::Redraw, "Shift extends");
-    assert_eq!(edit(&d).selected_text(), edit(&d).text);
+    assert_eq!(edit(&d).selected_text(), edit(&d).text());
     assert_eq!(d.double_click(at(&d, &l, end)), Outcome::Redraw);
-    assert_eq!(edit(&d).selected_text(), edit(&d).text);
+    assert_eq!(edit(&d).selected_text(), edit(&d).text());
     d.key(Key::Edit(EditKey::Paste));
     assert_eq!(d.paste("ls -l\nrm"), Outcome::Redraw);
-    assert_eq!(edit(&d).text, "ls -l");
+    assert_eq!(edit(&d).text(), "ls -l");
 }
 
 #[test]
@@ -783,7 +780,7 @@ fn run_completes_a_typed_path_in_a_list_inside_the_dialog() {
         ],
     );
     d.key(Key::Edit(EditKey::Insert("w".into())));
-    assert_eq!(edit(&d).text, "~/Downloads/");
+    assert_eq!(edit(&d).text(), "~/Downloads/");
 
     d.key(Key::Edit(EditKey::Backspace { word: false }));
     d.key(Key::Edit(EditKey::Backspace { word: false }));
@@ -802,7 +799,7 @@ fn run_completes_a_typed_path_in_a_list_inside_the_dialog() {
         Outcome::Redraw,
         "Enter takes the row, not OK"
     );
-    assert_eq!(edit(&d).text, "~/Documents/");
+    assert_eq!(edit(&d).text(), "~/Documents/");
 }
 
 #[test]
@@ -885,7 +882,7 @@ fn the_wheel_scrolls_runs_completion_list_when_it_has_a_scrollbar() {
 fn rename_desktop_opens_on_the_name_and_ok_gives_the_new_one() {
     let (mut d, l) = shown(Dialog::rename_desktop(1, Some(&"Work".to_string())));
     assert_eq!(d.title, "Rename Desktop");
-    assert_eq!(edit(&d).text, "Work");
+    assert_eq!(edit(&d).text(), "Work");
     assert_eq!(l.buttons.len(), 2, "OK and Cancel");
     assert_eq!(
         d.key(Key::Edit(EditKey::Insert(" Chat ".into()))),
@@ -907,7 +904,7 @@ fn rename_desktop_takes_a_name_with_a_no_break_space() {
     let (mut d, _) = shown(Dialog::rename_desktop(0, None));
     d.key(Key::Edit(EditKey::Insert("Work\u{a0}2".into())));
     typed(&mut d, " ~/");
-    assert_eq!(edit(&d).text, "Work\u{a0}2 ~/");
+    assert_eq!(edit(&d).text(), "Work\u{a0}2 ~/");
     assert!(
         d.form_mut().unwrap().form.completion_mut().is_none(),
         "a desktop name completes no path"

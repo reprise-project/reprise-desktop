@@ -616,7 +616,7 @@ impl FileDlg {
     /// File name's first byte as last drawn, kept to the text it holds now.
     fn name_first(&self) -> usize {
         let n = self.drawn.8.get();
-        let t = &self.filename.text;
+        let t = &self.filename.text();
         if n <= t.len() && t.is_char_boundary(n) {
             n
         } else {
@@ -847,7 +847,7 @@ impl FileDlg {
         if self.fields.mode == DlgMode::Folder {
             return None;
         }
-        let name = self.filename.text.as_str();
+        let name = self.filename.text();
         (self.shell.entries.iter()).position(|e| !e.is_dir && e.name == name)
     }
 
@@ -907,7 +907,7 @@ impl FileDlg {
         };
         sv.edit = kept.edit.and_then(|(n, ed)| Some((at(&n)?, ed)));
         let gone: Vec<&String> = (kept.selected.iter()).filter(|n| at(n).is_none()).collect();
-        let shown = split_names(&self.filename.text);
+        let shown = split_names(self.filename.text());
         let lost = gone.iter().any(|n| shown.contains(*n));
         let sv = &mut self.shell;
         sv.selection = selection;
@@ -1325,7 +1325,7 @@ impl FileDlg {
     }
 
     pub fn file_name(&self) -> &str {
-        &self.filename.text
+        self.filename.text()
     }
 
     /// The rename box while it is open, else the field with the focus: File name, or under
@@ -1469,7 +1469,7 @@ impl FileDlg {
         if self.fields.mode == DlgMode::Save {
             self.type_follows_name();
         }
-        self.name_seen = self.filename.text.clone();
+        self.name_seen = self.filename.text().to_string();
         if self.fields.mode == DlgMode::Folder || self.shell.entries.is_empty() {
             return;
         }
@@ -1486,10 +1486,10 @@ impl FileDlg {
         }
         if self.filetype.selected != before {
             self.name_follows_type();
-        } else if self.filename.text != self.name_seen {
+        } else if self.filename.text() != self.name_seen {
             self.type_follows_name();
         }
-        self.name_seen = self.filename.text.clone();
+        self.name_seen = self.filename.text().to_string();
     }
 
     /// A host changed File name's text in place (its completion landed): in a Save dialog, Files
@@ -1513,7 +1513,7 @@ impl FileDlg {
     /// Save: a File name with an extension that a Files of type row names moves the pick there,
     /// unless the picked row keeps the name already. A pattern (`*.png`) moves nothing.
     pub(super) fn type_follows_name(&mut self) {
-        let name = self.filename.text.trim().to_string();
+        let name = self.filename.text().trim().to_string();
         if self.name_quoted() || self.is_pattern(&name) {
             return;
         }
@@ -1531,7 +1531,7 @@ impl FileDlg {
         if self.name_quoted() {
             return;
         }
-        let name = self.filename.text.trim().to_string();
+        let name = self.filename.text().trim().to_string();
         let Some(pattern) = self.picked_pattern() else {
             return;
         };
@@ -1558,7 +1558,7 @@ impl FileDlg {
 
     /// File name starts with a quote: Save keeps the name as typed, adding no extension.
     pub fn name_quoted(&self) -> bool {
-        self.filename.text.trim_start().starts_with('"')
+        self.filename.text().trim_start().starts_with('"')
     }
 
     /// The path Save writes for `picked`, the file a typed name resolved to: with the picked

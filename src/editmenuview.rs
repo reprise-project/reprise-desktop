@@ -215,9 +215,12 @@ mod tests {
                     )
                 },
                 |s| {
-                    s.launcher
-                        .as_ref()
-                        .map(|v| (v.model.edit().text.clone(), v.model.edit().selection()))
+                    s.launcher.as_ref().map(|v| {
+                        (
+                            v.model.edit().text().to_string(),
+                            v.model.edit().selection(),
+                        )
+                    })
                 },
             ),
             (
@@ -235,10 +238,12 @@ mod tests {
                     )
                 },
                 |s| {
-                    s.panels
-                        .clipview
-                        .as_ref()
-                        .map(|v| (v.model.edit().text.clone(), v.model.edit().selection()))
+                    s.panels.clipview.as_ref().map(|v| {
+                        (
+                            v.model.edit().text().to_string(),
+                            v.model.edit().selection(),
+                        )
+                    })
                 },
             ),
             (
@@ -256,10 +261,12 @@ mod tests {
                     )
                 },
                 |s| {
-                    s.panels
-                        .emojiview
-                        .as_ref()
-                        .map(|v| (v.model.edit().text.clone(), v.model.edit().selection()))
+                    s.panels.emojiview.as_ref().map(|v| {
+                        (
+                            v.model.edit().text().to_string(),
+                            v.model.edit().selection(),
+                        )
+                    })
                 },
             ),
         ];

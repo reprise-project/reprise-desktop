@@ -6,7 +6,7 @@ fn typing_reaches_a_focused_edit_instead_of_an_access_key() {
     assert_eq!(f.focus, Some(1), "the edit is the first focusable item");
     assert_eq!(f.key(Key::Char('o')), Event::Changed("find"));
     assert_eq!(f.key(Key::Char('k')), Event::Changed("find"));
-    assert!(matches!(&f.items[1].control, Control::Edit { edit, .. } if edit.text == "ok"));
+    assert!(matches!(&f.items[1].control, Control::Edit { edit, .. } if edit.text() == "ok"));
     assert_eq!(f.focus, Some(1));
 }
 
@@ -42,7 +42,7 @@ fn a_paste_into_a_field_takes_its_first_line_only() {
     let mut f = edit_form();
     f.key(Key::Edit(EditKey::Paste));
     assert_eq!(f.paste("pw\nsecond".into()), Event::Changed("find"));
-    assert!(matches!(&f.items[1].control, Control::Edit { edit, .. } if edit.text == "pw"));
+    assert!(matches!(&f.items[1].control, Control::Edit { edit, .. } if edit.text() == "pw"));
     f.focus_id("ok");
     f.key(Key::Edit(EditKey::Paste));
     assert_eq!(f.paste("x".into()), Event::None, "a button takes no paste");
@@ -117,9 +117,9 @@ fn an_access_key_skips_a_focused_edit() {
     }
     f.key(Key::Char('x'));
     assert_eq!(f.key(Key::Access('O')), Event::Pressed("ok"));
-    assert!(matches!(&f.items[1].control, Control::Edit { edit, .. } if edit.text == "x"));
+    assert!(matches!(&f.items[1].control, Control::Edit { edit, .. } if edit.text() == "x"));
     assert_eq!(f.key(Key::Access('q')), Event::None);
-    assert!(matches!(&f.items[1].control, Control::Edit { edit, .. } if edit.text == "x"));
+    assert!(matches!(&f.items[1].control, Control::Edit { edit, .. } if edit.text() == "x"));
 }
 
 #[test]
@@ -153,7 +153,7 @@ fn edit_keys_reach_the_field_and_dialog_keys_still_do_not() {
         f.key(Key::Edit(EditKey::Backspace { word: false })),
         Event::Changed("find")
     );
-    assert!(matches!(&f.items[1].control, Control::Edit { edit, .. } if edit.text == "a"));
+    assert!(matches!(&f.items[1].control, Control::Edit { edit, .. } if edit.text() == "a"));
     assert_eq!(
         f.key(Key::Edit(EditKey::Home { select: true })),
         Event::Redraw,
@@ -162,7 +162,7 @@ fn edit_keys_reach_the_field_and_dialog_keys_still_do_not() {
     assert!(matches!(&f.items[1].control, Control::Edit { edit, .. } if edit.has_selection()));
     f.key(Key::Edit(EditKey::End { select: false }));
     assert_eq!(f.key(Key::Space), Event::Changed("find"));
-    assert!(matches!(&f.items[1].control, Control::Edit { edit, .. } if edit.text == "a "));
+    assert!(matches!(&f.items[1].control, Control::Edit { edit, .. } if edit.text() == "a "));
     assert_eq!(f.key(Key::Enter), Event::Default);
     assert_eq!(f.key(Key::Escape), Event::Cancel);
     f.focus_id("ok");
@@ -355,7 +355,7 @@ fn a_drag_over_a_field_drops_its_text_at_the_drop_caret() {
         Event::Changed("find")
     );
     assert_eq!(f.focus(), Some(1), "the field takes the focus");
-    assert_eq!(field(&f).0.text, "hello big world");
+    assert_eq!(field(&f).0.text(), "hello big world");
     assert_eq!(field(&f).0.selected_text(), " big");
     assert_eq!(
         f.drop_text(&crate::textedit::DropLine::Text("x".into()), &t, PX),
@@ -545,7 +545,7 @@ fn typing_past_the_right_edge_scrolls_the_value_into_view() {
         panic!()
     };
     let inner_w = f.items[1].rect.width - 2 * crate::classic::widgets::FIELD_PAD;
-    assert!(t.measure(&edit.text[from..edit.caret()], false, PX) <= inner_w);
+    assert!(t.measure(&edit.text()[from..edit.caret()], false, PX) <= inner_w);
 
     f.key(Key::Edit(EditKey::Home { select: false }));
     draw(&mut c, &t, &classic_paint(cs, 1), &f, true, PX);
@@ -856,7 +856,7 @@ fn show_edit_text_shows_a_read_only_field_from_its_start_with_nothing_selected()
     let Control::Edit { edit, first, .. } = &f.items[1].control else {
         panic!("an edit");
     };
-    assert_eq!(edit.text, "3F:9A:01");
+    assert_eq!(edit.text(), "3F:9A:01");
     assert_eq!((edit.anchor(), edit.caret(), first.get()), (0, 0, 0));
 }
 

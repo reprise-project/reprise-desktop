@@ -350,7 +350,7 @@ impl StartPanel {
     }
 
     pub fn query(&self) -> &str {
-        &self.edit.text
+        self.edit.text()
     }
 
     pub fn edit(&self) -> &TextEdit {
@@ -464,7 +464,7 @@ impl StartPanel {
     }
 
     pub fn paste(&mut self, s: &str) -> Event {
-        let before = self.edit.text.clone();
+        let before = self.edit.text().to_string();
         let moved = self.edit.paste(s, &[]);
         self.edited(&before, moved)
     }
@@ -477,7 +477,7 @@ impl StartPanel {
             return Event::None;
         }
         let before = std::mem::replace(&mut self.edit, edit);
-        self.edited(&before.text, true)
+        self.edited(before.text(), true)
     }
 
     pub fn pointer(&mut self, at: Option<Spot>) -> Event {
@@ -708,18 +708,18 @@ impl StartPanel {
     }
 
     fn edit_key(&mut self, ek: EditKey) -> Event {
-        let before = self.edit.text.clone();
+        let before = self.edit.text().to_string();
         let moved = self.edit.key(ek).changed();
         self.edited(&before, moved)
     }
 
     fn edited(&mut self, before: &str, moved: bool) -> Event {
-        if self.edit.text == before {
+        if self.edit.text() == before {
             return if moved { Event::Redraw } else { Event::None };
         }
         self.focus = Spot::Search;
         self.lit = None;
-        let empty = self.edit.text.is_empty();
+        let empty = self.edit.text().is_empty();
         if !empty && self.mode != Mode::Search {
             self.before_search = match self.mode {
                 Mode::Programs => Mode::Programs,
@@ -735,7 +735,7 @@ impl StartPanel {
 
     fn clear_query(&mut self) -> Event {
         let before = std::mem::replace(&mut self.edit, TextEdit::new("", false));
-        self.edited(&before.text, true)
+        self.edited(before.text(), true)
     }
 
     fn follow_lit(&mut self) {

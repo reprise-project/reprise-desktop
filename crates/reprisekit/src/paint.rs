@@ -297,9 +297,9 @@ fn edit_field(
         }
         None => (own, first, None, true),
     };
-    let (shown, from) = field_shown(text, &edit.text, first);
+    let (shown, from) = field_shown(text, edit.text(), first);
     let (text, shown) = (text.pinned(shown.lang), &*shown.text);
-    let pen = inner.x + field_pen(text, &edit.text, first, px);
+    let pen = inner.x + field_pen(text, edit.text(), first, px);
     let at = |i: usize| (pen + text.pen_at(shown, i.max(from) - from, false, px)).max(inner.x);
     let from_pen = Rect { x: pen, ..inner };
     let room = Rect::new(inner.x - s, inner.y, inner.width + s, inner.height);
@@ -340,14 +340,14 @@ fn edit_field(
     };
     let bar = bar_at(edit.caret());
     let drawn = match drop {
-        Some(i) => Some(edit.text.floor_char_boundary(i)),
+        Some(i) => Some(edit.text().floor_char_boundary(i)),
         None => (caret.shown() && bar_on).then_some(edit.caret()),
     };
     let shown_bar = drawn.map(|i| {
         let bar = bar_at(i);
         CaretBar::ground_at(c, bar, x_at(i), highlight_by(&hls, bar), room)
     });
-    if edit.text.is_empty() && !edit.cue().is_empty() {
+    if edit.text().is_empty() && !edit.cue().is_empty() {
         text.draw(c, inner, edit.cue(), false, cs.gray_text, Align::Left, px);
     } else {
         text.draw_in(c, from_pen, room, room, shown, false, cs.button_text, px);

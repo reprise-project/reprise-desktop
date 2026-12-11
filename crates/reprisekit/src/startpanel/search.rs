@@ -252,7 +252,7 @@ pub fn field(
         None => (own, None, true),
     };
     let caret = caret && bar_on;
-    let query = edit.text.as_str();
+    let query = edit.text();
     let (cx, cy, ch) = at::CARET;
     let row = Rect::new(r.x, r.y + g.len(cy), r.width, g.len(ch));
     let mut bar = Rect::new(r.x + g.len(cx), row.y, s, row.height);

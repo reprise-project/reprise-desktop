@@ -2417,7 +2417,7 @@ fn a_new_folder_is_selected_in_rename_and_ctrl_z_undoes_the_rename_then_the_fold
         BTreeSet::from([i]),
         "the new folder alone selected"
     );
-    edit.text = "Plans".into();
+    edit.set_text("Plans");
     h.state.commit_rename();
     assert!(desk.join("Plans").is_dir());
     let head = h.state.desktop.as_ref().unwrap().undos.head();
@@ -3087,7 +3087,7 @@ fn ctrl_z_does_not_reach_past_a_launcher_rename() {
     h.state.cancel_rename();
     h.state.begin_rename(icon(&h, "site.desktop"));
     let view = h.state.desktop.as_mut().unwrap();
-    view.rename.as_mut().unwrap().1.text = "Tool".into();
+    view.rename.as_mut().unwrap().1.set_text("Tool");
     h.state.commit_rename();
     ctrl_z(&mut h);
     assert!(
@@ -3119,7 +3119,7 @@ fn ctrl_z_leaves_a_different_file_that_took_the_renamed_ones_name() {
     let (mut h, desk) = desktop_in("desktop-undo-rename-identity", &["a.txt"]);
     h.state.begin_rename(icon(&h, "a.txt"));
     let view = h.state.desktop.as_mut().unwrap();
-    view.rename.as_mut().unwrap().1.text = "b.txt".into();
+    view.rename.as_mut().unwrap().1.set_text("b.txt");
     h.state.commit_rename();
     let b = desk.join("b.txt");
     assert!(b.exists(), "renamed");
@@ -3149,7 +3149,7 @@ fn plans_renamed_unlanded(name: &str) -> (crate::harness::Harness, std::path::Pa
     });
     let view = h.state.desktop.as_mut().unwrap();
     view.positions.insert("New Folder".into(), (300, 200));
-    view.rename.as_mut().unwrap().1.text = "Plans".into();
+    view.rename.as_mut().unwrap().1.set_text("Plans");
     h.state.commit_rename();
     let pushed = std::time::Instant::now() + std::time::Duration::from_secs(10);
     while h.state.desktop.as_ref().unwrap().undos.label() != Some(reprisefs::undo::Label::Rename) {
@@ -3448,7 +3448,7 @@ fn hiding_a_system_icon_or_renaming_a_place_leaves_the_undo_history() {
         .expect("a place on the desktop");
     h.state.begin_rename(place);
     let view = h.state.desktop.as_mut().unwrap();
-    view.rename.as_mut().unwrap().1.text = "Mine".into();
+    view.rename.as_mut().unwrap().1.set_text("Mine");
     h.state.commit_rename();
     let shown = h.state.config.system_icons.clone();
     h.state.hide_system_icons(&shown[..1]);
@@ -3464,13 +3464,13 @@ fn the_new_items_scan_leaves_a_rename_the_user_is_typing() {
     let a = icon(&h, "a.txt");
     h.state.begin_rename(a);
     let view = h.state.desktop.as_mut().unwrap();
-    view.rename.as_mut().unwrap().1.text = "typed".into();
+    view.rename.as_mut().unwrap().1.set_text("typed");
     view.made = Some("b.txt".into());
     h.state.rescan_desktop();
     let view = h.state.desktop.as_ref().unwrap();
     let (i, edit) = view.rename.as_ref().unwrap();
     assert_eq!(
-        (view.entries[*i].name.as_str(), edit.text.as_str()),
+        (view.entries[*i].name.as_str(), edit.text()),
         ("a.txt", "typed")
     );
 }
@@ -4297,7 +4297,7 @@ fn a_rename_typed_across_an_extensions_flip_keeps_the_files_extension() {
         h.state.begin_rename(icon(&h, "report.txt"));
         let typed = if hide { "summary" } else { "summary.txt" };
         let view = h.state.desktop.as_mut().unwrap();
-        view.rename.as_mut().unwrap().1.text = typed.into();
+        view.rename.as_mut().unwrap().1.set_text(typed);
         h.state.config.folders.hide_extensions = !hide;
         h.state.rescan_desktop();
         h.state.commit_rename();

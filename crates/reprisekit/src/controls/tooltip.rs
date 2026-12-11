@@ -1114,7 +1114,7 @@ pub fn draw_notify_balloon(
         };
         let inner = draw_edit_field(&mut c, p, f, cs.window, caret.focused(), ptr);
         let composing = preedit.is_some() && caret.focused();
-        if edit.text.is_empty() && !composing && !lay.placeholder.is_empty() {
+        if edit.text().is_empty() && !composing && !lay.placeholder.is_empty() {
             let hint = Rect::new(
                 inner.x + NOTIFY_HINT_X * s,
                 inner.y,
@@ -1178,7 +1178,7 @@ pub fn draw_notify_balloon(
             r,
             &label,
             NotifyHit::Send,
-            !edit.text.trim().is_empty(),
+            !edit.text().trim().is_empty(),
         );
     }
     c
@@ -1233,7 +1233,7 @@ impl ReplyField {
     /// The reply Send would send: the text without its outer blanks,
     /// None while that is empty.
     pub fn to_send(&self) -> Option<String> {
-        let t = self.edit.text.trim();
+        let t = self.edit.text().trim();
         (!t.is_empty()).then(|| t.to_string())
     }
 
@@ -1297,7 +1297,7 @@ impl ReplyField {
             return;
         };
         let first = edit_first_visible(text, &self.edit, inner.width, px, 0);
-        let at = field_index_at(text, &self.edit.text, first, x - inner.x, px);
+        let at = field_index_at(text, self.edit.text(), first, x - inner.x, px);
         self.edit.set_selection(at, at);
     }
 }

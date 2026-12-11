@@ -312,7 +312,7 @@ impl Combo {
     }
 
     fn matching(&self) -> Option<usize> {
-        let text = &self.edit.as_ref()?.text;
+        let text = &self.edit.as_ref()?.text();
         self.items.iter().position(|i| i.text == *text)
     }
 
@@ -330,7 +330,7 @@ impl Combo {
 
     pub fn text(&self) -> &str {
         match &self.edit {
-            Some(e) => &e.text,
+            Some(e) => e.text(),
             None => self.value(),
         }
     }
@@ -349,7 +349,7 @@ impl Combo {
             return 0;
         };
         let from = crate::controls::form::visible_from(edit, &self.first);
-        crate::textedit::field_index_at(text, &edit.text, from, x, px)
+        crate::textedit::field_index_at(text, edit.text(), from, x, px)
     }
 
     pub fn row_h(&self, cm: &ControlMetrics) -> i32 {
@@ -407,9 +407,9 @@ impl Combo {
             return false;
         }
         self.chosen |= from_list;
-        let was = self.edit.as_ref().map(|e| e.text.clone());
+        let was = self.edit.as_ref().map(|e| e.text().to_string());
         self.fill(i);
-        let changed = i != self.selected || was != self.edit.as_ref().map(|e| e.text.clone());
+        let changed = i != self.selected || was != self.edit.as_ref().map(|e| e.text().to_string());
         self.selected = i;
         changed
     }
@@ -836,7 +836,7 @@ impl Combo {
         let (x, edit) = (self.drop_x?, self.edit.as_ref()?);
         let from = crate::controls::form::visible_from(edit, &self.first);
         let w = lay.text.width;
-        crate::textedit::drag_scroll(text, &edit.text, from, w, LINE_H, x - lay.text.x, px)
+        crate::textedit::drag_scroll(text, edit.text(), from, w, LINE_H, x - lay.text.x, px)
     }
 
     /// Take [`Combo::drag_scroll`]'s step, for a host's tick; `true` when the field moved.
@@ -1008,7 +1008,7 @@ pub fn draw(
         match combo.drop_x {
             Some(x) => {
                 let dx = x * s - tr.x;
-                let at = crate::textedit::field_index_at(text, &edit.text, first, dx, px);
+                let at = crate::textedit::field_index_at(text, edit.text(), first, dx, px);
                 draw_edit_text_dropping(c, text, edit, tr, px, p, caret, first, at);
             }
             None => draw_edit_text(c, text, edit, tr, px, p, caret, first),
@@ -1107,7 +1107,7 @@ pub fn index_at(
     };
     let tr = lay.text.scaled(s);
     let first = crate::controls::form::visible_from(edit, &combo.first);
-    crate::textedit::field_index_at(text, &edit.text, first, x * s - tr.x, px)
+    crate::textedit::field_index_at(text, edit.text(), first, x * s - tr.x, px)
 }
 
 /// The open list: the look's frame and shadow ([`crate::look::widgets::draw_drop_list`]), white rows from `top`, and `scrollbar` when given. A plain list highlights the whole row inside the frame, text 3 px in (grown with the text) on a 13 px line; a plain row's swatch sits before its text; a shell list (any item with an icon) draws 16 px rows with the icon at its indent, the label 4 px after it, and the highlight behind the label only.

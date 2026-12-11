@@ -117,7 +117,7 @@ fn a_paste_asked_in_file_name_stays_out_of_a_rename_box_opened_since() {
     d.filename.select_all();
     assert!(d.paste("late"));
     assert_eq!(d.file_name(), "late");
-    assert_eq!(d.focused_edit().map(|e| e.text.as_str()), Some("b.txt"));
+    assert_eq!(d.focused_edit().map(|e| e.text()), Some("b.txt"));
 }
 
 #[test]
@@ -131,7 +131,7 @@ fn a_paste_asked_in_a_rename_box_since_closed_is_dropped() {
     assert!(!d.paste("late"), "no box, and File name was not asked");
     d.begin_rename();
     assert!(!d.paste("late"), "nor the next box");
-    assert_eq!(d.focused_edit().map(|e| e.text.as_str()), Some("b.txt"));
+    assert_eq!(d.focused_edit().map(|e| e.text()), Some("b.txt"));
     assert_eq!(d.file_name(), name);
 }
 

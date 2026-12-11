@@ -865,10 +865,10 @@ fn a_long_value_scrolls_to_keep_the_caret_in_the_field() {
     crate::pins::fonts();
     let px = theme.fonts.size_px;
     let mut e = TextEdit::new("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", false);
-    e.set_selection(e.text.len(), e.text.len());
+    e.set_selection(e.text().len(), e.text().len());
     let first = edit_first_visible(&text, &e, 40, px, 0);
     assert!(first > 0, "the view scrolled off the left");
-    assert!(text.measure(&e.text[first..e.caret()], false, px) <= 40);
+    assert!(text.measure(&e.text()[first..e.caret()], false, px) <= 40);
     e.set_selection(0, 0);
     assert_eq!(edit_first_visible(&text, &e, 40, px, first), 0);
 }
@@ -880,26 +880,27 @@ fn first_visible_by_remeasure(
     px: u32,
     first: usize,
 ) -> usize {
-    let mut first = first.min(edit.text.len());
-    if !edit.text.is_char_boundary(first) {
+    let mut first = first.min(edit.text().len());
+    if !edit.text().is_char_boundary(first) {
         first = 0;
     }
     if edit.caret() < first {
         first = edit.caret();
     }
-    while first < edit.caret() && text.measure(&edit.text[first..edit.caret()], false, px) > inner_w
+    while first < edit.caret()
+        && text.measure(&edit.text()[first..edit.caret()], false, px) > inner_w
     {
-        first = edit.text[first..]
+        first = edit.text()[first..]
             .char_indices()
             .nth(1)
-            .map_or(edit.text.len(), |(n, _)| first + n);
+            .map_or(edit.text().len(), |(n, _)| first + n);
     }
     while first > 0 {
-        let back = edit.text[..first]
+        let back = edit.text()[..first]
             .char_indices()
             .next_back()
             .map_or(0, |(n, _)| n);
-        if text.measure(&edit.text[back..], false, px) > inner_w {
+        if text.measure(&edit.text()[back..], false, px) > inner_w {
             break;
         }
         first = back;
@@ -959,7 +960,7 @@ fn a_scrolled_field_paints_nothing_past_its_right_edge() {
     c.fill_rect(c.bounds(), cs.button_face);
     let inner = Rect::new(10, 10, 40, 13);
     let mut e = TextEdit::new("wwwwwwwwwwwwwwwwwwwwwwwwwwww", false);
-    e.set_selection(e.text.len(), e.text.len());
+    e.set_selection(e.text().len(), e.text().len());
     let first = edit_first_visible(&text, &e, inner.width, px, 0);
     draw_edit(
         &mut c,
@@ -1156,14 +1157,14 @@ fn a_scrolled_multibyte_value_stays_on_char_boundaries() {
     // 2-byte Latin-1 accents and 3-byte punctuation well past the field, so `first` lands inside
     // a multi-byte run.
     let mut e = TextEdit::new("áéíóú€…‰€…‰€áéíóú".repeat(4), false);
-    e.set_selection(e.text.len(), e.text.len());
+    e.set_selection(e.text().len(), e.text().len());
     let first = edit_first_visible(&text, &e, 40, px, 0);
     assert!(
-        e.text.is_char_boundary(first),
+        e.text().is_char_boundary(first),
         "first ({first}) split a multi-byte character"
     );
     assert!(first > 0, "the view scrolled off the left");
-    let _visible = &e.text[first..];
+    let _visible = &e.text()[first..];
     let mut c = Canvas::new(60, 40);
     let inner = Rect::new(10, 10, 40, 13);
     draw_edit(
@@ -1179,7 +1180,7 @@ fn a_scrolled_multibyte_value_stays_on_char_boundaries() {
     e.set_selection(0, 0);
     let home = edit_first_visible(&text, &e, 40, px, first);
     assert_eq!(home, 0);
-    let _visible = &e.text[home..];
+    let _visible = &e.text()[home..];
 }
 
 /// The A's foot inks the pen's column: the caret stands in the free column left of it, black on

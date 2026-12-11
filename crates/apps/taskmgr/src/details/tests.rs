@@ -122,7 +122,7 @@ fn text(s: &Sheet, tab: Tab, id: &str) -> String {
     match s.sheet.pages[i].item(id).map(|it| &it.control) {
         Some(Control::Label { text, .. }) => text.clone(),
         Some(Control::Link { label, .. }) => label.clone(),
-        Some(Control::Edit { edit, .. }) => edit.text.clone(),
+        Some(Control::Edit { edit, .. }) => edit.text().to_string(),
         Some(Control::Memo(m)) => m.edit.text(),
         other => panic!("{id}: {other:?}"),
     }

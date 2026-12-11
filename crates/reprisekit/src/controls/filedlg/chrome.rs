@@ -130,7 +130,8 @@ pub(super) struct Chrome {
 impl PartialEq for Chrome {
     fn eq(&self, o: &Chrome) -> bool {
         let (a, b) = (&self.nav, &o.nav);
-        let typed = |c: &breadcrumb::Breadcrumb| c.edit.combo.edit.as_ref().map(|e| e.text.clone());
+        let typed =
+            |c: &breadcrumb::Breadcrumb| c.edit.combo.edit.as_ref().map(|e| e.text().to_string());
         a.buttons == b.buttons
             && a.search == b.search
             && a.crumbs.crumbs == b.crumbs.crumbs

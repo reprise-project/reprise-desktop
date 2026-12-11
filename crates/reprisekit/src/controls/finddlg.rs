@@ -359,7 +359,7 @@ mod tests {
     #[test]
     fn the_fields_carry_their_values() {
         let value = |f: &Form, id: &str| match &f.item(id).expect("the item exists").control {
-            Control::Edit { edit, .. } => edit.text.clone(),
+            Control::Edit { edit, .. } => edit.text().to_string(),
             other => panic!("{id} is {other:?}, not an edit"),
         };
         let f = replace_form(&replace_sample());

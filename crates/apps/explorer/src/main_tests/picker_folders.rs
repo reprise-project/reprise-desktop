@@ -24,7 +24,7 @@ fn picker_pick(ex: &Explorer) -> (Option<Place>, Option<String>) {
             .selected
             .as_deref()
             .and_then(|p| foldertree::place_of(&b.bf.tree, &b.places, p));
-    let typed = b.bf.tree.edit.as_ref().map(|(_, e)| e.text.clone());
+    let typed = b.bf.tree.edit.as_ref().map(|(_, e)| e.text().to_string());
     (place, typed)
 }
 

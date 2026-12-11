@@ -418,7 +418,7 @@ fn set_field(page: &mut Form, id: &str, text: &str) {
         control: Control::Edit { edit, first, .. },
         ..
     }) = page.item_mut(id)
-        && edit.text != text
+        && edit.text() != text
     {
         *edit = reprisekit::textedit::TextEdit::new(text, false);
         edit.set_read_only(true);

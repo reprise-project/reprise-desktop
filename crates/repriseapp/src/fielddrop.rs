@@ -347,7 +347,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(changed, form::Event::Changed("cmd"));
-        assert_eq!(field(&f).text, "aXb");
+        assert_eq!(field(&f).text(), "aXb");
         assert_eq!(field(&f).selected_text(), "X");
         assert_eq!(f.focus(), Some(1));
         assert!(h.is_none());
@@ -372,7 +372,7 @@ mod tests {
             PX,
         )
         .unwrap();
-        assert_eq!(field(&f).text, "/usr/bin/foot '/tmp/my notes.txt'");
+        assert_eq!(field(&f).text(), "/usr/bin/foot '/tmp/my notes.txt'");
         assert_eq!(
             r.answer_drop,
             Some(Some(DragAction::Copy)),
@@ -418,7 +418,7 @@ mod tests {
             Some(None),
             "an asked drop with nowhere to land is cancelled"
         );
-        assert_eq!(field(&f).text, "ab");
+        assert_eq!(field(&f).text(), "ab");
     }
 
     #[test]

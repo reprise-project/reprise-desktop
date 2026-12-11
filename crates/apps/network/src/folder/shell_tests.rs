@@ -284,7 +284,7 @@ fn organize_renames_a_device_that_has_a_profile() {
     let m = key('m' as u32, Mods::default(), Some("m"));
     assert_eq!(f.key(&m, &s, &ctx), Outcome::Redraw);
     let (_, ed) = f.list.view.edit.as_ref().expect("Rename opens the name");
-    assert_eq!(ed.text, "Wired connection 1");
+    assert_eq!(ed.text(), "Wired connection 1");
     s.devices[0].profile.as_mut().unwrap().transient = true;
     let rename = organize(Some(&Row::Device("/dev/1".into())), &s).remove(0);
     assert!(rename.1.is_none(), "an external profile's Rename is greyed");

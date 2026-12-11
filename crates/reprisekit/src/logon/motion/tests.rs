@@ -123,8 +123,8 @@ fn the_screen_before_keeps_no_typed_secret() {
     let was = t.was.model();
     assert_eq!(was.screen, Screen::Tile(0));
     assert!(was.password.is_secret());
-    assert_eq!(was.password.text.chars().count(), 7, "as many stand-ins");
-    assert!(!was.password.text.contains("hunter2"));
+    assert_eq!(was.password.text().chars().count(), 7, "as many stand-ins");
+    assert!(!was.password.text().contains("hunter2"));
 }
 
 #[test]
@@ -134,9 +134,9 @@ fn sent_notes_the_password_row_before_wiping_it() {
     m.take_motion();
     m.key(LogonKey::Text("abc"));
     m.sent();
-    assert!(m.password.text.is_empty() && m.busy);
+    assert!(m.password.text().is_empty() && m.busy);
     let t = m.take_motion().unwrap();
-    assert_eq!(t.was.model().password.text.chars().count(), 3);
+    assert_eq!(t.was.model().password.text().chars().count(), 3);
     assert!(!t.was.model().busy);
 }
 
@@ -153,7 +153,7 @@ fn an_echoed_answer_is_left_out_of_the_screen_before() {
     m.key(LogonKey::Text("4711"));
     m.sent();
     let t = m.take_motion().unwrap();
-    assert!(t.was.model().password.text.is_empty());
+    assert!(t.was.model().password.text().is_empty());
 }
 
 #[test]

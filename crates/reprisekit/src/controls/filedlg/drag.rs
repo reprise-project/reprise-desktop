@@ -47,7 +47,7 @@ impl FileDlg {
         first: usize,
         x: i32,
     ) -> usize {
-        crate::textedit::field_index_at(text, &self.filename.text, first, x, px)
+        crate::textedit::field_index_at(text, self.filename.text(), first, x, px)
     }
 
     /// The first byte shown one step on for a drag resting at File name's edge
@@ -55,7 +55,7 @@ impl FileDlg {
     pub fn drag_scroll(&self, text: &TextRenderer, px: u32, r: Rect) -> Option<usize> {
         let (x, first) = self.name_drop?;
         let inner = self.name_inner(text, px, r);
-        let s = &self.filename.text;
+        let s = &self.filename.text();
         crate::textedit::drag_scroll(text, s, first, inner.width, LINE_H, x - inner.x, px)
     }
 
@@ -92,7 +92,7 @@ impl FileDlg {
                 (self.shell.edit.as_mut()).is_some_and(|(_, ed)| ed.paste(text, &['/']))
             }
             Some(NamePaste::FileName) if self.filename.paste(text, &[]) => {
-                self.typed = self.filename.text.clone();
+                self.typed = self.filename.text().to_string();
                 self.name_edited();
                 true
             }
@@ -126,12 +126,12 @@ impl FileDlg {
             return false;
         };
         let inner = self.name_inner(text, px, r);
-        let first = first.min(self.filename.text.len());
+        let first = first.min(self.filename.text().len());
         let at = self.name_index_at(text, px, first, x - inner.x);
         if !self.filename.drop_text(at, line) {
             return false;
         }
-        self.typed = self.filename.text.clone();
+        self.typed = self.filename.text().to_string();
         self.name_edited();
         self.focus = Focus::FileName;
         true

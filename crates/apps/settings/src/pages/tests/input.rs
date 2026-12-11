@@ -672,7 +672,7 @@ fn the_compose_and_caps_lock_drop_downs_edit_the_options_field() {
         "the id's own row goes once it is replaced"
     );
     let edit = |s: &PropSheet| match &s.pages[p.index()].item("kb_options").unwrap().control {
-        Control::Edit { edit, .. } => edit.text.clone(),
+        Control::Edit { edit, .. } => edit.text().to_string(),
         _ => panic!("kb_options is an edit"),
     };
     assert_eq!(
