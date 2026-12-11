@@ -2008,6 +2008,19 @@ impl TestClient {
         im.obj.commit(done as u32);
     }
 
+    /// Input method `i` composes `text` in the focused text input, its caret at the end.
+    pub fn im_preedit_string(&mut self, i: usize, text: &str) {
+        let im = &self.side.ims[i];
+        let done = im
+            .events
+            .iter()
+            .filter(|e| matches!(e, ImHeard::Done))
+            .count();
+        let end = text.len() as i32;
+        im.obj.set_preedit_string(text.into(), end, end);
+        im.obj.commit(done as u32);
+    }
+
     pub fn destroy_input_method(&mut self, i: usize) {
         self.side.ims[i].obj.destroy();
     }

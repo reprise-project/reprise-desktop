@@ -3,6 +3,7 @@
 //! arrow-key rules, and the list a reader hears. Pure drawing and geometry; the host decides
 //! what the icons stand for.
 
+use std::borrow::Cow;
 use std::ops::Range;
 
 use crate::access::accesskit::{Action, NodeId, Role};
@@ -572,6 +573,22 @@ impl EditLayout {
     }
 }
 
+/// What a rename box lays out and draws for `own`: with the focus, `preedit` put in at its caret
+/// ([`Preedit::compose`]); the preedit's byte range in it and whether the caret bar shows.
+pub fn rename_shown<'a>(
+    own: &'a TextEdit,
+    preedit: Option<&Preedit>,
+    caret: Caret,
+) -> (Cow<'a, TextEdit>, Option<Range<usize>>, bool) {
+    match preedit.filter(|_| caret.focused()) {
+        Some(p) => {
+            let (e, run, bar_on) = p.compose(own);
+            (Cow::Owned(e), Some(run), bar_on)
+        }
+        None => (Cow::Borrowed(own), None, true),
+    }
+}
+
 /// The rename box `place` lays out (in `c`'s device px) for `own`, with `c`'s preedit wrapped in
 /// at the caret; without the focus it hides its selection ([`TextEdit::unfocused`]).
 pub(crate) fn draw_edit(
@@ -593,16 +610,8 @@ pub(crate) fn draw_edit(
         unfocused = own.unfocused();
         &*unfocused
     };
-    let preedit = c.preedit().filter(|_| caret_state.focused()).cloned();
-    let composed;
-    let (edit, run, bar_on) = match &preedit {
-        Some(p) => {
-            let (e, run, bar_on) = p.compose(own);
-            composed = e;
-            (&composed, Some(run), bar_on)
-        }
-        None => (own, None, true),
-    };
+    let (edit, run, bar_on) = rename_shown(own, c.preedit(), caret_state);
+    let edit = &*edit;
     let white = cs.window;
     let black = cs.window_text;
     let lay = place(edit);
@@ -742,7 +751,10 @@ pub fn draw_cell(
     let cell = Cell::grown(theme.text);
     let s = theme.scale.max(1);
     let size = cell.w * s;
-    let edit_box = rename.map(|(edit, _)| edit_layout(theme, text, edit, cell).rect);
+    let edit_box = rename.map(|(edit, caret)| {
+        let (shown, _, _) = rename_shown(edit, preedit, caret);
+        edit_layout(theme, text, &shown, cell).rect
+    });
     let extra = edit_box.map_or(0, |r| (-r.x).max(r.right() - size).max(0));
     let height = edit_box.map_or(0, |r| r.bottom()).max(cell.h * s);
     let mut c = Canvas::new((size + 2 * extra) as u32, height as u32);
@@ -780,7 +792,8 @@ pub fn draw_cell_in(
 ) -> (Canvas, (i32, i32)) {
     let cell = Cell::grown(theme.text);
     let s = theme.scale.max(1);
-    let edit_box = edit_layout(theme, text, rename.0, cell).rect;
+    let (shown, _, _) = rename_shown(rename.0, preedit, rename.1);
+    let edit_box = edit_layout(theme, text, &shown, cell).rect;
     let kept = room.map_or(edit_box, |r| edit_box.kept_in(r));
     let shift = (kept.x - edit_box.x, kept.y - edit_box.y);
     let all = Rect::new(0, 0, cell.w * s, cell.h * s).union(&kept);
@@ -2643,6 +2656,76 @@ mod tests {
             }
         }
         crate::pins::check("controls/desktop_rename_kept", &got);
+    }
+
+    #[test]
+    fn draw_cell_in_keeps_a_rename_box_widened_by_a_composition_in_its_room() {
+        crate::pins::fonts();
+        let t = text();
+        let edit = TextEdit::new("Notes", false);
+        let preedit = Preedit::new("Supercalifragilistic".into(), 20, 20).unwrap();
+        let (composed, _, _) = preedit.compose(&edit);
+        let mut got = Vec::new();
+        for s in [1, 2] {
+            let theme = Theme::default().scaled(s);
+            let cell = Cell::grown(theme.text);
+            let size = cell.w * s;
+            let plain = edit_layout(&theme, &t, &edit, cell).rect;
+            assert!(
+                plain.x >= 0 && plain.right() <= size,
+                "@{s}: the committed text fits its cell"
+            );
+            let lay = edit_layout(&theme, &t, &composed, cell);
+            let free = lay.rect;
+            assert!(
+                free.x < 0 && free.right() > size,
+                "@{s}: the composed box overflows both sides"
+            );
+            let rooms = [
+                ("first column", Rect::new(0, 0, 400 * s, 300 * s)),
+                (
+                    "last column",
+                    Rect::new(size - 400 * s, 0, 400 * s, 300 * s),
+                ),
+            ];
+            for (edge, room) in rooms {
+                let (c, (x0, _)) = draw_cell_in(
+                    &theme,
+                    &t,
+                    "Notes",
+                    None,
+                    false,
+                    CellMark::default(),
+                    (&edit, Caret::Shown),
+                    Some(&preedit),
+                    Some(room),
+                );
+                let kept = free.kept_in(room);
+                let ox = -x0 * s;
+                assert!(
+                    ox + kept.x >= 0 && ox + kept.right() <= c.width as i32,
+                    "@{s} {edge}: the canvas holds the box"
+                );
+                let by = kept.y + kept.height / 2;
+                for x in [kept.x, kept.right() - 1] {
+                    assert_eq!(
+                        c.get(ox + x, by),
+                        0xFF000000,
+                        "@{s} {edge}: the box's border at {x}"
+                    );
+                }
+                let (dx, dy) = (ox + kept.x - free.x, kept.y - free.y);
+                let line = &lay.lines[0];
+                let end = dx + line.x + line.width;
+                let ink = (end - 3 * s..end).any(|x| {
+                    (line.y..line.y + lay.step)
+                        .any(|y| ![0, 0xFFFFFFFF].contains(&c.get(x, y + dy)))
+                });
+                assert!(ink, "@{s} {edge}: the composition's last glyph is drawn");
+                got.push((format!("{edge} @{s}"), fnv(&c)));
+            }
+        }
+        crate::pins::check("controls/desktop_rename_composing", &got);
     }
 
     #[test]
