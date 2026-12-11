@@ -398,6 +398,15 @@ impl PrintersApp {
                     printer,
                 } => self.notify(printer.as_deref(), &title, body),
                 Msg::Renamed { old, new, made } => self.renamed(old, new, made),
+                Msg::Modified {
+                    printer,
+                    change,
+                    ok,
+                } => {
+                    if let Some(p) = self.props.by_printer_mut(&printer) {
+                        p.modified(&change, ok);
+                    }
+                }
                 Msg::Options(name, r) => {
                     let printer = self.snapshot.printer(&name).cloned();
                     if let (Some(p), Some(pr)) = (self.props.by_printer_mut(&name), printer) {

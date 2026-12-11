@@ -91,6 +91,12 @@ pub enum Msg {
         new: String,
         made: bool,
     },
+    /// A change to `printer` ended, posted before its failure if any: `ok` when cupsd took it.
+    Modified {
+        printer: String,
+        change: Change,
+        ok: bool,
+    },
     Options(String, cups::Result<Options>),
     Devices(cups::Result<Vec<Device>>),
     /// The network printers avahi-daemon sees; `None` without avahi-daemon.
@@ -417,7 +423,15 @@ impl State {
                 }
                 return true;
             }
-            Cmd::Modify { printer, change } => cups::modify(c, printer, change.clone()),
+            Cmd::Modify { printer, change } => {
+                let r = cups::modify(c, printer, change.clone());
+                self.poster.post(Msg::Modified {
+                    printer: printer.clone(),
+                    change: change.clone(),
+                    ok: r.is_ok(),
+                });
+                r
+            }
             Cmd::TestPage(p) => cups::test_page(c, p).map(|_| {
                 self.poster.post(Msg::TestPage(p.clone()));
             }),
@@ -767,6 +781,73 @@ mod tests {
         let down = Snapshot::default();
         assert_eq!(schedule(false, true, &down), (SLOW, true), "idle");
         assert_eq!(schedule(true, true, &down), (FAST, true), "a window up");
+    }
+
+    #[test]
+    fn a_refused_or_dismissed_change_posts_modified_before_any_message_box() {
+        use crate::cups::tests::{FakeCupsd, refused};
+        use crate::pkhelper::fake::Fake;
+        let cases = [
+            ("refused", 0x0400, Fake::default(), true),
+            (
+                "dismissed",
+                0x0403,
+                Fake {
+                    installed: true,
+                    answer: Some(cups::Error::Dismissed),
+                    ..Fake::default()
+                },
+                false,
+            ),
+        ];
+        for (case, status, helper, boxed) in cases {
+            let cupsd = FakeCupsd::start(move |_| refused(status));
+            let (poster, rx) = Poster::channel(repriseapp::Waker::noop());
+            let mut st = State {
+                client: Client {
+                    helper: std::sync::Arc::new(helper),
+                    ..cupsd.client()
+                },
+                poster,
+                last: None,
+                jobs: Jobs::default(),
+                watching: false,
+                listening: false,
+                lease: None,
+                network: None,
+                pdfs: pdfout::Finder::default(),
+            };
+            let change = Change {
+                info: Some("Second floor".into()),
+                ..Change::default()
+            };
+            st.handle(Cmd::Modify {
+                printer: "Office".into(),
+                change: change.clone(),
+            });
+            let posted: Vec<Msg> = rx.try_iter().collect();
+            let Some(Msg::Modified {
+                printer,
+                change: sent,
+                ok,
+            }) = posted.first()
+            else {
+                panic!("{case}: Modified is posted first, got {posted:?}");
+            };
+            assert_eq!(
+                (printer.as_str(), sent, *ok),
+                ("Office", &change, false),
+                "{case}"
+            );
+            assert_eq!(
+                posted.len(),
+                1 + usize::from(boxed),
+                "{case}: a message box follows only a refusal, got {posted:?}"
+            );
+            if boxed {
+                assert!(matches!(posted[1], Msg::Failed { .. }), "{case}");
+            }
+        }
     }
 
     #[test]
