@@ -460,6 +460,8 @@ pub fn resize(before: &[Tile], tiles: &mut [Tile], anchor: usize) {
     settle(tiles, anchor);
 }
 
+/// Snaps the tiles out from `fixed` so each touches one placed before it and overlaps none,
+/// then moves the layout to the origin. A copy (a tile at a placed tile's top-left) stays.
 pub fn settle(tiles: &mut [Tile], fixed: usize) {
     if fixed >= tiles.len() {
         return;
@@ -470,7 +472,8 @@ pub fn settle(tiles: &mut [Tile], fixed: usize) {
         let rects: Vec<Rect> = placed.iter().map(|&i| tiles[i].rect()).collect();
         let fine = left.iter().position(|&i| {
             let r = tiles[i].rect();
-            rects.iter().any(|p| touches(r, *p)) && !rects.iter().any(|p| overlaps(r, *p))
+            rects.iter().any(|p| (p.x, p.y) == (r.x, r.y))
+                || rects.iter().any(|p| touches(r, *p)) && !rects.iter().any(|p| overlaps(r, *p))
         });
         let k = fine.unwrap_or_else(|| {
             let gap = |i: usize| {
@@ -591,48 +594,88 @@ impl Arrange {
             h.start.0 + (f64::from(x - h.from.0) / s).round() as i32,
             h.start.1 + (f64::from(y - h.from.1) / s).round() as i32,
         );
-        let others: Vec<Rect> = (self.tiles.iter().enumerate())
-            .filter(|(i, _)| *i != h.tile)
-            .map(|(_, t)| t.rect())
-            .collect();
-        let size = self.tiles[h.tile].size;
-        let to = snap(&others, size, want, (SNAP_PX / s).round() as i32).unwrap_or(h.start);
+        let copies = self.copies_of(h.tile);
+        let (others, size) = self.around(&copies);
+        let to = match snap(&others, size, want, (SNAP_PX / s).round() as i32) {
+            Some(at) if self.reaches(&copies, &others, at) => at,
+            Some(_) => self.tiles[h.tile].pos,
+            None => h.start,
+        };
         let moved = self.tiles[h.tile].pos != to;
-        self.tiles[h.tile].pos = to;
+        self.place(&copies, to);
         moved
     }
 
+    /// Lets go of the held tile, settling the layout if it moved. True either way: the
+    /// press picked a tile.
     pub fn drop_held(&mut self) -> bool {
         let Some(h) = self.held.take() else {
             return false;
         };
-        settle(&mut self.tiles, h.tile);
+        if self.tiles[h.tile].pos != h.start {
+            settle(&mut self.tiles, h.tile);
+        }
         true
     }
 
     pub fn cancel_held(&mut self) {
         if let Some(h) = self.held.take() {
-            self.tiles[h.tile].pos = h.start;
+            let copies = self.copies_of(h.tile);
+            self.place(&copies, h.start);
         }
     }
 
-    /// Move the picked tile to its next place in `dir` ([`shove`]), settling the rest
-    /// around it as a drop does. False when nothing lies that way.
+    /// Move the picked tile and its copies to their next place in `dir` ([`shove`]),
+    /// settling the rest around them as a drop does. False when nothing lies that way.
     pub fn shove(&mut self, dir: Dir) -> bool {
         let k = self.selected;
         if self.held.is_some() || k >= self.tiles.len() {
             return false;
         }
-        let others: Vec<Rect> = (self.tiles.iter().enumerate())
-            .filter(|(i, _)| *i != k)
-            .map(|(_, t)| t.rect())
-            .collect();
-        let Some(to) = shove(&others, self.tiles[k].size, self.tiles[k].pos, dir) else {
+        let copies = self.copies_of(k);
+        let (others, size) = self.around(&copies);
+        let Some(to) = shove(&others, size, self.tiles[k].pos, dir) else {
             return false;
         };
-        self.tiles[k].pos = to;
+        self.place(&copies, to);
         settle(&mut self.tiles, k);
         true
+    }
+
+    /// Tile `k` and every tile at its top-left, which move as one.
+    fn copies_of(&self, k: usize) -> Vec<usize> {
+        let at = self.tiles[k].pos;
+        (0..self.tiles.len())
+            .filter(|&i| self.tiles[i].pos == at)
+            .collect()
+    }
+
+    /// The rects of the tiles outside `copies`, and the size the copies cover together.
+    fn around(&self, copies: &[usize]) -> (Vec<Rect>, (i32, i32)) {
+        let others = (self.tiles.iter().enumerate())
+            .filter(|(i, _)| !copies.contains(i))
+            .map(|(_, t)| t.rect())
+            .collect();
+        let size = copies
+            .iter()
+            .map(|&i| self.tiles[i].size)
+            .fold((0, 0), |a, b| (a.0.max(b.0), a.1.max(b.1)));
+        (others, size)
+    }
+
+    /// Whether one of `copies` at `at` touches one of `others`. Copies of different sizes snap
+    /// as their bounding box, whose corner may touch a tile no copy covers.
+    fn reaches(&self, copies: &[usize], others: &[Rect], at: (i32, i32)) -> bool {
+        copies.iter().any(|&i| {
+            let (w, h) = self.tiles[i].size;
+            (others.iter()).any(|o| touches(Rect::new(at.0, at.1, w, h), *o))
+        })
+    }
+
+    fn place(&mut self, copies: &[usize], at: (i32, i32)) {
+        for &i in copies {
+            self.tiles[i].pos = at;
+        }
     }
 
     /// The tiles grouped by top-left, in tile order: tiles at one top-left are copies showing
@@ -1392,6 +1435,141 @@ mod tests {
             a.shove(d);
             assert!(whole(&a.tiles), "after {d:?}: {:?}", a.tiles);
         }
+    }
+
+    /// Presses and releases tile `k` of `a` with no motion in between.
+    fn clicked(a: &mut Arrange, k: usize) -> bool {
+        let lay = layout(Rect::new(0, 0, 358, 108), a);
+        let r = a.tile_rect(&lay, k);
+        a.press(&lay, k, r.x + 2, r.y + 2);
+        a.drop_held()
+    }
+
+    #[test]
+    fn a_click_on_a_copied_well_keeps_the_copy() {
+        for k in [0, 1] {
+            let [(_, mut a), _] = copied_and_alone();
+            assert!(clicked(&mut a, k), "the pick is reported");
+            assert_eq!(a.selected, k);
+            assert_eq!(a.copies(), [vec![0, 1]], "click on {k}");
+            assert_eq!((a.tiles[0].pos, a.tiles[1].pos), ((0, 0), (0, 0)));
+        }
+    }
+
+    #[test]
+    fn a_click_leaves_a_layout_off_the_origin_in_place() {
+        let mut a = Arrange::new(
+            vec![
+                tile(1, (-50, 20), (1920, 1080)),
+                tile(2, (1870, 20), (1280, 1024)),
+            ],
+            0,
+        );
+        let before = a.tiles.clone();
+        assert!(clicked(&mut a, 1));
+        assert_eq!(a.tiles, before);
+    }
+
+    /// Displays 1 and 2 copied at (0, 0), display 3 right of them.
+    fn copied_and_beside() -> Arrange {
+        Arrange::new(
+            vec![
+                tile(1, (0, 0), (1920, 1080)),
+                tile(2, (0, 0), (1280, 1024)),
+                tile(3, (1920, 0), (1280, 1024)),
+            ],
+            0,
+        )
+    }
+
+    #[test]
+    fn a_click_on_a_lone_tile_keeps_the_copy_beside_it() {
+        let mut a = copied_and_beside();
+        let before = a.tiles.clone();
+        assert!(clicked(&mut a, 2));
+        assert_eq!(a.tiles, before);
+    }
+
+    #[test]
+    fn a_dragged_copy_moves_with_its_copies() {
+        let mut a = copied_and_beside();
+        let lay = layout(Rect::new(0, 0, 358, 108), &a);
+        let r = a.tile_rect(&lay, 1);
+        a.press(&lay, 1, r.x + 2, r.y + 2);
+        assert!(a.drag(r.x + 2 + 150, r.y + 2 + 80));
+        assert_eq!(a.copies(), [vec![0, 1], vec![2]], "mid-drag");
+        assert!(a.drop_held());
+        assert_eq!(a.copies(), [vec![0, 1], vec![2]], "dropped");
+        assert_eq!(a.tiles[2].pos, (0, 0), "3 keeps the top-left corner");
+        assert!(touches(a.tiles[0].rect(), a.tiles[2].rect()));
+        assert!(!overlaps(a.tiles[0].rect(), a.tiles[2].rect()));
+    }
+
+    #[test]
+    fn a_cancelled_drag_puts_the_copies_back_together() {
+        let mut a = copied_and_beside();
+        let before = a.tiles.clone();
+        let lay = layout(Rect::new(0, 0, 358, 108), &a);
+        let r = a.tile_rect(&lay, 0);
+        a.press(&lay, 0, r.x + 2, r.y + 2);
+        assert!(a.drag(r.x + 2 + 150, r.y + 2 + 80));
+        a.cancel_held();
+        assert_eq!(a.tiles, before);
+    }
+
+    #[test]
+    fn a_dragged_lone_tile_leaves_the_copy_whole() {
+        let mut a = copied_and_beside();
+        let lay = layout(Rect::new(0, 0, 358, 108), &a);
+        let r = a.tile_rect(&lay, 2);
+        a.press(&lay, 2, r.x + 2, r.y + 2);
+        assert!(a.drag(r.x + 2 - 60, r.y + 2 + 80));
+        assert!(a.drop_held());
+        assert_eq!(a.copies(), [vec![0, 1], vec![2]]);
+        assert!(touches(a.tiles[0].rect(), a.tiles[2].rect()));
+    }
+
+    #[test]
+    fn copies_of_two_sizes_drop_where_the_drag_showed_them() {
+        let mut a = Arrange::new(
+            vec![
+                tile(1, (0, 0), (1920, 1000)),
+                tile(2, (0, 0), (1800, 1200)),
+                tile(3, (1920, 0), (1000, 800)),
+            ],
+            0,
+        );
+        let lay = layout(Rect::new(0, 0, 358, 108), &a);
+        let r = a.tile_rect(&lay, 0);
+        a.press(&lay, 0, r.x + 2, r.y + 2);
+        let up = (1100.0 * lay.fit.scale).round() as i32;
+        a.drag(r.x + 2, r.y + 2 - up);
+        let shown = a.tiles.clone();
+        assert!(a.drop_held());
+        let (dx, dy) = (
+            shown[2].pos.0 - a.tiles[2].pos.0,
+            shown[2].pos.1 - a.tiles[2].pos.1,
+        );
+        for (s, t) in shown.iter().zip(&a.tiles) {
+            assert_eq!(
+                (s.pos.0 - dx, s.pos.1 - dy),
+                t.pos,
+                "{shown:?} dropped as {:?}",
+                a.tiles
+            );
+        }
+        assert_eq!(a.copies(), [vec![0, 1], vec![2]]);
+        assert!(touches(a.tiles[0].rect(), a.tiles[2].rect()));
+    }
+
+    #[test]
+    fn a_shoved_copy_moves_with_its_copies() {
+        let mut a = copied_and_beside();
+        a.selected = 1;
+        assert!(a.shove(Dir::Right));
+        assert_eq!(a.copies(), [vec![0, 1], vec![2]]);
+        assert_eq!(a.tiles[0].pos, (1280, 0), "right of 3, tops lined up");
+        assert_eq!(a.tiles[2].pos, (0, 0));
     }
 
     #[test]
