@@ -36,6 +36,9 @@ struct Book {
 
 /// Serializes the writes of `forgotten`, so the last one written holds the newest set.
 static WRITE: Mutex<()> = Mutex::new(());
+/// Holds the balloon lookup, Notify and the book's entry together, so two sessions of one app
+/// restored at once share a balloon.
+static SHOWING: async_lock::Mutex<()> = async_lock::Mutex::new(());
 
 impl Notices {
     /// The notices, keeping the forgotten apps in `$XDG_STATE_HOME/reprise-portal`: a portal
@@ -115,6 +118,7 @@ impl Notices {
         if !icon.is_empty() {
             hints.insert("image-path", Variant::from(icon.as_str()));
         }
+        let _showing = SHOWING.lock().await;
         let replaces = (self.0.lock().unwrap().shown.iter())
             .find(|(_, (app, _))| *app == app_id)
             .map_or(0, |(id, _)| *id);
