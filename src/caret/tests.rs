@@ -182,11 +182,12 @@ fn a_clipboard_history_pick_over_a_window_pastes_into_it() {
             let text: std::sync::Arc<[u8]> = std::sync::Arc::from(&b"x"[..]);
             let offers = vec![("text/plain;charset=utf-8".to_string(), text.clone())];
             let kind = crate::cliphistory::Kind::Text("x".into());
-            h.state
-                .panels
-                .history
-                .history
-                .push(kind, text, offers, false);
+            h.state.panels.history.history.push(
+                kind,
+                text,
+                offers,
+                reprisefs::dropdata::Mark::Host,
+            );
             h.state.toggle_clipview();
         },
         [(V, true), (V, false)],

@@ -19,8 +19,11 @@ pub const FILE_TRANSFER: &str = "application/vnd.portal.filetransfer";
 pub const HOST_FILES: &str = "application/x-reprise-host-files";
 /// Offered, never sent, by every drag and clipboard selection the compositor sees a sandboxed
 /// program make (it takes the mime off any other program's): its file list names host files
-/// only under the document portal ([`all_exported`]).
+/// only in documents the document portal lends that program ([`all_lent`]).
 pub const SANDBOXED: &str = "application/x-reprise-sandboxed";
+/// Offered beside [`SANDBOXED`], never sent, as `<this><app id>`: the app id the document portal
+/// lends that program documents under, when the compositor knows it ([`Mark`]).
+pub const SANDBOXED_APP: &str = "application/x-reprise-sandboxed-app;";
 
 /// Where the compositor puts a drag over a task button on the surface of the window that takes
 /// it: outside the surface, where no pointer over the window can be.
@@ -97,11 +100,74 @@ pub fn staged<S: AsRef<str>>(offered: &[S]) -> bool {
     offered.iter().any(|m| m.as_ref() == STAGED)
 }
 
-/// Mark `offered` with [`SANDBOXED`] when `sandboxed`, and take a forged mark off otherwise.
-pub fn mark_sandboxed(offered: &mut Vec<String>, sandboxed: bool) {
-    offered.retain(|m| m != SANDBOXED);
-    if sandboxed {
-        offered.push(SANDBOXED.to_string());
+/// Who made a drag or selection, as the compositor marks its types.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Mark {
+    #[default]
+    Host,
+    /// A sandboxed program ([`SANDBOXED`]), with the app id the document portal lends it
+    /// documents under ([`SANDBOXED_APP`]) when known.
+    Sandboxed(Option<String>),
+}
+
+impl Mark {
+    /// The mark on a drag or selection offering `offered`.
+    pub fn of<S: AsRef<str>>(offered: &[S]) -> Mark {
+        if !sandboxed(offered) {
+            return Mark::Host;
+        }
+        let app = (offered.iter())
+            .filter_map(|m| m.as_ref().strip_prefix(SANDBOXED_APP))
+            .find(|app| portal_app_valid(app));
+        Mark::Sandboxed(app.map(str::to_string))
+    }
+
+    pub fn sandboxed(&self) -> bool {
+        matches!(self, Mark::Sandboxed(_))
+    }
+
+    /// The document portal app id of a sandboxed program's mark.
+    pub fn app(&self) -> Option<&str> {
+        match self {
+            Mark::Sandboxed(app) => app.as_deref(),
+            Mark::Host => None,
+        }
+    }
+
+    /// The types it adds to what a drag or selection offers; an app id the document portal could
+    /// not name is left out.
+    pub fn types(&self) -> Vec<String> {
+        let Mark::Sandboxed(app) = self else {
+            return Vec::new();
+        };
+        let app = app.as_deref().filter(|a| portal_app_valid(a));
+        std::iter::once(SANDBOXED.to_string())
+            .chain(app.map(|a| format!("{SANDBOXED_APP}{a}")))
+            .collect()
+    }
+}
+
+/// Whether `mime` is one of the compositor's marks ([`SANDBOXED`], [`SANDBOXED_APP`]).
+pub fn is_mark(mime: &str) -> bool {
+    mime == SANDBOXED || mime.starts_with(SANDBOXED_APP)
+}
+
+/// Mark `offered` with `mark`'s types, taking any mark the program offered itself off.
+pub fn mark_sandboxed(offered: &mut Vec<String>, mark: &Mark) {
+    offered.retain(|m| !is_mark(m));
+    offered.extend(mark.types());
+}
+
+/// Whether `id` can name an app under the document portal's `by-app`: a Flatpak app id
+/// ([`crate::flatpak::valid_app_id`]) or a snap's `snap.<instance name>`.
+fn portal_app_valid(id: &str) -> bool {
+    match id.strip_prefix("snap.") {
+        Some(name) => {
+            (1..=64).contains(&name.len())
+                && (name.bytes())
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
+        }
+        None => crate::flatpak::valid_app_id(id),
     }
 }
 
@@ -147,8 +213,22 @@ fn exported_below(root: &Path, path: &Path) -> bool {
 
 /// Whether `path` is [`portal_exported`] below `root` (the [`document_root`]) and opens beneath it
 /// with no link on the way ([`open_unlinked_below`]). The open can wait on the portal's mount.
-pub fn exported_unlinked(root: &Path, path: &Path) -> bool {
+fn exported_unlinked(root: &Path, path: &Path) -> bool {
     exported_below(root, path) && open_unlinked_below(root, path, libc::O_PATH).is_ok()
+}
+
+/// Whether `path` is [`exported_unlinked`] below `root` in a document the portal lends `app`: its
+/// `by-app/<app>/<document>` view is there. A None `app` is lent nothing. The opens can wait on
+/// the portal's mount.
+pub fn lent_unlinked(root: &Path, app: Option<&str>, path: &Path) -> bool {
+    let Some(app) = app.filter(|a| portal_app_valid(a)) else {
+        return false;
+    };
+    let Some(doc) = (path.strip_prefix(root).ok()).and_then(|r| r.components().next()) else {
+        return false;
+    };
+    let view = root.join("by-app").join(app).join(doc);
+    exported_unlinked(root, path) && open_unlinked_below(root, &view, libc::O_PATH).is_ok()
 }
 
 /// Opens `path` with `flags`. Below `root` (the [`document_root`]) it opens beneath that root and
@@ -169,11 +249,11 @@ pub fn open_unlinked_below(
     open_resolved(held.as_fd(), &c_path(rel)?, flags, resolve)
 }
 
-/// Whether a sandboxed program's `items` are taken: files only, each [`exported_unlinked`] below
-/// `root`.
-pub fn all_exported(root: &Path, items: &[Dropped]) -> bool {
+/// Whether the `items` of a sandboxed program the document portal knows as `app` are taken: files
+/// only, each [`lent_unlinked`] to it below `root`.
+pub fn all_lent(root: &Path, app: Option<&str>, items: &[Dropped]) -> bool {
     !items.is_empty()
-        && (items.iter()).all(|d| matches!(d, Dropped::File(p) if exported_unlinked(root, p)))
+        && (items.iter()).all(|d| matches!(d, Dropped::File(p) if lent_unlinked(root, app, p)))
 }
 
 /// The mime type to read a drag offering `offered` as, best first: a
@@ -358,27 +438,93 @@ mod tests {
         assert!(!portal_exported(&root.join("by-app")));
     }
 
+    const APP: &str = "org.example.App";
+
+    /// A document root holding document `abc` with `x.png`, lent to [`APP`], and document `def`
+    /// with `y.png`, lent to another app.
+    fn lending_root(t: &Path) -> PathBuf {
+        let root = t.join("doc");
+        for (doc, name, app) in [("abc", "x.png", APP), ("def", "y.png", "org.example.Other")] {
+            std::fs::create_dir_all(root.join(doc)).unwrap();
+            std::fs::write(root.join(doc).join(name), "png").unwrap();
+            std::fs::create_dir_all(root.join("by-app").join(app).join(doc)).unwrap();
+        }
+        root
+    }
+
     #[test]
-    fn a_sandboxed_list_is_taken_only_when_every_item_is_an_exported_file() {
+    fn a_sandboxed_list_is_taken_only_when_every_item_is_a_file_lent_to_its_app() {
         let t = tempfile::tempdir().unwrap();
-        let root = t.path().join("doc");
-        let doc = root.join("abc/x.png");
-        std::fs::create_dir_all(doc.parent().unwrap()).unwrap();
-        std::fs::write(&doc, "png").unwrap();
-        assert!(all_exported(&root, &[Dropped::File(doc.clone())]));
-        assert!(!all_exported(&root, &[]), "an empty list");
+        let root = lending_root(t.path());
+        let doc = Dropped::File(root.join("abc/x.png"));
+        let app = Some(APP);
+        assert!(all_lent(&root, app, std::slice::from_ref(&doc)));
+        assert!(!all_lent(&root, app, &[]), "an empty list");
         assert!(
-            !all_exported(
-                &root,
-                &[Dropped::File(doc.clone()), file("/home/u/.ssh/id_ed25519")]
-            ),
+            !all_lent(&root, app, &[doc.clone(), file("/home/u/.ssh/id_ed25519")]),
             "one path outside the document portal"
         );
         let link = Dropped::Url {
             url: "https://example.com".into(),
             title: None,
         };
-        assert!(!all_exported(&root, &[Dropped::File(doc), link]), "a link");
+        assert!(!all_lent(&root, app, &[doc.clone(), link]), "a link");
+        let other = Dropped::File(root.join("def/y.png"));
+        assert!(
+            !all_lent(&root, app, &[doc.clone(), other]),
+            "a document lent to another app"
+        );
+        assert!(!all_lent(&root, None, std::slice::from_ref(&doc)), "no app");
+        assert!(
+            !all_lent(&root, Some("../abc"), &[doc]),
+            "an app id the portal could not name"
+        );
+    }
+
+    #[test]
+    fn a_document_is_lent_only_through_its_own_view_and_never_by_app() {
+        let t = tempfile::tempdir().unwrap();
+        let root = lending_root(t.path());
+        let app = Some(APP);
+        assert!(lent_unlinked(&root, app, &root.join("abc/x.png")));
+        assert!(
+            !lent_unlinked(&root, app, &root.join("abc")),
+            "a document itself"
+        );
+        assert!(
+            !lent_unlinked(&root, app, &root.join("by-app").join(APP).join("abc/x.png")),
+            "a path through by-app"
+        );
+        let snap = root.join("by-app/snap.chat/abc");
+        std::fs::create_dir_all(snap).unwrap();
+        assert!(
+            lent_unlinked(&root, Some("snap.chat"), &root.join("abc/x.png")),
+            "a snap"
+        );
+    }
+
+    #[test]
+    fn the_mark_names_a_sandboxed_programs_portal_app_and_drops_a_forged_one() {
+        let ms = |m: &[&str]| m.iter().map(|m| m.to_string()).collect::<Vec<_>>();
+        let forged = format!("{SANDBOXED_APP}org.example.Other");
+        let own = format!("{SANDBOXED_APP}{APP}");
+        let mut offered = ms(&[URI_LIST, &forged, SANDBOXED]);
+        mark_sandboxed(&mut offered, &Mark::Sandboxed(Some(APP.into())));
+        assert_eq!(offered, ms(&[URI_LIST, SANDBOXED, &own]));
+        assert_eq!(Mark::of(&offered), Mark::Sandboxed(Some(APP.into())));
+        let mut offered = ms(&[URI_LIST, &forged]);
+        mark_sandboxed(&mut offered, &Mark::Host);
+        assert_eq!(offered, ms(&[URI_LIST]), "a host program's forged app");
+        assert_eq!(Mark::of(&offered), Mark::Host);
+        let mut offered = ms(&[URI_LIST]);
+        mark_sandboxed(&mut offered, &Mark::Sandboxed(Some("a/../b".into())));
+        assert_eq!(offered, ms(&[URI_LIST, SANDBOXED]), "an id no portal names");
+        assert_eq!(Mark::of(&offered), Mark::Sandboxed(None));
+        assert_eq!(
+            Mark::of(&ms(&[&forged])),
+            Mark::Host,
+            "an app type without the sandbox mark"
+        );
     }
 
     /// A document root holding `abc/dir/` with a file, a folder link and a file link that point

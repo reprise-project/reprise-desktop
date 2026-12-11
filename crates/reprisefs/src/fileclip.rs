@@ -1,7 +1,7 @@
 //! Files on the clipboard, offered and read by both the compositor and programs. GNOME's form says
 //! cut or copy in its first line; KDE offers a URI list and says it in [`KDE_CUT`] beside it.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::dropdata::{self, Dropped, GNOME_FILES, URI_LIST};
 
@@ -72,10 +72,13 @@ pub fn decode(mime: &str, bytes: &[u8]) -> FileClip {
     FileClip { paths, cut }
 }
 
-/// Whether a sandboxed program's clip is taken: a copy of files the document portal exported,
-/// which lends them read-only, so a cut of them is refused.
-pub fn sandboxed_list_taken(clip: &FileClip) -> bool {
-    !clip.cut && !clip.paths.is_empty() && (clip.paths.iter()).all(|p| dropdata::portal_exported(p))
+/// Whether the clip of a sandboxed program the document portal knows as `app` is taken: a copy of
+/// files the portal lends it below `root` ([`dropdata::lent_unlinked`]). The portal lends them
+/// read-only, so a cut of them is refused. The check can wait on the portal's mount.
+pub fn sandboxed_list_taken(root: &Path, app: Option<&str>, clip: &FileClip) -> bool {
+    !clip.cut
+        && !clip.paths.is_empty()
+        && (clip.paths.iter()).all(|p| dropdata::lent_unlinked(root, app, p))
 }
 
 pub fn is_cut_marker(bytes: &[u8]) -> bool {
@@ -173,19 +176,41 @@ mod tests {
     }
 
     #[test]
-    fn a_sandboxed_clip_is_taken_only_as_a_copy_of_document_portal_files() {
-        let doc = dropdata::document_root().join("abc/x.png");
-        let clip = |paths: &[&str], cut| FileClip {
-            paths: paths.iter().map(PathBuf::from).collect(),
+    fn a_sandboxed_clip_is_taken_only_as_a_copy_of_files_lent_to_its_app() {
+        let t = tempfile::tempdir().unwrap();
+        let root = t.path().join("doc");
+        for (doc, app) in [("abc", "org.example.App"), ("def", "org.example.Other")] {
+            std::fs::create_dir_all(root.join("by-app").join(app).join(doc)).unwrap();
+            std::fs::create_dir_all(root.join(doc)).unwrap();
+            std::fs::write(root.join(doc).join("x.png"), "png").unwrap();
+        }
+        let clip = |paths: &[&Path], cut| FileClip {
+            paths: paths.iter().map(|p| p.to_path_buf()).collect(),
             cut,
         };
-        let doc = doc.to_str().unwrap();
-        assert!(sandboxed_list_taken(&clip(&[doc], false)));
-        assert!(!sandboxed_list_taken(&clip(&[doc], true)), "a cut");
-        assert!(!sandboxed_list_taken(&clip(&[], false)), "no files");
+        let (doc, other) = (root.join("abc/x.png"), root.join("def/x.png"));
+        let key = Path::new("/home/u/.ssh/id_ed25519");
+        let app = Some("org.example.App");
+        assert!(sandboxed_list_taken(&root, app, &clip(&[&doc], false)));
         assert!(
-            !sandboxed_list_taken(&clip(&[doc, "/home/u/.ssh/id_ed25519"], false)),
+            !sandboxed_list_taken(&root, app, &clip(&[&doc], true)),
+            "a cut"
+        );
+        assert!(
+            !sandboxed_list_taken(&root, app, &clip(&[], false)),
+            "no files"
+        );
+        assert!(
+            !sandboxed_list_taken(&root, app, &clip(&[&doc, key], false)),
             "one path outside the document portal"
+        );
+        assert!(
+            !sandboxed_list_taken(&root, app, &clip(&[&doc, &other], false)),
+            "a document lent to another app"
+        );
+        assert!(
+            !sandboxed_list_taken(&root, None, &clip(&[&doc], false)),
+            "no app"
         );
     }
 }

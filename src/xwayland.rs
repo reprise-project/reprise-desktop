@@ -645,11 +645,10 @@ impl State {
         let Some(xwm) = self.xwayland.wm_id() else {
             return;
         };
-        let sandboxed = from.marked;
         match selection {
             SelectionTarget::Clipboard => {
                 self.clip.offered.clone_from(&mimes);
-                self.clip.sandboxed = sandboxed;
+                self.clip.mark = reprisefs::dropdata::Mark::of(&mimes);
                 set_data_device_selection(&self.dh, &self.seat, mimes, Owner::X11(xwm, from));
                 self.clipboard_changed();
             }
@@ -1294,7 +1293,7 @@ impl XwmHandler for State {
         match selection {
             SelectionTarget::Clipboard => {
                 self.clip.offered.clear();
-                self.clip.sandboxed = false;
+                self.clip.mark = reprisefs::dropdata::Mark::Host;
                 let kept = reason == SelectionGone::OwnerGone
                     && (self.clip_live_entry()).is_some_and(|id| self.clip_offer_entry(id));
                 if !kept {

@@ -27,7 +27,12 @@ struct Claim {
 /// What the seat offers for a claim marked or not.
 fn offer(mimes: &[String], marked: bool) -> Vec<String> {
     let mut offered = mimes.to_vec();
-    dropdata::mark_sandboxed(&mut offered, marked);
+    // An X11 program's claim names no app, as its owner is not known for sure.
+    let mark = match marked {
+        true => dropdata::Mark::Sandboxed(None),
+        false => dropdata::Mark::Host,
+    };
+    dropdata::mark_sandboxed(&mut offered, &mark);
     offered
 }
 
@@ -64,7 +69,7 @@ impl Claims {
         mut mimes: Vec<String>,
         by_focus: bool,
     ) -> (Offered, Vec<String>, bool) {
-        dropdata::mark_sandboxed(&mut mimes, false);
+        dropdata::mark_sandboxed(&mut mimes, &dropdata::Mark::Host);
         let files = dropdata::names_files(&mimes);
         let marked = by_focus || files;
         self.last += 1;

@@ -329,12 +329,27 @@ fn holds(path: &std::path::Path, zip: &std::path::Path) -> bool {
     }
 }
 
-/// Tests: the document portal's root for drops read off the loop, so it reaches the worker.
+/// Tests: the document portal's root for drops and pastes checked off the loop, so it reaches the
+/// worker.
 #[cfg(test)]
 static TEST_DOCUMENT_ROOT: std::sync::Mutex<Option<std::path::PathBuf>> =
     std::sync::Mutex::new(None);
 
-fn document_root() -> std::path::PathBuf {
+/// Tests: sets [`TEST_DOCUMENT_ROOT`] to a root holding `abc/x.png`, lent to `org.example.App`,
+/// and `def/x.png`, lent to `org.example.Other`. Every test that sets the root sets this one.
+#[cfg(test)]
+pub(crate) fn test_document_root() -> std::path::PathBuf {
+    let root = crate::harness::scratch().join("document-root");
+    for (doc, app) in [("abc", "org.example.App"), ("def", "org.example.Other")] {
+        std::fs::create_dir_all(root.join(doc)).unwrap();
+        std::fs::write(root.join(doc).join("x.png"), b"png").unwrap();
+        std::fs::create_dir_all(root.join("by-app").join(app).join(doc)).unwrap();
+    }
+    *TEST_DOCUMENT_ROOT.lock().unwrap() = Some(root.clone());
+    root
+}
+
+pub(crate) fn document_root() -> std::path::PathBuf {
     #[cfg(test)]
     if let Some(root) = TEST_DOCUMENT_ROOT.lock().unwrap().clone() {
         return root;
@@ -351,16 +366,16 @@ fn same_path(a: &std::path::Path, b: &std::path::Path) -> bool {
 
 /// A document portal key is traded for its files, which blocks on the bus: runs off the loop.
 /// A sandboxed program's link is taken only when it names no file, any other list only when
-/// [`dropdata::all_exported`].
-fn items(mime: &str, bytes: &[u8], sandboxed: bool) -> std::io::Result<Vec<Dropped>> {
+/// [`dropdata::all_lent`] to its `mark`'s app.
+fn items(mime: &str, bytes: &[u8], mark: &dropdata::Mark) -> std::io::Result<Vec<Dropped>> {
     if mime != dropdata::FILE_TRANSFER {
         let items = dropdata::decode(mime, bytes);
-        if sandboxed {
+        if mark.sandboxed() {
             let refused = match dropdata::is_link_mime(mime) {
                 true => (items.iter().any(|d| matches!(d, Dropped::File(_))))
                     .then_some("a sandboxed program's link names a file"),
-                false => (!dropdata::all_exported(&document_root(), &items)).then_some(
-                    "a sandboxed program's list names files outside the document portal",
+                false => (!dropdata::all_lent(&document_root(), mark.app(), &items)).then_some(
+                    "a sandboxed program's list names files the document portal does not lend it",
                 ),
             };
             if let Some(why) = refused {
@@ -565,9 +580,9 @@ impl State {
         let Some(target) = target else {
             return;
         };
-        let sandboxed = source.sandboxed();
+        let mark = source.mark();
         // A copy out of a compressed folder writes its files while the drop waits for them.
-        let staged = !sandboxed
+        let staged = !mark.sandboxed()
             && source
                 .metadata()
                 .is_some_and(|m| dropdata::staged(&m.mime_types));
@@ -586,7 +601,7 @@ impl State {
         };
         let work = move || -> crate::fsjobs::OnLoop {
             let got = reprisefs::pipe::read_bounded(&read, MAX_BYTES, wait)
-                .and_then(|bytes| items(mime, &bytes, sandboxed))
+                .and_then(|bytes| items(mime, &bytes, &mark))
                 .map(|items| sort(items, &target, dir.as_deref()));
             Box::new(move |state| state.drop_received(id, got))
         };
@@ -1163,7 +1178,7 @@ mod tests {
     }
 
     #[test]
-    fn a_sandboxed_programs_uri_list_drops_only_document_portal_files_and_its_portal_key_wins() {
+    fn a_sandboxed_programs_uri_list_drops_only_documents_lent_to_it_and_its_portal_key_wins() {
         use smithay::reexports::wayland_server::protocol::wl_data_source::WlDataSource;
         use wayland_client::{Proxy, protocol::wl_data_device_manager::DndAction as WcAction};
         crate::spawn::record();
@@ -1173,7 +1188,7 @@ mod tests {
         let dir = crate::harness::scratch().join("sandboxed-drop");
         std::fs::create_dir_all(&dir).unwrap();
         crate::desktopview::create(&mut h.state, dir.clone(), Default::default(), None);
-        let mut c = h.connect_sandboxed();
+        let mut c = h.connect_in_flatpak("org.example.App");
         let mut drop = |mimes: &[&str], uris: &str| {
             let theirs = c.data_source(mimes, format!("{uris}\r\n").as_bytes());
             theirs.set_actions(WcAction::Copy | WcAction::Move);
@@ -1215,16 +1230,21 @@ mod tests {
             }
             (targets, c.side.source_ends.clone())
         };
-        let root = crate::harness::scratch().join("sandboxed-drop-doc");
-        std::fs::create_dir_all(root.join("abc")).unwrap();
-        std::fs::write(root.join("abc/x.png"), b"png").unwrap();
-        *TEST_DOCUMENT_ROOT.lock().unwrap() = Some(root.clone());
+        let root = test_document_root();
         let exported = format!("file://{}/abc/x.png", root.display());
         let uris = Some(dropdata::URI_LIST.to_string());
         assert_eq!(
             drop(&[dropdata::URI_LIST], &exported),
             (vec![uris.clone()], vec![true]),
-            "a document portal file is taken"
+            "a document lent to it is taken"
+        );
+        assert_eq!(
+            drop(
+                &[dropdata::URI_LIST],
+                &format!("file://{}/def/x.png", root.display())
+            ),
+            (vec![uris.clone()], vec![false]),
+            "a document lent to another app is refused"
         );
         assert_eq!(
             drop(&[dropdata::URI_LIST], "file:///home/u/.ssh/id_ed25519"),

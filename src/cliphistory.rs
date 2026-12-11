@@ -18,7 +18,7 @@ use smithay::wayland::selection::data_device::data_device_selection_alive;
 
 use crate::clipboard::{Offer, TEXT_MIMES};
 use crate::compositor::State;
-use reprisefs::dropdata::SANDBOXED;
+use reprisefs::dropdata::{Mark, is_mark};
 
 pub const MAX_ENTRIES: usize = 25;
 pub const MAX_BYTES: usize = 10 << 20;
@@ -57,9 +57,9 @@ pub struct Entry {
     primary: Arc<[u8]>,
     pub offers: Vec<Offer>,
     pub thumb: Option<Canvas>,
-    /// Whether a sandboxed program set the selection, which holds its file list to the sandbox rule
+    /// Who set the selection: a sandboxed program's mark holds its file list to the sandbox rule
     /// when the entry is offered again.
-    pub sandboxed: bool,
+    pub mark: Mark,
 }
 
 impl Entry {
@@ -108,7 +108,7 @@ impl History {
         kind: Kind,
         primary: Arc<[u8]>,
         offers: Vec<Offer>,
-        sandboxed: bool,
+        mark: Mark,
     ) -> Option<u64> {
         let is_image = matches!(kind, Kind::Image { .. });
         let old = self.entries.iter().position(|e| {
@@ -127,7 +127,7 @@ impl History {
             primary,
             offers,
             thumb,
-            sandboxed,
+            mark,
         };
         if entry.size() > MAX_BYTES {
             return None;
@@ -207,7 +207,7 @@ pub fn plan(offered: &[String]) -> Vec<Step> {
             || o.starts_with("text/plain")
             || o == PNG
             || o == HINT
-            || o == SANDBOXED
+            || is_mark(o)
             || extras.contains(&o);
         if !skip && extras.len() < MAX_EXTRAS {
             extras.push(o);
@@ -232,7 +232,7 @@ impl Got {
                 got.text.get_or_insert(bytes.clone());
             } else if mime == PNG {
                 got.png = Some(bytes.clone());
-            } else if mime != HINT && mime != SANDBOXED {
+            } else if mime != HINT && !is_mark(mime) {
                 got.extras.push((mime.clone(), bytes.clone()));
             }
         }
@@ -293,7 +293,7 @@ pub struct Recorder {
 struct Capture {
     generation: u64,
     /// The selection's mark when the read began: the entry keeps it whatever holds the seat by its end.
-    sandboxed: bool,
+    mark: Mark,
     steps: VecDeque<Step>,
     step: Option<Step>,
     watch: Option<RegistrationToken>,
@@ -320,7 +320,7 @@ impl State {
             return;
         }
         if let Some(offers) = self.own_offers() {
-            self.record(Got::from_offers(&offers), self.clip.sandboxed);
+            self.record(Got::from_offers(&offers), self.clip.mark.clone());
             return;
         }
         let steps = plan(self.clip_offered());
@@ -337,7 +337,7 @@ impl State {
         r.generation += 1;
         r.capture = Some(Capture {
             generation: r.generation,
-            sandboxed: self.clip.sandboxed,
+            mark: self.clip.mark.clone(),
             steps: steps.into(),
             step: None,
             watch: None,
@@ -351,17 +351,15 @@ impl State {
     /// Put entry `id` back on the clipboard, held by Reprise and marked as its program's was.
     /// False when the entry is gone.
     pub(crate) fn clip_offer_entry(&mut self, id: u64) -> bool {
-        let Some((mut offers, sandboxed)) = (self.panels.history.history)
+        let Some((mut offers, mark)) = (self.panels.history.history)
             .get(id)
-            .map(|e| (e.offers.clone(), e.sandboxed))
+            .map(|e| (e.offers.clone(), e.mark.clone()))
         else {
             return false;
         };
-        if sandboxed {
-            offers.push((SANDBOXED.to_string(), Arc::from(&[][..])));
-        }
+        offers.extend((mark.types().into_iter()).map(|m| (m, Arc::from(&[][..]))));
         self.clip_offer_each(offers);
-        self.clip.sandboxed = sandboxed;
+        self.clip.mark = mark;
         true
     }
 
@@ -407,9 +405,9 @@ impl State {
         // The watch of the step before removed itself.
         c.buf = Vec::new();
         let Some(step) = c.steps.pop_front() else {
-            let (got, sandboxed) = (std::mem::take(&mut c.got), c.sandboxed);
+            let (got, mark) = (std::mem::take(&mut c.got), c.mark.clone());
             self.panels.history.capture = None;
-            self.record(got, sandboxed);
+            self.record(got, mark);
             return;
         };
         let generation = c.generation;
@@ -515,12 +513,12 @@ impl State {
         PostAction::Remove
     }
 
-    fn record(&mut self, got: Got, sandboxed: bool) {
+    fn record(&mut self, got: Got, mark: Mark) {
         let Some((kind, primary, offers)) = got.into_entry() else {
             return;
         };
         let r = &mut self.panels.history;
-        let Some(id) = r.history.push(kind, primary, offers, sandboxed) else {
+        let Some(id) = r.history.push(kind, primary, offers, mark) else {
             return;
         };
         r.live = Some(id);
@@ -639,7 +637,7 @@ mod tests {
 
     fn push_text(h: &mut History, s: &str) -> Option<u64> {
         let (k, p, o) = text(s);
-        h.push(k, p, o, false)
+        h.push(k, p, o, Mark::Host)
     }
 
     fn labels(h: &History) -> Vec<String> {
@@ -689,7 +687,7 @@ mod tests {
         };
         for fill in 1..=3 {
             let (k, p, o) = big(fill);
-            h.push(k, p, o, false).unwrap();
+            h.push(k, p, o, Mark::Host).unwrap();
         }
         assert_eq!(labels(&h), ["Image, 1x3", "Image, 1x2"]);
         let p: Arc<[u8]> = vec![0u8; MAX_BYTES + 1].into();
@@ -700,7 +698,7 @@ mod tests {
             },
             p.clone(),
             png_offer(p),
-            false,
+            Mark::Host,
         );
         assert_eq!(refused, None);
         assert_eq!(labels(&h).len(), 2);
@@ -952,7 +950,16 @@ mod tests {
         h.until("the history asks for the copy", |s| {
             s.panels.history.capture.is_some()
         });
-        assert!(h.state.panels.history.capture.as_ref().unwrap().sandboxed);
+        assert!(
+            h.state
+                .panels
+                .history
+                .capture
+                .as_ref()
+                .unwrap()
+                .mark
+                .sandboxed()
+        );
         h.state.clip_copy("Reprise's own");
         assert!(
             h.state.panels.history.capture.is_none(),
@@ -961,7 +968,7 @@ mod tests {
         h.run_for(20);
         let history = &h.state.panels.history.history;
         assert_eq!(labels(history), ["Reprise's own"]);
-        assert!(history.entries().all(|e| !e.sandboxed));
+        assert!(history.entries().all(|e| !e.mark.sandboxed()));
     }
 
     #[test]
@@ -975,7 +982,7 @@ mod tests {
                 png: Some(reprisekit::raster::to_png(&c).into()),
                 ..Got::default()
             };
-            h.state.record(got, false);
+            h.state.record(got, Mark::Host);
         }
         assert_eq!(
             h.state.panels.history.thumbs_in_flight, 1,
