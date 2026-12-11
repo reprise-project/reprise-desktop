@@ -996,12 +996,14 @@ fn format_params(modifiers: &[u64]) -> Vec<OwnedPod> {
                     spa_sys::SPA_FORMAT_VIDEO_framerate,
                     pod::Value::Fraction(Fraction { num: 0, denom: 1 }),
                 ),
+                // PipeWire fixates on this side's default when it lies in the producer's range,
+                // so the default is the max and the producer's own rate (the refresh rate) wins.
                 prop(
                     spa_sys::SPA_FORMAT_VIDEO_maxFramerate,
                     pod::Value::Choice(pod::ChoiceValue::Fraction(Choice(
                         ChoiceFlags::empty(),
                         ChoiceEnum::Range {
-                            default: Fraction { num: 60, denom: 1 },
+                            default: Fraction { num: 360, denom: 1 },
                             min: Fraction { num: 1, denom: 1 },
                             max: Fraction { num: 360, denom: 1 },
                         },
@@ -1131,6 +1133,35 @@ mod tests {
         // SAFETY: `ptr` maps `len` readable bytes while `map` lives.
         let got = unsafe { std::slice::from_raw_parts(map.ptr as *const u8, map.len) };
         assert_eq!(got, &data[4196..4496]);
+    }
+
+    #[test]
+    fn max_framerate_default_equals_its_max() {
+        let pods = format_params(&[0, 1]);
+        assert!(!pods.is_empty());
+        for owned in &pods {
+            let (_, value) = PodDeserializer::deserialize_any_from(&owned.0).expect("pod");
+            let pod::Value::Object(object) = value else {
+                panic!("a format is an object");
+            };
+            let rate = object
+                .properties
+                .iter()
+                .find(|p| p.key == spa_sys::SPA_FORMAT_VIDEO_maxFramerate)
+                .expect("every format offers maxFramerate");
+            let pod::Value::Choice(pod::ChoiceValue::Fraction(Choice(
+                _,
+                ChoiceEnum::Range { default, max, .. },
+            ))) = rate.value
+            else {
+                panic!("maxFramerate is a fraction range");
+            };
+            assert_eq!(
+                (default.num, default.denom),
+                (max.num, max.denom),
+                "the default is the range's max, 360/1"
+            );
+        }
     }
 
     fn held(buf: usize, generation: u64) -> Held {
