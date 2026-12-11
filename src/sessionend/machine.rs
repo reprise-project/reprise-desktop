@@ -299,7 +299,7 @@ pub(super) fn step(stage: Stage, event: Event, now: Instant) -> (Stage, Vec<Effe
         (Stage::Closing { .. }, Event::Tick { done: true }) => (
             Stage::Ending,
             vec![Finish {
-                override_inhibitors: false,
+                override_inhibitors: stage.critical(),
             }],
         ),
         (Stage::Closing { mode, .. }, Event::Tick { done: false }) => match mode {
@@ -576,7 +576,7 @@ mod tests {
                     "Cc ask",
                     "Cc ask",
                     "E endall finish!",
-                    "E finish",
+                    "E finish!",
                     "Cc",
                     "E endall finish!",
                     "Cc",
@@ -592,7 +592,7 @@ mod tests {
                     "Ccp ask",
                     "Ccp ask",
                     "E endall finish!",
-                    "E finish",
+                    "E finish!",
                     "Ccp prompt",
                     "E endall finish!",
                     "Ccp",

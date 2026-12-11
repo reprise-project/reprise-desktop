@@ -398,7 +398,7 @@ fn start(
     if state.locked_for(origin) {
         log::info!("session end: locked, nobody to ask");
         keep_session(state);
-        go_on(state, goal, cmd, aim, updates, false, password, critical);
+        go_on(state, goal, cmd, aim, updates, critical, password, critical);
         return;
     }
     let (tx, rx) = channel::channel::<Report>();
@@ -1158,6 +1158,12 @@ struct Run {
     updates: Updates,
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How each power attempt on this thread ran.
+    static ATTEMPTED: std::cell::RefCell<Vec<Run>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
 /// How long a power action may take to answer before Reprise gives up on it ([`late`]): logind
 /// stops waiting for a password after 25 s a call, and a Restart Into makes up to three.
 const ANSWER_WITHIN: Duration = Duration::from_secs(120);
@@ -1165,6 +1171,8 @@ const ANSWER_WITHIN: Duration = Duration::from_secs(120);
 /// Run `cmd` off the loop, on logind when it names a logind action, after doing `aim` with
 /// logind's restart target, then [`answered`].
 fn attempt(state: &mut State, act: Act, cmd: String, aim: Aim, how: Run) {
+    #[cfg(test)]
+    ATTEMPTED.with_borrow_mut(|a| a.push(how));
     let env = state.env.clone();
     let interactive = prompts(state) && !how.faded;
     let id = state.powering.begin();
@@ -6085,6 +6093,20 @@ mod tests {
             false,
         );
         assert!(h.state.session_fade.fading_out());
+    }
+
+    #[test]
+    fn a_locked_critical_battery_turns_off_over_logind_holds() {
+        let mut h = locked();
+        h.state.config.effects.session_fade = false;
+        ATTEMPTED.with_borrow_mut(Vec::clear);
+        begin_critical(&mut h.state, "false".into());
+        h.until("the turn off is attempted", |_| {
+            ATTEMPTED.with_borrow(|a| !a.is_empty())
+        });
+        let how = ATTEMPTED.with_borrow(|a| a[0]);
+        assert!(how.override_inhibitors, "{how:?}");
+        assert!(how.unattended, "{how:?}");
     }
 
     #[test]
