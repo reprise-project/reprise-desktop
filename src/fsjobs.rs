@@ -16,7 +16,7 @@ pub type OnLoop = Box<dyn FnOnce(&mut State) + Send>;
 
 type Work = Box<dyn FnOnce() -> OnLoop + Send>;
 
-/// Whether a job waiting for a thread is still wanted ([`FsJobs::drop_unwanted_starts`]).
+/// Whether a job waiting for a thread is still wanted ([`FsJobs::drop_unwanted`]).
 pub type Wanted = Box<dyn Fn() -> bool + Send>;
 
 /// Job threads running at once per pool. A job on a file system that never answers keeps its
@@ -48,6 +48,12 @@ pub struct FsJobs {
     /// from `starts` so a folder on a mount that does not answer leaves Explorer's starts their
     /// threads.
     folder_starts: Pool,
+    /// Reads of a drop's data, which wait on the dragging program for up to
+    /// [`crate::dnddrop::READ_TIMEOUT`] or a staged drop's longer wait.
+    drops: Pool,
+    /// How long a drop on a field waits for a thread before it is refused; None for
+    /// [`crate::dnddrop::READ_TIMEOUT`]. Tests shorten it.
+    pub drop_wait: Option<Duration>,
     /// How long an action or a drop waits before it gives up; None for [`ACTION_DEADLINE`].
     /// Tests shorten it.
     pub deadline: Option<Duration>,
@@ -111,6 +117,10 @@ impl FsJobs {
         self.start_wait.unwrap_or(START_WAIT)
     }
 
+    pub fn drop_wait(&self) -> Duration {
+        self.drop_wait.unwrap_or(crate::dnddrop::READ_TIMEOUT)
+    }
+
     /// Takes every action thread, as actions hung on a dead mount do: later actions wait.
     #[cfg(test)]
     pub fn hold_action_threads(&self) {
@@ -139,9 +149,9 @@ impl FsJobs {
         self.folder_starts.waiting.len()
     }
 
-    /// Drops the starts of either kind waiting for a thread that are no longer wanted.
-    pub fn drop_unwanted_starts(&mut self) {
-        for pool in [&mut self.starts, &mut self.folder_starts] {
+    /// Drops the starts and drop reads waiting for a thread that are no longer wanted.
+    pub fn drop_unwanted(&mut self) {
+        for pool in [&mut self.starts, &mut self.folder_starts, &mut self.drops] {
             (pool.waiting).retain(|(_, wanted)| wanted.as_ref().is_none_or(|w| w()));
             if pool.waiting.is_empty() {
                 pool.stalled_since = None;
@@ -160,6 +170,23 @@ impl FsJobs {
     #[cfg(test)]
     pub fn hold_folder_start_threads(&mut self, held: bool) {
         self.hold(folder_starts, held);
+    }
+
+    /// [`FsJobs::hold_start_threads`] for the drop reads.
+    #[cfg(test)]
+    pub fn hold_drop_threads(&mut self, held: bool) {
+        self.hold(drops, held);
+    }
+
+    #[cfg(test)]
+    pub fn drops_waiting(&self) -> usize {
+        self.drops.waiting.len()
+    }
+
+    /// No drop read runs or waits.
+    #[cfg(test)]
+    pub fn drops_idle(&self) -> bool {
+        self.drops.idle()
     }
 
     #[cfg(test)]
@@ -191,6 +218,7 @@ impl FsJobs {
         self.actions.start_waiting(&tx, "file actions", now);
         self.starts.start_waiting(&tx, "program starts", now);
         self.folder_starts.start_waiting(&tx, "folder starts", now);
+        self.drops.start_waiting(&tx, "drop reads", now);
     }
 }
 
@@ -208,6 +236,10 @@ fn starts(jobs: &mut FsJobs) -> &mut Pool {
 
 fn folder_starts(jobs: &mut FsJobs) -> &mut Pool {
     &mut jobs.folder_starts
+}
+
+fn drops(jobs: &mut FsJobs) -> &mut Pool {
+    &mut jobs.drops
 }
 
 impl Pool {
@@ -463,7 +495,7 @@ impl State {
 
     /// [`State::spawn_fs_job`] for a start Explorer asked for, on at most [`MAX_THREADS`]
     /// threads of its own; one waiting for a thread waits while `wanted` says so
-    /// ([`FsJobs::drop_unwanted_starts`]).
+    /// ([`FsJobs::drop_unwanted`]).
     pub fn spawn_start_job<W>(&mut self, work: W, wanted: Wanted) -> bool
     where
         W: FnOnce() -> OnLoop + Send + 'static,
@@ -478,6 +510,15 @@ impl State {
         W: FnOnce() -> OnLoop + Send + 'static,
     {
         self.spawn_on(folder_starts, "folder starts", work, Some(wanted))
+    }
+
+    /// [`State::spawn_fs_job`] for reading a drop's data, on at most [`MAX_THREADS`] threads of
+    /// its own; one waiting for a thread waits while `wanted` says so.
+    pub fn spawn_drop_job<W>(&mut self, work: W, wanted: Option<Wanted>) -> bool
+    where
+        W: FnOnce() -> OnLoop + Send + 'static,
+    {
+        self.spawn_on(drops, "drop reads", work, wanted)
     }
 
     fn spawn_on<W>(

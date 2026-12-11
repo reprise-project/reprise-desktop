@@ -1234,7 +1234,7 @@ impl State {
             if let Some(done) = late {
                 log::warn!("start {what:?} for Explorer waited {wait:?} for a thread; not made");
                 done(Err(std::io::Error::from_raw_os_error(libc::ETIMEDOUT)));
-                state.fsjobs.drop_unwanted_starts();
+                state.fsjobs.drop_unwanted();
             }
             TimeoutAction::Drop
         });
@@ -1284,7 +1284,7 @@ impl State {
         let (env, launch) = (self.env.clone(), launch.clone());
         let program = argv.first().cloned();
         let (asked, wait) = (std::time::Instant::now(), self.fsjobs.start_wait());
-        self.fsjobs.drop_unwanted_starts();
+        self.fsjobs.drop_unwanted();
         let queued = self.spawn_folder_start_job(
             move || {
                 if !dir.is_dir() {

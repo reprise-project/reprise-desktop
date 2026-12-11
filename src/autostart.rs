@@ -264,7 +264,7 @@ fn start_again(state: &mut State, e: Entry) {
     let (terminal, env) = (state.config.terminal.clone(), state.env.clone());
     let (asked, wait) = (Instant::now(), state.fsjobs.start_wait());
     let (id, late) = (e.id.clone(), e.id.clone());
-    state.fsjobs.drop_unwanted_starts();
+    state.fsjobs.drop_unwanted();
     let queued = state.spawn_folder_start_job(
         move || {
             let pid = start(&e, &terminal, &env);

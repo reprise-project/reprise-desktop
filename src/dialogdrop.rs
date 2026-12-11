@@ -6,11 +6,14 @@
 //! `dnddrop`'s does; the drop is always a copy.
 
 use std::os::fd::OwnedFd;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use reprisefs::dropdata::{self, Dropped};
 use reprisekit::textedit::DropLine;
 use smithay::{
     input::dnd::{DndAction, Source},
+    reexports::calloop::timer::{TimeoutAction, Timer},
     reexports::wayland_server::protocol::wl_data_device_manager::DndAction as WlDndAction,
     utils::{IsAlive, Logical, Point},
 };
@@ -276,7 +279,9 @@ impl State {
         self.field_read(source, over);
     }
 
-    /// Read `source`'s data as `over.mime`, then hand it to `field_received`.
+    /// Read `source`'s data as `over.mime` on a drop read's thread, then hand it to
+    /// `field_received`. A read still waiting for a thread after [`crate::fsjobs::FsJobs::drop_wait`]
+    /// is refused, as a failed one is, and never runs.
     fn field_read(&mut self, source: SeatSource, over: FieldOver) {
         let (read, write) = match std::io::pipe() {
             Ok((r, w)) => (OwnedFd::from(r), OwnedFd::from(w)),
@@ -288,14 +293,37 @@ impl State {
             }
         };
         source.send(over.mime, write);
-        self.spawn_job(move || {
+        // Set once by whichever comes first: the read starting, or the wait for a thread ending.
+        let claimed = Arc::new(AtomicBool::new(false));
+        let wait = self.fsjobs.drop_wait();
+        let (late, refused) = (Arc::clone(&claimed), source.clone());
+        let timer = Timer::from_duration(wait);
+        let armed = self.handle.insert_source(timer, move |_, _, state| {
+            if !late.swap(true, Ordering::AcqRel) {
+                log::warn!("field drop: waited {wait:?} for a thread; refused");
+                refused.refuse();
+                state.field_let_go(over);
+                state.fsjobs.drop_unwanted();
+            }
+            TimeoutAction::Drop
+        });
+        if let Err(e) = armed {
+            log::warn!("field drop: no wait limit: {}", e.error);
+        }
+        let unclaimed = Arc::clone(&claimed);
+        let wanted = Box::new(move || !unclaimed.load(Ordering::Acquire));
+        let work = move || -> crate::fsjobs::OnLoop {
+            if claimed.swap(true, Ordering::AcqRel) {
+                return Box::new(|_| {});
+            }
             let got = reprisefs::pipe::read_bounded(
                 &read,
                 crate::dnddrop::MAX_BYTES,
                 crate::dnddrop::READ_TIMEOUT,
             );
             Box::new(move |state| state.field_received(source, over, got))
-        });
+        };
+        self.spawn_drop_job(work, Some(wanted));
     }
 
     fn field_received(
