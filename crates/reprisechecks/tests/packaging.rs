@@ -671,7 +671,7 @@ fn auth_stack(dir: &Path, service: &str) -> (Vec<String>, Vec<String>) {
 }
 
 #[test]
-fn the_deb_password_stacks_check_the_password_with_pam_unix_and_no_reader() {
+fn the_deb_password_stacks_check_faillock_and_the_password_with_pam_unix_and_no_reader() {
     let tree = std::env::temp_dir().join(format!("reprise-deb-pam-{}", std::process::id()));
     let pam = tree.join("etc/pam.d");
     std::fs::create_dir_all(&pam).unwrap();
@@ -689,6 +689,11 @@ fn the_deb_password_stacks_check_the_password_with_pam_unix_and_no_reader() {
             modules.iter().any(|m| m == "pam_unix.so"),
             "{service}: {modules:?}"
         );
+        let at = |name: &str| modules.iter().position(|m| m == name);
+        assert!(
+            at("pam_faillock.so") < at("pam_unix.so") && at("pam_faillock.so").is_some(),
+            "{service} asks pam_faillock before pam_unix: {modules:?}"
+        );
         assert!(
             !modules.iter().any(|m| m == "pam_fprintd.so"),
             "{service}: {modules:?}"
@@ -698,6 +703,16 @@ fn the_deb_password_stacks_check_the_password_with_pam_unix_and_no_reader() {
             "{service} includes no auth stack outside the package: {outside:?}"
         );
     }
+    let check = std::fs::read_to_string(pam.join("reprise-password-auth")).unwrap();
+    assert!(
+        check.lines().any(|l| l.split_whitespace().eq([
+            "auth",
+            "requisite",
+            "pam_faillock.so",
+            "preauth"
+        ])),
+        "reprise-password-auth: a locked account stops at pam_faillock's requisite preauth"
+    );
     let (modules, _) = auth_stack(&pam, "reprise-fingerprint");
     assert!(modules.iter().any(|m| m == "pam_fprintd.so"), "{modules:?}");
     std::fs::remove_dir_all(&tree).unwrap();

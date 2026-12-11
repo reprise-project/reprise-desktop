@@ -57,7 +57,7 @@ To build the `.deb` from a checkout on Ubuntu 26.04:
 
 Use `rustup` because Ubuntu's `rustc` is older than the workspace's `rust-version`. The built package lands in `~/.cache/reprise-deb/`.
 
-Ubuntu lacks `system-auth` and `system-login`, so the `.deb` adds `reprise-system-login` and `reprise-password-auth` (`pam_unix` and `pam_cap`). This stops `common-auth` from waiting for a fingerprint before asking for a password. Add extra auth modules such as `sss` or `krb5` to `reprise-password-auth`.
+Ubuntu lacks `system-auth` and `system-login`, so the `.deb` adds `reprise-system-login` and `reprise-password-auth` (`pam_faillock` `preauth`, `pam_unix` and `pam_cap`). This stops `common-auth` from waiting for a fingerprint before asking for a password. Reprise's local password prompts never read `common-auth`: they refuse an account a `pam_faillock` profile there has locked, but count no failures of their own and skip any other module added there. Add extra auth modules such as `sss`, `krb5`, a second factor or `pam_faillock` `authfail` to `reprise-password-auth`.
 
 | | Reprise needs | Ubuntu 26.04 | Ubuntu 24.04 |
 |---|---|---|---|
