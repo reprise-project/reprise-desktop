@@ -306,9 +306,24 @@ fn click_at(ex: &mut Explorer, x: i32, y: i32, ctx: &mut Ctx) -> Reply {
 /// behind other tests' reads in the process-wide listing pool, so it gets a whole [`LIST_WAIT`].
 #[track_caller]
 pub(crate) fn wake_until(ex: &mut Explorer, ctx: &mut Ctx, done: impl Fn(&Explorer) -> bool) {
+    wake_until_seen(ex, ctx, done, |_| "nothing named".into());
+}
+
+/// [`wake_until`], failing with what `seen` reads off `ex` when the wait runs out.
+#[track_caller]
+pub(crate) fn wake_until_seen(
+    ex: &mut Explorer,
+    ctx: &mut Ctx,
+    done: impl Fn(&Explorer) -> bool,
+    seen: impl Fn(&Explorer) -> String,
+) {
     let end = std::time::Instant::now() + LIST_WAIT;
     while !done(ex) {
-        assert!(std::time::Instant::now() < end, "the read landed");
+        assert!(
+            std::time::Instant::now() < end,
+            "the read landed; saw {}",
+            seen(ex)
+        );
         std::thread::sleep(std::time::Duration::from_millis(10));
         ex.wake(ctx);
     }

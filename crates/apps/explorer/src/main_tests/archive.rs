@@ -660,6 +660,18 @@ fn password_box(ex: &Explorer) -> Option<(String, &crate::zipkey::Unlocks)> {
     Some((status, unlocks))
 }
 
+/// The box up and the extract job's state, for a wait that ran out.
+fn up(ex: &Explorer) -> String {
+    let dialog = match ex.dialog() {
+        None => "no box".to_owned(),
+        Some(Dialog::Message { title, text, .. }) => format!("box {title:?}: {text:?}"),
+        Some(Dialog::Unlock(..)) => format!("password box {:?}", password_box(ex).map(|b| b.0)),
+        Some(_) => "another box".to_owned(),
+    };
+    let job = (ex.extracting.as_ref()).map(|e| e.job.meter().snapshot());
+    format!("{dialog}, {} boxes behind, job {job:?}", ex.boxes_waiting())
+}
+
 #[test]
 fn an_encrypted_zip_asks_its_password_until_one_opens_it_then_not_again_in_the_window() {
     use crate::zipkey::Unlocks;
@@ -842,11 +854,10 @@ fn extract_all_of_an_encrypted_zip_asks_its_password_until_one_opens_it() {
     let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
     ex.extract_into(vec![zip], to.clone(), &ctx);
     let asked = |ex: &Explorer, status: &str| matches!(password_box(ex), Some((s, Unlocks::Extract(_))) if s == status);
-    wake_until(&mut ex, &mut ctx, |ex| asked(ex, ""));
+    wake_until_seen(&mut ex, &mut ctx, |ex| asked(ex, ""), up);
     give_password(&mut ex, "nope", &mut ctx);
-    wake_until(&mut ex, &mut ctx, |ex| {
-        asked(ex, "The password is not correct.")
-    });
+    let wrong = |ex: &Explorer| asked(ex, "The password is not correct.");
+    wake_until_seen(&mut ex, &mut ctx, wrong, up);
     give_password(&mut ex, "pw", &mut ctx);
     ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
     assert_eq!(

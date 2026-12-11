@@ -874,15 +874,17 @@ fn extract(
                         }
                         if fails && stat.is_none() {
                             // Only a failed entry's line: a name that landed says nothing.
+                            let name = failed_name(entry, &encrypted);
                             let entry_locked = crate::archive::locked(entry);
-                            let entry_garbled = crate::archive::garbled(entry);
+                            // An unencrypted entry garbled is a read error, not a wrong key.
+                            let entry_garbled = name.is_some() && crate::archive::garbled(entry);
                             locked |= entry_locked;
                             garbled |= entry_garbled;
                             // A key that passed an entry's check and garbled it is tried on it
                             // first again, so it goes alone with the next key; and so does an
                             // entry its own key did not open.
                             if (entry_garbled || *alone && entry_locked)
-                                && let Some(name) = failed_name(entry, &encrypted)
+                                && let Some(name) = name
                             {
                                 failed.push(name.to_vec());
                             }
@@ -2102,6 +2104,46 @@ mod tests {
         assert_eq!(
             (read("a.txt"), read("b.txt")),
             ("first".into(), "second".into())
+        );
+    }
+
+    #[test]
+    fn a_garbled_unencrypted_file_with_the_right_password_is_a_read_error() {
+        let t = tempfile::tempdir().unwrap();
+        let parts = [
+            (OsStr::new("plain.txt"), "plain text first", None),
+            (OsStr::new("secret.txt"), "secret", Some("pw")),
+        ];
+        let zip = crate::archive::tests::joined_zip(t.path(), &parts, "mixed.zip");
+        let mut bytes = std::fs::read(&zip).unwrap();
+        let le = |at: usize| usize::from(u16::from_le_bytes([bytes[at], bytes[at + 1]]));
+        // One bit of plain.txt's deflated data, so it reads back with a bad CRC.
+        let data = 30 + le(26) + le(28);
+        bytes[data + 1] ^= 1;
+        std::fs::write(&zip, bytes).unwrap();
+        std::fs::create_dir(t.path().join("out")).unwrap();
+        let got = run_keyed(
+            vec![Archive {
+                src: zip,
+                here: false,
+                to: Some(t.path().join("out")),
+            }],
+            Decision::Abort,
+            &[Some("pw"), None],
+        );
+        assert!(
+            matches!(
+                &got[..],
+                [
+                    ArchiveEvent::Locked {
+                        index: 0,
+                        ask: Ask::First
+                    },
+                    ArchiveEvent::Failed { index: 0, .. },
+                    ArchiveEvent::Finished,
+                ]
+            ),
+            "{got:?}"
         );
     }
 
