@@ -679,4 +679,57 @@ mod tests {
         assert!(h.state.console_locked(), "the console stays locked");
         assert!(holds_input(&h.state), "the newer locker keeps its lock");
     }
+
+    const KEY_A: u32 = 30;
+
+    /// Asserts locker `l` holds the keyboard on `surface` and hears a tapped key.
+    fn locker_hears_keys(
+        h: &mut crate::harness::Harness,
+        l: &mut crate::harness::TestClient,
+        surface: &wayland_client::protocol::wl_surface::WlSurface,
+    ) {
+        let focus = h.state.seat.get_keyboard().unwrap().current_focus();
+        assert!(
+            focus.is_some_and(|s| is_lock_surface(&h.state, &s)),
+            "the lock surface keeps the keyboard"
+        );
+        l.side.keys.clear();
+        h.key(KEY_A, true);
+        h.key(KEY_A, false);
+        h.roundtrip(l);
+        assert_eq!(l.side.keyboard_focus.as_ref(), Some(surface));
+        assert_eq!(
+            l.side.keys,
+            [(KEY_A, true), (KEY_A, false)],
+            "the locker hears the key"
+        );
+    }
+
+    #[test]
+    fn destroying_the_last_window_keeps_the_locker_focused() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+        assert_eq!(h.state.focused, Some(t.id));
+        let mut l = h.connect();
+        let (_lock, surface) = h.map_lock_surface(&mut l);
+        c.destroy(t);
+        h.roundtrip(&mut c);
+        assert!(h.state.windows.is_empty());
+        locker_hears_keys(&mut h, &mut l, &surface);
+    }
+
+    #[test]
+    fn a_flyout_going_away_under_the_locker_keeps_it_focused() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut l = h.connect();
+        let (_lock, surface) = h.map_lock_surface(&mut l);
+        let mut f = h.connect();
+        h.map_flyout(&mut f);
+        f.hang_up();
+        h.run_for(50);
+        locker_hears_keys(&mut h, &mut l, &surface);
+    }
 }

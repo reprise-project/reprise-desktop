@@ -685,17 +685,21 @@ impl State {
     }
 
     /// Send the seat's keyboard focus to `surface`, or take it from every surface
-    /// with None. While the desktop is locked, every surface but the locker's own is ignored; a
-    /// rolled-up window's surface gets None.
+    /// with None. While the desktop is locked, every surface but the locker's own is ignored, and
+    /// None leaves a locker's surface its keyboard; a rolled-up window's surface gets None.
     pub fn enter_keyboard(
         &mut self,
         surface: Option<smithay::reexports::wayland_server::protocol::wl_surface::WlSurface>,
     ) {
-        if let Some(s) = &surface
-            && self.desktop_locked()
-            && !crate::sessionlock::is_lock_surface(self, s)
-        {
-            return;
+        if self.desktop_locked() {
+            let refused = match &surface {
+                Some(s) => !crate::sessionlock::is_lock_surface(self, s),
+                None => (self.seat.get_keyboard().and_then(|k| k.current_focus()))
+                    .is_some_and(|f| crate::sessionlock::is_lock_surface(self, &f)),
+            };
+            if refused {
+                return;
+            }
         }
         let surface =
             surface.filter(|s| !(self.windows.iter()).any(|w| w.shaded && w.wl_surface() == s));
