@@ -1,6 +1,6 @@
 //! Explorer's modal dialogs in a child window: the error box, the delete and replace confirmations, the Open With chooser, the Properties sheet's Advanced Attributes, Confirm Attribute Changes and Change Icon, the Move and Copy folder picker (`browse`), Unlock Drive, and Connect to Server with its password and question boxes.
 //!
-//! One child at a time: a box raised while another is up waits for it ([`Explorer::raise`]). Two stack instead: the chooser's and the shortcut wizard's Browse... open the file picker (`PROGRAM_BROWSE`) over them, and a refused name or a failed Make New Folder in the Move/Copy picker raises its error box (`browse::ERROR`). The message, question, confirm and replace boxes keep only their fields and focused button, so their [`Form`] is rebuilt per event ([`Explorer::box_form`]); the chooser keeps an `openwith` control that takes its own events ([`crate::openwith`]).
+//! One child at a time: a box raised while another is up waits for it ([`Explorer::raise`]). Two stack instead: the chooser's and the shortcut wizard's Browse... open the file picker (`PROGRAM_BROWSE`) over them, and a refused name or a failed Make New Folder in the Move/Copy picker raises its error box (`browse::ERROR`). The message, question, confirm and replace boxes keep only their fields and focused button, so their [`Form`] is built again for each draw and key ([`Explorer::box_form`]), and the pointer acts on the form drawn last ([`Explorer::box_shown`]): a button held there draws pressed and acts on its release over it; the chooser keeps an `openwith` control that takes its own events ([`crate::openwith`]).
 
 use crate::icons::{IconSlot, land_picture};
 use crate::place;
@@ -8,6 +8,7 @@ use crate::props_dialog::{ADV_CANCEL, ADV_OK, ATTR_CANCEL, ATTR_OK, ATTR_SIZE, A
 use crate::zipkey::Unlocks;
 use crate::{BTN_LEFT, Explorer};
 use repriseapp::filedlg::Host;
+use repriseapp::oneshot::Step;
 use repriseapp::unlock::Unlock;
 use repriseapp::{Caption, Child, Ctx, Event, PointerInput, Reply, WinId};
 use reprisekit::controls::aboutbox;
@@ -77,7 +78,7 @@ pub struct Confirm {
     /// for good when the bool is set.
     pub in_zip: Option<(PathBuf, bool)>,
     /// A consent box ([`Form::set_consent`]) holds keys and presses back until this wait passes;
-    /// kept here, as the box's form is rebuilt per event.
+    /// kept here, as the box's form is built again for each draw and key.
     pub consent: Option<form::Arm>,
     /// The question before the launcher `paths[0]`, not allowed to launch yet, opens, as read:
     /// Allow Launching marks and launches it while it holds these bytes ([`Explorer::ask_launcher`]).
@@ -254,7 +255,7 @@ pub enum Dialog {
         warning: bool,
     },
     Confirm(Confirm),
-    /// Confirm File or Folder Replace; its form is rebuilt per event.
+    /// Confirm File or Folder Replace; its form is built again for each draw and key.
     Replace(Box<ReplaceAsk>),
     // Boxed: the picker it can hold carries a whole file dialog, which would bloat every variant.
     ChooseProgram(Box<ChooseProgram>),
@@ -1292,7 +1293,6 @@ impl Explorer {
         }
         // The kept form is drawn itself, not a copy: it keeps the sizes of
         // the look it was drawn in, which its hit test then reads.
-        let built;
         let form = match self.dialogs.up() {
             Some(Dialog::AttrConfirm(a)) => &a.form,
             Some(Dialog::Advanced { form, .. }) => form,
@@ -1304,26 +1304,33 @@ impl Explorer {
             Some(Dialog::Organize(o)) => &o.form,
             Some(Dialog::Connect(b)) => &b.form,
             Some(Dialog::Login(b)) => &b.form,
-            Some(_) => match self.box_form(ctx.size) {
-                Some(f) => {
-                    built = f;
-                    &built
+            Some(_) => {
+                if let Some(f) = self.box_form(ctx.size) {
+                    self.box_shown().show(f, |f| self.draw_form(c, f));
                 }
-                None => return,
-            },
+                return;
+            }
             None => return,
         };
-        form::draw(
-            c,
-            &self.dialog_text,
-            &Paint {
-                s: 1,
-                ..self.forms.paint()
-            },
-            form,
-            true,
-            self.forms.fonts.size_px,
-        );
+        self.draw_form(c, form);
+    }
+
+    pub(crate) fn draw_form(&self, c: &mut Canvas, f: &Form) {
+        let p = Paint {
+            s: 1,
+            ..self.forms.paint()
+        };
+        form::draw(c, &self.dialog_text, &p, f, true, self.forms.fonts.size_px);
+    }
+
+    /// The form the text box up drew last ([`repriseapp::oneshot::Shown`]): the pointer acts on
+    /// it. Another box up starts with none, so it never takes a button held on the last.
+    fn box_shown(&self) -> std::cell::Ref<'_, repriseapp::oneshot::Shown> {
+        let id = self.dialogs.up_id();
+        if self.box_shown.borrow().0 != id {
+            *self.box_shown.borrow_mut() = (id, Default::default());
+        }
+        std::cell::Ref::map(self.box_shown.borrow(), |(_, shown)| shown)
     }
 
     pub fn access_dialog(&self, tree: &mut reprisekit::access::Tree, ctx: &Ctx) {
@@ -1424,7 +1431,7 @@ impl Explorer {
         if matches!(self.dialogs.up(), Some(Dialog::Unlock(..))) {
             return self.zip_key_event(ev, ctx);
         }
-        // The boxes that keep a form (attribute confirm, Advanced Attributes, Change Icon) take their events in place; the text boxes rebuild theirs per event.
+        // The boxes that keep a form (attribute confirm, Advanced Attributes, Change Icon) take their events in place. The text boxes build theirs again for each key; the pointer acts on the form drawn last ([`Explorer::box_shown`]).
         let kept = match self.dialogs.up_mut() {
             Some(Dialog::AttrConfirm(a)) => Some(&mut a.form),
             Some(Dialog::Advanced { form, .. }) => Some(form),
@@ -1473,15 +1480,19 @@ impl Explorer {
                     }
                     None => return Reply::none(),
                 },
-                Event::Pointer(PointerInput::Press {
-                    x,
-                    y,
-                    button: BTN_LEFT,
-                    ..
-                }) => {
-                    let hit = f.hit(x, y, &self.dialog_text, self.forms.fonts.size_px);
-                    f.click(hit);
-                    f.release()
+                Event::Pointer(_) | Event::Blink => {
+                    let step = repriseapp::oneshot::event(
+                        &ev,
+                        &self.dialog_text,
+                        &self.forms,
+                        &self.box_shown(),
+                        || f.clone(),
+                    );
+                    match step {
+                        Step::Out(out) => out,
+                        Step::Redraw => return Reply::redraw(),
+                        Step::None | Step::Closed => return Reply::none(),
+                    }
                 }
                 _ => return Reply::none(),
             }

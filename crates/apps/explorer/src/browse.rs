@@ -7,6 +7,7 @@ use crate::place::Place;
 use crate::{BTN_LEFT, Explorer};
 use repriseapp::BTN_MIDDLE;
 use repriseapp::listjob::Job;
+use repriseapp::oneshot::{Shown, Step};
 use repriseapp::{Ctx, Event, PointerInput, Reply};
 use reprisefs::names::Verdict;
 use reprisefs::ops::DropOp;
@@ -14,7 +15,6 @@ use reprisekit::controls::browsefolder::{self, BrowseFolder};
 use reprisekit::controls::form::{self, FocusedEdit, Form};
 use reprisekit::controls::msgbox;
 use reprisekit::controls::treeview::{self, Style, TreeView};
-use reprisekit::look::Paint;
 use reprisekit::pointer::DoubleClick;
 use reprisekit::raster::Canvas;
 use reprisekit::textedit::keysym;
@@ -48,7 +48,7 @@ pub struct Browse {
     /// A Make New Folder or a rename still on disk (a dead mount); another is ignored until it lands.
     pub making: Option<Making>,
     pub clicks: DoubleClick<Option<browsefolder::Hit>>,
-    pub refused: Option<Refused>,
+    pub refused: Option<Box<Refused>>,
     /// Copy To Folder... in a compressed folder: the archive and its entries' paths, taken when
     /// the picker opened, which copy out once a folder is picked.
     pub(crate) archive_picks: Option<crate::extracting::Picks>,
@@ -97,6 +97,8 @@ pub struct Refused {
     pub text: String,
     /// The node whose rename box OK opens again, and the name it held.
     pub rename: Option<(reprisekit::controls::treeview::Path, String)>,
+    /// The error box's form drawn last, which the pointer acts on.
+    pub shown: Shown,
 }
 
 impl Browse {
@@ -529,11 +531,12 @@ impl Explorer {
             Some(Ok(made)) => made,
             Some(Err(text)) => {
                 self.wear_error_icon(ctx);
-                b.refused = Some(Refused {
+                b.refused = Some(Box::new(Refused {
                     title: make_error_title(),
                     text,
                     rename: None,
-                });
+                    shown: Shown::default(),
+                }));
                 return self.put_back_picker(b, Reply::redraw_all());
             }
         };
@@ -642,11 +645,12 @@ impl Explorer {
             Renamed::Refused(text) => {
                 log::warn!("explorer: naming {} failed: {text}", from.display());
                 self.wear_error_icon(ctx);
-                b.refused = Some(Refused {
+                b.refused = Some(Box::new(Refused {
                     title: rename_error_title(),
                     text,
                     rename: Some((path, old)),
-                });
+                    shown: Shown::default(),
+                }));
                 return false;
             }
             Renamed::Done(to, id, kids) => (to, id, kids),
@@ -882,11 +886,15 @@ impl Explorer {
         landed
     }
 
-    pub fn browse_error_fields(&self) -> Option<msgbox::Fields> {
+    fn refused_up(&self) -> Option<&Refused> {
         let Some(Dialog::Browse(b)) = self.dialogs.up() else {
             return None;
         };
-        let r = b.refused.as_ref()?;
+        b.refused.as_deref()
+    }
+
+    pub fn browse_error_fields(&self) -> Option<msgbox::Fields> {
+        let r = self.refused_up()?;
         Some(msgbox::Fields {
             text: r.text.clone(),
             icon: self.error_icon(),
@@ -911,18 +919,16 @@ impl Explorer {
                 (Some(key), Some(mut f)) => f.key(key),
                 _ => return Reply::none(),
             },
-            Event::Pointer(PointerInput::Press {
-                x,
-                y,
-                button: BTN_LEFT,
-                ..
-            }) => {
-                let Some(mut f) = self.browse_error_form() else {
+            Event::Pointer(_) | Event::Blink => {
+                let (Some(f), Some(r)) = (self.browse_error_form(), self.refused_up()) else {
                     return Reply::none();
                 };
-                let hit = f.hit(x, y, &self.dialog_text, self.forms.fonts.size_px);
-                f.click(hit);
-                f.release()
+                let text = &self.dialog_text;
+                match repriseapp::oneshot::event(&ev, text, &self.forms, &r.shown, || f.clone()) {
+                    Step::Out(out) => out,
+                    Step::Redraw => return Reply::redraw(),
+                    Step::None | Step::Closed => return Reply::none(),
+                }
             }
             _ => return Reply::none(),
         };
@@ -944,12 +950,8 @@ impl Explorer {
 
     pub fn draw_browse_error(&self, c: &mut Canvas, ctx: &Ctx) {
         c.fill_rect(c.bounds(), ctx.theme.colors.button_face);
-        if let Some(f) = self.browse_error_form() {
-            let p = Paint {
-                s: 1,
-                ..self.forms.paint()
-            };
-            form::draw(c, &self.dialog_text, &p, &f, true, self.forms.fonts.size_px);
+        if let (Some(f), Some(r)) = (self.browse_error_form(), self.refused_up()) {
+            r.shown.show(f, |f| self.draw_form(c, f));
         }
     }
 
