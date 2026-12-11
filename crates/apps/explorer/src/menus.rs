@@ -888,8 +888,11 @@ pub enum ItemKind {
     File,
     /// An executable script, whose menu runs it as its default ([`ScriptOpen`]) says.
     Script(ScriptOpen),
-    /// A trusted program launcher (`reprisefs::apps::Shortcut::App`).
-    Launcher,
+    /// A trusted program launcher (`reprisefs::apps::Shortcut::App`), and whether its command
+    /// takes files.
+    Launcher {
+        takes_files: bool,
+    },
 }
 
 impl ItemKind {
@@ -963,7 +966,7 @@ fn item_facts(state: &MenuState, kind: ItemKind) -> itemmenu::Facts {
     let writable = !state.read_only;
     let paste = match kind {
         ItemKind::Folder => Some((state.can_paste || state.can_paste_image) && writable),
-        ItemKind::Launcher => Some(state.can_paste),
+        ItemKind::Launcher { takes_files } => Some(state.can_paste && takes_files),
         ItemKind::File if state.paste_into_zip => Some(state.can_paste && writable),
         ItemKind::File | ItemKind::Script(_) => None,
     };
@@ -972,7 +975,7 @@ fn item_facts(state: &MenuState, kind: ItemKind) -> itemmenu::Facts {
             ItemKind::Folder => itemmenu::Kind::Folder,
             ItemKind::File => itemmenu::Kind::File,
             ItemKind::Script(open) => itemmenu::Kind::Script(open),
-            ItemKind::Launcher => itemmenu::Kind::Launcher,
+            ItemKind::Launcher { .. } => itemmenu::Kind::Launcher,
         },
         in_set: state.selection > 1,
         writable,

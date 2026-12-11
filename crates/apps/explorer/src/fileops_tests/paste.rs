@@ -1156,6 +1156,56 @@ fn paste_on_a_launcher_opens_the_clipboards_files_in_its_program() {
     );
 }
 
+/// The `Exec=` line `exec` (with `{prog}` for a test program) pasted on with `a.txt` and `b.txt`:
+/// what starts, and the program's path.
+fn paste_on_launcher(exec: &str) -> (Vec<Vec<OsString>>, PathBuf, tempfile::TempDir) {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let bin = tempfile::tempdir().expect("a temp dir");
+    let prog = crate::tests::program_in(bin.path(), "prog");
+    let exec = exec.replace("{prog}", &prog.display().to_string());
+    reprisefs::apps::write_launcher(
+        &dir.path().join("prog.desktop"),
+        &format!("[Desktop Entry]\nType=Application\nName=Prog\nExec={exec}\n"),
+    )
+    .expect("write");
+    let mut ctx = test_ctx();
+    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let launcher = (ex.items.iter())
+        .position(|it| it.shortcut.is_some())
+        .expect("the launcher is listed");
+    ex.entry_menu_at(launcher, (0, 0), &mut ctx, false);
+    ex.run(Command::PasteOnItem, &mut ctx);
+    let paths = vec![dir.path().join("a.txt"), dir.path().join("b.txt")];
+    let reply = ex.pasted(FileClip { cut: false, paths }, &mut ctx);
+    assert!(ex.put.is_none(), "nothing is copied");
+    (reply.spawn, prog, dir)
+}
+
+#[test]
+fn paste_on_a_launcher_without_a_file_code_starts_nothing() {
+    let (spawn, _, _dir) = paste_on_launcher("{prog} --new");
+    assert!(spawn.is_empty(), "spawned {spawn:?}");
+}
+
+#[test]
+fn paste_on_a_launcher_with_a_file_list_code_starts_it_once_with_every_file() {
+    for code in ["%F", "%U"] {
+        let (spawn, prog, dir) = paste_on_launcher(&format!("{{prog}} {code}"));
+        let file = |name: &str| -> OsString {
+            let path = dir.path().join(name);
+            match code {
+                "%F" => path.into(),
+                _ => format!("file://{}", path.display()).into(),
+            }
+        };
+        assert_eq!(
+            spawn,
+            [[prog.into(), file("a.txt"), file("b.txt")]],
+            "{code}"
+        );
+    }
+}
+
 /// A mount's job asking for the whole window drawn and a quick one landing with it in one wake.
 #[test]
 fn jobs_landing_in_one_wake_keep_every_reply() {

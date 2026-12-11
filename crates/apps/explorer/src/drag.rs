@@ -645,7 +645,9 @@ impl Explorer {
         let has_password = item.is_some_and(|it| it.has_password);
         let kind = match (&self.menu_paste, item.and_then(|it| it.program)) {
             (Some(PasteTo::Folder(_)), _) => ItemKind::Folder,
-            (Some(PasteTo::App(_)), _) => ItemKind::Launcher,
+            (Some(PasteTo::App(app)), _) => ItemKind::Launcher {
+                takes_files: app.takes_files(),
+            },
             (_, Some(Program::Script)) => ItemKind::Script(repriseconf::current().script_open),
             _ => ItemKind::File,
         };

@@ -632,10 +632,12 @@ impl Explorer {
             Some(PasteTo::App(app)) => {
                 let terminal = repriseconf::current().terminal.clone();
                 return match reprisefs::apps::launch_plan(&app, &terminal) {
-                    Ok(plan) => {
-                        let argvs = clip.paths.iter().map(|p| plan.open_argv(p)).collect();
-                        self.start_app(argvs, Some(plan.app_id()), plan.dir.clone(), &app.name)
-                    }
+                    Ok(plan) => match plan.open_argvs(&clip.paths) {
+                        argvs if argvs.is_empty() => Reply::none(),
+                        argvs => {
+                            self.start_app(argvs, Some(plan.app_id()), plan.dir.clone(), &app.name)
+                        }
+                    },
                     Err(refused) => self.exec_refused(&refused, ctx),
                 };
             }

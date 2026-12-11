@@ -61,6 +61,11 @@ impl AppEntry {
     pub fn is_browsed(&self) -> bool {
         self.id.as_str().starts_with(BROWSED_PREFIX)
     }
+
+    /// Whether its command takes files: its `Exec=` holds `%f`, `%F`, `%u` or `%U`.
+    pub fn takes_files(&self) -> bool {
+        file_code(&self.exec_line).is_some()
+    }
 }
 
 const BROWSED_PREFIX: &str = "reprise-userapp-";
@@ -230,6 +235,18 @@ pub(crate) fn split_exec(
         argv.push(arg);
     }
     argv
+}
+
+/// The first file code (`f`, `F`, `u` or `U`) in `exec`'s arguments, None when it takes no file.
+pub(crate) fn file_code(exec: &str) -> Option<char> {
+    let mut first = None;
+    split_exec(exec, |code| {
+        if matches!(code, 'f' | 'F' | 'u' | 'U') {
+            first.get_or_insert(code);
+        }
+        Vec::new()
+    });
+    first
 }
 
 /// The field codes the Desktop Entry spec names, deprecated ones included.

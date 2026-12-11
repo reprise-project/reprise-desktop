@@ -384,3 +384,31 @@ fn a_written_launcher_passes_the_launch_plan() {
         "a plain space is written"
     );
 }
+
+#[test]
+fn open_argvs_starts_once_per_file_once_for_a_list_and_never_without_a_file() {
+    let t = tempfile::tempdir().unwrap();
+    let bin = t.path().join("bin");
+    let tool = program(&bin.join("tool")).to_string_lossy().into_owned();
+    let paths = [PathBuf::from("/home/u/a b.txt"), PathBuf::from("/home/u/c")];
+    let starts = |exec: &str, paths: &[PathBuf]| -> Vec<Vec<String>> {
+        let p = plan(&format!("Name=T\nExec={exec}"), &bin).unwrap();
+        p.open_argvs(paths).iter().map(|a| strings(a)).collect()
+    };
+    assert_eq!(starts("tool --go", &paths), Vec::<Vec<String>>::new());
+    assert_eq!(
+        starts("tool %f", &paths),
+        [vec![&*tool, "/home/u/a b.txt"], vec![&*tool, "/home/u/c"]]
+    );
+    assert_eq!(
+        starts("tool %F", &paths),
+        [vec![&*tool, "/home/u/a b.txt", "/home/u/c"]]
+    );
+    assert_eq!(
+        starts("tool %U", &paths),
+        [vec![&*tool, "file:///home/u/a%20b.txt", "file:///home/u/c"]]
+    );
+    for exec in ["tool %f", "tool %F", "tool %U"] {
+        assert_eq!(starts(exec, &[]), Vec::<Vec<String>>::new(), "{exec}");
+    }
+}

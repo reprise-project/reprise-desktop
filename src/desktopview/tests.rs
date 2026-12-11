@@ -1218,8 +1218,13 @@ fn paste_on_an_icon_greys_when_the_clipboard_holds_nothing_it_takes() {
     };
     let launcher = |paste| IconMenu {
         launcher: true,
+        takes_files: true,
         paste,
         ..Default::default()
+    };
+    let no_files = IconMenu {
+        takes_files: false,
+        ..launcher(Pastable::Files)
     };
     for (what, m, live) in [
         ("folder", folder(Pastable::Nothing), false),
@@ -1231,6 +1236,7 @@ fn paste_on_an_icon_greys_when_the_clipboard_holds_nothing_it_takes() {
         ("launcher", launcher(Pastable::Nothing), false),
         ("launcher", launcher(Pastable::Picture), false),
         ("launcher", launcher(Pastable::Files), true),
+        ("file-less launcher", no_files, false),
     ] {
         let clip = format!("{:?}", m.paste);
         assert_eq!(
@@ -1321,6 +1327,7 @@ fn a_launcher_has_paste_under_copy_and_no_open_with() {
     use DesktopCommand::*;
     let (items, commands) = icon_menu(IconMenu {
         launcher: true,
+        takes_files: true,
         edit: true,
         paste: Pastable::Files,
         ..Default::default()
