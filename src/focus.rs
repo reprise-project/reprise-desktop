@@ -138,7 +138,7 @@ impl State {
             self.desktop_pressed = false;
         }
         self.turns.input_to(client);
-        self.recheck_suspended_inhibitors();
+        self.pressed_for_inhibitors();
     }
 
     /// The focused window goes inactive and leaves the seat's keyboard. An

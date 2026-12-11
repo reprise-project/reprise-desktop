@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use smithay::{
     input::Seat,
     reexports::wayland_server::{
-        Client, Resource, backend::ClientId, protocol::wl_surface::WlSurface,
+        Client, DisplayHandle, Resource, backend::ClientId, protocol::wl_surface::WlSurface,
     },
     utils::Serial,
     wayland::{
@@ -43,7 +43,7 @@ enum Trust {
 /// The program behind a connection: the connection, its process and its Flatpak app. Another
 /// connection of the same process or the same Flatpak app is the same program; an unsandboxed
 /// helper process is not.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Minter {
     client: ClientId,
     pid: Option<i32>,
@@ -55,6 +55,13 @@ impl Minter {
         self.client == other.client
             || self.pid.is_some() && self.pid == other.pid
             || self.app.is_some() && self.app == other.app
+    }
+
+    /// Whether its connection is still open.
+    pub(crate) fn connected(&self, dh: &DisplayHandle) -> bool {
+        dh.backend_handle()
+            .get_client_data(self.client.clone())
+            .is_ok()
     }
 }
 
@@ -807,12 +814,24 @@ impl State {
         }
     }
 
-    /// Whether connection `id` is `program`'s, or its process descends from `program`'s or sits
-    /// in the session it leads: whose new window takes the keyboard from it on map
+    /// The program behind `surface`'s connection, None for none. An X11 window's carries the
+    /// process Xwayland named for it ([`State::client_pid`]), which Xwayland's connection lacks.
+    pub(crate) fn program_of_surface(&self, surface: &WlSurface) -> Option<Minter> {
+        let mut program = self.program_of(&surface.client()?.id());
+        if program.pid.is_none()
+            && let Some(w) = self.window_for_surface(surface).and_then(|w| self.win(w))
+            && matches!(w.kind, crate::window::Kind::X11(_))
+        {
+            program.pid = self.client_pid(w.id);
+        }
+        Some(program)
+    }
+
+    /// Whether `other` is `program`, or its process descends from `program`'s or sits in the
+    /// session it leads: whose new window takes the keyboard from it on map
     /// ([`crate::mapfocus::takes_focus`]).
-    pub(crate) fn program_or_child(&self, program: &Minter, id: &ClientId) -> bool {
-        let other = self.program_of(id);
-        program.same_program(&other)
+    pub(crate) fn program_or_child(&self, program: &Minter, other: &Minter) -> bool {
+        program.same_program(other)
             || (program.pid.zip(other.pid)).is_some_and(|(parent, pid)| {
                 let (lineage, session) = crate::mapfocus::lineage(pid);
                 let holder = crate::mapfocus::Holder {
