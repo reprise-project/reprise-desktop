@@ -455,6 +455,8 @@ impl Host {
         }
         self.sync_main();
         self.follow_file_box(win);
+        // A closed box's slot goes here, before the next event: End Task asks the window it
+        // covered to close right after it.
         self.sync_children();
         self.sync_flyout();
         self.sync_inhibitor();
