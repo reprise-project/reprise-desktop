@@ -627,17 +627,17 @@ pub(crate) fn drive_mount_id(mountinfo: Option<&[u8]>, id: Option<u64>) -> bool 
     mount_point_by_id(info, id).is_none_or(|point| drive_mount(&point))
 }
 
-/// Where device `dev` is mounted when it is gvfs's FUSE mount, per `mountinfo`.
-pub(crate) fn gvfs_root(mountinfo: &[u8], dev: u64) -> Option<PathBuf> {
-    let want = format!("{}:{}", libc::major(dev), libc::minor(dev));
+/// Where the mount with id `id` is mounted when it is gvfs's FUSE mount, per `mountinfo`.
+pub(crate) fn gvfs_root(mountinfo: &[u8], id: u64) -> Option<PathBuf> {
+    let want = id.to_string();
     mountinfo.split(|&b| b == b'\n').find_map(|line| {
         let mut fields = line.split(|&b| b == b' ');
-        let numbers = fields.nth(2)?;
-        let mount = fields.nth(1)?;
+        let mount_id = fields.next()?;
+        let mount = fields.nth(3)?;
         // The file system type follows the ` - ` that ends the optional fields.
         let at = line.windows(3).position(|w| w == b" - ")?;
         let fs = line[at + 3..].split(|&b| b == b' ').next()?;
-        (numbers == want.as_bytes() && fs == b"fuse.gvfsd-fuse").then(|| mount_path(mount))
+        (mount_id == want.as_bytes() && fs == b"fuse.gvfsd-fuse").then(|| mount_path(mount))
     })
 }
 
@@ -1232,15 +1232,11 @@ mod tests {
             350 245 0:72 / /run/user/1000/gvfs rw,nosuid shared:430 - fuse.gvfsd-fuse gvfsd-fuse rw\n\
             351 36 0:73 / /mnt/fuse.gvfsd-fuse rw - fuse.sshfs h:/ rw\n";
         assert_eq!(
-            gvfs_root(info, libc::makedev(0, 72)),
+            gvfs_root(info, 350),
             Some(PathBuf::from("/run/user/1000/gvfs"))
         );
-        for dev in [(8, 2), (0, 3), (0, 73), (0, 99)] {
-            assert_eq!(
-                gvfs_root(info, libc::makedev(dev.0, dev.1)),
-                None,
-                "{dev:?}"
-            );
+        for id in [36, 30, 351, 99, 72] {
+            assert_eq!(gvfs_root(info, id), None, "mount {id}");
         }
     }
 

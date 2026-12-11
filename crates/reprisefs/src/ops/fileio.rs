@@ -975,7 +975,8 @@ fn from_drive(from: &Path, to: &std::fs::File) -> bool {
     off_a_drive(mounts_with_id(src).as_deref(), src, dst)
 }
 
-/// How long one read of the mount table answers [`from_drive`] for the mounts it lists.
+/// How long one read of the mount table answers [`from_drive`] and [`gvfs_root`] for the mounts
+/// it lists.
 pub(super) const MOUNTS_FRESH: Duration = Duration::from_secs(2);
 
 pub(super) type HeldMounts = Mutex<Option<(Instant, Arc<[u8]>)>>;
@@ -983,25 +984,10 @@ pub(super) type HeldMounts = Mutex<Option<(Instant, Arc<[u8]>)>>;
 static MOUNTS: HeldMounts = Mutex::new(None);
 
 /// The mount table `held` keeps, read again with `read` once it is [`MOUNTS_FRESH`] old or
-/// when it lists no mount of device `dev`.
+/// when it does not list mount `id`.
 pub(super) fn mounts_for(
     held: &HeldMounts,
-    dev: u64,
-    now: Instant,
-    read: impl FnOnce() -> Option<Vec<u8>>,
-) -> Option<Arc<[u8]>> {
-    mounts_listing(
-        held,
-        |info| crate::places::mount_points(info, dev).next().is_some(),
-        now,
-        read,
-    )
-}
-
-/// [`mounts_for`], read again when the table held fails `lists`.
-fn mounts_listing(
-    held: &HeldMounts,
-    lists: impl FnOnce(&[u8]) -> bool,
+    id: u64,
     now: Instant,
     read: impl FnOnce() -> Option<Vec<u8>>,
 ) -> Option<Arc<[u8]>> {
@@ -1010,7 +996,7 @@ fn mounts_listing(
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Some((at, info)) = held.as_ref()
         && now.saturating_duration_since(*at) < MOUNTS_FRESH
-        && lists(info)
+        && crate::places::mount_point_by_id(info, id).is_some()
     {
         return Some(info.clone());
     }
@@ -1050,9 +1036,7 @@ fn statx_mount_id(dir: libc::c_int, path: &std::ffi::CStr, flags: libc::c_int) -
 
 /// The mount table [`MOUNTS`] holds, read again when it does not list mount `id`.
 fn mounts_with_id(id: Option<u64>) -> Option<Arc<[u8]>> {
-    let id = id?;
-    let lists = |info: &[u8]| crate::places::mount_point_by_id(info, id).is_some();
-    mounts_listing(&MOUNTS, lists, Instant::now(), || {
+    mounts_for(&MOUNTS, id?, Instant::now(), || {
         std::fs::read("/proc/self/mountinfo").ok()
     })
 }
@@ -1063,13 +1047,20 @@ pub(crate) fn on_a_drive(file: &std::fs::File) -> bool {
     crate::places::drive_mount_id(mounts_with_id(id).as_deref(), id)
 }
 
-/// Where device `dev` is mounted when it is gvfs's FUSE mount ([`crate::places::gvfs_root`]), by
-/// the mount table [`MOUNTS`] holds.
-pub(crate) fn gvfs_root(dev: u64) -> Option<PathBuf> {
-    mounts_for(&MOUNTS, dev, Instant::now(), || {
-        std::fs::read("/proc/self/mountinfo").ok()
-    })
-    .and_then(|info| crate::places::gvfs_root(&info, dev))
+/// Where the gvfs FUSE mount holding folder `dir` is mounted ([`crate::places::gvfs_root`]), by
+/// `dir`'s mount id and the mount table [`MOUNTS`] holds.
+pub(crate) fn gvfs_root(dir: &Path) -> Option<PathBuf> {
+    gvfs_root_in(&MOUNTS, dir, || std::fs::read("/proc/self/mountinfo").ok())
+}
+
+/// [`gvfs_root`] by the mount table `held` keeps, read with `read`.
+pub(super) fn gvfs_root_in(
+    held: &HeldMounts,
+    dir: &Path,
+    read: impl FnOnce() -> Option<Vec<u8>>,
+) -> Option<PathBuf> {
+    let id = path_mount_id(dir)?;
+    crate::places::gvfs_root(&mounts_for(held, id, Instant::now(), read)?, id)
 }
 
 /// Whether a copy from mount `src` onto mount `dst` leaves a drive, per `mountinfo`
