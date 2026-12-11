@@ -15,7 +15,7 @@ use crate::{
     desktopview::{DeskCell, DesktopView, desks},
     output::upload_scaled,
     outputset::MonitorId,
-    raster::Rect,
+    raster::{Rect, Target},
     textedit::{Caret, TextEdit},
 };
 
@@ -56,7 +56,7 @@ pub(super) struct CellKey<'a> {
     pub(super) picture: Option<u64>,
     pub(super) shortcut: bool,
     pub(super) cell: Rect,
-    pub(super) scale: i32,
+    pub(super) target: Target,
     pub(super) mark: Mark,
     pub(super) cut: bool,
     pub(super) editing: Option<(Cow<'a, str>, std::ops::Range<usize>, usize, Caret)>,
@@ -82,7 +82,7 @@ struct Redraw {
     index: usize,
     node: BufferId,
     cell: Rect,
-    scale: i32,
+    target: Target,
     label: String,
     icon: String,
     picture: Option<std::sync::Arc<reprisekit::raster::Canvas>>,
@@ -318,8 +318,8 @@ impl State {
                 e
             });
         for (i, (e, cell)) in view.entries.iter().zip(&view.cells).enumerate() {
-            let scale = desks.get(laid_on[i]).map_or(1, |d| d.scale);
-            let px = ICON_PX * scale;
+            let target = desks.get(laid_on[i]).map_or(Target::plain(1), |d| d.target);
+            let px = ICON_PX * target.scale();
             let is_cut = cut.contains(&e.path);
             let editing = view
                 .rename
@@ -345,7 +345,7 @@ impl State {
                 picture: picture.as_ref().map(|(serial, _)| *serial),
                 shortcut: e.shortcut,
                 cell: *cell,
-                scale,
+                target,
                 mark,
                 cut: is_cut,
                 editing: editing
@@ -361,7 +361,7 @@ impl State {
                 index: i,
                 node: view.nodes[i],
                 cell: *cell,
-                scale,
+                target,
                 label: e.label.clone(),
                 icon: e.icon.clone(),
                 picture: picture.map(|(_, c)| c),
@@ -378,7 +378,8 @@ impl State {
         let (mut undecoded, mut waiting) = (false, false);
         if let Some((_, themes)) = view.drawn_theme.as_ref() {
             for r in &redraw {
-                let (scale, px) = (r.scale, ICON_PX * r.scale);
+                let scale = r.target.scale();
+                let px = ICON_PX * scale;
                 let Some(theme) = themes.get(&scale) else {
                     continue;
                 };
@@ -407,7 +408,7 @@ impl State {
                 {
                     std::sync::Arc::make_mut(ic).fade(1, 2);
                 }
-                let text = self.text.for_output(theme.scale);
+                let text = self.text.for_target(r.target);
                 let (label, icon) = (&r.label, icon.as_deref());
                 let editing = r.editing.as_ref().map(|(ed, caret)| (ed, *caret));
                 let (mut canvas, (dx, dy)) = match editing {

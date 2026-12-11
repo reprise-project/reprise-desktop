@@ -11,13 +11,14 @@ use std::time::Duration;
 use reprisekit::controls::arrange::{self, BADGE};
 use reprisekit::look::panel;
 use reprisescene::{Input, TreeId};
+use smithay::output::Output;
 use smithay::reexports::calloop::RegistrationToken;
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 
 use crate::compositor::State;
 use crate::glass::{Backdrop, Pane, PaneShape};
 use crate::output::upload_scaled;
-use crate::raster::Rect;
+use crate::raster::{Canvas, Rect};
 
 const HOLD: Duration = Duration::from_secs(2);
 
@@ -37,6 +38,14 @@ struct Badge {
 /// Where a badge goes on an output whose layout box is `b`: its middle.
 fn badge_origin(b: Rect) -> (i32, i32) {
     (b.x + (b.width - BADGE) / 2, b.y + (b.height - BADGE) / 2)
+}
+
+/// The badge showing `numbers` on `out`, drawn for its target, and the scale it is drawn at.
+fn draw_badge(state: &State, out: &Output, numbers: &[u32]) -> (Canvas, i32) {
+    let target = state.target_at(Some(out));
+    let theme = state.config.theme.scaled(target.scale());
+    let canvas = arrange::draw_badge(&theme, state.text.for_target(target), numbers);
+    (canvas, target.scale())
 }
 
 /// `numbered` (an output, its box and number) as one entry per box, in first-seen order, with
@@ -67,9 +76,7 @@ pub fn show(state: &mut State, names: &[String]) {
         })
         .collect();
     for (out, b, numbers) in by_box(numbered) {
-        let scale = state.draw_scale_at(Some(&out)).max(1);
-        let theme = state.config.theme.scaled(scale);
-        let canvas = arrange::draw_badge(&theme, state.text.for_output(theme.scale), &numbers);
+        let (canvas, scale) = draw_badge(state, &out, &numbers);
         let m = panel::margin(&state.config.theme);
         let at = badge_origin(b);
         let pane = match state.config.theme.glass() {
@@ -151,5 +158,23 @@ mod tests {
         let (a, b) = (Rect::new(0, 0, 1920, 1080), Rect::new(1920, 0, 1280, 1024));
         let got = by_box(vec![("DP-2", a, 3), ("HDMI-A-1", b, 2), ("DP-1", a, 1)]);
         assert_eq!(got, [("DP-2", a, vec![1, 3]), ("HDMI-A-1", b, vec![2])]);
+    }
+
+    #[test]
+    fn a_badge_draws_its_number_per_subpixel_once_its_outputs_target_has_an_order() {
+        use crate::harness::Harness;
+        use reprisekit::raster::{Order, Subpixel};
+        let toml = "[fonts]\nfamily = [\"DejaVu Sans\"]\nantialias = true\n";
+        let mut h = Harness::with_config(crate::config::Config::parse(toml).expect("the config"));
+        let out = h.output("TEST-1", 1024, 768);
+        crate::output::set_panel_order(&out, Order::Rgb);
+        let (grey, _) = draw_badge(&h.state, &out, &[1]);
+        h.state.config.subpixel = Subpixel::Rgb;
+        let (fringed, scale) = draw_badge(&h.state, &out, &[1]);
+        assert_eq!(scale, 1);
+        assert!(
+            fringed.pixels != grey.pixels,
+            "the number draws per subpixel"
+        );
     }
 }

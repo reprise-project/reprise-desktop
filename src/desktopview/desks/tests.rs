@@ -441,7 +441,11 @@ fn each_output_draws_its_icons_at_its_own_scale() {
     );
     assert!(cell_on(&h, &two, "b.txt").is_some());
     let view = h.state.desktop.as_ref().unwrap();
-    let scale = |name: &str| view.drawn[index(&h, name)].as_ref().map(|k| k.scale);
+    let scale = |name: &str| {
+        view.drawn[index(&h, name)]
+            .as_ref()
+            .map(|k| k.target.scale())
+    };
     assert_eq!(scale("a.txt"), Some(1));
     assert_eq!(scale("b.txt"), Some(2));
 }

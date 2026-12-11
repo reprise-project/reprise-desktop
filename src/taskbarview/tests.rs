@@ -555,8 +555,8 @@ fn a_redraw_draws_again_only_the_cells_that_changed() {
             reprisekit::look::draw_taskbar(
                 &mut want,
                 &theme,
-                h.state.text.for_output(d.target.scale()),
-                h.state.start_text.for_output(d.target.scale()),
+                h.state.text.for_target(d.target),
+                h.state.start_text.for_target(d.target),
                 &d.layout,
                 &d.state,
             );
@@ -633,8 +633,8 @@ fn a_button_added_or_closed_redraws_from_its_left_neighbour_to_the_end_of_the_ro
             reprisekit::look::draw_taskbar(
                 &mut want,
                 &theme,
-                h.state.text.for_output(d.target.scale()),
-                h.state.start_text.for_output(d.target.scale()),
+                h.state.text.for_target(d.target),
+                h.state.start_text.for_target(d.target),
                 &d.layout,
                 &d.state,
             );
@@ -1067,8 +1067,8 @@ fn a_font_landing_draws_the_whole_bar_again() {
     reprisekit::look::draw_taskbar(
         &mut want,
         &h.state.config.theme.scaled(d.target.scale()),
-        h.state.text.for_output(d.target.scale()),
-        h.state.start_text.for_output(d.target.scale()),
+        h.state.text.for_target(d.target),
+        h.state.start_text.for_target(d.target),
         &d.layout,
         &d.state,
     );

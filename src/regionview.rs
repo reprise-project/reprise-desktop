@@ -242,7 +242,8 @@ impl State {
         let p = v.model.pointer();
         let out = self.output_at(f64::from(p.0), f64::from(p.1));
         let screen = self.layout_box(out.as_ref());
-        let scale = self.draw_scale_at(out.as_ref()).max(1);
+        let target = self.target_at(out.as_ref());
+        let scale = target.scale();
         let State {
             panels,
             config,
@@ -269,7 +270,7 @@ impl State {
         };
         place(&v.dim, &lay.dim);
         place(&v.border, &lay.border);
-        let (theme, text) = (theme.scaled(scale), text.for_output(scale));
+        let (theme, text) = (theme.scaled(scale), text.for_target(target));
         let tip = regionselect::draw_readout(&theme, text, &v.model);
         match (lay.readout, tip) {
             (Some(r), Some(canvas)) => {
