@@ -386,7 +386,7 @@ erase-folder-replaced = a folder in it was replaced while it was removed
 # Why a move failed: $name, inside the folder moved, is a device, pipe or socket.
 special-other-drive = { $name } cannot be moved to another drive.
 # Why a shortcut could not be made, ending a sentence after "Cannot create a shortcut to NAME: ".
-shortcut-control-character = a name with a control character cannot go in a shortcut
+shortcut-unwritable-name = a name with a control character or a space other than a plain one cannot go in a shortcut
 # Why a restore failed, each ending a sentence after "Cannot restore NAME: ".
 restore-folder-not-a-folder = its original folder is a link or a file now
 restore-folder-other-drive = its original folder is on another drive

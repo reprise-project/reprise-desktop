@@ -2407,3 +2407,34 @@ fn the_magnifier_and_screenshot_entries_file_under_accessories_on_reprise_only()
         );
     }
 }
+
+#[test]
+fn a_written_link_marks_the_file_it_wrote_never_one_put_in_its_place() {
+    use std::os::unix::fs::PermissionsExt;
+    let t = tempfile::tempdir().unwrap();
+    let dir = t.path();
+    let text = link_text("Site", "https://example.org").unwrap();
+    let planted = dir.join("planted");
+    std::fs::write(&planted, RUIN).unwrap();
+    std::fs::set_permissions(&planted, std::fs::Permissions::from_mode(0o644)).unwrap();
+    let dest = write_link_then(dir, "Site", &text, |dest| {
+        std::fs::rename(&planted, dest).unwrap();
+    })
+    .unwrap();
+    let mode = std::fs::metadata(&dest).unwrap().permissions().mode() & 0o7777;
+    assert_eq!(mode, 0o644, "the planted file keeps its mode");
+    assert!(read_trusted(&dest).is_none(), "and carries no marker");
+
+    let kept = write_link(dir, "Site", &text).unwrap();
+    assert_eq!(
+        kept,
+        dir.join("Site (2).desktop"),
+        "numbered past a taken name"
+    );
+    if read_trusted(&kept).is_none() {
+        eprintln!("SKIPPED: {} takes no user xattrs", dir.display());
+        return;
+    }
+    let mode = std::fs::metadata(&kept).unwrap().permissions().mode();
+    assert!(mode & 0o100 != 0, "the link written is a launcher");
+}

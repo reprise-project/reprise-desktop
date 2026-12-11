@@ -350,3 +350,37 @@ fn a_document_shortcut_opens_only_a_file_with_no_execute_bit() {
         assert_eq!(opens(file), None, "{what}");
     }
 }
+
+#[test]
+fn a_written_launcher_passes_the_launch_plan() {
+    let t = tempfile::tempdir().unwrap();
+    let bin = t.path().join("bin");
+    let opener = program(&bin.join("xdg-open"));
+    let opener = opener.to_string_lossy().into_owned();
+    let id = DesktopId::from_file_name("tool.desktop").unwrap();
+    for file in [
+        "/home/u/a b.png",
+        "/home/u/a\u{a0}b.png",
+        "/home/u/Shot at 10.00.00\u{202f}AM.png",
+        "/tmp/a\u{3000}b",
+    ] {
+        let command = super::super::open_command_for(Path::new(file)).unwrap();
+        let Some(text) =
+            super::super::launcher_text("Shot", None, super::super::Launch::Exec(&command))
+        else {
+            continue;
+        };
+        let entry = super::super::parse_desktop_in(&text, &id, &[]).unwrap();
+        let planned = LaunchPlan::with_path(&entry, "xterm", bin.as_os_str());
+        assert_eq!(
+            planned.map(|p| strings(&p.argv())),
+            Ok(vec![opener.clone(), file.to_string()]),
+            "{file:?}"
+        );
+    }
+    let command = super::super::open_command_for(Path::new("/home/u/a b.png")).unwrap();
+    assert!(
+        super::super::launcher_text("Shot", None, super::super::Launch::Exec(&command)).is_some(),
+        "a plain space is written"
+    );
+}

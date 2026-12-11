@@ -2108,7 +2108,7 @@ pub(crate) fn put_in_until(
             let text = shortcut(&name).ok_or_else(|| {
                 io::Error::new(
                     io::ErrorKind::InvalidInput,
-                    reprisekit::tr!("shortcut-control-character"),
+                    reprisekit::tr!("shortcut-unwritable-name"),
                 )
             })?;
             go_on(stop)?;

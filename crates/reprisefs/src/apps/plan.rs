@@ -356,7 +356,7 @@ pub fn launch_plan(entry: &AppEntry, terminal: &str) -> Result<LaunchPlan, ExecR
 }
 
 /// Whether `text` holds no control character and no whitespace but a plain space.
-fn plain(text: &str) -> bool {
+pub(crate) fn plain(text: &str) -> bool {
     !text
         .chars()
         .any(|c| c.is_control() || (c.is_whitespace() && c != ' '))

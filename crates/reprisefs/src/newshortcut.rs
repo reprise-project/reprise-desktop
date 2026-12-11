@@ -1,7 +1,8 @@
-//! New > Shortcut's targets. A program from the list, an existing file or folder, or a command
-//! line becomes a `Type=Application` launcher (a file opening through `xdg-open`, a folder in
-//! Explorer, as Create Shortcut's launchers do); a web address becomes a `Type=Link`. The file is
-//! written trusted, as the desktop runs only trusted launchers.
+//! New > Shortcut's targets. A program from the list (its `Terminal=` and `Path=` kept), an
+//! existing file or folder, or a command line becomes a `Type=Application` launcher (a program
+//! file running, another file opening through `xdg-open`, a folder in Explorer, as Create
+//! Shortcut's launchers do); a web address becomes a `Type=Link`. The file is written trusted, as
+//! the desktop runs only trusted launchers.
 
 use reprisekit::controls::newshortcut::NAME_MAX_BYTES;
 use reprisekit::tr;
@@ -23,9 +24,9 @@ pub enum Target {
     Command(String),
 }
 
-/// The location field's `text` read: a web address, a path (`~` standing for `home`) that
-/// exists, or a command line whose program is on `PATH` or at its path. Err is the error box's
-/// text.
+/// The location field's `text` read: a web address, a program file's path (run as a command), a
+/// path (`~` standing for `home`) that exists, or a command line whose program is on `PATH` or at
+/// its path. Err is the error box's text.
 pub fn read_typed(text: &str, home: Option<&Path>) -> Result<Target, String> {
     read_typed_with(text, home, |p| crate::autostart::find_program(p).is_some())
 }
@@ -48,6 +49,12 @@ fn read_typed_with(
     if path.is_absolute()
         && let Ok(meta) = std::fs::metadata(&path)
     {
+        if let Some(program) = path
+            .to_str()
+            .filter(|_| crate::program::is_program(&path, &meta))
+        {
+            return Ok(Target::Command(apps::command_line(&[program])));
+        }
         return Ok(Target::Path {
             is_dir: meta.is_dir(),
             path,
@@ -84,16 +91,14 @@ impl Target {
 
     /// The launcher's text, shown as `name`, a web address or command with icon `icon` (else
     /// `text-html` or `application-x-executable`); None for a path or command a desktop entry
-    /// cannot hold (a control character, a path that is not UTF-8).
+    /// cannot hold (a control character or whitespace other than a space, a path that is not
+    /// UTF-8).
     pub fn launcher(&self, name: &str, icon: Option<&str>) -> Option<String> {
         let (icon, command) = match self {
             Target::Web(url) => {
                 return apps::link_text_with(name, url, icon.unwrap_or("text-html"));
             }
-            Target::App(app) => (
-                app.icon.clone(),
-                apps::command_line(&apps::exec_argv(&app.exec_line)),
-            ),
+            Target::App(app) => return apps::app_launcher_text(name, app),
             Target::Path { path, is_dir } => (
                 Some(if *is_dir {
                     "folder".to_string()
@@ -361,6 +366,73 @@ mod tests {
         let missing = read("htpo").unwrap_err();
         assert!(missing.contains("'htpo'"), "{missing}");
         assert!(read("~/gone.txt").is_err(), "a path that is not there");
+    }
+
+    #[test]
+    fn a_typed_executable_path_becomes_a_command() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("my tool");
+        std::fs::write(&file, "#!/bin/sh\n").unwrap();
+        let typed = file.to_str().unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let target = read_typed(typed, None).unwrap();
+        assert_eq!(target, Target::Command(apps::command_line(&[typed])));
+        let text = target.launcher("Tool", None).unwrap();
+        assert!(text.contains(&format!("Exec=\"{typed}\"\n")), "{text}");
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
+        let photo = tmp.path().join("photo.jpg");
+        std::fs::write(&photo, b"\xff\xd8\xff").unwrap();
+        let launcher = tmp.path().join("Firefox.desktop");
+        std::fs::write(&launcher, "#!/usr/bin/env xdg-open\n[Desktop Entry]\n").unwrap();
+        for f in [&photo, &launcher] {
+            std::fs::set_permissions(f, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        for (f, why) in [
+            (&file, "no execute bit"),
+            (&photo, "neither #! nor ELF"),
+            (&launcher, "a .desktop file"),
+        ] {
+            assert_eq!(
+                read_typed(f.to_str().unwrap(), None),
+                Ok(Target::Path {
+                    path: f.clone(),
+                    is_dir: false
+                }),
+                "{why}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_terminal_program_shortcut_keeps_terminal_and_path() {
+        let id = "htop.desktop".parse().unwrap();
+        let app = apps::parse_desktop(
+            "[Desktop Entry]\nType=Application\nName=htop\nExec=htop\nTerminal=true\nPath=/opt/a b\n",
+            &id,
+        )
+        .unwrap();
+        let mut tabbed = app.clone();
+        let text = Target::App(Box::new(app)).launcher("Top", None).unwrap();
+        let written = apps::parse_desktop(&text, &id).unwrap();
+        assert!(written.terminal, "{text}");
+        assert_eq!(written.path.as_deref(), Some(Path::new("/opt/a b")));
+        tabbed.path = Some(PathBuf::from("/opt/a\tb"));
+        let text = Target::App(Box::new(tabbed)).launcher("Top", None).unwrap();
+        assert!(
+            text.contains("Terminal=true\n") && !text.contains("Path="),
+            "a Path= with a tab is left out: {text}"
+        );
+        let plain = apps::parse_desktop(
+            "[Desktop Entry]\nType=Application\nName=Notepad\nExec=reprise-notepad\n",
+            &id,
+        )
+        .unwrap();
+        let text = Target::App(Box::new(plain)).launcher("N", None).unwrap();
+        assert!(
+            !text.contains("Terminal=") && !text.contains("Path="),
+            "{text}"
+        );
     }
 
     #[test]

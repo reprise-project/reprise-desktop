@@ -988,7 +988,7 @@ quickpage-add = A&dd...
 quickpage-remove = Remo&ve
 quickpage-move-up = Move U&p
 quickpage-move-down = Move D&own
-quickpage-the-command-holds-a-control-character = the command holds a control character
+quickpage-the-command-holds-a-control-character = the command holds a control character or a space other than a plain one
 
 ## regionpage.rs
 regionpage-date = Date:

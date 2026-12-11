@@ -167,7 +167,7 @@ pub fn add(dir: &Path, path: &Path) -> std::io::Result<String> {
         std::fs::read_to_string(path)?
     } else {
         let exec = apps::exec_arg(path.to_str().ok_or_else(not_utf8)?);
-        apps::launcher_text(&stem, None, apps::Launch::Exec(&exec)).ok_or_else(|| {
+        autostart::launcher_text(&stem, &exec).ok_or_else(|| {
             std::io::Error::new(
                 std::io::ErrorKind::InvalidInput,
                 tr!("autostart-the-file-name-holds-a-control"),
@@ -498,12 +498,19 @@ mod tests {
         assert!(e.runs_in("reprise"));
     }
 
-    /// Add's launcher runs the path it was given, quoting and `%` included.
+    /// Add's launcher runs the path it was given, quoting, `%` and spaces other than a plain one
+    /// included.
     #[test]
     fn an_added_executable_parses_back_to_its_path() {
         let root = tmp("add-quoted");
         let dir = root.join("autostart");
-        for name in ["run me", "a$b`c\\d", "50% off"] {
+        for name in [
+            "run me",
+            "a$b`c\\d",
+            "50% off",
+            "start\u{a0}sync",
+            "wide\u{3000}gap",
+        ] {
             let bin = root.join(name);
             std::fs::write(&bin, "#!/bin/sh\n").unwrap();
             let id = add(&dir, &bin).unwrap();
