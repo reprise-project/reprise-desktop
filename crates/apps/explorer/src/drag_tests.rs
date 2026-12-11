@@ -2582,3 +2582,46 @@ fn a_drag_out_of_a_compressed_folder_past_its_most_sends_nothing_and_says_what_t
     staged.end(false);
     crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.drag_copies.is_empty());
 }
+
+#[test]
+fn closing_during_a_drag_copy_out_keeps_the_program_until_its_target_took_the_copies() {
+    let mut ctx = test_ctx();
+    let (_dir, mut ex, at) = archive_view(&mut ctx);
+    let out = drag_out(&mut ex, &mut ctx, at, 5000);
+    let staged = out.staged.expect("staged");
+    let uri = out.paths[0].to_string_lossy().into_owned();
+    let (read, fd) = drop_pipe();
+    staged.send(fd, uri.as_bytes().into(), true);
+    assert!(!ex.close(&mut ctx).quit, "the copy is still coming out");
+    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.drag_copies[0].out.is_some());
+    assert_eq!(read_all(read), uri, "the drop's read got the copies");
+    assert!(!ex.wake(&mut ctx).quit, "the drag has not ended");
+    staged.end(true);
+    assert!(
+        ex.wake(&mut ctx).quit,
+        "the drag ended, nothing holds the window"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&out.paths[0]).expect("copied"),
+        "inside"
+    );
+}
+
+#[test]
+fn a_closed_window_waits_a_bounded_time_for_a_drag_that_never_ends_and_hands_its_copies_over() {
+    let mut ctx = test_ctx();
+    let (_dir, mut ex, at) = archive_view(&mut ctx);
+    let out = drag_out(&mut ex, &mut ctx, at, 5000);
+    let staged = out.staged.expect("staged");
+    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.drag_copies[0].out == Some(true));
+    assert!(!ex.close(&mut ctx).quit, "the drag has not ended");
+    assert!(!ex.wake(&mut ctx).quit, "within the hold");
+    ex.drag_copies[0].came_out = Instant::now().checked_sub(DRAG_HOLD);
+    assert!(ex.wake(&mut ctx).quit, "past the hold, the window goes");
+    assert_eq!(staged.ended(), None);
+    drop(ex);
+    assert_eq!(
+        std::fs::read_to_string(&out.paths[0]).expect("its copies stay for the target"),
+        "inside"
+    );
+}

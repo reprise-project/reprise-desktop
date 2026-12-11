@@ -279,6 +279,7 @@ impl Explorer {
         let clashed = self.take_clashes(ctx);
         let (landed, picked, broken) = self.land_icons(ctx);
         let browsed = self.take_browse(ctx) | picked;
+        let drag_copied = self.poll_drag_copies(ctx);
         if self.closing && !self.owes_a_box(ctx) && !self.busy() {
             return opened.unwrap_or_default().and(Reply {
                 quit: true,
@@ -358,7 +359,7 @@ impl Explorer {
             clashed,
             self.take_asking(ctx),
             self.take_drag_art(ctx),
-            self.poll_drag_copies(ctx),
+            drag_copied,
             self.take_due_sheet(ctx),
             self.take_bin_tabs(ctx),
             self.take_config(ctx),
