@@ -3173,13 +3173,11 @@ pub(crate) mod tests {
         let (l, started) = holding(&zip, &go);
         let beside = read_beside(&l, &zip);
         until(|| started.load(SeqCst) == 1);
+        let first = l.0.lock().unwrap().flights[0].2.clone();
         let opened = l.check_key(&zip, key("pw")).expect("checked");
         l.keep(opened.expect("pw opens it"));
-        let flying = l.0.lock().unwrap().flights.len();
-        assert_eq!(
-            flying, 0,
-            "a reader beside starts a listing with the password"
-        );
+        assert!(first.meter.cancelled(), "keep stops the listing without it");
+        until(|| started.load(SeqCst) == 2);
         go.store(true, SeqCst);
         let names = |listed: Listed| {
             let entries = listed.expect("it lists with the password");
