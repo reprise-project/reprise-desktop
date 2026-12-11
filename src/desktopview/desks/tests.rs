@@ -630,6 +630,122 @@ fn a_rename_box_past_its_desks_edge_moves_back_inside_and_stays_on_its_output() 
     rename_stays_inside(&mut h, &low, &one);
 }
 
+/// Renames `name` on `out` while the input method composes `word`, which takes the box centred
+/// on its cell past `out`'s desk, and checks the box with the composition is kept inside the
+/// desk, is the box drawn, and maps presses at its ends to the committed text's ends.
+fn composing_rename_stays_inside(
+    h: &mut Harness,
+    m: &mut crate::harness::TestClient,
+    name: &str,
+    out: &Output,
+    word: &str,
+) {
+    let i = index(h, name);
+    let area = h.state.usable_area(Some(out));
+    h.state.begin_rename(i);
+    h.roundtrip(m);
+    h.run_for(20);
+    assert!(
+        h.state.ime.field.active(),
+        "{name}'s box has the input method"
+    );
+    m.im_preedit_string(0, word);
+    h.roundtrip(m);
+    h.run_for(20);
+    let at = word.len() as i32;
+    let preedit = reprisekit::textedit::Preedit::new(word.into(), at, at).unwrap();
+    assert_eq!(
+        h.state.ime_field_preedit(crate::caret::Editor::Rename),
+        Some(preedit.clone()),
+        "{name}'s box composes {word}"
+    );
+    let edit = h
+        .state
+        .desktop
+        .as_ref()
+        .unwrap()
+        .rename
+        .as_ref()
+        .unwrap()
+        .1
+        .clone();
+    let (composed, _, _) = preedit.compose(&edit);
+    let (theme, grid) = (&h.state.config.theme, h.state.desktop_grid());
+    let free = desktop::edit_layout(theme, &h.state.text, &composed, grid).rect;
+    let cell = rect(h, name);
+    let free = Rect::new(cell.x + free.x, cell.y + free.y, free.width, free.height);
+    assert_ne!(
+        free.kept_in(area),
+        free,
+        "{name}'s composing box centred on its cell leaves its desk"
+    );
+    let r = h.state.rename_box().expect("the rename's box").rect();
+    assert_eq!(
+        r,
+        free.kept_in(area),
+        "{name}'s composing box is kept inside {area:?}"
+    );
+    let tree = h.state.desktop_access().expect("the desktop's tree");
+    let run = tree.get(tree.focus()).expect("the rename field").children()[0];
+    assert_eq!(
+        tree.get(run).unwrap().value(),
+        Some(composed.text()),
+        "{name}'s field reads the text its box shows"
+    );
+
+    let node = h.state.desktop.as_ref().unwrap().nodes[i];
+    let e = (h.state.scene.extents(node)).expect("the renamed icon's extents");
+    let drawn = Rect::new(e.loc.x, e.loc.y, e.size.w, e.size.h);
+    assert_eq!(
+        drawn.union(&r),
+        drawn,
+        "{name}'s box {r:?} is in its drawing {drawn:?}"
+    );
+    assert!(
+        r.x == drawn.x || r.right() == drawn.right(),
+        "{name}'s box {r:?} past its cell sets its drawing's edge {drawn:?}"
+    );
+
+    let b = h.state.rename_box().expect("the rename's box");
+    let y = f64::from(r.y + r.height / 2);
+    for (x, want) in [(r.x + 1, 0), (r.right() - 2, edit.text().len())] {
+        assert_eq!(
+            b.index_at(&h.state.text, x.into(), y),
+            want,
+            "{name}: a point at {x} is at {want} in the committed text"
+        );
+    }
+    h.state.cancel_rename();
+}
+
+#[test]
+fn a_composing_rename_box_at_a_desks_edge_stays_inside_and_is_the_box_drawn() {
+    let (mut h, _, one, two) = two_screens(
+        "desks-rename-compose",
+        &["l.txt", "r.txt"],
+        BTreeMap::new(),
+        BTreeMap::new(),
+    );
+    let mut m = h.connect();
+    m.input_method();
+    h.roundtrip(&mut m);
+    let (grid, area) = (h.state.desktop_grid(), h.state.usable_area(Some(&one)));
+    let last = desktop::columns(grid, area) as i32 - 1;
+    pin(&mut h, &[("l.txt", TWO, (0, 0)), ("r.txt", ONE, (last, 0))]);
+    assert_eq!(
+        cell_on(&h, &two, "l.txt"),
+        Some((0, 0)),
+        "TEST-2's left edge"
+    );
+    assert_eq!(
+        cell_on(&h, &one, "r.txt"),
+        Some((last, 0)),
+        "TEST-1's right edge"
+    );
+    composing_rename_stays_inside(&mut h, &mut m, "l.txt", &two, WIDE);
+    composing_rename_stays_inside(&mut h, &mut m, "r.txt", &one, WIDE);
+}
+
 #[test]
 fn a_rename_box_stays_inside_a_desk_with_its_bar_on_the_left_and_at_scale_2() {
     let config = crate::config::Config::parse("[taskbar]\nposition = \"left\"\n").unwrap();

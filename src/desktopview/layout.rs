@@ -94,11 +94,12 @@ struct Redraw {
 }
 
 /// A rename box laid out in device px at scale `s` over the layout (layout px times `s`), with
-/// `font` px text.
+/// `font` px text and an input method's composition at bytes `run` of its laid text.
 pub(crate) struct RenameBox {
     lay: desktop::EditLayout,
     s: i32,
     font: u32,
+    run: Option<std::ops::Range<usize>>,
 }
 
 impl RenameBox {
@@ -122,7 +123,8 @@ impl RenameBox {
         self.lay.rect.contains(x, y)
     }
 
-    /// The text index nearest layout (`lx`, `ly`).
+    /// The committed text's index nearest layout (`lx`, `ly`); a point on the composition gives
+    /// the index it sits at.
     pub(crate) fn index_at(
         &self,
         text: &reprisekit::text::TextRenderer,
@@ -130,7 +132,12 @@ impl RenameBox {
         ly: f64,
     ) -> usize {
         let (x, y) = self.device(lx, ly);
-        self.lay.index_at(text.for_output(self.s), self.font, x, y)
+        let i = self.lay.index_at(text.for_output(self.s), self.font, x, y);
+        match &self.run {
+            Some(run) if i >= run.end => i - run.len(),
+            Some(run) => i.min(run.start),
+            None => i,
+        }
     }
 }
 
@@ -167,12 +174,24 @@ impl State {
         let (theme, text) = (&self.config.theme, self.text.for_output(s));
         let font = theme.fonts.size_px * s as u32;
         let grid = self.desktop_grid();
-        let mut lay = desktop::edit_layout_at(s, font, theme.text, text, edit, grid);
+        let dropping;
+        let (edit, caret) = match view.rename_drop {
+            Some(at) => {
+                let mut e = edit.clone();
+                e.place(at, false);
+                dropping = e;
+                (&dropping, Caret::Shown)
+            }
+            None => (edit, Caret::new(self.rename_has_keyboard(), true)),
+        };
+        let preedit = self.ime_field_preedit(crate::caret::Editor::Rename);
+        let (shown, run, _) = desktop::rename_shown(edit, preedit.as_ref(), caret);
+        let mut lay = desktop::edit_layout_at(s, font, theme.text, text, &shown, grid);
         let r = lay.rect;
         let room = desks::rename_room(&desks, cell).map(|room| room.scaled(s));
         let kept = room.map_or(r, |room| r.kept_in(room));
         lay.moved(cell.x * s + kept.x - r.x, cell.y * s + kept.y - r.y);
-        Some(RenameBox { lay, s, font })
+        Some(RenameBox { lay, s, font, run })
     }
 
     /// Lay out the desktop widgets, then the icons on each output round the cells they cover

@@ -641,13 +641,17 @@ impl State {
                 cell: Rect::new(c.x - area.x, c.y - area.y, c.width, c.height),
             })
             .collect();
-        let rename = (view.rename.as_ref())
+        let preedit = self.ime_field_preedit(crate::caret::Editor::Rename);
+        let caret = crate::textedit::Caret::new(self.rename_has_keyboard(), true);
+        let shown = (view.rename.as_ref())
+            .map(|(i, edit)| (*i, desktop::rename_shown(edit, preedit.as_ref(), caret).0));
+        let rename = (shown.as_ref())
             .zip(self.rename_box())
             .map(|((i, edit), b)| {
                 let r = b.rect();
                 (
                     *i,
-                    edit,
+                    &**edit,
                     Rect::new(r.x - area.x, r.y - area.y, r.width, r.height),
                 )
             });
