@@ -1693,4 +1693,130 @@ mod tests {
             .map(|v| v.model.edit().text.clone());
         assert_eq!(search.as_deref(), Some(""));
     }
+
+    fn connected(h: &crate::harness::Harness, c: &crate::harness::TestClient) -> bool {
+        (h.state.dh.backend_handle())
+            .get_client_data(c.server.id())
+            .is_ok()
+    }
+
+    #[test]
+    fn a_huge_offer_list_does_not_disconnect_the_next_program() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut next = h.connect();
+        next.data_device();
+        let next_window = h.map_toplevel(&mut next, "test.next", 300, 200);
+        let mut c = h.connect();
+        h.map_toplevel(&mut c, "test.app", 300, 200);
+        let source = c.data_source(&["text/plain"], b"x");
+        let long = "x".repeat(990);
+        for i in 0..10_000 {
+            source.offer(format!("application/x-{i:05}-{long}"));
+            if i % 50 == 49 {
+                h.roundtrip(&mut c);
+            }
+        }
+        c.data_device().set_selection(Some(&source), 0);
+        h.roundtrip(&mut c);
+
+        h.state.focus_window(next_window.id);
+        h.roundtrip(&mut next);
+        h.roundtrip(&mut next);
+        assert!(
+            connected(&h, &next),
+            "the program given the keyboard stays connected"
+        );
+        let heard = next.selection_mimes();
+        assert!(
+            heard.len() <= smithay::wayland::selection::MAX_MIME_TYPES,
+            "at most 64 types are offered, got {}",
+            heard.len()
+        );
+        assert_eq!(heard.first().map(String::as_str), Some("text/plain"));
+    }
+
+    #[test]
+    fn a_source_set_as_the_selection_takes_no_more_types() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        h.map_toplevel(&mut c, "test.app", 300, 200);
+        let source = c.copy(&["text/plain"], b"x");
+        h.roundtrip(&mut c);
+        source.offer("application/x-later".into());
+        h.roundtrip(&mut c);
+
+        let mut next = h.connect();
+        next.data_device();
+        h.map_toplevel(&mut next, "test.next", 300, 200);
+        h.roundtrip(&mut next);
+        assert_eq!(next.selection_mimes(), strs(&["text/plain"]));
+    }
+
+    #[test]
+    fn a_primary_selection_set_through_data_control_takes_no_more_types() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let source = c.control_primary(&["text/plain"], b"x");
+        h.roundtrip(&mut c);
+        source.offer("application/x-later".into());
+        h.roundtrip(&mut c);
+
+        let mut manager = h.connect();
+        manager.control_device();
+        h.roundtrip(&mut manager);
+        assert_eq!(manager.primary_mimes(), strs(&["text/plain"]));
+    }
+
+    #[test]
+    fn a_drag_source_offers_at_most_64_types_and_none_once_dragged() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut b = h.connect();
+        let target = h.map_toplevel(&mut b, "target.app", 300, 200);
+        b.data_device();
+        h.roundtrip(&mut b);
+        let mut a = h.connect();
+        let origin = h.map_toplevel(&mut a, "source.app", 300, 200);
+        h.state.move_to(origin.id, 40, 40);
+        h.state.move_to(target.id, 600, 400);
+        let centre = |h: &crate::harness::Harness, id| {
+            let w = h.state.win(id).expect("the window");
+            let c = w.geom.client;
+            (
+                f64::from(w.x + c.x + c.width / 2),
+                f64::from(w.y + c.y + c.height / 2),
+            )
+        };
+        let (sx, sy) = centre(&h, origin.id);
+        h.pointer_to(sx, sy);
+        h.button(crate::input::BTN_LEFT, true);
+        h.roundtrip(&mut a);
+        let source = a.data_source(&["text/plain"], b"x");
+        for i in 0..100 {
+            source.offer(format!("application/x-{i}"));
+        }
+        source.set_actions(wayland_client::protocol::wl_data_device_manager::DndAction::Copy);
+        let surface = a.side.shells[origin.shell].surface.clone();
+        let serial = a.side.button_serial;
+        a.data_device()
+            .start_drag(Some(&source), &surface, None, serial);
+        source.offer("application/x-later".into());
+        h.roundtrip(&mut a);
+        assert!(h.state.drag_running(), "the drag started");
+
+        let (tx, ty) = centre(&h, target.id);
+        h.pointer_to(tx, ty);
+        h.roundtrip(&mut b);
+        let heard = b.last_offer_mimes();
+        assert_eq!(
+            heard.len(),
+            smithay::wayland::selection::MAX_MIME_TYPES,
+            "the drag offers 64 types"
+        );
+        assert_eq!(heard.first().map(String::as_str), Some("text/plain"));
+        assert!(!heard.iter().any(|m| m == "application/x-later"));
+    }
 }

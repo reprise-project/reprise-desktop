@@ -25,7 +25,7 @@ use wayland_protocols::{
     ext::data_control::v1::client::{
         ext_data_control_device_v1::{self, ExtDataControlDeviceV1},
         ext_data_control_manager_v1::ExtDataControlManagerV1,
-        ext_data_control_offer_v1::ExtDataControlOfferV1,
+        ext_data_control_offer_v1::{self, ExtDataControlOfferV1},
         ext_data_control_source_v1::{self, ExtDataControlSourceV1},
     },
     ext::session_lock::v1::client::{
@@ -1908,6 +1908,23 @@ impl TestClient {
             .unwrap_or_default()
     }
 
+    /// The types the last offer this client's data device heard names, a drag's while it is
+    /// over the client.
+    pub fn last_offer_mimes(&self) -> Vec<String> {
+        (self.side.offers.last()).map_or_else(Vec::new, |(_, m)| m.clone())
+    }
+
+    /// The types the primary selection this client's data control device last heard offers.
+    pub fn primary_mimes(&self) -> Vec<String> {
+        let Some(offer) = &self.side.primary else {
+            return Vec::new();
+        };
+        (self.side.control_offers.iter())
+            .find(|(o, _)| o == offer)
+            .map(|(_, m)| m.clone())
+            .unwrap_or_default()
+    }
+
     /// A data source offering `mimes`, answering every read with `bytes`. The `target` events it
     /// hears land in [`ClientSide::source_targets`].
     pub fn data_source(&mut self, mimes: &[&str], bytes: &[u8]) -> wl_data_source::WlDataSource {
@@ -2287,6 +2304,8 @@ pub struct ClientSide {
     /// The clipboard selection's offer, while there is one.
     pub selection: Option<wl_data_offer::WlDataOffer>,
     control_device: Option<ExtDataControlDeviceV1>,
+    /// Every offer the data control device made, with the types it named.
+    control_offers: Vec<(ExtDataControlOfferV1, Vec<String>)>,
     /// The primary selection's offer a data control device heard last, while there is one.
     pub primary: Option<ExtDataControlOfferV1>,
     /// Whether the data device takes each drag that enters, as `text/plain` copied.
@@ -3003,8 +3022,12 @@ impl wc::Dispatch<ExtDataControlDeviceV1, ()> for ClientSide {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        if let ext_data_control_device_v1::Event::PrimarySelection { id } = ev {
-            st.primary = id;
+        match ev {
+            ext_data_control_device_v1::Event::DataOffer { id } => {
+                st.control_offers.push((id, Vec::new()))
+            }
+            ext_data_control_device_v1::Event::PrimarySelection { id } => st.primary = id,
+            _ => {}
         }
     }
 
@@ -3030,7 +3053,22 @@ impl wc::Dispatch<ExtDataControlSourceV1, Answers> for ClientSide {
 }
 
 wc::delegate_noop!(ClientSide: ignore ExtDataControlManagerV1);
-wc::delegate_noop!(ClientSide: ignore ExtDataControlOfferV1);
+impl wc::Dispatch<ExtDataControlOfferV1, ()> for ClientSide {
+    fn event(
+        st: &mut Self,
+        offer: &ExtDataControlOfferV1,
+        ev: ext_data_control_offer_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let ext_data_control_offer_v1::Event::Offer { mime_type } = ev
+            && let Some((_, mimes)) = st.control_offers.iter_mut().find(|(o, _)| o == offer)
+        {
+            mimes.push(mime_type);
+        }
+    }
+}
 impl wc::Dispatch<WlSurface, ()> for ClientSide {
     fn event(
         st: &mut Self,
