@@ -478,9 +478,9 @@ impl State {
             _ => return,
         };
         let how = self.config.screenshot.still();
-        self.clip_image(move |state, bytes| {
+        self.clip_image(move |state, mime, bytes| {
             state.spawn_fs_job(move || {
-                let file = reprisefs::stillfile::pasted_file(&bytes, &how);
+                let file = reprisefs::stillfile::pasted_file(&bytes, Some(mime), &how);
                 Box::new(move |state: &mut State| state.write_pasted(dir, cell, file))
             });
         });

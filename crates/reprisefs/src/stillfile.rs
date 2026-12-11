@@ -334,15 +334,51 @@ pub const PASTE_MIMES: [&str; 8] = [
     "image/x-portable-pixmap",
 ];
 
-/// `bytes` as opaque RGB (3 bytes a pixel) with its size, transparent pixels on white; None for
-/// a picture the `image` crate does not read or one past its default memory limits.
-pub fn decode_rgb(bytes: &[u8]) -> Option<(Vec<u8>, u32, u32)> {
-    let reader = image::ImageReader::new(std::io::Cursor::new(bytes))
-        .with_guessed_format()
-        .ok()?;
-    let pic = reader.decode().ok()?.into_rgba8();
-    let (w, h) = pic.dimensions();
-    Some((on_white(pic.as_raw()), w, h))
+/// The most a pasted picture's decoded pixels, and the same picture as RGBA, may take.
+const MAX_PASTE_BYTES: u64 = 256 << 20;
+const MAX_PASTE_SIDE: u32 = 1 << 16;
+
+fn paste_format(mime: &str) -> Option<image::ImageFormat> {
+    match mime {
+        "image/x-bmp" => Some(image::ImageFormat::Bmp),
+        m if PASTE_MIMES.contains(&m) => image::ImageFormat::from_mime_type(m),
+        _ => None,
+    }
+}
+
+/// `bytes` as opaque RGB (3 bytes a pixel) with its size, transparent pixels on white. `mime` is
+/// the type it was offered as; None reads the type from the bytes. None for a type outside
+/// [`PASTE_MIMES`], a picture that does not read as it, or one past 256 MiB as RGBA.
+pub fn decode_rgb(bytes: &[u8], mime: Option<&str>) -> Option<(Vec<u8>, u32, u32)> {
+    use image::ImageDecoder as _;
+    let format = match mime {
+        Some(mime) => paste_format(mime)?,
+        None => image::guess_format(bytes)
+            .ok()
+            .filter(|f| PASTE_MIMES.iter().any(|m| paste_format(m) == Some(*f)))?,
+    };
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(MAX_PASTE_SIDE);
+    limits.max_image_height = Some(MAX_PASTE_SIDE);
+    // The decoded pixels and the decoder's own buffers.
+    limits.max_alloc = Some(2 * MAX_PASTE_BYTES);
+    let mut reader = image::ImageReader::with_format(std::io::Cursor::new(bytes), format);
+    reader.limits(limits.clone());
+    let mut decoder = reader.into_decoder().ok()?;
+    let (w, h) = decoder.dimensions();
+    let rgba = u64::from(w) * u64::from(h) * 4;
+    if rgba.max(decoder.total_bytes()) > MAX_PASTE_BYTES {
+        return None;
+    }
+    limits.reserve(decoder.total_bytes()).ok()?;
+    decoder.set_limits(limits).ok()?;
+    let pic = image::DynamicImage::from_decoder(decoder).ok()?;
+    let rgb = if pic.color().has_alpha() {
+        on_white(pic.into_rgba8().as_raw())
+    } else {
+        pic.into_rgb8().into_raw()
+    };
+    Some((rgb, w, h))
 }
 
 /// A pasted picture's file name at local time `tm`.
@@ -358,10 +394,15 @@ pub fn pasted_name(tm: &libc::tm, ext: &str) -> String {
     )
 }
 
-/// A pasted picture's file and its extension: `bytes` decoded and encoded `how`, or as a PNG at
-/// default compression when `how` cannot be written (no JPEG XL codec). Blocking.
-pub fn pasted_file(bytes: &[u8], how: &Still) -> std::io::Result<(Vec<u8>, &'static str)> {
-    let (rgb, w, h) = decode_rgb(bytes)
+/// A pasted picture's file and its extension: `bytes` of type `mime` ([`decode_rgb`]) decoded
+/// and encoded `how`, or as a PNG at default compression when `how` cannot be written (no JPEG
+/// XL codec). Blocking.
+pub fn pasted_file(
+    bytes: &[u8],
+    mime: Option<&str>,
+    how: &Still,
+) -> std::io::Result<(Vec<u8>, &'static str)> {
+    let (rgb, w, h) = decode_rgb(bytes, mime)
         .ok_or_else(|| std::io::Error::other("the picture on the clipboard cannot be read"))?;
     encode_or_png(how, |how| encode(Pixels::Rgb(&rgb), w, h, how))
         .map_err(|e| std::io::Error::other(e.to_string()))
@@ -446,6 +487,39 @@ mod tests {
     }
 
     #[test]
+    fn a_huge_flat_png_is_refused() {
+        let side = 12000;
+        let mut png = Vec::new();
+        PngEncoder::new_with_quality(&mut png, CompressionType::Fast, FilterType::NoFilter)
+            .write_image(
+                &vec![0; side * side],
+                side as u32,
+                side as u32,
+                image::ExtendedColorType::L8,
+            )
+            .unwrap();
+        assert!(decode_rgb(&png, Some("image/png")).is_none());
+        assert!(decode_rgb(&png, None).is_none());
+    }
+
+    #[test]
+    fn bmp_bytes_typed_png_are_refused() {
+        let mut bmp = Vec::new();
+        image::codecs::bmp::BmpEncoder::new(&mut bmp)
+            .write_image(&[10, 20, 30], 1, 1, image::ExtendedColorType::Rgb8)
+            .unwrap();
+        let rgb = Some((vec![10, 20, 30], 1, 1));
+        assert_eq!(decode_rgb(&bmp, Some("image/png")), None);
+        assert_eq!(
+            decode_rgb(&bmp, Some("image/x-qoi")),
+            None,
+            "not a paste type"
+        );
+        assert_eq!(decode_rgb(&bmp, Some("image/x-bmp")), rgb);
+        assert_eq!(decode_rgb(&bmp, None), rgb);
+    }
+
+    #[test]
     fn a_pasted_picture_decodes_on_white_and_saves_as_a_numbered_file() {
         let mut png = Vec::new();
         let rgba = [255u8, 0, 0, 255, 0, 0, 255, 0];
@@ -453,12 +527,12 @@ mod tests {
             .write_image(&rgba, 2, 1, image::ExtendedColorType::Rgba8)
             .unwrap();
         assert_eq!(
-            decode_rgb(&png),
+            decode_rgb(&png, Some("image/png")),
             Some((vec![255, 0, 0, 255, 255, 255], 2, 1)),
             "the clear pixel is white"
         );
-        assert_eq!(decode_rgb(b"not a picture"), None);
-        let (file, ext) = pasted_file(&png, &Still::Jpg(90)).unwrap();
+        assert_eq!(decode_rgb(b"not a picture", None), None);
+        let (file, ext) = pasted_file(&png, Some("image/png"), &Still::Jpg(90)).unwrap();
         assert!(file.starts_with(&[0xff, 0xd8]) && ext == "jpg");
         let tmp = tempfile::tempdir().unwrap();
         let a = write_pasted(tmp.path(), &file, ext, 0).unwrap();

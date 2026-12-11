@@ -179,8 +179,8 @@ fn image_mime(offered: &[String]) -> Option<&'static str> {
     (reprisefs::stillfile::PASTE_MIMES.into_iter()).find(|m| offered.iter().any(|o| o == m))
 }
 
-fn own_image(offers: &[Offer]) -> Option<&Arc<[u8]>> {
-    (reprisefs::stillfile::PASTE_MIMES.into_iter()).find_map(|m| answer(offers, m))
+fn own_image(offers: &[Offer]) -> Option<(&'static str, &Arc<[u8]>)> {
+    (reprisefs::stillfile::PASTE_MIMES.into_iter()).find_map(|m| Some((m, answer(offers, m)?)))
 }
 
 pub fn own_files(offers: &[Offer]) -> Option<FileClip> {
@@ -432,12 +432,12 @@ impl State {
         }
     }
 
-    /// Hand the clipboard's picture to `done`: Reprise's own at once, a client's once read. Nothing
-    /// without one.
-    pub fn clip_image(&mut self, done: impl FnOnce(&mut State, Vec<u8>) + 'static) {
+    /// Hand the clipboard's picture and its type to `done`: Reprise's own at once, a client's once
+    /// read. Nothing without one.
+    pub fn clip_image(&mut self, done: impl FnOnce(&mut State, &'static str, Vec<u8>) + 'static) {
         if let Some(offers) = self.own_offers() {
-            if let Some(bytes) = own_image(&offers) {
-                done(self, bytes.to_vec());
+            if let Some((mime, bytes)) = own_image(&offers) {
+                done(self, mime, bytes.to_vec());
             }
             return;
         }
@@ -445,7 +445,7 @@ impl State {
             return;
         };
         self.clip_read_capped(mime, MAX_IMAGE_BYTES, move |state, buf| {
-            done(state, buf.bytes().to_vec())
+            done(state, mime, buf.bytes().to_vec())
         });
     }
 
