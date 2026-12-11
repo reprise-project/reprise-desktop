@@ -129,39 +129,43 @@ const DIRECTORY_MAX: u64 = 64 * 1024;
 /// Folder `dir`'s own icon: its `.directory` Icon=, else the one Nautilus set in gvfs metadata.
 pub fn folder_icon(dir: &Path) -> Option<String> {
     let text = directory_text(dir);
-    icon_of(dir, text.as_deref())
+    (text.and_then(|t| entry_value(&t, ICON_KEY))).or_else(|| crate::gvfsmeta::look(dir).0)
 }
 
 /// Folder `dir`'s picture: its `.directory` [`PICTURE_KEY`] (relative to `dir` unless absolute),
 /// else gvfs metadata's [`crate::gvfsmeta::PICTURE_KEY`]. Nothing checks that the file is there.
 pub fn folder_picture(dir: &Path) -> Option<PathBuf> {
     let text = directory_text(dir);
-    picture_of(dir, text.as_deref())
+    match text.and_then(|t| entry_value(&t, PICTURE_KEY)) {
+        Some(v) => picture_at(dir, &v),
+        None => crate::gvfsmeta::look(dir).1,
+    }
 }
 
-/// [`folder_icon`] and [`folder_picture`] from one read of the `.directory`.
+/// [`folder_icon`] and [`folder_picture`] from one read of the `.directory` and at most one gvfs
+/// metadata lookup.
 pub fn folder_look(dir: &Path) -> (Option<String>, Option<PathBuf>) {
     let text = directory_text(dir);
-    (
-        icon_of(dir, text.as_deref()),
-        picture_of(dir, text.as_deref()),
-    )
+    let icon = text.as_deref().and_then(|t| entry_value(t, ICON_KEY));
+    let picture = text.as_deref().and_then(|t| entry_value(t, PICTURE_KEY));
+    let gvfs = if icon.is_some() && picture.is_some() {
+        (None, None)
+    } else {
+        crate::gvfsmeta::look(dir)
+    };
+    let picture = match picture {
+        Some(v) => picture_at(dir, &v),
+        None => gvfs.1,
+    };
+    (icon.or(gvfs.0), picture)
 }
 
-fn icon_of(dir: &Path, text: Option<&str>) -> Option<String> {
-    (text.and_then(|t| entry_value(t, ICON_KEY))).or_else(|| crate::gvfsmeta::custom_icon(dir))
-}
-
-/// A relative value with a `..` names nothing: Reprise writes a picture outside the folder whole.
-fn picture_of(dir: &Path, text: Option<&str>) -> Option<PathBuf> {
-    match text.and_then(|t| entry_value(t, PICTURE_KEY)) {
-        Some(v) => {
-            let v = PathBuf::from(unescape(&v));
-            let up = (v.components()).any(|c| c == std::path::Component::ParentDir);
-            (v.is_absolute() || !up).then(|| dir.join(v))
-        }
-        None => crate::gvfsmeta::custom_picture(dir),
-    }
+/// The picture a `.directory` value names. A relative value with a `..` names nothing: Reprise
+/// writes a picture outside the folder whole.
+fn picture_at(dir: &Path, value: &str) -> Option<PathBuf> {
+    let v = PathBuf::from(unescape(value));
+    let up = (v.components()).any(|c| c == std::path::Component::ParentDir);
+    (v.is_absolute() || !up).then(|| dir.join(v))
 }
 
 fn directory_text(dir: &Path) -> Option<String> {
