@@ -63,12 +63,21 @@ fn user_note(note: Note) -> UserNote {
 /// The picture at `path`, at most [`USER_PICTURE`](crate::logonview::USER_PICTURE) a side: the
 /// screen copies and compares its model on every key.
 fn user_picture(path: &std::path::Path) -> Option<reprisekit::raster::Canvas> {
-    let c = crate::startpanelview::picture::load_picture(path)?;
+    use crate::startpanelview::picture::{decode_picture, picture_at, read_picture};
+    let bytes = read_picture(path)?;
     let px = crate::logonview::USER_PICTURE as u32;
-    Some(match c.width > px || c.height > px {
-        true => c.resample_box(px, px),
-        false => c,
+    decode_picture(&bytes, |b| {
+        use image::ImageDecoder;
+        let (w, h) = image::codecs::png::PngDecoder::new(std::io::Cursor::new(b))
+            .map_err(|e| format!("bad png header: {e}"))?
+            .dimensions();
+        match w > px || h > px {
+            true => picture_at(b, px, px),
+            false => reprisekit::icontheme::png_to_canvas(b, 4096),
+        }
     })
+    .map_err(|e| log::debug!("user picture {}: {e}", path.display()))
+    .ok()
 }
 
 /// Starts the login screen from reprise-login's `greeting`.

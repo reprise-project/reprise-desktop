@@ -28,22 +28,30 @@ fn user_picture_paths() -> Vec<PathBuf> {
     )
 }
 
-/// The picture files carry no extension, so the icon cache does not take them.
-pub(crate) fn load_picture(path: &Path) -> Option<Canvas> {
+/// The bytes of the picture file at `path`, None past 4 MiB. The picture files carry no
+/// extension, so the icon cache does not take them.
+pub(crate) fn read_picture(path: &Path) -> Option<Vec<u8>> {
     const MAX_BYTES: u64 = 4 << 20;
     let meta = std::fs::metadata(path).ok()?;
     if !meta.is_file() || meta.len() > MAX_BYTES {
         return None;
     }
-    let bytes = std::fs::read(path).ok()?;
-    decode_picture(&bytes, |b| reprisekit::icontheme::png_to_canvas(b, 4096))
-        .map_err(|e| log::debug!("user picture {}: {e}", path.display()))
-        .ok()
+    std::fs::read(path).ok()
+}
+
+/// The picture in `bytes` at `w` x `h`. A shrink decodes row by row into the small size; a
+/// grow, or an interlaced picture the row decoder refuses, decodes whole and is resampled.
+pub(crate) fn picture_at(bytes: &[u8], w: u32, h: u32) -> Result<Canvas, String> {
+    use reprisekit::icontheme::{png_to_canvas, png_to_canvas_resampled};
+    match png_to_canvas_resampled(bytes, 4096, |_, _| (w, h)) {
+        Ok(c) if (c.width, c.height) == (w, h) => Ok(c),
+        _ => Ok(png_to_canvas(bytes, 4096)?.resample_box(w, h)),
+    }
 }
 
 /// `decode` with a panic counted as a failed decode: any local user sets the picture the login
 /// screen decodes, and a bad one leaves the stock picture instead of ending the screen.
-pub(super) fn decode_picture(
+pub(crate) fn decode_picture(
     bytes: &[u8],
     decode: impl FnOnce(&[u8]) -> Result<Canvas, String>,
 ) -> Result<Canvas, String> {
@@ -52,15 +60,22 @@ pub(super) fn decode_picture(
 
 /// The first of `paths` that decodes, at each of `sizes` device pixels.
 pub(super) fn read_pictures(paths: &[PathBuf], sizes: &[i32]) -> Vec<(i32, Option<Canvas>)> {
-    let picture = paths.iter().find_map(|p| load_picture(p));
-    (sizes.iter())
-        .map(|&px| {
-            let c = picture
-                .as_ref()
-                .map(|c| c.resample_box(px as u32, px as u32));
-            (px, c)
-        })
-        .collect()
+    let found = paths.iter().find_map(|p| {
+        let bytes = read_picture(p)?;
+        (sizes.iter())
+            .map(|&px| decode_picture(&bytes, |b| picture_at(b, px as u32, px as u32)))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| log::debug!("user picture {}: {e}", p.display()))
+            .ok()
+    });
+    match found {
+        Some(found) => sizes
+            .iter()
+            .copied()
+            .zip(found.into_iter().map(Some))
+            .collect(),
+        None => sizes.iter().map(|&px| (px, None)).collect(),
+    }
 }
 
 /// The user picture at each size Start shows it, read on a file job: `~/.face` lives in the

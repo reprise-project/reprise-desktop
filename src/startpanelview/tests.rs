@@ -20,7 +20,7 @@ use super::lists::{
     app_icon, frequent_rows, jump_file, jump_task, refill_tree, replace_tree, tree_rows,
 };
 use super::menus::shutdown_options_at;
-use super::picture::{UserPictures, decode_picture, picture_paths, read_pictures};
+use super::picture::{UserPictures, decode_picture, picture_at, picture_paths, read_pictures};
 use super::search::{ResultKind, panel_matches, result_groups};
 use super::*;
 use crate::search::told_apart;
@@ -913,6 +913,118 @@ fn the_user_picture_is_the_first_path_that_decodes_at_each_size() {
     assert_eq!(sizes, [(48, Some((48, 48))), (96, Some((96, 96)))]);
     assert_eq!(read_pictures(&paths[..2], &[48]), [(48, None)]);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_user_picture_at_a_size_is_the_whole_picture_resampled_to_it() {
+    use reprisekit::icontheme::{png_to_canvas, png_to_canvas_resampled};
+    let cases = [
+        (300, 200, 48, 48),
+        (300, 200, 256, 256),
+        (37, 300, 48, 48),
+        (37, 300, 256, 256),
+        (600, 400, 48, 48),
+        (600, 400, 96, 96),
+        (400, 120, 100, 100),
+    ];
+    for (w, h, out_w, out_h) in cases {
+        let mut c = Canvas::new(w, h);
+        c.fill_rect(
+            Rect::new(0, 0, w as i32, h as i32),
+            crate::theme::Color::rgb(0, 128, 255),
+        );
+        c.fill_rect(
+            Rect::new(0, 0, w as i32 / 3, h as i32 * 2 / 3),
+            crate::theme::Color::rgb(250, 20, 0),
+        );
+        let png = reprisekit::raster::to_png(&c);
+        let at = format!("{w}x{h} at {out_w}x{out_h}");
+        let got = picture_at(&png, out_w, out_h).unwrap();
+        let whole = png_to_canvas(&png, 4096)
+            .unwrap()
+            .resample_box(out_w, out_h);
+        assert_eq!((got.width, got.height), (out_w, out_h), "{at}");
+        assert!(got.pixels == whole.pixels, "{at} equals the whole decode");
+        let rows = png_to_canvas_resampled(&png, 4096, |_, _| (out_w, out_h)).unwrap();
+        assert_eq!(
+            (rows.width, rows.height) == (out_w, out_h),
+            out_w <= w && out_h <= h,
+            "{at} takes the row decode exactly when both sides shrink"
+        );
+    }
+}
+
+/// `side` x `side` grey `v` as an Adam7-interlaced PNG, its passes unfiltered in stored blocks.
+fn interlaced_grey_png(side: u32, v: u8) -> Vec<u8> {
+    const ADAM7: [(usize, u32, usize, u32); 7] = [
+        (8, 0, 8, 0),
+        (8, 4, 8, 0),
+        (4, 0, 8, 4),
+        (4, 2, 4, 0),
+        (2, 0, 4, 2),
+        (2, 1, 2, 0),
+        (1, 0, 2, 1),
+    ];
+    let mut raw = Vec::new();
+    for (step_x, off_x, step_y, off_y) in ADAM7 {
+        let cols = (off_x..side).step_by(step_x).count();
+        for _ in (off_y..side).step_by(step_y).filter(|_| cols > 0) {
+            raw.push(0);
+            raw.extend(std::iter::repeat_n(v, cols));
+        }
+    }
+    let mut z = vec![0x78, 0x01];
+    let blocks = raw.chunks(0xffff).count();
+    for (i, block) in raw.chunks(0xffff).enumerate() {
+        let len = block.len() as u16;
+        z.push(u8::from(i + 1 == blocks));
+        z.extend(len.to_le_bytes());
+        z.extend((!len).to_le_bytes());
+        z.extend(block);
+    }
+    let (mut a, mut b) = (1u32, 0u32);
+    for &byte in &raw {
+        a = (a + u32::from(byte)) % 65521;
+        b = (b + a) % 65521;
+    }
+    z.extend((b << 16 | a).to_be_bytes());
+    let crc = |bytes: &[u8]| {
+        let mut c = 0xffff_ffffu32;
+        for &b in bytes {
+            c ^= u32::from(b);
+            for _ in 0..8 {
+                c = if c & 1 != 0 {
+                    0xedb8_8320 ^ (c >> 1)
+                } else {
+                    c >> 1
+                };
+            }
+        }
+        !c
+    };
+    let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+    let mut chunk = |kind: &[u8; 4], data: &[u8]| {
+        let body: Vec<u8> = kind.iter().chain(data).copied().collect();
+        png.extend((data.len() as u32).to_be_bytes());
+        png.extend(&body);
+        png.extend(crc(&body).to_be_bytes());
+    };
+    let ihdr: Vec<u8> = (side.to_be_bytes().into_iter())
+        .chain(side.to_be_bytes())
+        .chain([8, 0, 0, 0, 1])
+        .collect();
+    chunk(b"IHDR", &ihdr);
+    chunk(b"IDAT", &z);
+    chunk(b"IEND", &[]);
+    png
+}
+
+#[test]
+fn an_interlaced_user_picture_over_1024_px_a_side_still_decodes() {
+    let png = interlaced_grey_png(1500, 90);
+    let got = picture_at(&png, 48, 48).unwrap();
+    assert_eq!((got.width, got.height), (48, 48));
+    assert_eq!(got.get(20, 30), 0xFF5A_5A5A, "the picture's grey");
 }
 
 #[test]
