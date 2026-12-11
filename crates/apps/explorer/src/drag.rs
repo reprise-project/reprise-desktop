@@ -23,6 +23,7 @@ use reprisekit::raster::{Canvas, Rect};
 use reprisekit::selection::Mods;
 use reprisekit::tr;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 pub const THRESHOLD: i32 = DRAG_SLOP;
 
@@ -222,9 +223,12 @@ pub fn write_links(links: &[WebLink], dir: &Path) -> Result<(), String> {
 /// Extract All..., whose progress dialogs show how far they are.
 pub(crate) const DRAG_MOST: u64 = 1 << 30;
 
+/// How long a closed window stays for a drag whose copies are out, waiting for the drag to end.
+const DRAG_HOLD: Duration = repriseapp::CLOSE_WAIT;
+
 /// A drag out of a compressed folder ([`Explorer::stage_drag`]): its entries copying out into
 /// `scratch` from the drag's start, until the drag ends without a drop or the copies are out
-/// and a target took them.
+/// and a target took them. Dropped with copies out and no refused drop, it hands them over.
 pub(crate) struct DragCopy {
     job: reprisefs::extract::ArchiveJob,
     staged: Staged,
@@ -234,6 +238,24 @@ pub(crate) struct DragCopy {
     failed: Option<String>,
     /// Whether the copies came out, once the job ended.
     out: Option<bool>,
+    came_out: Option<Instant>,
+}
+
+impl DragCopy {
+    /// Whether a closed window waits for it: until [`DRAG_HOLD`] after its copies came out, as a
+    /// target may never say it finished with the drop.
+    pub(crate) fn holds(&self) -> bool {
+        self.came_out.is_none_or(|t| t.elapsed() < DRAG_HOLD)
+    }
+}
+
+impl Drop for DragCopy {
+    fn drop(&mut self) {
+        // Its target may read the copies at any later time, as a mail attachment does.
+        if self.out == Some(true) && self.staged.ended() != Some(false) {
+            self.scratch.clone().hand_over();
+        }
+    }
 }
 
 impl Explorer {
@@ -392,6 +414,7 @@ impl Explorer {
             landed: false,
             failed: None,
             out: None,
+            came_out: None,
         });
         Ok((paths, staged))
     }
@@ -411,22 +434,17 @@ impl Explorer {
                         let out = d.landed && d.failed.is_none() && !d.job.meter().cancelled();
                         d.out = Some(out);
                         d.staged.done(out);
+                        if out {
+                            d.came_out = Some(Instant::now());
+                            ctx.wake.wake_after(DRAG_HOLD);
+                        }
                         failed.extend((d.failed.take()).map(|why| (d.archive.clone(), why)));
                     }
                 }
             }
         }
-        let mut i = 0;
-        while let Some(d) = self.drag_copies.get(i) {
-            match (d.staged.ended(), d.out) {
-                (Some(false), _) | (Some(true), Some(false)) => {
-                    self.drag_copies.remove(i);
-                }
-                // Its target may read the copies at any later time, as a mail attachment does.
-                (Some(true), Some(true)) => self.drag_copies.remove(i).scratch.hand_over(),
-                _ => i += 1,
-            }
-        }
+        (self.drag_copies)
+            .retain(|d| matches!((d.staged.ended(), d.out), (None, _) | (Some(true), None)));
         (failed.into_iter())
             .map(|(archive, why)| self.copy_out_failed(&archive, why, ctx))
             .reduce(Reply::and)
