@@ -571,7 +571,7 @@ pub fn target_queue(server: &Server, user: &str) -> Result<Result<String, NoTarg
     Ok(target(q.default.as_deref(), names).map(str::to_owned))
 }
 
-/// The largest file [`print_file`] sends; it is read whole into the request.
+/// The largest file [`document`] reads; it is sent whole in the request.
 pub const MAX_DOCUMENT: u64 = 256 << 20;
 
 /// Why a file was not sent to a printer, worded by [`refusal_text`].
@@ -687,15 +687,24 @@ pub fn print_file(
     path: &std::path::Path,
 ) -> Result<i32, FileError> {
     let data = document(path).map_err(FileError::Refused)?;
-    let title = path
-        .file_name()
-        .map_or_else(|| path.to_string_lossy(), |n| n.to_string_lossy());
+    print_document(server, user, queue, path, &data).map_err(FileError::Cups)
+}
+
+/// Print `data`, the file at `path` as [`document`] read it, on queue `queue` as `user` under
+/// the file's name: cupsd's filters pick its type. The job id cupsd gave it.
+pub fn print_document(
+    server: &Server,
+    user: &str,
+    queue: &str,
+    path: &std::path::Path,
+    data: &[u8],
+) -> Result<i32, Error> {
     let req = Request::new(PRINT_JOB)
         .op_attr("printer-uri", Value::uri(&printer_uri(queue)))
-        .op_attr("job-name", Value::name(&ipp_name(&title)))
+        .op_attr("job-name", Value::name(&ipp_name(&file_name(path))))
         .op_attr("document-format", Value::mime("application/octet-stream"));
     let resource = format!("/printers/{}", escape(queue));
-    let r = call(server, user, &resource, req, &data, http::TIMEOUT).map_err(FileError::Cups)?;
+    let r = call(server, user, &resource, req, data, http::TIMEOUT)?;
     Ok(r.first(JOB).and_then(|g| g.int("job-id")).unwrap_or(0))
 }
 

@@ -390,6 +390,7 @@ impl PrintersApp {
     fn wake(&mut self) -> Reply {
         let mut latest = None;
         let mut ended = Vec::new();
+        let mut drop_box = None;
         while let Some(m) = self.rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
             match m {
                 Msg::Snapshot(s) => latest = Some(s),
@@ -444,6 +445,10 @@ impl PrintersApp {
                 Msg::TestPage(p) => {
                     let body = tr!("balloon-test-page", printer = p.as_str());
                     self.inform(&p, &tr!("balloon-test-page-title"), body);
+                }
+                Msg::DropRefused { title, body } => {
+                    self.notify(None, &title, body);
+                    drop_box = self.note.win();
                 }
             }
         }
@@ -505,7 +510,7 @@ impl PrintersApp {
         self.sync_watching();
         Reply {
             activate: reprisetray::handoff_for(self.tray.as_ref(), raised, shown),
-            raise: ports,
+            raise: drop_box.or(ports),
             ..Reply::redraw_all()
         }
     }
@@ -2060,6 +2065,34 @@ mod tests {
         app.props.close(laser_sheet);
         worker_says(&mut app, [sent("Laser")]);
         assert_eq!(notice_over(&app), Some(laser_queue), "Laser's queue");
+    }
+
+    #[test]
+    fn dropped_files_that_did_not_read_show_one_box_over_the_folder_that_takes_the_keyboard() {
+        let mut app = two_printers();
+        app.open_queue("Laser");
+        app.event(MAIN, Event::Blink, &mut test_ctx(folder::CLIENT));
+        app.warn_icon = Some(Canvas::new(32, 32));
+        let (tx, rx) = std::sync::mpsc::channel();
+        tx.send(Msg::DropRefused {
+            title: "Could not print drop".into(),
+            body: "drop is not a regular file, and only files print.".into(),
+        })
+        .unwrap();
+        app.rx = Some(rx);
+        let r = app.wake();
+        let boxes = app.children().into_iter().filter(|c| c.modal).count();
+        assert_eq!(boxes, 1, "one box");
+        let shown = app.note.shown().expect("the box is up");
+        assert_eq!(shown.title, "Could not print drop");
+        assert_eq!(
+            shown.fields.text,
+            "drop is not a regular file, and only files print."
+        );
+        assert!(shown.fields.icon.is_some(), "the warning icon");
+        assert_eq!(notice_over(&app), Some(MAIN), "over the folder");
+        assert!(r.raise.is_some(), "the box takes the keyboard");
+        assert_eq!(r.raise, app.note.win(), "the box is the window raised");
     }
 
     #[test]

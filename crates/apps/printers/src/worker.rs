@@ -2,9 +2,11 @@
 //! says when), runs what the windows ask one request at a time, and reads again after.
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::{Duration, Instant, SystemTime};
 
+use repriseapp::print::cups as print;
 use reprisekit::tr;
 
 use crate::avahi;
@@ -50,10 +52,10 @@ pub enum Cmd {
         change: Change,
     },
     TestPage(String),
-    /// Print a file dropped on `printer`.
-    PrintFile {
+    /// Print the files dropped on `printer`, one job each.
+    PrintFiles {
         printer: String,
-        path: std::path::PathBuf,
+        paths: Vec<PathBuf>,
     },
     Job {
         id: i32,
@@ -104,6 +106,12 @@ pub enum Msg {
     Ppds(cups::Result<Vec<Ppd>>),
     Added(cups::Result<String>),
     TestPage(String),
+    /// Dropped files that did not read: the title and body of the box that names them and the
+    /// files that went. It covers the folder and takes the keyboard from the drag's source.
+    DropRefused {
+        title: String,
+        body: String,
+    },
 }
 
 type Poster = repriseapp::Poster<Msg>;
@@ -215,7 +223,9 @@ fn title(cmd: &Cmd) -> String {
         Cmd::Rename { .. } => tr!("fail-rename"),
         Cmd::Modify { .. } => tr!("fail-modify"),
         Cmd::TestPage(_) => tr!("fail-test-page"),
-        Cmd::PrintFile { path, .. } => repriseapp::print::cups::failed_title(path, 1),
+        Cmd::PrintFiles { paths, .. } => paths
+            .first()
+            .map_or_else(|| tr!("fail-generic"), |p| print::failed_title(p, 1)),
         Cmd::Job {
             op: JobOp::Cancel | JobOp::Remove,
             ..
@@ -437,7 +447,10 @@ impl State {
             Cmd::TestPage(p) => cups::test_page(c, p).map(|_| {
                 self.poster.post(Msg::TestPage(p.clone()));
             }),
-            Cmd::PrintFile { printer, path } => cups::print_file(c, printer, path).map(|_| ()),
+            Cmd::PrintFiles { printer, paths } => {
+                self.print_files(printer, paths);
+                return true;
+            }
             Cmd::Job { id, op } => cups::job_op(c, *id, *op),
             Cmd::Options(p) => {
                 let r = cups::options(c, p);
@@ -497,6 +510,49 @@ impl State {
     }
 }
 
+impl State {
+    /// Prints each of `paths` on `printer` as [`print::document`] reads it. A file cupsd refuses
+    /// gets a box of its own; the files that do not read share one ([`Msg::DropRefused`]).
+    fn print_files(&self, printer: &str, paths: &[PathBuf]) {
+        let mut refused = Vec::new();
+        let mut sent = Vec::new();
+        for path in paths {
+            let data = match print::document(path) {
+                Ok(data) => data,
+                Err(why) => {
+                    refused.push((path, why));
+                    continue;
+                }
+            };
+            match cups::print_document(&self.client, printer, path, &data) {
+                Ok(_) => sent.push(path.clone()),
+                Err(e) => {
+                    log::warn!("printing {path:?} on {printer}: {e:?}");
+                    let one = Cmd::PrintFiles {
+                        printer: printer.to_owned(),
+                        paths: vec![path.clone()],
+                    };
+                    if let Some(m) = failed(&one, Some(printer), &e) {
+                        self.poster.post(m);
+                    }
+                }
+            }
+        }
+        let Some((first, _)) = refused.first() else {
+            return;
+        };
+        let title = print::failed_title(first, refused.len());
+        let mut lines: Vec<String> = (refused.iter())
+            .map(|(p, why)| print::refusal_text(why, p))
+            .collect();
+        if !sent.is_empty() {
+            lines.push(print::sent_text(&sent, printer));
+        }
+        let body = lines.join("\n");
+        self.poster.post(Msg::DropRefused { title, body });
+    }
+}
+
 /// The message box for a failed request about printer `about`; a dismissed password prompt has
 /// none.
 fn failed(cmd: &Cmd, about: Option<&str>, e: &cups::Error) -> Option<Msg> {
@@ -511,7 +567,7 @@ fn failed(cmd: &Cmd, about: Option<&str>, e: &cups::Error) -> Option<Msg> {
 /// admin group's refusal of printer changes that [`cups::Error::text`] words.
 fn body(cmd: &Cmd, e: &cups::Error) -> String {
     match (cmd, e) {
-        (Cmd::TestPage(_) | Cmd::PrintFile { .. }, cups::Error::Denied) => {
+        (Cmd::TestPage(_) | Cmd::PrintFiles { .. }, cups::Error::Denied) => {
             tr!("cups-print-denied")
         }
         (Cmd::Job { .. }, cups::Error::NeedsHelper) => {
@@ -530,7 +586,7 @@ fn printer<'a>(cmd: &'a Cmd, last: Option<&'a Snapshot>) -> Option<&'a str> {
         | Cmd::SetDefault(p)
         | Cmd::Delete(p)
         | Cmd::TestPage(p)
-        | Cmd::PrintFile { printer: p, .. }
+        | Cmd::PrintFiles { printer: p, .. }
         | Cmd::Rename { old: p, .. }
         | Cmd::Modify { printer: p, .. } => Some(p),
         Cmd::Job { id, .. } => last?.jobs.iter().find(|j| j.id == *id).map(|j| &*j.printer),
@@ -885,6 +941,70 @@ mod tests {
         );
     }
 
+    /// A worker talking to `client`, and what it posts.
+    fn state(client: Client) -> (State, Receiver<Msg>) {
+        let (poster, rx) = Poster::channel(repriseapp::Waker::noop());
+        let st = State {
+            client,
+            poster,
+            last: None,
+            jobs: Jobs::default(),
+            watching: false,
+            listening: false,
+            lease: None,
+            network: None,
+            pdfs: pdfout::Finder::default(),
+        };
+        (st, rx)
+    }
+
+    #[test]
+    fn a_fifo_among_dropped_files_is_named_in_one_box_and_the_rest_print() {
+        use crate::cups::tests::{FakeCupsd, fifo, ok};
+        let cupsd = FakeCupsd::start(|_| ok());
+        let (dir, pipe) = fifo("drop");
+        let file = dir.join("a.pdf");
+        std::fs::write(&file, b"%PDF-1.4\n").unwrap();
+        let (mut st, rx) = state(cupsd.client());
+        st.handle(Cmd::PrintFiles {
+            printer: "Laser".into(),
+            paths: vec![file, pipe],
+        });
+        std::fs::remove_dir_all(&dir).ok();
+        assert_eq!(cupsd.requests(), ["print a.pdf on Laser"]);
+        let posted: Vec<Msg> = rx.try_iter().collect();
+        let [Msg::DropRefused { title, body }] = posted.as_slice() else {
+            panic!("one box tells it, got {posted:?}");
+        };
+        assert_eq!(title, "Could not print drop");
+        assert_eq!(
+            body,
+            "drop is not a regular file, and only files print.\na.pdf was sent to Laser."
+        );
+    }
+
+    #[test]
+    fn a_folder_a_device_or_a_missing_file_alone_posts_one_box_and_sends_nothing() {
+        use crate::cups::tests::{FakeCupsd, ok};
+        let cupsd = FakeCupsd::start(|_| ok());
+        let dir = std::env::temp_dir();
+        let missing = std::path::Path::new("/nonexistent/Report.txt");
+        for path in [&*dir, std::path::Path::new("/dev/zero"), missing] {
+            let (mut st, rx) = state(cupsd.client());
+            st.handle(Cmd::PrintFiles {
+                printer: "Laser".into(),
+                paths: vec![path.to_owned()],
+            });
+            let posted: Vec<Msg> = rx.try_iter().collect();
+            let [Msg::DropRefused { title, body }] = posted.as_slice() else {
+                panic!("{path:?}: one box tells it, got {posted:?}");
+            };
+            assert_eq!(*title, print::failed_title(path, 1), "{path:?}");
+            assert!(!body.contains("was sent"), "{path:?}: {body}");
+        }
+        assert!(cupsd.requests().is_empty(), "cupsd is never asked");
+    }
+
     #[test]
     fn a_file_dropped_on_a_printer_deleted_before_it_arrived_is_told_in_a_box() {
         use crate::cups::tests::FakeCupsd;
@@ -899,21 +1019,10 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("Report.txt");
         std::fs::write(&path, b"text\n").unwrap();
-        let (poster, rx) = Poster::channel(repriseapp::Waker::noop());
-        let mut st = State {
-            client: cupsd.client(),
-            poster,
-            last: None,
-            jobs: Jobs::default(),
-            watching: false,
-            listening: false,
-            lease: None,
-            network: None,
-            pdfs: pdfout::Finder::default(),
-        };
-        st.handle(Cmd::PrintFile {
+        let (mut st, rx) = state(cupsd.client());
+        st.handle(Cmd::PrintFiles {
             printer: "Laser".into(),
-            path,
+            paths: vec![path],
         });
         std::fs::remove_dir_all(&dir).ok();
         let posted: Vec<Msg> = rx.try_iter().collect();
@@ -934,9 +1043,9 @@ mod tests {
 
     #[test]
     fn a_dropped_file_cupsd_refuses_names_the_file_and_is_told_as_a_print_refusal() {
-        let print = Cmd::PrintFile {
+        let print = Cmd::PrintFiles {
             printer: "Office".into(),
-            path: "/home/ann/Report.pdf".into(),
+            paths: vec!["/home/ann/Report.pdf".into()],
         };
         let Some(Msg::Failed {
             title,

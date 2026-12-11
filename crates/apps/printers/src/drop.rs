@@ -1,8 +1,9 @@
 //! Files dropped on a printer row print there, and on the list's empty space or the taskbar button
 //! on the default printer, else the only one ([`crate::folder::Folder::drop_target`]); with
-//! several and no default, or none, a box says so. A folder, a FIFO or a device among them is
-//! skipped and named in a box; a drag that leaves or is cancelled sends nothing. The target is
-//! picked where the drop lands and kept until its files arrive.
+//! several and no default, or none, a box says so. The window opens none of the files: the worker
+//! reads each, and names the folders, FIFOs, devices and unreadable files among them in one box
+//! ([`crate::worker::Msg::DropRefused`]). A drag that leaves or is cancelled sends nothing. The
+//! target is picked where the drop lands and kept until its files arrive.
 
 use std::path::PathBuf;
 
@@ -12,14 +13,6 @@ use reprisekit::tr;
 
 use crate::PrintersApp;
 use crate::worker::Cmd;
-
-/// The folders, FIFOs and devices among `paths`, each with why it cannot print. A path that
-/// cannot be read goes on, for the print to name.
-fn refused(paths: &[PathBuf]) -> Vec<(&PathBuf, print::Refused)> {
-    (paths.iter())
-        .filter_map(|p| Some((p, print::not_printable(&std::fs::metadata(p).ok()?)?)))
-        .collect()
-}
 
 /// The drag answer over a printer row: a copy, `Ask` answered as one.
 fn accept() -> Accept {
@@ -113,32 +106,15 @@ impl PrintersApp {
         }
     }
 
-    /// Sends one print job per file to `printer`, skipping the folders, FIFOs and devices among
-    /// `paths`: then a box names them and what was sent, and takes the keyboard from the drag's
-    /// source. A path that cannot be read goes on, for the worker's box to name.
+    /// Hands `paths` to the worker to print on `printer`, one job each, without opening any.
     fn print_dropped(&mut self, printer: String, paths: &[PathBuf]) -> Reply {
-        let refused = refused(paths);
-        let files: Vec<&PathBuf> = (paths.iter())
-            .filter(|p| !refused.iter().any(|(r, _)| r == p))
-            .collect();
-        for path in &files {
-            self.send(Cmd::PrintFile {
-                printer: printer.clone(),
-                path: path.to_path_buf(),
+        if !paths.is_empty() {
+            self.send(Cmd::PrintFiles {
+                printer,
+                paths: paths.to_vec(),
             });
         }
-        let Some((first, _)) = refused.first() else {
-            return Reply::redraw();
-        };
-        let title = print::failed_title(first, refused.len());
-        let mut lines: Vec<String> = (refused.iter())
-            .map(|(p, why)| print::refusal_text(why, p))
-            .collect();
-        if !files.is_empty() {
-            let files: Vec<PathBuf> = files.into_iter().cloned().collect();
-            lines.push(print::sent_text(&files, &printer));
-        }
-        self.box_over_drop(&title, lines.join("\n"))
+        Reply::redraw()
     }
 
     /// The box for files dropped where no printer takes them: several printers and no default, or
@@ -246,10 +222,14 @@ mod tests {
         data(app, ctx, 0, paths)
     }
 
+    /// Each print command sent, as its printer and its paths.
     fn sent(rx: &std::sync::mpsc::Receiver<Cmd>) -> Vec<String> {
         rx.try_iter()
             .filter_map(|c| match c {
-                Cmd::PrintFile { printer, path } => Some(format!("{printer} {}", path.display())),
+                Cmd::PrintFiles { printer, paths } => {
+                    let paths: Vec<_> = paths.iter().map(|p| p.display().to_string()).collect();
+                    Some(format!("{printer} {}", paths.join(" ")))
+                }
                 _ => None,
             })
             .collect()
@@ -272,7 +252,7 @@ mod tests {
             vec!["/tmp/a.pdf".into(), "/tmp/b.txt".into()],
         );
         assert_eq!(r.answer_drop, Some(Some(DragAction::Copy)));
-        assert_eq!(sent(&rx), ["Inkjet /tmp/a.pdf", "Inkjet /tmp/b.txt"]);
+        assert_eq!(sent(&rx), ["Inkjet /tmp/a.pdf /tmp/b.txt"]);
         assert_eq!(app.folder.drop_printer(), None, "the drop row is let go");
     }
 
@@ -403,39 +383,13 @@ mod tests {
     }
 
     #[test]
-    fn a_fifo_among_the_files_is_skipped_and_named_and_the_rest_print() {
-        let (mut app, rx, ctx) = app();
-        let at = row_point(&app, &ctx, "Laser");
-        enter(&mut app, &ctx, at);
-        let (dir, pipe) = crate::cups::tests::fifo("drop");
-        drop(&mut app, &ctx, at, vec!["/tmp/a.pdf".into(), pipe]);
-        std::fs::remove_dir_all(&dir).ok();
-        assert_eq!(sent(&rx), ["Laser /tmp/a.pdf"]);
-        let shown = app.note.shown().expect("the box is up");
-        assert_eq!(shown.title, "Could not print drop");
-        assert_eq!(
-            shown.fields.text,
-            "drop is not a regular file, and only files print.\na.pdf was sent to Laser."
-        );
-    }
-
-    #[test]
-    fn a_folder_alone_is_refused_with_a_box_and_nothing_prints() {
+    fn a_drop_of_a_file_and_a_folder_sends_both_paths_in_order_and_shows_no_box() {
         let (mut app, rx, ctx) = app();
         let at = row_point(&app, &ctx, "Laser");
         enter(&mut app, &ctx, at);
         let dir = std::env::temp_dir();
-        app.warn_icon = Some(reprisekit::raster::Canvas::new(32, 32));
-        let r = drop(&mut app, &ctx, at, vec![dir.clone()]);
-        assert!(sent(&rx).is_empty(), "nothing is queued");
-        let boxes = app.children().into_iter().filter(|c| c.modal).count();
-        assert_eq!(boxes, 1, "one box says a folder cannot print");
-        assert!(r.raise.is_some(), "the box takes the keyboard");
-        assert_eq!(r.raise, app.note.win(), "the box is the window raised");
-        let shown = app.note.shown().expect("the box is up");
-        assert!(
-            shown.fields.icon.is_some(),
-            "the box shows the warning icon"
-        );
+        drop(&mut app, &ctx, at, vec!["/tmp/a.pdf".into(), dir.clone()]);
+        assert_eq!(sent(&rx), [format!("Laser /tmp/a.pdf {}", dir.display())]);
+        assert!(app.note.shown().is_none(), "no box shows at the drop");
     }
 }
