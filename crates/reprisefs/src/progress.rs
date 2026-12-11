@@ -104,7 +104,9 @@ pub struct Meter {
     resumed: Mutex<Option<Resumed>>,
     /// Bytes of small files written since their drive's last flush started ([`Meter::wrote_file`]).
     unflushed: AtomicU64,
-    flushing: Mutex<Option<std::thread::JoinHandle<()>>>,
+    flushing: Mutex<Option<std::thread::JoinHandle<std::io::Result<()>>>>,
+    /// The first error a flush of the job's writes met ([`Meter::flushed`]).
+    flush_error: Mutex<Option<std::io::Error>>,
     /// Bumped by every step the job takes; a job whose count stands still is stuck in a call.
     stir: AtomicU64,
     /// Waits on a drive's flush under way: a slow disk, not a stuck job.
@@ -405,18 +407,62 @@ impl Meter {
         let Ok(mut flushing) = self.flushing.lock() else {
             return;
         };
-        if flushing.as_ref().is_some_and(|h| !h.is_finished()) {
-            if piled < FLUSH_EVERY {
+        if let Some(h) = flushing.take() {
+            if !h.is_finished() && piled < FLUSH_EVERY {
+                *flushing = Some(h);
                 return;
             }
-            if let Some(h) = flushing.take() {
-                let _ = self.flush_wait(|| h.join());
-            }
+            self.join(h);
         }
         self.unflushed.store(0, Ordering::Relaxed);
+        #[cfg(test)]
+        let fault = FLUSH_FAULT.get();
         if let Ok(f) = file.try_clone() {
-            *flushing = Some(std::thread::spawn(move || sync_fs(&f)));
+            *flushing = Some(std::thread::spawn(move || {
+                #[cfg(test)]
+                FLUSH_FAULT.set(fault);
+                sync_fs(&f)
+            }));
         }
+    }
+
+    /// Wait for background flush `h` and keep its result ([`Meter::flushed`]).
+    fn join(&self, h: std::thread::JoinHandle<std::io::Result<()>>) {
+        if let Ok(r) = self.flush_wait(|| h.join()) {
+            self.flushed(r);
+        }
+    }
+
+    /// Keep `r`, a flush's result, when it is the job's first failed one ([`Meter::flush_error`]).
+    pub(crate) fn flushed(&self, r: std::io::Result<()>) {
+        if let Err(e) = r {
+            let mut first = self
+                .flush_error
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            if first.is_none() {
+                log::warn!("reprisefs: flushing a job's writes: {e}");
+                *first = Some(e);
+            }
+        }
+    }
+
+    /// Wait for the background flush [`Meter::wrote_file`] started, and keep its result.
+    pub(crate) fn join_flush(&self) {
+        let h = (self.flushing.lock().unwrap_or_else(PoisonError::into_inner)).take();
+        if let Some(h) = h {
+            self.join(h);
+        }
+    }
+
+    /// [`Meter::join_flush`], then take the first error any of the job's flushes met.
+    pub(crate) fn flush_error(&self) -> Option<std::io::Error> {
+        self.join_flush();
+        (self
+            .flush_error
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner))
+        .take()
     }
 }
 
@@ -668,15 +714,18 @@ impl Writeback {
         while len >= self.sent + WINDOW {
             let fd = file.as_raw_fd();
             // SAFETY: `fd` is open for the duration of the calls; sync_file_range reads no memory.
-            unsafe {
+            meter.flushed(os_result(unsafe {
                 libc::sync_file_range(
                     fd,
                     self.sent as i64,
                     WINDOW as i64,
                     libc::SYNC_FILE_RANGE_WRITE,
-                );
-                if self.sent >= WINDOW {
-                    meter.flush_wait(|| {
+                )
+            }));
+            if self.sent >= WINDOW {
+                let r = meter.flush_wait(|| {
+                    // SAFETY: as above.
+                    os_result(unsafe {
                         libc::sync_file_range(
                             fd,
                             (self.sent - WINDOW) as i64,
@@ -685,8 +734,9 @@ impl Writeback {
                                 | libc::SYNC_FILE_RANGE_WRITE
                                 | libc::SYNC_FILE_RANGE_WAIT_AFTER,
                         )
-                    });
-                }
+                    })
+                });
+                meter.flushed(r);
             }
             self.sent += WINDOW;
         }
@@ -698,16 +748,43 @@ impl Writeback {
     }
 }
 
-/// Flush the file system holding `file` (`syncfs`), logging a failure: the data is written
-/// either way, and the bar only waits for it.
-pub(crate) fn sync_fs(file: &std::fs::File) {
+/// Tests: how [`sync_fs`] misbehaves on a thread ([`FLUSH_FAULT`]).
+#[cfg(test)]
+#[derive(Clone, Copy)]
+pub(crate) enum FlushFault {
+    /// Fails with EIO, as on a drive that cannot write.
+    Eio,
+    /// Waits at this barrier before flushing, as on a drive that stops answering.
+    Hang(&'static std::sync::Barrier),
+}
+
+#[cfg(test)]
+thread_local! {
+    pub(crate) static FLUSH_FAULT: std::cell::Cell<Option<FlushFault>> =
+        const { std::cell::Cell::new(None) };
+}
+
+/// Flush the file system holding `file` (`syncfs`). It fails with a write error the file system
+/// met since `file` was opened, whoever wrote.
+pub(crate) fn sync_fs(file: &std::fs::File) -> std::io::Result<()> {
     use std::os::fd::AsRawFd;
+    #[cfg(test)]
+    match FLUSH_FAULT.get() {
+        Some(FlushFault::Eio) => return Err(std::io::Error::from_raw_os_error(libc::EIO)),
+        Some(FlushFault::Hang(b)) => {
+            b.wait();
+        }
+        None => {}
+    }
     // SAFETY: the fd is open for the call.
-    if unsafe { libc::syncfs(file.as_raw_fd()) } != 0 {
-        log::warn!(
-            "reprisefs: flushing a put's drive: {}",
-            std::io::Error::last_os_error()
-        );
+    os_result(unsafe { libc::syncfs(file.as_raw_fd()) })
+}
+
+/// A libc call's return value as a result, its error read from `errno`.
+fn os_result(r: libc::c_int) -> std::io::Result<()> {
+    match r {
+        0 => Ok(()),
+        _ => Err(std::io::Error::last_os_error()),
     }
 }
 
@@ -759,6 +836,17 @@ mod tests {
             !flushes(false),
             "an internal disk is left to the kernel's writeback"
         );
+    }
+
+    #[test]
+    fn a_failed_background_flush_is_kept_for_the_jobs_end() {
+        FLUSH_FAULT.set(Some(FlushFault::Eio));
+        let t = tempfile::tempdir().unwrap();
+        let file = std::fs::File::create(t.path().join("f")).unwrap();
+        let m = Meter::default();
+        m.wrote_file_on(&file, KICK_EVERY, false, |_| true);
+        let got = m.flush_error().and_then(|e| e.raw_os_error());
+        assert_eq!(got, Some(libc::EIO), "the background flush's EIO");
     }
 
     #[test]

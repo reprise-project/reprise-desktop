@@ -1180,6 +1180,10 @@ impl Explorer {
                         false => ask = Some(failure),
                     }
                 }
+                PutEvent::Unflushed { error } => {
+                    let op = put.ops.first().map_or(DropOp::Copy, |o| o.1);
+                    put.failed.get_or_insert(op.unflushed(&error));
+                }
                 PutEvent::Finished => finished = true,
             }
         }
