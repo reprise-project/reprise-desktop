@@ -49,6 +49,7 @@ mod popped;
 mod remembered;
 
 pub use chrome::{NavDrive, SHELL_CLIENT};
+pub use drag::NameLanding;
 pub use found::found_path;
 pub use popped::Popped;
 pub use remembered::Remembered;

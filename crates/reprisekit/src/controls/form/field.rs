@@ -40,6 +40,15 @@ pub(super) struct FieldDrop {
     pub(super) y: i32,
 }
 
+/// Where a drop on a form landed ([`Form::land_drop`]): the field and the byte its drop caret
+/// stood at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FieldLanding {
+    item: usize,
+    id: &'static str,
+    at: usize,
+}
+
 impl Form {
     /// The focused edit control, a field or a memo.
     pub fn focused_edit(&self) -> Option<FocusedEdit<'_>> {
@@ -198,24 +207,58 @@ impl Form {
         text: &TextRenderer,
         px: u32,
     ) -> Event {
-        let Some(d) = self.field_drop.take() else {
-            return Event::None;
-        };
+        match self.land_drop(text, px) {
+            Some(landed) => self.drop_landed(landed, line),
+            None => Event::None,
+        }
+    }
+
+    /// A drag was dropped and ends: the field under its drop caret and the byte the caret stands
+    /// at, for the drop's data to go in at when it arrives ([`Form::drop_landed`]). None when no
+    /// field was taking the drag. The drop caret goes.
+    pub fn land_drop(&mut self, text: &TextRenderer, px: u32) -> Option<FieldLanding> {
+        let d = self.field_drop?;
         let hit = self.hit(d.x, d.y, text, px).filter(|h| h.item == d.item);
         let cm = self.controls();
         let dialog = text.dialog(self.font);
         let placed = self.at(&self.items[d.item]);
-        let it = &mut self.items[d.item];
-        let took = match (hit.map(|h| h.part), &mut it.control) {
-            (Some(Part::Edit(at)), Control::Edit { edit, .. }) => edit.drop_text(at, line),
-            (_, Control::Combo(c)) => c.drop_text(&combo::layout(c, placed, &cm), line, dialog, px),
+        let it = &self.items[d.item];
+        let at = match (hit.map(|h| h.part), &it.control) {
+            (Some(Part::Edit(at)), Control::Edit { .. }) => Some(at),
+            (_, Control::Combo(c)) => c.drop_x.map(|x| {
+                let lay = combo::layout(c, placed, &cm);
+                c.edit_index(dialog, px, x - lay.text.x)
+            }),
+            _ => None,
+        };
+        let (item, id) = (d.item, it.id);
+        self.drag_leave();
+        Some(FieldLanding { item, id, at: at? })
+    }
+
+    /// `line` into the field a drop landed on, at the byte it landed at or the text's end, as
+    /// [`TextEdit::drop_text`] puts it; the field takes the focus. `Changed` with the field's id,
+    /// or `None` when the field is gone, no longer takes text, or nothing went in.
+    pub fn drop_landed(&mut self, landed: FieldLanding, line: &crate::textedit::DropLine) -> Event {
+        let FieldLanding { item, id, at } = landed;
+        let Some(it) = self.items.get_mut(item).filter(|it| it.id == id) else {
+            return Event::None;
+        };
+        let took = match &mut it.control {
+            Control::Edit { edit, enabled, .. } => {
+                *enabled && !edit.is_secret() && !edit.is_read_only() && edit.drop_text(at, line)
+            }
+            Control::Combo(c) => {
+                let open = c.enabled && c.open.is_none();
+                let edit = c.edit.as_mut().filter(|e| open && !e.is_secret());
+                edit.is_some_and(|e| e.drop_text(at, line))
+            }
             _ => false,
         };
         if !took {
             return Event::None;
         }
-        let id = it.id;
-        self.set_focus(Some(d.item));
+        self.set_focus(Some(item));
         Event::Changed(id)
     }
 }

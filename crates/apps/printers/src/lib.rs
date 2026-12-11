@@ -157,6 +157,8 @@ struct PrintersApp {
     forms: Theme,
     /// The drag over the main window carries files and no box covers it.
     drag_files: bool,
+    /// Drops waiting for their data, by what each landed on.
+    landed: HashMap<repriseapp::DropId, drop::Landed>,
 }
 
 impl PrintersApp {

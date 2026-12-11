@@ -2,12 +2,14 @@
 //! text, and files as their paths on one line. The host shows the drop caret, scrolls a field
 //! while the drag rests at its edge, puts a drop in at the drop caret, and tells the program
 //! with `Event::FieldDropped`. A file dialog's File name field ([`crate::Extended::drop_file_dialog`])
-//! takes text the same way, and files as their names.
+//! takes text the same way, and files as their names. The field and its caret are picked where the
+//! drop lands and kept until the data arrives, which a second drag can come before.
 
+use std::collections::HashMap;
 use std::path::Path;
 
-use crate::{Accept, Actions, DragAction, DropKind, Dropped, Event, Reply};
-use reprisekit::controls::filedlg::FileDlg;
+use crate::{Accept, Actions, DragAction, DropId, DropKind, Dropped, Event, Reply};
+use reprisekit::controls::filedlg::{FileDlg, NameLanding};
 use reprisekit::controls::form::{self, Form};
 use reprisekit::raster::Rect;
 use reprisekit::text::TextRenderer;
@@ -35,8 +37,17 @@ pub(crate) trait Target {
     /// The drag rests in a field's edge band with text hidden past it.
     fn scrolls(&self, text: &TextRenderer, px: u32) -> bool;
     fn drag_tick(&mut self, text: &TextRenderer, px: u32) -> bool;
-    /// Puts `data` in the field under the drag: `Changed` with its id, else `None`.
-    fn drop(&mut self, data: &Dropped, text: &TextRenderer, px: u32) -> form::Event;
+    /// The drag was dropped and ends: where its data goes, None when nothing takes it.
+    fn land(&mut self, text: &TextRenderer, px: u32) -> Option<Landing>;
+    /// Puts `data` where its drop landed: `Changed` with the field's id, else `None`.
+    fn drop(&mut self, at: Landing, data: &Dropped) -> form::Event;
+}
+
+/// Where a drop on a form or a file dialog landed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Landing {
+    Field(form::FieldLanding),
+    Name(NameLanding),
 }
 
 impl Target for Form {
@@ -52,8 +63,14 @@ impl Target for Form {
     fn drag_tick(&mut self, text: &TextRenderer, px: u32) -> bool {
         Form::drag_tick(self, text, px)
     }
-    fn drop(&mut self, data: &Dropped, text: &TextRenderer, px: u32) -> form::Event {
-        self.drop_text(&line(data), text, px)
+    fn land(&mut self, text: &TextRenderer, px: u32) -> Option<Landing> {
+        self.land_drop(text, px).map(Landing::Field)
+    }
+    fn drop(&mut self, at: Landing, data: &Dropped) -> form::Event {
+        match at {
+            Landing::Field(at) => self.drop_landed(at, &line(data)),
+            Landing::Name(_) => form::Event::None,
+        }
     }
 }
 
@@ -82,22 +99,24 @@ impl Target for FileDrop<'_> {
         let r = self.client();
         self.dlg.drag_tick(text, px, r)
     }
-    fn drop(&mut self, data: &Dropped, text: &TextRenderer, px: u32) -> form::Event {
+    fn land(&mut self, text: &TextRenderer, px: u32) -> Option<Landing> {
         let r = self.client();
-        if self.dlg.drops_on_pane() {
-            self.dlg.drag_leave();
-            if let Dropped::Files(paths) = data {
+        self.dlg.land_drop(text, px, r).map(Landing::Name)
+    }
+    fn drop(&mut self, at: Landing, data: &Dropped) -> form::Event {
+        let took = match (at, data) {
+            (Landing::Name(NameLanding::Pane), Dropped::Files(paths)) => {
                 self.host.pin_dropped(paths);
+                false
             }
-            return form::Event::None;
-        }
-        let took = match data {
-            Dropped::Text(t) => self.dlg.drop_text(text, px, r, &DropLine::Text(t.clone())),
-            Dropped::Files(paths) => {
+            (Landing::Name(NameLanding::Name(at)), Dropped::Text(t)) => {
+                self.dlg.drop_text_at(at, &DropLine::Text(t.clone()))
+            }
+            (Landing::Name(NameLanding::Name(_)), Dropped::Files(paths)) => {
                 let dir = self.host.folder.and_then(|id| self.host.folders.path(id));
-                self.dlg.drop_names(&file_names(paths, dir))
+                self.dlg.set_dropped_names(&file_names(paths, dir))
             }
-            Dropped::Uris(_) => false,
+            _ => false,
         };
         match took {
             true => form::Event::Changed(FILE_NAME),
@@ -182,10 +201,11 @@ fn over(form: &mut dyn Target, h: &Hover, text: &TextRenderer, px: u32) -> Reply
 
 /// One event of a drag over `form`, or a tick while one rests on it. The reply, and what a drop
 /// changed for the program to hear as `Event::FieldDropped`; None for an event this does not
-/// handle, which goes to the program.
+/// handle, which goes to the program. `landed` keeps the drops waiting for their data.
 pub(crate) fn event(
     form: &mut dyn Target,
     hover: &mut Option<Hover>,
+    landed: &mut HashMap<DropId, Landing>,
     ev: &Event,
     text: &TextRenderer,
     px: u32,
@@ -231,17 +251,28 @@ pub(crate) fn event(
                 ..over(form, &h, text, px)
             }
         }
-        Event::DragLeave { .. } => {
+        Event::DragLeave { landed: Some(drop) } => {
+            landed.remove(drop);
+            Reply::none()
+        }
+        Event::DragLeave { landed: None } => {
             *hover = None;
             Reply {
                 redraw: form.drag_leave(),
                 ..Reply::none()
             }
         }
-        Event::DragDrop { data, action, .. } => {
+        Event::DragLanded { drop, .. } => {
             *hover = None;
-            let changed = form.drop(data, text, px);
-            form.drag_leave();
+            if let Some(at) = form.land(text, px) {
+                landed.insert(*drop, at);
+            }
+            Reply::redraw()
+        }
+        Event::DragDrop {
+            data, action, drop, ..
+        } => {
+            let changed = (landed.remove(drop)).map_or(form::Event::None, |at| form.drop(at, data));
             let mut reply = Reply::redraw();
             if *action == DragAction::Ask {
                 let took = changed != form::Event::None;
@@ -249,6 +280,23 @@ pub(crate) fn event(
             }
             return Some((reply, changed));
         }
+        _ => return None,
+    };
+    Some((reply, form::Event::None))
+}
+
+/// A drag event for a window whose drop form or file dialog went away after a drop landed on it:
+/// that drop is let go and answered here, as nothing takes it; None sends `ev` to the program.
+pub(crate) fn orphan(
+    landed: &mut HashMap<DropId, Landing>,
+    ev: &Event,
+) -> Option<(Reply, form::Event)> {
+    let reply = match ev {
+        Event::DragLeave { landed: Some(drop) } if landed.remove(drop).is_some() => Reply::none(),
+        Event::DragDrop { action, drop, .. } if landed.remove(drop).is_some() => Reply {
+            answer_drop: (*action == DragAction::Ask).then_some(None),
+            ..Reply::none()
+        },
         _ => return None,
     };
     Some((reply, form::Event::None))
@@ -319,6 +367,24 @@ mod tests {
         }
     }
 
+    /// `ev`, a drop's data, after its landing where the drag rests.
+    fn landed_event(
+        form: &mut dyn Target,
+        h: &mut Option<Hover>,
+        l: &mut HashMap<DropId, Landing>,
+        ev: &Event,
+        t: &TextRenderer,
+        px: u32,
+    ) -> Option<(Reply, form::Event)> {
+        let landed = Event::DragLanded {
+            x: 0,
+            y: 0,
+            drop: crate::DropId(0),
+        };
+        event(form, h, l, &landed, t, px);
+        event(form, h, l, ev, t, px)
+    }
+
     fn field(f: &Form) -> &TextEdit {
         match &f.items[1].control {
             Control::Edit { edit, .. } => edit,
@@ -328,9 +394,9 @@ mod tests {
 
     #[test]
     fn text_over_a_field_is_taken_and_lands_at_the_drop_caret_selected() {
-        let (t, mut f, mut h) = (tr(), field_form("ab"), None);
+        let (t, mut f, mut h, mut l) = (tr(), field_form("ab"), None, HashMap::new());
         let x = 83 + t.measure("a", false, PX);
-        let (r, _) = event(&mut f, &mut h, &enter(x, TEXT), &t, PX).unwrap();
+        let (r, _) = event(&mut f, &mut h, &mut l, &enter(x, TEXT), &t, PX).unwrap();
         let a = r.drag_accept.flatten().expect("the field takes text");
         assert_eq!(
             (a.kind, a.preferred),
@@ -338,9 +404,10 @@ mod tests {
         );
         assert!(a.actions.move_, "Shift moves text");
         assert!(r.redraw, "the drop caret shows");
-        let (_, changed) = event(
+        let (_, changed) = landed_event(
             &mut f,
             &mut h,
+            &mut l,
             &drop(Dropped::Text("X".into()), DragAction::Copy),
             &t,
             PX,
@@ -354,9 +421,120 @@ mod tests {
     }
 
     #[test]
+    fn a_drop_goes_in_the_field_it_landed_on_when_a_second_drag_hovers_another_first() {
+        let t = tr();
+        let mut f = field_form("ab");
+        f.items.push(Item::new(
+            "arg",
+            Rect::new(80, 40, 100, 20),
+            Control::Edit {
+                edit: TextEdit::new("cd", false),
+                first: Cell::new(0),
+                enabled: true,
+            },
+        ));
+        let (mut h, mut l) = (None, HashMap::new());
+        let x = 83 + t.measure("a", false, PX);
+        event(&mut f, &mut h, &mut l, &enter(x, TEXT), &t, PX);
+        let first = Event::DragLanded {
+            x,
+            y: 15,
+            drop: crate::DropId(1),
+        };
+        event(&mut f, &mut h, &mut l, &first, &t, PX);
+        assert!(h.is_none(), "the landing ends the drag");
+        let second = Event::DragEnter {
+            x: 120,
+            y: 45,
+            offered: TEXT,
+            source: Actions::ALL,
+            action: None,
+            own: false,
+        };
+        let (r, _) = event(&mut f, &mut h, &mut l, &second, &t, PX).unwrap();
+        assert!(
+            r.drag_accept.flatten().is_some(),
+            "the second field takes the drag"
+        );
+        let data = Event::DragDrop {
+            x: 0,
+            y: 0,
+            data: Dropped::Text("X".into()),
+            action: DragAction::Copy,
+            source: Actions::ALL,
+            drop: crate::DropId(1),
+        };
+        let (_, changed) = event(&mut f, &mut h, &mut l, &data, &t, PX).unwrap();
+        assert_eq!(changed, form::Event::Changed("cmd"));
+        assert_eq!(field(&f).text(), "aXb");
+        assert!(h.is_some(), "the second drag still rests on its field");
+        let other = |f: &Form| match &f.items[2].control {
+            Control::Edit { edit, .. } => edit.text().to_string(),
+            c => panic!("{c:?}"),
+        };
+        assert_eq!(other(&f), "cd");
+    }
+
+    #[test]
+    fn a_drop_whose_data_does_not_come_leaves_the_fields_alone() {
+        let (t, mut f, mut h, mut l) = (tr(), field_form("ab"), None, HashMap::new());
+        event(&mut f, &mut h, &mut l, &enter(120, TEXT), &t, PX);
+        let id = crate::DropId(3);
+        let landed = Event::DragLanded {
+            x: 120,
+            y: 15,
+            drop: id,
+        };
+        event(&mut f, &mut h, &mut l, &landed, &t, PX);
+        let gone = Event::DragLeave { landed: Some(id) };
+        event(&mut f, &mut h, &mut l, &gone, &t, PX);
+        assert!(l.is_empty(), "the landing is let go");
+        let data = Event::DragDrop {
+            x: 0,
+            y: 0,
+            data: Dropped::Text("X".into()),
+            action: DragAction::Ask,
+            source: Actions::ALL,
+            drop: id,
+        };
+        let (r, changed) = event(&mut f, &mut h, &mut l, &data, &t, PX).unwrap();
+        assert_eq!(changed, form::Event::None);
+        assert_eq!(r.answer_drop, Some(None));
+        assert_eq!(field(&f).text(), "ab");
+    }
+
+    #[test]
+    fn a_drop_landed_on_a_form_that_went_away_is_answered_and_kept_from_the_program() {
+        let (t, mut f, mut h, mut l) = (tr(), field_form("ab"), None, HashMap::new());
+        event(&mut f, &mut h, &mut l, &enter(120, TEXT), &t, PX);
+        event(
+            &mut f,
+            &mut h,
+            &mut l,
+            &Event::DragLanded {
+                x: 120,
+                y: 15,
+                drop: crate::DropId(0),
+            },
+            &t,
+            PX,
+        );
+        assert_eq!(l.len(), 1);
+        let data = drop(Dropped::Text("X".into()), DragAction::Ask);
+        let (r, changed) = orphan(&mut l, &data).expect("the host answers it");
+        assert_eq!(r.answer_drop, Some(None));
+        assert_eq!(changed, form::Event::None);
+        assert!(l.is_empty(), "the landing is let go");
+        assert!(
+            orphan(&mut l, &data).is_none(),
+            "another drop goes to the program"
+        );
+    }
+
+    #[test]
     fn a_file_managers_drag_lands_as_its_paths_on_one_line() {
-        let (t, mut f, mut h) = (tr(), field_form(""), None);
-        let (r, _) = event(&mut f, &mut h, &enter(120, FILES), &t, PX).unwrap();
+        let (t, mut f, mut h, mut l) = (tr(), field_form(""), None, HashMap::new());
+        let (r, _) = event(&mut f, &mut h, &mut l, &enter(120, FILES), &t, PX).unwrap();
         let a = r.drag_accept.flatten().unwrap();
         assert_eq!(a.kind, DropKind::Files);
         assert!(!a.actions.move_, "a path never moves its file");
@@ -364,9 +542,10 @@ mod tests {
             PathBuf::from("/usr/bin/foot"),
             PathBuf::from("/tmp/my notes.txt"),
         ];
-        let (r, _) = event(
+        let (r, _) = landed_event(
             &mut f,
             &mut h,
+            &mut l,
             &drop(Dropped::Files(paths), DragAction::Ask),
             &t,
             PX,
@@ -382,10 +561,10 @@ mod tests {
 
     #[test]
     fn web_addresses_fall_back_to_their_text_or_nothing() {
-        let (t, mut f, mut h) = (tr(), field_form(""), None);
-        event(&mut f, &mut h, &enter(120, FILES), &t, PX);
+        let (t, mut f, mut h, mut l) = (tr(), field_form(""), None, HashMap::new());
+        event(&mut f, &mut h, &mut l, &enter(120, FILES), &t, PX);
         let files = Event::DragFiles { paths: vec![] };
-        let (r, _) = event(&mut f, &mut h, &files, &t, PX).unwrap();
+        let (r, _) = event(&mut f, &mut h, &mut l, &files, &t, PX).unwrap();
         assert_eq!(
             r.drag_accept.flatten().map(|a| a.kind),
             Some(DropKind::Text)
@@ -394,19 +573,20 @@ mod tests {
             text: false,
             ..FILES
         };
-        event(&mut f, &mut h, &enter(120, uris_only), &t, PX);
-        let (r, _) = event(&mut f, &mut h, &files, &t, PX).unwrap();
+        event(&mut f, &mut h, &mut l, &enter(120, uris_only), &t, PX);
+        let (r, _) = event(&mut f, &mut h, &mut l, &files, &t, PX).unwrap();
         assert_eq!(r.drag_accept, Some(None));
     }
 
     #[test]
     fn a_drag_off_the_fields_is_refused_and_a_drop_there_does_nothing() {
-        let (t, mut f, mut h) = (tr(), field_form("ab"), None);
-        let (r, _) = event(&mut f, &mut h, &enter(30, TEXT), &t, PX).unwrap();
+        let (t, mut f, mut h, mut l) = (tr(), field_form("ab"), None, HashMap::new());
+        let (r, _) = event(&mut f, &mut h, &mut l, &enter(30, TEXT), &t, PX).unwrap();
         assert_eq!(r.drag_accept, Some(None));
-        let (r, changed) = event(
+        let (r, changed) = landed_event(
             &mut f,
             &mut h,
+            &mut l,
             &drop(Dropped::Text("X".into()), DragAction::Ask),
             &t,
             PX,
@@ -423,28 +603,36 @@ mod tests {
 
     #[test]
     fn a_drag_resting_at_a_fields_edge_ticks_until_it_leaves() {
-        let (t, mut f, mut h) = (
+        let (t, mut f, mut h, mut l) = (
             tr(),
             field_form("abcdefghijklmnopqrstuvwxyz0123456789"),
             None,
+            HashMap::new(),
         );
-        let (r, _) = event(&mut f, &mut h, &enter(178, TEXT), &t, PX).unwrap();
+        let (r, _) = event(&mut f, &mut h, &mut l, &enter(178, TEXT), &t, PX).unwrap();
         assert!(r.tick, "the right band asks for a tick");
-        let (r, _) = event(&mut f, &mut h, &Event::Tick, &t, PX).unwrap();
+        let (r, _) = event(&mut f, &mut h, &mut l, &Event::Tick, &t, PX).unwrap();
         assert!(r.redraw && r.tick);
         let mid = Event::DragMotion {
             x: 130,
             y: 15,
             action: None,
         };
-        let (r, _) = event(&mut f, &mut h, &mid, &t, PX).unwrap();
+        let (r, _) = event(&mut f, &mut h, &mut l, &mid, &t, PX).unwrap();
         assert!(!r.tick, "the middle rests still");
         assert!(
-            event(&mut f, &mut h, &Event::Tick, &t, PX).is_none(),
+            event(&mut f, &mut h, &mut l, &Event::Tick, &t, PX).is_none(),
             "a tick with nothing to scroll goes to the program"
         );
-        event(&mut f, &mut h, &Event::DragLeave { landed: None }, &t, PX);
-        assert!(event(&mut f, &mut h, &Event::Tick, &t, PX).is_none());
+        event(
+            &mut f,
+            &mut h,
+            &mut l,
+            &Event::DragLeave { landed: None },
+            &t,
+            PX,
+        );
+        assert!(event(&mut f, &mut h, &mut l, &Event::Tick, &t, PX).is_none());
     }
 
     #[test]
@@ -492,7 +680,7 @@ mod tests {
             dlg: &mut dlg,
             host: &mut host,
         };
-        let mut h = None;
+        let (mut h, mut l) = (None, HashMap::new());
         let enter = Event::DragEnter {
             x,
             y,
@@ -501,13 +689,21 @@ mod tests {
             action: None,
             own: false,
         };
-        let (r, _) = event(&mut file, &mut h, &enter, &t, px).unwrap();
+        let (r, _) = event(&mut file, &mut h, &mut l, &enter, &t, px).unwrap();
         assert_eq!(
             r.drag_accept.flatten().map(|a| a.kind),
             Some(DropKind::Files)
         );
         let data = Dropped::Files(vec![tmp.join("new.txt")]);
-        let (_, changed) = event(&mut file, &mut h, &drop(data, DragAction::Copy), &t, px).unwrap();
+        let (_, changed) = landed_event(
+            &mut file,
+            &mut h,
+            &mut l,
+            &drop(data, DragAction::Copy),
+            &t,
+            px,
+        )
+        .unwrap();
         assert_eq!(changed, form::Event::Changed(FILE_NAME));
         assert_eq!(dlg.file_name(), "new.txt");
     }

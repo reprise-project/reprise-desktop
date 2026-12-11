@@ -1,7 +1,8 @@
 //! Files dropped on a printer row print there, and on the list's empty space or the taskbar button
 //! on the default printer, else the only one ([`crate::folder::Folder::drop_target`]); with
 //! several and no default, or none, a box says so. A folder, a FIFO or a device among them is
-//! skipped and named in a box; a drag that leaves or is cancelled sends nothing.
+//! skipped and named in a box; a drag that leaves or is cancelled sends nothing. The target is
+//! picked where the drop lands and kept until its files arrive.
 
 use std::path::PathBuf;
 
@@ -33,6 +34,14 @@ fn accept() -> Accept {
     }
 }
 
+/// What a drop of files on the main window landed on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Landed {
+    Printer(String),
+    /// The list's empty space or the taskbar button, with no printer to take it.
+    Nowhere(NoTarget),
+}
+
 impl PrintersApp {
     /// A drag event on the main window; None for any other event.
     pub(crate) fn drag_event(&mut self, ev: &Event, ctx: &Ctx) -> Option<Reply> {
@@ -43,38 +52,51 @@ impl PrintersApp {
                 self.drag_to(Some((x, y)), ctx)
             }
             Event::DragMotion { x, y, .. } => self.drag_to(Some((x, y)), ctx),
-            Event::DragLeave { .. } => self.drag_to(None, ctx),
+            Event::DragLeave { landed: Some(drop) } => {
+                self.landed.remove(&drop);
+                Reply::none()
+            }
+            Event::DragLeave { landed: None } => self.drag_to(None, ctx),
+            Event::DragLanded { x, y, drop } => {
+                self.drag_to(Some((x, y)), ctx);
+                let printer = self.folder.drop_printer().map(str::to_owned);
+                let on = match (printer, self.folder.drop_nowhere()) {
+                    (Some(p), _) => Some(Landed::Printer(p)),
+                    (None, Some(no)) => Some(Landed::Nowhere(no)),
+                    (None, None) => None,
+                };
+                if let Some(on) = on {
+                    self.landed.insert(drop, on);
+                }
+                self.drag_files = false;
+                self.folder.drop_target(None, ctx);
+                Reply::redraw()
+            }
             Event::DragDrop {
-                x,
-                y,
                 ref data,
                 action,
+                drop,
                 ..
-            } => {
-                self.folder.drop_target(Some((x, y)), ctx);
-                let printer = self.folder.drop_printer().map(str::to_owned);
-                let nowhere = self.folder.drop_nowhere();
-                self.folder.drop_target(None, ctx);
-                let files = self.drag_files;
-                self.drag_files = false;
-                match (printer, nowhere, data) {
-                    (Some(p), _, Dropped::Files(paths)) if files => {
-                        let mut reply = self.print_dropped(p, paths);
-                        if action == DragAction::Ask {
-                            reply.answer_drop = Some(Some(DragAction::Copy));
-                        }
-                        reply
+            } => match (self.landed.remove(&drop), data) {
+                (Some(Landed::Printer(p)), Dropped::Files(paths)) => {
+                    let mut reply = self.print_dropped(p, paths);
+                    if action == DragAction::Ask {
+                        reply.answer_drop = Some(Some(DragAction::Copy));
                     }
-                    (None, Some(no), Dropped::Files(paths)) if files && !paths.is_empty() => {
-                        let mut reply = self.refuse_nowhere(no, paths);
-                        if action == DragAction::Ask {
-                            reply.answer_drop = Some(None);
-                        }
-                        reply
-                    }
-                    _ => Reply::redraw(),
+                    reply
                 }
-            }
+                (Some(Landed::Nowhere(no)), Dropped::Files(paths)) if !paths.is_empty() => {
+                    let mut reply = self.refuse_nowhere(no, paths);
+                    if action == DragAction::Ask {
+                        reply.answer_drop = Some(None);
+                    }
+                    reply
+                }
+                _ => Reply {
+                    answer_drop: (action == DragAction::Ask).then_some(None),
+                    ..Reply::redraw()
+                },
+            },
             _ => return None,
         };
         Some(reply)
@@ -201,16 +223,27 @@ mod tests {
         app.drag_event(&ev, ctx).expect("a drag event")
     }
 
-    fn drop(app: &mut PrintersApp, ctx: &Ctx, (x, y): (i32, i32), paths: Vec<PathBuf>) -> Reply {
+    fn land(app: &mut PrintersApp, ctx: &Ctx, (x, y): (i32, i32), id: u64) {
+        let drop = repriseapp::DropId(id);
+        app.drag_event(&Event::DragLanded { x, y, drop }, ctx);
+    }
+
+    /// The data of drop `id`, sent at a point no row lies under.
+    fn data(app: &mut PrintersApp, ctx: &Ctx, id: u64, paths: Vec<PathBuf>) -> Reply {
         let ev = Event::DragDrop {
-            x,
-            y,
+            x: -1,
+            y: -1,
             data: Dropped::Files(paths),
             action: DragAction::Ask,
             source: Actions::default(),
-            drop: repriseapp::DropId(0),
+            drop: repriseapp::DropId(id),
         };
         app.drag_event(&ev, ctx).expect("a drag event")
+    }
+
+    fn drop(app: &mut PrintersApp, ctx: &Ctx, at: (i32, i32), paths: Vec<PathBuf>) -> Reply {
+        land(app, ctx, at, 0);
+        data(app, ctx, 0, paths)
     }
 
     fn sent(rx: &std::sync::mpsc::Receiver<Cmd>) -> Vec<String> {
@@ -241,6 +274,60 @@ mod tests {
         assert_eq!(r.answer_drop, Some(Some(DragAction::Copy)));
         assert_eq!(sent(&rx), ["Inkjet /tmp/a.pdf", "Inkjet /tmp/b.txt"]);
         assert_eq!(app.folder.drop_printer(), None, "the drop row is let go");
+    }
+
+    #[test]
+    fn a_drop_prints_on_the_row_it_landed_on_when_the_list_changes_before_its_files_arrive() {
+        let (mut app, rx, mut ctx) = app();
+        let laser = row_point(&app, &ctx, "Laser");
+        enter(&mut app, &ctx, laser);
+        land(&mut app, &ctx, laser, 1);
+        assert_eq!(
+            app.folder.drop_printer(),
+            None,
+            "the landing lets the row go"
+        );
+        let mut snap = app.snapshot.clone();
+        let atlas = crate::cups::Printer {
+            name: "Atlas".into(),
+            ..Default::default()
+        };
+        snap.printers.insert(0, atlas);
+        app.snapshot_in(snap);
+        app.event(MAIN, Event::Blink, &mut ctx);
+        app.folder.drop_target(Some(laser), &ctx);
+        let now = app.folder.drop_printer().map(str::to_owned);
+        app.folder.drop_target(None, &ctx);
+        assert_ne!(
+            now.as_deref(),
+            Some("Laser"),
+            "another row is under the point now"
+        );
+        let inkjet = row_point(&app, &ctx, "Inkjet");
+        enter(&mut app, &ctx, inkjet);
+        let r = data(&mut app, &ctx, 1, vec!["/tmp/a.pdf".into()]);
+        assert_eq!(sent(&rx), ["Laser /tmp/a.pdf"]);
+        assert_eq!(r.answer_drop, Some(Some(DragAction::Copy)));
+        assert_eq!(
+            app.folder.drop_printer(),
+            Some("Inkjet"),
+            "the next drag keeps its own row"
+        );
+    }
+
+    #[test]
+    fn a_drop_whose_data_does_not_come_is_forgotten() {
+        let (mut app, rx, ctx) = app();
+        let at = row_point(&app, &ctx, "Laser");
+        enter(&mut app, &ctx, at);
+        land(&mut app, &ctx, at, 2);
+        let gone = Event::DragLeave {
+            landed: Some(repriseapp::DropId(2)),
+        };
+        app.drag_event(&gone, &ctx);
+        let r = data(&mut app, &ctx, 2, vec!["/tmp/a.pdf".into()]);
+        assert!(sent(&rx).is_empty(), "nothing is queued");
+        assert_eq!(r.answer_drop, Some(None), "an asked drop is declined");
     }
 
     #[test]

@@ -31,6 +31,16 @@ fn text() -> TextRenderer {
     TextRenderer::load(&crate::theme::FontConfig::default())
 }
 
+/// The drag over `d` drops `line`: it lands, then its text arrives.
+fn drop_line(d: &mut FileDlg, t: &TextRenderer, px: u32, line: &str) -> bool {
+    match d.land_drop(t, px, R) {
+        Some(NameLanding::Name(at)) => {
+            d.drop_text_at(at, &crate::textedit::DropLine::Text(line.into()))
+        }
+        _ => false,
+    }
+}
+
 fn sample() -> FileDlg {
     FileDlg::new(
         Fields {

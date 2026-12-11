@@ -199,6 +199,8 @@ struct Notepad {
     saveas: Option<FileDlg>,
     host: Host,
     hover: Option<Hover>,
+    /// Text drops waiting for their data, by where each landed.
+    landed: std::collections::HashMap<repriseapp::DropId, reprisekit::controls::multiedit::Pos>,
     /// The text box's right-click menu while it is open.
     context: Option<editmenu::Menu>,
     /// File > Page Setup and Print, and the job last sent.
@@ -295,6 +297,7 @@ impl Notepad {
             saveas: None,
             host: Host::default(),
             hover: None,
+            landed: Default::default(),
             context: None,
             printing: Printing::new(&tr!("name")).with_headers(),
             paged: None,

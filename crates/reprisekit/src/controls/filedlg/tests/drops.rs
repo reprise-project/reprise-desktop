@@ -17,14 +17,11 @@ fn text_dropped_on_file_name_lands_at_the_drop_caret_and_takes_the_focus() {
         "the view takes no text"
     );
     assert!(d.drag_over(&t, px, R, x, f.y + 5));
-    assert!(d.drop_text(&t, px, R, &crate::textedit::DropLine::Text("c".into())));
+    assert!(drop_line(&mut d, &t, px, "c"));
     assert_eq!(d.file_name(), "abc.txt");
     assert_eq!(d.filename.selected_text(), "c");
     assert_eq!(d.focus, Focus::FileName);
-    assert!(
-        !d.drop_text(&t, px, R, &crate::textedit::DropLine::Text("x".into())),
-        "the drop ended the drag"
-    );
+    assert_eq!(d.land_drop(&t, px, R), None, "the drop ended the drag");
     assert_eq!(d.typed, "abc.txt", "the dropped text counts as typed");
 }
 
@@ -35,14 +32,22 @@ fn dropped_files_replace_file_name_quoted_only_where_several_are_picked() {
     let mut one = sample();
     one.set_file_name("old");
     let f = name_field(&one, &t, px);
-    assert!(!one.drop_names(&names), "no drag rests on the field");
+    assert_eq!(one.land_drop(&t, px, R), None, "no drag rests on the field");
     assert!(one.drag_over(&t, px, R, f.x + 10, f.y + 5));
-    assert!(one.drop_names(&names));
+    assert!(matches!(
+        one.land_drop(&t, px, R),
+        Some(NameLanding::Name(_))
+    ));
+    assert!(one.set_dropped_names(&names));
     assert_eq!(one.file_name(), "a.txt");
     assert_eq!(one.filename.selected_text(), "a.txt");
     let mut many = multi(DlgMode::Open, true);
     assert!(many.drag_over(&t, px, R, f.x + 10, f.y + 5));
-    assert!(many.drop_names(&names));
+    assert!(matches!(
+        many.land_drop(&t, px, R),
+        Some(NameLanding::Name(_))
+    ));
+    assert!(many.set_dropped_names(&names));
     assert_eq!(many.file_name(), r#""a.txt" "/tmp/my b.txt""#);
     assert_eq!(
         split_names(many.file_name()),
@@ -104,7 +109,7 @@ fn file_name_without_the_focus_shows_its_start_and_drops_count_from_it() {
     let f = name_field(&d, &t, px);
     let x = f.x + widgets::FIELD_PAD + t.measure("lo", false, px);
     assert!(d.drag_over(&t, px, R, x, f.y + 5));
-    assert!(d.drop_text(&t, px, R, &crate::textedit::DropLine::Text("X".into())));
+    assert!(drop_line(&mut d, &t, px, "X"));
     assert_eq!(
         d.file_name(),
         format!("loX{}", &long[2..]),

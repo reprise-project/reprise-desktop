@@ -430,6 +430,8 @@ struct Host {
     drag_in: Option<Incoming>,
     /// A drag over a window's `Extended::drop_form`.
     field_drag: Option<(WinId, fielddrop::Hover)>,
+    /// Drops on a drop form waiting for their data, by where each landed.
+    field_landed: std::collections::HashMap<DropId, fielddrop::Landing>,
     edit_menu: editmenu::EditMenu,
     /// The edit menu's popups while it is open.
     menu_popups: Option<menupopup::MenuPopups>,

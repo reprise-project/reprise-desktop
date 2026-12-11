@@ -5,6 +5,15 @@ use crate::classic::widgets::LINE_H;
 use crate::raster::Rect;
 use crate::text::TextRenderer;
 
+/// Where a drop on a file dialog landed ([`FileDlg::land_drop`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NameLanding {
+    /// The navigation pane, which pins the folders dropped.
+    Pane,
+    /// File name, at this byte of its text.
+    Name(usize),
+}
+
 impl FileDlg {
     /// A drag at (`x`, `y`) in `r`: over File name the field shows a drop caret there and takes
     /// the drag (`true`), and the navigation pane takes it to pin what it drops
@@ -111,23 +120,30 @@ impl FileDlg {
         }
     }
 
-    /// A drag dropped `line` on File name: it goes in at the drop caret as
-    /// [`TextEdit::drop_text`] puts it, Save's Files of type follows, and the field takes the
-    /// focus. `false` when the field
-    /// was not taking the drag or nothing went in.
-    pub fn drop_text(
-        &mut self,
-        text: &TextRenderer,
-        px: u32,
-        r: Rect,
-        line: &crate::textedit::DropLine,
-    ) -> bool {
-        let Some((x, first)) = self.name_drop.take() else {
-            return false;
+    /// A drag was dropped in `r` and ends: what takes it when its data arrives, None when
+    /// nothing was taking it. The drop caret goes.
+    pub fn land_drop(&mut self, text: &TextRenderer, px: u32, r: Rect) -> Option<NameLanding> {
+        let landed = if self.chrome.pane_drop {
+            Some(NameLanding::Pane)
+        } else if let Some((x, first)) = self.name_drop {
+            let inner = self.name_inner(text, px, r);
+            let first = first.min(self.filename.text().len());
+            Some(NameLanding::Name(self.name_index_at(
+                text,
+                px,
+                first,
+                x - inner.x,
+            )))
+        } else {
+            None
         };
-        let inner = self.name_inner(text, px, r);
-        let first = first.min(self.filename.text().len());
-        let at = self.name_index_at(text, px, first, x - inner.x);
+        self.drag_leave();
+        landed
+    }
+
+    /// `line` into File name at byte `at`, or its end, as [`TextEdit::drop_text`] puts it; Save's
+    /// Files of type follows, and the field takes the focus. `false` when nothing went in.
+    pub fn drop_text_at(&mut self, at: usize, line: &crate::textedit::DropLine) -> bool {
         if !self.filename.drop_text(at, line) {
             return false;
         }
@@ -137,12 +153,9 @@ impl FileDlg {
         true
     }
 
-    /// Files dropped on File name replace its text, selected: `names` as the field takes a
+    /// File name's text replaced by dropped files' `names`, selected: as the field takes a
     /// selection of several (quoted) where the dialog picks several, else the first.
-    pub fn drop_names(&mut self, names: &[String]) -> bool {
-        if self.name_drop.take().is_none() {
-            return false;
-        }
+    pub fn set_dropped_names(&mut self, names: &[String]) -> bool {
         let text = match names {
             [] => return false,
             [_, _, ..] if self.multi() => names

@@ -1,4 +1,5 @@
 //! Text lands where dropped; of a file manager's drag the files win; a web link drops its text. Nothing is taken while a modal box is up.
+//! Where text goes in is picked when the drop lands, as the view can scroll before the text arrives.
 
 use crate::Notepad;
 use crate::pending::PendingAction;
@@ -98,31 +99,42 @@ impl Notepad {
                 }
                 self.answer()
             }
-            Event::DragLeave { .. } => {
+            Event::DragLeave { landed: Some(drop) } => {
+                self.landed.remove(&drop);
+                Reply::none()
+            }
+            Event::DragLeave { landed: None } => {
+                self.hover = None;
+                Reply::redraw()
+            }
+            Event::DragLanded { x, y, drop } => {
+                if self.hover.is_some_and(|h| h.kind == DropKind::Text) {
+                    self.landed.insert(drop, self.drop_pos(x, y, ctx));
+                }
                 self.hover = None;
                 Reply::redraw()
             }
             Event::DragDrop {
-                x, y, data, action, ..
+                data, action, drop, ..
             } => {
-                self.hover = None;
-                let mut reply = match data {
+                let landed = self.landed.remove(&drop);
+                let (mut reply, took) = match data {
                     Dropped::Text(text) => {
-                        let at = self.drop_pos(x, y, ctx);
-                        if self.edit.drop_text(at, &text) {
+                        let took = landed.is_some_and(|at| self.edit.drop_text(at, &text));
+                        if took {
                             self.scroll_to_caret(ctx);
                             self.sync_menus();
                         }
-                        Reply::redraw()
+                        (Reply::redraw(), took)
                     }
                     Dropped::Files(paths) => match paths.into_iter().next() {
-                        Some(p) => self.confirm_then(PendingAction::OpenFile(p)),
-                        None => Reply::redraw(),
+                        Some(p) => (self.confirm_then(PendingAction::OpenFile(p)), true),
+                        None => (Reply::redraw(), true),
                     },
-                    Dropped::Uris(_) => Reply::redraw(),
+                    Dropped::Uris(_) => (Reply::redraw(), true),
                 };
                 if action == DragAction::Ask {
-                    reply.answer_drop = Some(Some(DragAction::Copy));
+                    reply.answer_drop = Some(took.then_some(DragAction::Copy));
                 }
                 reply
             }
@@ -213,6 +225,14 @@ mod tests {
             data,
             action,
             source: Actions::ALL,
+            drop: DropId(0),
+        }
+    }
+
+    fn landed() -> Event {
+        Event::DragLanded {
+            x: 0,
+            y: 0,
             drop: DropId(0),
         }
     }
@@ -356,6 +376,7 @@ mod tests {
         let (mut np, mut ctx) = (Notepad::new(None), test_ctx());
         np.edit = reprisekit::controls::multiedit::MultiEdit::new("tail");
         np.event(MAIN, enter(TEXT), &mut ctx);
+        np.event(MAIN, landed(), &mut ctx);
         np.event(
             MAIN,
             drop(Dropped::Text("head ".into()), DragAction::Copy),
@@ -367,7 +388,123 @@ mod tests {
             "(0, 0) is the first line's start"
         );
         assert!(np.dirty());
-        assert!(np.hover.is_none(), "the drop ends the hover");
+    }
+
+    #[test]
+    fn a_drops_late_text_leaves_a_second_drag_over_notepad_to_land_too() {
+        let (mut np, mut ctx) = (Notepad::new(None), test_ctx());
+        np.edit = reprisekit::controls::multiedit::MultiEdit::new("tail");
+        let land = |drop| Event::DragLanded { x: 0, y: 0, drop };
+        let data = |text: &str, drop| Event::DragDrop {
+            x: 0,
+            y: 0,
+            data: Dropped::Text(text.into()),
+            action: DragAction::Ask,
+            source: Actions::ALL,
+            drop,
+        };
+        np.event(MAIN, enter(TEXT), &mut ctx);
+        np.event(MAIN, land(DropId(1)), &mut ctx);
+        np.event(MAIN, enter(TEXT), &mut ctx);
+        let r = np.event(MAIN, data("A", DropId(1)), &mut ctx);
+        assert_eq!(r.answer_drop, Some(Some(DragAction::Copy)));
+        assert!(np.hover.is_some(), "the second drag still rests on Notepad");
+        np.event(MAIN, land(DropId(2)), &mut ctx);
+        let r = np.event(MAIN, data("B", DropId(2)), &mut ctx);
+        assert_eq!(r.answer_drop, Some(Some(DragAction::Copy)));
+        assert_eq!(np.edit.text(), "BAtail");
+    }
+
+    #[test]
+    fn text_with_no_landing_is_refused_when_asked() {
+        let (mut np, mut ctx) = (Notepad::new(None), test_ctx());
+        let r = np.event(
+            MAIN,
+            drop(Dropped::Text("x".into()), DragAction::Ask),
+            &mut ctx,
+        );
+        assert_eq!(r.answer_drop, Some(None));
+        assert_eq!(np.edit.text(), "");
+    }
+
+    #[test]
+    fn dropped_text_goes_in_where_it_landed_when_the_view_scrolls_before_it_arrives() {
+        let (mut np, mut ctx) = (Notepad::new(None), test_ctx());
+        let doc: String = (0..200).map(|i| format!("{i:03}\n")).collect();
+        np.edit = reprisekit::controls::multiedit::MultiEdit::new(&doc);
+        let lay = np.edit_layout(&ctx);
+        let (x, y) = (lay.inner.x + 1, lay.inner.y + 1);
+        let enter = Event::DragEnter {
+            x,
+            y,
+            offered: TEXT,
+            source: Actions::ALL,
+            action: None,
+            own: false,
+        };
+        np.event(MAIN, enter, &mut ctx);
+        np.event(
+            MAIN,
+            Event::DragLanded {
+                x,
+                y,
+                drop: DropId(4),
+            },
+            &mut ctx,
+        );
+        assert!(np.hover.is_none(), "the landing ends the hover");
+        np.view.top = 50;
+        let data = Event::DragDrop {
+            x,
+            y,
+            data: Dropped::Text("X".into()),
+            action: DragAction::Copy,
+            source: Actions::ALL,
+            drop: DropId(4),
+        };
+        np.event(MAIN, data, &mut ctx);
+        assert!(
+            np.edit.text().starts_with("X000\n"),
+            "{:?}",
+            &np.edit.text()[..12]
+        );
+    }
+
+    #[test]
+    fn a_landed_point_past_the_text_lands_at_its_end_after_the_text_shrank() {
+        let (mut np, mut ctx) = (Notepad::new(None), test_ctx());
+        np.edit = reprisekit::controls::multiedit::MultiEdit::new("one\ntwo\nthree");
+        let lay = np.edit_layout(&ctx);
+        let enter = Event::DragEnter {
+            x: lay.inner.right() - 2,
+            y: lay.inner.bottom() - 2,
+            offered: TEXT,
+            source: Actions::ALL,
+            action: None,
+            own: false,
+        };
+        np.event(MAIN, enter, &mut ctx);
+        let (x, y) = (lay.inner.x + 30, lay.inner.y + 2 * np.metrics.line_h + 1);
+        np.event(
+            MAIN,
+            Event::DragLanded {
+                x,
+                y,
+                drop: DropId(5),
+            },
+            &mut ctx,
+        );
+        np.edit = reprisekit::controls::multiedit::MultiEdit::new("a");
+        let data = Event::DragDrop {
+            x: 0,
+            y: 0,
+            data: Dropped::Text("X".into()),
+            action: DragAction::Copy,
+            source: Actions::ALL,
+            drop: DropId(5),
+        };
+        np.event(MAIN, data, &mut ctx);
+        assert_eq!(np.edit.text(), "aX");
     }
 
     #[test]
@@ -422,6 +559,7 @@ mod tests {
     fn an_ask_drop_is_answered_as_a_copy() {
         let (mut np, mut ctx) = (Notepad::new(None), test_ctx());
         np.event(MAIN, enter(TEXT), &mut ctx);
+        np.event(MAIN, landed(), &mut ctx);
         let r = np.event(
             MAIN,
             drop(Dropped::Text("x".into()), DragAction::Ask),
