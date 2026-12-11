@@ -416,9 +416,10 @@ fn root_owned(dir: &Path, real: &Path, stat: impl Fn(&Path) -> Option<(u32, u32)
 pub const PATCH_TYPE: &str = concat!("application/micro", "softpatch");
 
 /// Types whose program runs the file rather than showing it: `.exe`, `.msi`, `.msp`, `.bat`,
-/// `.lnk`, `.reg`, `.url` and `.hta` files under Wine, Java archives, AppImages and executables
-/// named by type.
-const RUNNABLE_TYPES: [&str; 16] = [
+/// `.lnk`, `.reg`, `.url`, `.hta`, `.vbs` and `.vbe` files under Wine, Java archives, AppImages
+/// and executables named by type. [`runs_in_its_program`] also counts some [`WINE_EXTENSION`]
+/// types.
+const RUNNABLE_TYPES: [&str; 18] = [
     "application/x-msdownload",
     "application/x-ms-dos-executable",
     "application/x-dosexec",
@@ -431,15 +432,31 @@ const RUNNABLE_TYPES: [&str; 16] = [
     "text/x-ms-regedit",
     "application/x-mswinurl",
     "application/hta",
+    "text/vbscript",
+    "text/vbscript.encode",
     "application/java-archive",
     "application/x-java-archive",
     "application/vnd.appimage",
     "application/x-executable",
 ];
 
+/// Prefix of the type Wine's menu builder registers for an extension that has no type of its own,
+/// as `application/x-wine-extension-pif`. It registers document types (`.ini`) the same way.
+const WINE_EXTENSION: &str = "application/x-wine-extension-";
+
+/// Extensions Windows runs as code; a [`WINE_EXTENSION`] type counts as runnable only for these.
+const WINE_RUN_EXTENSIONS: [&str; 20] = [
+    "exe", "com", "scr", "pif", "cpl", "msc", "msi", "msp", "bat", "cmd", "lnk", "reg", "url",
+    "hta", "vbs", "vbe", "js", "jse", "wsf", "wsh",
+];
+
 /// Whether `mime`'s program runs a file of that type, so opening it asks first as a program does.
 pub fn runs_in_its_program(mime: &str) -> bool {
-    RUNNABLE_TYPES.contains(&mime.to_ascii_lowercase().as_str())
+    let mime = mime.to_ascii_lowercase();
+    RUNNABLE_TYPES.contains(&mime.as_str())
+        || mime
+            .strip_prefix(WINE_EXTENSION)
+            .is_some_and(|ext| WINE_RUN_EXTENSIONS.contains(&ext))
 }
 
 /// Whether opening `path` (of type `mime` by its name) runs it in its type's program; a name
@@ -1094,15 +1111,40 @@ mod tests {
     }
 
     #[test]
-    fn a_patch_a_registry_file_an_internet_shortcut_and_an_hta_run_in_their_programs() {
+    fn a_patch_a_registry_file_an_internet_shortcut_an_hta_and_a_vbscript_run_in_their_programs() {
         for (name, mime) in [
             ("x.msp", PATCH_TYPE),
             ("x.reg", "text/x-ms-regedit"),
             ("x.url", "application/x-mswinurl"),
             ("x.hta", "application/hta"),
+            ("x.vbs", "text/vbscript"),
+            ("x.vbe", "text/vbscript.encode"),
         ] {
             assert!(runs_in_its_program(mime), "{mime}");
             assert!(opens_as_a_program(Path::new(name), Some(mime)), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_wine_type_runs_in_its_program_only_for_an_extension_windows_runs() {
+        for mime in [
+            "application/x-wine-extension-pif",
+            "APPLICATION/X-WINE-EXTENSION-PIF",
+            "application/x-wine-extension-wsf",
+        ] {
+            assert!(runs_in_its_program(mime), "{mime}");
+        }
+        assert!(opens_as_a_program(
+            Path::new("x.pif"),
+            Some("application/x-wine-extension-pif")
+        ));
+        for mime in [
+            "text/plain",
+            "application/x-wine-extension",
+            "application/x-wine-extension-",
+            "application/x-wine-extension-ini",
+        ] {
+            assert!(!runs_in_its_program(mime), "{mime}");
         }
     }
 
