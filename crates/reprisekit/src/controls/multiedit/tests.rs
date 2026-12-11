@@ -2002,3 +2002,248 @@ fn a_wrapped_row_of_a_line_takes_the_line_s_language() {
     assert_eq!(line_text(&t, line).lang_for("漢字 "), Some(Ja));
     assert_eq!(line_text(&t, "漢字 漢字").lang_for("漢字"), None);
 }
+
+#[test]
+fn a_one_mib_line_measures_a_bounded_slice() {
+    use crate::access::{ROOT, Tree};
+    let text = TextRenderer::load(&FontConfig::default());
+    let cs = &Theme::default().colors;
+    let m = Metrics::default();
+    let line = "lorem ipsum\tdolor sit amet, ".repeat((1 << 20) / 28);
+    let mut t = e(&line);
+    t.select(p(0, 0), p(0, line.len()));
+    let lay = layout(&text, &m, &t, Rect::new(0, 0, 400, 120), 1);
+    let paint = classic_paint(cs, 1);
+    let width = widest_px(&text, &m, &t);
+    for left in [0, 5000, width / 2, width - 300] {
+        let v = View {
+            left,
+            ..View::default()
+        };
+        let mut c = Canvas::new(400, 120);
+        draw(&mut c, &text, &paint, &m, &t, v, &lay, Caret::Hidden, None);
+        crate::text::take_scanned();
+        draw(&mut c, &text, &paint, &m, &t, v, &lay, Caret::Hidden, None);
+        let drawn = crate::text::take_scanned();
+        assert!(
+            drawn < 1 << 16,
+            "scrolled {left} px: a frame lays out {drawn} bytes"
+        );
+        let mut tree = Tree::window("T", (400, 120));
+        let id = access(&t, v, &lay, &m, &text, &mut tree, ROOT, "edit");
+        let read = crate::text::take_scanned();
+        assert!(
+            read < 1 << 16,
+            "scrolled {left} px: the tree lays out {read} bytes"
+        );
+        let node = tree.get(id).unwrap();
+        let sel = node.text_selection().unwrap();
+        let value = |n| tree.get(n).unwrap().value().unwrap().to_string();
+        assert!(
+            line.starts_with(&value(sel.anchor.node)),
+            "the anchor's run is read"
+        );
+        assert!(
+            line.ends_with(&value(sel.focus.node)),
+            "the caret's run is read"
+        );
+    }
+}
+
+/// A row longer than the cut draws only its steps in view, each glyph where the whole row puts
+/// it: it draws as its short start does, at both scales.
+#[test]
+fn a_long_row_draws_its_part_in_view_as_a_short_row_does() {
+    crate::pins::fonts();
+    let text = TextRenderer::load(&FontConfig::default());
+    let cs = &Theme::default().colors;
+    let m = Metrics::default();
+    let start = "Jolly\tquick wizards, \u{e9}t\u{e9} gjpq; ".repeat(3500 / 33);
+    let long = format!("{start}{}", "base64+/".repeat(1000));
+    assert!(start.len() < CUT_MIN && long.len() > CUT_MIN);
+    let paint = classic_paint(cs, 1);
+    let r = Rect::new(0, 0, 300, 60);
+    let draw_as = |line: &str, left: i32, s: i32| {
+        let mut t = e(line);
+        t.select(p(0, 600), p(0, 1500));
+        let lay = layout(&text, &m, &t, r, 1);
+        let v = View {
+            left,
+            ..View::default()
+        };
+        let mut c = Canvas::with_scale(300, 60, s);
+        draw(&mut c, &text, &paint, &m, &t, v, &lay, Caret::Shown, None);
+        for bar in [lay.hscroll, lay.vscroll, lay.corner()]
+            .into_iter()
+            .flatten()
+        {
+            c.fill_rect(bar, cs.window);
+        }
+        c
+    };
+    let x = |s: &str| text.measure(&expand(s, m.tab_cols), m.bold, m.font_px);
+    let (width, caret) = (x(&start), x(&start[..1500]));
+    for s in [1, 2] {
+        for left in [0, 3000, 5333, caret - 100, width - 800] {
+            assert!(
+                draw_as(&start, left, s).pixels == draw_as(&long, left, s).pixels,
+                "scale {s}, scrolled {left} px"
+            );
+        }
+    }
+}
+
+#[test]
+fn an_edit_to_a_long_line_lays_its_steps_out_again() {
+    crate::pins::fonts();
+    let text = TextRenderer::load(&FontConfig::default());
+    let cs = &Theme::default().colors;
+    let m = Metrics::default();
+    let long = "quick wizards jolt ".repeat(400);
+    let paint = classic_paint(cs, 1);
+    let r = Rect::new(0, 0, 300, 60);
+    let draw_now = |t: &MultiEdit| {
+        let lay = layout(&text, &m, t, r, 1);
+        let mut c = Canvas::new(300, 60);
+        let v = View {
+            left: 5000,
+            ..View::default()
+        };
+        draw(&mut c, &text, &paint, &m, t, v, &lay, Caret::Hidden, None);
+        c.pixels
+    };
+    let mut t = e(&long);
+    draw_now(&t);
+    k(&mut t, MultiKey::Edit(EditKey::Insert("WWWW".into())));
+    let mut fresh = e(&format!("WWWW{long}"));
+    fresh.place(p(0, 4), false);
+    assert!(
+        draw_now(&t) == draw_now(&fresh),
+        "the edited line draws as typed"
+    );
+}
+
+#[test]
+fn the_caret_on_a_one_mib_line_follows_and_clicks_through_a_bounded_slice() {
+    let text = TextRenderer::load(&FontConfig::default());
+    let cs = &Theme::default().colors;
+    let m = Metrics::default();
+    let line = "lorem ipsum\tdolor sit amet, ".repeat((1 << 20) / 28);
+    let mut t = e(&format!("{line}{}", "\nshort".repeat(20)));
+    t.place(p(0, line.len() / 2), false);
+    let lay = layout(&text, &m, &t, Rect::new(0, 0, 400, 120), 1);
+    let paint = classic_paint(cs, 1);
+    let mut v = View::default();
+    v.follow(&text, &m, &t, &lay, 1);
+    let caret = x_of(&text, &m, &t, &lay, t.caret());
+    assert!(
+        v.left > 0 && v.left <= caret,
+        "the view follows to {caret} px"
+    );
+    crate::text::take_scanned();
+    v.follow(&text, &m, &t, &lay, 1);
+    let followed = crate::text::take_scanned();
+    assert!(followed < 1 << 16, "a follow lays out {followed} bytes");
+    let at = pos_at(&text, &m, &t, &lay, v, 100, 10, 1);
+    assert_eq!(at.line, 0);
+    let clicked = crate::text::take_scanned();
+    assert!(clicked < 1 << 16, "a click lays out {clicked} bytes");
+    let off = x_of(&text, &m, &t, &lay, at) - v.left - (100 - lay.inner.x - 1);
+    assert!(off.abs() <= 8, "the click lands {off} px off the pointer");
+    let v = View { top: 10, ..v };
+    let mut c = Canvas::new(400, 120);
+    draw(&mut c, &text, &paint, &m, &t, v, &lay, Caret::Hidden, None);
+    crate::text::take_scanned();
+    draw(&mut c, &text, &paint, &m, &t, v, &lay, Caret::Hidden, None);
+    let drawn = crate::text::take_scanned();
+    assert!(
+        drawn < 1 << 16,
+        "with the caret's row scrolled off, a frame lays out {drawn} bytes"
+    );
+    t.place(p(1, 3), false);
+    crate::text::take_scanned();
+    t.key(MultiKey::Up { select: false }, &text, &m);
+    let moved = crate::text::take_scanned();
+    assert!(moved < 1 << 16, "Up onto the line lays out {moved} bytes");
+}
+
+#[test]
+fn a_key_typed_on_a_one_mib_line_lays_out_a_bounded_slice() {
+    use crate::access::{ROOT, Tree};
+    let text = TextRenderer::load(&FontConfig::default());
+    let cs = &Theme::default().colors;
+    let m = Metrics::default();
+    let line = "lorem ipsum\tdolor sit amet, ".repeat((1 << 20) / 28);
+    let mut t = e(&line);
+    t.place(p(0, line.len() / 2), false);
+    let lay = layout(&text, &m, &t, Rect::new(0, 0, 400, 120), 1);
+    let paint = classic_paint(cs, 1);
+    let mut v = View::default();
+    v.follow(&text, &m, &t, &lay, 1);
+    let mut c = Canvas::new(400, 120);
+    draw(&mut c, &text, &paint, &m, &t, v, &lay, Caret::Shown, None);
+    for key in [
+        EditKey::Insert("x".into()),
+        EditKey::Insert("\t".into()),
+        EditKey::Backspace { word: false },
+        EditKey::Delete { word: true },
+    ] {
+        crate::text::take_scanned();
+        t.key(MultiKey::Edit(key.clone()), &text, &m);
+        v.follow(&text, &m, &t, &lay, 1);
+        draw(&mut c, &text, &paint, &m, &t, v, &lay, Caret::Shown, None);
+        let mut tree = Tree::window("T", (400, 120));
+        access(&t, v, &lay, &m, &text, &mut tree, ROOT, "edit");
+        let laid = crate::text::take_scanned();
+        assert!(laid < 1 << 16, "{key:?} then a frame lays out {laid} bytes");
+    }
+    let fresh = bounds(line_text(&text, &t.lines[0]), &m, &t.lines[0]);
+    assert_eq!(t.line_steps(&text, &m, 0).as_deref(), Some(&fresh[..]));
+}
+
+/// Edits patch a long line's steps in place; the patched table is the one the line lays out
+/// afresh.
+#[test]
+fn edits_to_a_long_line_patch_its_steps_as_a_fresh_layout_has_them() {
+    let text = TextRenderer::load(&FontConfig::default());
+    let m = Metrics::default();
+    let mut t = e(&"quick wizards\tjolt my ox, ".repeat(800));
+    let check = |t: &MultiEdit, what: &str| {
+        let line = &t.lines[0];
+        let fresh = bounds(line_text(&text, line), &m, line);
+        assert_eq!(
+            t.line_steps(&text, &m, 0).as_deref(),
+            Some(&fresh[..]),
+            "after {what}"
+        );
+        assert_eq!(
+            widest_px(&text, &m, t),
+            fresh[fresh.len() - 1].1,
+            "after {what}"
+        );
+    };
+    check(&t, "the first layout");
+    let paste = "pasted text ".repeat(300);
+    // Where each edit starts, in bytes from the line's start or (when negative) its end.
+    let edits: [(&str, isize, usize, &str); 7] = [
+        ("a char", 9000, 0, "x"),
+        ("a tab", 4000, 0, "\t"),
+        ("a space before a step's end", 1030, 0, " "),
+        ("a cut across steps", 2000, 3000, ""),
+        ("a paste", 100, 0, &paste),
+        ("a cut of the line's end", -5, 5, ""),
+        ("an accented char", 12000, 1, "\u{e9}"),
+    ];
+    for (what, at, old, new) in edits {
+        let at = at.rem_euclid(t.lines[0].len() as isize) as usize;
+        t.place(p(0, at), false);
+        t.place(p(0, at + old), true);
+        t.key(MultiKey::Edit(EditKey::Insert(new.into())), &text, &m);
+        check(&t, what);
+    }
+    for at in [500, 15000, 7000] {
+        t.place(p(0, at), false);
+        t.key(MultiKey::Edit(EditKey::Insert("ab\tc ".into())), &text, &m);
+    }
+    check(&t, "three edits before a layout");
+}

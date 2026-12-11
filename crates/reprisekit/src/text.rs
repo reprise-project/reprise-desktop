@@ -167,6 +167,23 @@ pub(crate) use fonts::test_fonts;
 use fonts::{full_hinting, load_faces, load_shell_dlg};
 pub use mnemonic::{access_key, escape_mnemonic, split_mnemonic};
 pub use outline::{EmbedFace, OutlineGlyph, OutlineRun, Segment};
+
+#[cfg(test)]
+thread_local! {
+    static SCANNED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Count `n` bytes laid out or scanned on this thread, for tests that bound a draw's work.
+#[cfg(test)]
+pub(crate) fn scanned(n: usize) {
+    SCANNED.with(|c| c.set(c.get() + n));
+}
+
+/// The bytes counted by [`scanned`] on this thread since the last call.
+#[cfg(test)]
+pub(crate) fn take_scanned() -> usize {
+    SCANNED.with(|c| c.replace(0))
+}
 pub(crate) use shape::joins;
 pub use wrap::{wrap, wrap_bold, wrap_capped, wrap_chars};
 
@@ -837,6 +854,8 @@ impl PartialEq for FaceStamp {
         self.0.ptr_eq(&other.0)
     }
 }
+
+impl Eq for FaceStamp {}
 
 /// The pixels of `r`, row by row.
 fn rows(r: Rect) -> impl Iterator<Item = (i32, i32)> {
@@ -1632,6 +1651,8 @@ impl TextRenderer {
         lang: Option<Option<Lang>>,
         bold: bool,
     ) -> Pieces<'t, '_> {
+        #[cfg(test)]
+        scanned(text.len());
         Pieces {
             r: self,
             lang,
