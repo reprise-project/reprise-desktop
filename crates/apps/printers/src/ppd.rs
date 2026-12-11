@@ -102,7 +102,7 @@ pub fn with_defaults(ppd: &[u8], defaults: &[(String, String)]) -> (Vec<u8>, Vec
     let mut quoted = false;
     for line in lines(ppd) {
         let was_quoted = quoted;
-        quoted ^= line.iter().filter(|&&b| b == b'"').count() % 2 == 1;
+        quoted = ends_quoted(line, quoted);
         let rewritten = (!was_quoted)
             .then(|| default_line(line))
             .flatten()
@@ -171,6 +171,22 @@ fn lines(ppd: &[u8]) -> impl Iterator<Item = &[u8]> {
     ppd.split_inclusive(|&b| b == b'\n')
 }
 
+/// Whether a PPD line ends inside a quoted value, given whether it starts in one. As in libcups,
+/// a line that starts outside one counts quotes only after its first colon, a `*%` comment none.
+fn ends_quoted(line: &[u8], quoted: bool) -> bool {
+    let counted = if quoted {
+        line
+    } else if line.starts_with(b"*%") {
+        return false;
+    } else {
+        match line.iter().position(|&b| b == b':') {
+            Some(colon) => &line[colon..],
+            None => return false,
+        }
+    };
+    quoted ^ (counted.iter().filter(|&&b| b == b'"').count() % 2 == 1)
+}
+
 /// A `*DefaultKey: value` line as its key and value.
 fn default_line(line: &[u8]) -> Option<(&str, &str)> {
     let rest = std::str::from_utf8(line.strip_prefix(b"*Default")?).ok()?;
@@ -195,7 +211,7 @@ impl Parsed {
         let mut quoted = false;
         for line in lines(ppd) {
             let was_quoted = quoted;
-            quoted ^= line.iter().filter(|&&b| b == b'"').count() % 2 == 1;
+            quoted = ends_quoted(line, quoted);
             if was_quoted {
                 continue;
             }
@@ -577,6 +593,52 @@ two\"\r
             out.contains("*DefaultPageSize: A4\r\n"),
             "line endings stay"
         );
+    }
+
+    const LABEL: &str = "*PPD-Adobe: \"4.3\"
+*% Label sizes are named in inches: 2.00x1.00\" and up
+*OpenUI *PageSize/Media Size: PickOne
+*DefaultPageSize: w144h72
+*PageSize w144h72/2.00x1.00\": \"<</PageSize[144 72]/ImagingBBox null>>setpagedevice\"
+*PageSize w216h144/3.00x2.00\": \"<</PageSize[216 144]/ImagingBBox null>>setpagedevice\"
+*PageSize w288h432/4.00x6.00\": \"<</PageSize[288 432]/ImagingBBox null>>setpagedevice\"
+*CloseUI: *PageSize
+*OpenUI *PageRegion/Media Size: PickOne
+*DefaultPageRegion: w144h72
+*PageRegion w144h72/2.00x1.00\": \"<</PageSize[144 72]/ImagingBBox null>>setpagedevice\"
+*PageRegion w216h144/3.00x2.00\": \"<</PageSize[216 144]/ImagingBBox null>>setpagedevice\"
+*PageRegion w288h432/4.00x6.00\": \"<</PageSize[288 432]/ImagingBBox null>>setpagedevice\"
+*CloseUI: *PageRegion
+*DefaultImageableArea: w144h72
+*ImageableArea w144h72/2.00x1.00\": \"0 0 144 72\"
+*ImageableArea w216h144/3.00x2.00\": \"0 0 216 144\"
+*ImageableArea w288h432/4.00x6.00\": \"0 0 288 432\"
+*DefaultPaperDimension: w144h72
+*PaperDimension w144h72/2.00x1.00\": \"144 72\"
+*PaperDimension w216h144/3.00x2.00\": \"216 144\"
+*PaperDimension w288h432/4.00x6.00\": \"288 432\"
+";
+
+    #[test]
+    fn inch_marks_in_choice_texts_keep_the_default() {
+        let two_sizes: String = LABEL
+            .split_inclusive('\n')
+            .filter(|l| !l.contains(" w288h432/"))
+            .collect();
+        for (ppd, keyword, size) in [
+            (LABEL, "oe_w216h144_3x2in", "w216h144"),
+            (LABEL, "na_index-4x6_4x6in", "w288h432"),
+            (&two_sizes, "oe_w216h144_3x2in", "w216h144"),
+        ] {
+            let (out, applied) = set(ppd, &[("media", keyword)]);
+            assert_eq!(applied, ["media"], "{keyword} finds a size");
+            assert_eq!(
+                defaults_in(&out),
+                ["PageSize", "PageRegion", "ImageableArea", "PaperDimension"]
+                    .map(|k| format!("*Default{k}: {size}")),
+                "{keyword} moves all four page size defaults"
+            );
+        }
     }
 
     #[test]
