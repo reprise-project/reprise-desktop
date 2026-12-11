@@ -483,13 +483,17 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, form: &Form, cues: b
                     .zip(canvas.as_ref())
                     .filter(|_| s * c.scale() >= 2)
                     .map(|(p, base)| sized_like(p, base.width * s as u32, base.height * s as u32));
-                if let Some(pic) = sharp.as_ref().or(canvas.as_ref()) {
-                    let (ground, ink) = match it.on_window {
-                        true => (cs.window, cs.window_text),
-                        false => (cs.button_face, cs.button_text),
-                    };
-                    let pic = &*crate::icon::on_ground(pic, ground, ink, s);
-                    c.blit_over(at.0, at.1, pic);
+                let (ground, ink) = match it.on_window {
+                    true => (cs.window, cs.window_text),
+                    false => (cs.button_face, cs.button_text),
+                };
+                let pic = match (&sharp, canvas.as_ref()) {
+                    (Some(pic), _) => Some(crate::icon::on_ground_once(pic, ground, ink, s)),
+                    (None, Some(pic)) => Some(crate::icon::on_ground(pic, ground, ink, s)),
+                    (None, None) => None,
+                };
+                if let Some(pic) = pic {
+                    c.blit_over(at.0, at.1, &pic);
                 }
             }
             Control::Progress { done, of, running } => {

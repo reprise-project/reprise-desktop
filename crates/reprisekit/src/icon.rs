@@ -1,8 +1,11 @@
 //! Window icons: conversion of 32 bpp DRM-format pixel data into an `IconSource` kept at its native size, box resampling to the pixel size the chrome needs, and the window glyph shown when a client provides no icon. Reading pixels out of buffers is the compositor's job.
 
 use crate::raster::{Canvas, Rect};
-use crate::theme::{Color, ColorScheme, Theme};
-use std::borrow::Cow;
+use crate::theme::{Color, ColorScheme, Theme, contrast_of};
+use rustc_hash::{FxHashMap, FxHashSet};
+use std::cell::RefCell;
+use std::ops::Deref;
+use std::rc::Rc;
 
 /// Logical icon edge; multiplied by the output scale through
 /// `Theme::icon_size`.
@@ -202,33 +205,173 @@ const EDGE_MIN_SHARE: u32 = 128;
 /// How far a halo's colour goes from the ground toward the ink, out of 255.
 const HALO_MIX: u8 = 0x99;
 
+/// What [`on_ground`] draws: the icon itself, or its recoloured copy.
+pub enum Grounded<'a> {
+    Kept(&'a Canvas),
+    Drawn(Rc<Canvas>),
+}
+
+impl Deref for Grounded<'_> {
+    type Target = Canvas;
+    fn deref(&self) -> &Canvas {
+        match self {
+            Grounded::Kept(icon) => icon,
+            Grounded::Drawn(icon) => icon,
+        }
+    }
+}
+
 /// `icon` as it is drawn on a `ground` with labels in `ink`, at `s` device pixels per design
 /// pixel. On a light or mid-tone ground it is unchanged. On a dark one a symbolic icon too dark to read is
 /// drawn in `ink`, and an icon whose outline vanishes into the ground gets a one design pixel
-/// halo of the ground mixed toward `ink` around its shape.
-pub fn on_ground(icon: &Canvas, ground: Color, ink: Color, s: i32) -> Cow<'_, Canvas> {
+/// halo of the ground mixed toward `ink` around its shape. The outcome is kept per thread, so
+/// the next draw of the same pixels on the same ground does not look at them again.
+pub fn on_ground(icon: &Canvas, ground: Color, ink: Color, s: i32) -> Grounded<'_> {
     if ground.luminance() > DARK_GROUND {
-        return Cow::Borrowed(icon);
+        return Grounded::Kept(icon);
     }
+    let key = (icon.pixels.as_ptr() as usize, ground, ink, s);
+    let drawn = GROUNDED
+        .with_borrow_mut(|kept| kept.get_or_insert(key, icon, || recoloured(icon, ground, ink, s)));
+    match drawn {
+        Some(drawn) => Grounded::Drawn(drawn),
+        None => Grounded::Kept(icon),
+    }
+}
+
+/// [`on_ground`] for an icon built for this one draw, whose outcome is not worth keeping.
+pub fn on_ground_once(icon: &Canvas, ground: Color, ink: Color, s: i32) -> Grounded<'_> {
+    if ground.luminance() > DARK_GROUND {
+        return Grounded::Kept(icon);
+    }
+    match recoloured(icon, ground, ink, s) {
+        Some(drawn) => Grounded::Drawn(Rc::new(drawn)),
+        None => Grounded::Kept(icon),
+    }
+}
+
+/// [`on_ground`]'s copy of `icon` on a dark `ground`, or `None` when it draws unchanged.
+fn recoloured(icon: &Canvas, ground: Color, ink: Color, s: i32) -> Option<Canvas> {
+    #[cfg(test)]
+    tests::SCANS.with(|n| n.set(n.get() + 1));
     if let Some(grey) = symbolic_grey(icon) {
         let grey = grey as u8;
-        return if Color::rgb(grey, grey, grey).contrast(ground) < SYMBOLIC_MIN_CONTRAST {
-            Cow::Owned(inked(icon, ink))
-        } else {
-            Cow::Borrowed(icon)
-        };
+        return (Color::rgb(grey, grey, grey).contrast(ground) < SYMBOLIC_MIN_CONTRAST)
+            .then(|| inked(icon, ink));
     }
     let (w, h) = device_size(icon);
-    if outline_share(icon, w, h, ground) >= EDGE_MIN_SHARE {
-        return Cow::Borrowed(icon);
+    (outline_share(icon, w, h, ground) < EDGE_MIN_SHARE)
+        .then(|| haloed(icon, w, h, ground.toward(ink, HALO_MIX), s.max(1) as usize))
+}
+
+/// Bytes of icons (and their copies) a generation of [`GroundedIcons`] holds before it
+/// replaces the older one, while no icon it dropped is asked for again.
+const GROUNDED_BYTES: usize = 16 << 20;
+/// Bytes a generation grows to at most when icons it dropped are asked for again.
+const GROUNDED_MAX_BYTES: usize = 64 << 20;
+
+thread_local! {
+    static GROUNDED: RefCell<GroundedIcons> =
+        RefCell::new(GroundedIcons::new(GROUNDED_BYTES, GROUNDED_MAX_BYTES));
+}
+
+type GroundedKey = (usize, Color, Color, i32);
+
+/// [`on_ground`]'s outcomes, keyed by the icon's pixel buffer and checked against a copy of its
+/// pixels, so a buffer that is freed and reused or repainted in place is looked at afresh.
+///
+/// Two generations bound the memory and keep what the last repaint drew: the young one fills,
+/// a hit in the old one moves back to it, and when the young one passes `cap` it becomes the
+/// old one. The keys a rotation drops are remembered; asking for one again means a repaint
+/// draws more than a generation holds, so `cap` grows by twice its bytes, up to `max`, and
+/// goes back to `base` after a generation that asked for none. A thread keeps at most two
+/// generations of `max` bytes until its later draws rotate them out.
+struct GroundedIcons {
+    young: FxHashMap<GroundedKey, GroundedIcon>,
+    old: FxHashMap<GroundedKey, GroundedIcon>,
+    dropped: FxHashSet<GroundedKey>,
+    young_bytes: usize,
+    cap: usize,
+    base: usize,
+    max: usize,
+    grew: bool,
+}
+
+struct GroundedIcon {
+    size: (u32, u32, i32),
+    pixels: Box<[u32]>,
+    drawn: Option<Rc<Canvas>>,
+}
+
+impl GroundedIcon {
+    fn of(icon: &Canvas) -> (u32, u32, i32) {
+        (icon.width, icon.height, icon.scale())
     }
-    Cow::Owned(haloed(
-        icon,
-        w,
-        h,
-        ground.toward(ink, HALO_MIX),
-        s.max(1) as usize,
-    ))
+
+    fn holds(&self, icon: &Canvas) -> bool {
+        self.size == Self::of(icon) && *self.pixels == *icon.pixels
+    }
+
+    fn bytes(&self) -> usize {
+        4 * (self.pixels.len() + self.drawn.as_ref().map_or(0, |d| d.pixels.len()))
+    }
+}
+
+impl GroundedIcons {
+    fn new(base: usize, max: usize) -> Self {
+        Self {
+            young: FxHashMap::default(),
+            old: FxHashMap::default(),
+            dropped: FxHashSet::default(),
+            young_bytes: 0,
+            cap: base,
+            base,
+            max,
+            grew: false,
+        }
+    }
+
+    fn get_or_insert(
+        &mut self,
+        key: GroundedKey,
+        icon: &Canvas,
+        draw: impl FnOnce() -> Option<Canvas>,
+    ) -> Option<Rc<Canvas>> {
+        if let Some(kept) = self.young.get(&key)
+            && kept.holds(icon)
+        {
+            return kept.drawn.clone();
+        }
+        let kept = match self.old.remove(&key) {
+            Some(kept) if kept.holds(icon) => kept,
+            _ => {
+                let fresh = GroundedIcon {
+                    size: GroundedIcon::of(icon),
+                    pixels: icon.pixels.as_slice().into(),
+                    drawn: draw().map(Rc::new),
+                };
+                if self.dropped.remove(&key) {
+                    self.cap = (self.cap + 2 * fresh.bytes()).min(self.max);
+                    self.grew = true;
+                }
+                fresh
+            }
+        };
+        let drawn = kept.drawn.clone();
+        self.young_bytes += kept.bytes();
+        if let Some(stale) = self.young.insert(key, kept) {
+            self.young_bytes -= stale.bytes();
+        }
+        if self.young_bytes > self.cap {
+            let old = std::mem::replace(&mut self.old, std::mem::take(&mut self.young));
+            self.dropped = old.into_keys().collect();
+            self.young_bytes = 0;
+            if !std::mem::take(&mut self.grew) {
+                self.cap = self.base;
+            }
+        }
+        drawn
+    }
 }
 
 fn device_size(icon: &Canvas) -> (usize, usize) {
@@ -246,6 +389,7 @@ fn outline_share(icon: &Canvas, w: usize, h: usize, ground: Color) -> u32 {
             icon.pixels[y as usize * w + x as usize] >> 24
         }
     };
+    let ground_lum = ground.luminance();
     let (mut edge, mut seen) = (0u32, 0u32);
     for y in 0..h {
         for x in 0..w {
@@ -267,7 +411,7 @@ fn outline_share(icon: &Canvas, w: usize, h: usize, ground: Color) -> u32 {
                 (c + u32::from(g) * (255 - a) / 255).min(255) as u8
             };
             let shown = Color::rgb(over(16, ground.r), over(8, ground.g), over(0, ground.b));
-            if shown.contrast(ground) >= EDGE_MIN_CONTRAST {
+            if contrast_of(shown.luminance(), ground_lum) >= EDGE_MIN_CONTRAST {
                 seen += 1;
             }
         }
@@ -372,6 +516,69 @@ mod tests {
     const CHARCOAL: Color = Color::rgb(0x2B, 0x2B, 0x2B);
     const LIGHT_INK: Color = Color::rgb(0xE6, 0xE6, 0xE6);
 
+    thread_local! {
+        /// How many times [`on_ground`] scanned an icon's pixels on this thread.
+        pub(super) static SCANS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    }
+
+    #[test]
+    fn a_second_dark_draw_scans_no_icon() {
+        let mut symbolic = Canvas::new(16, 16);
+        symbolic.fill_rect(Rect::new(2, 7, 12, 2), Color::rgb(0x23, 0x26, 0x29));
+        let mut gold = Canvas::new(16, 16);
+        gold.fill_rect(Rect::new(4, 4, 8, 8), Color::rgb(0xF0, 0xC0, 0x40));
+        let icons = [outlined(), symbolic, gold];
+        GROUNDED
+            .with_borrow_mut(|kept| *kept = GroundedIcons::new(GROUNDED_BYTES, GROUNDED_MAX_BYTES));
+        let draw = |s| {
+            let before = SCANS.with(|n| n.get());
+            let shown: Vec<Vec<u32>> = icons
+                .iter()
+                .map(|i| on_ground(i, CHARCOAL, LIGHT_INK, s).pixels.clone())
+                .collect();
+            (SCANS.with(|n| n.get()) - before, shown)
+        };
+        let (first, shown) = draw(2);
+        assert_eq!(first, 3, "the first draw scans each icon");
+        let (second, again) = draw(2);
+        assert_eq!(second, 0, "the second draw scans no icon");
+        assert!(again == shown, "the second draw shows what the first did");
+        assert_eq!(draw(1).0, 3, "another scale scans each icon again");
+    }
+
+    #[test]
+    fn a_repaint_larger_than_a_generation_stops_scanning() {
+        let icons: Vec<Canvas> = (0..10).map(|_| outlined()).collect();
+        let entry = 2 * 4 * 16 * 16;
+        GROUNDED.with_borrow_mut(|kept| *kept = GroundedIcons::new(3 * entry, 1 << 20));
+        let draw = || {
+            let before = SCANS.with(|n| n.get());
+            for icon in &icons {
+                on_ground(icon, CHARCOAL, LIGHT_INK, 1);
+            }
+            SCANS.with(|n| n.get()) - before
+        };
+        assert_eq!(draw(), 10, "the first draw scans each icon");
+        assert!(
+            draw() < 10,
+            "the second draw keeps what the first did not drop"
+        );
+        assert_eq!(draw(), 0, "the third draw scans no icon");
+        assert_eq!(draw(), 0, "the fourth draw scans no icon");
+    }
+
+    #[test]
+    fn an_icon_repainted_in_place_is_grounded_afresh() {
+        let mut icon = outlined();
+        assert_ne!(on_ground(&icon, CHARCOAL, LIGHT_INK, 1).pixels, icon.pixels);
+        icon.fill_rect(Rect::new(4, 4, 8, 8), Color::rgb(0xF0, 0xC0, 0x40));
+        assert_eq!(
+            on_ground(&icon, CHARCOAL, LIGHT_INK, 1).pixels,
+            icon.pixels,
+            "a gold square reads on charcoal and keeps no halo"
+        );
+    }
+
     /// A 16 px icon: a white 8x8 square with a one pixel black outline, at (4, 4).
     fn outlined() -> Canvas {
         let mut c = Canvas::new(16, 16);
@@ -387,7 +594,7 @@ mod tests {
         for ground in [Color::rgb(0xFF, 0xFF, 0xFF), Color::rgb(131, 153, 177)] {
             for icon in [outlined(), grey.clone()] {
                 let got = on_ground(&icon, ground, Color::rgb(0, 0, 0), 1);
-                assert!(matches!(got, Cow::Borrowed(_)), "{ground:?}");
+                assert!(matches!(got, Grounded::Kept(_)), "{ground:?}");
             }
         }
     }
@@ -412,7 +619,7 @@ mod tests {
         icon.fill_rect(Rect::new(4, 4, 8, 8), Color::rgb(0xF0, 0xC0, 0x40));
         assert!(matches!(
             on_ground(&icon, CHARCOAL, LIGHT_INK, 1),
-            Cow::Borrowed(_)
+            Grounded::Kept(_)
         ));
     }
 
@@ -427,7 +634,7 @@ mod tests {
         light.fill_rect(Rect::new(2, 7, 12, 2), Color::rgb(0xD0, 0xD0, 0xD0));
         assert!(matches!(
             on_ground(&light, CHARCOAL, LIGHT_INK, 1),
-            Cow::Borrowed(_)
+            Grounded::Kept(_)
         ));
     }
 
