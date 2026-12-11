@@ -395,8 +395,9 @@ impl RdpServerDisplay for Display {
         self.told.get()
     }
 
-    /// Runs on every activation: a client confirming the desktop its monitors span gets it, any
-    /// other the size this connection told last, from [`Display::offer_whole`] or `last` on.
+    /// Runs on the first activation only: a client confirming the desktop its monitors span gets
+    /// it, any other the size this connection told last, from [`Display::offer_whole`] or `last`
+    /// on.
     async fn request_initial_size(&mut self, client_size: DesktopSize) -> DesktopSize {
         self.client_size = Some(client_size);
         let confirmed = (client_size.width, client_size.height);

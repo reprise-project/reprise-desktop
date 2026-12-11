@@ -25,6 +25,7 @@ use repriselogin::account::nt_hash;
 use repriselogin::fdpass::FdFrameReader;
 use repriselogin::frame;
 use repriselogin::throttle::{FREE_FAILURES, PAUSE, PAUSE_AFTER};
+use secrecy::ExposeSecret as _;
 use std::collections::HashMap;
 use std::convert::Infallible;
 use std::net::{IpAddr, Ipv4Addr};
@@ -811,11 +812,11 @@ where
         public_key,
         identity.into(),
         mode,
-        ClientMode::Negotiate(NegotiateConfig {
-            protocol_config: Box::new(NtlmConfig::default()),
-            package_list: Some("!kerberos,!pku2u".to_owned()),
-            client_computer_name: "client".to_owned(),
-        }),
+        ClientMode::Negotiate(NegotiateConfig::new(
+            Box::new(NtlmConfig::default()),
+            Some("!kerberos,!pku2u".to_owned()),
+            "client".to_owned(),
+        )),
         format!("TERMSRV/{HOST}"),
     )
     .unwrap();
@@ -1544,7 +1545,7 @@ fn the_credssp_list_holds_each_user_under_four_names_with_its_nt_hash() {
     for (got, want) in list.iter().zip(&want) {
         assert_eq!(&got.username, want);
         assert_eq!(
-            got.password.as_ref().as_str(),
+            got.password.expose_secret(),
             format!("{NT_HASH_PREFIX}{}", *nt_hash("anna-rd-pass"))
         );
     }
