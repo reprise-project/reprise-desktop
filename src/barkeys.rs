@@ -289,6 +289,9 @@ impl State {
                 f64::from(shown.y + r.y + r.height / 2),
             );
             crate::access::click(self, mid, button);
+            if button == BTN_LEFT && at == TaskbarHit::Chevron {
+                crate::trayflyout::take_keys(self);
+            }
         }
         let start_panel = button == BTN_LEFT
             && at == TaskbarHit::Start
@@ -557,6 +560,72 @@ mod tests {
             "wraps to the last"
         );
         assert_eq!(h.state.focused, None, "the bar keeps the keyboard");
+    }
+
+    #[test]
+    fn enter_on_the_chevron_hands_the_keyboard_to_the_hidden_icons_flyout() {
+        use crate::tray::{ClickKind, TrayCommand, TrayEvent, TrayItem};
+        use std::os::fd::AsRawFd;
+        const KEY_B: u32 = 48;
+        const KEY_ENTER: u32 = 28;
+        const KEY_ESC: u32 = 1;
+        const KEY_UP: u32 = 103;
+        const KEY_DOWN: u32 = 108;
+        let config = crate::config::Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap();
+        let mut h = crate::harness::Harness::with_config(config);
+        h.output("TEST-1", 1024, 768);
+        h.pointer_to(500.0, 400.0);
+        let (tx, wake, heard) = crate::tray::headless(&mut h.state);
+        let item = TrayItem {
+            id: "a".into(),
+            key: "a".into(),
+            service: "a".into(),
+            path: "/StatusNotifierItem".into(),
+            title: "a".into(),
+            passive: true,
+            ..Default::default()
+        };
+        tx.send(TrayEvent::Added(item)).expect("send");
+        // SAFETY: `wake` is an open eventfd and the buffer a live 8-byte local.
+        let wrote = unsafe { libc::write(wake.as_raw_fd(), (&1u64 as *const u64).cast(), 8) };
+        assert_eq!(wrote, 8);
+        h.dispatch();
+        let tap = |h: &mut crate::harness::Harness, code| {
+            h.key(code, true);
+            h.key(code, false);
+            h.dispatch();
+        };
+        let focus_tray = |h: &mut crate::harness::Harness| {
+            h.key(KEY_LEFTMETA, true);
+            tap(h, KEY_B);
+            h.key(KEY_LEFTMETA, false);
+            h.dispatch();
+        };
+        focus_tray(&mut h);
+        let at = |h: &crate::harness::Harness| h.state.bar_shared.keys.map(|k| k.at);
+        assert_eq!(at(&h), Some(TaskbarHit::Chevron));
+        tap(&mut h, KEY_ENTER);
+        assert!(crate::trayflyout::has_keys(&h.state), "the flyout opened");
+        tap(&mut h, KEY_ESC);
+        assert!(crate::trayflyout::open_on(&h.state).is_none());
+        assert_eq!(at(&h), Some(TaskbarHit::Chevron), "back on the ^");
+        tap(&mut h, KEY_ENTER);
+        tap(&mut h, KEY_DOWN);
+        tap(&mut h, KEY_UP);
+        assert_eq!(
+            at(&h),
+            Some(TaskbarHit::Chevron),
+            "the arrows stay in the flyout"
+        );
+        tap(&mut h, KEY_ENTER);
+        assert!(crate::trayflyout::open_on(&h.state).is_none());
+        let clicks: Vec<_> = std::iter::from_fn(|| heard.try_recv().ok())
+            .filter_map(|c| match c {
+                TrayCommand::Click { id, kind, .. } => Some((id, kind)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(clicks, [("a".to_string(), ClickKind::Activate)]);
     }
 
     #[test]

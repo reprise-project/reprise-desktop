@@ -1856,6 +1856,23 @@ fn escape_closes_the_hidden_icons_flyout_and_other_keys_pass() {
 }
 
 #[test]
+fn the_hidden_icons_flyout_with_the_keys_takes_every_press_but_a_bind() {
+    let m = Modes {
+        tray_flyout_open: true,
+        tray_flyout_keys: true,
+        taskbar_keys: true,
+        ..Modes::default()
+    };
+    for sym in [KEY_Escape, KEY_Down, KEY_Return, KEY_n] {
+        assert_eq!(r(&m, &press(sym, 0)), KeyRoute::TrayFlyout(sym), "{sym:#x}");
+    }
+    assert_eq!(
+        r(&m, &press(KEY_r, MOD_LOGO)),
+        KeyRoute::Binds(vec![Action::Run])
+    );
+}
+
+#[test]
 fn an_inhibiting_client_gets_the_binds_and_super_but_nothing_ahead_of_them() {
     let m = Modes {
         can_switch_vt: true,

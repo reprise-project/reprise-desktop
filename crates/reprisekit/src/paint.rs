@@ -8,7 +8,7 @@ use crate::style::{GlassSpec, Style};
 use crate::taskbar::TaskbarShape;
 use crate::text::{Align, CaretBar, TextRenderer, highlight_by};
 use crate::textedit::{Caret, TextEdit, edit_first_visible, field_pen, field_shown};
-use crate::theme::{ColorScheme, Theme};
+use crate::theme::{Color, ColorScheme, Theme};
 use std::sync::Arc;
 
 #[derive(Clone, Default)]
@@ -221,6 +221,19 @@ impl<'a> Paint<'a> {
             Backdrop::Content(content) => c.fill_rect(r.intersect(&content), self.cs.window),
             Backdrop::Face => {}
         }
+    }
+}
+
+/// The dotted focus rectangle on `ring`'s edge, dots `s` px square.
+pub fn draw_focus_ring(c: &mut Canvas, ring: Rect, s: i32, ink: Color) {
+    let s = s.max(1);
+    for x in (ring.x..ring.right()).step_by(2 * s as usize) {
+        c.fill_rect(Rect::new(x, ring.y, s, s), ink);
+        c.fill_rect(Rect::new(x, ring.bottom() - s, s, s), ink);
+    }
+    for y in (ring.y..ring.bottom()).step_by(2 * s as usize) {
+        c.fill_rect(Rect::new(ring.x, y, s, s), ink);
+        c.fill_rect(Rect::new(ring.right() - s, y, s, s), ink);
     }
 }
 

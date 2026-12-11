@@ -210,6 +210,9 @@ pub struct Keyboard {
     pub snap_picker: bool,
     /// The bind opened the snap picker, so it takes the keys (`SnapPickerView::has_keys`).
     pub snap_picker_keys: bool,
+    pub tray_flyout: bool,
+    /// The bar's keys opened the hidden icons flyout, so it takes the keys (`trayflyout::has_keys`).
+    pub tray_flyout_keys: bool,
     pub projector: bool,
     pub menus: bool,
     pub launcher: bool,
@@ -234,9 +237,10 @@ impl Keyboard {
     /// Mark popup `p` up, in the flag `focus_of` reads for it.
     pub fn popup_up(&mut self, p: Popup) {
         let flag = match p {
-            // They take no keys but Escape and never hold the focus; the preview panel with the
+            Popup::TrayFlyout => &mut self.tray_flyout,
+            // It takes no keys but Escape and never holds the focus; the preview panel with the
             // taskbar's arrows has its own flag (`task_preview`).
-            Popup::TrayFlyout | Popup::TaskPreview => return,
+            Popup::TaskPreview => return,
             Popup::SnapPicker => &mut self.snap_picker,
             Popup::Projector => &mut self.projector,
             Popup::NotifyCenter => &mut self.notify_center,
@@ -281,6 +285,8 @@ pub fn focus_of(k: &Keyboard) -> Option<Surface> {
         Some(Surface::StartPanel)
     } else if k.calendar {
         Some(Surface::Calendar)
+    } else if k.tray_flyout && k.tray_flyout_keys {
+        Some(Surface::TrayFlyout)
     } else if k.displays {
         Some(Surface::Displays)
     } else if k.launcher {
@@ -318,6 +324,7 @@ fn keyboard(state: &State) -> Keyboard {
             || state.panels.takes_pointer()
             || state.interaction.is_keyboard(),
         snap_picker_keys: state.snap_picker.has_keys(),
+        tray_flyout_keys: crate::trayflyout::has_keys(state),
         notify_reply: crate::notifyview::reply_focused(state),
         task_preview: crate::taskpreview::has_keys(state),
         taskbar: state.bar_shared.keys.map(|k| k.bar),
@@ -1720,17 +1727,25 @@ mod tests {
     fn each_popup_that_takes_keys_has_the_focus_alone() {
         let none = Keyboard {
             snap_picker_keys: true,
+            tray_flyout_keys: true,
             ..Keyboard::default()
         };
         for p in Popup::ALL {
             let mut k = none.clone();
             k.popup_up(p);
-            if matches!(p, Popup::TrayFlyout | Popup::TaskPreview) {
+            if p == Popup::TaskPreview {
                 assert_eq!(k, none, "{p:?} takes no focus");
                 continue;
             }
             assert_eq!(focus_of(&k), Some(surface_of(p)), "{p:?} has the focus");
         }
+        let mut pointer = Keyboard::default();
+        pointer.popup_up(Popup::TrayFlyout);
+        assert_eq!(
+            focus_of(&pointer),
+            None,
+            "the flyout the pointer opened takes no focus"
+        );
     }
 
     #[test]

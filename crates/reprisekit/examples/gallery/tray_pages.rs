@@ -79,7 +79,7 @@ fn render(i: Interface, themes: &[Theme], n: i32) -> Canvas {
         c.blit_over(
             (w + 2 * gap) * n,
             y * n,
-            &trayflyout::draw(&theme, &text, &fl.scaled(n), &flyout, false),
+            &trayflyout::draw(&theme, &text, &fl.scaled(n), &flyout, false, None),
         );
         for arts in &rows {
             let counts = TaskbarCounts {
