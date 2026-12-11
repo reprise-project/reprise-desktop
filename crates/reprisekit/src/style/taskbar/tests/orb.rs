@@ -1,6 +1,24 @@
 use super::*;
 
 #[test]
+fn the_start_label_follows_the_text_contrast() {
+    let theme = theme_for(Interface::Blue);
+    let style = theme.look.style().unwrap();
+    let mut st = state_with_tasks(&[]);
+    st.start_icon = Some(clear_start_logo());
+    crate::text::contrast::assert_follows_contrast("start label", |level, ink| {
+        let mut style = style.clone();
+        style.start_text.color = ink;
+        let start = TextRenderer::load(&style.start_text.font()).with_contrast(level);
+        let r = Rect::new(0, 0, 100, 30);
+        let mut c = Canvas::new(100, 30);
+        c.fill_rect(r, Color::rgb(0x80, 0x80, 0x80));
+        draw_start_pill(&mut c, &style, &start, r, &st, 0, 1);
+        c.pixels
+    });
+}
+
+#[test]
 fn the_mark_stands_20_px_on_the_orb_centred_and_a_theme_logo_keeps_its_size() {
     let mut s = (*crate::glass::style(&Default::default())).clone();
     s.start_bloom = None;

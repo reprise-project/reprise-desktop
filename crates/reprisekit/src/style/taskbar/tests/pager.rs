@@ -316,15 +316,34 @@ fn glass_pager_attention_pins() {
     crate::pins::check("glass/pager_attention", &got);
 }
 
+#[test]
+fn a_dimmed_number_follows_the_text_contrast() {
+    let text = crate::text::TextRenderer::load(&theme_for(Interface::Glass).fonts);
+    crate::text::contrast::assert_follows_contrast("dimmed pager number", |level, ink| {
+        let r = Rect::new(0, 0, 40, 24);
+        let mut c = Canvas::new(40, 24);
+        c.fill_rect(r, Color::rgb(0xC0, 0xC0, 0xC0));
+        let text = text.with_contrast(level);
+        let dim = super::super::buttons::PAGER_DIM;
+        super::super::buttons::draw_dimmed_number(&mut c, &text, r, "2", ink, dim, 11);
+        c.pixels
+    });
+}
+
 /// A dimmed label's colour glyphs dim with its ink: each pixel is the full-strength drawing laid
-/// over the bar at the label's alpha.
+/// over the bar at the label's alpha, at each text contrast.
 #[test]
 fn a_dimmed_label_dims_its_colour_glyphs_too() {
+    use crate::text::Contrast;
     crate::pins::fonts();
-    let text = crate::text::TextRenderer::load(&FontConfig::default());
     let bar = Color::rgb(0x20, 0x40, 0x80);
-    let ink = Color::rgb(0xFF, 0xFF, 0xFF);
-    for s in [1, 2] {
+    let fonts = theme_for(Interface::Glass).fonts;
+    for (level, ink, s) in [Contrast::Off, Contrast::Strong]
+        .into_iter()
+        .flat_map(|l| [(l, Color::rgb(0xFF, 0xFF, 0xFF)), (l, Color::rgb(0, 0, 0))])
+        .flat_map(|(l, ink)| [(l, ink, 1), (l, ink, 2)])
+    {
+        let text = crate::text::TextRenderer::load(&fonts).with_contrast(level);
         let r = Rect::new(0, 0, 40, 24);
         let blank = || {
             let mut c = Canvas::with_scale(40, 24, s);
@@ -368,7 +387,7 @@ fn a_dimmed_label_dims_its_colour_glyphs_too() {
         assert_eq!(
             off,
             Vec::new(),
-            "scale {s}: (pixel, full, dimmed) off the 70% mix"
+            "{level:?} {ink:?} at scale {s}: (pixel, full, dimmed) off the 70% mix"
         );
     }
 }

@@ -18,7 +18,7 @@ use crate::shape::{
     stroke,
 };
 use crate::style::{Part as StylePart, State};
-use crate::text::{TextRenderer, split_mnemonic};
+use crate::text::{Contrast, TextRenderer, split_mnemonic};
 use crate::textedit::{Caret, edit_first_visible};
 use crate::theme::{Color, Theme};
 use std::ops::Range;
@@ -1344,11 +1344,11 @@ fn inked(
         let text = text.inked();
         text.draw_run(cc, m, baseline - area.y, local, words, false, white, px);
     });
-    ink_mask(c, area, &cov, color, s);
+    halo_and_ink(c, area, &cov, color, text.contrast(), s);
 }
 
-/// The dark halo keeps white text readable on a light wallpaper.
-fn ink_mask(c: &mut Canvas, area: Rect, cov: &[u8], color: Color, s: i32) {
+/// The dark halo keeps white text readable on a light wallpaper. Text inks at `level`.
+fn halo_and_ink(c: &mut Canvas, area: Rect, cov: &[u8], color: Color, level: Contrast, s: i32) {
     let (w, h) = (area.width as usize, area.height as usize);
     let reach = (HALO * s / 2).max(1) as usize;
     let halo: Vec<u8> = blur(&blur(cov, w, h, reach), w, h, reach)
@@ -1357,7 +1357,7 @@ fn ink_mask(c: &mut Canvas, area: Rect, cov: &[u8], color: Color, s: i32) {
         .collect();
     let all = c.bounds();
     c.blit_mask(area.x, area.y, w, h, &halo, HALO_INK, true, all);
-    c.blit_mask(area.x, area.y, w, h, cov, color, true, all);
+    crate::text::contrast::ink_mask(c, area.x, area.y, w, h, cov, color, level, all);
 }
 
 fn blur(src: &[u8], w: usize, h: usize, reach: usize) -> Vec<u8> {
@@ -1399,7 +1399,7 @@ fn wordmark(c: &mut Canvas, text: &TextRenderer, r: Rect, px: u32, s: i32) {
             let at = (row + m as usize) * side + m as usize;
             cov[at..at + line.len()].copy_from_slice(line);
         }
-        ink_mask(c, area, &cov, INK, s);
+        halo_and_ink(c, area, &cov, INK, Contrast::Off, s);
     }
     let word = Rect::new(x + mark + MARK_GAP * s, r.y, w, r.height);
     left_label(c, text, word, WORD, px, INK, s);

@@ -70,7 +70,8 @@ pub(super) fn draw_start_pill(
         let alpha = sh.alpha(&coverage, w, h, s * cs);
         canvas.blit_mask(x, y, w, h, &alpha, sh.color, true, all);
     }
-    canvas.blit_mask(x, y, w, h, &coverage, spec.color, true, all);
+    let level = start_text.contrast();
+    crate::text::contrast::ink_mask(canvas, x, y, w, h, &coverage, spec.color, level, all);
 }
 
 pub(super) fn draw_orb(

@@ -416,10 +416,7 @@ impl TitleMask {
         let all = canvas.bounds();
         let mask = self.ink_coverage.as_ref().unwrap_or(&self.coverage);
         let (x, y, w, h) = (self.x, self.y, self.width, self.height);
-        match crate::text::contrast::curve(level, ink) {
-            Some(map) => canvas.blit_mask_mapped(x, y, w, h, mask, ink, map, all),
-            None => canvas.blit_mask(x, y, w, h, mask, ink, true, all),
-        }
+        crate::text::contrast::ink_mask(canvas, x, y, w, h, mask, ink, level, all);
     }
 }
 

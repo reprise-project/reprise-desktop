@@ -348,7 +348,8 @@ pub(super) fn draw_title(
         canvas.blit_mask(mx, my, mw, mh, &alpha, glow.color, true, glass);
     }
     let ink = ink.as_ref().unwrap_or(&coverage);
-    canvas.blit_mask(mx, my, mw, mh, ink, spec.color, true, glass);
+    let level = text.contrast();
+    crate::text::contrast::ink_mask(canvas, mx, my, mw, mh, ink, spec.color, level, glass);
     if colour {
         let clip = Rect::new(mx, my, mw as i32, mh as i32).intersect(&glass);
         let colour = text.colour_only();
@@ -455,6 +456,22 @@ mod tests {
             hot,
         );
         (c, l)
+    }
+
+    #[test]
+    fn the_title_follows_the_text_contrast() {
+        let theme = crate::interfaces::theme_for(Interface::Glass);
+        let style = theme.look.style().unwrap();
+        crate::text::contrast::assert_follows_contrast("switcher title", |level, ink| {
+            let mut style = style.clone();
+            style.caption_text.color = ink;
+            let text = crate::look::caption_text(&style).with_contrast(level);
+            let band = Rect::new(0, 0, 200, 40);
+            let mut c = Canvas::new(200, 40);
+            c.fill_rect(band, Color::rgb(0x80, 0x80, 0x80));
+            draw_title(&mut c, &style, &text, 16, band, 26, band, "Notepad", 1);
+            c.pixels
+        });
     }
 
     #[test]
