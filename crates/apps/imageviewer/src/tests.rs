@@ -350,6 +350,20 @@ fn a_slideshow_goes_full_screen_and_steps_every_three_seconds() {
 }
 
 #[test]
+fn a_slideshow_holds_while_the_picture_is_still_opening() {
+    let dir = folder(&[("1.bmp", 4, 4), ("2.bmp", 4, 4)]);
+    let mut v = opened(dir.path().join("1.bmp"));
+    let mut ctx = test_ctx();
+    press(&mut v, keysym::F5, &mut ctx);
+    let due = v.slide_due.expect("a slide is due");
+    v.picture = None;
+    v.blank = Blank::Loading;
+    v.due(due);
+    assert_eq!(name(&v), "1.bmp");
+    assert_eq!(v.slide_due, Some(due + SLIDE));
+}
+
+#[test]
 fn a_moving_picture_steps_its_frames_as_they_come_due() {
     let mut v = Viewer::new(None);
     let frame = |ms| (Arc::new(Canvas::new(2, 2)), ms);

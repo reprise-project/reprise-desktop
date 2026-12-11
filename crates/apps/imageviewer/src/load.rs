@@ -7,6 +7,7 @@ use repriseapp::decode::{Budget, Decoders, Unread, animated, dpi, frames, read_c
 use reprisefs::bincap::Fate;
 use reprisekit::raster::Canvas;
 use reprisekit::tr;
+use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
@@ -190,8 +191,8 @@ fn delete(path: &std::path::Path, erase: bool) -> Result<(), String> {
     bins.trash(path).map(drop).map_err(|e| e.to_string())
 }
 
-/// Starts the worker. Jobs run in order, except that only the last of several waiting
-/// renders runs.
+/// Starts the worker. Jobs run in order, except that an open or a render is skipped while a
+/// newer one of its kind waits behind it.
 pub fn spawn(post: Poster<Msg>) -> Sender<Job> {
     let (tx, rx) = channel::<Job>();
     std::thread::Builder::new()
@@ -202,33 +203,35 @@ pub fn spawn(post: Poster<Msg>) -> Sender<Job> {
 }
 
 fn work(rx: Receiver<Job>, post: Poster<Msg>) {
-    let mut held: Option<Job> = None;
+    let mut queue = VecDeque::new();
     loop {
-        let job = match held.take() {
-            Some(j) => j,
-            None => match rx.recv() {
-                Ok(j) => j,
+        if queue.is_empty() {
+            match rx.recv() {
+                Ok(j) => queue.push_back(j),
                 Err(_) => return,
-            },
-        };
-        let job = match job {
-            Job::Render { .. } => {
-                let mut last = job;
-                while let Ok(next) = rx.try_recv() {
-                    match next {
-                        Job::Render { .. } => last = next,
-                        other => {
-                            held = Some(other);
-                            break;
-                        }
-                    }
-                }
-                last
             }
-            other => other,
+        }
+        queue.extend(rx.try_iter());
+        let Some(job) = queue.pop_front() else {
+            continue;
         };
+        if queue.iter().any(|later| replaces(later, &job)) {
+            continue;
+        }
         post.post(run(job));
     }
+}
+
+/// Whether `later` makes the result of the earlier `job` one the viewer drops: each open
+/// raises the generation, and each render is asked for the view as it is now.
+fn replaces(later: &Job, job: &Job) -> bool {
+    matches!(
+        (later, job),
+        (
+            Job::Open { .. } | Job::OpenEntry { .. },
+            Job::Open { .. } | Job::OpenEntry { .. }
+        ) | (Job::Render { .. }, Job::Render { .. })
+    )
 }
 
 /// Do `job` and say how it went.
@@ -320,6 +323,35 @@ impl Timer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn three_queued_opens_post_one_opened() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.png");
+        std::fs::write(&path, b"not a picture").unwrap();
+        let (tx, rx) = channel();
+        let open = |generation| Job::Open {
+            generation,
+            path: path.clone(),
+        };
+        tx.send(open(1)).unwrap();
+        tx.send(Job::List(dir.path().into(), crate::folder::BY_NAME))
+            .unwrap();
+        tx.send(open(2)).unwrap();
+        tx.send(open(3)).unwrap();
+        drop(tx);
+        let (post, posted) = Poster::channel(repriseapp::Waker::noop());
+        work(rx, post);
+        let posted: Vec<_> = posted
+            .try_iter()
+            .map(|m| match m {
+                Msg::Opened { generation, .. } => format!("opened {generation}"),
+                Msg::Listed { .. } => "listed".into(),
+                _ => "other".into(),
+            })
+            .collect();
+        assert_eq!(posted, ["listed", "opened 3"]);
+    }
 
     #[test]
     fn a_file_that_is_no_picture_says_it_cannot_be_shown() {
