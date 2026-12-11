@@ -234,7 +234,7 @@ impl Drop for TempBin {
     }
 }
 
-fn read_mount_table() -> Vec<u8> {
+pub(crate) fn read_mount_table() -> Vec<u8> {
     let file = lock(&MOUNT_TABLE)
         .clone()
         .unwrap_or_else(|| PathBuf::from("/proc/self/mounts"));
@@ -255,6 +255,12 @@ fn fs_on_top_in(table: &[u8], point: &Path) -> Option<String> {
         .rev()
         .find(|(m, _)| m == point)
         .map(|(_, fs)| fs)
+}
+
+/// Whether the mount table `table` holds no drive at `point`: no line there, or only an idle
+/// automount's autofs line.
+pub(crate) fn nothing_mounted_at(table: &[u8], point: &Path) -> bool {
+    fs_on_top_in(table, point).is_none_or(|fs| fs == "autofs")
 }
 
 impl Bins {
@@ -795,7 +801,7 @@ pub fn restore(t: &Trashed) -> io::Result<LeftOut> {
 }
 
 /// Drop `t`'s info file once its `files/` entry is gone.
-fn forget_restored(t: &Trashed) {
+pub(crate) fn forget_restored(t: &Trashed) {
     if std::fs::symlink_metadata(&t.files).is_err() {
         let _ = std::fs::remove_file(&t.info);
         bincap::gone(&t.files);

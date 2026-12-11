@@ -407,7 +407,20 @@ impl Undoable {
                 if (&now.original, now.deleted) != (&t.original, t.deleted) {
                     return Err(replaced(&t.files));
                 }
-                let stayed = trash::restore(&now)?;
+                // Only the bin's own entry missing is final: a folder gone at the original path
+                // may be a drive that is not mounted.
+                let stayed = trash::restore(&now).map_err(|e| {
+                    let entry_gone = t.files.parent().is_some_and(Path::is_dir)
+                        && (std::fs::symlink_metadata(&t.files))
+                            .is_err_and(|e| e.kind() == io::ErrorKind::NotFound);
+                    if e.kind() != io::ErrorKind::NotFound || !entry_gone {
+                        return e;
+                    }
+                    trash::forget_restored(&now);
+                    let gone =
+                        io::Error::new(e.kind(), tr!("undo-item-gone", name = now.name.as_str()));
+                    lost_if(gone, true)
+                })?;
                 if !stayed.is_empty() {
                     // The rest stays listed in the bin: a Redo would bin the restored part beside it.
                     out.unmerged.push(stayed.text(&now.name, true));
@@ -960,7 +973,11 @@ fn same_item(path: &Path, id: Option<FileId>) -> io::Result<std::fs::Metadata> {
         io::ErrorKind::NotFound => {
             let label = crate::bincap::label(path);
             let gone = io::Error::new(e.kind(), tr!("undo-item-gone", name = label));
-            lost_if(gone, id.is_some_and(|(dev, _)| on_drive(path, dev)))
+            let there = match id {
+                Some((dev, _)) => on_drive(path, dev),
+                None => folder_there(path),
+            };
+            lost_if(gone, there)
         }
         _ => e,
     })?;
@@ -976,6 +993,34 @@ fn on_drive(path: &Path, dev: u64) -> bool {
     (path.ancestors().skip(1))
         .find_map(|a| std::fs::metadata(a).ok())
         .is_some_and(|m| m.dev() == dev)
+}
+
+/// Whether the folder holding `path` is there with its drive mounted, so an item recorded with no
+/// [`FileId`] that is not found is gone. A drive that is not mounted leaves no folder (udisks
+/// removes it) or its fstab mount point, matched with links resolved.
+fn folder_there(path: &Path) -> bool {
+    let dir = path
+        .parent()
+        .and_then(|dir| std::fs::canonicalize(dir).ok());
+    dir.is_some_and(|dir| {
+        dir.is_dir() && {
+            let fstab = std::fs::read("/etc/fstab").unwrap_or_default();
+            !fstab_point_away(&dir, &fstab, trash::read_mount_table)
+        }
+    })
+}
+
+/// Whether `dir` is a mount point `fstab` lists with no drive on top of it in the mount table
+/// `table` returns ([`trash::nothing_mounted_at`]).
+fn fstab_point_away(dir: &Path, fstab: &[u8], table: impl FnOnce() -> Vec<u8>) -> bool {
+    let listed = (fstab.split(|&b| b == b'\n'))
+        .filter(|line| !line.trim_ascii_start().starts_with(b"#"))
+        .any(|line| {
+            crate::places::mount_table(line)
+                .iter()
+                .any(|(m, _)| m == dir)
+        });
+    listed && trash::nothing_mounted_at(&table(), dir)
 }
 
 /// `e` as [`Lost`] when it is a NotFound and the place that held the item is `there`.
@@ -2703,31 +2748,111 @@ mod tests {
 
     #[test]
     fn a_batch_with_a_step_gone_from_the_bin_undoes_the_rest() {
+        for record_too in [true, false] {
+            let t = tempfile::tempdir().unwrap();
+            let p = |n: &str| t.path().join(n);
+            let root = p("Trash");
+            let bins = trash::Bins::new(root.clone(), Vec::new());
+            let mut u = UndoStack::default();
+            fs::write(p("new.txt"), "renamed").unwrap();
+            u.push(Undoable::Rename {
+                from: p("old.txt"),
+                to: p("new.txt"),
+                id: file_id(&p("new.txt")),
+            });
+            let binned = ["a.txt", "b.txt", "c.txt"].map(|n| {
+                fs::write(p(n), n).unwrap();
+                trash::trash_in(&root, &p(n)).unwrap()
+            });
+            let (files, info) = (binned[2].files.clone(), binned[2].info.clone());
+            u.push_all(binned.into_iter().map(Undoable::Trash).collect());
+            fs::remove_file(files).unwrap();
+            if record_too {
+                fs::remove_file(&info).unwrap();
+            }
+
+            let err = u.undo_in(Some(&bins), false).unwrap().unwrap_err();
+            assert!(settled(&err), "record removed too: {record_too}: {err}");
+            assert!(!info.exists(), "the record of a gone entry is dropped");
+            assert_eq!(u.label(), Some(Label::Delete), "the rest of the Delete");
+            u.undo_in(Some(&bins), false).unwrap().unwrap();
+            assert!(p("a.txt").exists() && p("b.txt").exists());
+            assert_eq!(u.label(), Some(Label::Rename), "the entry below");
+        }
+    }
+
+    #[test]
+    fn a_batch_with_a_step_recorded_with_no_id_and_gone_since_undoes_the_rest() {
         let t = tempfile::tempdir().unwrap();
         let p = |n: &str| t.path().join(n);
-        let root = p("Trash");
-        let bins = trash::Bins::new(root.clone(), Vec::new());
+        fs::write(p("a2.txt"), "a").unwrap();
+        fs::write(p("b2.txt"), "b").unwrap();
         let mut u = UndoStack::default();
-        fs::write(p("new.txt"), "renamed").unwrap();
-        u.push(Undoable::Rename {
-            from: p("old.txt"),
-            to: p("new.txt"),
-            id: file_id(&p("new.txt")),
-        });
-        let binned = ["a.txt", "b.txt", "c.txt"].map(|n| {
-            fs::write(p(n), n).unwrap();
-            trash::trash_in(&root, &p(n)).unwrap()
-        });
-        let (files, info) = (binned[2].files.clone(), binned[2].info.clone());
-        u.push_all(binned.into_iter().map(Undoable::Trash).collect());
-        fs::remove_file(files).unwrap();
-        fs::remove_file(info).unwrap();
+        u.push_all(vec![
+            Undoable::Rename {
+                from: p("a.txt"),
+                to: p("a2.txt"),
+                id: file_id(&p("a2.txt")),
+            },
+            Undoable::Rename {
+                from: p("b.txt"),
+                to: p("b2.txt"),
+                id: None,
+            },
+        ]);
+        fs::remove_file(p("b2.txt")).unwrap();
 
-        u.undo_in(Some(&bins), false).unwrap().unwrap_err();
-        assert_eq!(u.label(), Some(Label::Delete), "the rest of the Delete");
-        u.undo_in(Some(&bins), false).unwrap().unwrap();
-        assert!(p("a.txt").exists() && p("b.txt").exists());
-        assert_eq!(u.label(), Some(Label::Rename), "the entry below");
+        let err = u.undo().unwrap().unwrap_err();
+        assert!(settled(&err), "{err}");
+        assert_eq!(u.label(), Some(Label::Rename), "the rest of the batch");
+        u.undo().unwrap().unwrap();
+        assert!(p("a.txt").exists());
+        assert_eq!(u.label(), None);
+    }
+
+    /// A drive that is not mounted leaves its mount point on the root's device, or no folder.
+    #[test]
+    fn a_step_whose_folder_is_on_another_drive_or_gone_fails_to_try_again() {
+        let t = tempfile::tempdir().unwrap();
+        let to = t.path().join("b.txt");
+        fs::write(&to, "b").unwrap();
+        let (dev, ino) = file_id(&to).unwrap();
+        fs::remove_file(&to).unwrap();
+        let rename = |to: PathBuf, id| Undoable::Rename {
+            from: t.path().join("a.txt"),
+            to,
+            id,
+        };
+        let steps = [
+            rename(to, Some((dev.wrapping_add(1), ino))),
+            rename(t.path().join("away/b.txt"), None),
+        ];
+        for step in steps {
+            let err =
+                (step.reverse(None, false, Since::Copied, &mut Reversed::default())).unwrap_err();
+            assert_eq!(err.kind(), io::ErrorKind::NotFound);
+            assert!(!settled(&err), "{err}");
+        }
+    }
+
+    #[test]
+    fn a_mount_point_in_fstab_is_away_with_no_drive_on_top() {
+        let dir = Path::new("/mnt/data");
+        let fstab = b"# /dev/sdc1 /mnt/old ext4\n/dev/sdb1 /mnt/data ext4 defaults 0 2\n";
+        let line = |fs: &str| format!("/dev/sdb1 /mnt/data {fs} rw 0 0\n");
+        let away = |table: &str| fstab_point_away(dir, fstab, || table.as_bytes().to_vec());
+
+        assert!(away(""), "nothing mounted there");
+        assert!(away(&line("autofs")), "an idle automount");
+        assert!(!away(&line("ext4")), "its drive mounted");
+        assert!(
+            !fstab_point_away(Path::new("/mnt/old"), fstab, Vec::new),
+            "a line commented out"
+        );
+        assert!(
+            !fstab_point_away(Path::new("/home/u"), fstab, Vec::new),
+            "a folder fstab does not list"
+        );
     }
 
     #[test]
