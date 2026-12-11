@@ -524,6 +524,36 @@ fn opening_a_patch_a_registry_file_a_shortcut_or_an_hta_asks_and_enter_cancels()
     }
 }
 
+#[test]
+fn opening_a_file_of_a_type_wine_registers_asks_and_enter_cancels() {
+    use reprisekit::controls::form::Event;
+    let dir = tempfile::tempdir().expect("a temp dir");
+    std::fs::write(dir.path().join("x.pif"), b"plain").expect("write");
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.globs = Arc::new(reprisefs::apps::MimeDb::parse([
+        "50:application/x-wine-extension-pif:*.pif\n",
+    ]));
+    ex.app_index = opener_index();
+    ex.sv.selection.set_only(Some(0));
+
+    let reply = ex.open_selected(&mut ctx);
+    assert!(reply.spawn.is_empty(), "nothing opens first");
+    assert_eq!(
+        question(&ex).expect("the question is up"),
+        ["&Run", "Cancel"]
+    );
+    let Some(crate::dialogs::Dialog::Confirm(c)) = ex.dialog() else {
+        panic!("the question is up");
+    };
+    assert_eq!(c.default_button(), 1, "Cancel is the default");
+    let reply = ex.dialog_outcome(Event::Default, &mut ctx);
+    assert!(
+        reply.spawn.is_empty() && reply.handoffs == 0 && ex.dialog().is_none(),
+        "Enter cancels"
+    );
+}
+
 /// A file whose type no program opens puts up Open With for it, with Always use unticked.
 #[test]
 fn opening_a_file_no_program_takes_asks_open_with() {
