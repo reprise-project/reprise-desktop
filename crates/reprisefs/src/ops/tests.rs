@@ -3587,11 +3587,11 @@ fn a_paths_mount_id_is_its_open_files() {
 }
 
 #[test]
-fn a_copy_reads_the_mount_table_again_only_when_stale_or_missing_its_device() {
+fn a_copy_reads_the_mount_table_again_only_when_stale_or_missing_its_mount() {
     use super::fileio::{MOUNTS_FRESH, mounts_for};
     let info = b"36 1 8:2 / / rw - ext4 /dev/sda2 rw\n\
         90 36 8:17 / /run/media/u/STICK rw - vfat /dev/sdb1 rw\n";
-    let (stick, new_stick) = (libc::makedev(8, 17), libc::makedev(8, 33));
+    let (stick, new_stick) = (90, 91);
     let held = std::sync::Mutex::new(None);
     let reads = std::cell::Cell::new(0);
     let read = || {
@@ -3610,7 +3610,7 @@ fn a_copy_reads_the_mount_table_again_only_when_stale_or_missing_its_device() {
     assert_eq!(
         reads.get(),
         2,
-        "a device the table doesn't list reads it again"
+        "a mount the table doesn't list reads it again"
     );
     mounts_for(&held, stick, t0 + MOUNTS_FRESH, read);
     assert_eq!(reads.get(), 3, "a stale table is read again");
@@ -4872,5 +4872,53 @@ fn a_copy_onto_a_file_system_without_modes_lands_whole_and_other_mode_failures_f
         names,
         ["Album", "card.jpg"],
         "the failed copy leaves no part"
+    );
+}
+
+#[test]
+fn a_folders_gvfs_root_is_found_by_its_mount_id_from_one_table_read() {
+    use super::fileio::{gvfs_root_in, path_mount_id};
+    let t = tempfile::tempdir().unwrap();
+    let id = path_mount_id(t.path()).expect("statx gives the folder's mount id");
+    // The line's device is one no file carries, as on a btrfs subvolume.
+    let info = format!("{id} 1 0:9999 / /run/user/1000/gvfs rw - fuse.gvfsd-fuse gvfsd-fuse rw\n");
+    let held = std::sync::Mutex::new(None);
+    let reads = std::cell::Cell::new(0);
+    let read = || {
+        reads.set(reads.get() + 1);
+        Some(info.clone().into_bytes())
+    };
+    for _ in 0..100 {
+        assert_eq!(
+            gvfs_root_in(&held, t.path(), read),
+            Some(PathBuf::from("/run/user/1000/gvfs"))
+        );
+    }
+    assert_eq!(
+        reads.get(),
+        1,
+        "one table read for 100 lookups in one folder"
+    );
+}
+
+#[test]
+fn erasing_a_hundred_items_reads_the_mount_table_at_most_once() {
+    let t = tempfile::tempdir().unwrap();
+    let mut items: Vec<_> = (0..99).map(|i| t.path().join(format!("f{i}"))).collect();
+    for f in &items {
+        fs::write(f, "x").unwrap();
+    }
+    let dir = t.path().join("folder");
+    fs::create_dir(&dir).unwrap();
+    fs::write(dir.join("inner"), "x").unwrap();
+    items.push(dir);
+    let before = super::mounts::TABLE_READS.get();
+    for item in &items {
+        super::erase(item).unwrap();
+    }
+    let reads = super::mounts::TABLE_READS.get() - before;
+    assert!(
+        reads <= 1,
+        "100 erased items read the mount table {reads} times, at most once"
     );
 }

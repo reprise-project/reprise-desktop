@@ -1627,7 +1627,6 @@ fn unless_stopped(
 /// camera gvfs mounted, where a rename goes through gvfs ([`gadget_rename`]): its FUSE folder
 /// renames a file there by copying it whole through the device, and refuses a folder (`EXDEV`).
 fn on_gadget(from: &Path, to: &Path) -> Option<(PathBuf, PathBuf)> {
-    use std::os::unix::fs::MetadataExt;
     #[cfg(test)]
     if GADGET_RENAME.get().is_some() {
         return Some((from.to_path_buf(), to.to_path_buf()));
@@ -1635,7 +1634,7 @@ fn on_gadget(from: &Path, to: &Path) -> Option<(PathBuf, PathBuf)> {
     let dir = from.parent().filter(|d| Some(*d) == to.parent())?;
     let (old, new) = (from.file_name()?, to.file_name()?);
     let dir = std::fs::canonicalize(dir).ok()?;
-    let root = crate::ops::gvfs_root(std::fs::metadata(&dir).ok()?.dev())?;
+    let root = crate::ops::gvfs_root(&dir)?;
     gadget_folder(&dir, &root).then(|| (dir.join(old), dir.join(new)))
 }
 

@@ -1,5 +1,6 @@
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 /// Whether a directory on device `dev`, inside a directory on
 /// `parent_dev`, is the root of another file system: a mount point, or a
@@ -160,16 +161,64 @@ pub(super) fn mount_under(
     Ok(None)
 }
 
-/// Every mount point in `/proc/self/mounts`; none when it cannot be read.
-fn mount_points() -> Vec<PathBuf> {
-    std::fs::read("/proc/self/mounts")
-        .map(|b| {
-            crate::places::mount_table(&b)
-                .into_iter()
-                .map(|(p, _)| p)
-                .collect()
-        })
-        .unwrap_or_default()
+#[cfg(test)]
+thread_local! {
+    pub(super) static TABLE_READS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// `/proc/self/mounts` held open with the mount points last read from it.
+static HELD: Mutex<Option<(std::fs::File, Arc<[PathBuf]>)>> = Mutex::new(None);
+
+/// Every mount point in `/proc/self/mounts`; none when it cannot be read. The table is read again
+/// only once the kernel flags a mount or unmount on the file held open, so it is never stale.
+fn mount_points() -> Arc<[PathBuf]> {
+    let mut held = HELD
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some((file, points)) = held.as_ref()
+        && !table_changed(file)
+    {
+        return points.clone();
+    }
+    let file = match held.take() {
+        Some((file, _)) => Ok(file),
+        None => std::fs::File::open("/proc/self/mounts"),
+    };
+    let Ok(file) = file else {
+        return Arc::from([]);
+    };
+    let Ok(bytes) = read_from_start(&file) else {
+        return Arc::from([]);
+    };
+    let points: Arc<[PathBuf]> = crate::places::mount_table(&bytes)
+        .into_iter()
+        .map(|(p, _)| p)
+        .collect();
+    *held = Some((file, points.clone()));
+    points
+}
+
+/// Whether the mount table changed since the last poll of `file` (or its open). Each poll clears
+/// the flag, so the read after it never misses a change: a later one flags the next poll.
+fn table_changed(file: &std::fs::File) -> bool {
+    use std::os::fd::AsRawFd;
+    let mut fd = libc::pollfd {
+        fd: file.as_raw_fd(),
+        events: libc::POLLPRI,
+        revents: 0,
+    };
+    // SAFETY: `fd` is one valid pollfd and `file` stays open for the call.
+    unsafe { libc::poll(&mut fd, 1, 0) != 0 }
+}
+
+fn read_from_start(mut file: &std::fs::File) -> io::Result<Vec<u8>> {
+    use std::io::{Read, Seek};
+    #[cfg(test)]
+    TABLE_READS.set(TABLE_READS.get() + 1);
+    file.seek(io::SeekFrom::Start(0))?;
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes)?;
+    Ok(bytes)
 }
 
 /// `path` with its folder resolved, as the mount table spells it; the last component is kept as
