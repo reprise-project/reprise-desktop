@@ -25,6 +25,27 @@ fn users(n: usize) -> Vec<LogonUser> {
         .collect()
 }
 
+#[test]
+fn a_label_follows_the_text_contrast() {
+    let text = TextRenderer::load(&crate::interfaces::theme_for(Interface::Glass).fonts);
+    crate::text::contrast::assert_follows_contrast("logon label", |level, ink| {
+        let r = Rect::new(0, 0, 120, 30);
+        let mut c = Canvas::new(120, 30);
+        c.fill_rect(r, Color::rgb(0x80, 0x80, 0x80));
+        inked(
+            &mut c,
+            &text.with_contrast(level),
+            r,
+            10,
+            "Welcome",
+            15,
+            ink,
+            1,
+        );
+        c.pixels
+    });
+}
+
 fn tile() -> Logon {
     Logon::new(Interface::Glass, users(2), true, Some("user0"))
 }

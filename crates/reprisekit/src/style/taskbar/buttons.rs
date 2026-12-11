@@ -3,6 +3,7 @@
 use crate::raster::{Canvas, Rect};
 use crate::style::{Part, PartImage, SpotFit, SpotFrames, State, Style};
 use crate::taskbar::{Edge, PAGER_BOLD};
+use crate::text::contrast::curve;
 use crate::text::{Align, TextRenderer};
 use crate::theme::Color;
 
@@ -329,26 +330,24 @@ pub(super) fn draw_dimmed_number(
     let (w, h) = scratch.device_size();
     let local = Rect::new(0, 0, r.width, r.height);
     let mut colour = scratch.clone();
-    let coverage: Vec<u8> = scratch
-        .ink_coverage(|c, white| {
-            let mask = text.without_colour();
-            mask.draw(c, local, label, PAGER_BOLD, white, Align::Center, size);
-        })
-        .into_iter()
-        .map(|c| (u32::from(c) * alpha / 255) as u8)
-        .collect();
-    let cs = canvas.scale();
-    let all = canvas.bounds();
-    canvas.blit_mask(
-        r.x * cs,
-        r.y * cs,
-        w as usize,
-        h as usize,
-        &coverage,
-        ink,
-        true,
-        all,
-    );
+    let coverage = scratch.ink_coverage(|c, white| {
+        let mask = text.without_colour();
+        mask.draw(c, local, label, PAGER_BOLD, white, Align::Center, size);
+    });
+    let dim = |c: u8| (u32::from(c) * alpha / 255) as u8;
+    let (cs, all) = (canvas.scale(), canvas.bounds());
+    let (x, y, w, h) = (r.x * cs, r.y * cs, w as usize, h as usize);
+    match curve(text.contrast(), ink) {
+        Some(map) => {
+            // The bar under the number has alpha, so every pixel reads through the dimmed curve.
+            let map = std::array::from_fn(|c| dim(map[c]));
+            canvas.blit_mask_mapped(x, y, w, h, &coverage, ink, &map, all);
+        }
+        None => {
+            let coverage: Vec<u8> = coverage.into_iter().map(dim).collect();
+            canvas.blit_mask(x, y, w, h, &coverage, ink, true, all);
+        }
+    }
     if text.has_colour(label, PAGER_BOLD, size) {
         let pass = text.colour_only();
         pass.draw(

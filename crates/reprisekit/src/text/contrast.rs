@@ -3,6 +3,7 @@
 //! two 2/3 and 1/3 of its step from 1, and the lightest draws coverage as it is. Dark ink comes out
 //! heavier; light ink keeps its weight.
 
+use crate::raster::{Canvas, Rect};
 use crate::theme::Color;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -72,4 +73,43 @@ pub(crate) fn curve(level: Contrast, ink: Color) -> Option<&'static [u8; 256]> {
     let luma = 0.2126 * f32::from(ink.r) + 0.7152 * f32::from(ink.g) + 0.0722 * f32::from(ink.b);
     let bucket = ((luma / 64.0) as usize).min(3);
     (BUCKET_WEIGHT[bucket] > 0.0).then(|| &tables(level)[bucket])
+}
+
+/// Inks `mask`, a run of smoothed text drawn on a clear scratch, in `ink` at `level`:
+/// [`Canvas::blit_mask`] with coverage read through [`curve`]. One mask per run, so glyphs that
+/// overlap take the curve once.
+#[expect(clippy::too_many_arguments)]
+pub(crate) fn ink_mask(
+    canvas: &mut Canvas,
+    x: i32,
+    y: i32,
+    w: usize,
+    h: usize,
+    mask: &[u8],
+    ink: Color,
+    level: Contrast,
+    clip: Rect,
+) {
+    match curve(level, ink) {
+        Some(map) => canvas.blit_mask_mapped(x, y, w, h, mask, ink, map, clip),
+        None => canvas.blit_mask(x, y, w, h, mask, ink, true, clip),
+    }
+}
+
+/// Asserts that `draw`, painting text in an ink at a level over an opaque ground, inks black
+/// heavier at Strong than at Off and white the same at both.
+#[cfg(test)]
+pub(crate) fn assert_follows_contrast(what: &str, draw: impl Fn(Contrast, Color) -> Vec<u32>) {
+    let green = |px: Vec<u32>| -> u64 { px.iter().map(|&p| u64::from((p >> 8) & 0xFF)).sum() };
+    let (black, white) = (Color::rgb(0, 0, 0), Color::rgb(0xFF, 0xFF, 0xFF));
+    let off = green(draw(Contrast::Off, black));
+    let strong = green(draw(Contrast::Strong, black));
+    assert!(
+        strong < off,
+        "{what}: black at strong ({strong}) is darker than at off ({off})"
+    );
+    assert!(
+        draw(Contrast::Off, white) == draw(Contrast::Strong, white),
+        "{what}: white draws the same at strong as at off"
+    );
 }

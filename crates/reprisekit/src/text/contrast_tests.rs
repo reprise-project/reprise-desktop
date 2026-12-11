@@ -1,4 +1,4 @@
-use super::contrast::curve;
+use super::contrast::{curve, ink_mask};
 use super::lcd_tests::noto;
 use super::*;
 
@@ -12,10 +12,7 @@ fn half_covered(level: Contrast, ink: Color, ground: u32) -> u32 {
     let mut c = Canvas::new(1, 1);
     c.pixels[0] = ground;
     let all = c.bounds();
-    match curve(level, ink) {
-        Some(map) => c.blit_mask_mapped(0, 0, 1, 1, &[128], ink, map, all),
-        None => c.blit_mask(0, 0, 1, 1, &[128], ink, true, all),
-    }
+    ink_mask(&mut c, 0, 0, 1, 1, &[128], ink, level, all);
     c.pixels[0]
 }
 
