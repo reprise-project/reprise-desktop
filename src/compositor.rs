@@ -194,6 +194,7 @@ pub struct State {
     drop_kick: Ping,
     /// Live clients by process or sandboxed app, for the cap the listening sockets keep.
     pub census: crate::accept::Census,
+    pub(crate) sync_sources: crate::surfaceproto::SyncSources,
     /// Idles `insert_idle_woken` queued that have not run, and the ping `turn_end` wakes the next
     /// poll with while any is owed.
     idles_owed: u32,
@@ -1064,6 +1065,7 @@ impl State {
             dropped_clients: Vec::new(),
             drop_kick,
             census: Default::default(),
+            sync_sources: Default::default(),
             idles_owed: 0,
             idle_wake,
             signal,
@@ -1078,6 +1080,7 @@ impl State {
         crate::console::homes::land_held(self);
         crate::configwatch::fonts_landed(self);
         self.popups.cleanup();
+        crate::surfaceproto::drop_gone_sync_sources(self);
         self.refresh_toplevels();
         self.refresh_tool_frames();
         self.refresh_workspaces();
