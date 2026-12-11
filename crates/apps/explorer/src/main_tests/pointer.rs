@@ -296,6 +296,47 @@ fn a_click_in_the_folders_pane_opens_the_folder() {
 }
 
 #[test]
+fn closing_the_folder_over_the_view_picks_it_and_up_steps_from_it() {
+    use repriseapp::PointerInput;
+    let mut ctx = test_ctx();
+    let dir = tempfile::tempdir().expect("a temp dir");
+    std::fs::create_dir_all(dir.path().join("a/inner")).expect("mkdir");
+    let here = Place::Folder(dir.path().to_path_buf());
+    let inner = Place::Folder(dir.path().join("a/inner"));
+    let mut ex = test_explorer(here.clone(), &mut ctx);
+    ex.folders.show_hidden = true;
+    ex.build_tree(&mut ctx);
+    ex.show(inner.clone(), &mut ctx);
+    let here_path = ex.tree_path_of(&here).expect("here's node");
+    let rows = ex.tree.visible();
+    let i = (rows.iter())
+        .position(|r| r.path == here_path)
+        .expect("a visible row");
+    let above = rows[i - 1].path.clone();
+    ex.tree.top = i.saturating_sub(1);
+    let frame = ex.layout(&ctx).tree.expect("the Folders pane");
+    let px = ctx.theme.fonts.size_px;
+    let tl = treeview::layout(&ex.tree, &ctx.text, px, frame, &ctx.theme.controls());
+    let y = tl.body.y + (i - ex.tree.top) as i32 * treeview::ROW_H + 8;
+    let x = (tl.body.x..tl.body.right())
+        .find(|&x| ex.tree.hit(&tl, x, y) == treeview::Hit::Expander(i))
+        .expect("here's box");
+    let press = PointerInput::Press {
+        x,
+        y,
+        button: BTN_LEFT,
+        time: 0,
+        mods: repriseapp::Mods::default(),
+    };
+    ex.pointer(press, &mut ctx);
+    assert!(!ex.tree.node(&here_path).unwrap().expanded, "here closed");
+    assert_eq!(ex.tree.selected, Some(here_path), "here is picked");
+    assert_eq!(ex.place, inner, "the view stays");
+    ex.key(key_in(reprisekit::textedit::keysym::UP), &mut ctx);
+    assert_eq!(ex.tree.selected, Some(above), "the row above here");
+}
+
+#[test]
 fn the_views_scrollbar_lights_under_the_pointer_and_a_leave_clears_it() {
     use repriseapp::PointerInput;
     use reprisekit::pointer::Interaction;

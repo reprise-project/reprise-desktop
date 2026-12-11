@@ -578,26 +578,17 @@ impl BrowseFolder {
     }
 
     /// Open or close visible row `i`: `Expand` when it opened with no children
-    /// loaded. Closing a row above the pick moves the pick up to it.
+    /// loaded, `Selected` when it closed over the pick.
     fn toggle(&mut self, i: usize, tl: &treeview::Layout) -> Event {
-        let Some(row) = self.tree.visible().get(i).map(|r| r.path.clone()) else {
+        if i >= self.tree.visible().len() {
             return Event::None;
-        };
-        if let Some(p) = self.tree.toggle(i, tl) {
-            return Event::Expand(p);
         }
-        let closed = self.tree.node(&row).is_some_and(|n| !n.expanded);
-        let hidden = self
-            .tree
-            .selected
-            .as_ref()
-            .is_some_and(|s| s.len() > row.len() && s.starts_with(&row));
-        if closed && hidden {
-            self.tree.selected = Some(row.clone());
-            self.tree.follow(tl);
-            return Event::Selected(row);
+        let t = self.tree.toggle(i, tl);
+        match t.fill {
+            Some(p) => Event::Expand(p),
+            None if t.picked => self.picked(),
+            None => Event::Redraw,
         }
-        Event::Redraw
     }
 
     fn press(&self, b: Focus) -> Event {
