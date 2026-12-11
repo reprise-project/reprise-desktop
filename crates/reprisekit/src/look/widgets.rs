@@ -1186,7 +1186,7 @@ fn inked(
     if !glow || r.is_empty() {
         return draw(c, (0, 0));
     }
-    let mut layer = Canvas::new(r.width as u32, r.height as u32);
+    let mut layer = Canvas::with_scale(r.width as u32, r.height as u32, c.scale());
     draw(&mut layer, (r.x, r.y));
     let all = layer.bounds();
     crate::look::glow_under(&mut layer, p, all);
