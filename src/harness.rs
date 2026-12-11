@@ -2888,6 +2888,8 @@ impl wc::Dispatch<ExtBackgroundEffectManagerV1, ()> for ClientSide {
 wc::delegate_noop!(ClientSide: ignore wp_alpha_modifier_surface_v1::WpAlphaModifierSurfaceV1);
 wc::delegate_noop!(ClientSide: ignore wp_fifo_manager_v1::WpFifoManagerV1);
 wc::delegate_noop!(ClientSide: ignore wp_fifo_v1::WpFifoV1);
+wc::delegate_noop!(ClientSide: ignore wayland_protocols::wp::security_context::v1::client::wp_security_context_manager_v1::WpSecurityContextManagerV1);
+wc::delegate_noop!(ClientSide: ignore wayland_protocols::wp::security_context::v1::client::wp_security_context_v1::WpSecurityContextV1);
 wc::delegate_noop!(ClientSide: ignore wp_commit_timing_manager_v1::WpCommitTimingManagerV1);
 wc::delegate_noop!(ClientSide: ignore wp_commit_timer_v1::WpCommitTimerV1);
 wc::delegate_noop!(ClientSide: ignore wl_data_device_manager::WlDataDeviceManager);
