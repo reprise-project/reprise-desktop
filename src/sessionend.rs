@@ -600,9 +600,9 @@ fn keep_session(state: &mut State) {
     state.session.kept = true;
 }
 
-/// Ask the windows still unasked to close once the holders are known, all but those of a process
-/// holding off log off, which wait until it lets go, and modal dialogs over their program's
-/// windows ([`modal_over_own`]).
+/// Ask the windows still unasked to close once the holders are known, all but those of a program
+/// holding off log off ([`holds`]), which wait until it lets go, and modal dialogs over their
+/// program's windows ([`modal_over_own`]).
 fn ask_windows(state: &mut State) {
     let Some(e) = state.ending.as_ref() else {
         return;
@@ -610,13 +610,19 @@ fn ask_windows(state: &mut State) {
     if e.holders.is_none() {
         return;
     }
-    let pids: Vec<i32> = holds_now(e).filter_map(|h| h.pid).collect();
+    let held = holding_now(e);
     let Some(e) = state.ending.as_mut() else {
         return;
     };
     let unasked = std::mem::take(&mut e.unasked);
-    let (wait, ask): (Vec<WindowId>, Vec<WindowId>) = (unasked.into_iter())
-        .partition(|&w| state.client_pid(w).is_some_and(|pid| pids.contains(&pid)));
+    let (wait, ask): (Vec<WindowId>, Vec<WindowId>) = unasked.into_iter().partition(|&w| {
+        let p = Program {
+            pid: state.client_pid(w),
+            app_id: state.win(w).map(|x| x.app()).unwrap_or_default(),
+            name: String::new(),
+        };
+        held.iter().any(|h| holds(h, &p))
+    });
     if let Some(e) = state.ending.as_mut() {
         e.unasked = wait;
     }
@@ -4471,6 +4477,50 @@ mod tests {
         ask_windows(&mut h.state);
         h.roundtrip(&mut c);
         assert_eq!(c.side.closes, [0], "asked once, after the copy let go");
+    }
+
+    #[test]
+    fn a_window_of_an_app_holding_off_log_off_by_app_id_waits_until_it_lets_go() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        h.map_titled(&mut c, "org.example.Copier", "Copying...", (300, 200));
+        let mut other = h.connect();
+        h.map_titled(&mut other, "org.example.Viewer", "Viewer", (300, 200));
+        let unasked = h.state.windows.iter().map(|w| w.id).collect();
+        let copying = Holder {
+            who: "org.example.Copier".into(),
+            why: "Copying files".into(),
+            shutdown_only: false,
+            pid: None,
+        };
+        h.state.ending = Some(Ending {
+            goal: Goal::LogOff,
+            cmd: None,
+            aim: Aim::Clear,
+            updates: Updates::Leave,
+            holders: Some(vec![copying]),
+            overridden: Vec::new(),
+            listed: Vec::new(),
+            rows_added: None,
+            reasons: Vec::new(),
+            poll: None,
+            timer: None,
+            reports: None,
+            stage: closing(machine::Mode::Prompted),
+            password: Password::No,
+            unasked,
+            drawn_from: None,
+        });
+        ask_windows(&mut h.state);
+        h.roundtrip(&mut c);
+        h.roundtrip(&mut other);
+        assert!(c.side.closes.is_empty(), "the copier's window stays open");
+        assert_eq!(other.side.closes, [0], "the other app's window is asked");
+        h.state.ending.as_mut().unwrap().holders = Some(Vec::new());
+        ask_windows(&mut h.state);
+        h.roundtrip(&mut c);
+        assert_eq!(c.side.closes, [0], "asked once the copier let go");
     }
 
     #[test]

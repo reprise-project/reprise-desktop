@@ -631,6 +631,15 @@ pub async fn pid(conn: &Connection, peer: &str) -> Option<u32> {
     pid_of(&process_fd(conn, peer).await.ok()??)
 }
 
+/// `peer`'s pid and [`placement`], read through one pidfd; None without one, or once the process
+/// is gone.
+pub async fn placed_pid(conn: &Connection, peer: &str) -> Option<(u32, Placement)> {
+    let fd = process_fd(conn, peer).await.ok()??;
+    let pid = pid_of(&fd)?;
+    let placed = placement(fd.as_fd(), i32::try_from(pid).ok()?, Path::new("/proc"));
+    Some((pid, placed))
+}
+
 /// The pidfd of `peer`'s process, as the bus reports it.
 async fn process_fd(conn: &Connection, peer: &str) -> zbus::Result<Option<zbus::OwnedFd>> {
     let reply = conn
