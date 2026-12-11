@@ -385,11 +385,12 @@ impl Viewer {
     }
 
     /// The timer's deadline passed: the slideshow steps (holding on a picture turned on screen
-    /// only) and a moving picture shows its next frame.
+    /// only, or one still opening) and a moving picture shows its next frame.
     fn due(&mut self, now: Instant) {
         if self.slide_due.is_some_and(|at| at <= now) {
             self.slide_due = Some(now + SLIDE);
-            if !self.asking() && !self.turn_unsaved() && self.folder.step(Step::Next) {
+            let opened = self.picture.is_some() || self.blank != Blank::Loading;
+            if opened && !self.asking() && !self.turn_unsaved() && self.folder.step(Step::Next) {
                 self.load_current();
             }
         }
