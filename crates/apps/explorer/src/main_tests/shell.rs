@@ -10,7 +10,7 @@ mod bare_caption;
 #[path = "search_crumb.rs"]
 mod search_crumb;
 
-fn glass(dark: bool) -> Ctx {
+pub(super) fn glass(dark: bool) -> Ctx {
     glass_in(reprisekit::glass::Style::Glass, dark)
 }
 

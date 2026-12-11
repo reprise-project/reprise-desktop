@@ -12,6 +12,7 @@ use reprisekit::controls::addressbar;
 use reprisekit::controls::explorerbar;
 use reprisekit::controls::menu::MenuAction;
 use reprisekit::controls::menubar::Action;
+use reprisekit::controls::pathcomplete::{self, PathComplete};
 use reprisekit::controls::scrollbar::Press;
 use reprisekit::controls::searchfield;
 use reprisekit::controls::shellview;
@@ -279,8 +280,8 @@ impl Explorer {
 
         self.sync_menus();
         let lay = self.layout(ctx);
-        if self.address_press_outside(x, y, ctx) {
-            return Reply::redraw();
+        if let Some(reply) = self.address_press_outside(x, y, ctx) {
+            return reply;
         }
         if let Some(reply) = self.tab_strip_press(x, y, BTN_LEFT, ctx) {
             return reply;
@@ -588,8 +589,8 @@ impl Explorer {
 
     fn right_press(&mut self, x: i32, y: i32, ctx: &mut Ctx) -> Reply {
         self.popup = None;
-        if self.address_press_outside(x, y, ctx) {
-            return Reply::redraw();
+        if let Some(reply) = self.address_press_outside(x, y, ctx) {
+            return reply;
         }
         let lay = self.layout(ctx);
         let px = ctx.theme.fonts.size_px;
@@ -1030,7 +1031,22 @@ impl Explorer {
             });
             return if lit { Reply::redraw() } else { Reply::none() };
         }
-        let mut dirty = self.nav_row_hover(x, y, ctx);
+        let mut dirty = false;
+        // The completion list lights the row under the pointer, and nothing under that row lights.
+        if self.address.combo.completing()
+            && let Some(al) = self.address_layout(ctx)
+        {
+            let hit = addressbar::hit(&self.address, &al, x, y);
+            dirty = self.address.hover(hit);
+            if let addressbar::Hit::Completion(_) = hit {
+                return if dirty {
+                    Reply::redraw()
+                } else {
+                    Reply::none()
+                };
+            }
+        }
+        dirty |= self.nav_row_hover(x, y, ctx);
         let ml = self.bar_layout(ctx);
         dirty |= self.bar_shown(ctx) && self.bar.hover(x, y, &ml) && ctx.styled();
         dirty |= self.hover_view(x, y, &lay, ctx);
@@ -1068,18 +1084,42 @@ impl Explorer {
         }
     }
 
-    /// A press at (`x`, `y`) as [`addressbar::AddressBar::press_outside`] takes it: whether it
-    /// goes no further.
-    fn address_press_outside(&mut self, x: i32, y: i32, ctx: &Ctx) -> bool {
+    /// The address field's completion list when it shows under (`x`, `y`): the wheel there
+    /// scrolls only the list.
+    fn completion_under(
+        &mut self,
+        x: i32,
+        y: i32,
+        ctx: &Ctx,
+    ) -> Option<(pathcomplete::Layout, &mut PathComplete)> {
+        let l = self.address_layout(ctx)?.complete?;
+        let pc = self.address.combo.complete.as_deref_mut()?;
+        (pc.is_open() && l.list.contains(x, y)).then_some((l, pc))
+    }
+
+    /// A press at (`x`, `y`) while the address field's drop or completion list is up: a press on
+    /// a completion row takes the row, anywhere else as [`addressbar::AddressBar::press_outside`]
+    /// takes it. `Some` when the press goes no further.
+    pub(crate) fn address_press_outside(&mut self, x: i32, y: i32, ctx: &mut Ctx) -> Option<Reply> {
         if self.address.combo.open.is_none() && !self.address.combo.completing() {
             self.address.combo.close_completion();
-            return false;
+            return None;
         }
-        let hit = match self.address_layout(ctx) {
-            Some(al) => addressbar::hit(&self.address, &al, x, y),
-            None => addressbar::Hit::Nothing,
+        let Some(al) = self.address_layout(ctx) else {
+            return self
+                .address
+                .press_outside(addressbar::Hit::Nothing)
+                .then(Reply::redraw);
         };
-        self.address.press_outside(hit)
+        let hit = addressbar::hit(&self.address, &al, x, y);
+        if let addressbar::Hit::Completion(_) = hit {
+            self.focus = Focus::Address;
+            let ev = self
+                .address
+                .click(hit, x, &al, &ctx.text, ctx.theme.fonts.size_px, 1);
+            return Some(self.address_event(ev, ctx));
+        }
+        self.address.press_outside(hit).then(Reply::redraw)
     }
 
     /// Light the task pane's title band or enabled link under `(x, y)`; whether
@@ -1148,6 +1188,13 @@ impl Explorer {
                 Reply::none()
             };
         }
+        if let Some((l, pc)) = self.completion_under(x, y, ctx) {
+            return if pc.wheel(l.rows, rows) {
+                Reply::redraw()
+            } else {
+                Reply::none()
+            };
+        }
         if let Some(reply) = self.pane_scroll(x, y, rows, ctx) {
             return reply;
         }
@@ -1180,7 +1227,7 @@ impl Explorer {
 
     /// A sideways scroll: the folder tree or the view under the pointer moves `cols` columns.
     fn scroll_across(&mut self, x: i32, y: i32, cols: i32, ctx: &mut Ctx) -> Reply {
-        if self.address.combo.open.is_some() {
+        if self.address.combo.open.is_some() || self.completion_under(x, y, ctx).is_some() {
             return Reply::none();
         }
         let lay = self.layout(ctx);

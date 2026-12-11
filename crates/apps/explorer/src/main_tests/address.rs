@@ -448,6 +448,136 @@ fn a_press_on_a_file_closes_the_address_completion_and_selects_the_file() {
     );
 }
 
+/// The centre of completion row `i` in the window.
+fn completion_row_at(ex: &Explorer, ctx: &Ctx, i: usize) -> (i32, i32) {
+    let al = ex.address_layout(ctx).expect("the address field");
+    let l = al.complete.expect("the completion list shows");
+    let at = (
+        l.list.x + l.list.width / 2,
+        l.list.y + 1 + i as i32 * l.row_h + l.row_h / 2,
+    );
+    assert_eq!(
+        addressbar::hit(&ex.address, &al, at.0, at.1),
+        addressbar::Hit::Completion(i),
+        "the point is on completion row {i}"
+    );
+    at
+}
+
+fn pointer_at(
+    ex: &mut Explorer,
+    ctx: &mut Ctx,
+    (x, y): (i32, i32),
+    button: u32,
+    press: bool,
+) -> repriseapp::Reply {
+    use repriseapp::PointerInput;
+    let mods = repriseapp::Mods::default();
+    let p = match press {
+        true => PointerInput::Press {
+            x,
+            y,
+            button,
+            time: 0,
+            mods,
+        },
+        false => PointerInput::Release { x, y, button, mods },
+    };
+    ex.pointer(p, ctx)
+}
+
+#[test]
+fn a_left_or_middle_click_on_a_completion_row_takes_it_and_nothing_under_the_list_acts() {
+    for button in [crate::BTN_LEFT, crate::tabs::BTN_MIDDLE] {
+        for (name, mut ctx) in [
+            ("Classic", test_ctx()),
+            ("Glass", super::shell::glass(false)),
+        ] {
+            let name = format!("{name}, button {button:#x}");
+            let (dir, mut ex) = completing(&mut ctx);
+            let at = completion_row_at(&ex, &ctx, 0);
+            if let Some(sl) = ex.shell_layout(&ctx) {
+                assert!(
+                    sl.command.contains(at.0, at.1),
+                    "{name}: the row lies over the command bar"
+                );
+            }
+            let entries = || std::fs::read_dir(dir.path()).expect("list").count();
+            let before = entries();
+            let tabs = ex.tabs.list.len();
+
+            assert!(
+                pointer_at(&mut ex, &mut ctx, at, button, true).redraw,
+                "{name}"
+            );
+            pointer_at(&mut ex, &mut ctx, at, button, false);
+
+            assert_eq!(
+                ex.address.text(),
+                format!("{}/sub/", dir.path().display()),
+                "{name}: the field holds the row's path"
+            );
+            assert_eq!(ex.focus, Focus::Address, "{name}");
+            assert!(ex.popup.is_none(), "{name}: no menu opened under the list");
+            assert_eq!(entries(), before, "{name}: no command ran under the list");
+            assert_eq!(ex.tabs.list.len(), tabs, "{name}: no tab opened");
+        }
+    }
+}
+
+#[test]
+fn enter_after_the_pointer_crossed_the_completion_goes_to_the_typed_text() {
+    use reprisekit::textedit::keysym;
+    for (name, mut ctx) in [
+        ("Classic", test_ctx()),
+        ("Glass", super::shell::glass(false)),
+    ] {
+        let (dir, mut ex) = completing(&mut ctx);
+        let (x, y) = completion_row_at(&ex, &ctx, 0);
+        ex.pointer(repriseapp::PointerInput::Motion { x, y }, &mut ctx);
+        let off = ex.pointer(repriseapp::PointerInput::Motion { x, y: y - 40 }, &mut ctx);
+        assert!(off.redraw, "{name}: the lit row has to be painted out");
+        let hot = ex.address.combo.complete.as_ref().and_then(|pc| pc.hot);
+        assert_eq!(hot, None, "{name}: no row stays lit");
+
+        ex.key(key_in(keysym::RETURN), &mut ctx);
+        assert_ne!(
+            ex.address.text(),
+            format!("{}/sub/", dir.path().display()),
+            "{name}: Enter took no row"
+        );
+        assert!(!ex.address.combo.completing(), "{name}: the list closed");
+    }
+}
+
+#[test]
+fn the_pointer_over_a_completion_row_lights_it() {
+    for (name, mut ctx) in [
+        ("Classic", test_ctx()),
+        ("Glass", super::shell::glass(false)),
+    ] {
+        let (_dir, mut ex) = completing(&mut ctx);
+        let (x, y) = completion_row_at(&ex, &ctx, 1);
+        let reply = ex.pointer(repriseapp::PointerInput::Motion { x, y }, &mut ctx);
+        assert!(reply.redraw, "{name}");
+        let hot = ex.address.combo.complete.as_ref().and_then(|pc| pc.hot);
+        assert_eq!(hot, Some(1), "{name}: a.txt lights");
+    }
+}
+
+#[test]
+fn the_window_losing_the_keyboard_closes_the_address_completion() {
+    for (name, mut ctx) in [
+        ("Classic", test_ctx()),
+        ("Glass", super::shell::glass(false)),
+    ] {
+        let (_dir, mut ex) = completing(&mut ctx);
+        let reply = ex.event(crate::MAIN, Event::Focus(false), &mut ctx);
+        assert!(reply.redraw, "{name}: the list has to be painted out");
+        assert!(!ex.address.combo.completing(), "{name}: the list closed");
+    }
+}
+
 #[test]
 fn a_key_moving_the_focus_off_the_address_field_closes_its_completion() {
     use reprisekit::textedit::keysym;
