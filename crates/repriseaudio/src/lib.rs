@@ -195,9 +195,10 @@ pub struct Store {
     /// changed entries but never a deleted one (a deletion arrives as `"metadata": []`), so only
     /// a fresh read of the object ([`Store::reread`]) says which entries are left.
     stale: BTreeSet<u32>,
-    /// How many arrays [`Store::apply`] has taken: a one-shot dump read while it moved may be
-    /// older than the store.
-    applied: u64,
+    /// How many items [`Store::apply`] has taken that touch anything but a client: a one-shot
+    /// dump read while it moved may be older than the store. Clients are left out because each
+    /// one-shot `pw-dump` is itself a client the stream reports joining and leaving.
+    moved: u64,
 }
 
 impl Store {
@@ -211,13 +212,27 @@ impl Store {
         let Some(items) = array.as_array() else {
             return;
         };
-        self.applied += 1;
         for item in items {
             let Some(id) = item.get("id").and_then(Value::as_u64) else {
                 continue;
             };
             let id = id as u32;
-            if matches!(item.get("info"), Some(Value::Null)) {
+            let removed = matches!(item.get("info"), Some(Value::Null));
+            let moves = match self.objects.get(&id) {
+                Some(stored) => stored.get("type").and_then(Value::as_str) != Some(CLIENT),
+                // An unknown id's removal still runs `forget_subject`.
+                None => {
+                    removed
+                        || matches!(
+                            item.get("type").and_then(Value::as_str),
+                            Some(NODE | METADATA | DEVICE)
+                        )
+                }
+            };
+            if moves {
+                self.moved += 1;
+            }
+            if removed {
                 self.objects.remove(&id);
                 self.heard.remove(&id);
                 self.forget_subject(id);
@@ -903,14 +918,14 @@ fn pump(program: &str, feed: &mut Feed<Snapshot>, shared: &Pump) -> Run {
                 return;
             }
             for _ in 0..RESYNC_TRIES {
-                let before = store.lock().unwrap().applied;
+                let before = store.lock().unwrap().moved;
                 let arrays = dump_once(program, CHILD_DEADLINE);
                 if matches!(ending.try_recv(), Err(TryRecvError::Disconnected)) {
                     return;
                 }
                 let mut store = store.lock().unwrap();
                 // The stream applied a change while the one-shot ran, which the dump may predate.
-                if store.applied != before {
+                if store.moved != before {
                     continue;
                 }
                 if store.resync(&arrays) {
@@ -1326,6 +1341,71 @@ mod tests {
         let sinks = loaded().snapshot().sinks;
         assert!(!sinks.is_empty());
         assert_eq!(resynced.expect("the full read").sinks, sinks);
+    }
+
+    /// Each one-shot `pw-dump` is a PipeWire client the stream reports coming and going; that
+    /// leaves what the snapshot shows alone, so the full read still lands.
+    #[test]
+    fn a_resync_lands_while_the_stream_reports_the_one_shot_client() {
+        let full = json(DUMP);
+        let partial: Vec<&Value> = (full.as_array().unwrap().iter())
+            .filter(|o| o["info"]["props"]["media.class"] != "Audio/Sink")
+            .collect();
+        let partial_path =
+            std::env::temp_dir().join(format!("repriseaudio-churn-{}.json", std::process::id()));
+        std::fs::write(&partial_path, serde_json::to_string(&partial).unwrap()).unwrap();
+        let full_path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/pw-dump.json");
+        let client = r#"[{"id":999,"type":"PipeWire:Interface:Client","info":{"props":{"application.name":"pw-dump"}}}]"#;
+        let gone = r#"[{"id":999,"info":null}]"#;
+        let script = script(
+            "churn",
+            &format!(
+                "if [ \"$1\" = -m ]; then cat {}; \
+                 while :; do echo '{client}'; echo '{client}'; echo '{gone}'; sleep 0.1; done; fi\n\
+                 sleep 0.25; cat {full_path}",
+                partial_path.display()
+            ),
+        );
+        let path: &'static str = Box::leak(script.to_string_lossy().into_owned().into_boxed_str());
+        let w = watch_program(path, Duration::from_millis(300), || {});
+        let streamed = w.rx.recv_timeout(Duration::from_secs(5));
+        let resynced = w.rx.recv_timeout(Duration::from_secs(5));
+        drop(w);
+        let _ = std::fs::remove_file(&script);
+        let _ = std::fs::remove_file(&partial_path);
+        assert!(
+            streamed.expect("the stream's dump").sinks.is_empty(),
+            "the stream lacks the sinks"
+        );
+        let sinks = loaded().snapshot().sinks;
+        assert!(!sinks.is_empty());
+        assert_eq!(resynced.expect("the full read").sinks, sinks);
+    }
+
+    /// A client coming and going leaves the one-shot read current; any other change, even to an
+    /// object the snapshot does not show, makes it stale.
+    #[test]
+    fn only_a_change_to_anything_but_a_client_counts_as_moved() {
+        let mut store = Store::new();
+        store.apply(&json(DUMP));
+        let base = store.moved;
+        store.apply(&json(
+            r#"[{"id":999,"type":"PipeWire:Interface:Client","info":{"props":{}}}]"#,
+        ));
+        store.apply(&json(r#"[{"id":999,"info":{"props":{"a":"b"}}}]"#));
+        store.apply(&json(r#"[{"id":999,"info":null}]"#));
+        assert_eq!(store.moved, base, "client churn moves nothing");
+        let stream = r#"[{"id":998,"type":"PipeWire:Interface:Node","info":{"props":{"media.class":"Stream/Input/Audio"}}}]"#;
+        store.apply(&json(stream));
+        assert_eq!(store.moved, base + 1, "a new stream moves the store");
+        store.apply(&json(r#"[{"id":998,"info":null}]"#));
+        assert_eq!(store.moved, base + 2, "its removal moves the store");
+        store.apply(&json(r#"[{"id":997,"info":null}]"#));
+        assert_eq!(
+            store.moved,
+            base + 3,
+            "an unknown id's removal moves the store"
+        );
     }
 
     /// A change the stream applies while a one-shot read runs makes that read stale: it is read
