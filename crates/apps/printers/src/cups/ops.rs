@@ -15,7 +15,7 @@ const TEST_PAGES: [(&str, &str); 2] = [
     ),
 ];
 
-fn printer_op(c: &Client, op: u16, name: &str) -> Result<()> {
+pub(super) fn printer_op(c: &Client, op: u16, name: &str) -> Result<()> {
     let req = Request::new(op).op_attr("printer-uri", Value::uri(&printer_uri(name)));
     c.call("/admin/", req).map(drop)
 }

@@ -84,6 +84,34 @@ pub struct PropsSheet {
     applied: Fields,
     pending: Fields,
     options: Option<Options>,
+    /// The changes sent and not answered yet, oldest first.
+    sent: Vec<Sent>,
+}
+
+/// A change sent to cupsd, with the applied fields before and after it.
+struct Sent {
+    change: Change,
+    before: Fields,
+    after: Fields,
+}
+
+/// A field cupsd refused goes back to `before`, unless a newer value took its place.
+fn undo<T: Clone + PartialEq>(now: &mut T, before: &T, after: &T) {
+    if now == after {
+        *now = before.clone();
+    }
+}
+
+/// [`undo`] for each field but the name, which only a rename moves.
+fn undo_fields(now: &mut Fields, before: &Fields, after: &Fields) {
+    undo(&mut now.location, &before.location, &after.location);
+    undo(&mut now.comment, &before.comment, &after.comment);
+    undo(&mut now.shared, &before.shared, &after.shared);
+    undo(&mut now.uri, &before.uri, &after.uri);
+    undo(&mut now.media, &before.media, &after.media);
+    undo(&mut now.sides, &before.sides, &after.sides);
+    undo(&mut now.color, &before.color, &after.color);
+    undo(&mut now.quality, &before.quality, &after.quality);
 }
 
 fn set_edit(form: &mut Form, id: &str, s: &str) {
@@ -315,6 +343,7 @@ impl PropsSheet {
             applied: Fields::default(),
             pending: Fields::default(),
             options: None,
+            sent: Vec::new(),
         };
         sheet.refresh(p, true);
         sheet
@@ -459,11 +488,37 @@ impl PropsSheet {
 
     fn commit(&mut self, s: &Snapshot) -> Result<(Change, Option<String>), String> {
         let c = self.change(s)?;
-        let name = self.applied.name.clone();
+        let before = self.applied.clone();
         self.applied = self.pending.clone();
         // A rename shows once cupsd has the new queue.
-        self.applied.name = name;
+        self.applied.name = before.name.clone();
+        if !c.0.is_empty() {
+            self.sent.push(Sent {
+                change: c.0.clone(),
+                before,
+                after: self.applied.clone(),
+            });
+        }
         Ok(c)
+    }
+
+    /// cupsd answered the Apply that sent `change`: when it was refused, the fields it carried go
+    /// back to what cupsd has, the controls keep what was typed, and Apply lights again.
+    pub fn modified(&mut self, change: &Change, ok: bool) {
+        let Some(i) = self.sent.iter().position(|s| s.change == *change) else {
+            return;
+        };
+        let Sent { before, after, .. } = self.sent.remove(i);
+        if ok {
+            return;
+        }
+        undo_fields(&mut self.applied, &before, &after);
+        // A later change sent on top of this one did not start from it.
+        for later in &mut self.sent[i..] {
+            undo_fields(&mut later.before, &before, &after);
+        }
+        let dirty = self.dirty();
+        self.sheet.set_apply_enabled(dirty);
     }
 
     /// The rename to `new` failed: the name field goes back to the printer's name, unless
@@ -809,6 +864,97 @@ mod tests {
         type_into(&mut p, GENERAL, NAME, "Office");
         p.rename_failed("Hall_Laser");
         assert_eq!(p.sheet.pages[GENERAL].edit_text(NAME), "Office");
+    }
+
+    fn applied(p: &mut PropsSheet) -> Change {
+        match p.event(propsheet::Event::Apply, &snap()) {
+            Outcome::Apply { change, .. } => change,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_failed_apply_enables_apply_again() {
+        let mut p = PropsSheet::new(&laser(), None);
+        p.set_options(options(), &laser());
+        p.sheet.pages[DEVICE].set_combo(MEDIA, 1);
+        p.read(MEDIA);
+        type_into(&mut p, GENERAL, COMMENT, "Front hall");
+        let first = applied(&mut p);
+        assert!(!p.sheet.apply_lit(), "Apply greys while cupsd answers");
+
+        p.modified(&first, false);
+        assert!(p.sheet.apply_lit(), "Apply lights again");
+        assert_eq!(p.applied.comment, "Hall");
+        assert_eq!(p.applied.media.as_deref(), Some("iso_a4_210x297mm"));
+        assert_eq!(p.sheet.pages[GENERAL].edit_text(COMMENT), "Front hall");
+        assert_eq!(p.sheet.pages[DEVICE].combo_selected(MEDIA), Some(1));
+
+        let again = applied(&mut p);
+        assert_eq!(again, first, "a second Apply sends the same change");
+        assert_eq!(
+            again.defaults,
+            [(
+                "media-default".to_string(),
+                Value::keyword("na_letter_8.5x11in")
+            )]
+        );
+        p.modified(&again, true);
+        assert!(!p.sheet.apply_lit(), "Apply stays grey once cupsd took it");
+        assert_eq!(p.applied.comment, "Front hall");
+    }
+
+    #[test]
+    fn a_refused_or_dismissed_apply_lights_apply_again_in_the_open_sheet() {
+        use crate::worker::Msg;
+        for refused in [true, false] {
+            let mut app = crate::tests::two_printers();
+            app.snapshot = snap();
+            let win = app.open_props("Laser", GENERAL).unwrap().id();
+            let p = app.props.get_mut(win).unwrap();
+            p.set_options(options(), &laser());
+            p.sheet.pages[DEVICE].set_combo(SIDES, 1);
+            p.read(SIDES);
+            let change = applied(p);
+
+            let (tx, rx) = std::sync::mpsc::channel();
+            let modified = Msg::Modified {
+                printer: "Laser".into(),
+                change: change.clone(),
+                ok: false,
+            };
+            tx.send(modified).unwrap();
+            if refused {
+                tx.send(Msg::Failed {
+                    title: "Could not change the printer".into(),
+                    body: "The password was not accepted.".into(),
+                    printer: Some("Laser".into()),
+                })
+                .unwrap();
+            }
+            app.rx = Some(rx);
+            app.wake();
+
+            let p = app.props.get_mut(win).unwrap();
+            assert!(p.sheet.apply_lit(), "refused {refused}: Apply lights");
+            assert_eq!(p.sheet.pages[DEVICE].combo_selected(SIDES), Some(1));
+            assert_eq!(applied(p), change, "refused {refused}: Apply resends it");
+        }
+    }
+
+    #[test]
+    fn a_failed_apply_keeps_a_later_apply_of_the_same_field() {
+        let mut p = PropsSheet::new(&laser(), None);
+        type_into(&mut p, GENERAL, COMMENT, "Front hall");
+        let first = applied(&mut p);
+        type_into(&mut p, GENERAL, COMMENT, "Back hall");
+        let second = applied(&mut p);
+        p.modified(&first, false);
+        assert_eq!(p.applied.comment, "Back hall");
+        assert!(!p.sheet.apply_lit());
+        p.modified(&second, false);
+        assert_eq!(p.applied.comment, "Hall");
+        assert!(p.sheet.apply_lit());
     }
 
     #[test]

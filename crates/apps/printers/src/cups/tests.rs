@@ -905,13 +905,13 @@ fn a_rename_deletes_the_old_queue_when_making_the_new_one_the_default_fails() {
 
 /// A cupsd on a Unix socket: it records every IPP request in order, its operation in `status`,
 /// and answers each with the reply `answer` builds (see [`ok`] and [`refused`]).
-struct FakeCupsd {
+pub(crate) struct FakeCupsd {
     path: std::path::PathBuf,
     seen: Arc<std::sync::Mutex<Vec<Response>>>,
 }
 
 impl FakeCupsd {
-    fn start(answer: impl Fn(&Response) -> Request + Send + 'static) -> FakeCupsd {
+    pub(crate) fn start(answer: impl Fn(&Response) -> Request + Send + 'static) -> FakeCupsd {
         use std::io::{Read, Write};
         static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -957,7 +957,7 @@ impl FakeCupsd {
         FakeCupsd { path, seen }
     }
 
-    fn client(&self) -> Client {
+    pub(crate) fn client(&self) -> Client {
         Client {
             server: Server::Socket(self.path.clone()),
             user: "ann".into(),
@@ -988,7 +988,7 @@ fn ok() -> Request {
 }
 
 /// A refusal with IPP status `status`, saying "Refused.".
-fn refused(status: u16) -> Request {
+pub(crate) fn refused(status: u16) -> Request {
     Request::new(status).op_attr("status-message", Value::text("Refused."))
 }
 
@@ -1012,8 +1012,54 @@ fn request_line(r: &Response) -> String {
         PAUSE_PRINTER => format!("pause {}", attr(OPERATION, "printer-uri")),
         CUPS_SET_DEFAULT => format!("default {}", attr(OPERATION, "printer-uri")),
         CUPS_DELETE_PRINTER => format!("delete {}", attr(OPERATION, "printer-uri")),
+        CUPS_REJECT_JOBS => format!("reject {}", attr(OPERATION, "printer-uri")),
+        CUPS_ACCEPT_JOBS => format!("accept {}", attr(OPERATION, "printer-uri")),
+        GET_JOBS => format!(
+            "{} jobs of {}",
+            attr(OPERATION, "which-jobs"),
+            attr(OPERATION, "printer-uri")
+        ),
         op => format!("0x{op:04x}"),
     }
+}
+
+/// A cupsd whose queue Laser holds the jobs `listed` until each moves to Office: Get-Jobs for
+/// Laser lists the ones left, waiting, and `answer` answers every other request.
+fn laser_queue(
+    listed: Vec<i32>,
+    answer: impl Fn(&Response) -> Request + Send + 'static,
+) -> FakeCupsd {
+    let left = std::sync::Mutex::new(listed);
+    FakeCupsd::start(move |r| {
+        let line = request_line(r);
+        let mut left = left.lock().unwrap();
+        if line == "not-completed jobs of Laser" {
+            let mut reply = ok();
+            reply.groups.extend(left.iter().map(|&id| ipp::Group {
+                tag: JOB,
+                attrs: vec![
+                    ipp::Attr {
+                        name: "job-id".into(),
+                        values: vec![Value::Int(id)],
+                    },
+                    ipp::Attr {
+                        name: "job-state".into(),
+                        values: vec![Value::Enum(3)],
+                    },
+                ],
+            }));
+            return reply;
+        }
+        let reply = answer(r);
+        if reply.op == 0
+            && let Some(id) = line
+                .strip_prefix("move ")
+                .and_then(|l| l.strip_suffix(" to Office"))
+        {
+            left.retain(|j| j.to_string() != id);
+        }
+        reply
+    })
 }
 
 fn laser_with_jobs(state: PrinterState, accepting: bool) -> Snapshot {
@@ -1054,23 +1100,29 @@ fn a_renamed_queue_is_made_in_the_old_ones_state_before_its_jobs_move() {
         (PrinterState::Idle, true, 3, "an idle queue"),
     ];
     for (state, accepting, made_state, case) in cases {
-        let cupsd = FakeCupsd::start(|_| ok());
+        let cupsd = laser_queue(vec![5, 6, 7], |_| ok());
         let s = laser_with_jobs(state, accepting);
         assert_eq!(
             rename_by_peer(&cupsd.client(), "Laser", "Office", None, &s, None, &[]),
             Ok(()),
             "{case}"
         );
+        let mut expected = vec!["read Laser", "add Office"];
+        if accepting {
+            expected.push("reject Laser");
+        }
+        expected.extend([
+            "not-completed jobs of Laser",
+            "move 5 to Office",
+            "move 6 to Office",
+            "move 7 to Office",
+            "not-completed jobs of Laser",
+            "aborted jobs of Laser",
+            "delete Laser",
+        ]);
         assert_eq!(
             cupsd.requests(),
-            [
-                "read Laser",
-                "add Office",
-                "move 5 to Office",
-                "move 6 to Office",
-                "move 7 to Office",
-                "delete Laser"
-            ],
+            expected,
             "{case}: the jobs move once Office is made"
         );
         let add = cupsd.sent(CUPS_ADD_MODIFY_PRINTER);
@@ -1111,7 +1163,7 @@ fn a_renamed_queue_keeps_its_state_message_reasons_policies_users_banners_and_qu
         ("job-page-limit", vec![Value::Int(100)]),
     ];
     let reported = settings.clone();
-    let cupsd = FakeCupsd::start(move |r| match request_line(r).as_str() {
+    let cupsd = laser_queue(vec![5, 6, 7], move |r| match request_line(r).as_str() {
         "read Laser" => reported
             .iter()
             .fold(ok(), |req, (k, v)| req.add(PRINTER, k, v.clone())),
@@ -1129,9 +1181,13 @@ fn a_renamed_queue_keeps_its_state_message_reasons_policies_users_banners_and_qu
             "read Laser",
             "add Office",
             "add Office",
+            "reject Laser",
+            "not-completed jobs of Laser",
             "move 5 to Office",
             "move 6 to Office",
             "move 7 to Office",
+            "not-completed jobs of Laser",
+            "aborted jobs of Laser",
             "delete Laser"
         ],
         "the reasons follow the PPD in a request of their own"
@@ -1162,7 +1218,7 @@ fn a_renamed_queue_keeps_its_state_message_reasons_policies_users_banners_and_qu
 #[test]
 fn a_move_refused_halfway_puts_the_moved_jobs_back_and_deletes_the_new_queue() {
     let still_waiting = Value::Enum(3);
-    let cupsd = FakeCupsd::start(move |r| match request_line(r).as_str() {
+    let cupsd = laser_queue(vec![5, 6, 7], move |r| match request_line(r).as_str() {
         "move 6 to Office" => refused(0x0404),
         "read 6" => ok().add(JOB, "job-state", vec![still_waiting.clone()]),
         _ => ok(),
@@ -1177,9 +1233,12 @@ fn a_move_refused_halfway_puts_the_moved_jobs_back_and_deletes_the_new_queue() {
         [
             "read Laser",
             "add Office",
+            "reject Laser",
+            "not-completed jobs of Laser",
             "move 5 to Office",
             "move 6 to Office",
             "read 6",
+            "accept Laser",
             "move 5 to Laser",
             "delete Office"
         ]
@@ -1201,7 +1260,7 @@ fn a_job_that_finished_or_went_before_its_move_is_left_and_the_rest_move() {
         }),
     ];
     for (case, answer) in cases {
-        let cupsd = FakeCupsd::start(answer);
+        let cupsd = laser_queue(vec![5, 6, 7], answer);
         let s = laser_with_jobs(PrinterState::Idle, true);
         assert_eq!(
             rename_by_peer(&cupsd.client(), "Laser", "Office", None, &s, None, &[]),
@@ -1213,15 +1272,190 @@ fn a_job_that_finished_or_went_before_its_move_is_left_and_the_rest_move() {
             [
                 "read Laser",
                 "add Office",
+                "reject Laser",
+                "not-completed jobs of Laser",
                 "move 5 to Office",
                 "move 6 to Office",
                 "read 6",
                 "move 7 to Office",
+                "not-completed jobs of Laser",
+                "aborted jobs of Laser",
                 "delete Laser"
             ],
-            "{case}"
+            "{case}: a job tried once is not moved again"
         );
     }
+}
+
+#[test]
+fn a_rename_moves_the_jobs_cupsd_lists_after_the_last_reading() {
+    let cupsd = laser_queue(vec![8], |_| ok());
+    let mut s = laser_with_jobs(PrinterState::Idle, true);
+    s.jobs.clear();
+    assert_eq!(
+        rename_by_peer(&cupsd.client(), "Laser", "Office", None, &s, None, &[]),
+        Ok(())
+    );
+    assert_eq!(
+        cupsd.requests(),
+        [
+            "read Laser",
+            "add Office",
+            "reject Laser",
+            "not-completed jobs of Laser",
+            "move 8 to Office",
+            "not-completed jobs of Laser",
+            "aborted jobs of Laser",
+            "delete Laser"
+        ]
+    );
+}
+
+#[test]
+fn a_queue_whose_jobs_could_not_be_listed_stays_and_takes_jobs_with_its_state_message() {
+    let cupsd = FakeCupsd::start(|r| match request_line(r).as_str() {
+        "read Laser" => ok().add(
+            PRINTER,
+            "printer-state-message",
+            vec![Value::text("Out of paper")],
+        ),
+        "not-completed jobs of Laser" => refused(0x0500),
+        _ => ok(),
+    });
+    let s = laser_with_jobs(PrinterState::Idle, true);
+    assert_eq!(
+        rename_by_peer(&cupsd.client(), "Laser", "Office", None, &s, None, &[]),
+        Err(Error::Refused("Refused.".into()))
+    );
+    assert_eq!(
+        cupsd.requests(),
+        [
+            "read Laser",
+            "add Office",
+            "reject Laser",
+            "not-completed jobs of Laser",
+            "accept Laser",
+            "add Laser",
+            "delete Office"
+        ]
+    );
+    let seen = cupsd.seen.lock().unwrap();
+    let message = |i: usize, tag| {
+        seen[i]
+            .first(tag)
+            .and_then(|g| g.str("printer-state-message"))
+    };
+    assert_eq!(
+        message(2, OPERATION),
+        Some("Out of paper"),
+        "Laser stops taking jobs with its own state message"
+    );
+    assert_eq!(
+        message(5, PRINTER),
+        Some("Out of paper"),
+        "Laser gets its state message back once it takes jobs"
+    );
+}
+
+#[test]
+fn an_old_queue_that_could_not_be_deleted_takes_jobs_again() {
+    let cupsd = laser_queue(vec![5], |r| match request_line(r).as_str() {
+        "delete Laser" => refused(0x0400),
+        _ => ok(),
+    });
+    let s = laser_with_jobs(PrinterState::Idle, true);
+    assert_eq!(
+        rename_by_peer(&cupsd.client(), "Laser", "Office", None, &s, None, &[]),
+        Err(Error::Refused("Refused.".into()))
+    );
+    assert_eq!(
+        cupsd.requests().last().map(String::as_str),
+        Some("accept Laser")
+    );
+}
+
+#[test]
+fn a_queue_holding_a_failed_document_is_not_renamed() {
+    let cupsd = FakeCupsd::start(|r| match request_line(r).as_str() {
+        "aborted jobs of Laser" => ok()
+            .add(JOB, "job-id", vec![Value::Int(4)])
+            .add(JOB, "job-state", vec![Value::Enum(8)])
+            .add(JOB, "job-preserved", vec![Value::Bool(true)]),
+        _ => ok(),
+    });
+    let s = laser_with_jobs(PrinterState::Idle, true);
+    assert_eq!(
+        rename(&cupsd.client(), "Laser", "Office", None, &s),
+        Err(Error::Refused(
+            "Laser can be renamed once the documents that failed on it are restarted or cancelled."
+                .into()
+        ))
+    );
+    assert_eq!(cupsd.requests(), ["aborted jobs of Laser"]);
+}
+
+#[test]
+fn a_job_that_fails_during_a_rename_keeps_the_old_queue() {
+    let cupsd = laser_queue(vec![5], |r| match request_line(r).as_str() {
+        "move 5 to Office" => refused(0x0404),
+        "read 5" => ok().add(JOB, "job-state", vec![Value::Enum(8)]),
+        "aborted jobs of Laser" => ok()
+            .add(JOB, "job-id", vec![Value::Int(5)])
+            .add(JOB, "job-state", vec![Value::Enum(8)])
+            .add(JOB, "job-preserved", vec![Value::Bool(true)]),
+        _ => ok(),
+    });
+    let s = laser_with_jobs(PrinterState::Idle, true);
+    assert_eq!(
+        rename_by_peer(&cupsd.client(), "Laser", "Office", None, &s, None, &[]),
+        Err(Error::Refused(
+            "Laser can be renamed once the documents that failed on it are restarted or cancelled."
+                .into()
+        ))
+    );
+    assert_eq!(
+        cupsd.requests(),
+        [
+            "read Laser",
+            "add Office",
+            "reject Laser",
+            "not-completed jobs of Laser",
+            "move 5 to Office",
+            "read 5",
+            "not-completed jobs of Laser",
+            "aborted jobs of Laser",
+            "accept Laser",
+            "delete Office"
+        ]
+    );
+}
+
+#[test]
+fn a_rename_stops_the_old_queue_taking_jobs_when_cupsd_says_it_takes_them() {
+    let cupsd = laser_queue(vec![], |r| match request_line(r).as_str() {
+        "read Laser" => ok().add(
+            PRINTER,
+            "printer-is-accepting-jobs",
+            vec![Value::Bool(true)],
+        ),
+        _ => ok(),
+    });
+    let s = laser_with_jobs(PrinterState::Idle, false);
+    assert_eq!(
+        rename_by_peer(&cupsd.client(), "Laser", "Office", None, &s, None, &[]),
+        Ok(())
+    );
+    assert_eq!(
+        cupsd.requests(),
+        [
+            "read Laser",
+            "add Office",
+            "reject Laser",
+            "not-completed jobs of Laser",
+            "aborted jobs of Laser",
+            "delete Laser"
+        ]
+    );
 }
 
 #[test]
