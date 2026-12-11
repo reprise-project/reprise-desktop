@@ -721,6 +721,14 @@ impl Snapping {
         out
     }
 
+    /// The rect `w`'s zone in its group takes over `work`, its group's own resizes kept. The
+    /// group keeps its stored area, so a later refit still sees a changed one.
+    pub fn member_rect(&self, w: WindowId, work: Rect) -> Option<Rect> {
+        let g = &self.groups[self.group_index(w)?];
+        let zone = g.members.iter().find(|m| m.1 == w)?.0;
+        g.splits.clone().zones(work).get(zone).copied()
+    }
+
     /// A drag sizing `w` moved the splits `moves` (vertical, from, to): the group's zones and
     /// the active layout's follow.
     pub fn move_splits(&mut self, w: WindowId, work: Rect, moves: &[(bool, i32, i32)]) {

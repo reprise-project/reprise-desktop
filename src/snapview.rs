@@ -234,7 +234,7 @@ impl State {
     }
 
     /// [`State::snap_commit`] leaving a rolled-up window rolled up.
-    fn snap_place(&mut self, w: WindowId, target: Rect) {
+    pub(crate) fn snap_place(&mut self, w: WindowId, target: Rect) {
         let Some(win) = self.win(w) else {
             return;
         };

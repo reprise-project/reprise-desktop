@@ -2641,3 +2641,40 @@ fn a_corner_drop_into_picked_quarters_keeps_super_left_taking_a_quarter() {
         "the top left quarter"
     );
 }
+
+#[test]
+fn a_grouped_frame_switch_fills_the_zone_its_group_resize_left() {
+    let text = "[effects]\nreduce_motion = true\n";
+    let mut h = crate::harness::Harness::with_config(crate::config::Config::parse(text).unwrap());
+    let out = h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let [a, b] = ["a.app", "b.app"].map(|id| h.map_toplevel(&mut c, id, 300, 200));
+    let work = h.state.usable_area(Some(&out));
+    h.state.focus_window(a.id);
+    super_arrow(&mut h, &mut c, KEY_LEFT);
+    h.state.close_overview();
+    h.state.focus_window(b.id);
+    super_arrow(&mut h, &mut c, KEY_RIGHT);
+    h.state.close_overview();
+    assert!(h.state.wm.snap.group_of(a.id).is_some());
+    assert!(h.state.wm.snap.shares_group(a.id, b.id));
+    let mid = work.x + work.width / 2;
+    let split = mid + 100;
+    h.state
+        .wm
+        .snap
+        .move_splits(a.id, work, &[(true, mid, split)]);
+    let left = Rect::new(work.x, work.y, split - work.x, work.height);
+    for csd in [true, false] {
+        h.state.set_csd(a.id, csd);
+        h.roundtrip(&mut c);
+        let asked = c.side.shells[a.shell].asked();
+        h.resize_self(&mut c, a, asked.0, asked.1);
+        h.roundtrip(&mut c);
+        assert_eq!(
+            h.state.win(a.id).expect("window").frame_rect(),
+            left,
+            "the left zone up to the moved split, csd {csd}"
+        );
+    }
+}
