@@ -42,6 +42,11 @@ impl Target {
         if size.w <= 0 || size.h <= 0 || !scale.is_finite() || scale <= 0.0 {
             return Err(format!("no picture of {}x{} at {scale}", size.w, size.h));
         }
+        if let Some(max) = max_texture_side(renderer)
+            && size.w.max(size.h) > max
+        {
+            return Err(format!("{}x{} passes {max} a side", size.w, size.h));
+        }
         let texture: GlesTexture = renderer
             .create_buffer(Fourcc::Argb8888, (size.w, size.h).into())
             .map_err(|e| e.to_string())?;
@@ -169,6 +174,17 @@ pub(crate) fn clamp_to_edge(
         .map_err(|e| e.to_string())
 }
 
+/// The renderer's `GL_MAX_TEXTURE_SIZE`; None when it cannot be read.
+pub fn max_texture_side(renderer: &mut GlesRenderer) -> Option<i32> {
+    let max = renderer.with_context(|gl| {
+        let mut max = 0;
+        // SAFETY: the context is current and `max` outlives the call.
+        unsafe { gl.GetIntegerv(ffi::MAX_TEXTURE_SIZE, &mut max) };
+        max
+    });
+    max.ok().filter(|&m| m > 0)
+}
+
 /// `size` logical pixels at `scale` in whole physical pixels, at least one each way.
 pub fn physical_size(size: Size<i32, Logical>, scale: f64) -> Size<i32, Physical> {
     let side = |l: i32| ((f64::from(l) * scale).round() as i32).max(1);
@@ -235,6 +251,16 @@ mod tests {
         assert_eq!((ch(8), ch(0)), (0, 0), "{p:08x}");
         assert_eq!(at(1, 0), 0, "left of the element");
         assert_eq!(at(2, 1), 0, "below it: the top row comes first");
+    }
+
+    #[test]
+    fn a_target_past_the_maximum_texture_side_is_refused() {
+        let Some(mut r) = renderer() else {
+            return;
+        };
+        let max = max_texture_side(&mut r).expect("the renderer reports its maximum");
+        assert!(Target::new(&mut r, (max + 1, 1).into(), 1.0).is_err());
+        assert!(Target::new(&mut r, (1, max + 1).into(), 1.0).is_err());
     }
 
     #[test]

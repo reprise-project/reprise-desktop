@@ -237,8 +237,8 @@ impl State {
     }
 
     /// Ctrl+Alt+PrtSc: the focused window's client content, rendered
-    /// alone at the sharpest scale of the screens it stands on. No-op with
-    /// nothing focused.
+    /// alone at the sharpest scale of the screens it stands on, cut to them
+    /// like a window still. No-op with nothing focused or off every screen.
     fn screenshot_content(&mut self) {
         let Some((content, client)) = self.shot_window().and_then(|w| self.win(w)).map(|w| {
             let (x, y) = w.client_origin();
@@ -249,15 +249,17 @@ impl State {
         }) else {
             return;
         };
+        let outputs: Vec<_> = (self.scene.outputs().iter())
+            .map(|o| (self.layout_box(Some(o)), o))
+            .filter(|(b, _)| b.intersects(client))
+            .collect();
+        let boxes: Vec<Rect> = outputs.iter().map(|(b, _)| *b).collect();
+        let client = crate::windowstill::cut_to_outputs(client, &boxes);
         if client.is_empty() {
             return;
         }
-        let scale = self
-            .scene
-            .outputs()
-            .iter()
-            .filter(|o| !self.layout_box(Some(o)).intersect(&client).is_empty())
-            .map(|o| o.current_scale().fractional_scale())
+        let scale = (outputs.iter())
+            .map(|(_, o)| o.current_scale().fractional_scale())
             .fold(1.0f64, f64::max);
         let Some(renderer) = self.backend.as_mut().map(|b| &mut b.renderer) else {
             return;
