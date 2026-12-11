@@ -168,6 +168,25 @@ fn enter() -> repriseapp::Event {
     key_event_plain(reprisekit::textedit::keysym::RETURN, None)
 }
 
+fn pointer_press((x, y): (i32, i32)) -> repriseapp::Event {
+    repriseapp::Event::Pointer(repriseapp::PointerInput::Press {
+        x,
+        y,
+        button: crate::BTN_LEFT,
+        time: 0,
+        mods: repriseapp::Mods::default(),
+    })
+}
+
+fn pointer_release((x, y): (i32, i32)) -> repriseapp::Event {
+    repriseapp::Event::Pointer(repriseapp::PointerInput::Release {
+        x,
+        y,
+        button: crate::BTN_LEFT,
+        mods: repriseapp::Mods::default(),
+    })
+}
+
 fn asked(ex: &Explorer) -> Option<(String, String)> {
     match ex.dialog() {
         Some(Dialog::Replace(r)) => Some((r.fields.title().to_string(), r.fields.name.clone())),

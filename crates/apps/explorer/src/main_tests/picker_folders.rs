@@ -297,6 +297,36 @@ fn a_pickers_rename_refused_late_shows_the_error_box() {
     assert_eq!(picker_pick(&ex).1.as_deref(), Some("New Folder"));
 }
 
+/// The error box over the picker closes on the release over OK, not on the press.
+#[test]
+fn the_pickers_error_box_closes_on_the_release_over_ok() {
+    let mut ctx = test_ctx();
+    let (_dir, mut ex) = browse_fixture(&mut ctx);
+    ex.open_browse(crate::browse::Pick::Copy, &mut ctx);
+    click_at(&mut ex, 60, 328, &mut ctx);
+    type_in(&mut ex, "sub", &mut ctx);
+    ex.dialog_event(Event::Key(key_in(keysym::RETURN)), &mut ctx);
+    assert!(picker_error(&ex).is_some(), "the error box is up");
+    let fields = ex.browse_error_fields().expect("the error box's fields");
+    let (px, u) = (ex.forms.fonts.size_px, ex.forms.text);
+    let f = ex.built(reprisekit::controls::msgbox::form(
+        &fields,
+        &ex.dialog_text,
+        px,
+        u,
+    ));
+    let r = f.item(reprisekit::controls::msgbox::OK).expect("OK").rect;
+    let (x, y) = (r.x + r.width / 2, r.y + r.height / 2);
+    let mut c = reprisekit::raster::Canvas::new(400, 200);
+    ex.draw_browse_error(&mut c, &ctx);
+
+    ex.browse_error_event(press_at(x, y, 0));
+    assert!(picker_error(&ex).is_some(), "the press keeps the error box");
+    ex.draw_browse_error(&mut c, &ctx);
+    ex.browse_error_event(release_at(x, y));
+    assert_eq!(picker_error(&ex), None, "the release over OK closes it");
+}
+
 #[test]
 fn a_click_on_move_names_the_new_folder_and_moves() {
     let mut ctx = test_ctx();

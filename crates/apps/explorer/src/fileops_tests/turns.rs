@@ -194,21 +194,18 @@ fn a_jobs_question_raised_over_a_connections_box_comes_up_when_it_is_answered() 
         );
 
         let asked = box_win(&ex).expect("the connection's box window");
-        let answer = match ex.box_form(ctx.size) {
+        match ex.box_form(ctx.size) {
             // The question's Enter is Cancel Login: the click is on Log In Anyway.
             Some(f) => {
                 let r = f.item(msgbox::button_id(0)).expect("Log In Anyway").rect;
-                repriseapp::Event::Pointer(repriseapp::PointerInput::Press {
-                    x: r.x + r.width / 2,
-                    y: r.y + r.height / 2,
-                    button: crate::BTN_LEFT,
-                    time: 0,
-                    mods: repriseapp::Mods::default(),
-                })
+                let at = (r.x + r.width / 2, r.y + r.height / 2);
+                ex.event(asked, pointer_press(at), &mut ctx);
+                ex.event(asked, pointer_release(at), &mut ctx);
             }
-            None => enter(),
-        };
-        ex.event(asked, answer, &mut ctx);
+            None => {
+                ex.event(asked, enter(), &mut ctx);
+            }
+        }
         assert!(ex.holds_a_job(), "the failure box is up after the answer");
         let failure = box_win(&ex).expect("the failure box's window");
         assert_ne!(failure, asked, "the failure box maps a window of its own");

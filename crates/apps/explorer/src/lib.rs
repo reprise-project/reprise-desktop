@@ -504,6 +504,8 @@ pub struct Explorer {
     pub(crate) send: sendreads::SendReads,
     /// The boxes: the one up and those waiting for it ([`Explorer::raise`]).
     pub(crate) dialogs: repriseapp::asks::Queue<Dialog>,
+    /// The form the text box up drew last, and that box's number ([`Explorer::box_shown`]).
+    box_shown: std::cell::RefCell<(Option<u64>, repriseapp::oneshot::Shown)>,
     /// The handler running took the box up to answer it, and nothing has taken its place yet
     /// ([`Explorer::take_up`]).
     answered: bool,
@@ -1143,6 +1145,7 @@ impl Explorer {
             send_to: Vec::new(),
             send: sendreads::SendReads::default(),
             dialogs: Default::default(),
+            box_shown: Default::default(),
             answered: false,
             answered_in: None,
             flip: false,

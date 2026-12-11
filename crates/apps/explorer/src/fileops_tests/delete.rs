@@ -54,6 +54,62 @@ fn a_delete_prompt_has_the_prompt_caption() {
     assert_eq!(ex.caption(repriseapp::MAIN), Caption::Window);
 }
 
+/// A press on Yes holds the delete prompt up with Yes drawn pressed, through a redraw; the release
+/// over Yes answers it. A press dragged off Yes and released answers nothing.
+#[test]
+fn the_delete_prompt_answers_on_the_release_over_its_button() {
+    use reprisekit::controls::dlgtemplate::BUTTON_IDS;
+    use reprisekit::raster::Canvas;
+    let _guard = lock(&TRASH_ENV);
+    let home = tempfile::tempdir().expect("a temp dir");
+    let _data_home = DataHome::set(home.path());
+    let dir = home.path().join("folder");
+    std::fs::create_dir(&dir).expect("mkdir");
+    std::fs::write(dir.join("a.txt"), "1").expect("write");
+    let mut ctx = test_ctx();
+    let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
+    ex.sv.selection.set_only(Some(0));
+    ex.run(Command::Delete { erase: false }, &mut ctx);
+    let r = ex.box_form(ctx.size).expect("the prompt's form");
+    let r = r.item(BUTTON_IDS[0]).expect("Yes").rect;
+    let yes = (r.x + r.width / 2, r.y + r.height / 2);
+    let off = (2, 2);
+    let draw = |ex: &Explorer, ctx: &repriseapp::Ctx| {
+        let mut c = Canvas::new(ctx.size.0 as u32, ctx.size.1 as u32);
+        ex.draw_dialog(&mut c, ctx);
+        c
+    };
+    let up = |ex: &Explorer| matches!(ex.dialog(), Some(Dialog::Confirm(_)));
+    let still = draw(&ex, &ctx);
+
+    ex.dialog_event(pointer_press(yes), &mut ctx);
+    let motion = repriseapp::PointerInput::Motion { x: off.0, y: off.1 };
+    ex.dialog_event(repriseapp::Event::Pointer(motion), &mut ctx);
+    ex.dialog_event(pointer_release(off), &mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert!(up(&ex), "a release off Yes leaves the prompt up");
+    assert!(dir.join("a.txt").exists(), "a release off Yes keeps a.txt");
+    assert!(draw(&ex, &ctx) == still, "Yes is drawn raised again");
+
+    ex.dialog_event(pointer_press(yes), &mut ctx);
+    assert!(up(&ex), "the press keeps the prompt up");
+    assert!(draw(&ex, &ctx) != still, "Yes is drawn pressed");
+    assert!(
+        draw(&ex, &ctx) != still,
+        "Yes stays pressed through a redraw"
+    );
+    ex.dialog_event(pointer_release(yes), &mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert!(
+        ex.dialog().is_none(),
+        "the release over Yes answers the prompt"
+    );
+    assert!(
+        !dir.join("a.txt").exists(),
+        "Yes sends a.txt to the Recycle Bin"
+    );
+}
+
 /// Right moves the delete prompt's focus from Yes to No, and Enter presses No: the prompt closes, the file stays.
 #[test]
 fn an_arrow_moves_the_delete_prompt_s_focus_and_enter_presses_it() {

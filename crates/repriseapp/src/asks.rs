@@ -20,9 +20,11 @@ use std::collections::VecDeque;
 /// One modal slot and the boxes waiting for it: the front is up.
 #[derive(Debug)]
 pub struct Queue<B> {
-    /// Each box with whether it is held.
-    boxes: VecDeque<(B, bool)>,
+    /// Each box with whether it is held and its number ([`Queue::up_id`]).
+    boxes: VecDeque<(B, bool, u64)>,
     turn: bool,
+    /// The number the next box put in takes.
+    next: u64,
 }
 
 impl<B> Default for Queue<B> {
@@ -30,6 +32,7 @@ impl<B> Default for Queue<B> {
         Queue {
             boxes: VecDeque::new(),
             turn: false,
+            next: 0,
         }
     }
 }
@@ -41,7 +44,8 @@ impl<B> Queue<B> {
 
     /// Up when nothing is, else behind every box waiting.
     pub fn raise(&mut self, b: B) {
-        self.boxes.push_back((b, false));
+        let id = self.number();
+        self.boxes.push_back((b, false, id));
     }
 
     /// Up when nothing is, else behind the box up and the held boxes before it.
@@ -49,20 +53,32 @@ impl<B> Queue<B> {
         let at = (1..self.boxes.len())
             .find(|&i| !self.boxes[i].1)
             .unwrap_or(self.boxes.len());
-        self.boxes.insert(at, (b, true));
+        let id = self.number();
+        self.boxes.insert(at, (b, true, id));
+    }
+
+    fn number(&mut self) -> u64 {
+        self.next += 1;
+        self.next
     }
 
     pub fn up(&self) -> Option<&B> {
-        self.boxes.front().map(|(b, _)| b)
+        self.boxes.front().map(|(b, ..)| b)
     }
 
     pub fn up_mut(&mut self) -> Option<&mut B> {
-        self.boxes.front_mut().map(|(b, _)| b)
+        self.boxes.front_mut().map(|(b, ..)| b)
+    }
+
+    /// The number of the box up. Each box put in takes a new one, a box [`Queue::restore`] puts
+    /// back too, so state kept beside the queue for the box up can tell another box came up.
+    pub fn up_id(&self) -> Option<u64> {
+        self.boxes.front().map(|&(_, _, id)| id)
     }
 
     /// Takes the box up, and the next is up.
     pub fn close(&mut self) -> Option<B> {
-        let (b, _) = self.boxes.pop_front()?;
+        let (b, ..) = self.boxes.pop_front()?;
         self.turn = !self.turn;
         Some(b)
     }
@@ -78,7 +94,8 @@ impl<B> Queue<B> {
     /// Puts `b`, the box [`Queue::close`] took, back up in the window it had: for a handler that
     /// needs the box by value. Boxes raised meanwhile wait behind it.
     pub fn restore(&mut self, b: B) {
-        self.boxes.push_front((b, false));
+        let id = self.number();
+        self.boxes.push_front((b, false, id));
         self.turn = !self.turn;
     }
 
@@ -86,14 +103,14 @@ impl<B> Queue<B> {
     pub fn withdraw(&mut self, gone: impl Fn(&B) -> bool) -> Vec<B> {
         let mut out = Vec::new();
         let mut kept = VecDeque::with_capacity(self.boxes.len());
-        for (i, (b, held)) in self.boxes.drain(..).enumerate() {
+        for (i, (b, held, id)) in self.boxes.drain(..).enumerate() {
             if gone(&b) {
                 if i == 0 {
                     self.turn = !self.turn;
                 }
                 out.push(b);
             } else {
-                kept.push_back((b, held));
+                kept.push_back((b, held, id));
             }
         }
         self.boxes = kept;
@@ -105,7 +122,7 @@ impl<B> Queue<B> {
         if !self.boxes.is_empty() {
             self.turn = !self.turn;
         }
-        self.boxes.drain(..).map(|(b, _)| b).collect()
+        self.boxes.drain(..).map(|(b, ..)| b).collect()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -118,11 +135,11 @@ impl<B> Queue<B> {
 
     /// Every box, the one up first.
     pub fn iter(&self) -> impl Iterator<Item = &B> {
-        self.boxes.iter().map(|(b, _)| b)
+        self.boxes.iter().map(|(b, ..)| b)
     }
 
     pub fn iter_mut(&mut self) -> impl Iterator<Item = &mut B> {
-        self.boxes.iter_mut().map(|(b, _)| b)
+        self.boxes.iter_mut().map(|(b, ..)| b)
     }
 
     /// Which of two windows, 0 or 1, the box up shows in. It changes each time the box up
@@ -410,6 +427,26 @@ mod tests {
             third,
             "a waiting box's withdraw leaves the box up where it is"
         );
+    }
+
+    #[test]
+    fn the_box_up_keeps_its_number_until_another_box_or_a_restore_takes_the_front() {
+        let mut q = Queue::new();
+        assert_eq!(q.up_id(), None);
+        q.raise("a");
+        let a = q.up_id();
+        q.raise("b");
+        q.raise_held("held");
+        assert_eq!(q.up_id(), a, "a raise behind leaves the number");
+        let taken = q.close().unwrap();
+        let held = q.up_id();
+        assert_ne!(held, a, "the next box up has its own");
+        q.restore(taken);
+        assert_ne!(q.up_id(), a, "a restored box takes a new one");
+        assert_ne!(q.up_id(), held);
+        q.close();
+        q.withdraw(|b| *b == "held");
+        assert_ne!(q.up_id(), held, "the box after a withdraw has its own");
     }
 
     fn ok_box(text: &str) -> MsgBox {

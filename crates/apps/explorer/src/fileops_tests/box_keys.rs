@@ -225,3 +225,36 @@ fn a_failed_items_box_keeps_the_focus_its_arrows_move() {
     key(&mut ex, space(), &mut ctx);
     assert!(!ex.holds_a_job(), "Cancel answers the box");
 }
+
+/// A button held in a box stays with it: Escape closes the box under the press, and the release
+/// over the same spot leaves the box that came up next alone.
+#[test]
+fn a_button_held_in_a_box_that_closes_does_not_answer_the_next() {
+    let mut ctx = test_ctx();
+    let mut ex = crate::tests::test_explorer(Place::Computer, &mut ctx);
+    ex.message_box("First", "first".into(), &mut ctx);
+    ex.message_box("Second", "second".into(), &mut ctx);
+    let f = ex.box_form(ctx.size).expect("the first box's form");
+    let r = f.item(msgbox::OK).expect("OK").rect;
+    let ok = (r.x + r.width / 2, r.y + r.height / 2);
+
+    let first = win(&ex);
+    ex.event(first, pointer_press(ok), &mut ctx);
+    ex.event(first, key_event_escape(), &mut ctx);
+    let title = |ex: &Explorer| match ex.dialog() {
+        Some(Dialog::Message { title, .. }) => Some(title.clone()),
+        _ => None,
+    };
+    assert_eq!(
+        title(&ex).as_deref(),
+        Some("Second"),
+        "Escape closes the first box"
+    );
+    let second = win(&ex);
+    ex.event(second, pointer_release(ok), &mut ctx);
+    assert_eq!(
+        title(&ex).as_deref(),
+        Some("Second"),
+        "the release answers nothing"
+    );
+}
