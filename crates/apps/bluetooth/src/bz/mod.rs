@@ -415,6 +415,8 @@ pub enum Cmd {
     CancelPair(String),
     Connect(String),
     Disconnect(String),
+    /// Disconnect with no box on failure: ends the link a refused pairing came over.
+    EndLink(String),
     SetTrusted {
         device: String,
         on: bool,
@@ -558,7 +560,12 @@ pub fn failure_title(cmd: &Cmd) -> String {
         Cmd::SetTrusted { .. } | Cmd::SetAlias { .. } => tr!("failure-change"),
         Cmd::Airplane(true) => tr!("failure-airplane-on"),
         Cmd::Airplane(false) => tr!("failure-airplane-off"),
-        Cmd::StopDiscovery(_) | Cmd::Pair(_) | Cmd::CancelPair(_) | Cmd::Receive(_) | Cmd::Quit => {
+        Cmd::StopDiscovery(_)
+        | Cmd::Pair(_)
+        | Cmd::CancelPair(_)
+        | Cmd::EndLink(_)
+        | Cmd::Receive(_)
+        | Cmd::Quit => {
             tr!("failure-other")
         }
     }

@@ -34,7 +34,7 @@ pub enum Outcome {
     Redraw,
     Answered(Answer),
     Done,
-    /// Closed without allowing a pairing the device started: ask BlueZ to cancel it.
+    /// Closed without allowing a pairing the device started: cancel it and end the link.
     Refused,
 }
 
