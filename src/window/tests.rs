@@ -738,17 +738,17 @@ fn a_dialog_larger_than_the_screen_starts_at_the_corner() {
 }
 
 #[test]
-fn an_anchor_waits_for_the_last_size_asked_for() {
+fn a_size_waits_for_the_last_configure_asked_for() {
+    use super::place::size_unacked;
     let (s5, s7) = (Some(Serial::from(5)), Some(Serial::from(7)));
     assert!(
-        !anchor_done(s7, s5, true),
-        "an older size landing keeps the anchor for the newer one"
+        size_unacked(s7, s5),
+        "an older size landing leaves the newer one on its way"
     );
-    assert!(anchor_done(s7, s7, true), "the last size landed");
-    assert!(anchor_done(s7, Some(Serial::from(8)), false));
-    assert!(!anchor_done(s7, None, true), "nothing acked yet");
-    assert!(anchor_done(None, None, true), "an X11 window's new size");
-    assert!(!anchor_done(None, None, false));
+    assert!(!size_unacked(s7, s7), "the last size landed");
+    assert!(!size_unacked(s7, Some(Serial::from(8))));
+    assert!(size_unacked(s7, None), "nothing acked yet");
+    assert!(!size_unacked(None, None), "no size asked for");
 }
 
 #[test]
@@ -1557,6 +1557,84 @@ fn undocking_rescues_a_window_whose_centre_was_on_the_gone_screen() {
 }
 
 #[test]
+fn a_press_and_release_on_a_border_clears_the_anchor() {
+    released_border_clears_the_anchor(false);
+}
+
+#[test]
+fn an_x11_size_landing_before_the_release_clears_the_anchor() {
+    released_border_clears_the_anchor(true);
+}
+
+#[test]
+fn escape_on_an_x11_keyboard_size_with_no_arrow_clears_the_anchor() {
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1920, 1080);
+    let Some(x) = h.connect_x11() else {
+        return;
+    };
+    let t = h.map_x11(&x, "test.app", 400, 300);
+    h.x11_settle(t);
+    h.state.begin_key_size(t);
+    assert!(h.state.interaction.is_resize_of(t), "Size sizes");
+    h.state.cancel_interaction();
+    h.x11_settle(t);
+    assert_eq!(h.state.win(t).unwrap().resize_anchor, None);
+}
+
+/// A window on B-1 pressed and released on its right border: an xdg toplevel with no motion, or
+/// for `x11` an X11 window dragged wider whose size lands before the release. Then B-1 goes.
+fn released_border_clears_the_anchor(x11: bool) {
+    use crate::harness::LEFT;
+    let mut h = crate::harness::Harness::new();
+    let a = h.output("A-1", 1920, 1080);
+    let b = h.output("B-1", 1920, 1080);
+    let mut c = h.connect();
+    let (t, _x) = if x11 {
+        let Some(x) = h.connect_x11() else {
+            return;
+        };
+        let t = h.map_x11(&x, "test.app", 400, 300);
+        h.state.move_to(t, 2400, 300);
+        h.x11_settle(t);
+        (t, Some(x))
+    } else {
+        let t = h.map_toplevel(&mut c, "test.app", 400, 300).id;
+        h.state.move_to(t, 2400, 300);
+        h.roundtrip(&mut c);
+        (t, None)
+    };
+    let r = h.state.win(t).unwrap().frame_rect();
+    let (px, py) = (f64::from(r.right() - 1), f64::from(r.y + r.height / 2));
+    h.pointer_to(px, py);
+    h.button(LEFT, true);
+    assert!(
+        h.state.interaction.is_resize_of(t),
+        "the border press sizes"
+    );
+    if x11 {
+        h.pointer_to(px + 40.0, py);
+        // Xwayland draws the new size once its last frame is answered.
+        h.show_frames();
+        crate::backend::send_frame_callbacks(&mut h.state, &b);
+        h.x11_settle(t);
+        assert_eq!(h.state.win(t).unwrap().frame_rect().width, r.width + 40);
+    }
+    h.button(LEFT, false);
+    h.roundtrip(&mut c);
+    assert_eq!(h.state.win(t).unwrap().resize_anchor, None);
+    h.state.scene.remove_output(&b);
+    h.state.output_removed(&b);
+    h.roundtrip(&mut c);
+    let r = h.state.win(t).unwrap().frame_rect();
+    let area = h.state.layout_box(Some(&a));
+    assert!(
+        area.contains(r.x + r.width / 2, r.y + r.height / 2),
+        "the frame {r:?} is centred on A-1's {area:?}"
+    );
+}
+
+#[test]
 fn a_window_rescued_by_an_unplug_goes_back_when_the_screen_comes_back() {
     let mut h = crate::harness::Harness::new();
     h.output("A-1", 1920, 1080);
@@ -1645,8 +1723,14 @@ fn a_rescued_window_moved_since_stays_where_it_was_moved() {
 fn a_rescued_window_sized_since_stays_where_it_was_put() {
     let (mut h, mut c, t, o, _) = rescued_by_scale_2();
     let put = h.state.win(t).unwrap().frame_rect();
+    let (x, y) = (f64::from(put.x + 50), f64::from(put.bottom() - 1));
+    h.pointer_to(x, y);
     h.state.begin_resize(t, Edges::BOTTOM);
+    h.pointer_to(x, y - 20.0);
+    h.roundtrip(&mut c);
     h.state.end_interaction();
+    h.roundtrip(&mut c);
+    assert_eq!(h.state.win(t).unwrap().frame_rect().height, put.height - 20);
     set_scale(&mut h, &mut c, &o, 1.0);
     let r = h.state.win(t).unwrap().frame_rect();
     assert_eq!(

@@ -428,6 +428,7 @@ impl State {
             let (cw, ch) = client_for(&self.config.theme.metrics, win, start);
             self.move_to(window, start.x, start.y);
             self.request_size(window, cw, ch);
+            self.settle_anchor(window, false);
         }
     }
 
@@ -436,23 +437,25 @@ impl State {
     /// before the snap. A window still in its zone keeps that size, followers included.
     pub(crate) fn end_group_resize(&mut self) {
         let (followers, end) = self.wm.snap.end_resize();
-        for w in followers {
+        for &w in &followers {
             self.set_resizing(w, false);
         }
-        let Some(end) = end else {
-            return;
-        };
-        let start = end.start;
-        let centre = (start.x + start.width / 2, start.y + start.height / 2);
-        if let Some(out) = self.output_at(f64::from(centre.0), f64::from(centre.1)) {
-            let work = self.usable_area(Some(&out));
-            self.wm.snap.move_splits(end.window, work, &end.moves);
-        }
-        if end.off_zone {
-            self.wm.snap.leave_group(end.window);
-            if let Some(win) = self.win_mut(end.window) {
-                win.snapped = None;
+        if let Some(end) = end {
+            let start = end.start;
+            let centre = (start.x + start.width / 2, start.y + start.height / 2);
+            if let Some(out) = self.output_at(f64::from(centre.0), f64::from(centre.1)) {
+                let work = self.usable_area(Some(&out));
+                self.wm.snap.move_splits(end.window, work, &end.moves);
             }
+            if end.off_zone {
+                self.wm.snap.leave_group(end.window);
+                if let Some(win) = self.win_mut(end.window) {
+                    win.snapped = None;
+                }
+            }
+        }
+        for w in followers {
+            self.settle_anchor(w, false);
         }
     }
 
