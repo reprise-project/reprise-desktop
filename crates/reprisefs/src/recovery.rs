@@ -10,7 +10,8 @@ pub fn dir(program: &str) -> Option<PathBuf> {
     Some(reprisexdg::state_home()?.join("reprise").join(program))
 }
 
-/// Writes `bytes` to `recovery-<pid>-<stem>.<ext>` in `dir`, made 0700 if missing.
+/// Writes `bytes` to `recovery-<pid>-<stem>.<ext>` in `dir`, made 0700 if missing, `stem` cut so
+/// the name fits `NAME_MAX`.
 pub fn write(
     dir: &Path,
     pid: u32,
@@ -23,6 +24,9 @@ pub fn write(
         .recursive(true)
         .mode(0o700)
         .create(dir)?;
+    let around = format!("{PREFIX}{pid}-.{ext}").len();
+    let room = crate::names::NAME_MAX.saturating_sub(around);
+    let stem = crate::names::cut_str(stem, room);
     let path = dir.join(format!("{PREFIX}{pid}-{stem}.{ext}"));
     // A name left beside a Recycle Bin copy shares its inode, which a write in place would change.
     if std::fs::symlink_metadata(&path).is_ok_and(|m| std::os::unix::fs::MetadataExt::nlink(&m) > 1)
@@ -271,6 +275,20 @@ mod tests {
         assert_eq!(found(&dir, "png"), [kept]);
         let mode = std::fs::metadata(&dir).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o700);
+    }
+
+    #[test]
+    fn a_long_stem_is_cut_so_the_recovery_file_name_fits_255_bytes() {
+        let tmp = tempfile::tempdir().unwrap();
+        for long in ["a".repeat(250), "日".repeat(83)] {
+            let kept = write(tmp.path(), 4_194_304, &long, "txt", b"text")
+                .unwrap_or_else(|e| panic!("{} bytes: {e}", long.len()));
+            let name = kept.file_name().unwrap().to_str().unwrap();
+            assert!(name.len() <= 255, "{} bytes", name.len());
+            let cut = stem(&kept).expect("a recovery file");
+            assert!(!cut.is_empty() && long.starts_with(cut), "{cut}");
+            assert_eq!(std::fs::read(&kept).unwrap(), b"text");
+        }
     }
 
     #[test]

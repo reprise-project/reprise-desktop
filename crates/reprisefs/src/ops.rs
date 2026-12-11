@@ -24,7 +24,9 @@ pub use fileio::{
     write_atomic, write_document, write_document_making_folders, write_document_with,
     write_private,
 };
-pub(crate) use fileio::{create_temp_ending, gvfs_root, on_a_drive, read_held, read_opened};
+pub(crate) use fileio::{
+    create_temp_ending, gvfs_root, on_a_drive, read_held, read_opened, temp_part,
+};
 pub use left::{Left, LeftOut, Stayed, Why};
 pub use mounts::{is_mount_point, mount_root, refuse_holding_mount, refuse_mount_point};
 pub(crate) use parts::Part;

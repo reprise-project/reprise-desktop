@@ -1329,11 +1329,17 @@ pub fn percent_decode(s: &str) -> Vec<u8> {
     out
 }
 
-/// The freedesktop-style names to try for `name`, in order: `x.txt`,
-/// then `x.2.txt`, `x.3.txt`... (no extension: `x`, `x.2`, `x.3`...).
+/// [`stems`] as text.
 fn candidates(name: &str) -> impl Iterator<Item = String> {
-    crate::names::numbered(std::ffi::OsStr::new(name), |n| format!(".{n}"))
-        .map(|c| c.to_string_lossy().into_owned())
+    stems(std::ffi::OsStr::new(name)).map(|c| c.to_string_lossy().into_owned())
+}
+
+/// The freedesktop-style names to try for `name`, in order: `x.txt`,
+/// then `x.2.txt`, `x.3.txt`... (no extension: `x`, `x.2`, `x.3`...), each cut so its
+/// [`info_name`] fits `NAME_MAX`.
+pub(crate) fn stems(name: &std::ffi::OsStr) -> impl Iterator<Item = std::ffi::OsString> {
+    let max = crate::names::NAME_MAX - ".trashinfo".len();
+    crate::names::numbered_within(name, |n| format!(".{n}"), max)
 }
 
 fn create_dir(dir: &Path) -> io::Result<()> {
@@ -2606,6 +2612,36 @@ mod tests {
             !root.join("info/x.txt.trashinfo").exists(),
             "the refused claim leaves no info file"
         );
+    }
+
+    #[test]
+    fn an_item_with_a_255_byte_name_goes_to_the_bin_and_comes_back_under_it() {
+        let (t, root) = root();
+        let (_d, bins, drive) = drives();
+        for name in ["a".repeat(251) + ".txt", "日".repeat(83) + ".txt"] {
+            for (dir, bin) in [(t.path(), Some(&root)), (drive.as_path(), None)] {
+                let mut put = Vec::new();
+                for body in ["one", "two"] {
+                    let src = dir.join(&name);
+                    fs::write(&src, body).unwrap();
+                    let trashed = match bin {
+                        Some(root) => trash_in(root, &src),
+                        None => bins.trash(&src).map(|(t, _)| t),
+                    };
+                    let trashed = trashed.unwrap_or_else(|e| panic!("{} bytes: {e}", name.len()));
+                    let info = trashed.info.file_name().unwrap().to_str().unwrap();
+                    assert!(info.len() <= 255, "{} bytes", info.len());
+                    put.push(trashed);
+                }
+                assert_ne!(put[0].files, put[1].files);
+                restore(&put[1]).unwrap();
+                assert_eq!(fs::read_to_string(dir.join(&name)).unwrap(), "two");
+                fs::remove_file(dir.join(&name)).unwrap();
+                restore(&trashed(&put[0].files).unwrap()).unwrap();
+                assert_eq!(fs::read_to_string(dir.join(&name)).unwrap(), "one");
+                fs::remove_file(dir.join(&name)).unwrap();
+            }
+        }
     }
 
     #[test]

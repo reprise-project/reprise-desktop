@@ -5,7 +5,8 @@
 use super::{AppEntry, DesktopId};
 use std::borrow::Cow;
 
-/// NAME_MAX: an app id names a file and a scope unit, neither longer.
+/// NAME_MAX: an app id names a file, no longer. Escaped into a scope unit's name it can grow past
+/// systemd's limit, and that app runs unscoped.
 const MAX_LEN: usize = 255;
 
 /// Not empty, at most [`MAX_LEN`] bytes of UTF-8, no C0, DEL or C1 control character.

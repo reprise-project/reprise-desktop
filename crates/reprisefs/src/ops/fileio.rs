@@ -99,14 +99,22 @@ pub fn create_temp_beside(
     create_temp_ending(path, mode, "tmp")
 }
 
-/// `.{name}.{random}.{suffix}` beside `path`.
+/// `.{name}.{random}.{suffix}` beside `path`, `name` cut to its [`temp_part`].
 fn temp_name(path: &Path, suffix: &str) -> PathBuf {
     let dir = match path.parent() {
         Some(d) if !d.as_os_str().is_empty() => d,
         _ => Path::new("."),
     };
     let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let name = temp_part(&name, suffix);
     dir.join(format!(".{name}.{:016x}.{suffix}", temp_tag()))
+}
+
+/// The start of file name `name` that its [`create_temp_ending`] temp names with `suffix` hold:
+/// all of it unless the temp name would pass `NAME_MAX`.
+pub(crate) fn temp_part<'a>(name: &'a str, suffix: &str) -> &'a str {
+    let room = crate::names::NAME_MAX - ".".len() - ".0123456789abcdef.".len() - suffix.len();
+    crate::names::cut_str(name, room)
 }
 
 fn temp_tag() -> u64 {
@@ -603,19 +611,10 @@ impl Spot {
         Err(io::ErrorKind::AlreadyExists.into())
     }
 
-    /// `.{name}.{random}.tmp`, `name` cut short (at a UTF-8 character's start) to stay within
-    /// `NAME_MAX`.
+    /// `.{name}.{random}.tmp`, `name` [`cut`](crate::names::cut) to stay within `NAME_MAX`.
     fn temp_name(&self) -> std::ffi::CString {
         let tag = format!(".{:016x}.tmp", temp_tag());
-        let mut name = self.name.as_bytes();
-        let room = 255 - 1 - tag.len();
-        if name.len() > room {
-            let mut cut = room;
-            while cut > 0 && name[cut] & 0xC0 == 0x80 {
-                cut -= 1;
-            }
-            name = &name[..cut];
-        }
+        let name = crate::names::cut(self.name.as_bytes(), crate::names::NAME_MAX - 1 - tag.len());
         let mut b = vec![b'.'];
         b.extend_from_slice(name);
         b.extend_from_slice(tag.as_bytes());

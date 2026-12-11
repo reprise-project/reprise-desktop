@@ -7,18 +7,50 @@ use reprisekit::tr;
 use std::ffi::{OsStr, OsString};
 use std::path::Path;
 
+/// The longest file name, in bytes, that Linux file systems take.
+pub(crate) const NAME_MAX: usize = 255;
+
+/// The longest start of `bytes` of at most `max` bytes that splits no UTF-8 character.
+/// Steps back at most 3 bytes, so a non-UTF-8 name loses no more than that.
+pub(crate) fn cut(bytes: &[u8], max: usize) -> &[u8] {
+    if bytes.len() <= max {
+        return bytes;
+    }
+    let mut at = max;
+    while at > 0 && max - at < 3 && bytes[at] & 0xC0 == 0x80 {
+        at -= 1;
+    }
+    &bytes[..at]
+}
+
+/// [`cut`] for a `str`.
+pub(crate) fn cut_str(s: &str, max: usize) -> &str {
+    &s[..cut(s.as_bytes(), max).len()]
+}
+
 /// `name`, then `name` with `mark(n)` before its extension for n = 2, 3...
 /// The extension runs from the last dot unless that dot starts the name or a
 /// space follows it: `a.txt` -> `a (2).txt`, `Mr. Smith` -> `Mr. Smith (2)`.
-/// Works on bytes, so a non-UTF-8 name keeps them.
+/// Works on bytes, so a non-UTF-8 name keeps them. Each name fits 255 bytes
+/// when its extension and mark leave room, its stem cut short on a character
+/// boundary if need be.
 pub fn numbered(name: &OsStr, mark: impl Fn(u64) -> String) -> impl Iterator<Item = OsString> {
+    numbered_within(name, mark, NAME_MAX)
+}
+
+/// [`numbered`] with each name cut to `max` bytes.
+pub(crate) fn numbered_within(
+    name: &OsStr,
+    mark: impl Fn(u64) -> String,
+    max: usize,
+) -> impl Iterator<Item = OsString> {
     use std::os::unix::ffi::OsStrExt;
     let bytes = name.as_bytes();
     let at = match bytes.iter().rposition(|&b| b == b'.') {
         Some(dot) if dot > 0 && !bytes[dot..].contains(&b' ') => dot,
         _ => bytes.len(),
     };
-    numbered_at(name, at, mark)
+    numbered_at(name, at, mark, max)
 }
 
 /// [`numbered`] for a folder, whose name has no extension: `photos.2024` -> `photos.2024 (2)`.
@@ -26,25 +58,31 @@ pub fn numbered_folder(
     name: &OsStr,
     mark: impl Fn(u64) -> String,
 ) -> impl Iterator<Item = OsString> {
-    numbered_at(name, name.len(), mark)
+    numbered_at(name, name.len(), mark, NAME_MAX)
 }
 
-/// `name`, then `name` with `mark(n)` inserted at byte `at` for n = 2, 3...
+/// `name`, then `name` with `mark(n)` inserted at byte `at` for n = 2, 3..., each with the stem
+/// before `at` cut so the whole fits `max` bytes.
 fn numbered_at(
     name: &OsStr,
     at: usize,
     mark: impl Fn(u64) -> String,
+    max: usize,
 ) -> impl Iterator<Item = OsString> {
-    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::ffi::{OsStrExt, OsStringExt};
     let (stem, ext) = name.as_bytes().split_at(at);
-    let stem = OsStr::from_bytes(stem).to_owned();
-    let ext = OsStr::from_bytes(ext).to_owned();
-    std::iter::once(name.to_owned()).chain((2..).map(move |n| {
-        let mut out = stem.clone();
-        out.push(mark(n));
-        out.push(&ext);
-        out
-    }))
+    let (stem, ext) = (stem.to_vec(), ext.to_vec());
+    let marked = move |mark: &str| {
+        let room = max.saturating_sub(mark.len() + ext.len());
+        let mut out = cut(&stem, room).to_vec();
+        out.extend_from_slice(mark.as_bytes());
+        out.extend_from_slice(&ext);
+        OsString::from_vec(out)
+    };
+    (1..).map(move |n| match n {
+        1 => marked(""),
+        n => marked(&mark(n)),
+    })
 }
 
 pub fn paren(n: u64) -> String {
@@ -195,6 +233,41 @@ mod tests {
         let label = "\u{feff}Ho\u{200b}me\u{2028}Di\u{00ad}sk\u{2060}\u{e0041}\u{2029}";
         assert_eq!(shown_line(label, 32), "HomeDisk");
         assert_eq!(shown_line("Caf\u{e9} \u{1f4be}", 32), "Caf\u{e9} \u{1f4be}");
+    }
+
+    #[test]
+    fn copy_and_numbered_names_of_a_long_name_fit_255_bytes_on_a_character_boundary() {
+        for (name, ext) in [
+            ("a".repeat(251) + ".txt", ".txt"),
+            ("日".repeat(83) + ".txt", ".txt"),
+            ("é".repeat(127), ""),
+        ] {
+            let copy = copy_name(&name, &[]);
+            assert!(copy.len() <= 255, "{} bytes", copy.len());
+            assert!(
+                copy.starts_with("Copy of ") && copy.ends_with(ext),
+                "{copy}"
+            );
+            assert!(!copy.contains('\u{fffd}'), "{copy}");
+            let second = copy_name(&name, std::slice::from_ref(&copy));
+            assert!(second.len() <= 255, "{} bytes", second.len());
+            assert!(second.ends_with(&format!(" (2){ext}")), "{second}");
+            assert!(!second.contains('\u{fffd}'), "{second}");
+            let numbered: Vec<_> = numbered(OsStr::new(&name), paren).take(2).collect();
+            assert_eq!(numbered[0], OsStr::new(&name));
+            let marked = numbered[1].to_str().expect("UTF-8");
+            assert!(marked.len() <= 255, "{} bytes", marked.len());
+            assert!(marked.ends_with(&format!(" (2){ext}")), "{marked}");
+        }
+    }
+
+    #[test]
+    fn a_long_latin1_name_loses_at_most_3_bytes_past_the_cut() {
+        use std::os::unix::ffi::OsStrExt;
+        let name = OsStr::from_bytes(&[0xB0; 300]);
+        let marked = numbered(name, paren).nth(1).expect("a second name");
+        assert_eq!(marked.len(), 255 - 3, "{} bytes", marked.len());
+        assert!(marked.as_bytes().ends_with(b" (2)"));
     }
 
     #[test]

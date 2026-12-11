@@ -47,11 +47,11 @@ fn launch_session_of(v: Option<&str>) -> Option<&str> {
     v.filter(|v| !v.is_empty() && v.bytes().all(|b| b.is_ascii_alphanumeric() && b != b'x'))
 }
 
-/// `argv` behind the [`scope_argv`] prefix of `app`, or alone without an app, a user manager or
-/// a [`session_kept`] scope.
+/// `argv` behind the [`scope_argv`] prefix of `app`, or alone without an app, a user manager,
+/// a [`session_kept`] scope or a [`scope_unit`] name systemd takes.
 pub fn in_scope<S: AsRef<OsStr>>(argv: &[S], app: Option<&AppId>) -> Vec<OsString> {
     let scope = app.filter(|_| user_manager_running() && session_kept());
-    let prefix = scope.map(|app| scope_argv(app, &unit_suffix()));
+    let prefix = scope.and_then(|app| scope_argv(app, &unit_suffix()));
     (prefix.into_iter().flatten().map(Into::into))
         .chain(argv.iter().map(|a| a.as_ref().to_os_string()))
         .collect()
@@ -73,7 +73,8 @@ const HOLD_LIMIT: Duration = Duration::from_secs(5);
 /// Makes `c`'s child wait between fork and exec until it is in an app scope of its own named by
 /// `app`, as `systemd-run --scope` does, so the program and whatever it forks run there from their
 /// first instruction and the spawn still returns the exec's own error. The spawn then blocks on
-/// the session bus. Without a user manager or a [`session_kept`] scope the child runs unscoped.
+/// the session bus. Without a user manager, a [`session_kept`] scope or a [`scope_unit`] name
+/// systemd takes, the child runs unscoped.
 /// Before it waits, the child closes every close-on-exec fd above 2, so a `pre_exec` that hands
 /// it one must clear its flag in a hook added before `hold`. A spawn on another thread meanwhile
 /// still returns only once this child execs: its exec-error socket stays open here till then.
@@ -81,10 +82,12 @@ pub fn hold(c: &mut std::process::Command, app: &AppId) -> std::io::Result<()> {
     if !user_manager_running() || !session_kept() {
         return Ok(());
     }
-    let app = app.clone();
+    let Some(unit) = scope_unit(app, &unit_suffix()) else {
+        return Ok(());
+    };
     hold_with(c, HOLD_LIMIT, move |pid| {
-        if let Err(e) = adopt(pid, &app) {
-            log::warn!("app scope for {app}: {e}");
+        if let Err(e) = adopt(pid, &unit) {
+            log::warn!("app scope {unit}: {e}");
         }
     })
 }
@@ -249,19 +252,19 @@ fn pipe() -> std::io::Result<(OwnedFd, OwnedFd)> {
     Ok(unsafe { (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) })
 }
 
-/// Moves process `pid` into a new app scope named by `app` and waits for the scope's start job, as
-/// `systemd-run --scope` does before its exec. Blocks on the session bus.
-fn adopt(pid: u32, app: &AppId) -> zbus::Result<()> {
+/// Moves process `pid` into a new app scope `unit` ([`scope_unit`]) and waits for the scope's
+/// start job, as `systemd-run --scope` does before its exec. Blocks on the session bus.
+fn adopt(pid: u32, unit: &str) -> zbus::Result<()> {
     const MANAGER: &str = "org.freedesktop.systemd1.Manager";
     let conn = reprisebus::session()?;
-    let (unit, properties) = transient_scope(app, &unit_suffix(), pid);
+    let properties = scope_properties(pid);
     // Matched before the call: the job can end before its reply arrives.
     let rule = zbus::MatchRule::builder()
         .msg_type(zbus::message::Type::Signal)
         .sender("org.freedesktop.systemd1")
         .interface(MANAGER)
         .member("JobRemoved")
-        .arg(2, unit.as_str())
+        .arg(2, unit)
         .build()?;
     let removed = reprisebus::wait(zbus::MessageStream::for_match_rule(
         rule,
@@ -274,7 +277,7 @@ fn adopt(pid: u32, app: &AppId) -> zbus::Result<()> {
         "/org/freedesktop/systemd1",
         Some(MANAGER),
         "StartTransientUnit",
-        &(&unit, "fail", properties, aux),
+        &(unit, "fail", properties, aux),
     ))?
     .body()
     .deserialize()?;
@@ -291,19 +294,24 @@ fn adopt(pid: u32, app: &AppId) -> zbus::Result<()> {
     Ok(())
 }
 
-/// `StartTransientUnit`'s unit name and properties for [`adopt`]: the scope and slice
-/// [`scope_argv`] gives, with `pid` moved in.
-fn transient_scope(
-    app: &AppId,
-    suffix: &str,
-    pid: u32,
-) -> (String, Vec<(&'static str, zbus::Variant<'static>)>) {
-    let properties = vec![
+/// `StartTransientUnit`'s properties for [`adopt`]: the slice [`scope_argv`] gives, with `pid`
+/// moved in.
+fn scope_properties(pid: u32) -> Vec<(&'static str, zbus::Variant<'static>)> {
+    vec![
         ("PIDs", vec![pid].into()),
         ("Slice", "app.slice".into()),
         ("CollectMode", "inactive-or-failed".into()),
-    ];
-    (format!("{}.scope", unit_name(app, suffix)), properties)
+    ]
+}
+
+/// systemd refuses a unit name longer than this.
+const UNIT_NAME_MAX: usize = 255;
+
+/// The `.scope` unit an app scope of `app` is, or None when its name passes [`UNIT_NAME_MAX`]
+/// ([`unit_escape`] writes each byte outside a few ASCII ones as four).
+fn scope_unit(app: &AppId, suffix: &str) -> Option<String> {
+    let unit = format!("{}.scope", unit_name(app, suffix));
+    (unit.len() <= UNIT_NAME_MAX).then_some(unit)
 }
 
 /// Whether `unit` is one of `app`'s scopes, whatever its suffix.
@@ -319,9 +327,11 @@ fn unit_name(app: &AppId, suffix: &str) -> String {
     format!("app-reprise-{}-{suffix}", unit_escape(app.as_str()))
 }
 
-/// Prefix that execs a command, same pid, in the [`unit_name`] scope.
-fn scope_argv(app: &AppId, suffix: &str) -> Vec<String> {
-    vec![
+/// Prefix that execs a command, same pid, in the [`unit_name`] scope; None without a
+/// [`scope_unit`].
+fn scope_argv(app: &AppId, suffix: &str) -> Option<Vec<String>> {
+    scope_unit(app, suffix)?;
+    Some(vec![
         "systemd-run".into(),
         "--user".into(),
         "--scope".into(),
@@ -330,7 +340,7 @@ fn scope_argv(app: &AppId, suffix: &str) -> Vec<String> {
         "--slice=app.slice".into(),
         format!("--unit={}", unit_name(app, suffix)),
         "--".into(),
-    ]
+    ])
 }
 
 /// `systemd-escape` for one name part.
@@ -499,7 +509,8 @@ mod tests {
                     .unwrap()
                     .app_id(),
                 "1a"
-            ),
+            )
+            .unwrap(),
             [
                 "systemd-run",
                 "--user",
@@ -514,9 +525,31 @@ mod tests {
     }
 
     #[test]
+    fn in_scope_with_a_long_cyrillic_id_names_no_unit_longer_than_systemd_takes() {
+        let argv = in_scope(&["true"], Some(&id(&"д".repeat(60))));
+        let unit = argv
+            .iter()
+            .find_map(|a| a.to_str()?.strip_prefix("--unit="));
+        assert!(unit.is_none_or(|u| u.len() <= 249), "{argv:?}");
+        assert_eq!(argv.last().map(|a| a.as_os_str()), Some(OsStr::new("true")));
+    }
+
+    #[test]
+    fn an_app_whose_scope_name_passes_255_bytes_runs_unscoped() {
+        let suffix = suffix(Some("c12"), u32::MAX, u64::MAX, u32::MAX);
+        let cyrillic = id(&"д".repeat(60));
+        assert_eq!(scope_unit(&cyrillic, &suffix), None);
+        assert_eq!(scope_argv(&cyrillic, &suffix), None);
+        let most = 255 - "app-reprise--.scope".len() - suffix.len();
+        let unit = scope_unit(&id(&"a".repeat(most)), &suffix);
+        assert_eq!(unit.map(|u| u.len()), Some(255));
+        assert_eq!(scope_unit(&id(&"a".repeat(most + 1)), &suffix), None);
+    }
+
+    #[test]
     fn the_program_of_a_scoped_launch_is_the_one_after_the_prefix() {
         let scoped = [
-            scope_argv(&id("notepad"), "1a"),
+            scope_argv(&id("notepad"), "1a").unwrap(),
             vec!["/usr/bin/notepad".into()],
         ]
         .concat();
@@ -530,8 +563,9 @@ mod tests {
 
     #[test]
     fn an_adopted_process_gets_the_app_scope_a_launch_would_run_in() {
-        let (unit, properties) = transient_scope(&id("run-me.sh"), "1a", 4242);
-        assert_eq!(unit, "app-reprise-run\\x2dme.sh-1a.scope");
+        let unit = scope_unit(&id("run-me.sh"), "1a");
+        assert_eq!(unit.as_deref(), Some("app-reprise-run\\x2dme.sh-1a.scope"));
+        let properties = scope_properties(4242);
         assert_eq!(
             properties,
             [

@@ -4137,6 +4137,19 @@ fn a_save_keeps_a_name_too_long_for_its_temp_name_beside_it() {
 }
 
 #[test]
+fn a_temp_file_beside_a_255_byte_name_is_named_within_255_bytes() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    for name in ["a".repeat(255), "é".repeat(127)] {
+        let (_f, made) = create_temp_beside(&tmp.path().join(&name), None)
+            .unwrap_or_else(|e| panic!("{} bytes: {e}", name.len()));
+        let made = made.file_name().expect("a name").to_str().expect("UTF-8");
+        assert!(made.len() <= 255, "{} bytes", made.len());
+        assert!(made.starts_with(&format!(".{}", &name[..64])), "{made}");
+        assert!(made.ends_with(".tmp"), "{made}");
+    }
+}
+
+#[test]
 fn write_document_replaces_a_file_of_the_saving_uid() {
     use std::os::unix::fs::MetadataExt;
     let tmp = tempfile::tempdir().expect("tempdir");
