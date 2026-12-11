@@ -159,7 +159,7 @@ impl Form {
                 let inner = self.at(it).inset(widgets::FIELD_PAD);
                 crate::textedit::drag_scroll(
                     text,
-                    &edit.text,
+                    edit.text(),
                     visible_from(edit, first),
                     inner.width,
                     self.units().len(LINE_H),
@@ -225,7 +225,7 @@ impl Form {
 /// it. An offset past the end, or inside a character, starts again at 0.
 pub(crate) fn visible_from(edit: &TextEdit, first: &Cell<usize>) -> usize {
     let n = first.get();
-    if n <= edit.text.len() && edit.text.is_char_boundary(n) {
+    if n <= edit.text().len() && edit.text().is_char_boundary(n) {
         n
     } else {
         0
@@ -243,8 +243,8 @@ pub(super) fn as_shown(edit: &TextEdit) -> Cow<'_, TextEdit> {
 }
 
 pub(super) fn unmasked_index(edit: &TextEdit, at: usize) -> usize {
-    edit.text
+    edit.text()
         .char_indices()
         .nth(at / BULLET.len())
-        .map_or(edit.text.len(), |(i, _)| i)
+        .map_or(edit.text().len(), |(i, _)| i)
 }

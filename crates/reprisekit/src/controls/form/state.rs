@@ -179,7 +179,7 @@ impl Form {
     /// The text in edit `id`, or "" when `id` is missing or not an edit.
     pub fn edit_text(&self, id: &str) -> &str {
         match self.item(id).map(|i| &i.control) {
-            Some(Control::Edit { edit, .. }) => &edit.text,
+            Some(Control::Edit { edit, .. }) => edit.text(),
             _ => "",
         }
     }
@@ -338,7 +338,7 @@ impl Form {
     /// Show `s` in edit `id` from its start with nothing selected, as a read-only field does.
     pub fn show_edit_text(&mut self, id: &str, s: &str) {
         if let Some(Control::Edit { edit, first, .. }) = self.item_mut(id).map(|i| &mut i.control)
-            && edit.text != s
+            && edit.text() != s
         {
             edit.set_selected(s);
             edit.set_selection(0, 0);

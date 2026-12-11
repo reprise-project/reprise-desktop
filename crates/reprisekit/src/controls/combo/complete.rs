@@ -27,7 +27,7 @@ impl Combo {
     /// text changed, `None` when the field is no edit.
     pub fn edit_key(&mut self, k: EditKey) -> Option<bool> {
         let e = self.edit.as_mut()?;
-        let before = e.text.clone();
+        let before = e.text().to_string();
         match self.complete.as_mut() {
             Some(pc) => {
                 pc.edit(e, k);
@@ -36,7 +36,7 @@ impl Combo {
                 e.key(k);
             }
         }
-        Some(e.text != before)
+        Some(e.text() != before)
     }
 
     /// `text` pasted into the field, completed as typing is. False when the field is no edit.

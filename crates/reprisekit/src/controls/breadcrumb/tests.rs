@@ -241,10 +241,10 @@ fn a_click_on_empty_field_starts_edit_with_text_selected() {
         b.press(spot, x, &l, &stub(), PX, 1);
         assert!(b.editing(), "{spot:?}");
         let edit = b.edit.combo.edit.as_ref().expect("an editable field");
-        assert_eq!(edit.text, "/home/u/Music/Albums");
+        assert_eq!(edit.text(), "/home/u/Music/Albums");
         assert_eq!(
             edit.selection(),
-            0..edit.text.len(),
+            0..edit.text().len(),
             "{spot:?}: all selected"
         );
     }

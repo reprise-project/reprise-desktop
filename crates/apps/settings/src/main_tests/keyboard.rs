@@ -15,7 +15,7 @@ fn a_field_copies_its_selection_and_takes_a_paste() {
         .unwrap()
         .control
     {
-        form::Control::Edit { edit, .. } => edit.text.clone(),
+        form::Control::Edit { edit, .. } => edit.text().to_string(),
         _ => unreachable!(),
     };
     assert_eq!(text(&a), "1|1 2", "the paste's first line goes in");
@@ -55,7 +55,7 @@ fn a_field_pick_is_the_primary_selection_and_a_middle_click_pastes_at_the_press(
         .unwrap()
         .control
     {
-        form::Control::Edit { edit, .. } => edit.text.clone(),
+        form::Control::Edit { edit, .. } => edit.text().to_string(),
         _ => unreachable!(),
     };
     assert_eq!(

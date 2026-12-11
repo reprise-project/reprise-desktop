@@ -558,7 +558,7 @@ fn an_editable_combo_starts_its_text_6_px_into_the_field() {
 fn an_editable_combo_steps_its_field_through_the_items() {
     let mut c = Combo::new(&["notepad", "mspaint", "calc", "cmd"], 0, 3);
     c.edit = Some(TextEdit::new("typed", false));
-    let text = |c: &Combo| c.edit.as_ref().unwrap().text.clone();
+    let text = |c: &Combo| c.edit.as_ref().unwrap().text().to_string();
     assert!(!c.step(false), "Up from typed text does nothing");
     assert!(c.step(true));
     assert_eq!(text(&c), "notepad");
@@ -809,7 +809,7 @@ fn a_click_at_scale_2_lands_on_the_character_drawn_there() {
         "the caret at the end scrolls the start out of view"
     );
     let k = first + 3;
-    let dx = tr.x + text.measure(&edit.text[first..k], false, px);
+    let dx = tr.x + text.measure(&edit.text()[first..k], false, px);
     assert_eq!(index_at(&c, &lay, &text, px, s, dx / s), k);
 }
 
@@ -1005,7 +1005,7 @@ fn text_dropped_on_an_editable_field_lands_at_the_drop_caret_selected() {
         px
     ));
     let edit = c.edit.as_ref().unwrap();
-    assert_eq!(edit.text, "foXot");
+    assert_eq!(edit.text(), "foXot");
     assert_eq!(edit.selected_text(), "X");
     assert!(c.drop_x.is_none(), "the drop ends the drag");
 }

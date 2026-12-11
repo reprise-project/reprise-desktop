@@ -189,7 +189,7 @@ impl SaverDialog {
     /// The Photos folder as typed, trimmed; empty for Pictures.
     pub fn folder(&self) -> Option<String> {
         match self.form.item(FOLDER).map(|i| &i.control) {
-            Some(Control::Edit { edit, .. }) => Some(edit.text.trim().to_string()),
+            Some(Control::Edit { edit, .. }) => Some(edit.text().trim().to_string()),
             _ => None,
         }
     }

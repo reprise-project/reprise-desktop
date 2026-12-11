@@ -96,7 +96,7 @@ impl SearchField {
     }
 
     pub fn text(&self) -> &str {
-        &self.edit.text
+        self.edit.text()
     }
 
     pub fn key(&mut self, k: EditKey) -> Took {
@@ -123,7 +123,7 @@ impl SearchField {
     pub fn caret_at(&self, field: Rect, x: i32, text: &TextRenderer, px: u32, s: i32) -> usize {
         let inner = inner(field.scaled(s), s);
         let first = edit_first_visible(text, &self.edit, inner.width, px, 0);
-        field_index_at(text, &self.edit.text, first, x * s - inner.x, px)
+        field_index_at(text, self.edit.text(), first, x * s - inner.x, px)
     }
 }
 
@@ -207,7 +207,7 @@ impl SearchField {
     ) -> usize {
         let inner = nav_text(field, u).scaled(s);
         let first = edit_first_visible(text, &self.edit, inner.width, px, 0);
-        field_index_at(text, &self.edit.text, first, x * s - inner.x, px)
+        field_index_at(text, self.edit.text(), first, x * s - inner.x, px)
     }
 }
 

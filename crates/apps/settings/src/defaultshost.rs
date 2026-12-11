@@ -163,7 +163,7 @@ impl SettingsApp {
         if id == defaultspage::TERMINAL_ARGS {
             if let Some(form::Control::Edit { edit, .. }) = page.item(id).map(|i| &i.control) {
                 let program = defaultspage::split_command(&self.want.terminal).0;
-                self.want.terminal = defaultspage::join_command(&program, &edit.text);
+                self.want.terminal = defaultspage::join_command(&program, edit.text());
             }
             self.sync_apply();
             return Reply::redraw();
@@ -173,7 +173,7 @@ impl SettingsApp {
         };
         if id == defaultspage::FILTER {
             if let Some(form::Control::Edit { edit, .. }) = page.item(id).map(|i| &i.control) {
-                d.set_filter(&edit.text);
+                d.set_filter(edit.text());
             }
             let keep = defaultspage::picked(&self.types, d).map(|t| t.mime.clone());
             defaultspage::fill_list(&mut self.types, d, keep.as_deref());

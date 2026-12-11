@@ -869,7 +869,7 @@ impl Folder {
         let Some((device, profile)) = self.renaming.take() else {
             return Outcome::Redraw;
         };
-        let name = ed.text.trim();
+        let name = ed.text().trim();
         if name.is_empty() || name == profile.id {
             return Outcome::Redraw;
         }
@@ -2010,7 +2010,7 @@ mod tests {
             .edit
             .as_ref()
             .expect("the name opens for editing");
-        assert_eq!(ed.text, "Wired connection 1");
+        assert_eq!(ed.text(), "Wired connection 1");
         let typed = reprisekit::textedit::EditKey::Insert("Office".into());
         key_in(&mut f, &s, &ctx, 0, Some(typed));
         assert_eq!(
@@ -2052,7 +2052,7 @@ mod tests {
         );
         assert!(f.clipboard(&ctrl(EditKey::Paste), &ctx).paste);
         assert_eq!(f.paste("Office\nmore", &s), Outcome::Redraw);
-        assert_eq!(edit(&mut f).text, "Office connection 1");
+        assert_eq!(edit(&mut f).text(), "Office connection 1");
 
         edit(&mut f).key(EditKey::Home { select: false });
         edit(&mut f).key(EditKey::Right {
@@ -2092,7 +2092,7 @@ mod tests {
         );
         assert!(repriseapp::keys::take_clipboard_for_tests().paste_primary);
         assert_eq!(f.paste("Big ", &s), Outcome::Redraw);
-        assert_eq!(edit(&mut f).text, "Big Office connection 1");
+        assert_eq!(edit(&mut f).text(), "Big Office connection 1");
 
         f.press(one(at.0, at.1), BTN_MIDDLE, &s, &ctx);
         f.commit_rename();

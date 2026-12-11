@@ -235,7 +235,7 @@ impl State {
         self.stop_caret();
         self.redraw_menu(depth);
         self.reopen_when_stale();
-        let to = edit.text.trim().to_string();
+        let to = edit.text().trim().to_string();
         let Some(at) = self.start_row_path(depth, row) else {
             return;
         };
@@ -801,7 +801,7 @@ mod tests {
         let edit = |h: &Harness| h.state.menus[0].rename.as_ref().unwrap().1.clone();
         assert_eq!(edit(&h).selection(), 0..0, "the caret goes to the start");
         h.pointer_to(f64::from(x + b.width - 2), f64::from(y));
-        let len = edit(&h).text.len();
+        let len = edit(&h).text().len();
         assert_eq!(edit(&h).selection(), 0..len, "the drag selects to the end");
         h.button(LEFT, false);
         assert_eq!(h.state.start_renaming(), Some(0));

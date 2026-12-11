@@ -1099,7 +1099,7 @@ fn enter_sends_the_trimmed_reply_and_escape_collapses() {
     f.key(ReplyKey::Edit(EditKey::Insert("  ".into())));
     assert_eq!(f.key(ReplyKey::Enter), ReplyEvent::None, "only blanks");
     assert!(f.paste("on my way\nsecond line"));
-    assert_eq!(f.edit.text, "  on my way");
+    assert_eq!(f.edit.text(), "  on my way");
     assert_eq!(f.key(ReplyKey::Enter), ReplyEvent::Send("on my way".into()));
     assert_eq!(f.key(ReplyKey::Escape), ReplyEvent::Collapse);
 }

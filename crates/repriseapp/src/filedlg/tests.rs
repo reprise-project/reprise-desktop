@@ -2336,7 +2336,7 @@ fn new_folder_rename_and_delete_work_on_the_folder_shown() {
         "Ctrl+Shift+N makes the folder"
     );
     until(&mut h, &mut dlg, &mut icons, |d| {
-        d.focused_edit().is_some_and(|e| e.text == "New Folder")
+        d.focused_edit().is_some_and(|e| e.text() == "New Folder")
     });
     for ch in ["P", "a", "p", "e", "r", "s"] {
         send(
@@ -2383,7 +2383,7 @@ fn new_folder_rename_and_delete_work_on_the_folder_shown() {
     );
     send(&mut h, &mut dlg, &press(keysym::RETURN, false, false, None));
     assert_eq!(
-        dlg.focused_edit().map(|e| e.text.as_str()),
+        dlg.focused_edit().map(|e| e.text()),
         Some("a.txt/"),
         "a refused name comes back in the box"
     );

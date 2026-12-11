@@ -2891,7 +2891,7 @@ pub(crate) mod tests {
         pick_row(&mut h, 1, "Folder");
         let renaming = |h: &Harness| {
             let v = h.state.desktop.as_ref().expect("the desktop");
-            v.rename.as_ref().map(|(_, e)| e.text.clone())
+            v.rename.as_ref().map(|(_, e)| e.text().to_string())
         };
         assert_eq!(renaming(&h).as_deref(), Some("New Folder"), "naming begins");
         let mut c = h.connect_as(i32::MAX - 968);

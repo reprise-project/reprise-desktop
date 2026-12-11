@@ -341,7 +341,7 @@ fn space_as_an_editing_key_still_works_the_focused_control() {
         e.key(Key::Edit(EditKey::Insert(" ".into()))),
         Event::Changed("find")
     );
-    assert!(matches!(&e.items[1].control, Control::Edit { edit, .. } if edit.text == " "));
+    assert!(matches!(&e.items[1].control, Control::Edit { edit, .. } if edit.text() == " "));
 }
 
 #[test]

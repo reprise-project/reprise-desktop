@@ -46,7 +46,7 @@ impl Was {
     pub fn of(m: &Logon) -> Was {
         let mut was = m.clone();
         was.motion = None;
-        let len = m.password.text.chars().count();
+        let len = m.password.text().chars().count();
         was.password = TextEdit::secret();
         if m.password.is_secret() && len > 0 {
             let filler: String = std::iter::repeat_n(STAND_IN, len).collect();

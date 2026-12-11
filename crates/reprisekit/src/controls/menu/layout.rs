@@ -477,7 +477,7 @@ impl MenuLayout {
         let first = edit_first_visible(text, edit, inner_w, px, 0);
         Some(field_index_at(
             text,
-            &edit.text,
+            edit.text(),
             first,
             x - b.x - EDIT_PAD_L,
             px,

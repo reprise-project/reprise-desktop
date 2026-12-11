@@ -252,7 +252,7 @@ mod tests {
 
     fn name(f: &Form) -> &str {
         match f.item("name").map(|it| &it.control) {
-            Some(Control::Edit { edit, .. }) => &edit.text,
+            Some(Control::Edit { edit, .. }) => edit.text(),
             _ => unreachable!(),
         }
     }

@@ -394,7 +394,7 @@ mod tests {
         ex.sv.selection.set_only(Some(i));
         ex.begin_rename(&mut ctx);
         let (_, edit) = ex.sv.edit.as_mut().expect("the rename box");
-        assert_eq!(edit.text, "notes");
+        assert_eq!(edit.text(), "notes");
         *edit = reprisekit::textedit::TextEdit::new("plans", false);
         ex.commit_rename(&mut ctx);
         wake_until(&mut ex, &mut ctx, |ex| ex.acting.is_empty());

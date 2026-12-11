@@ -27,8 +27,8 @@ impl Inline {
     /// `edit`'s text without a shown completion.
     pub fn query<'a>(&self, edit: &'a TextEdit) -> &'a str {
         match self.tail {
-            Some(i) => &edit.text[..i],
-            None => &edit.text,
+            Some(i) => &edit.text()[..i],
+            None => edit.text(),
         }
     }
 
@@ -63,7 +63,7 @@ impl Inline {
             );
             if moves {
                 keep(edit, i);
-                let end = edit.text.len();
+                let end = edit.text().len();
                 edit.set_selection(i, end);
                 edit.key(ek);
             } else {
@@ -109,7 +109,7 @@ impl Inline {
         let Some(i) = self.tail else {
             return;
         };
-        if edit.selection() != (i..edit.text.len()) {
+        if edit.selection() != (i..edit.text().len()) {
             let (anchor, caret) = (edit.anchor(), edit.caret());
             self.accept(edit);
             edit.set_selection(anchor, caret);
@@ -124,8 +124,9 @@ impl Inline {
 
     /// Shows `query` (what the field held without its tail) followed by `rest`, selected.
     pub fn offer(&mut self, edit: &mut TextEdit, query: &str, rest: &str) {
-        edit.text = format!("{query}{rest}");
-        let end = edit.text.len();
+        debug_assert!(edit.text().starts_with(query));
+        edit.set_tail(query.len(), rest);
+        let end = edit.text().len();
         edit.set_selection(query.len(), end);
         self.tail = Some(query.len());
     }
@@ -142,13 +143,11 @@ pub fn folded(text: &str) -> String {
 
 /// Turns the tail from `i` into an insert of its own, so Undo takes it back off.
 fn keep(edit: &mut TextEdit, i: usize) {
-    let tail = edit.text.split_off(i);
-    edit.set_selection(i, i);
-    edit.key(EditKey::Insert(tail));
+    let tail = edit.text()[i..].to_string();
+    edit.set_tail(i, "");
+    edit.replace_range(i..i, tail);
 }
 
 fn truncate(edit: &mut TextEdit, i: usize) {
-    edit.text.truncate(i);
-    let (anchor, caret) = (edit.anchor(), edit.caret());
-    edit.set_selection(anchor, caret);
+    edit.set_tail(i, "");
 }

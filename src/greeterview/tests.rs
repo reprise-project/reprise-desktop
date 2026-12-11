@@ -220,7 +220,7 @@ fn typing_a_name_and_password_and_enter_sends_create_session() {
     let (h, _d) = logged_in();
     assert!(model(&h).busy, "the screen says Verifying...");
     assert_eq!(
-        model(&h).password.text,
+        model(&h).password.text(),
         "",
         "the sent password leaves the field"
     );
@@ -268,9 +268,9 @@ fn an_incorrect_password_says_so_and_empties_the_field() {
         m.message.as_deref(),
         Some(logon::text::incorrect().as_str())
     );
-    assert!(m.password.text.is_empty());
+    assert!(m.password.text().is_empty());
     assert!(!m.busy);
-    assert_eq!(m.name.text, "anna");
+    assert_eq!(m.name.text(), "anna");
 }
 
 #[test]
@@ -313,7 +313,7 @@ fn an_account_refused_after_its_password_shows_pams_text() {
         model(&h).message.as_deref(),
         Some("User account has expired")
     );
-    assert!(model(&h).password.text.is_empty());
+    assert!(model(&h).password.text().is_empty());
 }
 
 #[test]
@@ -558,17 +558,13 @@ fn switch_user_empties_the_classic_name_the_last_user_left() {
     d.says(&mut h, GreeterReply::Greeting(switched(None)));
     let m = model(&h);
     assert_eq!(
-        (m.name.text.as_str(), m.password.text.as_str(), m.focus),
+        (m.name.text(), m.password.text(), m.focus),
         ("", "", Part::Name),
         "the running screen"
     );
     setup(&mut h.state, switched(Some("anna")));
     let m = model(&h);
-    assert_eq!(
-        (m.name.text.as_str(), m.focus),
-        ("", Part::Name),
-        "a new screen"
-    );
+    assert_eq!((m.name.text(), m.focus), ("", Part::Name), "a new screen");
 }
 
 #[test]
@@ -600,12 +596,12 @@ fn a_held_backspace_repeats() {
         c.keyboard.repeat_delay = 60_000;
     });
     tap(&mut h, &[KEY_A, KEY_N, KEY_N, KEY_A]);
-    assert_eq!(model(&h).name.text, "anna");
+    assert_eq!(model(&h).name.text(), "anna");
     h.key(BACKSPACE, true);
-    assert_eq!(model(&h).name.text, "ann", "the press");
+    assert_eq!(model(&h).name.text(), "ann", "the press");
     for left in ["an", "a", ""] {
         h.state.field_repeat_tick();
-        assert_eq!(model(&h).name.text, left);
+        assert_eq!(model(&h).name.text(), left);
     }
     h.key(BACKSPACE, false);
     assert!(
@@ -1039,7 +1035,7 @@ fn glass_tiles_picked_and_left_with_keys_typed_through_repaint_in_part() {
             },
         );
         assert!(
-            model(&h).password.text.ends_with('w'),
+            model(&h).password.text().ends_with('w'),
             "{at}: the key typed mid-pick"
         );
     }
@@ -1562,7 +1558,7 @@ fn keys_typed_during_a_pick_reach_the_password_box() {
     click_part(&mut h, Part::Tile(0));
     next_frame(&mut h, Some(30));
     tap(&mut h, &[KEY_A, KEY_A, KEY_A]);
-    assert_eq!(model(&h).password.text, "aaa");
+    assert_eq!(model(&h).password.text(), "aaa");
     assert!(view(&mut h).play.is_some(), "the pick still plays");
     settle(&mut h);
     let rest = at_rest(&mut h);
@@ -1654,7 +1650,7 @@ fn a_greeting_that_changes_a_tiles_note_shows_it_in_place() {
     );
     assert_eq!(model(&h).users[0].note, Some(UserNote::Locked));
     assert!(view(&mut h).play.is_none(), "nothing plays");
-    assert_eq!(model(&h).password.text, "aaa", "the typed password stays");
+    assert_eq!(model(&h).password.text(), "aaa", "the typed password stays");
     assert!(shown(&mut h) == at_rest(&mut h), "the note shows at once");
     assert_eq!(next_frame(&mut h, None), Vec::<String>::new());
 }

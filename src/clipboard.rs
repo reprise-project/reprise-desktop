@@ -1384,7 +1384,11 @@ mod tests {
                     s.close_launcher();
                     s.toggle_launcher();
                 },
-                |s| s.launcher.as_ref().map(|v| v.model.edit().text.clone()),
+                |s| {
+                    s.launcher
+                        .as_ref()
+                        .map(|v| v.model.edit().text().to_string())
+                },
             ),
             (
                 "Start search",
@@ -1393,7 +1397,11 @@ mod tests {
                     s.close_start_panel();
                     s.toggle_start_panel_from_keys();
                 },
-                |s| s.start_panel.as_ref().map(|v| v.model.edit().text.clone()),
+                |s| {
+                    s.start_panel
+                        .as_ref()
+                        .map(|v| v.model.edit().text().to_string())
+                },
             ),
             (
                 "clipboard history",
@@ -1402,7 +1410,7 @@ mod tests {
                     s.close_clipview();
                     s.toggle_clipview();
                 },
-                |s| (s.panels.clipview.as_ref()).map(|v| v.model.edit().text.clone()),
+                |s| (s.panels.clipview.as_ref()).map(|v| v.model.edit().text().to_string()),
             ),
             (
                 "emoji picker",
@@ -1411,7 +1419,7 @@ mod tests {
                     s.close_emoji();
                     s.toggle_emoji();
                 },
-                |s| (s.panels.emojiview.as_ref()).map(|v| v.model.edit().text.clone()),
+                |s| (s.panels.emojiview.as_ref()).map(|v| v.model.edit().text().to_string()),
             ),
         ];
         let mut wrong = Vec::new();
@@ -1458,7 +1466,7 @@ mod tests {
             },
         );
         let rename = h.state.desktop.as_ref().and_then(|d| d.rename.as_ref());
-        assert_eq!(rename.map(|(_, e)| e.text.as_str()), Some("notes"));
+        assert_eq!(rename.map(|(_, e)| e.text()), Some("notes"));
     }
 
     #[test]
@@ -1497,7 +1505,7 @@ mod tests {
                 crate::notifyview::invoke(s, 2, INLINE_REPLY);
             },
         );
-        let typed = crate::notifyview::reply_edit(&h.state).map(|e| e.text.as_str());
+        let typed = crate::notifyview::reply_edit(&h.state).map(|e| e.text());
         assert_eq!(typed, Some(""), "notification 2's reply field");
     }
 
@@ -1513,7 +1521,7 @@ mod tests {
     fn run_text(h: &crate::harness::Harness) -> String {
         let d = &h.state.dialogs.views[0].dialog;
         let edit = d.field_edit().expect("Run's field");
-        edit.text.clone()
+        edit.text().to_string()
     }
 
     /// Run's field at text offset `dx` from its left edge, in layout pixels.
@@ -1690,7 +1698,7 @@ mod tests {
             .state
             .start_panel
             .as_ref()
-            .map(|v| v.model.edit().text.clone());
+            .map(|v| v.model.edit().text().to_string());
         assert_eq!(search.as_deref(), Some(""));
     }
 

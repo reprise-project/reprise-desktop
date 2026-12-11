@@ -69,8 +69,8 @@ impl NameBox {
 
     pub fn value(&self) -> Option<String> {
         match self.form.item(NAME).map(|i| &i.control) {
-            Some(Control::Edit { edit, .. }) if !edit.text.trim().is_empty() => {
-                Some(edit.text.trim().to_string())
+            Some(Control::Edit { edit, .. }) if !edit.text().trim().is_empty() => {
+                Some(edit.text().trim().to_string())
             }
             _ => None,
         }

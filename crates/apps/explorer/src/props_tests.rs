@@ -1252,7 +1252,7 @@ fn a_files_summary_writes_its_fields() {
     let page = p.sheet.open_mut();
     assert!(matches!(
         page.item(SUMMARY_IDS[2]).map(|i| &i.control),
-        Some(Control::Edit { edit, .. }) if edit.text == "Ann"
+        Some(Control::Edit { edit, .. }) if edit.text() == "Ann"
     ));
     page.focus_id(SUMMARY_IDS[0]);
     page.key(reprisekit::controls::form::Key::Char('Q'));

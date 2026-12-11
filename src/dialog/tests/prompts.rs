@@ -392,7 +392,7 @@ fn space_presses_a_message_boxs_focused_button() {
     run.fit(&Theme::default(), &tahoma(), 1);
     assert_eq!(run.key(space()), Outcome::Redraw);
     let field = run.field_edit();
-    assert_eq!(field.map(|e| e.text.as_str()), Some(" "));
+    assert_eq!(field.map(|e| e.text()), Some(" "));
 }
 
 #[test]

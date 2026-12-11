@@ -348,14 +348,8 @@ impl State {
                 scale,
                 mark,
                 cut: is_cut,
-                editing: editing.map(|(ed, on)| {
-                    (
-                        Cow::Borrowed(ed.text.as_str()),
-                        ed.selection(),
-                        ed.caret(),
-                        on,
-                    )
-                }),
+                editing: editing
+                    .map(|(ed, on)| (Cow::Borrowed(ed.text()), ed.selection(), ed.caret(), on)),
                 preedit: editing.and(preedit.clone()),
                 room,
             };

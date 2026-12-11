@@ -11,7 +11,7 @@ fn a_rename_writes_the_file_and_keeps_it_selected() {
     ex.run(Command::Rename, &mut ctx);
     let (i, ed) = ex.sv.edit.clone().expect("the box is up");
     assert_eq!(i, 0);
-    assert_eq!(ed.text, "one.txt");
+    assert_eq!(ed.text(), "one.txt");
     assert_eq!(ed.selection(), 0.."one".len(), "the stem, not the suffix");
 
     ex.sv.edit = Some((0, reprisekit::textedit::TextEdit::new("two.txt", false)));
@@ -126,12 +126,12 @@ fn a_colliding_rename_is_refused_with_a_box() {
     }
     let (i, edit) = ex.sv.edit.as_mut().expect("the rename box is open again");
     assert_eq!(
-        (*i, edit.text.as_str()),
+        (*i, edit.text()),
         (0, "two.txt"),
         "the box holds the typed name"
     );
     edit.key(reprisekit::textedit::EditKey::Insert("three.txt".into()));
-    assert_eq!(edit.text, "three.txt", "the typed name opens selected");
+    assert_eq!(edit.text(), "three.txt", "the typed name opens selected");
 }
 
 /// The folder watch makes the listing live, so a name free when the
@@ -163,7 +163,7 @@ fn a_rename_onto_a_name_taken_since_the_listing_is_refused() {
     }
     let (i, edit) = ex.sv.edit.as_ref().expect("the rename box is open again");
     assert_eq!(
-        (*i, edit.text.as_str()),
+        (*i, edit.text()),
         (0, "b.txt"),
         "the box holds the typed name"
     );

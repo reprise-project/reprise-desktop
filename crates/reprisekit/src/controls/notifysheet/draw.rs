@@ -203,7 +203,7 @@ pub(super) fn draw_parts(
         };
         let px = lay.body_px;
         let composing = preedit.is_some() && caret.focused();
-        if edit.text.is_empty() && !composing && !lay.parts.placeholder.is_empty() {
+        if edit.text().is_empty() && !composing && !lay.parts.placeholder.is_empty() {
             let shown = text.ellipsize(&lay.parts.placeholder, inner.width, false, px);
             text.pinned(shown.lang)
                 .draw(c, inner, &shown.text, false, inks.app, left, px);
@@ -212,7 +212,7 @@ pub(super) fn draw_parts(
         draw_edit_text(c, text, edit, inner, px, p, caret, first);
     }
 
-    let edit_empty = edit.text.trim().is_empty();
+    let edit_empty = edit.text().trim().is_empty();
     for (i, (r, label, state)) in pill_row(text, lay, edit_empty, pushed, hot, s)
         .into_iter()
         .enumerate()

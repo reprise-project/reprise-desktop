@@ -821,7 +821,7 @@ fn a_launcher_lists_runs_and_renames_by_its_name() {
 
     ex.run(Command::Rename, &mut ctx);
     let (_, ed) = ex.sv.edit.clone().expect("the box is up");
-    assert_eq!(ed.text, "Terminal");
+    assert_eq!(ed.text(), "Terminal");
     assert!(ed.all_selected());
     ex.sv.edit = Some((1, reprisekit::textedit::TextEdit::new("Shell", false)));
     ex.commit_rename(&mut ctx);

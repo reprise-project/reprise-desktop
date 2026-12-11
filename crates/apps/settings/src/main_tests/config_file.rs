@@ -47,7 +47,7 @@ fn a_config_written_elsewhere_keeps_the_selection_of_an_edit_typed_in() {
     std::fs::write(&path, "[accessibility]\nmouse_keys = true\n").unwrap();
     assert!(a.config_changed());
     let e = edit(&mut a.sheet.pages[p], id);
-    assert_eq!(e.text, "htop --tree");
+    assert_eq!(e.text(), "htop --tree");
     assert_eq!(e.selection(), 0..4, "the selection stays");
 }
 

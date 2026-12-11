@@ -48,14 +48,14 @@ fn a_secret_edit_leaves_no_copy_of_its_text_in_freed_memory() {
         for c in "qZ7".chars().chain(std::iter::repeat_n('x', 600)) {
             edit.key(EditKey::Insert(c.to_string()));
             edit.place(1, true);
-            edit.place(edit.text.len(), false);
+            edit.place(edit.text().len(), false);
         }
         edit.key(EditKey::Backspace { word: false });
         edit.key(EditKey::Home { select: false });
         edit.key(EditKey::Delete { word: false });
         edit.key(EditKey::Undo);
         edit.paste("qZ7 pasted", &[]);
-        assert!(edit.text.contains("Z7"), "the edits reached the field");
+        assert!(edit.text().contains("Z7"), "the edits reached the field");
     }
     {
         let mut form = Form::new(vec![form::Item::new(

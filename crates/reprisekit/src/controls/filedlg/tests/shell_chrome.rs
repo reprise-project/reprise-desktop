@@ -580,7 +580,7 @@ fn a_paste_goes_into_the_search_or_the_address_with_the_keyboard() {
     d.ask_paste();
     assert!(d.paste("/etc"));
     let edit = d.chrome.nav.crumbs.edit.combo.edit.as_ref();
-    assert_eq!(edit.map(|e| e.text.as_str()), Some("/etc"));
+    assert_eq!(edit.map(|e| e.text()), Some("/etc"));
     key(&mut d, form::Key::Escape);
     assert!(
         !d.paste("/tmp"),
@@ -969,7 +969,7 @@ fn a_typed_address_goes_to_the_host_and_esc_returns_to_the_crumbs() {
     assert!(d.shortcut(r, u32::from('d'), false, false, true).is_some());
     assert!(d.chrome.nav.crumbs.editing());
     assert_eq!(
-        d.chrome.nav.crumbs.edit.combo.edit.as_ref().unwrap().text,
+        d.chrome.nav.crumbs.edit.combo.edit.as_ref().unwrap().text(),
         "/home/user/Documents"
     );
     key(&mut d, form::Key::Edit(EditKey::Insert("/etc".into())));
@@ -1382,7 +1382,7 @@ fn a_middle_press_on_the_editing_address_pastes_there_and_a_paste_after_it_close
     assert_eq!(d.focus, Focus::Address);
     assert!(d.paste("/etc"));
     let typed_in = d.chrome.nav.crumbs.edit.combo.edit.as_ref();
-    assert!(typed_in.is_some_and(|e| e.text.contains("/etc")));
+    assert!(typed_in.is_some_and(|e| e.text().contains("/etc")));
     assert!(middle(&mut d, &text, mid(address)));
     key(&mut d, form::Key::Escape);
     assert!(!d.paste("/tmp"), "the address lost the keyboard");

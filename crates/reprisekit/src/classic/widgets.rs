@@ -1039,23 +1039,23 @@ pub fn access_edit(
     }
     let id = tree.push(parent, key, n);
     let inner = r.inset(FIELD_PAD);
-    let first = if edit.text.is_char_boundary(first.min(edit.text.len())) {
-        first.min(edit.text.len())
+    let first = if edit.text().is_char_boundary(first.min(edit.text().len())) {
+        first.min(edit.text().len())
     } else {
         0
     };
-    let x = match text.bidi(&edit.text) {
-        true => inner.x + crate::textedit::field_pen(text, &edit.text, first, px),
+    let x = match text.bidi(edit.text()) {
+        true => inner.x + crate::textedit::field_pen(text, edit.text(), first, px),
         false => {
             inner.x
                 - text
-                    .lang_of(&edit.text)
-                    .measure(&edit.text[..first], false, px)
+                    .lang_of(edit.text())
+                    .measure(&edit.text()[..first], false, px)
         }
     };
-    let w = text.measure(&edit.text, false, px);
+    let w = text.measure(edit.text(), false, px);
     let line = access::Line {
-        text: &edit.text,
+        text: edit.text(),
         start: 0,
         rect: Rect::new(x, inner.y, w, inner.height),
         hard_break: false,

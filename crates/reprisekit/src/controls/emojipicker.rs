@@ -202,7 +202,7 @@ impl EmojiPicker {
     /// The tab last jumped to while the grid stays there, else the category of the grid's top-left
     /// emoji; none while a filter is typed.
     pub fn lit_tab(&self) -> Option<usize> {
-        if !self.edit.text.is_empty() {
+        if !self.edit.text().is_empty() {
             return None;
         }
         match self.jumped {
@@ -216,7 +216,7 @@ impl EmojiPicker {
         let Some(&tab) = self.tabs.get(i) else {
             return;
         };
-        if !self.edit.text.is_empty() {
+        if !self.edit.text().is_empty() {
             self.edit.key(EditKey::SelectAll);
             self.edit.key(EditKey::Delete { word: false });
             self.refilter();
@@ -260,7 +260,7 @@ impl EmojiPicker {
     fn refilter(&mut self) {
         let words: Vec<String> = self
             .edit
-            .text
+            .text()
             .split_whitespace()
             .map(str::to_lowercase)
             .collect();
@@ -295,9 +295,9 @@ impl EmojiPicker {
         }
         match k {
             Key::Char(ek) => {
-                let before = self.edit.text.clone();
+                let before = self.edit.text().to_string();
                 self.edit.key(ek);
-                if self.edit.text != before {
+                if self.edit.text() != before {
                     self.refilter();
                 }
                 Event::None
@@ -681,7 +681,7 @@ pub fn draw(
                 px,
             );
         }
-        None if !m.edit.text.is_empty() => {
+        None if !m.edit.text().is_empty() => {
             let r = lay.cells.scaled(s);
             let r = Rect::new(r.x + 3 * s, r.y, r.width - 3 * s, cm.text.len(17) * s);
             text.draw(&mut c, r, &no_match(), false, cs.gray_text, Align::Left, px);
@@ -803,7 +803,7 @@ pub fn access(
             focus = id;
         }
     }
-    if m.is_empty() && !m.edit.text.is_empty() {
+    if m.is_empty() && !m.edit.text().is_empty() {
         let r = Rect::new(lay.cells.x, lay.cells.y, lay.cells.width, 17);
         tree.push(parent, "empty", access::label(r, &no_match(), false));
     }
@@ -1013,7 +1013,7 @@ mod tests {
     fn a_paste_filters_on_its_first_line() {
         let mut m = EmojiPicker::new(Vec::new(), catalog(None));
         m.paste("rocket\nmore");
-        assert_eq!(m.edit().text, "rocket");
+        assert_eq!(m.edit().text(), "rocket");
         assert_eq!(shown(&m), ["🚀"]);
     }
 
@@ -1218,12 +1218,12 @@ mod tests {
         typed(&mut m, "cat");
         assert_eq!(m.lit_tab(), None);
         m.click(Hit::Tab(8));
-        assert_eq!(m.edit().text, "");
+        assert_eq!(m.edit().text(), "");
         assert_eq!(m.len(), m.entries.len(), "the whole catalog again");
         assert_eq!(m.selected_entry().unwrap().group, emojis::Group::Flags);
         assert_eq!(m.lit_tab(), Some(8));
         m.key(Key::Char(EditKey::Undo));
-        assert_eq!(m.edit().text, "cat", "Undo brings the filter back");
+        assert_eq!(m.edit().text(), "cat", "Undo brings the filter back");
         assert_eq!(m.edit().cue(), searchfield::cue());
     }
 
@@ -1246,7 +1246,7 @@ mod tests {
         m.key(Key::Char(EditKey::Home { select: false }));
         assert_eq!(m.on_tab, Some(0));
         m.key(Key::Char(EditKey::Insert(" ".into())));
-        assert_eq!((m.on_tab, m.edit().text.as_str()), (None, ""));
+        assert_eq!((m.on_tab, m.edit().text()), (None, ""));
     }
 
     #[test]
@@ -1281,7 +1281,7 @@ mod tests {
         assert_eq!(m.on_tab, Some(1));
         typed(&mut m, "dog");
         assert_eq!(
-            (m.on_tab, m.edit().text.as_str()),
+            (m.on_tab, m.edit().text()),
             (None, "dog"),
             "typing goes to the field"
         );

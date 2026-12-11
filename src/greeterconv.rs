@@ -111,7 +111,7 @@ impl Conversation {
     /// The screen's submit for `user`: the waiting prompt's answer, else a new login or power
     /// request. The password field is wiped and the screen busy once a request goes out.
     pub fn on_submit(&mut self, m: &mut Logon, user: String) -> Option<GreeterRequest> {
-        let text = Zeroizing::new(m.password.text.clone());
+        let text = Zeroizing::new(m.password.text().to_string());
         let req = if m.prompt.is_some() {
             self.answer(text)
         } else if self.idle() {
@@ -678,7 +678,7 @@ mod tests {
     fn admin_needed_turns_the_form_to_an_administrators_and_power_as_follows() {
         let mut s = admin_form();
         assert_eq!(s.m.purpose, Purpose::Admin(logon::PowerAction::PowerOff));
-        assert_eq!(s.m.name.text, "", "the last user's name is not offered");
+        assert_eq!(s.m.name.text(), "", "the last user's name is not offered");
         assert!(s.c.idle(), "the refused power request is over");
         s.typed("anna");
         assert_eq!(s.key(LogonKey::Enter), None, "Enter on the name moves on");

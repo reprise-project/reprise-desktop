@@ -52,7 +52,7 @@ const HOME: (&str, &[&str]) = (
 
 fn shown(edit: &TextEdit) -> (&str, &str) {
     let sel = edit.selection();
-    (&edit.text[..sel.start], &edit.text[sel])
+    (&edit.text()[..sel.start], &edit.text()[sel])
 }
 
 #[test]
@@ -117,9 +117,9 @@ fn a_shell_line_lists_its_folder_unescaped_and_writes_names_escaped() {
     assert!(pc.nav(&mut edit, Key::Down));
     assert!(pc.nav(&mut edit, Key::Down));
     assert!(pc.nav(&mut edit, Key::Enter));
-    assert_eq!(edit.text, "~/My\\ Music/A\\;b\\ \\$\\(x\\)");
+    assert_eq!(edit.text(), "~/My\\ Music/A\\;b\\ \\$\\(x\\)");
     assert_eq!(
-        shell_word(&edit.text).as_deref(),
+        shell_word(edit.text()).as_deref(),
         Some("~/My Music/A;b $(x)")
     );
 
@@ -207,7 +207,7 @@ fn backspace_eats_the_tail_and_does_not_bring_it_back() {
     typed(&mut pc, &mut edit, "~/Dow");
     serve(&mut pc, &mut edit, &[HOME]);
     pc.edit(&mut edit, EditKey::Backspace { word: false });
-    assert_eq!(edit.text, "~/Dow", "only the tail went");
+    assert_eq!(edit.text(), "~/Dow", "only the tail went");
     assert!(pc.is_open(), "the match still lists");
 }
 
@@ -222,7 +222,7 @@ fn down_and_enter_take_a_row_and_a_folder_lists_its_contents_next() {
     assert!(pc.nav(&mut edit, Key::Down));
     assert!(pc.nav(&mut edit, Key::Up));
     assert!(pc.nav(&mut edit, Key::Enter));
-    assert_eq!(edit.text, "~/Desktop/");
+    assert_eq!(edit.text(), "~/Desktop/");
     assert_eq!((edit.caret(), edit.has_selection()), (10, false));
     serve(
         &mut pc,
@@ -231,7 +231,8 @@ fn down_and_enter_take_a_row_and_a_folder_lists_its_contents_next() {
     );
     assert_eq!(pc.rows(), ["b/", "a.txt"]);
     assert_eq!(
-        edit.text, "~/Desktop/",
+        edit.text(),
+        "~/Desktop/",
         "nothing completes inline on its own"
     );
 }
@@ -257,7 +258,11 @@ fn a_shell_line_with_no_path_lists_program_names_without_case_and_completes_none
     );
     assert!(pc.nav(&mut edit, Key::Down));
     assert!(pc.nav(&mut edit, Key::Enter));
-    assert_eq!(edit.text, "Task Manager", "the row replaces the whole line");
+    assert_eq!(
+        edit.text(),
+        "Task Manager",
+        "the row replaces the whole line"
+    );
     assert!(!pc.is_open(), "a whole name lists nothing");
     let mut edit = TextEdit::new("", false);
     typed(&mut pc, &mut edit, "paint");
@@ -279,7 +284,8 @@ fn enter_with_nothing_highlighted_closes_and_goes_on_to_the_owner() {
     assert!(!pc.nav(&mut edit, Key::Enter));
     assert!(!pc.is_open());
     assert_eq!(
-        edit.text, "~/Downloads/",
+        edit.text(),
+        "~/Downloads/",
         "the shown completion is what runs"
     );
 }
@@ -299,7 +305,7 @@ fn tab_takes_the_tail_and_escape_drops_it() {
     typed(&mut pc, &mut edit, "~/Dow");
     serve(&mut pc, &mut edit, &[HOME]);
     assert!(pc.nav(&mut edit, Key::Escape));
-    assert_eq!((edit.text.as_str(), pc.is_open()), ("~/Dow", false));
+    assert_eq!((edit.text(), pc.is_open()), ("~/Dow", false));
     assert!(
         !pc.nav(&mut edit, Key::Escape),
         "a second Escape is the owner's"
@@ -324,7 +330,7 @@ fn tab_or_shift_tab_with_nothing_to_take_closes_the_list_and_moves_on() {
         let nav = nav_key(&key).expect("a completion key");
         assert!(!pc.nav(&mut edit, nav), "{key:?} moves on");
         assert!(!pc.is_open(), "{key:?} closes the list");
-        assert_eq!(edit.text, "~/Do");
+        assert_eq!(edit.text(), "~/Do");
     }
 }
 
@@ -353,7 +359,7 @@ fn a_move_over_the_tail_keeps_it_as_typed_text() {
         typed(&mut pc, &mut edit, "~/Dow");
         serve(&mut pc, &mut edit, &[HOME]);
         pc.edit(&mut edit, ek.clone());
-        assert_eq!(edit.text, "~/Downloads/", "{ek:?} keeps the tail");
+        assert_eq!(edit.text(), "~/Downloads/", "{ek:?} keeps the tail");
         assert_eq!(
             (edit.caret(), edit.has_selection()),
             (caret, false),
@@ -378,7 +384,8 @@ fn a_press_settles_the_completed_tail() {
     let (mut pc, mut edit) = pressed(12);
     pc.edit(&mut edit, EditKey::Insert("x".into()));
     assert_eq!(
-        edit.text, "~/Downloads/x",
+        edit.text(),
+        "~/Downloads/x",
         "the key lands after the kept tail"
     );
     let left = EditKey::Left {
@@ -387,17 +394,18 @@ fn a_press_settles_the_completed_tail() {
     };
     let (mut pc, mut edit) = pressed(8);
     pc.edit(&mut edit, left);
-    assert_eq!(edit.text, "~/Downloads/");
+    assert_eq!(edit.text(), "~/Downloads/");
     assert_eq!((edit.caret(), edit.has_selection()), (7, false));
     let (mut pc, mut edit) = pressed(12);
     pc.paste(&mut edit, "x");
     assert_eq!(
-        edit.text, "~/Downloads/x",
+        edit.text(),
+        "~/Downloads/x",
         "a paste lands at the pressed caret"
     );
     pc.edit(&mut edit, EditKey::Undo);
     pc.edit(&mut edit, EditKey::Undo);
-    assert_eq!(edit.text, "~/Dow", "the kept tail is one undo step");
+    assert_eq!(edit.text(), "~/Dow", "the kept tail is one undo step");
 }
 
 #[test]
@@ -416,7 +424,7 @@ fn copy_and_select_all_over_the_tail_keep_the_field_and_undo_takes_the_tail_off(
     pc.edit(&mut edit, EditKey::SelectAll);
     assert_eq!(edit.selection(), 0..12);
     pc.edit(&mut edit, EditKey::Undo);
-    assert_eq!(edit.text, "~/Dow", "the kept tail is one undo step");
+    assert_eq!(edit.text(), "~/Dow", "the kept tail is one undo step");
 }
 
 #[test]
@@ -527,7 +535,51 @@ fn a_click_takes_the_row_under_it() {
     assert_eq!(hit(&pc, &lay, 20, y), Some(1));
     assert_eq!(hit(&pc, &lay, 20, lay.list.y), None, "the frame");
     pc.take(&mut edit, 1);
-    assert_eq!(edit.text, "~/Downloads/");
+    assert_eq!(edit.text(), "~/Downloads/");
+}
+
+#[test]
+fn undo_after_take_restores_the_typed_text() {
+    let mut pc = PathComplete::new(Scope::Rooted);
+    let mut edit = TextEdit::new("", false);
+    typed(&mut pc, &mut edit, "~/Do");
+    serve(&mut pc, &mut edit, &[HOME]);
+    pc.take(&mut edit, 1);
+    assert_eq!(edit.text(), "~/Downloads/");
+    pc.edit(&mut edit, EditKey::Undo);
+    assert_eq!(edit.text(), "~/Do");
+    pc.edit(&mut edit, EditKey::Redo);
+    assert_eq!(edit.text(), "~/Downloads/");
+}
+
+#[test]
+fn undo_after_taking_a_shorter_program_name_restores_the_typed_line() {
+    let mut pc = PathComplete::new(Scope::Shell);
+    pc.set_names(vec!["Vim".into()]);
+    let mut edit = TextEdit::new("", false);
+    typed(&mut pc, &mut edit, "  vi");
+    assert_eq!(pc.rows(), ["Vim"]);
+    pc.take(&mut edit, 0);
+    assert_eq!(edit.text(), "Vim");
+    pc.edit(&mut edit, EditKey::Undo);
+    assert_eq!(edit.text(), "  vi");
+}
+
+#[test]
+fn undo_after_take_keeps_the_earlier_deletes_in_their_own_step() {
+    let mut pc = PathComplete::new(Scope::Shell);
+    pc.set_names(vec!["Vim".into()]);
+    let mut edit = TextEdit::new("", false);
+    typed(&mut pc, &mut edit, "virtu");
+    for _ in 0..3 {
+        pc.edit(&mut edit, EditKey::Backspace { word: false });
+    }
+    pc.take(&mut edit, 0);
+    assert_eq!(edit.text(), "Vim");
+    pc.edit(&mut edit, EditKey::Undo);
+    assert_eq!(edit.text(), "vi");
+    pc.edit(&mut edit, EditKey::Undo);
+    assert_eq!(edit.text(), "virtu");
 }
 
 #[test]

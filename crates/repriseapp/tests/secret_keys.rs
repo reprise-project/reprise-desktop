@@ -67,7 +67,7 @@ fn a_key_typed_into_a_password_field_leaves_no_copy_in_freed_memory() {
         let form::Control::Edit { edit, .. } = &form.items[0].control else {
             unreachable!()
         };
-        assert_eq!(edit.text, "qZ7", "the key reached the field");
+        assert_eq!(edit.text(), "qZ7", "the key reached the field");
     }
     assert!(
         !LEAKED.load(Ordering::SeqCst),

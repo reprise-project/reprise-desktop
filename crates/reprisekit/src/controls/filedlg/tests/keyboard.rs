@@ -13,7 +13,7 @@ fn alt_letters_focus_the_fields_and_press_the_accept_button() {
     assert_eq!(d.focus, Focus::FileName);
     assert_eq!(d.filetype.open, None, "a key closes the dropped list");
     assert!(matches!(alt(&mut d, 'c'), Event::None), "Cancel has no key");
-    d.filename.text = "a.txt".into();
+    d.filename.set_text("a.txt");
     match alt(&mut d, 'o') {
         Event::Accept(names) => assert_eq!(names, ["a.txt"]),
         other => panic!("Alt+O accepts, got {other:?}"),

@@ -40,7 +40,7 @@ pub fn edit_index_at(
         }
         _ => label_rect(sv, lay, *i, text, px).x - listview::EDIT_BACK + listview::EDIT_PAD_L,
     };
-    Some(crate::textedit::index_at(text, &ed.text, x - text_x, px))
+    Some(crate::textedit::index_at(text, ed.text(), x - text_x, px))
 }
 
 /// List's rename box over entry `i`'s label: `listview`'s single-line box, padded as it pads a
@@ -148,7 +148,7 @@ fn line_box(
     u: TextUnits,
     s: i32,
 ) -> Rect {
-    let w = text.measure(&ed.text, false, px) + listview::EDIT_PAD_L + listview::EDIT_PAD_R;
+    let w = text.measure(ed.text(), false, px) + listview::EDIT_PAD_L + listview::EDIT_PAD_R;
     Rect::new(
         label.x - listview::EDIT_BACK * s,
         label.y - s,

@@ -72,7 +72,7 @@ fn page(icon: Option<Canvas>) -> Form {
 /// its caret and selection.
 fn set_field(page: &mut Form, id: &str, text: &str) {
     if let Some(Control::Edit { edit, first, .. }) = page.item_mut(id).map(|i| &mut i.control)
-        && edit.text != text
+        && edit.text() != text
     {
         *edit = TextEdit::new(text, false);
         edit.set_read_only(true);
@@ -156,7 +156,7 @@ mod tests {
     fn text(p: &Props, id: &str) -> String {
         match p.sheet.pages[0].item(id).map(|i| &i.control) {
             Some(Control::Label { text, .. }) => text.clone(),
-            Some(Control::Edit { edit, .. }) => edit.text.clone(),
+            Some(Control::Edit { edit, .. }) => edit.text().to_string(),
             _ => panic!("no {id}"),
         }
     }

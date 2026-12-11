@@ -1663,7 +1663,7 @@ mod tests {
                     "{mode:?}: {file}"
                 );
                 let edit = rename_edit(e, mode);
-                assert_eq!(edit.text, label, "{mode:?}: {file}'s rename box");
+                assert_eq!(edit.text(), label, "{mode:?}: {file}'s rename box");
                 let sel = if mode == Hide { 0..label.len() } else { sel };
                 assert_eq!(edit.selection(), sel, "{mode:?}: {file}'s selection");
             }

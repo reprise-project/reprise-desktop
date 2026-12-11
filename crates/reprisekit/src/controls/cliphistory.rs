@@ -110,7 +110,7 @@ impl ClipHistory {
     /// Rank the rows for the filter: history order while it is empty, else
     /// the fuzzy matches best first. The highlight goes to the first row.
     fn refilter(&mut self) {
-        let query = self.edit.text.as_str();
+        let query = self.edit.text();
         self.shown = if query.is_empty() {
             (0..self.rows.len()).collect()
         } else {
@@ -149,9 +149,9 @@ impl ClipHistory {
                 self.remove_selected()
             }
             Key::Char(ek) => {
-                let before = self.edit.text.clone();
+                let before = self.edit.text().to_string();
                 self.edit.key(ek);
-                if self.edit.text != before {
+                if self.edit.text() != before {
                     self.refilter();
                 }
                 Event::None
@@ -549,7 +549,7 @@ mod tests {
         typed(&mut m, "xy");
         m.key(Key::Char(EditKey::Home { select: false }));
         assert_eq!(m.key(DEL), Event::None);
-        assert_eq!(m.edit().text, "y");
+        assert_eq!(m.edit().text(), "y");
     }
 
     #[test]
@@ -558,7 +558,7 @@ mod tests {
         typed(&mut m, "gam");
         assert_eq!(m.key(DEL), Event::Remove(102));
         assert!(m.list.items.is_empty());
-        assert_eq!(m.edit().text, "gam");
+        assert_eq!(m.edit().text(), "gam");
         assert_eq!(m.rows().len(), 2);
     }
 
@@ -668,7 +668,7 @@ mod tests {
     fn a_paste_filters_on_its_first_line() {
         let mut m = ClipHistory::new(rows(&["one", "two"]));
         m.paste("tw\nsecond line");
-        assert_eq!(m.edit().text, "tw");
+        assert_eq!(m.edit().text(), "tw");
         assert_eq!(m.list.items, vec!["two"]);
     }
 

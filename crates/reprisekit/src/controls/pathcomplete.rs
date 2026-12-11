@@ -190,11 +190,11 @@ impl PathComplete {
     /// An editing key into `edit`; returns whether the text, the selection or the list changed.
     pub fn edit(&mut self, edit: &mut TextEdit, ek: EditKey) -> bool {
         self.sync(edit);
-        let before = (edit.text.clone(), edit.selection(), self.rows.clone());
+        let before = (edit.text().to_string(), edit.selection(), self.rows.clone());
         self.typed = matches!(ek, EditKey::Insert(_));
         self.inline.key(edit, ek);
         self.refresh(edit);
-        before != (edit.text.clone(), edit.selection(), self.rows.clone())
+        before != (edit.text().to_string(), edit.selection(), self.rows.clone())
     }
 
     /// A paste into `edit`, completed as typing is.
@@ -226,9 +226,9 @@ impl PathComplete {
         if self.shut {
             return false;
         }
-        let before = (edit.text.clone(), self.rows.clone());
+        let before = (edit.text().to_string(), self.rows.clone());
         self.refresh(edit);
-        before != (edit.text.clone(), self.rows.clone())
+        before != (edit.text().to_string(), self.rows.clone())
     }
 
     /// A key while the field has the focus; true when the completion took it. Tab takes the
@@ -265,7 +265,7 @@ impl PathComplete {
             }
             _ => return false,
         }
-        self.seen.clone_from(&edit.text);
+        edit.text().clone_into(&mut self.seen);
         true
     }
 
@@ -276,17 +276,15 @@ impl PathComplete {
             return;
         };
         self.inline.drop_tail(edit);
+        let end = edit.text().len();
         if self.naming {
-            edit.text = label;
+            edit.replace_range(0..end, label);
         } else {
-            let Some((_, stem)) = split(&edit.text, self.scope) else {
+            let Some((_, stem)) = split(edit.text(), self.scope) else {
                 return;
             };
-            edit.text.truncate(stem);
-            edit.text.push_str(&self.written(&label));
+            edit.replace_range(stem..end, self.written(&label));
         }
-        let end = edit.text.len();
-        edit.set_selection(end, end);
         self.typed = false;
         self.refresh(edit);
     }
@@ -316,7 +314,7 @@ impl PathComplete {
     }
 
     fn sync(&mut self, edit: &mut TextEdit) {
-        if edit.text != self.seen {
+        if edit.text() != self.seen {
             self.reset();
         }
         self.inline.settle(edit);
@@ -332,7 +330,7 @@ impl PathComplete {
         if self.is_open() {
             self.list_at = at;
         }
-        self.seen.clone_from(&edit.text);
+        edit.text().clone_into(&mut self.seen);
     }
 
     /// A listed name as the field holds it.
@@ -346,8 +344,8 @@ impl PathComplete {
     fn fill(&mut self, edit: &mut TextEdit, typed: bool) {
         let query = self.inline.query(edit).to_string();
         let at_end = match self.inline.tail() {
-            Some(t) => edit.selection() == (t..edit.text.len()),
-            None => !edit.has_selection() && edit.caret() == edit.text.len(),
+            Some(t) => edit.selection() == (t..edit.text().len()),
+            None => !edit.has_selection() && edit.caret() == edit.text().len(),
         };
         let Some((dir_at, stem_at)) = split(&query, self.scope).filter(|_| at_end) else {
             self.inline.drop_tail(edit);

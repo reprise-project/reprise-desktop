@@ -1435,7 +1435,7 @@ mod tests {
         assert!(h.state.field_drag_ended(&source, true));
         let text = |h: &crate::harness::Harness| {
             let d = &h.state.dialogs.views[0].dialog;
-            d.field_edit().expect("the Run field").text.clone()
+            d.field_edit().expect("the Run field").text().to_string()
         };
         let end = std::time::Instant::now() + Duration::from_secs(3);
         while text(&h).is_empty() {
@@ -1475,7 +1475,7 @@ mod tests {
         assert!(h.state.field_drag_ended(&source, true));
         let text = |h: &crate::harness::Harness| {
             let d = &h.state.dialogs.views[0].dialog;
-            d.field_edit().expect("the Run field").text.clone()
+            d.field_edit().expect("the Run field").text().to_string()
         };
         let end = std::time::Instant::now() + Duration::from_secs(3);
         while c.side.source_ends.is_empty() {

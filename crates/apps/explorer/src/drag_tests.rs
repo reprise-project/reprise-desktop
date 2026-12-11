@@ -1914,7 +1914,7 @@ fn a_right_press_in_the_rename_box_keeps_it_and_one_in_the_address_field_focuses
     assert_eq!(ex.focus, crate::Focus::Address);
     let edit = ex.address.combo.edit.as_ref().expect("the field edits");
     assert!(
-        !edit.has_selection() && edit.caret() < edit.text.len(),
+        !edit.has_selection() && edit.caret() < edit.text().len(),
         "the caret moved to the press"
     );
 }
@@ -2065,7 +2065,7 @@ fn the_address_field_and_the_rename_box_copy_and_paste_text() {
     assert!(ex.key(ctrl(b'v'), &mut ctx).paste);
     ex.paste_text("b/c");
     let (_, ed) = ex.sv.edit.clone().expect("the box is up");
-    assert_eq!(ed.text, "bc.txt", "a name takes no slash");
+    assert_eq!(ed.text(), "bc.txt", "a name takes no slash");
 }
 
 fn ctrl_v() -> repriseapp::KeyInput {
@@ -2109,7 +2109,7 @@ fn a_paste_asked_in_the_address_field_lands_there_after_a_click_and_f2_open_a_re
         &mut ctx,
     );
     let (_, ed) = ex.sv.edit.clone().expect("the box is still up");
-    assert_eq!(ed.text, "a.txt");
+    assert_eq!(ed.text(), "a.txt");
     assert_eq!(ex.address.text(), "/srv/dataXPASTE");
 }
 
@@ -2178,10 +2178,7 @@ fn a_middle_click_in_a_folders_rename_box_pastes_at_the_press_and_opens_no_tab()
     assert_eq!(ex.tabs.strip.labels.len(), 1, "no tab opened behind");
     let pasted = repriseapp::Event::PastedPrimary("X".into());
     ex.event(repriseapp::MAIN, pasted, &mut ctx);
-    assert_eq!(
-        ex.sv.edit.as_ref().map(|(_, e)| e.text.as_str()),
-        Some("XBox")
-    );
+    assert_eq!(ex.sv.edit.as_ref().map(|(_, e)| e.text()), Some("XBox"));
 }
 
 #[test]
@@ -2231,7 +2228,7 @@ fn a_paste_asked_in_a_rename_box_since_closed_reaches_neither_the_next_box_nor_t
         &mut ctx,
     );
     let (_, ed) = ex.sv.edit.clone().expect("the second box is up");
-    assert_eq!(ed.text, "a.txt");
+    assert_eq!(ed.text(), "a.txt");
     assert_eq!(ex.address.text(), place);
 }
 

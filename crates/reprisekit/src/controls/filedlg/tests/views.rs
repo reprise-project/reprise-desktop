@@ -406,7 +406,7 @@ fn a_reader_scrolls_a_file_in_and_focuses_the_buttons_without_pressing_them() {
         Focus::Cancel,
         "Cancel takes the keyboard and cancels nothing"
     );
-    d.filename.text = "a.txt".into();
+    d.filename.set_text("a.txt");
     assert!(matches!(
         d.focus_at(&t, px, R, mid(lay.accept)),
         Event::Redraw

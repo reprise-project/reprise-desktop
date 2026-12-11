@@ -337,7 +337,7 @@ impl Explorer {
         let Some((i, ed)) = self.sv.edit.take() else {
             return Reply::none();
         };
-        Reply::redraw().and(self.rename_to(i, &ed.text, ctx))
+        Reply::redraw().and(self.rename_to(i, ed.text(), ctx))
     }
 
     fn rename_to(&mut self, i: usize, text: &str, ctx: &mut Ctx) -> Reply {
@@ -742,7 +742,7 @@ mod tests {
         let (_, edit) = ex.sv.edit.as_mut().expect("the rename box");
         edit.key(EditKey::End { select: false });
         typed(&mut ex, &mut ctx, "6");
-        assert_eq!(ex.sv.edit.as_ref().unwrap().1.text, "HOLIDAY 202");
+        assert_eq!(ex.sv.edit.as_ref().unwrap().1.text(), "HOLIDAY 202");
         assert_eq!(
             ex.rename_balloon.as_deref(),
             Some("This drive's name can be at most 11 characters long.")
@@ -780,7 +780,7 @@ mod tests {
         edit.key(EditKey::End { select: false });
         ex.ask_paste();
         assert!(ex.paste_text(" 2026 SUMMER").redraw);
-        assert_eq!(ex.sv.edit.as_ref().unwrap().1.text, "HOLIDAY 202");
+        assert_eq!(ex.sv.edit.as_ref().unwrap().1.text(), "HOLIDAY 202");
         assert_eq!(
             ex.rename_balloon.as_deref(),
             Some("This drive's name can be at most 11 characters long.")
@@ -820,7 +820,7 @@ mod tests {
         ex.sv.selection.set_only(Some(0));
         ex.run(Command::Rename, &mut ctx);
         let (_, edit) = ex.sv.edit.as_mut().expect("the rename box");
-        *edit = TextEdit::new(edit.text.replacen('a', "b", 1), false);
+        *edit = TextEdit::new(edit.text().replacen('a', "b", 1), false);
         ex.commit_rename(&mut ctx);
         ex.finish_puts(&mut ctx);
         assert_eq!(ex.redo, None, "nothing to redo before an undo");
@@ -851,7 +851,7 @@ mod tests {
         ex.sv.selection.set_only(Some(0));
         ex.run(Command::Rename, &mut ctx);
         let (_, edit) = ex.sv.edit.as_mut().expect("the rename box");
-        *edit = TextEdit::new(edit.text.replacen('a', "b", 1), false);
+        *edit = TextEdit::new(edit.text().replacen('a', "b", 1), false);
         ex.commit_rename(&mut ctx);
         ex.finish_puts(&mut ctx);
         assert_eq!(names(dir.path()), ["b.txt"]);
@@ -966,6 +966,6 @@ mod tests {
 
         assert!(ex.dialog().is_some(), "the box says why");
         let (i, edit) = ex.sv.edit.as_ref().expect("the other rename box");
-        assert_eq!((*i, edit.text.as_str()), (1, "typing"));
+        assert_eq!((*i, edit.text()), (1, "typing"));
     }
 }

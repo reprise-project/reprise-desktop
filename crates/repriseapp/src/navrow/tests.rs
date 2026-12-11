@@ -334,7 +334,7 @@ fn a_retyped_address_edits_the_typed_text_selected() {
         .edit
         .as_ref()
         .expect("an editable field");
-    assert_eq!(edit.text, "zzz");
+    assert_eq!(edit.text(), "zzz");
     assert_eq!(edit.selected_text(), "zzz", "typing again replaces it");
 }
 
@@ -382,7 +382,7 @@ fn a_shift_pick_is_offered_on_shift_up_and_a_middle_press_pastes_at_the_press() 
     n.key(&alt('d' as u32));
     let typed_from = n
         .focused_edit()
-        .map(|e| e.text.clone())
+        .map(|e| e.text().to_string())
         .expect("the address edits");
     let al = addressbar::field_layout(&n.row.crumbs.edit, l.address, &ctx.theme.controls());
     let t = al.combo.text;
@@ -391,7 +391,7 @@ fn a_shift_pick_is_offered_on_shift_up_and_a_middle_press_pastes_at_the_press() 
     assert!(crate::keys::take_clipboard().paste_primary);
     assert_eq!(n.paste("x"), Some(Out::Redraw));
     assert_eq!(
-        n.focused_edit().map(|e| e.text.clone()),
+        n.focused_edit().map(|e| e.text().to_string()),
         Some(format!("x{typed_from}"))
     );
 }

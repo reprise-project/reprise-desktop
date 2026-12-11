@@ -267,7 +267,7 @@ impl FileDlg {
         match hit {
             Some(Hit::Completion(i)) => {
                 self.complete.take(&mut self.filename, i);
-                self.typed = self.filename.text.clone();
+                self.typed = self.filename.text().to_string();
                 Event::Redraw
             }
             Some(Hit::ToolBar(i)) => self.toolbar_click(i),
