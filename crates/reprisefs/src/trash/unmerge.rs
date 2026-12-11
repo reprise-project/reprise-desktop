@@ -399,7 +399,7 @@ fn bin_folder(
                 && original_path(text, top.or(root.parent())).as_ref() == Some(&b.original))
     };
     let stem = item_name(&b.files)?;
-    for name in crate::names::numbered(stem, |n| format!(".{n}")) {
+    for name in super::stems(stem) {
         let made = match bin.read_info(&info_name(&name)) {
             Ok(text) if ours(&text) => match bin.stat(&name) {
                 Some(st) if st.st_mode & libc::S_IFMT == libc::S_IFDIR => false,

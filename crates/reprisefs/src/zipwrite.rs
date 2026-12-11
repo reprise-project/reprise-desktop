@@ -1664,11 +1664,12 @@ fn temp_beside(zip: &Path, before: &std::fs::Metadata) -> std::io::Result<(Locke
 }
 
 /// Removes what rewrites whose process died left in the folder `dir` of `zip`: this user's
-/// `.<name>.<tag>.zipwrite` files, of `zip` or of any `.zip`, that no rewrite holds locked and nothing
-/// wrote to for `stale`.
+/// `.<name>.<tag>.zipwrite` files, of `zip` (its name cut as a long one is in its temp names) or of
+/// any `.zip`, that no rewrite holds locked and nothing wrote to for `stale`.
 fn sweep_temps(dir: &Path, zip: &Path, stale: Duration) {
     use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
-    let own = zip.file_name().map(|n| n.to_string_lossy().into_owned());
+    let own = (zip.file_name())
+        .map(|n| crate::ops::temp_part(&n.to_string_lossy(), TEMP_SUFFIX).to_owned());
     let Ok(kids) = std::fs::read_dir(dir) else {
         return;
     };
@@ -2546,6 +2547,21 @@ mod tests {
         );
         assert!(!tmp.exists());
         assert_eq!(temp_of("a (2).zip"), None);
+    }
+
+    #[test]
+    fn a_zip_with_a_240_byte_name_takes_a_paste_and_a_temp_left_beside_it_is_swept() {
+        let (_t, zip) = zip_of(&[("a.txt", "a")], &[("b.txt", "b")]);
+        let long = zip.with_file_name("z".repeat(236) + ".zip");
+        std::fs::rename(&zip, &long).unwrap();
+        paste(&long, &["b.txt"]).unwrap();
+        assert_eq!(held(&long), ["a.txt", "b.txt"]);
+        let (f, left) = crate::ops::create_temp_ending(&long, None, TEMP_SUFFIX).unwrap();
+        f.set_modified(std::time::SystemTime::now() - Duration::from_secs(60))
+            .unwrap();
+        drop(f);
+        sweep_temps(long.parent().unwrap(), &long, Duration::from_secs(1));
+        assert!(!left.exists(), "{}", left.display());
     }
 
     #[test]
