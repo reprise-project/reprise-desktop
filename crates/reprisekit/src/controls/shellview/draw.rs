@@ -110,6 +110,7 @@ pub fn draw(
     if matches!(sv.mode, Mode::Details) {
         let (lv, lv_lay) = details_in(sv, lay);
         listview::draw(c, text, p, &lv, &lv_lay, bars, px);
+        draw_band(c, p, sv, lv_lay.body);
         super::note::draw(c, text, p, sv, lay, px);
         return;
     }
@@ -167,11 +168,15 @@ pub fn draw(
             axis_lit(bars, Axis::Horizontal),
         );
     }
-    if let Some(m) = sv.marquee {
-        let m = m.intersect(&lay.body).scaled(s);
-        if !m.is_empty() {
-            crate::look::widgets::draw_marquee(c, p, m, cs.window_text);
-        }
-    }
+    draw_band(c, p, sv, lay.body);
     super::note::draw(c, text, p, sv, lay, px);
+}
+
+/// The marquee band, cut to `area`: the rows, never Details' column header.
+fn draw_band(c: &mut Canvas, p: &Paint, sv: &ShellView, area: Rect) {
+    let Some(m) = sv.marquee else { return };
+    let m = m.intersect(&area).scaled(p.s);
+    if !m.is_empty() {
+        crate::look::widgets::draw_marquee(c, p, m, p.cs.window_text);
+    }
 }

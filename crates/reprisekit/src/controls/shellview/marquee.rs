@@ -1,6 +1,6 @@
 //! A marquee drag over the view, armed by a press on its background.
 
-use super::{Layout, Mode, ShellView, hstep, scroll};
+use super::{Layout, Mode, ShellView, cells_area, hstep, scroll};
 use crate::selection;
 use std::collections::BTreeSet;
 
@@ -66,15 +66,17 @@ impl MarqueeDrag {
         before != (sv.selection.set.clone(), sv.marquee)
     }
 
-    /// The way the view scrolls toward a pointer past the body's edge: sideways in List, else
-    /// up or down. None while the band is not up or the pointer is inside.
+    /// The way the view scrolls toward a pointer past the rows' edge (Details' header is past
+    /// it): sideways in List, else up or down. None while the band is not up or the pointer is
+    /// inside.
     pub fn edge(&self, sv: &ShellView, lay: &Layout) -> Option<i32> {
         if !self.shown {
             return None;
         }
+        let rows = cells_area(sv, lay);
         let (at, low, high) = match sv.mode {
-            Mode::List => (self.to.0, lay.body.x, lay.body.right()),
-            _ => (self.to.1, lay.body.y, lay.body.bottom()),
+            Mode::List => (self.to.0, rows.x, rows.right()),
+            _ => (self.to.1, rows.y, rows.bottom()),
         };
         match at {
             _ if at < low => Some(-1),
@@ -258,6 +260,17 @@ mod tests {
             l.cells[0].y + 1,
             "the corner moved with the content"
         );
+    }
+
+    #[test]
+    fn in_details_a_pointer_on_the_header_scrolls_up() {
+        let mut sv = view(60, Mode::Details);
+        sv.top = 10;
+        let l = lay(&sv);
+        let below = l.cells[12];
+        let mut m = MarqueeDrag::press(&sv, &l, (below.x + 1, below.y + 1), false);
+        m.motion(&mut sv, &l, (below.x + 20, l.body.y + 2));
+        assert_eq!(m.edge(&sv, &l), Some(-1));
     }
 
     #[test]
