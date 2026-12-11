@@ -7,6 +7,7 @@
 //! what it asked for fails and holds nothing.
 
 use reprisebus::desklock::RETRY;
+use reprisebus::peer::Placement;
 use std::collections::{HashMap, HashSet};
 use std::os::fd::OwnedFd;
 use std::sync::{Arc, Mutex};
@@ -873,8 +874,18 @@ fn request_sender(handle: &str) -> Option<String> {
 /// The pid of the app whose request `handle` is, 0 when the bus can't say.
 async fn app_pid(conn: &zbus::Connection, handle: &ObjectPath<'_>) -> u32 {
     match request_sender(handle.as_str()) {
-        Some(app) => reprisebus::peer::pid(conn, &app).await.unwrap_or(0),
+        Some(app) => holder_pid(reprisebus::peer::placed_pid(conn, &app).await),
         None => 0,
+    }
+}
+
+/// The pid a logout hold names. A Flatpak's bus connection is its bus proxy's, which draws no
+/// window, so it names 0 and the compositor matches the hold by app id; a snap talks to the bus
+/// itself and keeps its pid.
+fn holder_pid(placed: Option<(u32, Placement)>) -> u32 {
+    match placed {
+        Some((pid, Placement::Host { .. } | Placement::Snap { .. })) => pid,
+        _ => 0,
     }
 }
 
@@ -2093,6 +2104,27 @@ mod tests {
                 [(explorer.0.to_string(), explorer.1.to_string(), explorer.2)]
             );
         });
+    }
+
+    #[test]
+    fn holder_pid_is_zero_for_a_flatpak_and_the_pid_for_a_snap_or_host_program() {
+        use super::{Placement, holder_pid};
+        let flatpak = Placement::Flatpak {
+            app_id: Some("org.example.App".into()),
+        };
+        let snap = Placement::Snap {
+            app_id: Some("example_app".into()),
+        };
+        let host = Placement::Host { desktop_id: None };
+        assert_eq!(
+            holder_pid(Some((4242, flatpak))),
+            0,
+            "a Flatpak's bus proxy"
+        );
+        assert_eq!(holder_pid(Some((4242, snap))), 4242, "a snap");
+        assert_eq!(holder_pid(Some((4242, host))), 4242, "a host program");
+        assert_eq!(holder_pid(Some((4242, Placement::Unknown))), 0, "unplaced");
+        assert_eq!(holder_pid(None), 0, "a sender the bus can't place");
     }
 
     #[test]
