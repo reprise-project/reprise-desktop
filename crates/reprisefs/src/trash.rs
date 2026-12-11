@@ -312,10 +312,14 @@ impl Bins {
     /// disk changes: a trash that would be made counts when its folder is
     /// writable.
     pub fn bin_for(&self, path: &Path, make: bool) -> Option<PathBuf> {
+        self.bin_at(&real(path).ok()?, make)
+    }
+
+    /// [`Bins::bin_for`] of `real`, a path whose folder's links are resolved ([`real`]).
+    fn bin_at(&self, real: &Path, make: bool) -> Option<PathBuf> {
         // By the folder holding it: a mount point itself is an entry on
         // the drive below.
-        let real = real(path).ok()?;
-        let top = self.topdir(real.parent().unwrap_or(&real));
+        let top = self.topdir(real.parent().unwrap_or(real));
         if top == self.home_top() {
             return Some(self.home.clone());
         }
@@ -326,7 +330,7 @@ impl Bins {
         if places::statvfs_totals(top).is_some_and(|(total, _)| total == 0) {
             return None;
         }
-        // Resolving the path above brought an automount up; what it mounted decides, as it will
+        // Resolving the path brought an automount up; what it mounted decides, as it will
         // for the delete job.
         if self.automounts.contains(top)
             && fs_on_top(top).is_some_and(|fs| places::unlisted_fs(&fs))
@@ -447,46 +451,13 @@ impl Bins {
         path: &Path,
         known: Option<bincap::Measured>,
     ) -> io::Result<(Trashed, Vec<PathBuf>)> {
-        self.trash_capped(path, known, true, None)
+        self.trash_capped(path, known)
     }
 
-    /// [`Bins::trash`] erasing nothing, the trash left over its cap until the next item comes in:
-    /// where a Restore's Yes sends the file holding a name, while it is the item `id` (device and
-    /// inode). Another item that took the name since stays or goes back, and fails as
-    /// [`bindir::changed`].
-    pub(crate) fn trash_unpurged(&self, path: &Path, id: (u64, u64)) -> io::Result<Trashed> {
-        use std::os::fd::AsFd;
-        // Held only to know the item by after the move, as in `BinDir::take`.
-        let held = crate::ops::at::open_at(
-            crate::ops::at::cwd(),
-            &crate::ops::at::c_path(path)?,
-            libc::O_PATH | libc::O_NOFOLLOW,
-        )?;
-        let held_id = || {
-            crate::ops::at::stat_fd(held.as_fd())
-                .ok()
-                .map(|st| (st.st_dev, st.st_ino))
-        };
-        if held_id() != Some(id) {
-            return Err(bindir::changed());
-        }
-        #[cfg(test)]
-        bindir::before_move();
-        let (t, _) = self.trash_capped(path, None, false, Some(id))?;
-        if crate::undo::file_id(&t.files).is_some_and(|moved| Some(moved) == held_id()) {
-            return Ok(t);
-        }
-        match restore(&t) {
-            Ok(left) if left.is_empty() => {}
-            Ok(_) => log::warn!("trash: part of {} stays in the bin", t.files.display()),
-            Err(e) => log::warn!("trash: {} stays in the bin: {e}", t.files.display()),
-        }
-        Err(bindir::changed())
-    }
-
-    /// [`Bins::trash_unpurged`] of `name` in the open folder `dir`, known as `path`, into the trash
-    /// at `root`, never through a link, while it is the item `id` ([`BinDir::take`]): a drive
-    /// Restore sends the file holding its name there.
+    /// Move `name` in the open folder `dir`, known as `path`, into the trash at `root`, never
+    /// through a link, while it is the item `id` (device and inode, [`BinDir::take`]), erasing
+    /// nothing there: a drive Restore sends the file holding its name there. Another item that took
+    /// the name since stays, and fails as [`bindir::changed`].
     pub(crate) fn trash_beneath(
         &self,
         root: &Path,
@@ -507,8 +478,9 @@ impl Bins {
         Ok(t)
     }
 
-    /// [`Bins::trash_beneath`] into the trash [`Bins::bin_for`] picks for `path`, refusing an item
-    /// bigger than its cap: a restore merge sends a file it replaces there from the folder it holds.
+    /// [`Bins::trash_beneath`] into the trash [`Bins::bin_for`] picks for `dir`, refusing an item
+    /// bigger than its cap: a restore sends a file it replaces there from the folder it holds. The
+    /// home trash records `path`; a drive trash records where `dir` is now.
     pub(crate) fn trash_held(
         &self,
         (dir, name): (std::os::fd::BorrowedFd, &std::ffi::CStr),
@@ -516,7 +488,10 @@ impl Bins {
         id: (u64, u64),
     ) -> io::Result<Trashed> {
         let no_bin = || io::Error::new(io::ErrorKind::CrossesDevices, tr!("trash-no-bin"));
-        let root = self.bin_for(path, true).ok_or_else(no_bin)?;
+        let real = bindir::kernel_name(dir)
+            .ok_or_else(bindir::changed)?
+            .join(std::ffi::OsStr::from_bytes(name.to_bytes()));
+        let root = self.bin_at(&real, true).ok_or_else(no_bin)?;
         let size = crate::ops::at::stat_at(dir, name)?.st_size;
         if u64::try_from(size).unwrap_or(0) > self.cap(&root) {
             return Err(io::Error::new(
@@ -524,10 +499,9 @@ impl Bins {
                 tr!("trash-too-big"),
             ));
         }
-        // A drive trash records the path relative to the drive's top, so by its real folder.
         let path = match root == self.home {
             true => absolutize(path)?,
-            false => real(path)?,
+            false => real,
         };
         self.trash_beneath(&root, (dir, name), &path, id)
             .map_err(|e| match e.raw_os_error() {
@@ -536,14 +510,10 @@ impl Bins {
             })
     }
 
-    /// `id`, when given, is the item `path` must still be as it moves ([`BinDir::take`]); only a
-    /// drive trash checks it.
     fn trash_capped(
         &self,
         path: &Path,
         known: Option<bincap::Measured>,
-        make_room: bool,
-        id: Option<(u64, u64)>,
     ) -> io::Result<(Trashed, Vec<PathBuf>)> {
         let root = self
             .bin_for(path, true)
@@ -570,13 +540,10 @@ impl Bins {
         }
         // Taken before the walk, so the item that moves is the one measured.
         let drive_id = match topdir_of(&root) {
-            Some(_) if root != self.home => Some(match id {
-                Some(id) => id,
-                None => {
-                    use std::os::unix::fs::MetadataExt;
-                    std::fs::symlink_metadata(&path).map(|m| (m.dev(), m.ino()))?
-                }
-            }),
+            Some(_) if root != self.home => {
+                use std::os::unix::fs::MetadataExt;
+                Some(std::fs::symlink_metadata(&path).map(|m| (m.dev(), m.ino()))?)
+            }
             _ => None,
         };
         let cap = self.cap(&root);
@@ -603,10 +570,7 @@ impl Bins {
         };
         bincap::took(&root, &t, size, before);
         let name = t.files.file_name().unwrap_or_default();
-        let purged = match make_room {
-            true => bincap::make_room(&root, cap, name),
-            false => Vec::new(),
-        };
+        let purged = bincap::make_room(&root, cap, name);
         Ok((t, purged))
     }
 
@@ -1029,13 +993,22 @@ pub fn restore_free(t: &Trashed) -> io::Result<(PathBuf, LeftOut)> {
         return restored_from_drive(&bin, t, to);
     }
     std::fs::create_dir_all(dir)?;
+    land_numbered(t, (dir, dir), name)
+}
+
+/// Move home trash item `t` to `name` in the folder at `into`, numbering a taken name, and return
+/// where it landed, under `shown`, and what stayed in the bin.
+fn land_numbered(
+    t: &Trashed,
+    (into, shown): (&Path, &Path),
+    name: &std::ffi::OsStr,
+) -> io::Result<(PathBuf, LeftOut)> {
     let never = AtomicBool::new(false);
     for candidate in crate::names::numbered(name, crate::names::paren) {
-        let to = dir.join(candidate);
-        match move_to_free_until(&t.files, &to, &never) {
+        match move_to_free_until(&t.files, &into.join(&candidate), &never) {
             Ok(left) => {
                 forget_restored(t);
-                return Ok((to, left));
+                return Ok((shown.join(candidate), left));
             }
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
             Err(e) => return Err(e),
@@ -1064,7 +1037,7 @@ pub struct RestoredOver {
 /// `over.files` lists going to the bin before the one coming in takes its name, and a file not
 /// listed staying in the bin inside `t`. Anything changed since the prompt is not replaced, nor is
 /// a folder whose merge would put a file onto a folder: `t` comes back numbered beside it
-/// ([`restore_free`]). What goes to the bin erases nothing there ([`Bins::trash_unpurged`]).
+/// ([`restore_free`]). What goes to the bin erases nothing there ([`Bins::trash_held`]).
 pub fn restore_over(
     t: &Trashed,
     over: &Replacing,
@@ -1121,43 +1094,44 @@ pub fn restore_over(
             merged: steps.unwrap_or_default(),
         });
     }
-    // On a drive, the file goes to the bin by its folder, opened from the drive's top through no
-    // link, and the item comes back into that same folder.
-    let beneath = match topdir_of(root) {
-        Some(top) => {
-            let (Some(dir), Some(name)) = (t.original.parent(), t.original.file_name()) else {
-                return Err(bindir::outside());
-            };
-            Some((
-                bindir::open_beneath(top, dir)?,
-                crate::ops::at::c_name(name)?,
-            ))
-        }
-        None => None,
+    // The file goes to the bin from its folder, held open (on a drive opened from the drive's top
+    // through no link), and the item comes back into that same folder.
+    let (Some(dir), Some(name)) = (t.original.parent(), t.original.file_name()) else {
+        return Err(bindir::outside());
     };
+    let entry = crate::ops::at::c_name(name)?;
     let id = over.seen.id();
-    let held = match &beneath {
-        Some((at, name)) => bins.trash_beneath(root, (at.as_fd(), name), &t.original, id)?,
-        None => bins.trash_unpurged(&t.original, id)?,
+    let drive = topdir_of(root);
+    let at = match drive {
+        Some(top) => bindir::open_beneath(top, dir)?,
+        None => {
+            use crate::ops::at::{c_path, cwd, open_at};
+            open_at(cwd(), &c_path(dir)?, libc::O_PATH | libc::O_DIRECTORY)?
+        }
+    };
+    let held = match drive {
+        Some(_) => bins.trash_beneath(root, (at.as_fd(), &entry), &t.original, id)?,
+        None => bins.trash_held((at.as_fd(), &entry), &t.original, id)?,
     };
     #[cfg(test)]
     if let Some(then) = crate::ops::AFTER_BINNING.get() {
         then(&t.original, stop);
     }
-    let back = match &beneath {
-        Some((at, _)) => restore_free_in(t, at.as_fd()).map(landed),
-        None => freely(t),
+    let back = match drive {
+        Some(_) => restore_free_in(t, at.as_fd()),
+        None => {
+            use std::os::fd::AsRawFd;
+            let into = Path::new("/proc/self/fd").join(at.as_raw_fd().to_string());
+            land_numbered(t, (&into, &bindir::held_name(at.as_fd(), dir)), name)
+        }
     };
-    match back {
+    match back.map(landed) {
         Ok(back) => Ok(RestoredOver {
             replaced: Some(held),
             ..back
         }),
         Err(e) => {
-            let back = match &beneath {
-                Some((at, name)) => put_back_beneath(&held, &e, at.as_fd(), name),
-                None => put_back(&held, &e),
-            };
+            let back = put_back_beneath(&held, &e, at.as_fd(), &entry);
             Err(match back {
                 Ok(()) => e,
                 Err(stays) => io::Error::new(e.kind(), stays),
@@ -1190,13 +1164,8 @@ fn now() -> i64 {
         .unwrap_or(0)
 }
 
-/// Put `held`, sent to the bin for a restore that then failed with `failed`, back where it was;
-/// when it stays in the bin, the error text saying so.
-pub(crate) fn put_back(held: &Trashed, failed: &io::Error) -> Result<(), String> {
-    put_back_as(held, failed, restore(held))
-}
-
-/// [`put_back`] of `held` to `name` in the open folder `dir`, never through a link.
+/// Put `held`, sent to the bin for a restore that then failed with `failed`, back to `name` in the
+/// open folder `dir`, never through a link; when it stays in the bin, the error text saying so.
 pub(crate) fn put_back_beneath(
     held: &Trashed,
     failed: &io::Error,
@@ -1204,23 +1173,9 @@ pub(crate) fn put_back_beneath(
     name: &std::ffi::CStr,
 ) -> Result<(), String> {
     let again = match unmerge::put_back(held, dir, name) {
-        Ok(Ok(())) => Ok(LeftOut::default()),
-        Ok(Err(why)) => Err(io::Error::other(why.to_string())),
-        Err(e) => Err(e),
-    };
-    put_back_as(held, failed, again)
-}
-
-/// [`put_back`]'s answer, `again` being how the move back went.
-fn put_back_as(
-    held: &Trashed,
-    failed: &io::Error,
-    again: io::Result<LeftOut>,
-) -> Result<(), String> {
-    let again = match again {
-        Ok(left) if left.is_empty() => return Ok(()),
-        Ok(_) => "part of it stayed".to_string(),
-        Err(again) => again.to_string(),
+        Ok(Ok(())) => return Ok(()),
+        Ok(Err(why)) => why.to_string(),
+        Err(e) => e.to_string(),
     };
     log::warn!(
         "trash: {} stays in the bin after a failed restore over it: {again}",
@@ -3011,16 +2966,18 @@ mod tests {
         let root = drive.join(format!(".Trash-{}", uid()));
         fs::create_dir(&root).unwrap();
 
-        let by_path = bins.trash_unpurged(&src, other).unwrap_err();
         let dir = open_dir(cwd(), &c_path(&drive).unwrap(), true).unwrap();
         let name = c_name(std::ffi::OsStr::new("x.txt")).unwrap();
-        let by_fd = bins.trash_beneath(&root, (dir.as_fd(), &name), &src, other);
+        let held = bins
+            .trash_held((dir.as_fd(), &name), &src, other)
+            .unwrap_err();
+        let beneath = bins.trash_beneath(&root, (dir.as_fd(), &name), &src, other);
 
         assert_eq!(
-            by_path.to_string(),
+            held.to_string(),
             "the item holding its name changed as it went to the Recycle Bin"
         );
-        assert_eq!(by_fd.unwrap_err().to_string(), by_path.to_string());
+        assert_eq!(beneath.unwrap_err().to_string(), held.to_string());
         assert_eq!(read(&src), "theirs");
         assert!(names(&root.join("files")).is_empty());
         assert!(names(&root.join("info")).is_empty());
@@ -3047,10 +3004,10 @@ mod tests {
         };
         let dir = open_dir(cwd(), &c_path(&drive).unwrap(), true).unwrap();
         let name = c_name(std::ffi::OsStr::new("x.txt")).unwrap();
-        let tries: [&dyn Fn((u64, u64)) -> io::Result<Trashed>; 2] =
-            [&|id| bins.trash_unpurged(&src, id), &|id| {
-                bins.trash_beneath(&root, (dir.as_fd(), &name), &src, id)
-            }];
+        let tries: [&dyn Fn((u64, u64)) -> io::Result<Trashed>; 2] = [
+            &|id| bins.trash_held((dir.as_fd(), &name), &src, id),
+            &|id| bins.trash_beneath(&root, (dir.as_fd(), &name), &src, id),
+        ];
 
         for (i, binned) in tries.iter().enumerate() {
             fs::write(&src, "mine").unwrap();
@@ -3270,6 +3227,84 @@ mod tests {
             .map(|p| read(&p))
             .collect();
         assert_eq!(binned, ["new r"]);
+    }
+
+    #[test]
+    fn a_restore_over_a_file_bins_it_from_its_folder_not_a_link_at_its_name() {
+        use std::os::unix::fs::MetadataExt;
+        let (t, bins, _drive, _cap) = capped();
+        let home = t.path().join("home");
+        let work = home.join("Work");
+        fs::create_dir_all(&work).unwrap();
+        let src = work.join("x.txt");
+        fs::write(&src, "old").unwrap();
+        let (put, _) = bins.trash(&src).unwrap();
+        fs::write(&src, "new").unwrap();
+        let theirs = home.join("elsewhere/x.txt");
+        fs::create_dir(home.join("elsewhere")).unwrap();
+        fs::write(&theirs, "theirs").unwrap();
+        let ctime = |p: &Path| fs::symlink_metadata(p).map(|m| (m.ctime(), m.ctime_nsec()));
+        let untouched = ctime(&theirs).unwrap();
+        let over = Replacing {
+            seen: crate::replace::Seen::of(&src).unwrap(),
+            files: Default::default(),
+        };
+
+        let (dir, at) = (work.clone(), home.clone());
+        crate::bindir::BEFORE_MOVE.set(Some(Box::new(move || {
+            // Longer than the clock's tick, so a rename of `theirs` would change its ctime.
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            fs::rename(&dir, at.join("away")).unwrap();
+            std::os::unix::fs::symlink(at.join("elsewhere"), &dir).unwrap();
+        })));
+        let back = restore_over(&put, &over, &bins, &AtomicBool::new(false));
+        crate::bindir::BEFORE_MOVE.set(None);
+
+        assert_eq!(read(&theirs), "theirs");
+        assert_eq!(
+            ctime(&theirs).unwrap(),
+            untouched,
+            "their x.txt never moved"
+        );
+        assert_eq!(read(&home.join("away/x.txt")), "old");
+        let back = back.unwrap();
+        assert_eq!(back.to, home.join("away/x.txt"));
+        assert!(back.left.is_empty());
+        assert_eq!(read(&back.replaced.unwrap().files), "new");
+        assert!(!put.files.exists() && !put.info.exists());
+    }
+
+    #[test]
+    fn a_file_binned_from_a_held_folder_on_a_drive_is_recorded_where_that_folder_is() {
+        use crate::ops::at::{c_name, c_path, cwd, open_at};
+        use std::os::fd::AsFd;
+        let (_t, bins, drive) = drives();
+        let sub = drive.join("D/sub");
+        fs::create_dir_all(&sub).unwrap();
+        fs::create_dir(drive.join("elsewhere")).unwrap();
+        let src = sub.join("r.txt");
+        fs::write(&src, "r").unwrap();
+        let id = crate::undo::file_id(&src).unwrap();
+        let held = open_at(
+            cwd(),
+            &c_path(&sub).unwrap(),
+            libc::O_PATH | libc::O_DIRECTORY,
+        )
+        .unwrap();
+        fs::rename(&sub, drive.join("away")).unwrap();
+        std::os::unix::fs::symlink(drive.join("elsewhere"), &sub).unwrap();
+
+        let name = c_name(std::ffi::OsStr::new("r.txt")).unwrap();
+        let binned = bins.trash_held((held.as_fd(), &name), &src, id).unwrap();
+
+        assert!(
+            binned.files.starts_with(&drive),
+            "{}",
+            binned.files.display()
+        );
+        assert_eq!(read(&binned.files), "r");
+        let recorded = trashed(&binned.files).unwrap().original;
+        assert_eq!(recorded, drive.join("away/r.txt"));
     }
 
     /// The Cancel ends the merge as having landed, so only the merge's own list can tell it.

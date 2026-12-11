@@ -1637,14 +1637,17 @@ fn merge_held(
     // Everything not kept is in `dest` by now; a folder that will not go (a
     // file appeared in it meanwhile) is left behind rather than failing a
     // merge that happened.
-    if moving
-        && !kept
-        && let Err(e) = gone.map_or_else(|| Err(io::ErrorKind::NotFound.into()), remove_gone)
-    {
-        log::warn!(
-            "reprisefs: merged {}, but cannot remove it: {e}",
-            src.shown.display()
-        );
+    if moving && !kept {
+        let removed = match gone {
+            Some(gone) => remove_gone(gone).map_err(|e| e.to_string()),
+            None => Err("its folder could not be held".to_string()),
+        };
+        if let Err(why) = removed {
+            log::warn!(
+                "reprisefs: merged {}, but cannot remove it: {why}",
+                src.shown.display()
+            );
+        }
     }
     Ok(left)
 }
