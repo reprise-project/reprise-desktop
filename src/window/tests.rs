@@ -4152,3 +4152,62 @@ fn a_focused_window_given_a_minimized_owner_hides_with_it() {
     assert!(c.heard_suspended(dialog));
     assert_eq!(h.state.focused, Some(other.id));
 }
+
+/// Switches `t` to the client's frame and back, letting it draw the size each switch asks for;
+/// the frame after each switch.
+fn frame_after_switching_frames(
+    h: &mut crate::harness::Harness,
+    c: &mut crate::harness::TestClient,
+    t: crate::harness::Toplevel,
+) -> [crate::raster::Rect; 2] {
+    [true, false].map(|csd| {
+        h.state.set_csd(t.id, csd);
+        h.roundtrip(c);
+        let asked = c.side.shells[t.shell].asked();
+        h.resize_self(c, t, asked.0, asked.1);
+        h.roundtrip(c);
+        h.state.win(t.id).unwrap().frame_rect()
+    })
+}
+
+#[test]
+fn a_maximized_frame_switch_keeps_the_usable_area() {
+    let mut h = forgetful();
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    h.state.set_maximized(t.id, true);
+    h.roundtrip(&mut c);
+    let asked = c.side.shells[t.shell].asked();
+    h.resize_self(&mut c, t, asked.0, asked.1);
+    let area = h.state.usable_area_for_window(t.id);
+    assert_eq!(h.state.win(t.id).unwrap().frame_rect(), area);
+    assert_eq!(
+        frame_after_switching_frames(&mut h, &mut c, t),
+        [area, area]
+    );
+    assert!(h.state.win(t.id).unwrap().maximized);
+}
+
+#[test]
+fn a_half_snapped_frame_switch_keeps_its_zone() {
+    let mut h = forgetful();
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    let area = h.state.usable_area_for_window(t.id);
+    let half = crate::raster::Rect::new(area.x, area.y, area.width / 2, area.height);
+    h.state.snap_to_zone(t.id, half);
+    h.roundtrip(&mut c);
+    let asked = c.side.shells[t.shell].asked();
+    h.resize_self(&mut c, t, asked.0, asked.1);
+    assert_eq!(h.state.win(t.id).unwrap().frame_rect(), half);
+    assert_eq!(
+        frame_after_switching_frames(&mut h, &mut c, t),
+        [half, half]
+    );
+    let win = h.state.win(t.id).unwrap();
+    assert_eq!(
+        win.zone.as_ref().map(|z| z.at),
+        Some((half.x, half.y)),
+        "the zone still holds the window"
+    );
+}

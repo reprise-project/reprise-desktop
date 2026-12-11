@@ -301,20 +301,6 @@ impl State {
         self.scene.reorder_in_place(&nodes);
     }
 
-    /// Lay mapped `w`'s frame out again around a client that stays where it is.
-    fn reframe(&mut self, w: WindowId) {
-        if !self.win(w).is_some_and(|x| x.mapped) {
-            return;
-        }
-        let Some((cx, cy)) = self.win(w).map(Window::client_origin) else {
-            return;
-        };
-        self.relayout(w);
-        if let Some(c) = self.win(w).map(|x| x.geom.client) {
-            self.move_to(w, cx - c.x, cy - c.y);
-        }
-    }
-
     /// Raise windows owned by `w` above it, recursively.
     pub fn raise_children(&mut self, w: WindowId) {
         let mut order = Vec::new();
