@@ -105,10 +105,78 @@ impl Shown {
     }
 }
 
+type Key = (String, String);
+
 #[derive(Default)]
 pub struct Book {
-    by_key: HashMap<(String, String), u32>,
+    by_key: HashMap<Key, u32>,
     shown: HashMap<u32, Shown>,
+    /// The calls in flight for each (app_id, id), held only while one is.
+    turns: HashMap<Key, Turns>,
+    last_turn: u64,
+}
+
+#[derive(Default)]
+struct Turns {
+    in_flight: usize,
+    newest_admitted: u64,
+    /// Holds the replaces read, Notify and the book's insert of one Add together, so a Remove
+    /// or a later Add for the same id sees its result. Icons decode outside it.
+    showing: Arc<async_lock::Mutex<()>>,
+}
+
+/// A call's place among the calls for its (app_id, id), taken before the call's first await:
+/// zbus runs each call in its own task, so they may finish out of order.
+struct Turn {
+    book: Shared,
+    key: Key,
+    n: u64,
+    showing: Arc<async_lock::Mutex<()>>,
+}
+
+impl Turn {
+    fn take(book: &Shared, app_id: &str, id: &str) -> Turn {
+        let key = (app_id.to_string(), id.to_string());
+        let mut b = book.lock().unwrap();
+        b.last_turn += 1;
+        let n = b.last_turn;
+        let turns = b.turns.entry(key.clone()).or_default();
+        turns.in_flight += 1;
+        let showing = turns.showing.clone();
+        drop(b);
+        Turn {
+            book: book.clone(),
+            key,
+            n,
+            showing,
+        }
+    }
+
+    /// Counts the call once the frontend check passed, so a refused call overtakes none.
+    fn admit(&self) {
+        if let Some(t) = self.book.lock().unwrap().turns.get_mut(&self.key) {
+            t.newest_admitted = t.newest_admitted.max(self.n);
+        }
+    }
+
+    fn overtaken(&self) -> bool {
+        let b = self.book.lock().unwrap();
+        b.turns
+            .get(&self.key)
+            .is_some_and(|t| t.newest_admitted != self.n)
+    }
+}
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        let Ok(mut b) = self.book.lock() else { return };
+        if let Some(t) = b.turns.get_mut(&self.key) {
+            t.in_flight -= 1;
+            if t.in_flight == 0 {
+                b.turns.remove(&self.key);
+            }
+        }
+    }
 }
 
 impl Book {
@@ -166,7 +234,9 @@ impl Notification {
         notification: HashMap<String, OwnedVariant>,
         #[zbus(connection)] conn: &zbus::Connection,
     ) -> zbus::fdo::Result<()> {
+        let turn = Turn::take(&self.book, &app_id, &id);
         self.frontend.check(&hdr).await?;
+        turn.admit();
         // An icon file may sit on a slow or hung mount, and a large picture
         // takes a while to decode: neither may hold up the bus thread.
         let (p, image) = blocking::unblock(move || {
@@ -178,6 +248,10 @@ impl Notification {
             (p, image)
         })
         .await;
+        let _showing = turn.showing.lock().await;
+        if turn.overtaken() {
+            return Ok(());
+        }
         let replaces = self
             .book
             .lock()
@@ -212,8 +286,17 @@ impl Notification {
         #[zbus(connection)] conn: &zbus::Connection,
         #[zbus(header)] hdr: zbus::message::Header<'_>,
     ) -> zbus::fdo::Result<()> {
+        let turn = Turn::take(&self.book, &app_id, &id);
         self.frontend.check(&hdr).await?;
-        let Some(server_id) = self.book.lock().unwrap().take_key(&app_id, &id) else {
+        turn.admit();
+        let server_id = {
+            let _showing = turn.showing.lock().await;
+            match turn.overtaken() {
+                true => None,
+                false => self.book.lock().unwrap().take_key(&app_id, &id),
+            }
+        };
+        let Some(server_id) = server_id else {
             return Ok(());
         };
         let _ = conn
@@ -899,14 +982,18 @@ mod tests {
 
     type Got = (u32, String, Vec<String>, Vec<String>);
 
+    /// A notification server answering each Notify after `delay`, keeping the summaries of the
+    /// balloons it holds open.
     struct FakeServer {
         got: Arc<Mutex<Vec<Got>>>,
+        open: Arc<Mutex<HashMap<u32, String>>>,
+        delay: std::time::Duration,
     }
 
     #[zbus::interface(name = "org.freedesktop.Notifications")]
     impl FakeServer {
         #[allow(clippy::too_many_arguments)]
-        fn notify(
+        async fn notify(
             &self,
             _app_name: String,
             replaces_id: u32,
@@ -917,37 +1004,50 @@ mod tests {
             hints: HashMap<String, OwnedVariant>,
             _expire_timeout: i32,
         ) -> u32 {
+            async_io::Timer::after(self.delay).await;
             let mut keys: Vec<String> = hints.into_keys().collect();
             keys.sort();
             let mut got = self.got.lock().unwrap();
-            got.push((replaces_id, summary, actions, keys));
-            if replaces_id != 0 {
-                replaces_id
-            } else {
-                40 + got.len() as u32
-            }
+            got.push((replaces_id, summary.clone(), actions, keys));
+            let id = match replaces_id {
+                0 => 40 + got.len() as u32,
+                r => r,
+            };
+            self.open.lock().unwrap().insert(id, summary);
+            id
         }
 
-        fn close_notification(&self, _id: u32) {}
+        fn close_notification(&self, id: u32) {
+            self.open.lock().unwrap().remove(&id);
+        }
     }
 
-    #[test]
-    fn round_trip_on_a_private_bus() {
-        use futures_lite::StreamExt;
-        let Some(bus) = crate::lockmode::tests::bus() else {
-            eprintln!("no dbus-daemon; skipped");
-            return;
-        };
-        zbus::block_on(async {
+    struct Rig {
+        got: Arc<Mutex<Vec<Got>>>,
+        open: Arc<Mutex<HashMap<u32, String>>>,
+        book: Shared,
+        server: zbus::Connection,
+        client: zbus::Connection,
+        dest: String,
+    }
+
+    impl Rig {
+        async fn serve(bus: &crate::lockmode::tests::Bus, delay: std::time::Duration) -> Rig {
             let got = Arc::new(Mutex::new(Vec::new()));
+            let open = Arc::new(Mutex::new(HashMap::new()));
+            let fake = FakeServer {
+                got: got.clone(),
+                open: open.clone(),
+                delay,
+            };
             let server = zbus::connection::Builder::address(bus.1.as_str())
                 .name(SERVER)
-                .serve_at(SERVER_PATH, FakeServer { got: got.clone() })
+                .serve_at(SERVER_PATH, fake)
                 .build()
                 .await
                 .unwrap();
             let book = Shared::default();
-            let client = crate::lockmode::tests::connect(&bus).await;
+            let client = crate::lockmode::tests::connect(bus).await;
             let frontend = crate::Frontend::default();
             frontend.set(client.unique_name().map(|n| n.to_string()));
             let portal = zbus::connection::Builder::address(bus.1.as_str())
@@ -964,6 +1064,102 @@ mod tests {
             let _ = frontend.conn.set(portal.clone());
             zruntime::spawn(watch(portal.clone(), book.clone())).detach();
             let dest = portal.unique_name().unwrap().to_string();
+            Rig {
+                got,
+                open,
+                book,
+                server,
+                client,
+                dest,
+            }
+        }
+
+        async fn call<B>(&self, method: &str, body: &B)
+        where
+            B: serde::Serialize + zbus::zvariant::DynamicType,
+        {
+            self.client
+                .call_method(
+                    Some(self.dest.as_str()),
+                    crate::PATH,
+                    Some("org.freedesktop.impl.portal.Notification"),
+                    method,
+                    body,
+                )
+                .await
+                .unwrap();
+        }
+    }
+
+    fn titled(title: &str) -> HashMap<&'static str, Variant<'static>> {
+        HashMap::from([("title", Variant::from(title.to_string()))])
+    }
+
+    const SLOW_SERVER: std::time::Duration = std::time::Duration::from_millis(200);
+
+    #[test]
+    fn add_then_remove_leaves_nothing_open() {
+        let Some(bus) = crate::lockmode::tests::bus() else {
+            eprintln!("no dbus-daemon; skipped");
+            return;
+        };
+        zbus::block_on(async {
+            let rig = Rig::serve(&bus, SLOW_SERVER).await;
+            let key = ("org.example.App", "n1");
+            futures_lite::future::zip(
+                rig.call("AddNotification", &(key.0, key.1, titled("Build done"))),
+                rig.call("RemoveNotification", &key),
+            )
+            .await;
+            assert_eq!(*rig.open.lock().unwrap(), HashMap::new());
+            let book = rig.book.lock().unwrap();
+            assert!(book.by_key.is_empty());
+            assert!(book.turns.is_empty(), "no call is in flight");
+        });
+    }
+
+    #[test]
+    fn two_adds_share_one_server_id() {
+        let Some(bus) = crate::lockmode::tests::bus() else {
+            eprintln!("no dbus-daemon; skipped");
+            return;
+        };
+        zbus::block_on(async {
+            let rig = Rig::serve(&bus, SLOW_SERVER).await;
+            let mut png = Vec::new();
+            image::RgbaImage::from_pixel(512, 512, image::Rgba([9, 9, 9, 255]))
+                .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+                .unwrap();
+            let mut first = titled("first");
+            first.insert("icon", Variant::from(("bytes", Variant::from(png))));
+            futures_lite::future::zip(
+                rig.call("AddNotification", &("org.example.App", "n1", first)),
+                rig.call(
+                    "AddNotification",
+                    &("org.example.App", "n1", titled("second")),
+                ),
+            )
+            .await;
+            let open = rig.open.lock().unwrap().clone();
+            let ids: Vec<u32> = open.keys().copied().collect();
+            assert_eq!(open.into_values().collect::<Vec<_>>(), ["second"]);
+            let book = rig.book.lock().unwrap();
+            assert_eq!(book.by_key.values().copied().collect::<Vec<_>>(), ids);
+            assert_eq!(book.shown.keys().copied().collect::<Vec<_>>(), ids);
+            assert!(book.turns.is_empty(), "no call is in flight");
+        });
+    }
+
+    #[test]
+    fn round_trip_on_a_private_bus() {
+        use futures_lite::StreamExt;
+        let Some(bus) = crate::lockmode::tests::bus() else {
+            eprintln!("no dbus-daemon; skipped");
+            return;
+        };
+        zbus::block_on(async {
+            let rig = Rig::serve(&bus, std::time::Duration::ZERO).await;
+            let (got, server) = (&rig.got, &rig.server);
             let mut invoked = zbus::MessageStream::for_match_rule(
                 zbus::MatchRule::builder()
                     .msg_type(zbus::message::Type::Signal)
@@ -971,7 +1167,7 @@ mod tests {
                     .member("ActionInvoked")
                     .build()
                     .unwrap(),
-                &client,
+                &rig.client,
                 None,
             )
             .await
@@ -989,16 +1185,8 @@ mod tests {
             b.insert("target", Variant::from("log"));
             n.insert("buttons", Variant::from(vec![b]));
             for _ in 0..2 {
-                client
-                    .call_method(
-                        Some(dest.as_str()),
-                        crate::PATH,
-                        Some("org.freedesktop.impl.portal.Notification"),
-                        "AddNotification",
-                        &("org.example.App", "n1", &n),
-                    )
-                    .await
-                    .unwrap();
+                rig.call("AddNotification", &("org.example.App", "n1", &n))
+                    .await;
             }
             {
                 let got = got.lock().unwrap();
@@ -1014,7 +1202,7 @@ mod tests {
                     ["desktop-entry", "image-data", "urgency"].map(String::from)
                 );
             }
-            let emitter = SignalEmitter::new(&server, SERVER_PATH).unwrap();
+            let emitter = SignalEmitter::new(server, SERVER_PATH).unwrap();
             emitter
                 .emit(SERVER, "ActivationToken", &(41u32, "tok"))
                 .await
