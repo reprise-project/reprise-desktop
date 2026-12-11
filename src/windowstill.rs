@@ -11,7 +11,7 @@ use crate::raster::Rect;
 use crate::window::WindowId;
 
 /// A picture of one window alone, covering `rect` (layout coordinates,
-/// the frame plus room for its shadow) at `scale`.
+/// the frame plus room for its shadow; see [`cut_to_outputs`]).
 pub struct Still {
     pub texture: GlesTexture,
     pub rect: Rect,
@@ -27,29 +27,55 @@ pub fn still_rect(f: Rect) -> Rect {
     )
 }
 
+/// `rect` whole when it is no larger than the `outputs` (layout boxes) it touches, each with room
+/// for a shadow, else cut to them: a client may claim a frame far larger than any screen. Empty
+/// when it touches none.
+pub fn cut_to_outputs(rect: Rect, outputs: &[Rect]) -> Rect {
+    let Some(room) = (outputs.iter())
+        .filter(|o| o.intersects(rect))
+        .map(|&o| still_rect(o))
+        .reduce(|a, b| a.union(&b))
+    else {
+        return Rect::default();
+    };
+    if rect.width <= room.width && rect.height <= room.height {
+        rect
+    } else {
+        room.intersect(&rect)
+    }
+}
+
 impl State {
-    /// Render `w` (shadow, frame, client, subsurfaces, popups) alone, shown
-    /// or hidden; at an unmap the client's last buffers are still there, so a
-    /// closing window is pictured as it was. At the sharpest scale of the
-    /// screens it stands on (1 on none). None when the window has no size or
-    /// the render fails.
-    pub fn window_still(&mut self, w: WindowId) -> Option<Still> {
+    /// Where a still of `w` goes: its tree, the layout rect pictured (the
+    /// frame and its shadow, through [`cut_to_outputs`]) and the
+    /// sharpest scale of those screens. None when that rect is empty.
+    pub fn still_place(&self, w: WindowId) -> Option<(TreeId, Rect, f64)> {
         let (tree, f) = self.win(w).map(|x| (x.tree, x.frame_rect()))?;
         if f.is_empty() {
             return None;
         }
-        let rect = still_rect(f);
-        let outputs: Vec<_> = self
-            .scene
-            .outputs()
-            .iter()
-            .filter(|o| !self.layout_box(Some(o)).intersect(&rect).is_empty())
-            .cloned()
+        let full = still_rect(f);
+        let outputs: Vec<_> = (self.scene.outputs().iter())
+            .map(|o| (self.layout_box(Some(o)), o))
+            .filter(|(b, _)| b.intersects(full))
             .collect();
-        let scale = outputs
-            .iter()
-            .map(|o| o.current_scale().fractional_scale())
+        let boxes: Vec<Rect> = outputs.iter().map(|(b, _)| *b).collect();
+        let rect = cut_to_outputs(full, &boxes);
+        if rect.is_empty() {
+            return None;
+        }
+        let scale = (outputs.iter())
+            .map(|(_, o)| o.current_scale().fractional_scale())
             .fold(1.0f64, f64::max);
+        Some((tree, rect, scale))
+    }
+
+    /// Render `w` (shadow, frame, client, subsurfaces, popups) alone, shown
+    /// or hidden, over [`State::still_place`]; at an unmap the client's last
+    /// buffers are still there, so a closing window is pictured as it was.
+    /// None when the window is off the screens or the render fails.
+    pub fn window_still(&mut self, w: WindowId) -> Option<Still> {
+        let (tree, rect, scale) = self.still_place(w)?;
         let texture = self.tree_still(tree, rect, scale, false)?;
         Some(Still { texture, rect })
     }
@@ -142,5 +168,44 @@ impl State {
                 None
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_huge_frame_picture_fits_its_output() {
+        let output = Rect::new(0, 0, 1920, 1080);
+        let room = still_rect(output);
+        let cut = cut_to_outputs(still_rect(Rect::new(0, 0, 32767, 32767)), &[output]);
+        assert_eq!(cut, room, "the output with room for a shadow");
+    }
+
+    #[test]
+    fn a_picture_keeps_the_parts_on_each_output_it_touches_and_drops_the_others() {
+        let left = Rect::new(0, 0, 1920, 1080);
+        let right = Rect::new(1920, 0, 1280, 1024);
+        let away = Rect::new(5000, 0, 800, 600);
+        let rect = still_rect(Rect::new(1700, 100, 400, 300));
+        assert_eq!(cut_to_outputs(rect, &[left, right, away]), rect);
+        let wide = still_rect(Rect::new(-100, 500, 4000, 300));
+        let cut = cut_to_outputs(wide, &[left, right, away]);
+        let room = still_rect(left).union(&still_rect(right));
+        assert_eq!(cut, wide.intersect(&room));
+    }
+
+    #[test]
+    fn a_window_half_off_its_output_is_pictured_whole() {
+        let output = Rect::new(0, 0, 1920, 1080);
+        let rect = still_rect(Rect::new(-800, 100, 1000, 700));
+        assert_eq!(cut_to_outputs(rect, &[output]), rect);
+    }
+
+    #[test]
+    fn a_picture_off_every_output_is_empty() {
+        let rect = still_rect(Rect::new(3000, 3000, 300, 200));
+        assert!(cut_to_outputs(rect, &[Rect::new(0, 0, 1920, 1080)]).is_empty());
     }
 }

@@ -50,7 +50,7 @@ use smithay::{
             solid::{SolidColorBuffer, SolidColorRenderElement},
             utils::CropRenderElement,
         },
-        gles::{GlesRenderer, GlesTexture, ffi},
+        gles::{GlesRenderer, GlesTexture},
         utils::{CommitCounter, DamageSet, OpaqueRegions, with_renderer_surface_state},
     },
     output::Output,
@@ -919,16 +919,7 @@ fn draw_page(
 
 /// The largest sheet page side: `SHEET_MAX`, or the renderer's texture limit when smaller.
 fn sheet_cap(renderer: &mut GlesRenderer) -> i32 {
-    let max = renderer.with_context(|gl| {
-        let mut max = 0;
-        // SAFETY: the context is current and `max` outlives the call.
-        unsafe { gl.GetIntegerv(ffi::MAX_TEXTURE_SIZE, &mut max) };
-        max
-    });
-    match max {
-        Ok(max) if max > 0 => max.min(SHEET_MAX),
-        _ => SHEET_MAX,
-    }
+    crate::offscreen::max_texture_side(renderer).map_or(SHEET_MAX, |max| max.min(SHEET_MAX))
 }
 
 /// A cell's page and top-left on it.

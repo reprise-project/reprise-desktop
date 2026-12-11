@@ -67,6 +67,29 @@ pub(crate) fn scale_pane(pane: &Pane, from: Rect, to: Rect) -> Pane {
     }
 }
 
+/// `pane` cut to `to`, square on each side the cut moved, without the shapes left empty.
+fn clip_pane(pane: Pane, to: Rect) -> Pane {
+    Pane {
+        shapes: (pane.shapes.into_iter())
+            .filter_map(|s| {
+                let r = s.rect.intersect(&to);
+                (!r.is_empty()).then(|| PaneShape {
+                    rect: r,
+                    square_left: s.square_left || r.x > s.rect.x,
+                    square_top: s.square_top || r.y > s.rect.y,
+                    square_right: s.square_right || r.right() < s.rect.right(),
+                    square_bottom: s.square_bottom || r.bottom() < s.rect.bottom(),
+                    ..s
+                })
+            })
+            .collect(),
+        holes: (pane.holes.iter())
+            .map(|h| h.intersect(&to))
+            .filter(|h| !h.is_empty())
+            .collect(),
+    }
+}
+
 /// Where a minimize's or restore's picture of `rect` stands with `k` of the window showing: at 0
 /// on the task button `to`, scaled to fit inside it, and at 1 on `rect`. Its opacity falls slower
 /// than its size, so it still shows near the button.
@@ -548,7 +571,7 @@ impl State {
     fn lay_still(&mut self, w: WindowId) -> Option<Shown> {
         #[cfg(test)]
         if self.window_anims.blank_stills {
-            let rect = crate::windowstill::still_rect(self.win(w)?.frame_rect());
+            let (_, rect, _) = self.still_place(w)?;
             return self.show_still(w, rect);
         }
         let Still { texture, rect } = self.window_still(w)?;
@@ -573,7 +596,7 @@ impl State {
                 for h in &mut p.holes {
                     *h = Rect::new(h.x + dx, h.y + dy, h.width, h.height);
                 }
-                Some(p)
+                Some(clip_pane(p, Rect::new(0, 0, rect.width, rect.height)))
             }
             _ => None,
         };
@@ -730,6 +753,33 @@ mod tests {
         let r = Rect::new(0, 0, 200, 100);
         assert_eq!(place(r, 0.8, false, 0.0), (r, 1.0));
         assert_eq!(place(r, 0.8, false, 1.0), (Rect::new(20, 10, 160, 80), 0.0));
+    }
+
+    #[test]
+    fn a_pane_past_its_picture_is_cut_square_on_the_cut_side() {
+        let shape = |rect| PaneShape {
+            rect,
+            corner: &[3, 1],
+            square_bottom: false,
+            square_top: false,
+            square_left: false,
+            square_right: false,
+        };
+        let pane = Pane {
+            shapes: vec![
+                shape(Rect::new(-790, 10, 1000, 700)),
+                shape(Rect::new(-900, 0, 50, 50)),
+            ],
+            holes: vec![Rect::new(-780, 40, 980, 660), Rect::new(-890, 5, 10, 10)],
+        };
+        let cut = clip_pane(pane, Rect::new(0, 0, 230, 740));
+        let [s] = &cut.shapes[..] else {
+            panic!("only the shape inside the picture stays: {:?}", cut.shapes);
+        };
+        assert_eq!(s.rect, Rect::new(0, 10, 210, 700));
+        assert!(s.square_left, "the cut left side is square");
+        assert!(!s.square_top && !s.square_right && !s.square_bottom);
+        assert_eq!(cut.holes, vec![Rect::new(0, 40, 200, 660)]);
     }
 
     #[test]
@@ -1059,6 +1109,27 @@ mod tests {
         let tree = h.state.win(w).unwrap().tree;
         assert_eq!(h.state.scene.opacity(tree), Some(1.0));
         assert!(h.state.scene.enabled(tree));
+    }
+
+    #[test]
+    fn a_huge_windows_minimize_picture_covers_only_its_output() {
+        let mut h = crate::harness::Harness::with_config(minimize_config(""));
+        let out = h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let w = h.map_toplevel(&mut c, "huge", 16000, 16000).id;
+        h.state.finish_window_anims();
+        h.state.window_anims.blank_stills = true;
+        h.state.set_minimized(w, true);
+        h.state.window_anims_frame(&out);
+        let [a] = &h.state.window_anims.list[..] else {
+            panic!("the minimize runs");
+        };
+        let room = crate::windowstill::still_rect(Rect::new(0, 0, 1024, 768));
+        let rect = a.still.as_ref().expect("its picture").rect;
+        assert!(
+            room.intersect(&rect) == rect,
+            "inside the output with room for a shadow, {room:?}: {rect:?}"
+        );
     }
 
     #[test]
