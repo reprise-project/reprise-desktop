@@ -1171,17 +1171,19 @@ struct ListingsInner {
     /// The last [`KEPT_LISTINGS`] archives listed, oldest first; a failure is kept as well, so
     /// a visit back does not pay for it again.
     listed: VecDeque<(PathBuf, Stamp, Listed)>,
-    running: Option<Arc<Meter>>,
+    /// The view's listing under way, which readers beside join.
+    running: Option<(PathBuf, Stamp, Arc<Flight>)>,
     /// The last [`KEPT_LISTINGS`] archives [`Listings::entries_beside`] listed, apart from
     /// `listed` so they never push the view's out.
     beside: VecDeque<(PathBuf, Stamp, Listed)>,
-    /// The listings beside under way, one per archive, which its other readers join.
+    /// The listings beside under way, one per archive, which its other readers and the view join.
     flights: Vec<(PathBuf, Stamp, Arc<Flight>)>,
-    /// Set by [`Listings::close_beside`]: no listing beside starts again.
-    beside_closed: bool,
-    /// Runs on a listing beside's thread before it lists, for tests to hold one there.
+    /// Cancelled by [`Listings::close_beside`]: no listing beside starts again, and readers
+    /// beside stop waiting.
+    closed: Arc<Meter>,
+    /// Runs on a listing's thread before bsdtar starts, for tests to hold one there.
     #[cfg(test)]
-    before_beside: Option<BeforeBeside>,
+    before_list: Option<BeforeList>,
     /// The password checks running ([`Listings::check_key`]).
     checking: Vec<Arc<Meter>>,
     /// The passwords [`Listings::keep`] was given, kept while the window lasts and the zip is
@@ -1207,12 +1209,37 @@ impl ListingsInner {
         let held = self.keys.iter().find(|(p, ..)| p == archive);
         held.map(|(_, _, k)| k.clone())
     }
+
+    /// Keeps the view's `listed` of `archive` as `stamp`, in place of one kept beside it.
+    fn keep_listed(&mut self, archive: &Path, stamp: Stamp, listed: Listed) {
+        self.beside.retain(|(p, ..)| p != archive);
+        self.listed.retain(|(p, ..)| p != archive);
+        if self.listed.len() >= KEPT_LISTINGS {
+            self.listed.pop_front();
+        }
+        self.untimed.retain(|(p, _)| p != archive);
+        if listed.is_ok() && compressed(archive) {
+            self.untimed.push((archive.to_path_buf(), stamp));
+        }
+        (self.listed).push_back((archive.to_path_buf(), stamp, listed));
+    }
+
+    /// Stops the view's listing, and wakes the flights it may be waiting on.
+    fn stop_running(&self) {
+        if let Some((.., f)) = &self.running {
+            f.meter.cancel();
+        }
+        for (.., f) in &self.flights {
+            f.wake();
+        }
+    }
 }
 
 #[cfg(test)]
-type BeforeBeside = Arc<dyn Fn(&Path, &Meter) + Send + Sync>;
+type BeforeList = Arc<dyn Fn(&Path, &Meter) + Send + Sync>;
 
-/// One listing beside under way, and its outcome once it lands or is cancelled.
+/// One listing under way, the view's or one beside it, and its outcome once it lands or is
+/// cancelled.
 #[derive(Default)]
 struct Flight {
     meter: Meter,
@@ -1228,13 +1255,22 @@ impl Flight {
         self.cv.notify_all();
     }
 
-    fn wait(&self) -> Listed {
+    /// The outcome once it lands, or None once `stop` is cancelled first; the canceller calls
+    /// [`Flight::wake`].
+    fn wait_unless(&self, stop: &Meter) -> Option<Listed> {
         let landed = self.landed.lock().unwrap_or_else(|e| e.into_inner());
-        let landed =
-            (self.cv.wait_while(landed, |l| l.is_none())).unwrap_or_else(|e| e.into_inner());
-        landed
-            .clone()
-            .unwrap_or_else(|| Err(Failure::Cancelled.why()))
+        let landed = (self
+            .cv
+            .wait_while(landed, |l| l.is_none() && !stop.cancelled()))
+        .unwrap_or_else(|e| e.into_inner());
+        landed.clone().filter(|_| !stop.cancelled())
+    }
+
+    /// Wakes the readers waiting on this flight to look at their stop again. The lock keeps a
+    /// reader between its look and its wait from missing the wake.
+    fn wake(&self) {
+        let _landed = self.landed.lock().unwrap_or_else(|e| e.into_inner());
+        self.cv.notify_all();
     }
 }
 
@@ -1263,38 +1299,43 @@ impl Listings {
 
     /// [`Listings::entries`] for a reader beside the view (a folder tree): a listing the view
     /// keeps is taken, and an archive it does not keep lists without stopping the view's listing,
-    /// kept beside it while unchanged. Readers of one archive share one listing, and other
-    /// archives list at once beside it. [`Listings::close_beside`] stops them.
+    /// kept beside it while unchanged. Readers of one archive share one listing, the view's
+    /// included, and other archives list at once beside it. [`Listings::close_beside`] stops
+    /// them.
     pub fn entries_beside(&self, archive: &Path) -> Listed {
         let Some(stamp) = Stamp::of(archive) else {
             return Err(tr!("archive-missing"));
         };
         let flight = Arc::new(Flight::default());
-        let key = {
+        let (key, closed) = loop {
             let mut inner = self.0.lock().unwrap_or_else(|e| e.into_inner());
             let held = (inner.listed.iter().chain(&inner.beside))
                 .find(|(p, s, _)| p == archive && *s == stamp);
             if let Some((.., listed)) = held {
                 return listed.clone();
             }
-            if inner.beside_closed {
+            let closed = inner.closed.clone();
+            if closed.cancelled() {
                 return Err(Failure::Cancelled.why());
             }
-            let flying = (inner.flights.iter()).find(|(p, s, _)| p == archive && *s == stamp);
+            let flying = (inner.flights.iter().chain(&inner.running))
+                .find(|(p, s, _)| p == archive && *s == stamp);
             if let Some((.., other)) = flying {
                 let other = other.clone();
                 drop(inner);
-                return other.wait();
+                let Some(listed) = other.wait_unless(&closed) else {
+                    return Err(Failure::Cancelled.why());
+                };
+                // The view stopped its listing, or a password came: this reader still wants one.
+                if other.meter.cancelled() && !closed.cancelled() {
+                    continue;
+                }
+                return listed;
             }
             (inner.flights).push((archive.to_path_buf(), stamp, flight.clone()));
-            inner.key(archive, Some(stamp))
+            break (inner.key(archive, Some(stamp)), closed);
         };
-        #[cfg(test)]
-        let before = self.0.lock().unwrap().before_beside.clone();
-        #[cfg(test)]
-        if let Some(before) = before {
-            before(archive, &flight.meter);
-        }
+        self.before_list(archive, &flight.meter);
         let listed = list_keyed(archive, key.as_ref(), &flight.meter).map(Arc::new);
         drop(key);
         let listed = match flight.meter.cancelled() {
@@ -1312,17 +1353,24 @@ impl Listings {
         }
         drop(inner);
         flight.land(listed.clone());
+        // Listings::keep stopped it for a password: list again with it.
+        if flight.meter.cancelled() && !closed.cancelled() {
+            return self.entries_beside(archive);
+        }
         listed
     }
 
     /// Stops the listings beside under way, so their readers return at once, and every later
     /// one: the window closes.
     pub fn close_beside(&self) {
-        let mut inner = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        inner.beside_closed = true;
+        let inner = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        inner.closed.cancel();
         for (.., flight) in &inner.flights {
             flight.meter.cancel();
             flight.land(Err(Failure::Cancelled.why()));
+        }
+        if let Some((.., view)) = &inner.running {
+            view.wake();
         }
     }
 
@@ -1332,9 +1380,8 @@ impl Listings {
             Some(s) => s,
             None => return Some(Err(tr!("archive-missing"))),
         };
-        let meter = Arc::new(Meter::default());
-        let key;
-        {
+        let flight = Arc::new(Flight::default());
+        let beside = {
             let mut inner = self.0.lock().unwrap_or_else(|e| e.into_inner());
             if let Some((_, _, listed)) =
                 (inner.listed.iter()).find(|(p, s, _)| p == archive && *s == stamp)
@@ -1344,37 +1391,58 @@ impl Listings {
                 self.fill_times(archive, stamp);
                 return Some(listed);
             }
-            if let Some(old) = inner.running.replace(meter.clone()) {
-                old.cancel();
+            let kept = (inner.beside.iter()).find(|(p, s, _)| p == archive && *s == stamp);
+            if let Some((.., listed)) = kept {
+                let listed = listed.clone();
+                inner.keep_listed(archive, stamp, listed.clone());
+                drop(inner);
+                self.fill_times(archive, stamp);
+                return Some(listed);
             }
-            key = inner.key(archive, Some(stamp));
-        }
-        let listed = list_keyed(archive, key.as_ref(), &meter).map(Arc::new);
-        drop(key);
+            inner.stop_running();
+            inner.running = Some((archive.to_path_buf(), stamp, flight.clone()));
+            let beside = (inner.flights.iter()).find(|(p, s, _)| p == archive && *s == stamp);
+            beside.map(|(.., f)| f.clone())
+        };
+        // A listing beside that close_beside or keep stopped leaves this one to list on its own.
+        let joined =
+            beside.and_then(|b| (b.wait_unless(&flight.meter)).filter(|_| !b.meter.cancelled()));
+        let listed = match joined {
+            Some(listed) => listed,
+            None if flight.meter.cancelled() => Err(Failure::Cancelled.why()),
+            None => {
+                let key =
+                    (self.0.lock().unwrap_or_else(|e| e.into_inner())).key(archive, Some(stamp));
+                self.before_list(archive, &flight.meter);
+                list_keyed(archive, key.as_ref(), &flight.meter).map(Arc::new)
+            }
+        };
         let mut inner = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        if inner
-            .running
-            .as_ref()
-            .is_some_and(|r| Arc::ptr_eq(r, &meter))
-        {
+        if (inner.running.as_ref()).is_some_and(|(.., r)| Arc::ptr_eq(r, &flight)) {
             inner.running = None;
         }
-        if meter.cancelled() {
+        if flight.meter.cancelled() {
+            drop(inner);
+            flight.land(Err(Failure::Cancelled.why()));
             return None;
         }
-        inner.listed.retain(|(p, ..)| p != archive);
-        if inner.listed.len() >= KEPT_LISTINGS {
-            inner.listed.pop_front();
-        }
-        (inner.listed).push_back((archive.to_path_buf(), stamp, listed.clone()));
-        inner.untimed.retain(|(p, _)| p != archive);
-        if listed.is_ok() && compressed(archive) {
-            inner.untimed.push((archive.to_path_buf(), stamp));
-        }
+        inner.keep_listed(archive, stamp, listed.clone());
         drop(inner);
+        flight.land(listed.clone());
         self.fill_times(archive, stamp);
         Some(listed)
     }
+
+    #[cfg(test)]
+    fn before_list(&self, archive: &Path, meter: &Meter) {
+        let before = self.0.lock().unwrap().before_list.clone();
+        if let Some(before) = before {
+            before(archive, meter);
+        }
+    }
+
+    #[cfg(not(test))]
+    fn before_list(&self, _: &Path, _: &Meter) {}
 
     /// Starts the pass filling in the times of `archive`, listed as `stamp`, when it is a
     /// compressed tar not yet filled in and no pass for it runs; it stops the pass of another
@@ -1473,12 +1541,18 @@ impl Listings {
         }
     }
 
-    /// Keeps the password `opened` for the window, and has its zip listed again.
+    /// Keeps the password `opened` for the window, and has its zip listed again: a listing beside
+    /// under way stops, and its readers list again with the password.
     pub fn keep(&self, Opened(archive, stamp, key): Opened) {
         let mut inner = self.0.lock().unwrap_or_else(|e| e.into_inner());
         inner.keys.retain(|(p, ..)| *p != archive);
         inner.listed.retain(|(p, ..)| *p != archive);
         inner.beside.retain(|(p, ..)| *p != archive);
+        for (.., f) in inner.flights.iter().filter(|(p, ..)| *p == archive) {
+            f.meter.cancel();
+            f.land(Err(Failure::Cancelled.why()));
+        }
+        inner.flights.retain(|(p, ..)| *p != archive);
         inner.keys.push((archive, stamp, key));
     }
 
@@ -1486,8 +1560,9 @@ impl Listings {
     /// the archive, or closes.
     pub fn cancel(&self) {
         let inner = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        inner.stop_running();
         let timing = inner.timing.iter().map(|(_, _, m)| m);
-        for m in inner.running.iter().chain(&inner.checking).chain(timing) {
+        for m in inner.checking.iter().chain(timing) {
             m.cancel();
         }
     }
@@ -2839,10 +2914,11 @@ pub(crate) mod tests {
         let kept = l.entries(&tar).unwrap();
         assert!(Arc::ptr_eq(&kept, &l.entries_beside(&tar).unwrap()));
 
-        let running = Arc::new(Meter::default());
-        l.0.lock().unwrap().running = Some(running.clone());
+        let running = Arc::new(Flight::default());
+        let stamp = Stamp::of(&tar).unwrap();
+        l.0.lock().unwrap().running = Some((tar.clone(), stamp, running.clone()));
         assert_eq!(l.entries_beside(&other).unwrap().len(), 1);
-        assert!(!running.cancelled(), "the running listing goes on");
+        assert!(!running.meter.cancelled(), "the running listing goes on");
         let inner = l.0.lock().unwrap();
         assert!(
             !inner.listed.iter().any(|(p, ..)| *p == other),
@@ -2871,13 +2947,13 @@ pub(crate) mod tests {
         );
     }
 
-    /// Listings whose listing beside of `held` waits until `go` is set or it is cancelled, and
-    /// the number of listings beside started.
+    /// Listings whose listing of `held` waits until `go` is set or it is cancelled, and the
+    /// number of listings started.
     fn holding(held: &Path, go: &Arc<AtomicBool>) -> (Listings, Arc<AtomicUsize>) {
         let l = Listings::default();
         let started = Arc::new(AtomicUsize::new(0));
         let (held, go, count) = (held.to_path_buf(), go.clone(), started.clone());
-        l.0.lock().unwrap().before_beside = Some(Arc::new(move |archive: &Path, m: &Meter| {
+        l.0.lock().unwrap().before_list = Some(Arc::new(move |archive: &Path, m: &Meter| {
             count.fetch_add(1, SeqCst);
             while archive == held && !go.load(SeqCst) && !m.cancelled() {
                 std::thread::sleep(std::time::Duration::from_millis(5));
@@ -2962,6 +3038,157 @@ pub(crate) mod tests {
         assert_eq!(l.entries_beside(&other), cancelled, "no later one lists");
         assert_eq!(started.load(SeqCst), 1);
         assert!(l.0.lock().unwrap().beside.is_empty());
+    }
+
+    /// `entries` on a thread, answered within ten seconds or not at all.
+    fn read_view(l: &Listings, archive: &Path) -> std::sync::mpsc::Receiver<Listed> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (l, archive) = (l.clone(), archive.to_path_buf());
+        std::thread::spawn(move || {
+            let _ = tx.send(l.entries(&archive));
+        });
+        rx
+    }
+
+    /// Whether `archive` is kept for the view and beside it.
+    fn kept_where(l: &Listings, archive: &Path) -> (bool, bool) {
+        let inner = l.0.lock().unwrap();
+        (
+            inner.listed.iter().any(|(p, ..)| p == archive),
+            inner.beside.iter().any(|(p, ..)| p == archive),
+        )
+    }
+
+    #[test]
+    fn an_archive_is_listed_once_for_view_and_tree() {
+        let (_t, tar, _) = two_tars();
+        let go = Arc::new(AtomicBool::new(false));
+        let (l, started) = holding(&tar, &go);
+        let beside = read_beside(&l, &tar);
+        until(|| started.load(SeqCst) == 1);
+        let flight = l.0.lock().unwrap().flights[0].2.clone();
+        let view = read_view(&l, &tar);
+        until(|| Arc::strong_count(&flight) == 4);
+        go.store(true, SeqCst);
+        let beside = beside.recv_timeout(ANSWER).unwrap().unwrap();
+        let view = view.recv_timeout(ANSWER).unwrap().unwrap();
+        assert!(Arc::ptr_eq(&view, &beside), "one listing for both");
+        assert_eq!(started.load(SeqCst), 1, "listed once");
+        assert_eq!(
+            kept_where(&l, &tar),
+            (true, false),
+            "kept once, for the view"
+        );
+    }
+
+    #[test]
+    fn a_reader_beside_joins_the_views_listing() {
+        let (_t, tar, _) = two_tars();
+        let go = Arc::new(AtomicBool::new(false));
+        let (l, started) = holding(&tar, &go);
+        let view = read_view(&l, &tar);
+        until(|| started.load(SeqCst) == 1);
+        let flight = l.0.lock().unwrap().running.as_ref().unwrap().2.clone();
+        let beside = read_beside(&l, &tar);
+        until(|| Arc::strong_count(&flight) == 4);
+        go.store(true, SeqCst);
+        let view = view.recv_timeout(ANSWER).unwrap().unwrap();
+        let beside = beside.recv_timeout(ANSWER).unwrap().unwrap();
+        assert!(Arc::ptr_eq(&view, &beside), "one listing for both");
+        assert_eq!(started.load(SeqCst), 1, "listed once");
+        assert_eq!(kept_where(&l, &tar), (true, false));
+    }
+
+    #[test]
+    fn the_view_takes_a_listing_kept_beside() {
+        let (_t, tar, _) = two_tars();
+        let go = Arc::new(AtomicBool::new(true));
+        let (l, started) = holding(&tar, &go);
+        let beside = l.entries_beside(&tar).unwrap();
+        let view = l.entries(&tar).unwrap();
+        assert!(Arc::ptr_eq(&beside, &view));
+        assert_eq!(started.load(SeqCst), 1, "listed once");
+        assert_eq!(kept_where(&l, &tar), (true, false));
+    }
+
+    #[test]
+    fn a_reader_beside_lists_on_its_own_once_the_view_stops_its_listing() {
+        let (_t, tar, _) = two_tars();
+        let never = Arc::new(AtomicBool::new(false));
+        let (l, started) = holding(&tar, &never);
+        let view = read_view(&l, &tar);
+        until(|| started.load(SeqCst) == 1);
+        let flight = l.0.lock().unwrap().running.as_ref().unwrap().2.clone();
+        let beside = read_beside(&l, &tar);
+        until(|| Arc::strong_count(&flight) == 4);
+        l.0.lock().unwrap().before_list = None;
+        l.cancel();
+        let cancelled = Err(Failure::Cancelled.why());
+        assert_eq!(view.recv_timeout(ANSWER).unwrap(), cancelled);
+        assert_eq!(beside.recv_timeout(ANSWER).unwrap().unwrap().len(), 1);
+        assert_eq!(kept_where(&l, &tar), (false, true));
+    }
+
+    #[test]
+    fn stopping_the_view_ends_its_wait_on_a_listing_beside() {
+        let (_t, tar, _) = two_tars();
+        let go = Arc::new(AtomicBool::new(false));
+        let (l, started) = holding(&tar, &go);
+        let beside = read_beside(&l, &tar);
+        until(|| started.load(SeqCst) == 1);
+        let flight = l.0.lock().unwrap().flights[0].2.clone();
+        let view = read_view(&l, &tar);
+        until(|| Arc::strong_count(&flight) == 4);
+        l.cancel();
+        let cancelled = Err(Failure::Cancelled.why());
+        assert_eq!(view.recv_timeout(ANSWER).unwrap(), cancelled);
+        assert!(!flight.meter.cancelled(), "the listing beside goes on");
+        go.store(true, SeqCst);
+        assert_eq!(beside.recv_timeout(ANSWER).unwrap().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn closing_beside_ends_a_wait_on_the_views_listing() {
+        let (_t, tar, _) = two_tars();
+        let go = Arc::new(AtomicBool::new(false));
+        let (l, started) = holding(&tar, &go);
+        let view = read_view(&l, &tar);
+        until(|| started.load(SeqCst) == 1);
+        let flight = l.0.lock().unwrap().running.as_ref().unwrap().2.clone();
+        let beside = read_beside(&l, &tar);
+        until(|| Arc::strong_count(&flight) == 4);
+        l.close_beside();
+        let cancelled = Err(Failure::Cancelled.why());
+        assert_eq!(beside.recv_timeout(ANSWER).unwrap(), cancelled);
+        assert!(!flight.meter.cancelled(), "the view's listing goes on");
+        go.store(true, SeqCst);
+        assert_eq!(view.recv_timeout(ANSWER).unwrap().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_password_kept_during_a_listing_beside_lists_it_again() {
+        let t = tempfile::tempdir().unwrap();
+        let zip = locked_zip(t.path(), "zipcrypt", "");
+        let go = Arc::new(AtomicBool::new(false));
+        let (l, started) = holding(&zip, &go);
+        let beside = read_beside(&l, &zip);
+        until(|| started.load(SeqCst) == 1);
+        let opened = l.check_key(&zip, key("pw")).expect("checked");
+        l.keep(opened.expect("pw opens it"));
+        let flying = l.0.lock().unwrap().flights.len();
+        assert_eq!(
+            flying, 0,
+            "a reader beside starts a listing with the password"
+        );
+        go.store(true, SeqCst);
+        let names = |listed: Listed| {
+            let entries = listed.expect("it lists with the password");
+            entries.iter().map(|e| e.path.clone()).collect::<Vec<_>>()
+        };
+        let a = vec![PathBuf::from("a.txt")];
+        assert_eq!(names(beside.recv_timeout(ANSWER).unwrap()), a);
+        assert_eq!(names(l.entries(&zip)), a);
+        assert_eq!(started.load(SeqCst), 2, "listed again with the password");
     }
 
     #[test]

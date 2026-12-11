@@ -795,32 +795,102 @@ pub fn place_of(tree: &TreeView, places: &[Place], path: &[usize]) -> Option<Pla
         .and_then(|n| places.get(n.id as usize).cloned())
 }
 
-/// A place's subfolders for the tree, through the same [`place::list`] the view reads, so the tree
-/// hides what the view hides, minus any child that is another drive's mount point (it belongs under
-/// Computer), and its compressed folders. A compressed folder's are the folders its archive lists.
+/// A place's subfolders for the tree: the folders the view lists, minus any child that is another
+/// drive's mount point (it belongs under Computer), then its compressed folders. A compressed
+/// folder's are the folders its archive lists.
 pub(crate) fn subfolders(place: &Place, inp: &Inputs) -> Vec<(String, Place)> {
-    if let Place::Archive(file, inner) = place {
-        let Some(entries) = archive_entries(file, inp) else {
-            return Vec::new();
-        };
-        return archive_subfolders(&entries, inner, inp.show_hidden)
-            .map(|(name, inner)| (name, Place::Archive(file.clone(), inner)))
-            .collect();
+    let tree_subfolders = |listed| {
+        place::tree_subfolders(&listed, inp.drive_mounts, |it| {
+            inp.archives.is_some_and(|a| a.opens(&it.name))
+        })
+    };
+    match place {
+        Place::Archive(file, inner) => {
+            let Some(entries) = archive_entries(file, inp) else {
+                return Vec::new();
+            };
+            archive_subfolders(&entries, inner, inp.show_hidden)
+                .map(|(name, inner)| (name, Place::Archive(file.clone(), inner)))
+                .collect()
+        }
+        Place::Desktop => {
+            let globs = reprisefs::apps::MimeDb::empty();
+            let mut kids = tree_subfolders(place::desktop_listing(None, &globs, inp.show_hidden));
+            kids.extend(
+                place
+                    .path()
+                    .map(|d| folder_subfolders(&d, inp))
+                    .unwrap_or_default(),
+            );
+            kids
+        }
+        Place::Folder(_) | Place::Home | Place::Documents => {
+            (place.path()).map_or_else(Vec::new, |d| folder_subfolders(&d, inp))
+        }
+        _ => tree_subfolders(list(
+            place,
+            &reprisefs::apps::MimeDb::empty(),
+            inp.show_hidden,
+            place::Devices {
+                drives: inp.drives,
+                volumes: inp.volumes,
+                shares: inp.shares,
+                portable: &[],
+            },
+        )),
     }
-    let listed = list(
-        place,
-        &reprisefs::apps::MimeDb::empty(),
-        inp.show_hidden,
-        place::Devices {
-            drives: inp.drives,
-            volumes: inp.volumes,
-            shares: inp.shares,
-            portable: &[],
-        },
-    );
-    place::tree_subfolders(&listed, inp.drive_mounts, |it| {
-        inp.archives.is_some_and(|a| a.opens(&it.name))
-    })
+}
+
+/// [`subfolders`] of the folder `dir`, from its entries' own types: an entry is stat'd only when
+/// the file system gives no type, and none is opened or followed, so a link to a folder is left
+/// out as the view's shortcut. Folders come first, then compressed folders, each in the view's
+/// name order.
+fn folder_subfolders(dir: &std::path::Path, inp: &Inputs) -> Vec<(String, Place)> {
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let listed = hidden_listed(dir, inp);
+    let mut kids: Vec<(bool, String, Place)> = (rd.flatten())
+        .filter_map(|e| {
+            let zip = tree_child(&e, &listed, inp)?;
+            let (name, path) = (e.file_name().to_string_lossy().into_owned(), e.path());
+            let place = match zip {
+                true => Place::Archive(path, PathBuf::new()),
+                false => Place::from_path(&path),
+            };
+            Some((zip, name, place))
+        })
+        .collect();
+    kids.sort_by_cached_key(|(zip, name, _)| (*zip, reprisekit::names::natural_key(name)));
+    kids.into_iter().map(|(_, n, p)| (n, p)).collect()
+}
+
+/// The names `dir`'s listing hides, unread when hidden files are shown.
+fn hidden_listed(dir: &std::path::Path, inp: &Inputs) -> reprisefs::hidden::Listed {
+    match inp.show_hidden {
+        true => reprisefs::hidden::Listed::default(),
+        false => reprisefs::hidden::Listed::read(dir),
+    }
+}
+
+/// Whether the tree shows `e` under its folder: Some(false) for a folder the listing keeps (a
+/// hidden one only with hidden files shown) that is not another drive's mount point, Some(true)
+/// for a compressed folder. A symlink is a shortcut, which the tree leaves out.
+fn tree_child(
+    e: &std::fs::DirEntry,
+    listed: &reprisefs::hidden::Listed,
+    inp: &Inputs,
+) -> Option<bool> {
+    if !inp.show_hidden && listed.hides(&e.file_name()) {
+        return None;
+    }
+    let kind = e.file_type().ok()?;
+    if kind.is_dir() {
+        return (!inp.drive_mounts.contains(&e.path())).then_some(false);
+    }
+    let zip =
+        kind.is_file() && (inp.archives).is_some_and(|a| a.opens(&e.file_name().to_string_lossy()));
+    zip.then_some(true)
 }
 
 fn archive_entries(
@@ -876,28 +946,14 @@ pub(crate) fn subfolders_worn(place: &Place, world: &World) -> Vec<(String, Plac
         .collect()
 }
 
-/// Whether `dir` holds a folder the tree would show under it: one the listing keeps (a hidden folder
-/// only with hidden files shown) that is not another drive's mount point, or a compressed folder. A
-/// symlink is a shortcut, which the tree leaves out. The read stops at the first.
+/// Whether `dir` holds a child the tree would show under it ([`tree_child`]). The read stops at
+/// the first.
 fn has_subfolder(dir: &std::path::Path, inp: &Inputs) -> bool {
     let Ok(rd) = std::fs::read_dir(dir) else {
         return false;
     };
-    let listed = if inp.show_hidden {
-        reprisefs::hidden::Listed::default()
-    } else {
-        reprisefs::hidden::Listed::read(dir)
-    };
-    rd.flatten().any(|e| {
-        let shown = inp.show_hidden || !listed.hides(&e.file_name());
-        let kind = e.file_type();
-        let is_dir = kind.as_ref().is_ok_and(|t| t.is_dir());
-        let zip = || {
-            kind.as_ref().is_ok_and(|t| t.is_file())
-                && (inp.archives).is_some_and(|a| a.opens(&e.file_name().to_string_lossy()))
-        };
-        shown && (is_dir && !inp.drive_mounts.contains(&e.path()) || zip())
-    })
+    let listed = hidden_listed(dir, inp);
+    rd.flatten().any(|e| tree_child(&e, &listed, inp).is_some())
 }
 
 /// The places a walk down the tree to `place` passes: [`Place::nav_chain_in`] in the navigation
@@ -1127,6 +1183,94 @@ mod tests {
         assert!(!opens(&Place::Folder(folder.clone()), &inp));
         std::fs::create_dir(folder.join("sub")).expect("mkdir sub");
         assert!(opens(&Place::Folder(folder), &inp));
+    }
+
+    #[test]
+    fn cheap_subfolders_match_the_view_and_open_no_file() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = tempfile::tempdir().expect("a temp dir");
+        let dir = t.path();
+        for d in [
+            "beta", "Alpha", "alpha 10", "alpha 9", ".dot", "listed", "mount",
+        ] {
+            std::fs::create_dir(dir.join(d)).expect("mkdir");
+        }
+        std::fs::write(dir.join(".hidden"), "listed\n").expect("write .hidden");
+        std::os::unix::fs::symlink(dir.join("beta"), dir.join("link")).expect("symlink");
+        for f in ["b.zip", "a.zip", ".c.zip", "notes.txt"] {
+            std::fs::write(dir.join(f), "").expect("write");
+        }
+        let made = std::process::Command::new("mkfifo")
+            .arg(dir.join("pipe"))
+            .status();
+        assert!(made.is_ok_and(|s| s.success()), "mkfifo pipe");
+        let prog = dir.join("prog");
+        std::fs::write(&prog, "#!/bin/sh\n").expect("write prog");
+        std::fs::set_permissions(&prog, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        let launcher = "[Desktop Entry]\nType=Application\nName=App\nExec=true\n";
+        std::fs::write(dir.join("app.desktop"), launcher).expect("write app.desktop");
+        let mut opens = inotify::Inotify::init().expect("inotify");
+        (opens.watches())
+            .add(dir, inotify::WatchMask::OPEN)
+            .expect("watch");
+        let volumes = Snapshot::default();
+        let globs = reprisefs::apps::MimeDb::parse(["50:application/zip:*.zip\n"]);
+        let listings = reprisefs::archive::Listings::default();
+        let mounts = [dir.join("mount")];
+        for show_hidden in [false, true] {
+            let inp = Inputs {
+                show_hidden,
+                drives: &[],
+                volumes: &volumes,
+                shares: &[],
+                drive_mounts: &mounts,
+                portable: &[],
+                archives: Some(Archives {
+                    globs: &globs,
+                    listings: &listings,
+                }),
+            };
+            let place = Place::Folder(dir.to_path_buf());
+            let cheap = subfolders(&place, &inp);
+            let mut buf = [0; 4096];
+            let opened: Vec<_> = match opens.read_events(&mut buf) {
+                Ok(events) => events
+                    .filter_map(|e| e.name.map(|n| n.to_owned()))
+                    .collect(),
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => Vec::new(),
+                Err(e) => panic!("inotify read: {e}"),
+            };
+            let hidden = std::ffi::OsStr::new(".hidden");
+            assert!(
+                opened.iter().all(|n| n == hidden),
+                "only .hidden is opened, hidden files shown: {show_hidden}: {opened:?}"
+            );
+            let view = list(
+                &place,
+                &reprisefs::apps::MimeDb::empty(),
+                show_hidden,
+                place::Devices {
+                    drives: &[],
+                    volumes: &volumes,
+                    shares: &[],
+                    portable: &[],
+                },
+            );
+            let from_view = place::tree_subfolders(&view, &mounts, |it| {
+                compressed_name(&globs, it.name.as_ref())
+            });
+            while opens.read_events(&mut buf).is_ok_and(|e| e.count() > 0) {}
+            assert_eq!(cheap, from_view, "hidden files shown: {show_hidden}");
+            let names: Vec<&str> = cheap.iter().map(|(n, _)| n.as_str()).collect();
+            let want: &[&str] = match show_hidden {
+                false => &["Alpha", "alpha 9", "alpha 10", "beta", "a.zip", "b.zip"],
+                true => &[
+                    ".dot", "Alpha", "alpha 9", "alpha 10", "beta", "listed", ".c.zip", "a.zip",
+                    "b.zip",
+                ],
+            };
+            assert_eq!(names, want);
+        }
     }
 
     /// A late read of Desktop > Home begun at [0, 1] after a Desktop row came in above Home: of
