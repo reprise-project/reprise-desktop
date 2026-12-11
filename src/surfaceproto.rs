@@ -12,7 +12,8 @@
 //! A commit with a dmabuf waits for the buffer to be ready before it
 //! applies: on its explicit-sync acquire point when it set one, else on
 //! the dmabuf's implicit fence. The blocker follows Smithay's
-//! `anvil/src/shell/mod.rs`.
+//! `anvil/src/shell/mod.rs`. Its loop source goes when it fires or its client goes, and a
+//! client may have `MAX_SYNC_SOURCES` commits waiting at once.
 
 use std::{collections::HashMap, time::Duration};
 
@@ -21,7 +22,7 @@ use smithay::{
     output::Output,
     reexports::{
         calloop::{
-            Interest, RegistrationToken,
+            EventSource, Interest, RegistrationToken,
             timer::{TimeoutAction, Timer},
         },
         rustix::time::Timespec,
@@ -39,8 +40,8 @@ use smithay::{
             Timestamp,
         },
         compositor::{
-            Barrier, BufferAssignment, CompositorHandler, SurfaceAttributes, add_blocker,
-            add_pre_commit_hook, get_parent, with_states,
+            Barrier, Blocker, BlockerState, BufferAssignment, CompositorHandler, SurfaceAttributes,
+            add_blocker, add_pre_commit_hook, get_parent, with_states,
         },
         content_type::ContentTypeState,
         dmabuf::get_dmabuf,
@@ -160,34 +161,120 @@ pub fn on_new_surface(surface: &WlSurface) {
         let Some(client) = surface.client() else {
             return;
         };
+        if over_sync_cap(state, surface, &client) {
+            return;
+        }
         if let Some(point) = acquire
             && let Ok((blocker, source)) = point.generate_blocker()
+            && hold_commit(state, surface, &client, source, blocker)
         {
-            let client = client.clone();
-            let inserted = state.handle.insert_source(source, move |_, _, state| {
-                let dh = state.dh.clone();
-                state
-                    .client_compositor_state(&client)
-                    .blocker_cleared(state, &dh);
-                Ok(())
-            });
-            if inserted.is_ok() {
-                add_blocker(surface, blocker);
-                return;
-            }
+            return;
         }
         if let Ok((blocker, source)) = dmabuf.generate_blocker(Interest::READ) {
-            let inserted = state.handle.insert_source(source, move |_, _, state| {
-                let dh = state.dh.clone();
-                state
-                    .client_compositor_state(&client)
-                    .blocker_cleared(state, &dh);
-                Ok(())
-            });
-            if inserted.is_ok() {
-                add_blocker(surface, blocker);
+            hold_commit(state, surface, &client, source, blocker);
+        }
+    });
+}
+
+/// Commits of one client that may wait on a sync source at once.
+const MAX_SYNC_SOURCES: usize = 256;
+
+/// The error posted on the surface of a client over `MAX_SYNC_SOURCES`. wl_surface has no
+/// code for it, so this is `wl_display.error.no_memory`'s and the message names the reason.
+const OVER_SYNC_CAP: u32 = 2;
+
+/// The loop sources each client's waiting commits are held on. They stay after their surface
+/// goes, as a synced subsurface's commit is held in its parent's, and go when they fire or
+/// their client goes (`drop_gone_sync_sources`).
+#[derive(Default)]
+pub struct SyncSources {
+    next: u64,
+    by_client: HashMap<ClientId, Vec<(u64, RegistrationToken)>>,
+}
+
+impl SyncSources {
+    fn waiting(&self, client: &ClientId) -> usize {
+        self.by_client.get(client).map_or(0, Vec::len)
+    }
+
+    fn fired(&mut self, client: &ClientId, id: u64) {
+        if let Some(pending) = self.by_client.get_mut(client) {
+            pending.retain(|(i, _)| *i != id);
+            if pending.is_empty() {
+                self.by_client.remove(client);
             }
         }
+    }
+}
+
+/// A blocker that discards the commit it holds.
+struct Discard;
+
+impl Blocker for Discard {
+    fn state(&self) -> BlockerState {
+        BlockerState::Cancelled
+    }
+}
+
+/// Whether `client` already has `MAX_SYNC_SOURCES` commits waiting. It then gets a protocol
+/// error on `surface` and is disconnected, and the commit `surface` is applying is discarded.
+fn over_sync_cap(state: &State, surface: &WlSurface, client: &Client) -> bool {
+    if state.sync_sources.waiting(&client.id()) < MAX_SYNC_SOURCES {
+        return false;
+    }
+    surface.post_error(
+        OVER_SYNC_CAP,
+        format!("more than {MAX_SYNC_SOURCES} commits wait on a sync point"),
+    );
+    add_blocker(surface, Discard);
+    true
+}
+
+/// Holds the commit `surface` is applying on `blocker` until `source` fires. False when the
+/// loop refused the source, and the commit is not held.
+fn hold_commit<S, B>(
+    state: &mut State,
+    surface: &WlSurface,
+    client: &Client,
+    source: S,
+    blocker: B,
+) -> bool
+where
+    S: EventSource<Event = (), Ret = std::io::Result<()>> + 'static,
+    B: Blocker + Send + 'static,
+{
+    state.sync_sources.next += 1;
+    let id = state.sync_sources.next;
+    let owner = client.id();
+    let client = client.clone();
+    let inserted = state.handle.insert_source(source, move |_, _, state| {
+        state.sync_sources.fired(&client.id(), id);
+        let dh = state.dh.clone();
+        state
+            .client_compositor_state(&client)
+            .blocker_cleared(state, &dh);
+        Ok(())
+    });
+    let Ok(token) = inserted else {
+        return false;
+    };
+    let sources = &mut state.sync_sources.by_client;
+    sources.entry(owner).or_default().push((id, token));
+    add_blocker(surface, blocker);
+    true
+}
+
+/// Removes the sync sources of clients that are gone; run at the end of each loop turn.
+pub fn drop_gone_sync_sources(state: &mut State) {
+    let (dh, handle) = (&state.dh, &state.handle);
+    state.sync_sources.by_client.retain(|client, pending| {
+        let alive = dh.backend_handle().get_client_data(client.clone()).is_ok();
+        if !alive {
+            for (_, token) in pending.drain(..) {
+                handle.remove(token);
+            }
+        }
+        alive
     });
 }
 
@@ -449,6 +536,11 @@ mod tests {
     use crate::config::Config;
     use crate::harness::{Harness, Presented, TestClient, Toplevel};
     use smithay::output::Mode;
+    use smithay::wayland::compositor::add_post_commit_hook;
+    use std::sync::{
+        Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
+    };
     use wayland_client::{Proxy, protocol::wl_surface::WlSurface as ClientSurface};
     use wayland_protocols::wp::{
         commit_timing::v1::client::{
@@ -1144,5 +1236,245 @@ mod tests {
         let capped = Config::parse("[windows]\nhidden_frame_rate = 30\n").unwrap();
         crate::configwatch::reload(&mut h.state, capped);
         assert_eq!(tick_interval(&h.state), Duration::from_nanos(33_333_333));
+    }
+
+    /// A loop source that releases `ready` and fires once its ping is pinged, then goes, as a
+    /// sync point's does. Each holds a clone of the test's `live`, so its strong count is the
+    /// number of sources still registered.
+    struct TestSource {
+        ping: smithay::reexports::calloop::ping::PingSource,
+        ready: Barrier,
+        _live: Arc<()>,
+    }
+
+    impl EventSource for TestSource {
+        type Event = ();
+        type Metadata = ();
+        type Ret = std::io::Result<()>;
+        type Error = smithay::reexports::calloop::ping::PingError;
+
+        fn process_events<F>(
+            &mut self,
+            readiness: smithay::reexports::calloop::Readiness,
+            token: smithay::reexports::calloop::Token,
+            mut callback: F,
+        ) -> Result<smithay::reexports::calloop::PostAction, Self::Error>
+        where
+            F: FnMut((), &mut ()) -> std::io::Result<()>,
+        {
+            use smithay::reexports::calloop::PostAction;
+            let mut fired = false;
+            self.ping.process_events(readiness, token, |_, _| {
+                self.ready.signal();
+                let _ = callback((), &mut ());
+                fired = true;
+            })?;
+            Ok(if fired {
+                PostAction::Remove
+            } else {
+                PostAction::Continue
+            })
+        }
+
+        fn register(
+            &mut self,
+            poll: &mut smithay::reexports::calloop::Poll,
+            factory: &mut smithay::reexports::calloop::TokenFactory,
+        ) -> smithay::reexports::calloop::Result<()> {
+            self.ping.register(poll, factory)
+        }
+
+        fn reregister(
+            &mut self,
+            poll: &mut smithay::reexports::calloop::Poll,
+            factory: &mut smithay::reexports::calloop::TokenFactory,
+        ) -> smithay::reexports::calloop::Result<()> {
+            self.ping.reregister(poll, factory)
+        }
+
+        fn unregister(
+            &mut self,
+            poll: &mut smithay::reexports::calloop::Poll,
+        ) -> smithay::reexports::calloop::Result<()> {
+            self.ping.unregister(poll)
+        }
+    }
+
+    type Pings = Arc<Mutex<Vec<smithay::reexports::calloop::ping::Ping>>>;
+
+    /// Holds every commit of `server` on a fresh `TestSource`, as an acquire point holds a
+    /// dmabuf commit. Each source holds a clone of `live` and adds its ping to `pings`.
+    fn hold_commits(server: &WlSurface, live: &Arc<()>, pings: &Pings) {
+        let (weak, out) = (Arc::downgrade(live), pings.clone());
+        add_pre_commit_hook::<State, _>(server, move |state, _, surface| {
+            let client = surface.client().expect("the surface's client");
+            if over_sync_cap(state, surface, &client) {
+                return;
+            }
+            let (ping, source) =
+                smithay::reexports::calloop::ping::make_ping().expect("a ping source");
+            out.lock().unwrap().push(ping);
+            let ready = Barrier::new(false);
+            let source = TestSource {
+                ping: source,
+                ready: ready.clone(),
+                _live: weak.upgrade().expect("the test's count"),
+            };
+            hold_commit(state, surface, &client, source, ready);
+        });
+    }
+
+    /// The count of `server`'s commits that applied.
+    fn applied(server: &WlSurface) -> Arc<AtomicUsize> {
+        let count = Arc::new(AtomicUsize::new(0));
+        let out = count.clone();
+        add_post_commit_hook::<State, _>(server, move |_, _, _| {
+            out.fetch_add(1, Ordering::Relaxed);
+        });
+        count
+    }
+
+    fn sources(live: &Arc<()>) -> usize {
+        Arc::strong_count(live) - 1
+    }
+
+    fn waiting(h: &Harness, c: &TestClient) -> usize {
+        h.state.sync_sources.waiting(&c.server.id())
+    }
+
+    fn connected(h: &Harness, c: &TestClient) -> bool {
+        (h.state.dh.backend_handle())
+            .get_client_data(c.server.id())
+            .is_ok()
+    }
+
+    /// Commit `n` times and let the compositor read the commits.
+    fn commit_n(h: &mut Harness, c: &mut TestClient, surface: &ClientSurface, n: usize) {
+        for _ in 0..n {
+            surface.commit();
+        }
+        c.queue.flush().expect("client flush");
+        h.dispatch();
+    }
+
+    fn ping_all(h: &mut Harness, pings: &Pings) {
+        for ping in pings.lock().unwrap().drain(..) {
+            ping.ping();
+        }
+        h.dispatch();
+    }
+
+    #[test]
+    fn a_destroyed_synced_subsurface_s_held_commit_still_releases_its_parent() {
+        use wayland_client::protocol::wl_subcompositor::WlSubcompositor;
+        let (mut h, _) = harness();
+        let mut c = h.connect();
+        let parent = h.bare_client_surface(&mut c);
+        let child = h.bare_client_surface(&mut c);
+        let parent_server = server_side(&h, &c, &parent);
+        let sub: WlSubcompositor = c.bind("wl_subcompositor", 1);
+        let subsurface = sub.get_subsurface(&child, &parent, &c.qh(), ());
+        parent.commit();
+        h.roundtrip(&mut c);
+        let (live, pings) = (Arc::new(()), Pings::default());
+        hold_commits(&server_side(&h, &c, &child), &live, &pings);
+        child.commit();
+        parent.set_buffer_scale(2);
+        parent.commit();
+        h.roundtrip(&mut c);
+        assert_eq!(
+            buffer_scale(&parent_server),
+            1,
+            "held on the child's source"
+        );
+        subsurface.destroy();
+        child.destroy();
+        h.roundtrip(&mut c);
+        assert_eq!(sources(&live), 1, "the source outlives its surface");
+        ping_all(&mut h, &pings);
+        assert_eq!(buffer_scale(&parent_server), 2, "applied once it fired");
+        assert_eq!(sources(&live), 0);
+        assert_eq!(waiting(&h, &c), 0);
+    }
+
+    #[test]
+    fn waiting_sync_sources_go_away_with_their_client() {
+        let (mut h, _) = harness();
+        let mut c = h.connect();
+        let surface = h.bare_client_surface(&mut c);
+        let (live, pings) = (Arc::new(()), Pings::default());
+        hold_commits(&server_side(&h, &c, &surface), &live, &pings);
+        commit_n(&mut h, &mut c, &surface, 10);
+        assert_eq!(sources(&live), 10, "each held commit has its source");
+        surface.destroy();
+        h.roundtrip(&mut c);
+        assert_eq!(sources(&live), 10, "kept while the client is connected");
+        h.state.drop_client(c.server.id());
+        h.dispatch();
+        assert_eq!(sources(&live), 0, "the gone client's sources are removed");
+        assert!(h.state.sync_sources.by_client.is_empty());
+    }
+
+    #[test]
+    fn a_fired_sync_source_frees_its_place_under_the_cap() {
+        let (mut h, _) = harness();
+        let mut c = h.connect();
+        let surface = h.bare_client_surface(&mut c);
+        let (live, pings) = (Arc::new(()), Pings::default());
+        hold_commits(&server_side(&h, &c, &surface), &live, &pings);
+        for round in 0..3 {
+            commit_n(&mut h, &mut c, &surface, MAX_SYNC_SOURCES);
+            assert!(connected(&h, &c), "connected in round {round}");
+            assert_eq!(waiting(&h, &c), MAX_SYNC_SOURCES);
+            ping_all(&mut h, &pings);
+            assert_eq!(
+                waiting(&h, &c),
+                0,
+                "every fired source left in round {round}"
+            );
+            assert_eq!(sources(&live), 0);
+        }
+    }
+
+    #[test]
+    fn a_commit_past_the_sync_source_cap_disconnects_its_client_and_is_discarded() {
+        let (mut h, _) = harness();
+        let mut c = h.connect();
+        let (live, pings) = (Arc::new(()), Pings::default());
+        let surfaces = MAX_SYNC_SOURCES / 64;
+        for _ in 0..surfaces {
+            let surface = h.bare_client_surface(&mut c);
+            hold_commits(&server_side(&h, &c, &surface), &live, &pings);
+            commit_n(&mut h, &mut c, &surface, MAX_SYNC_SOURCES / surfaces);
+        }
+        assert!(connected(&h, &c), "at the cap");
+        let last = h.bare_client_surface(&mut c);
+        let server = server_side(&h, &c, &last);
+        hold_commits(&server, &live, &pings);
+        let count = applied(&server);
+        commit_n(&mut h, &mut c, &last, 1);
+        assert_eq!(
+            count.load(Ordering::Relaxed),
+            0,
+            "the commit past the cap is discarded"
+        );
+        h.dispatch();
+        assert!(!connected(&h, &c), "disconnected past the cap");
+        assert_eq!(sources(&live), 0, "the gone client's sources are removed");
+        if let Some(guard) = c.queue.prepare_read() {
+            let _ = guard.read();
+        }
+        let _ = c.queue.dispatch_pending(&mut c.side);
+        let backend = last.backend().upgrade().expect("the client's connection");
+        let error = wayland_client::Connection::from_backend(backend).protocol_error();
+        assert_eq!(
+            error.map(|e| (e.object_interface, e.object_id, e.code)),
+            Some((
+                "wl_surface".to_string(),
+                last.id().protocol_id(),
+                OVER_SYNC_CAP
+            )),
+            "the client gets the error on the surface past the cap"
+        );
     }
 }
