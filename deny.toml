@@ -8,9 +8,6 @@ targets = ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"]
 # Vulnerabilities always fail; an unmaintained crate fails only as a direct dependency.
 unmaintained = "workspace"
 yanked = "warn"
-ignore = [
-    { id = "RUSTSEC-2023-0071", reason = "rsa 0.10.0-rc via picky (IronRDP, sspi): the RDP servers hold no RSA private key (rcgen ECDSA TLS key, rsa only encrypts to a client's public key); drop once picky takes rsa 0.10.0" },
-]
 
 [licenses]
 allow = [

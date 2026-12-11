@@ -20,6 +20,7 @@ event-listener-strategy = "0.5"
 fastrand = "2"
 getrandom = { version = "0.4", features = ["std"] }
 hashbrown = { version = "0.17", default-features = false, features = ["default-hasher"] }
+hmac = { version = "0.13", features = ["zeroize"] }
 icu_locale_core = { version = "2", features = ["zerovec"] }
 image = { workspace = true, features = ["gif", "webp", "tiff", "ico", "qoi", "pnm", "hdr", "exr", "dds"] }
 md4 = { workspace = true, features = ["default", "zeroize"] }
@@ -29,6 +30,7 @@ regex-automata = "0.4"
 regex-syntax = { version = "0.8", default-features = false, features = ["std", "unicode"] }
 repriselogin = { path = "../repriselogin", features = ["picture"] }
 rustix = { version = "1", features = ["event", "fs", "mm", "net", "param", "pipe", "process", "pty", "shm", "stdio", "system", "termios", "time"] }
+sha2 = { version = "0.11", features = ["oid", "zeroize"] }
 socket2 = { version = "0.6", features = ["all"] }
 toml_datetime = { version = "1", features = ["serde"] }
 toml_edit.workspace = true
