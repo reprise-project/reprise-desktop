@@ -2497,7 +2497,7 @@ impl Explorer {
             .collect();
         // A re-listing of the same place keeps the thumbnails of unchanged images,
         // so a download finishing in a picture folder doesn't redecode the rest.
-        let mut kept: HashMap<PathBuf, (u64, Option<i64>, Canvas)> = HashMap::new();
+        let mut kept: HashMap<PathBuf, (u64, Option<i64>, Rc<Canvas>)> = HashMap::new();
         if *place == self.place {
             for (it, e) in self.items.iter().zip(self.sv.entries.iter_mut()) {
                 if let Some(thumb) = e.thumb.take() {

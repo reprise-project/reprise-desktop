@@ -879,9 +879,11 @@ impl FileDlg {
         if text.is_empty() {
             return false;
         }
-        let all = self.shell.entries.clone();
-        (self.shell.entries).retain(|e| glob::name_matches(&text, &e.name, false));
-        self.shell.names_changed();
+        let all = std::mem::take(&mut self.shell.entries);
+        let hits = all
+            .iter()
+            .filter(|e| glob::name_matches(&text, &e.name, false));
+        self.shell.set_entries(hits.cloned().collect());
         self.chrome.unsearched = Some(all);
         true
     }
@@ -902,9 +904,12 @@ impl FileDlg {
     pub(super) fn searched(&mut self) -> Event {
         let ended = self.end_found();
         if let Some(mut all) = self.chrome.unsearched.take() {
+            let mut seen: HashMap<String, shellview::Entry> = (self.shell.entries.drain(..))
+                .map(|e| (e.name.clone(), e))
+                .collect();
             for e in &mut all {
-                if let Some(seen) = self.shell.entries.iter().find(|s| s.name == e.name) {
-                    *e = seen.clone();
+                if let Some(s) = seen.remove(&e.name) {
+                    *e = s;
                 }
             }
             self.shell.set_entries(all);

@@ -1128,7 +1128,7 @@ fn a_thumbnails_drag_image_carries_the_picture() {
     let (_dir, mut ex) = explorer(&mut ctx);
     ex.sv.mode = Mode::Thumbnails;
     let i = index_of(&ex, "a.txt");
-    ex.sv.entries[i].thumb = Some(Canvas::from_pixels(60, 40, vec![PICTURE; 60 * 40]));
+    ex.sv.entries[i].thumb = Some(Canvas::from_pixels(60, 40, vec![PICTURE; 60 * 40]).into());
     select(&mut ex, &["a.txt"]);
     let c = cell(&ex, &ctx, i);
     let at = centre(&ex, &ctx, i);

@@ -315,7 +315,8 @@ impl Explorer {
                 .filter_map(|f| self.item_index.get(f));
             for &i in folders {
                 if let Some(e) = self.sv.entries.get_mut(i) {
-                    e.thumb = Some(shellview::folder_thumb(&done.thumb, done.dims, done.scale));
+                    e.thumb =
+                        Some(shellview::folder_thumb(&done.thumb, done.dims, done.scale).into());
                     dirty = true;
                 }
             }
@@ -324,7 +325,7 @@ impl Explorer {
             };
             let kind = self.items[i].kind.clone();
             if let Some(e) = self.sv.entries.get_mut(i) {
-                e.thumb = Some(shellview::frame_thumb(done.thumb, done.dims, done.scale));
+                e.thumb = Some(shellview::frame_thumb(done.thumb, done.dims, done.scale).into());
                 if done.sized {
                     e.detail = shellview::image_detail(done.dims, &kind);
                 }

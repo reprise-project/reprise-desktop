@@ -502,7 +502,7 @@ impl Explorer {
                     .as_ref()
                     .filter(|_| self.sv.mode == Mode::Thumbnails);
                 let mut icon = match thumb {
-                    Some(t) => device_px(t.clone(), s),
+                    Some(t) => device_px(Canvas::clone(t), s),
                     None => {
                         let worn = icon_of(e)?;
                         let icon = match worn.scale() == s {
