@@ -57,7 +57,7 @@ impl Top {
 }
 
 /// Fails unless the open `file` is entry `id`, which a walk found as `name`.
-fn same_entry(file: &File, id: FileId, name: &OsStr) -> io::Result<()> {
+pub(crate) fn same_entry(file: &File, id: FileId, name: &OsStr) -> io::Result<()> {
     let meta = file.metadata()?;
     if (meta.dev(), meta.ino()) == id {
         return Ok(());
@@ -410,23 +410,7 @@ fn copy_entry(
     let clash = |e: io::Error| twin_name(e, to.path);
     let st = at::stat_at(from.dir.as_fd(), name)?;
     let id = Ident::of_stat(&st);
-    let entry = from.path.file_name().unwrap_or_default();
-    let open = |flags| -> io::Result<File> {
-        let file = File::from(
-            at::open_at(
-                from.dir.as_fd(),
-                name,
-                libc::O_RDONLY | libc::O_NOFOLLOW | flags,
-            )
-            // A link (ELOOP) or a file where a folder was (ENOTDIR) took the entry's place.
-            .map_err(|e| match e.raw_os_error() {
-                Some(libc::ELOOP | libc::ENOTDIR) => entry_changed(entry),
-                _ => e,
-            })?,
-        );
-        same_entry(&file, id.file_id(), entry)?;
-        Ok(file)
-    };
+    let open = |flags| open_entry(from.dir.as_fd(), name, flags, id.file_id());
     match st.st_mode & libc::S_IFMT {
         libc::S_IFLNK => {
             let target = at::read_link_at(from.dir.as_fd(), name)?;
@@ -468,6 +452,27 @@ fn copy_entry(
         }
         _ => Ok(None),
     }
+}
+
+/// Open `name` in `dir` with `flags` (read-only unless they say `O_PATH`), through no link, failing
+/// unless it is still entry `id` as a walk's `lstat` found it.
+pub(crate) fn open_entry(
+    dir: BorrowedFd,
+    name: &CStr,
+    flags: libc::c_int,
+    id: FileId,
+) -> io::Result<File> {
+    let entry = OsStr::from_bytes(name.to_bytes());
+    let file = File::from(
+        at::open_at(dir, name, libc::O_RDONLY | libc::O_NOFOLLOW | flags)
+            // A link (ELOOP) or a file where a folder was (ENOTDIR) took the entry's place.
+            .map_err(|e| match e.raw_os_error() {
+                Some(libc::ELOOP | libc::ENOTDIR) => entry_changed(entry),
+                _ => e,
+            })?,
+    );
+    same_entry(&file, id, entry)?;
+    Ok(file)
 }
 
 /// `e`, met at `under` inside a folder being copied, named by that path: "sub/locked: Permission
@@ -519,7 +524,8 @@ type EntryHook = Box<dyn FnMut(&Path)>;
 
 #[cfg(test)]
 thread_local! {
-    /// Tests: run with each path a folder copy is about to make inside its tree.
+    /// Tests: run with each path a folder copy is about to make inside its tree, or a merge is
+    /// about to put an entry at.
     pub(crate) static BEFORE_ENTRY: std::cell::Cell<Option<EntryHook>> =
         const { std::cell::Cell::new(None) };
 }

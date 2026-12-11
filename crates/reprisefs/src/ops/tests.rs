@@ -5023,6 +5023,22 @@ fn a_copy_out_of_the_document_portal_follows_no_link() {
         "a folder through a link"
     );
     assert!(!dest.join("key").exists() && !dest.join("sub").exists());
+    fs::create_dir(dest.join("sub")).unwrap();
+    let (through, into) = (dir.join("link/sub"), dest.join("sub"));
+    let replace = yes_all(&through, &into);
+    let merged = put_in_with(
+        &through,
+        "sub",
+        false,
+        &dest,
+        DropOp::Copy,
+        &[],
+        &sc,
+        replace.as_ref(),
+    );
+    assert!(merged.is_err(), "a folder through a link merges nothing");
+    assert!(!into.join("k").exists());
+    fs::remove_dir(&into).unwrap();
     copy(dir.join("mine.txt")).unwrap();
     assert_eq!(fs::read_to_string(dest.join("mine.txt")).unwrap(), "mine");
     copy(dir.join("tree")).unwrap();
@@ -5269,7 +5285,9 @@ fn copy_with_note_swapped(merge: bool) -> Option<Vec<u8>> {
         yes(Seen::of(&out.join("shared"))).unwrap()
     });
     super::copy::BEFORE_READ.set(Some(Box::new(move |from: &Path| {
-        if from == note && !fs::symlink_metadata(&note).unwrap().is_symlink() {
+        // A merge reads through its held folder, by another path to the same file.
+        let named = from.file_name() == note.file_name();
+        if named && !fs::symlink_metadata(&note).unwrap().is_symlink() {
             fs::remove_file(&note).unwrap();
             std::os::unix::fs::symlink(&secret, &note).unwrap();
         }
@@ -5305,4 +5323,130 @@ fn a_merge_never_reads_through_a_link_swapped_in_for_a_file() {
         copy_with_note_swapped(true).as_deref(),
         Some(&b"private key"[..])
     );
+}
+
+/// Moves or copies `src` (folder `R`) over `dest/R`, running `swap` once with the path of each entry
+/// the merge is about to put into a folder.
+fn merge_swapping(src: &Path, dest: &Path, op: DropOp, swap: impl FnMut(&Path) + 'static) {
+    super::copy::BEFORE_ENTRY.set(Some(Box::new(swap)));
+    let replace = yes_all(src, &dest.join("R"));
+    let _ = put_in_with(src, "R", false, dest, op, &[], &|_| None, replace.as_ref());
+    super::copy::BEFORE_ENTRY.take();
+}
+
+#[test]
+fn a_merge_by_move_takes_nothing_through_a_source_folder_swapped_for_a_link() {
+    let t = tempfile::tempdir().unwrap();
+    let (src, dest) = (t.path().join("src/R"), t.path().join("dest"));
+    fs::create_dir_all(src.join("sub")).unwrap();
+    fs::create_dir_all(dest.join("R/sub")).unwrap();
+    fs::write(src.join("sub/a.txt"), "a").unwrap();
+    fs::write(src.join("sub/b.txt"), "b").unwrap();
+    let elsewhere = t.path().join("elsewhere");
+    fs::create_dir(&elsewhere).unwrap();
+    fs::write(elsewhere.join("a.txt"), "theirs a").unwrap();
+    fs::write(elsewhere.join("b.txt"), "theirs b").unwrap();
+    let (sub, away, target) = (src.join("sub"), t.path().join("away"), elsewhere.clone());
+    merge_swapping(&src, &dest, DropOp::Move, move |to| {
+        if to.file_name() == Some("a.txt".as_ref())
+            && !fs::symlink_metadata(&sub).unwrap().is_symlink()
+        {
+            fs::rename(&sub, &away).unwrap();
+            std::os::unix::fs::symlink(&target, &sub).unwrap();
+        }
+    });
+    for (name, text) in [("a.txt", "theirs a"), ("b.txt", "theirs b")] {
+        assert_eq!(fs::read_to_string(elsewhere.join(name)).unwrap(), text);
+        let landed = fs::read_to_string(dest.join("R/sub").join(name)).unwrap_or_default();
+        assert!(
+            !landed.starts_with("theirs"),
+            "{name} in the destination is not the link target's"
+        );
+    }
+}
+
+#[test]
+fn a_merge_puts_nothing_through_a_destination_folder_swapped_for_a_link() {
+    for op in [DropOp::Copy, DropOp::Move] {
+        let t = tempfile::tempdir().unwrap();
+        let (src, dest) = (t.path().join("src/R"), t.path().join("dest"));
+        fs::create_dir_all(src.join("sub")).unwrap();
+        fs::create_dir_all(dest.join("R/sub")).unwrap();
+        fs::write(src.join("sub/a.txt"), "a").unwrap();
+        fs::write(src.join("sub/same.txt"), "new").unwrap();
+        fs::write(dest.join("R/sub/same.txt"), "old").unwrap();
+        let elsewhere = t.path().join("elsewhere");
+        fs::create_dir(&elsewhere).unwrap();
+        let (sub, away, target) = (dest.join("R/sub"), t.path().join("away"), elsewhere.clone());
+        merge_swapping(&src, &dest, op, move |to| {
+            if to.file_name() == Some("a.txt".as_ref())
+                && !fs::symlink_metadata(&sub).unwrap().is_symlink()
+            {
+                fs::rename(&sub, &away).unwrap();
+                std::os::unix::fs::symlink(&target, &sub).unwrap();
+            }
+        });
+        let made: Vec<_> = fs::read_dir(&elsewhere)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name())
+            .collect();
+        assert!(
+            made.is_empty(),
+            "{op:?}: nothing is made in the link's target, found {made:?}"
+        );
+        let away = t.path().join("away");
+        assert_eq!(
+            fs::read_to_string(away.join("a.txt")).unwrap(),
+            "a",
+            "{op:?}"
+        );
+        assert_eq!(
+            fs::read_to_string(away.join("same.txt")).unwrap(),
+            "new",
+            "{op:?}"
+        );
+    }
+}
+
+#[test]
+fn a_merge_names_a_failed_entry_of_a_folder_it_copies_whole_by_its_own_path() {
+    use std::os::unix::fs::PermissionsExt;
+    // SAFETY: geteuid takes no arguments and cannot fail.
+    if unsafe { libc::geteuid() } == 0 {
+        return;
+    }
+    let t = tempfile::tempdir().unwrap();
+    let (src, dest) = (t.path().join("src/R"), t.path().join("dest"));
+    fs::create_dir_all(src.join("new")).unwrap();
+    fs::create_dir_all(dest.join("R")).unwrap();
+    let locked = src.join("new/locked.txt");
+    fs::write(&locked, "x").unwrap();
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+    let asked = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let ask: crate::progress::EntryAsk = Box::new({
+        let asked = asked.clone();
+        move |from, _| {
+            asked.borrow_mut().push(from.to_path_buf());
+            crate::progress::Decision::Skip
+        }
+    });
+
+    let replace = yes_all(&src, &dest.join("R"));
+    let put = crate::progress::asking_entries(Some(ask), || {
+        put_in_with(
+            &src,
+            "R",
+            false,
+            &dest,
+            DropOp::Copy,
+            &[],
+            &|_| None,
+            replace.as_ref(),
+        )
+    });
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o644)).unwrap();
+
+    assert!(put.is_ok(), "{put:?}");
+    assert_eq!(*asked.borrow(), [locked]);
 }

@@ -287,6 +287,7 @@ pub(crate) mod testfs {
         static ARRIVED: Condvar = Condvar::new();
 
         pub fn at(step: &'static str, path: &Path) {
+            let path = &spelled(path);
             let mut held = HELD.lock().unwrap();
             if held.iter().any(|(s, p)| (*s, p.as_path()) == (step, path)) {
                 REACHED.lock().unwrap().push((step, path.to_path_buf()));
@@ -323,6 +324,17 @@ pub(crate) mod testfs {
                     path.display()
                 );
                 reached = ARRIVED.wait_timeout(reached, left).unwrap().0;
+            }
+        }
+
+        /// `path` with a merge's `/proc/self/fd/N` folder resolved to the folder's own path.
+        fn spelled(path: &Path) -> PathBuf {
+            let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
+                return path.to_path_buf();
+            };
+            match dir.starts_with("/proc/self/fd") {
+                true => std::fs::canonicalize(dir).map_or(path.to_path_buf(), |d| d.join(name)),
+                false => path.to_path_buf(),
             }
         }
 

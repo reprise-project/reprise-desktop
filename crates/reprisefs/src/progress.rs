@@ -662,6 +662,8 @@ pub(crate) type EntryAsk = Box<dyn Fn(&Path, std::io::Error) -> Decision>;
 
 thread_local! {
     static ASK_ENTRY: RefCell<Option<EntryAsk>> = const { RefCell::new(None) };
+    /// The path a copy reaches entries by, and the path [`entry_failed`] names them by instead.
+    static SHOWN: RefCell<Option<(PathBuf, PathBuf)>> = const { RefCell::new(None) };
 }
 
 /// Run `f` with each entry a folder copy on this thread fails at put to `ask` ([`entry_failed`]).
@@ -672,9 +674,27 @@ pub(crate) fn asking_entries<T>(ask: Option<EntryAsk>, f: impl FnOnce() -> T) ->
     out
 }
 
+/// Run `f` with each entry under `access` that [`entry_failed`] puts to the host named under
+/// `shown`: a merge copies a folder by its `/proc/self/fd/N` path but names it by its own.
+pub(crate) fn shown_as<T>(access: &Path, shown: &Path, f: impl FnOnce() -> T) -> T {
+    struct Restore(Option<(PathBuf, PathBuf)>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            SHOWN.set(self.0.take());
+        }
+    }
+    let _restore = Restore(SHOWN.replace(Some((access.to_path_buf(), shown.to_path_buf()))));
+    f()
+}
+
 /// The host's answer about `from`, an entry of a folder copy that failed with `e`; `Err(e)` when
 /// this thread asks no one, and the copy fails whole.
 pub(crate) fn entry_failed(from: &Path, e: std::io::Error) -> std::io::Result<Decision> {
+    let shown = SHOWN.with_borrow(|s| {
+        let (access, shown) = s.as_ref()?;
+        Some(shown.join(from.strip_prefix(access).ok()?))
+    });
+    let from = shown.as_deref().unwrap_or(from);
     ASK_ENTRY.with(|a| match a.borrow().as_ref() {
         Some(ask) => Ok(ask(from, e)),
         None => Err(e),
