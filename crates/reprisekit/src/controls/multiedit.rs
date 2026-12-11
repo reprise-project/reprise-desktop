@@ -7,12 +7,13 @@ use crate::look::Paint;
 use crate::look::widgets::{draw_edit_frame, draw_hscrollbar, draw_scroll_corner, draw_scrollbar};
 use crate::pointer::{Pointer, Shape};
 use crate::raster::{Canvas, Rect};
-use crate::text::{CaretBar, TextRenderer, highlight_by};
+use crate::text::{CaretBar, FaceStamp, TextRenderer, highlight_by};
 use crate::textedit::{
     Caret, Doc, Edit, EditKey, Op, Spot, Surrounding, TextSpot, Undo, index_at_weight, words,
 };
 use accesskit::{NodeId, Role};
 use std::cell::RefCell;
+use std::rc::Rc;
 pub use wrap::{Row, breaks};
 
 mod wrap;
@@ -203,8 +204,8 @@ pub struct MultiEdit {
     undo: Undo<Pos>,
     /// Bumped by every change to `lines`, so `key` reports a change without comparing documents.
     edits: u64,
-    /// Per-line widths for `widest_px`; an edit forgets only the lines it touched.
-    widths: RefCell<Widths>,
+    /// Per-line widths and looks; an edit forgets only the lines it touched. Boxed, like `wraps`.
+    widths: RefCell<Box<Widths>>,
     /// Boxed, so an enum holding a `MultiEdit` stays small.
     wraps: RefCell<Box<wrap::Wraps>>,
     read_only: bool,
@@ -216,9 +217,55 @@ pub struct MultiEdit {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Widths {
-    key: (u32, bool, usize),
+    key: (Option<FaceStamp>, u32, bool, usize),
     px: Vec<Option<i32>>,
     widest: Option<i32>,
+    /// Per long line, its [`Steps`].
+    steps: Vec<Option<Steps>>,
+    looks: Vec<Option<Look>>,
+}
+
+impl Widths {
+    /// Forget every width unless they were measured by `text` with `m` for `n` lines.
+    fn fit(&mut self, text: &TextRenderer, m: &Metrics, n: usize) {
+        let key = (Some(text.face_stamp()), m.font_px, m.bold, m.tab_cols);
+        if self.key != key || self.px.len() != n {
+            (self.key, self.px, self.widest) = (key, vec![None; n], None);
+            self.steps = vec![None; n];
+        }
+    }
+}
+
+/// What a line decides for each of its rows: the paragraph direction when it holds right-to-left
+/// text, and the language its CJK chars draw in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Look {
+    rtl: Option<bool>,
+    lang: Option<crate::text::Lang>,
+}
+
+impl Look {
+    fn of(line: &str) -> Look {
+        #[cfg(test)]
+        crate::text::scanned(line.len());
+        Look {
+            rtl: crate::text::has_rtl(line).then(|| crate::text::rtl_paragraph(line)),
+            lang: crate::text::Lang::guess(line),
+        }
+    }
+
+    fn apply(self, text: &TextRenderer) -> &TextRenderer {
+        let text = match self.rtl {
+            Some(rtl) => text.paragraph(rtl),
+            None => text,
+        };
+        text.pinned(text.lang_for("").or(self.lang))
+    }
+}
+
+/// Whether taking `s` out of a left-to-right line or putting it in leaves the line's [`Look`].
+fn plain(s: &str) -> bool {
+    !crate::text::has_rtl(s) && crate::text::Lang::guess(s).is_none()
 }
 
 impl Doc<Pos> for MultiEdit {
@@ -425,7 +472,7 @@ impl MultiEdit {
     /// Every line may have changed: a change to report, and no width to trust.
     fn replaced_lines(&mut self) {
         self.edits += 1;
-        *self.widths.get_mut() = Widths::default();
+        **self.widths.get_mut() = Widths::default();
         self.wraps.get_mut().clear();
     }
 
@@ -433,9 +480,89 @@ impl MultiEdit {
         let w = self.widths.get_mut();
         if at + old <= w.px.len() {
             w.px.splice(at..at + old, std::iter::repeat_n(None, new));
+            w.steps.splice(at..at + old, std::iter::repeat_n(None, new));
+        }
+        if at + old <= w.looks.len() {
+            w.looks.splice(at..at + old, std::iter::repeat_n(None, new));
         }
         w.widest = None;
         self.wraps.get_mut().forget(at, old, new);
+    }
+
+    /// Bytes `col..col + old` of line `li` were replaced by `new` bytes. The line keeps its look
+    /// and its steps, patched at the next layout, when the bytes taken out and put in are `plain`.
+    fn edited_line(&mut self, li: usize, col: usize, old: usize, new: usize, plain: bool) {
+        let w = self.widths.get_mut();
+        if let Some(px) = w.px.get_mut(li) {
+            *px = None;
+        }
+        if let Some(steps) = w.steps.get_mut(li) {
+            *steps = steps
+                .take()
+                .filter(|_| plain)
+                .map(|s| s.edited(col, old, new));
+        }
+        if let Some(look) = w.looks.get_mut(li) {
+            *look = look.filter(|l| plain && l.rtl.is_none());
+        }
+        w.widest = None;
+        self.wraps.get_mut().forget(li, 1, 1);
+    }
+
+    fn look(&self, li: usize) -> Look {
+        let mut w = self.widths.borrow_mut();
+        if w.looks.len() != self.lines.len() {
+            w.looks = vec![None; self.lines.len()];
+        }
+        *w.looks[li].get_or_insert_with(|| Look::of(&self.lines[li]))
+    }
+
+    /// [`line_text`] of line `li`, its scan kept until the line changes.
+    fn line_text<'t>(&self, text: &'t TextRenderer, li: usize) -> &'t TextRenderer {
+        self.look(li).apply(text)
+    }
+
+    /// Line `li`'s width in px at `m.font_px`.
+    fn line_px(&self, text: &TextRenderer, m: &Metrics, li: usize) -> i32 {
+        {
+            let mut w = self.widths.borrow_mut();
+            w.fit(text, m, self.lines.len());
+            if let Some(px) = w.px[li] {
+                return px;
+            }
+        }
+        let px = match self.line_steps(text, m, li) {
+            Some(b) => b[b.len() - 1].1,
+            None => text.measure(&expand(&self.lines[li], m.tab_cols), m.bold, m.font_px),
+        };
+        self.widths.borrow_mut().px[li] = Some(px);
+        px
+    }
+
+    /// The [`bounds`] of line `li` when it is longer than [`CUT_MIN`] bytes and in its own order:
+    /// such a line draws and reads only its steps in view.
+    fn line_steps(&self, text: &TextRenderer, m: &Metrics, li: usize) -> Option<Bounds> {
+        let line = &self.lines[li];
+        if line.len() <= CUT_MIN || self.look(li).rtl.is_some() {
+            return None;
+        }
+        let rt = self.line_text(text, li);
+        if rt.bidi("") {
+            return None;
+        }
+        let mut w = self.widths.borrow_mut();
+        w.fit(text, m, self.lines.len());
+        let steps = w.steps[li].get_or_insert_with(|| Steps {
+            bounds: bounds(rt, m, line).into(),
+            dirty: None,
+        });
+        Some(steps.laid_out(rt, m, line))
+    }
+
+    /// [`Self::line_steps`] of `row`'s line when `row` is the whole line.
+    fn row_steps(&self, text: &TextRenderer, m: &Metrics, row: &Row) -> Option<Bounds> {
+        let whole = row.start == 0 && row.end == self.lines[row.line].len();
+        whole.then(|| self.line_steps(text, m, row.line)).flatten()
     }
 
     fn checkpoint(&mut self, kind: Edit) {
@@ -445,6 +572,12 @@ impl MultiEdit {
     /// Remove `a..b` without logging it.
     fn cut_range(&mut self, a: Pos, b: Pos) {
         self.edits += 1;
+        if a.line == b.line {
+            let plain = plain(&self.lines[a.line][a.col..b.col]);
+            self.lines[a.line].replace_range(a.col..b.col, "");
+            self.edited_line(a.line, a.col, b.col - a.col, 0, plain);
+            return;
+        }
         let tail = self.lines[b.line][b.col..].to_string();
         self.lines[a.line].truncate(a.col);
         self.lines[a.line].push_str(&tail);
@@ -456,6 +589,14 @@ impl MultiEdit {
     fn put_at(&mut self, p: Pos, s: &str) -> Pos {
         self.edits += 1;
         let Pos { line, col } = p;
+        if !s.contains('\n') {
+            self.lines[line].insert_str(col, s);
+            self.edited_line(line, col, 0, s.len(), plain(s));
+            return Pos {
+                line,
+                col: col + s.len(),
+            };
+        }
         let tail = self.lines[line].split_off(col);
         let mut parts = s.split('\n').map(str::to_string);
         let first = parts.next().unwrap_or_default();
@@ -1091,31 +1232,42 @@ pub fn x_of(text: &TextRenderer, m: &Metrics, edit: &MultiEdit, lay: &Layout, p:
 fn row_x(text: &TextRenderer, m: &Metrics, edit: &MultiEdit, wrap: Option<i32>, p: Pos) -> i32 {
     let p = edit.clamp(p);
     let row = edit.row(text, m, wrap, edit.row_of(text, m, wrap, p));
-    let raw = &edit.lines[row.line][row.start..row.end];
-    let e = expanded_col(raw, p.col.max(row.start) - row.start, m.tab_cols);
-    let rt = line_text(text, &edit.lines[row.line]);
-    rt.pen_at(&expand(raw, m.tab_cols), e, m.bold, m.font_px)
+    let col = p.col.max(row.start);
+    let (bytes, pen) = match edit.row_steps(text, m, &row) {
+        Some(b) => {
+            let part = part_at(&b, col);
+            (part.bytes, part.pen)
+        }
+        None => (row.start..row.end, 0),
+    };
+    let raw = &edit.lines[row.line][bytes.clone()];
+    let e = expanded_col(raw, col - bytes.start, m.tab_cols);
+    let rt = edit.line_text(text, row.line);
+    pen + rt.pen_at(&expand(raw, m.tab_cols), e, m.bold, m.font_px)
 }
 
 /// The renderer that lays out the rows of `line`, as one paragraph in the line's direction and
 /// its CJK in the line's language.
 pub fn line_text<'t>(text: &'t TextRenderer, line: &str) -> &'t TextRenderer {
-    let text = match crate::text::has_rtl(line) {
-        true => text.paragraph(crate::text::rtl_paragraph(line)),
-        false => text,
-    };
-    text.lang_of(line)
+    Look::of(line).apply(text)
 }
 
 /// The column on `row` nearest `x` px from the row's start.
 fn row_col(text: &TextRenderer, m: &Metrics, edit: &MultiEdit, row: Row, x: i32) -> usize {
     let line = &edit.lines[row.line];
-    let raw = &line[row.start..row.end];
+    let (bytes, x) = match edit.row_steps(text, m, &row) {
+        Some(b) => {
+            let part = part_in(&b, x, x + 1);
+            (part.bytes, x - part.pen)
+        }
+        None => (row.start..row.end, x),
+    };
+    let raw = &line[bytes.clone()];
     let e = expand(raw, m.tab_cols);
-    let col = row.start
+    let col = bytes.start
         + raw_col(
             raw,
-            index_at_weight(line_text(text, line), &e, x, m.bold, m.font_px),
+            index_at_weight(edit.line_text(text, row.line), &e, x, m.bold, m.font_px),
             m.tab_cols,
         );
     col.min(row.end_col(line))
@@ -1141,28 +1293,18 @@ pub fn caret_point(
 
 /// The widest line's width in px at `m.font_px`.
 pub fn widest_px(text: &TextRenderer, m: &Metrics, edit: &MultiEdit) -> i32 {
-    let mut w = edit.widths.borrow_mut();
-    let key = (m.font_px, m.bold, m.tab_cols);
-    if w.key != key || w.px.len() != edit.lines.len() {
-        *w = Widths {
-            key,
-            px: vec![None; edit.lines.len()],
-            widest: None,
-        };
+    {
+        let mut w = edit.widths.borrow_mut();
+        w.fit(text, m, edit.lines.len());
+        if let Some(widest) = w.widest {
+            return widest;
+        }
     }
-    if let Some(widest) = w.widest {
-        return widest;
-    }
-    let widest = w
-        .px
-        .iter_mut()
-        .zip(&edit.lines)
-        .map(|(px, line)| {
-            *px.get_or_insert_with(|| text.measure(&expand(line, m.tab_cols), m.bold, m.font_px))
-        })
+    let widest = (0..edit.lines.len())
+        .map(|li| edit.line_px(text, m, li))
         .max()
         .unwrap_or(0);
-    w.widest = Some(widest);
+    edit.widths.borrow_mut().widest = Some(widest);
     widest
 }
 
@@ -1542,6 +1684,184 @@ fn printable(text: &str) -> String {
         .collect()
 }
 
+/// Rows of whole lines longer than this many bytes draw and read only the steps in view.
+const CUT_MIN: usize = 4096;
+/// The bytes a step of a long row spans at least ([`step_end`]).
+const STEP: usize = 512;
+
+/// Bytes `bytes` of a row, from `pen` to `end` px past the row's pen.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Part {
+    bytes: std::ops::Range<usize>,
+    pen: i32,
+    end: i32,
+}
+
+/// Where the step of `row` from byte `at` (on a tab stop) ends: at least [`STEP`] bytes on, on a
+/// tab stop between two ASCII chars, so the step lays out and expands its tabs alone as in the
+/// row. Within another `STEP` it ends after a space if it can, so a word's glyphs spread at scale
+/// 2 as in the row.
+fn step_end(row: &str, at: usize, tab_cols: usize) -> usize {
+    let tab = tab_cols.max(1);
+    let (mut vcol, mut prev, mut first) = (0, None::<char>, None);
+    for (i, ch) in row[at..].char_indices() {
+        if i >= 2 * STEP
+            && let Some(first) = first
+        {
+            return first;
+        }
+        if i >= STEP && vcol % tab == 0 && ch.is_ascii() && prev.is_some_and(|p| p.is_ascii()) {
+            if matches!(prev, Some(' ' | '\t')) {
+                return at + i;
+            }
+            first.get_or_insert(at + i);
+        }
+        vcol += if ch == '\t' { tab - vcol % tab } else { 1 };
+        prev = Some(ch);
+    }
+    first.unwrap_or(row.len())
+}
+
+type Bounds = Rc<[(usize, i32)]>;
+
+/// A long line's [`bounds`], and the edits to the line since they were laid out.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Steps {
+    bounds: Bounds,
+    dirty: Option<Dirty>,
+}
+
+/// Edits within one line, as one: bytes `lo..hi` of the line replaced bytes `lo..old_hi`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Dirty {
+    lo: usize,
+    hi: usize,
+    old_hi: usize,
+}
+
+impl Steps {
+    /// These steps once bytes `at..at + old` of their line are replaced by `new` bytes.
+    fn edited(self, at: usize, old: usize, new: usize) -> Steps {
+        let d = self.dirty.unwrap_or(Dirty {
+            lo: at,
+            hi: at,
+            old_hi: at,
+        });
+        let end = d.hi.max(at + old);
+        let dirty = Dirty {
+            lo: d.lo.min(at),
+            hi: end - old + new,
+            old_hi: end - d.hi + d.old_hi,
+        };
+        Steps {
+            dirty: Some(dirty),
+            ..self
+        }
+    }
+
+    /// The bounds of `line`, laid out by `rt`, with the edits patched in.
+    fn laid_out(&mut self, rt: &TextRenderer, m: &Metrics, line: &str) -> Bounds {
+        if let Some(d) = self.dirty.take() {
+            self.bounds = patched(rt, m, line, &self.bounds, d).into();
+        }
+        self.bounds.clone()
+    }
+}
+
+/// Where each step of `line` ([`step_end`]) laid out by `rt` starts, in bytes and px past the
+/// line's pen, then the line's end and width.
+fn bounds(rt: &TextRenderer, m: &Metrics, line: &str) -> Vec<(usize, i32)> {
+    lay_steps(rt, m, line, vec![(0, 0)], None)
+}
+
+/// [`bounds`] of `line` from `old`, the bounds it had before an edit `dirty` ([`Steps`]): the
+/// steps from before the edit are laid out again until one ends where an old one did, and the
+/// old ones past it move by the bytes and px the edit added.
+fn patched(
+    rt: &TextRenderer,
+    m: &Metrics,
+    line: &str,
+    old: &[(usize, i32)],
+    dirty: Dirty,
+) -> Vec<(usize, i32)> {
+    // A step's end depends on at most its first 2 * STEP bytes and one char more.
+    let clean = dirty.lo.saturating_sub(2 * STEP + 4);
+    let j = old[..old.len() - 1].partition_point(|&(b, _)| b <= clean) - 1;
+    lay_steps(rt, m, line, old[..=j].to_vec(), Some((old, dirty)))
+}
+
+/// `out` (bounds up to a step's start) with the steps of `line` from there on; with `old`, it
+/// stops at the first end past the edit that an old step ends at, and moves the rest.
+fn lay_steps(
+    rt: &TextRenderer,
+    m: &Metrics,
+    line: &str,
+    mut out: Vec<(usize, i32)>,
+    old: Option<(&[(usize, i32)], Dirty)>,
+) -> Vec<(usize, i32)> {
+    let (mut at, mut pen) = out[out.len() - 1];
+    while at < line.len() {
+        let end = step_end(line, at, m.tab_cols);
+        pen += rt.measure(&expand(&line[at..end], m.tab_cols), m.bold, m.font_px);
+        out.push((end, pen));
+        at = end;
+        if let Some((old, d)) = old
+            && end >= d.hi
+            && let Ok(k) = old.binary_search_by_key(&(end - d.hi + d.old_hi), |&(b, _)| b)
+        {
+            let px = pen - old[k].1;
+            out.extend(
+                old[k + 1..]
+                    .iter()
+                    .map(|&(b, p)| (b - d.old_hi + d.hi, p + px)),
+            );
+            break;
+        }
+    }
+    out
+}
+
+/// The steps of `bounds` reaching `from..to` px, joined; past the line's end, its empty end.
+fn part_in(bounds: &[(usize, i32)], from: i32, to: i32) -> Part {
+    let n = bounds.len() - 1;
+    let a = bounds[1..].partition_point(|&(_, end)| end <= from);
+    let b = bounds[..n].partition_point(|&(_, pen)| pen < to).max(a);
+    Part {
+        bytes: bounds[a].0..bounds[b].0,
+        pen: bounds[a].1,
+        end: bounds[b].1,
+    }
+}
+
+/// The step of `bounds` holding the caret before byte `at`.
+fn part_at(bounds: &[(usize, i32)], at: usize) -> Part {
+    let k = bounds[1..]
+        .partition_point(|&(end, _)| end <= at)
+        .min(bounds.len() - 2);
+    Part {
+        bytes: bounds[k].0..bounds[k + 1].0,
+        pen: bounds[k].1,
+        end: bounds[k + 1].1,
+    }
+}
+
+/// `parts` in byte order, those that overlap or touch joined.
+fn join(mut parts: Vec<Part>) -> Vec<Part> {
+    parts.sort_by_key(|p| p.bytes.start);
+    let mut out: Vec<Part> = Vec::with_capacity(parts.len());
+    for p in parts {
+        match out.last_mut() {
+            Some(q) if p.bytes.start <= q.bytes.end => {
+                if p.bytes.end > q.bytes.end {
+                    (q.bytes.end, q.end) = (p.bytes.end, p.end);
+                }
+            }
+            _ => out.push(p),
+        }
+    }
+    out
+}
+
 /// The text position under (`x`, `y`), for a click: in the space `lay` was laid out in at scale
 /// `s`, with `m.font_px` the size at that scale.
 #[expect(clippy::too_many_arguments)]
@@ -1697,18 +2017,36 @@ pub fn draw(
         }
         let row = edit.row(text, m, lay.wrap, ri);
         let li = row.line;
-        let rt = line_text(text, &edit.lines[li]);
+        let rt = edit.line_text(text, li);
         let line = &edit.lines[li][row.start..row.end];
         let y = inner.y + s + i as i32 * line_h;
         let composed = preedit
             .as_ref()
             .filter(|_| ri == caret_row)
             .map(|p| p.splice(line, edit.caret.col - row.start));
+        let cut = composed
+            .is_none()
+            .then(|| edit.row_steps(text, m, &row))
+            .flatten()
+            .map(|b| {
+                let margin = 4 * line_h;
+                part_in(&b, view.left - margin, view.left + clip.width + margin)
+            });
         let line = composed.as_ref().map_or(line, |(t, ..)| t);
+        // The text drawn starts `off` bytes into its line, `pen` px past x0.
+        let (line, off, pen) = match &cut {
+            Some(p) => (&line[p.bytes.clone()], row.start + p.bytes.start, p.pen),
+            None => (line, row.start, 0),
+        };
+        let xt = x0 + pen;
         let shown = expand(line, m.tab_cols);
         let mut row_hl = Vec::new();
-        let width = rt.measure(&shown, m.bold, m.font_px);
+        let width = match cut {
+            Some(_) => edit.line_px(text, m, li),
+            None => rt.measure(&shown, m.bold, m.font_px),
+        };
         let r = Rect::new(x0, y, width.max(inner.right() - x0).max(1), line_h);
+        let text_r = Rect { x: xt, ..r };
         // From the inset to the box's edge: fitted to its advances, a row's end glyphs would move
         // at scale 2.
         let line_r = Rect::new(x0 - s, y, r.width + s, line_h);
@@ -1721,7 +2059,7 @@ pub fn draw(
             col: row.end,
         };
         if a != b && a <= row_to && b >= row_from {
-            let local = |p: Pos| p.col.clamp(row.start, row.end) - row.start;
+            let local = |p: Pos| p.col.clamp(off, off + line.len()) - off;
             let sa = if li == a.line {
                 expanded_col(line, local(a), m.tab_cols)
             } else {
@@ -1738,7 +2076,7 @@ pub fn draw(
                 let x = rt.pen_at(&shown, sa, bold, px);
                 boxes.push((sa..sb, x, x));
             }
-            if row.last && li < b.line {
+            if row.last && li < b.line && off + line.len() == row.end {
                 // The line's break: a space's width on the side its last cluster ends.
                 let (end, pad) = (rt.pen_at(&shown, sb, bold, px), rt.measure(" ", bold, px));
                 if let Some(right) = boxes.iter_mut().find(|b| b.2 == end) {
@@ -1750,10 +2088,10 @@ pub fn draw(
             // A pixel below the row clears a descender; the next row's text draws over it.
             let room = Rect::new(ink_clip.x, y, ink_clip.width, line_h + 1).intersect(&ink_clip);
             for (part, xa, xb) in boxes {
-                let run = Rect::new(x0 + xa, y, (xb - xa).max(0), line_h);
-                let hl = rt.highlight(run, &shown, part, x0, line_r, bold, px, c.scale());
+                let run = Rect::new(xt + xa, y, (xb - xa).max(0), line_h);
+                let hl = rt.highlight(run, &shown, part, xt, line_r, bold, px, c.scale());
                 let hl = hl.clear_of_ink(room);
-                let hl = if sa == 0 && xa == 0 {
+                let hl = if off == row.start && sa == 0 && xa == 0 {
                     hl.starting_by(x0 - 1)
                 } else {
                     hl
@@ -1762,13 +2100,15 @@ pub fn draw(
                 row_hl.push(hl);
             }
         }
+        // A column of the row, from its start, in the text drawn.
+        let at = |col: usize| (row.start + col).clamp(off, off + line.len()) - off;
         let col_x = |col: usize| {
-            let e = expanded_col(line, col, m.tab_cols);
-            x0 + rt.pen_at(&shown, e.min(shown.len()), m.bold, m.font_px)
+            let e = expanded_col(line, at(col), m.tab_cols);
+            xt + rt.pen_at(&shown, e.min(shown.len()), m.bold, m.font_px)
         };
         let dev_x = |col: usize| {
-            let e = expanded_col(line, col, m.tab_cols).min(shown.len());
-            rt.caret_x(&shown, e, x0, m.bold, m.font_px, c.scale())
+            let e = expanded_col(line, at(col), m.tab_cols).min(shown.len());
+            rt.caret_x(&shown, e, xt, m.bold, m.font_px, c.scale())
         };
         let row_caret = (ri == caret_row).then(|| {
             let (col, bar_on) = match (&composed, &preedit) {
@@ -1785,14 +2125,18 @@ pub fn draw(
         let drop_bar = drop
             .filter(|&at| edit.row_of(text, m, lay.wrap, at) == ri)
             .map(|at| {
-                let bar = Rect::new(x0 + x_of(text, m, edit, lay, at), y, s, line_h);
-                (bar, dev_x(edit.clamp(at).col.max(row.start) - row.start))
+                let col = edit.clamp(at).col.max(row.start) - row.start;
+                let x = match cut {
+                    Some(_) => col_x(col),
+                    None => x0 + x_of(text, m, edit, lay, at),
+                };
+                (Rect::new(x, y, s, line_h), dev_x(col))
             })
             .filter(|(bar, _)| bar.x >= clip.x && bar.x < clip.right())
             .map(|(bar, x)| CaretBar::ground_at(c, bar, x, highlight_by(&row_hl, bar), ink_clip));
         rt.draw_in(
             c,
-            r,
+            text_r,
             Rect::new(line_r.x, inner.y, line_r.width, inner.height),
             glyph_clip,
             &shown,
@@ -1803,7 +2147,7 @@ pub fn draw(
         for hl in &row_hl {
             rt.draw_in(
                 c,
-                r,
+                text_r,
                 line_r,
                 hl.rect.intersect(&clip),
                 &shown,
@@ -1929,25 +2273,45 @@ pub fn access(
         starts.push(at);
         at += line.len() + 1;
     }
+    let starts = &starts;
     let lines: Vec<access::Placed> = wanted
         .iter()
-        .map(|&ri| {
+        .flat_map(|&ri| {
             let row = edit.row(text, m, lay.wrap, ri);
             let run = &edit.lines[row.line][row.start..row.end];
             let y = lay.inner.y + 1 + (ri as i32 - view.top as i32) * m.line_h;
-            let rt = line_text(text, &edit.lines[row.line]);
-            let w = rt.measure(&expand(run, m.tab_cols), m.bold, m.font_px);
-            access::Placed {
+            let rt = edit.line_text(text, row.line);
+            // A long row reads the steps in view and those holding the caret and the anchor.
+            let parts = match edit.row_steps(text, m, &row) {
+                Some(b) => {
+                    let margin = 4 * m.line_h;
+                    let to = view.left + lay.inner.width + margin;
+                    let mut parts = vec![part_in(&b, view.left - margin, to)];
+                    for p in [edit.caret, edit.anchor]
+                        .iter()
+                        .filter(|p| p.line == row.line)
+                    {
+                        parts.push(part_at(&b, p.col));
+                    }
+                    join(parts)
+                }
+                None => vec![Part {
+                    bytes: 0..run.len(),
+                    pen: 0,
+                    end: rt.measure(&expand(run, m.tab_cols), m.bold, m.font_px),
+                }],
+            };
+            parts.into_iter().map(move |p| access::Placed {
                 parent: id,
                 line: access::Line {
-                    text: run,
-                    start: starts[row.line] + row.start,
-                    rect: Rect::new(x0, y, w.max(1), m.line_h),
-                    hard_break: row.last && row.line < last,
+                    text: &run[p.bytes.clone()],
+                    start: starts[row.line] + row.start + p.bytes.start,
+                    rect: Rect::new(x0 + p.pen, y, (p.end - p.pen).max(1), m.line_h),
+                    hard_break: row.last && row.line < last && p.bytes.end == run.len(),
                 },
-                places: access::places(rt, run, m.bold, m.font_px),
+                places: access::places(rt, &run[p.bytes], m.bold, m.font_px),
                 down: false,
-            }
+            })
         })
         .collect();
     let offset = |p: Pos| starts.get(p.line).map_or(0, |s| s + p.col);
