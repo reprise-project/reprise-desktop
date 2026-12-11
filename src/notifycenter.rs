@@ -21,7 +21,7 @@ pub struct CenterView {
     model: History,
     /// Layout coordinates.
     at: (i32, i32),
-    /// The output it opened on as drawn then.
+    /// What it last drew for, at the scale it opened at.
     target: Target,
     tree: TreeId,
     glass_tree: TreeId,
@@ -195,10 +195,24 @@ fn row_text(summary: &str, body: &str) -> (String, String) {
     )
 }
 
+/// Redraws the open centre when its output's text target moved under it, as after a turn.
+pub(crate) fn retarget(state: &mut State) {
+    if (state.notify.center.as_ref())
+        .is_some_and(|v| state.target_keeping(Some(&v.output), v.target) != v.target)
+    {
+        redraw(state);
+    }
+}
+
 pub(crate) fn redraw(state: &mut State) {
     let Some(v) = state.notify.center.as_ref() else {
         return;
     };
+    let target = state.target_keeping(Some(&v.output), v.target);
+    let Some(v) = state.notify.center.as_mut() else {
+        return;
+    };
+    v.target = target;
     let tree = v.tree;
     let was = state.scene.outputs_of(tree);
     let theme = state.config.theme.scaled(v.target.scale());
@@ -837,5 +851,40 @@ mod tests {
         assert_eq!(key_of(KEY_Menu, 0), Some(Key::Menu));
         assert_eq!(key_of(KEY_F10, 0), None);
         assert_eq!(key_of(KEY_F10, MOD_SHIFT | MOD_CTRL), None);
+    }
+
+    #[test]
+    fn the_open_center_draws_grey_while_its_output_is_magnified() {
+        use crate::magnifier::ZoomStep;
+        let (mut h, out) = crate::harness::Harness::subpixel_rgb();
+        crate::notifyview::show(&mut h.state, mail(1));
+        toggle(&mut h.state, &out, Rect::new(1000, 740, 16, 28));
+        let drawn = |h: &crate::harness::Harness| {
+            let v = h.state.notify.center.as_ref().expect("the center is open");
+            h.state.scene.buffer_canvas(v.buffer).expect("drawn")
+        };
+        let fringed = drawn(&h);
+        h.state.zoom(ZoomStep::In);
+        assert_ne!(drawn(&h), fringed, "drawn again in grey");
+        h.state.toggle_magnifier();
+        assert_eq!(drawn(&h), fringed, "per subpixel again");
+    }
+
+    #[test]
+    fn the_open_center_takes_its_outputs_order_after_the_output_turns() {
+        use crate::raster::Lcd;
+        let (mut h, out) = crate::harness::Harness::subpixel_rgb();
+        crate::notifyview::show(&mut h.state, mail(1));
+        toggle(&mut h.state, &out, Rect::new(1000, 740, 16, 28));
+        let drawn = |h: &crate::harness::Harness| {
+            let v = h.state.notify.center.as_ref().expect("the center is open");
+            h.state.scene.buffer_canvas(v.buffer).expect("drawn")
+        };
+        let rgb = drawn(&h);
+        out.change_current_state(None, Some(smithay::utils::Transform::_180), None, None);
+        h.state.update_layout();
+        let v = h.state.notify.center.as_ref().expect("the center is open");
+        assert_eq!(v.target.lcd(), Some(Lcd::Bgr));
+        assert_ne!(drawn(&h), rgb, "drawn again in BGR");
     }
 }

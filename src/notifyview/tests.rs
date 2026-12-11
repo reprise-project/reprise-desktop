@@ -3009,27 +3009,62 @@ fn a_program_named_late_is_renamed_in_the_history_and_its_balloon() {
 }
 
 #[test]
-fn a_balloon_keeps_its_open_time_target_after_its_output_turns() {
-    use crate::raster::{Lcd, Order};
-    let toml = "[fonts]\nantialias = true\nsubpixel = \"auto\"\n";
-    let config = crate::config::Config::parse(toml).expect("the config");
-    let mut h = crate::harness::Harness::with_config(config);
-    let out = h.output("TEST-1", 1024, 768);
-    crate::output::set_panel_order(&out, Order::Rgb);
+fn a_balloon_takes_its_outputs_order_after_the_output_turns() {
+    use crate::raster::Lcd;
+    let (mut h, out) = crate::harness::Harness::subpixel_rgb();
     show(&mut h.state, note(1, "Mail"));
     h.until("the balloon is drawn", |s| {
         s.notify.stack.first().is_some_and(|b| b.drawn.is_some())
     });
     let lcd = |h: &crate::harness::Harness| h.state.notify.stack[0].target.lcd();
     assert_eq!(lcd(&h), Some(Lcd::Rgb), "opened on an RGB output");
+    let drawn = |h: &crate::harness::Harness| {
+        (h.state.scene.buffer_canvas(h.state.notify.stack[0].buffer)).expect("drawn")
+    };
+    let rgb = drawn(&h);
     out.change_current_state(None, Some(smithay::utils::Transform::_180), None, None);
     assert_eq!(h.state.target_at(Some(&out)).lcd(), Some(Lcd::Bgr));
     paint(&mut h.state);
-    assert_eq!(
-        lcd(&h),
-        Some(Lcd::Rgb),
-        "a repaint keeps the order it opened with"
-    );
+    assert_eq!(lcd(&h), Some(Lcd::Bgr));
+    assert_ne!(drawn(&h), rgb, "drawn again in BGR");
+}
+
+#[test]
+fn a_balloon_carried_to_another_output_takes_its_order() {
+    use crate::raster::{Lcd, Order};
+    let (mut h, rgb) = crate::harness::Harness::subpixel_rgb();
+    let bgr = h.output("TEST-2", 1024, 768);
+    crate::output::set_panel_order(&bgr, Order::Bgr);
+    show(&mut h.state, note(1, "Mail"));
+    h.until("the balloon is drawn", |s| {
+        s.notify.stack.first().is_some_and(|b| b.drawn.is_some())
+    });
+    assert_eq!(h.state.first_output(), Some(rgb.clone()));
+    assert_eq!(h.state.notify.stack[0].target.lcd(), Some(Lcd::Rgb));
+    h.state.scene.remove_output(&rgb);
+    h.state.output_removed(&rgb);
+    h.dispatch();
+    assert_eq!(h.state.first_output(), Some(bgr));
+    assert_eq!(h.state.notify.stack[0].target.lcd(), Some(Lcd::Bgr));
+}
+
+#[test]
+fn a_balloon_draws_grey_while_its_output_is_magnified() {
+    use crate::magnifier::ZoomStep;
+    let (mut h, _) = crate::harness::Harness::subpixel_rgb();
+    show(&mut h.state, note(1, "Mail"));
+    h.until("the balloon is drawn", |s| {
+        s.notify.stack.first().is_some_and(|b| b.drawn.is_some())
+    });
+    let drawn = |h: &crate::harness::Harness| {
+        (h.state.scene.buffer_canvas(h.state.notify.stack[0].buffer)).expect("drawn")
+    };
+    let fringed = drawn(&h);
+    h.state.zoom(ZoomStep::In);
+    assert_eq!(h.state.notify.stack[0].target.lcd(), None);
+    assert_ne!(drawn(&h), fringed, "drawn again in grey");
+    h.state.toggle_magnifier();
+    assert_eq!(drawn(&h), fringed, "per subpixel again");
 }
 
 #[test]

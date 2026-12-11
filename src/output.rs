@@ -877,6 +877,9 @@ impl State {
         }
         self.sync_bars();
         crate::notifyview::reposition(self);
+        crate::notifycenter::retarget(self);
+        self.retarget_clipview();
+        self.retarget_emoji();
         self.refit_menus();
         for depth in 0..self.menus.len() {
             self.redraw_menu(depth);
@@ -1149,6 +1152,17 @@ impl State {
                 t
             }
         })
+    }
+
+    /// What a surface sized for `kept`'s scale draws for on `output` now: [`State::target_at`]
+    /// while the scales agree, so its text follows a turn, a zoom or a stream; else `kept`.
+    pub fn target_keeping(&self, output: Option<&Output>, kept: Target) -> Target {
+        let now = self.target_at(output);
+        if now.scale() == kept.scale() {
+            now
+        } else {
+            kept
+        }
     }
 
     /// Text on an output the magnifier zooms or the remote desktop server streams draws grey, as

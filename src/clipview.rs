@@ -23,7 +23,7 @@ use crate::raster::{Canvas, Rect, Target};
 pub struct ClipView {
     pub model: ClipHistory,
     pub origin: (i32, i32),
-    /// The output it opened on as drawn then; rows' thumbnails are sized for its scale.
+    /// What it last drew for, at the scale it opened at; rows' thumbnails are sized for it.
     pub target: Target,
     /// The output it opened on; None with no output.
     output: Option<Output>,
@@ -331,10 +331,24 @@ impl State {
         self.set_xkb_mask(real);
     }
 
+    /// Redraws the open panel when its output's text target moved under it, as after a turn.
+    pub fn retarget_clipview(&mut self) {
+        if (self.panels.clipview.as_ref())
+            .is_some_and(|v| self.target_keeping(v.output.as_ref(), v.target) != v.target)
+        {
+            self.redraw_clipview();
+        }
+    }
+
     pub fn redraw_clipview(&mut self) {
         let was = (self.panels.clipview.as_ref())
             .map(|v| self.scene.outputs_of(v.tree))
             .unwrap_or_default();
+        let Some(target) = (self.panels.clipview.as_ref())
+            .map(|v| self.target_keeping(v.output.as_ref(), v.target))
+        else {
+            return;
+        };
         let preedit = self.ime_field_preedit(crate::caret::Editor::ClipView);
         let State {
             panels,
@@ -345,9 +359,10 @@ impl State {
             glass: glass_ctx,
             ..
         } = self;
-        let Some(v) = panels.clipview.as_ref() else {
+        let Some(v) = panels.clipview.as_mut() else {
             return;
         };
+        v.target = target;
         let theme = config.theme.scaled(v.target.scale());
         let mut canvas = cliphistory::draw(
             &theme,
@@ -460,5 +475,22 @@ mod tests {
     fn a_modifier_the_keymap_lacks_sets_no_bit() {
         assert_eq!(mod_bit(2), 0b100);
         assert_eq!(mod_bit(u32::MAX), 0);
+    }
+
+    #[test]
+    fn the_open_panel_draws_grey_while_its_output_is_magnified() {
+        use crate::magnifier::ZoomStep;
+        let (mut h, out) = crate::harness::Harness::subpixel_rgb();
+        h.state.open_clipview(Rect::new(500, 400, 1, 1));
+        let drawn = |h: &crate::harness::Harness| {
+            let v = h.state.panels.clipview.as_ref().expect("the panel is open");
+            h.state.scene.buffer_canvas(v.buffer).expect("drawn")
+        };
+        let fringed = drawn(&h);
+        h.state.zoom(ZoomStep::In);
+        assert_eq!(h.state.target_at(Some(&out)).lcd(), None);
+        assert_ne!(drawn(&h), fringed, "drawn again in grey");
+        h.state.toggle_magnifier();
+        assert_eq!(drawn(&h), fringed, "per subpixel again");
     }
 }

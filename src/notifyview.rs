@@ -111,7 +111,7 @@ struct Balloon {
     item: Item,
     /// The canvas's top-left for a balloon, the footprint's for a sheet; logical.
     at: (i32, i32),
-    /// The output it opened on as drawn then: its scale and subpixel order.
+    /// What it last drew for, at the scale it opened at: [`State::target_keeping`].
     target: Target,
     tree: TreeId,
     glass_tree: TreeId,

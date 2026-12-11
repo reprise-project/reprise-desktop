@@ -11,7 +11,7 @@ use reprisekit::style::{NotifyLook, SheetShape};
 use reprisekit::taskbar::Edge;
 
 use crate::glass::{Pane, PaneShape};
-use crate::raster::Rect;
+use crate::raster::{Rect, Target};
 use crate::text::TextRenderer;
 use crate::theme::{Color, Theme};
 use crate::tray::NoticeIcon;
@@ -23,6 +23,7 @@ use super::{TINT_PX, button_labels};
 #[derive(PartialEq)]
 pub(super) struct Painted {
     pub(super) drawn: Drawn,
+    pub(super) target: Target,
     pub(super) open: f64,
     pub(super) pushed: Option<NotifyHit>,
     pub(super) hot: Option<NotifyHit>,

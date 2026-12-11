@@ -366,6 +366,17 @@ impl Harness {
         Harness::with_host(config, Host::Bare)
     }
 
+    /// Text in DejaVu Sans per subpixel on one 1024x768 RGB output, the pointer on it. The test
+    /// set's Tahoma draws grey at the shell's sizes.
+    pub fn subpixel_rgb() -> (Harness, Output) {
+        let toml = "[fonts]\nfamily = [\"DejaVu Sans\"]\nantialias = true\nsubpixel = \"auto\"\n";
+        let mut h = Harness::with_config(Config::parse(toml).expect("the config"));
+        let out = h.output("TEST-1", 1024, 768);
+        crate::output::set_panel_order(&out, crate::raster::Order::Rgb);
+        h.pointer_to(500.0, 400.0);
+        (h, out)
+    }
+
     /// A state built for `host`, as `reprise --greeter` builds `Host::Greeter`'s.
     pub fn with_host(config: Config, host: Host) -> Harness {
         let event_loop: EventLoop<'static, State> = EventLoop::try_new().expect("event loop");
