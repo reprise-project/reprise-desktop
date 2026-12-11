@@ -1323,6 +1323,11 @@ impl XwmHandler for State {
         self.cleared_selection(xwm, SelectionTarget::Primary);
         self.xwayland.claims.reset();
         self.xwayland.wm = None;
+        // Dropping the source closes Xwayland's Wayland connection now, so no later request of
+        // it runs a commit hook that asks for the window manager.
+        if let Some(token) = self.xwayland.source.take() {
+            self.handle.remove(token);
+        }
         self.xwayland.helper = None;
         self.xwayland.pid = 0;
         self.xwayland.pidfd = None;
@@ -1740,5 +1745,313 @@ mod tests {
         assert_eq!(edges(ResizeEdge::Left), Edges::LEFT);
         assert_eq!(edges(ResizeEdge::BottomRight), Edges::BOTTOM | Edges::RIGHT);
         assert_eq!(edges(ResizeEdge::TopLeft), Edges::TOP | Edges::LEFT);
+    }
+
+    const HELD_AS: &str = "text/plain;charset=utf-8";
+
+    /// An X11 client's read of a Wayland holder's clipboard, which the holder has not answered.
+    struct WaitingRead {
+        holder: crate::harness::TestClient,
+        _x: crate::harness::x11::X11Client,
+        asker: x11rb::rust_connection::RustConnection,
+        /// The X window that owns CLIPBOARD for the window manager.
+        owner: u32,
+        /// How many reads the holder had heard before the X11 one.
+        heard: usize,
+    }
+
+    /// An X11 client with the focus a second connection asks for the clipboard a Wayland client
+    /// holds, as UTF8_STRING. None without Xwayland.
+    fn x11_read_waits_on_a_wayland_holder(h: &mut crate::harness::Harness) -> Option<WaitingRead> {
+        use x11rb::connection::Connection as _;
+        use x11rb::protocol::xproto::{ConnectionExt as _, CreateWindowAux, WindowClass};
+
+        h.output("TEST-1", 1024, 768);
+        let mut holder = h.connect();
+        h.map_toplevel(&mut holder, "test.holder", 300, 200);
+        holder.copy(&[HELD_AS], b"held");
+        h.roundtrip(&mut holder);
+        let x = h.connect_x11()?;
+        let window = h.map_x11(&x, "test.asker", 300, 200);
+        h.state.focus_window(window);
+        assert_eq!(h.state.bridge_focus(), bridge::Focus::X11);
+        for _ in 0..5 {
+            h.roundtrip(&mut holder);
+            h.wait_out(50);
+        }
+        let heard = holder.side.source_sends.len();
+
+        let (display, cookie) = h.state.xwayland.display().expect("an X11 display");
+        let asking = std::thread::spawn(move || {
+            let conn = connect(display, cookie)
+                .map_err(|e| e.to_string())
+                .expect("a second X connection");
+            let (clipboard, utf8, property) = (
+                atom(&conn, b"CLIPBOARD"),
+                atom(&conn, b"UTF8_STRING"),
+                atom(&conn, b"TEST_PASTE"),
+            );
+            let owner = owner_of(&conn, clipboard);
+            let requestor = conn.generate_id().expect("an X id");
+            conn.create_window(
+                x11rb::COPY_DEPTH_FROM_PARENT,
+                requestor,
+                conn.setup().roots[0].root,
+                0,
+                0,
+                10,
+                10,
+                0,
+                WindowClass::INPUT_OUTPUT,
+                x11rb::COPY_FROM_PARENT,
+                &CreateWindowAux::new(),
+            )
+            .expect("create_window");
+            conn.convert_selection(requestor, clipboard, utf8, property, x11rb::CURRENT_TIME)
+                .expect("convert_selection");
+            sync(&conn);
+            (conn, owner)
+        });
+        let (asker, owner) = join_turning(h, asking);
+        // The window manager hears the request and asks the holder, which stays silent.
+        h.wait_out(500);
+        assert!(h.state.xwayland.wm.is_some(), "the window manager runs");
+        Some(WaitingRead {
+            holder,
+            _x: x,
+            asker,
+            owner,
+            heard,
+        })
+    }
+
+    fn atom(conn: &x11rb::rust_connection::RustConnection, name: &[u8]) -> u32 {
+        use x11rb::protocol::xproto::ConnectionExt as _;
+        conn.intern_atom(false, name)
+            .expect("intern_atom")
+            .reply()
+            .expect("an atom")
+            .atom
+    }
+
+    /// The owner of `selection` once there is one.
+    fn owner_of(conn: &x11rb::rust_connection::RustConnection, selection: u32) -> u32 {
+        use x11rb::protocol::xproto::ConnectionExt as _;
+        let end = Instant::now() + Duration::from_secs(10);
+        loop {
+            let owner = conn
+                .get_selection_owner(selection)
+                .expect("get_selection_owner")
+                .reply()
+                .expect("the owner")
+                .owner;
+            if owner != x11rb::NONE {
+                return owner;
+            }
+            assert!(Instant::now() < end, "the selection gets an owner");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    /// A round trip: every request sent before it reached the server.
+    fn sync(conn: &x11rb::rust_connection::RustConnection) {
+        use x11rb::protocol::xproto::ConnectionExt as _;
+        conn.get_input_focus()
+            .expect("a round trip")
+            .reply()
+            .expect("the server took the requests");
+    }
+
+    /// `thread`'s result, the loop turning while it runs.
+    fn join_turning<T>(h: &mut crate::harness::Harness, thread: std::thread::JoinHandle<T>) -> T {
+        let end = Instant::now() + crate::harness::CEILING;
+        while !thread.is_finished() {
+            assert!(Instant::now() < end, "the X11 client is done in time");
+            h.wait_out(5);
+        }
+        thread.join().expect("the X11 client")
+    }
+
+    /// The holder reads the request it was sent before the window manager went, answers it and
+    /// closes the pipe, and the loop turns with the answer in it.
+    fn holder_answers_late(h: &mut crate::harness::Harness, mut read: WaitingRead) {
+        assert!(h.state.xwayland.wm.is_none(), "the window manager is gone");
+        let c = &mut read.holder;
+        if let Some(guard) = c.queue.prepare_read() {
+            let _ = guard.read();
+        }
+        c.queue
+            .dispatch_pending(&mut c.side)
+            .expect("client dispatch");
+        assert_eq!(
+            c.side.source_sends[read.heard..],
+            [HELD_AS.to_string()],
+            "the holder was asked for the X11 read"
+        );
+        h.wait_out(300);
+    }
+
+    #[test]
+    fn a_clipboard_pipe_closed_after_the_x_server_left_does_not_panic() {
+        let mut h = crate::harness::Harness::new();
+        let Some(read) = x11_read_waits_on_a_wayland_holder(&mut h) else {
+            return;
+        };
+        stop(&mut h.state);
+        h.until("the window manager hears the server go", |s| {
+            s.xwayland.wm.is_none()
+        });
+        h.wait_out(300);
+        holder_answers_late(&mut h, read);
+    }
+
+    #[test]
+    fn a_clipboard_pipe_closed_after_the_window_manager_was_killed_does_not_panic() {
+        use x11rb::connection::Connection as _;
+        use x11rb::protocol::xproto::ConnectionExt as _;
+
+        let mut h = crate::harness::Harness::new();
+        let Some(read) = x11_read_waits_on_a_wayland_holder(&mut h) else {
+            return;
+        };
+        read.asker.kill_client(read.owner).expect("kill_client");
+        read.asker.flush().expect("X flush");
+        h.until("the window manager hears its connection close", |s| {
+            s.xwayland.wm.is_none()
+        });
+        holder_answers_late(&mut h, read);
+    }
+
+    /// An X11 client that owns the clipboard and answers every read of UTF8_STRING with `bytes`
+    /// in one property, until `done`.
+    fn x11_owner(
+        h: &mut crate::harness::Harness,
+        bytes: Vec<u8>,
+        done: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    ) -> std::thread::JoinHandle<()> {
+        use x11rb::connection::{Connection as _, RequestConnection as _};
+        use x11rb::protocol::Event;
+        use x11rb::protocol::xproto::{
+            AtomEnum, ConnectionExt as _, CreateWindowAux, EventMask, PropMode,
+            SelectionNotifyEvent, WindowClass,
+        };
+        use x11rb::wrapper::ConnectionExt as _;
+
+        let (display, cookie) = h.state.xwayland.display().expect("an X11 display");
+        let (taken, owner_took) = std::sync::mpsc::channel();
+        let owner = std::thread::spawn(move || {
+            let conn = connect(display, cookie)
+                .map_err(|e| e.to_string())
+                .expect("an owner X connection");
+            conn.prefetch_maximum_request_bytes();
+            assert!(
+                conn.maximum_request_bytes() > bytes.len() + 64,
+                "the server takes the selection in one request"
+            );
+            let (clipboard, utf8, targets) = (
+                atom(&conn, b"CLIPBOARD"),
+                atom(&conn, b"UTF8_STRING"),
+                atom(&conn, b"TARGETS"),
+            );
+            let window = conn.generate_id().expect("an X id");
+            conn.create_window(
+                x11rb::COPY_DEPTH_FROM_PARENT,
+                window,
+                conn.setup().roots[0].root,
+                0,
+                0,
+                10,
+                10,
+                0,
+                WindowClass::INPUT_OUTPUT,
+                x11rb::COPY_FROM_PARENT,
+                &CreateWindowAux::new().event_mask(EventMask::PROPERTY_CHANGE),
+            )
+            .expect("create_window");
+            conn.set_selection_owner(window, clipboard, x11rb::CURRENT_TIME)
+                .expect("set_selection_owner");
+            sync(&conn);
+            taken.send(()).expect("the test waits");
+            while !done.load(std::sync::atomic::Ordering::Acquire) {
+                let Ok(event) = conn.poll_for_event() else {
+                    return;
+                };
+                let Some(Event::SelectionRequest(r)) = event else {
+                    std::thread::sleep(Duration::from_millis(5));
+                    continue;
+                };
+                let answered = if r.target == targets {
+                    conn.change_property32(
+                        PropMode::REPLACE,
+                        r.requestor,
+                        r.property,
+                        AtomEnum::ATOM,
+                        &[targets, utf8],
+                    )
+                    .is_ok()
+                } else if r.target == utf8 {
+                    conn.change_property8(PropMode::REPLACE, r.requestor, r.property, utf8, &bytes)
+                        .is_ok()
+                } else {
+                    false
+                };
+                let notify = SelectionNotifyEvent {
+                    response_type: x11rb::protocol::xproto::SELECTION_NOTIFY_EVENT,
+                    sequence: 0,
+                    time: r.time,
+                    requestor: r.requestor,
+                    selection: r.selection,
+                    target: r.target,
+                    property: if answered { r.property } else { x11rb::NONE },
+                };
+                let _ = conn.send_event(false, r.requestor, EventMask::NO_EVENT, notify);
+                let _ = conn.flush();
+            }
+        });
+        let end = Instant::now() + crate::harness::CEILING;
+        while owner_took.try_recv().is_err() {
+            assert!(Instant::now() < end, "the X11 owner takes the clipboard");
+            h.wait_out(5);
+        }
+        owner
+    }
+
+    #[test]
+    fn a_large_x11_selection_read_cut_off_by_the_x_server_leaving_does_not_panic() {
+        use std::os::fd::{AsFd as _, AsRawFd as _};
+
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let Some(x) = h.connect_x11() else {
+            return;
+        };
+        let window = h.map_x11(&x, "test.owner", 300, 200);
+        h.state.focus_window(window);
+        let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let owner = x11_owner(&mut h, vec![b'x'; 1 << 20], done.clone());
+        h.wait_out(300);
+
+        let (read, write) = std::io::pipe().expect("pipe");
+        h.state.x11_send_selection(
+            SelectionTarget::Clipboard,
+            HELD_AS.into(),
+            write.as_fd().try_clone_to_owned().expect("dup"),
+        );
+        drop(write);
+        h.until("the window manager fills the pipe", |_| {
+            let mut queued: libc::c_int = 0;
+            // SAFETY: FIONREAD writes one c_int.
+            unsafe { libc::ioctl(read.as_fd().as_raw_fd(), libc::FIONREAD, &mut queued) };
+            queued > 0
+        });
+
+        stop(&mut h.state);
+        h.until("the window manager hears the server go", |s| {
+            s.xwayland.wm.is_none()
+        });
+        done.store(true, std::sync::atomic::Ordering::Release);
+        drop(read);
+        h.wait_out(300);
+        owner.join().expect("the X11 owner");
     }
 }
