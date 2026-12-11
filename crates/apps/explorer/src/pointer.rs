@@ -426,7 +426,7 @@ impl Explorer {
         {
             let tl = taskpane::layout(&self.taskpane, &ctx.text, px, r, &ctx.theme.controls());
             let hit = taskpane::hit(&self.taskpane, &tl, x, y);
-            let ev = self.taskpane.click(hit);
+            let ev = self.taskpane.click(hit, &tl);
             return self.taskpane_event(ev, ctx);
         }
 
@@ -1163,8 +1163,12 @@ impl Explorer {
         if let Some(r) = lay.tasks
             && r.contains(x, y)
         {
-            self.taskpane.top = (self.taskpane.top + rows * 20).max(0);
-            return Reply::redraw();
+            let tl = taskpane::layout(&self.taskpane, &ctx.text, px, r, &ctx.theme.controls());
+            return if self.taskpane.scroll(rows * 20, &tl) {
+                Reply::redraw()
+            } else {
+                Reply::none()
+            };
         }
         if lay.view.contains(x, y) {
             let sl = self.view_layout(lay.view, ctx);

@@ -633,7 +633,7 @@ impl Folder {
                 &ctx.theme.controls(),
             );
             let hit = taskpane::hit(&self.pane, &lay, x, y);
-            return match self.pane.click(hit) {
+            return match self.pane.click(hit, &lay) {
                 taskpane::Event::Row(OTHER, i) => OTHER_PLACES
                     .get(i)
                     .map_or(Outcome::None, |(_, o)| Outcome::Spawn(o.argv())),
