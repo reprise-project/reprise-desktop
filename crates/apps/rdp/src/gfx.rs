@@ -44,8 +44,8 @@ pub struct Gfx {
 }
 
 pub enum Prepared {
-    /// The screen's surface takes the frame; a `new` one needs a whole picture. `avc444` when
-    /// the client takes AVC444 too.
+    /// The screen's surface takes the frame, and a place is kept for it until `send` or
+    /// `release`; a `new` one needs a whole picture. `avc444` when the client takes AVC444 too.
     Ready { new: bool, avc444: bool },
     /// The client is frames behind; try again later.
     Behind,
@@ -65,6 +65,8 @@ struct Link {
     /// When the client last acknowledged a frame or had none to acknowledge; None makes the next
     /// `prepare` count one at its `now`.
     acked_at: Option<Instant>,
+    /// The last frame was refused: the warning is logged once until a frame goes again.
+    refused: bool,
 }
 
 impl Default for Link {
@@ -77,6 +79,7 @@ impl Default for Link {
             offered: None,
             waiting: 0,
             acked_at: None,
+            refused: false,
         }
     }
 }
@@ -195,10 +198,23 @@ impl Gfx {
         let at = match made.iter().position(|m| m.screen == screen) {
             Some(at) => at,
             None => {
-                made.push(Surface { screen, made: None });
+                made.push(Surface {
+                    screen,
+                    made: None,
+                    reserved: false,
+                });
                 made.len() - 1
             }
         };
+        // The screen asks only once its last frame is sent or given up, so its own place is
+        // stale; the other screens' places hold frames still being coded.
+        made[at].reserved = false;
+        let reserved = made.iter().filter(|m| m.reserved).count() as u32;
+        let max = s.max_frames_in_flight();
+        if max != 0 && s.frames_in_flight() + reserved >= max {
+            flush(&link, &mut s);
+            return Prepared::Behind;
+        }
         let new = match made[at].made {
             Some((_, was)) if was == target => false,
             old => {
@@ -214,19 +230,19 @@ impl Gfx {
                 true
             }
         };
+        made[at].reserved = true;
         flush(&link, &mut s);
-        let avc444 = s.supports_avc444();
-        match new {
-            true => Prepared::Ready { new, avc444 },
-            false if s.should_backpressure() => Prepared::Behind,
-            false => Prepared::Ready { new, avc444 },
+        Prepared::Ready {
+            new,
+            avc444: s.supports_avc444(),
         }
     }
 
-    /// Send coded `video` that changes `regions` of `screen`'s surface; false if the channel
-    /// would not take it.
+    /// Send coded `video` that changes `regions` of `screen`'s surface, in the place `prepare`
+    /// kept for it; false if the channel would not take it.
     pub fn send(&self, screen: usize, video: Video<'_>, regions: &[Rect], qp: u8) -> bool {
         let mut link = self.link.lock().unwrap();
+        link.release(screen);
         let (Some(server), Some(surface_id)) = (link.server.clone(), link.surface(screen)) else {
             return false;
         };
@@ -262,7 +278,18 @@ impl Gfx {
             }
         };
         link.waiting = s.frames_in_flight();
+        if let Err(e) = &queued
+            && !link.refused
+        {
+            log::warn!("graphics pipeline refused a frame: {e}");
+        }
+        link.refused = queued.is_err();
         queued.is_ok() && flush(&link, &mut s)
+    }
+
+    /// Give back the place `prepare` kept for `screen`'s frame, which is not sent.
+    pub fn release(&self, screen: usize) {
+        self.link.lock().unwrap().release(screen);
     }
 
     /// Delete `screen`'s surface, so the bitmap updates show there again.
@@ -308,6 +335,9 @@ struct Surfaces {
 struct Surface {
     screen: usize,
     made: Option<(u16, Rect16)>,
+    /// A frame was answered Ready and is not sent yet: it holds a place in the window shared
+    /// by every surface, so another screen's frame cannot take it in between.
+    reserved: bool,
 }
 
 impl Link {
@@ -315,6 +345,13 @@ impl Link {
         let surfaces = self.surfaces.as_ref()?;
         let surface = surfaces.made.iter().find(|m| m.screen == screen)?;
         surface.made.map(|(id, _)| id)
+    }
+
+    fn release(&mut self, screen: usize) {
+        let mut surfaces = self.surfaces.iter_mut().flat_map(|u| u.made.iter_mut());
+        if let Some(surface) = surfaces.find(|m| m.screen == screen) {
+            surface.reserved = false;
+        }
     }
 }
 
@@ -593,7 +630,7 @@ pub(crate) mod tests {
         server.lock().unwrap().process(0, &payload).unwrap();
     }
 
-    fn acknowledge(server: &GfxServerHandle, frame_id: u32, queue_depth: u32) {
+    pub(crate) fn acknowledge(server: &GfxServerHandle, frame_id: u32, queue_depth: u32) {
         client_sends(
             server,
             GfxPdu::FrameAcknowledge(FrameAcknowledgePdu {
@@ -628,7 +665,7 @@ pub(crate) mod tests {
     }
 
     /// The ids of the frames in `pdus`.
-    fn frame_ids(pdus: &[GfxPdu]) -> Vec<u32> {
+    pub(crate) fn frame_ids(pdus: &[GfxPdu]) -> Vec<u32> {
         (pdus.iter())
             .filter_map(|pdu| match pdu {
                 GfxPdu::StartFrame(start) => Some(start.frame_id),
@@ -1297,5 +1334,85 @@ pub(crate) mod tests {
                 );
             }
         }
+    }
+
+    /// Two screens side by side, the client showing each on its own monitor.
+    fn two() -> Layout {
+        Layout::new(
+            &[screen(0, 0, 1920, 1080), screen(1920, 0, 1920, 1080)],
+            &[
+                monitor(0, 1919, 1079, true),
+                monitor(1920, 3839, 1079, false),
+            ],
+        )
+    }
+
+    #[test]
+    fn the_second_screen_is_behind_at_one_free_slot() {
+        let (gfx, server, _events) = opened();
+        let layout = two();
+        gfx.prepare(&layout, 0, Instant::now());
+        gfx.prepare(&layout, 1, Instant::now());
+        let whole = [Rect::full((1920, 1080))];
+        for screen in [0, 1, 0, 1, 0] {
+            assert!(gfx.send(screen, Video::Avc420(AU), &whole, 22));
+        }
+        assert!(matches!(
+            gfx.prepare(&layout, 0, Instant::now()),
+            Prepared::Ready { new: false, .. }
+        ));
+        assert!(
+            matches!(gfx.prepare(&layout, 1, Instant::now()), Prepared::Behind),
+            "the one free slot is screen 0's"
+        );
+        assert!(gfx.send(0, Video::Avc420(AU), &whole, 22));
+        assert_eq!(server.lock().unwrap().frames_in_flight(), 2 * MAX_IN_FLIGHT);
+    }
+
+    #[test]
+    fn a_frame_given_up_before_sending_frees_its_slot() {
+        let (gfx, _server, _events) = opened();
+        let layout = two();
+        gfx.prepare(&layout, 0, Instant::now());
+        gfx.prepare(&layout, 1, Instant::now());
+        let whole = [Rect::full((1920, 1080))];
+        for _ in 0..2 * MAX_IN_FLIGHT - 1 {
+            assert!(gfx.send(0, Video::Avc420(AU), &whole, 22));
+        }
+        gfx.prepare(&layout, 0, Instant::now());
+        gfx.release(0);
+        assert!(matches!(
+            gfx.prepare(&layout, 1, Instant::now()),
+            Prepared::Ready { new: false, .. }
+        ));
+    }
+
+    #[test]
+    fn a_surface_made_again_waits_for_a_free_slot() {
+        let (gfx, server, mut events) = opened();
+        let client = [
+            monitor(0, 1919, 1079, true),
+            monitor(1920, 3839, 1079, false),
+        ];
+        let screens = [screen(0, 0, 1920, 1080), screen(1920, 0, 1920, 1080)];
+        let before = Layout::new(&screens, &client);
+        gfx.prepare(&before, 0, Instant::now());
+        gfx.prepare(&before, 1, Instant::now());
+        let whole = [Rect::full((1920, 1080))];
+        for _ in 0..2 * MAX_IN_FLIGHT {
+            assert!(gfx.send(0, Video::Avc420(AU), &whole, 22));
+        }
+        let ids = frame_ids(&sent(&mut events));
+        let after = Layout::new(&[screens[0], screen(1920, 0, 1920, 1200)], &client);
+        assert!(matches!(
+            gfx.prepare(&after, 1, Instant::now()),
+            Prepared::Behind
+        ));
+        assert!(sent(&mut events).is_empty(), "the old surface stays");
+        acknowledge(&server, ids[0], 0);
+        assert!(matches!(
+            gfx.prepare(&after, 1, Instant::now()),
+            Prepared::Ready { new: true, .. }
+        ));
     }
 }

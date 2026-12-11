@@ -767,4 +767,88 @@ mod tests {
             Some(DisplayUpdate::HidePointer)
         ));
     }
+
+    /// Fails every frame.
+    struct Lost;
+
+    impl Encoder for Lost {
+        fn encode(&mut self, _: &Frame, _: bool) -> Result<Encoded, crate::encode::EncodeError> {
+            Err(crate::encode::EncodeError("the VA context was lost".into()))
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum GivenUp {
+        OlderEpoch,
+        EncodeError,
+        Unreadable,
+        Ended,
+    }
+
+    #[tokio::test]
+    async fn a_frame_one_screen_gives_up_leaves_the_last_free_slot_to_the_other() {
+        for way in [
+            GivenUp::OlderEpoch,
+            GivenUp::EncodeError,
+            GivenUp::Unreadable,
+            GivenUp::Ended,
+        ] {
+            let (gfx, _client) = ready_gfx();
+            let fits = Fits::default();
+            let mut c = screens(
+                &[screen(0, 0, 400, 200), screen(400, 0, 400, 200)],
+                &two_monitors(),
+                (1200, 400),
+                Some((&gfx, &[Backend::Software])),
+                |at| {
+                    let fitted = fitted(&fits, None);
+                    let lost = at == 0 && way == GivenUp::EncodeError;
+                    move || match lost {
+                        true => Switch::new(Box::new(|_, _, _| Ok(Box::new(Lost)))),
+                        false => fitted(),
+                    }
+                },
+            );
+            let [mut first, mut second] = <[Live; 2]>::try_from(std::mem::take(&mut c.lives))
+                .unwrap_or_else(|_| panic!("two screens"));
+            for _ in 0..5 {
+                code(&mut second, frame((400, 200), SMALL)).await;
+            }
+            match way {
+                GivenUp::OlderEpoch | GivenUp::Ended => {
+                    first.take(frame((400, 200), SMALL));
+                    first.next_at = Instant::now();
+                    first.start(Instant::now());
+                    assert!(first.busy, "{way:?}: the first screen takes the last slot");
+                    if way == GivenUp::Ended {
+                        drop(first);
+                    } else {
+                        first.epoch += 1;
+                        let done = first.worker.done.recv().await.unwrap();
+                        first.finish(done);
+                    }
+                }
+                GivenUp::EncodeError => code(&mut first, frame((400, 200), SMALL)).await,
+                GivenUp::Unreadable => {
+                    let mut tiled = linear((400, 200));
+                    if let FrameBuffer::Dmabuf { modifier, .. } = &mut tiled.buffer {
+                        *modifier = 0x0100_0000_0000_0002;
+                    }
+                    first.take(tiled);
+                    first.next_at = Instant::now();
+                    first.start(Instant::now());
+                    assert!(!first.busy, "{way:?}: x264 is not handed a tiled buffer");
+                }
+            }
+            second.take(frame((400, 200), SMALL));
+            second.next_at = Instant::now();
+            second.start(Instant::now());
+            assert!(
+                second.busy,
+                "{way:?}: the second screen codes in the freed slot"
+            );
+            let done = second.worker.done.recv().await.unwrap();
+            second.finish(done);
+        }
+    }
 }

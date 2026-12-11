@@ -846,6 +846,7 @@ impl Live {
             }
         }
         self.busy = false;
+        self.release();
         self.use_backend(None);
         self.h264 = None;
         self.order = None;
@@ -1092,6 +1093,7 @@ impl Live {
             (None, _) => (None, &[DRM_FORMAT_MOD_LINEAR][..]),
         };
         if !crate::encode::reads_offered(reader, readable, &frame) {
+            self.release();
             self.hold(frame, now, h264);
             return;
         }
@@ -1184,6 +1186,7 @@ impl Live {
             self.use_backend(done.using);
         }
         if done.epoch != self.epoch {
+            self.release();
             return;
         }
         let failed = match done.encoded {
@@ -1232,6 +1235,7 @@ impl Live {
                 true
             }
         };
+        self.release();
         self.failing = failed;
         if failed {
             self.keyframe = true;
@@ -1251,6 +1255,13 @@ impl Live {
     fn send(&self, video: Video<'_>, regions: &[stream::Rect]) -> bool {
         let qp = self.quality.qp();
         (self.h264.as_ref()).is_some_and(|path| path.gfx.send(self.screen, video, regions, qp))
+    }
+
+    /// Give back the place the graphics pipeline kept for a frame that is not sent.
+    fn release(&self) {
+        if let Some(path) = &self.h264 {
+            path.gfx.release(self.screen);
+        }
     }
 
     /// The pointer as this screen's `frame` has it. A screen the pointer is not over leaves it
@@ -1314,8 +1325,10 @@ impl Live {
 }
 
 impl Drop for Live {
-    /// The last connection ended: the status names what the config picks again.
+    /// A frame still coding gives its place back. Once the last connection ended, the status
+    /// names what the config picks again.
     fn drop(&mut self) {
+        self.release();
         if self.lives.fetch_sub(1, Ordering::Relaxed) > 1 {
             return;
         }
