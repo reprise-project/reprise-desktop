@@ -195,6 +195,9 @@ struct Paint {
     printing: Printing,
     /// What runs after the Save As that a Yes on the save prompt raised.
     after_save: Option<Then>,
+    /// No on the Save changes that Open asked, with `Doc::edits` then: the picture goes once a
+    /// pick loads, unless it changed since.
+    discarding: Option<u64>,
     about: bool,
     open: Option<FileDlg>,
     /// The Open dialog that is up is Edit > Paste From: its pick floats on the picture.
@@ -300,6 +303,7 @@ impl Paint {
             prompt: Asks::new(PROMPT),
             printing: Printing::new(&tr!("name")),
             after_save: None,
+            discarding: None,
             about: false,
             open: None,
             paste_from: false,
