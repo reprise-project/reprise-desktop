@@ -463,6 +463,69 @@ fn the_search_narrows_the_view_and_esc_brings_the_folder_back() {
 }
 
 #[test]
+fn searching_twenty_thousand_entries_copies_no_thumbnail() {
+    let (mut d, _, _) = glass(DlgMode::Open);
+    let pictured = |name: String| shellview::Entry {
+        thumb: Some(Canvas::from_pixels(1, 1, vec![0xff00_0000]).into()),
+        ..file(&name)
+    };
+    let entries = (0..10_000)
+        .flat_map(|i| {
+            [
+                pictured(format!("photo{i:05}.jpg")),
+                pictured(format!("scan{i:05}.png")),
+            ]
+        })
+        .collect();
+    d.set_listing(docs(entries));
+    let pixels = |e: &shellview::Entry| e.thumb.as_ref().map(|t| t.pixels.as_ptr());
+    let listed: std::collections::HashMap<String, _> = (d.entries().iter())
+        .map(|e| (e.name.clone(), pixels(e)))
+        .collect();
+    let copied = |d: &FileDlg, late: &str| {
+        (d.entries().iter())
+            .filter(|e| e.name != late && pixels(e) != listed[&e.name])
+            .count()
+    };
+    d.shortcut(client(&d), u32::from('e'), true, false, false);
+    typed(&mut d, "j");
+    let late = "photo00042.jpg";
+    let i = d.entries().iter().position(|e| e.name == late).unwrap();
+    d.shell.entries[i].thumb = Some(Canvas::from_pixels(1, 1, vec![0]).into());
+    let arrived = pixels(&d.shell.entries[i]);
+    typed(&mut d, "pg");
+    let shown = names(&d);
+    assert_eq!(shown.len(), 10_000);
+    assert!(
+        shown.iter().all(|n| n.starts_with("photo")),
+        "only the photos"
+    );
+    assert_eq!(
+        copied(&d, late),
+        0,
+        "the narrowed thumbnails are the listed ones"
+    );
+    let at = |d: &FileDlg| d.entries().iter().find(|e| e.name == late).map(pixels);
+    assert_eq!(
+        at(&d),
+        Some(arrived),
+        "a thumbnail that came mid-search stays"
+    );
+    key(&mut d, form::Key::Escape);
+    assert_eq!(d.entries().len(), 20_000);
+    assert_eq!(
+        copied(&d, late),
+        0,
+        "the whole listing keeps its thumbnails"
+    );
+    assert_eq!(
+        at(&d),
+        Some(arrived),
+        "the whole listing gets the new thumbnail"
+    );
+}
+
+#[test]
 fn a_star_or_question_mark_narrows_the_view_to_the_names_it_matches_whole() {
     let (mut d, _, _) = glass(DlgMode::Open);
     d.shortcut(client(&d), u32::from('e'), true, false, false);

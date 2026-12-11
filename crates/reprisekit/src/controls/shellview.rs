@@ -101,7 +101,7 @@ pub struct Entry {
     pub icon: Option<std::rc::Rc<Canvas>>,
     pub icon32: Option<std::rc::Rc<Canvas>>,
     pub icon48: Option<std::rc::Rc<Canvas>>,
-    pub thumb: Option<Canvas>,
+    pub thumb: Option<std::rc::Rc<Canvas>>,
     pub is_dir: bool,
     /// A shortcut: gets `iconview::shortcut_overlay` in the three icon modes. A
     /// shortcut to a folder lists as a file ([`Entry::is_folder`]).
@@ -487,7 +487,7 @@ pub fn sample(mode: Mode, grouped: bool) -> ShellView {
                 icon: Some(square(16, tint).into()),
                 icon32: Some(std::rc::Rc::new(square(32, tint))),
                 icon48: Some(std::rc::Rc::new(square(48, tint))),
-                thumb: Some(square(80, tint)),
+                thumb: Some(square(80, tint).into()),
                 is_dir: *is_dir,
                 link: i == 5,
                 cut: i == 4,

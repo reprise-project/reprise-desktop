@@ -1088,7 +1088,7 @@ mod tests {
         let sv = ShellView {
             mode: Mode::Thumbnails,
             entries: vec![Entry {
-                thumb: Some(shellview::frame_thumb(thumb, dims, 2)),
+                thumb: Some(shellview::frame_thumb(thumb, dims, 2).into()),
                 ..Default::default()
             }],
             ..Default::default()

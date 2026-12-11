@@ -235,7 +235,7 @@ pub(crate) fn entry_icon(e: &Entry, mode: Mode) -> Option<Cow<'_, Canvas>> {
     let icon = match mode {
         Mode::Tiles => e.icon48.as_deref(),
         Mode::Icons => e.icon32.as_deref(),
-        Mode::Thumbnails => e.thumb.as_ref().or(e.icon32.as_deref()),
+        Mode::Thumbnails => e.thumb.as_deref().or(e.icon32.as_deref()),
         Mode::List | Mode::Details => e.icon.as_deref(),
     };
     faded(e, icon)
@@ -963,7 +963,7 @@ mod tests {
     fn a_selected_thumbnail_is_ringed_with_the_hilight() {
         let mut sv = iconed(2, Mode::Thumbnails);
         for e in &mut sv.entries {
-            e.thumb = Some(square(80, Color::rgb(0, 128, 0)));
+            e.thumb = Some(square(80, Color::rgb(0, 128, 0)).into());
         }
         sv.selection.set_only(Some(0));
         let (c, lay, theme) = render(&sv, Rect::new(0, 0, 400, 300));

@@ -575,7 +575,7 @@ struct KeptView {
 struct KeptThumb {
     name: String,
     mtime: Option<i64>,
-    thumb: Canvas,
+    thumb: Rc<Canvas>,
     detail: Vec<String>,
 }
 
