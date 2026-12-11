@@ -33,15 +33,6 @@ pub fn size_unacked(sent: Option<Serial>, acked: Option<Serial>) -> bool {
     sent.is_some_and(|s| acked.is_none_or(|a| a < s))
 }
 
-/// Whether the anchor is done after the drag: the client committed the last configure sent; with
-/// none sent (X11), any resize commit is the last.
-pub fn anchor_done(sent: Option<Serial>, acked: Option<Serial>, resized: bool) -> bool {
-    match sent {
-        Some(_) => !size_unacked(sent, acked),
-        None => resized,
-    }
-}
-
 pub fn cascade_position(index: usize, area: Rect, m: &Metrics) -> (i32, i32) {
     let step = m.cascade_step * (index % 10) as i32;
     let x = area.x + m.cascade_origin + step;

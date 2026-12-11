@@ -854,8 +854,8 @@ mod tests {
         h.roundtrip(&mut c);
         h.button(LEFT, false);
         h.roundtrip(&mut c);
-        // A client whose last commit came before the release keeps the partner's anchor, as an
-        // X11 one always does; this client commits after it, so the anchor is put back by hand.
+        // This client's size lands before the check, so the partner's anchor is set back by hand
+        // as if its size were still on its way.
         let rb = h.state.win(b.id).expect("b").frame_rect();
         if let Some(x) = h.state.win_mut(b.id) {
             x.resize_anchor = Some(crate::window::ResizeAnchor {

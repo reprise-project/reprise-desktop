@@ -242,11 +242,10 @@ impl State {
                 self.user_placed(window);
             }
             Interaction::Resize { window, .. } => {
-                // `resize_anchor` deliberately survives the release: the
-                // client's commit for the last requested size still has to
-                // be anchored. `handle_commit` drops it once that lands.
                 self.set_resizing(window, false);
                 self.end_group_resize();
+                // A size still on its way keeps the anchor until `handle_commit` sees it land.
+                self.settle_anchor(window, false);
             }
             Interaction::TabPress { .. } => self.tab_press_released(),
             Interaction::PressButton { window, button } => {
@@ -400,6 +399,9 @@ impl State {
             Interaction::MiniMove { .. } | Interaction::MiniResize { .. } => {}
         }
         self.restore_keyboard(was);
+        if let Interaction::Resize { window, .. } = was {
+            self.settle_anchor(window, false);
+        }
         self.set_cursor("default");
         true
     }

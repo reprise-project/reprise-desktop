@@ -20,9 +20,8 @@ use crate::raster::Rect;
 use crate::windowrules::{Position, Want, WindowState};
 
 use super::{
-    CSD_HEADER, DialogTag, Kind, LastFrame, SheetNodes, Window, WindowId, anchor_done,
-    anchored_position, beside, cascade_from, cascade_position, centre_on, fit_size, keep_inside,
-    top_right_cascade,
+    CSD_HEADER, DialogTag, Kind, LastFrame, SheetNodes, Window, WindowId, anchored_position,
+    beside, cascade_from, cascade_position, centre_on, fit_size, keep_inside, top_right_cascade,
 };
 
 impl State {
@@ -285,19 +284,27 @@ impl State {
             self.follow_task_screen(w);
         }
         // The commit for the last requested size usually lands after release, so the anchor
-        // outlives the drag until `anchor_done`.
-        if let Some(win) = self.win(w)
-            && win.resize_anchor.is_some()
-            && !self.interaction.is_resize_of(w)
-            && !self.wm.snap.follows_drag(w)
-            && anchor_done(win.size_serial, win.acked_serial(), resized)
-            && let Some(win) = self.win_mut(w)
-        {
-            win.resize_anchor = None;
-            self.remember_file_dialog(w, false);
-            self.user_placed(w);
+        // outlives the drag until then.
+        if !self.interaction.is_resize_of(w) && !self.wm.snap.follows_drag(w) {
+            self.settle_anchor(w, resized);
         }
         self.refit_scale(w);
+    }
+
+    /// Drops `w`'s resize anchor once no size asked of it is on its way, or for X11 once a commit
+    /// changed its size (`resized`): an X client may settle on a size other than the one asked.
+    /// The caller checks that no drag still sizes `w`.
+    pub(crate) fn settle_anchor(&mut self, w: WindowId, resized: bool) {
+        let Some(win) = self.win_mut(w) else {
+            return;
+        };
+        let landed = !win.size_pending() || (resized && win.x11().is_some());
+        if win.resize_anchor.is_none() || !landed {
+            return;
+        }
+        win.resize_anchor = None;
+        self.remember_file_dialog(w, false);
+        self.user_placed(w);
     }
 
     pub fn map_window(&mut self, w: WindowId) {
