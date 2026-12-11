@@ -440,9 +440,22 @@ impl Step {
 impl Spot {
     /// Walks `path` a name at a time with `O_NOFOLLOW`, following each link met, folders' too, only
     /// when [`may_follow`] lets it (else `PermissionDenied`), and at most 40 of them. With
-    /// `make_folders` a missing folder is made in the folder the walk holds.
+    /// `make_folders` a missing folder is made in the folder the walk holds. Below the document
+    /// portal's root it follows no link and makes no folder ([`Spot::in_document`]); a path that
+    /// reaches there through `..` is refused.
     fn of(path: &Path, make_folders: bool) -> io::Result<Spot> {
         use std::os::unix::ffi::OsStrExt;
+        let root = crate::dropdata::document_root();
+        if path.starts_with(&root) {
+            return Spot::in_document(&root, path);
+        }
+        if path
+            .components()
+            .any(|c| c == std::path::Component::ParentDir)
+            && super::lexical(path).starts_with(&root)
+        {
+            return Err(io::Error::from(io::ErrorKind::PermissionDenied));
+        }
         let mut dir = match path.has_root() {
             true => open_at(None, c"/", libc::O_PATH | libc::O_DIRECTORY, 0)?,
             false => open_at(None, c".", libc::O_PATH | libc::O_DIRECTORY, 0)?,
@@ -543,6 +556,41 @@ impl Spot {
             }
         }
         Err(io::Error::from_raw_os_error(libc::EISDIR))
+    }
+
+    /// [`Spot::of`] for `path` below `root`, the document portal's: its folder opens beneath `root`
+    /// through no link ([`crate::dropdata::open_unlinked_below`]), a missing folder is an error and
+    /// a link at the last name is refused (`ELOOP`).
+    fn in_document(root: &Path, path: &Path) -> io::Result<Spot> {
+        use std::os::unix::ffi::OsStrExt;
+        let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
+            return Err(io::Error::from_raw_os_error(libc::EISDIR));
+        };
+        let dir = std::fs::File::from(crate::dropdata::open_unlinked_below(
+            root,
+            parent,
+            libc::O_PATH | libc::O_DIRECTORY,
+        )?);
+        let name = std::ffi::CString::new(name.as_bytes())?;
+        let (held, meta) = match open_at(Some(&dir), &name, libc::O_PATH | libc::O_NOFOLLOW, 0) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => (None, None),
+            opened => {
+                let at = opened?;
+                let meta = at.metadata()?;
+                if meta.file_type().is_symlink() {
+                    return Err(io::Error::from_raw_os_error(libc::ELOOP));
+                }
+                (Some(at), Some(meta))
+            }
+        };
+        Ok(Spot {
+            dir,
+            name,
+            shown: path.to_path_buf(),
+            held,
+            meta,
+            linked: false,
+        })
     }
 
     /// `name` opened with `flags`, never through a link at it when they hold `O_NOFOLLOW`.
