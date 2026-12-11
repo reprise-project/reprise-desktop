@@ -651,6 +651,7 @@ pub struct Surrounding {
 
 impl Surrounding {
     /// The part of `text` around `cursor` that fits in [`SURROUNDING_MAX`]: the whole selection when it fits, else the cursor alone. A cursor or anchor inside a grapheme cluster moves to its start.
+    /// Each NUL becomes a space, byte for byte, since a Wayland string cannot hold one.
     pub fn around(text: &str, cursor: usize, anchor: usize) -> Surrounding {
         let cursor = words::cluster_floor(text, cursor);
         let anchor = words::cluster_floor(text, anchor);
@@ -668,7 +669,7 @@ impl Surrounding {
         let start = text.ceil_char_boundary(lo.saturating_sub(left));
         let end = text.floor_char_boundary(hi + right);
         Surrounding {
-            text: text[start..end].to_string(),
+            text: text[start..end].replace('\0', " "),
             cursor: cursor - start,
             anchor: anchor - start,
         }
@@ -2459,6 +2460,12 @@ mod tests {
         let s = Surrounding::around(&a, 8000, 10);
         assert_eq!(s.cursor, s.anchor);
         assert_eq!(s.text.len(), SURROUNDING_MAX);
+    }
+
+    #[test]
+    fn surrounding_text_has_no_nul_and_keeps_offsets() {
+        let s = Surrounding::around("a\0b", 2, 2);
+        assert_eq!((s.text.as_str(), s.cursor, s.anchor), ("a b", 2, 2));
     }
 
     #[test]

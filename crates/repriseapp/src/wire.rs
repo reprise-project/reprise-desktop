@@ -4,8 +4,10 @@
 /// The most bytes of a title, app id or tag sent in one request.
 pub(crate) const TEXT_MAX: usize = 1024;
 
-/// `s` cut to [`TEXT_MAX`] bytes on a char boundary.
+/// `s` cut at its first NUL, which a Wayland string cannot hold, and to [`TEXT_MAX`] bytes on a
+/// char boundary.
 pub(crate) fn text(s: &str) -> &str {
+    let s = &s[..s.find('\0').unwrap_or(s.len())];
     let mut end = s.len().min(TEXT_MAX);
     while !s.is_char_boundary(end) {
         end -= 1;
@@ -43,6 +45,11 @@ mod tests {
             1 + 255 * 4,
             "a char straddling the cap is left out whole"
         );
+    }
+
+    #[test]
+    fn a_text_stops_at_its_first_nul() {
+        assert_eq!(text("a\0b"), "a");
     }
 
     #[test]
