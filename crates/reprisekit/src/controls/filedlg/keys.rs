@@ -5,7 +5,6 @@ use crate::controls::combo;
 use crate::controls::form;
 use crate::controls::iconview::IconMove;
 use crate::controls::metrics::ControlMetrics;
-use crate::controls::pathcomplete;
 use crate::controls::shellview;
 use crate::pointer::Nav;
 use crate::raster::Rect;
@@ -285,10 +284,7 @@ impl FileDlg {
         {
             return ev;
         }
-        if self.focus == Focus::FileName
-            && let Some(k) = pathcomplete::nav_key(&key)
-            && self.complete.nav(&mut self.filename, k)
-        {
+        if self.focus == Focus::FileName && self.complete.nav_key(&mut self.filename, &key) {
             return Event::Redraw;
         }
         // A dropped list owns the keyboard: Enter must not reach `activate`, nor Escape `Cancel`.

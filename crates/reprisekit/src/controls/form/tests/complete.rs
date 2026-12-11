@@ -114,6 +114,32 @@ fn a_typed_paths_list_lies_under_the_field_and_takes_its_keys_and_presses() {
 }
 
 #[test]
+fn the_pointer_lights_the_typed_paths_row_under_it() {
+    let mut f = listed();
+    let field = f.rect(FIELD).unwrap();
+    let x = field.x + 10;
+    let y = field.bottom() + 1 + f.controls().combo_row + f.controls().combo_row / 2;
+    let hit = at(&f, x, y).expect("the list");
+    assert_eq!(hit.part, Part::Completion(Some(1)));
+    assert_eq!(
+        f.motion(x, y, Some(hit)),
+        Event::Redraw,
+        "the second row lights"
+    );
+    assert_eq!(
+        combo_of(&f).complete.as_ref().and_then(|pc| pc.hot()),
+        Some(1)
+    );
+    assert_eq!(
+        f.motion(x, y + 1, Some(hit)),
+        Event::None,
+        "the same row again"
+    );
+    assert_eq!(f.key(Key::Enter), Event::Redraw, "Enter takes the lit row");
+    assert_eq!(line(&mut f), "~/Downloads/");
+}
+
+#[test]
 fn a_typed_paths_list_reads_out_and_draws_under_the_field() {
     use crate::access::{ROOT, Tree};
     let f = listed();

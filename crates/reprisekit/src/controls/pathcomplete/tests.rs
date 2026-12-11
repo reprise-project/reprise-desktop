@@ -808,3 +808,26 @@ fn the_rows_keep_their_ink_at_every_text_size_and_scale() {
         "(look, text size, scale, by the canvas, row, ink rows cut)"
     );
 }
+
+#[test]
+fn hover_reports_only_a_move_to_another_row_and_leaves_a_keyed_highlight_lit() {
+    let mut pc = PathComplete::new(Scope::Rooted);
+    let mut edit = TextEdit::new("", false);
+    typed(&mut pc, &mut edit, "~/D");
+    serve(&mut pc, &mut edit, &[HOME]);
+    assert!(pc.hover(Some(1)), "a new row lights");
+    assert_eq!(pc.hot(), Some(1));
+    assert!(!pc.hover(Some(1)), "the same row again moves nothing");
+    assert!(
+        pc.hover(None),
+        "off the rows the pointer's highlight goes out"
+    );
+    assert_eq!(pc.hot(), None);
+    assert!(!pc.hover(None));
+
+    assert!(pc.hover(Some(1)));
+    assert!(pc.nav_key(&mut edit, &form::Key::Down));
+    assert_eq!(pc.hot(), Some(2));
+    assert!(!pc.hover(None), "a highlight Down moved stays");
+    assert_eq!(pc.hot(), Some(2));
+}

@@ -57,7 +57,7 @@ pub enum Key {
 }
 
 /// The completion's key for a form key, if it has one.
-pub fn nav_key(key: &form::Key) -> Option<Key> {
+fn nav_key(key: &form::Key) -> Option<Key> {
     Some(match key {
         form::Key::Up => Key::Up,
         form::Key::Down => Key::Down,
@@ -83,8 +83,11 @@ pub struct PathComplete {
     era: u32,
     /// The shown matches' labels, folders with their `/`.
     rows: Vec<String>,
-    /// The highlighted row; none until Up or Down.
-    pub hot: Option<usize>,
+    /// The highlighted row; none until Up, Down or the pointer lights one.
+    hot: Option<usize>,
+    /// The pointer lit [`PathComplete::hot`]: it goes out when the pointer leaves the rows, so
+    /// Enter goes to the typed text.
+    pointer: bool,
     /// The first row in view as the wheel left it; Up and Down bring the highlight back in view.
     first: usize,
     /// Up or Down moved the highlight since the wheel last turned.
@@ -118,6 +121,7 @@ impl PathComplete {
             era: 0,
             rows: Vec::new(),
             hot: None,
+            pointer: false,
             first: 0,
             follow: true,
             inline: Inline::default(),
@@ -144,6 +148,11 @@ impl PathComplete {
         &self.rows
     }
 
+    /// The highlighted row.
+    pub fn hot(&self) -> Option<usize> {
+        self.hot
+    }
+
     /// Whether `edit` shows a completed tail.
     pub fn shows_tail(&self) -> bool {
         self.inline.tail().is_some()
@@ -158,6 +167,7 @@ impl PathComplete {
     fn clear(&mut self) {
         self.rows.clear();
         self.hot = None;
+        self.pointer = false;
         self.first = 0;
         self.follow = true;
         self.list_at = None;
@@ -239,6 +249,7 @@ impl PathComplete {
         let open = self.is_open();
         if open && matches!(key, Key::Up | Key::Down) {
             self.follow = true;
+            self.pointer = false;
         }
         match key {
             Key::Down if open => {
@@ -267,6 +278,35 @@ impl PathComplete {
         }
         edit.text().clone_into(&mut self.seen);
         true
+    }
+
+    /// Form key `key` while `edit` has the focus ([`PathComplete::nav`]): true when the
+    /// completion took it.
+    pub fn nav_key(&mut self, edit: &mut TextEdit, key: &form::Key) -> bool {
+        nav_key(key).is_some_and(|k| self.nav(edit, k))
+    }
+
+    /// A press on the list: row `Some(i)` replaces the name being typed, the frame and the
+    /// scrollbar (`None`) close it.
+    pub fn take_or_close(&mut self, edit: &mut TextEdit, row: Option<usize>) {
+        match row {
+            Some(i) => self.take(edit, i),
+            None => self.close(),
+        }
+    }
+
+    /// The pointer over row `Some(i)` lights it; off the rows (`None`) a highlight the pointer
+    /// put there goes out, one Up or Down put there stays. Returns whether the highlight moved.
+    pub fn hover(&mut self, row: Option<usize>) -> bool {
+        match row {
+            Some(i) if i < self.rows.len() => {
+                self.pointer = true;
+                self.hot.replace(i) != Some(i)
+            }
+            Some(_) => false,
+            None if std::mem::take(&mut self.pointer) => self.hot.take().is_some(),
+            None => false,
+        }
     }
 
     /// Row `i` replaces the name being typed; a folder's contents come up next.
@@ -571,6 +611,22 @@ pub fn layout(pc: &PathComplete, field: Rect, room: Option<Rect>, cm: &ControlMe
     }
 }
 
+/// The list's place under `field` ([`layout`]) while it shows.
+pub fn open_layout(
+    pc: &PathComplete,
+    field: Rect,
+    room: Option<Rect>,
+    cm: &ControlMetrics,
+) -> Option<Layout> {
+    pc.is_open().then(|| layout(pc, field, room, cm))
+}
+
+/// The open list at (`x`, `y`): `Some` on the list, holding its row ([`hit`]) or `None` on its
+/// frame and scrollbar; `None` off the list.
+pub fn list_hit(pc: &PathComplete, lay: &Layout, x: i32, y: i32) -> Option<Option<usize>> {
+    (pc.is_open() && lay.list.contains(x, y)).then(|| hit(pc, lay, x, y))
+}
+
 /// The row at (`x`, `y`), when it is on one; a point on the frame or scrollbar is on none.
 pub fn hit(pc: &PathComplete, lay: &Layout, x: i32, y: i32) -> Option<usize> {
     if !pc.is_open()
@@ -610,6 +666,20 @@ pub fn draw(
         px,
         lay.row_h,
     );
+}
+
+/// The list as its owner draws it ([`draw`]): left out while a host shows it on a popup.
+pub fn draw_owned(
+    pc: &PathComplete,
+    c: &mut Canvas,
+    text: &TextRenderer,
+    p: &Paint,
+    lay: &Layout,
+    px: u32,
+) {
+    if !pc.hosted {
+        draw(pc, c, text, p, lay, px);
+    }
 }
 
 /// A list box of the matches under `parent` while open, the highlighted one selected.

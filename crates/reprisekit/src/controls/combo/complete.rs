@@ -1,6 +1,7 @@
 //! An editable combo's path completion ([`Combo::complete`]): typed and pasted text goes through
 //! it, the arrows step its list while the combo's own list is closed, and its list lies under the
-//! field, drawn, hit and read out with the combo's owner.
+//! field, drawn, hit and read out with the combo's owner. The glue itself lives on
+//! [`PathComplete`] and its free fns, which the file dialog's File name field shares.
 
 use super::Combo;
 use crate::access::{Tree, accesskit::NodeId};
@@ -55,11 +56,8 @@ impl Combo {
 
     /// `key` for the completion while the combo's own list is closed: true when it took it.
     pub fn completion_key(&mut self, key: &Key) -> bool {
-        let Some(nav) = pathcomplete::nav_key(key) else {
-            return false;
-        };
         match (self.open, self.complete.as_mut(), self.edit.as_mut()) {
-            (None, Some(pc), Some(e)) => pc.nav(e, nav),
+            (None, Some(pc), Some(e)) => pc.nav_key(e, key),
             _ => false,
         }
     }
@@ -67,13 +65,25 @@ impl Combo {
     /// A press on the completion's list: a row replaces the name being typed; the frame and the
     /// scrollbar (`None`) close it.
     pub fn take_completion(&mut self, row: Option<usize>) {
-        let Some(pc) = self.complete.as_mut() else {
-            return;
-        };
-        match (row, self.edit.as_mut()) {
-            (Some(r), Some(e)) => pc.take(e, r),
-            _ => pc.close(),
+        match (self.complete.as_mut(), self.edit.as_mut()) {
+            (Some(pc), Some(e)) => pc.take_or_close(e, row),
+            (Some(pc), None) => pc.close(),
+            _ => {}
         }
+    }
+
+    /// The pointer over the completion's row `Some(i)` or off its rows
+    /// ([`PathComplete::hover`]): whether the highlight moved.
+    pub fn hover_completion(&mut self, row: Option<usize>) -> bool {
+        self.complete.as_mut().is_some_and(|pc| pc.hover(row))
+    }
+
+    /// The wheel turned `lines` rows while `rows` of the completion's list show
+    /// ([`PathComplete::wheel`]): true when the list scrolled.
+    pub fn wheel_completion(&mut self, rows: usize, lines: i32) -> bool {
+        self.complete
+            .as_mut()
+            .is_some_and(|pc| pc.wheel(rows, lines))
     }
 
     /// Closes the completion's list until the next edit, so a listing that lands later opens
@@ -95,8 +105,7 @@ pub fn completion_layout(
     room: Option<Rect>,
     cm: &ControlMetrics,
 ) -> Option<pathcomplete::Layout> {
-    let pc = c.complete.as_deref().filter(|pc| pc.is_open())?;
-    Some(pathcomplete::layout(pc, field, room, cm))
+    pathcomplete::open_layout(c.complete.as_deref()?, field, room, cm)
 }
 
 /// The completion's list at (`x`, `y`): `Some` on the list, holding its row, or `None` on its
@@ -107,10 +116,7 @@ pub fn completion_hit(
     x: i32,
     y: i32,
 ) -> Option<Option<usize>> {
-    let pc = c.complete.as_deref().filter(|pc| pc.is_open())?;
-    lay.list
-        .contains(x, y)
-        .then(|| pathcomplete::hit(pc, lay, x, y))
+    pathcomplete::list_hit(c.complete.as_deref()?, lay, x, y)
 }
 
 /// The completion's open list, unless a host shows it on a popup.
@@ -122,8 +128,8 @@ pub fn draw_completion(
     lay: &pathcomplete::Layout,
     px: u32,
 ) {
-    if let Some(pc) = c.complete.as_deref().filter(|pc| !pc.hosted) {
-        pathcomplete::draw(pc, canvas, text, p, lay, px);
+    if let Some(pc) = c.complete.as_deref() {
+        pathcomplete::draw_owned(pc, canvas, text, p, lay, px);
     }
 }
 

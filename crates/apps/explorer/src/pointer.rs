@@ -12,7 +12,7 @@ use reprisekit::controls::addressbar;
 use reprisekit::controls::explorerbar;
 use reprisekit::controls::menu::MenuAction;
 use reprisekit::controls::menubar::Action;
-use reprisekit::controls::pathcomplete::{self, PathComplete};
+use reprisekit::controls::pathcomplete;
 use reprisekit::controls::scrollbar::Press;
 use reprisekit::controls::searchfield;
 use reprisekit::controls::shellview;
@@ -1086,15 +1086,10 @@ impl Explorer {
 
     /// The address field's completion list when it shows under (`x`, `y`): the wheel there
     /// scrolls only the list.
-    fn completion_under(
-        &mut self,
-        x: i32,
-        y: i32,
-        ctx: &Ctx,
-    ) -> Option<(pathcomplete::Layout, &mut PathComplete)> {
+    fn completion_under(&self, x: i32, y: i32, ctx: &Ctx) -> Option<pathcomplete::Layout> {
         let l = self.address_layout(ctx)?.complete?;
-        let pc = self.address.combo.complete.as_deref_mut()?;
-        (pc.is_open() && l.list.contains(x, y)).then_some((l, pc))
+        let pc = self.address.combo.complete.as_deref()?;
+        (pc.is_open() && l.list.contains(x, y)).then_some(l)
     }
 
     /// A press at (`x`, `y`) while the address field's drop or completion list is up: a press on
@@ -1188,8 +1183,8 @@ impl Explorer {
                 Reply::none()
             };
         }
-        if let Some((l, pc)) = self.completion_under(x, y, ctx) {
-            return if pc.wheel(l.rows, rows) {
+        if let Some(l) = self.completion_under(x, y, ctx) {
+            return if self.address.combo.wheel_completion(l.rows, rows) {
                 Reply::redraw()
             } else {
                 Reply::none()

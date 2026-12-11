@@ -238,10 +238,8 @@ impl FileDlg {
         if let Some(ch) = &lay.chrome {
             self.draw_chrome_lists(c, text, p, ch, px);
         }
-        if !self.hosted {
-            let complete = self.completion_layout(lay, Some(r));
-            pathcomplete::draw(&self.complete, c, text, p, &complete, px);
-        }
+        let complete = self.completion_layout(lay, Some(r));
+        pathcomplete::draw_owned(&self.complete, c, text, p, &complete, px);
 
         let underline = p.access_keys || self.context.as_ref().is_some_and(|m| m.keys);
         for l in self.context_levels(text, px, r, self.drawn.0.get().text) {

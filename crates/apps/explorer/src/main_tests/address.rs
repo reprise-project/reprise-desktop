@@ -537,7 +537,7 @@ fn enter_after_the_pointer_crossed_the_completion_goes_to_the_typed_text() {
         ex.pointer(repriseapp::PointerInput::Motion { x, y }, &mut ctx);
         let off = ex.pointer(repriseapp::PointerInput::Motion { x, y: y - 40 }, &mut ctx);
         assert!(off.redraw, "{name}: the lit row has to be painted out");
-        let hot = ex.address.combo.complete.as_ref().and_then(|pc| pc.hot);
+        let hot = ex.address.combo.complete.as_ref().and_then(|pc| pc.hot());
         assert_eq!(hot, None, "{name}: no row stays lit");
 
         ex.key(key_in(keysym::RETURN), &mut ctx);
@@ -560,7 +560,7 @@ fn the_pointer_over_a_completion_row_lights_it() {
         let (x, y) = completion_row_at(&ex, &ctx, 1);
         let reply = ex.pointer(repriseapp::PointerInput::Motion { x, y }, &mut ctx);
         assert!(reply.redraw, "{name}");
-        let hot = ex.address.combo.complete.as_ref().and_then(|pc| pc.hot);
+        let hot = ex.address.combo.complete.as_ref().and_then(|pc| pc.hot());
         assert_eq!(hot, Some(1), "{name}: a.txt lights");
     }
 }

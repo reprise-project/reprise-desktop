@@ -87,9 +87,6 @@ pub struct AddressBar {
     pub combo: Combo,
     pub go_icon: Option<Canvas>,
     pub go_hot: bool,
-    /// The completion's highlight was put there by the pointer, so the pointer leaving the rows
-    /// takes it away and Enter goes to the typed text.
-    pointer_lit: bool,
 }
 
 impl AddressBar {
@@ -106,7 +103,6 @@ impl AddressBar {
             combo,
             go_icon,
             go_hot: false,
-            pointer_lit: false,
         }
     }
 
@@ -206,7 +202,6 @@ impl AddressBar {
     /// it. `None` for any key the field keeps.
     pub fn list_key(&mut self, key: &Key) -> Option<Event> {
         if self.combo.completion_key(key) {
-            self.pointer_lit = false;
             return Some(Event::Redraw);
         }
         match (self.combo.open, key) {
@@ -246,17 +241,8 @@ impl AddressBar {
     pub fn hover(&mut self, hit: Hit) -> bool {
         match hit {
             Hit::Combo(combo::Hit::Row(i)) => self.combo.hover(i),
-            Hit::Completion(i) => match self.combo.complete.as_mut() {
-                Some(pc) => {
-                    self.pointer_lit = true;
-                    pc.hot.replace(i) != Some(i)
-                }
-                None => false,
-            },
-            _ if std::mem::take(&mut self.pointer_lit) => {
-                (self.combo.complete.as_mut()).is_some_and(|pc| pc.hot.take().is_some())
-            }
-            _ => false,
+            Hit::Completion(i) => self.combo.hover_completion(Some(i)),
+            _ => self.combo.hover_completion(None),
         }
     }
 
@@ -905,7 +891,7 @@ mod tests {
 
     #[test]
     fn the_pointer_leaving_the_completion_rows_puts_out_only_its_own_highlight() {
-        let hot = |ab: &AddressBar| ab.combo.complete.as_ref().and_then(|pc| pc.hot);
+        let hot = |ab: &AddressBar| ab.combo.complete.as_ref().and_then(|pc| pc.hot());
         let mut ab = completing();
         assert!(ab.hover(Hit::Completion(1)));
         assert!(ab.hover(Hit::Nothing), "the pointer's highlight goes out");

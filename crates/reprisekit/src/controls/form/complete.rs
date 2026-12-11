@@ -1,5 +1,6 @@
 //! An editable combo's line: typed text, and the path completion a host hangs on it
 //! ([`Form::set_completion`]), whose list lies over the form and draws, hits and reads out with it.
+//! The glue lives on [`Combo`] (`combo/complete.rs`) and [`PathComplete`].
 
 use crate::access::{Tree, accesskit::NodeId};
 use crate::controls::combo::{self, Combo};
@@ -124,8 +125,23 @@ impl Form {
         let Some((i, _, lay)) = self.completion_layout() else {
             return false;
         };
-        (self.combo_mut(i).and_then(|c| c.complete.as_mut()))
-            .is_some_and(|pc| pc.wheel(lay.rows, rows))
+        self.combo_mut(i)
+            .is_some_and(|c| c.wheel_completion(lay.rows, rows))
+    }
+
+    /// The pointer over `over`: the completion's row under it lights, and off its rows a
+    /// highlight the pointer put there goes out. True when the highlight moved.
+    pub(super) fn hover_completion(&mut self, over: Option<Hit>) -> bool {
+        let row = match over {
+            Some(Hit {
+                part: Part::Completion(row),
+                ..
+            }) => row,
+            _ => None,
+        };
+        self.completed()
+            .and_then(|i| self.combo_mut(i))
+            .is_some_and(|c| c.hover_completion(row))
     }
 
     /// The completion's open list, over the items.
