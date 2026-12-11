@@ -144,6 +144,8 @@ shortcut-failed-title = Error Creating Shortcut
 move-failed = Cannot move { $name }: { $why }
 copy-failed = Cannot copy { $name }: { $why }
 shortcut-failed = Cannot create a shortcut to { $name }: { $why }
+# A flush of the written data failed after the items landed; $why is the error.
+put-unflushed = Some of the items may not have been written completely: { $why }
 copy-cancelled = The copy was cancelled.
 # An item reported as not responding whose drive answered later, after it had landed. $name is
 # the name it landed under; $op is move, copy or link.

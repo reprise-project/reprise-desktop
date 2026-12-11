@@ -46,6 +46,11 @@ pub enum PutEvent {
         index: usize,
         error: ops::PutError,
     },
+    /// The drive did not confirm writing what landed: a flush of it failed or stopped answering.
+    /// Comes just before [`PutEvent::Finished`].
+    Unflushed {
+        error: ops::PutError,
+    },
     Finished,
 }
 
@@ -74,6 +79,55 @@ fn flushes_at_end(dir: &std::fs::File) -> bool {
         return drive;
     }
     ops::on_a_drive(dir)
+}
+
+/// `dir` opened for a put's closing `syncfs`. A folder that cannot be read lends the nearest
+/// readable folder above it on the same file system: `syncfs` flushes the whole file system.
+fn open_for_flush(dir: &Path) -> std::io::Result<std::fs::File> {
+    use std::os::unix::fs::MetadataExt;
+    let e = match std::fs::File::open(dir) {
+        Ok(d) => return Ok(d),
+        Err(e) => e,
+    };
+    let Ok(dev) = std::fs::metadata(dir).map(|m| m.dev()) else {
+        return Err(e);
+    };
+    (dir.ancestors().skip(1))
+        .take_while(|a| std::fs::metadata(a).is_ok_and(|m| m.dev() == dev))
+        .find_map(|a| std::fs::File::open(a).ok())
+        .ok_or(e)
+}
+
+/// A put's closing flush of `dir`'s drive through `opened` ([`open_for_flush`] before the put's
+/// first write): `syncfs` reports only the errors met since its descriptor was opened. Returns the
+/// first error any of the put's flushes met. A drive with no descriptor to flush counts as failed.
+fn flush_at_end(
+    m: &Meter,
+    dir: &Path,
+    opened: std::io::Result<std::fs::File>,
+    wake: &dyn Fn(),
+) -> Option<ops::PutError> {
+    let on_drive = match &opened {
+        Ok(d) => flushes_at_end(d),
+        Err(_) => {
+            use std::os::unix::fs::OpenOptionsExt;
+            let path = std::fs::OpenOptions::new()
+                .read(true)
+                .custom_flags(libc::O_PATH)
+                .open(dir);
+            path.is_ok_and(|p| flushes_at_end(&p))
+        }
+    };
+    if on_drive {
+        m.set_phase(Phase::Finishing);
+        wake();
+        let r = m.flush_wait(|| {
+            m.join_flush();
+            opened.and_then(|d| progress::sync_fs(&d))
+        });
+        m.flushed(r);
+    }
+    m.flush_error().map(ops::PutError::Io)
 }
 
 /// Marks the put's thread returned and wakes the host, on every way out of the thread.
@@ -138,13 +192,14 @@ impl PutJob {
         let ended = Arc::new(AtomicBool::new(false));
         let (watch_tx, watch_wake) = (tx.clone(), wake.clone());
         progress::watch(&meter, &ended, deadline, "put", move |m| {
-            if m.phase() != Phase::Finishing {
-                let error = ops::PutError::NotResponding;
-                let _ = watch_tx.send(PutEvent::Failed {
+            let error = ops::PutError::NotResponding;
+            let _ = watch_tx.send(match m.phase() {
+                Phase::Finishing => PutEvent::Unflushed { error },
+                _ => PutEvent::Failed {
                     index: m.at(),
                     error,
-                });
-            }
+                },
+            });
             let _ = watch_tx.send(PutEvent::Finished);
             (*watch_wake)();
         });
@@ -158,6 +213,8 @@ impl PutJob {
         let cross_mounts = crate::trash::CROSS_MOUNTS.get();
         #[cfg(test)]
         let onto_a_drive = ONTO_A_DRIVE.get();
+        #[cfg(test)]
+        let flush_fault = progress::FLUSH_FAULT.get();
         let spawned = std::thread::Builder::new()
             .name("reprisefs-put".into())
             .spawn(move || {
@@ -165,10 +222,15 @@ impl PutJob {
                 crate::trash::CROSS_MOUNTS.set(cross_mounts);
                 #[cfg(test)]
                 ONTO_A_DRIVE.set(onto_a_drive);
+                #[cfg(test)]
+                progress::FLUSH_FAULT.set(flush_fault);
                 let _settle = settle;
                 let stop = &m.cancel;
-                let finish = || {
+                let finish = |unflushed: Option<ops::PutError>| {
                     if !ended.swap(true, Ordering::AcqRel) {
+                        if let Some(error) = unflushed {
+                            let _ = tx.send(PutEvent::Unflushed { error });
+                        }
                         let _ = tx.send(PutEvent::Finished);
                         (*wake)();
                     }
@@ -184,10 +246,11 @@ impl PutJob {
                     })
                     .collect::<Option<Vec<Totals>>>()
                 else {
-                    finish();
+                    finish(None);
                     return;
                 };
                 m.set_phase(Phase::Copying);
+                let flush_dir = open_for_flush(&dir);
                 let mut existing = existing_names(&dir);
                 existing.extend(taken);
                 let mut ours = std::collections::HashSet::new();
@@ -278,16 +341,10 @@ impl PutJob {
                     }
                     index += 1;
                 }
-                if wrote
-                    && !m.cancelled()
-                    && let Ok(d) = std::fs::File::open(&dir)
-                    && flushes_at_end(&d)
-                {
-                    m.set_phase(Phase::Finishing);
-                    (*wake)();
-                    m.flush_wait(|| progress::sync_fs(&d));
-                }
-                finish();
+                let unflushed = (wrote && !m.cancelled())
+                    .then(|| flush_at_end(&m, &dir, flush_dir, &*wake))
+                    .flatten();
+                finish(unflushed);
             });
         if let Err(e) = spawned {
             log::error!("reprisefs: cannot spawn the put thread: {e}");
@@ -375,6 +432,23 @@ impl PutJob {
     /// removes the part it was writing only once that call returns: the process must not exit first.
     pub fn settled(&self) -> bool {
         self.settled.load(Ordering::Acquire)
+    }
+
+    /// For tests in other crates: a settled put of `items` items whose polls read `events`.
+    #[doc(hidden)]
+    pub fn replaying(items: usize, events: Vec<PutEvent>) -> PutJob {
+        let (tx, rx) = mpsc::channel();
+        for ev in events {
+            let _ = tx.send(ev);
+        }
+        PutJob {
+            events: rx,
+            meter: Arc::default(),
+            finished: false,
+            settled: Arc::new(AtomicBool::new(true)),
+            landed: Vec::new(),
+            items,
+        }
     }
 }
 
@@ -1152,6 +1226,101 @@ mod tests {
         assert_eq!((got.items, got.total_items), (3, 3));
         assert_eq!(got.phase, Phase::Finishing, "a copy ends by flushing");
         assert_eq!(std::fs::read(dest.join("c")).unwrap().len(), 2_500_000);
+    }
+
+    #[test]
+    fn a_drive_copy_with_a_failing_flush_reports_failure() {
+        ONTO_A_DRIVE.set(Some(true));
+        progress::FLUSH_FAULT.set(Some(progress::FlushFault::Eio));
+        let t = tempfile::tempdir().unwrap();
+        let dest = t.path().join("dest");
+        std::fs::create_dir_all(&dest).unwrap();
+        std::fs::write(t.path().join("a"), "a").unwrap();
+        let (wtx, woke) = channel();
+        let job = PutJob::start(
+            vec![item(t.path().join("a"), DropOp::Copy)],
+            dest,
+            move || {
+                let _ = wtx.send(());
+            },
+        );
+        let got = run(job, woke);
+        assert!(
+            matches!(
+                got.as_slice(),
+                [
+                    PutEvent::Landed { index: 0, .. },
+                    PutEvent::Unflushed { error: ops::PutError::Io(e) },
+                    PutEvent::Finished,
+                ] if e.raw_os_error() == Some(libc::EIO)
+            ),
+            "the item lands, then the flush's EIO comes before Finished: {got:?}"
+        );
+    }
+
+    #[test]
+    fn a_drive_flush_that_stops_answering_reports_unflushed() {
+        ONTO_A_DRIVE.set(Some(true));
+        let release: &'static std::sync::Barrier = Box::leak(Box::new(std::sync::Barrier::new(2)));
+        progress::FLUSH_FAULT.set(Some(progress::FlushFault::Hang(release)));
+        let t = tempfile::tempdir().unwrap();
+        let dest = t.path().join("dest");
+        std::fs::create_dir_all(&dest).unwrap();
+        std::fs::write(t.path().join("a"), "a").unwrap();
+        let (wtx, woke) = channel();
+        let job = PutJob::start_until(
+            vec![item(t.path().join("a"), DropOp::Copy)],
+            dest,
+            Vec::new(),
+            Arc::default(),
+            Duration::from_millis(100),
+            move || {
+                let _ = wtx.send(());
+            },
+        );
+        let got = run(job, woke);
+        release.wait();
+        assert!(
+            matches!(
+                got.as_slice(),
+                [
+                    PutEvent::Landed { index: 0, .. },
+                    PutEvent::Unflushed {
+                        error: ops::PutError::NotResponding
+                    },
+                    PutEvent::Finished,
+                ]
+            ),
+            "the item lands, then the hung flush is Unflushed, not Failed: {got:?}"
+        );
+    }
+
+    #[test]
+    fn a_drive_folder_that_cannot_be_read_is_flushed_through_the_folder_above() {
+        use std::os::unix::fs::PermissionsExt;
+        ONTO_A_DRIVE.set(Some(true));
+        let t = tempfile::tempdir().unwrap();
+        let dest = t.path().join("dest");
+        std::fs::create_dir_all(&dest).unwrap();
+        std::fs::write(t.path().join("a"), "a").unwrap();
+        std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o300)).unwrap();
+        let (wtx, woke) = channel();
+        let job = PutJob::start(
+            vec![item(t.path().join("a"), DropOp::Copy)],
+            dest.clone(),
+            move || {
+                let _ = wtx.send(());
+            },
+        );
+        let got = run(job, woke);
+        std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(
+            matches!(
+                got.as_slice(),
+                [PutEvent::Landed { index: 0, .. }, PutEvent::Finished]
+            ),
+            "the item lands and the flush passes: {got:?}"
+        );
     }
 
     #[test]

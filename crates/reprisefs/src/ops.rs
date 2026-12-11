@@ -353,6 +353,16 @@ impl DropOp {
         (self.failure_title(), text)
     }
 
+    /// The error box's title and text when the drive this op wrote to reports `error` after the
+    /// items landed ([`crate::jobs::PutEvent::Unflushed`]).
+    pub fn unflushed(self, error: &dyn std::fmt::Display) -> (String, String) {
+        let why = error.to_string();
+        (
+            self.failure_title(),
+            tr!("put-unflushed", why = why.as_str()),
+        )
+    }
+
     /// The box naming what this op left out of `name` when it landed ([`LeftOut`]), as its title
     /// and text.
     pub fn left_out(self, name: &str, left: &LeftOut) -> (String, String) {

@@ -1450,3 +1450,69 @@ fn a_move_that_left_part_of_its_source_does_not_take_it_off_the_cut() {
         "the source folder stayed"
     );
 }
+
+/// Starts a copy of `a.txt` into `dest` and has its job end with `events`; returns the box shown.
+fn put_ending_with(events: Vec<PutEvent>) -> Option<(String, String)> {
+    let mut ctx = test_ctx();
+    let t = tempfile::tempdir().expect("a temp dir");
+    let dest = t.path().join("dest");
+    std::fs::create_dir(&dest).expect("mkdir");
+    std::fs::write(t.path().join("a.txt"), "a").expect("write");
+    let mut ex = crate::tests::test_explorer(Place::Folder(t.path().to_path_buf()), &mut ctx);
+    let pending = PendingPut {
+        items: vec![PutItem {
+            src: t.path().join("a.txt"),
+            display_name: "a.txt".into(),
+            is_app: false,
+            op: DropOp::Copy,
+            shortcut: Box::new(|_| None),
+            replace: None,
+        }],
+        folders: vec![false],
+        dir: dest,
+        select_landed: false,
+        cut: None,
+        zip: None,
+    };
+    let ops = pending.ops();
+    ex.start_put(pending, ops, &ctx);
+    ex.put.as_mut().expect("the put").job = PutJob::replaying(1, events);
+    ex.poll_put(&mut ctx);
+    assert!(ex.put.is_none(), "the put ended");
+    match ex.dialog() {
+        Some(Dialog::Message { title, text, .. }) => Some((title.clone(), text.clone())),
+        _ => None,
+    }
+}
+
+#[test]
+fn a_put_whose_drive_did_not_confirm_the_writes_says_so_in_the_copys_error_box() {
+    let drive_error = || reprisefs::ops::PutError::Io(std::io::Error::other("the drive failed"));
+    let (title, text) = put_ending_with(vec![
+        PutEvent::Unflushed {
+            error: drive_error(),
+        },
+        PutEvent::Finished,
+    ])
+    .expect("an error box");
+    assert_eq!(title, "Error Copying File or Folder");
+    assert!(
+        text.starts_with(
+            "Some of the items may not have been written completely: the drive failed"
+        ),
+        "{text}"
+    );
+
+    let (_, text) = put_ending_with(vec![
+        PutEvent::Failed {
+            index: 0,
+            error: drive_error(),
+        },
+        PutEvent::Unflushed {
+            error: drive_error(),
+        },
+        PutEvent::Finished,
+    ])
+    .expect("an error box");
+    assert!(text.starts_with("Cannot copy a.txt: "), "{text}");
+}
