@@ -39,6 +39,8 @@ png.workspace = true
 resvg = { version = "0.51", default-features = false, features = ["raster-images"] }
 # usvg's data: URL reader, to decode each embedded picture once.
 data-url = "0.3"
+# usvg's CSS reader, to split a `style` attribute into the declarations usvg applies.
+simplecss = "0.2"
 # resvg's JPEG decoder, to read an embedded JPEG's size the way resvg will.
 zune-jpeg = "0.5"
 zeroize.workspace = true

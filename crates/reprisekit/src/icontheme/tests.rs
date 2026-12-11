@@ -1980,6 +1980,38 @@ fn an_svg_usvg_would_build_too_much_from_is_refused_before_it_does() {
     assert_eq!(refused(&filled), None);
 }
 
+/// usvg converts a marker's contents once for each vertex it is drawn at, so 14 markers of 20
+/// vertices, each drawn at the vertices of the one before, build about 18^14 elements. Each
+/// way of writing the id or the declaration that usvg reads the same is priced the same.
+#[test]
+fn a_chain_of_markers_is_refused_however_its_names_are_written() {
+    let refused = |body: &str| parse_xml(&budget_svg(body), SVG_MAX_WORK).err();
+    let why = Some("too many elements once uses and references expand");
+    let d = format!("M0 0{}", "L1 1".repeat(19));
+    let chain = |marker: &dyn Fn(usize) -> String, uses: &dyn Fn(usize) -> String| {
+        let mut body = format!(r#"<marker id="m0"><path d="{d}"/></marker>"#);
+        for k in 1..14 {
+            let path = format!(r#"<path d="{d}" {}/>"#, uses(k - 1));
+            body += &format!("{}{path}</marker>", marker(k));
+        }
+        body + &format!(r#"<path d="{d}" {}/>"#, uses(13))
+    };
+    let plain = |k: usize| format!(r#"<marker id="m{k}">"#);
+    let attribute = |k: usize| format!(r##"marker-mid="url(#m{k})""##);
+    assert_eq!(refused(&chain(&plain, &attribute)), why);
+
+    let namespaced = |k: usize| format!(r#"<marker xmlns:a="urn:a" a:id="z{k}" id="m{k}">"#);
+    assert_eq!(
+        refused(&chain(&namespaced, &attribute)),
+        why,
+        "namespaced id first"
+    );
+    for style in ["/**/marker-mid", "*marker-mid", " /* ; */ marker-mid /**/"] {
+        let declared = |k: usize| format!(r##"style="{style}:url(#m{k})""##);
+        assert_eq!(refused(&chain(&plain, &declared)), why, "{style}");
+    }
+}
+
 /// usvg searches each element a filter's `<feImage>` names for reference loops, walking all
 /// it holds, whether the filter is used or not: 60 nested groups named by an unused filter's
 /// pictures walk 4000 rects 60 times.

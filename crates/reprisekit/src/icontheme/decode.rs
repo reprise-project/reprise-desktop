@@ -1152,11 +1152,11 @@ fn built_elements(doc: &roxmltree::Document) -> (f64, u32) {
                     b.built += vertices * WORK_VERTEX / WORK_ELEMENT;
                 }
                 let copy = a.name() == "href" && n.has_tag_name("use");
-                // Each declaration of a `style` on its own, so `marker:none` names no marker.
+                // Each declaration of a `style` on its own, as usvg reads them, so `marker:none`
+                // names no marker.
                 let declarations: Vec<(&str, &str)> = match a.name() {
-                    "style" => (a.value().split(';'))
-                        .filter_map(|d| d.split_once(':'))
-                        .map(|(k, v)| (k.trim(), v))
+                    "style" => simplecss::DeclarationTokenizer::from(a.value())
+                        .map(|d| (d.name, d.value))
                         .collect(),
                     name => vec![(name, a.value())],
                 };
@@ -1199,10 +1199,15 @@ fn built_elements(doc: &roxmltree::Document) -> (f64, u32) {
             b
         }
     }
+    // Under every `id` in any namespace: `attribute("id")` returns only the first, which need
+    // not be the plain one usvg reads.
     let mut ids: HashMap<&str, Vec<Node>> = HashMap::new();
     for n in doc.descendants() {
-        if let Some(id) = n.attribute("id") {
-            ids.entry(id).or_default().push(n);
+        for a in n.attributes().filter(|a| a.name() == "id") {
+            let held = ids.entry(a.value()).or_default();
+            if held.last() != Some(&n) {
+                held.push(n);
+            }
         }
     }
     // usvg joins every text child, so a comment does not end the sheet.
