@@ -131,6 +131,8 @@ pub struct ClientSandbox {
     pub pid: Option<i32>,
     /// The process that connected, held from then on.
     pub pidfd: Option<OwnedFd>,
+    /// The command name its process had as it connected.
+    pub comm: Option<String>,
 }
 
 impl ClientSandbox {
@@ -146,13 +148,19 @@ impl ClientSandbox {
             (Some(p), Some(fd)) => inspect(fd.as_fd(), p),
             _ => (Process::Unknown, None),
         };
-        ClientSandbox {
+        let mut sandbox = ClientSandbox {
             context,
             process,
             app_id,
             pid,
             pidfd,
-        }
+            comm: None,
+        };
+        sandbox.comm = sandbox.read_live(|pid| {
+            let comm = std::fs::read_to_string(format!("/proc/{pid}/comm")).ok()?;
+            Some(comm.trim_end().to_string())
+        });
+        sandbox
     }
 
     /// Its pid while the process that connected runs; once that exited the number may name
@@ -164,7 +172,7 @@ impl ClientSandbox {
 
     /// What `read` finds under `/proc` of its [`Self::live_pid`], kept only when the process
     /// still runs after the read.
-    fn read_live<T>(&self, read: impl FnOnce(i32) -> Option<T>) -> Option<T> {
+    pub(crate) fn read_live<T>(&self, read: impl FnOnce(i32) -> Option<T>) -> Option<T> {
         let found = read(self.live_pid()?);
         self.live_pid().and(found)
     }
@@ -517,6 +525,7 @@ mod tests {
             app_id: None,
             pid: None,
             pidfd: None,
+            comm: None,
         }
     }
 
@@ -615,6 +624,21 @@ mod tests {
             libc::waitpid(pid, std::ptr::null_mut(), 0);
         }
         assert_eq!(s.process, Process::Host);
+    }
+
+    #[test]
+    fn a_client_keeps_the_command_name_it_connected_with_after_its_process_exits() {
+        let (stream, pid) = from_child(Child::NonDumpable).unwrap();
+        let running = std::fs::read_to_string(format!("/proc/{pid}/comm")).unwrap();
+        let s = ClientSandbox::of_stream(&stream, None);
+        // SAFETY: kills and reaps the test's own child.
+        unsafe {
+            libc::kill(pid, libc::SIGKILL);
+            libc::waitpid(pid, std::ptr::null_mut(), 0);
+        }
+        assert_eq!(s.comm.as_deref(), Some(running.trim_end()));
+        let (stream, _) = from_child(Child::Reaped).unwrap();
+        assert_eq!(ClientSandbox::of_stream(&stream, None).comm, None);
     }
 
     #[test]

@@ -108,10 +108,7 @@ pub fn line(
 pub fn disconnected(sandbox: &ClientSandbox, peer: &ClientPeer, reason: &DisconnectReason) {
     let peer = peer.take();
     let end = peer.as_ref().map(|fd| socket_end(fd.as_fd()));
-    let comm = sandbox
-        .pid
-        .and_then(|pid| std::fs::read_to_string(format!("/proc/{pid}/comm")).ok());
-    let (level, text) = line(sandbox, comm.as_deref().map(str::trim), reason, end);
+    let (level, text) = line(sandbox, sandbox.comm.as_deref(), reason, end);
     log::log!(level, "{text}");
 }
 
@@ -150,6 +147,7 @@ mod tests {
             app_id: None,
             pid: Some(42),
             pidfd: None,
+            comm: None,
         }
     }
 

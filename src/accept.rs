@@ -326,6 +326,7 @@ mod tests {
             app_id: app.map(Into::into),
             pid: Some(7),
             pidfd: None,
+            comm: None,
         }
     }
 
