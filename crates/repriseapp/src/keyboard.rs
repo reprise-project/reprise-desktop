@@ -150,8 +150,9 @@ impl Xkb {
             logo: on(xkb::MOD_NAME_LOGO),
             num_lock: on(xkb::MOD_NAME_NUM),
         };
-        if let Some(r) = self.repeating.as_mut() {
-            r.key.utf8 = typed(state, &mut self.compose, r.key.keysym, r.key.raw_code);
+        // The held key was fed to compose at its press; a second feed would end the sequence.
+        if let Some(r) = self.repeating.as_mut().filter(|r| r.key.utf8.is_some()) {
+            r.key.utf8 = Some(state.key_get_utf8(xkb::Keycode::new(r.key.raw_code + 8)));
         }
         mods
     }
@@ -450,6 +451,69 @@ mod tests {
             "Control is real modifier 2: {mods:?}"
         );
         assert!(xkb.state.is_some());
+    }
+
+    fn repeating(key: KeyEvent) -> Repeating {
+        let (socket, _) = std::os::unix::net::UnixStream::pair().unwrap();
+        let conn = Connection::from_socket(socket).unwrap();
+        let event_loop =
+            smithay_client_toolkit::reexports::calloop::EventLoop::<()>::try_new().unwrap();
+        let token = event_loop
+            .handle()
+            .insert_source(Timer::immediate(), |_, _, _| TimeoutAction::Drop)
+            .unwrap();
+        Repeating {
+            key,
+            surface: wl_surface::WlSurface::inert(conn.backend().downgrade()),
+            token,
+            first: true,
+        }
+    }
+
+    #[test]
+    fn a_shift_while_a_dead_key_repeats_leaves_the_sequence_to_compose() {
+        let mut xkb = Xkb::default();
+        let (fd, size) = layouts_fd("de");
+        xkb.take_keymap(fd, size);
+        let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
+        let table = xkb::compose::Table::new_from_buffer(
+            &context,
+            "<dead_acute> <E> : \"É\" Eacute\n<dead_acute> <dead_acute> : \"´\" acute\n",
+            "C",
+            xkb::compose::FORMAT_TEXT_V1,
+            xkb::compose::COMPILE_NO_FLAGS,
+        )
+        .expect("the table compiles");
+        xkb.compose = Compose::Ready(Some(xkb::compose::State::new(
+            &table,
+            xkb::compose::STATE_NO_FLAGS,
+        )));
+        let acute = xkb.key(1, 13, true).expect("a keymap");
+        assert_eq!(acute.keysym, Keysym::dead_acute);
+        assert_eq!(acute.utf8, None, "a dead key types nothing");
+        xkb.repeating = Some(repeating(acute));
+        xkb.modifiers(1, 0, 0, 0);
+        let e = xkb.key(2, 18, true).expect("a keymap");
+        assert_eq!(e.utf8.as_deref(), Some("É"));
+        assert_eq!(
+            xkb.repeating.as_ref().unwrap().key.utf8,
+            None,
+            "the held dead key still types nothing"
+        );
+    }
+
+    #[test]
+    fn a_shift_while_a_letter_repeats_retypes_its_text() {
+        let mut xkb = Xkb::default();
+        let (fd, size) = keymap_fd();
+        xkb.take_keymap(fd, size);
+        let a = xkb.key(1, 30, true).expect("a keymap");
+        xkb.repeating = Some(repeating(a));
+        xkb.modifiers(1, 0, 0, 0);
+        assert_eq!(
+            xkb.repeating.as_ref().unwrap().key.utf8.as_deref(),
+            Some("A")
+        );
     }
 
     #[test]
