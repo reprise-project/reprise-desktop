@@ -4,11 +4,12 @@
 //! icons stand for and resolves their pictures.
 
 use crate::access::{self, Tree, accesskit};
-use crate::classic::widgets::{ScrollHit, scrollbar_hit, scrollbar_parts};
+use crate::classic::widgets::{BarHit, ScrollHit, ScrollParts, bar_hit, scrollbar_parts};
 use crate::controls::metrics::ControlMetrics;
+use crate::controls::scrollbar::ThumbDrag;
 use crate::look::Paint;
 use crate::look::widgets::{draw_field_frame, draw_hscrollbar};
-use crate::pointer::Lit;
+use crate::pointer::{Axis, Lit};
 use crate::raster::{Canvas, Rect};
 use crate::theme::TextUnits;
 use accesskit::{NodeId, Role};
@@ -109,7 +110,7 @@ pub fn grid_grown(len: i32, icon: i32, u: TextUnits) -> i32 {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hit {
     Cell(usize),
-    Bar(ScrollHit),
+    Bar(BarHit),
 }
 
 impl IconList {
@@ -169,17 +170,27 @@ impl IconList {
     }
 
     pub fn follow(&mut self, lay: &Layout) {
-        if self.flow != Flow::Columns {
-            return;
-        }
         if let Some(i) = self.selected {
-            let col = i / ROWS;
-            if col < self.left {
-                self.left = col;
-            } else if col >= self.left + lay.cols {
-                self.left = col + 1 - lay.cols;
-            }
+            self.reveal(i, lay);
         }
+    }
+
+    /// Scrolls cell `k` into view, the pick left alone. True when the view moved.
+    pub fn reveal(&mut self, k: usize, lay: &Layout) -> bool {
+        if self.flow != Flow::Columns || k >= self.names.len() {
+            return false;
+        }
+        let col = k / ROWS;
+        let to = if col < self.left {
+            col
+        } else if col >= self.left + lay.cols {
+            col + 1 - lay.cols
+        } else {
+            self.left
+        };
+        let moved = to != self.left;
+        self.left = to;
+        moved
     }
 
     /// Moves the pick a cell along `key`; a key off the list's edge keeps it.
@@ -219,36 +230,33 @@ impl IconList {
         moved
     }
 
+    /// Cell `k`'s rect where it shows, `None` when it is scrolled out of the cells.
     pub fn cell_rect(&self, lay: &Layout, k: usize) -> Option<Rect> {
-        let (col, row) = match self.flow {
-            Flow::Columns => ((k / ROWS).checked_sub(self.left)?, k % ROWS),
-            Flow::Grid { .. } => (k % lay.cols, k / lay.cols),
-        };
-        let (w, h) = lay.cell;
-        let r = Rect::new(
-            lay.cells.x + col as i32 * w,
-            lay.cells.y + row as i32 * h,
-            w,
-            h,
-        );
-        (r.x < lay.cells.right() && r.y < lay.cells.bottom()).then_some(r)
+        let r = self.cell_at(lay, k);
+        (r.x >= lay.cells.x && r.x < lay.cells.right() && r.y < lay.cells.bottom()).then_some(r)
     }
 
-    fn parts(&self, lay: &Layout, s: i32, thumb_min: i32) -> crate::classic::widgets::ScrollParts {
-        scrollbar_parts(
-            lay.bar.scaled(s),
-            s,
-            self.left,
-            lay.cols,
-            self.columns(),
-            true,
-            thumb_min,
-        )
+    /// Cell `k`'s rect, left or right of the cells when it is scrolled out.
+    fn cell_at(&self, lay: &Layout, k: usize) -> Rect {
+        let (col, row) = match self.flow {
+            Flow::Columns => ((k / ROWS) as i32 - self.left as i32, k % ROWS),
+            Flow::Grid { .. } => ((k % lay.cols) as i32, k / lay.cols),
+        };
+        let (w, h) = lay.cell;
+        Rect::new(lay.cells.x + col * w, lay.cells.y + row as i32 * h, w, h)
+    }
+
+    fn parts(&self, lay: &Layout, cm: &ControlMetrics) -> ScrollParts {
+        let total = self.columns();
+        scrollbar_parts(lay.bar, 1, self.left, lay.cols, total, true, cm.thumb_min)
     }
 
     pub fn hit(&self, lay: &Layout, cm: &ControlMetrics, x: i32, y: i32) -> Option<Hit> {
         if lay.bar.contains(x, y) {
-            return scrollbar_hit(&self.parts(lay, 1, cm.thumb_min), x, y, true).map(Hit::Bar);
+            return match bar_hit(&self.parts(lay, cm), x, y, true) {
+                BarHit::Track => None,
+                b => Some(Hit::Bar(b)),
+            };
         }
         if !lay.cells.contains(x, y) {
             return None;
@@ -263,19 +271,38 @@ impl IconList {
         (k < self.names.len()).then_some(Hit::Cell(k))
     }
 
-    pub fn press(&mut self, hit: Hit, lay: &Layout) -> bool {
+    /// A press on `hit`: a cell is picked, an arrow or the track scrolls, and a press on the
+    /// thumb grabs it in `thumb`. True when the pick or the view moved.
+    pub fn press(&mut self, hit: Hit, lay: &Layout, thumb: &mut ThumbDrag) -> bool {
         match hit {
             Hit::Cell(k) => {
                 let moved = self.selected != Some(k);
                 self.selected = Some(k);
                 moved
             }
-            Hit::Bar(ScrollHit::Back) => self.scroll(-1, lay),
-            Hit::Bar(ScrollHit::Forward) => self.scroll(1, lay),
-            Hit::Bar(ScrollHit::PageBack) => self.scroll(-(lay.cols as i64), lay),
-            Hit::Bar(ScrollHit::PageForward) => self.scroll(lay.cols as i64, lay),
-            Hit::Bar(ScrollHit::Thumb) => false,
+            Hit::Bar(b) => {
+                let by = thumb.press(Axis::Horizontal, b).by(1, lay.cols as i64);
+                self.scroll(by, lay)
+            }
         }
+    }
+
+    /// The pointer at `x` with the thumb held in `thumb`: the columns follow it. True when the
+    /// view moved.
+    pub fn drag_bar(
+        &mut self,
+        lay: &Layout,
+        cm: &ControlMetrics,
+        thumb: &ThumbDrag,
+        x: i32,
+    ) -> bool {
+        let parts = self.parts(lay, cm);
+        let Some(to) = thumb.pos(Axis::Horizontal, &parts, (x, 0), lay.cols, self.columns()) else {
+            return false;
+        };
+        let moved = to != self.left;
+        self.left = to;
+        moved
     }
 }
 
@@ -289,9 +316,16 @@ pub enum Step {
     End,
 }
 
-pub fn draw(c: &mut Canvas, p: &Paint, list: &IconList, lay: &Layout, cue: bool, thumb_min: i32) {
+/// Draws `list` with its bar's part `lit` under the pointer.
+pub fn draw(
+    c: &mut Canvas,
+    p: &Paint,
+    list: &IconList,
+    lay: &Layout,
+    cue: bool,
+    lit: Lit<ScrollHit>,
+) {
     let Paint { cs, s, .. } = *p;
-    let _ = thumb_min;
     c.fill_rect(lay.frame.scaled(s), cs.window);
     draw_field_frame(c, p, lay.frame.scaled(s), cs.window);
     debug_assert!(
@@ -331,7 +365,7 @@ pub fn draw(c: &mut Canvas, p: &Paint, list: &IconList, lay: &Layout, cue: bool,
         list.left,
         lay.cols,
         list.columns(),
-        Lit::default(),
+        lit,
     );
 }
 
@@ -346,8 +380,7 @@ pub fn access(
     access::focusable(&mut n, true);
     let id = tree.push(parent, (key, "list"), n);
     for (k, name) in list.names.iter().enumerate() {
-        let r = list.cell_rect(lay, k).unwrap_or_default();
-        let mut o = access::named(Role::ListBoxOption, r, name);
+        let mut o = access::named(Role::ListBoxOption, list.cell_at(lay, k), name);
         o.set_selected(list.selected == Some(k));
         if list.flow != Flow::Columns {
             o.set_position_in_set(k + 1);
@@ -396,7 +429,7 @@ mod tests {
         assert!(l.step(Step::End, &lay));
         l.follow(&lay);
         assert_eq!((l.selected, l.left), (Some(39), 3));
-        assert!(l.press(Hit::Bar(ScrollHit::Back), &lay));
+        assert!(l.press(Hit::Bar(BarHit::Back), &lay, &mut ThumbDrag::default()));
         assert_eq!(l.left, 2);
         assert!(l.pick("i7"));
         assert_eq!(l.picked(), Some("i7"));
@@ -458,7 +491,7 @@ mod tests {
                 };
                 let lay = layout_grown(flow, r, &theme.controls(), TextUnits::ONE);
                 let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
-                draw(&mut c, &Paint { s, ..theme.paint() }, &l, &lay, true, 0);
+                draw(&mut c, &Paint { s, ..theme.paint() }, &l, &lay, true, None);
                 got.push((format!("{look:?} {s}"), crate::pins::fnv(&c)));
             }
         }

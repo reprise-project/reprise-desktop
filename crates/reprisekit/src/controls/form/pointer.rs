@@ -68,6 +68,7 @@ impl Form {
             (Control::Combo(c), Part::Edit(_)) if c.enabled => Light::Field,
             (Control::HotKey(h), Part::Body) if h.enabled => Light::Body,
             (Control::Memo(m), Part::Memo(_)) if m.enabled => Light::Body,
+            (Control::IconList(_), Part::IconList(iconlist::Hit::Bar(b))) => Light::Bar(b.part()?),
             (Control::IconList(_), Part::IconList(_)) => Light::Body,
             (Control::Arrange(a), Part::Tile { .. }) if a.enabled => Light::Body,
             (Control::Combo(c), Part::Combo(ch)) if c.enabled => match ch {
@@ -679,7 +680,10 @@ impl Form {
             (Control::IconList(l), Part::IconList(h)) => {
                 let lay = icon_list_layout(l.flow, grows, rect, &self.rendered.controls.get());
                 let picked = matches!(h, iconlist::Hit::Cell(_));
-                if l.press(h, &lay) && picked {
+                let mut thumb = ThumbDrag::default();
+                let moved = l.press(h, &lay, &mut thumb);
+                self.grab_bar(i, thumb);
+                if moved && picked {
                     Event::Changed(self.items[i].id)
                 } else {
                     Event::Redraw
@@ -944,6 +948,7 @@ impl Form {
         }
         let rect = self.at(&self.items[i]);
         let id = self.items[i].id;
+        let grows = self.items[i].grows;
         let grow = self.units().small();
         let combo_lay = match &self.items[i].control {
             Control::Combo(c) => Some(self.combo_layout(i, c, rect)),
@@ -1004,6 +1009,13 @@ impl Form {
                 let top = tv.top_at(&lay, y, grab);
                 if top != tv.top {
                     tv.top = top;
+                    return Event::Redraw;
+                }
+            }
+            (Control::IconList(l), Drag::Bar { thumb, .. }) => {
+                let cm = self.rendered.controls.get();
+                let lay = icon_list_layout(l.flow, grows, rect, &cm);
+                if l.drag_bar(&lay, &cm, &thumb, x) {
                     return Event::Redraw;
                 }
             }
@@ -1150,14 +1162,15 @@ impl Form {
         Event::Redraw
     }
 
-    /// A reader asked to see row `row` of the list box, tree or open drop list at (`x`, `y`): it
-    /// scrolls in, nothing is picked.
+    /// A reader asked to see row `row` of the list box, tree, open drop list or icon list (its
+    /// cell `row`) at (`x`, `y`): it scrolls in, nothing is picked.
     pub fn reveal(&mut self, x: i32, y: i32, row: usize, text: &TextRenderer, px: u32) -> Event {
         let Some(i) = self.hit(x, y, text, px).map(|h| h.item) else {
             return Event::None;
         };
         let cm = self.rendered.controls.get();
         let rect = self.at(&self.items[i]);
+        let grows = self.items[i].grows;
         let moved = match &mut self.items[i].control {
             Control::ListBox { list, .. } => {
                 let visible = listbox::layout(list, rect, &cm).visible;
@@ -1168,6 +1181,7 @@ impl Form {
                 tv.reveal(row, &lay)
             }
             Control::Combo(c) => c.reveal(row),
+            Control::IconList(l) => l.reveal(row, &icon_list_layout(l.flow, grows, rect, &cm)),
             _ => false,
         };
         if moved { Event::Redraw } else { Event::None }

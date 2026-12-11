@@ -799,6 +799,88 @@ fn the_wheel_scrolls_an_icon_list_a_column_a_notch() {
     assert_eq!(f.wheel(None, -WHEEL_ROWS), Event::None, "off the list");
 }
 
+fn icon_form(n: usize) -> Form {
+    let icons = iconlist::IconList::new(
+        (0..n).map(|k| format!("i{k}")).collect(),
+        vec![None; n],
+        Some(0),
+    );
+    Form::new(vec![Item::new(
+        "icons",
+        Rect::new(0, 0, 267, 198),
+        Control::IconList(Box::new(icons)),
+    )])
+}
+
+fn icon_left(f: &Form) -> (usize, Option<usize>) {
+    match &f.items[0].control {
+        Control::IconList(l) => (l.left, l.selected),
+        _ => unreachable!(),
+    }
+}
+
+/// The icon list's thumb is grabbed, lights pressed and drags the columns by where it lands.
+#[test]
+fn dragging_the_icon_list_thumb_scrolls() {
+    use crate::classic::widgets::{BarHit, ScrollHit, scrollbar_parts};
+    let mut f = icon_form(40);
+    let cm = f.rendered.controls.get();
+    let lay = icon_list_layout(iconlist::Flow::Columns, false, f.at(&f.items[0]), &cm);
+    let thumb = scrollbar_parts(lay.bar, 1, 0, lay.cols, 10, true, cm.thumb_min)
+        .thumb
+        .expect("ten columns, seven in view: a thumb");
+    let y = lay.bar.y + lay.bar.height / 2;
+    let h = f.hit(thumb.x + 2, y, &tr(), PX).expect("the thumb");
+    assert_eq!(h.part, Part::IconList(iconlist::Hit::Bar(BarHit::Thumb(2))));
+    assert_eq!(f.click(Some(h)), Event::Redraw);
+    let held = match f.drag {
+        Some(Drag::Bar { item: 0, thumb }) => thumb.grab(Axis::Horizontal),
+        _ => None,
+    };
+    assert_eq!(held, Some(2), "the thumb, grabbed 2 px in");
+    assert_eq!(f.bar_lit(0), Some((ScrollHit::Thumb, Interaction::Pressed)));
+    assert_eq!(f.motion(lay.bar.right(), y, None), Event::Redraw);
+    assert_eq!(
+        icon_left(&f),
+        (3, Some(0)),
+        "dragged to the end: the last seven columns"
+    );
+    assert_eq!(f.motion(lay.bar.x, y + 40, None), Event::Redraw);
+    assert_eq!(
+        icon_left(&f),
+        (0, Some(0)),
+        "off the bar's side, back to the start"
+    );
+    f.release();
+    assert_eq!(f.drag, None);
+}
+
+#[test]
+fn a_reader_scrolls_an_icon_list_cell_in_without_picking_it() {
+    use crate::access::{Published, ROOT, Tree};
+    let mut f = icon_form(40);
+    let mut tree = Tree::window("", (300, 220));
+    f.access(&mut tree, ROOT, &tr(), PX);
+    let shown = tree.find(Role::ListBoxOption, "i5").unwrap();
+    let right = tree.find(Role::ListBoxOption, "i37").unwrap();
+    let mut p = Published::default();
+    p.update(tree);
+    assert_eq!(p.reveal(shown), None, "a cell in view needs no scroll");
+    assert_eq!(p.target(right), None, "a cell out of view takes no click");
+    let reveal = p.reveal(right).expect("a cell right of the frame");
+    assert_eq!(reveal.row, 37);
+    let (x, y) = (reveal.at.0 as i32, reveal.at.1 as i32);
+    assert_eq!(f.reveal(x, y, reveal.row, &tr(), PX), Event::Redraw);
+    assert_eq!(
+        icon_left(&f),
+        (3, Some(0)),
+        "column 9 is the last shown, the pick stays"
+    );
+    assert_eq!(f.reveal(x, y, 37, &tr(), PX), Event::None);
+    assert_eq!(f.reveal(x, y, 2, &tr(), PX), Event::Redraw);
+    assert_eq!(icon_left(&f), (0, Some(0)), "column 0 is the first shown");
+}
+
 #[test]
 fn a_live_status_line_is_a_polite_live_region_and_a_plain_label_is_not() {
     use crate::access::accesskit::Live;

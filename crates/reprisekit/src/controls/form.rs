@@ -470,8 +470,8 @@ impl std::fmt::Debug for Rendered {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Drag {
     TrackBar(usize),
-    /// The scrollbar thumb of a list box, a tree view or an open combo's
-    /// drop list, by item index.
+    /// The scrollbar thumb of a list box, a tree view, an icon list or an
+    /// open combo's drop list, by item index.
     Bar {
         item: usize,
         thumb: ThumbDrag,
@@ -563,8 +563,10 @@ impl Light {
             ) | (
                 Control::Combo(_),
                 Light::Drop | Light::Field | Light::Bar(_)
-            ) | (Control::ListBox { .. } | Control::Tree(_), Light::Bar(_))
-                | (Control::UpDown(_) | Control::Time(_), Light::Spin(_))
+            ) | (
+                Control::ListBox { .. } | Control::Tree(_) | Control::IconList(_),
+                Light::Bar(_)
+            ) | (Control::UpDown(_) | Control::Time(_), Light::Spin(_))
                 | (Control::TrackBar(_), Light::Thumb)
         )
     }

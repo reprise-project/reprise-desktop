@@ -268,7 +268,7 @@ pub fn page_files(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
                 &list,
                 &lay,
                 true,
-                0,
+                None,
             );
             c.blit_canvas(704, 11717, &grid);
         }
