@@ -36,6 +36,7 @@ fn live_on(last: &ToldSize) -> (Live, ToldSize, Frames, Sizes) {
         sizes_rx,
         told.clone(),
         worker,
+        Offer::detached(),
         None,
         SharedMoves::default(),
         links().0,
@@ -578,6 +579,7 @@ async fn a_frame_that_failed_is_sent_again_on_a_static_screen() {
         sizes_rx,
         told,
         Worker::spawn(switch).unwrap(),
+        Offer::detached(),
         None,
         SharedMoves::default(),
         links().0,
@@ -616,6 +618,7 @@ async fn an_encoding_thread_that_panics_is_replaced_by_one_sending_bitmaps() {
         sizes_rx,
         told,
         Worker::spawn(switch).unwrap(),
+        Offer::detached(),
         None,
         SharedMoves::default(),
         links().0,
@@ -764,7 +767,6 @@ fn coding_on(working: &[Backend], (gfx, client): (Gfx, Client), lost: Option<Bac
     };
     let path = H264 {
         gfx,
-        offer: Offer::detached(),
         picture: picture(working),
         modifiers: vec![DRM_FORMAT_MOD_LINEAR],
         on: false,
@@ -778,6 +780,7 @@ fn coding_on(working: &[Backend], (gfx, client): (Gfx, Client), lost: Option<Bac
             height: 2,
         }))),
         Worker::spawn(switch).unwrap(),
+        Offer::detached(),
         Some(path),
         SharedMoves::default(),
         links,
@@ -1228,7 +1231,6 @@ async fn a_client_without_avc420_shows_bitmaps_until_it_disconnects() {
     let (links, _config, status) = links();
     let path = H264 {
         gfx: Gfx::default(),
-        offer: Offer::detached(),
         picture: picture(&[Backend::Software]),
         modifiers: vec![DRM_FORMAT_MOD_LINEAR],
         on: false,
@@ -1241,6 +1243,7 @@ async fn a_client_without_avc420_shows_bitmaps_until_it_disconnects() {
             height: 2,
         }))),
         Worker::spawn(Switch::bitmaps).unwrap(),
+        Offer::detached(),
         Some(path),
         SharedMoves::default(),
         links,
@@ -1269,6 +1272,11 @@ async fn a_frame_rate_change_sets_the_interval() {
     frames.send(frame((4, 2), SMALL)).unwrap();
     bitmap_size(live.next().await);
     assert_eq!(live.interval, frame_interval(30));
+    assert_eq!(
+        live.offer.asked_rate(),
+        30,
+        "the stream is asked for 30 frames a second"
+    );
 }
 
 /// A connection with H.264 on `gfx`, first told [`UNSHARED`].
@@ -1277,7 +1285,6 @@ fn opening(gfx: &Gfx) -> (Live, Frames, Sizes) {
     let (sizes, sizes_rx) = unbounded_channel();
     let path = H264 {
         gfx: gfx.clone(),
-        offer: Offer::detached(),
         picture: picture(&[Backend::Software]),
         modifiers: vec![DRM_FORMAT_MOD_LINEAR],
         on: false,
@@ -1287,6 +1294,7 @@ fn opening(gfx: &Gfx) -> (Live, Frames, Sizes) {
         sizes_rx,
         Told::new(Arc::new(Mutex::new(UNSHARED))),
         Worker::spawn(Switch::bitmaps).unwrap(),
+        Offer::detached(),
         Some(path),
         SharedMoves::default(),
         links().0,
@@ -1363,7 +1371,6 @@ async fn a_fallback_shows_in_the_encoder_status() {
         .send_modify(|s| s.encoder = choice::BITMAP_LABEL.into());
     let path = H264 {
         gfx: Gfx::default(),
-        offer: Offer::detached(),
         picture: picture(&[Backend::Software]),
         modifiers: vec![DRM_FORMAT_MOD_LINEAR],
         on: false,
@@ -1373,6 +1380,7 @@ async fn a_fallback_shows_in_the_encoder_status() {
         sizes_rx,
         Told::new(Arc::new(Mutex::new(UNSHARED))),
         Worker::spawn(Switch::bitmaps).unwrap(),
+        Offer::detached(),
         Some(path),
         SharedMoves::default(),
         links,
@@ -1397,7 +1405,6 @@ async fn the_encoder_label_is_reset_when_the_last_connection_ends() {
     let start = |links: Links| {
         let path = H264 {
             gfx: Gfx::default(),
-            offer: Offer::detached(),
             picture: picture(&[Backend::Software]),
             modifiers: vec![DRM_FORMAT_MOD_LINEAR],
             on: false,
@@ -1407,6 +1414,7 @@ async fn the_encoder_label_is_reset_when_the_last_connection_ends() {
             unbounded_channel().1,
             Told::new(Arc::new(Mutex::new(UNSHARED))),
             Worker::spawn(Switch::bitmaps).unwrap(),
+            Offer::detached(),
             Some(path),
             SharedMoves::default(),
             links,
