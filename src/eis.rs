@@ -1,8 +1,8 @@
 use std::ops::RangeInclusive;
-use std::os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd};
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
 use std::os::raw::c_int;
 use std::os::unix::net::UnixStream;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use reis::eis;
 use reis::enumflags2::BitFlags;
@@ -86,11 +86,24 @@ pub struct EisClient {
     pressed_keys: Vec<u32>,
     pressed_buttons: Vec<u32>,
     source: RegistrationToken,
+    /// Set while the socket is full: `source` is disabled and nothing is read until it drains.
     writer: Option<RegistrationToken>,
+    /// Drops the client `STALL_LIMIT` after `writer` was set.
+    stall: Option<RegistrationToken>,
     retry: Option<RegistrationToken>,
     /// The last `pump` stopped at `BATCH`, so reis may still hold parsed
     /// requests; the socket stays unread until they are handled.
     backlog: bool,
+    /// Input requests reis holds for a frame: taken minus given back. Past `MAX_UNFRAMED` the
+    /// client is dropped.
+    unframed: usize,
+    /// A write failed; the client is let go on the next idle turn.
+    closing: bool,
+    /// When a bind last changed the devices.
+    rebound: Option<Instant>,
+    /// Two binds changed the devices within `REBIND_GAP`: the client is not read until `retry`
+    /// fires `REBIND_GAP` later.
+    paused: bool,
 }
 
 impl EisClient {
@@ -128,6 +141,9 @@ impl EisClient {
 pub struct EisState {
     clients: Vec<EisClient>,
     next_id: u64,
+    /// The seat keymap as a sealed memfd and its size, shared by every keyboard device;
+    /// `eis_readvertise` drops it.
+    keymap: Option<(OwnedFd, u32)>,
 }
 
 impl EisState {
@@ -303,6 +319,54 @@ impl Relay {
 /// still get their turn.
 const BATCH: usize = 256;
 
+/// How long a client may leave its socket full before it is dropped: reis keeps every event it
+/// could not send, fds included.
+const STALL_LIMIT: Duration = Duration::from_secs(3);
+
+/// Input requests reis may hold for a client's frame; reis queues them without bound.
+const MAX_UNFRAMED: usize = 4096;
+
+/// Each bind that changes a client's devices tells power and privacy, which log and redraw. A
+/// client changing them again within this gap waits it out before it is read again.
+const REBIND_GAP: Duration = Duration::from_millis(50);
+
+/// A request reis holds on its device until a frame commits it.
+fn awaits_frame(req: &eis::Request) -> bool {
+    use eis::Request as R;
+    matches!(
+        req,
+        R::Pointer(..)
+            | R::PointerAbsolute(..)
+            | R::Scroll(..)
+            | R::Button(..)
+            | R::Keyboard(..)
+            | R::Touchscreen(..)
+            | R::Text(..)
+    )
+}
+
+/// A request a frame committed: what [`awaits_frame`] counted in comes out as one of these.
+fn framed(r: &EisRequest) -> bool {
+    use EisRequest as R;
+    matches!(
+        r,
+        R::PointerMotion(_)
+            | R::PointerMotionAbsolute(_)
+            | R::Button(_)
+            | R::ScrollDelta(_)
+            | R::ScrollStop(_)
+            | R::ScrollCancel(_)
+            | R::ScrollDiscrete(_)
+            | R::KeyboardKey(_)
+            | R::TouchDown(_)
+            | R::TouchUp(_)
+            | R::TouchMotion(_)
+            | R::TouchCancel(_)
+            | R::TextKeysym(_)
+            | R::TextUtf8(_)
+    )
+}
+
 fn connected(
     client: &mut EisClient,
     resp: reis::handshake::EisHandshakeResp,
@@ -392,8 +456,13 @@ impl State {
             pressed_buttons: Vec::new(),
             source,
             writer: None,
+            stall: None,
             retry: None,
             backlog: false,
+            unframed: 0,
+            closing: false,
+            rebound: None,
+            paused: false,
         });
         log::info!("eis: new {kind:?} client");
         Ok(id)
@@ -413,7 +482,10 @@ impl State {
             return;
         };
         let mut c = clients.remove(i);
-        for t in [Some(c.source), c.writer, c.retry].into_iter().flatten() {
+        for t in [Some(c.source), c.writer, c.stall, c.retry]
+            .into_iter()
+            .flatten()
+        {
             self.handle.remove(t);
         }
         if let Phase::Connected(conv) = &c.phase {
@@ -461,7 +533,12 @@ impl State {
     /// a removed device, so the seat would keep the key down.
     fn eis_remove_devices(&mut self, id: EisId) {
         self.eis_release_held(id);
-        if let Some(d) = (self.inputproto.eis.get_mut(id)).and_then(|c| c.devices.take()) {
+        let Some(c) = self.inputproto.eis.get_mut(id) else {
+            return;
+        };
+        // Removing a device drops what reis held for its frame.
+        c.unframed = 0;
+        if let Some(d) = c.devices.take() {
             d.remove_all();
         }
     }
@@ -491,13 +568,21 @@ impl State {
         }
     }
 
-    /// Read up to `READ_CAP` bytes and act on up to `BATCH` requests. Past
-    /// the budget the socket stays unread, so the sender blocks, and a
-    /// timer fires in 1 ms for the rest. An error means the client is done.
+    /// Read up to `READ_CAP` bytes and act on up to `BATCH` requests; a bind ends the batch.
+    /// Past the budget the socket stays unread, so the sender blocks, and a
+    /// timer fires in 1 ms for the rest, or in `REBIND_GAP` after a rebind too soon. A client
+    /// whose socket is full is not read until it drains. An error means the client is done.
     fn eis_pump(&mut self, id: EisId) -> Result<(), String> {
         let Some(c) = self.inputproto.eis.get_mut(id) else {
             return Ok(());
         };
+        if c.writer.is_some() || c.closing {
+            return Ok(());
+        }
+        if c.paused {
+            let _ = self.handle.disable(&c.source);
+            return Ok(());
+        }
         if !c.backlog {
             c.relay.fill(&c.context).map_err(|e| format!("read: {e}"))?;
         }
@@ -516,8 +601,12 @@ impl State {
                 Phase::Handshake(_) => None,
             };
             if let Some(r) = queued {
-                if let EisRequest::Disconnect = r {
-                    return Err("client disconnected".into());
+                match r {
+                    EisRequest::Disconnect => return Err("client disconnected".into()),
+                    // A bind can remake every device, keymap included.
+                    EisRequest::Bind(_) => budget = 0,
+                    _ if framed(&r) => c.unframed = c.unframed.saturating_sub(1),
+                    _ => {}
                 }
                 self.eis_handle(id, r);
                 continue;
@@ -543,6 +632,12 @@ impl State {
                     .handle_request(req)
                     .map_err(|e| format!("handshake: {e}"))?,
                 Phase::Connected(conv) => {
+                    if awaits_frame(&req) {
+                        c.unframed += 1;
+                        if c.unframed > MAX_UNFRAMED {
+                            return Err(format!("{MAX_UNFRAMED} requests never framed"));
+                        }
+                    }
                     conv.handle_request(req)
                         .map_err(|e| format!("request: {e}"))?;
                     None
@@ -556,66 +651,146 @@ impl State {
             return Ok(());
         };
         c.backlog = backlog;
-        if backlog && c.retry.is_none() {
-            let timer = Timer::from_duration(Duration::from_millis(1));
-            let retry = self
-                .handle
-                .insert_source(timer, move |_, _, state: &mut State| {
-                    if let Some(c) = state.inputproto.eis.get_mut(id) {
-                        c.retry = None;
-                        state.eis_service(id);
-                    }
-                    TimeoutAction::Drop
-                });
-            c.retry = retry.ok();
-        }
         self.eis_flush(id);
+        self.eis_retry_backlog(id);
         Ok(())
     }
 
+    /// Pump `id` again in 1 ms, or `REBIND_GAP` when paused, while reis holds requests a full
+    /// batch left and its socket has room.
+    fn eis_retry_backlog(&mut self, id: EisId) {
+        let Some(c) = self.inputproto.eis.get_mut(id) else {
+            return;
+        };
+        if !c.backlog || c.retry.is_some() || c.writer.is_some() || c.closing {
+            return;
+        }
+        let delay = if c.paused {
+            let _ = self.handle.disable(&c.source);
+            REBIND_GAP
+        } else {
+            Duration::from_millis(1)
+        };
+        let retry = self.handle.insert_source(
+            Timer::from_duration(delay),
+            move |_, _, state: &mut State| {
+                if let Some(c) = state.inputproto.eis.get_mut(id) {
+                    c.retry = None;
+                    if std::mem::take(&mut c.paused) && c.writer.is_none() {
+                        let _ = state.handle.enable(&c.source);
+                    }
+                    state.eis_service(id);
+                }
+                TimeoutAction::Drop
+            },
+        );
+        c.retry = retry.ok();
+    }
+
+    /// Write what reis and the relay hold for `id`; true when all of it went out. A full socket
+    /// stops reading the client until it drains, for at most `STALL_LIMIT`; a failed write
+    /// drops it.
     pub fn eis_flush(&mut self, id: EisId) -> bool {
         let Some(c) = self.inputproto.eis.get_mut(id) else {
             return false;
         };
-        let result = c.write_out();
-        if matches!(result, Ok(false))
-            && c.writer.is_none()
-            && let Ok(watched) = c.relay.peer.try_clone()
-        {
-            let writer = self.handle.insert_source(
-                Generic::new(watched, Interest::WRITE, Mode::Level),
-                move |_, _, state: &mut State| Ok(state.eis_writable(id)),
-            );
-            c.writer = writer.ok();
+        if c.closing {
+            return false;
         }
-        result.unwrap_or(false)
+        let result = c.write_out();
+        match result {
+            Ok(true) => return true,
+            Ok(false) if c.writer.is_some() => return false,
+            Ok(false) => {}
+            Err(e) => {
+                self.eis_close(id, &format!("write: {e}"));
+                return false;
+            }
+        }
+        let Ok(watched) = c.relay.peer.try_clone() else {
+            self.eis_close(id, "cannot watch the EIS socket");
+            return false;
+        };
+        let writer = self.handle.insert_source(
+            Generic::new(watched, Interest::WRITE, Mode::Level),
+            move |_, _, state: &mut State| Ok(state.eis_writable(id)),
+        );
+        let stall = self.handle.insert_source(
+            Timer::from_duration(STALL_LIMIT),
+            move |_, _, state: &mut State| {
+                if let Some(c) = state.inputproto.eis.get_mut(id) {
+                    c.stall = None;
+                    log::info!("eis: {:?} client stopped reading", c.kind);
+                    state.eis_disconnect(id);
+                }
+                TimeoutAction::Drop
+            },
+        );
+        let Some(c) = self.inputproto.eis.get_mut(id) else {
+            return false;
+        };
+        let _ = self.handle.disable(&c.source);
+        c.writer = writer.ok();
+        c.stall = stall.ok();
+        false
     }
 
     fn eis_writable(&mut self, id: EisId) -> PostAction {
         let Some(c) = self.inputproto.eis.get_mut(id) else {
             return PostAction::Remove;
         };
-        if let Ok(false) = c.write_out() {
-            return PostAction::Continue;
+        match c.write_out() {
+            Ok(false) => return PostAction::Continue,
+            Ok(true) => {}
+            Err(e) => {
+                c.writer = None;
+                self.eis_close(id, &format!("write: {e}"));
+                return PostAction::Remove;
+            }
         }
         c.writer = None;
+        if let Some(t) = c.stall.take() {
+            self.handle.remove(t);
+        }
+        let _ = self.handle.enable(&c.source);
+        self.eis_retry_backlog(id);
         PostAction::Remove
+    }
+
+    /// Let `id` go on the next idle turn: a write can fail deep in a capture's release, which
+    /// a disconnect would reenter.
+    fn eis_close(&mut self, id: EisId, why: &str) {
+        let Some(c) = self.inputproto.eis.get_mut(id) else {
+            return;
+        };
+        if std::mem::replace(&mut c.closing, true) {
+            return;
+        }
+        log::info!("eis: {why}");
+        self.handle
+            .insert_idle(move |state| state.eis_disconnect(id));
     }
 
     fn eis_handle(&mut self, id: EisId, r: EisRequest) {
         match r {
             EisRequest::Bind(b) => {
+                let Some(c) = self.inputproto.eis.get(id) else {
+                    return;
+                };
+                let caps = b.capabilities & c.allowed;
+                if caps == c.devices.as_ref().map_or(BitFlags::empty(), |d| d.caps) {
+                    return;
+                }
                 // A bind replaces the last one's set: libei's unbind is a
                 // bind with no capabilities, and a re-bind with different
                 // ones must not leave the old devices behind.
                 self.eis_remove_devices(id);
-                let Some(c) = self.inputproto.eis.get_mut(id) else {
-                    return;
-                };
-                let caps = b.capabilities & c.allowed;
                 let devices = self.eis_make_devices(&b.seat, caps);
                 if let Some(c) = self.inputproto.eis.get_mut(id) {
                     c.devices = (!devices.is_empty()).then_some(devices);
+                    let now = Instant::now();
+                    c.paused = c.rebound.is_some_and(|t| now - t < REBIND_GAP);
+                    c.rebound = Some(now);
                 }
                 self.eis_send_modifiers(id);
                 crate::power::remote_control_changed(self);
@@ -883,10 +1058,9 @@ impl State {
                 eis::device::DeviceType::Virtual,
                 caps & (DeviceCapability::Keyboard | DeviceCapability::Text),
                 |dev| {
-                    if let (Some((fd, size)), Some(kb)) =
-                        (&keymap, dev.interface::<eis::Keyboard>())
+                    if let (Some((fd, size)), Some(kb)) = (keymap, dev.interface::<eis::Keyboard>())
                     {
-                        kb.keymap(eis::keyboard::KeymapType::Xkb, *size, fd.as_fd());
+                        kb.keymap(eis::keyboard::KeymapType::Xkb, size, fd);
                     }
                 },
             )
@@ -903,20 +1077,25 @@ impl State {
         devices
     }
 
-    /// The size counts the trailing NUL: the client hands the mapping straight to
+    /// The seat keymap's memfd and size, made on first use after `eis_readvertise`. The size
+    /// counts the trailing NUL: the client hands the mapping straight to
     /// `xkb_keymap_new_from_string`.
-    fn keymap_fd(&mut self) -> Option<(OwnedFd, u32)> {
+    fn keymap_fd(&mut self) -> Option<(BorrowedFd<'_>, u32)> {
         use smithay::input::keyboard::xkb;
-        let keyboard = self.seat.get_keyboard()?;
-        let text = keyboard.with_xkb_state(self, |ctx| {
-            let xkb = ctx.xkb().lock().unwrap();
-            // SAFETY: the keymap is only read here; no reference to it outlives the lock.
-            unsafe { xkb.keymap() }.get_as_string(xkb::KEYMAP_FORMAT_TEXT_V1)
-        });
-        let mut bytes = text.into_bytes();
-        bytes.push(0);
-        let fd = sealed_memfd(&bytes)?;
-        Some((fd, bytes.len() as u32))
+        if self.inputproto.eis.keymap.is_none() {
+            let keyboard = self.seat.get_keyboard()?;
+            let text = keyboard.with_xkb_state(self, |ctx| {
+                let xkb = ctx.xkb().lock().unwrap();
+                // SAFETY: the keymap is only read here; no reference to it outlives the lock.
+                unsafe { xkb.keymap() }.get_as_string(xkb::KEYMAP_FORMAT_TEXT_V1)
+            });
+            let mut bytes = text.into_bytes();
+            bytes.push(0);
+            let fd = sealed_memfd(&bytes)?;
+            self.inputproto.eis.keymap = Some((fd, bytes.len() as u32));
+        }
+        let (fd, size) = self.inputproto.eis.keymap.as_ref()?;
+        Some((fd.as_fd(), *size))
     }
 
     /// The outputs an absolute pointer maps to, with their boxes and scales: the desktop side's
@@ -950,6 +1129,7 @@ impl State {
     /// libei sends a keymap and regions once, at device creation, so a keymap or
     /// layout change needs fresh devices.
     pub fn eis_readvertise(&mut self) {
+        self.inputproto.eis.keymap = None;
         let ids: Vec<EisId> = self.inputproto.eis.clients.iter().map(|c| c.id).collect();
         for id in ids {
             let Some(c) = self.inputproto.eis.get_mut(id) else {
@@ -1847,5 +2027,113 @@ mod tests {
         let mut h = crate::harness::Harness::new();
         let _peer = h.ei_keyboard(Kind::Receiver);
         assert!(!h.state.remote_controlled());
+    }
+
+    /// Flushes `peer` and turns the loop until the compositor lets it go, at most `ms` of the
+    /// test clock; calls `each` once per turn.
+    fn turn_until_gone(
+        h: &mut crate::harness::Harness,
+        peer: &crate::harness::EiPeer,
+        ms: u64,
+        mut each: impl FnMut(&crate::harness::Harness),
+    ) -> bool {
+        for _ in 0..ms / 5 {
+            let _ = peer.context.flush();
+            h.run_for(5);
+            each(h);
+            if h.state.inputproto.eis.get(peer.id).is_none() {
+                return true;
+            }
+        }
+        false
+    }
+
+    #[test]
+    fn a_bind_flood_disconnects_the_client() {
+        let mut h = crate::harness::Harness::new();
+        let mut peer = h.ei_keyboard(Kind::Receiver);
+        h.ei_hear(&mut peer);
+        let seat = resumed::<reis::ei::Keyboard>(&peer).seat().clone();
+        let keyboard = allowed_caps(crate::inputproto::DEVICE_KEYBOARD);
+        for i in 0..2000 {
+            seat.bind_capabilities(if i % 2 == 0 {
+                BitFlags::empty()
+            } else {
+                keyboard
+            });
+        }
+        let keymap = std::fs::File::from(
+            (h.state.inputproto.eis.keymap.as_ref())
+                .expect("the keyboard's keymap")
+                .0
+                .try_clone()
+                .unwrap(),
+        );
+        use std::os::unix::fs::MetadataExt;
+        let file = |m: &std::fs::Metadata| (m.dev(), m.ino());
+        let ours = file(&keymap.metadata().unwrap());
+        let copies = || {
+            std::fs::read_dir("/proc/self/fd")
+                .unwrap()
+                .filter_map(|e| std::fs::metadata(e.ok()?.path()).ok())
+                .filter(|m| file(m) == ours)
+                .count()
+        };
+        let before = copies();
+        let mut most = before;
+        let gone = turn_until_gone(&mut h, &peer, 20_000, |_| most = most.max(copies()));
+        assert!(gone, "a client that binds and never reads is let go");
+        assert!(
+            most <= before + 2,
+            "the keymap is held at most twice more meanwhile, held {} more",
+            most - before
+        );
+    }
+
+    #[test]
+    fn a_client_rebinding_fast_waits_between_binds() {
+        let mut h = crate::harness::Harness::new();
+        let mut peer = h.ei_keyboard(Kind::Receiver);
+        h.ei_hear(&mut peer);
+        let seat = resumed::<reis::ei::Keyboard>(&peer).seat().clone();
+        let keyboard = allowed_caps(crate::inputproto::DEVICE_KEYBOARD);
+        for i in 0..200 {
+            seat.bind_capabilities(if i % 2 == 0 {
+                BitFlags::empty()
+            } else {
+                keyboard
+            });
+        }
+        peer.heard.clear();
+        for _ in 0..40 {
+            let _ = peer.context.flush();
+            h.ei_hear(&mut peer);
+        }
+        let added = (peer.heard.iter())
+            .filter(|e| matches!(e, reis::event::EiEvent::DeviceAdded(_)))
+            .count();
+        assert!(
+            (1..=10).contains(&added),
+            "a few keyboards in 200 ms, got {added}"
+        );
+    }
+
+    #[test]
+    fn unframed_requests_disconnect_the_client() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let (peer, device) = app_pointer(&mut h);
+        let pointer = device.interface::<reis::ei::Pointer>().unwrap();
+        for _ in 0..5000 {
+            pointer.motion_relative(0.0, 0.0);
+            device.device().frame(0, 0);
+        }
+        let gone = turn_until_gone(&mut h, &peer, 500, |_| {});
+        assert!(!gone, "framed motion keeps the client");
+        for _ in 0..5000 {
+            pointer.motion_relative(0.0, 0.0);
+        }
+        let gone = turn_until_gone(&mut h, &peer, 5_000, |_| {});
+        assert!(gone, "5000 motions never framed drop the client");
     }
 }
