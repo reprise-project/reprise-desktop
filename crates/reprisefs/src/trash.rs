@@ -1371,7 +1371,8 @@ fn copy_then_remove(
     stuck: Stuck,
 ) -> io::Result<LeftOut> {
     refuse_mount_point(from)?;
-    let kind = std::fs::symlink_metadata(from)?.file_type();
+    let meta = std::fs::symlink_metadata(from)?;
+    let (kind, top) = (meta.file_type(), crate::ops::Top::is(&meta));
     if kind.is_dir() {
         refuse_holding_mount(from)?;
     }
@@ -1387,11 +1388,11 @@ fn copy_then_remove(
     let make = |part: &crate::ops::Part| match &link {
         Some(target) => std::os::unix::fs::symlink(target, part),
         None if kind.is_dir() => {
-            *made.borrow_mut() = Some(build_dir(from, part, stop)?);
+            *made.borrow_mut() = Some(build_dir(from, top, part, stop)?);
             Ok(())
         }
         None => {
-            read.set(Some(crate::ops::copy_read(from, part)?));
+            read.set(Some(crate::ops::copy_read(from, top, part)?));
             Ok(())
         }
     };

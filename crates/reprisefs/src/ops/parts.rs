@@ -139,12 +139,18 @@ impl Part {
     /// The part's top entry now exists, made by this process: its record names that entry. Later
     /// calls keep the first entry.
     pub(super) fn made(&self) {
+        if let Ok(m) = std::fs::symlink_metadata(&self.path) {
+            self.made_as((m.dev(), m.ino()));
+        }
+    }
+
+    /// [`Part::made`] with the top entry's device and inode read from the entry held open.
+    pub(super) fn made_as(&self, (dev, ino): FileId) {
         if self.id.get().is_some() {
             return;
         }
-        let meta = std::fs::symlink_metadata(&self.path);
-        self.id.set(meta.ok().map(|m| (m.dev(), m.ino())));
-        if let (Some(r), Some((dev, ino))) = (&self.record, self.id.get()) {
+        self.id.set(Some((dev, ino)));
+        if let Some(r) = &self.record {
             let wrote = std::fs::OpenOptions::new()
                 .write(true)
                 .custom_flags(libc::O_NOFOLLOW)
@@ -175,8 +181,8 @@ impl Part {
 /// it exists.
 pub(crate) trait Dest {
     fn path(&self) -> &Path;
-    /// The top entry now exists.
-    fn made(&self) {}
+    /// The top entry now exists, as the device and inode `id` read from it held open.
+    fn made_as(&self, _id: FileId) {}
 }
 
 impl Dest for Path {
@@ -195,8 +201,8 @@ impl Dest for Part {
     fn path(&self) -> &Path {
         &self.path
     }
-    fn made(&self) {
-        Part::made(self);
+    fn made_as(&self, id: FileId) {
+        Part::made_as(self, id);
     }
 }
 
@@ -546,7 +552,7 @@ mod tests {
         let recorded = std::cell::RefCell::new(None);
         let src = t.path().join("a.txt");
         fs::write(&src, "a").unwrap();
-        crate::ops::copy_read(&src, &Recording(&part, &recorded)).unwrap();
+        crate::ops::copy_read(&src, crate::ops::Top::Follow, &Recording(&part, &recorded)).unwrap();
         assert_eq!(
             *recorded.borrow(),
             Some(Recorded::Made(id_of(&part))),
@@ -563,8 +569,8 @@ mod tests {
         fn path(&self) -> &Path {
             self.0
         }
-        fn made(&self) {
-            self.0.made();
+        fn made_as(&self, id: FileId) {
+            self.0.made_as(id);
             *self.1.borrow_mut() = read_record(self.0.record.as_ref().unwrap());
         }
     }

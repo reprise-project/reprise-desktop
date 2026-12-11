@@ -215,8 +215,9 @@ pub(super) enum Tree {
     Built(Option<FileId>),
 }
 
-/// The folder holding `path`, open, and `path`'s name in it.
-fn parent_and_name(path: &Path) -> io::Result<(std::fs::File, CString)> {
+/// The folder holding `path`, held `O_PATH` as a base for `*at` calls, and `path`'s name in it.
+/// `O_PATH` needs only search permission, so a folder its owner can write but not list serves.
+pub(crate) fn parent_and_name(path: &Path) -> io::Result<(std::fs::File, CString)> {
     use std::os::unix::ffi::OsStrExt;
     let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
         return Err(io::Error::new(
@@ -224,12 +225,17 @@ fn parent_and_name(path: &Path) -> io::Result<(std::fs::File, CString)> {
             "no folder to erase",
         ));
     };
-    let parent = std::fs::File::open(if parent.as_os_str().is_empty() {
+    let parent = if parent.as_os_str().is_empty() {
         Path::new(".")
     } else {
         parent
-    })?;
-    Ok((parent, CString::new(name.as_bytes())?))
+    };
+    let parent = open_at(
+        super::at::cwd(),
+        &super::at::c_path(parent)?,
+        libc::O_PATH | libc::O_DIRECTORY,
+    )?;
+    Ok((parent.into(), CString::new(name.as_bytes())?))
 }
 
 /// The folders [`remove_tree_at`] keeps open on its way down; one above them is closed and
