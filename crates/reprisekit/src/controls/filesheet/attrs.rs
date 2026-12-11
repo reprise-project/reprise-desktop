@@ -91,16 +91,16 @@ pub fn advanced_form(
     } else {
         (&FILE_ADVANCED, "file")
     };
-    let mut lines = vec![match subject {
+    let first = match subject {
         Subject::Set { has_dir: true } => {
             tr!("filesheet-attrs-choose-the-settings-you-want-for").to_string()
         }
         _ => tr!("filesheet-attrs-options", kind = what),
-    }];
+    };
+    let mut lines = vec![crate::text::Cut::from(first)];
     if is_dir {
         let asked = tr!("filesheet-attrs-subfolders-asked");
-        let asked = crate::text::wrap(text, &asked, u.len(ADV_TEXT_W), px);
-        lines.extend(asked.into_iter().map(String::from));
+        lines.extend(crate::text::wrap(text, &asked, u.len(ADV_TEXT_W), px));
     }
     let mut items = vec![Item::picture(
         "icon",
@@ -109,7 +109,7 @@ pub fn advanced_form(
     )];
     const LINE_IDS: [&str; 3] = ["adv_l0", "adv_l1", "adv_l2"];
     for ((id, y), line) in LINE_IDS.iter().zip(grid.lines).zip(&lines) {
-        items.push(Item::label_at(id, ADV_TEXT_X, *y, ADV_TEXT_W, line));
+        items.push(Item::label_at(id, ADV_TEXT_X, *y, ADV_TEXT_W, &line.text).lang(line.lang));
     }
     let titles = [
         (
@@ -242,13 +242,16 @@ pub fn attr_form(verb: &str, subject: Subject, text: &TextRenderer, px: u32, u: 
         .into_iter()
         .enumerate()
     {
-        items.push(Item::label_at(
-            if i == 0 { "attr_q0" } else { "attr_q1" },
-            ATTR_TEXT_X,
-            ATTR_QUESTION_Y + i as i32 * LINE_H,
-            width,
-            &line.text,
-        ));
+        items.push(
+            Item::label_at(
+                if i == 0 { "attr_q0" } else { "attr_q1" },
+                ATTR_TEXT_X,
+                ATTR_QUESTION_Y + i as i32 * LINE_H,
+                width,
+                &line.text,
+            )
+            .lang(line.lang),
+        );
     }
     for (i, (id, text)) in [(ATTR_ONLY, &labels[0]), (ATTR_TREE, &labels[1])]
         .into_iter()

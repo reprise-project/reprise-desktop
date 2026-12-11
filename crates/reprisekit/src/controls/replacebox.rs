@@ -18,7 +18,7 @@ use crate::classic::widgets::{BUTTON_H, LINE_H};
 use crate::controls::form::{self, Event, Form, Item};
 use crate::look::Paint;
 use crate::raster::{Canvas, Rect};
-use crate::text::TextRenderer;
+use crate::text::{Cut, TextRenderer};
 use crate::theme::TextUnits;
 
 pub const YES: &str = "yes";
@@ -206,7 +206,7 @@ fn buttons(f: &Fields) -> Vec<(&'static str, String)> {
 /// The lines of text with their rows, each file block's row, and the
 /// buttons' row.
 struct Plan {
-    lines: Vec<(String, i32)>,
+    lines: Vec<(Cut<'static>, i32)>,
     /// Each file block's top, existing then incoming.
     sides: Vec<(i32, Side)>,
     button_y: i32,
@@ -241,10 +241,11 @@ fn plan(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits, height: i32) -> 
                 tr!(
                     "replacebox-would-you-like-to-replace-the",
                     op = op_key(f.op)
-                ),
+                )
+                .into(),
                 FILE_QUESTION_Y - question,
             ));
-            lines.push((tr!("replacebox-with-this-one"), FILE_WITH_Y - with));
+            lines.push((tr!("replacebox-with-this-one").into(), FILE_WITH_Y - with));
             Plan {
                 lines,
                 sides: vec![
@@ -263,7 +264,7 @@ fn plan(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits, height: i32) -> 
             let [up, buttons] = squeeze(over(button_y), FOLDER_GIVES);
             let mut y = FOLDER_PARA_Y - up;
             for l in para {
-                lines.push((l.into(), y));
+                lines.push((l, y));
                 y += LINE_H;
             }
             Plan {
@@ -278,8 +279,9 @@ fn plan(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits, height: i32) -> 
 }
 
 /// The first line on one row: a long name widens the prompt up to `FIRST_MAX_W`, then the folder
-/// loses its start at a slash (".../2024/Q3") and, past that, the name its end.
-fn first_line(f: &Fields, what: &str, text: &TextRenderer, px: u32, u: TextUnits) -> String {
+/// loses its start at a slash (".../2024/Q3") and, past that, the name its end. A cut line keeps
+/// the whole line's language.
+fn first_line(f: &Fields, what: &str, text: &TextRenderer, px: u32, u: TextUnits) -> Cut<'static> {
     let line = |dir: Option<&str>, name: &str| match dir {
         None => tr!("replacebox-contains", kind = what, name = name),
         Some(dir) => tr!(
@@ -291,9 +293,15 @@ fn first_line(f: &Fields, what: &str, text: &TextRenderer, px: u32, u: TextUnits
     };
     let max = u.len(FIRST_MAX_W);
     let full = line(f.folder.as_deref(), &f.name);
+    let text = text.lang_of(&full);
     if text.measure(&full, false, px) <= max {
-        return full;
+        return full.into();
     }
+    let lang = text.lang_for(&full);
+    let shortened = |text: String| Cut {
+        text: text.into(),
+        lang,
+    };
     let dots = "...";
     if let Some(dir) = &f.folder {
         let mut room = max - text.measure(&line(Some(dots), &f.name), false, px);
@@ -307,12 +315,12 @@ fn first_line(f: &Fields, what: &str, text: &TextRenderer, px: u32, u: TextUnits
         }
         if cut < dir.len() {
             cut += dir[cut..].find('/').unwrap_or(0);
-            return line(Some(&format!("{dots}{}", &dir[cut..])), &f.name);
+            return shortened(line(Some(&format!("{dots}{}", &dir[cut..])), &f.name));
         }
     }
     let dir = f.folder.as_ref().map(|_| dots);
     let room = max - text.measure(&line(dir, ""), false, px);
-    line(dir, &text.ellipsize(&f.name, room, false, px).text)
+    shortened(line(dir, &text.ellipsize(&f.name, room, false, px).text))
 }
 
 fn button_row_w(n: usize, button_w: i32) -> i32 {
@@ -323,10 +331,12 @@ fn button_row_w(n: usize, button_w: i32) -> i32 {
 /// width, or wider for a long name, and tall enough for its rows and buttons.
 pub fn client(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> (i32, i32) {
     let p = plan(f, text, px, u, i32::MAX);
-    let lines = p
-        .lines
-        .iter()
-        .map(|(l, _)| TEXT_X + u.design(text.measure(l, false, px)));
+    let lines = p.lines.iter().map(|(l, _)| {
+        let text = l
+            .lang
+            .map_or_else(|| text.lang_of(&l.text), |g| text.pinned(Some(g)));
+        TEXT_X + u.design(text.measure(&l.text, false, px))
+    });
     let facts = p.sides.iter().flat_map(|(_, s)| {
         [s.size.clone(), s.date_line()].map(|t| SIDE_TEXT_X + u.design(text.measure(&t, false, px)))
     });
@@ -372,8 +382,8 @@ fn layout(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits, room: (i32, i3
         ));
     }
     for ((line, y), id) in p.lines.iter().zip(LINE_IDS) {
-        let line = crate::text::escape_mnemonic(line);
-        items.push(Item::label_at(id, TEXT_X, *y, w - TEXT_X - MARGIN, &line));
+        let shown = crate::text::escape_mnemonic(&line.text);
+        items.push(Item::label_at(id, TEXT_X, *y, w - TEXT_X - MARGIN, &shown).lang(line.lang));
     }
     for ((y, side), (icon_id, size_id, date_id)) in p.sides.iter().zip(SIDE_IDS) {
         if let Some(icon) = &side.icon {
@@ -822,7 +832,7 @@ mod tests {
                 .lines
                 .into_iter()
                 .skip(1)
-                .map(|(l, _)| l)
+                .map(|(l, _)| String::from(l))
                 .collect::<Vec<_>>()
                 .join(" ")
         };
@@ -930,5 +940,37 @@ mod tests {
             );
             crate::raster::write_preview(&c, name);
         }
+    }
+
+    #[test]
+    fn a_cut_first_line_keeps_the_language_of_the_whole_line() {
+        use crate::fontfallback::Lang::Ja;
+        let text = TextRenderer::cjk_stub(9, 12);
+        let name = |name: String| Fields { name, ..file() };
+        let lang = |f: &Fields| {
+            form(f, &text, 11, TextUnits::ONE)
+                .item("line0")
+                .unwrap()
+                .lang
+        };
+        let built = form(
+            &name(format!("漢字{}の.txt", "a".repeat(200))),
+            &text,
+            11,
+            TextUnits::ONE,
+        );
+        let form::Control::Label { text: line, .. } = &built.item("line0").unwrap().control else {
+            panic!("line0 is a label");
+        };
+        assert!(
+            !line.contains('の'),
+            "the premise: the kana is cut off: {line}"
+        );
+        assert_eq!(built.item("line0").unwrap().lang, Some(Ja));
+        assert_eq!(
+            lang(&name("漢字.txt".into())),
+            None,
+            "a whole line shows its own language"
+        );
     }
 }

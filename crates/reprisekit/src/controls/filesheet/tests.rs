@@ -1846,3 +1846,20 @@ fn a_drives_page_pins_in_each_look_at_scale_1_and_2() {
     }
     crate::pins::check("drive_page", &got);
 }
+
+#[test]
+fn the_wrapped_question_rows_keep_the_language_they_were_wrapped_in() {
+    use crate::fontfallback::Lang::Ja;
+    let stub = TextRenderer::cjk_stub(9, 12);
+    let ja = stub.pinned(Some(Ja));
+    let lang = |f: &Form, id: &str| f.item(id).expect(id).lang;
+    let f = attr_form("set read-only", Subject::Folder, ja, 11, TextUnits::ONE);
+    assert_eq!(lang(&f, "attr_q0"), Some(Ja));
+    let adv = advanced_form(Subject::Folder, None, None, ja, 11, TextUnits::ONE);
+    assert_eq!(lang(&adv, "adv_l1"), Some(Ja));
+    assert_eq!(
+        lang(&adv, "adv_l0"),
+        None,
+        "a whole line shows its own language"
+    );
+}

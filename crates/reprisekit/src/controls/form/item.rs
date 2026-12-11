@@ -3,6 +3,7 @@ use std::cell::Cell;
 use crate::classic::widgets::LINE_H;
 use crate::controls::combo::{self, Combo};
 use crate::controls::metrics::ControlMetrics;
+use crate::fontfallback::Lang;
 use crate::look::widgets::CalcKey;
 use crate::raster::{Canvas, Rect};
 use crate::text::Align;
@@ -46,6 +47,8 @@ pub struct Item {
     pub tip: Option<String>,
     /// A note's line tops at 100% from its rect's top ([`Item::tops`]).
     pub tops: Option<Vec<i32>>,
+    /// The language a label's or note's CJK chars draw in ([`Item::lang`]).
+    pub lang: Option<Lang>,
 }
 
 /// How an item's rect is anchored. `UnderCheck`: under a check box's label, starting
@@ -75,7 +78,14 @@ impl Item {
             value: None,
             tip: None,
             tops: None,
+            lang: None,
         }
+    }
+
+    /// A label or note drawn from a cut of a longer text, its CJK chars in `lang`, the whole
+    /// text's language ([`crate::text::Cut::lang`]); `None` takes the language its own text shows.
+    pub fn lang(self, lang: Option<Lang>) -> Item {
+        Item { lang, ..self }
     }
 
     /// A label whose host cut `whole` short to fit: it tips `whole` as an ellipsized label tips
