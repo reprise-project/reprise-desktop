@@ -29,6 +29,16 @@ fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
 }
 
 #[test]
+fn a_document_past_ten_digit_offsets_fails_as_too_large() {
+    let mut w = Writer::new();
+    w.at = LAST_OFFSET - 100;
+    assert!(w.page(&page(&Canvas::new(4, 3))));
+    assert!(w.failed());
+    let err = w.finish().unwrap_err();
+    assert_eq!(err.kind(), std::io::ErrorKind::FileTooLarge);
+}
+
+#[test]
 fn every_object_sits_where_the_cross_reference_table_says() {
     let c = Canvas::new(4, 3);
     let pdf = write(&[page(&c), text_page(vec![noto_run("ab")]), page(&c)]);
@@ -346,7 +356,7 @@ fn a_page_whose_glyph_cannot_subset_is_refused_and_adds_nothing() {
     assert!(w.page(&text_page(vec![a.clone()])), "an a subsets");
     assert!(!w.page(&text_page(vec![ab])), "a b does not");
     assert!(w.page(&text_page(vec![a])));
-    let doc = read::Pdf::parse(&w.finish());
+    let doc = read::Pdf::parse(&w.finish().unwrap());
     let runs: Vec<_> = doc.pages().iter().map(|&p| doc.runs(p)).collect();
     assert_eq!(runs, vec![vec!["a"], vec!["a"]]);
 }

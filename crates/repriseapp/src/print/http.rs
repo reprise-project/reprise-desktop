@@ -97,7 +97,7 @@ fn connect(server: &Server, timeout: Duration) -> Result<Box<dyn Stream>, Error>
 
 /// The request head. On the local socket every request carries `PeerCred`, which
 /// cupsd checks against the peer uid and then treats as authenticated (admin operations need it).
-fn head(method: &str, resource: &str, len: Option<usize>, server: &Server, user: &str) -> String {
+fn head(method: &str, resource: &str, len: Option<u64>, server: &Server, user: &str) -> String {
     let mut h = format!("{method} {resource} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n");
     if let Some(len) = len {
         h.push_str(&format!(
@@ -124,13 +124,52 @@ pub fn post_parts(
     user: &str,
     timeout: Duration,
 ) -> Result<Reply, Error> {
+    let len = parts.iter().map(|p| p.len() as u64).sum();
+    post_body(server, resource, len, user, timeout, |s| {
+        parts.iter().try_for_each(|p| s.write_all(p))
+    })
+}
+
+/// A POST whose body is `head` then the `len` bytes read from `rest`, copied a buffer at a time,
+/// with `timeout` for every read and write.
+pub fn post_read(
+    server: &Server,
+    resource: &str,
+    head: &[u8],
+    rest: &mut dyn Read,
+    len: u64,
+    user: &str,
+    timeout: Duration,
+) -> Result<Reply, Error> {
+    post_body(
+        server,
+        resource,
+        head.len() as u64 + len,
+        user,
+        timeout,
+        |s| {
+            s.write_all(head)?;
+            match std::io::copy(&mut rest.take(len), s)? {
+                n if n == len => Ok(()),
+                _ => Err(std::io::ErrorKind::UnexpectedEof.into()),
+            }
+        },
+    )
+}
+
+/// A POST of a body `len` bytes long, which `write` writes.
+fn post_body(
+    server: &Server,
+    resource: &str,
+    len: u64,
+    user: &str,
+    timeout: Duration,
+    write: impl FnOnce(&mut dyn Stream) -> std::io::Result<()>,
+) -> Result<Reply, Error> {
     let mut s = connect(server, timeout)?;
-    let len = parts.iter().map(|p| p.len()).sum();
     s.write_all(head("POST", resource, Some(len), server, user).as_bytes())
         .map_err(io)?;
-    for p in parts {
-        s.write_all(p).map_err(io)?;
-    }
+    write(&mut *s).map_err(io)?;
     s.flush().map_err(io)?;
     read_reply(&mut s)
 }
@@ -336,6 +375,71 @@ mod tests {
         assert!(h.ends_with("\r\n\r\n"));
         let tcp = Server::Tcp("localhost:631".into());
         assert!(!head("POST", "/", Some(3), &tcp, "ann").contains("Authorization"));
+    }
+
+    /// What a socket server at a fresh path received for one request it answers `200 OK`.
+    fn served(
+        post: impl FnOnce(&Server) -> Result<Reply, Error>,
+    ) -> (Result<Reply, Error>, Vec<u8>) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("cups.sock");
+        let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut s, _) = listener.accept().unwrap();
+            s.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+            let mut got = Vec::new();
+            let mut buf = [0u8; 4096];
+            let whole = |got: &[u8]| {
+                let end = got.windows(4).position(|w| w == b"\r\n\r\n")? + 4;
+                let head = std::str::from_utf8(&got[..end]).ok()?;
+                let len = head
+                    .split("Content-Length: ")
+                    .nth(1)?
+                    .split("\r\n")
+                    .next()?;
+                Some(got.len() >= end + len.parse::<usize>().ok()?)
+            };
+            while whole(&got) != Some(true)
+                && let Ok(n @ 1..) = s.read(&mut buf)
+            {
+                got.extend_from_slice(&buf[..n]);
+            }
+            let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n");
+            got
+        });
+        let reply = post(&Server::Socket(path));
+        (reply, server.join().unwrap())
+    }
+
+    #[test]
+    fn a_body_read_from_a_file_follows_its_head_under_one_length() {
+        let mut file = tempfile::tempfile().unwrap();
+        file.write_all(b"%PDF-1.5 pages").unwrap();
+        std::io::Seek::rewind(&mut file).unwrap();
+        let (reply, got) =
+            served(|s| post_read(s, "/printers/a", b"IPP", &mut file, 14, "ann", TIMEOUT));
+        assert_eq!(reply.map(|r| r.status), Ok(200));
+        let got = String::from_utf8(got).unwrap();
+        assert!(got.contains("Content-Length: 17\r\n"), "{got}");
+        assert!(got.ends_with("\r\n\r\nIPP%PDF-1.5 pages"), "{got}");
+    }
+
+    #[test]
+    fn a_body_shorter_than_its_length_is_a_break_before_any_reply() {
+        let (reply, got) = served(|s| {
+            post_read(
+                s,
+                "/printers/a",
+                b"IPP",
+                &mut &b"short"[..],
+                14,
+                "",
+                TIMEOUT,
+            )
+        });
+        let err = reply.err();
+        assert!(matches!(err, Some(Error::Io(_))), "{err:?}");
+        assert!(got.ends_with(b"IPPshort"));
     }
 
     fn whole(raw: &[u8]) -> bool {
