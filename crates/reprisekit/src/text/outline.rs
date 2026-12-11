@@ -13,7 +13,7 @@ use std::rc::Rc;
 /// One glyph of an [`OutlineRun`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OutlineGlyph {
-    /// The bytes of the run's text it draws.
+    /// The bytes of the run's text it draws: empty for the further glyphs a char shapes to.
     pub bytes: Range<usize>,
     /// Its pen x, px.
     pub pen: i32,
@@ -50,15 +50,11 @@ impl TextRenderer {
         }
         let baseline = self.baseline(rect, bold, size_px)?;
         let pen = self.pen(rect, text, bold, align, size_px);
-        let placed = self.pens(text, bold, size_px, 1, pen);
-        let ends = placed.iter().skip(1).map(|p| p.at).chain([text.len()]);
-        let glyphs = placed
-            .iter()
-            .zip(ends)
-            .map(|(p, end)| {
+        let glyphs = (self.pens(text, bold, size_px, 1, pen).iter())
+            .map(|p| {
                 let (face, gid) = self.outline_of(p.piece, bold, size_px)?;
                 Some(OutlineGlyph {
-                    bytes: p.at..end,
+                    bytes: p.at..p.at + p.len,
                     pen: p.pen,
                     face,
                     gid,
@@ -382,6 +378,24 @@ mod tests {
             None,
             "a lone cubic control"
         );
+    }
+
+    #[test]
+    fn rtl_outlines_have_ascending_ranges() {
+        let t = renderer("Tahoma");
+        let rect = Rect::new(0, 0, 900, 60);
+        let bytes = |text| {
+            let run = t.outlines(rect, text, false, Align::Left, 40).unwrap();
+            (run.glyphs.iter().map(|g| g.bytes.clone())).collect::<Vec<_>>()
+        };
+        assert_eq!(bytes("אב"), vec![2..4, 0..2], "bet draws left of alef");
+        assert_eq!(bytes("a אב"), vec![0..1, 1..2, 4..6, 2..4]);
+        let word = "سلام عليكم";
+        let mut got = bytes(word);
+        assert!(got.iter().all(|b| b.start <= b.end), "{got:?}");
+        got.sort_by_key(|b| b.start);
+        let text: String = got.iter().map(|b| &word[b.clone()]).collect();
+        assert_eq!(text, word, "the glyphs read as the word, each letter once");
     }
 
     #[test]
