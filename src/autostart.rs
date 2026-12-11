@@ -120,7 +120,7 @@ pub struct Helpers {
     early: Vec<(Ended, Instant)>,
     /// Reads the entries again for a restart, on a job thread ([`find`]).
     reread: fn(&[String]) -> Vec<Entry>,
-    /// Starts a helper again, on a start thread ([`launch`]).
+    /// Starts a helper again, on a folder-start thread ([`launch`]).
     start: fn(&Entry, &str, &crate::spawn::SessionEnv) -> Option<u32>,
 }
 
@@ -254,10 +254,10 @@ fn restart(state: &mut State, e: Entry) {
     });
 }
 
-/// Start `e` on a start thread (its `Path=` may be on a mount that does not answer) and watch it
-/// on the loop, unless the session ended meanwhile. One that waits past
-/// [`crate::fsjobs::START_WAIT`] for a thread, or until the session ends, is dropped and stays
-/// gone.
+/// Start `e` on a folder-start thread ([`State::spawn_folder_start_job`]; its `Path=` may be on a
+/// mount that does not answer) and watch it on the loop, unless the session ended meanwhile. One
+/// that waits past [`crate::fsjobs::START_WAIT`] for a thread, or until the session ends, is
+/// dropped and stays gone.
 fn start_again(state: &mut State, e: Entry) {
     let start = state.helpers.start;
     let token = state.helpers.begin_start();
@@ -265,7 +265,7 @@ fn start_again(state: &mut State, e: Entry) {
     let (asked, wait) = (Instant::now(), state.fsjobs.start_wait());
     let (id, late) = (e.id.clone(), e.id.clone());
     state.fsjobs.drop_unwanted_starts();
-    let queued = state.spawn_start_job(
+    let queued = state.spawn_folder_start_job(
         move || {
             let pid = start(&e, &terminal, &env);
             Box::new(move |state: &mut State| {
@@ -1029,12 +1029,12 @@ mod tests {
         static HELD: Held = Held::new();
         HELD.let_go();
         let mut h = restarting(|_, _, _| HELD.start());
-        h.state.fsjobs.hold_start_threads(true);
-        h.until("the start waits", |s| s.fsjobs.starts_waiting() == 1);
+        h.state.fsjobs.hold_folder_start_threads(true);
+        h.until("the start waits", |s| s.fsjobs.folder_starts_waiting() == 1);
         crate::crash::ending();
-        h.state.fsjobs.hold_start_threads(false);
+        h.state.fsjobs.hold_folder_start_threads(false);
         crate::crash::not_ending();
-        assert!(h.state.fsjobs.starts_idle(), "the start is dropped");
+        assert!(h.state.fsjobs.folder_starts_idle(), "the start is dropped");
         h.wait_out(100);
         assert!(!HELD.began(), "nothing started");
         assert!(!h.state.helpers.starting(), "no start in flight");
@@ -1046,10 +1046,13 @@ mod tests {
         HELD.let_go();
         let mut h = restarting(|_, _, _| HELD.start());
         h.state.fsjobs.start_wait = Some(Duration::ZERO);
-        h.state.fsjobs.hold_start_threads(true);
-        h.until("the start waits", |s| s.fsjobs.starts_waiting() == 1);
-        h.state.fsjobs.hold_start_threads(false);
-        assert!(h.state.fsjobs.starts_idle(), "the late start is dropped");
+        h.state.fsjobs.hold_folder_start_threads(true);
+        h.until("the start waits", |s| s.fsjobs.folder_starts_waiting() == 1);
+        h.state.fsjobs.hold_folder_start_threads(false);
+        assert!(
+            h.state.fsjobs.folder_starts_idle(),
+            "the late start is dropped"
+        );
         h.wait_out(100);
         assert!(!HELD.began(), "nothing started");
         assert!(watched(&h).is_empty(), "nothing watched");

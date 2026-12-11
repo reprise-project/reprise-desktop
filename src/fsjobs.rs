@@ -42,8 +42,12 @@ pub struct FsJobs {
     files: Pool,
     /// Actions asked for by hand, apart from `files` so neither starves the other.
     actions: Pool,
-    /// Program starts, which wait on the program's and its folder's mount.
+    /// Starts Explorer asked for, which wait on the program's and its folder's mount.
     starts: Pool,
+    /// Starts in a working folder ([`State::spawn_in_folder`]) and autostart's restarts, apart
+    /// from `starts` so a folder on a mount that does not answer leaves Explorer's starts their
+    /// threads.
+    folder_starts: Pool,
     /// How long an action or a drop waits before it gives up; None for [`ACTION_DEADLINE`].
     /// Tests shorten it.
     pub deadline: Option<Duration>,
@@ -116,7 +120,7 @@ impl FsJobs {
     /// No start runs or waits.
     #[cfg(test)]
     pub fn starts_idle(&self) -> bool {
-        self.starts.running.load(Ordering::Acquire) == 0 && self.starts.waiting.is_empty()
+        self.starts.idle()
     }
 
     #[cfg(test)]
@@ -124,12 +128,24 @@ impl FsJobs {
         self.starts.waiting.len()
     }
 
-    /// Drops the starts waiting for a thread that are no longer wanted.
+    /// No start in a folder runs or waits.
+    #[cfg(test)]
+    pub fn folder_starts_idle(&self) -> bool {
+        self.folder_starts.idle()
+    }
+
+    #[cfg(test)]
+    pub fn folder_starts_waiting(&self) -> usize {
+        self.folder_starts.waiting.len()
+    }
+
+    /// Drops the starts of either kind waiting for a thread that are no longer wanted.
     pub fn drop_unwanted_starts(&mut self) {
-        let pool = &mut self.starts;
-        (pool.waiting).retain(|(_, wanted)| wanted.as_ref().is_none_or(|w| w()));
-        if pool.waiting.is_empty() {
-            pool.stalled_since = None;
+        for pool in [&mut self.starts, &mut self.folder_starts] {
+            (pool.waiting).retain(|(_, wanted)| wanted.as_ref().is_none_or(|w| w()));
+            if pool.waiting.is_empty() {
+                pool.stalled_since = None;
+            }
         }
     }
 
@@ -137,8 +153,19 @@ impl FsJobs {
     /// waiting starts run.
     #[cfg(test)]
     pub fn hold_start_threads(&mut self, held: bool) {
+        self.hold(starts, held);
+    }
+
+    /// [`FsJobs::hold_start_threads`] for the starts in a folder.
+    #[cfg(test)]
+    pub fn hold_folder_start_threads(&mut self, held: bool) {
+        self.hold(folder_starts, held);
+    }
+
+    #[cfg(test)]
+    fn hold(&mut self, pool: fn(&mut FsJobs) -> &mut Pool, held: bool) {
         let running = if held { MAX_THREADS } else { 0 };
-        self.starts.running.store(running, Ordering::Release);
+        pool(self).running.store(running, Ordering::Release);
         if !held {
             self.start_waiting(Instant::now());
         }
@@ -163,6 +190,7 @@ impl FsJobs {
         self.files.start_waiting(&tx, "file jobs", now);
         self.actions.start_waiting(&tx, "file actions", now);
         self.starts.start_waiting(&tx, "program starts", now);
+        self.folder_starts.start_waiting(&tx, "folder starts", now);
     }
 }
 
@@ -178,7 +206,16 @@ fn starts(jobs: &mut FsJobs) -> &mut Pool {
     &mut jobs.starts
 }
 
+fn folder_starts(jobs: &mut FsJobs) -> &mut Pool {
+    &mut jobs.folder_starts
+}
+
 impl Pool {
+    #[cfg(test)]
+    fn idle(&self) -> bool {
+        self.running.load(Ordering::Acquire) == 0 && self.waiting.is_empty()
+    }
+
     /// Runs `work` on a thread of its own, or queues it while [`MAX_THREADS`] are running.
     /// False only if the thread fails to spawn and the work is lost.
     fn spawn(&mut self, tx: Sender<OnLoop>, work: Work, now: Instant) -> bool {
@@ -424,13 +461,23 @@ impl State {
         self.spawn_on(files, "file jobs", work, None)
     }
 
-    /// [`State::spawn_fs_job`] for a start, on at most [`MAX_THREADS`] threads of its own; one
-    /// waiting for a thread waits while `wanted` says so ([`FsJobs::drop_unwanted_starts`]).
+    /// [`State::spawn_fs_job`] for a start Explorer asked for, on at most [`MAX_THREADS`]
+    /// threads of its own; one waiting for a thread waits while `wanted` says so
+    /// ([`FsJobs::drop_unwanted_starts`]).
     pub fn spawn_start_job<W>(&mut self, work: W, wanted: Wanted) -> bool
     where
         W: FnOnce() -> OnLoop + Send + 'static,
     {
         self.spawn_on(starts, "program starts", work, Some(wanted))
+    }
+
+    /// [`State::spawn_start_job`] for a start in a working folder or an autostart restart, on a
+    /// pool of its own.
+    pub fn spawn_folder_start_job<W>(&mut self, work: W, wanted: Wanted) -> bool
+    where
+        W: FnOnce() -> OnLoop + Send + 'static,
+    {
+        self.spawn_on(folder_starts, "folder starts", work, Some(wanted))
     }
 
     fn spawn_on<W>(
