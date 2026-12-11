@@ -113,10 +113,13 @@ pub(super) fn item_texts(title: Option<String>, tip: Option<ToolTip>) -> (String
     (title, tooltip)
 }
 
+/// The most chars of a tooltip's description read, far more than [`TIP_LINES`] lines show.
+const TIP_TEXT_CHARS: usize = 64 << 10;
+
 /// A `ToolTip`'s title lines, then its description (which may hold markup) as lines below,
 /// at most [`TIP_LINES`] of [`TIP_CHARS`] chars.
 fn tip_text(title: &str, description: &str) -> String {
-    let body = crate::tray::notify::plain_text(description);
+    let body = crate::tray::notify::plain_text(description, TIP_TEXT_CHARS);
     let lines: Vec<String> = (title.split('\n'))
         .chain(
             body.trim_end()

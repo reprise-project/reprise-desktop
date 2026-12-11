@@ -1838,6 +1838,17 @@ fn notified(
     app_name: &str,
     entry: &str,
 ) -> Notification {
+    notified_with_body(bus, proc, app_name, entry, "").0
+}
+
+/// `notified` with a body, plus the senders the server recorded.
+fn notified_with_body(
+    bus: &reprisebus::testbus::Bus,
+    proc: Option<&std::path::Path>,
+    app_name: &str,
+    entry: &str,
+    body: &str,
+) -> (Notification, Senders) {
     let (tx, events) = std::sync::mpsc::channel();
     // SAFETY: eventfd takes no pointers; the result is checked below.
     let fd = unsafe { libc::eventfd(0, libc::EFD_NONBLOCK | libc::EFD_CLOEXEC) };
@@ -1845,6 +1856,7 @@ fn notified(
     // SAFETY: `fd` was just opened and nothing else owns it.
     let fd = unsafe { OwnedFd::from_raw_fd(fd) };
     let identities = proc.map_or_else(Identities::default, Identities::under);
+    let senders = Arc::<Mutex<Senders>>::default();
     zbus::block_on(async {
         let connect = || zbus::connection::Builder::address(bus.1.as_str());
         let client = connect().build().await.unwrap();
@@ -1852,7 +1864,7 @@ fn notified(
             events: tx,
             eventfd: fd.as_raw_fd(),
             next_id: Arc::new(std::sync::atomic::AtomicU32::new(1)),
-            senders: Arc::default(),
+            senders: senders.clone(),
             programs: Arc::default(),
             icons: hicolor(),
             identities: Arc::new(identities),
@@ -1866,7 +1878,7 @@ fn notified(
             0u32,
             "",
             "Hi",
-            "",
+            body,
             Vec::<&str>::new(),
             hints,
             -1i32,
@@ -1876,7 +1888,7 @@ fn notified(
         call.await.unwrap();
     });
     match events.recv_timeout(Duration::from_secs(5)) {
-        Ok(TrayEvent::Notify(n)) => n,
+        Ok(TrayEvent::Notify(n)) => (n, std::mem::take(&mut lock(&senders))),
         _ => panic!("no notification shown"),
     }
 }
@@ -1890,6 +1902,35 @@ fn a_sandboxed_senders_notification_goes_under_its_own_app() {
     let n = notified(&bus, Some(&proc), "Firefox", "firefox");
     assert_eq!(n.app, "org.example.Spoofer");
     assert_eq!(n.key, "org.example.Spoofer");
+}
+
+#[test]
+fn a_body_of_newlines_keeps_only_its_shown_length() {
+    let Some(bus) = reprisebus::testbus::bus() else {
+        return;
+    };
+    let long_name = "a".repeat(1 << 20);
+    let (n, senders) = notified_with_body(&bus, None, &long_name, "", &"\n".repeat(16 << 20));
+    assert!(
+        n.body.chars().count() <= crate::tray::BODY_CHARS,
+        "at most BODY_CHARS chars of a body are kept"
+    );
+    assert!(
+        n.body.capacity() < 1024,
+        "under 1 KiB kept for the body, not {}",
+        n.body.capacity()
+    );
+    assert!(
+        n.key.capacity() < 1024,
+        "under 1 KiB kept for the key, not {}",
+        n.key.capacity()
+    );
+    let (_, app, _) = &senders.0[&n.id];
+    assert_eq!(
+        app.chars().count(),
+        crate::tray::notify::KEY_CHARS,
+        "the sender is recorded under the app name cut to KEY_CHARS chars"
+    );
 }
 
 #[test]

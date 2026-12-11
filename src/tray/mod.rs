@@ -251,6 +251,7 @@ pub const APP_CHARS: usize = 63;
 pub fn clip(mut s: String, max: usize) -> String {
     if let Some((i, _)) = s.char_indices().nth(max) {
         s.truncate(i);
+        s.shrink_to_fit();
     }
     s
 }
@@ -265,6 +266,7 @@ pub fn shorten(mut s: String, max: usize) -> String {
         s.truncate(keep);
         s.truncate(s.trim_end().len());
         s.push_str("...");
+        s.shrink_to_fit();
     }
     s
 }
