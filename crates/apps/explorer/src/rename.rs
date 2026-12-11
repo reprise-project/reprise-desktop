@@ -12,6 +12,7 @@ use reprisekit::controls::form::{self, Form};
 use reprisekit::controls::{addressbar, navrow, searchfield, shellview};
 use reprisekit::textedit::{EditKey, TextEdit, keysym};
 use reprisekit::tr;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 /// The text field a Ctrl+V or a middle press asked the clipboard for. A rename box and an Address edit carry
@@ -548,10 +549,11 @@ impl Explorer {
         };
         let paths: Vec<PathBuf> = picked.iter().map(|it| it.path.clone()).collect();
         let dirs = picked.iter().map(|it| it.is_dir).collect();
+        let picked: HashSet<&PathBuf> = paths.iter().collect();
         let others = self
             .items
             .iter()
-            .filter(|it| !paths.contains(&it.path))
+            .filter(|it| !picked.contains(&it.path))
             .map(|it| it.path.clone())
             .collect();
         let form = renamebox::form(&renamebox::Fields {
