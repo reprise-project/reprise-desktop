@@ -622,6 +622,38 @@ fn view_follows_the_caret_and_clicks_land() {
 }
 
 #[test]
+fn a_tiny_multiedit_survives_caret_draw_and_drag() {
+    let text = TextRenderer::load(&FontConfig::default());
+    let theme = Theme::default();
+    let wrapped = Metrics {
+        wrap: true,
+        ..Metrics::default()
+    };
+    let rects = [Rect::new(0, 0, 120, 18), Rect::new(0, 0, 10, 40)];
+    for (m, r) in [Metrics::default(), wrapped]
+        .into_iter()
+        .flat_map(|m| rects.map(|r| (m, r)))
+    {
+        let mut t = e("one\ntwo\nthree");
+        let lay = layout(&text, &m, &t, r, 1);
+        assert!(
+            lay.inner.width >= 0 && lay.inner.height >= 0,
+            "the text box is never negative in {r:?}: {:?}",
+            lay.inner
+        );
+        let mut v = View::default();
+        caret_point(&text, &m, &t, &lay, v);
+        let mut c = Canvas::new(r.width as u32, r.height as u32);
+        let paint = classic_paint(&theme.colors, 1);
+        draw(&mut c, &text, &paint, &m, &t, v, &lay, Caret::Shown, None);
+        for (x, y) in [(-5, -5), (5, 5), (200, 200)] {
+            select_drag(&text, &m, &mut t, &lay, &mut v, x, y, 1, true);
+        }
+        draw(&mut c, &text, &paint, &m, &t, v, &lay, Caret::Shown, None);
+    }
+}
+
+#[test]
 fn a_drag_resting_in_an_edge_row_or_band_scrolls_one_step() {
     let text = TextRenderer::load(&FontConfig::default());
     let m = Metrics::default();
