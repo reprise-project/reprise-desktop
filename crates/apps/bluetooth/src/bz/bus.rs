@@ -370,6 +370,16 @@ fn commands(
                     })
                     .detach();
                 }
+                // Disconnect returns once the link is down, seconds on BR/EDR; the loop goes on.
+                Cmd::EndLink(device) => {
+                    let b = bus.clone();
+                    zruntime::spawn(async move {
+                        if let Err(e) = call0(&b, &device, DEVICE_IFACE, "Disconnect").await {
+                            log::info!("could not end the link to {device}: {e}");
+                        }
+                    })
+                    .detach();
+                }
                 cmd => {
                     if let Err(e) = command(&bus, &cmd).await {
                         log::warn!("{cmd:?} failed: {e}");
@@ -498,7 +508,12 @@ async fn command(conn: &Connection, cmd: &Cmd) -> zbus::Result<()> {
             .await
         }
         Cmd::Remove { adapter, device } => remove(conn, adapter, device).await,
-        Cmd::Pair(_) | Cmd::Connect(_) | Cmd::Receive(_) | Cmd::Airplane(_) | Cmd::Quit => Ok(()),
+        Cmd::Pair(_)
+        | Cmd::Connect(_)
+        | Cmd::EndLink(_)
+        | Cmd::Receive(_)
+        | Cmd::Airplane(_)
+        | Cmd::Quit => Ok(()),
     }
 }
 

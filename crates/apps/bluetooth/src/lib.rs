@@ -1000,9 +1000,12 @@ impl BtApp {
                 self.next_pair();
                 Reply::redraw_all()
             }
+            // CancelPairing aborts an LE pairing; a BR/EDR one the device started outlives it
+            // until the link ends.
             pairdlg::Outcome::Refused => {
                 if let Some(d) = self.pair.take() {
-                    self.send(bz::Cmd::CancelPair(d.req.device));
+                    self.send(bz::Cmd::CancelPair(d.req.device.clone()));
+                    self.send(bz::Cmd::EndLink(d.req.device));
                 }
                 self.next_pair();
                 Reply::redraw_all()
@@ -1592,8 +1595,33 @@ mod tests {
     }
 
     #[test]
-    fn refusing_an_unsolicited_shown_code_asks_bluez_to_cancel() {
+    fn refusing_an_unsolicited_shown_code_cancels_it_then_ends_the_link() {
+        for ask in [Ask::ShowPasskey(123_456), Ask::ShowPin("0000".into())] {
+            let (mut a, rx) = wired();
+            a.agent(bz::AgentRequest {
+                device: "/a/cans".into(),
+                ask: ask.clone(),
+                done: None,
+            });
+            let out = a.pair.as_ref().unwrap().close();
+            a.pair_outcome(out);
+            assert!(a.pair.is_none());
+            let sent: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
+            assert_eq!(
+                sent,
+                [
+                    bz::Cmd::CancelPair("/a/cans".into()),
+                    bz::Cmd::EndLink("/a/cans".into())
+                ],
+                "{ask:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn closing_a_shown_code_started_here_keeps_the_link() {
         let (mut a, rx) = wired();
+        a.connecting.insert("/a/cans".into());
         a.agent(bz::AgentRequest {
             device: "/a/cans".into(),
             ask: Ask::ShowPasskey(123_456),
@@ -1603,11 +1631,7 @@ mod tests {
         a.pair_outcome(out);
         assert!(a.pair.is_none());
         let sent: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
-        assert!(
-            sent.iter()
-                .any(|c| matches!(c, bz::Cmd::CancelPair(p) if p == "/a/cans")),
-            "{sent:?}"
-        );
+        assert!(sent.is_empty(), "{sent:?}");
     }
 
     #[test]
