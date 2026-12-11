@@ -1,19 +1,21 @@
 mod beneath;
 
-use super::copy::{Declined, Ident, Top, copy_read, in_tree};
+use super::copy::{Declined, Ident, Top, copy_read, in_tree, open_entry, same_entry};
 use super::left::{LeftOut, Stayed, Why};
 use super::parts::Part;
 use super::{
     DropOp, MAX_DEPTH, can_write, copy_dir_until, copy_new, inside, refuse_holding_mount,
     refuse_mount_point, resolved, unique_path,
 };
-use crate::progress::Decision;
+use crate::progress::{Decision, shown_as};
 use crate::replace::{Replacing, Seen};
 use crate::trash::Placed;
-use crate::undo::MergeStep;
+use crate::undo::{FileId, MergeStep};
 use std::collections::BTreeMap;
-use std::ffi::{OsStr, OsString};
+use std::ffi::{CStr, CString, OsStr, OsString};
 use std::io;
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd};
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -1218,11 +1220,10 @@ fn replace_into(
             }
             preflight_merge(src, Some(dest), moving, crossing, 0)?;
             let run = &mut Merging::default();
-            let mut left = merge_into(src, dest, moving, (files, Path::new("")), stop, run)?;
-            let id = {
-                use std::os::unix::fs::MetadataExt;
-                (from.dev(), from.ino())
-            };
+            let id = id_of(&from);
+            let ids = (id, id_of(&to));
+            let top = (files, Path::new(""));
+            let mut left = merge_into((src, dest), ids, moving, top, stop, run)?;
             if moving && crate::undo::file_id(src) == Some(id) {
                 left.stayed = Stayed::Part(id);
             }
@@ -1357,9 +1358,108 @@ pub(crate) fn merge_clashes(src: &Path, dest: &Path, moving: bool) -> Vec<(PathB
 /// was; a moved folder holding one is left behind. Returns what a copy left out, or a move to
 /// another drive left where it was, by path under `src`. A stop or a Cancel once part has merged,
 /// at any depth, keeps that part and returns the entries not merged as left out ([`stopped_part`]).
+///
+/// Both folders, and each pair of folders inside them the merge enters, are held open, and every
+/// entry is reached through them ([`Folder::at`]): a folder renamed or replaced by a link while the
+/// merge runs neither feeds it nor receives entries. `ids` are the two folders as the caller's
+/// checks found them; a folder that is another one by the time it is opened fails the merge.
 fn merge_into(
-    src: &Path,
-    dest: &Path,
+    (src, dest): (&Path, &Path),
+    ids: (FileId, FileId),
+    moving: bool,
+    at: (&BTreeMap<PathBuf, Seen>, &Path),
+    stop: &AtomicBool,
+    run: &mut Merging,
+) -> Result<LeftOut, PutError> {
+    use super::at::{c_path, cwd, open_at};
+    // A copy merges the folder a link given as `src` leads to; a move takes a link as a link.
+    let nofollow = if moving { libc::O_NOFOLLOW } else { 0 };
+    let src_fd = super::copy::open_source(src, libc::O_RDONLY | libc::O_DIRECTORY | nofollow)?;
+    let dest_fd = open_at(cwd(), &c_path(dest)?, DEST_FOLDER | libc::O_NOFOLLOW)?;
+    let (src_fd, dest_fd) = (std::fs::File::from(src_fd), std::fs::File::from(dest_fd));
+    let name = |p: &Path| p.file_name().unwrap_or_default().to_os_string();
+    same_entry(&src_fd, ids.0, &name(src))?;
+    same_entry(&dest_fd, ids.1, &name(dest))?;
+    // Where a move removes the emptied source from; without it the source stays.
+    let parent = match (moving, src.parent(), src.file_name()) {
+        (true, Some(parent), Some(entry)) => {
+            let parent = super::copy::open_source(parent, libc::O_PATH | libc::O_DIRECTORY);
+            parent.ok().zip(super::at::c_name(entry).ok())
+        }
+        _ => None,
+    };
+    let from = Folder {
+        fd: src_fd.as_fd(),
+        shown: src,
+    };
+    let into = Folder {
+        fd: dest_fd.as_fd(),
+        shown: dest,
+    };
+    let gone = parent
+        .as_ref()
+        .map(|(dir, entry)| (dir.as_fd(), entry.as_c_str(), ids.0));
+    merge_held((from, gone), into, moving, at, stop, run)
+}
+
+/// A merged source folder: the folder holding it, its name there, and its id.
+type Gone<'a> = (BorrowedFd<'a>, &'a CStr, FileId);
+
+/// Remove the emptied folder `gone` while its name still holds it.
+fn remove_gone((dir, entry, id): Gone) -> io::Result<()> {
+    let st = super::at::stat_at(dir, entry)?;
+    if (st.st_dev, st.st_ino) != id {
+        return Err(io::Error::other("another item holds its name"));
+    }
+    super::unlink_at(dir, entry, libc::AT_REMOVEDIR)
+}
+
+/// How a merge opens a destination folder, which it never lists: one it may write but not read
+/// still takes entries.
+const DEST_FOLDER: libc::c_int = libc::O_PATH | libc::O_DIRECTORY;
+
+/// A folder a merge holds open, and its path, which names it in logs and prompts.
+#[derive(Clone, Copy)]
+struct Folder<'a> {
+    fd: BorrowedFd<'a>,
+    shown: &'a Path,
+}
+
+impl Folder<'_> {
+    /// `name` in this folder as a path through the open descriptor (`/proc/self/fd/N/name`), for
+    /// the path-based steps a merge shares with other puts: it keeps naming an entry of this folder
+    /// once the folder's own path leads elsewhere.
+    fn at(&self, name: &OsStr) -> PathBuf {
+        let fd = self.fd.as_raw_fd().to_string();
+        Path::new("/proc/self/fd").join(fd).join(name)
+    }
+}
+
+fn id_of(meta: &std::fs::Metadata) -> FileId {
+    use std::os::unix::fs::MetadataExt;
+    (meta.dev(), meta.ino())
+}
+
+/// `e` from a step that put an entry at `to`, a [`Folder::at`] path, with `to` itself found taken
+/// told by `shown`, the entry's own path, for the prompt. A taken name deeper in a copied tree
+/// keeps its own text.
+fn taken_at<'a>(to: &Path, shown: &'a Path) -> impl Fn(io::Error) -> io::Error + 'a {
+    let told = reprisekit::tr!("name-taken", path = to.display().to_string());
+    move |e| match e.kind() {
+        io::ErrorKind::AlreadyExists if e.get_ref().is_none() || e.to_string() == told => {
+            io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                reprisekit::tr!("name-taken", path = shown.display().to_string()),
+            )
+        }
+        _ => e,
+    }
+}
+
+/// [`merge_into`] of the open folder `src`, removed once empty as `gone`, into `dest`.
+fn merge_held(
+    (src, gone): (Folder, Option<Gone>),
+    dest: Folder,
     moving: bool,
     at: (&BTreeMap<PathBuf, Seen>, &Path),
     stop: &AtomicBool,
@@ -1371,16 +1471,26 @@ fn merge_into(
     }
     let mut kept = false;
     let mut left = LeftOut::default();
-    let mut entries = std::fs::read_dir(src)?.collect::<io::Result<Vec<_>>>()?;
-    entries.sort_by_key(|e| e.file_name());
-    for (i, entry) in entries.iter().enumerate() {
+    let mut names: Vec<_> = (super::entries_at(src.fd)?)
+        .into_iter()
+        .map(|(n, _)| n)
+        .collect();
+    names.sort();
+    let os = |n: &CString| OsStr::from_bytes(n.as_bytes()).to_os_string();
+    let rest = |from: usize| names[from..].iter().map(os);
+    for (i, entry) in names.iter().enumerate() {
         if let Err(e) = run.go_on(stop) {
-            let rest = entries[i..].iter().map(std::fs::DirEntry::file_name);
-            return stopped_part(run, stop, left, rest, e.into());
+            return stopped_part(run, stop, left, rest(i), e.into());
         }
-        let (from, to) = (entry.path(), dest.join(entry.file_name()));
-        let under = rel.join(entry.file_name());
-        let name = Path::new(&entry.file_name()).to_path_buf();
+        let name = PathBuf::from(os(entry));
+        let (from, to) = (src.at(name.as_os_str()), dest.at(name.as_os_str()));
+        let (shown_from, shown_to) = (src.shown.join(&name), dest.shown.join(&name));
+        let under = rel.join(&name);
+        #[cfg(test)]
+        if let Some(mut hook) = super::copy::BEFORE_ENTRY.take() {
+            hook(&shown_to);
+            super::copy::BEFORE_ENTRY.set(Some(hook));
+        }
         // What merging the entry left out, and whether it stays at `from`.
         let one = |run: &mut Merging| -> Result<(LeftOut, bool), PutError> {
             let mut left = LeftOut::default();
@@ -1393,8 +1503,10 @@ fn merge_into(
             let mut kept = false;
             match std::fs::symlink_metadata(&to) {
                 Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                    let taken = taken_at(&to, &shown_to);
                     if moving {
-                        left = crate::trash::move_whole_until(&from, &to, stop)?;
+                        let moved = || crate::trash::move_whole_until(&from, &to, stop);
+                        left = shown_as(&from, &shown_from, moved).map_err(taken)?;
                         kept = !left.is_empty();
                         if run.bin.is_some() {
                             let landed = crate::undo::landed(&to);
@@ -1405,12 +1517,15 @@ fn merge_into(
                             run.restored.steps.push((under.clone(), step));
                         }
                     } else if kind.is_dir() {
-                        left = copy_dir_until(&from, Top::is(&meta), &to, stop)?;
+                        let copied = || copy_dir_until(&from, Top::is(&meta), &to, stop);
+                        left = shown_as(&from, &shown_from, copied).map_err(taken)?;
                     } else if kind.is_symlink() {
-                        std::os::unix::fs::symlink(std::fs::read_link(&from)?, &to)?;
+                        let target = std::fs::read_link(&from)?;
+                        std::os::unix::fs::symlink(target, &to).map_err(taken)?;
                     } else {
                         let top = Top::is(&meta);
-                        land_part(&to, |part| copy_new(&from, top, part), |_| Ok(()), stop)?;
+                        let copy = |part: &Part| copy_new(&from, top, part);
+                        land_part(&to, copy, |_| Ok(()), stop).map_err(taken)?;
                     }
                 }
                 Err(e) => return Err(e.into()),
@@ -1419,21 +1534,34 @@ fn merge_into(
                         let mode = meta.permissions().mode() & 0o7777;
                         run.restored.modes.push((under.clone(), mode));
                     }
-                    left = merge_into(&from, &to, moving, (files, &under), stop, run)?;
-                    kept = moving && from.exists();
+                    let inner_src = open_entry(src.fd, entry, libc::O_DIRECTORY, id_of(&meta))?;
+                    let inner_dest = open_entry(dest.fd, entry, DEST_FOLDER, id_of(&there))?;
+                    let inner = Folder {
+                        fd: inner_src.as_fd(),
+                        shown: &shown_from,
+                    };
+                    let into = Folder {
+                        fd: inner_dest.as_fd(),
+                        shown: &shown_to,
+                    };
+                    let gone = Some((src.fd, entry.as_c_str(), id_of(&meta)));
+                    left = merge_held((inner, gone), into, moving, (files, &under), stop, run)?;
+                    kept = moving && std::fs::symlink_metadata(&from).is_ok();
                 }
                 Ok(there) if !kind.is_dir() && !there.is_dir() => {
                     let answered = run.put_back.get(&under).or(files.get(&under));
                     let Some(seen) = answered.filter(|seen| seen.still(&to)) else {
-                        log::info!("reprisefs: merge keeps {}", to.display());
+                        log::info!("reprisefs: merge keeps {}", shown_to.display());
                         return Ok((left, true));
                     };
                     if let Some(bins) = &run.bin {
                         let seen = *seen;
-                        let held = bins.trash_unpurged(&to, seen.id())?;
+                        // From the held folder, the bin keeping its own path as where it came
+                        // from; the id check fails it once another file holds the name.
+                        let held = bins.trash_held((dest.fd, entry), &shown_to, seen.id())?;
                         #[cfg(test)]
                         if let Some(then) = AFTER_BINNING.get() {
-                            then(&to, stop);
+                            then(&shown_to, stop);
                         }
                         let restored = &mut run.restored;
                         return match crate::trash::move_to_free_until(&from, &to, stop) {
@@ -1455,26 +1583,30 @@ fn merge_into(
                                 Ok((left, true))
                             }
                             // Told here: a Cancel ends the merge as having landed.
-                            Err(e) => match crate::trash::put_back(&held, &e) {
-                                Ok(()) => {
-                                    run.took_back(under.clone(), seen, Seen::of(&to));
-                                    Err(e.into())
+                            Err(e) => {
+                                match crate::trash::put_back_beneath(&held, &e, dest.fd, entry) {
+                                    Ok(()) => {
+                                        let now = super::at::stat_at(dest.fd, entry).ok();
+                                        let now = now.map(|st| Seen::of_stat(&st));
+                                        run.took_back(under.clone(), seen, now);
+                                        Err(e.into())
+                                    }
+                                    Err(stays) => {
+                                        restored
+                                            .steps
+                                            .push((under.clone(), MergeStep::Binned(held)));
+                                        left.add(PathBuf::new(), Why::Failed(stays));
+                                        Ok((left, true))
+                                    }
                                 }
-                                Err(stays) => {
-                                    restored
-                                        .steps
-                                        .push((under.clone(), MergeStep::Binned(held)));
-                                    left.add(PathBuf::new(), Why::Failed(stays));
-                                    Ok((left, true))
-                                }
-                            },
+                            }
                         };
                     }
                     let (swap, moved) = replace_file(&from, &to, &meta, moving, seen.id(), stop)?;
                     if let Swap::Numbered(name) | Swap::Displaced(name) = swap {
                         log::info!(
                             "reprisefs: {} changed during the merge; {} is beside it",
-                            to.display(),
+                            shown_to.display(),
                             name.to_string_lossy()
                         );
                     }
@@ -1486,8 +1618,7 @@ fn merge_into(
             }
             Ok((left, kept))
         };
-        let rest = |from: usize| entries[from..].iter().map(std::fs::DirEntry::file_name);
-        match merge_entry(run, stop, &from, &name, one) {
+        match merge_entry(run, stop, &shown_from, &name, one) {
             Entry::Merged(out, stays) => {
                 left.absorb(&name, out);
                 kept |= stays;
@@ -1508,11 +1639,11 @@ fn merge_into(
     // merge that happened.
     if moving
         && !kept
-        && let Err(e) = std::fs::remove_dir(src)
+        && let Err(e) = gone.map_or_else(|| Err(io::ErrorKind::NotFound.into()), remove_gone)
     {
         log::warn!(
             "reprisefs: merged {}, but cannot remove it: {e}",
-            src.display()
+            src.shown.display()
         );
     }
     Ok(left)
@@ -1581,7 +1712,10 @@ pub(crate) fn merge_restoring(
     run.restored.mode = bin.permissions().mode() & 0o7777;
     let merged = match drive {
         Some(drive) => beneath::merge((src, dest), drive, (files, bins), stop, &mut run)?,
-        None => merge_into(src, dest, true, (files, Path::new("")), stop, &mut run),
+        None => {
+            let (ids, top) = ((id_of(&bin), id_of(&to)), (files, Path::new("")));
+            merge_into((src, dest), ids, true, top, stop, &mut run)
+        }
     };
     Ok((merged, run.restored))
 }
@@ -1705,6 +1839,10 @@ pub(crate) fn merge_back(from: &Path, into: &Path, stop: &AtomicBool) -> io::Res
         PutError::Io(e) => e,
         other => io::Error::other(other),
     };
+    let ids = (
+        id_of(&std::fs::symlink_metadata(from)?),
+        id_of(&std::fs::symlink_metadata(into)?),
+    );
     let crossing = super::mounts::crosses_mounts(from, into)?;
     if crossing {
         refuse_stuck_original(from).map_err(as_io)?;
@@ -1712,14 +1850,8 @@ pub(crate) fn merge_back(from: &Path, into: &Path, stop: &AtomicBool) -> io::Res
     preflight_merge(from, Some(into), true, crossing, 0).map_err(as_io)?;
     let before = Unmerged::of(from, into, &LeftOut::default()).entries;
     let run = &mut Merging::default();
-    let merged = merge_into(
-        from,
-        into,
-        true,
-        (&BTreeMap::new(), Path::new("")),
-        stop,
-        run,
-    );
+    let top = (&BTreeMap::new(), Path::new(""));
+    let merged = merge_into((from, into), ids, true, top, stop, run);
     #[cfg(test)]
     crate::testfs::dead::at("merged back", from);
     let e = match merged {

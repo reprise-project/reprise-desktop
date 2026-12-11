@@ -295,13 +295,21 @@ pub(super) fn sweep(dir: &Path) {
     if own_start().is_none() {
         return;
     }
-    let first = SWEPT
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .get_or_insert_default()
-        .insert(dir.to_path_buf());
-    if !first {
-        return;
+    // Resolved: a merge spells a folder through its descriptor, whose number another folder
+    // takes later. One that will not resolve is swept without a record.
+    let folder = match dir.starts_with("/proc/self/fd") {
+        true => std::fs::canonicalize(dir).ok(),
+        false => Some(dir.to_path_buf()),
+    };
+    if let Some(folder) = folder {
+        let first = SWEPT
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get_or_insert_default()
+            .insert(folder);
+        if !first {
+            return;
+        }
     }
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
