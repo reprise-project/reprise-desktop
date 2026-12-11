@@ -1529,6 +1529,26 @@ impl TestClient {
         self.queue.handle()
     }
 
+    /// A 1x1 xdg popup on `parent`, not yet committed.
+    pub fn popup_on(&self, parent: &xdg_surface::XdgSurface) -> Popup {
+        let qh = self.qh();
+        let wm = self.side.wm_base.as_ref().expect("xdg_wm_base");
+        let surface = (self.side.compositor.as_ref())
+            .expect("wl_compositor")
+            .create_surface(&qh, ());
+        let xdg = wm.get_xdg_surface(&surface, &qh, ());
+        let positioner = wm.create_positioner(&qh, ());
+        positioner.set_size(1, 1);
+        positioner.set_anchor_rect(0, 0, 1, 1);
+        let popup = xdg.get_popup(Some(parent), &positioner, &qh, ());
+        positioner.destroy();
+        Popup {
+            surface,
+            xdg,
+            popup,
+        }
+    }
+
     /// Closes the connection as a client that exits does; the compositor reads the hang-up on
     /// its next turn ([`hang_up`]).
     pub fn hang_up(self) {

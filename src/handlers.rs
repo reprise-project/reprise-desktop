@@ -13,15 +13,17 @@ use smithay::{
     reexports::{
         wayland_protocols::xdg::{
             decoration::zv1::server::zxdg_toplevel_decoration_v1::Mode as DecorationMode,
-            shell::server::xdg_toplevel,
+            shell::server::{xdg_toplevel, xdg_wm_base},
         },
         wayland_protocols_misc::server_decoration::server::org_kde_kwin_server_decoration::{
             Mode as KdeMode, OrgKdeKwinServerDecoration,
         },
         wayland_server::{
-            Client, Resource, WEnum,
+            Client, DisplayHandle, Resource, WEnum,
+            backend::DisconnectReason,
             protocol::{
-                wl_buffer::WlBuffer, wl_output::WlOutput, wl_seat::WlSeat, wl_surface::WlSurface,
+                wl_buffer::WlBuffer, wl_output::WlOutput, wl_seat::WlSeat, wl_subcompositor,
+                wl_surface::WlSurface,
             },
         },
     },
@@ -29,15 +31,16 @@ use smithay::{
     wayland::{
         buffer::BufferHandler,
         compositor::{
-            CompositorClientState, CompositorHandler, CompositorState, get_parent,
-            is_sync_subsurface, with_states,
+            CompositorClientState, CompositorHandler, CompositorState, get_children, get_parent,
+            get_role, is_sync_subsurface, with_states,
         },
         dmabuf::{DmabufGlobal, DmabufHandler, DmabufState, ImportNotifier},
         output::OutputHandler,
         selection::{data_device::set_data_device_focus, primary_selection::set_primary_focus},
         shell::kde::decoration::{KdeDecorationHandler, KdeDecorationState},
         shell::xdg::{
-            PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState,
+            PopupSurface, PositionerState, ToplevelSurface, XDG_POPUP_ROLE, XdgPopupSurfaceData,
+            XdgShellHandler, XdgShellState,
             decoration::XdgDecorationHandler,
             dialog::{ToplevelDialogHint, XdgDialogHandler},
         },
@@ -50,6 +53,10 @@ use smithay::{
 use crate::compositor::{ClientState, State};
 use crate::popupgrab::PopupPointer;
 use crate::window::WindowId;
+
+/// How many levels of subsurfaces, and of popups, one surface tree may nest. Smithay walks both
+/// trees by recursion on the main thread's stack.
+const MAX_NESTING: usize = 32;
 
 impl CompositorHandler for State {
     fn compositor_state(&mut self) -> &mut CompositorState {
@@ -68,6 +75,17 @@ impl CompositorHandler for State {
 
     fn new_surface(&mut self, surface: &WlSurface) {
         crate::surfaceproto::on_new_surface(surface);
+    }
+
+    fn new_subsurface(&mut self, surface: &WlSurface, _parent: &WlSurface) {
+        if subsurface_levels(surface) > MAX_NESTING {
+            post_client_error::<wl_subcompositor::WlSubcompositor>(
+                &self.dh,
+                surface,
+                wl_subcompositor::Error::BadParent,
+                format!("subsurfaces nest deeper than {MAX_NESTING} levels"),
+            );
+        }
     }
 
     fn commit(&mut self, surface: &WlSurface) {
@@ -264,6 +282,15 @@ impl XdgShellHandler for State {
     }
 
     fn new_popup(&mut self, surface: PopupSurface, _positioner: PositionerState) {
+        if popup_depth(&surface) > MAX_NESTING {
+            post_client_error::<xdg_wm_base::XdgWmBase>(
+                &self.dh,
+                surface.wl_surface(),
+                xdg_wm_base::Error::InvalidPopupParent,
+                format!("popups nest deeper than {MAX_NESTING} levels"),
+            );
+            return;
+        }
         self.unconstrain_popup(&surface);
         if let Err(e) = self.popups.track_popup(PopupKind::Xdg(surface)) {
             log::warn!("popup: {e}");
@@ -639,4 +666,196 @@ fn server_side(toplevel: &ToplevelSurface) {
     }
 }
 
+/// Levels of subsurfaces on the deepest path through `surface` in its tree.
+fn subsurface_levels(surface: &WlSurface) -> usize {
+    let mut above = 0;
+    let mut top = surface.clone();
+    while let Some(parent) = get_parent(&top) {
+        above += 1;
+        top = parent;
+    }
+    let mut below = 0;
+    let mut todo = vec![(surface.clone(), 0)];
+    while let Some((s, depth)) = todo.pop() {
+        below = below.max(depth);
+        todo.extend(get_children(&s).into_iter().map(|c| (c, depth + 1)));
+    }
+    above + below
+}
+
+/// Ends the client owning `surface` with protocol error `code` on one of its `I` objects, as a
+/// handler is not handed the object the request came on. A client holding none is disconnected.
+fn post_client_error<I: Resource + 'static>(
+    dh: &DisplayHandle,
+    surface: &WlSurface,
+    code: impl Into<u32>,
+    message: String,
+) {
+    let Some(client) = surface.client() else {
+        return;
+    };
+    let mut found = None;
+    let _ = dh.backend_handle().with_all_objects_for(client.id(), |id| {
+        if found.is_none() && id.interface().name == I::interface().name {
+            found = Some(id);
+        }
+    });
+    match found.and_then(|id| I::from_id(dh, id).ok()) {
+        Some(object) => object.post_error(code, message),
+        None => {
+            log::warn!("{message}; the client holds no {}", I::interface().name);
+            dh.backend_handle()
+                .kill_client(client.id(), DisconnectReason::ConnectionClosed);
+        }
+    }
+}
+
+/// How many popups deep `popup` sits, 1 on a toplevel or layer surface. Counting stops one past
+/// [`MAX_NESTING`].
+fn popup_depth(popup: &PopupSurface) -> usize {
+    let mut depth = 1;
+    let mut parent = popup.get_parent_surface();
+    while depth <= MAX_NESTING
+        && let Some(p) = parent.filter(|p| get_role(p) == Some(XDG_POPUP_ROLE))
+    {
+        depth += 1;
+        parent = with_states(&p, |s| {
+            s.data_map
+                .get::<XdgPopupSurfaceData>()?
+                .lock()
+                .ok()?
+                .parent
+                .clone()
+        });
+    }
+    depth
+}
+
 delegate_dispatch2!(State);
+
+#[cfg(test)]
+mod tests {
+    use super::MAX_NESTING;
+    use crate::harness::{Harness, TestClient};
+    use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface as ServerSurface;
+    use wayland_client::Proxy;
+    use wayland_client::protocol::wl_subcompositor::{self, WlSubcompositor};
+    use wayland_client::protocol::wl_surface::WlSurface;
+    use wayland_protocols::xdg::shell::client::xdg_wm_base;
+
+    /// The interface and code of the protocol error `c` caused, once the compositor read it.
+    fn error_of(h: &mut Harness, c: &mut TestClient, on: &impl Proxy) -> Option<(String, u32)> {
+        c.queue.flush().expect("client flush");
+        h.dispatch();
+        if let Some(guard) = c.queue.prepare_read() {
+            let _ = guard.read();
+        }
+        let _ = c.queue.dispatch_pending(&mut c.side);
+        let error =
+            wayland_client::Connection::from_backend(on.backend().upgrade()?).protocol_error()?;
+        Some((error.object_interface, error.code))
+    }
+
+    /// `n` fresh surfaces from `c`.
+    fn surfaces(h: &mut Harness, c: &mut TestClient, n: usize) -> Vec<WlSurface> {
+        (0..n).map(|_| h.bare_client_surface(c)).collect()
+    }
+
+    /// Make each surface in `chain` a subsurface of the one before it.
+    fn nest(c: &TestClient, chain: &[WlSurface]) {
+        let sub: WlSubcompositor = c.bind("wl_subcompositor", 1);
+        for pair in chain.windows(2) {
+            sub.get_subsurface(&pair[1], &pair[0], &c.qh(), ());
+        }
+    }
+
+    fn bad_parent() -> Option<(String, u32)> {
+        Some((
+            "wl_subcompositor".to_string(),
+            wl_subcompositor::Error::BadParent as u32,
+        ))
+    }
+
+    #[test]
+    fn subsurfaces_nest_32_levels_under_a_toplevel_and_no_deeper() {
+        for levels in [MAX_NESTING, MAX_NESTING + 1] {
+            let mut h = Harness::new();
+            h.output("TEST-1", 1024, 768);
+            let mut c = h.connect();
+            let t = h.map_toplevel(&mut c, "nest", 200, 150);
+            let mut chain = vec![c.side.shells[t.shell].surface.clone()];
+            chain.extend(surfaces(&mut h, &mut c, levels));
+            nest(&c, &chain);
+            chain[0].commit();
+            let expected = (levels > MAX_NESTING).then(bad_parent).flatten();
+            assert_eq!(
+                error_of(&mut h, &mut c, &chain[0]),
+                expected,
+                "{levels} levels"
+            );
+            let mut other = h.connect();
+            h.map_toplevel(&mut other, "other", 100, 100);
+        }
+    }
+
+    #[test]
+    fn a_subsurface_tree_hung_under_another_counts_both_depths() {
+        let mut h = Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let upper = surfaces(&mut h, &mut c, 20);
+        let lower = surfaces(&mut h, &mut c, 20);
+        nest(&c, &upper);
+        nest(&c, &lower);
+        assert_eq!(
+            error_of(&mut h, &mut c, &upper[0]),
+            None,
+            "two trees of 19 levels"
+        );
+        nest(&c, &[upper[19].clone(), lower[0].clone()]);
+        assert_eq!(
+            error_of(&mut h, &mut c, &upper[0]),
+            bad_parent(),
+            "39 levels in one tree"
+        );
+    }
+
+    #[test]
+    fn popups_nest_32_deep_and_a_deeper_one_ends_the_client() {
+        for levels in [MAX_NESTING, MAX_NESTING + 1] {
+            let mut h = Harness::new();
+            h.output("TEST-1", 1024, 768);
+            let mut c = h.connect();
+            let t = h.map_toplevel(&mut c, "menus", 300, 200);
+            let mut parent = c.side.shells[t.shell].xdg.clone();
+            let mut chain = Vec::new();
+            for _ in 0..levels {
+                let p = c.popup_on(&parent);
+                parent = p.xdg.clone();
+                chain.push(p);
+            }
+            let expected = (levels > MAX_NESTING).then(|| {
+                (
+                    "xdg_wm_base".to_string(),
+                    xdg_wm_base::Error::InvalidPopupParent as u32,
+                )
+            });
+            let top = c.side.shells[t.shell].surface.clone();
+            assert_eq!(error_of(&mut h, &mut c, &top), expected, "{levels} levels");
+            if levels <= MAX_NESTING {
+                for (depth, p) in (1..).zip(&chain) {
+                    let server: ServerSurface = c
+                        .server
+                        .object_from_protocol_id(&h.state.dh, p.surface.id().protocol_id())
+                        .expect("the popup's surface on the compositor's side");
+                    assert!(
+                        h.state.popups.find_popup(&server).is_some(),
+                        "popup {depth} is tracked"
+                    );
+                }
+            }
+            let mut other = h.connect();
+            h.map_toplevel(&mut other, "other", 100, 100);
+        }
+    }
+}
