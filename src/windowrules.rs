@@ -272,7 +272,7 @@ impl Remembered {
     }
 }
 
-/// The titles Firefox and Chromium give a picture-in-picture video's window.
+/// The English titles Firefox and Chromium give a picture-in-picture video's window.
 const PICTURE_IN_PICTURE: [&str; 2] = ["Picture-in-Picture", "Picture in picture"];
 
 /// The rules before the config's own: a picture-in-picture window stays on top on every desktop.
@@ -344,6 +344,24 @@ mod tests {
         };
         let kept = want(&[off], "firefox", "Picture-in-Picture", Want::default());
         assert_eq!((kept.always_on_top, kept.sticky), (Some(false), Some(true)));
+    }
+
+    #[test]
+    fn a_translated_picture_in_picture_title_needs_its_own_rule() {
+        for title in ["Bild-im-Bild", "Bild im Bild"] {
+            assert_eq!(
+                want(&[], "firefox", title, Want::default()),
+                Want::default()
+            );
+        }
+        let german = WindowRule {
+            title: Some("Bild-im-Bild".into()),
+            always_on_top: Some(true),
+            sticky: Some(true),
+            ..rule("*")
+        };
+        let pip = want(&[german], "firefox", "Bild-im-Bild", Want::default());
+        assert_eq!((pip.always_on_top, pip.sticky), (Some(true), Some(true)));
     }
 
     #[test]

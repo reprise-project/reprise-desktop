@@ -28,7 +28,7 @@ Frames provide minimize, maximize, close, configurable caption double-click (`[w
 
 Drop one title bar onto another to group windows as tabs (`Super+\`` and `Super+Page Up`/`Page Down` cycle tabs). Shake a title bar, or press `Super+Home`, to minimize the other windows on that monitor; do it again to bring them back (`[windows] shake`, on under Glass). Dim unfocused windows up to 40% (`[windows] dim_inactive`), cap hidden vsynced windows (`[windows] hidden_frame_rate`), and remember window positions per monitor set (`[windows] remember`). Configure these on Settings > Window Behavior.
 
-Window rules (Settings > Window Rules) match by app ID and title to set size, position, screen, desktop, state or tab group. Picture-in-picture videos stay on top on every desktop unless a rule overrides them.
+Window rules (Settings > Window Rules) match by app ID and title to set size, position, screen, desktop, state or tab group. Picture-in-picture videos stay on top on every desktop unless a rule overrides them. The built-in rule knows the browsers' English window titles; for a browser in another language, add a rule with its title (`config.example.toml` shows one).
 
 `Super+C` centres a window, `Super+Shift+B` toggles its frame, and `Esc` cancels a drag. Unresponsive windows trigger End Program when closed (Task Manager's `End Task` offers its own `End Now` instead). Modal dialogs keep focus above their parent family, new windows do not steal focus ([security.md](security.md#focus)), and `[effects]` controls window and menu animations.
 
