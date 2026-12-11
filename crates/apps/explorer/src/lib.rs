@@ -3570,10 +3570,12 @@ impl Explorer {
         before != (self.sv.selection.focus, self.sv.focus_ring)
     }
 
-    /// An event on window `win`. After every event a paste whose turn came asks its clash, and a
-    /// progress window held still on a box takes a tick once its job moved.
+    /// An event on window `win`. After every event the preview window follows the selection, a
+    /// paste whose turn came asks its clash, and a progress window held still on a box takes a
+    /// tick once its job moved.
     pub(crate) fn event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
         let mut reply = route(self, win, ev, ctx);
+        reply = reply.and(self.sync_preview(ctx));
         self.sync_tree_watch(ctx);
         reply.redraw |= self.sync_search_crumb();
         reply.redraw |= self.sync_address_rows(ctx);
