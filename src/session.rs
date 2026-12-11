@@ -2708,11 +2708,15 @@ mod tests {
             ..app(id, id, None)
         }];
         h.state.session.apps = vec![saved(id, &format!("{id}.desktop"), 0)];
-        h.state.fsjobs.hold_start_threads(true);
+        h.state.fsjobs.hold_folder_start_threads(true);
         restore_now(&mut h.state, &[]);
-        assert_eq!(h.state.fsjobs.starts_waiting(), 1, "it waits for a thread");
+        assert_eq!(
+            h.state.fsjobs.folder_starts_waiting(),
+            1,
+            "it waits for a thread"
+        );
         assert!(!crate::spawn::refused(id), "it was not started on the loop");
-        h.state.fsjobs.hold_start_threads(false);
+        h.state.fsjobs.hold_folder_start_threads(false);
         h.until("the start", |_| crate::spawn::refused(id));
     }
 
