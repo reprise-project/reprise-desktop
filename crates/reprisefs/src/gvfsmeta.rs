@@ -9,6 +9,7 @@
 use crate::places::mount_points;
 use reprisebus::mutex::lock;
 use reprisexdg::worker::{WAIT, Worker};
+use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
@@ -28,13 +29,12 @@ const FILE_MAX: u64 = 64 * 1024 * 1024;
 /// How long a read of the database answers lookups, so a listing reads it once.
 const FRESH: Duration = Duration::from_secs(1);
 
-/// Folder `dir`'s icon as Nautilus sets it: `metadata::custom-icon` (a `file://` URI) as a path,
-/// else `metadata::custom-icon-name` as a theme icon name.
-pub fn custom_icon(dir: &Path) -> Option<String> {
+/// Folder `dir`'s icon and picture, from one lookup. The icon is as Nautilus sets it:
+/// `metadata::custom-icon` (a `file://` URI) as a path, else `metadata::custom-icon-name` as a
+/// theme icon name. The picture is [`PICTURE_KEY`]'s URI as a path.
+pub fn look(dir: &Path) -> (Option<String>, Option<PathBuf>) {
     let at = dir.to_path_buf();
-    asked(dir, move || {
-        custom_icon_in(&at, &db_dir()?, home().as_deref(), &drive_tree)
-    })
+    asked(dir, move || with_places(|p| look_in(&at, p))).unwrap_or_default()
 }
 
 pub(crate) const ICON_KEYS: [&str; 2] = ["custom-icon", "custom-icon-name"];
@@ -43,23 +43,11 @@ pub(crate) const ICON_KEYS: [&str; 2] = ["custom-icon", "custom-icon-name"];
 /// custom-icon is; [`crate::meta::folder_picture`] reads it where the folder's `.directory` has none.
 pub const PICTURE_KEY: &str = "reprise-folder-picture";
 
-/// Folder `dir`'s picture as `gio set DIR metadata::reprise-folder-picture URI` set it.
-pub fn custom_picture(dir: &Path) -> Option<PathBuf> {
-    let at = dir.to_path_buf();
-    asked(dir, move || {
-        lookup_in(&at, PICTURE_KEY, &db_dir()?, home().as_deref(), &drive_tree)
-    })
-    .as_deref()
-    .and_then(file_path)
-    .map(PathBuf::from)
-}
-
 /// Clears `keys` of `dir` through gvfsd-metadata. Nothing is asked of the bus when none is set.
 pub fn unset(dir: &Path, keys: &[&'static str]) -> zbus::Result<()> {
     let (at, asked_keys) = (dir.to_path_buf(), keys.to_vec());
     let found = looked_up(dir, move || {
-        let db = db_dir()?;
-        set_keys_in(&at, &asked_keys, &db, home().as_deref(), &drive_tree)
+        with_places(|p| set_keys_in(&at, &asked_keys, p)).flatten()
     });
     let Some(found) = found else {
         return Err(zbus::Error::Failure(
@@ -154,52 +142,103 @@ fn home() -> Option<PathBuf> {
     std::env::var_os("HOME").map(PathBuf::from)
 }
 
-/// The tree name and mount point of the drive `file` (on device `dev`) is on, for a drive udev
-/// names; see [`drive_tree`].
-type DriveTree<'a> = &'a dyn Fn(u64, &Path) -> Option<(String, PathBuf)>;
+/// The tree name of device `dev`, for a drive udev names, and its mount points; see
+/// [`drive_tree`].
+type DriveTree<'a> = &'a dyn Fn(u64) -> Option<(String, Vec<PathBuf>)>;
 
-/// [`custom_icon`] from the database in `db_dir`, `home` being the home tree's folder.
-fn custom_icon_in(
-    dir: &Path,
-    db_dir: &Path,
-    home: Option<&Path>,
-    drive: DriveTree,
-) -> Option<String> {
-    if let Some(uri) = lookup_in(dir, "custom-icon", db_dir, home, drive) {
-        return file_path(&uri);
-    }
-    lookup_in(dir, "custom-icon-name", db_dir, home, drive).filter(|n| !n.is_empty())
+/// What [`tree_of`] files a path by: the database folder and whether it is there, home's
+/// canonical folder and device, and each device's drive tree, asked of `drive` once.
+struct Places<'d> {
+    db_dir: PathBuf,
+    has_db: bool,
+    home: Option<(PathBuf, u64)>,
+    drive: DriveTree<'d>,
+    drives: HashMap<u64, Option<(String, Vec<PathBuf>)>>,
 }
 
-/// The tree and path of `dir` in the database in `db_dir`, and which of `keys` it sets; `None`
-/// when it sets none.
+impl<'d> Places<'d> {
+    /// `home` is the home tree's folder.
+    fn new(db_dir: PathBuf, home: Option<&Path>, drive: DriveTree<'d>) -> Places<'d> {
+        let home = (home.and_then(|h| std::fs::canonicalize(h).ok())).and_then(|h| {
+            let dev = std::fs::metadata(&h).ok()?.dev();
+            Some((h, dev))
+        });
+        Places {
+            has_db: db_dir.is_dir(),
+            db_dir,
+            home,
+            drive,
+            drives: HashMap::new(),
+        }
+    }
+}
+
+thread_local! {
+    /// The [`READS`] thread's [`Places`], made again once [`FRESH`] has passed.
+    static PLACES: RefCell<Option<(Instant, Places<'static>)>> = const { RefCell::new(None) };
+}
+
+/// `f` with the [`Places`] of the database under the data home; None without a data home.
+fn with_places<T>(f: impl FnOnce(&mut Places<'static>) -> T) -> Option<T> {
+    let db_dir = db_dir()?;
+    let home = home();
+    Some(
+        PLACES.with_borrow_mut(|cached| places_in(cached, db_dir, home.as_deref(), &drive_tree, f)),
+    )
+}
+
+/// `f` with `cached`'s [`Places`], made again once [`FRESH`] has passed or `db_dir` moved. A
+/// missing database is looked for again on every call, so one made within the second is read.
+fn places_in<'d, T>(
+    cached: &mut Option<(Instant, Places<'d>)>,
+    db_dir: PathBuf,
+    home: Option<&Path>,
+    drive: DriveTree<'d>,
+    f: impl FnOnce(&mut Places<'d>) -> T,
+) -> T {
+    match cached {
+        Some((at, p)) if at.elapsed() < FRESH && p.db_dir == db_dir => {
+            p.has_db = p.has_db || p.db_dir.is_dir();
+        }
+        _ => *cached = Some((Instant::now(), Places::new(db_dir, home, drive))),
+    }
+    let (_, places) = cached.as_mut().expect("set above");
+    f(places)
+}
+
+/// [`look`] of `dir` in the database `places` files it in.
+fn look_in(dir: &Path, places: &mut Places) -> (Option<String>, Option<PathBuf>) {
+    let mut found = || {
+        let (tree, path) = tree_of(dir, places)?;
+        let db = load(&tree)?;
+        let db = Db::parse(&db.0, db.1.as_deref())?;
+        let icon = match db.lookup(&path, ICON_KEYS[0]) {
+            Some(uri) => file_path(&uri),
+            None => (db.lookup(&path, ICON_KEYS[1])).filter(|n| !n.is_empty()),
+        };
+        let picture = db.lookup(&path, PICTURE_KEY);
+        Some((
+            icon,
+            picture.as_deref().and_then(file_path).map(PathBuf::from),
+        ))
+    };
+    found().unwrap_or_default()
+}
+
+/// The tree and path of `dir` in the database `places` files it in, and which of `keys` it sets;
+/// `None` when it sets none.
 fn set_keys_in<'k>(
     dir: &Path,
     keys: &[&'k str],
-    db_dir: &Path,
-    home: Option<&Path>,
-    drive: DriveTree,
+    places: &mut Places,
 ) -> Option<(PathBuf, Vec<u8>, Vec<&'k str>)> {
-    let (tree, path) = tree_of(dir, db_dir, home, drive)?;
+    let (tree, path) = tree_of(dir, places)?;
     let db = load(&tree)?;
     let db = Db::parse(&db.0, db.1.as_deref())?;
     let set: Vec<&str> = (keys.iter().copied())
         .filter(|k| db.lookup(&path, k).is_some())
         .collect();
     (!set.is_empty()).then_some((tree, path, set))
-}
-
-/// `dir`'s string `key` in the database in `db_dir`, `home` being the home tree's folder.
-fn lookup_in(
-    dir: &Path,
-    key: &str,
-    db_dir: &Path,
-    home: Option<&Path>,
-    drive: DriveTree,
-) -> Option<String> {
-    let (tree, path) = tree_of(dir, db_dir, home, drive)?;
-    let db = load(&tree)?;
-    Db::parse(&db.0, db.1.as_deref())?.lookup(&path, key)
 }
 
 /// A process-wide ear for gvfsd-metadata's changes: [`Changes::take`] gives the files whose
@@ -293,44 +332,46 @@ fn file_path(uri: &str) -> Option<String> {
     String::from_utf8(bytes).ok().filter(|p| p.starts_with('/'))
 }
 
-/// The tree in `db_dir` holding `file`, and `file`'s path in it. The home tree holds only files on
-/// home's own file system: one mounted under it keeps its own tree, as gvfsd-metadata files it.
-/// A drive udev names (`drive`) has its tree, by its mount point, once gvfsd-metadata made one;
-/// everything else is in `root` by its full path.
-fn tree_of(
-    file: &Path,
-    db_dir: &Path,
-    home: Option<&Path>,
-    drive: DriveTree,
-) -> Option<(PathBuf, Vec<u8>)> {
+/// The tree in `places`' database holding `file`, and `file`'s path in it; None without a
+/// database. The home tree holds only files on home's own file system: one mounted under it keeps
+/// its own tree, as gvfsd-metadata files it. A drive udev names has its tree, by its mount point,
+/// once gvfsd-metadata made one; everything else is in `root` by its full path.
+fn tree_of(file: &Path, places: &mut Places) -> Option<(PathBuf, Vec<u8>)> {
+    if !places.has_db {
+        return None;
+    }
     let file = std::fs::canonicalize(file).ok()?;
-    let home = home.and_then(|h| std::fs::canonicalize(h).ok());
-    let dev = |p: &Path| std::fs::metadata(p).ok().map(|m| m.dev());
-    let file_dev = dev(&file)?;
+    let file_dev = std::fs::metadata(&file).ok()?.dev();
     let rooted = |rel: &Path| {
         let mut path = b"/".to_vec();
         path.extend_from_slice(rel.as_os_str().as_bytes());
         path
     };
-    if let Some(h) = home.as_deref()
+    if let Some((h, dev)) = &places.home
+        && *dev == file_dev
         && let Ok(rel) = file.strip_prefix(h)
-        && dev(h) == Some(file_dev)
     {
-        return Some((db_dir.join("home"), rooted(rel)));
+        return Some((places.db_dir.join("home"), rooted(rel)));
     }
-    if let Some((name, mount)) = drive(file_dev, &file)
-        && let Ok(rel) = file.strip_prefix(&mount)
-        && db_dir.join(&name).is_file()
+    let drive = places.drive;
+    let named = (places.drives.entry(file_dev)).or_insert_with(|| drive(file_dev));
+    if let Some((name, mounts)) = named
+        && let Some(mount) = mount_point(mounts, &file)
+        && let Ok(rel) = file.strip_prefix(mount)
+        && places.db_dir.join(&*name).is_file()
     {
-        return Some((db_dir.join(name), rooted(rel)));
+        return Some((places.db_dir.join(name), rooted(rel)));
     }
-    Some((db_dir.join("root"), file.as_os_str().as_bytes().to_vec()))
+    Some((
+        places.db_dir.join("root"),
+        file.as_os_str().as_bytes().to_vec(),
+    ))
 }
 
 /// The tree gvfsd-metadata files device `dev`'s files in, `uuid-` or `label-` and the name udev
-/// gives the file system in `/dev/disk`, and the mount point `file` is under. None for a device
-/// udev does not know (a btrfs subvolume, tmpfs, FUSE).
-fn drive_tree(dev: u64, file: &Path) -> Option<(String, PathBuf)> {
+/// gives the file system in `/dev/disk`, and the device's mount points. None for a device udev
+/// does not know (a btrfs subvolume, tmpfs, FUSE).
+fn drive_tree(dev: u64) -> Option<(String, Vec<PathBuf>)> {
     if libc::major(dev) == 0 {
         return None;
     }
@@ -340,7 +381,7 @@ fn drive_tree(dev: u64, file: &Path) -> Option<(String, PathBuf)> {
             disk_name(Path::new("/dev/disk/by-label"), dev).map(|n| format!("label-{n}"))
         })?;
     let mountinfo = std::fs::read("/proc/self/mountinfo").ok()?;
-    Some((name, mount_point(&mountinfo, dev, file)?))
+    Some((name, mount_points(&mountinfo, dev).collect()))
 }
 
 /// The mount point of drive tree `name` ([`drive_tree`]).
@@ -366,12 +407,12 @@ fn disk_name(dir: &Path, dev: u64) -> Option<String> {
         .ok()
 }
 
-/// The longest mount point of device `dev` in `mountinfo` (`/proc/self/mountinfo`) that `file`
-/// is under.
-fn mount_point(mountinfo: &[u8], dev: u64, file: &Path) -> Option<PathBuf> {
-    mount_points(mountinfo, dev)
+/// The longest of a device's mount points `mounts` that `file` is under.
+fn mount_point<'m>(mounts: &'m [PathBuf], file: &Path) -> Option<&'m Path> {
+    (mounts.iter())
         .filter(|m| file.starts_with(m))
         .max_by_key(|m| m.as_os_str().len())
+        .map(PathBuf::as_path)
 }
 
 type Loaded = Arc<(Vec<u8>, Option<Vec<u8>>)>;
@@ -747,7 +788,7 @@ mod tests {
         std::fs::write(db.path().join("home"), tree()).expect("tree");
         let dir = home.path().join("gvfs-probe/a");
         assert_eq!(
-            custom_icon_in(&dir, db.path(), Some(home.path()), &no_drive).as_deref(),
+            icon_in(&dir, db.path(), Some(home.path()), &no_drive).as_deref(),
             Some("/usr/share/pixmaps/x y.png")
         );
 
@@ -757,12 +798,12 @@ mod tests {
         std::fs::write(other.path().join("home"), tree()).expect("tree");
         std::fs::write(other.path().join("home-256f3361.log"), j).expect("journal");
         assert_eq!(
-            custom_icon_in(&dir, other.path(), Some(home.path()), &no_drive).as_deref(),
+            icon_in(&dir, other.path(), Some(home.path()), &no_drive).as_deref(),
             Some("folder-music"),
             "the journal unset the file and set the name"
         );
         assert_eq!(
-            custom_icon_in(&dir, other.path(), None, &no_drive),
+            icon_in(&dir, other.path(), None, &no_drive),
             None,
             "not on the root tree"
         );
@@ -781,14 +822,11 @@ mod tests {
             &["/gvfs-probe/a", PICTURE_KEY, "file:///srv/cover%20art.png"],
         )]);
         std::fs::write(&log, set).expect("journal");
-        let at = |k: &str| lookup_in(&dir, k, db.path(), Some(home.path()), &no_drive);
-        assert_eq!(
-            at(PICTURE_KEY).as_deref().and_then(file_path).as_deref(),
-            Some("/srv/cover art.png")
-        );
+        let places = || Places::new(db.path().to_path_buf(), Some(home.path()), &no_drive);
+        let picture = || look_in(&dir, &mut places()).1;
+        assert_eq!(picture(), Some(PathBuf::from("/srv/cover art.png")));
         let keys = [ICON_KEYS[0], ICON_KEYS[1], PICTURE_KEY];
-        let (_, path, set) = set_keys_in(&dir, &keys, db.path(), Some(home.path()), &no_drive)
-            .expect("keys to unset");
+        let (_, path, set) = set_keys_in(&dir, &keys, &mut places()).expect("keys to unset");
         assert_eq!(path, b"/gvfs-probe/a".to_vec());
         assert_eq!(set, keys);
 
@@ -798,32 +836,33 @@ mod tests {
             (2, &["/gvfs-probe/a", PICTURE_KEY]),
         ]);
         std::fs::write(&log, cleared).expect("journal");
-        assert_eq!(at(PICTURE_KEY), None, "the newest entry unset it");
+        assert_eq!(picture(), None, "the newest entry unset it");
         assert_eq!(
-            set_keys_in(
-                &dir,
-                &[PICTURE_KEY],
-                db.path(),
-                Some(home.path()),
-                &no_drive
-            ),
+            set_keys_in(&dir, &[PICTURE_KEY], &mut places()),
             None,
             "nothing to unset asks nothing of the bus"
         );
     }
 
-    fn no_drive(_: u64, _: &Path) -> Option<(String, PathBuf)> {
+    fn no_drive(_: u64) -> Option<(String, Vec<PathBuf>)> {
         None
+    }
+
+    /// [`look`]'s icon of `dir` in the database in `db`.
+    fn icon_in(dir: &Path, db: &Path, home: Option<&Path>, drive: DriveTree) -> Option<String> {
+        look_in(dir, &mut Places::new(db.to_path_buf(), home, drive)).0
     }
 
     #[test]
     fn a_file_system_mounted_under_home_is_not_in_the_home_tree() {
-        let db = Path::new("/srv/gvfs-metadata");
-        let (tree, path) = tree_of(Path::new("/proc"), db, Some(Path::new("/proc")), &no_drive)
-            .expect("home itself is in the home tree");
-        assert_eq!((tree, path), (db.join("home"), b"/".to_vec()));
+        let t = tempfile::tempdir().expect("a temp dir");
+        let db = t.path();
+        let mut places = Places::new(db.to_path_buf(), Some(Path::new("/proc")), &no_drive);
         let (tree, path) =
-            tree_of(Path::new("/proc/self"), db, Some(Path::new("/")), &no_drive).expect("a tree");
+            tree_of(Path::new("/proc"), &mut places).expect("home itself is in the home tree");
+        assert_eq!((tree, path), (db.join("home"), b"/".to_vec()));
+        let mut places = Places::new(db.to_path_buf(), Some(Path::new("/")), &no_drive);
+        let (tree, path) = tree_of(Path::new("/proc/self"), &mut places).expect("a tree");
         assert_eq!(
             tree,
             db.join("root"),
@@ -838,18 +877,65 @@ mod tests {
         let db = tempfile::tempdir().expect("a temp dir");
         std::fs::create_dir_all(drive.path().join("gvfs-probe/a")).expect("mkdir");
         let top = std::fs::canonicalize(drive.path()).expect("canonical");
-        let named = |_: u64, _: &Path| Some(("uuid-0EE3-8076".to_string(), top.clone()));
+        let named = |_: u64| Some(("uuid-0EE3-8076".to_string(), vec![top.clone()]));
         let dir = drive.path().join("gvfs-probe/a");
         assert_eq!(
-            custom_icon_in(&dir, db.path(), None, &named),
+            icon_in(&dir, db.path(), None, &named),
             None,
             "no tree for the drive yet: the root tree, which has none"
         );
         std::fs::write(db.path().join("uuid-0EE3-8076"), tree()).expect("tree");
         assert_eq!(
-            custom_icon_in(&dir, db.path(), None, &named).as_deref(),
+            icon_in(&dir, db.path(), None, &named).as_deref(),
             Some("/usr/share/pixmaps/x y.png")
         );
+    }
+
+    #[test]
+    fn one_hundred_folders_resolve_the_drive_once() {
+        let drive = tempfile::tempdir().expect("a temp dir");
+        let db = tempfile::tempdir().expect("a temp dir");
+        std::fs::write(db.path().join("uuid-0EE3-8076"), tree()).expect("tree");
+        let top = std::fs::canonicalize(drive.path()).expect("canonical");
+        let asked = std::cell::Cell::new(0);
+        let named = |_: u64| {
+            asked.set(asked.get() + 1);
+            Some(("uuid-0EE3-8076".to_string(), vec![top.clone()]))
+        };
+        let mut cached = None;
+        for i in 0..100 {
+            let dir = drive.path().join(format!("f{i}"));
+            std::fs::create_dir(&dir).expect("mkdir");
+            let found = places_in(&mut cached, db.path().to_path_buf(), None, &named, |p| {
+                look_in(&dir, p)
+            });
+            assert_eq!(found, (None, None));
+        }
+        let gone = db.path().join("gone");
+        let found = places_in(&mut None, gone, None, &named, |p| look_in(drive.path(), p));
+        assert_eq!(found, (None, None));
+        assert_eq!(
+            asked.get(),
+            1,
+            "one drive lookup for the device, none without a database"
+        );
+    }
+
+    #[test]
+    fn a_database_made_within_the_second_is_read() {
+        let drive = tempfile::tempdir().expect("a temp dir");
+        let data = tempfile::tempdir().expect("a temp dir");
+        let db = data.path().join("gvfs-metadata");
+        std::fs::create_dir_all(drive.path().join("gvfs-probe/a")).expect("mkdir");
+        let top = std::fs::canonicalize(drive.path()).expect("canonical");
+        let named = |_: u64| Some(("uuid-0EE3-8076".to_string(), vec![top.clone()]));
+        let dir = drive.path().join("gvfs-probe/a");
+        let mut cached = None;
+        let mut icon = || places_in(&mut cached, db.clone(), None, &named, |p| look_in(&dir, p)).0;
+        assert_eq!(icon(), None, "no database yet");
+        std::fs::create_dir(&db).expect("mkdir");
+        std::fs::write(db.join("uuid-0EE3-8076"), tree()).expect("tree");
+        assert_eq!(icon().as_deref(), Some("/usr/share/pixmaps/x y.png"));
     }
 
     #[test]
@@ -859,15 +945,16 @@ mod tests {
             91 90 7:0 /sub /mnt/my\\040stick/sub rw shared:3 - ext4 /dev/loop0 rw\n\
             92 39 7:1 / /mnt/card rw shared:4 - vfat /dev/loop1 rw\n";
         let stick = libc::makedev(7, 0);
+        let mounts: Vec<PathBuf> = mount_points(info, stick).collect();
         assert_eq!(
-            mount_point(info, stick, Path::new("/mnt/my stick/a")),
-            Some(PathBuf::from("/mnt/my stick"))
+            mount_point(&mounts, Path::new("/mnt/my stick/a")),
+            Some(Path::new("/mnt/my stick"))
         );
         assert_eq!(
-            mount_point(info, stick, Path::new("/mnt/my stick/sub/b")),
-            Some(PathBuf::from("/mnt/my stick/sub"))
+            mount_point(&mounts, Path::new("/mnt/my stick/sub/b")),
+            Some(Path::new("/mnt/my stick/sub"))
         );
-        assert_eq!(mount_point(info, stick, Path::new("/mnt/card/a")), None);
+        assert_eq!(mount_point(&mounts, Path::new("/mnt/card/a")), None);
         assert_eq!(
             mount_points(info, stick).min_by_key(|m| m.as_os_str().len()),
             Some(PathBuf::from("/mnt/my stick")),
@@ -930,7 +1017,7 @@ mod tests {
         });
         let folder = t.path().to_path_buf();
         let asked = folder.clone();
-        assert_eq!(crate::testfs::within(move || custom_icon(&asked)), None);
+        assert_eq!(crate::testfs::within(move || look(&asked)), (None, None));
         assert!(changes.take().is_empty(), "nothing landed yet");
         drop(stopped);
         let until = Instant::now() + Duration::from_secs(10);
