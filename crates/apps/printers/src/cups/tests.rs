@@ -966,8 +966,8 @@ impl FakeCupsd {
     }
 
     /// Each request as its operation's name and the printer or job it names, with the queue a
-    /// Move-Job sends to.
-    fn requests(&self) -> Vec<String> {
+    /// Move-Job sends to and the name a Print-Job prints under.
+    pub(crate) fn requests(&self) -> Vec<String> {
         self.seen.lock().unwrap().iter().map(request_line).collect()
     }
 
@@ -983,7 +983,7 @@ impl Drop for FakeCupsd {
     }
 }
 
-fn ok() -> Request {
+pub(crate) fn ok() -> Request {
     Request::new(0)
 }
 
@@ -1006,6 +1006,11 @@ fn request_line(r: &Response) -> String {
             "move {} to {}",
             attr(OPERATION, "job-uri"),
             attr(JOB, "job-printer-uri")
+        ),
+        PRINT_JOB => format!(
+            "print {} on {}",
+            attr(OPERATION, "job-name"),
+            attr(OPERATION, "printer-uri")
         ),
         GET_JOB_ATTRIBUTES => format!("read {}", attr(OPERATION, "job-uri")),
         GET_PRINTER_ATTRIBUTES => format!("read {}", attr(OPERATION, "printer-uri")),
@@ -1465,15 +1470,16 @@ fn a_dropped_file_prints_under_its_name_with_its_bytes_and_cupsd_picking_the_typ
     let path = dir.join("Report.txt");
     std::fs::write(&path, b"three\nlines\nhere\n").unwrap();
     let cupsd = FakeCupsd::start(|_| ok());
-    let r = print_file(&cupsd.client(), "Laser", &path);
-    let sent = cupsd.sent(PRINT_JOB);
-    let op = sent.first(OPERATION).expect("operation attributes");
     let read = repriseapp::print::cups::document(&path);
     std::fs::remove_dir_all(&dir).ok();
+    let data = read.expect("a regular file reads");
+    let r = print_document(&cupsd.client(), "Laser", &path, &data);
+    let sent = cupsd.sent(PRINT_JOB);
+    let op = sent.first(OPERATION).expect("operation attributes");
     assert_eq!(r, Ok(0));
     assert_eq!(op.str("job-name"), Some("Report.txt"));
     assert_eq!(op.str("document-format"), Some("application/octet-stream"));
-    assert_eq!(read.as_deref(), Ok(&b"three\nlines\nhere\n"[..]));
+    assert_eq!(data, b"three\nlines\nhere\n");
 }
 
 /// A FIFO named `name` in a fresh folder under the temp dir, and that folder.
@@ -1486,32 +1492,4 @@ pub(crate) fn fifo(name: &str) -> (std::path::PathBuf, std::path::PathBuf) {
     // SAFETY: `c` is a NUL-terminated path that lives across the call.
     assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0, "mkfifo");
     (dir, path)
-}
-
-#[test]
-fn a_fifo_or_a_device_is_refused_without_waiting_for_a_writer() {
-    let cupsd = FakeCupsd::start(|_| ok());
-    let (dir, pipe) = fifo("pipe");
-    let fifo = print_file(&cupsd.client(), "Laser", &pipe);
-    std::fs::remove_dir_all(&dir).ok();
-    let device = print_file(&cupsd.client(), "Laser", std::path::Path::new("/dev/zero"));
-    let not_file =
-        |r: &Result<i32>| matches!(r, Err(Error::Refused(m)) if m.contains("not a regular file"));
-    assert!(not_file(&fifo), "{fifo:?}");
-    assert!(not_file(&device), "{device:?}");
-    assert!(cupsd.requests().is_empty(), "cupsd is never asked");
-}
-
-#[test]
-fn a_folder_or_a_missing_file_is_refused_before_anything_is_sent() {
-    let cupsd = FakeCupsd::start(|_| ok());
-    let folder = print_file(&cupsd.client(), "Laser", &std::env::temp_dir());
-    let missing = print_file(
-        &cupsd.client(),
-        "Laser",
-        std::path::Path::new("/nonexistent/Report.txt"),
-    );
-    assert!(matches!(folder, Err(Error::Refused(_))), "{folder:?}");
-    assert!(matches!(missing, Err(Error::Refused(_))), "{missing:?}");
-    assert!(cupsd.requests().is_empty(), "cupsd is never asked");
 }

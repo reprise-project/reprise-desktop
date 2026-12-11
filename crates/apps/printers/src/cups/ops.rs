@@ -159,25 +159,20 @@ pub fn test_page(c: &Client, name: &str) -> Result<i32> {
     Ok(r.first(JOB).and_then(|g| g.int("job-id")).unwrap_or(0))
 }
 
-/// Print the file at `path` on `name` as the account ([`print::print_file`]), cupsd's refusals
-/// read as the other requests' are.
-pub fn print_file(c: &Client, name: &str, path: &std::path::Path) -> Result<i32> {
+/// Print `data`, the file at `path` as [`print::document`] read it, on `name` as the account
+/// ([`print::print_document`]), cupsd's refusals read as the other requests' are.
+pub fn print_document(c: &Client, name: &str, path: &std::path::Path, data: &[u8]) -> Result<i32> {
     use print::Error as P;
-    print::print_file(&c.server, &c.user, name, path).map_err(|e| match e {
-        print::FileError::Refused(why) => Error::Refused(print::refusal_text(&why, path)),
-        print::FileError::Cups(e) => match e {
-            P::NotRunning => Error::NotRunning,
-            P::Denied
-            | P::Status(FORBIDDEN | NOT_AUTHENTICATED | NOT_AUTHORIZED)
-            | P::Server {
-                status: FORBIDDEN | NOT_AUTHENTICATED | NOT_AUTHORIZED,
-                ..
-            } => Error::Denied,
-            P::Server { why, .. } => Error::Refused(sentence(&why)),
-            P::Status(code) => {
-                Error::Refused(tr!("cups-refused-status", code = format!("{code:04x}")))
-            }
-            other => Error::Refused(other.text()),
-        },
+    print::print_document(&c.server, &c.user, name, path, data).map_err(|e| match e {
+        P::NotRunning => Error::NotRunning,
+        P::Denied
+        | P::Status(FORBIDDEN | NOT_AUTHENTICATED | NOT_AUTHORIZED)
+        | P::Server {
+            status: FORBIDDEN | NOT_AUTHENTICATED | NOT_AUTHORIZED,
+            ..
+        } => Error::Denied,
+        P::Server { why, .. } => Error::Refused(sentence(&why)),
+        P::Status(code) => Error::Refused(tr!("cups-refused-status", code = format!("{code:04x}"))),
+        other => Error::Refused(other.text()),
     })
 }
