@@ -755,17 +755,18 @@ impl Explorer {
         if set.walking {
             let paths = set.paths;
             self.spawn_read_job(ctx, move || {
-                let sum = paths.iter().filter(|p| p.is_dir()).try_fold(
-                    reprisefs::props::FolderTotals::default(),
-                    |mut sum, d| {
+                let sum = paths
+                    .iter()
+                    .filter(|p| reprisefs::props::is_real_dir(p))
+                    .try_fold(reprisefs::props::FolderTotals::default(), |mut sum, d| {
                         let t = reprisefs::props::folder_totals_unless(d, &stop)?;
                         sum.files += t.files;
                         sum.folders += t.folders;
                         sum.size += t.size;
                         sum.on_disk += t.on_disk;
+                        sum.partial |= t.partial;
                         Some(sum)
-                    },
-                );
+                    });
                 Box::new(move |ex: &mut Explorer, _: &mut Ctx| {
                     if let Some(p) = ex.props.as_mut()
                         && let Some(sum) = sum
@@ -1108,7 +1109,7 @@ impl Explorer {
                 if !dirs.first().is_some_and(|d| gate.change(d)) {
                     return;
                 }
-                for dir in dirs.iter().filter(|d| d.is_dir()) {
+                for dir in dirs.iter().filter(|d| reprisefs::props::is_real_dir(d)) {
                     if let Err(e) = reprisefs::meta::set_folder_icon(dir, icon.as_deref()) {
                         log::warn!(
                             "properties: could not set the icon of {}: {e}",
@@ -1250,7 +1251,11 @@ impl Explorer {
             return Reply::none();
         }
         let looked = paths.clone();
-        let work = move |_: &Gate| looked.iter().any(|p| p.is_dir() && folder_has_contents(p));
+        let work = move |_: &Gate| {
+            looked
+                .iter()
+                .any(|p| reprisefs::props::is_real_dir(p) && folder_has_contents(p))
+        };
         self.act(
             ctx,
             Action::reads(tr!("props-apply-set-props-properties")).of(sheet),

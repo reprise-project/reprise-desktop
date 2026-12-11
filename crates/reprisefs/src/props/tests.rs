@@ -45,8 +45,12 @@ fn sizes_and_counts_read_as_byte_counts() {
     assert_eq!(format_size(1_234_567), "1.17 MB (1,234,567 bytes)");
     assert_eq!(format_size(12_345_678), "11.7 MB (12,345,678 bytes)");
     assert_eq!(format_size(13_738_771), "13.1 MB (13,738,771 bytes)");
-    assert_eq!(format_contains(1, 0), "1 File, 0 Folders");
-    assert_eq!(format_contains(1200, 1), "1,200 Files, 1 Folder");
+    assert_eq!(format_contains(1, 0, false), "1 File, 0 Folders");
+    assert_eq!(format_contains(1200, 1, false), "1,200 Files, 1 Folder");
+    assert_eq!(
+        format_contains(1200, 1, true),
+        "At least 1,200 Files, 1 Folder"
+    );
 }
 
 #[test]
@@ -1098,6 +1102,77 @@ fn the_read_only_tree_leaves_symlinked_files_and_folders_alone() {
     assert_eq!(mode(&tree.join("sub").join("a.txt")), 0o644);
 }
 
+#[test]
+fn apply_to_subfolders_skips_a_folder_link() {
+    use std::os::unix::fs::PermissionsExt;
+    let base = tempfile::tempdir().unwrap();
+    let real = base.path().join("real");
+    let outside = base.path().join("outside");
+    let link = base.path().join("link");
+    std::fs::create_dir_all(&real).unwrap();
+    std::fs::create_dir_all(outside.join("sub")).unwrap();
+    std::fs::write(real.join("a.txt"), "x").unwrap();
+    std::fs::write(outside.join("b.txt"), "x").unwrap();
+    std::fs::set_permissions(outside.join("b.txt"), PermissionsExt::from_mode(0o644)).unwrap();
+    std::os::unix::fs::symlink(&outside, &link).unwrap();
+    let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+    let lock = AttrMoves {
+        read_only: Some(true),
+        ..Default::default()
+    };
+    let w = write_set(vec![real, link], lock, Some(true), true);
+    let (inside, linked) = (mode(&w.now[0].join("a.txt")), mode(&outside.join("b.txt")));
+    let listed = std::fs::read_to_string(outside.join(".hidden")).ok();
+    for p in w.now.iter().chain([&outside]) {
+        let _ = set_read_only_tree(p, false);
+    }
+    assert_eq!(inside, 0o444, "the real folder's file is read-only");
+    assert_eq!(linked, 0o644, "the linked folder's file keeps its mode");
+    assert_eq!(listed, None, "the linked folder gets no .hidden");
+}
+
+#[test]
+fn a_folder_link_is_no_real_dir_and_its_tree_is_not_entered() {
+    use std::os::unix::fs::PermissionsExt;
+    let base = tempfile::tempdir().unwrap();
+    let outside = base.path().join("outside");
+    let link = base.path().join("link");
+    std::fs::create_dir(&outside).unwrap();
+    std::fs::write(outside.join("b.txt"), "x").unwrap();
+    std::fs::set_permissions(outside.join("b.txt"), PermissionsExt::from_mode(0o644)).unwrap();
+    std::os::unix::fs::symlink(&outside, &link).unwrap();
+    assert!(is_real_dir(&outside));
+    assert!(!is_real_dir(&link), "a folder link is no real folder");
+    assert!(!is_real_dir(&outside.join("b.txt")));
+
+    let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+    set_read_only_tree(&link, true).unwrap();
+    let linked = mode(&outside.join("b.txt"));
+    set_hidden_tree(&link, true).unwrap();
+    set_read_only(&outside, false).unwrap();
+    assert_eq!(linked, 0o644, "the tree write stops at the link");
+    assert!(
+        !outside.join(".hidden").exists(),
+        "the linked folder gets no .hidden"
+    );
+}
+
+#[test]
+fn a_walk_past_the_limit_is_partial() {
+    let dir = tempfile::tempdir().unwrap();
+    for i in 0..=WALK_LIMIT {
+        std::fs::File::create(dir.path().join(i.to_string())).unwrap();
+    }
+    let t = folder_totals(dir.path());
+    assert!(t.partial, "a walk cut at the limit is partial");
+    let small = tempfile::tempdir().unwrap();
+    std::fs::write(small.path().join("a"), "x").unwrap();
+    assert!(
+        !folder_totals(small.path()).partial,
+        "a whole walk is exact"
+    );
+}
+
 /// Whether `text` names `day` where the long date puts the weekday: first when it leads. Where
 /// the UI does not speak the LC_TIME locale's language, whether it leaves `day` out.
 fn names_day(text: &str, day: &str) -> bool {
@@ -1286,9 +1361,12 @@ fn a_default_set_while_another_writer_edits_mimeapps_list_keeps_both() {
 
 #[test]
 fn the_contents_line_groups_thousands_and_pluralizes() {
-    assert_eq!(format_contains(1234, 1), "1,234 Files, 1 Folder");
-    assert_eq!(format_contains(1, 1_000_000), "1 File, 1,000,000 Folders");
-    assert_eq!(format_contains(0, 2), "0 Files, 2 Folders");
+    assert_eq!(format_contains(1234, 1, false), "1,234 Files, 1 Folder");
+    assert_eq!(
+        format_contains(1, 1_000_000, false),
+        "1 File, 1,000,000 Folders"
+    );
+    assert_eq!(format_contains(0, 2, false), "0 Files, 2 Folders");
 }
 
 #[test]

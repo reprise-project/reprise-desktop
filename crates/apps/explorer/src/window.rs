@@ -1127,14 +1127,22 @@ pub fn infotip_lines(it: &Item, dims: Option<(u32, u32)>, is_12h: bool) -> Vec<S
 /// Names listed per kind in a folder infotip.
 const TIP_NAMES: usize = 3;
 
-/// A folder's infotip: "Size:", then "Folders:" and "Files:" naming the first
-/// [`TIP_NAMES`] in name order, ", ..." if more. Empty kinds get no line;
+/// A folder's infotip: "Size:" ("at least" after a walk cut short), then "Folders:" and "Files:"
+/// naming the first [`TIP_NAMES`] in name order, ", ..." if more. Empty kinds get no line;
 /// an empty folder says "Folder is Empty".
-pub fn folder_tip_text(size: u64, mut folders: Vec<String>, mut files: Vec<String>) -> Vec<String> {
+pub fn folder_tip_text(
+    totals: reprisefs::props::FolderTotals,
+    mut folders: Vec<String>,
+    mut files: Vec<String>,
+) -> Vec<String> {
     if folders.is_empty() && files.is_empty() {
         return vec![tr!("status-folder-tip-text-folder-is-empty")];
     }
-    let mut lines = vec![tr!("status-folder-tip-size", size = short_size(size))];
+    let mut lines = vec![tr!(
+        "status-folder-tip-size",
+        size = short_size(totals.size),
+        partial = if totals.partial { "yes" } else { "no" }
+    )];
     for (label, names) in [
         (tr!("status-folder-tip-text-folders"), &mut folders),
         (tr!("status-folder-tip-text-files"), &mut files),
@@ -1178,8 +1186,8 @@ pub fn folder_tip_lines(
             files.push(name);
         }
     }
-    let size = reprisefs::props::folder_totals_unless(dir, stop)?.size;
-    Some(folder_tip_text(size, folders, files))
+    let totals = reprisefs::props::folder_totals_unless(dir, stop)?;
+    Some(folder_tip_text(totals, folders, files))
 }
 
 pub use reprisefs::props::short_size;
@@ -1469,9 +1477,13 @@ mod tests {
     #[test]
     fn a_folder_tip_names_three_folders_and_three_files() {
         let names = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let size = |size| reprisefs::props::FolderTotals {
+            size,
+            ..Default::default()
+        };
         assert_eq!(
             folder_tip_text(
-                2_400_000_000,
+                size(2_400_000_000),
                 names(&["archive", "Albums", "admin", "Code"]),
                 names(&["budget.ods", "0.log", "Beach 16.bmp", "clip.mkv"]),
             ),
@@ -1483,7 +1495,7 @@ mod tests {
         );
         assert_eq!(
             folder_tip_text(
-                11,
+                size(11),
                 names(&["docs"]),
                 names(&["readme.txt", "list.csv", "notes.txt"])
             ),
@@ -1494,12 +1506,20 @@ mod tests {
             ]
         );
         assert_eq!(
-            folder_tip_text(0, names(&["b", "a"]), Vec::new()),
+            folder_tip_text(size(0), names(&["b", "a"]), Vec::new()),
             ["Size: 0 bytes", "Folders: a, b"]
         );
         assert_eq!(
-            folder_tip_text(0, Vec::new(), Vec::new()),
+            folder_tip_text(size(0), Vec::new(), Vec::new()),
             ["Folder is Empty"]
+        );
+        let cut = reprisefs::props::FolderTotals {
+            partial: true,
+            ..size(2_400_000_000)
+        };
+        assert_eq!(
+            folder_tip_text(cut, names(&["a"]), Vec::new()),
+            ["Size: at least 2.23 GB", "Folders: a"]
         );
     }
 

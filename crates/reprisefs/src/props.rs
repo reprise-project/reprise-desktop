@@ -25,6 +25,8 @@ pub struct FileInfo {
     pub on_disk: u64,
     /// A folder's "Contains" counts; `None` for a file and for a folder `glance` has not walked yet.
     pub contains: Option<(u64, u64)>,
+    /// The folder walk stopped short ([`FolderTotals::partial`]): sizes and counts are floors.
+    pub partial: bool,
     pub created: Option<i64>,
     pub modified: i64,
     pub accessed: i64,
@@ -61,6 +63,8 @@ pub struct FolderTotals {
     pub folders: u64,
     pub size: u64,
     pub on_disk: u64,
+    /// The walk stopped at `WALK_LIMIT`: every count is a floor.
+    pub partial: bool,
 }
 
 impl FileInfo {
@@ -75,6 +79,7 @@ impl FileInfo {
         self.size = t.size;
         self.on_disk = t.on_disk;
         self.contains = Some((t.files, t.folders));
+        self.partial = t.partial;
     }
 }
 
@@ -97,6 +102,8 @@ pub struct SetInfo {
     pub has_document: bool,
     /// A folder of the set has not been walked: the totals hold only what [`glance_set`] was handed until [`SetInfo::add_totals`].
     pub walking: bool,
+    /// A folder walk stopped short: the totals are floors.
+    pub partial: bool,
 }
 
 pub fn glance_set(items: &[FileInfo]) -> SetInfo {
@@ -123,6 +130,7 @@ pub fn glance_set(items: &[FileInfo]) -> SetInfo {
         has_shortcut: items.iter().any(|i| i.is_shortcut),
         has_document: items.iter().any(|i| !i.is_shortcut && !i.is_dir),
         walking: false,
+        partial: items.iter().any(|i| i.partial),
     };
     for i in items {
         if i.is_dir {
@@ -150,10 +158,11 @@ impl SetInfo {
         self.size += t.size;
         self.on_disk += t.on_disk;
         self.walking = false;
+        self.partial |= t.partial;
     }
 
     pub fn count_text(&self) -> String {
-        format_contains(self.files, self.folders)
+        format_contains(self.files, self.folders, self.partial)
     }
 
     pub fn type_text(&self) -> String {
@@ -300,6 +309,7 @@ pub fn glance_in(
         size,
         on_disk,
         contains: None,
+        partial: false,
         created: secs(own.created()),
         modified: secs(own.modified()).unwrap_or(0),
         accessed: secs(own.accessed()).unwrap_or(0),
@@ -487,16 +497,16 @@ pub fn can_set_executable(owner: u32, mount: Mount) -> bool {
     (owner == me || me == 0) && !mount.read_only && !mount.noexec && !mount.fixed_modes
 }
 
-/// `set_read_only` down a whole tree. The walk goes by directory fd and never follows a link, so an entry swapped for a symlink mid-walk is skipped; `path` itself is followed. A folder on another device (a drive or share mounted inside) is left alone, its own mode included.
+/// `set_read_only` down a whole tree. The walk goes by directory fd and never follows a link, so an entry swapped for a symlink mid-walk is skipped; a symlink at `path` gets only [`set_read_only`]. A folder on another device (a drive or share mounted inside) is left alone, its own mode included.
 pub fn set_read_only_tree(path: &Path, on: bool) -> std::io::Result<()> {
     use std::os::unix::fs::OpenOptionsExt;
     let top = match std::fs::OpenOptions::new()
         .read(true)
-        .custom_flags(libc::O_DIRECTORY)
+        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
         .open(path)
     {
         Ok(top) => top,
-        Err(e) if e.raw_os_error() == Some(libc::ENOTDIR) => return set_read_only(path, on),
+        Err(e) if not_a_dir(&e) => return set_read_only(path, on),
         Err(e) => return Err(e),
     };
     set_read_only_fd(&top, on)?;
@@ -513,6 +523,16 @@ pub fn set_read_only_tree(path: &Path, on: bool) -> std::io::Result<()> {
         push_tree_entries(std::rc::Rc::new(dir), on, &mut pending);
     }
     Ok(())
+}
+
+/// An `O_DIRECTORY | O_NOFOLLOW` open's refusal of a file or a symlink: Linux answers a symlink with `ENOTDIR` or `ELOOP`.
+fn not_a_dir(e: &std::io::Error) -> bool {
+    matches!(e.raw_os_error(), Some(libc::ENOTDIR | libc::ELOOP))
+}
+
+/// A folder and not a symlink to one: what a tree write and a folder walk may enter.
+pub fn is_real_dir(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|m| m.is_dir())
 }
 
 type PendingDir = (std::rc::Rc<std::fs::File>, std::ffi::CString);
@@ -670,16 +690,16 @@ fn dir_entry_names(dir: &std::fs::File) -> std::io::Result<Vec<std::ffi::CString
     Ok(names)
 }
 
-/// Hide down a whole tree through `.hidden` lists, never a rename. Dotfiles are left alone and dotted folders not entered, so `.git` keeps what it had; `path` itself keeps its own rename. The walk goes by directory fd, never enters a link and stays on `path`'s device.
+/// Hide down a whole tree through `.hidden` lists, never a rename. Dotfiles are left alone and dotted folders not entered, so `.git` keeps what it had; `path` itself keeps its own rename. The walk goes by directory fd, never enters a link (`path` included) and stays on `path`'s device.
 pub fn set_hidden_tree(path: &Path, hide: bool) -> std::io::Result<()> {
     use std::os::unix::fs::OpenOptionsExt;
     let top = match std::fs::OpenOptions::new()
         .read(true)
-        .custom_flags(libc::O_DIRECTORY)
+        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
         .open(path)
     {
         Ok(top) => top,
-        Err(e) if e.raw_os_error() == Some(libc::ENOTDIR) => return Ok(()),
+        Err(e) if not_a_dir(&e) => return Ok(()),
         Err(e) => return Err(e),
     };
     let dev = device_of(&top)?;
@@ -886,12 +906,14 @@ pub fn write_hidden(path: &Path, hide: bool, tree: bool) -> std::io::Result<()> 
     first.map_or(Ok(()), Err)
 }
 
+/// One item's attribute and Hidden writes; `tree` reaches under a real folder only, never through a symlink.
 pub fn write_item(
     path: &Path,
     moves: &AttrMoves,
     hidden: Option<bool>,
     tree: bool,
 ) -> std::io::Result<()> {
+    let tree = tree && is_real_dir(path);
     let lock = moves.read_only == Some(true);
     let before = AttrMoves {
         read_only: moves.read_only.filter(|_| !lock),
@@ -965,7 +987,7 @@ pub fn hidden_name(name: &std::ffi::OsStr, dot: bool) -> std::ffi::OsString {
     out
 }
 
-/// Files, folders, bytes and bytes on disk under `dir`, stopping past `WALK_LIMIT` entries. Slow on a big tree with a cold cache; run it off the event loop.
+/// Files, folders, bytes and bytes on disk under `dir`, stopping with `partial` set at `WALK_LIMIT` entries. Slow on a big tree with a cold cache; run it off the event loop.
 pub fn folder_totals(dir: &Path) -> FolderTotals {
     folder_totals_unless(dir, &AtomicBool::new(false)).unwrap_or_default()
 }
@@ -989,6 +1011,7 @@ pub fn folder_totals_unless(dir: &Path, stop: &AtomicBool) -> Option<FolderTotal
                     folders,
                     size,
                     on_disk,
+                    partial: true,
                 });
             }
             let Ok(m) = e.metadata() else {
@@ -1009,6 +1032,7 @@ pub fn folder_totals_unless(dir: &Path, stop: &AtomicBool) -> Option<FolderTotal
         folders,
         size,
         on_disk,
+        partial: false,
     })
 }
 
@@ -1505,8 +1529,24 @@ pub fn thousands(n: u64) -> String {
     tr!("count", n = n)
 }
 
-pub fn format_contains(files: u64, folders: u64) -> String {
-    tr!("props-contains", files = files, folders = folders)
+/// "3 Files, 1 Folder"; "At least ..." when `partial` ([`FolderTotals::partial`]).
+pub fn format_contains(files: u64, folders: u64, partial: bool) -> String {
+    let partial = if partial { "yes" } else { "no" };
+    tr!(
+        "props-contains",
+        files = files,
+        folders = folders,
+        partial = partial
+    )
+}
+
+/// A formatted `size` worded as a floor when its walk stopped short ([`FolderTotals::partial`]).
+pub fn at_least_size(size: String, partial: bool) -> String {
+    if partial {
+        tr!("props-size-at-least", size = size)
+    } else {
+        size
+    }
 }
 
 /// The Properties sheet's date: "Today, September 10, 2026, 9:32:37 PM" (24-hour when `is_12h` is false).

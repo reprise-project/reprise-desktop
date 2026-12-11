@@ -49,6 +49,7 @@ fn info(is_dir: bool) -> FileInfo {
         size: 140,
         on_disk: 4096,
         contains: is_dir.then_some((0, 1)),
+        partial: false,
         created: Some(1_757_000_000),
         modified: 1_757_000_000,
         accessed: 1_757_000_000,
@@ -162,6 +163,25 @@ fn size_on_disk_reads_like_size() {
         _ => None,
     });
     assert_eq!(size.as_deref(), Some("140 bytes"));
+}
+
+#[test]
+fn a_folder_counted_part_way_reads_at_least() {
+    let mut f = info(true);
+    f.contains = Some((49_999, 1));
+    f.partial = true;
+    let rows = rows(&f, true);
+    let value = |want: &str| {
+        rows.iter().find_map(|r| match r {
+            Row::Pair { label, value, .. } if *label == want => Some(value.clone()),
+            _ => None,
+        })
+    };
+    assert_eq!(
+        value("Contains:").as_deref(),
+        Some("At least 49,999 Files, 1 Folder")
+    );
+    assert_eq!(value("Size:").as_deref(), Some("At least 140 bytes"));
 }
 
 /// A file system with no birth time drops the Created row rather than showing the modification time twice.
@@ -286,7 +306,7 @@ fn a_folders_totals_arrive_after_the_sheet_opens() {
     }
 
     ex.finish_puts(&mut ctx);
-    assert_eq!(row_value(&ex, "v_has"), format_contains(1, 1));
+    assert_eq!(row_value(&ex, "v_has"), format_contains(1, 1, false));
     assert_eq!(row_value(&ex, "v_size"), format_size(5));
     assert_eq!(ex.props.as_ref().map(|p| p.size()), Some(size));
     assert_eq!(
@@ -1072,7 +1092,10 @@ fn properties_over_a_multi_selection_opens_the_combined_sheet() {
     assert_eq!(row_value(&ex, "v_type"), "Multiple Types");
     assert_eq!(row_value(&ex, filesheet::COUNT), filesheet::calculating());
     ex.finish_puts(&mut ctx);
-    assert_eq!(row_value(&ex, filesheet::COUNT), format_contains(3, 1));
+    assert_eq!(
+        row_value(&ex, filesheet::COUNT),
+        format_contains(3, 1, false)
+    );
 
     let p = ex.props.as_mut().expect("the sheet");
     p.sheet
