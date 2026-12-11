@@ -343,16 +343,21 @@ pub(crate) fn restore_into(
 
 /// The folder held as `at`, opened as `dir`: `dir` while that is still the folder, else the
 /// kernel's name for it, as it moved since, when that names the folder.
-fn held_name(at: BorrowedFd, dir: &Path) -> PathBuf {
+pub(crate) fn held_name(at: BorrowedFd, dir: &Path) -> PathBuf {
     let held = stat_fd(at).ok().map(|s| (s.st_dev, s.st_ino));
     let id = |p: &Path| std::fs::metadata(p).ok().map(|m| (m.dev(), m.ino()));
     if held.is_none() || id(dir) == held {
         return dir.to_path_buf();
     }
-    let here = std::fs::read_link(format!("/proc/self/fd/{}", at.as_raw_fd()));
-    here.ok()
-        .filter(|p| p.is_absolute() && id(p) == held)
-        .unwrap_or_else(|| dir.to_path_buf())
+    kernel_name(at).unwrap_or_else(|| dir.to_path_buf())
+}
+
+/// The kernel's name for the folder held as `at`, when that name still leads to it.
+pub(crate) fn kernel_name(at: BorrowedFd) -> Option<PathBuf> {
+    let held = stat_fd(at).ok().map(|s| (s.st_dev, s.st_ino))?;
+    let here = std::fs::read_link(format!("/proc/self/fd/{}", at.as_raw_fd())).ok()?;
+    let id = std::fs::metadata(&here).ok().map(|m| (m.dev(), m.ino()));
+    (here.is_absolute() && id == Some(held)).then_some(here)
 }
 
 /// The folder `path` under the drive's `top`, opened from `top` one step at a time through no
