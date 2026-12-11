@@ -321,7 +321,11 @@ fn the_drop_point_draws_a_bar_at_its_position() {
 fn an_edit_remeasures_only_the_lines_it_touched() {
     let text = TextRenderer::load(&FontConfig::default());
     let m = Metrics::default();
-    let unmeasured = |t: &MultiEdit| t.widths.borrow().px.iter().filter(|w| w.is_none()).count();
+    let unmeasured = |t: &MultiEdit| {
+        let w = t.widths.borrow();
+        let px = &w.slots[w.recent].px;
+        px.iter().filter(|w| w.is_none()).count()
+    };
     let mut t = e("one\ntwo\nthree\nfour");
     widest_px(&text, &m, &t);
     assert_eq!(unmeasured(&t), 0);
@@ -2246,4 +2250,77 @@ fn edits_to_a_long_line_patch_its_steps_as_a_fresh_layout_has_them() {
         t.key(MultiKey::Edit(EditKey::Insert("ab\tc ".into())), &text, &m);
     }
     check(&t, "three edits before a layout");
+}
+
+/// A form memo draws at device px and is read at 1x: each pass keeps its own widths.
+#[test]
+fn passes_at_two_font_sizes_keep_each_one_s_widths() {
+    use crate::access::{ROOT, Tree};
+    let text = TextRenderer::load(&FontConfig::default());
+    let cs = &Theme::default().colors;
+    let m1 = Metrics::default();
+    let m2 = Metrics {
+        font_px: 2 * m1.font_px,
+        ..m1
+    };
+    let line = "lorem ipsum\tdolor sit amet, ".repeat((1 << 20) / 28);
+    let mut t = e(&format!("{line}{}", "\nshort".repeat(200)));
+    t.place(p(3, 2), false);
+    let r = Rect::new(0, 0, 400, 120);
+    let paint = classic_paint(cs, 2);
+    let pass = |t: &MultiEdit| {
+        let lay = layout(&text, &m2, t, Rect::new(0, 0, 800, 240), 2);
+        let mut c = Canvas::new(800, 240);
+        draw(
+            &mut c,
+            &text,
+            &paint,
+            &m2,
+            t,
+            View::default(),
+            &lay,
+            Caret::Shown,
+            None,
+        );
+        let drawn = crate::text::take_scanned();
+        let lay = layout(&text, &m1, t, r, 1);
+        let mut tree = Tree::window("T", (400, 120));
+        access(
+            t,
+            View::default(),
+            &lay,
+            &m1,
+            &text,
+            &mut tree,
+            ROOT,
+            "edit",
+        );
+        pos_at(&text, &m1, t, &lay, View::default(), 100, 10, 1);
+        (drawn, crate::text::take_scanned())
+    };
+    crate::text::take_scanned();
+    pass(&t);
+    let (drawn, read) = pass(&t);
+    assert!(drawn < 1 << 16, "a draw at 2x lays out {drawn} bytes");
+    assert!(read < 1 << 16, "a read at 1x lays out {read} bytes");
+    t.place(p(0, line.len() / 2), false);
+    t.key(MultiKey::Edit(EditKey::Insert("x".into())), &text, &m1);
+    let edited = &t.lines[0];
+    let rt = line_text(&text, edited);
+    for m in [m1, m2] {
+        crate::text::take_scanned();
+        let steps = t.line_steps(&text, &m, 0);
+        let laid = crate::text::take_scanned();
+        assert!(
+            laid < 1 << 16,
+            "{} px: the edit lays out {laid} bytes",
+            m.font_px
+        );
+        assert_eq!(
+            steps.as_deref(),
+            Some(&bounds(rt, &m, edited)[..]),
+            "{} px: the patched steps are a fresh layout's",
+            m.font_px
+        );
+    }
 }
