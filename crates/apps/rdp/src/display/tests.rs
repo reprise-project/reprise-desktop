@@ -748,7 +748,7 @@ struct Coding {
     opened: Opened,
     config: watch::Sender<RemoteDesktop>,
     status: watch::Receiver<Status>,
-    _client: Client,
+    client: Client,
 }
 
 type Opened = Arc<Mutex<Vec<u32>>>;
@@ -805,7 +805,7 @@ fn coding_on(working: &[Backend], (gfx, client): (Gfx, Client), lost: Option<Bac
         opened,
         config,
         status,
-        _client: client,
+        client,
     }
 }
 
@@ -915,6 +915,10 @@ async fn a_live_encoder_change_reopens_on_the_next_frame() {
         "a whole bitmap"
     );
 
+    let (server, events) = &mut c.client;
+    for id in crate::gfx::tests::frame_ids(&crate::gfx::tests::sent(events)) {
+        crate::gfx::tests::acknowledge(server, id, 0);
+    }
     c.config.send_modify(|c| c.encoder = EncoderChoice::Auto);
     c.live.follow_config();
     code(&mut c.live, dmabuf(DRM_FORMAT_MOD_LINEAR)).await;
