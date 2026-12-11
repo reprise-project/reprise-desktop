@@ -332,21 +332,29 @@ impl Sheet {
         self.write();
     }
 
-    /// Take a snapshot from outside: the lists always follow, the values
-    /// only when the page has nothing pending.
+    /// Take a snapshot from outside: the lists always follow, and so does
+    /// every value the user has not changed since the last Apply.
     pub fn refresh(&mut self, snap: &Snapshot) {
         if self.dirty() {
-            // Keep the picks on the devices they named, since the lists
-            // may have grown or shrunk under them.
-            let sink = self.selected_name(true);
-            let source = self.selected_name(false);
+            let rows = [true, false].map(|sink| self.refreshed_row(sink, snap));
             self.applied = snap.clone();
-            self.pending.sink = repoint(&snap.sinks, sink.as_deref());
-            self.pending.source = repoint(&snap.sources, source.as_deref());
+            for (sink, (pick, volume, mute)) in [true, false].into_iter().zip(rows) {
+                self.set_pick(sink, pick);
+                if sink {
+                    (self.pending.sink_volume, self.pending.sink_mute) = (volume, mute);
+                } else {
+                    (self.pending.source_volume, self.pending.source_mute) = (volume, mute);
+                }
+            }
             let applied = &self.applied;
             self.pending
                 .cards
                 .retain(|id, on| applied.cards.iter().any(|c| c.id == *id && c.off == *on));
+            for sink in [true, false] {
+                self.restore_displaced(sink);
+                self.leave_off_devices(sink);
+            }
+            let applied = &self.applied;
             let playing = |key: &String| applied.apps.iter().any(|a| a.key == *key);
             self.pending.app_volume.retain(|k, _| playing(k));
             self.pending.app_mute.retain(|k, _| playing(k));
@@ -702,14 +710,15 @@ impl Sheet {
             (true, p.sink, p.sink_volume, p.sink_mute),
             (false, p.source, p.source_volume, p.source_mute),
         ] {
-            let sel = sel.filter(|&i| self.list(sink).get(i).is_some_and(|d| self.device_on(d)));
-            let default = if sink {
-                self.applied.default_sink.as_deref()
-            } else {
-                self.applied.default_source.as_deref()
-            };
-            let row = (self.list(sink), default, sel);
-            row_changes(self.scale(sink), row, volume, mute, &mut out);
+            let (list, default) = row_of(&self.applied, sink);
+            let sel = sel.filter(|&i| list.get(i).is_some_and(|d| self.device_on(d)));
+            row_changes(
+                self.scale(sink),
+                (list, default, sel),
+                volume,
+                mute,
+                &mut out,
+            );
         }
         let scale = self.scale(true);
         for app in &self.applied.apps {
@@ -794,6 +803,39 @@ impl Sheet {
         match &self.sheet.pages[APPS].item(APP_LIST)?.control {
             Control::ListBox { list, .. } => self.shown_apps.get(list.selected?),
             _ => None,
+        }
+    }
+
+    /// This direction's pick, volume and mute once `snap` replaces `applied`, keeping only what the user changed.
+    fn refreshed_row(&self, sink: bool, snap: &Snapshot) -> (Option<usize>, f64, bool) {
+        let (old_list, old_default) = row_of(&self.applied, sink);
+        let (list, default) = row_of(snap, sink);
+        let pick = self.pick(sink);
+        let old = pick.and_then(|i| old_list.get(i));
+        let moved = pick != default_index(old_list, old_default);
+        let held = old
+            .filter(|_| moved)
+            .and_then(|o| list.iter().position(|d| d.name == o.name));
+        let pick = held.or_else(|| default_index(list, default));
+        let Some(d) = pick.and_then(|i| list.get(i)) else {
+            return (pick, 0.0, false);
+        };
+        let (volume, mute) = if sink {
+            (self.pending.sink_volume, self.pending.sink_mute)
+        } else {
+            (self.pending.source_volume, self.pending.source_mute)
+        };
+        match old.filter(|o| o.name == d.name) {
+            Some(o) => {
+                let scale = self.scale(sink);
+                let volume = if scale.pos(volume) == scale.pos(o.volume) {
+                    d.volume
+                } else {
+                    volume
+                };
+                (pick, volume, if mute == o.mute { d.mute } else { mute })
+            }
+            None => (pick, d.volume, d.mute),
         }
     }
 
@@ -1311,6 +1353,15 @@ fn default_index(list: &[Device], default: Option<&str>) -> Option<usize> {
     default
         .and_then(|n| list.iter().position(|d| d.name == n))
         .or_else(|| (!list.is_empty()).then_some(0))
+}
+
+/// The playback or recording devices of `snap` and the name of their default.
+fn row_of(snap: &Snapshot, sink: bool) -> (&[Device], Option<&str>) {
+    if sink {
+        (&snap.sinks, snap.default_sink.as_deref())
+    } else {
+        (&snap.sources, snap.default_source.as_deref())
+    }
 }
 
 fn repoint(list: &[Device], name: Option<&str>) -> Option<usize> {
@@ -2003,6 +2054,85 @@ mod tests {
         assert_eq!(
             s.event(propsheet::Event::Apply),
             Outcome::Apply(vec![Change::Default(51)])
+        );
+    }
+
+    #[test]
+    fn a_refresh_never_picks_a_device_on_a_card_pending_off() {
+        let mut snap = fixture();
+        snap.sinks
+            .push(dev(53, "headset", "Headset", 0.7, false, Some(42)));
+        snap.cards.push(card(42, "Headset Card", false));
+        let mut s = sheet(&snap);
+        select(&mut s, SINK.list, 2);
+        press_button(&mut s, SINK.toggle);
+        assert_eq!(s.pending.sink, Some(1), "the speaker stays picked");
+
+        let mut next = snap.clone();
+        next.default_sink = Some("headset".into());
+        s.refresh(&next);
+
+        assert_eq!(s.pending.sink, Some(0), "the first device still on");
+        assert_eq!(
+            s.event(propsheet::Event::Apply),
+            Outcome::Apply(vec![Change::Profile(42, 0), Change::Default(51)])
+        );
+    }
+
+    fn toggle_mpv_mute(s: &mut Sheet) {
+        select_app(s, 1);
+        s.sheet.open_mut().focus_id(APP_MUTE);
+        let ev = s.sheet.key(form::Key::Space, None);
+        s.event(ev);
+        assert!(s.dirty());
+    }
+
+    #[test]
+    fn a_refresh_after_a_program_change_keeps_the_device_rows_fresh() {
+        let mut unplugged = playing();
+        unplugged.sinks.remove(1);
+        unplugged.default_sink = Some("auto_null".into());
+        let mut turned_down = playing();
+        turned_down.sinks[1].volume = 0.25;
+        turned_down.sinks[1].mute = true;
+        turned_down.sources[0].volume = 0.4;
+        let mut moved = playing();
+        moved.default_sink = Some("auto_null".into());
+        moved.sinks[0].volume = 0.6;
+
+        for (what, next) in [
+            ("default unplugged", unplugged),
+            ("levels changed", turned_down),
+            ("default moved", moved),
+        ] {
+            let mut s = sheet(&playing());
+            toggle_mpv_mute(&mut s);
+            s.refresh(&next);
+            assert_eq!(
+                s.event(propsheet::Event::Apply),
+                Outcome::Apply(vec![Change::Mute(92, false)]),
+                "{what}: only the program's mute is written"
+            );
+        }
+    }
+
+    #[test]
+    fn a_picked_default_that_leaves_falls_back_to_the_new_default_and_its_levels() {
+        let mut s = sheet(&playing());
+        select(&mut s, SINK.list, 0);
+        press_button(&mut s, SINK.set_default);
+        toggle_mpv_mute(&mut s);
+
+        let mut next = playing();
+        next.sinks.remove(0);
+        next.sinks[0].volume = 0.25;
+        s.refresh(&next);
+
+        assert_eq!(s.pending.sink, Some(0), "speaker");
+        assert_eq!((s.pending.sink_volume, s.pending.sink_mute), (0.25, false));
+        assert_eq!(
+            s.event(propsheet::Event::Apply),
+            Outcome::Apply(vec![Change::Mute(92, false)])
         );
     }
 
