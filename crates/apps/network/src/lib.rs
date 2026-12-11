@@ -769,6 +769,7 @@ impl NetApp {
                     why,
                     note,
                 } => self.wifi_saved(&conn_path, why, note),
+                nm::NmMsg::VpnSaved { name, note } => self.tell(&name, &note),
                 nm::NmMsg::Keys { list, why } => {
                     if let Some(d) = &mut self.keys {
                         d.show(list, why);
@@ -2458,6 +2459,25 @@ mod tests {
         assert_eq!(text, "Insufficient privileges.");
         let (b, _) = app.notices.up().unwrap();
         assert_eq!(b.title, "Could not rename Network Connections");
+    }
+
+    #[test]
+    fn a_vpn_saved_with_its_secret_in_the_profile_says_so_in_a_box_named_for_it() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut app = NetApp {
+            nm_rx: Some(rx),
+            ..NetApp::default()
+        };
+        tx.send(nm::NmMsg::VpnSaved {
+            name: "Office".into(),
+            note: "In the keyfile.".into(),
+        })
+        .unwrap();
+        app.event(repriseapp::MAIN, Event::Wake, &mut test_ctx(folder::CLIENT));
+        let (text, _) = shown(&app).expect("a box is up");
+        assert_eq!(text, "In the keyfile.");
+        let (b, _) = app.notices.up().unwrap();
+        assert_eq!(b.title, "Office");
     }
 
     #[test]
