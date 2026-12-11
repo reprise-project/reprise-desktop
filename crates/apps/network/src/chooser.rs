@@ -423,7 +423,7 @@ impl Chooser {
                 &ctx.theme.controls(),
             );
             let hit = taskpane::hit(&self.pane, &lay, x, y);
-            return match self.pane.click(hit) {
+            return match self.pane.click(hit, &lay) {
                 taskpane::Event::Row(0, 0) => Outcome::Rescan,
                 taskpane::Event::None => Outcome::None,
                 _ => Outcome::Redraw,

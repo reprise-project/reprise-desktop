@@ -50,6 +50,7 @@ impl Row {
     }
 }
 
+/// What a section holds: links, or the Details pane's plain lines (bold when flagged); an empty line is the 5 px gap between groups.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Body {
     Links(Vec<Row>),
@@ -80,7 +81,7 @@ impl Section {
         }
     }
 
-    /// What a section holds: links, or the Details pane's plain lines (bold when flagged); an empty line is the 5 px gap between groups.
+    /// A links section with no links is hidden: no header or body, but the gap under it stays.
     pub fn hidden(&self) -> bool {
         matches!(&self.body, Body::Links(rows) if rows.is_empty())
     }
@@ -89,7 +90,7 @@ impl Section {
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct TaskPane {
     pub sections: Vec<Section>,
-    /// A links section with no links is hidden: no header or body, but the gap under it stays.
+    /// How far the sections are scrolled up, in px; [`layout`] holds it inside the content.
     pub top: i32,
     pub hot: Option<(usize, usize)>,
     pub hot_header: Option<usize>,
@@ -122,8 +123,17 @@ pub struct Layout {
     pub lines: Vec<Vec<(Cut<'static>, bool)>>,
     pub bodies: Vec<Rect>,
     pub content_h: i32,
+    /// The scroll offset the rects were laid out at: [`TaskPane::top`] held inside `0..=max_top()`.
+    pub top: i32,
     pub scrollbar: Option<Rect>,
     pub thumb_min: i32,
+}
+
+impl Layout {
+    /// The furthest `top` scrolls: the last section's gap meets the frame's bottom.
+    fn max_top(&self) -> i32 {
+        (self.content_h - self.frame.height).max(0)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -182,7 +192,7 @@ pub fn icon_px(u: TextUnits) -> i32 {
     u.icon(ICON)
 }
 
-/// Every section's header, body and rows inside `r`, offset by `tp.top`. When the sections need more room than `r` has, a scrollbar takes the pane's right edge and the layout is redone in what is left.
+/// Every section's header, body and rows inside `r`, offset by `tp.top` held inside the content. When the sections need more room than `r` has, a scrollbar takes the pane's right edge and the layout is redone in what is left.
 pub fn layout(tp: &TaskPane, text: &TextRenderer, px: u32, r: Rect, cm: &ControlMetrics) -> Layout {
     let links = tp.sections.iter().filter_map(|s| match &s.body {
         Body::Links(rows) => Some(rows),
@@ -193,21 +203,28 @@ pub fn layout(tp: &TaskPane, text: &TextRenderer, px: u32, r: Rect, cm: &Control
     } else {
         ICON
     };
-    let mut lay = lay_in(tp, text, px, r, None, &cm.task, icon);
+    let lay_at = |top, sb| lay_in(tp, text, px, r, sb, top, &cm.task, icon);
+    let mut lay = lay_at(tp.top, None);
     if lay.content_h > r.height {
         let sb = Rect::new(r.right() - cm.scroll, r.y, cm.scroll, r.height);
-        lay = lay_in(tp, text, px, r, Some(sb), &cm.task, icon);
+        lay = lay_at(tp.top, Some(sb));
+    }
+    let top = tp.top.clamp(0, lay.max_top());
+    if top != tp.top {
+        lay = lay_at(top, lay.scrollbar);
     }
     lay.thumb_min = cm.thumb_min;
     lay
 }
 
+#[allow(clippy::too_many_arguments)]
 fn lay_in(
     tp: &TaskPane,
     text: &TextRenderer,
     px: u32,
     r: Rect,
     sb: Option<Rect>,
+    top: i32,
     tm: &TaskMetrics,
     icon: i32,
 ) -> Layout {
@@ -224,10 +241,11 @@ fn lay_in(
         text_dx: tm.text_dx,
         line_h: tm.line,
         icon,
+        top,
         scrollbar: sb,
         ..Default::default()
     };
-    let mut y = r.y + tm.top - tp.top;
+    let mut y = r.y + tm.top - top;
     for s in &tp.sections {
         if s.hidden() {
             lay.headers.push(Rect::new(sect_x, y, sect_w, 0));
@@ -288,7 +306,7 @@ fn lay_in(
         lay.lines.push(body_lines);
         y += body_h + GAP;
     }
-    lay.content_h = y + tp.top - r.y;
+    lay.content_h = y + top - r.y;
     lay
 }
 
@@ -300,7 +318,7 @@ pub fn hit(tp: &TaskPane, lay: &Layout, x: i32, y: i32) -> Hit {
         let parts = scrollbar_parts(
             sb,
             1,
-            tp.top.max(0) as usize,
+            lay.top as usize,
             view,
             lay.content_h.max(0) as usize,
             false,
@@ -368,8 +386,8 @@ impl TaskPane {
     /// itself, as a click on them does.
     pub fn activate(&mut self) -> Event {
         match self.focus {
-            Some(Stop::Header(i)) => self.click(Hit::Header(i)),
-            Some(Stop::Row(i, j)) => self.click(Hit::Row(i, j)),
+            Some(Stop::Header(i)) => self.press(Hit::Header(i)),
+            Some(Stop::Row(i, j)) => self.press(Hit::Row(i, j)),
             None => Event::None,
         }
     }
@@ -380,14 +398,40 @@ impl TaskPane {
             return;
         };
         if r.y < lay.frame.y {
-            self.top = (self.top - (lay.frame.y - r.y)).max(0);
+            self.scroll(r.y - lay.frame.y, lay);
         } else if r.bottom() > lay.frame.bottom() {
-            self.top += (r.bottom() - lay.frame.bottom()).min(r.y - lay.frame.y);
+            self.scroll(
+                (r.bottom() - lay.frame.bottom()).min(r.y - lay.frame.y),
+                lay,
+            );
         }
     }
 
-    /// Act on a click: a header collapses or expands its section, an enabled link reports itself, an arrow scrolls. The host re-lays out and clamps `top` against `content_h`; only the top end is clamped here.
-    pub fn click(&mut self, hit: Hit) -> Event {
+    /// Scrolls `dy` px down (up when negative) from where `lay` shows the pane, held inside its
+    /// content; gives whether the pane moved. The host lays out again after.
+    pub fn scroll(&mut self, dy: i32, lay: &Layout) -> bool {
+        let top = lay.top.saturating_add(dy).clamp(0, lay.max_top());
+        let moved = top != lay.top;
+        self.top = top;
+        moved
+    }
+
+    /// Act on a click on `lay`: a header collapses or expands its section, an enabled link reports itself, an arrow scrolls.
+    pub fn click(&mut self, hit: Hit, lay: &Layout) -> Event {
+        let dy = match hit {
+            Hit::ScrollUp => -SCROLL_STEP,
+            Hit::ScrollDown => SCROLL_STEP,
+            _ => return self.press(hit),
+        };
+        if self.scroll(dy, lay) {
+            Event::Redraw
+        } else {
+            Event::None
+        }
+    }
+
+    /// A header or link pressed, by click or key.
+    fn press(&mut self, hit: Hit) -> Event {
         match hit {
             Hit::Header(i) => {
                 if let Some(s) = self.sections.get_mut(i) {
@@ -402,15 +446,7 @@ impl TaskPane {
                 }
                 _ => Event::None,
             },
-            Hit::ScrollUp => {
-                self.top = (self.top - SCROLL_STEP).max(0);
-                Event::Redraw
-            }
-            Hit::ScrollDown => {
-                self.top += SCROLL_STEP;
-                Event::Redraw
-            }
-            Hit::Scrollbar | Hit::Nothing => Event::None,
+            _ => Event::None,
         }
     }
 }
@@ -524,7 +560,7 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, tp: &TaskPane, lay: 
             c,
             p,
             sb.scaled(s),
-            tp.top.max(0) as usize,
+            lay.top as usize,
             view,
             lay.content_h.max(0) as usize,
             None,
@@ -1172,17 +1208,17 @@ mod tests {
         let lay = layout(&tp, &text, px, PANE, &ControlMetrics::CLASSIC);
         let h = hit(&tp, &lay, 100, HEADER0_Y + 5);
         assert_eq!(h, Hit::Header(0));
-        assert_eq!(tp.click(h), Event::Toggle(0));
+        assert_eq!(tp.click(h, &lay), Event::Toggle(0));
         assert!(!tp.sections[0].open);
-        assert_eq!(tp.click(h), Event::Toggle(0));
+        assert_eq!(tp.click(h, &lay), Event::Toggle(0));
         assert!(tp.sections[0].open);
         let h = hit(&tp, &lay, LINK_INK_X, ROW_TOPS[1] + 4);
         assert_eq!(h, Hit::Row(0, 1));
-        assert_eq!(tp.click(h), Event::Row(0, 1));
+        assert_eq!(tp.click(h, &lay), Event::Row(0, 1));
         if let Body::Links(rows) = &mut tp.sections[0].body {
             rows[1].enabled = false;
         }
-        assert_eq!(tp.click(h), Event::None);
+        assert_eq!(tp.click(h, &lay), Event::None);
         assert_eq!(hit(&tp, &lay, 100, BODY0_BORDER + 6), Hit::Nothing);
         assert_eq!(hit(&tp, &lay, 100, PANE.y + 2), Hit::Nothing);
     }
@@ -1226,16 +1262,63 @@ mod tests {
         assert_eq!(hit(&tp, &lay, sb.x + 2, sb.bottom() - 2), Hit::ScrollDown);
         assert_eq!(hit(&tp, &lay, sb.x + 2, sb.y + 60), Hit::Scrollbar);
         let mut tp2 = tp.clone();
-        assert_eq!(tp2.click(Hit::ScrollDown), Event::Redraw);
+        assert_eq!(tp2.click(Hit::ScrollDown, &lay), Event::Redraw);
         assert_eq!(tp2.top, ROW_H);
-        assert_eq!(tp2.click(Hit::ScrollUp), Event::Redraw);
+        let down = layout(&tp2, &text, px, short, &ControlMetrics::CLASSIC);
+        assert_eq!(tp2.click(Hit::ScrollUp, &down), Event::Redraw);
         assert_eq!(tp2.top, 0);
-        assert_eq!(tp2.click(Hit::ScrollUp), Event::Redraw);
+        assert_eq!(tp2.click(Hit::ScrollUp, &lay), Event::None);
         assert_eq!(tp2.top, 0, "never above the first section");
         tp2.top = 40;
         let scrolled = layout(&tp2, &text, px, short, &ControlMetrics::CLASSIC);
         assert_eq!(scrolled.headers[0].y, lay.headers[0].y - 40);
         assert_eq!(scrolled.content_h, lay.content_h);
+    }
+
+    #[test]
+    fn a_fitting_task_pane_does_not_scroll() {
+        let (theme, text) = renderer();
+        let mut tp = pane();
+        let px = theme.fonts.size_px;
+        let lay = layout(&tp, &text, px, PANE, &ControlMetrics::CLASSIC);
+        assert_eq!(lay.scrollbar, None);
+        assert!(!tp.scroll(60, &lay), "a pane that fits stays put");
+        assert_eq!(tp.click(Hit::ScrollDown, &lay), Event::None);
+        let after = layout(&tp, &text, px, PANE, &ControlMetrics::CLASSIC);
+        assert_eq!(after.headers[0].y, lay.headers[0].y);
+        tp.top = 60;
+        let stale = layout(&tp, &text, px, PANE, &ControlMetrics::CLASSIC);
+        assert_eq!(
+            stale.headers[0].y, lay.headers[0].y,
+            "a top past the content lays out from the top"
+        );
+    }
+
+    #[test]
+    fn an_overflowing_task_pane_stops_at_its_end() {
+        let (theme, text) = renderer();
+        let mut tp = pane();
+        let px = theme.fonts.size_px;
+        let short = Rect::new(0, 82, 200, 200);
+        for _ in 0..100 {
+            let lay = layout(&tp, &text, px, short, &ControlMetrics::CLASSIC);
+            tp.click(Hit::ScrollDown, &lay);
+        }
+        let lay = layout(&tp, &text, px, short, &ControlMetrics::CLASSIC);
+        let last = lay.bodies.last().expect("the pane has sections");
+        assert_eq!(
+            last.bottom(),
+            short.bottom() - GAP,
+            "the last body ends GAP above the frame's bottom"
+        );
+        assert_eq!(tp.click(Hit::ScrollDown, &lay), Event::None);
+        assert_eq!(tp.click(Hit::ScrollUp, &lay), Event::Redraw);
+        let back = layout(&tp, &text, px, short, &ControlMetrics::CLASSIC);
+        assert_eq!(
+            back.headers[0].y,
+            lay.headers[0].y + SCROLL_STEP,
+            "one step up moves the sections at once"
+        );
     }
 
     #[test]

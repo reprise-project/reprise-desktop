@@ -530,7 +530,7 @@ impl Folder {
         if pane_r.contains(x, y) && button == BTN_LEFT {
             let lay = self.pane_layout(ctx);
             let hit = taskpane::hit(&self.pane, &lay, x, y);
-            return match self.pane.click(hit) {
+            return match self.pane.click(hit, &lay) {
                 taskpane::Event::Row(TASKS, j) => {
                     let a = self.tasks.get(j).cloned().flatten();
                     self.act(a)
