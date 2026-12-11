@@ -77,6 +77,7 @@ pub fn is_input(ev: &Event) -> bool {
             | Event::DragEnter { .. }
             | Event::DragMotion { .. }
             | Event::DragFiles { .. }
+            | Event::DragLanded { .. }
             | Event::DragDrop { .. }
             | Event::CloseRequest
     )

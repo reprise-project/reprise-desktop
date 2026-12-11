@@ -98,7 +98,7 @@ impl Notepad {
                 }
                 self.answer()
             }
-            Event::DragLeave => {
+            Event::DragLeave { .. } => {
                 self.hover = None;
                 Reply::redraw()
             }
@@ -176,7 +176,7 @@ impl Notepad {
 mod tests {
     use crate::tests::test_ctx;
     use crate::{Ask, MAIN, Notepad};
-    use repriseapp::{Actions, App, DragAction, DropKind, Dropped, Event, Offered};
+    use repriseapp::{Actions, App, DragAction, DropId, DropKind, Dropped, Event, Offered};
     use std::path::PathBuf;
 
     fn enter(offered: Offered) -> Event {
@@ -213,6 +213,7 @@ mod tests {
             data,
             action,
             source: Actions::ALL,
+            drop: DropId(0),
         }
     }
 
@@ -285,7 +286,7 @@ mod tests {
     fn leaving_clears_the_drop_point() {
         let (mut np, mut ctx) = (Notepad::new(None), test_ctx());
         np.event(MAIN, enter(TEXT), &mut ctx);
-        let r = np.event(MAIN, Event::DragLeave, &mut ctx);
+        let r = np.event(MAIN, Event::DragLeave { landed: None }, &mut ctx);
         assert!(np.hover.is_none());
         assert!(r.redraw);
     }
@@ -339,7 +340,7 @@ mod tests {
         np.event(MAIN, at(x, lay.inner.y + 2), &mut ctx);
         np.event(MAIN, Event::Tick, &mut ctx);
         assert_eq!(np.view.top, 2);
-        np.event(MAIN, Event::DragLeave, &mut ctx);
+        np.event(MAIN, Event::DragLeave { landed: None }, &mut ctx);
         let r = np.event(MAIN, Event::Tick, &mut ctx);
         assert!(!r.tick);
         assert_eq!(np.view.top, 2);

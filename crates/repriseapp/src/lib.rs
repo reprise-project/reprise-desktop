@@ -142,7 +142,9 @@ pub use clipboard::{
 pub use ctx::{Ctx, Poster, Waker};
 pub use deliver::{TICK_MS, fake_focus_cues, focus_cues};
 pub use dnd::{Accept, Actions, DragAction, DragOut, DropKind, Dropped, Offered, Staged, Uri};
-pub use event::{BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, Event, FinePoint, KeyInput, Mods, PointerInput};
+pub use event::{
+    BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, DropId, Event, FinePoint, KeyInput, Mods, PointerInput,
+};
 pub use fielddrop::{DropForm, FileDrop};
 pub use flyout::FlyoutPoint;
 pub use hangup::{compositor_pid, rescue_wait};
@@ -434,6 +436,8 @@ struct Host {
     /// When the open menu's hovered row opens or closes a submenu, and the timer that wakes for it.
     menu_hover: Option<(std::time::Instant, RegistrationToken)>,
     asked_drop: Option<Asked>,
+    /// The id the next drop lands as.
+    next_drop: u64,
     /// The file dialog's box ([`filebox`]) and the window of the dialog it is over.
     file_box: Option<(WinId, Child)>,
     ticking: Vec<WinId>,

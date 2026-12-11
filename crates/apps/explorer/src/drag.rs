@@ -8,7 +8,7 @@ use crate::window::Popup;
 use crate::{BTN_LEFT, DRAG_SLOP, Explorer};
 use repriseapp::listjob::Job;
 use repriseapp::{
-    Accept, Actions, Ctx, DragAction, DragOut, DropKind, Dropped, Offered, Staged, Uri,
+    Accept, Actions, Ctx, DragAction, DragOut, DropId, DropKind, Dropped, Offered, Staged, Uri,
 };
 use repriseapp::{Reply, fielddrop};
 use reprisefs::deadline::Gate;
@@ -57,6 +57,21 @@ pub struct Incoming {
     pub own: bool,
     pub paths: Option<Vec<PathBuf>>,
     pub at: (i32, i32),
+}
+
+/// Where a drop goes, picked when it landed ([`Explorer::drag_landed`]), with what its drag
+/// offered, since another drag can come over the window before its data arrives.
+pub struct Landed {
+    pub on: LandedOn,
+    pub link: bool,
+    pub own: bool,
+}
+
+pub enum LandedOn {
+    /// `closed_tab` when it was a closed tab's, whose folder can go before the data comes.
+    Folder { dir: PathBuf, closed_tab: bool },
+    /// The address field, at this byte of its text.
+    Address(usize),
 }
 
 /// How long a drop menu waits for the keyboard (the raise it asked for, or its grab) before the
@@ -756,6 +771,50 @@ impl Explorer {
         Reply::redraw()
     }
 
+    /// The drag left, or drop `landed` brought no data and is forgotten; its drag already ended
+    /// when it landed, so the drag over the window now stays.
+    pub(crate) fn drag_gone(&mut self, landed: Option<DropId>) -> Reply {
+        match landed {
+            Some(drop) => {
+                self.landed.remove(&drop);
+                Reply::none()
+            }
+            None => self.drag_leave(),
+        }
+    }
+
+    /// The drag was dropped at (`x`, `y`) as `drop`, and ends: what it lands on is picked now,
+    /// since the view and the next drag can change it before the data arrives.
+    pub(crate) fn drag_landed(&mut self, x: i32, y: i32, drop: DropId, ctx: &Ctx) -> Reply {
+        let on = self.landing(x, y, ctx);
+        let (link, own) = self
+            .incoming
+            .as_ref()
+            .map_or((false, false), |i| (i.offered.link, i.own));
+        if let Some(on) = on {
+            self.landed.insert(drop, Landed { on, link, own });
+        }
+        self.drag_leave()
+    }
+
+    /// What a drop at (`x`, `y`) lands on: the address field where it shows the drop caret,
+    /// else the folder under it.
+    fn landing(&self, x: i32, y: i32, ctx: &Ctx) -> Option<LandedOn> {
+        if let (Some(caret), Some(al)) = (self.address.combo.drop_x, self.address_layout(ctx)) {
+            let px = ctx.theme.fonts.size_px;
+            let at = self
+                .address
+                .combo
+                .edit_index(&ctx.text, px, caret - al.combo.text.x);
+            return Some(LandedOn::Address(at));
+        }
+        let paths = self.incoming.as_ref().and_then(|i| i.paths.clone());
+        let over = self.drag_target(x, y, &paths.unwrap_or_default(), ctx)?;
+        let closed_tab = matches!(over, Target::Tab(i) if i != self.tabs.strip.open);
+        let dir = self.target_dir(&over)?;
+        Some(LandedOn::Folder { dir, closed_tab })
+    }
+
     /// Lights the segment of crumb `i` as the drop's target, or none; true when that changed.
     fn light_crumb(&mut self, i: Option<usize>) -> bool {
         if self.crumb_drop == i {
@@ -858,18 +917,21 @@ impl Explorer {
         }
     }
 
+    /// The data of `drop`: it goes where it landed ([`Explorer::drag_landed`]), and a drop that
+    /// landed on nothing is refused.
     pub(crate) fn drag_drop(
         &mut self,
         (x, y): (i32, i32),
         data: Dropped,
         action: DragAction,
         source: Actions,
+        drop: DropId,
         ctx: &mut Ctx,
     ) -> Reply {
-        let (link, own) = self
-            .incoming
-            .as_ref()
-            .map_or((false, false), |i| (i.offered.link, i.own));
+        let asks = action == DragAction::Ask;
+        let Some(Landed { on, link, own }) = self.landed.remove(&drop) else {
+            return nothing(asks);
+        };
         let (action, source) = match link {
             true => (
                 match action {
@@ -883,17 +945,15 @@ impl Explorer {
             ),
             false => (action, source),
         };
-        if self.address.combo.drop_x.is_some() {
-            return self.address_drop(&data, action, ctx);
-        }
-        self.drag_leave();
-        let (paths, links) = split_drop(data);
-        let over = self.drag_target(x, y, &paths, ctx);
-        let dir = over.and_then(|t| self.target_dir(&t));
-        let asks = action == DragAction::Ask;
-        let Some(dir) = dir.filter(|d| !self.stale_tab(over, &paths, d, ctx)) else {
-            return nothing(asks);
+        let (dir, closed_tab) = match on {
+            LandedOn::Address(at) => return self.address_drop(&data, at, action, ctx),
+            LandedOn::Folder { dir, closed_tab } => (dir, closed_tab),
         };
+        let (paths, links) = split_drop(data);
+        // The files may be known only now, so the folder picked at the landing is checked again.
+        if !self.takes_drop(&paths, &dir) || closed_tab && self.gone(&dir, ctx) {
+            return nothing(asks);
+        }
         let links = if source.copy { links } else { Vec::new() };
         if paths.is_empty() {
             if links.is_empty() {
@@ -1136,17 +1196,13 @@ impl Explorer {
         }
     }
 
-    /// A drop on the address field: its text, or the files' paths, go in at the drop caret and
-    /// the field takes the keyboard.
-    fn address_drop(&mut self, data: &Dropped, action: DragAction, ctx: &Ctx) -> Reply {
-        let took = self.address_layout(ctx).is_some_and(|al| {
-            let px = ctx.theme.fonts.size_px;
-            let line = fielddrop::line(data);
-            self.address
-                .combo
-                .drop_text(&al.combo, &line, &ctx.text, px)
-        });
-        self.drag_leave();
+    /// A drop on the address field: its text, or the files' paths, go in at byte `at`, where the
+    /// drop caret was when it landed, and the field takes the keyboard.
+    fn address_drop(&mut self, data: &Dropped, at: usize, action: DragAction, ctx: &Ctx) -> Reply {
+        let shows = self.address_layout(ctx).is_some();
+        let line = fielddrop::line(data);
+        let edit = self.address.combo.edit.as_mut().filter(|_| shows);
+        let took = edit.is_some_and(|e| e.drop_text(at, &line));
         if took {
             self.focus = crate::Focus::Address;
         }
@@ -1213,6 +1269,12 @@ impl Explorer {
     ) -> bool {
         matches!(over, Some(Target::Tab(i)) if i != self.tabs.strip.open)
             && self.facts(paths, dir, ctx).is_some_and(|f| f.gone)
+    }
+
+    /// Whether folder `dir` is gone, read afresh; not when the read outlasts the listing wait.
+    fn gone(&self, dir: &Path, ctx: &Ctx) -> bool {
+        let dir = dir.to_path_buf();
+        matches!(self.read_job(ctx, move || !dir.exists()), Ok(true))
     }
 
     pub(crate) fn drag_target(

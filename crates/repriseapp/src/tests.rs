@@ -1028,6 +1028,7 @@ fn a_modal_child_refuses_drags_over_the_windows_behind_it() {
         data: Dropped::Text(String::new()),
         action: DragAction::Copy,
         source: Actions::ALL,
+        drop: crate::DropId(0),
     };
     assert!(input_blocked(
         &drop,
@@ -1042,7 +1043,7 @@ fn a_modal_child_refuses_drags_over_the_windows_behind_it() {
         false
     ));
     assert!(!input_blocked(
-        &Event::DragLeave,
+        &Event::DragLeave { landed: None },
         Some(WinId::named("error")),
         MAIN,
         false

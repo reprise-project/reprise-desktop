@@ -132,6 +132,10 @@ impl PointerInput {
     }
 }
 
+/// One drop on a window, from its `DragLanded` to its `DragDrop` or `DragLeave`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct DropId(pub u64);
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
     Key(KeyInput),
@@ -206,8 +210,20 @@ pub enum Event {
     DragFiles {
         paths: Vec<PathBuf>,
     },
-    DragLeave,
-    /// The drag was dropped here; this ends it the way `DragLeave` would.
+    /// The drag left, or `landed` names a drop whose data does not come.
+    DragLeave {
+        landed: Option<DropId>,
+    },
+    /// The drag was dropped here at `(x, y)`; its data follows in the `DragDrop` with the same
+    /// `drop`, or a `DragLeave` naming it. This ends the drag the way `DragLeave` would. The data
+    /// can take minutes and the next drag can come first, so a program picks the drop's target
+    /// now and keeps it under `drop`.
+    DragLanded {
+        x: i32,
+        y: i32,
+        drop: DropId,
+    },
+    /// The data of drop `drop`, which landed here at `(x, y)`.
     /// With `DragAction::Ask` the program asks the user, then answers
     /// with [`Reply::answer_drop`](crate::Reply::answer_drop) (now or later), picking among
     /// `source`, what the dragging program allows (a drop menu greys the
@@ -218,6 +234,7 @@ pub enum Event {
         data: Dropped,
         action: DragAction,
         source: Actions,
+        drop: DropId,
     },
     /// A drag dropped on a field of the window's `Extended::drop_form` changed it (`Changed`
     /// with the field's id), as a key or paste in it would; `Extended::drop_file_dialog`'s File

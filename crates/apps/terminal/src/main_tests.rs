@@ -2190,6 +2190,7 @@ fn a_drop_types_its_paths_as_a_bracketed_paste_and_raises_the_window() {
                 move_: false,
                 ask: true,
             },
+            drop: repriseapp::DropId(0),
         },
         &mut ctx,
     );

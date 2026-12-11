@@ -411,7 +411,7 @@ impl Notepad {
             Event::DragEnter { .. }
             | Event::DragMotion { .. }
             | Event::DragFiles { .. }
-            | Event::DragLeave
+            | Event::DragLeave { .. }
             | Event::DragDrop { .. } => self.drop_event(ev, ctx),
             Event::Tick if self.dragging.is_some() => self.select_drag(true, ctx),
             Event::Tick => self.drop_event(ev, ctx),
@@ -422,6 +422,7 @@ impl Notepad {
             Event::PastedFiles(..)
             | Event::PastedImage(_)
             | Event::FieldDropped(_)
+            | Event::DragLanded { .. }
             | Event::Wake
             | Event::DragEnd { .. }
             | Event::DropCancelled

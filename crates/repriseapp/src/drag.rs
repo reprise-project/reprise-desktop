@@ -5,8 +5,8 @@ use crate::draw::copy_pixels;
 use crate::shmpool;
 use crate::sizing::MAX_SIDE;
 use crate::{
-    Accept, Actions, BTN_LEFT, DragAction, DragOut, DropKind, Dropped, Event, Host, Mods, Offered,
-    PointerInput, URI_LIST, WinId, dnd,
+    Accept, Actions, BTN_LEFT, DragAction, DragOut, DropId, DropKind, Dropped, Event, Host, Mods,
+    Offered, PointerInput, URI_LIST, WinId, dnd,
 };
 use reprisekit::raster::Canvas;
 use smithay_client_toolkit::{
@@ -295,20 +295,21 @@ impl Host {
         inc.offer.set_actions(actions, preferred);
     }
 
-    /// The data of a drop on `win` arrived (None when the read failed):
+    /// The data of drop `d` arrived (None when the read failed):
     /// hand it over, then finish the drop, unless it asks and waits for
     /// `Reply::answer_drop`. A drop whose offer is gone, whose read
     /// failed, or that the window cannot take (closed, or behind a modal
-    /// child) is cancelled, and the window hears `DragLeave` instead.
-    fn dropped(
-        &mut self,
-        win: WinId,
-        offer: WlDataOffer,
-        (x, y): (i32, i32),
-        source: Actions,
-        data: Option<Dropped>,
-        action: DragAction,
-    ) {
+    /// child) is cancelled, and the window hears a `DragLeave` naming it instead.
+    fn land(&mut self, d: Landing, data: Option<Dropped>) {
+        let Landing {
+            win,
+            drop,
+            offer,
+            pos: (x, y),
+            source,
+            action,
+            ..
+        } = d;
         let ev = data
             .filter(|_| offer.is_alive())
             .map(|data| Event::DragDrop {
@@ -317,10 +318,11 @@ impl Host {
                 data,
                 action,
                 source,
+                drop,
             });
         let Some(ev) = ev.filter(|ev| self.slot_of_id(win) && !self.gated(win, ev)) else {
             offer.destroy();
-            self.send(win, Event::DragLeave);
+            self.send(win, Event::DragLeave { landed: Some(drop) });
             return;
         };
         if action == DragAction::Ask {
@@ -458,7 +460,8 @@ impl Host {
             Err(e) => {
                 log::warn!("drop: no pipe for {mime}: {e}");
                 d.offer.destroy();
-                self.send(d.win, Event::DragLeave);
+                let landed = Some(d.drop);
+                self.send(d.win, Event::DragLeave { landed });
                 return;
             }
         };
@@ -489,10 +492,6 @@ impl Host {
                 }
             },
         );
-    }
-
-    fn land(&mut self, d: Landing, data: Option<Dropped>) {
-        self.dropped(d.win, d.offer, d.pos, d.source, data, d.action);
     }
 }
 
@@ -565,7 +564,7 @@ impl DataDeviceHandler for Host {
 
     fn leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice) {
         if let Some(inc) = self.drag_in.take() {
-            self.send(inc.win, Event::DragLeave);
+            self.send(inc.win, Event::DragLeave { landed: None });
         }
     }
 
@@ -596,14 +595,19 @@ impl DataDeviceHandler for Host {
             time: 0,
             mods: Mods::default(),
         });
-        let held = self.app.holds_back(inc.win, &press);
+        let drop = DropId(self.next_drop);
+        let landed = Event::DragLanded { x, y, drop };
+        // A window behind a modal child refuses the drop now: it ends its drag as it lands.
+        let held = self.app.holds_back(inc.win, &press) || self.gated(inc.win, &landed);
         let (Some((accept, mime)), Some(action), false) = (inc.accept, inc.action, held) else {
             inc.offer.destroy();
-            self.send(inc.win, Event::DragLeave);
+            self.send(inc.win, Event::DragLeave { landed: None });
             return;
         };
+        self.next_drop += 1;
         let landing = Landing {
             win: inc.win,
+            drop,
             uris: inc.mimes.iter().any(|m| m == URI_LIST),
             offer: inc.offer,
             pos: inc.pos,
@@ -613,12 +617,14 @@ impl DataDeviceHandler for Host {
             sandboxed: inc.sandboxed,
             staged: !inc.sandboxed && reprisefs::dropdata::staged(&inc.mimes),
         };
+        self.send(inc.win, landed);
         self.read_drop(landing, mime);
     }
 }
 
 struct Landing {
     win: WinId,
+    drop: DropId,
     offer: WlDataOffer,
     pos: (i32, i32),
     source: Actions,

@@ -313,11 +313,13 @@ fn a_drag_onto_a_compressed_folders_folder_is_taken_and_lands_in_it() {
         "the zip's folder takes it"
     );
 
+    ex.drag_landed(bg.0, bg.1, repriseapp::DropId(0), &ctx);
     ex.drag_drop(
         bg,
         Dropped::Files(vec![more]),
         DragAction::Copy,
         Actions::ALL,
+        repriseapp::DropId(0),
         &mut ctx,
     );
     crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.extracting.is_some());
