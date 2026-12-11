@@ -180,6 +180,15 @@ impl VisibleRow {
     }
 }
 
+/// What [`TreeView::toggle`] asks of the host.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Toggled {
+    /// The node opened with no children loaded: the host fills it.
+    pub fill: Option<Path>,
+    /// The node closed over the selection, which moved up to it.
+    pub picked: bool,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TreeView {
     /// The scrollbar part the pointer rests on or holds, tracked by the host and lit by `draw`.
@@ -728,19 +737,32 @@ impl TreeView {
         fill
     }
 
-    /// Toggle the node at visible row `i`; returns its path when it just expanded with no children loaded.
-    pub fn toggle(&mut self, i: usize, lay: &Layout) -> Option<Path> {
+    /// Open or close the node at visible row `i`. Closing a node over the
+    /// selection moves the selection up to it.
+    pub fn toggle(&mut self, i: usize, lay: &Layout) -> Toggled {
         let rows = self.visible();
-        let path = rows.get(i)?.path.clone();
-        let node = self.node_mut(&path)?;
-        if !node.has_children {
-            return None;
-        }
+        let Some(path) = rows.get(i).map(|r| r.path.clone()) else {
+            return Toggled::default();
+        };
+        let Some(node) = self.node_mut(&path).filter(|n| n.has_children) else {
+            return Toggled::default();
+        };
         node.expanded = !node.expanded;
-        let fill = (node.expanded && node.children.is_empty()).then_some(path);
+        let opened = node.expanded;
+        let fill = (opened && node.children.is_empty()).then(|| path.clone());
+        let picked = !opened
+            && self
+                .selected
+                .as_ref()
+                .is_some_and(|s| s.len() > path.len() && s.starts_with(&path));
         self.rows_moved();
-        self.clamp_top(lay);
-        fill
+        if picked {
+            self.selected = Some(path);
+            self.follow(lay);
+        } else {
+            self.clamp_top(lay);
+        }
+        Toggled { fill, picked }
     }
 
     pub fn select(&mut self, i: usize, lay: &Layout) -> bool {
@@ -846,7 +868,7 @@ impl TreeView {
         let i = self.selected_row(&rows)?;
         let node = self.node(&rows[i].path)?;
         if node.has_children && !node.expanded {
-            return self.toggle(i, lay);
+            return self.toggle(i, lay).fill;
         }
         if node.expanded && !node.children.is_empty() {
             self.step(1, lay);

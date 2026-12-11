@@ -100,6 +100,32 @@ fn visible_rows_follow_expansion_and_keys_walk_them() {
     assert!(tv.node(&[0, 1, 0]).unwrap().expanded);
 }
 
+#[test]
+fn collapsing_a_grandparent_selects_it() {
+    let mut tv = tree();
+    let users = &mut tv.roots[0].children[1].children[1];
+    users.children = vec![Node::new("me", true)];
+    users.expanded = true;
+    let lay = layout_without_text(&tv, Rect::new(0, 0, 200, 300), &ControlMetrics::CLASSIC);
+    tv.selected = Some(vec![0, 1, 1, 0]);
+    let t = tv.toggle(2, &lay);
+    assert_eq!(
+        t,
+        Toggled {
+            fill: None,
+            picked: true
+        },
+        "the pick moved"
+    );
+    assert_eq!(tv.selected, Some(vec![0, 1]), "Local Disk, the closed row");
+    tv.step(1, &lay);
+    assert_eq!(
+        tv.selected,
+        Some(vec![0, 2]),
+        "Recycle Bin, the row after it"
+    );
+}
+
 /// The Open With style: 18 px rows, no expander, the icon 3 px into its level.
 #[test]
 fn plain_style_has_18_px_rows_and_no_expanders() {

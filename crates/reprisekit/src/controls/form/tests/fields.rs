@@ -217,6 +217,35 @@ fn a_trees_thumb_drags() {
 }
 
 #[test]
+fn closing_a_forms_tree_node_over_the_selection_picks_it_and_reports_a_change() {
+    use crate::controls::treeview::{self, Node, TreeView};
+    let t = tr();
+    let mut b = Node::new("b", true);
+    b.children = vec![Node::new("c", false)];
+    b.expanded = true;
+    let mut a = Node::new("a", true);
+    a.children = vec![b];
+    a.expanded = true;
+    let mut root = Node::new("root", true);
+    root.children = vec![a];
+    root.expanded = true;
+    let mut tv = TreeView::new(vec![root], treeview::Style::Classic);
+    tv.selected = Some(vec![0, 0, 0, 0]);
+    let rect = Rect::new(0, 0, 150, 100);
+    let mut f = Form::new(vec![Item::new("tree", rect, Control::Tree(tv))]);
+    let h = (rect.x..rect.right())
+        .flat_map(|x| (rect.y..rect.bottom()).map(move |y| (x, y)))
+        .filter_map(|(x, y)| f.hit(x, y, &t, PX))
+        .find(|h| h.part == Part::Tree(treeview::Hit::Expander(1)))
+        .expect("a's minus box");
+    assert_eq!(f.click(Some(h)), Event::Changed("tree"));
+    let Control::Tree(tv) = &f.items[0].control else {
+        panic!()
+    };
+    assert_eq!(tv.selected, Some(vec![0, 0]), "a, the closed node");
+}
+
+#[test]
 fn clicking_an_edit_places_the_caret_and_dragging_extends_it() {
     let t = tr();
     let mut f = edit_form();

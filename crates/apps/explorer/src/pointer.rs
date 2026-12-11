@@ -377,7 +377,9 @@ impl Explorer {
                         treeview::layout(&self.tree, &ctx.text, px, frame, &ctx.theme.controls());
                     match self.tree.hit(&tl, x, y) {
                         treeview::Hit::Expander(i) => {
-                            if let Some(p) = self.tree.toggle(i, &tl) {
+                            // Closing the folder over the view picks it and leaves the view:
+                            // going there would open its node again.
+                            if let Some(p) = self.tree.toggle(i, &tl).fill {
                                 self.fill_node(p, ctx);
                             }
                         }

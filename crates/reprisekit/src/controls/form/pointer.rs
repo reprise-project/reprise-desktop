@@ -786,8 +786,11 @@ impl Form {
                         }
                     }
                     treeview::Hit::Expander(r) => {
-                        tv.toggle(r, &lay);
-                        Event::Redraw
+                        if tv.toggle(r, &lay).picked {
+                            Event::Changed(id)
+                        } else {
+                            Event::Redraw
+                        }
                     }
                     treeview::Hit::VBar(bar) => {
                         let mut thumb = ThumbDrag::default();
