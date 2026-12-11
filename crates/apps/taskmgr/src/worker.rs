@@ -317,8 +317,16 @@ mod tests {
         std::os::unix::fs::symlink("/usr/bin/sleep", &prog).unwrap();
         let mut child = std::process::Command::new(&prog).arg("60").spawn().unwrap();
         let pid = child.id() as i32;
-        let stat = std::fs::read(format!("/proc/{pid}/stat")).unwrap();
-        let stat = crate::procfs::parse_stat(&crate::procfs::stat_text(&stat)).unwrap();
+        // spawn returns before the child's exec; until then comm is the test thread's name.
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        let stat = loop {
+            let raw = std::fs::read(format!("/proc/{pid}/stat")).unwrap();
+            let stat = crate::procfs::parse_stat(&crate::procfs::stat_text(&raw)).unwrap();
+            if stat.comm == "caf\u{FFFD}" || std::time::Instant::now() > deadline {
+                break stat;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        };
         assert_eq!(stat.comm, "caf\u{FFFD}");
         let fd = open_process(pid, stat.start).unwrap();
         signal(&fd, libc::SIGTERM).unwrap();
