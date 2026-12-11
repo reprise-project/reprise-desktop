@@ -686,3 +686,56 @@ fn a_rename_box_stays_inside_a_desk_with_its_bar_on_the_left_and_at_scale_2() {
     rename_stays_inside(&mut h, &left, &two);
     rename_stays_inside(&mut h, &right, &two);
 }
+
+/// A desktop with `on_one` pinned on TEST-1 and `on_two` on TEST-2, its frame asks taken.
+fn one_icon_on_each(name: &str, on_one: &str, on_two: &str) -> (Harness, PathBuf, Output, Output) {
+    let (mut h, desk, one, two) =
+        two_screens(name, &[on_one, on_two], BTreeMap::new(), BTreeMap::new());
+    pin(&mut h, &[(on_one, ONE, (0, 0)), (on_two, TWO, (0, 0))]);
+    assert_eq!(cell_on(&h, &one, on_one), Some((0, 0)));
+    assert_eq!(cell_on(&h, &two, on_two), Some((0, 0)));
+    crate::backend::take_asks();
+    (h, desk, one, two)
+}
+
+#[test]
+fn a_rename_or_select_of_an_icon_asks_a_frame_from_its_output_alone() {
+    let (mut h, ..) = one_icon_on_each("desks-asks-one", "a.txt", "b.txt");
+    let b = index(&h, "b.txt");
+    h.state.begin_rename(b);
+    assert_eq!(crate::backend::take_scene_outputs(), ["TEST-2"], "rename");
+    h.state.cancel_rename();
+    h.state.select_icon(None);
+    assert_eq!(crate::backend::take_scene_outputs(), ["TEST-2"], "deselect");
+    h.state.select_icon(Some(b));
+    assert_eq!(crate::backend::take_scene_outputs(), ["TEST-2"], "select");
+}
+
+#[test]
+fn an_icon_added_or_removed_asks_a_frame_from_its_output() {
+    // The icons fill their nodes in name order, so each change here is to the last icon.
+    let (mut h, desk, ..) = one_icon_on_each("desks-asks-added", "b.txt", "a.txt");
+    let read = |h: &mut Harness, n: usize| {
+        h.state.rescan_desktop();
+        h.until("the desktop read", |s| {
+            s.desktop.as_ref().unwrap().entries.len() == n
+        });
+    };
+    std::fs::remove_file(desk.join("b.txt")).unwrap();
+    read(&mut h, 1);
+    assert_eq!(crate::backend::take_scene_outputs(), ["TEST-1"], "removed");
+    let view = h.state.desktop.as_mut().unwrap();
+    view.positions.insert("c.txt".into(), (2, 2));
+    view.screens.insert("c.txt".into(), TWO.into());
+    std::fs::write(desk.join("c.txt"), "").unwrap();
+    read(&mut h, 2);
+    assert_eq!(crate::backend::take_scene_outputs(), ["TEST-2"], "added");
+}
+
+#[test]
+fn an_icon_moved_to_another_output_asks_a_frame_from_both() {
+    let (mut h, _, _, two) = one_icon_on_each("desks-asks-moved", "a.txt", "b.txt");
+    let at = on_two(&h, &two, (3, 2));
+    h.state.place_icon("a.txt", at);
+    assert_eq!(crate::backend::take_scene_outputs(), ["TEST-1", "TEST-2"]);
+}

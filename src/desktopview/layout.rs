@@ -176,8 +176,12 @@ impl State {
     }
 
     /// Lay out the desktop widgets, then the icons on each output round the cells they cover
-    /// (`desks` has the rules), and redraw what changed.
+    /// (`desks` has the rules), and ask a frame from the outputs whose pixels changed.
     pub fn relayout_desktop(&mut self) {
+        self.redraw_changed(Self::lay_out_desktop);
+    }
+
+    fn lay_out_desktop(&mut self) {
         self.lay_out_widgets();
         let desks = self.desks();
         let blocked: Vec<_> = (desks.iter())
@@ -199,7 +203,6 @@ impl State {
             return;
         };
         view.rename_keyed = keyboard;
-        let was = self.scene.outputs_of(view.tree);
         // The icons' laid cells settle the conversion, so it waits for the first read.
         if let Some(primary) = desks.first()
             && view.unconverted
@@ -441,7 +444,6 @@ impl State {
         }
         changed |= !redraw.is_empty();
         let reread = undecoded && view.icons_read != (pxs, self.icons.file_drops());
-        let tree = view.tree;
         self.desktop = Some(view);
         if reread {
             self.rescan_desktop();
@@ -459,7 +461,6 @@ impl State {
             self.ime_field_drawn(crate::caret::Editor::Rename, spot, origin, scale);
         }
         if changed {
-            self.redraw_nodes(was, &[tree.into()]);
             crate::access::frame_changed(self);
         }
         self.water_obstacles();
