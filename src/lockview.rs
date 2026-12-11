@@ -877,6 +877,7 @@ fn unlock_side(state: &mut State, side: Side, fade: bool) {
     }
     crate::idle::inhibition_changed(state);
     if !state.desktop_locked() {
+        crate::idle::unlocked(state);
         refocus(state, prev);
         state.rearm_consent();
         state.redraw_top_dialog();

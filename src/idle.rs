@@ -371,6 +371,16 @@ pub fn notify_activity(state: &mut State) {
         return;
     }
     notify_clients(state);
+    restart(state);
+}
+
+/// The desktop's lock came down with no input (a fingerprint, logind, a locker's own check): the
+/// idle steps restart and the dark lifts as on activity, but idle-notify clients hear nothing.
+pub fn unlocked(state: &mut State) {
+    restart(state);
+}
+
+fn restart(state: &mut State) {
     let dark = dark(state);
     let idle = &mut state.idle;
     idle.since_activity = Instant::now();
@@ -1509,6 +1519,75 @@ mod tests {
             crate::idle::setup(&mut h.state);
             idle(&mut h, 3000);
             assert!(h.state.console_locked());
+        }
+    }
+
+    mod unlock {
+        use std::time::Duration;
+
+        use crate::config::Config;
+        use crate::harness::Harness;
+
+        fn locks_after_a_minute(blank_after: u32, screen_off_after: u32) -> Harness {
+            let mut config = Config::default();
+            config.idle.lock_after = 60;
+            config.idle.blank_after = blank_after;
+            config.idle.screen_off_after = screen_off_after;
+            config.idle.suspend_after = 0;
+            config.idle.lock_fade = 0;
+            config.screensaver.kind = reprisekit::saver::Kind::Blank;
+            let mut h = Harness::with_config(config);
+            h.output("eDP-1", 800, 600);
+            crate::idle::setup(&mut h.state);
+            h
+        }
+
+        fn idle(h: &mut Harness, secs: u64) {
+            h.state.idle.saver_since -= Duration::from_secs(secs);
+            crate::idle::idle_for(&mut h.state, Duration::from_secs(secs));
+        }
+
+        #[test]
+        fn the_idle_lock_returns_after_an_unlock_without_input() {
+            let mut h = locks_after_a_minute(0, 0);
+            idle(&mut h, 61);
+            assert!(h.state.console_locked(), "locked after 61 s idle");
+            crate::lockview::unlock(&mut h.state);
+            assert!(!h.state.console_locked());
+            idle(&mut h, 30);
+            assert!(
+                !h.state.console_locked(),
+                "the clock restarts at the unlock"
+            );
+            idle(&mut h, 31);
+            assert!(
+                h.state.console_locked(),
+                "locked again 61 s after the unlock"
+            );
+        }
+
+        #[test]
+        fn an_unlock_without_input_wakes_the_screen() {
+            let mut h = locks_after_a_minute(30, 90);
+            let out = h.state.scene.outputs()[0].clone();
+            h.state.test_power.push((out.clone(), true));
+            idle(&mut h, 91);
+            assert!(h.state.console_locked());
+            assert!(crate::saverview::running(&h.state), "the saver runs");
+            assert_eq!(
+                crate::backend::output_power(&h.state, &out),
+                Some(false),
+                "the output is off"
+            );
+            crate::lockview::unlock(&mut h.state);
+            assert!(!crate::saverview::running(&h.state), "the saver stops");
+            assert!(!h.state.idle.steps.screen_off);
+            assert_eq!(
+                crate::backend::output_power(&h.state, &out),
+                Some(true),
+                "the output is on"
+            );
+            assert!(!h.state.idle.steps.is_idle(), "no idle step stays fired");
         }
     }
 }
