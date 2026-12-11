@@ -6082,6 +6082,7 @@ dependencies = [
  "resvg",
  "rustc-hash",
  "serde",
+ "simplecss",
  "syn 3.0.10",
  "unic-langid",
  "unicode-bidi",
