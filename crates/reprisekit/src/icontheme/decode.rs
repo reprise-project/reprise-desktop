@@ -1571,24 +1571,37 @@ fn tree_with(
 /// only the pages touched.
 const SVG_STACK: usize = 64 << 20;
 
+/// Name of the thread [`run_on_svg_thread`] starts.
+const SVG_THREAD: &str = "reprisekit-svg";
+
+/// True on the thread an SVG icon is built and drawn on. A panic there refuses the icon, so a
+/// panic hook that ends the process lets it pass.
+pub fn on_svg_thread() -> bool {
+    std::thread::current().name() == Some(SVG_THREAD)
+}
+
 /// [`draw_svg`] on a thread of its own with [`SVG_STACK`], so the caller's stack size does not
 /// matter. A failed spawn or a panic refuses the SVG.
 fn decode_svg(path: &Path, bytes: &[u8], px: u32, images: bool) -> Option<Canvas> {
     let before = spent();
+    let (canvas, after) = run_on_svg_thread(path, || {
+        set_spent(before);
+        let canvas = draw_svg(path, bytes, px, images);
+        (canvas, spent())
+    })?;
+    set_spent(after);
+    canvas
+}
+
+/// `f` on the SVG thread, `None` when the thread does not start or `f` panics.
+pub(super) fn run_on_svg_thread<T: Send>(path: &Path, f: impl FnOnce() -> T + Send) -> Option<T> {
     std::thread::scope(|s| {
         let drawn = std::thread::Builder::new()
-            .name("svg".into())
+            .name(SVG_THREAD.into())
             .stack_size(SVG_STACK)
-            .spawn_scoped(s, || {
-                set_spent(before);
-                let canvas = draw_svg(path, bytes, px, images);
-                (canvas, spent())
-            });
+            .spawn_scoped(s, f);
         match drawn.map(|t| t.join()) {
-            Ok(Ok((canvas, after))) => {
-                set_spent(after);
-                canvas
-            }
+            Ok(Ok(value)) => Some(value),
             Ok(Err(_)) => {
                 log::warn!("icon {}: svg drawing panicked", path.display());
                 None

@@ -1,7 +1,7 @@
 use super::cache::{HIT_CAP, MISS_CAP};
 use super::decode::{
     SPENT, SVG_MAX_BYTES, SVG_MAX_IMAGES, SVG_MAX_PICTURE_PIXELS, SVG_MAX_WORK, draw_svg,
-    parse_xml, svg_over_budget, svg_side,
+    parse_xml, run_on_svg_thread, svg_over_budget, svg_side,
 };
 use super::*;
 use crate::raster::Canvas;
@@ -4603,4 +4603,20 @@ fn stuck_loads_of_other_themes_or_roots_each_keep_their_read() {
     assert!(roots_only_home.reload().lookup("mine", 16, 1).is_some());
     fs::remove_dir_all(&system).unwrap();
     fs::remove_dir_all(home.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn only_the_svg_thread_reports_on_svg_thread() {
+    assert!(!on_svg_thread(), "the test thread is not the SVG thread");
+    assert_eq!(
+        run_on_svg_thread(&tmp("a.svg"), on_svg_thread),
+        Some(true),
+        "the SVG thread reports itself"
+    );
+}
+
+#[test]
+fn a_panic_on_the_svg_thread_refuses_the_svg() {
+    let refused: Option<()> = run_on_svg_thread(&tmp("a.svg"), || panic!("drawing failed"));
+    assert_eq!(refused, None, "a panic while drawing refuses the SVG");
 }
