@@ -3742,6 +3742,110 @@ fn write_document_keeps_mode_and_symlinks() {
     );
 }
 
+/// A temp dir whose `doc` is this thread's document portal root, with `doc/id/dir` made in it.
+fn document_portal() -> (tempfile::TempDir, PathBuf) {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let root = tmp.path().join("doc");
+    std::fs::create_dir_all(root.join("id/dir")).expect("mkdir");
+    std::fs::create_dir(tmp.path().join("outside")).expect("mkdir");
+    crate::dropdata::DOCUMENT_ROOT.set(Some(root.clone()));
+    (tmp, root)
+}
+
+fn is_empty_dir(dir: &Path) -> bool {
+    std::fs::read_dir(dir).expect("dir").next().is_none()
+}
+
+#[test]
+fn write_document_below_the_document_root_writes_and_keeps_mode() {
+    use std::os::unix::fs::PermissionsExt;
+    let (_tmp, root) = document_portal();
+    let doc = root.join("id/dir/a.txt");
+    std::fs::write(&doc, "old").expect("write");
+    std::fs::set_permissions(&doc, std::fs::Permissions::from_mode(0o600)).expect("chmod");
+    write_document(&doc, b"new").expect("save");
+    assert_eq!(std::fs::read_to_string(&doc).expect("read"), "new");
+    assert_eq!(
+        std::fs::metadata(&doc).expect("stat").permissions().mode() & 0o777,
+        0o600
+    );
+    let fresh = root.join("id/dir/b.txt");
+    write_document(&fresh, b"b").expect("save a new file");
+    assert_eq!(std::fs::read_to_string(&fresh).expect("read"), "b");
+}
+
+#[test]
+fn write_document_below_the_document_root_refuses_a_linked_folder() {
+    let (tmp, root) = document_portal();
+    let outside = tmp.path().join("outside");
+    std::os::unix::fs::symlink(&outside, root.join("id/dir/link")).expect("symlink");
+    assert!(write_document(&root.join("id/dir/link/a.txt"), b"new").is_err());
+    assert!(write_in_place(&root.join("id/dir/link/a.txt"), |_| Ok(())).is_err());
+    assert!(write_document_making_folders(&root.join("id/dir/link/a.txt"), b"new").is_err());
+    assert!(is_empty_dir(&outside), "nothing lands outside the root");
+}
+
+#[test]
+fn write_document_below_the_document_root_refuses_a_folder_turned_into_a_link() {
+    let (tmp, root) = document_portal();
+    let doc = root.join("id/dir/a.txt");
+    std::fs::write(&doc, "old").expect("write");
+    let opened = std::fs::File::open(&doc).expect("open");
+    std::fs::rename(root.join("id/dir"), root.join("id/moved")).expect("move");
+    let outside = tmp.path().join("outside");
+    std::os::unix::fs::symlink(&outside, root.join("id/dir")).expect("symlink");
+    assert!(write_document(&doc, b"new").is_err());
+    drop(opened);
+    assert!(is_empty_dir(&outside), "nothing lands outside the root");
+    assert_eq!(
+        std::fs::read_to_string(root.join("id/moved/a.txt")).expect("read"),
+        "old"
+    );
+}
+
+#[test]
+fn write_document_below_the_document_root_refuses_a_link_as_the_file() {
+    let (tmp, root) = document_portal();
+    let target = tmp.path().join("outside/target.txt");
+    std::fs::write(&target, "kept").expect("write");
+    let link = root.join("id/dir/a.txt");
+    std::os::unix::fs::symlink(&target, &link).expect("symlink");
+    let refused = write_document(&link, b"new").expect_err("a link is refused");
+    assert_eq!(refused.raw_os_error(), Some(libc::ELOOP));
+    assert!(write_in_place(&link, |_| Ok(())).is_err());
+    assert_eq!(std::fs::read_to_string(&target).expect("read"), "kept");
+    assert!(
+        std::fs::symlink_metadata(&link)
+            .expect("lstat")
+            .file_type()
+            .is_symlink(),
+        "the link stays"
+    );
+}
+
+#[test]
+fn write_document_below_the_document_root_makes_no_folder() {
+    let (_tmp, root) = document_portal();
+    let doc = root.join("id/new/a.txt");
+    assert!(write_document_making_folders(&doc, b"new").is_err());
+    assert!(
+        !root.join("id/new").exists(),
+        "no folder is made in a document"
+    );
+}
+
+#[test]
+fn write_document_refuses_a_path_reaching_the_document_root_through_dot_dot() {
+    let (tmp, root) = document_portal();
+    let outside = tmp.path().join("outside");
+    std::os::unix::fs::symlink(&outside, root.join("id/dir/link")).expect("symlink");
+    let doc = outside.join("../doc/id/dir/link/a.txt");
+    let refused = write_document(&doc, b"new").expect_err("a path through .. is refused");
+    assert_eq!(refused.kind(), std::io::ErrorKind::PermissionDenied);
+    assert!(write_in_place(&doc, |_| Ok(())).is_err());
+    assert!(is_empty_dir(&outside), "nothing lands outside the root");
+}
+
 #[test]
 fn write_atomic_through_a_dangling_link_creates_its_target_and_keeps_the_link() {
     let tmp = tempfile::tempdir().expect("tempdir");
