@@ -302,6 +302,7 @@ not-in-recent = { $name } is not in { $place }. Type the full path to save or op
 folder-missing = The folder { $path } does not exist.
 file-not-found = { $path } was not found. Check the file name and try again.
 path-not-responding = { $path } is not responding.
+folder-unreadable = { $path } can't be read: { $why }
 shortcut-no-program = Cannot find '{ $program }'. Check the spelling, then try again.
 shortcut-no-location = Type the location of an item or a command.
 

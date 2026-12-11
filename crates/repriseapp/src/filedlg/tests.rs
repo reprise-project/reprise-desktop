@@ -2171,6 +2171,7 @@ fn the_folder_shown_renamed_lists_under_its_new_name() {
     let shown = h.folders.path(dlg.folder().unwrap()).unwrap().to_path_buf();
     assert_eq!(shown, new);
     assert!(has(&dlg, "inside"));
+    assert!(h.asking().is_none(), "no box for the old name");
 }
 
 #[test]
@@ -2190,6 +2191,7 @@ fn the_folder_shown_deleted_lists_the_nearest_folder_above_it() {
     until(&mut h, &mut dlg, &mut icons, |d| d.folder() != old);
     let shown = h.folders.path(dlg.folder().unwrap()).unwrap().to_path_buf();
     assert_eq!(shown, t.path());
+    assert!(h.asking().is_none(), "no box for the folder deleted");
 }
 
 fn press(sym: u32, ctrl: bool, shift: bool, utf8: Option<&str>) -> Event {
@@ -2872,6 +2874,52 @@ fn open_on_a_name_that_is_not_there_says_so_and_stays_up_while_save_picks_it() {
     );
     assert!(h.asking().is_none());
     std::fs::remove_dir_all(&t).ok();
+}
+
+#[test]
+fn a_folder_that_cannot_be_read_says_why_and_leaves_the_one_shown() {
+    use std::os::unix::fs::PermissionsExt;
+    let t = tmp("unreadable");
+    let shut = t.join("shut");
+    std::fs::create_dir_all(&shut).unwrap();
+    std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
+    let mut h = host_in(&t);
+    let mut dlg = h.icons.dialog(open_fields());
+    let id = h.folder.expect("a folder");
+    h.list(&mut dlg, id, &mut icons, &|_: &Item| true);
+    assert!(has(&dlg, "a.txt"));
+    let shut_id = h.folders.id(&shut);
+    h.list(&mut dlg, shut_id, &mut icons, &|_: &Item| true);
+    std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let msg = h.asking().expect("a box over the dialog");
+    let denied = std::io::Error::from_raw_os_error(libc::EACCES);
+    assert_eq!(
+        msg.fields.text,
+        reprisefs::dialogops::unreadable_text(&shut, &denied)
+    );
+    assert_eq!(dlg.folder(), Some(id), "the folder shown stays");
+    assert!(has(&dlg, "a.txt"));
+    std::fs::remove_dir_all(&t).ok();
+}
+
+#[test]
+fn a_dialog_opened_in_a_folder_that_cannot_be_read_says_so_once_and_lists_it_empty() {
+    use std::os::unix::fs::PermissionsExt;
+    let t = tempfile::tempdir().unwrap();
+    let shut = t.path().join("shut");
+    std::fs::create_dir(&shut).unwrap();
+    std::fs::write(shut.join("a.txt"), "").unwrap();
+    std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
+    let mut h = host_in(&shut);
+    let mut dlg = h.icons.dialog(open_fields());
+    h.ensure_listed(&mut dlg, &mut icons, &|_: &Item| true);
+    h.ensure_listed(&mut dlg, &mut icons, &|_: &Item| true);
+    std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(h.ask.len(), 1, "one box");
+    assert_eq!(dlg.folder(), Some(h.folders.id(&shut)));
+    assert!(dlg.entries().is_empty());
 }
 
 #[test]

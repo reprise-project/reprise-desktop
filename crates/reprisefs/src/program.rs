@@ -24,14 +24,29 @@ pub fn is_program(path: &Path, meta: &std::fs::Metadata) -> bool {
 
 /// [`is_program`], telling a script from a binary.
 pub fn program(path: &Path, meta: &std::fs::Metadata) -> Option<Program> {
-    use std::os::unix::fs::PermissionsExt;
-    if !meta.is_file()
-        || meta.permissions().mode() & 0o100 == 0
-        || path.extension().is_some_and(|e| e == "desktop")
-    {
+    if !runs(path, meta) {
         return None;
     }
-    let head = head(path, 4).ok()?;
+    of_head(&head(path, 4).ok()?)
+}
+
+/// [`program`] through one open of `path`, whose fstat stands for the stat.
+pub fn program_at(path: &Path) -> Option<Program> {
+    let file = open(path).ok()?;
+    if !runs(path, &file.metadata().ok()?) {
+        return None;
+    }
+    of_head(&first(file, 4).ok()?)
+}
+
+fn runs(path: &Path, meta: &std::fs::Metadata) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    meta.is_file()
+        && meta.permissions().mode() & 0o100 != 0
+        && !path.extension().is_some_and(|e| e == "desktop")
+}
+
+fn of_head(head: &[u8]) -> Option<Program> {
     if head.starts_with(b"#!") {
         Some(Program::Script)
     } else {
@@ -49,18 +64,27 @@ pub fn is_document(path: &Path) -> bool {
 
 /// Up to the first `n` bytes of the regular file at `path`; the open does not block on a FIFO.
 fn head(path: &Path, n: u64) -> io::Result<Vec<u8>> {
-    use std::io::Read;
-    use std::os::unix::fs::OpenOptionsExt;
-    let file = std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY)
-        .open(path)?;
+    let file = open(path)?;
     if !file.metadata()?.is_file() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "not a regular file",
         ));
     }
+    first(file, n)
+}
+
+/// Opens `path` for reading without blocking on a FIFO.
+fn open(path: &Path) -> io::Result<std::fs::File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY)
+        .open(path)
+}
+
+fn first(file: std::fs::File, n: u64) -> io::Result<Vec<u8>> {
+    use std::io::Read;
     let mut bytes = Vec::new();
     file.take(n).read_to_end(&mut bytes)?;
     Ok(bytes)

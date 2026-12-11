@@ -1027,6 +1027,7 @@ impl FileDlg {
         let Some(current) = self.folder else {
             return Event::None;
         };
+        let stacks = (self.history.clone(), self.forward.clone());
         let (from, to) = match steps < 0 {
             true => (&mut self.history, &mut self.forward),
             false => (&mut self.forward, &mut self.history),
@@ -1045,6 +1046,7 @@ impl FileDlg {
             return Event::None;
         };
         self.pending = Some(Pending::Jump);
+        self.before_nav = Some((target, stacks.0, stacks.1));
         self.sync_toolbar();
         Event::NeedListing(target)
     }

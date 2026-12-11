@@ -487,6 +487,9 @@ pub struct FileDlg {
     /// Set by `nav` so the next `set_listing` files the folder it leaves
     /// on the other stack.
     pending: Option<Pending>,
+    /// The folder a Back, Forward or recent-places jump asked for, and both stacks before it
+    /// moved them, for [`FileDlg::listing_failed`].
+    before_nav: Option<(FolderId, Vec<FolderId>, Vec<FolderId>)>,
     focus: Focus,
     /// The toolbar button the keyboard last stood on.
     toolbar_at: usize,
@@ -697,6 +700,7 @@ impl FileDlg {
             history: vec![],
             forward: vec![],
             pending: None,
+            before_nav: None,
             focus: Focus::FileName,
             toolbar_at: TOOLBAR_UP,
             views_open: false,
@@ -755,6 +759,7 @@ impl FileDlg {
             }
         }
         self.pending = None;
+        self.before_nav = None;
         self.parent = folder.parent;
         // The deepest row naming the folder: `/` is Computer and, under it, its drive.
         let selected = (folder.crumbs.iter().rposition(|c| c.id == folder.id))
@@ -1267,6 +1272,7 @@ impl FileDlg {
     /// Pops the Back (or Forward) stack and asks for that folder; `None`
     /// when there is nowhere to go.
     pub fn nav(&mut self, nav: Nav) -> Event {
+        let stacks = (self.history.clone(), self.forward.clone());
         let stack = match nav {
             Nav::Back => &mut self.history,
             Nav::Forward => &mut self.forward,
@@ -1277,10 +1283,25 @@ impl FileDlg {
                     Nav::Back => Pending::Back,
                     Nav::Forward => Pending::Forward,
                 });
+                self.before_nav = Some((id, stacks.0, stacks.1));
                 self.sync_toolbar();
                 Event::NeedListing(id)
             }
             None => Event::None,
+        }
+    }
+
+    /// The host could not list `id`: a Back, Forward or jump that asked for it puts both stacks
+    /// back as they were, and the folder shown stays.
+    pub fn listing_failed(&mut self, id: FolderId) {
+        if let Some((asked, history, forward)) = self.before_nav.take() {
+            if asked == id {
+                (self.history, self.forward) = (history, forward);
+                self.pending = None;
+                self.sync_toolbar();
+            } else {
+                self.before_nav = Some((asked, history, forward));
+            }
         }
     }
 
