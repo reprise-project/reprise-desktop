@@ -14,7 +14,7 @@ use reprisefs::listing::Item;
 use reprisekit::controls::form::FocusedEdit;
 use reprisekit::controls::shellview::{self, Mode};
 use reprisekit::controls::{taskpane, toolbar, treeview};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -79,30 +79,42 @@ impl Explorer {
         reply
     }
 
-    /// Queues thumbnails for files ([`Item::thumbnailable`]) without one at the window's `scale`
-    /// (Thumbnails and Tiles only), and in Thumbnails for folders with a picture. One made at
-    /// another scale shows until its replacement arrives.
-    pub fn request_thumbs(&mut self, scale: i32) {
+    /// In Thumbnails and Tiles, queues the files ([`Item::thumbnailable`]) near the view
+    /// ([`shellview::near_view`]), nearest first, and in Thumbnails the folders with a picture.
+    /// Thumbnails asks for those without a thumbnail at the window's scale (one made at another
+    /// shows until its replacement arrives); Tiles, which draws none, for those whose picture size
+    /// is unknown. Requests for entries that left the view are forgotten, and in another view all
+    /// but the details pane's.
+    pub fn request_thumbs(&mut self, ctx: &Ctx) {
         if !matches!(self.sv.mode, Mode::Thumbnails | Mode::Tiles)
             || matches!(self.place, Place::Archive(..))
         {
+            (self.thumbs).retain(|p, _| self.selected_thumb.as_deref() == Some(p));
             return;
         }
-        let r#gen = self.generation;
-        let wanted: Vec<PathBuf> = self
-            .items
-            .iter()
-            .zip(&self.sv.entries)
-            .filter(|(_, e)| e.thumb.as_ref().is_none_or(|t| t.scale() != scale))
-            .filter_map(|(it, _)| match self.pictures.get(&it.path) {
-                Some(picture) if it.is_dir => {
-                    (self.sv.mode == Mode::Thumbnails).then(|| picture.clone())
-                }
-                _ => it.thumbnailable().then(|| it.path.clone()),
+        let scale = ctx.icons.scale();
+        let near = shellview::near_view(&self.view_layout(self.layout(ctx).view, ctx));
+        let thumbnails = self.sv.mode == Mode::Thumbnails;
+        let wanted: Vec<PathBuf> = (near.into_iter())
+            .filter_map(|i| {
+                let (it, e) = (self.items.get(i)?, self.sv.entries.get(i)?);
+                let path = match self.pictures.get(&it.path) {
+                    Some(picture) if it.is_dir => thumbnails.then(|| picture.clone())?,
+                    _ => it.thumbnailable().then(|| it.path.clone())?,
+                };
+                let needed = match thumbnails {
+                    true => e.thumb.as_ref().is_none_or(|t| t.scale() != scale),
+                    false => !self.image_dims.contains_key(&path) && !self.no_size.contains(&path),
+                };
+                needed.then_some(path)
             })
             .collect();
+        let keep: HashSet<&Path> = (wanted.iter().chain(&self.selected_thumb))
+            .map(PathBuf::as_path)
+            .collect();
+        self.thumbs.retain(|p, s| s == scale && keep.contains(p));
         for path in wanted {
-            self.thumbs.request(path, r#gen, scale);
+            self.thumbs.request(path, self.generation, scale);
         }
         self.thumbs.follow_thumbnailers();
     }
@@ -110,7 +122,7 @@ impl Explorer {
     /// Asks again for the thumbnails the view got none for, once home's thumbnailers came late.
     fn land_thumbnailers(&mut self, ctx: &Ctx) {
         if self.thumbs.take_thumbnailers_landed() {
-            self.request_thumbs(ctx.icons.scale());
+            self.request_thumbs(ctx);
         }
     }
 
@@ -143,7 +155,7 @@ impl Explorer {
         let regrown = std::mem::replace(&mut self.toolbar_px, bar_px) != bar_px;
         if std::mem::replace(&mut self.drawn_scale, scale) != scale || rethemed || regrown {
             self.rescale_chrome(ctx);
-            self.request_thumbs(scale);
+            self.request_thumbs(ctx);
         }
         if rethemed {
             // Which icon name an entry wears depends on what the theme has.
@@ -184,13 +196,21 @@ impl Explorer {
         }
     }
 
-    /// The view drawn in mode `m`, its icons and thumbnails asked for at that mode's sizes.
+    /// The view drawn in mode `m`, its icons and thumbnails asked for at that mode's sizes. Only
+    /// Thumbnails draws thumbnails: another mode keeps only the one the details pane shows.
     pub(crate) fn show_mode(&mut self, m: Mode, ctx: &mut Ctx) {
         self.sv.set_mode(m);
+        if m != Mode::Thumbnails {
+            // Thumbnails leaves `selected_thumb` alone: point it at the selection first.
+            self.sync_details(ctx);
+            for (it, e) in self.items.iter().zip(&mut self.sv.entries) {
+                if self.selected_thumb.as_ref() != Some(&it.path) {
+                    e.thumb = None;
+                }
+            }
+        }
         self.draw_list_icons(ctx);
-        // Thumbnails and Tiles are the modes that show one, so switching into either is when
-        // the decode is asked for.
-        self.request_thumbs(ctx.icons.scale());
+        self.request_thumbs(ctx);
     }
 
     /// Icon files decoded for the entries landed: the details pane wears the selection's anew.
@@ -310,9 +330,11 @@ impl Explorer {
             | self.land_address_completion(ctx)
             | self.land_crumb_menu(ctx);
         let mut arrived: Vec<PathBuf> = Vec::new();
+        let thumbnails = self.sv.mode == Mode::Thumbnails;
         for done in self.thumbs.drain() {
             let folders = (self.picture_folders.get(&done.path).into_iter().flatten())
-                .filter_map(|f| self.item_index.get(f));
+                .filter_map(|f| self.item_index.get(f))
+                .filter(|_| thumbnails);
             for &i in folders {
                 if let Some(e) = self.sv.entries.get_mut(i) {
                     e.thumb =
@@ -324,19 +346,29 @@ impl Explorer {
                 continue;
             };
             let kind = self.items[i].kind.clone();
+            let shown = thumbnails || self.selected_thumb.as_ref() == Some(&done.path);
             if let Some(e) = self.sv.entries.get_mut(i) {
-                e.thumb = Some(shellview::frame_thumb(done.thumb, done.dims, done.scale).into());
+                if shown {
+                    e.thumb =
+                        Some(shellview::frame_thumb(done.thumb, done.dims, done.scale).into());
+                }
                 if done.sized {
                     e.detail = shellview::image_detail(done.dims, &kind);
                 }
             }
             if done.sized {
                 self.image_dims.insert(done.path.clone(), done.dims);
+            } else {
+                self.no_size.insert(done.path.clone());
             }
             arrived.push(done.path);
             dirty = true;
         }
         if !arrived.is_empty() {
+            if thumbnails {
+                let view = self.view_layout(self.layout(ctx).view, ctx);
+                shellview::trim_thumbs(&mut self.sv, &view);
+            }
             self.sync_details(ctx);
         }
         // Every answer that landed keeps its effects: a file opened late spawns its program
@@ -849,7 +881,7 @@ pub(crate) mod tests {
         std::fs::create_dir(dir.path().join("sub")).expect("mkdir");
         let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), ctx);
         ex.sv.mode = Mode::Thumbnails;
-        ex.request_thumbs(1);
+        ex.request_thumbs(ctx);
         ex.keyboard = true;
         (dir, ex)
     }
@@ -1372,7 +1404,7 @@ pub(crate) mod tests {
         let mut ctx = test_ctx();
         let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
         ex.sv.mode = Mode::Thumbnails;
-        ex.request_thumbs(1);
+        ex.request_thumbs(&ctx);
         assert!(ex.thumbs.asked(&picture, 1), "the picture is asked for");
         assert!(!ex.thumbs.asked(&trip, 1), "the folder itself is not");
 
@@ -2276,5 +2308,129 @@ pub(crate) mod tests {
             "c.png changed, so it has no thumbnail"
         );
         assert!(!ex.image_dims.contains_key(&dir.path().join("c.png")));
+    }
+
+    fn picture_done(ex: &Explorer, path: &Path) -> Done {
+        Done {
+            sized: true,
+            path: path.to_path_buf(),
+            thumb: Canvas::new(94, 71),
+            dims: (800, 600),
+            generation: ex.generation,
+            scale: 1,
+        }
+    }
+
+    /// The entries whose cells the view shows.
+    fn on_view(ex: &Explorer, ctx: &Ctx) -> usize {
+        let sl = ex.view_layout(ex.layout(ctx).view, ctx);
+        (sl.cells.iter())
+            .filter(|c| !c.intersect(&sl.body).is_empty())
+            .count()
+    }
+
+    #[test]
+    fn thumbnail_requests_follow_the_view() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        for i in 0..5000 {
+            std::fs::write(dir.path().join(format!("{i:04}.png")), "x").expect("write");
+        }
+        let mut ctx = test_ctx();
+        let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        ex.show_mode(Mode::Thumbnails, &mut ctx);
+        let paths: Vec<PathBuf> = ex.items.iter().map(|it| it.path.clone()).collect();
+        assert_eq!(paths.len(), 5000);
+        let asked = |ex: &Explorer| -> Vec<PathBuf> {
+            (paths.iter())
+                .filter(|p| ex.thumbs.asked(p, 1))
+                .cloned()
+                .collect()
+        };
+        let shown = on_view(&ex, &ctx);
+        let near = 4 * shown;
+        assert!(shown > 0);
+        assert!(asked(&ex).len() <= near, "{} asked", asked(&ex).len());
+        assert!(
+            ex.thumbs.asked(&paths[0], 1),
+            "the first picture is asked for"
+        );
+        assert!(!ex.thumbs.asked(&paths[4999], 1), "the last one waits");
+
+        let mut held_most = 0;
+        loop {
+            for path in asked(&ex) {
+                ex.thumbs.deliver(picture_done(&ex, &path));
+            }
+            ex.wake(&mut ctx);
+            held_most = held_most.max(shellview::thumb_bytes(&ex.sv));
+            let sl = ex.view_layout(ex.layout(&ctx).view, &ctx);
+            if !shellview::page(&mut ex.sv, 1, &sl) {
+                break;
+            }
+            ex.request_thumbs(&ctx);
+            let now = asked(&ex);
+            assert!(now.len() <= near, "{} asked after a scroll", now.len());
+        }
+        assert!(
+            ex.sv.entries[4999].thumb.is_some(),
+            "the last picture shows"
+        );
+        assert!(
+            held_most <= shellview::THUMB_BUDGET,
+            "{held_most} bytes of thumbnails held"
+        );
+        assert!(ex.sv.entries[0].thumb.is_none(), "the first picture's went");
+    }
+
+    #[test]
+    fn tiles_keep_a_pictures_size_and_no_thumbnail() {
+        let mut ctx = test_ctx();
+        let (dir, mut ex) = explorer(&mut ctx);
+        ex.show_mode(Mode::Tiles, &mut ctx);
+        let path = dir.path().join("a.png");
+        assert!(ex.thumbs.asked(&path, 1));
+        ex.thumbs.deliver(picture_done(&ex, &path));
+        ex.wake(&mut ctx);
+
+        let a = index_of(&ex, "a.png");
+        assert!(
+            ex.sv.entries[a].thumb.is_none(),
+            "Tiles draws the 48 px icon"
+        );
+        assert_eq!(ex.sv.entries[a].detail[0], "800 x 600");
+        ex.request_thumbs(&ctx);
+        assert!(
+            !ex.thumbs.asked(&path, 1),
+            "the size is not asked for again"
+        );
+    }
+
+    #[test]
+    fn leaving_thumbnails_forgets_its_requests() {
+        let mut ctx = test_ctx();
+        let (dir, mut ex) = explorer(&mut ctx);
+        let path = dir.path().join("a.png");
+        assert!(ex.thumbs.asked(&path, 1));
+        ex.show_mode(Mode::Details, &mut ctx);
+        assert!(!ex.thumbs.asked(&path, 1), "Details decodes no thumbnail");
+    }
+
+    #[test]
+    fn tiles_keep_the_thumbnail_of_the_picture_picked_in_thumbnails() {
+        let mut ctx = glass_ctx();
+        let (dir, mut ex) = explorer(&mut ctx);
+        ex.refresh_chrome(&mut ctx);
+        let path = dir.path().join("a.png");
+        ex.thumbs.deliver(picture_done(&ex, &path));
+        ex.wake(&mut ctx);
+        let a = index_of(&ex, "a.png");
+        ex.sv.selection.set = [a].into();
+        ex.refresh_chrome(&mut ctx);
+        ex.show_mode(Mode::Tiles, &mut ctx);
+        assert!(
+            ex.sv.entries[a].thumb.is_some(),
+            "the details pane's picture stays"
+        );
+        assert!(!ex.thumbs.asked(&path, 1), "it is not decoded again");
     }
 }

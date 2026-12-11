@@ -149,10 +149,10 @@ impl Explorer {
     }
 
     /// Asks for the one selected file's thumbnail when it has none at `scale`, in a view that
-    /// asks for no others (Thumbnails and Tiles ask for every file's). A new selection drops the
+    /// draws no thumbnails (Thumbnails asks for those near the view). A new selection drops the
     /// last one's request and thumbnail, so arrowing down a folder decodes only where it stops.
     fn request_selected_thumb(&mut self, scale: i32) {
-        if matches!(self.sv.mode, Mode::Thumbnails | Mode::Tiles) {
+        if self.sv.mode == Mode::Thumbnails {
             return;
         }
         let mut chosen = self.sv.selection.set.iter().copied();
@@ -171,8 +171,7 @@ impl Explorer {
                 {
                     e.thumb = None;
                 }
-                self.generation += 1;
-                self.thumbs.cancel_all(self.generation);
+                self.thumbs.retain(|p, _| p != old);
             }
             self.selected_thumb = path.cloned();
         }

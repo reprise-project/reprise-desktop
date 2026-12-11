@@ -643,8 +643,7 @@ pub struct Explorer {
     /// Started for the desktop's Delete or Empty Recycle Bin: its boxes ask for the desktop.
     pub(crate) for_desktop: bool,
     /// The thumbnail worker. Every listing bumps the generation, which drops
-    /// work for a folder the user has left, as does a new selection in a view
-    /// that asks for the selection's thumbnail alone.
+    /// work for a folder the user has left.
     thumbs: Thumbs,
     generation: u64,
     /// The file whose thumbnail the details pane asked for alone ([`Explorer::sync_details`]).
@@ -709,6 +708,9 @@ pub struct Explorer {
     picture_folders: HashMap<PathBuf, Vec<PathBuf>>,
     /// Images whose header was sent to a job in this listing, so a file that states no size is read once.
     dims_asked: HashSet<PathBuf>,
+    /// Files whose thumbnail arrived without the picture's size in this listing: Tiles, which
+    /// asks only for the size, asks for them no more.
+    no_size: HashSet<PathBuf>,
     /// Typed address text or the command line's place whose folder is still being checked.
     checking: Option<Checking>,
     /// The place shown when its folder went and the check of what is left
@@ -1253,6 +1255,7 @@ impl Explorer {
             pictures: HashMap::new(),
             picture_folders: HashMap::new(),
             dims_asked: HashSet::new(),
+            no_size: HashSet::new(),
             checking: None,
             going: None,
             following: None,
@@ -2338,7 +2341,7 @@ impl Explorer {
         self.thumbs.cancel_all(self.generation);
         self.refresh_chrome(ctx);
         self.hide_tip();
-        self.request_thumbs(ctx.icons.scale());
+        self.request_thumbs(ctx);
         self.land_type_reads(ctx);
         if matches!(
             (&place, &error),
@@ -2431,7 +2434,7 @@ impl Explorer {
             ex.resort();
             ex.generation += 1;
             ex.thumbs.cancel_all(ex.generation);
-            ex.request_thumbs(ctx.icons.scale());
+            ex.request_thumbs(ctx);
             ex.land_type_reads(ctx);
             Reply::redraw()
         })
@@ -2498,12 +2501,13 @@ impl Explorer {
                 }
             })
             .collect();
-        // A re-listing of the same place keeps the thumbnails of unchanged images,
+        // A re-listing of the same place keeps the thumbnails and sizes of unchanged images,
         // so a download finishing in a picture folder doesn't redecode the rest.
-        let mut kept: HashMap<PathBuf, (u64, Option<i64>, Rc<Canvas>)> = HashMap::new();
+        let mut kept = HashMap::new();
         if *place == self.place {
             for (it, e) in self.items.iter().zip(self.sv.entries.iter_mut()) {
-                if let Some(thumb) = e.thumb.take() {
+                let thumb = e.thumb.take();
+                if thumb.is_some() || self.image_dims.contains_key(&it.path) {
                     kept.insert(it.path.clone(), (it.size, it.modified, thumb));
                 }
             }
@@ -2570,7 +2574,7 @@ impl Explorer {
             if it.is_dir {
                 let picture = pictures.get(&it.path);
                 if picture.is_some() && picture == self.pictures.get(&it.path) {
-                    e.thumb = Some(thumb);
+                    e.thumb = thumb;
                 }
                 continue;
             }
@@ -2578,7 +2582,7 @@ impl Explorer {
                 continue;
             };
             if (size, modified) == (it.size, it.modified) {
-                e.thumb = Some(thumb);
+                e.thumb = thumb;
                 e.detail = shellview::image_detail(d, &it.kind);
                 dims.insert(it.path.clone(), d);
             }
@@ -2591,6 +2595,7 @@ impl Explorer {
         }
         self.pictures = pictures;
         self.dims_asked.clear();
+        self.no_size.clear();
         self.selected_thumb = None;
         self.sv.groups = groups
             .into_iter()
@@ -3945,6 +3950,8 @@ impl App for Lazy {
         let boxed = item::boxed(&ctx.theme.paint());
         ex.tree.inactive = boxed && ex.focus != Focus::Tree;
         ex.sv.inactive = boxed && ex.focus != Focus::View;
+        // Thumbnails follow the view's scroll and size, which every frame shows.
+        ex.request_thumbs(ctx);
         window::draw(ex, c, ctx);
     }
 }

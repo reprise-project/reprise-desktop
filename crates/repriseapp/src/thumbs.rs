@@ -61,10 +61,14 @@ pub struct Done {
     pub scale: i32,
 }
 
+/// The paths and scales asked for whose thumbnails have not arrived, shared with the worker,
+/// which skips a queued request no longer in it.
+type Pending = Arc<std::sync::Mutex<HashSet<(PathBuf, i32)>>>;
+
 pub struct Thumbs {
     tx: Option<Sender<Request>>,
     rx: Receiver<Done>,
-    pending: HashSet<(PathBuf, i32)>,
+    pending: Pending,
     generation: u64,
     worker: Option<JoinHandle<()>>,
     done_tx: Sender<Done>,
@@ -94,9 +98,11 @@ impl Thumbs {
         let (done_tx, rx) = channel::<Done>();
         let test_tx = done_tx.clone();
         let waker = wake.clone();
+        let pending = Pending::default();
+        let wanted = pending.clone();
         let worker = std::thread::Builder::new()
             .name("thumbs".to_string())
-            .spawn(move || work(decoders, external, cache, req_rx, done_tx, waker));
+            .spawn(move || work(decoders, external, cache, req_rx, done_tx, waker, wanted));
         let worker = match worker {
             Ok(h) => Some(h),
             Err(e) => {
@@ -107,7 +113,7 @@ impl Thumbs {
         Thumbs {
             tx: worker.is_some().then_some(tx),
             rx,
-            pending: HashSet::new(),
+            pending,
             generation: 0,
             worker,
             done_tx: test_tx,
@@ -136,8 +142,12 @@ impl Thumbs {
             return false;
         }
         self.thumbnailers = None;
-        self.pending.clear();
+        self.pending().clear();
         true
+    }
+
+    fn pending(&self) -> std::sync::MutexGuard<'_, HashSet<(PathBuf, i32)>> {
+        self.pending.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// Hands `done` in as the worker would: tests deliver thumbnails without decoding.
@@ -149,7 +159,7 @@ impl Thumbs {
     /// another scale is asked for again.
     pub fn request(&mut self, path: PathBuf, generation: u64, scale: i32) {
         self.generation = generation;
-        if !self.pending.insert((path.clone(), scale)) {
+        if !self.pending().insert((path.clone(), scale)) {
             return;
         }
         let Some(tx) = &self.tx else {
@@ -168,13 +178,19 @@ impl Thumbs {
 
     /// Whether `path`'s thumbnail for `scale` is asked for and has not arrived.
     pub fn asked(&self, path: &std::path::Path, scale: i32) -> bool {
-        self.pending.contains(&(path.to_path_buf(), scale))
+        self.pending().contains(&(path.to_path_buf(), scale))
+    }
+
+    /// Forgets the requests `keep` turns down: the worker skips those still queued, and one
+    /// asked for again is queued afresh.
+    pub fn retain(&mut self, keep: impl Fn(&std::path::Path, i32) -> bool) {
+        self.pending().retain(|(path, scale)| keep(path, *scale));
     }
 
     /// Forgets every request: only answers asked for at `generation` or later pass [`Thumbs::drain`].
     pub fn cancel_all(&mut self, generation: u64) {
         self.generation = generation;
-        self.pending.clear();
+        self.pending().clear();
     }
 
     pub fn drain(&mut self) -> Vec<Done> {
@@ -182,7 +198,7 @@ impl Thumbs {
         loop {
             match self.rx.try_recv() {
                 Ok(done) => {
-                    self.pending.remove(&(done.path.clone(), done.scale));
+                    self.pending().remove(&(done.path.clone(), done.scale));
                     if done.generation == self.generation {
                         out.push(done);
                     }
@@ -209,6 +225,7 @@ fn work(
     rx: Receiver<Request>,
     tx: Sender<Done>,
     wake: Waker,
+    pending: Pending,
 ) {
     let mut queue: VecDeque<Request> = VecDeque::new();
     let mut newest = 0u64;
@@ -225,14 +242,18 @@ fn work(
             if !take_queued(&rx, &mut queue, &mut newest) {
                 return;
             }
-            if req.generation < newest {
+            let wanted = || {
+                let pending = pending.lock().unwrap_or_else(|e| e.into_inner());
+                pending.contains(&(req.path.clone(), req.scale))
+            };
+            if req.generation < newest || !wanted() {
                 continue;
             }
             // A file no decoder claims (a truncated JPEG, a `.png` that
             // is not one) or whose read is given up on answers nothing, so
-            // its path stays in the window's `pending` set for the rest of
-            // the listing and is never asked for again: a retry costs a read
-            // per pass and would not succeed. The next listing clears the set.
+            // its path stays in the window's `pending` set and is not asked
+            // for again until the listing or the view lets it go: a retry
+            // costs a read per pass and would not succeed.
             let edge = edge_for(shellview::thumb_px(req.scale));
             let Some(made) = thumbnail(&mut make, edge, cache.as_mut(), &req.path, &fs) else {
                 continue;
@@ -798,7 +819,7 @@ mod tests {
             Thumbs {
                 tx: None,
                 rx,
-                pending: HashSet::new(),
+                pending: Pending::default(),
                 generation: 0,
                 worker: None,
                 done_tx: keep,
@@ -863,12 +884,12 @@ mod tests {
     fn the_same_path_is_only_asked_for_once() {
         let (tx, mut thumbs) = stub();
         thumbs.request(PathBuf::from("/pics/a.png"), 1, 1);
-        assert!(thumbs.pending.contains(&(PathBuf::from("/pics/a.png"), 1)));
+        assert!(thumbs.asked(std::path::Path::new("/pics/a.png"), 1));
         thumbs.request(PathBuf::from("/pics/a.png"), 1, 1);
-        assert_eq!(thumbs.pending.len(), 1);
+        assert_eq!(thumbs.pending().len(), 1);
         tx.send(done("/pics/a.png", 1)).expect("send");
         assert_eq!(thumbs.drain().len(), 1);
-        assert!(thumbs.pending.is_empty());
+        assert!(thumbs.pending().is_empty());
     }
 
     struct Counting(Arc<std::sync::atomic::AtomicUsize>);
@@ -1179,9 +1200,61 @@ mod tests {
         }
         drop(tx);
         let (done_tx, done) = channel();
-        work(Arc::new(decoders), false, None, rx, done_tx, Waker::noop());
+        let pending = Pending::default();
+        pending
+            .lock()
+            .unwrap()
+            .extend((1..=3).map(|s| (src.clone(), s)));
+        work(
+            Arc::new(decoders),
+            false,
+            None,
+            rx,
+            done_tx,
+            Waker::noop(),
+            pending,
+        );
         assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst), 0);
         assert!(done.try_recv().is_err());
+    }
+
+    #[test]
+    fn the_worker_skips_a_queued_request_the_window_let_go() {
+        let (dir, src, decoders, count, _) = counted(b"FAKE picture");
+        let kept = dir.path().join("b.fake");
+        std::fs::write(&kept, b"FAKE picture").unwrap();
+        let pending = Pending::default();
+        pending.lock().unwrap().insert((kept.clone(), 1));
+        let (tx, rx) = channel();
+        let (done_tx, done) = channel();
+        let wanted = pending.clone();
+        let worker = std::thread::spawn(move || {
+            work(
+                Arc::new(decoders),
+                false,
+                None,
+                rx,
+                done_tx,
+                Waker::noop(),
+                wanted,
+            )
+        });
+        for path in [&src, &kept] {
+            let req = Request {
+                path: path.clone(),
+                generation: 0,
+                scale: 1,
+            };
+            tx.send(req).unwrap();
+        }
+        let made = done
+            .recv_timeout(Duration::from_secs(10))
+            .expect("b answers");
+        drop(tx);
+        worker.join().unwrap();
+        assert_eq!(made.path, kept);
+        assert!(done.try_recv().is_err(), "a.fake is not made");
+        assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst), 1);
     }
 
     #[test]
