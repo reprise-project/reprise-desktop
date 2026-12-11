@@ -215,24 +215,42 @@ pub struct MultiEdit {
     picked: bool,
 }
 
+/// The widths of the last two fonts asked for (a form draws at device px and is read at 1x),
+/// and each line's look, which no font changes.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Widths {
-    key: (Option<FaceStamp>, u32, bool, usize),
+    slots: [WidthSlot; 2],
+    recent: usize,
+    looks: Vec<Option<Look>>,
+}
+
+/// Each line's width measured by one face at one font px, weight and tab stop.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct WidthSlot {
+    key: Option<(FaceStamp, u32, bool, usize)>,
     px: Vec<Option<i32>>,
     widest: Option<i32>,
     /// Per long line, its [`Steps`].
     steps: Vec<Option<Steps>>,
-    looks: Vec<Option<Look>>,
 }
 
 impl Widths {
-    /// Forget every width unless they were measured by `text` with `m` for `n` lines.
-    fn fit(&mut self, text: &TextRenderer, m: &Metrics, n: usize) {
-        let key = (Some(text.face_stamp()), m.font_px, m.bold, m.tab_cols);
-        if self.key != key || self.px.len() != n {
-            (self.key, self.px, self.widest) = (key, vec![None; n], None);
-            self.steps = vec![None; n];
+    /// The slot measured by `text` with `m` for `n` lines, else the older slot emptied for it.
+    fn fit(&mut self, text: &TextRenderer, m: &Metrics, n: usize) -> &mut WidthSlot {
+        let key = Some((text.face_stamp(), m.font_px, m.bold, m.tab_cols));
+        let found = self.slots.iter().position(|s| s.key == key);
+        let i = found.unwrap_or(1 - self.recent);
+        let slot = &mut self.slots[i];
+        if found.is_none() || slot.px.len() != n {
+            *slot = WidthSlot {
+                key,
+                px: vec![None; n],
+                widest: None,
+                steps: vec![None; n],
+            };
         }
+        self.recent = i;
+        slot
     }
 }
 
@@ -478,14 +496,16 @@ impl MultiEdit {
 
     fn forget_widths(&mut self, at: usize, old: usize, new: usize) {
         let w = self.widths.get_mut();
-        if at + old <= w.px.len() {
-            w.px.splice(at..at + old, std::iter::repeat_n(None, new));
-            w.steps.splice(at..at + old, std::iter::repeat_n(None, new));
+        for s in &mut w.slots {
+            if at + old <= s.px.len() {
+                s.px.splice(at..at + old, std::iter::repeat_n(None, new));
+                s.steps.splice(at..at + old, std::iter::repeat_n(None, new));
+            }
+            s.widest = None;
         }
         if at + old <= w.looks.len() {
             w.looks.splice(at..at + old, std::iter::repeat_n(None, new));
         }
-        w.widest = None;
         self.wraps.get_mut().forget(at, old, new);
     }
 
@@ -493,19 +513,21 @@ impl MultiEdit {
     /// and its steps, patched at the next layout, when the bytes taken out and put in are `plain`.
     fn edited_line(&mut self, li: usize, col: usize, old: usize, new: usize, plain: bool) {
         let w = self.widths.get_mut();
-        if let Some(px) = w.px.get_mut(li) {
-            *px = None;
-        }
-        if let Some(steps) = w.steps.get_mut(li) {
-            *steps = steps
-                .take()
-                .filter(|_| plain)
-                .map(|s| s.edited(col, old, new));
+        for s in &mut w.slots {
+            if let Some(px) = s.px.get_mut(li) {
+                *px = None;
+            }
+            if let Some(steps) = s.steps.get_mut(li) {
+                *steps = steps
+                    .take()
+                    .filter(|_| plain)
+                    .map(|s| s.edited(col, old, new));
+            }
+            s.widest = None;
         }
         if let Some(look) = w.looks.get_mut(li) {
             *look = look.filter(|l| plain && l.rtl.is_none());
         }
-        w.widest = None;
         self.wraps.get_mut().forget(li, 1, 1);
     }
 
@@ -526,8 +548,7 @@ impl MultiEdit {
     fn line_px(&self, text: &TextRenderer, m: &Metrics, li: usize) -> i32 {
         {
             let mut w = self.widths.borrow_mut();
-            w.fit(text, m, self.lines.len());
-            if let Some(px) = w.px[li] {
+            if let Some(px) = w.fit(text, m, self.lines.len()).px[li] {
                 return px;
             }
         }
@@ -535,7 +556,7 @@ impl MultiEdit {
             Some(b) => b[b.len() - 1].1,
             None => text.measure(&expand(&self.lines[li], m.tab_cols), m.bold, m.font_px),
         };
-        self.widths.borrow_mut().px[li] = Some(px);
+        self.widths.borrow_mut().fit(text, m, self.lines.len()).px[li] = Some(px);
         px
     }
 
@@ -551,8 +572,8 @@ impl MultiEdit {
             return None;
         }
         let mut w = self.widths.borrow_mut();
-        w.fit(text, m, self.lines.len());
-        let steps = w.steps[li].get_or_insert_with(|| Steps {
+        let slot = w.fit(text, m, self.lines.len());
+        let steps = slot.steps[li].get_or_insert_with(|| Steps {
             bounds: bounds(rt, m, line).into(),
             dirty: None,
         });
@@ -1300,8 +1321,7 @@ pub fn line_px(text: &TextRenderer, m: &Metrics, edit: &MultiEdit, li: usize) ->
 pub fn widest_px(text: &TextRenderer, m: &Metrics, edit: &MultiEdit) -> i32 {
     {
         let mut w = edit.widths.borrow_mut();
-        w.fit(text, m, edit.lines.len());
-        if let Some(widest) = w.widest {
+        if let Some(widest) = w.fit(text, m, edit.lines.len()).widest {
             return widest;
         }
     }
@@ -1309,7 +1329,10 @@ pub fn widest_px(text: &TextRenderer, m: &Metrics, edit: &MultiEdit) -> i32 {
         .map(|li| edit.line_px(text, m, li))
         .max()
         .unwrap_or(0);
-    edit.widths.borrow_mut().widest = Some(widest);
+    edit.widths
+        .borrow_mut()
+        .fit(text, m, edit.lines.len())
+        .widest = Some(widest);
     widest
 }
 
