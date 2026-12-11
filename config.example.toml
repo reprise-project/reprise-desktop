@@ -852,7 +852,14 @@ suspend_after = 0            # run [power] standby
 #                            # and removes it; one per app id, last so it beats hand-written rules
 #                            # Settings drops it from a rule edited there
 #                            # Built in before every rule: a window titled "Picture-in-Picture" or
-#                            # "Picture in picture" (a browser's video) is always on top and sticky
+#                            # "Picture in picture" (a browser's video) is always on top and sticky.
+#                            # Those are the English titles; for a browser in another language, add
+#                            # a rule with its title, for German Firefox:
+# [[window_rules]]
+# app_id = "*"
+# title = "Bild-im-Bild"
+# always_on_top = true
+# sticky = true
 
 # [window_snapping]          # snap a window to the screen's edges and the zones of its layout
 # enabled = true             # drag snapping; the Super+arrow binds always work
