@@ -96,6 +96,8 @@ impl BinDir {
         let Sub::Dir(fd) = &self.info else {
             return Err(io::ErrorKind::NotFound.into());
         };
+        #[cfg(test)]
+        INFO_READS.set(INFO_READS.get() + 1);
         let flags = libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_NOCTTY;
         let file = std::fs::File::from(open_at(fd.as_fd(), &c_name(name)?, flags)?);
         let bytes = crate::ops::read_opened(&file, INFO_MAX)?;
@@ -405,6 +407,8 @@ thread_local! {
     /// Tests: what runs once the item going to the bin is held and checked, before it moves.
     pub(crate) static BEFORE_MOVE: std::cell::RefCell<Option<Box<dyn Fn()>>> =
         const { std::cell::RefCell::new(None) };
+    /// Tests: how many records [`BinDir::read_info`] read on this thread.
+    pub(crate) static INFO_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 #[cfg(test)]

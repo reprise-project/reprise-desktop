@@ -500,7 +500,7 @@ impl Bins {
                 tr!("trash-removes-immediately"),
             ));
         }
-        let before = bincap::used(root);
+        let before = bincap::before(root);
         let t = take_into(root, (dir, name), path, id)?;
         let size = bincap::item_size(&t.files, u64::MAX).unwrap_or(0);
         bincap::took(root, &t, size, before);
@@ -567,17 +567,17 @@ impl Bins {
         }
         // Moved before any purge, so a refused move leaves every item in the trash. A move
         // within the drive takes no space: the trash is over its cap only until the purge.
-        let before = bincap::used(&root);
+        let before = bincap::before(&root);
         let t = match drive_id {
             Some(id) => trash_on_drive(&root, &path, id)?,
             None => trash_in(&root, &path)?,
         };
+        bincap::took(&root, &t, size, before);
         let name = t.files.file_name().unwrap_or_default();
-        let (used, purged) = match make_room {
-            true => bincap::make_room(&root, before, size, cap, name),
-            false => (before, Vec::new()),
+        let purged = match make_room {
+            true => bincap::make_room(&root, cap, name),
+            false => Vec::new(),
         };
-        bincap::took(&root, &t, size, used);
         Ok((t, purged))
     }
 
@@ -4727,6 +4727,44 @@ mod tests {
         assert!(big.exists());
         assert!(!bins.home.join("files").exists(), "nothing made or moved");
         bins.trash(&fits).unwrap();
+    }
+
+    #[test]
+    fn a_full_bin_reads_each_record_once() {
+        let (t, bins, _drive, cap) = capped();
+        let (held, more) = (200, 50);
+        let size = cap / held;
+        let file = |i: u64| t.path().join(format!("home/f{i}"));
+        for i in 0..held + more {
+            sparse(&file(i), size);
+        }
+        let mut oldest = Vec::new();
+        for i in 0..held {
+            let (put, purged) = bins.trash(&file(i)).unwrap();
+            assert!(purged.is_empty(), "under the cap");
+            oldest.push((put.deleted.unwrap(), put.files));
+        }
+        oldest.sort();
+        let oldest: Vec<PathBuf> = oldest.into_iter().map(|(_, f)| f).collect();
+        let reads = || bindir::INFO_READS.get();
+        let start = reads();
+        let mut purged = Vec::new();
+        let _batch = bincap::batch();
+        for i in held..held + more {
+            purged.extend(bins.trash(&file(i)).unwrap().1);
+        }
+        assert_eq!(
+            purged,
+            oldest[..more as usize],
+            "each item past the cap erases the oldest one"
+        );
+        assert!(
+            reads() - start <= (held + more) as usize,
+            "at most {} records read, not {}",
+            held + more,
+            reads() - start
+        );
+        assert!(bincap::used(&bins.home) <= cap);
     }
 
     #[test]

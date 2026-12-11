@@ -138,8 +138,18 @@ fn making_room_never_walks_a_linked_files() {
     let d = drive();
     symlink(&d.victim, d.root.join("files")).unwrap();
     symlink(&d.victim, d.root.join("info")).unwrap();
-    let used = crate::bincap::used(&d.root);
-    let _ = crate::bincap::make_room(&d.root, used, 1, 1, std::ffi::OsStr::new(""));
+    // Counted as holding the linked keep.txt, so the trash is over its cap of 1.
+    let keep = trash::Trashed {
+        original: d.top.join("keep.txt"),
+        name: "keep.txt".into(),
+        files: d.root.join("files/keep.txt"),
+        info: d.root.join("info/keep.txt.trashinfo"),
+        deleted: Some(1_000_000),
+    };
+    let before = crate::bincap::before(&d.root);
+    crate::bincap::took(&d.root, &keep, 4, before);
+    assert_eq!(crate::bincap::used(&d.root), 4);
+    let _ = crate::bincap::make_room(&d.root, 1, std::ffi::OsStr::new(""));
     victim_whole(&d);
 }
 
