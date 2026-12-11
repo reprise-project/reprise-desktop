@@ -1,7 +1,8 @@
-//! Accepting Wayland clients. The Wayland socket takes at most [`BATCH`] clients per wake, so the
-//! loop turns between batches; a process, or a sandboxed app across its processes, holds at most a
-//! cap of live clients, and a connection past it is closed at once; an accept error pauses the
-//! socket for [`PAUSE`] instead of ending the loop.
+//! Accepting Wayland clients. The Wayland socket takes at most [`BATCH`] clients per wake, and a
+//! sandbox's socket as many (the Smithay fork's listener source accepts 8 per call), so the loop
+//! turns between batches; a process, or a sandboxed app across its processes, holds at most a cap
+//! of live clients, and a connection past it is closed at once; an accept error pauses the socket
+//! for [`PAUSE`] instead of ending the loop.
 
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -389,6 +390,38 @@ mod tests {
         assert_eq!(h.state.census.live(&us()), BATCH);
         h.dispatch();
         assert_eq!(h.state.census.live(&us()), 2 * BATCH);
+    }
+
+    #[test]
+    fn one_turn_accepts_at_most_a_batch_from_a_sandbox_socket() {
+        use wayland_protocols::wp::security_context::v1::client::wp_security_context_manager_v1::WpSecurityContextManagerV1;
+
+        let mut h = Harness::new();
+        let mut c = h.connect();
+        let manager: WpSecurityContextManagerV1 = c.bind("wp_security_context_manager_v1", 1);
+        let path = socket_path("sandbox-batch");
+        let _ = std::fs::remove_file(&path);
+        let listener = UnixListener::bind(&path).expect("bind");
+        let (close_read, _close_write) = std::io::pipe().expect("pipe");
+        let context = manager.create_listener(
+            std::os::fd::AsFd::as_fd(&listener),
+            std::os::fd::AsFd::as_fd(&close_read),
+            &c.qh(),
+            (),
+        );
+        context.set_sandbox_engine(FLATPAK_ENGINE.into());
+        context.set_app_id("org.example.Batch".into());
+        context.commit();
+        h.roundtrip(&mut c);
+
+        let sandboxed = app(FLATPAK_ENGINE, "org.example.Batch");
+        let _streams: Vec<UnixStream> = (0..100)
+            .map(|_| UnixStream::connect(&path).expect("connect"))
+            .collect();
+        h.dispatch();
+        assert_eq!(h.state.census.live(&sandboxed), BATCH);
+        h.dispatch();
+        assert_eq!(h.state.census.live(&sandboxed), 2 * BATCH);
     }
 
     #[test]
