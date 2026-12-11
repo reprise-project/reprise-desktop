@@ -1929,6 +1929,42 @@ fn opening_a_program_or_a_runnable_type_asks_and_records_only_on_run() {
     }
 }
 
+/// Opening a patch, a registry file, an internet shortcut or an HTA asks Run / Cancel first,
+/// and Enter cancels.
+#[test]
+fn opening_a_patch_a_registry_file_a_shortcut_or_an_hta_asks_and_enter_cancels() {
+    use crate::dialog::Outcome;
+    use reprisefs::program::Confirm;
+    use reprisekit::controls::form::Key;
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let dir = crate::harness::scratch().join("open-wine-types");
+    std::fs::create_dir_all(&dir).unwrap();
+    for (name, want) in [
+        ("x.msp", reprisefs::program::PATCH_TYPE),
+        ("x.reg", "text/x-ms-regedit"),
+        ("x.url", "application/x-mswinurl"),
+        ("x.hta", "application/hta"),
+    ] {
+        let mime = reprisefs::apps::mime_globs().mime_of_name(name);
+        if mime.as_deref() != Some(want) {
+            eprintln!("SKIPPED: shared-mime-info gives {name} {mime:?} here, not {want}");
+            continue;
+        }
+        let file = dir.join(name);
+        std::fs::write(&file, b"plain").unwrap();
+        h.state.open_document(&file, None, Confirm::Ask, true);
+        match &asked(&h)[..] {
+            [Outcome::OpenRunnable { path, .. }, Outcome::Close] => assert_eq!(path, &file),
+            other => panic!("{name}: {other:?}"),
+        }
+        let last = h.state.dialogs.views.len() - 1;
+        let d = &mut h.state.dialogs.views[last].dialog;
+        assert_eq!(d.key(Key::Enter), Outcome::Close, "{name}: Enter cancels");
+        h.state.close_dialog_at(last);
+    }
+}
+
 /// Opening a launcher that is not allowed to launch yet raises a consent box naming its program
 /// and command line instead of opening its text: Enter cancels, Open as Text opens Notepad, and
 /// Allow Launching marks and launches only the bytes the box showed. A file rewritten while the
