@@ -9,6 +9,8 @@ mod mounts;
 mod parts;
 mod put;
 
+#[cfg(test)]
+pub(crate) use copy::BEFORE_READ;
 pub use copy::copy_dir_all;
 pub(crate) use copy::{
     Declined, Top, build_dir, copy_dir_until, copy_new, copy_read, in_tree, open_source,
@@ -29,7 +31,7 @@ pub use left::{Left, LeftOut, Stayed, Why};
 pub use mounts::{is_mount_point, mount_root, refuse_holding_mount, refuse_mount_point};
 pub(crate) use parts::Part;
 #[cfg(test)]
-pub(crate) use put::{AFTER_BINNING, IN_FLUSH};
+pub(crate) use put::{AFTER_BINNING, FLUSHES, IN_FLUSH};
 pub(crate) use put::{
     Landing, Restored, Unmerged, go_on, land_part, merge_back, merge_clashes, merge_restoring,
     put_in_until, refuse_stuck_move, remove_moved, rename2, sync_landed, unsupported,
