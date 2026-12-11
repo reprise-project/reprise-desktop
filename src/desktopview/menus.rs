@@ -253,6 +253,8 @@ pub struct IconMenu {
     pub edit: bool,
     pub allow_launching: bool,
     pub launcher: bool,
+    /// For a launcher, whether its command takes files: Paste greys on one that takes none.
+    pub takes_files: bool,
     pub in_set: bool,
     /// An executable script, which runs as this default when opened.
     pub script: Option<ScriptOpen>,
@@ -301,7 +303,7 @@ pub fn icon_menu(m: IconMenu) -> (Vec<MenuItem>, Vec<Option<DesktopCommand>>) {
     let paste = match m.zip {
         _ if m.is_dir => Some(m.paste != Pastable::Nothing),
         Some(writes) => Some(writes && files),
-        None if m.launcher => Some(files),
+        None if m.launcher => Some(files && m.takes_files),
         None => None,
     };
     let facts = itemmenu::Facts {
@@ -503,6 +505,7 @@ impl State {
                     background: !is_dir && lone && is_background(&entry.target),
                     allow_launching: entry.allow_launching,
                     launcher: matches!(entry.target, Target::Launch(_)),
+                    takes_files: matches!(&entry.target, Target::Launch(app) if app.takes_files()),
                     in_set: self.selection_around(index).len() > 1,
                     script: matches!(entry.target, Target::Run(_, Program::Script))
                         .then_some(self.config.script_open),

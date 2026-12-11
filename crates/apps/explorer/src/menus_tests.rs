@@ -861,7 +861,12 @@ fn a_launcher_has_paste_under_copy_and_no_open_with() {
         read_only: true,
         ..Default::default()
     };
-    let m = item_menu(&s, ItemKind::Launcher, &[("Notepad".into(), None)], &[]);
+    let m = item_menu(
+        &s,
+        ItemKind::Launcher { takes_files: true },
+        &[("Notepad".into(), None)],
+        &[],
+    );
     let labels: Vec<&str> = (0..m.items().len()).map(|i| label(m.items(), i)).collect();
     assert_eq!(
         labels,
@@ -892,6 +897,12 @@ fn a_launcher_has_paste_under_copy_and_no_open_with() {
     assert!(
         (0..file.items().len()).all(|i| file.command(&[i]) != Command::PasteOnItem),
         "a plain file has no Paste"
+    );
+    let no_files = item_menu(&s, ItemKind::Launcher { takes_files: false }, &[], &[]);
+    assert_eq!(no_files.command(&[7]), Command::PasteOnItem);
+    assert!(
+        !enabled(no_files.items(), 7),
+        "Paste greys on a launcher whose command takes no file"
     );
 }
 
@@ -1243,7 +1254,7 @@ fn open_in_terminal_shows_on_a_folder_and_the_background_of_a_place_on_disk() {
     );
     for kind in [
         ItemKind::File,
-        ItemKind::Launcher,
+        ItemKind::Launcher { takes_files: true },
         ItemKind::Script(ScriptOpen::Run),
     ] {
         assert!(
@@ -1496,7 +1507,7 @@ fn no_two_rows_of_a_menu_share_an_access_key() {
             ItemKind::File,
             ItemKind::Script(ScriptOpen::Run),
             ItemKind::Script(ScriptOpen::Terminal),
-            ItemKind::Launcher,
+            ItemKind::Launcher { takes_files: true },
         ];
         for kind in kinds {
             let m = item_menu(s, kind, &apps, &targets);

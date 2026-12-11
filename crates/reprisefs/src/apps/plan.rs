@@ -312,15 +312,38 @@ impl LaunchPlan {
     /// The argument vector that opens `path` with it, as [`super::open_argv`] fills the file
     /// codes: the path in the first `%f`/`%F`, its `file://` URI in a `%u`/`%U`.
     pub fn open_argv(&self, path: &Path) -> Vec<OsString> {
+        self.files_argv(&[path])
+    }
+
+    /// The argument vectors that open `paths` with it: one for them all in a `%F` or `%U`, one
+    /// per path in a `%f` or `%u`, none when there is no path or its command takes no file.
+    pub fn open_argvs(&self, paths: &[PathBuf]) -> Vec<Vec<OsString>> {
+        if paths.is_empty() {
+            return Vec::new();
+        }
+        match super::file_code(&self.main.exec_line) {
+            None => Vec::new(),
+            Some('F' | 'U') => vec![self.files_argv(paths)],
+            Some(_) => paths.iter().map(|p| self.open_argv(p)).collect(),
+        }
+    }
+
+    /// The argument vector with `paths` in its first file code, as [`LaunchPlan::open_argv`]
+    /// fills one.
+    fn files_argv(&self, paths: &[impl AsRef<Path>]) -> Vec<OsString> {
         let mut used = false;
         let argv = self.fill(&self.main, |code| {
             if std::mem::replace(&mut used, true) {
                 return None;
             }
-            Some(vec![match code {
-                'f' | 'F' => path.as_os_str().to_owned(),
-                _ => format!("file://{}", crate::trash::percent_encode(path)).into(),
-            }])
+            Some(
+                (paths.iter().map(AsRef::as_ref))
+                    .map(|path| match code {
+                        'f' | 'F' => path.as_os_str().to_owned(),
+                        _ => format!("file://{}", crate::trash::percent_encode(path)).into(),
+                    })
+                    .collect(),
+            )
         });
         self.wrap(argv)
     }

@@ -265,8 +265,7 @@ impl State {
                 let plan = reprisefs::apps::launch_plan(&app, &terminal);
                 Box::new(move |state: &mut State| match plan {
                     Ok(plan) => {
-                        for path in &paths {
-                            let argv = plan.open_argv(path);
+                        for argv in plan.open_argvs(&paths) {
                             state.spawn_app_activated(&argv, &plan.app_id(), plan.dir.as_deref());
                         }
                     }
