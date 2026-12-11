@@ -1,5 +1,6 @@
 use reprisekit::interface::Interface;
 use reprisekit::raster::Subpixel;
+use reprisekit::text::Contrast;
 use std::path::PathBuf;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -81,6 +82,25 @@ pub fn parse_subpixel(s: &str) -> Option<Subpixel> {
         "auto" => Some(Subpixel::Auto),
         "rgb" => Some(Subpixel::Rgb),
         "bgr" => Some(Subpixel::Bgr),
+        _ => None,
+    }
+}
+
+/// `[fonts] contrast`'s config value.
+pub fn contrast_name(c: Contrast) -> &'static str {
+    match c {
+        Contrast::Off => "off",
+        Contrast::Mild => "mild",
+        Contrast::Strong => "strong",
+    }
+}
+
+/// `[fonts] contrast` from its config value.
+pub fn parse_contrast(s: &str) -> Option<Contrast> {
+    match s {
+        "off" => Some(Contrast::Off),
+        "mild" => Some(Contrast::Mild),
+        "strong" => Some(Contrast::Strong),
         _ => None,
     }
 }

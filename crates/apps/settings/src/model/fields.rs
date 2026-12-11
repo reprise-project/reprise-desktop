@@ -252,6 +252,7 @@ pub(super) fn fields() -> Vec<Field> {
         Field::Int(k("fonts", "size_px"), lens!(font_size_px)),
         Field::Flag(k("fonts", "antialias"), lens!(font_antialias)),
         Field::Text(k("fonts", "subpixel"), lens!(font_subpixel)),
+        Field::Text(k("fonts", "contrast"), lens!(font_contrast)),
         Field::Text(k("fonts", "shell_dlg"), lens!(font_shell_dlg)),
         Field::Text(k("icons", "theme"), lens!(icon_theme)),
         Field::Text(k("toolkits", "gtk_theme"), lens!(gtk_theme)),

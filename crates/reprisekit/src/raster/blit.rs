@@ -230,6 +230,44 @@ impl Canvas {
         });
     }
 
+    /// [`Canvas::blit_mask`]'s antialiased path with coverage read through `map` where the
+    /// pixel under it has alpha. A clear pixel takes coverage as it is, so a mask drawn on a clear
+    /// canvas ([`Canvas::ink_coverage`]) reads plain coverage.
+    #[expect(clippy::too_many_arguments)]
+    pub fn blit_mask_mapped(
+        &mut self,
+        x: i32,
+        y: i32,
+        w: usize,
+        h: usize,
+        mask: &[u8],
+        color: Color,
+        map: &[u8; 256],
+        clip: Rect,
+    ) {
+        assert!(
+            mask.len() >= w * h,
+            "blit_mask_mapped: {w}x{h} mask needs {} bytes, got {}",
+            w * h,
+            mask.len()
+        );
+        self.mask_pixels(x, y, w, h, mask, clip, |d, cov| {
+            let dst = *d;
+            let cov = if dst >> 24 == 0 {
+                u32::from(cov)
+            } else {
+                u32::from(map[usize::from(cov)])
+            };
+            let lerp =
+                |dc: u32, s: u8| -> u32 { ((dc * (255 - cov) + s as u32 * cov) / 255) & 0xFF };
+            let r = lerp((dst >> 16) & 0xFF, color.r);
+            let g = lerp((dst >> 8) & 0xFF, color.g);
+            let b = lerp(dst & 0xFF, color.b);
+            let a = lerp(dst >> 24, 0xFF);
+            *d = a << 24 | r << 16 | g << 8 | b;
+        });
+    }
+
     /// Blend a subpixel coverage plane in `color` at device pixel (x, y) onto opaque pixels;
     /// `clip` is logical. `plane` holds `w * h` pixels of three coverages in red, green, blue
     /// order, which `lcd` lays across the pixel. Each channel moves toward the ink by its

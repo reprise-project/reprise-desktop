@@ -151,6 +151,8 @@ pub struct Config {
     pub toolkits: ToolkitsConfig,
     /// `[fonts] subpixel`.
     pub subpixel: reprisekit::raster::Subpixel,
+    /// `[fonts] contrast`.
+    pub text_contrast: reprisekit::text::Contrast,
     pub interface: Interface,
     pub color_scheme: Option<String>,
     pub blue_variant: reprisekit::blue::Variant,
@@ -259,6 +261,7 @@ impl Default for Config {
             cursor: CursorConfig::default(),
             toolkits: ToolkitsConfig::default(),
             subpixel: reprisekit::raster::Subpixel::Off,
+            text_contrast: reprisekit::text::Contrast::Off,
             interface: Interface::Classic,
             color_scheme: None,
             blue_variant: reprisekit::blue::Variant::Blue,

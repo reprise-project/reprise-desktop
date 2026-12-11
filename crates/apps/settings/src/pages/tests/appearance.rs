@@ -995,6 +995,14 @@ fn the_fonts_and_icons_page_geometry() {
         rect(&s, p, "font_subpixel"),
         Rect::new(GX + 88, 208, 100, 21)
     );
+    assert_eq!(
+        rect(&s, p, "contrast_label"),
+        Rect::new(GX + 196, 212, 58, 13)
+    );
+    assert_eq!(
+        rect(&s, p, "font_contrast"),
+        Rect::new(GX + 258, 208, 72, 21)
+    );
     assert_eq!(rect(&s, p, "font_smoothing").y, 234);
     assert_eq!(rect(&s, p, "icons_group"), Rect::new(20, 270, 358, 48));
     assert_eq!(rect(&s, p, "icon_theme"), Rect::new(92, 290, 274, 21));
@@ -1427,31 +1435,48 @@ fn reprise_toolkits_are_the_second_rows_and_qt_needs_a_tool() {
     assert_eq!(qt_row(false), (reprise_toolkit_row(), true));
 }
 
-/// A column wide enough sets the Subpixels choice beside the check box, and the groups below
-/// stand where they stood without it. A check box label wider than its room puts the choice on
-/// its own row, as on a narrow column.
+/// A column wide enough sets the Subpixels and Contrast choices beside the check box, and the
+/// groups below stand where they stood without them. A narrower column, or a check box label wider
+/// than its room, puts them on a row of their own.
 #[test]
-fn a_wide_fonts_and_icons_page_puts_subpixels_beside_smoothing_while_its_label_fits() {
-    let a = Area::of_size((CLIENT.0 + 100, CLIENT.1), 0);
-    let f = appearance::fonts_and_icons(a, &[], &[], true, SMOOTH_W);
-    let at =
-        |id| (f.item(id).unwrap()).placed(&reprisekit::controls::metrics::ControlMetrics::CLASSIC);
+fn a_wide_fonts_and_icons_page_puts_subpixels_and_contrast_beside_smoothing_while_they_fit() {
+    let placed = |f: &Form, id| {
+        (f.item(id).unwrap()).placed(&reprisekit::controls::metrics::ControlMetrics::CLASSIC)
+    };
+    let form = |w, smooth_w| {
+        let a = Area::of_size((CLIENT.0 + w, CLIENT.1), 0);
+        appearance::fonts_and_icons(a, &[], &[], true, smooth_w)
+    };
+    let wide = form(200, SMOOTH_W);
+    let at = |id| placed(&wide, id);
     assert_eq!(at("smoothing_group").height, 72);
     assert_eq!(at("subpixel_label"), Rect::new(GX + 224, 186, 60, 13));
     assert_eq!(at("font_subpixel"), Rect::new(GX + 288, 182, 100, 21));
+    assert_eq!(at("contrast_label"), Rect::new(GX + 396, 186, 58, 13));
+    assert_eq!(at("font_contrast"), Rect::new(GX + 458, 182, 72, 21));
     assert_eq!(at("font_smoothing").y, 208);
     assert_eq!(at("icons_group").y, 244);
     assert_eq!(at("toolkits_note").y, 444);
-    let long = appearance::fonts_and_icons(a, &[], &[], true, SMOOTH_W + 1);
     let narrow = appearance::fonts_and_icons(Area::MIN, &[], &[], true, SMOOTH_W);
-    let at = |f: &Form, id| {
-        (f.item(id).unwrap()).placed(&reprisekit::controls::metrics::ControlMetrics::CLASSIC)
-    };
-    for id in ["subpixel_label", "font_subpixel"] {
-        assert_eq!(at(&long, id), at(&narrow, id), "{id} sits on its own row");
+    for (name, f) in [
+        ("a column too narrow", form(100, SMOOTH_W)),
+        ("a long label", form(200, SMOOTH_W + 1)),
+    ] {
+        for id in [
+            "subpixel_label",
+            "font_subpixel",
+            "contrast_label",
+            "font_contrast",
+        ] {
+            assert_eq!(
+                placed(&f, id),
+                placed(&narrow, id),
+                "{name}: {id} sits on its own row"
+            );
+        }
+        assert_eq!(placed(&f, "font_smoothing").y, 234, "{name}");
+        assert_eq!(placed(&f, "smoothing_group").height, 98, "{name}");
     }
-    assert_eq!(at(&long, "font_smoothing").y, 234);
-    assert_eq!(at(&long, "smoothing_group").height, 98);
 }
 
 #[test]
@@ -1499,6 +1524,41 @@ fn subpixels_start_off_read_back_their_pick_and_grey_with_smoothing() {
         ..rgb
     });
     for id in ["subpixel_label", "font_subpixel"] {
+        assert!(!enabled(&sheet, id), "{id} greys");
+    }
+}
+
+#[test]
+fn text_contrast_starts_off_reads_back_its_pick_and_greys_with_smoothing() {
+    let enabled = |s: &PropSheet, id: &str| match &s.pages[Page::FontsAndIcons.index()]
+        .item(id)
+        .unwrap()
+        .control
+    {
+        Control::Label { enabled, .. } => *enabled,
+        Control::Combo(c) => c.enabled,
+        _ => panic!("{id} has no greyed state here"),
+    };
+    let sheet = with(&Settings::default());
+    let page = &sheet.pages[Page::FontsAndIcons.index()];
+    assert_eq!(page.combo_selected("font_contrast"), Some(0));
+    let strong = Settings {
+        font_antialias: true,
+        font_contrast: "strong".into(),
+        ..Settings::default()
+    };
+    let sheet = with(&strong);
+    let page = &sheet.pages[Page::FontsAndIcons.index()];
+    assert_eq!(page.combo_selected("font_contrast"), Some(2));
+    assert!(enabled(&sheet, "font_contrast"));
+    let mut got = Settings::default();
+    read_all(&sheet, &mut got);
+    assert_eq!(got.font_contrast, "strong");
+    let sheet = with(&Settings {
+        font_antialias: false,
+        ..strong
+    });
+    for id in ["contrast_label", "font_contrast"] {
         assert!(!enabled(&sheet, id), "{id} greys");
     }
 }

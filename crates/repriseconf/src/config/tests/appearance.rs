@@ -871,6 +871,21 @@ fn fonts_subpixel_defaults_to_off_and_an_unknown_value_is_an_error() {
 }
 
 #[test]
+fn fonts_contrast_defaults_to_off_and_an_unknown_value_is_an_error() {
+    use reprisekit::text::Contrast;
+    assert_eq!(Config::default().text_contrast, Contrast::Off);
+    for c in [Contrast::Off, Contrast::Mild, Contrast::Strong] {
+        let name = contrast_name(c);
+        let cfg = Config::parse(&format!("[fonts]\ncontrast = \"{name}\"\n")).unwrap();
+        assert_eq!(cfg.text_contrast, c, "{name}");
+    }
+    assert_eq!(
+        Config::parse("[fonts]\ncontrast = \"high\"\n").err(),
+        Some("[fonts] contrast = \"high\" is not off, mild or strong".into())
+    );
+}
+
+#[test]
 fn cursor_section_parses_and_bounds_the_size() {
     let c = Config::parse("[cursor]\ntheme = \"Adwaita\"\nsize = 32\n").unwrap();
     assert_eq!(

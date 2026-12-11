@@ -707,6 +707,7 @@ impl State {
         let mut scene = DeskScene::new();
         let layers = Layers::new(&mut scene);
         let fonts_landed = reprisekit::text::fonts_landed();
+        reprisekit::text::set_contrast(config.text_contrast, config.theme.fonts.antialias);
         let text = TextRenderer::load(&config.theme.fonts);
         let caption_text = caption_text(&config.theme);
         let start_text = start_text(&config.theme);

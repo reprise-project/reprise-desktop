@@ -16,6 +16,8 @@ These files share Reprise's GPL-3.0-or-later license:
 
 Reprise resolves `[fonts] family` through fontconfig in order. Classic and Blue default to `["Tahoma", "DejaVu Sans"]` at 11 px, hinted monochrome; Glass to `["Segoe UI", "Selawik", "Noto Sans", "DejaVu Sans"]` at 12 px, antialiased, with Noto Sans and DejaVu Sans, which run wider, drawn at 11 px. Bundled programs follow family and `antialias` changes live at their interface's size, scaled by `[accessibility] text_size`.
 
+`[fonts] subpixel` draws Reprise's smoothed text per subpixel on scale-1 screens, and `[fonts] contrast` (`off`, `mild` or `strong`) draws smoothed text in dark ink heavier: each pixel's coverage goes through a curve, steepest for the darkest ink, while light ink keeps its weight. Both do nothing while `antialias` is off, and the compositor and bundled programs follow them live. Reprise Settings sets them under Font Smoothing.
+
 | Font | Used for | Fallback | License |
 | --- | --- | --- | --- |
 | DejaVu Sans | General fallback | None | Bitstream Vera / public domain (`ttf-dejavu`) |

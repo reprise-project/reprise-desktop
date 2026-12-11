@@ -209,6 +209,10 @@ fn main() {
         );
         return;
     }
+    if std::env::var_os("REPRISE_GALLERY_CONTRAST").is_some() {
+        write_preview(render_text_contrast, "reprisekit-gallery-text-contrast.png");
+        return;
+    }
     if let Ok(n) = std::env::var("REPRISE_GALLERY_SCALE") {
         let n: i32 = n.parse().expect("REPRISE_GALLERY_SCALE is a whole number");
         draw_shared(|| write_scale(n));
@@ -261,6 +265,41 @@ fn render_subpixel_text(setting: reprisekit::raster::Subpixel) -> Canvas {
             let r = Rect::new(6, 0, w as i32 - 12, row as i32);
             text.draw(&mut c, r, &line, false, ink, Align::Left, 12);
             out.blit_canvas(0, ((i * 2 + j) as u32 * row) as i32, &c);
+        }
+    }
+    out
+}
+
+/// Smoothed text at each `[fonts] contrast` level, dark on white and light on dark, one row each.
+fn render_text_contrast() -> Canvas {
+    use reprisekit::text::{Align, Contrast, TextRenderer};
+    let text = TextRenderer::load(&reprisekit::theme::FontConfig {
+        family: vec!["Noto Sans".into(), "DejaVu Sans".into()],
+        size_px: 12,
+        antialias: true,
+        ..Default::default()
+    });
+    let (w, row) = (360, 22);
+    let rows = [
+        (Color::rgb(0xFF, 0xFF, 0xFF), Color::rgb(0, 0, 0)),
+        (Color::rgb(0x20, 0x20, 0x20), Color::rgb(0xB0, 0xB0, 0xB0)),
+    ];
+    let levels = [
+        (Contrast::Off, "off"),
+        (Contrast::Mild, "mild"),
+        (Contrast::Strong, "strong"),
+    ];
+    let mut out = Canvas::new(w, row * (rows.len() * levels.len()) as u32);
+    for (i, (ground, ink)) in rows.into_iter().enumerate() {
+        for (j, (level, name)) in levels.into_iter().enumerate() {
+            let mut c = Canvas::new(w, row);
+            c.fill_rect(c.bounds(), ground);
+            let line = format!("Reprise draws this line of text at {name} contrast");
+            let r = Rect::new(6, 0, w as i32 - 12, row as i32);
+            let t = text.with_contrast(level);
+            t.draw(&mut c, r, &line, false, ink, Align::Left, 12);
+            let y = (i * levels.len() + j) as u32 * row;
+            out.blit_canvas(0, y as i32, &c);
         }
     }
     out

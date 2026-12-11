@@ -12,7 +12,7 @@ use reprisekit::theme::{FontConfig, Theme};
 use reprisekit::trackbar::TrackBar;
 
 use crate::model::{
-    EFFECTS_MS_MAX, FONT_SMOOTHINGS, MENU_ANIMATIONS, QT_PLATFORM_THEMES, SUBPIXELS,
+    CONTRASTS, EFFECTS_MS_MAX, FONT_SMOOTHINGS, MENU_ANIMATIONS, QT_PLATFORM_THEMES, SUBPIXELS,
     reprise_toolkit_row,
 };
 use crate::registry::ThemeRow;
@@ -21,15 +21,25 @@ use reprisekit::tr;
 const BROWSE_W: i32 = 66;
 /// The Fonts group's Size column: its up-down and the px after it.
 const SIZE_W: i32 = updown::WIDTH + 6 + 20;
-/// The Subpixels label and choice. They sit at [`SUBPIXEL_BESIDE`] in the group, right of the
-/// "Smooth the edges" check box, when the column is [`SUBPIXEL_SHARED_GW`] wide and the box with
-/// its label is at most [`SMOOTH_W`] wide; else on a row of their own under it.
+/// The Subpixels and Contrast labels and choices, one after the other. They sit at
+/// [`SUBPIXEL_BESIDE`] in the group, right of the "Smooth the edges" check box, when the column is
+/// [`SUBPIXEL_SHARED_GW`] wide and the box with its label is at most [`SMOOTH_W`] wide; else on a
+/// row of their own under it.
 const SUBPIXEL_LABEL_W: i32 = 60;
 const SUBPIXEL_COMBO_W: i32 = 100;
+const CONTRAST_LABEL_W: i32 = 58;
+const CONTRAST_COMBO_W: i32 = 72;
 /// The room the "Smooth the edges" check box and its label have left of the Subpixels label.
 pub const SMOOTH_W: i32 = 128;
 const SUBPIXEL_BESIDE: i32 = 88 + SMOOTH_W + 8;
-const SUBPIXEL_SHARED_GW: i32 = SUBPIXEL_BESIDE + SUBPIXEL_LABEL_W + 4 + SUBPIXEL_COMBO_W;
+const SUBPIXEL_SHARED_GW: i32 = SUBPIXEL_BESIDE
+    + SUBPIXEL_LABEL_W
+    + 4
+    + SUBPIXEL_COMBO_W
+    + 8
+    + CONTRAST_LABEL_W
+    + 4
+    + CONTRAST_COMBO_W;
 
 /// A font box in the Fonts group, its label on row `y`, its Browse... button (`browse`: id, text,
 /// accessible name) at the right of the edit.
@@ -126,6 +136,12 @@ pub fn fonts_and_icons(
 
     let cw = a.combo(Area::MIN.gw() - 88);
     let shared = a.gw() >= SUBPIXEL_SHARED_GW && smooth_w <= SMOOTH_W;
+    let (label_x, label_w, y) = match shared {
+        true => (GX + SUBPIXEL_BESIDE, SUBPIXEL_LABEL_W, 182),
+        false => (GX, 84, 208),
+    };
+    let subpixel_x = label_x + label_w + 4;
+    let contrast_x = subpixel_x + SUBPIXEL_COMBO_W + 8;
     let dy = if shared { 0 } else { 26 };
     items.push(group(
         a,
@@ -147,10 +163,6 @@ pub fn fonts_and_icons(
         186,
         &tr!("pages-appearance-smooth-the-edges"),
     ));
-    let (label_x, label_w, y) = match shared {
-        true => (GX + SUBPIXEL_BESIDE, SUBPIXEL_LABEL_W, 182),
-        false => (GX, 84, 208),
-    };
     items.push(Item::label_at(
         "subpixel_label",
         label_x,
@@ -158,8 +170,27 @@ pub fn fonts_and_icons(
         label_w,
         &tr!("pages-appearance-subpixels"),
     ));
-    let x = label_x + label_w + 4;
-    items.push(choice("font_subpixel", x, y, SUBPIXEL_COMBO_W, SUBPIXELS));
+    items.push(choice(
+        "font_subpixel",
+        subpixel_x,
+        y,
+        SUBPIXEL_COMBO_W,
+        SUBPIXELS,
+    ));
+    items.push(Item::label_at(
+        "contrast_label",
+        contrast_x,
+        y + 4,
+        CONTRAST_LABEL_W,
+        &tr!("pages-appearance-contrast"),
+    ));
+    items.push(choice(
+        "font_contrast",
+        contrast_x + CONTRAST_LABEL_W + 4,
+        y,
+        CONTRAST_COMBO_W,
+        CONTRASTS,
+    ));
     items.push(Item::label_at(
         "smoothing_label",
         GX,

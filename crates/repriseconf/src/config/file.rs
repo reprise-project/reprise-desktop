@@ -15,6 +15,7 @@ pub struct FileFonts {
     pub size_px: Option<u32>,
     pub antialias: Option<bool>,
     pub subpixel: Option<String>,
+    pub contrast: Option<String>,
     pub shell_dlg: Option<String>,
 }
 

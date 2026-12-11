@@ -3,7 +3,8 @@
 //! The defaults are [`repriseconf::config::Config`]'s, the ones the compositor runs with.
 
 use repriseconf::config::{
-    FontSmoothing, StartMenuStyle, TaskbarButtons, TitleDoubleClick, parse_subpixel, switcher_size,
+    FontSmoothing, StartMenuStyle, TaskbarButtons, TitleDoubleClick, parse_contrast,
+    parse_subpixel, switcher_size,
 };
 use reprisekit::glass;
 use reprisekit::interface::Interface;
@@ -343,6 +344,8 @@ pub struct Settings {
     pub font_antialias: bool,
     /// `[fonts] subpixel`, one of `SUBPIXELS`.
     pub font_subpixel: String,
+    /// `[fonts] contrast`, one of `CONTRASTS`.
+    pub font_contrast: String,
     /// `[fonts] shell_dlg`, the second dialog font; empty for none.
     pub font_shell_dlg: String,
     pub icon_theme: String,
@@ -766,6 +769,7 @@ impl Settings {
             font_size_px: fonts.size_px.into(),
             font_antialias: fonts.antialias,
             font_subpixel: named(SUBPIXELS, parse_subpixel, &c.subpixel),
+            font_contrast: named(CONTRASTS, parse_contrast, &c.text_contrast),
             font_shell_dlg: fonts.shell_dlg.clone().unwrap_or_default(),
             icon_theme: c.icons.theme.clone(),
             gtk_theme: c.toolkits.gtk_theme.clone(),

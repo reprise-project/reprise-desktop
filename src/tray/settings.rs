@@ -39,6 +39,8 @@ pub struct Appearance {
     pub font_antialias: bool,
     /// `[fonts] subpixel`, as [`look::FONT_SUBPIXEL`] carries it.
     pub font_subpixel: reprisekit::raster::Subpixel,
+    /// `[fonts] contrast`, as [`look::FONT_CONTRAST`] carries it.
+    pub font_contrast: reprisekit::text::Contrast,
     pub mode: reprisekit::glass::Mode,
     pub glass_material: reprisekit::glass::Material,
     pub glass_style: reprisekit::glass::Style,
@@ -93,6 +95,7 @@ impl Appearance {
             font_family: cfg.theme.fonts.family.join(","),
             font_antialias: cfg.theme.fonts.antialias,
             font_subpixel: cfg.subpixel,
+            font_contrast: cfg.text_contrast,
             mode: cfg.look_mode(),
             glass_material: cfg.glass.material,
             glass_style: cfg.glass.style,
@@ -195,6 +198,11 @@ impl Appearance {
                 look::NAMESPACE,
                 look::FONT_SUBPIXEL,
                 zbus::Variant::from(crate::config::subpixel_name(self.font_subpixel)),
+            ),
+            (
+                look::NAMESPACE,
+                look::FONT_CONTRAST,
+                zbus::Variant::from(crate::config::contrast_name(self.font_contrast)),
             ),
             (
                 look::NAMESPACE,
@@ -540,12 +548,13 @@ mod tests {
                 c.theme.fonts.family = vec!["DejaVu Sans".into(), "Noto Sans".into()];
                 c.theme.fonts.antialias = true;
                 c.subpixel = reprisekit::raster::Subpixel::Bgr;
+                c.text_contrast = reprisekit::text::Contrast::Mild;
                 Appearance::of(&c)
             })),
         };
         assert_eq!(
             s.read_all(vec![look::NAMESPACE.into()])[look::NAMESPACE].len(),
-            18
+            19
         );
         let text = |key| String::try_from(s.lookup(look::NAMESPACE, key).unwrap()).unwrap();
         assert_eq!(text(look::INTERFACE), "blue");
@@ -556,6 +565,7 @@ mod tests {
         assert_eq!(text(look::FONT_FAMILY), "DejaVu Sans,Noto Sans");
         assert_eq!(text(look::FONT_ANTIALIAS), "true");
         assert_eq!(text(look::FONT_SUBPIXEL), "bgr");
+        assert_eq!(text(look::FONT_CONTRAST), "mild");
         assert_eq!(text(look::MODE), "light", "Blue in light mode");
         assert_eq!(text(look::GLASS_MATERIAL), "frosted");
         assert_eq!(text(look::GLASS_STYLE), "glass");

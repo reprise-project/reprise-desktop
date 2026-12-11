@@ -232,6 +232,7 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
     let started = reprisebus::instance::Handoff::from_env();
     let look = Look::from_env();
     let theme = look.theme();
+    reprisekit::text::set_contrast(look.text_contrast, theme.fonts.antialias);
     publish_theme(&theme);
     publish_look(&look, app.text_sized());
     let fonts_landed = crate::look::LANDED_AT_START;
