@@ -10,7 +10,7 @@ use reprisekit::classic::widgets::{BUTTON_H, LINE_H};
 use reprisekit::controls::form::{Form, Item};
 use reprisekit::metrics::ControlMetrics;
 use reprisekit::raster::{Canvas, Rect};
-use reprisekit::text::TextRenderer;
+use reprisekit::text::{Cut, Lang, TextRenderer};
 use reprisekit::theme::TextUnits;
 use reprisekit::tr;
 use std::collections::HashMap;
@@ -147,12 +147,9 @@ pub fn build_form(
     let mut bottom: Option<i32> = None;
     let next_y = |bottom: Option<i32>| bottom.map_or(FIRST_Y, |b| b + LINE_H);
     let lines = |id, s: &str, max, items: &mut Vec<Item>, bottom: &mut Option<i32>| {
-        let lines = capped(
+        let (lines, lang) = capped(
             text,
-            reprisekit::text::wrap(text, s, wrap_w, px)
-                .into_iter()
-                .map(String::from)
-                .collect(),
+            reprisekit::text::wrap(text, s, wrap_w, px),
             max,
             wrap_w,
             px,
@@ -163,7 +160,7 @@ pub fn build_form(
         let y = next_y(*bottom);
         let refs: Vec<&str> = lines.iter().map(String::as_str).collect();
         let h = LINE_H * refs.len() as i32;
-        items.push(Item::lines(id, Rect::new(TEXT_X, y, col, h), &refs));
+        items.push(Item::lines(id, Rect::new(TEXT_X, y, col, h), &refs).lang(lang));
         *bottom = Some(y + h);
     };
     lines(
@@ -273,22 +270,23 @@ fn launcher_rows(l: &Launcher, y: i32, col: i32, items: &mut Vec<Item>) -> i32 {
 
 const LAUNCHER_NAME: &str = "launcher_name";
 
+/// `lines` cut to `max`, the last kept one ending in "..." when lines were dropped, with the
+/// language of the text they were wrapped from.
 fn capped(
     text: &TextRenderer,
-    mut lines: Vec<String>,
+    lines: Vec<Cut<'static>>,
     max: usize,
     col: i32,
     px: u32,
-) -> Vec<String> {
-    if lines.len() <= max {
-        return lines;
-    }
-    lines.truncate(max);
-    if let Some(last) = lines.last_mut() {
+) -> (Vec<String>, Option<Lang>) {
+    let lang = lines.first().and_then(|l| l.lang);
+    let cut = lines.len() > max;
+    let mut lines: Vec<String> = lines.into_iter().take(max).map(String::from).collect();
+    if cut && let Some(last) = lines.last_mut() {
         let dotted = format!("{}...", last.trim_end());
-        *last = text.ellipsize(&dotted, col, false, px).into();
+        *last = text.pinned(lang).ellipsize(&dotted, col, false, px).into();
     }
-    lines
+    (lines, lang)
 }
 
 impl Input {
@@ -632,6 +630,27 @@ mod tests {
             "the open list ends at {} inside the {h} px client",
             list.bottom()
         );
+    }
+
+    #[test]
+    fn a_capped_subtitle_and_body_keep_the_language_of_their_whole_text() {
+        let long = format!("漢字 {}の", "word ".repeat(400));
+        let (f, _) = form(&Input {
+            subtitle: long.clone(),
+            body: long,
+            ..base()
+        });
+        for id in ["subtitle", "body"] {
+            let it = f.item(id).unwrap();
+            let Control::Lines(lines) = &it.control else {
+                panic!("{id} is a note");
+            };
+            assert!(
+                !lines.concat().contains('の'),
+                "{id}'s kana is past its cap"
+            );
+            assert_eq!(it.lang, Some(reprisekit::text::Lang::Ja), "{id}");
+        }
     }
 
     fn jane(picture: bool) -> Input {

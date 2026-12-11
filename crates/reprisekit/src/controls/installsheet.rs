@@ -173,11 +173,21 @@ pub fn client(s: &Sheet) -> (i32, i32) {
     (W, button_y(s) + BUTTON_H + MARGIN)
 }
 
-/// `body` wrapped to the text column as text set at `px` grown by `u` fills it, at most `max` lines,
-/// the last ending in "..." when it is cut.
-fn wrapped(body: &str, max: usize, text: &TextRenderer, px: u32, u: TextUnits) -> Vec<String> {
+/// Note `id` at `y`: `body` wrapped to the column at `px` grown by `u`, at most `max` lines, the
+/// last ending in "..." when cut.
+fn wrapped(
+    id: &'static str,
+    y: i32,
+    body: &str,
+    max: usize,
+    text: &TextRenderer,
+    px: u32,
+    u: TextUnits,
+) -> Item {
     let lines = crate::text::wrap_capped(text, body, u.len(COL_W), px, false, max);
-    lines.iter().map(|l| escape_mnemonic(&l.text)).collect()
+    let shown: Vec<String> = lines.iter().map(|l| escape_mnemonic(&l.text)).collect();
+    let shown: Vec<&str> = shown.iter().map(String::as_str).collect();
+    Item::lines_at(id, TEXT_X, y, COL_W, &shown).lang(lines.first().and_then(|l| l.lang))
 }
 
 /// Lay `s`'s stage out as a consent form ([`Form::set_consent`]) whose default is Cancel (Close once
@@ -187,9 +197,15 @@ pub fn form(s: &Sheet, text: &TextRenderer, px: u32, u: TextUnits) -> Form {
     if let Some(icon) = &s.icon {
         items.push(Item::picture("icon", ICON, Some(icon.clone())));
     }
-    let head = wrapped(&s.headline(), HEAD_LINES, text, px, u);
-    let head: Vec<&str> = head.iter().map(String::as_str).collect();
-    items.push(Item::lines_at(HEAD, TEXT_X, HEAD_Y, COL_W, &head));
+    items.push(wrapped(
+        HEAD,
+        HEAD_Y,
+        &s.headline(),
+        HEAD_LINES,
+        text,
+        px,
+        u,
+    ));
     let value_w = COL_W - LABEL_W;
     for (i, ((label, value), (lid, vid))) in s.facts.iter().zip(FACT_IDS).enumerate() {
         let y = FACTS_Y + i as i32 * FACT_H;
@@ -201,13 +217,16 @@ pub fn form(s: &Sheet, text: &TextRenderer, px: u32, u: TextUnits) -> Form {
             LABEL_W,
             &escape_mnemonic(label),
         ));
-        items.push(Item::label_at(
-            vid,
-            TEXT_X + LABEL_W,
-            y,
-            value_w,
-            &escape_mnemonic(&value.text),
-        ));
+        items.push(
+            Item::label_at(
+                vid,
+                TEXT_X + LABEL_W,
+                y,
+                value_w,
+                &escape_mnemonic(&value.text),
+            )
+            .lang(value.lang),
+        );
     }
     let y = note_y(s);
     match &s.stage {
@@ -215,13 +234,10 @@ pub fn form(s: &Sheet, text: &TextRenderer, px: u32, u: TextUnits) -> Form {
             doing, fraction, ..
         } => {
             let doing = text.ellipsize(doing, u.len(COL_W), false, px);
-            items.push(Item::label_at(
-                DOING,
-                TEXT_X,
-                y,
-                COL_W,
-                &escape_mnemonic(&doing.text),
-            ));
+            items.push(
+                Item::label_at(DOING, TEXT_X, y, COL_W, &escape_mnemonic(&doing.text))
+                    .lang(doing.lang),
+            );
             let done = fraction.unwrap_or(0.0).clamp(0.0, 1.0) * f64::from(BAR_OF);
             items.push(Item::progress(BAR, bar_rect(s), done.round() as u32, BAR_OF).running());
         }
@@ -230,9 +246,7 @@ pub fn form(s: &Sheet, text: &TextRenderer, px: u32, u: TextUnits) -> Form {
                 Stage::Failed(why) => why.as_str(),
                 _ => s.note.as_str(),
             };
-            let note = wrapped(body, NOTE_LINES, text, px, u);
-            let note: Vec<&str> = note.iter().map(String::as_str).collect();
-            items.push(Item::lines_at(NOTE, TEXT_X, y, COL_W, &note));
+            items.push(wrapped(NOTE, y, body, NOTE_LINES, text, px, u));
         }
     }
     let by = button_y(s);

@@ -268,3 +268,31 @@ fn the_bar_fills_its_share_and_shows_only_while_running() {
     let row = |y| (bar.x..bar.right()).any(|x| c.get(x, y) == chunk);
     assert!(!row(mid), "no bar while asking");
 }
+
+#[test]
+fn a_cut_value_doing_row_and_note_keep_the_language_of_their_whole_text() {
+    use crate::fontfallback::Lang::Ja;
+    let text = TextRenderer::cjk_stub(9, 12);
+    let long = format!("漢字{}の", "a".repeat(200));
+    let lang = |f: &Form, id: &str| f.item(id).expect(id).lang;
+    let shown = |f: &Form, id: &str| match &f.item(id).expect(id).control {
+        Control::Label { text, .. } => text.clone(),
+        Control::Lines(lines) => lines.concat(),
+        other => panic!("{id} is {other:?}"),
+    };
+    let mut s = sheet(Stage::Asking { ready: true });
+    s.facts[0].1 = long.clone();
+    s.note = format!("漢字 {}の", "word ".repeat(200));
+    let f = form(&s, &text, 11, TextUnits::ONE);
+    for id in [FACT_IDS[0].1, NOTE] {
+        assert!(!shown(&f, id).contains('の'), "{id}'s kana is cut off");
+        assert_eq!(lang(&f, id), Some(Ja), "{id}");
+    }
+    let mut s = sheet(running(true));
+    if let Stage::Running { doing, .. } = &mut s.stage {
+        *doing = long;
+    }
+    let f = form(&s, &text, 11, TextUnits::ONE);
+    assert!(!shown(&f, DOING).contains('の'));
+    assert_eq!(lang(&f, DOING), Some(Ja));
+}

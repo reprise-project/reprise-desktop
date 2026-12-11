@@ -33,8 +33,8 @@ use crate::theme::{Color, ColorScheme, Theme};
 use super::field::visible_from;
 use super::item::Screen;
 use super::layout::{
-    ChoiceText, check_label_rect, check_parts, choice_label_room, icon_list_layout, note_lines,
-    note_text, radio_label_rect, radio_parts,
+    ChoiceText, check_label_rect, check_parts, choice_label_room, icon_list_layout, item_text,
+    note_lines, radio_label_rect, radio_parts,
 };
 use super::{Control, Form, Light};
 
@@ -180,7 +180,7 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, form: &Form, cues: b
                 let shown = clip
                     .map_or(c.bounds(), |v| v.scaled(s).intersect(&c.bounds()))
                     .right();
-                let text = text.lang_of(label);
+                let text = item_text(text, it);
                 let label = &*ellipsized(form, i, text, label, r.right().min(shown) - r.x, px);
                 let r = text.ink_box(r, label, false, px, c.scale());
                 if *enabled {
@@ -195,7 +195,7 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, form: &Form, cues: b
             }
             Control::Lines(lines) | Control::GreyedLines(lines) => {
                 let r = at_ink(r);
-                let text = note_text(text, lines);
+                let text = item_text(text, it);
                 let lines = match &it.tops {
                     Some(_) => std::borrow::Cow::Borrowed(&lines[..]),
                     None => note_lines(text, lines, r.width, px),

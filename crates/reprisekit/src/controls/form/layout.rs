@@ -158,6 +158,7 @@ impl Form {
                     return None;
                 };
                 let width = self.at(it).width * s;
+                let text = item_text(text, it);
                 let grow =
                     note_lines(text, lines, width, px).len() as i32 * LINE_H - it.rect.height;
                 (grow > 0).then_some((i, grow))
@@ -173,14 +174,17 @@ impl Form {
         let (cm, u) = (self.controls(), self.units());
         // A glyph run drawn at `s` times the 1x size can ink wider than `s` times its 1x width:
         // the 1x need holds both.
-        let ink = |plain: &str| {
+        let ink_in = |text: &TextRenderer, plain: &str| {
             let one = text.ink_width(plain, false, px / s as u32);
             match s {
                 1 => one,
                 _ => one.max((text.ink_width(plain, false, px) + s - 1) / s),
             }
         };
+        let ink = |plain: &str| ink_in(text, plain);
         let measure = |t: &str| ink(&crate::text::split_mnemonic(t).0);
+        let measure_label =
+            |it: &Item, t: &str| ink_in(item_text(text, it), &crate::text::split_mnemonic(t).0);
         self.items
             .iter()
             .map(|it| {
@@ -191,7 +195,7 @@ impl Form {
                         align: Align::Left,
                         ..
                     } => fit::Kind::Text {
-                        need: measure(text),
+                        need: measure_label(it, text),
                     },
                     Control::Link { label, .. } => fit::Kind::Text { need: ink(label) },
                     Control::Label {
@@ -199,7 +203,7 @@ impl Form {
                         align: Align::Right,
                         ..
                     } => fit::Kind::TextRight {
-                        need: measure(text),
+                        need: measure_label(it, text),
                     },
                     Control::Combo(c) if c.elide || c.edit.is_some() => {
                         fit::Kind::Stretch { need: 0 }
@@ -342,7 +346,9 @@ impl Form {
         for (i, it) in self.items.iter().enumerate() {
             let r = rects[i];
             let by = match (&it.control, kinds[i]) {
-                (Control::Label { text: label, .. }, _) => measure(text, label) - r.width,
+                (Control::Label { text: label, .. }, _) => {
+                    measure(item_text(text, it), label) - r.width
+                }
                 (Control::Link { label, .. }, _) => text.ink_width(label, false, px) - r.width,
                 (Control::Combo(_), fit::Kind::Stretch { need }) => need - r.width,
                 (Control::Check { label, .. }, _) => {
@@ -359,10 +365,10 @@ impl Form {
                     lr.right() + lead(text, label) - room.edge(i, lr.x, self.clip_of(it))
                 }
                 (Control::Lines(lines) | Control::GreyedLines(lines), _) => {
+                    let text = item_text(text, it);
                     let shown = note_lines(text, lines, r.width, px);
                     let room = (it.rect.height / LINE_H) as usize;
                     let rows = u.len(shown.len().saturating_sub(room) as i32 * LINE_H);
-                    let text = note_text(text, lines);
                     let widest = shown.iter().map(|l| text.measure(l, false, px)).max();
                     rows.max(widest.unwrap_or(0) - r.width)
                 }
@@ -508,15 +514,14 @@ pub(super) fn place(
     }
 }
 
-/// The lines a note draws in `width` device px at `px`: its own, or its text rewrapped to the
-/// width when a line is wider.
+/// The lines a note draws in `width` device px at `px` through `text`, the note's
+/// [`item_text`]: its own, or its text rewrapped to the width when a line is wider.
 pub(super) fn note_lines<'a>(
     text: &TextRenderer,
     lines: &'a [String],
     width: i32,
     px: u32,
 ) -> std::borrow::Cow<'a, [String]> {
-    let text = note_text(text, lines);
     if lines.iter().all(|l| text.measure(l, false, px) <= width) {
         lines.into()
     } else {
@@ -525,10 +530,17 @@ pub(super) fn note_lines<'a>(
     }
 }
 
-/// `text` drawing a note's `lines` as the one text they are: the first kana or Hangul sets every
-/// line's language.
-pub(super) fn note_text<'r>(text: &'r TextRenderer, lines: &[String]) -> &'r TextRenderer {
-    text.pinned(lines.iter().find_map(|l| text.lang_for(l)))
+/// `text` measuring and drawing label or note `it`: in its [`Item::lang`] when set, else a label
+/// in its own text's language and a note in its first kana's or Hangul's, every line alike.
+pub(super) fn item_text<'r>(text: &'r TextRenderer, it: &Item) -> &'r TextRenderer {
+    match (&it.control, it.lang) {
+        (_, Some(lang)) => text.pinned(Some(lang)),
+        (Control::Label { text: label, .. }, None) => text.lang_of(label),
+        (Control::Lines(lines) | Control::GreyedLines(lines), None) => {
+            text.pinned(lines.iter().find_map(|l| text.lang_for(l)))
+        }
+        _ => text,
+    }
 }
 
 /// How far down its placed rect a check box's or radio's glyph sits beyond where it does at

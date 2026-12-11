@@ -62,6 +62,71 @@ fn a_cjk_line_without_kana_draws_and_measures_in_its_label_s_language() {
     assert_eq!(over, boxed.overflows(text.pinned(Some(Ja)), 11));
 }
 
+/// "漢字漢字" inks 28 px unhinted and 37 px in Japanese, so only the Japanese label outgrows
+/// its 30 px column and moves the field after it.
+#[test]
+fn a_label_given_a_language_measures_and_draws_in_it() {
+    use crate::fontfallback::Lang::Ja;
+    let text = TextRenderer::cjk_stub(9, 12);
+    let theme = Theme::default();
+    let form = |lang| {
+        Form::new(vec![
+            Item::label_at("l", 10, 14, 30, "漢字漢字").lang(lang),
+            Item::edit("e", Rect::new(44, 10, 100, 20), "", true),
+        ])
+    };
+    let drawn = |f: &Form, r: &TextRenderer| {
+        let mut c = Canvas::new(160, 40);
+        draw(&mut c, r, &theme.paint(), f, false, 11);
+        (c, f.rect("e").expect("e"))
+    };
+    let (ja, guessed) = (form(Some(Ja)), form(None));
+    let (got, got_e) = drawn(&ja, &text);
+    let (want, want_e) = drawn(&guessed, text.pinned(Some(Ja)));
+    assert_eq!(got_e, want_e, "the fit measures it in Japanese");
+    assert_eq!(got_e.x, 10 + 37 + 4, "the field moves past 37 px of ink");
+    assert!(got.pixels == want.pixels, "drawn as in Japanese");
+    let (plain, plain_e) = drawn(&guessed, &text);
+    assert_eq!(
+        plain_e,
+        Rect::new(44, 10, 100, 20),
+        "unhinted, it fits its column"
+    );
+    assert!(plain.pixels != got.pixels);
+}
+
+/// "漢字漢字" runs 36 px unhinted and 48 px in Japanese: only in Japanese does it outrun its
+/// 40 px rect.
+#[test]
+fn a_note_given_a_language_wraps_and_draws_in_it() {
+    use crate::fontfallback::Lang::Ja;
+    let text = TextRenderer::cjk_stub(9, 12);
+    let theme = Theme::default();
+    let note = |lang| {
+        Form::new(vec![
+            Item::lines_at("n", 10, 10, 40, &["漢字漢字"]).lang(lang),
+        ])
+    };
+    let (ja, guessed) = (note(Some(Ja)), note(None));
+    let drawn = |f: &Form, r: &TextRenderer| {
+        let mut c = Canvas::new(120, 50);
+        draw(&mut c, r, &theme.paint(), f, false, 11);
+        c
+    };
+    assert!(drawn(&ja, &text).pixels == drawn(&guessed, text.pinned(Some(Ja))).pixels);
+    assert_eq!(
+        guessed.overflows(&text, 11),
+        [],
+        "it fits on one row unpinned"
+    );
+    let over = ja.overflows(&text, 11);
+    assert!(
+        matches!(over[..], [("n", by)] if by >= LINE_H),
+        "it rewraps onto a second row in Japanese: {over:?}"
+    );
+    assert_eq!(over, guessed.overflows(text.pinned(Some(Ja)), 11));
+}
+
 #[test]
 fn a_greyed_note_is_drawn_grey_and_rewraps() {
     crate::pins::fonts();

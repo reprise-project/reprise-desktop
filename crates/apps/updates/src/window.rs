@@ -225,9 +225,14 @@ impl Window {
         let picked = self.rows.iter().filter(|u| self.wanted(u)).count();
         let headline = model::headline(phase, updates, picked);
         let (w, px) = (forms.text.len(MSG_W), forms.fonts.size_px);
-        let lines = reprisekit::text::wrap(text, &headline, w, px).into_iter();
-        let lines: Vec<String> = lines.take(MSG_LINES).map(String::from).collect();
-        self.form.set_lines("message", &lines);
+        let lines = reprisekit::text::wrap(text, &headline, w, px);
+        let lang = lines.first().and_then(|l| l.lang);
+        let lines: Vec<String> = lines
+            .into_iter()
+            .take(MSG_LINES)
+            .map(String::from)
+            .collect();
+        self.form.set_lines_in("message", &lines, lang);
         self.list.focus_ring = self.list_focus;
         let about = self.selected().map(Update::about).unwrap_or_default();
         self.form.set_text("about", &about);
@@ -796,5 +801,19 @@ mod tests {
         let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
         w.draw(&mut c, &env.text, &env.theme, &env.theme, &phase);
         reprisekit::raster::write_preview(&c, "reprise-updates.png");
+    }
+
+    #[test]
+    fn a_message_cut_to_its_lines_keeps_the_language_of_its_whole_text() {
+        let env = Env::new();
+        let mut w = Window::new(None);
+        let failed = format!("漢字 {}の", "word ".repeat(100));
+        env.sync(&mut w, &Phase::Failed(failed), &[]);
+        assert!(
+            !message(&w).contains('の'),
+            "the kana is past the kept lines"
+        );
+        let lang = w.form.item("message").and_then(|i| i.lang);
+        assert_eq!(lang, Some(reprisekit::text::Lang::Ja));
     }
 }

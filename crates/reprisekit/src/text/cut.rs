@@ -37,8 +37,17 @@ impl PartialEq<String> for Cut<'_> {
     }
 }
 
-/// The text alone, for a host that hands it on to a form note, which pins it to its first kana,
-/// or a reader.
+/// A whole text, which draws in the language it shows.
+impl From<String> for Cut<'static> {
+    fn from(text: String) -> Cut<'static> {
+        Cut {
+            text: text.into(),
+            lang: None,
+        }
+    }
+}
+
+/// The text alone, for a reader, or for a form label or note that takes `lang` from `Item::lang`.
 impl From<Cut<'_>> for String {
     fn from(cut: Cut<'_>) -> String {
         cut.text.into_owned()

@@ -1,6 +1,7 @@
 //! Reading and setting items by id, and carrying them over when the host rebuilds the form.
 
 use crate::classic::widgets::CheckState;
+use crate::fontfallback::Lang;
 use crate::raster::{Canvas, Rect};
 
 use super::item::Item;
@@ -210,6 +211,14 @@ impl Form {
             self.item_mut(id).map(|i| &mut i.control)
         {
             *lines = s.to_vec();
+        }
+    }
+
+    /// [`Form::set_lines`] with lines cut from a text in `lang` ([`Item::lang`]).
+    pub fn set_lines_in(&mut self, id: &str, s: &[String], lang: Option<Lang>) {
+        self.set_lines(id, s);
+        if let Some(it) = self.item_mut(id) {
+            it.lang = lang;
         }
     }
 
