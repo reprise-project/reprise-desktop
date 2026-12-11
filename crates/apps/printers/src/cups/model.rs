@@ -304,32 +304,39 @@ fn printers(c: &Client) -> Result<Vec<Printer>> {
 }
 
 pub fn jobs(c: &Client, printer: Option<&str>) -> Result<Vec<Job>> {
-    get_jobs(c, printer, "not-completed")
+    or_none(listed_jobs(c, printer, "not-completed"))
 }
 
 pub(super) fn aborted(c: &Client, printer: Option<&str>) -> Result<Vec<Job>> {
-    let mut out = get_jobs(c, printer, "aborted")?;
+    or_none(kept_failed(c, printer))
+}
+
+/// The aborted jobs of `printer` whose document cupsd kept. A refused read is an error.
+pub(super) fn kept_failed(c: &Client, printer: Option<&str>) -> Result<Vec<Job>> {
+    let mut out = listed_jobs(c, printer, "aborted")?;
     out.retain(|j| j.state == JobState::Aborted && j.preserved);
     Ok(out)
 }
 
+/// A refused Get-Jobs read as no jobs, for a view that shows what it can.
+fn or_none(jobs: Result<Vec<Job>>) -> Result<Vec<Job>> {
+    match jobs {
+        Err(Error::Refused(_)) => Ok(Vec::new()),
+        r => r,
+    }
+}
+
 /// Get-Jobs for `which`, an RFC 8011 `which-jobs` keyword or one of CUPS's
-/// extensions such as `aborted`.
-fn get_jobs(c: &Client, printer: Option<&str>, which: &str) -> Result<Vec<Job>> {
+/// extensions such as `aborted`. A refused read is an error.
+pub(super) fn listed_jobs(c: &Client, printer: Option<&str>, which: &str) -> Result<Vec<Job>> {
     let uri = printer.map_or_else(|| "ipp://localhost/".to_string(), printer_uri);
     let req = Request::new(GET_JOBS)
         .op_attr("printer-uri", Value::uri(&uri))
         .op_attr("which-jobs", Value::keyword(which))
         .requested(&JOB_ATTRS);
-    match c.call("/", req) {
-        Ok(r) => {
-            let mut jobs: Vec<Job> = r.groups(JOB).map(Job::from_group).collect();
-            jobs.sort_by_key(|j| j.id);
-            Ok(jobs)
-        }
-        Err(Error::Refused(_)) => Ok(Vec::new()),
-        Err(e) => Err(e),
-    }
+    let mut jobs: Vec<Job> = c.call("/", req)?.groups(JOB).map(Job::from_group).collect();
+    jobs.sort_by_key(|j| j.id);
+    Ok(jobs)
 }
 
 /// The finished jobs numbered after `after`, from cupsd's history: how the worker learns of a job

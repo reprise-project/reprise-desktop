@@ -182,6 +182,7 @@ cups-file-unreadable = { $path } could not be read: { $why }.
 cups-case-clash = { $new } differs from { $old } only in case, which printer names ignore.
 cups-name-taken = There is already a printer called { $name }.
 cups-rename-busy = { $old } can be renamed once no documents are waiting or printing on it.
+cups-rename-kept = { $old } can be renamed once the documents that failed on it are restarted or cancelled.
 cups-gone = { $old } is no longer there.
 cups-rename-default-failed = { $old } is now called { $new }, but { $new } could not be made the default printer.
 cups-no-such-document = CUPS has no such document.
