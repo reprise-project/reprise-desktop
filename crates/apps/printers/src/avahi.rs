@@ -3,8 +3,8 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use reprisebus::avahi::{self as bus, Key, Service};
-use zbus::{Connection, MessageStream};
+use reprisebus::avahi::{self as bus, Change, Key, Service};
+use zbus::{Connection, MessageStream, OwnedObjectPath};
 
 use crate::cups::Device;
 
@@ -60,6 +60,7 @@ pub fn announced(name: &str, kind: &str, txt: &[&str], flags: u32) -> Service {
         host: "printer.local".into(),
         txt: bus::txt_pairs(&txt),
         flags,
+        ..Default::default()
     }
 }
 
@@ -90,14 +91,6 @@ impl Services {
         self.devices() != before
     }
 
-    /// The device already resolved for this name, type and domain on another interface.
-    fn known(&self, key: &Key) -> Option<Device> {
-        self.found
-            .iter()
-            .find(|(k, _)| (&k.2, &k.3, &k.4) == (&key.2, &key.3, &key.4))
-            .map(|(_, d)| d.clone())
-    }
-
     pub fn devices(&self) -> Vec<Device> {
         let rank = |k: &Key| TYPES.iter().position(|t| *t == k.3).unwrap_or(TYPES.len());
         let mut keyed: Vec<(&Key, &Device)> = self.found.iter().collect();
@@ -111,51 +104,32 @@ impl Services {
     }
 }
 
-/// Ask avahi-daemon for a browser per printer type. An error means no avahi-daemon (or no
-/// system bus): the wizard asks cupsd instead.
-pub fn start(conn: &Connection) -> zbus::Result<MessageStream> {
-    bus::start(conn, &TYPES).map(|(signals, _)| signals)
+/// Ask avahi-daemon for a browser per printer type: their signals and paths. An error means no
+/// avahi-daemon (or no system bus): the wizard asks cupsd instead.
+pub fn start(conn: &Connection) -> zbus::Result<(MessageStream, Vec<OwnedObjectPath>)> {
+    bus::start(conn, &TYPES)
 }
 
 /// Follow the browsers until the connection closes. `changed` gets the whole list once every
-/// browser has sent what avahi-daemon knew, then on each change.
-pub fn run(conn: &Connection, signals: MessageStream, mut changed: impl FnMut(Vec<Device>)) {
-    let Ok(server) = bus::server(conn) else {
-        return;
-    };
-    let resolve = |key: &Key| reprisebus::wait(bus::resolve(&server, key)).and_then(|s| device(&s));
-    let owner = bus::owner(conn);
+/// browser has sent what avahi-daemon knew or [`bus::follow`] stopped waiting for that, then on
+/// each change.
+pub fn run(
+    conn: &Connection,
+    (signals, paths): (MessageStream, Vec<OwnedObjectPath>),
+    mut changed: impl FnMut(Vec<Device>),
+) {
     let mut services = Services::default();
-    let mut done: HashSet<String> = HashSet::new();
-    for msg in reprisebus::blocking_iter(signals) {
-        let Ok(msg) = msg else {
-            break;
+    let mut listed = false;
+    bus::follow(conn, signals, &paths, |c| {
+        let moved = match c {
+            Change::Found(key, s) => device(&s).is_some_and(|d| services.add(key, d)),
+            Change::Gone(key) => services.remove(&key),
+            Change::Listed => !std::mem::replace(&mut listed, true),
         };
-        if !bus::from_avahi(&msg, owner.as_deref()) {
-            continue;
-        }
-        let ready = done.len() >= TYPES.len();
-        let moved = match bus::member(&msg).as_deref() {
-            Some("ItemNew") => match bus::item(&msg) {
-                Some((key, _)) => match services.known(&key).or_else(|| resolve(&key)) {
-                    Some(d) => services.add(key, d),
-                    None => false,
-                },
-                None => false,
-            },
-            Some("ItemRemove") => bus::item(&msg).is_some_and(|(key, _)| services.remove(&key)),
-            Some("AllForNow" | "Failure") => {
-                if let Some(path) = msg.header().path() {
-                    done.insert(path.to_string());
-                }
-                !ready && done.len() >= TYPES.len()
-            }
-            _ => false,
-        };
-        if moved && done.len() >= TYPES.len() {
+        if moved && listed {
             changed(services.devices());
         }
-    }
+    });
 }
 
 #[cfg(test)]
@@ -164,6 +138,53 @@ mod tests {
 
     fn key(iface: i32, name: &str, kind: &str) -> Key {
         (iface, 0, name.into(), kind.into(), "local".into())
+    }
+
+    #[test]
+    fn a_printer_is_listed_while_silent_services_still_resolve() {
+        use reprisebus::avahi::fake::{Announced, Daemon};
+        use reprisebus::testbus;
+        use std::time::{Duration, Instant};
+        let Some(bus) = testbus::bus() else {
+            return;
+        };
+        let (_avahi, me) = zbus::block_on(async {
+            let avahi = testbus::connect(&bus.1).await;
+            let silent = (0..50).map(|i| Announced {
+                kind: "_ipp._tcp",
+                name: format!("Silent {i}"),
+                at: None,
+            });
+            let lab = Announced {
+                kind: "_ipp._tcp",
+                name: "Lab".into(),
+                at: Some(("10.0.0.9", 631)),
+            };
+            Daemon::serve(&avahi, silent.chain([lab]).collect()).await;
+            (avahi, testbus::connect(&bus.1).await)
+        });
+        let began = Instant::now();
+        let end = began + Duration::from_secs(2);
+        let (tx, posted) = std::sync::mpsc::channel();
+        let conn = me.clone();
+        std::thread::spawn(move || {
+            let browsers = start(&conn).expect("the fake browses");
+            run(&conn, browsers, |d| {
+                let _ = tx.send(d);
+            });
+        });
+        let listed = std::iter::from_fn(|| {
+            posted
+                .recv_timeout(end.saturating_duration_since(Instant::now()))
+                .ok()
+        })
+        .any(|d| d.iter().any(|d| d.info == "Lab"));
+        assert!(
+            listed,
+            "Lab is posted within 2 s of the browse, 50 silent services before it: {:?}",
+            began.elapsed()
+        );
+        let _ = zbus::block_on(me.close());
     }
 
     #[test]
@@ -256,7 +277,6 @@ mod tests {
         let lab = |kind: &str| device(&announced("Lab", kind, &[], 0)).expect("a printer");
         assert!(s.add(key(2, "Lab", "_ipp._tcp"), lab("_ipp._tcp")));
         assert!(!s.add(key(3, "Lab", "_ipp._tcp"), lab("_ipp._tcp")));
-        assert_eq!(s.known(&key(4, "Lab", "_ipp._tcp")), Some(lab("_ipp._tcp")));
         assert!(s.add(key(2, "Lab", "_ipps._tcp"), lab("_ipps._tcp")));
         assert!(s.add(
             key(2, "Attic", "_ipp._tcp"),

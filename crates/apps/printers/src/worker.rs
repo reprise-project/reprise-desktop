@@ -313,7 +313,9 @@ impl State {
         if !on {
             return;
         }
-        let conn = match reprisebus::connect(zbus::connection::Builder::system()) {
+        let builder =
+            zbus::connection::Builder::system().method_timeout(reprisebus::METHOD_TIMEOUT);
+        let conn = match reprisebus::connect(builder) {
             Ok(c) => c,
             Err(e) => {
                 log::info!("no system bus for network printers: {e}");
@@ -324,7 +326,7 @@ impl State {
         self.network = Some(conn.clone());
         let poster = self.poster.clone();
         std::thread::spawn(move || match avahi::start(&conn) {
-            Ok(signals) => avahi::run(&conn, signals, |d| poster.post(Msg::Network(Some(d)))),
+            Ok(browsers) => avahi::run(&conn, browsers, |d| poster.post(Msg::Network(Some(d)))),
             // A closed connection is a wizard that went away, not a missing avahi-daemon.
             Err(_) if conn.is_closed() => {}
             Err(e) => {
