@@ -539,12 +539,17 @@ impl Paint {
     }
 
     pub(crate) fn about_event(&mut self, ev: Event) -> Reply {
-        match oneshot::event(&ev, &self.dialog_text, &self.forms, || self.about_form()) {
+        let Some(shown) = &self.about else {
+            return Reply::none();
+        };
+        match oneshot::event(&ev, &self.dialog_text, &self.forms, shown, || {
+            self.about_form()
+        }) {
             oneshot::Step::Closed
             | oneshot::Step::Out(
                 form::Event::Cancel | form::Event::Default | form::Event::Pressed(aboutbox::OK),
             ) => {
-                self.about = false;
+                self.about = None;
                 Reply::redraw_all()
             }
             oneshot::Step::Redraw => Reply::redraw(),

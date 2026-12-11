@@ -350,10 +350,15 @@ impl Notepad {
 
     /// About's own loop.
     pub(crate) fn about_event(&mut self, ev: Event) -> Reply {
-        let step = oneshot::event(&ev, &self.dialog_text, &self.forms, || self.about_form());
+        let Some(shown) = &self.about else {
+            return Reply::none();
+        };
+        let step = oneshot::event(&ev, &self.dialog_text, &self.forms, shown, || {
+            self.about_form()
+        });
         match step {
             FormStep::Closed => {
-                self.about = false;
+                self.about = None;
                 Reply::redraw_all()
             }
             FormStep::Redraw => Reply::redraw(),
@@ -365,7 +370,7 @@ impl Notepad {
     fn about_outcome(&mut self, out: form::Event) -> Reply {
         match out {
             form::Event::Cancel | form::Event::Default | form::Event::Pressed(aboutbox::OK) => {
-                self.about = false;
+                self.about = None;
                 Reply::redraw_all()
             }
             form::Event::None => Reply::none(),

@@ -276,7 +276,7 @@ mod tests {
     #[test]
     fn a_drag_is_refused_while_a_modal_box_is_up() {
         let (mut np, mut ctx) = (Notepad::new(None), test_ctx());
-        np.about = true;
+        np.about = Some(Default::default());
         let r = np.event(MAIN, enter(TEXT), &mut ctx);
         assert_eq!(r.drag_accept, Some(None));
         assert!(np.hover.is_none());

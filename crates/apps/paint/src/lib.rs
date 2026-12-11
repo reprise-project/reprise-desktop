@@ -30,7 +30,7 @@ use repriseapp::decode::Decoders;
 use repriseapp::filedlg::Host;
 use repriseapp::jobbox::{JobBox, Woke};
 use repriseapp::keys::AltArm;
-use repriseapp::oneshot::{self, MsgBox};
+use repriseapp::oneshot::{self, MsgBox, Shown};
 use repriseapp::print::Printing;
 use repriseapp::recent::Recent;
 use repriseapp::{
@@ -198,7 +198,8 @@ struct Paint {
     /// No on the Save changes that Open asked, with `Doc::edits` then: the picture goes once a
     /// pick loads, unless it changed since.
     discarding: Option<u64>,
-    about: bool,
+    /// The About box is up, with the form it drew last.
+    about: Option<Shown>,
     open: Option<FileDlg>,
     /// The Open dialog that is up is Edit > Paste From: its pick floats on the picture.
     paste_from: bool,
@@ -304,7 +305,7 @@ impl Paint {
             printing: Printing::new(&tr!("name")),
             after_save: None,
             discarding: None,
-            about: false,
+            about: None,
             open: None,
             paste_from: false,
             saveas: None,
@@ -440,7 +441,7 @@ impl App for Paint {
         if let Some((d, _)) = &self.edit_colors {
             kids.push(d.child(COLORS, self.forms.text));
         }
-        if self.about {
+        if self.about.is_some() {
             kids.push(Child {
                 id: ABOUT,
                 title: tr!("menu-about").replace('&', ""),
@@ -572,9 +573,12 @@ impl App for Paint {
                 }
             }
             ABOUT => {
-                c.fill_rect(c.bounds(), cs.button_face);
-                let f = self.about_form();
-                form::draw(c, &self.dialog_text, &self.form_look(), &f, true, px);
+                if let Some(shown) = &self.about {
+                    shown.show(self.about_form(), |f| {
+                        c.fill_rect(c.bounds(), cs.button_face);
+                        form::draw(c, &self.dialog_text, &self.form_look(), f, true, px);
+                    });
+                }
             }
             OPEN | SAVEAS => {
                 if let Some(d) = self.file_dlg(win) {

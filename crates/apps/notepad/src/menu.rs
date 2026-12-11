@@ -207,7 +207,7 @@ impl Notepad {
                 self.sync_toggles();
                 self.save_settings();
             }
-            (title::HELP, row::ABOUT) => self.about = true,
+            (title::HELP, row::ABOUT) => self.about = Some(Default::default()),
             _ => {}
         }
         reply
