@@ -6172,6 +6172,7 @@ dependencies = [
  "libc",
  "log",
  "rcgen",
+ "repriseconfine",
  "repriselogin",
  "rustls",
  "sha2 0.11.3",

@@ -263,13 +263,23 @@ fn temporary(path: &Path) -> PathBuf {
     PathBuf::from(tmp)
 }
 
-/// The kernel's host name, or `localhost` when it has none.
+/// The kernel's host name from uname(2), which a unit with `ProcSubset=pid` can still read, or
+/// `localhost` when it has none.
 pub fn hostname() -> String {
-    fs::read_to_string("/proc/sys/kernel/hostname")
-        .map(|h| h.trim().to_string())
-        .ok()
-        .filter(|h| !h.is_empty())
-        .unwrap_or_else(|| "localhost".into())
+    let mut uts = std::mem::MaybeUninit::<libc::utsname>::uninit();
+    // SAFETY: uname fills the whole struct when it returns 0, and the kernel NUL-terminates
+    // `nodename`.
+    let name = unsafe {
+        if libc::uname(uts.as_mut_ptr()) != 0 {
+            return "localhost".into();
+        }
+        std::ffi::CStr::from_ptr(uts.assume_init_ref().nodename.as_ptr())
+    };
+    let name = name.to_string_lossy();
+    match name.trim() {
+        "" => "localhost".into(),
+        name => name.to_owned(),
+    }
 }
 
 #[cfg(test)]
@@ -590,5 +600,27 @@ mod tests {
             key,
             "the key is kept"
         );
+    }
+
+    #[test]
+    fn hostname_is_the_node_name_without_reading_files() {
+        use repriseconfine::landlock;
+        if landlock::abi() == 0 {
+            eprintln!("skipped: the kernel has no Landlock");
+            return;
+        }
+        let out = std::process::Command::new("uname")
+            .arg("-n")
+            .output()
+            .unwrap();
+        let node = String::from_utf8(out.stdout).unwrap().trim().to_owned();
+        // The ruleset binds this thread only and refuses every file read.
+        std::thread::spawn(move || {
+            repriseconfine::no_new_privs().unwrap();
+            landlock::restrict_self(landlock::Handled::all(landlock::abi())).unwrap();
+            assert_eq!(hostname(), node, "the host name is uname's node name");
+        })
+        .join()
+        .unwrap();
     }
 }
