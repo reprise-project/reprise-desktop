@@ -541,7 +541,9 @@ mod tests {
         assert!(out.unwrap().is_empty(), "waits for the exit");
         let out = quiet("exit 127");
         assert!(matches!(out, Err(Failed::Exited(127))), "{out:?}");
-        let out = quiet("kill -SEGV $$");
+        // A 1-byte core limit skips the core dump handler, which can hold the exit past RUN_MAX;
+        // a limit of 0 still runs it.
+        let out = quiet("prlimit --core=1 --pid $$; kill -SEGV $$");
         assert!(matches!(out, Err(Failed::Killed(libc::SIGSEGV))), "{out:?}");
     }
 

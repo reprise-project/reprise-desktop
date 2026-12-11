@@ -247,9 +247,10 @@ mod tests {
 
     #[test]
     fn a_crash_is_its_status_and_a_missing_program_a_spawn_error() {
-        // Without `ulimit -c 0` the crash waits on the core dump handler, which can pass the limit.
+        // A 1-byte core limit skips the core dump handler, which can hold the exit past the
+        // limit; a limit of 0 still runs it.
         let ran = run(
-            &mut sh("ulimit -c 0; echo partial; kill -SEGV $$"),
+            &mut sh("prlimit --core=1 --pid $$; echo partial; kill -SEGV $$"),
             Duration::from_secs(5),
         )
         .unwrap();
