@@ -32,7 +32,7 @@ mod watcher;
 use item::{call_item, fetch_item, provide_token};
 use menu::{get_layout, send_menu_event};
 use notifications::{Notifications, Programs, Senders};
-use watcher::{Published, Watcher, split_service};
+use watcher::{Published, Watcher, resolve_registration, split_service};
 
 /// The programs `ActivationFor` mints for: Explorer's FileManager1 and the single-instance
 /// programs, which hand a later start's request to the running copy.
@@ -1278,8 +1278,9 @@ impl Loop {
                 Wake::Unmuted(key) => self.unmuted(key).await,
                 Wake::Registered { bus, path } => self.track(bus, path).await,
                 Wake::ForeignRegistered(s) => {
-                    let (bus, path) = split_service(&s);
-                    self.track(bus, path).await;
+                    if let Some((bus, path)) = resolve_registration(&s, None) {
+                        self.track(bus, path).await;
+                    }
                 }
                 Wake::ForeignUnregistered(s) => {
                     let (bus, path) = split_service(&s);
@@ -1614,8 +1615,10 @@ async fn setup(kept: &Kept, address: Option<&str>) -> Result<Loop, String> {
             reprisebus::bounded::property(&foreign, "RegisteredStatusNotifierItems")
                 .await
                 .unwrap_or_default();
-        for s in existing {
-            let (bus, path) = split_service(&s);
+        for (bus, path) in existing
+            .iter()
+            .filter_map(|s| resolve_registration(s, None))
+        {
             push_known_item(&mut streams, bus, path);
         }
         (None, Some((published, reg_rx)))

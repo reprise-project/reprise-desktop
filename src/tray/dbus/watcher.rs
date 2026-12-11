@@ -5,19 +5,31 @@ use zbus::message::Header;
 use zbus::object_server::SignalEmitter;
 
 /// `service` as RegisterStatusNotifierItem passes it: an object path on the caller's bus name, a
-/// bus name at the well-known path, or a bus name followed by the path.
+/// bus name at the well-known path, or a bus name followed by the path. `None` for one the bus
+/// cannot address or whose path is over [`MAX_ITEM_PATH`] bytes.
 pub(super) fn resolve_registration(
     service: &str,
     sender: Option<&str>,
 ) -> Option<(String, String)> {
-    if service.starts_with('/') {
-        Some((sender?.to_string(), service.to_string()))
-    } else if service.is_empty() {
-        None
+    let (bus, path) = if service.starts_with('/') {
+        (sender?, service)
     } else {
-        Some(split_service(service))
-    }
+        match service.find('/') {
+            Some(i) => service.split_at(i),
+            None => (service, "/StatusNotifierItem"),
+        }
+    };
+    let usable = bus.len() <= MAX_BUS_NAME
+        && path.len() <= MAX_ITEM_PATH
+        && zbus::names::BusName::try_from(bus).is_ok()
+        && zbus::ObjectPath::try_from(path).is_ok();
+    usable.then(|| (bus.to_string(), path.to_string()))
 }
+
+const MAX_BUS_NAME: usize = 255;
+/// The bus daemon refuses a match rule over 1024 bytes, so an item at a much longer path never
+/// gets its change signals.
+pub(super) const MAX_ITEM_PATH: usize = 512;
 
 pub(super) fn split_service(service: &str) -> (String, String) {
     match service.find('/') {
@@ -78,7 +90,11 @@ impl Watcher {
             return;
         };
         let Some((bus, path)) = resolve_registration(service, Some(sender)) else {
-            log::warn!("tray: ignoring item registration {service:?}");
+            let head: String = service.chars().take(80).collect();
+            log::warn!(
+                "tray: ignoring item registration {head:?} ({} bytes) from {sender}",
+                service.len()
+            );
             return;
         };
         let key = format!("{bus}{path}");
