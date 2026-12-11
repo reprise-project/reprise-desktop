@@ -2750,3 +2750,42 @@ fn a_layout_without_a_renderer_fits_new_names() {
         layout_with(&sv, r, &cm, &name_widths(&sv, &text, px))
     );
 }
+
+#[test]
+fn a_details_marquee_draws_over_the_rows_and_not_the_header() {
+    use crate::interface::Interface;
+    let mut got = Vec::new();
+    for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        let mut theme = crate::interfaces::theme_for(look);
+        let text = TextRenderer::load(&theme.fonts);
+        let px = theme.fonts.size_px;
+        let cm = theme.controls();
+        let mut sv = sample(Mode::Details, false);
+        let r = Rect::new(0, 0, 520, 200);
+        let lay = layout(&sv, r, &cm);
+        let rows = cells_area(&sv, &lay);
+        let header = Rect::new(lay.body.x, lay.body.y, lay.body.width, rows.y - lay.body.y);
+        let band = Rect::new(rows.x + 20, header.y + 2, 120, rows.height - 4);
+        for s in [1, 2] {
+            theme.scale = s;
+            let draw_at = |sv: &ShellView| {
+                let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
+                draw(&mut c, &text, &theme.paint(), sv, &lay, None, px * s as u32);
+                c
+            };
+            sv.marquee = None;
+            let bare = draw_at(&sv);
+            sv.marquee = Some(band);
+            let banded = draw_at(&sv);
+            let differs = |area: Rect| {
+                let a = area.scaled(s);
+                (a.y..a.bottom())
+                    .any(|y| (a.x..a.right()).any(|x| bare.get(x, y) != banded.get(x, y)))
+            };
+            assert!(differs(rows), "{look:?} x{s}: the band shows over the rows");
+            assert!(!differs(header), "{look:?} x{s}: the header stays clear");
+            got.push((format!("{look:?} {s}"), fnv(&banded)));
+        }
+    }
+    crate::pins::check("shellview/details_marquee", &got);
+}
