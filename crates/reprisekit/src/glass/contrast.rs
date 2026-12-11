@@ -3,10 +3,11 @@
 //! redrawn in two of the scheme's colours: a ground (the face, window or caption colour) and an
 //! ink (its text colour). A pixel near the art's face lightness takes the ground, one far from it
 //! the ink, so gloss and tint flatten into the ground while outlines and glyphs keep their shape.
-//! Lit, focused and held states draw their ink in the highlight colour; a held push button, scroll
-//! or spin arrow and an open, held or flashing task button fill with it. The taskbar is the face
-//! under a rule, the command bar the face over one; lights and glows are dropped. Text, menus,
-//! panes and popups take the scheme's colours, balloons and notifications its window colours.
+//! Lit, focused and held states draw their ink in the highlight colour; a held button, arrow, key,
+//! header, drop-down list or combo drop and an open, held or flashing task button fill with it,
+//! and the open tab keeps the rest inks. The taskbar is the face under a rule, the command bar the face over one;
+//! lights and glows are dropped. Text, menus, panes and popups take the scheme's colours,
+//! balloons and notifications its window colours.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -59,8 +60,19 @@ impl Contrast {
 pub(super) struct Inks {
     pub ground: Color,
     pub ink: Color,
-    /// The frame is the ground alone, opaque wherever it is drawn.
-    pub solid: bool,
+    pub fill: Fill,
+}
+
+/// How a frame takes its [`Inks`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Fill {
+    /// Each pixel turns from the ground to the ink by how far its lightness lies from the face.
+    Art,
+    /// The ground alone, its alpha lifted fourfold wherever the frame is drawn.
+    Ground,
+    /// The ground alone, opaque inside the drawn shape however faint its art, the shape's edge
+    /// lifted as [`Fill::Ground`] lifts it.
+    Shape,
 }
 
 /// What a part stands for, which picks its ground and ink.
@@ -114,6 +126,15 @@ fn held_fills(part: Part) -> bool {
             | SpinDown
             | StartShutdown
             | StartShutdownArrow
+            | ComboList
+            | ComboDrop
+            | CalcDigit
+            | CalcOperator
+            | CalcMemory
+            | ToolbarButton
+            | ToolbarDrop
+            | CommandButton
+            | HeaderItem
     )
 }
 
@@ -134,17 +155,28 @@ pub(super) fn inks(cs: &ColorScheme, part: Part, state: State) -> Inks {
         Disabled => Inks {
             ground,
             ink: cs.gray_text,
-            solid: false,
+            fill: Fill::Art,
         },
         Pressed | Checked | CheckedHot | Attention if role(part) == Role::Task => Inks {
             ground: cs.hilight,
             ink: cs.hilight_text,
-            solid: true,
+            fill: Fill::Ground,
         },
+        // A command box's translucent art fills whole, its label inked over it.
         Pressed if held_fills(part) => Inks {
             ground: cs.hilight,
             ink: cs.hilight_text,
-            solid: false,
+            fill: match part {
+                Part::CommandButton => Fill::Shape,
+                _ => Fill::Art,
+            },
+        },
+        // The open tab joins its page, so it keeps the rest inks and a hovered tab stands apart.
+        // A falling sort arrow's Checked is its direction.
+        Checked if matches!(part, Part::TabItem | Part::HeaderSortArrow) => Inks {
+            ground,
+            ink,
+            fill: Fill::Art,
         },
         Hot | BarHot | Focused | Default | Pulse | InactiveHot | Pressed | Checked | CheckedHot
         | Attention
@@ -153,13 +185,13 @@ pub(super) fn inks(cs: &ColorScheme, part: Part, state: State) -> Inks {
             Inks {
                 ground,
                 ink: cs.hilight,
-                solid: false,
+                fill: Fill::Art,
             }
         }
         _ => Inks {
             ground,
             ink,
-            solid: false,
+            fill: Fill::Art,
         },
     }
 }
@@ -201,12 +233,27 @@ pub(super) fn recolor(mut img: PartImage, inks: impl Fn(State) -> Inks) -> PartI
 fn recolor_rect(c: &mut Canvas, (x0, y0, w, h): (usize, usize, usize, usize), inks: Inks) {
     let stride = c.width as usize * c.scale() as usize;
     let rows = || (y0..y0 + h).flat_map(move |y| (x0..x0 + w).map(move |x| y * stride + x));
-    if inks.solid {
+    if inks.fill != Fill::Art {
         let ground = rgb(inks.ground);
-        for i in rows() {
+        let drawn = |x: usize, y: usize| c.pixels[y * stride + x] >> 24 > 0;
+        let inside: Vec<bool> = (y0..y0 + h)
+            .flat_map(|y| (x0..x0 + w).map(move |x| (x, y)))
+            .map(|(x, y)| {
+                inks.fill == Fill::Shape
+                    && x > x0
+                    && y > y0
+                    && x + 1 < x0 + w
+                    && y + 1 < y0 + h
+                    && [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)]
+                        .into_iter()
+                        .all(|(x, y)| drawn(x, y))
+            })
+            .collect();
+        for (i, inside) in rows().zip(inside) {
             let a = c.pixels[i] >> 24;
             if a > 0 {
-                c.pixels[i] = premultiply(ground, (a * 4).min(255));
+                let a = if inside { 255 } else { (a * 4).min(255) };
+                c.pixels[i] = premultiply(ground, a);
             }
         }
         return;
@@ -252,13 +299,26 @@ fn recolor_rect(c: &mut Canvas, (x0, y0, w, h): (usize, usize, usize, usize), in
 
 /// `img` with its Pressed frame replaced by its Normal one: a held button's shaded art has no
 /// face the recolouring can find, so it takes the resting art's face and glyph in its own inks.
+/// A part whose Hot frame covers more than its Normal one takes the Hot frame instead: a toolbar
+/// or command button draws no box at rest, a combo drop only its chevron.
 fn held_as_rest(mut img: PartImage) -> PartImage {
     let at = |state| img.states.iter().position(|&s| s == state);
     let (Some(rest), Some(held)) = (at(State::Normal), at(State::Pressed)) else {
         return img;
     };
-    let ((rx, ry, w, h), (hx, hy, ..)) = (frame_px(&img, rest), frame_px(&img, held));
     let stride = img.atlas.width as usize * img.atlas.scale() as usize;
+    let drawn = |i| {
+        let (x, y, w, h) = frame_px(&img, i);
+        (y..y + h)
+            .flat_map(|y| &img.atlas.pixels[y * stride + x..][..w])
+            .filter(|p| *p >> 24 > 0)
+            .count()
+    };
+    let rest = match at(State::Hot) {
+        Some(hot) if drawn(hot) > drawn(rest) => hot,
+        _ => rest,
+    };
+    let ((rx, ry, w, h), (hx, hy, ..)) = (frame_px(&img, rest), frame_px(&img, held));
     for y in 0..h {
         let from = (ry + y) * stride + rx;
         img.atlas
@@ -384,7 +444,18 @@ pub(super) fn restyle(st: crate::style::Style, c: Contrast) -> crate::style::Sty
     ] {
         st = st.with_text_color(Part::TaskButton, state, cs.hilight_text);
     }
-    for part in [Part::PushButton, Part::StartShutdown] {
+    for part in [
+        Part::PushButton,
+        Part::StartShutdown,
+        Part::ComboList,
+        Part::CalcDigit,
+        Part::CalcOperator,
+        Part::CalcMemory,
+        Part::ToolbarButton,
+        Part::ToolbarDrop,
+        Part::CommandButton,
+        Part::HeaderItem,
+    ] {
         st = st.with_text_color(part, State::Pressed, cs.hilight_text);
     }
     st.caption_text.color = cs.title_text;
@@ -1062,6 +1133,28 @@ mod tests {
             .collect()
     }
 
+    const HELD_FILLS: [Part; 16] = [
+        Part::PushButton,
+        Part::ScrollArrowUp,
+        Part::ScrollArrowDown,
+        Part::ScrollArrowLeft,
+        Part::ScrollArrowRight,
+        Part::SpinUp,
+        Part::SpinDown,
+        Part::ComboList,
+        Part::ComboDrop,
+        Part::CalcDigit,
+        Part::CalcOperator,
+        Part::CalcMemory,
+        Part::ToolbarButton,
+        Part::ToolbarDrop,
+        Part::CommandButton,
+        Part::HeaderItem,
+    ];
+
+    /// Held parts whose art keeps no outline once flattened: only their label is inked.
+    const BARE_FILLS: [Part; 2] = [Part::CommandButton, Part::HeaderItem];
+
     #[test]
     fn a_held_button_or_arrow_fills_with_the_highlight_under_its_text_and_differs_from_hot() {
         for look in [Style::Glass, Style::Onyx] {
@@ -1069,27 +1162,20 @@ mod tests {
                 let cs = c.colors();
                 for d in [1, 2] {
                     let st = style(look, c, d);
-                    for part in [
-                        Part::PushButton,
-                        Part::ScrollArrowUp,
-                        Part::ScrollArrowDown,
-                        Part::ScrollArrowLeft,
-                        Part::ScrollArrowRight,
-                        Part::SpinUp,
-                        Part::SpinDown,
-                    ] {
+                    for part in HELD_FILLS {
                         let what = format!("{look:?} {} {part:?} @{d}", c.name());
                         let held = frame(&st, part, State::Pressed);
+                        // A part that draws nothing at rest fills only its box.
+                        let drawn = held.iter().filter(|&&p| p >> 24 > 0).count();
                         let share = |ink: Color| {
-                            held.iter().filter(|&&p| p == ink.argb()).count() as f32
-                                / held.len() as f32
+                            held.iter().filter(|&&p| p == ink.argb()).count() as f32 / drawn as f32
                         };
                         assert!(
                             share(cs.hilight) > 0.4,
                             "{what}: held fills with the highlight"
                         );
                         assert!(
-                            share(cs.hilight_text) > 0.0,
+                            BARE_FILLS.contains(&part) || share(cs.hilight_text) > 0.0,
                             "{what}: its ink is the highlight text"
                         );
                         assert_ne!(
@@ -1104,13 +1190,53 @@ mod tests {
     }
 
     #[test]
+    fn the_open_tab_keeps_the_rest_inks_apart_from_a_hovered_one() {
+        for look in [Style::Glass, Style::Onyx] {
+            for c in Contrast::ALL {
+                let cs = c.colors();
+                for d in [1, 2] {
+                    let st = style(look, c, d);
+                    let what = format!("{look:?} {} @{d}", c.name());
+                    let (open, hot) = (
+                        frame(&st, Part::TabItem, State::Checked),
+                        frame(&st, Part::TabItem, State::Hot),
+                    );
+                    // White's highlight is its text colour, so its tabs differ only in shape.
+                    if c != Contrast::White {
+                        assert_ne!(open, hot, "{what}: the open tab is not the hovered one");
+                    }
+                    let (open, _) = rows(&st, Part::TabItem, State::Checked, 0);
+                    let mid = open[0].len() / 2;
+                    assert!(
+                        open.iter().any(|row| row[mid] == cs.button_text.argb()),
+                        "{what}: the open tab's outline is in the text colour"
+                    );
+                    if cs.hilight != cs.button_text {
+                        assert!(
+                            !open.iter().flatten().any(|&p| p == cs.hilight.argb()),
+                            "{what}: the open tab has no highlight"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn a_held_push_buttons_label_or_glyph_is_in_the_highlight_text() {
-        use crate::look::widgets::{draw_button, draw_glyph_button, draw_media_button};
+        use crate::controls::combo;
+        use crate::controls::commandbar::{self, Commandbar, Hit, Item};
+        use crate::look::widgets::{
+            CalcKey, draw_button, draw_calc_key, draw_glyph_button, draw_media_button, header,
+            toolbar,
+        };
         use crate::look::{Backdrop, Look, Paint};
         use crate::pointer::Interaction;
         use crate::raster::Rect;
+        use crate::textedit::Caret;
         crate::pins::fonts();
         let text = crate::text::TextRenderer::load(&crate::theme::FontConfig::default());
+        let (w, h) = (120, 30);
         for look in [Style::Glass, Style::Onyx] {
             for c in Contrast::ALL {
                 let cs = c.colors();
@@ -1127,41 +1253,106 @@ mod tests {
                 };
                 let r = Rect::new(0, 0, 75, 23);
                 let held = Interaction::Pressed;
-                let draw = |what: &dyn Fn(&mut Canvas)| {
-                    let mut canvas = Canvas::new(75, 23);
-                    what(&mut canvas);
-                    canvas.pixels
+                let draw = |what: &dyn Fn(&mut Canvas, &str)| {
+                    let [mut bare, mut labelled] = [Canvas::new(w, h), Canvas::new(w, h)];
+                    what(&mut bare, "");
+                    what(&mut labelled, "Held");
+                    (bare.pixels, labelled.pixels)
                 };
-                let bare =
-                    draw(&|c| draw_button(c, &text, &p, r, "", false, held, true, false, 11));
-                let drawn: [(&str, Vec<u32>); 3] = [
+                let command = |c: &mut Canvas, label: &str| {
+                    let bar = Commandbar {
+                        left: vec![Item::new(label, 0)],
+                        pressed: Some(Hit::Item(0)),
+                        ..Commandbar::default()
+                    };
+                    let cm = crate::metrics::ControlMetrics::CLASSIC;
+                    let at = Rect::new(0, 0, w as i32, commandbar::height(&cm));
+                    let l = commandbar::layout(&bar, at, &text, 11, &cm);
+                    commandbar::draw(c, &text, &p, &bar, &l, 11);
+                };
+                let list = |c: &mut Canvas, label: &str| {
+                    let mut combo = combo::Combo::new(&[label], 0, 4);
+                    combo.open = Some(0);
+                    let cm = crate::metrics::ControlMetrics::CLASSIC;
+                    let lay = combo::layout(&combo, Rect::new(0, 0, w as i32, 21), &cm);
+                    let (caret, lit) = (Caret::Unfocused, combo::ComboLit::IDLE);
+                    combo::draw(c, &text, &p, &combo, &lay, false, false, caret, lit, 11);
+                };
+                let sorted = |asc: bool| {
+                    move |c: &mut Canvas, l: &str| {
+                        header::draw_item(c, &p, r, held, true);
+                        if !l.is_empty() {
+                            header::draw_sort_arrow(c, &p, 30, r, asc, held);
+                        }
+                    }
+                };
+                let drawn: [(&str, _); 10] = [
                     (
                         "label",
-                        draw(&|c| {
-                            draw_button(c, &text, &p, r, "Held", false, held, true, false, 11)
-                        }),
+                        draw(&|c, l| draw_button(c, &text, &p, r, l, false, held, true, false, 11)),
                     ),
                     (
                         "media glyph",
-                        draw(&|c| {
-                            let g = crate::media::MediaGlyph::Play;
-                            draw_media_button(c, &text, &p, r, g, true, held, false, 11)
+                        draw(&|c, l| {
+                            if !l.is_empty() {
+                                let g = crate::media::MediaGlyph::Play;
+                                draw_media_button(c, &text, &p, r, g, true, held, false, 11)
+                            } else {
+                                draw_button(c, &text, &p, r, "", false, held, true, false, 11)
+                            }
                         }),
                     ),
                     (
                         "glyph",
-                        draw(&|c| {
-                            let g = (crate::shape::Glyph::Tick, 9);
-                            draw_glyph_button(c, &text, &p, r, g, true, held, false, 11)
+                        draw(&|c, l| {
+                            if !l.is_empty() {
+                                let g = (crate::shape::Glyph::Tick, 9);
+                                draw_glyph_button(c, &text, &p, r, g, true, held, false, 11)
+                            } else {
+                                draw_button(c, &text, &p, r, "", false, held, true, false, 11)
+                            }
                         }),
                     ),
+                    (
+                        "calculator key",
+                        draw(&|c, l| {
+                            let key = CalcKey::Digit;
+                            draw_calc_key(c, &text, &p, r, l, key, false, held, true, false, 11)
+                        }),
+                    ),
+                    (
+                        "toolbar label",
+                        draw(&|c, l| {
+                            toolbar::draw_button(c, &p, r, None, State::Pressed);
+                            toolbar::draw_label(c, &text, &p, r, l, State::Pressed, 11);
+                        }),
+                    ),
+                    ("command label", draw(&command)),
+                    ("drop-down list's pick", draw(&list)),
+                    (
+                        "header title",
+                        draw(&|c, l| {
+                            let t = header::draw_item(c, &p, r, held, false);
+                            let ink = header::title_ink(&p, held);
+                            text.draw(c, t, l, false, ink, crate::text::Align::Left, 11);
+                        }),
+                    ),
+                    ("rising sort arrow", draw(&sorted(true))),
+                    ("falling sort arrow", draw(&sorted(false))),
                 ];
-                for (what, px) in drawn {
+                for (what, (bare, px)) in drawn {
                     let inked = (px.iter().zip(&bare))
                         .filter(|&(a, b)| *a == cs.hilight_text.argb() && a != b)
                         .count();
+                    let rest = (px.iter().zip(&bare))
+                        .filter(|&(a, b)| *a == cs.button_text.argb() && a != b)
+                        .count();
+                    let arrow = what.ends_with("sort arrow");
                     let what = format!("{look:?} {}: the {what}", c.name());
                     assert!(inked >= 6, "{what} is in the highlight text, {inked} px");
+                    if arrow && cs.button_text != cs.hilight_text {
+                        assert_eq!(rest, 0, "{what} has no pixel in the button text");
+                    }
                 }
             }
         }
@@ -1204,6 +1395,16 @@ mod tests {
                         Part::ScrollArrowRight,
                         Part::SpinUp,
                         Part::SpinDown,
+                        Part::ComboList,
+                        Part::ComboDrop,
+                        Part::CalcDigit,
+                        Part::CalcOperator,
+                        Part::CalcMemory,
+                        Part::ToolbarButton,
+                        Part::ToolbarDrop,
+                        Part::CommandButton,
+                        Part::HeaderItem,
+                        Part::TabItem,
                         Part::BalloonClose,
                         Part::Taskbar,
                         Part::TaskButton,

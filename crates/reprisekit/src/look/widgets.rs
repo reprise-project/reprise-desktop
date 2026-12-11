@@ -806,6 +806,15 @@ pub fn draw_combo_frame(
     classic::widgets::draw_field_frame(c, p, r, fill)
 }
 
+/// The ink of a drop-down list's picked item on its list button lit for `ptr`: the style's held
+/// ink while held, else `button_text`.
+pub fn combo_list_ink(p: &Paint, ptr: Interaction) -> Color {
+    p.look
+        .style()
+        .and_then(|st| styled::button::held_ink(st, Part::ComboList, ptr))
+        .unwrap_or(p.cs.button_text)
+}
+
 /// A spinner's field, plain or a buddy's, filled and framed. Enabled, `window`
 /// inside the field frame. Greyed, Classic fills `button_face`; the style's
 /// edit border draws its line alone and leaves the fill to what is behind it

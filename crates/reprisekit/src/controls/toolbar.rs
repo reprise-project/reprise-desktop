@@ -445,7 +445,7 @@ fn draw_strip(
             let color = match glass_ink {
                 Some(ink) if state == State::Normal => ink,
                 Some(ink) if state == State::Disabled => crate::look::greyed_on_glass(p, ink),
-                _ => look::arrow_ink(p, enabled),
+                _ => look::arrow_ink(p, state),
             };
             if tb.big {
                 let dy = if split.is_some() {

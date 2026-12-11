@@ -377,7 +377,14 @@ mod tests {
         let theme = theme_for(Interface::Glass);
         let draw = |asc| {
             let mut c = Canvas::new(9, H as u32);
-            draw_sort_arrow(&mut c, &theme.paint(), 0, Rect::new(0, 0, 60, H), asc);
+            draw_sort_arrow(
+                &mut c,
+                &theme.paint(),
+                0,
+                Rect::new(0, 0, 60, H),
+                asc,
+                Interaction::Idle,
+            );
             c
         };
         let up = draw(true);
@@ -556,7 +563,7 @@ mod tests {
                         let r = Rect::new(2 + 70 * i as i32, 2, 70, H).scaled(s);
                         draw_item(c, p, r, ptr, sorted);
                     }
-                    draw_sort_arrow(c, p, 33 * s, header, true);
+                    draw_sort_arrow(c, p, 33 * s, header, true, Interaction::Idle);
                     draw_field_frame(c, p, Rect::new(2, 30, 100, 28).scaled(s), p.cs.window);
                 }),
                 "{ptr:?}"
@@ -703,7 +710,14 @@ mod tests {
         };
         assert_eq!(sort_arrow_width(&p), 9, "design px");
         let mut c = Canvas::new(30, 2 * H as u32);
-        draw_sort_arrow(&mut c, &p, 0, Rect::new(0, 0, 30, 2 * H), true);
+        draw_sort_arrow(
+            &mut c,
+            &p,
+            0,
+            Rect::new(0, 0, 30, 2 * H),
+            true,
+            Interaction::Idle,
+        );
         assert_eq!(c.get(8, 2) >> 24, 0xFF, "the tip's middle");
         for x in [0, 17] {
             let a = c.get(x, 9) >> 24;

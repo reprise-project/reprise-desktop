@@ -38,10 +38,44 @@ pub fn render_glass_contrast_controls() -> Canvas {
                 render_glass_fields(&theme),
                 render_glass_scrollbars(&theme),
                 render_glass_menus(&theme),
+                held_parts(&theme),
+                held_parts(&self::theme(Style::Onyx, c)),
             ]
         })
         .collect();
     stack(&rows, 1)
+}
+
+/// Each part that fills when held, hovered over held, then a hovered tab beside the open one.
+fn held_parts(theme: &Theme) -> Canvas {
+    use reprisekit::raster::Rect;
+    use reprisekit::style::{Part, State};
+    let st = theme.look.style().expect("Glass is styled");
+    let mut row = Canvas::new(W as u32, 60);
+    row.fill_rect(row.bounds(), theme.colors.button_face);
+    let parts = [
+        (Part::PushButton, 50),
+        (Part::ComboList, 50),
+        (Part::ComboDrop, 17),
+        (Part::CalcDigit, 34),
+        (Part::CalcOperator, 34),
+        (Part::CalcMemory, 34),
+        (Part::ToolbarButton, 40),
+        (Part::ToolbarDrop, 14),
+        (Part::CommandButton, 50),
+        (Part::HeaderItem, 50),
+    ];
+    let mut x = 6;
+    for (part, w) in parts {
+        for (y, state) in [(6, State::Hot), (32, State::Pressed)] {
+            st.draw(&mut row, Rect::new(x, y, w, 22), part, state, 1);
+        }
+        x += w + 6;
+    }
+    for (y, state) in [(6, State::Hot), (32, State::Checked)] {
+        st.draw(&mut row, Rect::new(x, y, 50, 22), Part::TabItem, state, 1);
+    }
+    row
 }
 
 fn theme(style: Style, c: Contrast) -> Theme {

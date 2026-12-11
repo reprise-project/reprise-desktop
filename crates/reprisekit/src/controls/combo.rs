@@ -17,8 +17,8 @@ use crate::controls::scrollbar::RowScroll;
 use crate::controls::scrollbar::ThumbDrag;
 use crate::look::Paint;
 use crate::look::widgets::{
-    ComboLook, draw_combo_drop, draw_combo_frame, draw_disabled_label, draw_drop_list,
-    draw_edit_text, draw_edit_text_dropping, draw_scrollbar,
+    ComboLook, combo_list_ink, draw_combo_drop, draw_combo_frame, draw_disabled_label,
+    draw_drop_list, draw_edit_text, draw_edit_text_dropping, draw_scrollbar,
 };
 use crate::pointer::Axis;
 use crate::pointer::Interaction;
@@ -1014,8 +1014,9 @@ pub fn draw(
             None => draw_edit_text(c, text, edit, tr, px, p, caret, first),
         }
     } else if list_button {
+        let ink = combo_list_ink(p, ptr);
         text.pinned(value.lang)
-            .draw(c, tr, &value.text, false, cs.button_text, Align::Left, px);
+            .draw(c, tr, &value.text, false, ink, Align::Left, px);
         if focus && cue && combo.open.is_none() {
             // It starts where the highlight would (3 px in, or past an
             // icon a host draws over the field and moves the highlight
