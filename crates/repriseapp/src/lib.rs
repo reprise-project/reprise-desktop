@@ -444,6 +444,8 @@ struct Host {
     /// Where a document portal call's thread sends what to do with its
     /// answer (`reprisebus::filetransfer`).
     portal_done: Sender<OnLoop>,
+    /// Sandboxed drop checks running off the loop (`Host::off_loop`).
+    drop_checks: usize,
     /// The last pointer press's serial, which a drag must name.
     press_serial: u32,
     /// The pointer buttons pressed on this program's surfaces and not yet released.

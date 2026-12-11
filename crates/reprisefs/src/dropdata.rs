@@ -131,8 +131,13 @@ thread_local! {
 /// (`<id>/<name>` or below), outside the per-program `by-app` views: a sandboxed program can
 /// name a host file only there. A copy reads it beneath the root, following no link.
 pub fn portal_exported(path: &Path) -> bool {
+    exported_below(&document_root(), path)
+}
+
+/// [`portal_exported`] with the document portal's root at `root`, by the path's text alone.
+fn exported_below(root: &Path, path: &Path) -> bool {
     use std::path::Component;
-    let Ok(rel) = path.strip_prefix(document_root()) else {
+    let Ok(rel) = path.strip_prefix(root) else {
         return false;
     };
     rel.components().count() >= 2
@@ -140,9 +145,35 @@ pub fn portal_exported(path: &Path) -> bool {
         && rel.components().next() != Some(Component::Normal(OsStr::new("by-app")))
 }
 
-/// Whether a sandboxed program's `items` are taken: files only, each [`portal_exported`].
-pub fn all_exported(items: &[Dropped]) -> bool {
-    !items.is_empty() && (items.iter()).all(|d| matches!(d, Dropped::File(p) if portal_exported(p)))
+/// Whether `path` is [`portal_exported`] below `root` (the [`document_root`]) and opens beneath it
+/// with no link on the way ([`open_unlinked_below`]). The open can wait on the portal's mount.
+pub fn exported_unlinked(root: &Path, path: &Path) -> bool {
+    exported_below(root, path) && open_unlinked_below(root, path, libc::O_PATH).is_ok()
+}
+
+/// Opens `path` with `flags`. Below `root` (the [`document_root`]) it opens beneath that root and
+/// follows no link on the way, the last step included: a sandboxed program lays out what is
+/// there. Anywhere else it is a plain open.
+pub fn open_unlinked_below(
+    root: &Path,
+    path: &Path,
+    flags: libc::c_int,
+) -> std::io::Result<std::os::fd::OwnedFd> {
+    use crate::ops::at::{c_path, cwd, open_at, open_resolved};
+    use std::os::fd::AsFd;
+    let Ok(rel) = path.strip_prefix(root) else {
+        return open_at(cwd(), &c_path(path)?, flags);
+    };
+    let held = open_at(cwd(), &c_path(root)?, libc::O_PATH | libc::O_DIRECTORY)?;
+    let resolve = libc::RESOLVE_BENEATH | libc::RESOLVE_NO_SYMLINKS;
+    open_resolved(held.as_fd(), &c_path(rel)?, flags, resolve)
+}
+
+/// Whether a sandboxed program's `items` are taken: files only, each [`exported_unlinked`] below
+/// `root`.
+pub fn all_exported(root: &Path, items: &[Dropped]) -> bool {
+    !items.is_empty()
+        && (items.iter()).all(|d| matches!(d, Dropped::File(p) if exported_unlinked(root, p)))
 }
 
 /// The mime type to read a drag offering `offered` as, best first: a
@@ -329,18 +360,76 @@ mod tests {
 
     #[test]
     fn a_sandboxed_list_is_taken_only_when_every_item_is_an_exported_file() {
-        let doc = document_root().join("abc/x.png");
-        assert!(all_exported(&[Dropped::File(doc.clone())]));
-        assert!(!all_exported(&[]), "an empty list");
+        let t = tempfile::tempdir().unwrap();
+        let root = t.path().join("doc");
+        let doc = root.join("abc/x.png");
+        std::fs::create_dir_all(doc.parent().unwrap()).unwrap();
+        std::fs::write(&doc, "png").unwrap();
+        assert!(all_exported(&root, &[Dropped::File(doc.clone())]));
+        assert!(!all_exported(&root, &[]), "an empty list");
         assert!(
-            !all_exported(&[Dropped::File(doc.clone()), file("/home/u/.ssh/id_ed25519")]),
+            !all_exported(
+                &root,
+                &[Dropped::File(doc.clone()), file("/home/u/.ssh/id_ed25519")]
+            ),
             "one path outside the document portal"
         );
         let link = Dropped::Url {
             url: "https://example.com".into(),
             title: None,
         };
-        assert!(!all_exported(&[Dropped::File(doc), link]), "a link");
+        assert!(!all_exported(&root, &[Dropped::File(doc), link]), "a link");
+    }
+
+    /// A document root holding `abc/dir/` with a file, a folder link and a file link that point
+    /// outside it.
+    fn linked_root(t: &Path) -> PathBuf {
+        use std::os::unix::fs::symlink;
+        let outside = t.join("outside");
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(outside.join("key"), "secret").unwrap();
+        let root = t.join("doc");
+        let dir = root.join("abc/dir");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("mine.txt"), "mine").unwrap();
+        symlink(&outside, dir.join("link")).unwrap();
+        symlink(outside.join("key"), dir.join("key")).unwrap();
+        root
+    }
+
+    #[test]
+    fn a_document_file_is_exported_only_when_no_link_lies_on_its_path() {
+        let t = tempfile::tempdir().unwrap();
+        let root = linked_root(t.path());
+        let dir = root.join("abc/dir");
+        assert!(exported_unlinked(&root, &dir.join("mine.txt")), "a file");
+        assert!(
+            !exported_unlinked(&root, &dir.join("link/key")),
+            "a file through a linked folder"
+        );
+        assert!(!exported_unlinked(&root, &dir.join("key")), "a link itself");
+        assert!(!exported_unlinked(&root, &dir.join("gone.txt")), "no file");
+        assert!(
+            !exported_unlinked(&root, &t.path().join("outside/key")),
+            "a file outside the root"
+        );
+    }
+
+    #[test]
+    fn a_regular_file_below_the_document_root_opens_through_no_link() {
+        let t = tempfile::tempdir().unwrap();
+        let root = linked_root(t.path());
+        let dir = root.join("abc/dir");
+        DOCUMENT_ROOT.set(Some(root));
+        let read = |p: PathBuf| crate::ops::read_regular(&p, 64);
+        assert_eq!(read(dir.join("mine.txt")).unwrap(), b"mine");
+        assert!(read(dir.join("link/key")).is_err(), "a linked folder");
+        assert!(read(dir.join("key")).is_err(), "a linked file");
+        assert_eq!(
+            read(t.path().join("outside/key")).unwrap(),
+            b"secret",
+            "outside the root a file opens as before"
+        );
     }
 
     fn file(p: &str) -> Dropped {

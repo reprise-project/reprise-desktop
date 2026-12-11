@@ -110,6 +110,10 @@ pub(crate) struct Asked {
 /// So the dragging program never waits on a menu nobody answers.
 const ASK_TIMEOUT: Duration = Duration::from_secs(60);
 
+/// The sandboxed drop checks that may wait at once: a check has no deadline, so a hung portal
+/// mount holds each one's thread.
+const DROP_CHECKS_MAX: usize = 4;
+
 pub(crate) struct Incoming {
     win: WinId,
     /// Held raw: SCTK's `DragOffer` refuses requests once the drag has
@@ -420,12 +424,20 @@ impl Host {
                         .drag_in
                         .as_ref()
                         .is_some_and(|i| i.offer == offer && i.sandboxed);
-                    let paths = if sandboxed && !dnd::held_paths(&paths) {
-                        Vec::new()
-                    } else {
-                        paths
-                    };
-                    host.peeked(&offer, paths);
+                    if !sandboxed {
+                        return host.peeked(&offer, paths);
+                    }
+                    host.off_loop(
+                        move || {
+                            let root = reprisefs::dropdata::document_root();
+                            if dnd::held_paths(&root, &paths) {
+                                paths
+                            } else {
+                                Vec::new()
+                            }
+                        },
+                        move |host, paths| host.peeked(&offer, paths),
+                    );
                 }
             },
         );
@@ -449,6 +461,42 @@ impl Host {
         reprisebus::filetransfer::retrieve_key(bytes, move |paths| {
             let _ = tx.send(Box::new(move |host| done(host, paths)));
         });
+    }
+
+    /// Runs `check` on a thread of its own and `done` on the loop with its answer: a check that
+    /// opens files under the document portal can wait on the portal's mount. When no thread
+    /// starts, or [`DROP_CHECKS_MAX`] still wait on a hung mount, `done` takes the refusal,
+    /// `T::default()`.
+    fn off_loop<T: Default + Send + 'static>(
+        &mut self,
+        check: impl FnOnce() -> T + Send + 'static,
+        done: impl FnOnce(&mut Host, T) + Send + 'static,
+    ) {
+        if self.drop_checks >= DROP_CHECKS_MAX {
+            return done(self, T::default());
+        }
+        // The job crosses a channel once the thread runs, so a failed spawn still holds `done`.
+        let (job_tx, job) = std::sync::mpsc::channel::<Box<dyn FnOnce() + Send>>();
+        let spawned = std::thread::Builder::new()
+            .name("drop check".into())
+            .spawn(move || {
+                if let Ok(run) = job.recv() {
+                    run();
+                }
+            });
+        if let Err(e) = spawned {
+            log::warn!("drop check thread: {e}");
+            return done(self, T::default());
+        }
+        self.drop_checks += 1;
+        let tx = self.portal_done.clone();
+        let _ = job_tx.send(Box::new(move || {
+            let answer = check();
+            let _ = tx.send(Box::new(move |host: &mut Host| {
+                host.drop_checks -= 1;
+                done(host, answer)
+            }));
+        }));
     }
 
     fn read_drop(&mut self, d: Landing, mime: &'static str) {
@@ -485,10 +533,17 @@ impl Host {
                     });
                 }
                 buf => {
-                    let data = buf.and_then(|b| {
-                        dnd::held_drop(dnd::decode_drop(b.bytes(), d.kind, mime), d.sandboxed)
-                    });
-                    host.land(d, data);
+                    let data = buf.map(|b| dnd::decode_drop(b.bytes(), d.kind, mime));
+                    if !d.sandboxed {
+                        return host.land(d, data);
+                    }
+                    host.off_loop(
+                        move || {
+                            let root = reprisefs::dropdata::document_root();
+                            data.and_then(|data| dnd::held_drop(&root, data, true))
+                        },
+                        move |host, data| host.land(d, data),
+                    );
                 }
             },
         );

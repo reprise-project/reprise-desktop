@@ -647,14 +647,19 @@ pub fn file_name(path: &std::path::Path) -> String {
 
 /// The bytes of the regular file at `path`, at most [`MAX_DOCUMENT`] of them however it grows
 /// while read. The open never waits: a FIFO, a device or a folder is refused from its `fstat`.
+/// Below the document portal's root it follows no link
+/// ([`reprisefs::dropdata::open_unlinked_below`]).
 pub fn document(path: &std::path::Path) -> Result<Vec<u8>, Refused> {
+    document_below(&reprisefs::dropdata::document_root(), path)
+}
+
+/// [`document`] with the document portal's root at `root`.
+fn document_below(root: &std::path::Path, path: &std::path::Path) -> Result<Vec<u8>, Refused> {
     use std::io::Read;
-    use std::os::unix::fs::OpenOptionsExt;
     let unreadable = |e: std::io::Error| Refused::Unreadable(e.to_string());
-    let f = std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY)
-        .open(path)
+    let flags = libc::O_RDONLY | libc::O_NONBLOCK | libc::O_NOCTTY;
+    let f = reprisefs::dropdata::open_unlinked_below(root, path, flags)
+        .map(std::fs::File::from)
         .map_err(unreadable)?;
     let meta = f.metadata().map_err(unreadable)?;
     if let Some(why) = not_printable(&meta) {
@@ -841,6 +846,35 @@ mod tests {
         assert!(
             matches!(missing, Err(Refused::Unreadable(_))),
             "{missing:?}"
+        );
+    }
+
+    #[test]
+    fn a_document_below_the_document_root_is_read_through_no_link() {
+        use std::os::unix::fs::symlink;
+        let t = tempfile::tempdir().unwrap();
+        std::fs::write(t.path().join("key"), b"secret").unwrap();
+        let root = t.path().join("doc");
+        let dir = root.join("abc/dir");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("a.txt"), b"abc").unwrap();
+        symlink(t.path(), dir.join("link")).unwrap();
+        symlink(t.path().join("key"), dir.join("key")).unwrap();
+        assert_eq!(
+            document_below(&root, &dir.join("a.txt")),
+            Ok(b"abc".to_vec())
+        );
+        for linked in [dir.join("link/key"), dir.join("key")] {
+            let read = document_below(&root, &linked);
+            assert!(
+                matches!(read, Err(Refused::Unreadable(_))),
+                "{linked:?}: {read:?}"
+            );
+        }
+        assert_eq!(
+            document_below(&root, &t.path().join("key")),
+            Ok(b"secret".to_vec()),
+            "outside the root a file reads as before"
         );
     }
 

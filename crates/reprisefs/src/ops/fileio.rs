@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-/// The regular file at `path` (links followed), at most `max` bytes, else `FileTooLarge`; a FIFO
+/// The regular file at `path` ([`open_regular`]), at most `max` bytes, else `FileTooLarge`; a FIFO
 /// or device is never opened (`InvalidInput`). Small files from a user's folders read here.
 pub fn read_regular(path: &Path, max: u64) -> io::Result<Vec<u8>> {
     read_opened(&open_regular(path)?, max)
@@ -25,15 +25,11 @@ pub fn open_regular_nofollow(path: &Path) -> io::Result<std::fs::File> {
     reopen_held(held.into())
 }
 
-/// The regular file at `path` (links followed) opened to read; a FIFO or device is never opened
+/// The regular file at `path` (links followed, except below the document portal's root:
+/// [`crate::dropdata::open_unlinked_below`]) opened to read; a FIFO or device is never opened
 /// (`InvalidInput`), so the open cannot wait for a writer.
 pub fn open_regular(path: &Path) -> io::Result<std::fs::File> {
-    use std::os::unix::fs::OpenOptionsExt;
-    let held = std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_PATH)
-        .open(path)?;
-    reopen_held(held.into())
+    reopen_held(super::copy::open_source(path, libc::O_PATH)?)
 }
 
 /// [`read_regular`] for a file held `O_PATH`.

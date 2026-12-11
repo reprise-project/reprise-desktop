@@ -283,18 +283,10 @@ fn copy_dir_meta(from: &File, to: &File) -> io::Result<()> {
     super::fileio::copy_meta(from, &from.metadata()?, to, false)
 }
 
-/// Opens `path` for a copy to read. Below the document portal's root it opens beneath that root
-/// and follows no link on the way, the last step included: a sandboxed program lays out what is
-/// there ([`crate::dropdata::portal_exported`]).
+/// Opens `path` for a copy to read, beneath the document portal's root following no link when it
+/// is below it ([`crate::dropdata::open_unlinked_below`]).
 pub(crate) fn open_source(path: &Path, flags: libc::c_int) -> io::Result<std::os::fd::OwnedFd> {
-    use super::at::{c_path, cwd, open_at, open_resolved};
-    let root = crate::dropdata::document_root();
-    let Ok(rel) = path.strip_prefix(&root) else {
-        return open_at(cwd(), &c_path(path)?, flags);
-    };
-    let held = open_at(cwd(), &c_path(&root)?, libc::O_PATH | libc::O_DIRECTORY)?;
-    let resolve = libc::RESOLVE_BENEATH | libc::RESOLVE_NO_SYMLINKS;
-    open_resolved(held.as_fd(), &c_path(rel)?, flags, resolve)
+    crate::dropdata::open_unlinked_below(&crate::dropdata::document_root(), path, flags)
 }
 
 /// The names in the folder open as `dir`, sorted.

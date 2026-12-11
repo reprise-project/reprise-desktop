@@ -16,7 +16,7 @@
 
 use crate::URI_LIST;
 use reprisekit::raster::Canvas;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use wayland_client::protocol::wl_data_device_manager::DndAction;
 
@@ -282,23 +282,26 @@ pub fn decode_drop(bytes: &[u8], kind: DropKind, mime: &str) -> Dropped {
 }
 
 /// A drop read from a sandboxed program's URI list (`sandboxed`), None when it names anything
-/// but files the document portal exported: any other path is one inside its sandbox.
-pub fn held_drop(data: Dropped, sandboxed: bool) -> Option<Dropped> {
+/// but files the document portal exported below `root` with no link on their path: any other
+/// path is one inside its sandbox. A sandboxed drop's check opens each file, so it runs off the
+/// loop.
+pub fn held_drop(root: &Path, data: Dropped, sandboxed: bool) -> Option<Dropped> {
     let taken = match &data {
         _ if !sandboxed => true,
-        Dropped::Files(paths) => held_paths(paths),
-        Dropped::Uris(items) => reprisefs::dropdata::all_exported(items),
+        Dropped::Files(paths) => held_paths(root, paths),
+        Dropped::Uris(items) => reprisefs::dropdata::all_exported(root, items),
         Dropped::Text(_) => true,
     };
     taken.then_some(data)
 }
 
-/// Whether a sandboxed program's `paths` are taken: each one the document portal exported.
-pub fn held_paths(paths: &[PathBuf]) -> bool {
+/// Whether a sandboxed program's `paths` are taken: each one the document portal exported below
+/// `root` ([`reprisefs::dropdata::exported_unlinked`]).
+pub fn held_paths(root: &Path, paths: &[PathBuf]) -> bool {
     !paths.is_empty()
         && paths
             .iter()
-            .all(|p| reprisefs::dropdata::portal_exported(p))
+            .all(|p| reprisefs::dropdata::exported_unlinked(root, p))
 }
 
 /// A drag of files a window starts: the paths, the image under the pointer,
@@ -666,7 +669,14 @@ mod tests {
 
     #[test]
     fn a_sandboxed_programs_uri_list_drops_only_document_portal_files() {
-        let doc = reprisefs::dropdata::document_root().join("abc/x.png");
+        let t = tempfile::tempdir().unwrap();
+        let root = t.path().join("doc");
+        let dir = root.join("abc/dir");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("x.png"), "png").unwrap();
+        std::os::unix::fs::symlink(t.path(), dir.join("link")).unwrap();
+        let doc = dir.join("x.png");
+        let linked = dir.join("link/doc/abc/dir/x.png");
         let key = PathBuf::from("/home/u/.ssh/id_ed25519");
         let list = |paths: &[&PathBuf]| {
             let uris: String = paths
@@ -677,9 +687,18 @@ mod tests {
         };
         for kind in [DropKind::Files, DropKind::Uris] {
             let held = |paths: &[&PathBuf], sandboxed| {
-                held_drop(decode_drop(&list(paths), kind, URI_LIST), sandboxed)
+                held_drop(&root, decode_drop(&list(paths), kind, URI_LIST), sandboxed)
             };
             assert!(held(&[&doc], true).is_some(), "{kind:?}: a portal file");
+            assert_eq!(
+                held(&[&doc, &linked], true),
+                None,
+                "{kind:?}: one path through a link"
+            );
+            assert!(
+                held(&[&linked], false).is_some(),
+                "{kind:?}: a host program's link"
+            );
             assert_eq!(held(&[&key], true), None, "{kind:?}: a path in the sandbox");
             assert_eq!(
                 held(&[&doc, &key], true),
@@ -689,7 +708,11 @@ mod tests {
             assert!(held(&[&key], false).is_some(), "{kind:?}: a host program's");
         }
         let text = Dropped::Text("file:///home/u/.ssh/id_ed25519".into());
-        assert_eq!(held_drop(text.clone(), true), Some(text), "text is text");
+        assert_eq!(
+            held_drop(&root, text.clone(), true),
+            Some(text),
+            "text is text"
+        );
     }
 
     #[test]
