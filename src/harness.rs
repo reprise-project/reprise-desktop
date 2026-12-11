@@ -2825,6 +2825,8 @@ wc::delegate_noop!(ClientSide: ignore wayland_protocols::wp::pointer_constraints
 wc::delegate_noop!(ClientSide: ignore wayland_protocols::wp::pointer_constraints::zv1::client::zwp_confined_pointer_v1::ZwpConfinedPointerV1);
 wc::delegate_noop!(ClientSide: ignore wc::protocol::wl_subcompositor::WlSubcompositor);
 wc::delegate_noop!(ClientSide: ignore wc::protocol::wl_subsurface::WlSubsurface);
+wc::delegate_noop!(ClientSide: ignore wayland_protocols::wp::idle_inhibit::zv1::client::zwp_idle_inhibit_manager_v1::ZwpIdleInhibitManagerV1);
+wc::delegate_noop!(ClientSide: ignore wayland_protocols::wp::idle_inhibit::zv1::client::zwp_idle_inhibitor_v1::ZwpIdleInhibitorV1);
 wc::delegate_noop!(ClientSide: ignore wayland_protocols::xdg::toplevel_tag::v1::client::xdg_toplevel_tag_manager_v1::XdgToplevelTagManagerV1);
 wc::delegate_noop!(ClientSide: ignore wp_alpha_modifier_v1::WpAlphaModifierV1);
 wc::delegate_noop!(ClientSide: ignore ExtBackgroundEffectSurfaceV1);
