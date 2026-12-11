@@ -288,8 +288,7 @@ fn stays(why: Stays, held: bool) -> io::Result<Unmerged> {
 pub(super) fn drive_away(root: &Path, table: impl FnOnce() -> Vec<u8>) -> bool {
     topdir_of(root).is_some_and(|top| {
         // The table is read after the trash is reached, which brings an automount's drive up.
-        std::fs::symlink_metadata(root).is_err()
-            && super::fs_on_top_in(&table(), top).is_none_or(|fs| fs == "autofs")
+        std::fs::symlink_metadata(root).is_err() && super::nothing_mounted_at(&table(), top)
     })
 }
 
