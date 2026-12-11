@@ -273,3 +273,59 @@ fn escape_closes_and_enter_opens_the_file_and_closes() {
     assert!(ex.preview.is_none(), "Enter closes the preview");
     assert_eq!(reply.spawn.len(), 1, "and opens the file in its program");
 }
+
+/// F5, then wakes `ex` through its event loop until the listing holds `n` items.
+fn relist(ex: &mut Explorer, n: usize, ctx: &mut Ctx) {
+    ex.event(MAIN, key(keysym::F5), ctx);
+    crate::tests::wake_until(ex, ctx, |ex| ex.items.len() == n);
+    ex.event(MAIN, Event::Wake, ctx);
+}
+
+/// The file a reply's one spawn opens.
+fn opened(reply: &Reply) -> Option<&Path> {
+    reply.spawn.first()?.last().map(Path::new)
+}
+
+#[test]
+fn preview_follows_the_selection_and_enter_opens_what_it_shows() {
+    let mut ctx = test_ctx();
+    let (dir, mut ex) = explorer_over(&["a.txt", "b.txt"], &mut ctx);
+    ex.app_index = crate::tests::opener_index();
+    ex.sv.selection.set_only(Some(0));
+    ex.key(press_space(), &mut ctx);
+    assert_eq!(shown(&ex).as_deref(), Some("a.txt"));
+
+    ex.event(MAIN, key(keysym::DOWN), &mut ctx);
+    assert_eq!(shown(&ex).as_deref(), Some("b.txt"), "the preview follows");
+    let reply = ex.event(PREVIEW, key(keysym::RETURN), &mut ctx);
+    assert!(
+        opened(&reply).is_some_and(|p| p.ends_with("b.txt")),
+        "Enter opens b.txt, the file shown: {:?}",
+        reply.spawn
+    );
+
+    ex.key(press_space(), &mut ctx);
+    std::fs::remove_file(dir.path().join("a.txt")).expect("remove");
+    relist(&mut ex, 1, &mut ctx);
+    assert_eq!(
+        ex.sv.selection.single(),
+        Some(0),
+        "b.txt stays selected, now first"
+    );
+    assert_eq!(
+        shown(&ex).as_deref(),
+        Some("b.txt"),
+        "the preview keeps b.txt"
+    );
+    let reply = ex.event(PREVIEW, key(keysym::RETURN), &mut ctx);
+    assert!(
+        opened(&reply).is_some_and(|p| p.ends_with("b.txt")),
+        "Enter opens b.txt at its new index: {:?}",
+        reply.spawn
+    );
+
+    ex.key(press_space(), &mut ctx);
+    std::fs::remove_file(dir.path().join("b.txt")).expect("remove");
+    relist(&mut ex, 0, &mut ctx);
+    assert!(ex.preview.is_none(), "a listing without b.txt closes it");
+}

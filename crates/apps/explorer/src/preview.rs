@@ -3,6 +3,7 @@
 
 use crate::Explorer;
 use crate::icons::IconSlot;
+use crate::place::Place;
 use repriseapp::listjob::Job;
 use repriseapp::{BTN_LEFT, Child, Ctx, Event, MAIN, PointerInput, Reply, WinId};
 use reprisefs::thumbnails::Thumbnails;
@@ -15,8 +16,9 @@ use reprisekit::controls::shellview;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::time::Duration;
 
 pub const PREVIEW: WinId = WinId::named("preview");
 
@@ -27,6 +29,8 @@ const SHARE: i32 = 70;
 
 pub(crate) struct Preview {
     pub qv: FilePreview,
+    /// The entry shown and the place it was listed in.
+    shown: (Place, PathBuf),
     /// The icon the card wears where the entry drew none at its size, worn once it lands.
     icon: Option<IconSlot>,
     /// The file's read, until it lands.
@@ -249,14 +253,14 @@ impl Explorer {
             return Reply::redraw();
         }
         match self.sv.selection.single() {
-            Some(i) => self.preview_entry(i, ctx),
+            Some(i) => self.preview_entry(i, self.list_wait(), ctx),
             None => Reply::none(),
         }
     }
 
-    /// Show entry `i` in the preview, opening the window if it is not up; waits for the read as
-    /// long as a listing is waited for, so a quick read opens at its own size.
-    fn preview_entry(&mut self, i: usize, ctx: &mut Ctx) -> Reply {
+    /// Show entry `i` in the preview, opening the window if it is not up; waits up to `wait` for
+    /// the read, so a quick read opens at its own size.
+    fn preview_entry(&mut self, i: usize, wait: Duration, ctx: &mut Ctx) -> Reply {
         let (Some(facts), Some(it), Some(e)) =
             (self.facts_of(i), self.items.get(i), self.sv.entries.get(i))
         else {
@@ -292,13 +296,14 @@ impl Explorer {
                 Job::spawn(Some(&ctx.wake), move || read_file(&p, route, (max, scale)))
             }),
         };
-        let landed = job.as_ref().and_then(|j| j.wait(self.list_wait()));
+        let landed = job.as_ref().and_then(|j| j.wait(wait));
         let (mono, metrics) = match self.preview.take() {
             Some(p) => (p.mono, p.metrics),
             None => text_box(ctx),
         };
         let mut p = Preview {
             qv: FilePreview::new(facts, icon),
+            shown: (self.place.clone(), it.path.clone()),
             icon: slot,
             job: if landed.is_some() { None } else { job },
             mono,
@@ -362,8 +367,12 @@ impl Explorer {
             Event::Key(k) => match filepreview::key(k.sym, k.mods.ctrl, k.mods.alt) {
                 Action::Close => self.close_preview(),
                 Action::Open => {
+                    let shown = self.preview_index().is_some();
                     self.preview = None;
-                    let opened = self.as_main(ctx, |ex, ctx| ex.open_selected(ctx));
+                    let opened = match shown {
+                        true => self.as_main(ctx, |ex, ctx| ex.open_selected(ctx)),
+                        false => Reply::none(),
+                    };
                     Reply {
                         redraw_wins: vec![MAIN],
                         ..opened
@@ -425,12 +434,46 @@ impl Explorer {
         Reply::redraw()
     }
 
-    /// An arrow in the preview: the view's selection moves `by` items along its order, scrolled
-    /// into view, and the preview shows what it lands on.
+    /// The index of the entry the preview shows, while it is the view's one selected item in the
+    /// place the preview opened in.
+    fn preview_index(&self) -> Option<usize> {
+        let (place, path) = &self.preview.as_ref()?.shown;
+        let i = self.sv.selection.single()?;
+        (*place == self.place && self.items.get(i)?.path == *path).then_some(i)
+    }
+
+    /// The preview window follows the view after every event: a new single selection in the same
+    /// place is shown without waiting for its read, and anything else (none, several, another
+    /// place) closes it.
+    pub(crate) fn sync_preview(&mut self, ctx: &mut Ctx) -> Reply {
+        let Some(p) = &self.preview else {
+            return Reply::none();
+        };
+        if self.preview_index().is_some() {
+            return Reply::none();
+        }
+        if let Some(i) = self
+            .sv
+            .selection
+            .single()
+            .filter(|_| p.shown.0 == self.place)
+        {
+            let shown = self.preview_entry(i, Duration::ZERO, ctx);
+            if self.preview_index() == Some(i) {
+                return shown;
+            }
+        }
+        self.close_preview()
+    }
+
+    /// An arrow in the preview: the view's selection moves `by` items from the one shown along
+    /// its order, scrolled into view, and the preview shows what it lands on.
     fn step_preview(&mut self, by: i64, ctx: &mut Ctx) -> Reply {
-        let from = self.sv.selection.focus;
-        let to = reprisekit::selection::step_index(from, by, self.sv.entries.len());
-        let Some(i) = to.filter(|&i| Some(i) != from) else {
+        let Some(from) = self.preview_index() else {
+            return Reply::none();
+        };
+        let to = reprisekit::selection::step_index(Some(from), by, self.sv.entries.len());
+        let Some(i) = to.filter(|&i| i != from) else {
             return Reply::none();
         };
         self.sv.selection.set_only(Some(i));
@@ -438,7 +481,7 @@ impl Explorer {
         let sl = self.view_layout(frame, ctx);
         shellview::follow(&mut self.sv, &sl);
         self.refresh_chrome(ctx);
-        let shown = self.preview_entry(i, ctx);
+        let shown = self.preview_entry(i, self.list_wait(), ctx);
         Reply {
             redraw_wins: vec![MAIN, PREVIEW],
             ..shown
