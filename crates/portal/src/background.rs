@@ -14,6 +14,9 @@ const RESULT_FORBID: u32 = 0;
 const RESULT_ALLOW: u32 = 1;
 const RESULT_ALLOW_ONCE: u32 = 2;
 
+/// Where xdg-desktop-portal puts NotifyBackground's handles, unlike every other request's.
+const NOTIFY_PREFIX: &str = "/org/freedesktop/portal/desktop/notify/";
+
 /// How long after a change to the list of sandboxed apps with a window the
 /// list is read again for RunningApplicationsChanged, so a window swapped for
 /// another within it sends nothing.
@@ -22,7 +25,15 @@ const SETTLE: Duration = Duration::from_millis(500);
 pub struct Background {
     pub frontend: crate::Frontend,
     pub link: Option<crate::inputlink::Link>,
+    pub ask: Ask,
 }
+
+/// The background prompt, [`crate::permit::ask_with`] outside tests. Blocking.
+pub type Ask = fn(
+    crate::permit::Kind,
+    crate::permit::Input,
+    &std::sync::atomic::AtomicBool,
+) -> crate::permit::Answer;
 
 #[zbus::interface(name = "org.freedesktop.impl.portal.Background")]
 impl Background {
@@ -69,22 +80,26 @@ impl Background {
     ) -> zbus::fdo::Result<(u32, HashMap<String, OwnedVariant>)> {
         let asker = self.frontend.check(&hdr).await?;
         let id = app_id.clone();
-        let answer = crate::with_request(server, &handle, &asker, &app_id, None, move |cancel| {
-            let app = if name.trim().is_empty() {
-                crate::remotedesktop::display_name(&id)
-            } else {
-                name
-            };
-            let input = crate::permit::Input {
-                parent: None,
-                app,
-                offer_remember: true,
-                items: Vec::new(),
-                preview: None,
-            };
-            crate::permit::ask_with(crate::permit::Kind::Background, input, &cancel)
-        })
-        .await?;
+        let ask = self.ask;
+        let request = crate::Served::under(NOTIFY_PREFIX, server, &handle, &asker, &app_id).await?;
+        let answer = request
+            .run(None, move |cancel| {
+                let app = if name.trim().is_empty() {
+                    crate::remotedesktop::display_name(&id)
+                } else {
+                    name
+                };
+                let input = crate::permit::Input {
+                    parent: None,
+                    app,
+                    offer_remember: true,
+                    items: Vec::new(),
+                    preview: None,
+                };
+                ask(crate::permit::Kind::Background, input, &cancel)
+            })
+            .await;
+        request.end().await;
         let result = background_result(answer);
         log::info!("NotifyBackground for {app_id:?}: {result}");
         let mut r = HashMap::new();
@@ -255,5 +270,48 @@ mod tests {
         );
         assert_eq!(background_result(Answer::Dismissed), RESULT_ALLOW_ONCE);
         assert_eq!(background_result(Answer::Deny), RESULT_FORBID);
+    }
+
+    fn allow_for_good(
+        _: crate::permit::Kind,
+        _: crate::permit::Input,
+        _: &std::sync::atomic::AtomicBool,
+    ) -> crate::permit::Answer {
+        crate::permit::Answer::Allow { remember: true }
+    }
+
+    #[test]
+    fn notify_background_takes_the_notify_handle() {
+        let Some(bus) = crate::lockmode::tests::bus() else {
+            eprintln!("no dbus-daemon; skipped");
+            return;
+        };
+        zbus::block_on(async {
+            let (client, portal) = crate::tests::portal_with(&bus, |frontend| Background {
+                frontend,
+                link: None,
+                ask: allow_for_good,
+            })
+            .await;
+            let handle = format!("{NOTIFY_PREFIX}background0");
+            let path = ObjectPath::try_from(handle.as_str()).unwrap();
+            let body = (path, "org.example.App", "Example");
+            let reply = crate::tests::call_portal(
+                &client,
+                &portal,
+                "Background",
+                "NotifyBackground",
+                &body,
+            );
+            let reply = reply.await.expect("the notify handle is taken");
+            let (code, results) = reply.body().deserialize::<(u32, crate::Results)>().unwrap();
+            assert_eq!(code, crate::RESPONSE_OK);
+            let result = results.get("result").map(|v| u32::try_from(v).unwrap());
+            assert_eq!(result, Some(RESULT_ALLOW));
+            assert!(
+                !crate::tests::request_served(&portal, &handle).await,
+                "no Request object stays behind"
+            );
+        });
     }
 }

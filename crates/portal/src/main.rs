@@ -459,7 +459,18 @@ impl<'a> Served<'a> {
         asker: &Caller,
         app_id: &str,
     ) -> zbus::fdo::Result<Served<'a>> {
-        check_handle(handle, REQUEST_PREFIX)?;
+        Self::under(REQUEST_PREFIX, server, handle, asker, app_id).await
+    }
+
+    /// [`Served::new`] for a call whose handles the frontend puts below `prefix`.
+    pub(crate) async fn under(
+        prefix: &str,
+        server: &'a zbus::ObjectServer,
+        handle: &ObjectPath<'a>,
+        asker: &Caller,
+        app_id: &str,
+    ) -> zbus::fdo::Result<Served<'a>> {
+        check_handle(handle, prefix)?;
         let cancel = Arc::new(AtomicBool::new(false));
         let request = Request {
             cancel: cancel.clone(),
@@ -1618,6 +1629,7 @@ async fn serve(
             background::Background {
                 frontend: frontend(),
                 link,
+                ask: permit::ask_with,
             },
         )
         .serve_at(
