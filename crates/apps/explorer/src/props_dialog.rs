@@ -4,7 +4,8 @@
 
 use repriseapp::WinId;
 use reprisefs::props::{
-    AttrMoves, FileInfo, FolderTotals, SetInfo, format_contains, format_size, format_time,
+    AttrMoves, FileInfo, FolderTotals, SetInfo, at_least_size, format_contains, format_size,
+    format_time,
 };
 use reprisefs::trash::Trashed;
 use reprisekit::classic::widgets::CheckState;
@@ -30,7 +31,7 @@ pub fn facts(info: &FileInfo, is_12h: bool) -> Facts {
         if walking {
             calculating().to_string()
         } else {
-            v
+            at_least_size(v, info.partial)
         }
     };
     Facts {
@@ -42,7 +43,7 @@ pub fn facts(info: &FileInfo, is_12h: bool) -> Facts {
         size: total(format_size(info.size)),
         on_disk: total(format_size(info.on_disk)),
         contains: match info.contains {
-            Some((f, d)) => Some(format_contains(f, d)),
+            Some((f, d)) => Some(format_contains(f, d, info.partial)),
             None => walking.then(|| calculating().to_string()),
         },
         created: info.created.map(|t| format_time(t, is_12h)),
@@ -87,8 +88,8 @@ pub fn set_facts(set: &SetInfo) -> filesheet::SetFacts {
         count: total(set.count_text()),
         type_text: set.type_text(),
         location: set.location_text(),
-        size: total(format_size(set.size)),
-        on_disk: total(format_size(set.on_disk)),
+        size: total(at_least_size(format_size(set.size), set.partial)),
+        on_disk: total(at_least_size(format_size(set.on_disk), set.partial)),
         read_only: filesheet::shared_state(set.read_only),
         hidden: filesheet::shared_state(set.hidden),
     }
@@ -187,7 +188,7 @@ fn bin_size(info: &FileInfo) -> String {
     if info.is_dir && info.contains.is_none() {
         calculating().to_string()
     } else {
-        crate::window::short_size(info.size)
+        at_least_size(crate::window::short_size(info.size), info.partial)
     }
 }
 
@@ -390,13 +391,13 @@ impl Props {
         let size = if self.restore.is_some() {
             bin_size(&self.info)
         } else {
-            format_size(t.size)
+            at_least_size(format_size(t.size), t.partial)
         };
         let page = self.general_mut();
         for (id, value) in [
             ("v_size", size),
-            ("v_disk", format_size(t.on_disk)),
-            ("v_has", format_contains(t.files, t.folders)),
+            ("v_disk", at_least_size(format_size(t.on_disk), t.partial)),
+            ("v_has", format_contains(t.files, t.folders, t.partial)),
         ] {
             if let Some(it) = page.item_mut(id)
                 && let Control::Label { text, .. } = &mut it.control

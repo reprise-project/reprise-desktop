@@ -472,7 +472,12 @@ status-in-folder = In Folder: { $dir }
 status-infotip-type = Type: { $kind }
 status-infotip-date-modified = Date Modified: { $when }
 status-infotip-size = Size: { $size }
-status-folder-tip-size = Size: { $size }
+# $partial is "yes" when the folder was too big to count to the end.
+status-folder-tip-size =
+    { $partial ->
+        [yes] Size: at least { $size }
+       *[no] Size: { $size }
+    }
 status-folder-tip-names = { $label }: { $names }
 search-caption = Search results in { $place }
 # The title of a window opened to search a folder, before a search has run.

@@ -513,15 +513,26 @@ props-generic-file = File
 compressed-folder = Compressed (zipped) Folder
 # The Opens with line of a file whose type no program opens.
 props-no-program = No program chosen
-# $files and $folders are the counts; NUMBER groups them and they pick the plural.
+# $files and $folders are the counts; NUMBER groups them and they pick the plural. $partial is "yes" when the folder was too big to count to the end.
 props-contains =
-    { NUMBER($files) } { $files ->
-        [one] File
-       *[other] Files
-    }, { NUMBER($folders) } { $folders ->
-        [one] Folder
-       *[other] Folders
+    { $partial ->
+        [yes] At least { NUMBER($files) } { $files ->
+            [one] File
+           *[other] Files
+        }, { NUMBER($folders) } { $folders ->
+            [one] Folder
+           *[other] Folders
+        }
+       *[no] { NUMBER($files) } { $files ->
+            [one] File
+           *[other] Files
+        }, { NUMBER($folders) } { $folders ->
+            [one] Folder
+           *[other] Folders
+        }
     }
+# A size line of a folder too big to count to the end: "At least 1.23 GB (1,320,000,000 bytes)".
+props-size-at-least = At least { $size }
 
 ## A file's or folder's context menu, on the desktop and in Explorer
 item-menu-open = &Open
