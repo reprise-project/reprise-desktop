@@ -351,12 +351,14 @@ mod tests {
         let marked = put("notes.txt", b"plain words\n", 0o744);
         let exe = put("setup", b"MZ\x90\x00", 0o644);
         let launcher = put("go.desktop", b"[Desktop Entry]\nType=Application\n", 0o644);
+        let shortcut = put("x.url", b"[InternetShortcut]\n", 0o644);
+        let registry = put("x.reg", b"REGEDIT4\n", 0o644);
         let text = put("a.txt", b"plain words\n", 0o644);
         let disguised = put("y.txt", zip, 0o644);
         let link = tmp.path().join("link.txt");
         std::os::unix::fs::symlink(&text, &link).unwrap();
         let globs = MimeDb::parse(["50:text/plain:*.txt\n50:application/java-archive:*.jar\n\
-             50:application/x-desktop:*.desktop\n"]);
+             50:application/x-desktop:*.desktop\n50:application/x-mswinurl:*.url\n"]);
         let pad = reprisefs::apps::parse_desktop(
             "[Desktop Entry]\nType=Application\nName=Pad\nExec=pad %f\nMimeType=text/plain;\n",
             &"pad.desktop".parse().unwrap(),
@@ -364,7 +366,9 @@ mod tests {
         .unwrap();
         let open = |p: &Path| opening(p, &globs, std::slice::from_ref(&pad), "foot").argv;
         let argv = |a: &[&std::ffi::OsStr]| a.iter().map(|s| s.to_os_string()).collect::<Vec<_>>();
-        for runs in [&jar, &script, &marked, &exe, &launcher, &link] {
+        for runs in [
+            &jar, &script, &marked, &exe, &launcher, &shortcut, &registry, &link,
+        ] {
             assert_eq!(
                 open(runs),
                 argv(&[

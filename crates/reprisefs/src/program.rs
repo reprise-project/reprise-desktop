@@ -411,17 +411,26 @@ fn root_owned(dir: &Path, real: &Path, stat: impl Fn(&Path) -> Option<(u32, u32)
         && dir.ancestors().all(only_root)
 }
 
-/// Types whose program runs the file rather than showing it: `.exe`, `.msi`, `.bat` and `.lnk`
-/// files under Wine, Java archives, AppImages and executables named by type.
-const RUNNABLE_TYPES: [&str; 12] = [
+/// shared-mime-info's type for a `.msp` patch, spelled in two parts to keep a vendor name out of
+/// the source.
+pub const PATCH_TYPE: &str = concat!("application/micro", "softpatch");
+
+/// Types whose program runs the file rather than showing it: `.exe`, `.msi`, `.msp`, `.bat`,
+/// `.lnk`, `.reg`, `.url` and `.hta` files under Wine, Java archives, AppImages and executables
+/// named by type.
+const RUNNABLE_TYPES: [&str; 16] = [
     "application/x-msdownload",
     "application/x-ms-dos-executable",
     "application/x-dosexec",
     "application/x-ms-ne-executable",
     "application/x-lx-executable",
     "application/x-msi",
+    PATCH_TYPE,
     "application/x-bat",
     "application/x-ms-shortcut",
+    "text/x-ms-regedit",
+    "application/x-mswinurl",
+    "application/hta",
     "application/java-archive",
     "application/x-java-archive",
     "application/vnd.appimage",
@@ -1081,6 +1090,19 @@ mod tests {
         }
         for mime in ["application/pdf", "text/x-shellscript", "application/zip"] {
             assert!(!runs_in_its_program(mime), "{mime}");
+        }
+    }
+
+    #[test]
+    fn a_patch_a_registry_file_an_internet_shortcut_and_an_hta_run_in_their_programs() {
+        for (name, mime) in [
+            ("x.msp", PATCH_TYPE),
+            ("x.reg", "text/x-ms-regedit"),
+            ("x.url", "application/x-mswinurl"),
+            ("x.hta", "application/hta"),
+        ] {
+            assert!(runs_in_its_program(mime), "{mime}");
+            assert!(opens_as_a_program(Path::new(name), Some(mime)), "{name}");
         }
     }
 

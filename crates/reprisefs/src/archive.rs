@@ -1586,9 +1586,9 @@ const RUN_TYPES: [&str; 11] = [
 
 /// Name suffixes that run whatever type the MIME database gives them, as an interpreter or a
 /// Windows layer registered for them would.
-const RUN_SUFFIXES: [&str; 17] = [
+const RUN_SUFFIXES: [&str; 21] = [
     "desktop", "sh", "py", "rb", "pl", "jnlp", "exe", "com", "scr", "pif", "bat", "cmd", "vbs",
-    "msi", "lnk", "jar", "appimage",
+    "msi", "msp", "lnk", "reg", "url", "hta", "jar", "appimage",
 ];
 
 /// Whether `copy`, a file copied out of an archive with the type `mime` by its name, would run
@@ -3249,6 +3249,10 @@ pub(crate) mod tests {
             "y.pif",
             "z.com",
             "app.jnlp",
+            "fix.msp",
+            "keys.REG",
+            "site.url",
+            "page.hta",
         ] {
             let p = put(name, b"plain");
             assert!(runs_as_a_program(&p, Some("text/plain")), "{name}");
