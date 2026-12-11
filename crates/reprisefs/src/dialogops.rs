@@ -151,6 +151,15 @@ pub fn not_found_text(path: &Path) -> String {
     tr!("file-not-found", path = path.display().to_string().as_str())
 }
 
+/// The error box's text for a folder at `path` that could not be listed.
+pub fn unreadable_text(path: &Path, e: &io::Error) -> String {
+    tr!(
+        "folder-unreadable",
+        path = path.display().to_string().as_str(),
+        why = e.to_string().as_str()
+    )
+}
+
 /// The error box's text for a typed name whose folder `path` did not answer in time.
 pub fn not_responding_text(path: &Path) -> String {
     tr!(

@@ -26,7 +26,9 @@ pub struct Item {
     pub is_dir: bool,
     pub is_link: bool,
     pub exec: bool,
-    /// Runs when opened ([`crate::program::program`]), so it wears a program's icon.
+    /// Runs when opened ([`crate::program::program`]), so it wears a program's icon. A listing
+    /// reads a file's for at most [`PROGRAM_WAIT`] and a symlink's within [`LINK_WAIT`]; one past
+    /// that lists with None.
     pub program: Option<crate::program::Program>,
     pub hidden: bool,
     /// Bytes and the modification time; a symlink's are its own, not
@@ -114,12 +116,12 @@ impl Item {
 /// A symlink whose target has not answered within [`LINK_WAIT`] (one into a dead mount) lists as a
 /// broken link would, and the folder is due again through [`Relist`] once the target answers.
 pub fn read_dir(dir: &Path, globs: &MimeDb) -> Vec<Item> {
-    read_dir_with(dir, globs, target_of, LINK_WAIT)
+    read_dir_with(dir, globs, link_target_of, LINK_WAIT)
 }
 
 /// [`read_dir`], or why `dir` itself could not be read (gone, denied, a mount that dropped).
 pub fn try_read_dir(dir: &Path, globs: &MimeDb) -> std::io::Result<Vec<Item>> {
-    let entries = try_entries_with(dir, globs, target_of, LINK_WAIT)?;
+    let entries = try_entries_with(dir, globs, link_target_of, LINK_WAIT)?;
     Ok(entries.into_iter().map(|(i, _)| i).collect())
 }
 
@@ -248,14 +250,52 @@ fn entries_with(
     try_entries_with(dir, globs, follow, wait).unwrap_or_default()
 }
 
-/// [`entries_with`], or the error that kept `dir` from being opened.
+/// [`entries_with`], or the error that kept `dir` from being read.
 fn try_entries_with(
     dir: &Path,
     globs: &MimeDb,
     follow: fn(&Path) -> Target,
     wait: Duration,
 ) -> std::io::Result<Vec<(Item, bool)>> {
-    let entries: Vec<std::fs::DirEntry> = std::fs::read_dir(dir)?.flatten().collect();
+    let mut items = entries_of(dir, std::fs::read_dir(dir)?, globs, follow, wait)?;
+    read_programs(
+        items.iter_mut().map(|(it, _)| it),
+        Instant::now() + PROGRAM_WAIT,
+    );
+    Ok(items)
+}
+
+/// How long a folder listing reads its executable files' first bytes ([`Item::program`]) once
+/// the rest is listed: on a network share each read is a round trip.
+pub const PROGRAM_WAIT: Duration = Duration::from_millis(250);
+
+/// Fills [`Item::program`] of the executable files among `items`, in order, until `until`. A
+/// symlink's was read with its target ([`link_target_of`]), under the follow's wait.
+fn read_programs<'a>(items: impl IntoIterator<Item = &'a mut Item>, until: Instant) {
+    for it in items.into_iter().filter(|it| it.exec && !it.is_link) {
+        if Instant::now() >= until {
+            break;
+        }
+        read_program(it);
+    }
+}
+
+fn read_program(it: &mut Item) {
+    if it.exec {
+        it.program = crate::program::program_at(&it.path);
+    }
+}
+
+/// `dir`'s listing from `entries`, its read, with [`Item::program`] unread. A failed read fails
+/// it, so a folder whose read breaks off never lists as empty or partial.
+fn entries_of(
+    dir: &Path,
+    entries: impl IntoIterator<Item = std::io::Result<std::fs::DirEntry>>,
+    globs: &MimeDb,
+    follow: fn(&Path) -> Target,
+    wait: Duration,
+) -> std::io::Result<Vec<(Item, bool)>> {
+    let entries = entries.into_iter().collect::<std::io::Result<Vec<_>>>()?;
     let listed = hidden::Listed::read(dir);
     // The entry's own type is free on Linux.
     let (links, plain): (Vec<_>, Vec<_>) = entries
@@ -471,7 +511,9 @@ fn stuck_key(link: &Path, network: &std::collections::HashSet<PathBuf>) -> PathB
 
 pub fn item_at(path: &Path, globs: &MimeDb) -> Item {
     let listed = path.parent().map(hidden::Listed::read).unwrap_or_default();
-    item_with(path, is_link(path), target_of(path), &listed, globs)
+    let mut it = item_with(path, is_link(path), target_of(path), &listed, globs);
+    read_program(&mut it);
+    it
 }
 
 /// [`item_at`]'s label without typing the item: a shortcut's name, else the file name.
@@ -491,9 +533,9 @@ pub fn items_at(paths: &[PathBuf], globs: &MimeDb, halt: Option<Halt>) -> Vec<It
         .filter(|(_, l)| **l)
         .map(|(p, _)| p.clone())
         .collect();
-    let mut targets = follow_links(links, target_of, LINK_WAIT, halt).into_iter();
+    let mut targets = follow_links(links, link_target_of, LINK_WAIT, halt).into_iter();
     let mut lists: std::collections::HashMap<PathBuf, hidden::Listed> = Default::default();
-    (paths.iter().zip(is_links))
+    let mut items = (paths.iter().zip(is_links))
         .map(|(p, is_link)| {
             let dir = p.parent().unwrap_or(Path::new("/"));
             let listed =
@@ -504,7 +546,9 @@ pub fn items_at(paths: &[PathBuf], globs: &MimeDb, halt: Option<Halt>) -> Vec<It
             };
             item_with(p, is_link, target, listed, globs)
         })
-        .collect()
+        .collect::<Vec<_>>();
+    read_programs(&mut items, Instant::now() + PROGRAM_WAIT);
+    items
 }
 
 /// Whether `p` itself is a symlink, from cached attributes: a mount root's own lstat would wait on
@@ -518,38 +562,55 @@ fn is_link(p: &Path) -> bool {
 /// file system. The default is a link whose target never answered.
 #[derive(Default)]
 struct Target {
-    mount: Option<MountStat>,
+    /// A folder's or a mount root's attributes, which `meta` then leaves out.
+    stat: Option<Stat>,
+    mount_root: bool,
     meta: Option<std::fs::Metadata>,
-    program: Option<crate::program::Program>,
     shortcut: Option<crate::apps::Shortcut>,
     allow_launching: bool,
+    /// Read only through [`link_target_of`].
+    program: Option<crate::program::Program>,
     followed: bool,
 }
 
 /// One stat follows a link for its folder-ness and what opens it. A mount root is described from
-/// [`mount_root_stat`] alone.
+/// its cached attributes, and a folder from a [`statx`], since std's stat mounts an automount
+/// point.
 fn target_of(p: &Path) -> Target {
-    let mount = mount_root_stat(p);
-    let meta = match mount {
+    let cached = cached_statx(p, 0, STAT_MASK);
+    let mount_root = cached.as_ref().is_some_and(is_mount_root_stx);
+    let stat = match &cached {
+        Some(s) if mount_root => Some(Stat::of(s)),
+        Some(s) if Stat::of(s).is_dir => statx(p, 0, STAT_MASK).map(|s| Stat::of(&s)),
+        _ => None,
+    };
+    let meta = match stat {
         Some(_) => None,
         None => std::fs::metadata(p).ok(),
     };
-    let program = meta
-        .as_ref()
-        .filter(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-        .and_then(|m| crate::program::program(p, m));
     let shortcut = meta.as_ref().and_then(|m| crate::apps::shortcut_at(p, m));
     let allow_launching = shortcut.is_none()
         && meta.as_ref().is_some_and(|m| m.is_file())
         && matches!(crate::apps::launchable(p), crate::apps::Launchable::Asks(_));
     Target {
-        mount,
+        stat,
+        mount_root,
         meta,
-        program,
         shortcut,
         allow_launching,
+        program: None,
         followed: true,
     }
+}
+
+/// [`target_of`] a symlink, with its program read ([`Item::program`]) on the follow's thread, so
+/// a target that hangs on its open is cut off by the follow's wait.
+fn link_target_of(p: &Path) -> Target {
+    let target = target_of(p);
+    let program = (target.meta.as_ref())
+        .filter(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+        .and_then(|_| crate::program::program_at(p));
+    Target { program, ..target }
 }
 
 /// The size and modification time (seconds since the epoch) the Size and Date Modified columns
@@ -582,15 +643,16 @@ fn item_with(
     globs: &MimeDb,
 ) -> Item {
     let Target {
-        mount,
+        stat,
+        mount_root,
         meta,
-        program,
         shortcut,
         allow_launching,
+        program,
         followed: _,
     } = target;
-    let is_dir = match &mount {
-        Some(m) => m.is_dir,
+    let is_dir = match &stat {
+        Some(s) => s.is_dir,
         None => meta.as_ref().is_some_and(|m| m.is_dir()),
     };
     let exec = meta
@@ -602,8 +664,8 @@ fn item_with(
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
     let hidden = p.file_name().is_some_and(|n| listed.hides(n));
-    let (size, modified) = match (&mount, own_size_modified(p, is_link, meta.as_ref())) {
-        (Some(m), None) => (m.size, Some(m.modified)),
+    let (size, modified) = match (&stat, own_size_modified(p, is_link, meta.as_ref())) {
+        (Some(s), None) => (s.size, Some(s.modified)),
         (_, own) => own.unwrap_or((0, None)),
     };
     let mime = if globs.is_empty() || is_dir {
@@ -637,7 +699,7 @@ fn item_with(
         kind,
         describing,
         drive: None,
-        mount_root: mount.is_some(),
+        mount_root,
         takes_writes,
         has_password,
         trashed: None,
@@ -646,48 +708,52 @@ fn item_with(
     }
 }
 
-/// A mount root's attributes as last cached, which a mount that stopped answering still gives.
-struct MountStat {
+/// The type, size and date a listing reads for a folder or a mount root. A mount root's are as
+/// last cached, which a mount that stopped answering still gives.
+struct Stat {
     is_dir: bool,
     size: u64,
     modified: i64,
 }
 
-/// Whether a file system is mounted on `p` (following a link), asked without waiting on it.
+impl Stat {
+    fn of(stx: &libc::statx) -> Stat {
+        Stat {
+            is_dir: u32::from(stx.stx_mode) & libc::S_IFMT == libc::S_IFDIR,
+            size: stx.stx_size,
+            modified: stx.stx_mtime.tv_sec,
+        }
+    }
+}
+
+const STAT_MASK: libc::c_uint = libc::STATX_TYPE | libc::STATX_SIZE | libc::STATX_MTIME;
+
+/// Whether a file system is mounted on `p` (following a link), asked without waiting on it: only
+/// the mount table and cached attributes. An idle automount point, an autofs mount of its own, is
+/// one.
 pub fn is_mount_root(p: &Path) -> bool {
-    mount_root_stat(p).is_some()
+    cached_statx(p, 0, libc::STATX_TYPE).is_some_and(|s| is_mount_root_stx(&s))
 }
 
-/// [`MountStat`] when a file system is mounted on `p` (following a link), else None. Asks only the
-/// mount table and cached attributes (`AT_STATX_DONT_SYNC`), so it never waits on the mount.
-fn mount_root_stat(p: &Path) -> Option<MountStat> {
-    let stx = cached_statx(
-        p,
-        0,
-        libc::STATX_TYPE | libc::STATX_SIZE | libc::STATX_MTIME,
-    )?;
-    (stx.stx_attributes & libc::STATX_ATTR_MOUNT_ROOT as u64 != 0).then(|| MountStat {
-        is_dir: u32::from(stx.stx_mode) & libc::S_IFMT == libc::S_IFDIR,
-        size: stx.stx_size,
-        modified: stx.stx_mtime.tv_sec,
-    })
+fn is_mount_root_stx(stx: &libc::statx) -> bool {
+    stx.stx_attributes & libc::STATX_ATTR_MOUNT_ROOT as u64 != 0
 }
 
-/// `statx` of `p` with `flags`, from cached attributes (`AT_STATX_DONT_SYNC`).
+/// [`statx`] from cached attributes (`AT_STATX_DONT_SYNC`).
 fn cached_statx(p: &Path, flags: libc::c_int, mask: libc::c_uint) -> Option<libc::statx> {
+    statx(p, flags | libc::AT_STATX_DONT_SYNC, mask)
+}
+
+/// `statx` of `p` with `flags`, leaving an automount point unmounted (`AT_NO_AUTOMOUNT`).
+fn statx(p: &Path, flags: libc::c_int, mask: libc::c_uint) -> Option<libc::statx> {
     use std::os::unix::ffi::OsStrExt;
     let c = std::ffi::CString::new(p.as_os_str().as_bytes()).ok()?;
+    let flags = flags | libc::AT_NO_AUTOMOUNT;
+    #[cfg(test)]
+    tests::STATX_CALLS.with_borrow_mut(|c| c.push((p.to_path_buf(), flags)));
     let mut stx = std::mem::MaybeUninit::<libc::statx>::zeroed();
     // SAFETY: `c` is a NUL-terminated path and `stx` a writable statx buffer.
-    let r = unsafe {
-        libc::statx(
-            libc::AT_FDCWD,
-            c.as_ptr(),
-            flags | libc::AT_STATX_DONT_SYNC,
-            mask,
-            stx.as_mut_ptr(),
-        )
-    };
+    let r = unsafe { libc::statx(libc::AT_FDCWD, c.as_ptr(), flags, mask, stx.as_mut_ptr()) };
     // SAFETY: statx filled `stx` on success.
     (r == 0).then(|| unsafe { stx.assume_init() })
 }
@@ -708,8 +774,8 @@ pub fn dialog_rows(
     globs: &MimeDb,
     hidden: bool,
     keep: impl FnMut(&Item) -> bool,
-) -> Vec<Row> {
-    dialog_rows_with(dir, globs, hidden, keep, target_of, LINK_WAIT)
+) -> std::io::Result<Vec<Row>> {
+    dialog_rows_with(dir, globs, hidden, keep, link_target_of, LINK_WAIT)
 }
 
 fn dialog_rows_with(
@@ -719,12 +785,16 @@ fn dialog_rows_with(
     keep: impl FnMut(&Item) -> bool,
     follow: fn(&Path) -> Target,
     wait: Duration,
-) -> Vec<Row> {
+) -> std::io::Result<Vec<Row>> {
     if places::is_recent(dir) {
         let files = recent::RecentFiles::new().current(RECENT_LIMIT);
-        return recent_rows(&files, globs, hidden, keep);
+        return Ok(recent_rows(&files, globs, hidden, keep));
     }
-    rows(entries_with(dir, globs, follow, wait), hidden, keep)
+    Ok(rows(
+        try_entries_with(dir, globs, follow, wait)?,
+        hidden,
+        keep,
+    ))
 }
 
 const RECENT_LIMIT: usize = 50;
@@ -963,6 +1033,99 @@ mod tests {
         );
         std::fs::write(&gone, "").unwrap();
         assert!(try_read_dir(&gone, &db).is_err(), "a file is no folder");
+    }
+
+    #[test]
+    fn a_read_that_breaks_off_fails_the_listing() {
+        let t = tempfile::tempdir().unwrap();
+        std::fs::write(t.path().join("a.txt"), "").unwrap();
+        let first = std::fs::read_dir(t.path()).unwrap().next().unwrap();
+        let broken = [first, Err(std::io::Error::from_raw_os_error(libc::EACCES))];
+        let listed = entries_of(t.path(), broken, &MimeDb::empty(), target_of, LINK_WAIT);
+        assert_eq!(
+            listed.map(|l| l.len()).unwrap_err().raw_os_error(),
+            Some(libc::EACCES)
+        );
+    }
+
+    #[test]
+    fn a_listing_reads_programs_only_after_the_rest_and_until_its_wait() {
+        let t = tempfile::tempdir().unwrap();
+        let run = t.path().join("run.sh");
+        std::fs::write(&run, b"#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&run, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let read = std::fs::read_dir(t.path()).unwrap();
+        let mut items = entries_of(t.path(), read, &MimeDb::empty(), target_of, LINK_WAIT).unwrap();
+        assert_eq!(items[0].0.program, None, "the listing opens no file");
+        let programs = |items: &mut Vec<(Item, bool)>, until| {
+            read_programs(items.iter_mut().map(|(it, _)| it), until)
+        };
+        programs(&mut items, Instant::now());
+        assert_eq!(items[0].0.program, None, "no read past the wait");
+        programs(&mut items, Instant::now() + Duration::from_secs(60));
+        assert_eq!(items[0].0.program, Some(crate::program::Program::Script));
+    }
+
+    #[test]
+    fn a_links_program_is_read_with_its_target() {
+        let t = tempfile::tempdir().unwrap();
+        let run = t.path().join("run.sh");
+        std::fs::write(&run, b"#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&run, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::os::unix::fs::symlink(&run, t.path().join("to-run")).unwrap();
+        let read = std::fs::read_dir(t.path()).unwrap();
+        let items = entries_of(t.path(), read, &MimeDb::empty(), link_target_of, LINK_WAIT);
+        let got: Vec<_> = (items.unwrap().into_iter())
+            .map(|(i, _)| (i.name, i.program))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("run.sh".to_string(), None),
+                ("to-run".to_string(), Some(crate::program::Program::Script)),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_dialog_tells_an_unreadable_folder_from_an_empty_one() {
+        let t = tempfile::tempdir().unwrap();
+        let db = MimeDb::empty();
+        let rows = |dir: &Path| dialog_rows(dir, &db, true, |_| true).map(|r| r.len());
+        assert_eq!(rows(t.path()).unwrap(), 0);
+        assert!(rows(&t.path().join("gone")).is_err(), "a folder not there");
+        let shut = t.path().join("shut");
+        std::fs::create_dir(&shut).unwrap();
+        std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let denied = rows(&shut);
+        std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(denied.is_err(), "a folder that refuses its listing");
+    }
+
+    thread_local! {
+        /// Each `statx` this thread made, with its flags.
+        pub(super) static STATX_CALLS: std::cell::RefCell<Vec<(PathBuf, libc::c_int)>> =
+            const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    #[test]
+    fn a_listing_stats_its_folders_without_triggering_an_automount() {
+        let t = tempfile::tempdir().unwrap();
+        let share = t.path().join("share");
+        std::fs::create_dir(&share).unwrap();
+        std::fs::write(t.path().join("a.txt"), "").unwrap();
+        STATX_CALLS.take();
+        let items = try_read_dir(t.path(), &MimeDb::empty()).unwrap();
+        let calls = STATX_CALLS.take();
+        assert!(
+            (calls.iter()).all(|(_, f)| f & libc::AT_NO_AUTOMOUNT != 0),
+            "every statx leaves an automount point unmounted: {calls:?}"
+        );
+        assert!(
+            (calls.iter()).any(|(p, f)| *p == share && f & libc::AT_STATX_DONT_SYNC == 0),
+            "a folder's size and date come from a statx: {calls:?}"
+        );
+        assert!(items[0].is_dir && items[0].modified.is_some());
     }
     #[test]
     fn folders_first_then_case_insensitive_with_hidden_flagged() {
@@ -1356,7 +1519,8 @@ mod tests {
             |i| i.is_dir || i.name.ends_with(".txt"),
             follow,
             Duration::from_millis(100),
-        );
+        )
+        .unwrap();
         let names: Vec<&str> = rows.iter().map(|r| r.item.name.as_str()).collect();
         assert_eq!(names, ["folder", "b.txt", "dead"]);
         unblock(&t.path().join("pipe"));
@@ -1673,7 +1837,8 @@ mod tests {
         std::fs::create_dir(t.path().join("dir")).unwrap();
         let rows = dialog_rows(t.path(), &MimeDb::empty(), false, |i| {
             i.is_dir || i.name.ends_with(".txt")
-        });
+        })
+        .unwrap();
         let names: Vec<&str> = rows.iter().map(|r| r.item.name.as_str()).collect();
         assert_eq!(names, ["dir", "b.txt"]);
         assert_eq!(rows[1].item.path, t.path().join("b.txt"));
@@ -1688,7 +1853,8 @@ mod tests {
         std::fs::write(t.path().join(".hidden"), "listed.txt\n").unwrap();
         let rows = dialog_rows(t.path(), &MimeDb::empty(), true, |i| {
             i.name.ends_with(".txt")
-        });
+        })
+        .unwrap();
         let named: Vec<(&str, bool)> = (rows.iter())
             .map(|r| (r.item.name.as_str(), r.item.hidden))
             .collect();

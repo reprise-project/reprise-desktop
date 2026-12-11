@@ -25,6 +25,39 @@ fn back_returns_to_the_previous_folder() {
 }
 
 #[test]
+fn back_to_a_folder_that_cannot_be_listed_keeps_both_stacks() {
+    let mut d = sample();
+    d.set_listing(folder(1, None, vec![]));
+    d.set_listing(folder(2, Some(1), vec![]));
+    d.set_listing(folder(3, Some(2), vec![]));
+    assert!(matches!(d.nav(Nav::Back), Event::NeedListing(2)));
+    d.listing_failed(2);
+    assert_eq!(d.folder(), Some(3));
+    assert!(d.chrome.nav.buttons.can_back, "Back stays live");
+    assert!(!d.chrome.nav.buttons.can_forward, "Forward stays greyed");
+    d.set_listing(folder(4, Some(3), vec![]));
+    assert!(
+        matches!(d.nav(Nav::Forward), Event::None),
+        "entering folder 4 leaves nothing ahead"
+    );
+    assert!(matches!(d.nav(Nav::Back), Event::NeedListing(3)));
+    d.set_listing(folder(3, Some(2), vec![]));
+    assert!(matches!(d.nav(Nav::Back), Event::NeedListing(2)));
+}
+
+#[test]
+fn a_jump_to_a_folder_that_cannot_be_listed_keeps_both_stacks() {
+    let mut d = sample();
+    d.set_listing(folder(1, None, vec![]));
+    d.set_listing(folder(2, Some(1), vec![]));
+    d.set_listing(folder(3, Some(2), vec![]));
+    assert!(matches!(d.jump(-2), Event::NeedListing(1)));
+    d.listing_failed(1);
+    assert!(matches!(d.nav(Nav::Forward), Event::None));
+    assert!(matches!(d.nav(Nav::Back), Event::NeedListing(2)));
+}
+
+#[test]
 fn relisting_the_shown_folder_adds_no_back_step() {
     let mut d = sample();
     d.set_listing(folder(1, None, vec![]));

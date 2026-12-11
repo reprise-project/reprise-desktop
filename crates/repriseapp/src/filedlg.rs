@@ -308,6 +308,8 @@ struct Listing {
 struct Read {
     path: PathBuf,
     rows: Vec<Row>,
+    /// Why `path` could not be listed; `rows` is then empty.
+    unread: Option<std::io::Error>,
     icons: ReadIcons,
     /// The sizes the icon files were decoded at ([`shellview::listing_px`]).
     sizes: [i32; 3],
@@ -324,7 +326,10 @@ fn read(
     sizes: [i32; 3],
 ) -> Read {
     let globs = reprisefs::apps::mime_globs();
-    let mut rows = reprisefs::listing::dialog_rows(&path, &globs, hidden, keep);
+    let (mut rows, unread) = match reprisefs::listing::dialog_rows(&path, &globs, hidden, keep) {
+        Ok(rows) => (rows, None),
+        Err(e) => (Vec::new(), Some(e)),
+    };
     for r in &mut rows {
         r.item.describe(&globs);
     }
@@ -332,6 +337,7 @@ fn read(
     Read {
         path,
         rows,
+        unread,
         icons,
         sizes,
     }
@@ -397,6 +403,7 @@ fn listing(
         path,
         rows,
         icons: read_icons,
+        unread: _,
         sizes,
     } = read;
     read_icons.put(icons);
@@ -2059,6 +2066,29 @@ impl Host {
     }
 
     fn show_read(&mut self, dlg: &mut FileDlg, id: FolderId, read: Read, icons: &mut IconCache) {
+        if let Some(e) = &read.unread {
+            log::info!("file dialog: listing {}: {e}", read.path.display());
+            let shown = dlg.folder();
+            // A failed relist of the folder shown keeps its rows; a folder gone is
+            // `follow_gone`'s to move off.
+            if shown != Some(id) {
+                self.tell(
+                    dlg.title(),
+                    reprisefs::dialogops::unreadable_text(&read.path, e),
+                );
+            }
+            // The folder shown before stays, and a relist reads it again. With none shown yet
+            // the folder lists empty, so the dialog does not read it again on every event.
+            if let Some(shown) = shown {
+                dlg.listing_failed(id);
+                if let (Some(dir), Some((key, path, _))) =
+                    (self.folders.path(shown), &mut self.again)
+                {
+                    (key.id, *path) = (shown, dir.to_path_buf());
+                }
+                return;
+            }
+        }
         let path = read.path.clone();
         let read_path = path.clone();
         let specials = self.user_dirs.special_folders();
@@ -2330,6 +2360,7 @@ impl Host {
             let read = Read {
                 path: query.root,
                 rows,
+                unread: None,
                 icons,
                 sizes,
             };
