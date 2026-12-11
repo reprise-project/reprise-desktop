@@ -489,6 +489,33 @@ pub enum Drag {
     Arrange(usize),
 }
 
+impl Drag {
+    /// The index of the item the pointer drives.
+    pub(crate) fn item(self) -> usize {
+        match self {
+            Drag::TrackBar(i)
+            | Drag::Bar { item: i, .. }
+            | Drag::Edit(i)
+            | Drag::Memo { item: i, .. }
+            | Drag::Arrange(i) => i,
+        }
+    }
+
+    fn with_item(self, j: usize) -> Self {
+        match self {
+            Drag::TrackBar(_) => Drag::TrackBar(j),
+            Drag::Bar { thumb, .. } => Drag::Bar { item: j, thumb },
+            Drag::Edit(_) => Drag::Edit(j),
+            Drag::Memo { thumb, span, .. } => Drag::Memo {
+                item: j,
+                thumb,
+                span,
+            },
+            Drag::Arrange(_) => Drag::Arrange(j),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Event {
     None,

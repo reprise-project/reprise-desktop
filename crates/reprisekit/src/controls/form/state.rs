@@ -4,12 +4,14 @@ use crate::classic::widgets::CheckState;
 use crate::raster::{Canvas, Rect};
 
 use super::item::Item;
-use super::{Control, Form};
+use super::{Control, Drag, Form};
 use crate::controls::listbox;
 
 impl Form {
-    /// Take over `old`'s hot or held item when the host rebuilds this page under the pointer.
-    /// Items are re-matched by id; the part is dropped when the id is gone or the item no longer offers that light.
+    /// Take over `old`'s hot or held item and a thumb's drag when the host rebuilds this page under
+    /// the pointer. Items are re-matched by id; the part is dropped when the id is gone or the item
+    /// no longer offers that light, the drag when the id is gone or the control is of another kind.
+    /// An edit sweep or a held tile is carried only by [`Form::carry`], which keeps the control.
     pub fn carry_pointer(&mut self, old: &Form) {
         self.point = old.point;
         self.pointer = old.pointer.carry(|(i, light)| {
@@ -18,6 +20,25 @@ impl Form {
             light
                 .offered_by(&self.items[j].control)
                 .then_some((j, light))
+        });
+        self.carry_drag(old, false);
+    }
+
+    /// Take over `old`'s drag, matched by id. A drag that reads the control's own state (an edit's
+    /// anchor, an arranged tile) needs `kept_control`: this form holds a clone of `old`'s control.
+    fn carry_drag(&mut self, old: &Form, kept_control: bool) {
+        self.drag = old.drag.and_then(|drag| {
+            if !kept_control && matches!(drag, Drag::Edit(_) | Drag::Arrange(_)) {
+                return None;
+            }
+            let was = old.items.get(drag.item())?;
+            let j = self.index_of(was.id)?;
+            let now = &self.items[j];
+            let same_kind =
+                std::mem::discriminant(&was.control) == std::mem::discriminant(&now.control);
+            // A scrollbar thumb's grab was laid out against the item's rect at the press.
+            let laid_out = matches!(drag, Drag::Bar { .. } | Drag::Memo { .. });
+            (same_kind && (!laid_out || was.rect == now.rect)).then(|| drag.with_item(j))
         });
     }
 
@@ -43,6 +64,7 @@ impl Form {
         self.set_focus(focus);
         self.parked = old.parked.filter(|_| focus.is_none());
         self.carry_pointer(old);
+        self.carry_drag(old, true);
         self.carry_paste(old);
         if old.arm.is_some() {
             self.arm = old.arm.clone();
