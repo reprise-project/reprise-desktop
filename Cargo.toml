@@ -91,21 +91,21 @@ rav1d = { version = "1.1.0", default-features = false, features = ["asm", "bitde
 jiff = { version = "1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
 # Our fork's `patches` branch: upstream master plus the server, acceptor and
 # input fixes listed in `git log upstream/master..patches` there.
-ironrdp-acceptor = { git = "https://github.com/reprise-project/IronRDP.git", rev = "47019b47f694a263579a8f8147b824fd5d740905" }
-ironrdp-ainput = { git = "https://github.com/reprise-project/IronRDP.git", rev = "47019b47f694a263579a8f8147b824fd5d740905" }
-ironrdp-async = { git = "https://github.com/reprise-project/IronRDP.git", rev = "47019b47f694a263579a8f8147b824fd5d740905" }
-ironrdp-cliprdr = { git = "https://github.com/reprise-project/IronRDP.git", rev = "47019b47f694a263579a8f8147b824fd5d740905" }
-ironrdp-connector = { git = "https://github.com/reprise-project/IronRDP.git", rev = "47019b47f694a263579a8f8147b824fd5d740905" }
-ironrdp-core = { git = "https://github.com/reprise-project/IronRDP.git", rev = "47019b47f694a263579a8f8147b824fd5d740905" }
-ironrdp-displaycontrol = { git = "https://github.com/reprise-project/IronRDP.git", rev = "47019b47f694a263579a8f8147b824fd5d740905" }
-ironrdp-dvc = { git = "https://github.com/reprise-project/IronRDP.git", rev = "47019b47f694a263579a8f8147b824fd5d740905" }
-ironrdp-egfx = { git = "https://github.com/reprise-project/IronRDP.git", rev = "47019b47f694a263579a8f8147b824fd5d740905" }
-ironrdp-graphics = { git = "https://github.com/reprise-project/IronRDP.git", rev = "47019b47f694a263579a8f8147b824fd5d740905" }
-ironrdp-pdu = { git = "https://github.com/reprise-project/IronRDP.git", rev = "47019b47f694a263579a8f8147b824fd5d740905" }
-ironrdp-rdpsnd = { git = "https://github.com/reprise-project/IronRDP.git", rev = "47019b47f694a263579a8f8147b824fd5d740905" }
-ironrdp-server = { git = "https://github.com/reprise-project/IronRDP.git", rev = "47019b47f694a263579a8f8147b824fd5d740905", features = ["egfx"] }
-ironrdp-svc = { git = "https://github.com/reprise-project/IronRDP.git", rev = "47019b47f694a263579a8f8147b824fd5d740905" }
-ironrdp-tokio = { git = "https://github.com/reprise-project/IronRDP.git", rev = "47019b47f694a263579a8f8147b824fd5d740905" }
+ironrdp-acceptor = { git = "https://github.com/reprise-project/IronRDP.git", rev = "e8cb7fda7133bc6b65e191c23a5d9edac1d7d863" }
+ironrdp-ainput = { git = "https://github.com/reprise-project/IronRDP.git", rev = "e8cb7fda7133bc6b65e191c23a5d9edac1d7d863" }
+ironrdp-async = { git = "https://github.com/reprise-project/IronRDP.git", rev = "e8cb7fda7133bc6b65e191c23a5d9edac1d7d863" }
+ironrdp-cliprdr = { git = "https://github.com/reprise-project/IronRDP.git", rev = "e8cb7fda7133bc6b65e191c23a5d9edac1d7d863" }
+ironrdp-connector = { git = "https://github.com/reprise-project/IronRDP.git", rev = "e8cb7fda7133bc6b65e191c23a5d9edac1d7d863" }
+ironrdp-core = { git = "https://github.com/reprise-project/IronRDP.git", rev = "e8cb7fda7133bc6b65e191c23a5d9edac1d7d863" }
+ironrdp-displaycontrol = { git = "https://github.com/reprise-project/IronRDP.git", rev = "e8cb7fda7133bc6b65e191c23a5d9edac1d7d863" }
+ironrdp-dvc = { git = "https://github.com/reprise-project/IronRDP.git", rev = "e8cb7fda7133bc6b65e191c23a5d9edac1d7d863" }
+ironrdp-egfx = { git = "https://github.com/reprise-project/IronRDP.git", rev = "e8cb7fda7133bc6b65e191c23a5d9edac1d7d863" }
+ironrdp-graphics = { git = "https://github.com/reprise-project/IronRDP.git", rev = "e8cb7fda7133bc6b65e191c23a5d9edac1d7d863" }
+ironrdp-pdu = { git = "https://github.com/reprise-project/IronRDP.git", rev = "e8cb7fda7133bc6b65e191c23a5d9edac1d7d863" }
+ironrdp-rdpsnd = { git = "https://github.com/reprise-project/IronRDP.git", rev = "e8cb7fda7133bc6b65e191c23a5d9edac1d7d863" }
+ironrdp-server = { git = "https://github.com/reprise-project/IronRDP.git", rev = "e8cb7fda7133bc6b65e191c23a5d9edac1d7d863", features = ["egfx"] }
+ironrdp-svc = { git = "https://github.com/reprise-project/IronRDP.git", rev = "e8cb7fda7133bc6b65e191c23a5d9edac1d7d863" }
+ironrdp-tokio = { git = "https://github.com/reprise-project/IronRDP.git", rev = "e8cb7fda7133bc6b65e191c23a5d9edac1d7d863" }
 libc = "0.2.191"
 log = "0.4"
 md4 = { version = "0.11", default-features = false }
