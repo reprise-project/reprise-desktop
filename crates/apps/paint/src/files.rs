@@ -122,6 +122,7 @@ impl Paint {
     /// Runs `then` once the changes are saved or let go; asks first when there are changes. Open
     /// closes when it asks, since the prompt's Yes may open Save As.
     pub(crate) fn confirm(&mut self, then: Then) -> Reply {
+        self.discarding = None;
         self.commit_text();
         self.doc.finish();
         if !self.doc.dirty {
@@ -191,8 +192,13 @@ impl Paint {
             }
             (Prompt::SaveChanges(then), Some(1)) => {
                 self.doc.finish();
-                self.doc.dirty = false;
-                self.forget_rescued();
+                match then {
+                    Then::Open | Then::Pick(_) => self.discarding = Some(self.doc.edits()),
+                    _ => {
+                        self.doc.dirty = false;
+                        self.forget_rescued();
+                    }
+                }
                 self.run(then)
             }
             (Prompt::Overwrite(path, how), Some(0)) => self.saveas_write(path, how),
@@ -578,15 +584,7 @@ impl Paint {
                 self.prompt.withdraw(|p| matches!(p, Prompt::Recovered(_)));
                 self.claims.retain(|c| c.path() == file);
                 match file::load(&file) {
-                    Ok(img) => {
-                        self.doc = Doc::new(img);
-                        self.doc.dirty = true;
-                        self.path = None;
-                        self.zip_entry = None;
-                        self.rescued = Some(file);
-                        self.hscroll.top = 0;
-                        self.vscroll.top = 0;
-                    }
+                    Ok(img) => self.show_rescued(img, file),
                     Err(e) => {
                         self.claims.clear();
                         self.error(tr!(
@@ -614,6 +612,17 @@ impl Paint {
         Reply::redraw_all()
     }
 
+    /// Shows `img` as an unsaved Untitled picture whose recovery file is `file`.
+    fn show_rescued(&mut self, img: Bitmap, file: PathBuf) {
+        self.doc = Doc::new(img);
+        self.doc.dirty = true;
+        self.path = None;
+        self.zip_entry = None;
+        self.rescued = Some(file);
+        self.hscroll.top = 0;
+        self.vscroll.top = 0;
+    }
+
     /// The recovered picture was saved or let go: its recovery file goes.
     fn forget_rescued(&mut self) {
         if let Some(file) = self.rescued.take() {
@@ -632,16 +641,24 @@ impl Paint {
         self.open_driven(driven, ctx)
     }
 
-    /// A pick asks to save first when the picture changed while Open was up (a paste answered
-    /// late); Paste From's pick floats on the picture instead.
+    /// A pick asks to save first when the picture has changes no No stands for (a paste answered
+    /// late ends the No); Paste From's pick floats on the picture instead.
     pub(crate) fn open_driven(&mut self, driven: Driven, ctx: &Ctx) -> Reply {
         match driven {
             Driven::Reply(r) => *r,
             Driven::Picked(path) if self.paste_from => self.paste_picked(&path, ctx),
-            Driven::Picked(path) => self.confirm(Then::Pick(path)),
+            Driven::Picked(path) => {
+                self.commit_text();
+                self.doc.finish();
+                if self.discarding == Some(self.doc.edits()) {
+                    return self.open_picked(path);
+                }
+                self.confirm(Then::Pick(path))
+            }
             Driven::Cancelled => {
                 self.open = None;
                 self.paste_from = false;
+                self.discarding = None;
                 Reply::redraw_all()
             }
         }
@@ -665,19 +682,33 @@ impl Paint {
         Reply::redraw_all()
     }
 
+    /// Shows the picture in `path`, letting go of the one shown and its recovery file when a No
+    /// stands; a failure keeps the No only while Open stays up for another pick. The recovery
+    /// file itself opens as the unsaved Untitled picture it holds, still backed by that file.
     fn open_picked(&mut self, path: PathBuf) -> Reply {
         match file::load(&path) {
             Ok(img) => {
+                let rescued = self.rescued.as_deref() == Some(path.as_path());
+                if self.discarding.take().is_some() && !rescued {
+                    self.forget_rescued();
+                }
+                self.open = None;
+                self.zoom = 1;
+                if rescued {
+                    self.show_rescued(img, path);
+                    return Reply::redraw_all();
+                }
                 self.recent.record(&path);
                 self.doc = Doc::new(img);
                 self.zip_entry = crate::zip_entry(&path);
                 self.path = Some(path);
-                self.open = None;
-                self.zoom = 1;
                 self.hscroll.top = 0;
                 self.vscroll.top = 0;
             }
             Err(e) => {
+                if self.open.is_none() {
+                    self.discarding = None;
+                }
                 self.error(tr!(
                     "open-failed",
                     path = path.display().to_string(),

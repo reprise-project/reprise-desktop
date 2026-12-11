@@ -1570,6 +1570,125 @@ fn no_on_save_changes_lets_go_of_a_picture_pasted_under_it() {
     assert_eq!(p.path.as_deref(), Some(picked.as_path()));
 }
 
+/// A changed picture with a recovery file, after No on the Save changes that File > Open asked.
+fn no_then_open(dir: &Path, ctx: &mut Ctx) -> (Paint, PathBuf) {
+    let kept = dir.join("kept.png");
+    std::fs::write(&kept, black_png()).unwrap();
+    let mut p = changed_picture(dir, ctx);
+    p.rescued = Some(kept.clone());
+    p.command(menu::title::FILE, menu::row::OPEN, ctx);
+    let (what, _) = prompt_up(&p).expect("Save changes is up");
+    p.prompt.close();
+    p.answered(what, Some(1));
+    assert!(p.open.is_some(), "No brings Open up");
+    (p, kept)
+}
+
+fn kept_unsaved(p: &Paint, kept: &Path) {
+    assert!(p.doc.dirty, "the picture stays unsaved");
+    assert_eq!(p.rescued.as_deref(), Some(kept));
+    assert!(kept.exists(), "its recovery file stays");
+}
+
+#[test]
+fn cancel_in_open_after_no_keeps_the_picture_unsaved_and_a_close_asks_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut ctx = test_ctx();
+    let (mut p, kept) = no_then_open(dir.path(), &mut ctx);
+    p.open_driven(Driven::Cancelled, &ctx);
+    assert!(p.open.is_none());
+    kept_unsaved(&p, &kept);
+    let reply = p.event(MAIN, Event::CloseRequest, &mut ctx);
+    assert!(!reply.quit, "the close asks first");
+    assert_eq!(
+        prompt_up(&p).map(|(what, _)| what),
+        Some(Prompt::SaveChanges(Then::Quit))
+    );
+}
+
+#[test]
+fn a_pick_after_no_that_fails_to_load_keeps_the_picture_and_the_next_pick_asks_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let bad = dir.path().join("bad.png");
+    std::fs::write(&bad, "not a picture").unwrap();
+    let picked = dir.path().join("picked.png");
+    file::save(&Bitmap::new(3, 3, WHITE), &picked, &PNG).unwrap();
+    let mut ctx = test_ctx();
+    let (mut p, kept) = no_then_open(dir.path(), &mut ctx);
+    p.open_driven(Driven::Picked(bad), &ctx);
+    assert!(prompt_text(&p).is_some(), "the failed load shows a box");
+    assert!(p.open.is_some(), "Open stays up for another pick");
+    kept_unsaved(&p, &kept);
+
+    p.prompt.close();
+    p.open_driven(Driven::Picked(picked.clone()), &ctx);
+    assert!(prompt_up(&p).is_none(), "the No still stands");
+    assert_eq!(p.path.as_deref(), Some(picked.as_path()));
+    assert!(!p.doc.dirty);
+    assert!(
+        p.rescued.is_none() && !kept.exists(),
+        "the recovery file goes"
+    );
+}
+
+#[test]
+fn a_paste_after_no_asks_again_before_the_pick_replaces_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let picked = dir.path().join("picked.png");
+    file::save(&Bitmap::new(3, 3, WHITE), &picked, &PNG).unwrap();
+    let mut ctx = test_ctx();
+    let (mut p, kept) = no_then_open(dir.path(), &mut ctx);
+    p.event(MAIN, Event::PastedImage(black_png()), &mut ctx);
+    p.open_driven(Driven::Picked(picked.clone()), &ctx);
+    assert_eq!(
+        prompt_up(&p).map(|(what, _)| what),
+        Some(Prompt::SaveChanges(Then::Pick(picked)))
+    );
+    kept_unsaved(&p, &kept);
+}
+
+#[test]
+fn opening_the_recovery_file_after_no_shows_it_as_the_unsaved_picture_it_holds() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut ctx = test_ctx();
+    let (mut p, kept) = no_then_open(dir.path(), &mut ctx);
+    p.open_driven(Driven::Picked(kept.clone()), &ctx);
+    assert!(p.open.is_none());
+    assert_eq!(p.path, None, "it opens as Untitled");
+    assert_eq!(p.doc.img.get(0, 0), Some(BLACK));
+    kept_unsaved(&p, &kept);
+}
+
+#[test]
+fn no_on_a_pick_after_a_paste_under_open_that_fails_to_load_keeps_the_paste_unsaved() {
+    let dir = tempfile::tempdir().unwrap();
+    let bad = dir.path().join("bad.png");
+    std::fs::write(&bad, "not a picture").unwrap();
+    let kept = dir.path().join("kept.png");
+    std::fs::write(&kept, black_png()).unwrap();
+    let mut ctx = test_ctx();
+    let mut p = Paint::new(None);
+    p.rescued = Some(kept.clone());
+    p.command(menu::title::FILE, menu::row::OPEN, &ctx);
+    p.event(MAIN, Event::PastedImage(black_png()), &mut ctx);
+    p.open_driven(Driven::Picked(bad.clone()), &ctx);
+    let (what, _) = prompt_up(&p).expect("Save changes is up");
+    assert_eq!(what, Prompt::SaveChanges(Then::Pick(bad)));
+    p.prompt.close();
+    p.answered(what, Some(1));
+    assert!(p.open.is_none());
+    assert!(prompt_text(&p).is_some(), "the failed load shows a box");
+    p.prompt.close();
+    assert_eq!(p.discarding, None, "the No ends with Open down");
+    kept_unsaved(&p, &kept);
+    let reply = p.event(MAIN, Event::CloseRequest, &mut ctx);
+    assert!(!reply.quit, "the close asks first");
+    assert_eq!(
+        prompt_up(&p).map(|(what, _)| what),
+        Some(Prompt::SaveChanges(Then::Quit))
+    );
+}
+
 #[test]
 fn a_picture_pasted_under_save_as_is_in_the_file_saved_before_quitting() {
     let dir = tempfile::tempdir().unwrap();

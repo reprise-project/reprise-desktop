@@ -167,6 +167,8 @@ pub struct Doc {
     pub text_box: Option<Rect>,
     /// Some edit was made since the picture was opened or saved.
     pub dirty: bool,
+    /// Counts the edits, undos and redos, so a caller can tell the picture changed since it looked.
+    edits: u64,
     base: Option<Bitmap>,
     /// Outside this rect the picture equals `base`, as the last shape, curve or polygon preview
     /// left it; None when unknown.
@@ -195,6 +197,7 @@ impl Doc {
             sel: None,
             text_box: None,
             dirty: false,
+            edits: 0,
             base: None,
             preview: None,
             lifted_from: None,
@@ -245,8 +248,17 @@ impl Doc {
         if let Some(b) = self.base.take()
             && self.hist.record(&b, &self.img)
         {
-            self.dirty = true;
+            self.changed(true);
         }
+    }
+
+    fn changed(&mut self, done: bool) {
+        self.dirty |= done;
+        self.edits += u64::from(done);
+    }
+
+    pub fn edits(&self) -> u64 {
+        self.edits
     }
 
     fn restore(&mut self) {
@@ -905,14 +917,14 @@ impl Doc {
         }
         self.finish();
         let done = self.hist.undo(&mut self.img);
-        self.dirty |= done;
+        self.changed(done);
         done
     }
 
     pub fn redo(&mut self) -> bool {
         self.finish();
         let done = self.hist.redo(&mut self.img);
-        self.dirty |= done;
+        self.changed(done);
         done
     }
 
