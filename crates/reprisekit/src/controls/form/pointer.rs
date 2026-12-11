@@ -925,13 +925,7 @@ impl Form {
         let Some(drag) = self.drag else {
             return lit;
         };
-        let i = match drag {
-            Drag::TrackBar(i)
-            | Drag::Bar { item: i, .. }
-            | Drag::Edit(i)
-            | Drag::Memo { item: i, .. }
-            | Drag::Arrange(i) => i,
-        };
+        let i = drag.item();
         if let (Control::Memo(memo), Drag::Memo { thumb, span, .. }) =
             (&self.items[i].control, drag)
         {

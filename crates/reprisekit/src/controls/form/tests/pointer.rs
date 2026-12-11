@@ -355,10 +355,10 @@ fn carry_keeps_the_controls_and_focus_and_takes_the_new_text() {
 }
 
 /// A host rebuilds the open page's `Form` on every model change. `carry_pointer` puts back
-/// what the old one held, so a held check box, spin button or thumb keeps drawing pressed
-/// and its release still resolves.
+/// what the old one held, so a held check box, spin button or thumb keeps drawing pressed,
+/// a held thumb still follows the pointer, and its release still resolves.
 #[test]
-fn carry_pointer_keeps_a_held_check_spin_and_thumb_pressed_across_a_rebuild() {
+fn carry_pointer_keeps_a_held_check_spin_and_thumb_pressed_and_dragging_across_a_rebuild() {
     let theme = blue();
 
     let mut f = lit_form();
@@ -418,12 +418,81 @@ fn carry_pointer_keeps_a_held_check_spin_and_thumb_pressed_across_a_rebuild() {
         Interaction::Pressed,
         "sticky pressed survives the rebuild"
     );
+    assert_eq!(
+        rebuilt.motion(200, 300, None),
+        Event::Changed("track"),
+        "the held thumb follows the pointer after the rebuild"
+    );
+    assert_eq!(rebuilt.track_pos("track"), Some(9));
     rebuilt.release();
     assert_eq!(
         rebuilt.lit(track, Light::Thumb),
         Interaction::Idle,
         "released off it"
     );
+}
+
+#[test]
+fn carry_pointer_drops_a_thumb_drag_whose_item_is_gone_or_no_longer_a_trackbar() {
+    let theme = blue();
+    let mut f = lit_form();
+    drawn(&f, &theme);
+    let track = f.index_of("track").unwrap();
+    let (x, y) = point_on(&f, track, Part::TrackBar(trackbar::Hit::Thumb));
+    f.click(at(&f, x, y));
+    assert_eq!(f.drag, Some(Drag::TrackBar(track)));
+
+    let mut gone = form();
+    gone.carry_pointer(&f);
+    assert_eq!(gone.drag, None);
+
+    let mut changed = lit_form();
+    let check = changed.index_of("check").unwrap();
+    changed.items[track].control = changed.items[check].control.clone();
+    changed.carry_pointer(&f);
+    assert_eq!(changed.drag, None);
+}
+
+#[test]
+fn carry_pointer_keeps_a_scrollbar_thumb_drag_only_while_its_item_stays_put() {
+    let mut f = form();
+    let combo = f.index_of("combo").unwrap();
+    let held = Drag::Bar {
+        item: combo,
+        thumb: crate::controls::scrollbar::ThumbDrag::default(),
+    };
+    f.drag = Some(held);
+
+    let mut same = form();
+    same.carry_pointer(&f);
+    assert_eq!(same.drag, Some(held));
+
+    let mut moved = form();
+    moved.items[combo].rect.y += 10;
+    moved.carry_pointer(&f);
+    assert_eq!(moved.drag, None);
+}
+
+#[test]
+fn an_edit_sweep_survives_carry_but_not_carry_pointer() {
+    let built = || {
+        Form::new(vec![Item::edit(
+            "edit",
+            Rect::new(10, 10, 100, 21),
+            "x",
+            true,
+        )])
+    };
+    let mut f = built();
+    f.drag = Some(Drag::Edit(0));
+
+    let mut pointer_only = built();
+    pointer_only.carry_pointer(&f);
+    assert_eq!(pointer_only.drag, None);
+
+    let mut kept = built();
+    kept.carry(&f);
+    assert_eq!(kept.drag, Some(Drag::Edit(0)));
 }
 
 /// A page rebuilt under the pointer (a keystroke in one of its
