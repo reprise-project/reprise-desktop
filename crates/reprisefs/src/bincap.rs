@@ -4,7 +4,7 @@
 use crate::bindir::BinDir;
 use reprisebus::mutex::lock;
 use reprisekit::tr;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::ffi::{OsStr, OsString};
 use std::io;
 use std::os::unix::ffi::OsStrExt;
@@ -298,14 +298,23 @@ fn info_mtime(root: &Path, name: &OsStr) -> i64 {
     std::fs::metadata(root.join("info").join(info)).map_or(0, |m| m.mtime())
 }
 
+/// Which file a `files/` entry was: device, inode and change time, so a name another program
+/// reused reads as a different item.
+type Id = (libc::dev_t, libc::ino_t, libc::time_t, libc::c_long);
+
+fn id(st: &libc::stat) -> Id {
+    (st.st_dev, st.st_ino, st.st_ctime, st.st_ctime_nsec)
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Held {
     name: OsString,
+    id: Id,
     size: u64,
 }
 
-/// Every item in the trash at `root` but `skip`, with its size.
-fn held(root: &Path, skip: Option<&OsStr>) -> Vec<Held> {
+/// Every item in the trash at `root`, with its size.
+fn held(root: &Path) -> Vec<Held> {
     let mut out = Vec::new();
     let Ok(bin) = BinDir::open(root) else {
         return out;
@@ -314,9 +323,6 @@ fn held(root: &Path, skip: Option<&OsStr>) -> Vec<Held> {
     let mut kept = DirSizes::new();
     for name in bin.files() {
         crate::progress::step();
-        if Some(name.as_os_str()) == skip {
-            continue;
-        }
         let Some(st) = bin.stat(&name) else {
             continue;
         };
@@ -332,12 +338,38 @@ fn held(root: &Path, skip: Option<&OsStr>) -> Vec<Held> {
         } else {
             st.st_size as u64
         };
-        out.push(Held { name, size });
+        out.push(Held {
+            name,
+            id: id(&st),
+            size,
+        });
     }
     if kept != cached {
         write_dir_sizes(&bin, root, &kept);
     }
     out
+}
+
+/// An item with its deletion date, `i64::MIN` when its record has none.
+type Dated = (i64, Held);
+
+fn oldest_first((a, x): &Dated, (b, y): &Dated) -> std::cmp::Ordering {
+    a.cmp(b).then_with(|| x.name.cmp(&y.name))
+}
+
+/// Every item in the trash at `root`, oldest first, each record read once.
+fn dated(bin: &BinDir, root: &Path) -> VecDeque<Dated> {
+    let mut items: Vec<Dated> = held(root)
+        .into_iter()
+        .map(|h| {
+            let when = (bin.read_info(&crate::trash::info_name(&h.name)).ok())
+                .and_then(|body| crate::trash::deletion_date(&body))
+                .unwrap_or(i64::MIN);
+            (when, h)
+        })
+        .collect();
+    items.sort_by(oldest_first);
+    items.into()
 }
 
 type Stamp = (u64, u64, i64, i64);
@@ -348,23 +380,73 @@ fn stamp(root: &Path) -> Option<Stamp> {
     Some((m.dev(), m.ino(), m.mtime(), m.mtime_nsec()))
 }
 
-static TOTALS: std::sync::Mutex<Option<HashMap<PathBuf, (Stamp, u64)>>> =
-    std::sync::Mutex::new(None);
+/// What a trash's `files/` held as of `stamp`; `dated` is filled by a purge while a [`Batch`] is
+/// held and kept until the last one drops, so a run of purges reads each record once.
+struct Kept {
+    stamp: Stamp,
+    total: u64,
+    dated: Option<VecDeque<Dated>>,
+}
+
+static TOTALS: std::sync::Mutex<Option<HashMap<PathBuf, Kept>>> = std::sync::Mutex::new(None);
+
+/// Live [`Batch`]es; read and lowered only under the `TOTALS` lock, so no list is kept after
+/// the last batch's drop frees them.
+static BATCHES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Held by a run of items into the bins, such as a Delete job: purges keep their oldest-first
+/// list for the next item, and the last batch to drop frees every list.
+pub(crate) struct Batch(());
+
+pub(crate) fn batch() -> Batch {
+    BATCHES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    Batch(())
+}
+
+impl Drop for Batch {
+    fn drop(&mut self) {
+        let mut totals = lock(&TOTALS);
+        if BATCHES.fetch_sub(1, std::sync::atomic::Ordering::Relaxed) == 1 {
+            for kept in totals.get_or_insert_default().values_mut() {
+                kept.dated = None;
+            }
+        }
+    }
+}
+
+/// A trash's total before an item moves in, for [`took`].
+pub(crate) struct Before {
+    stamp: Option<Stamp>,
+    total: u64,
+}
 
 pub fn used(root: &Path) -> u64 {
+    before(root).total
+}
+
+/// [`used`], with the `files/` stamp the total is for.
+pub(crate) fn before(root: &Path) -> Before {
     let Some(now) = stamp(root) else {
-        return 0;
+        return Before {
+            stamp: None,
+            total: 0,
+        };
     };
     let mut totals = lock(&TOTALS);
-    if let Some(&(was, total)) = totals.get_or_insert_default().get(root)
-        && was == now
+    if let Some(kept) = totals.get_or_insert_default().get(root)
+        && kept.stamp == now
     {
-        return total;
+        return Before {
+            stamp: Some(now),
+            total: kept.total,
+        };
     }
     drop(totals);
-    let total = held(root, None).iter().map(|h| h.size).sum();
-    remember(root, total);
-    total
+    let total = held(root).iter().map(|h| h.size).sum();
+    Before {
+        stamp: remember(root, total, None),
+        total,
+    }
 }
 
 /// Holds the lock every [`used`] takes until the guard drops.
@@ -373,25 +455,62 @@ pub(crate) fn stall_totals() -> impl Drop {
     lock(&TOTALS)
 }
 
-fn remember(root: &Path, total: u64) {
-    let Some(now) = stamp(root) else {
-        return;
+/// Keeps `total` and `dated` for `root`'s `files/` as it is now, and returns its stamp.
+fn remember(root: &Path, total: u64, dated: Option<VecDeque<Dated>>) -> Option<Stamp> {
+    let now = stamp(root)?;
+    let kept = Kept {
+        stamp: now,
+        total,
+        dated,
     };
     lock(&TOTALS)
         .get_or_insert_default()
-        .insert(root.to_path_buf(), (now, total));
+        .insert(root.to_path_buf(), kept);
+    Some(now)
 }
 
-pub(crate) fn took(root: &Path, t: &crate::trash::Trashed, size: u64, before: u64) {
-    if std::fs::symlink_metadata(&t.files).is_ok_and(|m| m.is_dir())
-        && let Some(name) = t.files.file_name()
-        && let Ok(bin) = BinDir::open(root)
+/// Counts `t`, of `size` bytes, as moved into the trash at `root` since `before`. The dated list
+/// is kept only when nothing else changed `files/` in between.
+pub(crate) fn took(root: &Path, t: &crate::trash::Trashed, size: u64, before: Before) {
+    let name = t.files.file_name();
+    let bin = BinDir::open(root).ok();
+    let st = bin
+        .as_ref()
+        .zip(name)
+        .and_then(|(bin, name)| bin.stat(name));
+    if let (Some(bin), Some(name), Some(st)) = (&bin, name, &st)
+        && st.st_mode & libc::S_IFMT == libc::S_IFDIR
     {
-        let mut sizes = read_dir_sizes(&bin);
+        let mut sizes = read_dir_sizes(bin);
         sizes.insert(name.as_bytes().to_vec(), (size, info_mtime(root, name)));
-        write_dir_sizes(&bin, root, &sizes);
+        write_dir_sizes(bin, root, &sizes);
     }
-    remember(root, before.saturating_add(size));
+    let kept = lock(&TOTALS).get_or_insert_default().remove(root);
+    let dated = match (kept, name, st) {
+        (
+            Some(Kept {
+                stamp,
+                dated: Some(mut dated),
+                ..
+            }),
+            Some(name),
+            Some(st),
+        ) if Some(stamp) == before.stamp => {
+            let item = (
+                t.deleted.unwrap_or(i64::MIN),
+                Held {
+                    name: name.to_os_string(),
+                    id: id(&st),
+                    size,
+                },
+            );
+            let at = dated.partition_point(|d| oldest_first(d, &item).is_lt());
+            dated.insert(at, item);
+            Some(dated)
+        }
+        _ => None,
+    };
+    remember(root, before.total.saturating_add(size), dated);
 }
 
 /// Drops the `directorysizes` line of `files`, an entry of a trash's `files/` that left it or lost
@@ -411,62 +530,109 @@ pub(crate) fn gone(files: &Path) {
     }
 }
 
-/// Erase the trash at `root`'s oldest items but `keep`, never through a link, until `incoming`
-/// more bytes fit under `cap`; returns what it holds after, `keep` left out, and each erased
-/// item's `files/` path. An item it cannot erase ends the purge with the trash over its cap.
-pub(crate) fn make_room(
-    root: &Path,
-    used: u64,
-    incoming: u64,
-    cap: u64,
-    keep: &OsStr,
-) -> (u64, Vec<PathBuf>) {
-    if used.saturating_add(incoming) <= cap {
-        return (used, Vec::new());
+/// Erase the trash at `root`'s oldest items but `keep`, never through a link, until it holds at
+/// most `cap`; returns each erased item's `files/` path. An item it cannot erase ends the purge
+/// with the trash over its cap.
+pub(crate) fn make_room(root: &Path, cap: u64, keep: &OsStr) -> Vec<PathBuf> {
+    let mut purged = Vec::new();
+    if used(root) <= cap {
+        return purged;
     }
     let Ok(bin) = BinDir::open(root) else {
-        return (used, Vec::new());
+        return purged;
     };
-    let info = |name: &OsStr| {
-        let mut info = name.to_os_string();
-        info.push(".trashinfo");
-        info
+    // `seen` is `files/`'s stamp after the list was taken or this purge's last erase; a stamp
+    // that moves otherwise means another change, and the list is not kept.
+    let mut seen = stamp(root);
+    let mut whole = true;
+    let kept = lock(&TOTALS).get_or_insert_default().remove(root);
+    let (mut items, mut relisted) = match kept {
+        Some(Kept {
+            stamp,
+            dated: Some(items),
+            ..
+        }) if Some(stamp) == seen => (items, false),
+        _ => (dated(&bin, root), true),
     };
-    let mut items: Vec<(i64, Held)> = held(root, Some(keep))
-        .into_iter()
-        .map(|h| {
-            let when = (bin.read_info(&info(&h.name)).ok())
-                .and_then(|body| crate::trash::deletion_date(&body))
-                .unwrap_or(i64::MIN);
-            (when, h)
-        })
-        .collect();
-    items.sort_by(|(a, x), (b, y)| a.cmp(b).then_with(|| x.name.cmp(&y.name)));
     let mut used: u64 = items.iter().map(|(_, h)| h.size).sum();
-    let mut purged = Vec::new();
-    for (_, h) in items {
-        if used.saturating_add(incoming) <= cap {
-            break;
+    // Every name whose `directorysizes` line goes; an erase that fails may have left part of a
+    // folder, so its size is read again too.
+    let mut unlined = Vec::new();
+    let mut stale = false;
+    let mut at = 0;
+    while used > cap && at < items.len() {
+        let (_, h) = &items[at];
+        if h.name == keep {
+            at += 1;
+            continue;
+        }
+        // `files/` can change under a kept list without its stamp moving (another program
+        // within the same timestamp tick): a name that is now another file lists the trash again.
+        if bin.stat(&h.name).map(|st| id(&st)) != Some(h.id) {
+            if relisted {
+                stale = true;
+                break;
+            }
+            seen = stamp(root);
+            whole = true;
+            items = dated(&bin, root);
+            used = items.iter().map(|(_, h)| h.size).sum();
+            relisted = true;
+            at = 0;
+            continue;
         }
         let files = root.join("files").join(&h.name);
-        if let Err(e) = bin.erase(&h.name, &files, None) {
+        unlined.push(h.name.clone());
+        whole &= stamp(root) == seen;
+        let erased = bin.erase(&h.name, &files, None);
+        seen = stamp(root);
+        if let Err(e) = erased {
             log::warn!(
                 "trash: could not erase {} to make room: {e}",
                 files.display()
             );
+            stale = true;
             break;
         }
-        if let Err(e) = bin.unlink_info(&info(&h.name))
+        if let Err(e) = bin.unlink_info(&crate::trash::info_name(&h.name))
             && e.kind() != io::ErrorKind::NotFound
         {
             log::warn!("trash: left the record of {} behind: {e}", files.display());
         }
-        gone(&files);
         log::info!("trash: made room by erasing {}", files.display());
         used -= h.size;
         purged.push(files);
+        items.remove(at);
     }
-    (used, purged)
+    if !unlined.is_empty() {
+        let mut sizes = read_dir_sizes(&bin);
+        let lines = sizes.len();
+        for name in &unlined {
+            sizes.remove(name.as_bytes());
+        }
+        if sizes.len() != lines {
+            write_dir_sizes(&bin, root, &sizes);
+        }
+    }
+    // The list is kept only while it names every entry of `files/` as of the stamp; an entry
+    // made in TOTALS while the purge ran means `files/` changed alongside it.
+    let now = stamp(root);
+    let whole = whole && !stale && now == seen;
+    let mut totals = lock(&TOTALS);
+    let batched = BATCHES.load(std::sync::atomic::Ordering::Relaxed) > 0;
+    let totals = totals.get_or_insert_default();
+    if totals.remove(root).is_none()
+        && whole
+        && let Some(now) = now
+    {
+        let kept = Kept {
+            stamp: now,
+            total: used,
+            dated: batched.then_some(items),
+        };
+        totals.insert(root.to_path_buf(), kept);
+    }
+    purged
 }
 
 pub fn too_big_text(name: &str) -> String {
@@ -944,18 +1110,17 @@ mod tests {
     }
 
     #[test]
-    fn make_room_erases_the_oldest_items_until_the_new_one_fits() {
+    fn make_room_erases_the_oldest_items_but_the_new_one_until_it_fits() {
         let t = tempfile::tempdir().unwrap();
         let root = t.path().join("Trash");
         put(&root, "newest", 30, "2026-03-01T00:00:00", false);
         put(&root, "oldest", 30, "2026-01-01T00:00:00", true);
         put(&root, "middle", 30, "2026-02-01T00:00:00", false);
         put(&root, "undated", 1, "garbage", false);
+        put(&root, "new", 40, "2025-12-01T00:00:00", false);
 
-        // 91 held, cap 100: 40 more needs 31 gone, the undated one and
-        // the oldest.
-        let (left, purged) = make_room(&root, 91, 40, 100, OsStr::new(""));
-        assert_eq!(left, 60);
+        // 131 held, cap 100: 31 gone, the undated one and the oldest, the new one kept.
+        let purged = make_room(&root, 100, OsStr::new("new"));
         assert_eq!(
             purged,
             [root.join("files/undated"), root.join("files/oldest")]
@@ -964,12 +1129,48 @@ mod tests {
             assert!(!root.join("files").join(name).exists());
             assert!(!root.join(format!("info/{name}.trashinfo")).exists());
         }
-        assert!(root.join("files/middle").exists() && root.join("files/newest").exists());
-
-        assert_eq!(
-            make_room(&root, 60, 40, 100, OsStr::new("")),
-            (60, Vec::new())
+        assert!(
+            !fs::read_to_string(root.join("directorysizes"))
+                .unwrap()
+                .contains("oldest"),
+            "the erased folder loses its line"
         );
+        for name in ["middle", "newest", "new"] {
+            assert!(root.join("files").join(name).exists());
+        }
+        assert_eq!(used(&root), 100);
+
+        assert!(make_room(&root, 100, OsStr::new("new")).is_empty());
+    }
+
+    #[test]
+    fn make_room_lists_again_when_a_kept_name_is_another_item() {
+        let t = tempfile::tempdir().unwrap();
+        let root = t.path().join("Trash");
+        put(&root, "a", 30, "2026-01-01T00:00:00", false);
+        put(&root, "b", 30, "2026-02-01T00:00:00", false);
+        put(&root, "c", 30, "2026-03-01T00:00:00", false);
+        let _batch = batch();
+        assert_eq!(make_room(&root, 60, OsStr::new("")), [root.join("files/a")]);
+
+        // Another program puts a newer item in place of b within the same timestamp tick.
+        fs::write(root.join("files/b.new"), [0u8; 30]).unwrap();
+        fs::rename(root.join("files/b.new"), root.join("files/b")).unwrap();
+        fs::write(
+            root.join("info/b.trashinfo"),
+            "[Trash Info]\nPath=/x/b\nDeletionDate=2026-04-01T00:00:00\n",
+        )
+        .unwrap();
+        let now = stamp(&root).unwrap();
+        let mut totals = TOTALS.lock().unwrap();
+        let kept = totals.get_or_insert_default().get_mut(&root).unwrap();
+        assert!(kept.dated.is_some(), "the purge kept its list");
+        kept.stamp = now;
+        drop(totals);
+
+        assert_eq!(make_room(&root, 30, OsStr::new("")), [root.join("files/c")]);
+        assert!(root.join("files/b").exists(), "the newer b is kept");
+        assert_eq!(used(&root), 30);
     }
 
     #[test]

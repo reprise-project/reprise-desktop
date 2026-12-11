@@ -269,6 +269,7 @@ impl RemoveJob {
         let spawned = std::thread::Builder::new()
             .name("reprisefs-remove".into())
             .spawn(move || {
+                let _batch = crate::bincap::batch();
                 let finish = || {
                     if !ended.swap(true, Ordering::AcqRel) {
                         let _ = tx.send(RemoveEvent::Finished);
