@@ -168,7 +168,16 @@ impl TextBox {
         self.edit.key(key, r, &m)
     }
 
-    pub fn paste(&mut self, text: &str) -> bool {
+    /// Pastes `text`, keeping at most `max_lines` lines in the box: a line past the picture's
+    /// bottom would never land.
+    pub fn paste(&mut self, text: &str, max_lines: usize) -> bool {
+        let (from, to) = self.edit.selection();
+        let kept = self.edit.lines().len() - (to.line - from.line);
+        let room = max_lines.saturating_sub(kept);
+        let text = match text.match_indices('\n').nth(room) {
+            Some((i, _)) => &text[..i],
+            None => text,
+        };
         self.edit.paste(text)
     }
 
@@ -206,7 +215,9 @@ impl TextBox {
         let ink = Color::rgb(255, 255, 255);
         let thick = (px / UNDERLINE_PER_PX).max(1) as i32;
         self.with_renderer(|r| {
-            for (i, (line, start, end)) in self.rows(r, &m, w).into_iter().enumerate() {
+            let shown = (h.max(1) + lh - 1) / lh;
+            let rows = self.rows(r, &m, w).into_iter().take(shown as usize);
+            for (i, (line, start, end)) in rows.enumerate() {
                 let rect = Rect::new(0, i as i32 * lh, w, lh);
                 let text = &lines[line][start..end];
                 let r = multiedit::line_text(r, &lines[line]);

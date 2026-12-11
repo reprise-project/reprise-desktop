@@ -83,6 +83,9 @@ impl Bitmap {
 
     pub fn fill_rect(&mut self, r: Rect, c: u32) {
         let r = r.intersect(&self.bounds());
+        if r.is_empty() {
+            return;
+        }
         for y in r.y..r.bottom() {
             let row = (y * self.w) as usize;
             self.px[row + r.x as usize..row + r.right() as usize].fill(c);
@@ -242,6 +245,9 @@ impl Bitmap {
     /// Inverts the colours under `r`, opaque so it shows on clear pixels too.
     pub fn invert_rect(&mut self, r: Rect) {
         let r = r.intersect(&self.bounds());
+        if r.is_empty() {
+            return;
+        }
         for y in r.y..r.bottom() {
             let row = (y * self.w) as usize;
             for p in &mut self.px[row + r.x as usize..row + r.right() as usize] {
@@ -361,6 +367,16 @@ mod tests {
                     .collect()
             })
             .collect()
+    }
+
+    #[test]
+    fn fill_and_invert_outside_the_bitmap_change_nothing() {
+        let mut b = Bitmap::new(4, 4, WHITE);
+        for r in [Rect::new(6, 0, 2, 4), Rect::new(0, 6, 4, 2)] {
+            b.fill_rect(r, R);
+            b.invert_rect(r);
+        }
+        assert_eq!(b, Bitmap::new(4, 4, WHITE));
     }
 
     #[test]

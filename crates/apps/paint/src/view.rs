@@ -584,12 +584,17 @@ impl Paint {
         }
     }
 
+    /// The open text box's fitted rect cut to the picture: what its text inks when it lands.
+    pub(crate) fn text_ink_box(&self) -> Option<Rect> {
+        let b = self.doc.text_box?;
+        Some(self.text.fit(b).intersect(&self.doc.img.bounds()))
+    }
+
     /// The picture over `r` as shown: a moved selection laid on it, the text box's text and
     /// caret, which inverts what it covers.
     pub(crate) fn shown(&self, r: Rect, caret_on: bool) -> Bitmap {
         let mut out = self.doc.composite(r);
-        if let Some(b) = self.doc.text_box {
-            let b = self.text.fit(b);
+        if let Some(b) = self.text_ink_box() {
             let moved = Rect::new(b.x - r.x, b.y - r.y, b.width, b.height);
             if self.doc.opts.opaque {
                 out.fill_rect(moved, self.doc.secondary);
