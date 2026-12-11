@@ -18,7 +18,8 @@ use smithay::{
 use crate::compositor::{ClientState, State};
 
 /// The globals a sandboxed client must not see, by interface name: they read
-/// the screen, the clipboard, other windows or typed keys, inject input,
+/// the screen, the clipboard, other windows, typed keys or when the user is
+/// at the computer, inject input,
 /// reshape or recolour the desktop, keep a window over the others (and so over a
 /// permission prompt), or name what a program starts with at the next login. The portal reaches
 /// the rest on the sandbox's behalf.
@@ -47,6 +48,7 @@ pub const PRIVILEGED_GLOBALS: &[&str] = &[
     "reprise_reopen_v1",
     "reprise_caption_v1",
     "reprise_tool_window_v1",
+    "ext_idle_notifier_v1",
 ];
 
 pub fn is_privileged(name: &str) -> bool {

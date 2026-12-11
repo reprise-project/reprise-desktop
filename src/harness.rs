@@ -28,6 +28,10 @@ use wayland_protocols::{
         ext_data_control_offer_v1::{self, ExtDataControlOfferV1},
         ext_data_control_source_v1::{self, ExtDataControlSourceV1},
     },
+    ext::idle_notify::v1::client::{
+        ext_idle_notification_v1::{self, ExtIdleNotificationV1},
+        ext_idle_notifier_v1::ExtIdleNotifierV1,
+    },
     ext::session_lock::v1::client::{
         ext_session_lock_manager_v1::ExtSessionLockManagerV1,
         ext_session_lock_surface_v1::{self, ExtSessionLockSurfaceV1},
@@ -2288,6 +2292,8 @@ pub struct ClientSide {
     layer_shell: Option<ZwlrLayerShellV1>,
     /// The layer surfaces the compositor closed, by their `wl_surface`.
     pub layers_closed: Vec<WlSurface>,
+    /// Each `ext_idle_notification_v1` event heard: true for `idled`, false for `resumed`.
+    pub idle: Vec<bool>,
     /// The popups that heard `xdg_popup.popup_done`, in order.
     pub popups_done: Vec<xdg_popup::XdgPopup>,
     lock_manager: Option<ExtSessionLockManagerV1>,
@@ -3095,6 +3101,24 @@ wc::delegate_noop!(ClientSide: ignore wl_shm_pool::WlShmPool);
 wc::delegate_noop!(ClientSide: ignore WlBuffer);
 wc::delegate_noop!(ClientSide: ignore wl_seat::WlSeat);
 wc::delegate_noop!(ClientSide: ignore XdgActivationV1);
+wc::delegate_noop!(ClientSide: ExtIdleNotifierV1);
+
+impl wc::Dispatch<ExtIdleNotificationV1, ()> for ClientSide {
+    fn event(
+        st: &mut Self,
+        _: &ExtIdleNotificationV1,
+        ev: ext_idle_notification_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        match ev {
+            ext_idle_notification_v1::Event::Idled => st.idle.push(true),
+            ext_idle_notification_v1::Event::Resumed => st.idle.push(false),
+            _ => {}
+        }
+    }
+}
 
 impl wc::Dispatch<XdgActivationTokenV1, ()> for ClientSide {
     fn event(
