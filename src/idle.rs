@@ -12,6 +12,7 @@
 //! The timeouts are `Config::idle_for` the current power source
 //! (`power::PowerState::on_battery`).
 
+use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use smithay::{
@@ -136,7 +137,11 @@ pub struct IdleState {
     _inhibit: IdleInhibitManagerState,
     pub output_power: OutputPowerState,
     timer: Option<RegistrationToken>,
-    inhibitors: Vec<(WlSurface, HookId)>,
+    /// Live idle-inhibit-v1 inhibitors by surface: how many, and the hook that drops the entry
+    /// with its surface.
+    inhibitors: HashMap<WlSurface, (usize, HookId)>,
+    /// An inhibitor came or went this loop turn; `turn_end` applies it once.
+    inhibitors_changed: bool,
     /// Some peer holds an `org.freedesktop.ScreenSaver` cookie. No surface
     /// stands behind it, so it counts whatever is on screen.
     /// Set by the tray's ScreenSaver service (`tray::screensaver`).
@@ -188,7 +193,8 @@ impl IdleState {
                 crate::sandbox::filter("zwlr_output_power_manager_v1"),
             ),
             timer: None,
-            inhibitors: Vec::new(),
+            inhibitors: HashMap::new(),
+            inhibitors_changed: false,
             bus_inhibited: false,
             since_activity: Instant::now(),
             saver_since: Instant::now(),
@@ -229,9 +235,16 @@ fn root_of(s: &WlSurface) -> WlSurface {
     root
 }
 
+#[cfg(test)]
+thread_local! {
+    static SHOWS_CALLS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
 /// Whether an inhibitor on `s` counts: `s` is part of a window, layer surface or popup that
 /// shows.
 fn shows(state: &State, s: &WlSurface) -> bool {
+    #[cfg(test)]
+    SHOWS_CALLS.set(SHOWS_CALLS.get() + 1);
     if !s.is_alive() {
         return false;
     }
@@ -257,7 +270,7 @@ fn inhibited(state: &State) -> bool {
     if state.desktop_locked() {
         return false;
     }
-    state.idle.bus_inhibited || state.idle.inhibitors.iter().any(|(s, _)| shows(state, s))
+    state.idle.bus_inhibited || state.idle.inhibitors.keys().any(|s| shows(state, s))
 }
 
 /// Whether a fullscreen window shows, which holds the saver off. A video
@@ -277,7 +290,8 @@ fn saver_ms(state: &State) -> Option<u64> {
 
 /// Tell idle-notify clients, and restart our own countdown from zero once
 /// the last inhibitor goes away (time spent inhibited does not count).
-/// Called when an inhibitor comes or goes, when a window maps, unmaps or
+/// Called after a turn in which an inhibitor came or went
+/// ([`inhibitors_settle`]), when a window maps, unmaps or
 /// minimizes, when the desktop shown changes, when the session locks or
 /// unlocks, and when the desktop's lock changes sides (lock mode starts or
 /// ends), since those change which inhibitors count. The same changes
@@ -321,6 +335,18 @@ pub fn inhibition_changed(state: &mut State) {
         state.idle.saver_since = Instant::now();
     }
     arm(state);
+}
+
+/// Applies the inhibitors that came or went this turn, once: a client's batch of requests costs
+/// one scan instead of one per request. Run from `State::turn_end`.
+pub fn inhibitors_settle(state: &mut State) {
+    if std::mem::take(&mut state.idle.inhibitors_changed) {
+        log::debug!(
+            "idle inhibitors on {} surface(s)",
+            state.idle.inhibitors.len()
+        );
+        inhibition_changed(state);
+    }
 }
 
 /// Whether the idle steps hide the desktop: the saver, the dim or screen-off.
@@ -575,6 +601,12 @@ pub fn idle_for(state: &mut State, by: Duration) {
 }
 
 fn fired(state: &mut State) {
+    // An inhibitor that came earlier in this turn may hold off the step due now.
+    if state.idle.inhibitors_changed {
+        inhibitors_settle(state);
+        arm(state);
+        return;
+    }
     state.idle.deadline_current = false;
     let elapsed = state.idle.since_activity.elapsed().as_millis() as u64;
     let cfg = config(state);
@@ -799,32 +831,29 @@ impl IdleNotifierHandler for State {
 
 impl IdleInhibitHandler for State {
     fn inhibit(&mut self, surface: WlSurface) {
+        self.idle.inhibitors_changed = true;
+        if let Some((count, _)) = self.idle.inhibitors.get_mut(&surface) {
+            *count += 1;
+            return;
+        }
         let hook = add_destruction_hook(&surface, |state: &mut State, surface| {
-            state.idle.inhibitors.retain(|(s, _)| s != surface);
-            log::info!(
-                "idle inhibitor gone with its surface ({} active)",
-                state.idle.inhibitors.len()
-            );
-            inhibition_changed(state);
+            state.idle.inhibitors.remove(surface);
+            state.idle.inhibitors_changed = true;
         });
-        self.idle.inhibitors.push((surface, hook));
-        log::info!(
-            "idle inhibitor added ({} active)",
-            self.idle.inhibitors.len()
-        );
-        inhibition_changed(self);
+        self.idle.inhibitors.insert(surface, (1, hook));
     }
 
     fn uninhibit(&mut self, surface: WlSurface) {
-        if let Some(i) = self.idle.inhibitors.iter().position(|(s, _)| *s == surface) {
-            let (s, hook) = self.idle.inhibitors.remove(i);
-            remove_destruction_hook(&s, &hook);
+        let Some((count, _)) = self.idle.inhibitors.get_mut(&surface) else {
+            return;
+        };
+        *count -= 1;
+        if *count == 0
+            && let Some((_, hook)) = self.idle.inhibitors.remove(&surface)
+        {
+            remove_destruction_hook(&surface, &hook);
         }
-        log::info!(
-            "idle inhibitor removed ({} active)",
-            self.idle.inhibitors.len()
-        );
-        inhibition_changed(self);
+        self.idle.inhibitors_changed = true;
     }
 }
 
@@ -1128,6 +1157,113 @@ mod tests {
             .object_from_protocol_id(&h.state.dh, menu.surface.id().protocol_id())
             .expect("the popup on the compositor's side");
         assert!(shows(&h.state, &menu), "a popup on a shown window shows");
+    }
+
+    #[test]
+    fn ten_thousand_inhibitors_scan_once_per_turn() {
+        use wayland_protocols::wp::idle_inhibit::zv1::client::zwp_idle_inhibit_manager_v1::ZwpIdleInhibitManagerV1;
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let bare = h.bare_client_surface(&mut c);
+        let manager: ZwpIdleInhibitManagerV1 = c.bind("zwp_idle_inhibit_manager_v1", 1);
+        h.roundtrip(&mut c);
+        const ROUNDS: u64 = 20;
+        // `Harness::roundtrip` turns the loop four times.
+        const TURNS: u64 = ROUNDS * 4;
+
+        SHOWS_CALLS.set(0);
+        let mut inhibitors = Vec::new();
+        for _ in 0..ROUNDS {
+            for _ in 0..500 {
+                inhibitors.push(manager.create_inhibitor(&bare, &c.qh(), ()));
+            }
+            h.roundtrip(&mut c);
+        }
+        let calls = SHOWS_CALLS.replace(0);
+        assert!(
+            calls <= TURNS,
+            "10000 inhibitors on one surface look at it at most once a turn, not {calls} times"
+        );
+        assert_eq!(h.state.idle.inhibitors.len(), 1, "one entry per surface");
+        assert!(
+            !h.state.idle.was_inhibited,
+            "inhibitors on a surface with no role hold nothing"
+        );
+
+        for chunk in inhibitors.chunks(500) {
+            for i in chunk {
+                i.destroy();
+            }
+            h.roundtrip(&mut c);
+        }
+        let calls = SHOWS_CALLS.get();
+        assert!(
+            calls <= TURNS,
+            "destroying 10000 inhibitors looks at the surface at most once a turn, not {calls} times"
+        );
+        assert!(
+            h.state.idle.inhibitors.is_empty(),
+            "the last one removes the entry"
+        );
+
+        let flyout = h.map_flyout(&mut c);
+        let held = manager.create_inhibitor(&flyout, &c.qh(), ());
+        h.roundtrip(&mut c);
+        assert!(
+            h.state.idle.was_inhibited,
+            "an inhibitor on a mapped layer surface holds the idle timer off"
+        );
+        held.destroy();
+        h.roundtrip(&mut c);
+        assert!(
+            !h.state.idle.was_inhibited,
+            "the idle timer runs again once its inhibitor goes"
+        );
+    }
+
+    #[test]
+    fn a_destroyed_surface_drops_its_live_inhibitors() {
+        use wayland_protocols::wp::idle_inhibit::zv1::client::zwp_idle_inhibit_manager_v1::ZwpIdleInhibitManagerV1;
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let bare = h.bare_client_surface(&mut c);
+        let manager: ZwpIdleInhibitManagerV1 = c.bind("zwp_idle_inhibit_manager_v1", 1);
+        let _held: Vec<_> = (0..3)
+            .map(|_| manager.create_inhibitor(&bare, &c.qh(), ()))
+            .collect();
+        h.roundtrip(&mut c);
+        assert_eq!(h.state.idle.inhibitors.len(), 1);
+        bare.destroy();
+        h.roundtrip(&mut c);
+        assert!(
+            h.state.idle.inhibitors.is_empty(),
+            "the surface's entry goes with it"
+        );
+        assert!(!h.state.idle.inhibitors_changed, "the turn applied it");
+        assert!(!h.state.idle.was_inhibited);
+    }
+
+    #[test]
+    fn a_step_due_in_the_turn_an_inhibitor_comes_waits_for_it() {
+        use wayland_client::Proxy;
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        h.state.config.idle.screen_off_after = 60;
+        let mut c = h.connect();
+        let flyout = h.map_flyout(&mut c);
+        let flyout = c
+            .server
+            .object_from_protocol_id(&h.state.dh, flyout.id().protocol_id())
+            .expect("the flyout on the compositor's side");
+        IdleInhibitHandler::inhibit(&mut h.state, flyout);
+        idle_for(&mut h.state, Duration::from_secs(61));
+        assert!(
+            !h.state.idle.steps.screen_off,
+            "the inhibitor holds the outputs on"
+        );
+        assert!(h.state.idle.was_inhibited);
     }
 
     mod remote {
