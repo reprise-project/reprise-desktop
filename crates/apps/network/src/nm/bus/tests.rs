@@ -2681,6 +2681,86 @@ fn a_rename_rewrites_the_profile_with_the_password_prompt_allowed() {
     assert_eq!(*calls.lock().unwrap(), vec![("Update", true)]);
 }
 
+/// Runs `cmd` against the profile "Home" with the keyring answering whether an agent `keeps`
+/// what it is given: the result and the calls made.
+fn acts_with_keyring(cmd: &Cmd, keeps: bool) -> (Result<(), Failure>, Calls) {
+    let calls = Calls::default();
+    let (a, b) = std::os::unix::net::UnixStream::pair().unwrap();
+    let recorded = calls.clone();
+    super::act::KEYRING.set(Some((keeps, false)));
+    let result = zbus::block_on(async move {
+        let (server, client) = futures_util::future::join(
+            zbus::connection::Builder::unix_stream(a)
+                .server(zbus::Guid::generate())
+                .p2p()
+                .serve_at(HOME, FakeProfile::new(recorded, HOME, home))
+                .build(),
+            zbus::connection::Builder::unix_stream(b).p2p().build(),
+        )
+        .await;
+        let (_server, client) = (server.unwrap(), client.unwrap());
+        act(&client, cmd).await
+    });
+    super::act::KEYRING.set(None);
+    (result, calls)
+}
+
+#[test]
+fn a_vpn_secret_typed_for_the_keyring_is_refused_while_no_agent_can_keep_it() {
+    let wireguard = Cmd::SaveWireGuard {
+        conn_path: Some(HOME.into()),
+        cfg: Box::new(crate::wg::Config {
+            private_key: Psk::new("typed key"),
+            key_flags: AGENT_OWNED,
+            ..Default::default()
+        }),
+    };
+    let plugin = Cmd::SavePluginVpn {
+        conn_path: HOME.into(),
+        name: "Office".into(),
+        data: vec![("password-flags".into(), AGENT_OWNED.to_string())],
+        secrets: vec![("password".into(), Psk::new("typed password"))],
+    };
+    for cmd in [wireguard, plugin] {
+        let (result, calls) = acts_with_keyring(&cmd, false);
+        assert_eq!(
+            result,
+            Err(Failure::Text(
+                "The connection was not saved: the keyring is locked or no secret agent is \
+                 running, and only the keyring may keep the password or key typed for it."
+                    .into()
+            )),
+            "{cmd:?}"
+        );
+        assert!(calls.lock().unwrap().is_empty(), "no Update: {cmd:?}");
+        let (result, calls) = acts_with_keyring(&cmd, true);
+        assert_eq!(result, Ok(()), "{cmd:?}");
+        assert_eq!(*calls.lock().unwrap(), vec![("Update", true)], "{cmd:?}");
+    }
+}
+
+#[test]
+fn a_vpn_secret_typed_for_the_profile_is_saved_with_no_agent() {
+    let wireguard = Cmd::SaveWireGuard {
+        conn_path: Some(HOME.into()),
+        cfg: Box::new(crate::wg::Config {
+            private_key: Psk::new("typed key"),
+            ..Default::default()
+        }),
+    };
+    let plugin = Cmd::SavePluginVpn {
+        conn_path: HOME.into(),
+        name: "Office".into(),
+        data: vec![("password-flags".into(), "0".into())],
+        secrets: vec![("password".into(), Psk::new("typed password"))],
+    };
+    for cmd in [wireguard, plugin] {
+        let (result, calls) = acts_with_keyring(&cmd, false);
+        assert_eq!(result, Ok(()), "{cmd:?}");
+        assert_eq!(*calls.lock().unwrap(), vec![("Update", true)], "{cmd:?}");
+    }
+}
+
 #[test]
 fn a_refused_rename_comes_back_for_a_box_and_another_refusal_for_the_balloon() {
     let rename = Cmd::RenameProfile {

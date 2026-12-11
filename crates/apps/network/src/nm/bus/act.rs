@@ -955,7 +955,23 @@ pub(super) async fn update(
         .map(|_| ())
 }
 
+/// Whether a VPN save hands a typed secret to an agent to keep, which NetworkManager then writes
+/// nowhere else.
+fn agent_typed(cmd: &Cmd) -> bool {
+    match cmd {
+        Cmd::SaveWireGuard { cfg, .. } => crate::wg::agent_typed(cfg),
+        Cmd::SavePluginVpn { data, secrets, .. } => {
+            let typed: Vec<&str> = secrets.iter().map(|(k, _)| k.as_str()).collect();
+            crate::nm::vpn_agent_typed(data, &typed)
+        }
+        _ => false,
+    }
+}
+
 pub(super) async fn act(conn: &Connection, cmd: &Cmd) -> Result<(), Failure> {
+    if agent_typed(cmd) && !agent_keeps().await {
+        return Err(tr!("nm-vpn-secret-not-kept").into());
+    }
     match cmd {
         Cmd::Disconnect(device) => disconnect(conn, device).await,
         Cmd::Disable(device) => {

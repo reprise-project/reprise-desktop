@@ -516,6 +516,7 @@ nm-import-failed = The file could not be imported.
 nm-nmcli-failed = nmcli could not be started: { $why }
 nm-not-active = That connection is not active.
 nm-key-not-kept = The key was not changed: the keyring is locked or no secret agent is running, and only the keyring may keep this network's key.
+nm-vpn-secret-not-kept = The connection was not saved: the keyring is locked or no secret agent is running, and only the keyring may keep the password or key typed for it.
 nm-key-in-keyfile = The keyring is locked or no secret agent is running, so the key is kept in the network's settings file under /etc/NetworkManager, which only administrators can read.
 nm-key-in-memory = The key was not saved: the keyring did not keep it, and it could not be written to the network's settings file. The network connects now, and its key is asked again after a restart.
 nm-settings-changed = The network's settings changed meanwhile. Try again.
