@@ -393,3 +393,39 @@ fn a_fifo_or_a_link_to_a_device_is_refused_without_waiting() {
     }
     assert_eq!(starts(&dir), 0, "no renderer started");
 }
+
+/// A worker whose first renderer opens and then hangs on every ask, and whose later ones hold
+/// three pictures; the page deadline is far off, so only a stop ends a picture.
+fn worker_hanging_first(dir: &tempfile::TempDir) -> (Worker<u32>, Receiver<Msg<u32>>) {
+    let slow = Deadlines {
+        open: Duration::from_secs(5),
+        page: Duration::from_secs(30),
+    };
+    let mut drawing = opened_reply();
+    for _ in 0..3 {
+        drawing.extend(picture());
+    }
+    let program = scripted(&[&opened_reply(), &drawing], "exec sleep 30", dir);
+    let (post, rx) = repriseapp::Poster::channel(repriseapp::Waker::noop());
+    let w = Worker::spawn(program, slow, post);
+    let file = dir.path().join("doc.pdf");
+    std::fs::write(&file, b"%PDF").unwrap();
+    w.open(1, file);
+    assert!(matches!(
+        rx.recv_timeout(Duration::from_secs(5)),
+        Ok(Msg::Opened { .. })
+    ));
+    (w, rx)
+}
+
+#[test]
+fn a_key_wanted_again_during_a_stop_is_drawn() {
+    let dir = tempfile::tempdir().unwrap();
+    let (w, rx) = worker_hanging_first(&dir);
+    w.want(vec![want(1)], 0);
+    std::thread::sleep(Duration::from_millis(200));
+    w.want(vec![want(2)], 0);
+    w.want(vec![want(1)], 0);
+    let (_, key, px) = next_drawn(&rx);
+    assert_eq!((key, px), (1, Ok(vec![7, 7])), "1 is drawn after its stop");
+}

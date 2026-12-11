@@ -1658,3 +1658,37 @@ const SHOWN: &[((usize, usize), &str)] = &[
     ((title::VIEW, row::FIT_PAGE), "Ctrl+1"),
     ((title::VIEW, row::FIT_WIDTH), "Ctrl+2"),
 ];
+
+#[test]
+fn a_deep_zoom_settles_once_the_view_is_drawn() {
+    let mut v = opened(fixture::pages(&[(612, 792); 3]));
+    let mut ctx = test_ctx().with_size((3840, 2000));
+    v.follow_scale(MAIN, 1, &mut ctx);
+    key(&mut v, u32::from(b'0'), true, &mut ctx);
+    for _ in 0..10 {
+        key(&mut v, u32::from(b'='), true, &mut ctx);
+    }
+    assert_eq!(v.frame(&ctx).unwrap().scale, 32.0 * view::POINT);
+    let mut asked = Vec::new();
+    for _ in 0..6 {
+        let mut c = Canvas::with_scale(3840, 2000, 1);
+        v.draw(MAIN, &mut c, &ctx);
+        asked.push(v.wants.len());
+        let jobs: Vec<Job> = v.wants.iter().map(|w| w.job).collect();
+        for (job, seq) in jobs.into_iter().zip(v.seen + 1..) {
+            let Job::Draw(a) = job else { continue };
+            let px = vec![0; a.rect[2] as usize * a.rect[3] as usize];
+            v.handle(Msg::Drawn {
+                generation: v.generation,
+                seq,
+                key: job,
+                got: Ok(Got::Pixels(px)),
+            });
+        }
+    }
+    assert!(
+        asked[2..].iter().all(|n| *n == 0),
+        "after the first replies nothing is asked again: {asked:?}"
+    );
+    assert!(v.cache.bytes() <= view::CACHE_BYTES);
+}
