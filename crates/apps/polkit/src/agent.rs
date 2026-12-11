@@ -106,7 +106,7 @@ fn passwd_name(uid: u32, len: usize) -> Option<String> {
     }
 }
 
-fn current_user() -> Option<String> {
+pub(crate) fn current_user() -> Option<String> {
     // SAFETY: getuid has no preconditions and cannot fail.
     user_name(unsafe { libc::getuid() })
 }
@@ -285,6 +285,11 @@ impl Agent {
         let pid: Option<u32> = details
             .get("polkit.subject-pid")
             .and_then(|p| p.parse().ok());
+        if pid == Some(std::process::id()) {
+            // A box for the agent itself would queue behind the box whose work asked for it.
+            log::warn!("refusing {action_id}: its subject is the agent itself");
+            return Err(Error::Failed("the subject is the agent itself".into()));
+        }
         let entry = match pid.map(|pid| self.open.add(cookie, pid, Instant::now())) {
             Some(None) => {
                 log::info!("{action_id}: its program withdrew its prompts");
@@ -967,6 +972,56 @@ mod tests {
             assert!(
                 open.post_unless_withdrawn("theirs", || ()),
                 "another program's prompt stays"
+            );
+        }
+
+        #[test]
+        fn a_request_whose_subject_is_the_agent_itself_is_refused() {
+            let Some(bus) = bus() else {
+                return;
+            };
+            let (poster, msgs) = repriseapp::Poster::channel(repriseapp::Waker::noop());
+            // A Begin posted with no receiver drops its answer channel, so the call ends.
+            drop(msgs);
+            let agent = super::super::Agent {
+                poster,
+                dismissed: Default::default(),
+                open: Default::default(),
+                session: "3".into(),
+            };
+            let reply = zbus::block_on(async {
+                let served = connect(&bus.1).await;
+                reprisebus::testbus::serve(&served, PATH, agent).await;
+                let polkitd = connect(&bus.1).await;
+                polkitd.request_name(NAME).await.unwrap();
+                let details =
+                    HashMap::from([("polkit.subject-pid", std::process::id().to_string())]);
+                let root = HashMap::from([("uid".to_string(), OwnedVariant::from(0u32))]);
+                let identities = vec![("unix-user".to_string(), root)];
+                polkitd
+                    .call_method(
+                        served.unique_name().map(|n| n.as_str()),
+                        PATH,
+                        Some("org.freedesktop.PolicyKit1.AuthenticationAgent"),
+                        "BeginAuthentication",
+                        &("org.reprise.test", "Test", "", details, "c-1", identities),
+                    )
+                    .await
+                    .map(|_| ())
+            });
+            let refused = match &reply {
+                Err(zbus::Error::MethodError(name, Some(text), _)) => {
+                    (name.as_str(), text.as_str())
+                }
+                _ => ("", ""),
+            };
+            assert_eq!(
+                refused,
+                (
+                    "org.freedesktop.PolicyKit1.Error.Failed",
+                    "the subject is the agent itself"
+                ),
+                "{reply:?}"
             );
         }
     }
