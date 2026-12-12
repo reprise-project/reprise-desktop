@@ -282,6 +282,7 @@ pub const STAND_INS: &[(&str, &[&str])] = &[
             "x-office-calendar",
         ],
     ),
+    ("utilities-system-monitor", &["system-run"]),
     (
         "polkit-gnome-authorization",
         &["dialog-password", "system-lock-screen"],

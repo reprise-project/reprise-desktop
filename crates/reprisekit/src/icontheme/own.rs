@@ -1,4 +1,4 @@
-//! Theme names Reprise draws itself, by three rules.
+//! Theme names Reprise draws itself, by four rules.
 //!
 //! [`Own`]: the configured theme, its inherits and `hicolor` keep their own picture for such a
 //! name (or an alias); where none of them has one, or theirs is the same file as the
@@ -11,6 +11,8 @@
 //! [`Badged`]: the configured theme, its inherits and `hicolor` keep their own picture unless it
 //! is any file of the base name; else the base name's colour picture, as the cache answers it
 //! (Reprise's where that is a glyph), with a badge.
+//!
+//! [`last`]: a name no theme carries, fallbacks and stand-ins included, is Reprise's drawing.
 
 use super::decode::{open_icon_file, read_icon_file};
 use crate::art::goarrow::{self, Arrow};
@@ -137,6 +139,15 @@ impl Badged {
     }
 }
 
+/// The drawing at a device px size for a name no theme carries.
+pub(super) fn last(name: &str) -> Option<fn(i32) -> Canvas> {
+    match name {
+        // Bluetooth Devices wears it, and Adwaita 50 has no picture by this name.
+        "bluetooth" => Some(|dpx| icons::sized(&[&icons::BLUETOOTH], dpx)),
+        _ => None,
+    }
+}
+
 pub(super) struct Sharp {
     /// The name, then other spellings a theme may carry the picture under.
     pub(super) names: &'static [&'static str],
@@ -190,6 +201,7 @@ mod tests {
             GLASS_PRINTER,
             RUN,
             "preferences-other",
+            "bluetooth",
             "go-previous",
             "go-next",
             "go-up",
@@ -209,6 +221,7 @@ mod tests {
                 Own::of(n).is_some(),
                 Sharp::of(n).is_some(),
                 Badged::of(n).is_some(),
+                last(n).is_some(),
             ];
             assert!(
                 rules.iter().filter(|&&r| r).count() <= 1,

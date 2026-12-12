@@ -367,7 +367,7 @@ impl IconCache {
 
     /// Whether the theme chain has a file of `name` that decodes, at any size: a name whose
     /// files are all broken gives way to the next name a caller tries. A name Reprise draws
-    /// itself ([`Own`]) always counts.
+    /// itself ([`Own`], [`own::last`]) always counts.
     pub fn has(&self, name: &str) -> bool {
         self.has_with(name, false)
     }
@@ -384,7 +384,7 @@ impl IconCache {
     }
 
     fn has_with(&self, name: &str, defer: bool) -> bool {
-        if Own::of(name).is_some() || Badged::of(name).is_some() {
+        if Own::of(name).is_some() || Badged::of(name).is_some() || own::last(name).is_some() {
             return true;
         }
         if let Some(&known) = self.known.borrow().get(name) {
@@ -668,6 +668,7 @@ fn load_with_extra(
                 let take = |p: PathBuf| take(&p, dpx, defer);
                 let found =
                     theme.find_colour_first(bare, dpx, 1, extra, take, glyph(bare, colour_first));
+                let found = found.or_else(|| own::last(bare).map(|draw| Found::Art(draw(dpx))));
                 if found.is_none() {
                     log::debug!("no icon named \"{bare}\" decodes at {dpx} px");
                 }
