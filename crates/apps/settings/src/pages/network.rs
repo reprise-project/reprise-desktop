@@ -168,10 +168,9 @@ fn proxy(a: Area) -> Vec<Item> {
         Item::new(
             PROXY_NOTE,
             Rect::new(X, PROXY_Y + 292, a.w, 2 * LINE_H),
-            Control::Lines(vec![
-                tr!("pages-network-programs-started-after-apply-use-the"),
-                tr!("pages-network-already-running-use-it-once-restarted"),
-            ]),
+            Control::Lines(vec![tr!(
+                "pages-network-programs-started-after-apply-use-the"
+            )]),
         ),
     ]);
     items

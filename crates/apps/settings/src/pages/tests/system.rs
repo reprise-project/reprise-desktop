@@ -965,7 +965,8 @@ fn the_backup_page_geometry() {
     inside_page(&s, p);
 }
 
-/// Every line of the Backup page fits its rect in the dialog font.
+/// Every line of the Backup page fits its rect in the dialog font; a note wraps within its rect's
+/// rows.
 #[test]
 fn the_backup_page_lines_fit() {
     reprisekit::pins::fonts();
@@ -974,7 +975,7 @@ fn the_backup_page_lines_fit() {
     let page = backup(Area::MIN);
     for it in &page.items {
         let lines = match &it.control {
-            Control::Lines(l) => l.clone(),
+            Control::Lines(l) => wrapped(text.dialog(page.font), l, it.rect, px),
             Control::Label { text, .. } => vec![text.clone()],
             _ => continue,
         };

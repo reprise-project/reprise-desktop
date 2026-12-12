@@ -190,10 +190,7 @@ pub fn advanced(a: Area) -> Form {
     items.push(Item::new(
         "note",
         Rect::new(X, 459, a.w - BUTTON_W - 8, 2 * LINE_H),
-        Control::Lines(vec![
-            tr!("pages-system-keys-no-page-sets-are-edited"),
-            tr!("pages-system-config-toml-itself"),
-        ]),
+        Control::Lines(vec![tr!("pages-system-keys-no-page-sets-are-edited")]),
     ));
     items.push(button(
         EDIT_FILE,
@@ -272,10 +269,7 @@ pub fn privacy(a: Area) -> Form {
         Item::new(
             "clip_access_note",
             Rect::new(GX, clip_y + 22, a.gw(), 2 * LINE_H),
-            Control::Lines(vec![
-                tr!("pages-system-a-ticked-program-can-read-and"),
-                tr!("pages-system-even-in-the-background-changes-apply"),
-            ]),
+            Control::Lines(vec![tr!("pages-system-a-ticked-program-can-read-and")]),
         ),
         Item::new(
             clipaccess::LIST,
@@ -349,11 +343,9 @@ pub fn backup(a: Area) -> Form {
         Item::new(
             "backup_left_out",
             Rect::new(X, note_y, a.w, 3 * LINE_H),
-            Control::Lines(vec![
-                tr!("pages-system-not-included-the-programs-a-session"),
-                tr!("pages-system-and-clipboard-histories-and-the-location"),
-                tr!("pages-system-on-this-computer"),
-            ]),
+            Control::Lines(vec![tr!(
+                "pages-system-not-included-the-programs-a-session"
+            )]),
         ),
         button(BACKUP_EXPORT, X, buttons_y, &tr!("pages-system-export")),
         button(

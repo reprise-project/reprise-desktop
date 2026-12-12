@@ -244,6 +244,41 @@ fn without_the_file_the_page_shows_the_defaults_and_no_fingerprint() {
     }
 }
 
+/// The fingerprint and thumbprint fields grey with the remote logins box: on the face colour
+/// while it is clear, on the window colour once it is ticked.
+#[test]
+fn the_print_fields_draw_greyed_while_remote_logins_are_off() {
+    use reprisekit::text::TextRenderer;
+    use reprisekit::theme::{FontConfig, Theme};
+    reprisekit::pins::fonts();
+    let theme = Theme::default();
+    let text = TextRenderer::load(&FontConfig::default());
+    let ground = |page: &form::Form, id: &str| {
+        let r = page.item(id).unwrap().rect;
+        let mut c = reprisekit::raster::Canvas::new(r.right() as u32 + 4, r.bottom() as u32 + 4);
+        c.fill_rect(c.bounds(), theme.colors.button_face);
+        form::draw(&mut c, &text, &theme.paint(), page, false, 11);
+        c.get(r.right() - 6, r.y + r.height / 2)
+    };
+    let mut page = pages::login_manager(pages::Area::MIN);
+    for id in ["login_fingerprint", "login_thumbprint"] {
+        assert_eq!(
+            ground(&page, id),
+            theme.colors.button_face.argb(),
+            "{id} draws on the face colour while remote logins are off"
+        );
+    }
+    page.set_check("login_remote", true);
+    pages::follow_login(&mut page);
+    for id in ["login_fingerprint", "login_thumbprint"] {
+        assert_eq!(
+            ground(&page, id),
+            theme.colors.window.argb(),
+            "{id} draws on the window colour with remote logins on"
+        );
+    }
+}
+
 #[test]
 fn apply_sends_the_edited_machine_settings_to_the_helper() {
     let dir = tmp("apply");

@@ -94,13 +94,17 @@ const END_AFTER: [(Option<u32>, Label); 5] = [
 ];
 
 /// What greys with remote logins off, [`LOGIN_GROUP_NOTE`] too.
-const REMOTE_CONTROLS: [&str; 6] = [
+const REMOTE_CONTROLS: [&str; 10] = [
     "login_port_label",
     LOGIN_PORT,
     "login_sessions_label",
     LOGIN_SESSIONS,
     "login_end_after_label",
     LOGIN_END_AFTER,
+    "login_fingerprint_label",
+    LOGIN_FINGERPRINT,
+    "login_thumbprint_label",
+    LOGIN_THUMBPRINT,
 ];
 
 /// How far the Remote Logins group sits below where it would without the background and

@@ -418,11 +418,9 @@ pub fn night_light(a: Area) -> Form {
     items.push(Item::new(
         "nl_note",
         Rect::new(X, 272, a.w, 4 * LINE_H),
-        Control::Lines(vec![
-            tr!("pages-appearance-sunset-and-sunrise-are-worked-out"),
-            tr!("pages-appearance-the-latitude-and-longitude-in-config"),
-            tr!("pages-appearance-fades-over-30-minutes-the-tray"),
-        ]),
+        Control::Lines(vec![tr!(
+            "pages-appearance-sunset-and-sunrise-are-worked-out"
+        )]),
     ));
     Form::new(items)
 }

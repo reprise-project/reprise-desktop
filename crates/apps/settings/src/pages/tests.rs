@@ -504,6 +504,89 @@ fn lines_under_a_choice_start_at_its_label_in_every_look() {
     }
 }
 
+/// A long note holds its text as one line and wraps it to its own width: on the widest page it
+/// draws in the rows its whole text needs there, and on the smallest it fits its rect.
+#[test]
+fn a_long_note_wraps_to_the_width_of_its_page() {
+    use reprisekit::classic::widgets::LINE_H;
+    reprisekit::pins::fonts();
+    let theme = Theme::default();
+    let text = TextRenderer::load(&FontConfig::default());
+    let px = theme.fonts.size_px;
+    let src = registry::Sources {
+        icon_themes: &[],
+        gtk_themes: &[],
+        qt_tools: false,
+        cursor_themes: &[],
+        sound_themes: &[],
+        layouts: &[],
+        models: &[],
+        system_layout: "us",
+        heads: &[],
+        smooth_w: SMOOTH_W,
+    };
+    let notes = [
+        (Page::Advanced, "note"),
+        (Page::NightLight, "nl_note"),
+        (Page::Backup, "backup_left_out"),
+        (Page::Privacy, "clip_access_note"),
+        (Page::Network, "proxy_note"),
+        (Page::Search, "search_providers_note"),
+        (Page::Search, super::desktop::CONTENTS_NOTE),
+        (Page::WindowRules, "window_rules_note"),
+    ];
+    let wide = Area {
+        w: Area::W_MAX,
+        ..Area::MIN
+    };
+    for a in [Area::MIN, wide] {
+        for (p, id) in notes {
+            let mut form = registry::build(p, &src, a);
+            show_contents(&mut form, Some(true));
+            let it = form.item(id).unwrap();
+            let r = it.rect;
+            let Control::Lines(lines) = &it.control else {
+                panic!("{id} is a note");
+            };
+            assert_eq!(lines.len(), 1, "{id} holds its text as one line");
+            let needs = wrapped(text.dialog(form.font), lines, r, px).len() as i32;
+            let mut c = Canvas::new(r.right() as u32 + 4, r.bottom() as u32 + 4);
+            c.fill_rect(c.bounds(), theme.colors.button_face);
+            form::draw(&mut c, &text, &theme.paint(), &form, false, px);
+            let inked = (0..r.height / LINE_H)
+                .filter(|k| {
+                    let row = Rect::new(r.x, r.y + k * LINE_H, r.width, LINE_H);
+                    first_ink(&c, row).is_some()
+                })
+                .count() as i32;
+            assert_eq!(
+                inked,
+                needs,
+                "{id} on {} at {} px draws in {needs} rows",
+                p.label(),
+                a.w
+            );
+        }
+    }
+}
+
+/// Note `lines` wrapped through the form's dialog font `text` to `r`'s width at `px` as the form
+/// draws them, which must fit `r`'s rows.
+fn wrapped(text: &TextRenderer, lines: &[String], r: Rect, px: u32) -> Vec<String> {
+    let wrapped: Vec<String> = reprisekit::text::wrap(text, &lines.join(" "), r.width, px)
+        .into_iter()
+        .map(|l| l.text.into_owned())
+        .collect();
+    let rows = r.height / reprisekit::classic::widgets::LINE_H;
+    assert!(
+        wrapped.len() as i32 <= rows,
+        "{} fits its {rows} rows at {} px",
+        lines.join(" "),
+        r.width
+    );
+    wrapped
+}
+
 fn built() -> PropSheet {
     with(&Settings::default())
 }

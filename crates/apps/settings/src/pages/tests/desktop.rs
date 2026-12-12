@@ -931,7 +931,8 @@ fn the_search_page_geometry() {
     inside_page(&s, p);
 }
 
-/// Every line of the Search page fits its rect in the dialog font, the list's empty note too.
+/// Every line of the Search page fits its rect in the dialog font, the list's empty note too; a
+/// note wraps within its rect's rows.
 #[test]
 fn the_search_page_lines_fit() {
     reprisekit::pins::fonts();
@@ -942,7 +943,10 @@ fn the_search_page_lines_fit() {
     let list_w = page.item(crate::providerpage::LIST).unwrap().rect.width;
     for it in &page.items {
         let (lines, width) = match &it.control {
-            Control::Lines(l) => (l.clone(), it.rect.width),
+            Control::Lines(l) => (
+                wrapped(text.dialog(page.font), l, it.rect, px),
+                it.rect.width,
+            ),
             Control::Label { text, .. } => (vec![text.clone()], it.rect.width),
             Control::ListBox { list, .. } => (list.items.clone(), list_w - 8),
             _ => continue,
