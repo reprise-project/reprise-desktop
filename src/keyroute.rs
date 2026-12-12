@@ -718,7 +718,9 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
                     KEY_Delete | KEY_KP_Delete if k.mods == MOD_SHIFT => {
                         return with(KeyRoute::IconErase(i));
                     }
-                    KEY_Delete | KEY_KP_Delete => return with(KeyRoute::IconTrash(i)),
+                    KEY_Delete | KEY_KP_Delete if k.mods == 0 => {
+                        return with(KeyRoute::IconTrash(i));
+                    }
                     KEY_F2 => return with(KeyRoute::IconRename(i)),
                     KEY_x if k.mods == MOD_CTRL => return with(KeyRoute::IconCut(i)),
                     KEY_c if k.mods == MOD_CTRL => return with(KeyRoute::IconCopy(i)),
@@ -822,7 +824,9 @@ fn popup_press(modes: &Modes, k: &KeyPress, binds: &[Keybind]) -> Option<KeyRout
 /// Welcome panel has the keyboard; during a drag only those
 /// `runs_during_drag` allows. Any other press drives the menu, but a letter
 /// or digit under Super, or under Ctrl outside a drag (where Ctrl picks the
-/// drop action), is no access key.
+/// drop action), is no access key, and Delete under Ctrl or Alt deletes no
+/// row.
+#[expect(non_upper_case_globals)] // xkb keysym names in patterns
 fn menu_press(modes: &Modes, k: &KeyPress, binds: &[Keybind]) -> KeyRoute {
     let welcome = modes.dialog_has_keyboard && modes.dialog_modal;
     if !welcome && k.mods & !MOD_SHIFT != 0 {
@@ -843,6 +847,9 @@ fn menu_press(modes: &Modes, k: &KeyPress, binds: &[Keybind]) -> KeyRoute {
         KeyRoute::Menu(sym)
             if k.mods & held != 0 && key_char(sym).is_some_and(char::is_alphanumeric) =>
         {
+            KeyRoute::Swallow
+        }
+        KeyRoute::Menu(KEY_Delete | KEY_KP_Delete) if k.mods & (MOD_CTRL | MOD_ALT) != 0 => {
             KeyRoute::Swallow
         }
         r => r,

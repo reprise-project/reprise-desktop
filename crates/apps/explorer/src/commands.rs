@@ -296,7 +296,7 @@ pub fn command_for_key(sym: u32, ctrl: bool, shift: bool, alt: bool) -> Command 
         F2 => Command::Rename,
         keysym::F3 => Command::SearchFocus,
         keysym::F4 if !alt && !ctrl => Command::AddressDrop,
-        keysym::DELETE | keysym::KP_DELETE => Command::Delete { erase: shift },
+        keysym::DELETE | keysym::KP_DELETE if !ctrl && !alt => Command::Delete { erase: shift },
         keysym::TAB | keysym::ISO_LEFT_TAB if ctrl && !alt => Command::NextTab {
             back: shift || sym == keysym::ISO_LEFT_TAB,
         },
@@ -883,6 +883,35 @@ mod tests {
         assert_eq!(k(keysym::F10, false, false, false), Command::Nothing);
         for sym in [keysym::LEFT, keysym::UP, keysym::TAB, keysym::ESCAPE] {
             assert_eq!(k(sym, false, false, false), Command::Nothing);
+        }
+    }
+
+    #[test]
+    fn delete_with_ctrl_or_alt_held_deletes_nothing() {
+        for sym in [keysym::DELETE, keysym::KP_DELETE] {
+            assert_eq!(
+                command_for_key(sym, false, false, false),
+                Command::Delete { erase: false }
+            );
+            assert_eq!(
+                command_for_key(sym, false, true, false),
+                Command::Delete { erase: true }
+            );
+            for (ctrl, shift, alt, chord) in [
+                (true, false, true, "Ctrl+Alt+Delete"),
+                (true, false, false, "Ctrl+Delete"),
+                (false, false, true, "Alt+Delete"),
+                (true, true, false, "Ctrl+Shift+Delete"),
+                (false, true, true, "Shift+Alt+Delete"),
+            ] {
+                for focus in [Focus::View, Focus::Tree] {
+                    assert_eq!(
+                        command_for_key_in(sym, ctrl, shift, alt, focus, false),
+                        Command::Nothing,
+                        "{chord}"
+                    );
+                }
+            }
         }
     }
 

@@ -878,6 +878,26 @@ fn shift_f10_drives_an_open_menu_as_the_menu_key() {
 }
 
 #[test]
+fn delete_under_ctrl_or_alt_never_reaches_an_open_menu() {
+    let m = Modes {
+        menus_open: true,
+        ..Modes::default()
+    };
+    let rm = |k: &KeyPress| route(&m, k, &menu_binds(), &[]).route;
+    for sym in [KEY_Delete, KEY_KP_Delete] {
+        for (mods, chord) in [
+            (MOD_CTRL | MOD_ALT, "Ctrl+Alt+Delete"),
+            (MOD_CTRL, "Ctrl+Delete"),
+            (MOD_ALT, "Alt+Delete"),
+            (MOD_CTRL | MOD_SHIFT, "Ctrl+Shift+Delete"),
+        ] {
+            assert_eq!(rm(&press(sym, mods)), KeyRoute::Swallow, "{chord}");
+        }
+    }
+    assert_eq!(rm(&press(KEY_Delete, 0)), KeyRoute::Menu(KEY_Delete));
+}
+
+#[test]
 fn a_letter_under_ctrl_or_super_is_no_access_key() {
     let m = Modes {
         menus_open: true,
@@ -2263,6 +2283,16 @@ fn the_desktop_takes_its_menu_clipboard_and_refresh_keys() {
         KeyRoute::IconErase(2),
         "Shift+Delete deletes for good"
     );
+    for (mods, chord) in [
+        (MOD_CTRL | MOD_ALT, "Ctrl+Alt+Delete"),
+        (MOD_CTRL, "Ctrl+Delete"),
+        (MOD_ALT, "Alt+Delete"),
+        (MOD_CTRL | MOD_SHIFT, "Ctrl+Shift+Delete"),
+    ] {
+        for sym in [KEY_Delete, KEY_KP_Delete] {
+            assert_eq!(r(&m, &press(sym, mods)), KeyRoute::Client, "{chord}");
+        }
+    }
     assert_eq!(
         r(&m, &press(KEY_v, 0)),
         KeyRoute::IconType('v'),
@@ -2418,7 +2448,7 @@ fn an_inhibitor_and_the_lock_come_before_a_global_chord() {
 #[test]
 fn a_global_chord_beats_the_icon_keys_and_the_notification_history() {
     let g = vec![GlobalBind {
-        mods: MOD_CTRL,
+        mods: MOD_SHIFT,
         keysym: KEY_Delete,
         app: "t".into(),
         id: "x".into(),
@@ -2427,26 +2457,26 @@ fn a_global_chord_beats_the_icon_keys_and_the_notification_history() {
         app: "t".into(),
         id: "x".into(),
     }]);
-    let ctrl_delete = press(KEY_Delete, MOD_CTRL);
+    let shift_delete = press(KEY_Delete, MOD_SHIFT);
     let desktop = Modes {
         desktop_has_keyboard: true,
         has_icons: true,
         selected_icon: Some(0),
         ..Modes::default()
     };
-    assert_eq!(route(&desktop, &ctrl_delete, &binds(), &g).route, x);
+    assert_eq!(route(&desktop, &shift_delete, &binds(), &g).route, x);
     assert_eq!(
-        route(&desktop, &ctrl_delete, &binds(), &[]).route,
-        KeyRoute::IconTrash(0),
-        "unbound, Ctrl+Delete trashes the icon"
+        route(&desktop, &shift_delete, &binds(), &[]).route,
+        KeyRoute::IconErase(0),
+        "unbound, Shift+Delete erases the icon"
     );
     let center = Modes {
         notify_center_open: true,
         ..Modes::default()
     };
-    assert_eq!(route(&center, &ctrl_delete, &binds(), &g).route, x);
+    assert_eq!(route(&center, &shift_delete, &binds(), &g).route, x);
     assert_eq!(
-        route(&center, &ctrl_delete, &binds(), &[]).route,
+        route(&center, &shift_delete, &binds(), &[]).route,
         KeyRoute::NotifyCenter(KEY_Delete)
     );
 }
