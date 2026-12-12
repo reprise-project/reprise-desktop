@@ -417,7 +417,7 @@ mod tests {
         h.x11_settle(w);
         let id = xid(&h, w);
         // A grab under a hidden cursor locks the pointer instead.
-        define_cursor(&x, id);
+        define_cursor(&x, id, (6, 4));
         let (cx, cy) = h.state.win(w).unwrap().client_origin();
         h.pointer_to(f64::from(cx + 50), f64::from(cy + 25));
         h.until("Xwayland sets its cursor", |s| x11_cursor(s).is_some());
@@ -439,17 +439,15 @@ mod tests {
         );
     }
 
-    #[test]
-    fn at_scale_2_an_x11_pointer_lock_releases_at_its_hint_in_layout_pixels() {
+    /// Maps an X11 window under the pointer at (50, 25) in it that hides its cursor and warps the
+    /// pointer to (300, 100) X pixels, so Xwayland locks the pointer with a hint; the window's
+    /// surface and client origin.
+    fn x11_lock(h: &mut Harness, x: &X11Client) -> (WlSurface, (i32, i32)) {
         use x11rb::protocol::xfixes::ConnectionExt as _;
-        let mut h = at_scale_2(true);
-        let Some(x) = h.connect_x11() else {
-            return;
-        };
-        let w = h.map_x11(&x, "test.locked", 400, 300);
+        let w = h.map_x11(x, "test.locked", 400, 300);
         h.x11_settle(w);
-        let id = xid(&h, w);
-        define_cursor(&x, id);
+        let id = xid(h, w);
+        define_cursor(x, id, (6, 4));
         let (cx, cy) = h.state.win(w).unwrap().client_origin();
         h.pointer_to(f64::from(cx + 50), f64::from(cy + 25));
         h.until("Xwayland sets its cursor", |s| x11_cursor(s).is_some());
@@ -463,6 +461,16 @@ mod tests {
         h.until("Xwayland locks the pointer with a hint", |s| {
             s.pointers.constrained.as_ref() == Some(&main) && lock_hint(s, &main).is_some()
         });
+        (main, (cx, cy))
+    }
+
+    #[test]
+    fn at_scale_2_an_x11_pointer_lock_releases_at_its_hint_in_layout_pixels() {
+        let mut h = at_scale_2(true);
+        let Some(x) = h.connect_x11() else {
+            return;
+        };
+        let (main, (cx, cy)) = x11_lock(&mut h, &x);
         assert_eq!(
             lock_hint(&h.state, &main),
             Some(Point::from((150.0, 50.0))),
@@ -494,6 +502,56 @@ mod tests {
             h.state.pointer_location(),
             Point::from((f64::from(cx + 190), f64::from(cy + 90))),
             "released where X last put the pointer"
+        );
+    }
+
+    #[test]
+    fn an_x11_pointer_lock_released_by_the_overview_puts_the_pointer_at_its_hint() {
+        let mut h = at_scale_2(true);
+        let Some(x) = h.connect_x11() else {
+            return;
+        };
+        let (main, (cx, cy)) = x11_lock(&mut h, &x);
+        assert_eq!(lock_hint(&h.state, &main), Some(Point::from((150.0, 50.0))));
+
+        h.state.open_overview();
+        h.run_for(20);
+        h.state.refresh_constraint();
+        assert_eq!(
+            h.state.pointers.constrained, None,
+            "free under the overview"
+        );
+        assert_eq!(
+            h.state.pointer_location(),
+            Point::from((f64::from(cx + 150), f64::from(cy + 50))),
+            "released at the hint, (150, 50) in the window"
+        );
+    }
+
+    #[test]
+    fn an_x11_pointer_lock_released_after_its_window_moved_puts_the_pointer_at_its_hint() {
+        let mut h = at_scale_2(true);
+        let Some(x) = h.connect_x11() else {
+            return;
+        };
+        let (main, old) = x11_lock(&mut h, &x);
+        let w = h.state.window_for_surface(&main).unwrap();
+        h.state.move_to(w, 300, 200);
+        h.x11_settle(w);
+        let (cx, cy) = h.state.win(w).unwrap().client_origin();
+        assert_ne!((cx, cy), old, "the window moved");
+
+        h.state.open_overview();
+        h.run_for(20);
+        h.state.refresh_constraint();
+        assert_eq!(
+            h.state.pointers.constrained, None,
+            "free under the overview"
+        );
+        assert_eq!(
+            h.state.pointer_location(),
+            Point::from((f64::from(cx + 150), f64::from(cy + 50))),
+            "released at the hint in the window where it is now"
         );
     }
 
@@ -674,8 +732,8 @@ mod tests {
         assert_eq!(xsettings(x.conn()), (0, vec![]), "XSETTINGS stays empty");
     }
 
-    /// Sets a 16x16 cursor with its hotspot at (6, 4) on X window `xid`.
-    fn define_cursor(x: &X11Client, xid: u32) {
+    /// Sets a 16x16 cursor with its hotspot at `hot` on X window `xid`.
+    fn define_cursor(x: &X11Client, xid: u32, hot: (u16, u16)) {
         use x11rb::protocol::xproto::{ChangeWindowAttributesAux, CreateGCAux, Rectangle};
         let conn = x.conn();
         let bits = conn.generate_id().unwrap();
@@ -691,8 +749,10 @@ mod tests {
         };
         conn.poly_fill_rectangle(bits, gc, &[all]).unwrap();
         let cursor = conn.generate_id().unwrap();
-        conn.create_cursor(cursor, bits, bits, 0, 0, 0, 0xffff, 0xffff, 0xffff, 6, 4)
-            .unwrap();
+        conn.create_cursor(
+            cursor, bits, bits, 0, 0, 0, 0xffff, 0xffff, 0xffff, hot.0, hot.1,
+        )
+        .unwrap();
         conn.change_window_attributes(xid, &ChangeWindowAttributesAux::new().cursor(cursor))
             .unwrap();
         conn.flush().unwrap();
@@ -734,7 +794,8 @@ mod tests {
     }
 
     #[test]
-    fn an_x11_cursor_takes_its_buffer_size_in_layout_pixels_at_either_client_scale() {
+    fn an_x11_cursor_takes_its_buffer_size_and_odd_hotspot_in_layout_pixels_at_either_client_scale()
+    {
         for on in [false, true] {
             let Ok(mut renderer) = reprisefx::headless::renderer() else {
                 reprisekit::pins::skipped("no renderer");
@@ -746,7 +807,7 @@ mod tests {
             };
             let w = h.map_x11(&x, "test.pointer", 400, 300);
             h.x11_settle(w);
-            define_cursor(&x, xid(&h, w));
+            define_cursor(&x, xid(&h, w), (11, 11));
             let (cx, cy) = h.state.win(w).unwrap().client_origin();
             h.pointer_to(f64::from(cx + 50), f64::from(cy + 25));
             h.until("Xwayland sets its cursor", |s| x11_cursor(s).is_some());
@@ -755,13 +816,13 @@ mod tests {
 
             let expected = (
                 vec![Rectangle::new((0, 0).into(), (32, 32).into())],
-                Point::from((12, 8)),
+                Point::from((22, 22)),
             );
             assert_eq!(
                 cursor_at_2(&mut h, &mut renderer),
                 expected,
                 "native scale {on}: 16x16 cursor pixels take 32x32 device pixels at scale 2, the \
-                 hotspot (6, 4) is at (12, 8)"
+                 hotspot (11, 11) is at (22, 22)"
             );
 
             h.state.config.xwayland_native_scale = !on;

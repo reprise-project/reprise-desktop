@@ -160,13 +160,11 @@ fn cursor_elements(
             let hotspot = with_states(surface, |s| {
                 s.data_map
                     .get::<Mutex<CursorImageAttributes>>()
-                    .map(|a| lock(a).hotspot)
+                    .map(|a| lock(a).exact_hotspot)
                     .unwrap_or_default()
             });
             let grow = crate::xwayland::cursor_scale(surface);
-            let hotspot = (hotspot.to_f64().upscale(grow))
-                .to_physical(scale)
-                .to_i32_round();
+            let hotspot = (hotspot.upscale(grow)).to_physical(scale).to_i32_round();
             let origin = cursor_origin(pointer, hotspot);
             let elements =
                 reprisescene::surface_elements(renderer, surface, origin, scale, 1.0, Kind::Cursor);

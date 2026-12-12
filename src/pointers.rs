@@ -39,6 +39,11 @@ pub struct Pointers {
     devices: Vec<Device>,
     pub focus: Option<(WlSurface, Point<f64, Logical>)>,
     pub constrained: Option<WlSurface>,
+    /// `constrained`'s origin when the pointer was last over it, for a lock's hint once the
+    /// pointer has left it; with a window, as an offset from the window's surface origin.
+    pub constrained_origin: (Option<crate::window::WindowId>, Point<f64, Logical>),
+    /// Where a lock Smithay released on a pointer leave puts the pointer.
+    pub released_at: Option<Point<f64, Logical>>,
     pub hovered_at: Option<std::time::Instant>,
     pub owed: Option<smithay::backend::input::InputTime>,
     pub settle_timer: Option<RegistrationToken>,
@@ -76,6 +81,8 @@ impl Pointers {
             devices: Vec::new(),
             focus: None,
             constrained: None,
+            constrained_origin: (None, Point::default()),
+            released_at: None,
             hovered_at: None,
             owed: None,
             settle_timer: None,

@@ -16,7 +16,7 @@ use smithay::{
     },
 };
 
-use crate::{compositor::State, input::Interaction};
+use crate::{compositor::State, input::Interaction, window::WindowId};
 
 enum Held {
     Free,
@@ -127,7 +127,8 @@ impl State {
             .map(|(_, o)| *o)
     }
 
-    fn wanted_constraint(&self) -> Option<WlSurface> {
+    /// The surface whose constraint should hold, and its origin.
+    fn wanted_constraint(&self) -> Option<(WlSurface, Point<f64, Logical>)> {
         // Menus, the switcher, the launcher and panels take the keys an idle before the window's
         // keyboard is withheld; a dialog with the keyboard leaves no client one.
         if self.desktop_locked()
@@ -155,26 +156,37 @@ impl State {
         with_pointer_constraint(&surface, &pointer, |c| {
             c.is_some_and(|c| c.region().is_none_or(|r| r.contains(at)))
         })
-        .then_some(surface)
+        .then_some((surface, origin))
     }
 
     pub fn refresh_constraint(&mut self) {
+        if let (Some(at), Some(pointer)) =
+            (self.pointers.released_at.take(), self.seat.get_pointer())
+        {
+            pointer.set_location(at);
+            self.redraw_content();
+        }
         let next = self.wanted_constraint();
-        if next == self.pointers.constrained {
-            return;
+        if next.as_ref().map(|(s, _)| s) != self.pointers.constrained.as_ref() {
+            if let Some(prev) = self.pointers.constrained.take() {
+                self.release_constraint(&prev);
+            }
+            if let (Some((s, _)), Some(pointer)) = (&next, self.seat.get_pointer()) {
+                log::debug!("pointer constraint on {s:?} active");
+                with_pointer_constraint(s, &pointer, |c| {
+                    if let Some(c) = c {
+                        c.activate();
+                    }
+                });
+            }
         }
-        if let Some(prev) = self.pointers.constrained.take() {
-            self.release_constraint(&prev);
+        if let Some((s, origin)) = next {
+            self.pointers.constrained_origin = match self.window_origin(&s) {
+                Some((w, at)) => (Some(w), origin - at),
+                None => (None, origin),
+            };
+            self.pointers.constrained = Some(s);
         }
-        if let (Some(s), Some(pointer)) = (&next, self.seat.get_pointer()) {
-            log::debug!("pointer constraint on {s:?} active");
-            with_pointer_constraint(s, &pointer, |c| {
-                if let Some(c) = c {
-                    c.activate();
-                }
-            });
-        }
-        self.pointers.constrained = next;
     }
 
     fn release_constraint(&mut self, surface: &WlSurface) {
@@ -191,10 +203,28 @@ impl State {
             c.deactivate();
             hint
         });
-        if let (Some(hint), Some(origin)) = (hint, self.focus_origin(surface)) {
-            pointer.set_location(origin + hint);
+        if let Some(hint) = hint {
+            pointer.set_location(self.hint_at(surface, hint));
             self.redraw_content();
         }
+    }
+
+    /// Where lock `hint` on `surface` puts the pointer, also after the pointer has left it.
+    fn hint_at(&self, surface: &WlSurface, hint: Point<f64, Logical>) -> Point<f64, Logical> {
+        let origin = self.focus_origin(surface).unwrap_or_else(|| {
+            let (w, at) = self.pointers.constrained_origin;
+            match w.and_then(|w| self.window_origin(surface).filter(|(o, _)| *o == w)) {
+                Some((_, window)) => window + at,
+                None => at,
+            }
+        });
+        origin + hint
+    }
+
+    fn window_origin(&self, surface: &WlSurface) -> Option<(WindowId, Point<f64, Logical>)> {
+        let w = self.window_for_surface(&root_of(surface))?;
+        let (x, y) = self.win(w)?.surface_origin();
+        Some((w, Point::from((f64::from(x), f64::from(y)))))
     }
 }
 
@@ -206,13 +236,25 @@ impl PointerConstraintsHandler for State {
     fn remove_constraint(
         &mut self,
         surface: &WlSurface,
-        _pointer: &PointerHandle<Self>,
-        _why: ConstraintRemove,
+        pointer: &PointerHandle<Self>,
+        why: ConstraintRemove,
     ) {
         // The client destroyed it, or Smithay released it as the pointer left; runs under the
-        // pointer's lock on a leave, so it only forgets.
-        if self.pointers.constrained.as_ref() == Some(surface) {
-            self.pointers.constrained = None;
+        // pointer's lock on a leave, so a lock's hint waits for the next `refresh_constraint`.
+        if self.pointers.constrained.as_ref() != Some(surface) {
+            return;
+        }
+        self.pointers.constrained = None;
+        if !matches!(why, ConstraintRemove::PointerLeave(_)) {
+            return;
+        }
+        let hint = with_pointer_constraint(surface, pointer, |c| match c.as_deref() {
+            Some(PointerConstraint::Locked(l)) => l.cursor_position_hint(),
+            _ => None,
+        });
+        if let Some(hint) = hint {
+            self.pointers.released_at = Some(self.hint_at(surface, hint));
+            self.insert_idle_woken(|state| state.refresh_constraint());
         }
     }
 }
