@@ -1482,6 +1482,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "75b325c5dbd37f80359721ad39aca5a29fb04c89279657cffdda8736d0c0b9d2"
 
 [[package]]
+name = "downcast-rs"
+version = "2.0.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "117240f60069e65410b3ae1bb213295bd828f707b5bec6596a1afc8793ce0cbc"
+
+[[package]]
 name = "drm"
 version = "0.14.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2271,9 +2277,9 @@ dependencies = [
 
 [[package]]
 name = "glam"
-version = "0.33.12"
+version = "0.34.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "37bfe73dc8ec21f54d181e5a60554327ec3f1c600c455a75ccbfc65d2106a6c4"
+checksum = "627003914c6057c9c8f0832ee4f870b5a4f599d0cfa83f4072675114860cd0ff"
 
 [[package]]
 name = "glib"
@@ -6792,14 +6798,14 @@ checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
 [[package]]
 name = "smithay"
 version = "0.7.0"
-source = "git+https://github.com/reprise-project/smithay.git?rev=8fc7d401378ea6d4ee8a682ad6e93cca7d85f313#8fc7d401378ea6d4ee8a682ad6e93cca7d85f313"
+source = "git+https://github.com/reprise-project/smithay.git?rev=b77fef959888ab6b5f7fc8c3d3c63a87af855692#b77fef959888ab6b5f7fc8c3d3c63a87af855692"
 dependencies = [
  "appendlist",
  "bitflags 2.13.2",
  "calloop",
  "cc",
  "cursor-icon",
- "downcast-rs",
+ "downcast-rs 2.0.2",
  "drm 0.14.1",
  "drm-ffi",
  "drm-fourcc",
@@ -6866,7 +6872,7 @@ dependencies = [
 [[package]]
 name = "smithay-drm-extras"
 version = "0.1.0"
-source = "git+https://github.com/reprise-project/smithay.git?rev=8fc7d401378ea6d4ee8a682ad6e93cca7d85f313#8fc7d401378ea6d4ee8a682ad6e93cca7d85f313"
+source = "git+https://github.com/reprise-project/smithay.git?rev=b77fef959888ab6b5f7fc8c3d3c63a87af855692#b77fef959888ab6b5f7fc8c3d3c63a87af855692"
 dependencies = [
  "drm 0.14.1",
  "libdisplay-info",
@@ -7850,7 +7856,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "38a91b4eaddff87b1cd1074985e3713da4af2c49742d1b356b2c01670a67a078"
 dependencies = [
  "cc",
- "downcast-rs",
+ "downcast-rs 1.2.1",
  "rustix 1.1.6",
  "smallvec",
  "wayland-sys",
@@ -7962,7 +7968,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0dde9c29be0f723a573977de51ee455bf3dfa03652730a74f9dd3b337e374d75"
 dependencies = [
  "bitflags 2.13.2",
- "downcast-rs",
+ "downcast-rs 1.2.1",
  "rustix 1.1.6",
  "wayland-backend",
  "wayland-scanner",

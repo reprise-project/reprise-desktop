@@ -553,7 +553,7 @@ pub fn init(state: &mut State) -> Result<(), Box<dyn std::error::Error>> {
     if plan.suspend_input {
         libinput.suspend();
     }
-    // Read here rather than through Smithay's libinput source, which drops tablet pad events (`inputqueue`).
+    // Read here rather than through Smithay's libinput source, which drops pad key and dial events (`inputqueue`).
     state
         .handle
         .insert_source(
