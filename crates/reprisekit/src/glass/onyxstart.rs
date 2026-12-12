@@ -6,6 +6,7 @@
 
 use std::borrow::Cow;
 
+use super::contrast::FLAT_HOT_RING;
 use super::glyph::{self, Mark, Piece};
 use super::items::{DARK_SELECTED, DARK_SELECTED_HOT};
 use super::panel::LightBox;
@@ -347,20 +348,25 @@ fn mark(c: &mut Canvas, m: &Mark, (x, y): (i32, i32), k: i32, ink: impl Fn(f64) 
 }
 
 /// The buttons in a High Contrast scheme: the outline and dividers in `line`, each button's face
-/// and glyph in its `(ground, ink)` (0xRRGGBB), no halo, gloss or glyph shadow.
+/// and glyph in its `(ground, ink)` (0xRRGGBB), no halo, gloss or glyph shadow. A `ringed` button
+/// is outlined [`FLAT_HOT_RING`] wide in its ink.
 pub struct Flat {
     pub line: u32,
     pub buttons: [(u32, u32); 3],
+    pub ringed: [bool; 3],
 }
 
 impl Flat {
-    /// The buttons in `cs` as push buttons in `states`.
+    /// The buttons in `cs` as push buttons in `states`; a hovered one is ringed where its ink is
+    /// the rest ink.
     pub(super) fn new(cs: &crate::theme::ColorScheme, states: [State; 3]) -> Flat {
         let hex = |c: crate::theme::Color| u32::from_be_bytes([0, c.r, c.g, c.b]);
         let inks = |state| super::contrast::inks(cs, Part::PushButton, state);
+        let rest = inks(State::Normal).ink;
         Flat {
-            line: hex(inks(State::Normal).ink),
+            line: hex(rest),
             buttons: states.map(|state| (hex(inks(state).ground), hex(inks(state).ink))),
+            ringed: states.map(|state| state == State::Hot && inks(state).ink == rest),
         }
     }
 }
@@ -394,12 +400,18 @@ pub fn buttons(
         let Some(i) = segments.iter().position(|s| (s.0..s.1).contains(&x)) else {
             return line;
         };
-        if let Some(flat) = flat {
-            return opaque(flat.buttons[i].0);
-        }
         let (x0, x1, kind, state) = segments[i];
-        let f = face_of(kind, state);
         let row = cell(yd);
+        if let Some(flat) = flat {
+            let (ground, ink) = flat.buttons[i];
+            // The outline and dividers are the ring's first design px.
+            let band = FLAT_HOT_RING - 1.0;
+            let reach = (band * dk) as i32;
+            let edge =
+                x < x0 + reach || x >= x1 - reach || yd < 1.0 + band || yd >= rows - 1.0 - band;
+            return opaque(if flat.ringed[i] && edge { ink } else { ground });
+        }
+        let f = face_of(kind, state);
         let body = if row <= 1 {
             opaque(f.top)
         } else if f64::from(row) >= rows - 2.0 {
@@ -646,6 +658,10 @@ mod tests {
                         .map(|b| &seen[&format!("{b} hot")])
                     {
                         assert_ne!(&drawn, hot, "{} {name} {d}: held is not hot", c.name());
+                    }
+                    if name.ends_with(" hot") {
+                        let rest = &seen["rest"];
+                        assert!(&drawn != rest, "{} {name} {d}: hot is not rest", c.name());
                     }
                     seen.insert(name.to_string(), drawn.clone());
                     let what = format!("{} {name} {d}", c.name());

@@ -594,30 +594,63 @@ pub(super) fn glass_part(inks: &FieldInks, d: i32) -> PartImage {
 /// The cross alone at rest, on a light box while hot and a deeper one while held.
 pub(super) fn clear_part(inks: &ClearInks, d: i32) -> PartImage {
     let d = d.max(1);
-    let k = f64::from(d);
     let cross = glyph(Glyph::Cross, CROSS, d, 1.5, solid(inks.cross));
     let frames = CLEAR_STATES.map(|state| {
-        let inks = match state {
+        let plate = match state {
             State::Hot => Some(inks.boxes[0]),
             State::Pressed => Some(inks.boxes[1]),
             _ => None,
         };
-        let mut c = draw(CLEAR_W, CLEAR_H, d, |x, y| {
-            let Some([line, top, bottom]) = inks else {
-                return CLEAR;
-            };
-            let (w, h) = (f64::from(CLEAR_W) * k, f64::from(CLEAR_H) * k);
-            let outer = rounded(x, y, w, h, k);
-            let inner = rounded(x - k, y - k, w - 2.0 * k, h - 2.0 * k, 0.0);
-            let t = centre(y as i32, d) / f64::from(CLEAR_H - 1);
-            let face = Stops(&[(0.0, solid(top)), (1.0, solid(bottom))]).at(t);
-            shares(&[(solid(line), outer - inner), (face, inner)])
-        });
-        let at = |n: i32| (n - CROSS) / 2 * d;
-        c.blit_over(at(CLEAR_W), at(CLEAR_H), &cross);
-        c
+        let plate =
+            plate.map(|[line, top, bottom]| (solid(line), 1.0, [solid(top), solid(bottom)]));
+        clear_frame(plate, &cross, d)
     });
     PartImage::new(stack(frames), &CLEAR_STATES, Layout::Vertical).at_scale(d)
+}
+
+/// The clear button under a High Contrast scheme: the cross in the window text at rest; hovered,
+/// on the window colour in an edge of the highlight, [`FLAT_HOT_RING`] wide where the highlight
+/// is the text colour; held, the highlight under a cross in the highlight text.
+///
+/// [`FLAT_HOT_RING`]: super::contrast::FLAT_HOT_RING
+pub(super) fn contrast_clear(cs: &ColorScheme, d: i32) -> PartImage {
+    let d = d.max(1);
+    let opaque = |c: Color| premul(c, 0xFF);
+    let hot_edge = match cs.hilight == cs.window_text {
+        true => super::contrast::FLAT_HOT_RING,
+        false => 1.0,
+    };
+    let frames = CLEAR_STATES.map(|state| {
+        let (ink, plate) = match state {
+            State::Hot => (cs.window_text, Some((cs.hilight, hot_edge, cs.window))),
+            State::Pressed => (cs.hilight_text, Some((cs.hilight, 1.0, cs.hilight))),
+            _ => (cs.window_text, None),
+        };
+        let cross = glyph(Glyph::Cross, CROSS, d, 1.5, opaque(ink));
+        let plate = plate.map(|(line, width, face)| (opaque(line), width, [opaque(face); 2]));
+        clear_frame(plate, &cross, d)
+    });
+    PartImage::new(stack(frames), &CLEAR_STATES, Layout::Vertical).at_scale(d)
+}
+
+/// A clear button frame: `cross` centred over its `plate` if any, a rounded box edged in a line
+/// that many design px wide round a face running from top to bottom.
+fn clear_frame(plate: Option<(Px, f64, [Px; 2])>, cross: &Canvas, d: i32) -> Canvas {
+    let k = f64::from(d);
+    let mut c = draw(CLEAR_W, CLEAR_H, d, |x, y| {
+        let Some((line, width, [top, bottom])) = plate else {
+            return CLEAR;
+        };
+        let (w, h, e) = (f64::from(CLEAR_W) * k, f64::from(CLEAR_H) * k, width * k);
+        let outer = rounded(x, y, w, h, k);
+        let inner = rounded(x - e, y - e, w - 2.0 * e, h - 2.0 * e, 0.0);
+        let t = centre(y as i32, d) / f64::from(CLEAR_H - 1);
+        let face = Stops(&[(0.0, top), (1.0, bottom)]).at(t);
+        shares(&[(line, outer - inner), (face, inner)])
+    });
+    let at = |n: i32| (n - CROSS) / 2 * d;
+    c.blit_over(at(CLEAR_W), at(CLEAR_H), cross);
+    c
 }
 
 #[cfg(test)]
