@@ -218,6 +218,19 @@ impl State {
             .get_keyboard()
             .map_or(0, |k| keys::mask(&k.modifier_state()));
         let hit = self.scene_hit(pos);
+        if log::log_enabled!(log::Level::Debug)
+            && !matches!(hit, Hit::Taskbar { .. })
+            && let Some(bar) =
+                (self.bars.iter()).find(|b| self.scene.node_at(b.tree, pos).is_some())
+        {
+            log::debug!(
+                "a press on taskbar {} at {:.0},{:.0} went to {}",
+                bar.output.name(),
+                pos.x,
+                pos.y,
+                crate::inputdump::describe_hit(self, &hit)
+            );
+        }
         let at = (pos.x as i32, pos.y as i32);
         // `closed` lets a click on what opened a menu shut it without
         // reopening it.

@@ -164,6 +164,8 @@ pub enum TrayEvent {
     },
     /// `org.reprise.Tray.EmptyRecycleBin`: the low disk space warning's button.
     EmptyRecycleBin,
+    /// `org.reprise.Tray.DumpInput`, answered with the lines it logged.
+    DumpInput(async_channel::Sender<String>),
     /// `org.reprise.Tray.ToggleScreenRecording`, `ToggleMagnifier` or `ShowScreenshotPicker` for
     /// logind session `session`, done when it is this compositor's; `reply` says whether it acted.
     OnScreen {
@@ -1035,6 +1037,10 @@ fn handle_event(state: &mut State, ev: TrayEvent) -> bool {
         }
         TrayEvent::EmptyRecycleBin => {
             state.empty_bin();
+            false
+        }
+        TrayEvent::DumpInput(reply) => {
+            let _ = reply.try_send(crate::inputdump::log(state));
             false
         }
         TrayEvent::OnScreen {

@@ -68,7 +68,7 @@ pub struct Wake {
     /// The input being handled lifted the dark: its press only wakes.
     lifting: bool,
     /// The presses swallowed and not yet released, by source.
-    held: Vec<(InputSource, Press)>,
+    pub(crate) held: Vec<(InputSource, Press)>,
     picture: Option<Picture>,
     client_off: Vec<ClientOff>,
     /// Counts each keyboard focus change and each re-arm of the prompts.
