@@ -29,6 +29,7 @@ pub(crate) mod title {
     pub const FILE: usize = 0;
     pub const EDIT: usize = 1;
     pub const VIEW: usize = 2;
+    pub const HELP: usize = 3;
 }
 
 pub(crate) mod row {
@@ -54,6 +55,7 @@ pub(crate) mod row {
     pub const FIT_PAGE: usize = 12;
     pub const FIT_WIDTH: usize = 13;
     pub const STATUS_BAR: usize = 15;
+    pub const ABOUT: usize = repriseapp::about::HELP_ABOUT;
 }
 
 pub(crate) fn menus() -> Vec<(String, Vec<MenuItem>)> {
@@ -107,6 +109,7 @@ pub(crate) fn menus() -> Vec<(String, Vec<MenuItem>)> {
                 mi(&tr!("menu-status-bar"), None).checked(true),
             ],
         ),
+        repriseapp::about::help_menu(&tr!("menu-about")),
     ]
 }
 
@@ -155,6 +158,9 @@ impl Viewer {
             (title::VIEW, row::FIT_PAGE) => self.set_zoom(Zoom::Page, None),
             (title::VIEW, row::FIT_WIDTH) => self.set_zoom(Zoom::Width, None),
             (title::VIEW, row::STATUS_BAR) => self.status_bar = !self.status_bar,
+            (title::HELP, row::ABOUT) => {
+                (self.about).open(tr!("title-about"), &tr!("name"), self.app_icon.clone());
+            }
             _ => {}
         }
         Reply::redraw()

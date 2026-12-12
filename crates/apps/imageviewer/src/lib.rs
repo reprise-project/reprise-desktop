@@ -24,6 +24,7 @@ mod window;
 use folder::{Folder, Step};
 use load::{Job, Msg, Picture, RenderKey, Timer};
 use menu::menus;
+use repriseapp::about::AboutBox;
 use repriseapp::asks::Asks;
 use repriseapp::ctxmenu::Popup;
 use repriseapp::filedlg::Host;
@@ -152,6 +153,8 @@ struct Viewer {
     config: PathBuf,
     trash_icon: Option<Canvas>,
     warn_icon: Option<Canvas>,
+    app_icon: Option<Canvas>,
+    about: AboutBox,
     /// Takes each picture opened once it loads, not the ones stepped to beside it.
     recent: Recent,
     /// The picture opened, until its decode lands.
@@ -231,6 +234,8 @@ impl Viewer {
             config: repriseconf::config_path(),
             trash_icon: None,
             warn_icon: None,
+            app_icon: None,
+            about: AboutBox::default(),
             recent: Recent::at(DESKTOP, None),
             opening: None,
             turned: Arc::default(),
@@ -502,6 +507,9 @@ impl Viewer {
         if self.warn_icon.is_none() {
             self.warn_icon = ctx.icons.get("dialog-warning", 32);
         }
+        if self.app_icon.is_none() {
+            self.app_icon = ctx.icons.get("image-x-generic", 32);
+        }
         self.host.icons.prime(&mut ctx.icons);
     }
 
@@ -586,6 +594,7 @@ impl App for Viewer {
             });
         }
         kids.extend(self.questions.child(&self.dialog_text, &self.forms));
+        kids.extend(self.about.child(&self.forms));
         kids
     }
 
@@ -611,6 +620,7 @@ impl App for Viewer {
             w if self.delete.owns(w) => self.delete_event(w, ev),
             w if self.error.owns(w) => self.error.event(w, &ev, &self.dialog_text, &self.forms),
             w if self.questions.owns(w) => self.question_event(w, ev),
+            w if self.about.owns(w) => self.about.event(&ev, &self.dialog_text, &self.forms),
             OPEN => self.open_event(ev, ctx),
             save::SAVE_AS => self.saveas_event(ev, ctx),
             resize::RESIZE => self.resize_event(ev, ctx),
@@ -645,6 +655,7 @@ impl App for Viewer {
             w if self.delete.owns(w) => self.delete.draw(c, &self.forms, &self.dialog_text),
             w if self.error.owns(w) => self.error.draw(c, &self.forms, &self.dialog_text),
             w if self.questions.owns(w) => self.questions.draw(c, &self.forms, &self.dialog_text),
+            w if self.about.owns(w) => self.about.draw(c, &self.forms, &self.dialog_text),
             OPEN | save::SAVE_AS => {
                 if let Some(d) = self.file_dlg(win) {
                     let (w, h) = d.client();
@@ -776,6 +787,7 @@ impl Extended for Viewer {
             w if self.delete.owns(w) => self.delete.access(tree, dt, forms),
             w if self.error.owns(w) => self.error.access(tree, dt, forms),
             w if self.questions.owns(w) => self.questions.access(tree, dt, forms),
+            w if self.about.owns(w) => self.about.access(tree, dt, forms),
             OPEN | save::SAVE_AS => {
                 if let Some(d) = self.file_dlg(win) {
                     let (w, h) = d.client();

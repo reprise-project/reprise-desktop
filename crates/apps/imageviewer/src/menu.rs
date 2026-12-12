@@ -30,8 +30,9 @@ pub(crate) mod title {
     pub const EDIT: usize = 1;
     pub const VIEW: usize = 2;
     pub const IMAGE: usize = 3;
+    pub const HELP: usize = 4;
     /// The command bar's own rows, past the menu bar's titles.
-    pub const LAYOUT: usize = 4;
+    pub const LAYOUT: usize = 5;
 }
 
 pub(crate) mod row {
@@ -62,6 +63,7 @@ pub(crate) mod row {
     pub const FLIP_H: usize = 3;
     pub const FLIP_V: usize = 4;
     pub const RESIZE: usize = 6;
+    pub const ABOUT: usize = repriseapp::about::HELP_ABOUT;
     pub const MENU_BAR: usize = 0;
 }
 
@@ -126,6 +128,7 @@ pub(crate) fn menus() -> Vec<(String, Vec<MenuItem>)> {
                 mi(&tr!("menu-resize"), None),
             ],
         ),
+        repriseapp::about::help_menu(&tr!("menu-about")),
     ]
 }
 
@@ -181,6 +184,9 @@ impl Viewer {
             (title::IMAGE, row::FLIP_H) => return self.turn(Orient::FLIP_H),
             (title::IMAGE, row::FLIP_V) => return self.turn(Orient::FLIP_V),
             (title::IMAGE, row::RESIZE) => self.resize_dialog(),
+            (title::HELP, row::ABOUT) => {
+                (self.about).open(tr!("title-about"), &tr!("name"), self.app_icon.clone());
+            }
             _ => {}
         }
         Reply::redraw()

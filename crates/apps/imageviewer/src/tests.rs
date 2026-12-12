@@ -2913,3 +2913,40 @@ const SHOWN: &[((usize, usize), &str)] = &[
     ((menu::title::IMAGE, menu::row::ROTATE_CW), "Ctrl+R"),
     ((menu::title::IMAGE, menu::row::ROTATE_CCW), "Ctrl+L"),
 ];
+
+#[test]
+fn help_about_opens_the_about_box_and_esc_closes_it() {
+    let mut ctx = test_ctx();
+    let mut v = Viewer::new(None);
+    assert_eq!(v.bar.titles[menu::title::HELP].label, "Help");
+    let alt_h = Event::Key(KeyInput {
+        sym: u32::from(b'h'),
+        utf8: Some("h".into()),
+        mods: Mods {
+            alt: true,
+            ..Mods::default()
+        },
+        edit: None,
+    });
+    v.event(MAIN, alt_h, &mut ctx);
+    let a = Event::Key(KeyInput {
+        sym: u32::from(b'a'),
+        utf8: Some("a".into()),
+        mods: Mods::default(),
+        edit: None,
+    });
+    v.event(MAIN, a, &mut ctx);
+    let about = repriseapp::about::ABOUT;
+    let kids = v.children();
+    let child = kids.iter().find(|k| k.id == about);
+    assert_eq!(
+        child.map(|k| k.title.as_str()),
+        Some("About Image Viewer"),
+        "Help > About opens the About box"
+    );
+    v.event(about, key(keysym::ESCAPE, Mods::default()), &mut ctx);
+    assert!(
+        v.children().iter().all(|k| k.id != about),
+        "Esc closes the About box"
+    );
+}

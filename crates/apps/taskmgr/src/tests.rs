@@ -4600,3 +4600,27 @@ fn every_control_on_every_page_and_in_select_columns_has_a_name() {
     }
     assert_eq!(found, Vec::<String>::new());
 }
+
+#[test]
+fn help_about_opens_the_about_box_and_esc_closes_it() {
+    let mut ctx = ctx();
+    let mut t = loaded(&mut ctx);
+    assert_eq!(t.bar.titles[3].label, "Help");
+    t.event(MAIN, Event::Key(alt_key('h')), &mut ctx);
+    let mut a = alt_key('a');
+    a.mods.alt = false;
+    t.event(MAIN, Event::Key(a), &mut ctx);
+    let about = repriseapp::about::ABOUT;
+    let kids = t.children();
+    let child = kids.iter().find(|k| k.id == about);
+    assert_eq!(
+        child.map(|k| k.title.as_str()),
+        Some("About Task Manager"),
+        "Help > About opens the About box"
+    );
+    t.event(about, key(keysym::ESCAPE), &mut ctx);
+    assert!(
+        t.children().iter().all(|k| k.id != about),
+        "Esc closes the About box"
+    );
+}

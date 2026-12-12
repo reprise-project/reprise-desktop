@@ -142,3 +142,32 @@ fn a_window_held_short_draws_every_key_inside_it() {
     app.event(MAIN, Event::Resized, &mut ctx);
     assert_eq!(app.asked, whole, "the window still asks for its whole size");
 }
+
+#[test]
+fn help_about_opens_the_about_box_and_esc_closes_it() {
+    let (mut app, mut ctx) = (Calculator::new(), test_ctx());
+    let help = &app.bar.titles[title::HELP];
+    assert_eq!(help.label, "Help");
+    let row = &app.bar.menus[title::HELP].items()[row::ABOUT];
+    assert!(
+        matches!(row, MenuItem::Entry { label, enabled: true, .. } if label == "About Calculator")
+    );
+    let alt_h = Event::Key(KeyInput {
+        sym: 0x68,
+        edit: None,
+        utf8: Some("h".into()),
+        mods: Mods {
+            alt: true,
+            ..Default::default()
+        },
+    });
+    app.event(MAIN, alt_h, &mut ctx);
+    app.event(MAIN, key(0x61, Some('a'), false), &mut ctx);
+    let kids = app.children();
+    assert_eq!(kids.len(), 1, "Help > About opens one window");
+    assert_eq!(kids[0].id, repriseapp::about::ABOUT);
+    assert_eq!(kids[0].title, "About Calculator");
+    let reply = app.event(kids[0].id, key(keysym::ESCAPE, None, false), &mut ctx);
+    assert!(reply.redraw_all, "closing the box redraws every window");
+    assert!(app.children().is_empty(), "Esc closes the About box");
+}
