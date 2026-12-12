@@ -51,6 +51,8 @@ pub struct Item {
     pub lang: Option<Lang>,
     /// A note's shorter wording ([`Item::short`]).
     pub short: Option<String>,
+    /// The list an edit's Up, Down, Page Up and Page Down step ([`Item::steers`]).
+    pub steers: Option<&'static str>,
 }
 
 /// How an item's rect is anchored. `UnderCheck`: under a check box's label, starting
@@ -82,6 +84,16 @@ impl Item {
             tops: None,
             lang: None,
             short: None,
+            steers: None,
+        }
+    }
+
+    /// An edit whose Up, Down, Page Up and Page Down step list `list` while the edit keeps the
+    /// keyboard; the form gives `Changed(list)` as the list's own keys do.
+    pub fn steers(self, list: &'static str) -> Item {
+        Item {
+            steers: Some(list),
+            ..self
         }
     }
 

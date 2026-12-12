@@ -223,6 +223,27 @@ impl Form {
         })
     }
 
+    /// List box `i` moved by an arrow, page, Home or End key; `Event::None` for any other key.
+    fn step_list(&mut self, i: usize, k: &Key) -> Event {
+        let rect = self.at(&self.items[i]);
+        let cm = self.rendered.controls.get();
+        let Control::ListBox { list, .. } = &mut self.items[i].control else {
+            return Event::None;
+        };
+        let visible = listbox::layout(list, rect, &cm).visible;
+        let delta = match k {
+            Key::Up => -1,
+            Key::Down => 1,
+            Key::PageUp => -(visible as i64),
+            Key::PageDown => visible as i64,
+            Key::Home => i64::MIN / 2,
+            Key::End => i64::MAX / 2,
+            _ => return Event::None,
+        };
+        let ch = list.step(delta, visible);
+        self.changed(i, ch)
+    }
+
     pub fn key(&mut self, key: Key) -> Event {
         self.holding_tip(|f| f.key_now(key))
     }
@@ -396,6 +417,17 @@ impl Form {
                 {
                     return ev;
                 }
+                let steered = match (&self.items[i].control, self.items[i].steers, &other) {
+                    (
+                        Control::Edit { .. },
+                        Some(list),
+                        Key::Up | Key::Down | Key::PageUp | Key::PageDown,
+                    ) => self.index_of(list),
+                    _ => None,
+                };
+                if let Some(list) = steered {
+                    return self.step_list(list, &other);
+                }
                 // A consent form's keyboard grants only through an Alt access key.
                 let plain = !self.consent;
                 let refusing = self.default_button() == Some(i);
@@ -526,21 +558,7 @@ impl Form {
                         Act::Picked(_) => Event::Changed(id),
                         _ => Event::Redraw,
                     },
-                    (Control::ListBox { list, .. }, k) => {
-                        let visible =
-                            listbox::layout(list, rect, &self.rendered.controls.get()).visible;
-                        let delta = match k {
-                            Key::Up => -1,
-                            Key::Down => 1,
-                            Key::PageUp => -(visible as i64),
-                            Key::PageDown => visible as i64,
-                            Key::Home => i64::MIN / 2,
-                            Key::End => i64::MAX / 2,
-                            _ => return Event::None,
-                        };
-                        let ch = list.step(delta, visible);
-                        self.changed(i, ch)
-                    }
+                    (Control::ListBox { .. }, k) => self.step_list(i, &k),
                     (Control::Tree(tv), k) => {
                         let lay =
                             treeview::layout_without_text(tv, rect, &self.rendered.controls.get());

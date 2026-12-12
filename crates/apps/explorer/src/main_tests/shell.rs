@@ -1081,6 +1081,122 @@ fn the_file_list_keys_from_its_first_item_and_rings_it_once_a_key_comes() {
     }
 }
 
+/// Space on a focused item that is not selected selects it and opens no preview; a second Space
+/// previews it. Shift+Space extends the selection to the focused item.
+#[test]
+fn space_selects_the_focused_item_before_it_previews_it() {
+    let mut ctx = test_ctx();
+    let dir = tempfile::tempdir().expect("a temp dir");
+    for name in ["a.txt", "b.txt"] {
+        std::fs::write(dir.path().join(name), "x").expect("write");
+    }
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.event(MAIN, Event::Focus(true), &mut ctx);
+    let sel = &ex.sv.selection;
+    assert_eq!((sel.focus, sel.picked()), (Some(0), None));
+    let space = || Event::Key(key(keysym::SPACE, Some(" "), false));
+    ex.event(MAIN, space(), &mut ctx);
+    assert_eq!(ex.sv.selection.picked(), Some(0), "Space selects it");
+    assert!(ex.preview.is_none(), "and opens no preview");
+    ex.event(MAIN, space(), &mut ctx);
+    assert_eq!(ex.sv.selection.picked(), Some(0));
+    assert!(ex.preview.is_some(), "a second Space previews it");
+    ex.sv.selection.focus = Some(1);
+    let mut shift_space = key(keysym::SPACE, Some(" "), false);
+    shift_space.mods.shift = true;
+    ex.event(MAIN, Event::Key(shift_space), &mut ctx);
+    let sel = &ex.sv.selection;
+    assert!(
+        sel.is(0) && sel.is(1),
+        "Shift+Space extends the selection from the anchor"
+    );
+}
+
+/// While the Folders tree holds the keyboard its selection shows in the highlight colour, with a
+/// focus rectangle where the look draws one; once the file list takes the keyboard it greys, in
+/// every look.
+#[test]
+fn the_folders_tree_marks_its_selection_by_whether_it_holds_the_keyboard() {
+    let blue = || {
+        let mut ctx = test_ctx();
+        ctx.theme = reprisekit::interfaces::theme_for(Interface::Blue);
+        ctx.text = TextRenderer::load(&ctx.theme.fonts).into();
+        ctx
+    };
+    for (look, mut ctx) in [
+        ("classic", test_ctx()),
+        ("blue", blue()),
+        ("glass", glass(false)),
+    ] {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        std::fs::create_dir(dir.path().join("sub")).expect("mkdir");
+        let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        if ex.tree.selected.is_none() {
+            ex.tree.selected = Some(vec![0]);
+        }
+        let frame = (ex.layout(&ctx).tree)
+            .or_else(|| ex.shell_layout(&ctx).and_then(|s| s.nav_pane))
+            .expect("the tree shows");
+        let mut app = Lazy {
+            start: Start {
+                place: ex.place.clone(),
+                dir: None,
+                select: Vec::new(),
+                alone: None,
+                connect: None,
+                search: None,
+                tabs: None,
+            },
+            inner: Some(ex),
+            units: TextUnits::ONE,
+        };
+        let tree_pixels = |app: &mut Lazy, ctx: &Ctx| {
+            let mut c = Canvas::with_scale(ctx.size.0 as u32, ctx.size.1 as u32, 1);
+            app.draw(MAIN, &mut c, ctx);
+            c.copy_rect(frame)
+        };
+        app.event(MAIN, Event::Focus(true), &mut ctx);
+        for _ in 0..6 {
+            if app.inner.as_ref().unwrap().focus == Focus::Tree {
+                break;
+            }
+            app.event(MAIN, Event::Key(key(keysym::TAB, None, false)), &mut ctx);
+        }
+        let ex = app.inner.as_ref().unwrap();
+        assert_eq!(ex.focus, Focus::Tree, "{look}: Tab reaches the tree");
+        assert!(ex.tree.focus_ring, "{look}: Tab brings the tree's ring out");
+        let held = tree_pixels(&mut app, &ctx);
+        if !reprisekit::look::widgets::item::boxed(&ctx.theme.paint()) {
+            app.inner.as_mut().unwrap().tree.focus_ring = false;
+            let unringed = tree_pixels(&mut app, &ctx);
+            assert!(held != unringed, "{look}: the ring shows on the selection");
+            app.inner.as_mut().unwrap().tree.focus_ring = true;
+        }
+        app.event(MAIN, Event::Key(key(keysym::TAB, None, false)), &mut ctx);
+        let ex = app.inner.as_ref().unwrap();
+        assert_eq!(ex.focus, Focus::View, "{look}");
+        assert!(!ex.tree.focus_ring, "{look}");
+        let left = tree_pixels(&mut app, &ctx);
+        app.inner.as_mut().unwrap().focus = Focus::Tree;
+        assert!(
+            held != left,
+            "{look}: the selection greys once the file list takes the keyboard"
+        );
+        let unringed = tree_pixels(&mut app, &ctx);
+        assert!(
+            unringed != left,
+            "{look}: the selection greys without the ring alone"
+        );
+        app.event(MAIN, Event::Focus(false), &mut ctx);
+        assert_eq!(app.inner.as_ref().unwrap().focus, Focus::Tree, "{look}");
+        let unfocused = tree_pixels(&mut app, &ctx);
+        assert!(
+            app.inner.as_ref().unwrap().tree.inactive && unfocused != unringed,
+            "{look}: the selection greys once the window loses the keyboard"
+        );
+    }
+}
+
 /// Opened from the keyboard, the file list rings its first item at once; either way the first
 /// arrow selects that item.
 #[test]

@@ -427,18 +427,19 @@ impl Explorer {
             }
             return self.open_selected(ctx);
         }
-        // Ctrl+Space: the focused entry joins or leaves the
-        // selection without disturbing the rest. A bare Space is the
-        // preview's, never type-ahead.
+        // Ctrl+Space: the focused entry joins or leaves the selection without disturbing the
+        // rest. A bare Space selects a focused entry that is not selected (Shift+Space extends to
+        // it from the anchor), else is the preview's, never type-ahead.
         if k.sym == SPACE
-            && k.mods.ctrl
+            && !k.mods.alt
             && let Some(i) = self.sv.selection.focus
+            && (k.mods.ctrl || !self.sv.selection.is(i))
         {
             self.sv.selection.click(
                 i,
                 Mods {
-                    ctrl: true,
-                    shift: false,
+                    ctrl: k.mods.ctrl,
+                    shift: k.mods.shift,
                 },
             );
             self.refresh_chrome(ctx);
