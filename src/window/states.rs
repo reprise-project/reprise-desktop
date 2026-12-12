@@ -215,12 +215,26 @@ impl State {
             .win_mut(w)
             .is_some_and(|x| std::mem::take(&mut x.own_size))
         {
-            return self.request_size_kept(w, cw, ch);
+            let sent = self.request_size_kept(w, cw, ch);
+            return self.hold_restored(w, sent);
         }
         if let Some(t) = self.win(w).and_then(Window::xdg) {
             t.with_pending_state(|s| s.size = None);
         }
         self.send_configure(w);
+    }
+
+    /// `w`, put back at its normal frame's origin and asked for client size `sent`, keeps that
+    /// frame as its place. Without a way, the commit answering the ask would read the frame laid
+    /// out at the old size as the user's place, and one sticking off its output is centred.
+    pub(crate) fn hold_restored(&mut self, w: WindowId, sent: (i32, i32)) {
+        let Some(win) = self.win(w).filter(|x| x.way.is_none()) else {
+            return;
+        };
+        let f = win.unshaded_frame();
+        let (dw, dh) = (f.width - win.client_w, f.height - win.client_h);
+        let frame = Rect::new(f.x, f.y, sent.0 + dw, sent.1 + dh);
+        self.way_at(w, frame, sent);
     }
 
     pub fn send_configure(&self, w: WindowId) {

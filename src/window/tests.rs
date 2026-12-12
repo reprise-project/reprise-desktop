@@ -1385,6 +1385,64 @@ fn leaving_fullscreen_on_another_output_puts_the_window_back() {
     assert_eq!(shown(&h, t), before);
 }
 
+/// A 300x200 window near the right and bottom edges of a 1024x768 output, so a frame at its
+/// origin at the full output's size sticks out of it.
+fn near_the_far_corner(
+    h: &mut crate::harness::Harness,
+    c: &mut crate::harness::TestClient,
+) -> (crate::harness::Toplevel, Rect) {
+    h.output("TEST-1", 1024, 768);
+    let t = h.map_toplevel(c, "test.app", 300, 200);
+    h.state.move_to(t.id, 700, 500);
+    h.roundtrip(c);
+    (t, h.state.win(t.id).expect("window").frame_rect())
+}
+
+#[test]
+fn a_window_near_the_far_corner_leaves_fullscreen_where_it_was() {
+    let mut h = crate::harness::Harness::new();
+    let mut c = h.connect();
+    let (t, before) = near_the_far_corner(&mut h, &mut c);
+    c.side.shells[t.shell].toplevel.set_fullscreen(None);
+    h.roundtrip(&mut c);
+    c.side.shells[t.shell].toplevel.unset_fullscreen();
+    h.roundtrip(&mut c);
+    assert_eq!(h.state.win(t.id).expect("window").frame_rect(), before);
+}
+
+#[test]
+fn a_window_near_the_far_corner_is_restored_from_maximized_where_it_was() {
+    let mut h = crate::harness::Harness::new();
+    let mut c = h.connect();
+    let (t, before) = near_the_far_corner(&mut h, &mut c);
+    h.state.set_maximized(t.id, true);
+    h.roundtrip(&mut c);
+    h.state.set_maximized(t.id, false);
+    h.roundtrip(&mut c);
+    assert_eq!(h.state.win(t.id).expect("window").frame_rect(), before);
+}
+
+#[test]
+fn an_x11_window_near_the_far_corner_leaves_fullscreen_where_it_was() {
+    let mut h = crate::harness::Harness::new();
+    let out = h.output("TEST-1", 1024, 768);
+    let Some(x) = h.connect_x11() else {
+        return;
+    };
+    let t = h.map_x11(&x, "test.app", 300, 200);
+    h.state.move_to(t, 700, 500);
+    h.x11_settle(t);
+    let before = h.state.win(t).expect("window").frame_rect();
+    for on in [true, false] {
+        h.state.set_fullscreen(t, on);
+        // Xwayland draws the new size once its last frame is answered.
+        h.show_frames();
+        crate::backend::send_frame_callbacks(&mut h.state, &out);
+        h.x11_settle(t);
+    }
+    assert_eq!(h.state.win(t).expect("window").frame_rect(), before);
+}
+
 #[test]
 fn a_maximized_window_leaving_fullscreen_on_another_output_is_maximized_where_it_was() {
     let (mut h, mut c) = screens_bound();
