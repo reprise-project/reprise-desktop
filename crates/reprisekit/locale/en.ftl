@@ -74,6 +74,22 @@ find-title = Find
 # text is what was looked for.
 find-not-found = Cannot find "{ $text }"
 
+## Save changes, asked with Yes, No and Cancel before a changed document closes. $kind is text
+## or picture; $name is the document's file name, or Untitled.
+save-changes =
+    { $kind ->
+        [picture] The picture in the { $name } file has changed.
+       *[text] The text in the { $name } file has changed.
+    }
+    Do you want to save the changes?
+# A document out of a compressed folder: Yes writes the changes into $archive.
+save-changes-archive =
+    { $kind ->
+        [picture] The picture in the { $name } file has changed.
+       *[text] The text in the { $name } file has changed.
+    }
+    Do you want to update the compressed folder { $archive } with the changes?
+
 ## The Font dialog
 fontdlg-title = Font
 fontdlg-font = &Font:

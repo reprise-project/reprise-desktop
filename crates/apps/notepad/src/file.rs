@@ -426,6 +426,7 @@ impl Notepad {
     }
 
     /// Leaves unsaved text in the recovery dir, in place of the recovery file it was opened from.
+    /// Empty text leaves no file, and removes the one it was opened from.
     pub(crate) fn rescue(&mut self) {
         self.rescue_within(repriseapp::rescue_wait());
     }
@@ -438,6 +439,12 @@ impl Notepad {
         let Some(dir) = self.rescue_dir.as_deref().filter(|_| held) else {
             return;
         };
+        if let [line] = self.edit.lines()
+            && line.is_empty()
+        {
+            self.forget_rescued();
+            return;
+        }
         let stem = self
             .path
             .as_ref()
@@ -513,8 +520,8 @@ impl Notepad {
     }
 
     /// Offers the recovery files no other Notepad holds, one prompt at a time, each claimed while
-    /// its prompt waits; the dir is listed on [`Notepad::home`] for [`START_WAIT`], and past it
-    /// they are offered at the next start.
+    /// its prompt waits; one without text is removed instead. The dir is listed on
+    /// [`Notepad::home`] for [`START_WAIT`], and past it they are offered at the next start.
     pub(crate) fn offer_recovered(&mut self) {
         let Some(dir) = self.rescue_dir.clone() else {
             return;
@@ -522,6 +529,13 @@ impl Notepad {
         let files = self.home().ask(START_WAIT, move || {
             let claims = reprisefs::recovery::claim_found(&dir, "txt").into_iter();
             claims
+                .filter(|c| {
+                    let empty = document::recovered_nothing(c.path());
+                    if empty && let Err(e) = std::fs::remove_file(c.path()) {
+                        log::warn!("remove {}: {e}", c.path().display());
+                    }
+                    !empty
+                })
                 .map(|c| (recovered_name(c.path()), c))
                 .collect::<Vec<_>>()
         });
@@ -758,8 +772,13 @@ impl Notepad {
             .and_then(name)
             .unwrap_or_else(|| tr!("untitled"));
         let text = match self.zip_entry.as_ref().and_then(|(zip, _, _)| name(zip)) {
-            Some(zip) => tr!("save-changes-archive", name = doc, archive = zip),
-            None => tr!("save-changes", name = doc),
+            Some(zip) => reprisekit::kit_tr!(
+                "save-changes-archive",
+                kind = "text",
+                name = doc,
+                archive = zip
+            ),
+            None => reprisekit::kit_tr!("save-changes", kind = "text", name = doc),
         };
         MsgBox::new(
             tr!("name"),

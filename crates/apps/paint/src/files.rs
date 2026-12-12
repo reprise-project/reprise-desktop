@@ -140,8 +140,13 @@ impl Paint {
             .as_ref()
             .filter(|_| self.writable().is_some());
         let text = match into_zip.and_then(|(zip, _, _)| name(zip)) {
-            Some(zip) => tr!("save-changes-archive", name = doc, archive = zip),
-            None => tr!("save-changes", name = doc),
+            Some(zip) => reprisekit::kit_tr!(
+                "save-changes-archive",
+                kind = "picture",
+                name = doc,
+                archive = zip
+            ),
+            None => reprisekit::kit_tr!("save-changes", kind = "picture", name = doc),
         };
         self.ask(
             text,
