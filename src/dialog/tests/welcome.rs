@@ -116,6 +116,85 @@ fn under_glass_the_panels_are_framed_unless_they_are_always_blue() {
     }
 }
 
+/// Whether `p` lies on the line between two of `cs`'s colours, as a scheme colour or text
+/// smoothed over one does.
+fn a_blend_of_the_scheme(cs: &reprisekit::theme::ColorScheme, p: u32) -> bool {
+    let ch = |v: u32, i: u32| ((v >> (16 - 8 * i)) & 0xff) as f32;
+    let colours: Vec<u32> = cs.pairs().iter().map(|(_, c)| c.argb()).collect();
+    colours.iter().any(|&a| {
+        colours.iter().any(|&b| {
+            let wide = (0..3)
+                .max_by(|&i, &j| {
+                    let span = |k| (ch(b, k) - ch(a, k)).abs();
+                    span(i).total_cmp(&span(j))
+                })
+                .unwrap();
+            let span = ch(b, wide) - ch(a, wide);
+            let t = if span == 0.0 {
+                0.0
+            } else {
+                ((ch(p, wide) - ch(a, wide)) / span).clamp(0.0, 1.0)
+            };
+            (0..3).all(|i| (ch(a, i) + t * (ch(b, i) - ch(a, i)) - ch(p, i)).abs() <= 2.0)
+        })
+    })
+}
+
+#[test]
+fn under_classic_high_contrast_the_panels_are_framed_in_the_schemes_colours() {
+    for name in reprisekit::schemes::names().filter(|n| n.starts_with("High Contrast")) {
+        let theme = Theme {
+            colors: reprisekit::schemes::scheme(name).unwrap(),
+            ..Theme::default()
+        };
+        let cs = &theme.colors;
+        let text = TextRenderer::load(&theme.fonts);
+        for d in [log_off(), turn_off()] {
+            let l = DialogLayout::compute(&theme, &d);
+            assert!(
+                l.power.is_none() && l.frame.is_some(),
+                "{name} {}: framed",
+                d.title
+            );
+            let c = draw_at(
+                &theme,
+                &text,
+                &l,
+                None,
+                None,
+                &d,
+                None,
+                Cues::ALL,
+                true,
+                None,
+                None,
+            );
+            let tiles: Vec<Rect> = (l.buttons.iter().zip(&d.buttons))
+                .filter(|(_, b)| b.choice.is_some())
+                .map(|(r, _)| {
+                    let at = (r.x + (r.width - ICON_PX) / 2, r.y + WELCOME_ICON_Y);
+                    Rect::new(at.0, at.1, ICON_PX, ICON_PX)
+                })
+                .collect();
+            let (w, h) = (c.width as i32, c.height as i32);
+            let stray = (0..h)
+                .flat_map(|y| (0..w).map(move |x| (x, y)))
+                .filter(|&(x, y)| !tiles.iter().any(|t| t.contains(x, y)))
+                .find(|&(x, y)| !a_blend_of_the_scheme(cs, c.get(x, y)));
+            assert_eq!(stray, None, "{name} {}: a pixel off the scheme", d.title);
+        }
+    }
+    let blue = turn_off().always_blue();
+    let theme = Theme {
+        colors: reprisekit::schemes::scheme("High Contrast Black").unwrap(),
+        ..Theme::default()
+    };
+    assert!(
+        DialogLayout::compute(&theme, &blue).power.is_some(),
+        "always Blue"
+    );
+}
+
 #[test]
 fn restart_into_is_a_button_after_cancel_left_of_it_under_glass() {
     let mut d = turn_off();

@@ -94,8 +94,8 @@ pub fn remember(history: &mut Vec<String>, cmd: &str) {
 /// How the dialog is drawn, with the state only that kind has.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Style {
-    /// Log Off or Turn Off Computer: the Blue `powerpanel`, or under glass a framed dialog with
-    /// push buttons unless the panel is to be Blue there too.
+    /// Log Off or Turn Off Computer: the Blue `powerpanel`, or under glass or a High Contrast
+    /// scheme a framed dialog with push buttons unless the panel is to be Blue there too.
     Welcome(Box<Welcome>),
     /// A form: the message boxes, Run, Rename Desktop, End Program, and the forms laid out
     /// around their measured text (the session-end prompt, the location prompt).

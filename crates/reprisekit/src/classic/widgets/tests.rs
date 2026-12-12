@@ -1725,3 +1725,70 @@ fn dark_high_contrast_menus_popups_buttons_and_fields_show_all_four_edges() {
         }
     }
 }
+
+/// The sides of `r` on `c` whose two outer pixels at the middle both show `face`.
+fn faceless_sides(c: &Canvas, r: Rect, face: Color) -> Vec<&'static str> {
+    let (mx, my) = (r.x + r.width / 2, r.y + r.height / 2);
+    [
+        ("top", (mx, r.y), (0, 1)),
+        ("bottom", (mx, r.bottom() - 1), (0, -1)),
+        ("left", (r.x, my), (1, 0)),
+        ("right", (r.right() - 1, my), (-1, 0)),
+    ]
+    .into_iter()
+    .filter(|&(_, (x, y), (dx, dy))| (0..2).all(|i| c.get(x + i * dx, y + i * dy) == face.argb()))
+    .map(|(side, ..)| side)
+    .collect()
+}
+
+#[test]
+fn thin_edges_show_all_four_sides_on_the_face_in_every_scheme() {
+    let mut flat = Vec::new();
+    for (name, cs) in crate::schemes::SCHEMES {
+        for style in [EdgeStyle::ThinRaised, EdgeStyle::ThinSunken] {
+            let mut c = Canvas::new(12, 12);
+            c.fill_rect(c.bounds(), cs.button_face);
+            c.edge_t(c.bounds(), style, cs, 1);
+            let missing = faceless_sides(&c, c.bounds(), cs.button_face);
+            if !missing.is_empty() {
+                flat.push(format!("{name} {style:?}: {missing:?}"));
+            }
+        }
+    }
+    assert!(
+        flat.is_empty(),
+        "every side differs from the face: {flat:#?}"
+    );
+}
+
+#[test]
+fn a_held_button_shows_all_four_sides_on_the_face_in_every_scheme() {
+    let text = TextRenderer::load(&FontConfig::default());
+    let r = Rect::new(0, 0, BUTTON_W, BUTTON_H);
+    let mut flat = Vec::new();
+    for (name, cs) in crate::schemes::SCHEMES {
+        for default in [false, true] {
+            let mut c = Canvas::new(BUTTON_W as u32, BUTTON_H as u32);
+            draw_button(
+                &mut c,
+                &text,
+                &classic_paint(cs, 1),
+                r,
+                "",
+                default,
+                true,
+                true,
+                false,
+                11,
+            );
+            let missing = faceless_sides(&c, r, cs.button_face);
+            if !missing.is_empty() {
+                flat.push(format!("{name} default {default}: {missing:?}"));
+            }
+        }
+    }
+    assert!(
+        flat.is_empty(),
+        "every side differs from the face: {flat:#?}"
+    );
+}
