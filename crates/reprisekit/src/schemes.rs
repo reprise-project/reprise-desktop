@@ -1139,6 +1139,69 @@ pub fn name_of(cs: &ColorScheme) -> Option<&'static str> {
     SCHEMES.iter().find(|(_, c)| c == cs).map(|(n, _)| *n)
 }
 
+/// Whether `cs` is one of the High Contrast schemes, in which art drops its own colours for the
+/// scheme's. A High Contrast scheme with a `[colors]` override no longer counts.
+pub(crate) fn is_high_contrast(cs: &ColorScheme) -> bool {
+    SCHEMES
+        .iter()
+        .any(|(n, c)| n.starts_with("High Contrast") && c == cs)
+}
+
+/// High Contrast Black and White as Classic and as Glass wear them.
+#[cfg(test)]
+pub(crate) fn high_contrast_themes() -> Vec<(String, crate::theme::Theme)> {
+    use crate::glass::{Settings, contrast::Contrast};
+    use crate::interface::Interface;
+    use crate::interfaces::theme_with;
+    use crate::theme::Theme;
+    [Contrast::Black, Contrast::White]
+        .into_iter()
+        .flat_map(|k| {
+            let classic = Theme {
+                colors: k.colors(),
+                ..Theme::default()
+            };
+            let glass = Settings {
+                contrast: Some(k),
+                ..Settings::default()
+            };
+            let glass = theme_with(Interface::Glass, crate::blue::Variant::Blue, false, &glass);
+            [
+                (format!("Classic {k:?}"), classic),
+                (format!("Glass {k:?}"), glass),
+            ]
+        })
+        .collect()
+}
+
+/// Whether `argb` is one of `cs`'s colours or a blend of two of them, as an anti-aliased edge
+/// between them is.
+#[cfg(test)]
+pub(crate) fn in_scheme(cs: &ColorScheme, argb: u32) -> bool {
+    let inks: Vec<Color> = cs.pairs().into_iter().map(|(_, c)| c).collect();
+    let ch = |v: u32, k: u32| f64::from((v >> k) & 0xFF);
+    let p = [16, 8, 0].map(|k| ch(argb, k));
+    inks.iter()
+        .flat_map(|a| inks.iter().map(move |b| (a, b)))
+        .any(|(a, b)| {
+            let (a, b) = (
+                [a.r, a.g, a.b].map(f64::from),
+                [b.r, b.g, b.b].map(f64::from),
+            );
+            let d: [f64; 3] = std::array::from_fn(|i| b[i] - a[i]);
+            let len = d.iter().map(|v| v * v).sum::<f64>();
+            let t = if len == 0.0 {
+                0.0
+            } else {
+                ((0..3).map(|i| (p[i] - a[i]) * d[i]).sum::<f64>() / len).clamp(0.0, 1.0)
+            };
+            (0..3)
+                .map(|i| (p[i] - a[i] - t * d[i]).powi(2))
+                .sum::<f64>()
+                <= 4.0
+        })
+}
+
 pub const PALETTE: [Color; 20] = [
     Color::rgb(255, 255, 255),
     Color::rgb(0, 0, 0),
