@@ -51,7 +51,7 @@ pub const SLATE: Scheme = Scheme {
         task_pressed: Color::rgb(0xFF, 0xFF, 0xFF),
         greyed_label: Color::rgb(0xB5, 0xB4, 0xB8),
         group_label: Color::rgb(0x3E, 0x9D, 0xE8),
-        calendar_letters: Color::rgb(0xFF, 0xFF, 0xFF),
+        calendar_letters: Color::rgb(0x0B, 0x2A, 0x5C),
         toolbar_pressed: Color::rgb(0x00, 0x00, 0x00),
         toolbar_disabled: Color::rgb(0xB5, 0xB4, 0xB8),
         toolbar_drop_disabled: Color::rgb(0xC9, 0xC9, 0xC2),

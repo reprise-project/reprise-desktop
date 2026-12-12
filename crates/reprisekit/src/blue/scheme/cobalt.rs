@@ -52,7 +52,7 @@ pub const COBALT: Scheme = Scheme {
         task_pressed: Color::rgb(0xFF, 0xFF, 0xFF),
         greyed_label: Color::rgb(0xA7, 0xA6, 0xAA),
         group_label: Color::rgb(0x00, 0x33, 0x7C),
-        calendar_letters: Color::rgb(0xFF, 0xFF, 0xFF),
+        calendar_letters: Color::rgb(0x00, 0x20, 0x5A),
         toolbar_pressed: Color::rgb(0x00, 0x00, 0x00),
         toolbar_disabled: Color::rgb(0xA7, 0xA6, 0xAA),
         toolbar_drop_disabled: Color::rgb(0xC9, 0xC9, 0xC2),

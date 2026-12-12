@@ -51,7 +51,7 @@ pub const OLIVE: Scheme = Scheme {
         task_pressed: Color::rgb(0xFF, 0xFF, 0xFF),
         greyed_label: Color::rgb(0x9E, 0x9F, 0x8F),
         group_label: Color::rgb(0x95, 0x59, 0x0A),
-        calendar_letters: Color::rgb(0xFF, 0xFF, 0xFF),
+        calendar_letters: Color::rgb(0x3D, 0x4A, 0x26),
         toolbar_pressed: Color::rgb(0xFF, 0xFF, 0xFF),
         toolbar_disabled: Color::rgb(0xAA, 0xA7, 0x96),
         toolbar_drop_disabled: Color::rgb(0xC7, 0xC7, 0xC0),

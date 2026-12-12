@@ -50,6 +50,18 @@ mod tests {
     }
 
     #[test]
+    fn every_tone_letters_its_band_at_4_5_to_1_or_more() {
+        for v in crate::blue::Tone::ALL {
+            let s = v.scheme();
+            let ratio = s.inks.calendar_letters.contrast(s.system.inactive_title);
+            assert!(
+                ratio >= 4.5,
+                "{v:?}: the weekday letters are 4.5:1 on the band, got {ratio:.2}"
+            );
+        }
+    }
+
+    #[test]
     fn every_variant_band_at_paint_scale_2_doubles_every_pixel() {
         for v in Variant::ALL {
             let draw = |s: i32| {

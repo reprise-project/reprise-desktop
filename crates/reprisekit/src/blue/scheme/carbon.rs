@@ -51,7 +51,7 @@ pub const CARBON: Scheme = Scheme {
         task_pressed: Color::rgb(0xFF, 0xFF, 0xFF),
         greyed_label: Color::rgb(0xA7, 0xA6, 0xAA),
         group_label: Color::rgb(0xA4, 0x63, 0x13),
-        calendar_letters: Color::rgb(0xFF, 0xFF, 0xFF),
+        calendar_letters: Color::rgb(0x3B, 0x1F, 0x00),
         toolbar_pressed: Color::rgb(0x00, 0x00, 0x00),
         toolbar_disabled: Color::rgb(0xA7, 0xA6, 0xAA),
         toolbar_drop_disabled: Color::rgb(0xC9, 0xC9, 0xC2),
