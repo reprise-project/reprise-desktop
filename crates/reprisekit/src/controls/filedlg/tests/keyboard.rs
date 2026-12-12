@@ -88,6 +88,26 @@ fn arrow_keys_step_the_listing_before_any_draw() {
 }
 
 #[test]
+fn page_keys_step_the_listing_to_its_ends() {
+    let mut d = multi(DlgMode::Open, true);
+    d.focus = Focus::Shell;
+    d.shell.selection.set_only(Some(1));
+    let key = |d: &mut FileDlg, k, mods| d.key(R, k, None, mods);
+    assert!(matches!(
+        key(&mut d, form::Key::PageDown, Mods::default()),
+        Event::Redraw
+    ));
+    assert_eq!(
+        d.shell.selection.single(),
+        Some(3),
+        "the one column's last file"
+    );
+    key(&mut d, form::Key::PageUp, SHIFT);
+    assert_eq!(d.shell.selection.focus, Some(0));
+    assert_eq!(d.shell.selection.set, (0..=3).collect());
+}
+
+#[test]
 fn escape_cancels() {
     let mut d = sample();
     assert!(matches!(

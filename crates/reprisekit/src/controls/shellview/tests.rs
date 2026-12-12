@@ -2789,3 +2789,184 @@ fn a_details_marquee_draws_over_the_rows_and_not_the_header() {
     }
     crate::pins::check("shellview/details_marquee", &got);
 }
+
+/// Presses `dir` with `mods` on `sv` laid out in `r` until it stops moving, returning the presses.
+fn page_through(sv: &mut ShellView, r: Rect, dir: IconMove, mods: Mods) -> usize {
+    let mut presses = 0;
+    while step(sv, dir, &layout(sv, r, &ControlMetrics::CLASSIC), mods) {
+        presses += 1;
+        assert!(presses < 100, "{dir:?} must stop at the last page");
+    }
+    presses
+}
+
+/// Page Down and Page Up move the focus in Icons by as many whole rows as the body shows,
+/// keeping the column; Shift extends the selection from the anchor, Ctrl moves only the focus,
+/// and they end on the last and first icons.
+#[test]
+fn page_keys_move_icons_by_the_rows_that_fit() {
+    let r = Rect::new(0, 0, 300, 220);
+    let mut sv = view(60);
+    sv.mode = Mode::Icons;
+    let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
+    let per_row = lay.cells.iter().filter(|c| c.y == lay.cells[0].y).count();
+    let pitch = lay.cells[per_row].y - lay.cells[0].y;
+    let h = lay.cells[0].height;
+    let fit = (1..)
+        .take_while(|n| (n - 1) * pitch + h <= lay.body.height)
+        .count();
+    assert!(
+        fit >= 1 && 60 / per_row > 3 * fit,
+        "the folder spans several pages"
+    );
+    let (shift, ctrl) = (
+        Mods {
+            shift: true,
+            ctrl: false,
+        },
+        Mods {
+            shift: false,
+            ctrl: true,
+        },
+    );
+    let press = |sv: &mut ShellView, dir, mods| {
+        let lay = layout(sv, r, &ControlMetrics::CLASSIC);
+        step(sv, dir, &lay, mods)
+    };
+
+    sv.selection.set_only(Some(1));
+    assert!(press(&mut sv, IconMove::PageDown, Mods::default()));
+    let one = 1 + fit * per_row;
+    assert_eq!(sv.selection.focus, Some(one), "a page down, same column");
+    assert_eq!(sv.selection.set.len(), 1);
+    assert!(sv.top > 0, "the view scrolls to show it");
+    let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
+    assert!(lay.cells[one].y >= lay.body.y && lay.cells[one].bottom() <= lay.body.bottom());
+
+    assert!(press(&mut sv, IconMove::PageDown, shift));
+    let two = one + fit * per_row;
+    assert_eq!(sv.selection.focus, Some(two));
+    assert_eq!(
+        sv.selection.set,
+        (one..=two).collect(),
+        "Shift selects from the anchor to the new focus"
+    );
+
+    assert!(press(&mut sv, IconMove::PageDown, ctrl));
+    assert_eq!(sv.selection.focus, Some(two + fit * per_row));
+    assert_eq!(
+        sv.selection.set,
+        (one..=two).collect(),
+        "Ctrl leaves the selection"
+    );
+
+    page_through(&mut sv, r, IconMove::PageDown, Mods::default());
+    assert_eq!(
+        sv.selection.focus,
+        Some(59),
+        "Page Down ends on the last icon"
+    );
+    assert!(!press(&mut sv, IconMove::PageDown, Mods::default()));
+
+    assert!(page_through(&mut sv, r, IconMove::PageUp, shift) >= 3);
+    assert_eq!(
+        sv.selection.focus,
+        Some(0),
+        "Page Up ends on the first icon"
+    );
+    let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
+    assert!(lay.cells[0].y >= lay.body.y, "scrolled back to it");
+    assert_eq!(
+        sv.selection.set,
+        (0..=59).collect(),
+        "Shift selects back to the anchor"
+    );
+}
+
+/// In List, Page Down and Page Up move across by as many whole columns as the body shows,
+/// keeping the row, and end on the last and first names.
+#[test]
+fn page_keys_move_list_by_the_columns_that_fit() {
+    let r = Rect::new(0, 0, 340, 120);
+    let mut sv = view(60);
+    sv.mode = Mode::List;
+    let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
+    let per_col = lay.cells.iter().filter(|c| c.x == lay.cells[0].x).count();
+    let col = |j: usize| lay.cells[j * per_col];
+    let fit = (1..60 / per_col)
+        .take_while(|&j| col(j).right() - col(1).x <= lay.body.width)
+        .count();
+    assert!(
+        fit >= 1 && 60 / per_col > 2 * fit,
+        "the folder spans several pages"
+    );
+
+    sv.selection.set_only(Some(1));
+    assert!(step(&mut sv, IconMove::PageDown, &lay, Mods::default()));
+    assert_eq!(
+        sv.selection.focus,
+        Some(1 + fit * per_col),
+        "a page across, same row"
+    );
+    assert!(sv.left > 0, "the view scrolls to show it");
+
+    page_through(&mut sv, r, IconMove::PageDown, Mods::default());
+    assert_eq!(
+        sv.selection.focus,
+        Some(59),
+        "Page Down ends on the last name"
+    );
+
+    let shift = Mods {
+        shift: true,
+        ctrl: false,
+    };
+    page_through(&mut sv, r, IconMove::PageUp, shift);
+    assert_eq!(
+        sv.selection.focus,
+        Some(0),
+        "Page Up ends on the first name"
+    );
+    assert_eq!(sv.left, 0);
+    assert_eq!(
+        sv.selection.set,
+        (0..=59).collect(),
+        "Shift selects back to the anchor"
+    );
+}
+
+/// In Details, Page Down and Page Up move by the rows the body shows, as the list's own keys do.
+#[test]
+fn page_keys_move_details_by_the_rows_that_fit() {
+    let r = Rect::new(0, 0, 400, 200);
+    let mut sv = view(60);
+    sv.mode = Mode::Details;
+    let cm = ControlMetrics::CLASSIC;
+    let lay = layout(&sv, r, &cm);
+    let row_h = cm.text.len(listview::ROW_H);
+    let rows = ((lay.body.height - cm.list_header) / row_h) as usize;
+    assert!(rows >= 2 && 60 > 3 * rows, "the folder spans several pages");
+
+    sv.selection.set_only(Some(0));
+    assert!(step(&mut sv, IconMove::PageDown, &lay, Mods::default()));
+    assert_eq!(sv.selection.focus, Some(rows));
+    let shift = Mods {
+        shift: true,
+        ctrl: false,
+    };
+    let lay = layout(&sv, r, &cm);
+    assert!(step(&mut sv, IconMove::PageDown, &lay, shift));
+    assert_eq!(sv.selection.focus, Some(2 * rows));
+    assert_eq!(sv.selection.set, (rows..=2 * rows).collect());
+
+    page_through(&mut sv, r, IconMove::PageDown, Mods::default());
+    assert_eq!(
+        sv.selection.focus,
+        Some(59),
+        "Page Down ends on the last row"
+    );
+    page_through(&mut sv, r, IconMove::PageUp, shift);
+    assert_eq!(sv.selection.focus, Some(0), "Page Up ends on the first row");
+    assert_eq!(sv.selection.set, (0..=59).collect());
+    assert_eq!(sv.top, 0);
+}
