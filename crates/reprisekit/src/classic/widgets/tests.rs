@@ -1649,3 +1649,79 @@ fn a_scrolled_field_s_text_starts_where_its_line_lays_out_the_hidden_part() {
         "漢 drawn 12 px wide"
     );
 }
+
+#[test]
+fn dark_high_contrast_menus_popups_buttons_and_fields_show_all_four_edges() {
+    use crate::controls::menu::{MenuItem, MenuLayout, draw_menu};
+    use crate::flyout::{Backdrop, draw_panel};
+    let text = TextRenderer::load(&FontConfig::default());
+    let sides = |c: &Canvas, r: Rect, ground: Color| -> [bool; 4] {
+        let (mx, my) = (r.x + r.width / 2, r.y + r.height / 2);
+        let off = |x: i32, y: i32| c.get(x, y) != ground.argb();
+        [
+            off(r.x, my) || off(r.x + 1, my),
+            off(mx, r.y) || off(mx, r.y + 1),
+            off(r.right() - 1, my) || off(r.right() - 2, my),
+            off(mx, r.bottom() - 1) || off(mx, r.bottom() - 2),
+        ]
+    };
+    for name in [
+        "High Contrast #1",
+        "High Contrast #2",
+        "High Contrast Black",
+    ] {
+        let theme = Theme {
+            colors: crate::schemes::scheme(name).unwrap(),
+            ..Theme::default()
+        };
+        let cs = &theme.colors;
+        let ground = cs.background;
+        assert_eq!(ground, cs.button_face, "{name}: the face is the ground");
+        let p = classic_paint(cs, 1);
+        let px = theme.fonts.size_px;
+        let r = Rect::new(4, 4, BUTTON_W, BUTTON_H);
+        let fresh = || {
+            let mut c = Canvas::new(100, 40);
+            c.fill_rect(c.bounds(), ground);
+            c
+        };
+        let mut button = fresh();
+        draw_button(
+            &mut button,
+            &text,
+            &p,
+            r,
+            "OK",
+            false,
+            false,
+            true,
+            false,
+            px,
+        );
+        let mut field = fresh();
+        draw_sunken_field(&mut field, &p, r, cs.window);
+        let mut drop = fresh();
+        let d = Rect::new(4, 4, 16, 16);
+        draw_drop_button(&mut drop, &p, d, true, 4);
+        let items = vec![MenuItem::entry("Accessories")];
+        let l = MenuLayout::compute(&theme.metrics, &items);
+        let mut menu = Canvas::new(l.width as u32, l.height as u32);
+        draw_menu(&mut menu, &theme, &text, &l, &items, None, "", false);
+        let mut popup = fresh();
+        let all = Rect::new(4, 4, 80, 30);
+        draw_panel(&theme, &mut popup, all, cs.menu, Backdrop::None);
+        for (part, c, r) in [
+            ("button", &button, r),
+            ("field", &field, r),
+            ("drop button", &drop, d),
+            ("menu", &menu, menu.bounds()),
+            ("popup", &popup, all),
+        ] {
+            assert_eq!(
+                sides(c, r, ground),
+                [true; 4],
+                "{name} {part}: left, top, right and bottom edges show"
+            );
+        }
+    }
+}
