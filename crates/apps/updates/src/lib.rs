@@ -800,7 +800,7 @@ mod tests {
         assert_eq!(
             app.phase,
             Phase::RestartDue(restart::Due::Reprise),
-            "the reason follows the flag"
+            "the reason follows the watch"
         );
         app.worker_msg(worker::Msg::RestartDue(None));
         assert_eq!(app.phase, Phase::Ready);
