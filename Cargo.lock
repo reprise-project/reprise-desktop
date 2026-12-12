@@ -5291,6 +5291,7 @@ name = "reprise-decode-protocol"
 version = "0.1.0"
 dependencies = [
  "libc",
+ "log",
  "repriseconfine",
 ]
 
@@ -6020,6 +6021,7 @@ name = "repriseconfine"
 version = "0.1.0"
 dependencies = [
  "libc",
+ "log",
 ]
 
 [[package]]

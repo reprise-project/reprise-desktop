@@ -2,7 +2,7 @@ use super::{TrayCommand, TrayItem, builtin, send};
 use crate::compositor::State;
 use crate::icontheme::{
     ExtraTree, IconCache, MAX_ICON_BYTES, MAX_ICON_DIMENSION, bare_name, decode_bytes,
-    is_icon_file, list_at_most,
+    decode_bytes_at, is_icon_file, list_at_most,
 };
 use crate::mutex::lock;
 use crate::raster::Canvas;
@@ -125,6 +125,11 @@ impl IconFiles {
         decode_bytes(path, bytes, px, matches!(self, IconFiles::Host))
     }
 
+    /// [`IconFiles::decode`] at each of `sizes`.
+    fn decode_at(&self, path: &Path, bytes: &[u8], sizes: &[u32]) -> Vec<Option<Canvas>> {
+        decode_bytes_at(path, bytes, sizes, matches!(self, IconFiles::Host))
+    }
+
     fn list(&self, dir: &Path, max: usize) -> HashSet<OsString> {
         match self {
             IconFiles::Host => list_at_most(dir, max),
@@ -202,8 +207,9 @@ fn decode_item_icon<F: FnMut(&Path, usize) -> HashSet<OsString>>(
         let Some(bytes) = reads.read(path) else {
             return Vec::new();
         };
-        return (sizes.iter())
-            .filter_map(|&px| files.decode(path, &bytes, u32::try_from(px).ok()?))
+        let sizes: Vec<u32> = sizes.iter().filter_map(|&px| px.try_into().ok()).collect();
+        return (files.decode_at(path, &bytes, &sizes).into_iter())
+            .flatten()
             .map(IconSource::from)
             .collect();
     }

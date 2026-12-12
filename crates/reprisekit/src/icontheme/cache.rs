@@ -1,8 +1,8 @@
 use super::IconTheme;
-use super::decode::decode;
+use super::decode::{decode, held_count, held_misses_over};
 use super::own::{self, Badged, Own, Sharp};
 use crate::raster::Canvas;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -21,8 +21,8 @@ fn cache_key(name: &str, extra: &[PathBuf]) -> String {
     key
 }
 
-/// Decoded icons by `(name, px, scale)`. Misses are cached as `None`. `get_shared` costs a
-/// refcount; `get` copies.
+/// Decoded icons by `(name, px, scale)`. Misses are cached as `None`, and forgotten once the
+/// SVG decoder draws again after a wait. `get_shared` costs a refcount; `get` copies.
 pub struct IconCache {
     theme: Arc<IconTheme>,
     cache: HashMap<(String, i32, i32), Option<Arc<Canvas>>>,
@@ -43,8 +43,9 @@ pub struct IconCache {
     /// Icon files and theme names [`IconCache::get_unread`] lacked, until
     /// [`IconCache::take_wanted`].
     wanted: Vec<(String, i32)>,
-    /// Theme names (and px) wanted until [`IconCache::put_icons`] brings them.
-    pending: HashSet<(String, i32)>,
+    /// Theme names (and px) wanted until [`IconCache::put_icons`] brings them, with the
+    /// [`held_count`] when they were wanted.
+    pending: HashMap<(String, i32), u64>,
     /// Times [`IconCache::get_unread`] answered None; see [`IconCache::waits`].
     waits: u64,
     /// Names [`IconCache::has_unread`] counted without decoding, until a decode at the probe
@@ -52,6 +53,10 @@ pub struct IconCache {
     guessed: RefCell<HashSet<String>>,
     /// Guessed names that turned out to decode at no size; see [`IconCache::take_refused`].
     refused: Vec<String>,
+    /// The count of icons the SVG decoder could not draw yet when the misses in `cache`, and the
+    /// names `known` not to decode, were last forgotten ([`IconCache::forget_held_misses`]).
+    held_seen: u64,
+    known_held_seen: Cell<u64>,
 }
 
 /// Names come from peers, so every set is bounded: past its cap a set is dropped whole and
@@ -97,10 +102,12 @@ impl IconCache {
             file_cap: FILE_CAP,
             file_drops: 0,
             wanted: Vec::new(),
-            pending: HashSet::new(),
+            pending: HashMap::new(),
             waits: 0,
             guessed: RefCell::new(HashSet::new()),
             refused: Vec::new(),
+            held_seen: 0,
+            known_held_seen: Cell::new(0),
         }
     }
 
@@ -157,6 +164,25 @@ impl IconCache {
     pub(super) fn insert(&mut self, key: (String, i32, i32), canvas: Option<Arc<Canvas>>) {
         self.make_room(Kind::of(&key.0, &canvas), 1);
         self.insert_unchecked(key, canvas);
+    }
+
+    /// Drops every miss once the SVG decoder draws again after it could not draw some icons for a
+    /// while, as any miss may be one of those.
+    fn forget_held_misses(&mut self) {
+        if let Some(held) = held_misses_over(self.held_seen) {
+            self.held_seen = held;
+            self.cache.retain(|_, v| v.is_some());
+            self.counts[Kind::Miss as usize] = 0;
+        }
+        self.forget_held_unknown();
+    }
+
+    /// [`IconCache::forget_held_misses`] for the names `known` not to decode.
+    fn forget_held_unknown(&self) {
+        if let Some(held) = held_misses_over(self.known_held_seen.get()) {
+            self.known_held_seen.set(held);
+            self.known.borrow_mut().retain(|_, decodes| *decodes);
+        }
     }
 
     /// Drops every entry of `kind` unless `n` more fit under its cap.
@@ -265,13 +291,16 @@ impl IconCache {
         }
         for (name, px, canvas) in icons {
             let key = (cache_key(&name, &[]), px, scale);
-            if px == self.probe_px && self.guessed.get_mut().remove(&name) {
-                self.settle_guess(name.clone(), canvas.is_some());
+            let wanted_at = self.pending.remove(&(name.clone(), px));
+            // A miss while the SVG decoder could not draw may be one it draws later: the guess
+            // stands, and the miss goes once the decoder draws again.
+            let held = canvas.is_none() && wanted_at.is_some_and(|at| at != held_count());
+            if px == self.probe_px && self.guessed.get_mut().remove(&name) && !held {
+                self.settle_guess(name, canvas.is_some());
             }
             if !self.cache.contains_key(&key) {
                 self.insert(key, canvas.map(Arc::new));
             }
-            self.pending.remove(&(name, px));
         }
     }
 
@@ -315,6 +344,7 @@ impl IconCache {
         if px <= 0 {
             return Some(None);
         }
+        self.forget_held_misses();
         let put = self.file_put(name, px);
         if put.is_none() {
             self.want(name, px);
@@ -343,7 +373,7 @@ impl IconCache {
         let guessed: Vec<String> = self.guessed.get_mut().iter().cloned().collect();
         for name in guessed {
             let wanted = (name.clone(), px);
-            if self.pending.contains(&wanted) {
+            if self.pending.contains_key(&wanted) {
                 continue;
             }
             match self.cache.get(&(cache_key(&name, &[]), px, self.scale)) {
@@ -354,7 +384,7 @@ impl IconCache {
                 }
                 None => {
                     self.want(&name, px);
-                    self.pending.insert(wanted);
+                    self.pending.insert(wanted, held_count());
                 }
             }
         }
@@ -387,6 +417,7 @@ impl IconCache {
         if Own::of(name).is_some() || Badged::of(name).is_some() || own::last(name).is_some() {
             return true;
         }
+        self.forget_held_unknown();
         if let Some(&known) = self.known.borrow().get(name) {
             return known;
         }
@@ -401,7 +432,7 @@ impl IconCache {
         let (found, art) = match found {
             Some(Found::Art(art)) => (true, Some(art)),
             Some(Found::Costly) => (true, None),
-            None => (false, None),
+            Some(Found::Held) | None => (false, None),
         };
         let mut known = self.known.borrow_mut();
         let mut probed = self.probed.borrow_mut();
@@ -448,6 +479,7 @@ impl IconCache {
         if !loadable(name, px) {
             return Some(None);
         }
+        self.forget_held_misses();
         let mut key = cache_key(name, extra);
         if !colour_first {
             key.push_str("\0glyph");
@@ -457,7 +489,7 @@ impl IconCache {
             return Some(hit.clone());
         }
         let wanted = (name.to_string(), px);
-        if defer && self.pending.contains(&wanted) {
+        if defer && self.pending.contains_key(&wanted) {
             return None;
         }
         // `has`'s decode stands in for `load_with_extra`'s, except for a [`Sharp`] name: `has`
@@ -491,11 +523,11 @@ impl IconCache {
         let canvas = match found {
             Some(Found::Costly) => {
                 self.want(name, px);
-                self.pending.insert(wanted);
+                self.pending.insert(wanted, held_count());
                 return None;
             }
             Some(Found::Art(art)) => Some(Arc::new(art)),
-            None => None,
+            Some(Found::Held) | None => None,
         };
         self.insert(key, canvas.clone());
         Some(canvas)
@@ -503,10 +535,12 @@ impl IconCache {
 }
 
 /// What a theme lookup takes from a file: its image, or, for a loop that draws no SVG, word
-/// that the file is too costly to decode there.
+/// that the file is too costly to decode there. `Held` ends the lookup with no image: the SVG
+/// decoder could not draw the file yet, and another file would stand in for good.
 enum Found {
     Art(Canvas),
     Costly,
+    Held,
 }
 
 /// Bytes past which a PNG is [`costly`]: a few hundred px a side.
@@ -523,12 +557,18 @@ fn costly(path: &Path) -> bool {
         && std::fs::metadata(path).is_ok_and(|m| m.len() > COSTLY_PNG_BYTES)
 }
 
-/// `path` decoded at `dpx` for a theme lookup; a failed decode gives way to the next file.
+/// `path` decoded at `dpx` for a theme lookup; a failed decode gives way to the next file,
+/// unless the SVG decoder could not draw meanwhile.
 fn take(path: &Path, dpx: i32, defer: bool) -> Option<Found> {
     if defer && costly(path) {
         return Some(Found::Costly);
     }
-    decode(path, dpx as u32).map(Found::Art)
+    let held = held_count();
+    match decode(path, dpx as u32) {
+        Some(art) => Some(Found::Art(art)),
+        None if held_count() != held => Some(Found::Held),
+        None => None,
+    }
 }
 
 /// Whether `found` is a glyph that gives way to a colour file of `name` in its theme; never
@@ -556,7 +596,7 @@ pub fn load_icon(theme: &IconTheme, name: &str, px: i32, scale: i32) -> Option<C
         .flatten()
         .and_then(|found| match found {
             Found::Art(art) => Some(art),
-            Found::Costly => None,
+            Found::Costly | Found::Held => None,
         })
 }
 
@@ -623,7 +663,7 @@ fn load_with_extra(
                     let base = load_with_extra(theme, badged.base, px, scale, extra, defer, true);
                     return match base? {
                         Found::Art(c) => Some(Found::Art(badged.draw(c, dpx))),
-                        Found::Costly => Some(Found::Costly),
+                        other => Some(other),
                     };
                 }
                 theirs
@@ -678,6 +718,6 @@ fn load_with_extra(
     };
     match found? {
         Found::Art(c) => Some(Found::Art(c.at_scale(scale))),
-        Found::Costly => Some(Found::Costly),
+        other => Some(other),
     }
 }

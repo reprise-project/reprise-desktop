@@ -16,6 +16,12 @@ pub use dpi::dpi;
 pub use helper::HelperDecoder;
 pub use reprise_decode_protocol::Format;
 
+/// Has every SVG icon this process loads drawn in a confined reprise-decode of its own; a
+/// program calls it once as it starts.
+pub fn draw_svg_icons_in_helper() {
+    reprisekit::icontheme::set_svg_decoder(reprise_decode_protocol::svgclient::icon_decoder());
+}
+
 /// A decoded image: `canvas` already fitted to the caller's `max` (never
 /// upscaled, box-filtered down), `width`/`height` the source's own
 /// dimensions for an infotip or the Tiles view.

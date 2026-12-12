@@ -316,12 +316,45 @@ fn cpu_used(pid: libc::pid_t) -> Option<Duration> {
 /// starts on the first request, from a thread of its own that it dies with. A request that
 /// fails or runs past its deadline kills it, and the next request starts another; so does a
 /// helper found dead between requests, or one that has used its CPU time. Once no request has
-/// come for the idle time, it is killed and reaped.
+/// come for the idle time, it is killed and reaped. After [`FAILED_STARTS`] helpers in a row end
+/// in their first request, none is started for [`HOLD`], doubled for each further one up to
+/// [`HOLD_MAX`]; a reply ends the run.
 pub struct Resident {
     start: Box<dyn Fn() -> Command + Send + Sync>,
+    /// The helper's program, for log lines.
+    program: String,
     idle: Duration,
     cpu: Duration,
     slot: Arc<Mutex<Option<Live>>>,
+    starts: Mutex<Starts>,
+}
+
+/// Helpers in a row that end in their first request before a [`Resident`] holds back starts.
+pub const FAILED_STARTS: u32 = 3;
+/// How long a [`Resident`] first holds back starts.
+pub const HOLD: Duration = Duration::from_secs(1);
+/// The longest a [`Resident`] holds back starts.
+pub const HOLD_MAX: Duration = Duration::from_secs(60);
+/// Added to the deadline of a new helper's first request, which also loads the helper and
+/// confines it.
+pub const START_TIME: Duration = Duration::from_secs(2);
+
+/// The run of helpers that ended in their first request, and the start it holds back.
+#[derive(Default)]
+struct Starts {
+    failed: u32,
+    held_until: Option<Instant>,
+}
+
+impl Starts {
+    /// Counts one more failed start: the hold that begins with it, if any.
+    fn fail(&mut self) -> Option<Duration> {
+        self.failed += 1;
+        let past = self.failed.checked_sub(FAILED_STARTS)?;
+        let hold = HOLD.saturating_mul(1 << past.min(6)).min(HOLD_MAX);
+        self.held_until = Some(Instant::now() + hold);
+        Some(hold)
+    }
 }
 
 /// A running resident helper, held in its [`Resident`]'s slot between requests.
@@ -356,6 +389,9 @@ pub struct Ended {
 pub enum Lost {
     /// The helper could not be started.
     Start(io::Error),
+    /// No helper is started for this long yet: [`FAILED_STARTS`] or more in a row ended in their
+    /// first request.
+    Held(Duration),
     /// The request failed with `error`; its helper was killed and ended as `ended` says.
     Ended { error: io::Error, ended: Ended },
 }
@@ -372,44 +408,102 @@ impl Resident {
         idle: Duration,
         cpu: Duration,
     ) -> Resident {
+        let program = start().get_program().to_string_lossy().into_owned();
         Resident {
             start: Box::new(start),
+            program,
             idle,
             cpu,
             slot: Arc::default(),
+            starts: Mutex::default(),
         }
     }
 
     /// Runs `talk` on the helper's stdin and stdout, starting a helper when none runs. The
-    /// helper is killed when `talk` is still running `deadline` after it began, or returns an
-    /// error; the error then comes back with how the helper ended.
+    /// helper is killed when `talk` is still running `deadline` after it began ([`START_TIME`]
+    /// more for a new helper), or returns an error; the error then comes back with how the
+    /// helper ended.
     pub fn request<T>(
         &self,
         deadline: Duration,
         talk: impl FnOnce(&mut ChildStdin, &mut ChildStdout) -> io::Result<T>,
     ) -> Result<T, Lost> {
         let mut slot = self.slot.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut live = match slot.take() {
-            Some(live) if !has_exited(live.pid) && !self.spent(live.pid) => live,
-            gone => {
-                if let Some(gone) = gone {
-                    gone.retire();
-                }
-                self.spawn().map_err(Lost::Start)?
-            }
+        let kept = slot.take().and_then(|live| self.keepable(live));
+        let fresh = kept.is_none();
+        let (mut live, deadline) = match kept {
+            Some(live) => (live, deadline),
+            None => (self.start()?, deadline.saturating_add(START_TIME)),
         };
         let _ = live.watch.send(Watch::Busy(Instant::now() + deadline));
         match talk(&mut live.stdin, &mut live.stdout) {
             Ok(reply) => {
                 let _ = live.watch.send(Watch::Free);
                 *slot = Some(live);
+                *self.starts() = Starts::default();
                 Ok(reply)
             }
-            Err(error) => Err(Lost::Ended {
-                error,
-                ended: live.retire(),
-            }),
+            Err(error) => {
+                if fresh {
+                    self.failed_start(&mut self.starts());
+                }
+                Err(Lost::Ended {
+                    error,
+                    ended: live.retire(),
+                })
+            }
         }
+    }
+
+    /// `live` when it can take the next request; else retired, with a log line when it died.
+    fn keepable(&self, live: Live) -> Option<Live> {
+        let (pid, dead) = (live.pid, has_exited(live.pid));
+        if !dead && !self.spent(pid) {
+            return Some(live);
+        }
+        let ended = live.retire();
+        let program = &self.program;
+        if dead {
+            let status = match ended.status {
+                Ok(s) => s.to_string(),
+                Err(e) => e.to_string(),
+            };
+            let said = ended.said.trim();
+            log::warn!("{program} ({pid}) ended between requests ({status}); it said: {said}");
+        } else {
+            log::info!("{program} ({pid}) used its CPU time and is replaced");
+        }
+        None
+    }
+
+    /// A new helper, unless starts are held back.
+    fn start(&self) -> Result<Live, Lost> {
+        let mut starts = self.starts();
+        if let Some(until) = starts.held_until {
+            let left = until.saturating_duration_since(Instant::now());
+            if !left.is_zero() {
+                return Err(Lost::Held(left));
+            }
+        }
+        self.spawn().map_err(|e| {
+            log::warn!("cannot start {}: {e}", self.program);
+            self.failed_start(&mut starts);
+            Lost::Start(e)
+        })
+    }
+
+    /// Counts a helper that ended in its first request, or did not start, with a log line when
+    /// starts are held back from then on.
+    fn failed_start(&self, starts: &mut Starts) {
+        if let Some(hold) = starts.fail() {
+            let (program, n) = (&self.program, starts.failed);
+            let ms = hold.as_millis();
+            log::warn!("{program} failed {n} starts in a row; none starts for {ms} ms");
+        }
+    }
+
+    fn starts(&self) -> std::sync::MutexGuard<'_, Starts> {
+        self.starts.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// The running helper's pid, None when none runs; waits for a request under way.
@@ -750,7 +844,7 @@ mod tests {
     /// Answers each line with the line and its pid; `quit` ends it with SIGTERM, `hang` leaves
     /// it stuck, `spin` uses CPU time before it answers.
     fn echo_with(idle: Duration, cpu: Duration) -> Resident {
-        let script = r#"while read l; do case $l in quit) kill -TERM $$;; hang) exec sleep 30;; spin) i=0; while [ $i -lt 300000 ]; do i=$((i+1)); done;; esac; echo "$l $$"; done"#;
+        let script = r#"while read l; do case $l in quit) kill -TERM $$;; hang) exec sleep 30;; nap) sleep 0.5;; spin) i=0; while [ $i -lt 300000 ]; do i=$((i+1)); done;; esac; echo "$l $$"; done"#;
         Resident::new(move || sh(script), idle, cpu)
     }
 
@@ -843,6 +937,12 @@ mod tests {
     }
 
     #[test]
+    fn a_new_helpers_first_request_has_start_time_past_its_deadline() {
+        let r = echo(LONG);
+        assert_eq!(say(&r, "nap", Duration::from_millis(200)).unwrap().0, "nap");
+    }
+
+    #[test]
     fn a_resident_helper_past_its_deadline_is_killed_and_replaced() {
         let r = echo(LONG);
         let (_, first) = say(&r, "a", LONG).unwrap();
@@ -876,6 +976,44 @@ mod tests {
         assert_eq!(line, "b");
         assert_ne!(second, first);
         assert!(reaped(first));
+    }
+
+    #[test]
+    fn starts_are_held_back_after_helpers_in_a_row_end_in_their_first_request() {
+        let r = echo(LONG);
+        for _ in 0..FAILED_STARTS {
+            ended(say(&r, "quit", LONG));
+        }
+        let held = say(&r, "a", LONG);
+        assert!(
+            matches!(held, Err(Lost::Held(left)) if left <= HOLD),
+            "{held:?}"
+        );
+        assert_eq!(r.pid(), None, "no helper started while held");
+        assert!(
+            until(|| say(&r, "a", LONG).is_ok()),
+            "started after the hold"
+        );
+        for _ in 1..FAILED_STARTS {
+            ended(say(&r, "quit", LONG));
+        }
+        assert_eq!(
+            say(&r, "b", LONG).unwrap().0,
+            "b",
+            "a reply ended the run, so the next start is not held"
+        );
+    }
+
+    #[test]
+    fn a_helper_that_answered_does_not_count_toward_the_hold() {
+        let r = echo(LONG);
+        say(&r, "a", LONG).unwrap();
+        // The first quit ends the helper that answered; the rest end fresh ones, one short of
+        // the hold.
+        for _ in 0..FAILED_STARTS {
+            ended(say(&r, "quit", LONG));
+        }
+        assert_eq!(say(&r, "b", LONG).unwrap().0, "b");
     }
 
     #[test]

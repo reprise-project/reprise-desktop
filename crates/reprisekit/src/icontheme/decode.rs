@@ -2,6 +2,9 @@ use crate::icon::premultiply;
 use crate::raster::Canvas;
 use std::borrow::Cow;
 use std::path::Path;
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
 /// Largest icon side accepted from a file or peer; bounds decode buffers at 4 MiB.
 pub const MAX_ICON_DIMENSION: u32 = 1024;
@@ -294,60 +297,104 @@ fn shrink_to_ink(c: &Canvas, px: u32) -> Canvas {
     out
 }
 
-/// Stack, in bytes, of the thread an SVG is built and drawn on. usvg and resvg recurse per level
-/// of nesting and link, and [`reprisesvg::draw`] keeps an accepted SVG within a 512 KiB stack;
-/// this leaves a wide margin should its bound miss a path, on any caller thread. The kernel
-/// commits only the pages touched.
-const SVG_STACK: usize = 64 << 20;
+/// An SVG icon drawn at each size asked: per size, `px` x `px` premultiplied ARGB words, rows
+/// top to bottom, or why there are none. `Err` when the decoder drew nothing through no fault of
+/// the icon: `Some` how long until it draws again, `None` when it never will.
+pub type SvgDrawn = Result<Vec<Result<Vec<u32>, String>>, Option<Duration>>;
 
-/// Name of the thread [`run_on_svg_thread`] starts.
-const SVG_THREAD: &str = "reprisekit-svg";
+/// Draws an SVG icon file's bytes at each size asked, its embedded pictures drawn when the flag
+/// is set.
+pub type SvgDecoder = dyn Fn(&[u8], &[u32], bool) -> SvgDrawn + Send + Sync;
 
-/// True on the thread an SVG icon is built and drawn on. A panic there refuses the icon, so a
-/// panic hook that ends the process lets it pass.
-pub fn on_svg_thread() -> bool {
-    std::thread::current().name() == Some(SVG_THREAD)
+static SVG_DECODER: OnceLock<Box<SvgDecoder>> = OnceLock::new();
+
+/// Has `decoder` draw every SVG icon this process decodes from then on; a later call is ignored.
+/// A process without one draws them itself, as tests and the gallery do.
+pub fn set_svg_decoder(decoder: impl Fn(&[u8], &[u32], bool) -> SvgDrawn + Send + Sync + 'static) {
+    if SVG_DECODER.set(Box::new(decoder)).is_err() {
+        log::debug!("an svg decoder is already set");
+    }
 }
 
-/// [`draw_svg`] on a thread of its own with [`SVG_STACK`], so the caller's stack size does not
-/// matter. A failed spawn or a panic refuses the SVG.
-fn decode_svg(path: &Path, bytes: &[u8], px: u32, images: bool) -> Option<Canvas> {
-    run_on_svg_thread(path, || draw_svg(path, bytes, px, images)).flatten()
+/// Icons the decoder answered `Err(Some(_))` for.
+static HELD: AtomicU64 = AtomicU64::new(0);
+/// When the latest of those waits ends, in ms from [`start`].
+static HELD_UNTIL_MS: AtomicU64 = AtomicU64::new(0);
+
+fn start() -> Instant {
+    static START: OnceLock<Instant> = OnceLock::new();
+    *START.get_or_init(Instant::now)
 }
 
-/// `f` on the SVG thread, `None` when the thread does not start or `f` panics.
-pub(super) fn run_on_svg_thread<T: Send>(path: &Path, f: impl FnOnce() -> T + Send) -> Option<T> {
-    std::thread::scope(|s| {
-        let drawn = std::thread::Builder::new()
-            .name(SVG_THREAD.into())
-            .stack_size(SVG_STACK)
-            .spawn_scoped(s, f);
-        match drawn.map(|t| t.join()) {
-            Ok(Ok(value)) => Some(value),
-            Ok(Err(_)) => {
-                log::warn!("icon {}: svg drawing panicked", path.display());
+fn ms_from_start(wait: Duration) -> u64 {
+    let ms = start().elapsed().saturating_add(wait).as_millis();
+    u64::try_from(ms).unwrap_or(u64::MAX)
+}
+
+fn held(wait: Duration) {
+    // The end goes in before the count, so a reader that sees the count sees the end too.
+    HELD_UNTIL_MS.fetch_max(ms_from_start(wait), Ordering::SeqCst);
+    HELD.fetch_add(1, Ordering::SeqCst);
+}
+
+/// The count of icons the SVG decoder could not draw yet: one that changed over a decode says
+/// the decode may have been one of them.
+pub(super) fn held_count() -> u64 {
+    HELD.load(Ordering::SeqCst)
+}
+
+/// The count of icons the SVG decoder could not draw yet, when it is no longer `seen` and the
+/// decoder draws again: a cache forgets the misses it took since it last saw the count.
+pub(super) fn held_misses_over(seen: u64) -> Option<u64> {
+    let held = HELD.load(Ordering::SeqCst);
+    let over = ms_from_start(Duration::ZERO) >= HELD_UNTIL_MS.load(Ordering::SeqCst);
+    (held != seen && over).then_some(held)
+}
+
+/// The SVG `bytes` drawn at each of `sizes`, each within 1..=[`MAX_ICON_DIMENSION`].
+fn decode_svg(path: &Path, bytes: &[u8], sizes: &[u32], images: bool) -> Vec<Option<Canvas>> {
+    let drawn = match SVG_DECODER.get() {
+        Some(decoder) => decoder(bytes, sizes, images),
+        None => Ok((sizes.iter())
+            .map(|&px| reprisesvg::draw(bytes, px, images).map(|image| image.pixels))
+            .collect()),
+    };
+    let drawn = match drawn {
+        Ok(drawn) => drawn,
+        Err(wait) => {
+            log::debug!(
+                "icon {}: not drawn, the svg decoder is down",
+                path.display()
+            );
+            if let Some(wait) = wait {
+                held(wait);
+            }
+            return vec![None; sizes.len()];
+        }
+    };
+    let mut drawn = drawn.into_iter();
+    let mut canvas = |px: u32| {
+        let pixels = drawn
+            .next()
+            .unwrap_or_else(|| Err("no picture drawn".into()));
+        match pixels {
+            Ok(pixels) if pixels.len() == px as usize * px as usize => {
+                let mut c = Canvas::new(px, px);
+                c.pixels = pixels;
+                Some(c)
+            }
+            Ok(pixels) => {
+                let n = pixels.len();
+                log::warn!("icon {}: {n} pixels drawn for {px} px", path.display());
                 None
             }
-            Err(e) => {
-                log::warn!("icon {}: no thread to draw the svg on: {e}", path.display());
+            Err(why) => {
+                log::warn!("icon {}: {why}", path.display());
                 None
             }
         }
-    })
-}
-
-/// An SVG icon built and drawn at `px` on the calling thread.
-fn draw_svg(path: &Path, bytes: &[u8], px: u32, images: bool) -> Option<Canvas> {
-    let image = reprisesvg::draw(bytes, px, images)
-        .inspect_err(|why| log::warn!("icon {}: {why}", path.display()))
-        .ok()?;
-    if image.drawn_side < px {
-        let side = image.drawn_side;
-        log::debug!("icon {}: drawn at {side} px for {px}", path.display());
-    }
-    let mut c = Canvas::new(image.side, image.side);
-    c.pixels = image.pixels;
-    Some(c)
+    };
+    sizes.iter().map(|&px| canvas(px)).collect()
 }
 
 /// Decode a PNG, JPEG or SVG and resample to `px` square. XPM is not decoded. Sizes past
@@ -388,6 +435,32 @@ pub fn decode_bytes(path: &Path, bytes: &[u8], px: u32, images: bool) -> Option<
     decode_read(path, bytes, px, images)
 }
 
+/// [`decode_bytes`] at each of `sizes`, an SVG drawn at all of them in one go.
+pub fn decode_bytes_at(
+    path: &Path,
+    bytes: &[u8],
+    sizes: &[u32],
+    images: bool,
+) -> Vec<Option<Canvas>> {
+    let fits = |px: &u32| (1..=MAX_ICON_DIMENSION).contains(px);
+    if bytes.starts_with(PNG_SIGNATURE) || bytes.starts_with(JPEG_SIGNATURE) {
+        return (sizes.iter())
+            .map(|&px| decode_read(path, bytes, px, images))
+            .collect();
+    }
+    let fitting: Vec<u32> = sizes.iter().copied().filter(fits).collect();
+    let mut drawn = decode_svg(path, bytes, &fitting, images).into_iter();
+    (sizes.iter())
+        .map(|px| {
+            if fits(px) {
+                drawn.next().flatten()
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
 fn decode_read(path: &Path, bytes: &[u8], px: u32, images: bool) -> Option<Canvas> {
     if px == 0 || px > MAX_ICON_DIMENSION {
         return None;
@@ -398,7 +471,7 @@ fn decode_read(path: &Path, bytes: &[u8], px: u32, images: bool) -> Option<Canva
     } else if bytes.starts_with(JPEG_SIGNATURE) {
         decode_jpeg(path, bytes, px)
     } else {
-        decode_svg(path, bytes, px, images)
+        decode_svg(path, bytes, &[px], images).pop().flatten()
     }
 }
 

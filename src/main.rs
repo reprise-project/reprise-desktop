@@ -352,6 +352,7 @@ fn main() {
     reprisebus::journal::builder("info,zbus=warn,smithay=warn", journal::init()).init();
     reprisebus::journal::log_panics();
     logbridge::install();
+    reprisekit::icontheme::set_svg_decoder(reprise_decode_protocol::svgclient::icon_decoder());
     if !locale.is_empty() {
         log::info!("locale from locale.conf: {locale:?}");
     }

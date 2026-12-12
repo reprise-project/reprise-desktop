@@ -13,4 +13,5 @@ workspace = true
 
 [dependencies]
 libc.workspace = true
+log.workspace = true
 repriseconfine = { path = "../repriseconfine" }
