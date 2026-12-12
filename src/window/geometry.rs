@@ -270,7 +270,8 @@ impl State {
     }
 }
 
-/// A layout rect as X carries it: 16-bit origin, size >= 1, saturated.
+/// A layout rect saturated to a 16-bit origin and a size >= 1; Smithay saturates it again in X
+/// pixels after the client scale.
 pub(crate) fn x11_geometry(x: i32, y: i32, w: i32, h: i32) -> (i16, i16, u16, u16) {
     let pos = |v: i32| v.clamp(i16::MIN as i32, i16::MAX as i32) as i16;
     let len = |v: i32| v.clamp(1, u16::MAX as i32) as u16;
