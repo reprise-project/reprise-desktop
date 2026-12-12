@@ -410,6 +410,8 @@ impl Explorer {
             keysym::RIGHT | keysym::KP_RIGHT => Some(IconMove::Right),
             keysym::HOME | keysym::KP_HOME => Some(IconMove::Home),
             keysym::END | keysym::KP_END => Some(IconMove::End),
+            keysym::PAGE_UP | keysym::KP_PAGE_UP => Some(IconMove::PageUp),
+            keysym::PAGE_DOWN | keysym::KP_PAGE_DOWN => Some(IconMove::PageDown),
             _ => None,
         };
         if let Some(dir) = dir {

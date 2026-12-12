@@ -2,14 +2,19 @@ use super::details::with_details;
 use super::scroll::ensure_visible;
 use super::{Layout, Mode, ShellView};
 use crate::controls::iconview::{self, IconMove};
+use crate::pointer::Axis;
 use crate::selection::Mods;
 
 /// Move the focus by `dir` (`iconview::move_selection`'s rule: the nearest
-/// cell in a 90-degree cone), let `mods` decide the selection, then scroll it
-/// into view; `true` when the focus or the selection moved. Details uses `details_step`.
+/// cell in a 90-degree cone; `iconview::move_page` over `lay.body` for Page Up/Down),
+/// let `mods` decide the selection, then scroll it into view; `true` when the focus or
+/// the selection moved. Details uses `details_step`.
 /// With nothing selected, a plain arrow selects a focus not yet drawn or placed by the list.
 pub fn step(sv: &mut ShellView, dir: IconMove, lay: &Layout, mods: Mods) -> bool {
-    let arrow = !matches!(dir, IconMove::Home | IconMove::End);
+    let arrow = matches!(
+        dir,
+        IconMove::Up | IconMove::Down | IconMove::Left | IconMove::Right
+    );
     if arrow
         && !mods.shift
         && !mods.ctrl
@@ -25,7 +30,17 @@ pub fn step(sv: &mut ShellView, dir: IconMove, lay: &Layout, mods: Mods) -> bool
     if matches!(sv.mode, Mode::Details) {
         return details_step(sv, dir, lay, mods);
     }
-    let next = iconview::move_selection(sv.selection.focus, &lay.cells, dir);
+    let focus = sv.selection.focus;
+    let next = match dir {
+        IconMove::PageUp | IconMove::PageDown => {
+            let (page, axis) = match sv.mode {
+                Mode::List => (lay.body.width, Axis::Horizontal),
+                _ => (lay.body.height, Axis::Vertical),
+            };
+            iconview::move_page(focus, &lay.cells, dir == IconMove::PageDown, page, axis)
+        }
+        _ => iconview::move_selection(focus, &lay.cells, dir),
+    };
     // An arrow that finds no cell past an unselected focus selects the focus, as Details does.
     let stays = next == sv.selection.focus && next.is_some_and(|i| !sv.selection.is(i));
     if next == sv.selection.focus && !stays {
@@ -38,16 +53,25 @@ pub fn step(sv: &mut ShellView, dir: IconMove, lay: &Layout, mods: Mods) -> bool
     true
 }
 
-/// Details' arm of `step`: Up/Down move a row, Home/End jump to the ends, Left/Right do nothing.
+/// Details' arm of `step`: Up/Down move a row, Page Up/Down as many rows as show, Home/End
+/// jump to the ends, Left/Right do nothing.
 fn details_step(sv: &mut ShellView, dir: IconMove, lay: &Layout, mods: Mods) -> bool {
-    let row_step = match dir {
-        IconMove::Up => -1,
-        IconMove::Down => 1,
-        IconMove::Home => i64::MIN / 2,
-        IconMove::End => i64::MAX / 2,
-        IconMove::Left | IconMove::Right => return false,
-    };
-    with_details(sv, lay, |lv, lv_lay| lv.step(row_step, lv_lay, mods))
+    if matches!(dir, IconMove::Left | IconMove::Right) {
+        return false;
+    }
+    with_details(sv, lay, |lv, lv_lay| {
+        let page = lv_lay.rows.max(1) as i64;
+        let row_step = match dir {
+            IconMove::Up => -1,
+            IconMove::Down => 1,
+            IconMove::PageUp => -page,
+            IconMove::PageDown => page,
+            IconMove::Home => i64::MIN / 2,
+            IconMove::End => i64::MAX / 2,
+            IconMove::Left | IconMove::Right => return false,
+        };
+        lv.step(row_step, lv_lay, mods)
+    })
 }
 
 /// Select the entry [`TypeAhead::find_in`](crate::selection::TypeAhead::find_in) picks for `ch`;

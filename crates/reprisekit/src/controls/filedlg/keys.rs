@@ -566,6 +566,8 @@ impl FileDlg {
             form::Key::Right => IconMove::Right,
             form::Key::Home => IconMove::Home,
             form::Key::End => IconMove::End,
+            form::Key::PageUp => IconMove::PageUp,
+            form::Key::PageDown => IconMove::PageDown,
             _ => return Event::None,
         };
         let mods = self.sel_mods(mods);

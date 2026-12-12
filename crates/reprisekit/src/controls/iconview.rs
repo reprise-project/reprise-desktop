@@ -10,6 +10,7 @@ use crate::access::accesskit::{Action, NodeId, Role};
 use crate::access::{self, Tree};
 use crate::icon;
 use crate::look::widgets::item;
+use crate::pointer::Axis;
 use crate::raster::{Canvas, Rect};
 use crate::text::{Align, CaretBar, TextRenderer, highlight_by};
 use crate::textedit::{Caret, Preedit, TextEdit};
@@ -266,16 +267,28 @@ pub enum IconMove {
     Right,
     Home,
     End,
+    PageUp,
+    PageDown,
 }
 
 /// The icon `dir` selects from `current` among icons laid out at `cells`: the
 /// nearest (earlier on a tie) inside a 90-degree cone in that direction; nothing
-/// in the cone keeps the selection. Home/End pick first/last. With nothing
-/// selected the first icon (last for Up/Left/End). None only when there are no icons.
+/// in the cone keeps the selection. Home/End pick first/last; Page Up/Down are
+/// [`move_page`] over a page as tall as every row. With nothing selected the first
+/// icon (last for Up/Left/End/PageUp). None only when there are no icons.
 pub fn move_selection(current: Option<usize>, cells: &[Rect], dir: IconMove) -> Option<usize> {
     let count = cells.len();
     if count == 0 {
         return None;
+    }
+    if let IconMove::PageUp | IconMove::PageDown = dir {
+        return move_page(
+            current,
+            cells,
+            dir == IconMove::PageDown,
+            i32::MAX,
+            Axis::Vertical,
+        );
     }
     let Some((i, &from)) = current.and_then(|i| Some((i, cells.get(i)?))) else {
         return Some(match dir {
@@ -290,7 +303,9 @@ pub fn move_selection(current: Option<usize>, cells: &[Rect], dir: IconMove) -> 
             IconMove::Left => (-dx, dy),
             IconMove::Down => (dy, dx),
             IconMove::Up => (-dy, dx),
-            IconMove::Home | IconMove::End => unreachable!(),
+            IconMove::Home | IconMove::End | IconMove::PageUp | IconMove::PageDown => {
+                unreachable!()
+            }
         };
         (forward > 0 && lateral.abs() <= forward).then_some(dx * dx + dy * dy)
     };
@@ -305,6 +320,92 @@ pub fn move_selection(current: Option<usize>, cells: &[Rect], dir: IconMove) -> 
             .map(|(_, j)| j)
             .or(Some(i)),
     }
+}
+
+/// The icon Page Down (`forward`) or Page Up selects from `current` among `cells` in a view
+/// `page` px long on `axis`: rows run down `Vertical`, List's columns across `Horizontal`.
+/// It keeps the column and moves as many rows as fit whole in `page` (at least one), stopping
+/// at the column's end; a column that ends before the row it reaches takes that row's nearest
+/// cell. On the last row Page Down takes its last icon, on the first row Page Up its first.
+/// With nothing selected the first icon (last for Page Up). None only when there are no icons.
+pub fn move_page(
+    current: Option<usize>,
+    cells: &[Rect],
+    forward: bool,
+    page: i32,
+    axis: Axis,
+) -> Option<usize> {
+    let count = cells.len();
+    if count == 0 {
+        return None;
+    }
+    let Some(&from) = current.and_then(|i| cells.get(i)) else {
+        return Some(if forward { 0 } else { count - 1 });
+    };
+    let span = |r: &Rect| -> (i64, i64) {
+        match axis {
+            Axis::Vertical => (r.y as i64, r.bottom() as i64),
+            Axis::Horizontal => (r.x as i64, r.right() as i64),
+        }
+    };
+    let across = |r: &Rect| match axis {
+        Axis::Vertical => r.x,
+        Axis::Horizontal => r.y,
+    };
+    let mut rows = std::collections::BTreeMap::<i64, i64>::new();
+    for c in cells {
+        let (start, end) = span(c);
+        let e = rows.entry(start).or_insert(end);
+        *e = (*e).max(end);
+    }
+    let rows: Vec<(i64, i64)> = rows.into_iter().collect();
+    let k = rows.partition_point(|r| r.0 < span(&from).0);
+    let row_of = |start: i64| {
+        cells
+            .iter()
+            .enumerate()
+            .filter(move |(_, c)| span(c).0 == start)
+    };
+    let page = page as i64;
+    let far = if forward {
+        let ahead = &rows[k + 1..];
+        let Some(&(first, _)) = ahead.first() else {
+            return row_of(rows[k].0)
+                .max_by_key(|(j, c)| (across(c), *j))
+                .map(|(j, _)| j);
+        };
+        k + ahead
+            .iter()
+            .take_while(|r| r.1 - first <= page)
+            .count()
+            .max(1)
+    } else {
+        let behind = &rows[..k];
+        let Some(&(_, end)) = behind.last() else {
+            return row_of(rows[k].0)
+                .min_by_key(|(j, c)| (across(c), *j))
+                .map(|(j, _)| j);
+        };
+        k - behind
+            .iter()
+            .rev()
+            .take_while(|r| end - r.0 <= page)
+            .count()
+            .max(1)
+    };
+    let (lo, hi) = (rows[far.min(k)].0, rows[far.max(k)].0);
+    let column = cells
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| across(c) == across(&from) && span(c).0 != rows[k].0)
+        .filter(|(_, c)| (lo..=hi).contains(&span(c).0))
+        .map(|(j, c)| ((span(c).0 - rows[k].0).abs(), j))
+        .max();
+    column.map(|(_, j)| j).or_else(|| {
+        row_of(rows[far].0)
+            .min_by_key(|(j, c)| ((across(c) - across(&from)).abs(), *j))
+            .map(|(j, _)| j)
+    })
 }
 
 /// [`move_selection`] over icons at free cells, as on the desktop: Home and End pick the first
@@ -1517,6 +1618,64 @@ mod tests {
         assert_eq!(mv(Some(2), Home), Some(0));
         assert_eq!(mv(Some(0), End), Some(4));
         assert_eq!(move_selection(None, &[], Down), None);
+    }
+
+    #[test]
+    fn page_moves_keep_the_column_and_end_on_the_first_and_last_icons() {
+        // Four 50x40 cells a row, 38 icons: the last row holds 36 and 37. A 130 px page shows
+        // three whole rows.
+        let cells: Vec<Rect> = (0..38)
+            .map(|i| Rect::new((i % 4) * 50, (i / 4) * 40, 50, 40))
+            .collect();
+        let pg = |cur, forward| move_page(cur, &cells, forward, 130, Axis::Vertical);
+        assert_eq!(pg(Some(1), true), Some(13), "three rows down, same column");
+        assert_eq!(pg(Some(13), false), Some(1), "three rows up");
+        assert_eq!(
+            pg(Some(29), true),
+            Some(37),
+            "the column's end within the page"
+        );
+        assert_eq!(pg(Some(35), true), Some(37), "the last row's nearest cell");
+        assert_eq!(pg(Some(36), true), Some(37), "the last row's last icon");
+        assert_eq!(pg(Some(37), true), Some(37));
+        assert_eq!(pg(Some(37), false), Some(25));
+        assert_eq!(pg(Some(6), false), Some(2), "up to the first row");
+        assert_eq!(pg(Some(2), false), Some(0), "the first row's first icon");
+        assert_eq!(pg(None, true), Some(0));
+        assert_eq!(pg(None, false), Some(37));
+        assert_eq!(move_page(Some(0), &[], true, 130, Axis::Vertical), None);
+        assert_eq!(
+            move_page(Some(1), &cells, true, 10, Axis::Vertical),
+            Some(5),
+            "a page shorter than a row still moves one"
+        );
+        assert_eq!(
+            move_selection(Some(1), &cells, IconMove::PageDown),
+            Some(37),
+            "a view that never scrolls is one page"
+        );
+        assert_eq!(move_selection(Some(37), &cells, IconMove::PageUp), Some(1));
+    }
+
+    #[test]
+    fn horizontal_page_moves_step_whole_columns_and_keep_the_row() {
+        // List's columns: five 20 px rows each, 60, 60 and 80 px wide.
+        let xs = [(0, 60), (60, 60), (120, 80)];
+        let cells: Vec<Rect> = (0..15)
+            .map(|i| {
+                let (x, w) = xs[i / 5];
+                Rect::new(x, (i as i32 % 5) * 20, w, 20)
+            })
+            .collect();
+        let pg = |cur, forward, page| move_page(Some(cur), &cells, forward, page, Axis::Horizontal);
+        assert_eq!(pg(2, true, 150), Some(12), "60 + 80 px fit in 150");
+        assert_eq!(
+            pg(2, true, 130),
+            Some(7),
+            "the 80 px column does not fit after 60"
+        );
+        assert_eq!(pg(12, false, 130), Some(2), "both 60 px columns fit");
+        assert_eq!(pg(12, true, 130), Some(14), "the last column's last icon");
     }
 
     #[test]

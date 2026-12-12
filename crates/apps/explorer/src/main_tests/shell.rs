@@ -1169,3 +1169,23 @@ fn the_error_box_and_the_delete_prompt_are_alert_dialogs() {
     assert!(matches!(ex.dialog(), Some(Dialog::Confirm(_))));
     assert_eq!(role(&ex, &ctx), Role::AlertDialog, "the delete prompt");
 }
+
+#[test]
+fn page_down_and_page_up_move_the_views_selection() {
+    use reprisekit::textedit::keysym;
+    let dir = tempfile::tempdir().expect("a temp dir");
+    for name in ["a.txt", "b.txt", "c.txt"] {
+        std::fs::write(dir.path().join(name), "x").expect("write");
+    }
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.sv.selection.set_only(Some(0));
+    press(&mut ex, keysym::PAGE_DOWN, &mut ctx);
+    assert_eq!(
+        ex.sv.selection.single(),
+        Some(2),
+        "a one-page folder's last file"
+    );
+    press(&mut ex, keysym::KP_PAGE_UP, &mut ctx);
+    assert_eq!(ex.sv.selection.single(), Some(0));
+}
