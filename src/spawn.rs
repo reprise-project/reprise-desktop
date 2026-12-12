@@ -430,6 +430,8 @@ impl SessionEnv {
             ("XCURSOR_THEME", self.cursor.0.clone()),
             ("XCURSOR_SIZE", self.cursor.1.to_string()),
             (reprisefs::sysinfo::RENDERER_ENV, self.renderer.into()),
+            (reprisefs::sysinfo::VERSION_ENV, crate::version().into()),
+            (reprisefs::sysinfo::EXE_ENV, crate::exe().into()),
             (reprisefs::configfile::ENV, self.config.clone()),
             // GTK3 opens its file dialogs through the portal.
             ("GTK_USE_PORTAL", "1".into()),
@@ -2180,6 +2182,8 @@ mod tests {
             "XCURSOR_THEME",
             "XCURSOR_SIZE",
             reprisefs::sysinfo::RENDERER_ENV,
+            reprisefs::sysinfo::VERSION_ENV,
+            reprisefs::sysinfo::EXE_ENV,
             reprisefs::configfile::ENV,
             "GTK_USE_PORTAL",
             "DISPLAY",

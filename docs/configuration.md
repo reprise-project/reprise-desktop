@@ -34,7 +34,7 @@ If the file is broken when you log in, Reprise starts with the defaults.
 | `[window_snapping]`, `[windows]` | Snapping, layouts, tabs, shake, window memory and inactive dimming |
 | `[[window_rules]]` | Per-program size, position, screen, desktop and state (`from_menu = true`) |
 | `[session]` | Session restore and leftover programs |
-| `[updates]` | `restart_notice` for kernel updates or `/run/reboot-required` (on by default) |
+| `[updates]` | `restart_notice` for kernel updates, `/run/reboot-required` or a Reprise upgrade (on by default) |
 | `[keyboard]`, `[mouse]`, `[touchpad]`, `[touchscreen]`, `[gestures]` | Input device settings |
 | `[shortcut_overlay]` | Shortcut sheet shown when holding Super and its hold delay |
 | `[[tablets]]`, `[[tablet_pads]]` | Tablet output mapping, aspect ratio, pad buttons, rings and strips |

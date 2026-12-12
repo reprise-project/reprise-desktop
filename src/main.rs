@@ -282,6 +282,16 @@ fn version() -> &'static str {
     LINE.get_or_init(|| version_line(env!("CARGO_PKG_VERSION"), option_env!("REPRISE_BUILD")))
 }
 
+/// The binary this compositor started from; empty when the kernel does not say.
+fn exe() -> &'static str {
+    static EXE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    EXE.get_or_init(|| {
+        std::env::current_exe()
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    })
+}
+
 /// Reprise: a Wayland desktop with a classic retro look
 #[derive(Parser)]
 #[command(name = "reprise", version = version())]
@@ -328,6 +338,8 @@ struct Cli {
 }
 
 fn main() {
+    // Before an upgrade can replace the binary, which leaves /proc/self/exe naming a deleted file.
+    exe();
     // Before the journal takes stdout, so --version and --help print where they were asked.
     let cli = Cli::parse();
     let locale = spawn::take_user_locale();

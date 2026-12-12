@@ -530,7 +530,7 @@ mod tests {
     }
 
     #[test]
-    fn a_restart_only_reprise_asked_for_says_logging_off_is_enough() {
+    fn a_reprise_upgrade_says_logging_off_is_enough() {
         let line = headline(&Phase::RestartDue(Due::Reprise), &[], 0);
         assert!(line.starts_with("Reprise was updated. Log off"), "{line}");
         let (summary, body) = restart_balloon(Due::Reprise);

@@ -1,10 +1,10 @@
 //! Both PKGBUILDs build reprise-apps, link every program crate to it (or build and install it on
 //! its own) and install every desktop entry and polkit file, CI installs their dependencies, the
-//! .deb's postinst applies every sysusers and tmpfiles file, an upgrade of either package raises
-//! the restart notice, the .deb's password stacks never reach a fingerprint reader, the time zone
-//! polkit rule allows one action only, the desktop entries file only programs with a settings
-//! window under Settings, every entry with a window at start asks for startup notification, and
-//! both packages ship the third-party notices.
+//! .deb's postinst applies every sysusers and tmpfiles file, an upgrade of either package leaves
+//! the system's restart flag alone, the .deb's password stacks never reach a fingerprint reader,
+//! the time zone polkit rule allows one action only, the desktop entries file only programs with
+//! a settings window under Settings, every entry with a window at start asks for startup
+//! notification, and both packages ship the third-party notices.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -549,55 +549,34 @@ fn both_packages_ship_the_third_party_notices() {
     );
 }
 
-/// The flag Software Updates watches for a restart the system needs.
-const RESTART_FLAG: &str = "/run/reboot-required";
+/// Every file under `dir`, folders followed.
+fn files_under(dir: &Path) -> Vec<std::path::PathBuf> {
+    let mut files = Vec::new();
+    for e in std::fs::read_dir(dir).expect("folder lists") {
+        let path = e.expect("folder entry").path();
+        match path.is_dir() {
+            true => files.extend(files_under(&path)),
+            false => files.push(path),
+        }
+    }
+    files
+}
 
+/// A Reprise upgrade needs a new session, which Software Updates tells by version: the system's
+/// restart flag stays for what needs a reboot.
 #[test]
-fn an_upgrade_of_either_package_raises_the_restart_notice() {
-    let hook = "data/libalpm/hooks/reprise-upgrade.hook";
-    let text = std::fs::read_to_string(root().join(hook)).unwrap();
-    let lines: Vec<&str> = text.lines().map(str::trim).collect();
-    for line in [
-        "Operation = Upgrade",
-        "Type = Path",
-        "Target = usr/bin/reprise",
-        "When = PostTransaction",
-        &format!(
-            "Exec = /bin/sh -c 'touch {RESTART_FLAG} && {{ grep -qsx reprise {RESTART_FLAG}.pkgs || echo reprise >>{RESTART_FLAG}.pkgs; }}'"
-        ),
-    ] {
-        assert!(lines.contains(&line), "{hook} has {line:?}");
+fn an_upgrade_leaves_the_systems_restart_flag_alone() {
+    let flag = b"/run/reboot-required";
+    for dir in ["packaging", "data"] {
+        for path in files_under(&root().join(dir)) {
+            let bytes = std::fs::read(&path).expect("file reads");
+            assert!(
+                !bytes.windows(flag.len()).any(|w| w == flag),
+                "{} leaves /run/reboot-required alone",
+                path.display()
+            );
+        }
     }
-    for path in PKGBUILDS {
-        let text = std::fs::read_to_string(root().join(path)).expect("PKGBUILD reads");
-        let install = format!(
-            r#"install -Dm644 {hook} "$pkgdir/usr/share/libalpm/hooks/reprise-upgrade.hook""#
-        );
-        assert!(
-            text.lines().any(|l| l.trim() == install),
-            "{path} installs {hook}"
-        );
-    }
-    let build = std::fs::read_to_string(root().join("packaging/deb/build.sh")).unwrap();
-    assert!(
-        build
-            .lines()
-            .any(|l| l.trim() == r#"rm -r "$root/usr/share/libalpm""#),
-        "the .deb leaves pacman's hook out"
-    );
-    let postinst = std::fs::read_to_string(root().join("packaging/deb/postinst")).unwrap();
-    let upgrade = postinst
-        .split(r#"if [ -n "$2" ]"#)
-        .nth(1)
-        .expect("the postinst has a branch for an upgrade");
-    assert!(
-        upgrade.contains(&format!("touch {RESTART_FLAG}")),
-        "the postinst raises {RESTART_FLAG} on an upgrade"
-    );
-    assert!(
-        upgrade.contains(&format!("{RESTART_FLAG}.pkgs")),
-        "and names the package"
-    );
 }
 
 #[test]
