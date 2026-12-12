@@ -36,6 +36,7 @@ menu-rotate-ccw = Rotate C&ounterclockwise
 menu-flip-horizontal = Flip &Horizontal
 menu-flip-vertical = Flip &Vertical
 menu-resize = Re&size...
+menu-about = &About Image Viewer
 
 ## The command bar
 command-file = File
@@ -75,6 +76,9 @@ resize-too-large =
         [filter] The picture is too large to resize with this filter.
        *[size] The picture is too large to resize to this size.
     }
+
+## Help > About
+title-about = About Image Viewer
 
 ## The picture area and the status bar
 no-picture = No picture is open.

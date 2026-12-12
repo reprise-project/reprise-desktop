@@ -10,3 +10,7 @@ menu-view = &View
 menu-standard = &Standard
 menu-scientific = S&cientific
 menu-history = &History
+menu-about = &About Calculator
+
+## The About box's title
+title-about = About Calculator

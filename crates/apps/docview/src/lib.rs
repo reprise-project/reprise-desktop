@@ -44,6 +44,7 @@ use std::sync::mpsc::Receiver;
 use client::{DEADLINES, OpenError, PageError, Program};
 use menu::menus;
 use proto::{Ask, Entry};
+use repriseapp::about::AboutBox;
 use repriseapp::filedlg::Host;
 use repriseapp::keys::AltArm;
 use repriseapp::oneshot::NoticeBox;
@@ -212,6 +213,8 @@ struct Viewer {
     forms: Theme,
     warn_icon: Option<Canvas>,
     info_icon: Option<Canvas>,
+    app_icon: Option<Canvas>,
+    about: AboutBox,
     recent: Recent,
 }
 
@@ -280,6 +283,8 @@ impl Viewer {
             forms: Theme::default(),
             warn_icon: None,
             info_icon: None,
+            app_icon: None,
+            about: AboutBox::default(),
             recent: Recent::at(DESKTOP, None),
         };
         v.sync_menus();
@@ -471,6 +476,9 @@ impl Viewer {
         if self.info_icon.is_none() {
             self.info_icon = ctx.icons.get("dialog-information", 32);
         }
+        if self.app_icon.is_none() {
+            self.app_icon = ctx.icons.get("x-office-document", 32);
+        }
         self.host.icons.prime(&mut ctx.icons);
     }
 
@@ -530,6 +538,7 @@ impl App for Viewer {
                 modal: true,
             });
         }
+        kids.extend(self.about.child(&self.forms));
         kids
     }
 
@@ -542,6 +551,7 @@ impl App for Viewer {
         let reply = match win {
             w if self.printing.owns(w) => self.print_event(w, ev, ctx),
             w if self.error.owns(w) => self.error.event(w, &ev, &self.dialog_text, &self.forms),
+            w if self.about.owns(w) => self.about.event(&ev, &self.dialog_text, &self.forms),
             OPEN => self.open_event(ev, ctx),
             FIND => self.find_event(ev, ctx),
             _ => self.main_event(ev, ctx),
@@ -558,6 +568,7 @@ impl App for Viewer {
         match win {
             w if self.printing.owns(w) => self.printing.draw(w, c, ctx),
             w if self.error.owns(w) => self.error.draw(c, &self.forms, &self.dialog_text),
+            w if self.about.owns(w) => self.about.draw(c, &self.forms, &self.dialog_text),
             FIND => self.draw_find(c),
             OPEN => {
                 if let Some(d) = &self.open {
@@ -656,6 +667,7 @@ impl Extended for Viewer {
         match win {
             w if self.printing.owns(w) => self.printing.access(w, tree, ctx),
             w if self.error.owns(w) => self.error.access(tree, dt, forms),
+            w if self.about.owns(w) => self.about.access(tree, dt, forms),
             FIND => self.access_find(tree),
             OPEN => {
                 if let Some(d) = &self.open {

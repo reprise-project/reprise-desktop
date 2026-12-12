@@ -1,11 +1,17 @@
-//! The strings every Reprise About box shows and the `/proc` and `/sys` reads behind them; parsing is split from IO so it can be tested on fixture text. The small box goes through [`fields`], reprise-about shows the system view from [`SystemFacts`].
+//! The strings every Reprise About box shows and the `/proc` and `/sys` reads behind them; parsing is split from IO so it can be tested on fixture text. The small box goes through [`fields`] ([`AboutBox`] opens it from [`help_menu`]), reprise-about shows the system view from [`SystemFacts`].
 
 use crate::heads::Head;
+use crate::oneshot::{self, Shown, Step};
+use crate::{Child, Event, Reply, WinId};
 use reprisefs::sysinfo::{cpu_model, mem_total_kb};
-use reprisekit::controls::aboutbox::{Fields, Group};
+use reprisekit::access::Tree;
+use reprisekit::controls::aboutbox::{self, Fields, Group, OK};
+use reprisekit::controls::form::{self, Form};
+use reprisekit::controls::menu::MenuItem;
 use reprisekit::interface::Interface;
 use reprisekit::raster::Canvas;
-use reprisekit::text::escape_mnemonic;
+use reprisekit::text::{TextRenderer, escape_mnemonic};
+use reprisekit::theme::Theme;
 use reprisekit::tr;
 
 /// The build id a package compiles in (its PKGBUILD exports `REPRISE_BUILD`); unset in a plain cargo build. The binary reads the variable and hands it over ([`set_build`]), so a new id recompiles the binary crate alone.
@@ -21,6 +27,107 @@ pub fn set_build(id: Option<&'static str>) {
 /// Every string an About box shows for `product` (the row under the banner) wearing `icon` (32x32; `None` leaves the slot empty).
 pub fn fields(product: &str, icon: Option<Canvas>) -> Fields {
     Machine::read().fields(product, icon)
+}
+
+/// The row of [`help_menu`] that opens the About box.
+pub const HELP_ABOUT: usize = 2;
+
+/// A program's Help menu: Help Topics, greyed, then `about` at [`HELP_ABOUT`].
+pub fn help_menu(about: &str) -> (String, Vec<MenuItem>) {
+    let rows = vec![
+        MenuItem::item(&tr!("menu-help-topics")).enabled(false),
+        MenuItem::Separator,
+        MenuItem::item(about),
+    ];
+    (tr!("menu-help"), rows)
+}
+
+/// The window an [`AboutBox`] opens.
+pub const ABOUT: WinId = WinId::named("about");
+
+/// A program's About box, opened from Help > About. The program lists [`AboutBox::child`] and
+/// routes the window [`AboutBox::owns`] here, as for a [`NoticeBox`](crate::oneshot::NoticeBox).
+#[derive(Default)]
+pub struct AboutBox(Option<Open>);
+
+struct Open {
+    title: String,
+    fields: Fields,
+    shown: Shown,
+}
+
+impl AboutBox {
+    /// Opens the box titled `title`, naming `product` under the banner beside `icon`; the
+    /// machine's rows are read now.
+    pub fn open(&mut self, title: String, product: &str, icon: Option<Canvas>) {
+        self.0 = Some(Open {
+            title,
+            fields: fields(product, icon),
+            shown: Shown::default(),
+        });
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.0.is_some()
+    }
+
+    pub fn owns(&self, win: WinId) -> bool {
+        win == ABOUT
+    }
+
+    /// The box's window while it is open, sized for `theme`'s text.
+    pub fn child(&self, theme: &Theme) -> Option<Child> {
+        let open = self.0.as_ref()?;
+        Some(Child {
+            id: ABOUT,
+            title: open.title.clone(),
+            size: theme.text.size(aboutbox::CLIENT),
+            fixed: true,
+            modal: true,
+        })
+    }
+
+    /// Laid out at 100%, the banner drawn at `theme`'s text size.
+    fn form(fields: &Fields, text: &TextRenderer, theme: &Theme) -> Form {
+        let u = theme.text;
+        let px = u.base_px(theme.fonts.size_px);
+        let mut f = aboutbox::form(fields, text, px);
+        let w = u.len(aboutbox::CLIENT.0);
+        f.set_picture("banner", aboutbox::banner_wide(text, px, w, u));
+        f
+    }
+
+    /// An event for the box's window; OK, Esc and closing take it down.
+    pub fn event(&mut self, ev: &Event, text: &TextRenderer, theme: &Theme) -> Reply {
+        let Some(open) = &self.0 else {
+            return Reply::none();
+        };
+        let build = || AboutBox::form(&open.fields, text, theme);
+        match oneshot::event(ev, text, theme, &open.shown, build) {
+            Step::Closed
+            | Step::Out(form::Event::Cancel | form::Event::Default | form::Event::Pressed(OK)) => {
+                self.0 = None;
+                Reply::redraw_all()
+            }
+            Step::None | Step::Out(form::Event::None) => Reply::none(),
+            Step::Redraw | Step::Out(_) => Reply::redraw(),
+        }
+    }
+
+    pub fn draw(&self, c: &mut Canvas, theme: &Theme, text: &TextRenderer) {
+        if let Some(open) = &self.0 {
+            let f = AboutBox::form(&open.fields, text, theme);
+            open.shown.draw(c, theme, text, f);
+        }
+    }
+
+    pub fn access(&self, tree: &mut Tree, text: &TextRenderer, theme: &Theme) {
+        if let Some(open) = &self.0 {
+            let f = AboutBox::form(&open.fields, text, theme);
+            f.drawn_with(&theme.paint());
+            oneshot::access_form(&f, tree, text, theme.fonts.size_px);
+        }
+    }
 }
 
 /// The machine's rows of an About box, read once. A fact that cannot be read is left empty, which blanks its row without moving the layout.

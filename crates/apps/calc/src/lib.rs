@@ -6,8 +6,11 @@ reprisebus::test_session!();
 
 reprisekit::strings!("calc");
 
+use repriseapp::about::{AboutBox, HELP_ABOUT, help_menu};
 use repriseapp::keys::{AltArm, form_input};
-use repriseapp::{App, BTN_MIDDLE, Ctx, Event, Extended, KeyInput, PointerInput, Reply, WinId};
+use repriseapp::{
+    App, BTN_MIDDLE, Child, Ctx, Event, Extended, KeyInput, MAIN, PointerInput, Reply, WinId,
+};
 use reprisekit::access::{ROOT, Tree};
 use reprisekit::controls::calculator::{self, Calc, Mode, Press};
 use reprisekit::controls::form::{self, Form};
@@ -23,6 +26,7 @@ use reprisekit::tr;
 mod title {
     pub const EDIT: usize = 0;
     pub const VIEW: usize = 1;
+    pub const HELP: usize = 2;
 }
 
 mod row {
@@ -31,6 +35,7 @@ mod row {
     pub const STANDARD: usize = 0;
     pub const SCIENTIFIC: usize = 1;
     pub const HISTORY: usize = 3;
+    pub const ABOUT: usize = super::HELP_ABOUT;
 }
 
 fn menus() -> Vec<(String, Vec<MenuItem>)> {
@@ -54,6 +59,7 @@ fn menus() -> Vec<(String, Vec<MenuItem>)> {
                 mi(tr!("menu-history"), Some("Ctrl+H")),
             ],
         ),
+        help_menu(&tr!("menu-about")),
     ]
 }
 
@@ -63,6 +69,10 @@ struct Calculator {
     form: Form,
     bar: Bar,
     alt_arm: AltArm,
+    about: AboutBox,
+    app_icon: Option<Canvas>,
+    /// The forms theme of the last event, which the About box's window is sized for.
+    forms: Theme,
     /// The client size last asked for.
     asked: (i32, i32),
 }
@@ -76,6 +86,9 @@ impl Calculator {
             history: false,
             bar: Bar::new(menus()),
             alt_arm: AltArm::default(),
+            about: AboutBox::default(),
+            app_icon: None,
+            forms: Theme::default(),
             asked: (0, 0),
         };
         c.sync_menus();
@@ -157,6 +170,10 @@ impl Calculator {
             (title::VIEW, row::HISTORY) => {
                 self.history = !self.history;
                 self.relayout();
+                Reply::redraw()
+            }
+            (title::HELP, row::ABOUT) => {
+                (self.about).open(tr!("title-about"), &tr!("name"), self.app_icon.clone());
                 Reply::redraw()
             }
             _ => Reply::redraw(),
@@ -318,7 +335,18 @@ impl App for Calculator {
         self.asked
     }
 
-    fn event(&mut self, _win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
+    fn children(&self) -> Vec<Child> {
+        self.about.child(&self.forms).into_iter().collect()
+    }
+
+    fn event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
+        self.forms = ctx.forms();
+        if self.app_icon.is_none() {
+            self.app_icon = ctx.icons.get("accessories-calculator", 32);
+        }
+        if self.about.owns(win) {
+            return self.about.event(&ev, &ctx.text, &self.forms);
+        }
         self.form.origin = self.pad(ctx).1;
         let mut reply = match &ev {
             Event::Key(k) => self.key(k, &ev, ctx),
@@ -352,7 +380,10 @@ impl App for Calculator {
         reply
     }
 
-    fn draw(&mut self, _win: WinId, c: &mut Canvas, ctx: &Ctx) {
+    fn draw(&mut self, win: WinId, c: &mut Canvas, ctx: &Ctx) {
+        if self.about.owns(win) {
+            return self.about.draw(c, &ctx.forms(), &ctx.text);
+        }
         let (forms, origin) = self.pad(ctx);
         self.form.origin = origin;
         c.fill_rect(c.bounds(), forms.colors.button_face);
@@ -378,14 +409,14 @@ impl Extended for Calculator {
         true
     }
 
-    fn popup(&mut self, _win: WinId, _ctx: &Ctx) -> Option<Box<dyn Hosted + '_>> {
-        self.bar
-            .open
-            .is_some()
-            .then(|| Box::new(&mut self.bar) as Box<dyn Hosted>)
+    fn popup(&mut self, win: WinId, _ctx: &Ctx) -> Option<Box<dyn Hosted + '_>> {
+        (win == MAIN && self.bar.open.is_some()).then(|| Box::new(&mut self.bar) as Box<dyn Hosted>)
     }
 
-    fn access(&mut self, _win: WinId, tree: &mut Tree, ctx: &Ctx) {
+    fn access(&mut self, win: WinId, tree: &mut Tree, ctx: &Ctx) {
+        if self.about.owns(win) {
+            return self.about.access(tree, &ctx.text, &ctx.forms());
+        }
         let menus = self.bar.access(&self.bar_layout(ctx), tree, ROOT);
         let px = self.pad(ctx).0.fonts.size_px;
         let focus = calculator::access(&self.form, &self.calc, tree, ROOT, &ctx.text, px);

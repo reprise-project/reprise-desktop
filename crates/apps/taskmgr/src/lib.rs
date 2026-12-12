@@ -40,6 +40,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
+use repriseapp::about::{AboutBox, HELP_ABOUT};
 use repriseapp::asks::{Answer, Asks};
 use repriseapp::ctxmenu::{self, Popup};
 use repriseapp::detailslist::{List, Press};
@@ -384,6 +385,7 @@ enum Act {
     Header(HeaderAct<PickCol>),
     /// File > Show details for all processes, turned on or off.
     AllDetails(bool),
+    About,
 }
 
 /// The details helper behind File > Show details for all processes.
@@ -523,6 +525,8 @@ pub struct TaskMgr {
     users: userpage::UsersPage,
     net: netpage::NetPage,
     errors: NoticeBox,
+    about: AboutBox,
+    app_icon: Option<Canvas>,
     /// The details sheets open, and how many windows have been numbered for them.
     details: Vec<details::Sheet>,
     windows_opened: usize,
@@ -622,6 +626,8 @@ impl TaskMgr {
             users: userpage::UsersPage::new(uid),
             net: netpage::NetPage::new(),
             errors: NoticeBox::default(),
+            about: AboutBox::default(),
+            app_icon: None,
             details: Vec::new(),
             windows_opened: 0,
             admin: false,
@@ -692,11 +698,13 @@ impl TaskMgr {
             MenuItem::item(&tr!("menu-select-columns"))
                 .enabled(self.shown_cols(self.page()).is_some()),
         );
+        let help = repriseapp::about::help_menu(&tr!("menu-about"));
         let keep = (self.bar.active, self.bar.underline, self.bar.hot);
         self.bar = Bar::with_trees(vec![
             (tr!("menu-file"), file),
             (tr!("menu-options"), options),
             (tr!("menu-view"), view),
+            (help.0, MenuTree::flat(help.1)),
         ]);
         (self.bar.active, self.bar.underline, self.bar.hot) = keep;
     }
@@ -911,6 +919,7 @@ impl TaskMgr {
             (2, [1, i]) => Act::Speed(*Speed::ALL.get(*i)?),
             (2, [3, i]) => Act::PerCore(*i == 1),
             (2, [4]) => Act::SelectColumns,
+            (3, [HELP_ABOUT]) => Act::About,
             _ => return None,
         })
     }
@@ -945,6 +954,10 @@ impl TaskMgr {
             Act::OpenLocation => return self.proc_file(reprisefs::apps::open_location_argv),
             Act::Properties => return self.proc_file(reprisefs::apps::properties_argv),
             Act::Details => return self.open_details(),
+            Act::About => {
+                (self.about).open(tr!("title-about"), &tr!("title"), self.app_icon.clone());
+                return Reply::redraw();
+            }
             Act::EndProcess
             | Act::EndProcessTree
             | Act::Service(_)
@@ -2837,6 +2850,7 @@ impl App for TaskMgr {
             kids.extend(self.details_children(theme));
             kids.extend(self.asks.child(text, theme));
             kids.extend(self.errors.child(text, theme));
+            kids.extend(self.about.child(theme));
         }
         kids
     }
@@ -2887,12 +2901,16 @@ impl App for TaskMgr {
     fn event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
         self.forms = Some(ctx.forms());
         self.text = Some(ctx.text.clone());
+        if self.app_icon.is_none() {
+            self.app_icon = ctx.icons.get("utilities-system-monitor", 32);
+        }
         match win {
             w if self.asks.owns(w) => self.ask_event(w, ev, ctx),
             w if self.errors.owns(w) => {
                 let theme = self.forms.clone().unwrap_or_else(|| ctx.forms());
                 self.errors.event(w, &ev, &ctx.text, &theme)
             }
+            w if self.about.owns(w) => self.about.event(&ev, &ctx.text, &ctx.forms()),
             PICK => self.pick_event(ev, ctx),
             LOG => self.log_event(ev, ctx),
             w if self.owns_details(w) => self.details_event(w, ev, ctx),
@@ -2911,6 +2929,10 @@ impl App for TaskMgr {
         }
         if self.errors.owns(win) {
             self.errors.draw(c, &ctx.forms(), &ctx.text);
+            return;
+        }
+        if self.about.owns(win) {
+            self.about.draw(c, &ctx.forms(), &ctx.text);
             return;
         }
         if self.draw_details(win, c, ctx) {
@@ -2990,6 +3012,10 @@ impl repriseapp::Extended for TaskMgr {
         }
         if self.errors.owns(win) {
             self.errors.access(tree, &ctx.text, &ctx.forms());
+            return;
+        }
+        if self.about.owns(win) {
+            self.about.access(tree, &ctx.text, &ctx.forms());
             return;
         }
         if self.access_details(win, tree, ctx) {

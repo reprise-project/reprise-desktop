@@ -30,6 +30,7 @@ menu-actual-size = &Actual Size
 menu-fit-page = Fit Pag&e
 menu-fit-width = Fit &Width
 menu-status-bar = &Status Bar
+menu-about = &About Document Viewer
 
 ## The toolbar
 button-sidebar = Sidebar
@@ -69,6 +70,9 @@ open-button = &Open
 # A filter keeps its pattern in brackets: the file dialog matches names against it.
 filter-pdf = PDF Documents (*.pdf)
 filter-all = All Files (*.*)
+
+## Help > About
+title-about = About Document Viewer
 
 ## The page area and the status bar
 no-document = No document is open.
