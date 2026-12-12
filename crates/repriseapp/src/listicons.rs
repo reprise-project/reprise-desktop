@@ -83,7 +83,7 @@ impl ReadIcons {
     /// ([`ListingIcons::sizes`]) and `scale`.
     pub fn read<'a>(
         items: impl IntoIterator<Item = &'a Item>,
-        sizes: [i32; 3],
+        sizes: [i32; 4],
         scale: i32,
     ) -> ReadIcons {
         let mut files: Vec<String> = Vec::new();
@@ -224,7 +224,7 @@ impl ListIcons {
 
     /// The view now draws the `drawn` sizes ([`shellview::drawn_sizes`]): `entries` wear the theme
     /// icons fetched at those they lacked before the next frame.
-    pub fn draw(&mut self, drawn: [bool; 3], cache: &mut IconCache, entries: &mut [Entry]) {
+    pub fn draw(&mut self, drawn: [bool; 4], cache: &mut IconCache, entries: &mut [Entry]) {
         let swaps = self.icons.draw(cache, drawn);
         shellview::swap_icons(entries, &swaps);
     }
@@ -235,7 +235,7 @@ impl ListIcons {
     pub fn follow(
         &mut self,
         scale: i32,
-        sizes: [i32; 3],
+        sizes: [i32; 4],
         cache: &mut IconCache,
         entries: &mut [Entry],
         wake: &Waker,

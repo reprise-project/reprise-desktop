@@ -908,7 +908,7 @@ fn narrowing_keeps_matching_names_in_any_case_and_the_groups_still_holding_one()
         place: Place::Computer,
         listed,
         icons: Default::default(),
-        sizes: [16, 32, 48],
+        sizes: reprisekit::icontheme::LISTING_PX,
         tree: Vec::new(),
         late: None,
         templates: None,

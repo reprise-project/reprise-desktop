@@ -1559,7 +1559,13 @@ impl Explorer {
         let kind = ConfirmKind::of(paths.len(), is_dir);
         let selected = single.and_then(|i| self.sv.entries.get(i));
         let own_icon = selected
-            .and_then(|e| e.icon32.as_ref().or(e.icon.as_ref()).or(e.icon48.as_ref()))
+            .and_then(|e| {
+                e.icon32
+                    .as_ref()
+                    .or(e.icon.as_ref())
+                    .or(e.icon48.as_ref())
+                    .or(e.thumb_icon.as_ref())
+            })
             .and_then(|worn| self.list_icons.name_of(worn))
             .map(str::to_string);
         let bin = in_bin.then(|| self.selected_bin_items());
@@ -1608,7 +1614,13 @@ impl Explorer {
         let name = only.map(|it| it.label().to_string()).unwrap_or_default();
         let kind = ConfirmKind::of(roots.len(), is_dir);
         let own_icon = (single.and_then(|i| self.sv.entries.get(i)))
-            .and_then(|e| e.icon32.as_ref().or(e.icon.as_ref()).or(e.icon48.as_ref()))
+            .and_then(|e| {
+                e.icon32
+                    .as_ref()
+                    .or(e.icon.as_ref())
+                    .or(e.icon48.as_ref())
+                    .or(e.thumb_icon.as_ref())
+            })
             .and_then(|worn| self.list_icons.name_of(worn))
             .map(str::to_string);
         let names: Vec<&str> = (own_icon.as_deref().into_iter())

@@ -251,14 +251,16 @@ impl App for Pick {
         let keep = self.keep_owned();
         self.host
             .ensure_listed(&mut self.dlg, &mut ctx.icons, &keep);
-        let reply = match self.host.event(
+        let step = self.host.event(
             &mut self.dlg,
             &ev,
             &ctx.text,
             &ctx.forms(),
             ctx.size,
             &ctx.theme.metrics,
-        ) {
+        );
+        self.host.follow_view(&mut self.dlg, &mut ctx.icons);
+        let reply = match step {
             Step::Closed | Step::Out(FileEvent::Cancel) => Reply {
                 quit: true,
                 ..Default::default()

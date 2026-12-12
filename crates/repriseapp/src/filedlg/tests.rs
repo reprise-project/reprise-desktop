@@ -18,7 +18,7 @@ fn listed(
         reprisekit::icontheme::LISTING_PX,
     );
     let specials = reprisefs::places::special_folders();
-    listing(folders, id, r, icons, false, &specials).folder
+    listing(folders, id, r, icons, [true; 4], false, &specials).folder
 }
 
 fn host_in(t: &Path) -> Host {
@@ -2190,7 +2190,12 @@ fn the_dialog_draws_tiles_icons_and_thumbnails_pictures() {
         found(&drawn(&dlg), PICTURE).is_some(),
         "Tiles keeps the icon"
     );
+    assert!(
+        dlg.entries().iter().all(|e| e.thumb_icon.is_none()),
+        "no theme icon is held at the Thumbnails frame's size outside Thumbnails"
+    );
     view(&mut h, &mut dlg, Mode::Thumbnails);
+    h.follow_view(&mut dlg, &mut icons);
     settle_thumbs(&mut h, &mut dlg, &mut icons);
     let thumbnails = drawn(&dlg);
     let pic = found(&thumbnails, PIXELS).expect("the picture");
@@ -2199,8 +2204,8 @@ fn the_dialog_draws_tiles_icons_and_thumbnails_pictures() {
         found(&thumbnails, PICTURE).is_none(),
         "the picture stands for its icon"
     );
-    let r = found(&thumbnails, TEXT).expect("a 32 px icon");
-    assert_eq!((r.width, r.height), (32, 32));
+    let r = found(&thumbnails, TEXT).expect("an icon filling the frame");
+    assert_eq!((r.width, r.height), (94, 94));
 }
 
 /// Calls [`Host::take_thumbs`] until `done` holds of the dialog, as the program's loop does on

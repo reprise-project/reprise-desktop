@@ -312,7 +312,7 @@ struct Read {
     unread: Option<std::io::Error>,
     icons: ReadIcons,
     /// The sizes the icon files were decoded at ([`shellview::listing_px`]).
-    sizes: [i32; 3],
+    sizes: [i32; 4],
 }
 
 /// Folder `path`'s rows, hidden entries (unless `hidden`) and those `keep` refuses left out, with
@@ -323,7 +323,7 @@ fn read(
     hidden: bool,
     keep: impl FnMut(&Item) -> bool,
     scale: i32,
-    sizes: [i32; 3],
+    sizes: [i32; 4],
 ) -> Read {
     let globs = reprisefs::apps::mime_globs();
     let (mut rows, unread) = match reprisefs::listing::dialog_rows(&path, &globs, hidden, keep) {
@@ -353,7 +353,7 @@ struct ReadKey {
     filter: usize,
     hidden: bool,
     scale: i32,
-    sizes: [i32; 3],
+    sizes: [i32; 4],
 }
 
 impl ReadKey {
@@ -387,15 +387,24 @@ fn picks(
     }
 }
 
-/// Folder `id`'s `read` as the dialog lists it. Entries wear Explorer's icons at every size (a
-/// cold SVG a blank stand-in until it lands), with `exec_icon` a file with an execute bit the
-/// program icon, and its Tiles lines; a picture's thumbnail and a folder's own picture arrive
-/// later ([`take_thumbs`]). Every subfolder gets its own handle in `folders`.
+/// The listing sizes the dialog fetches theme icons at in `mode`. Outside Thumbnails all but its
+/// frame-filling one: a view switch the host has not yet followed ([`Host::follow_view`]) then
+/// draws the 32 px icon in the frame, never a blank cell.
+fn drawn_sizes(mode: Mode) -> [bool; 4] {
+    [true, true, true, mode == Mode::Thumbnails]
+}
+
+/// Folder `id`'s `read` as the dialog lists it. Entries wear Explorer's icons at the `drawn`
+/// sizes ([`drawn_sizes`]; a cold SVG a blank stand-in until it lands), with `exec_icon` a file
+/// with an execute bit the program icon, and its Tiles lines; a picture's thumbnail and a
+/// folder's own picture arrive later ([`take_thumbs`]). Every subfolder gets its own handle in
+/// `folders`.
 fn listing(
     folders: &mut FolderTable,
     id: FolderId,
     read: Read,
     icons: &mut IconCache,
+    drawn: [bool; 4],
     exec_icon: bool,
     specials: &[(PathBuf, &'static str)],
 ) -> Listing {
@@ -417,7 +426,9 @@ fn listing(
             }),
         })
         .collect();
-    let mut shared = ListingIcons::default().with_sizes(sizes).unread();
+    let mut shared = (ListingIcons::default().with_sizes(sizes))
+        .drawing(drawn)
+        .unread();
     let mut aliases: Vec<(String, OsString)> = Vec::new();
     let mut pictures = Vec::new();
     let mut worn = Vec::new();
@@ -440,12 +451,13 @@ fn listing(
             } else {
                 0
             };
-            let [icon, icon32, icon48] = shared.get(icons, &name);
+            let [icon, icon32, icon48, thumb_icon] = shared.get(icons, &name);
             let mut e = Entry {
                 id,
                 icon,
                 icon32,
                 icon48,
+                thumb_icon,
                 name: it.name,
                 is_dir: it.is_dir,
                 link: it.is_link,
@@ -483,11 +495,12 @@ fn found_listing(
     id: FolderId,
     read: Read,
     icons: &mut IconCache,
+    drawn: [bool; 4],
     exec_icon: bool,
     specials: &[(PathBuf, &'static str)],
 ) -> (Vec<Entry>, Vec<(String, OsString)>, ListingIcons) {
     let paths: Vec<PathBuf> = read.rows.iter().map(|r| r.item.path.clone()).collect();
-    let l = listing(folders, id, read, icons, exec_icon, specials);
+    let l = listing(folders, id, read, icons, drawn, exec_icon, specials);
     let mut aliases = Vec::new();
     let entries = (l.folder.entries.into_iter().zip(paths))
         .map(|(mut e, path)| {
@@ -2124,6 +2137,7 @@ impl Host {
             id,
             read,
             icons,
+            drawn_sizes(dlg.view()),
             self.exec_icon,
             &specials,
         );
@@ -2211,6 +2225,7 @@ impl Host {
             id,
             read,
             icons,
+            drawn_sizes(dlg.view()),
             self.exec_icon,
             &specials,
         );
@@ -2225,6 +2240,7 @@ impl Host {
                 e.icon = f.icon.clone();
                 e.icon32 = f.icon32.clone();
                 e.icon48 = f.icon48.clone();
+                e.thumb_icon = f.thumb_icon.clone();
             }
         }
         self.list_icons.listed(l.icons, icons.scale());
@@ -2285,7 +2301,9 @@ impl Host {
         K: Fn(&Item) -> bool + Clone + Send + 'static,
     {
         self.ensure_listed(dlg, &mut ctx.icons, &keep(dlg));
-        let driven = match self.event(dlg, ev, text, forms, ctx.size, &ctx.theme.metrics) {
+        let step = self.event(dlg, ev, text, forms, ctx.size, &ctx.theme.metrics);
+        self.follow_view(dlg, &mut ctx.icons);
+        let driven = match step {
             Step::Closed => Driven::Cancelled,
             Step::Redraw => Driven::Reply(Box::new(crate::Reply::redraw())),
             Step::Resize => Driven::Reply(Box::new(crate::Reply::resize())),
@@ -2438,6 +2456,7 @@ impl Host {
             id,
             found.read,
             icons,
+            drawn_sizes(Mode::Details),
             self.exec_icon,
             &specials,
         );
@@ -2446,7 +2465,15 @@ impl Host {
         }
         self.aliases.extend(aliases);
         self.list_icons.listed(worn, icons.scale());
+        self.follow_view(dlg, icons);
         true
+    }
+
+    /// The dialog's entries wear their icons at the sizes its view draws ([`drawn_sizes`]) before
+    /// the next frame. A host that routes the dialog's events itself calls it after
+    /// [`Host::event`].
+    pub fn follow_view(&mut self, dlg: &mut FileDlg, icons: &mut IconCache) {
+        (self.list_icons).draw(drawn_sizes(dlg.view()), icons, dlg.entries_mut());
     }
 
     /// Stops the search under way once the dialog no longer waits for it.

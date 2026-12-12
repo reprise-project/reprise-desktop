@@ -555,7 +555,7 @@ fn list_and_details_icons_grow_to_32_px_at_200_percent() {
 /// `sv`'s entries wearing a listing's icons at text `u` and scale `s` ([`listing_px`]): `icon`
 /// red at List and Details' size, `icon32` blue at Icons' grown one.
 fn listing_icons(sv: &mut ShellView, u: crate::theme::TextUnits, s: i32) {
-    let [list, grid, _] = listing_px(u);
+    let [list, grid, ..] = listing_px(u);
     for e in &mut sv.entries {
         e.icon = Some(Rc::new(square((list * s) as u32, Color::rgb(255, 0, 0))));
         e.icon32 = Some(Rc::new(square((grid * s) as u32, Color::rgb(0, 0, 255))));
