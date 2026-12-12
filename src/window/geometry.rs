@@ -204,8 +204,9 @@ impl State {
     }
 
     /// [`State::request_size`] keeping the window's way: a fit to its state, or its own ask.
-    pub fn request_size_kept(&mut self, w: WindowId, cw: i32, ch: i32) {
-        self.send_size(w, (cw, ch), None);
+    /// Returns the size sent.
+    pub fn request_size_kept(&mut self, w: WindowId, cw: i32, ch: i32) -> (i32, i32) {
+        self.send_size(w, (cw, ch), None)
     }
 
     /// [`State::request_size`] with `most`, the xdg bounds sent with it, capping the limits the

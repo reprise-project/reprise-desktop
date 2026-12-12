@@ -2678,3 +2678,99 @@ fn a_grouped_frame_switch_fills_the_zone_its_group_resize_left() {
         );
     }
 }
+
+/// Snaps a 300x200 window to the right half of a 1024x768 output, then drags its left edge
+/// `inward` pixels right when that is not 0. Returns the frame before full screen.
+fn snapped_right_then_sized(
+    h: &mut crate::harness::Harness,
+    c: &mut crate::harness::TestClient,
+    inward: i32,
+) -> (crate::harness::Toplevel, Rect) {
+    h.output("TEST-1", 1024, 768);
+    let t = h.map_toplevel(c, "test.app", 300, 200);
+    super_arrow(h, c, KEY_RIGHT);
+    let zone = h.state.win(t.id).expect("window").frame_rect();
+    assert!(
+        h.state.win(t.id).expect("window").snapped.is_some(),
+        "snapped"
+    );
+    if inward != 0 {
+        let (x, y) = (f64::from(zone.x), f64::from(zone.y + 100));
+        h.pointer_to(x, y);
+        h.state.begin_resize(t.id, Edges::LEFT);
+        h.pointer_to(x + f64::from(inward), y);
+        h.roundtrip(c);
+        h.state.end_interaction();
+        h.roundtrip(c);
+    }
+    (t, h.state.win(t.id).expect("window").frame_rect())
+}
+
+/// The client asks for full screen and then leaves it, as a page's player does.
+fn fullscreen_round_trip(
+    h: &mut crate::harness::Harness,
+    c: &mut crate::harness::TestClient,
+    t: crate::harness::Toplevel,
+) -> Rect {
+    c.side.shells[t.shell].toplevel.set_fullscreen(None);
+    h.roundtrip(c);
+    assert!(h.state.win(t.id).expect("window").fullscreen, "full screen");
+    c.side.shells[t.shell].toplevel.unset_fullscreen();
+    h.roundtrip(c);
+    let win = h.state.win(t.id).expect("window");
+    assert!(!win.fullscreen, "out of full screen");
+    win.frame_rect()
+}
+
+#[test]
+fn a_snapped_window_sized_from_its_left_edge_leaves_full_screen_at_its_frame_from_before() {
+    let mut h = crate::harness::Harness::new();
+    let mut c = h.connect();
+    let (t, before) = snapped_right_then_sized(&mut h, &mut c, 60);
+    let work = h.state.usable_area_for_window(t.id);
+    assert_eq!(
+        before.right(),
+        work.right(),
+        "sized from its left edge only"
+    );
+    assert_eq!(
+        fullscreen_round_trip(&mut h, &mut c, t),
+        before,
+        "the frame from before full screen, against the right edge"
+    );
+}
+
+#[test]
+fn a_snapped_window_leaves_full_screen_on_its_half() {
+    let mut h = crate::harness::Harness::new();
+    let mut c = h.connect();
+    let (t, before) = snapped_right_then_sized(&mut h, &mut c, 0);
+    let work = h.state.usable_area_for_window(t.id);
+    assert_eq!(
+        (before.right(), before.width),
+        (work.right(), work.width / 2)
+    );
+    assert_eq!(
+        fullscreen_round_trip(&mut h, &mut c, t),
+        before,
+        "the right half"
+    );
+}
+
+#[test]
+fn super_down_puts_a_window_from_the_right_edge_back_where_it_was_before_its_snap() {
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "test.app", 230, 200);
+    h.state.move_to(t.id, 780, 100);
+    h.roundtrip(&mut c);
+    let before = h.state.win(t.id).expect("window").frame_rect();
+    super_arrow(&mut h, &mut c, KEY_LEFT);
+    assert!(
+        h.state.win(t.id).expect("window").snapped.is_some(),
+        "snapped"
+    );
+    super_arrow(&mut h, &mut c, KEY_DOWN);
+    assert_eq!(h.state.win(t.id).expect("window").frame_rect(), before);
+}

@@ -1140,7 +1140,8 @@ impl State {
             win.way = win.restore_ways[2].take();
         }
         self.move_to(w, prev.x, prev.y);
-        self.request_size_kept(w, cw, ch);
+        let sent = self.request_size_kept(w, cw, ch);
+        self.hold_restored(w, sent);
     }
 
     /// Fill `zone` with `w` from the snap picker or assist, focused and raised; minimized or
