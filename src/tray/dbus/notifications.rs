@@ -250,6 +250,7 @@ impl Notifications {
                 actions,
                 action_icons,
                 urgency: hints.urgency,
+                passes_auto_dnd: false,
                 transient: hints.transient,
                 resident: hints.resident,
                 sender,

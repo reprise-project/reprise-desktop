@@ -128,6 +128,11 @@ impl Item {
         self.urgency() == Urgency::Critical
     }
 
+    /// Whether it stays shown and queued while the automatic Do Not Disturb is on.
+    fn passes_auto_dnd(&self) -> bool {
+        self.critical() || self.note().is_some_and(|n| n.passes_auto_dnd)
+    }
+
     /// The program key of a critical note.
     fn critical_from(&self) -> Option<&str> {
         self.note()
@@ -429,12 +434,12 @@ pub(super) fn display_next(state: &mut State) {
     paint(state);
 }
 
-/// While the automatic Do Not Disturb is on, the queue keeps only critical items, as [`super::show`]
-/// would have for them: a note it holds goes into the log's hold ahead of the held ones, a
-/// transient one closes, and the rest (bursts too) stay in the history only. Returns whether the
-/// queue changed.
+/// While the automatic Do Not Disturb is on, the queue keeps only the items that pass it, as
+/// [`super::show`] would have for them: a note it holds goes into the log's hold ahead of the held
+/// ones, a transient one closes, and the rest (bursts too) stay in the history only. Returns
+/// whether the queue changed.
 pub(super) fn hold_queued(state: &mut State) -> bool {
-    if state.notify.queue.iter().all(Item::critical) {
+    if state.notify.queue.iter().all(Item::passes_auto_dnd) {
         return false;
     }
     let s = super::suppress(state);
@@ -444,7 +449,7 @@ pub(super) fn hold_queued(state: &mut State) -> bool {
     let (mut held, mut gone) = (Vec::new(), Vec::new());
     for item in std::mem::take(&mut state.notify.queue) {
         match item {
-            _ if item.critical() => state.notify.queue.push_back(item),
+            _ if item.passes_auto_dnd() => state.notify.queue.push_back(item),
             Item::Note(n) if s.holds(&n, state.config.notifications.shows_balloons(&n.key)) => {
                 held.push(n);
             }
@@ -456,22 +461,22 @@ pub(super) fn hold_queued(state: &mut State) -> bool {
     true
 }
 
-/// The automatic Do Not Disturb `s` started: the stack keeps only critical items. A note it holds
-/// comes down at once into the log's hold, ahead of the queue's, with the time it had left (its
-/// typed reply kept as a draft); a transient one closes, and the rest (bursts too) stay in the
-/// history only. Returns whether one came down.
+/// The automatic Do Not Disturb `s` started: the stack keeps only the items that pass it. A note
+/// it holds comes down at once into the log's hold, ahead of the queue's, with the time it had
+/// left (its typed reply kept as a draft); a transient one closes, and the rest (bursts too) stay
+/// in the history only. Returns whether one came down.
 pub(super) fn hold_shown(state: &mut State, s: Suppress) -> bool {
     let v = &mut state.notify;
-    if v.stack.iter().all(|b| b.item.critical()) {
+    if v.stack.iter().all(|b| b.item.passes_auto_dnd()) {
         return false;
     }
-    if replying(v).is_some_and(|i| !v.stack[i].item.critical()) {
+    if replying(v).is_some_and(|i| !v.stack[i].item.passes_auto_dnd()) {
         collapse_idle(state);
     }
     let now = Instant::now();
     let (gone, kept): (Vec<Balloon>, Vec<Balloon>) = std::mem::take(&mut state.notify.stack)
         .into_iter()
-        .partition(|b| !b.item.critical());
+        .partition(|b| !b.item.passes_auto_dnd());
     state.notify.stack = kept;
     let (mut held, mut closed) = (Vec::new(), Vec::new());
     for b in gone.into_iter().rev() {

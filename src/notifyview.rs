@@ -305,7 +305,7 @@ fn suppress(state: &State) -> Suppress {
 
 /// The focus, a capture or the clock moved: the bell redraws when the automatic Do Not Disturb
 /// changed, the queue's notes and the balloons on screen join the hold while it is on (critical
-/// ones stay), and the balloons it held show once nothing holds them.
+/// ones and those passing it stay), and the balloons it held show once nothing holds them.
 pub fn suppress_changed(state: &mut State) {
     let mut s = suppress(state);
     let manual = std::mem::take(&mut s.manual);
@@ -558,6 +558,11 @@ impl Own {
     fn keeps_entries(self) -> bool {
         matches!(self, Own::Screenshot | Own::Recording)
     }
+
+    /// Tells what just happened to the keyboard, so it shows over a full-screen window too.
+    fn passes_auto_dnd(self) -> bool {
+        matches!(self, Own::Shortcuts | Own::Accessibility)
+    }
 }
 
 const OWN_APP: &str = "Reprise";
@@ -669,6 +674,7 @@ fn show_own(
     n.app = OWN_APP.to_string();
     n.key = OWN_APP.to_string();
     n.expire_timeout = 0;
+    n.passes_auto_dnd = kind.passes_auto_dnd();
     n.actions = buttons;
     n.image = picture.sources;
     n.picture = picture.whole.map(std::sync::Arc::new);
