@@ -608,8 +608,6 @@ pub const OVERVIEW_NOTE: &str = "overview_note";
 /// The search note's most lines, and the characters a line holds.
 const SEARCH_LINES: usize = 3;
 const SEARCH_COLS: usize = 55;
-/// The characters a line of the indented content note holds.
-const CONTENTS_COLS: usize = 52;
 
 /// The Search page: the Search group's note naming the launcher's keys, its checks for files
 /// and folders, open windows and contents with the content note under the last, then the Program
@@ -668,10 +666,7 @@ pub fn search(a: Area) -> Form {
         Item::new(
             "search_providers_note",
             Rect::new(GX, programs_y + 22, a.gw(), 2 * LINE_H),
-            Control::Lines(vec![
-                tr!("pages-desktop-a-ticked-program-is-sent-what"),
-                tr!("pages-desktop-results-under-its-name-in-this"),
-            ]),
+            Control::Lines(vec![tr!("pages-desktop-a-ticked-program-is-sent-what")]),
         ),
         Item::new(
             providerpage::LIST,
@@ -702,7 +697,7 @@ pub fn show_contents(page: &mut Form, installed: Option<bool>) {
     };
     let lines = match note.is_empty() {
         true => Vec::new(),
-        false => reprisekit::text::wrap_chars(note, CONTENTS_COLS),
+        false => vec![note.to_string()],
     };
     if let Some(it) = page.item_mut(CONTENTS_NOTE) {
         it.control = match installed {

@@ -47,10 +47,7 @@ pub fn page(a: Area) -> Form {
         Item::new(
             "window_rules_note",
             Rect::new(X, 44, a.w, 2 * LINE_H),
-            Control::Lines(vec![
-                tr!("rulespage-a-window-takes-every-rule-matching"),
-                tr!("rulespage-where-two-set-the-same-thing"),
-            ]),
+            Control::Lines(vec![tr!("rulespage-a-window-takes-every-rule-matching")]),
         ),
         Item::new(
             LIST,
