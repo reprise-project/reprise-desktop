@@ -344,20 +344,28 @@ fn an_svg_draws_a_picture_named_through_an_entity_or_both_href_attributes() {
 }
 
 #[test]
-fn an_svg_whose_picture_href_has_an_overlong_name_is_refused() {
+fn an_svg_draws_a_picture_whose_href_has_an_overlong_name_or_spacing() {
     let red = data_url("image/png", &png_bytes(1, 1, &[255, 0, 0, 255]));
-    let svg = |prefix: &str| {
+    let svg = |prefix: &str, space: &str| {
         format!(
-            r#"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><image xmlns:{prefix}="http://www.w3.org/1999/xlink" width="16" height="16" {prefix}:href="{red}"/></svg>"#
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><image xmlns:{prefix}="http://www.w3.org/1999/xlink" width="16" height="16" {prefix}:href{space}={space}"{red}"/></svg>"#
         )
     };
-    assert_eq!(
-        drawn(svg("q").as_bytes(), 16, true).map(|c| c.get(8, 8)),
-        Some(0xFFFF_0000)
-    );
-    let long = svg(&"q".repeat(70_000));
-    assert!(long.len() < SVG_MAX_BYTES);
-    assert!(drawn(long.as_bytes(), 16, true).is_none());
+    for (prefix, space) in [
+        ("q".to_owned(), String::new()),
+        ("q".repeat(70_000), String::new()),
+        ("q".to_owned(), " ".repeat(300)),
+    ] {
+        let text = svg(&prefix, &space);
+        assert!(text.len() < SVG_MAX_BYTES);
+        assert_eq!(
+            drawn(text.as_bytes(), 16, true).map(|c| c.get(8, 8)),
+            Some(0xFFFF_0000),
+            "a {}-byte prefix and {} spaces around = draw the red picture",
+            prefix.len(),
+            space.len()
+        );
+    }
 }
 
 #[test]

@@ -26,6 +26,7 @@ image = { workspace = true, features = ["gif", "webp", "tiff", "ico", "qoi", "pn
 md4 = { workspace = true, features = ["default", "zeroize"] }
 moxcms = { version = "0.8", features = ["in_place"] }
 num-traits = { version = "0.2", features = ["i128"] }
+pxfm = { version = "0.2", features = ["bessel"] }
 regex-automata = "0.4"
 regex-syntax = { version = "0.8", default-features = false, features = ["std", "unicode"] }
 repriselogin = { path = "../repriselogin", features = ["picture"] }
