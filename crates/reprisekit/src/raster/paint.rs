@@ -11,8 +11,11 @@ pub enum EdgeStyle {
     /// A pushed button: dark shadow then shadow at the top-left, the
     /// pressed Start and task buttons.
     ButtonPushed,
+    /// One px shadow top/left, hilight bottom/right; a side in the face's colour takes the dark
+    /// shadow.
     ThinSunken,
-    /// One px hilight top/left, shadow bottom/right: a hot toolbar button.
+    /// One px hilight top/left, shadow bottom/right: a hot toolbar button. A side in the face's
+    /// colour takes the dark shadow, as in `ThinSunken`.
     ThinRaised,
 }
 
@@ -216,8 +219,14 @@ impl Canvas {
                 self.ring_t(r, cs.button_dk_shadow, cs.button_hilight, t);
                 self.ring_t(r.inset(t), cs.button_shadow, cs.button_light, t);
             }
-            EdgeStyle::ThinSunken => self.ring_t(r, cs.button_shadow, cs.button_hilight, t),
-            EdgeStyle::ThinRaised => self.ring_t(r, cs.button_hilight, cs.button_shadow, t),
+            EdgeStyle::ThinSunken | EdgeStyle::ThinRaised => {
+                let shadow = cs.line_on_face(cs.button_shadow);
+                let hilight = cs.line_on_face(cs.button_hilight);
+                match style {
+                    EdgeStyle::ThinSunken => self.ring_t(r, shadow, hilight, t),
+                    _ => self.ring_t(r, hilight, shadow, t),
+                }
+            }
         }
     }
 

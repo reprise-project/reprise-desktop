@@ -97,6 +97,14 @@ pub(super) fn client_shift(theme: &Theme) -> (i32, i32) {
     )
 }
 
+/// Whether `w` draws as a framed dialog with push buttons in place of the Blue panel: under a
+/// look with glass, or under a High Contrast scheme, unless the panel is always Blue.
+fn framed_welcome(theme: &Theme, w: &Welcome) -> bool {
+    let wears_scheme =
+        theme.glass().is_some() || reprisekit::schemes::is_high_contrast(&theme.colors);
+    wears_scheme && !w.always_blue
+}
+
 impl DialogLayout {
     /// [`DialogLayout::compute_at`] on a scale 1 output.
     #[cfg(test)]
@@ -116,9 +124,7 @@ impl DialogLayout {
 
     fn compute_body(theme: &Theme, d: &Dialog) -> DialogLayout {
         let body = match &d.style {
-            Style::Welcome(w) if theme.glass().is_some() && !w.always_blue => {
-                Self::compute_welcome_glass(d)
-            }
+            Style::Welcome(w) if framed_welcome(theme, w) => Self::compute_welcome_glass(d),
             Style::Welcome(w) => return Self::compute_welcome(w, theme.text),
             Style::Form(f) => return Self::compute_form(theme, d, f),
             Style::TrayCustomize(t) => {

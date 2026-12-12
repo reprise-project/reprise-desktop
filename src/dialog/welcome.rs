@@ -29,7 +29,7 @@ impl DialogLayout {
         }
     }
 
-    /// The Welcome panel under a look with glass (`GLASS_WELCOME_W` on):
+    /// The Welcome panel as a framed dialog (`GLASS_WELCOME_W` on):
     /// the icon buttons in a centred row, the rest (Cancel, Restart Into...) from the right of the
     /// row under them, the Install updates check box from its left up to them.
     pub(super) fn compute_welcome_glass(d: &Dialog) -> DialogLayout {
@@ -95,11 +95,10 @@ pub(super) const WELCOME_ICON_Y: i32 = 8;
 
 const WELCOME_LABEL_Y: i32 = 44;
 
-/// The Welcome panel under a look with glass, a dialog like any other
-/// in its frame: a 312 px wide client, the icon buttons 80x64 push
-/// buttons 12 px apart, centred, 14 px under the client's top, each with
-/// its icon 8 px and its label 44 px into it; Cancel a standard button
-/// 11 px in from the client's right and bottom edges, 14 px under them.
+/// The framed Welcome panel, a dialog like any other in its frame: a 312 px wide client, the
+/// icon buttons 80x64 push buttons 12 px apart, centred, 14 px under the client's top, each
+/// with its icon 8 px and its label 44 px into it; Cancel a standard button 11 px in from the
+/// client's right and bottom edges, 14 px under them.
 pub(super) const GLASS_WELCOME_W: i32 = 312;
 
 pub(super) const GLASS_WELCOME_TOP: i32 = 14;

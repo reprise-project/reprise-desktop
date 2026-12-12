@@ -26,7 +26,7 @@ pub fn draw_at(
     // The clock its moving parts draw at, while it has the keyboard.
     clock: Option<std::time::Duration>,
 ) -> Canvas {
-    // Under a look with glass the panel has a frame and draws as a dialog.
+    // A framed Welcome panel has no `power` layout and draws as a dialog.
     if let (Style::Welcome(w), Some(lay)) = (&d.style, &layout.power) {
         return draw_welcome(theme, text, lay, w, lit, cues);
     }
