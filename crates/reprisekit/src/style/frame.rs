@@ -225,8 +225,12 @@ fn draw_title(
     };
     let (icon_x, icon_y) = (geom.caption.x + ix * s, geom.caption.y + iy * s + grown / 2);
     let fallback;
+    let grounded;
     let im = match state.icon {
-        Some(im) => im,
+        Some(im) => {
+            grounded = icon::on_canvas(im, canvas, (icon_x, icon_y), ink, s);
+            &*grounded
+        }
         None => {
             fallback = icon::chrome_fallback(theme, icon_px);
             &fallback
@@ -886,6 +890,30 @@ mod tests {
             0,
             "an inactive title casts none"
         );
+    }
+
+    #[test]
+    fn a_dark_caption_icon_reads_on_the_blue_caption() {
+        use crate::icon::testing::{READABLE_ICON_PIXELS, dark_glyph, dark_knob, readable_pixels};
+        let theme = theme_for(Interface::Blue);
+        let g = FrameGeometry::layout(&theme.metrics, 300, 200, false, Chrome::WINDOW);
+        let with = |icon: &Canvas| {
+            let mut st = state(true, false);
+            st.title = "";
+            st.icon = Some(icon);
+            draw(&g, &st)
+        };
+        let ground = with(&Canvas::new(16, 16));
+        for (name, icon) in [
+            ("a dark grey square", dark_glyph(16, 1)),
+            ("a shaded dark knob", dark_knob()),
+        ] {
+            let n = readable_pixels(&ground, &with(&icon));
+            assert!(
+                n >= READABLE_ICON_PIXELS,
+                "{name}: at least {READABLE_ICON_PIXELS} pixels read on the caption, got {n}"
+            );
+        }
     }
 
     #[test]

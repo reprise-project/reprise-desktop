@@ -292,6 +292,36 @@ mod tests {
     }
 
     #[test]
+    fn a_dark_icon_on_a_tab_at_rest_gets_a_light_halo_on_the_classic_and_blue_caption() {
+        use crate::icon::testing::{READABLE_ICON_PIXELS, dark_knob, haloed_pixels};
+        let (blank, knob) = (Canvas::new(16, 16), dark_knob());
+        let strip = |icon| CaptionTabs {
+            tabs: vec![
+                TabEntry {
+                    title: "",
+                    icon: Some(icon),
+                },
+                TabEntry {
+                    title: "",
+                    icon: None,
+                },
+            ],
+            selected: 1,
+            ..Default::default()
+        };
+        for i in [Interface::Classic, Interface::Blue] {
+            let theme = theme_for(i);
+            let (ground, _) = draw_over(&theme, 300, &strip(&blank), true);
+            let (drawn, _) = draw_over(&theme, 300, &strip(&knob), true);
+            let n = haloed_pixels(&ground, &drawn);
+            assert!(
+                n >= READABLE_ICON_PIXELS,
+                "{i:?}: at least {READABLE_ICON_PIXELS} halo pixels round a dark knob, got {n}"
+            );
+        }
+    }
+
+    #[test]
     fn grown_tabs_and_their_close_boxes_grow_with_the_caption() {
         for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
             for pct in [150, 200] {
