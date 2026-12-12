@@ -239,6 +239,24 @@ pub fn on_ground(icon: &Canvas, ground: Color, ink: Color, s: i32) -> Grounded<'
     }
 }
 
+/// [`on_ground`] for `icon` about to be drawn at (`x`, `y`) on `canvas`, over the colour under
+/// its middle; unchanged where that pixel is not opaque, as on a glass caption.
+pub fn on_canvas<'a>(
+    icon: &'a Canvas,
+    canvas: &Canvas,
+    (x, y): (i32, i32),
+    ink: Color,
+    s: i32,
+) -> Grounded<'a> {
+    let (w, h) = icon.device_size();
+    let p = canvas.get(x + w as i32 / 2, y + h as i32 / 2);
+    if p >> 24 != 0xFF {
+        return Grounded::Kept(icon);
+    }
+    let ground = Color::rgb((p >> 16) as u8, (p >> 8) as u8, p as u8);
+    on_ground(icon, ground, ink, s)
+}
+
 /// [`on_ground`] for an icon built for this one draw, whose outcome is not worth keeping.
 pub fn on_ground_once(icon: &Canvas, ground: Color, ink: Color, s: i32) -> Grounded<'_> {
     if ground.luminance() > DARK_GROUND {
@@ -488,6 +506,48 @@ pub(crate) mod testing {
         let m = side / 8;
         c.fill_rect(Rect::new(m, m, side - 2 * m, side - 2 * m), GLYPH_GREY);
         c
+    }
+
+    /// A shaded dark knob 16 px square: a 12 px blue-grey disc with a slightly lighter rim, every
+    /// pixel too dark to read on a dark ground.
+    pub(crate) fn dark_knob() -> Canvas {
+        let mut c = Canvas::new(16, 16);
+        for y in 0..16i32 {
+            for x in 0..16i32 {
+                let d = (x * 2 - 15).pow(2) + (y * 2 - 15).pow(2);
+                if d <= 144 {
+                    let shade = if d > 100 {
+                        Color::rgb(0x3A, 0x40, 0x54)
+                    } else {
+                        Color::rgb(0x28, 0x30, 0x48)
+                    };
+                    c.put(x, y, shade);
+                }
+            }
+        }
+        c
+    }
+
+    /// How many of the 256 pixels of a 16 px icon must stand out from the ground it is drawn on,
+    /// counted by [`readable_pixels`] or [`haloed_pixels`]: enough to trace its shape.
+    pub(crate) const READABLE_ICON_PIXELS: usize = 24;
+
+    /// How many device pixels of `after` reach a 3:1 contrast with what `before` has there.
+    pub(crate) fn readable_pixels(before: &Canvas, after: &Canvas) -> usize {
+        let colour = |p: u32| Color::rgb((p >> 16) as u8, (p >> 8) as u8, p as u8);
+        (before.pixels.iter().zip(&after.pixels))
+            .filter(|&(a, b)| colour(*b).contrast(colour(*a)) >= 3.0)
+            .count()
+    }
+
+    /// How many device pixels of `after` are lighter than what `before` has there by at least
+    /// the outline contrast: the halo round a dark icon on a dark ground.
+    pub(crate) fn haloed_pixels(before: &Canvas, after: &Canvas) -> usize {
+        let colour = |p: u32| Color::rgb((p >> 16) as u8, (p >> 8) as u8, p as u8);
+        (before.pixels.iter().zip(&after.pixels))
+            .map(|(a, b)| (colour(*a), colour(*b)))
+            .filter(|(a, b)| b.luminance() > a.luminance() && b.contrast(*a) >= EDGE_MIN_CONTRAST)
+            .count()
     }
 
     /// The contrast between the middle of what `after` drew over `before` and the ground
