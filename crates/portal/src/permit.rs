@@ -1,9 +1,10 @@
 //! "Allow this program to ...?": the RemoteDesktop, Screenshot,
 //! InputCapture, GlobalShortcuts, Background and Wallpaper prompt, run as our own child
 //! (`--permit <kind>`, see `dialog`). The parent writes an `Input` on stdin
-//! (the asking window, the app's display name, whether to offer Remember,
-//! the lines to list) and reads `yes` (or `yes remember`) on stdout for
-//! Allow, `no` for Deny, and nothing when the prompt closed unanswered.
+//! (the asking window, the app's display name, whether to offer Remember and
+//! the clipboard, the lines to list) and reads `yes` (then `remember` and
+//! `clipboard` for the boxes ticked) on stdout for Allow, `no` for Deny, and
+//! nothing when the prompt closed unanswered.
 
 use crate::dialog::{self, Prompt, TEXT_X};
 use reprisekit::classic::assets::MONITOR_SIZE;
@@ -22,6 +23,9 @@ const CLIENT: (i32, i32) = (391, 131);
 const BUTTON_Y: i32 = 97;
 /// The "Remember this choice" check box, under the note.
 const REMEMBER_Y: i32 = 64;
+/// The "Share the clipboard" check box takes Remember's row and moves the rows under it down by
+/// this.
+const CHECK_H: i32 = 20;
 const ITEM_H: i32 = 16;
 const MAX_ITEMS: usize = 6;
 /// The most characters of an app's name a prompt shows, "..." included.
@@ -188,11 +192,38 @@ impl Answer {
     }
 
     fn parse(out: &str) -> Answer {
-        match out.trim() {
-            "yes" => Answer::Allow { remember: false },
-            "yes remember" => Answer::Allow { remember: true },
-            "no" => Answer::Deny,
+        RemoteAnswer::parse(out).answer
+    }
+}
+
+/// A remote control prompt's answer, and whether "Share the clipboard" was offered and ticked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RemoteAnswer {
+    pub answer: Answer,
+    pub clipboard: bool,
+}
+
+impl RemoteAnswer {
+    const DISMISSED: RemoteAnswer = RemoteAnswer {
+        answer: Answer::Dismissed,
+        clipboard: false,
+    };
+
+    /// The child's line: `yes`, then `remember` and `clipboard` for the boxes ticked; or `no`.
+    fn parse(out: &str) -> RemoteAnswer {
+        let mut words = out.split_whitespace();
+        let (first, rest): (_, Vec<&str>) = (words.next(), words.collect());
+        let known = rest.iter().all(|w| matches!(*w, "remember" | "clipboard"));
+        let answer = match first {
+            Some("yes") if known => Answer::Allow {
+                remember: rest.contains(&"remember"),
+            },
+            Some("no") if rest.is_empty() => Answer::Deny,
             _ => Answer::Dismissed,
+        };
+        RemoteAnswer {
+            answer,
+            clipboard: answer.allowed() && rest.contains(&"clipboard"),
         }
     }
 }
@@ -216,9 +247,32 @@ pub fn ask(
         app: crate::remotedesktop::display_name(app_id),
         offer_remember,
         items,
-        preview: None,
+        ..Default::default()
     };
     ask_with(kind, input, &cancel)
+}
+
+/// `ask` for a remote control `kind`, with a "Share the clipboard" check box (off) when
+/// `offer_clipboard`.
+pub fn ask_remote(
+    kind: Kind,
+    app_id: &str,
+    offer_remember: bool,
+    offer_clipboard: bool,
+    parent: Option<String>,
+    cancel: Arc<AtomicBool>,
+) -> RemoteAnswer {
+    let input = Input {
+        parent,
+        app: crate::remotedesktop::display_name(app_id).replace('\n', " "),
+        offer_remember,
+        offer_clipboard,
+        ..Default::default()
+    };
+    match dialog::run_toml(&["--permit", kind.arg()], &input, &cancel) {
+        Some(out) => RemoteAnswer::parse(&out),
+        None => RemoteAnswer::DISMISSED,
+    }
 }
 
 /// `ask` with the prompt's whole input, `app` being the name to show.
@@ -335,6 +389,9 @@ pub struct Input {
     pub parent: Option<String>,
     pub app: String,
     pub offer_remember: bool,
+    /// The "Share the clipboard" check box, above Remember.
+    #[serde(default)]
+    pub offer_clipboard: bool,
     /// Lines listed under the prompt, such as the shortcuts asked for.
     #[serde(default)]
     pub items: Vec<String>,
@@ -394,7 +451,7 @@ pub fn run_dialog() {
     let Some(input) = dialog::read_input::<Input>() else {
         return;
     };
-    let answer = Arc::new(Mutex::new(Answer::Dismissed));
+    let answer = Arc::new(Mutex::new(RemoteAnswer::DISMISSED));
     let icon = dialog::icons().get(kind.icon(), dialog::ICON_PX);
     let forms = dialog::start_forms();
     let form = build_form(kind, &input, &TextRenderer::load(&forms.fonts), &forms);
@@ -407,9 +464,13 @@ pub fn run_dialog() {
         })
     });
     repriseapp::run(Box::new(p)).unwrap_or_else(|e| e.exit());
-    match *answer.lock().unwrap() {
-        Answer::Allow { remember: false } => println!("yes"),
-        Answer::Allow { remember: true } => println!("yes remember"),
+    let RemoteAnswer { answer, clipboard } = *answer.lock().unwrap();
+    match answer {
+        Answer::Allow { remember } => {
+            let remember = if remember { " remember" } else { "" };
+            let clipboard = if clipboard { " clipboard" } else { "" };
+            println!("yes{remember}{clipboard}");
+        }
         Answer::Deny => println!("no"),
         Answer::Dismissed => {}
     }
@@ -479,8 +540,13 @@ fn grown_h(input: &Input) -> i32 {
         }
 }
 
+/// How far the Remember check box and the buttons move down for the clipboard check box.
+fn check_h(input: &Input) -> i32 {
+    if input.offer_clipboard { CHECK_H } else { 0 }
+}
+
 fn client_size(input: &Input) -> (i32, i32) {
-    (CLIENT.0, CLIENT.1 + grown_h(input))
+    (CLIENT.0, CLIENT.1 + grown_h(input) + check_h(input))
 }
 
 /// The dialog's controls: who is asking, the listed lines, the preview, what it gets, the
@@ -511,6 +577,19 @@ fn build_form(kind: Kind, input: &Input, text: &TextRenderer, forms: &Theme) -> 
         items.push(Item::new("status", status, loading).live());
     }
     items.push(note);
+    if input.offer_clipboard {
+        items.push(Item::new(
+            "clipboard",
+            Rect::new(TEXT_X, REMEMBER_Y + dy, 13, 13),
+            Control::Check {
+                label: tr!("permit-share-clipboard"),
+                checked: false,
+                enabled: true,
+                mixed: None,
+            },
+        ));
+    }
+    let dy = dy + check_h(input);
     if input.offer_remember {
         items.push(Item::new(
             "remember",
@@ -539,7 +618,7 @@ fn build_form(kind: Kind, input: &Input, text: &TextRenderer, forms: &Theme) -> 
 }
 
 /// The dialog window, `size` large and modal on `parent`: Allow records the
-/// answer, with Remember, into `answer`, and the Deny button records Deny.
+/// answer, with Remember and the clipboard, into `answer`, and the Deny button records Deny.
 /// Any other close leaves `answer` as it was (Dismissed).
 fn prompt(
     kind: Kind,
@@ -547,7 +626,7 @@ fn prompt(
     size: (i32, i32),
     icon: Option<Canvas>,
     parent: Option<String>,
-    answer: Arc<Mutex<Answer>>,
+    answer: Arc<Mutex<RemoteAnswer>>,
 ) -> Prompt {
     Prompt {
         parent,
@@ -556,7 +635,7 @@ fn prompt(
             let answer = answer.clone();
             move |_, how| {
                 if how == dialog::Refusal::Button {
-                    *answer.lock().unwrap() = Answer::Deny;
+                    answer.lock().unwrap().answer = Answer::Deny;
                 }
             }
         }),
@@ -571,8 +650,12 @@ fn prompt(
             if !allow_enabled(form) {
                 return false;
             }
-            let remember = form.checked("remember").unwrap_or(false);
-            *answer.lock().unwrap() = Answer::Allow { remember };
+            *answer.lock().unwrap() = RemoteAnswer {
+                answer: Answer::Allow {
+                    remember: form.checked("remember").unwrap_or(false),
+                },
+                clipboard: form.checked("clipboard").unwrap_or(false),
+            };
             true
         }),
         job: None,
@@ -591,6 +674,7 @@ mod tests {
             parent: None,
             app: "Chromium".into(),
             offer_remember: true,
+            offer_clipboard: true,
             items: vec!["Mute: Ctrl+M".into(), "Push to talk: Ctrl+Space".into()],
             preview: None,
         };
@@ -622,6 +706,7 @@ mod tests {
                 parent,
                 app: "Line\none".into(),
                 offer_remember: true,
+                offer_clipboard: true,
                 items: vec!["Mute: Ctrl+M".into()],
                 preview: None,
             };
@@ -720,8 +805,7 @@ mod tests {
             parent: None,
             app: "Deskflow".into(),
             offer_remember,
-            items: Vec::new(),
-            preview: None,
+            ..Default::default()
         };
         built(Kind::RemoteControl(Devices::Both), &input)
     }
@@ -782,11 +866,11 @@ mod tests {
     #[test]
     fn only_the_deny_button_answers_deny() {
         let answer_to = |ev| {
-            let answer = Arc::new(Mutex::new(Answer::Dismissed));
+            let answer = Arc::new(Mutex::new(RemoteAnswer::DISMISSED));
             let kind = Kind::Shortcuts;
             let mut p = prompt(kind, deskflow(false), CLIENT, None, None, answer.clone());
             p.decide(ev);
-            *answer.lock().unwrap()
+            answer.lock().unwrap().answer
         };
         use reprisekit::controls::form::Event;
         assert_eq!(answer_to(Event::Pressed("deny")), Answer::Deny);
@@ -802,13 +886,13 @@ mod tests {
     fn a_press_after_the_prompt_answered_or_closed_changes_nothing() {
         use reprisekit::controls::form::Event;
         let answer_to = |events: [Event; 2]| {
-            let answer = Arc::new(Mutex::new(Answer::Dismissed));
+            let answer = Arc::new(Mutex::new(RemoteAnswer::DISMISSED));
             let kind = Kind::Shortcuts;
             let mut p = prompt(kind, deskflow(false), CLIENT, None, None, answer.clone());
             let [first, second] = events;
             assert!(p.decide(first).quit, "the first answer closes the prompt");
             assert!(!p.decide(second).quit, "a second answers nothing");
-            *answer.lock().unwrap()
+            answer.lock().unwrap().answer
         };
         let (allow, deny) = (Event::Pressed("allow"), Event::Pressed("deny"));
         assert_eq!(answer_to([deny, allow]), Answer::Deny);
@@ -844,6 +928,7 @@ mod tests {
             parent: None,
             app: "Taltos".into(),
             offer_remember: false,
+            offer_clipboard: false,
             items: vec!["Hold to talk: Pause".into(), "Mute: no key".into()],
             preview: None,
         }
@@ -957,6 +1042,121 @@ mod tests {
         );
     }
 
+    /// A Deskflow remote control prompt offering "Share the clipboard", Remember offered or not.
+    fn sharing(offer_remember: bool) -> (Input, Form) {
+        let input = Input {
+            app: "Deskflow".into(),
+            offer_remember,
+            offer_clipboard: true,
+            ..Default::default()
+        };
+        let f = built(Kind::RemoteControl(Devices::Both), &input);
+        (input, f)
+    }
+
+    #[test]
+    fn the_clipboard_box_starts_off_above_remember_and_pushes_the_buttons_down() {
+        assert_eq!(
+            deskflow(true).checked("clipboard"),
+            None,
+            "offered only when asked"
+        );
+        let (input, f) = sharing(true);
+        assert_eq!(f.checked("clipboard"), Some(false));
+        let y = |id| f.item(id).unwrap().rect.y;
+        assert_eq!(y("clipboard"), REMEMBER_Y);
+        assert_eq!(y("remember"), REMEMBER_Y + CHECK_H);
+        assert_eq!(y("allow"), BUTTON_Y + CHECK_H);
+        assert_eq!(client_size(&input), (CLIENT.0, CLIENT.1 + CHECK_H));
+    }
+
+    #[test]
+    fn allow_answers_the_clipboard_only_when_ticked() {
+        use reprisekit::controls::form::Event;
+        let answer_to = |tick: bool| {
+            let (_, mut f) = sharing(false);
+            if tick {
+                f.set_check("clipboard", true);
+            }
+            let answer = Arc::new(Mutex::new(RemoteAnswer::DISMISSED));
+            let kind = Kind::RemoteControl(Devices::Both);
+            let mut p = prompt(kind, f, CLIENT, None, None, answer.clone());
+            p.decide(Event::Pressed("allow"));
+            *answer.lock().unwrap()
+        };
+        let allow = Answer::Allow { remember: false };
+        assert_eq!(
+            answer_to(false),
+            RemoteAnswer {
+                answer: allow,
+                clipboard: false
+            }
+        );
+        assert_eq!(
+            answer_to(true),
+            RemoteAnswer {
+                answer: allow,
+                clipboard: true
+            }
+        );
+    }
+
+    #[test]
+    fn only_an_allow_carries_the_clipboard_back() {
+        let parse = RemoteAnswer::parse;
+        let allow = |remember| Answer::Allow { remember };
+        assert_eq!(
+            parse("yes remember clipboard\n"),
+            RemoteAnswer {
+                answer: allow(true),
+                clipboard: true
+            }
+        );
+        assert_eq!(
+            parse("yes clipboard"),
+            RemoteAnswer {
+                answer: allow(false),
+                clipboard: true
+            }
+        );
+        assert_eq!(
+            parse("yes"),
+            RemoteAnswer {
+                answer: allow(false),
+                clipboard: false
+            }
+        );
+        assert_eq!(parse("no clipboard"), RemoteAnswer::DISMISSED);
+        assert_eq!(parse("clipboard"), RemoteAnswer::DISMISSED);
+        assert_eq!(parse("yes share"), RemoteAnswer::DISMISSED);
+    }
+
+    #[test]
+    fn remote_prompt_with_clipboard_pixels() {
+        use reprisekit::controls::form;
+        use reprisekit::interface::Interface;
+        use reprisekit::text::TextRenderer;
+        reprisekit::pins::fonts();
+        let mut got = Vec::new();
+        for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            for pct in [100, 150] {
+                let theme = reprisekit::interfaces::theme_for(i).with_form_text(pct);
+                let text = TextRenderer::load(&theme.fonts);
+                for remember in [false, true] {
+                    let (input, f) = sharing(remember);
+                    let (w, h) = theme.text.size(client_size(&input));
+                    let mut c = Canvas::new(w as u32, h as u32);
+                    c.fill_rect(c.bounds(), theme.colors.button_face);
+                    form::draw(&mut c, &text, &theme.paint(), &f, true, theme.fonts.size_px);
+                    let hash = reprisekit::pins::fnv(&c);
+                    got.push((format!("{}-{pct}-remember-{remember}", i.as_str()), hash));
+                }
+            }
+        }
+        let file = reprisekit::crate_dir!().join("tests/pins/remote_prompt.txt");
+        reprisekit::pins::check_file(&file, &got);
+    }
+
     /// A Wallpaper prompt with a preview, Remember offered.
     fn wallpaper() -> (Input, Form) {
         let input = Input {
@@ -972,10 +1172,10 @@ mod tests {
 
     /// What pressing Allow on `f` answers.
     fn allow_answers(f: Form) -> Answer {
-        let answer = Arc::new(Mutex::new(Answer::Dismissed));
+        let answer = Arc::new(Mutex::new(RemoteAnswer::DISMISSED));
         let mut p = prompt(Kind::Wallpaper, f, CLIENT, None, None, answer.clone());
         p.decide(reprisekit::controls::form::Event::Pressed("allow"));
-        *answer.lock().unwrap()
+        answer.lock().unwrap().answer
     }
 
     fn status(f: &Form) -> Vec<String> {
@@ -1095,6 +1295,23 @@ mod tests {
             form::draw(&mut c, &text, &theme.paint(), &f, true, theme.fonts.size_px);
             reprisekit::raster::write_preview(&c, &format!("permit-wallpaper-{state}.png"));
         }
+    }
+
+    /// Writes target/permit-remote-clipboard.png for a visual check.
+    #[test]
+    #[ignore = "preview for scripts/pixels-unchanged.sh"]
+    fn render_remote_clipboard() {
+        use reprisekit::controls::form;
+        use reprisekit::text::TextRenderer;
+        use reprisekit::theme::{FontConfig, Theme};
+        let theme = Theme::default();
+        let text = TextRenderer::load(&FontConfig::default());
+        let (input, f) = sharing(true);
+        let (w, h) = client_size(&input);
+        let mut c = Canvas::new(w as u32, h as u32);
+        c.fill_rect(c.bounds(), theme.colors.button_face);
+        form::draw(&mut c, &text, &theme.paint(), &f, true, theme.fonts.size_px);
+        reprisekit::raster::write_preview(&c, "permit-remote-clipboard.png");
     }
 
     /// Writes target/permit-shortcuts.png for a visual check.

@@ -340,6 +340,52 @@ fn set_nonblocking(fd: &OwnedFd) -> std::io::Result<()> {
     }
 }
 
+/// Writes all of `bytes` into `fd` on the caller's thread, failing once the reader left or
+/// `timeout` passed. For a caller that counts its writes until they end, which
+/// [`write_detached`] would outlive.
+pub fn write_bounded(fd: &OwnedFd, bytes: &[u8], timeout: Duration) -> std::io::Result<()> {
+    let deadline = Instant::now() + timeout;
+    let mut sent = 0;
+    while sent < bytes.len() {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                "reader stalled",
+            ));
+        }
+        let mut pfd = libc::pollfd {
+            fd: fd.as_raw_fd(),
+            events: libc::POLLOUT,
+            revents: 0,
+        };
+        let ms = (left.as_millis() + 1).min(i32::MAX as u128) as i32;
+        // SAFETY: `pfd` is one live `pollfd`, matching the count of 1.
+        let n = unsafe { libc::poll(&mut pfd, 1, ms) };
+        if n < 0 {
+            let e = std::io::Error::last_os_error();
+            if e.kind() == std::io::ErrorKind::Interrupted {
+                continue;
+            }
+            return Err(e);
+        }
+        if n == 0 {
+            continue;
+        }
+        if pfd.revents & libc::POLLOUT == 0 {
+            return Err(std::io::ErrorKind::BrokenPipe.into());
+        }
+        match write_nowait(fd.as_fd(), &bytes[sent..]) {
+            Ok(w) => sent += w,
+            Err(e) => match e.kind() {
+                std::io::ErrorKind::Interrupted | std::io::ErrorKind::WouldBlock => {}
+                _ => return Err(e),
+            },
+        }
+    }
+    Ok(())
+}
+
 pub fn read_bounded(fd: &OwnedFd, max: usize, timeout: Duration) -> std::io::Result<Vec<u8>> {
     set_nonblocking(fd)?;
     let deadline = Instant::now() + timeout;
@@ -436,6 +482,27 @@ mod tests {
         std::fs::File::from(write).write_all(&[b'x'; 65]).unwrap();
         let err = read_bounded(&read, 64, Duration::from_secs(5)).unwrap_err();
         assert_eq!(err.kind(), std::io::ErrorKind::FileTooLarge);
+    }
+
+    #[test]
+    fn a_bounded_write_ends_when_all_went_the_reader_left_or_the_timeout() {
+        let bytes = vec![7u8; 1 << 20];
+        let (read, write) = pipe();
+        let reader = std::thread::spawn(move || {
+            let mut got = Vec::new();
+            std::fs::File::from(read).read_to_end(&mut got).unwrap();
+            got
+        });
+        write_bounded(&write, &bytes, Duration::from_secs(5)).unwrap();
+        drop(write);
+        assert_eq!(reader.join().unwrap(), bytes);
+
+        let (_unread, write) = pipe();
+        let err = write_bounded(&write, &bytes, Duration::from_millis(50)).unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::TimedOut);
+        let (read, write) = pipe();
+        drop(read);
+        assert!(write_bounded(&write, b"x", Duration::from_secs(5)).is_err());
     }
 
     fn read_all(read: OwnedFd) -> Vec<u8> {

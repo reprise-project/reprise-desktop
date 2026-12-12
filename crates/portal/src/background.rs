@@ -93,8 +93,7 @@ impl Background {
                     parent: None,
                     app,
                     offer_remember: true,
-                    items: Vec::new(),
-                    preview: None,
+                    ..Default::default()
                 };
                 ask(crate::permit::Kind::Background, input, &cancel)
             })

@@ -1,8 +1,8 @@
-//! The long-lived Wayland connection behind RemoteDesktop, InputCapture, GlobalShortcuts, Background, PickColor and Screenshot's Area and Active Window:
-//! binds `reprise_input_v1` and `zxdg_output_manager_v1`, keeps the zones and the sandboxed apps with a
-//! window current, and runs every request on
-//! its own thread. Requests come in over a channel with a socket as the wake-up; capture and shortcuts
-//! events go out on an async channel each capture or shortcuts object owns.
+//! The long-lived Wayland connection behind RemoteDesktop, InputCapture, GlobalShortcuts, Background, PickColor, Screenshot's Area and Active Window and Clipboard:
+//! binds `reprise_input_v1`, `zxdg_output_manager_v1` and, when offered, `ext_data_control_manager_v1`,
+//! keeps the zones and the sandboxed apps with a window current, and runs every request on
+//! its own thread. Requests come in over a channel with a socket as the wake-up; capture, shortcuts
+//! and clipboard events go out on an async channel each capture, shortcuts or clipboard object owns.
 
 use crate::inputproto::{
     reprise_active_window_v1::{self, RepriseActiveWindowV1},
@@ -17,7 +17,7 @@ use crate::inputproto::{
     reprise_shortcuts_v1::{self, RepriseShortcutsV1},
 };
 use reprisekit::raster::Rect;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::io::{Read, Write};
 use std::os::fd::{AsFd, AsRawFd, OwnedFd};
 use std::os::unix::net::UnixStream;
@@ -26,8 +26,16 @@ use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex};
 use wayland_client::backend::WaylandError;
 use wayland_client::globals::{GlobalListContents, registry_queue_init};
-use wayland_client::protocol::{wl_output, wl_registry};
-use wayland_client::{Connection, Dispatch, Proxy, QueueHandle, WEnum, delegate_noop};
+use wayland_client::protocol::{wl_output, wl_registry, wl_seat::WlSeat};
+use wayland_client::{
+    Connection, Dispatch, Proxy, QueueHandle, WEnum, delegate_noop, event_created_child,
+};
+use wayland_protocols::ext::data_control::v1::client::{
+    ext_data_control_device_v1::{self, ExtDataControlDeviceV1},
+    ext_data_control_manager_v1::ExtDataControlManagerV1,
+    ext_data_control_offer_v1::{self, ExtDataControlOfferV1},
+    ext_data_control_source_v1::{self, ExtDataControlSourceV1},
+};
 use wayland_protocols::xdg::xdg_output::zv1::client::{
     zxdg_output_manager_v1::ZxdgOutputManagerV1,
     zxdg_output_v1::{self, ZxdgOutputV1},
@@ -90,6 +98,21 @@ pub enum ShortcutEvent {
     Changed,
 }
 
+/// What a session's clipboard object hears from the compositor.
+#[derive(Debug)]
+pub enum ClipEvent {
+    /// The clipboard has a new copy: the types the session is shown of it, and whether it is the
+    /// session's own.
+    Owner { mimes: Vec<String>, own: bool },
+    /// A program pastes the session's copy as `mime`, reading what is written into `sink`.
+    Paste { mime: String, sink: OwnedFd },
+}
+
+/// The events a clipboard object queues; past it a paste ends empty.
+const CLIP_EVENTS: usize = 64;
+/// The types kept of one copy's offer.
+const MAX_OFFERED: usize = 256;
+
 /// Whose RemoteDesktop session an input object serves.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Owner {
@@ -129,6 +152,10 @@ enum Cmd {
     ),
     SetLayout(u32, Vec<u8>),
     DestroyLockScreen(u32),
+    CreateClipboard(u32, async_channel::Sender<ClipEvent>),
+    Offer(u32, Vec<String>),
+    Receive(u32, String, OwnedFd),
+    DestroyClipboard(u32),
 }
 
 struct Shared {
@@ -160,6 +187,8 @@ pub struct Link {
     /// pick_area and active_window (v13).
     areas: bool,
     lock_screens: bool,
+    /// The compositor offered `ext_data_control_manager_v1` and a seat.
+    clipboard: bool,
     sandboxed_changes: async_channel::Receiver<()>,
 }
 
@@ -344,6 +373,38 @@ impl Drop for LockScreenHandle {
     }
 }
 
+/// One session's hold on the clipboard: an `ext_data_control_device_v1` of its own. Dropping it
+/// destroys the device and the session's copy with it.
+pub struct ClipboardHandle {
+    link: Link,
+    id: u32,
+    events: async_channel::Receiver<ClipEvent>,
+}
+
+impl ClipboardHandle {
+    /// Make the session's copy, offering `mimes`, the clipboard's.
+    pub fn offer(&self, mimes: Vec<String>) {
+        self.link.send(Cmd::Offer(self.id, mimes));
+    }
+
+    /// Have the clipboard's copy written into `sink` as `mime`; `sink` closes unwritten when the
+    /// copy is gone or shows the session no `mime`.
+    pub fn receive(&self, mime: String, sink: OwnedFd) {
+        self.link.send(Cmd::Receive(self.id, mime, sink));
+    }
+
+    /// Closed once the object is gone.
+    pub fn events(&self) -> async_channel::Receiver<ClipEvent> {
+        self.events.clone()
+    }
+}
+
+impl Drop for ClipboardHandle {
+    fn drop(&mut self) {
+        self.link.send(Cmd::DestroyClipboard(self.id));
+    }
+}
+
 /// `set_layout`'s array: each monitor's five words in native byte order.
 fn layout_bytes(layout: &[Monitor]) -> Vec<u8> {
     let mut bytes = Vec::with_capacity(layout.len() * 20);
@@ -379,6 +440,11 @@ impl Link {
         let xdg: ZxdgOutputManagerV1 = globals
             .bind(&qh, 3..=3, ())
             .map_err(|e| format!("xdg_output: {e}"))?;
+        let data_control = (globals
+            .bind::<ExtDataControlManagerV1, _, _>(&qh, 1..=1, ())
+            .ok())
+        .zip(globals.bind::<WlSeat, _, _>(&qh, 1..=1, ()).ok());
+        let clipboard = data_control.is_some();
         let shared = Arc::new(Mutex::new(Shared {
             zones: Vec::new(),
             zone_set: 1,
@@ -405,6 +471,8 @@ impl Link {
             keys: HashMap::new(),
             picks: HashMap::new(),
             locks: HashMap::new(),
+            data_control,
+            clips: HashMap::new(),
             _sandboxed: sandboxed,
             sandboxed_pending: BTreeSet::new(),
             sandboxed_changed: changed_tx,
@@ -439,6 +507,7 @@ impl Link {
             picks,
             areas,
             lock_screens,
+            clipboard,
             sandboxed_changes: changed_rx,
         };
         let dead = link.dead.clone();
@@ -604,6 +673,26 @@ impl Link {
         })
     }
 
+    /// Whether [`Link::create_clipboard`] can give a clipboard object.
+    pub fn has_clipboard(&self) -> bool {
+        self.clipboard
+    }
+
+    /// A clipboard object of its own; None when the compositor offers no data control.
+    pub fn create_clipboard(&self) -> Option<ClipboardHandle> {
+        if !self.clipboard {
+            return None;
+        }
+        let id = self.alloc();
+        let (tx, rx) = async_channel::bounded(CLIP_EVENTS);
+        self.send(Cmd::CreateClipboard(id, tx));
+        Some(ClipboardHandle {
+            link: self.clone(),
+            id,
+            events: rx,
+        })
+    }
+
     fn alloc(&self) -> u32 {
         self.next_id.fetch_add(1, Ordering::SeqCst)
     }
@@ -645,6 +734,8 @@ struct State {
     picks: HashMap<u32, Pick>,
     /// Each object with the screen names heard since its last `done`.
     locks: HashMap<u32, LockScreen>,
+    data_control: Option<(ExtDataControlManagerV1, WlSeat)>,
+    clips: HashMap<u32, Clip>,
     /// Held so the compositor goes on sending the list.
     _sandboxed: Option<RepriseSandboxedV1>,
     sandboxed_pending: BTreeSet<String>,
@@ -849,7 +940,126 @@ impl State {
                     l.object.destroy();
                 }
             }
+            Cmd::CreateClipboard(id, events) => {
+                if let Some((manager, seat)) = &self.data_control {
+                    let device = manager.get_data_device(seat, qh, id);
+                    let clip = Clip {
+                        device,
+                        offer: None,
+                        source: None,
+                        echoes: VecDeque::new(),
+                        events,
+                    };
+                    self.clips.insert(id, clip);
+                }
+            }
+            Cmd::Offer(id, mimes) => {
+                let (Some(clip), Some((manager, _))) =
+                    (self.clips.get_mut(&id), &self.data_control)
+                else {
+                    return;
+                };
+                let source = manager.create_data_source(qh, id);
+                let mut echo = mimes.clone();
+                echo.sort();
+                for m in mimes {
+                    source.offer(m);
+                }
+                clip.device.set_selection(Some(&source));
+                clip.echoes.push_back(echo);
+                if let Some(old) = clip.source.replace(source) {
+                    old.destroy();
+                }
+                if let Some(offer) = clip.offer.take() {
+                    offer.destroy();
+                }
+            }
+            Cmd::Receive(id, mime, sink) => {
+                let offer = self.clips.get(&id).and_then(|c| c.offer.as_ref());
+                if let Some(offer) = offer.filter(|o| shown(o).contains(&mime)) {
+                    offer.receive(mime, sink.as_fd());
+                }
+            }
+            Cmd::DestroyClipboard(id) => {
+                if let Some(clip) = self.clips.remove(&id) {
+                    clip.destroy();
+                }
+            }
         }
+    }
+
+    /// The clipboard has a new copy, `offer`, as `clip` sees it.
+    fn selection(&mut self, clip: u32, offer: Option<ExtDataControlOfferV1>) {
+        let Some(c) = self.clips.get_mut(&clip) else {
+            if let Some(o) = offer {
+                o.destroy();
+            }
+            return;
+        };
+        if let Some(old) = c.offer.take() {
+            old.destroy();
+        }
+        let mimes = offer.as_ref().map(shown).unwrap_or_default();
+        // This device's own `set_selection` requests come back in order, each as one event, with
+        // other programs' copies the compositor took in between.
+        let own = c.echoes.front() == Some(&offer.as_ref().map(offered).unwrap_or_default());
+        if own {
+            c.echoes.pop_front();
+        } else if c.echoes.is_empty() {
+            // The source's `cancelled` may come before or after this, and destroys it then.
+            c.source = None;
+        }
+        match offer {
+            Some(o) if !own && !mimes.is_empty() => c.offer = Some(o),
+            Some(o) => o.destroy(),
+            None => {}
+        }
+        let _ = c.events.try_send(ClipEvent::Owner { mimes, own });
+    }
+}
+
+/// The types of `offer` a session is shown and may read ([`crate::clipboard::shown`]).
+fn shown(offer: &ExtDataControlOfferV1) -> Vec<String> {
+    let mimes = offer.data::<Mutex<Vec<String>>>();
+    mimes.map_or_else(Vec::new, |m| crate::clipboard::shown(&m.lock().unwrap()))
+}
+
+/// The types `offer` offers but Reprise's marks, sorted.
+fn offered(offer: &ExtDataControlOfferV1) -> Vec<String> {
+    let Some(mimes) = offer.data::<Mutex<Vec<String>>>() else {
+        return Vec::new();
+    };
+    let mimes = mimes.lock().unwrap();
+    let mut offered: Vec<String> = (mimes.iter())
+        .filter(|m| !crate::clipboard::reprise_mark(m))
+        .cloned()
+        .collect();
+    offered.sort();
+    offered
+}
+
+/// A session's data control device, with the copy it may read and the one it made.
+struct Clip {
+    device: ExtDataControlDeviceV1,
+    /// The clipboard's copy while it is not the session's and shows the session a type.
+    offer: Option<ExtDataControlOfferV1>,
+    /// The session's copy while it may be the clipboard's.
+    source: Option<ExtDataControlSourceV1>,
+    /// The sorted types of each of this device's own `set_selection` requests whose `selection`
+    /// event is still to come.
+    echoes: VecDeque<Vec<String>>,
+    events: async_channel::Sender<ClipEvent>,
+}
+
+impl Clip {
+    fn destroy(self) {
+        if let Some(s) = self.source {
+            s.destroy();
+        }
+        if let Some(o) = self.offer {
+            o.destroy();
+        }
+        self.device.destroy();
     }
 }
 
@@ -999,6 +1209,86 @@ impl Dispatch<RepriseInputV1, ()> for State {
 delegate_noop!(State: ignore RepriseEisClientV1);
 delegate_noop!(State: ignore RepriseKeysV1);
 delegate_noop!(State: ignore ZxdgOutputManagerV1);
+delegate_noop!(State: ignore ExtDataControlManagerV1);
+delegate_noop!(State: ignore WlSeat);
+
+impl Dispatch<ExtDataControlDeviceV1, u32> for State {
+    fn event(
+        state: &mut Self,
+        _: &ExtDataControlDeviceV1,
+        event: ext_data_control_device_v1::Event,
+        clip: &u32,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        match event {
+            ext_data_control_device_v1::Event::Selection { id } => state.selection(*clip, id),
+            ext_data_control_device_v1::Event::PrimarySelection { id: Some(offer) } => {
+                offer.destroy();
+            }
+            // The device is gone; dropping the sender ends the session's clipboard events.
+            ext_data_control_device_v1::Event::Finished => {
+                if let Some(c) = state.clips.remove(clip) {
+                    c.destroy();
+                }
+            }
+            _ => {}
+        }
+    }
+
+    event_created_child!(State, ExtDataControlDeviceV1, [
+        ext_data_control_device_v1::EVT_DATA_OFFER_OPCODE => (ExtDataControlOfferV1, Mutex::new(Vec::new())),
+    ]);
+}
+
+impl Dispatch<ExtDataControlOfferV1, Mutex<Vec<String>>> for State {
+    fn event(
+        _: &mut Self,
+        _: &ExtDataControlOfferV1,
+        event: ext_data_control_offer_v1::Event,
+        mimes: &Mutex<Vec<String>>,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let ext_data_control_offer_v1::Event::Offer { mime_type } = event {
+            let mut mimes = mimes.lock().unwrap();
+            if mimes.len() < MAX_OFFERED {
+                mimes.push(mime_type);
+            }
+        }
+    }
+}
+
+impl Dispatch<ExtDataControlSourceV1, u32> for State {
+    fn event(
+        state: &mut Self,
+        source: &ExtDataControlSourceV1,
+        event: ext_data_control_source_v1::Event,
+        clip: &u32,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        let clip = state.clips.get_mut(clip);
+        match event {
+            ext_data_control_source_v1::Event::Send { mime_type, fd } => {
+                if let Some(c) = clip.filter(|c| c.source.as_ref() == Some(source)) {
+                    let paste = ClipEvent::Paste {
+                        mime: mime_type,
+                        sink: fd,
+                    };
+                    let _ = c.events.try_send(paste);
+                }
+            }
+            ext_data_control_source_v1::Event::Cancelled => {
+                if let Some(c) = clip.filter(|c| c.source.as_ref() == Some(source)) {
+                    c.source = None;
+                }
+                source.destroy();
+            }
+            _ => {}
+        }
+    }
+}
 
 impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for State {
     fn event(
@@ -1303,12 +1593,34 @@ pub(crate) mod tests {
     /// `version`, and an answer to each of `syncs` syncs, ignoring other requests. Returns the object id
     /// the client bound `reprise_input_v1` to.
     pub(crate) fn fake_compositor(sock: &mut UnixStream, syncs: usize, version: u32) -> u32 {
+        fake_compositor_with(sock, syncs, version, false).input
+    }
+
+    /// The object ids a fake compositor's client bound.
+    pub(crate) struct Bound {
+        pub(crate) input: u32,
+        /// `ext_data_control_manager_v1`, 0 unless offered.
+        pub(crate) data_control: u32,
+    }
+
+    /// [`fake_compositor`], also offering `ext_data_control_manager_v1` and a seat when
+    /// `clipboard`.
+    pub(crate) fn fake_compositor_with(
+        sock: &mut UnixStream,
+        syncs: usize,
+        version: u32,
+        clipboard: bool,
+    ) -> Bound {
         let mut answered = 0;
         let mut registry = 0;
-        let mut input = 0;
+        let mut bound = Bound {
+            input: 0,
+            data_control: 0,
+        };
         while answered < syncs {
             let (object, opcode, body) = request(sock).unwrap();
             let new_id = || u32::from_ne_bytes(body[..4].try_into().unwrap());
+            let last = || u32::from_ne_bytes(body[body.len() - 4..].try_into().unwrap());
             match (object, opcode) {
                 (1, 0) => {
                     send(sock, new_id(), 0, &0u32.to_ne_bytes());
@@ -1318,14 +1630,17 @@ pub(crate) mod tests {
                     registry = new_id();
                     global(sock, registry, 1, "reprise_input_v1", version);
                     global(sock, registry, 2, "zxdg_output_manager_v1", 3);
+                    if clipboard {
+                        global(sock, registry, 3, "ext_data_control_manager_v1", 1);
+                        global(sock, registry, 4, "wl_seat", 1);
+                    }
                 }
-                (o, 0) if o == registry && new_id() == 1 => {
-                    input = u32::from_ne_bytes(body[body.len() - 4..].try_into().unwrap());
-                }
+                (o, 0) if o == registry && new_id() == 1 => bound.input = last(),
+                (o, 0) if o == registry && new_id() == 3 => bound.data_control = last(),
                 _ => {}
             }
         }
-        input
+        bound
     }
 
     /// A link that is no process's lifeline, on the client end of a fake compositor's socket.
@@ -1923,5 +2238,80 @@ pub(crate) mod tests {
             "every create_keys reaches the compositor once it reads"
         );
         drop(keys);
+    }
+
+    #[test]
+    fn a_session_receives_only_a_type_it_was_shown_of_the_current_copy() {
+        const SECRET: u32 = 0xff00_0000;
+        const COPY: u32 = 0xff00_0001;
+        let (ours, mut theirs) = UnixStream::pair().unwrap();
+        let mut events = theirs.try_clone().unwrap();
+        let (manager_tx, manager) = channel();
+        let (heard, hear) = channel();
+        std::thread::spawn(move || {
+            manager_tx
+                .send(fake_compositor_with(&mut theirs, 2, 4, true).data_control)
+                .unwrap();
+            while let Ok(r) = request(&mut theirs) {
+                let _ = heard.send(r);
+            }
+        });
+        let link = link_on(ours);
+        let clip = link
+            .create_clipboard()
+            .expect("the compositor offers data control");
+        let manager = manager.recv().unwrap();
+        let device = loop {
+            let (object, opcode, body) = hear.recv_timeout(Duration::from_secs(5)).unwrap();
+            if object == manager && opcode == 1 {
+                break u32::from_ne_bytes(body[..4].try_into().unwrap());
+            }
+        };
+        let mut copied = |offer: u32, mimes: &[&str]| {
+            send(&mut events, device, 0, &offer.to_ne_bytes());
+            for m in mimes {
+                let mut body = Vec::new();
+                put_string(&mut body, m);
+                send(&mut events, offer, 0, &body);
+            }
+            send(&mut events, device, 1, &offer.to_ne_bytes());
+            match clip.events().recv_blocking().unwrap() {
+                ClipEvent::Owner { mimes, own: false } => mimes,
+                other => panic!("a foreign copy, not {other:?}"),
+            }
+        };
+        let receive = |mime: &str| {
+            let (reader, sink) = std::io::pipe().unwrap();
+            clip.receive(mime.to_string(), sink.into());
+            reader
+        };
+
+        let secret = copied(SECRET, &["text/plain", "x-kde-passwordManagerHint"]);
+        assert!(
+            secret.is_empty(),
+            "a password manager's copy shows no types"
+        );
+        let mut unread = receive("text/plain");
+        let shown = copied(COPY, &["text/plain", "application/x-reprise-sandboxed"]);
+        assert_eq!(shown, ["text/plain"]);
+        receive("application/x-reprise-sandboxed");
+        receive("image/png");
+        receive("text/plain");
+
+        let mut received = Vec::new();
+        while received.last().is_none_or(|(o, _)| *o != COPY) {
+            let (object, opcode, body) = hear.recv_timeout(Duration::from_secs(5)).unwrap();
+            if [SECRET, COPY].contains(&object) && opcode == 0 {
+                received.push((object, get_string(&body)));
+            }
+        }
+        assert_eq!(
+            received,
+            [(COPY, "text/plain".to_string())],
+            "only a shown type of the current copy is asked for"
+        );
+        let mut got = Vec::new();
+        unread.read_to_end(&mut got).unwrap();
+        assert!(got.is_empty(), "the secret copy's read closes unwritten");
     }
 }

@@ -37,10 +37,20 @@ const MAX_PIXELS: u64 = 1 << 26;
 pub struct Screenshot {
     pub frontend: crate::Frontend,
     pub link: Option<crate::inputlink::Link>,
-    pub ask: crate::remotedesktop::Ask,
+    pub ask: Ask,
     /// The desktop's lock, as the Inhibit monitor follows it.
     pub lock: crate::inhibit::Shared,
 }
+
+/// The permit dialog, [`crate::permit::ask`] outside tests.
+pub type Ask = fn(
+    crate::permit::Kind,
+    &str,
+    Vec<String>,
+    bool,
+    Option<String>,
+    Arc<AtomicBool>,
+) -> crate::permit::Answer;
 
 #[zbus::interface(name = "org.freedesktop.impl.portal.Screenshot")]
 impl Screenshot {

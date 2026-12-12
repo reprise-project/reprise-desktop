@@ -42,6 +42,7 @@ Virtual keyboard input acts like hardware keys, including key binds and menus, e
 - **ScreenCast.** Screen or single window, zero-copy where supported, with optional Remember.
 - **Screenshot.** Full layout, or interactive Screen, Window, Area (`Shift+PrtSc` style) and Active Window. Files save to `$XDG_RUNTIME_DIR/reprise-portal/screenshots` and expire after an hour. `PickColor` opens the colour picker.
 - **RemoteDesktop.** Keyboard and pointer control.
+- **Clipboard.** Copy and paste for RemoteDesktop sessions granted it at Start ([security.md](security.md#the-portal)).
 - **InputCapture.** Barrier-based pointer and keyboard capture (for Deskflow).
 - **GlobalShortcuts.** App-registered global shortcuts.
 - **Access.** Generic permission prompt.

@@ -15,6 +15,8 @@ use zbus::{ObjectPath, OwnedVariant, SerializeDict, Type, Variant};
 
 pub const DEVICE_KEYBOARD: u32 = Device::Keyboard as u32;
 pub const DEVICE_POINTER: u32 = Device::Pointer as u32;
+/// The bit a remembered grant sets beside the devices when it shares the clipboard.
+const GRANT_CLIPBOARD: u32 = 1 << 8;
 const RESTORE_TAG: &str = "remote-desktop";
 
 #[derive(Default)]
@@ -22,6 +24,8 @@ pub(crate) struct RemoteSession {
     devices: u32,
     persist: u32,
     restored: bool,
+    /// The remembered grant restored shares the clipboard.
+    restored_clipboard: bool,
     granted: bool,
     /// Started for the remote desktop server without a dialog (`crate::trusted`).
     trusted: bool,
@@ -34,6 +38,7 @@ pub(crate) struct RemoteSession {
     pub(crate) lock: Option<Arc<crate::inputlink::LockScreenHandle>>,
     /// The balloon a start from a remembered grant showed.
     pub(crate) notice: Option<crate::remotenotice::Shown>,
+    pub(crate) clipboard: crate::clipboard::Access,
 }
 
 pub struct RemoteDesktop {
@@ -46,15 +51,15 @@ pub struct RemoteDesktop {
     pub ask: Ask,
 }
 
-/// The permit dialog, [`crate::permit::ask`] outside tests.
+/// The permit dialog, [`crate::permit::ask_remote`] outside tests.
 pub type Ask = fn(
     crate::permit::Kind,
     &str,
-    Vec<String>,
+    bool,
     bool,
     Option<String>,
     Arc<AtomicBool>,
-) -> crate::permit::Answer;
+) -> crate::permit::RemoteAnswer;
 
 #[derive(SerializeDict, Type)]
 #[zvariant(signature = "a{sv}")]
@@ -161,6 +166,7 @@ impl RemoteDesktop {
         s.restored = restored.is_some();
         // The frontend passes a token only here, so the picture it remembers is restored here too.
         if let Some((granted, target)) = restored {
+            s.restored_clipboard = granted & GRANT_CLIPBOARD != 0;
             s.devices &= granted;
             s.screencast.restore = target;
         }
@@ -378,7 +384,7 @@ impl RemoteDesktop {
             None => None,
         };
         let trusted = trust.is_some();
-        let (devices, restored, mut requested) = {
+        let (devices, restored, mut requested, asks_clipboard, restored_clipboard) = {
             let mut sessions = self.sessions.lock().unwrap();
             let Some(s) = sessions.get_mut(&key).and_then(SessionData::remote_mut) else {
                 return (RESPONSE_OTHER, empty());
@@ -387,8 +393,13 @@ impl RemoteDesktop {
                 s.devices = DEVICE_KEYBOARD | DEVICE_POINTER;
             }
             s.trusted = trusted;
-            (s.devices, s.restored, s.persist)
+            let asks = matches!(s.clipboard, crate::clipboard::Access::Asked);
+            (s.devices, s.restored, s.persist, asks, s.restored_clipboard)
         };
+        // The server's own session syncs the clipboard itself.
+        let offer_clipboard =
+            asks_clipboard && !trusted && live(&self.link).is_some_and(Link::has_clipboard);
+        let mut clipboard = offer_clipboard && restored && restored_clipboard;
         if let Some(p) = options
             .get("persist_mode")
             .and_then(|v| u32::try_from(v).ok())
@@ -409,8 +420,8 @@ impl RemoteDesktop {
                 ask(
                     crate::permit::Kind::RemoteControl(crate::permit::Devices::from_mask(devices)),
                     &id,
-                    Vec::new(),
                     requested > 0,
+                    offer_clipboard,
                     parent,
                     c,
                 )
@@ -421,7 +432,8 @@ impl RemoteDesktop {
             if !self.sessions.lock().unwrap().contains_key(&key) {
                 return (RESPONSE_CANCELLED, empty());
             }
-            match answer {
+            clipboard = offer_clipboard && answer.clipboard;
+            match answer.answer {
                 crate::permit::Answer::Allow { remember: r } => {
                     remember = r;
                     if r {
@@ -503,28 +515,44 @@ impl RemoteDesktop {
             streams.len()
         );
         let follow = locked.map(|l| l.hold(conn.clone(), self.sessions.clone(), key.clone()));
-        match (self.sessions.lock().unwrap().get_mut(&key)).and_then(SessionData::remote_mut) {
-            Some(s) => {
-                let (lock, follow) = follow.unzip();
-                s.grant(live(&self.link), lock);
-                if let Some(follow) = follow {
-                    zruntime::spawn(follow).detach();
-                }
+        {
+            let mut sessions = self.sessions.lock().unwrap();
+            let Some(data) = sessions.get_mut(&key) else {
+                return (RESPONSE_CANCELLED, empty());
+            };
+            let owner = data.owner.clone();
+            let Some(s) = data.remote_mut() else {
+                return (RESPONSE_CANCELLED, empty());
+            };
+            let (lock, follow) = follow.unzip();
+            s.grant(live(&self.link), lock);
+            if let Some(follow) = follow {
+                zruntime::spawn(follow).detach();
             }
-            None => return (RESPONSE_CANCELLED, empty()),
+            let granted = (live(&self.link).filter(|_| clipboard))
+                .and_then(|link| crate::clipboard::grant(conn, &self.sessions, &key, owner, link));
+            clipboard = granted.is_some();
+            s.clipboard = granted.unwrap_or_default();
         }
         if restored && !trusted {
             let sessions = self.sessions.clone();
             let show = (self.notices.clone()).show(conn.clone(), sessions, key, app_id.clone());
             zruntime::spawn(show).detach();
         }
+        let kept_clipboard = if restored {
+            restored_clipboard
+        } else {
+            clipboard
+        };
+        let granted = devices | if kept_clipboard { GRANT_CLIPBOARD } else { 0 };
         let restore_data =
-            (persist > 0).then(|| crate::restore_data(&app_id, &grant(devices, kept.as_ref())));
+            (persist > 0).then(|| crate::restore_data(&app_id, &grant(granted, kept.as_ref())));
+        log::info!("RemoteDesktop.Start for {app_id:?}: clipboard {clipboard}");
         (
             RESPONSE_OK,
             StartResults {
                 devices,
-                clipboard_enabled: false,
+                clipboard_enabled: clipboard,
                 persist_mode: persist,
                 restore_data,
                 streams,
@@ -548,6 +576,11 @@ impl RemoteSession {
         if self.devices != 0 && !self.lock_ended() {
             self.keys = link.and_then(|l| l.create_keys(self.owner()));
         }
+    }
+
+    /// Whether Start granted the session.
+    pub(crate) fn started(&self) -> bool {
+        self.granted
     }
 
     /// Whose session this is, so the compositor names the app while it holds input.
@@ -672,7 +705,7 @@ fn empty() -> StartResults {
     }
 }
 
-/// The grant a RemoteDesktop token carries: the devices, and the picture
+/// The grant a RemoteDesktop token carries: the devices with [`GRANT_CLIPBOARD`], and the picture
 /// when the user also ticked Remember in the share picker.
 fn grant(devices: u32, target: Option<&Target>) -> String {
     match target {
@@ -681,14 +714,15 @@ fn grant(devices: u32, target: Option<&Target>) -> String {
     }
 }
 
-/// The devices and picture of a RemoteDesktop grant; None for any other.
+/// The devices with [`GRANT_CLIPBOARD`] and the picture of a RemoteDesktop grant; None for any
+/// other.
 pub(crate) fn parse_grant(grant: &str) -> Option<(u32, Option<Target>)> {
     let rest = grant.strip_prefix(RESTORE_TAG)?.strip_prefix(':')?;
     let (mask, target) = match rest.split_once(';') {
         Some((mask, t)) => (mask, Some(crate::lastpick::decode(t)?)),
         None => (rest, None),
     };
-    let mask = mask.parse::<u32>().ok()? & (DEVICE_KEYBOARD | DEVICE_POINTER);
+    let mask = mask.parse::<u32>().ok()? & (DEVICE_KEYBOARD | DEVICE_POINTER | GRANT_CLIPBOARD);
     Some((mask, target))
 }
 
@@ -715,7 +749,9 @@ pub(crate) fn app_entry(app_id: &str) -> Option<reprisefs::apps::AppEntry> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::inputlink::tests::{fake_compositor, link_on, request, send};
+    use crate::inputlink::tests::{
+        fake_compositor, fake_compositor_with, link_on, put_string, request, send,
+    };
     use crate::{RESTORE_VENDOR, restore_data};
     use std::os::unix::net::UnixStream;
     use std::sync::Mutex;
@@ -786,37 +822,45 @@ mod tests {
         assert!(portal.connect_sender("/shown").is_ok(), "and its sender");
     }
 
+    /// The permit box's `answer`, the clipboard left unticked.
+    fn answered(answer: crate::permit::Answer) -> crate::permit::RemoteAnswer {
+        crate::permit::RemoteAnswer {
+            answer,
+            clipboard: false,
+        }
+    }
+
     fn never_asked(
         _: crate::permit::Kind,
         _: &str,
-        _: Vec<String>,
+        _: bool,
         _: bool,
         _: Option<String>,
         _: Arc<AtomicBool>,
-    ) -> crate::permit::Answer {
-        crate::permit::Answer::Deny
+    ) -> crate::permit::RemoteAnswer {
+        answered(crate::permit::Answer::Deny)
     }
 
     fn allowed(
         _: crate::permit::Kind,
         _: &str,
-        _: Vec<String>,
+        _: bool,
         _: bool,
         _: Option<String>,
         _: Arc<AtomicBool>,
-    ) -> crate::permit::Answer {
-        crate::permit::Answer::Allow { remember: true }
+    ) -> crate::permit::RemoteAnswer {
+        answered(crate::permit::Answer::Allow { remember: true })
     }
 
     fn allowed_once(
         _: crate::permit::Kind,
         _: &str,
-        _: Vec<String>,
+        _: bool,
         _: bool,
         _: Option<String>,
         _: Arc<AtomicBool>,
-    ) -> crate::permit::Answer {
-        crate::permit::Answer::Allow { remember: false }
+    ) -> crate::permit::RemoteAnswer {
+        answered(crate::permit::Answer::Allow { remember: false })
     }
 
     #[derive(Clone, Debug, PartialEq)]
@@ -919,9 +963,15 @@ mod tests {
         table: Table,
         /// Each request on a keys object: opcode and body.
         keys_heard: KeysHeard,
+        /// The data control requests the fake compositor heard: object, opcode and body.
+        clipboard_heard: ClipboardHeard,
+        /// The fake compositor's socket, for the data control events a test sends.
+        compositor: Mutex<UnixStream>,
+        lock: crate::inhibit::Shared,
     }
 
     type KeysHeard = Arc<Mutex<Vec<(u32, Vec<u8>)>>>;
+    type ClipboardHeard = Arc<Mutex<Vec<(u32, u32, Vec<u8>)>>>;
 
     impl Desk {
         async fn on(bus: crate::lockmode::tests::Bus, ask: Ask, table: &[(&str, &str)]) -> Desk {
@@ -938,16 +988,27 @@ mod tests {
             let (ours, mut theirs) = UnixStream::pair().unwrap();
             let keys_heard = KeysHeard::default();
             let heard = keys_heard.clone();
+            let clipboard_heard = ClipboardHeard::default();
+            let clip_heard = clipboard_heard.clone();
+            let compositor = Mutex::new(theirs.try_clone().unwrap());
+            let lock = crate::inhibit::shared().0;
             std::thread::spawn(move || {
                 const CREATE_KEYS: u32 = 4;
                 const CREATE_APP_KEYS: u32 = 10;
-                let input = fake_compositor(&mut theirs, 2, version);
-                let mut keys = Vec::new();
+                let bound = fake_compositor_with(&mut theirs, 2, version, true);
+                let (input, mut keys) = (bound.input, Vec::new());
+                let mut clip = vec![bound.data_control];
                 while let Ok((object, opcode, body)) = request(&mut theirs) {
                     if object == input && matches!(opcode, CREATE_KEYS | CREATE_APP_KEYS) {
                         keys.push(u32::from_ne_bytes(body[..4].try_into().unwrap()));
                     } else if keys.contains(&object) {
                         heard.lock().unwrap().push((opcode, body));
+                    } else if clip.contains(&object) {
+                        // The manager's create_data_source and get_data_device make objects.
+                        if object == bound.data_control && opcode <= 1 {
+                            clip.push(u32::from_ne_bytes(body[..4].try_into().unwrap()));
+                        }
+                        clip_heard.lock().unwrap().push((object, opcode, body));
                     }
                 }
             });
@@ -1005,6 +1066,14 @@ mod tests {
                         link: None,
                     },
                 )
+                .serve_at(
+                    crate::PATH,
+                    crate::clipboard::Clipboard {
+                        sessions: sessions.clone(),
+                        frontend: frontend.clone(),
+                        lock: lock.clone(),
+                    },
+                )
                 .build()
                 .await
                 .unwrap();
@@ -1021,6 +1090,9 @@ mod tests {
                 closed,
                 table,
                 keys_heard,
+                clipboard_heard,
+                compositor,
+                lock,
             }
         }
 
@@ -1476,6 +1548,24 @@ mod tests {
     }
 
     #[test]
+    fn a_grant_carries_the_clipboard_only_when_it_was_shared() {
+        let shared = grant(DEVICE_POINTER | GRANT_CLIPBOARD, None);
+        assert_eq!(
+            parse_grant(&shared),
+            Some((DEVICE_POINTER | GRANT_CLIPBOARD, None))
+        );
+        assert_eq!(
+            parse_grant(&grant(DEVICE_POINTER, None)),
+            Some((DEVICE_POINTER, None))
+        );
+        assert_eq!(
+            parse_grant("remote-desktop:1027"),
+            Some((3, None)),
+            "unknown bits drop"
+        );
+    }
+
+    #[test]
     fn a_grant_carries_the_picture_it_was_remembered_with() {
         let screen = Target::Output("DP-1".into());
         let both = grant(DEVICE_KEYBOARD | DEVICE_POINTER, Some(&screen));
@@ -1559,13 +1649,13 @@ mod tests {
     fn noted_allowed(
         _: crate::permit::Kind,
         _: &str,
-        _: Vec<String>,
+        _: bool,
         _: bool,
         _: Option<String>,
         _: Arc<AtomicBool>,
-    ) -> crate::permit::Answer {
+    ) -> crate::permit::RemoteAnswer {
         ASKED_AFTER_UNITS.store(true, std::sync::atomic::Ordering::SeqCst);
-        crate::permit::Answer::Allow { remember: false }
+        answered(crate::permit::Answer::Allow { remember: false })
     }
 
     #[test]
@@ -1613,13 +1703,13 @@ mod tests {
     fn allowed_when_opened(
         _: crate::permit::Kind,
         _: &str,
-        _: Vec<String>,
+        _: bool,
         _: bool,
         _: Option<String>,
         _: Arc<AtomicBool>,
-    ) -> crate::permit::Answer {
+    ) -> crate::permit::RemoteAnswer {
         FIRST_BOX.wait();
-        crate::permit::Answer::Allow { remember: false }
+        answered(crate::permit::Answer::Allow { remember: false })
     }
 
     #[test]
@@ -1657,6 +1747,289 @@ mod tests {
             assert!(
                 !crate::tests::request_served(&desk.portal, request.as_str()).await,
                 "no Request object stays behind"
+            );
+        });
+    }
+
+    const SHARING: &str = "org.example.Sharing";
+    /// Another app that ticks "Share the clipboard", so tests in parallel record apart.
+    const SHARING_TOO: &str = "org.example.Sharing.Too";
+    /// Each app the permit box was shown for, and whether it offered "Share the clipboard".
+    static CLIPBOARD_OFFERED: Mutex<Vec<(String, bool)>> = Mutex::new(Vec::new());
+
+    /// The permit box: Allow, with "Share the clipboard" ticked for [`SHARING`] and
+    /// [`SHARING_TOO`] alone.
+    fn allowed_sharing(
+        _: crate::permit::Kind,
+        app_id: &str,
+        _: bool,
+        offer_clipboard: bool,
+        _: Option<String>,
+        _: Arc<AtomicBool>,
+    ) -> crate::permit::RemoteAnswer {
+        (CLIPBOARD_OFFERED.lock().unwrap()).push((app_id.to_string(), offer_clipboard));
+        crate::permit::RemoteAnswer {
+            answer: crate::permit::Answer::Allow { remember: false },
+            clipboard: [SHARING, SHARING_TOO].contains(&app_id),
+        }
+    }
+
+    fn session_path(n: u32) -> ObjectPath<'static> {
+        ObjectPath::try_from(format!("/org/freedesktop/portal/desktop/session/1_99/s{n}")).unwrap()
+    }
+
+    impl Desk {
+        async fn clipboard(
+            &self,
+            method: &str,
+            body: &(impl serde::Serialize + zbus::zvariant::DynamicType),
+        ) -> zbus::Result<zbus::Message> {
+            self.try_call("Clipboard", method, body).await
+        }
+
+        async fn request_clipboard(&self, n: u32) -> zbus::Result<zbus::Message> {
+            let none: HashMap<&str, Variant<'_>> = HashMap::new();
+            self.clipboard("RequestClipboard", &(session_path(n), &none))
+                .await
+        }
+
+        async fn set_selection(&self, n: u32, mimes: &[&str]) -> zbus::Result<zbus::Message> {
+            let mut options: HashMap<&str, Variant<'_>> = HashMap::new();
+            options.insert("mime_types", Variant::from(mimes.to_vec()));
+            self.clipboard("SetSelection", &(session_path(n), &options))
+                .await
+        }
+
+        /// SelectDevices, RequestClipboard when `ask`, and Start for `app_id` as session `n`;
+        /// Start's code and whether it enabled the clipboard.
+        async fn start_asking(&self, n: u32, app_id: &str, ask: bool) -> (u32, bool) {
+            let (handle, path) = self.select(n, app_id, None).await;
+            if ask {
+                self.request_clipboard(n).await.unwrap();
+            }
+            let none: HashMap<&str, Variant<'_>> = HashMap::new();
+            let (code, results): (u32, HashMap<String, OwnedVariant>) = self
+                .call("Start", &(&handle, &path, app_id, "", &none))
+                .await;
+            let enabled = results.get("clipboard_enabled");
+            (code, enabled.is_some_and(|v| bool::try_from(v).unwrap()))
+        }
+
+        /// The data control requests heard, once one with `opcode` came on an object other than
+        /// the manager, or after 5 s.
+        async fn clipboard_heard(&self, opcode: u32, n: usize) -> Vec<(u32, u32, Vec<u8>)> {
+            for _ in 0..500 {
+                let heard = self.clipboard_heard.lock().unwrap().clone();
+                if heard.iter().filter(|(_, o, _)| *o == opcode).count() >= n {
+                    return heard;
+                }
+                async_io::Timer::after(Duration::from_millis(10)).await;
+            }
+            self.clipboard_heard.lock().unwrap().clone()
+        }
+
+        /// Have the compositor tell the first data control device that the clipboard holds
+        /// `offer`, a new copy offering `mimes`. Server object ids count up from 0xff000000.
+        fn copied(&self, offer: u32, mimes: &[&str]) {
+            let heard = self.clipboard_heard.lock().unwrap().clone();
+            let (_, opcode, body) = heard.first().expect("a data control request");
+            assert_eq!(*opcode, 1, "get_data_device comes first");
+            let device = u32::from_ne_bytes(body[..4].try_into().unwrap());
+            let mut sock = self.compositor.lock().unwrap();
+            send(&mut sock, device, 0, &offer.to_ne_bytes());
+            for m in mimes {
+                let mut body = Vec::new();
+                put_string(&mut body, m);
+                send(&mut sock, offer, 0, &body);
+            }
+            send(&mut sock, device, 1, &offer.to_ne_bytes());
+        }
+    }
+
+    /// The next SelectionOwnerChanged on `stream`: its session, types and whether the session
+    /// owns the copy.
+    async fn owner_changed(stream: &mut zbus::MessageStream) -> (String, Vec<String>, bool) {
+        use futures_lite::StreamExt;
+        let next = futures_lite::future::or(async { stream.next().await }, async {
+            async_io::Timer::after(Duration::from_secs(5)).await;
+            None
+        });
+        let msg = next.await.expect("a SelectionOwnerChanged").unwrap();
+        let (session, options): (zbus::OwnedObjectPath, HashMap<String, OwnedVariant>) =
+            msg.body().deserialize().unwrap();
+        let mimes = Vec::<String>::try_from(options["mime_types"].try_clone().unwrap()).unwrap();
+        let own = bool::try_from(&options["session_is_owner"]).unwrap();
+        (session.to_string(), mimes, own)
+    }
+
+    #[test]
+    fn only_a_started_session_granted_the_clipboard_reaches_it_until_it_closes() {
+        let Some(bus) = crate::lockmode::tests::bus() else {
+            return;
+        };
+        zbus::block_on(async {
+            let desk = Desk::on(bus, allowed_sharing, &[]).await;
+            let (handle, path) = desk.select(1, SHARING, None).await;
+            desk.request_clipboard(1).await.unwrap();
+            assert!(
+                desk.set_selection(1, &["text/plain"]).await.is_err(),
+                "no clipboard before Start"
+            );
+            let none: HashMap<&str, Variant<'_>> = HashMap::new();
+            let (code, results): (u32, HashMap<String, OwnedVariant>) = desk
+                .call("Start", &(&handle, &path, SHARING, "", &none))
+                .await;
+            assert_eq!(code, RESPONSE_OK);
+            assert_eq!(
+                results
+                    .get("clipboard_enabled")
+                    .map(|v| bool::try_from(v).unwrap()),
+                Some(true)
+            );
+            assert!(desk.set_selection(1, &["text/plain"]).await.is_ok());
+            assert!(
+                desk.request_clipboard(1).await.is_err(),
+                "the clipboard is asked for before Start"
+            );
+            desk.close(1).await;
+            assert!(
+                desk.set_selection(1, &["text/plain"]).await.is_err(),
+                "no clipboard once closed"
+            );
+
+            assert_eq!(
+                desk.start_asking(2, APP, true).await,
+                (RESPONSE_OK, false),
+                "the box left unticked grants no clipboard"
+            );
+            assert!(desk.set_selection(2, &["text/plain"]).await.is_err());
+            assert_eq!(
+                desk.start_asking(3, SHARING, false).await,
+                (RESPONSE_OK, false),
+                "a session that never asked gets no clipboard"
+            );
+            assert!(desk.set_selection(3, &["text/plain"]).await.is_err());
+            let offered: Vec<_> = (CLIPBOARD_OFFERED.lock().unwrap().iter())
+                .filter(|(app, _)| app != SHARING_TOO)
+                .cloned()
+                .collect();
+            assert_eq!(
+                offered,
+                [
+                    (SHARING.to_string(), true),
+                    (APP.to_string(), true),
+                    (SHARING.to_string(), false)
+                ],
+                "the box offers the clipboard only to a session that asked for it"
+            );
+        });
+    }
+
+    #[test]
+    fn the_session_hears_each_copy_and_reads_only_what_it_was_shown() {
+        let Some(bus) = crate::lockmode::tests::bus() else {
+            return;
+        };
+        zbus::block_on(async {
+            let desk = Desk::on(bus, allowed_sharing, &[]).await;
+            let rule = zbus::MatchRule::builder()
+                .msg_type(zbus::message::Type::Signal)
+                .interface("org.freedesktop.impl.portal.Clipboard")
+                .member("SelectionOwnerChanged")
+                .build()
+                .unwrap();
+            let mut stream = zbus::MessageStream::for_match_rule(rule, &desk.client, None)
+                .await
+                .unwrap();
+            assert_eq!(
+                desk.start_asking(1, SHARING_TOO, true).await,
+                (RESPONSE_OK, true)
+            );
+            desk.clipboard_heard(1, 1).await;
+            let me = session_path(1).to_string();
+
+            desk.copied(
+                0xff00_0000,
+                &["text/plain", "application/x-reprise-sandboxed"],
+            );
+            assert_eq!(
+                owner_changed(&mut stream).await,
+                (me.clone(), vec!["text/plain".to_string()], false),
+                "Reprise's marks are not shown"
+            );
+            let read = |mime: &'static str| {
+                let path = session_path(1);
+                let desk = &desk;
+                async move { desk.clipboard("SelectionRead", &(path, mime)).await }
+            };
+            assert!(read("text/plain").await.is_ok());
+            assert!(read("image/png").await.is_err(), "a type not offered");
+            let denied = |r: zbus::Result<zbus::Message>| match r {
+                Err(zbus::Error::FDO(e)) => matches!(*e, zbus::fdo::Error::AccessDenied(_)),
+                _ => false,
+            };
+            desk.lock.set_desktop_locked(true);
+            assert!(denied(read("text/plain").await), "no read while locked");
+            assert!(
+                denied(desk.set_selection(1, &["text/plain"]).await),
+                "no copy while locked"
+            );
+            desk.lock.set_desktop_locked(false);
+            assert!(read("text/plain").await.is_ok(), "a read once unlocked");
+
+            desk.copied(0xff00_0001, &["text/plain", "x-kde-passwordManagerHint"]);
+            assert_eq!(
+                owner_changed(&mut stream).await,
+                (me.clone(), Vec::new(), false),
+                "a password manager's copy shows no types"
+            );
+            assert!(read("text/plain").await.is_err());
+
+            desk.set_selection(
+                1,
+                &[
+                    "text/plain",
+                    "text/uri-list",
+                    "application/x-reprise-staged",
+                ],
+            )
+            .await
+            .unwrap();
+            let heard = desk.clipboard_heard(0, 3).await;
+            let offered: Vec<String> = (heard.iter())
+                .filter(|(o, op, body)| *op == 0 && body.len() > 4 && *o != heard[0].0)
+                .filter_map(|(_, _, body)| {
+                    let len = u32::from_ne_bytes(body[..4].try_into().unwrap()) as usize;
+                    String::from_utf8(body[4..4 + len - 1].to_vec()).ok()
+                })
+                .collect();
+            assert_eq!(
+                offered,
+                ["text/plain"],
+                "the session's copy offers no file list or mark"
+            );
+            desk.copied(0xff00_0002, &["text/plain;charset=utf-8", "text/plain"]);
+            assert_eq!(
+                owner_changed(&mut stream).await,
+                (
+                    me.clone(),
+                    vec![
+                        "text/plain;charset=utf-8".to_string(),
+                        "text/plain".to_string()
+                    ],
+                    false
+                ),
+                "a copy the compositor took before the session's is another program's"
+            );
+            desk.copied(0xff00_0003, &["text/plain"]);
+            assert_eq!(
+                owner_changed(&mut stream).await,
+                (me, vec!["text/plain".to_string()], true),
+                "the session's own copy comes back as its own"
+            );
+            assert!(
+                read("text/plain").await.is_err(),
+                "nothing to read of its own copy"
             );
         });
     }
