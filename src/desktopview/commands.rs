@@ -291,10 +291,6 @@ impl State {
             let archive = with.is_none()
                 && (mime.as_deref().zip(programs.as_ref()))
                     .is_some_and(|(m, apps)| reprisefs::archive::opens_as_folder(m, apps));
-            let asks = program.is_none()
-                && !image
-                && reprisefs::program::opens_as_a_program(&path, mime.as_deref())
-                && reprisefs::program::asks_first(&path, how);
             let launcher = (with.is_none() && program.is_none())
                 .then(|| launcher_found(&path, &terminal))
                 .flatten();
@@ -303,6 +299,10 @@ impl State {
                     reprisefs::props::default_app_entry(mime.as_deref()?, programs.as_ref()?);
                 default.cloned()
             });
+            let asks = program.is_none()
+                && !image
+                && reprisefs::program::opens_as_a_program(&path, mime.as_deref(), with.as_ref())
+                && reprisefs::program::asks_first(&path, how);
             Box::new(move |state: &mut State| {
                 if let Some(program) = program {
                     return state.run_program(&path, program, open, how);

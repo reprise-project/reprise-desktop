@@ -79,13 +79,14 @@ pub fn target(uri: &str, host: &str) -> Option<Target> {
 
 /// What a click on the file link `path` starts, as Explorer opens it: a folder in Explorer, a
 /// regular file with no execute bit, not a symlink, in its type's program from `globs` and
-/// `apps`. A file that would run when opened (a program, script, launcher or runnable type, by
-/// name or head) shows in its folder instead. Reads the file; call it off the loop.
+/// `apps`. A file that would run when opened (a program, script, launcher, runnable type or type
+/// whose program is a Wine handler) shows in its folder instead. Reads the file; call it off the
+/// loop.
 pub fn opening(path: &Path, globs: &MimeDb, apps: &[AppEntry], terminal: &str) -> Opening {
     let mime = reprisefs::apps::mime_of_in(globs, path);
     let runs = !path.is_dir()
         && (!reprisefs::program::is_document(path)
-            || reprisefs::archive::runs_as_a_program(path, mime.as_deref()));
+            || reprisefs::archive::runs_as_a_program(path, mime.as_deref(), apps));
     if runs {
         return reprisefs::props::shown_in_folder(path);
     }
