@@ -173,8 +173,12 @@ pub fn draw_button(
     // The label is drawn in `content`, not `face`; the pushed frame goes on the button's own edge
     // so the default ring and its outer ring are the same pixel.
     let content = if pushed {
-        c.ring_t(r, cs.window_frame, cs.window_frame, s);
-        c.ring_t(r.inset(s), cs.button_shadow, cs.button_shadow, s);
+        let (frame, shadow) = (
+            cs.line_on_face(cs.window_frame),
+            cs.line_on_face(cs.button_shadow),
+        );
+        c.ring_t(r, frame, frame, s);
+        c.ring_t(r.inset(s), shadow, shadow, s);
         Rect::new(r.x + s, r.y + s, r.width, r.height)
     } else {
         c.edge_t(face, EdgeStyle::ButtonRaised, cs, s);

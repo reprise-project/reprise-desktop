@@ -220,6 +220,16 @@ impl ColorScheme {
         self.window.luminance() < 0.5
     }
 
+    /// `c` for a 1 px line on the button face, or the dark shadow where `c` is the face's own
+    /// colour (the High Contrast schemes), so the line still shows.
+    pub(crate) fn line_on_face(&self, c: Color) -> Color {
+        if c == self.button_face {
+            self.button_dk_shadow
+        } else {
+            c
+        }
+    }
+
     /// Lay `pins` (a [`ColorScheme::set`] name and a colour) over the scheme. An ink left
     /// unpinned over a pinned surface takes `picked_over`'s, the scheme the pins were picked
     /// over, so a dark scheme's ink never lands on a light scheme's surface. Err names the first

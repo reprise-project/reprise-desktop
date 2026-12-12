@@ -1141,7 +1141,7 @@ pub fn name_of(cs: &ColorScheme) -> Option<&'static str> {
 
 /// Whether `cs` is one of the High Contrast schemes, in which art drops its own colours for the
 /// scheme's. A High Contrast scheme with a `[colors]` override no longer counts.
-pub(crate) fn is_high_contrast(cs: &ColorScheme) -> bool {
+pub fn is_high_contrast(cs: &ColorScheme) -> bool {
     SCHEMES
         .iter()
         .any(|(n, c)| n.starts_with("High Contrast") && c == cs)
