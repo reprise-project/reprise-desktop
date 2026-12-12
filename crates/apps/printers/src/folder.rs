@@ -18,6 +18,7 @@ use crate::cups::{self, Printer, PrinterState, Snapshot};
 use repriseapp::ctxmenu::{Popup, Step, item};
 use repriseapp::detailslist::{List, Press};
 use repriseapp::print::cups::{NoTarget, target};
+use repriseapp::scan::Device;
 use std::ffi::OsString;
 
 mod shell;
@@ -52,6 +53,8 @@ pub enum Outcome {
     CancelAll(String),
     Sharing(String),
     Properties(String),
+    /// Scanner `name`'s Properties, by its device name.
+    Scanner(String),
     Delete(String),
     Rename {
         old: String,
@@ -194,6 +197,32 @@ fn actions(p: &Printer, s: &Snapshot, menu: bool) -> Vec<(String, bool, Option<A
     rows
 }
 
+/// A scanner's row: its label, its kind under Comments and its model.
+fn scanner_cells(d: &Device) -> Vec<String> {
+    vec![
+        d.label(),
+        String::new(),
+        String::new(),
+        d.kind.clone(),
+        String::new(),
+        d.model.clone(),
+    ]
+}
+
+/// The details pane's lines and the Properties box's text for a scanner.
+pub fn scanner_details(d: &Device) -> Vec<String> {
+    let (vendor, model, kind) = (d.vendor.trim(), d.model.trim(), d.kind.trim());
+    [
+        (!vendor.is_empty()).then(|| tr!("folder-scanner-maker", value = vendor)),
+        (!model.is_empty()).then(|| tr!("folder-scanner-model", value = model)),
+        (!kind.is_empty()).then(|| tr!("folder-scanner-kind", value = kind)),
+        Some(tr!("folder-scanner-device", value = d.name.as_str())),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
+}
+
 fn details(p: Option<&Printer>, s: &Snapshot) -> Vec<(String, bool)> {
     if !s.running {
         return vec![
@@ -281,6 +310,11 @@ pub struct Folder {
     pub shell: shell::Shell,
     /// The printer icon at [`reprisekit::controls::detailspane::ICON`] px, for the details pane.
     pub folder_icon: Option<Canvas>,
+    /// The scanners SANE found, and those the search keeps, listed after the printers.
+    scanners: Vec<Device>,
+    shown_scanners: Vec<Device>,
+    /// The scanners' row icon, at the printers' size.
+    pub scanner_icon: Option<Canvas>,
 }
 
 impl Default for Folder {
@@ -325,6 +359,9 @@ impl Folder {
             running: false,
             shell,
             folder_icon: None,
+            scanners: Vec::new(),
+            shown_scanners: Vec::new(),
+            scanner_icon: None,
         }
     }
 
@@ -363,6 +400,25 @@ impl Folder {
         s.printer(self.selected_name()?)
     }
 
+    /// The scanners SANE found, listed after the printers.
+    pub fn set_scanners(&mut self, scanners: Vec<Device>, s: &Snapshot) {
+        self.scanners = scanners;
+        self.filter(s);
+    }
+
+    pub fn scanner(&self, name: &str) -> Option<&Device> {
+        self.scanners.iter().find(|d| d.name == name)
+    }
+
+    fn selected_scanner(&self) -> Option<&Device> {
+        self.scanner_at(self.list.selected()?)
+    }
+
+    /// The scanner on row `row`, which follows the printers'.
+    fn scanner_at(&self, row: usize) -> Option<&Device> {
+        self.shown_scanners.get(row.checked_sub(self.names.len())?)
+    }
+
     pub fn select_name(&mut self, name: &str, ctx: &Ctx, s: &Snapshot) {
         let i = self.names.iter().position(|n| n == name);
         let (_, r) = self.layout(ctx);
@@ -377,6 +433,15 @@ impl Folder {
             enabled: s.running,
         }];
         let mut acts = vec![Some(Act::Out(Outcome::Add))];
+        let scanner = self.selected_scanner().cloned();
+        if let Some(d) = &scanner {
+            rows.push(taskpane::Row {
+                icon: None,
+                text: tr!("folder-task-scanner-properties"),
+                enabled: true,
+            });
+            acts.push(Some(Act::Out(Outcome::Scanner(d.name.clone()))));
+        }
         if let Some(p) = self.selected(s) {
             for (text, enabled, act) in actions(p, s, false) {
                 rows.push(taskpane::Row {
@@ -389,7 +454,13 @@ impl Folder {
         }
         self.tasks = acts;
         self.pane.sections[TASKS].body = Body::Links(rows);
-        self.pane.sections[DETAILS].body = Body::Lines(details(self.selected(s), s));
+        self.pane.sections[DETAILS].body = Body::Lines(match &scanner {
+            Some(d) => [(d.label(), true)]
+                .into_iter()
+                .chain(scanner_details(d).into_iter().map(|l| (l, false)))
+                .collect(),
+            None => details(self.selected(s), s),
+        });
         self.pane.hot = None;
         self.running = s.running;
         self.sync_shell(s);
@@ -513,9 +584,10 @@ impl Folder {
                     Outcome::Redraw
                 }
                 Press::Row(_) => Outcome::Redraw,
-                Press::Activate(i) => match self.names.get(i) {
-                    Some(n) => Outcome::Open(n.clone()),
-                    None => Outcome::Redraw,
+                Press::Activate(i) => match (self.names.get(i), self.scanner_at(i)) {
+                    (Some(n), _) => Outcome::Open(n.clone()),
+                    (None, Some(d)) => Outcome::Scanner(d.name.clone()),
+                    (None, None) => Outcome::Redraw,
                 },
                 Press::Background => {
                     if button == BTN_RIGHT {
@@ -551,32 +623,38 @@ impl Folder {
         ctx: &Ctx,
         by_keyboard: bool,
     ) {
-        let rows: Vec<(MenuItem, Option<Act>)> = match row.and_then(|i| self.names.get(i)) {
-            Some(name) => match s.printer(name) {
-                Some(p) => actions(p, s, true)
-                    .into_iter()
-                    .map(|(label, enabled, act)| {
-                        if label.is_empty() {
-                            (MenuItem::Separator, None)
-                        } else {
-                            let bold = label == tr!("folder-open");
-                            (item(&label, enabled).bold(bold), act.filter(|_| enabled))
-                        }
-                    })
-                    .collect(),
-                None => Vec::new(),
-            },
-            None => vec![
-                (
-                    item(&tr!("folder-add-printer"), s.running),
-                    s.running.then_some(Act::Out(Outcome::Add)),
-                ),
-                (
-                    item(&tr!("folder-refresh"), true),
-                    Some(Act::Out(Outcome::Refresh)),
-                ),
-            ],
-        };
+        let scanner = row.and_then(|i| self.scanner_at(i)).map(|d| d.name.clone());
+        let rows: Vec<(MenuItem, Option<Act>)> =
+            match (row.and_then(|i| self.names.get(i)), scanner) {
+                (None, Some(name)) => vec![(
+                    item(&tr!("folder-properties"), true).bold(true),
+                    Some(Act::Out(Outcome::Scanner(name))),
+                )],
+                (Some(name), _) => match s.printer(name) {
+                    Some(p) => actions(p, s, true)
+                        .into_iter()
+                        .map(|(label, enabled, act)| {
+                            if label.is_empty() {
+                                (MenuItem::Separator, None)
+                            } else {
+                                let bold = label == tr!("folder-open");
+                                (item(&label, enabled).bold(bold), act.filter(|_| enabled))
+                            }
+                        })
+                        .collect(),
+                    None => Vec::new(),
+                },
+                (None, None) => vec![
+                    (
+                        item(&tr!("folder-add-printer"), s.running),
+                        s.running.then_some(Act::Out(Outcome::Add)),
+                    ),
+                    (
+                        item(&tr!("folder-refresh"), true),
+                        Some(Act::Out(Outcome::Refresh)),
+                    ),
+                ],
+            };
         self.popup_for = row.and_then(|i| self.names.get(i).cloned());
         self.popup = Popup::open(rows, x, y, ctx, by_keyboard);
     }
@@ -656,6 +734,11 @@ impl Folder {
         if let Some(moved) = self.list.key(k, r, ctx) {
             self.set_pane(s);
             return redraw(moved);
+        }
+        if let Some(d) = self.selected_scanner()
+            && matches!(k.sym, keysym::RETURN | keysym::KP_ENTER)
+        {
+            return Outcome::Scanner(d.name.clone());
         }
         let name = self.selected_name().map(str::to_string);
         match (k.sym, name) {
@@ -1223,6 +1306,93 @@ mod tests {
             Body::Lines(l) => assert_eq!(l[0].0, "The printing service (CUPS) is not running"),
             other => panic!("{other:?}"),
         }
+    }
+
+    fn scanners() -> Vec<Device> {
+        vec![Device {
+            name: "test:0".into(),
+            vendor: "Noname".into(),
+            model: "frontend-tester".into(),
+            kind: "virtual device".into(),
+        }]
+    }
+
+    #[test]
+    fn scanners_follow_the_printers_under_their_own_group() {
+        let (ctx, s) = (ctx(), snap());
+        let mut f = folder(None);
+        assert!(f.list.view.groups.is_empty(), "no scanners, no groups");
+        f.set_scanners(scanners(), &s);
+        let groups: Vec<(String, usize)> = (f.list.view.groups.iter())
+            .map(|g| (g.title.clone(), g.first))
+            .collect();
+        assert_eq!(
+            groups,
+            [("Printers".into(), 0), ("Scanners".into(), 2)],
+            "two printers, then the scanner"
+        );
+        assert_eq!(
+            f.list.view.rows[2].cells,
+            [
+                "Noname frontend-tester",
+                "",
+                "",
+                "virtual device",
+                "",
+                "frontend-tester"
+            ]
+        );
+        let (_, r) = f.layout(&ctx);
+        let lay = f.list.layout(r, &ctx);
+        let (x, y) = (
+            lay.body.x + 20,
+            lay.body.y + 2 * lay.group_h() + 2 * lay.row_h() + lay.row_h() / 2,
+        );
+        let at = |time| ctx.theme.metrics.click(x, y, time);
+        assert_eq!(f.press(at(1000), BTN_LEFT, &s, &ctx), Outcome::Redraw);
+        assert_eq!(f.selected_name(), None, "a scanner is no printer");
+        assert_eq!(
+            task_texts(&f),
+            [
+                ("Add a printer".into(), true),
+                ("View scanner properties".into(), true)
+            ]
+        );
+        assert_eq!(
+            f.press(at(1100), BTN_LEFT, &s, &ctx),
+            Outcome::Scanner("test:0".into()),
+            "a double click shows its properties"
+        );
+        assert_eq!(
+            f.key(&key(keysym::RETURN), &s, &ctx),
+            Outcome::Scanner("test:0".into())
+        );
+        assert_eq!(f.key(&key(keysym::DELETE), &s, &ctx), Outcome::None);
+        f.refresh(&s, None);
+        assert_eq!(
+            f.selected_scanner().map(|d| d.name.as_str()),
+            Some("test:0")
+        );
+    }
+
+    #[test]
+    fn a_scanner_s_details_name_what_sane_gives() {
+        let mut d = scanners().remove(0);
+        assert_eq!(
+            scanner_details(&d),
+            [
+                "Manufacturer: Noname",
+                "Model: frontend-tester",
+                "Type: virtual device",
+                "Device: test:0"
+            ]
+        );
+        d.vendor.clear();
+        d.kind = " ".into();
+        assert_eq!(
+            scanner_details(&d),
+            ["Model: frontend-tester", "Device: test:0"]
+        );
     }
 
     #[test]

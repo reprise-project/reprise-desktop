@@ -168,6 +168,11 @@ struct PrintersApp {
     drag_files: bool,
     /// Drops waiting for their data, by what each landed on.
     landed: HashMap<repriseapp::DropId, drop::Landed>,
+    waker: Option<repriseapp::Waker>,
+    /// The scanners SANE finds, while `scanimage` looks for them.
+    scanners: Option<Receiver<Result<Vec<repriseapp::scan::Device>, repriseapp::scan::Error>>>,
+    /// The folder looked for scanners once it showed; Refresh looks again.
+    scanners_asked: bool,
 }
 
 impl PrintersApp {
@@ -396,7 +401,52 @@ impl PrintersApp {
         }
     }
 
+    /// Looks for scanners off the loop, unless a look is out already.
+    fn list_scanners(&mut self) {
+        self.scanners_asked = true;
+        if self.scanners.is_some() {
+            return;
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        let waker = self.waker.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(repriseapp::scan::list());
+            if let Some(w) = waker {
+                w.wake();
+            }
+        });
+        self.scanners = Some(rx);
+    }
+
+    /// The scanners found, once they land; none without `scanimage` or when it fails. True when
+    /// they landed.
+    fn scanners_in(&mut self) -> bool {
+        let Some(found) = self.scanners.as_ref().and_then(|rx| rx.try_recv().ok()) else {
+            return false;
+        };
+        self.scanners = None;
+        let found = found.unwrap_or_else(|e| {
+            log::info!("scanners: {e:?}");
+            Vec::new()
+        });
+        self.folder.set_scanners(found, &self.snapshot);
+        self.refit = true;
+        true
+    }
+
     fn wake(&mut self) -> Reply {
+        let listed = self.scanners_in();
+        let reply = self.woke();
+        if !self.hidden && !self.scanners_asked && self.waker.is_some() {
+            self.list_scanners();
+        }
+        match listed {
+            true => reply.and(Reply::redraw_all()),
+            false => reply,
+        }
+    }
+
+    fn woke(&mut self) -> Reply {
         let mut latest = None;
         let mut ended = Vec::new();
         let mut drop_box = None;
@@ -697,6 +747,10 @@ impl PrintersApp {
         self.icons_at = at;
         let px = at.0;
         self.row_icon = ctx.icons.get(printer, px);
+        self.folder.scanner_icon = ctx
+            .icons
+            .get("scanner", px)
+            .or_else(|| self.row_icon.clone());
         self.folder.refresh(&self.snapshot, self.row_icon.as_ref());
         self.refit = true;
     }
@@ -712,6 +766,7 @@ impl PrintersApp {
             }
             O::Refresh => {
                 self.send(Cmd::Refresh);
+                self.list_scanners();
                 Reply::redraw()
             }
             O::Open(p) => {
@@ -739,6 +794,15 @@ impl PrintersApp {
             }
             O::Sharing(p) => self.props_opened(&p, props::SHARING, MAIN),
             O::Properties(p) => self.props_opened(&p, props::GENERAL, MAIN),
+            O::Scanner(name) => {
+                if let Some(d) = self.folder.scanner(&name) {
+                    let title = tr!("scanner-properties-title", name = d.label());
+                    let body = folder::scanner_details(d).join("\n");
+                    let icon = self.info_icon.clone();
+                    self.note.inform_over(MAIN, &title, body, icon);
+                }
+                Reply::redraw_all()
+            }
             O::Delete(p) => {
                 self.ask_delete(p, ctx);
                 Reply::redraw_all()
@@ -1188,6 +1252,7 @@ impl App for PrintersApp {
             Ok(None) => {}
             Err(code) => return repriseapp::Start::Exit(code),
         }
+        self.waker = Some(waker.clone());
         let (rx, handle) = worker::start(waker);
         self.rx = Some(rx);
         self.worker = Some(handle);
@@ -1200,6 +1265,9 @@ impl App for PrintersApp {
         self.forms = ctx.forms();
         if matches!(ev, Event::Wake) {
             return self.wake();
+        }
+        if !self.hidden && !self.scanners_asked && self.waker.is_some() {
+            self.list_scanners();
         }
         self.read_icons(ctx);
         if let Some(icon) = &self.doc_icon {
@@ -1912,6 +1980,36 @@ mod tests {
         }
         let ids: HashSet<WinId> = app.children().into_iter().map(|c| c.id).collect();
         assert_eq!(ids.len(), 4, "every window has its own id");
+    }
+
+    #[test]
+    fn a_scanner_s_properties_open_a_box_naming_it() {
+        let mut app = two_printers();
+        let mut ctx = test_ctx(folder::CLIENT);
+        let d = repriseapp::scan::Device {
+            name: "test:0".into(),
+            vendor: "Noname".into(),
+            model: "frontend-tester".into(),
+            kind: "virtual device".into(),
+        };
+        let snapshot = app.snapshot.clone();
+        app.text = Some(ctx.text.clone());
+        app.folder.set_scanners(vec![d], &snapshot);
+        app.folder_outcome(folder::Outcome::Scanner("gone:1".into()), &mut ctx);
+        assert_eq!(
+            app.note.win(),
+            None,
+            "a scanner no longer listed opens nothing"
+        );
+        app.folder_outcome(folder::Outcome::Scanner("test:0".into()), &mut ctx);
+        let box_ = app
+            .children()
+            .into_iter()
+            .find(|c| Some(c.id) == app.note.win());
+        assert_eq!(
+            box_.map(|c| c.title),
+            Some("Noname frontend-tester Properties".to_string())
+        );
     }
 
     #[test]

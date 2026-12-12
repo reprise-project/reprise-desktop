@@ -123,7 +123,7 @@ fn read(pipe: Option<impl Read + Send + 'static>) -> mpsc::Receiver<String> {
 
 /// Whether child `pid` has ended, left unreaped; None when it cannot be waited on (reaped
 /// elsewhere), for the wait to report.
-fn ended(pid: libc::pid_t) -> Option<bool> {
+pub fn ended(pid: libc::pid_t) -> Option<bool> {
     // SAFETY: an all-zero siginfo_t is valid, and waitid only writes into it.
     unsafe {
         let mut info: libc::siginfo_t = std::mem::zeroed();
@@ -135,7 +135,8 @@ fn ended(pid: libc::pid_t) -> Option<bool> {
     }
 }
 
-fn kill_group(group: libc::pid_t) {
+/// SIGKILL to every process in group `group`, which may already be gone.
+pub fn kill_group(group: libc::pid_t) {
     // SAFETY: a plain system call; the group may already be gone.
     unsafe {
         libc::kill(-group, libc::SIGKILL);

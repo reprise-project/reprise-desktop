@@ -60,11 +60,12 @@ pub(crate) mod row {
     pub const OPEN: usize = 1;
     pub const SAVE: usize = 2;
     pub const SAVE_AS: usize = 3;
-    pub const BACKGROUND: usize = 5;
-    pub const PAGE_SETUP: usize = 7;
-    pub const PREVIEW: usize = 8;
-    pub const PRINT: usize = 9;
-    pub const EXIT: usize = 11;
+    pub const SCAN: usize = 5;
+    pub const BACKGROUND: usize = 7;
+    pub const PAGE_SETUP: usize = 9;
+    pub const PREVIEW: usize = 10;
+    pub const PRINT: usize = 11;
+    pub const EXIT: usize = 13;
 
     pub const UNDO: usize = 0;
     pub const REDO: usize = 1;
@@ -110,6 +111,8 @@ pub(crate) fn menus() -> Vec<(String, Vec<MenuItem>)> {
                 accel::item(&tr!("menu-open"), KEYS, (title::FILE, row::OPEN)),
                 accel::item(&tr!("menu-save"), KEYS, (title::FILE, row::SAVE)),
                 accel::item(&tr!("menu-save-as"), KEYS, (title::FILE, row::SAVE_AS)),
+                MenuItem::Separator,
+                mi(&tr!("menu-scan"), None),
                 MenuItem::Separator,
                 mi(&tr!("menu-background"), None),
                 MenuItem::Separator,
@@ -198,6 +201,7 @@ impl Paint {
             (title::FILE, row::OPEN) => return self.confirm(Then::Open),
             (title::FILE, row::SAVE) => return self.save(),
             (title::FILE, row::SAVE_AS) => self.saveas_dialog(),
+            (title::FILE, row::SCAN) => return self.confirm(Then::Scan),
             (title::FILE, row::BACKGROUND) => return self.set_background(),
             (title::FILE, row::PAGE_SETUP) => self.printing.page_setup(ctx),
             (title::FILE, row::PREVIEW) => self.open_preview(ctx),
