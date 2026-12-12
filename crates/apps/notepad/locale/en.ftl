@@ -53,8 +53,6 @@ menu-zoom-in = Zoom &In
 menu-zoom-out = Zoom &Out
 menu-zoom-reset = &Restore Default Zoom
 menu-status-bar = &Status Bar
-menu-help = &Help
-menu-help-topics = &Help Topics
 menu-about = &About Notepad
 
 ## Dialog titles and fields

@@ -1,4 +1,4 @@
-//! Go To, About, the message boxes and what their answers do, and the event loop the form
+//! Go To, the message boxes and what their answers do, and the event loop the form
 //! dialogs share.
 
 use super::*;
@@ -331,50 +331,6 @@ impl Notepad {
                 Reply::redraw_all()
             }
             Ask::Overwrite(_) | Ask::NotFound | Ask::Error => Reply::redraw_all(),
-        }
-    }
-
-    pub(crate) fn about_fields(&self) -> aboutbox::Fields {
-        repriseapp::about::fields(&tr!("name"), self.app_icon.clone())
-    }
-
-    /// Laid out for the 100% font; the banner is drawn at the grown size.
-    pub(crate) fn about_form(&self) -> Form {
-        let (text, px) = (&self.dialog_text, self.dialog_px);
-        let mut f = aboutbox::form(&self.about_fields(), text, px);
-        let u = self.forms.text;
-        let w = u.len(aboutbox::CLIENT.0);
-        f.set_picture("banner", aboutbox::banner_wide(text, px, w, u));
-        f
-    }
-
-    /// About's own loop.
-    pub(crate) fn about_event(&mut self, ev: Event) -> Reply {
-        let Some(shown) = &self.about else {
-            return Reply::none();
-        };
-        let step = oneshot::event(&ev, &self.dialog_text, &self.forms, shown, || {
-            self.about_form()
-        });
-        match step {
-            FormStep::Closed => {
-                self.about = None;
-                Reply::redraw_all()
-            }
-            FormStep::Redraw => Reply::redraw(),
-            FormStep::None => Reply::none(),
-            FormStep::Out(out) => self.about_outcome(out),
-        }
-    }
-
-    fn about_outcome(&mut self, out: form::Event) -> Reply {
-        match out {
-            form::Event::Cancel | form::Event::Default | form::Event::Pressed(aboutbox::OK) => {
-                self.about = None;
-                Reply::redraw_all()
-            }
-            form::Event::None => Reply::none(),
-            _ => Reply::redraw(),
         }
     }
 }

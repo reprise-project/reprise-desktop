@@ -24,20 +24,20 @@ reprisekit::strings!("paint");
 
 use bitmap::{Bitmap, WHITE};
 use doc::{Doc, Tool};
+use repriseapp::about::AboutBox;
 use repriseapp::asks::Asks;
 use repriseapp::colordlg::ColorDialog;
 use repriseapp::decode::Decoders;
 use repriseapp::filedlg::Host;
 use repriseapp::jobbox::{JobBox, Woke};
 use repriseapp::keys::AltArm;
-use repriseapp::oneshot::{self, MsgBox, Shown};
+use repriseapp::oneshot::{self, MsgBox};
 use repriseapp::print::Printing;
 use repriseapp::recent::Recent;
 use repriseapp::{
     App, Child, Ctx, DropForm, Event, Extended, FileDrop, MAIN, Reply, Start, Waker, WinId,
 };
 use reprisekit::access::Tree;
-use reprisekit::controls::aboutbox;
 use reprisekit::controls::filedlg::FileDlg;
 use reprisekit::controls::form::{self, Form};
 use reprisekit::controls::hosted::Hosted;
@@ -58,7 +58,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 const PROMPT: WinId = WinId::named("prompt");
 const DIALOG: WinId = WinId::named("dialog");
 const FONTS: WinId = WinId::named("fonts");
-const ABOUT: WinId = WinId::named("about");
 const OPEN: WinId = WinId::named("open");
 const SAVEAS: WinId = WinId::named("saveas");
 const COLORS: WinId = WinId::named("colors");
@@ -198,8 +197,7 @@ struct Paint {
     /// No on the Save changes that Open asked, with `Doc::edits` then: the picture goes once a
     /// pick loads, unless it changed since.
     discarding: Option<u64>,
-    /// The About box is up, with the form it drew last.
-    about: Option<Shown>,
+    about: AboutBox,
     open: Option<FileDlg>,
     /// The Open dialog that is up is Edit > Paste From: its pick floats on the picture.
     paste_from: bool,
@@ -305,7 +303,7 @@ impl Paint {
             printing: Printing::new(&tr!("name")),
             after_save: None,
             discarding: None,
-            about: None,
+            about: AboutBox::default(),
             open: None,
             paste_from: false,
             saveas: None,
@@ -374,16 +372,6 @@ impl Paint {
         }
     }
 
-    fn about_form(&self) -> Form {
-        let (text, px) = (&self.dialog_text, self.dialog_px);
-        let fields = repriseapp::about::fields(&tr!("name"), self.app_icon.clone());
-        let mut f = aboutbox::form(&fields, text, px);
-        let u = self.forms.text;
-        let w = u.len(aboutbox::CLIENT.0);
-        f.set_picture("banner", aboutbox::banner_wide(text, px, w, u));
-        f
-    }
-
     fn form_look(&self) -> Look<'_> {
         Look {
             s: 1,
@@ -441,15 +429,7 @@ impl App for Paint {
         if let Some((d, _)) = &self.edit_colors {
             kids.push(d.child(COLORS, self.forms.text));
         }
-        if self.about.is_some() {
-            kids.push(Child {
-                id: ABOUT,
-                title: tr!("menu-about").replace('&', ""),
-                size: self.forms.text.size(aboutbox::CLIENT),
-                fixed: true,
-                modal: true,
-            });
-        }
+        kids.extend(self.about.child(&self.forms));
         for (id, dlg) in [(OPEN, &self.open), (SAVEAS, &self.saveas)] {
             if let Some(d) = dlg {
                 kids.push(Child {
@@ -518,7 +498,7 @@ impl App for Paint {
             _ if self.prompt.owns(win) => self.prompt_event(win, ev),
             DIALOG => self.dialog_event(ev, ctx),
             FONTS => self.fonts_event(ev, ctx),
-            ABOUT => self.about_event(ev),
+            w if self.about.owns(w) => self.about.event(&ev, &self.dialog_text, &self.forms),
             COLORS => self.colors_event(ev, ctx),
             OPEN => self.open_event(ev, ctx),
             SAVEAS => self.saveas_event(ev, ctx),
@@ -572,14 +552,7 @@ impl App for Paint {
                     d.draw(c, &self.dialog_text, &self.form_look(), px);
                 }
             }
-            ABOUT => {
-                if let Some(shown) = &self.about {
-                    shown.show(self.about_form(), |f| {
-                        c.fill_rect(c.bounds(), cs.button_face);
-                        form::draw(c, &self.dialog_text, &self.form_look(), f, true, px);
-                    });
-                }
-            }
+            w if self.about.owns(w) => self.about.draw(c, &self.forms, &self.dialog_text),
             OPEN | SAVEAS => {
                 if let Some(d) = self.file_dlg(win) {
                     let r = Rect::new(0, 0, d.client().0, d.client().1);
@@ -734,11 +707,7 @@ impl Extended for Paint {
                     d.access(tree, dt, fpx);
                 }
             }
-            ABOUT => {
-                let f = self.about_form();
-                f.drawn_with(&self.forms.paint());
-                oneshot::access_form(&f, tree, dt, fpx);
-            }
+            w if self.about.owns(w) => self.about.access(tree, dt, &self.forms),
             OPEN | SAVEAS => {
                 if let Some(d) = self.file_dlg(win) {
                     d.access(tree, Rect::new(0, 0, d.client().0, d.client().1), dt, fpx);

@@ -28,12 +28,13 @@ use document::{
 use drop::Hover;
 use menu::menus;
 use pending::{Discard, Pending, PendingAction};
+use repriseapp::about::AboutBox;
 use repriseapp::asks::{Answer, Asks};
 use repriseapp::filedlg::{Driven, Host};
 use repriseapp::jobbox::{JobBox, Woke};
 use repriseapp::keys::AltArm;
 use repriseapp::keys::{dialog_key, form_clipboard};
-use repriseapp::oneshot::{self, MsgBox, Shown};
+use repriseapp::oneshot::{self, MsgBox};
 use repriseapp::print::Printing;
 use repriseapp::recent::Recent;
 use repriseapp::{
@@ -44,7 +45,6 @@ use reprisefs::archivecopy::ZipOrigin;
 use reprisefs::recovery::Claim;
 use reprisekit::access::{ROOT, Tree};
 use reprisekit::classic::widgets::{self, Axis, ScrollHit};
-use reprisekit::controls::aboutbox;
 use reprisekit::controls::editmenu;
 use reprisekit::controls::filedlg::{CLIENT, DlgMode, Fields, FileDlg};
 use reprisekit::controls::finddlg;
@@ -78,7 +78,6 @@ const GOTO_CLIENT: (i32, i32) = (268, 95);
 const FIND: WinId = WinId::named("find");
 
 const REPLACE_WIN: WinId = WinId::named("replace");
-const ABOUT: WinId = WinId::named("about");
 const ASK: WinId = WinId::named("ask");
 const OPEN: WinId = WinId::named("open");
 const SAVEAS: WinId = WinId::named("saveas");
@@ -131,8 +130,7 @@ struct Notepad {
     font_sample: Option<repriseapp::fontdlg::Sample>,
     last_query: Option<(String, multiedit::FindOpts)>,
     info_icon: Option<Canvas>,
-    /// The About dialog is open, with the form it drew last; its fields never change.
-    about: Option<Shown>,
+    about: AboutBox,
     /// The window holds the keyboard, so it draws the caret.
     focused: bool,
     /// The Find or Replace window holds the keyboard, so the edit keeps showing a found match.
@@ -261,7 +259,7 @@ impl Notepad {
             font_sample: None,
             last_query: None,
             info_icon: None,
-            about: None,
+            about: AboutBox::default(),
             focused: false,
             find_focused: None,
             event_win: MAIN,
@@ -443,15 +441,7 @@ impl App for Notepad {
         if self.font.is_some() {
             kids.push(repriseapp::fontdlg::child(FONT, self.forms.text));
         }
-        if self.about.is_some() {
-            kids.push(Child {
-                id: ABOUT,
-                title: tr!("title-about"),
-                size: self.forms.text.size(aboutbox::CLIENT),
-                fixed: true,
-                modal: true,
-            });
-        }
+        kids.extend(self.about.child(&self.forms));
         if self.open.is_some() {
             kids.push(Child {
                 id: OPEN,
@@ -558,7 +548,7 @@ impl App for Notepad {
             w if self.zip_save.owns(w) => self.zip_save.event(&ev, ctx),
             w if self.printing.owns(w) => self.print_event(w, ev, ctx),
             w if self.asks.owns(w) => self.ask_event(w, ev),
-            ABOUT => self.about_event(ev),
+            w if self.about.owns(w) => self.about.event(&ev, &self.dialog_text, &self.forms),
             OPEN => self.open_event(ev, ctx),
             SAVEAS => self.saveas_event(ev, ctx),
             _ => self.main_event(ev, ctx),
@@ -628,18 +618,7 @@ impl App for Notepad {
             w if self.zip_save.owns(w) => self.zip_save.draw(c, ctx),
             w if self.printing.owns(w) => self.printing.draw(w, c, ctx),
             w if self.asks.owns(w) => self.asks.draw(c, &self.forms, &self.dialog_text),
-            ABOUT => {
-                if let Some(shown) = &self.about {
-                    shown.show(self.about_form(), |f| {
-                        c.fill_rect(c.bounds(), cs.button_face);
-                        let p = Paint {
-                            s: 1,
-                            ..self.forms.paint()
-                        };
-                        form::draw(c, &self.dialog_text, &p, f, true, self.forms.fonts.size_px);
-                    });
-                }
-            }
+            w if self.about.owns(w) => self.about.draw(c, &self.forms, &self.dialog_text),
             OPEN | SAVEAS => {
                 if let Some(d) = self.file_dlg(win) {
                     d.draw(
@@ -742,10 +721,6 @@ impl Extended for Notepad {
         self.follow(ctx);
         let dt = &self.dialog_text;
         let (forms, fpx) = (&self.forms, self.forms.fonts.size_px);
-        let built = |f: &Form, tree: &mut Tree| {
-            f.drawn_with(&forms.paint());
-            oneshot::access_form(f, tree, dt, fpx);
-        };
         match win {
             GOTO => {
                 if let Some(f) = &self.goto {
@@ -761,9 +736,7 @@ impl Extended for Notepad {
             w if self.zip_save.owns(w) => self.zip_save.access(tree, ctx),
             w if self.printing.owns(w) => self.printing.access(w, tree, ctx),
             w if self.asks.owns(w) => self.asks.access(tree, dt, forms),
-            ABOUT => {
-                built(&self.about_form(), tree);
-            }
+            w if self.about.owns(w) => self.about.access(tree, dt, forms),
             OPEN | SAVEAS => {
                 if let Some(d) = self.file_dlg(win) {
                     d.access(tree, Rect::new(0, 0, d.client().0, d.client().1), dt, fpx);

@@ -16,5 +16,4 @@ menu-find = &Suchen...
 menu-format = F&ormat
 menu-view = &Ansicht
 menu-status-bar = &Statusleiste
-menu-help = &Hilfe
 menu-about = Inf&o

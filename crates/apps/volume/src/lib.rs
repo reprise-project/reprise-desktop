@@ -32,14 +32,14 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
 
 use reprise_sound::appicons::Resolver;
+use repriseapp::about::{ABOUT, AboutBox, HELP_ABOUT, help_menu};
 use repriseapp::keys::{AltArm, form_input};
-use repriseapp::oneshot::{self, Shown};
+use repriseapp::oneshot;
 use repriseapp::tip::Rest;
 use repriseapp::{App, BTN_LEFT, Child, Ctx, Event, KeyInput, PointerInput, Reply, WinId};
 use repriseaudio::Snapshot;
 use repriseaudio::meters::{Meters, Target};
 use reprisekit::access::{ROOT, Tree};
-use reprisekit::controls::aboutbox;
 use reprisekit::controls::form::{self, Form};
 use reprisekit::controls::hosted::Hosted;
 use reprisekit::controls::menu::MenuItem;
@@ -52,7 +52,7 @@ use reprisekit::look::Paint;
 use reprisekit::raster::{Canvas, Rect, ReportedTip};
 use reprisekit::text::TextRenderer;
 use reprisekit::textedit::keysym;
-use reprisekit::theme::{TextUnits, Theme};
+use reprisekit::theme::Theme;
 use reprisekit::tr;
 
 use state::State;
@@ -60,7 +60,6 @@ use view::{Options, Recent, View};
 
 const PROPS_WIN: WinId = WinId::named("properties");
 const ADVANCED_WIN: WinId = WinId::named("advanced");
-const ABOUT_WIN: WinId = WinId::named("about");
 const ICON: &str = "multimedia-volume-control";
 /// The speaker at the Balance sliders' ends, the left one flipped.
 const SPEAKER: &str = "audio-volume-high";
@@ -78,7 +77,7 @@ mod row {
     pub const PROPERTIES: usize = 0;
     pub const ADVANCED: usize = 1;
     pub const EXIT: usize = 3;
-    pub const ABOUT: usize = 2;
+    pub const ABOUT: usize = super::HELP_ABOUT;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -123,14 +122,7 @@ fn menus(advanced: bool) -> Vec<(String, Vec<MenuItem>)> {
                 MenuItem::item(&tr!("menu-exit")),
             ],
         ),
-        (
-            tr!("menu-help"),
-            vec![
-                MenuItem::item(&tr!("menu-help-topics")).enabled(false),
-                MenuItem::Separator,
-                MenuItem::item(&tr!("menu-about")),
-            ],
-        ),
+        help_menu(&tr!("menu-about")),
     ]
 }
 
@@ -146,8 +138,7 @@ struct Volume {
     alt_arm: AltArm,
     props: Option<dialogs::Props>,
     advanced: Option<Form>,
-    /// The About box is up, with the form it drew last.
-    about: Option<Shown>,
+    about: AboutBox,
     app_icon: Option<Canvas>,
     dialog_text: Rc<TextRenderer>,
     dialog_px: u32,
@@ -201,7 +192,7 @@ impl Volume {
             alt_arm: AltArm::default(),
             props: None,
             advanced: None,
-            about: None,
+            about: AboutBox::default(),
             app_icon: None,
             dialog_text: repriseapp::start_text(),
             dialog_px: repriseapp::start_px(),
@@ -581,7 +572,7 @@ impl Volume {
                 ..Reply::none()
             },
             (title::HELP, row::ABOUT) => {
-                self.about = Some(Default::default());
+                (self.about).open(tr!("about-title"), &tr!("title"), self.app_icon.clone());
                 Reply::redraw_all()
             }
             _ => Reply::redraw(),
@@ -810,47 +801,11 @@ impl Volume {
         }
     }
 
-    fn about_fields(&self) -> aboutbox::Fields {
-        repriseapp::about::fields(&tr!("title"), self.app_icon.clone())
-    }
-
     /// The about box's theme: the forms theme with its font at `dialog_px` grown.
     fn about_theme(&self, forms: &Theme) -> Theme {
         let mut t = forms.clone();
         t.fonts.size_px = t.text.px(self.dialog_px);
         t
-    }
-
-    /// The about box laid out at 100%, its banner drawn at the grown size.
-    fn about_form(&self, u: TextUnits) -> Form {
-        let text = &self.dialog_text;
-        let mut f = aboutbox::form(&self.about_fields(), text, self.dialog_px);
-        if !u.is_one() {
-            let w = u.len(aboutbox::CLIENT.0);
-            f.set_picture("banner", aboutbox::banner_wide(text, self.dialog_px, w, u));
-        }
-        f
-    }
-
-    fn about_event(&mut self, ev: Event) -> Reply {
-        let theme = self.about_theme(&self.forms);
-        let Some(shown) = &self.about else {
-            return Reply::none();
-        };
-        let step = oneshot::event(&ev, &self.dialog_text, &theme, shown, || {
-            self.about_form(theme.text)
-        });
-        match step {
-            oneshot::Step::Closed
-            | oneshot::Step::Out(
-                form::Event::Cancel | form::Event::Default | form::Event::Pressed(aboutbox::OK),
-            ) => {
-                self.about = None;
-                Reply::redraw_all()
-            }
-            oneshot::Step::None | oneshot::Step::Out(form::Event::None) => Reply::none(),
-            _ => Reply::redraw(),
-        }
     }
 
     fn draw_main(&self, c: &mut Canvas, ctx: &Ctx) {
@@ -920,7 +875,10 @@ impl Volume {
         match win {
             PROPS_WIN => self.props_event(ev, ctx),
             ADVANCED_WIN => self.advanced_event(ev, ctx),
-            ABOUT_WIN => self.about_event(ev),
+            ABOUT => {
+                let theme = self.about_theme(&self.forms);
+                self.about.event(&ev, &self.dialog_text, &theme)
+            }
             _ => match ev {
                 Event::Key(k) => self.key(k, ctx),
                 Event::KeyUp(k) => self.key_up(k, ctx),
@@ -1002,15 +960,7 @@ impl App for Volume {
                 modal: true,
             });
         }
-        if self.about.is_some() {
-            kids.push(Child {
-                id: ABOUT_WIN,
-                title: tr!("about-title"),
-                size: self.forms.text.size(aboutbox::CLIENT),
-                fixed: true,
-                modal: true,
-            });
-        }
+        kids.extend(self.about.child(&self.forms));
         kids
     }
 
@@ -1076,12 +1026,9 @@ impl App for Volume {
                     Volume::draw_form(c, &forms, f, &ctx.text);
                 }
             }
-            ABOUT_WIN => {
+            ABOUT => {
                 let theme = self.about_theme(&forms);
-                let f = self.about_form(theme.text);
-                if let Some(shown) = &self.about {
-                    shown.show(f, |f| Volume::draw_form(c, &theme, f, &self.dialog_text));
-                }
+                self.about.draw(c, &theme, &self.dialog_text);
             }
             _ => self.draw_main(c, ctx),
         }
@@ -1112,9 +1059,7 @@ impl repriseapp::Extended for Volume {
 
     fn reader(&mut self, win: WinId, act: repriseapp::Reader, ctx: &Ctx) -> bool {
         match (win, act) {
-            (PROPS_WIN | ADVANCED_WIN | ABOUT_WIN, _) => {
-                repriseapp::reader_forms(self, win, act, ctx)
-            }
+            (PROPS_WIN | ADVANCED_WIN | ABOUT, _) => repriseapp::reader_forms(self, win, act, ctx),
             (_, repriseapp::Reader::Focus((x, y))) => {
                 let lay = self.mixer_layout(ctx);
                 self.mixer.focus_at(&lay, x, y) != mixer::Event::None
@@ -1140,11 +1085,9 @@ impl repriseapp::Extended for Volume {
                     oneshot::access_form(f, tree, dt, dpx);
                 }
             }
-            ABOUT_WIN => {
+            ABOUT => {
                 let theme = self.about_theme(&forms);
-                let f = self.about_form(theme.text);
-                f.drawn_with(&theme.paint());
-                oneshot::access_form(&f, tree, &self.dialog_text, theme.fonts.size_px);
+                self.about.access(tree, &self.dialog_text, &theme);
             }
             _ => {
                 let menus = self.bar.access(&self.bar_layout(ctx), tree, ROOT);

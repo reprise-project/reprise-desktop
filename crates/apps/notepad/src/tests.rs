@@ -2,6 +2,7 @@ use super::*;
 use crate::document::recovered_in;
 use crate::menu::{row, title};
 use crate::window::EDIT_PX;
+use reprisekit::controls::aboutbox;
 use reprisekit::controls::filedlg::Event as FileEvent;
 use reprisekit::controls::pagesetup::{self, PageSetup};
 use reprisekit::icontheme::IconCache;
@@ -1008,25 +1009,26 @@ fn replace_and_find_do_not_share_the_screen() {
 fn about_shows_notepads_product_row_and_icon() {
     let mut np = Notepad::new(None);
     np.app_icon = Some(Canvas::new(32, 32));
-    let f = np.about_fields();
+    np.command(title::HELP, row::ABOUT, &test_ctx());
+    let f = np.about.fields().expect("Help > About opens the box");
     assert_eq!(f.product, "Notepad");
     assert!(f.icon.is_some(), "Notepad fills the icon slot");
     assert!(
         !f.memory_label.is_empty(),
         "the system rows are filled, not blank"
     );
-    let form = aboutbox::form(&f, &tr(), 11);
+    let form = aboutbox::form(f, &tr(), 11);
     assert!(form.item("icon").is_some());
 }
 
 #[test]
 fn about_opens_as_a_fixed_modal_child() {
     let mut np = Notepad::new(None);
-    np.about = Some(Default::default());
+    np.command(title::HELP, row::ABOUT, &test_ctx());
     let kid = np
         .children()
         .into_iter()
-        .find(|c| c.id == ABOUT)
+        .find(|c| c.id == repriseapp::about::ABOUT)
         .expect("the about child");
     assert_eq!(kid.size, aboutbox::CLIENT);
     assert!(kid.fixed && kid.modal);
@@ -3962,7 +3964,11 @@ fn a_window_reopens_with_its_files_absolute_path_and_an_untitled_one_with_none()
         np.reopen(MAIN),
         cwd.join("notes.txt").to_str().map(String::from)
     );
-    assert_eq!(np.reopen(ABOUT), None, "only the main window");
+    assert_eq!(
+        np.reopen(repriseapp::about::ABOUT),
+        None,
+        "only the main window"
+    );
 }
 
 fn enter() -> Event {

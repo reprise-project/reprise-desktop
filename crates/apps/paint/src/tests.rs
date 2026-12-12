@@ -3746,7 +3746,8 @@ fn every_control_in_every_window_has_a_name() {
     }
     p.open_colors(false, None);
     check(&mut p, "colors", COLORS, &ctx);
-    check(&mut p, "about", ABOUT, &ctx);
+    p.about.open(String::new(), "Paint", None);
+    check(&mut p, "about", repriseapp::about::ABOUT, &ctx);
     p.open_dialog_files();
     check(&mut p, "open", OPEN, &ctx);
     p.saveas_dialog();

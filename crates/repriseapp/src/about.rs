@@ -42,6 +42,17 @@ pub fn help_menu(about: &str) -> (String, Vec<MenuItem>) {
     (tr!("menu-help"), rows)
 }
 
+/// An About box's form for `fields`, laid out at 100% with the banner drawn at `theme`'s text
+/// size.
+pub fn form(fields: &Fields, text: &TextRenderer, theme: &Theme) -> Form {
+    let u = theme.text;
+    let px = u.base_px(theme.fonts.size_px);
+    let mut f = aboutbox::form(fields, text, px);
+    let w = u.len(aboutbox::CLIENT.0);
+    f.set_picture("banner", aboutbox::banner_wide(text, px, w, u));
+    f
+}
+
 /// The window an [`AboutBox`] opens.
 pub const ABOUT: WinId = WinId::named("about");
 
@@ -71,6 +82,11 @@ impl AboutBox {
         self.0.is_some()
     }
 
+    /// What the open box shows.
+    pub fn fields(&self) -> Option<&Fields> {
+        self.0.as_ref().map(|o| &o.fields)
+    }
+
     pub fn owns(&self, win: WinId) -> bool {
         win == ABOUT
     }
@@ -87,22 +103,12 @@ impl AboutBox {
         })
     }
 
-    /// Laid out at 100%, the banner drawn at `theme`'s text size.
-    fn form(fields: &Fields, text: &TextRenderer, theme: &Theme) -> Form {
-        let u = theme.text;
-        let px = u.base_px(theme.fonts.size_px);
-        let mut f = aboutbox::form(fields, text, px);
-        let w = u.len(aboutbox::CLIENT.0);
-        f.set_picture("banner", aboutbox::banner_wide(text, px, w, u));
-        f
-    }
-
     /// An event for the box's window; OK, Esc and closing take it down.
     pub fn event(&mut self, ev: &Event, text: &TextRenderer, theme: &Theme) -> Reply {
         let Some(open) = &self.0 else {
             return Reply::none();
         };
-        let build = || AboutBox::form(&open.fields, text, theme);
+        let build = || form(&open.fields, text, theme);
         match oneshot::event(ev, text, theme, &open.shown, build) {
             Step::Closed
             | Step::Out(form::Event::Cancel | form::Event::Default | form::Event::Pressed(OK)) => {
@@ -116,14 +122,14 @@ impl AboutBox {
 
     pub fn draw(&self, c: &mut Canvas, theme: &Theme, text: &TextRenderer) {
         if let Some(open) = &self.0 {
-            let f = AboutBox::form(&open.fields, text, theme);
+            let f = form(&open.fields, text, theme);
             open.shown.draw(c, theme, text, f);
         }
     }
 
     pub fn access(&self, tree: &mut Tree, text: &TextRenderer, theme: &Theme) {
         if let Some(open) = &self.0 {
-            let f = AboutBox::form(&open.fields, text, theme);
+            let f = form(&open.fields, text, theme);
             f.drawn_with(&theme.paint());
             oneshot::access_form(&f, tree, text, theme.fonts.size_px);
         }

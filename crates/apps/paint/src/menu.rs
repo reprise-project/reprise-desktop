@@ -266,7 +266,10 @@ impl Paint {
                 self.commit_text();
                 self.open_colors(false, None);
             }
-            (title::HELP, row::ABOUT) => self.about = Some(Default::default()),
+            (title::HELP, row::ABOUT) => {
+                let title = tr!("menu-about").replace('&', "");
+                (self.about).open(title, &tr!("name"), self.app_icon.clone())
+            }
             _ => {}
         }
         reply
