@@ -9,6 +9,7 @@ use std::collections::{HashMap, VecDeque};
 use std::time::Instant;
 
 use crate::compositor::State;
+use crate::notifylog::Suppress;
 use crate::raster::Canvas;
 use crate::theme::Theme;
 use crate::tray::notify::Urgency;
@@ -18,10 +19,11 @@ use super::clock::{held_clock, restart};
 use super::layout::sheet_tint;
 use super::motion::{Motion, destroy, drop_leaving, leave, restack};
 use super::paint::paint;
+use super::reply::collapse_idle;
 use super::{
     BURST_AFTER, BURST_LINE_CHARS, BURST_LINES, BURST_WINDOW, Balloon, DEFAULT_MS, MAX_QUEUED,
     NotifyView, REASON_EXPIRED, REASON_UNDEFINED, balloon_tree, cap, close_transient, droplets,
-    is_own, sheets, take_down, timeout_ms,
+    is_own, replying, sheets, take_down, timeout_ms,
 };
 
 #[derive(Clone, Debug)]
@@ -451,6 +453,42 @@ pub(super) fn hold_queued(state: &mut State) -> bool {
     }
     state.notify.log.hold_before(held);
     close_transient(state, &gone);
+    true
+}
+
+/// The automatic Do Not Disturb `s` started: the stack keeps only critical items. A note it holds
+/// comes down at once into the log's hold, ahead of the queue's, with the time it had left (its
+/// typed reply kept as a draft); a transient one closes, and the rest (bursts too) stay in the
+/// history only. Returns whether one came down.
+pub(super) fn hold_shown(state: &mut State, s: Suppress) -> bool {
+    let v = &mut state.notify;
+    if v.stack.iter().all(|b| b.item.critical()) {
+        return false;
+    }
+    if replying(v).is_some_and(|i| !v.stack[i].item.critical()) {
+        collapse_idle(state);
+    }
+    let now = Instant::now();
+    let (gone, kept): (Vec<Balloon>, Vec<Balloon>) = std::mem::take(&mut state.notify.stack)
+        .into_iter()
+        .partition(|b| !b.item.critical());
+    state.notify.stack = kept;
+    let (mut held, mut closed) = (Vec::new(), Vec::new());
+    for b in gone.into_iter().rev() {
+        match &b.item {
+            Item::Note(n) if s.holds(n, state.config.notifications.shows_balloons(&n.key)) => {
+                let mut n = n.clone();
+                if let Some(left) = b.clock.left(now) {
+                    n.expire_timeout = (left.as_millis() as i32).max(1);
+                }
+                held.push(n);
+            }
+            item => closed.push(item.clone()),
+        }
+        destroy(state, b);
+    }
+    state.notify.log.hold_before(held);
+    close_transient(state, &closed);
     true
 }
 

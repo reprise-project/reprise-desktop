@@ -89,6 +89,11 @@ impl Privacy {
         self.sharing
     }
 
+    #[cfg(test)]
+    pub fn set_sharing(&mut self, on: bool) {
+        self.sharing = on;
+    }
+
     /// Whether the tray's dot shows: a capture is shared, a process repeats stills, or an app
     /// controls this computer.
     pub fn dot_shown(&self) -> bool {

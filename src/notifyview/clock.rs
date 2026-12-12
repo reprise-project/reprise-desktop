@@ -43,6 +43,13 @@ impl Clock {
     pub(super) fn due(&self) -> Option<Instant> {
         self.due
     }
+
+    /// The time to go at `now`; `None` never runs out.
+    pub(super) fn left(&self, now: Instant) -> Option<Duration> {
+        self.due
+            .map(|due| due.saturating_duration_since(now))
+            .or(self.left)
+    }
 }
 
 /// Balloon `i`'s clock runs `ms` from now, held while the pointer is on the stack.

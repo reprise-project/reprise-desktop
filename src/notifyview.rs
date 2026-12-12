@@ -304,8 +304,8 @@ fn suppress(state: &State) -> Suppress {
 }
 
 /// The focus, a capture or the clock moved: the bell redraws when the automatic Do Not Disturb
-/// changed, the queue's notes join the hold while it is on, and the balloons it held show once
-/// nothing holds them.
+/// changed, the queue's notes and the balloons on screen join the hold while it is on (critical
+/// ones stay), and the balloons it held show once nothing holds them.
 pub fn suppress_changed(state: &mut State) {
     let mut s = suppress(state);
     let manual = std::mem::take(&mut s.manual);
@@ -313,8 +313,13 @@ pub fn suppress_changed(state: &mut State) {
         state.notify.quiet = s;
         state.redraw_taskbars();
     }
-    if s.automatic() && stack::hold_queued(state) {
-        paint(state);
+    if s.automatic() {
+        let queued = stack::hold_queued(state);
+        if stack::hold_shown(state, s) {
+            display_next(state);
+        } else if queued {
+            paint(state);
+        }
     }
     let idle = !manual
         && !s.automatic()
