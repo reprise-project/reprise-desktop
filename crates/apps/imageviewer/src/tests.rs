@@ -2779,6 +2779,40 @@ fn held(ctrl: bool, shift: bool, alt: bool) -> Mods {
 }
 
 #[test]
+fn delete_with_ctrl_or_alt_held_asks_nothing() {
+    let root = tempfile::tempdir().unwrap();
+    std::fs::write(root.path().join("a.bmp"), bmp(4, 4)).unwrap();
+    let config = root.path().join("config.toml");
+    std::fs::write(&config, "[recycle_bin]\nconfirm = true\n").unwrap();
+    reprisefs::configfile::set_path(Some(config));
+    let mut v = opened(root.path().join("a.bmp"));
+    let mut ctx = test_ctx();
+    for sym in [keysym::DELETE, keysym::KP_DELETE] {
+        assert_eq!(input::accel(sym, held(false, false, true)), None);
+        for (mods, chord) in [
+            (held(true, false, true), "Ctrl+Alt+Delete"),
+            (held(true, false, false), "Ctrl+Delete"),
+            (held(false, false, true), "Alt+Delete"),
+            (held(true, true, false), "Ctrl+Shift+Delete"),
+            (held(false, true, true), "Shift+Alt+Delete"),
+            (held(true, true, true), "Ctrl+Shift+Alt+Delete"),
+        ] {
+            v.event(MAIN, key(sym, mods), &mut ctx);
+            assert!(v.delete.is_empty(), "{chord}");
+        }
+    }
+    v.event(
+        MAIN,
+        key(keysym::DELETE, held(false, true, false)),
+        &mut ctx,
+    );
+    let erase = v.delete.up().map(|(_, (_, erase))| *erase);
+    reprisefs::configfile::set_path(None);
+    assert_eq!(erase, Some(true), "Shift+Delete asks to delete for good");
+    assert!(root.path().join("a.bmp").exists());
+}
+
+#[test]
 fn each_key_row_runs_its_row_on_its_exact_chord() {
     for &(a, at) in menu::KEYS {
         let sym = match a.mods.shift {

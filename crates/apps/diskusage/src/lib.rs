@@ -795,12 +795,14 @@ impl DiskUsage {
             keysym::UP if alt => self.button("up", ctx),
             keysym::F5 => self.button("refresh", ctx),
             keysym::RETURN | keysym::KP_ENTER => self.open_picked(ctx),
-            keysym::DELETE | keysym::KP_DELETE => match self.picked_path() {
-                Some(p) if self.picked().is_some_and(|l| l.kind != Kind::Mount) => {
-                    self.ask_trash(p)
+            keysym::DELETE | keysym::KP_DELETE if !k.mods.ctrl && !alt => {
+                match self.picked_path() {
+                    Some(p) if self.picked().is_some_and(|l| l.kind != Kind::Mount) => {
+                        self.ask_trash(p)
+                    }
+                    _ => Reply::none(),
                 }
-                _ => Reply::none(),
-            },
+            }
             keysym::MENU => {
                 let lay = self.list.layout(r, ctx);
                 let row = self.list.selected().unwrap_or(0) as i32;

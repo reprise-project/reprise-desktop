@@ -357,6 +357,42 @@ fn key(sym: u32) -> Event {
 }
 
 #[test]
+fn delete_with_ctrl_or_alt_held_asks_nothing() {
+    let t = tempfile::tempdir().unwrap();
+    let r = t.path().join("data");
+    fs::create_dir(&r).unwrap();
+    files(&r);
+    let config = t.path().join("config.toml");
+    fs::write(&config, "[recycle_bin]\nconfirm = true\n").unwrap();
+    reprisefs::configfile::set_path(Some(config));
+    let mut d = counted(&r);
+    let mut ctx = test_ctx(reprisekit::theme::Theme::default());
+    pick(&mut d, "notes.txt");
+    for sym in [keysym::DELETE, keysym::KP_DELETE] {
+        for (ctrl, shift, alt, chord) in [
+            (true, false, true, "Ctrl+Alt+Delete"),
+            (true, false, false, "Ctrl+Delete"),
+            (false, false, true, "Alt+Delete"),
+            (true, true, false, "Ctrl+Shift+Delete"),
+        ] {
+            let mods = repriseapp::Mods { ctrl, shift, alt };
+            let press = Event::Key(KeyInput {
+                sym,
+                utf8: None,
+                mods,
+                edit: None,
+            });
+            d.event(MAIN, press, &mut ctx);
+            assert!(d.confirm.is_empty(), "{chord}");
+        }
+    }
+    d.event(MAIN, key(keysym::DELETE), &mut ctx);
+    let asked = d.confirm.up().map(|(_, p)| p.clone());
+    reprisefs::configfile::set_path(None);
+    assert_eq!(asked, Some(r.join("notes.txt")), "a bare Delete asks first");
+}
+
+#[test]
 fn clean_up_removes_only_the_checked_parts_and_only_after_a_yes() {
     let t = tempfile::tempdir().unwrap();
     let data = t.path().join("data");

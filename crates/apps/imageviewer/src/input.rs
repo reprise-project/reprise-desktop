@@ -32,7 +32,7 @@ pub(crate) fn accel(sym: u32, held: Mods) -> Option<(usize, usize)> {
         });
     }
     Some(match sym {
-        keysym::DELETE | keysym::KP_DELETE => (title::EDIT, row::DELETE),
+        keysym::DELETE | keysym::KP_DELETE if !held.alt => (title::EDIT, row::DELETE),
         keysym::LEFT
         | keysym::KP_LEFT
         | keysym::PAGE_UP
@@ -92,7 +92,11 @@ impl Viewer {
                 _ => Reply::none(),
             };
         }
-        if matches!(k.sym, keysym::DELETE | keysym::KP_DELETE) && k.mods.shift {
+        if matches!(k.sym, keysym::DELETE | keysym::KP_DELETE)
+            && k.mods.shift
+            && !k.mods.ctrl
+            && !k.mods.alt
+        {
             return self.ask_delete(true);
         }
         let lay = self.view_layout(ctx);
