@@ -201,8 +201,8 @@ impl Popup {
         }
     }
 
-    /// The pointer left the popup: nothing on it stays lit. Called whether or
-    /// not it is up, since some disarm a popup still waiting to show.
+    /// The pointer left the popup: its pointer highlight goes (a menu cascade keeps its lead
+    /// rows lit). Called whether or not it is up, since some disarm a popup still waiting to show.
     pub fn unhover(self, state: &mut State) {
         match self {
             Popup::TrayFlyout => crate::trayflyout::hover(state, None),

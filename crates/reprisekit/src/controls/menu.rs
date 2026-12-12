@@ -20,7 +20,9 @@ pub use layout::{
     RowDrop, ScrollArrow, place_popup, place_submenu, place_submenu_beside, place_submenu_inset,
     relist,
 };
-pub use popup::{Level, MenuAction, MenuCtx, MenuTree, PopupMenu, SCROLL_REPEAT, submenu_anchor};
+pub use popup::{
+    Level, MenuAction, MenuCtx, MenuTree, PopupMenu, SCROLL_REPEAT, cascade_leads, submenu_anchor,
+};
 pub use shadow::{
     draw_menu_shadow, draw_shadow, draw_shadow_above, draws_own_shadow, level_shadow, shadow_reach,
 };

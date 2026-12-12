@@ -4,7 +4,9 @@ use std::time::Duration;
 
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 
-use reprisekit::controls::menu::{KeyAct, MenuKey, SCROLL_REPEAT, ScrollArrow, key_act_in};
+use reprisekit::controls::menu::{
+    KeyAct, MenuKey, SCROLL_REPEAT, ScrollArrow, cascade_leads, key_act_in,
+};
 
 use crate::{
     compositor::State,
@@ -184,8 +186,10 @@ impl State {
         }
     }
 
-    /// The pointer rests on row `idx` of menu `depth`: the row lights and its infotip comes up.
+    /// The pointer rests on row `idx` of menu `depth`: the row lights and its infotip comes up,
+    /// and the menus under it light the rows their open submenus hang off.
     pub fn menu_hover(&mut self, depth: usize, idx: Option<usize>) {
+        self.light_cascade_leads(depth);
         if self.is_tray_menu(depth) {
             crate::tray::menu_hover(self, depth, idx);
             self.set_menu_hover(depth, idx);
@@ -202,6 +206,11 @@ impl State {
                     .then_some(MenuPending::CloseAbove { depth })
             };
             self.schedule_menu_hover(pending);
+        } else if idx.is_none()
+            && matches!(self.menu_pending, Some(MenuPending::CloseAbove { depth: c }) if c < depth)
+        {
+            // Resting on a submenu's frame keeps it open, as its lead row is lit again.
+            self.schedule_menu_hover(None);
         }
         self.set_menu_hover(depth, idx);
         crate::tooltip::hover_menu(self, depth, idx);
@@ -249,9 +258,31 @@ impl State {
         }
     }
 
+    /// The pointer left the menus: only the rows open submenus hang off stay lit, except those
+    /// whose submenus a pending close is about to shut.
     pub fn clear_menu_hover(&mut self) {
-        for depth in 0..self.menus.len() {
-            self.set_menu_hover(depth, None);
+        let top = self.menus.len().saturating_sub(1);
+        let kept = match self.menu_pending {
+            Some(MenuPending::CloseAbove { depth }) => depth,
+            _ => top,
+        };
+        let mut lit = vec![None; self.menus.len()];
+        for (depth, row) in cascade_leads(&self.menu_leads(), kept) {
+            lit[depth] = Some(row);
+        }
+        for (depth, row) in lit.into_iter().enumerate() {
+            self.set_menu_hover(depth, row);
+        }
+    }
+
+    /// The row each menu's submenu hangs off ([`cascade_leads`]).
+    fn menu_leads(&self) -> Vec<Option<usize>> {
+        self.menus.iter().skip(1).map(|m| m.parent_row).collect()
+    }
+
+    fn light_cascade_leads(&mut self, depth: usize) {
+        for (under, row) in cascade_leads(&self.menu_leads(), depth) {
+            self.set_menu_hover(under, Some(row));
         }
     }
 

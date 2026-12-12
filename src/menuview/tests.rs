@@ -1506,6 +1506,102 @@ fn a_click_on_a_folder_whose_submenu_the_hover_opened_keeps_it_open_and_gives_it
     assert_eq!(h.state.menus.len(), 3, "a click opens a closed folder");
 }
 
+#[test]
+fn a_cascade_keeps_the_rows_its_open_submenus_hang_off_lit() {
+    let mut h = accessories_cascade();
+    let programs = h.state.menus[1]
+        .parent_row
+        .expect("Programs hangs off a row");
+    let (x, y) = row_middle(&h, 0, programs);
+    h.pointer_to(x, y);
+    let m = &h.state.menus[0];
+    h.pointer_to(f64::from(m.x + m.shift.0 + 1), y);
+    assert_eq!(
+        h.state.menus[0].hovered, None,
+        "the menu's frame lights no row"
+    );
+
+    let (x, y) = row_middle(&h, 2, 0);
+    h.pointer_to(x, y);
+    let lit: Vec<_> = h.state.menus.iter().map(|m| m.hovered).collect();
+    assert_eq!(
+        lit,
+        [Some(programs), Some(0), Some(0)],
+        "Programs, Accessories and Notepad are lit"
+    );
+
+    h.pointer_to(1000.0, 700.0);
+    let lit: Vec<_> = h.state.menus.iter().map(|m| m.hovered).collect();
+    assert_eq!(
+        lit,
+        [Some(programs), Some(0), None],
+        "off the menus, Programs and Accessories stay lit"
+    );
+}
+
+#[test]
+fn a_lead_row_goes_dark_when_a_pending_close_shuts_its_submenu_after_the_pointer_left() {
+    let mut h = accessories_cascade();
+    let MenuKind::Entries(entries) = &h.state.menus[0].kind else {
+        panic!("a Classic Start menu");
+    };
+    let plain = (entries.iter())
+        .position(|e| {
+            matches!(
+                e,
+                MenuEntry::Item {
+                    target: MenuTarget::Action(_),
+                    ..
+                }
+            )
+        })
+        .expect("a row that opens no submenu");
+    let (x, y) = row_middle(&h, 0, plain);
+    h.pointer_to(x, y);
+    h.pointer_to(1000.0, 700.0);
+    assert_eq!(h.state.menus[0].hovered, None, "Programs is not relit");
+
+    h.run_for(400);
+    assert_eq!(h.state.menus.len(), 1, "the pending close shut Programs");
+    assert_eq!(h.state.menus[0].hovered, None, "no row of Start is lit");
+}
+
+#[test]
+fn resting_on_a_submenus_frame_keeps_it_open_with_its_lead_row_lit() {
+    let mut h = accessories_cascade();
+    let programs = h.state.menus[1]
+        .parent_row
+        .expect("Programs hangs off a row");
+    let MenuKind::Entries(entries) = &h.state.menus[0].kind else {
+        panic!("a Classic Start menu");
+    };
+    let plain = (entries.iter())
+        .position(|e| {
+            matches!(
+                e,
+                MenuEntry::Item {
+                    target: MenuTarget::Action(_),
+                    ..
+                }
+            )
+        })
+        .expect("a row that opens no submenu");
+    let (x, y) = row_middle(&h, 0, plain);
+    h.pointer_to(x, y);
+    let (_, y) = row_middle(&h, 1, 0);
+    let m = &h.state.menus[1];
+    h.pointer_to(f64::from(m.x + m.shift.0 + 1), y);
+    assert_eq!(h.state.menus[1].hovered, None, "the frame lights no row");
+
+    h.run_for(400);
+    assert_eq!(h.state.menus.len(), 3, "Programs and Accessories stay open");
+    assert_eq!(
+        h.state.menus[0].hovered,
+        Some(programs),
+        "Programs stays lit"
+    );
+}
+
 /// Pin and Unpin run their file work and Quick Launch scans in the order asked: an Unpin waits
 /// for the Pin before it, so the Pin's scan never lands last and brings the unpinned button back.
 #[test]
