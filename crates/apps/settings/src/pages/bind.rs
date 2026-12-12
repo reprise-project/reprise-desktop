@@ -1092,7 +1092,8 @@ pub fn show_keys(sheet: &mut PropSheet, binds: &[Shortcut]) {
     );
     sheet.pages[Page::Keyboard.index()].set_text(KB_SWITCH_NOTE, &escape_mnemonic(&switch));
     crate::magnifierpage::show_keys(&mut sheet.pages[Page::MagnifierFilters.index()], binds);
-    sheet.pages[Page::Search.index()].set_lines(SEARCH_NOTE, &search_note(binds));
+    let (note, short) = search_note(binds);
+    sheet.pages[Page::Search.index()].set_note(SEARCH_NOTE, note, short);
     let sp = &mut sheet.pages[Page::Switcher.index()];
     sp.set_text(FLIP_NOTE, &escape_mnemonic(&flip_note(binds)));
     sp.set_text(OVERVIEW_NOTE, &escape_mnemonic(&overview_note(binds)));
@@ -1102,7 +1103,8 @@ pub fn show_keys(sheet: &mut PropSheet, binds: &[Shortcut]) {
     {
         *label = clipboard_label(binds);
     }
-    sheet.pages[Page::ScreenCapture.index()].set_lines(cap::RECORD_NOTE, &cap::record_note(binds));
+    let (note, short) = cap::record_note(binds);
+    sheet.pages[Page::ScreenCapture.index()].set_note(cap::RECORD_NOTE, note, short);
 }
 
 /// The layout xkbcommon compiles for an empty `[keyboard] layout`: the first of `env`

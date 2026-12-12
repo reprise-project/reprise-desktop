@@ -137,20 +137,23 @@ fn the_switcher_page_geometry() {
 #[test]
 fn search_and_switcher_notes_name_their_keys() {
     let d = Settings::default().shortcuts;
+    let opens = "Super+Space opens the launcher, which finds installed programs as you type \
+                 their names.";
     assert_eq!(
         search_note(&d),
-        [
-            "Super+Space opens the launcher, which finds installed",
-            "programs as you type their names. The Start menu's",
-            "search box follows these too.",
-        ]
+        (
+            format!("{opens} The Start menu's search box follows these too."),
+            Some(opens.to_string())
+        )
     );
     assert_eq!(
         search_note(&[]),
-        [
-            "The launcher finds installed programs as you type their",
-            "names. The Start menu's search box follows these too.",
-        ]
+        (
+            "The launcher finds installed programs as you type their names. The Start menu's \
+             search box follows these too."
+                .to_string(),
+            None
+        )
     );
     assert_eq!(flip_note(&d), "Super+Tab shows them; Glass only.");
     assert_eq!(flip_note(&[]), "No key shows them; Glass only.");
@@ -175,9 +178,8 @@ fn the_key_notes_follow_rebinding() {
     assert_eq!(
         lines(&s, Page::Search, SEARCH_NOTE),
         [
-            "Ctrl+Alt+Space opens the launcher, which finds",
-            "installed programs as you type their names. The Start",
-            "menu's search box follows these too.",
+            "Ctrl+Alt+Space opens the launcher, which finds installed programs as you type their \
+             names. The Start menu's search box follows these too."
         ]
     );
     assert_eq!(
@@ -200,8 +202,8 @@ fn the_key_notes_follow_rebinding() {
     assert_eq!(
         lines(&s, Page::Search, SEARCH_NOTE),
         [
-            "The launcher finds installed programs as you type their",
-            "names. The Start menu's search box follows these too.",
+            "The launcher finds installed programs as you type their names. The Start menu's \
+             search box follows these too."
         ]
     );
     assert_eq!(

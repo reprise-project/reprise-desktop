@@ -379,16 +379,22 @@ fn a_resize_drops_the_record_note_with_the_foot_and_brings_it_back() {
 }
 
 #[test]
-fn two_record_keys_join_as_a_list_and_a_long_note_drops_to_the_short_one() {
+fn two_record_keys_join_as_a_list_in_both_wordings() {
     let two = [
         Shortcut::new("Ctrl+Shift+Alt+r", "record-screen", ""),
         Shortcut::new("Super+Shift+r", "record-screen", ""),
     ];
-    let lines = cap::record_note(&two);
-    assert!(lines.len() <= 2, "{lines:?}");
     assert_eq!(
-        lines.join(" "),
-        "Ctrl+Alt+Shift+R and Super+Shift+R or Screen Recorder under Accessories records the \
-         screen."
+        cap::record_note(&two),
+        (
+            "To record the screen, press Ctrl+Alt+Shift+R and Super+Shift+R or open Screen \
+             Recorder under Accessories in the Start menu."
+                .to_string(),
+            Some(
+                "Ctrl+Alt+Shift+R and Super+Shift+R or Screen Recorder under Accessories \
+                 records the screen."
+                    .to_string()
+            )
+        )
     );
 }

@@ -276,14 +276,14 @@ fn the_magnifier_filters_page_geometry() {
     let text = TextRenderer::load(&FontConfig::default());
     let px = Theme::default().fonts.size_px;
     let page = &s.pages[p.index()];
-    let Control::Lines(lines) = &page.item("mag_note").unwrap().control else {
+    let note = page.item("mag_note").unwrap();
+    let Control::Lines(lines) = &note.control else {
         panic!("the note is lines");
     };
+    wrapped(text.dialog(page.font), lines, note.rect, px);
     let check = "When zoomed in, follow the text cursor and focus";
-    for line in lines.iter().map(String::as_str).chain([check]) {
-        let w = text.measure(line, false, px);
-        assert!(w <= 334 - 18, "{line:?} is {w} px, past the group");
-    }
+    let w = text.measure(check, false, px);
+    assert!(w <= 334 - 18, "{check:?} is {w} px, past the group");
 }
 
 /// The filter combo stands for its name, the trackbar for the percent, the

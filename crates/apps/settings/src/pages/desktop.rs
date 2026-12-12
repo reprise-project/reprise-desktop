@@ -605,9 +605,8 @@ const EVENTS_CHECK: &str = "taskbar_calendar_events";
 const EVENTS_NOTE_X: i32 = 160;
 pub const FLIP_NOTE: &str = "flip_note";
 pub const OVERVIEW_NOTE: &str = "overview_note";
-/// The search note's most lines, and the characters a line holds.
+/// The search note's rows.
 const SEARCH_LINES: usize = 3;
-const SEARCH_COLS: usize = 55;
 
 /// The Search page: the Search group's note naming the launcher's keys, its checks for files
 /// and folders, open windows and contents with the content note under the last, then the Program
@@ -631,7 +630,7 @@ pub fn search(a: Area) -> Form {
         Item::new(
             SEARCH_NOTE,
             Rect::new(GX, 66, a.gw(), SEARCH_LINES as i32 * LINE_H),
-            Control::Lines(search_note(&[])),
+            Control::Lines(vec![search_note(&[]).0]),
         ),
         Item::check(
             "launcher_files",
@@ -731,30 +730,22 @@ pub fn show_events(page: &mut Form, installed: Option<bool>) {
     page.set_enabled(EVENTS_CHECK, installed != Some(false));
 }
 
-/// The Search note's lines: the keys bound to the launcher, what it finds, and that the Start
-/// menu's search follows the checks. Keys too long for the note drop the Start menu sentence.
-pub fn search_note(binds: &[Shortcut]) -> Vec<String> {
+/// The Search note and its shorter wording: the keys bound to the launcher, what it finds, and
+/// that the Start menu's search follows the checks, which the shorter wording drops.
+pub fn search_note(binds: &[Shortcut]) -> (String, Option<String>) {
     let finds = tr!("pages-desktop-finds-installed-programs-as-you-type");
     let start = tr!("pages-desktop-the-start-menus-search-box-follows");
-    let wrap = |body: &str| reprisekit::text::wrap_chars(body, SEARCH_COLS);
     let Some(keys) = keys_for(binds, "launcher") else {
-        return wrap(&tr!(
-            "pages-desktop-search-no-key",
-            finds = finds.clone(),
-            start = start.clone()
-        ));
+        let note = tr!("pages-desktop-search-no-key", finds = finds, start = start);
+        return (note, None);
     };
     let opens = tr!("pages-desktop-search-opens", keys = keys, finds = finds);
-    let mut lines = wrap(&tr!(
+    let note = tr!(
         "pages-desktop-search-opens-start",
         opens = opens.clone(),
         start = start
-    ));
-    if lines.len() > SEARCH_LINES {
-        lines = wrap(&opens);
-    }
-    lines.truncate(SEARCH_LINES);
-    lines
+    );
+    (note, Some(opens))
 }
 
 /// The 3D switcher check's note: the keys bound to it, and that it runs under Glass alone.

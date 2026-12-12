@@ -189,13 +189,13 @@ pub fn show_reader(page: &mut Form, installed: bool, running: bool, at_logon: bo
 }
 
 const MAG_NOTE: &str = "mag_note";
-/// The zoom note's most lines, and the characters a line holds: the default note's first line, which fits the group in every look.
+/// The zoom note's rows.
 const NOTE_LINES: usize = 3;
-const NOTE_COLS: usize = 58;
 
 /// Fill the notes that name keys: the zoom keys' and the screen reader's.
 pub fn show_keys(page: &mut Form, binds: &[Shortcut]) {
-    page.set_lines(MAG_NOTE, &zoom_note(binds));
+    let (note, short) = zoom_note(binds);
+    page.set_note(MAG_NOTE, note, short);
     page.set_lines(READER_KEYS, &[reader_note(binds)]);
 }
 
@@ -206,9 +206,9 @@ fn reader_note(binds: &[Shortcut]) -> String {
     )
 }
 
-/// The zoom note's lines: the keys bound to zoom-in, zoom-out and zoom-reset, then where to change
-/// them. A note too long for the group drops the pointer to the Shortcuts page first.
-fn zoom_note(binds: &[Shortcut]) -> Vec<String> {
+/// The zoom note and its shorter wording: the keys bound to zoom-in, zoom-out and zoom-reset,
+/// then where to change them, which the shorter wording drops.
+fn zoom_note(binds: &[Shortcut]) -> (String, Option<String>) {
     type Note = fn(String) -> String;
     let keyed: [(&str, Note); 3] = [
         ("zoom-in", |k| tr!("magnifierpage-keys-zoom-in", keys = k)),
@@ -222,23 +222,11 @@ fn zoom_note(binds: &[Shortcut]) -> Vec<String> {
         .filter_map(|(action, does)| keys_for(binds, action).map(does))
         .collect();
     let Some(sentence) = and_list(&parts) else {
-        return vec![tr!("magnifierpage-no-keys-zoom")];
+        return (tr!("magnifierpage-no-keys-zoom"), None);
     };
-    let wrap = |body: &str| reprisekit::text::wrap_chars(body, NOTE_COLS);
-    let lines = wrap(&tr!(
-        "magnifierpage-zoom-note",
-        sentence = sentence.as_str()
-    ));
-    let mut lines = if lines.len() <= NOTE_LINES {
-        lines
-    } else {
-        wrap(&tr!(
-            "magnifierpage-zoom-note-short",
-            sentence = sentence.as_str()
-        ))
-    };
-    lines.truncate(NOTE_LINES);
-    lines
+    let note = tr!("magnifierpage-zoom-note", sentence = sentence.as_str());
+    let short = tr!("magnifierpage-zoom-note-short", sentence = sentence);
+    (note, Some(short))
 }
 
 /// The preview's bitmap: the sample colours over the same colours through `filter` at `intensity` (0 to 1).
@@ -309,12 +297,13 @@ mod tests {
         let binds: Vec<Shortcut> = (repriseconf::keybind::DEFAULTS.iter())
             .map(|(k, a)| Shortcut::new(k, a, ""))
             .collect();
+        let sentence = "Super+= zooms in, up to 8x, Super+- zooms out and Super+0 goes back to 1x";
         assert_eq!(
             zoom_note(&binds),
-            [
-                "Super+= zooms in, up to 8x, Super+- zooms out and Super+0",
-                "goes back to 1x. The Shortcuts page changes these keys.",
-            ]
+            (
+                format!("{sentence}. The Shortcuts page changes these keys."),
+                Some(format!("{sentence}."))
+            )
         );
     }
 
@@ -341,29 +330,16 @@ mod tests {
             Shortcut::new("Ctrl+Alt+Home", "zoom-reset", ""),
         ];
         assert_eq!(
-            zoom_note(&binds),
-            [
-                "Ctrl+Alt++ or Super+KP Add zooms in, up to 8x and",
-                "Ctrl+Alt+Home goes back to 1x. The Shortcuts page changes",
-                "these keys.",
-            ]
+            zoom_note(&binds).0,
+            "Ctrl+Alt++ or Super+KP Add zooms in, up to 8x and Ctrl+Alt+Home goes back to 1x. \
+             The Shortcuts page changes these keys."
         );
         assert_eq!(
             zoom_note(&[Shortcut::new("Super+Return", "terminal", "")]),
-            ["No keys zoom. The Shortcuts page binds them."]
+            (
+                "No keys zoom. The Shortcuts page binds them.".to_string(),
+                None
+            )
         );
-    }
-
-    #[test]
-    fn a_zoom_note_too_long_drops_the_shortcuts_page_and_keeps_three_lines() {
-        let long = "Super+Ctrl+Alt+Shift+XF86AudioRaiseVolume";
-        let binds = [
-            Shortcut::new(long, "zoom-in", ""),
-            Shortcut::new(long, "zoom-out", ""),
-            Shortcut::new(long, "zoom-reset", ""),
-        ];
-        let lines = zoom_note(&binds);
-        assert_eq!(lines.len(), 3);
-        assert!(lines.iter().all(|l| !l.contains("Shortcuts")), "{lines:?}");
     }
 }

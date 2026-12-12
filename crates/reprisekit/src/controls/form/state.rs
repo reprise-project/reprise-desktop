@@ -214,6 +214,15 @@ impl Form {
         }
     }
 
+    /// Sets note `id` to `text` as one line the form wraps, with `short` as its shorter wording
+    /// ([`Item::short`]).
+    pub fn set_note(&mut self, id: &str, text: String, short: Option<String>) {
+        self.set_lines(id, &[text]);
+        if let Some(it) = self.item_mut(id) {
+            it.short = short;
+        }
+    }
+
     /// [`Form::set_lines`] with lines cut from a text in `lang` ([`Item::lang`]).
     pub fn set_lines_in(&mut self, id: &str, s: &[String], lang: Option<Lang>) {
         self.set_lines(id, s);
