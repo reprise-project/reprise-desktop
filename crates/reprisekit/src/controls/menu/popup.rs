@@ -336,11 +336,12 @@ impl PopupMenu {
             self.levels[level].hovered = row;
             dirty = true;
         }
-        // A level the pointer reached keeps the rows that lead to it lit.
-        for i in 0..level {
-            let lead = self.levels[i + 1].path.last().copied();
-            if self.levels[i].hovered != lead {
-                self.levels[i].hovered = lead;
+        let leads: Vec<_> = (self.levels[1..].iter())
+            .map(|l| l.path.last().copied())
+            .collect();
+        for (i, lead) in cascade_leads(&leads, level) {
+            if self.levels[i].hovered != Some(lead) {
+                self.levels[i].hovered = Some(lead);
                 dirty = true;
             }
         }
@@ -636,6 +637,16 @@ pub fn submenu_anchor(parent: &MenuLayout, row: usize) -> Option<(Rect, i32)> {
     let overlap = BORDER + INSET.left;
     let w = (parent.width - 2 * overlap).max(1);
     Some((Rect::new(overlap, row.y, w, row.height), -INSET.top))
+}
+
+/// The rows a cascade keeps lit while the pointer is on menu `at`: each menu under it lights
+/// the row its submenu hangs off. `leads[i]` is that row of menu `i`, None when menu `i + 1`
+/// hangs off no row, which leaves menu `i` alone.
+pub fn cascade_leads(
+    leads: &[Option<usize>],
+    at: usize,
+) -> impl Iterator<Item = (usize, usize)> + '_ {
+    (leads.iter().take(at).enumerate()).filter_map(|(i, lead)| lead.map(|row| (i, row)))
 }
 
 fn arrow_step(arrow: ScrollArrow) -> i32 {

@@ -97,3 +97,18 @@ fn a_zero_hover_delay_opens_the_submenu_at_once() {
     assert!(p.motion(&t, x, y, &cx));
     assert_eq!(p.depth(), 2);
 }
+
+#[test]
+fn a_cascade_lights_the_leads_under_the_pointers_menu_only() {
+    let leads = [Some(4), None, Some(2), Some(7)];
+    assert_eq!(
+        cascade_leads(&leads, 3).collect::<Vec<_>>(),
+        [(0, 4), (2, 2)],
+        "menus 0 and 2 light their leads; menu 1's child hangs off no row"
+    );
+    assert_eq!(
+        cascade_leads(&leads, 0).count(),
+        0,
+        "the root menu lights only the pointer's row"
+    );
+}
