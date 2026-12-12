@@ -13,7 +13,7 @@ use crate::logon::{
     Change, Logon, LogonLayout, Notes, Part, Plan, Screen, Show, Slice, UserNote, Window, media,
     message_lines, text as strings,
 };
-use crate::paint::{Paint, draw_edit};
+use crate::paint::{self, Paint, draw_edit};
 use crate::pointer::Interaction;
 use crate::raster::{Canvas, Rect};
 use crate::shape::{
@@ -77,6 +77,8 @@ const MESSAGE_LINES: usize = 2;
 const POWER: i32 = 26;
 const POWER_X: i32 = 24;
 const POWER_GAP: i32 = 8;
+/// Design px between a tile button and the focus rectangle round it.
+const FOCUS_PAD: i32 = 3;
 /// Transitions, ms: the column opening or closing a tile, coming forward, the message lines.
 const OPEN_MS: u32 = 180;
 const ENTER_MS: u32 = 240;
@@ -756,6 +758,21 @@ fn draw_button(c: &mut Canvas, m: &Logon, part: Part, r: Rect, pen: &Pen) {
     };
     let state = state_of(m, part, !m.busy || part == Part::Power);
     draw_tile_button(c, (hue, mark, state), &words, r, pen);
+    if state == TileState::Focus {
+        draw_tile_focus(c, &words, r, pen);
+    }
+}
+
+/// The dotted focus rectangle round a tile button at design `r`, its tile and `words`, for a
+/// button that wears no band.
+fn draw_tile_focus(c: &mut Canvas, words: &str, r: Rect, pen: &Pen) {
+    let at = pen.at(r);
+    let s = pen.s;
+    let room = at.width - (POWER + POWER_GAP) * s;
+    let w = (POWER + POWER_GAP) * s + pen.text.measure(words, false, pen.px).min(room);
+    let pad = FOCUS_PAD * s;
+    let ring = Rect::new(at.x - pad, at.y - pad, w + 2 * pad, POWER * s + 2 * pad);
+    paint::draw_focus_ring(c, ring, s, pen.ink);
 }
 
 /// A tile of `hue` with `mark` in `state` at `r`'s left, `words` beside it.
@@ -889,7 +906,8 @@ pub fn live(m: &Logon, l: &LogonLayout, theme: &Theme) -> Vec<Rect> {
         })
         .chain(l.rect(Part::Password).map(|f| said_under(m, l, f, k).0))
         .reduce(|a, b| a.union(&b));
-    let buttons = [Part::SwitchUser, Part::Power].map(|p| l.rect(p));
+    // A focused button's dotted rectangle lies round its rect.
+    let buttons = [Part::SwitchUser, Part::Power].map(|p| l.rect(p).map(|r| r.inset(-FOCUS_PAD)));
     [Some(mark), column]
         .into_iter()
         .chain(buttons)

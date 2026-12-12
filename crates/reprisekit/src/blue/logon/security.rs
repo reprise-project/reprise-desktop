@@ -1,11 +1,12 @@
 //! Blue's security page: the welcome screen's bands with the Reprise mark left of the middle rule
 //! and the items right of it, each a tile with its mark and words, wearing the tiles' band while
-//! focused or under the pointer. Turn off computer sits where the lock has it; Cancel, the look's
-//! push button that `interfaces::security` draws, at the bottom band's right end.
+//! focused or under the pointer. Turn off computer sits where the lock has it, ringed while
+//! focused; Cancel, the look's push button that `interfaces::security` draws, at the bottom
+//! band's right end.
 
 use super::{
     POWER, POWER_GAP, POWER_X, Pen, SIDE_GAP, TILE_GAP, TILE_PAD, TILE_W, cached_backdrop,
-    cached_band, design_px, draw_logo, draw_tile_button, frame, lines, words_w,
+    cached_band, design_px, draw_logo, draw_tile_button, draw_tile_focus, frame, lines, words_w,
 };
 use crate::blue::Tone;
 use crate::blue::powerpanel::{self, Hue, Mark, TileState};
@@ -127,7 +128,7 @@ pub fn draw(
                 (hue, mark, i.label())
             }
             Part::Power => (Hue::Red, Mark::Off, logon::turn_off()),
-            Part::Cancel => continue,
+            Part::Cancel | Part::PowerMenu => continue,
         };
         let state = state_of(m, part);
         let row = match part {
@@ -148,6 +149,10 @@ pub fn draw(
             TileState::Disabled => greyed(sc),
             _ => sc.welcome_text,
         };
-        draw_tile_button(c, (hue, mark, state), &split_mnemonic(&words).0, row, &pen);
+        let words = split_mnemonic(&words).0;
+        draw_tile_button(c, (hue, mark, state), &words, row, &pen);
+        if part == Part::Power && state == TileState::Focus {
+            draw_tile_focus(c, &words, row, &pen);
+        }
     }
 }

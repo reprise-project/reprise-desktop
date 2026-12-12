@@ -16,8 +16,8 @@ Dark Personalize @1 7d5a6d3fa288af1a
 Dark Personalize @2 2effd41f6873679c
 Dark Taskbar & Windows @1 7ca36e653531e368
 Dark Taskbar & Windows @2 ca034e584e215651
-Dark Display & Sound @1 aad4a0f54e8d249f
-Dark Display & Sound @2 48309364151f8f3f
+Dark Display & Sound @1 a49c21b1cc2f2d7f
+Dark Display & Sound @2 58fd72630174b21f
 Dark Devices @1 6ca4a51d40b7fe2a
 Dark Devices @2 0b5f7ec1e4cfa15a
 Dark Accessibility @1 196db97633431f10

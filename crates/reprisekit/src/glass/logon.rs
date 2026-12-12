@@ -18,9 +18,9 @@ use crate::shape::{
     stroke,
 };
 use crate::style::{Part as StylePart, State};
-use crate::text::{Contrast, TextRenderer, split_mnemonic};
+use crate::text::{Align, Contrast, TextRenderer, split_mnemonic};
 use crate::textedit::{Caret, edit_first_visible};
-use crate::theme::{Color, Theme};
+use crate::theme::{Color, ColorScheme, Theme};
 use std::ops::Range;
 
 /// Design px. Text rows, fields, buttons and tile cells grow with the text size; pictures, the
@@ -444,7 +444,14 @@ pub fn draw_shown(
         glass_box(c, at(r), BUTTON_R, face(m, Part::Layout), s);
         label(c, text, at(r), short, ui, INK, s);
     }
-    wordmark(c, text, at(g.mark), theme.text.px(MARK_PX) * s as u32, s);
+    wordmark(
+        c,
+        text,
+        at(g.mark),
+        theme.text.px(MARK_PX) * s as u32,
+        None,
+        s,
+    );
     if show == Show::Chrome {
         return;
     }
@@ -1151,7 +1158,6 @@ fn power_button(c: &mut Canvas, r: Rect, power: Face, menu: Face, s: i32) {
         return;
     }
     let hh = f64::from(h);
-    let k = f64::from(s);
     let px = ringed(w, h, BUTTON_R, 2, s, |x, y, ring| {
         let column = x.round() as i32;
         let half = if column < POWER_W { power } else { menu };
@@ -1173,15 +1179,55 @@ fn power_button(c: &mut Canvas, r: Rect, power: Face, menu: Face, s: i32) {
         }
     });
     lay(c, r.x, r.y, w * s, &px);
+    power_marks(c, r, (WHITE, WHITE), s);
+}
 
-    let (cx, cy) = (f64::from(POWER_W) / 2.0 * k, hh / 2.0 * k);
+/// [`power_button`] in a High Contrast scheme: the face outlined and halved in the button text
+/// colour, a lit or focused half filled with the highlight, its mark in the highlight's text.
+fn contrast_power_button(
+    c: &mut Canvas,
+    r: Rect,
+    (power, menu): (Face, Face),
+    cs: &ColorScheme,
+    s: i32,
+) {
+    let (w, h) = (POWER_W + MENU_W, POWER_H);
+    if !c.reaches(Rect::new(r.x, r.y, w * s, h * s)) {
+        return;
+    }
+    let lit = |f: Face| f != Face::Rest;
+    let fill = |f| ink(if lit(f) { cs.hilight } else { cs.button_face });
+    let mark = |f| {
+        ink(if lit(f) {
+            cs.hilight_text
+        } else {
+            cs.button_text
+        })
+    };
+    let px = ringed(w, h, BUTTON_R, 1, s, |x, _, ring| {
+        let column = x.round() as i32;
+        match ring {
+            0 => ink(cs.button_text),
+            _ if column == POWER_W - 1 => ink(cs.button_text),
+            _ if column < POWER_W => fill(power),
+            _ => fill(menu),
+        }
+    });
+    lay(c, r.x, r.y, w * s, &px);
+    power_marks(c, r, (mark(power), mark(menu)), s);
+}
+
+/// The power symbol on the power button's left half and the up arrow on its right, in `inks`.
+fn power_marks(c: &mut Canvas, r: Rect, (power, menu): (Px, Px), s: i32) {
+    let k = f64::from(s);
+    let (cx, cy) = (f64::from(POWER_W) / 2.0 * k, f64::from(POWER_H) / 2.0 * k);
     let symbol = shape::draw(POWER_W, POWER_H, s, |x, y| {
         let ring = power_ring(x, y, cx, cy, 5.5 * k, 1.8 * k);
         let bar = stroke(x, y, &[(cx, cy - 7.5 * k), (cx, cy - k)], 1.8 * k);
-        shape::scale(WHITE, ring.max(bar))
+        shape::scale(power, ring.max(bar))
     });
     c.blit_over(r.x, r.y, &symbol);
-    let up = glyph(Glyph::ArrowUp, MENU_ARROW, s, 1.0, WHITE);
+    let up = glyph(Glyph::ArrowUp, MENU_ARROW, s, 1.0, menu);
     let ax = r.x + (POWER_W + (MENU_W - MENU_ARROW) / 2) * s;
     let ay = r.y + (POWER_H - MENU_ARROW) / 2 * s;
     c.blit_over(ax, ay, &up);
@@ -1384,7 +1430,8 @@ fn blur(src: &[u8], w: usize, h: usize, reach: usize) -> Vec<u8> {
     down
 }
 
-fn wordmark(c: &mut Canvas, text: &TextRenderer, r: Rect, px: u32, s: i32) {
+/// The mark and its word, white over a dark halo, or flat in `flat` under a High Contrast scheme.
+fn wordmark(c: &mut Canvas, text: &TextRenderer, r: Rect, px: u32, flat: Option<Color>, s: i32) {
     let (mark, m) = (MARK * s, HALO * s);
     let w = text.measure(WORD, false, px);
     let total = mark + MARK_GAP * s + w;
@@ -1399,10 +1446,20 @@ fn wordmark(c: &mut Canvas, text: &TextRenderer, r: Rect, px: u32, s: i32) {
             let at = (row + m as usize) * side + m as usize;
             cov[at..at + line.len()].copy_from_slice(line);
         }
-        halo_and_ink(c, area, &cov, INK, Contrast::Off, s);
+        match flat {
+            Some(k) => {
+                let all = c.bounds();
+                let (x, y) = (area.x, area.y);
+                crate::text::contrast::ink_mask(c, x, y, side, side, &cov, k, Contrast::Off, all);
+            }
+            None => halo_and_ink(c, area, &cov, INK, Contrast::Off, s),
+        }
     }
     let word = Rect::new(x + mark + MARK_GAP * s, r.y, w, r.height);
-    left_label(c, text, word, WORD, px, INK, s);
+    match flat {
+        Some(k) => text.draw(c, word, WORD, false, k, Align::Left, px),
+        None => left_label(c, text, word, WORD, px, INK, s),
+    }
 }
 
 /// The pixels `px`, `w` device px a row, laid over `c` from device (`x`, `y`).

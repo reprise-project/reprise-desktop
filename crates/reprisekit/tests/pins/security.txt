@@ -4,21 +4,67 @@ classic lit @1 968c068e8a9a14eb
 classic lit @2 d693263b83136cbc
 classic greyed @1 0dd74bb90d730bab
 classic greyed @2 89183147e4407e1c
+classic cancel @1 d0651e81ba4e91ab
+classic cancel @2 c8c566a39f484a1c
+classic power @1 27bff19ef0f6859b
+classic power @2 77c4c8c64abd33fc
 blue rest @1 b1ca432291b9dd82
 blue rest @2 8552d1adef580e02
 blue lit @1 9644d8c5bfb2a26b
 blue lit @2 3566b8e195e263cd
 blue greyed @1 5fae6369fce50d3a
 blue greyed @2 f8484622e04b5b54
+blue cancel @1 19edc750e6d10e30
+blue cancel @2 1206f69ded300002
+blue power @1 04b334b5520f4c0b
+blue power @2 0eb4acc61d1542b6
 glass rest @1 c860b4bbc7724b39
 glass rest @2 17c7588277b16b8f
 glass lit @1 fa5ca4b9e490f278
 glass lit @2 0b86be7c07cf06bc
 glass greyed @1 dc0f6730b5e1d6d8
 glass greyed @2 42fb1cb00eb55515
+glass cancel @1 43fd8b85c4ba523d
+glass cancel @2 451f02847f5d20d3
+glass power @1 c995aa083d597a62
+glass power @2 f19128eabadacb58
 onyx rest @1 c860b4bbc7724b39
 onyx rest @2 17c7588277b16b8f
 onyx lit @1 fa5ca4b9e490f278
 onyx lit @2 0b86be7c07cf06bc
 onyx greyed @1 dc0f6730b5e1d6d8
 onyx greyed @2 42fb1cb00eb55515
+onyx cancel @1 43fd8b85c4ba523d
+onyx cancel @2 451f02847f5d20d3
+onyx power @1 c995aa083d597a62
+onyx power @2 f19128eabadacb58
+glass hc-black rest @1 95ef1bec8ec018c7
+glass hc-black rest @2 5e2d09b8ec53325f
+glass hc-black lit @1 29ce25c3322d33df
+glass hc-black lit @2 f95c1c283fa509f3
+glass hc-black greyed @1 7bc6914a2b13fd9e
+glass hc-black greyed @2 de711c99503f706a
+glass hc-black cancel @1 47cf3184b0003bb7
+glass hc-black cancel @2 9adf9305c903cd43
+glass hc-black power @1 1a474358b81cb22f
+glass hc-black power @2 5fd0b71ca690190b
+glass hc-white rest @1 5dd21aa269ee2dbf
+glass hc-white rest @2 f9a1b35a42abb823
+glass hc-white lit @1 a81394a97223e9df
+glass hc-white lit @2 084bb662e2a14723
+glass hc-white greyed @1 62ecd4069abe3d4f
+glass hc-white greyed @2 c4db8144fc2fc494
+glass hc-white cancel @1 d1d53a41dfd6e7e7
+glass hc-white cancel @2 7d4083182342708b
+glass hc-white power @1 dbf770d7bb2ba937
+glass hc-white power @2 23592586b48e05fb
+blue dark rest @1 5d66555d9867f896
+blue dark rest @2 c7e4b4cb87d309ff
+blue dark lit @1 dc6412786463e981
+blue dark lit @2 dbb1f14229a1416a
+blue dark greyed @1 78b854138a5e4200
+blue dark greyed @2 70dd8fe58069565b
+blue dark cancel @1 290b3646366bf324
+blue dark cancel @2 1a428c0397fdd3eb
+blue dark power @1 31621e9c690cf451
+blue dark power @2 3a06c8521aabdd23
