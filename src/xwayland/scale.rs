@@ -177,6 +177,7 @@ mod tests {
     use super::*;
 
     use smithay::{
+        backend::input::InputTime,
         output::Scale,
         utils::{Logical, Point, Rectangle, Size},
     };
@@ -378,6 +379,145 @@ mod tests {
         assert_eq!(got, "Xft.dpi:\t192\n", "toolkits are told 96 dpi per scale");
         let got = x_answer(&mut h, &x, &published(1, 2), xsettings);
         assert_eq!(got, published(1, 2), "XSETTINGS says scale 2 at 192 dpi");
+    }
+
+    /// `x` grabs the pointer on X window `xid`, confined to it when `confine` is set.
+    fn x_grab(h: &mut Harness, x: &X11Client, xid: u32, confine: bool) {
+        use x11rb::protocol::xproto::{EventMask, GrabMode, GrabStatus};
+        let confine_to = if confine { xid } else { x11rb::NONE };
+        let got = x_answer(h, x, &GrabStatus::SUCCESS, |c| {
+            let mask = EventMask::POINTER_MOTION;
+            let (mode, time) = (GrabMode::ASYNC, x11rb::CURRENT_TIME);
+            (c.grab_pointer(false, xid, mask, mode, mode, confine_to, x11rb::NONE, time))
+                .unwrap()
+                .reply()
+                .unwrap()
+                .status
+        });
+        assert_eq!(got, GrabStatus::SUCCESS);
+    }
+
+    /// The cursor position hint of the pointer lock on `surface`, once it has one.
+    fn lock_hint(s: &State, surface: &WlSurface) -> Option<Point<f64, Logical>> {
+        use smithay::wayland::pointer_constraints::{PointerConstraint, with_pointer_constraint};
+        let pointer = s.seat.get_pointer()?;
+        with_pointer_constraint(surface, &pointer, |c| match c.as_deref() {
+            Some(PointerConstraint::Locked(l)) => l.cursor_position_hint(),
+            _ => None,
+        })
+    }
+
+    #[test]
+    fn at_scale_2_an_x11_grab_confines_the_pointer_to_the_windows_layout_rect() {
+        let mut h = at_scale_2(true);
+        let Some(x) = h.connect_x11() else {
+            return;
+        };
+        let w = h.map_x11(&x, "test.confined", 400, 300);
+        h.x11_settle(w);
+        let id = xid(&h, w);
+        // A grab under a hidden cursor locks the pointer instead.
+        define_cursor(&x, id);
+        let (cx, cy) = h.state.win(w).unwrap().client_origin();
+        h.pointer_to(f64::from(cx + 50), f64::from(cy + 25));
+        h.until("Xwayland sets its cursor", |s| x11_cursor(s).is_some());
+        x_grab(&mut h, &x, id, true);
+        let main = h.state.win(w).unwrap().wl_surface().clone();
+        h.until("Xwayland confines the pointer", |s| {
+            s.pointers.constrained.as_ref() == Some(&main)
+        });
+
+        for push in [(1000.0, 0.0), (0.0, 1000.0)] {
+            let push = Point::from(push);
+            h.state.pointer_moved(push, (push, push), InputTime::now());
+        }
+        let at = h.state.pointer_location();
+        let (right, bottom) = (f64::from(cx + 200), f64::from(cy + 150));
+        assert!(
+            at.x < right && at.x > right - 1.0 && at.y < bottom && at.y > bottom - 1.0,
+            "held in the window's 200x150 layout rect at ({cx}, {cy}): {at:?}"
+        );
+    }
+
+    #[test]
+    fn at_scale_2_an_x11_pointer_lock_releases_at_its_hint_in_layout_pixels() {
+        use x11rb::protocol::xfixes::ConnectionExt as _;
+        let mut h = at_scale_2(true);
+        let Some(x) = h.connect_x11() else {
+            return;
+        };
+        let w = h.map_x11(&x, "test.locked", 400, 300);
+        h.x11_settle(w);
+        let id = xid(&h, w);
+        define_cursor(&x, id);
+        let (cx, cy) = h.state.win(w).unwrap().client_origin();
+        h.pointer_to(f64::from(cx + 50), f64::from(cy + 25));
+        h.until("Xwayland sets its cursor", |s| x11_cursor(s).is_some());
+        let conn = x.conn();
+        conn.xfixes_query_version(5, 0).unwrap().reply().unwrap();
+        conn.xfixes_hide_cursor(id).unwrap();
+        conn.warp_pointer(x11rb::NONE, id, 0, 0, 0, 0, 300, 100)
+            .unwrap();
+        conn.flush().unwrap();
+        let main = h.state.win(w).unwrap().wl_surface().clone();
+        h.until("Xwayland locks the pointer with a hint", |s| {
+            s.pointers.constrained.as_ref() == Some(&main) && lock_hint(s, &main).is_some()
+        });
+        assert_eq!(
+            lock_hint(&h.state, &main),
+            Some(Point::from((150.0, 50.0))),
+            "X's (300, 100) in the window is (150, 50) in the layout"
+        );
+
+        let push = Point::from((40.0, 40.0));
+        h.state.pointer_moved(push, (push, push), InputTime::now());
+        let held = Point::from((f64::from(cx + 50), f64::from(cy + 25)));
+        assert_eq!(
+            h.state.pointer_location(),
+            held,
+            "the lock holds the pointer"
+        );
+        // Xwayland moves the pointer it draws by the motion, 80x80 X pixels, and hints there.
+        let moved = Some(Point::from((190.0, 90.0)));
+        h.until("Xwayland hints where the motion took its pointer", |s| {
+            lock_hint(s, &main) == moved
+        });
+
+        h.state.drop_window_focus();
+        h.run_for(20);
+        h.state.refresh_constraint();
+        assert_eq!(
+            h.state.pointers.constrained, None,
+            "the window lost the keys"
+        );
+        assert_eq!(
+            h.state.pointer_location(),
+            Point::from((f64::from(cx + 190), f64::from(cy + 90))),
+            "released where X last put the pointer"
+        );
+    }
+
+    #[test]
+    fn at_scale_2_an_x11_window_past_16384_layout_pixels_stays_at_xs_last_position() {
+        let mut h = at_scale_2(true);
+        let Some(x) = h.connect_x11() else {
+            return;
+        };
+        let w = h.map_x11(&x, "test.far", 400, 300);
+        h.x11_settle(w);
+        h.state.move_to(w, 20_000, 100);
+        let (cx, cy) = h.state.win(w).unwrap().client_origin();
+        assert!(cx > 16_384, "the window's layout origin {cx}");
+        let id = xid(&h, w);
+        let want = (i32::from(i16::MAX), 2 * cy);
+        let got = x_answer(&mut h, &x, &want, |c| {
+            let (x, y, _, _) = x_rect(c, x.root(), id);
+            (x, y)
+        });
+        assert_eq!(
+            got, want,
+            "X's origin saturates at 32767 instead of wrapping"
+        );
     }
 
     #[test]

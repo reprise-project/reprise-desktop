@@ -120,8 +120,8 @@ serde = "1"
 serde_json = "1"
 # Our fork's `patches` branch: upstream master (far ahead of the last release)
 # plus the fixes and APIs listed in `git log upstream/master..patches` there.
-smithay = { git = "https://github.com/reprise-project/smithay.git", rev = "337da71dbed7c154c0010c00df70179179e1c71f", default-features = false }
-smithay-drm-extras = { git = "https://github.com/reprise-project/smithay.git", rev = "337da71dbed7c154c0010c00df70179179e1c71f" }
+smithay = { git = "https://github.com/reprise-project/smithay.git", rev = "b93f09a141ac5a3086d45eed23bcc90c9e59245b", default-features = false }
+smithay-drm-extras = { git = "https://github.com/reprise-project/smithay.git", rev = "b93f09a141ac5a3086d45eed23bcc90c9e59245b" }
 tempfile = "3"
 tokio = "1"
 tokio-rustls = "0.26.6"
@@ -226,6 +226,8 @@ wayland-client.workspace = true
 wayland-protocols = { version = "0.32", features = ["client", "staging", "unstable"] }
 wayland-protocols-misc = { version = "0.3", features = ["client"] }
 wayland-protocols-wlr = { version = "0.3", features = ["client"] }
+# An X11 program hiding its cursor, as a game does before it warps the pointer.
+x11rb = { version = "0.14", default-features = false, features = ["xfixes"] }
 
 # Backtraces keep file and line; full debug info made the binaries three
 # times as large.
