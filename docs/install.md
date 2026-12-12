@@ -152,7 +152,7 @@ Read remote login logs with:
 - **libjxl:** Needed for JPEG XL screenshots via `/usr/lib/reprise/libreprise_encode_jxl.so`. Without it, they save as PNG.
 - **D-Bus:** dbus-broker, or dbus-daemon 1.15 or later, for peer credentials with a process fd (Remote Desktop, the Inhibit portal, the Wi-Fi key box, and a launch raising a D-Bus activatable program's running copy). On an older bus the secret agent can't tell the compositor's view of the session from another program's, so it opens no box in any session and NetworkManager asks the next agent.
 - **Xwayland:** Needed for X11 programs.
-- **Fonts and icons:** A UI font (`ttf-tahoma` from Arch AUR recommended, fallback DejaVu Sans) and an icon theme. See [assets](assets.md#fonts) and [assets](assets.md#icons). Ubuntu's `.deb` recommends `adwaita-icon-theme-legacy`.
+- **Fonts and icons:** A UI font and an icon theme. Classic and Blue are sized for Wine's Tahoma. On Arch, install `ttf-tahoma` from the AUR: the `wine` package keeps its copy outside the fontconfig path. On Ubuntu, the `.deb` recommends `fonts-wine`. Without Tahoma, Reprise uses DejaVu Sans, which is wider. See [assets](assets.md#fonts) and [assets](assets.md#icons). Ubuntu's `.deb` also recommends `adwaita-icon-theme-legacy`.
 - **Desktop file system:** A file system with `user.` extended attributes (ext4, btrfs, xfs, or tmpfs) for desktop `.desktop` files marked `user.reprise.trusted`.
 - **Kernel features:** Linux 6.4 or later for non-blocking pipe writes, so other programs can paste what Reprise and its programs copied. Linux 6.6 or later with DRM syncobj timelines for explicit sync (NVIDIA). Linux 6.16 or later for Deskflow and libei input (`SO_PASSRIGHTS`).
 
@@ -198,7 +198,7 @@ Missing packages disable only their feature.
 - **avahi-daemon:** Passwordless printer discovery in Add Printer, driverless printers without a queue in the Print dialog, plus SMB and SFTP discovery in the Network place.
 - **PackageKit, Flatpak, and fwupd:** System, Flatpak, and firmware updates in Software Updates. PackageKit handles downloaded packages, offline updates, and Start menu uninstalls (Arch uses `pkexec` and `pacman`). Flatpak installs `.flatpakref` and `.flatpak` files, and Disk Usage's Clean Up removes unused runtimes through it.
 - **systemd-coredump** (part of systemd on Arch, its own package on Ubuntu; systemd 251 or newer): the size of your crash dumps in Disk Usage's Clean Up.
-- **AccountsService:** User Accounts, login screen pictures, Account portal pictures, and language sharing with other login managers.
+- **AccountsService:** User Accounts, login screen pictures, the user picture in Glass's Start menu, Account portal pictures, and language sharing with other login managers. GNOME brings it in; Ubuntu's `.deb` recommends it for installs without GNOME.
 
 **Security**
 

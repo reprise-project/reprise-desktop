@@ -33,6 +33,9 @@ const CAPTION_Y: i32 = 28;
 const LINE_STEP: i32 = 15;
 const TEXT_RIGHT: i32 = 8;
 const TAG_GAP: i32 = 8;
+/// An empty list's message: its first line's top below the list's, and its margin to each side.
+const BLANK_TOP: i32 = 24;
+const BLANK_SIDE: i32 = 8;
 
 /// A group header's title box: its top offset and height, at 100% text.
 const HEADER_TITLE: (i32, i32) = (1, 19);
@@ -486,6 +489,37 @@ pub fn draw(
             list.entries.len(),
             list.bars.lit(),
         );
+    }
+}
+
+/// An empty list in `rect` showing `message` in grey, centred and wrapped inside the list's
+/// margins, its top [`BLANK_TOP`] down. Lines past the list's bottom are cut, the last kept
+/// ending in "...".
+pub fn draw_blank(
+    c: &mut Canvas,
+    text: &TextRenderer,
+    p: &Paint,
+    rect: Rect,
+    cm: &ControlMetrics,
+    message: &str,
+    px: u32,
+) {
+    let empty = TileList::new(TILE_H);
+    let lay = layout(&empty, rect, cm);
+    draw(c, text, p, &empty, &lay, px, |_, _, _, _| {});
+    let u = lay.text;
+    let (side, line_h) = (u.len(BLANK_SIDE), u.len(LINE_H));
+    let room = Rect::new(
+        lay.inner.x + side,
+        rect.y + u.len(BLANK_TOP),
+        lay.inner.width - 2 * side,
+        lay.inner.bottom() - rect.y - u.len(BLANK_TOP),
+    );
+    let fit = (room.height / line_h).max(0) as usize;
+    let lines = crate::text::wrap_capped(text, message, room.width, px, false, fit);
+    for (i, line) in lines.iter().enumerate() {
+        let r = Rect::new(room.x, room.y + i as i32 * line_h, room.width, line_h);
+        (text.pinned(line.lang)).draw(c, r, &line.text, false, p.cs.gray_text, Align::Center, px);
     }
 }
 
@@ -1464,6 +1498,96 @@ mod tests {
                 2
             ),
             "the up arrow at rest"
+        );
+    }
+
+    #[test]
+    fn a_blank_message_wider_than_the_list_wraps_inside_its_margins() {
+        crate::pins::fonts();
+        let text = TextRenderer::load(&FontConfig::default());
+        let theme = Theme::default();
+        let cs = &theme.colors;
+        let (w, h) = (200, 120);
+        let mut c = Canvas::new(w as u32, h as u32);
+        draw_blank(
+            &mut c,
+            &text,
+            &crate::paint::classic_paint(cs, 1),
+            Rect::new(0, 0, w, h),
+            &theme.controls(),
+            "The accounts could not be read. Is AccountsService installed?",
+            theme.fonts.size_px,
+        );
+        let inner = Rect::new(0, 0, w, h).inset(2);
+        let inked = |x: i32, y: i32| c.get(x, y) != cs.window.argb();
+        let cols: Vec<i32> = (inner.x..inner.right())
+            .filter(|&x| (inner.y..inner.bottom()).any(|y| inked(x, y)))
+            .collect();
+        let (left, right) = (cols[0], *cols.last().unwrap());
+        assert!(
+            left >= inner.x + BLANK_SIDE && right < inner.right() - BLANK_SIDE,
+            "the text stays {BLANK_SIDE} px inside the list, inked from {left} to {right}"
+        );
+        assert!(
+            (left - inner.x - (inner.right() - 1 - right)).abs() <= 3,
+            "the text is centred, inked from {left} to {right}"
+        );
+        let rows: Vec<i32> = (inner.y..inner.bottom())
+            .filter(|&y| (inner.x..inner.right()).any(|x| inked(x, y)))
+            .collect();
+        let (first, last) = (rows[0], *rows.last().unwrap());
+        assert!(
+            first >= BLANK_TOP,
+            "the first line starts at {BLANK_TOP}, inked from {first}"
+        );
+        assert!(last - first > LINE_H, "the message takes two lines");
+        crate::pins::check(
+            "controls/tilelist_blank",
+            &[("blank".into(), crate::pins::hash(&c))],
+        );
+    }
+
+    #[test]
+    fn a_blank_message_keeps_to_the_lines_that_fit() {
+        let text = TextRenderer::load(&FontConfig::default());
+        let theme = Theme::default();
+        let cs = &theme.colors;
+        let p = crate::paint::classic_paint(cs, 1);
+        let r = Rect::new(0, 0, 80, 64);
+        let blank = |line: &str| {
+            let mut c = Canvas::new(r.width as u32, r.height as u32);
+            draw_blank(
+                &mut c,
+                &text,
+                &p,
+                r,
+                &theme.controls(),
+                line,
+                theme.fonts.size_px,
+            );
+            c
+        };
+        let (plain, long) = (blank(""), blank(&"word ".repeat(40)));
+        let inner = r.inset(2);
+        let room = Rect::new(
+            inner.x + BLANK_SIDE,
+            BLANK_TOP,
+            inner.width - 2 * BLANK_SIDE,
+            inner.bottom() - BLANK_TOP,
+        );
+        for y in 0..r.height {
+            for x in (0..r.width).filter(|&x| !room.contains(x, y)) {
+                assert_eq!(
+                    long.get(x, y),
+                    plain.get(x, y),
+                    "({x}, {y}) is the bare list"
+                );
+            }
+        }
+        assert_ne!(
+            crate::pins::hash(&long),
+            crate::pins::hash(&plain),
+            "the message draws"
         );
     }
 }
