@@ -2,11 +2,12 @@
 //! moves there (a default button's pulse, a running bar's glint) asks for its next frame
 //! ([`Canvas::ask_frame`]); one timer draws each asking window again when its ask is due. A
 //! partial frame (motion alone, a caret blink, a kept canvas) also damages the rects the parts
-//! moved in.
+//! moved in. A frame for motion alone draws only around those rects, over the last frame's
+//! pixels ([`redraw_in`]).
 
 use std::time::{Duration, Instant};
 
-use reprisekit::raster::{FrameAsk, Rect};
+use reprisekit::raster::{Canvas, FrameAsk, Rect};
 use smithay_client_toolkit::reexports::calloop::RegistrationToken;
 use smithay_client_toolkit::reexports::calloop::timer::{TimeoutAction, Timer};
 use wayland_client::QueueHandle;
@@ -32,6 +33,34 @@ impl HostMotion {
     /// The clock a window draws with: none for an inactive one, whose parts keep still.
     pub(crate) fn clock(&self, active: bool) -> Option<Duration> {
         active.then(|| self.epoch.elapsed())
+    }
+}
+
+/// What a frame does with the canvas its window drew last.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum FrameStart {
+    /// The canvas no longer fits: a new one.
+    New,
+    /// Cleared, as an app may leave a region alone and expect it transparent.
+    Clear,
+    /// The app draws over its last frame.
+    Keep,
+    /// A motion-only frame clears and draws again this rect alone ([`redraw_in`]).
+    Redraw(Rect),
+}
+
+impl FrameStart {
+    /// The rect a motion-only frame keeps to.
+    pub(crate) fn area(self) -> Option<Rect> {
+        match self {
+            FrameStart::Redraw(r) => Some(r),
+            _ => None,
+        }
+    }
+
+    /// Whether pixels of the last frame survive, so the shm copy can keep to the damage.
+    pub(crate) fn keeps_pixels(self) -> bool {
+        matches!(self, FrameStart::Keep | FrameStart::Redraw(_))
     }
 }
 
@@ -65,6 +94,32 @@ impl SlotMotion {
         let last = std::mem::replace(&mut self.rects, rects);
         let moved: Vec<Rect> = last.into_iter().chain(self.rects.iter().copied()).collect();
         (!moved.is_empty()).then_some(moved)
+    }
+
+    /// Where a motion-only frame redraws: the smallest rect holding where the parts moved in the
+    /// last frame, None when none did.
+    pub(crate) fn redraw_area(&self) -> Option<Rect> {
+        (self.rects.iter().copied())
+            .reduce(|a, b| a.join(&b))
+            .filter(|r| !r.is_empty())
+    }
+
+    /// How a frame begins on the window's canvas: `fresh` when it still fits the window, `keeps`
+    /// when the app draws over its last frame.
+    pub(crate) fn start(&self, fresh: bool, keeps: bool, motion_only: bool) -> FrameStart {
+        match (fresh, keeps) {
+            (false, _) => FrameStart::New,
+            (true, true) => FrameStart::Keep,
+            (true, false) => match self.redraw_area().filter(|_| motion_only) {
+                Some(r) => FrameStart::Redraw(r),
+                None => FrameStart::Clear,
+            },
+        }
+    }
+
+    /// Whether a part of the frame just drawn lies outside `area`, which a redraw kept to it missed.
+    pub(crate) fn outside(&self, area: Rect) -> bool {
+        self.rects.iter().any(|r| r.intersect(&area) != *r)
     }
 
     /// Whether the frame callback owes the window a motion frame.
@@ -129,13 +184,21 @@ impl Host {
     }
 }
 
+/// Has `draw` paint a motion-only frame onto `c`, which holds the last frame: `area` alone is
+/// cleared and drawn again, the rest keeps its pixels.
+pub(crate) fn redraw_in<T>(c: &mut Canvas, area: Rect, draw: impl FnOnce(&mut Canvas) -> T) -> T {
+    c.with_clip(area, |c| {
+        c.clear_rect(area);
+        draw(c)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use reprisekit::interface::Interface;
     use reprisekit::look::widgets::draw_button;
     use reprisekit::pointer::Interaction;
-    use reprisekit::raster::Canvas;
     use reprisekit::text::TextRenderer;
 
     /// What a Glass dialog's default button asks of the host, drawn with the clock an active or
@@ -169,6 +232,108 @@ mod tests {
         assert_eq!(ask.after, reprisekit::anim::PULSE_FRAME);
         assert_eq!(ask.rects, vec![Rect::new(10, 10, 75, 23)], "the button");
         assert_eq!(asks(false), None, "an inactive window asks for no frame");
+    }
+
+    /// A Glass dialog's face with a default and a plain button, drawn at `clock`.
+    fn dialog(c: &mut Canvas, clock: Duration) {
+        let mut theme = reprisekit::interfaces::theme_for(Interface::Glass);
+        theme.active = true;
+        let text = TextRenderer::stub(11, |_| 6);
+        let p = theme.paint();
+        c.set_clock(Some(clock));
+        c.fill_rect(c.bounds(), theme.colors.button_face);
+        for (r, label, default) in [(OK, "OK", true), (CANCEL, "Cancel", false)] {
+            draw_button(
+                c,
+                &text,
+                &p,
+                r,
+                label,
+                default,
+                Interaction::Idle,
+                true,
+                false,
+                11,
+            );
+        }
+    }
+
+    const OK: Rect = Rect::new(10, 50, 75, 23);
+    const CANCEL: Rect = Rect::new(95, 50, 75, 23);
+
+    #[test]
+    fn only_a_motion_frame_on_a_cleared_canvas_redraws_where_parts_moved() {
+        let mut m = SlotMotion::default();
+        let now = Instant::now();
+        assert_eq!(
+            m.start(true, false, true),
+            FrameStart::Clear,
+            "nothing moved"
+        );
+        let ask = |rects| FrameAsk {
+            after: Duration::from_millis(100),
+            rects,
+        };
+        m.drawn(Some(ask(vec![OK, CANCEL])), now);
+        let both = OK.join(&CANCEL);
+        assert_eq!(m.start(true, false, true), FrameStart::Redraw(both));
+        assert_eq!(
+            m.start(true, false, false),
+            FrameStart::Clear,
+            "not motion alone"
+        );
+        assert_eq!(m.start(true, true, true), FrameStart::Keep, "a kept canvas");
+        assert_eq!(
+            m.start(false, false, true),
+            FrameStart::New,
+            "a stale canvas"
+        );
+        assert!(FrameStart::Redraw(both).keeps_pixels() && FrameStart::Keep.keeps_pixels());
+        assert!(!FrameStart::Clear.keeps_pixels() && !FrameStart::New.keeps_pixels());
+
+        assert!(!m.outside(both), "both buttons lie inside");
+        m.drawn(Some(ask(vec![OK, Rect::new(150, 60, 40, 10)])), now);
+        assert!(m.outside(both), "a part reaching past the area");
+    }
+
+    #[test]
+    fn a_motion_frame_draws_what_a_full_frame_draws_and_damages_only_the_button() {
+        let mut m = SlotMotion::default();
+        let now = Instant::now();
+        for scale in [1, 2] {
+            let mut c = Canvas::with_scale(200, 80, scale);
+            dialog(&mut c, Duration::from_millis(200));
+            m.drawn(c.take_frame_ask(), now);
+            let area = m.redraw_area().expect("the pulse asked");
+            assert_eq!(area, OK, "the motion frame redraws the default button");
+
+            let later = Duration::from_millis(900);
+            let before = c.pixels.clone();
+            redraw_in(&mut c, area, |c| dialog(c, later));
+            let moved = m.drawn(c.take_frame_ask(), now);
+            assert!(!m.outside(area), "the button asks where it was");
+            let mut full = Canvas::with_scale(200, 80, scale);
+            dialog(&mut full, later);
+            full.take_frame_ask();
+            assert!(before != full.pixels, "the pulse moved");
+            assert!(
+                c.pixels == full.pixels,
+                "scale {scale}: the motion frame equals a full redraw"
+            );
+
+            let damage = crate::draw::frame_damage(c.take_damage(), moved, true);
+            let size = (200 * scale, 80 * scale);
+            let rects = crate::draw::surface_damage(damage, true, true, scale, size);
+            let ok = OK.scaled(scale);
+            assert!(!rects.is_empty());
+            for r in rects {
+                assert_eq!(
+                    r,
+                    (ok.x, ok.y, ok.width, ok.height),
+                    "only the button's rect"
+                );
+            }
+        }
     }
 
     #[test]

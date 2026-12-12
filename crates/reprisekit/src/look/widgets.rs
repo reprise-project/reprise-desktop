@@ -529,7 +529,9 @@ const CALENDAR_ARROW: i32 = 8;
 /// The clock popup's analog clock at `time` (hour 0..23, minute, second) in the square `r`
 /// (device px). Classic has none and draws nothing.
 pub fn draw_clock_face(c: &mut Canvas, p: &Paint, r: Rect, time: (u32, u32, u32)) {
-    if let Some(paint) = p.look.style().and_then(|st| st.clock_face) {
+    if let Some(paint) = p.look.style().and_then(|st| st.clock_face)
+        && c.reaches(r)
+    {
         c.blit_over(r.x, r.y, &paint(time, true, r.width / p.s.max(1), p.s));
     }
 }
@@ -552,6 +554,9 @@ pub fn draw_sheet_clock(c: &mut Canvas, p: &Paint, r: Rect, face: clockface::Fac
 /// An analog clock at `time` in the square `r` (device px), its second hand only with `seconds`:
 /// the style's face, else Classic's.
 pub fn draw_analog_clock(c: &mut Canvas, p: &Paint, r: Rect, time: (u32, u32, u32), seconds: bool) {
+    if !c.reaches(r) {
+        return;
+    }
     let side = r.width / p.s.max(1);
     let art = match p.look.style().and_then(|st| st.clock_face) {
         Some(paint) => paint(time, seconds, side, p.s),
