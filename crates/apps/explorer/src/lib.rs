@@ -3009,7 +3009,7 @@ impl Explorer {
             };
             let (file, open) = (file.to_path_buf(), self.opening(false, open, how));
             let key = self.archives.key(&file);
-            let globs = self.globs.clone();
+            let (globs, apps) = (self.globs.clone(), self.app_index.clone());
             let copy = move || {
                 let dir = match reprisefs::archive::scratch() {
                     Ok(dir) => dir,
@@ -3035,6 +3035,7 @@ impl Explorer {
                 if reprisefs::archive::runs_as_a_program(
                     &copy,
                     globs.mime_of_name(&name).as_deref(),
+                    &apps,
                 ) {
                     let _ = std::fs::remove_dir_all(&dir);
                     return Opened::Runs;
@@ -3262,7 +3263,9 @@ impl Explorer {
                     reprisefs::apps::Launchable::No => {}
                 }
                 let mime = reprisefs::apps::mime_of_in(&globs, &path);
-                if reprisefs::program::opens_as_a_program(&path, mime.as_deref())
+                let app =
+                    (mime.as_deref()).and_then(|m| reprisefs::props::default_app_entry(m, &apps));
+                if reprisefs::program::opens_as_a_program(&path, mime.as_deref(), app)
                     && reprisefs::program::asks_first(&path, how)
                 {
                     return Opened::Ask(open, reprisefs::program::Asked::Typed);
@@ -3273,8 +3276,8 @@ impl Explorer {
                 {
                     return Opened::Browse;
                 }
-                let open = reprisefs::props::open_in(&path, &globs, &apps, &terminal);
-                let Some(open) = open.transpose() else {
+                let open = app.map(|a| reprisefs::props::open_file(&path, a, &terminal));
+                let Some(open) = open else {
                     return Opened::Choose;
                 };
                 if let Ok(open) = &open
