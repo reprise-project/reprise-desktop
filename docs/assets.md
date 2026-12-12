@@ -21,7 +21,7 @@ Reprise resolves `[fonts] family` through fontconfig in order. Classic and Blue 
 | Font | Used for | Fallback | License |
 | --- | --- | --- | --- |
 | DejaVu Sans | General fallback | None | Bitstream Vera / public domain (`ttf-dejavu`) |
-| Tahoma | UI text | DejaVu Sans | Wine version: LGPL-2.1-or-later (`ttf-tahoma`) |
+| Tahoma | UI text | DejaVu Sans | Wine version: LGPL-2.1-or-later (`ttf-tahoma` on Arch, `fonts-wine` on Ubuntu) |
 | `[fonts] shell_dlg` | Wide dialogs (e.g. Power Options, Volume Control) | `[fonts] family` | Proprietary |
 | Trebuchet MS | Blue window titles | DejaVu Sans | Proprietary |
 | Franklin Gothic Medium | Blue Start label and Log Off / Turn Off titles | Trebuchet MS, DejaVu Sans | Proprietary |

@@ -10,7 +10,7 @@ use repriseapp::Ctx;
 use repriseapp::navrow::Nav;
 use repriseapp::oneshot;
 use reprisekit::access::{self, Tree};
-use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W, LINE_H};
+use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W};
 use reprisekit::controls::form::{self, Form, Item};
 use reprisekit::controls::metrics::ControlMetrics;
 use reprisekit::controls::tilelist::{self, Entry, Press, TILE_H, Tile, TileList};
@@ -19,7 +19,6 @@ use reprisekit::look::widgets::{draw_dialog_band, page};
 use reprisekit::pointer::Click;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::style::PageInks;
-use reprisekit::text::Align;
 use reprisekit::theme::TextUnits;
 use reprisekit::{kit_tr, tr};
 
@@ -554,13 +553,7 @@ impl Users {
         let cm = ctx.theme.controls();
         let list = self.list_rect();
         if let Some(line) = self.blank_text() {
-            let empty = TileList::new(TILE_H);
-            let lay = tilelist::layout(&empty, list, &cm);
-            tilelist::draw(c, &ctx.text, &paint, &empty, &lay, px, |_, _, _, _| {});
-            let u = ctx.theme.text;
-            let r = Rect::new(list.x, list.y + u.len(24), list.width, u.len(LINE_H));
-            ctx.text
-                .draw(c, r, &line, false, cs.gray_text, Align::Center, px);
+            tilelist::draw_blank(c, &ctx.text, &paint, list, &cm, &line, px);
             return;
         }
         let lay = tilelist::layout(&self.list, list, &cm);

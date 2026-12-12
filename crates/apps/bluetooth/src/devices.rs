@@ -7,7 +7,7 @@
 use repriseapp::Ctx;
 use repriseapp::oneshot;
 use reprisekit::access::{self, Tree};
-use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W, LINE_H};
+use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W};
 use reprisekit::controls::form::{self, Control, Form, Item};
 use reprisekit::controls::metrics::ControlMetrics;
 use reprisekit::controls::propsheet::{self, PropSheet};
@@ -16,7 +16,6 @@ use reprisekit::controls::updown::{self, UpDown};
 use reprisekit::look::Paint;
 use reprisekit::pointer::Click;
 use reprisekit::raster::{Canvas, Rect};
-use reprisekit::text::Align;
 use reprisekit::tr;
 
 use crate::bz::{self, Device, Snapshot};
@@ -473,35 +472,18 @@ impl Devices {
     }
 
     fn draw_list(&self, c: &mut Canvas, ctx: &Ctx, icons: &Icons) {
-        let cs = &ctx.theme.colors;
         let px = ctx.theme.fonts.size_px;
         let list = self.list_rect();
-        if let Some(line) = self.blank_text() {
-            let empty = TileList::new(TILE_H);
-            let lay = tilelist::layout(&empty, list, &ctx.theme.controls());
-            tilelist::draw(
-                c,
-                &ctx.text,
-                &Paint {
-                    s: 1,
-                    ..ctx.theme.paint()
-                },
-                &empty,
-                &lay,
-                px,
-                |_, _, _, _| {},
-            );
-            let u = ctx.theme.text;
-            let r = Rect::new(list.x, list.y + u.len(24), list.width, u.len(LINE_H));
-            ctx.text
-                .draw(c, r, &line, false, cs.gray_text, Align::Center, px);
-            return;
-        }
-        let lay = tilelist::layout(&self.list, list, &ctx.theme.controls());
+        let cm = ctx.theme.controls();
         let paint = Paint {
             s: 1,
             ..ctx.theme.paint()
         };
+        if let Some(line) = self.blank_text() {
+            tilelist::draw_blank(c, &ctx.text, &paint, list, &cm, &line, px);
+            return;
+        }
+        let lay = tilelist::layout(&self.list, list, &cm);
         tilelist::draw(
             c,
             &ctx.text,
