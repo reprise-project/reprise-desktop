@@ -39,7 +39,6 @@ use reprisekit::look::Paint;
 use reprisekit::look::widgets::page;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
-use reprisekit::textedit::keysym;
 use reprisekit::theme::{TextUnits, Theme};
 use reprisekit::{kit_tr, tr};
 
@@ -906,11 +905,7 @@ impl AccountsApp {
                     users::Outcome::None
                 }
             }
-            Event::Key(ref k)
-                if self.users.list_focus && matches!(k.sym, keysym::DELETE | keysym::KP_DELETE) =>
-            {
-                self.users.delete_key()
-            }
+            Event::Key(ref k) if self.users.list_focus && k.is_delete() => self.users.delete_key(),
             ev => {
                 let from_list = match &ev {
                     Event::Key(k) => match dialog_key(k) {
@@ -1525,6 +1520,7 @@ pub fn main(args: Vec<std::ffi::OsString>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisekit::textedit::keysym;
 
     #[test]
     fn an_apply_dropped_behind_a_job_deletes_its_picture() {
@@ -2020,6 +2016,35 @@ mod tests {
         assert!(app.add.is_some(), "the new dialog stays");
         let listed: Vec<&str> = app.users.rows.iter().map(|u| u.login.as_str()).collect();
         assert_eq!(listed, ["jo", "al"]);
+    }
+
+    #[test]
+    fn delete_with_ctrl_or_alt_held_asks_nothing() {
+        let rows = vec![user(1000, "jo", true, true), user(1001, "al", false, false)];
+        let mut app = AccountsApp::new();
+        app.users.refresh(rows, faces(2));
+        app.users.list.select_row(Some(1));
+        let mut ctx = test_ctx();
+        ctx.size = app.users.client();
+        let key = |ctrl, shift, alt| {
+            Event::Key(repriseapp::KeyInput {
+                sym: keysym::DELETE,
+                utf8: None,
+                mods: repriseapp::Mods { ctrl, shift, alt },
+                edit: None,
+            })
+        };
+        for (ctrl, alt) in [(true, true), (true, false), (false, true)] {
+            for shift in [false, true] {
+                app.main_event(key(ctrl, shift, alt), &mut ctx);
+                assert!(app.asking.is_empty(), "{ctrl} {shift} {alt}");
+            }
+        }
+        app.main_event(key(false, false, false), &mut ctx);
+        assert!(
+            matches!(app.asking.up(), Some((_, Ask::Remove(1001)))),
+            "a bare Delete asks to delete the account"
+        );
     }
 
     #[test]

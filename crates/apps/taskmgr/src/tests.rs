@@ -2158,6 +2158,56 @@ fn switch_to_minimize_and_maximize_act_on_the_programs_first_window() {
     }
 }
 
+/// Delete under Ctrl+Alt, Ctrl and Alt, each with and without Shift.
+fn held_deletes() -> impl Iterator<Item = Event> {
+    let chords = [(true, true), (true, false), (false, true)];
+    chords.into_iter().flat_map(|(ctrl, alt)| {
+        [false, true].into_iter().map(move |shift| {
+            Event::Key(KeyInput {
+                sym: keysym::DELETE,
+                utf8: None,
+                mods: Mods { ctrl, shift, alt },
+                edit: None,
+            })
+        })
+    })
+}
+
+#[test]
+fn delete_with_ctrl_or_alt_held_ends_no_task_and_asks_nothing() {
+    let mut ctx = ctx();
+    let mut t = mgr();
+    t.on_window = record_act;
+    t.take(lone_snapshot(900, vec![calculator()]), &mut ctx);
+    t.event(MAIN, Event::Resized, &mut ctx);
+    select_app(&mut t, &mut ctx, "reprise.calc");
+    for k in held_deletes() {
+        t.event(MAIN, k, &mut ctx);
+    }
+    assert!(ACTED.take().is_empty(), "no window is asked to close");
+    assert!(t.ending.is_empty());
+    t.event(MAIN, key(keysym::DELETE), &mut ctx);
+    assert_eq!(
+        ACTED.take(),
+        [(7, WindowAct::EndTask)],
+        "a bare Delete ends it"
+    );
+
+    let mut t = loaded(&mut ctx);
+    t.open_process = |_, _| reprisebus::pidfd::open(std::process::id());
+    open(&mut t, &mut ctx, Page::Processes);
+    click_row(&mut t, &mut ctx, 2);
+    for k in held_deletes() {
+        t.event(MAIN, k, &mut ctx);
+    }
+    assert!(t.asks.is_empty(), "End Process asks nothing");
+    t.event(MAIN, key(keysym::DELETE), &mut ctx);
+    assert!(
+        matches!(t.asks.up(), Some((_, Ask::EndProcess { .. }))),
+        "a bare Delete asks to end the process"
+    );
+}
+
 #[test]
 fn end_task_on_windows_outside_every_scope_asks_each_to_close() {
     let mut ctx = ctx();

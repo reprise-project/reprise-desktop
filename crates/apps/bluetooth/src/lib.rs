@@ -48,7 +48,6 @@ use reprisekit::controls::{form, propsheet, wizard};
 use reprisekit::look::Paint;
 use reprisekit::raster::Canvas;
 use reprisekit::text::TextRenderer;
-use reprisekit::textedit::keysym;
 use reprisekit::theme::Theme;
 use reprisekit::tr;
 
@@ -654,7 +653,7 @@ impl BtApp {
                 })
             }
             Event::Key(k) if on_devices => {
-                if matches!(k.sym, keysym::DELETE | keysym::KP_DELETE) {
+                if k.is_delete() {
                     return Some(self.devices.delete_key());
                 }
                 if !self.devices.list_focus {
@@ -1379,6 +1378,7 @@ mod tests {
     use repriseapp::Extended;
     use repriseapp::{KeyInput, MAIN};
     use reprisekit::textedit::EditKey;
+    use reprisekit::textedit::keysym;
     use reprisekit::theme::FontConfig;
 
     fn app() -> BtApp {
@@ -1992,6 +1992,31 @@ mod tests {
         assert!(
             sheet_button_enabled(&a, propsheet::APPLY),
             "the change can be sent again"
+        );
+    }
+
+    #[test]
+    fn delete_with_ctrl_or_alt_held_asks_nothing() {
+        let mut a = app();
+        a.snapshot_in(snap(true), 0);
+        a.devices.list.select_row(Some(0));
+        let mut ctx = test_ctx();
+        for (ctrl, alt) in [(true, true), (true, false), (false, true)] {
+            for shift in [false, true] {
+                let k = Event::Key(KeyInput {
+                    sym: keysym::DELETE,
+                    utf8: None,
+                    mods: repriseapp::Mods { ctrl, shift, alt },
+                    edit: None,
+                });
+                a.event(repriseapp::MAIN, k, &mut ctx);
+                assert!(a.remove.is_empty(), "{ctrl} {shift} {alt}");
+            }
+        }
+        a.event(repriseapp::MAIN, key(keysym::DELETE, false), &mut ctx);
+        assert!(
+            !a.remove.is_empty(),
+            "a bare Delete asks to remove the device"
         );
     }
 

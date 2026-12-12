@@ -14,6 +14,15 @@ pub struct KeyInput {
     pub edit: Option<EditKey>,
 }
 
+impl KeyInput {
+    /// Delete or keypad Delete with neither Ctrl nor Alt held (Shift may be): the key a program
+    /// deletes, ends or cancels its selection on.
+    pub fn is_delete(&self) -> bool {
+        use reprisekit::textedit::keysym;
+        matches!(self.sym, keysym::DELETE | keysym::KP_DELETE) && !self.mods.ctrl && !self.mods.alt
+    }
+}
+
 /// A key may be a password's character, so its text is zeroized once the
 /// program is done with it.
 impl Drop for KeyInput {
@@ -281,7 +290,31 @@ pub enum Event {
 
 #[cfg(test)]
 mod tests {
-    use super::FinePoint;
+    use super::{FinePoint, KeyInput, Mods};
+    use reprisekit::textedit::keysym;
+
+    #[test]
+    fn delete_is_a_delete_only_with_neither_ctrl_nor_alt_held() {
+        let key = |sym, ctrl, shift, alt| KeyInput {
+            sym,
+            utf8: None,
+            mods: Mods { ctrl, shift, alt },
+            edit: None,
+        };
+        for sym in [keysym::DELETE, keysym::KP_DELETE] {
+            assert!(key(sym, false, false, false).is_delete());
+            assert!(key(sym, false, true, false).is_delete(), "Shift+Delete");
+            for (ctrl, alt) in [(true, true), (true, false), (false, true)] {
+                for shift in [false, true] {
+                    assert!(
+                        !key(sym, ctrl, shift, alt).is_delete(),
+                        "{ctrl} {shift} {alt}"
+                    );
+                }
+            }
+        }
+        assert!(!key(keysym::BACKSPACE, false, false, false).is_delete());
+    }
 
     #[test]
     fn a_fine_point_refines_only_the_px_it_lies_in() {

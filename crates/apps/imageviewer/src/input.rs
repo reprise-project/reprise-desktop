@@ -92,11 +92,7 @@ impl Viewer {
                 _ => Reply::none(),
             };
         }
-        if matches!(k.sym, keysym::DELETE | keysym::KP_DELETE)
-            && k.mods.shift
-            && !k.mods.ctrl
-            && !k.mods.alt
-        {
+        if k.is_delete() && k.mods.shift {
             return self.ask_delete(true);
         }
         let lay = self.view_layout(ctx);

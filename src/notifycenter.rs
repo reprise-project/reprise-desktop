@@ -401,7 +401,7 @@ fn key_of(sym: u32, mods: u32) -> Option<Key> {
         KEY_Home | KEY_KP_Home => Key::Home,
         KEY_End | KEY_KP_End => Key::End,
         KEY_Return | KEY_KP_Enter => Key::Enter,
-        KEY_Delete | KEY_KP_Delete => Key::Delete,
+        KEY_Delete | KEY_KP_Delete if mods & (MOD_CTRL | MOD_ALT) == 0 => Key::Delete,
         KEY_Menu => Key::Menu,
         KEY_F10 if mods == MOD_SHIFT => Key::Menu,
         KEY_Escape => Key::Escape,
@@ -851,6 +851,17 @@ mod tests {
         assert_eq!(key_of(KEY_Menu, 0), Some(Key::Menu));
         assert_eq!(key_of(KEY_F10, 0), None);
         assert_eq!(key_of(KEY_F10, MOD_SHIFT | MOD_CTRL), None);
+    }
+
+    #[test]
+    fn delete_dismisses_only_with_neither_ctrl_nor_alt_held() {
+        for sym in [KEY_Delete, KEY_KP_Delete] {
+            assert_eq!(key_of(sym, 0), Some(Key::Delete));
+            assert_eq!(key_of(sym, MOD_SHIFT), Some(Key::Delete));
+            assert_eq!(key_of(sym, MOD_CTRL), None);
+            assert_eq!(key_of(sym, MOD_ALT), None);
+            assert_eq!(key_of(sym, MOD_CTRL | MOD_ALT), None);
+        }
     }
 
     #[test]

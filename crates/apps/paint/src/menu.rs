@@ -6,7 +6,6 @@ use repriseapp::picture::Effect;
 use reprisefs::stillfile::{PngLevel, Still};
 use reprisekit::controls::accel::{self, Accel};
 use reprisekit::controls::menu::MenuItem;
-use reprisekit::textedit::keysym;
 
 const PLUS: u32 = 0x2b;
 const EQUAL: u32 = 0x3d;
@@ -335,10 +334,10 @@ impl Paint {
                 _ => return None,
             }
         } else {
-            match k.sym {
-                keysym::DELETE | keysym::KP_DELETE => (title::EDIT, row::CLEAR_SELECTION),
-                _ => return None,
+            if !k.is_delete() {
+                return None;
             }
+            (title::EDIT, row::CLEAR_SELECTION)
         };
         Some(self.command(t, r, ctx))
     }

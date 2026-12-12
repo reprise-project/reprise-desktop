@@ -2393,11 +2393,11 @@ impl TaskMgr {
         match (k.sym, self.page()) {
             (keysym::F5, _) => self.act(Act::Refresh),
             (keysym::ESCAPE, _) => self.esc_free(k),
-            (keysym::DELETE | keysym::KP_DELETE, Page::Applications) => match self.selected_app() {
+            (_, Page::Applications) if k.is_delete() => match self.selected_app() {
                 Some(_) => self.end_task(),
                 None => self.ask_end_process(ctx),
             },
-            (keysym::DELETE | keysym::KP_DELETE, Page::Processes) => self.ask_end_process(ctx),
+            (_, Page::Processes) if k.is_delete() => self.ask_end_process(ctx),
             (keysym::RETURN | keysym::KP_ENTER, Page::Applications) => match self.apps.selected() {
                 Some(i) => self.activate(i, ctx),
                 None => Reply::none(),
