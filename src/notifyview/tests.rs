@@ -269,7 +269,7 @@ fn a_focused_full_screen_window_holds_balloons_unless_auto_dnd_is_off() {
 }
 
 #[test]
-fn queued_notes_are_held_when_fullscreen_starts() {
+fn shown_and_queued_notes_are_held_when_fullscreen_starts() {
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
     let mut c = h.connect();
@@ -282,19 +282,56 @@ fn queued_notes_are_held_when_fullscreen_starts() {
     h.state.set_fullscreen(t.id, true);
     h.roundtrip(&mut c);
     suppress_changed(&mut h.state);
+    assert!(!balloon_up(&h.state), "the shown balloon comes down");
     assert!(h.state.notify.queue.is_empty(), "the chip counts nothing");
     show(&mut h.state, note(3, "News"));
     let held: Vec<u32> = h.state.notify.log.held.iter().map(|n| n.id).collect();
-    assert_eq!(held, [2, 3], "the queued note stays ahead of a newer one");
-    h.state.notify.stack[0].clock = Clock::start(Some(1), Instant::now() - Duration::from_secs(1));
-    super::clock::due(&mut h.state);
-    assert!(!balloon_up(&h.state), "the held notes do not come up");
+    assert_eq!(
+        held,
+        [1, 2, 3],
+        "the shown note leads, the queued one ahead of a newer one"
+    );
     h.state.set_fullscreen(t.id, false);
     h.roundtrip(&mut c);
     suppress_changed(&mut h.state);
     assert!(
+        h.state.notify.stack.first().is_some_and(|b| b.item.is(1)),
+        "it shows again once the window leaves full screen"
+    );
+}
+
+#[test]
+fn a_share_holds_the_shown_balloons_with_their_time_left_and_a_critical_one_stays() {
+    let config = crate::config::Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap();
+    let mut h = crate::harness::Harness::with_config(config);
+    h.output("TEST-1", 1024, 768);
+    let mut crit = note(1, "Power");
+    crit.urgency = Urgency::Critical;
+    show(&mut h.state, crit);
+    let mut mail = note(2, "Mail");
+    mail.expire_timeout = 10_000;
+    show(&mut h.state, mail);
+    assert_eq!(h.state.notify.stack.len(), 2);
+    h.state.notify.stack[0].clock =
+        Clock::start(Some(4000), Instant::now() - Duration::from_millis(1000));
+    h.state.privacy.set_sharing(true);
+    suppress_changed(&mut h.state);
+    let shown: Vec<u32> = (h.state.notify.stack.iter())
+        .filter_map(|b| b.item.note().map(|n| n.id))
+        .collect();
+    assert_eq!(shown, [1], "the critical balloon stays");
+    let held = &h.state.notify.log.held;
+    assert_eq!(held.len(), 1, "the other is held");
+    assert!(
+        (2000..=3000).contains(&held[0].expire_timeout),
+        "it keeps about 3000 ms, got {}",
+        held[0].expire_timeout
+    );
+    h.state.privacy.set_sharing(false);
+    suppress_changed(&mut h.state);
+    assert!(
         h.state.notify.stack.first().is_some_and(|b| b.item.is(2)),
-        "it shows once the window leaves full screen"
+        "it shows again once the share ends"
     );
 }
 
