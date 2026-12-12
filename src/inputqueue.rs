@@ -1,4 +1,4 @@
-//! libinput's event queue, handed to the backend's input handler. The backend's fd source calls [`take_queued`]; tablet pad events go to `tabletpad`, the rest convert as Smithay's libinput source would (which drops pads). libinput queues devices on assign/resume and releases on suspend without making its fd readable, so [`take_queued`] also runs right after each.
+//! libinput's event queue, handed to the backend's input handler. The backend's fd source calls [`take_queued`]; tablet pad events (keys and dials too, which Smithay's libinput source drops) go to `tabletpad`, the rest convert as Smithay's libinput source would. libinput queues devices on assign/resume and releases on suspend without making its fd readable, so [`take_queued`] also runs right after each.
 
 use smithay::{
     backend::{
