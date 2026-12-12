@@ -77,6 +77,7 @@ mod idle;
 mod imefield;
 mod input;
 mod inputcapture;
+mod inputdump;
 mod inputqueue;
 mod journal;
 mod kblayout;

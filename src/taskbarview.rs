@@ -259,6 +259,26 @@ impl Bar {
         self.start_mix = None;
     }
 
+    /// The parts held down and the parts lit under the pointer, for [`crate::inputdump`].
+    pub(crate) fn input_parts(&self) -> String {
+        format!(
+            "held start={} quick={:?} task={:?} chevron={} tray_drag={}; \
+             hot start={} quick={:?} task={:?} pager={:?} show_desktop={} more={:?} chevron={}",
+            self.start_pressed,
+            self.quick_pressed,
+            self.task_held,
+            self.chevron_held,
+            self.tray_drag.is_some(),
+            self.start_hot,
+            self.quick_hot,
+            self.task_hot,
+            self.pager_hot,
+            self.show_desktop_hot,
+            self.more_hot,
+            self.chevron_hot,
+        )
+    }
+
     /// The bar's last picture with the layout and state it was drawn from, and its scale; while
     /// Start's glow fades, the unlit end of the fade, which differs only in Start's cell.
     pub(crate) fn last_drawn(&self) -> Option<(&Canvas, &TaskbarLayout, &TaskbarState, i32)> {
