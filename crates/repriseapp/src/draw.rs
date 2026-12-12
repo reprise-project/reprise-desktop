@@ -2,9 +2,10 @@
 
 use crate::layer::Layer;
 use crate::look::CAPTION_FIT;
+use crate::motion::FrameStart;
 use crate::runloop::NoEvents;
 use crate::sizing::draw_scale;
-use crate::{Event, Host, MAIN, Scaling, Shell, WinId, filedlg, shmpool};
+use crate::{Event, Host, MAIN, Scaling, Shell, WinId, filedlg, motion, shmpool};
 use reprisekit::controls::form;
 use reprisekit::controls::menu::MenuCtx;
 use reprisekit::raster::{Canvas, Order, Rect, Target, Turn};
@@ -213,14 +214,15 @@ impl Host {
         let target = self.target_for(i, scale);
         // Read once: the clear, the motion frame and the copy must agree on it.
         let keeps = self.app.keeps_canvas(id);
-        // Cleared: an app may leave a region alone and expect it transparent.
         let mut canvas = std::mem::replace(&mut self.slots[i].canvas, Canvas::new(0, 0));
         let mut fresh =
             (canvas.width, canvas.height, canvas.target()) == (w as u32, h as u32, target);
-        if !fresh {
-            canvas = Canvas::with_target(w as u32, h as u32, target);
-        } else if !keeps {
-            canvas.pixels.fill(0);
+        let start = self.slots[i].motion.start(fresh, keeps, motion_only);
+        let area = start.area();
+        match start {
+            FrameStart::New => canvas = Canvas::with_target(w as u32, h as u32, target),
+            FrameStart::Clear => canvas.pixels.fill(0),
+            FrameStart::Keep | FrameStart::Redraw(_) => {}
         }
         self.ctx.size = (w, h);
         self.ctx.maximized = self.slots[i].maximized;
@@ -244,7 +246,12 @@ impl Host {
         canvas.set_preedit(preedit.clone());
         canvas.set_blink_only(blink_only);
         let kept_motion = motion_only && fresh && keeps;
-        let mut spot = self.draw_app(i, &mut canvas, scale, fraction, kept_motion);
+        let mut spot = match area {
+            Some(r) => motion::redraw_in(&mut canvas, r, |c| {
+                self.draw_app(i, c, scale, fraction, kept_motion)
+            }),
+            None => self.draw_app(i, &mut canvas, scale, fraction, kept_motion),
+        };
         // A layer that cannot show falls back at once: the window draws again without one, and
         // `draw_layer` has hidden it.
         if let Err(e) = self.draw_layer(i, fraction, qh) {
@@ -271,6 +278,9 @@ impl Host {
         let blur = self.blur_region(i, canvas.take_glass_top());
         self.set_glass(i, blur, qh);
         let moved = (self.slots[i].motion).drawn(canvas.take_frame_ask(), Instant::now());
+        if fresh && area.is_some_and(|r| self.slots[i].motion.outside(r)) {
+            self.slots[i].dirty = true;
+        }
         self.arm_motion();
         let damage = frame_damage(canvas.take_damage(), moved, motion_only && !keeps);
         canvas.set_blink_only(false);
@@ -290,7 +300,7 @@ impl Host {
         let partial = blink_only || motion_only || keeps;
         let rects = surface_damage(damage, fresh, partial, scale, (bw, bh));
         // A canvas cleared for the draw may differ anywhere, whatever it damages.
-        let kept = (keeps && fresh).then(|| rects.clone());
+        let kept = (start.keeps_pixels() && fresh).then(|| rects.clone());
         let copy = stale_copy(&mut slot.stale, k, made, kept);
         copy_rects(target, &canvas.pixels, bw as usize, copy.as_deref());
         let s = &mut self.slots[i];
