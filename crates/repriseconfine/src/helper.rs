@@ -1,13 +1,14 @@
 //! The parent's side of a confined helper program: found beside the running program or installed
 //! in /usr/bin, started with an empty environment, fed its request on stdin, its reply read from
 //! stdout up to a cap, killed at a deadline that runs from the start or once its caller stops
-//! it, and reaped by pid.
+//! it, and reaped by pid. A [`Resident`] helper instead answers request after request.
 
 use std::io::{self, Read};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, ExitStatus, Stdio};
-use std::sync::mpsc;
+use std::process::{Child, ChildStdin, ChildStdout, Command, ExitStatus, Stdio};
+use std::sync::{Arc, Mutex, PoisonError, TryLockError, Weak, mpsc};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 /// The most of a helper's reply text, or of its stderr, that reaches a log line or a notice.
@@ -282,6 +283,266 @@ fn exited(pid: libc::pid_t) {
     }
 }
 
+/// Whether child `pid` has exited (or cannot be waited for), leaving it to be reaped.
+fn has_exited(pid: libc::pid_t) -> bool {
+    // SAFETY: info is a live siginfo_t; WNOWAIT leaves the child unreaped, and si_pid is read
+    // from a siginfo_t waitid filled (zero when no child changed state).
+    unsafe {
+        let mut info: libc::siginfo_t = std::mem::zeroed();
+        let waited = libc::waitid(
+            libc::P_PID,
+            pid as libc::id_t,
+            &mut info,
+            libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
+        );
+        waited != 0 || info.si_pid() != 0
+    }
+}
+
+/// The user and system CPU time process `pid` has used, None when /proc cannot tell.
+fn cpu_used(pid: libc::pid_t) -> Option<Duration> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    // utime and stime are fields 14 and 15; the name before them may hold spaces and ')'.
+    let after_name = &stat[stat.rfind(')')? + 1..];
+    let mut fields = after_name.split_ascii_whitespace().skip(11);
+    let mut ticks = || fields.next()?.parse::<u64>().ok();
+    let ticks = ticks()?.checked_add(ticks()?)?;
+    // SAFETY: sysconf only reads a system constant.
+    let hz = u64::try_from(unsafe { libc::sysconf(libc::_SC_CLK_TCK) }).ok()?;
+    Some(Duration::from_millis(ticks.checked_mul(1000)? / hz.max(1)))
+}
+
+/// A helper that answers request after request ([`Resident::request`]), one at a time. It
+/// starts on the first request, from a thread of its own that it dies with. A request that
+/// fails or runs past its deadline kills it, and the next request starts another; so does a
+/// helper found dead between requests, or one that has used its CPU time. Once no request has
+/// come for the idle time, it is killed and reaped.
+pub struct Resident {
+    start: Box<dyn Fn() -> Command + Send + Sync>,
+    idle: Duration,
+    cpu: Duration,
+    slot: Arc<Mutex<Option<Live>>>,
+}
+
+/// A running resident helper, held in its [`Resident`]'s slot between requests.
+struct Live {
+    stdin: ChildStdin,
+    stdout: ChildStdout,
+    pid: libc::pid_t,
+    /// Tells the keeper when a request starts and ends; dropped, it has the keeper kill and
+    /// reap the helper.
+    watch: mpsc::Sender<Watch>,
+    keeper: JoinHandle<Ended>,
+}
+
+enum Watch {
+    /// A request runs until the deadline given.
+    Busy(Instant),
+    Free,
+}
+
+/// How a resident helper ended.
+#[derive(Debug)]
+pub struct Ended {
+    pub status: io::Result<ExitStatus>,
+    /// It ran past a request's deadline and was killed.
+    pub late: bool,
+    /// The last [`TEXT_MAX`] bytes of its stderr over its life, [`printable`].
+    pub said: String,
+}
+
+/// Why a [`Resident::request`] got no reply.
+#[derive(Debug)]
+pub enum Lost {
+    /// The helper could not be started.
+    Start(io::Error),
+    /// The request failed with `error`; its helper was killed and ended as `ended` says.
+    Ended { error: io::Error, ended: Ended },
+}
+
+/// The most a keeper waits for its reaped helper's stderr to close; only a process the helper
+/// started can hold it open.
+const SAID_WAIT: Duration = Duration::from_secs(1);
+
+impl Resident {
+    /// A resident helper started from the command `start` makes, killed once idle for `idle`
+    /// and replaced before the next request once it has used `cpu` of CPU time.
+    pub fn new(
+        start: impl Fn() -> Command + Send + Sync + 'static,
+        idle: Duration,
+        cpu: Duration,
+    ) -> Resident {
+        Resident {
+            start: Box::new(start),
+            idle,
+            cpu,
+            slot: Arc::default(),
+        }
+    }
+
+    /// Runs `talk` on the helper's stdin and stdout, starting a helper when none runs. The
+    /// helper is killed when `talk` is still running `deadline` after it began, or returns an
+    /// error; the error then comes back with how the helper ended.
+    pub fn request<T>(
+        &self,
+        deadline: Duration,
+        talk: impl FnOnce(&mut ChildStdin, &mut ChildStdout) -> io::Result<T>,
+    ) -> Result<T, Lost> {
+        let mut slot = self.slot.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut live = match slot.take() {
+            Some(live) if !has_exited(live.pid) && !self.spent(live.pid) => live,
+            gone => {
+                if let Some(gone) = gone {
+                    gone.retire();
+                }
+                self.spawn().map_err(Lost::Start)?
+            }
+        };
+        let _ = live.watch.send(Watch::Busy(Instant::now() + deadline));
+        match talk(&mut live.stdin, &mut live.stdout) {
+            Ok(reply) => {
+                let _ = live.watch.send(Watch::Free);
+                *slot = Some(live);
+                Ok(reply)
+            }
+            Err(error) => Err(Lost::Ended {
+                error,
+                ended: live.retire(),
+            }),
+        }
+    }
+
+    /// The running helper's pid, None when none runs; waits for a request under way.
+    pub fn pid(&self) -> Option<u32> {
+        let slot = self.slot.lock().unwrap_or_else(PoisonError::into_inner);
+        slot.as_ref().map(|live| live.pid as u32)
+    }
+
+    fn spent(&self, pid: libc::pid_t) -> bool {
+        cpu_used(pid).is_some_and(|used| used >= self.cpu)
+    }
+
+    fn spawn(&self) -> io::Result<Live> {
+        let mut c = (self.start)();
+        c.stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let (started, ready) = mpsc::sync_channel(1);
+        let (watch, watched) = mpsc::channel();
+        let slot = Arc::downgrade(&self.slot);
+        let idle = self.idle;
+        let keeper = std::thread::Builder::new()
+            .name("helper-keeper".into())
+            .spawn(move || keep(c, idle, &slot, &started, &watched))?;
+        let (stdin, stdout, pid) = ready
+            .recv()
+            .unwrap_or_else(|_| Err(io::Error::other("the helper's keeper ended")))?;
+        Ok(Live {
+            stdin,
+            stdout,
+            pid,
+            watch,
+            keeper,
+        })
+    }
+}
+
+impl Live {
+    /// Kills and reaps the helper, and tells how it ended.
+    fn retire(self) -> Ended {
+        let Live {
+            stdin,
+            stdout,
+            watch,
+            keeper,
+            pid,
+        } = self;
+        // Killed before its stdin closes, so a failed request never reads as a clean exit.
+        // SAFETY: a plain signal; the keeper reaps the helper only once `watch` is dropped.
+        unsafe { libc::kill(pid, libc::SIGKILL) };
+        drop((stdin, stdout, watch));
+        keeper.join().unwrap_or_else(|_| Ended {
+            status: Err(io::Error::other("its keeper panicked")),
+            late: false,
+            said: String::new(),
+        })
+    }
+}
+
+type Pipes = (ChildStdin, ChildStdout, libc::pid_t);
+
+/// Starts `c` and keeps it until its [`Live`] is dropped, then kills and reaps it. It is killed
+/// at a request's deadline, and its [`Live`] taken from `slot` and dropped once no request has
+/// come for `idle`.
+fn keep(
+    c: Command,
+    idle: Duration,
+    slot: &Weak<Mutex<Option<Live>>>,
+    started: &mpsc::SyncSender<io::Result<Pipes>>,
+    watched: &mpsc::Receiver<Watch>,
+) -> Ended {
+    let mut child = match spawn(c) {
+        Ok(child) => child,
+        Err(e) => {
+            let ended = Ended {
+                status: Err(io::Error::new(e.kind(), e.to_string())),
+                late: false,
+                said: String::new(),
+            };
+            let _ = started.send(Err(e));
+            return ended;
+        }
+    };
+    let pid = child.id() as libc::pid_t;
+    let (said, heard) = mpsc::channel();
+    if let Some(err) = child.stderr.take() {
+        let _ = std::thread::Builder::new()
+            .name("helper-stderr".into())
+            .spawn(move || said.send(tail_of(err, TEXT_MAX)));
+    }
+    let pipes = child.stdin.take().zip(child.stdout.take());
+    let _ = started.send(
+        pipes
+            .map(|(stdin, stdout)| (stdin, stdout, pid))
+            .ok_or_else(|| io::Error::other("the helper has no pipes")),
+    );
+    let (mut busy, mut late) = (None::<Instant>, false);
+    loop {
+        let wait = busy.map_or(idle, |end| end.saturating_duration_since(Instant::now()));
+        match watched.recv_timeout(wait) {
+            Ok(Watch::Busy(end)) => busy = Some(end),
+            Ok(Watch::Free) => busy = None,
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            Err(mpsc::RecvTimeoutError::Timeout) if busy.is_some() => {
+                (busy, late) = (None, true);
+                // SAFETY: a plain signal; the child is reaped only below.
+                unsafe { libc::kill(pid, libc::SIGKILL) };
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => drop(idle_live(slot, pid)),
+        }
+    }
+    // SAFETY: as above, the child is not reaped yet.
+    unsafe { libc::kill(pid, libc::SIGKILL) };
+    let status = child.wait();
+    let said = heard.recv_timeout(SAID_WAIT).unwrap_or_default();
+    Ended { status, late, said }
+}
+
+/// The [`Live`] of helper `pid` taken from `slot`, when it waits there for a request.
+fn idle_live(slot: &Weak<Mutex<Option<Live>>>, pid: libc::pid_t) -> Option<Live> {
+    let slot = slot.upgrade()?;
+    let mut held = match slot.try_lock() {
+        Ok(held) => held,
+        Err(TryLockError::Poisoned(held)) => held.into_inner(),
+        Err(TryLockError::WouldBlock) => return None,
+    };
+    if held.as_ref()?.pid == pid {
+        held.take()
+    } else {
+        None
+    }
+}
+
 /// The last `keep` bytes `r` gives before it ends, [`printable`] from the end.
 pub fn tail_of(mut r: impl Read, keep: usize) -> String {
     let mut tail = Vec::new();
@@ -484,5 +745,150 @@ mod tests {
             "cut after the replacement"
         );
         assert_eq!(printable(&[b'x'; 5000]).len(), TEXT_MAX);
+    }
+
+    /// Answers each line with the line and its pid; `quit` ends it with SIGTERM, `hang` leaves
+    /// it stuck, `spin` uses CPU time before it answers.
+    fn echo_with(idle: Duration, cpu: Duration) -> Resident {
+        let script = r#"while read l; do case $l in quit) kill -TERM $$;; hang) exec sleep 30;; spin) i=0; while [ $i -lt 300000 ]; do i=$((i+1)); done;; esac; echo "$l $$"; done"#;
+        Resident::new(move || sh(script), idle, cpu)
+    }
+
+    fn echo(idle: Duration) -> Resident {
+        echo_with(idle, LONG)
+    }
+
+    /// `line` sent to `r`, and the line and pid it answered.
+    fn say(r: &Resident, line: &str, deadline: Duration) -> Result<(String, u32), Lost> {
+        r.request(deadline, |to, from| {
+            io::Write::write_all(to, format!("{line}\n").as_bytes())?;
+            let mut answer = Vec::new();
+            let mut b = [0];
+            while from.read_exact(&mut b).map(|()| b[0] != b'\n')? {
+                answer.push(b[0]);
+            }
+            let answer = String::from_utf8(answer).unwrap();
+            let (line, pid) = answer.rsplit_once(' ').unwrap();
+            Ok((line.to_owned(), pid.parse().unwrap()))
+        })
+    }
+
+    fn ended(lost: Result<(String, u32), Lost>) -> Ended {
+        match lost {
+            Err(Lost::Ended { ended, .. }) => ended,
+            other => panic!("the helper ended, not {other:?}"),
+        }
+    }
+
+    /// Waits up to ten seconds for `done`.
+    fn until(done: impl Fn() -> bool) -> bool {
+        let start = Instant::now();
+        while !done() {
+            if start.elapsed() > Duration::from_secs(10) {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        true
+    }
+
+    fn reaped(pid: u32) -> bool {
+        // SAFETY: signal 0 only checks that the pid exists.
+        unsafe { libc::kill(pid as libc::pid_t, 0) != 0 }
+    }
+
+    #[test]
+    fn a_resident_helper_answers_request_after_request_from_one_process() {
+        let r = echo(LONG);
+        assert_eq!(r.pid(), None, "started on the first request");
+        let (line, pid) = say(&r, "a", LONG).unwrap();
+        assert_eq!(line, "a");
+        assert_eq!(say(&r, "b", LONG).unwrap(), ("b".into(), pid));
+        assert_eq!(r.pid(), Some(pid));
+        drop(r);
+        assert!(until(|| reaped(pid)), "killed and reaped with its Resident");
+    }
+
+    #[test]
+    fn a_resident_helper_that_cannot_start_says_so() {
+        let r = Resident::new(
+            || command(Path::new("/nonexistent/reprise-helper")),
+            LONG,
+            LONG,
+        );
+        let lost = say(&r, "a", LONG);
+        assert!(matches!(lost, Err(Lost::Start(_))), "{lost:?}");
+    }
+
+    #[test]
+    fn a_resident_helper_that_dies_or_fails_in_a_request_is_replaced_by_the_next() {
+        let r = echo(LONG);
+        let (_, first) = say(&r, "a", LONG).unwrap();
+        let quit = ended(say(&r, "quit", LONG));
+        assert!(!quit.late);
+        assert_eq!(quit.status.unwrap().signal(), Some(libc::SIGTERM));
+        let (line, second) = say(&r, "b", LONG).unwrap();
+        assert_eq!(line, "b");
+        assert_ne!(second, first);
+        let failed = r.request(LONG, |_, _| -> io::Result<()> {
+            Err(io::ErrorKind::InvalidData.into())
+        });
+        let Err(Lost::Ended { error, ended }) = failed else {
+            panic!("{failed:?}")
+        };
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        assert_eq!(ended.status.unwrap().signal(), Some(libc::SIGKILL));
+        assert!(reaped(second), "a request that fails kills its helper");
+        assert_ne!(say(&r, "c", LONG).unwrap().1, second);
+    }
+
+    #[test]
+    fn a_resident_helper_past_its_deadline_is_killed_and_replaced() {
+        let r = echo(LONG);
+        let (_, first) = say(&r, "a", LONG).unwrap();
+        let start = Instant::now();
+        let hung = ended(say(&r, "hang", Duration::from_millis(200)));
+        assert!(start.elapsed() < Duration::from_secs(10));
+        assert!(hung.late);
+        assert_eq!(hung.status.unwrap().signal(), Some(libc::SIGKILL));
+        let (line, second) = say(&r, "b", LONG).unwrap();
+        assert_eq!(line, "b");
+        assert_ne!(second, first);
+    }
+
+    #[test]
+    fn an_idle_resident_helper_is_killed_and_reaped_and_the_next_request_starts_one() {
+        let r = echo(Duration::from_millis(200));
+        let (_, first) = say(&r, "a", LONG).unwrap();
+        assert!(until(|| r.pid().is_none() && reaped(first)));
+        let (line, second) = say(&r, "b", LONG).unwrap();
+        assert_eq!(line, "b");
+        assert_ne!(second, first);
+    }
+
+    #[test]
+    fn a_resident_helper_that_has_used_its_cpu_time_is_replaced_before_the_next_request() {
+        let r = echo_with(LONG, Duration::from_millis(50));
+        let (_, first) = say(&r, "a", LONG).unwrap();
+        assert_eq!(say(&r, "spin", LONG).unwrap(), ("spin".into(), first));
+        assert!(cpu_used(first as libc::pid_t).unwrap() >= Duration::from_millis(50));
+        let (line, second) = say(&r, "b", LONG).unwrap();
+        assert_eq!(line, "b");
+        assert_ne!(second, first);
+        assert!(reaped(first));
+    }
+
+    #[test]
+    fn a_resident_helper_that_died_between_requests_is_replaced_before_the_next() {
+        let r = echo(LONG);
+        let (_, first) = say(&r, "a", LONG).unwrap();
+        // SAFETY: signals the helper this test started; it is reaped only once retired.
+        let killed = unsafe { libc::kill(first as libc::pid_t, libc::SIGKILL) };
+        assert_eq!(killed, 0);
+        exited(first as libc::pid_t);
+        let (line, second) = say(&r, "b", LONG).unwrap();
+        assert_eq!(line, "b");
+        assert_ne!(second, first);
+        assert!(reaped(first));
     }
 }

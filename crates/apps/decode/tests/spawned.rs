@@ -17,7 +17,9 @@ use pictures::{Colour, Picture, encode, noise, tabled_srgb_icc};
 use reprise_decode::confine;
 use reprise_decode::heapcap::Capped;
 use reprise_decode::jxl::first_frame;
+use reprise_decode_protocol::client::NoPicture;
 use reprise_decode_protocol::serve::{Drawn, FILE_MAX, SvgRequest};
+use reprise_decode_protocol::svgclient::{self, SvgClient};
 use reprise_decode_protocol::{Format, Limits, Reply, Request};
 use repriseconfine::helper;
 
@@ -571,4 +573,122 @@ fn spawned_a_serving_helper_is_killed_by_a_file_call() {
         std::fs::remove_file(std::env::temp_dir().join("reprise-decode-probe")).is_ok()
     });
     assert_eq!(status.signal(), Some(libc::SIGSYS), "{status}");
+}
+
+fn svg_client(deadline: Duration, idle: Duration) -> SvgClient {
+    let bin = std::env::var_os("REPRISE_DECODE_BIN").unwrap_or_else(|| bin_path().into());
+    SvgClient::with_times(bin.into(), deadline, idle)
+}
+
+/// Waits up to ten seconds for child `pid` to be reaped.
+fn reaped(pid: u32) -> bool {
+    let start = Instant::now();
+    // SAFETY: signal 0 only checks that the pid exists.
+    while unsafe { libc::kill(pid as libc::pid_t, 0) } == 0 {
+        if start.elapsed() > Duration::from_secs(10) {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    true
+}
+
+#[test]
+fn spawned_the_svg_client_draws_every_size_of_an_icon_from_one_helper() {
+    let client = svg_client(svgclient::DEADLINE, svgclient::IDLE);
+    let sizes = [16, 24, 32, 48, 64];
+    assert_eq!(
+        client.draw(ICON.as_bytes(), &sizes, false),
+        Ok(sizes.map(icon).into())
+    );
+    let pid = client.pid().expect("a running helper");
+    assert_eq!(
+        client.draw(ICON.as_bytes(), &[96], false),
+        Ok(vec![icon(96)])
+    );
+    assert_eq!(client.pid(), Some(pid), "one helper for every icon");
+}
+
+#[test]
+fn spawned_the_svg_client_answers_a_refused_icon_and_draws_the_next_in_the_same_helper() {
+    let client = svg_client(svgclient::DEADLINE, svgclient::IDLE);
+    let drawn = client.draw(DASHES.as_bytes(), &[48, 16], false).unwrap();
+    for refused in &drawn {
+        let Drawn::Refused(why) = refused else {
+            panic!("{drawn:?}")
+        };
+        assert!(why.contains("past the render budget"), "{why}");
+    }
+    let pid = client.pid().expect("the helper still runs");
+    assert_eq!(
+        client.draw(ICON.as_bytes(), &[32], false),
+        Ok(vec![icon(32)])
+    );
+    assert_eq!(client.pid(), Some(pid));
+}
+
+#[test]
+fn spawned_the_svg_client_replaces_a_helper_that_crashed() {
+    let client = svg_client(svgclient::DEADLINE, svgclient::IDLE);
+    assert_eq!(
+        client.draw(ICON.as_bytes(), &[24], false),
+        Ok(vec![icon(24)])
+    );
+    let crashed = client.pid().unwrap();
+    // SAFETY: signals the helper this test's client started and has not reaped.
+    assert_eq!(unsafe { libc::kill(crashed as i32, libc::SIGABRT) }, 0);
+    // SAFETY: info is a live siginfo_t; WNOWAIT leaves the helper to its client to reap.
+    let waited = unsafe {
+        let mut info: libc::siginfo_t = std::mem::zeroed();
+        let flags = libc::WEXITED | libc::WNOWAIT;
+        libc::waitid(libc::P_PID, crashed, &mut info, flags)
+    };
+    assert_eq!(waited, 0);
+    assert_eq!(
+        client.draw(ICON.as_bytes(), &[24], false),
+        Ok(vec![icon(24)])
+    );
+    assert_ne!(client.pid(), Some(crashed));
+    assert!(reaped(crashed));
+}
+
+#[test]
+fn spawned_the_svg_client_kills_a_helper_past_its_deadline_and_starts_another() {
+    let client = svg_client(Duration::from_secs(1), svgclient::IDLE);
+    assert_eq!(
+        client.draw(ICON.as_bytes(), &[24], false),
+        Ok(vec![icon(24)])
+    );
+    let stuck = client.pid().unwrap();
+    // SAFETY: signals the helper this test's client started and has not reaped.
+    assert_eq!(unsafe { libc::kill(stuck as i32, libc::SIGSTOP) }, 0);
+    let start = Instant::now();
+    let Err(NoPicture::Unreadable(why)) = client.draw(ICON.as_bytes(), &[24], false) else {
+        panic!("a stopped helper gives no icon")
+    };
+    assert!(why.contains("past its deadline"), "{why}");
+    assert!(start.elapsed() < Duration::from_secs(10));
+    assert!(reaped(stuck));
+    assert_eq!(
+        client.draw(ICON.as_bytes(), &[24], false),
+        Ok(vec![icon(24)])
+    );
+    assert_ne!(client.pid(), Some(stuck));
+}
+
+#[test]
+fn spawned_an_idle_svg_client_stops_its_helper_and_starts_one_for_the_next_icon() {
+    let client = svg_client(svgclient::DEADLINE, Duration::from_secs(2));
+    assert_eq!(
+        client.draw(ICON.as_bytes(), &[24], false),
+        Ok(vec![icon(24)])
+    );
+    let idle = client.pid().unwrap();
+    assert!(reaped(idle));
+    assert_eq!(client.pid(), None);
+    assert_eq!(
+        client.draw(ICON.as_bytes(), &[24], false),
+        Ok(vec![icon(24)])
+    );
+    assert_ne!(client.pid(), Some(idle));
 }
