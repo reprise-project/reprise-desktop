@@ -1103,6 +1103,23 @@ fn page_explorer(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
         mixer::draw(&mut c, theme, text, &m, &lay);
     }
 
+    // Empty tile lists: a short message, and one that wraps past the list's bottom and is cut.
+    {
+        use reprisekit::controls::tilelist;
+        let cm = theme.look.controls_at_100();
+        let p = Paint {
+            s: 1,
+            ..theme.paint()
+        };
+        let short = Rect::new(600, 7700, 320, 90);
+        tilelist::draw_blank(&mut c, text, &p, short, &cm, "No devices are paired.", px);
+        let long = "No user accounts can be shown. Reprise reads the accounts from the system \
+                    when this list opens, and none of them has a home folder or a login shell \
+                    that a person could sign in with.";
+        let cut = Rect::new(600, 7810, 320, 70);
+        tilelist::draw_blank(&mut c, text, &p, cut, &cm, long, px);
+    }
+
     let swatch = |w: u32, h: u32, colour: Color| {
         let mut i = Canvas::new(w, h);
         i.fill_rect(i.bounds(), colour);
