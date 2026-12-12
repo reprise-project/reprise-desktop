@@ -172,6 +172,8 @@ const SCROLL_SPEED: Steps = Steps {
 
 pub(crate) const X: i32 = 20;
 pub(crate) const GX: i32 = X + 12;
+/// The room between a control and the heading of a group box under it.
+pub(crate) const GROUP_GAP: i32 = 19;
 const EDIT_H: i32 = 20;
 /// The widest a combo grows to with the column; one built wider keeps its width.
 pub(crate) const COMBO_MAX: i32 = 360;
