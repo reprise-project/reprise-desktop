@@ -1411,7 +1411,7 @@ action = "terminal"
 #
 #[[startmenu]]                 # run
 #label = "&Run..."
-#icon = "system-run"
+#icon = "reprise-run"
 #action = "run"               # the Run dialog; also on Super+r
 #
 #[[startmenu]]                 # separator

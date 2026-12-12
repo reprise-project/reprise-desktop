@@ -7,6 +7,7 @@
 
 use super::file::{FileMenuChange, FileMenuEntry};
 use crate::pages::{CONTROL_PANEL, Page};
+use reprisekit::icontheme::RUN_ICON;
 use serde::Deserialize;
 
 pub const PRINTERS: &str = "reprise-printers";
@@ -16,6 +17,15 @@ pub const HELP: &str = "xdg-open https://github.com/reprise-project/reprise-desk
 pub const CONTROL_PANEL_TIP: &str = "Provides options for you to customize the appearance \
      and functionality of your computer, add or remove programs, and set up network connections \
      and user accounts.";
+
+/// The icon a row running `action` shows for its `icon`: the Run row of a menu written before it
+/// asked for [`RUN_ICON`] shows the picture the Run box draws in place of `system-run`.
+pub fn shown_icon<'a>(action: Option<&str>, icon: Option<&'a str>) -> Option<&'a str> {
+    match (action, icon) {
+        (Some("run"), Some("system-run")) => Some(RUN_ICON),
+        _ => icon,
+    }
+}
 
 /// The default `[[startmenu]]` entries, each with the id `[[startmenu_changes]]` names it by.
 pub fn default_startmenu_entries() -> Vec<FileMenuEntry> {
@@ -117,7 +127,7 @@ pub fn default_startmenu_entries() -> Vec<FileMenuEntry> {
             ],
         ),
         command("help", "&Help and Support", "help-browser", HELP),
-        action("run", "&Run...", "system-run", "run"),
+        action("run", "&Run...", RUN_ICON, "run"),
         separator("separator"),
         action("logoff", "&Log Off {user}...", "system-log-out", "logoff"),
         action(
@@ -435,6 +445,22 @@ mod tests {
         (rows.iter())
             .map(|e| e.label.as_deref().unwrap_or("-"))
             .collect()
+    }
+
+    #[test]
+    fn the_run_row_asks_for_the_run_boxs_picture() {
+        let mut run = None;
+        walk(&default_startmenu_entries(), &mut |e| {
+            if e.id.as_deref() == Some("run") {
+                run = e.icon.clone();
+            }
+            true
+        });
+        assert_eq!(run.as_deref(), Some(RUN_ICON));
+        assert_eq!(shown_icon(Some("run"), Some("system-run")), Some(RUN_ICON));
+        assert_eq!(shown_icon(Some("run"), Some("terminal")), Some("terminal"));
+        assert_eq!(shown_icon(None, Some("system-run")), Some("system-run"));
+        assert_eq!(shown_icon(Some("run"), None), None);
     }
 
     #[test]

@@ -385,7 +385,7 @@ fn from_file(f: &FileMenuEntry) -> Entry {
     Entry::Item {
         id: f.id.clone(),
         label: f.label.clone().unwrap_or_default(),
-        icon: f.icon.clone(),
+        icon: crate::config::shown_icon(f.action.as_deref(), f.icon.as_deref()).map(str::to_string),
         tip: f.tip.clone(),
         target,
     }
@@ -449,7 +449,8 @@ fn read_entry(t: &dyn TableLike) -> Option<Entry> {
     Some(Entry::Item {
         id: None,
         label: t.get("label").and_then(Item::as_str)?.to_string(),
-        icon: text("icon"),
+        icon: crate::config::shown_icon(text("action").as_deref(), text("icon").as_deref())
+            .map(str::to_string),
         tip: text("tip"),
         target,
     })
@@ -1050,6 +1051,7 @@ pub fn edit_text(text: &str, edit: &RowEdit) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisekit::icontheme::RUN_ICON;
 
     fn load(text: &str) -> Vec<Entry> {
         read(&text.parse().unwrap()).unwrap_or_else(default_menu)
@@ -1137,6 +1139,29 @@ command = \"b\"
                 slot: 3
             }),
             "F{x y} B A"
+        );
+    }
+
+    #[test]
+    fn an_old_whole_menus_run_row_reads_as_the_run_boxs_picture() {
+        let text = "\
+[[startmenu]]
+label = \"&Run...\"
+icon = \"system-run\"
+action = \"run\"
+
+[[startmenu]]
+label = \"Tool\"
+icon = \"system-run\"
+command = \"tool\"
+";
+        let icons: Vec<_> = load(text)
+            .iter()
+            .map(|e| e.icon().map(str::to_string))
+            .collect();
+        assert_eq!(
+            icons,
+            [Some(RUN_ICON.to_string()), Some("system-run".to_string())]
         );
     }
 

@@ -268,9 +268,10 @@ pub(super) fn menu_entry(f: &FileMenuEntry) -> Result<MenuEntry, String> {
                 .collect::<Result<Vec<_>, String>>()?,
         ),
     };
+    let icon = repriseconf::config::shown_icon(f.action.as_deref(), f.icon.as_deref());
     Ok(MenuEntry::Item {
         label: f.label.clone().unwrap_or_default(),
-        icon: f.icon.clone().filter(|s| !s.is_empty()),
+        icon: icon.filter(|s| !s.is_empty()).map(str::to_string),
         target,
         tip: f.tip.clone().filter(|s| !s.is_empty()),
     })

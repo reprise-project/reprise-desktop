@@ -660,11 +660,11 @@ pub(crate) mod tests {
         }
     }
 
-    fn run_icon(h: &crate::harness::Harness) -> Option<Canvas> {
+    fn help_icon(h: &crate::harness::Harness) -> Option<Canvas> {
         let m = &h.state.menus[0];
         let row = (m.items.iter())
-            .position(|i| matches!(i, MenuItem::Entry { label, .. } if label.contains("Run")))
-            .expect("the Run row");
+            .position(|i| matches!(i, MenuItem::Entry { label, .. } if label.contains("Help")))
+            .expect("the Help row");
         match &m.items[row] {
             MenuItem::Entry { icon, .. } => icon.clone(),
             _ => None,
@@ -675,24 +675,24 @@ pub(crate) mod tests {
 
     #[test]
     fn a_cold_svg_menu_icon_decodes_off_the_loop_and_lands_on_its_output_only() {
-        let root = super::svg_theme(&["system-run"], &[]);
+        let root = super::svg_theme(&["help-browser"], &[]);
         let mut h = two_outputs("classic", &root);
         let bar = h.state.bars[0].tree;
         h.state.toggle_start(bar);
-        let blank = run_icon(&h).expect("a stand-in in the icon's place");
+        let blank = help_icon(&h).expect("a stand-in in the icon's place");
         assert!(
             blank.pixels.iter().all(|&p| p == 0),
             "the stand-in is blank"
         );
         h.dispatch();
         assert!(
-            h.state.icon_jobs.decoding.contains_key("system-run"),
+            h.state.icon_jobs.decoding.contains_key("help-browser"),
             "a job decodes it"
         );
         crate::backend::take_asks();
         land(&mut h);
         assert!(
-            run_icon(&h).is_some_and(|c| red(&c)),
+            help_icon(&h).is_some_and(|c| red(&c)),
             "the row took the icon"
         );
         let asked = crate::backend::take_asks();
@@ -706,7 +706,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_cached_menu_icon_draws_when_the_menu_opens() {
-        let root = super::svg_theme(&["system-run"], &[]);
+        let root = super::svg_theme(&["help-browser"], &[]);
         let mut h = two_outputs("classic", &root);
         let bar = h.state.bars[0].tree;
         h.state.toggle_start(bar);
@@ -715,7 +715,7 @@ pub(crate) mod tests {
         h.dispatch();
         let waits = h.state.icons.waits();
         h.state.toggle_start(bar);
-        assert!(run_icon(&h).is_some_and(|c| red(&c)), "drawn on open");
+        assert!(help_icon(&h).is_some_and(|c| red(&c)), "drawn on open");
         assert_eq!(h.state.icons.waits(), waits, "nothing waited on");
         assert!(h.state.icons.take_wanted().is_empty());
         std::fs::remove_dir_all(&root).unwrap();
@@ -843,16 +843,16 @@ pub(crate) mod tests {
 
     #[test]
     fn a_theme_decode_with_no_thread_loads_on_the_loop_and_lands() {
-        let root = super::svg_theme(&["system-run"], &[]);
+        let root = super::svg_theme(&["help-browser"], &[]);
         let mut h = two_outputs("classic", &root);
         h.state.fsjobs.refuse_threads = true;
         let bar = h.state.bars[0].tree;
         h.state.toggle_start(bar);
-        assert!(run_icon(&h).is_some_and(|c| c.pixels.iter().all(|&p| p == 0)));
+        assert!(help_icon(&h).is_some_and(|c| c.pixels.iter().all(|&p| p == 0)));
         h.dispatch();
         assert!(h.state.icon_jobs.decoding.is_empty(), "no job holds it");
         assert!(
-            run_icon(&h).is_some_and(|c| red(&c)),
+            help_icon(&h).is_some_and(|c| red(&c)),
             "the row took the icon"
         );
         std::fs::remove_dir_all(&root).unwrap();
