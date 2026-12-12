@@ -23,9 +23,7 @@ pub use layout::{
 pub use popup::{
     Level, MenuAction, MenuCtx, MenuTree, PopupMenu, SCROLL_REPEAT, cascade_leads, submenu_anchor,
 };
-pub use shadow::{
-    draw_menu_shadow, draw_shadow, draw_shadow_above, draws_own_shadow, level_shadow, shadow_reach,
-};
+pub use shadow::{draw_menu_shadow, draw_shadow, draw_shadow_above, level_shadow, shadow_reach};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MenuItem {

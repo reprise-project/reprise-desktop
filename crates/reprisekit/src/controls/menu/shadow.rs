@@ -43,17 +43,11 @@ pub(super) fn menu_look(theme: &Theme) -> Option<crate::style::MenuLook> {
     theme.look.style().and_then(|st| st.menu)
 }
 
-/// Whether [`PopupMenu::draw`] casts `theme`'s menu shadow itself (or none, for a menu look
-/// without one); a host that draws Classic's ([`draw_shadow`]) under a chain skips it then.
-pub fn draws_own_shadow(theme: &Theme) -> bool {
-    menu_look(theme).is_some()
-}
-
-/// How far right and down of a [`PopupMenu`] level its own shadow reaches, logical px.
+/// How far right and down of a [`PopupMenu`] level its shadow reaches, logical px.
 pub fn level_shadow(theme: &Theme) -> i32 {
-    match menu_look(theme).and_then(|m| m.shadow) {
-        Some(_) => crate::style::DropShadow::N as i32,
-        None => 0,
+    match menu_look(theme) {
+        Some(m) => m.shadow.map_or(0, |_| crate::style::DropShadow::N as i32),
+        None => (theme.metrics.menu_shadow / theme.scale.max(1)).max(0),
     }
 }
 
@@ -64,15 +58,22 @@ pub fn shadow_reach(theme: &Theme) -> i32 {
     }
 }
 
+/// Casts `theme`'s menu shadow off `r` (device px) onto `c`: the menu look's own, else
+/// [`draw_shadow`] reaching [`shadow_reach`]. The shell's menus and every chain level cast it.
+pub(super) fn cast_menu_shadow(theme: &Theme, c: &mut Canvas, r: Rect) {
+    match menu_look(theme) {
+        Some(m) => crate::look::styled::menu::draw_shadow(&m, c, r, theme.scale.max(1)),
+        None => c.blit_over(
+            r.x,
+            r.y,
+            &draw_shadow(r.width, r.height, shadow_reach(theme)),
+        ),
+    }
+}
+
 pub fn draw_menu_shadow(theme: &Theme, w: i32, h: i32, floor: i32) -> Canvas {
     let reach = shadow_reach(theme);
-    match menu_look(theme) {
-        Some(m) => {
-            let s = theme.scale.max(1);
-            let mut c = Canvas::new((w + reach).max(1) as u32, (h + reach).max(1) as u32);
-            crate::look::styled::menu::draw_shadow(&m, &mut c, Rect::new(0, 0, w, h), s);
-            cut_at(c, floor)
-        }
-        None => draw_shadow_above(w, h, reach, floor),
-    }
+    let mut c = Canvas::new((w + reach).max(1) as u32, (h + reach).max(1) as u32);
+    cast_menu_shadow(theme, &mut c, Rect::new(0, 0, w, h));
+    cut_at(c, floor)
 }

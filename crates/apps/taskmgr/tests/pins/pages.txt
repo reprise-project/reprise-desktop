@@ -18,12 +18,12 @@ Classic Applications not responding @1 d42ae21c2e1a67c4
 Classic Applications not responding @2 cbfc2af594a948e8
 Classic Applications open @1 3f97bc8416131855
 Classic Applications open @2 1545eae835d4fde5
-Classic Processes menu @1 6797b53849d40100
-Classic Processes menu @2 e520b98ed0cf59c1
+Classic Processes menu @1 c522474ba11daea0
+Classic Processes menu @2 de4443943da517c1
 Classic Select Columns @1 f967e189d324e436
 Classic Select Columns @2 49c352f8951fb7af
-Classic Services menu @1 2074a78ca93a682c
-Classic Services menu @2 54c1079d420cfb51
+Classic Services menu @1 ce8b529df3425acc
+Classic Services menu @2 cc07dacdc77c99d1
 Classic Service log @1 e628bfbc24d8a3bc
 Classic Service log @2 f749f19e86319fa7
 Classic Applications socket columns @1 72a29f83bfc927b1
@@ -50,12 +50,12 @@ Blue Applications not responding @1 ad3442a7545a9910
 Blue Applications not responding @2 75c3de4e4bfed66e
 Blue Applications open @1 aae94b70ce1cdfe2
 Blue Applications open @2 61ea62f5ccf48e04
-Blue Processes menu @1 db2d96c6f73e9940
-Blue Processes menu @2 f50c7b7304a597d6
+Blue Processes menu @1 a836590e139da3c0
+Blue Processes menu @2 30cb2cc2245c4b96
 Blue Select Columns @1 0bb13be7f486ac35
 Blue Select Columns @2 2229d2ee8ab299b5
-Blue Services menu @1 d4e3ede288675e7c
-Blue Services menu @2 35ef19f5347fe339
+Blue Services menu @1 106e38e97f73f75c
+Blue Services menu @2 92539200aa632679
 Blue Service log @1 0ed1d102c737d752
 Blue Service log @2 e66952ed0c52e2bb
 Blue Applications socket columns @1 313b9cdcee75a29e
