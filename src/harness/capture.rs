@@ -2,7 +2,11 @@
 //! of the first output, its pointer or a listed window, into shm buffers of the size the test
 //! gives.
 
-use std::os::{fd::AsFd, unix::net::UnixStream};
+use std::fs::File;
+use std::os::{
+    fd::AsFd,
+    unix::{fs::FileExt, net::UnixStream},
+};
 use std::sync::Arc;
 
 use wayland_client::{
@@ -178,15 +182,29 @@ impl CaptureClient {
 
     /// An Xrgb8888 shm buffer the output's size.
     pub fn buffer(&self) -> WlBuffer {
-        self.buffer_as(wl_shm::Format::Xrgb8888)
+        self.buffer_as(wl_shm::Format::Xrgb8888, 0).0
     }
 
     /// An Argb8888 shm buffer the output's size, which a pointer capture takes too.
     pub fn argb_buffer(&self) -> WlBuffer {
-        self.buffer_as(wl_shm::Format::Argb8888)
+        self.buffer_as(wl_shm::Format::Argb8888, 0).0
     }
 
-    fn buffer_as(&self, format: wl_shm::Format) -> WlBuffer {
+    /// An Xrgb8888 shm buffer the output's size with every pixel `fill`, and its memory, which
+    /// [`CaptureClient::pixels`] reads.
+    pub fn filled_buffer(&self, fill: u32) -> (WlBuffer, File) {
+        self.buffer_as(wl_shm::Format::Xrgb8888, fill)
+    }
+
+    /// The pixels of an shm buffer's `memory`, row by row, as the client reads them.
+    pub fn pixels(memory: &File) -> Vec<u32> {
+        let mut bytes = vec![0; memory.metadata().expect("memfd size").len() as usize];
+        memory.read_exact_at(&mut bytes, 0).expect("memfd read");
+        let (pixels, _) = bytes.as_chunks::<4>();
+        pixels.iter().map(|p| u32::from_ne_bytes(*p)).collect()
+    }
+
+    fn buffer_as(&self, format: wl_shm::Format, fill: u32) -> (WlBuffer, File) {
         let (w, h) = self.size;
         let size = w * h * 4;
         // SAFETY: plain syscall; the name is a valid C string.
@@ -194,13 +212,14 @@ impl CaptureClient {
         assert!(raw >= 0, "memfd");
         // SAFETY: `raw` is a fresh fd nothing else owns.
         let fd = unsafe { <std::os::fd::OwnedFd as std::os::fd::FromRawFd>::from_raw_fd(raw) };
-        let file = std::fs::File::from(fd);
-        file.set_len(size as u64).expect("memfd size");
+        let file = File::from(fd);
+        let bytes: Vec<u8> = (0..w * h).flat_map(|_| fill.to_ne_bytes()).collect();
+        file.write_all_at(&bytes, 0).expect("memfd filled");
         let qh = self.queue.handle();
         let pool = self.shm.create_pool(file.as_fd(), size, &qh, ());
         let buffer = pool.create_buffer(0, w, h, w * 4, format, &qh, ());
         pool.destroy();
-        buffer
+        (buffer, file)
     }
 
     /// One wlr-screencopy `copy` of the whole output, as a screenshot tool takes it.

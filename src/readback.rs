@@ -66,6 +66,49 @@ impl<T> Pool<T> {
     }
 }
 
+/// Whether captures on the GL renderer named `name` queue their read only once their render is
+/// done. virgl's read into a pixel-pack buffer holds the loop until the render is done; elsewhere it
+/// is queued behind the render, and waiting for the render first costs a GPU round trip.
+pub fn reads_after_render(name: &str) -> bool {
+    name.starts_with("virgl")
+}
+
+/// [`reads_after_render`] for `renderer`, asked once per GL context.
+pub fn after_render(renderer: &mut GlesRenderer) -> bool {
+    if let Some(AfterRender(after)) = renderer.egl_context().user_data().get() {
+        return *after;
+    }
+    let name = renderer_name(renderer).unwrap_or_default();
+    let after = reads_after_render(&name);
+    if after {
+        log::info!("captures on {name} are read once their render is done");
+    }
+    set_after_render(renderer, after);
+    after
+}
+
+/// Sets which way `renderer`'s captures are read, unless it was asked already.
+pub fn set_after_render(renderer: &GlesRenderer, after: bool) {
+    let data = renderer.egl_context().user_data();
+    data.insert_if_missing(|| AfterRender(after));
+}
+
+struct AfterRender(bool);
+
+fn renderer_name(renderer: &mut GlesRenderer) -> Option<String> {
+    renderer
+        .with_context(|gl| {
+            // SAFETY: the context is current inside `with_context`; GL_RENDERER is a static string.
+            let name = unsafe { gl.GetString(ffi::RENDERER) };
+            // SAFETY: GL returns a NUL-terminated string it owns, or null.
+            (!name.is_null())
+                .then(|| unsafe { std::ffi::CStr::from_ptr(name.cast()) })
+                .map(|n| n.to_string_lossy().into_owned())
+        })
+        .ok()
+        .flatten()
+}
+
 /// Buffer names dropped without the renderer, deleted the next time it is at hand.
 type Dead = Rc<RefCell<Vec<u32>>>;
 
@@ -457,6 +500,25 @@ mod tests {
         drop(fb);
         let theirs = r.map_texture(&mapping).unwrap().to_vec();
         assert_eq!(ours, theirs);
+    }
+
+    #[test]
+    fn only_virgl_reads_a_capture_after_its_render() {
+        for name in [
+            "virgl",
+            "virgl (AMD Radeon RX 7900 XTX (radeonsi, navi31, ACO))",
+        ] {
+            assert!(reads_after_render(name), "{name}: read after the render");
+        }
+        for name in [
+            "Mesa Intel(R) Graphics (ADL-N)",
+            "AMD Radeon RX 7900 XTX (radeonsi, navi31, ACO)",
+            "llvmpipe (LLVM 21.1.6, 256 bits)",
+            "NVIDIA GeForce RTX 4070/PCIe/SSE2",
+            "",
+        ] {
+            assert!(!reads_after_render(name), "{name}: read behind the render");
+        }
     }
 
     #[test]
