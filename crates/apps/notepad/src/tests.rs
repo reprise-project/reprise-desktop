@@ -2996,6 +2996,64 @@ fn a_rescued_document_is_offered_at_the_next_start_and_its_file_goes_once_saved(
     assert!(recovered_in(&dir).is_empty());
 }
 
+#[test]
+fn an_emptied_document_leaves_no_recovery_file() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let dir = tmp.path().join("recovery");
+    let mut np = Notepad::new(None);
+    np.rescue_dir = Some(dir.clone());
+    np.edit = MultiEdit::new("");
+    np.edit.mark_unsaved();
+    assert!(np.dirty());
+    np.rescue();
+    assert!(recovered_in(&dir).is_empty(), "nothing to recover");
+}
+
+#[test]
+fn a_recovered_document_emptied_and_left_unsaved_removes_its_recovery_file() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let dir = tmp.path().join("recovery");
+    let kept = write_recovery(&dir, 42, "Untitled", &["unsaved"], Format::default()).unwrap();
+    let mut np = Notepad::new(None);
+    np.rescue_dir = Some(dir.clone());
+    np.offer_recovered();
+    let win = box_win(&np);
+    np.event(win, typed(keysym::RETURN, None, false), &mut test_ctx());
+    assert_eq!(np.edit.text(), "unsaved");
+    np.edit = MultiEdit::new("");
+    np.edit.mark_unsaved();
+    np.rescue();
+    assert!(!kept.exists(), "the emptied text keeps no recovery file");
+    assert!(recovered_in(&dir).is_empty());
+}
+
+#[test]
+fn a_recovery_file_without_text_is_not_offered_and_goes() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let dir = tmp.path().join("recovery");
+    let utf16 = Format {
+        encoding: Encoding::Utf16Le,
+        bom: true,
+        ..Format::default()
+    };
+    let empty = write_recovery(&dir, 42, "Untitled", &[""], Format::default()).unwrap();
+    let bom = write_recovery(&dir, 43, "Untitled", &[""], utf16).unwrap();
+    assert_eq!(std::fs::metadata(&empty).unwrap().len(), 0);
+    assert_eq!(
+        std::fs::metadata(&bom).unwrap().len(),
+        2,
+        "a byte-order mark"
+    );
+    let mut np = Notepad::new(None);
+    np.rescue_dir = Some(dir.clone());
+    np.offer_recovered();
+    assert!(np.asks.is_empty(), "no text, no offer");
+    assert!(
+        recovered_in(&dir).is_empty(),
+        "both empty files are removed"
+    );
+}
+
 /// Yes over an open file starts a Notepad of its own on the recovered text and leaves the file
 /// open; over typed Untitled text it does the same.
 #[test]

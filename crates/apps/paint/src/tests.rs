@@ -2648,7 +2648,9 @@ fn closing_a_changed_copy_out_of_a_zip_asks_once_and_yes_updates_the_zip_then_qu
     assert_eq!(what, Prompt::SaveChanges(Then::Quit));
     assert_eq!(
         prompt_text(&p).as_deref(),
-        Some("Save changes to dunes.bmp in the compressed folder Photos.zip?")
+        Some(
+            "The picture in the dunes.bmp file has changed.\nDo you want to update the compressed folder Photos.zip with the changes?"
+        )
     );
     p.prompt.close();
     p.answered(what, Some(0));
@@ -2756,7 +2758,7 @@ fn closing_a_changed_gif_out_of_a_zip_asks_the_plain_question_as_yes_opens_save_
     p.confirm(Then::Quit);
     assert_eq!(
         prompt_text(&p).as_deref(),
-        Some("Save changes to anim.gif?")
+        Some("The picture in the anim.gif file has changed.\nDo you want to save the changes?")
     );
 }
 

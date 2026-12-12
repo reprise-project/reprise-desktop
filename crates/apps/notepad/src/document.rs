@@ -380,6 +380,12 @@ pub(crate) fn read_recovered(path: &Path, max: u64) -> std::io::Result<(String, 
     decode(&bytes, None).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
 }
 
+/// Whether the recovery file at `path` holds no text: it is empty or only a byte-order mark,
+/// whose longest is UTF-8's 3 bytes.
+pub(crate) fn recovered_nothing(path: &Path) -> bool {
+    read_recovered(path, 3).is_ok_and(|(text, _)| text.is_empty())
+}
+
 pub(crate) fn open_failed_text(path: &Path, e: &std::io::Error) -> String {
     use std::io::ErrorKind;
     let path = path.display().to_string();
