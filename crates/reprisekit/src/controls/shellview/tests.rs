@@ -1572,7 +1572,7 @@ fn scrolling_moves_by_a_cell_and_ensure_visible_follows() {
 }
 
 #[test]
-fn a_reader_scrolls_an_entry_in_without_picking_it_in_every_mode() {
+fn a_reader_scrolls_the_focused_entry_back_in_without_moving_the_pick_in_every_mode() {
     use crate::access::{Published, ROOT, Tree};
     let (text, px) = rend();
     let r = Rect::new(0, 0, 300, 120);
@@ -1584,13 +1584,14 @@ fn a_reader_scrolls_an_entry_in_without_picking_it_in_every_mode() {
         let mut tree = Tree::window("", (300, 120));
         access(&sv, &lay, &text, px, &mut tree, ROOT, "view", "Folder");
         let first = tree.find(Role::ListBoxOption, &sv.entries[0].name).unwrap();
-        let end = tree
-            .find(Role::ListBoxOption, &sv.entries[last].name)
-            .unwrap();
+        assert_eq!(
+            tree.find(Role::ListBoxOption, &sv.entries[last].name),
+            None,
+            "{mode:?}: an unfocused entry out of view is not published"
+        );
         let mut p = Published::default();
         p.update(tree);
         assert_eq!(p.reveal(first), None, "{mode:?}: the first entry shows");
-        assert_eq!(p.reveal(end).map(|r| r.row), Some(last), "{mode:?}");
         assert!(reveal(&mut sv, last, &lay), "{mode:?}");
         let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
         let mut tree = Tree::window("", (300, 120));
@@ -1602,8 +1603,82 @@ fn a_reader_scrolls_an_entry_in_without_picking_it_in_every_mode() {
         let mut p = Published::default();
         p.update(tree);
         assert_eq!(p.reveal(end), None, "{mode:?}: the last entry shows");
-        assert!(p.reveal(first).is_some(), "{mode:?}: the first is out");
+        assert_eq!(
+            p.reveal(first).map(|r| r.row),
+            Some(0),
+            "{mode:?}: the focused first entry is out, counted by its index"
+        );
+        assert!(reveal(&mut sv, 0, &lay), "{mode:?}");
+        let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
+        let mut tree = Tree::window("", (300, 120));
+        access(&sv, &lay, &text, px, &mut tree, ROOT, "view", "Folder");
+        let first = tree.find(Role::ListBoxOption, &sv.entries[0].name).unwrap();
+        let mut p = Published::default();
+        p.update(tree);
+        assert_eq!(
+            p.reveal(first),
+            None,
+            "{mode:?}: the first entry shows again"
+        );
         assert_eq!(sv.selection.focus, Some(0), "{mode:?}: the pick stays");
+    }
+}
+
+#[test]
+fn a_folder_of_5000_publishes_the_entries_in_view_and_the_focused_one_in_every_mode() {
+    use crate::access::{ROOT, Tree};
+    let (text, px) = rend();
+    let r = Rect::new(0, 0, 300, 120);
+    let count = 5000;
+    for mode in [
+        Mode::List,
+        Mode::Details,
+        Mode::Icons,
+        Mode::Tiles,
+        Mode::Thumbnails,
+    ] {
+        let mut sv = iconed(count, mode);
+        sv.selection.set_only(Some(4000));
+        let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
+        let area = cells_area(&sv, &lay);
+        let in_view = lay.cells.iter().filter(|c| c.intersects(area)).count();
+        assert!(
+            (1..100).contains(&in_view),
+            "{mode:?}: a screenful of entries, got {in_view}"
+        );
+        let mut tree = Tree::window("", (300, 120));
+        let focus = access(&sv, &lay, &text, px, &mut tree, ROOT, "view", "Folder");
+        let list = tree.find(Role::ListBox, "Folder").unwrap();
+        let options: Vec<_> = tree
+            .get(list)
+            .unwrap()
+            .children()
+            .iter()
+            .map(|&c| tree.get(c).unwrap())
+            .filter(|n| n.role() == Role::ListBoxOption)
+            .collect();
+        assert_eq!(
+            options.len(),
+            in_view + 1,
+            "{mode:?}: the entries in view and the focused one"
+        );
+        let first = options[0];
+        assert_eq!(
+            (first.label(), first.position_in_set(), first.size_of_set()),
+            (Some(sv.entries[0].name.as_str()), Some(1), Some(count)),
+            "{mode:?}"
+        );
+        let focused = options[in_view];
+        assert_eq!(
+            (focused.label(), focused.position_in_set()),
+            (Some(sv.entries[4000].name.as_str()), Some(4001)),
+            "{mode:?}"
+        );
+        assert_eq!(
+            tree.get(focus).unwrap().label(),
+            focused.label(),
+            "{mode:?}"
+        );
     }
 }
 
