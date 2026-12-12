@@ -489,13 +489,15 @@ impl Explorer {
         let flat = matches!(self.sv.mode, Mode::List | Mode::Details);
         let px = match self.sv.mode {
             Mode::Tiles => 48,
-            Mode::Thumbnails | Mode::Icons => iconview::grid_icon_px(sl.controls.text),
+            Mode::Thumbnails => shellview::THUMB_INNER as i32,
+            Mode::Icons => iconview::grid_icon_px(sl.controls.text),
             Mode::List | Mode::Details => shellview::list_icon_px(sl.controls.text),
         };
         let (mode, worn_s) = (self.sv.mode, ctx.icons.scale());
         let icon_of = |e: &shellview::Entry| match mode {
             Mode::Tiles => e.icon48.clone(),
-            Mode::Thumbnails | Mode::Icons => e.icon32.clone(),
+            Mode::Thumbnails => e.thumb_icon.clone(),
+            Mode::Icons => e.icon32.clone(),
             Mode::List | Mode::Details => shellview::list_icon(e, px, worn_s).cloned(),
         };
         // A List or Details image holds only the rows on screen, so a large selection fetches no icons it won't draw.

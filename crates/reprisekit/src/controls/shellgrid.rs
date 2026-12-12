@@ -230,12 +230,15 @@ pub(crate) fn thumb_lines(
     iconview::wrap_label(text, name, u.len(THUMB_FRAME) * s, px)
 }
 
-/// The icon `mode` draws for `e`, faded to half (a copy) when the entry is cut or hidden. Thumbnails fall back to the 32 px icon.
+/// The icon `mode` draws for `e`, faded to half (a copy) when the entry is cut or hidden. Thumbnails
+/// without a picture draw `thumb_icon`, else the 32 px icon.
 pub(crate) fn entry_icon(e: &Entry, mode: Mode) -> Option<Cow<'_, Canvas>> {
     let icon = match mode {
         Mode::Tiles => e.icon48.as_deref(),
         Mode::Icons => e.icon32.as_deref(),
-        Mode::Thumbnails => e.thumb.as_deref().or(e.icon32.as_deref()),
+        Mode::Thumbnails => (e.thumb.as_deref())
+            .or(e.thumb_icon.as_deref())
+            .or(e.icon32.as_deref()),
         Mode::List | Mode::Details => e.icon.as_deref(),
     };
     faded(e, icon)
@@ -318,7 +321,7 @@ pub(crate) fn draw_tile(
     }
 }
 
-/// One thumbnail: the framed image `img` (or the 32 px icon centred in it), a `THUMB_RING` highlight ring when selected, and the wrapped label under it unless renaming takes its place (`label` None).
+/// One thumbnail: the framed image `img` (a thumbnail, or the item's icon centred in it), a `THUMB_RING` highlight ring when selected, and the wrapped label under it unless renaming takes its place (`label` None).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn draw_thumb(
     c: &mut Canvas,

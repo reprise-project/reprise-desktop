@@ -4,12 +4,12 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
-/// A file listing's icon sizes in logical px at 100% text: List and Details, Icons and
-/// Thumbnails, Tiles.
-pub const LISTING_PX: [i32; 3] = [16, 32, 48];
+/// A file listing's icon sizes in logical px at 100% text: List and Details, Icons, Tiles, then
+/// Thumbnails' icon for an item without a picture, filling the frame inside its 1 px border.
+pub const LISTING_PX: [i32; 4] = [16, 32, 48, 94];
 
 /// One icon name's canvases at [`ListingIcons::sizes`].
-pub type ListingSizes = [Option<std::rc::Rc<Canvas>>; 3];
+pub type ListingSizes = [Option<std::rc::Rc<Canvas>>; 4];
 
 /// A file listing's icons by name at [`ListingIcons::sizes`]: each name is loaded once and its
 /// canvases shared by every entry wearing it.
@@ -18,9 +18,9 @@ pub struct ListingIcons {
     by_name: HashMap<String, ListingSizes>,
     device: i32,
     /// The sizes at the text size; None is [`LISTING_PX`].
-    px: Option<[i32; 3]>,
-    /// The sizes theme icons are fetched at; None is all three. Icon files always hold all three.
-    drawn: Option<[bool; 3]>,
+    px: Option<[i32; 4]>,
+    /// The sizes theme icons are fetched at; None is all four. Icon files always hold all four.
+    drawn: Option<[bool; 4]>,
     /// Fetched with [`IconCache::get_unread`] ([`ListingIcons::unread`]).
     unread: bool,
     /// Names wearing a blank stand-in at some size until [`ListingIcons::landed`].
@@ -38,14 +38,14 @@ impl ListingIcons {
     }
 
     /// Icons fetched at `px`, [`LISTING_PX`] grown with the text.
-    pub fn with_sizes(self, px: [i32; 3]) -> ListingIcons {
+    pub fn with_sizes(self, px: [i32; 4]) -> ListingIcons {
         let px = Some(px);
         ListingIcons { px, ..self }
     }
 
     /// Theme icons fetched only at the sizes a view draws, by index into
     /// [`ListingIcons::sizes`]; [`ListingIcons::draw`] adds sizes.
-    pub fn drawing(self, drawn: [bool; 3]) -> ListingIcons {
+    pub fn drawing(self, drawn: [bool; 4]) -> ListingIcons {
         let drawn = Some(drawn);
         ListingIcons { drawn, ..self }
     }
@@ -60,7 +60,7 @@ impl ListingIcons {
     }
 
     /// `name` from `cache` at the sizes it is held at: a theme icon at the drawn ones, an icon
-    /// file at all three. A theme name the theme lacks wears Reprise's own picture
+    /// file at all four. A theme name the theme lacks wears Reprise's own picture
     /// ([`standin`](crate::art::standin)), unless `own` is false.
     fn fetch(&mut self, cache: &mut IconCache, name: &str, own: bool) -> ListingSizes {
         let (k, sizes, file) = (self.device.max(1), self.sizes(), name.starts_with('/'));
@@ -87,7 +87,7 @@ impl ListingIcons {
     pub fn draw(
         &mut self,
         cache: &mut IconCache,
-        drawn: [bool; 3],
+        drawn: [bool; 4],
     ) -> Vec<(ListingSizes, ListingSizes)> {
         let Some(held) = self.drawn else {
             return Vec::new();
@@ -105,7 +105,7 @@ impl ListingIcons {
                 continue;
             }
             let mut new = sizes_held.clone();
-            for i in (0..3).filter(|&i| wider[i] && !held[i]) {
+            for i in (0..wider.len()).filter(|&i| wider[i] && !held[i]) {
                 let own = !name.starts_with('/');
                 new[i] = one(
                     cache,
@@ -122,13 +122,13 @@ impl ListingIcons {
     }
 
     /// The sizes each name is fetched at, in logical px.
-    pub fn sizes(&self) -> [i32; 3] {
+    pub fn sizes(&self) -> [i32; 4] {
         self.px.unwrap_or(LISTING_PX)
     }
 
     /// Fetches icons at `px` from now on; [`ListingIcons::refetch`] swaps the names already
     /// held. False when they already were.
-    pub fn set_sizes(&mut self, px: [i32; 3]) -> bool {
+    pub fn set_sizes(&mut self, px: [i32; 4]) -> bool {
         let old = self.sizes();
         self.px = Some(px);
         old != px
@@ -217,7 +217,7 @@ impl ListingIcons {
     pub fn put(
         &mut self,
         path: &str,
-        art: [Option<Canvas>; 3],
+        art: [Option<Canvas>; 4],
     ) -> Option<(ListingSizes, ListingSizes)> {
         let sizes = self.by_name.get_mut(path)?;
         let new = art.map(|c| c.map(std::rc::Rc::new));

@@ -301,7 +301,7 @@ pub(crate) struct Read {
     listed: Listed,
     icons: ReadIcons,
     /// The sizes the icon files were decoded at ([`shellview::listing_px`]).
-    sizes: [i32; 3],
+    sizes: [i32; 4],
     tree: Vec<(Place, foldertree::Kids)>,
     /// The first node on the way the listing did not wait for, still read on its thread: the
     /// tree's fill of that node ([`Explorer::tree_follow_with`]).
@@ -2479,7 +2479,7 @@ impl Explorer {
         items: Vec<Item>,
         groups: Vec<(String, usize)>,
         read_icons: ReadIcons,
-        sizes: [i32; 3],
+        sizes: [i32; 4],
         ctx: &mut Ctx,
     ) {
         let is_12h = reprisefs::locale::is_12h();
@@ -2527,13 +2527,14 @@ impl Explorer {
             .iter()
             .enumerate()
             .map(|(i, it)| {
-                let [icon, icon32, icon48] = icons.get(&mut ctx.icons, &names[i]);
+                let [icon, icon32, icon48, thumb_icon] = icons.get(&mut ctx.icons, &names[i]);
                 let mut e = Entry {
                     id: i as u64,
                     name: shown[i].clone(),
                     icon,
                     icon32,
                     icon48,
+                    thumb_icon,
                     // Thumbnails arrive later from the `thumbs` worker, or are carried over below.
                     thumb: None,
                     is_dir: it.is_dir,

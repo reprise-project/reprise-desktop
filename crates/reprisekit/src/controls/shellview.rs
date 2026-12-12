@@ -94,8 +94,9 @@ pub use crate::controls::shellgrid::{
 /// One file or folder. The host fills the fields its modes need: `icon`
 /// for List and Details (16 px, or [`list_icon_px`] grown with the text), `icon32` for Icons
 /// (and List and Details when it fits their icon column, [`list_icon`]),
-/// `icon48` for Tiles, `thumb` for Thumbnails. `id` is the host's own handle (a `filedlg::FolderId`
-/// for a directory, whatever it keys its files by otherwise); reprisekit only carries it.
+/// `icon48` for Tiles, `thumb` for Thumbnails, and `thumb_icon` ([`THUMB_INNER`]) where Thumbnails
+/// has no picture. `id` is the host's own handle (a `filedlg::FolderId` for a directory, whatever
+/// it keys its files by otherwise); reprisekit only carries it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Entry {
     pub id: u64,
@@ -103,6 +104,7 @@ pub struct Entry {
     pub icon: Option<std::rc::Rc<Canvas>>,
     pub icon32: Option<std::rc::Rc<Canvas>>,
     pub icon48: Option<std::rc::Rc<Canvas>>,
+    pub thumb_icon: Option<std::rc::Rc<Canvas>>,
     pub thumb: Option<std::rc::Rc<Canvas>>,
     pub is_dir: bool,
     /// A shortcut: gets `iconview::shortcut_overlay` in the three icon modes. A
@@ -148,14 +150,15 @@ impl Space {
 /// [`ListingIcons::refetch`](crate::icontheme::ListingIcons::refetch) and
 /// [`put`](crate::icontheme::ListingIcons::put) give them; the rest keep theirs.
 pub fn swap_icons(entries: &mut [Entry], swaps: &[(ListingSizes, ListingSizes)]) {
-    let first = |s: [&Option<Rc<Canvas>>; 3]| s.into_iter().flatten().next().map(Rc::as_ptr);
+    let first = |s: [&Option<Rc<Canvas>>; 4]| s.into_iter().flatten().next().map(Rc::as_ptr);
     let new: HashMap<*const Canvas, &ListingSizes> = swaps
         .iter()
-        .filter_map(|(old, new)| Some((first([&old[0], &old[1], &old[2]])?, new)))
+        .filter_map(|(old, new)| Some((first(old.each_ref())?, new)))
         .collect();
     for e in entries {
-        if let Some(n) = first([&e.icon, &e.icon32, &e.icon48]).and_then(|p| new.get(&p)) {
-            [e.icon, e.icon32, e.icon48] = (*n).clone();
+        let worn = [&e.icon, &e.icon32, &e.icon48, &e.thumb_icon];
+        if let Some(n) = first(worn).and_then(|p| new.get(&p)) {
+            [e.icon, e.icon32, e.icon48, e.thumb_icon] = (*n).clone();
         }
     }
 }
@@ -419,14 +422,15 @@ pub fn list_icon_px(u: TextUnits) -> i32 {
 }
 
 /// The sizes a host fetches a listing's icons at for text size `u`
-/// ([`crate::icontheme::ListingIcons::sizes`]): List and Details' ([`list_icon_px`]), Icons and
-/// Thumbnails' ([`crate::controls::iconview::grid_icon_px`]), then Tiles' 48 px.
-pub fn listing_px(u: TextUnits) -> [i32; 3] {
+/// ([`crate::icontheme::ListingIcons::sizes`]): List and Details' ([`list_icon_px`]), Icons'
+/// ([`crate::controls::iconview::grid_icon_px`]), Tiles' 48 px, then Thumbnails' [`THUMB_INNER`].
+pub fn listing_px(u: TextUnits) -> [i32; 4] {
     let tiles = crate::icontheme::LISTING_PX[2];
     [
         list_icon_px(u),
         crate::controls::iconview::grid_icon_px(u),
         tiles,
+        THUMB_INNER as i32,
     ]
 }
 
@@ -440,11 +444,12 @@ pub fn list_icon(e: &Entry, slot: i32, s: i32) -> Option<&std::rc::Rc<Canvas>> {
 
 /// The [`ListingIcons::sizes`](crate::icontheme::ListingIcons::sizes) `mode` draws an entry's
 /// icon at: List and Details draw `icon`, fetched at their column's size.
-pub fn drawn_sizes(mode: Mode) -> [bool; 3] {
+pub fn drawn_sizes(mode: Mode) -> [bool; 4] {
     match mode {
-        Mode::List | Mode::Details => [true, false, false],
-        Mode::Icons | Mode::Thumbnails => [false, true, false],
-        Mode::Tiles => [false, false, true],
+        Mode::List | Mode::Details => [true, false, false, false],
+        Mode::Icons => [false, true, false, false],
+        Mode::Tiles => [false, false, true, false],
+        Mode::Thumbnails => [false, false, false, true],
     }
 }
 
@@ -460,8 +465,8 @@ impl Hit {
 
 /// A six-entry view in `mode`, `grouped` splitting it into "Folders" and
 /// "Files": one entry selected and focused, one cut, one a shortcut, and flat
-/// coloured squares for icons, so each mode shows where its icon and label go.
-/// Used by `examples/gallery.rs` and the preview test.
+/// coloured squares for icons (Thumbnails gives the folders no picture), so each mode shows
+/// where its icon and label go. Used by `examples/gallery.rs` and the preview test.
 pub fn sample(mode: Mode, grouped: bool) -> ShellView {
     let square = |n: u32, c: Color| {
         let mut sq = Canvas::new(n, n);
@@ -489,7 +494,8 @@ pub fn sample(mode: Mode, grouped: bool) -> ShellView {
                 icon: Some(square(16, tint).into()),
                 icon32: Some(std::rc::Rc::new(square(32, tint))),
                 icon48: Some(std::rc::Rc::new(square(48, tint))),
-                thumb: Some(square(80, tint).into()),
+                thumb_icon: is_dir.then(|| square(THUMB_INNER, tint).into()),
+                thumb: (!is_dir).then(|| square(80, tint).into()),
                 is_dir: *is_dir,
                 link: i == 5,
                 cut: i == 4,

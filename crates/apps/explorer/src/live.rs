@@ -230,7 +230,7 @@ impl Explorer {
 
     /// The [`shellview::drawn_sizes`] of the view, and the 48 px the details pane draws the
     /// selection at under the shell layout.
-    pub(crate) fn drawn_sizes(&self) -> [bool; 3] {
+    pub(crate) fn drawn_sizes(&self) -> [bool; 4] {
         let mut drawn = shellview::drawn_sizes(self.sv.mode);
         drawn[2] |= self.shell_on;
         drawn
@@ -1478,28 +1478,61 @@ pub(crate) mod tests {
         let i = index_of(&ex, "sub");
         let widths = |ex: &Explorer| {
             let e = &ex.sv.entries[i];
-            [&e.icon, &e.icon32, &e.icon48].map(|c| c.as_ref().map(|c| c.width))
+            [&e.icon, &e.icon32, &e.icon48, &e.thumb_icon].map(|c| c.as_ref().map(|c| c.width))
         };
         assert_eq!(ex.sv.mode, Mode::Tiles);
-        assert_eq!(widths(&ex), [None, None, Some(48)]);
+        assert_eq!(widths(&ex), [None, None, Some(48), None]);
 
         for (mode, px) in [
             (Mode::Icons, 32),
             (Mode::List, 16),
             (Mode::Details, 16),
-            (Mode::Thumbnails, 32),
+            (Mode::Thumbnails, 94),
             (Mode::Tiles, 48),
         ] {
             ex.run(crate::commands::Command::Mode(mode), &mut ctx);
             let e = &ex.sv.entries[i];
             let drawn = match mode {
                 Mode::List | Mode::Details => shellview::list_icon(e, 16, 1),
-                Mode::Icons | Mode::Thumbnails => e.icon32.as_ref(),
+                Mode::Icons => e.icon32.as_ref(),
+                Mode::Thumbnails => e.thumb_icon.as_ref(),
                 Mode::Tiles => e.icon48.as_ref(),
             };
             assert_eq!(drawn.map(|c| c.width), Some(px), "{mode:?}");
         }
-        assert_eq!(widths(&ex), [Some(16), Some(32), Some(48)]);
+        assert_eq!(widths(&ex), [Some(16), Some(32), Some(48), Some(94)]);
+    }
+
+    #[test]
+    fn a_folder_in_thumbnails_fills_most_of_its_frame_at_scale_1_and_2() {
+        const INK: u32 = 0xff20_8040;
+        let root = tempfile::tempdir().expect("a temp dir");
+        let mut ctx = test_ctx();
+        ctx.icons = chrome_theme(root.path());
+        let dir = tempfile::tempdir().expect("a temp dir");
+        std::fs::create_dir(dir.path().join("sub")).expect("mkdir");
+        let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        ex.run(crate::commands::Command::Mode(Mode::Thumbnails), &mut ctx);
+        for s in [1, 2] {
+            ctx.icons.set_scale(s);
+            ex.follow_scale(s, &mut ctx);
+            let sl = ex.view_layout(ex.layout(&ctx).view, &ctx);
+            let cell = sl.cells[index_of(&ex, "sub")];
+            let mut c = Canvas::with_scale(792, 573, s);
+            ctx.at_scale(s, |ctx| crate::window::draw(&ex, &mut c, ctx));
+            let (dw, y) = (
+                c.device_size().0 as i32,
+                (cell.y + shellview::THUMB_FRAME / 2) * s,
+            );
+            let inked = ((cell.x * s)..(cell.right() * s))
+                .filter(|&x| c.pixels[(y * dw + x) as usize] == INK)
+                .count() as i32;
+            assert!(
+                inked * 4 >= shellview::THUMB_FRAME * s * 3,
+                "the folder spans at least 3/4 of the {} px frame at scale {s}, got {inked}",
+                shellview::THUMB_FRAME * s
+            );
+        }
     }
 
     fn glass_ctx() -> Ctx {

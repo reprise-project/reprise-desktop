@@ -3276,26 +3276,30 @@ fn a_listing_fetches_the_drawn_sizes_and_adds_a_new_views() {
         );
     }
     let mut cache = IconCache::new(IconTheme::load("test", std::slice::from_ref(&root)));
-    let mut icons = ListingIcons::default().drawing([false, false, true]);
+    let mut icons = ListingIcons::default().drawing([false, false, true, false]);
     let held = icons.get(&mut cache, "app");
     let width = |s: &ListingSizes| s.clone().map(|c| c.map(|c| c.width));
-    assert_eq!(width(&held), [None, None, Some(48)]);
-    assert!(icons.draw(&mut cache, [false, false, true]).is_empty());
+    assert_eq!(width(&held), [None, None, Some(48), None]);
+    assert!(
+        icons
+            .draw(&mut cache, [false, false, true, false])
+            .is_empty()
+    );
 
-    let swaps = icons.draw(&mut cache, [true, false, false]);
+    let swaps = icons.draw(&mut cache, [true, false, false, false]);
     assert_eq!(swaps.len(), 1);
     let (old, new) = &swaps[0];
     assert!(std::rc::Rc::ptr_eq(
         old[2].as_ref().unwrap(),
         held[2].as_ref().unwrap()
     ));
-    assert_eq!(width(new), [Some(16), None, Some(48)]);
+    assert_eq!(width(new), [Some(16), None, Some(48), None]);
     assert!(std::rc::Rc::ptr_eq(
         new[2].as_ref().unwrap(),
         held[2].as_ref().unwrap()
     ));
     let other = icons.get(&mut cache, "other-app");
-    assert_eq!(width(&other), [Some(16), None, Some(48)]);
+    assert_eq!(width(&other), [Some(16), None, Some(48), None]);
     assert!(
         other[2].as_ref().unwrap().pixels
             == crate::art::standin::draw(&["other-app"], 48, 1).pixels,
@@ -3344,7 +3348,7 @@ fn an_unread_listing_wears_a_stand_in_until_its_svg_lands() {
     assert!(blank(&held) && blank(&broken), "blank stand-ins");
     assert_eq!(
         held.clone().map(|c| c.map(|c| c.width)),
-        [Some(16), Some(32), Some(48)]
+        [Some(16), Some(32), Some(48), Some(94)]
     );
     assert!(icons.waits());
     assert!(cache.is_empty(), "nothing decoded");
@@ -3358,7 +3362,7 @@ fn an_unread_listing_wears_a_stand_in_until_its_svg_lands() {
     let art: Vec<_> = (cache.take_wanted().into_iter())
         .map(|(n, px)| (n.clone(), px, load_icon(&theme, &n, px, 1)))
         .collect();
-    assert_eq!(art.len(), 6, "both names at three sizes");
+    assert_eq!(art.len(), 8, "both names at four sizes");
     cache.put_icons(&theme, art);
     let (swaps, refused) = icons.landed(&mut cache);
     assert_eq!(refused, ["broken"]);
