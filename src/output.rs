@@ -864,6 +864,7 @@ impl State {
         crate::tooltip::output_gone(self);
         crate::miniview::output_gone(self);
         self.relayout_desktop();
+        self.sync_x11_scale();
         // An output's scale can change under a window (wlr-randr --scale).
         // X11 menus and tooltips keep the client's own placement.
         let mapped: Vec<WindowId> = self

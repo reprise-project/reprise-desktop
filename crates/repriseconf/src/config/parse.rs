@@ -1007,6 +1007,9 @@ impl Config {
         if let Some(on) = display.shm_gpu_copy {
             cfg.shm_gpu_copy = on;
         }
+        if let Some(on) = display.xwayland_native_scale {
+            cfg.xwayland_native_scale = on;
+        }
         if let Some(gpu) = display.gpu {
             let path = std::path::PathBuf::from(&gpu);
             if !path.is_absolute() {

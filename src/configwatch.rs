@@ -509,6 +509,9 @@ pub fn reload(state: &mut State, cfg: Config) {
     if old.shm_gpu_copy != state.config.shm_gpu_copy {
         crate::backend::shm_gpu_copy_changed(state);
     }
+    if old.xwayland_native_scale != state.config.xwayland_native_scale {
+        state.sync_x11_scale();
+    }
     if old.auto_rotate != state.config.auto_rotate {
         crate::autorotate::config_changed(state);
     }

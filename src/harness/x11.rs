@@ -47,6 +47,16 @@ pub fn make_socket_dir() {
     }
 }
 
+impl X11Client {
+    pub fn conn(&self) -> &RustConnection {
+        &self.conn
+    }
+
+    pub fn root(&self) -> u32 {
+        self.root
+    }
+}
+
 impl Harness {
     /// An X client on a display of the harness's own, Xwayland started for it; None where no
     /// Xwayland is installed.

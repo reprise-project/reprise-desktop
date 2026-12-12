@@ -47,6 +47,9 @@ pub enum Req {
     },
     /// A child of the root went (the event thread's): count the programs again.
     Recount,
+    /// Set `Xft.dpi` in the root's `RESOURCE_MANAGER`, or put back the value it had before the
+    /// first one for None.
+    Dpi(Option<u32>),
 }
 
 pub enum Back {
@@ -217,6 +220,8 @@ fn run(
         .map(drop)
     };
     let mut focused = None;
+    // The `Xft.dpi` value the resources had before the first `Req::Dpi(Some)` wrote one.
+    let mut user_dpi: Option<Option<String>> = None;
     let wm_window = conn
         .get_property(
             false,
@@ -350,6 +355,19 @@ fn run(
                 }
             }
             Req::Recount => {}
+            Req::Dpi(dpi) => {
+                let value = match dpi {
+                    Some(dpi) => Some(dpi.to_string()),
+                    None => user_dpi.clone().flatten(),
+                };
+                match set_xft_dpi(&conn, root, value.as_deref()) {
+                    Ok(_) if dpi.is_none() => user_dpi = None,
+                    Ok(had) => {
+                        user_dpi.get_or_insert(had);
+                    }
+                    Err(e) => log::warn!("X11 Xft.dpi: {e}"),
+                }
+            }
             Req::KillOwner { window, pid } if !can_count => {
                 log::info!("x11 window {window:#x}: no X-Resource to confirm pid {pid}; kept");
             }
@@ -386,6 +404,49 @@ fn run(
             }
         }
     }
+}
+
+/// The longest `RESOURCE_MANAGER` rewritten, in 32-bit units; a longer one is left as it is.
+const MAX_RESOURCES_LEN: u32 = 1 << 16;
+
+/// Writes `RESOURCE_MANAGER` on `root` with its `Xft.dpi` line set to `value`
+/// ([`super::scale::with_xft_dpi`]), under a server grab so no `xrdb -merge` lands between the
+/// read and the write; the value the line had.
+fn set_xft_dpi(
+    conn: &RustConnection,
+    root: u32,
+    value: Option<&str>,
+) -> Result<Option<String>, Box<dyn std::error::Error>> {
+    conn.grab_server()?;
+    let rewrite = || -> Result<Option<String>, Box<dyn std::error::Error>> {
+        let old = conn
+            .get_property(
+                false,
+                root,
+                AtomEnum::RESOURCE_MANAGER,
+                AtomEnum::STRING,
+                0,
+                MAX_RESOURCES_LEN,
+            )?
+            .reply()?;
+        // Also a property of another type, which answers with no value and its whole length after.
+        if old.bytes_after > 0 {
+            return Err("RESOURCE_MANAGER is too long or not a string; left as it is".into());
+        }
+        let (new, had) = super::scale::with_xft_dpi(std::str::from_utf8(&old.value)?, value);
+        conn.change_property8(
+            PropMode::REPLACE,
+            root,
+            AtomEnum::RESOURCE_MANAGER,
+            AtomEnum::STRING,
+            new.as_bytes(),
+        )?;
+        Ok(had)
+    };
+    let had = rewrite();
+    conn.ungrab_server()?;
+    conn.flush()?;
+    had
 }
 
 /// Ask XKB for a `BellNotify` on every bell; without XKB, X11 bells go unheard.

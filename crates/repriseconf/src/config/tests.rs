@@ -324,6 +324,16 @@ fn the_shm_gpu_copy_is_off_unless_turned_on() {
 }
 
 #[test]
+fn x11_programs_draw_at_scale_1_unless_native_scale_is_turned_on() {
+    assert!(!Config::default().xwayland_native_scale);
+    assert!(
+        Config::parse("[display]\nxwayland_native_scale = true\n")
+            .unwrap()
+            .xwayland_native_scale
+    );
+}
+
+#[test]
 fn overlay_planes_are_on_unless_turned_off() {
     assert!(Config::default().overlay_planes);
     assert!(
