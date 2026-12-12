@@ -51,7 +51,7 @@ pub const NAVY: Scheme = Scheme {
         task_pressed: Color::rgb(0xFF, 0xFF, 0xFF),
         greyed_label: Color::rgb(0x9E, 0x9F, 0x8F),
         group_label: Color::rgb(0x01, 0x3A, 0xD0),
-        calendar_letters: Color::rgb(0xD7, 0xE1, 0xF8),
+        calendar_letters: Color::rgb(0x00, 0x14, 0x5F),
         toolbar_pressed: Color::rgb(0xFF, 0xFF, 0xFF),
         toolbar_disabled: Color::rgb(0xAA, 0xA7, 0x96),
         toolbar_drop_disabled: Color::rgb(0xC7, 0xC7, 0xC0),

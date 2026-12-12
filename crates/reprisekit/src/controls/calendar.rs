@@ -1069,7 +1069,7 @@ mod tests {
 
     /// Blue's weekday band is the scheme's inactive title colour edge to edge under its letters, in use and greyed alike; the "S" starts 5 px into the band, 6 rows down.
     #[test]
-    fn a_blue_calendar_band_is_blue_with_pale_letters_greyed_or_not() {
+    fn a_blue_calendar_band_is_blue_with_dark_letters_greyed_or_not() {
         crate::pins::fonts();
         let theme = crate::interfaces::theme_for(crate::interface::Interface::Blue);
         let text = TextRenderer::load(&FontConfig::default());

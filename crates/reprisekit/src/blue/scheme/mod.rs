@@ -710,6 +710,23 @@ mod tests {
     }
 
     #[test]
+    fn ember_labels_and_links_are_not_blue() {
+        for dark in [false, true] {
+            let s = Tone::new(Variant::Ember, dark).scheme();
+            for (what, c) in [
+                ("group label", s.inks.group_label),
+                ("link", s.system.hot_light),
+            ] {
+                let [_, _, b] = crate::oklab::lab_of(c);
+                assert!(
+                    b > -0.02,
+                    "dark {dark}: Ember's {what} is not blue, got {c:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn every_face_is_filled() {
         for v in Tone::ALL {
             let s = v.scheme();
