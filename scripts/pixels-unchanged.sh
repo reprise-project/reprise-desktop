@@ -130,19 +130,21 @@ prune_old_bases() {
 
 # Ignored tests that draw no PNG: session-bus tests claim live bus names, encoders fail on
 # an old BASE without a GPU, and the rest time or probe the machine (typing_cost for minutes).
+# Tests ignored with a reason starting "timing" are skipped through timing_tests below.
 skips=(
     --skip _on_a_session_bus --skip encode::
-    --skip greeterview::tests::typing_cost
-    --skip taskbarview::tests::bar_redraw_cost
-    --skip notifysheet::tests::droplets::opening_frame_cost
     --skip notifysheet::tests::droplets::droplet_memory
-    --skip notifysheet::tests::repaint::stack_paint_cost
-    --skip logon::transition::tests::transition_frame_cost
-    --skip logon::transition::tests::click_and_settle_cost
-    --skip glass::clock::tests::bench_glass_clock
     --skip a_jxl_encode_refused_any_one_allocation_fails_without_aborting
     --skip devices::tests::this_machine
 )
+
+# timing_tests TREE: the name of each test in TREE marked #[ignore = "timing..."]. They
+# are meant for --profile vm and run for minutes in a debug build.
+timing_tests() {
+    git -C "$1" grep -h -A3 -E '#\[ignore = "timing' -- '*.rs' |
+        sed -nE 's/^[[:space:]]*(pub )?(async )?fn ([A-Za-z0-9_]+).*/\3/p' |
+        sort -u
+}
 
 # render TREE OUT: copy every PNG the tree writes into target/ to OUT. Failure
 # prints the log tail first, since the work directory is trap-deleted.
@@ -153,13 +155,15 @@ render() {
     local glog="$work/gallery-$(basename "$out").log"
     local tlog="$work/test-$(basename "$out").log"
     touch "$stamp"
+    local -a tskips=() name
+    while read -r name; do tskips+=(--skip "$name"); done < <(timing_tests "$tree")
     (
         cd "$tree"
         export REPRISE_GALLERY_THREADS=${CARGO_BUILD_JOBS:-$(nproc)}
         REPRISE_SCHEME=all REPRISE_GALLERY_LOOK=classic \
             cargo run -q -p reprisekit --example gallery >"$glog" 2>&1 ||
             { echo "gallery render failed in $tree"; tail -n 60 "$glog"; exit 1; }
-        cargo test -q --workspace --lib --bins --tests -- --ignored "${skips[@]}" \
+        cargo test -q --workspace --lib --bins --tests -- --ignored "${skips[@]}" "${tskips[@]}" \
             >"$tlog" 2>&1 ||
             { echo "preview tests failed in $tree"; tail -n 60 "$tlog"; exit 1; }
         find target -maxdepth 1 -name '*.png' -newer "$stamp" -exec cp -t "$out" {} +
