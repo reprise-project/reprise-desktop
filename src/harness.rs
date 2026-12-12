@@ -1160,6 +1160,32 @@ impl Harness {
         self.roundtrip(c);
     }
 
+    /// `c` locks the pointer on `t`'s surface, `oneshot` or persistent, with cursor position hint
+    /// `(x, y)` committed.
+    pub fn lock_pointer(
+        &mut self,
+        c: &mut TestClient,
+        t: Toplevel,
+        oneshot: bool,
+        (x, y): (f64, f64),
+    ) {
+        use wayland_protocols::wp::pointer_constraints::zv1::client::zwp_pointer_constraints_v1::{
+            Lifetime, ZwpPointerConstraintsV1,
+        };
+        let constraints: ZwpPointerConstraintsV1 = c.bind("zwp_pointer_constraints_v1", 1);
+        let surface = c.side.shells[t.shell].surface.clone();
+        let pointer = c.side.pointer.clone().expect("wl_pointer");
+        let lifetime = if oneshot {
+            Lifetime::Oneshot
+        } else {
+            Lifetime::Persistent
+        };
+        let lock = constraints.lock_pointer(&surface, &pointer, None, lifetime, &c.qh(), ());
+        lock.set_cursor_position_hint(x, y);
+        surface.commit();
+        self.roundtrip(c);
+    }
+
     /// The `wl_output` `c` bound as it connected for the output named `name`.
     pub fn bound_output(&self, c: &TestClient, name: &str) -> WlOutput {
         use smithay::reexports::wayland_server::protocol::wl_output::WlOutput as ServerOutput;
@@ -2885,6 +2911,7 @@ wc::delegate_noop!(ClientSide: ignore wayland_protocols::xdg::dialog::v1::client
 wc::delegate_noop!(ClientSide: ignore WlCompositor);
 wc::delegate_noop!(ClientSide: ignore wayland_protocols::wp::pointer_constraints::zv1::client::zwp_pointer_constraints_v1::ZwpPointerConstraintsV1);
 wc::delegate_noop!(ClientSide: ignore wayland_protocols::wp::pointer_constraints::zv1::client::zwp_confined_pointer_v1::ZwpConfinedPointerV1);
+wc::delegate_noop!(ClientSide: ignore wayland_protocols::wp::pointer_constraints::zv1::client::zwp_locked_pointer_v1::ZwpLockedPointerV1);
 wc::delegate_noop!(ClientSide: ignore wc::protocol::wl_subcompositor::WlSubcompositor);
 wc::delegate_noop!(ClientSide: ignore wc::protocol::wl_subsurface::WlSubsurface);
 wc::delegate_noop!(ClientSide: ignore wayland_protocols::wp::idle_inhibit::zv1::client::zwp_idle_inhibit_manager_v1::ZwpIdleInhibitManagerV1);
