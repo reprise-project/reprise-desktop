@@ -1,9 +1,10 @@
 //! The scale X11 programs draw at. Off (`[display] xwayland_native_scale = false`) it is 1 and X11
 //! coordinates are layout coordinates. On, Xwayland's client scale is the largest whole output
 //! scale: Smithay's window manager, seat and outputs then map every X11 position and size through
-//! it, the X screen is in device pixels, and `Xft.dpi` in `RESOURCE_MANAGER` tells toolkits to
-//! draw that much larger. X has one screen, so a lower-scale output shows X11 programs scaled down,
-//! as it does everything Reprise draws at the next whole scale.
+//! it, the X screen is in device pixels, and `Xft.dpi` in `RESOURCE_MANAGER` and XSETTINGS
+//! (`xsettings`) tell toolkits to draw that much larger. X has one screen, so a lower-scale
+//! output shows X11 programs scaled down, as it does everything Reprise draws at the next whole
+//! scale.
 
 use smithay::{reexports::wayland_server::Client, xwayland::XWaylandClientData};
 
@@ -11,7 +12,7 @@ use crate::compositor::State;
 use crate::window::Kind;
 
 /// `Xft.dpi` at scale 1.
-const BASE_DPI: f64 = 96.0;
+const BASE_DPI: u32 = 96;
 
 /// The client scale for Xwayland: the largest of the outputs' whole scales (`whole`) when `on`.
 pub(super) fn wanted(on: bool, whole: impl IntoIterator<Item = i32>) -> f64 {
@@ -21,9 +22,15 @@ pub(super) fn wanted(on: bool, whole: impl IntoIterator<Item = i32>) -> f64 {
     f64::from(whole.into_iter().max().unwrap_or(1).max(1))
 }
 
-/// `Xft.dpi` for client scale `scale`; None at 1, which leaves the resources alone.
-pub(super) fn xft_dpi(scale: f64) -> Option<u32> {
-    (scale != 1.0).then(|| (BASE_DPI * scale).round() as u32)
+/// The whole scale X11 programs are told for client scale `scale`; None at 1, which tells them
+/// nothing and leaves the resources and XSETTINGS alone.
+pub(super) fn told(scale: f64) -> Option<u32> {
+    (scale != 1.0).then(|| scale.round() as u32)
+}
+
+/// `Xft.dpi` at whole scale `scale`.
+pub(super) fn xft_dpi(scale: u32) -> u32 {
+    BASE_DPI.saturating_mul(scale)
 }
 
 /// `RESOURCE_MANAGER`'s text `resources` with its `Xft.dpi` line set to `value`, or dropped for
@@ -106,16 +113,19 @@ impl State {
         self.sync_x11_dpi();
     }
 
-    /// Writes [`xft_dpi`] into the running server's resources when it differs from what was
-    /// written; nothing is written while it stays at scale 1.
+    /// Tells the running server's programs [`told`] through `Xft.dpi` and XSETTINGS when it
+    /// differs from what they were told; nothing is written while it stays at scale 1.
     pub(super) fn sync_x11_dpi(&mut self) {
-        let dpi = xft_dpi(self.x11_scale());
-        let Some(helper) = &self.xwayland.helper else {
+        let told = told(self.x11_scale());
+        let Some(wm) = &mut self.xwayland.wm else {
             return;
         };
-        if dpi != self.xwayland.dpi {
-            helper.send(super::helper::Req::Dpi(dpi));
-            self.xwayland.dpi = dpi;
+        if told != self.xwayland.told {
+            if let Some(helper) = &self.xwayland.helper {
+                helper.send(super::helper::Req::Dpi(told.map(xft_dpi)));
+            }
+            super::xsettings::publish(wm, told);
+            self.xwayland.told = told;
         }
     }
 }
@@ -212,6 +222,47 @@ mod tests {
         String::from_utf8(r.value).unwrap()
     }
 
+    /// The serial and settings (name, last-change serial, integer) the `_XSETTINGS_S0` owner
+    /// publishes, sorted by name. Panics on a byte order other than this machine's, a non-integer
+    /// setting, non-zero padding or trailing bytes.
+    fn xsettings(conn: &RustConnection) -> (u32, Vec<(String, u32, i32)>) {
+        let atom = |name: &[u8]| conn.intern_atom(false, name).unwrap().reply().unwrap().atom;
+        let owner = (conn.get_selection_owner(atom(b"_XSETTINGS_S0")).unwrap())
+            .reply()
+            .unwrap()
+            .owner;
+        assert_ne!(owner, x11rb::NONE, "a window owns _XSETTINGS_S0");
+        let settings = atom(b"_XSETTINGS_SETTINGS");
+        let b = (conn.get_property(false, owner, settings, settings, 0, 1 << 10))
+            .unwrap()
+            .reply()
+            .unwrap()
+            .value;
+        let word = |at: usize| u32::from_ne_bytes(b[at..at + 4].try_into().unwrap());
+        assert_eq!(b[..4], [u8::from(cfg!(target_endian = "big")), 0, 0, 0]);
+        let (serial, n) = (word(4), word(8));
+        let (mut at, mut out) = (12, Vec::new());
+        for _ in 0..n {
+            assert_eq!(b[at..at + 2], [0, 0], "an integer setting");
+            let len = usize::from(u16::from_ne_bytes([b[at + 2], b[at + 3]]));
+            let name = String::from_utf8(b[at + 4..at + 4 + len].to_vec()).unwrap();
+            let end = (at + 4 + len).next_multiple_of(4);
+            assert!(b[at + 4 + len..end].iter().all(|&p| p == 0), "zero padding");
+            out.push((name, word(end), word(end + 4).cast_signed()));
+            at = end + 8;
+        }
+        assert_eq!(at, b.len(), "nothing after the last setting");
+        out.sort();
+        (serial, out)
+    }
+
+    /// [`xsettings`] when scale `scale` was published at `serial`.
+    fn published(serial: u32, scale: u32) -> (u32, Vec<(String, u32, i32)>) {
+        let settings = super::super::xsettings::settings(scale);
+        let settings = settings.map(|(name, v)| (name.to_owned(), serial, v));
+        (serial, settings.into())
+    }
+
     /// An override-redirect window of `x` at (`at`) sized `size` in X pixels, as a menu opens,
     /// and the Reprise window that shows for it.
     fn x_menu(h: &mut Harness, x: &X11Client, at: (i16, i16), size: (u16, u16)) -> WindowId {
@@ -280,6 +331,8 @@ mod tests {
             resources(c, x.root())
         });
         assert_eq!(got, "Xft.dpi:\t192\n", "toolkits are told 96 dpi per scale");
+        let got = x_answer(&mut h, &x, &published(1, 2), xsettings);
+        assert_eq!(got, published(1, 2), "XSETTINGS says scale 2 at 192 dpi");
     }
 
     #[test]
@@ -320,6 +373,35 @@ mod tests {
         assert_eq!(h.state.win(w).unwrap().client_size(), (200, 150));
         let got = x_answer(&mut h, &x, &String::new(), |c| resources(c, x.root()));
         assert_eq!(got, "", "Xft.dpi goes back to unset");
+        let got = x_answer(&mut h, &x, &(2, vec![]), xsettings);
+        assert_eq!(got, (2, vec![]), "XSETTINGS says nothing at scale 1");
+    }
+
+    #[test]
+    fn a_larger_output_scale_publishes_new_xsettings_under_the_next_serial_at_once() {
+        let mut h = at_scale_2(true);
+        let Some(x) = h.connect_x11() else {
+            return;
+        };
+        let got = x_answer(&mut h, &x, &published(1, 2), xsettings);
+        assert_eq!(got, published(1, 2));
+        let out = h.state.scene.outputs()[0].clone();
+        out.change_current_state(None, None, Some(Scale::Integer(3)), None);
+        h.state.update_layout();
+        // The loop is not turned here: the update reaches the X server without another request.
+        let end = std::time::Instant::now() + crate::harness::CEILING;
+        let got = loop {
+            let got = xsettings(x.conn());
+            if got == published(2, 3) || std::time::Instant::now() >= end {
+                break got;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        };
+        assert_eq!(
+            got,
+            published(2, 3),
+            "scale 3 at 288 dpi under the next serial"
+        );
     }
 
     #[test]
@@ -404,6 +486,7 @@ mod tests {
             !resources(x.conn(), x.root()).contains("Xft.dpi"),
             "the resources are left alone"
         );
+        assert_eq!(xsettings(x.conn()), (0, vec![]), "XSETTINGS stays empty");
     }
 
     #[test]
@@ -416,9 +499,9 @@ mod tests {
 
     #[test]
     fn xft_dpi_is_96_per_scale_and_unset_at_scale_1() {
-        assert_eq!(xft_dpi(1.0), None);
-        assert_eq!(xft_dpi(2.0), Some(192));
-        assert_eq!(xft_dpi(3.0), Some(288));
+        assert_eq!(told(1.0), None);
+        assert_eq!(told(2.0).map(xft_dpi), Some(192));
+        assert_eq!(told(3.0).map(xft_dpi), Some(288));
     }
 
     #[test]
