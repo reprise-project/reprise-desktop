@@ -209,6 +209,12 @@ pub fn issued(renderer: &GlesRenderer, sync: &SyncPoint) {
         .issued(sync.clone(), Instant::now());
 }
 
+/// How many renders `renderer` issued are held: none is forgotten until the next `ready`.
+#[cfg(test)]
+pub fn held(renderer: &GlesRenderer) -> usize {
+    renders(renderer).borrow().pending.len()
+}
+
 /// Err while a render `renderer` issued is lost (`Renders::lost`). A render off the screen's
 /// pace gives up then: building its elements writes textures the lost render reads, and the
 /// driver waits for that render first.

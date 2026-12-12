@@ -668,6 +668,8 @@ struct ShmCopy {
     size: Size<i32, Physical>,
     /// The parts of the picture the client's buffer takes; the rest it holds already.
     copied: Vec<Rectangle<i32, Buffer>>,
+    /// Whether the read of the slot is queued.
+    queued: bool,
 }
 
 /// The rows of a `size` picture that `rects` reach.
@@ -710,19 +712,14 @@ fn draw(
                 .render_output(renderer, &mut fb, 0, elements, clear)
                 .map_err(|e| format!("{e:?}"))?;
             drop(fb);
-            slot.read(renderer, 0..size.h)?;
-            let sync = crate::gpufence::sync_now(renderer)?;
-            crate::gpufence::issued(renderer, &sync);
-            Ok(Drawn {
-                sync,
-                shm: Some(ShmCopy {
-                    buffer: buffer.clone(),
-                    slot,
-                    size,
-                    copied: vec![whole(size)],
-                }),
-                damage: vec![whole(size)],
-            })
+            let copy = ShmCopy {
+                buffer: buffer.clone(),
+                slot,
+                size,
+                copied: vec![whole(size)],
+                queued: false,
+            };
+            shm_drawn(renderer, copy, vec![whole(size)])
         }
     }
 }
@@ -765,22 +762,35 @@ fn draw_region(
             };
             let _ = paint(renderer, &mut fb, view, drawing, drawn, effects)?;
             drop(fb);
-            let copied: Vec<_> = region.iter().map(|r| to_buffer(view, *r)).collect();
-            slot.read(renderer, rows_of(&copied, size))?;
-            let sync = crate::gpufence::sync_now(renderer)?;
-            crate::gpufence::issued(renderer, &sync);
-            Ok(Drawn {
-                sync,
-                shm: Some(ShmCopy {
-                    buffer: buffer.clone(),
-                    slot,
-                    size,
-                    copied,
-                }),
-                damage: Vec::new(),
-            })
+            let copy = ShmCopy {
+                buffer: buffer.clone(),
+                slot,
+                size,
+                copied: region.iter().map(|r| to_buffer(view, *r)).collect(),
+                queued: false,
+            };
+            shm_drawn(renderer, copy, Vec::new())
         }
     }
+}
+
+/// A capture rendered into `copy`'s slot, its read queued behind the render, or left for
+/// `when_done` on a renderer that reads only once the render is done.
+fn shm_drawn(
+    renderer: &mut GlesRenderer,
+    mut copy: ShmCopy,
+    damage: Vec<Rectangle<i32, Buffer>>,
+) -> Result<Drawn, String> {
+    if !crate::readback::after_render(renderer) {
+        copy.read(renderer)?;
+    }
+    let sync = crate::gpufence::sync_now(renderer)?;
+    crate::gpufence::issued(renderer, &sync);
+    Ok(Drawn {
+        sync,
+        shm: Some(copy),
+        damage,
+    })
 }
 
 /// Draws `elements` over `clear` into `fb` where `region` (output pixels) lies, each pixel once
@@ -830,6 +840,12 @@ fn shm_fourcc(buffer: &WlBuffer, size: Size<i32, Physical>) -> Result<Fourcc, St
 }
 
 impl ShmCopy {
+    fn read(&mut self, renderer: &mut GlesRenderer) -> Result<(), String> {
+        self.slot.read(renderer, rows_of(&self.copied, self.size))?;
+        self.queued = true;
+        Ok(())
+    }
+
     fn fill(&self, renderer: &mut GlesRenderer) -> Result<(), String> {
         let rows = rows_of(&self.copied, self.size);
         let first = rows.start;
@@ -899,15 +915,30 @@ unsafe fn copy_rects(
 
 /// Runs `done` once the GPU has finished `drawn` and an shm buffer holds
 /// it, or with an error when the render is not done by the deadline. The
-/// loop goes on meanwhile.
-fn when_done(
-    state: &mut State,
-    drawn: Drawn,
-    done: impl FnOnce(&mut State, Result<(), String>) + 'static,
-) {
+/// loop goes on meanwhile. An shm read not queued yet is queued once the render is done, and
+/// waited for in turn.
+fn when_done<F>(state: &mut State, drawn: Drawn, done: F)
+where
+    F: FnOnce(&mut State, Result<(), String>) + 'static,
+{
     let sync = drawn.sync.clone();
     let deadline = crate::gpufence::CAPTURE_DEADLINE;
     crate::gpufence::when_reached(&state.handle, sync, deadline, move |state, reached| {
+        let mut drawn = drawn;
+        if reached && let Some(copy) = drawn.shm.as_mut().filter(|c| !c.queued) {
+            match read_after_render(state, copy) {
+                Ok(sync) => {
+                    drawn.sync = sync;
+                    return when_done(state, drawn, done);
+                }
+                Err(e) => {
+                    if let Some(copy) = drawn.shm {
+                        keep(state, copy.slot);
+                    }
+                    return done(state, Err(e));
+                }
+            }
+        }
         let filled = match (reached, &drawn.shm) {
             (false, _) => Err(format!("the render did not finish in {deadline:?}")),
             (true, None) => Ok(()),
@@ -920,6 +951,15 @@ fn when_done(
         }
         done(state, filled);
     });
+}
+
+/// Queues the read of `copy`, whose render is done; the fence the read is done at.
+fn read_after_render(state: &mut State, copy: &mut ShmCopy) -> Result<SyncPoint, String> {
+    let (renderer, _) = capture_renderer(&mut state.backend, &mut state.captures)?;
+    copy.read(renderer)?;
+    let sync = crate::gpufence::sync_now(renderer)?;
+    crate::gpufence::issued(renderer, &sync);
+    Ok(sync)
 }
 
 /// Returns `slot` to the pool and frees the pool's slots once idle.
@@ -2578,6 +2618,52 @@ mod tests {
         let mut h = Harness::new();
         h.state.captures.renderer = Some(renderer);
         Some(h)
+    }
+
+    #[test]
+    fn an_shm_copy_comes_ready_read_behind_its_render_or_after_it() {
+        const UNWRITTEN: u32 = 0xdead_beef;
+        let mut pictures = Vec::new();
+        for after in [false, true] {
+            let Some(mut h) = drawing() else { return };
+            let renderer = h.state.captures.renderer.as_mut().expect("drawing");
+            crate::readback::set_after_render(renderer, after);
+            assert_eq!(
+                crate::readback::after_render(renderer),
+                after,
+                "the read is forced {after}"
+            );
+            h.output("TEST-1", 64, 48);
+            let mut client = h.connect_capture((64, 48));
+            let (buffer, memory) = client.filled_buffer(UNWRITTEN);
+            let copy = client.wlr_copy_with_damage_into(&mut h, &buffer);
+            land(&mut h);
+            client.roundtrip(&mut h);
+            assert!(
+                client.wlr_ready(&copy).is_some(),
+                "read after the render: {after}"
+            );
+            let picture = crate::harness::CaptureClient::pixels(&memory);
+            assert!(
+                !picture.contains(&UNWRITTEN),
+                "read after the render {after}: every pixel copied"
+            );
+            let c = h.state.config.theme.colors.background;
+            let desktop = 0xff00_0000 | u32::from_be_bytes([0, c.r, c.g, c.b]);
+            assert_eq!(
+                picture[..64],
+                [desktop; 64],
+                "read after the render {after}: the top row is the desktop's colour"
+            );
+            let renderer = h.state.captures.renderer.as_ref().expect("drawing");
+            assert_eq!(
+                crate::gpufence::held(renderer),
+                1 + usize::from(after),
+                "read after the render {after}: a fence for the render, one more for the read after it"
+            );
+            pictures.push(picture);
+        }
+        assert_eq!(pictures[0], pictures[1], "both ways copy the same picture");
     }
 
     #[test]
