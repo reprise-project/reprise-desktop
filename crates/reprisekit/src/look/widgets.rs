@@ -982,8 +982,8 @@ pub fn draw_tab(
 }
 
 /// The focus ring round the open tab of a focused strip, `ring` in device px.
-/// A style with a tab part XORs its dots with the face, as its push buttons'
-/// ring does; Classic inks them solid.
+/// A style with a tab part draws its dots as its push buttons' ring does;
+/// Classic inks them solid.
 pub fn draw_tab_focus(c: &mut Canvas, p: &Paint, ring: Rect) {
     if let Some(st) = p.look.style()
         && styled::tab::draw_tab_focus(st, c, p, ring)

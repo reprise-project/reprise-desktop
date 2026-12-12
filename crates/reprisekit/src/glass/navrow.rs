@@ -424,11 +424,23 @@ fn orb(o: &Orb, forward: bool, d: i32) -> Canvas {
 }
 
 fn pill_part(tint: Tint, d: i32) -> PartImage {
+    let face = PILL_FACE.map(|(v, a)| premul(rgb(tint.ink(v)), a));
+    let line = premul(rgb(tint.ink(PILL_RING.0)), PILL_RING.1);
+    pill(line, face, d)
+}
+
+/// The pill under a High Contrast scheme: the face in a ring of the text colour, as the balls.
+pub(super) fn contrast_pill(cs: &ColorScheme, d: i32) -> PartImage {
+    let face = premul(cs.button_face, 0xFF);
+    pill(premul(cs.button_text, 0xFF), [face; 2], d)
+}
+
+/// The capsule behind Back and Forward: a 1 px `line` round a face running from `face[0]` at
+/// the top to `face[1]` at the bottom.
+fn pill(line: Px, face: [Px; 2], d: i32) -> PartImage {
     let d = d.max(1);
     let k = f64::from(d);
     let (w, h) = (f64::from(PILL_W), f64::from(PILL_H));
-    let face = PILL_FACE.map(|(v, a)| premul(rgb(tint.ink(v)), a));
-    let line = premul(rgb(tint.ink(PILL_RING.0)), PILL_RING.1);
     let atlas = draw(PILL_W, PILL_H, d, |x, y| {
         let outer = rounded(x, y, w * k, h * k, h / 2.0 * k);
         let inner = rounded(
@@ -534,6 +546,29 @@ pub(super) fn field_part(inks: &FieldInks, d: i32) -> PartImage {
                 }
             })
         });
+    PartImage::new(stack(frames), &FIELD_STATES, Layout::Vertical)
+        .sizing(Insets::new(2, 2, 2, 2))
+        .at_scale(d)
+}
+
+/// The search field under a High Contrast scheme: the window colour inside a 1 px edge in the
+/// window text, or the highlight while hovered or holding the keyboard, as the address field.
+pub(super) fn contrast_field(cs: &ColorScheme, d: i32) -> PartImage {
+    let d = d.max(1);
+    let window = premul(cs.window, 0xFF);
+    let frames = FIELD_STATES.map(|state| {
+        let edge = match state {
+            State::Normal => premul(cs.window_text, 0xFF),
+            _ => premul(cs.hilight, 0xFF),
+        };
+        draw(FIELD_W, FIELD_H, d, |x, y| {
+            let (col, row) = (x as i32 / d, y as i32 / d);
+            match col.min(row).min(FIELD_W - 1 - col).min(FIELD_H - 1 - row) {
+                0 => edge,
+                _ => window,
+            }
+        })
+    });
     PartImage::new(stack(frames), &FIELD_STATES, Layout::Vertical)
         .sizing(Insets::new(2, 2, 2, 2))
         .at_scale(d)

@@ -419,6 +419,17 @@ fn made(s: &Settings, small_bar: bool, scale: i32) -> crate::style::Style {
                 let cs = c.colors();
                 st.with_painted(part, move || navrow::contrast_orbs(&cs, forward, scale))
             });
+        let cs = c.colors();
+        let st = match base.style {
+            Style::Glass => {
+                st.with_painted(Part::NavPill, move || navrow::contrast_pill(&cs, scale))
+            }
+            Style::Onyx => st,
+        };
+        let cs = c.colors();
+        let st = st.with_painted(Part::SearchField, move || {
+            navrow::contrast_field(&cs, scale)
+        });
         let st = match base.style {
             Style::Onyx => onyx_orb(st, small_bar, scale, Some(c.colors())),
             Style::Glass => {
