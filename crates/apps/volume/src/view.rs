@@ -89,7 +89,10 @@ pub fn all_lines(snap: &Snapshot, o: &Options) -> Vec<Line> {
             let out = sink(snap, o.device.as_deref());
             let mut v = vec![Line {
                 key: MASTER.into(),
-                title: tr!("title"),
+                title: match out {
+                    Some(_) => tr!("title"),
+                    None => tr!("no-device"),
+                },
                 volume: out.map_or(0, |d| scale(o.boost).pos(d.volume)),
                 balance: out.and_then(|d| balance(&d.channels)),
                 check: Check::MuteAll,
@@ -328,11 +331,12 @@ mod tests {
     }
 
     #[test]
-    fn with_no_output_the_first_line_greys() {
+    fn with_no_output_the_first_line_greys_and_says_so() {
         let mut s = snap();
         s.sinks.clear();
         let ls = lines(&s, &Options::new(View::Playback), &Recent::default());
         assert!(!ls[0].live);
+        assert_eq!(ls[0].title, "No audio device");
         assert_eq!(status(&s, &Options::new(View::Playback)), "");
     }
 

@@ -3,6 +3,8 @@
 ## Titles
 title = Volume Control
 title-recording = Recording Control
+# The output column's name while there is no output device.
+no-device = No audio device
 
 ## Menus
 menu-options = &Options

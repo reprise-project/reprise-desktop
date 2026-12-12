@@ -61,7 +61,7 @@ fn the_blue_and_glass_styles_show_their_menus_options_in_the_trees_place() {
             "taskbar.pinned"
         ]
     );
-    assert_eq!(rect(&s, p, "sm_places"), Rect::new(20, 70, 358, 104));
+    assert_eq!(rect(&s, p, "sm_places"), Rect::new(20, 84, 358, 96));
     let tops: Vec<(i32, i32)> = PLACES
         .iter()
         .map(|(id, _)| (rect(&s, p, id).x, rect(&s, p, id).y))
@@ -69,19 +69,19 @@ fn the_blue_and_glass_styles_show_their_menus_options_in_the_trees_place() {
     assert_eq!(
         tops,
         [
-            (32, 90),
-            (32, 110),
-            (32, 130),
-            (32, 150),
-            (199, 90),
-            (199, 110),
-            (199, 130)
+            (32, 104),
+            (32, 122),
+            (32, 140),
+            (32, 158),
+            (199, 104),
+            (199, 122),
+            (199, 140)
         ]
     );
-    assert_eq!(rect(&s, p, POWER), Rect::new(134, 186, 120, 21));
-    assert_eq!(rect(&s, p, PROGRAMS).y, 212);
+    assert_eq!(rect(&s, p, POWER), Rect::new(134, 188, 120, 21));
+    assert_eq!(rect(&s, p, PROGRAMS).y, 214);
     assert_eq!(rect(&s, p, CLEAR_RECENT), Rect::new(20, 242, 125, 23));
-    assert!(rect(&s, p, CLEAR_RECENT).bottom() < rect(&s, p, "ql_group").y);
+    assert_eq!(rect(&s, p, "ql_group"), Rect::new(20, 284, 358, 156));
     inside_page(&s, p);
 }
 

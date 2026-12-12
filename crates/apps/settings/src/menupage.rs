@@ -17,7 +17,7 @@ use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::{escape_mnemonic, split_mnemonic};
 
 use crate::model::{STARTMENU_POWERS, STARTMENU_STYLES, Settings};
-use crate::pages::{Area, GX, X, choice, edit, spin};
+use crate::pages::{Area, GROUP_GAP, GX, X, choice, edit, spin};
 use crate::registry::Page;
 use crate::startmenu::{self, Entry, Target};
 use reprisekit::tr;
@@ -47,7 +47,7 @@ pub fn tree_rect(a: Area) -> Rect {
     Rect::new(X, 100, a.w - BUTTON_W - 8, 168 + a.dh)
 }
 const BUTTON_STEP: i32 = BUTTON_H + 4;
-const PLACE_PITCH: i32 = 20;
+const PLACE_PITCH: i32 = 18;
 
 pub fn new_folder_text() -> String {
     tr!("menupage-new-folder")
@@ -76,6 +76,14 @@ fn place_label(name: &str) -> String {
 
 /// The page for the Classic style's menu (`classic`) or the Blue and Glass menus'.
 pub fn page(a: Area, classic: bool) -> Form {
+    let style = choice(
+        "startmenu_style",
+        X + 114,
+        44,
+        a.combo(Area::MIN.w - 114),
+        STARTMENU_STYLES,
+    );
+    let below_style = style.rect.bottom() + GROUP_GAP;
     let mut items = vec![
         Item::label_at(
             "startmenu_style_label",
@@ -84,18 +92,12 @@ pub fn page(a: Area, classic: bool) -> Form {
             110,
             &tr!("menupage-start-menu-style"),
         ),
-        choice(
-            "startmenu_style",
-            X + 114,
-            44,
-            a.combo(Area::MIN.w - 114),
-            STARTMENU_STYLES,
-        ),
+        style,
     ];
     if classic {
         items.extend(classic_items(a));
     } else {
-        items.extend(panel_items(a));
+        items.extend(panel_items(a, below_style));
     }
     items.extend(crate::quickpage::items(a));
     Form::new(items)
@@ -128,13 +130,13 @@ fn classic_items(a: Area) -> Vec<Item> {
     items
 }
 
-/// The places group in two columns, then the power button, the program count and Clear Recent
-/// Items, all above the Quick Launch group.
-fn panel_items(a: Area) -> Vec<Item> {
+/// The places group in two columns from `top`, then the power button, the program count and
+/// Clear Recent Items, all above the Quick Launch group.
+fn panel_items(a: Area, top: i32) -> Vec<Item> {
     let rows = PLACES.len().div_ceil(2) as i32;
     let mut items = vec![Item::group(
         "sm_places",
-        Rect::new(X, 70, a.w, 24 + rows * PLACE_PITCH),
+        Rect::new(X, top, a.w, 24 + rows * PLACE_PITCH),
         &tr!("menupage-places"),
     )];
     for (i, (id, name)) in PLACES.into_iter().enumerate() {
@@ -143,11 +145,11 @@ fn panel_items(a: Area) -> Vec<Item> {
         items.push(Item::check(
             id,
             x,
-            90 + row * PLACE_PITCH,
+            top + 20 + row * PLACE_PITCH,
             &place_label(name),
         ));
     }
-    let y = 90 + rows * PLACE_PITCH + 16;
+    let y = top + 24 + rows * PLACE_PITCH + 8;
     items.extend([
         Item::label_at(
             "startmenu_power_label",
@@ -170,7 +172,7 @@ fn panel_items(a: Area) -> Vec<Item> {
     let w = BUTTON_W + 50;
     items.push(Item::button(
         CLEAR_RECENT,
-        Rect::new(X, y + 56, w, BUTTON_H),
+        Rect::new(X, y + 54, w, BUTTON_H),
         &tr!("menupage-clear-recent-items"),
         true,
         false,
@@ -789,6 +791,21 @@ mod tests {
                 (303, 208),
                 (303, 235)
             ]
+        );
+    }
+
+    #[test]
+    fn the_places_and_quick_launch_headings_keep_the_group_gap() {
+        let f = page(Area::MIN, false);
+        let rect = |id| f.item(id).unwrap().rect;
+        let gap = |above: Rect, below: Rect| below.y - above.bottom();
+        assert!(
+            gap(rect("startmenu_style"), rect("sm_places")) >= GROUP_GAP,
+            "the Places heading starts {GROUP_GAP} px under the style combo"
+        );
+        assert!(
+            gap(rect(CLEAR_RECENT), rect("ql_group")) >= GROUP_GAP,
+            "the Quick Launch heading starts {GROUP_GAP} px under Clear Recent Items"
         );
     }
 
