@@ -741,11 +741,7 @@ impl Explorer {
     pub fn about_box(&mut self, ctx: &mut Ctx) -> Reply {
         let icon = IconSlot::chrome(&mut ctx.icons, &["system-file-manager"], 32);
         let fields = repriseapp::about::fields(&tr!("dialogs-about-box-explorer"), icon.icon());
-        let px = ctx.theme.fonts.size_px;
-        let mut form = aboutbox::form(&fields, &ctx.text, px);
-        let u = self.forms.text;
-        let w = u.len(aboutbox::CLIENT.0);
-        form.set_picture("banner", aboutbox::banner_wide(&ctx.text, px, w, u));
+        let form = repriseapp::about::form(&fields, &ctx.text, &self.forms);
         self.raise(Dialog::About(form, icon))
     }
 

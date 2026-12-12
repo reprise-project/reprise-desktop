@@ -1,4 +1,4 @@
-//! Attributes, Resize and Skew, Flip and Rotate, the effects, the text toolbar, About and the
+//! Attributes, Resize and Skew, Flip and Rotate, the effects, the text toolbar and the
 //! prompts.
 
 use super::*;
@@ -535,26 +535,6 @@ impl Paint {
             }
             Some(form::Event::None) | None => Reply::none(),
             Some(_) => Reply::redraw(),
-        }
-    }
-
-    pub(crate) fn about_event(&mut self, ev: Event) -> Reply {
-        let Some(shown) = &self.about else {
-            return Reply::none();
-        };
-        match oneshot::event(&ev, &self.dialog_text, &self.forms, shown, || {
-            self.about_form()
-        }) {
-            oneshot::Step::Closed
-            | oneshot::Step::Out(
-                form::Event::Cancel | form::Event::Default | form::Event::Pressed(aboutbox::OK),
-            ) => {
-                self.about = None;
-                Reply::redraw_all()
-            }
-            oneshot::Step::Redraw => Reply::redraw(),
-            oneshot::Step::Out(form::Event::None) | oneshot::Step::None => Reply::none(),
-            oneshot::Step::Out(_) => Reply::redraw(),
         }
     }
 }

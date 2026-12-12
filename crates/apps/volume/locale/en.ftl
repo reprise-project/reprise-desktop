@@ -11,8 +11,6 @@ menu-options = &Options
 menu-properties = &Properties
 menu-advanced = &Advanced Controls
 menu-exit = E&xit
-menu-help = &Help
-menu-help-topics = &Help Topics
 menu-about = &About Volume Control
 
 ## Properties dialog

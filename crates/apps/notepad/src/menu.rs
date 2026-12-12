@@ -54,7 +54,7 @@ pub(crate) mod row {
     pub const FONT: usize = 1;
     pub const ZOOM: usize = 0;
     pub const STATUS_BAR: usize = 1;
-    pub const ABOUT: usize = 2;
+    pub const ABOUT: usize = repriseapp::about::HELP_ABOUT;
 }
 
 /// The rows of View > Zoom.
@@ -81,6 +81,7 @@ pub(crate) fn menus() -> Vec<(String, MenuTree)> {
     );
     view.push(mi(&tr!("menu-status-bar"), None, true));
     let flat = |title: String, items: Vec<MenuItem>| (title, MenuTree::flat(items));
+    let (help, help_rows) = repriseapp::about::help_menu(&tr!("menu-about"));
     vec![
         flat(
             tr!("menu-file"),
@@ -125,14 +126,7 @@ pub(crate) fn menus() -> Vec<(String, MenuTree)> {
             ],
         ),
         (tr!("menu-view"), view),
-        flat(
-            tr!("menu-help"),
-            vec![
-                mi(&tr!("menu-help-topics"), None, false),
-                MenuItem::Separator,
-                mi(&tr!("menu-about"), None, true),
-            ],
-        ),
+        flat(help, help_rows),
     ]
 }
 
@@ -207,7 +201,9 @@ impl Notepad {
                 self.sync_toggles();
                 self.save_settings();
             }
-            (title::HELP, row::ABOUT) => self.about = Some(Default::default()),
+            (title::HELP, row::ABOUT) => {
+                (self.about).open(tr!("title-about"), &tr!("name"), self.app_icon.clone())
+            }
             _ => {}
         }
         reply
