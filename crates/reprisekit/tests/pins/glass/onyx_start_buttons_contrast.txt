@@ -41,16 +41,16 @@ High Contrast Black lock held 2 f12637f36a939a61
 High Contrast Black arrow hot 2 8e83582550d26ce1
 High Contrast Black arrow held 2 cefbfebdc79f7181
 High Contrast White rest 1 f7a7e70cf9d36edc
-High Contrast White power hot 1 f7a7e70cf9d36edc
+High Contrast White power hot 1 d0cad86b3e67ef7c
 High Contrast White power held 1 dceebe9485fdf6bc
-High Contrast White lock hot 1 f7a7e70cf9d36edc
+High Contrast White lock hot 1 23e67b9227f2c02c
 High Contrast White lock held 1 80ca8b80474c38f4
-High Contrast White arrow hot 1 f7a7e70cf9d36edc
+High Contrast White arrow hot 1 def6d09f9bca624c
 High Contrast White arrow held 1 9b9c9ec32a53a1bc
 High Contrast White rest 2 836ff73f18119539
-High Contrast White power hot 2 836ff73f18119539
+High Contrast White power hot 2 2a42fb2e49a7f319
 High Contrast White power held 2 40558ce28aac5dc1
-High Contrast White lock hot 2 836ff73f18119539
+High Contrast White lock hot 2 518e12b2871d0bd9
 High Contrast White lock held 2 37f2318d6868d3c9
-High Contrast White arrow hot 2 836ff73f18119539
+High Contrast White arrow hot 2 25c34d67fc2a1d59
 High Contrast White arrow held 2 2c62cb12a3669879

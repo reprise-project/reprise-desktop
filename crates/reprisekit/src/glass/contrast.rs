@@ -555,7 +555,7 @@ pub(super) fn flat_orb(
 }
 
 /// The width of a lit orb's ring, and of a lit outline whose ink is its rest ink, design px.
-const FLAT_HOT_RING: f64 = 2.0;
+pub(super) const FLAT_HOT_RING: f64 = 2.0;
 
 /// The edge of a bar whose design px [`bar`] draws in the ink.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1794,6 +1794,39 @@ mod tests {
     }
 
     #[test]
+    fn the_search_clear_button_draws_only_scheme_colours_and_each_state_differs() {
+        for look in [Style::Glass, Style::Onyx] {
+            for c in Contrast::ALL {
+                let cs = c.colors();
+                for d in [1, 2] {
+                    let st = style(look, c, d);
+                    let what = format!("{look:?} {} @{d}", c.name());
+                    let frames = crate::glass::navrow::CLEAR_STATES
+                        .map(|state| (state, rows(&st, Part::SearchClear, state, 0).0));
+                    for (state, px) in &frames {
+                        let pairs: &[(Color, Color)] = match state {
+                            State::Hot => &[(cs.window, cs.window_text), (cs.window, cs.hilight)],
+                            State::Pressed => &[(cs.hilight, cs.hilight_text)],
+                            _ => &[(cs.window_text, cs.window_text)],
+                        };
+                        let stray = (px.iter().flatten())
+                            .find(|&&p| !pairs.iter().any(|&(a, b)| between(p, a, b)));
+                        assert!(
+                            stray.is_none(),
+                            "{what} {state:?}: the clear button keeps to the scheme, {stray:08x?}"
+                        );
+                    }
+                    for (i, (a, pa)) in frames.iter().enumerate() {
+                        for (b, pb) in &frames[i + 1..] {
+                            assert_ne!(pa, pb, "{what}: {a:?} and {b:?} differ");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn a_focused_tab_shows_its_dots_in_the_text_colour() {
         use crate::look::{Backdrop, Look, Paint};
         use crate::raster::Rect;
@@ -2083,6 +2116,7 @@ mod tests {
                         Part::NavPill,
                         Part::NavRecent,
                         Part::SearchField,
+                        Part::SearchClear,
                     ] {
                         let Some(img) = st.part(part) else {
                             assert!(
