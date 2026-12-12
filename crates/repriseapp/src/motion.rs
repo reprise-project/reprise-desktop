@@ -7,6 +7,7 @@
 
 use std::time::{Duration, Instant};
 
+use reprisekit::anim::Pulse;
 use reprisekit::raster::{Canvas, FrameAsk, Rect};
 use smithay_client_toolkit::reexports::calloop::RegistrationToken;
 use smithay_client_toolkit::reexports::calloop::timer::{TimeoutAction, Timer};
@@ -74,6 +75,11 @@ pub(crate) struct SlotMotion {
     waiting: bool,
     /// The frame being drawn answers motion alone.
     only: bool,
+    /// The default button's pulse while the window draws active; the next activation starts
+    /// a new one.
+    pulse: Option<Pulse>,
+    /// Where pulses rested in its last frame, waiting for input ([`Canvas::report_rest`]).
+    rests: Vec<Rect>,
 }
 
 impl SlotMotion {
@@ -94,6 +100,31 @@ impl SlotMotion {
         let last = std::mem::replace(&mut self.rects, rects);
         let moved: Vec<Rect> = last.into_iter().chain(self.rects.iter().copied()).collect();
         (!moved.is_empty()).then_some(moved)
+    }
+
+    /// Where pulses rested in the frame just drawn.
+    pub(crate) fn rested(&mut self, rests: Vec<Rect>) {
+        self.rests = rests;
+    }
+
+    /// The pulse a frame drawn at host clock `clock` shows; none for an inactive window.
+    pub(crate) fn pulse(&mut self, clock: Option<Duration>) -> Option<Pulse> {
+        self.pulse = clock.map(|t| self.pulse.unwrap_or_else(|| Pulse::new(t)));
+        self.pulse
+    }
+
+    /// Input reached the window at host clock `clock`: its pulse breathes on ([`Pulse::stir`]).
+    /// A rested one is due a motion frame `now` that redraws where it rested; true then.
+    pub(crate) fn stir(&mut self, clock: Duration, now: Instant) -> bool {
+        let Some(p) = self.pulse.as_mut() else {
+            return false;
+        };
+        if !p.stir(clock) || self.rests.is_empty() {
+            return false;
+        }
+        self.rects.append(&mut self.rests);
+        self.due = Some(now);
+        true
     }
 
     /// Where a motion-only frame redraws: the smallest rect holding where the parts moved in the
@@ -129,6 +160,18 @@ impl SlotMotion {
 }
 
 impl Host {
+    /// Input reached window `id`: its default button breathes again, from a motion frame at
+    /// once when it had come to rest.
+    pub(crate) fn stir_pulse(&mut self, id: WinId) {
+        let clock = self.motion.epoch.elapsed();
+        if self
+            .slot_mut(id)
+            .is_some_and(|s| s.motion.stir(clock, Instant::now()))
+        {
+            self.arm_motion();
+        }
+    }
+
     /// Keeps the motion timer at the soonest window's due time; it leaves when none is due.
     pub(crate) fn arm_motion(&mut self) {
         let soonest = self.slots.iter().filter_map(|s| s.motion.due).min();
@@ -239,12 +282,15 @@ mod tests {
     }
 
     /// A Glass dialog's face with a default and a plain button, drawn at `clock`.
-    fn dialog(c: &mut Canvas, clock: Duration) {
+    fn dialog(c: &mut Canvas, clock: Duration, pulse: Option<Pulse>) {
         let mut theme = reprisekit::interfaces::theme_for(Interface::Glass);
         theme.active = true;
         let text = TextRenderer::stub(11, |_| 6);
         let p = theme.paint();
         c.set_clock(Some(clock));
+        if let Some(p) = pulse {
+            c.set_pulse(p);
+        }
         c.fill_rect(c.bounds(), theme.colors.button_face);
         for (r, label, default) in [(OK, "OK", true), (CANCEL, "Cancel", false)] {
             draw_button(
@@ -306,18 +352,18 @@ mod tests {
         let now = Instant::now();
         for scale in [1, 2] {
             let mut c = Canvas::with_scale(200, 80, scale);
-            dialog(&mut c, Duration::from_millis(200));
+            dialog(&mut c, Duration::from_millis(200), None);
             m.drawn(c.take_frame_ask(), now);
             let area = m.redraw_area().expect("the pulse asked");
             assert_eq!(area, OK, "the motion frame redraws the default button");
 
             let later = Duration::from_millis(900);
             let before = c.pixels.clone();
-            redraw_in(&mut c, area, |c| dialog(c, later));
+            redraw_in(&mut c, area, |c| dialog(c, later, None));
             let moved = m.drawn(c.take_frame_ask(), now);
             assert!(!m.outside(area), "the button asks where it was");
             let mut full = Canvas::with_scale(200, 80, scale);
-            dialog(&mut full, later);
+            dialog(&mut full, later, None);
             full.take_frame_ask();
             assert!(before != full.pixels, "the pulse moved");
             assert!(
@@ -338,6 +384,53 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn input_wakes_a_rested_pulse_with_a_motion_frame_over_the_button() {
+        let ms = Duration::from_millis;
+        let now = Instant::now();
+        let mut m = SlotMotion::default();
+        let mut c = Canvas::new(200, 80);
+        let mut frame = |m: &mut SlotMotion, clock: Duration, area: Option<Rect>| {
+            let pulse = m.pulse(Some(clock));
+            match area {
+                Some(r) => redraw_in(&mut c, r, |c| dialog(c, clock, pulse)),
+                None => dialog(&mut c, clock, pulse),
+            }
+            m.drawn(c.take_frame_ask(), now);
+            m.rested(c.take_rests());
+            c.pixels.clone()
+        };
+        let open = Duration::from_secs(3);
+        frame(&mut m, open, None);
+        assert!(m.due.is_some(), "a new pulse breathes");
+        assert!(
+            !m.stir(open + ms(100), now),
+            "a breathing pulse needs no extra frame"
+        );
+
+        let idle = open + Duration::from_secs(60);
+        frame(&mut m, idle, None);
+        assert_eq!(m.due, None, "a rested pulse asks no frame");
+        assert_eq!(m.redraw_area(), None, "nothing moves");
+        let stirred = idle + ms(300);
+        assert!(m.stir(stirred, now), "input wakes it");
+        assert_eq!(m.due, Some(now), "with a frame at once");
+        assert_eq!(m.redraw_area(), Some(OK), "over the button");
+        let later = stirred + ms(600);
+        let motion = frame(&mut m, later, Some(OK));
+        assert!(m.due.is_some(), "it breathes again");
+        let mut full = Canvas::new(200, 80);
+        dialog(&mut full, later, m.pulse);
+        assert!(full.take_rests().is_empty(), "no longer resting");
+        assert!(
+            motion == full.pixels,
+            "the motion frame equals a full redraw"
+        );
+
+        assert_eq!(m.pulse(None), None, "an inactive window holds no pulse");
+        assert!(!m.stir(stirred, now), "and input there asks nothing");
     }
 
     #[test]

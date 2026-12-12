@@ -1282,6 +1282,54 @@ fn only_a_dialog_with_the_keyboard_keeps_a_timer_for_its_moving_parts() {
     );
 }
 
+/// A Glass Run box whose pulse came to rest keeps no timer; the pointer moving over it starts
+/// the pulse again, and so does the keyboard coming back.
+#[test]
+fn a_rested_dialog_pulse_keeps_no_timer_until_input_or_focus_stirs_it() {
+    use reprisekit::anim::Pulse;
+    let config = crate::config::Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap();
+    let mut h = Harness::with_config(config);
+    h.output("TEST-1", 1024, 768);
+    h.state.open_dialog(Dialog::run(&[]));
+    h.state.dialogs.active = true;
+    let idle = std::time::Duration::from_secs(60);
+    h.state.dialogs.epoch = Some(
+        std::time::Instant::now()
+            .checked_sub(idle)
+            .expect("a minute of uptime"),
+    );
+    h.state.dialogs.views[0].pulse = Some(Pulse::new(std::time::Duration::ZERO));
+    h.state.redraw_dialog(0);
+    assert!(
+        h.state.dialogs.motion.is_none(),
+        "a rested pulse keeps no timer"
+    );
+    assert!(h.state.dialogs.views[0].rests);
+
+    h.state.dialog_hover(Some((0, None)));
+    assert!(
+        h.state.dialogs.motion.is_some(),
+        "the pointer over it stirs it"
+    );
+    assert!(!h.state.dialogs.views[0].rests);
+
+    h.state.dialogs.views[0].pulse = Some(Pulse::new(std::time::Duration::ZERO));
+    h.state.redraw_dialog(0);
+    assert!(h.state.dialogs.motion.is_none(), "rested again");
+    h.state.dialogs.active = false;
+    h.state.redraw_dialog(0);
+    assert_eq!(
+        h.state.dialogs.views[0].pulse, None,
+        "no pulse without the keyboard"
+    );
+    h.state.dialogs.active = true;
+    h.state.redraw_dialog(0);
+    assert!(
+        h.state.dialogs.motion.is_some(),
+        "the keyboard back starts a new pulse"
+    );
+}
+
 #[test]
 fn under_reduce_motion_a_dialog_with_the_keyboard_keeps_no_timer() {
     let config = crate::config::Config::parse(

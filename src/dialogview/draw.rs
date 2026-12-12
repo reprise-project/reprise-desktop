@@ -170,6 +170,7 @@ impl State {
         } = self;
         let clock = moves.then(|| dialogs.epoch.get_or_insert_with(Instant::now).elapsed());
         let v = &mut dialogs.views[index];
+        v.pulse = clock.map(|t| v.pulse.unwrap_or_else(|| reprisekit::anim::Pulse::new(t)));
         let px = dialog::ICON_PX * scale;
         let key = icon_key(&v.dialog, scale);
         let mut undecoded = Vec::new();
@@ -205,9 +206,10 @@ impl State {
             v.cues,
             active,
             preedit.as_ref(),
-            clock,
+            clock.zip(v.pulse),
         );
         let ask = canvas.take_frame_ask().map(|a| a.after);
+        v.rests = !canvas.take_rests().is_empty();
         v.keyed = keyed;
         v.drawn_for = Some(target);
         // An ellipsized label's tip, over everything the dialog drew.
@@ -273,6 +275,20 @@ impl State {
         self.follow_dialog_ask(id, ask);
         self.redraw_nodes(was, &[tree.into()]);
         crate::access::touch(self);
+    }
+
+    /// Input reached dialog `index`: its default button breathes again
+    /// ([`reprisekit::anim::Pulse::stir`]), drawn at once when it had come to rest.
+    pub(crate) fn stir_dialog_pulse(&mut self, index: usize) {
+        let Some(epoch) = self.dialogs.epoch else {
+            return;
+        };
+        let Some(v) = self.dialogs.views.get_mut(index) else {
+            return;
+        };
+        if v.pulse.as_mut().is_some_and(|p| p.stir(epoch.elapsed())) && v.rests {
+            self.draw_dialog(index, true);
+        }
     }
 
     /// Dialog `id`'s moving parts asked to be drawn again `after` (only the dialog with the

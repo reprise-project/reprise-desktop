@@ -192,6 +192,8 @@ impl State {
             keyed: false,
             cues: Cues::opened(self.key_input.last_key_input),
             fade: None,
+            pulse: None,
+            rests: false,
             screens: match welcome {
                 true => self.screen_layout(),
                 false => Vec::new(),

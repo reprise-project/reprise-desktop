@@ -135,6 +135,7 @@ impl Host {
         self.ctx.caret_on = true;
         self.key_last = true;
         let win = self.focus.unwrap_or(MAIN);
+        self.stir_pulse(win);
         let alt = self.mods.alt || matches!(event.keysym, Keysym::Alt_L | Keysym::Alt_R);
         if let Some(s) = self.slot_mut(win) {
             let was = s.cues.keys;
@@ -369,6 +370,7 @@ impl KeyboardHandler for Host {
         }
         self.focus = Some(id);
         self.focus_last = Some(id);
+        self.stir_pulse(id);
         if let Some(s) = self.slot_mut(id) {
             if let Some(a) = s.access.adapter.as_mut() {
                 a.update_window_focus_state(true);
@@ -495,6 +497,9 @@ impl PointerHandler for Host {
             };
             self.pointer_pos = (x, y);
             self.fine_pointer = own.then_some(event.position);
+            if !matches!(event.kind, PointerEventKind::Leave { .. }) {
+                self.stir_pulse(id);
+            }
             match event.kind {
                 PointerEventKind::Enter { .. } => self.pointer_in = Some(id),
                 PointerEventKind::Leave { .. } => {

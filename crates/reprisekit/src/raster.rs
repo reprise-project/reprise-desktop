@@ -76,7 +76,11 @@ enum TextLcd {
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Motion {
     clock: Duration,
+    /// The window's default-button pulse ([`Canvas::set_pulse`]).
+    pulse: crate::anim::Pulse,
     asked: Option<FrameAsk>,
+    /// Where pulses rest until the host stirs them ([`Canvas::report_rest`]).
+    rests: Vec<Rect>,
     /// The frame answers the parts' asks alone on a kept canvas ([`Canvas::motion_only`]).
     only: bool,
 }
@@ -257,6 +261,9 @@ impl Canvas {
         let mut c = Canvas::with_scale(width, height, self.scale);
         c.preedit = self.preedit.clone();
         c.set_clock(self.clock());
+        if let Some(m) = &self.motion {
+            c.set_pulse(m.pulse);
+        }
         c.reduce_motion = self.reduce_motion;
         c.text_lcd = self.text_lcd;
         c
@@ -339,7 +346,9 @@ impl Canvas {
         self.motion = at.map(|clock| {
             Box::new(Motion {
                 clock,
+                pulse: crate::anim::Pulse::new(Duration::ZERO),
                 asked: None,
+                rests: Vec::new(),
                 only: false,
             })
         });
@@ -349,16 +358,38 @@ impl Canvas {
         self.motion.as_ref().map(|m| m.clock)
     }
 
+    /// The window's default-button pulse, kept by the host from frame to frame; without one a
+    /// canvas's pulse starts at host clock zero. Nothing on a canvas without a clock.
+    pub fn set_pulse(&mut self, pulse: crate::anim::Pulse) {
+        if let Some(m) = self.motion.as_deref_mut() {
+            m.pulse = pulse;
+        }
+    }
+
+    /// How lit a default button is and when it next wants a frame ([`crate::anim::Pulse::light`]);
+    /// none under reduce motion or without a clock.
+    pub fn pulse_light(&self) -> Option<(f64, Option<Duration>)> {
+        let m = self.motion.as_deref().filter(|_| !self.reduce_motion)?;
+        Some(m.pulse.light(m.clock))
+    }
+
+    /// A pulse in `r` (logical px) rests and asks no frames: the host draws the window again
+    /// when input stirs it ([`crate::anim::Pulse::stir`]).
+    pub fn report_rest(&mut self, r: Rect) {
+        if let Some(m) = self.motion.as_deref_mut() {
+            m.rests.push(r);
+        }
+    }
+
+    pub fn take_rests(&mut self) -> Vec<Rect> {
+        (self.motion.as_mut()).map_or_else(Vec::new, |m| std::mem::take(&mut m.rests))
+    }
+
     /// `[effects] reduce_motion`: a part that moves only for show (a default button's pulse)
     /// draws its resting look and asks for no frames. A running bar's glint and a level meter
     /// still read [`Canvas::clock`], as docs/configuration.md keeps progress moving.
     pub fn set_reduce_motion(&mut self, on: bool) {
         self.reduce_motion = on;
-    }
-
-    /// The clock a part that moves only for show draws with: none under reduce motion.
-    pub fn show_clock(&self) -> Option<Duration> {
-        self.clock().filter(|_| !self.reduce_motion)
     }
 
     /// A frame the host draws without an event (a moving part's) changed what a screen reader
