@@ -37,9 +37,10 @@ impl Suppress {
 }
 
 /// Whether `n` raises a balloon under `s`, `allowed` saying whether its program's balloons are on:
-/// a critical one always does.
+/// a critical one always does, and one that passes the automatic Do Not Disturb does under it.
 pub fn shows_balloon(n: &Notification, s: Suppress, allowed: bool) -> bool {
-    n.urgency == Urgency::Critical || (allowed && !(s.manual || s.automatic()))
+    n.urgency == Urgency::Critical
+        || (allowed && !s.manual && (n.passes_auto_dnd || !s.automatic()))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

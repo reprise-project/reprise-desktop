@@ -301,6 +301,59 @@ fn shown_and_queued_notes_are_held_when_fullscreen_starts() {
 }
 
 #[test]
+fn shortcut_and_accessibility_notices_show_over_a_full_screen_window_and_time_out() {
+    for kind in [Own::Shortcuts, Own::Accessibility] {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let t = h.map_toplevel(&mut c, "viewer", 300, 200);
+        h.state.set_fullscreen(t.id, true);
+        h.roundtrip(&mut c);
+        suppress_changed(&mut h.state);
+        notice(&mut h.state, kind, "Shortcuts", "x");
+        let own = last_own(&h.state);
+        assert!(
+            h.state.notify.stack.first().is_some_and(|b| b.item.is(own)),
+            "{kind:?} shows over the full-screen window"
+        );
+        let left = h.state.notify.stack[0].clock.left(Instant::now());
+        assert!(
+            left.is_some_and(|l| l <= Duration::from_millis(MAX_MS as u64)),
+            "{kind:?} times out after at most {MAX_MS} ms, got {left:?}"
+        );
+        show(&mut h.state, note(1, "Mail"));
+        let held: Vec<u32> = h.state.notify.log.held.iter().map(|n| n.id).collect();
+        assert_eq!(held, [1], "an ordinary balloon is still held");
+        h.state.set_fullscreen(t.id, false);
+        h.roundtrip(&mut c);
+        suppress_changed(&mut h.state);
+        h.state.set_fullscreen(t.id, true);
+        h.roundtrip(&mut c);
+        suppress_changed(&mut h.state);
+        assert!(
+            h.state.notify.stack.iter().any(|b| b.item.is(own)),
+            "{kind:?} on screen stays up when full screen starts"
+        );
+        assert!(
+            !h.state.notify.stack.iter().any(|b| b.item.is(1)),
+            "the ordinary balloon comes down again"
+        );
+    }
+}
+
+#[test]
+fn do_not_disturb_turned_on_by_hand_holds_the_shortcuts_notice() {
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    notice(&mut h.state, Own::Shortcuts, "Shortcuts", "x");
+    assert!(balloon_up(&h.state));
+    set_dnd(&mut h.state, true);
+    assert!(!balloon_up(&h.state), "the shown notice comes down");
+    notice(&mut h.state, Own::Shortcuts, "Shortcuts", "y");
+    assert!(!balloon_up(&h.state), "a new one does not show");
+}
+
+#[test]
 fn a_share_holds_the_shown_balloons_with_their_time_left_and_a_critical_one_stays() {
     let config = crate::config::Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap();
     let mut h = crate::harness::Harness::with_config(config);

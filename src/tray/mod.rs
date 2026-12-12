@@ -289,6 +289,9 @@ pub struct Notification {
     /// [`ACTION_ICON_SIZES`], for those that resolve.
     pub action_icons: HashMap<String, Vec<IconSource>>,
     pub urgency: notify::Urgency,
+    /// Shows through the automatic Do Not Disturb, with its normal timeout; Do Not Disturb turned
+    /// on by hand still holds it. Only the compositor's own notices set it.
+    pub passes_auto_dnd: bool,
     /// Not kept in the history once its balloon goes.
     pub transient: bool,
     /// Invoking an action leaves it open.
@@ -351,6 +354,7 @@ impl Notification {
             actions: Vec::new(),
             action_icons: Default::default(),
             urgency: notify::Urgency::Normal,
+            passes_auto_dnd: false,
             transient: false,
             resident: false,
             sender: String::new(),
