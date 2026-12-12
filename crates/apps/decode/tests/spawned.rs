@@ -7,15 +7,17 @@ mod avif_pictures;
 #[path = "../src/pictures.rs"]
 mod pictures;
 
-use std::io::Read;
+use std::io::{self, Read, Write};
 use std::os::unix::process::ExitStatusExt;
-use std::process::{Command, ExitStatus};
+use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use pictures::{Colour, Picture, encode, noise, tabled_srgb_icc};
 use reprise_decode::confine;
 use reprise_decode::heapcap::Capped;
 use reprise_decode::jxl::first_frame;
+use reprise_decode_protocol::serve::{Drawn, FILE_MAX, SvgRequest};
 use reprise_decode_protocol::{Format, Limits, Reply, Request};
 use repriseconfine::helper;
 
@@ -242,13 +244,21 @@ fn spawned_the_helper_confines_itself_before_reading_and_is_the_oom_killers_firs
 /// Forks a child that confines itself as reprise-decode does, being the one thread of its
 /// process, then runs `attempt`; the child exits 0 when `attempt` returns true.
 fn confined(attempt: impl FnOnce() -> bool) -> ExitStatus {
+    confined_by(|| confine::confine(LIMITS), attempt)
+}
+
+/// [`confined`] with the confinement `confine`.
+fn confined_by(
+    confine: impl FnOnce() -> io::Result<repriseconfine::child::Confined>,
+    attempt: impl FnOnce() -> bool,
+) -> ExitStatus {
     // SAFETY: the child confines itself, runs `attempt` and leaves through _exit without
     // returning into the test harness; glibc's malloc is usable after fork.
     let pid = unsafe { libc::fork() };
     if pid == 0 {
         // SAFETY: plain system calls on this process's own descriptors.
         unsafe { libc::dup2(libc::open(c"/dev/null".as_ptr(), libc::O_WRONLY), 2) };
-        let code = match confine::confine(LIMITS) {
+        let code = match confine() {
             Ok(c) if c.seccomp => {
                 match std::panic::catch_unwind(std::panic::AssertUnwindSafe(attempt)) {
                     Ok(true) => 0,
@@ -313,4 +323,252 @@ fn spawned_the_confined_decoder_dies_of_its_own_segfault() {
         false
     });
     assert_eq!(status.signal(), Some(libc::SIGSEGV), "{status}");
+}
+
+const ICON: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><defs><linearGradient id="g"><stop offset="0" stop-color="#36c"/><stop offset="1" stop-color="#9cf" stop-opacity="0.5"/></linearGradient></defs><circle cx="8" cy="8" r="6" fill="url(#g)" stroke="#123" stroke-width="0.5"/></svg>"##;
+/// About 120 000 dashes on 61 units of path, past the decoder's work estimate at any size.
+const DASHES: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><path d="M0 0L16 16L0 16L16 0" stroke="#000" stroke-dasharray="0.00025 0.00025"/></svg>"##;
+
+/// A `reprise-decode --serve` whose replies are read on a thread of their own, so a reply that
+/// does not come can be waited out to a deadline.
+struct Served {
+    child: Child,
+    stdin: ChildStdin,
+    sizes: mpsc::Sender<Vec<u32>>,
+    replies: mpsc::Receiver<io::Result<Drawn>>,
+}
+
+impl Served {
+    fn start() -> Served {
+        let bin = std::env::var_os("REPRISE_DECODE_BIN").unwrap_or_else(|| bin_path().into());
+        let mut c = helper::command(bin.as_ref());
+        c.arg("--serve")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        let mut child = c.spawn().unwrap();
+        let stdin = child.stdin.take().unwrap();
+        let mut stdout = child.stdout.take().unwrap();
+        let (sizes, asked) = mpsc::channel::<Vec<u32>>();
+        let (sent, replies) = mpsc::channel();
+        std::thread::spawn(move || {
+            for sizes in asked {
+                for side in sizes {
+                    let drawn = Drawn::read_from(&mut stdout, side);
+                    let lost = drawn.is_err();
+                    if sent.send(drawn).is_err() || lost {
+                        return;
+                    }
+                }
+            }
+        });
+        Served {
+            child,
+            stdin,
+            sizes,
+            replies,
+        }
+    }
+
+    /// Writes the request for `file` at `sizes`, its embedded pictures drawn when `images`.
+    fn ask(&mut self, file: &[u8], sizes: &[u32], images: bool) -> io::Result<()> {
+        self.sizes.send(sizes.to_vec()).unwrap();
+        let request = SvgRequest {
+            len: file.len() as u64,
+            images,
+            sizes: sizes.to_vec(),
+        };
+        self.stdin.write_all(&request.to_bytes())?;
+        self.stdin.write_all(file)
+    }
+
+    /// The next reply, None when none comes within `deadline`.
+    fn reply(&self, deadline: Duration) -> Option<io::Result<Drawn>> {
+        self.replies.recv_timeout(deadline).ok()
+    }
+
+    fn draw(&mut self, file: &[u8], sizes: &[u32]) -> Vec<Drawn> {
+        self.draw_as(file, sizes, false)
+    }
+
+    fn draw_as(&mut self, file: &[u8], sizes: &[u32], images: bool) -> Vec<Drawn> {
+        self.ask(file, sizes, images).unwrap();
+        let reply = || {
+            self.reply(Duration::from_secs(10))
+                .expect("a reply")
+                .unwrap()
+        };
+        sizes.iter().map(|_| reply()).collect()
+    }
+
+    fn pid(&self) -> i32 {
+        self.child.id() as i32
+    }
+}
+
+fn icon(px: u32) -> Drawn {
+    drawn(ICON.as_bytes(), px, false)
+}
+
+/// `svg` drawn in this process at `px`, its embedded pictures when `images`.
+fn drawn(svg: &[u8], px: u32, images: bool) -> Drawn {
+    let want = reprisesvg::draw(svg, px, images).unwrap();
+    Drawn::Picture {
+        side: px,
+        pixels: want.pixels,
+    }
+}
+
+/// 300 floods merged over a region five times the icon's size: pixmaps near the decoder's cap.
+fn floods() -> String {
+    let floods: String = (0..300)
+        .map(|i| format!(r#"<feFlood flood-color="red" result="f{i}"/>"#))
+        .collect();
+    let nodes: String = (0..300)
+        .map(|i| format!(r#"<feMergeNode in="f{i}"/>"#))
+        .collect();
+    format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><filter id="f" filterUnits="userSpaceOnUse" x="-32" y="-32" width="80" height="80">{floods}<feMerge>{nodes}</feMerge></filter><g filter="url(#f)"><rect width="14" height="14" fill="#f00"/></g></svg>"##
+    )
+}
+
+#[test]
+fn spawned_a_serving_helper_draws_each_icon_at_each_size_as_in_process() {
+    let mut served = Served::start();
+    assert_eq!(
+        served.draw(ICON.as_bytes(), &[48, 1024]),
+        [icon(48), icon(1024)]
+    );
+    assert_eq!(served.draw(ICON.as_bytes(), &[16]), [icon(16)]);
+    assert_eq!(
+        served.draw(ICON.as_bytes(), &[1024; 4]),
+        [(); 4].map(|_| icon(1024))
+    );
+    let floods = floods();
+    let want = drawn(floods.as_bytes(), 48, false);
+    let replies = served.draw(floods.as_bytes(), &[48; 4]);
+    assert!(
+        replies.iter().all(|r| *r == want),
+        "drawings near the pixmap cap fit the address space"
+    );
+    let pid = served.pid();
+    let read = |f: &str| std::fs::read_to_string(format!("/proc/{pid}/{f}")).unwrap();
+    let status = read("status");
+    for line in ["NoNewPrivs:\t1", "Seccomp:\t2", "Threads:\t1"] {
+        assert!(status.contains(line), "{line}: {status}");
+    }
+    assert_eq!(read("oom_score_adj"), "1000\n");
+    let set = confine::serve_limits(repriseconfine::child::stack_size(8 << 20));
+    let limits = read("limits");
+    let row = |name: &str| {
+        let line = limits.lines().find(|l| l.starts_with(name)).unwrap();
+        line.split_whitespace().nth(3).unwrap().to_owned()
+    };
+    assert_eq!(row("Max address space"), set.address_space.to_string());
+    assert_eq!(row("Max cpu time"), set.cpu_seconds.to_string());
+    let Served {
+        mut child, stdin, ..
+    } = served;
+    drop(stdin);
+    assert!(child.wait().unwrap().success(), "a closed stdin ends it");
+}
+
+/// A 2x2 blue PNG, an 8x8 red baseline JPEG and a 16x16 SVG drawing a green square, base64.
+const PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAEElEQVR4nGNgYPj/H4KhDAA/0gf5tBJPzQAAAABJRU5ErkJggg==";
+const JPEG: &str = "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgMCAgMDAwMEAwMEBQgFBQQEBQoHBwYIDAoMDAsKCwsNDhIQDQ4RDgsLEBYQERMUFRUVDA8XGBYUGBIUFRT/2wBDAQMEBAUEBQkFBQkUDQsNFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBT/wAARCAAIAAgDAREAAhEBAxEB/8QAFAABAAAAAAAAAAAAAAAAAAAACP/EABQQAQAAAAAAAAAAAAAAAAAAAAD/xAAVAQEBAAAAAAAAAAAAAAAAAAAHCf/EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAMAwEAAhEDEQA/ADoDFU3/2Q==";
+const NESTED: &str = "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxNiIgaGVpZ2h0PSIxNiI+PHJlY3Qgd2lkdGg9IjE2IiBoZWlnaHQ9IjE2IiBmaWxsPSIjMGYwIi8+PC9zdmc+";
+
+#[test]
+fn spawned_a_serving_helper_draws_embedded_pictures_as_in_process() {
+    let picture = |mime: &str, data: &str, x: u32| {
+        format!(
+            r#"<image x="{x}" width="8" height="24" preserveAspectRatio="none" href="data:{mime};base64,{data}"/>"#
+        )
+    };
+    let svg = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24">{}{}{}</svg>"#,
+        picture("image/png", PNG, 0),
+        picture("image/jpeg", JPEG, 8),
+        picture("image/svg+xml", NESTED, 16),
+    );
+    let mut served = Served::start();
+    let want = [48, 96].map(|px| drawn(svg.as_bytes(), px, true));
+    assert_eq!(served.draw_as(svg.as_bytes(), &[48, 96], true), want);
+    let Drawn::Picture { pixels, .. } = &want[0] else {
+        unreachable!()
+    };
+    let [png, jpeg, nested] = [8, 24, 40].map(|x| pixels[24 * 48 + x].to_be_bytes());
+    assert_eq!(png, [0xff, 0, 0, 0xff], "the PNG draws blue");
+    assert!(
+        jpeg[1] > 0xf0 && jpeg[2] < 0x10,
+        "the JPEG draws red: {jpeg:x?}"
+    );
+    assert_eq!(nested, [0xff, 0, 0xff, 0], "the nested SVG draws green");
+    assert_eq!(served.draw(ICON.as_bytes(), &[32]), [icon(32)]);
+}
+
+#[test]
+fn spawned_a_serving_helper_refuses_an_icon_past_its_limits_and_draws_the_next() {
+    let mut served = Served::start();
+    let [Drawn::Refused(why)] = &served.draw(DASHES.as_bytes(), &[48])[..] else {
+        panic!("refused")
+    };
+    assert!(why.contains("past the render budget"), "{why}");
+    let big = vec![b' '; FILE_MAX as usize + 1];
+    assert_eq!(
+        served.draw(&big, &[16, 32]),
+        [Drawn::TooLarge, Drawn::TooLarge]
+    );
+    assert_eq!(served.draw(ICON.as_bytes(), &[32]), [icon(32)]);
+}
+
+#[test]
+fn spawned_a_crashed_serving_helper_ends_its_replies_and_a_new_one_draws() {
+    let mut served = Served::start();
+    assert_eq!(served.draw(ICON.as_bytes(), &[24]), [icon(24)]);
+    // SAFETY: signals the child this test started and has not reaped.
+    assert_eq!(unsafe { libc::kill(served.pid(), libc::SIGABRT) }, 0);
+    let asked = served.ask(ICON.as_bytes(), &[24], false);
+    let reply = served
+        .reply(Duration::from_secs(10))
+        .expect("the end of its replies");
+    assert!(asked.is_err() || reply.is_err(), "{reply:?}");
+    let status = served.child.wait().unwrap();
+    assert_eq!(status.signal(), Some(libc::SIGABRT), "{status}");
+    assert_eq!(Served::start().draw(ICON.as_bytes(), &[24]), [icon(24)]);
+}
+
+#[test]
+fn spawned_a_serving_helper_past_its_deadline_is_killed_and_a_new_one_draws() {
+    let mut served = Served::start();
+    // SAFETY: signals the child this test started and has not reaped.
+    assert_eq!(unsafe { libc::kill(served.pid(), libc::SIGSTOP) }, 0);
+    served.ask(ICON.as_bytes(), &[24], false).unwrap();
+    let start = Instant::now();
+    assert!(
+        served.reply(Duration::from_millis(500)).is_none(),
+        "no reply while stopped"
+    );
+    served.child.kill().unwrap();
+    let status = served.child.wait().unwrap();
+    assert_eq!(status.signal(), Some(libc::SIGKILL), "{status}");
+    assert!(start.elapsed() < Duration::from_secs(5));
+    let lost = served
+        .reply(Duration::from_secs(10))
+        .expect("the end of its replies");
+    assert_eq!(lost.unwrap_err().kind(), io::ErrorKind::UnexpectedEof);
+    assert_eq!(Served::start().draw(ICON.as_bytes(), &[24]), [icon(24)]);
+}
+
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+#[test]
+fn spawned_a_serving_helper_is_killed_by_a_file_call() {
+    let status = confined_by(confine::confine_serve, || {
+        std::fs::metadata("/etc/hostname").is_ok()
+    });
+    assert_eq!(status.signal(), Some(libc::SIGSYS), "{status}");
+    let status = confined_by(confine::confine_serve, || {
+        std::fs::remove_file(std::env::temp_dir().join("reprise-decode-probe")).is_ok()
+    });
+    assert_eq!(status.signal(), Some(libc::SIGSYS), "{status}");
 }
