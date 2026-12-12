@@ -210,6 +210,7 @@ impl SeatHandler for State {
     }
 
     fn cursor_image(&mut self, _seat: &Seat<Self>, image: CursorImageStatus) {
+        crate::xwayland::hold_cursor_scale(&image);
         self.cursor = image;
         self.redraw_cursor();
     }
