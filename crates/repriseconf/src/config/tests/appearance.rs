@@ -312,6 +312,23 @@ fn classic_in_dark_mode_wears_the_dark_scheme() {
 }
 
 #[test]
+fn classic_wears_a_high_contrast_scheme_in_either_mode() {
+    for name in ["High Contrast #1", "High Contrast White"] {
+        let cs = reprisekit::schemes::scheme(name).unwrap();
+        let c = Config::parse(&format!(
+            "[appearance]\nmode = \"dark\"\ncolor_scheme = {name:?}\ndark_color_scheme = \"Nord\"\n"
+        ))
+        .unwrap();
+        assert_eq!(c.theme.colors, cs, "{name} in dark mode");
+        assert_eq!(
+            c.looks_dark(),
+            cs.is_dark(),
+            "{name} looks as dark as itself"
+        );
+    }
+}
+
+#[test]
 fn a_dark_classic_caption_reads_over_its_bar_with_or_without_pinned_bars() {
     let schemes = reprisekit::schemes::SCHEMES;
     let rgb = |c: Color| format!("\"#{:02x}{:02x}{:02x}\"", c.r, c.g, c.b);

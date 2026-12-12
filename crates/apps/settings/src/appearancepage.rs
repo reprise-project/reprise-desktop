@@ -100,12 +100,22 @@ pub fn glass(s: &Settings) -> glass::Settings {
     }
 }
 
-/// The Classic scheme `s` wears while dark.
+/// The Classic scheme `s` wears while dark: its High Contrast scheme, worn in either mode, else
+/// its dark scheme.
 pub fn classic_dark(s: &Settings) -> &str {
+    if classic_high_contrast(s) {
+        return &s.color_scheme;
+    }
     match s.dark_color_scheme.as_str() {
         "" => CLASSIC_DARK_SCHEME,
         name => name,
     }
+}
+
+/// Whether `s` picks a High Contrast scheme under Classic, which leaves the dark scheme aside.
+fn classic_high_contrast(s: &Settings) -> bool {
+    interface(s) == Interface::Classic
+        && glass::contrast::Contrast::named(&s.color_scheme).is_some()
 }
 
 /// Whether `s`'s mode is "night" or "hours", whose state now only the compositor knows.
@@ -346,22 +356,6 @@ pub fn page(s: &Settings, a: Area) -> Form {
     if i == Interface::Blue {
         items.push(contrast_note(344, a.w));
     }
-    if glass {
-        let rows: Vec<String> = std::iter::once(tr!("appearancepage-high-contrast-none"))
-            .chain(glass::contrast::Contrast::ALL.map(|c| c.name().to_string()))
-            .collect();
-        let rows: Vec<&str> = rows.iter().map(String::as_str).collect();
-        items.extend([
-            Item::label_at(
-                "high_contrast_label",
-                X,
-                474,
-                lw,
-                &tr!("appearancepage-high-contrast"),
-            ),
-            Item::combo(CONTRAST, rx, 470, rw.min(CONTRAST_W), &rows, rows.len()),
-        ]);
-    }
     if i == Interface::Classic {
         let dark: Vec<&str> = classic_rows()
             .filter(|n| schemes::scheme(n).is_some_and(|c| c.is_dark()))
@@ -455,6 +449,22 @@ pub fn page(s: &Settings, a: Area) -> Form {
         // Under the intensity and blur that fill the column below Mode.
         items.extend(dark_hours(410));
     }
+    if glass {
+        let rows: Vec<String> = std::iter::once(tr!("appearancepage-high-contrast-none"))
+            .chain(glass::contrast::Contrast::ALL.map(|c| c.name().to_string()))
+            .collect();
+        let rows: Vec<&str> = rows.iter().map(String::as_str).collect();
+        items.extend([
+            Item::label_at(
+                "high_contrast_label",
+                X,
+                474,
+                lw,
+                &tr!("appearancepage-high-contrast"),
+            ),
+            Item::combo(CONTRAST, rx, 470, rw.min(CONTRAST_W), &rows, rows.len()),
+        ]);
+    }
     Form::new(items)
 }
 
@@ -513,7 +523,10 @@ pub fn follow(sheet: &mut PropSheet, s: &Settings) {
         form.set_enabled(id, s.mode == AppearanceMode::Hours.as_str());
     }
     for id in [DARK_SCHEME_LABEL, DARK_SCHEME] {
-        form.set_enabled(id, s.mode != AppearanceMode::Light.as_str());
+        form.set_enabled(
+            id,
+            s.mode != AppearanceMode::Light.as_str() && !classic_high_contrast(s),
+        );
     }
     let dark = face_dark(form);
     // Set every time: `Theme`'s equality cannot see the glass settings (the look compares by name).

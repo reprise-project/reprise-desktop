@@ -381,7 +381,7 @@ const SCHEME_CHARS: usize = 64;
 /// The scheme `cfg`'s interface wears, for the interfaces that read `color_scheme`.
 fn scheme_in_use(cfg: &Config) -> Option<&str> {
     match cfg.interface {
-        Interface::Classic if cfg.dark => {
+        Interface::Classic if cfg.dark && !cfg.classic_high_contrast() => {
             (cfg.dark_color_scheme.as_deref()).or(Some(repriseconf::config::CLASSIC_DARK_SCHEME))
         }
         Interface::Classic => (cfg.color_scheme.as_deref())

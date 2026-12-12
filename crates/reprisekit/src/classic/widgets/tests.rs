@@ -1792,3 +1792,70 @@ fn a_held_button_shows_all_four_sides_on_the_face_in_every_scheme() {
         "every side differs from the face: {flat:#?}"
     );
 }
+
+#[test]
+fn greyed_text_and_arrows_are_solid_grey_text_on_a_dark_face_and_etched_on_a_light_one() {
+    let text = TextRenderer::load(&FontConfig::default());
+    let glass_dark = crate::interfaces::theme_with(
+        crate::interface::Interface::Glass,
+        Default::default(),
+        true,
+        &Default::default(),
+    )
+    .colors;
+    let schemes = (crate::schemes::SCHEMES
+        .iter()
+        .map(|(n, cs)| (*n, cs.clone())))
+    .chain([("Glass dark", glass_dark)]);
+    for (name, cs) in schemes {
+        let p = classic_paint(&cs, 1);
+        let on_face = |draw: &dyn Fn(&mut Canvas)| {
+            let mut c = Canvas::new(80, 20);
+            c.fill_rect(c.bounds(), cs.button_face);
+            draw(&mut c);
+            c
+        };
+        let label = on_face(&|c| {
+            let r = Rect::new(2, 2, 76, 16);
+            draw_disabled_label(c, &text, &p, r, "Dark hours:", Align::Left, 11);
+        });
+        let glyphs = [
+            on_face(&|c| draw_arrow_button(c, &p, Rect::new(2, 2, 16, 16), Arrow::Down, false)),
+            on_face(&|c| {
+                draw_spin_buttons(
+                    c,
+                    &p,
+                    Rect::new(2, 2, 15, 9),
+                    Rect::new(2, 11, 15, 9),
+                    false,
+                )
+            }),
+            on_face(&|c| draw_checkbox_disabled(c, &p, Rect::new(2, 2, 13, 13), true)),
+        ];
+        let has = |c: &Canvas, ink: Color| c.pixels.contains(&ink.argb());
+        let dark_face = cs.button_face.luminance() <= DARK_FACE;
+        assert_eq!(
+            dark_face,
+            cs.is_dark(),
+            "{name}: a dark scheme has a dark face"
+        );
+        let (ink, etch) = match dark_face {
+            true => (cs.gray_text, None),
+            false => (cs.button_shadow, Some(cs.button_hilight)),
+        };
+        assert!(has(&label, ink), "{name}: the label is inked in {ink:?}");
+        for (i, c) in glyphs.iter().enumerate() {
+            assert!(has(c, ink), "{name}: glyph {i} is inked in {ink:?}");
+        }
+        match etch {
+            Some(hi) if hi != cs.button_face => {
+                assert!(has(&label, hi), "{name}: the label is etched")
+            }
+            None if cs.button_hilight != cs.gray_text => assert!(
+                !has(&label, cs.button_hilight),
+                "{name}: the label carries no etch"
+            ),
+            Some(_) | None => {}
+        }
+    }
+}

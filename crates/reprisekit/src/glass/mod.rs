@@ -1028,7 +1028,7 @@ fn colors(mode: Mode) -> ColorScheme {
         button_text: DARK_TEXT,
         menu_text: DARK_TEXT,
         info_text: DARK_TEXT,
-        gray_text: Color::rgb(0x87, 0x87, 0x87),
+        gray_text: DARK_GREYED_TEXT,
         hot_light: Color::rgb(0x62, 0xA8, 0xFF),
         ..light
     }
@@ -1119,7 +1119,7 @@ fn band_rule(mode: Mode) -> Color {
 
 /// A greyed check box's, radio's, edit's or combo's text: inked once,
 /// flat, in 6B6B6B, with no white copy under it. A greyed static label
-/// stays etched, as in every look.
+/// stays etched in light mode.
 pub const GREYED_CHOICE_TEXT: Color = Color::rgb(0x6B, 0x6B, 0x6B);
 
 /// A greyed push button's label: inked once, flat.
@@ -1129,9 +1129,12 @@ pub const GREYED_BUTTON_TEXT: Color = Color::rgb(0x7F, 0x80, 0x80);
 fn greyed_choice_text(mode: Mode) -> Color {
     match mode {
         Mode::Light => GREYED_CHOICE_TEXT,
-        Mode::Dark => Color::rgb(0x87, 0x87, 0x87),
+        Mode::Dark => DARK_GREYED_TEXT,
     }
 }
+
+/// Dark Glass's greyed text, a greyed static label's among it: over 3:1 on the dark face.
+pub const DARK_GREYED_TEXT: Color = Color::rgb(0x87, 0x87, 0x87);
 
 /// Dark Glass's dimmed text on a selected item box, focused or not: between [`DARK_TEXT`] and
 /// the grey text the box would swallow. Light Glass keeps `gray_text`.
@@ -1434,6 +1437,14 @@ pub const SMALL_ORB_RISE: OrbRise = OrbRise {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dark_greyed_text_reads_at_3_to_1_on_the_dark_face() {
+        let cs = colors(Mode::Dark);
+        assert_eq!(cs.gray_text, DARK_GREYED_TEXT);
+        let ratio = cs.gray_text.contrast(cs.button_face);
+        assert!(ratio >= 3.0, "{ratio:.2}:1");
+    }
 
     #[test]
     fn taskbar_labels_read_over_every_opaque_bar() {

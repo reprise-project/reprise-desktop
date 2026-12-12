@@ -114,6 +114,26 @@ fn the_classic_dark_scheme_lists_the_dark_schemes_and_greys_under_light() {
 }
 
 #[test]
+fn a_classic_high_contrast_scheme_shows_in_dark_mode_and_greys_the_dark_scheme() {
+    let p = Page::Appearance;
+    let got = Settings {
+        mode: "dark".into(),
+        color_scheme: "High Contrast #1".into(),
+        ..Settings::default()
+    };
+    let s = with(&got);
+    assert_eq!(
+        appearancepage::theme(&got).colors,
+        reprisekit::schemes::scheme("High Contrast #1").unwrap(),
+        "the sample wears it in dark mode"
+    );
+    assert!(
+        !enabled_on(&s, p, appearancepage::DARK_SCHEME),
+        "the dark scheme is greyed"
+    );
+}
+
+#[test]
 fn the_mode_combo_offers_the_schedules_and_the_hours_grey_unless_picked() {
     let p = Page::Appearance;
     let mut got = Settings {
@@ -1917,4 +1937,40 @@ fn glass_picks_a_high_contrast_scheme_and_greys_the_glass_rows() {
         "a Classic scheme shows as None"
     );
     assert_eq!(appearancepage::glass(&brick).contrast, None);
+}
+
+#[test]
+fn glass_tabs_down_the_page_to_the_high_contrast_palette_last_and_alt_p_reaches_it() {
+    let p = Page::Appearance;
+    let mut s = with(&Settings {
+        interface: "glass".into(),
+        mode: "hours".into(),
+        glass_transparency: true,
+        ..Settings::default()
+    });
+    let form = &mut s.pages[p.index()];
+    form.focus_id("interface");
+    let mut order = vec!["interface"];
+    while form.tab_no_wrap(false) {
+        order.push(form.items[form.focus().unwrap()].id);
+    }
+    order.retain(|id| ![propsheet::OK, propsheet::CANCEL, propsheet::APPLY].contains(id));
+    assert_eq!(
+        order.last(),
+        Some(&appearancepage::CONTRAST),
+        "the palette is the page's last stop: {order:?}"
+    );
+    let style = order.iter().position(|id| *id == "glass_style").unwrap();
+    assert_eq!(
+        order[..style],
+        ["interface", appearancepage::GLASS_COLOR, "mode"],
+        "Style follows Mode"
+    );
+    form.focus_id("interface");
+    form.key(form::Key::Access('p'));
+    assert_eq!(
+        form.focus().map(|f| form.items[f].id),
+        Some(appearancepage::CONTRAST),
+        "Alt+P focuses the palette"
+    );
 }
