@@ -6,6 +6,8 @@
 use std::borrow::Cow;
 use std::ops::Range;
 
+use unicode_segmentation::UnicodeSegmentation;
+
 use crate::access::accesskit::{Action, NodeId, Role};
 use crate::access::{self, Tree};
 use crate::icon;
@@ -470,6 +472,8 @@ pub fn layout_around(
 
 /// `name` as at most two label lines inside `max_w`, the second ellipsized, broken as
 /// [`wrap_edit`] breaks; a control character shows as U+FFFD, and spaces alone are no line.
+/// A first word too wide for the line breaks inside it ([`word_break`]) and goes on on the
+/// second line.
 pub fn wrap_label(text: &TextRenderer, name: &str, max_w: i32, size_px: u32) -> Vec<String> {
     if name.trim().is_empty() {
         return Vec::new();
@@ -481,12 +485,31 @@ pub fn wrap_label(text: &TextRenderer, name: &str, max_w: i32, size_px: u32) -> 
     while end < words.len() && text.measure(&words[..=end].join(" "), false, size_px) <= max_w {
         end += 1;
     }
+    let first = words[..end].join(" ");
+    let rest = (end < words.len()).then(|| &shown[first.len() + 1..]);
+    let broken = (text.cuts(&first, max_w, false, size_px))
+        .then(|| word_break(text, words[0], max_w, size_px))
+        .flatten();
+    let (first, rest) = match broken {
+        Some(at) => (words[0][..at].to_string(), Some(&shown[at..])),
+        None => (first, rest),
+    };
     let fit = |s: &str| String::from(text.ellipsize(s, max_w, false, size_px));
-    let mut lines = vec![fit(&words[..end].join(" "))];
-    if end < words.len() {
-        lines.push(fit(&words[end..].join(" ")));
-    }
+    let mut lines = vec![fit(&first)];
+    lines.extend(rest.map(fit));
     lines
+}
+
+/// Where a `word` wider than `max_w` breaks: after its last "-", "." or "_" that fits, else
+/// after its last character that fits. None when not even its first character fits.
+fn word_break(text: &TextRenderer, word: &str, max_w: i32, size_px: u32) -> Option<usize> {
+    let ends: Vec<usize> = (word.grapheme_indices(true))
+        .map(|(i, g)| i + g.len())
+        .collect();
+    let fits = ends.partition_point(|&e| text.measure(&word[..e], false, size_px) <= max_w);
+    let ends = &ends[..fits];
+    let mark = (ends.iter().rev()).find(|&&e| e > 1 && word[..e].ends_with(['-', '.', '_']));
+    mark.or(ends.last()).copied()
 }
 
 /// `name` as [`wrap_label`] draws it whole: a control character shows as U+FFFD.
@@ -497,9 +520,10 @@ fn label_text(name: &str) -> String {
 }
 
 /// Whether [`wrap_label`]'s `lines` for `name` cut it short. A control character it marks or a
-/// name of spaces alone is no cut.
+/// name of spaces alone is no cut. A break at a space drops the space, one inside a word nothing.
 pub fn label_cut(name: &str, lines: &[String]) -> bool {
-    !name.trim().is_empty() && lines.join(" ") != label_text(name)
+    let shown = label_text(name);
+    !name.trim().is_empty() && lines.join(" ") != shown && lines.concat() != shown
 }
 
 /// Word-wrap `name` for the rename box: the byte range of each line, nothing cut
@@ -1766,10 +1790,70 @@ mod tests {
         assert_eq!(lines.len(), 2);
         assert!(lines[1].ends_with("..."), "second line was {:?}", lines[1]);
         assert!(t.measure(&lines[1], false, size) <= max_w);
-        let lines = wrap_label(&t, "Supercalifragilisticexpialidocious", max_w, size);
-        assert_eq!(lines.len(), 1);
-        assert!(lines[0].ends_with("..."));
         assert!(wrap_label(&t, "   ", max_w, size).is_empty());
+    }
+
+    #[test]
+    fn a_spaceless_name_too_wide_for_a_line_breaks_after_its_hyphen() {
+        let t = text();
+        let size = 11;
+        let max_w = t.measure("budget-20", false, size);
+        let lines = wrap_label(&t, "budget-2026.txt", max_w, size);
+        assert_eq!(lines, ["budget-", "2026.txt"]);
+        assert!(!label_cut("budget-2026.txt", &lines));
+        let lines = wrap_label(&t, "reprise-portals.conf.orig", max_w, size);
+        assert_eq!(lines[0], "reprise-", "the last mark that fits");
+    }
+
+    #[test]
+    fn a_name_with_no_break_mark_breaks_at_its_last_character_that_fits() {
+        let t = text();
+        let size = 11;
+        let max_w = t.measure("Photos Etc", false, size) + 2;
+        let name = "Supercalifragilisticexpialidocious";
+        let lines = wrap_label(&t, name, max_w, size);
+        assert_eq!(lines.len(), 2);
+        let n = lines[0].len();
+        assert!(
+            n > 0 && name.starts_with(&lines[0]),
+            "line 1 was {:?}",
+            lines[0]
+        );
+        assert!(t.measure(&lines[0], false, size) <= max_w);
+        assert!(t.measure(&name[..=n], false, size) > max_w);
+        assert_eq!(lines[1], t.ellipsize(&name[n..], max_w, false, size).text);
+    }
+
+    #[test]
+    fn a_name_past_two_lines_ends_its_second_in_dots() {
+        let t = text();
+        let size = 11;
+        let max_w = t.measure("budget-20", false, size);
+        let name = "imemods-menuentry-and-many-more-words.py";
+        let lines = wrap_label(&t, name, max_w, size);
+        assert_eq!(lines.len(), 2);
+        assert_eq!(lines[0], "imemods-");
+        assert!(lines[1].ends_with("..."), "second line was {:?}", lines[1]);
+        assert!(t.measure(&lines[1], false, size) <= max_w);
+        assert!(label_cut(name, &lines));
+    }
+
+    #[test]
+    fn a_spaceless_name_that_fits_stays_on_one_line() {
+        let t = text();
+        let size = 11;
+        let max_w = t.measure("budget-2026.txt", false, size);
+        assert_eq!(
+            wrap_label(&t, "budget-2026.txt", max_w, size),
+            ["budget-2026.txt"]
+        );
+    }
+
+    #[test]
+    fn a_cell_narrower_than_a_character_keeps_the_later_words_on_line_two() {
+        let t = text();
+        let lines = wrap_label(&t, "Wide name", 1, 11);
+        assert_eq!(lines.len(), 2, "lines were {lines:?}");
     }
 
     #[test]
