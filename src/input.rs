@@ -100,6 +100,10 @@ pub enum Hit {
     Projector {
         tile: Option<usize>,
     },
+    /// The security page and the part the point lands on.
+    Security {
+        part: Option<reprisekit::security::Part>,
+    },
     /// A notification balloon; `notifyview::press` finds its part.
     Notification,
     /// The notification history popup; see `notifycenter::press`.

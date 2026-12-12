@@ -2165,6 +2165,93 @@ fn a_dialog_with_the_keyboard_passes_a_chord_only_what_it_passes_a_bind() {
 }
 
 #[test]
+fn ctrl_alt_delete_leaves_a_dialog_or_popup_but_reaches_a_client_inhibiting_shortcuts() {
+    let binds = [Keybind {
+        mods: MOD_CTRL | MOD_ALT,
+        trigger: Trigger::Key(KEY_Delete),
+        action: Action::Security,
+    }];
+    let cad = press(KEY_Delete, MOD_CTRL | MOD_ALT);
+    let at = |m: Modes| route(&m, &cad, &binds, &[]).route;
+    let open = [
+        Modes {
+            dialog_has_keyboard: true,
+            ..Modes::default()
+        },
+        Modes {
+            overview_open: true,
+            ..Modes::default()
+        },
+        Modes {
+            snap_picker_keys: true,
+            ..Modes::default()
+        },
+        Modes {
+            projector_open: true,
+            ..Modes::default()
+        },
+    ];
+    for m in open {
+        assert_eq!(
+            at(m.clone()),
+            KeyRoute::Binds(vec![Action::Security]),
+            "{m:?}"
+        );
+    }
+    let inhibited = Modes {
+        shortcuts_inhibited: true,
+        ..Modes::default()
+    };
+    assert_eq!(at(inhibited), KeyRoute::Client);
+}
+
+#[test]
+fn the_security_page_and_its_menu_run_only_the_reader_and_capture_binds() {
+    let bind = |mods, keysym, action| Keybind {
+        mods,
+        trigger: Trigger::Key(keysym),
+        action,
+    };
+    let binds = [
+        bind(MOD_ALT, KEY_F4, Action::Close),
+        bind(MOD_CTRL | MOD_SHIFT, KEY_Escape, Action::TaskManager),
+        bind(MOD_ALT, KEY_Tab, Action::Cycle),
+        bind(MOD_LOGO | MOD_CTRL, KEY_Return, Action::ScreenReader),
+        bind(0, KEY_Print, Action::Screenshot),
+    ];
+    let page = Modes {
+        security_open: true,
+        ..Modes::default()
+    };
+    let menu = Modes {
+        menus_open: true,
+        ..page
+    };
+    let at = |m: &Modes, sym, mods| route(m, &press(sym, mods), &binds, &[]).route;
+    for m in [&page, &menu] {
+        for (sym, mods) in [
+            (KEY_F4, MOD_ALT),
+            (KEY_Escape, MOD_CTRL | MOD_SHIFT),
+            (KEY_Tab, MOD_ALT),
+        ] {
+            assert!(
+                !matches!(at(m, sym, mods), KeyRoute::Binds(_)),
+                "{sym:#x} stays with the page or its menu"
+            );
+        }
+        assert_eq!(
+            at(m, KEY_Return, MOD_LOGO | MOD_CTRL),
+            KeyRoute::Binds(vec![Action::ScreenReader])
+        );
+        assert_eq!(
+            at(m, KEY_Print, 0),
+            KeyRoute::Binds(vec![Action::Screenshot])
+        );
+    }
+    assert_eq!(at(&menu, KEY_Escape, 0), KeyRoute::Menu(KEY_Escape));
+}
+
+#[test]
 fn alt_enter_on_a_selected_icon_is_its_properties_and_enter_opens() {
     let m = Modes {
         desktop_has_keyboard: true,

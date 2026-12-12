@@ -411,7 +411,11 @@ fn assert_admin_heading_whole(theme: &Theme, text: &TextRenderer, s: i32) {
         let flag = m.caps_lock;
         assert_eq!(
             l.dialog,
-            Some(geometry(theme, OUTPUT, rows.max(MESSAGE_LINES)).dialog),
+            Some(
+                geometry(theme, OUTPUT, rows.max(MESSAGE_LINES))
+                    .chrome
+                    .dialog
+            ),
             "@{s}, caps {flag}: the message is {rows} rows"
         );
         let mut c = Canvas::new((OUTPUT.width * s) as u32, (OUTPUT.height * s) as u32);

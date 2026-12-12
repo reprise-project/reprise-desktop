@@ -1251,6 +1251,7 @@ impl State {
                     state.start_fade();
                 }
                 crate::lockview::repaint_wall(state, &out);
+                crate::securityview::repaint_wall(state, &out);
                 state.redraw_all();
             })
         });

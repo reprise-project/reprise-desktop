@@ -3,6 +3,7 @@
 
 mod glass;
 pub mod motion;
+pub mod security;
 
 use crate::interfaces::{default_wallpaper, theme_with};
 use reprisekit::art::userpic;

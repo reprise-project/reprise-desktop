@@ -21,6 +21,7 @@ pub enum Popup {
     EmojiView,
     Switcher,
     Overview,
+    Security,
 }
 
 /// What a press's `Hit` alone does not say, read before the press closes anything.
@@ -34,7 +35,7 @@ pub struct PressAt {
 
 impl Popup {
     /// Every popup, in the order a press or a lost output closes them.
-    pub const ALL: [Popup; 14] = [
+    pub const ALL: [Popup; 15] = [
         Popup::TrayFlyout,
         Popup::TaskPreview,
         Popup::SnapPicker,
@@ -49,6 +50,7 @@ impl Popup {
         Popup::EmojiView,
         Popup::Switcher,
         Popup::Overview,
+        Popup::Security,
     ];
 
     /// The popups up now.
@@ -72,6 +74,7 @@ impl Popup {
             Popup::EmojiView => state.panels.emojiview.is_some(),
             Popup::Switcher => state.switcher.is_open(),
             Popup::Overview => state.overview.view.is_some(),
+            Popup::Security => state.security.is_open(),
         }
     }
 
@@ -93,6 +96,7 @@ impl Popup {
             Popup::EmojiView => crate::emojiview::open_on(state),
             Popup::Switcher => state.switcher.open_on(),
             Popup::Overview => None,
+            Popup::Security => crate::securityview::open_on(state),
         }
     }
 
@@ -111,7 +115,7 @@ impl Popup {
     /// Whether the popup takes every press and motion while it is up, so the
     /// pointer reaches nothing around it.
     pub fn owns_pointer(self) -> bool {
-        matches!(self, Popup::Switcher | Popup::Overview)
+        matches!(self, Popup::Switcher | Popup::Overview | Popup::Security)
     }
 
     /// Whether `hit` lies on this popup.
@@ -131,6 +135,7 @@ impl Popup {
             Popup::EmojiView => matches!(hit, Hit::EmojiView { .. }),
             Popup::Switcher => matches!(hit, Hit::Switcher { .. }),
             Popup::Overview => matches!(hit, Hit::Overview { .. }),
+            Popup::Security => matches!(hit, Hit::Security { .. }),
         }
     }
 
@@ -169,6 +174,8 @@ impl Popup {
             Popup::ClipView | Popup::EmojiView => at.edit_menu,
             // `handle_button` and `access::click` give it the press first.
             Popup::Switcher | Popup::Overview => true,
+            // It covers every output; only its power menu lies over it.
+            Popup::Security => menu,
         }
     }
 
@@ -188,6 +195,7 @@ impl Popup {
             Popup::EmojiView => state.close_emoji(),
             Popup::Switcher => state.switcher_cancel(),
             Popup::Overview => state.close_overview(),
+            Popup::Security => crate::securityview::hide(state),
         }
     }
 
@@ -215,6 +223,7 @@ impl Popup {
             Popup::StartPanel => state.start_panel_pointer(None),
             Popup::Switcher => state.switcher_hover(None),
             Popup::Overview => state.overview_hover(None),
+            Popup::Security => crate::securityview::hover(state, None),
             Popup::NotifyCenter => crate::notifycenter::hover(state, None),
             Popup::Launcher | Popup::ClipView | Popup::EmojiView => {}
         }
@@ -235,6 +244,7 @@ mod tests {
             SceneOwner::StartPanel => Some(Popup::StartPanel),
             SceneOwner::Switcher => Some(Popup::Switcher),
             SceneOwner::Overview => Some(Popup::Overview),
+            SceneOwner::Security => Some(Popup::Security),
             SceneOwner::TrayFlyout => Some(Popup::TrayFlyout),
             SceneOwner::TaskPreview => Some(Popup::TaskPreview),
             SceneOwner::SnapPicker => Some(Popup::SnapPicker),
@@ -277,6 +287,7 @@ mod tests {
             (SceneOwner::EmojiView, Some(Popup::EmojiView)),
             (SceneOwner::Calendar, Some(Popup::Calendar)),
             (SceneOwner::Displays, Some(Popup::Displays)),
+            (SceneOwner::Security, Some(Popup::Security)),
             (SceneOwner::Notification, None),
             (SceneOwner::Osd, None),
             (SceneOwner::Debug, None),
@@ -324,6 +335,7 @@ mod tests {
             },
             Hit::Switcher { cell: None },
             Hit::Overview { cell: None },
+            Hit::Security { part: None },
         ];
         for (i, p) in Popup::ALL.into_iter().enumerate() {
             for (j, h) in hits.iter().enumerate() {
@@ -368,6 +380,7 @@ mod tests {
             Popup::EmojiView => s.toggle_emoji(),
             Popup::Switcher => s.open_switcher(crate::keys::MOD_ALT),
             Popup::Overview => s.open_overview(),
+            Popup::Security => crate::securityview::open(s),
         }
         h.dispatch();
     }

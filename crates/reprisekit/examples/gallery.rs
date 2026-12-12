@@ -414,6 +414,10 @@ fn write_scale(n: i32) {
         &format!("reprisekit-gallery-logon-motion@{}.png", n.max(1)),
     );
     write_preview(
+        || gallery_logon::security::render(n.max(1)),
+        &format!("reprisekit-gallery-security@{}.png", n.max(1)),
+    );
+    write_preview(
         || gallery_paint::render(n.max(1)),
         &format!("reprisekit-gallery-paint@{}.png", n.max(1)),
     );
@@ -1007,6 +1011,10 @@ fn write_pages(with_blue: bool, names: &[Option<&str>]) {
     write_preview(
         || gallery_logon::motion::render(1),
         "reprisekit-gallery-logon-motion@1.png",
+    );
+    write_preview(
+        || gallery_logon::security::render(1),
+        "reprisekit-gallery-security@1.png",
     );
     write_preview(
         || gallery_miniview::render(1),

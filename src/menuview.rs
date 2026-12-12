@@ -161,6 +161,8 @@ pub enum MenuKind {
     GreeterPower(Vec<repriselogin::greeter::PowerAction>),
     /// The lock screen's power menu, in `layers.lock`.
     LockPower(Vec<crate::lockpower::LockPower>),
+    /// The security page's power button: the lock's rows, run from the session.
+    SecurityPower(Vec<crate::lockpower::LockPower>),
     /// Where Restart Into... or the Shut down options' Restart into restart to
     /// ([`crate::restartinto::menu_items`]).
     RestartInto(Vec<crate::restartinto::BootTarget>),
@@ -230,6 +232,7 @@ pub enum MenuPick {
     NightLight(crate::nightlight::Row),
     GreeterPower(repriselogin::greeter::PowerAction),
     LockPower(crate::lockpower::LockPower),
+    SecurityPower(crate::lockpower::LockPower),
     RestartInto(crate::restartinto::BootTarget),
     Dnd(crate::notifydnd::Row),
     StartPanel(StartRow),
@@ -358,6 +361,10 @@ impl MenuKind {
                 .get(idx)
                 .copied()
                 .map_or(MenuPick::Nothing, MenuPick::LockPower),
+            MenuKind::SecurityPower(rows) => rows
+                .get(idx)
+                .copied()
+                .map_or(MenuPick::Nothing, MenuPick::SecurityPower),
             MenuKind::RestartInto(targets) => crate::restartinto::target_at(targets, idx)
                 .map_or(MenuPick::Nothing, MenuPick::RestartInto),
             MenuKind::Dnd(rows) => rows

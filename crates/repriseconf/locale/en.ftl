@@ -107,6 +107,7 @@ keybind-zoom-reset = Zoom back
 keybind-color-filter = Color filter
 keybind-screen-reader = Screen reader on or off
 keybind-lock = Lock
+keybind-security = Security page
 keybind-logoff = Log off
 keybind-turnoff = Turn off
 keybind-exit = Quit Reprise

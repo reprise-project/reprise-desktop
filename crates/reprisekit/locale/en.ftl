@@ -315,6 +315,13 @@ logon-locked-heading = This computer is locked.
 logon-unlock-begin = To unlock, type your password
 logon-unlock-to-power = Unlock the computer to restart or turn it off.
 
+## The security page Ctrl+Alt+Delete opens
+security-title = Reprise Security
+security-lock = &Lock
+security-log-off = Log &Off...
+security-password = Change a &Password...
+security-task-manager = &Task Manager
+
 ## Calculator
 calc-degrees = &Degrees
 calc-radians = &Radians

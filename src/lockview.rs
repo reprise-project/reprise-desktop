@@ -1098,58 +1098,53 @@ fn unwall(state: &mut State, side: Side) {
     }
 }
 
-/// Fill `wall` with the wallpaper as `output` shows it, or empty it without one. With `[wallpaper]
-/// water` on, the cover's `tree` gets the water node, which draws in place of `wall`.
-fn paint_wall(state: &mut State, output: &Output, tree: TreeId, wall: BufferId) {
+/// Fill `wall` with the wallpaper as `output` shows it, or empty it without one, and return what
+/// it shows. A picture still composing leaves the one before, stretched, until it lands
+/// (`repaint_wall`).
+pub(crate) fn fill_wall(state: &mut State, output: &Output, wall: BufferId) -> LockWall {
     let shown = state.lock_wallpaper(output);
     let b = state.layout_box(Some(output));
-    let water = state.water_on() && !matches!(shown, LockWall::None);
-    let picture = match shown {
+    let size = Some((b.width, b.height).into());
+    match &shown {
         LockWall::Shown(t) => {
             if let Some(backend) = state.backend.as_ref() {
-                state
-                    .scene
-                    .buffer_set_texture(wall, &backend.renderer, t.clone());
-                state
-                    .scene
-                    .buffer_set_dest_size(wall, Some((b.width, b.height).into()));
+                (state.scene).buffer_set_texture(wall, &backend.renderer, t.clone());
+                state.scene.buffer_set_dest_size(wall, size);
             }
-            Some(Picture::Texture(t))
         }
         LockWall::Shared(from) => {
-            state.scene.buffer_share(wall, from);
-            state
-                .scene
-                .buffer_set_dest_size(wall, Some((b.width, b.height).into()));
-            match water {
-                true => (state
-                    .water_texture(output, Pane::Desktop)
-                    .map(Picture::Texture))
-                .or_else(|| {
-                    let scale = state.draw_scale_at(Some(output));
-                    state.wallpaper_canvas(output, scale).map(Picture::Canvas)
-                }),
-                false => None,
-            }
+            state.scene.buffer_share(wall, *from);
+            state.scene.buffer_set_dest_size(wall, size);
         }
         LockWall::Composed(c) => {
             let scale = state.draw_scale_at(Some(output));
-            crate::output::upload_scaled(&mut state.scene, wall, &c, scale);
-            Some(Picture::Canvas(c))
+            crate::output::upload_scaled(&mut state.scene, wall, c, scale);
         }
-        // The picture before stays, stretched, until the job's picture lands (`repaint_wall`).
         LockWall::Composing => {
             if state.scene.buffer_has_pixels(wall) {
-                state
-                    .scene
-                    .buffer_set_dest_size(wall, Some((b.width, b.height).into()));
+                state.scene.buffer_set_dest_size(wall, size);
             }
-            None
         }
-        LockWall::None => {
-            state.scene.buffer_clear(wall);
-            None
-        }
+        LockWall::None => state.scene.buffer_clear(wall),
+    }
+    shown
+}
+
+/// [`fill_wall`], and with `[wallpaper] water` on, the cover's `tree` gets the water node, which
+/// draws in place of `wall`.
+fn paint_wall(state: &mut State, output: &Output, tree: TreeId, wall: BufferId) {
+    let shown = fill_wall(state, output, wall);
+    let water = state.water_on() && !matches!(shown, LockWall::None);
+    let picture = match shown {
+        LockWall::Shown(t) => Some(Picture::Texture(t)),
+        LockWall::Shared(_) if water => (state.water_texture(output, Pane::Desktop))
+            .map(Picture::Texture)
+            .or_else(|| {
+                let scale = state.draw_scale_at(Some(output));
+                state.wallpaper_canvas(output, scale).map(Picture::Canvas)
+            }),
+        LockWall::Composed(c) => Some(Picture::Canvas(c)),
+        LockWall::Shared(_) | LockWall::Composing | LockWall::None => None,
     };
     if !water {
         state.water_lock_uncover(output, wall);

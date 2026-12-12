@@ -38,9 +38,7 @@ const MEDIA_GAP: i32 = 8;
 
 /// Every rect of the dialog, design px in the output's space.
 struct Geometry {
-    dialog: Rect,
-    caption: Rect,
-    band: Rect,
+    chrome: Chrome,
     label_x: i32,
     name: Rect,
     password: Rect,
@@ -52,18 +50,22 @@ struct Geometry {
     badge: Rect,
 }
 
-/// The frame and caption come from `theme`'s metrics; the client grows with its text size and
-/// the message's `rows`.
-fn geometry(theme: &Theme, output: Rect, rows: usize) -> Geometry {
+/// A logon dialog's frame rects: the dialog, its caption, its client and the logo band.
+struct Chrome {
+    dialog: Rect,
+    caption: Rect,
+    client: Rect,
+    band: Rect,
+}
+
+/// The dialog round a client `cw` x `ch` design px (`cw` at 100% text), centred on `output`, its
+/// frame and caption from `theme`'s metrics and the band at the client's top.
+fn chrome(theme: &Theme, output: Rect, cw: i32, ch: i32) -> Chrome {
     let u = theme.text;
     let s = theme.scale.max(1);
     let frame = theme.metrics.frame_width / s;
     let caption_h = theme.metrics.caption_height / s;
-    let name_y = BAND_Y + BAND_H + RULE + PAD;
-    let password_y = name_y + ROW_H + ROW_GAP;
-    let message_y = password_y + ROW_H + ROW_GAP;
-    let buttons_y = message_y + rows as i32 * LINE_H + ROW_GAP;
-    let (cw, ch) = (u.len(CLIENT_W), u.len(buttons_y + BUTTON_H + PAD));
+    let cw = u.len(cw);
     let (w, h) = (cw + 2 * frame, ch + 2 * frame + caption_h);
     let dialog = Rect::new(
         output.x + (output.width - w) / 2,
@@ -73,6 +75,25 @@ fn geometry(theme: &Theme, output: Rect, rows: usize) -> Geometry {
     );
     let caption = Rect::new(dialog.x + frame, dialog.y + frame, cw, caption_h);
     let client = Rect::new(caption.x, caption.bottom(), cw, ch);
+    let band = Rect::new(client.x, client.y + BAND_Y, cw, u.len(BAND_H));
+    Chrome {
+        dialog,
+        caption,
+        client,
+        band,
+    }
+}
+
+/// The frame and caption come from `theme`'s metrics; the client grows with its text size and
+/// the message's `rows`.
+fn geometry(theme: &Theme, output: Rect, rows: usize) -> Geometry {
+    let u = theme.text;
+    let name_y = BAND_Y + BAND_H + RULE + PAD;
+    let password_y = name_y + ROW_H + ROW_GAP;
+    let message_y = password_y + ROW_H + ROW_GAP;
+    let buttons_y = message_y + rows as i32 * LINE_H + ROW_GAP;
+    let chrome = chrome(theme, output, CLIENT_W, u.len(buttons_y + BUTTON_H + PAD));
+    let (client, cw) = (chrome.client, chrome.client.width);
     let y = |v: i32| client.y + u.len(v);
     let span = |top: i32, h: i32| (y(top), y(top + h) - y(top));
     let field_x = client.x + u.len(PAD + LABEL_W);
@@ -88,9 +109,7 @@ fn geometry(theme: &Theme, output: Rect, rows: usize) -> Geometry {
     let cancel = button(power.x - u.len(BUTTON_GAP));
     let ok = button(cancel.x - u.len(BUTTON_GAP));
     Geometry {
-        dialog,
-        caption,
-        band: Rect::new(client.x, client.y + BAND_Y, cw, u.len(BAND_H)),
+        chrome,
         label_x: client.x + u.len(PAD),
         name: row(name_y),
         password: row(password_y),
@@ -123,7 +142,7 @@ fn message_rows(m: &Logon, theme: &Theme, text: &TextRenderer) -> usize {
 /// The rows `l` was laid out with: the count whose dialog it is.
 fn laid_rows(theme: &Theme, l: &LogonLayout) -> usize {
     (MESSAGE_LINES..=MESSAGE_MAX)
-        .find(|&n| Some(geometry(theme, l.output, n).dialog) == l.dialog)
+        .find(|&n| Some(geometry(theme, l.output, n).chrome.dialog) == l.dialog)
         .unwrap_or(MESSAGE_LINES)
 }
 
@@ -157,7 +176,7 @@ fn laid_out(m: &Logon, theme: &Theme, output: Rect, rows: usize) -> LogonLayout 
     let u = theme.text;
     let media = m.media.as_ref().map(|_| {
         let (_, h) = media::size(u);
-        let d = g.dialog;
+        let d = g.chrome.dialog;
         let pad = u.len(media::PAD);
         let panel = Rect::new(d.x, d.bottom() + u.len(MEDIA_GAP), d.width, h + 2 * pad);
         parts.extend(media::buttons(u, panel.inset(pad)));
@@ -166,7 +185,7 @@ fn laid_out(m: &Logon, theme: &Theme, output: Rect, rows: usize) -> LogonLayout 
     LogonLayout {
         output,
         parts,
-        dialog: Some(g.dialog),
+        dialog: Some(g.chrome.dialog),
         media,
     }
 }
@@ -187,7 +206,7 @@ pub fn live(theme: &Theme, l: &LogonLayout) -> Vec<Rect> {
     let g = geometry(theme, l.output, laid_rows(theme, l));
     let row = |r: Rect| Rect::new(g.label_x, r.y, r.right() - g.label_x, r.height);
     let parts = l.parts.iter().map(|&(_, r)| r);
-    [g.caption, row(g.name), row(g.password), g.message]
+    [g.chrome.caption, row(g.name), row(g.password), g.message]
         .into_iter()
         .chain(parts)
         .chain(l.media)
@@ -211,50 +230,7 @@ pub fn draw(
     let px = theme.fonts.size_px * s as u32 / theme.scale.max(1) as u32;
     let p = Paint { s, ..theme.paint() };
     let cs = &theme.colors;
-    if !m.over_picture {
-        c.fill_rect(at(o), cs.background);
-    }
-
-    let dialog = at(g.dialog);
-    c.fill_rect(dialog, cs.button_face);
-    c.edge_t(dialog, EdgeStyle::WindowRaised, cs, s);
-    let caption = at(g.caption);
-    c.fill_rect(caption, cs.gradient_active_title);
-    let ramp = widgets::caption_ramp(caption.width, 0, s);
-    c.hgradient_stepped(
-        Rect {
-            width: ramp,
-            ..caption
-        },
-        cs.active_title,
-        cs.gradient_active_title,
-    );
-    let title = Rect::new(
-        caption.x + 4 * s,
-        caption.y,
-        caption.width - 8 * s,
-        caption.height,
-    );
-    text.draw(c, title, &m.title(), true, cs.title_text, Align::Left, px);
-
-    let band = at(g.band);
-    c.hgradient_stepped(band, cs.active_title, cs.gradient_active_title);
-    let rule = Rect::new(band.x, band.bottom(), band.width, s);
-    c.fill_rect(rule, cs.button_shadow);
-    c.fill_rect(
-        Rect {
-            y: rule.bottom(),
-            ..rule
-        },
-        cs.button_hilight,
-    );
-    let pad = theme.text.len(PAD) * s;
-    let mark_x = band.x + pad;
-    let mark_y = band.y + (band.height - LOGO * s) / 2;
-    logo::draw_any(c, mark_x, mark_y, LOGO * s, cs.title_text);
-    let word_x = mark_x + (LOGO + MARK_GAP) * s;
-    let word = Rect::new(word_x, band.y, band.right() - pad - word_x, band.height);
-    text.draw(c, word, MARK, true, cs.title_text, Align::Left, px * 2);
+    draw_chrome(c, &g.chrome, &m.title(), m.over_picture, theme, text, o, s);
 
     let label_w = theme.text.len(LABEL_W) * s;
     let label_at = |row: Rect| Rect::new((g.label_x - o.x) * s, row.y, label_w, row.height);
@@ -355,6 +331,68 @@ pub fn draw(
     }
 }
 
+/// The backdrop (none `over_picture`), the dialog's frame, its caption titled `title` and the logo
+/// band, `o` the output.
+#[expect(clippy::too_many_arguments)]
+fn draw_chrome(
+    c: &mut Canvas,
+    ch: &Chrome,
+    title: &str,
+    over_picture: bool,
+    theme: &Theme,
+    text: &TextRenderer,
+    o: Rect,
+    s: i32,
+) {
+    let at = |r: Rect| Rect::new(r.x - o.x, r.y - o.y, r.width, r.height).scaled(s);
+    let px = theme.fonts.size_px * s as u32 / theme.scale.max(1) as u32;
+    let cs = &theme.colors;
+    if !over_picture {
+        c.fill_rect(at(o), cs.background);
+    }
+
+    let dialog = at(ch.dialog);
+    c.fill_rect(dialog, cs.button_face);
+    c.edge_t(dialog, EdgeStyle::WindowRaised, cs, s);
+    let caption = at(ch.caption);
+    c.fill_rect(caption, cs.gradient_active_title);
+    let ramp = widgets::caption_ramp(caption.width, 0, s);
+    c.hgradient_stepped(
+        Rect {
+            width: ramp,
+            ..caption
+        },
+        cs.active_title,
+        cs.gradient_active_title,
+    );
+    let title_at = Rect::new(
+        caption.x + 4 * s,
+        caption.y,
+        caption.width - 8 * s,
+        caption.height,
+    );
+    text.draw(c, title_at, title, true, cs.title_text, Align::Left, px);
+
+    let band = at(ch.band);
+    c.hgradient_stepped(band, cs.active_title, cs.gradient_active_title);
+    let rule = Rect::new(band.x, band.bottom(), band.width, s);
+    c.fill_rect(rule, cs.button_shadow);
+    c.fill_rect(
+        Rect {
+            y: rule.bottom(),
+            ..rule
+        },
+        cs.button_hilight,
+    );
+    let pad = theme.text.len(PAD) * s;
+    let mark_x = band.x + pad;
+    let mark_y = band.y + (band.height - LOGO * s) / 2;
+    logo::draw_any(c, mark_x, mark_y, LOGO * s, cs.title_text);
+    let word_x = mark_x + (LOGO + MARK_GAP) * s;
+    let word = Rect::new(word_x, band.y, band.right() - pad - word_x, band.height);
+    text.draw(c, word, MARK, true, cs.title_text, Align::Left, px * 2);
+}
+
 /// A sunken field showing `edit`, from its start without the focus; a read-only one keeps the
 /// face colour.
 fn field(
@@ -376,6 +414,8 @@ fn field(
     };
     widgets::draw_edit(c, text, edit, inner, px, p, caret, first);
 }
+
+pub mod security;
 
 #[cfg(test)]
 mod tests;

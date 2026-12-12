@@ -87,7 +87,7 @@ fn rows(standby: bool, alone: bool) -> Vec<LockPower> {
         .collect()
 }
 
-fn label(p: LockPower) -> String {
+pub(crate) fn label(p: LockPower) -> String {
     match p {
         LockPower::StandBy => logon::text::stand_by(),
         LockPower::Restart => logon::text::restart(),

@@ -755,6 +755,17 @@ fn draw_button(c: &mut Canvas, m: &Logon, part: Part, r: Rect, pen: &Pen) {
         _ => (Hue::Green, Mark::Arrows, switch_label()),
     };
     let state = state_of(m, part, !m.busy || part == Part::Power);
+    draw_tile_button(c, (hue, mark, state), &words, r, pen);
+}
+
+/// A tile of `hue` with `mark` in `state` at `r`'s left, `words` beside it.
+fn draw_tile_button(
+    c: &mut Canvas,
+    (hue, mark, state): (Hue, Mark, TileState),
+    words: &str,
+    r: Rect,
+    pen: &Pen,
+) {
     let at = pen.at(r);
     if c.reaches(Rect::new(at.x, at.y, POWER * pen.s, POWER * pen.s)) {
         let tile = powerpanel::tile(hue, mark, state, POWER, pen.s);
@@ -765,28 +776,15 @@ fn draw_button(c: &mut Canvas, m: &Logon, part: Part, r: Rect, pen: &Pen) {
         width: r.width - POWER - POWER_GAP,
         ..r
     };
-    pen.line(c, label, &words, false, pen.px, Align::Left);
+    pen.line(c, label, words, false, pen.px, Align::Left);
 }
 
 /// The logo and wordmark right-aligned against the middle rule, with "To begin" under them
 /// and, on the tiles, the message under that.
 /// Only the logo and wordmark unless `whole`.
 fn draw_mark(c: &mut Canvas, m: &Logon, f: &Frame, k: Lines, pen: &Pen, whole: bool) {
-    let s = pen.s;
-    let right = f.split - SIDE_GAP;
+    draw_logo(c, f, k, pen);
     let begin = begin_line(f, k);
-    let top = begin.y - k.mark - BEGIN_GAP;
-    let spec = title_text();
-    let t = pen.title.for_output(s);
-    let size = spec.size_in(t) * MARK_SIZE.0 / MARK_SIZE.1;
-    let mark_px = pen.u.px(size) * s as u32;
-    let word_w = t.measure(MARK, spec.bold, mark_px);
-    let word = pen.at(Rect::new(right, top, 0, k.mark));
-    let word = Rect::new(word.x - word_w, word.y, word_w, word.height);
-    pen.put(t, c, word, MARK, spec.bold, mark_px, Align::Left);
-    let logo_x = word.x - (LOGO_GAP + LOGO) * s;
-    let logo_y = word.y + (word.height - LOGO * s) / 2;
-    logo::draw_any(c, logo_x, logo_y, LOGO * s, pen.ink);
     if !whole || m.screen == Screen::Typed {
         return;
     }
@@ -803,6 +801,25 @@ fn draw_mark(c: &mut Canvas, m: &Logon, f: &Frame, k: Lines, pen: &Pen, whole: b
         let lines = pen.wrapped(msg, r.width, MESSAGE_LINES);
         pen.lines(c, &lines, (r.x, r.y, r.width), k, Align::Right);
     }
+}
+
+/// The logo and wordmark right-aligned against the middle rule, over the "To begin" line.
+fn draw_logo(c: &mut Canvas, f: &Frame, k: Lines, pen: &Pen) {
+    let s = pen.s;
+    let right = f.split - SIDE_GAP;
+    let begin = begin_line(f, k);
+    let top = begin.y - k.mark - BEGIN_GAP;
+    let spec = title_text();
+    let t = pen.title.for_output(s);
+    let size = spec.size_in(t) * MARK_SIZE.0 / MARK_SIZE.1;
+    let mark_px = pen.u.px(size) * s as u32;
+    let word_w = t.measure(MARK, spec.bold, mark_px);
+    let word = pen.at(Rect::new(right, top, 0, k.mark));
+    let word = Rect::new(word.x - word_w, word.y, word_w, word.height);
+    pen.put(t, c, word, MARK, spec.bold, mark_px, Align::Left);
+    let logo_x = word.x - (LOGO_GAP + LOGO) * s;
+    let logo_y = word.y + (word.height - LOGO * s) / 2;
+    logo::draw_any(c, logo_x, logo_y, LOGO * s, pen.ink);
 }
 
 /// The "To begin" line under the logo and wordmark.
@@ -1045,6 +1062,8 @@ fn draw_field(
     };
     draw_edit(c, pen.text, &edit, inner, pen.px, &p, caret, first);
 }
+
+pub mod security;
 
 #[cfg(test)]
 mod tests;

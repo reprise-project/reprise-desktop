@@ -525,6 +525,7 @@ impl State {
             KeyRoute::TrayFlyout(sym) => crate::trayflyout::key(self, sym, k.mods),
             KeyRoute::SnapPicker(sym) => crate::snappickerview::key(self, sym),
             KeyRoute::Projector(sym) => crate::projectorview::key(self, sym),
+            KeyRoute::Security(sym) => crate::securityview::key(self, sym, k.mods),
             KeyRoute::Taskbar(sym) => self.bar_key(sym, k.mods),
             KeyRoute::NotifyCenter(sym) => crate::notifycenter::key(self, sym, k.mods),
             KeyRoute::Region(sym) if self.consent_refuses_pick(sym == keys::KEY_Escape) => {}
@@ -980,6 +981,7 @@ impl State {
             Action::ScreenReader => self.toggle_screen_reader(),
             Action::Launcher => self.toggle_launcher(),
             Action::TaskManager => self.start_task_manager(),
+            Action::Security => crate::securityview::open(self),
             Action::Overview => self.toggle_overview(),
             Action::SnapLayouts => crate::snappickerview::toggle(self),
             Action::DisplaySwitcher => crate::projectorview::bind(self, bind_mods),

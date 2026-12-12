@@ -696,6 +696,7 @@ pub fn outputs_changed(state: &mut State) {
     }
     state.refit_maximized();
     crate::lockview::refit(state);
+    crate::securityview::redraw(state);
     state.redraw_all();
 }
 

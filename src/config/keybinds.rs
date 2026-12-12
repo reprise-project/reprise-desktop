@@ -66,6 +66,8 @@ pub enum Action {
     ScreenReader,
     Launcher,
     TaskManager,
+    /// The security page: Lock, Switch User, Log Off, Change a password and Task Manager.
+    Security,
     Overview,
     FocusTaskbar,
     FocusTray,
@@ -221,6 +223,7 @@ pub(crate) const NAMED_ACTIONS: &[(&str, Action)] = &[
     ("screen-reader", Action::ScreenReader),
     ("launcher", Action::Launcher),
     ("task-manager", Action::TaskManager),
+    ("security", Action::Security),
     ("overview", Action::Overview),
     ("focus-taskbar", Action::FocusTaskbar),
     ("focus-tray", Action::FocusTray),
