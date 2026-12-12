@@ -31,6 +31,9 @@ impl State {
     /// The pointer moved with nothing held: `at` is `Some((index, over))` or off every dialog. A styled
     /// look lights the control under it; Classic redraws nothing.
     pub fn dialog_hover(&mut self, at: Option<(usize, Option<DialogHit>)>) {
+        if let Some((i, _)) = at {
+            self.stir_dialog_pulse(i);
+        }
         let styled = self.config.theme.look.lights_pointer();
         let pos = self.pointer_location();
         for i in 0..self.dialogs.views.len() {
@@ -105,6 +108,7 @@ impl State {
         let Some(id) = self.dialogs.views.get(index).map(|v| v.id) else {
             return false;
         };
+        self.stir_dialog_pulse(index);
         if self.dialogs.views.iter().any(|v| v.parent == Some(id)) || self.under_browse(id) {
             return true;
         }
@@ -177,6 +181,7 @@ impl State {
     /// raised first; one with another dialog or a window opened over it raises that one instead.
     /// One waiting on a Browse child takes a press on Cancel alone.
     pub fn dialog_press(&mut self, index: usize, hit: Option<DialogHit>, time_msec: u32) {
+        self.stir_dialog_pulse(index);
         let Some(v) = self.dialogs.views.get(index) else {
             return;
         };
@@ -244,6 +249,7 @@ impl State {
     /// A right press on dialog `index` at `at`: a field under it takes the keyboard (the caret
     /// moving to the press unless the press is inside its selection) and its edit menu opens.
     pub fn dialog_right_press(&mut self, index: usize, hit: Option<DialogHit>, at: (i32, i32)) {
+        self.stir_dialog_pulse(index);
         let Some(id) = self.dialogs.views.get(index).map(|v| v.id) else {
             return;
         };
@@ -265,6 +271,7 @@ impl State {
     /// A middle press on dialog `index`: a field under it takes the keyboard and the caret there,
     /// and the primary selection's text pastes there.
     pub fn dialog_middle_press(&mut self, index: usize, hit: Option<DialogHit>) {
+        self.stir_dialog_pulse(index);
         if !matches!(hit, Some(DialogHit::Control(_))) {
             return;
         }
@@ -517,6 +524,9 @@ impl State {
     /// Escape alone.
     pub fn dialog_key(&mut self, k: &DialogKey) {
         use crate::keys::{KEY_Alt_L, KEY_Alt_R, KEY_Escape, MOD_ALT, MOD_CTRL, MOD_SHIFT};
+        if let Some(top) = self.dialogs.views.len().checked_sub(1) {
+            self.stir_dialog_pulse(top);
+        }
         let alt = k.mods & MOD_ALT != 0;
         // Any key brings out focus rectangles, Alt the underlines ([`Cues::key`]); bare Alt redraws here.
         let alt_key = k.syms.iter().any(|&s| s == KEY_Alt_L || s == KEY_Alt_R);

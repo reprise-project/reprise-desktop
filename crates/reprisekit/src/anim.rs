@@ -376,6 +376,64 @@ fn pulse_phase(t: Duration) -> f64 {
     (t.as_millis() % PULSE_PERIOD.as_millis()) as f64 / PULSE_PERIOD.as_millis() as f64
 }
 
+/// How many breaths a default button's pulse takes before it rests lit.
+pub const PULSE_BREATHS: u128 = 5;
+
+/// One window's default-button pulse. It runs on its own time, which follows the host's clock
+/// from when the window draws active and stops at the peak of the [`PULSE_BREATHS`]th breath:
+/// there the button rests lit and asks no frames. Input in the window ([`Pulse::stir`]) runs it
+/// on for as many breaths more, from where it is, so the light never jumps.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Pulse {
+    /// The host clock at the start or the last stir, and the pulse's own time then.
+    since: Duration,
+    from: Duration,
+    /// The pulse time it rests at, always a peak.
+    rest: Duration,
+}
+
+impl Pulse {
+    /// A pulse starting unlit at host clock `clock`.
+    pub fn new(clock: Duration) -> Pulse {
+        Pulse {
+            since: clock,
+            from: Duration::ZERO,
+            rest: breaths_on(Duration::ZERO),
+        }
+    }
+
+    /// How lit the button is at host clock `clock` ([`pulse`]), and the wait for its next frame
+    /// ([`pulse_frame`]); no wait while it rests.
+    pub fn light(&self, clock: Duration) -> (f64, Option<Duration>) {
+        let t = self.time(clock);
+        (pulse(t), (t < self.rest).then(|| pulse_frame(t)))
+    }
+
+    /// Input reached the window: the pulse breathes [`PULSE_BREATHS`] more from where it is.
+    /// True when it was resting, so the host draws the window again to start it.
+    pub fn stir(&mut self, clock: Duration) -> bool {
+        let t = self.time(clock);
+        let rested = t >= self.rest;
+        *self = Pulse {
+            since: clock,
+            from: t,
+            rest: breaths_on(t),
+        };
+        rested
+    }
+
+    fn time(&self, clock: Duration) -> Duration {
+        (self.from + clock.saturating_sub(self.since)).min(self.rest)
+    }
+}
+
+/// The [`PULSE_BREATHS`]th peak after pulse time `t`.
+fn breaths_on(t: Duration) -> Duration {
+    let p = PULSE_PERIOD.as_millis();
+    let peaks_passed = (t.as_millis() + p / 2) / p;
+    Duration::from_millis((p / 2 + (peaks_passed + PULSE_BREATHS - 1) * p) as u64)
+}
+
 /// Where a progress glint is at host clock `t`, 0 entering the fill to 1 leaving it (eased),
 /// and when the next frame is due; `None` while it rests, with the wait until its next run.
 pub fn glint(t: Duration) -> (Option<f64>, Duration) {
@@ -445,6 +503,73 @@ mod tests {
             "just before the peak"
         );
         assert_eq!(pulse_frame(ms(2500 + 625)), ms(101), "every breath alike");
+    }
+
+    /// Follows a pulse's own asks from host clock `from`, the lit level at each frame, until it
+    /// rests or `until`.
+    fn breathe(p: &Pulse, from: Duration, until: Duration) -> (Vec<f64>, Duration) {
+        let mut t = from;
+        let mut lit = Vec::new();
+        loop {
+            let (l, next) = p.light(t);
+            lit.push(l);
+            match next {
+                Some(after) if t < until => t += after,
+                _ => return (lit, t),
+            }
+        }
+    }
+
+    fn peaks(lit: &[f64]) -> usize {
+        lit.iter().filter(|&&l| l > 0.999).count()
+    }
+
+    #[test]
+    fn a_pulse_rests_lit_after_five_breaths_and_asks_no_frame() {
+        let start = Duration::from_secs(40);
+        let p = Pulse::new(start);
+        assert_eq!(p.light(start).0, 0.0, "it starts unlit");
+        let (lit, rested) = breathe(&p, start, start + PULSE_PERIOD * 10);
+        assert_eq!(peaks(&lit), 5, "five breaths, the last held: {lit:?}");
+        let rest_ms = (rested - start).as_millis();
+        assert!(
+            rest_ms.abs_diff(11_250) <= 1,
+            "rests at the fifth peak, got {rest_ms} ms"
+        );
+        assert_eq!(p.light(rested), (1.0, None), "rests lit, asking nothing");
+        assert_eq!(
+            p.light(rested + Duration::from_secs(600)),
+            (1.0, None),
+            "and stays so"
+        );
+    }
+
+    #[test]
+    fn a_stirred_pulse_breathes_five_more_from_where_it_was() {
+        let ms = Duration::from_millis;
+        let mut rested = Pulse::new(Duration::ZERO);
+        let idle = ms(60_000);
+        assert!(rested.stir(idle), "a resting pulse tells the host to draw");
+        assert_eq!(
+            rested.light(idle).0,
+            1.0,
+            "it leaves the peak without a jump"
+        );
+        let (lit, end) = breathe(&rested, idle, idle + PULSE_PERIOD * 10);
+        assert_eq!(peaks(&lit), 6, "the held peak, then five more breaths");
+        let more_ms = (end - idle).as_millis();
+        assert!(
+            more_ms.abs_diff(12_500) <= 1,
+            "five breaths, got {more_ms} ms"
+        );
+
+        let mut running = Pulse::new(Duration::ZERO);
+        let mid = ms(5_100);
+        let before = running.light(mid).0;
+        assert!(!running.stir(mid), "a running pulse needs no extra draw");
+        assert_eq!(running.light(mid).0, before, "the light keeps its place");
+        let (lit, _) = breathe(&running, mid, mid + PULSE_PERIOD * 10);
+        assert_eq!(peaks(&lit), 5, "five peaks after the stir");
     }
 
     #[test]

@@ -278,6 +278,7 @@ impl Host {
         let blur = self.blur_region(i, canvas.take_glass_top());
         self.set_glass(i, blur, qh);
         let moved = (self.slots[i].motion).drawn(canvas.take_frame_ask(), Instant::now());
+        self.slots[i].motion.rested(canvas.take_rests());
         if fresh && area.is_some_and(|r| self.slots[i].motion.outside(r)) {
             self.slots[i].dirty = true;
         }
@@ -354,7 +355,11 @@ impl Host {
             Shell::Toplevel(_) => self.slots[i].activation.shows(),
             Shell::Layer(_) => self.focus == Some(id),
         };
-        canvas.set_clock(self.motion.clock(self.ctx.theme.active));
+        let clock = self.motion.clock(self.ctx.theme.active);
+        canvas.set_clock(clock);
+        if let Some(p) = self.slots[i].motion.pulse(clock) {
+            canvas.set_pulse(p);
+        }
         canvas.set_reduce_motion(self.look.reduce_motion);
         canvas.set_motion_only(motion_only);
         self.ctx.theme.access_keys = self.slots[i].cues.keys;

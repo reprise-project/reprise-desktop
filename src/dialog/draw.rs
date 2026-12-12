@@ -23,8 +23,9 @@ pub fn draw_at(
     // caption, no default ring and no focus rectangle.
     active: bool,
     preedit: Option<&reprisekit::textedit::Preedit>,
-    // The clock its moving parts draw at, while it has the keyboard.
-    clock: Option<std::time::Duration>,
+    // The clock its moving parts draw at while it has the keyboard, and its default button's
+    // pulse.
+    clock: Option<(std::time::Duration, reprisekit::anim::Pulse)>,
 ) -> Canvas {
     // A framed Welcome panel has no `power` layout and draws as a dialog.
     if let (Style::Welcome(w), Some(lay)) = (&d.style, &layout.power) {
@@ -42,7 +43,10 @@ pub fn draw_at(
     let (w, h) = (layout.size.0 * s, layout.size.1 * s);
     let mut c = Canvas::new(w.max(1) as u32, h.max(1) as u32);
     c.set_preedit(preedit.cloned());
-    c.set_clock(clock);
+    c.set_clock(clock.map(|(t, _)| t));
+    if let Some((_, pulse)) = clock {
+        c.set_pulse(pulse);
+    }
     if let Some(g) = layout.frame {
         let state = FrameState {
             title: &d.title,

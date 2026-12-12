@@ -6,7 +6,6 @@
 //! first that holds: the pointer outranks the default and focus rings
 //! only while it is on the button.
 
-use crate::anim;
 use crate::classic::widgets::{RingInk, draw_focus_ring_screen, draw_label};
 use crate::look::Paint;
 use crate::pointer::Interaction;
@@ -125,9 +124,9 @@ pub fn held_ink(st: &Style, part: Part, ptr: Interaction) -> Option<crate::theme
 }
 
 /// A default button's face breathing towards its style's [`State::Pulse`] frame while the
-/// host's clock runs ([`Canvas::show_clock`]); a style without that frame keeps it still.
+/// host's clock runs ([`Canvas::pulse_light`]); a style without that frame keeps it still.
 fn pulse(st: &Style, c: &mut Canvas, r: Rect, part: Part, s: i32) {
-    let Some(t) = c.show_clock() else {
+    let Some((light, next)) = c.pulse_light() else {
         return;
     };
     if !st
@@ -136,14 +135,17 @@ fn pulse(st: &Style, c: &mut Canvas, r: Rect, part: Part, s: i32) {
     {
         return;
     }
-    let lit = (anim::pulse(t) * 255.0).round() as u32;
+    let lit = (light * 255.0).round() as u32;
     if lit > 0 {
         let mut face = c.scratch(r.width.max(0) as u32, r.height.max(0) as u32);
         let at = Rect::new(0, 0, r.width, r.height);
         st.draw(&mut face, at, part, State::Pulse, s);
         c.blit_over_faded(r.x, r.y, &face, lit, 255);
     }
-    c.ask_frame(anim::pulse_frame(t), r);
+    match next {
+        Some(after) => c.ask_frame(after, r),
+        None => c.report_rest(r),
+    }
 }
 
 pub fn draw_button_face(
@@ -906,6 +908,61 @@ mod tests {
         }
         let peak = lit.iter().copied().fold(0.0, f64::max);
         assert!(peak > 0.999, "the peak is drawn, got {peak}");
+    }
+
+    /// A Glass default button whose pulse has rested holds the lit peak's face, asks no frame
+    /// and reports where it rests; a stir sets it breathing again.
+    #[test]
+    fn a_rested_glass_default_button_holds_the_lit_peak_until_stirred() {
+        use crate::anim::{PULSE_PERIOD, Pulse};
+        use std::time::Duration;
+        let text = TextRenderer::stub(11, |_| 6);
+        for s in [1, 2] {
+            let theme = theme_for(Interface::Glass).scaled(s);
+            let p = Paint {
+                active: true,
+                ..theme.paint()
+            };
+            let r = Rect::new(2, 2, 75, 23).scaled(s);
+            let draw = |clock: Duration, pulse: Option<Pulse>| {
+                let mut c = Canvas::new((80 * s) as u32, (30 * s) as u32);
+                c.fill_rect(c.bounds(), p.cs.button_face);
+                c.set_clock(Some(clock));
+                if let Some(pulse) = pulse {
+                    c.set_pulse(pulse);
+                }
+                draw_button(
+                    &mut c,
+                    &text,
+                    &p,
+                    r,
+                    "",
+                    true,
+                    Interaction::Idle,
+                    true,
+                    false,
+                    11,
+                );
+                c
+            };
+            let peak = draw(PULSE_PERIOD / 2, None);
+            let idle = Duration::from_secs(600);
+            let mut pulse = Pulse::new(Duration::ZERO);
+            let mut rested = draw(idle, Some(pulse));
+            assert!(rested.pixels == peak.pixels, "{s}: rests on the lit peak");
+            assert_eq!(
+                rested.take_frame_ask(),
+                None,
+                "{s}: a rested pulse asks nothing"
+            );
+            assert_eq!(rested.take_rests(), vec![r], "{s}: and says where it rests");
+
+            assert!(pulse.stir(idle), "{s}: the stir wakes a rested pulse");
+            let mut stirred = draw(idle + PULSE_PERIOD / 4, Some(pulse));
+            assert!(stirred.pixels != peak.pixels, "{s}: it breathes out again");
+            assert!(stirred.take_frame_ask().is_some(), "{s}: asking frames");
+            assert!(stirred.take_rests().is_empty(), "{s}: no longer resting");
+        }
     }
 
     #[test]
