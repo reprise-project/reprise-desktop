@@ -2,6 +2,7 @@
 members = [
     "crates/reprisekit",
     "crates/reprisekit-pins",
+    "crates/reprisesvg",
     "crates/repriseapp-pins",
     "crates/repriseapp",
     "crates/reprisefs",
