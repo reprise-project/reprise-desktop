@@ -151,5 +151,5 @@ First login runs [Welcome](programs.md#welcome) and optional [Import from anothe
 
 - Only one GPU renders and drives displays (`[display] all_gpus = true` tracks other GPUs' monitors without lighting them), and there are no DRM leases for VR headsets.
 - No HDR or colour management.
-- X11 programs render at scale 1 and scale up on HiDPI displays.
+- X11 programs render at scale 1 and scale up on HiDPI displays unless `[display] xwayland_native_scale` is on; with it on, Reprise sets `Xft.dpi` but runs no XSETTINGS manager.
 - No help viewer (`?` buttons are inert).

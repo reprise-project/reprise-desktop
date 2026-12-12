@@ -62,7 +62,7 @@ If the file is broken when you log in, Reprise starts with the defaults.
 | `[[startmenu_changes]]`, `[[startmenu]]`, `startmenu_style` | Classic Start menu edits or full replacement, and Start menu style |
 | `startmenu_places`, `startmenu_power`, `startmenu_programs` | Blue and Glass Start menus: the places on the right, the power button's action, the number of frequent programs |
 | `[[outputs]]` | Per-monitor mode, scale, rotation, position, VRR and ICC profile ([features.md](features.md#displays)) |
-| `[display]` | Startup `gpu`, `all_gpus`, built-in screen `auto_rotate`, `overlay_planes` for windowed video and `shm_gpu_copy` |
+| `[display]` | Startup `gpu`, `all_gpus`, built-in screen `auto_rotate`, `overlay_planes` for windowed video, `shm_gpu_copy` and `xwayland_native_scale` for sharp X11 programs |
 | `desktop_widgets` | Desktop widgets: `clock`, `calendar`, `meter` (none by default) |
 | `terminal`, `script_open`, `script_terminal`, `confirm_scripts` | Default terminal and script execution prompts |
 | `task_manager` | Program launched by Ctrl+Shift+Escape and taskbar menu |

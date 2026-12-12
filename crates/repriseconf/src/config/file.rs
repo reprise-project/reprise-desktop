@@ -241,6 +241,7 @@ pub struct FileDisplay {
     pub auto_rotate: Option<bool>,
     pub overlay_planes: Option<bool>,
     pub shm_gpu_copy: Option<bool>,
+    pub xwayland_native_scale: Option<bool>,
 }
 
 #[derive(Deserialize, Default)]

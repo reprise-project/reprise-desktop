@@ -1,5 +1,5 @@
 //! X11 programs through Xwayland, spawned on the first connection to the sockets held from login: the server under `-auth` (`auth`), Smithay's `X11Wm` in-process as its window manager, and the clipboard between X11 and Wayland.
-//! An X11 window becomes a `window::Window` of `Kind::X11` once Xwayland ties a `wl_surface` to it; Xwayland draws at scale 1, so X11 coordinates are layout coordinates.
+//! An X11 window becomes a `window::Window` of `Kind::X11` once Xwayland ties a `wl_surface` to it; Smithay maps X11 coordinates to layout coordinates through Xwayland's client scale (`scale`), 1 unless `[display] xwayland_native_scale` is on.
 
 mod auth;
 mod bridge;
@@ -7,6 +7,7 @@ pub mod census;
 mod claims;
 mod helper;
 pub mod menus;
+mod scale;
 mod sockets;
 
 pub use claims::Offered;
@@ -72,6 +73,10 @@ pub struct Xwayland {
     wm: Option<X11Wm>,
     /// The focus and icon connection, while the window manager runs.
     helper: Option<helper::Helper>,
+    /// The running server's Wayland client, whose client scale `scale` sets.
+    client: Option<Client>,
+    /// The `Xft.dpi` written into the running server's resources; None when none was.
+    dpi: Option<u32>,
     /// The Xwayland server's pid, which End Program never kills; 0 while
     /// none is known.
     pid: i32,
@@ -132,6 +137,8 @@ impl Xwayland {
             shell: XWaylandShellState::new::<State>(dh),
             wm: None,
             helper: None,
+            client: None,
+            dpi: None,
             pid: 0,
             pidfd: None,
             sockets: None,
@@ -321,6 +328,7 @@ fn spawn(state: &mut State) {
         Err(e) => return give_up(state, &e.to_string()),
     };
     log::info!("an X11 program connected; starting Xwayland on :{display}");
+    state.start_x11_scale(&client);
     state.xwayland.started = Some(Instant::now());
     let inserted = state
         .handle
@@ -339,6 +347,8 @@ fn spawn(state: &mut State) {
                             .and_then(|p| i32::try_from(p).ok())
                             .unwrap_or(0);
                         state.xwayland.helper = start_helper(state, display_number);
+                        state.xwayland.dpi = None;
+                        state.sync_x11_dpi();
                         state.selections_to_new_x11();
                     }
                     Err(e) => log::warn!("X11 window manager: {e}"),
@@ -382,6 +392,7 @@ fn restart(state: &mut State) {
     if let Some(token) = state.xwayland.source.take() {
         state.handle.remove(token);
     }
+    state.xwayland.client = None;
     if !state.xwayland.watches.is_empty() || state.xwayland.cookie.is_none() {
         return;
     }
@@ -1015,12 +1026,16 @@ impl State {
     }
 }
 
-/// The size an X11 window asking for `want` gets: each side from 1 px to
-/// twice the layout's side (`layout`), but never under 4096 or over
-/// 16384 px. Xwayland allocates the whole window, so a client asking for
-/// 32767x32767 would otherwise take gigabytes.
-fn cap_x11_size(want: (i32, i32), layout: (i32, i32)) -> (i32, i32) {
-    let limit = |l: i32| l.saturating_mul(2).clamp(4096, 16384);
+/// The size an X11 window asking for `want` gets, in layout units at
+/// X11 client scale `scale`: each side from 1 px to twice the layout's
+/// side (`layout`), but never under 4096 or over 16384 X pixels. Xwayland
+/// allocates the whole window, so a client asking for 32767x32767 would
+/// otherwise take gigabytes.
+fn cap_x11_size(want: (i32, i32), layout: (i32, i32), scale: f64) -> (i32, i32) {
+    let limit = |l: i32| {
+        let px = (f64::from(l) * scale * 2.0).clamp(4096.0, 16384.0);
+        ((px / scale) as i32).max(1)
+    };
     (
         want.0.clamp(1, limit(layout.0)),
         want.1.clamp(1, limit(layout.1)),
@@ -1046,7 +1061,8 @@ impl XwmHandler for State {
     fn map_window_request(&mut self, _xwm: XwmId, window: X11Surface) {
         let geo = window.geometry();
         let area = self.output_area();
-        let (w, h) = cap_x11_size((geo.size.w, geo.size.h), (area.size.w, area.size.h));
+        let scale = self.x11_scale();
+        let (w, h) = cap_x11_size((geo.size.w, geo.size.h), (area.size.w, area.size.h), scale);
         if (w, h) != (geo.size.w, geo.size.h) {
             log::info!(
                 "x11 window {}: {}x{} capped to {w}x{h}",
@@ -1060,7 +1076,7 @@ impl XwmHandler for State {
         }
         if let Some((cw, ch)) = self
             .x11_planned_size(&window)
-            .map(|s| cap_x11_size(s, (area.size.w, area.size.h)))
+            .map(|s| cap_x11_size(s, (area.size.w, area.size.h), scale))
             && (cw, ch) != (w, h)
             && let Err(e) = window.configure(Rectangle::new(geo.loc, (cw, ch).into()))
         {
@@ -1110,6 +1126,7 @@ impl XwmHandler for State {
         let (cw, ch) = cap_x11_size(
             (size(w, last.size.w), size(h, last.size.h)),
             (area.size.w, area.size.h),
+            self.x11_scale(),
         );
         match self.mapped_x11(&window) {
             Some(id) => {
@@ -1328,6 +1345,7 @@ impl XwmHandler for State {
             self.handle.remove(token);
         }
         self.xwayland.helper = None;
+        self.xwayland.client = None;
         self.xwayland.pid = 0;
         self.xwayland.pidfd = None;
         let gone: Vec<WindowId> = self
@@ -1627,25 +1645,39 @@ mod tests {
     fn an_x11_window_is_capped_to_twice_the_layout() {
         let layout = (2560, 1600);
         assert_eq!(
-            cap_x11_size((800, 600), layout),
+            cap_x11_size((800, 600), layout, 1.0),
             (800, 600),
             "an ordinary size passes"
         );
         assert_eq!(
-            cap_x11_size((32767, 32767), layout),
+            cap_x11_size((32767, 32767), layout, 1.0),
             (5120, 4096),
             "twice the layout, at least 4096"
         );
-        assert_eq!(cap_x11_size((0, -5), layout), (1, 1), "at least one pixel");
         assert_eq!(
-            cap_x11_size((40000, 40000), (10000, 10000)),
+            cap_x11_size((0, -5), layout, 1.0),
+            (1, 1),
+            "at least one pixel"
+        );
+        assert_eq!(
+            cap_x11_size((40000, 40000), (10000, 10000), 1.0),
             (16384, 16384),
             "never over 16384"
         );
         assert_eq!(
-            cap_x11_size((5000, 5000), (1, 1)),
+            cap_x11_size((5000, 5000), (1, 1), 1.0),
             (4096, 4096),
             "no outputs yet: 4096"
+        );
+        assert_eq!(
+            cap_x11_size((32767, 32767), layout, 2.0),
+            (5120, 3200),
+            "at scale 2 a layout pixel is two X pixels: the same cap in X pixels"
+        );
+        assert_eq!(
+            cap_x11_size((40000, 40000), (10000, 10000), 2.0),
+            (8192, 8192),
+            "never over 16384 X pixels"
         );
     }
 

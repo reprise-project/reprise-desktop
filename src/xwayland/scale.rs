@@ -1,0 +1,438 @@
+//! The scale X11 programs draw at. Off (`[display] xwayland_native_scale = false`) it is 1 and X11
+//! coordinates are layout coordinates. On, Xwayland's client scale is the largest whole output
+//! scale: Smithay's window manager, seat and outputs then map every X11 position and size through
+//! it, the X screen is in device pixels, and `Xft.dpi` in `RESOURCE_MANAGER` tells toolkits to
+//! draw that much larger. X has one screen, so a lower-scale output shows X11 programs scaled down,
+//! as it does everything Reprise draws at the next whole scale.
+
+use smithay::{reexports::wayland_server::Client, xwayland::XWaylandClientData};
+
+use crate::compositor::State;
+use crate::window::Kind;
+
+/// `Xft.dpi` at scale 1.
+const BASE_DPI: f64 = 96.0;
+
+/// The client scale for Xwayland: the largest of the outputs' whole scales (`whole`) when `on`.
+pub(super) fn wanted(on: bool, whole: impl IntoIterator<Item = i32>) -> f64 {
+    if !on {
+        return 1.0;
+    }
+    f64::from(whole.into_iter().max().unwrap_or(1).max(1))
+}
+
+/// `Xft.dpi` for client scale `scale`; None at 1, which leaves the resources alone.
+pub(super) fn xft_dpi(scale: f64) -> Option<u32> {
+    (scale != 1.0).then(|| (BASE_DPI * scale).round() as u32)
+}
+
+/// `RESOURCE_MANAGER`'s text `resources` with its `Xft.dpi` line set to `value`, or dropped for
+/// None, and the value the line had.
+pub(super) fn with_xft_dpi(resources: &str, value: Option<&str>) -> (String, Option<String>) {
+    let mut had = None;
+    let mut out = String::new();
+    for l in resources.lines() {
+        match l.split_once(':') {
+            Some((key, v)) if key.trim() == "Xft.dpi" => had = Some(v.trim().to_owned()),
+            _ => out.extend([l, "\n"]),
+        }
+    }
+    if let Some(value) = value {
+        out.push_str(&format!("Xft.dpi:\t{value}\n"));
+    }
+    (out, had)
+}
+
+/// Sets `client`'s scale to `scale`; the scale it had when that changed it.
+fn set_client_scale(client: &Client, scale: f64) -> Option<f64> {
+    let data = client.get_data::<XWaylandClientData>()?;
+    let old = data.compositor_state.client_scale();
+    if old == scale {
+        return None;
+    }
+    data.compositor_state.set_client_scale(scale);
+    Some(old)
+}
+
+impl State {
+    /// [`wanted`] for the outputs in the layout and the config.
+    pub(crate) fn x11_scale(&self) -> f64 {
+        wanted(
+            self.config.xwayland_native_scale,
+            (self.scene.outputs().iter()).map(|o| o.current_scale().integer_scale()),
+        )
+    }
+
+    /// Xwayland's `client`, spawned and not yet past any global: it starts at [`State::x11_scale`].
+    pub(super) fn start_x11_scale(&mut self, client: &Client) {
+        set_client_scale(client, self.x11_scale());
+        self.xwayland.client = Some(client.clone());
+    }
+
+    /// Brings a running Xwayland to [`State::x11_scale`] after the outputs or the config changed:
+    /// its outputs are sent again in client pixels and each managed X11 window is configured
+    /// again to the layout size it had, which is a new size in X pixels. An open menu stays at
+    /// its X position, which is a new layout place.
+    pub(crate) fn sync_x11_scale(&mut self) {
+        let scale = self.x11_scale();
+        let Some(client) = self.xwayland.client.clone() else {
+            return;
+        };
+        if let Some(old) = set_client_scale(&client, scale) {
+            log::info!("X11 programs draw at scale {scale}");
+            for o in self.scene.outputs() {
+                o.change_current_state(None, None, None, None);
+            }
+            for w in &self.windows {
+                if let Kind::X11(x) = &w.kind
+                    && !w.override_redirect
+                    && let Err(e) = x.configure(None)
+                {
+                    log::debug!("x11 configure at a new scale: {e}");
+                }
+            }
+            let at = |v: i32| (f64::from(v) * old / scale).round() as i32;
+            let menus: Vec<_> = (self.windows.iter_mut())
+                .filter(|w| w.mapped && w.override_redirect && w.x11().is_some())
+                .map(|w| {
+                    (w.x, w.y) = (at(w.x), at(w.y));
+                    w.id
+                })
+                .collect();
+            for w in menus {
+                self.redraw_changed(|s| s.relayout(w));
+            }
+        }
+        self.sync_x11_dpi();
+    }
+
+    /// Writes [`xft_dpi`] into the running server's resources when it differs from what was
+    /// written; nothing is written while it stays at scale 1.
+    pub(super) fn sync_x11_dpi(&mut self) {
+        let dpi = xft_dpi(self.x11_scale());
+        let Some(helper) = &self.xwayland.helper else {
+            return;
+        };
+        if dpi != self.xwayland.dpi {
+            helper.send(super::helper::Req::Dpi(dpi));
+            self.xwayland.dpi = dpi;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use smithay::output::Scale;
+    use x11rb::{
+        connection::Connection as _,
+        protocol::xproto::{AtomEnum, ConnectionExt as _, CreateWindowAux, PropMode, WindowClass},
+        rust_connection::RustConnection,
+        wrapper::ConnectionExt as _,
+    };
+
+    use crate::harness::{Harness, x11::X11Client};
+    use crate::window::WindowId;
+
+    /// A harness with one 2048x1536 output at scale 2 (1024x768 in the layout) and
+    /// `xwayland_native_scale` set to `on`.
+    fn at_scale_2(on: bool) -> Harness {
+        let toml = format!("[display]\nxwayland_native_scale = {on}\n");
+        let mut h = Harness::with_config(crate::config::Config::parse(&toml).unwrap());
+        let out = h.output("TEST-1", 2048, 1536);
+        out.change_current_state(None, None, Some(Scale::Integer(2)), None);
+        h.state.update_layout();
+        h
+    }
+
+    /// `ask`'s answer from the X server once it is `want`, turning the loop between asks; the last
+    /// answer after [`crate::harness::CEILING`].
+    fn x_answer<T: PartialEq + Send>(
+        h: &mut Harness,
+        x: &X11Client,
+        want: &T,
+        ask: impl Fn(&RustConnection) -> T + Sync,
+    ) -> T {
+        let end = std::time::Instant::now() + crate::harness::CEILING;
+        loop {
+            let got = std::thread::scope(|s| {
+                let asking = s.spawn(|| ask(x.conn()));
+                while !asking.is_finished() {
+                    h.run_for(5);
+                }
+                asking.join().expect("the X reply")
+            });
+            if &got == want || std::time::Instant::now() >= end {
+                return got;
+            }
+            h.run_for(20);
+        }
+    }
+
+    /// The X window under Reprise window `w`.
+    fn xid(h: &Harness, w: WindowId) -> u32 {
+        (h.state.win(w))
+            .and_then(|w| w.x11())
+            .map(|x| x.window_id())
+            .expect("an X11 window")
+    }
+
+    /// Where X puts window `xid` on its root, and its size, in X pixels.
+    fn x_rect(conn: &RustConnection, root: u32, xid: u32) -> (i32, i32, i32, i32) {
+        let at = (conn.translate_coordinates(xid, root, 0, 0).unwrap())
+            .reply()
+            .unwrap();
+        let geo = conn.get_geometry(xid).unwrap().reply().unwrap();
+        (
+            at.dst_x.into(),
+            at.dst_y.into(),
+            geo.width.into(),
+            geo.height.into(),
+        )
+    }
+
+    fn x_pointer(conn: &RustConnection, root: u32) -> (i32, i32) {
+        let p = conn.query_pointer(root).unwrap().reply().unwrap();
+        (p.root_x.into(), p.root_y.into())
+    }
+
+    fn resources(conn: &RustConnection, root: u32) -> String {
+        let r = (conn.get_property(
+            false,
+            root,
+            AtomEnum::RESOURCE_MANAGER,
+            AtomEnum::STRING,
+            0,
+            1 << 16,
+        ))
+        .unwrap()
+        .reply()
+        .unwrap();
+        String::from_utf8(r.value).unwrap()
+    }
+
+    /// An override-redirect window of `x` at (`at`) sized `size` in X pixels, as a menu opens,
+    /// and the Reprise window that shows for it.
+    fn x_menu(h: &mut Harness, x: &X11Client, at: (i16, i16), size: (u16, u16)) -> WindowId {
+        let conn = x.conn();
+        let id = conn.generate_id().unwrap();
+        let aux = CreateWindowAux::new()
+            .override_redirect(1)
+            .background_pixel(conn.setup().roots[0].white_pixel);
+        conn.create_window(
+            x11rb::COPY_DEPTH_FROM_PARENT,
+            id,
+            x.root(),
+            at.0,
+            at.1,
+            size.0,
+            size.1,
+            0,
+            WindowClass::INPUT_OUTPUT,
+            x11rb::COPY_FROM_PARENT,
+            &aux,
+        )
+        .unwrap();
+        conn.map_window(id).unwrap();
+        conn.flush().unwrap();
+        let shown = |s: &State| {
+            s.windows
+                .iter()
+                .find(|w| w.mapped && w.x11().is_some_and(|x| x.window_id() == id))
+                .map(|w| w.id)
+        };
+        h.until("the X11 menu shows", |s| shown(s).is_some());
+        shown(&h.state).unwrap()
+    }
+
+    #[test]
+    fn at_scale_2_an_x11_window_takes_twice_its_layout_rect_in_x_pixels() {
+        let mut h = at_scale_2(true);
+        let Some(x) = h.connect_x11() else {
+            return;
+        };
+        let w = h.map_x11(&x, "test.sharp", 400, 300);
+        h.x11_settle(w);
+        let win = h.state.win(w).unwrap();
+        assert_eq!(
+            win.client_size(),
+            (200, 150),
+            "400x300 X pixels in the layout"
+        );
+        let (cx, cy) = win.client_origin();
+        let frame = win.frame_rect();
+        assert!(
+            frame.x <= cx && frame.y <= cy && frame.width > 200 && frame.height > 150,
+            "the frame {frame:?} is drawn around the client at ({cx}, {cy}) in layout units"
+        );
+        let id = xid(&h, w);
+        let want = (2 * cx, 2 * cy, 400, 300);
+        let got = x_answer(&mut h, &x, &want, |c| x_rect(c, x.root(), id));
+        assert_eq!(got, want, "X places the window at twice its layout origin");
+
+        h.pointer_to(f64::from(cx + 50), f64::from(cy + 25));
+        let want = (2 * cx + 100, 2 * cy + 50);
+        let got = x_answer(&mut h, &x, &want, |c| x_pointer(c, x.root()));
+        assert_eq!(got, want, "the pointer reaches X at twice its layout point");
+
+        let got = x_answer(&mut h, &x, &"Xft.dpi:\t192\n".to_string(), |c| {
+            resources(c, x.root())
+        });
+        assert_eq!(got, "Xft.dpi:\t192\n", "toolkits are told 96 dpi per scale");
+    }
+
+    #[test]
+    fn at_scale_2_an_x11_menu_shows_at_half_its_x_position() {
+        let mut h = at_scale_2(true);
+        let Some(x) = h.connect_x11() else {
+            return;
+        };
+        let menu = x_menu(&mut h, &x, (300, 200), (120, 80));
+        let win = h.state.win(menu).unwrap();
+        assert!(win.override_redirect);
+        assert_eq!((win.x, win.y), (150, 100), "the menu's layout place");
+        assert_eq!(win.client_size(), (60, 40), "the menu's layout size");
+    }
+
+    #[test]
+    fn an_output_scale_change_keeps_an_x11_windows_layout_size() {
+        let mut h = at_scale_2(true);
+        let Some(x) = h.connect_x11() else {
+            return;
+        };
+        let w = h.map_x11(&x, "test.rescaled", 400, 300);
+        h.x11_settle(w);
+        let out = h.state.scene.outputs()[0].clone();
+        out.change_current_state(None, None, Some(Scale::Integer(1)), None);
+        h.state.update_layout();
+        let id = xid(&h, w);
+        let want = (200, 150);
+        let got = x_answer(&mut h, &x, &want, |c| {
+            let (_, _, w, h) = x_rect(c, x.root(), id);
+            (w, h)
+        });
+        assert_eq!(
+            got, want,
+            "200x150 in the layout is 200x150 X pixels at scale 1"
+        );
+        h.x11_settle(w);
+        assert_eq!(h.state.win(w).unwrap().client_size(), (200, 150));
+        let got = x_answer(&mut h, &x, &String::new(), |c| resources(c, x.root()));
+        assert_eq!(got, "", "Xft.dpi goes back to unset");
+    }
+
+    #[test]
+    fn an_output_scale_change_moves_an_open_x11_menu_to_its_x_position() {
+        let mut h = at_scale_2(true);
+        let Some(x) = h.connect_x11() else {
+            return;
+        };
+        let menu = x_menu(&mut h, &x, (300, 200), (120, 80));
+        let out = h.state.scene.outputs()[0].clone();
+        out.change_current_state(None, None, Some(Scale::Integer(1)), None);
+        h.state.update_layout();
+        let win = h.state.win(menu).unwrap();
+        assert_eq!(
+            (win.x, win.y),
+            (300, 200),
+            "the menu's layout place at scale 1"
+        );
+    }
+
+    #[test]
+    fn turning_native_scale_off_puts_back_the_resources_own_xft_dpi() {
+        let mut h = at_scale_2(false);
+        let Some(x) = h.connect_x11() else {
+            return;
+        };
+        let own = "Xft.dpi:\t120\nXcursor.size:\t24\n";
+        x.conn()
+            .change_property8(
+                PropMode::REPLACE,
+                x.root(),
+                AtomEnum::RESOURCE_MANAGER,
+                AtomEnum::STRING,
+                own.as_bytes(),
+            )
+            .unwrap();
+        x.conn().get_input_focus().unwrap().reply().unwrap();
+        let native = |h: &mut Harness, on: bool| {
+            h.state.config.xwayland_native_scale = on;
+            h.state.sync_x11_scale();
+        };
+
+        native(&mut h, true);
+        let want = "Xcursor.size:\t24\nXft.dpi:\t192\n".to_string();
+        let got = x_answer(&mut h, &x, &want, |c| resources(c, x.root()));
+        assert_eq!(got, want, "Xft.dpi is 192 at scale 2");
+
+        native(&mut h, false);
+        let want = "Xcursor.size:\t24\nXft.dpi:\t120\n".to_string();
+        let got = x_answer(&mut h, &x, &want, |c| resources(c, x.root()));
+        assert_eq!(got, want, "the resources' own Xft.dpi of 120 is back");
+    }
+
+    #[test]
+    fn with_native_scale_off_x11_coordinates_stay_layout_coordinates() {
+        let mut h = at_scale_2(false);
+        let Some(x) = h.connect_x11() else {
+            return;
+        };
+        let w = h.map_x11(&x, "test.plain", 400, 300);
+        h.x11_settle(w);
+        let win = h.state.win(w).unwrap();
+        assert_eq!(win.client_size(), (400, 300));
+        let (cx, cy) = win.client_origin();
+        let id = xid(&h, w);
+        let want = (cx, cy, 400, 300);
+        let got = x_answer(&mut h, &x, &want, |c| x_rect(c, x.root(), id));
+        assert_eq!(got, want);
+
+        h.pointer_to(f64::from(cx + 50), f64::from(cy + 25));
+        let want = (cx + 50, cy + 25);
+        assert_eq!(
+            x_answer(&mut h, &x, &want, |c| x_pointer(c, x.root())),
+            want
+        );
+
+        let menu = x_menu(&mut h, &x, (300, 200), (120, 80));
+        let win = h.state.win(menu).unwrap();
+        assert_eq!((win.x, win.y), (300, 200));
+        assert_eq!(win.client_size(), (120, 80));
+        assert!(
+            !resources(x.conn(), x.root()).contains("Xft.dpi"),
+            "the resources are left alone"
+        );
+    }
+
+    #[test]
+    fn x11_programs_take_the_largest_whole_scale_only_when_turned_on() {
+        assert_eq!(wanted(false, [2, 3]), 1.0);
+        assert_eq!(wanted(true, [1, 2]), 2.0);
+        assert_eq!(wanted(true, [3, 1, 2]), 3.0);
+        assert_eq!(wanted(true, []), 1.0, "no output keeps scale 1");
+    }
+
+    #[test]
+    fn xft_dpi_is_96_per_scale_and_unset_at_scale_1() {
+        assert_eq!(xft_dpi(1.0), None);
+        assert_eq!(xft_dpi(2.0), Some(192));
+        assert_eq!(xft_dpi(3.0), Some(288));
+    }
+
+    #[test]
+    fn xft_dpi_replaces_its_own_line_and_keeps_the_others() {
+        let old = "Xft.antialias:\t1\nXft.dpi: 120\nXcursor.theme:\tAdwaita\n";
+        let kept = "Xft.antialias:\t1\nXcursor.theme:\tAdwaita\n";
+        assert_eq!(
+            with_xft_dpi(old, Some("192")),
+            (format!("{kept}Xft.dpi:\t192\n"), Some("120".into()))
+        );
+        assert_eq!(with_xft_dpi(old, None), (kept.into(), Some("120".into())));
+        assert_eq!(
+            with_xft_dpi("", Some("144")),
+            ("Xft.dpi:\t144\n".into(), None)
+        );
+    }
+}

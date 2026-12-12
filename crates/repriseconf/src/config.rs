@@ -83,6 +83,9 @@ pub struct Config {
     /// `[display] shm_gpu_copy`: on an Intel integrated GPU with `/dev/udmabuf` access, a
     /// shared-memory window's pixels are copied into its texture by the GPU instead of the CPU.
     pub shm_gpu_copy: bool,
+    /// `[display] xwayland_native_scale`: X11 programs draw at the largest output's whole scale
+    /// instead of scale 1, and are told it through `Xft.dpi`.
+    pub xwayland_native_scale: bool,
     pub outputs: Vec<OutputConfig>,
     pub adaptive_sync: VrrPolicy,
     pub window_snapping: SnapConfig,
@@ -210,6 +213,7 @@ impl Default for Config {
             auto_rotate: true,
             overlay_planes: true,
             shm_gpu_copy: false,
+            xwayland_native_scale: false,
             outputs: Vec::new(),
             adaptive_sync: VrrPolicy::Off,
             window_snapping: SnapConfig::default(),
