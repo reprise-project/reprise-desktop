@@ -537,6 +537,40 @@ fn tab_steps_from_the_list_through_the_page_controls_to_the_tab_strip() {
 }
 
 #[test]
+fn a_list_given_the_keyboard_lands_on_its_first_row_and_rings_it_once_keys_show() {
+    let mut ctx = ctx();
+    repriseapp::fake_focus_cues(false);
+    let mut t = loaded(&mut ctx);
+    let v = &t.apps.view;
+    assert_eq!(
+        v.selection.focus,
+        Some(0),
+        "the open page's list is on its first row"
+    );
+    assert!(v.selection.is_empty(), "with nothing picked");
+    assert!(!v.focus_ring, "opened with the pointer, no ring");
+
+    repriseapp::fake_focus_cues(true);
+    let ctrl_tab = Event::Key(KeyInput {
+        sym: keysym::TAB,
+        utf8: None,
+        mods: Mods {
+            ctrl: true,
+            ..Mods::default()
+        },
+        edit: None,
+    });
+    t.event(MAIN, ctrl_tab, &mut ctx);
+    repriseapp::fake_focus_cues(false);
+    assert_eq!(t.page(), Page::Processes);
+    let v = &t.procs.view;
+    assert_eq!(v.selection.focus, Some(0));
+    assert!(v.selection.is_empty());
+    assert!(v.focus_ring, "the turned page's list rings its first row");
+    assert!(!t.apps.view.focus_ring);
+}
+
+#[test]
 fn a_clicked_check_box_takes_the_keyboard_from_the_list() {
     let mut ctx = ctx();
     let mut t = loaded(&mut ctx);
@@ -3787,6 +3821,26 @@ fn the_filter_field_narrows_the_services_and_keys_go_back_to_the_list() {
         !t.filter_focused(),
         "a click in the list takes the keyboard back"
     );
+}
+
+#[test]
+fn the_services_list_lands_on_its_first_row_only_while_it_holds_the_keyboard() {
+    let mut ctx = ctx();
+    let mut t = services_mgr(&mut ctx);
+    let sel = |t: &TaskMgr| t.svc.list.view.selection.clone();
+    assert_eq!(sel(&t).focus, Some(0), "the turned page's list is on row 0");
+    assert!(sel(&t).is_empty(), "with nothing picked");
+    t.event(MAIN, alt('i'), &mut ctx);
+    t.event(MAIN, typed('s'), &mut ctx);
+    assert!(t.filter_focused());
+    assert_eq!(
+        sel(&t).focus,
+        None,
+        "the narrowed list stays off its rows while the field holds the keyboard"
+    );
+    t.event(MAIN, key(keysym::ESCAPE), &mut ctx);
+    assert_eq!(sel(&t).focus, Some(0), "Esc hands the list row 0");
+    assert!(sel(&t).is_empty());
 }
 
 #[test]

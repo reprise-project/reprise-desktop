@@ -1338,11 +1338,11 @@ pub struct AccessIcon<'a, K> {
 
 /// The icon view's `access` part: a multi-select list named `name` over `area`, an option per
 /// icon named by its label, described by its kind and marked when `selection` holds it, in the
-/// order the arrows walk the grid: down each column, the columns left to right. An option offers
-/// Focus and Click, which the host carries out as a click and a double click, and
-/// ShowContextMenu. A rename in progress (`rename`: the icon's index, its edit, and its box in
-/// `area`'s px, as drawn) is a text input under its option, read with `px` text. Returns the node
-/// with the focus: the rename field, else the focused icon, else the list.
+/// order the arrows walk the grid: down each column, the columns left to right, and placed in the
+/// list by that order. An option offers Focus and Click, which the host carries out as a click and
+/// a double click, and ShowContextMenu. A rename in progress (`rename`: the icon's index, its
+/// edit, and its box in `area`'s px, as drawn) is a text input under its option, read with `px`
+/// text. Returns the node with the focus: the rename field, else the focused icon, else the list.
 #[allow(clippy::too_many_arguments)]
 pub fn access(
     tree: &mut Tree,
@@ -1357,17 +1357,19 @@ pub fn access(
 ) -> NodeId {
     let mut n = access::titled(Role::ListBox, area, name);
     n.set_multiselectable();
+    n.set_size_of_set(icons.len());
     access::focusable(&mut n, true);
     let list = tree.push(parent, "icons", n);
     let (mut focus, mut field) = (list, None);
     let mut order: Vec<usize> = (0..icons.len()).collect();
     order.sort_by_key(|&i| (icons[i].cell.x, icons[i].cell.y));
-    for i in order {
+    for (place, i) in order.into_iter().enumerate() {
         let icon = &icons[i];
         let mut o = access::titled(Role::ListBoxOption, icon.cell, icon.label);
         if !icon.kind.is_empty() {
             o.set_description(icon.kind);
         }
+        o.set_position_in_set(place);
         o.set_selected(selection.is(i));
         o.add_action(Action::ShowContextMenu);
         let id = tree.push(list, &icon.key, o);
@@ -3793,6 +3795,14 @@ mod tests {
             }
         }
         assert_eq!(Some(focus), tree.find(Role::ListBoxOption, "todo"));
+        let heard: Vec<_> = (tree.get(list).expect("list").children().iter())
+            .map(|&id| crate::access::heard_place(&tree, id))
+            .collect();
+        assert_eq!(
+            heard,
+            [(Some(1), Some(3)), (Some(2), Some(3)), (Some(3), Some(3))],
+            "each icon is heard as its place down the columns of 3"
+        );
 
         let mut tree = Tree::new(access::node(Role::Pane, Rect::new(0, 0, 800, 600)));
         let edit = TextEdit::new("diary.txt", false);

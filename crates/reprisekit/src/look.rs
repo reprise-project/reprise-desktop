@@ -221,10 +221,8 @@ fn draw_taskbar_on(
     replace: bool,
 ) {
     let s = theme.scale.max(1);
-    // The tray arrow shows focus by lighting as under the pointer, so it gets no ring.
-    let ring = (state.focus)
-        .filter(|&h| !(layout.tray_arrow && h == crate::taskbar::TaskbarHit::Chevron))
-        .and_then(|h| crate::taskbarfocus::focus_ring(layout, h, s).map(|r| (h, r)));
+    let ring =
+        (state.focus).and_then(|h| crate::taskbarfocus::focus_ring(layout, h, s).map(|r| (h, r)));
     match &theme.look {
         Look::Classic => {
             classic::taskbar::draw_taskbar(canvas, theme, text, layout, state);
@@ -1473,7 +1471,7 @@ mod tests {
     }
 
     #[test]
-    fn a_focused_tray_arrow_draws_lit_without_a_ring() {
+    fn a_focused_tray_arrow_draws_lit_with_the_tray_s_focus_ring() {
         use crate::taskbar::TaskbarCounts;
         let text = TextRenderer::load(&FontConfig::default());
         let counts = TaskbarCounts {
@@ -1502,9 +1500,16 @@ mod tests {
             focused.focus = Some(crate::taskbar::TaskbarHit::Chevron);
             let mut lit = empty_taskbar_state();
             lit.chevron.hot = true;
+            let mut want = draw(&lit);
+            let ring = crate::taskbarfocus::focus_ring(&l, crate::taskbar::TaskbarHit::Chevron, 1);
+            let ink = match &theme.look {
+                Look::Classic => theme.colors.button_text,
+                Look::Styled(st) => st.bar_text,
+            };
+            classic::widgets::draw_focus_ring(&mut want, ring.expect("the arrow's ring"), 1, ink);
             assert!(
-                draw(&focused).pixels == draw(&lit).pixels,
-                "{interface:?}: focus draws the arrow lit, with no ring"
+                draw(&focused).pixels == want.pixels,
+                "{interface:?}: focus draws the arrow lit, ringed as a tray icon is"
             );
         }
     }
