@@ -48,7 +48,9 @@ pub fn draw_caption_tab(
     let mut x = r.x + 3 * s;
     if let Some(icon) = tab.icon {
         let (iw, ih) = icon.device_size();
-        c.blit_over(x, r.y + (r.height - ih as i32) / 2, icon);
+        let at = (x, r.y + (r.height - ih as i32) / 2);
+        let icon = crate::icon::on_canvas(icon, c, at, ink, s);
+        c.blit_over(at.0, at.1, &icon);
         x += iw as i32 + 4 * s;
     }
     let end = tab.close.map_or(r.right() - 4 * s, |(b, _)| b.x - 2 * s);

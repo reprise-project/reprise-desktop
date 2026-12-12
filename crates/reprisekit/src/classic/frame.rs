@@ -81,8 +81,12 @@ pub fn draw_frame(
     }
 
     let fallback;
+    let grounded;
     let icon = match state.icon {
-        Some(icon) => icon,
+        Some(icon) => {
+            grounded = icon::on_ground(icon, left, ink, s);
+            &*grounded
+        }
         None => {
             fallback = icon::fallback(theme, icon_px);
             &fallback
@@ -178,6 +182,51 @@ mod tests {
     use crate::text::TextRenderer;
     use crate::theme::Color;
     use crate::theme::{FontConfig, Theme};
+
+    #[test]
+    fn a_dark_caption_icon_reads_on_the_active_caption() {
+        use crate::icon::testing::{
+            GLYPH_GREY, READABLE_ICON_PIXELS, dark_glyph, dark_knob, readable_pixels,
+        };
+        let theme = Theme::default();
+        let text = TextRenderer::load(&FontConfig::default());
+        let g = FrameGeometry::layout(&theme.metrics, 200, 100, false, Chrome::WINDOW);
+        let draw = |icon: &Canvas| {
+            let mut c = Canvas::new(g.total.0 as u32, g.total.1 as u32);
+            let state = FrameState {
+                title: "",
+                active: true,
+                maximized: false,
+                pressed: None,
+                glow: Glow::lit(None),
+                icon: Some(icon),
+                tabbed: false,
+            };
+            draw_frame(&mut c, &theme, &text, &g, &state);
+            c
+        };
+        let ground = draw(&Canvas::new(16, 16));
+        let mut two_heads = Canvas::new(16, 16);
+        for r in [
+            Rect::new(3, 2, 4, 4),
+            Rect::new(1, 7, 8, 6),
+            Rect::new(10, 3, 4, 4),
+            Rect::new(9, 8, 7, 5),
+        ] {
+            two_heads.fill_rect(r, GLYPH_GREY);
+        }
+        for (name, icon) in [
+            ("a flat grey glyph", two_heads),
+            ("a dark grey square", dark_glyph(16, 1)),
+            ("a shaded dark knob", dark_knob()),
+        ] {
+            let n = readable_pixels(&ground, &draw(&icon));
+            assert!(
+                n >= READABLE_ICON_PIXELS,
+                "{name}: at least {READABLE_ICON_PIXELS} pixels read on the caption, got {n}"
+            );
+        }
+    }
 
     #[test]
     fn frame_pixels_follow_the_edge_colours() {
