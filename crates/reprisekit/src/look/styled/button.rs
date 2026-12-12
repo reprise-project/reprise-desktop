@@ -143,7 +143,7 @@ fn pulse(st: &Style, c: &mut Canvas, r: Rect, part: Part, s: i32) {
         st.draw(&mut face, at, part, State::Pulse, s);
         c.blit_over_faded(r.x, r.y, &face, lit, 255);
     }
-    c.ask_frame(anim::PULSE_FRAME, r);
+    c.ask_frame(anim::pulse_frame(t), r);
 }
 
 pub fn draw_button_face(
@@ -786,7 +786,7 @@ mod tests {
     /// a clock, or with the window inactive, it draws at rest and asks nothing.
     #[test]
     fn a_glass_default_button_pulses_at_the_clock() {
-        use crate::anim::{PULSE_FRAME, PULSE_PERIOD};
+        use crate::anim::{PULSE_PERIOD, pulse_frame};
         let text = TextRenderer::load(&theme_for(Interface::Glass).fonts);
         let mut got = Vec::new();
         for s in [1, 2] {
@@ -839,7 +839,7 @@ mod tests {
             let ask = peak
                 .take_frame_ask()
                 .expect("a pulsing button asks for its next frame");
-            assert_eq!(ask.after, PULSE_FRAME);
+            assert_eq!(ask.after, pulse_frame(PULSE_PERIOD / 2));
             assert_eq!(ask.rects, vec![Rect::new(2, 2, 75, 23).scaled(s)]);
             assert!(
                 rest.take_frame_ask().is_some(),
@@ -860,6 +860,52 @@ mod tests {
             }
         }
         crate::pins::check("glass/default_pulse", &got);
+    }
+
+    /// Following a Glass default button's own asks through one breath from rest: it draws each
+    /// frame once its light has moved a step, so the slow ends of the breath take few frames.
+    #[test]
+    fn a_glass_default_button_draws_a_breath_in_sixteen_frames_a_light_step_apart() {
+        use crate::anim::{PULSE_PERIOD, pulse};
+        let text = TextRenderer::stub(11, |_| 6);
+        let theme = theme_for(Interface::Glass);
+        let p = Paint {
+            active: true,
+            ..theme.paint()
+        };
+        let mut t = std::time::Duration::ZERO;
+        let mut lit = vec![pulse(t)];
+        while t < PULSE_PERIOD {
+            let mut c = Canvas::new(80, 30);
+            c.set_clock(Some(t));
+            let r = Rect::new(2, 2, 75, 23);
+            draw_button(
+                &mut c,
+                &text,
+                &p,
+                r,
+                "",
+                true,
+                Interaction::Idle,
+                true,
+                false,
+                11,
+            );
+            t += c
+                .take_frame_ask()
+                .expect("each frame asks for the next")
+                .after;
+            lit.push(pulse(t));
+        }
+        assert_eq!(lit.len() - 1, 16, "frames in one breath");
+        for w in lit.windows(2) {
+            assert!(
+                (w[1] - w[0]).abs() <= 0.13,
+                "a frame moves the light by at most a step: {w:?}"
+            );
+        }
+        let peak = lit.iter().copied().fold(0.0, f64::max);
+        assert!(peak > 0.999, "the peak is drawn, got {peak}");
     }
 
     #[test]
