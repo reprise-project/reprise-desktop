@@ -1,10 +1,10 @@
 //! Both PKGBUILDs build reprise-apps, link every program crate to it (or build and install it on
 //! its own) and install every desktop entry and polkit file, CI installs their dependencies, the
-//! .deb's postinst applies every sysusers and tmpfiles file, an upgrade of either package raises
-//! the restart notice, the .deb's password stacks never reach a fingerprint reader, the time zone
-//! polkit rule allows one action only, the desktop entries file only programs with a settings
-//! window under Settings, every entry with a window at start asks for startup notification, and
-//! both packages ship the third-party notices.
+//! .deb's postinst applies every sysusers and tmpfiles file, the .deb recommends Tahoma and
+//! AccountsService, an upgrade of either package raises the restart notice, the .deb's password
+//! stacks never reach a fingerprint reader, the time zone polkit rule allows one action only, the
+//! desktop entries file only programs with a settings window under Settings, every entry with a
+//! window at start asks for startup notification, and both packages ship the third-party notices.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -489,6 +489,31 @@ fn the_deb_postinst_applies_every_sysusers_and_tmpfiles_file() {
                 "packaging/deb/postinst runs {line}"
             );
         }
+    }
+}
+
+/// The package names in the control field `field` that `packaging/deb/build.sh` writes.
+fn deb_field(field: &str) -> Vec<String> {
+    let build = std::fs::read_to_string(root().join("packaging/deb/build.sh")).unwrap();
+    let head = format!("{field}: ");
+    let line = (build.lines().find_map(|l| l.strip_prefix(&head)))
+        .unwrap_or_else(|| panic!("build.sh writes {field}"));
+    line.split(',').map(|n| n.trim().to_string()).collect()
+}
+
+#[test]
+fn the_deb_recommends_tahoma_and_accountsservice() {
+    let recommends = deb_field("Recommends");
+    let suggests = deb_field("Suggests");
+    for name in ["fonts-wine", "accountsservice"] {
+        assert!(
+            recommends.iter().any(|n| n == name),
+            "the .deb recommends {name}: {recommends:?}"
+        );
+        assert!(
+            !suggests.iter().any(|n| n == name),
+            "{name} is not also in Suggests"
+        );
     }
 }
 
