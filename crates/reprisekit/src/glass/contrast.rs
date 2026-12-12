@@ -9,7 +9,9 @@
 //! outline past a gap in the face; where the highlight is the text colour, a hovered button, spin
 //! arrow, key or tab has an outline [`FLAT_HOT_RING`] wide. A command box and
 //! a header item are drawn from geometry: the face (a header item with a divider in the text
-//! colour), outlined in the highlight when hovered, filled with it when held. The taskbar is the
+//! colour), outlined in the highlight when hovered, filled with it when held. Text, address and
+//! search fields are drawn flat with an edge in the text colour, widened when lit; the Start
+//! panel's glyphs and rules are solid in the text colour, and items are unboxed. The taskbar is the
 //! face under a rule, the command bar the face over one; lights and glows are dropped. Text,
 //! menus, panes and popups take the scheme's colours, balloons and notifications its window
 //! colours.
@@ -284,7 +286,7 @@ fn recolor_rect(c: &mut Canvas, (x0, y0, w, h): (usize, usize, usize, usize), in
 /// face the recolouring can find, so it takes the resting art's face and glyph in its own inks.
 /// A part whose Hot frame covers more than its Normal one takes the Hot frame instead: a toolbar
 /// button draws no box at rest, a combo drop only its chevron.
-fn held_as_rest(mut img: PartImage) -> PartImage {
+fn held_as_rest(img: PartImage) -> PartImage {
     let at = |state| img.states.iter().position(|&s| s == state);
     let (Some(rest), Some(held)) = (at(State::Normal), at(State::Pressed)) else {
         return img;
@@ -301,12 +303,29 @@ fn held_as_rest(mut img: PartImage) -> PartImage {
         Some(hot) if drawn(hot) > drawn(rest) => hot,
         _ => rest,
     };
-    let ((rx, ry, w, h), (hx, hy, ..)) = (frame_px(&img, rest), frame_px(&img, held));
+    copy_frame(img, rest, held)
+}
+
+/// `img` with a spin button's Disabled frame replaced by its Normal one: the greyed art is too
+/// pale for the recolouring to find its outline and arrow, so it takes the resting art's in its own
+/// inks.
+fn greyed_as_rest(img: PartImage) -> PartImage {
+    let at = |state| img.states.iter().position(|&s| s == state);
+    match (at(State::Normal), at(State::Disabled)) {
+        (Some(rest), Some(greyed)) => copy_frame(img, rest, greyed),
+        _ => img,
+    }
+}
+
+/// `img` with frame `to`'s pixels replaced by frame `from`'s.
+fn copy_frame(mut img: PartImage, from: usize, to: usize) -> PartImage {
+    let stride = img.atlas.width as usize * img.atlas.scale() as usize;
+    let ((fx, fy, w, h), (tx, ty, ..)) = (frame_px(&img, from), frame_px(&img, to));
     for y in 0..h {
-        let from = (ry + y) * stride + rx;
+        let at = (fy + y) * stride + fx;
         img.atlas
             .pixels
-            .copy_within(from..from + w, (hy + y) * stride + hx);
+            .copy_within(at..at + w, (ty + y) * stride + tx);
     }
     img
 }
@@ -348,6 +367,10 @@ pub(super) fn recolorer(c: Contrast) -> Recolor {
             let img = match held_fills(part) {
                 true => held_as_rest(img),
                 false => img,
+            };
+            let img = match part {
+                Part::SpinUp | Part::SpinDown => greyed_as_rest(img),
+                _ => img,
             };
             let img = recolor(img, |state| inks(&cs, part, state));
             match outline(part) {
@@ -710,6 +733,9 @@ pub(super) fn restyle(st: crate::style::Style, c: Contrast) -> crate::style::Sty
     st.pie = None;
     st.perf = Some(super::perfgraph::CONTRAST);
     st.peak = None;
+    // Unboxed, a selected item fills with the highlight under the highlight text, apart from
+    // the focus ring.
+    st.controls.item_box = false;
     st.chrome_colors = Some(cs.clone());
     st.high_contrast = true;
     st.colors = cs;
@@ -1742,7 +1768,7 @@ mod tests {
     }
 
     #[test]
-    fn the_nav_pill_and_search_field_draw_only_scheme_colours() {
+    fn the_nav_pill_and_fields_draw_only_scheme_colours_and_a_lit_field_keeps_its_edge() {
         for look in [Style::Glass, Style::Onyx] {
             for c in Contrast::ALL {
                 let cs = c.colors();
@@ -1769,22 +1795,31 @@ mod tests {
                         let face = pill[mid_y][mid_x];
                         assert_eq!(face, cs.button_face.argb(), "{what}: pill face");
                     }
-                    for (state, edge) in [
-                        (State::Normal, cs.window_text),
-                        (State::Hot, cs.hilight),
-                        (State::Focused, cs.hilight),
+                    // A field may sit on the caption colour, which every High Contrast highlight
+                    // equals, so a lit field keeps the text colour and widens its edge.
+                    let lit = (cs.window_text, FLAT_HOT_RING as i32);
+                    let window = cs.window.argb();
+                    for (part, face) in [
+                        (Part::SearchField, window),
+                        (Part::CrumbField, window),
+                        (Part::EditBorder, 0),
                     ] {
-                        let (field, k) = rows(&st, Part::SearchField, state, 0);
-                        let (h, w) = (field.len() as i32, field[0].len() as i32);
-                        for (y, row) in (0..).zip(&field) {
-                            for (x, &p) in (0..).zip(row) {
-                                let ring = x.min(y).min(w - 1 - x).min(h - 1 - y) < k;
-                                let want = if ring { edge } else { cs.window };
-                                assert_eq!(
-                                    p,
-                                    want.argb(),
-                                    "{what} {state:?}: the search field at ({x}, {y})"
-                                );
+                        for (state, (edge, width)) in [
+                            (State::Normal, (cs.window_text, 1)),
+                            (State::Hot, lit),
+                            (State::Focused, lit),
+                        ] {
+                            let (field, k) = rows(&st, part, state, 0);
+                            let (h, w) = (field.len() as i32, field[0].len() as i32);
+                            for (y, row) in (0..).zip(&field) {
+                                for (x, &p) in (0..).zip(row) {
+                                    let ring = x.min(y).min(w - 1 - x).min(h - 1 - y) < width * k;
+                                    let want = if ring { edge.argb() } else { face };
+                                    assert_eq!(
+                                        p, want,
+                                        "{what} {part:?} {state:?}: the field at ({x}, {y})"
+                                    );
+                                }
                             }
                         }
                     }
@@ -1822,6 +1857,136 @@ mod tests {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn the_start_panels_glyphs_and_rules_are_solid_in_the_text_colour() {
+        for look in [Style::Glass, Style::Onyx] {
+            for c in Contrast::ALL {
+                let cs = c.colors();
+                for d in [1, 2] {
+                    let st = style(look, c, d);
+                    let what = format!("{look:?} {} @{d}", c.name());
+                    for part in [
+                        Part::StartMagnifier,
+                        Part::StartClear,
+                        Part::StartTriangleRight,
+                        Part::StartTriangleLeft,
+                        Part::StartRowArrow,
+                    ] {
+                        let ink = cs.window_text;
+                        let px = frame(&st, part, State::Normal);
+                        let stray = px.iter().find(|&&p| !between(p, ink, ink));
+                        assert!(
+                            stray.is_none(),
+                            "{what} {part:?}: every pixel is the text colour, {stray:08x?}"
+                        );
+                        let solid = px.iter().any(|&p| p == ink.argb());
+                        assert!(solid, "{what} {part:?}: the glyph is opaque at its core");
+                    }
+                    for (part, ink) in [
+                        (Part::StartRuleRight, cs.button_text),
+                        (Part::StartRuleLeft, cs.window_text),
+                        (Part::StartJumpRule, cs.window_text),
+                        (Part::StartSearchRule, cs.window_text),
+                    ] {
+                        let (rule, _) = rows(&st, part, State::Normal, 0);
+                        assert!(
+                            rule[0].iter().all(|&p| p == ink.argb()),
+                            "{what} {part:?}: the top row is the text colour, {:08x?}",
+                            rule[0]
+                        );
+                        let below = rule[1..].iter().flatten().all(|&p| p == 0);
+                        assert!(below, "{what} {part:?}: nothing under the line");
+                    }
+                }
+            }
+        }
+    }
+
+    /// How far opaque `px` lies from `ground` toward `ink`, along the channel they differ most in.
+    fn toward(px: u32, ground: Color, ink: Color) -> f32 {
+        let ch = |v: u32, sh: u32| ((v >> sh) & 0xFF) as f32;
+        let (g, i) = (ground.argb(), ink.argb());
+        let span = |sh: u32| ch(i, sh) - ch(g, sh);
+        let sh = ([16, 8, 0].into_iter())
+            .max_by(|&a, &b| span(a).abs().total_cmp(&span(b).abs()))
+            .unwrap();
+        (ch(px, sh) - ch(g, sh)) / span(sh)
+    }
+
+    #[test]
+    fn a_greyed_field_and_spin_button_keep_their_resting_shape_in_the_greyed_text_colour() {
+        for look in [Style::Glass, Style::Onyx] {
+            for c in Contrast::ALL {
+                let cs = c.colors();
+                for d in [1, 2] {
+                    let st = style(look, c, d);
+                    for part in [Part::EditBorder, Part::SpinUp, Part::SpinDown] {
+                        let what = format!("{look:?} {} @{d} {part:?}", c.name());
+                        let Inks { ground, ink, .. } = inks(&cs, part, State::Normal);
+                        let shares = |state: State, ink: Color| -> Vec<f32> {
+                            (frame(&st, part, state).iter())
+                                .map(|&p| match p >> 24 {
+                                    0xFF => toward(p, ground, ink),
+                                    _ => 0.0,
+                                })
+                                .collect()
+                        };
+                        let rest = shares(State::Normal, ink);
+                        let greyed = shares(State::Disabled, cs.gray_text);
+                        assert!(
+                            rest.iter().any(|&t| t >= 0.75),
+                            "{what}: the resting frame is inked"
+                        );
+                        // An edge pixel near the cut may fall either side of it.
+                        let off = (rest.iter().zip(&greyed))
+                            .position(|(&a, &b)| (a >= 0.75 && b < 0.5) || (b >= 0.75 && a < 0.5));
+                        assert!(
+                            off.is_none(),
+                            "{what}: greyed, the resting outline and glyph in the greyed text, \
+                             apart at pixel {off:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_selected_item_fills_with_the_highlight_under_the_highlight_text() {
+        use crate::interface::Interface;
+        use crate::interfaces::theme_with;
+        let r = crate::raster::Rect::new(0, 0, 40, 16);
+        for look in [Style::Glass, Style::Onyx] {
+            for c in Contrast::ALL {
+                let cs = c.colors();
+                let what = format!("{look:?} {}", c.name());
+                let s = Settings {
+                    style: look,
+                    contrast: Some(c),
+                    ..Settings::default()
+                };
+                let theme = theme_with(Interface::Glass, Default::default(), false, &s);
+                let mut canvas = Canvas::new(40, 16);
+                let ink = crate::controls::tilelist::draw_ground(
+                    &mut canvas,
+                    &theme.paint(),
+                    r,
+                    true,
+                    false,
+                );
+                assert_eq!(
+                    ink, cs.hilight_text,
+                    "{what}: the text is the highlight text"
+                );
+                assert_eq!(
+                    canvas.get(20, 8),
+                    cs.hilight.argb(),
+                    "{what}: the selection is the highlight"
+                );
             }
         }
     }

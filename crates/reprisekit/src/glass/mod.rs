@@ -426,13 +426,21 @@ fn made(s: &Settings, small_bar: bool, scale: i32) -> crate::style::Style {
             }
             Style::Onyx => st,
         };
+        let st = [Part::SearchField, Part::CrumbField]
+            .into_iter()
+            .fold(st, |st, part| {
+                let cs = c.colors();
+                st.with_painted(part, move || navrow::contrast_field(&cs, scale))
+            });
         let cs = c.colors();
-        let st = st.with_painted(Part::SearchField, move || {
-            navrow::contrast_field(&cs, scale)
-        });
+        let st = st.with_painted(Part::EditBorder, move || fields::contrast_field(&cs, scale));
         let cs = c.colors();
         let st = st.with_painted(Part::SearchClear, move || {
             navrow::contrast_clear(&cs, scale)
+        });
+        let cs = c.colors();
+        let st = st.with_painted_group(&startparts::CONTRAST_MARKS, move || {
+            startparts::contrast_marks(&cs, scale)
         });
         let st = match base.style {
             Style::Onyx => onyx_orb(st, small_bar, scale, Some(c.colors())),

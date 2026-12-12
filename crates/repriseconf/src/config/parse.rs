@@ -882,7 +882,8 @@ impl Config {
                 })?;
             }
         }
-        if !image_set {
+        // Glass in a High Contrast scheme lies on the scheme's desktop colour, as Classic does.
+        if !image_set && cfg.glass.contrast.is_none() {
             cfg.wallpaper.image = reprisekit::interfaces::default_wallpaper(cfg.interface)
                 .map(|b| builtin_path(b, &cfg.glass));
         }

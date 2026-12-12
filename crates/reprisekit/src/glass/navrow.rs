@@ -551,25 +551,43 @@ pub(super) fn field_part(inks: &FieldInks, d: i32) -> PartImage {
         .at_scale(d)
 }
 
-/// The search field under a High Contrast scheme: the window colour inside a 1 px edge in the
-/// window text, or the highlight while hovered or holding the keyboard, as the address field.
+/// The search or address field under a High Contrast scheme: [`flat_field`] in the window colour.
 pub(super) fn contrast_field(cs: &ColorScheme, d: i32) -> PartImage {
+    flat_field(cs, &FIELD_STATES, (FIELD_W, FIELD_H), Some(cs.window), d)
+}
+
+/// A field's frames under a High Contrast scheme, `w` x `h` design px, one per state: a 1 px edge
+/// in the window text round `face` (clear where None), greyed in the greyed text. Hovered or
+/// holding the keyboard, the edge is [`FLAT_HOT_RING`] wide: a field may sit on the caption
+/// colour, which every High Contrast highlight equals, so it never takes the highlight.
+///
+/// [`FLAT_HOT_RING`]: super::contrast::FLAT_HOT_RING
+pub(super) fn flat_field(
+    cs: &ColorScheme,
+    states: &[State],
+    (w, h): (i32, i32),
+    face: Option<Color>,
+    d: i32,
+) -> PartImage {
     let d = d.max(1);
-    let window = premul(cs.window, 0xFF);
-    let frames = FIELD_STATES.map(|state| {
-        let edge = match state {
-            State::Normal => premul(cs.window_text, 0xFF),
-            _ => premul(cs.hilight, 0xFF),
+    let lit = (cs.window_text, super::contrast::FLAT_HOT_RING as i32);
+    let face = face.map_or(CLEAR, |c| premul(c, 0xFF));
+    let frames = states.iter().map(|&state| {
+        let (edge, width) = match state {
+            State::Hot | State::Focused => lit,
+            State::Disabled => (cs.gray_text, 1),
+            _ => (cs.window_text, 1),
         };
-        draw(FIELD_W, FIELD_H, d, |x, y| {
+        let edge = premul(edge, 0xFF);
+        draw(w, h, d, |x, y| {
             let (col, row) = (x as i32 / d, y as i32 / d);
-            match col.min(row).min(FIELD_W - 1 - col).min(FIELD_H - 1 - row) {
-                0 => edge,
-                _ => window,
+            match col.min(row).min(w - 1 - col).min(h - 1 - row) < width {
+                true => edge,
+                false => face,
             }
         })
     });
-    PartImage::new(stack(frames), &FIELD_STATES, Layout::Vertical)
+    PartImage::new(stack(frames), states, Layout::Vertical)
         .sizing(Insets::new(2, 2, 2, 2))
         .at_scale(d)
 }

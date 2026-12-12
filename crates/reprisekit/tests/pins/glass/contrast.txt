@@ -14,8 +14,8 @@ Glass High Contrast #1 ScrollArrowUp @1 a4fd600b0c6c5461
 Glass High Contrast #1 ScrollArrowDown @1 c0769a3de9407902
 Glass High Contrast #1 ScrollArrowLeft @1 52f7ad0252e573c1
 Glass High Contrast #1 ScrollArrowRight @1 ab6eea632370bf42
-Glass High Contrast #1 SpinUp @1 9d11f2a07b7eec2d
-Glass High Contrast #1 SpinDown @1 40cd6e78598b1654
+Glass High Contrast #1 SpinUp @1 093dcb6b7faea5f7
+Glass High Contrast #1 SpinDown @1 935bb5ef45ae23dc
 Glass High Contrast #1 ComboList @1 2e10f5beb080964c
 Glass High Contrast #1 ComboDrop @1 1dcdc6855a41ab86
 Glass High Contrast #1 CalcDigit @1 2727f4c85a5472a3
@@ -38,7 +38,7 @@ Glass High Contrast #1 NavBack @1 c422c1044ca99c3d
 Glass High Contrast #1 NavForward @1 5341ce95a86e0a2d
 Glass High Contrast #1 NavPill @1 1c5b1ad3f6554e5d
 Glass High Contrast #1 NavRecent @1 1cffc405597962f8
-Glass High Contrast #1 SearchField @1 1adc12c75e255871
+Glass High Contrast #1 SearchField @1 cc48db2f89c3d8e9
 Glass High Contrast #1 SearchClear @1 a63a8ed872d5f031
 Glass High Contrast #1 small StartButton @1 a737210366b927ec
 Glass High Contrast #1 small StartAbove @1 d0d756f1a2d38071
@@ -58,8 +58,8 @@ Glass High Contrast #1 ScrollArrowUp @2 1ff379efeba47e93
 Glass High Contrast #1 ScrollArrowDown @2 d0f5e6a42cb0830c
 Glass High Contrast #1 ScrollArrowLeft @2 1601b97ca9018ddf
 Glass High Contrast #1 ScrollArrowRight @2 3e8e131753b90850
-Glass High Contrast #1 SpinUp @2 c0245aaa4cfa7dff
-Glass High Contrast #1 SpinDown @2 0bb79f24337ff308
+Glass High Contrast #1 SpinUp @2 6a50cdf3b121e7aa
+Glass High Contrast #1 SpinDown @2 84b9fc8eb7f03321
 Glass High Contrast #1 ComboList @2 106bb4ff6936c62a
 Glass High Contrast #1 ComboDrop @2 531357390b59c61a
 Glass High Contrast #1 CalcDigit @2 56244e67a3c93222
@@ -82,7 +82,7 @@ Glass High Contrast #1 NavBack @2 af4af940d79a9fe6
 Glass High Contrast #1 NavForward @2 e357a5e569cb361e
 Glass High Contrast #1 NavPill @2 c5b8fe356759129c
 Glass High Contrast #1 NavRecent @2 910a494a87326c70
-Glass High Contrast #1 SearchField @2 e3f926e793722f2e
+Glass High Contrast #1 SearchField @2 fa07b268ba1e868e
 Glass High Contrast #1 SearchClear @2 8b66042aff7cc856
 Glass High Contrast #1 small StartButton @2 0c8acb2cd12f73a4
 Glass High Contrast #1 small StartAbove @2 fb5640cc1664d7ae
@@ -102,8 +102,8 @@ Glass High Contrast #2 ScrollArrowUp @1 ce8b1fc8a2eea065
 Glass High Contrast #2 ScrollArrowDown @1 f7c13c796665eedf
 Glass High Contrast #2 ScrollArrowLeft @1 b05b919e2c1bfbe5
 Glass High Contrast #2 ScrollArrowRight @1 ed98174987110687
-Glass High Contrast #2 SpinUp @1 c9baa431de8d8dd6
-Glass High Contrast #2 SpinDown @1 0cd4cba75e8518e7
+Glass High Contrast #2 SpinUp @1 9a9bbf7024b5b1d8
+Glass High Contrast #2 SpinDown @1 662a8eec4ac1785f
 Glass High Contrast #2 ComboList @1 28c49ace41b5d2b1
 Glass High Contrast #2 ComboDrop @1 cba318ef03d2f093
 Glass High Contrast #2 CalcDigit @1 75a4cd1cd15aa953
@@ -126,7 +126,7 @@ Glass High Contrast #2 NavBack @1 6b9002f5d9882a71
 Glass High Contrast #2 NavForward @1 e062e98ad7f48771
 Glass High Contrast #2 NavPill @1 5ac673199b99027d
 Glass High Contrast #2 NavRecent @1 61ca056e6a4a46e2
-Glass High Contrast #2 SearchField @1 2e2b5732001d4911
+Glass High Contrast #2 SearchField @1 97794c352b474ed1
 Glass High Contrast #2 SearchClear @1 cd43a15532da19cd
 Glass High Contrast #2 small StartButton @1 877f823ad8eb5f18
 Glass High Contrast #2 small StartAbove @1 0ac62a5a0847827d
@@ -146,8 +146,8 @@ Glass High Contrast #2 ScrollArrowUp @2 b1450684a1d69474
 Glass High Contrast #2 ScrollArrowDown @2 775f3ba4aa8b6f0d
 Glass High Contrast #2 ScrollArrowLeft @2 41892df0f9587290
 Glass High Contrast #2 ScrollArrowRight @2 6f5ea59e513c409d
-Glass High Contrast #2 SpinUp @2 6537f224368ec020
-Glass High Contrast #2 SpinDown @2 462aa53acfdab3df
+Glass High Contrast #2 SpinUp @2 bb60e57df3375cc1
+Glass High Contrast #2 SpinDown @2 689627ee65819e1a
 Glass High Contrast #2 ComboList @2 678335f78a30c162
 Glass High Contrast #2 ComboDrop @2 be3423b88140435e
 Glass High Contrast #2 CalcDigit @2 f25bf6b3bab0809a
@@ -170,7 +170,7 @@ Glass High Contrast #2 NavBack @2 8222b8874df2b45e
 Glass High Contrast #2 NavForward @2 fdadb38cf2b84106
 Glass High Contrast #2 NavPill @2 7330932ee2e99dec
 Glass High Contrast #2 NavRecent @2 7ed15c3209d9969f
-Glass High Contrast #2 SearchField @2 d193ed5aed7665ae
+Glass High Contrast #2 SearchField @2 f92ecbd70aea2aae
 Glass High Contrast #2 SearchClear @2 63c4fb97795497f6
 Glass High Contrast #2 small StartButton @2 d3bb9d2f662b0104
 Glass High Contrast #2 small StartAbove @2 bbb7a6db16aef0ae
@@ -190,8 +190,8 @@ Glass High Contrast Black ScrollArrowUp @1 b0c7ee7a6f75af3d
 Glass High Contrast Black ScrollArrowDown @1 5b3f21428189d65d
 Glass High Contrast Black ScrollArrowLeft @1 059ac517f880d05d
 Glass High Contrast Black ScrollArrowRight @1 28d4edaf231bcc3d
-Glass High Contrast Black SpinUp @1 e50c6210bf5a53a9
-Glass High Contrast Black SpinDown @1 3c4486c7e4c1bed7
+Glass High Contrast Black SpinUp @1 cc69b2f500d88873
+Glass High Contrast Black SpinDown @1 d2eed08b8345554f
 Glass High Contrast Black ComboList @1 1ae1373805b08ec7
 Glass High Contrast Black ComboDrop @1 4f96149022e85c31
 Glass High Contrast Black CalcDigit @1 ee797ffb1d4bad43
@@ -214,7 +214,7 @@ Glass High Contrast Black NavBack @1 fe1c07f961e37f01
 Glass High Contrast Black NavForward @1 4fe23a4c4bf7c0a1
 Glass High Contrast Black NavPill @1 1c5b1ad3f6554e5d
 Glass High Contrast Black NavRecent @1 4f9cd846ff63a4de
-Glass High Contrast Black SearchField @1 f1132729d0374c09
+Glass High Contrast Black SearchField @1 cc48db2f89c3d8e9
 Glass High Contrast Black SearchClear @1 b4b21d3718a5092d
 Glass High Contrast Black small StartButton @1 6277da5e45767ce8
 Glass High Contrast Black small StartAbove @1 62111fda20fa4225
@@ -234,8 +234,8 @@ Glass High Contrast Black ScrollArrowUp @2 38c198eb3287fc3b
 Glass High Contrast Black ScrollArrowDown @2 b5288bb931b6e406
 Glass High Contrast Black ScrollArrowLeft @2 8718fbf1fc138b83
 Glass High Contrast Black ScrollArrowRight @2 81071a495c79da4a
-Glass High Contrast Black SpinUp @2 5c38a35746659dd5
-Glass High Contrast Black SpinDown @2 3b994f54bca6682b
+Glass High Contrast Black SpinUp @2 efeb458621700834
+Glass High Contrast Black SpinDown @2 35b36383a36e732e
 Glass High Contrast Black ComboList @2 b3416c5f779a4442
 Glass High Contrast Black ComboDrop @2 de2e4a0b8dc63ac6
 Glass High Contrast Black CalcDigit @2 0120fafe8c139b7a
@@ -258,7 +258,7 @@ Glass High Contrast Black NavBack @2 56825bae91f5b236
 Glass High Contrast Black NavForward @2 3a6df55d2407044e
 Glass High Contrast Black NavPill @2 c5b8fe356759129c
 Glass High Contrast Black NavRecent @2 93646a8099974e75
-Glass High Contrast Black SearchField @2 d36a7656494b550e
+Glass High Contrast Black SearchField @2 fa07b268ba1e868e
 Glass High Contrast Black SearchClear @2 b7292fb2c79f60b6
 Glass High Contrast Black small StartButton @2 a670d43bcdc38c0c
 Glass High Contrast Black small StartAbove @2 ca8113002327e936
@@ -278,8 +278,8 @@ Glass High Contrast White ScrollArrowUp @1 059f4deb14e1b572
 Glass High Contrast White ScrollArrowDown @1 d66415367097cc27
 Glass High Contrast White ScrollArrowLeft @1 e5cde812e2649502
 Glass High Contrast White ScrollArrowRight @1 c92aa94ec1e2bdf7
-Glass High Contrast White SpinUp @1 feb94a6becb809bc
-Glass High Contrast White SpinDown @1 9b2c5fce375003ad
+Glass High Contrast White SpinUp @1 33465951773ede98
+Glass High Contrast White SpinDown @1 d55810ce8b87dea7
 Glass High Contrast White ComboList @1 19fe018724cf8252
 Glass High Contrast White ComboDrop @1 c06cea2b17a4ad10
 Glass High Contrast White CalcDigit @1 f9f1264e72c54dfb
@@ -302,7 +302,7 @@ Glass High Contrast White NavBack @1 0abecd2662acdb99
 Glass High Contrast White NavForward @1 470b7d260b7b4e69
 Glass High Contrast White NavPill @1 63a694a3269272cc
 Glass High Contrast White NavRecent @1 1e7d29b3a67322f0
-Glass High Contrast White SearchField @1 8a3adc830fb78dc1
+Glass High Contrast White SearchField @1 b5c906acb3b2cad1
 Glass High Contrast White SearchClear @1 53fd96bcc1004fcd
 Glass High Contrast White small StartButton @1 630758c0357c7ef0
 Glass High Contrast White small StartAbove @1 be47d93a59cb738d
@@ -322,8 +322,8 @@ Glass High Contrast White ScrollArrowUp @2 78d5f7be2c770e61
 Glass High Contrast White ScrollArrowDown @2 d1654f7d7bb569cd
 Glass High Contrast White ScrollArrowLeft @2 c8fbe46312aad5f9
 Glass High Contrast White ScrollArrowRight @2 3a0c67233e36f24d
-Glass High Contrast White SpinUp @2 0ba89ef55996e009
-Glass High Contrast White SpinDown @2 0ca00c3a53e5db9e
+Glass High Contrast White SpinUp @2 cd60dd002e585630
+Glass High Contrast White SpinDown @2 699f294542bfd93b
 Glass High Contrast White ComboList @2 23ec95b0d91441d2
 Glass High Contrast White ComboDrop @2 231f823f60024e26
 Glass High Contrast White CalcDigit @2 619e6f1c32c2e3aa
@@ -346,7 +346,7 @@ Glass High Contrast White NavBack @2 54494dc1fb134376
 Glass High Contrast White NavForward @2 081298e4802219e6
 Glass High Contrast White NavPill @2 e70b3b9b9231767c
 Glass High Contrast White NavRecent @2 0284ce08d5c9f3d6
-Glass High Contrast White SearchField @2 3bde7dd09c7cd46e
+Glass High Contrast White SearchField @2 7a7e6ed5c06916ae
 Glass High Contrast White SearchClear @2 a18327b4d4ae6ef6
 Glass High Contrast White small StartButton @2 95be29e7679cf2ac
 Glass High Contrast White small StartAbove @2 bee680fefa8b9c76
@@ -366,8 +366,8 @@ Onyx High Contrast #1 ScrollArrowUp @1 a4fd600b0c6c5461
 Onyx High Contrast #1 ScrollArrowDown @1 c0769a3de9407902
 Onyx High Contrast #1 ScrollArrowLeft @1 52f7ad0252e573c1
 Onyx High Contrast #1 ScrollArrowRight @1 ab6eea632370bf42
-Onyx High Contrast #1 SpinUp @1 9d11f2a07b7eec2d
-Onyx High Contrast #1 SpinDown @1 40cd6e78598b1654
+Onyx High Contrast #1 SpinUp @1 093dcb6b7faea5f7
+Onyx High Contrast #1 SpinDown @1 935bb5ef45ae23dc
 Onyx High Contrast #1 ComboList @1 2e10f5beb080964c
 Onyx High Contrast #1 ComboDrop @1 1dcdc6855a41ab86
 Onyx High Contrast #1 CalcDigit @1 2727f4c85a5472a3
@@ -388,7 +388,7 @@ Onyx High Contrast #1 NavBack @1 c422c1044ca99c3d
 Onyx High Contrast #1 NavForward @1 5341ce95a86e0a2d
 Onyx High Contrast #1 NavPill @1 99b2b907d66659b0
 Onyx High Contrast #1 NavRecent @1 38df50d5c648e588
-Onyx High Contrast #1 SearchField @1 1adc12c75e255871
+Onyx High Contrast #1 SearchField @1 cc48db2f89c3d8e9
 Onyx High Contrast #1 SearchClear @1 a63a8ed872d5f031
 Onyx High Contrast #1 small StartButton @1 507fcde837ba94a5
 Onyx High Contrast #1 small StartAbove @1 228a14b86db04c79
@@ -408,8 +408,8 @@ Onyx High Contrast #1 ScrollArrowUp @2 1ff379efeba47e93
 Onyx High Contrast #1 ScrollArrowDown @2 d0f5e6a42cb0830c
 Onyx High Contrast #1 ScrollArrowLeft @2 1601b97ca9018ddf
 Onyx High Contrast #1 ScrollArrowRight @2 3e8e131753b90850
-Onyx High Contrast #1 SpinUp @2 c0245aaa4cfa7dff
-Onyx High Contrast #1 SpinDown @2 0bb79f24337ff308
+Onyx High Contrast #1 SpinUp @2 6a50cdf3b121e7aa
+Onyx High Contrast #1 SpinDown @2 84b9fc8eb7f03321
 Onyx High Contrast #1 ComboList @2 106bb4ff6936c62a
 Onyx High Contrast #1 ComboDrop @2 531357390b59c61a
 Onyx High Contrast #1 CalcDigit @2 56244e67a3c93222
@@ -430,7 +430,7 @@ Onyx High Contrast #1 NavBack @2 af4af940d79a9fe6
 Onyx High Contrast #1 NavForward @2 e357a5e569cb361e
 Onyx High Contrast #1 NavPill @2 7af46c78a634a50c
 Onyx High Contrast #1 NavRecent @2 8f36bdeade51a694
-Onyx High Contrast #1 SearchField @2 e3f926e793722f2e
+Onyx High Contrast #1 SearchField @2 fa07b268ba1e868e
 Onyx High Contrast #1 SearchClear @2 8b66042aff7cc856
 Onyx High Contrast #1 small StartButton @2 f5099295eb1ee9f6
 Onyx High Contrast #1 small StartAbove @2 4486832ca8f8a93c
@@ -450,8 +450,8 @@ Onyx High Contrast #2 ScrollArrowUp @1 ce8b1fc8a2eea065
 Onyx High Contrast #2 ScrollArrowDown @1 f7c13c796665eedf
 Onyx High Contrast #2 ScrollArrowLeft @1 b05b919e2c1bfbe5
 Onyx High Contrast #2 ScrollArrowRight @1 ed98174987110687
-Onyx High Contrast #2 SpinUp @1 c9baa431de8d8dd6
-Onyx High Contrast #2 SpinDown @1 0cd4cba75e8518e7
+Onyx High Contrast #2 SpinUp @1 9a9bbf7024b5b1d8
+Onyx High Contrast #2 SpinDown @1 662a8eec4ac1785f
 Onyx High Contrast #2 ComboList @1 28c49ace41b5d2b1
 Onyx High Contrast #2 ComboDrop @1 cba318ef03d2f093
 Onyx High Contrast #2 CalcDigit @1 75a4cd1cd15aa953
@@ -472,7 +472,7 @@ Onyx High Contrast #2 NavBack @1 6b9002f5d9882a71
 Onyx High Contrast #2 NavForward @1 e062e98ad7f48771
 Onyx High Contrast #2 NavPill @1 99b2b907d66659b0
 Onyx High Contrast #2 NavRecent @1 ebc6fdeb6dc6a516
-Onyx High Contrast #2 SearchField @1 2e2b5732001d4911
+Onyx High Contrast #2 SearchField @1 97794c352b474ed1
 Onyx High Contrast #2 SearchClear @1 cd43a15532da19cd
 Onyx High Contrast #2 small StartButton @1 000f05143b7dc565
 Onyx High Contrast #2 small StartAbove @1 980727121a2153a4
@@ -492,8 +492,8 @@ Onyx High Contrast #2 ScrollArrowUp @2 b1450684a1d69474
 Onyx High Contrast #2 ScrollArrowDown @2 775f3ba4aa8b6f0d
 Onyx High Contrast #2 ScrollArrowLeft @2 41892df0f9587290
 Onyx High Contrast #2 ScrollArrowRight @2 6f5ea59e513c409d
-Onyx High Contrast #2 SpinUp @2 6537f224368ec020
-Onyx High Contrast #2 SpinDown @2 462aa53acfdab3df
+Onyx High Contrast #2 SpinUp @2 bb60e57df3375cc1
+Onyx High Contrast #2 SpinDown @2 689627ee65819e1a
 Onyx High Contrast #2 ComboList @2 678335f78a30c162
 Onyx High Contrast #2 ComboDrop @2 be3423b88140435e
 Onyx High Contrast #2 CalcDigit @2 f25bf6b3bab0809a
@@ -514,7 +514,7 @@ Onyx High Contrast #2 NavBack @2 8222b8874df2b45e
 Onyx High Contrast #2 NavForward @2 fdadb38cf2b84106
 Onyx High Contrast #2 NavPill @2 7af46c78a634a50c
 Onyx High Contrast #2 NavRecent @2 7222d284ced0e1c8
-Onyx High Contrast #2 SearchField @2 d193ed5aed7665ae
+Onyx High Contrast #2 SearchField @2 f92ecbd70aea2aae
 Onyx High Contrast #2 SearchClear @2 63c4fb97795497f6
 Onyx High Contrast #2 small StartButton @2 730d1bfd38310906
 Onyx High Contrast #2 small StartAbove @2 4cddca47da425c70
@@ -534,8 +534,8 @@ Onyx High Contrast Black ScrollArrowUp @1 b0c7ee7a6f75af3d
 Onyx High Contrast Black ScrollArrowDown @1 5b3f21428189d65d
 Onyx High Contrast Black ScrollArrowLeft @1 059ac517f880d05d
 Onyx High Contrast Black ScrollArrowRight @1 28d4edaf231bcc3d
-Onyx High Contrast Black SpinUp @1 e50c6210bf5a53a9
-Onyx High Contrast Black SpinDown @1 3c4486c7e4c1bed7
+Onyx High Contrast Black SpinUp @1 cc69b2f500d88873
+Onyx High Contrast Black SpinDown @1 d2eed08b8345554f
 Onyx High Contrast Black ComboList @1 1ae1373805b08ec7
 Onyx High Contrast Black ComboDrop @1 4f96149022e85c31
 Onyx High Contrast Black CalcDigit @1 ee797ffb1d4bad43
@@ -556,7 +556,7 @@ Onyx High Contrast Black NavBack @1 fe1c07f961e37f01
 Onyx High Contrast Black NavForward @1 4fe23a4c4bf7c0a1
 Onyx High Contrast Black NavPill @1 99b2b907d66659b0
 Onyx High Contrast Black NavRecent @1 b2db8c6af46c238a
-Onyx High Contrast Black SearchField @1 f1132729d0374c09
+Onyx High Contrast Black SearchField @1 cc48db2f89c3d8e9
 Onyx High Contrast Black SearchClear @1 b4b21d3718a5092d
 Onyx High Contrast Black small StartButton @1 dc168d609c2df65d
 Onyx High Contrast Black small StartAbove @1 96671bf257611b9e
@@ -576,8 +576,8 @@ Onyx High Contrast Black ScrollArrowUp @2 38c198eb3287fc3b
 Onyx High Contrast Black ScrollArrowDown @2 b5288bb931b6e406
 Onyx High Contrast Black ScrollArrowLeft @2 8718fbf1fc138b83
 Onyx High Contrast Black ScrollArrowRight @2 81071a495c79da4a
-Onyx High Contrast Black SpinUp @2 5c38a35746659dd5
-Onyx High Contrast Black SpinDown @2 3b994f54bca6682b
+Onyx High Contrast Black SpinUp @2 efeb458621700834
+Onyx High Contrast Black SpinDown @2 35b36383a36e732e
 Onyx High Contrast Black ComboList @2 b3416c5f779a4442
 Onyx High Contrast Black ComboDrop @2 de2e4a0b8dc63ac6
 Onyx High Contrast Black CalcDigit @2 0120fafe8c139b7a
@@ -598,7 +598,7 @@ Onyx High Contrast Black NavBack @2 56825bae91f5b236
 Onyx High Contrast Black NavForward @2 3a6df55d2407044e
 Onyx High Contrast Black NavPill @2 7af46c78a634a50c
 Onyx High Contrast Black NavRecent @2 f06170750809e0b0
-Onyx High Contrast Black SearchField @2 d36a7656494b550e
+Onyx High Contrast Black SearchField @2 fa07b268ba1e868e
 Onyx High Contrast Black SearchClear @2 b7292fb2c79f60b6
 Onyx High Contrast Black small StartButton @2 a8b161561e5d3d6e
 Onyx High Contrast Black small StartAbove @2 2261e79974fd9a00
@@ -618,8 +618,8 @@ Onyx High Contrast White ScrollArrowUp @1 059f4deb14e1b572
 Onyx High Contrast White ScrollArrowDown @1 d66415367097cc27
 Onyx High Contrast White ScrollArrowLeft @1 e5cde812e2649502
 Onyx High Contrast White ScrollArrowRight @1 c92aa94ec1e2bdf7
-Onyx High Contrast White SpinUp @1 feb94a6becb809bc
-Onyx High Contrast White SpinDown @1 9b2c5fce375003ad
+Onyx High Contrast White SpinUp @1 33465951773ede98
+Onyx High Contrast White SpinDown @1 d55810ce8b87dea7
 Onyx High Contrast White ComboList @1 19fe018724cf8252
 Onyx High Contrast White ComboDrop @1 c06cea2b17a4ad10
 Onyx High Contrast White CalcDigit @1 f9f1264e72c54dfb
@@ -640,7 +640,7 @@ Onyx High Contrast White NavBack @1 0abecd2662acdb99
 Onyx High Contrast White NavForward @1 470b7d260b7b4e69
 Onyx High Contrast White NavPill @1 99b2b907d66659b0
 Onyx High Contrast White NavRecent @1 1ea2301b18474d10
-Onyx High Contrast White SearchField @1 8a3adc830fb78dc1
+Onyx High Contrast White SearchField @1 b5c906acb3b2cad1
 Onyx High Contrast White SearchClear @1 53fd96bcc1004fcd
 Onyx High Contrast White small StartButton @1 cbe2eb18e2e9ffbd
 Onyx High Contrast White small StartAbove @1 fe9f8bc92a28ce63
@@ -660,8 +660,8 @@ Onyx High Contrast White ScrollArrowUp @2 78d5f7be2c770e61
 Onyx High Contrast White ScrollArrowDown @2 d1654f7d7bb569cd
 Onyx High Contrast White ScrollArrowLeft @2 c8fbe46312aad5f9
 Onyx High Contrast White ScrollArrowRight @2 3a0c67233e36f24d
-Onyx High Contrast White SpinUp @2 0ba89ef55996e009
-Onyx High Contrast White SpinDown @2 0ca00c3a53e5db9e
+Onyx High Contrast White SpinUp @2 cd60dd002e585630
+Onyx High Contrast White SpinDown @2 699f294542bfd93b
 Onyx High Contrast White ComboList @2 23ec95b0d91441d2
 Onyx High Contrast White ComboDrop @2 231f823f60024e26
 Onyx High Contrast White CalcDigit @2 619e6f1c32c2e3aa
@@ -682,7 +682,7 @@ Onyx High Contrast White NavBack @2 54494dc1fb134376
 Onyx High Contrast White NavForward @2 081298e4802219e6
 Onyx High Contrast White NavPill @2 7af46c78a634a50c
 Onyx High Contrast White NavRecent @2 6dd476eb748fa188
-Onyx High Contrast White SearchField @2 3bde7dd09c7cd46e
+Onyx High Contrast White SearchField @2 7a7e6ed5c06916ae
 Onyx High Contrast White SearchClear @2 a18327b4d4ae6ef6
 Onyx High Contrast White small StartButton @2 886296d745d77816
 Onyx High Contrast White small StartAbove @2 f677d76e47214930

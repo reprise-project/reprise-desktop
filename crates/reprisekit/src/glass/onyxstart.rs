@@ -357,16 +357,21 @@ pub struct Flat {
 }
 
 impl Flat {
-    /// The buttons in `cs` as push buttons in `states`; a hovered one is ringed where its ink is
-    /// the rest ink.
+    /// The buttons in `cs` as push buttons in `states`, except that a hovered one keeps its
+    /// resting inks inside a ring: the highlight would put its glyph on the face too dimly.
     pub(super) fn new(cs: &crate::theme::ColorScheme, states: [State; 3]) -> Flat {
         let hex = |c: crate::theme::Color| u32::from_be_bytes([0, c.r, c.g, c.b]);
-        let inks = |state| super::contrast::inks(cs, Part::PushButton, state);
-        let rest = inks(State::Normal).ink;
+        let inks = |state| {
+            let state = match state {
+                State::Hot => State::Normal,
+                s => s,
+            };
+            super::contrast::inks(cs, Part::PushButton, state)
+        };
         Flat {
-            line: hex(rest),
+            line: hex(inks(State::Normal).ink),
             buttons: states.map(|state| (hex(inks(state).ground), hex(inks(state).ink))),
-            ringed: states.map(|state| state == State::Hot && inks(state).ink == rest),
+            ringed: states.map(|state| state == State::Hot),
         }
     }
 }
@@ -640,6 +645,27 @@ mod tests {
 
     fn group(states: [State; 3], d: i32) -> Canvas {
         group_in(states, d, None)
+    }
+
+    #[test]
+    fn a_hovered_flat_button_keeps_its_resting_inks_inside_a_ring() {
+        use crate::glass::contrast::Contrast;
+        for c in Contrast::ALL {
+            let cs = c.colors();
+            let rest = Flat::new(&cs, [State::Normal; 3]);
+            for i in 0..3 {
+                let mut states = [State::Normal; 3];
+                states[i] = State::Hot;
+                let hot = Flat::new(&cs, states);
+                let what = format!("{} button {i}", c.name());
+                assert_eq!(hot.buttons[i], rest.buttons[i], "{what}: the resting inks");
+                assert_eq!(
+                    hot.ringed,
+                    states.map(|s| s == State::Hot),
+                    "{what}: ringed"
+                );
+            }
+        }
     }
 
     #[test]

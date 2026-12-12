@@ -283,6 +283,15 @@ fn field_part(d: i32) -> PartImage {
     }
 }
 
+/// The field's frame under a High Contrast scheme: [`super::navrow::flat_field`], clear inside.
+pub(super) fn contrast_field(cs: &crate::theme::ColorScheme, d: i32) -> PartImage {
+    let frames = super::navrow::flat_field(cs, &FIELD_STATES, (FIELD, FIELD), None, d);
+    PartImage {
+        border_only: true,
+        ..frames
+    }
+}
+
 /// The list's 4 left columns and its right 18 (the chevron's among
 /// them) stay put. A taller list repeats row 7, in the light half, and
 /// row 13, in the shaded half, one each for a 23 px list, so its face
