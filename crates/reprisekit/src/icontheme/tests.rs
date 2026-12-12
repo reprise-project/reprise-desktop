@@ -4781,3 +4781,105 @@ fn a_panic_on_the_svg_thread_refuses_the_svg() {
     let refused: Option<()> = run_on_svg_thread(&tmp("a.svg"), || panic!("drawing failed"));
     assert_eq!(refused, None, "a panic while drawing refuses the SVG");
 }
+
+/// The full-colour names Ubuntu 26.04's `adwaita-icon-theme` 50 and `adwaita-icon-theme-legacy`
+/// 46.2 ship that the program entries or their stand-ins name. Another name needs checking there
+/// before it joins.
+const ADWAITA_50: &[&str] = &[
+    "accessories-calculator",
+    "accessories-character-map",
+    "accessories-text-editor",
+    "applets-screenshooter",
+    "applications-graphics",
+    "appointment-soon",
+    "battery",
+    "dialog-password",
+    "drive-harddisk",
+    "image-x-generic",
+    "media-eject",
+    "media-record",
+    "multimedia-volume-control",
+    "network-wireless",
+    "phone",
+    "preferences-desktop-font",
+    "preferences-system",
+    "preferences-system-network",
+    "printer",
+    "system-file-manager",
+    "system-lock-screen",
+    "system-run",
+    "system-software-install",
+    "system-software-update",
+    "system-users",
+    "utilities-terminal",
+    "x-office-calendar",
+    "x-office-document",
+];
+
+#[test]
+fn every_program_entry_icon_draws_with_only_adwaita_50_and_the_shipped_icons() {
+    let repo = crate::crate_dir!().join("../..");
+    let root = scratch();
+    let dirs = "Directories=16x16/apps,24x24/apps,32x32/apps,48x48/apps,scalable/apps\n\n[16x16/apps]\nSize=16\nType=Fixed\n\n[24x24/apps]\nSize=24\nType=Fixed\n\n[32x32/apps]\nSize=32\nType=Fixed\n\n[48x48/apps]\nSize=48\nType=Fixed\n\n[scalable/apps]\nSize=48\nMinSize=8\nMaxSize=512\nType=Scalable\n";
+    for (theme, inherits) in [("hicolor", ""), ("Adwaita", "Inherits=hicolor\n")] {
+        fs::create_dir_all(root.join(theme).join("32x32/apps")).unwrap();
+        let index = format!("[Icon Theme]\nName={theme}\n{inherits}{dirs}");
+        fs::write(root.join(theme).join("index.theme"), index).unwrap();
+    }
+    for name in ADWAITA_50 {
+        let file = root.join(format!("Adwaita/32x32/apps/{name}.png"));
+        write_png(&file, 32, 32, &[0x80; 32 * 32 * 4]);
+    }
+    let roots = [root.clone(), repo.join("data/icons")];
+    let theme = IconTheme::load("hicolor", &roots);
+    let mut entries: Vec<_> = fs::read_dir(repo.join("data/apps"))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|e| e == "desktop"))
+        .collect();
+    entries.sort();
+    assert!(entries.len() > 20, "the program entries are read");
+    let mut blank = Vec::new();
+    for entry in &entries {
+        let text = fs::read_to_string(entry).unwrap();
+        let name = text.lines().find_map(|l| l.strip_prefix("Icon=")).unwrap();
+        for px in [16, 32] {
+            if load_icon(&theme, name, px, 1).is_none() {
+                let file = entry.file_name().unwrap().display();
+                blank.push(format!("{file} ({name}) at {px} px"));
+            }
+        }
+    }
+    fs::remove_dir_all(&root).unwrap();
+    assert!(blank.is_empty(), "every entry's icon draws: {blank:#?}");
+}
+
+#[test]
+fn bluetooth_is_a_fallback_themes_picture_before_reprises_badge() {
+    use crate::art::icons::BLUETOOTH;
+    const INDEX: &str = "[Icon Theme]\nName=Adwaita\nInherits=hicolor\nDirectories=32x32/devices\n\n[32x32/devices]\nSize=32\nType=Fixed\n";
+    let root = fixture("hicolor", &INDEX.replace("Adwaita", "hicolor"), &[]);
+    let adwaita = root.join("Adwaita");
+    fs::create_dir_all(adwaita.join("32x32/devices")).unwrap();
+    fs::write(adwaita.join("index.theme"), INDEX).unwrap();
+    let cache = || IconCache::new(IconTheme::load("hicolor", std::slice::from_ref(&root)));
+
+    assert!(
+        cache().has("bluetooth"),
+        "bluetooth counts with no theme carrying it"
+    );
+    assert_eq!(
+        cache().get("bluetooth", 16),
+        Some(BLUETOOTH.canvas()),
+        "no theme carries bluetooth: Reprise's badge"
+    );
+
+    let file = adwaita.join("32x32/devices/bluetooth.png");
+    write_png(&file, 32, 32, &[0, 0, 255, 255].repeat(32 * 32));
+    assert_eq!(
+        cache().get("bluetooth", 32).unwrap().get(0, 0),
+        0xFF00_00FF,
+        "the fallback theme's bluetooth"
+    );
+    fs::remove_dir_all(&root).unwrap();
+}
