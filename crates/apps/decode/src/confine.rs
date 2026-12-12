@@ -7,7 +7,7 @@
 use std::io;
 
 use reprise_decode_protocol::Limits;
-use reprise_decode_protocol::serve::{FILE_MAX, SIDE_MAX, SIZES_MAX};
+use reprise_decode_protocol::serve::{FILE_MAX, SERVE_CPU, SIDE_MAX, SIZES_MAX};
 use repriseconfine::child::{self, Confined};
 
 /// Room for the executable, its libraries and the main heap's slack.
@@ -33,10 +33,6 @@ const _: () = assert!(
     FILE_MAX == reprisesvg::SVG_MAX_BYTES as u64 && SIDE_MAX == reprisesvg::MAX_SIDE,
     "the protocol's caps are the ones reprisesvg draws within"
 );
-
-/// CPU time over a serving reprise-decode's whole life; the program holds each request to a
-/// deadline of its own.
-const SERVE_CPU: u64 = 120;
 
 /// The limits of `reprise-decode --serve`: the address space holds the file, the pixmaps and the
 /// largest request's pictures, and the stack.

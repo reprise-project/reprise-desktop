@@ -1,7 +1,8 @@
 //! What a program and reprise-decode say to each other. For a JPEG XL or AVIF picture the program
 //! starts `reprise-decode --file BYTES --pixels BYTES --deadline SECONDS`, writes a [`Request`] and
 //! the file to its stdin, and reads a [`Reply`] from its stdout; [`client`] is that program's side.
-//! SVG icons go to `reprise-decode --serve`, which answers request after request ([`serve`]).
+//! SVG icons go to `reprise-decode --serve`, which answers request after request ([`serve`]);
+//! [`svgclient`] keeps one running for a program.
 //! Its stderr is for the program's log only.
 
 use std::io::{self, Write};
@@ -11,6 +12,7 @@ use repriseconfine::helper::{ReplyCap, TEXT_MAX, printable};
 
 pub mod client;
 pub mod serve;
+pub mod svgclient;
 
 pub const PROGRAM: &str = "reprise-decode";
 

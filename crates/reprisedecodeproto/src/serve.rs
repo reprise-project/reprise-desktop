@@ -18,6 +18,9 @@ pub const FILE_MAX: u64 = 1 << 20;
 pub const SIZES_MAX: usize = 4;
 /// The largest size asked for, in pixels a side.
 pub const SIDE_MAX: u32 = 1024;
+/// The CPU seconds a serving reprise-decode may use over its whole life; each request is held to
+/// a deadline of its own.
+pub const SERVE_CPU: u64 = 120;
 
 /// An SVG request's second byte, after [`PROTOCOL`], where a one-shot [`crate::Request`] has its
 /// format; no format has it.
