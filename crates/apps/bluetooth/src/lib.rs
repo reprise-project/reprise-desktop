@@ -42,6 +42,8 @@ use repriseapp::keys::{dialog_key, form_clipboard, form_input, sheet_input};
 use repriseapp::oneshot::{self, MsgBox, NoticeBox};
 use repriseapp::{App, BTN_LEFT, Child, Ctx, DropForm, Event, PointerInput, Reader, Reply, WinId};
 use reprisebus::airplane::Mode;
+use reprisefs::program::{Asked, Confirm};
+use reprisefs::props::Opening;
 use reprisekit::access::Tree;
 use reprisekit::controls::msgbox::Fields;
 use reprisekit::controls::{form, propsheet, wizard};
@@ -56,6 +58,7 @@ const WIZARD: WinId = WinId::named("wizard");
 const PROPS: WinId = WinId::named("props");
 const PAIR: WinId = WinId::named("pair");
 const REMOVE: WinId = WinId::named("remove");
+const RUN: WinId = WinId::named("run");
 
 const OFFER: WinId = WinId::named("offer");
 
@@ -80,6 +83,8 @@ struct BtApp {
     offer_queue: VecDeque<bz::Offer>,
     /// Received files by their balloon's tag, for its Open and Show in folder.
     received: HashMap<u32, PathBuf>,
+    /// Run or Cancel before a received file opens in the program that runs it.
+    run: Asks<Opening>,
     next_tag: u32,
     icons: icons::Icons,
     /// Devices with an unfinished Connect not yet shown connected; no second Connect goes out.
@@ -121,6 +126,7 @@ impl BtApp {
             offer: None,
             offer_queue: VecDeque::new(),
             received: HashMap::new(),
+            run: Asks::new(RUN),
             next_tag: 0,
             icons: icons::Icons::new(),
             connecting: HashSet::new(),
@@ -427,20 +433,28 @@ impl BtApp {
                     shown = Some(PROPS);
                 }
                 tray::TrayMsg::Balloon(tag, i) => {
-                    if let Some(path) = self.received.get(&tag) {
+                    if let Some(path) = self.received.get(&tag).cloned() {
                         let open = if i == receive::OPEN {
                             let apps = reprisefs::apps::scan(&reprisefs::apps::default_dirs());
                             let globs = reprisefs::apps::mime_globs();
-                            let terminal = repriseconf::current().terminal.clone();
-                            let found = reprisefs::props::open_in(path, &globs, &apps, &terminal);
-                            reprisefs::props::open_command(path, found)
+                            let config = repriseconf::current();
+                            let how = Confirm::on_open(config.confirm_scripts);
+                            receive::open(&path, &globs, &apps, &config.terminal, how)
                         } else {
-                            reprisefs::props::shown_in_folder(path)
+                            receive::Open::Now(reprisefs::props::shown_in_folder(&path))
                         };
-                        let handoff = (self.tray.as_ref())
-                            .and_then(|t| t.take_handoff())
-                            .unwrap_or_default();
-                        repriseapp::spawn_opening(&open, &handoff);
+                        match open {
+                            receive::Open::Now(open) => {
+                                let handoff = (self.tray.as_ref())
+                                    .and_then(|t| t.take_handoff())
+                                    .unwrap_or_default();
+                                repriseapp::spawn_opening(&open, &handoff);
+                            }
+                            receive::Open::Ask(open) => {
+                                self.ask_run(&path, open, ctx);
+                                shown = self.run.win();
+                            }
+                        }
                     }
                 }
                 tray::TrayMsg::Airplane => {
@@ -1124,6 +1138,41 @@ impl BtApp {
         }
     }
 
+    /// Asks Run or Cancel, Cancel the default, before the received file at `path` opens as
+    /// `open` says.
+    fn ask_run(&mut self, path: &std::path::Path, open: Opening, ctx: &mut Ctx) {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let buttons = Asked::Typed.buttons();
+        let b = MsgBox::new(
+            reprisefs::program::ask_title(),
+            Fields {
+                text: Asked::Typed.text(&name),
+                icon: ctx.icons.get("dialog-warning", 32),
+                default: buttons.len() - 1,
+                buttons,
+                min_text_h: None,
+                min_w: 0,
+                max_w: repriseapp::dialog_max_w(),
+            },
+        );
+        self.run.ask(b, open);
+    }
+
+    fn run_event(&mut self, win: WinId, ev: Event) -> Reply {
+        let (text, forms) = self.text_forms();
+        match self.run.event(win, &ev, &text, &forms) {
+            Answer::None => Reply::none(),
+            Answer::Redraw => Reply::redraw(),
+            Answer::Closed(open, Some(0)) => Reply {
+                spawn: vec![open.argv],
+                spawn_app: open.app.map(|a| a.app_id()),
+                spawn_dir: open.dir,
+                ..Reply::redraw_all()
+            },
+            Answer::Closed(_, _) => Reply::redraw_all(),
+        }
+    }
+
     fn error_event(&mut self, win: WinId, ev: Event) -> Reply {
         let (text, forms) = self.text_forms();
         self.error.event(win, &ev, &text, &forms)
@@ -1177,6 +1226,7 @@ impl App for BtApp {
         }
         if let Some(text) = &self.text {
             out.extend(self.remove.child(text, &self.forms));
+            out.extend(self.run.child(text, &self.forms));
             out.extend(self.error.child(text, &self.forms));
             if let Some((_, b)) = &self.offer {
                 out.push(b.child(OFFER, text, &self.forms));
@@ -1216,6 +1266,7 @@ impl App for BtApp {
             PROPS => self.props_event(ev, ctx),
             PAIR => self.pair_event(ev, ctx),
             w if self.remove.owns(w) => self.remove_event(w, ev),
+            w if self.run.owns(w) => self.run_event(w, ev),
             w if self.error.owns(w) => self.error_event(w, ev),
             OFFER => self.offer_event(ev, ctx),
             _ => self.main_event(ev, ctx),
@@ -1273,6 +1324,7 @@ impl App for BtApp {
                 }
             }
             w if self.remove.owns(w) => self.remove.draw(c, &forms, &ctx.text),
+            w if self.run.owns(w) => self.run.draw(c, &forms, &ctx.text),
             w if self.error.owns(w) => self.error.draw(c, &forms, &ctx.text),
             OFFER => {
                 if let Some((_, b)) = &self.offer {
@@ -1328,6 +1380,7 @@ impl repriseapp::Extended for BtApp {
                 }
             }
             w if self.remove.owns(w) => self.remove.access(tree, &ctx.text, &forms),
+            w if self.run.owns(w) => self.run.access(tree, &ctx.text, &forms),
             w if self.error.owns(w) => self.error.access(tree, &ctx.text, &forms),
             OFFER => {
                 if let Some((_, b)) = &self.offer {
@@ -2457,6 +2510,36 @@ mod tests {
             !a.device_prompt(repriseapp::MAIN),
             "the devices window stacks as usual"
         );
+    }
+
+    #[test]
+    fn the_run_question_starts_on_cancel_and_run_opens_the_file_in_its_program() {
+        let mut ctx = test_ctx();
+        let mut a = app();
+        let path = std::path::Path::new("/home/u/Downloads/setup.exe");
+        let open = Opening {
+            argv: vec!["wine".into(), path.into()],
+            app: Some("winex.desktop".parse().unwrap()),
+            dir: None,
+        };
+        a.ask_run(path, open.clone(), &mut ctx);
+        let (b, _) = a.run.up().expect("the question is up");
+        assert_eq!(b.title, "Open File");
+        assert_eq!(b.fields.buttons, ["&Run", "Cancel"]);
+        assert_eq!(b.fields.default, 1, "Cancel is the default");
+        assert!(b.fields.text.contains("\"setup.exe\" is a program"));
+        let win = a.run.win().expect("its window");
+        assert!(a.children().iter().any(|c| c.id == win));
+        let reply = a.event(win, key(keysym::RETURN, false), &mut ctx);
+        assert!(reply.spawn.is_empty(), "Enter cancels");
+        assert!(a.run.is_empty());
+
+        a.ask_run(path, open.clone(), &mut ctx);
+        let win = a.run.win().expect("its window");
+        let reply = a.event(win, key(u32::from('r'), true), &mut ctx);
+        assert_eq!(reply.spawn, [open.argv], "Alt+R runs it");
+        assert_eq!(reply.spawn_app, open.app.map(|id| id.app_id()));
+        assert!(a.run.is_empty());
     }
 
     #[test]

@@ -5,7 +5,10 @@ use std::ffi::OsStr;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use reprisefs::apps::{AppEntry, MimeDb};
 use reprisefs::names;
+use reprisefs::program::Confirm;
+use reprisefs::props::Opening;
 use reprisekit::tr;
 
 use crate::bz::Offer;
@@ -165,6 +168,34 @@ pub fn received(path: &Path, sender: &str) -> (String, String) {
     )
 }
 
+/// What the received balloon's Open does with a file.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Open {
+    Now(Opening),
+    /// The file's program runs it: ask Run or Cancel first, and Run starts this.
+    Ask(Opening),
+}
+
+/// Open on the balloon for the file at `path`: its type's default program from `globs` and
+/// `apps`, else its folder. A file that program runs asks first as `how` says, as Explorer does,
+/// and a program entry (`Type=Application`) only shows in its folder. Reads the file.
+pub fn open(path: &Path, globs: &MimeDb, apps: &[AppEntry], terminal: &str, how: Confirm) -> Open {
+    if reprisefs::apps::launchable(path) != reprisefs::apps::Launchable::No {
+        return Open::Now(reprisefs::props::shown_in_folder(path));
+    }
+    let mime = reprisefs::apps::mime_of_in(globs, path);
+    let app = (mime.as_deref()).and_then(|m| reprisefs::props::default_app_entry(m, apps));
+    let found = app.map(|a| reprisefs::props::open_file(path, a, terminal));
+    let opening = reprisefs::props::open_command(path, found.transpose());
+    let runs = opening.app.is_some()
+        && reprisefs::program::opens_as_a_program(path, mime.as_deref(), app)
+        && reprisefs::program::asks_first(path, how);
+    match runs {
+        true => Open::Ask(opening),
+        false => Open::Now(opening),
+    }
+}
+
 pub fn not_received(name: &str, sender: &str) -> (String, String) {
     (
         tr!("not-received-summary"),
@@ -277,6 +308,100 @@ mod tests {
         );
         let no_size = Offer { size: None, ..o };
         assert!(!prompt(&no_size).contains("Size"));
+    }
+
+    fn entry(id: &str, exec: &str, mime: &str) -> AppEntry {
+        let text =
+            format!("[Desktop Entry]\nType=Application\nName=E\nExec={exec}\nMimeType={mime};\n");
+        reprisefs::apps::parse_desktop(&text, &id.parse().unwrap()).unwrap()
+    }
+
+    /// A fresh folder for test `name`, removed first if an earlier run left it.
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("reprise-bt-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn opened(open: &Open) -> &Opening {
+        match open {
+            Open::Now(o) | Open::Ask(o) => o,
+        }
+    }
+
+    #[test]
+    fn open_asks_before_a_file_its_program_runs_and_opens_a_document_at_once() {
+        let dir = scratch("open");
+        let globs = MimeDb::parse([
+            "50:application/x-msdownload:*.exe\n50:text/javascript:*.js\n50:text/plain:*.txt\n",
+        ]);
+        let apps = [
+            entry(
+                "winex.desktop",
+                "wine start /unix %f",
+                "application/x-msdownload",
+            ),
+            entry(
+                "wine-extension-js.desktop",
+                "wine start /ProgIDOpen JSFile %f",
+                "text/javascript",
+            ),
+            entry("pad.desktop", "pad %f", "text/plain"),
+        ];
+        let open = |name: &str, how| {
+            let path = dir.join(name);
+            std::fs::write(&path, b"plain").unwrap();
+            super::open(&path, &globs, &apps, "xterm", how)
+        };
+        for name in ["setup.exe", "x.js"] {
+            let got = open(name, Confirm::Ask);
+            assert!(matches!(got, Open::Ask(_)), "{name} asks first: {got:?}");
+            let argv = &opened(&got).argv;
+            assert_eq!(argv[0], "wine", "{name}: Run opens it in its program");
+            assert_eq!(argv.last(), Some(&dir.join(name).into_os_string()));
+            assert!(
+                matches!(open(name, Confirm::Skip), Open::Now(_)),
+                "{name}: asked off"
+            );
+        }
+        let txt = open("notes.txt", Confirm::Ask);
+        let Open::Now(o) = &txt else {
+            panic!("a text file opens at once: {txt:?}");
+        };
+        assert_eq!(o.argv[0], "pad");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn open_shows_a_runnable_file_no_program_takes_in_its_folder_unasked() {
+        let dir = scratch("unopened");
+        let path = dir.join("setup.exe");
+        std::fs::write(&path, b"MZ").unwrap();
+        let globs = MimeDb::parse(["50:application/x-msdownload:*.exe\n"]);
+        let got = super::open(&path, &globs, &[], "xterm", Confirm::Ask);
+        assert_eq!(got, Open::Now(reprisefs::props::shown_in_folder(&path)));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn open_shows_a_received_program_entry_in_its_folder() {
+        let dir = scratch("entry");
+        let path = dir.join("tool.desktop");
+        std::fs::write(
+            &path,
+            "[Desktop Entry]\nType=Application\nName=T\nExec=sh\n",
+        )
+        .unwrap();
+        let globs = MimeDb::parse(["50:application/x-desktop:*.desktop\n"]);
+        let apps = [entry(
+            "runner.desktop",
+            "runner %f",
+            "application/x-desktop",
+        )];
+        let got = super::open(&path, &globs, &apps, "xterm", Confirm::Skip);
+        assert_eq!(got, Open::Now(reprisefs::props::shown_in_folder(&path)));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
