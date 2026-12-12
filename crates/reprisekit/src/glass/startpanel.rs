@@ -242,7 +242,10 @@ pub fn draw(
 /// The panel's frame and glass over `panel` and its left pane over `pane`, on `canvas`.
 fn draw_frame(canvas: &mut Canvas, style: &Style, shape: Shape, panel: Rect, pane: Rect, s: i32) {
     match shape {
-        Shape::Onyx if !style.high_contrast => super::onyxstart::panel(canvas, panel, s),
+        Shape::Onyx if !style.high_contrast => {
+            let see_through = style.glass.is_some_and(|g| g.see_through);
+            super::onyxstart::panel(canvas, panel, s, see_through)
+        }
         _ => style.draw(canvas, panel, Part::StartPanel, State::Normal, s),
     }
     style.draw(canvas, pane, Part::StartPane, State::Normal, s);
@@ -2372,6 +2375,40 @@ mod tests {
             "the pinned row's grey line"
         );
         crate::pins::check("glass/onyx_start_panel", &got);
+    }
+
+    #[test]
+    fn with_transparency_off_the_onyx_right_column_is_opaque() {
+        let text = TextRenderer::load(&font());
+        for mode in [crate::glass::Mode::Light, crate::glass::Mode::Dark] {
+            for transparency in [true, false] {
+                let s = Settings {
+                    mode,
+                    transparency,
+                    ..onyx()
+                };
+                for d in [1, 2] {
+                    let style = super::super::style(&s).at_scale(d);
+                    let p = onyx_sample(Mode::Home, None);
+                    let l = layout(&p).scaled(d);
+                    let mut c = Canvas::new(l.canvas.width as u32, l.canvas.height as u32);
+                    draw(&mut c, &style, &text, &p, &l, None, true);
+                    let drawn = Drawn { c, l };
+                    let (panel, pane) = (drawn.l.panel, drawn.l.pane);
+                    let below_corners = panel.y + 8 * d;
+                    let clear = (below_corners..panel.bottom())
+                        .flat_map(|y| (pane.right()..panel.right()).map(move |x| (x, y)))
+                        .filter(|&(x, y)| drawn.at(x, y) >> 24 != 0xFF)
+                        .count();
+                    let what = format!("{mode:?} at {d}, transparency {transparency}");
+                    assert_eq!(
+                        clear == 0,
+                        !transparency,
+                        "{what}: {clear} see-through pixels"
+                    );
+                }
+            }
+        }
     }
 
     #[test]

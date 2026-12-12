@@ -40,7 +40,12 @@ fn smoke(t: f64) -> Px {
 
 /// The panel's frame and glass over `r` (device px) at `d` device px per design px: a dark line,
 /// a light one inside it, then the smoke; the top corners round, the foot square on the bar.
-pub fn panel(c: &mut Canvas, r: Rect, d: i32) {
+/// Unless `see_through`, each lies over black, as the bar's glass does with transparency off.
+pub fn panel(c: &mut Canvas, r: Rect, d: i32, see_through: bool) {
+    let ground = |p: Px| match see_through {
+        true => p,
+        false => over(p, (255.0, [0.0; 3])),
+    };
     let k = f64::from(d);
     let (w, h) = (f64::from(r.width), f64::from(r.height));
     let cov = |x: f64, y: f64, i: f64| {
@@ -63,7 +68,11 @@ pub fn panel(c: &mut Canvas, r: Rect, d: i32) {
             if c0 == 0.0 {
                 continue;
             }
-            let p = shape::shares(&[(px(FRAME_LINE), c0 - c1), (light, c1 - c2), (glass, c2)]);
+            let p = shape::shares(&[
+                (ground(px(FRAME_LINE)), c0 - c1),
+                (ground(light), c1 - c2),
+                (ground(glass), c2),
+            ]);
             let (cx, cy) = (r.x + x, r.y + y);
             c.put_raw(cx, cy, pack(over(p, unpack(c.get(cx, cy)))));
         }
@@ -549,7 +558,7 @@ mod tests {
         for d in [1, 2] {
             let (w, h) = (406 * d, 506 * d);
             let mut c = Canvas::new(w as u32, h as u32);
-            panel(&mut c, Rect::new(0, 0, w, h), d);
+            panel(&mut c, Rect::new(0, 0, w, h), d, true);
             let level = |y: i32| {
                 let p = c.get(200 * d, y * d);
                 ((p >> 16) & 0xFF) + ((p >> 8) & 0xFF) + (p & 0xFF)
@@ -562,9 +571,21 @@ mod tests {
                 c.get(200 * d, 300 * d) >> 24 < 255,
                 "at {d}: the glass lets light through"
             );
+            let mut solid = Canvas::new(w as u32, h as u32);
+            panel(&mut solid, Rect::new(0, 0, w, h), d, false);
+            assert_eq!(
+                solid.get(200 * d, 300 * d) >> 24,
+                255,
+                "at {d}: opaque glass"
+            );
+            assert_eq!(
+                solid.get(w - 1, 0),
+                0,
+                "at {d}: the opaque frame's corner is clear"
+            );
         }
         let mut c = Canvas::new(40, 40);
-        panel(&mut c, Rect::new(0, 0, 40, 40), 2);
+        panel(&mut c, Rect::new(0, 0, 40, 40), 2, true);
         crate::glass::panel::assert_round_corner("the frame", &c, (0, 0), 12.0, 0xC0, 4);
     }
 
