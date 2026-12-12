@@ -4,7 +4,7 @@
 use crate::paint::Paint;
 use crate::raster::{Canvas, Rect};
 use crate::shape::{Px, over, pack, polygon, premul, rounded, scale, stroke, unpack};
-use crate::theme::Color;
+use crate::theme::{Color, ColorScheme};
 
 const DOT: Color = Color::rgb(0, 255, 255);
 const DOT_SHADE: Color = Color::rgb(0, 0, 0);
@@ -26,6 +26,16 @@ const DOT_D: i32 = 3;
 const SHADE: f64 = 1.0;
 const LIT: f64 = -1.0;
 const SHADOW: f64 = 2.0;
+
+/// The hour dots', their shade's and the hands' inks: under a High Contrast scheme the button text
+/// on its shadow.
+fn inks(cs: &ColorScheme) -> (Color, Color, Color) {
+    if crate::schemes::is_high_contrast(cs) {
+        (cs.button_text, cs.button_shadow, cs.button_text)
+    } else {
+        (DOT, DOT_SHADE, HAND)
+    }
+}
 
 /// What the clock shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -88,6 +98,7 @@ pub fn draw(c: &mut Canvas, p: &Paint, r: Rect, face: Face) {
     let k = f64::from(p.s * c.scale());
     let dev = |(x, y): (f64, f64)| (x * k, y * k);
     let (ha, ma, sa) = angles(face);
+    let (dot_ink, shade_ink, hand_ink) = inks(p.cs);
     let (cx, cy, _, _) = geometry(r);
     let centre = (f64::from(cx), f64::from(cy));
     let dot_d = p.text.len(DOT_D).max(DOT_D);
@@ -110,7 +121,7 @@ pub fn draw(c: &mut Canvas, p: &Paint, r: Rect, face: Face) {
         for (off, ink) in [
             (LIT, p.cs.button_hilight),
             (SHADOW, p.cs.button_shadow),
-            (0.0, HAND),
+            (0.0, hand_ink),
         ] {
             kites.push((kite.map(|(x, y)| dev((x + off, y + off))), ink));
         }
@@ -131,11 +142,11 @@ pub fn draw(c: &mut Canvas, p: &Paint, r: Rect, face: Face) {
             buf.paint((left + shade, top + shade, side, side), |fx, fy, px| {
                 let (x0, y0) = (fx - dx + mid, fy - dy + mid);
                 let under = rounded(x0 - shade, y0 - shade, side, side, corner);
-                over(solid(DOT_SHADE, under), px)
+                over(solid(shade_ink, under), px)
             });
             buf.paint((left, top, side, side), |fx, fy, px| {
                 let (x0, y0) = (fx - dx + mid, fy - dy + mid);
-                over(solid(DOT, rounded(x0, y0, side, side, corner)), px)
+                over(solid(dot_ink, rounded(x0, y0, side, side, corner)), px)
             });
         }
         for (pts, ink) in &kites {
@@ -363,6 +374,42 @@ mod tests {
             soft(2 * cx - 60, 2 * cy - 40, 60, 40) >= 20,
             "the hour hand's edges are soft"
         );
+    }
+
+    #[test]
+    fn under_high_contrast_the_dots_and_hands_are_the_button_text() {
+        for (name, theme) in crate::schemes::high_contrast_themes() {
+            let p = theme.paint();
+            let cs = p.cs;
+            for d in [1, 2] {
+                let c = drawn(&p, Face { h: 10, m: 9, s: 30 }, d);
+                let odd = c
+                    .pixels
+                    .iter()
+                    .find(|&&v| !crate::schemes::in_scheme(cs, v));
+                assert_eq!(odd, None, "{name} @{d}: only the scheme's colours");
+                let inked = c
+                    .pixels
+                    .iter()
+                    .filter(|&&v| v == cs.button_text.argb())
+                    .count();
+                assert!(
+                    inked > 100 * (d * d) as usize,
+                    "{name} @{d}: {inked} px of button text"
+                );
+            }
+            let c = drawn(&p, Face { h: 3, m: 0, s: 0 }, 1);
+            assert_eq!(
+                c.get(291, 72),
+                cs.button_text.argb(),
+                "{name}: the dot at twelve"
+            );
+            assert_eq!(
+                c.get(310, 118),
+                cs.button_text.argb(),
+                "{name}: the hour hand"
+            );
+        }
     }
 
     /// The clock's pixels at two times in Classic and Blue, at scale 1 and 2.

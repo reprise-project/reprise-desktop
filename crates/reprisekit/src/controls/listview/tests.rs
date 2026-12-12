@@ -324,6 +324,33 @@ fn the_group_rule_fades_into_a_dark_window() {
 }
 
 #[test]
+fn under_high_contrast_the_group_rule_fades_from_the_window_text() {
+    crate::pins::fonts();
+    let text = TextRenderer::load(&FontConfig::default());
+    let mut lv = view(2);
+    lv.groups = vec![Group {
+        title: "A".into(),
+        first: 0,
+    }];
+    let lay = layout(&lv, Rect::new(0, 0, 400, 100), &ControlMetrics::CLASSIC);
+    for (name, theme) in crate::schemes::high_contrast_themes() {
+        let p = theme.paint();
+        let mut c = Canvas::new(400, 100);
+        draw(&mut c, &text, &p, &lv, &lay, None, 11);
+        let y = lay.body.y + GROUP_RULE_Y;
+        assert_eq!(
+            c.get(lay.body.x, y),
+            p.cs.window_text.argb(),
+            "{name}: the left end"
+        );
+        let odd = (lay.body.x..lay.body.right())
+            .map(|x| c.get(x, y))
+            .find(|&v| !crate::schemes::in_scheme(p.cs, v));
+        assert_eq!(odd, None, "{name}: the rule is the scheme's");
+    }
+}
+
+#[test]
 fn layout_hits_and_scrolls() {
     let lv = view(3);
     let r = Rect::new(0, 0, 300, 100);

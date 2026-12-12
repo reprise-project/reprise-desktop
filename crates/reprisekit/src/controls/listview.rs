@@ -96,7 +96,8 @@ pub(crate) const EDIT_INSET: i32 = 2;
 const GROUP_TEXT_X: i32 = 14;
 /// Px the title sits below a centred line in its band.
 const GROUP_TEXT_DY: i32 = 1;
-/// The group rule's left colour; fades linearly to white over `GROUP_LINE_W` px (not a scheme colour).
+/// The group rule's left colour outside High Contrast; fades linearly to the window colour over
+/// `GROUP_LINE_W` px.
 const GROUP_LINE: Color = Color::rgb(166, 202, 240);
 const GROUP_LINE_W: i32 = 300;
 pub const GROUP_RULE_Y: i32 = GROUP_TITLE_H - 1;
@@ -1673,9 +1674,15 @@ pub(crate) struct GroupRule {
     pub y: i32,
 }
 
+/// A list's group rule: from [`GROUP_LINE`], or under a High Contrast scheme the window text.
 pub(crate) fn list_rule(cs: &ColorScheme) -> GroupRule {
+    let from = if crate::schemes::is_high_contrast(cs) {
+        cs.window_text
+    } else {
+        GROUP_LINE
+    };
     GroupRule {
-        from: GROUP_LINE,
+        from,
         to: cs.window,
         width: GROUP_LINE_W,
         y: GROUP_RULE_Y,
