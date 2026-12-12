@@ -1,6 +1,15 @@
 //! A `dbus://` subscription makes cupsd raise `org.cups.cupsd.Notifier` signals on the system
 //! bus, so the worker waits on events instead of a timer and a socket-activated cupsd can exit.
+//!
+//! cupsd before 2.4.21 lets one D-Bus notifier process send at a time: the first with an event
+//! takes a lock until it exits, and the others drop their events. Another program's
+//! subscription with fewer events can hold it, so each signal's sender is looked up
+//! ([`Origin`]) and the worker reads on a timer while another notifier is the one heard
+//! ([`Holder`]). Asking for `server-started` makes each cupsd start fork this notifier with the
+//! other contenders, so the lock is contested at every start.
 
+use std::collections::HashMap;
+use std::io::Read;
 use std::time::{Duration, SystemTime};
 
 use reprisekit::tr;
@@ -17,19 +26,24 @@ const RECIPIENT: &str = "dbus://";
 /// Marks the subscription as this program's, for the next run to find: cupsd reports
 /// `notify-events` back expanded, so the events cannot tell it apart.
 const USER_DATA: &[u8] = b"reprise-printers";
-/// Every printer event (a backend's `ATTR:` and `STATE:` lines raise `printer-state-changed`)
-/// and every job event, `job-progress` for the pages printed.
-const EVENTS: [&str; 4] = [
+/// [`USER_DATA`] in base64, as cupsd passes it to the notifier's command line.
+const USER_DATA_ARG: &[u8] = b"cmVwcmlzZS1wcmludGVycw==";
+/// Every printer event (a backend's `ATTR:` and `STATE:` lines raise `printer-state-changed`),
+/// every job event, `job-progress` for the pages printed, and the start of cupsd.
+const EVENTS: [&str; 5] = [
     "printer-changed",
     "job-state-changed",
     "job-config-changed",
     "job-progress",
+    "server-started",
 ];
 /// The event that tells a subscription of this version from one an older run made with
 /// fewer: cupsd reports `notify-events` expanded, so the list is not compared whole.
-const NEWEST: &str = "job-progress";
+const NEWEST: &str = "server-started";
 /// Seconds. Long, since renewing wakes cupsd; a crash leaves the subscription this long at most.
 const LEASE: i32 = 24 * 60 * 60;
+/// Notifier bus names whose origin the listener keeps.
+const ORIGINS_KEPT: usize = 64;
 
 const PATH: &str = "/org/cups/cupsd/Notifier";
 const IFACE: &str = "org.cups.cupsd.Notifier";
@@ -184,11 +198,115 @@ pub fn renew(c: &Client, id: i32, now: SystemTime) -> Result<Lease> {
     Ok(Lease::new(id, granted, now))
 }
 
-/// Call `wake` for each printer or job signal on the system bus, from a thread of its own.
-/// False when there is no system bus to listen on. Server signals are skipped: reading
-/// cupsd on `ServerStopped` would start it again.
-pub fn listen(wake: impl Fn() + Send + 'static) -> bool {
-    let conn = match reprisebus::connect(zbus::connection::Builder::system()) {
+/// A cupsd signal, and whether this subscription's events still reach the bus.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Signal {
+    pub member: String,
+    /// False while another program's notifier holds cupsd's lock.
+    pub hears_ours: bool,
+}
+
+impl Signal {
+    /// Printer and job signals: reading cupsd on `ServerStopped` would start it again.
+    pub fn wakes(&self) -> bool {
+        wakes(&self.member)
+    }
+}
+
+fn wakes(member: &str) -> bool {
+    member.starts_with("Printer") || member.starts_with("Job")
+}
+
+/// Which notifier process sent a signal, by the user data on its command line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Origin {
+    /// One with this program's user data, so with its events.
+    Ours,
+    Other,
+    /// Gone, or not a notifier as far as its command line shows.
+    Unknown,
+}
+
+/// Whose notifier cupsd lets send, as the signals show.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Holder {
+    /// The bus name of this program's notifier last heard.
+    ours: Option<String>,
+    /// Another notifier was heard with ours gone or never heard.
+    other: bool,
+}
+
+impl Holder {
+    /// After a signal `member` from bus name `sender`. While the notifier of ours last heard is
+    /// still on the bus (`alive`), another one's signal changes nothing: a cupsd without the
+    /// lock sends from both, and one with it keeps it for ours until that exits. A signal for
+    /// an event this subscription does not ask for tells nothing.
+    fn hear(&mut self, member: &str, sender: &str, origin: Origin, alive: impl Fn(&str) -> bool) {
+        if !wakes(member) && member != "ServerStarted" {
+            return;
+        }
+        match origin {
+            Origin::Ours => {
+                self.ours = Some(sender.into());
+                self.other = false;
+            }
+            Origin::Other if !self.ours.as_deref().is_some_and(alive) => {
+                self.ours = None;
+                self.other = true;
+            }
+            Origin::Other | Origin::Unknown => {}
+        }
+    }
+}
+
+/// The origin of a process with command line `cmdline`: cupsd runs a notifier as
+/// `dbus dbus:// <user data in base64>`.
+fn origin(cmdline: &[u8]) -> Origin {
+    let mut args = cmdline.split(|b| *b == 0).skip(1);
+    match (args.next(), args.next()) {
+        (Some(uri), data) if uri.starts_with(b"dbus:") => {
+            if data == Some(USER_DATA_ARG) {
+                Origin::Ours
+            } else {
+                Origin::Other
+            }
+        }
+        _ => Origin::Unknown,
+    }
+}
+
+fn sender_origin(dbus: &zbus::fdo::DBusProxy<'_>, sender: &zbus::names::UniqueName<'_>) -> Origin {
+    let Ok(pid) = reprisebus::wait(dbus.get_connection_unix_process_id(sender.into())) else {
+        return Origin::Unknown;
+    };
+    let mut cmdline = Vec::new();
+    let read = std::fs::File::open(format!("/proc/{pid}/cmdline"))
+        .and_then(|f| f.take(4096).read_to_end(&mut cmdline));
+    match read {
+        Ok(_) => origin(&cmdline),
+        Err(e) => {
+            // With /proc mounted hidepid no sender is ever told apart.
+            static ONCE: std::sync::Once = std::sync::Once::new();
+            ONCE.call_once(|| {
+                log::info!("cannot tell printer event senders apart: /proc/{pid}/cmdline: {e}");
+            });
+            Origin::Unknown
+        }
+    }
+}
+
+fn on_bus(dbus: &zbus::fdo::DBusProxy<'_>, name: &str) -> bool {
+    let Ok(name) = zbus::names::BusName::try_from(name) else {
+        return false;
+    };
+    reprisebus::wait(dbus.name_has_owner(name)).unwrap_or(false)
+}
+
+/// Call `heard` for each cupsd signal on the system bus, from a thread of its own. False when
+/// there is no system bus to listen on.
+pub fn listen(heard: impl Fn(Signal) + Send + 'static) -> bool {
+    let builder = zbus::connection::Builder::system().method_timeout(reprisebus::METHOD_TIMEOUT);
+    let conn = match reprisebus::connect(builder) {
         Ok(c) => c,
         Err(e) => {
             log::info!("no system bus for printer events: {e}");
@@ -214,23 +332,40 @@ pub fn listen(wake: impl Fn() + Send + 'static) -> bool {
             return false;
         }
     };
+    let dbus = match reprisebus::wait(zbus::fdo::DBusProxy::new(&conn)) {
+        Ok(d) => d,
+        Err(e) => {
+            log::info!("cannot tell printer event senders apart: {e}");
+            return false;
+        }
+    };
     std::thread::Builder::new()
         .name("cups-events".into())
         .spawn(move || {
+            let mut holder = Holder::default();
+            // A bus never reuses a unique name, so an origin stays true; the cap bounds the
+            // names of notifiers long gone.
+            let mut origins: HashMap<String, Origin> = HashMap::new();
             for m in reprisebus::blocking_iter(signals).flatten() {
                 let header = m.header();
-                let member = header.member().map(|m| m.as_str()).unwrap_or_default();
-                if wakes(member) {
-                    wake();
+                let member = header.member().map(|m| m.to_string()).unwrap_or_default();
+                if let Some(sender) = header.sender() {
+                    if origins.len() >= ORIGINS_KEPT && !origins.contains_key(sender.as_str()) {
+                        origins.clear();
+                    }
+                    let origin = *origins
+                        .entry(sender.to_string())
+                        .or_insert_with(|| sender_origin(&dbus, sender));
+                    holder.hear(&member, sender.as_str(), origin, |n| on_bus(&dbus, n));
                 }
+                heard(Signal {
+                    member,
+                    hears_ours: !holder.other,
+                });
             }
             log::warn!("the system bus closed; printer events stop");
         })
         .is_ok()
-}
-
-fn wakes(member: &str) -> bool {
-    member.starts_with("Printer") || member.starts_with("Job")
 }
 
 #[cfg(test)]
@@ -259,7 +394,8 @@ mod tests {
                 "printer-changed",
                 "job-state-changed",
                 "job-config-changed",
-                "job-progress"
+                "job-progress",
+                "server-started"
             ]
         );
         assert_eq!(sub.int("notify-lease-duration"), Some(86400));
@@ -319,7 +455,7 @@ mod tests {
                 recipient,
                 data,
                 printer,
-                &["job-created", "job-progress"],
+                &["job-created", "job-progress", "server-started"],
             )
         };
         let groups = vec![
@@ -331,11 +467,17 @@ mod tests {
         assert_eq!(ours(&groups), (Some(4), vec![]));
         assert_eq!(ours(&groups[..3]), (None, vec![]));
 
-        let older = sub_with(5, "dbus://", USER_DATA, false, &["job-created"]);
+        let older = sub_with(
+            5,
+            "dbus://",
+            USER_DATA,
+            false,
+            &["job-created", "job-progress"],
+        );
         assert_eq!(
             ours(&[older.clone(), groups[3].clone()]),
             (Some(4), vec![5]),
-            "one without job-progress is an older run's"
+            "one without server-started is an older run's"
         );
         assert_eq!(ours(&[older]), (None, vec![5]));
         assert_eq!(
@@ -356,5 +498,51 @@ mod tests {
         assert!(wakes("JobState"));
         assert!(!wakes("ServerStopped"));
         assert!(!wakes("ServerStarted"));
+    }
+
+    #[test]
+    fn a_notifier_is_told_by_the_user_data_on_its_command_line() {
+        assert_eq!(
+            origin(b"/usr/lib/cups/notifier/dbus\0dbus://\0cmVwcmlzZS1wcmludGVycw==\0"),
+            Origin::Ours
+        );
+        assert_eq!(
+            origin(b"/usr/lib/cups/notifier/dbus\0dbus://\0b3RoZXItcHJvZ3JhbQ==\0"),
+            Origin::Other
+        );
+        assert_eq!(
+            origin(b"/usr/lib/cups/notifier/dbus\0dbus://\0\0"),
+            Origin::Other,
+            "a subscription with no user data"
+        );
+        assert_eq!(origin(b"/usr/bin/python3\0watch.py\0"), Origin::Unknown);
+        assert_eq!(origin(b""), Origin::Unknown, "a process that is gone");
+    }
+
+    #[test]
+    fn another_notifier_is_heard_only_while_ours_is_gone() {
+        let gone = |_: &str| false;
+        let mut h = Holder::default();
+        h.hear("ServerStopped", ":1.7", Origin::Other, gone);
+        assert!(!h.other, "ours does not ask for server-stopped");
+        h.hear("JobState", ":1.7", Origin::Unknown, gone);
+        assert!(!h.other, "a sender that is gone");
+        h.hear("ServerStarted", ":1.7", Origin::Other, gone);
+        assert!(h.other, "another notifier won the start");
+        h.hear("JobProgress", ":1.8", Origin::Ours, gone);
+        assert!(!h.other, "it exited and ours took the lock");
+
+        let ours_up = |n: &str| n == ":1.8";
+        h.hear("JobState", ":1.7", Origin::Other, ours_up);
+        assert!(!h.other, "a cupsd without the lock sends from both");
+        h.hear("ServerStarted", ":1.9", Origin::Other, ours_up);
+        assert!(!h.other, "both started together");
+
+        h.hear("ServerStarted", ":1.9", Origin::Other, gone);
+        assert!(
+            h.other,
+            "ours exited with the last cupsd and another won this start"
+        );
+        assert_eq!(h.ours, None);
     }
 }

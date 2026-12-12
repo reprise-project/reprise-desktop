@@ -15,14 +15,21 @@ use crate::lpwatch;
 use crate::notifier::{self, Lease};
 use crate::pdfout;
 
-/// While a window is up or a job waits with no notifier.
+/// While a window is up or a job waits with no notifier, or with another program's heard.
 const FAST: Duration = Duration::from_secs(2);
-/// While a window is up or a job waits with the notifier. cupsd's D-Bus notifier sends from one
-/// subscription only, so another program's with fewer events (no `job-progress`) can hold it.
-/// Longer than cupsd's 60 s idle exit, so an open window lets it exit.
+/// While a window is up or a job waits with the notifier, for events this program's notifier
+/// dropped while another one held cupsd's lock unseen (see `notifier`). Longer than cupsd's 60 s
+/// idle exit, so an open window lets it exit.
 const SAFETY: Duration = Duration::from_secs(5 * 60);
 /// Idle with no notifier: enough for the tray icon to come up for a job a program sent.
 const SLOW: Duration = Duration::from_secs(20);
+/// Idle with another program's notifier heard. Longer than cupsd's 60 s idle exit, so it exits
+/// and the next start forks this program's notifier to contest the lock again.
+const CONTEST: Duration = Duration::from_secs(2 * 60);
+/// cupsd starts lost in a row after which the idle worker stops starting cupsd to contest the
+/// lock. The other notifier's signals still wake it, and a start another program causes still
+/// forks this program's notifier.
+const CONTESTS: u32 = 3;
 /// Idle with the notifier: how often the lease is looked at; cupsd is asked only when it is due.
 const LEASE_CHECK: Duration = Duration::from_secs(10 * 60);
 /// A burst of events reads once.
@@ -33,8 +40,10 @@ const DISCOVERY_SECS: i32 = 6;
 #[derive(Clone, Debug)]
 pub enum Cmd {
     Refresh,
-    /// cupsd raised a printer or job event.
+    /// An lpoptions file changed.
     Changed,
+    /// cupsd raised an event.
+    Signal(notifier::Signal),
     /// Whether a window is up, so the queue moves while it is watched.
     Watching(bool),
     Pause(String),
@@ -154,6 +163,9 @@ struct State {
     /// Whether the system bus carries cupsd's signals to this thread.
     listening: bool,
     lease: Option<Lease>,
+    /// Another program's notifier holds cupsd's lock, so this one's events may be dropped:
+    /// how many cupsd starts it has won since.
+    drowned: Option<u32>,
     /// The system bus connection the avahi-daemon browsers live on; closing it ends them.
     network: Option<zbus::Connection>,
     pdfs: pdfout::Finder,
@@ -161,8 +173,8 @@ struct State {
 
 fn run(rx: Receiver<Cmd>, tx: Sender<Cmd>, poster: Poster) {
     let lp = tx.clone();
-    let listening = notifier::listen(move || {
-        let _ = tx.send(Cmd::Changed);
+    let listening = notifier::listen(move |s| {
+        let _ = tx.send(Cmd::Signal(s));
     });
     lpwatch::watch(cups::lpoptions_folders(), move || {
         let _ = lp.send(Cmd::Changed);
@@ -175,6 +187,7 @@ fn run(rx: Receiver<Cmd>, tx: Sender<Cmd>, poster: Poster) {
         watching: false,
         listening,
         lease: None,
+        drowned: None,
         network: None,
         pdfs: pdfout::Finder::default(),
     };
@@ -189,6 +202,11 @@ fn run(rx: Receiver<Cmd>, tx: Sender<Cmd>, poster: Poster) {
             Ok(Cmd::Changed) => {
                 stale = true;
                 next = next.min(Instant::now() + SETTLE);
+            }
+            Ok(Cmd::Signal(s)) => {
+                let reads;
+                (reads, next) = st.signal(&s, Instant::now(), next);
+                stale |= reads;
             }
             Ok(cmd) => {
                 if st.handle(cmd) {
@@ -242,6 +260,7 @@ fn title(cmd: &Cmd) -> String {
         Cmd::Add { .. } => tr!("fail-add"),
         Cmd::Refresh
         | Cmd::Changed
+        | Cmd::Signal(_)
         | Cmd::Watching(_)
         | Cmd::Options(_)
         | Cmd::Devices { .. }
@@ -250,16 +269,29 @@ fn title(cmd: &Cmd) -> String {
     }
 }
 
+/// Whose cupsd notifier the worker hears.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Heard {
+    Nothing,
+    Ours,
+    /// Another program's holds cupsd's lock: its printer and job signals still wake the worker.
+    Other,
+    /// Another program's has won [`CONTESTS`] cupsd starts in a row.
+    OtherKeeps,
+}
+
 /// How long until the next tick, and whether that tick reads cupsd, after read `last`. Idle
 /// with the notifier the tick only looks at the lease. A cupsd that is down sends no events,
 /// so it is read on the timer until it is back.
-fn schedule(watching: bool, notified: bool, last: &Snapshot) -> (Duration, bool) {
+fn schedule(watching: bool, heard: Heard, last: &Snapshot) -> (Duration, bool) {
+    let heard = if last.running { heard } else { Heard::Nothing };
     let busy = !last.jobs.is_empty();
-    match (watching || busy, notified && last.running) {
-        (true, true) => (SAFETY, true),
-        (true, false) => (FAST, true),
-        (false, true) => (LEASE_CHECK, false),
-        (false, false) => (SLOW, true),
+    match (watching || busy, heard) {
+        (true, Heard::Ours) => (SAFETY, true),
+        (true, _) => (FAST, true),
+        (false, Heard::Ours | Heard::OtherKeeps) => (LEASE_CHECK, false),
+        (false, Heard::Other) => (CONTEST, true),
+        (false, Heard::Nothing) => (SLOW, true),
     }
 }
 
@@ -267,7 +299,42 @@ impl State {
     fn schedule(&self) -> (Duration, bool) {
         let down = Snapshot::default();
         let last = self.last.as_ref().unwrap_or(&down);
-        schedule(self.watching, self.listening && self.lease.is_some(), last)
+        let heard = match (self.listening && self.lease.is_some(), self.drowned) {
+            (false, _) => Heard::Nothing,
+            (true, None) => Heard::Ours,
+            (true, Some(lost)) if lost < CONTESTS => Heard::Other,
+            (true, Some(_)) => Heard::OtherKeeps,
+        };
+        schedule(self.watching, heard, last)
+    }
+
+    /// Take signal `s`, heard at `now` with the next tick due at `next`: whether that tick reads
+    /// cupsd, and when it comes.
+    fn signal(&mut self, s: &notifier::Signal, now: Instant, next: Instant) -> (bool, Instant) {
+        self.hear(s);
+        if s.wakes() {
+            (true, next.min(now + SETTLE))
+        } else {
+            (false, next.min(now + self.interval()))
+        }
+    }
+
+    fn hear(&mut self, s: &notifier::Signal) {
+        let was = self.drowned;
+        self.drowned = match (s.hears_ours, was) {
+            (true, _) => None,
+            (false, lost) if s.member == "ServerStarted" => {
+                Some(lost.map_or(1, |n| n.saturating_add(1)))
+            }
+            (false, lost) => Some(lost.unwrap_or(0)),
+        };
+        if was.is_some() != self.drowned.is_some() {
+            if self.drowned.is_some() {
+                log::debug!("printer events: another program's notifier holds cupsd's lock");
+            } else {
+                log::debug!("printer events: this program's notifier is heard again");
+            }
+        }
     }
 
     fn interval(&self) -> Duration {
@@ -402,7 +469,7 @@ impl State {
     fn handle(&mut self, cmd: Cmd) -> bool {
         let c = &self.client;
         let result = match &cmd {
-            Cmd::Refresh | Cmd::Changed => return true,
+            Cmd::Refresh | Cmd::Changed | Cmd::Signal(_) => return true,
             Cmd::Watching(on) => {
                 let was = self.watching;
                 self.watching = *on;
@@ -813,23 +880,30 @@ mod tests {
     #[test]
     fn with_the_notifier_cupsd_is_read_on_events_and_a_slow_safety_tick() {
         let (idle, busy) = (read(false), read(true));
-        assert_eq!(schedule(false, true, &idle), (LEASE_CHECK, false));
-        assert_eq!(schedule(true, true, &idle), (SAFETY, true));
-        assert_eq!(schedule(false, true, &busy), (SAFETY, true));
-        assert_eq!(schedule(false, false, &idle), (SLOW, true));
-        assert_eq!(schedule(true, false, &idle), (FAST, true));
-        assert_eq!(schedule(false, false, &busy), (FAST, true));
+        assert_eq!(schedule(false, Heard::Ours, &idle), (LEASE_CHECK, false));
+        assert_eq!(schedule(true, Heard::Ours, &idle), (SAFETY, true));
+        assert_eq!(schedule(false, Heard::Ours, &busy), (SAFETY, true));
+        assert_eq!(schedule(false, Heard::Nothing, &idle), (SLOW, true));
+        assert_eq!(schedule(true, Heard::Nothing, &idle), (FAST, true));
+        assert_eq!(schedule(false, Heard::Nothing, &busy), (FAST, true));
     }
 
     #[test]
-    fn with_the_notifier_no_tick_reads_cupsd_before_it_may_idle_exit() {
+    fn with_a_notifier_heard_no_tick_reads_cupsd_before_it_may_idle_exit() {
         // cupsd's default IdleExitTimeout under socket activation.
         const CUPSD_IDLE_EXIT: Duration = Duration::from_secs(60);
-        for (watching, busy) in [(true, false), (false, true), (true, true)] {
-            let (wait, reads) = schedule(watching, true, &read(busy));
+        for (watching, busy) in [(false, false), (true, false), (false, true), (true, true)] {
+            let (wait, reads) = schedule(watching, Heard::Ours, &read(busy));
             assert!(
                 !reads || wait > CUPSD_IDLE_EXIT,
                 "a read every {wait:?} keeps cupsd from exiting after {CUPSD_IDLE_EXIT:?} idle"
+            );
+        }
+        for heard in [Heard::Other, Heard::OtherKeeps] {
+            let (wait, _) = schedule(false, heard, &read(false));
+            assert!(
+                wait > CUPSD_IDLE_EXIT,
+                "idle with another notifier, a read every {wait:?} keeps cupsd from exiting"
             );
         }
     }
@@ -837,8 +911,77 @@ mod tests {
     #[test]
     fn a_cupsd_that_went_away_is_read_on_the_timer_until_it_is_back() {
         let down = Snapshot::default();
-        assert_eq!(schedule(false, true, &down), (SLOW, true), "idle");
-        assert_eq!(schedule(true, true, &down), (FAST, true), "a window up");
+        for heard in [Heard::Ours, Heard::Other, Heard::OtherKeeps] {
+            assert_eq!(schedule(false, heard, &down), (SLOW, true), "idle");
+            assert_eq!(schedule(true, heard, &down), (FAST, true), "a window up");
+        }
+    }
+
+    #[test]
+    fn while_another_programs_notifier_is_heard_cupsd_is_read_on_the_timer() {
+        let heard = |member: &str, hears_ours| notifier::Signal {
+            member: member.into(),
+            hears_ours,
+        };
+        let (mut st, _rx) = state(Client::new());
+        st.last = Some(read(false));
+        st.listening = true;
+        st.lease = Some(Lease {
+            id: 1,
+            granted: None,
+            since: SystemTime::UNIX_EPOCH,
+        });
+        assert_eq!(st.schedule(), (LEASE_CHECK, false));
+        let now = Instant::now();
+        let lease_check = now + LEASE_CHECK;
+
+        assert_eq!(
+            st.signal(&heard("ServerStarted", false), now, lease_check),
+            (false, now + CONTEST),
+            "the lease check's wait shortens to the first contest"
+        );
+        assert_eq!(
+            st.signal(&heard("JobState", false), now, lease_check),
+            (true, now + SETTLE),
+            "the other notifier's job signal reads"
+        );
+        st.last = Some(read(true));
+        assert_eq!(st.schedule(), (FAST, true), "a job waits");
+
+        st.signal(&heard("JobProgress", true), now, lease_check);
+        assert_eq!(st.schedule(), (SAFETY, true), "ours took the lock");
+    }
+
+    #[test]
+    fn after_a_few_cupsd_starts_lost_the_idle_worker_stops_starting_it() {
+        let lost = notifier::Signal {
+            member: "ServerStarted".into(),
+            hears_ours: false,
+        };
+        let (mut st, _rx) = state(Client::new());
+        st.last = Some(read(false));
+        st.listening = true;
+        st.lease = Some(Lease {
+            id: 1,
+            granted: None,
+            since: SystemTime::UNIX_EPOCH,
+        });
+        for _ in 1..CONTESTS {
+            st.hear(&lost);
+            assert_eq!(st.schedule(), (CONTEST, true), "idle, still contesting");
+        }
+        st.hear(&lost);
+        assert_eq!(st.schedule(), (LEASE_CHECK, false), "idle, no read");
+        st.watching = true;
+        assert_eq!(st.schedule(), (FAST, true), "a window up still reads");
+        st.watching = false;
+
+        st.hear(&notifier::Signal {
+            member: "JobState".into(),
+            hears_ours: true,
+        });
+        st.hear(&lost);
+        assert_eq!(st.schedule(), (CONTEST, true), "ours won a start since");
     }
 
     #[test]
@@ -872,6 +1015,7 @@ mod tests {
                 watching: false,
                 listening: false,
                 lease: None,
+                drowned: None,
                 network: None,
                 pdfs: pdfout::Finder::default(),
             };
@@ -952,6 +1096,7 @@ mod tests {
             watching: false,
             listening: false,
             lease: None,
+            drowned: None,
             network: None,
             pdfs: pdfout::Finder::default(),
         };
