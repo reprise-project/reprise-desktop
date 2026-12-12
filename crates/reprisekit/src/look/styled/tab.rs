@@ -75,12 +75,16 @@ pub fn label_rect(st: &Style, part: Part, r: Rect, open: bool, s: i32) -> Rect {
 
 /// [`crate::look::widgets::draw_tab_focus`] through `st`: Classic's ring
 /// geometry, each dot the pixel under it XORed with `button_face`, as the
-/// push button's ring; `false` when `st` has no tab part.
+/// push button's ring, or under High Contrast solid in the label's ink;
+/// `false` when `st` has no tab part.
 pub fn draw_tab_focus(st: &Style, c: &mut Canvas, p: &Paint, ring: Rect) -> bool {
     if st.part(Part::TabItem).is_none() {
         return false;
     }
-    let ink = RingInk::Xor(p.cs.button_face);
+    let ink = match st.high_contrast {
+        true => RingInk::Solid(p.cs.button_text),
+        false => RingInk::Xor(p.cs.button_face),
+    };
     draw_focus_ring_screen(c, ring, p.s, ink, ring_origin(ring, p.s));
     true
 }

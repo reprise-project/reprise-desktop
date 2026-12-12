@@ -1725,6 +1725,135 @@ mod tests {
         }
     }
 
+    /// Whether premultiplied `px` is a blend of `a` and `b`, at any alpha.
+    fn between(px: u32, a: Color, b: Color) -> bool {
+        if px >> 24 == 0 {
+            return true;
+        }
+        let (got, a, b) = (crate::oklab::unpremultiply(px), rgb(a), rgb(b));
+        let k = (0..3)
+            .max_by(|&i, &j| (b[i] - a[i]).abs().total_cmp(&(b[j] - a[j]).abs()))
+            .unwrap();
+        let t = match b[k] - a[k] {
+            0.0 => 0.0,
+            span => ((got[k] - a[k]) / span).clamp(0.0, 1.0),
+        };
+        (0..3).all(|i| (got[i] - (a[i] + (b[i] - a[i]) * t)).abs() <= 3.0 / 255.0)
+    }
+
+    #[test]
+    fn the_nav_pill_and_search_field_draw_only_scheme_colours() {
+        for look in [Style::Glass, Style::Onyx] {
+            for c in Contrast::ALL {
+                let cs = c.colors();
+                for d in [1, 2] {
+                    let st = style(look, c, d);
+                    let what = format!("{look:?} {} @{d}", c.name());
+                    let (pill, _) = rows(&st, Part::NavPill, State::Normal, 0);
+                    if look == Style::Onyx {
+                        let clear = pill.iter().flatten().all(|&p| p == 0);
+                        assert!(clear, "{what}: no pill joins Back and Forward");
+                    } else {
+                        let stray = pill
+                            .iter()
+                            .flatten()
+                            .find(|&&p| !between(p, cs.button_face, cs.button_text));
+                        assert!(
+                            stray.is_none(),
+                            "{what}: the pill is the face and the text colour, {stray:08x?}"
+                        );
+                        let (mid_x, mid_y) = (pill[0].len() / 2, pill.len() / 2);
+                        let (top, bottom) = (pill[0][mid_x], pill[pill.len() - 1][mid_x]);
+                        assert_eq!(top, cs.button_text.argb(), "{what}: pill top");
+                        assert_eq!(bottom, cs.button_text.argb(), "{what}: pill bottom");
+                        let face = pill[mid_y][mid_x];
+                        assert_eq!(face, cs.button_face.argb(), "{what}: pill face");
+                    }
+                    for (state, edge) in [
+                        (State::Normal, cs.window_text),
+                        (State::Hot, cs.hilight),
+                        (State::Focused, cs.hilight),
+                    ] {
+                        let (field, k) = rows(&st, Part::SearchField, state, 0);
+                        let (h, w) = (field.len() as i32, field[0].len() as i32);
+                        for (y, row) in (0..).zip(&field) {
+                            for (x, &p) in (0..).zip(row) {
+                                let ring = x.min(y).min(w - 1 - x).min(h - 1 - y) < k;
+                                let want = if ring { edge } else { cs.window };
+                                assert_eq!(
+                                    p,
+                                    want.argb(),
+                                    "{what} {state:?}: the search field at ({x}, {y})"
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_focused_tab_shows_its_dots_in_the_text_colour() {
+        use crate::look::{Backdrop, Look, Paint};
+        use crate::raster::Rect;
+        crate::pins::fonts();
+        let text = crate::text::TextRenderer::load(&crate::theme::FontConfig::default());
+        for look in [Style::Glass, Style::Onyx] {
+            for c in Contrast::ALL {
+                let cs = c.colors();
+                for d in [1, 2] {
+                    let lk = Look::Styled(style(look, c, d));
+                    let p = Paint {
+                        cs: &cs,
+                        look: &lk,
+                        s: d,
+                        back: Backdrop::Face,
+                        active: true,
+                        access_keys: false,
+                        maximized: false,
+                        text: crate::theme::TextUnits::ONE,
+                    };
+                    let (tab, page) = (Rect::new(2, 2, 60, 21), Rect::new(0, 23, 80, 20));
+                    let mut plain = Canvas::new(80 * d as u32, 43 * d as u32);
+                    crate::look::widgets::draw_tab(
+                        &mut plain,
+                        &text,
+                        &p,
+                        tab.scaled(d),
+                        "",
+                        true,
+                        false,
+                        true,
+                        page.scaled(d),
+                        11,
+                    );
+                    let mut focused = plain.clone();
+                    let ring = crate::controls::tabstrip::focus_ring(tab).scaled(d);
+                    crate::look::widgets::draw_tab_focus(&mut focused, &p, ring);
+                    let what = format!("{look:?} {} @{d}", c.name());
+                    let changed: Vec<u32> = (plain.pixels.iter().zip(&focused.pixels))
+                        .filter(|(a, b)| a != b)
+                        .map(|(_, &b)| b)
+                        .collect();
+                    assert!(
+                        changed.iter().all(|&p| p == cs.button_text.argb()),
+                        "{what}: every dot is the text colour, {changed:08x?}"
+                    );
+                    let y = ring.y + d / 2;
+                    let dots = (ring.x..ring.right())
+                        .filter(|&x| focused.get(x, y) == cs.button_text.argb())
+                        .count();
+                    assert!(
+                        dots as i32 * 3 > ring.width,
+                        "{what}: the ring's top row holds {dots} dots of {}",
+                        ring.width
+                    );
+                }
+            }
+        }
+    }
+
     #[test]
     fn the_open_tab_keeps_the_rest_inks_apart_from_a_hovered_one() {
         for look in [Style::Glass, Style::Onyx] {
@@ -1953,6 +2082,7 @@ mod tests {
                         Part::NavForward,
                         Part::NavPill,
                         Part::NavRecent,
+                        Part::SearchField,
                     ] {
                         let Some(img) = st.part(part) else {
                             assert!(

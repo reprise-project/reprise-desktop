@@ -36,8 +36,9 @@ Glass High Contrast #1 PagerTile @1 b606df98f9f996a8
 Glass High Contrast #1 CommandBar @1 514f5d05753a718c
 Glass High Contrast #1 NavBack @1 c422c1044ca99c3d
 Glass High Contrast #1 NavForward @1 5341ce95a86e0a2d
-Glass High Contrast #1 NavPill @1 914c25d331263f90
+Glass High Contrast #1 NavPill @1 1c5b1ad3f6554e5d
 Glass High Contrast #1 NavRecent @1 1cffc405597962f8
+Glass High Contrast #1 SearchField @1 1adc12c75e255871
 Glass High Contrast #1 small StartButton @1 a737210366b927ec
 Glass High Contrast #1 small StartAbove @1 d0d756f1a2d38071
 Glass High Contrast #1 Caption @2 517c582123f920e1
@@ -78,8 +79,9 @@ Glass High Contrast #1 PagerTile @2 db2b0cbbe4132579
 Glass High Contrast #1 CommandBar @2 c080d0371efec50c
 Glass High Contrast #1 NavBack @2 af4af940d79a9fe6
 Glass High Contrast #1 NavForward @2 e357a5e569cb361e
-Glass High Contrast #1 NavPill @2 70c16e47f7e19e5c
+Glass High Contrast #1 NavPill @2 c5b8fe356759129c
 Glass High Contrast #1 NavRecent @2 910a494a87326c70
+Glass High Contrast #1 SearchField @2 e3f926e793722f2e
 Glass High Contrast #1 small StartButton @2 0c8acb2cd12f73a4
 Glass High Contrast #1 small StartAbove @2 fb5640cc1664d7ae
 Glass High Contrast #2 Caption @1 ec322c0095d8735d
@@ -120,8 +122,9 @@ Glass High Contrast #2 PagerTile @1 8c0170c11bb69eb0
 Glass High Contrast #2 CommandBar @1 4f69b101e6cdf7a0
 Glass High Contrast #2 NavBack @1 6b9002f5d9882a71
 Glass High Contrast #2 NavForward @1 e062e98ad7f48771
-Glass High Contrast #2 NavPill @1 9fb28c4b49298c64
+Glass High Contrast #2 NavPill @1 5ac673199b99027d
 Glass High Contrast #2 NavRecent @1 61ca056e6a4a46e2
+Glass High Contrast #2 SearchField @1 2e2b5732001d4911
 Glass High Contrast #2 small StartButton @1 877f823ad8eb5f18
 Glass High Contrast #2 small StartAbove @1 0ac62a5a0847827d
 Glass High Contrast #2 Caption @2 5c197d6da9c346c9
@@ -162,8 +165,9 @@ Glass High Contrast #2 PagerTile @2 7dbfa608e03586ce
 Glass High Contrast #2 CommandBar @2 4e6eb17fb6ad35dc
 Glass High Contrast #2 NavBack @2 8222b8874df2b45e
 Glass High Contrast #2 NavForward @2 fdadb38cf2b84106
-Glass High Contrast #2 NavPill @2 630df42ad6f5f9fc
+Glass High Contrast #2 NavPill @2 7330932ee2e99dec
 Glass High Contrast #2 NavRecent @2 7ed15c3209d9969f
+Glass High Contrast #2 SearchField @2 d193ed5aed7665ae
 Glass High Contrast #2 small StartButton @2 d3bb9d2f662b0104
 Glass High Contrast #2 small StartAbove @2 bbb7a6db16aef0ae
 Glass High Contrast Black Caption @1 2295a6b03a743b6d
@@ -204,8 +208,9 @@ Glass High Contrast Black PagerTile @1 9a6b736fb6cc33f0
 Glass High Contrast Black CommandBar @1 514f5d05753a718c
 Glass High Contrast Black NavBack @1 fe1c07f961e37f01
 Glass High Contrast Black NavForward @1 4fe23a4c4bf7c0a1
-Glass High Contrast Black NavPill @1 914c25d331263f90
+Glass High Contrast Black NavPill @1 1c5b1ad3f6554e5d
 Glass High Contrast Black NavRecent @1 4f9cd846ff63a4de
+Glass High Contrast Black SearchField @1 f1132729d0374c09
 Glass High Contrast Black small StartButton @1 6277da5e45767ce8
 Glass High Contrast Black small StartAbove @1 62111fda20fa4225
 Glass High Contrast Black Caption @2 0ad92b49e6885559
@@ -246,8 +251,9 @@ Glass High Contrast Black PagerTile @2 0d2dacd022a8acdc
 Glass High Contrast Black CommandBar @2 c080d0371efec50c
 Glass High Contrast Black NavBack @2 56825bae91f5b236
 Glass High Contrast Black NavForward @2 3a6df55d2407044e
-Glass High Contrast Black NavPill @2 70c16e47f7e19e5c
+Glass High Contrast Black NavPill @2 c5b8fe356759129c
 Glass High Contrast Black NavRecent @2 93646a8099974e75
+Glass High Contrast Black SearchField @2 d36a7656494b550e
 Glass High Contrast Black small StartButton @2 a670d43bcdc38c0c
 Glass High Contrast Black small StartAbove @2 ca8113002327e936
 Glass High Contrast White Caption @1 a835c8142a0f2df5
@@ -288,8 +294,9 @@ Glass High Contrast White PagerTile @1 4b07c522cc0647f0
 Glass High Contrast White CommandBar @1 3615d08c7d77a9bd
 Glass High Contrast White NavBack @1 0abecd2662acdb99
 Glass High Contrast White NavForward @1 470b7d260b7b4e69
-Glass High Contrast White NavPill @1 db696445db5f4777
+Glass High Contrast White NavPill @1 63a694a3269272cc
 Glass High Contrast White NavRecent @1 1e7d29b3a67322f0
+Glass High Contrast White SearchField @1 8a3adc830fb78dc1
 Glass High Contrast White small StartButton @1 630758c0357c7ef0
 Glass High Contrast White small StartAbove @1 be47d93a59cb738d
 Glass High Contrast White Caption @2 ec3141e0547db999
@@ -330,8 +337,9 @@ Glass High Contrast White PagerTile @2 e0171db61a4a6554
 Glass High Contrast White CommandBar @2 3817e8879cc053fc
 Glass High Contrast White NavBack @2 54494dc1fb134376
 Glass High Contrast White NavForward @2 081298e4802219e6
-Glass High Contrast White NavPill @2 40698fd2c67d617c
+Glass High Contrast White NavPill @2 e70b3b9b9231767c
 Glass High Contrast White NavRecent @2 0284ce08d5c9f3d6
+Glass High Contrast White SearchField @2 3bde7dd09c7cd46e
 Glass High Contrast White small StartButton @2 95be29e7679cf2ac
 Glass High Contrast White small StartAbove @2 bee680fefa8b9c76
 Onyx High Contrast #1 Caption @1 cd90a20dc9721f5d
@@ -372,6 +380,7 @@ Onyx High Contrast #1 NavBack @1 c422c1044ca99c3d
 Onyx High Contrast #1 NavForward @1 5341ce95a86e0a2d
 Onyx High Contrast #1 NavPill @1 99b2b907d66659b0
 Onyx High Contrast #1 NavRecent @1 38df50d5c648e588
+Onyx High Contrast #1 SearchField @1 1adc12c75e255871
 Onyx High Contrast #1 small StartButton @1 507fcde837ba94a5
 Onyx High Contrast #1 small StartAbove @1 228a14b86db04c79
 Onyx High Contrast #1 Caption @2 517c582123f920e1
@@ -412,6 +421,7 @@ Onyx High Contrast #1 NavBack @2 af4af940d79a9fe6
 Onyx High Contrast #1 NavForward @2 e357a5e569cb361e
 Onyx High Contrast #1 NavPill @2 7af46c78a634a50c
 Onyx High Contrast #1 NavRecent @2 8f36bdeade51a694
+Onyx High Contrast #1 SearchField @2 e3f926e793722f2e
 Onyx High Contrast #1 small StartButton @2 f5099295eb1ee9f6
 Onyx High Contrast #1 small StartAbove @2 4486832ca8f8a93c
 Onyx High Contrast #2 Caption @1 ec322c0095d8735d
@@ -452,6 +462,7 @@ Onyx High Contrast #2 NavBack @1 6b9002f5d9882a71
 Onyx High Contrast #2 NavForward @1 e062e98ad7f48771
 Onyx High Contrast #2 NavPill @1 99b2b907d66659b0
 Onyx High Contrast #2 NavRecent @1 ebc6fdeb6dc6a516
+Onyx High Contrast #2 SearchField @1 2e2b5732001d4911
 Onyx High Contrast #2 small StartButton @1 000f05143b7dc565
 Onyx High Contrast #2 small StartAbove @1 980727121a2153a4
 Onyx High Contrast #2 Caption @2 5c197d6da9c346c9
@@ -492,6 +503,7 @@ Onyx High Contrast #2 NavBack @2 8222b8874df2b45e
 Onyx High Contrast #2 NavForward @2 fdadb38cf2b84106
 Onyx High Contrast #2 NavPill @2 7af46c78a634a50c
 Onyx High Contrast #2 NavRecent @2 7222d284ced0e1c8
+Onyx High Contrast #2 SearchField @2 d193ed5aed7665ae
 Onyx High Contrast #2 small StartButton @2 730d1bfd38310906
 Onyx High Contrast #2 small StartAbove @2 4cddca47da425c70
 Onyx High Contrast Black Caption @1 2295a6b03a743b6d
@@ -532,6 +544,7 @@ Onyx High Contrast Black NavBack @1 fe1c07f961e37f01
 Onyx High Contrast Black NavForward @1 4fe23a4c4bf7c0a1
 Onyx High Contrast Black NavPill @1 99b2b907d66659b0
 Onyx High Contrast Black NavRecent @1 b2db8c6af46c238a
+Onyx High Contrast Black SearchField @1 f1132729d0374c09
 Onyx High Contrast Black small StartButton @1 dc168d609c2df65d
 Onyx High Contrast Black small StartAbove @1 96671bf257611b9e
 Onyx High Contrast Black Caption @2 0ad92b49e6885559
@@ -572,6 +585,7 @@ Onyx High Contrast Black NavBack @2 56825bae91f5b236
 Onyx High Contrast Black NavForward @2 3a6df55d2407044e
 Onyx High Contrast Black NavPill @2 7af46c78a634a50c
 Onyx High Contrast Black NavRecent @2 f06170750809e0b0
+Onyx High Contrast Black SearchField @2 d36a7656494b550e
 Onyx High Contrast Black small StartButton @2 a8b161561e5d3d6e
 Onyx High Contrast Black small StartAbove @2 2261e79974fd9a00
 Onyx High Contrast White Caption @1 a835c8142a0f2df5
@@ -612,6 +626,7 @@ Onyx High Contrast White NavBack @1 0abecd2662acdb99
 Onyx High Contrast White NavForward @1 470b7d260b7b4e69
 Onyx High Contrast White NavPill @1 99b2b907d66659b0
 Onyx High Contrast White NavRecent @1 1ea2301b18474d10
+Onyx High Contrast White SearchField @1 8a3adc830fb78dc1
 Onyx High Contrast White small StartButton @1 cbe2eb18e2e9ffbd
 Onyx High Contrast White small StartAbove @1 fe9f8bc92a28ce63
 Onyx High Contrast White Caption @2 ec3141e0547db999
@@ -652,5 +667,6 @@ Onyx High Contrast White NavBack @2 54494dc1fb134376
 Onyx High Contrast White NavForward @2 081298e4802219e6
 Onyx High Contrast White NavPill @2 7af46c78a634a50c
 Onyx High Contrast White NavRecent @2 6dd476eb748fa188
+Onyx High Contrast White SearchField @2 3bde7dd09c7cd46e
 Onyx High Contrast White small StartButton @2 886296d745d77816
 Onyx High Contrast White small StartAbove @2 f677d76e47214930
