@@ -26,11 +26,17 @@ impl State {
             }
             self.open_submenu(depth, row);
         }
-        let Some(items) = self.menus.get(depth + 1).map(|m| &m.items) else {
+        self.light_first_row(depth + 1);
+    }
+
+    /// Lights the first row of menu `depth` the arrows stop on, as a menu opened from the keyboard
+    /// shows.
+    pub(crate) fn light_first_row(&mut self, depth: usize) {
+        let Some(items) = self.menus.get(depth).map(|m| &m.items) else {
             return;
         };
         let first = step_selection(items, None, 1, KeyStops::of(&self.config.theme));
-        self.set_menu_hover(depth + 1, first);
+        self.set_menu_hover(depth, first);
     }
 
     pub fn menu_key(&mut self, sym: u32) {
@@ -42,10 +48,9 @@ impl State {
         if sym == crate::keys::KEY_Menu
             && let Some((row, at)) = self.lit_row_centre(depth)
             && self.open_row_menu(depth, row, at)
-            && let Some(m) = self.menus.get(depth + 1)
+            && self.menus.len() > depth + 1
         {
-            let first = step_selection(&m.items, None, 1, KeyStops::of(&self.config.theme));
-            self.set_menu_hover(depth + 1, first);
+            self.light_first_row(depth + 1);
             return;
         }
         if let Some(row) = self.menus[depth].hovered

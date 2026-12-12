@@ -145,6 +145,7 @@ impl State {
         }
         if !self.menus.is_empty() {
             self.enter_menu_keys();
+            self.light_first_row(0);
         }
     }
 

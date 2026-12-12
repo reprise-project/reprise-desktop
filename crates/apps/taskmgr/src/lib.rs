@@ -2915,7 +2915,8 @@ impl App for TaskMgr {
             LOG => self.log_event(ev, ctx),
             w if self.owns_details(w) => self.details_event(w, ev, ctx),
             _ => {
-                let reply = self.main_event(ev, ctx);
+                let mut reply = self.main_event(ev, ctx);
+                reply.redraw |= self.land_list_keys();
                 repriseapp::keys::note_tip(self.form.tip_waiting());
                 reply
             }

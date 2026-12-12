@@ -4716,3 +4716,34 @@ fn the_rename_box_draws_per_subpixel_once_its_outputs_target_has_an_order() {
     );
     assert_eq!(unselected, label, "an unselected label stays grey");
 }
+
+#[test]
+fn the_menu_key_opens_an_icons_menu_and_the_desktops_with_the_first_row_lit() {
+    let (mut h, _) = desktop_in("desktop-key-menu", &["diary.txt"]);
+    let diary = (h.state.desktop.as_ref().unwrap().entries.iter())
+        .position(|e| e.name == "diary.txt")
+        .unwrap();
+    let lit = |h: &crate::harness::Harness| {
+        let m = &h.state.menus[0];
+        m.hovered.map(|i| match &m.items[i] {
+            MenuItem::Entry { label, .. } => label.clone(),
+            other => panic!("a lit row is an entry: {other:?}"),
+        })
+    };
+    h.state.open_key_menu(Some(diary));
+    assert_eq!(lit(&h).as_deref(), Some("Open"), "the icon's default row");
+    h.state.close_menu();
+    h.state.open_key_menu(None);
+    let first = crate::startmenu::step_selection(
+        &h.state.menus[0].items,
+        None,
+        1,
+        crate::startmenu::KeyStops::of(&h.state.config.theme),
+    );
+    assert!(first.is_some());
+    assert_eq!(
+        h.state.menus[0].hovered, first,
+        "the desktop menu's first row"
+    );
+    h.state.close_menu();
+}
