@@ -354,8 +354,10 @@ pub(crate) fn read_notice(
         body.push(tr!(
             "misc-config-scheme-missing",
             interface = cfg.interface.as_str(),
-            scheme =
-                crate::tray::shorten(reprisefs::names::shown_line(name, usize::MAX), SCHEME_CHARS),
+            scheme = reprisekit::elide::shorten(
+                reprisefs::names::shown_line(name, usize::MAX),
+                SCHEME_CHARS
+            ),
             used = used
         ));
     }

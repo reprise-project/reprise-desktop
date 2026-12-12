@@ -3,12 +3,13 @@ use super::item::{DECODERS, icon_ref, owner_pid};
 use super::{Apps, Icons, emit, lock};
 use crate::tray::{
     ACTION_ICON_SIZES, APP_CHARS, BODY_CHARS, NOTIFY_SIZES, Notification, Reply, SUMMARY_CHARS,
-    TrayEvent, clip, decode_named_at, notify, reply_send, shorten,
+    TrayEvent, clip, decode_named_at, notify, reply_send,
 };
 use repriseaudio::sounds::Sound;
 use reprisebus::peer::{AppIdentity, Identities};
 use reprisefs::apps::AppEntry;
 use reprisefs::names::shown_line;
+use reprisekit::elide::shorten;
 use reprisekit::icon::IconSource;
 use std::collections::{HashMap, HashSet};
 use std::os::fd::RawFd;
