@@ -1595,16 +1595,17 @@ const RUN_SUFFIXES: [&str; 22] = [
 ];
 
 /// Whether `copy`, a file copied out of an archive with the type `mime` by its name, would run
-/// as a program where it lies: a runnable type or suffix, or an ELF binary or `#!` script by its
-/// head.
-pub fn runs_as_a_program(copy: &Path, mime: Option<&str>) -> bool {
+/// as a program where it lies: a runnable type or suffix, a type whose default program in `apps`
+/// runs it, or an ELF binary or `#!` script by its head.
+pub fn runs_as_a_program(copy: &Path, mime: Option<&str>, apps: &[crate::apps::AppEntry]) -> bool {
     let mut head = [0u8; 4];
     let read = std::fs::File::open(copy).and_then(|mut f| f.read(&mut head));
     let head = &head[..read.unwrap_or(0)];
     let suffix = copy
         .extension()
         .map(|e| e.to_string_lossy().to_ascii_lowercase());
-    crate::program::opens_as_a_program(copy, mime)
+    let app = mime.and_then(|m| crate::props::default_app_entry(m, apps));
+    crate::program::opens_as_a_program(copy, mime, app)
         || mime.is_some_and(|m| RUN_TYPES.contains(&m.to_ascii_lowercase().as_str()))
         || suffix.is_some_and(|s| RUN_SUFFIXES.contains(&s.as_str()))
         || head.starts_with(b"\x7fELF")
@@ -3239,11 +3240,15 @@ pub(crate) mod tests {
         let elf = put("tool", b"\x7fELF\x02\x01");
         let script = put("run", b"#!/bin/sh\n");
         let note = put("note.txt", b"hello");
-        assert!(runs_as_a_program(&elf, None));
-        assert!(runs_as_a_program(&script, Some("text/plain")));
-        assert!(runs_as_a_program(&note, Some("application/x-desktop")));
-        assert!(runs_as_a_program(&note, Some("application/x-msdownload")));
-        assert!(!runs_as_a_program(&note, Some("text/plain")));
+        assert!(runs_as_a_program(&elf, None, &[]));
+        assert!(runs_as_a_program(&script, Some("text/plain"), &[]));
+        assert!(runs_as_a_program(&note, Some("application/x-desktop"), &[]));
+        assert!(runs_as_a_program(
+            &note,
+            Some("application/x-msdownload"),
+            &[]
+        ));
+        assert!(!runs_as_a_program(&note, Some("text/plain"), &[]));
         for name in [
             "tool.py",
             "Setup.CMD",
@@ -3259,8 +3264,22 @@ pub(crate) mod tests {
             "page.hta",
         ] {
             let p = put(name, b"plain");
-            assert!(runs_as_a_program(&p, Some("text/plain")), "{name}");
+            assert!(runs_as_a_program(&p, Some("text/plain"), &[]), "{name}");
         }
+        let js = put("x.js", b"plain");
+        let app = |id: &str, exec: &str| {
+            let text = format!(
+                "[Desktop Entry]\nType=Application\nName=E\nExec={exec}\nMimeType=text/javascript;\n"
+            );
+            crate::apps::parse_desktop(&text, &id.parse().unwrap()).unwrap()
+        };
+        let wine = app(
+            "wine-extension-js.desktop",
+            "wine start /ProgIDOpen JSFile %f",
+        );
+        let pad = app("pad.desktop", "pad %f");
+        assert!(runs_as_a_program(&js, Some("text/javascript"), &[wine]));
+        assert!(!runs_as_a_program(&js, Some("text/javascript"), &[pad]));
     }
 
     #[test]

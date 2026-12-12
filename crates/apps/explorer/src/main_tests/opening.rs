@@ -554,6 +554,52 @@ fn opening_a_file_of_a_type_wine_registers_asks_and_enter_cancels() {
     );
 }
 
+#[test]
+fn opening_a_file_whose_program_is_a_wine_association_asks_and_enter_cancels() {
+    use reprisekit::controls::form::Event;
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let js = dir.path().join("x.js");
+    std::fs::write(&js, b"plain").expect("write");
+    let index = |id: &str, exec: &str| -> AppIndex {
+        let text = format!(
+            "[Desktop Entry]\nType=Application\nName=E\nExec={exec}\nMimeType=text/javascript;\n"
+        );
+        vec![reprisefs::apps::parse_desktop(&text, &id.parse().unwrap()).expect("an entry")].into()
+    };
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.globs = Arc::new(reprisefs::apps::MimeDb::parse([
+        "50:text/javascript:*.js\n",
+    ]));
+    ex.app_index = index(
+        "wine-extension-js.desktop",
+        "wine start /ProgIDOpen JSFile %f",
+    );
+    ex.sv.selection.set_only(Some(0));
+
+    let reply = ex.open_selected(&mut ctx);
+    assert!(reply.spawn.is_empty(), "nothing opens first");
+    assert_eq!(
+        question(&ex).expect("the question is up"),
+        ["&Run", "Cancel"]
+    );
+    let Some(crate::dialogs::Dialog::Confirm(c)) = ex.dialog() else {
+        panic!("the question is up");
+    };
+    assert_eq!(c.default_button(), 1, "Cancel is the default");
+    let reply = ex.dialog_outcome(Event::Default, &mut ctx);
+    assert!(
+        reply.spawn.is_empty() && reply.handoffs == 0 && ex.dialog().is_none(),
+        "Enter cancels"
+    );
+
+    ex.app_index = index("pad.desktop", "pad %f");
+    let reply = ex.open_selected(&mut ctx);
+    assert!(question(&ex).is_none(), "an editor opens it unasked");
+    assert_eq!(reply.spawn.len(), 1);
+    assert_eq!(reply.spawn[0].last(), Some(&js.into_os_string()), "opened");
+}
+
 /// A file whose type no program opens puts up Open With for it, with Always use unticked.
 #[test]
 fn opening_a_file_no_program_takes_asks_open_with() {

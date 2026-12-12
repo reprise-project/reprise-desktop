@@ -1,6 +1,6 @@
 //! Files that run when opened instead of opening in their type's program.
 
-use crate::apps::LaunchPlan;
+use crate::apps::{AppEntry, LaunchPlan};
 use reprisekit::text::shown_exact;
 use reprisekit::tr;
 use std::ffi::OsString;
@@ -195,7 +195,7 @@ pub enum Asked {
     Script,
     /// An ELF program: Run, Cancel.
     Binary,
-    /// A file whose type's program runs it ([`runs_in_its_program`]): Run opens it there.
+    /// A file whose program runs it ([`opens_as_a_program`]): Run opens it there.
     Typed,
 }
 
@@ -451,6 +451,7 @@ const WINE_RUN_EXTENSIONS: [&str; 20] = [
 ];
 
 /// Whether `mime`'s program runs a file of that type, so opening it asks first as a program does.
+/// A file whose program is a Wine association runs too ([`opens_as_a_program`]).
 pub fn runs_in_its_program(mime: &str) -> bool {
     let mime = mime.to_ascii_lowercase();
     RUNNABLE_TYPES.contains(&mime.as_str())
@@ -459,13 +460,23 @@ pub fn runs_in_its_program(mime: &str) -> bool {
             .is_some_and(|ext| WINE_RUN_EXTENSIONS.contains(&ext))
 }
 
-/// Whether opening `path` (of type `mime` by its name) runs it in its type's program; a name
-/// with no type counts when its head starts with an `.exe`'s `MZ`, as `xdg-open` would sniff.
-pub fn opens_as_a_program(path: &Path, mime: Option<&str>) -> bool {
+/// Whether opening `path` (of type `mime`) in `app` runs it: a runnable type or a Wine association.
+/// A name with no type counts when its head starts with an `.exe`'s `MZ`, as `xdg-open` sniffs.
+pub fn opens_as_a_program(path: &Path, mime: Option<&str>, app: Option<&AppEntry>) -> bool {
     match mime {
-        Some(mime) => runs_in_its_program(mime),
+        Some(mime) => runs_in_its_program(mime) || app.is_some_and(is_wine_association),
         None => head(path, 2).is_ok_and(|h| h == b"MZ"),
     }
+}
+
+/// Whether `app` is a handler Wine writes for an extension (id `wine-extension-*` or `Exec=` with
+/// `start /ProgIDOpen`), which runs the file even for a type editors open, as `.js`.
+pub fn is_wine_association(app: &AppEntry) -> bool {
+    let argv = crate::apps::exec_argv(&app.exec_line);
+    app.id.as_str().starts_with("wine-extension-")
+        || argv
+            .windows(2)
+            .any(|w| w[0].eq_ignore_ascii_case("start") && w[1].eq_ignore_ascii_case("/ProgIDOpen"))
 }
 
 /// The question's caption.
@@ -1121,8 +1132,52 @@ mod tests {
             ("x.vbe", "text/vbscript.encode"),
         ] {
             assert!(runs_in_its_program(mime), "{mime}");
-            assert!(opens_as_a_program(Path::new(name), Some(mime)), "{name}");
+            assert!(
+                opens_as_a_program(Path::new(name), Some(mime), None),
+                "{name}"
+            );
         }
+    }
+
+    fn entry(id: &str, exec: &str) -> crate::apps::AppEntry {
+        let text = format!(
+            "[Desktop Entry]\nType=Application\nName=E\nExec={exec}\nMimeType=text/javascript;\n"
+        );
+        crate::apps::parse_desktop(&text, &id.parse().unwrap()).expect("an entry")
+    }
+
+    #[test]
+    fn a_file_whose_program_is_a_wine_association_opens_as_a_program() {
+        let js = (Path::new("x.js"), Some("text/javascript"));
+        for (id, exec) in [
+            (
+                "wine-extension-js.desktop",
+                "wine start /ProgIDOpen JSFile %f",
+            ),
+            (
+                "wine-extension-js.desktop",
+                "env WINEPREFIX=\"/home/u/.wine\" wine start /ProgIDOpen JSFile %f",
+            ),
+            ("wine-extension-js.desktop", "pad %f"),
+            (
+                "scripts.desktop",
+                "env WINEPREFIX=/p wine64 start /progidopen JSFile %f",
+            ),
+        ] {
+            let app = entry(id, exec);
+            assert!(is_wine_association(&app), "{id}: {exec}");
+            assert!(opens_as_a_program(js.0, js.1, Some(&app)), "{id}: {exec}");
+        }
+        for (id, exec) in [
+            ("pad.desktop", "pad %f"),
+            ("pad.desktop", "pad --start /ProgIDOpen %f"),
+            ("winepad.desktop", "wine notepad %f"),
+        ] {
+            let app = entry(id, exec);
+            assert!(!is_wine_association(&app), "{id}: {exec}");
+            assert!(!opens_as_a_program(js.0, js.1, Some(&app)), "{id}: {exec}");
+        }
+        assert!(!opens_as_a_program(js.0, js.1, None));
     }
 
     #[test]
@@ -1136,7 +1191,8 @@ mod tests {
         }
         assert!(opens_as_a_program(
             Path::new("x.pif"),
-            Some("application/x-wine-extension-pif")
+            Some("application/x-wine-extension-pif"),
+            None
         ));
         for mime in [
             "text/plain",
