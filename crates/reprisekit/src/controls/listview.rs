@@ -1994,6 +1994,8 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>> ListView<R, C, S> {
         n.set_scroll_y(self.top as f64 * row_h);
         n.set_scroll_y_min(0.0);
         n.set_scroll_y_max(self.max_top(lay) as f64 * row_h);
+        let count = self.rows.len();
+        n.set_size_of_set(count);
         let id = tree.push(parent, key, n);
         if let Some(msg) = self.shown_note() {
             let line = note::band(lay.body, lay.text);
@@ -2002,7 +2004,6 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>> ListView<R, C, S> {
         let sel = self.selection.borrow();
         let cols = self.columns.as_ref();
         let mut focus = id;
-        let count = self.rows.len();
         let shown = self.top.min(count)..(self.top + lay.rows + 1).min(count);
         let off = sel.focus.filter(|f| *f < count && !shown.contains(f));
         let before = off.filter(|f| *f < shown.start);
@@ -2023,8 +2024,7 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>> ListView<R, C, S> {
                 o.set_description(rest.join(", "));
             }
             o.set_selected(sel.is(i));
-            o.set_position_in_set(i + 1);
-            o.set_size_of_set(count);
+            o.set_position_in_set(i);
             if let Some(on) = self.checks.as_ref().and_then(|c| c.get(i)) {
                 o.set_toggled((*on).into());
             }

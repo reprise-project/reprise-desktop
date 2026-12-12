@@ -1326,6 +1326,7 @@ fn push_access(
     n.set_scroll_y(f64::from(rh) * tv.top as f64);
     n.set_scroll_y_min(0.0);
     n.set_scroll_y_max(f64::from(rh) * tv.max_top(lay).max(tv.top) as f64);
+    n.set_size_of_set(tv.roots.len());
     let id = tree.push(parent, key, n);
     let mut focus = id;
     let shown = tv.top.min(count)..(tv.top + lay.rows + 1).min(count);
@@ -1353,6 +1354,9 @@ fn push_access(
         if node.has_children {
             item.set_expanded(node.expanded);
         }
+        if node.expanded && !node.children.is_empty() {
+            item.set_size_of_set(node.children.len());
+        }
         let expander = tv.expander(lay, &rows, i).map(|e| {
             item.add_action(match node.expanded {
                 true => accesskit::Action::Collapse,
@@ -1365,13 +1369,7 @@ fn push_access(
         if node.greyed {
             item.set_disabled();
         }
-        let (parent_path, place) = row.path.split_at(row.path.len() - 1);
-        let siblings = match parent_path {
-            [] => tv.roots.len(),
-            p => tv.node(p).map_or(0, |n| n.children.len()),
-        };
-        item.set_position_in_set(place[0] + 1);
-        item.set_size_of_set(siblings);
+        item.set_position_in_set(row.path[row.path.len() - 1]);
         item.set_row_index(i);
         let y = lay.body.y + (i as i32 - tv.top as i32) * rh;
         let x = lay.body.x - tv.left_in(lay) + tv.label_x(row.depth, lay.icon, lay.bare);

@@ -230,8 +230,9 @@ fn a_long_list_publishes_the_rows_in_view_and_the_focused_row() {
     let first = tree.get(rows[0]).unwrap();
     assert_eq!(first.label(), Some("file100.txt"));
     assert_eq!(
-        (first.position_in_set(), first.size_of_set()),
-        (Some(101), Some(10_000))
+        crate::access::heard_place(&tree, rows[0]),
+        (Some(101), Some(10_000)),
+        "the 101st of 10,000 rows"
     );
     let last = tree.get(rows[n + 1]).unwrap();
     assert_eq!(last.label(), Some("file9000.txt"));

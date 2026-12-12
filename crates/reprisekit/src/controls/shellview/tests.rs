@@ -1665,13 +1665,20 @@ fn a_folder_of_5000_publishes_the_entries_in_view_and_the_focused_one_in_every_m
         let first = options[0];
         assert_eq!(
             (first.label(), first.position_in_set(), first.size_of_set()),
-            (Some(sv.entries[0].name.as_str()), Some(1), Some(count)),
-            "{mode:?}"
+            (Some(sv.entries[0].name.as_str()), Some(0), None),
+            "{mode:?}: the first entry is at 0, the list holds the size"
+        );
+        assert_eq!(tree.get(list).unwrap().size_of_set(), Some(count));
+        let first_id = tree.get(list).unwrap().children()[0];
+        assert_eq!(
+            crate::access::heard_place(&tree, first_id),
+            (Some(1), Some(count)),
+            "{mode:?}: a reader hears the first of {count}"
         );
         let focused = options[in_view];
         assert_eq!(
             (focused.label(), focused.position_in_set()),
-            (Some(sv.entries[4000].name.as_str()), Some(4001)),
+            (Some(sv.entries[4000].name.as_str()), Some(4000)),
             "{mode:?}"
         );
         assert_eq!(

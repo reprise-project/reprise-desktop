@@ -402,7 +402,7 @@ impl Published {
             return reveal(row);
         }
         if let Some(pos) = node.position_in_set() {
-            return reveal(pos.checked_sub(1)?);
+            return reveal(pos);
         }
         let children = self.nodes.get(&list)?.children();
         if self.nodes.get(&list)?.role() == Role::ScrollView {
@@ -1226,6 +1226,22 @@ fn floor_boundary(s: &str, mut i: usize) -> usize {
         i -= 1;
     }
     i
+}
+
+/// Node `id`'s place as AT-SPI publishes it: the one-based position, and the set's size
+/// taken from the nearest container that carries one.
+#[cfg(test)]
+pub(crate) fn heard_place(t: &Tree, id: NodeId) -> (Option<usize>, Option<usize>) {
+    let reader = accesskit_consumer::Tree::new(Published::default().update(t.clone()), true);
+    let mut stack = vec![reader.state().root()];
+    while let Some(n) = stack.pop() {
+        if n.locate().0 == id {
+            let size = n.size_of_set_from_container(&accesskit_consumer::common_filter);
+            return (n.position_in_set().map(|p| p + 1), size);
+        }
+        stack.extend(n.children());
+    }
+    panic!("{id:?} is not published");
 }
 
 #[cfg(test)]
