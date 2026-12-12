@@ -368,6 +368,29 @@ fn a_maximized_program_reopens_maximized_on_the_screen_it_was_on() {
 }
 
 #[test]
+fn a_program_closed_while_snapped_reopens_at_its_frame_from_before_the_snap() {
+    let mut h = one_screen();
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, APP, 300, 200);
+    resize(&mut h, &mut c, t, 500, 400);
+    h.state.move_to(t.id, 400, 300);
+    let before = frame_of(&h, t);
+    h.state
+        .snap_to_zone(t.id, crate::raster::Rect::new(0, 0, 960, 1040));
+    h.roundtrip(&mut c);
+    assert_eq!(frame_of(&h, t).height, 1040, "snapped to the left half");
+    close(&mut h, &mut c, t);
+    let t = h.map_toplevel(&mut c, APP, 300, 200);
+    let r = frame_of(&h, t);
+    assert_eq!((r.x, r.y), (400, 300), "where it was before the snap");
+    assert_eq!(
+        asked(&h, t),
+        (before.width, before.height),
+        "the size from before the snap"
+    );
+}
+
+#[test]
 fn each_set_of_screens_keeps_its_own_place() {
     let mut h = one_screen();
     let mut c = h.connect();

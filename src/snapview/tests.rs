@@ -1083,6 +1083,43 @@ fn the_snap_outline_asks_for_frames_only_on_its_output() {
 }
 
 #[test]
+fn the_glass_snap_preview_lies_just_under_the_dragged_window() {
+    let text = "[appearance]\ninterface = \"glass\"\n[effects]\nreduce_motion = true\n";
+    let mut h = crate::harness::Harness::with_config(crate::config::Config::parse(text).unwrap());
+    h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    h.map_toplevel(&mut c, "test.other", 300, 200);
+    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    h.state.move_to(t.id, 300, 300);
+    let r = h.state.win(t.id).expect("window").frame_rect();
+    h.pointer_to(f64::from(r.x + r.width / 2), f64::from(r.y + 10));
+    h.button(crate::harness::LEFT, true);
+    for (x, y) in [(300.0, 300.0), (100.0, 300.0), (0.0, 300.0)] {
+        h.pointer_to(x, y);
+        h.roundtrip(&mut c);
+        h.state.settle_moves();
+    }
+    let preview = h.state.wm.snap.tree.expect("the left half is previewed");
+    let window = h.state.win(t.id).expect("window").tree;
+    let parent = h.state.scene.parent(window).expect("a stacked window");
+    assert_eq!(
+        h.state.scene.parent(preview),
+        Some(parent),
+        "the preview is stacked among the windows"
+    );
+    let order = h.state.scene.children(parent);
+    let at = |n: reprisescene::NodeId| order.iter().position(|&c| c == n);
+    assert_eq!(
+        at(preview.into()).map(|i| i + 1),
+        at(window.into()),
+        "the preview is directly under the dragged window"
+    );
+    h.button(crate::harness::LEFT, false);
+    h.roundtrip(&mut c);
+    assert!(h.state.wm.snap.tree.is_none(), "the release clears it");
+}
+
+#[test]
 fn the_snap_bar_asks_for_frames_only_on_its_output() {
     use crate::harness::{Harness, LEFT};
     let text = "[effects]\nreduce_motion = true\n";
