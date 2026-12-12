@@ -21,7 +21,7 @@ mod grad;
 mod numerals;
 
 pub use blur::blur;
-pub use cover::{ellipse, polygon, ringed, ringed_each, rounded, rounded4, stroke};
+pub use cover::{ellipse, polygon, ring, ringed, ringed_each, rounded, rounded4, stroke};
 pub use glyph::{Glyph, glyph};
 pub use grad::{Stops, radial};
 pub use numerals::{NUMERAL_H, NUMERAL_W, numerals, numerals_width};

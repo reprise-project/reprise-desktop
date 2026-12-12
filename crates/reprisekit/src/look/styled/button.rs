@@ -15,6 +15,9 @@ use crate::style::{Part, State, Style};
 use crate::text::{Align, TextRenderer};
 
 const FOCUS_INSET: i32 = 3;
+/// A High Contrast default push button's inner ring runs on the [`FOCUS_INSET`] line, so its dots
+/// sit this far in.
+const CONTRAST_DEFAULT_FOCUS_INSET: i32 = 4;
 
 #[expect(clippy::too_many_arguments)]
 pub fn draw_button(
@@ -95,12 +98,20 @@ pub fn draw_part_button(
     };
     let content = st.content_rect(part, r, p.s);
     draw_label(c, text, content, label, false, ink, Align::Center, px, p.s);
-    let ring = r.inset(FOCUS_INSET * p.s);
+    let inset = match st.high_contrast && state == State::Default && part == Part::PushButton {
+        true => CONTRAST_DEFAULT_FOCUS_INSET,
+        false => FOCUS_INSET,
+    };
+    let ring = r.inset(inset * p.s);
     if focus && !ring.is_empty() {
         // The origin puts the button's own top-left on an even dot.
         let s = p.s.max(1);
         let origin = (-r.x.div_euclid(s), -r.y.div_euclid(s));
-        let ink = RingInk::Xor(p.cs.button_face);
+        // High Contrast dots take the label's ink, so every pixel stays a scheme colour.
+        let ink = match st.high_contrast {
+            true => RingInk::Solid(ink),
+            false => RingInk::Xor(p.cs.button_face),
+        };
         draw_focus_ring_screen(c, ring, p.s, ink, origin);
     }
     true

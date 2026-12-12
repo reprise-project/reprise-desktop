@@ -10,7 +10,7 @@ const BUTTON_W: i32 = 13;
 const BUTTON_H: i32 = 23;
 const BOX_W: i32 = BUTTON_W - 2;
 const BOX_H: i32 = BUTTON_H - 2;
-const BUTTON_RADIUS: f64 = 2.5;
+pub(super) const BUTTON_RADIUS: f64 = 2.5;
 
 /// The face's two halves in design rows: upper shades over rows 2 to 9, lower from row 10 to the
 /// last face row.

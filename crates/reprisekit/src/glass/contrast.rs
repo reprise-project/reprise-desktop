@@ -5,9 +5,14 @@
 //! the ink, so gloss and tint flatten into the ground while outlines and glyphs keep their shape.
 //! Lit, focused and held states draw their ink in the highlight colour; a held button, arrow, key,
 //! header, drop-down list or combo drop and an open, held or flashing task button fill with it,
-//! and the open tab keeps the rest inks. The taskbar is the face under a rule, the command bar the face over one;
-//! lights and glows are dropped. Text, menus, panes and popups take the scheme's colours,
-//! balloons and notifications its window colours.
+//! and the open tab keeps the rest inks. A default push button has a second ring inside its
+//! outline past a gap in the face; where the highlight is the text colour, a hovered button, spin
+//! arrow, key or tab has an outline [`FLAT_HOT_RING`] wide. A command box and
+//! a header item are drawn from geometry: the face (a header item with a divider in the text
+//! colour), outlined in the highlight when hovered, filled with it when held. The taskbar is the
+//! face under a rule, the command bar the face over one; lights and glows are dropped. Text,
+//! menus, panes and popups take the scheme's colours, balloons and notifications its window
+//! colours.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -15,7 +20,7 @@ use std::sync::Arc;
 use super::dark::SHADOW_LIGHTNESS;
 use crate::oklab::{channels as rgb, lab as oklab, premultiply, smoothstep, srgb, unpremultiply};
 use crate::raster::Canvas;
-use crate::shape::Px;
+use crate::shape::{Px, over, pack, premul, ring, shares, unpack};
 use crate::style::{Part, PartImage, State};
 use crate::theme::{Color, ColorScheme};
 
@@ -70,9 +75,6 @@ pub(super) enum Fill {
     Art,
     /// The ground alone, its alpha lifted fourfold wherever the frame is drawn.
     Ground,
-    /// The ground alone, opaque inside the drawn shape however faint its art, the shape's edge
-    /// lifted as [`Fill::Ground`] lifts it.
-    Shape,
 }
 
 /// What a part stands for, which picks its ground and ink.
@@ -162,14 +164,10 @@ pub(super) fn inks(cs: &ColorScheme, part: Part, state: State) -> Inks {
             ink: cs.hilight_text,
             fill: Fill::Ground,
         },
-        // A command box's translucent art fills whole, its label inked over it.
         Pressed if held_fills(part) => Inks {
             ground: cs.hilight,
             ink: cs.hilight_text,
-            fill: match part {
-                Part::CommandButton => Fill::Shape,
-                _ => Fill::Art,
-            },
+            fill: Fill::Art,
         },
         // The open tab joins its page, so it keeps the rest inks and a hovered tab stands apart.
         // A falling sort arrow's Checked is its direction.
@@ -233,27 +231,12 @@ pub(super) fn recolor(mut img: PartImage, inks: impl Fn(State) -> Inks) -> PartI
 fn recolor_rect(c: &mut Canvas, (x0, y0, w, h): (usize, usize, usize, usize), inks: Inks) {
     let stride = c.width as usize * c.scale() as usize;
     let rows = || (y0..y0 + h).flat_map(move |y| (x0..x0 + w).map(move |x| y * stride + x));
-    if inks.fill != Fill::Art {
+    if inks.fill == Fill::Ground {
         let ground = rgb(inks.ground);
-        let drawn = |x: usize, y: usize| c.pixels[y * stride + x] >> 24 > 0;
-        let inside: Vec<bool> = (y0..y0 + h)
-            .flat_map(|y| (x0..x0 + w).map(move |x| (x, y)))
-            .map(|(x, y)| {
-                inks.fill == Fill::Shape
-                    && x > x0
-                    && y > y0
-                    && x + 1 < x0 + w
-                    && y + 1 < y0 + h
-                    && [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)]
-                        .into_iter()
-                        .all(|(x, y)| drawn(x, y))
-            })
-            .collect();
-        for (i, inside) in rows().zip(inside) {
+        for i in rows() {
             let a = c.pixels[i] >> 24;
             if a > 0 {
-                let a = if inside { 255 } else { (a * 4).min(255) };
-                c.pixels[i] = premultiply(ground, a);
+                c.pixels[i] = premultiply(ground, (a * 4).min(255));
             }
         }
         return;
@@ -300,7 +283,7 @@ fn recolor_rect(c: &mut Canvas, (x0, y0, w, h): (usize, usize, usize, usize), in
 /// `img` with its Pressed frame replaced by its Normal one: a held button's shaded art has no
 /// face the recolouring can find, so it takes the resting art's face and glyph in its own inks.
 /// A part whose Hot frame covers more than its Normal one takes the Hot frame instead: a toolbar
-/// or command button draws no box at rest, a combo drop only its chevron.
+/// button draws no box at rest, a combo drop only its chevron.
 fn held_as_rest(mut img: PartImage) -> PartImage {
     let at = |state| img.states.iter().position(|&s| s == state);
     let (Some(rest), Some(held)) = (at(State::Normal), at(State::Pressed)) else {
@@ -360,9 +343,197 @@ pub(super) fn recolorer(c: Contrast) -> Recolor {
             bar(img, inks(&cs, part, State::Normal), rule)
         }
         Role::Glow => clear(img),
-        _ if held_fills(part) => recolor(held_as_rest(img), |state| inks(&cs, part, state)),
-        _ => recolor(img, |state| inks(&cs, part, state)),
+        _ if matches!(part, Part::CommandButton | Part::HeaderItem) => flat_box(img, part, &cs),
+        _ => {
+            let img = match held_fills(part) {
+                true => held_as_rest(img),
+                false => img,
+            };
+            let img = recolor(img, |state| inks(&cs, part, state));
+            match outline(part) {
+                Some(o) => cued(img, o, |state| inks(&cs, part, state)),
+                None => img,
+            }
+        }
     })
+}
+
+/// Where a part's outline runs in its frame, from its art: design px in from the frame's left,
+/// top, right and bottom edges (a negative one runs past the edge), and its corner radius.
+#[derive(Clone, Copy)]
+struct Outline {
+    inset: [f64; 4],
+    radius: f64,
+}
+
+/// The push button's box sits 1 px inside its frame.
+const BUTTON_OUTLINE: Outline = Outline {
+    inset: [1.0; 4],
+    radius: super::sheet::BUTTON_RADIUS,
+};
+const SPIN_OUTLINE: Outline = Outline {
+    inset: [0.0; 4],
+    radius: 0.0,
+};
+const KEY_OUTLINE: Outline = Outline {
+    inset: [0.0; 4],
+    radius: super::calc::KEY_RADIUS,
+};
+/// A tab is open at its foot, so its outline runs on past the frame's bottom.
+const TAB_OUTLINE: Outline = Outline {
+    inset: [0.0, 0.0, 0.0, -FLAT_HOT_RING],
+    radius: 0.0,
+};
+const COMMAND_OUTLINE: Outline = Outline {
+    inset: [0.0; 4],
+    radius: super::commandbar::BOX_RADIUS,
+};
+const HEADER_OUTLINE: Outline = Outline {
+    inset: [0.0; 4],
+    radius: 0.0,
+};
+
+/// The outline of a part whose lit art, flattened, keeps its rest shape.
+fn outline(part: Part) -> Option<Outline> {
+    use Part::*;
+    match part {
+        PushButton => Some(BUTTON_OUTLINE),
+        SpinUp | SpinDown => Some(SPIN_OUTLINE),
+        CalcDigit | CalcOperator | CalcMemory => Some(KEY_OUTLINE),
+        TabItem => Some(TAB_OUTLINE),
+        _ => None,
+    }
+}
+
+/// A default frame's gap in the ground inside its outline, and the ring inside that, design px.
+const DEFAULT_GAP: f64 = 1.0;
+const DEFAULT_RING: f64 = 1.0;
+
+/// A band of an [`Outline`]: from and to, design px in from it, and its colour.
+type Band = (f64, f64, Color);
+
+/// A frame's bands for `state` whose shape shows it: the outline, a gap and a second ring as the
+/// default, and, where its ink is the rest ink (`plain`), the outline [`FLAT_HOT_RING`] wide when
+/// lit.
+fn cue_bands(state: State, Inks { ground, ink, .. }: Inks, plain: bool) -> Vec<Band> {
+    let ring = 1.0 + DEFAULT_GAP;
+    match state {
+        State::Hot | State::BarHot | State::InactiveHot if plain => {
+            vec![(0.0, FLAT_HOT_RING, ink)]
+        }
+        State::Default | State::Pulse => vec![
+            (0.0, 1.0, ink),
+            (1.0, ring, ground),
+            (ring, ring + DEFAULT_RING, ink),
+        ],
+        _ => Vec::new(),
+    }
+}
+
+/// `img` with [`cue_bands`] drawn over its frames.
+fn cued(mut img: PartImage, o: Outline, inks: impl Fn(State) -> Inks) -> PartImage {
+    let rest = inks(State::Normal).ink;
+    let mut reach = 0.0_f64;
+    for i in 0..img.states.len() {
+        let lit = inks(img.states[i]);
+        let bands = cue_bands(img.states[i], lit, lit.ink == rest);
+        if !bands.is_empty() {
+            reach = bands.iter().fold(reach, |m, b| m.max(b.1));
+            let frame = frame_px(&img, i);
+            paint_bands(&mut img, frame, o, &bands);
+        }
+    }
+    // The bands sit in the grid's edges, so a frame drawn at any size keeps their width.
+    let edge = o.inset.map(|v| (v + reach).ceil().max(0.0) as i32);
+    let s = &mut img.sizing;
+    s.left = s.left.max(edge[0]);
+    s.top = s.top.max(edge[1]);
+    s.right = s.right.max(edge[2]);
+    s.bottom = s.bottom.max(edge[3]);
+    img
+}
+
+/// A command box or a header item in `cs` from geometry, its frames those `img` holds: clear at
+/// rest (a header item the face with a divider on its trailing column, a sorted one's Checked
+/// frame too), the face outlined in the highlight when hovered (a command box focused takes the
+/// default's double frame), and filled with the highlight when held.
+fn flat_box(mut img: PartImage, part: Part, cs: &ColorScheme) -> PartImage {
+    let o = match part {
+        Part::CommandButton => COMMAND_OUTLINE,
+        _ => HEADER_OUTLINE,
+    };
+    let lit = inks(cs, part, State::Hot);
+    let hot = match lit.ink == inks(cs, part, State::Normal).ink {
+        true => FLAT_HOT_RING,
+        false => 1.0,
+    };
+    let fill = |c: Color| (0.0, f64::INFINITY, c);
+    let k = f64::from(img.scale.max(1));
+    // The outline's rows sit in the grid's corners, so a box drawn at any height keeps them.
+    let edge = FLAT_HOT_RING.ceil() as i32;
+    img.sizing.top = img.sizing.top.max(edge);
+    img.sizing.bottom = img.sizing.bottom.max(edge);
+    for i in 0..img.states.len() {
+        let frame = frame_px(&img, i);
+        let stride = img.atlas.width as usize * img.atlas.scale() as usize;
+        for y in frame.1..frame.1 + frame.3 {
+            img.atlas.pixels[y * stride + frame.0..][..frame.2].fill(0);
+        }
+        let face = cs.button_face;
+        let divider = Outline {
+            inset: [frame.2 as f64 / k - 1.0, 0.0, 0.0, 0.0],
+            radius: 0.0,
+        };
+        let layers = match (part, img.states[i]) {
+            (_, State::Pressed) => vec![(o, vec![fill(cs.hilight)])],
+            (_, State::Hot) => vec![(o, vec![(0.0, hot, lit.ink), (hot, f64::INFINITY, face)])],
+            (Part::CommandButton, State::Focused) => {
+                let mut b = cue_bands(State::Default, lit, false);
+                let inner = b.last().map_or(0.0, |b| b.1);
+                b.push((inner, f64::INFINITY, face));
+                vec![(o, b)]
+            }
+            (Part::HeaderItem, _) => {
+                vec![(o, vec![fill(face)]), (divider, vec![fill(cs.button_text)])]
+            }
+            _ => Vec::new(),
+        };
+        for (o, bands) in layers {
+            paint_bands(&mut img, frame, o, &bands);
+        }
+    }
+    img
+}
+
+/// The bands of `o` laid over frame `(x, y, width, height)` (device px) of `img`, sharing the
+/// pixels where they meet.
+fn paint_bands(
+    img: &mut PartImage,
+    (x0, y0, w, h): (usize, usize, usize, usize),
+    o: Outline,
+    bands: &[Band],
+) {
+    let k = f64::from(img.scale.max(1));
+    let c = &mut img.atlas;
+    let stride = c.width as usize * c.scale() as usize;
+    let [l, t, r, b] = o.inset.map(|v| v * k);
+    let size = (w as f64 - l - r, h as f64 - t - b);
+    for y in 0..h {
+        for x in 0..w {
+            let (px, py) = (x as f64 - l, y as f64 - t);
+            let laid: Vec<(Px, f64)> = (bands.iter())
+                .map(|&(from, to, ink)| {
+                    let cover = ring(px, py, size, o.radius * k, (from * k, to * k));
+                    (premul(ink, 255), cover)
+                })
+                .filter(|&(_, cover)| cover > 0.0)
+                .collect();
+            if !laid.is_empty() {
+                let i = (y0 + y) * stride + x0 + x;
+                c.pixels[i] = pack(over(shares(&laid), unpack(c.pixels[i])));
+            }
+        }
+    }
 }
 
 /// A High Contrast Start orb pixel, `disc(r)` its coverage at radius `r`: the face in a text
@@ -383,6 +554,7 @@ pub(super) fn flat_orb(
     crate::shape::shares(&[(opaque(ring), outer - inner), (opaque(fill), inner)])
 }
 
+/// The width of a lit orb's ring, and of a lit outline whose ink is its rest ink, design px.
 const FLAT_HOT_RING: f64 = 2.0;
 
 /// The edge of a bar whose design px [`bar`] draws in the ink.
@@ -794,7 +966,16 @@ mod tests {
                     0,
                     "{what}: the caption's corner is clear"
                 );
-                for part in [Part::Caption, Part::PushButton, Part::TaskButton] {
+                for part in [
+                    Part::Caption,
+                    Part::PushButton,
+                    Part::SpinUp,
+                    Part::CalcDigit,
+                    Part::TabItem,
+                    Part::CommandButton,
+                    Part::HeaderItem,
+                    Part::TaskButton,
+                ] {
                     let (a, b) = (one.part(part).unwrap(), two.part(part).unwrap());
                     assert_eq!(
                         (2 * a.atlas.width, 2 * a.atlas.height, a.sizing, a.content),
@@ -1183,6 +1364,361 @@ mod tests {
                             frame(&st, part, State::Hot),
                             "{what}: held is not hot"
                         );
+                    }
+                }
+            }
+        }
+    }
+
+    /// Parts drawn at rest, hovered, as the default and held.
+    const LIT: [Part; 16] = [
+        Part::PushButton,
+        Part::ScrollArrowUp,
+        Part::ScrollArrowDown,
+        Part::ScrollArrowLeft,
+        Part::ScrollArrowRight,
+        Part::SpinUp,
+        Part::SpinDown,
+        Part::ComboDrop,
+        Part::CalcDigit,
+        Part::CalcOperator,
+        Part::CalcMemory,
+        Part::ToolbarButton,
+        Part::ToolbarDrop,
+        Part::CommandButton,
+        Part::HeaderItem,
+        Part::TabItem,
+    ];
+
+    /// A focused push button is the default's frame under the focus dots
+    /// (`a_focused_push_button_shows_its_dots_in_the_label_ink_inside_each_frame`).
+    const LIT_STATES: [State; 4] = [State::Normal, State::Hot, State::Default, State::Pressed];
+
+    #[test]
+    fn a_buttons_rest_hovered_default_and_held_frames_differ_by_a_line_in_each_scheme() {
+        let mut same = Vec::new();
+        for look in [Style::Glass, Style::Onyx] {
+            for c in Contrast::ALL {
+                for d in [1, 2] {
+                    let st = style(look, c, d);
+                    for part in LIT {
+                        let img = st.part(part).expect("the part is drawn");
+                        let f = img.frame(State::Normal);
+                        let line = (f.width.min(f.height) * img.atlas.scale()) as usize;
+                        let states: Vec<State> = (LIT_STATES.into_iter())
+                            .filter(|s| img.states.contains(s))
+                            .collect();
+                        for (i, &a) in states.iter().enumerate() {
+                            for &b in &states[i + 1..] {
+                                let (fa, fb) = (frame(&st, part, a), frame(&st, part, b));
+                                let apart = fa.iter().zip(&fb).filter(|(p, q)| p != q).count();
+                                if apart < line {
+                                    let what = format!("{look:?} {} {part:?} @{d}", c.name());
+                                    same.push(format!("{what}: {a:?} and {b:?}, {apart} px"));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(
+            same.is_empty(),
+            "these frames differ by less than a line:\n{}",
+            same.join("\n")
+        );
+    }
+
+    /// The middle row of `part`'s frame for `state` at scale `d`, with the device px per design px.
+    fn middle_row(look: Style, c: Contrast, part: Part, state: State, d: i32) -> (Vec<u32>, usize) {
+        let (rows, k) = rows(&style(look, c, d), part, state, 0);
+        (rows[rows.len() / 2].clone(), k as usize)
+    }
+
+    #[test]
+    fn under_white_a_hovered_button_is_outlined_twice_as_wide_and_the_default_ringed_twice() {
+        let cs = Contrast::White.colors();
+        let (ink, face) = (cs.button_text.argb(), cs.button_face.argb());
+        for look in [Style::Glass, Style::Onyx] {
+            for d in [1, 2] {
+                let what = format!("{look:?} @{d}");
+                let (hot, k) = middle_row(look, Contrast::White, Part::PushButton, State::Hot, d);
+                assert_eq!(hot[..k], vec![0; k], "{what}: clear outside the box");
+                assert_eq!(hot[k..3 * k], vec![ink; 2 * k], "{what}: a 2 px outline");
+                assert_eq!(hot[3 * k], face, "{what}: the face inside it");
+                let (rest, _) =
+                    middle_row(look, Contrast::White, Part::PushButton, State::Normal, d);
+                assert_eq!(rest[2 * k], face, "{what}: at rest the outline is 1 px");
+                for state in [State::Default, State::Pulse] {
+                    let (row, _) = middle_row(look, Contrast::White, Part::PushButton, state, d);
+                    let across: Vec<u32> = (1..5).map(|x| row[x * k]).collect();
+                    assert_eq!(
+                        across,
+                        [ink, face, ink, face],
+                        "{what} {state:?}: ink, ground, ink"
+                    );
+                    let end = row.len() - 1;
+                    let back: Vec<u32> = (1..5).map(|x| row[end - x * k]).collect();
+                    assert_eq!(
+                        back,
+                        [ink, face, ink, face],
+                        "{what} {state:?}: on the right too"
+                    );
+                }
+                for (part, at) in [(Part::SpinUp, 0), (Part::CalcDigit, 0), (Part::TabItem, 0)] {
+                    let (hot, _) = middle_row(look, Contrast::White, part, State::Hot, d);
+                    let (rest, _) = middle_row(look, Contrast::White, part, State::Normal, d);
+                    let x = at + k;
+                    assert_eq!((rest[x], hot[x]), (face, ink), "{what} {part:?}: lit 2 px");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_ringed_frame_keeps_clear_corners_and_smooth_curves_at_scale_2() {
+        for look in [Style::Glass, Style::Onyx] {
+            let st = style(look, Contrast::White, 2);
+            for (part, state) in [
+                (Part::PushButton, State::Hot),
+                (Part::PushButton, State::Default),
+                (Part::CalcDigit, State::Hot),
+            ] {
+                let what = format!("{look:?} {part:?} {state:?}");
+                let (rows, _) = rows(&st, part, state, 0);
+                assert_eq!(rows[0][0] >> 24, 0, "{what}: the corner is clear");
+                let cs = Contrast::White.colors();
+                let flat = [0, cs.button_text.argb(), cs.button_face.argb()];
+                let blended = rows.iter().flatten().filter(|p| !flat.contains(p)).count();
+                assert!(blended > 0, "{what}: the curved rings blend at their edge");
+            }
+        }
+    }
+
+    #[test]
+    fn command_boxes_and_header_items_are_scheme_colours_outlined_in_the_highlight_when_hovered() {
+        for look in [Style::Glass, Style::Onyx] {
+            for c in Contrast::ALL {
+                let cs = c.colors();
+                let inks =
+                    [cs.button_face, cs.button_text, cs.hilight].map(|c| c.argb() & 0xFF_FFFF);
+                let blend = |p: u32| {
+                    let a = p >> 24;
+                    let ch = |v: u32, s: u32| f64::from((v >> s) & 0xFF);
+                    let rgb = |v: u32| [16, 8, 0].map(|s| ch(v, s));
+                    let got = rgb(p).map(|v| v * 255.0 / f64::from(a));
+                    inks.iter().any(|&x| {
+                        inks.iter().any(|&y| {
+                            let (x, y) = (rgb(x), rgb(y));
+                            (0..=64).any(|t| {
+                                let t = f64::from(t) / 64.0;
+                                (0..3).all(|i| (x[i] + (y[i] - x[i]) * t - got[i]).abs() <= 3.0)
+                            })
+                        })
+                    })
+                };
+                for d in [1, 2] {
+                    let st = style(look, c, d);
+                    for part in [Part::CommandButton, Part::HeaderItem] {
+                        let what = format!("{look:?} {} {part:?} @{d}", c.name());
+                        let img = st.part(part).unwrap();
+                        let off = (img.atlas.pixels.iter()).find(|&&p| p >> 24 > 0 && !blend(p));
+                        assert_eq!(off, None, "{what}: every pixel is the scheme's");
+                        let (hot, k) = rows(&st, part, State::Hot, 0);
+                        let (mid, k) = (hot.len() / 2, k as usize);
+                        let w = hot[mid].len();
+                        assert_eq!(
+                            [hot[mid][0], hot[mid][w - 1], hot[mid][w / 2]],
+                            [cs.hilight.argb(), cs.hilight.argb(), cs.button_face.argb()],
+                            "{what}: the face outlined in the highlight"
+                        );
+                        let wide = cs.hilight == cs.button_text;
+                        assert_eq!(hot[mid][k] == cs.hilight.argb(), wide, "{what}: its width");
+                    }
+                    let (rest, _) = rows(&st, Part::HeaderItem, State::Normal, 0);
+                    let row = &rest[rest.len() / 2];
+                    assert_eq!(
+                        [row[0], row[row.len() - 1]],
+                        [cs.button_face.argb(), cs.button_text.argb()],
+                        "{look:?} {} @{d}: a resting header item's trailing divider",
+                        c.name()
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_hovered_header_item_and_tab_keep_their_outline_width_at_any_height() {
+        // A tab is open at its foot, so only its top row is checked.
+        let parts = [
+            (
+                Part::HeaderItem,
+                [crate::controls::listview::HEADER_H, 24, 48],
+                true,
+            ),
+            (Part::TabItem, [18, 27, 36], false),
+        ];
+        for look in [Style::Glass, Style::Onyx] {
+            for c in Contrast::ALL {
+                let cs = c.colors();
+                let wide = match cs.hilight == cs.button_text {
+                    true => 2,
+                    false => 1,
+                };
+                for d in [1, 2] {
+                    let st = style(look, c, d);
+                    for (part, heights, foot) in parts {
+                        for h in heights {
+                            let (w, h) = (64 * d, h * d);
+                            let mut canvas = Canvas::new(w as u32, h as u32);
+                            let r = crate::raster::Rect::new(0, 0, w, h);
+                            st.draw(&mut canvas, r, part, State::Hot, d);
+                            let column: Vec<u32> = (0..h).map(|y| canvas.get(w / 2, y)).collect();
+                            let lit = |rows: &mut dyn Iterator<Item = &u32>| {
+                                rows.take_while(|&&p| p == cs.hilight.argb()).count()
+                            };
+                            let what = format!("{look:?} {} {part:?} @{d} {h} px high", c.name());
+                            let want = (wide * d) as usize;
+                            assert_eq!(lit(&mut column.iter()), want, "{what}: the top rows");
+                            if foot {
+                                assert_eq!(
+                                    lit(&mut column.iter().rev()),
+                                    want,
+                                    "{what}: the bottom rows"
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_focused_button_shows_its_dots_in_the_label_ink_inside_each_frame() {
+        use crate::look::{Backdrop, Look, Paint};
+        use crate::pointer::Interaction;
+        use crate::raster::Rect;
+        crate::pins::fonts();
+        let text = crate::text::TextRenderer::load(&crate::theme::FontConfig::default());
+        for look in [Style::Glass, Style::Onyx] {
+            for c in Contrast::ALL {
+                let cs = c.colors();
+                for d in [1, 2] {
+                    let lk = Look::Styled(style(look, c, d));
+                    let p = Paint {
+                        cs: &cs,
+                        look: &lk,
+                        s: d,
+                        back: Backdrop::Face,
+                        active: true,
+                        access_keys: false,
+                        maximized: false,
+                        text: crate::theme::TextUnits::ONE,
+                    };
+                    let r = Rect::new(0, 0, 75 * d, 23 * d);
+                    let st = lk.style().unwrap();
+                    // The part, default, pointer, the frame drawn, the dots' inset, the ground
+                    // under them and their ink. A key has no default frame, so its dots stay put.
+                    let cases = [
+                        (
+                            Part::PushButton,
+                            false,
+                            Interaction::Idle,
+                            State::Focused,
+                            3,
+                            cs.button_face,
+                            cs.button_text,
+                        ),
+                        (
+                            Part::PushButton,
+                            true,
+                            Interaction::Idle,
+                            State::Default,
+                            4,
+                            cs.button_face,
+                            cs.button_text,
+                        ),
+                        (
+                            Part::CalcDigit,
+                            true,
+                            Interaction::Idle,
+                            State::Default,
+                            3,
+                            cs.button_face,
+                            cs.button_text,
+                        ),
+                        (
+                            Part::PushButton,
+                            false,
+                            Interaction::Pressed,
+                            State::Pressed,
+                            3,
+                            cs.hilight,
+                            cs.hilight_text,
+                        ),
+                    ];
+                    let mut rest = Canvas::new(r.width as u32, r.height as u32);
+                    st.draw(&mut rest, r, Part::PushButton, State::Normal, d);
+                    for (part, default, ptr, state, inset, ground, ink) in cases {
+                        let mut plain = Canvas::new(r.width as u32, r.height as u32);
+                        st.draw(&mut plain, r, part, state, d);
+                        let mut focused = Canvas::new(r.width as u32, r.height as u32);
+                        crate::look::styled::button::draw_part_button(
+                            st,
+                            part,
+                            &mut focused,
+                            &text,
+                            &p,
+                            r,
+                            "",
+                            default,
+                            ptr,
+                            true,
+                            true,
+                            11,
+                        );
+                        let what = format!(
+                            "{look:?} {} {part:?} @{d} default {default} {ptr:?}",
+                            c.name()
+                        );
+                        let changed: Vec<u32> = (plain.pixels.iter().zip(&focused.pixels))
+                            .filter(|(a, b)| a != b)
+                            .map(|(_, &b)| b)
+                            .collect();
+                        assert!(
+                            changed.iter().all(|&p| p == ink.argb()),
+                            "{what}: every dot is {:08x}, {changed:08x?}",
+                            ink.argb()
+                        );
+                        let y = inset * d + d / 2;
+                        let row = |c: &Canvas| -> Vec<u32> {
+                            (inset * d..r.width - inset * d)
+                                .map(|x| c.get(x, y))
+                                .collect()
+                        };
+                        let (under, dots) = (row(&plain), row(&focused));
+                        assert!(
+                            under.iter().all(|&p| p == ground.argb()),
+                            "{what}: the row {inset} px in is {:08x}, {under:08x?}",
+                            ground.argb()
+                        );
+                        let inked = dots.iter().filter(|&&p| p == ink.argb()).count();
+                        assert!(
+                            inked * 3 > dots.len(),
+                            "{what}: the dots {inset} px in, {inked} of {}",
+                            dots.len()
+                        );
+                        if part == Part::PushButton {
+                            let apart = (rest.pixels.iter().zip(&focused.pixels))
+                                .filter(|(a, b)| a != b)
+                                .count();
+                            assert!(
+                                apart * 3 > dots.len(),
+                                "{what}: differs from the button at rest by {apart} px"
+                            );
+                        }
                     }
                 }
             }
