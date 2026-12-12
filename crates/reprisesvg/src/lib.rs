@@ -75,7 +75,7 @@ pub fn draw(bytes: &[u8], px: u32, images: bool) -> Result<Image, String> {
 
 /// Cost limits for an SVG icon: usvg and resvg have none, and a file a sandboxed app ships can
 /// ask for seconds of work in a few hundred bytes.
-pub(crate) const SVG_MAX_BYTES: usize = 1 << 20;
+pub const SVG_MAX_BYTES: usize = 1 << 20;
 /// Work usvg may do to build an SVG's tree and resvg to draw it at its output size, together, in
 /// about nanoseconds of one core's CPU time; the draw gets what the build left. The weights
 /// below are resvg 0.51's and filtra 0.1's.
@@ -159,7 +159,7 @@ const WORK_EDGE_ROW: f64 = 50.0;
 const WORK_EDGE_PAIR: f64 = 0.35;
 /// Bytes of every pixmap resvg allocates to draw an SVG, summed: a filter keeps each
 /// primitive's result alive, and the work budget alone allows about 150 MiB of cheap ones.
-const SVG_MAX_PIXMAP_BYTES: f64 = 64.0 * 1024.0 * 1024.0;
+pub const SVG_MAX_PIXMAP_BYTES: u64 = 64 << 20;
 /// Bytes per pixel: a pixmap, a clip path's (and its alpha mask), a mask's (and two alpha masks),
 /// and a morphology's two passes. A convolution keeps a float per channel of each kernel row.
 const BYTES_PIXMAP: f64 = 4.0;
@@ -325,7 +325,7 @@ impl Cost {
 
     fn alloc(&mut self, bytes: f64) {
         self.bytes += bytes;
-        if self.bytes > SVG_MAX_PIXMAP_BYTES && self.over.is_none() {
+        if self.bytes > SVG_MAX_PIXMAP_BYTES as f64 && self.over.is_none() {
             self.over = Some(PAST_PIXMAPS);
         }
     }

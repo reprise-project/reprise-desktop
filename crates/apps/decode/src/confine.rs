@@ -7,6 +7,7 @@
 use std::io;
 
 use reprise_decode_protocol::Limits;
+use reprise_decode_protocol::serve::{FILE_MAX, SIDE_MAX, SIZES_MAX};
 use repriseconfine::child::{self, Confined};
 
 /// Room for the executable, its libraries and the main heap's slack.
@@ -28,9 +29,35 @@ pub fn limits(limits: Limits, stack: u64) -> child::Limits {
     }
 }
 
+const _: () = assert!(
+    FILE_MAX == reprisesvg::SVG_MAX_BYTES as u64 && SIDE_MAX == reprisesvg::MAX_SIDE,
+    "the protocol's caps are the ones reprisesvg draws within"
+);
+
+/// CPU time over a serving reprise-decode's whole life; the program holds each request to a
+/// deadline of its own.
+const SERVE_CPU: u64 = 120;
+
+/// The limits of `reprise-decode --serve`: the address space holds the file, the pixmaps and the
+/// largest request's pictures, and the stack.
+pub fn serve_limits(stack: u64) -> child::Limits {
+    let pictures = SIZES_MAX as u64 * u64::from(SIDE_MAX).pow(2) * 4;
+    child::Limits {
+        address_space: PROGRAM + stack + FILE_MAX + reprisesvg::SVG_MAX_PIXMAP_BYTES + pictures,
+        cpu_seconds: SERVE_CPU,
+        arenas: 1,
+    }
+}
+
 /// Confines the calling process under `limits`, refused once it has started a thread.
 pub fn confine(limits: Limits) -> io::Result<Confined> {
     let set = self::limits(limits, child::stack_size(STACK));
+    child::confine(&set, filter_of(std::process::id()).as_deref())
+}
+
+/// [`confine`] under [`serve_limits`].
+pub fn confine_serve() -> io::Result<Confined> {
+    let set = serve_limits(child::stack_size(STACK));
     child::confine(&set, filter_of(std::process::id()).as_deref())
 }
 
@@ -76,6 +103,16 @@ mod tests {
             (256 << 20) + (8 << 20) + (64 << 20) + 5 * (96 << 20) + (4 << 20)
         );
         assert_eq!((set.cpu_seconds, set.arenas), (60, 1));
+    }
+
+    #[test]
+    fn a_serving_decoders_address_space_holds_the_file_the_pixmaps_and_four_1024_px_pictures() {
+        let set = serve_limits(8 << 20);
+        assert_eq!(
+            set.address_space,
+            (256 << 20) + (8 << 20) + (1 << 20) + (64 << 20) + 4 * (4 << 20)
+        );
+        assert_eq!((set.cpu_seconds, set.arenas), (120, 1));
     }
 
     #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]

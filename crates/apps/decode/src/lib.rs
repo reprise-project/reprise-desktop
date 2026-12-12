@@ -1,7 +1,9 @@
-//! reprise-decode turns a picture file (JPEG XL or AVIF) into its pixels in a process of its own, so a decoder's
-//! crash, abort or runaway allocation costs that process and never the program that asked. The
-//! program starts it as `reprise-decode --file BYTES --pixels BYTES --deadline SECONDS` and
-//! speaks [`reprise_decode_protocol`] to it.
+//! reprise-decode turns a picture file (JPEG XL or AVIF) or an SVG icon into its pixels in a
+//! process of its own, so a decoder's crash, abort or runaway allocation costs that process and
+//! never the program that asked. The program starts it as
+//! `reprise-decode --file BYTES --pixels BYTES --deadline SECONDS` for one picture, or
+//! `reprise-decode --serve` for SVG icons until it closes stdin ([`svg`]), and speaks
+//! [`reprise_decode_protocol`] to it.
 
 pub mod avif;
 #[cfg(test)]
@@ -13,6 +15,7 @@ pub mod heif;
 pub mod jxl;
 #[cfg(test)]
 mod pictures;
+pub mod svg;
 
 use std::io::{self, Read, Write};
 
