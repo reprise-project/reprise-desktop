@@ -730,6 +730,41 @@ pub(super) fn contrast_shutdown(d: i32) -> Vec<(Part, PartImage)> {
     ]
 }
 
+/// The parts [`contrast_marks`] paints.
+pub(super) const CONTRAST_MARKS: [Part; 9] = [
+    Part::StartMagnifier,
+    Part::StartClear,
+    Part::StartTriangleRight,
+    Part::StartTriangleLeft,
+    Part::StartRowArrow,
+    Part::StartRuleLeft,
+    Part::StartJumpRule,
+    Part::StartSearchRule,
+    Part::StartRuleRight,
+];
+
+/// The Start panel's glyphs and rules under a High Contrast scheme at `d`: the glyphs solid in the
+/// window text, a rule on the pane a row of it, the right column's rule a row of the face's text.
+pub(super) fn contrast_marks(cs: &crate::theme::ColorScheme, d: i32) -> Vec<(Part, PartImage)> {
+    let hex = |c: Color| u32::from_be_bytes([0, c.r, c.g, c.b]);
+    let (text, right) = (hex(cs.window_text), hex(cs.button_text));
+    let none = Insets::ZERO;
+    let mark = |m: &glyph::Mark| {
+        let c = glyph_canvas(m, &[(0, (255.0, text))], |_| 1.0, d);
+        one(c, none, d)
+    };
+    let painted = |part| match part {
+        Part::StartMagnifier => mark(&glyph::MAGNIFIER),
+        Part::StartClear => mark(&glyph::CLEAR),
+        Part::StartTriangleRight => mark(&glyph::TRIANGLE_RIGHT),
+        Part::StartTriangleLeft => mark(&glyph::TRIANGLE_LEFT),
+        Part::StartRowArrow => mark(&glyph::ARROW),
+        Part::StartRuleRight => one(rule(&[(255.0, right), (0.0, 0)]), none, 1),
+        _ => one(rule(&[(255.0, text)]), none, 1),
+    };
+    CONTRAST_MARKS.map(|part| (part, painted(part))).into()
+}
+
 pub(super) fn parts(s: &Settings, d: i32) -> Vec<(Part, PartImage)> {
     type Fixed = Vec<((i32, Mode), Vec<(Part, PartImage)>)>;
     static FIXED: Mutex<Fixed> = Mutex::new(Vec::new());

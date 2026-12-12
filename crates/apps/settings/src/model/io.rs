@@ -12,6 +12,7 @@ use super::{
 use repriseconf::config::parse_hhmm;
 use repriseconf::fields::words;
 use repriseconf::{Key, get, key as k, remove, remove_table_if_empty, set};
+use reprisekit::interface::Interface;
 use reprisekit::tr;
 use toml_edit::{Array, DocumentMut, Item, Value};
 
@@ -59,6 +60,13 @@ pub fn load(text: &str) -> Settings {
     settle_mode_keys(&mut doc);
     let mut s = defaults_in(&doc);
     repriseconf::fields::load(&doc, &fields(), &mut s);
+    // Glass under a High Contrast scheme lies on the scheme's colour, as the compositor reads it.
+    if s.interface == Interface::Glass.as_str()
+        && reprisekit::glass::contrast::Contrast::named(&s.color_scheme).is_some()
+        && get(&doc, &k("wallpaper", "image")).is_none()
+    {
+        s.wallpaper.clear();
+    }
     read_glass_optics(&doc, &mut s);
     if let Some(list) = get(&doc, &KEYBINDS).and_then(read_shortcuts) {
         use repriseconf::keybind::{NONE, layered, same};

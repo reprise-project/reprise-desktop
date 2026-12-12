@@ -1063,6 +1063,26 @@ fn wallpaper_defaults_to_none_filled() {
     assert_eq!(c.wallpaper.position, reprisekit::wallpaper::Position::Fit);
 }
 
+#[test]
+fn glass_in_a_high_contrast_scheme_has_no_default_wallpaper() {
+    let glass = Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap();
+    assert!(glass.wallpaper.image.is_some(), "Glass's own built-in");
+    for name in ["High Contrast White", "High Contrast Black"] {
+        let scheme = format!("[appearance]\ninterface = \"glass\"\ncolor_scheme = \"{name}\"\n");
+        let c = Config::parse(&scheme).unwrap();
+        assert_eq!(
+            c.wallpaper.image, None,
+            "{name}: the desktop is the scheme's colour"
+        );
+        let c = Config::parse(&format!("{scheme}[wallpaper]\nimage = \"/w/a.jpg\"\n")).unwrap();
+        assert_eq!(
+            c.wallpaper.image.as_deref(),
+            Some(Path::new("/w/a.jpg")),
+            "{name}: a picture that is set stays"
+        );
+    }
+}
+
 /// A built-in leaves `position` to the picture files a slideshow, a desktop or a monitor shows;
 /// the compositor draws the built-in itself at the screen's size.
 #[test]

@@ -369,6 +369,20 @@ fn wallpaper_water_round_trips() {
 }
 
 #[test]
+fn glass_under_a_high_contrast_scheme_shows_no_wallpaper_unless_one_is_set() {
+    let glass = "[appearance]\ninterface = \"glass\"\n";
+    assert!(!load(glass).wallpaper.is_empty(), "Glass's own built-in");
+    let scheme = format!("{glass}color_scheme = \"High Contrast Black\"\n");
+    assert_eq!(load(&scheme).wallpaper, "", "the scheme's colour");
+    let set = format!("{scheme}[wallpaper]\nimage = \"/w/a.jpg\"\n");
+    assert_eq!(
+        load(&set).wallpaper,
+        "/w/a.jpg",
+        "a picture that is set stays"
+    );
+}
+
+#[test]
 fn load_reads_the_keys_it_knows() {
     let s = load(SAMPLE);
     assert_eq!(s.terminal, "foot");

@@ -620,21 +620,17 @@ fn draw_item_row(
             }
             return;
         }
-        if selected {
-            let mark = Mark {
-                selected: true,
-                lead: focused,
-                ..Mark::default()
-            };
-            item::draw_item(
-                c,
-                p,
-                Rect::new(r.x + s, r.y, r.width - 2 * s, r.height),
-                mark,
-            );
+        let mark = Mark {
+            selected: true,
+            lead: focused,
+            ..Mark::default()
+        };
+        let row = Rect::new(r.x + s, r.y, r.width - 2 * s, r.height);
+        // A look that boxes no items marks the selected page with the highlight below.
+        if !selected || item::draw_item(c, p, row, mark) {
+            page::draw_link(c, text, s, tr, label, ink, hot, px);
+            return;
         }
-        page::draw_link(c, text, s, tr, label, ink, hot, px);
-        return;
     }
     if !selected {
         let ink = if enabled {
@@ -922,6 +918,44 @@ mod tests {
             let named =
                 (row.y..row.bottom()).any(|y| (row.x..row.right()).any(|x| c.get(x, y) == task));
             assert!(named, "focused {focused}: the name in the task ink");
+        }
+    }
+
+    #[test]
+    fn under_glass_high_contrast_the_open_page_fills_with_the_highlight() {
+        use crate::glass::contrast::Contrast;
+        let text = TextRenderer::load(&FontConfig::default());
+        let list = PageList::new(GROUPS);
+        let lay = layout(&list, FRAME, &ControlMetrics::CLASSIC);
+        let row = list
+            .rows
+            .iter()
+            .zip(&lay.rows)
+            .find_map(|(r, at)| matches!(r, Row::Page(1)).then_some(*at))
+            .expect("page 1 has a row");
+        for c in Contrast::ALL {
+            let glass = crate::glass::Settings {
+                contrast: Some(c),
+                ..Default::default()
+            };
+            let theme =
+                crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &glass);
+            let (p, cs, px) = (theme.paint(), &theme.colors, theme.fonts.size_px);
+            let mut canvas = Canvas::new(160, 140);
+            canvas.fill_rect(canvas.bounds(), cs.button_face);
+            draw(
+                &mut canvas,
+                &text,
+                &p,
+                &list,
+                &strip(1, false),
+                &lay,
+                false,
+                px,
+            );
+            let lit = (row.y..row.bottom())
+                .any(|y| (row.x..row.right()).any(|x| canvas.get(x, y) == cs.hilight.argb()));
+            assert!(lit, "{}: the open page is the highlight", c.name());
         }
     }
 
