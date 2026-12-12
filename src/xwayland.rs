@@ -9,6 +9,7 @@ mod helper;
 pub mod menus;
 mod scale;
 mod sockets;
+mod xsettings;
 
 pub use claims::Offered;
 
@@ -75,8 +76,9 @@ pub struct Xwayland {
     helper: Option<helper::Helper>,
     /// The running server's Wayland client, whose client scale `scale` sets.
     client: Option<Client>,
-    /// The `Xft.dpi` written into the running server's resources; None when none was.
-    dpi: Option<u32>,
+    /// The whole scale the running server's programs were told through `Xft.dpi` and XSETTINGS;
+    /// None when none was.
+    told: Option<u32>,
     /// The Xwayland server's pid, which End Program never kills; 0 while
     /// none is known.
     pid: i32,
@@ -138,7 +140,7 @@ impl Xwayland {
             wm: None,
             helper: None,
             client: None,
-            dpi: None,
+            told: None,
             pid: 0,
             pidfd: None,
             sockets: None,
@@ -347,7 +349,7 @@ fn spawn(state: &mut State) {
                             .and_then(|p| i32::try_from(p).ok())
                             .unwrap_or(0);
                         state.xwayland.helper = start_helper(state, display_number);
-                        state.xwayland.dpi = None;
+                        state.xwayland.told = None;
                         state.sync_x11_dpi();
                         state.selections_to_new_x11();
                     }
