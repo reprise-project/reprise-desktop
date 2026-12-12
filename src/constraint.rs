@@ -239,8 +239,8 @@ impl PointerConstraintsHandler for State {
         pointer: &PointerHandle<Self>,
         why: ConstraintRemove,
     ) {
-        // The client destroyed it, or Smithay released it as the pointer left; runs under the
-        // pointer's lock on a leave, so a lock's hint waits for the next `refresh_constraint`.
+        // The client destroyed it, or the pointer is leaving and Smithay deactivates it after this
+        // returns; runs under the pointer's lock, so a lock's hint waits for `refresh_constraint`.
         if self.pointers.constrained.as_ref() != Some(surface) {
             return;
         }
@@ -531,6 +531,35 @@ mod tests {
                 h.state.pointers.constrained.as_ref(),
                 Some(&main),
                 "confined again"
+            );
+        }
+    }
+
+    #[test]
+    fn a_pointer_lock_released_by_the_overview_puts_the_pointer_at_its_hint() {
+        for oneshot in [true, false] {
+            let mut h = crate::harness::Harness::new();
+            h.output("TEST-1", 1024, 768);
+            let mut c = h.connect();
+            let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+            let (x, y) = h.state.win(t.id).unwrap().surface_origin();
+            h.pointer_to(f64::from(x + 50), f64::from(y + 50));
+            h.lock_pointer(&mut c, t, oneshot, (120.0, 80.0));
+            h.state.refresh_constraint();
+            let main = h.state.win(t.id).unwrap().wl_surface().clone();
+            assert_eq!(h.state.pointers.constrained.as_ref(), Some(&main));
+
+            h.state.open_overview();
+            h.run_for(20);
+            h.state.refresh_constraint();
+            assert_eq!(
+                h.state.pointers.constrained, None,
+                "free under the overview"
+            );
+            assert_eq!(
+                h.state.pointer_location(),
+                p(f64::from(x + 120), f64::from(y + 80)),
+                "released at the hint, (120, 80) in the window (oneshot: {oneshot})"
             );
         }
     }
