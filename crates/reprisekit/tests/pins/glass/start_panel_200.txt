@@ -2,8 +2,8 @@ home 1 4bd45b5546c58ce2
 home 2 4320ecac9ee9bf11
 programs 1 a73739a7244e7847
 programs 2 ab75844d2e04c533
-search 1 0efa3328140d6491
-search 2 4b92909fd819c5bc
+search 1 2fd3e2299fe15401
+search 2 e08865adf4c0777c
 jump 1 c362b18c227a7c58
 jump 2 a2404362790e9594
 scrolled 1 ab6f3375c79a5cef

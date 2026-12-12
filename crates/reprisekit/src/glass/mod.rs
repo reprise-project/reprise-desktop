@@ -601,6 +601,7 @@ fn build_at(s: &Settings, scale: i32) -> crate::style::Style {
             tint::lift(s, tint::Surface::Inactive),
         ],
         accent: accent(s, tint),
+        see_through: s.see_through(),
     })
     .with_caption_title(title)
     .with_hung_veil(frame::HUNG_VEIL)

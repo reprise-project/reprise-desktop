@@ -14,6 +14,8 @@ pub struct GlassSpec {
     /// The selection colour turned to the glass colour: what a shell panel on the glass marks
     /// its focused item with.
     pub accent: Color,
+    /// Whether the backdrop shows through the glass; art painted at its size is opaque when not.
+    pub see_through: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

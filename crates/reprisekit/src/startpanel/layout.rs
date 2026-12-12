@@ -617,8 +617,17 @@ fn layout_100(p: &StartPanel) -> Layout {
             let (heads, rows) = results_placed(p);
             headers.extend(heads);
             spots.extend(rows);
-            rules.push(all_rule);
-            spots.push((Spot::SeeMore, down(narrower(at.all_programs, shift), g)));
+            // The rule and See more results keep their inset from the pane's right edge as the
+            // pane widens.
+            let widened = pane_w - (at.pane.width - shift);
+            rules.push(Rect::new(
+                all_rule.x,
+                all_rule.y,
+                all_rule.width + widened,
+                RULE_H,
+            ));
+            let see_more = down(narrower(at.all_programs, shift - widened), g);
+            spots.push((Spot::SeeMore, see_more));
         }
     }
 
@@ -1098,9 +1107,9 @@ mod tests {
         assert_eq!(l.rect(Spot::Place(0)), None);
         assert_eq!(l.picture, None);
         assert_eq!(l.rect(Spot::AllPrograms), None);
-        assert_eq!(l.rect(Spot::SeeMore), Some(Rect::new(11, 395, 246, 23)));
+        assert_eq!(l.rect(Spot::SeeMore), Some(Rect::new(11, 395, 389, 23)));
         assert!(
-            l.rules.contains(&Rect::new(20, 391, 232, 1)),
+            l.rules.contains(&Rect::new(20, 391, 375, 1)),
             "a rule over See more results"
         );
         assert_eq!(l.headers[0], (0, Rect::new(17, 26, 375, 21)));
@@ -1113,6 +1122,27 @@ mod tests {
         let clear = l.rect(Spot::Clear).expect("a clear button once typed");
         assert_eq!(hit(&l, clear.x + 2, clear.y + 2), Some(Spot::Clear));
         assert_eq!(l.rect(Spot::Shutdown), Some(Rect::new(267, 434, 72, 22)));
+    }
+
+    #[test]
+    fn the_rule_and_see_more_results_span_the_results_in_any_room() {
+        let mut p = StartPanel::new();
+        p.key(Key::Char(EditKey::Insert("x".into())));
+        p.set_results(vec![ResultGroup {
+            title: "Programs (1)".into(),
+            rows: vec![row("Xterm")],
+        }]);
+        for (room, right) in [(None, 395), (Some((340, 1000)), 324)] {
+            p.room = room;
+            let l = layout(&p);
+            let rule = *l.rules.last().expect("a rule over See more results");
+            assert_eq!(rule, Rect::new(20, 391, right - 20, 1), "in {room:?}");
+            assert_eq!(rule.right(), l.pane.right() - 7, "in {room:?}");
+            let header = l.headers[0].1;
+            assert!(rule.right() > header.right(), "in {room:?}");
+            let see_more = l.rect(Spot::SeeMore).expect("See more results");
+            assert_eq!(see_more.right(), rule.right() + 5, "in {room:?}");
+        }
     }
 
     #[test]
@@ -1359,6 +1389,12 @@ mod tests {
         assert_eq!(l.pane.width, 250);
         assert_eq!(l.headers, [(0, Rect::new(17, 26, 238, 21))]);
         assert_eq!(l.rect(Spot::Result(0, 0)), Some(Rect::new(25, 47, 230, 21)));
+        assert!(
+            l.rules.iter().any(|r| (r.x, r.width) == (20, 232)),
+            "the rule over See more results keeps the pane's width: {:?}",
+            l.rules
+        );
+        assert_eq!(l.rect(Spot::SeeMore).map(|r| r.width), Some(246));
         assert!(l.rect(Spot::Place(3)).is_some(), "the places stay");
         assert!(l.picture.is_some(), "the picture stays");
     }
