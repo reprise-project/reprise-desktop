@@ -500,22 +500,17 @@ fn render_set_sheet() {
 }
 
 #[test]
-fn a_page_opens_on_read_only() {
+fn a_page_opens_on_its_name_field_with_the_name_selected() {
     let focused = |f: &Form| f.focus().map(|i| f.items[i].id);
-    for (mut p, _) in [page(false), page(true), set_page(false)] {
-        assert_eq!(focused(&p), Some(READ_ONLY));
-        if p.item(NAME).is_some() {
-            let back = if p.item(CHANGE).is_some() { 2 } else { 1 };
-            for _ in 0..back {
-                p.key(Key::Tab { back: true });
-            }
-            assert_eq!(focused(&p), Some(NAME));
-            let Some(Control::Edit { edit, .. }) = p.item(NAME).map(|i| &i.control) else {
-                panic!("the name field");
-            };
-            assert_eq!(edit.selected_text(), "New Folder");
-        }
+    for (p, _) in [page(false), page(true)] {
+        assert_eq!(focused(&p), Some(NAME));
+        let Some(Control::Edit { edit, .. }) = p.item(NAME).map(|i| &i.control) else {
+            panic!("the name field");
+        };
+        assert_eq!(edit.selected_text(), "New Folder");
     }
+    let (set, _) = set_page(false);
+    assert_eq!(focused(&set), Some(READ_ONLY), "a set has no name field");
 }
 
 #[test]

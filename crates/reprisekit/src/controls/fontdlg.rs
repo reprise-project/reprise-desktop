@@ -142,20 +142,22 @@ fn build(families: &[String], pick: &Pick, family_only: bool) -> Form {
         false => FAMILY_W,
     };
     let labelled = |id, x, w, text: &str| Item::label_at(id, x, LABEL_Y, w, text);
-    let edit = |id, x, w, text: &str| Item::edit(id, Rect::new(x, EDIT_Y, w, EDIT_H), text, true);
+    let edit = |id, list, x, w, text: &str| {
+        Item::edit(id, Rect::new(x, EDIT_Y, w, EDIT_H), text, true).steers(list)
+    };
     let mut items = vec![
         labelled("familylabel", MARGIN, family_w, &tr!("fontdlg-font")),
-        edit(FAMILY, MARGIN, family_w, &pick.family),
+        edit(FAMILY, FAMILY_LIST, MARGIN, family_w, &pick.family),
         list(FAMILY_LIST, MARGIN, family_w, families.to_vec(), family_at)
             .named(tr!("fontdlg-font-list")),
     ];
     if !family_only {
         items.extend([
             labelled("stylelabel", STYLE_X, STYLE_W, &tr!("fontdlg-style")),
-            edit(STYLE, STYLE_X, STYLE_W, &pick.style.label()),
+            edit(STYLE, STYLE_LIST, STYLE_X, STYLE_W, &pick.style.label()),
             list(STYLE_LIST, STYLE_X, STYLE_W, styles, style_at).named(tr!("fontdlg-style-list")),
             labelled("sizelabel", SIZE_X, SIZE_W, &tr!("fontdlg-size")),
-            edit(SIZE, SIZE_X, SIZE_W, &pick.size.to_string()),
+            edit(SIZE, SIZE_LIST, SIZE_X, SIZE_W, &pick.size.to_string()),
             list(SIZE_LIST, SIZE_X, SIZE_W, sizes, size_at).named(tr!("fontdlg-size-list")),
         ]);
     }
@@ -223,8 +225,9 @@ fn row_for(f: &Form, id: &str, typed: &str) -> Option<usize> {
         .or_else(|| names().position(|n| n.starts_with(&typed)))
 }
 
-/// Keeps a field and its list agreeing after the form gave out `ev`: a row picked writes its
-/// text into the field, text typed picks the list's first row it starts.
+/// Keeps a field and its list agreeing after the form gave out `ev`: a row picked (in the list,
+/// or by Up and Down in the field) writes its text into the field, text typed picks the list's
+/// first row it starts.
 pub fn follow(f: &mut Form, ev: &form::Event) {
     match *ev {
         form::Event::Changed(id @ (FAMILY_LIST | STYLE_LIST | SIZE_LIST)) => {
@@ -235,6 +238,9 @@ pub fn follow(f: &mut Form, ev: &form::Event) {
             };
             if let Some(text) = row_text(f, id) {
                 f.show_edit_text(field, &text);
+                if f.focus() == f.index_of(field) {
+                    f.select_edit_text(field);
+                }
             }
         }
         form::Event::Changed(id @ (FAMILY | STYLE | SIZE)) => {
@@ -409,6 +415,38 @@ mod tests {
         f.show_edit_text(SIZE, "0");
         follow(&mut f, &form::Event::Changed(SIZE));
         assert_eq!(super::pick(&f), None, "no font is 0 points");
+    }
+
+    #[test]
+    fn up_and_down_in_a_field_step_its_list_and_fill_the_field_selected() {
+        let mut f = form(&families(), &tahoma(Style::Regular, 10));
+        let step = |f: &mut Form, field: &str, key: form::Key| {
+            f.focus_id(field);
+            let ev = f.key(key);
+            follow(f, &ev);
+        };
+        let selected_text = |f: &Form, id: &str| match f.item(id).map(|i| &i.control) {
+            Some(Control::Edit { edit, .. }) => edit.selected_text().to_string(),
+            _ => panic!("{id} is a field"),
+        };
+        step(&mut f, FAMILY, form::Key::Down);
+        assert_eq!(family(&f).as_deref(), Some("Verdana"));
+        assert_eq!(f.edit_text(FAMILY), "Verdana");
+        step(&mut f, FAMILY, form::Key::Up);
+        assert_eq!(f.edit_text(FAMILY), "Tahoma");
+        step(&mut f, FAMILY, form::Key::PageUp);
+        assert_eq!(f.edit_text(FAMILY), "Arial");
+        assert_eq!(selected_text(&f, FAMILY), "Arial");
+
+        step(&mut f, STYLE, form::Key::Down);
+        assert_eq!(f.edit_text(STYLE), Style::ALL[1].label());
+        assert_eq!(super::pick(&f).map(|p| p.style), Some(Style::ALL[1]));
+
+        step(&mut f, SIZE, form::Key::Down);
+        assert_eq!(f.edit_text(SIZE), "11");
+        assert_eq!(super::pick(&f).map(|p| p.size), Some(11));
+        assert_eq!(f.focus(), f.index_of(SIZE), "the field keeps the keyboard");
+        assert_eq!(selected_text(&f, SIZE), "11");
     }
 
     #[test]

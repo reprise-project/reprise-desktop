@@ -329,9 +329,7 @@ pub fn general_page(
             }
         }
     }
-    let mut form = Form::new(items).set_in(subject.font());
-    form.focus_id(READ_ONLY);
-    (form, height)
+    (Form::new(items).set_in(subject.font()), height)
 }
 
 pub fn typed_name(page: &Form) -> &str {

@@ -3574,15 +3574,25 @@ struct Lazy {
 impl Explorer {
     /// While the file list holds the window's keyboard, the keyboard is on an entry (the first
     /// when none is focused, left unselected) and the focus rectangle shows on it once a key has
-    /// come. Whether either changed.
+    /// come; the Folders tree shows its rectangle the same way. Whether any of them changed.
     fn sync_view_keyboard(&mut self) -> bool {
         let held = self.focus == Focus::View && self.keyboard;
-        let before = (self.sv.selection.focus, self.sv.focus_ring);
+        let before = (
+            self.sv.selection.focus,
+            self.sv.focus_ring,
+            self.tree.focus_ring,
+        );
         if held {
             self.sv.selection.enter(self.sv.entries.len());
         }
         self.sv.focus_ring = held && self.focus_cue;
-        before != (self.sv.selection.focus, self.sv.focus_ring)
+        self.tree.focus_ring = self.focus == Focus::Tree && self.keyboard && self.focus_cue;
+        before
+            != (
+                self.sv.selection.focus,
+                self.sv.focus_ring,
+                self.tree.focus_ring,
+            )
     }
 
     /// An event on window `win`. After every event the preview window follows the selection, a
@@ -3766,7 +3776,11 @@ fn route(ex: &mut Explorer, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
                     || tipped
                     || matches!(
                         ex.focus,
-                        Focus::Address | Focus::Search | Focus::Commands | Focus::View
+                        Focus::Address
+                            | Focus::Search
+                            | Focus::Commands
+                            | Focus::View
+                            | Focus::Tree
                     ),
                 ..Reply::none()
             }
@@ -3954,10 +3968,10 @@ impl App for Lazy {
         }
         ex.main_size = ctx.size;
         ex.status.grip = !ctx.maximized;
-        // A look that boxes its items greys the unfocused pane's selection; Classic keeps the
-        // highlight.
+        // The tree greys its selection without the keyboard in every look; the file list greys
+        // its only in a look that boxes its items.
         let boxed = item::boxed(&ctx.theme.paint());
-        ex.tree.inactive = boxed && ex.focus != Focus::Tree;
+        ex.tree.inactive = ex.focus != Focus::Tree || !ex.keyboard;
         ex.sv.inactive = boxed && ex.focus != Focus::View;
         // Thumbnails follow the view's scroll and size, which every frame shows.
         ex.request_thumbs(ctx);
