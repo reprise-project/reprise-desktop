@@ -1729,6 +1729,28 @@ fn a_picture_pasted_under_flip_and_rotate_is_flipped_with_the_rest() {
 }
 
 #[test]
+fn delete_with_ctrl_or_alt_held_clears_no_selection() {
+    let mut ctx = test_ctx();
+    let mut p = Paint::new(None);
+    p.doc.img = Bitmap::new(40, 30, WHITE);
+    p.command(menu::title::EDIT, menu::row::SELECT_ALL, &ctx);
+    for (ctrl, alt) in [(true, true), (true, false), (false, true)] {
+        for shift in [false, true] {
+            let k = Event::Key(KeyInput {
+                sym: keysym::DELETE,
+                utf8: None,
+                mods: Mods { ctrl, shift, alt },
+                edit: None,
+            });
+            p.event(MAIN, k, &mut ctx);
+            assert!(p.doc.sel.is_some(), "{ctrl} {shift} {alt}");
+        }
+    }
+    p.event(MAIN, key(keysym::DELETE, false), &mut ctx);
+    assert!(p.doc.sel.is_none(), "a bare Delete clears the selection");
+}
+
+#[test]
 fn the_status_bar_shows_the_pointer_and_the_selection_size() {
     let mut ctx = test_ctx();
     let mut p = Paint::new(None);

@@ -403,7 +403,7 @@ impl Queue {
             return redraw(moved);
         }
         match k.sym {
-            keysym::DELETE | keysym::KP_DELETE => match self.selected_job() {
+            _ if k.is_delete() => match self.selected_job() {
                 Some(j) => Outcome::Job(j.id, cancel_op(j)),
                 None => Outcome::None,
             },
@@ -631,6 +631,27 @@ mod tests {
         assert_eq!(
             q.key(&key(keysym::DELETE), &s, &ctx),
             Outcome::Job(3, JobOp::Remove)
+        );
+    }
+
+    #[test]
+    fn delete_with_ctrl_or_alt_held_cancels_no_document() {
+        let ctx = ctx();
+        let s = snap();
+        let mut q = Queue::new("Laser");
+        q.refresh(&s);
+        let (x, y) = row_point(&q, &ctx, 1);
+        q.press(one(x, y), BTN_LEFT, &s, &ctx);
+        for (ctrl, alt) in [(true, true), (true, false), (false, true)] {
+            for shift in [false, true] {
+                let mut k = key(keysym::DELETE);
+                k.mods = repriseapp::Mods { ctrl, shift, alt };
+                assert_eq!(q.key(&k, &s, &ctx), Outcome::None, "{:?}", k.mods);
+            }
+        }
+        assert_eq!(
+            q.key(&key(keysym::DELETE), &s, &ctx),
+            Outcome::Job(2, JobOp::Cancel)
         );
     }
 

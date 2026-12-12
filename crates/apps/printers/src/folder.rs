@@ -661,7 +661,7 @@ impl Folder {
         match (k.sym, name) {
             (keysym::RETURN | keysym::KP_ENTER, Some(n)) if k.mods.alt => Outcome::Properties(n),
             (keysym::RETURN | keysym::KP_ENTER, Some(n)) => Outcome::Open(n),
-            (keysym::DELETE | keysym::KP_DELETE, Some(n)) => Outcome::Delete(n),
+            (_, Some(n)) if k.is_delete() => Outcome::Delete(n),
             (keysym::F2, Some(_)) => self.begin_rename(),
             (keysym::F5, _) => Outcome::Refresh,
             (keysym::MENU, _) => self.menu_key(r, s, ctx),
@@ -1138,6 +1138,25 @@ mod tests {
         f.press(one(at.0, at.1), BTN_MIDDLE, &s, &ctx);
         f.key(&key(keysym::ESCAPE), &s, &ctx);
         assert_eq!(f.paste("late", &s), Outcome::None, "the box closed");
+    }
+
+    #[test]
+    fn delete_with_ctrl_or_alt_held_deletes_no_printer() {
+        let ctx = ctx();
+        let s = snap();
+        let mut f = folder(None);
+        assert_eq!(f.key(&key(keysym::DOWN), &s, &ctx), Outcome::Redraw);
+        for (ctrl, alt) in [(true, true), (true, false), (false, true)] {
+            for shift in [false, true] {
+                let mut k = key(keysym::DELETE);
+                k.mods = repriseapp::Mods { ctrl, shift, alt };
+                assert_eq!(f.key(&k, &s, &ctx), Outcome::None, "{:?}", k.mods);
+            }
+        }
+        assert_eq!(
+            f.key(&key(keysym::DELETE), &s, &ctx),
+            Outcome::Delete("Inkjet".into())
+        );
     }
 
     #[test]

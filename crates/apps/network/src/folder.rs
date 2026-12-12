@@ -717,12 +717,10 @@ impl Folder {
             keysym::MENU => self.keyboard_menu(list_r, s, ctx),
             keysym::F10 if k.mods.shift => self.keyboard_menu(list_r, s, ctx),
             keysym::F2 => self.begin_rename(s),
-            keysym::DELETE | keysym::KP_DELETE => {
-                match self.list.selected().and_then(|i| self.rows.get(i)) {
-                    Some(Row::Vpn(conn)) => Outcome::VpnDelete(conn.clone()),
-                    _ => Outcome::None,
-                }
-            }
+            _ if k.is_delete() => match self.list.selected().and_then(|i| self.rows.get(i)) {
+                Some(Row::Vpn(conn)) => Outcome::VpnDelete(conn.clone()),
+                _ => Outcome::None,
+            },
             _ => Outcome::None,
         }
     }
@@ -1552,6 +1550,31 @@ mod tests {
             Outcome::OpenStatus("/dev/1".into())
         );
         assert_eq!(f.key(&key(keysym::DELETE), &s, &ctx), Outcome::None);
+    }
+
+    #[test]
+    fn delete_with_ctrl_or_alt_held_deletes_no_vpn() {
+        let ctx = ctx();
+        let s = snapshot();
+        let mut f = folder();
+        let (x, y) = row_point(&f, &ctx, 2);
+        f.press(one(x, y), BTN_LEFT, &s, &ctx);
+        let key = |ctrl, shift, alt| KeyInput {
+            sym: keysym::DELETE,
+            utf8: None,
+            mods: repriseapp::Mods { ctrl, shift, alt },
+            edit: None,
+        };
+        for (ctrl, alt) in [(true, true), (true, false), (false, true)] {
+            for shift in [false, true] {
+                let k = key(ctrl, shift, alt);
+                assert_eq!(f.key(&k, &s, &ctx), Outcome::None, "{:?}", k.mods);
+            }
+        }
+        assert_eq!(
+            f.key(&key(false, false, false), &s, &ctx),
+            Outcome::VpnDelete("/settings/7".into())
+        );
     }
 
     #[test]
