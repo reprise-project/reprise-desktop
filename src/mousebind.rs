@@ -19,7 +19,7 @@ use repriseconf::keybind::Mouse;
 /// toward the next notch while a bind holds it.
 #[derive(Debug, Default)]
 pub struct MouseBinds {
-    held: Vec<u32>,
+    pub(crate) held: Vec<u32>,
     wheel: [Carry; 2],
 }
 

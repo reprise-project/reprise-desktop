@@ -361,7 +361,7 @@ impl State {
         Some((self.layout_box(Some(&l.output)), (at.x, at.y)))
     }
 
-    fn layer_of(&self, surface: &WlSurface) -> Option<&LayerSurface> {
+    pub(crate) fn layer_of(&self, surface: &WlSurface) -> Option<&LayerSurface> {
         self.layers_shell
             .surfaces
             .iter()

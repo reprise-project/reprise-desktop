@@ -258,6 +258,19 @@ impl Shell {
         Ok(())
     }
 
+    /// Writes where pointer and keyboard input goes now to the compositor's log and answers
+    /// with the same lines ([`crate::inputdump`]).
+    async fn dump_input(
+        &self,
+        #[zbus(connection)] conn: &Connection,
+        #[zbus(header)] hdr: Header<'_>,
+    ) -> zbus::fdo::Result<String> {
+        self.host_only.check(conn, &hdr).await?;
+        let (reply, answer) = async_channel::bounded(1);
+        emit(&self.events, self.eventfd, TrayEvent::DumpInput(reply));
+        Ok(answer.recv().await.unwrap_or_default())
+    }
+
     /// Starts or stops a recording of the screen under the pointer, as the record-screen bind
     /// does: the Screen Recorder. False when it started or stopped no recording, or for a logind
     /// `session` this compositor does not run in.

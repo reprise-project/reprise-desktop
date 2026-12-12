@@ -183,6 +183,38 @@ pub enum MenuKind {
     },
 }
 
+impl MenuKind {
+    /// The variant's name, for [`crate::inputdump`].
+    pub fn name(&self) -> &'static str {
+        match self {
+            MenuKind::Entries(_) => "Entries",
+            MenuKind::Groups { .. } => "Groups",
+            MenuKind::Programs(_) => "Programs",
+            MenuKind::Documents { .. } => "Documents",
+            MenuKind::Tray { .. } => "Tray",
+            MenuKind::Window { .. } => "Window",
+            MenuKind::Taskbar { .. } => "Taskbar",
+            MenuKind::Quick { .. } => "Quick",
+            MenuKind::Desktop { .. } => "Desktop",
+            MenuKind::File { .. } => "File",
+            MenuKind::WindowList { .. } => "WindowList",
+            MenuKind::JumpList { .. } => "JumpList",
+            MenuKind::NotifyActions { .. } => "NotifyActions",
+            MenuKind::NotifyProgram(_) => "NotifyProgram",
+            MenuKind::Layouts => "Layouts",
+            MenuKind::NightLight(_) => "NightLight",
+            MenuKind::GreeterPower(_) => "GreeterPower",
+            MenuKind::LockPower(_) => "LockPower",
+            MenuKind::RestartInto(_) => "RestartInto",
+            MenuKind::Dnd(_) => "Dnd",
+            MenuKind::StartPanel { .. } => "StartPanel",
+            MenuKind::TaskOverflow { .. } => "TaskOverflow",
+            MenuKind::QuickOverflow { .. } => "QuickOverflow",
+            MenuKind::Edit { .. } => "Edit",
+        }
+    }
+}
+
 /// What row `idx` of a menu stands for, resolved through the kind's own parallel
 /// vector; `State::menu_activate` is a match over this.
 #[derive(Clone, Debug, PartialEq)]

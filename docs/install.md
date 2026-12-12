@@ -27,7 +27,13 @@ From a terminal, Reprise and its programs log to stderr. Set `REPRISE_LOG_STDERR
 
 Panics log backtraces at error priority. Run `journalctl --user -b -t reprise -p err` to inspect a crash, or add `-b -1` for the previous boot. See [features](features.md).
 
-Logs record app id, window id, and pid. They omit window titles, notification text, clipboard contents, typed text, and what is playing.
+When clicks or keys stop working, this command logs where input goes now and prints the same lines. It shows the surface under the pointer, pointer grabs, held buttons, open menus and popups, and keyboard focus:
+
+    busctl --user call org.reprise.Tray /org/reprise/Tray org.reprise.Tray DumpInput
+
+With `RUST_LOG=reprise=debug`, a press on the taskbar that something else takes also logs what took it.
+
+Logs record app id, window id, pid, and program name. They omit window titles, notification text, clipboard contents, typed text, and what is playing.
 
 ## Install a package
 
