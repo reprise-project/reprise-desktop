@@ -7,6 +7,7 @@
 use std::path::Path;
 
 use reprisekit::icon::premultiply;
+use reprisekit::icontheme::png_to_canvas_resampled;
 use reprisekit::raster::Canvas;
 
 mod dpi;
@@ -175,31 +176,66 @@ impl ImageDecoder for ImageCrateDecoder {
     }
 
     fn decode(&self, bytes: &[u8], max: (u32, u32), budget: Budget) -> Result<Decoded, Unread> {
-        use image::DynamicImage as D;
         use image::ImageDecoder as _;
+        use image::metadata::Orientation;
         let mut decoder = open_capped(bytes, budget.pixels)?;
-        let orientation = decoder
-            .orientation()
-            .unwrap_or(image::metadata::Orientation::NoTransforms);
-        let mut img = D::from_decoder(decoder).map_err(|_| Unread::Unreadable)?;
-        img.apply_orientation(orientation);
-        let (width, height) = (img.width(), img.height());
-        let (fw, fh) = reprisekit::raster::fit_size(width, height, max);
-        // The 8-bit layouts resample from the decoded buffer as it is; only
-        // the rest pay for an RGBA8 copy.
-        let canvas = match &img {
-            D::ImageRgb8(i) => fit_buffer(i, fw, fh),
-            D::ImageRgba8(i) => fit_buffer(i, fw, fh),
-            D::ImageLuma8(i) => fit_buffer(i, fw, fh),
-            D::ImageLumaA8(i) => fit_buffer(i, fw, fh),
-            other => fit_buffer(&other.to_rgba8(), fw, fh),
-        };
-        Ok(Decoded {
-            canvas,
-            width,
-            height,
-        })
+        let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
+        if orientation == Orientation::NoTransforms
+            && let Some(fitted) = png_fitted(bytes, decoder.dimensions(), max)
+        {
+            return Ok(fitted);
+        }
+        decode_whole(decoder, orientation, max)
     }
+}
+
+/// `decoder`'s whole picture, turned upright by `orientation`, then fitted to `max`.
+fn decode_whole(
+    decoder: impl image::ImageDecoder,
+    orientation: image::metadata::Orientation,
+    max: (u32, u32),
+) -> Result<Decoded, Unread> {
+    use image::DynamicImage as D;
+    let mut img = D::from_decoder(decoder).map_err(|_| Unread::Unreadable)?;
+    img.apply_orientation(orientation);
+    let (width, height) = (img.width(), img.height());
+    let (fw, fh) = reprisekit::raster::fit_size(width, height, max);
+    // The 8-bit layouts resample from the decoded buffer as it is; only
+    // the rest pay for an RGBA8 copy.
+    let canvas = match &img {
+        D::ImageRgb8(i) => fit_buffer(i, fw, fh),
+        D::ImageRgba8(i) => fit_buffer(i, fw, fh),
+        D::ImageLuma8(i) => fit_buffer(i, fw, fh),
+        D::ImageLumaA8(i) => fit_buffer(i, fw, fh),
+        other => fit_buffer(&other.to_rgba8(), fw, fh),
+    };
+    Ok(Decoded {
+        canvas,
+        width,
+        height,
+    })
+}
+
+/// A `width` x `height` PNG larger than its fit to `max`, decoded row by row straight into the
+/// fit. None for a picture that decodes whole: one that fits as it is, an interlaced one, or one
+/// of 16 bits a channel (the row decoder keeps a sample's high byte, the whole decode rounds).
+fn png_fitted(bytes: &[u8], (width, height): (u32, u32), max: (u32, u32)) -> Option<Decoded> {
+    const SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
+    let ihdr = bytes.strip_prefix(SIGNATURE)?.get(4..21)?;
+    let (depth, interlace) = (ihdr[12], ihdr[16]);
+    if !ihdr.starts_with(b"IHDR") || depth > 8 || interlace != 0 {
+        return None;
+    }
+    let (fw, fh) = reprisekit::raster::fit_size(width, height, max);
+    if (fw, fh) == (width, height) {
+        return None;
+    }
+    let canvas = png_to_canvas_resampled(bytes, u32::MAX, |_, _| (fw, fh)).ok()?;
+    ((canvas.width, canvas.height) == (fw, fh)).then_some(Decoded {
+        canvas,
+        width,
+        height,
+    })
 }
 
 pub use reprisefs::imagesize::{is_avif, is_jxl};
@@ -772,5 +808,193 @@ mod tests {
             "bottom is blue: {:08x}",
             decoded.canvas.get(1, 6)
         );
+    }
+
+    /// A `w` x `h` PNG of `color` and `depth`: its left half flat, its right half noise, so a
+    /// box straddling the edge or a sample off by one shows.
+    fn layout_png(
+        w: u32,
+        h: u32,
+        color: png::ColorType,
+        depth: png::BitDepth,
+        extra: impl FnOnce(&mut png::Encoder<&mut Vec<u8>>),
+    ) -> Vec<u8> {
+        let bits = depth as usize;
+        let samples = color.samples();
+        let mut data = Vec::new();
+        for y in 0..h {
+            let mut row = Vec::new();
+            for x in 0..w {
+                for c in 0..samples {
+                    let v = if x < w / 2 {
+                        0x9A + c as u32 * 0x11
+                    } else {
+                        (x * 31 + y * 17 + c as u32 * 7).wrapping_mul(2_654_435_761) >> 13
+                    };
+                    row.push(v);
+                }
+            }
+            match bits {
+                16 => data.extend(row.iter().flat_map(|&v| ((v * 257) as u16).to_be_bytes())),
+                8 => data.extend(row.iter().map(|&v| v as u8)),
+                _ => {
+                    let mask = (1u32 << bits) - 1;
+                    let mut packed = vec![0u8; (row.len() * bits).div_ceil(8)];
+                    for (i, v) in row.iter().enumerate() {
+                        let at = i * bits;
+                        packed[at / 8] |= ((v & mask) as u8) << (8 - bits - at % 8);
+                    }
+                    data.extend(packed);
+                }
+            }
+        }
+        if color == png::ColorType::Indexed {
+            for v in data.iter_mut() {
+                *v %= 16;
+            }
+        }
+        let mut bytes = Vec::new();
+        {
+            let mut enc = png::Encoder::new(&mut bytes, w, h);
+            enc.set_color(color);
+            enc.set_depth(depth);
+            extra(&mut enc);
+            let mut writer = enc.write_header().unwrap();
+            writer.write_image_data(&data).unwrap();
+        }
+        bytes
+    }
+
+    /// The decode today's whole path gives: the `image` crate's picture, then fitted.
+    fn whole(bytes: &[u8], max: (u32, u32)) -> Decoded {
+        use image::ImageDecoder as _;
+        let mut decoder = open_capped(bytes, MAX_DECODED_BYTES).unwrap();
+        let orientation = decoder.orientation().unwrap();
+        decode_whole(decoder, orientation, max).unwrap()
+    }
+
+    #[test]
+    fn a_png_larger_than_its_fit_decodes_row_by_row_to_the_whole_decodes_pixels() {
+        use png::{BitDepth as D, ColorType as C};
+        let palette: Vec<u8> = (0..16u8)
+            .flat_map(|i| [i * 16, 255 - i * 9, i * 5])
+            .collect();
+        let alphas: Vec<u8> = (0..16u8).map(|i| i * 17).collect();
+        let cases = [
+            ("rgb", C::Rgb, D::Eight, None, None),
+            ("rgba", C::Rgba, D::Eight, None, None),
+            ("grey", C::Grayscale, D::Eight, None, None),
+            ("grey alpha", C::GrayscaleAlpha, D::Eight, None, None),
+            ("grey 4-bit", C::Grayscale, D::Four, None, None),
+            (
+                "rgb with a transparent colour",
+                C::Rgb,
+                D::Eight,
+                None,
+                Some([0, 0x9A, 0, 0xAB, 0, 0xBC].as_slice()),
+            ),
+            (
+                "palette",
+                C::Indexed,
+                D::Eight,
+                Some(palette.as_slice()),
+                None,
+            ),
+            (
+                "palette with alpha",
+                C::Indexed,
+                D::Eight,
+                Some(palette.as_slice()),
+                Some(alphas.as_slice()),
+            ),
+        ];
+        for (name, color, depth, plte, trns) in cases {
+            for (w, h, max) in [
+                (300, 200, (96, 96)),
+                (37, 251, (16, 16)),
+                (90, 60, (89, 60)),
+            ] {
+                let bytes = layout_png(w, h, color, depth, |enc| {
+                    if let Some(p) = plte {
+                        enc.set_palette(p.to_vec());
+                    }
+                    if let Some(t) = trns {
+                        enc.set_trns(t.to_vec());
+                    }
+                });
+                let fitted = png_fitted(&bytes, (w, h), max)
+                    .unwrap_or_else(|| panic!("{name} {w}x{h} decodes row by row"));
+                let whole = whole(&bytes, max);
+                assert_eq!(
+                    (fitted.width, fitted.height),
+                    (w, h),
+                    "{name}: the source's size"
+                );
+                assert_eq!(
+                    (fitted.canvas.width, fitted.canvas.height),
+                    (whole.canvas.width, whole.canvas.height),
+                    "{name} {w}x{h}: the fit"
+                );
+                assert!(
+                    fitted.canvas.pixels == whole.canvas.pixels,
+                    "{name} {w}x{h}: the whole decode's pixels"
+                );
+                let decoded = ImageCrateDecoder
+                    .decode(&bytes, max, Budget::THUMBNAIL)
+                    .unwrap();
+                assert!(
+                    decoded.canvas.pixels == whole.canvas.pixels,
+                    "{name}: through the decoder"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_png_that_fits_a_16_bit_one_or_a_turned_one_keeps_the_whole_decode() {
+        use png::{BitDepth as D, ColorType as C};
+        let small = layout_png(90, 60, C::Rgba, D::Eight, |_| {});
+        assert!(
+            png_fitted(&small, (90, 60), (96, 96)).is_none(),
+            "it fits as it is"
+        );
+
+        let deep = layout_png(300, 200, C::Rgba, D::Sixteen, |_| {});
+        assert!(
+            png_fitted(&deep, (300, 200), (96, 96)).is_none(),
+            "16 bits a channel"
+        );
+        let decoded = ImageCrateDecoder
+            .decode(&deep, (96, 96), Budget::THUMBNAIL)
+            .unwrap();
+        assert!(decoded.canvas.pixels == whole(&deep, (96, 96)).canvas.pixels);
+        let rows = reprisekit::icontheme::png_to_canvas_resampled(&deep, 300, |_, _| (96, 64));
+        assert!(
+            rows.unwrap().pixels != decoded.canvas.pixels,
+            "a row decode of 16 bits gives other pixels"
+        );
+
+        // Orientation (0x0112) 6: the picture is shown a quarter turn clockwise.
+        let exif = [
+            b'M', b'M', 0, 42, 0, 0, 0, 8, 0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, 6, 0, 0, 0, 0, 0,
+            0,
+        ];
+        let mut turned = Vec::new();
+        {
+            let data = vec![0x40u8; 300 * 200 * 4];
+            let mut enc = png::Encoder::new(&mut turned, 300, 200);
+            enc.set_color(C::Rgba);
+            let mut writer = enc.write_header().unwrap();
+            writer
+                .write_chunk(png::chunk::ChunkType(*b"eXIf"), &exif)
+                .unwrap();
+            writer.write_image_data(&data).unwrap();
+        }
+        let decoded = ImageCrateDecoder
+            .decode(&turned, (96, 96), Budget::THUMBNAIL)
+            .unwrap();
+        assert_eq!((decoded.width, decoded.height), (200, 300), "upright");
+        assert_eq!((decoded.canvas.width, decoded.canvas.height), (64, 96));
+        assert!(decoded.canvas.pixels == whole(&turned, (96, 96)).canvas.pixels);
     }
 }
