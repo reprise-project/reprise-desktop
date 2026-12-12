@@ -125,6 +125,9 @@ struct AccountsApp {
     rd_password: Option<RdPasswordDialog>,
     /// Open your Properties on Password once the accounts are read.
     open_yours: bool,
+    /// The program is your Properties alone: the list stays hidden and Accounts ends with the
+    /// sheet. Dropped, showing the list, when the read finds no account of yours.
+    sheet_only: bool,
     /// Ask Delete Account? for this account at the next event, once its Log Off is done.
     remove_next: Option<u32>,
     fingers: fingers::Fingers,
@@ -162,6 +165,7 @@ impl AccountsApp {
             sources: remote::Sources::default(),
             rd_password: None,
             open_yours: false,
+            sheet_only: false,
             remove_next: None,
             fingers: fingers::Fingers::default(),
             finger_sources: fingers::Sources::default(),
@@ -169,6 +173,12 @@ impl AccountsApp {
             closing: false,
             nav_menu: None,
         }
+    }
+
+    /// Whether Accounts ends once its jobs land: its window closed, or, run as the sheet alone, the
+    /// sheet closed.
+    fn ending(&self) -> bool {
+        self.closing || (self.sheet_only && !self.open_yours && self.props.is_none())
     }
 
     /// Whether an AccountsService job (your own password's `passwd` run among them) or a
@@ -722,12 +732,15 @@ impl AccountsApp {
                 (None, _) => self.fail(why),
             }
         }
-        if std::mem::take(&mut self.open_yours)
-            && let Some(uid) = self.users.rows.iter().find(|u| u.you).map(|u| u.uid)
-        {
-            self.open_props(uid);
-            if let Some(p) = &mut self.props {
-                p.sheet.tabs.open = props::TAB_PASSWORD;
+        if std::mem::take(&mut self.open_yours) {
+            match self.users.rows.iter().find(|u| u.you).map(|u| u.uid) {
+                Some(uid) => {
+                    self.open_props(uid);
+                    if let Some(p) = &mut self.props {
+                        p.sheet.tabs.open = props::TAB_PASSWORD;
+                    }
+                }
+                None => self.sheet_only = false,
             }
         }
         true
@@ -1292,7 +1305,7 @@ impl App for AccountsApp {
             .restyle(page::inks(&self.forms.paint()).is_some());
         self.sync_row(ctx);
         let mut reply = self.dispatch(win, ev, ctx);
-        reply.quit |= self.closing && !self.working() && !self.error.is_shown();
+        reply.quit |= self.ending() && !self.working() && !self.error.is_shown();
         let (w, h) = self.forms.text.size(self.users.client());
         let size = (w, h + self.users.row_height());
         if reply.ask_size(&mut self.asked, size) {
@@ -1383,7 +1396,7 @@ impl repriseapp::Extended for AccountsApp {
     }
 
     fn hidden(&self) -> bool {
-        self.closing
+        self.closing || self.sheet_only
     }
 
     /// The dialogs raised from the Properties sheet cover it; a box covers the window it was
@@ -1509,11 +1522,12 @@ impl AccountsApp {
 }
 
 /// Runs the program; `args` are the command line after the program's name.
-/// `--remote-password` opens your Properties on Password.
+/// `--remote-password` opens your Properties on Password alone, and Accounts ends with it.
 pub fn main(args: Vec<std::ffi::OsString>) {
     reprisebus::journal::init_logger(reprisebus::journal::PROGRAM_FILTER);
     let mut app = AccountsApp::new();
     app.open_yours = args.iter().any(|a| a == "--remote-password");
+    app.sheet_only = app.open_yours;
     repriseapp::run(Box::new(app)).unwrap_or_else(|e| e.exit());
 }
 
@@ -2349,6 +2363,42 @@ mod tests {
         app.open_props(1000);
         app.event(MAIN, Event::Wake, &mut test_ctx());
         assert_eq!(app.props.as_ref().unwrap().user.password_mode, Empty);
+    }
+
+    /// Accounts as `--remote-password` starts it, the accounts read.
+    fn password_alone(rows: Vec<User>, ctx: &mut Ctx) -> AccountsApp {
+        let mut app = stub_accounts(rows, acct::PasswordMode::Regular);
+        app.open_yours = true;
+        app.sheet_only = true;
+        app.run(Vec::new(), After::Read);
+        app.event(MAIN, Event::Wake, ctx);
+        app
+    }
+
+    #[test]
+    fn the_password_command_shows_only_your_sheet_and_ends_when_it_closes() {
+        use acct::PasswordMode::Regular;
+        let mut ctx = test_ctx();
+        let mut app = password_alone(vec![you_with(Regular)], &mut ctx);
+        let p = app.props.as_ref().expect("your sheet opens");
+        assert_eq!(p.sheet.tabs.open, props::TAB_PASSWORD);
+        assert!(
+            repriseapp::Extended::hidden(&app),
+            "the list window stays hidden"
+        );
+        assert!(
+            app.event(PROPS, Event::CloseRequest, &mut ctx).quit,
+            "closing the sheet ends Accounts"
+        );
+    }
+
+    #[test]
+    fn the_password_command_shows_the_list_when_no_account_is_yours() {
+        let mut ctx = test_ctx();
+        let mut app = password_alone(vec![user(1001, "al", false, false)], &mut ctx);
+        assert!(app.props.is_none());
+        assert!(!repriseapp::Extended::hidden(&app), "the list shows");
+        assert!(!app.event(MAIN, Event::Wake, &mut ctx).quit);
     }
 
     #[test]

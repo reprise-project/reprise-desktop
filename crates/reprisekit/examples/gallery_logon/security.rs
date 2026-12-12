@@ -1,8 +1,10 @@
-//! The security page in Classic, Blue, Glass and Onyx at 800x600, at rest and with Cancel lit and
-//! Switch User and Change a password greyed, written to
+//! The security page in Classic, Blue, Glass, Onyx and Glass in High Contrast Black at 800x600, at
+//! rest and with Cancel lit, the power button focused and Switch User and Change a password
+//! greyed, written to
 //! `target/reprisekit-gallery-security@<scale>.png`.
 
 use crate::interfaces::{default_wallpaper, theme_with};
+use reprisekit::glass::contrast::Contrast;
 use reprisekit::glass::{Settings, Style};
 use reprisekit::interface::Interface;
 use reprisekit::interfaces::security::{draw_security, security_layout};
@@ -20,14 +22,19 @@ pub fn render(scale: i32) -> Canvas {
         style: Style::Onyx,
         ..Default::default()
     };
+    let contrast = Settings {
+        contrast: Some(Contrast::Black),
+        ..Default::default()
+    };
     let looks = [
         (Interface::Classic, Settings::default()),
         (Interface::Blue, Settings::default()),
         (Interface::Glass, Settings::default()),
         (Interface::Glass, onyx),
+        (Interface::Glass, contrast),
     ];
     let at = |i: i32, n: i32| (GAP + i * (n + GAP)) * scale;
-    let mut c = Canvas::new(at(4, OUTPUT.width) as u32, at(2, OUTPUT.height) as u32);
+    let mut c = Canvas::new(at(5, OUTPUT.width) as u32, at(2, OUTPUT.height) as u32);
     c.fill_rect(c.bounds(), Color::rgb(0x60, 0x60, 0x60));
     for (col, (i, g)) in looks.iter().enumerate() {
         let theme = theme_with(*i, Default::default(), false, g).scaled(scale);
@@ -35,6 +42,7 @@ pub fn render(scale: i32) -> Canvas {
         let rest = Security::new(*i, Vec::new());
         let mut lit = Security::new(*i, vec![Item::SwitchUser, Item::Password]);
         lit.hover(Some(Part::Cancel));
+        lit.focus = Part::Power;
         for (row, m) in [rest, lit].iter().enumerate() {
             let l = security_layout(m, &theme, &text, OUTPUT);
             let (w, h) = (

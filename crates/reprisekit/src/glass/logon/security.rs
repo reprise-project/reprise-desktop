@@ -1,16 +1,20 @@
 //! Glass's security page over the host's wallpaper: the items in a centred column, each lit like
 //! the login screen's tiles while focused or under the pointer, Cancel under them, the power
-//! button and the mark where the lock has them.
+//! button and the mark where the lock has them. Under a High Contrast scheme the page is the
+//! desktop colour, a lit or focused item a highlight bar, and `interfaces::security` draws Cancel
+//! as the look's push button.
 
 use super::{
     BUTTON_H, BUTTON_MIN_W, BUTTON_PAD, BUTTON_R, EDGE, Face, INK, LIFT, MARK, MARK_PX, MENU_W,
-    POWER_H, POWER_W, SWITCH_GAP, glass_box, label, lit_cell, plain, power_button, ui_px, wordmark,
+    POWER_H, POWER_W, SWITCH_GAP, contrast_power_button, glass_box, label, lit_cell, plain,
+    power_button, ui_px, wordmark,
 };
 use crate::pointer::Interaction;
 use crate::raster::{Canvas, Rect};
+use crate::schemes::is_high_contrast;
 use crate::security::{Item, Part, Security, SecurityLayout};
-use crate::text::TextRenderer;
-use crate::theme::{Color, Theme};
+use crate::text::{Align, TextRenderer};
+use crate::theme::{Color, ColorScheme, Theme};
 
 /// Design px: the items' text, their rows, the gap between rows, the least row width and the
 /// room either side of the widest item's words.
@@ -51,10 +55,11 @@ pub fn layout(theme: &Theme, text: &TextRenderer, output: Rect) -> SecurityLayou
     let power = Rect::new(
         output.right() - EDGE - POWER_W - MENU_W,
         output.bottom() - EDGE - POWER_H,
-        POWER_W + MENU_W,
+        POWER_W,
         POWER_H,
     );
-    parts.push((Part::Power, power));
+    let arrow = Rect::new(power.right(), power.y, MENU_W, POWER_H);
+    parts.extend([(Part::Power, power), (Part::PowerMenu, arrow)]);
     SecurityLayout {
         output,
         dialog: None,
@@ -71,7 +76,13 @@ fn face(m: &Security, part: Part) -> Face {
     }
 }
 
-/// `c` covers `l.output` at scale `s` and starts clear: the host lays it over the wallpaper.
+/// Whether `theme` wears a High Contrast scheme, so the page draws in its colours.
+pub fn in_contrast(theme: &Theme) -> bool {
+    is_high_contrast(&theme.colors)
+}
+
+/// `c` covers `l.output` at scale `s` and starts clear: the host lays it over the wallpaper, or
+/// under a High Contrast scheme this fills it. Cancel is left out under a High Contrast scheme.
 pub fn draw(
     c: &mut Canvas,
     m: &Security,
@@ -84,25 +95,80 @@ pub fn draw(
     let at = |r: Rect| Rect::new(r.x - o.x, r.y - o.y, r.width, r.height).scaled(s);
     let ui = ui_px(theme) * s as u32;
     let item_px = theme.text.px(ITEM_PX) * s as u32;
+    let contrast = in_contrast(theme).then_some(&theme.colors);
+    if let Some(cs) = contrast {
+        c.fill_rect(c.bounds(), cs.background);
+    }
     for &(part, r) in &l.parts {
         let f = face(m, part);
-        match part {
-            Part::Item(i) => {
+        match (part, contrast) {
+            (Part::Item(i), Some(cs)) => {
+                let words = plain(&i.label());
+                contrast_item(
+                    c,
+                    text,
+                    at(r),
+                    &words,
+                    item_px,
+                    ink_of(cs, m.live(part), f),
+                    cs,
+                );
+            }
+            (Part::Item(i), None) => {
                 if f != Face::Rest {
                     lit_cell(c, at(r), f, s);
                 }
                 let ink = if m.live(part) { INK } else { GREYED_INK };
                 label(c, text, at(r), &plain(&i.label()), item_px, ink, s);
             }
-            Part::Cancel => {
+            (Part::Cancel, Some(_)) | (Part::PowerMenu, _) => {}
+            (Part::Cancel, None) => {
                 glass_box(c, at(r), BUTTON_R, f, s);
                 label(c, text, at(r), &plain(&m.name_of(part)), ui, INK, s);
             }
-            Part::Power => power_button(c, at(r), f, f, s),
+            (Part::Power, _) => {
+                let arrow = face(m, Part::PowerMenu);
+                let whole = l.rect(Part::PowerMenu).map_or(r, |a| r.union(&a));
+                match contrast {
+                    Some(cs) => contrast_power_button(c, at(whole), (f, arrow), cs, s),
+                    None => power_button(c, at(whole), f, arrow, s),
+                }
+            }
         }
     }
     let u = theme.text;
     let mark_h = u.len(MARK);
     let mark = Rect::new(o.x, o.bottom() - EDGE - mark_h, o.width, mark_h);
-    wordmark(c, text, at(mark), u.px(MARK_PX) * s as u32, s);
+    let flat = contrast.map(|cs| cs.window_text);
+    wordmark(c, text, at(mark), u.px(MARK_PX) * s as u32, flat, s);
+}
+
+/// An item's words in a High Contrast scheme: the highlight's text while lit or focused, grey
+/// while greyed, else the window text.
+fn ink_of(cs: &ColorScheme, live: bool, f: Face) -> Option<Color> {
+    match (live, f) {
+        (false, _) => Some(cs.gray_text),
+        (true, Face::Rest) => Some(cs.window_text),
+        (true, _) => None,
+    }
+}
+
+/// An item row in a High Contrast scheme: `ink` on the desktop colour, or with `None` the
+/// highlight bar under the highlight's text.
+fn contrast_item(
+    c: &mut Canvas,
+    text: &TextRenderer,
+    r: Rect,
+    words: &str,
+    px: u32,
+    ink: Option<Color>,
+    cs: &ColorScheme,
+) {
+    let ink = ink.unwrap_or_else(|| {
+        c.fill_rect(r, cs.hilight);
+        cs.hilight_text
+    });
+    let shown = text.ellipsize(words, r.width, false, px);
+    text.pinned(shown.lang)
+        .draw(c, r, &shown.text, false, ink, Align::Center, px);
 }

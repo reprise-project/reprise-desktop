@@ -123,8 +123,8 @@ pub fn open_on(state: &State) -> Option<Output> {
     Some(gone.map_or(&s.output, |c| &c.output).clone())
 }
 
-/// Paint every cover again: the backdrop, Glass's wallpaper, and the page in the interface in
-/// force.
+/// Paint every cover again: the backdrop, Glass's wallpaper unless a High Contrast scheme is
+/// worn, and the page in the interface in force.
 pub(crate) fn redraw(state: &mut State) {
     let color = (crate::logonview::backdrop(state))
         .unwrap_or_else(|| state.config.theme.colors.background.as_f32());
@@ -133,7 +133,8 @@ pub(crate) fn redraw(state: &mut State) {
         return;
     };
     s.model.interface = interface;
-    let glass = interface == Interface::Glass;
+    let glass = interface == Interface::Glass
+        && !reprisekit::schemes::is_high_contrast(&state.config.theme.colors);
     let mut covers = std::mem::take(&mut s.covers);
     let page_on = s.output.clone();
     for c in &mut covers {
@@ -276,7 +277,9 @@ fn open_power_menu(state: &mut State) {
     };
     let output = s.output.clone();
     let usable = state.layout_box(Some(&output));
-    let anchor = s.layout.rect(Part::Power).unwrap_or(usable);
+    let anchor = (s.layout.rect(Part::PowerMenu))
+        .or(s.layout.rect(Part::Power))
+        .unwrap_or(usable);
     let standby = !state.config.power.standby.trim().is_empty();
     let rows: Vec<LockPower> = (standby.then_some(LockPower::StandBy).into_iter())
         .chain([LockPower::Restart, LockPower::TurnOff])

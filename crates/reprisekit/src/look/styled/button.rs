@@ -1,6 +1,6 @@
 //! The push button through [`Part::PushButton`]: the part's frame for the
 //! button's state, the label centred in the part's content rect, and a
-//! dotted focus ring.
+//! dotted focus ring, XORed on a light face and in the label's ink on a dark one.
 //!
 //! The frame goes Disabled, Pressed, Hot, Default, Focused, Normal, the
 //! first that holds: the pointer outranks the default and focus rings
@@ -17,6 +17,8 @@ const FOCUS_INSET: i32 = 3;
 /// A High Contrast default push button's inner ring runs on the [`FOCUS_INSET`] line, so its dots
 /// sit this far in.
 const CONTRAST_DEFAULT_FOCUS_INSET: i32 = 4;
+/// Relative luminance above which a label is light, the face under it dark: mid-grey's.
+const LIGHT_INK: f64 = 0.18;
 
 #[expect(clippy::too_many_arguments)]
 pub fn draw_button(
@@ -106,8 +108,9 @@ pub fn draw_part_button(
         // The origin puts the button's own top-left on an even dot.
         let s = p.s.max(1);
         let origin = (-r.x.div_euclid(s), -r.y.div_euclid(s));
-        // High Contrast dots take the label's ink, so every pixel stays a scheme colour.
-        let ink = match st.high_contrast {
+        // High Contrast dots take the label's ink, so every pixel stays a scheme colour. So do
+        // they over a dark face, which the light label shows, where XOR leaves them dark too.
+        let ink = match st.high_contrast || ink.luminance() > LIGHT_INK {
             true => RingInk::Solid(ink),
             false => RingInk::Xor(p.cs.button_face),
         };
@@ -500,6 +503,44 @@ mod tests {
         }
         for (x, y) in [(4, 3), (3, 4), (71, 4), (10, 19), (3, 10)] {
             assert_eq!(c.get(x, y), ring.get(x, y) ^ face, "a dot at ({x}, {y})");
+        }
+    }
+
+    #[test]
+    fn a_focused_button_on_a_dark_face_dots_its_ring_in_the_label_ink() {
+        let theme = interfaces::blue_theme_in(Variant::Blue, true);
+        let st = theme.look.style().expect("Blue is styled");
+        let ink =
+            (st.text_color(Part::PushButton, State::Normal)).unwrap_or(theme.colors.button_text);
+        assert!(
+            ink.luminance() > super::LIGHT_INK,
+            "dark Blue's label is light"
+        );
+        let text = TextRenderer::load(&theme.fonts);
+        let draw = |focus| {
+            let mut c = filled(Canvas::new(75, 23), theme.colors.button_face);
+            let r = Rect::new(0, 0, 75, 23);
+            let (p, px) = (theme.paint(), theme.fonts.size_px);
+            draw_button(
+                &mut c,
+                &text,
+                &p,
+                r,
+                "",
+                false,
+                Interaction::Idle,
+                true,
+                focus,
+                px,
+            );
+            c
+        };
+        let focused = draw(true);
+        for (x, y) in [(4, 3), (3, 4), (71, 4), (10, 19), (3, 10)] {
+            assert_eq!(focused.get(x, y), ink.argb(), "a dot at ({x}, {y})");
+        }
+        for (x, y) in [(3, 3), (5, 3), (11, 19)] {
+            assert_ne!(focused.get(x, y), ink.argb(), "no dot at ({x}, {y})");
         }
     }
 

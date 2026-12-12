@@ -71,6 +71,8 @@ pub enum Part {
     Cancel,
     /// Opens the same power choices as the lock's power button.
     Power,
+    /// Glass's arrow half of the power button, its own part as on the lock.
+    PowerMenu,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -121,14 +123,17 @@ impl Security {
     pub fn live(&self, part: Part) -> bool {
         match part {
             Part::Item(i) => !self.greyed.contains(&i),
-            Part::Cancel | Part::Power => true,
+            Part::Cancel | Part::Power | Part::PowerMenu => true,
         }
     }
 
-    /// The parts Tab visits, in order: the live items, Cancel, the power button.
+    /// The parts Tab visits, in order: the live items, Cancel, the power button and, on Glass,
+    /// its arrow.
     pub fn stops(&self) -> Vec<Part> {
+        let arrow = (self.interface == Interface::Glass).then_some(Part::PowerMenu);
         (Item::ALL.into_iter().map(Part::Item))
             .chain([Part::Cancel, Part::Power])
+            .chain(arrow)
             .filter(|&p| self.live(p))
             .collect()
     }
@@ -139,6 +144,7 @@ impl Security {
             Part::Item(i) => i.label(),
             Part::Cancel => text::cancel(),
             Part::Power => power_name(self.interface),
+            Part::PowerMenu => crate::logon::text::power_options(),
         }
     }
 
@@ -192,7 +198,7 @@ impl Security {
             _ if !self.live(part) => Event::None,
             Part::Item(i) => Event::Pick(i),
             Part::Cancel => Event::Close,
-            Part::Power => Event::Power,
+            Part::Power | Part::PowerMenu => Event::Power,
         }
     }
 
@@ -211,7 +217,7 @@ fn power_name(interface: Interface) -> String {
     match interface {
         Interface::Classic => logon::shut_down(),
         Interface::Blue => logon::turn_off(),
-        Interface::Glass => logon::power_options(),
+        Interface::Glass => logon::power_off(),
     }
 }
 

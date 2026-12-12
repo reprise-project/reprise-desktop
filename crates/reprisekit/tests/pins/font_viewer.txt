@@ -10,7 +10,7 @@ Glass Light installable 1 465bbbc1934e6f19
 Glass Light installable 2 5d996375de43ff94
 Glass Light collection system 1 186125eb6b8723fb
 Glass Light collection system 2 aab23f7170dfe1d0
-Glass Dark installable 1 f742d631568e2f33
-Glass Dark installable 2 20246be18d3addc7
+Glass Dark installable 1 a4f4f56c6891f46e
+Glass Dark installable 2 8f68f9671c670046
 Glass Dark collection system 1 f1a5e42019a6afc0
 Glass Dark collection system 2 0653aeed74a04205
