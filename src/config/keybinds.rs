@@ -166,7 +166,10 @@ pub(crate) const NAMED_ACTIONS: &[(&str, Action)] = &[
     ("logoff", Action::LogOff),
     ("turnoff", Action::TurnOff),
     ("windowmenu", Action::WindowMenu),
-    ("showdesktop", Action::ShowDesktop),
+    (
+        reprisefs::quicklaunch::SHOW_DESKTOP_ACTION,
+        Action::ShowDesktop,
+    ),
     ("minimize-others", Action::MinimizeOthers),
     ("peek-desktop", Action::PeekDesktop),
     ("toggleframe", Action::ToggleFrame),

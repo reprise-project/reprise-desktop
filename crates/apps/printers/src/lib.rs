@@ -58,6 +58,14 @@ const BROWSE: WinId = WinId::named("browse");
 
 const PRINTER_ICON: &str = "printer";
 
+/// The printer's icon name in `theme`'s look: Glass has its own.
+fn printer_icon(theme: &Theme) -> &'static str {
+    match theme.glass() {
+        Some(_) => reprisekit::icontheme::GLASS_PRINTER_ICON,
+        None => PRINTER_ICON,
+    }
+}
+
 /// What a confirm box asks before it is sent.
 enum Ask {
     Delete(String),
@@ -135,8 +143,9 @@ struct PrintersApp {
     row_icon: Option<Canvas>,
     icon32: Option<Canvas>,
     doc_icon: Option<Canvas>,
-    /// The rows' icon edge and the scale the icons were fetched at; 0 before the first fetch.
-    icons_at: (i32, i32),
+    /// The rows' icon edge, the scale and the printer's icon name the icons were fetched at; 0
+    /// before the first fetch.
+    icons_at: (i32, i32, &'static str),
     refit: bool,
     refit_queues: HashSet<WinId>,
     /// The folder's least width under the shell layout, at the last draw.
@@ -664,15 +673,20 @@ impl PrintersApp {
     /// Fetches the icons on the first event with a [`Ctx`], which `Event::Wake` does not carry,
     /// and before each draw: the crumbs' and the rows' follow the text size, all of them the scale.
     fn read_icons(&mut self, ctx: &mut Ctx) {
-        self.folder.shell.nav.follow(&[PRINTER_ICON], ctx);
-        let at = (listview::icon_px(ctx.theme.text), ctx.icons.scale());
+        let printer = printer_icon(&ctx.theme);
+        self.folder.shell.nav.follow(&[printer], ctx);
+        let at = (
+            listview::icon_px(ctx.theme.text),
+            ctx.icons.scale(),
+            printer,
+        );
         if self.icons_at == at {
             return;
         }
-        if self.icons_at.1 != at.1 {
+        if (self.icons_at.1, self.icons_at.2) != (at.1, at.2) {
             let big = reprisekit::controls::detailspane::ICON;
-            self.folder.folder_icon = ctx.icons.get(PRINTER_ICON, big);
-            self.icon32 = ctx.icons.get(PRINTER_ICON, 32);
+            self.folder.folder_icon = ctx.icons.get(printer, big);
+            self.icon32 = ctx.icons.get(printer, 32);
             self.warn_icon = ctx.icons.get("dialog-warning", 32);
             self.info_icon = ctx.icons.get("dialog-information", 32);
             self.doc_icon = ctx
@@ -682,7 +696,7 @@ impl PrintersApp {
         }
         self.icons_at = at;
         let px = at.0;
-        self.row_icon = ctx.icons.get(PRINTER_ICON, px);
+        self.row_icon = ctx.icons.get(printer, px);
         self.folder.refresh(&self.snapshot, self.row_icon.as_ref());
         self.refit = true;
     }
@@ -1671,6 +1685,51 @@ mod tests {
             .as_ref()
             .map(|c| c.scale());
         assert_eq!(scale, Some(2), "fetched again at the new scale");
+    }
+
+    #[test]
+    fn under_glass_the_printer_pictures_are_glass_s_printer() {
+        use reprisekit::icontheme::GLASS_PRINTER_ICON;
+        use reprisekit::interface::Interface;
+        let mut app = PrintersApp::default();
+        app.snapshot.running = true;
+        app.snapshot.printers.push(cups::Printer {
+            name: "Laser".into(),
+            ..Default::default()
+        });
+        let mut ctx = test_ctx(folder::CLIENT);
+        let shown = |app: &PrintersApp| {
+            (
+                app.folder.folder_icon.clone(),
+                app.folder.shell.nav.row.crumbs.icon().cloned(),
+                app.folder.list.view.rows[0].icon.as_deref().cloned(),
+            )
+        };
+        let asked = |ctx: &mut Ctx, name: &str| {
+            let field = reprisekit::controls::addressbar::field_icon_px(ctx.theme.text);
+            let row = listview::icon_px(ctx.theme.text);
+            let big = reprisekit::controls::detailspane::ICON;
+            (
+                ctx.icons.get(name, big),
+                ctx.icons.get(name, field),
+                ctx.icons.get(name, row),
+            )
+        };
+        app.follow_scale(MAIN, 1, &mut ctx);
+        assert_eq!(
+            shown(&app),
+            asked(&mut ctx, PRINTER_ICON),
+            "Classic's printer"
+        );
+        ctx.theme = reprisekit::interfaces::theme_for(Interface::Glass);
+        app.follow_scale(MAIN, 1, &mut ctx);
+        let glass = asked(&mut ctx, GLASS_PRINTER_ICON);
+        assert_ne!(glass, asked(&mut ctx, PRINTER_ICON));
+        assert_eq!(
+            shown(&app),
+            glass,
+            "Glass's printer once the look turns Glass"
+        );
     }
 
     /// A wake that shows no window leaves a second instance's handoff for the wake whose raise does.

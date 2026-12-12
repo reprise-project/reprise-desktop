@@ -289,17 +289,6 @@ pub fn remove(dir: &Path, file: &str) {
     }
 }
 
-/// An action button's icon: Show Desktop's is Reprise's own picture, unless its file names another
-/// than the seeded one.
-fn own_icon(icon: Option<String>, action: &Action) -> Option<String> {
-    match (action, icon.as_deref()) {
-        (Action::ShowDesktop, None | Some(crate::config::SEEDED_SHOW_DESKTOP)) => {
-            Some(reprisekit::icontheme::SHOW_DESKTOP_ICON.into())
-        }
-        _ => icon,
-    }
-}
-
 /// One `.desktop` file's button. A compositor action travels as `X-Reprise-Action=`. An
 /// application entry runs the argument vector the Programs menu builds, or, read from a
 /// `launcher` ([`read`]), the plan built from it at each launch ([`Action::LaunchFile`]). A launcher
@@ -334,7 +323,7 @@ pub fn parse(
             let action = Action::from_parts(&action, None).ok()?;
             QuickLaunchEntry {
                 label: name,
-                icon: own_icon(icon, &action),
+                icon,
                 action,
             }
         }

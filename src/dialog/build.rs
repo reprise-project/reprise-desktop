@@ -177,7 +177,7 @@ impl Dialog {
             help: true,
             ..field_box(
                 tr!("dlg-run-title"),
-                "system-run",
+                reprisekit::icontheme::RUN_ICON,
                 tr!("dlg-run-text"),
                 field,
                 buttons,
