@@ -1263,6 +1263,7 @@ permissions-run-in-background = Run in background
 permissions-screenshots = Screenshots
 permissions-change-desktop-background = Change desktop background
 permissions-capture-keyboard-and-mouse = Capture keyboard and mouse
+permissions-use-usb-devices = Use USB devices
 permissions-share-the-screen = Share the screen
 permissions-remote-control = Remote control
 permissions-unidentified-programs = Unidentified programs

@@ -46,6 +46,12 @@ permit-background-note = It has no open window. Deny closes it.
 permit-wallpaper-title = Desktop background
 permit-wallpaper-prompt = { $who } wants to change your desktop background.
 permit-wallpaper-note = The picture goes behind the desktop icons.
+permit-usb-title = USB device
+permit-usb-prompt = { $who } wants to use this USB hardware:
+permit-usb-note = It will talk to the hardware directly.
+# A listed device: its name, then its vendor and product numbers (such as 0781:5567).
+permit-usb-device = { $name } ({ $ids })
+permit-usb-unnamed = Unnamed USB device
 
 ## Screen and window picker (ScreenCast, Screenshot)
 picker-share-title = Share your screen
