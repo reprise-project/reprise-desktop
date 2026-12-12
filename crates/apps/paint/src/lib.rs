@@ -15,6 +15,7 @@ mod mapping;
 mod menu;
 mod print;
 mod ribbon;
+mod scan;
 mod shapes;
 mod state;
 mod textbox;
@@ -90,6 +91,8 @@ enum Then {
     Pick(PathBuf),
     Quit,
     Background,
+    /// File > From Scanner or Camera...
+    Scan,
 }
 
 struct Paint {
@@ -219,6 +222,10 @@ struct Paint {
     slot2: bool,
     /// What a paste reads the clipboard's picture with.
     decoders: Decoders,
+    /// The scan dialog's scanners and job while it is up.
+    scan: Option<scan::Scan>,
+    /// What the scan dialog runs; tests put their own in.
+    scan_backend: scan::Backend,
 }
 
 impl Paint {
@@ -316,6 +323,8 @@ impl Paint {
             warn_icon: None,
             glyphs: view::Glyphs::default(),
             decoders: Decoders::default_set(),
+            scan: None,
+            scan_backend: scan::Backend::SANE,
         };
         if let Some((p, e)) = failed {
             paint.error(tr!(
@@ -492,6 +501,10 @@ impl App for Paint {
             (MAIN, Event::Wake) => self.effect_woke(),
             _ => None,
         };
+        let scanned = match (win, &ev) {
+            (MAIN, Event::Wake) => self.scan_woke(),
+            _ => None,
+        };
         let reply = match win {
             _ if self.zip_save.owns(win) => self.zip_save.event(&ev, ctx),
             _ if self.printing.owns(win) => self.print_event(win, ev, ctx),
@@ -514,6 +527,10 @@ impl App for Paint {
             None => reply,
         };
         let reply = match effected {
+            Some(landed) => reply.and(landed),
+            None => reply,
+        };
+        let reply = match scanned {
             Some(landed) => reply.and(landed),
             None => reply,
         };

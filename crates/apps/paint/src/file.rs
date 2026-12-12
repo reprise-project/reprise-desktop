@@ -4,6 +4,7 @@
 use crate::bitmap::Bitmap;
 use repriseapp::decode::{Budget, Decoders, Unread};
 use reprisefs::stillfile::{self, Pixels, Still};
+use reprisekit::raster::Canvas;
 use reprisekit::tr;
 use std::path::Path;
 
@@ -14,13 +15,18 @@ pub fn decode(bytes: &[u8]) -> Result<Bitmap, String> {
 
 /// [`decode`] by `decoders`.
 pub fn decode_with(decoders: &Decoders, bytes: &[u8]) -> Result<Bitmap, String> {
+    decode_canvas(decoders, bytes).map(|c| Bitmap::from_canvas(&c))
+}
+
+/// [`decode_with`]'s picture as the canvas it was decoded to.
+pub fn decode_canvas(decoders: &Decoders, bytes: &[u8]) -> Result<Canvas, String> {
     let d = decoders
         .decode(bytes, (u32::MAX, u32::MAX), Budget::viewer())
         .map_err(|e| match e {
             Unread::TooLarge => tr!("picture-too-large"),
             Unread::Unreadable => tr!("unreadable"),
         })?;
-    Ok(Bitmap::from_canvas(&d.canvas))
+    Ok(d.canvas)
 }
 
 /// The picture in the regular file `path`; a FIFO or device is refused, never opened to read.

@@ -489,10 +489,12 @@ impl Folder {
         self.shell.on && self.shell.nav.blinks()
     }
 
-    /// Keeps the printers whose name holds the search's text, the selection and a rename box on
-    /// their printer while it stays.
+    /// Keeps the printers whose name and the scanners whose label hold the search's text, the
+    /// selection and a rename box on their printer while it stays. The scanners follow the
+    /// printers, each kind under its group's header once there are scanners.
     pub(super) fn filter(&mut self, s: &Snapshot) {
         let keep = self.selected_name().map(str::to_string);
+        let keep_scanner = self.selected_scanner().map(|d| d.name.clone());
         let edit = (self.list.view.edit.as_ref()).and_then(|(i, _)| self.names.get(*i).cloned());
         let want = self.search_text().to_lowercase();
         let shown: Vec<usize> = (0..self.all_names.len())
@@ -501,9 +503,36 @@ impl Folder {
         self.names = shown.iter().map(|&i| self.all_names[i].clone()).collect();
         let at = |name: Option<String>| name.and_then(|k| self.names.iter().position(|n| *n == k));
         let (sel, edit_at) = (at(keep), at(edit));
+        self.shown_scanners = (self.scanners.iter())
+            .filter(|d| want.is_empty() || d.label().to_lowercase().contains(&want))
+            .cloned()
+            .collect();
+        let printers = self.names.len();
+        let sel = sel.or_else(|| {
+            let name = keep_scanner?;
+            Some(printers + self.shown_scanners.iter().position(|d| d.name == name)?)
+        });
         let view = &mut self.list.view;
         view.rows = shown.iter().map(|&i| self.all_cells[i].clone()).collect();
-        let missed = s.running && !want.is_empty() && shown.is_empty();
+        let icon = self
+            .scanner_icon
+            .as_ref()
+            .map(|i| std::rc::Rc::new(i.clone()));
+        view.rows
+            .extend(self.shown_scanners.iter().map(|d| listview::Row {
+                icon: icon.clone(),
+                cells: scanner_cells(d),
+            }));
+        view.groups = match self.shown_scanners.len() {
+            0 => Vec::new(),
+            _ => [(printers > 0).then(|| (tr!("folder-group-printers"), 0))]
+                .into_iter()
+                .flatten()
+                .chain([(tr!("folder-group-scanners"), printers)])
+                .map(|(title, first)| listview::Group { title, first })
+                .collect(),
+        };
+        let missed = s.running && !want.is_empty() && view.rows.is_empty();
         view.note = missed.then(shellview::no_match);
         view.selection.set_only(sel);
         view.top = view.top.min(view.rows.len().saturating_sub(1));

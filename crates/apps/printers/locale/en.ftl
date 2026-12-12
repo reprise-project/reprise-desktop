@@ -41,6 +41,14 @@ folder-detail-location = Location: { $location }
 folder-printers = Printers
 folder-no-printers = There are no printers yet. Add one to print.
 folder-system-folder = System Folder
+folder-group-printers = Printers
+folder-group-scanners = Scanners
+folder-task-scanner-properties = View scanner properties
+folder-scanner-maker = Manufacturer: { $value }
+folder-scanner-model = Model: { $value }
+folder-scanner-kind = Type: { $value }
+folder-scanner-device = Device: { $value }
+scanner-properties-title = { $name } Properties
 
 ## Printers folder under Glass: the command bar, then the details pane's facts
 folder-cmd-organize = &Organize

@@ -46,6 +46,7 @@ pub enum Kind {
     Stretch,
     Flip,
     Effect(Fx),
+    Scan,
 }
 
 /// The effects that ask for settings.
@@ -81,6 +82,7 @@ impl Kind {
             Kind::Effect(Fx::Blur) => tr!("title-blur"),
             Kind::Effect(Fx::Sharpen) => tr!("title-sharpen"),
             Kind::Effect(Fx::Hue) => tr!("title-hue"),
+            Kind::Scan => tr!("title-scan"),
         }
     }
 
@@ -90,6 +92,7 @@ impl Kind {
             Kind::Stretch => (270, 284),
             Kind::Flip => (270, 170),
             Kind::Effect(fx) => (356, (fx.preview_y() + CHECK + 9).max(SIDE_BUTTONS_H)),
+            Kind::Scan => scan::CLIENT,
         }
     }
 }
@@ -335,6 +338,7 @@ impl Paint {
             Kind::Stretch => stretch_form(),
             Kind::Flip => flip_form(),
             Kind::Effect(fx) => effect_form(fx),
+            Kind::Scan => return self.open_scan(),
         };
         let first = match kind {
             Kind::Effect(fx) => effect(fx, &f).ok(),
@@ -358,8 +362,13 @@ impl Paint {
 
     /// Closes the dialog; an effect's preview is taken back.
     pub(crate) fn close_dialog(&mut self) {
-        if let Some((Kind::Effect(_), _)) = self.dialog.take() {
-            self.take_back_effect();
+        match self.dialog.take() {
+            Some((Kind::Effect(_), _)) => self.take_back_effect(),
+            Some((Kind::Scan, _)) => {
+                self.scan = None;
+                self.discarding = None;
+            }
+            _ => {}
         }
     }
 
@@ -372,6 +381,9 @@ impl Paint {
             return Reply::none();
         };
         let kind = *kind;
+        if kind == Kind::Scan {
+            return self.scan_event(ev, ctx);
+        }
         if ev == Event::Tick {
             let e = self.dialog_effect();
             return Reply {
@@ -472,6 +484,7 @@ impl Paint {
                 }))
             }
             Kind::Effect(fx) => effect(fx, f).map(Change::Effect),
+            Kind::Scan => return false,
         };
         match out {
             Ok(Change::Picture(img)) => {

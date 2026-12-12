@@ -178,6 +178,10 @@ impl Paint {
             Then::Pick(path) => self.open_picked(path),
             Then::Quit => self.quit(),
             Then::Background => self.set_background(),
+            Then::Scan => {
+                self.open_dialog(dialogs::Kind::Scan);
+                Reply::redraw_all()
+            }
         }
     }
 
@@ -198,7 +202,9 @@ impl Paint {
             (Prompt::SaveChanges(then), Some(1)) => {
                 self.doc.finish();
                 match then {
-                    Then::Open | Then::Pick(_) => self.discarding = Some(self.doc.edits()),
+                    Then::Open | Then::Pick(_) | Then::Scan => {
+                        self.discarding = Some(self.doc.edits())
+                    }
                     _ => {
                         self.doc.dirty = false;
                         self.forget_rescued();
@@ -629,7 +635,7 @@ impl Paint {
     }
 
     /// The recovered picture was saved or let go: its recovery file goes.
-    fn forget_rescued(&mut self) {
+    pub(crate) fn forget_rescued(&mut self) {
         if let Some(file) = self.rescued.take() {
             if let Err(e) = std::fs::remove_file(&file) {
                 log::warn!("remove {}: {e}", file.display());
