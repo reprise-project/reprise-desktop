@@ -285,6 +285,39 @@ fn a_note_word_wider_than_its_rect_breaks_inside_its_rect() {
     assert!(f.overflows(&text, 11).is_empty());
 }
 
+#[test]
+fn a_note_draws_its_short_wording_when_its_text_needs_more_rows_than_its_rect() {
+    let theme = Theme::default();
+    let cs = &theme.colors;
+    let stub = TextRenderer::stub(11, |_| 8);
+    let text = TextRenderer::load(&FontConfig::default()).with_shell_dlg(stub);
+    let long = "aaaa bbbb cccc dddd eeee ffff";
+    let ink = |width: i32, note: &str, short: Option<&str>| -> Vec<(i32, i32)> {
+        let rect = Rect::new(10, 4, width, 2 * LINE_H);
+        let mut f = Form::new(vec![Item::lines("note", rect, &[])]).set_in(DialogFont::ShellDlg);
+        f.set_note("note", note.to_string(), short.map(str::to_string));
+        let mut c = Canvas::new(220, 40);
+        c.fill_rect(c.bounds(), cs.button_face);
+        draw(&mut c, &text, &classic_paint(cs, 1), &f, false, 11);
+        assert!(f.overflows(&text, 11).is_empty(), "{note} at {width} px");
+        (0..220)
+            .flat_map(|x| (0..40).map(move |y| (x, y)))
+            .filter(|&(x, y)| c.get(x, y) == cs.button_text.argb())
+            .collect()
+    };
+    assert_eq!(
+        ink(100, long, Some("gg hh")),
+        ink(100, "gg hh", None),
+        "three rows of 12 glyphs draw the short wording"
+    );
+    assert_eq!(
+        ink(200, long, Some("gg hh")),
+        ink(200, long, None),
+        "two rows of 25 glyphs draw the note's own text"
+    );
+    assert_eq!(ink(200, long, None).len(), 24, "one pixel per glyph");
+}
+
 /// A form set in the second dialog font draws its items in it; the
 /// same form in the UI font draws the UI font's.
 #[test]

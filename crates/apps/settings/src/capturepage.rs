@@ -45,10 +45,8 @@ pub const FLAC_COMPRESSION: &str = "recording_flac_compression";
 /// The note under the groups saying how a recording starts ([`record_note`]). It stands in the
 /// page's foot, so a window too short to show all of it leaves it out.
 pub const RECORD_NOTE: &str = "record_note";
-/// The record note's most lines.
+/// The record note's rows.
 const NOTE_LINES: usize = 2;
-/// The characters a record note line holds.
-const NOTE_COLS: usize = 58;
 /// The gap between the Audio group and the note.
 const NOTE_GAP: i32 = 8;
 /// The Audio group's top and height.
@@ -390,11 +388,15 @@ pub fn page(s: &Settings, a: Area) -> Form {
     }
     let note_h = NOTE_LINES as i32 * LINE_H;
     if NOTE_GAP + note_h <= a.foot {
-        items.push(Item::new(
-            RECORD_NOTE,
-            Rect::new(X, AUDIO_Y + AUDIO_H + NOTE_GAP, a.w, note_h),
-            Control::Lines(record_note(&s.shortcuts)),
-        ));
+        let (note, short) = record_note(&s.shortcuts);
+        items.push(
+            Item::new(
+                RECORD_NOTE,
+                Rect::new(X, AUDIO_Y + AUDIO_H + NOTE_GAP, a.w, note_h),
+                Control::Lines(vec![note]),
+            )
+            .short(short),
+        );
     }
     Form::new(items)
 }
@@ -410,23 +412,21 @@ pub fn follow_foot(page: &mut Form, template: &Form) {
     }
 }
 
-/// The record note's lines: the keys bound to record-screen, if any, and the Screen Recorder. A
-/// note too long for its lines drops to the short sentence.
-pub fn record_note(binds: &[Shortcut]) -> Vec<String> {
+/// The record note and its shorter wording: the keys bound to record-screen, if any, and the
+/// Screen Recorder.
+pub fn record_note(binds: &[Shortcut]) -> (String, Option<String>) {
     let chords: Vec<String> = (binds.iter())
         .filter(|b| b.action == "record-screen")
         .map(|b| chord_text(&b.keys))
         .collect();
-    let wrap = |note: &str| reprisekit::text::wrap_chars(note, NOTE_COLS);
     let Some(keys) = and_list(&chords) else {
-        return wrap(&tr!("capturepage-record-note"));
+        return (tr!("capturepage-record-note"), None);
     };
-    let mut lines = wrap(&tr!("capturepage-record-note-keys", keys = keys.as_str()));
-    if lines.len() > NOTE_LINES {
-        lines = wrap(&tr!("capturepage-record-note-short", keys = keys));
-    }
-    lines.truncate(NOTE_LINES);
-    lines
+    let note = tr!("capturepage-record-note-keys", keys = keys.as_str());
+    (
+        note,
+        Some(tr!("capturepage-record-note-short", keys = keys)),
+    )
 }
 
 /// Whether `page` has the rows `s`'s format, rate mode and audio codec show.

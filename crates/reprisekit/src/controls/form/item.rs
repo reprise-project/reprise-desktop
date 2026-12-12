@@ -49,6 +49,8 @@ pub struct Item {
     pub tops: Option<Vec<i32>>,
     /// The language a label's or note's CJK chars draw in ([`Item::lang`]).
     pub lang: Option<Lang>,
+    /// A note's shorter wording ([`Item::short`]).
+    pub short: Option<String>,
 }
 
 /// How an item's rect is anchored. `UnderCheck`: under a check box's label, starting
@@ -79,6 +81,7 @@ impl Item {
             tip: None,
             tops: None,
             lang: None,
+            short: None,
         }
     }
 
@@ -86,6 +89,12 @@ impl Item {
     /// text's language ([`crate::text::Cut::lang`]); `None` takes the language its own text shows.
     pub fn lang(self, lang: Option<Lang>) -> Item {
         Item { lang, ..self }
+    }
+
+    /// A note that draws `short` in place of its own text when its text wraps to more rows than
+    /// its rect holds. A reader hears its own text.
+    pub fn short(self, short: Option<String>) -> Item {
+        Item { short, ..self }
     }
 
     /// A label whose host cut `whole` short to fit: it tips `whole` as an ellipsized label tips

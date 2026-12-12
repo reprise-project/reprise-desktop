@@ -34,7 +34,7 @@ use super::field::visible_from;
 use super::item::Screen;
 use super::layout::{
     ChoiceText, check_label_rect, check_parts, choice_label_room, icon_list_layout, item_text,
-    note_lines, radio_label_rect, radio_parts,
+    radio_label_rect, radio_parts, shown_note,
 };
 use super::{Control, Form, Light};
 
@@ -198,7 +198,7 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, form: &Form, cues: b
                 let text = item_text(text, it);
                 let lines = match &it.tops {
                     Some(_) => std::borrow::Cow::Borrowed(&lines[..]),
-                    None => note_lines(text, lines, r.width, px),
+                    None => shown_note(text, it, lines, r.width, px),
                 };
                 let live = matches!(it.control, Control::Lines(_));
                 for (k, line) in lines.iter().enumerate() {

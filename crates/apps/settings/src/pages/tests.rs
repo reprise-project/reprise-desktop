@@ -587,6 +587,123 @@ fn wrapped(text: &TextRenderer, lines: &[String], r: Rect, px: u32) -> Vec<Strin
     wrapped
 }
 
+/// In every look, the Search, Screen Capture and Magnifier key notes draw their whole sentence
+/// wherever it fits their rows at the page's width, on fewer rows on a wide page, and their
+/// shorter wording where long keys make it too long.
+#[test]
+fn a_key_note_keeps_its_long_sentence_where_it_fits_its_page() {
+    use reprisekit::interface::Interface;
+    reprisekit::pins::fonts();
+    let src = registry::Sources {
+        icon_themes: &[],
+        gtk_themes: &[],
+        qt_tools: false,
+        cursor_themes: &[],
+        sound_themes: &[],
+        layouts: &[],
+        models: &[],
+        system_layout: "us",
+        heads: &[],
+        smooth_w: SMOOTH_W,
+    };
+    let page = |p: Page, a: Area, binds: &[Shortcut]| -> Form {
+        let mut form = match p {
+            Page::ScreenCapture => {
+                let s = Settings {
+                    shortcuts: binds.to_vec(),
+                    ..Settings::default()
+                };
+                return crate::capturepage::page(&s, a);
+            }
+            _ => registry::build(p, &src, a),
+        };
+        match p {
+            Page::Search => {
+                let (note, short) = search_note(binds);
+                form.set_note(SEARCH_NOTE, note, short);
+            }
+            _ => crate::magnifierpage::show_keys(&mut form, binds),
+        }
+        form
+    };
+    let wide = Area {
+        w: Area::W_MAX,
+        ..Area::MIN
+    };
+    let defaults = Settings::default().shortcuts;
+    let long_keys: Vec<Shortcut> = ["launcher", "record-screen", "zoom-in", "zoom-out"]
+        .into_iter()
+        .flat_map(|action| {
+            [
+                "Super+Ctrl+Alt+Shift+XF86AudioRaiseVolume",
+                "Super+Ctrl+Alt+Shift+XF86MonBrightnessUp",
+            ]
+            .map(|keys| Shortcut::new(keys, action, ""))
+        })
+        .collect();
+    let notes = [
+        (Page::Search, SEARCH_NOTE),
+        (Page::ScreenCapture, crate::capturepage::RECORD_NOTE),
+        (Page::MagnifierFilters, "mag_note"),
+    ];
+    for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        let theme = reprisekit::interfaces::theme_for(i);
+        let text = TextRenderer::load(&theme.fonts);
+        let px = theme.fonts.size_px;
+        let drawn = |form: &Form| {
+            let mut c = Canvas::new(Area::W_MAX as u32 + 40, 560);
+            c.fill_rect(c.bounds(), theme.colors.button_face);
+            form::draw(&mut c, &text, &theme.paint(), form, false, px);
+            c
+        };
+        let with_note = |form: &Form, id: &str, note: &str| {
+            let mut form = form.clone();
+            form.set_note(id, note.to_string(), None);
+            drawn(&form)
+        };
+        let rows = |form: &Form, id: &str| {
+            let note = form.item(id).unwrap();
+            let Control::Lines(lines) = &note.control else {
+                panic!("{id} is a note");
+            };
+            reprisekit::text::wrap(text.dialog(form.font), &lines[0], note.rect.width, px).len()
+        };
+        for (p, id) in notes {
+            let own = |form: &Form| match &form.item(id).unwrap().control {
+                Control::Lines(lines) => lines[0].clone(),
+                _ => panic!("{id} is a note"),
+            };
+            let short = |form: &Form| form.item(id).unwrap().short.clone().unwrap();
+            for a in [Area::MIN, wide] {
+                let form = page(p, a, &defaults);
+                assert!(
+                    drawn(&form) == with_note(&form, id, &own(&form)),
+                    "{i:?} {id} at {} px draws its whole sentence",
+                    a.w
+                );
+            }
+            let (narrow, wide_form) = (page(p, Area::MIN, &defaults), page(p, wide, &defaults));
+            assert!(
+                rows(&wide_form, id) < rows(&narrow, id),
+                "{i:?} {id} takes fewer rows on a wide page"
+            );
+            let form = page(p, Area::MIN, &long_keys);
+            assert!(
+                drawn(&form) == with_note(&form, id, &short(&form)),
+                "{i:?} {id} with long keys at {} px draws its shorter wording",
+                Area::MIN.w
+            );
+            assert!(drawn(&form) != with_note(&form, id, &own(&form)));
+            let form = page(p, wide, &long_keys);
+            assert!(
+                drawn(&form) == with_note(&form, id, &own(&form)),
+                "{i:?} {id} with long keys at {} px draws its whole sentence",
+                wide.w
+            );
+        }
+    }
+}
+
 fn built() -> PropSheet {
     with(&Settings::default())
 }

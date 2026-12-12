@@ -160,7 +160,7 @@ impl Form {
                 let width = self.at(it).width * s;
                 let text = item_text(text, it);
                 let grow =
-                    note_lines(text, lines, width, px).len() as i32 * LINE_H - it.rect.height;
+                    shown_note(text, it, lines, width, px).len() as i32 * LINE_H - it.rect.height;
                 (grow > 0).then_some((i, grow))
             })
             .collect();
@@ -376,7 +376,7 @@ impl Form {
                 }
                 (Control::Lines(lines) | Control::GreyedLines(lines), _) => {
                     let text = item_text(text, it);
-                    let shown = note_lines(text, lines, r.width, px);
+                    let shown = shown_note(text, it, lines, r.width, px);
                     let room = (it.rect.height / LINE_H) as usize;
                     let rows = u.len(shown.len().saturating_sub(room) as i32 * LINE_H);
                     let widest = shown.iter().map(|l| text.measure(l, false, px)).max();
@@ -537,6 +537,24 @@ pub(super) fn note_lines<'a>(
     } else {
         let lines = crate::text::wrap(text, &lines.join(" "), width, px);
         lines.into_iter().map(|l| l.text.into_owned()).collect()
+    }
+}
+
+/// The lines note `it`, holding `lines`, draws in `width` device px at `px`: [`note_lines`] of
+/// its own text, or of its [`Item::short`] wording when its own needs more rows than its rect.
+pub(super) fn shown_note<'a>(
+    text: &TextRenderer,
+    it: &'a Item,
+    lines: &'a [String],
+    width: i32,
+    px: u32,
+) -> std::borrow::Cow<'a, [String]> {
+    let own = note_lines(text, lines, width, px);
+    match &it.short {
+        Some(short) if own.len() as i32 * LINE_H > it.rect.height => {
+            note_lines(text, std::slice::from_ref(short), width, px)
+        }
+        _ => own,
     }
 }
 
