@@ -403,16 +403,37 @@ fn caption(h: &Harness, w: crate::window::WindowId) -> Vec<u32> {
 }
 
 #[test]
-fn the_caption_draws_inactive_while_start_or_a_window_menu_holds_the_keys() {
-    type Open = fn(&mut Harness, crate::window::WindowId);
-    let openers: [(&str, Open); 2] = [
-        ("Start", |h, _| h.state.toggle_start_from_keys()),
-        ("a window menu", |h, w| {
-            h.state.open_window_menu_below(w, false)
-        }),
-    ];
+fn the_caption_draws_inactive_while_start_holds_the_keys() {
     for look in ["classic", "blue", "glass"] {
-        for (name, open) in openers {
+        let toml = format!("[appearance]\ninterface = \"{look}\"\n");
+        let mut h = Harness::with_config(crate::config::Config::parse(&toml).unwrap());
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+        settle(&mut h, &mut c);
+        let active = caption(&h, t.id);
+
+        h.state.toggle_start_from_keys();
+        settle(&mut h, &mut c);
+        assert!(!h.state.draws_active(t.id), "{look}: inactive");
+        assert_ne!(caption(&h, t.id), active, "{look}: redrawn inactive");
+        assert_eq!(h.state.focused, Some(t.id), "{look}: still focused");
+
+        // The Glass Start panel's search takes the first Escape; elsewhere the second reaches
+        // the window.
+        for _ in 0..2 {
+            keys(&mut h, &[(ESC, true), (ESC, false)]);
+            settle(&mut h, &mut c);
+        }
+        assert!(h.state.draws_active(t.id), "{look}: active again");
+        assert_eq!(caption(&h, t.id), active, "{look}: redrawn active");
+    }
+}
+
+#[test]
+fn a_windows_own_window_menu_leaves_its_caption_active() {
+    for look in ["classic", "blue", "glass"] {
+        for from_taskbar in [false, true] {
             let toml = format!("[appearance]\ninterface = \"{look}\"\n");
             let mut h = Harness::with_config(crate::config::Config::parse(&toml).unwrap());
             h.output("TEST-1", 1024, 768);
@@ -421,26 +442,60 @@ fn the_caption_draws_inactive_while_start_or_a_window_menu_holds_the_keys() {
             settle(&mut h, &mut c);
             let active = caption(&h, t.id);
 
-            open(&mut h, t.id);
+            h.state.open_window_menu_below(t.id, from_taskbar);
             settle(&mut h, &mut c);
-            assert!(!h.state.draws_active(t.id), "{look}, {name}: inactive");
-            assert_ne!(
+            let at = format!("{look}, from the taskbar {from_taskbar}");
+            assert!(
+                h.state.key_modes().menus_open,
+                "{at}: the window menu is open"
+            );
+            assert!(
+                h.state.draws_active(t.id),
+                "{at}: active under its window menu"
+            );
+            assert_eq!(
                 caption(&h, t.id),
                 active,
-                "{look}, {name}: redrawn inactive"
+                "{at}: drawn active under its window menu"
             );
-            assert_eq!(h.state.focused, Some(t.id), "{look}, {name}: still focused");
 
-            // The Glass Start panel's search takes the first Escape; elsewhere the second reaches
-            // the window.
-            for _ in 0..2 {
-                keys(&mut h, &[(ESC, true), (ESC, false)]);
-                settle(&mut h, &mut c);
-            }
-            assert!(h.state.draws_active(t.id), "{look}, {name}: active again");
-            assert_eq!(caption(&h, t.id), active, "{look}, {name}: redrawn active");
+            keys(&mut h, &[(ESC, true), (ESC, false)]);
+            settle(&mut h, &mut c);
+            assert!(
+                !h.state.key_modes().menus_open,
+                "{at}: the window menu closed"
+            );
+            assert!(
+                h.state.draws_active(t.id),
+                "{at}: active after the menu closed"
+            );
+            assert_eq!(
+                caption(&h, t.id),
+                active,
+                "{at}: drawn active after the menu closed"
+            );
         }
     }
+}
+
+#[test]
+fn another_windows_window_menu_leaves_the_focused_caption_inactive() {
+    let mut h = Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let back = h.map_toplevel(&mut c, "back.app", 300, 200);
+    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    settle(&mut h, &mut c);
+    assert_eq!(h.state.focused, Some(t.id));
+    let active = caption(&h, t.id);
+
+    h.state.open_window_menu_below(back.id, true);
+    settle(&mut h, &mut c);
+    assert!(
+        !h.state.draws_active(t.id),
+        "inactive under another window's menu"
+    );
+    assert_ne!(caption(&h, t.id), active, "redrawn inactive");
 }
 
 #[test]
