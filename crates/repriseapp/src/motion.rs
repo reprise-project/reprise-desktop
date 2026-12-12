@@ -229,7 +229,11 @@ mod tests {
     #[test]
     fn only_an_active_window_asks_for_frames() {
         let ask = asks(true).expect("the active window's parts move");
-        assert_eq!(ask.after, reprisekit::anim::PULSE_FRAME);
+        assert!(
+            (reprisekit::anim::PULSE_MIN_FRAME..=reprisekit::anim::PULSE_PERIOD / 2)
+                .contains(&ask.after),
+            "a later frame, at least PULSE_MIN_FRAME and within half a breath"
+        );
         assert_eq!(ask.rects, vec![Rect::new(10, 10, 75, 23)], "the button");
         assert_eq!(asks(false), None, "an inactive window asks for no frame");
     }

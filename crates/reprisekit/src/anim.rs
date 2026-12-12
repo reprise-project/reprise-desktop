@@ -341,8 +341,10 @@ impl Unroll {
 
 /// One breath of a default button's pulse, rest to lit and back.
 pub const PULSE_PERIOD: Duration = Duration::from_millis(2500);
-/// How often a pulsing button is drawn again.
-pub const PULSE_FRAME: Duration = Duration::from_millis(100);
+/// How far a pulsing button's light moves between two frames, as a share of rest to peak.
+pub const PULSE_STEP: f64 = 0.125;
+/// The shortest wait between two pulse frames, for a frame drawn just before a turn.
+pub const PULSE_MIN_FRAME: Duration = Duration::from_millis(40);
 /// A progress glint's run across the fill, then its rest before the next.
 pub const GLINT_SWEEP: Duration = Duration::from_millis(1600);
 pub const GLINT_REST: Duration = Duration::from_millis(1200);
@@ -352,8 +354,26 @@ pub const GLINT_FRAME: Duration = Duration::from_millis(33);
 /// How lit a pulsing default button is at host clock `t`: 0 at rest, 1 at the peak, eased
 /// both ways.
 pub fn pulse(t: Duration) -> f64 {
-    let phase = (t.as_millis() % PULSE_PERIOD.as_millis()) as f64 / PULSE_PERIOD.as_millis() as f64;
-    (1.0 - (std::f64::consts::TAU * phase).cos()) / 2.0
+    (1.0 - (std::f64::consts::TAU * pulse_phase(t)).cos()) / 2.0
+}
+
+/// The wait from host clock `t` until a pulsing button's light has moved by [`PULSE_STEP`] or
+/// turned at its peak or rest, in whole milliseconds and at least [`PULSE_MIN_FRAME`].
+pub fn pulse_frame(t: Duration) -> Duration {
+    let phase = pulse_phase(t);
+    let lit = pulse(t);
+    let rising_to = |level: f64| (1.0 - 2.0 * level).acos() / std::f64::consts::TAU;
+    let next = if phase < 0.5 {
+        rising_to((lit + PULSE_STEP).min(1.0))
+    } else {
+        1.0 - rising_to((lit - PULSE_STEP).max(0.0))
+    };
+    let ms = ((next - phase).max(0.0) * PULSE_PERIOD.as_millis() as f64).ceil();
+    Duration::from_millis(ms as u64).max(PULSE_MIN_FRAME)
+}
+
+fn pulse_phase(t: Duration) -> f64 {
+    (t.as_millis() % PULSE_PERIOD.as_millis()) as f64 / PULSE_PERIOD.as_millis() as f64
 }
 
 /// Where a progress glint is at host clock `t`, 0 entering the fill to 1 leaving it (eased),
@@ -410,6 +430,21 @@ mod tests {
             pulse(ms(0)),
             "one period on is the same breath"
         );
+    }
+
+    #[test]
+    fn a_pulse_frame_waits_longer_where_the_light_moves_slowly() {
+        let ms = |n| Duration::from_millis(n);
+        assert_eq!(pulse_frame(ms(625)), ms(101), "mid-breath, rising");
+        assert_eq!(pulse_frame(ms(1875)), ms(101), "mid-breath, falling");
+        assert_eq!(pulse_frame(ms(0)), ms(288), "at rest");
+        assert_eq!(pulse_frame(ms(1250)), ms(288), "at the peak");
+        assert_eq!(
+            pulse_frame(ms(1249)),
+            PULSE_MIN_FRAME,
+            "just before the peak"
+        );
+        assert_eq!(pulse_frame(ms(2500 + 625)), ms(101), "every breath alike");
     }
 
     #[test]
