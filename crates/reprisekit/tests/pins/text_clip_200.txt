@@ -448,6 +448,8 @@ reprisekit-gallery.png "My Pictures" x3
 reprisekit-gallery.png "Name" x2
 reprisekit-gallery.png "New Folder" x2
 reprisekit-gallery.png "New Text Document.txt" x1
+reprisekit-gallery.png "No devices are paired." x1
+reprisekit-gallery.png "No user accounts can be" x1
 reprisekit-gallery.png "None" x1
 reprisekit-gallery.png "Notepad" x2
 reprisekit-gallery.png "Open" x1
@@ -486,6 +488,7 @@ reprisekit-gallery.png "Text Docu..." x1
 reprisekit-gallery.png "Trackbar" x1
 reprisekit-gallery.png "Type" x2
 reprisekit-gallery.png "\"a.txt\" \"b.txt\"" x1
+reprisekit-gallery.png "accounts from the system..." x1
 reprisekit-gallery.png "hills.jpg" x2
 reprisekit-gallery.png "notepad readme.txt" x2
 reprisekit-gallery.png "notes.txt" x3
@@ -494,6 +497,7 @@ reprisekit-gallery.png "report" x1
 reprisekit-gallery.png "report.odt" x4
 reprisekit-gallery.png "say nihao to all" x1
 reprisekit-gallery.png "setup.exe" x3
+reprisekit-gallery.png "shown. Reprise reads the" x1
 reprisekit-gallery.png "user@repris..." x1
 reprisekit-gallery.png "●●●●●●●●●●●●" x1
 taskbar-rows.png "10:58" x1
