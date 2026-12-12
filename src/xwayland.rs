@@ -202,6 +202,8 @@ impl Xwayland {
     }
 }
 
+pub(crate) use scale::{cursor_scale, hold_cursor_scale};
+
 #[cfg(test)]
 pub(crate) use helper::connect;
 

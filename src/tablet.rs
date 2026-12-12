@@ -113,6 +113,7 @@ impl TabletSeatHandler for State {
     /// A cursor surface from the client the tool is on, as `cursor_image` does for
     /// the pointer.
     fn tablet_tool_image(&mut self, _tool: &TabletToolDescriptor, image: CursorImageStatus) {
+        crate::xwayland::hold_cursor_scale(&image);
         self.cursor = image;
         self.redraw_cursor();
     }
