@@ -961,7 +961,11 @@ fn run_draws_its_own_picture_in_the_icon_slot_sharp_at_1_and_2() {
     use reprisekit::interface::Interface;
     let text = tahoma();
     let mut d = Dialog::run(&history());
-    assert_eq!(d.icon.as_deref(), Some("system-run"), "the caption's icon");
+    assert_eq!(
+        d.icon.as_deref(),
+        Some(reprisekit::icontheme::RUN_ICON),
+        "the caption wears the Run picture"
+    );
     assert_eq!(
         sized(RUN, 64).pixels,
         RUN_64.canvas().pixels,

@@ -29,6 +29,10 @@ static PRINTER: [&Icon; 2] = [&PRINTER_16, &PRINTER_32];
 pub const SHOW_DESKTOP: &str = "reprise-show-desktop";
 /// The theme name of Reprise's Magnifier picture, which the Magnifier's desktop entry names.
 pub const MAGNIFIER: &str = "reprise-magnifier";
+/// The theme name of Reprise's Run picture, which the Run box's caption asks for.
+pub const RUN: &str = "reprise-run";
+/// The theme name of a printer in Glass's set; a theme's own `printer` still wins.
+pub const GLASS_PRINTER: &str = "reprise-glass-printer";
 
 pub(super) struct Own {
     /// Other names a theme may carry the picture under, tried after the name.
@@ -53,6 +57,10 @@ impl Own {
             // No theme carries it: Quick Launch's Show Desktop button asks for it.
             SHOW_DESKTOP => (&[][..], None, |dpx| icons::sized(icons::SHOW_DESKTOP, dpx)),
             MAGNIFIER => (&[][..], None, |dpx| icons::sized(icons::MAGNIFIER, dpx)),
+            RUN => (&[][..], None, |dpx| icons::sized(icons::RUN, dpx)),
+            GLASS_PRINTER => (&["printer", "gnome-dev-printer"][..], None, |dpx| {
+                icons::GLASS_PRINTER.at(dpx)
+            }),
             // Control Panel's row: breeze's "other" is a placeholder-like circle of dots.
             "preferences-other" => (&["preferences-system"][..], None, programicon::draw),
             _ => return None,
@@ -179,6 +187,8 @@ mod tests {
             "text-plain",
             "printer",
             "printer-error",
+            GLASS_PRINTER,
+            RUN,
             "preferences-other",
             "go-previous",
             "go-next",

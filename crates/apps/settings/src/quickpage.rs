@@ -258,6 +258,23 @@ mod tests {
     }
 
     #[test]
+    fn show_desktop_wears_the_taskbars_picture_unless_its_file_names_another() {
+        let dir = tmp("showdesk");
+        let file = |icon: &str| {
+            format!(
+                "[Desktop Entry]\nType=Application\nName=Show Desktop\n{icon}X-Reprise-Action=showdesktop\n"
+            )
+        };
+        std::fs::write(dir.join("a.desktop"), file("Icon=user-desktop\n")).unwrap();
+        std::fs::write(dir.join("b.desktop"), file("")).unwrap();
+        std::fs::write(dir.join("c.desktop"), file("Icon=my-desk\n")).unwrap();
+        let icons: Vec<Option<String>> = load(&dir).into_iter().map(|l| l.icon).collect();
+        let own = Some(reprisekit::icontheme::SHOW_DESKTOP_ICON.to_string());
+        assert_eq!(icons, [own.clone(), own, Some("my-desk".into())]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn a_typed_command_becomes_a_launcher_named_after_it_wearing_its_icon() {
         let dir = tmp("typed");
         let item = NewItem {

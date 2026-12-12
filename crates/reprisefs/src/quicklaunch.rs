@@ -7,6 +7,12 @@ pub const ORDER: &str = ".order";
 
 pub const ACTION_KEY: &str = "X-Reprise-Action";
 
+/// The icon Show Desktop's button seeds its file with.
+pub const SEEDED_SHOW_DESKTOP: &str = "user-desktop";
+
+/// The [`ACTION_KEY`] value of Show Desktop's button, the compositor's name for the action.
+pub const SHOW_DESKTOP_ACTION: &str = "showdesktop";
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Button {
     App(crate::apps::AppEntry),
@@ -17,7 +23,7 @@ pub enum Button {
     },
 }
 
-/// Whether the `.desktop` file `text` (named `id`) is a button, and which: a shown program's entry, else a `Name=` with an [`ACTION_KEY`] naming an action `is_action` knows. The compositor and reprise-settings both go by this.
+/// Whether the `.desktop` file `text` (named `id`) is a button, and which: a shown program's entry, else a `Name=` with an [`ACTION_KEY`] naming an action `is_action` knows. The compositor and reprise-settings both go by this. Show Desktop's icon is Reprise's own picture unless its file names another than [`SEEDED_SHOW_DESKTOP`].
 pub fn button(
     text: &str,
     id: &crate::apps::DesktopId,
@@ -38,12 +44,16 @@ fn button_in(
     }
     let kv = crate::apps::desktop_entry_kv(text);
     let action = kv.get(ACTION_KEY).filter(|a| is_action(a))?;
+    let icon = kv.get("Icon").filter(|v| !v.is_empty());
+    let icon = match (&**action, icon.map(|v| &**v)) {
+        (SHOW_DESKTOP_ACTION, None | Some(SEEDED_SHOW_DESKTOP)) => {
+            Some(reprisekit::icontheme::SHOW_DESKTOP_ICON.to_string())
+        }
+        _ => icon.map(|v| v.to_string()),
+    };
     Some(Button::Action {
         name: crate::apps::localized(&kv, "Name", locales)?.to_string(),
-        icon: kv
-            .get("Icon")
-            .filter(|v| !v.is_empty())
-            .map(|v| v.to_string()),
+        icon,
         action: action.to_string(),
     })
 }
@@ -143,16 +153,16 @@ mod tests {
 
     #[test]
     fn a_button_is_a_program_or_a_known_action() {
-        let known = |a: &str| a == "showdesktop";
+        let known = |a: &str| a == "terminal";
         let action = |a: &str| {
             format!("[Desktop Entry]\nType=Application\nName=Go\nIcon=\nX-Reprise-Action={a}\n")
         };
         assert_eq!(
-            button(&action("showdesktop"), &"a.desktop".parse().unwrap(), known),
+            button(&action("terminal"), &"a.desktop".parse().unwrap(), known),
             Some(Button::Action {
                 name: "Go".into(),
                 icon: None,
-                action: "showdesktop".into()
+                action: "terminal".into()
             })
         );
         assert_eq!(

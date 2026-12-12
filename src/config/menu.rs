@@ -8,8 +8,7 @@ pub struct QuickLaunchEntry {
     pub action: Action,
 }
 
-/// The icon Show Desktop's Quick Launch button seeds its file with.
-pub const SEEDED_SHOW_DESKTOP: &str = "user-desktop";
+pub use reprisefs::quicklaunch::SEEDED_SHOW_DESKTOP;
 
 pub(super) fn default_quicklaunch() -> Vec<QuickLaunchEntry> {
     let entry = |label: String, icon: &str, action: Action| QuickLaunchEntry {

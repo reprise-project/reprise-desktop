@@ -68,12 +68,14 @@ pub enum Out {
 pub struct PlaceIcon {
     /// The size (logical px) and scale it was fetched at.
     at: Option<(i32, i32)>,
+    /// The names it was fetched by.
+    names: Vec<String>,
     icon: Option<Canvas>,
 }
 
 impl PlaceIcon {
-    /// Fetches the first of `names` the theme has, for crumbs at text `u`, when that size or
-    /// `icons`' scale moved since the last fetch; true when it fetched.
+    /// Fetches the first of `names` the theme has, for crumbs at text `u`, when that size,
+    /// `icons`' scale or `names` moved since the last fetch; true when it fetched.
     pub fn follow(&mut self, names: &[&str], u: TextUnits, icons: &mut IconCache) -> bool {
         self.follow_px(names, addressbar::field_icon_px(u), icons)
     }
@@ -81,10 +83,11 @@ impl PlaceIcon {
     /// [`PlaceIcon::follow`] at `px` (logical) whatever the text size.
     pub fn follow_px(&mut self, names: &[&str], px: i32, icons: &mut IconCache) -> bool {
         let at = (px, icons.scale());
-        if self.at == Some(at) {
+        if self.at == Some(at) && self.names.iter().eq(names) {
             return false;
         }
         self.at = Some(at);
+        self.names = names.iter().map(|n| n.to_string()).collect();
         self.icon = names.iter().find_map(|n| icons.get(n, at.0));
         true
     }

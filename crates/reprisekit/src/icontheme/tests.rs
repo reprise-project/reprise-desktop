@@ -4140,6 +4140,74 @@ fn a_printer_is_the_chains_own_else_reprises_and_its_error_badges_that_printer()
     fs::remove_dir_all(&root).unwrap();
 }
 
+/// Glass's printer is the notification area's picture unless the configured chain has its own
+/// `printer`; the fallback themes' printer never stands in.
+#[test]
+fn glass_printer_is_glass_tray_printer_unless_the_chain_has_one() {
+    use crate::interface::Interface;
+    use crate::trayart::TrayArt;
+    let tray =
+        |px| crate::interfaces::tray_art(Interface::Glass, TrayArt::Printer { error: false }, px);
+    let index = "[Icon Theme]\nName=Test\nInherits=hicolor\nDirectories=16x16/devices\n\n[16x16/devices]\nSize=16\nType=Fixed\n";
+    let root = fixture("test", index, &[]);
+    let (mine, breeze) = (
+        root.join("test/16x16/devices"),
+        root.join("breeze/16x16/devices"),
+    );
+    fs::create_dir_all(&mine).unwrap();
+    fs::create_dir_all(&breeze).unwrap();
+    fs::write(root.join("breeze/index.theme"), index).unwrap();
+    write_png(
+        &breeze.join("printer.png"),
+        16,
+        16,
+        &[0, 255, 0, 255].repeat(256),
+    );
+    let cache = |scale| {
+        let mut c = IconCache::new(IconTheme::load("test", std::slice::from_ref(&root)));
+        c.set_scale(scale);
+        c
+    };
+    assert!(cache(1).has(GLASS_PRINTER_ICON));
+    for px in [16, 32, 48] {
+        assert_eq!(
+            cache(1).get(GLASS_PRINTER_ICON, px),
+            Some(tray(px)),
+            "at {px}"
+        );
+    }
+    assert_eq!(
+        cache(2).get(GLASS_PRINTER_ICON, 16),
+        Some(tray(32).at_scale(2)),
+        "scale 2 draws the 32 px picture"
+    );
+
+    write_png(
+        &mine.join("printer.png"),
+        16,
+        16,
+        &[255, 0, 0, 255].repeat(256),
+    );
+    assert_eq!(
+        cache(1).get(GLASS_PRINTER_ICON, 16).unwrap().get(0, 0),
+        0xFFFF_0000,
+        "the chain's own printer"
+    );
+    fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn run_is_reprises_run_picture_in_any_theme() {
+    use crate::art::icons::{RUN, sized};
+    let root = fixture("test", INDEX, &[]);
+    let mut c = IconCache::new(IconTheme::load("test", std::slice::from_ref(&root)));
+    assert!(c.has(RUN_ICON));
+    for px in [16, 32, 64] {
+        assert_eq!(c.get(RUN_ICON, px), Some(sized(RUN, px)), "at {px}");
+    }
+    fs::remove_dir_all(&root).unwrap();
+}
+
 /// The tray inks a glyph printer, which a colour badge would stop: `printer-error` badges
 /// Reprise's printer instead, on the tray and off it.
 #[test]

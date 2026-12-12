@@ -319,6 +319,11 @@ pub static SHOW_DESKTOP: &[&Icon] = &[
 pub static MAGNIFIER: &[&Icon] = &[&MAGNIFIER_16, &MAGNIFIER_24, &MAGNIFIER_32, &MAGNIFIER_48];
 /// The mains plug's drawings, smallest first, for [`sized`].
 pub static PLUG: &[&Icon] = &[&AC_32, &AC_64];
+/// Glass's printer, the strip its notification area draws.
+pub static GLASS_PRINTER: Strip = Strip::new(
+    "glass/printer.png",
+    include_bytes!("icons/glass/printer.png"),
+);
 
 /// The drawing of `set` (one picture at several sizes, smallest first) for a slot `dpx` device px
 /// square, kept sharp: the drawing and whole multiple (up to [`MAX_CELLS`]) that fill the most of
