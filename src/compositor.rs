@@ -98,6 +98,8 @@ pub enum SceneOwner {
     SnapPicker,
     /// The display switcher (`projectorview`); hits resolve to its tiles.
     Projector,
+    /// A cover of the security page (`securityview`); hits resolve to its parts.
+    Security,
     Notification,
     NotifyCenter,
     ClipView,
@@ -553,6 +555,7 @@ pub struct State {
     pub mini_views: crate::miniview::MiniViews,
     pub snap_picker: crate::snappickerview::SnapPickerView,
     pub projector: crate::projectorview::ProjectorView,
+    pub security: crate::securityview::SecurityView,
     pub snap_bar: crate::snapbarview::SnapBarView,
     /// Each bar's auto-hide (`autohideview`).
     pub bar_hide: crate::autohideview::BarHide,
@@ -1036,6 +1039,7 @@ impl State {
             mini_views: Default::default(),
             snap_picker: Default::default(),
             projector: Default::default(),
+            security: Default::default(),
             snap_bar: Default::default(),
             bar_hide: Default::default(),
             anim_clock: Default::default(),

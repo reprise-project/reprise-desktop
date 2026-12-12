@@ -751,7 +751,7 @@ fn publish_look(state: &mut State) {
 }
 
 /// What `retheme` draws that `update_layout` leaves at the old draw scale: the open Start
-/// panel and launcher, the dialogs and the lock screen.
+/// panel and launcher, the dialogs, the lock screen and the security page.
 pub fn redraw_for_scale(state: &mut State) {
     crate::tray::sync_icon_sizes(state);
     state.retheme_start_panel();
@@ -763,6 +763,7 @@ pub fn redraw_for_scale(state: &mut State) {
         state.redraw_dialog(i);
     }
     crate::lockview::redraw(state);
+    crate::securityview::redraw(state);
     state.redraw_all();
 }
 

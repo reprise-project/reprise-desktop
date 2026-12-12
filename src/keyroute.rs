@@ -98,6 +98,8 @@ pub struct Modes {
     pub snap_picker_keys: bool,
     /// The display switcher is open.
     pub projector_open: bool,
+    /// The security page is up (`securityview`).
+    pub security_open: bool,
     /// The Glass Start menu is open.
     pub start_panel_open: bool,
     /// The clipboard history popup is open.
@@ -156,6 +158,7 @@ impl Modes {
             Popup::EmojiView => &mut self.emojiview_open,
             Popup::Switcher => &mut self.switcher_open,
             Popup::Overview => &mut self.overview_open,
+            Popup::Security => &mut self.security_open,
         };
         *flag = true;
     }
@@ -207,6 +210,8 @@ pub enum KeyRoute {
     SnapPicker(u32),
     /// The display switcher takes the press (its first keysym).
     Projector(u32),
+    /// The security page takes the press (its first keysym lowercased).
+    Security(u32),
     /// The Glass Start menu takes the press.
     StartPanel,
     /// The clipboard history popup takes the press.
@@ -482,6 +487,17 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
             return with(KeyRoute::Binds(actions));
         }
     }
+    // The security page and its power menu take every press but the screen
+    // reader's bind: no other bind reaches the windows under the cover.
+    if modes.security_open && k.pressed {
+        return with(if bound(k, binds).contains(&Action::ScreenReader) {
+            KeyRoute::Binds(vec![Action::ScreenReader])
+        } else if modes.menus_open {
+            menu_keys(modes, k)
+        } else {
+            KeyRoute::Security(k.lower.first().copied().unwrap_or(0))
+        });
+    }
     if modes.menus_open && modes.start_renaming && k.pressed {
         return with(KeyRoute::StartRename);
     }
@@ -503,6 +519,8 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
         let snaps = bound(k, binds);
         return with(if own(Action::Overview) {
             KeyRoute::Binds(vec![Action::Overview])
+        } else if own(Action::Security) {
+            KeyRoute::Binds(vec![Action::Security])
         } else if let Some(r) = switch() {
             r
         } else if modes.snap_assist_open
@@ -519,6 +537,8 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
     if modes.snap_picker_keys && k.pressed {
         return with(if own(Action::SnapLayouts) {
             KeyRoute::Binds(vec![Action::SnapLayouts])
+        } else if own(Action::Security) {
+            KeyRoute::Binds(vec![Action::Security])
         } else if let Some(r) = switch() {
             r
         } else {
@@ -532,6 +552,8 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
     if modes.projector_open && k.pressed {
         return with(if own(Action::DisplaySwitcher) {
             KeyRoute::Binds(vec![Action::DisplaySwitcher])
+        } else if own(Action::Security) {
+            KeyRoute::Binds(vec![Action::Security])
         } else {
             KeyRoute::Projector(k.syms.first().copied().unwrap_or(0))
         });
@@ -641,14 +663,15 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
     }
     // The dialog with the keyboard takes every press (its field wants the
     // text), except binds that move no focus (`passes_dialog`), the close
-    // bind, which closes the dialog as Escape does, and the switchers' binds:
+    // bind, which closes the dialog as Escape does, the security page's bind,
+    // which a shortcuts inhibitor keeps for its client, and the switchers' binds:
     // Alt+Tab leaves a dialog as it leaves a window, and so does Super+Tab;
     // on a Welcome panel they do nothing.
     if modes.dialog_has_keyboard && k.pressed {
         let actions = bound(k, binds);
         let switches = actions.iter().any(opens_switcher);
         let passing: Vec<Action> = (actions.into_iter())
-            .filter(|a| passes_dialog(a) || *a == Action::Close)
+            .filter(|a| passes_dialog(a) || matches!(a, Action::Close | Action::Security))
             .collect();
         if !passing.is_empty() {
             return with(KeyRoute::Binds(passing));
@@ -766,6 +789,7 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
 /// Whether an open menu or popup takes every press but a few binds of its own.
 pub(crate) fn owns_presses(m: &Modes) -> bool {
     m.menus_open
+        || m.security_open
         || m.overview_open
         || m.snap_picker_keys
         || m.projector_open
@@ -822,11 +846,7 @@ fn popup_press(modes: &Modes, k: &KeyPress, binds: &[Keybind]) -> Option<KeyRout
 /// A press over the open menu stack. A bind with Ctrl, Alt or Super runs
 /// (the menus close first unless it `reads_screen`, `keyboard`), unless a
 /// Welcome panel has the keyboard; during a drag only those
-/// `runs_during_drag` allows. Any other press drives the menu, but a letter
-/// or digit under Super, or under Ctrl outside a drag (where Ctrl picks the
-/// drop action), is no access key, and Delete under Ctrl or Alt deletes no
-/// row.
-#[expect(non_upper_case_globals)] // xkb keysym names in patterns
+/// `runs_during_drag` allows. Any other press drives the menu (`menu_keys`).
 fn menu_press(modes: &Modes, k: &KeyPress, binds: &[Keybind]) -> KeyRoute {
     let welcome = modes.dialog_has_keyboard && modes.dialog_modal;
     if !welcome && k.mods & !MOD_SHIFT != 0 {
@@ -838,6 +858,14 @@ fn menu_press(modes: &Modes, k: &KeyPress, binds: &[Keybind]) -> KeyRoute {
             return KeyRoute::Binds(actions);
         }
     }
+    menu_keys(modes, k)
+}
+
+/// A press driving the open menu stack: a letter or digit under Super, or
+/// under Ctrl outside a drag (where Ctrl picks the drop action), is no access
+/// key, and Delete under Ctrl or Alt deletes no row.
+#[expect(non_upper_case_globals)] // xkb keysym names in patterns
+fn menu_keys(modes: &Modes, k: &KeyPress) -> KeyRoute {
     let held = if modes.dragging {
         MOD_LOGO
     } else {
@@ -957,6 +985,7 @@ pub(crate) fn outranks_reader(route: &KeyRoute) -> bool {
                 a,
                 Action::ScreenReader
                     | Action::Lock
+                    | Action::Security
                     | Action::LogOff
                     | Action::TurnOff
                     | Action::Exit
@@ -1048,6 +1077,7 @@ pub fn opens_surface(a: &Action) -> bool {
             | Action::TurnOff
             | Action::Exit
             | Action::Lock
+            | Action::Security
     )
 }
 

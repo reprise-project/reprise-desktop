@@ -92,6 +92,7 @@ pub mod projector;
 pub mod raster;
 pub mod saver;
 pub mod schemes;
+pub mod security;
 pub mod selection;
 pub mod shape;
 pub mod snaplayouts;

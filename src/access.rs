@@ -38,6 +38,7 @@ pub enum Surface {
     TrayFlyout,
     SnapPicker,
     Projector,
+    Security,
     TaskPreview,
     MiniView(u64),
     /// While a balloon is up; its first tree is staged ([`staged`]) so the alert is announced.
@@ -214,6 +215,7 @@ pub struct Keyboard {
     /// The bar's keys opened the hidden icons flyout, so it takes the keys (`trayflyout::has_keys`).
     pub tray_flyout_keys: bool,
     pub projector: bool,
+    pub security: bool,
     pub menus: bool,
     pub launcher: bool,
     pub start_panel: bool,
@@ -253,6 +255,7 @@ impl Keyboard {
             Popup::EmojiView => &mut self.emojiview,
             Popup::Switcher => &mut self.switcher,
             Popup::Overview => &mut self.overview,
+            Popup::Security => &mut self.security,
         };
         *flag = true;
     }
@@ -271,6 +274,11 @@ pub fn focus_of(k: &Keyboard) -> Option<Surface> {
         Some(Surface::Region)
     } else if k.elsewhere {
         None
+    } else if k.security {
+        Some(match k.menus {
+            true => Surface::Menus,
+            false => Surface::Security,
+        })
     } else if k.switcher {
         Some(Surface::Switcher)
     } else if k.overview {
@@ -397,6 +405,7 @@ fn surface_of(p: Popup) -> Surface {
         Popup::EmojiView => Surface::EmojiView,
         Popup::Switcher => Surface::Switcher,
         Popup::Overview => Surface::Overview,
+        Popup::Security => Surface::Security,
     }
 }
 
@@ -481,6 +490,7 @@ fn tree(state: &State, surface: Surface) -> Option<Tree> {
         Surface::MiniView(id) => crate::miniview::access(state, id),
         Surface::SnapPicker => crate::snappickerview::access(state),
         Surface::Projector => crate::projectorview::access(state),
+        Surface::Security => crate::securityview::access(state),
         Surface::ClipView => state.clipview_access(),
         Surface::EmojiView => state.emoji_access(),
         Surface::Calendar => crate::calendarview::access(state),
@@ -608,6 +618,7 @@ fn lands_on(state: &State, surface: Surface, hit: &Hit) -> bool {
         (Surface::Menus, Hit::Menu { .. })
         | (Surface::Switcher, Hit::Switcher { .. })
         | (Surface::Overview, Hit::Overview { .. })
+        | (Surface::Security, Hit::Security { .. })
         | (Surface::Launcher, Hit::Launcher { .. })
         | (Surface::StartPanel, Hit::StartPanel { .. })
         | (Surface::ClipView, Hit::ClipView { .. })

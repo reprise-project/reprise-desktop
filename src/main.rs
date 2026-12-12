@@ -136,6 +136,7 @@ mod screencopy;
 mod screenreader;
 mod screenrecord;
 mod screenshot;
+mod securityview;
 mod session;
 mod sessionend;
 mod sessionfade;

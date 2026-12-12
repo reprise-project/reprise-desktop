@@ -928,7 +928,7 @@ suspend_after = 0            # run [power] standby
 #     kbd-brightness-up kbd-brightness-down play-pause next prev stop wifi
 #     touchpad touchpad-on touchpad-off airplane-mode rotation-lock
 #   Accessibility: zoom-in zoom-out zoom-reset color-filter screen-reader
-#   System: lock logoff turnoff exit do-not-disturb notifications night-light
+#   System: lock security logoff turnoff exit do-not-disturb notifications night-light
 #     display-switcher focus-taskbar focus-tray next-layout
 
 [[keybinds]]
@@ -1006,6 +1006,10 @@ action = "settings"
 [[keybinds]]                 # the task manager (`task_manager`)
 keys = "Ctrl+Shift+Escape"
 action = "task-manager"
+
+[[keybinds]]                 # the security page: Lock, Switch User, Log Off, Change a password, Task Manager
+keys = "Ctrl+Alt+Delete"
+action = "security"
 
 [[keybinds]]                 # centre the focused window on the screen under the pointer
 keys = "Super+c"

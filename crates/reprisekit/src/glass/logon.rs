@@ -1421,5 +1421,7 @@ fn put_over(c: &mut Canvas, x: i32, y: i32, p: Px) {
     c.put_raw(x, y, shape::pack(over(p, under)));
 }
 
+pub mod security;
+
 #[cfg(test)]
 mod tests;

@@ -244,6 +244,10 @@ impl State {
                 let tile = crate::projectorview::hit(self, pos.x, pos.y);
                 return Hit::Projector { tile };
             }
+            Some(SceneOwner::Security) => {
+                let part = crate::securityview::hit(self, pos.x, pos.y);
+                return Hit::Security { part };
+            }
             Some(SceneOwner::Notification) => return Hit::Notification,
             Some(SceneOwner::NotifyCenter) => return Hit::NotifyCenter,
             Some(SceneOwner::ClipView) => {
@@ -688,6 +692,11 @@ impl State {
                 self.pointer_motion(None, pos, time);
                 self.set_cursor("default");
                 crate::projectorview::hover(self, tile);
+            }
+            Hit::Security { part } => {
+                self.pointer_motion(None, pos, time);
+                self.set_cursor("default");
+                crate::securityview::hover(self, part);
             }
             Hit::Taskbar { bar, hit } => {
                 self.pointer_motion(None, pos, time);

@@ -1,0 +1,201 @@
+use super::*;
+use crate::harness::Harness;
+
+const CTRL: u32 = 29;
+const ALT: u32 = 56;
+const DELETE: u32 = 111;
+const ESC: u32 = 1;
+const A: u32 = 30;
+
+fn chord(h: &mut Harness) {
+    for k in [CTRL, ALT, DELETE] {
+        h.key(k, true);
+    }
+    for k in [DELETE, ALT, CTRL] {
+        h.key(k, false);
+    }
+    h.dispatch();
+}
+
+fn model(h: &Harness) -> &Security {
+    &h.state
+        .security
+        .shown
+        .as_ref()
+        .expect("the page is up")
+        .model
+}
+
+fn covers(h: &Harness) -> Vec<(String, bool)> {
+    let s = h.state.security.shown.as_ref().expect("the page is up");
+    (s.covers.iter())
+        .map(|c| (c.output.name(), c.screen.is_some()))
+        .collect()
+}
+
+#[test]
+fn ctrl_alt_delete_covers_every_output_takes_the_keys_and_escape_gives_them_back() {
+    let mut h = Harness::new();
+    h.output("TEST-1", 1024, 768);
+    h.output("TEST-2", 1024, 768);
+    let mut c = h.connect();
+    h.map_toplevel(&mut c, "app", 300, 200);
+    h.pointer_to(100.0, 100.0);
+    chord(&mut h);
+    assert_eq!(
+        covers(&h),
+        [("TEST-1".into(), true), ("TEST-2".into(), false)],
+        "the page on the output under the pointer, its backdrop on the other"
+    );
+    assert_eq!(model(&h).focus, Part::Item(Item::Lock));
+    assert!(!h.state.desktop_locked(), "the page locks nothing");
+    h.roundtrip(&mut c);
+    c.side.keys.clear();
+    h.key(A, true);
+    h.key(A, false);
+    h.roundtrip(&mut c);
+    assert!(
+        c.side.keys.is_empty(),
+        "the page took the press and its release"
+    );
+    h.key(ESC, true);
+    h.key(ESC, false);
+    h.dispatch();
+    assert!(!h.state.security.is_open(), "Escape closes it");
+    c.side.keys.clear();
+    h.key(A, true);
+    h.key(A, false);
+    h.roundtrip(&mut c);
+    assert_eq!(
+        c.side.keys,
+        [(A, true), (A, false)],
+        "the window hears A again"
+    );
+}
+
+#[test]
+fn switch_user_is_greyed_without_reprise_login() {
+    let mut h = Harness::new();
+    h.output("TEST-1", 1024, 768);
+    open(&mut h.state);
+    assert!(model(&h).greyed.contains(&Item::SwitchUser));
+    assert!(!model(&h).live(Part::Item(Item::SwitchUser)));
+}
+
+#[test]
+fn lock_locks_the_session_and_the_page_goes() {
+    let mut h = Harness::new();
+    h.output("TEST-1", 1024, 768);
+    open(&mut h.state);
+    key(&mut h.state, keys::KEY_Return, 0);
+    h.dispatch();
+    assert!(!h.state.security.is_open());
+    assert!(h.state.desktop_locked());
+}
+
+#[test]
+fn log_off_opens_the_log_off_box_and_cancel_only_closes() {
+    let mut h = Harness::new();
+    h.output("TEST-1", 1024, 768);
+    open(&mut h.state);
+    press(&mut h.state, Some(Part::Cancel), BTN_LEFT);
+    assert!(!h.state.security.is_open());
+    assert!(h.state.dialogs.views.is_empty());
+    open(&mut h.state);
+    key(&mut h.state, u32::from('o'), keys::MOD_ALT);
+    h.dispatch();
+    assert!(!h.state.security.is_open());
+    assert_eq!(h.state.dialogs.views.len(), 1, "the Log Off box");
+}
+
+#[test]
+fn the_power_button_opens_stand_by_restart_and_turn_off_over_the_page() {
+    let mut h = Harness::new();
+    h.output("TEST-1", 1024, 768);
+    h.state.config.power.standby = "true".into();
+    open(&mut h.state);
+    press(&mut h.state, Some(Part::Power), BTN_LEFT);
+    let rows: Vec<_> = (h.state.menus.iter())
+        .map(|m| match &m.kind {
+            MenuKind::SecurityPower(rows) => rows.clone(),
+            _ => Vec::new(),
+        })
+        .collect();
+    let all = vec![LockPower::StandBy, LockPower::Restart, LockPower::TurnOff];
+    assert_eq!(rows, [all]);
+    assert!(h.state.security.is_open(), "the page stays under its menu");
+}
+
+#[test]
+fn alt_f4_over_the_power_menu_closes_no_window_under_the_page() {
+    const F4: u32 = 62;
+    let mut h = Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    h.map_toplevel(&mut c, "app", 300, 200);
+    h.pointer_to(100.0, 100.0);
+    chord(&mut h);
+    press(&mut h.state, Some(Part::Power), BTN_LEFT);
+    assert_eq!(h.state.menus.len(), 1, "the power menu");
+    h.key(ALT, true);
+    h.key(F4, true);
+    h.key(F4, false);
+    h.key(ALT, false);
+    h.dispatch();
+    h.roundtrip(&mut c);
+    assert!(
+        c.side.closes.is_empty(),
+        "no close request reaches the window"
+    );
+    assert!(h.state.security.is_open());
+}
+
+#[test]
+fn a_reader_finds_the_page_titled_with_its_focus_on_lock() {
+    let mut h = Harness::new();
+    h.output("TEST-1", 1024, 768);
+    open(&mut h.state);
+    let tree = access(&h.state).expect("a tree while up");
+    let focus = tree.get(tree.focus()).expect("the focused node");
+    assert_eq!(
+        tree.name_of(focus),
+        Some(reprisekit::text::split_mnemonic(&security::text::lock()).0)
+    );
+    hide(&mut h.state);
+    assert!(access(&h.state).is_none());
+}
+
+#[test]
+fn losing_a_backdrop_output_closes_the_page() {
+    let mut h = Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let two = h.output("TEST-2", 1024, 768);
+    h.pointer_to(100.0, 100.0);
+    open(&mut h.state);
+    h.state.scene.remove_output(&two);
+    h.state.output_removed(&two);
+    h.dispatch();
+    assert!(!h.state.security.is_open());
+}
+
+#[test]
+fn an_interface_switch_draws_the_page_again_in_the_new_look() {
+    let mut h = Harness::new();
+    h.output("TEST-1", 1024, 768);
+    h.pointer_to(100.0, 100.0);
+    open(&mut h.state);
+    let mut cfg = h.state.config.clone();
+    cfg.interface = Interface::Glass;
+    crate::configwatch::reload(&mut h.state, cfg);
+    h.dispatch();
+    assert_eq!(model(&h).interface, Interface::Glass);
+    let s = h.state.security.shown.as_ref().expect("the page is up");
+    let c = &s.covers[0];
+    let (wall, screen) = (
+        c.wall.expect("a wall").into(),
+        c.screen.expect("the page").into(),
+    );
+    let order = h.state.scene.children(c.tree);
+    let at = |n| order.iter().position(|&o| o == n);
+    assert!(at(wall) < at(screen), "Glass's wallpaper under the page");
+}
