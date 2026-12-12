@@ -180,6 +180,11 @@ impl Inhibits {
         self.lock.lock().unwrap().known_locked()
     }
 
+    #[cfg(test)]
+    pub(crate) fn set_desktop_locked(&self, locked: bool) {
+        self.lock.lock().unwrap().desktop = Some(locked);
+    }
+
     /// The monitors still owing a query-end answer.
     fn owing(&self) -> usize {
         let monitors = self.monitors.lock().unwrap();

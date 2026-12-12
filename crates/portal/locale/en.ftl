@@ -23,6 +23,8 @@ permit-remote-prompt =
 permit-remote-note-keyboard = It will be able to type as if you did.
 permit-remote-note-pointer = It will be able to click as if you did.
 permit-remote-note-both = It will be able to type and click as if you did.
+# A check box under the note, off until ticked.
+permit-share-clipboard = Share the &clipboard
 permit-screenshot-title = Screenshot
 permit-screenshot-prompt = { $who } wants to take a picture of your screen.
 permit-screenshot-note = It will get a copy of everything the screen shows.

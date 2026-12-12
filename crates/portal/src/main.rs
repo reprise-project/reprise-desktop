@@ -1,4 +1,4 @@
-//! reprise-portal: xdg-desktop-portal backend (ScreenCast, Screenshot, RemoteDesktop, InputCapture, GlobalShortcuts, Access,
+//! reprise-portal: xdg-desktop-portal backend (ScreenCast, Screenshot, RemoteDesktop, Clipboard, InputCapture, GlobalShortcuts, Access,
 //! FileChooser, AppChooser, Notification, Inhibit, Background, Wallpaper, Email, Account, DynamicLauncher) as `org.freedesktop.impl.portal.desktop.reprise`; dialogs run in a child process (`dialog`).
 //! It serves only while Reprise is the session's compositor (see `owner`).
 
@@ -14,6 +14,7 @@ mod appchooser;
 mod background;
 mod cast;
 mod choices;
+mod clipboard;
 mod dialog;
 mod dynamiclauncher;
 mod email;
@@ -73,7 +74,7 @@ const CURSOR_METADATA: u32 = 4;
 
 /// The vendor tag in `restore_data`: ("reprise", 3, "<app id>:<grant>"),
 /// the grant being "output:<name>", "toplevel:<identifier>" or
-/// "remote-desktop:<devices>[;<output or toplevel>]". A token restores only
+/// "remote-desktop:<devices and clipboard bits>[;<output or toplevel>]". A token restores only
 /// for the app it was issued to, and only for a grant the user ticked
 /// Remember on; tokens of earlier versions restore nothing.
 const RESTORE_VENDOR: &str = "reprise";
@@ -1577,7 +1578,15 @@ async fn serve(
                 link: link.clone(),
                 frontend: frontend(),
                 notices,
-                ask: permit::ask,
+                ask: permit::ask_remote,
+            },
+        )
+        .serve_at(
+            PATH,
+            clipboard::Clipboard {
+                sessions: sessions.clone(),
+                frontend: frontend(),
+                lock: inhibits.clone(),
             },
         )
         .serve_at(

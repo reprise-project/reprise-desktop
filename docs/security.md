@@ -223,6 +223,8 @@ Remembered permissions by portal:
 
 Email opens unsent messages with only passed files, Account prompts every time, and DynamicLauncher prompts before adding launchers that run with the app's own privileges.
 
+The Clipboard portal serves only RemoteDesktop sessions. An app asks for it before Start, and the remote control prompt then shows "Share the clipboard", off until ticked. Only a started session granted it reads or sets the clipboard, until the session closes. A remembered grant carries the clipboard only when it was ticked, and a restored session keeps that choice without a prompt until Stop and forget; Reprise's own Remote Desktop server gets none through the portal. The session reads and sets nothing while the desktop is locked, though it still hears the types of a copy made then. It sees the types of each new copy, but none of a copy marked for a password manager (`x-kde-passwordManagerHint`), and reads only types it was shown. Its own copies offer no file lists, cut marker or Reprise marks, at most 64 types. Each transfer passes through the portal on a thread of its own, at most 8 MiB, read within 30 s and written within 30 s, with at most 16 pastes waiting and 16 copies running per session until their last byte is written; a paste past that ends empty, and a read or write fails. Otherwise sandboxed apps get the clipboard only on focus or via `[clipboard] trusted_apps`.
+
 ### Consent prompts
 
 Permission prompts, share pickers, Access prompts and location prompts prevent accidental approval while typing:
@@ -265,7 +267,6 @@ Revoke stored grants with `flatpak permissions`, `flatpak permission-remove <tab
 - **Shared Xwayland.** All X11 apps and X11-enabled Flatpaks share one server ([X11 programs](#x11-programs)).
 - **Level meters light the microphone indicator.** Meter streams are indistinguishable from recorders.
 - **No allow-list for privileged globals.** Unsandboxed apps are fully trusted ([The Wayland socket](#the-wayland-socket)).
-- **No clipboard portal.** Sandboxed apps get the clipboard only on focus or via `[clipboard] trusted_apps`.
 - **X11 clipboard exposure.** X11 apps can read X11 copies and replace the clipboard ([flatpak-clipboard.md](flatpak-clipboard.md#copy-buttons)).
 - **Background session polkit grants.** Background sessions receive `allow_inactive` grants ([Accepted risks](#accepted-risks)).
 - **Idle inhibitors block idle lock.** Any app (including sandboxed ones) can defer `[idle] lock_after` while unlocked.
