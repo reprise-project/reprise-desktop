@@ -378,13 +378,15 @@ pub fn access(
 ) -> NodeId {
     let mut n = access::node(Role::ListBox, lay.frame);
     access::focusable(&mut n, true);
+    if list.flow != Flow::Columns {
+        n.set_size_of_set(list.names.len());
+    }
     let id = tree.push(parent, (key, "list"), n);
     for (k, name) in list.names.iter().enumerate() {
         let mut o = access::named(Role::ListBoxOption, list.cell_at(lay, k), name);
         o.set_selected(list.selected == Some(k));
         if list.flow != Flow::Columns {
-            o.set_position_in_set(k + 1);
-            o.set_size_of_set(list.names.len());
+            o.set_position_in_set(k);
         }
         tree.push(id, (key, k), o);
     }
@@ -457,13 +459,8 @@ mod tests {
 
         let mut tree = Tree::window("", (300, 200));
         access(&l, &lay, &mut tree, access::ROOT, "grid");
-        let sixth = tree
-            .find(Role::ListBoxOption, "i5")
-            .and_then(|id| tree.get(id));
-        assert_eq!(
-            sixth.map(|n| (n.position_in_set(), n.size_of_set())),
-            Some((Some(6), Some(8)))
-        );
+        let sixth = tree.find(Role::ListBoxOption, "i5").unwrap();
+        assert_eq!(crate::access::heard_place(&tree, sixth), (Some(6), Some(8)));
     }
 
     /// A grid of five pictures, the second picked and cued, in Classic and Blue at scale 1

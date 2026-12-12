@@ -685,8 +685,8 @@ pub fn access(
 ) -> Nodes {
     let mut list_node = access::node(Role::List, lay.inner);
     list_node.set_label(tr!("pagelist-pages"));
+    list_node.set_size_of_set(list.picks().count());
     let id = tree.push(parent, key, list_node);
-    let total = list.picks().count();
     let current = list.current(strip.open);
     let mut nodes = Nodes {
         pages: vec![None; list.page_count()],
@@ -722,9 +722,8 @@ pub fn access(
                 n.set_bounds(access::row_bounds(lay.inner, *r));
                 n.set_label(label);
                 n.set_selected(pick_of(row) == Some(current));
-                place_in_set += 1;
                 n.set_position_in_set(place_in_set);
-                n.set_size_of_set(total);
+                place_in_set += 1;
                 access::focusable(&mut n, enabled);
                 let node = Some(tree.push(id, i, n));
                 let slot = match row {
@@ -980,10 +979,7 @@ mod tests {
         assert_eq!(tree.get(node).unwrap().label(), Some("Pages"));
         let sets: Vec<_> = items
             .iter()
-            .map(|&i| {
-                let n = tree.get(i).unwrap();
-                (n.position_in_set(), n.size_of_set())
-            })
+            .map(|&i| crate::access::heard_place(&tree, i))
             .collect();
         assert_eq!(
             sets,
@@ -1268,7 +1264,7 @@ mod tests {
         ));
         assert_eq!(
             tree.get(items[2]).unwrap().position_in_set(),
-            Some(3),
+            Some(2),
             "out of view or not, every page is listed"
         );
     }
@@ -1532,8 +1528,7 @@ mod tests {
             "the name, not the row's text"
         );
         assert_eq!(nodes.links[0], Some(bt));
-        let n = tree.get(bt).unwrap();
-        assert_eq!((n.position_in_set(), n.size_of_set()), (Some(3), Some(5)));
+        assert_eq!(crate::access::heard_place(&tree, bt), (Some(3), Some(5)));
         assert!(tree.get(nodes.links[1].unwrap()).unwrap().is_disabled());
         list.cursor = Some(0);
         let mut tree = Tree::window("T", (160, 160));

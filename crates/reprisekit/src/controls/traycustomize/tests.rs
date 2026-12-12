@@ -84,6 +84,12 @@ fn a_readers_focus_on_a_page_row_focuses_its_combo_without_opening_or_picking() 
     let lay = t.layout(&text, px, (0, 0));
     let mut tree = Tree::window("", t.client());
     t.access(&mut tree, &lay, &text, px);
+    let first = tree.find(Role::ComboBox, &t.entries[0].name).unwrap();
+    assert_eq!(
+        crate::access::heard_place(&tree, first),
+        (Some(1), Some(t.entries.len())),
+        "a reader hears the first combo as the first of every entry"
+    );
     let row = tree.find(Role::ListBoxOption, "Mail").unwrap();
     let mut p = Published::default();
     p.update(tree);

@@ -11,21 +11,20 @@ use super::refs;
 use super::{Focus, TrayCustomize, all_icons};
 
 impl TrayCustomize {
-    /// Names the combo just pushed under `list` for entry `i` of `total`, gives it the
+    /// Names the combo just pushed under `list` for entry `i`, gives it the
     /// entry's place, which a reader's scroll-in counts by ([`Published::reveal`]), and makes
     /// the entry's row `row` control it, so a reader's focus on the row lands on the combo
     /// ([`Published::route`]).
     ///
     /// [`Published::reveal`]: crate::access::Published::reveal
     /// [`Published::route`]: crate::access::Published::route
-    fn name_combo(tree: &mut Tree, list: NodeId, row: NodeId, name: &str, i: usize, total: usize) {
+    fn name_combo(tree: &mut Tree, list: NodeId, row: NodeId, name: &str, i: usize) {
         let Some(combo) = tree.get(list).and_then(|l| l.children().last().copied()) else {
             return;
         };
         if let Some(n) = tree.get_mut(combo) {
             n.set_label(name);
-            n.set_position_in_set(i + 1);
-            n.set_size_of_set(total);
+            n.set_position_in_set(i);
         }
         if let Some(n) = tree.get_mut(row) {
             n.set_controls([combo]);
@@ -48,6 +47,7 @@ impl TrayCustomize {
         tree.push(root, "prompt", access::label(lay.prompt, &prompt, true));
         let mut ln = access::node(Role::ListBox, lay.body);
         access::focusable(&mut ln, live);
+        ln.set_size_of_set(self.entries.len());
         let list = tree.push(root, "list", ln);
         let mut focus_row = list;
         let mut row_ids = Vec::with_capacity(self.entries.len());
@@ -86,7 +86,7 @@ impl TrayCustomize {
             ));
             if self.is_page() {
                 let name = &self.entries[*i].name;
-                Self::name_combo(tree, list, row_ids[*i], name, *i, self.entries.len());
+                Self::name_combo(tree, list, row_ids[*i], name, *i);
             }
         }
         if self.is_page() && live {
@@ -103,7 +103,7 @@ impl TrayCustomize {
                 );
                 let cl = combo::layout(&row, field, &self.metrics);
                 combo::access_unlabelled(&row, &cl, text, px, tree, list, ("combo", i));
-                Self::name_combo(tree, list, row_ids[i], &e.name, i, self.entries.len());
+                Self::name_combo(tree, list, row_ids[i], &e.name, i);
             }
         }
         let all = match (lay.check, lay.check_label, self.all_icons) {

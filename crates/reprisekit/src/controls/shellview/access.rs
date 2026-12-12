@@ -47,10 +47,10 @@ pub fn access(
     let mut n = access::titled(Role::ListBox, area, name);
     n.set_multiselectable();
     access::focusable(&mut n, true);
+    n.set_size_of_set(sv.entries.len());
     let id = tree.push(parent, key, n);
     let rows = DetailsRows(&sv.entries, &sv.fields);
     let mut focus = id;
-    let count = sv.entries.len();
     let renamed = sv.edit.as_ref().map(|(k, _)| *k);
     let published = |i: usize| {
         sv.selection.focus == Some(i)
@@ -74,8 +74,7 @@ pub fn access(
             o.set_description(rest.join(", "));
         }
         o.set_selected(sv.selection.is(i));
-        o.set_position_in_set(i + 1);
-        o.set_size_of_set(count);
+        o.set_position_in_set(i);
         if let Some(cell) = lay.cells.get(i) {
             o.set_bounds(access::row_bounds(area, *cell));
         }

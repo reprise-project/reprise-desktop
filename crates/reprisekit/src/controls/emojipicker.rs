@@ -767,6 +767,7 @@ pub fn access(
     );
     let mut row = access::node(Role::TabList, lay.tabs);
     row.set_label(tr!("emojipicker-tabs"));
+    row.set_size_of_set(m.tabs.len());
     let row = tree.push(parent, "tabs", row);
     let lit = m.lit_tab();
     let mut on_tab = None;
@@ -775,8 +776,7 @@ pub fn access(
         access::focusable(&mut t, true);
         t.set_label(tab.category.name());
         t.set_selected(lit == Some(i));
-        t.set_position_in_set(i + 1);
-        t.set_size_of_set(m.tabs.len());
+        t.set_position_in_set(i);
         let id = tree.push(row, ("tab", i), t);
         if m.on_tab == Some(i) {
             on_tab = Some(id);
@@ -784,6 +784,7 @@ pub fn access(
     }
     let mut n = access::node(Role::ListBox, shown);
     access::focusable(&mut n, true);
+    n.set_size_of_set(m.len());
     let list = tree.push(parent, "cells", n);
     let mut focus = field;
     let near = m.top.saturating_sub(1) * COLS..m.len().min((m.top + ROWS + 1) * COLS);
@@ -794,8 +795,7 @@ pub fn access(
         let e = &m.entries[m.shown[i]];
         let mut o = Node::new(Role::ListBoxOption);
         o.set_label(title(e.name));
-        o.set_position_in_set(i + 1);
-        o.set_size_of_set(m.len());
+        o.set_position_in_set(i);
         o.set_bounds(access::row_bounds(shown, cell_place(m, &lay, i)));
         o.set_selected(m.selected == Some(i));
         let id = tree.push(list, i, o);
@@ -1083,6 +1083,17 @@ mod tests {
             (ROWS + 1) * COLS,
             "the rows in view and the next"
         );
+        assert_eq!(
+            crate::access::heard_place(&t, rows[0]),
+            (Some(1), Some(m.len())),
+            "a reader hears the first cell of all of them"
+        );
+        let (_, tabs) = t.nodes().find(|(_, n)| n.role() == Role::TabList).unwrap();
+        assert_eq!(
+            crate::access::heard_place(&t, tabs.children()[0]),
+            (Some(1), Some(m.tabs.len())),
+            "and the first tab of all the tabs"
+        );
         let next = *rows.last().unwrap();
         let mut p = Published::default();
         p.update(t);
@@ -1099,7 +1110,7 @@ mod tests {
         assert_eq!(rows.len(), 1 + (ROWS + 1) * COLS - (COLS - 1 - last % COLS));
         assert_eq!(
             t.get(rows[0]).unwrap().position_in_set(),
-            Some(1),
+            Some(0),
             "the highlighted cell stays listed"
         );
         assert_eq!(focus, rows[0], "and focused");
