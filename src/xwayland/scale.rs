@@ -4,11 +4,21 @@
 //! it, the X screen is in device pixels, and `Xft.dpi` in `RESOURCE_MANAGER` and XSETTINGS
 //! (`xsettings`) tell toolkits to draw that much larger. X has one screen, so a lower-scale
 //! output shows X11 programs scaled down, as it does everything Reprise draws at the next whole
-//! scale.
+//! scale. X11 programs size their cursor from `XCURSOR_SIZE`, which Wayland programs share, so
+//! Xwayland's cursor is drawn at its buffer size in layout pixels ([`cursor_scale`]), as with the
+//! key off.
 
-use smithay::{reexports::wayland_server::Client, xwayland::XWaylandClientData};
+use std::sync::Mutex;
+
+use smithay::{
+    input::pointer::CursorImageStatus,
+    reexports::wayland_server::{Client, Resource as _, protocol::wl_surface::WlSurface},
+    wayland::compositor::with_states,
+    xwayland::XWaylandClientData,
+};
 
 use crate::compositor::State;
+use crate::mutex::lock;
 use crate::window::Kind;
 
 /// `Xft.dpi` at scale 1.
@@ -48,6 +58,38 @@ pub(super) fn with_xft_dpi(resources: &str, value: Option<&str>) -> (String, Opt
         out.push_str(&format!("Xft.dpi:\t{value}\n"));
     }
     (out, had)
+}
+
+/// Xwayland's client scale when it last set a surface as its cursor. Smithay maps the hotspot
+/// and the surface size through the scale of that moment, so a later change must not regrow them.
+struct CursorScale(Mutex<f64>);
+
+/// Keeps Xwayland's client scale on `image` when it is Xwayland's cursor surface; call it each
+/// time a client sets its cursor.
+pub(crate) fn hold_cursor_scale(image: &CursorImageStatus) {
+    let CursorImageStatus::Surface(surface) = image else {
+        return;
+    };
+    let Some(scale) = (surface.client()).and_then(|c| {
+        (c.get_data::<XWaylandClientData>()).map(|d| d.compositor_state.client_scale())
+    }) else {
+        return;
+    };
+    with_states(surface, |s| {
+        let held = s
+            .data_map
+            .get_or_insert_threadsafe(|| CursorScale(Mutex::new(scale)));
+        *lock(&held.0) = scale;
+    });
+}
+
+/// How much larger than its client-scaled size cursor `surface` is drawn: the scale
+/// [`hold_cursor_scale`] kept for Xwayland's cursor, else 1.
+pub(crate) fn cursor_scale(surface: &WlSurface) -> f64 {
+    with_states(surface, |s| {
+        (s.data_map.get::<CursorScale>()).map(|c| *lock(&c.0))
+    })
+    .unwrap_or(1.0)
 }
 
 /// Sets `client`'s scale to `scale`; the scale it had when that changed it.
@@ -134,7 +176,10 @@ impl State {
 mod tests {
     use super::*;
 
-    use smithay::output::Scale;
+    use smithay::{
+        output::Scale,
+        utils::{Logical, Point, Rectangle, Size},
+    };
     use x11rb::{
         connection::Connection as _,
         protocol::xproto::{AtomEnum, ConnectionExt as _, CreateWindowAux, PropMode, WindowClass},
@@ -487,6 +532,107 @@ mod tests {
             "the resources are left alone"
         );
         assert_eq!(xsettings(x.conn()), (0, vec![]), "XSETTINGS stays empty");
+    }
+
+    /// Sets a 16x16 cursor with its hotspot at (6, 4) on X window `xid`.
+    fn define_cursor(x: &X11Client, xid: u32) {
+        use x11rb::protocol::xproto::{ChangeWindowAttributesAux, CreateGCAux, Rectangle};
+        let conn = x.conn();
+        let bits = conn.generate_id().unwrap();
+        conn.create_pixmap(1, bits, x.root(), 16, 16).unwrap();
+        let gc = conn.generate_id().unwrap();
+        conn.create_gc(gc, bits, &CreateGCAux::new().foreground(1))
+            .unwrap();
+        let all = Rectangle {
+            x: 0,
+            y: 0,
+            width: 16,
+            height: 16,
+        };
+        conn.poly_fill_rectangle(bits, gc, &[all]).unwrap();
+        let cursor = conn.generate_id().unwrap();
+        conn.create_cursor(cursor, bits, bits, 0, 0, 0, 0xffff, 0xffff, 0xffff, 6, 4)
+            .unwrap();
+        conn.change_window_attributes(xid, &ChangeWindowAttributesAux::new().cursor(cursor))
+            .unwrap();
+        conn.flush().unwrap();
+    }
+
+    /// The buffer size of the cursor Xwayland set, once it has one.
+    fn x11_cursor(s: &State) -> Option<Size<i32, Logical>> {
+        use smithay::backend::renderer::utils::RendererSurfaceStateUserData;
+        let CursorImageStatus::Surface(c) = &s.cursor else {
+            return None;
+        };
+        c.client()?.get_data::<XWaylandClientData>()?;
+        with_states(c, |d| {
+            let r = d.data_map.get::<RendererSurfaceStateUserData>()?;
+            r.lock().unwrap().buffer_size()
+        })
+    }
+
+    /// The cursor's drawn rects and hotspot in device pixels on a scale 2 output.
+    fn cursor_at_2(
+        h: &mut Harness,
+        renderer: &mut smithay::backend::renderer::gles::GlesRenderer,
+    ) -> (
+        Vec<Rectangle<i32, smithay::utils::Physical>>,
+        Point<i32, smithay::utils::Physical>,
+    ) {
+        use smithay::backend::renderer::element::Element as _;
+        let s = &mut h.state;
+        let parts = crate::render::Parts {
+            scene: &s.scene,
+            cursor: &s.cursor,
+            cursors: &mut s.cursors,
+            pointer: Default::default(),
+            scanout: false,
+        };
+        let at_2 = smithay::utils::Scale::from(2.0);
+        let (elements, hotspot) = crate::render::cursor_image(renderer, parts, at_2);
+        (elements.iter().map(|e| e.geometry(at_2)).collect(), hotspot)
+    }
+
+    #[test]
+    fn an_x11_cursor_takes_its_buffer_size_in_layout_pixels_at_either_client_scale() {
+        for on in [false, true] {
+            let Ok(mut renderer) = reprisefx::headless::renderer() else {
+                reprisekit::pins::skipped("no renderer");
+                return;
+            };
+            let mut h = at_scale_2(on);
+            let Some(x) = h.connect_x11() else {
+                return;
+            };
+            let w = h.map_x11(&x, "test.pointer", 400, 300);
+            h.x11_settle(w);
+            define_cursor(&x, xid(&h, w));
+            let (cx, cy) = h.state.win(w).unwrap().client_origin();
+            h.pointer_to(f64::from(cx + 50), f64::from(cy + 25));
+            h.until("Xwayland sets its cursor", |s| x11_cursor(s).is_some());
+            let size = x11_cursor(&h.state).unwrap();
+            assert_eq!((size.w, size.h), (16, 16), "native scale {on}");
+
+            let expected = (
+                vec![Rectangle::new((0, 0).into(), (32, 32).into())],
+                Point::from((12, 8)),
+            );
+            assert_eq!(
+                cursor_at_2(&mut h, &mut renderer),
+                expected,
+                "native scale {on}: 16x16 cursor pixels take 32x32 device pixels at scale 2, the \
+                 hotspot (6, 4) is at (12, 8)"
+            );
+
+            h.state.config.xwayland_native_scale = !on;
+            h.state.sync_x11_scale();
+            assert_eq!(
+                cursor_at_2(&mut h, &mut renderer),
+                expected,
+                "native scale turned {}: the cursor set before keeps its size and hotspot",
+                !on
+            );
+        }
     }
 
     #[test]

@@ -15,7 +15,7 @@ use smithay::{
             render_elements,
             surface::WaylandSurfaceRenderElement,
             texture::TextureRenderElement,
-            utils::{Relocate, RelocateRenderElement},
+            utils::{Relocate, RelocateRenderElement, RescaleRenderElement},
         },
         gles::{GlesRenderer, GlesTexture},
     },
@@ -30,6 +30,7 @@ use crate::{compositor::DeskScene, cursor::Cursors};
 render_elements! {
     pub OutputElement<=GlesRenderer>;
     Surface=WaylandSurfaceRenderElement<GlesRenderer>,
+    Grown=RescaleRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>,
     Memory=MemoryRenderBufferRenderElement<GlesRenderer>,
     Scene=RelocateRenderElement<reprisescene::SceneElement<GlesRenderer>>,
     Tint=crate::nightlight::tint::TintElement,
@@ -162,19 +163,17 @@ fn cursor_elements(
                     .map(|a| lock(a).hotspot)
                     .unwrap_or_default()
             });
-            let hotspot = hotspot.to_f64().to_physical(scale).to_i32_round();
-            out.extend(
-                reprisescene::surface_elements(
-                    renderer,
-                    surface,
-                    cursor_origin(pointer, hotspot),
-                    scale,
-                    1.0,
-                    Kind::Cursor,
-                )
-                .into_iter()
-                .map(OutputElement::Surface),
-            );
+            let grow = crate::xwayland::cursor_scale(surface);
+            let hotspot = (hotspot.to_f64().upscale(grow))
+                .to_physical(scale)
+                .to_i32_round();
+            let origin = cursor_origin(pointer, hotspot);
+            let elements =
+                reprisescene::surface_elements(renderer, surface, origin, scale, 1.0, Kind::Cursor);
+            out.extend(elements.into_iter().map(|e| match grow {
+                1.0 => OutputElement::Surface(e),
+                _ => OutputElement::Grown(RescaleRenderElement::from_element(e, origin, grow)),
+            }));
             hotspot
         }
         CursorImageStatus::Named(icon) => {
