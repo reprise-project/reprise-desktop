@@ -48,7 +48,7 @@ const HOME_WAIT: Duration = if cfg!(test) {
 };
 /// The note text's px at 100% text size.
 const TEXT_PX: u32 = 13;
-/// The most of a note's first line its window title shows.
+/// The most chars of a note's window title, its "..." included.
 const TITLE_CHARS: usize = 40;
 
 struct Note {
@@ -102,7 +102,7 @@ impl Note {
             .map(|l| l.trim())
             .find(|l| !l.is_empty());
         match first {
-            Some(l) => l.chars().take(TITLE_CHARS).collect(),
+            Some(l) => reprisekit::elide::shorten(l.to_string(), TITLE_CHARS),
             None => tr!("untitled"),
         }
     }

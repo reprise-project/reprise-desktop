@@ -52,6 +52,7 @@ pub mod completion;
 pub mod controls;
 pub mod copyart;
 pub mod cues;
+pub mod elide;
 pub mod emoji;
 pub mod flip;
 pub mod fluid;

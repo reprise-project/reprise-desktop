@@ -7,8 +7,9 @@ use reprisekit::controls::multiedit::MultiKey;
 use reprisekit::controls::stickynote::Part;
 use reprisekit::textedit::{EditKey, keysym};
 
-/// The rows the menu adds under the edit ones: the colours, then New Note and Delete Note.
-const MENU_NEW: usize = Colour::ALL.len();
+/// The rows the menu adds under the edit ones: the colours, a separator, then New Note and
+/// Delete Note.
+const MENU_NEW: usize = Colour::ALL.len() + 1;
 const MENU_DELETE: usize = MENU_NEW + 1;
 
 /// The menu's own rows for a note in `colour`: that one's radio set.
@@ -16,6 +17,7 @@ pub(crate) fn menu_rows(colour: Colour) -> Vec<MenuItem> {
     let mut rows: Vec<MenuItem> = (Colour::ALL.into_iter())
         .map(|c| MenuItem::item(&c.label()).radio(true).checked(c == colour))
         .collect();
+    rows.push(MenuItem::Separator);
     rows.push(MenuItem::item(&tr!("menu-new")));
     rows.push(MenuItem::item(&tr!("menu-delete")));
     rows

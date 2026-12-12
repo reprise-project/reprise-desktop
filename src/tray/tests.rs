@@ -446,44 +446,13 @@ fn clip_cuts_on_a_char_boundary() {
 }
 
 #[test]
-fn clip_and_shorten_release_the_cut_off_capacity() {
+fn clip_releases_the_cut_off_capacity() {
     let clipped = clip("x".repeat(1 << 20), 255);
     assert!(
         clipped.capacity() < 1024,
         "clip kept {}",
         clipped.capacity()
     );
-    let shortened = shorten("x".repeat(1 << 20), 255);
-    let kept = shortened.capacity();
-    assert!(kept < 1024, "shorten kept {kept}");
-}
-
-#[test]
-fn shorten_ends_a_cut_summary_in_dots_before_the_word_it_would_split() {
-    assert_eq!(shorten("short".into(), 5), "short");
-    assert_eq!(shorten("abcdefgh".into(), 6), "abc...");
-    assert_eq!(shorten("héllo wörld".into(), 8), "héllo...");
-    assert_eq!(
-        shorten("ab cdefgh".into(), 6),
-        "ab...",
-        "no space before the dots"
-    );
-    assert_eq!(shorten("日本語のテキストです".into(), 7), "日本語の...");
-    assert_eq!(
-        shorten("a long wörds here".into(), 12),
-        "a long...",
-        "cuts before the word it would split"
-    );
-    assert_eq!(shorten("aaa bbb ccc".into(), 10), "aaa bbb...");
-    assert_eq!(
-        shorten("x https://example.org/a".into(), 12),
-        "x https:/..."
-    );
-    assert_eq!(shorten("  abcdefgh".into(), 8), "  abc...");
-    assert_eq!(shorten("日本語 のテキストです".into(), 8), "日本語 の...");
-    let long = shorten("é".repeat(1000), SUMMARY_CHARS);
-    assert_eq!(long.chars().count(), SUMMARY_CHARS);
-    assert!(long.ends_with("..."));
 }
 
 fn request(id: &str, node: i32, depth: usize, row: usize) -> SubmenuRequest {

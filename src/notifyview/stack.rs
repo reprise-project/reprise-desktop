@@ -68,8 +68,10 @@ impl Burst {
         } else {
             &n.summary
         };
-        self.lines
-            .push_front(crate::tray::shorten(line.to_string(), BURST_LINE_CHARS));
+        self.lines.push_front(reprisekit::elide::shorten(
+            line.to_string(),
+            BURST_LINE_CHARS,
+        ));
         self.lines.truncate(BURST_LINES);
     }
 

@@ -251,34 +251,71 @@ fn the_colour_rows_mark_the_notes_colour_and_a_pick_recolours_it() {
     let win = n.notes[0].win;
     n.event(win, press(60, 80, BTN_RIGHT), &mut ctx);
     let menu = n.menu.as_ref().expect("a right-click opens the menu");
-    let radios: Vec<(String, bool)> = (menu.tree().iter())
-        .filter_map(|item| match item {
+    let radios: Vec<Option<(String, bool)>> = (menu.tree().iter())
+        .map(|item| match item {
             reprisekit::controls::menu::MenuItem::Entry { label, checked, .. } => {
                 Some((label.replace('&', ""), *checked))
             }
             _ => None,
         })
-        .skip(7)
+        .skip(10)
         .collect();
-    let want: Vec<(String, bool)> = [
-        ("Yellow", true),
-        ("Green", false),
-        ("Pink", false),
-        ("Purple", false),
-        ("Blue", false),
-        ("White", false),
-        ("New Note", false),
-        ("Delete Note", false),
+    let want: Vec<Option<(String, bool)>> = [
+        Some(("Yellow", true)),
+        Some(("Green", false)),
+        Some(("Pink", false)),
+        Some(("Purple", false)),
+        Some(("Blue", false)),
+        Some(("White", false)),
+        None,
+        Some(("New Note", false)),
+        Some(("Delete Note", false)),
     ]
     .iter()
-    .map(|(l, r)| (l.to_string(), *r))
+    .map(|row| row.map(|(l, r)| (l.to_string(), r)))
     .collect();
-    assert_eq!(radios, want, "under Undo..Select All");
+    assert_eq!(
+        radios, want,
+        "under Undo..Select All, a separator between the colours and New Note"
+    );
     n.event(win, char_key('g'), &mut ctx);
     assert!(n.menu.is_none(), "the pick closes it");
     assert_eq!(n.notes[0].colour, Colour::Green);
     n.save_due(later());
     assert_eq!(kept(dir.path())[0].colour, Colour::Green);
+}
+
+#[test]
+fn the_menus_new_note_and_delete_note_rows_run_under_the_separator() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut ctx = test_ctx();
+    let mut n = started(dir.path());
+    let win = n.notes[0].win;
+    n.event(win, typed("keep me?"), &mut ctx);
+    n.event(win, press(60, 80, BTN_RIGHT), &mut ctx);
+    let asked = n.event(win, char_key('n'), &mut ctx);
+    assert_eq!(asked.handoffs, 1, "New Note asks for a token");
+    assert_eq!(n.notes[0].colour, Colour::Yellow, "the colour stays");
+    n.event(win, press(60, 80, BTN_RIGHT), &mut ctx);
+    n.event(win, char_key('o'), &mut ctx);
+    assert!(n.notes[0].asks.win().is_some(), "Delete Note asks");
+}
+
+#[test]
+fn a_long_first_line_titles_the_note_cut_before_a_word_with_dots() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut n = started(dir.path());
+    let long = "Buy milk. A longer line of text to see how wrapping works in a note.";
+    n.notes[0].edit = MultiEdit::new(&format!("\n{long}\nsecond line"));
+    assert_eq!(n.notes[0].title(), "Buy milk. A longer line of text to...");
+    n.notes[0].edit = MultiEdit::new(&"x".repeat(60));
+    assert_eq!(
+        n.notes[0].title(),
+        format!("{}...", "x".repeat(37)),
+        "a line with no space is cut mid-word"
+    );
+    n.notes[0].edit = MultiEdit::new("  Buy milk  \nthen bread");
+    assert_eq!(n.notes[0].title(), "Buy milk", "a short line stays whole");
 }
 
 #[test]
