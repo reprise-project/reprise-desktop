@@ -24,8 +24,8 @@ Glass Light sftp no keyring 1 0328cca645d2f2d4
 Glass Light sftp no keyring 2 aa7e4a15c98a2415
 Glass Dark connect 1 ad2cda719ed66f2d
 Glass Dark connect 2 861013e195a2beca
-Glass Dark connecting 1 a093f3862aa3837a
-Glass Dark connecting 2 5203913dab2ff6a1
+Glass Dark connecting 1 91944e9e3f63bb44
+Glass Dark connecting 2 260579600b8b84c9
 Glass Dark smb retry 1 fe9326c0f9150a2e
 Glass Dark smb retry 2 a2b898c0321ffc1f
 Glass Dark sftp no keyring 1 c351619acda37a67

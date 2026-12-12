@@ -174,7 +174,7 @@ pub fn draw_button_face(c: &mut Canvas, p: &Paint, r: Rect, enabled: bool, ptr: 
 /// A greyed control's label. `part` names the themed control it belongs to;
 /// a styled look inks it once, flat, in the part's Disabled text colour, or
 /// `gray_text` when the style registers none. A plain static label passes
-/// `None` and stays etched everywhere ([`classic::widgets::draw_disabled_label`]).
+/// `None` and is drawn as Classic draws it ([`classic::widgets::draw_disabled_label`]).
 #[expect(clippy::too_many_arguments)]
 pub fn draw_disabled_label(
     c: &mut Canvas,
@@ -1601,8 +1601,8 @@ fn glyph_at(p: &Paint, r: Rect, ptr: Interaction, (w, h): (i32, i32)) -> (i32, i
 
 /// Calls `ink` with an offset and a colour for each pass of a button glyph: once in the button's
 /// text colour (held, the style's held push button ink if any); greyed, once in the style's
-/// Disabled push button ink if any, else once in grey text under a style, else etched: hilight a
-/// pixel down and right, then shadow over it.
+/// Disabled push button ink if any, else once in grey text under a style, else in
+/// [`classic::widgets::greyed_passes`].
 fn ink_button_glyph(p: &Paint, enabled: bool, ptr: Interaction, mut ink: impl FnMut(i32, Color)) {
     let style = p.look.style();
     let styled = styled_button(p);
@@ -1614,8 +1614,9 @@ fn ink_button_glyph(p: &Paint, enabled: bool, ptr: Interaction, mut ink: impl Fn
     } else if styled {
         ink(0, p.cs.gray_text);
     } else {
-        ink(p.s, p.cs.button_hilight);
-        ink(0, p.cs.button_shadow);
+        for (d, c) in classic::widgets::greyed_passes(p.cs, p.s) {
+            ink(d, c);
+        }
     }
 }
 

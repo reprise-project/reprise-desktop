@@ -701,7 +701,7 @@ impl Config {
                     format!("[appearance] color_scheme = {name:?} is not a Classic scheme")
                 })?;
             }
-            cfg.theme.colors = match cfg.dark {
+            cfg.theme.colors = match cfg.dark && !cfg.classic_high_contrast() {
                 true => dark_colors,
                 false => picked_over.clone(),
             };

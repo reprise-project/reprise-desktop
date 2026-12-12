@@ -49,19 +49,36 @@ pub fn draw_disabled_label(
 ) {
     let Paint { cs, s, .. } = *p;
     let text = text.inked();
-    let shifted = Rect::new(r.x + s, r.y + s, r.width, r.height);
-    draw_label(
-        c,
-        text,
-        shifted,
-        label,
-        false,
-        cs.button_hilight,
-        align,
-        px,
-        s,
-    );
-    draw_label(c, text, r, label, false, cs.button_shadow, align, px, s);
+    for (d, ink) in greyed_passes(cs, s) {
+        let r = Rect::new(r.x + d, r.y + d, r.width, r.height);
+        draw_label(c, text, r, label, false, ink, align, px, s);
+    }
+}
+
+/// A button face at most this luminance is dark: its shadow and highlight sink into it.
+const DARK_FACE: f64 = 0.18;
+
+/// The passes greyed text or a glyph on the face is drawn in, each an offset down and right and
+/// an ink: etched (`button_hilight` `s` down and right, `button_shadow` over it) on a light face;
+/// once in `gray_text` on a dark one ([`DARK_FACE`]).
+pub fn greyed_passes(cs: &ColorScheme, s: i32) -> impl Iterator<Item = (i32, Color)> {
+    let (first, etch) = match dark_face(cs) {
+        true => ((0, cs.gray_text), None),
+        false => ((s, cs.button_hilight), Some((0, cs.button_shadow))),
+    };
+    std::iter::once(first).chain(etch)
+}
+
+fn dark_face(cs: &ColorScheme) -> bool {
+    cs.button_face.luminance() <= DARK_FACE
+}
+
+/// A greyed check mark or radio dot's ink: [`greyed_passes`]'s last.
+fn greyed_mark(cs: &ColorScheme) -> Color {
+    match dark_face(cs) {
+        true => cs.gray_text,
+        false => cs.button_shadow,
+    }
 }
 
 /// [`draw_focus_ring`] over a solid line in `paper`, so the dots read on any picture.
@@ -268,12 +285,9 @@ fn draw_arrow_button_rows(
     if enabled {
         draw(c, r, cs.button_text);
     } else {
-        draw(
-            c,
-            Rect::new(r.x + s, r.y + s, r.width, r.height),
-            cs.button_hilight,
-        );
-        draw(c, r, cs.button_shadow);
+        for (d, ink) in greyed_passes(cs, s) {
+            draw(c, Rect::new(r.x + d, r.y + d, r.width, r.height), ink);
+        }
     }
 }
 
@@ -302,8 +316,9 @@ pub fn draw_spin_buttons(c: &mut Canvas, p: &Paint, up: Rect, down: Rect, enable
         if enabled {
             arrow(c, 0, cs.button_text);
         } else {
-            arrow(c, g, cs.button_hilight);
-            arrow(c, 0, cs.button_shadow);
+            for (d, ink) in greyed_passes(cs, g) {
+                arrow(c, d, ink);
+            }
         }
     }
 }
@@ -384,7 +399,7 @@ pub fn draw_checkbox_disabled(c: &mut Canvas, p: &Paint, b: Rect, checked: bool)
     c.fill_rect(b, cs.button_face);
     c.edge_t(b, EdgeStyle::ButtonSunken, cs, s);
     if checked {
-        draw_check(c, b, s, cs.button_shadow);
+        draw_check(c, b, s, greyed_mark(cs));
     }
 }
 
@@ -540,7 +555,7 @@ fn radio(c: &mut Canvas, cs: &ColorScheme, b: Rect, checked: bool, s: i32, enabl
     let dot = if enabled {
         cs.button_text
     } else {
-        cs.button_shadow
+        greyed_mark(cs)
     };
     let well = if enabled { cs.window } else { cs.button_face };
     for row in 0..n {

@@ -167,7 +167,7 @@ pub struct Config {
     /// pick (`darkmode`). Every interface's theme is built for it.
     pub dark: bool,
     /// `[appearance] dark_color_scheme`: the Classic scheme worn while dark, else
-    /// [`CLASSIC_DARK_SCHEME`].
+    /// [`CLASSIC_DARK_SCHEME`]; a High Contrast `color_scheme` sets it aside.
     pub dark_color_scheme: Option<String>,
     /// The `[glass]` keys read in `[appearance]`'s stead (`glass.mode`, `glass.dark_from`,
     /// `glass.dark_to`), for the config notice.
@@ -290,15 +290,25 @@ impl Config {
 
     /// Whether the look in force is dark: dark mode, or under Classic a dark colour scheme worn in
     /// light mode. Blue and Glass draw their chrome from the mode, so a dark `[colors]` there
-    /// leaves them light, but Glass in a High Contrast scheme is as dark as the scheme in either
-    /// mode. The portal, `REPRISE_MODE` and the look's `mode` key all say this.
+    /// leaves them light, but a High Contrast scheme is as dark as the scheme in either mode.
+    /// The portal, `REPRISE_MODE` and the look's `mode` key all say this.
     pub fn looks_dark(&self) -> bool {
         match self.glass.contrast {
             Some(c) => c.colors().is_dark(),
+            None if self.classic_high_contrast() => self.theme.colors.is_dark(),
             None => {
                 self.dark || self.interface == Interface::Classic && self.theme.colors.is_dark()
             }
         }
+    }
+
+    /// Whether Classic wears a High Contrast `color_scheme`, which it wears in either mode instead
+    /// of `dark_color_scheme`.
+    pub fn classic_high_contrast(&self) -> bool {
+        self.interface == Interface::Classic
+            && (self.color_scheme.as_deref())
+                .and_then(reprisekit::glass::contrast::Contrast::named)
+                .is_some()
     }
 
     /// [`Config::looks_dark`] as a light or dark mode.
