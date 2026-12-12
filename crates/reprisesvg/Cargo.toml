@@ -1,0 +1,30 @@
+[package]
+name = "reprisesvg"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+description = "Reprise's SVG icon decoder: resvg within a work estimate and size limits, reading no files and drawing no text"
+
+[lints]
+workspace = true
+
+[dependencies]
+png.workspace = true
+# No svgz: a gzipped file would inflate past the decoder's SVG byte cap. raster-images draws
+# embedded PNGs and JPEGs; GIF and WebP come along but are left out before parsing.
+resvg = { version = "0.51", default-features = false, features = ["raster-images"] }
+# usvg's data: URL reader, to decode each embedded picture once.
+data-url = "0.3"
+# usvg's CSS reader, to split a `style` attribute into the declarations usvg applies.
+simplecss = "0.2"
+# resvg's JPEG decoder, to read an embedded JPEG's size the way resvg will.
+zune-jpeg = "0.5"
+
+[dev-dependencies]
+# The pricing timings read this thread's CPU time.
+libc.workspace = true
+# Captures the warnings usvg logs.
+log.workspace = true

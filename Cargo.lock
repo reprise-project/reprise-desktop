@@ -6067,7 +6067,6 @@ version = "0.1.0"
 dependencies = [
  "accesskit",
  "accesskit_consumer",
- "data-url",
  "emojis",
  "fluent-bundle",
  "fontconfig-parser",
@@ -6079,11 +6078,10 @@ dependencies = [
  "memmap2",
  "png",
  "reprisekit-pins",
+ "reprisesvg",
  "reprisexdg",
- "resvg",
  "rustc-hash",
  "serde",
- "simplecss",
  "syn 3.0.10",
  "unic-langid",
  "unicode-bidi",
@@ -6165,6 +6163,19 @@ dependencies = [
  "smithay",
  "tempfile",
  "wayland-client",
+]
+
+[[package]]
+name = "reprisesvg"
+version = "0.1.0"
+dependencies = [
+ "data-url",
+ "libc",
+ "log",
+ "png",
+ "resvg",
+ "simplecss",
+ "zune-jpeg",
 ]
 
 [[package]]
