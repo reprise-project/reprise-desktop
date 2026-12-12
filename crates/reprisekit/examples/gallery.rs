@@ -542,6 +542,10 @@ fn write_scale(n: i32) {
         &format!("reprisekit-gallery-glass-contrast@{}.png", n.max(1)),
     );
     write_preview(
+        || glass_contrast::render_glass_contrast_lit(n.max(1)),
+        &format!("reprisekit-gallery-glass-contrast-lit@{}.png", n.max(1)),
+    );
+    write_preview(
         || render_onyx_taskbar(n.max(1)),
         &format!("reprisekit-gallery-onyx-taskbar@{}.png", n.max(1)),
     );
@@ -1073,6 +1077,10 @@ fn write_pages(with_blue: bool, names: &[Option<&str>]) {
         write_preview(
             glass_contrast::render_glass_contrast_controls,
             "reprisekit-gallery-glass-contrast-controls.png",
+        );
+        write_preview(
+            || glass_contrast::render_glass_contrast_lit(1),
+            "reprisekit-gallery-glass-contrast-lit.png",
         );
         write_preview(render_show_desktop, "reprisekit-gallery-show-desktop.png");
         write_preview(render_taskbar_top, "reprisekit-gallery-taskbar-top.png");

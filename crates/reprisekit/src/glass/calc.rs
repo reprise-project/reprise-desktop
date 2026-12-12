@@ -44,7 +44,7 @@ const DISPLAY_SHEEN: f64 = 0.6;
 const KEY_SIDE: i32 = 3;
 const KEY_W: i32 = 2 * KEY_SIDE + 1;
 const KEY_H: i32 = 28;
-const KEY_RADIUS: f64 = 2.0;
+pub(super) const KEY_RADIUS: f64 = 2.0;
 /// The upper half's rows; the lower half runs from the next to [`KEY_LAST`].
 const KEY_UPPER: (f64, f64) = (2.0, 13.0);
 const KEY_LAST: f64 = 25.0;

@@ -15,6 +15,7 @@ use reprisekit::text::TextRenderer;
 use reprisekit::theme::{FontConfig, Theme};
 
 const W: i32 = 640;
+const LIT_W: i32 = 820;
 
 /// Glass, then Onyx, in each High Contrast scheme at scale `n`: a focused and an unfocused frame,
 /// the close box lit, and the taskbar with a lit, an open and a flashing button.
@@ -76,6 +77,74 @@ fn held_parts(theme: &Theme) -> Canvas {
         st.draw(&mut row, Rect::new(x, y, 50, 22), Part::TabItem, state, 1);
     }
     row
+}
+
+/// Glass, then Onyx, in each High Contrast scheme at scale `n`: a push button at rest, hovered,
+/// as the default, focused and held, then a scroll arrow, a spin arrow, a calculator key, a tab, a
+/// command box and a header item each at rest and hovered.
+pub fn render_glass_contrast_lit(n: i32) -> Canvas {
+    let rows: Vec<Canvas> = [Style::Glass, Style::Onyx]
+        .into_iter()
+        .flat_map(|style| Contrast::ALL.map(|c| lit_parts(&theme(style, c).scaled(n), n)))
+        .collect();
+    stack(&rows, n)
+}
+
+fn lit_parts(theme: &Theme, n: i32) -> Canvas {
+    use reprisekit::look::widgets::draw_button;
+    use reprisekit::pointer::Interaction;
+    use reprisekit::raster::Rect;
+    use reprisekit::style::{Part, State};
+    let text = TextRenderer::load(&FontConfig::default());
+    let st = theme.look.style().expect("Glass is styled");
+    let p = theme.paint();
+    let mut row = Canvas::new((LIT_W * n) as u32, (36 * n) as u32);
+    row.fill_rect(row.bounds(), theme.colors.button_face);
+    let at = |x: i32, w: i32| Rect::new(x * n, 6 * n, w * n, 23 * n);
+    let (idle, hot, held) = (Interaction::Idle, Interaction::Hot, Interaction::Pressed);
+    let buttons = [
+        (false, idle, false),
+        (false, hot, false),
+        (true, idle, false),
+        (false, idle, true),
+        (false, held, false),
+    ];
+    let mut x = 6;
+    for (default, ptr, focus) in buttons {
+        let px = theme.fonts.size_px;
+        draw_button(
+            &mut row,
+            &text,
+            &p,
+            at(x, 60),
+            "",
+            default,
+            ptr,
+            true,
+            focus,
+            px,
+        );
+        x += 66;
+    }
+    let parts = [
+        (Part::ScrollArrowUp, 17, 17),
+        (Part::SpinUp, 15, 9),
+        (Part::CalcDigit, 34, 23),
+        (Part::TabItem, 40, 20),
+        (Part::CommandButton, 40, 23),
+        (Part::HeaderItem, 40, 23),
+    ];
+    for (part, w, h) in parts {
+        for state in [State::Normal, State::Hot] {
+            let r = Rect::new(x * n, 6 * n, w * n, h * n);
+            st.draw(&mut row, r, part, state, n);
+            x += w + 4;
+        }
+        x += 6;
+    }
+    let mut out = Canvas::with_scale(LIT_W as u32, 36, n);
+    out.in_device_px(|d| d.blit_canvas(0, 0, &row));
+    out
 }
 
 fn theme(style: Style, c: Contrast) -> Theme {

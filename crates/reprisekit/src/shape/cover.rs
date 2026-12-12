@@ -48,6 +48,13 @@ pub fn rounded(x: f64, y: f64, w: f64, h: f64, r: f64) -> f64 {
     })
 }
 
+/// How much of the pixel at (`x`, `y`) the band of a [`rounded`] rect from `from` to `to` in from
+/// its edge covers, its corner radius `r` tightening with the inset as [`ringed`]'s rings do.
+pub fn ring(x: f64, y: f64, (w, h): (f64, f64), r: f64, (from, to): (f64, f64)) -> f64 {
+    let inset = |i: f64| rounded(x - i, y - i, w - 2.0 * i, h - 2.0 * i, (r - i).max(0.0));
+    (inset(from) - inset(to)).max(0.0)
+}
+
 /// [`rounded`] with each corner its own radius: top left, top right, bottom right, bottom left. Each is held to half the shorter side.
 pub fn rounded4(x: f64, y: f64, w: f64, h: f64, r: [f64; 4]) -> f64 {
     if !(w > 0.0 && h > 0.0) || outside(x, y, (0.0, 0.0, w, h)) {
@@ -321,6 +328,37 @@ mod tests {
         assert_eq!(rounded(5.0, 0.0, 20.0, 10.0, 4.0), 1.0);
         assert_eq!(rounded(0.0, 5.0, 20.0, 10.0, 4.0), 1.0);
         assert_eq!(rounded(10.0, 5.0, 20.0, 10.0, 4.0), 1.0);
+    }
+
+    #[test]
+    fn a_ring_covers_its_band_whole_and_its_curve_in_part() {
+        let band = |x, y| ring(x, y, (20.0, 10.0), 4.0, (1.0, 3.0));
+        assert_eq!(
+            [band(10.0, 0.0), band(10.0, 1.0), band(10.0, 2.0)],
+            [0.0, 1.0, 1.0]
+        );
+        assert_eq!([band(10.0, 3.0), band(10.0, 5.0)], [0.0, 0.0]);
+        assert_eq!(
+            [band(0.0, 5.0), band(1.0, 5.0), band(3.0, 5.0)],
+            [0.0, 1.0, 0.0]
+        );
+        let corner = band(1.0, 2.0);
+        assert!(
+            0.0 < corner && corner < 1.0,
+            "the curve is part covered, {corner}"
+        );
+        let whole: f64 = (0..20 * 10)
+            .map(|i| band(f64::from(i % 20), f64::from(i / 20)))
+            .sum();
+        let area = |i: f64, r: f64| {
+            let (w, h) = (20.0 - 2.0 * i, 10.0 - 2.0 * i);
+            w * h - (4.0 - std::f64::consts::PI) * r * r
+        };
+        let want = area(1.0, 3.0) - area(3.0, 1.0);
+        assert!(
+            (whole - want).abs() < 0.5,
+            "the band's area, {whole} for {want}"
+        );
     }
 
     #[test]
