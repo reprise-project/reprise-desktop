@@ -185,6 +185,15 @@ impl Form {
         let measure = |t: &str| ink(&crate::text::split_mnemonic(t).0);
         let measure_label =
             |it: &Item, t: &str| ink_in(item_text(text, it), &crate::text::split_mnemonic(t).0);
+        // A first glyph that hooks left of the pen keeps its ink only in a rect that holds it.
+        let lead = |it: &Item, t: &str| {
+            let (text, plain) = (item_text(text, it), crate::text::split_mnemonic(t).0);
+            let one = text.ink_before(&plain, false, px / s as u32);
+            match s {
+                1 => one,
+                _ => one.max((text.ink_before(&plain, false, px) + s - 1) / s),
+            }
+        };
         self.items
             .iter()
             .map(|it| {
@@ -195,7 +204,7 @@ impl Form {
                         align: Align::Left,
                         ..
                     } => fit::Kind::Text {
-                        need: measure_label(it, text),
+                        need: measure_label(it, text) + lead(it, text),
                     },
                     Control::Link { label, .. } => fit::Kind::Text { need: ink(label) },
                     Control::Label {
@@ -223,6 +232,7 @@ impl Form {
                         }
                     }
                     Control::Edit { .. }
+                    | Control::HotKey(_)
                     | Control::ListBox { .. }
                     | Control::Tree(_)
                     | Control::TrackBar(_)
@@ -243,26 +253,19 @@ impl Form {
     }
 
     /// Lays the form out for the text `text` sets at `px` on a paint at scale `s`: a label or a
-    /// combo's value wider than its rect takes the room right of it, moving the column after it
-    /// when there is too little ([`fit::fit`]). Run by `draw` after [`Form::drawn_with`] and
+    /// combo's value wider than its rect, or a label nearer the next control than the gap, takes
+    /// the room right of it, moving the column after it when there is too little ([`fit::fit`]). Run by `draw` after [`Form::drawn_with`] and
     /// before [`Form::lay_out_notes`], which rewraps the notes at the widths the fit leaves.
     pub(super) fn fit_text(&self, text: &TextRenderer, px: u32, s: i32) {
         let text = text.dialog(self.font);
         let (rects, kinds) = self.fit_input(text, px, s.max(1));
-        let fits = rects.iter().zip(&kinds).all(|(r, k)| match *k {
-            fit::Kind::Text { need }
-            | fit::Kind::TextRight { need }
-            | fit::Kind::Stretch { need }
-            | fit::Kind::Button { need } => need <= r.width,
-            _ => true,
-        });
         let mut deltas = self.rendered.fit.borrow_mut();
         deltas.clear();
-        if fits {
-            return;
-        }
         let u = self.units();
         let out = fit::fit(&rects, &kinds, u.len(fit::GAP), u.len(fit::PAD));
+        if out == rects {
+            return;
+        }
         deltas.extend(
             rects
                 .iter()
@@ -327,10 +330,10 @@ impl Form {
 
     /// The items whose text `text` at `px` does not fit once [`Form::fit_text`] and
     /// [`Form::lay_out_notes`] have laid them out at 1x, with how many px it runs over: a label
-    /// or a combo's widest value wider than its rect, a check box's or radio's label running
-    /// into the next control on its row or past its group box, and a note that wraps to more
-    /// rows than it was built with, even where it flows and pushes the page down, or keeps a
-    /// line wider than its rect.
+    /// or a combo's widest value wider than its rect, a label ending nearer the next control on
+    /// its row than [`fit::GAP`], a check box's or radio's label running into the next control
+    /// on its row or past its group box, and a note that wraps to more rows than it was built
+    /// with, even where it flows and pushes the page down, or keeps a line wider than its rect.
     pub fn overflows(&self, text: &TextRenderer, px: u32) -> Vec<(&'static str, i32)> {
         self.fit_text(text, px, 1);
         self.lay_out_notes(text, 1, px);
@@ -342,10 +345,17 @@ impl Form {
             |t: &TextRenderer, s: &str| t.ink_before(&crate::text::split_mnemonic(s).0, false, px);
         let room = self.choice_room(text, px);
         let (rects, kinds) = (&room.rects, &room.kinds);
+        let gap = u.len(fit::GAP);
         let mut over = Vec::new();
         for (i, it) in self.items.iter().enumerate() {
             let r = rects[i];
             let by = match (&it.control, kinds[i]) {
+                (Control::Label { text: label, .. }, fit::Kind::Text { .. }) => {
+                    let t = item_text(text, it);
+                    let need = measure(t, label) + lead(t, label);
+                    let gap = fit::next_x(rects, kinds, i).map(|x| r.x + need + gap - x);
+                    gap.map_or(need - r.width, |g| g.max(need - r.width))
+                }
                 (Control::Label { text: label, .. }, _) => {
                     measure(item_text(text, it), label) - r.width
                 }

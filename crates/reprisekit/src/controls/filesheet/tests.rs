@@ -136,6 +136,34 @@ fn page(is_dir: bool) -> (Form, i32) {
     general_page(&rows(&facts(is_dir)), "New Folder", None, None)
 }
 
+#[test]
+fn the_general_labels_keep_a_gap_before_their_values() {
+    let common = [
+        ("l_type", "v_type"),
+        ("l_loc", "v_loc"),
+        ("l_size", "v_size"),
+        ("l_disk", "v_disk"),
+        ("l_made", "v_made"),
+        ("l_attr", READ_ONLY),
+    ];
+    for (is_dir, more) in [
+        (true, [("l_has", "v_has")].as_slice()),
+        (
+            false,
+            &[
+                ("l_opens", "opens_icon"),
+                ("l_mod", "v_mod"),
+                ("l_acc", "v_acc"),
+            ],
+        ),
+    ] {
+        let pairs: Vec<_> = common.iter().chain(more).copied().collect();
+        let h = page(is_dir).1;
+        let short = crate::interfaces::short_label_gaps(|| page(is_dir).0, (SHEET_W, h), &pairs);
+        assert_eq!(short, Vec::<String>::new(), "folder: {is_dir}");
+    }
+}
+
 fn label_of<'a>(page: &'a Form, id: &str) -> &'a str {
     match &page.item(id).expect(id).control {
         Control::Label { text, .. } => text,

@@ -149,6 +149,54 @@ pub fn form_overflows(
     })
 }
 
+/// The labels in `pairs` (a label's id, the id of the control after it on its row) whose ink,
+/// as `build`'s form draws in a `size` client, comes nearer that control than the fit gap: for
+/// each interface and installed face of [`faces`] at scale 1 and 2, as
+/// `"<face>, <interface>@<scale>: <label>"`.
+#[cfg(test)]
+pub(crate) fn short_label_gaps(
+    build: impl Fn() -> controls::form::Form,
+    size: (i32, i32),
+    pairs: &[(&str, &str)],
+) -> Vec<String> {
+    let mut short = Vec::new();
+    for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        for family in &faces(i) {
+            let text = TextRenderer::load(&FontConfig {
+                family: vec![family.clone()],
+                ..theme_for(i).fonts
+            });
+            if !text.has_face(family) {
+                continue;
+            }
+            for s in [1, 2] {
+                let mut theme = theme_for(i);
+                theme.look = theme.look.at_scale(s);
+                let form = build();
+                let mut c = Canvas::with_scale(size.0 as u32, size.1 as u32, s);
+                c.fill_rect(c.bounds(), theme.colors.button_face);
+                let px = theme.fonts.size_px;
+                controls::form::draw(&mut c, &text, &theme.paint(), &form, false, px);
+                for &(label, next) in pairs {
+                    let rect = |id| form.rect(id).unwrap_or_else(|| panic!("no item {id}"));
+                    let (l, n) = (rect(label), rect(next));
+                    let dw = c.device_size().0 as i32;
+                    let at = |x: i32, y: i32| c.pixels[(y * dw + x) as usize];
+                    let strip = (n.x - controls::fit::GAP) * s..n.x * s;
+                    let inked = (l.y * s..l.bottom() * s).any(|y| {
+                        let back = at(l.x * s - 1, y);
+                        strip.clone().any(|x| at(x, y) != back)
+                    });
+                    if inked {
+                        short.push(format!("{family}, {}@{s}: {label}", i.as_str()));
+                    }
+                }
+            }
+        }
+    }
+    short
+}
+
 /// What `check` finds running over, by surface name, part and px, for each interface, its
 /// theme at every text size and the text it is measured with, in each installed face of the
 /// interface's font ([`faces`]): one line per part, empty when all the text fits. For an audit
