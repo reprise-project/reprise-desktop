@@ -38,7 +38,7 @@ pub mod filepreview;
 pub mod filesheet;
 pub mod finddlg;
 pub mod fingerprints;
-mod fit;
+pub(crate) mod fit;
 pub mod flip;
 pub mod folderopts;
 pub mod fontdlg;

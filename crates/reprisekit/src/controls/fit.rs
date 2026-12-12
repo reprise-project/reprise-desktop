@@ -1,9 +1,9 @@
 //! Room for measured text in a form laid out in fixed px: a label or a combo's value wider
-//! than its rect takes the space to its right, and when that is not enough the column of
-//! controls right of it moves over. A push button whose label does not fit widens into the
-//! room beside it on its row, then into what the next push button has to spare. Widths only
-//! change where the text does not fit, and a label or button that cannot get all the room it
-//! needs leaves the layout as it was.
+//! than its rect, or a label ending nearer the next control on its row than [`GAP`], takes the
+//! space to its right, and when that is not enough the column of controls right of it moves
+//! over. A push button whose label does not fit widens into the room beside it on its row, then
+//! into what the next push button has to spare. Widths only change where the text does not fit,
+//! and a label or button that cannot get all the room it needs leaves the layout as it was.
 
 use crate::raster::Rect;
 
@@ -51,6 +51,17 @@ pub(crate) fn limit(rects: &[Rect], kinds: &[Kind], i: usize, from: i32, pad: i3
     })
 }
 
+/// The left edge of the nearest control right of item `i`'s left edge on its row.
+pub(crate) fn next_x(rects: &[Rect], kinds: &[Kind], i: usize) -> Option<i32> {
+    let f = Fit {
+        out: rects.to_vec(),
+        kinds,
+        gap: 0,
+        pad: 0,
+    };
+    f.next(i).map(|j| rects[j].x)
+}
+
 /// What text on item `i`'s row starting at `from` runs into, as [`limit`] finds it, or `None`
 /// for text outside any group box with no control after it.
 pub(crate) fn stop(rects: &[Rect], kinds: &[Kind], i: usize, from: i32, pad: i32) -> Option<i32> {
@@ -85,7 +96,7 @@ pub(crate) fn fit(rects: &[Rect], kinds: &[Kind], gap: i32, pad: i32) -> Vec<Rec
     };
     for (i, &kind) in kinds.iter().enumerate() {
         if let Kind::Text { need } = kind
-            && need > f.out[i].width
+            && need > f.text_room(i)
         {
             f.text(i, need);
         }
@@ -124,6 +135,13 @@ struct Fit<'a> {
 }
 
 impl Fit<'_> {
+    /// The px text item `i` may fill: its rect, and no closer than the gap to the next control.
+    fn text_room(&self, i: usize) -> i32 {
+        let w = self.out[i].width;
+        self.next(i)
+            .map_or(w, |j| w.min(self.out[j].x - self.gap - self.out[i].x))
+    }
+
     /// Gives text item `i` the `need` px it takes, or leaves the layout as it was when that
     /// room cannot be made: a label cut a few px later reads no better.
     fn text(&mut self, i: usize, need: i32) {
@@ -208,11 +226,21 @@ impl Fit<'_> {
 
     /// Moves the column item `j` starts `d` px right, unless that moves a push button, pushes
     /// a control that keeps its width past its bound or narrows a stretching one below the
-    /// width its value needs.
+    /// width its value needs. A label pushed past its bound ends there if its text still fits.
     fn shift_column(&mut self, j: usize, d: i32) {
         let before = self.out.clone();
         let bounds: Vec<i32> = (0..before.len()).map(|k| self.bound(k)).collect();
         self.shift_column_by(j, d);
+        for (k, &bound) in bounds.iter().enumerate() {
+            let r = &mut self.out[k];
+            if let Kind::Text { need } = self.kinds[k]
+                && *r != before[k]
+                && r.right() > bound
+                && r.x + need <= bound
+            {
+                r.width = bound - r.x;
+            }
+        }
         let blocked = (0..self.out.len()).any(|k| {
             self.out[k] != before[k]
                 && match self.kinds[k] {
@@ -290,7 +318,7 @@ impl Fit<'_> {
 
     /// Moves item `k`'s left edge `d` px right. A stretching control keeps its right edge
     /// (a combo then widens again where its value needs it); any other moves whole, and what
-    /// follows it on its row moves with it.
+    /// follows it on its row moves only as far as it must to stay the gap clear of it.
     fn shift(&mut self, k: usize, d: i32, moved: &mut [bool]) {
         if moved[k] {
             return;
@@ -306,7 +334,10 @@ impl Fit<'_> {
             .filter(|&f| !moved[f] && self.row(k, f) && self.out[f].x >= right - 1)
             .min_by_key(|&f| self.out[f].x);
         if let Some(f) = follower {
-            self.shift(f, d, moved);
+            let spare = (self.out[f].x - right - self.gap).max(0);
+            if d > spare {
+                self.shift(f, d - spare, moved);
+            }
         }
     }
 }
@@ -324,10 +355,61 @@ mod tests {
         let rects = [r(0, 0, 200, 100), r(12, 20, 80, 13), r(92, 16, 100, 21)];
         let kinds = [
             Kind::Group,
-            Kind::Text { need: 80 },
+            Kind::Text { need: 76 },
             Kind::Stretch { need: 90 },
         ];
         assert_eq!(fit(&rects, &kinds, GAP, PAD), rects.to_vec());
+    }
+
+    #[test]
+    fn a_label_that_fits_its_rect_keeps_the_gap_before_its_field() {
+        let rects = [
+            r(7, 12, 74, 20),
+            r(81, 12, 171, 20),
+            r(7, 40, 74, 20),
+            r(81, 40, 171, 20),
+        ];
+        let kinds = [
+            Kind::Text { need: 50 },
+            Kind::Stretch { need: 0 },
+            Kind::Text { need: 73 },
+            Kind::Stretch { need: 0 },
+        ];
+        let out = fit(&rects, &kinds, GAP, PAD);
+        assert_eq!(out[3], r(84, 40, 168, 20), "3 px short of the gap");
+        assert_eq!(out[1], r(84, 12, 168, 20), "the column moves as one");
+        assert_eq!(out[2], r(7, 40, 73, 20), "the label ends at its text");
+    }
+
+    #[test]
+    fn a_value_column_at_the_form_edge_moves_inside_it() {
+        // Label, value to the form's right edge; label, check box, a button far right of it.
+        let rects = [
+            r(21, 0, 73, 13),
+            r(94, 0, 245, 13),
+            r(21, 26, 73, 13),
+            r(94, 27, 13, 13),
+            r(234, 23, 105, 23),
+        ];
+        let kinds = [
+            Kind::Text { need: 72 },
+            Kind::Text { need: 40 },
+            Kind::Text { need: 50 },
+            Kind::Fixed,
+            Kind::Button { need: 60 },
+        ];
+        let out = fit(&rects, &kinds, GAP, PAD);
+        assert_eq!(
+            out[1],
+            r(97, 0, 242, 13),
+            "the value ends at the form's edge"
+        );
+        assert_eq!(
+            out[3],
+            r(97, 27, 13, 13),
+            "the check box moves with the column"
+        );
+        assert_eq!(out[4], rects[4], "the button keeps its place");
     }
 
     #[test]

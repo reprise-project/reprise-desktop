@@ -202,6 +202,22 @@ mod tests {
         assert!(over.is_empty(), "{}", over.join("\n"));
     }
 
+    #[test]
+    fn find_and_replace_labels_keep_a_gap_before_their_fields() {
+        let find = crate::interfaces::short_label_gaps(
+            || find_form(&find_sample()),
+            FIND_CLIENT,
+            &[("querylabel", QUERY)],
+        );
+        assert_eq!(find, Vec::<String>::new());
+        let replace = crate::interfaces::short_label_gaps(
+            || replace_form(&replace_sample()),
+            REPLACE_CLIENT,
+            &[("querylabel", QUERY), ("withlabel", WITH)],
+        );
+        assert_eq!(replace, Vec::<String>::new());
+    }
+
     fn find_sample() -> FindFields {
         FindFields {
             query: "hello".into(),
