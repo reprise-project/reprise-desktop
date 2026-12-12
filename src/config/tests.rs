@@ -829,3 +829,20 @@ fn a_control_panel_of_the_users_own_leaves_out_the_hidden_pages() {
     assert_eq!(shown.len(), 7);
     assert!(!shown.iter().any(|id| id == "control-panel-mouse"));
 }
+
+#[test]
+fn an_old_menus_run_row_shows_the_run_boxs_picture() {
+    let text = "[[startmenu]]\nlabel = \"&Run...\"\nicon = \"system-run\"\naction = \"run\"\n\n\
+                [[startmenu]]\nlabel = \"Tool\"\nicon = \"system-run\"\ncommand = \"tool\"\n";
+    let c = Config::parse(text).unwrap();
+    let icons: Vec<_> = (c.startmenu.iter())
+        .map(|e| match e {
+            MenuEntry::Item { icon, .. } => icon.as_deref(),
+            MenuEntry::Separator => None,
+        })
+        .collect();
+    assert_eq!(
+        icons,
+        [Some(reprisekit::icontheme::RUN_ICON), Some("system-run")]
+    );
+}

@@ -6,6 +6,7 @@ pub use reprisekit::controls::menu::*;
 use crate::compositor::State;
 use crate::config::{MenuEntry, StartMenuStyle, StartPlace};
 use reprisefs::apps::AppEntry;
+use reprisekit::icontheme::{GLASS_PRINTER_ICON, RUN_ICON};
 use reprisekit::powerpanel::{Choice, Leave};
 use reprisekit::tr;
 use reprisescene::TreeId;
@@ -115,7 +116,7 @@ pub fn places(
     v.extend(has(StartPlace::Computer).then(computer_row));
     v.push(MenuEntry::Separator);
     v.extend(has(StartPlace::ControlPanel).then(control_panel_row));
-    v.extend(has(StartPlace::Printers).then(printers_row));
+    v.extend(has(StartPlace::Printers).then(|| printers_row(GLASS_PRINTER_ICON)));
     v.extend(has(StartPlace::Run).then(run_row));
     v.push(help_row());
     v
@@ -144,7 +145,7 @@ pub fn blue_places(
     v.extend(has(StartPlace::Computer).then(computer_row));
     v.push(MenuEntry::Separator);
     v.extend(has(StartPlace::ControlPanel).then(control_panel_row));
-    v.extend(has(StartPlace::Printers).then(printers_row));
+    v.extend(has(StartPlace::Printers).then(|| printers_row("printer")));
     v.push(MenuEntry::Separator);
     v.push(help_row());
     v.extend(has(StartPlace::Run).then(run_row));
@@ -209,16 +210,17 @@ fn control_panel_row() -> MenuEntry {
     .tipped(crate::config::CONTROL_PANEL_TIP)
 }
 
-fn printers_row() -> MenuEntry {
+/// The Printers row with `icon`, the picture the Printers program shows in the menu's look.
+fn printers_row(icon: &str) -> MenuEntry {
     use crate::config::{PRINTERS, PRINTERS_TIP};
-    MenuEntry::spawn(&tr!("start-printers"), "printer", PRINTERS).tipped(PRINTERS_TIP)
+    MenuEntry::spawn(&tr!("start-printers"), icon, PRINTERS).tipped(PRINTERS_TIP)
 }
 
 fn run_row() -> MenuEntry {
     use crate::config::MenuTarget;
     MenuEntry::item(
         &tr!("start-run"),
-        "system-run",
+        RUN_ICON,
         MenuTarget::Action(crate::config::Action::Run),
     )
     .tipped(&tr!("start-tip-run"))
@@ -1292,6 +1294,25 @@ mod tests {
                 assert!(icon.is_some_and(|i| !i.is_empty()), "{label}");
             }
         }
+    }
+
+    #[test]
+    fn the_printers_and_run_places_ask_for_their_programs_pictures() {
+        let icon = |rows: &[MenuEntry], name: &str| {
+            rows.iter().find_map(|e| match e {
+                MenuEntry::Item { label, icon, .. } if label == name => icon.clone(),
+                _ => None,
+            })
+        };
+        let glass = places(true, &[], &StartPlace::ALL);
+        let blue = blue_places(true, &[], &StartPlace::ALL);
+        assert_eq!(
+            icon(&glass, "Printers").as_deref(),
+            Some(GLASS_PRINTER_ICON)
+        );
+        assert_eq!(icon(&blue, "Printers").as_deref(), Some("printer"));
+        assert_eq!(icon(&glass, "Run...").as_deref(), Some(RUN_ICON));
+        assert_eq!(icon(&blue, "Run...").as_deref(), Some(RUN_ICON));
     }
 
     #[test]
