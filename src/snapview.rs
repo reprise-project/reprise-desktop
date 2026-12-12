@@ -1,8 +1,9 @@
 //! Window snapping on the scene: the drag outline, snap groups and their shared edges, and
 //! `snap_to_zone`.
 //!
-//! The outline is `snapframe`'s four strips (or a selection box under Glass) on the overlay
-//! layer; it never takes the pointer and stays out of what glass blurs.
+//! The outline is `snapframe`'s four strips on the overlay layer, or under Glass a selection box
+//! just under the window being moved; it never takes the pointer and stays out of what glass
+//! blurs.
 
 mod groups;
 #[cfg(test)]
@@ -182,8 +183,30 @@ impl State {
         self.hide_snap_outline();
         self.wm.snap.tree = self.outline_tree(r, reprisekit::classic::snapframe::BAND);
         self.wm.snap.shown = Some(r);
+        self.put_preview_under_moved();
         let nodes: Vec<_> = self.wm.snap.tree.into_iter().map(Into::into).collect();
         self.redraw_nodes(Vec::new(), &nodes);
+    }
+
+    /// A filled selection box would tint the window being moved: it goes just under that
+    /// window. The strips stay on the overlay layer, over it.
+    fn put_preview_under_moved(&mut self) {
+        let (Some(preview), Interaction::Move { window, .. }) =
+            (self.wm.snap.tree, &self.interaction)
+        else {
+            return;
+        };
+        if reprisekit::look::widgets::selection_box(&self.config.theme.look).is_none() {
+            return;
+        }
+        let Some(win) = self.win(*window).map(|x| x.tree) else {
+            return;
+        };
+        let Some(parent) = self.scene.parent(win) else {
+            return;
+        };
+        self.scene.reparent(preview, parent);
+        self.scene.place_below(preview, win);
     }
 
     /// A tree on the overlay layer at `r` holding the outline `band` px wide, or the selection

@@ -502,8 +502,12 @@ impl State {
 
     /// Where `w` is now, as [`State::frame_of`] reads it with no layout change to undo.
     fn frame_here(&self, w: WindowId) -> Option<Remembered> {
+        self.frame_at(w, self.win(w)?.normal_frame())
+    }
+
+    /// `w` as if its normal frame were `normal`.
+    fn frame_at(&self, w: WindowId, normal: crate::raster::Rect) -> Option<Remembered> {
         let win = self.win(w)?;
-        let normal = win.normal_frame();
         let (cx, cy) = (normal.x + normal.width / 2, normal.y + normal.height / 2);
         let out = self.output_at(cx as f64, cy as f64)?;
         let b = self.layout_box(Some(&out));
@@ -571,8 +575,9 @@ impl State {
         crate::configwrite::save_open_here(&self.config_path, app, rule);
     }
 
-    /// Keep where `w` is (`frame_of`) as its app's remembered frame; nothing in lock mode, where
-    /// it is on a Remote output.
+    /// Keep where `w` is (`frame_of`, for a snapped window its frame from before the snap while
+    /// that lies on an output) as its app's remembered frame; nothing in lock mode, where it is on
+    /// a Remote output.
     pub fn remember_window(&mut self, w: WindowId, last_only: bool) {
         if crate::console::remote_side(self) {
             return;
@@ -591,7 +596,11 @@ impl State {
         }
         let frame = frame_added(&self.config.theme.metrics, win.normal_chrome());
         let picked = !win.sized;
-        let Some(mut entry) = self.frame_of(w).map(|f| f.without_frame(frame)) else {
+        let at = win.snapped.and_then(|before| self.frame_at(w, before));
+        let Some(mut entry) = at
+            .or_else(|| self.frame_of(w))
+            .map(|f| f.without_frame(frame))
+        else {
             return;
         };
         entry.picked = picked;
