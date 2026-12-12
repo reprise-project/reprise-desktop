@@ -212,6 +212,15 @@ pub fn draw(c: &mut Canvas, p: &Paint, button: Rect, b: &ColorButton) {
     widgets::draw_small_arrow(c, ax, ay, g, ink);
 }
 
+/// How far right and down of the open popup its shadow reaches, logical px: only a look with
+/// its own popup menus casts one ([`draw_popup`]).
+pub fn popup_shadow(theme: &crate::theme::Theme) -> i32 {
+    match theme.look.style().and_then(|st| st.menu) {
+        Some(_) => crate::controls::menu::level_shadow(theme),
+        None => 0,
+    }
+}
+
 /// The open popup. Under a look with its own popup menus ([`crate::style::MenuLook`]) it is framed and shadowed as a menu with flat swatches; otherwise a raised panel of sunken swatches.
 pub fn draw_popup(
     c: &mut Canvas,

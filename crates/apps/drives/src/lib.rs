@@ -28,8 +28,7 @@ use repriseapp::{App, BTN_LEFT, Child, Ctx, Event, PointerInput, Reply, WinId};
 use reprisefs::udisks::{ErrorKind, Snapshot};
 use reprisekit::access::{ROOT, Tree};
 use reprisekit::controls::menu::{
-    MenuAction, MenuCtx, MenuItem, MenuKey, MenuTree, PopupMenu, draw_shadow, draws_own_shadow,
-    place_popup,
+    MenuAction, MenuCtx, MenuItem, MenuKey, MenuTree, PopupMenu, place_popup,
 };
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::taskbar::Edge;
@@ -939,13 +938,6 @@ impl App for DrivesApp {
                     return;
                 };
                 let menu = Self::menu(f, ctx);
-                let r = menu.rect();
-                let s = ctx.theme.scale.max(1);
-                if !draws_own_shadow(&ctx.theme) {
-                    let shadow =
-                        draw_shadow(r.width * s, r.height * s, ctx.theme.metrics.menu_shadow);
-                    c.blit_over(r.x * s, r.y * s, &shadow);
-                }
                 menu.draw(c, &ctx.theme, &ctx.text, false);
             }
             w if w == self.unlock_win() => {

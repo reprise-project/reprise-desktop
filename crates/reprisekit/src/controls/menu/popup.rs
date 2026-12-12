@@ -3,7 +3,7 @@
 use super::draw::draw_menu_at;
 use super::keys::{KeyAct, MenuKey, key_act_in};
 use super::layout::{BORDER, INSET, MenuLayout, MenuStyle, ScrollArrow, place_submenu};
-use super::shadow::menu_look;
+use super::shadow::cast_menu_shadow;
 use super::{KeyStops, MenuItem, step_selection};
 use crate::controls::hosted::{Anchor, Chain, Spot};
 use crate::raster::{Canvas, Rect};
@@ -540,9 +540,7 @@ impl PopupMenu {
         MenuAction::Chosen(path)
     }
 
-    /// Under a look whose menus cast a shadow
-    /// ([`MenuLook::shadow`](crate::style::MenuLook::shadow)) each level
-    /// casts it over what lies under it first.
+    /// Each level casts the menu shadow ([`super::shadow_reach`]) over what lies under it first.
     /// `underline` is the host's cue; a chain opened from the keyboard underlines regardless.
     pub fn draw(&self, c: &mut Canvas, theme: &Theme, text: &TextRenderer, underline: bool) {
         if self.hosted {
@@ -570,10 +568,8 @@ impl PopupMenu {
         let underline = underline || self.keys;
         let s = theme.scale.max(1);
         let (x, y) = (level.origin.0 + by.0, level.origin.1 + by.1);
-        if let Some(m) = menu_look(theme) {
-            let r = Rect::new(x, y, level.layout.width, level.layout.height).scaled(s);
-            crate::look::styled::menu::draw_shadow(&m, c, r, s);
-        }
+        let r = Rect::new(x, y, level.layout.width, level.layout.height).scaled(s);
+        cast_menu_shadow(theme, c, r);
         draw_menu_at(
             c,
             (x * s, y * s),

@@ -66,7 +66,7 @@ impl Hosted for Form {
 
     fn shadow(&self, theme: &Theme) -> i32 {
         match self.open_combo().map(|i| &self.items[i].control) {
-            Some(Control::Color(_)) => crate::controls::menu::level_shadow(theme),
+            Some(Control::Color(_)) => colorbutton::popup_shadow(theme),
             _ => combo::list_shadow(theme),
         }
     }

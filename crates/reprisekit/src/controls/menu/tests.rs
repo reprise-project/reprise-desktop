@@ -1484,11 +1484,77 @@ fn levels_drawn_alone_and_stacked_make_the_whole_chain() {
 fn a_level_shadow_reaches_as_far_as_the_look_casts_it() {
     assert_eq!(
         level_shadow(&Theme::default()),
-        0,
-        "Classic chains cast none"
+        4,
+        "Classic and Blue chains reach metrics.menu_shadow"
     );
     let glass = crate::interfaces::theme_for(Interface::Glass);
     assert_eq!(level_shadow(&glass), crate::style::DropShadow::N as i32);
+    let mut none = Theme::default();
+    none.metrics.menu_shadow = 0;
+    assert_eq!(level_shadow(&none), 0, "menu_shadow = 0 casts none");
+    for interface in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        let base = crate::interfaces::theme_for(interface);
+        assert_eq!(
+            level_shadow(&base.scaled(2)),
+            level_shadow(&base),
+            "{interface:?}: a level's reach is logical px"
+        );
+        assert_eq!(
+            level_shadow(&base) * 2,
+            shadow_reach(&base.scaled(2)),
+            "{interface:?}: a chain's level reaches as far as the shell's menu shadow"
+        );
+    }
+}
+
+#[test]
+fn a_chain_level_casts_the_shells_menu_shadow() {
+    let text = TextRenderer::load(&FontConfig::default());
+    for interface in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        let base = crate::interfaces::theme_for(interface);
+        let cx = nested_ctx(&base, &text);
+        let t = nested_tree();
+        let p = opened_nested(&t, &cx);
+        for s in [1, 2] {
+            let theme = base.scaled(s);
+            let reach = shadow_reach(&theme);
+            for (i, level) in p.levels().iter().enumerate() {
+                let r = level.rect();
+                let (w, h) = (r.width * s, r.height * s);
+                let mut drawn = Canvas::new((w + reach) as u32, (h + reach) as u32);
+                p.draw_level(i, (-r.x, -r.y), &mut drawn, &theme, &text, false);
+                let mut shell = draw_menu_shadow(&theme, w, h, i32::MAX);
+                let mut menu = Canvas::new(w as u32, h as u32);
+                draw_menu(
+                    &mut menu,
+                    &theme,
+                    &text,
+                    &level.layout.scaled(s),
+                    &level.items,
+                    level.hovered,
+                    "",
+                    p.keys,
+                );
+                shell.blit_over(0, 0, &menu);
+                assert!(
+                    drawn.pixels == shell.pixels,
+                    "{interface:?} at {s}, level {i}: the menu over the shell's menu shadow"
+                );
+                if interface != Interface::Glass {
+                    assert_ne!(
+                        drawn.get(w + 1, h / 2) >> 24,
+                        0,
+                        "{interface:?} at {s}: shadow right of the frame"
+                    );
+                    assert_ne!(
+                        drawn.get(w / 2, h + 1) >> 24,
+                        0,
+                        "{interface:?} at {s}: shadow below the frame"
+                    );
+                }
+            }
+        }
+    }
 }
 
 #[test]
@@ -1778,7 +1844,8 @@ fn render_nested_menu() {
 
 #[test]
 fn popup_levels_are_scaled_to_the_theme() {
-    let theme = wide_theme().scaled(2);
+    let mut theme = wide_theme().scaled(2);
+    theme.metrics.menu_shadow = 0;
     let text = TextRenderer::load(&FontConfig::default());
     let mut view = MenuTree::new();
     view.push(MenuItem::item("&Open"));

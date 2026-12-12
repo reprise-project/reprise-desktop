@@ -10,7 +10,7 @@ classic 1 tips top 7c3c44caa7a9696d
 classic 1 tips tab 1b643e904d183bc2
 classic 1 minimized 8b5a2477822d78ee
 classic 1 minimized drawer 71b186d040cbf028
-classic 1 app menu 9e0cb025d53a91ed
+classic 1 app menu cd81e787088fcd9d
 classic 1 cramped 778ad815b7ba42b0
 classic 1 cramped drawer 73be0ba0ad4adb25
 classic 2 rest 67b5f1614a041544
@@ -25,7 +25,7 @@ classic 2 tips top 9c75f4f9c368e103
 classic 2 tips tab d4e1bc20da823150
 classic 2 minimized fb2d3eb58ddefc13
 classic 2 minimized drawer c6ac268d1cda2b78
-classic 2 app menu 138cd00608e24198
+classic 2 app menu 599514351a88282f
 classic 2 cramped 1e4ba7cc9d2da20f
 classic 2 cramped drawer 05554035f672bdae
 glass 1 rest 43931ca29c3954d4
