@@ -86,6 +86,7 @@ fn each_permission_is_kept_in_the_store_table_and_id_of_its_portal() {
             "screenshot",
             "wallpaper",
             "input-capture",
+            "usb-devices",
             "screencast",
             "remote-desktop"
         ]

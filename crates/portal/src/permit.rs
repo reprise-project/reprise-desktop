@@ -1,5 +1,5 @@
 //! "Allow this program to ...?": the RemoteDesktop, Screenshot,
-//! InputCapture, GlobalShortcuts, Background and Wallpaper prompt, run as our own child
+//! InputCapture, GlobalShortcuts, Background, Wallpaper and Usb prompt, run as our own child
 //! (`--permit <kind>`, see `dialog`). The parent writes an `Input` on stdin
 //! (the asking window, the app's display name, whether to offer Remember and
 //! the clipboard, the lines to list) and reads `yes` (then `remember` and
@@ -55,6 +55,8 @@ pub enum Kind {
     Background,
     /// A new desktop picture.
     Wallpaper,
+    /// Opening the USB devices listed.
+    Usb,
 }
 
 /// Which input devices a RemoteControl or InputCapture grant covers, so the
@@ -89,7 +91,7 @@ impl Devices {
 }
 
 impl Kind {
-    const ALL: [Kind; 10] = [
+    const ALL: [Kind; 11] = [
         Kind::RemoteControl(Devices::Keyboard),
         Kind::RemoteControl(Devices::Pointer),
         Kind::RemoteControl(Devices::Both),
@@ -100,6 +102,7 @@ impl Kind {
         Kind::Shortcuts,
         Kind::Background,
         Kind::Wallpaper,
+        Kind::Usb,
     ];
 
     fn arg(self) -> &'static str {
@@ -114,6 +117,7 @@ impl Kind {
             Kind::Shortcuts => "shortcuts",
             Kind::Background => "background",
             Kind::Wallpaper => "wallpaper",
+            Kind::Usb => "usb",
         }
     }
 
@@ -129,6 +133,7 @@ impl Kind {
             Kind::Shortcuts => tr!("permit-shortcuts-title"),
             Kind::Background => tr!("permit-background-title"),
             Kind::Wallpaper => tr!("permit-wallpaper-title"),
+            Kind::Usb => tr!("permit-usb-title"),
         }
     }
 
@@ -140,6 +145,7 @@ impl Kind {
             Kind::Shortcuts => "input-keyboard",
             Kind::Background => "system-run",
             Kind::Wallpaper => "preferences-desktop-wallpaper",
+            Kind::Usb => "drive-removable-media",
         }
     }
 
@@ -151,6 +157,7 @@ impl Kind {
             Kind::Shortcuts => tr!("permit-shortcuts-prompt", who = who),
             Kind::Background => tr!("permit-background-prompt", who = who),
             Kind::Wallpaper => tr!("permit-wallpaper-prompt", who = who),
+            Kind::Usb => tr!("permit-usb-prompt", who = who),
         }
     }
 
@@ -171,6 +178,7 @@ impl Kind {
             Kind::Shortcuts => tr!("permit-shortcuts-note"),
             Kind::Background => tr!("permit-background-note"),
             Kind::Wallpaper => tr!("permit-wallpaper-note"),
+            Kind::Usb => tr!("permit-usb-note"),
         }
     }
 }
@@ -299,14 +307,14 @@ const STORE_YES: &str = "yes";
 const STORE_SANDBOXED: &str = "sandboxed";
 
 /// The words `grant` needs held after `yes`, for a caller `sandboxed` or not.
-fn held_for<'a>(grant: &[&'a str], sandboxed: bool) -> Vec<&'a str> {
+pub(crate) fn held_for<'a>(grant: &[&'a str], sandboxed: bool) -> Vec<&'a str> {
     let mark = sandboxed.then_some(STORE_SANDBOXED);
     grant.iter().copied().chain(mark).collect()
 }
 
 /// How a prompt backed by a [`Store`] gets the user's consent.
 #[derive(Debug, PartialEq, Eq)]
-enum Consent {
+pub(crate) enum Consent {
     /// An Allow remembered in the store: no prompt.
     Remembered,
     Ask {
@@ -317,7 +325,7 @@ enum Consent {
 /// The consent `app_id` needs for `grant`, given `stored`, its store lookup: a stored `yes` is
 /// remembered when the words after it hold all of `grant`. Remember is offered only where an
 /// answer can be kept: an empty app id has nothing to file it under, an unreachable store no place.
-fn consent(
+pub(crate) fn consent(
     app_id: &str,
     grant: &[&str],
     stored: impl FnOnce() -> zbus::Result<Option<Vec<String>>>,
@@ -1168,6 +1176,47 @@ mod tests {
         };
         let f = built(Kind::Wallpaper, &input);
         (input, f)
+    }
+
+    /// A Usb prompt for two devices, Remember offered or not.
+    fn usb(offer_remember: bool) -> Input {
+        Input {
+            app: "Flasher".into(),
+            offer_remember,
+            items: vec![
+                "SanDisk Corp. Cruzer Blade (0781:5567)".into(),
+                "Unnamed USB device".into(),
+            ],
+            ..Default::default()
+        }
+    }
+
+    /// The Usb prompt for two devices, with and without Remember, in each interface at 100% and
+    /// 150% text.
+    #[test]
+    fn usb_prompt_pixels() {
+        use reprisekit::controls::form;
+        use reprisekit::interface::Interface;
+        reprisekit::pins::fonts();
+        let mut got = Vec::new();
+        for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            for pct in [100, 150] {
+                let theme = reprisekit::interfaces::theme_for(i).with_form_text(pct);
+                let text = TextRenderer::load(&theme.fonts);
+                for remember in [false, true] {
+                    let input = usb(remember);
+                    let f = build_form(Kind::Usb, &input, &text, &theme);
+                    let (w, h) = theme.text.size(client_size(&input));
+                    let mut c = Canvas::new(w as u32, h as u32);
+                    c.fill_rect(c.bounds(), theme.colors.button_face);
+                    form::draw(&mut c, &text, &theme.paint(), &f, true, theme.fonts.size_px);
+                    let hash = reprisekit::pins::fnv(&c);
+                    got.push((format!("{}-{pct}-remember-{remember}", i.as_str()), hash));
+                }
+            }
+        }
+        let file = reprisekit::crate_dir!().join("tests/pins/usb_prompt.txt");
+        reprisekit::pins::check_file(&file, &got);
     }
 
     /// What pressing Allow on `f` answers.

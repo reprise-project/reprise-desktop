@@ -1,5 +1,5 @@
 //! reprise-portal: xdg-desktop-portal backend (ScreenCast, Screenshot, RemoteDesktop, Clipboard, InputCapture, GlobalShortcuts, Access,
-//! FileChooser, AppChooser, Notification, Inhibit, Background, Wallpaper, Email, Account, DynamicLauncher) as `org.freedesktop.impl.portal.desktop.reprise`; dialogs run in a child process (`dialog`).
+//! FileChooser, AppChooser, Notification, Inhibit, Background, Wallpaper, Email, Account, DynamicLauncher, Usb) as `org.freedesktop.impl.portal.desktop.reprise`; dialogs run in a child process (`dialog`).
 //! It serves only while Reprise is the session's compositor (see `owner`).
 
 #[cfg(test)]
@@ -38,6 +38,7 @@ mod screenshot;
 mod shortcutconf;
 mod stills;
 mod trusted;
+mod usb;
 mod wallpaper;
 mod wallpaperpreview;
 mod wayland;
@@ -1667,6 +1668,13 @@ async fn serve(
             PATH,
             dynamiclauncher::DynamicLauncher {
                 frontend: frontend(),
+            },
+        )
+        .serve_at(
+            PATH,
+            usb::Usb {
+                frontend: frontend(),
+                ask: usb::permit,
             },
         )
         .build()

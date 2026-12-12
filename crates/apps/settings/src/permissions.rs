@@ -16,17 +16,19 @@ pub(crate) enum Kind {
     Screenshot,
     Wallpaper,
     InputCapture,
+    Usb,
     ScreenCast,
     RemoteDesktop,
 }
 
 impl Kind {
-    pub(crate) const ALL: [Kind; 7] = [
+    pub(crate) const ALL: [Kind; 8] = [
         Kind::Location,
         Kind::Background,
         Kind::Screenshot,
         Kind::Wallpaper,
         Kind::InputCapture,
+        Kind::Usb,
         Kind::ScreenCast,
         Kind::RemoteDesktop,
     ];
@@ -38,6 +40,7 @@ impl Kind {
             Kind::Screenshot => "screenshot",
             Kind::Wallpaper => "wallpaper",
             Kind::InputCapture => "input-capture",
+            Kind::Usb => "usb-devices",
             Kind::ScreenCast => "screencast",
             Kind::RemoteDesktop => "remote-desktop",
         }
@@ -50,6 +53,7 @@ impl Kind {
             Kind::Screenshot => tr!("permissions-screenshots"),
             Kind::Wallpaper => tr!("permissions-change-desktop-background"),
             Kind::InputCapture => tr!("permissions-capture-keyboard-and-mouse"),
+            Kind::Usb => tr!("permissions-use-usb-devices"),
             Kind::ScreenCast => tr!("permissions-share-the-screen"),
             Kind::RemoteDesktop => tr!("permissions-remote-control"),
         }
