@@ -4,10 +4,12 @@
 use std::io::{self, Read, Write};
 use std::os::unix::process::ExitStatusExt;
 use std::path::PathBuf;
+use std::sync::Once;
 use std::time::Duration;
 
-use repriseconfine::helper::{self, Lost, Resident, signal_name};
+use repriseconfine::helper::{self, FAILED_STARTS, Lost, Resident, signal_name};
 
+use crate::PROGRAM;
 use crate::client::NoPicture;
 use crate::serve::{Drawn, FILE_MAX, SERVE_CPU, SIDE_MAX, SIZES_MAX, SvgRequest};
 
@@ -53,6 +55,11 @@ impl SvgClient {
     /// neither asked of reprise-decode. Err when reprise-decode could not be started or did not
     /// answer; the next icon starts another.
     pub fn draw(&self, file: &[u8], sizes: &[u32], images: bool) -> Result<Vec<Drawn>, NoPicture> {
+        self.drawn(file, sizes, images).map_err(lost)
+    }
+
+    /// [`SvgClient::draw`], Err as the helper said.
+    fn drawn(&self, file: &[u8], sizes: &[u32], images: bool) -> Result<Vec<Drawn>, Lost> {
         let fits = |side: &u32| (1..=SIDE_MAX).contains(side);
         let too_large = file.len() as u64 > FILE_MAX;
         let asked: Vec<u32> = sizes.iter().copied().filter(fits).collect();
@@ -60,7 +67,7 @@ impl SvgClient {
         if !too_large {
             for chunk in asked.chunks(SIZES_MAX) {
                 let talk = |to: &mut _, from: &mut _| exchange(to, from, file, chunk, images);
-                replies.extend(self.helper.request(self.deadline, talk).map_err(lost)?);
+                replies.extend(self.helper.request(self.deadline, talk)?);
             }
         }
         let mut replies = replies.into_iter();
@@ -75,6 +82,44 @@ impl SvgClient {
     /// The running reprise-decode's pid, None when none runs.
     pub fn pid(&self) -> Option<u32> {
         self.helper.pid()
+    }
+}
+
+/// Per size asked, an icon's premultiplied ARGB words or why there are none. `Err` when no
+/// reprise-decode drew it through no fault of the icon: `Some` how long until one may start,
+/// `None` when none ever will.
+pub type IconDrawn = Result<Vec<Result<Vec<u32>, String>>, Option<Duration>>;
+
+/// An SVG icon decoder for a program to hand its icon loader: `file` drawn at each of `sizes` by
+/// an [`SvgClient`] of the reprise-decode beside the program or in /usr/bin. Without a
+/// reprise-decode every icon is refused.
+pub fn icon_decoder() -> impl Fn(&[u8], &[u32], bool) -> IconDrawn + Send + Sync {
+    let client = helper::find(PROGRAM).map(SvgClient::new);
+    let warned = Once::new();
+    move |file, sizes, images| {
+        let client = match &client {
+            Ok(client) => client,
+            Err(why) => {
+                // On the first icon: a program may set its decoder before its logger.
+                warned.call_once(|| log::warn!("no svg icon is drawn: {why}"));
+                return Err(None);
+            }
+        };
+        match client.drawn(file, sizes, images) {
+            Ok(drawn) => Ok(drawn.into_iter().map(pixels).collect()),
+            Err(Lost::Held(left)) => Err(Some(left)),
+            Err(Lost::Start(_)) => Err(Some(Duration::ZERO)),
+            Err(ended) => Ok(vec![Err(lost(ended).why().to_owned()); sizes.len()]),
+        }
+    }
+}
+
+/// A [`Drawn`] reply's pixels, or why it has none.
+fn pixels(drawn: Drawn) -> Result<Vec<u32>, String> {
+    match drawn {
+        Drawn::Picture { pixels, .. } => Ok(pixels),
+        Drawn::TooLarge => Err(format!("an svg past {FILE_MAX} bytes")),
+        Drawn::Refused(why) | Drawn::Failed(why) => Err(why),
     }
 }
 
@@ -106,6 +151,13 @@ fn exchange(
 fn lost(lost: Lost) -> NoPicture {
     let (error, ended) = match lost {
         Lost::Start(e) => return NoPicture::Broken(format!("cannot start reprise-decode: {e}")),
+        Lost::Held(left) => {
+            return NoPicture::Broken(format!(
+                "reprise-decode ended in its first request {FAILED_STARTS} times or more in a \
+                 row; the next starts in {} ms",
+                left.as_millis()
+            ));
+        }
         Lost::Ended { ended, .. } if ended.late => {
             return NoPicture::Unreadable(
                 "reprise-decode ran past its deadline and was killed".into(),

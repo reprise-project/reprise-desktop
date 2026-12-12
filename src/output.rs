@@ -786,28 +786,34 @@ impl State {
         let reprisekit::look::Look::Styled(style) = &self.config.theme.look else {
             return;
         };
+        let style = style.clone();
         let used: Vec<i32> = (self.scene.outputs().iter())
             .map(|o| self.draw_scale_at(Some(o)))
             .collect();
         let scales = new_draw_scales(&used, scales);
-        let icons = &mut self.icons;
-        // The warm paints the orb with start-here in it: it decodes the icon rather than a stand-in.
-        let mut icon = |n| {
-            crate::taskbarview::start_icon_px(&self.config, n)
-                .and_then(|px| icons.get_shared(crate::taskbarview::START_ICON, px))
-        };
+        // The warm paints the orb with start-here in it, not a stand-in: a start icon the cache
+        // lacks is loaded on the job, whose orb is warmed there.
+        let start = crate::taskbarview::START_ICON;
         let sides = reprisekit::frame::caption_button_sides(&self.config.theme.metrics);
-        let warm: Vec<_> = scales
-            .iter()
-            .flat_map(|&n| [style.warm(n, icon(n)), style.warm_button_sides(n, &sides)])
-            .flatten()
-            .collect();
-        if warm.is_empty() {
+        let mut warm = Vec::new();
+        let mut orbs = Vec::new();
+        for &n in &scales {
+            match crate::taskbarview::start_icon_px(&self.config, n) {
+                Some(px) => match self.icons.held(start, px) {
+                    Some(icon) => warm.extend(style.warm(n, icon)),
+                    None => orbs.push((n, px)),
+                },
+                None => warm.extend(style.warm(n, None)),
+            }
+            warm.extend(style.warm_button_sides(n, &sides));
+        }
+        if warm.is_empty() && orbs.is_empty() {
             return;
         }
-        let desk: Vec<(String, i32)> = (scales.iter())
+        let mut desk: Vec<(String, i32)> = (scales.iter())
             .flat_map(|&n| self.desktop_theme_icons(n))
             .collect();
+        desk.extend(orbs.iter().map(|&(_, px)| (start.to_owned(), px)));
         let (theme, icon_scale) = (self.icons.theme(), self.icons.scale());
         log::debug!("output scales {scales:?}: painting their art before the change");
         self.scale_warm = Some(ScaleWarm {
@@ -816,15 +822,21 @@ impl State {
             scales,
         });
         let spawned = self.spawn_job(move || {
-            for w in &warm {
-                w.paint();
-            }
             let desk: Vec<_> = (desk.into_iter())
                 .map(|(name, px)| {
                     let icon = reprisekit::icontheme::load_icon(&theme, &name, px, icon_scale);
                     (name, px, icon)
                 })
                 .collect();
+            let orbs = orbs.into_iter().filter_map(|(n, px)| {
+                let icon = (desk.iter())
+                    .find(|(name, at, _)| name == start && *at == px)
+                    .and_then(|(_, _, icon)| icon.clone().map(std::sync::Arc::new));
+                style.warm(n, icon)
+            });
+            for w in warm.into_iter().chain(orbs) {
+                w.paint();
+            }
             Box::new(move |state: &mut State| {
                 state.icons.put_icons(&theme, desk);
                 finish_scale_warm(state);

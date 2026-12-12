@@ -421,12 +421,13 @@ pub fn picture_file_sources(path: &Path) -> Picture {
     let Ok(bytes) = reprisefs::ops::read_regular(path, MAX_PICTURE_BYTES) else {
         return Picture::default();
     };
-    use reprisekit::icontheme::{MAX_ICON_BYTES, decode_bytes, is_icon_file};
+    use reprisekit::icontheme::{MAX_ICON_BYTES, decode_bytes_at, is_icon_file};
     let mut icon: Vec<IconSource> = Vec::new();
     if is_icon_file(path) && bytes.len() as u64 <= MAX_ICON_BYTES {
         let turn = exif_orientation(&bytes);
-        icon = (super::NOTIFY_SIZES.iter())
-            .filter_map(|&px| decode_bytes(path, &bytes, px as u32, true))
+        let sizes = super::NOTIFY_SIZES.map(|px| px as u32);
+        icon = (decode_bytes_at(path, &bytes, &sizes, true).into_iter())
+            .flatten()
             .map(|c| IconSource::from(reprisefs::pictures::oriented(c, turn)))
             .collect();
     }

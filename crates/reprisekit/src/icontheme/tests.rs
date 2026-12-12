@@ -1,5 +1,4 @@
 use super::cache::{HIT_CAP, MISS_CAP};
-use super::decode::run_on_svg_thread;
 use super::*;
 use crate::raster::Canvas;
 use std::fs;
@@ -2951,41 +2950,6 @@ fn stuck_loads_of_other_themes_or_roots_each_keep_their_read() {
     assert!(roots_only_home.reload().lookup("mine", 16, 1).is_some());
     fs::remove_dir_all(&system).unwrap();
     fs::remove_dir_all(home.parent().unwrap()).unwrap();
-}
-
-#[test]
-fn only_the_svg_thread_reports_on_svg_thread() {
-    assert!(!on_svg_thread(), "the test thread is not the SVG thread");
-    assert_eq!(
-        run_on_svg_thread(&tmp("a.svg"), on_svg_thread),
-        Some(true),
-        "the SVG thread reports itself"
-    );
-}
-
-#[test]
-fn a_panic_on_the_svg_thread_refuses_the_svg() {
-    let refused: Option<()> = run_on_svg_thread(&tmp("a.svg"), || panic!("drawing failed"));
-    assert_eq!(refused, None, "a panic while drawing refuses the SVG");
-}
-
-/// usvg and resvg recurse per level of nesting: drawn on a 64 KiB stack this SVG overflows it
-/// with usvg and resvg unoptimised, as tests build them, so a decode from such a caller draws on
-/// the SVG thread's.
-#[test]
-fn an_svg_nested_60_deep_decodes_from_a_64_kib_caller_thread() {
-    let (open, close) = ("<g>".repeat(60), "</g>".repeat(60));
-    let svg = format!(
-        r#"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16">{open}<rect width="16" height="16" fill="red"/>{close}</svg>"#
-    );
-    let p = Path::new("deep.svg");
-    let drawn = std::thread::Builder::new()
-        .stack_size(64 * 1024)
-        .spawn(move || decode_bytes(p, svg.as_bytes(), 16, true).map(|c| c.get(8, 8)))
-        .unwrap()
-        .join()
-        .unwrap();
-    assert_eq!(drawn, Some(0xFFFF_0000));
 }
 
 /// The full-colour names Ubuntu 26.04's `adwaita-icon-theme` 50 and `adwaita-icon-theme-legacy`

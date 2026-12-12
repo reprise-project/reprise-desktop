@@ -13,8 +13,9 @@ mod tests;
 pub use cache::{IconCache, bare_name, grown_icon, load_icon};
 pub(crate) use decode::png_rgba;
 pub use decode::{
-    MAX_ICON_BYTES, MAX_ICON_DIMENSION, canvas_from_rgba, decode, decode_bytes, decode_file,
-    is_icon_file, on_svg_thread, png_to_canvas, png_to_canvas_resampled,
+    MAX_ICON_BYTES, MAX_ICON_DIMENSION, SvgDecoder, SvgDrawn, canvas_from_rgba, decode,
+    decode_bytes, decode_bytes_at, decode_file, is_icon_file, png_to_canvas,
+    png_to_canvas_resampled, set_svg_decoder,
 };
 pub use extra::{EXTRA_MAX_ENTRIES, EXTRA_MAX_FILES, EXTRA_MAX_FOLDERS, ExtraTree};
 pub use index::{DirEntry, DirKind};
