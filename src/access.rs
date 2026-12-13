@@ -1727,6 +1727,7 @@ mod tests {
             outputs: Vec::new(),
             background: None,
             animation: false,
+            color_scheme: None,
         };
         let config = crate::greeter::config_from(&g);
         let mut h = crate::harness::Harness::with_host(config, crate::compositor::Host::Greeter);

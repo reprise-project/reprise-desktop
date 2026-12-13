@@ -2,9 +2,12 @@
 //! (`repriselogin::machine`) rather than in `config.toml`.
 
 use super::{Area, GX, combo_of, edit, group, spin};
+use crate::appearancepage;
 use crate::model::Label;
+use reprisekit::blue;
 use reprisekit::classic::widgets::{BUTTON_W, LINE_H};
 use reprisekit::controls::form::{Control, Form, Item};
+use reprisekit::glass::contrast::Contrast;
 use reprisekit::raster::Rect;
 use reprisekit::tr;
 use reprisekit::wallpapers::{Builtin, Design};
@@ -14,6 +17,7 @@ use repriselogin::machine::{Background, MachineConfig};
 pub const LOGIN_INTERFACE: &str = "login_interface";
 pub const LOGIN_SHOW_USERS: &str = "login_show_users";
 pub const LOGIN_ANIMATION: &str = "login_animation";
+pub const LOGIN_SCHEME: &str = "login_scheme";
 pub const LOGIN_AUTOLOGIN: &str = "login_autologin";
 pub const LOGIN_REMOTE: &str = "login_remote";
 pub const LOGIN_PORT: &str = "login_port";
@@ -74,8 +78,8 @@ const INTERFACES: [(Option<Interface>, Label); 4] = [
 fn nobody() -> String {
     tr!("pages-login-nobody")
 }
-/// The background combo's first row: the interface's own backdrop.
-fn default_background() -> String {
+/// The first row of the background and colour scheme combos: the interface's own.
+fn default_row() -> String {
     tr!("pages-login-default")
 }
 /// The background row of a picture already copied for the login screen.
@@ -107,9 +111,9 @@ const REMOTE_CONTROLS: [&str; 10] = [
     LOGIN_THUMBPRINT,
 ];
 
-/// How far the Remote Logins group sits below where it would without the background and
-/// screen rows.
-const REMOTE_DY: i32 = 112;
+/// How far the Remote Logins group sits below where it would without the colour scheme,
+/// background and screen rows.
+const REMOTE_DY: i32 = 138;
 
 const LABEL_W: i32 = 130;
 const COMBO_X: i32 = GX + LABEL_W + 4;
@@ -133,24 +137,39 @@ pub fn login_manager(a: Area) -> Form {
             &tr!("pages-login-interface"),
         ),
         combo_of(LOGIN_INTERFACE, COMBO_X, 66, a.combo(COMBO_W), &INTERFACES),
-        Item::check(LOGIN_SHOW_USERS, GX, 92, &tr!("pages-login-show-users")),
+        Item::label_at(
+            "login_scheme_label",
+            GX,
+            96,
+            LABEL_W,
+            &tr!("pages-login-color-scheme"),
+        ),
+        Item::combo(
+            LOGIN_SCHEME,
+            COMBO_X,
+            92,
+            a.combo(COMBO_W),
+            &[&default_row()],
+            1,
+        ),
+        Item::check(LOGIN_SHOW_USERS, GX, 118, &tr!("pages-login-show-users")),
         Item::check(
             LOGIN_ANIMATION,
             COMBO_X,
-            92,
+            118,
             &tr!("pages-login-animate-the-screen"),
         ),
         Item::label_at(
             "login_autologin_label",
             GX,
-            116,
+            142,
             LABEL_W,
             &tr!("pages-login-log-on-automatically-as"),
         ),
         Item::combo(
             LOGIN_AUTOLOGIN,
             COMBO_X,
-            112,
+            138,
             a.combo(COMBO_W),
             &[&nobody()],
             1,
@@ -158,31 +177,31 @@ pub fn login_manager(a: Area) -> Form {
         Item::label_at(
             "login_background_label",
             GX,
-            146,
+            172,
             LABEL_W,
             &tr!("pages-login-background"),
         ),
         Item::combo(
             LOGIN_BACKGROUND,
             COMBO_X,
-            142,
+            168,
             a.combo(COMBO_W),
-            &[&default_background()],
+            &[&default_row()],
             1,
         ),
         Item::button_at(
             LOGIN_BROWSE,
             a.gright() - BUTTON_W,
-            168,
+            194,
             BUTTON_W,
             &tr!("pages-login-browse"),
             true,
         ),
-        Item::label_at(LOGIN_SCREENS, GX, 202, a.gw() - 18, ""),
+        Item::label_at(LOGIN_SCREENS, GX, 228, a.gw() - 18, ""),
         Item::button_at(
             LOGIN_USE_DISPLAYS,
             GX,
-            220,
+            246,
             170,
             &tr!("pages-login-use-my-display-settings"),
             true,
@@ -190,7 +209,7 @@ pub fn login_manager(a: Area) -> Form {
         Item::button_at(
             LOGIN_RESET_DISPLAYS,
             GX + 176,
-            220,
+            246,
             BUTTON_W,
             &tr!("pages-login-reset"),
             false,
@@ -293,7 +312,7 @@ pub fn login_manager(a: Area) -> Form {
 /// The background combo's rows: the interface's own, each built-in by name, then a built-in
 /// `c` names that they lack, and the picture `picked` names, else the one `c` or the file shows.
 fn background_rows(c: &MachineConfig, picture: Picture<'_>) -> Vec<(Option<Background>, String)> {
-    let mut rows = vec![(None, default_background().to_string())];
+    let mut rows = vec![(None, default_row().to_string())];
     rows.extend(Design::ALL.iter().flat_map(|&d| {
         (d.variants().iter()).filter_map(move |v| {
             let b = Builtin::named(d, v)?;
@@ -324,6 +343,34 @@ pub struct Picture<'a> {
     pub picked: Option<&'a str>,
     /// The file shows the picture already copied for the login screen.
     pub saved: bool,
+}
+
+/// The colour scheme combo's rows: the default, then the schemes of `c`'s interface (the High
+/// Contrast ones, which Classic and Glass share, while the last one used is picked), then a name
+/// `c` holds that they lack. The page shows them again after every pick, as the rows follow `c`.
+fn scheme_rows(c: &MachineConfig) -> Vec<(Option<String>, String)> {
+    let mut rows = offered_schemes(c);
+    if let Some(name) = &c.login.color_scheme
+        && !rows.iter().any(|r| r.0.as_ref() == Some(name))
+    {
+        rows.push((Some(name.clone()), name.clone()));
+    }
+    rows
+}
+
+/// The default and the schemes `c`'s login interface has.
+fn offered_schemes(c: &MachineConfig) -> Vec<(Option<String>, String)> {
+    let same = |n: &str| (Some(n.to_string()), n.to_string());
+    let mut rows = vec![(None, default_row())];
+    match c.login.interface {
+        Some(Interface::Classic) => rows.extend(appearancepage::classic_rows().map(same)),
+        Some(Interface::Blue) => rows.extend(
+            (blue::Variant::ALL.iter())
+                .map(|&v| (Some(v.name().to_string()), appearancepage::blue_scheme(v))),
+        ),
+        Some(Interface::Glass) | None => rows.extend(Contrast::ALL.map(|h| same(h.name()))),
+    }
+    rows
 }
 
 /// What the Screens line says of `c`'s outputs: the ones the login screen runs at 100% instead
@@ -389,6 +436,12 @@ pub fn show_login(
     page.set_combo(LOGIN_INTERFACE, interface);
     page.set_check(LOGIN_SHOW_USERS, c.login.show_users);
     page.set_check(LOGIN_ANIMATION, c.login.animation);
+    let schemes = scheme_rows(c);
+    let scheme = (schemes.iter())
+        .position(|r| r.0 == c.login.color_scheme)
+        .unwrap_or(0);
+    let labels: Vec<String> = schemes.into_iter().map(|r| r.1).collect();
+    page.set_combo_rows(LOGIN_SCHEME, &labels, scheme, DROP_ROWS);
     let rows = autologin_rows(c, users);
     let picked_user = match &c.login.autologin_user {
         Some(u) => rows
@@ -457,7 +510,8 @@ pub fn read_login_background(page: &Form, c: &mut MachineConfig, picture: Pictur
 }
 
 /// Read control `id` back into `c`, which the page shows; false when `id` is none of the page's
-/// settings. Only the control that moved is read, so a value no row stands for is kept.
+/// settings. Only the control that moved is read, so a value no row stands for is kept, except a
+/// colour scheme the newly picked interface lacks, which goes back to the default.
 pub fn read_login(page: &Form, id: &str, c: &mut MachineConfig) -> bool {
     let combo = |id| match page.item(id).map(|i| &i.control) {
         Some(Control::Combo(c)) => Some((c.selected, c.items.get(c.selected)?.text.clone())),
@@ -473,10 +527,21 @@ pub fn read_login(page: &Form, id: &str, c: &mut MachineConfig) -> bool {
                 && let Some(i) = INTERFACES.get(row)
             {
                 c.login.interface = i.0;
+                let offered = offered_schemes(c);
+                if !offered.iter().any(|r| r.0 == c.login.color_scheme) {
+                    c.login.color_scheme = None;
+                }
             }
         }
         LOGIN_SHOW_USERS => c.login.show_users = page.checked(id) == Some(true),
         LOGIN_ANIMATION => c.login.animation = page.checked(id) == Some(true),
+        LOGIN_SCHEME => {
+            if let Some((row, _)) = combo(id)
+                && let Some((name, _)) = scheme_rows(c).into_iter().nth(row)
+            {
+                c.login.color_scheme = name;
+            }
+        }
         LOGIN_AUTOLOGIN => {
             if let Some((row, name)) = combo(id) {
                 c.login.autologin_user = (row > 0).then_some(name);

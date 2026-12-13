@@ -36,7 +36,7 @@ fn glass_color(name: &str) -> String {
 }
 
 /// The colour list's name for Blue variant `v`; the config keeps `v.name()`.
-fn blue_scheme(v: blue::Variant) -> String {
+pub(crate) fn blue_scheme(v: blue::Variant) -> String {
     tr!("appearancepage-blue-scheme", variant = v.as_str())
 }
 
@@ -228,7 +228,7 @@ pub fn contrast_row(name: &str) -> usize {
 }
 
 /// Classic's schemes, the High Contrast ones last.
-fn classic_rows() -> impl Iterator<Item = &'static str> {
+pub(crate) fn classic_rows() -> impl Iterator<Item = &'static str> {
     let contrast = |n: &&str| n.starts_with("High Contrast");
     (schemes::names().filter(move |n| !contrast(n))).chain(schemes::names().filter(contrast))
 }

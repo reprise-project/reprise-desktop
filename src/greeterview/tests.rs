@@ -132,6 +132,7 @@ fn login_with(
         outputs: Vec::new(),
         background: None,
         animation: true,
+        color_scheme: None,
     };
     let mut config = crate::greeter::config_from(&greeting);
     // Glass's wallpaper draws on a thread into the cache; the screen is what these tests read.
@@ -358,6 +359,7 @@ fn a_later_greeting_brings_the_tiles_notes_up_to_date() {
         outputs: Vec::new(),
         background: None,
         animation: true,
+        color_scheme: None,
     };
     d.says(&mut h, GreeterReply::Greeting(fresh));
     assert_eq!(model(&h).users[0].note, None, "anna logged off");
@@ -381,6 +383,7 @@ fn a_greeting_brought_by_switch_user_opens_on_the_tiles_with_the_locked_tile_not
         outputs: Vec::new(),
         background: None,
         animation: true,
+        color_scheme: None,
     };
     d.says(&mut h, GreeterReply::Greeting(switched.clone()));
     assert_eq!(model(&h).screen, logon::Screen::Tiles, "the running screen");
@@ -552,6 +555,7 @@ fn switch_user_empties_the_classic_name_the_last_user_left() {
         outputs: Vec::new(),
         background: None,
         animation: true,
+        color_scheme: None,
     };
     let (mut h, mut d) = login(repriselogin::Interface::Classic);
     tap(&mut h, &[KEY_A, KEY_N, KEY_N, KEY_A, TAB, KEY_P]);
@@ -1361,6 +1365,7 @@ fn a_background_that_does_not_load_gives_back_the_interfaces_own_look() {
             outputs: Vec::new(),
             background: Some(repriselogin::machine::Background::Picture),
             animation: true,
+            color_scheme: None,
         };
         let mut config = crate::greeter::config_from(&greeting);
         config.wallpaper.image = Some(junk.clone());
@@ -1619,6 +1624,7 @@ fn glass_greeting(anna: Option<Note>, notice: Option<Notice>) -> Greeting {
         outputs: Vec::new(),
         background: None,
         animation: true,
+        color_scheme: None,
     }
 }
 

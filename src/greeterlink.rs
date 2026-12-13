@@ -149,6 +149,7 @@ mod tests {
             outputs: Vec::new(),
             background: None,
             animation: true,
+            color_scheme: None,
         }
     }
 

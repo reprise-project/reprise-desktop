@@ -125,6 +125,25 @@ fn under_high_contrast_the_lock_keeps_its_backdrop_over_a_named_background() {
 }
 
 #[test]
+fn a_high_contrast_login_scheme_leaves_the_picture_off_the_lock() {
+    let picture = format!("background = \"{BACKGROUND_PICTURE}\"\n");
+    let scheme = "color_scheme = \"High Contrast #1\"\n";
+    let contrast = scratch("login-contrast", &format!("[login]\n{picture}{scheme}"));
+    for interface in ["classic", "glass"] {
+        let (h, _daemon) = locked(interface, &contrast, true);
+        assert!(!h.state.lock.back.shows(), "{interface}");
+        assert!(!over_picture(&h), "{interface}");
+    }
+    let blue = format!("[login]\ninterface = \"blue\"\n{picture}{scheme}");
+    let blue = scratch("login-contrast-blue", &blue);
+    let (h, _daemon) = locked("classic", &blue, true);
+    assert!(
+        h.state.lock.back.shows(),
+        "Blue has no High Contrast scheme"
+    );
+}
+
+#[test]
 fn without_a_named_background_or_reprise_login_the_lock_keeps_its_backdrop() {
     let unset = scratch("unset", "[login]\nshow_users = true\n");
     let toml = format!("[login]\nbackground = \"{BACKGROUND_PICTURE}\"\n");

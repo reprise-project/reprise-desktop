@@ -546,6 +546,7 @@ pages-login-4-hours = 4 hours
 pages-login-1-day = 1 day
 pages-login-login-screen = Login Screen
 pages-login-interface = &Interface:
+pages-login-color-scheme = &Color scheme:
 pages-login-show-users = &Show users
 pages-login-animate-the-screen = A&nimate the screen
 pages-login-log-on-automatically-as = Log on a&utomatically as:

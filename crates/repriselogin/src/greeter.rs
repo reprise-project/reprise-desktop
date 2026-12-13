@@ -99,6 +99,10 @@ pub struct Greeting {
     /// `[login] animation`.
     #[serde(default = "on")]
     pub animation: bool,
+    /// `[login] color_scheme`, in a scheme name's form; the greeter wears it when its interface
+    /// has a scheme by that name.
+    #[serde(default)]
+    pub color_scheme: Option<String>,
 }
 
 fn on() -> bool {
@@ -244,6 +248,7 @@ mod tests {
             outputs: Vec::new(),
             background: None,
             animation: true,
+            color_scheme: None,
         };
         let json = body(&GreeterReply::Greeting(g.clone()));
         assert!(json.starts_with(r#"{"greeting":{"interface":"classic","#));
@@ -255,7 +260,7 @@ mod tests {
     }
 
     #[test]
-    fn a_greeting_carries_the_outputs_and_the_background() {
+    fn a_greeting_carries_the_outputs_background_and_color_scheme() {
         use crate::machine::{LoginMode, Transform};
         let g = Greeting {
             interface: Interface::Blue,
@@ -278,6 +283,7 @@ mod tests {
             }],
             background: Some(Background::Picture),
             animation: true,
+            color_scheme: Some("High Contrast Black".into()),
         };
         let json = body(&GreeterReply::Greeting(g.clone()));
         assert!(
@@ -287,7 +293,9 @@ mod tests {
             "{json}"
         );
         assert!(
-            json.ends_with(r#""background":"picture","animation":true}}"#),
+            json.ends_with(
+                r#""background":"picture","animation":true,"color_scheme":"High Contrast Black"}}"#
+            ),
             "{json}"
         );
         assert_eq!(
@@ -308,6 +316,10 @@ mod tests {
         assert!(
             g.animation,
             "a daemon that sends no animation key leaves it on"
+        );
+        assert_eq!(
+            g.color_scheme, None,
+            "a daemon that sends no color_scheme key leaves the default scheme"
         );
     }
 
