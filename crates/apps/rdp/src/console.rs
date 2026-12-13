@@ -166,7 +166,12 @@ impl Joined {
                     }
                 }
                 if console.publish_as(id, last.clone()) {
+                    log::info!("Display Control layout applied: {}", described(&last));
                     published(&last);
+                } else {
+                    log::info!(
+                        "Display Control layout not applied: this viewer does not own the screens"
+                    );
                 }
             }
         });
@@ -190,6 +195,13 @@ impl Drop for Joined {
 const SIDES: std::ops::RangeInclusive<i32> = 200..=8192;
 /// The farthest a published monitor may start from the origin on either axis.
 const MAX_COORD: i32 = 8192 * 16;
+
+pub fn described(monitors: &[Monitor]) -> String {
+    let screens: Vec<String> = (monitors.iter())
+        .map(|(x, y, w, h, scale)| format!("{w}x{h} at ({x}, {y}) {scale}%"))
+        .collect();
+    screens.join(", ")
+}
 
 /// Why the compositor would refuse `client`'s monitors as a layout, if it would.
 pub fn publishable(client: &[gcc::Monitor]) -> Result<(), &'static str> {

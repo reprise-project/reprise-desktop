@@ -428,6 +428,10 @@ impl RdpServerDisplay for Display {
         let scale = self.client.scale();
         match console::from_display_control(&layout, MAX_MONITORS, scale) {
             Ok(monitors) => {
+                log::info!(
+                    "Display Control layout received: {}",
+                    console::described(&monitors)
+                );
                 let _ = self.layouts.send(monitors);
             }
             Err(why) => log::warn!("Display Control layout ignored: {why}"),
