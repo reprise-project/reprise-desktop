@@ -744,4 +744,45 @@ mod tests {
             "no face has it"
         );
     }
+
+    /// Whether `family` asked for with `antialias` (None: unset) keeps its embedded bitmaps
+    /// under the packaged `20-reprise-tahoma.conf` alone.
+    fn packaged_rule_keeps_bitmaps(family: &CStr, antialias: Option<bool>) -> bool {
+        use fontconfig_sys::constants::{FC_ANTIALIAS, FC_EMBEDDED_BITMAP, FC_FAMILY};
+        use fontconfig_sys::*;
+        let rule = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../data/fontconfig/20-reprise-tahoma.conf\0"
+        );
+        // SAFETY: every object made here is destroyed before the return.
+        unsafe {
+            let config = FcConfigCreate();
+            assert!(
+                FcConfigParseAndLoad(config, rule.as_ptr(), 1) != 0,
+                "the rule loads"
+            );
+            let (pat, font) = (FcPatternCreate(), FcPatternCreate());
+            FcPatternAddString(pat, FC_FAMILY.as_ptr(), family.as_ptr().cast());
+            FcPatternAddString(font, FC_FAMILY.as_ptr(), family.as_ptr().cast());
+            if let Some(aa) = antialias {
+                FcPatternAddBool(pat, FC_ANTIALIAS.as_ptr(), aa as FcBool);
+            }
+            let out = FcFontRenderPrepare(config, pat, font);
+            let mut keeps = 1;
+            FcPatternGetBool(out, FC_EMBEDDED_BITMAP.as_ptr(), 0, &mut keeps);
+            for p in [out, font, pat] {
+                FcPatternDestroy(p);
+            }
+            FcConfigDestroy(config);
+            keeps != 0
+        }
+    }
+
+    #[test]
+    fn smoothed_tahoma_in_other_programs_draws_from_its_outlines() {
+        assert!(!packaged_rule_keeps_bitmaps(c"Tahoma", Some(true)));
+        assert!(!packaged_rule_keeps_bitmaps(c"Tahoma", None));
+        assert!(packaged_rule_keeps_bitmaps(c"Tahoma", Some(false)));
+        assert!(packaged_rule_keeps_bitmaps(c"DejaVu Sans", Some(true)));
+    }
 }
