@@ -45,6 +45,12 @@ pub fn apply(state: &mut State, theme: IconTheme) {
         state,
         crate::tray::TrayCommand::IconTheme(state.icons.theme()),
     );
+    // An install or removal can change which theme GTK is told to draw with.
+    let appearance = crate::tray::settings::Appearance::live(state);
+    crate::tray::send(
+        state,
+        crate::tray::TrayCommand::Appearance(Box::new(appearance)),
+    );
     relook(state);
     watch(state);
 }

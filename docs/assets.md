@@ -18,6 +18,8 @@ Reprise resolves `[fonts] family` through fontconfig in order. Classic and Blue 
 
 `[fonts] subpixel` draws Reprise's smoothed text per subpixel on scale-1 screens, and `[fonts] contrast` (`off`, `mild` or `strong`) draws smoothed text in dark ink heavier: each pixel's coverage goes through a curve, steepest for the darkest ink, while light ink keeps its weight. Both do nothing while `antialias` is off, and the compositor and bundled programs follow them live. Reprise Settings sets them under Font Smoothing.
 
+Wine's Tahoma carries bitmap strikes from 8 to 16 px, which GTK 4's GPU renderers draw with pieces of letters missing. The packages install a system-wide fontconfig rule, `/usr/share/fontconfig/conf.avail/20-reprise-tahoma.conf`, linked into `/etc/fonts/conf.d`: in every program, smoothed Tahoma draws from its outlines, and unsmoothed Tahoma keeps the strikes. Reprise's own text does not read the rule. Rules in `~/.config/fontconfig` still win.
+
 | Font | Used for | Fallback | License |
 | --- | --- | --- | --- |
 | DejaVu Sans | General fallback | None | Bitstream Vera / public domain (`ttf-dejavu`) |
@@ -36,6 +38,8 @@ Reprise does not ship or link to proprietary fonts. If you hold a license, copy 
 Reprise loads application and desktop icons by freedesktop name from `[icons] theme` (default `hicolor`). Each icon theme keeps its own license.
 
 Set `[icons] theme` to a directory name under `/usr/share/icons` or `~/.local/share/icons`, or choose it on the Fonts and Icons page. `hicolor` has very few icons, so install a complete theme. Early-2000s-style themes (32 px desktop, 16 px menu) match best, while Adwaita, Breeze and Papirus cover nearly every requested name.
+
+The settings portal tells GTK programs to use `[icons] theme` when it is installed and is not `hicolor`. Otherwise they get Adwaita, or Breeze when only Breeze is installed, and `[icons] theme` when neither is.
 
 Themes with an `icon-theme.cache` start faster. Run `gtk-update-icon-cache ~/.local/share/icons/<theme>` for manually installed themes. Reprise reloads icons automatically when files change. A missing icon falls back to a generic one, or to a picture Reprise draws itself.
 

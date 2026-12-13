@@ -545,6 +545,23 @@ impl IconTheme {
         out
     }
 
+    /// The theme GTK and Qt programs are told to draw with: the configured one when installed,
+    /// else Adwaita or breeze when installed, else the configured name. `hicolor` counts as
+    /// missing: it lacks most of the names those programs ask for.
+    pub fn toolkit_theme(&self) -> &str {
+        let installed = |name: &str| {
+            let k = self.chain.iter().position(|t| t == name);
+            k.is_some_and(|k| !self.groups[k].is_empty())
+        };
+        let configured = self.chain[0].as_str();
+        if configured != "hicolor" && installed(configured) {
+            return configured;
+        }
+        (["Adwaita", "breeze"].into_iter())
+            .find(|t| installed(t))
+            .unwrap_or(configured)
+    }
+
     pub fn lookup(&self, name: &str, size: i32, scale: i32) -> Option<PathBuf> {
         self.lookup_with_extra(name, size, scale, &[])
     }

@@ -314,6 +314,28 @@ fn fallback_theme_inherits_are_followed() {
 }
 
 #[test]
+fn toolkits_get_the_configured_theme_when_installed_else_adwaita_never_a_missing_one() {
+    let root = fixture("Papirus", INDEX, &[]);
+    let toolkit = |name: &str| {
+        IconTheme::load(name, std::slice::from_ref(&root))
+            .toolkit_theme()
+            .to_string()
+    };
+    assert_eq!(toolkit("hicolor"), "hicolor", "with nothing else installed");
+    fs::create_dir_all(root.join("Adwaita")).unwrap();
+    fs::write(
+        root.join("Adwaita/index.theme"),
+        INDEX.replace("Name=Test", "Name=Adwaita"),
+    )
+    .unwrap();
+    assert_eq!(toolkit("Papirus"), "Papirus");
+    assert_eq!(toolkit("Missing"), "Adwaita");
+    assert_eq!(toolkit("hicolor"), "Adwaita");
+    assert_eq!(toolkit(""), "Adwaita");
+    fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
 fn falls_back_to_bare_file_in_root() {
     let root = fixture("test", INDEX, &[]);
     fs::write(root.join("bare.png"), b"").unwrap();

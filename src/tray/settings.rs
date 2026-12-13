@@ -32,6 +32,10 @@ pub struct Appearance {
     pub blue_variant: Variant,
     pub colors: String,
     pub icon_theme: String,
+    /// The icon theme GTK is told to draw with
+    /// ([`IconTheme::toolkit_theme`](reprisekit::icontheme::IconTheme::toolkit_theme)); `[icons]
+    /// theme` until [`Appearance::live`] reads the loaded theme.
+    pub toolkit_icon_theme: String,
     pub shell_dlg: String,
     /// `[fonts] family`, joined as [`look::FONT_FAMILY`] carries it.
     pub font_family: String,
@@ -91,6 +95,7 @@ impl Appearance {
             blue_variant: cfg.blue_variant,
             colors: colors.to_env(),
             icon_theme: cfg.icons.theme.clone(),
+            toolkit_icon_theme: cfg.icons.theme.clone(),
             shell_dlg: cfg.theme.fonts.shell_dlg.clone().unwrap_or_default(),
             font_family: cfg.theme.fonts.family.join(","),
             font_antialias: cfg.theme.fonts.antialias,
@@ -124,6 +129,7 @@ impl Appearance {
     pub fn live(state: &crate::compositor::State) -> Appearance {
         Appearance {
             gtk_generated: state.toolkits.gtk_theme(),
+            toolkit_icon_theme: state.icons.theme().toolkit_theme().to_string(),
             rgba_order: state.toolkit_rgba_order(),
             ..Appearance::of(&state.config)
         }
@@ -278,7 +284,7 @@ impl Appearance {
             (
                 GNOME,
                 "icon-theme",
-                zbus::Variant::from(self.icon_theme.clone()),
+                zbus::Variant::from(self.toolkit_icon_theme.clone()),
             ),
             (
                 GNOME,
@@ -661,6 +667,19 @@ mod tests {
         };
         assert_eq!(text(&dark, "color-scheme"), "prefer-dark");
         assert_eq!(text(&dark, "gtk-theme"), "Adwaita-dark");
+        let toolkit_icons = Appearance {
+            toolkit_icon_theme: "Adwaita".into(),
+            ..Appearance::of(&crate::config::Config::default())
+        };
+        assert_eq!(
+            toolkit_icons.get(GNOME, "icon-theme"),
+            Some(zbus::Variant::from("Adwaita"))
+        );
+        assert_eq!(
+            toolkit_icons.get(look::NAMESPACE, look::ICON_THEME),
+            Some(zbus::Variant::from("hicolor")),
+            "Reprise's own programs keep the configured theme"
+        );
         let mut c = crate::config::Config::default();
         c.theme.colors = reprisekit::schemes::scheme("Tokyo Night").unwrap();
         c.toolkits.gtk_theme = "Arc".into();
