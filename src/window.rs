@@ -295,9 +295,12 @@ pub struct Window {
     /// That ask waits for the client's answer.
     pub ask_open: bool,
     /// The size an X11 scale change configured to keep its size in X pixels: the program's own to
-    /// answer, so no pending size. The next size Reprise asks, the commit at it once placed, or
+    /// answer, so no pending size. The next size Reprise asks on its own, `State::cut_kept`, or
     /// the end of a move or size it committed in clears it.
     pub x11_kept: Option<(i32, i32)>,
+    /// Its frame and client size before that scale change, which its next placement reads its
+    /// commit against: the kept size was no size of its own. Cleared with [`Window::x11_kept`].
+    pub x11_unkept: Option<(Rect, (i32, i32))>,
     /// Its client asked to open maximized before it mapped; the pending state also holds a plan's.
     pub asked_maximized: bool,
     /// Where its last carry to another output took it from ([`place::Carried`]).
@@ -493,6 +496,11 @@ impl Window {
             Kind::Xdg(_) => None,
             Kind::X11(_) => self.x11_configured(),
         }
+    }
+
+    /// Whether its client still has the X size a scale change kept ([`Window::x11_kept`]).
+    pub fn at_x11_kept(&self) -> bool {
+        self.x11_kept == Some((self.client_w, self.client_h))
     }
 
     /// The size an X11 window was last configured to, while its committed size differs and it is

@@ -12,7 +12,10 @@ use std::sync::Mutex;
 
 use smithay::{
     input::pointer::CursorImageStatus,
-    reexports::wayland_server::{Client, Resource as _, protocol::wl_surface::WlSurface},
+    reexports::{
+        calloop::timer::{TimeoutAction, Timer},
+        wayland_server::{Client, Resource as _, protocol::wl_surface::WlSurface},
+    },
     wayland::compositor::with_states,
     xwayland::XWaylandClientData,
 };
@@ -23,6 +26,9 @@ use crate::window::Kind;
 
 /// `Xft.dpi` at scale 1.
 pub(super) const BASE_DPI: u32 = 96;
+
+/// How long programs have to answer the X sizes a scale change kept before `State::cut_kept`.
+const KEPT_ANSWER: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// The client scale for Xwayland: the largest of the outputs' whole scales (`whole`) when `on`.
 pub(super) fn wanted(on: bool, whole: impl IntoIterator<Item = i32>) -> f64 {
@@ -161,14 +167,16 @@ impl State {
                     continue;
                 }
                 // Whole, as a toolkit following XSETTINGS scales whatever X size it has; a
-                // program drawing it as it is gets cut to its room at that commit.
+                // program drawing it as it is gets cut to its room after `KEPT_ANSWER`.
                 rect.size = (at(rect.size.w).max(1), at(rect.size.h).max(1)).into();
                 // A layout pass before the program answers must not fit the window to it.
                 w.x11_kept = Some((rect.size.w, rect.size.h));
+                (w.x11_unkept).get_or_insert((w.unshaded_frame(), (w.client_w, w.client_h)));
                 if let Err(e) = x.configure(rect) {
                     log::debug!("x11 configure at a new scale: {e}");
                 }
             }
+            self.wait_for_kept();
             let menus: Vec<_> = (self.windows.iter_mut())
                 .filter(|w| w.mapped && w.override_redirect && w.x11().is_some())
                 .map(|w| {
@@ -187,6 +195,23 @@ impl State {
             if let Err(e) = x.configure(rect) {
                 log::debug!("x11 configure at a new scale: {e}");
             }
+        }
+    }
+
+    /// Restarts the wait for programs to answer the X sizes a scale change kept.
+    fn wait_for_kept(&mut self) {
+        if let Some(t) = self.xwayland.kept_wait.take() {
+            self.handle.remove(t);
+        }
+        let timer = Timer::from_duration(KEPT_ANSWER);
+        let token = self.handle.insert_source(timer, |_, _, s| {
+            s.xwayland.kept_wait = None;
+            s.redraw_changed(State::cut_kept);
+            TimeoutAction::Drop
+        });
+        match token {
+            Ok(t) => self.xwayland.kept_wait = Some(t),
+            Err(e) => log::warn!("x11 scale: no timer for kept sizes: {e}"),
         }
     }
 
@@ -828,6 +853,10 @@ mod tests {
         h.until("the window draws its X size at scale 1", |s| {
             s.win(w).unwrap().client_size() != (cw, ch)
         });
+        h.until(
+            "the window is placed once its program leaves the kept size",
+            |s| s.win(w).unwrap().x11_kept.is_none(),
+        );
         drawn(&mut h, w);
         let win = h.state.win(w).unwrap();
         let (f, size) = (win.unshaded_frame(), win.client_size());
@@ -1071,6 +1100,95 @@ mod tests {
                 (w, h)
             });
             assert_eq!(got, want, "X has the layout size at scale {to}");
+            let win = h.state.win(w).unwrap();
+            assert_eq!(
+                (win.unshaded_frame(), win.client_size()),
+                (frame, size),
+                "the window keeps its place and size (native scale {on})"
+            );
+        }
+    }
+
+    /// Free window `w` of layout size `size` at `at` draws the X size a switch of native scale to
+    /// `on` kept, as GTK does before it reads the new XSETTINGS, and stays at `at` uncut.
+    fn draws_kept_size(h: &mut Harness, w: WindowId, size: (i32, i32), at: (i32, i32), on: bool) {
+        let kept = match on {
+            true => (size.0 / 2, size.1 / 2),
+            false => (size.0 * 2, size.1 * 2),
+        };
+        drawn(h, w);
+        h.until("the window draws its kept X size", |s| {
+            s.win(w).unwrap().client_size() == kept
+        });
+        let f = h.state.win(w).unwrap().unshaded_frame();
+        assert_eq!(
+            (f.x, f.y),
+            at,
+            "the window stays at {at:?} at its kept size {kept:?}"
+        );
+    }
+
+    #[test]
+    fn a_free_window_keeps_its_place_and_size_across_native_scale_switches() {
+        let mut h = at_scale_2(true);
+        let Some(x) = h.connect_x11() else {
+            return;
+        };
+        let w = h.map_x11(&x, "test.follows", 1200, 800);
+        h.x11_settle(w);
+        // Twice its layout size would pass the output's right and bottom edges.
+        h.state.move_to(w, 32, 40);
+        h.x11_settle(w);
+        let (frame, size) = {
+            let win = h.state.win(w).unwrap();
+            (win.unshaded_frame(), win.client_size())
+        };
+        let id = xid(&h, w);
+        let mut t = Toolkit::new(id, 2, x_watch(&mut h, &x, id), None);
+        for on in [false, true, false, true] {
+            native_scale(&mut h, on);
+            draws_kept_size(&mut h, w, size, (frame.x, frame.y), on);
+            follow_xsettings(&mut h, &x, &mut [&mut t], if on { 2 } else { 1 });
+            drawn(&mut h, w);
+            let win = h.state.win(w).unwrap();
+            assert_eq!(
+                (win.unshaded_frame(), win.client_size()),
+                (frame, size),
+                "the window keeps its place and size (native scale {on})"
+            );
+        }
+    }
+
+    #[test]
+    fn a_free_window_wider_than_the_output_stays_at_its_left_edge_across_native_scale_switches() {
+        let mut h = at_scale_2(false);
+        let Some(x) = h.connect_x11() else {
+            return;
+        };
+        let min = (1300, 600);
+        let w = h.map_x11(&x, "test.wide", min.0, min.1);
+        let id = xid(&h, w);
+        x_min_size(&x, id, min);
+        h.until("the window takes its minimum size", |s| {
+            s.win(w).unwrap().size_limits().min == min
+        });
+        h.state.move_to(w, 0, 40);
+        h.x11_settle(w);
+        let (frame, size) = {
+            let win = h.state.win(w).unwrap();
+            (win.unshaded_frame(), win.client_size())
+        };
+        assert_eq!(
+            (frame.x, size.0),
+            (0, min.0),
+            "the window lies at the output's left edge at its minimum width"
+        );
+        let mut t = Toolkit::new(id, 1, x_watch(&mut h, &x, id), Some(min));
+        for on in [true, false, true, false] {
+            native_scale(&mut h, on);
+            draws_kept_size(&mut h, w, size, (frame.x, frame.y), on);
+            follow_xsettings(&mut h, &x, &mut [&mut t], if on { 2 } else { 1 });
+            drawn(&mut h, w);
             let win = h.state.win(w).unwrap();
             assert_eq!(
                 (win.unshaded_frame(), win.client_size()),

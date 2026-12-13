@@ -117,6 +117,7 @@ impl State {
             last_ask: None,
             ask_open: false,
             x11_kept: None,
+            x11_unkept: None,
             asked_maximized: false,
             carried: None,
             snapped: None,

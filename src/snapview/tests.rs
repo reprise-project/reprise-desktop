@@ -1807,6 +1807,37 @@ fn a_window_maximized_by_a_drop_on_another_output_restores_on_that_output() {
 }
 
 #[test]
+fn a_top_edge_drop_maximizes_on_the_output_under_the_pointer() {
+    let mut h = crate::harness::Harness::new();
+    let small = h.add_output("TEST-1", 1024, 768, Some((0, 0)));
+    let big = h.add_output("TEST-2", 2048, 1536, Some((1024, 0)));
+    h.dispatch();
+    let mut c = h.connect();
+    let w = h.map_toplevel(&mut c, "test.app", 800, 300).id;
+    h.state.move_to(w, 100, 120);
+    h.roundtrip(&mut c);
+    let r = h.state.win(w).expect("window").frame_rect();
+    h.pointer_to(f64::from(r.x + 30), f64::from(r.y + 10));
+    h.button(crate::harness::LEFT, true);
+    for (x, y) in [(1000.0, 300.0), (1000.0, 0.0)] {
+        h.pointer_to(x, y);
+        h.roundtrip(&mut c);
+        h.state.settle_moves();
+    }
+    let at = h.state.win(w).expect("window").frame_rect();
+    assert_eq!(
+        h.state.output_most_over(at).map(|o| o.name()),
+        Some(big.name()),
+        "most of the window hangs over TEST-2: {at:?}"
+    );
+    h.button(crate::harness::LEFT, false);
+    h.roundtrip(&mut c);
+    let win = h.state.win(w).expect("window");
+    assert!(win.maximized, "maximized");
+    assert_eq!(win.frame_rect(), h.state.usable_area(Some(&small)));
+}
+
+#[test]
 fn a_window_snapped_by_a_drop_on_another_output_restores_on_that_output() {
     let (mut h, mut c, w, _, big) = two_sizes();
     h.state.move_to(w, 100, 120);

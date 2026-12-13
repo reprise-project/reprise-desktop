@@ -587,6 +587,7 @@ impl State {
         }
         win.last_ask = Some((size, area));
         win.x11_kept = None;
+        win.x11_unkept = None;
         if win.x11().is_some() {
             self.configure_x11(w, size.0, size.1);
             return false;
@@ -737,9 +738,9 @@ impl State {
             || crate::console::homes::is_held(self, w)
     }
 
-    /// After `w` committed a size of its own: moved back where its way allows, never cut unless
-    /// it is its [`Window::x11_kept`] size; one the user is sizing or that a state fits stays.
-    /// `was` is its frame before the commit, `client` its client size then and `sized_at` its
+    /// After `w` committed a size of its own: moved back where its way allows, never cut; one the
+    /// user is sizing, that a state fits or at its [`Window::x11_kept`] size stays. `was` is its
+    /// frame before the commit, `client` its client size then and `sized_at` its
     /// [`Window::sized_at`].
     pub(super) fn place_one(
         &mut self,
@@ -747,6 +748,47 @@ impl State {
         was: Rect,
         client: (i32, i32),
         sized_at: Option<((i32, i32), u32)>,
+    ) {
+        let Some(win) = self.win_mut(w) else {
+            return;
+        };
+        // A program following the new scale answers its kept X size with its layout size; until
+        // then, or until `cut_kept` stops waiting, the window holds its place.
+        if win.at_x11_kept() {
+            win.x11_unkept.get_or_insert((was, client));
+            return;
+        }
+        let (was, client) = win.x11_unkept.take().unwrap_or((was, client));
+        self.place_own(w, was, client, sized_at, false);
+    }
+
+    /// Ends the wait for the X sizes a scale change kept. A window still at its kept size, its
+    /// program drawing it as it is, is cut to the room as a layout change cuts and never grown to
+    /// an earlier cut's size; the others forget theirs.
+    pub(crate) fn cut_kept(&mut self) {
+        let mut kept = Vec::new();
+        for x in &mut self.windows {
+            let now = (x.unshaded_frame(), (x.client_w, x.client_h));
+            let was = x.x11_unkept.take().unwrap_or(now);
+            if x.mapped && x.at_x11_kept() {
+                kept.push((x.id, was));
+            } else {
+                x.x11_kept = None;
+            }
+        }
+        for (w, (was, client)) in kept {
+            self.place_own(w, was, client, None, true);
+        }
+    }
+
+    /// [`State::place_one`] past its wait for a kept X size; `kept` places `w` at that size.
+    fn place_own(
+        &mut self,
+        w: WindowId,
+        was: Rect,
+        client: (i32, i32),
+        sized_at: Option<((i32, i32), u32)>,
+        kept: bool,
     ) {
         let Some(win) = self.win(w) else {
             return;
@@ -789,9 +831,6 @@ impl State {
             .map_or(laid_text, |(_, t)| t);
         let mut way = (win.way.as_ref().filter(at).cloned())
             .unwrap_or_else(|| Way::of(was, client, was_text, &now, self.buttons(win, was)));
-        // An X size kept through a scale change is no growth of the program's own: it is cut to
-        // the room as a layout change cuts, and never grows to an earlier cut's size.
-        let kept = win.x11_kept == Some(own);
         // At the way's text size the program's new size is its own; a cut one keeps the larger
         // of the two.
         if way.text == text {
@@ -822,9 +861,10 @@ impl State {
         let Some(win) = self.win_mut(w) else {
             return;
         };
-        if win.x11_kept == Some((win.client_w, win.client_h)) {
+        if win.at_x11_kept() {
             win.x11_kept = None;
         }
+        win.x11_unkept = None;
         let Some(mut old) = win.way.take() else {
             return;
         };

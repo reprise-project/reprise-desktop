@@ -173,6 +173,11 @@ impl State {
     }
 
     pub fn set_maximized(&mut self, w: WindowId, on: bool) {
+        self.set_maximized_on(w, on, None);
+    }
+
+    /// [`State::set_maximized`] filling `output`'s work area, else the window's own output's.
+    pub fn set_maximized_on(&mut self, w: WindowId, on: bool, output: Option<&Output>) {
         let w = self.tabs.groups.shown_of(w);
         let Some(win) = self.win(w) else {
             return;
@@ -192,10 +197,14 @@ impl State {
         }
         self.cancel_interaction_for(w);
         self.toplevels.dirty = true;
+        let target = output.map(|o| self.layout_box(Some(o)));
         let Some(win) = self.win_mut(w) else {
             return;
         };
         let restore = win.enter(Change::Maximize(on));
+        if let Some(b) = target.filter(|_| on) {
+            (win.x, win.y) = (b.x, b.y);
+        }
         let restore = restore.map(|r| self.restore_to(w, r));
         if on {
             self.fit_maximized(w);

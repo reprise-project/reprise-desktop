@@ -694,7 +694,7 @@ impl State {
             return;
         };
         if target == Target::Maximize {
-            self.set_maximized(w, true);
+            self.set_maximized_on(w, true, Some(&out));
             return;
         }
         let work = self.usable_area(Some(&out));
