@@ -3,6 +3,7 @@
 
 use std::cell::Cell;
 
+use smithay::desktop::find_popup_root_surface;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::reexports::wayland_server::{Client, DataInit, DisplayHandle, New, Resource};
 use smithay::utils::Rectangle;
@@ -84,13 +85,19 @@ pub fn reported(state: &State) -> Option<Rect> {
     if !r.following {
         return None;
     }
-    let surface = state.client_hearing_keys()?;
-    let (epoch, rect) = with_states(&surface, |s| {
-        s.data_map.get::<Reported>().and_then(|p| p.0.get())
+    let keys = state.client_hearing_keys()?;
+    let current = |surface: &WlSurface| {
+        with_states(surface, |s| {
+            s.data_map.get::<Reported>().and_then(|p| p.0.get())
+        })
+        .filter(|&(epoch, _)| epoch == r.epoch)
+        .map(|(_, rect)| (surface.clone(), rect))
+    };
+    // A menu open in a popup takes the keys while its program reports on the toplevel.
+    let (surface, rect) = current(&keys).or_else(|| {
+        let root = find_popup_root_surface(&state.popups.find_popup(&keys)?).ok()?;
+        current(&root)
     })?;
-    if epoch != r.epoch {
-        return None;
-    }
     let local = Rectangle::new((rect.x, rect.y).into(), (rect.width, rect.height).into());
     state.surface_rect(&surface, local)
 }
@@ -132,6 +139,7 @@ impl GlobalDispatch2<RepriseFocusV1, State> for FocusGlobal {
     ) {
         let m = data_init.init(resource, FocusData);
         let r = &mut state.magnifier.focus_reports;
+        r.managers.retain(Resource::is_alive);
         m.follow(u32::from(r.following));
         r.managers.push(m);
     }
@@ -178,6 +186,7 @@ impl Dispatch2<RepriseFocusV1, State> for FocusData {
 
 #[cfg(test)]
 mod tests {
+    use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
     use smithay::utils::Rectangle;
 
     use crate::harness::Harness;
@@ -219,6 +228,48 @@ mod tests {
         focus.clear(&surface);
         h.roundtrip(&mut c);
         assert_eq!(held(&h), Some(frame), "cleared: the window again");
+    }
+
+    #[test]
+    fn an_open_menu_popup_holds_the_report_of_its_toplevel() {
+        let mut h = Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let focus: RepriseFocusV1 = c.bind("reprise_focus_v1", 1);
+        let t = h.map_toplevel(&mut c, "test.app", 600, 500);
+        h.pointer_to(900.0, 700.0);
+        h.state.zoom(ZoomStep::In);
+        h.roundtrip(&mut c);
+        let surface = c.side.shells[t.shell].surface.clone();
+        focus.set(&surface, 500, 400, 80, 24);
+        h.roundtrip(&mut c);
+        let reported = held(&h);
+
+        let popup = h.map_popup(&mut c, t, 120, 90);
+        use wayland_client::Proxy;
+        let server: WlSurface = c
+            .server
+            .object_from_protocol_id(&h.state.dh, popup.surface.id().protocol_id())
+            .expect("the popup's surface on the compositor's side");
+        assert_eq!(
+            h.state.client_hearing_keys(),
+            Some(server),
+            "the menu takes the keys"
+        );
+        assert_eq!(held(&h), reported, "the toplevel's reported control");
+    }
+
+    #[test]
+    fn binding_drops_managers_already_gone() {
+        let mut h = Harness::new();
+        let mut c = h.connect();
+        for _ in 0..3 {
+            let focus: RepriseFocusV1 = c.bind("reprise_focus_v1", 1);
+            focus.destroy();
+        }
+        let _focus: RepriseFocusV1 = c.bind("reprise_focus_v1", 1);
+        h.roundtrip(&mut c);
+        assert_eq!(h.state.magnifier.focus_reports.managers.len(), 1);
     }
 
     #[test]

@@ -299,7 +299,8 @@ pub struct Window {
     /// the end of a move or size it committed in clears it.
     pub x11_kept: Option<(i32, i32)>,
     /// Its frame and client size before that scale change, which its next placement reads its
-    /// commit against: the kept size was no size of its own. Cleared with [`Window::x11_kept`].
+    /// commit against: the kept size was no size of its own. Taken by its next placement or
+    /// `State::cut_kept`; a size Reprise asks or the end of a move or size clears it.
     pub x11_unkept: Option<(Rect, (i32, i32))>,
     /// Its client asked to open maximized before it mapped; the pending state also holds a plan's.
     pub asked_maximized: bool,

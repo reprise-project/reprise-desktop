@@ -151,6 +151,10 @@ fn follow_users(g: &mut Greeter) -> Option<LogonAction> {
     if shown.eq(g.users.iter().map(|u| (&u.name, &u.real_name))) {
         return None;
     }
+    let names: Vec<&str> = g.users.iter().map(|u| u.name.as_str()).collect();
+    if !g.view.model.takes_users(&names) {
+        return None;
+    }
     g.view.model.set_users(logon_users(&g.users))
 }
 

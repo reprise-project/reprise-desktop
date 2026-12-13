@@ -1372,6 +1372,7 @@ impl XwmHandler for State {
         for w in gone {
             self.destroy_window(w);
         }
+        self.unexport_all_x11();
         self.handle.insert_idle(restart);
     }
 }

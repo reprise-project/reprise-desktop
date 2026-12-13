@@ -733,15 +733,15 @@ suspend_after = 0            # run [power] standby
 #                            # left Alt+left Shift+Num Lock MouseKeys
 # high_contrast_shortcut = true  # Super+Alt+H asks to turn High Contrast on or off: Classic
 #                            # and Glass take a High Contrast color_scheme, Blue switches to
-#                            # Classic for it
+#                            # Classic for it. Under a window holding the desktop's shortcuts
+#                            # (a game, a remote desktop) Super+Alt+H goes to it; otherwise the
+#                            # shortcut wins over a [[keybinds]] on Super+Alt+H
 # high_contrast_scheme = "High Contrast #1"  # the scheme it turns on: written as it turns
-#                            # one off; High Contrast #1, #2, Black or White
+#                            # one on or off; High Contrast #1, #2, Black or White
 # high_contrast_restore = "blue"  # written while it has High Contrast on: the interface
 # high_contrast_restore_scheme = "Olive Green"  # and color_scheme it puts back when it turns
-#                            # High Contrast off (none, or another interface picked since:
-#                            # color_scheme is taken out). Under a window holding the desktop's
-#                            # shortcuts (a game, a remote desktop) Super+Alt+H goes to it;
-#                            # otherwise the shortcut wins over a [[keybinds]] on Super+Alt+H
+#                            # High Contrast off (none, another interface or scheme picked
+#                            # since: color_scheme is taken out)
 # mouse_keys = false         # the numeric keypad moves the pointer: 1-9 move, 5 clicks,
 #                            # + double-clicks, / * - pick left, middle, right, 0 holds, . lets go;
 #                            # Ctrl glides at twice the top speed, Shift at 20 pixels a second

@@ -2,11 +2,11 @@
 //! high_contrast_shortcut`; `keyfilter` hears it and asks first).
 //!
 //! On, it writes what Appearance writes to pick High Contrast: `[appearance] color_scheme` named
-//! as the last High Contrast scheme it turned off (`high_contrast_scheme`, else the first), and
-//! under Blue, which has no High Contrast schemes, `interface = "classic"` as well. The interface
-//! and `color_scheme` it replaced go into `high_contrast_restore` and
+//! as the last High Contrast scheme it turned on or off (`high_contrast_scheme`, else the first),
+//! and under Blue, which has no High Contrast schemes, `interface = "classic"` as well. The
+//! interface and `color_scheme` it replaced go into `high_contrast_restore` and
 //! `high_contrast_restore_scheme`; off puts them back, or without them takes `color_scheme` out.
-//! An interface picked since then stays, and off only takes `color_scheme` out.
+//! An interface or scheme picked since then stays, and off only takes `color_scheme` out.
 //! The config watch applies the write.
 
 use reprisekit::glass::contrast::Contrast;
@@ -56,6 +56,7 @@ pub fn edits(cfg: &Config, on: bool) -> Vec<(repriseconf::Key, Option<Value>)> {
     if on {
         let scheme = a.high_contrast_scheme.unwrap_or(Contrast::ALL[0]);
         let mut out = vec![
+            (LAST, text(scheme.name())),
             (RESTORE, text(cfg.interface.as_str())),
             (RESTORE_SCHEME, cfg.color_scheme.as_deref().and_then(text)),
         ];
@@ -67,8 +68,9 @@ pub fn edits(cfg: &Config, on: bool) -> Vec<(repriseconf::Key, Option<Value>)> {
     }
     let mut out = vec![(LAST, worn(cfg).and_then(|c| text(c.name())))];
     out.retain(|e| e.1.is_some());
+    let still_worn = worn(cfg) == Some(a.high_contrast_scheme.unwrap_or(Contrast::ALL[0]));
     match &a.high_contrast_restore {
-        Some((interface, scheme)) if worn_by(*interface) == cfg.interface => {
+        Some((interface, scheme)) if still_worn && worn_by(*interface) == cfg.interface => {
             if *interface != cfg.interface {
                 out.push((INTERFACE, text(interface.as_str())));
             }
@@ -196,6 +198,33 @@ mod tests {
         assert_eq!(
             (off.interface, off.color_scheme.as_deref()),
             (Interface::Glass, None)
+        );
+        assert!(!text.contains("high_contrast_restore"), "{text}");
+    }
+
+    #[test]
+    fn off_keeps_a_scheme_picked_while_high_contrast_was_on() {
+        let start = "[appearance]\ninterface = \"blue\"\ncolor_scheme = \"Olive Green\"\n";
+        let (text, _) = switched(start, true);
+        let picked = text.replace(
+            "color_scheme = \"High Contrast #1\"",
+            "color_scheme = \"High Contrast Black\"",
+        );
+        let cfg = Config::parse(&picked).unwrap();
+        assert!(is_on(&cfg), "{picked}");
+        assert_eq!(
+            cfg.accessibility.high_contrast_restore,
+            Some((Interface::Blue, Some("Olive Green".into())))
+        );
+        let (text, off) = switched(&picked, false);
+        assert_eq!(
+            (off.interface, off.color_scheme.as_deref()),
+            (Interface::Classic, None),
+            "a scheme picked since keeps Classic, and off only takes color_scheme out"
+        );
+        assert_eq!(
+            off.accessibility.high_contrast_scheme,
+            Some(Contrast::Black)
         );
         assert!(!text.contains("high_contrast_restore"), "{text}");
     }
