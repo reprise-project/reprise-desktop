@@ -76,6 +76,7 @@ optdepends=('ttf-tahoma: Wine'\''s Tahoma, the UI font the layouts are tuned for
             'nvidia-utils: hardware video encoding (NVENC) for Remote Desktop and screen recordings on NVIDIA graphics')
 provides=('reprise')
 conflicts=('reprise')
+install=reprise.install
 backup=('etc/pam.d/reprise' 'etc/pam.d/reprise-fingerprint' 'etc/pam.d/reprise-rdp'
         'etc/pam.d/reprise-login' 'etc/pam.d/reprise-login-greeter' 'etc/pam.d/reprise-login-autologin'
         'etc/pam.d/reprise-login-remote' 'etc/pam.d/reprise-login-remote-nla' 'etc/pam.d/reprise-login-check')

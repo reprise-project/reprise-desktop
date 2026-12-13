@@ -118,7 +118,7 @@ Read the daemon and login screen logs with:
 
 Early startup output goes under `reprise-session`.
 
-Update `reprise`, `reprise-portal`, and `reprise-apps` together. After upgrading, reboot, or run `sudo systemctl restart reprise-login` and reconnect remote users. Log out of each session once and reopen Settings.
+Update `reprise`, `reprise-portal`, and `reprise-apps` together. After upgrading, reboot, or run `sudo systemctl restart reprise-login` and reconnect remote users. The upgrade restarts the Remote Desktop front (`reprise-login-rdp`) by itself, but the `reprise-login` daemon keeps running the old build until that restart. Log out of each session once and reopen Settings.
 
 ### Turn on remote logins
 

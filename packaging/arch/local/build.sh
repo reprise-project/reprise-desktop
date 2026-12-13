@@ -1,8 +1,9 @@
 #!/bin/sh
-# makepkg on this checkout without makepkg touching it: the PKGBUILD is
-# copied into a scratch startdir, so pkgver()'s result is written to the
-# copy, and the build tree and the package land under the cache
-# directory rather than beside the source. Arguments go to makepkg:
+# makepkg on this checkout without makepkg touching it: the PKGBUILD and
+# its install script are copied into a scratch startdir, so pkgver()'s
+# result is written to the copy, and the build tree and the package land
+# under the cache directory rather than beside the source. Arguments go to
+# makepkg:
 #
 #     packaging/arch/local/build.sh -si
 #
@@ -22,5 +23,6 @@ if [ "$(cat "$scratch/target.key" 2>/dev/null)" != "$key" ]; then
     echo "$key" >"$scratch/target.key"
 fi
 cp "$here/PKGBUILD" "$scratch/start/PKGBUILD"
+cp "$here/../reprise.install" "$scratch/start/reprise.install"
 cd "$scratch/start"
 REPRISE_REPO="$repo" BUILDDIR="$scratch/build" PKGDEST="$scratch/pkg" exec makepkg "$@"

@@ -1,11 +1,11 @@
 //! Both PKGBUILDs build reprise-apps, link every program crate to it (or build and install it on
 //! its own) and install every desktop entry and polkit file, CI installs their dependencies, the
 //! .deb's postinst applies every sysusers and tmpfiles file, the .deb recommends Tahoma and
-//! AccountsService, an upgrade of either package leaves the system's restart flag alone, the
-//! .deb's password stacks never reach a fingerprint reader, the time zone polkit rule allows one
-//! action only, the desktop entries file only programs with a settings window under Settings,
-//! every entry with a window at start asks for startup notification, and both packages ship the
-//! third-party notices.
+//! AccountsService, an upgrade of either package leaves the system's restart flag alone and
+//! restarts a running Remote Desktop front, the .deb's password stacks never reach a fingerprint
+//! reader, the time zone polkit rule allows one action only, the desktop entries file only
+//! programs with a settings window under Settings, every entry with a window at start asks for
+//! startup notification, and both packages ship the third-party notices.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -491,6 +491,41 @@ fn the_deb_postinst_applies_every_sysusers_and_tmpfiles_file() {
             );
         }
     }
+}
+
+const FRONT_RESTART: &str = "systemctl try-restart reprise-login-rdp.service";
+
+/// The Remote Desktop front outlives a session, and a hand-over replays its accept in the
+/// session's reprise-rdp, so both must run one build.
+#[test]
+fn an_upgrade_restarts_a_running_remote_desktop_front() {
+    let postinst = std::fs::read_to_string(root().join("packaging/deb/postinst")).unwrap();
+    let line = format!(r#"[ -n "$2" ] && {FRONT_RESTART} || true"#);
+    assert!(
+        postinst.lines().any(|l| l.trim() == line),
+        "packaging/deb/postinst runs {line} on an upgrade"
+    );
+
+    let script = "reprise.install";
+    let hook = std::fs::read_to_string(root().join("packaging/arch").join(script))
+        .expect("packaging/arch/reprise.install reads");
+    assert!(
+        function(&hook, "post_upgrade")
+            .lines()
+            .any(|l| l.trim() == FRONT_RESTART),
+        "packaging/arch/{script} runs {FRONT_RESTART} in post_upgrade()"
+    );
+    for path in PKGBUILDS {
+        let text = std::fs::read_to_string(root().join(path)).expect("PKGBUILD reads");
+        let line = format!("install={script}");
+        assert!(text.lines().any(|l| l == line), "{path} sets {line}");
+    }
+    let build = std::fs::read_to_string(root().join("packaging/arch/local/build.sh")).unwrap();
+    let copy = format!(r#"cp "$here/../{script}" "$scratch/start/{script}""#);
+    assert!(
+        build.lines().any(|l| l == copy),
+        "packaging/arch/local/build.sh copies {script} into makepkg's startdir"
+    );
 }
 
 /// The package names in the control field `field` that `packaging/deb/build.sh` writes.
