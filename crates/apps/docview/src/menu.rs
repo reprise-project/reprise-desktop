@@ -173,6 +173,7 @@ impl Viewer {
         let outline = self.doc.as_ref().is_some_and(|d| !d.outline.is_empty());
         let picked = shown && !self.picks_nothing();
         let (first, last) = (self.current == 0, self.current + 1 >= n);
+        let (zoom_in, zoom_out) = self.zoom_room();
         let live = [
             (title::FILE, row::PREVIEW, shown),
             (title::FILE, row::PRINT, shown),
@@ -187,8 +188,8 @@ impl Viewer {
             (title::VIEW, row::FIRST, shown && !first),
             (title::VIEW, row::LAST, shown && !last),
             (title::VIEW, row::GO_TO, shown),
-            (title::VIEW, row::ZOOM_IN, shown),
-            (title::VIEW, row::ZOOM_OUT, shown),
+            (title::VIEW, row::ZOOM_IN, shown && zoom_in),
+            (title::VIEW, row::ZOOM_OUT, shown && zoom_out),
             (title::VIEW, row::ACTUAL, shown),
             (title::VIEW, row::FIT_PAGE, shown),
             (title::VIEW, row::FIT_WIDTH, shown),

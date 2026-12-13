@@ -7,14 +7,15 @@
 //! header, drop-down list or combo drop and an open, held or flashing task button fill with it,
 //! and the open tab keeps the rest inks. A default push button has a second ring inside its
 //! outline past a gap in the face; where the highlight is the text colour, a hovered button, spin
-//! arrow, key or tab has an outline [`FLAT_HOT_RING`] wide. A command box and
-//! a header item are drawn from geometry: the face (a header item with a divider in the text
-//! colour), outlined in the highlight when hovered, filled with it when held. Text, address and
-//! search fields are drawn flat with an edge in the text colour, widened when lit; the Start
-//! panel's glyphs and rules are solid in the text colour, and items are unboxed. The taskbar is the
-//! face under a rule, the command bar the face over one; lights and glows are dropped. Text,
-//! menus, panes and popups take the scheme's colours, balloons and notifications its window
-//! colours.
+//! arrow, key or tab has an outline [`FLAT_HOT_RING`] wide. A command box, a header item and the
+//! Start panel's lit right-column row are drawn from geometry: the face (a header item with a
+//! divider in the text colour), outlined in the highlight when hovered, filled with it when held;
+//! the lit row is the face in a ring of the text colour, as a lit left-column row recolours. Text,
+//! address and search fields are drawn flat with an edge in the text colour, widened when lit; the
+//! Start panel's glyphs and rules are solid in the text colour, and items are unboxed. The
+//! taskbar is the face under a rule, the command bar the face over one; lights and glows are
+//! dropped. Text, menus, panes and popups take the scheme's colours, balloons and notifications
+//! its window colours.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -380,6 +381,7 @@ pub(super) fn recolorer(c: Contrast) -> Recolor {
         }
         Role::Glow => clear(img),
         _ if matches!(part, Part::CommandButton | Part::HeaderItem) => flat_box(img, part, &cs),
+        _ if part == Part::StartHotRight => ringed_row(img, inks(&cs, part, State::Normal)),
         _ => {
             let img = match held_fills(part) {
                 true => held_as_rest(img),
@@ -502,6 +504,31 @@ fn cued(mut img: PartImage, o: Outline, inks: impl Fn(State) -> Inks) -> PartIma
     img
 }
 
+/// The Start panel's lit right-column row sits 1 px inside its frame, rounded as a lit left-column
+/// row is.
+const RIGHT_ROW_OUTLINE: Outline = Outline {
+    inset: [1.0; 4],
+    radius: 3.0,
+};
+
+/// The lit right-column row in `inks` from geometry: the ground in a 1 px ring of the ink.
+fn ringed_row(mut img: PartImage, inks: Inks) -> PartImage {
+    let bands = [(0.0, 1.0, inks.ink), (1.0, f64::INFINITY, inks.ground)];
+    for i in 0..img.states.len() {
+        let frame = frame_px(&img, i);
+        clear_frame(&mut img, frame);
+        paint_bands(&mut img, frame, RIGHT_ROW_OUTLINE, &bands);
+    }
+    img
+}
+
+fn clear_frame(img: &mut PartImage, (x, y, w, h): (usize, usize, usize, usize)) {
+    let stride = img.atlas.width as usize * img.atlas.scale() as usize;
+    for y in y..y + h {
+        img.atlas.pixels[y * stride + x..][..w].fill(0);
+    }
+}
+
 /// A command box or a header item in `cs` from geometry, its frames those `img` holds: clear at
 /// rest (a header item the face with a divider on its trailing column, a sorted one's Checked
 /// frame too), the face outlined in the highlight when hovered (a command box focused takes the
@@ -524,10 +551,7 @@ fn flat_box(mut img: PartImage, part: Part, cs: &ColorScheme) -> PartImage {
     img.sizing.bottom = img.sizing.bottom.max(edge);
     for i in 0..img.states.len() {
         let frame = frame_px(&img, i);
-        let stride = img.atlas.width as usize * img.atlas.scale() as usize;
-        for y in frame.1..frame.1 + frame.3 {
-            img.atlas.pixels[y * stride + frame.0..][..frame.2].fill(0);
-        }
+        clear_frame(&mut img, frame);
         let face = cs.button_face;
         let divider = Outline {
             inset: [frame.2 as f64 / k - 1.0, 0.0, 0.0, 0.0],
@@ -1535,6 +1559,7 @@ mod tests {
                 (Part::PushButton, State::Hot),
                 (Part::PushButton, State::Default),
                 (Part::CalcDigit, State::Hot),
+                (Part::StartHotRight, State::Normal),
             ] {
                 let what = format!("{look:?} {part:?} {state:?}");
                 let (rows, _) = rows(&st, part, state, 0);
@@ -2288,6 +2313,7 @@ mod tests {
                         Part::StartButton,
                         Part::StartAbove,
                         Part::StartDisc,
+                        Part::StartHotRight,
                         Part::PushButton,
                         Part::ScrollArrowUp,
                         Part::ScrollArrowDown,

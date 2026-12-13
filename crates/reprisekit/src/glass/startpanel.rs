@@ -2438,6 +2438,40 @@ mod tests {
     }
 
     #[test]
+    fn a_lit_right_column_row_in_high_contrast_rings_at_4_5_to_1_against_the_panel() {
+        use crate::glass::contrast::Contrast;
+        let place = Spot::Place(1);
+        for (look, sample) in [
+            (Settings::default(), sample(Mode::Home, None)),
+            (onyx(), onyx_sample(Mode::Home, None)),
+        ] {
+            for c in Contrast::ALL {
+                let s = Settings {
+                    contrast: Some(c),
+                    ..look
+                };
+                let what = format!("{:?} {}", s.style, c.name());
+                let mut p = sample.clone();
+                let rest = render_in(&s, &p, None);
+                p.pointer(Some(place));
+                let lit = render_in(&s, &p, None);
+                let r = lit.l.rect(place).unwrap();
+                let ringed: Vec<f64> = (r.y..r.bottom())
+                    .flat_map(|y| (r.x..r.right()).map(move |x| (x, y)))
+                    .filter(|&(x, y)| lit.at(x, y) != rest.at(x, y))
+                    .map(|(x, y)| shown(lit.at(x, y)).contrast(shown(rest.at(x, y))))
+                    .filter(|&k| k >= 4.5)
+                    .collect();
+                assert!(
+                    ringed.len() >= 2 * r.width as usize,
+                    "{what}: the lit row's ring runs its width at 4.5:1 or more, {} px",
+                    ringed.len()
+                );
+            }
+        }
+    }
+
+    #[test]
     fn onyx_menu_draws_the_onyx_menu_in_its_mode_whatever_the_glass_mode() {
         use crate::glass::Mode::{Dark, Light};
         let p = onyx_sample(Mode::Home, Some(Spot::Program(3)));
