@@ -14,6 +14,8 @@ Classic failed 1 1ffa81411032ed22
 Classic failed 2 7082364a68edd6c2
 Classic refused 1 691ab6043309e4ee
 Classic refused 2 45df071d1ad213d6
+Classic reinstall 1 89ff10bf0f44ea97
+Classic reinstall 2 d3632f3073108706
 Blue reading 1 ecc6fe8ce5624617
 Blue reading 2 7ec18e8469b30f86
 Blue asking 1 30ddcac3ca2a0779
@@ -30,6 +32,8 @@ Blue failed 1 70abf0af15c148a6
 Blue failed 2 2a20b7049cbbdffd
 Blue refused 1 9041e50eca9d8834
 Blue refused 2 09e637353da56733
+Blue reinstall 1 28691cfa162c1dd3
+Blue reinstall 2 4f09afe08b9702e1
 Glass Light reading 1 237db93e2bf8f7f8
 Glass Light reading 2 237785296e58e8ff
 Glass Light asking 1 2ba7287a98cb08f0
@@ -46,6 +50,8 @@ Glass Light failed 1 dd20b40eb44ae3cd
 Glass Light failed 2 e29922d9c3419f6a
 Glass Light refused 1 676025c68c4c73ec
 Glass Light refused 2 12bb1196ace110ee
+Glass Light reinstall 1 e1c29af9a77275b3
+Glass Light reinstall 2 8d4191e234381f17
 Glass Dark reading 1 ae686fe7673f61ff
 Glass Dark reading 2 0c04d62cf3374bdb
 Glass Dark asking 1 0b3cbfbaec89bffa
@@ -62,3 +68,5 @@ Glass Dark failed 1 0f064d335bfc500c
 Glass Dark failed 2 8517b5e2f0b0d976
 Glass Dark refused 1 b955c19305a72071
 Glass Dark refused 2 54deedab63771d0e
+Glass Dark reinstall 1 92d357b162969df9
+Glass Dark reinstall 2 334960a5205d8e22

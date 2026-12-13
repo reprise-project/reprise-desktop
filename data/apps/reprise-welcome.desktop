@@ -6,5 +6,6 @@ Exec=reprise-welcome
 StartupNotify=true
 Icon=reprise
 Categories=Utility;
+Keywords=getting started;tour;introduction;
 StartupWMClass=reprise.welcome
 Terminal=false

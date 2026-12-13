@@ -162,7 +162,7 @@ Checks system, Flatpak and firmware updates at login, every six hours and on dev
 
 A Flatpak update can bring along others: an app's runtime, the runtime's extensions and translations. Before installing, Software Updates asks Flatpak what the picked updates would install. If that includes anything unpicked, nothing installs yet: the window names it and checks its rows, and a second Install installs everything named. When Flatpak's answer cannot be read, nothing installs and the window says why. The Version column reads the new version from the remotes' appstream data, which each scheduled check and Check Now refresh; a ref without one shows its branch.
 
-Opening `.flatpakref`, `.flatpak`, `.pkg.tar.zst`, `.pkg.tar.xz` or `.deb` launches `reprise-updates --install FILE`. `Uninstall...` in Start or the launcher runs `reprise-updates --uninstall DESKTOP-FILE`. Essential packages and Reprise itself cannot be removed.
+Opening `.flatpakref`, `.flatpak`, `.pkg.tar.zst`, `.pkg.tar.xz` or `.deb` launches `reprise-updates --install FILE`. For a package file whose package is installed, the sheet names the installed version and asks to update, to replace it with the older version, or, for the same version, to reinstall it. `Uninstall...` in Start or the launcher runs `reprise-updates --uninstall DESKTOP-FILE`. Essential packages and Reprise itself cannot be removed.
 
 ## Disk Usage
 

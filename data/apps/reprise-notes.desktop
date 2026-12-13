@@ -1,10 +1,12 @@
 [Desktop Entry]
 Type=Application
 Name=Sticky Notes
+GenericName=Notes
 Comment=Keeps short notes on the desktop.
 Exec=reprise-notes
 StartupNotify=true
 Icon=reprise-notes
 Categories=Utility;
+Keywords=notes;memo;reminder;
 StartupWMClass=reprise.notes
 Terminal=false

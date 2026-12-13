@@ -1,6 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=Magnifier
+GenericName=Screen Magnifier
 Comment=Turns the magnifier on at 2x around the pointer, or off.
 Exec=reprise-magnifier
 StartupNotify=false

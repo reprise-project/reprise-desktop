@@ -1923,6 +1923,18 @@ fn keywords_are_in_the_ui_language_then_as_written() {
 }
 
 #[test]
+fn generic_names_are_in_the_ui_language_then_as_written() {
+    let kv = desktop_entry_kv(ATLAS);
+    assert_eq!(
+        generic_names_in(&kv, &locales(&["de"])),
+        ["Kartenansicht", "Map Viewer"]
+    );
+    assert_eq!(generic_names_in(&kv, &locales(&["C"])), ["Map Viewer"]);
+    let none = desktop_entry_kv("[Desktop Entry]\nName=Atlas\nGenericName= \n");
+    assert!(generic_names_in(&none, &locales(&["de"])).is_empty());
+}
+
+#[test]
 fn a_list_item_keeps_an_escaped_semicolon() {
     let text = "[Desktop Entry]\nName=Code\nKeywords=C\\;C++;rust;\n";
     let kv = desktop_entry_kv(text);
