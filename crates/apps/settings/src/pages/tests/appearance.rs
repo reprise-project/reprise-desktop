@@ -1097,7 +1097,7 @@ fn fonts_and_icons_name_the_text_size_page_and_both_smoothings() {
     assert!(enabled);
     assert_eq!(
         label,
-        "Text size on the Text & Keys page enlarges all text."
+        "Text size on the Text and Keys page enlarges all text."
     );
     assert_eq!(lines(&s, p, "reprise_text_label"), ["Reprise text:"]);
     assert_eq!(lines(&s, p, "smoothing_label"), ["&Other programs:"]);
@@ -1254,7 +1254,7 @@ fn reduce_motion_greys_every_motion_and_shows_on_magnifier_and_filters_too() {
     assert_eq!(
         s.pages[vision.index()].checked(crate::magnifierpage::REDUCE_MOTION),
         Some(true),
-        "the same switch on Magnifier & Filters"
+        "the same switch on Magnifier and Filters"
     );
     set_check(&mut s, &mut got, "reduce_motion", false);
     assert!(motion.iter().all(|id| enabled_on(&s, p, id)));

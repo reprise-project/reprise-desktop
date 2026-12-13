@@ -82,7 +82,7 @@ fn every_page_fits_its_text_under_every_interface() {
         let managed = remote_desktop(Area::MIN, None, false, Some(&Prints::default()));
         forms.push(("Remote Desktop, managed".into(), managed));
         let region = crate::regionpage::filled(Area::MIN);
-        forms.push(("Region & Language, filled".into(), region));
+        forms.push(("Region and Language, filled".into(), region));
         let still = with(&Settings {
             interface: i.as_str().into(),
             reduce_motion: true,
@@ -370,7 +370,7 @@ fn the_side_lists_move_with_their_pages() {
     let s = built();
     let page = s.layout(&text, Theme::default().fonts.size_px).page;
     let list = s.on_page(list(Area::MIN));
-    assert_eq!((list.x, list.y, list.width), (166, 44, 358));
+    assert_eq!((list.x, list.y, list.width), (178, 44, 358));
     assert!(list.x >= page.x && list.right() <= page.right() && list.bottom() <= page.bottom());
     let remove = s.pages[Page::Startup.index()].item(REMOVE).unwrap().rect;
     assert_eq!(

@@ -8,12 +8,12 @@ Classic looking 1 d79d62e61a0553fa
 Classic looking 2 137dc792c81be1da
 Blue two printers 1 f9114223a443aee8
 Blue two printers 2 709ec78cdc1685ee
-Blue one page 1 5581318779c25875
-Blue one page 2 72b63535d08db022
+Blue one page 1 c183ae3997122c05
+Blue one page 2 adfef2b93679b642
 Blue not running 1 411ef095e763d752
 Blue not running 2 dd1287295efd3e2c
-Blue looking 1 3d0b69d883374a71
-Blue looking 2 5bd49808d72e5076
+Blue looking 1 42697c5670affd99
+Blue looking 2 3eb4a5bcc099c846
 Glass Light two printers 1 8a3920b4a3252642
 Glass Light two printers 2 f75cbaff34a8e212
 Glass Light one page 1 213174bb47442ac4

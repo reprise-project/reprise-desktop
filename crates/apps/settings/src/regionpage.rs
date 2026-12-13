@@ -1,4 +1,4 @@
-//! The Region & Language page: this account's language and formats, saved to its locale.conf on
+//! The Region and Language page: this account's language and formats, saved to its locale.conf on
 //! Apply and taken at the next log on, and the system's, set through localed at once.
 
 use crate::model::Label;

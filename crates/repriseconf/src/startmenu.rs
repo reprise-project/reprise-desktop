@@ -1239,7 +1239,7 @@ command = \"tool\"
         assert_eq!(rows.len(), 8);
         assert!(rows.iter().all(|(_, on)| *on));
         assert_eq!(rows[0].0.label(), Some("Appearance"), "sorted by name");
-        assert_eq!(rows[3].0.label(), Some("Fonts && Icons"));
+        assert_eq!(rows[3].0.label(), Some("Fonts and Icons"));
         assert!(show_page(&mut m, "control-panel-mouse", false));
         assert!(
             !show_page(&mut m, "control-panel-mouse", false),

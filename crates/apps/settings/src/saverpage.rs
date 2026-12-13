@@ -1,4 +1,4 @@
-//! The Screen Saver & Lock page: the saver and its wait (`[idle] blank_after`) beside the
+//! The Screen Saver and Lock page: the saver and its wait (`[idle] blank_after`) beside the
 //! monitor, then the Lock group, the paired-device lock (`[lock]`) included.
 
 use std::path::{Path, PathBuf};

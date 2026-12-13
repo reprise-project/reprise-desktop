@@ -134,7 +134,8 @@ pub fn sheet(s: &Settings, src: &Sources) -> PropSheet {
     let groups: Vec<(&str, &[pagelist::Item])> =
         items.iter().map(|(h, l)| (*h, l.as_slice())).collect();
     let forms = Page::all().map(|p| build(p, src, Area::MIN)).collect();
-    let mut sheet = PropSheet::with_list(&groups, forms, pages::CLIENT);
+    let mut sheet =
+        PropSheet::with_list(&groups, forms, pages::CLIENT).with_list_width(pages::LIST_W);
     crate::appearancepage::show_mode_face(&mut sheet, s);
     pages::write(&mut sheet, s, src.layouts, src.system_layout);
     sheet
@@ -187,8 +188,8 @@ mod tests {
             [
                 "Appearance",
                 "Background",
-                "Screen Saver & Lock",
-                "Fonts & Icons",
+                "Screen Saver and Lock",
+                "Fonts and Icons",
                 "Effects",
                 "Taskbar",
                 "Start Menu",
@@ -209,15 +210,15 @@ mod tests {
                 "Cursor",
                 "Tablet",
                 "Thunderbolt",
-                "Text & Keys",
-                "Pointer & Alerts",
-                "Magnifier & Filters",
-                "Airplane & Proxy",
+                "Text and Keys",
+                "Pointer and Alerts",
+                "Magnifier and Filters",
+                "Airplane and Proxy",
                 "Remote Desktop",
                 "Startup",
                 "Default Programs",
                 "Privacy",
-                "Region & Language",
+                "Region and Language",
                 "Login Manager",
                 "Advanced",
                 "Backup",
@@ -228,8 +229,8 @@ mod tests {
             headings,
             [
                 "Personalize",
-                "Taskbar & Windows",
-                "Display & Sound",
+                "Taskbar and Windows",
+                "Display and Sound",
                 "Devices",
                 "Accessibility",
                 "Network",
@@ -279,9 +280,9 @@ mod tests {
         let s = built();
         assert_eq!(
             s.size,
-            (pages::CLIENT.0 + pagelist::ADVANCE, pages::CLIENT.1)
+            (pages::CLIENT.0 + pages::LIST_ADVANCE, pages::CLIENT.1)
         );
-        assert_eq!(s.size, (544, 528));
+        assert_eq!(s.size, (556, 528));
         assert_eq!(s.pages.len(), Page::all().count());
         assert_eq!(
             s.tabs.labels,
@@ -356,7 +357,7 @@ mod tests {
                 !sheet.fit_list(&text, px),
                 "{i:?}: the list keeps its width"
             );
-            assert_eq!(sheet.list_advance(), pagelist::ADVANCE);
+            assert_eq!(sheet.list_advance(), pages::LIST_ADVANCE);
             let font = sheet.font;
             let mut labels = sheet.tabs.labels.clone();
             let list = sheet.list_mut().unwrap();
@@ -569,7 +570,7 @@ mod tests {
         use reprisekit::controls::form::Control;
         use reprisekit::interface::Interface;
         let sizes = [
-            Area::MIN.sheet_size(pagelist::ADVANCE),
+            Area::MIN.sheet_size(pages::LIST_ADVANCE),
             crate::winstate::DEFAULT,
             LARGE,
         ];
@@ -579,7 +580,7 @@ mod tests {
             let text = TextRenderer::load(&theme.fonts);
             let (cm, px) = (theme.look.controls_at_100(), theme.fonts.size_px);
             for size in sizes {
-                let a = Area::of_size(size, pagelist::ADVANCE);
+                let a = Area::of_size(size, pages::LIST_ADVANCE);
                 let page = Rect::new(6, 28, a.w + 28, 464 + a.dh);
                 for (p, f) in every_page(a) {
                     let rects: Vec<(&str, bool, Rect)> = f
@@ -622,7 +623,7 @@ mod tests {
     #[test]
     fn content_grows_with_the_window_and_fixed_controls_keep_their_size() {
         use reprisekit::controls::form::Control;
-        let (small, large) = (Area::MIN, Area::of_size(LARGE, pagelist::ADVANCE));
+        let (small, large) = (Area::MIN, Area::of_size(LARGE, pages::LIST_ADVANCE));
         assert!(large.dw() > 0 && large.dh > 0);
         let before = every_page(small);
         for ((p, f), (_, g)) in before.iter().zip(every_page(large)) {
@@ -931,7 +932,7 @@ mod tests {
     #[test]
     fn the_area_follows_the_sheet_size() {
         let advance = built().list_advance();
-        assert_eq!(advance, pagelist::ADVANCE);
+        assert_eq!(advance, pages::LIST_ADVANCE);
         assert_eq!(Area::MIN.sheet_size(advance), built().size);
         assert_eq!(
             Area::of_size((100, 100), advance),
@@ -940,7 +941,7 @@ mod tests {
         );
         let a = Area::of_size(crate::winstate::DEFAULT, advance);
         assert_eq!(a.sheet_size(advance), crate::winstate::DEFAULT);
-        assert_eq!((a.w, a.dh), (760 - 186, 680 - 528));
+        assert_eq!((a.w, a.dh), (760 - 198, 680 - 528));
         let wide = Area::of_size(LARGE, advance);
         assert_eq!(
             (wide.w, wide.dh),

@@ -1,4 +1,4 @@
-//! Night Light, Fonts & Icons and Effects, the Appearance pages built here.
+//! Night Light, Fonts and Icons and Effects, the Appearance pages built here.
 
 use super::{
     Area, FONT_BROWSE, GTK_FIXED_ROWS, GX, KELVIN_STEPS, SHELL_DLG_BROWSE, X, choice, combo,

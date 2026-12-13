@@ -72,6 +72,45 @@ fn a_greyed_blue_edit_shows_the_page_or_the_face_behind_it() {
     }
 }
 
+#[test]
+fn a_greyed_blue_edit_inks_its_text_gray_text_in_every_scheme() {
+    let text = TextRenderer::load(&FontConfig::default());
+    for t in crate::blue::Tone::ALL {
+        let theme = crate::interfaces::blue_theme_in(t.variant, t.dark);
+        let cs = &theme.colors;
+        let grey = cs.gray_text.argb();
+        let inks = |enabled: bool| {
+            let f = Form::new(vec![Item::edit(
+                "hosts",
+                Rect::new(10, 10, 200, 21),
+                "localhost, 127.0.0.1",
+                enabled,
+            )]);
+            let mut c = Canvas::new(240, 40);
+            c.fill_rect(c.bounds(), cs.button_face);
+            draw(&mut c, &text, &theme.paint(), &f, false, PX);
+            let px: Vec<u32> = (12..30)
+                .flat_map(|y| (12..208).map(move |x| (x, y)))
+                .map(|(x, y)| c.get(x, y))
+                .collect();
+            (px.contains(&grey), px.contains(&cs.button_text.argb()))
+        };
+        assert!(
+            inks(true).1,
+            "{:?} dark {}: a live edit inks button_text",
+            t.variant,
+            t.dark
+        );
+        assert_eq!(
+            inks(false),
+            (true, false),
+            "{:?} dark {}: a greyed edit inks gray_text and no button_text",
+            t.variant,
+            t.dark
+        );
+    }
+}
+
 /// In Blue a radio shares a check box's column: for a box at x 10 and
 /// a radio item at x 11 (where Classic's circle is, a pixel right of
 /// the box), the circle starts at x 10 too, and "Read-only" and "Up"

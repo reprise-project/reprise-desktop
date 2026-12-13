@@ -8,12 +8,12 @@ Classic sftp no keyring 1 54669071cad92290
 Classic sftp no keyring 2 54ec589af6ade179
 Blue connect 1 9fb4b77a8ffc2cbc
 Blue connect 2 fc0df4da307cc585
-Blue connecting 1 e44a07e4d3a74bb4
-Blue connecting 2 9cf11d83d864f550
+Blue connecting 1 ecf901336b78ebb1
+Blue connecting 2 9c56339889451595
 Blue smb retry 1 17f515ea27dd07fb
 Blue smb retry 2 0c0c6df703159bab
-Blue sftp no keyring 1 7015c7b2123e49c2
-Blue sftp no keyring 2 c6a0791aae66d5a9
+Blue sftp no keyring 1 8f1333765a9681aa
+Blue sftp no keyring 2 f615cf27157be221
 Glass Light connect 1 2730cea648126b64
 Glass Light connect 2 a6b8d2010f62c0f2
 Glass Light connecting 1 34c8222fa5c23ffc

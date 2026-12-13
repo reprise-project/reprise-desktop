@@ -90,13 +90,13 @@ Shortcuts: `Ctrl+Shift+T` (new tab), `Ctrl+Shift+W` (close tab), `Ctrl+Shift+N` 
 
 Press `Super+I` to open Reprise Settings (36 pages across seven groups). Rows ending in `...` open standalone tools. `Login Manager` appears only when `reprise-login` is installed.
 
-- **Personalize.** Appearance, Background, Screen Saver & Lock, Fonts & Icons, Effects.
-- **Taskbar & Windows.** Taskbar, Start Menu, Search, Window Switcher, Virtual Desktops, Window Behavior, Window Rules.
-- **Display & Sound.** Display, Night Light, Sound, Screen Capture, Notifications.
+- **Personalize.** Appearance, Background, Screen Saver and Lock, Fonts and Icons, Effects.
+- **Taskbar and Windows.** Taskbar, Start Menu, Search, Window Switcher, Virtual Desktops, Window Behavior, Window Rules.
+- **Display and Sound.** Display, Night Light, Sound, Screen Capture, Notifications.
 - **Devices.** Keyboard, Shortcuts, Mouse, Touchpad, Cursor, Tablet, Thunderbolt, Bluetooth..., Printers....
-- **Accessibility.** Text & Keys, Pointer & Alerts, Magnifier & Filters.
-- **Network.** Connections..., Airplane & Proxy, Remote Desktop.
-- **System.** Power Options..., Startup, Default Programs, Privacy, Date and Time..., Region & Language, User Accounts..., Login Manager, Software Updates..., Advanced, Backup.
+- **Accessibility.** Text and Keys, Pointer and Alerts, Magnifier and Filters.
+- **Network.** Connections..., Airplane and Proxy, Remote Desktop.
+- **System.** Power Options..., Startup, Default Programs, Privacy, Date and Time..., Region and Language, User Accounts..., Login Manager, Software Updates..., Advanced, Backup.
 
 Press `Ctrl+F` to search pages and controls. `Restore Defaults` clears the current page's keys from `config.toml`. Display changes revert after 15 s unless confirmed. `Login Manager` saves `/etc/reprise/login.toml` via `pkexec`. `Backup` exports settings to `reprise-settings-YYYY-MM-DD.toml` and backs up prior state to `~/.config/reprise/reprise-settings-before-import.toml` on import.
 

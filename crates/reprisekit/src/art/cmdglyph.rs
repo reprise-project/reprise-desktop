@@ -1,9 +1,9 @@
 //! Small coloured glyphs for commands no theme icon stands for: Cut, Copy, Paste and Delete, the
-//! window's panes, the view modes and a viewer's zoom. Each is drawn from shapes on a 16-unit
-//! square, so any size and scale is a fresh drawing with anti-aliased edges.
+//! window's panes, the view modes and a viewer's paging and zoom. Each is drawn from shapes on a
+//! 16-unit square, so any size and scale is a fresh drawing with anti-aliased edges.
 
 use crate::raster::Canvas;
-use crate::shape::{self, Px, ellipse, over, premul, rounded, stroke};
+use crate::shape::{self, Px, ellipse, over, polygon, premul, rounded, stroke};
 use crate::theme::Color;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -22,6 +22,8 @@ pub enum CmdGlyph {
     Icons,
     List,
     Details,
+    PageUp,
+    PageDown,
     ZoomIn,
     ZoomOut,
     FitPage,
@@ -29,7 +31,7 @@ pub enum CmdGlyph {
     ActualSize,
 }
 
-pub const ALL: [CmdGlyph; 18] = [
+pub const ALL: [CmdGlyph; 20] = [
     CmdGlyph::Cut,
     CmdGlyph::Copy,
     CmdGlyph::Paste,
@@ -43,6 +45,8 @@ pub const ALL: [CmdGlyph; 18] = [
     CmdGlyph::Icons,
     CmdGlyph::List,
     CmdGlyph::Details,
+    CmdGlyph::PageUp,
+    CmdGlyph::PageDown,
     CmdGlyph::ZoomIn,
     CmdGlyph::ZoomOut,
     CmdGlyph::FitPage,
@@ -116,6 +120,12 @@ impl Pen {
     fn disc(&self, (cx, cy): (f64, f64), r: f64) -> f64 {
         let k = self.k;
         ellipse(self.x, self.y, cx * k, cy * k, r * k, r * k)
+    }
+
+    fn poly(&self, pts: &[(f64, f64)]) -> f64 {
+        let k = self.k;
+        let pts: Vec<(f64, f64)> = pts.iter().map(|&(a, b)| (a * k, b * k)).collect();
+        polygon(self.x, self.y, &pts)
     }
 }
 
@@ -245,6 +255,17 @@ fn paint(g: CmdGlyph, p: &Pen) -> Px {
                 l.push((p.edge(ROW_LINE), p.rect((10.5, y + 1.0, 4.5, 1.0), 0.0)));
             }
         }
+        CmdGlyph::PageUp | CmdGlyph::PageDown => {
+            l.extend(boxed(p, (2.5, 1.0, 11.0, 14.0), 0.0, PAGE_EDGE, PAGE));
+            let y = |v: f64| if g == CmdGlyph::PageUp { v } else { UNIT - v };
+            let mark = p.edge(ZOOM_MARK);
+            l.push((
+                mark,
+                p.poly(&[(8.0, y(2.5)), (12.5, y(7.5)), (3.5, y(7.5))]),
+            ));
+            let shaft = (y(7.0)).min(y(13.0));
+            l.push((mark, p.rect((6.5, shaft, 3.0, 6.0), 0.0)));
+        }
         CmdGlyph::ZoomIn | CmdGlyph::ZoomOut => {
             l.extend(lens(p));
             let mark = p.edge(ZOOM_MARK);
@@ -338,8 +359,10 @@ mod tests {
     }
 
     #[test]
-    fn the_zoom_glyphs_pin_at_the_toolbar_sizes() {
+    fn the_viewer_glyphs_pin_at_the_toolbar_sizes() {
         let zoom = [
+            CmdGlyph::PageUp,
+            CmdGlyph::PageDown,
             CmdGlyph::ZoomIn,
             CmdGlyph::ZoomOut,
             CmdGlyph::FitPage,
@@ -377,6 +400,8 @@ mod tests {
             CmdGlyph::Cut,
             CmdGlyph::Delete,
             CmdGlyph::Paste,
+            CmdGlyph::PageUp,
+            CmdGlyph::PageDown,
             CmdGlyph::ZoomIn,
             CmdGlyph::ActualSize,
         ] {
@@ -386,6 +411,23 @@ mod tests {
                 0,
                 "{g:?}: the top right corner is clear"
             );
+        }
+    }
+
+    #[test]
+    fn page_down_is_page_up_upside_down() {
+        for s in [1, 2] {
+            let (up, down) = (
+                canvas(CmdGlyph::PageUp, 16, s),
+                canvas(CmdGlyph::PageDown, 16, s),
+            );
+            let side = 16 * s as usize;
+            let rows = |c: &Canvas| -> Vec<Vec<u32>> {
+                c.pixels.chunks(side).map(<[u32]>::to_vec).collect()
+            };
+            let mut flipped = rows(&down);
+            flipped.reverse();
+            assert_eq!(rows(&up), flipped, "scale {s}");
         }
     }
 

@@ -12,6 +12,7 @@ use reprisefs::thumbnails::Cleared;
 use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W};
 use reprisekit::controls::combo;
 use reprisekit::controls::form::{Control, Form, Item};
+use reprisekit::controls::pagelist;
 use reprisekit::controls::propsheet::PropSheet;
 use reprisekit::controls::timefield::TimeField;
 use reprisekit::controls::updown::{self, UpDown};
@@ -74,6 +75,12 @@ pub use thunderbolt::{
 
 /// The client every page is built for at [`Area::MIN`]; the sheet puts each page right of its list ([`PropSheet::on_page`]).
 pub const CLIENT: (i32, i32) = (398, 528);
+
+/// The page list's width at 100%: the widest page name and heading fit beside the scrollbar in
+/// every look.
+pub const LIST_W: i32 = 152;
+/// The sheet's left edge to the page's: the list, then the sheet's margin.
+pub const LIST_ADVANCE: i32 = LIST_W + pagelist::ADVANCE - pagelist::WIDTH;
 
 /// The Cursor page's preview and the combo row standing for an empty `[cursor] theme`.
 pub const CURSOR_PREVIEW: &str = "cursor_preview";
@@ -322,7 +329,7 @@ pub const BACKUP_STATUS: &str = "backup_status";
 pub const BACKUP_FROM_DESKTOP: &str = "backup_from_desktop";
 /// The Taskbar page's Customize... beside the tray overflow box; the compositor opens the tray's Customize dialog.
 pub const TRAY_CUSTOMIZE: &str = "taskbar_tray_customize";
-/// The Fonts & Icons page's Browse... buttons beside the Family and Second dialog font boxes.
+/// The Fonts and Icons page's Browse... buttons beside the Family and Second dialog font boxes.
 pub const FONT_BROWSE: &str = "font_browse";
 pub const SHELL_DLG_BROWSE: &str = "shell_dlg_browse";
 pub const ADD: &str = "add";

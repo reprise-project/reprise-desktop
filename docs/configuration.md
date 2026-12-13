@@ -135,7 +135,7 @@ Reloading applies `enabled`, `port` and `end_disconnected_after` immediately, an
 
 ## Lock when away
 
-Set `[lock] away_device` to a paired Bluetooth MAC address (`"AA:BB:CC:DD:EE:FF"`) or BlueZ object path, or pick one in Settings > Screen Saver & Lock. Once BlueZ sees it connected, disconnecting for `away_after_s` seconds (default 30, 0 locks immediately) locks the session.
+Set `[lock] away_device` to a paired Bluetooth MAC address (`"AA:BB:CC:DD:EE:FF"`) or BlueZ object path, or pick one in Settings > Screen Saver and Lock. Once BlueZ sees it connected, disconnecting for `away_after_s` seconds (default 30, 0 locks immediately) locks the session.
 
 The device must hold an active connection while nearby (such as a phone connected for audio or KDE Connect). Pairing alone drops the link when idle. Turning Bluetooth off, removing the adapter, stopping BlueZ or unpairing also triggers the lock. Away lock never unlocks and ignores idle inhibitors.
 

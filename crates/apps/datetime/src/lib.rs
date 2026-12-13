@@ -86,7 +86,7 @@ fn now() -> Local {
     }
 }
 
-/// The line naming `locale` the way Region & Language does, with `example`, a date written in it.
+/// The line naming `locale` the way Region and Language does, with `example`, a date written in it.
 fn regional_format(locale: &str, example: &str) -> String {
     let c = locale == "POSIX" || locale.split('.').next() == Some("C");
     let name = match c {

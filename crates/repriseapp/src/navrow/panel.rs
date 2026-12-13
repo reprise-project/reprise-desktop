@@ -273,7 +273,11 @@ mod tests {
         assert_eq!(own.1, None, "the window's own row opens nothing");
         assert_eq!(
             labels(rows),
-            ["Network Connections", "Airplane & Proxy", "Remote Desktop"]
+            [
+                "Network Connections",
+                "Airplane and Proxy",
+                "Remote Desktop"
+            ]
         );
     }
 

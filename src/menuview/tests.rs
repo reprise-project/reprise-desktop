@@ -2048,12 +2048,12 @@ fn control_panel_lists_settings_pages_among_the_programs_while_settings_is_insta
             "Background",
             "Date and Time",
             "Display",
-            "Fonts & Icons",
+            "Fonts and Icons",
             "Keyboard",
             "Mouse",
-            "Region & Language",
+            "Region and Language",
             "Reprise Settings",
-            "Text & Keys",
+            "Text and Keys",
         ]
     );
     let display = menu.get(3).unwrap();

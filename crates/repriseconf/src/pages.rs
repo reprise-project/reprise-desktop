@@ -1008,7 +1008,7 @@ mod tests {
         }
         assert_eq!(
             trail("network"),
-            Some((Heading::Network, "Airplane & Proxy".to_string()))
+            Some((Heading::Network, "Airplane and Proxy".to_string()))
         );
     }
 
@@ -1055,8 +1055,8 @@ mod tests {
             labels,
             [
                 "Personalize",
-                "Taskbar & Windows",
-                "Display & Sound",
+                "Taskbar and Windows",
+                "Display and Sound",
                 "Devices",
                 "Accessibility",
                 "Network",

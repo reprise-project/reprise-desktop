@@ -164,10 +164,10 @@ impl PropSheet {
     }
 
     /// Widen the page list until every row's text, set by `text` at `px`, fits beside its
-    /// scrollbar at scale 1 and 2, no narrower than [`pagelist::WIDTH`]; the sheet widens
-    /// with it and the pages move over. Restore Defaults widens to its label too. Run after
-    /// [`PropSheet::drawn_with`], which gives the look's scrollbar. True when the list's width
-    /// changed.
+    /// scrollbar at scale 1 and 2, no narrower than [`PropSheet::with_list_width`] set (else
+    /// [`pagelist::WIDTH`]); the sheet widens with it and the pages move over. Restore Defaults
+    /// widens to its label too. Run after [`PropSheet::drawn_with`], which gives the look's
+    /// scrollbar. True when the list's width changed.
     pub fn fit_list(&mut self, text: &TextRenderer, px: u32) -> bool {
         self.fit_restore(text, px);
         let Nav::List(list) = &self.nav else {
@@ -176,10 +176,15 @@ impl PropSheet {
         let cm = self.open().controls();
         let need = pagelist::fit_width(list, &self.tabs, text.dialog(self.font), px, &cm);
         let u = self.units();
-        let mut w = u.design(need).max(pagelist::WIDTH);
+        let mut w = u.design(need).max(self.list_min);
         while u.rect(Rect::new(MARGIN, 0, w, 0)).width < need {
             w += 1;
         }
+        self.set_list_width(w)
+    }
+
+    /// Make the page list `w` wide at 100%, the sheet and its pages with it. True when it changed.
+    pub(super) fn set_list_width(&mut self, w: i32) -> bool {
         let dx = w - self.list_w;
         if dx == 0 {
             return false;
