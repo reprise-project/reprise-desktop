@@ -336,6 +336,8 @@ pub struct Settings {
     pub restart_notice: bool,
     /// `[display] shm_gpu_copy`.
     pub shm_gpu_copy: bool,
+    /// `[display] xwayland_native_scale`.
+    pub xwayland_native_scale: bool,
     /// `[display] gpu`, which no page sets: the GPU `shm_gpu_copy` is checked against.
     pub display_gpu: Option<std::path::PathBuf>,
 
@@ -763,6 +765,7 @@ impl Settings {
             session_end_processes: c.session.end_processes,
             restart_notice: c.restart_notice,
             shm_gpu_copy: c.shm_gpu_copy,
+            xwayland_native_scale: c.xwayland_native_scale,
             display_gpu: c.gpu.clone(),
 
             font_family: fonts.family.join(", "),

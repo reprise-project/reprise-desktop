@@ -4,8 +4,8 @@ use super::{
     ADD, AUDIO_DEVICES, Area, BACKUP_EXPORT, BACKUP_FROM_DESKTOP, BACKUP_IMPORT, BACKUP_STATUS,
     DEBUG_IN_CAPTURES, DEBUG_OVERLAY, EDIT_FILE, FORGET, GX, PASSWORD_PROMPTS, PRIVACY_LOCATION,
     PROMPTS_ROW, REMOVE, SHM_GPU_COPY, SHM_GPU_COPY_WHY, THUMBNAILERS, THUMBS, THUMBS_CLEAR,
-    THUMBS_CLEARED, THUMBS_MB, THUMBS_SIZE, X, button, choice, combo, combo_of, edit, ends_track,
-    field, grey_choices, group, list, permissions, radio, spin, time,
+    THUMBS_CLEARED, THUMBS_MB, THUMBS_SIZE, X, X11_NATIVE_SCALE, button, choice, combo, combo_of,
+    edit, ends_track, field, grey_choices, group, list, permissions, radio, spin, time,
 };
 use crate::model::Label;
 use crate::model::{
@@ -23,9 +23,9 @@ use reprisekit::tr;
 use reprisekit::trackbar::TrackBar;
 
 /// The task manager, the switches with no page of their own, the Turn Off commands, the low
-/// disk space warning, the thumbnail cache, the debug overlay, GPU copies of windows and the
-/// config file itself. The terminal is picked on Default Programs. Nothing on the page grows
-/// with its height.
+/// disk space warning, the thumbnail cache, the debug overlay, GPU copies of windows, X11
+/// programs at the screen's scale and the config file itself. The terminal is picked on Default
+/// Programs. Nothing on the page grows with its height.
 pub fn advanced(a: Area) -> Form {
     let gw = a.gw();
     let mut items = Vec::new();
@@ -174,7 +174,7 @@ pub fn advanced(a: Area) -> Form {
         Item::check(
             DEBUG_IN_CAPTURES,
             X,
-            405,
+            403,
             &tr!("pages-system-show-it-in-screenshots-and-screen"),
         )
         .under_check(),
@@ -182,20 +182,26 @@ pub fn advanced(a: Area) -> Form {
     items.push(Item::check(
         SHM_GPU_COPY,
         X,
-        423,
+        419,
         &tr!("pages-system-copy-windows-on-the-graphics-card"),
     ));
-    items.push(Item::label_at(SHM_GPU_COPY_WHY, X + 18, 441, a.w - 18, ""));
+    items.push(Item::label_at(SHM_GPU_COPY_WHY, X + 18, 435, a.w - 18, ""));
+    items.push(Item::check(
+        X11_NATIVE_SCALE,
+        X,
+        451,
+        &tr!("pages-system-draw-x11-programs-sharp"),
+    ));
 
     items.push(Item::new(
         "note",
-        Rect::new(X, 459, a.w - BUTTON_W - 8, 2 * LINE_H),
+        Rect::new(X, 466, a.w - BUTTON_W - 8, 2 * LINE_H),
         Control::Lines(vec![tr!("pages-system-keys-no-page-sets-are-edited")]),
     ));
     items.push(button(
         EDIT_FILE,
         a.right() - BUTTON_W,
-        459,
+        466,
         &tr!("pages-system-edit-file"),
     ));
     Form::new(items)

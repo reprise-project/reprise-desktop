@@ -717,6 +717,10 @@ pub(super) fn ids(p: Page) -> &'static [(&'static str, &'static str)] {
                 "shm_gpu_copy",
                 "pages-system-copy-windows-on-the-graphics-card",
             ),
+            (
+                "xwayland_native_scale",
+                "pages-system-draw-x11-programs-sharp",
+            ),
             ("edit_file", "pages-system-edit-file"),
         ],
         Page::Backup => &[

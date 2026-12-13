@@ -22,7 +22,8 @@ use super::{
     DOUBLE_CLICK, GTK_FIXED_ROWS, KB_ADD, KB_CAPS, KB_COMPOSE, KB_LAYOUTS, KB_MODEL, KB_REMOVE,
     KB_SWITCH_NOTE, KB_UP, KELVIN_MAX, KELVIN_MIN, KELVIN_STEP, MK_ACCEL, MK_SPEED,
     PRIVACY_LOCATION, SCROLL_SPEED, SHM_GPU_COPY, SHM_GPU_COPY_WHY, SPEED_STEPS, Steps,
-    THUMBNAILERS, THUMBS, THUMBS_MB, THUMBS_SIZE, TRAY_CUSTOMIZE, WATER, WATER_STYLE, speed_text,
+    THUMBNAILERS, THUMBS, THUMBS_MB, THUMBS_SIZE, TRAY_CUSTOMIZE, WATER, WATER_STYLE,
+    X11_NATIVE_SCALE, speed_text,
 };
 use crate::capturepage as cap;
 use crate::notifypage::{AUTO_DND, QUIET, QUIET_DEFAULT, QUIET_TIMES};
@@ -325,6 +326,7 @@ pub(super) fn binds() -> Vec<Bind> {
         Bind::Flag(DEBUG_OVERLAY, lens!(debug_overlay)),
         Bind::Flag(DEBUG_IN_CAPTURES, lens!(debug_overlay_in_captures)),
         Bind::Flag(SHM_GPU_COPY, lens!(shm_gpu_copy)),
+        Bind::Flag(X11_NATIVE_SCALE, lens!(xwayland_native_scale)),
         Bind::Flag("launcher_files", lens!(launcher_files)),
         Bind::Flag("launcher_contents", lens!(launcher_contents)),
         Bind::Flag("launcher_windows", lens!(launcher_windows)),

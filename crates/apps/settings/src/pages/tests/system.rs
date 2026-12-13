@@ -401,6 +401,7 @@ fn advanced_groups_what_has_no_other_page() {
             "debug.overlay",
             "debug.overlay_in_captures",
             "display.shm_gpu_copy",
+            "display.xwayland_native_scale",
             "power.hibernate",
             "power.poweroff",
             "power.reboot",
@@ -471,11 +472,12 @@ fn advanced_groups_what_has_no_other_page() {
     assert_eq!((units.x, units.y), (mb.right() + 4, 333));
     assert_eq!(rect(&s, p, THUMBNAILERS), Rect::new(GX, 357, 13, 13));
     assert_eq!(rect(&s, p, DEBUG_OVERLAY), Rect::new(20, 387, 13, 13));
-    assert_eq!(rect(&s, p, DEBUG_IN_CAPTURES), Rect::new(38, 405, 13, 13));
-    assert_eq!(rect(&s, p, SHM_GPU_COPY), Rect::new(20, 423, 13, 13));
-    assert_eq!(rect(&s, p, SHM_GPU_COPY_WHY).y, 441);
-    assert_eq!(rect(&s, p, "note"), Rect::new(20, 459, 275, 26));
-    assert_eq!(rect(&s, p, EDIT_FILE), Rect::new(303, 459, 75, 23));
+    assert_eq!(rect(&s, p, DEBUG_IN_CAPTURES), Rect::new(38, 403, 13, 13));
+    assert_eq!(rect(&s, p, SHM_GPU_COPY), Rect::new(20, 419, 13, 13));
+    assert_eq!(rect(&s, p, SHM_GPU_COPY_WHY).y, 435);
+    assert_eq!(rect(&s, p, X11_NATIVE_SCALE), Rect::new(20, 451, 13, 13));
+    assert_eq!(rect(&s, p, "note"), Rect::new(20, 466, 275, 26));
+    assert_eq!(rect(&s, p, EDIT_FILE), Rect::new(303, 466, 75, 23));
     inside_page(&s, p);
 }
 
@@ -718,6 +720,18 @@ fn the_gpu_copy_check_writes_shm_gpu_copy() {
     let out = crate::model::save("", &got, &base).expect("parses");
     assert_eq!(out, "[display]\nshm_gpu_copy = true\n");
     assert!(crate::model::load(&out).shm_gpu_copy);
+}
+
+#[test]
+fn the_x11_scale_check_writes_xwayland_native_scale() {
+    let mut got = crate::model::load("");
+    let mut s = with(&got);
+    assert!(!got.xwayland_native_scale, "off unless set");
+    let base = got.clone();
+    tick(&mut s, &mut got, Page::Advanced, X11_NATIVE_SCALE, true);
+    let out = crate::model::save("", &got, &base).expect("parses");
+    assert_eq!(out, "[display]\nxwayland_native_scale = true\n");
+    assert!(crate::model::load(&out).xwayland_native_scale);
 }
 
 #[test]

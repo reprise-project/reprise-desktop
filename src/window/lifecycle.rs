@@ -116,6 +116,7 @@ impl State {
             restore_ways: Default::default(),
             last_ask: None,
             ask_open: false,
+            x11_kept: None,
             asked_maximized: false,
             carried: None,
             snapped: None,

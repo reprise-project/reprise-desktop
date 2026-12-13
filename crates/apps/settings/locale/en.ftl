@@ -612,6 +612,7 @@ pages-system-copy-windows-on-the-graphics-card = Copy &windows on the graphics c
 pages-system-gpu-copy-needs-intel = Needs an Intel integrated graphics card.
 pages-system-gpu-copy-needs-linux = Needs Linux { $version } or later.
 pages-system-gpu-copy-needs-udmabuf = Needs read and write access to /dev/udmabuf.
+pages-system-draw-x11-programs-sharp = Draw &X11 programs sharp (some may come out small)
 pages-system-keys-no-page-sets-are-edited = Keys no page sets are edited in config.toml itself.
 pages-system-edit-file = &Edit File...
 pages-system-keep-a-clipboard-history = Keep a &clipboard history

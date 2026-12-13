@@ -248,6 +248,10 @@ pub(super) fn fields() -> Vec<Field> {
         Field::Flag(k("session", "end_processes"), lens!(session_end_processes)),
         Field::Flag(k("updates", "restart_notice"), lens!(restart_notice)),
         Field::Flag(k("display", "shm_gpu_copy"), lens!(shm_gpu_copy)),
+        Field::Flag(
+            k("display", "xwayland_native_scale"),
+            lens!(xwayland_native_scale),
+        ),
         Field::List(k("fonts", "family"), lens!(font_family)),
         Field::Int(k("fonts", "size_px"), lens!(font_size_px)),
         Field::Flag(k("fonts", "antialias"), lens!(font_antialias)),
