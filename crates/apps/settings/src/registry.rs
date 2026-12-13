@@ -145,6 +145,12 @@ pub fn open(sheet: &PropSheet) -> Page {
     Page::at(sheet.tabs.open).expect("one page per row of the list")
 }
 
+/// What the sheet shows: the program whose link the list's keys rest on, else the open page.
+pub fn shown(sheet: &PropSheet) -> Entry {
+    let resting = (sheet.resting_link()).and_then(|k| repriseconf::pages::links().nth(k));
+    resting.map_or(Entry::Page(open(sheet)), |p| Entry::Program(p.id))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

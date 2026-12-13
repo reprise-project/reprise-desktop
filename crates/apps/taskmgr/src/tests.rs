@@ -294,14 +294,52 @@ fn a_window_belongs_to_the_program_its_entry_or_id_names() {
 }
 
 #[test]
+fn the_status_bar_panels_hold_their_widest_text_at_100_and_200_percent_and_in_a_wider_font() {
+    use reprisekit::controls::statusbar;
+    let widest = [
+        vec![
+            tr!("status-processes", shown = "own", count = "9999"),
+            tr!("status-processes", shown = "all", count = "9999"),
+        ],
+        vec![tr!("status-cpu", percent = "100")],
+        vec![tr!("status-memory", percent = "100")],
+    ];
+    for size in [100, 200] {
+        for family in [None, Some("Noto Sans")] {
+            let mut theme = Theme::default().with_text_size(size);
+            if let Some(f) = family {
+                theme.fonts.family = vec![f.into()];
+            }
+            let mut ctx = themed_ctx(theme);
+            ctx.size = ctx.theme.text.size(pages::CLIENT);
+            let t = mgr();
+            let lay = pages::layout(&t, &ctx);
+            let bar = pages::status_bar(&t, &ctx);
+            let rects = statusbar::layout(&bar, lay.status, ctx.theme.text);
+            let px = ctx.theme.fonts.size_px;
+            for ((texts, panel), r) in widest.iter().zip(&bar.panels).zip(&rects) {
+                for text in texts {
+                    let w = ctx.text.measure(text, false, px);
+                    assert!(
+                        w + 2 * panel.pad <= r.width,
+                        "{text:?} is {w} px, inside the {} px panel at {size}% in {family:?}",
+                        r.width
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn only_your_own_processes_show_until_all_users_is_ticked() {
     let mut ctx = ctx();
     let mut t = loaded(&mut ctx);
     open(&mut t, &mut ctx, Page::Processes);
-    let count = |t: &TaskMgr| pages::status_bar(t).panels[0].text.clone();
+    let count = |t: &TaskMgr, ctx: &Ctx| pages::status_bar(t, ctx).panels[0].text.clone();
     assert_eq!(t.proc_rows.len(), 3);
     assert_eq!(
-        count(&t),
+        count(&t, &ctx),
         "Your processes: 3",
         "the status counts the rows shown"
     );
@@ -309,18 +347,7 @@ fn only_your_own_processes_show_until_all_users_is_ticked() {
     click(&mut t, &mut ctx, (check.x + 5, check.y + 5));
     assert!(t.all_users);
     assert_eq!(t.proc_rows.len(), 4);
-    assert_eq!(count(&t), "All processes: 4");
-    let px = ctx.theme.fonts.size_px;
-    let panel = &pages::status_bar(&t).panels[0];
-    for shown in ["own", "all"] {
-        let text = tr!("status-processes", shown = shown, count = "9999");
-        let w = ctx.text.measure(&text, false, px);
-        assert!(
-            w <= panel.width - 2 * panel.pad,
-            "{text:?} is {w} px, inside the {} px panel",
-            panel.width
-        );
-    }
+    assert_eq!(count(&t, &ctx), "All processes: 4");
     let sys = t.proc_rows.iter().position(|p| p.uid == 0).unwrap();
     click_row(&mut t, &mut ctx, sys);
     pages::follow_form(&mut t, &ctx);

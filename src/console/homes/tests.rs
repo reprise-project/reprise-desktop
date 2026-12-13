@@ -1956,3 +1956,31 @@ fn a_left_edge_drag_the_lock_ends_before_its_size_lands_keeps_the_right_edge_aft
         "the drag's frame, grown to the left"
     );
 }
+
+#[test]
+fn a_window_near_the_top_right_keeps_its_gap_on_a_smaller_remote_screen_and_comes_back() {
+    let mut h = Harness::new();
+    h.output("eDP-1", 1920, 1080);
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "note", 200, 180);
+    let (w, gap) = (frame(&h, t.id).width, 10);
+    let b = h.state.usable_area(h.state.first_output().as_ref());
+    h.state.move_to(t.id, b.right() - gap - w, b.y + gap);
+    h.roundtrip(&mut c);
+    let s = begin(&mut h, &[(0, 0, 1280, 720, 100)]);
+    h.roundtrip(&mut c);
+    let r = remotes(&h)[0].clone();
+    let f = frame(&h, t.id);
+    assert_eq!(
+        area(&h, &r).right() - f.right(),
+        gap,
+        "{f:?} keeps its gap from the right edge"
+    );
+    end(&mut h, s, &mut c);
+    let back = frame(&h, t.id);
+    assert_eq!(
+        b.right() - back.right(),
+        gap,
+        "{back:?} is back at its place"
+    );
+}

@@ -52,6 +52,20 @@ impl Form {
         text: &TextRenderer,
         px: u32,
     ) -> Option<NodeId> {
+        self.access_only(tree, parent, view, text, px, &|_| true)
+    }
+
+    /// [`Form::access_in`] with only the items `keep` passes, as [`draw_only`](super::draw_only)
+    /// draws them.
+    pub fn access_only(
+        &self,
+        tree: &mut Tree,
+        parent: NodeId,
+        view: Option<NodeId>,
+        text: &TextRenderer,
+        px: u32,
+        keep: &dyn Fn(&super::Item) -> bool,
+    ) -> Option<NodeId> {
         let mut groups: Vec<(Rect, NodeId)> = Vec::new();
         let mut clip: Option<(usize, Rect)> = None;
         let mut label: Option<NodeId> = None;
@@ -67,6 +81,9 @@ impl Form {
         for (i, it) in self.items.iter().enumerate() {
             if let Some((from, c)) = clip.take() {
                 tree.clip(from, c);
+            }
+            if !keep(it) {
+                continue;
             }
             clip = self.clip_of(it).map(|c| (tree.pushed(), c));
             let r = self.at(it);

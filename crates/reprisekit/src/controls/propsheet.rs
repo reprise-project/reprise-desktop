@@ -14,7 +14,8 @@
 //! the tabs would be. The list is a tab stop like the strip. Up, Down, Home and
 //! End on it open pages, and a page opened any way scrolls its row into view
 //! ([`PropSheet::reveal_open`]). The keys also rest on a live link row, which
-//! opens nothing; Enter on it, or a press on it, comes back as [`Event::Link`].
+//! opens nothing: its name heads a page cleared to the buttons ([`PropSheet::resting_link`]).
+//! Enter on it, or a press on it, comes back as [`Event::Link`].
 //! A search field over the list is the tab stop before it: Ctrl+F ([`find_key`]) and typing on the
 //! list reach it, Escape in it empties it, Enter opens the row the host ranks best
 //! ([`PropSheet::set_best_found`]) or else the first row it leaves.

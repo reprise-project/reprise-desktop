@@ -56,6 +56,15 @@ impl SettingsApp {
         self.sheet.on_page(r)
     }
 
+    /// The open page's side list where it draws and takes the pointer: none while the page list
+    /// rests on a link and the page shows only its buttons. Keys and Tab go by [`Self::side_list`].
+    pub(crate) fn side_list_shown(&mut self) -> Option<(&mut ListView<IconRows>, Rect, &mut bool)> {
+        if self.sheet.resting_link().is_some() {
+            return None;
+        }
+        self.side_list()
+    }
+
     pub(crate) fn side_list(&mut self) -> Option<(&mut ListView<IconRows>, Rect, &mut bool)> {
         let a = self.area();
         let (list, shortcuts) = (
@@ -269,7 +278,7 @@ impl SettingsApp {
     /// A motion, release or wheel turn the side list takes: a held box or thumb follows the
     /// pointer until the release, and the wheel over the list scrolls it.
     fn list_pointer(&mut self, ev: listview::Input, cm: &ControlMetrics) -> Option<Reply> {
-        let (list, rect, _) = self.side_list()?;
+        let (list, rect, _) = self.side_list_shown()?;
         let lay = listview::layout(list, rect, cm);
         Some(match list.pointer(ev, &lay, rect, true)? {
             Took::Toggled(i) => {
@@ -288,7 +297,7 @@ impl SettingsApp {
         let px = self.sheet.open().units().px(ctx.theme.fonts.size_px);
         self.sheet.reaches_page(x, y, &ctx.text, px)
             && self
-                .side_list()
+                .side_list_shown()
                 .is_some_and(|(_, rect, _)| rect.contains(x, y))
     }
 
@@ -299,7 +308,7 @@ impl SettingsApp {
         let styled = ctx.styled();
         let boxed = item::boxed(&ctx.theme.paint());
         let over = self.over_side_list(x, y, ctx);
-        let Some((list, rect, _)) = self.side_list() else {
+        let Some((list, rect, _)) = self.side_list_shown() else {
             return false;
         };
         let lay = listview::layout(list, rect, &cm);

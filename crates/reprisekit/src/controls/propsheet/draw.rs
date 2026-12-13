@@ -17,6 +17,7 @@ const HEADING_IN: i32 = 14;
 /// Draw the sheet onto a canvas already filled with face: the page, the tabs (or
 /// the search field, the list and the open page's name, over the band the buttons sit in under a
 /// look with one, under the nav row while it is on), then the open page's controls and buttons.
+/// While the list's keys rest on a link, its name heads a page that holds the buttons alone.
 pub fn draw(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -72,7 +73,12 @@ pub fn draw(
                 searchfield::draw(c, nav_text, p, &sheet.row.search, field, focused, caret, px);
             }
             pagelist::draw(c, nav_text, p, list, &sheet.tabs, lay, cues, px);
-            if let Some(name) = sheet.tabs.labels.get(sheet.tabs.open) {
+            let resting = (sheet.resting_link()).and_then(|k| list.links.get(k));
+            let name = match resting {
+                Some(link) => Some(&link.name),
+                None => sheet.tabs.labels.get(sheet.tabs.open),
+            };
+            if let Some(name) = name {
                 let title = l.title.scaled(s);
                 match &inks {
                     Some(inks) => {
@@ -93,6 +99,10 @@ pub fn draw(
         _ => tabstrip::draw(c, nav_text, p, &sheet.tabs, &l.tabs, l.page, cues, px),
     }
     let on = if inks.is_some() { *p } else { p.on_page(page) };
+    if sheet.resting_link().is_some() {
+        form::draw_only(c, text, &on, sheet.open(), cues, px, &super::is_button);
+        return;
+    }
     form::draw(c, text, &on, sheet.open(), cues, px);
     sheet
         .scroll

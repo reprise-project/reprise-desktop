@@ -337,16 +337,36 @@ pub fn follow_form(t: &mut TaskMgr, ctx: &Ctx) {
     t.follow_stop(&lay);
 }
 
+/// The process count and CPU panels' least widths at 100% text.
+const PROCESSES_W: i32 = 110;
+const CPU_W: i32 = 110;
+
 /// The panels under every page; the process count is the Processes page's rows, which the
-/// label says are the user's own or every user's.
-pub(crate) fn status_bar(t: &TaskMgr) -> StatusBar {
+/// label says are the user's own or every user's. The count and CPU panels widen for their
+/// text at its widest (9999 processes, 100%) in `ctx`'s font.
+pub(crate) fn status_bar(t: &TaskMgr, ctx: &Ctx) -> StatusBar {
     let s = &t.snap;
     let pct = |used: u64, total: u64| (used * 100).checked_div(total).unwrap_or(0);
     let cpu = (t.cpu.latest().unwrap_or(0.0) * 100.0).round() as u64;
+    let (px, u, pad) = (
+        ctx.theme.fonts.size_px,
+        ctx.theme.text,
+        statusbar::EXPLORER_TEXT_PAD,
+    );
+    let fit = |least: i32, widest: &[String]| {
+        (widest.iter())
+            .map(|text| statusbar::fit_width(&ctx.text, text, px, pad, u))
+            .fold(least, i32::max)
+    };
+    let processes_w = fit(
+        PROCESSES_W,
+        &["own", "all"].map(|shown| tr!("status-processes", shown = shown, count = "9999")),
+    );
+    let cpu_w = fit(CPU_W, &[tr!("status-cpu", percent = "100")]);
     let panel = |text: String, width: i32| Panel {
         text,
         width,
-        pad: statusbar::EXPLORER_TEXT_PAD,
+        pad,
         icon: None,
     };
     StatusBar {
@@ -357,9 +377,9 @@ pub(crate) fn status_bar(t: &TaskMgr) -> StatusBar {
                     shown = if t.all_users { "all" } else { "own" },
                     count = t.proc_rows.len().to_string()
                 ),
-                110,
+                processes_w,
             ),
-            panel(tr!("status-cpu", percent = cpu.to_string()), 110),
+            panel(tr!("status-cpu", percent = cpu.to_string()), cpu_w),
             panel(
                 tr!(
                     "status-memory",
@@ -401,7 +421,7 @@ pub fn draw(t: &mut TaskMgr, c: &mut Canvas, ctx: &Ctx) {
     if let Some(perf) = &lay.perf {
         perf::draw(t, c, ctx, perf, &p);
     }
-    statusbar::draw(c, &ctx.text, &p, &status_bar(t), lay.status, px);
+    statusbar::draw(c, &ctx.text, &p, &status_bar(t, ctx), lay.status, px);
     t.bar.draw(c, &ctx.text, &ctx.theme, &lay.bar);
     if let Some(m) = &t.popup {
         m.draw(c, ctx);
@@ -478,7 +498,7 @@ pub fn access(t: &mut TaskMgr, tree: &mut Tree, ctx: &Ctx) {
         Stop::Pane => focus = sensors.or(view),
         Stop::List => {}
     }
-    statusbar::access(&status_bar(t), lay.status, ctx.theme.text, tree, ROOT);
+    statusbar::access(&status_bar(t, ctx), lay.status, ctx.theme.text, tree, ROOT);
     let popup = t.popup.as_ref().map(|m| m.access(tree, ROOT));
     if let Some(f) = menus.or(popup).or(focus) {
         tree.set_focus(f);

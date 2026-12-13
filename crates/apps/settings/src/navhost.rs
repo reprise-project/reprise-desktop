@@ -1,7 +1,8 @@
-//! Settings' nav row: the crumbs Control Panel ▸ the open page's heading ▸ the page, and what a
-//! crumb, a chevron's row, the recent places drop or a typed address opens. Control Panel opens
-//! the first page, a heading its first page; a page opens in place and a program starts as its
-//! list row starts it. Typed text that names no page, heading or program is searched for.
+//! Settings' nav row: the crumbs Control Panel ▸ the open page's heading ▸ the page (or the
+//! program whose link the list's keys rest on), and what a crumb, a chevron's row, the recent
+//! places drop or a typed address opens. Control Panel opens the first page, a heading its first
+//! page; a page opens in place and a program starts as its list row starts it. Typed text that
+//! names no page, heading or program is searched for.
 
 use crate::SettingsApp;
 use crate::registry::{self, Entry, GROUPS, Heading, Page};
@@ -27,8 +28,8 @@ pub(crate) enum Pick {
 pub(crate) struct NavHost {
     /// A menu the row opened; it shows on popups of its own.
     pub menu: Option<Popup<Pick>>,
-    /// The page the crumbs name.
-    trail_for: Option<Page>,
+    /// The page or program the crumbs name.
+    trail_for: Option<Entry>,
     /// The place's icon the address shows.
     icon: PlaceIcon,
     /// The menu the row asked for, opened once the event has a context.
@@ -73,15 +74,20 @@ impl SettingsApp {
         }
     }
 
-    /// The crumbs follow the open page.
+    /// The crumbs follow the open page, or the program link the list's keys rest on.
     pub(crate) fn sync_trail(&mut self) {
-        let page = registry::open(&self.sheet);
-        let now = Some(page);
-        if self.nav.trail_for == now || self.sheet.editing_address() {
+        let shown = registry::shown(&self.sheet);
+        if self.nav.trail_for == Some(shown) || self.sheet.editing_address() {
             return;
         }
-        self.nav.trail_for = now;
-        let (crumbs, text) = crumbs(page);
+        let (crumbs, text) = match shown {
+            Entry::Page(page) => crumbs(page),
+            Entry::Program(id) => match panel::crumbs(id) {
+                Some((crumbs, text, _)) => (crumbs, text),
+                None => return,
+            },
+        };
+        self.nav.trail_for = Some(shown);
         let icon = self.nav.icon.icon().cloned();
         (self.sheet).set_trail(crumbs, &text, &panel::root(), icon);
     }

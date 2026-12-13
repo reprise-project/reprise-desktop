@@ -364,8 +364,8 @@ fn carry_user_place(
     k.at = (x - new.x, y - new.y);
 }
 
-/// [`carried`], and whether the carry pressed `r` against an edge or it no longer fits: then it
-/// keeps its place as a way.
+/// `r` at its [`relative_origin`] in `to`, inside `to`, and whether that pressed it against an
+/// edge or it no longer fits: then it keeps its place as a way.
 fn pressed_carry(r: Rect, (from, to): (Rect, Rect)) -> (Rect, bool) {
     let at = relative_origin(r, from, to);
     let (x, y) = keep_inside(at, (r.width, r.height), to);
@@ -446,9 +446,42 @@ fn home_of(
     })
 }
 
-/// `r` at its [`relative_origin`] in `to`, its size kept, inside `to`.
+/// `r` at its [`relative_origin`] in `to`, its size kept, inside `to`; where that place would
+/// push it past an edge of `to`, it keeps its gap to that edge from `from` ([`gaps_kept`]).
 fn carried(r: Rect, from: Rect, to: Rect) -> Rect {
-    pressed_carry(r, (from, to)).0
+    let at = gaps_kept(r, relative_origin(r, from, to), from, to);
+    let (x, y) = keep_inside(at, (r.width, r.height), to);
+    Rect::new(x, y, r.width, r.height)
+}
+
+/// `at`, except on an axis where `r` placed there would stick out past an edge of `to` that it
+/// kept a gap to in `from`: there it keeps that gap.
+fn gaps_kept(r: Rect, at: (i32, i32), from: Rect, to: Rect) -> (i32, i32) {
+    let axis = |v: i32, len: i32, at: i32, (lo, end): (i32, i32), (to_lo, to_end): (i32, i32)| {
+        if at + len > to_end && v + len < end {
+            to_end - (end - v - len) - len
+        } else if at < to_lo && v > lo {
+            to_lo + (v - lo)
+        } else {
+            at
+        }
+    };
+    (
+        axis(
+            r.x,
+            r.width,
+            at.0,
+            (from.x, from.right()),
+            (to.x, to.right()),
+        ),
+        axis(
+            r.y,
+            r.height,
+            at.1,
+            (from.y, from.bottom()),
+            (to.y, to.bottom()),
+        ),
+    )
 }
 
 /// `r`'s origin at the same relative place in `to` as in `from`, but for [`edges_kept`].

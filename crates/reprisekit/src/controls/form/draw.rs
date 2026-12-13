@@ -36,7 +36,7 @@ use super::layout::{
     ChoiceText, check_label_rect, check_parts, choice_label_room, icon_list_layout, item_text,
     radio_label_rect, radio_parts, shown_note,
 };
-use super::{Control, Form, Light};
+use super::{Control, Form, Item, Light};
 
 /// The scheme a greyed field's value is inked in: `None` for a live field or when the style keeps
 /// `button_text`. Classic inks `gray_text`.
@@ -122,6 +122,19 @@ fn draw_choice_label(
 /// sheet). Popups draw last. `cues` shows the dotted focus rectangles, hidden until the
 /// keyboard is used. The focused field draws its caret and selection only while `p.active`.
 pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, form: &Form, cues: bool, px: u32) {
+    draw_only(c, text, p, form, cues, px, &|_| true);
+}
+
+/// [`draw`] with only the items `keep` passes, and their popups.
+pub fn draw_only(
+    c: &mut Canvas,
+    text: &TextRenderer,
+    p: &Paint,
+    form: &Form,
+    cues: bool,
+    px: u32,
+    keep: &dyn Fn(&Item) -> bool,
+) {
     let Paint { cs, s, .. } = *p;
     form.drawn_with(p);
     form.rendered.px.set(px);
@@ -162,6 +175,9 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, form: &Form, cues: b
     let waiting = form.arm_waits();
     let default = form.default_button();
     for (i, it) in form.items.iter().enumerate() {
+        if !keep(it) {
+            continue;
+        }
         let focused = form.focus == Some(i) && it.focusable();
         let cue = focused && cues;
         let keyed = focused && p.active && form.keyed;
@@ -619,7 +635,7 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, form: &Form, cues: b
             None => draw_item(c),
         }
     }
-    draw_open_popups(c, text, p, form, px);
+    draw_open_popups(c, text, p, form, px, keep);
     if let (Some(text), Some(at)) = (form.label_tip(), form.point) {
         c.report_tip(crate::raster::ReportedTip { text, at });
     }
@@ -697,12 +713,22 @@ pub fn draw_tip(c: &mut Canvas, text: &TextRenderer, theme: &Theme) -> Option<Re
 /// The form's open popups, which [`draw`] puts over the other controls. A host drawing its
 /// own control over the form draws them again after it.
 pub fn draw_popups(c: &mut Canvas, text: &TextRenderer, p: &Paint, form: &Form, px: u32) {
-    draw_open_popups(c, text.dialog(form.font), p, form, px);
+    draw_open_popups(c, text.dialog(form.font), p, form, px, &|_| true);
 }
 
-fn draw_open_popups(c: &mut Canvas, text: &TextRenderer, p: &Paint, form: &Form, px: u32) {
+fn draw_open_popups(
+    c: &mut Canvas,
+    text: &TextRenderer,
+    p: &Paint,
+    form: &Form,
+    px: u32,
+    keep: &dyn Fn(&Item) -> bool,
+) {
     form.drawn_with(p);
     for (i, it) in form.items.iter().enumerate() {
+        if !keep(it) {
+            continue;
+        }
         match &it.control {
             Control::Combo(combo) if combo.open.is_some() && !form.hosted => {
                 let lay = form.combo_layout(i, combo, form.at(it));

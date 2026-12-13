@@ -30,7 +30,7 @@ use crate::trackbar::{self, TrackBar};
 
 pub use consent::{ARM as CONSENT_ARM, Arm};
 pub(crate) use draw::greyed_field_scheme;
-pub use draw::{draw, draw_popups, draw_tip};
+pub use draw::{draw, draw_only, draw_popups, draw_tip};
 use field::FieldDrop;
 pub(crate) use field::visible_from;
 pub use field::{FieldLanding, FocusedEdit};
