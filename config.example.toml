@@ -79,7 +79,9 @@ theme = "hicolor"            # freedesktop icon theme for menus, taskbar, captio
 
 [toolkits]                   # how GTK and Qt programs look
 # gtk_theme = "auto"         # a GTK theme's name, handed to GTK3 and GTK4 through the
-#                            # portal; "auto" is Adwaita, Adwaita-dark under a dark look;
+#                            # portal, and to X11 GTK programs with the icon theme and
+#                            # font through XSETTINGS; "auto" is Adwaita, Adwaita-dark
+#                            # under a dark look;
 #                            # "reprise" is Adwaita (GTK3) and GTK4's own theme in the
 #                            # look's colours, with Classic's 3D edges under Classic
 #                            # (its check boxes and radio buttons grown with

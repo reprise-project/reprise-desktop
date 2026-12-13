@@ -79,6 +79,8 @@ pub struct Xwayland {
     /// The whole scale the running server's programs were told through `Xft.dpi` and XSETTINGS;
     /// None when none was.
     told: Option<u32>,
+    /// The look the running server's programs were told through XSETTINGS.
+    look: Option<Vec<(&'static str, xsettings::Setting)>>,
     /// The Xwayland server's pid, which End Program never kills; 0 while
     /// none is known.
     pid: i32,
@@ -143,6 +145,7 @@ impl Xwayland {
             helper: None,
             client: None,
             told: None,
+            look: None,
             pid: 0,
             pidfd: None,
             sockets: None,
@@ -354,6 +357,9 @@ fn spawn(state: &mut State) {
                             .and_then(|p| i32::try_from(p).ok())
                             .unwrap_or(0);
                         state.xwayland.helper = start_helper(state, display_number);
+                        state.xwayland.look = None;
+                        let look = crate::tray::settings::Appearance::live(state);
+                        state.sync_x11_look(&look);
                         state.xwayland.told = None;
                         state.sync_x11_dpi();
                         state.selections_to_new_x11();
@@ -1141,13 +1147,7 @@ impl XwmHandler for State {
         match self.mapped_x11(&window) {
             Some(id) => {
                 if !self.layout_holds(id) && (cw, ch) != (last.size.w, last.size.h) {
-                    // A commit at a kept X size after the program's own ask is still no size of
-                    // its own.
-                    let kept = self.win(id).and_then(|x| x.x11_kept);
-                    self.request_size_kept(id, cw, ch);
-                    if let Some(win) = self.win_mut(id) {
-                        win.x11_kept = kept;
-                    }
+                    self.x11_asks(id, (cw, ch));
                 }
             }
             None => {

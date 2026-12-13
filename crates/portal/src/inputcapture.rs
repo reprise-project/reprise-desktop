@@ -185,7 +185,10 @@ impl InputCapture {
             session_handle.as_str()
         );
         let id = app_id.clone();
-        let parent = crate::dialog::parent_handle(&parent_window);
+        let owner =
+            crate::dialog::Parent::resolve(&self.frontend, &self.link, &handle, &parent_window)
+                .await;
+        let parent = owner.handle.clone();
         let sandboxed = self.frontend.sandboxed_app(handle.as_str()).await;
         let ok = crate::with_request(server, &handle, &asker, &app_id, None, move |cancel| {
             permit(&id, sandboxed, caps, parent, cancel)

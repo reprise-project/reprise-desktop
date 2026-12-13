@@ -28,6 +28,8 @@ const WRITE: &str = "rw ";
 
 pub struct Usb {
     pub frontend: crate::Frontend,
+    /// Exports an `x11:` parent window (`dialog::Parent`).
+    pub link: Option<crate::inputlink::Link>,
     pub ask: Ask,
 }
 
@@ -120,9 +122,12 @@ impl Usb {
             return Err(crate::RESPONSE_OTHER);
         }
         let devices: Vec<Device> = devices.into_iter().map(device).collect();
+        let parent =
+            crate::dialog::Parent::resolve(&self.frontend, &self.link, handle, &parent_window)
+                .await;
         let asked = Asked {
             sandboxed: self.frontend.sandboxed_app(handle.as_str()).await,
-            parent: crate::dialog::parent_handle(&parent_window),
+            parent: parent.handle.clone(),
             app_id: app_id.clone(),
             devices: devices.clone(),
         };
@@ -422,8 +427,12 @@ mod tests {
             return None;
         };
         zbus::block_on(async {
-            let (client, portal) =
-                crate::tests::portal_with(&bus, |frontend| Usb { frontend, ask }).await;
+            let (client, portal) = crate::tests::portal_with(&bus, |frontend| Usb {
+                frontend,
+                link: None,
+                ask,
+            })
+            .await;
             let handle = "/org/freedesktop/portal/desktop/request/1_1/usb0";
             let path = ObjectPath::try_from(handle).unwrap();
             let options: HashMap<String, OwnedVariant> = HashMap::new();

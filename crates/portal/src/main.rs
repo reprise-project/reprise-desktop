@@ -469,6 +469,10 @@ impl<'a> Served<'a> {
         Self::under(REQUEST_PREFIX, server, handle, asker, app_id).await
     }
 
+    pub(crate) fn handle(&self) -> &str {
+        self.handle.as_str()
+    }
+
     /// [`Served::new`] for a call whose handles the frontend puts below `prefix`.
     pub(crate) async fn under(
         prefix: &str,
@@ -850,7 +854,9 @@ impl ScreenCast {
         let asker = self.frontend.check(&hdr).await?;
         let request = Served::new(server, &handle, &asker, &app_id).await?;
         let key = session_handle.to_string();
-        let parent = dialog::parent_handle(&parent_window);
+        let owner =
+            dialog::Parent::resolve(&self.frontend, &self.link, request.handle(), &parent_window)
+                .await;
         let caller = trusted::session_caller(conn, &key).await;
         let pick = match caller {
             Some(pid) if recorder_granted(pid, self.link.as_ref()).await => {
@@ -865,7 +871,7 @@ impl ScreenCast {
             conn,
             &key,
             &app_id,
-            parent,
+            owner.handle.clone(),
             pick,
             inputlink::live(&self.link),
         );
@@ -1616,6 +1622,7 @@ async fn serve(
             PATH,
             access::Access {
                 frontend: frontend(),
+                link: link.clone(),
             },
         )
         .serve_at(
@@ -1625,7 +1632,7 @@ async fn serve(
                 link: link.clone(),
             },
         )
-        .serve_at(PATH, appchooser::AppChooser::new(frontend()))
+        .serve_at(PATH, appchooser::AppChooser::new(frontend(), link.clone()))
         .serve_at(
             PATH,
             notification::Notification {
@@ -1644,7 +1651,7 @@ async fn serve(
             PATH,
             background::Background {
                 frontend: frontend(),
-                link,
+                link: link.clone(),
                 ask: permit::ask_with,
             },
         )
@@ -1652,6 +1659,7 @@ async fn serve(
             PATH,
             wallpaper::Wallpaper {
                 frontend: frontend(),
+                link: link.clone(),
                 read: wallpaper::read_picture,
                 open: Default::default(),
             },
@@ -1667,6 +1675,7 @@ async fn serve(
             PATH,
             account::Account {
                 frontend: frontend(),
+                link: link.clone(),
                 whoami: account::whoami,
             },
         )
@@ -1674,12 +1683,14 @@ async fn serve(
             PATH,
             dynamiclauncher::DynamicLauncher {
                 frontend: frontend(),
+                link: link.clone(),
             },
         )
         .serve_at(
             PATH,
             usb::Usb {
                 frontend: frontend(),
+                link,
                 ask: usb::permit,
             },
         )
@@ -1783,7 +1794,7 @@ fn main() {
     }
     log::info!("serving {BUS_NAME}: source types {source_types}");
     // The compositor's input link backs RemoteDesktop, InputCapture,
-    // GlobalShortcuts, Background, PickColor and X11 file dialog parents; without it those answer
+    // GlobalShortcuts, Background, PickColor and X11 dialog parents; without it those answer
     // but grant nothing.
     let link = match inputlink::Link::start() {
         Ok(l) => Some(l),

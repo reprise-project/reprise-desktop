@@ -59,6 +59,9 @@ pub struct Appearance {
     /// GTK's font name (family list and size in points) at the text size of
     /// 100%: GTK scales it by `text-scaling-factor`.
     pub font_name: String,
+    /// GTK's font name at the text size in force, for X11, where GTK reads no
+    /// `text-scaling-factor`.
+    pub x11_font_name: String,
     pub text_size: u32,
     pub double_click_ms: i32,
     /// `[toolkits] gtk_theme`, "auto", "reprise" or a theme's name.
@@ -111,6 +114,7 @@ impl Appearance {
             cursor_theme,
             cursor_size: cursor_size as i32,
             font_name: font_name(&cfg.theme.fonts, cfg.accessibility.text_factor()),
+            x11_font_name: font_name(&cfg.theme.fonts, 1.0),
             text_size: cfg.accessibility.text_size,
             double_click_ms: cfg.theme.metrics.double_click_ms,
             gtk_theme: cfg.toolkits.gtk_theme.clone(),
@@ -144,7 +148,7 @@ impl Appearance {
 
     /// Whether GTK reads the generated theme with Classic's edges
     /// (`reprisekit::toolkit::gtk3_css`).
-    fn classic_gtk_theme(&self) -> bool {
+    pub(crate) fn classic_gtk_theme(&self) -> bool {
         self.interface == Interface::Classic
             && self.gtk_theme == crate::config::TOOLKIT_REPRISE
             && self.gtk_generated.is_some()
