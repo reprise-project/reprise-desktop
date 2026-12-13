@@ -1978,6 +1978,7 @@ mod tests {
             path: "/settings/3".into(),
             id: id.into(),
             transient: false,
+            ..Default::default()
         });
         d
     }
@@ -2131,6 +2132,7 @@ mod tests {
             path: "/settings/9".into(),
             id: "Office".into(),
             transient: false,
+            ..Default::default()
         });
         f.refresh(&other, None);
         let typed = reprisekit::textedit::EditKey::Insert("Office".into());

@@ -52,6 +52,10 @@ pub enum Outcome {
     Disable,
     Repair,
     ViewWireless,
+    /// Support's Details...: the device's addresses in a box.
+    Details,
+    /// General's Properties...: the TCP/IP sheet of the device's profile.
+    Properties,
     Close,
 }
 
@@ -113,6 +117,7 @@ impl Status {
             g.set_text("duration", &duration_text(self.since, Instant::now()));
         }
         g.set_text("speed", &speed_row(d));
+        g.set_enabled("properties", tcp_ip_profile(d).is_some());
         if self.wifi {
             // A radio hosting a hotspot has no signal of its own: its row names the hotspot.
             match d.hotspot_summary() {
@@ -145,6 +150,7 @@ impl Status {
         p.set_text("mask", &mask);
         p.set_text("gateway", &gateway);
         p.set_lines("note", &note(d));
+        p.set_enabled("details", d.managed && d.state == nm::State::Connected);
     }
 
     /// The device's counters read at `now` fill the Bytes row and bring Duration up to `now`; from
@@ -171,6 +177,8 @@ impl Status {
             propsheet::Event::Page(_, form::Event::Pressed("view_wireless")) => {
                 Outcome::ViewWireless
             }
+            propsheet::Event::Page(_, form::Event::Pressed("details")) => Outcome::Details,
+            propsheet::Event::Page(_, form::Event::Pressed("properties")) => Outcome::Properties,
             _ => Outcome::None,
         }
     }
@@ -178,6 +186,13 @@ impl Status {
     pub fn window_title(d: &nm::Device) -> String {
         tr!("status-title", name = d.name())
     }
+}
+
+/// The profile Properties... edits: a wired device's saved one, kept on disk, with an IPv4 method
+/// the TCP/IP sheet knows.
+pub fn tcp_ip_profile(d: &nm::Device) -> Option<(&nm::Profile, &nm::ProfileIp4)> {
+    let p = d.renamable().filter(|_| d.kind == nm::Kind::Wired)?;
+    Some((p, p.ip4.as_ref()?))
 }
 
 /// `icon` (with the padlock when `vpn`) at `px` as interface `i` draws it in the notification
@@ -405,13 +420,16 @@ mod tests {
             carrier: true,
             speed_mbit: 100,
             connected_since: Some(Instant::now()),
+            mac: "52:54:00:12:34:56".into(),
             ip4: Some(nm::Ip4 {
                 addr: "192.168.1.241".into(),
                 prefix: 24,
                 gateway: "192.168.1.1".into(),
                 dns: vec!["192.168.1.1".into()],
                 dhcp: true,
+                lease: None,
             }),
+            ip6: vec![],
             wifi: None,
             hotspot: None,
             hotspot_clients: None,
@@ -846,6 +864,76 @@ mod tests {
         assert_eq!(picture_of(g, "signal").width as i32, signalbars::WIDTH);
     }
 
+    fn live(page: &Form, id: &str) -> bool {
+        match &page.item(id).unwrap().control {
+            Control::Button { enabled, .. } => *enabled,
+            other => panic!("{id} is {other:?}"),
+        }
+    }
+
+    #[test]
+    fn details_is_live_while_the_device_is_connected() {
+        let mut d = wired();
+        let mut s = Status::new(&d, Interface::Classic);
+        assert!(live(&s.sheet.pages[TAB_SUPPORT], "details"));
+        d.state = nm::State::Disconnected;
+        s.refresh(&d);
+        assert!(!live(&s.sheet.pages[TAB_SUPPORT], "details"));
+    }
+
+    #[test]
+    fn properties_is_live_for_a_wired_profile_kept_on_disk() {
+        let profile = |transient, ip4| nm::Profile {
+            path: "/settings/1".into(),
+            id: "Wired connection 1".into(),
+            transient,
+            ip4,
+        };
+        let dhcp = Some(nm::ProfileIp4::default());
+        for (d, want, why) in [
+            (wired(), false, "no profile"),
+            (
+                nm::Device {
+                    profile: Some(profile(false, dhcp.clone())),
+                    ..wired()
+                },
+                true,
+                "a saved DHCP profile",
+            ),
+            (
+                nm::Device {
+                    profile: Some(profile(true, dhcp.clone())),
+                    ..wired()
+                },
+                false,
+                "a profile held in memory",
+            ),
+            (
+                nm::Device {
+                    profile: Some(profile(false, None)),
+                    ..wired()
+                },
+                false,
+                "a method the sheet does not edit",
+            ),
+            (
+                nm::Device {
+                    profile: Some(profile(false, dhcp.clone())),
+                    ..wireless()
+                },
+                false,
+                "a radio",
+            ),
+        ] {
+            let s = Status::new(&d, Interface::Classic);
+            assert_eq!(
+                live(&s.sheet.pages[TAB_GENERAL], "properties"),
+                want,
+                "{why}"
+            );
+        }
+    }
+
     #[test]
     fn the_sheet_opens_with_the_focus_on_close() {
         let s = Status::new(&wired(), Interface::Classic);
@@ -867,7 +955,8 @@ mod tests {
         assert_eq!(press(&mut s, "disable"), Outcome::Disable);
         assert_eq!(press(&mut s, "view_wireless"), Outcome::ViewWireless);
         assert_eq!(press(&mut s, "repair"), Outcome::Repair);
-        assert_eq!(press(&mut s, "properties"), Outcome::None);
+        assert_eq!(press(&mut s, "properties"), Outcome::Properties);
+        assert_eq!(press(&mut s, "details"), Outcome::Details);
         assert_eq!(s.event(propsheet::Event::Ok), Outcome::Close);
         assert_eq!(s.event(propsheet::Event::Cancel), Outcome::Close);
         assert_eq!(s.event(propsheet::Event::Redraw), Outcome::Redraw);

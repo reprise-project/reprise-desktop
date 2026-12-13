@@ -57,6 +57,33 @@ pub struct Ip4 {
     pub gateway: String,
     pub dns: Vec<String>,
     pub dhcp: bool,
+    /// The DHCP lease the address came with, when the client reported one.
+    pub lease: Option<Lease>,
+}
+
+/// A DHCP lease from the device's `Dhcp4Config` options: when it was obtained and expires, in
+/// seconds since the epoch, and the server that gave it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Lease {
+    pub obtained: i64,
+    pub expires: i64,
+    pub server: String,
+}
+
+/// One address from the device's `IP6Config`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Ip6 {
+    pub addr: String,
+    pub prefix: u8,
+}
+
+impl Ip6 {
+    /// An address in fe80::/10.
+    pub fn link_local(&self) -> bool {
+        self.addr
+            .parse::<std::net::Ipv6Addr>()
+            .is_ok_and(|a| a.segments()[0] & 0xffc0 == 0xfe80)
+    }
 }
 
 pub fn subnet_mask(prefix: u8) -> String {
@@ -238,7 +265,10 @@ pub struct Device {
     /// When the device last entered `Connected`, as its oldest global address dates it; the
     /// status window's Duration counts from here and is blank when it is None.
     pub connected_since: Option<Instant>,
+    /// `HwAddress`: the address the device uses now.
+    pub mac: String,
     pub ip4: Option<Ip4>,
+    pub ip6: Vec<Ip6>,
     pub wifi: Option<Wifi>,
     pub hotspot: Option<String>,
     /// Devices joined to the hotspot; None when that is not known.
@@ -255,6 +285,132 @@ pub struct Profile {
     /// NetworkManager holds it in memory for an externally configured device or as a volatile
     /// profile ([`transient`]); a rename would save it to disk, so Rename is greyed.
     pub transient: bool,
+    /// Its `ipv4` setting, None when the method is neither `auto` nor `manual`.
+    pub ip4: Option<ProfileIp4>,
+}
+
+/// A profile's IPv4 setting as the TCP/IP Properties sheet edits it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ProfileIp4 {
+    /// `method` is `manual`, else `auto`.
+    pub manual: bool,
+    /// The first of `address-data`, empty under `auto`; [`with_ip4`] keeps the later ones.
+    pub addr: String,
+    pub prefix: u8,
+    /// Empty under `auto`, where [`with_ip4`] keeps the profile's own.
+    pub gateway: String,
+    /// The name servers the profile names itself; under `auto` with `own_dns` off they are
+    /// added to the ones DHCP gives.
+    pub dns: Vec<String>,
+    /// `ignore-auto-dns`, or `manual`: only `dns` is used.
+    pub own_dns: bool,
+}
+
+impl ProfileIp4 {
+    /// `ipv4` from a profile's `GetSettings`; None for a method the sheet does not edit.
+    pub fn read(settings: &HashMap<String, Props>) -> Option<ProfileIp4> {
+        let empty = Props::new();
+        let g = settings.get("ipv4").unwrap_or(&empty);
+        let manual = match text(g, "method").as_str() {
+            "" | "auto" => false,
+            "manual" => true,
+            _ => return None,
+        };
+        let first = dicts(g, "address-data")
+            .into_iter()
+            .next()
+            .filter(|_| manual);
+        // `dns-data` also holds servers `dns` cannot, such as one with a DoT server name.
+        let dns = match g.get("dns-data") {
+            Some(v) => Vec::<String>::try_from(v.clone()).unwrap_or_default(),
+            None => (g.get("dns"))
+                .and_then(|v| Vec::<u32>::try_from(v.clone()).ok())
+                .unwrap_or_default()
+                .iter()
+                .map(|n| std::net::Ipv4Addr::from(n.to_ne_bytes()).to_string())
+                .collect(),
+        };
+        Some(ProfileIp4 {
+            manual,
+            addr: first
+                .as_ref()
+                .map(|a| text(a, "address"))
+                .unwrap_or_default(),
+            prefix: first
+                .as_ref()
+                .map_or(0, |a| uint(a, "prefix").min(32) as u8),
+            gateway: if manual {
+                text(g, "gateway")
+            } else {
+                String::new()
+            },
+            dns,
+            own_dns: manual || flag(g, "ignore-auto-dns"),
+        })
+    }
+}
+
+/// `current` (a profile's `GetSettings`) with its `ipv4` method and name servers set from `ip4`;
+/// routes and every other setting stay. Under `manual` the typed address and gateway replace the
+/// first of `address-data` and the gateway, and the later addresses stay. An `auto` profile keeps
+/// its addresses and gateway; going from `manual` to `auto` drops them. The name servers are
+/// written in the form the profile holds them, `dns-data` when it has one, else `dns`.
+pub fn with_ip4(current: HashMap<String, Props>, ip4: &ProfileIp4) -> crate::wg::Settings {
+    use zbus::Variant;
+    let empty = Props::new();
+    let old = current.get("ipv4").unwrap_or(&empty);
+    let was_manual = text(old, "method") == "manual";
+    let dns_data = old.contains_key("dns-data");
+    // Under `auto` no address is the typed one, so every address is a later one.
+    let extra: Vec<Props> = dicts(old, "address-data")
+        .into_iter()
+        .skip(usize::from(was_manual))
+        .filter(|a| text(a, "address") != ip4.addr)
+        .collect();
+    let mut out = owned_to_values(current);
+    let g = out.entry("ipv4".into()).or_default();
+    for k in ["method", "dns", "dns-data", "ignore-auto-dns"] {
+        g.remove(k);
+    }
+    // NetworkManager reads the old `addresses` form in place of `address-data`.
+    if ip4.manual || was_manual {
+        for k in ["addresses", "address-data", "gateway"] {
+            g.remove(k);
+        }
+    }
+    let method = if ip4.manual { "manual" } else { "auto" };
+    g.insert("method".into(), Variant::from(method));
+    if ip4.manual {
+        let addr = HashMap::from([
+            ("address".to_string(), Variant::from(ip4.addr.clone())),
+            ("prefix".to_string(), Variant::from(u32::from(ip4.prefix))),
+        ]);
+        let extra = extra.into_iter().map(|a| {
+            (a.into_iter())
+                .map(|(k, v)| (k, Variant::from(v)))
+                .collect::<HashMap<_, _>>()
+        });
+        let addrs: Vec<_> = std::iter::once(addr).chain(extra).collect();
+        g.insert("address-data".into(), Variant::from(addrs));
+        if !ip4.gateway.is_empty() {
+            g.insert("gateway".into(), Variant::from(ip4.gateway.clone()));
+        }
+    }
+    if dns_data {
+        g.insert("dns-data".into(), Variant::from(ip4.dns.clone()));
+    } else {
+        // An IPv4 server is a u32 in network byte order: the octets as they sit in memory.
+        let dns: Vec<u32> = (ip4.dns.iter())
+            .filter_map(|d| d.parse::<std::net::Ipv4Addr>().ok())
+            .map(|ip| u32::from_ne_bytes(ip.octets()))
+            .collect();
+        g.insert("dns".into(), Variant::from(dns));
+    }
+    g.insert(
+        "ignore-auto-dns".into(),
+        Variant::from(!ip4.manual && ip4.own_dns),
+    );
+    out
 }
 
 /// Whether a profile's `Flags` mark it VOLATILE (0x4) or EXTERNAL (0x8).
@@ -416,6 +572,9 @@ pub struct DeviceProps {
     pub wired: Option<Props>,
     pub wireless: Option<Props>,
     pub ip4: Option<Props>,
+    pub ip6: Option<Props>,
+    /// The `Options` of the device's `Dhcp4Config`.
+    pub dhcp4: Option<Props>,
     pub aps: Vec<(String, Props)>,
     pub known_ssids: HashMap<Ssid, Saved>,
     pub active_ap: Option<String>,
@@ -498,7 +657,18 @@ pub fn fold_device(props: &DeviceProps) -> Device {
         carrier: kind == Kind::Wifi || flag(&wired, "Carrier"),
         speed_mbit,
         connected_since: None,
-        ip4: props.ip4.as_ref().and_then(|m| fold_ip4(m, props.dhcp)),
+        mac: text(&props.device, "HwAddress"),
+        ip4: (props.ip4.as_ref()).and_then(|m| fold_ip4(m, props.dhcp, props.dhcp4.as_ref())),
+        ip6: (props.ip6.as_ref())
+            .map(|m| {
+                (dicts(m, "AddressData").iter())
+                    .map(|a| Ip6 {
+                        addr: text(a, "address"),
+                        prefix: uint(a, "prefix").min(128) as u8,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
         wifi: (kind == Kind::Wifi).then(|| fold_wifi(props)),
         hotspot: props.hotspot.clone(),
         hotspot_clients: None,
@@ -506,7 +676,7 @@ pub fn fold_device(props: &DeviceProps) -> Device {
     }
 }
 
-fn fold_ip4(props: &Props, dhcp: bool) -> Option<Ip4> {
+fn fold_ip4(props: &Props, dhcp: bool, options: Option<&Props>) -> Option<Ip4> {
     let addresses = dicts(props, "AddressData");
     let first = addresses.first()?;
     Some(Ip4 {
@@ -518,6 +688,19 @@ fn fold_ip4(props: &Props, dhcp: bool) -> Option<Ip4> {
             .map(|d| text(d, "address"))
             .collect(),
         dhcp,
+        lease: options.and_then(lease),
+    })
+}
+
+/// The lease in a `Dhcp4Config`'s `Options`, whose values are all strings: `expiry` in seconds
+/// since the epoch, `dhcp_lease_time` in seconds.
+fn lease(options: &Props) -> Option<Lease> {
+    let secs = |k| text(options, k).parse::<i64>().ok();
+    let expires = secs("expiry")?;
+    Some(Lease {
+        obtained: expires - secs("dhcp_lease_time")?,
+        expires,
+        server: text(options, "dhcp_server_identifier"),
     })
 }
 
@@ -783,6 +966,13 @@ pub enum Cmd {
         remember: bool,
         key: Option<Key>,
     },
+    /// A wired profile's TCP/IP Properties: write `ip4` to profile `conn_path`, then have
+    /// `device` take it without dropping the link.
+    SaveIp4 {
+        device: String,
+        conn_path: String,
+        ip4: ProfileIp4,
+    },
     Disable(String),
     Enable(String),
     Repair(String),
@@ -962,6 +1152,12 @@ pub enum NmMsg {
         why: Option<String>,
         /// Saved, with where the key went when that was not where it was asked to go.
         note: Option<String>,
+    },
+    /// [`Cmd::SaveIp4`]'s answer for profile `conn_path`: None once saved, else why not, empty for
+    /// a dismissed password prompt. The sheet waits open for it.
+    Ip4Saved {
+        conn_path: String,
+        why: Option<String>,
     },
     /// A [`Cmd::SaveWireGuard`] or [`Cmd::SavePluginVpn`] of connection `name` that kept a
     /// typed secret elsewhere than asked, with where (`note`).
@@ -1190,6 +1386,7 @@ pub fn wired_profile(
         path: path.to_string(),
         id: settings.get("connection").map(|c| text(c, "id"))?,
         transient: false,
+        ip4: ProfileIp4::read(settings),
     })
 }
 
@@ -1657,6 +1854,7 @@ mod tests {
                 ("State", Variant::from(100u32)),
                 ("Managed", Variant::from(true)),
                 ("Driver", Variant::from("e1000e")),
+                ("HwAddress", Variant::from("52:54:00:12:34:56")),
             ]),
             wired: Some(props(vec![
                 ("Speed", Variant::from(1000u32)),
@@ -1666,6 +1864,18 @@ mod tests {
             ip4: Some(props(vec![
                 ("AddressData", Variant::from(vec![address])),
                 ("Gateway", Variant::from("10.0.0.1")),
+            ])),
+            ip6: Some(props(vec![(
+                "AddressData",
+                Variant::from(vec![props(vec![
+                    ("address", Variant::from("fe80::5054:ff:fe12:3456")),
+                    ("prefix", Variant::from(64u32)),
+                ])]),
+            )])),
+            dhcp4: Some(props(vec![
+                ("expiry", Variant::from("1765620000")),
+                ("dhcp_lease_time", Variant::from("86400")),
+                ("dhcp_server_identifier", Variant::from("10.0.0.1")),
             ])),
             aps: vec![],
             known_ssids: HashMap::new(),
@@ -1689,8 +1899,22 @@ mod tests {
                 gateway: "10.0.0.1".into(),
                 dns: vec![],
                 dhcp: true,
+                lease: Some(Lease {
+                    obtained: 1_765_533_600,
+                    expires: 1_765_620_000,
+                    server: "10.0.0.1".into(),
+                }),
             })
         );
+        assert_eq!(d.mac, "52:54:00:12:34:56");
+        assert_eq!(
+            d.ip6,
+            vec![Ip6 {
+                addr: "fe80::5054:ff:fe12:3456".into(),
+                prefix: 64,
+            }]
+        );
+        assert!(d.ip6[0].link_local());
         assert_eq!(d.wifi, None);
     }
 
@@ -1717,6 +1941,8 @@ mod tests {
             wired: None,
             wireless: Some(props(vec![("Bitrate", Variant::from(130000u32))])),
             ip4: None,
+            ip6: None,
+            dhcp4: None,
             aps: vec![
                 ("/ap/1".to_string(), ap("weak", 30, 0x100)),
                 ("/ap/2".to_string(), ap("strong", 80, 0x200)),
@@ -2381,6 +2607,7 @@ mod tests {
             path: "/S/2".into(),
             id: "Office".into(),
             transient: false,
+            ..Default::default()
         });
         assert_eq!(d.name(), "Office");
     }
@@ -2393,6 +2620,219 @@ mod tests {
         assert_eq!(s["connection"]["uuid"], Variant::from("abcd"));
         assert_eq!(s["ipv4"]["method"], Variant::from("auto"));
         assert_eq!(s.len(), 2, "no group is added");
+    }
+
+    /// A static profile as NetworkManager reads it back, old forms included.
+    fn static_ipv4() -> HashMap<String, Props> {
+        let (_, mut s) = wired_saved("/S/1", "Office");
+        let addr = props(vec![
+            ("address", Variant::from("192.168.1.50")),
+            ("prefix", Variant::from(24u32)),
+        ]);
+        let ns = |a: [u8; 4]| u32::from_ne_bytes(a);
+        s.insert(
+            "ipv4".into(),
+            props(vec![
+                ("method", Variant::from("manual")),
+                ("address-data", Variant::from(vec![addr])),
+                ("addresses", Variant::from(vec![vec![1u32, 24, 2]])),
+                ("gateway", Variant::from("192.168.1.1")),
+                (
+                    "dns",
+                    Variant::from(vec![ns([192, 168, 1, 1]), ns([9, 9, 9, 9])]),
+                ),
+                ("dns-data", Variant::from(vec!["192.168.1.1", "9.9.9.9"])),
+                ("route-metric", Variant::from(100i64)),
+            ]),
+        );
+        s
+    }
+
+    #[test]
+    fn a_profiles_ipv4_reads_as_the_tcp_ip_sheet_shows_it() {
+        assert_eq!(
+            ProfileIp4::read(&static_ipv4()),
+            Some(ProfileIp4 {
+                manual: true,
+                addr: "192.168.1.50".into(),
+                prefix: 24,
+                gateway: "192.168.1.1".into(),
+                dns: vec!["192.168.1.1".into(), "9.9.9.9".into()],
+                own_dns: true,
+            })
+        );
+        let (_, dhcp) = wired_saved("/S/1", "Office");
+        assert_eq!(ProfileIp4::read(&dhcp), Some(ProfileIp4::default()));
+        let mut shared = dhcp.clone();
+        shared.insert(
+            "ipv4".into(),
+            props(vec![("method", Variant::from("shared"))]),
+        );
+        assert_eq!(ProfileIp4::read(&shared), None, "shared is not edited");
+        let mut ignoring = dhcp;
+        ignoring.insert(
+            "ipv4".into(),
+            props(vec![
+                ("method", Variant::from("auto")),
+                ("ignore-auto-dns", Variant::from(true)),
+                ("dns-data", Variant::from(vec!["1.1.1.1"])),
+            ]),
+        );
+        let read = ProfileIp4::read(&ignoring).unwrap();
+        assert!(read.own_dns && !read.manual);
+        assert_eq!(read.dns, ["1.1.1.1"], "dns-data stands in for dns");
+    }
+
+    #[test]
+    fn going_back_to_dhcp_drops_the_address_and_keeps_other_settings() {
+        let s = with_ip4(static_ipv4(), &ProfileIp4::default());
+        let g = &s["ipv4"];
+        assert_eq!(g["method"], Variant::from("auto"));
+        for gone in ["address-data", "addresses", "gateway", "dns"] {
+            assert!(!g.contains_key(gone), "{gone} is dropped");
+        }
+        assert_eq!(g["dns-data"], Variant::from(Vec::<String>::new()));
+        assert_eq!(g["ignore-auto-dns"], Variant::from(false));
+        assert_eq!(g["route-metric"], Variant::from(100i64), "routes stay");
+        assert_eq!(s["connection"]["uuid"], Variant::from("abcd"));
+    }
+
+    #[test]
+    fn a_typed_address_writes_address_data_gateway_and_name_servers() {
+        let (_, dhcp) = wired_saved("/S/1", "Office");
+        let ip4 = ProfileIp4 {
+            manual: true,
+            addr: "10.0.0.5".into(),
+            prefix: 16,
+            gateway: "10.0.0.1".into(),
+            dns: vec!["1.1.1.1".into()],
+            own_dns: true,
+        };
+        let s = with_ip4(dhcp, &ip4);
+        let g = &s["ipv4"];
+        assert_eq!(g["method"], Variant::from("manual"));
+        let addr = HashMap::from([
+            ("address".to_string(), Variant::from("10.0.0.5")),
+            ("prefix".to_string(), Variant::from(16u32)),
+        ]);
+        assert_eq!(g["address-data"], Variant::from(vec![addr]));
+        assert_eq!(g["gateway"], Variant::from("10.0.0.1"));
+        assert_eq!(
+            g["dns"],
+            Variant::from(vec![u32::from_ne_bytes([1, 1, 1, 1])])
+        );
+        let back: HashMap<String, Props> = (s.into_iter())
+            .map(|(k, v)| {
+                let v = v.into_iter().map(|(k, v)| (k, v.try_to_owned().unwrap()));
+                (k, v.collect())
+            })
+            .collect();
+        assert_eq!(ProfileIp4::read(&back), Some(ip4), "reads back as written");
+    }
+
+    #[test]
+    fn a_typed_address_replaces_the_first_and_keeps_later_addresses() {
+        let mut current = static_ipv4();
+        let addr = |a: &str, p: u32| {
+            props(vec![
+                ("address", Variant::from(a.to_string())),
+                ("prefix", Variant::from(p)),
+            ])
+        };
+        current.get_mut("ipv4").unwrap().insert(
+            "address-data".into(),
+            Variant::from(vec![addr("192.168.1.50", 24), addr("10.0.0.5", 8)])
+                .try_to_owned()
+                .unwrap(),
+        );
+        let mut ip4 = ProfileIp4::read(&current).unwrap();
+        ip4.addr = "192.168.1.60".into();
+        let s = with_ip4(current, &ip4);
+        let want = |a: &'static str, p: u32| {
+            HashMap::from([
+                ("address".to_string(), Variant::from(a)),
+                ("prefix".to_string(), Variant::from(p)),
+            ])
+        };
+        assert_eq!(
+            s["ipv4"]["address-data"],
+            Variant::from(vec![want("192.168.1.60", 24), want("10.0.0.5", 8)])
+        );
+    }
+
+    fn owned(s: crate::wg::Settings) -> HashMap<String, Props> {
+        (s.into_iter())
+            .map(|(k, v)| {
+                let v = v.into_iter().map(|(k, v)| (k, v.try_to_owned().unwrap()));
+                (k, v.collect())
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_dhcp_profile_keeps_its_extra_address_and_gateway() {
+        let (_, mut current) = wired_saved("/S/1", "Office");
+        let extra = props(vec![
+            ("address", Variant::from("10.1.1.1")),
+            ("prefix", Variant::from(24u32)),
+        ]);
+        current.insert(
+            "ipv4".into(),
+            props(vec![
+                ("method", Variant::from("auto")),
+                ("address-data", Variant::from(vec![extra])),
+                ("gateway", Variant::from("10.1.1.254")),
+            ]),
+        );
+        let read = ProfileIp4::read(&current).unwrap();
+        assert_eq!(read, ProfileIp4::default(), "the sheet shows DHCP");
+        let mut ip4 = read.clone();
+        ip4.dns = vec!["9.9.9.9".into()];
+        ip4.own_dns = true;
+        let g = owned(with_ip4(current.clone(), &ip4))
+            .remove("ipv4")
+            .unwrap();
+        assert_eq!(g["address-data"], current["ipv4"]["address-data"]);
+        assert_eq!(g["gateway"], current["ipv4"]["gateway"]);
+        let typed = ProfileIp4 {
+            manual: true,
+            addr: "10.0.0.5".into(),
+            prefix: 16,
+            own_dns: true,
+            ..read
+        };
+        let s = with_ip4(current, &typed);
+        let want = |a: &'static str, p: u32| {
+            HashMap::from([
+                ("address".to_string(), Variant::from(a)),
+                ("prefix".to_string(), Variant::from(p)),
+            ])
+        };
+        assert_eq!(
+            s["ipv4"]["address-data"],
+            Variant::from(vec![want("10.0.0.5", 16), want("10.1.1.1", 24)]),
+            "a typed address goes first and the profile's stays"
+        );
+        assert!(!s["ipv4"].contains_key("gateway"));
+    }
+
+    #[test]
+    fn name_servers_a_dns_entry_cannot_hold_stay() {
+        let mut current = static_ipv4();
+        let servers = vec!["1.1.1.1#dns.example", "9.9.9.9", "10.0.0.53#home.example"];
+        current.get_mut("ipv4").unwrap().insert(
+            "dns-data".into(),
+            Variant::from(servers.clone()).try_to_owned().unwrap(),
+        );
+        let mut ip4 = ProfileIp4::read(&current).unwrap();
+        assert_eq!(ip4.dns, servers);
+        ip4.addr = "192.168.1.60".into();
+        let g = owned(with_ip4(current, &ip4)).remove("ipv4").unwrap();
+        assert_eq!(
+            g["dns-data"],
+            Variant::from(servers).try_to_owned().unwrap()
+        );
+        assert!(!g.contains_key("dns"), "dns-data stands for dns");
     }
 
     #[test]

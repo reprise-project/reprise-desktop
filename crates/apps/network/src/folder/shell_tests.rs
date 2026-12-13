@@ -258,6 +258,7 @@ fn organize_renames_a_device_that_has_a_profile() {
         path: "/settings/3".into(),
         id: "Wired connection 1".into(),
         transient: false,
+        ..Default::default()
     });
     let labels: Vec<String> = organize(Some(&Row::Device("/dev/1".into())), &s)
         .into_iter()

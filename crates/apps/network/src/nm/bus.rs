@@ -28,6 +28,8 @@ const WIRED_IFACE: &str = "org.freedesktop.NetworkManager.Device.Wired";
 const WIRELESS_IFACE: &str = "org.freedesktop.NetworkManager.Device.Wireless";
 const AP_IFACE: &str = "org.freedesktop.NetworkManager.AccessPoint";
 const IP4_IFACE: &str = "org.freedesktop.NetworkManager.IP4Config";
+const IP6_IFACE: &str = "org.freedesktop.NetworkManager.IP6Config";
+const DHCP4_IFACE: &str = "org.freedesktop.NetworkManager.DHCP4Config";
 const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 const LOGIND: &str = "org.freedesktop.login1";
 
@@ -330,6 +332,24 @@ fn commands(
 }
 
 fn ran(cmd: &Cmd, result: Result<Option<NmMsg>, Failure>) -> Wake {
+    if let Cmd::SaveIp4 { conn_path, .. } = cmd {
+        let why = match result {
+            Ok(_) => None,
+            Err(Failure::Dismissed) => Some(String::new()),
+            Err(Failure::Text(why)) => {
+                log::warn!("{cmd:?} failed: {why}");
+                Some(why)
+            }
+        };
+        return Wake::Ran {
+            device: cmd_device(cmd).map(str::to_string),
+            error: None,
+            reply: Some(Box::new(NmMsg::Ip4Saved {
+                conn_path: conn_path.clone(),
+                why,
+            })),
+        };
+    }
     if let Cmd::SaveWifi { conn_path, .. } = cmd {
         let (why, note) = match result {
             Ok(Some(NmMsg::WifiSaved { note, .. })) => (None, note),

@@ -162,15 +162,19 @@ pub(super) async fn build(
         let wifi = kind == 2;
         let link_iface = if wifi { WIRELESS_IFACE } else { WIRED_IFACE };
         let ip4_path = object(&props, "Ip4Config");
+        let ip6_path = object(&props, "Ip6Config");
+        let dhcp4_path = object(&props, "Dhcp4Config");
         let read_if = |p: Option<String>, iface| async move {
             match p {
                 Some(p) => get_all(conn, &p, iface).await,
                 None => None,
             }
         };
-        let (link, ip4, ap_paths) = futures_util::join!(
+        let (link, ip4, ip6, dhcp4, ap_paths) = futures_util::join!(
             get_all(conn, &path, link_iface),
             read_if(ip4_path, IP4_IFACE),
+            read_if(ip6_path, IP6_IFACE),
+            read_if(dhcp4_path.clone(), DHCP4_IFACE),
             async {
                 if wifi {
                     paths(conn, &path, WIRELESS_IFACE, "GetAllAccessPoints").await
@@ -183,7 +187,11 @@ pub(super) async fn build(
         let active_ap = wifi
             .then(|| link.as_ref().and_then(|p| object(p, "ActiveAccessPoint")))
             .flatten();
-        let dhcp = object(&props, "Dhcp4Config").is_some();
+        let dhcp = dhcp4_path.is_some();
+        let dhcp4 = dhcp4.and_then(|d| {
+            d.get("Options")
+                .and_then(|v| Props::try_from(v.clone()).ok())
+        });
         let radio = Radio::of(&props, link.as_ref().unwrap_or(&Props::new()));
         let known_ssids = known_on(saved, &radio, me);
         let hotspot = object(&props, "ActiveConnection")
@@ -211,6 +219,8 @@ pub(super) async fn build(
             wired: (!wifi).then(|| link.clone().unwrap_or_default()),
             wireless: wifi.then(|| link.clone().unwrap_or_default()),
             ip4,
+            ip6,
+            dhcp4,
             aps,
             known_ssids,
             active_ap,

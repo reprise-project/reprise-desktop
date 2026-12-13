@@ -229,6 +229,41 @@ status-gateway = Default Gateway:
 status-details = &Details...
 status-repair = &Repair
 
+## The Status sheet's Details box
+details-title = Network Connection Details
+details-heading = Network connection details:
+details-mac = Physical Address
+details-dhcp = DHCP Enabled
+details-ip = IPv4 Address
+details-mask = Subnet Mask
+details-lease-obtained = Lease Obtained
+details-lease-expires = Lease Expires
+details-gateway = Default Gateway
+details-dhcp-server = DHCP Server
+details-dns = DNS Servers
+details-ip6 = IPv6 Address
+details-ip6-link-local = Link-local IPv6 Address
+details-yes = Yes
+details-no = No
+# A lease time: the short date, then the clock.
+details-when = { $date } { $time }
+
+## A wired connection's TCP/IP Properties, from its Status sheet
+ipprops-title = Internet Protocol (TCP/IP) Properties
+ipprops-intro =
+    You can get IP settings assigned automatically if your
+    network supports this. Otherwise, ask your network
+    administrator for the IP settings to use.
+ipprops-auto-ip = &Obtain an IP address automatically
+ipprops-manual-ip = U&se the following IP address:
+ipprops-address = &IP address:
+ipprops-mask = S&ubnet mask:
+ipprops-gateway = &Default gateway:
+ipprops-auto-dns = O&btain DNS server address automatically
+ipprops-manual-dns = Us&e the following DNS server addresses:
+ipprops-dns1 = &Preferred DNS server:
+ipprops-dns2 = &Alternate DNS server:
+
 ## Tray menu and tooltip
 tray-disable = Disa&ble
 tray-enable = Ena&ble
