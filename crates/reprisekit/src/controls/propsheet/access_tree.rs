@@ -11,7 +11,7 @@ impl PropSheet {
     /// The sheet's `access` part: tabs, or the nav row or search field and page list, then the open page as a
     /// panel named by its tab or item, or its label when filtered out, its controls under a
     /// scroll view while the page scrolls, then the sheet's buttons. While the list rests on a link
-    /// the page holds no controls. Returns the panel and the focus.
+    /// the page is named after the link and holds no controls. Returns the panel and the focus.
     pub fn access(
         &self,
         tree: &mut Tree,
@@ -50,10 +50,15 @@ impl PropSheet {
                 (tab, tab, Role::TabPanel)
             }
         };
+        let resting = match &self.nav {
+            Nav::List(list) => self.resting_link().and_then(|k| list.links.get(k)),
+            Nav::Tabs => None,
+        };
         let mut panel = access::node(role, l.page);
-        match page {
-            Some(t) => panel.push_labelled_by(t),
-            None => {
+        match (resting, page) {
+            (Some(link), _) => panel.set_label(link.name.as_str()),
+            (None, Some(t)) => panel.push_labelled_by(t),
+            (None, None) => {
                 if let Some(label) = self.tabs.labels.get(open) {
                     panel.set_label(label.as_str());
                 }

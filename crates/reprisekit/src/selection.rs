@@ -293,14 +293,56 @@ impl TypeAhead {
         self.find_from(names, (single, at), ch, Instant::now())
     }
 
-    /// The search behind [`TypeAhead::find_at`]: one letter from row `starts.0`, a longer prefix
-    /// from row `starts.1`.
+    /// [`TypeAhead::find_any_at`] for a letter typed now.
+    pub fn find_any<'a, R: IntoIterator<Item = &'a str>>(
+        &mut self,
+        rows: impl IntoIterator<Item = R>,
+        from: Option<usize>,
+        ch: char,
+    ) -> Option<usize> {
+        self.find_any_at(rows, from, ch, Instant::now())
+    }
+
+    /// [`TypeAhead::find_at`] on rows that answer to several names: a row matches when any of
+    /// its names starts with the letters typed. Spaces, `/` and `_` count on neither side, as a
+    /// closed combo takes letters and digits alone ("europelon" finds "Europe/London").
+    fn find_any_at<'a, R: IntoIterator<Item = &'a str>>(
+        &mut self,
+        rows: impl IntoIterator<Item = R>,
+        from: Option<usize>,
+        ch: char,
+        now: Instant,
+    ) -> Option<usize> {
+        let rows: Vec<Vec<&str>> = rows.into_iter().map(|r| r.into_iter().collect()).collect();
+        let starts = (from.map_or(0, |f| f + 1), from.unwrap_or(0));
+        self.find_by(rows.len(), starts, ch, now, |k, prefix| {
+            rows[k].iter().any(|name| starts_with_bare(name, prefix))
+        })
+    }
+
+    /// The search behind [`TypeAhead::find_at`] over `names`.
     fn find_from<S: AsRef<str>>(
         &mut self,
         names: impl IntoIterator<Item = S>,
         starts: (usize, usize),
         ch: char,
         now: Instant,
+    ) -> Option<usize> {
+        let names: Vec<S> = names.into_iter().collect();
+        self.find_by(names.len(), starts, ch, now, |k, prefix| {
+            starts_with_lower(names[k].as_ref(), prefix)
+        })
+    }
+
+    /// The row of `n` for `ch` typed at `now`, `matches` telling whether row `k` answers to a
+    /// prefix: one letter from row `starts.0`, a longer prefix from row `starts.1`.
+    fn find_by(
+        &mut self,
+        n: usize,
+        starts: (usize, usize),
+        ch: char,
+        now: Instant,
+        matches: impl Fn(usize, &str) -> bool,
     ) -> Option<usize> {
         if self
             .last
@@ -310,8 +352,6 @@ impl TypeAhead {
         }
         self.last = Some(now);
         self.typed.extend(ch.to_lowercase());
-        let names: Vec<S> = names.into_iter().collect();
-        let n = names.len();
         let first = self.typed.chars().next()?;
         let (prefix, start) = match self.typed.chars().all(|c| c == first) {
             true => (&self.typed[..first.len_utf8()], starts.0),
@@ -319,7 +359,7 @@ impl TypeAhead {
         };
         (0..n)
             .map(|k| (start + k) % n)
-            .find(|&k| starts_with_lower(names[k].as_ref(), prefix))
+            .find(|&k| matches(k, prefix))
     }
 }
 
@@ -332,6 +372,15 @@ pub fn types_ahead(c: char) -> bool {
 fn starts_with_lower(name: &str, prefix: &str) -> bool {
     let mut name = name.chars().flat_map(char::to_lowercase);
     prefix.chars().all(|c| name.next() == Some(c))
+}
+
+/// [`starts_with_lower`] skipping word breaks on both sides; a prefix of breaks alone matches
+/// nothing.
+fn starts_with_bare(name: &str, prefix: &str) -> bool {
+    let word = |c: &char| !matches!(c, ' ' | '/' | '_');
+    let mut name = name.chars().filter(word).flat_map(char::to_lowercase);
+    let mut prefix = prefix.chars().filter(word).peekable();
+    prefix.peek().is_some() && prefix.all(|c| name.next() == Some(c))
 }
 
 fn range_between(a: usize, b: usize) -> std::ops::RangeInclusive<usize> {

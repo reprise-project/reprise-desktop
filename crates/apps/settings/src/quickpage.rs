@@ -53,7 +53,7 @@ pub fn items(a: Area) -> Vec<Item> {
             "taskbar_pinned",
             GX,
             304 + a.dh,
-            &tr!("quickpage-show-the-quick-launch-programs-as"),
+            &tr!("quickpage-show-the-programs-below-as"),
         ),
         Item::new(
             LIST,

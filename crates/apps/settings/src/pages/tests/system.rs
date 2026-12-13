@@ -2274,18 +2274,19 @@ fn the_login_screen_group_pins_its_pixels_in_every_look() {
 #[test]
 fn the_screens_line_names_an_output_the_login_screen_runs_at_100_percent() {
     use repriselogin::machine::{LoginMode, LoginOutput};
-    let screens = |quarters: u8| {
+    let screens_of = |outputs: &[(&str, u8)]| {
         let mut f = login_manager(Area::MIN);
+        let output = |&(name, quarters): &(&str, u8)| LoginOutput {
+            mode: Some(LoginMode {
+                width: 1920,
+                height: 1080,
+                refresh_mhz: None,
+            }),
+            quarters,
+            ..LoginOutput::named(name)
+        };
         let c = repriselogin::machine::MachineConfig {
-            outputs: vec![LoginOutput {
-                mode: Some(LoginMode {
-                    width: 1920,
-                    height: 1080,
-                    refresh_mhz: None,
-                }),
-                quarters,
-                ..LoginOutput::named("Virtual-1")
-            }],
+            outputs: outputs.iter().map(output).collect(),
             ..Default::default()
         };
         show_login(&mut f, &c, &[], None, Default::default());
@@ -2294,7 +2295,16 @@ fn the_screens_line_names_an_output_the_login_screen_runs_at_100_percent() {
             _ => panic!("the Screens line is a label"),
         }
     };
+    let screens = |quarters: u8| screens_of(&[("Virtual-1", quarters)]);
     assert_eq!(screens(8), "The login screen will use 100% on Virtual-1.");
+    assert_eq!(
+        screens_of(&[("HDMI-A-1", 8), ("DP-1", 8)]),
+        "The login screen will use 100% on HDMI-A-1 and 1 more."
+    );
+    assert_eq!(
+        screens_of(&[("HDMI-A-1", 8), ("DP-1", 4), ("DP-2", 8), ("DP-3", 8)]),
+        "The login screen will use 100% on HDMI-A-1 and 2 more."
+    );
     assert_eq!(screens(5), "Screens: 1, from your display settings");
     assert_eq!(screens(4), "Screens: 1, from your display settings");
 }

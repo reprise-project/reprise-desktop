@@ -254,10 +254,7 @@ pub(super) fn ids(p: Page) -> &'static [(&'static str, &'static str)] {
             ("startmenu_power", "menupage-power-button"),
             ("startmenu_programs", "menupage-frequent-programs"),
             ("sm_clear_recent", "menupage-clear-recent-items"),
-            (
-                "taskbar_pinned",
-                "quickpage-show-the-quick-launch-programs-as",
-            ),
+            ("taskbar_pinned", "quickpage-show-the-programs-below-as"),
             ("ql_list", "quickpage-programs"),
             ("ql_add", "quickpage-add"),
             ("ql_remove", "quickpage-remove"),

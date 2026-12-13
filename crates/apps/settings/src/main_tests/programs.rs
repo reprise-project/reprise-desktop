@@ -297,6 +297,27 @@ fn a_programs_taken_keys_name_the_program() {
 }
 
 #[test]
+fn the_high_contrast_shortcut_is_taken_while_it_is_on() {
+    let dir = tmp("high-contrast-taken");
+    let open = |on: bool| {
+        let text = format!("[accessibility]\nhigh_contrast_shortcut = {on}\n");
+        std::fs::write(dir.join("config.toml"), text).unwrap();
+        SettingsApp::open(dir.join("config.toml"), "us".into())
+    };
+    let app = open(true);
+    let typed = model::Shortcut::new("Super+Alt+h", "run", "");
+    let d = crate::shortcutdlg::ShortcutDialog::new(Some(&typed), app.taken_keys(None));
+    assert_eq!(
+        d.conflict().map(|o| o.action.as_str()),
+        Some("High Contrast on and off, set on Text and Keys")
+    );
+    assert!(!d.valid());
+    let app = open(false);
+    let taken = app.taken_keys(None);
+    assert!(!taken.iter().any(|o| o.keys == "Super+Alt+h"), "{taken:?}");
+}
+
+#[test]
 fn a_link_row_starts_its_program_in_its_app_scope_and_settings_stays() {
     use repriseconf::pages::links;
     use std::ffi::OsString;

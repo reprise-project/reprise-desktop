@@ -86,7 +86,7 @@ impl Combo {
                     false
                 }
                 Key::Char(ch) if !edit => {
-                    if let Some(i) = self.typed.find(live_names(&self.items), self.open, ch) {
+                    if let Some(i) = self.typed.find_any(live_names(&self.items), self.open, ch) {
                         self.open = Some(i);
                         self.keep_in_view(i);
                     }
@@ -113,7 +113,7 @@ impl Combo {
             Key::End | Key::PageDown => self.jump(true),
             Key::Char(ch) if ch.is_alphanumeric() && self.enabled => {
                 let names = live_names(&self.items);
-                let Some(i) = self.typed.find(names, Some(self.selected), ch) else {
+                let Some(i) = self.typed.find_any(names, Some(self.selected), ch) else {
                     return Act::None;
                 };
                 if !self.pick(i) {
@@ -131,11 +131,15 @@ impl Combo {
     }
 }
 
-/// The rows' names for type-ahead, a greyed row's empty so no letter lands on it.
-fn live_names(items: &[ListItem]) -> impl Iterator<Item = &str> {
-    items
-        .iter()
-        .map(|it| if it.greyed { "" } else { it.text.as_str() })
+/// The rows' names for type-ahead, its text and [`ListItem::also`]; a greyed row has none so no
+/// letter lands on it.
+fn live_names(items: &[ListItem]) -> impl Iterator<Item = Vec<&str>> {
+    items.iter().map(|it| match it.greyed {
+        true => Vec::new(),
+        false => std::iter::once(it.text.as_str())
+            .chain(it.also.as_deref())
+            .collect(),
+    })
 }
 
 /// Move `lay`'s list from under its field to above it, widened to its longest row and kept inside

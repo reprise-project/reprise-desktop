@@ -150,6 +150,27 @@ fn resting_on_a_link_shows_its_name_over_a_page_cleared_to_the_buttons() {
 }
 
 #[test]
+fn a_page_cleared_under_a_link_is_named_after_the_link() {
+    use crate::access::{ROOT, Tree};
+    let text = TextRenderer::load(&FontConfig::default());
+    let px = Theme::default().fonts.size_px;
+    let mut s = link_sheet();
+    s.tabs.open = 1;
+    s.click(Some(Hit::Tab(1)));
+    let name = |s: &PropSheet| {
+        let mut tree = Tree::window("T", s.size);
+        let (panel, _) = s.access(&mut tree, ROOT, &text, px);
+        tree.get(panel).and_then(|n| tree.name_of(n))
+    };
+    assert_eq!(name(&s).as_deref(), Some("Effects"));
+    s.key(form::Key::Down, None);
+    assert_eq!(s.resting_link(), Some(0));
+    assert_eq!(name(&s).as_deref(), Some("Bluetooth"));
+    s.key(form::Key::Up, None);
+    assert_eq!(name(&s).as_deref(), Some("Effects"));
+}
+
+#[test]
 fn a_page_cleared_under_a_link_takes_no_wheel_and_shows_again_before_a_key_acts() {
     use crate::access::{ROOT, Tree, accesskit::Role};
     let mut s = link_sheet();
@@ -631,8 +652,13 @@ fn a_list_sheets_open_item_names_the_page_it_holds() {
     let mut tree = Tree::window("T", s.size);
     let (panel, focus) = s.access(&mut tree, ROOT, &text, 11);
     assert_eq!(focus, tree.find(Role::ListItem, "Bluetooth..."));
-    let effects = tree.find(Role::ListItem, "Effects").unwrap();
-    assert_eq!(tree.get(panel).unwrap().labelled_by(), &[effects]);
+    let panel = tree.get(panel).unwrap();
+    assert_eq!(
+        panel.label(),
+        Some("Bluetooth"),
+        "the heading the link shows"
+    );
+    assert!(panel.labelled_by().is_empty());
 }
 
 #[test]

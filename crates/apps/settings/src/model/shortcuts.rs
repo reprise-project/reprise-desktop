@@ -86,32 +86,54 @@ fn overridden(b: &Shortcut) -> Option<(&'static str, &'static str)> {
     default_on(&b.keys).or_else(|| DEFAULTS.iter().find(stood).copied())
 }
 
-/// Puts each "none" row on a default's chord in the place of the first bind on no default chord
-/// that holds the default's action, as the file keeps a default given new keys.
+/// Whether a reload puts `action`'s binds on no default chord in the rows of its unbound default
+/// chords: only when they are as many, as the file does not say which bind was which default.
+fn pairs_moved(binds: &[Shortcut], action: &str) -> bool {
+    use repriseconf::keybind::{DEFAULTS, NONE, same};
+    let held = |k: &str| (binds.iter()).any(|b| b.action != NONE && same(&b.keys, k));
+    let unbound = (DEFAULTS.iter())
+        .filter(|&&(k, a)| a == action && !held(k))
+        .count();
+    let off = (binds.iter())
+        .filter(|b| b.action == action && !default_chord(&b.keys))
+        .count();
+    unbound == off
+}
+
+/// Puts each "none" row on a default's chord in the place of a bind on no default chord that
+/// holds the default's action, pairing them in file order, as the file keeps a default given new
+/// keys. An action pairs only under [`pairs_moved`].
 pub(super) fn place_moved(binds: &mut Vec<Shortcut>) {
-    let mut i = 0;
-    while i < binds.len() {
-        let b = &binds[i];
-        let def = (b.action == repriseconf::keybind::NONE)
-            .then(|| default_on(&b.keys))
-            .flatten();
-        let moved = def.and_then(|(_, action)| {
-            (binds.iter()).position(|m| {
-                m.stands_for.is_none() && m.action == action && !default_chord(&m.keys)
-            })
-        });
-        if let (Some((keys, _)), Some(j)) = (def, moved) {
-            let mut m = binds.remove(j);
-            m.stands_for = Some(keys);
-            i -= usize::from(j < i);
-            binds[i] = m;
+    let mut taken = Vec::new();
+    for action in ACTIONS {
+        if !pairs_moved(binds, action) {
+            continue;
         }
-        i += 1;
+        let nones = (binds.iter().enumerate()).filter_map(|(i, b)| {
+            let def = (b.action == repriseconf::keybind::NONE).then(|| default_on(&b.keys));
+            def.flatten()
+                .filter(|&(_, a)| a == action)
+                .map(|(k, _)| (i, k))
+        });
+        let off = (binds.iter().enumerate())
+            .filter(|(_, b)| b.action == action && !default_chord(&b.keys))
+            .map(|(j, _)| j);
+        for ((i, k), j) in nones.zip(off).collect::<Vec<_>>() {
+            binds[i] = Shortcut {
+                stands_for: Some(k),
+                ..binds[j].clone()
+            };
+            taken.push(j);
+        }
+    }
+    taken.sort_unstable();
+    for j in taken.into_iter().rev() {
+        binds.remove(j);
     }
 }
 
-/// Row `i` edited to `sc`: a default's row given new keys stands for the default's chord while
-/// no other row holds it.
+/// Row `i` edited to `sc`: a default's row given new keys on no default's chord stands for the
+/// default's chord while no other row holds it and [`place_moved`] would pair it on a reload.
 pub fn replace(s: &mut Settings, i: usize, mut sc: Shortcut) {
     use repriseconf::keybind::same;
     let old = &s.shortcuts[i];
@@ -122,8 +144,15 @@ pub fn replace(s: &mut Settings, i: usize, mut sc: Shortcut) {
             .map(|(k, _)| k)
             .filter(|k| !others_on(k))
     });
-    sc.stands_for = stood.filter(|k| !same(k, &sc.keys));
+    sc.stands_for = stood.filter(|k| !same(k, &sc.keys) && !default_chord(&sc.keys));
     s.shortcuts[i] = sc;
+    let stood_action = s.shortcuts[i]
+        .stands_for
+        .and_then(default_on)
+        .map(|(_, a)| a);
+    if stood_action.is_some_and(|a| !pairs_moved(&s.shortcuts, a)) {
+        s.shortcuts[i].stands_for = None;
+    }
 }
 
 pub fn check_keys(keys: &str) -> Result<(), String> {

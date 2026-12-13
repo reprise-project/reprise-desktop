@@ -5,6 +5,7 @@ use crate::{SettingsApp, layoutdlg, model, pages, shortcutdlg};
 use repriseapp::keys::form_input;
 use repriseapp::{Ctx, Event, Reply};
 use reprisekit::controls::listview;
+use reprisekit::tr;
 
 impl SettingsApp {
     pub(crate) fn fill_shortcuts(&mut self) {
@@ -15,7 +16,8 @@ impl SettingsApp {
         pages::show_keys(&mut self.sheet, &self.want.shortcuts);
     }
 
-    /// Every key taken but `row`'s; a program's is under its list text so the conflict note names it.
+    /// Every key taken but `row`'s; a program's is under its list text so the conflict note names
+    /// it, as is the High Contrast shortcut while it is on, which the desktop takes before any bind.
     pub(crate) fn taken_keys(&self, row: Option<model::Row>) -> Vec<model::Shortcut> {
         let binds = (self.want.shortcuts.iter().enumerate())
             .filter(|(i, _)| row != Some(model::Row::Bind(*i)))
@@ -31,7 +33,11 @@ impl SettingsApp {
             .map(|(_, p)| {
                 model::Shortcut::new(&p.keys, &model::program_text(p, &name(&p.app)), "")
             });
-        binds.chain(programs).collect()
+        let high_contrast = self.want.high_contrast_shortcut.then(|| {
+            let what = tr!("keyboardhost-high-contrast", page = Page::TextKeys.label());
+            model::Shortcut::new("Super+Alt+h", &what, "")
+        });
+        binds.chain(programs).chain(high_contrast).collect()
     }
 
     pub(crate) fn open_shortcut(&mut self, row: Option<usize>) {

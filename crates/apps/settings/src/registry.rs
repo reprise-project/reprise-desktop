@@ -629,7 +629,7 @@ mod tests {
     }
 
     /// At every text size, in each look and face, what each page draws keeps to its own box: no
-    /// control or label's text covers another, a check box's or radio's label included. The pages
+    /// control or label's text covers another, and no check box's or radio's label is cut. The pages
     /// are laid out at the smallest and the default size and, from 125%, where a 720-line screen
     /// cuts the window short, narrowed for the page's scrollbar ([`Area::shown`]).
     #[test]
@@ -658,7 +658,21 @@ mod tests {
             for a in areas {
                 for (p, f) in every_page(a) {
                     f.drawn_with(&theme.paint());
-                    f.overflows(text, px);
+                    let at = format!("{} at {}", p.label(), a.w);
+                    let choice = |id| {
+                        (f.items.iter()).any(|it| {
+                            it.id == id
+                                && matches!(
+                                    it.control,
+                                    Control::Check { .. } | Control::Radio { .. }
+                                )
+                        })
+                    };
+                    for (id, by) in f.overflows(text, px) {
+                        if choice(id) {
+                            clashes.push((format!("{at}: label cut"), id, by));
+                        }
+                    }
                     let placed: Vec<(Rect, bool)> = (f.items.iter())
                         .map(|it| {
                             let r = f.rect(it.id).unwrap();
@@ -666,12 +680,25 @@ mod tests {
                         })
                         .collect();
                     // A check box's or radio's label is cut at the next control on its row and
-                    // inside its group box, as the form draws it.
+                    // inside its group box, as the form draws it. A blank, a rule or an empty
+                    // rect stops no label.
+                    let stops: Vec<bool> = (f.items.iter().zip(&placed))
+                        .map(|(it, &(r, group))| {
+                            let apart = matches!(
+                                it.control,
+                                Control::Blank
+                                    | Control::GroupTitle(_)
+                                    | Control::Separator
+                                    | Control::Rule
+                            );
+                            !group && !apart && !r.is_empty()
+                        })
+                        .collect();
                     let cut = |r: Rect| {
-                        let next = (placed.iter())
-                            .filter(|&&(o, group)| !group && o.x > r.x && o.y < r.bottom())
-                            .filter(|&&(o, _)| r.y < o.bottom())
-                            .map(|&(o, _)| o.x);
+                        let next = (placed.iter().zip(&stops))
+                            .filter(|&(&(o, _), &stop)| stop && o.x > r.x && o.y < r.bottom())
+                            .filter(|&(&(o, _), _)| r.y < o.bottom())
+                            .map(|(&(o, _), _)| o.x);
                         let group = (placed.iter())
                             .filter(|&&(g, group)| group && inside(r, g))
                             .map(|&(g, _)| g.right() - theme.text.len(2));
@@ -705,8 +732,7 @@ mod tests {
                                 (false, true) => overlap(r, o) && !inside(r, interior(o)),
                             };
                             if clash {
-                                let at = format!("{} at {}: {id} {r:?} covers", p.label(), a.w);
-                                clashes.push((at, other, 1));
+                                clashes.push((format!("{at}: {id} {r:?} covers"), other, 1));
                             }
                         }
                     }

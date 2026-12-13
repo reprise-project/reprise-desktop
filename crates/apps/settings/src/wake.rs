@@ -356,24 +356,48 @@ impl SettingsApp {
         }
         self.pending_focus = focus
             .filter(|id| self.sheet.open().item(id).is_some())
-            .map(|id| (page, id.to_string()));
+            .map(|id| PendingFocus {
+                page,
+                id: id.to_string(),
+                given: false,
+            });
         true
     }
 
     /// Give the pending control the keyboard, scrolled into view, once it is lit on its open page;
     /// called after each fit to the window, as a read can light it before the window has a size.
-    pub(crate) fn take_pending_focus(&mut self) -> bool {
-        let Some((page, id)) = self.pending_focus.take() else {
+    /// While it keeps the keyboard, a fit that moved the page (`refit`, a window maximized after
+    /// it came up) scrolls it back into view.
+    pub(crate) fn take_pending_focus(&mut self, refit: bool) -> bool {
+        let Some(mut p) = self.pending_focus.take() else {
             return false;
         };
-        if registry::open(&self.sheet) != page {
+        if registry::open(&self.sheet) != p.page {
             return false;
         }
-        if !self.sheet.focus_control(&id) {
-            self.pending_focus = Some((page, id));
+        if p.given {
+            let page = self.sheet.open();
+            if page.focus().is_none_or(|i| page.items[i].id != p.id) {
+                return false;
+            }
+            let moved = refit && self.sheet.reveal_focus();
+            self.pending_focus = Some(p);
+            return moved;
+        }
+        if !self.sheet.focus_control(&p.id) {
+            self.pending_focus = Some(p);
             return false;
         }
         self.blur_side_lists();
+        p.given = true;
+        self.pending_focus = Some(p);
         true
     }
+}
+
+/// A control a page request named, on its page; `given` once it has the keyboard.
+pub(crate) struct PendingFocus {
+    page: Page,
+    id: String,
+    given: bool,
 }

@@ -471,9 +471,14 @@ fn field(
 }
 
 pub(crate) fn updown(id: &'static str, x: i32, y: i32, min: i32, max: i32) -> Item {
+    updown_w(id, x, y, updown::WIDTH, min, max)
+}
+
+/// An up-down `w` px wide, for a field narrower than [`updown::WIDTH`] beside its label.
+pub(crate) fn updown_w(id: &'static str, x: i32, y: i32, w: i32, min: i32, max: i32) -> Item {
     Item::new(
         id,
-        Rect::new(x, y, updown::WIDTH, updown::HEIGHT),
+        Rect::new(x, y, w, updown::HEIGHT),
         Control::UpDown(UpDown::new(min, min, max)),
     )
 }

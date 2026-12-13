@@ -566,7 +566,11 @@ pages-login-screens-automatic = Screens: automatic
 pages-login-screens-1-from-your-display-settings = Screens: 1, from your display settings
 pages-login-minutes = { " minutes" }
 pages-login-screens-n = Screens: { $n }, from your display settings
-pages-login-screens-at-100 = The login screen will use 100% on { $outputs }.
+pages-login-screens-at-100 =
+    { $more ->
+        [0] The login screen will use 100% on { $output }.
+       *[other] The login screen will use 100% on { $output } and { $more } more.
+    }
 pages-login-minutes-n = { $n } minutes
 pages-login-group-note = Members of the group { $group } can log on remotely.
 
@@ -1003,7 +1007,7 @@ notifypage-no-balloons-or-sounds = No balloons or sounds
 quickpage-quick-launch = Quick Launch
 # What a screen reader calls the list of Quick Launch programs.
 quickpage-programs = Quick Launch programs
-quickpage-show-the-quick-launch-programs-as = Show the Quick Launch programs as pinned tas&k buttons
+quickpage-show-the-programs-below-as = Show the programs below as pinned tas&k buttons
 quickpage-add = A&dd...
 quickpage-remove = Remo&ve
 quickpage-move-up = Move U&p
@@ -1422,6 +1426,9 @@ model-io-snap-layout-bad = { $fault ->
 }
 model-io-window-rule-needs-app-id = Window rule { $n } needs an app ID.
 model-io-program-keys-refused = { $name }: { $why }
+
+## keyboardhost.rs
+keyboardhost-high-contrast = High Contrast on and off, set on { $page }
 
 ## model/shortcuts.rs
 model-shortcuts-a-program-shortcut-ends-in-a = A program shortcut ends in a key that is not a modifier.
