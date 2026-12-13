@@ -1055,13 +1055,13 @@ pub fn follow(sheet: &mut PropSheet, s: &Settings) {
     let quality = (REMOTE_QUALITIES[remote_quality_row(&s.remote_quality)].1)();
     let rd = &mut sheet.pages[Page::RemoteDesktop.index()];
     rd.set_text(QUALITY_VALUE, &quality);
-    follow_lock(rd);
     let held = !s.power_locker.trim().is_empty();
     rd.set_text(
         REMOTE_SCREEN_NOTE,
         &if held { locker_note() } else { String::new() },
     );
     follow_screen(rd);
+    follow_lock(rd);
     let adv = &mut sheet.pages[Page::Advanced.index()];
     adv.set_enabled(DEBUG_IN_CAPTURES, s.debug_overlay);
     let here = reprisefs::gpucopy::here(s.display_gpu.as_deref());

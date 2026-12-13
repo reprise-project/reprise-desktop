@@ -119,6 +119,9 @@ pub enum Refused {
     Deadline,
     TooLong,
     Negotiation(String),
+    /// The client offered NLA and left before the TLS handshake once TLS security was chosen,
+    /// as one that insists on NLA does; the user its cookie names, when it names one.
+    NlaRequired(Option<String>),
     Tls(String),
     NoPassword,
     NoUser,
@@ -150,7 +153,7 @@ impl Refused {
         match self {
             Refused::NoHello | Refused::Deadline => "deadline",
             Refused::TooLong => "too long",
-            Refused::Negotiation(_) => "negotiation",
+            Refused::Negotiation(_) | Refused::NlaRequired(_) => "negotiation",
             Refused::Tls(_) => "TLS",
             Refused::NoPassword | Refused::NoUser | Refused::UserTooLong => "logon info",
             Refused::Io(_) => "connection error",
@@ -173,6 +176,14 @@ impl Refused {
             refusal => Some(refusal.kind()),
         }
     }
+
+    /// The level it is logged at: warn for a cause the owner can fix in Settings.
+    pub fn level(&self) -> log::Level {
+        match self {
+            Refused::NlaRequired(_) => log::Level::Warn,
+            _ => log::Level::Info,
+        }
+    }
 }
 
 impl fmt::Display for Refused {
@@ -190,6 +201,20 @@ impl fmt::Display for Refused {
             ),
             Refused::TooLong => f.write_str("the client sent too much before logging on"),
             Refused::Negotiation(why) => f.write_str(why),
+            Refused::NlaRequired(user) => {
+                f.write_str("the client left when offered TLS security, so it requires NLA, ")?;
+                match user {
+                    Some(user) => write!(
+                        f,
+                        "and its user {} has no Remote Desktop password",
+                        user.escape_debug()
+                    )?,
+                    None => f.write_str("which needs a Remote Desktop password for its user")?,
+                }
+                f.write_str(
+                    "; choose TLS security in the client, or set a Remote Desktop password in Settings",
+                )
+            }
             Refused::Tls(e) => write!(f, "TLS handshake failed: {e}"),
             Refused::NoPassword => f.write_str(
                 "no password in the client's logon info; save the user name and password in the client",
@@ -358,7 +383,7 @@ pub async fn to_client_info(
     ctx: &Ctx,
     heard: &mut UnboundedReceiver<FrontEvent>,
 ) -> Result<Pending, Refused> {
-    let peer = tcp.peer_addr().map_err(|e| Refused::Io(e.kind()))?;
+    let peer = canonical(tcp.peer_addr().map_err(|e| Refused::Io(e.kind()))?);
     let attempt = Cell::default();
     let failed_proof = Cell::new(false);
     let link = Link {
@@ -381,6 +406,11 @@ pub async fn to_client_info(
         }
         accepted => accepted,
     }
+}
+
+/// `peer` with an IPv4-mapped address as plain IPv4, as the dual-stack listener hands it over.
+pub fn canonical(peer: SocketAddr) -> SocketAddr {
+    SocketAddr::new(peer.ip().to_canonical(), peer.port())
 }
 
 /// Waits out `HELLO`, then `HANDSHAKE` from the ClientHello once `hello` holds its time.
@@ -478,9 +508,18 @@ async fn accept(
         true => Refused::TooLong,
         false => Refused::Tls(e.to_string()),
     };
+    let nla_offered = offered.intersects(SecurityProtocol::HYBRID | SecurityProtocol::HYBRID_EX);
     let start = LazyConfigAcceptor::new(rustls::server::Acceptor::default(), Cork::new(limited))
         .await
-        .map_err(tls_error)?;
+        .map_err(|e| match e.kind() {
+            io::ErrorKind::UnexpectedEof | io::ErrorKind::ConnectionReset
+                if nla_offered && security == SecurityProtocol::SSL =>
+            {
+                let user = cookie.filter(|c| !c.is_empty() && c.len() <= MAX_USER);
+                Refused::NlaRequired(user)
+            }
+            _ => tls_error(e),
+        })?;
     hello.set(Some(Instant::now()));
     let tls = start.into_stream(config).await.map_err(tls_error)?;
     acceptor.mark_security_upgrade_as_done();

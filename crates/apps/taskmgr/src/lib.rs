@@ -2875,7 +2875,7 @@ impl App for TaskMgr {
             wake: waker.clone(),
         };
         self.users.own = own_session();
-        self.users.reader = Some(users::spawn(post.clone()));
+        self.users.reader = Some(users::spawn(post.clone(), self.users.own.clone()));
         self.users.post = Some(post);
         self.net.hosts.wake = Some(waker.clone());
         if let Some(mut s) = self.sampler.take() {

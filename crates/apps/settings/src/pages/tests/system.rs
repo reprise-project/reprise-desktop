@@ -1887,9 +1887,10 @@ fn the_wait_before_locking_round_trips_through_apply() {
 
 #[test]
 fn the_wait_before_locking_greys_with_the_lock_check_box_off() {
-    let mut s = with(&crate::model::load(""));
+    let show = "[remote_desktop]\nlaptop_screen = \"show\"\n";
+    let mut s = with(&crate::model::load(show));
     let p = Page::RemoteDesktop;
-    let mut want = crate::model::load("");
+    let mut want = crate::model::load(show);
     let status = serving(Vec::new());
     show_remote(
         &mut s.pages[p.index()],
@@ -2032,6 +2033,51 @@ fn the_lock_radio_greys_with_a_note_while_a_locker_is_set() {
     assert!(
         !enabled_on(&s, p, "remote_screen_lock"),
         "it stays grey as the server's state is shown"
+    );
+}
+
+#[test]
+fn the_lock_on_leave_settings_grey_in_lock_mode() {
+    let mut s = with(&crate::model::load(""));
+    let p = Page::RemoteDesktop;
+    let status = serving(Vec::new());
+    let shown = |s: &mut PropSheet| {
+        show_remote(
+            &mut s.pages[p.index()],
+            Some(&status),
+            true,
+            None,
+            None,
+            None,
+        )
+    };
+    let lit = |s: &PropSheet| {
+        ["remote_lock", "lock_grace_label", "lock_grace"].map(|id| enabled_on(s, p, id))
+    };
+    shown(&mut s);
+    assert_eq!(lit(&s), [false; 3], "grey in lock mode, the default");
+    let mut want = crate::model::load("");
+    let page = &mut s.pages[p.index()];
+    page.set_check("remote_screen_show", true);
+    page.set_check("remote_screen_lock", false);
+    read_one(&s, "remote_screen_show", &mut want);
+    read_one(&s, "remote_screen_lock", &mut want);
+    crate::pages::follow(&mut s, &want);
+    assert_eq!(lit(&s), [true; 3], "lit once Stays on is picked");
+    shown(&mut s);
+    assert_eq!(
+        lit(&s),
+        [true; 3],
+        "still lit as the server's state is shown"
+    );
+
+    let locker = crate::model::load("[power]\nlocker = \"swaylock\"\n");
+    let mut s = with(&locker);
+    shown(&mut s);
+    assert_eq!(
+        lit(&s),
+        [true; 3],
+        "lit with Locks picked while a locker keeps lock mode off"
     );
 }
 

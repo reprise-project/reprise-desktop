@@ -22,7 +22,7 @@ fn list(
     s: Vec<reprisebus::sessions::Session>,
     may: bool,
 ) {
-    let rows = users::rows(s, full_name);
+    let rows = users::rows(s, full_name, None, None);
     let may = May {
         log_off: may,
         lock: may,

@@ -130,7 +130,7 @@ With Stays on (`laptop_screen = "show"`), this computer's screen, keyboard, and 
 
 When the last client leaves, the session locks. Clear Lock this computer when the last one disconnects (`lock_on_leave`) under Connected computers to leave it unlocked.
 
-If a monitor change drops the last client (its screens could not be shared again), locking waits for `lock_grace_s`. That setting (Wait before locking on a screen change) defaults to 5 seconds. Pick Don't wait to lock right away. Both settings apply only in show mode.
+If a monitor change drops the last client (its screens could not be shared again), locking waits for `lock_grace_s`. That setting (Wait before locking on a screen change) defaults to 5 seconds. Pick Don't wait to lock right away. Both settings apply only in show mode, and Settings greys them out in lock mode.
 
 In both modes, a red dot marks screen sharing. The red capture border stays off unless you enable Show a red border while a remote computer is connected (`capture_border`). Closing a laptop lid turns off the panel instead of running `[power] lid_close`. If the last client leaves with the lid still shut, the lid action runs 30 s later.
 
@@ -204,5 +204,7 @@ Under `reprise-login`, check the system journal for login verdicts and refusals,
 
     journalctl -b -u reprise-login -u reprise-login-rdp -u reprise-login-rdp.socket
     journalctl --user -b -u reprise-rdp-handover
+
+`ADDRESS: refused: the client left when offered TLS security, so it requires NLA, ...` at warning priority means the client insists on NLA and the user it names has no Remote Desktop password. Set one ([Remote logins](#remote-logins)) or switch the client to TLS.
 
 See [install.md](install.md#turn-on-remote-logins) for setup details.

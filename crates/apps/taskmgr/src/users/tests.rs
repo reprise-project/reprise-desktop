@@ -62,7 +62,7 @@ pub(crate) fn full_name(uid: u32) -> Option<String> {
 
 #[test]
 fn the_page_lists_the_sessions_people_logged_on_with() {
-    let rows = rows(sessions(), full_name);
+    let rows = rows(sessions(), full_name, None, None);
     let cells: Vec<Vec<String>> = rows.iter().map(Row::cells).collect();
     assert_eq!(
         cells,
@@ -80,6 +80,7 @@ fn a_session_s_status_and_client_follow_logind() {
     let row = |s: Session| Row {
         session: s,
         full_name: String::new(),
+        viewer: None,
     };
     let s = session("3", 1000, "u", 2);
     let locked_at_screen = Session {
@@ -107,6 +108,49 @@ fn a_session_s_status_and_client_follow_logind() {
     assert_eq!(row(rdp).client(), "Remote Desktop");
     let no_vt = Session { vt: 0, ..s };
     assert_eq!(row(no_vt).client(), "Console");
+}
+
+#[test]
+fn the_own_session_viewed_over_remote_desktop_reads_active_from_its_client() {
+    let mut all = sessions();
+    all.push(session("27", 1000, "user", 7));
+    let client = |address: &str| reprisebus::remote::Client {
+        address: address.into(),
+        user: "user".into(),
+        since: 0,
+    };
+    let remote = reprisebus::remote::Status {
+        clients: vec![
+            client("[::ffff:192.0.2.7]:44296"),
+            client("192.0.2.8:50000"),
+        ],
+        ..Default::default()
+    };
+    let viewed = rows(all, full_name, Some("27"), Some(&remote));
+    let cells: Vec<Vec<String>> = viewed.iter().map(Row::cells).collect();
+    assert_eq!(
+        cells,
+        [
+            ["user", "Sam User", "2", "Active", "Console (VT 2)"],
+            ["emma", "Emma Kid", "5", "Disconnected", "Console (VT 3)"],
+            ["user", "Sam User", "12", "Active", "Remote from laptop"],
+            [
+                "user",
+                "Sam User",
+                "27",
+                "Active",
+                "Remote Desktop from 192.0.2.7"
+            ],
+        ],
+        "only Task Manager's own session names the first client"
+    );
+    let idle = reprisebus::remote::Status::default();
+    let plain = rows(sessions(), full_name, Some("2"), Some(&idle));
+    assert_eq!(
+        plain[0].cells()[3..],
+        ["Active", "Console (VT 2)"],
+        "with no client the row follows logind"
+    );
 }
 
 const NONE: May = May {
@@ -175,7 +219,7 @@ fn only_the_compositor_s_session_goes_through_the_compositor() {
 
 #[test]
 fn the_own_sessions_log_off_and_disconnect_others_need_polkit() {
-    let rows = rows(sessions(), full_name);
+    let rows = rows(sessions(), full_name, None, None);
     let (desk, emma, ssh) = (&rows[0], &rows[1], &rows[2]);
     let own = Some("2");
     assert_eq!(
@@ -247,7 +291,7 @@ fn the_own_sessions_log_off_and_disconnect_others_need_polkit() {
 
 #[test]
 fn ids_sort_as_numbers() {
-    let rows = rows(sessions(), full_name);
+    let rows = rows(sessions(), full_name, None, None);
     let mut ids: Vec<&Row> = rows.iter().collect();
     ids.sort_by_key(|r| sort_key(r, ID));
     let ids: Vec<&str> = ids.iter().map(|r| r.session.id.as_str()).collect();

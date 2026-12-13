@@ -4,6 +4,7 @@
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 use reprisebus::polkit::Told;
+use reprisebus::remote::Status as RemoteStatus;
 use reprisebus::sessions::Session;
 use reprisekit::tr;
 
@@ -15,6 +16,9 @@ pub const ID: usize = 2;
 pub struct Row {
     pub session: Session,
     pub full_name: String,
+    /// Where the Remote Desktop client viewing the session connects from, as the session's own
+    /// server reports it; known only for the session Task Manager runs in.
+    pub viewer: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,6 +31,9 @@ pub enum Status {
 
 impl Row {
     pub fn status(&self) -> Status {
+        if self.viewer.is_some() {
+            return Status::Active;
+        }
         match (self.session.active, self.session.locked) {
             (false, _) => Status::Disconnected,
             (true, true) => Status::Locked,
@@ -37,6 +44,14 @@ impl Row {
     /// Where the session is used from: the computer's console (on its VT), or a remote client.
     pub fn client(&self) -> String {
         let s = &self.session;
+        if let Some(host) = &self.viewer {
+            return tr!(
+                "user-session",
+                kind = "rdp-from",
+                vt = "",
+                host = host.as_str()
+            );
+        }
         let rdp = s.service.starts_with("reprise-login-remote");
         let kind = match (s.remote, rdp, s.remote_host.is_empty(), s.vt) {
             (true, true, true, _) => "rdp",
@@ -70,15 +85,33 @@ impl Row {
     }
 }
 
-/// The sessions people logged on with.
-pub fn rows(sessions: Vec<Session>, full_name: impl Fn(u32) -> Option<String>) -> Vec<Row> {
+/// The sessions people logged on with. The row of `own`, the session Task Manager runs in, names
+/// the first client of `remote`, its Remote Desktop server's status.
+pub fn rows(
+    sessions: Vec<Session>,
+    full_name: impl Fn(u32) -> Option<String>,
+    own: Option<&str>,
+    remote: Option<&RemoteStatus>,
+) -> Vec<Row> {
+    let viewer = remote
+        .and_then(|r| r.clients.first())
+        .map(|c| client_host(&c.address));
     (sessions.into_iter())
         .filter(Session::is_person)
         .map(|session| Row {
             full_name: full_name(session.uid).unwrap_or_default(),
+            viewer: viewer.clone().filter(|_| own == Some(session.id.as_str())),
             session,
         })
         .collect()
+}
+
+/// A Remote Desktop client's `address` without its port, IPv4-mapped addresses as IPv4.
+fn client_host(address: &str) -> String {
+    match address.parse::<std::net::SocketAddr>() {
+        Ok(a) => a.ip().to_canonical().to_string(),
+        Err(_) => address.to_owned(),
+    }
 }
 
 /// What `row` sorts by in column `col`: its cell's text, logind's ids as numbers.
@@ -207,20 +240,26 @@ impl Post {
 
 /// Starts the thread that reads the rows each time it is asked, posting [`Msg::Listed`]. Reads
 /// asked while one runs are taken together.
-pub fn spawn(post: Post) -> Sender<()> {
+pub fn spawn(post: Post, own: Option<String>) -> Sender<()> {
     let (tx, rx) = channel::<()>();
-    std::thread::spawn(move || reader(&rx, &post));
+    std::thread::spawn(move || reader(&rx, &post, own.as_deref()));
     tx
 }
 
-fn reader(rx: &Receiver<()>, post: &Post) {
+fn reader(rx: &Receiver<()>, post: &Post, own: Option<&str>) {
     while rx.recv().is_ok() {
         rx.try_iter().for_each(drop);
         let sessions = reprisebus::sessions::read().unwrap_or_else(|e| {
             log::info!("logind sessions: {e}");
             Vec::new()
         });
-        let rows = rows(sessions, reprisefs::sysinfo::full_name);
+        let remote = own.and_then(|_| reprisebus::remote::status());
+        let rows = rows(
+            sessions,
+            reprisefs::sysinfo::full_name,
+            own,
+            remote.as_ref(),
+        );
         let may = May {
             log_off: reprisebus::sessions::may(reprisebus::sessions::MANAGE),
             lock: reprisebus::sessions::may(reprisebus::sessions::LOCK),
@@ -231,11 +270,15 @@ fn reader(rx: &Receiver<()>, post: &Post) {
     }
 }
 
-/// Follows logind's signals on a thread of its own, posting a [`Msg::Changed`] for each change
-/// to its sessions, until the window is gone.
+/// Follows logind's signals, and the Remote Desktop server's as its clients come and go, each on
+/// a thread of its own, posting a [`Msg::Changed`] for each change until the window is gone.
 pub fn follow(post: Post) {
+    let remote = post.clone();
     std::thread::spawn(move || {
         reprisebus::sessions::follow(|| post.send(Msg::Changed));
+    });
+    std::thread::spawn(move || {
+        reprisebus::remote::follow(|| remote.send(Msg::Changed));
     });
 }
 

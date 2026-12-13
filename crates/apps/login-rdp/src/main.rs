@@ -31,6 +31,7 @@ use tokio::time::Instant;
 
 use accept::{Ctx, Pending, Refused};
 use limits::{Limits, MAX_PREAUTH, PREAUTH_PER_IP, Permit, VERDICT_WAIT};
+use log::Level;
 
 const RECONNECT: Duration = Duration::from_secs(1);
 /// A failing accept (out of fds) is retried after this, not at once.
@@ -191,7 +192,7 @@ async fn serve(listener: std::net::TcpListener, ctx: Rc<Ctx>) -> ExitCode {
     let mut next_conn = first_conn();
     loop {
         let (tcp, peer) = match listener.accept().await {
-            Ok(accepted) => accepted,
+            Ok((tcp, peer)) => (tcp, accept::canonical(peer)),
             Err(e) => {
                 log::warn!("accept: {e}");
                 tokio::time::sleep(ACCEPT_RETRY).await;
@@ -203,6 +204,7 @@ async fn serve(listener: std::net::TcpListener, ctx: Rc<Ctx>) -> ExitCode {
             refused(
                 &ctx,
                 peer,
+                Level::Info,
                 Some("no reprise-login"),
                 "reprise-login is not reachable",
             );
@@ -211,7 +213,7 @@ async fn serve(listener: std::net::TcpListener, ctx: Rc<Ctx>) -> ExitCode {
         let permit = match limits.borrow_mut().admit(peer.ip(), accepted) {
             Ok(permit) => permit,
             Err(refusal) => {
-                refused(&ctx, peer, Some(refusal.kind()), refusal);
+                refused(&ctx, peer, Level::Info, Some(refusal.kind()), refusal);
                 continue;
             }
         };
@@ -275,7 +277,8 @@ async fn connection(arrival: Arrival, ctx: Rc<Ctx>, conns: Conns, limits: Rc<Ref
             return;
         }
         Err(refusal) => {
-            refused(&ctx, peer, refusal.counted_as(), refusal);
+            let level = refusal.level();
+            refused(&ctx, peer, level, refusal.counted_as(), refusal);
             return;
         }
     };
@@ -353,17 +356,18 @@ fn back_off(limits: &RefCell<Limits>, peer: SocketAddr, backoff_s: u32) {
         .back_off(peer.ip(), for_, Instant::now());
 }
 
-/// Logs a refusal before the logon in full, or counts it as `kind` for the next report.
-/// Returns whether it was logged in full.
+/// Logs a refusal before the logon in full at `level`, or counts it as `kind` for the next
+/// report. Returns whether it was logged in full.
 fn refused(
     ctx: &Ctx,
     peer: SocketAddr,
+    level: Level,
     kind: Option<&'static str>,
     why: impl fmt::Display,
 ) -> bool {
     let in_full = kind.is_none_or(|kind| ctx.refusals.borrow_mut().log_in_full(kind));
     if in_full {
-        log::info!("{peer}: refused: {why}");
+        log::log!(level, "{peer}: refused: {why}");
     }
     in_full
 }
