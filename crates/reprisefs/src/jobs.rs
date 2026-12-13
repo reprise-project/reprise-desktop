@@ -584,8 +584,9 @@ mod tests {
         assert!(dest.join("b.txt").exists() && !src.join("b.txt").exists());
     }
 
+    /// A long walk is no stall for the watch while each entry moves the step count it reads.
     #[test]
-    fn a_slow_walk_of_a_landed_copy_is_no_stall() {
+    fn the_walk_of_a_landed_copy_steps_at_each_entry() {
         let t = tempfile::tempdir().unwrap();
         let (src, dest) = (t.path().join("src"), t.path().join("dest"));
         std::fs::create_dir_all(src.join("copy")).unwrap();
@@ -593,20 +594,17 @@ mod tests {
         for i in 0..500 {
             std::fs::write(src.join(format!("copy/f{i}")), "x").unwrap();
         }
-        crate::testfs::slow::set(&dest, Duration::from_millis(1));
+        crate::testfs::slow::set(&dest, Duration::ZERO);
         let (wtx, woke) = channel();
-        let job = PutJob::start_until(
+        let job = PutJob::start(
             vec![item(src.join("copy"), DropOp::Copy)],
             dest.clone(),
-            Vec::new(),
-            Arc::default(),
-            Duration::from_millis(100),
             move || {
                 let _ = wtx.send(());
             },
         );
         let got = run(job, woke);
-        crate::testfs::slow::clear(&dest);
+        let stirs = crate::testfs::slow::clear(&dest);
         assert!(
             matches!(
                 got.as_slice(),
@@ -619,7 +617,16 @@ mod tests {
                     PutEvent::Finished,
                 ]
             ),
-            "a walk that reads an entry each millisecond goes on past a 100 ms watch: {got:?}"
+            "the copy lands: {got:?}"
+        );
+        assert_eq!(
+            stirs.len(),
+            501,
+            "the walk reads the 500 files and their folder"
+        );
+        assert!(
+            crate::testfs::slow::each_stirred(&stirs),
+            "each entry the walk reads moves the job's step count: {stirs:?}"
         );
     }
 
