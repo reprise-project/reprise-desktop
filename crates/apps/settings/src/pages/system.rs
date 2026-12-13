@@ -13,6 +13,7 @@ use crate::model::{
     keys_for,
 };
 use crate::{clipaccess, notifypage};
+use repriseaudio::sounds::{Event, EventSounds};
 use reprisebus::remote::{Client, Status};
 use repriseconf::ThumbnailCache;
 use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
@@ -387,15 +388,19 @@ pub fn backup(a: Area) -> Form {
 const FROM_DESKTOP_W: i32 = 150;
 
 /// The button that opens Sounds and Audio Devices under the note that leads to it, the sound
-/// theme picked from `sound_themes`, the bell, event sounds and the volume's reach. The button
-/// sits at the column's left, so it shows wherever the page does, scrolled sideways or not; a
-/// note rewrapped to more lines moves it and the rest down. With no theme installed the list
-/// is greyed on a "(None installed)" row over a note naming the package that brings one.
+/// theme picked from `sound_themes` with its events and Play, the bell, event sounds and the
+/// volume's reach. The button sits at the column's left, so it shows wherever the page does,
+/// scrolled sideways or not; a note rewrapped to more lines moves it and the rest down. With no
+/// theme installed the list is greyed on a "(None installed)" row over a note naming the
+/// package that brings one.
 pub fn sound(a: Area, sound_themes: &[String]) -> Form {
     let button_y = 44 + 2 * LINE_H + 6;
     let dy = button_y + BUTTON_H + 10 - 80;
     let note_h = 2 * LINE_H;
-    let below = dy + note_h;
+    let events_y = 148 + dy + note_h;
+    let events_h = 4 * listbox::ROW_H + 4;
+    let theme_end = events_y + events_h + 10;
+    let below = theme_end + 10 - 142;
     let none = [tr!("pages-system-sound-theme-none-installed")];
     let rows = match sound_themes {
         [] => &none[..],
@@ -421,7 +426,7 @@ pub fn sound(a: Area, sound_themes: &[String]) -> Form {
             a,
             "sound_theme_group",
             80 + dy,
-            52 + note_h,
+            theme_end - (80 + dy),
             &tr!("pages-system-sound-theme"),
         ),
         Item::label_at(
@@ -438,6 +443,31 @@ pub fn sound(a: Area, sound_themes: &[String]) -> Form {
             Control::Lines(Vec::new()),
         )
         .shrinks(),
+        Item::label_at(
+            "sound_events_label",
+            GX,
+            events_y - 16,
+            a.gw(),
+            &tr!("pages-system-sound-events"),
+        ),
+        Item::new(
+            SOUND_EVENT_LIST,
+            Rect::new(GX, events_y, a.gw() - BUTTON_W - 6, events_h),
+            Control::ListBox {
+                list: ListBox {
+                    greyed_unavailable: true,
+                    ..ListBox::new(Event::ALL.map(event_name).to_vec(), None)
+                },
+                icons: Vec::new(),
+            },
+        )
+        .named(tr!("pages-system-sound-events-list")),
+        button(
+            SOUND_PLAY,
+            a.gright() - BUTTON_W,
+            events_y,
+            &tr!("pages-system-sound-play"),
+        ),
         group(
             a,
             "sound_events_group",
@@ -479,7 +509,52 @@ pub fn sound(a: Area, sound_themes: &[String]) -> Form {
         ),
     ]);
     show_sound_themes(&mut page, !sound_themes.is_empty());
+    show_sound_events(&mut page, None);
     page
+}
+
+/// An event's row on the Sound page.
+fn event_name(e: Event) -> String {
+    match e {
+        Event::Login => tr!("pages-system-sound-event-login"),
+        Event::Logout => tr!("pages-system-sound-event-logout"),
+        Event::Notification => tr!("pages-system-sound-event-notification"),
+        Event::Error => tr!("pages-system-sound-event-error"),
+        Event::Warning => tr!("pages-system-sound-event-warning"),
+        Event::Bell => tr!("pages-system-sound-event-bell"),
+        Event::DeviceAdded => tr!("pages-system-sound-event-device-added"),
+        Event::DeviceRemoved => tr!("pages-system-sound-event-device-removed"),
+        Event::TrashEmpty => tr!("pages-system-sound-event-trash-empty"),
+        Event::ScreenCapture => tr!("pages-system-sound-event-screen-capture"),
+        Event::PowerPlug => tr!("pages-system-sound-event-power-plug"),
+        Event::PowerUnplug => tr!("pages-system-sound-event-power-unplug"),
+    }
+}
+
+/// Grey each event the picked theme plays nothing for (`have`: None when that theme is not
+/// installed, which greys every row), and Play unless the selected event has a sound.
+pub fn show_sound_events(page: &mut Form, have: Option<&EventSounds>) {
+    let mut playable = false;
+    if let Some(Control::ListBox { list, .. }) =
+        page.item_mut(SOUND_EVENT_LIST).map(|i| &mut i.control)
+    {
+        list.greyed = match have {
+            Some(have) => have.iter().map(Option::is_none).collect(),
+            None => vec![true; Event::ALL.len()],
+        };
+        playable = list
+            .selected
+            .is_some_and(|i| list.greyed.get(i) == Some(&false));
+    }
+    page.set_enabled(SOUND_PLAY, playable);
+}
+
+/// The event selected in the Sound page's list.
+pub fn selected_sound_event(page: &Form) -> Option<Event> {
+    let Control::ListBox { list, .. } = &page.item(SOUND_EVENT_LIST)?.control else {
+        return None;
+    };
+    Event::ALL.get(list.selected?).copied()
 }
 
 /// The sound theme list live when a theme is `installed`, else greyed on its one row with the
@@ -621,6 +696,8 @@ pub(super) const ALLOW_BOOST: &str = "allow_boost";
 /// The sound theme's label and combo.
 pub(super) const SOUND_CONTROLS: [&str; 2] = ["sound_theme_label", "sound_theme"];
 pub(super) const SOUND_THEME_NOTE: &str = "sound_theme_note";
+pub const SOUND_EVENT_LIST: &str = "sound_event_list";
+pub const SOUND_PLAY: &str = "sound_play";
 
 /// The Startup page: the autostart list (a [`ListView`](reprisekit::controls::listview::ListView) the host draws over
 /// the page and routes the pointer to, see `main.rs`), its two buttons, and

@@ -20,7 +20,7 @@ use crate::window::WindowId;
 const MIN_GAP: Duration = Duration::from_millis(100);
 
 /// XDG sound theme name; `sounds::resolve` falls back to the theme's `bell`.
-const SOUND: &str = "bell-window-system";
+const SOUND: &str = repriseaudio::sounds::Event::Bell.names()[0];
 
 pub struct Bell {
     _global: XdgSystemBellState,

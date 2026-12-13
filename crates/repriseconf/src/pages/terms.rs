@@ -489,6 +489,8 @@ pub(super) fn ids(p: Page) -> &'static [(&'static str, &'static str)] {
         Page::Sound => &[
             ("audio_devices", "pages-system-audio-devices"),
             ("sound_theme", "pages-system-sound-theme-2"),
+            ("sound_event_list", "pages-system-sound-events-list"),
+            ("sound_play", "pages-system-sound-play"),
             ("bell", "pages-system-play-a-sound-when-a-program"),
             (
                 "sound_events",

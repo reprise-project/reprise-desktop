@@ -1,5 +1,6 @@
 use super::*;
 use crate::pages::system::{NOTIFICATION_SOUND, SOUND_THEME_NOTE};
+use repriseaudio::sounds::Event;
 use reprisebus::airplane;
 
 /// The Audio Devices button keeps to the column's left under its note, so a page scrolled
@@ -14,22 +15,28 @@ fn the_sound_page_geometry() {
         Rect::new(20, 44, 358, 26)
     );
     assert_eq!(rect(&s, p, AUDIO_DEVICES), Rect::new(20, 76, 110, 23));
-    assert_eq!(
-        rect(&s, p, "sound_theme_group"),
-        Rect::new(20, 109, 358, 78)
-    );
     assert_eq!(rect(&s, p, "sound_theme_label"), Rect::new(GX, 135, 80, 13));
     assert_eq!(rect(&s, p, "sound_theme"), Rect::new(116, 131, 200, 21));
     assert_eq!(rect(&s, p, SOUND_THEME_NOTE), Rect::new(GX, 157, 334, 26));
     assert_eq!(
-        rect(&s, p, "sound_events_group"),
-        Rect::new(20, 197, 358, 72)
+        rect(&s, p, "sound_events_label"),
+        Rect::new(GX, 187, 334, 13)
     );
-    assert_eq!(rect(&s, p, "bell"), Rect::new(GX, 219, 13, 13));
-    assert_eq!(rect(&s, p, "sound_events"), Rect::new(GX, 243, 13, 13));
-    assert_eq!(rect(&s, p, "volume_group"), Rect::new(20, 279, 358, 74));
-    assert_eq!(rect(&s, p, "allow_boost"), Rect::new(GX, 301, 13, 13));
-    assert_eq!(rect(&s, p, "allow_boost_note").y, 321);
+    assert_eq!(rect(&s, p, SOUND_EVENT_LIST), Rect::new(GX, 203, 253, 72));
+    assert_eq!(rect(&s, p, SOUND_PLAY), Rect::new(291, 203, 75, 23));
+    assert_eq!(
+        rect(&s, p, "sound_theme_group"),
+        Rect::new(20, 109, 358, 176)
+    );
+    assert_eq!(
+        rect(&s, p, "sound_events_group"),
+        Rect::new(20, 295, 358, 72)
+    );
+    assert_eq!(rect(&s, p, "bell"), Rect::new(GX, 317, 13, 13));
+    assert_eq!(rect(&s, p, "sound_events"), Rect::new(GX, 341, 13, 13));
+    assert_eq!(rect(&s, p, "volume_group"), Rect::new(20, 377, 358, 74));
+    assert_eq!(rect(&s, p, "allow_boost"), Rect::new(GX, 399, 13, 13));
+    assert_eq!(rect(&s, p, "allow_boost_note").y, 419);
     inside_page(&s, p);
 }
 
@@ -90,6 +97,138 @@ fn a_sound_page_without_a_sound_theme_says_none_is_installed() {
     assert!(
         installed < missing,
         "the note's rows show while it is filled"
+    );
+}
+
+/// A theme with two sounds under a temp root: `service-login` and `dialog-warning` light Log on,
+/// Error box and Warning box. `tag` keeps each test's root its own.
+fn two_sound_theme(tag: &str) -> repriseaudio::sounds::EventSounds {
+    let root = std::env::temp_dir().join(format!(
+        "reprise-settings-event-sounds-{tag}-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&root);
+    for f in [
+        "deep/stereo/service-login.oga",
+        "deep/stereo/dialog-warning.oga",
+    ] {
+        let path = root.join(f);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, "").unwrap();
+    }
+    let have = repriseaudio::sounds::event_sounds(std::slice::from_ref(&root), "deep");
+    std::fs::remove_dir_all(&root).unwrap();
+    have
+}
+
+fn event_rows(page: &form::Form) -> (Vec<String>, Vec<bool>) {
+    match &page.item(SOUND_EVENT_LIST).unwrap().control {
+        Control::ListBox { list, .. } => (list.items.clone(), list.greyed.clone()),
+        c => panic!("the events are a list box, not {c:?}"),
+    }
+}
+
+fn play_lit(page: &form::Form) -> bool {
+    match &page.item(SOUND_PLAY).unwrap().control {
+        Control::Button { enabled, .. } => *enabled,
+        c => panic!("Play is a button, not {c:?}"),
+    }
+}
+
+fn select_event(page: &mut form::Form, e: Event) {
+    if let Some(Control::ListBox { list, .. }) =
+        page.item_mut(SOUND_EVENT_LIST).map(|i| &mut i.control)
+    {
+        list.selected = Some(e as usize);
+    }
+}
+
+#[test]
+fn the_sound_page_lists_every_desktop_event_in_order() {
+    let page = sound(Area::MIN, &sound_themes());
+    let (items, _) = event_rows(&page);
+    assert_eq!(
+        items,
+        [
+            "Log on",
+            "Log off",
+            "Notification",
+            "Error box",
+            "Warning box",
+            "Program bell",
+            "Device connected",
+            "Device disconnected",
+            "Empty Recycle Bin",
+            "Screenshot",
+            "Power plugged in",
+            "Power unplugged",
+        ]
+    );
+    assert_eq!(items.len(), Event::ALL.len());
+    let list = page.item(SOUND_EVENT_LIST).unwrap();
+    assert_eq!(list.name.as_deref(), Some("Events"));
+    match &page.item(SOUND_PLAY).unwrap().control {
+        Control::Button { label, .. } => assert_eq!(label, "&Play"),
+        c => panic!("Play is a button, not {c:?}"),
+    }
+}
+
+/// An event the picked theme plays nothing for greys, and Play lights only on a lit event.
+#[test]
+fn an_event_the_picked_theme_lacks_is_greyed() {
+    let have = two_sound_theme("greyed");
+    let mut page = sound(Area::MIN, &["deep".into()]);
+    show_sound_events(&mut page, Some(&have));
+    let lit: Vec<usize> = (event_rows(&page).1.iter().enumerate())
+        .filter(|(_, g)| !**g)
+        .map(|(i, _)| i)
+        .collect();
+    assert_eq!(
+        lit,
+        [Event::Login, Event::Error, Event::Warning].map(|e| e as usize)
+    );
+    assert!(!play_lit(&page), "nothing selected");
+    select_event(&mut page, Event::TrashEmpty);
+    show_sound_events(&mut page, Some(&have));
+    assert!(!play_lit(&page), "a greyed event has nothing to play");
+    select_event(&mut page, Event::Error);
+    show_sound_events(&mut page, Some(&have));
+    assert!(play_lit(&page));
+
+    show_sound_events(&mut page, None);
+    assert_eq!(
+        event_rows(&page).1,
+        vec![true; Event::ALL.len()],
+        "a theme that is not installed greys every event"
+    );
+    assert!(!play_lit(&page));
+}
+
+/// With no sound theme installed the events and Play are greyed until a theme is read.
+#[test]
+fn a_sound_page_without_a_sound_theme_greys_its_events() {
+    let page = sound(Area::MIN, &[]);
+    assert_eq!(event_rows(&page).1, vec![true; Event::ALL.len()]);
+    assert!(!play_lit(&page));
+}
+
+/// The theme group: its combo, the event list with a lit and a greyed row, and Play.
+#[test]
+fn the_sound_theme_group_pins() {
+    let have = two_sound_theme("pins");
+    let mut page = sound(Area::MIN, &["deep".into()]);
+    show_sound_themes(&mut page, true);
+    select_event(&mut page, Event::Login);
+    show_sound_events(&mut page, Some(&have));
+    let group = |page: &form::Form| page.item("sound_theme_group").unwrap().rect;
+    let picked = group(&page);
+    let mut none = sound(Area::MIN, &[]);
+    show_sound_themes(&mut none, false);
+    let missing = group(&none);
+    check_rows(
+        "sound_theme_group",
+        &["picked", "none installed"],
+        &[row_pins(&page, picked), row_pins(&none, missing)],
     );
 }
 

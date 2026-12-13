@@ -62,13 +62,14 @@ pub use network::{AIRPLANE, grey_proxy, is_proxy, network, read_proxy, show_airp
 pub use network::{
     PROXY_AUTO, PROXY_HOSTS, PROXY_IGNORE, PROXY_MANUAL, PROXY_NONE, PROXY_PAC, PROXY_PORTS,
 };
-#[cfg(test)]
-pub use system::shown_print;
 pub use system::{
     RD_PASSWORD_ACCOUNTS, REMOTE_ALLOW, REMOTE_DISCONNECT, REMOTE_PRINT, REMOTE_REGENERATE,
-    advanced, backup, managed, notifications, privacy, remote_desktop, selected_client,
-    show_remote, show_remote_stopped, show_sound_themes, sound, startup,
+    SOUND_PLAY, advanced, backup, managed, notifications, privacy, remote_desktop, selected_client,
+    selected_sound_event, show_remote, show_remote_stopped, show_sound_events, show_sound_themes,
+    sound, startup,
 };
+#[cfg(test)]
+pub use system::{SOUND_EVENT_LIST, shown_print};
 pub use thunderbolt::{
     TB_AUTHORIZE, TB_FORGET, TB_LIST, selected as selected_device, show_thunderbolt, thunderbolt,
 };
