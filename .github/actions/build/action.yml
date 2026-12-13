@@ -24,8 +24,12 @@ runs:
       shell: bash
       run: bash "$GITHUB_WORKSPACE"/.github/ci-image/setup.sh
     # Keyed on rustc, Cargo.lock and the job; drops the workspace's own artifacts before saving.
+    # Only main saves: every ref reads main's cache, and one saved elsewhere is read by that ref
+    # alone.
     - if: inputs.partition == ''
       uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      with:
+        save-if: ${{ github.ref == 'refs/heads/main' }}
     # The workspace's crates, which rust-cache drops; sccache keys on contents. lint and compile set
     # RUSTC_WRAPPER, the canary does not: no pull request builds with its rustc.
     - if: inputs.partition == ''
