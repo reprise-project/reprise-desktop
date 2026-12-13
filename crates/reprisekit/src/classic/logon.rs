@@ -186,6 +186,7 @@ fn laid_out(m: &Logon, theme: &Theme, output: Rect, rows: usize) -> LogonLayout 
         output,
         parts,
         dialog: Some(g.chrome.dialog),
+        said: Some(g.message),
         media,
     }
 }

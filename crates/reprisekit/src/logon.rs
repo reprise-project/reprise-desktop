@@ -998,13 +998,14 @@ impl Logon {
 }
 
 /// Where an interface put the screen's parts, in design px within `output`. `dialog` is the
-/// dialog's frame when the parts sit in one; `media` is all the now-playing strip paints, its
-/// buttons among the parts.
+/// dialog's frame when the parts sit in one; `said` the rows the Caps Lock notice and the message
+/// draw in; `media` is all the now-playing strip paints, its buttons among the parts.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LogonLayout {
     pub output: Rect,
     pub parts: Vec<(Part, Rect)>,
     pub dialog: Option<Rect>,
+    pub said: Option<Rect>,
     pub media: Option<Rect>,
 }
 
@@ -1119,7 +1120,7 @@ pub fn access(m: &Logon, l: &LogonLayout, tree: &mut Tree) {
     let message = m.standing();
     let said: Vec<String> = notice.into_iter().chain(message).collect();
     if !said.is_empty() {
-        let r = l.dialog.unwrap_or(l.output);
+        let r = l.said.or(l.dialog).unwrap_or(l.output);
         let mut n = ax::label(r, &said.join(" "), true);
         n.set_live(Live::Polite);
         tree.push(parent, ("message", m.failures), n);

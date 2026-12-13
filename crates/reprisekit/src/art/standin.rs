@@ -17,7 +17,6 @@ enum Art {
 
 static FOLDER: [&Icon; 3] = [&icons::FOLDER_16, &icons::FOLDER_24, &icons::FOLDER_32];
 static TRASH: [&Icon; 2] = [&icons::TRASH_16, &icons::TRASH_32];
-static TEXT: [&Icon; 3] = [&icons::TEXT_16, &icons::TEXT_32, &icons::TEXT_48];
 static COMPUTER: [&Icon; 2] = [&icons::MONITOR, &icons::COMPUTER];
 
 fn art(name: &str) -> Option<Art> {
@@ -32,8 +31,8 @@ fn art(name: &str) -> Option<Art> {
         "folder" | "user-home" | "system-file-manager" => Art::Set(&FOLDER),
         n if n.starts_with("folder-") => Art::Set(&FOLDER),
         "user-trash" | "user-trash-full" => Art::Set(&TRASH),
-        "text-x-generic" | "text-plain" => Art::Set(&TEXT),
-        n if n.ends_with("-x-generic") => Art::Set(&TEXT),
+        "text-x-generic" | "text-plain" => Art::Set(icons::TEXT),
+        n if n.ends_with("-x-generic") => Art::Set(icons::TEXT),
         "computer" | "user-desktop" | "network-server" | "network-workgroup" => Art::Set(&COMPUTER),
         "dialog-error" => Art::One(&icons::ERROR),
         "dialog-warning" | "dialog-question" => Art::One(&icons::WARNING),

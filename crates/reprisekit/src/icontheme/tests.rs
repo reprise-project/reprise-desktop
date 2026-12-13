@@ -2384,12 +2384,12 @@ fn glass_printer_is_glass_tray_printer_unless_the_chain_has_one() {
 
 #[test]
 fn run_is_reprises_run_picture_in_any_theme() {
-    use crate::art::icons::{RUN, sized};
+    use crate::art::icons::{RUN, filled};
     let root = fixture("test", INDEX, &[]);
     let mut c = IconCache::new(IconTheme::load("test", std::slice::from_ref(&root)));
     assert!(c.has(RUN_ICON));
-    for px in [16, 32, 64] {
-        assert_eq!(c.get(RUN_ICON, px), Some(sized(RUN, px)), "at {px}");
+    for px in [16, 32, 48, 64] {
+        assert_eq!(c.get(RUN_ICON, px), Some(filled(RUN, px)), "at {px}");
     }
     fs::remove_dir_all(&root).unwrap();
 }

@@ -500,6 +500,41 @@ fn access_names_every_field_and_button() {
 }
 
 #[test]
+fn the_message_label_spans_the_rows_it_draws_in() {
+    use crate::interfaces::logon::logon_layout;
+    for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        let theme = crate::interfaces::theme_for(i);
+        let text = TextRenderer::load(&theme.fonts);
+        let mut lock = Logon::locked(i, users(1).remove(0), true, true);
+        typed(&mut lock, "pw");
+        lock.fail(text::incorrect());
+        let mut caps = Logon::new(i, Vec::new(), false, Some("alice"));
+        caps.caps_lock = true;
+        for (what, m) in [("wrong password", lock), ("caps lock", caps)] {
+            let output = Rect::new(0, 0, 1920, 1080);
+            let l = logon_layout(&m, &theme, &text, output);
+            let said = l.said.expect("the screen has rows for its notes");
+            assert!(
+                output.intersect(&said) == said
+                    && !said.is_empty()
+                    && said.width < output.width / 2,
+                "{i:?} {what}: the notes' rows lie inside the screen, {said:?}"
+            );
+            let mut tree = Tree::new(ax::node(Role::Window, output));
+            access(&m, &l, &mut tree);
+            let (_, n) = (tree.nodes())
+                .find(|(_, n)| n.role() == Role::Label)
+                .expect("the message is a label");
+            assert_eq!(
+                n.bounds(),
+                Some(ax::bounds(said)),
+                "{i:?} {what}: the label spans the notes' rows"
+            );
+        }
+    }
+}
+
+#[test]
 fn a_failure_repeating_the_last_message_is_a_new_live_node() {
     let mut m = Logon::new(Interface::Classic, Vec::new(), false, Some("alice"));
     let message = |m: &Logon| {
@@ -535,6 +570,7 @@ fn the_power_menu_arrow_is_named_for_its_options() {
         output: Rect::new(0, 0, 1024, 768),
         parts: vec![(Part::PowerMenu, Rect::new(990, 730, 20, 24))],
         dialog: None,
+        said: None,
         media: None,
     };
     let mut tree = Tree::new(ax::node(Role::Window, l.output));
@@ -687,6 +723,7 @@ fn a_remote_note_reads_connected_remotely() {
             (Part::Tile(1), Rect::new(300, 100, 100, 100)),
         ],
         dialog: None,
+        said: None,
         media: None,
     };
     let mut tree = Tree::new(ax::node(Role::Window, l.output));
