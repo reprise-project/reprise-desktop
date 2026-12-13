@@ -514,7 +514,7 @@ mod tests {
         }
     }
 
-    /// Two packages, a Flatpak app and runtime, a device's firmware.
+    /// Two packages, a Flatpak app and runtime, a snap, a device's firmware.
     fn mixed() -> Vec<Update> {
         let mut ups = vec![
             update("bash"),
@@ -535,6 +535,15 @@ mod tests {
                 summary: "from flathub".into(),
                 origin: Origin::Runtime(Install::System),
                 ..update("Platform")
+            },
+            Update {
+                id: "core24".into(),
+                name: "core24".into(),
+                current: "20250504".into(),
+                version: "20261106".into(),
+                summary: "from Canonical, 66.5 MB to download".into(),
+                origin: Origin::Snap,
+                ..update("core24")
             },
             Update {
                 id: "08d460be".into(),
@@ -673,10 +682,19 @@ mod tests {
             .collect();
         assert_eq!(
             heads,
-            [("System packages", 0), ("Flatpak", 2), ("Firmware", 4)]
+            [
+                ("System packages", 0),
+                ("Flatpak", 2),
+                ("Snaps", 4),
+                ("Firmware", 5)
+            ]
         );
         assert_eq!(
             w.list.rows[4].cells,
+            ["core24", "20250504 → 20261106", "Update"]
+        );
+        assert_eq!(
+            w.list.rows[5].cells,
             ["Integrated Webcam", "1.2.2 → 1.2.4", "Update"]
         );
         assert_eq!(w.list.rows[2].cells[2], "Application (user)");
@@ -687,7 +705,7 @@ mod tests {
         let (x, y) = (b.x + b.width / 2, b.y + b.height / 2);
         w.list_pointer(ListInput::Press(x, y), &cm);
         w.list_pointer(ListInput::Release(x, y), &cm);
-        assert_eq!(w.checked().len(), 4);
+        assert_eq!(w.checked().len(), 5);
         assert!(w.checked().iter().all(|u| u.name != "Platform"));
 
         let mut more = ups.clone();
@@ -697,7 +715,14 @@ mod tests {
         let names: Vec<String> = w.checked().into_iter().map(|u| u.name).collect();
         assert_eq!(
             names,
-            ["bash", "curl", "zlib", "Editor", "Integrated Webcam"]
+            [
+                "bash",
+                "curl",
+                "zlib",
+                "Editor",
+                "core24",
+                "Integrated Webcam"
+            ]
         );
     }
 

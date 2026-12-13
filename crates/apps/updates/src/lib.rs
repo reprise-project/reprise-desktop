@@ -17,6 +17,7 @@ mod model;
 mod packagekit;
 mod pkgfile;
 mod restart;
+mod snap;
 mod tray;
 mod window;
 mod worker;

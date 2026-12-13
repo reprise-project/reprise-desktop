@@ -1,0 +1,255 @@
+use super::*;
+
+/// `GET /v2/snaps` and `GET /v2/find?select=refresh` as snapd 2.78 answered them, the installed
+/// list cut to the two snaps the tests use. `change-done.json` is the refresh of that update.
+const INSTALLED: &str = include_str!("snaps.json");
+const REFRESHES: &str = include_str!("find-refresh.json");
+
+fn installed() -> HashMap<String, String> {
+    parse_installed(INSTALLED.as_bytes()).unwrap()
+}
+
+#[test]
+fn refreshes_take_the_installed_version_and_name_the_publisher_and_download_size() {
+    let ups = parse_refreshes(REFRESHES.as_bytes(), &installed()).unwrap();
+    let size = reprisefs::props::short_size(70086656);
+    assert_eq!(
+        ups,
+        [Update {
+            id: "core24".into(),
+            name: "Core 24 base snap".into(),
+            current: "20260410".into(),
+            version: "20261106".into(),
+            summary: tr!(
+                "update-from-size",
+                origin = "Canonical",
+                size = size.as_str()
+            ),
+            kind: Kind::Normal,
+            origin: Origin::Snap,
+        }]
+    );
+    assert_eq!(ups[0].version_cell(), "20260410 → 20261106");
+}
+
+#[test]
+fn a_refresh_without_a_title_publisher_name_or_installed_version_falls_back() {
+    let reply = r#"{"type":"sync","status-code":200,"status":"OK","result":[
+{"name":"tinytool","publisher":{"id":"p","username":"someone","display-name":""},"version":"2.0"},
+{"name":"bare","version":"1.1","download-size":2048}]}"#;
+    let ups = parse_refreshes(reply.as_bytes(), &installed()).unwrap();
+    let cells: Vec<_> = (ups.iter())
+        .map(|u| (u.name.as_str(), u.current.as_str(), u.summary.clone()))
+        .collect();
+    let size = reprisefs::props::short_size(2048);
+    assert_eq!(
+        cells,
+        [
+            ("tinytool", "", tr!("update-from", origin = "someone")),
+            ("bare", "", tr!("snap-size", size = size.as_str())),
+        ]
+    );
+}
+
+#[test]
+fn no_refreshes_is_an_empty_list() {
+    let empty =
+        r#"{"type":"sync","status-code":200,"status":"OK","result":[],"sources":["store"]}"#;
+    assert_eq!(
+        parse_refreshes(empty.as_bytes(), &installed()),
+        Ok(Vec::new())
+    );
+    let none = r#"{"type":"error","status-code":404,"status":"Not Found","result":{"message":"no snaps found","kind":"snap-not-found"}}"#;
+    assert_eq!(
+        parse_refreshes(none.as_bytes(), &installed()),
+        Ok(Vec::new())
+    );
+}
+
+#[test]
+fn a_store_error_is_said_as_a_sentence() {
+    let offline = r#"{"type":"error","status-code":500,"status":"Internal Server Error","result":{"message":"cannot list updates: persistent network error","kind":""}}"#;
+    assert_eq!(
+        parse_refreshes(offline.as_bytes(), &installed()),
+        Err(Error::Failed(
+            "Cannot list updates: persistent network error.".into()
+        ))
+    );
+    assert_eq!(
+        parse_refreshes(b"<html>", &installed()),
+        Err(Error::Failed(tr!("snap-unreadable")))
+    );
+}
+
+#[test]
+fn a_refresh_starts_a_change_or_reports_a_dismissed_prompt() {
+    let started =
+        r#"{"type":"async","status-code":202,"status":"Accepted","result":null,"change":"118"}"#;
+    assert_eq!(parse_started(started.as_bytes()), Ok(Some("118".into())));
+    let cancelled = r#"{"type":"error","status-code":403,"status":"Forbidden","result":{"message":"cancelled","kind":"auth-cancelled"}}"#;
+    assert_eq!(parse_started(cancelled.as_bytes()), Err(Error::Dismissed));
+    let odd = r#"{"type":"async","status-code":202,"status":"Accepted","result":null,"change":"../snaps"}"#;
+    assert_eq!(
+        parse_started(odd.as_bytes()),
+        Err(Error::Failed(tr!("snap-unreadable"))),
+        "a change id is digits"
+    );
+    let current = r#"{"type":"error","status-code":400,"status":"Bad Request","result":{"message":"snap \"core24\" has no updates available","kind":"snap-no-update-available"}}"#;
+    assert_eq!(
+        parse_started(current.as_bytes()),
+        Ok(None),
+        "a snap already refreshed is done"
+    );
+}
+
+fn change(body: &str) -> Change {
+    result(envelope(body.as_bytes()).unwrap()).unwrap()
+}
+
+#[test]
+fn a_running_change_reports_its_share_done_and_the_snap_it_downloads() {
+    let c = change(
+        r#"{"type":"sync","status-code":200,"status":"OK","result":{"id":"118","kind":"refresh-snap","summary":"Refresh \"core24\" snap","status":"Doing","ready":false,"spawn-time":"2026-12-13T20:01:02Z","tasks":[
+{"id":"1","kind":"prerequisites","summary":"Ensure prerequisites for \"core24\" are available","status":"Done","progress":{"label":"","done":1,"total":1}},
+{"id":"2","kind":"download-snap","summary":"Download snap \"core24\" (2322) from channel \"latest/stable\"","status":"Doing","progress":{"label":"core24 (delta)","done":19891634,"total":39783268}},
+{"id":"3","kind":"validate-snap","summary":"Fetch and check assertions for snap \"core24\" (2322)","status":"Do","progress":{"label":"","done":0,"total":1}},
+{"id":"4","kind":"link-snap","summary":"Make snap \"core24\" (2322) available to the system","status":"Do","progress":{"label":"","done":0,"total":1}}
+]}}"#,
+    );
+    assert_eq!(c.fraction(), Some(1.5 / 4.0));
+    assert_eq!(c.doing(), Some("core24"));
+    assert!(!c.ready);
+}
+
+#[test]
+fn a_ready_change_ends_done_or_with_the_last_line_of_its_error() {
+    let done = change(include_str!("change-done.json"));
+    assert!(done.ready);
+    assert_eq!(done.fraction(), Some(1.0));
+    assert_eq!(done.outcome(), Ok(()));
+    let failed = change(
+        r#"{"type":"sync","result":{"id":"119","status":"Error","ready":true,"err":"cannot perform the following tasks:\n- Download snap \"core24\" (2322) from channel \"latest/stable\" (no space left on device)","tasks":[]}}"#,
+    );
+    assert_eq!(
+        failed.outcome(),
+        Err(Error::Failed(
+            "Download snap \"core24\" (2322) from channel \"latest/stable\" (no space left on device)."
+                .into()
+        ))
+    );
+    let bare = change(r#"{"type":"sync","result":{"status":"Undone","ready":true}}"#);
+    assert_eq!(bare.outcome(), Err(Error::Failed(tr!("snap-failed"))));
+}
+
+/// A peer that records what it was sent and answers with a fixed reply.
+struct Peer {
+    sent: Vec<u8>,
+    reply: std::io::Cursor<Vec<u8>>,
+}
+
+impl Read for Peer {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        self.reply.read(buf)
+    }
+}
+
+impl Write for Peer {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.sent.extend_from_slice(buf);
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+fn peer(reply: &str) -> Peer {
+    Peer {
+        sent: Vec::new(),
+        reply: std::io::Cursor::new(reply.as_bytes().to_vec()),
+    }
+}
+
+#[test]
+fn a_refresh_request_posts_json_that_may_prompt_and_reads_the_body() {
+    let mut p =
+        peer("HTTP/1.0 202 Accepted\r\nContent-Type: application/json\r\n\r\n{\"type\":\"async\"}");
+    let body = br#"{"action":"refresh","snaps":["core24"]}"#;
+    let got = exchange(&mut p, "POST", "/v2/snaps", Some(body)).unwrap();
+    assert_eq!(got, b"{\"type\":\"async\"}");
+    let sent = String::from_utf8(p.sent).unwrap();
+    assert_eq!(
+        sent,
+        "POST /v2/snaps HTTP/1.0\r\nHost: localhost\r\nContent-Type: application/json\r\n\
+         Content-Length: 39\r\nX-Allow-Interaction: true\r\n\r\n\
+         {\"action\":\"refresh\",\"snaps\":[\"core24\"]}"
+    );
+}
+
+#[test]
+fn a_reply_without_a_header_end_or_past_the_limit_is_refused() {
+    assert!(exchange(&mut peer("HTTP/1.0 200 OK\r\n"), "GET", "/v2/snaps", None).is_err());
+    let long = format!("HTTP/1.0 200 OK\r\n\r\n{}", "x".repeat(MAX_REPLY));
+    assert!(exchange(&mut peer(&long), "GET", "/v2/snaps", None).is_err());
+}
+
+const RUNNING: &str = r#"{"type":"sync","result":{"status":"Doing","ready":false,"tasks":[{"status":"Doing","progress":{"label":"snapd","done":1,"total":2}}]}}"#;
+
+fn ok(body: &str) -> Result<Vec<u8>, String> {
+    Ok(body.as_bytes().to_vec())
+}
+
+#[test]
+fn a_change_rides_out_snapd_restarting_and_gives_up_when_it_stays_unreachable() {
+    let start = Instant::now();
+    let at = |s: u64| start + Duration::from_secs(s);
+    let down = || Err("snapd could not be reached: refused.".to_string());
+    let mut f = Follow::new(start);
+    assert!(matches!(
+        f.next(ok(RUNNING), at(0)),
+        ControlFlow::Continue(Some(_))
+    ));
+    assert_eq!(f.next(down(), at(1)), ControlFlow::Continue(None));
+    assert_eq!(
+        f.next(down(), at(1) + UNREACHABLE),
+        ControlFlow::Continue(None),
+        "snapd may be down for the whole limit"
+    );
+    assert_eq!(
+        f.next(ok(include_str!("change-done.json")), at(2) + UNREACHABLE),
+        ControlFlow::Break(Ok(()))
+    );
+
+    let mut f = Follow::new(start);
+    assert_eq!(f.next(down(), at(0)), ControlFlow::Continue(None));
+    assert!(matches!(
+        f.next(ok(RUNNING), at(60)),
+        ControlFlow::Continue(Some(_))
+    ));
+    assert_eq!(f.next(down(), at(61)), ControlFlow::Continue(None));
+    assert_eq!(
+        f.next(down(), at(62) + UNREACHABLE),
+        ControlFlow::Break(Err(Error::Failed(
+            "snapd could not be reached: refused.".into()
+        ))),
+        "an answer restarts the limit"
+    );
+}
+
+#[test]
+fn a_change_that_stops_moving_is_given_up() {
+    let start = Instant::now();
+    let mut f = Follow::new(start);
+    assert!(matches!(
+        f.next(ok(RUNNING), start),
+        ControlFlow::Continue(Some(_))
+    ));
+    assert!(matches!(
+        f.next(ok(RUNNING), start + STALL),
+        ControlFlow::Continue(Some(_))
+    ));
+    assert_eq!(
+        f.next(ok(RUNNING), start + STALL + Duration::from_secs(1)),
+        ControlFlow::Break(Err(Error::Failed(tr!("snap-stalled"))))
+    );
+}

@@ -204,7 +204,7 @@ Missing packages disable only their feature.
 - **SANE** (`sane` on Arch, `sane-utils` on Ubuntu): scanners in Printers and Paint's File > From Scanner or Camera..., through `scanimage`. Without it Paint's scan dialog says so and no scanners are listed.
 - **sane-airscan:** Network scanners (eSCL and WSD) for SANE.
 - **avahi-daemon:** Passwordless printer discovery in Add Printer, driverless printers without a queue in the Print dialog, plus SMB and SFTP discovery in the Network place.
-- **PackageKit, Flatpak, and fwupd:** System, Flatpak, and firmware updates in Software Updates. PackageKit handles downloaded packages, offline updates, and Start menu uninstalls (Arch uses `pkexec` and `pacman`). Flatpak installs `.flatpakref` and `.flatpak` files, and Disk Usage's Clean Up removes unused runtimes through it.
+- **PackageKit, Flatpak, snapd, and fwupd:** System, Flatpak, snap, and firmware updates in Software Updates. PackageKit handles downloaded packages, offline updates, and Start menu uninstalls (Arch uses `pkexec` and `pacman`). Flatpak installs `.flatpakref` and `.flatpak` files, and Disk Usage's Clean Up removes unused runtimes through it.
 - **systemd-coredump** (part of systemd on Arch, its own package on Ubuntu; systemd 251 or newer): the size of your crash dumps in Disk Usage's Clean Up.
 - **AccountsService:** User Accounts, login screen pictures, the user picture in Glass's Start menu, Account portal pictures, and language sharing with other login managers. GNOME brings it in; Ubuntu's `.deb` recommends it for installs without GNOME.
 

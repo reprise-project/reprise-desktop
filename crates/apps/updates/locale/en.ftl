@@ -9,6 +9,7 @@ update-kind-enhancement = Enhancement
 update-kind-low = Optional update
 update-group-packages = System packages
 update-group-flatpak = Flatpak
+update-group-snap = Snaps
 update-group-firmware = Firmware
 update-install-system = system
 update-install-user = user
@@ -224,8 +225,15 @@ pkgfile-pacman-failed = pacman did not install the package.
 flatpak-start-failed = Flatpak could not be started: { $why }.
 flatpak-failed = Flatpak failed.
 flatpak-plan-unread = Flatpak did not say what installing them would change.
-flatpak-from = from { $origin }
-flatpak-from-size = from { $origin }, { $size } to download
+update-from = from { $origin }
+update-from-size = from { $origin }, { $size } to download
+
+## snapd
+snap-size = { $size } to download
+snap-unreachable = snapd could not be reached: { $why }.
+snap-unreadable = snapd sent a reply Reprise cannot read.
+snap-failed = snapd could not refresh the snaps.
+snap-stalled = snapd stopped reporting progress on the refresh.
 
 ## Firmware
 fwupd-unfinished = fwupd stopped answering before the firmware install finished.

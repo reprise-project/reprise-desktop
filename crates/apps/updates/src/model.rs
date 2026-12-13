@@ -1,5 +1,5 @@
 //! What reprise-updates knows and says, with no bus: the updates a check
-//! found (packages, Flatpak apps and runtimes, firmware), the app's phase,
+//! found (packages, Flatpak apps and runtimes, snaps, firmware), the app's phase,
 //! the lines the window and tray show, and when a balloon is worth sending.
 
 use std::collections::BTreeSet;
@@ -11,7 +11,7 @@ use reprisekit::tr;
 use crate::restart::Due;
 
 /// How much an update matters, as PackageKit rates it (firmware maps its
-/// urgency onto it, Flatpak is `Normal`). Most to least urgent, which is the
+/// urgency onto it, Flatpak and snaps are `Normal`). Most to least urgent, which is the
 /// order inside a group.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Kind {
@@ -67,12 +67,13 @@ impl Install {
     }
 }
 
-/// Where an update comes from, in list order: packages, Flatpak apps, runtimes, firmware.
+/// Where an update comes from, in list order: packages, Flatpak apps, runtimes, snaps, firmware.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Origin {
     Package,
     App(Install),
     Runtime(Install),
+    Snap,
     Firmware,
 }
 
@@ -81,6 +82,7 @@ impl Origin {
         match self {
             Origin::Package => Group::Packages,
             Origin::App(_) | Origin::Runtime(_) => Group::Flatpak,
+            Origin::Snap => Group::Snap,
             Origin::Firmware => Group::Firmware,
         }
     }
@@ -91,6 +93,7 @@ impl Origin {
 pub enum Group {
     Packages,
     Flatpak,
+    Snap,
     Firmware,
 }
 
@@ -99,6 +102,7 @@ impl Group {
         match self {
             Group::Packages => tr!("update-group-packages"),
             Group::Flatpak => tr!("update-group-flatpak"),
+            Group::Snap => tr!("update-group-snap"),
             Group::Firmware => tr!("update-group-firmware"),
         }
     }
@@ -107,12 +111,13 @@ impl Group {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Update {
     /// The PackageKit package id (`name;version;arch;data`), the Flatpak ref
-    /// (`app/org.example.App/x86_64/stable`), or the fwupd device id.
+    /// (`app/org.example.App/x86_64/stable`), the snap's name, or the fwupd device id.
     pub id: String,
     pub name: String,
     pub current: String,
     pub version: String,
-    /// The line under the list: package summary, Flatpak origin, or firmware notes.
+    /// The line under the list: package summary, Flatpak origin or snap publisher, or firmware
+    /// notes.
     pub summary: String,
     pub kind: Kind,
     pub origin: Origin,
@@ -133,10 +138,10 @@ impl Update {
         }
     }
 
-    /// Urgency for a package or firmware; app or runtime and installation for a Flatpak ref.
+    /// Urgency for a package, snap or firmware; app or runtime and installation for a Flatpak ref.
     pub fn type_cell(&self) -> String {
         match self.origin {
-            Origin::Package | Origin::Firmware => self.kind.label(),
+            Origin::Package | Origin::Snap | Origin::Firmware => self.kind.label(),
             Origin::App(i) => tr!("update-origin-app", install = i.label()),
             Origin::Runtime(i) => tr!("update-origin-runtime", install = i.label()),
         }
@@ -170,7 +175,7 @@ impl Op {
     pub fn is(&self, u: &Update) -> bool {
         let at = match u.origin {
             Origin::App(i) | Origin::Runtime(i) => i,
-            Origin::Package | Origin::Firmware => return false,
+            Origin::Package | Origin::Snap | Origin::Firmware => return false,
         };
         let mut f = u.id.split('/').skip(1);
         at == self.install
