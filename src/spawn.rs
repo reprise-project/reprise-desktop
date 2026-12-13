@@ -222,8 +222,7 @@ pub struct SessionEnv {
     /// `XCURSOR_THEME` and `XCURSOR_SIZE`: the `[cursor]` theme and size, so clients draw the
     /// same pointer.
     pub cursor: (String, u32),
-    /// `[toolkits] qt_platform_theme`, resolved per launch (`crate::config::resolve_qt`).
-    /// Children only: bus-activated services keep the activation environment's value.
+    /// `[toolkits] qt_platform_theme`, resolved by [`SessionEnv::qt_published`].
     pub qt_platform_theme: String,
     /// The Qt tool that took the generated palette (`crate::toolkits`), which "reprise"
     /// resolves to.
@@ -443,6 +442,9 @@ impl SessionEnv {
             // GTK3 opens its file dialogs through the portal.
             ("GTK_USE_PORTAL", "1".into()),
         ];
+        if let Some(qt) = self.qt_published() {
+            v.push((QT_ENV, qt.into()));
+        }
         if let Some(x) = &self.x11 {
             v.push(("DISPLAY", x.display.clone()));
             v.push(("XAUTHORITY", x.authority.clone()));
@@ -452,14 +454,28 @@ impl SessionEnv {
         v
     }
 
-    fn qt_platform_theme(&self) -> Option<&str> {
+    /// The `QT_QPA_PLATFORMTHEME` launches and the activation environment get; None leaves the
+    /// session's own value alone.
+    pub(crate) fn qt_published(&self) -> Option<&str> {
         crate::config::resolve_qt(
             &self.qt_platform_theme,
             self.qt_generated,
             self.qt_inherited,
         )
+        .filter(|t| !t.is_empty())
+    }
+
+    /// Take `[toolkits] qt_platform_theme` and the Qt tool holding the generated palette.
+    /// Returns whether [`SessionEnv::qt_published`] changed, so the session bus needs it.
+    pub fn set_qt(&mut self, configured: &str, generated: Option<&'static str>) -> bool {
+        let before = self.qt_published().map(String::from);
+        self.qt_platform_theme = configured.into();
+        self.qt_generated = generated;
+        self.qt_published() != before.as_deref()
     }
 }
+
+const QT_ENV: &str = "QT_QPA_PLATFORMTHEME";
 
 /// Publish the display sockets to the systemd user manager and D-Bus activation environment, so
 /// bus-activated services find the compositor. [`begin_session`] publishes first; this runs when
@@ -581,7 +597,7 @@ pub fn begin_session(
 /// `DISPLAY` and `XAUTHORITY` when this one has no X11.
 pub(crate) fn unset_unpublished(env: &SessionEnv) -> Option<Vec<String>> {
     let published = env.pairs();
-    let stale: Vec<String> = exported_names()
+    let stale: Vec<String> = owned_names(env)
         .into_iter()
         .filter(|k| !published.iter().any(|(p, _)| p == k))
         .map(String::from)
@@ -682,9 +698,20 @@ fn exported_names() -> Vec<&'static str> {
     let every = SessionEnv {
         x11: Some(X11Env::default()),
         login: FORWARDED.map(|k| (k, String::new())).to_vec(),
+        qt_platform_theme: crate::config::TOOLKIT_AUTO.into(),
         ..SessionEnv::default()
     };
     every.pairs().into_iter().map(|(k, _)| k).collect()
+}
+
+/// [`exported_names`] less `QT_QPA_PLATFORMTHEME` while `env` keeps the session's own value,
+/// which the user manager may hold from elsewhere.
+fn owned_names(env: &SessionEnv) -> Vec<&'static str> {
+    let qt = env.qt_published().is_some();
+    exported_names()
+        .into_iter()
+        .filter(|k| qt || *k != QT_ENV)
+        .collect()
 }
 
 /// The locale variables `get` has, when `LANG` is among them.
@@ -792,7 +819,7 @@ pub fn end_commands(env: &SessionEnv, end_processes: bool, another_runs: bool) -
         c.extend(env.parent.iter().map(|(k, v)| format!("{k}={v}")));
         out.push(c);
     }
-    let unset: Vec<String> = exported_names()
+    let unset: Vec<String> = owned_names(env)
         .into_iter()
         .filter(|k| !env.parent.iter().any(|(p, _)| p == k))
         .map(String::from)
@@ -1128,9 +1155,6 @@ fn with_session_env(c: &mut std::process::Command, env: &SessionEnv, launch: Opt
     }
     for (k, v) in &env.proxy {
         c.env(k, v);
-    }
-    if let Some(qt) = env.qt_platform_theme() {
-        c.env("QT_QPA_PLATFORMTHEME", qt);
     }
     if env.x11.is_none() {
         c.env_remove("DISPLAY");
@@ -2195,6 +2219,7 @@ mod tests {
             reprisefs::sysinfo::EXE_ENV,
             reprisefs::configfile::ENV,
             "GTK_USE_PORTAL",
+            "QT_QPA_PLATFORMTHEME",
             "DISPLAY",
             "XAUTHORITY",
             "XDG_SESSION_DESKTOP",
@@ -2854,7 +2879,6 @@ mod tests {
         );
     }
 
-    /// Never in the activation environment.
     #[test]
     fn qt_takes_the_portal_under_any_look_unless_the_session_names_a_theme() {
         use reprisekit::theme::{Color, ColorScheme};
@@ -2888,7 +2912,6 @@ mod tests {
             env_of(&dark, "QT_QPA_PLATFORMTHEME"),
             Some(Some("xdgdesktopportal".into()))
         );
-        assert!(!e.pairs().iter().any(|(k, _)| *k == "QT_QPA_PLATFORMTHEME"));
         let qt6ct = SessionEnv {
             qt_platform_theme: "qt6ct".into(),
             ..env(None)
@@ -2913,6 +2936,49 @@ mod tests {
             Some(Some("qt5ct".into())),
             "\"reprise\" takes the tool holding the generated palette"
         );
+    }
+
+    #[test]
+    fn the_activation_environment_carries_qt_platform_theme_unless_the_session_inherited_one() {
+        let qt = |e: &SessionEnv| {
+            (export_argv(e).into_iter())
+                .filter(|a| a.starts_with("QT_QPA_PLATFORMTHEME="))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(qt(&env(None)), ["QT_QPA_PLATFORMTHEME=xdgdesktopportal"]);
+        let qt6ct = SessionEnv {
+            qt_platform_theme: "qt6ct".into(),
+            ..env(None)
+        };
+        assert_eq!(qt(&qt6ct), ["QT_QPA_PLATFORMTHEME=qt6ct"]);
+        let inherited = SessionEnv {
+            qt_inherited: true,
+            ..env(None)
+        };
+        assert_eq!(qt(&inherited), Vec::<String>::new());
+        let unsets_qt = |e: &SessionEnv| {
+            end_commands(e, false, false)[0].contains(&"QT_QPA_PLATFORMTHEME".to_string())
+        };
+        assert!(unsets_qt(&env(None)), "the published value goes at the end");
+        assert!(
+            !unsets_qt(&inherited),
+            "the user manager keeps a value Reprise never published"
+        );
+    }
+
+    #[test]
+    fn set_qt_reports_a_change_only_when_the_published_value_moves() {
+        let mut e = env(None);
+        assert!(!e.set_qt("auto", None));
+        assert!(
+            !e.set_qt("reprise", None),
+            "\"reprise\" with no tool stays on the portal"
+        );
+        assert!(e.set_qt("reprise", Some("qt6ct")));
+        assert_eq!(e.qt_published(), Some("qt6ct"));
+        assert!(!e.set_qt("reprise", Some("qt6ct")));
+        assert!(e.set_qt("auto", Some("qt6ct")));
+        assert_eq!(e.qt_published(), Some("xdgdesktopportal"));
     }
 
     /// The GTK portal backend's drop-in sets `GTK_THEME`, quoted for

@@ -723,9 +723,7 @@ pub(crate) fn redraw_panels(state: &mut State) {
 /// portal and the tray.
 fn publish_look(state: &mut State) {
     let c = &state.config;
-    // Read per launch, never published: nothing to compare.
-    state.env.qt_platform_theme = c.toolkits.qt_platform_theme.clone();
-    if state.env.set_look(
+    let look = state.env.set_look(
         c.theme.colors.to_env(),
         c.interface,
         c.blue_variant,
@@ -737,11 +735,12 @@ fn publish_look(state: &mut State) {
         ),
         &c.icons.theme,
         c.cursor.effective(),
-    ) {
+    );
+    // The generated GTK theme lands in its slot before the portal names it.
+    let qt = crate::toolkits::refresh(state);
+    if look || qt {
         crate::spawn::export_session_env(&state.env);
     }
-    // The generated GTK theme lands in its slot before the portal names it.
-    crate::toolkits::refresh(state);
     let appearance = crate::tray::settings::Appearance::live(state);
     crate::spawn::theme_portal_gtk(&state.env, appearance.gtk_theme());
     crate::tray::send(

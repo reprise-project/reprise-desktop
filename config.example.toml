@@ -87,13 +87,16 @@ theme = "hicolor"            # freedesktop icon theme for menus, taskbar, captio
 #                            # written to ~/.local/share/themes/Reprise
 #                            # and Reprise-alt and rewritten when the look changes;
 #                            # libadwaita programs ignore it, see gtk4_colors
-# qt_platform_theme = "auto" # QT_QPA_PLATFORMTHEME for programs Reprise starts
+# qt_platform_theme = "auto" # QT_QPA_PLATFORMTHEME for programs Reprise starts and those
+#                            # systemd or D-Bus starts in the session
 #                            # (xdgdesktopportal, qt6ct, qt5ct, kde, gtk3); "auto" keeps
 #                            # the session's own, else xdgdesktopportal (Reprise's file
-#                            # dialog and dark scheme);
+#                            # dialog and dark scheme; a running Qt program keeps the
+#                            # light or dark it started in);
 #                            # "reprise" is qt6ct or qt5ct with Fusion in the look's
-#                            # colours (needs one of them; Reprise writes qt6ct.conf and
-#                            # qt5ct.conf only when they are absent or its own)
+#                            # colours, which running programs follow, and the icon
+#                            # theme GTK gets (needs one of them; Reprise writes qt6ct.conf
+#                            # and qt5ct.conf only when they are absent or its own)
 # gtk4_colors = false        # true: GTK4 and libadwaita programs take the look's colours
 #                            # from ~/.config/gtk-4.0/gtk.css, which Reprise writes when it
 #                            # is absent or its own and rewrites when the look changes;
