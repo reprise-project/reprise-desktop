@@ -25,6 +25,8 @@ const STORE: crate::permit::Store = crate::permit::Store {
 
 pub struct Wallpaper {
     pub frontend: crate::Frontend,
+    /// Exports an `x11:` parent window (`dialog::Parent`).
+    pub link: Option<crate::inputlink::Link>,
     pub read: Read,
     pub open: Open,
 }
@@ -127,7 +129,14 @@ impl Wallpaper {
             );
             return crate::RESPONSE_OTHER;
         };
-        let parent = crate::dialog::parent_handle(&parent_window);
+        let owner = crate::dialog::Parent::resolve(
+            &self.frontend,
+            &self.link,
+            request.handle(),
+            &parent_window,
+        )
+        .await;
+        let parent = owner.handle.clone();
         let items = vec![file_name(&path)];
         let shown = shows_preview(&app_id, show_preview);
         let id = app_id.clone();
@@ -561,6 +570,7 @@ mod tests {
         let mut xml = String::new();
         let portal = Wallpaper {
             frontend: crate::Frontend::default(),
+            link: None,
             read: read_picture,
             open: Open::default(),
         };
@@ -663,6 +673,7 @@ mod tests {
         zbus::block_on(async {
             let (client, portal) = crate::tests::portal_with(&bus, |frontend| Wallpaper {
                 frontend,
+                link: None,
                 read: read_held_open,
                 open: Open::default(),
             })
@@ -749,6 +760,7 @@ mod tests {
         zbus::block_on(async {
             let (client, portal) = crate::tests::portal_with(&bus, |frontend| Wallpaper {
                 frontend,
+                link: None,
                 read: first_read_held_open,
                 open: Open::default(),
             })
@@ -872,6 +884,7 @@ mod tests {
         zbus::block_on(async {
             let (client, portal) = crate::tests::portal_with(&bus, |frontend| Wallpaper {
                 frontend,
+                link: None,
                 read: held_or_counted,
                 open: Open::default(),
             })

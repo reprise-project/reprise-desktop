@@ -240,7 +240,7 @@ impl RemoteAnswer {
 /// the prompt (see `listed`), with a "Remember this choice" check box (off)
 /// when `offer_remember`. Blocks the calling thread, which also scans the
 /// desktop entries for the app's name. The prompt is modal on the window
-/// `parent` names (see `dialog::parent_handle`); `cancel` kills the dialog
+/// `parent` names (see `dialog::Parent`); `cancel` kills the dialog
 /// (a frontend Close).
 pub fn ask(
     kind: Kind,

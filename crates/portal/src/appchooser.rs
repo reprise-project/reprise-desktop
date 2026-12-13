@@ -37,13 +37,16 @@ pub struct Output {
 pub struct AppChooser {
     live: Arc<Mutex<HashMap<String, Sender<String>>>>,
     frontend: crate::Frontend,
+    /// Exports an `x11:` parent window (`dialog::Parent`).
+    link: Option<crate::inputlink::Link>,
 }
 
 impl AppChooser {
-    pub fn new(frontend: crate::Frontend) -> Self {
+    pub fn new(frontend: crate::Frontend, link: Option<crate::inputlink::Link>) -> Self {
         AppChooser {
             live: Arc::default(),
             frontend,
+            link,
         }
     }
 }
@@ -66,7 +69,10 @@ impl AppChooser {
             log::warn!("AppChooser for {app_id:?}: no choices");
             return Ok((crate::RESPONSE_OTHER, HashMap::new()));
         }
-        let input = Input::from_call(&parent_window, choices, &options);
+        let parent =
+            dialog::Parent::resolve(&self.frontend, &self.link, handle.as_str(), &parent_window)
+                .await;
+        let input = Input::from_call(parent.handle.clone(), choices, &options);
         let token = match options.get("activation_token") {
             Some(Variant::Str(s)) => Some(s.to_string()),
             _ => None,
@@ -110,7 +116,7 @@ impl Input {
     /// true; the file line is `filename`, else the URI's name
     /// (`uri_name`), else empty.
     fn from_call(
-        parent_window: &str,
+        parent: Option<String>,
         choices: Vec<String>,
         options: &HashMap<String, Variant<'_>>,
     ) -> Input {
@@ -122,7 +128,7 @@ impl Input {
             .or_else(|| string("uri").map(|u| uri_name(&u)))
             .unwrap_or_default();
         Input {
-            parent: dialog::parent_handle(parent_window),
+            parent,
             modal: !matches!(options.get("modal"), Some(Variant::Bool(false))),
             file,
             content_type: string("content_type"),
@@ -189,7 +195,7 @@ mod tests {
         o.insert("content_type".into(), Variant::from("text/plain"));
         o.insert("uri".into(), Variant::from("file:///home/u/My%20Notes.txt"));
         o.insert("modal".into(), Variant::Bool(false));
-        let i = Input::from_call("wayland:h1", vec!["vim.desktop".into()], &o);
+        let i = Input::from_call(Some("h1".into()), vec!["vim.desktop".into()], &o);
         assert_eq!(i.parent.as_deref(), Some("h1"));
         assert!(!i.modal);
         assert_eq!(i.file, "My Notes.txt", "the URI's last segment, unescaped");
@@ -216,7 +222,7 @@ mod tests {
         let mut o: HashMap<String, Variant<'_>> = HashMap::new();
         o.insert("filename".into(), Variant::from("a.txt"));
         o.insert("uri".into(), Variant::from("file:///x/b.txt"));
-        let i = Input::from_call("", vec![], &o);
+        let i = Input::from_call(None, vec![], &o);
         assert_eq!(i.file, "a.txt");
         assert!(i.modal);
         assert_eq!(i.parent, None);

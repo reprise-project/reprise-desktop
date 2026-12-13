@@ -1981,7 +1981,7 @@ pub(crate) mod tests {
 
     /// A v14 compositor that answers the first `export_x11_window` with `handle`; returns the
     /// window and pid it carried and whether the export was destroyed.
-    fn fake_x11_export(
+    pub(crate) fn fake_x11_export(
         mut theirs: UnixStream,
         handle: &'static str,
     ) -> std::thread::JoinHandle<(u32, u32, bool)> {

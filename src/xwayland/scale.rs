@@ -22,7 +22,7 @@ use smithay::{
 
 use crate::compositor::State;
 use crate::mutex::lock;
-use crate::window::Kind;
+use crate::window::{Kind, WindowId};
 
 /// `Xft.dpi` at scale 1.
 pub(super) const BASE_DPI: u32 = 96;
@@ -198,6 +198,17 @@ impl State {
         }
     }
 
+    /// Sends `w` the client size its X program asked for. A commit at the X size a scale change
+    /// kept ([`crate::window::Window::x11_kept`]) that crosses the ask is still no size of its
+    /// own, so the kept size outlasts the ask.
+    pub(super) fn x11_asks(&mut self, w: WindowId, (cw, ch): (i32, i32)) {
+        let kept = self.win(w).and_then(|x| x.x11_kept);
+        self.request_size_kept(w, cw, ch);
+        if let Some(win) = self.win_mut(w) {
+            win.x11_kept = kept;
+        }
+    }
+
     /// Restarts the wait for programs to answer the X sizes a scale change kept.
     fn wait_for_kept(&mut self) {
         if let Some(t) = self.xwayland.kept_wait.take() {
@@ -273,7 +284,6 @@ mod tests {
     };
 
     use crate::harness::{Harness, x11::X11Client};
-    use crate::window::WindowId;
 
     /// A harness with one 2048x1536 output at scale 2 (1024x768 in the layout) and
     /// `xwayland_native_scale` set to `on`.
@@ -361,10 +371,18 @@ mod tests {
         String::from_utf8(r.value).unwrap()
     }
 
-    /// The serial and settings (name, last-change serial, integer) the `_XSETTINGS_S0` owner
-    /// publishes, sorted by name. Panics on a byte order other than this machine's, a non-integer
-    /// setting, non-zero padding or trailing bytes.
-    fn xsettings(conn: &RustConnection) -> (u32, Vec<(String, u32, i32)>) {
+    /// An XSETTINGS value; a colour is kept as its four channels.
+    #[derive(Debug, PartialEq)]
+    enum XValue {
+        Int(i32),
+        Str(String),
+        Color([u16; 4]),
+    }
+
+    /// The serial and every setting (name, last-change serial, value) the `_XSETTINGS_S0` owner
+    /// publishes. Panics on a byte order other than this machine's, non-zero padding or trailing
+    /// bytes.
+    fn xsettings_all(conn: &RustConnection) -> (u32, Vec<(String, u32, XValue)>) {
         let atom = |name: &[u8]| conn.intern_atom(false, name).unwrap().reply().unwrap().atom;
         let owner = (conn.get_selection_owner(atom(b"_XSETTINGS_S0")).unwrap())
             .reply()
@@ -372,27 +390,64 @@ mod tests {
             .owner;
         assert_ne!(owner, x11rb::NONE, "a window owns _XSETTINGS_S0");
         let settings = atom(b"_XSETTINGS_SETTINGS");
-        let b = (conn.get_property(false, owner, settings, settings, 0, 1 << 10))
+        let b = (conn.get_property(false, owner, settings, settings, 0, 1 << 12))
             .unwrap()
             .reply()
             .unwrap()
             .value;
         let word = |at: usize| u32::from_ne_bytes(b[at..at + 4].try_into().unwrap());
+        let half = |at: usize| u16::from_ne_bytes([b[at], b[at + 1]]);
         assert_eq!(b[..4], [u8::from(cfg!(target_endian = "big")), 0, 0, 0]);
         let (serial, n) = (word(4), word(8));
         let (mut at, mut out) = (12, Vec::new());
         for _ in 0..n {
-            assert_eq!(b[at..at + 2], [0, 0], "an integer setting");
-            let len = usize::from(u16::from_ne_bytes([b[at + 2], b[at + 3]]));
+            let len = usize::from(half(at + 2));
             let name = String::from_utf8(b[at + 4..at + 4 + len].to_vec()).unwrap();
             let end = (at + 4 + len).next_multiple_of(4);
             assert!(b[at + 4 + len..end].iter().all(|&p| p == 0), "zero padding");
-            out.push((name, word(end), word(end + 4).cast_signed()));
-            at = end + 8;
+            let (value, next) = match b[at] {
+                0 => (XValue::Int(word(end + 4).cast_signed()), end + 8),
+                1 => {
+                    let len = word(end + 4) as usize;
+                    let text = String::from_utf8(b[end + 8..end + 8 + len].to_vec()).unwrap();
+                    (XValue::Str(text), (end + 8 + len).next_multiple_of(4))
+                }
+                2 => {
+                    let c = [half(end + 4), half(end + 6), half(end + 8), half(end + 10)];
+                    (XValue::Color(c), end + 12)
+                }
+                k => panic!("setting type {k}"),
+            };
+            out.push((name, word(end), value));
+            at = next;
         }
         assert_eq!(at, b.len(), "nothing after the last setting");
+        (serial, out)
+    }
+
+    /// The serial and the scale settings (name, last-change serial, integer) the `_XSETTINGS_S0`
+    /// owner publishes, sorted by name; the look's settings are left out.
+    fn xsettings(conn: &RustConnection) -> (u32, Vec<(String, u32, i32)>) {
+        let scale = super::super::xsettings::settings(1, 0).map(|(name, _)| name);
+        let (serial, all) = xsettings_all(conn);
+        let mut out: Vec<_> = (all.into_iter())
+            .filter(|(name, _, _)| scale.contains(&name.as_str()))
+            .map(|(name, at, v)| match v {
+                XValue::Int(i) => (name, at, i),
+                v => panic!("{name} is {v:?}, not an integer"),
+            })
+            .collect();
         out.sort();
         (serial, out)
+    }
+
+    /// The string setting `name` the `_XSETTINGS_S0` owner publishes, if any.
+    fn xsetting_text(conn: &RustConnection, name: &str) -> Option<String> {
+        let (_, all) = xsettings_all(conn);
+        all.into_iter().find_map(|(n, _, v)| match v {
+            XValue::Str(s) if n == name => Some(s),
+            _ => None,
+        })
     }
 
     /// [`xsettings`] when scale `scale` was published at `serial`.
@@ -471,8 +526,8 @@ mod tests {
             resources(c, x.root())
         });
         assert_eq!(got, "Xft.dpi:\t192\n", "toolkits are told 96 dpi per scale");
-        let got = x_answer(&mut h, &x, &published(1, 2), xsettings);
-        assert_eq!(got, published(1, 2), "XSETTINGS says scale 2 at 192 dpi");
+        let got = x_answer(&mut h, &x, &published(2, 2), xsettings);
+        assert_eq!(got, published(2, 2), "XSETTINGS says scale 2 at 192 dpi");
     }
 
     /// `x` grabs the pointer on X window `xid`, confined to it when `confine` is set.
@@ -749,14 +804,14 @@ mod tests {
         h.state.update_layout();
         let id = xid(&h, w);
         assert_eq!(
-            x_size_at_serial(&mut h, &x, id, 2),
+            x_size_at_serial(&mut h, &x, id, 3),
             (400, 300),
             "the window keeps its 400x300 X pixels"
         );
         let got = x_answer(&mut h, &x, &String::new(), |c| resources(c, x.root()));
         assert_eq!(got, "", "Xft.dpi goes back to unset");
-        let got = x_answer(&mut h, &x, &published(2, 1), xsettings);
-        assert_eq!(got, published(2, 1), "XSETTINGS say scale 1 at 96 dpi");
+        let got = x_answer(&mut h, &x, &published(3, 1), xsettings);
+        assert_eq!(got, published(3, 1), "XSETTINGS say scale 1 at 96 dpi");
     }
 
     #[test]
@@ -770,7 +825,7 @@ mod tests {
         h.state.config.xwayland_native_scale = true;
         h.state.sync_x11_scale();
         let id = xid(&h, w);
-        let (xw, xh) = x_size_at_serial(&mut h, &x, id, 1);
+        let (xw, xh) = x_size_at_serial(&mut h, &x, id, 2);
         x_resize_self(&mut h, &x, w, id, (2 * xw, 2 * xh), None);
         assert_eq!(
             h.state.win(w).unwrap().client_size(),
@@ -795,10 +850,10 @@ mod tests {
             let mut off = h.state.config.clone();
             off.xwayland_native_scale = false;
             crate::configwatch::reload(&mut h.state, off);
-            let got = x_answer(&mut h, &x, &published(2, 1), xsettings);
-            assert_eq!(got, published(2, 1), "XSETTINGS tell the program scale 1");
+            let got = x_answer(&mut h, &x, &published(3, 1), xsettings);
+            assert_eq!(got, published(3, 1), "XSETTINGS tell the program scale 1");
             let id = xid(&h, w);
-            let (xw, xh) = x_size_at_serial(&mut h, &x, id, 2);
+            let (xw, xh) = x_size_at_serial(&mut h, &x, id, 3);
             x_resize_self(&mut h, &x, w, id, (xw / 2, xh / 2), sends_origin);
             let win = h.state.win(w).unwrap();
             assert_eq!(
@@ -845,7 +900,7 @@ mod tests {
         h.state.sync_x11_scale();
         let id = xid(&h, w);
         assert_eq!(
-            x_size_at_serial(&mut h, &x, id, 2),
+            x_size_at_serial(&mut h, &x, id, 3),
             (2 * cw, 2 * ch),
             "the window keeps its X size until it draws it"
         );
@@ -1166,6 +1221,40 @@ mod tests {
     }
 
     #[test]
+    fn a_commit_at_the_kept_size_after_the_programs_own_ask_holds_the_window_in_place() {
+        let mut h = Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let t = h.map_toplevel(&mut c, "test.kept", 400, 300);
+        h.state.move_to(t.id, 500, 400);
+        h.roundtrip(&mut c);
+        let frame = h.state.win(t.id).unwrap().unshaded_frame();
+        // As a switch of native scale off leaves a window: its X size twice its layout size, which
+        // passes the output's right and bottom edges here.
+        let kept = (800, 600);
+        let win = h.state.win_mut(t.id).unwrap();
+        win.x11_kept = Some(kept);
+        win.x11_unkept = Some((frame, (400, 300)));
+        // The ask is taken before the commit at the kept size, which then carries its ack.
+        c.side.shells[t.shell].paused = true;
+        h.state.x11_asks(t.id, (400, 300));
+        h.roundtrip(&mut c);
+        h.resize_self(&mut c, t, kept.0, kept.1);
+        let at = h.state.win(t.id).unwrap().unshaded_frame();
+        assert_eq!(
+            (at.x, at.y),
+            (frame.x, frame.y),
+            "the window holds its place at the kept size its ask crossed"
+        );
+        h.resize_self(&mut c, t, 400, 300);
+        assert_eq!(
+            h.state.win(t.id).unwrap().unshaded_frame(),
+            frame,
+            "the answer to its ask puts the window back as it was"
+        );
+    }
+
+    #[test]
     fn a_free_window_keeps_its_place_and_size_across_native_scale_switches() {
         let mut h = at_scale_2(true);
         let Some(x) = h.connect_x11() else {
@@ -1294,8 +1383,8 @@ mod tests {
         let Some(x) = h.connect_x11() else {
             return;
         };
-        let got = x_answer(&mut h, &x, &published(1, 2), xsettings);
-        assert_eq!(got, published(1, 2));
+        let got = x_answer(&mut h, &x, &published(2, 2), xsettings);
+        assert_eq!(got, published(2, 2));
         let out = h.state.scene.outputs()[0].clone();
         out.change_current_state(None, None, Some(Scale::Integer(3)), None);
         h.state.update_layout();
@@ -1303,14 +1392,14 @@ mod tests {
         let end = std::time::Instant::now() + crate::harness::CEILING;
         let got = loop {
             let got = xsettings(x.conn());
-            if got == published(2, 3) || std::time::Instant::now() >= end {
+            if got == published(3, 3) || std::time::Instant::now() >= end {
                 break got;
             }
             std::thread::sleep(std::time::Duration::from_millis(20));
         };
         assert_eq!(
             got,
-            published(2, 3),
+            published(3, 3),
             "scale 3 at 288 dpi under the next serial"
         );
     }
@@ -1408,7 +1497,34 @@ mod tests {
             !resources(x.conn(), x.root()).contains("Xft.dpi"),
             "the resources are left alone"
         );
-        assert_eq!(xsettings(x.conn()), (0, vec![]), "XSETTINGS stays empty");
+        assert_eq!(
+            xsettings(x.conn()),
+            (1, vec![]),
+            "XSETTINGS carry only the look"
+        );
+    }
+
+    #[test]
+    fn x11_programs_are_told_the_gtk_theme_and_follow_a_switch_to_dark() {
+        let cfg = crate::config::Config::parse("[toolkits]\ngtk_theme = \"auto\"\n").unwrap();
+        let mut h = Harness::with_config(cfg);
+        h.output("TEST-1", 1024, 768);
+        h.state.update_layout();
+        let Some(x) = h.connect_x11() else {
+            return;
+        };
+        let theme = |c: &RustConnection| xsetting_text(c, "Net/ThemeName");
+        let light = Some("Adwaita".to_string());
+        assert_eq!(x_answer(&mut h, &x, &light, theme), light);
+        let mut dark = h.state.config.clone();
+        dark.dark = true;
+        crate::configwatch::reload(&mut h.state, dark);
+        let dark = Some("Adwaita-dark".to_string());
+        assert_eq!(
+            x_answer(&mut h, &x, &dark, theme),
+            dark,
+            "dark mode reaches running X11 programs"
+        );
     }
 
     /// Sets a 16x16 cursor with its hotspot at `hot` on X window `xid`.

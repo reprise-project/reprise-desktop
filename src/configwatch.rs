@@ -720,7 +720,7 @@ pub(crate) fn redraw_panels(state: &mut State) {
 }
 
 /// Hands the look to programs: the session environment, the generated toolkit themes, the GTK
-/// portal and the tray.
+/// portal, X11 programs' XSETTINGS and the tray.
 fn publish_look(state: &mut State) {
     let c = &state.config;
     let look = state.env.set_look(
@@ -743,6 +743,7 @@ fn publish_look(state: &mut State) {
     }
     let appearance = crate::tray::settings::Appearance::live(state);
     crate::spawn::theme_portal_gtk(&state.env, appearance.gtk_theme());
+    state.sync_x11_look(&appearance);
     crate::tray::send(
         state,
         crate::tray::TrayCommand::Appearance(Box::new(appearance)),

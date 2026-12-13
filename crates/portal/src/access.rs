@@ -38,6 +38,8 @@ const LABEL_GAP: i32 = 3;
 
 pub struct Access {
     pub frontend: crate::Frontend,
+    /// Exports an `x11:` parent window (`dialog::Parent`).
+    pub link: Option<crate::inputlink::Link>,
 }
 
 #[zbus::interface(name = "org.freedesktop.impl.portal.Access")]
@@ -56,7 +58,10 @@ impl Access {
         #[zbus(object_server)] server: &zbus::ObjectServer,
     ) -> zbus::fdo::Result<(u32, HashMap<String, OwnedVariant>)> {
         let asker = self.frontend.check(&hdr).await?;
-        let input = Input::from_call(&parent_window, title, subtitle, body, &options);
+        let parent =
+            dialog::Parent::resolve(&self.frontend, &self.link, handle.as_str(), &parent_window)
+                .await;
+        let input = Input::from_call(parent.handle.clone(), title, subtitle, body, &options);
         let out = crate::with_request(server, &handle, &asker, &app_id, None, move |cancel| {
             ask(&input, cancel)
         })
@@ -291,7 +296,7 @@ fn capped(
 
 impl Input {
     fn from_call(
-        parent_window: &str,
+        parent: Option<String>,
         title: String,
         subtitle: String,
         body: String,
@@ -302,7 +307,7 @@ impl Input {
             _ => None,
         };
         Input {
-            parent: dialog::parent_handle(parent_window),
+            parent,
             modal: !matches!(options.get("modal"), Some(Variant::Bool(false))),
             title,
             subtitle,
@@ -571,14 +576,14 @@ mod tests {
         options.insert("modal".into(), Variant::Bool(false));
         options.insert("icon".into(), Variant::from("camera-web-symbolic"));
         options.insert("deny_label".into(), Variant::from("_No"));
-        let input = Input::from_call("x11:12", "T".into(), "S".into(), "B".into(), &options);
+        let input = Input::from_call(None, "T".into(), "S".into(), "B".into(), &options);
         assert_eq!(input.parent, None);
         assert!(!input.modal);
         assert_eq!(input.icon.as_deref(), Some("camera-web-symbolic"));
         assert_eq!(input.deny_label.as_deref(), Some("_No"));
         assert_eq!(input.grant_label, None);
         let input = Input::from_call(
-            "wayland:h",
+            Some("h".into()),
             "T".into(),
             "S".into(),
             "B".into(),

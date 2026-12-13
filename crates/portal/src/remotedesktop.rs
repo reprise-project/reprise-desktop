@@ -369,7 +369,14 @@ impl RemoteDesktop {
             return (RESPONSE_OTHER, empty());
         }
         let key = session_handle.to_string();
-        let parent = crate::dialog::parent_handle(&parent_window);
+        let owner = crate::dialog::Parent::resolve(
+            &self.frontend,
+            &self.link,
+            request.handle(),
+            &parent_window,
+        )
+        .await;
+        let parent = owner.handle.clone();
         let caller = crate::trusted::session_caller(conn, session_handle.as_str()).await;
         let trust = match caller {
             Some(_) => {

@@ -276,8 +276,14 @@ impl GlobalShortcuts {
         let answer = match items {
             None => Answer::Allow { remember: false },
             Some(items) => {
-                let parent = crate::dialog::parent_handle(&parent_window);
-                let id = app.clone();
+                let owner = crate::dialog::Parent::resolve(
+                    &self.frontend,
+                    &self.link,
+                    request.handle(),
+                    &parent_window,
+                )
+                .await;
+                let (id, parent) = (app.clone(), owner.handle.clone());
                 let session = Some((&self.sessions, key));
                 let asked = request.ask(session, move |c| {
                     crate::permit::ask(crate::permit::Kind::Shortcuts, &id, items, false, parent, c)
