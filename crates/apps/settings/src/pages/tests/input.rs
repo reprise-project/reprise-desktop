@@ -39,7 +39,6 @@ fn the_text_and_keys_page_geometry() {
 /// The Shortcuts group, its note wrapping to the group's width.
 #[test]
 fn the_shortcuts_group_pins_its_pixels_in_every_look() {
-    let row = Rect::new(20, 382, 358, 66);
     let pins = [
         Settings::default(),
         Settings {
@@ -47,7 +46,7 @@ fn the_shortcuts_group_pins_its_pixels_in_every_look() {
             ..Settings::default()
         },
     ]
-    .map(|s| row_pins(&with(&s).pages[Page::TextKeys.index()], row));
+    .map(|s| group_pins(&with(&s), Page::TextKeys, "shortcuts_group"));
     check_rows("shortcuts_group", &["on", "off"], &pins);
 }
 
@@ -83,7 +82,6 @@ fn the_pointer_and_alerts_page_geometry() {
 /// The MouseKeys group, Num Lock's check box under the switch, on and off.
 #[test]
 fn the_mouse_keys_group_pins_its_pixels_in_every_look() {
-    let row = Rect::new(20, 44, 358, 120);
     let pins = [
         Settings {
             mouse_keys: true,
@@ -95,7 +93,7 @@ fn the_mouse_keys_group_pins_its_pixels_in_every_look() {
             ..Settings::default()
         },
     ]
-    .map(|s| row_pins(&with(&s).pages[Page::PointerAlerts.index()], row));
+    .map(|s| group_pins(&with(&s), Page::PointerAlerts, "mouse_keys_group"));
     check_rows("mouse_keys_group", &["on", "off"], &pins);
 }
 
@@ -793,7 +791,6 @@ fn the_touchpad_page_geometry() {
 /// The Touchpad group with gestures on, with them off, and with the touchpad off.
 #[test]
 fn the_touchpad_group_pins_its_pixels_in_every_look() {
-    let row = Rect::new(20, 44, 358, 144);
     let pins = [
         Settings::default(),
         Settings {
@@ -806,7 +803,7 @@ fn the_touchpad_group_pins_its_pixels_in_every_look() {
             ..Settings::default()
         },
     ]
-    .map(|s| row_pins(&with(&s).pages[Page::Touchpad.index()], row));
+    .map(|s| group_pins(&with(&s), Page::Touchpad, "touchpad_group"));
     check_rows(
         "touchpad_group",
         &["gestures on", "gestures off", "touchpad off"],

@@ -316,8 +316,7 @@ fn the_screen_capture_page_pins_its_pixels_in_every_look() {
     };
     let checking = capture_probed(&lossless, &ProbeState::Checking);
     let pins = |sheet: &PropSheet| {
-        let (dx, dy) = sheet.page_offset();
-        let row = Rect::new(row.x + dx, row.y + dy, row.width, row.height);
+        let row = on_sheet(sheet, row);
         let f = capture(sheet);
         [row_pins_at(f, row, 1), row_pins_at(f, row, 2)]
     };
