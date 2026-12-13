@@ -8,7 +8,8 @@
 //! The view push-pans with the pointer; under `magnifier_follow = "pointer+focus"` it also pans
 //! smoothly to the caret or focus (`State::magnifier_focus`), and the pointer wins whenever it
 //! moves (`track`). While zoomed that way the compositor enters the focused client's text input
-//! (`sync_caret_reports`) so clients report their caret without an input method.
+//! (`sync_caret_reports`) so clients report their caret without an input method, and Reprise's
+//! programs report their focused control over `reprise_focus_v1` (`focusproto`).
 //!
 //! A zoomed or filtered output renders its scene, without the pointer, into an output-sized
 //! texture (`offscreen::Target`) with its own damage tracker, then shows the view's part of it
@@ -292,6 +293,7 @@ pub struct Magnifier {
     last_filter: Option<Filter>,
     /// `[effects] reduce_motion`: the view jumps instead of panning.
     pub still: bool,
+    pub focus_reports: crate::focusproto::Reports,
 }
 
 struct OutputZoom {
@@ -440,11 +442,13 @@ impl State {
     /// Enter the focused client's text input as an input method would while zoomed and
     /// following the caret, or while a picker waits for the caret, so it reports its
     /// caret; leave it otherwise, as entering takes a client's own compose handling away in
-    /// some toolkits.
+    /// some toolkits. While zoomed and following, programs also report their focused control
+    /// (`focusproto`).
     pub fn sync_caret_reports(&mut self) {
         use smithay::wayland::{input_method::InputMethodSeat, text_input::TextInputSeat};
         let zoomed =
             self.config.accessibility.magnifier_follow.focus() && self.magnifier.any_zoomed();
+        crate::focusproto::sync(self, zoomed);
         let want = zoomed || self.panels.caret_wait.is_some();
         let ti = self.seat.text_input();
         if ti.compositor_input_method() != want {
@@ -513,13 +517,15 @@ impl State {
 
     /// What a zoomed `output`'s view holds when the keyboard moves it, output-local: the
     /// focused control of Reprise's own surface, else the client's text caret, else the focused
-    /// window. None unless following focus, or when it is on another output.
+    /// control the client reported (`focusproto`), else the focused window. None unless
+    /// following focus, or when it is on another output.
     pub fn magnifier_focus(&self, output: &Output) -> Option<Area> {
         if !self.config.accessibility.magnifier_follow.focus() || !self.magnifier.zooms(output) {
             return None;
         }
         let r = crate::access::focus_rect(self)
             .or_else(|| self.text_caret())
+            .or_else(|| crate::focusproto::reported(self))
             .or_else(|| {
                 let w = self.win(self.focused?)?;
                 Some(w.frame_rect())

@@ -28,6 +28,7 @@ pub mod fielddrop;
 mod filebox;
 pub mod filedlg;
 mod flyout;
+mod focusreport;
 pub mod fontdlg;
 pub mod formscroll;
 mod grip;
@@ -493,6 +494,9 @@ struct Host {
     on_top_manager: Option<ontop::reprise_on_top_v1::RepriseOnTopV1>,
     reopen_manager: Option<reopen::reprise_reopen_v1::RepriseReopenV1>,
     caption_manager: Option<caption::reprise_caption_v1::RepriseCaptionV1>,
+    focus_reports: Option<focusreport::proto::reprise_focus_v1::RepriseFocusV1>,
+    /// The compositor asks each window for its focused control (`focusreport`).
+    focus_follow: bool,
     /// Whether the compositor keeps the main window on top, as last asked or heard.
     on_top: bool,
     outputs: Option<outputmgmt::Outputs>,

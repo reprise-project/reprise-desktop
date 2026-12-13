@@ -48,6 +48,7 @@ pub const PRIVILEGED_GLOBALS: &[&str] = &[
     "reprise_on_top_v1",
     "reprise_reopen_v1",
     "reprise_caption_v1",
+    "reprise_focus_v1",
     "reprise_tool_window_v1",
     "ext_idle_notifier_v1",
 ];

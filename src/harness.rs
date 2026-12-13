@@ -2348,6 +2348,8 @@ pub struct ClientSide {
     pub tokens: Vec<String>,
     /// Each `reprise_sandboxed_v1` event heard: an app id for `app`, `None` for `done`.
     pub sandboxed: Vec<Option<String>>,
+    /// Each `reprise_focus_v1.follow`, oldest first.
+    pub focus_follow: Vec<u32>,
     /// Each `reprise_on_top_v1.changed` heard: whether its toplevel is on top.
     pub on_top: Vec<bool>,
     /// Each `reprise_tool_window_v1.frame` heard.
@@ -2891,6 +2893,32 @@ pub mod caption_client {
 }
 
 wc::delegate_noop!(ClientSide: ignore caption_client::reprise_caption_v1::RepriseCaptionV1);
+
+pub mod focus_client {
+    pub mod __interfaces {
+        use wayland_client::backend as wayland_backend;
+        use wayland_client::protocol::__interfaces::*;
+        wayland_scanner::generate_interfaces!("protocols/reprise-focus-v1.xml");
+    }
+    use self::__interfaces::*;
+    use wayland_client;
+    use wayland_client::protocol::*;
+    wayland_scanner::generate_client_code!("protocols/reprise-focus-v1.xml");
+}
+
+impl wc::Dispatch<focus_client::reprise_focus_v1::RepriseFocusV1, ()> for ClientSide {
+    fn event(
+        st: &mut Self,
+        _: &focus_client::reprise_focus_v1::RepriseFocusV1,
+        ev: focus_client::reprise_focus_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        let focus_client::reprise_focus_v1::Event::Follow { on } = ev;
+        st.focus_follow.push(on);
+    }
+}
 
 impl wc::Dispatch<input_client::reprise_sandboxed_v1::RepriseSandboxedV1, ()> for ClientSide {
     fn event(
