@@ -1707,6 +1707,14 @@ fn a_bar_cell_fills_its_share_in_every_look_and_scale() {
     crate::pins::check("controls/listview_bar_cells", &pins);
 }
 
+#[test]
+fn tree_rows_grow_their_icon_column_with_the_text() {
+    for pct in [100, 125, 150, 175, 200] {
+        let u = Theme::default().with_text_size(pct).controls().text;
+        assert_eq!(TreeRows::default().icon_slot(u), icon_px(u), "at {pct}%");
+    }
+}
+
 /// Draws icon rows ([`IconRows`]) in each look at 100-200% text, scale 1 and 2: the icon column
 /// grows with the text, each icon stands whole in its row, the name starts 2 px past it with no
 /// ink before it, and no line's ink is cut. A plain `Vec<Row>` keeps the 100% column and icon

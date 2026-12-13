@@ -243,8 +243,9 @@ impl Rows for Vec<Row> {
     }
 }
 
-/// A row's icon edge (logical px) in a list whose icons grow with the text ([`IconRows`]): 16 px
-/// at 100% text, grown with the text and never smaller. Hosts load the rows' icons at it.
+/// A row's icon edge (logical px) in a list whose icons grow with the text ([`IconRows`],
+/// [`TreeRows`]): 16 px at 100% text, grown with the text and never smaller. Hosts load the rows'
+/// icons at it.
 pub fn icon_px(u: TextUnits) -> i32 {
     u.icon(ICON_PX)
 }
@@ -291,7 +292,8 @@ impl Rows for IconRows {
     }
 }
 
-/// Rows that form a tree: each row with its branch.
+/// Rows that form a tree: each row with its branch. The icon column grows with the text
+/// ([`icon_px`]) and stays while no row has an icon, so the names line up either way.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TreeRows(pub Vec<(Row, Branch)>);
 
@@ -327,6 +329,9 @@ impl Rows for TreeRows {
                 .and_then(|(r, _)| r.cells.get(col))
                 .map_or("", String::as_str),
         )
+    }
+    fn icon_slot(&self, u: TextUnits) -> i32 {
+        icon_px(u)
     }
     fn branch(&self, row: usize) -> Option<Branch> {
         self.0.get(row).map(|&(_, b)| b)

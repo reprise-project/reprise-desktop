@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use reprisefs::subprocess;
+use reprisekit::tr;
 
 pub const PROGRAM: &str = "scanimage";
 
@@ -39,14 +40,37 @@ pub struct Device {
 }
 
 impl Device {
-    /// The vendor and model, or the device name when it gives neither.
+    /// The vendor, empty for SANE's placeholder "Noname".
+    pub fn maker(&self) -> &str {
+        match self.vendor.trim() {
+            v if v.eq_ignore_ascii_case("noname") => "",
+            v => v,
+        }
+    }
+
+    /// The maker and model, or the device name when it gives neither.
     pub fn label(&self) -> String {
-        let label = format!("{} {}", self.vendor.trim(), self.model.trim());
+        let label = format!("{} {}", self.maker(), self.model.trim());
         match label.trim() {
             "" => self.name.clone(),
             l => l.to_string(),
         }
     }
+}
+
+/// Each device's [`Device::label`], with the device name after it where two labels are the same.
+pub fn labels(devices: &[Device]) -> Vec<String> {
+    let plain: Vec<String> = devices.iter().map(Device::label).collect();
+    (devices.iter().zip(&plain))
+        .map(|(d, l)| match plain.iter().filter(|o| *o == l).count() {
+            1 => l.clone(),
+            _ => tr!(
+                "scan-device-repeated",
+                label = l.as_str(),
+                device = d.name.as_str()
+            ),
+        })
+        .collect()
 }
 
 /// The scanners in `scanimage -f` output written with [`LIST_FORMAT`]; other lines are skipped.
@@ -454,7 +478,7 @@ mod tests {
         let d = parse_devices(out);
         assert_eq!(d.len(), 2, "the repeat and the note are dropped: {d:?}");
         assert_eq!(d[0].name, "test:0");
-        assert_eq!(d[0].label(), "Noname frontend-tester");
+        assert_eq!(d[0].label(), "frontend-tester");
         assert_eq!(d[1].name, "airscan:e0:Office MFP");
         assert_eq!(d[1].kind, "eSCL network scanner");
         let bare = Device {
@@ -464,6 +488,22 @@ mod tests {
             kind: String::new(),
         };
         assert_eq!(bare.label(), "net:host:x");
+    }
+
+    #[test]
+    fn two_scanners_of_one_model_are_told_apart_by_their_device_names() {
+        let out = "test:0\tNoname\tfrontend-tester\tvirtual device\n\
+                   test:1\tNoname\tfrontend-tester\tvirtual device\n\
+                   airscan:e0:Office MFP\teSCL\tOffice MFP\teSCL network scanner\n";
+        assert_eq!(
+            labels(&parse_devices(out)),
+            [
+                "frontend-tester (test:0)",
+                "frontend-tester (test:1)",
+                "eSCL Office MFP"
+            ]
+        );
+        assert!(labels(&[]).is_empty());
     }
 
     #[test]

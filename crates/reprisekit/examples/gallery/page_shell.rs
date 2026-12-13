@@ -763,6 +763,22 @@ pub fn page_desk(
         }
     }
 
+    {
+        use reprisekit::art::cmdglyph::{self, CmdGlyph};
+        c.fill_rect(Rect::new(700, 5152, 200, 28), cs.button_face);
+        let zoom = [
+            CmdGlyph::ZoomIn,
+            CmdGlyph::ZoomOut,
+            CmdGlyph::FitPage,
+            CmdGlyph::FitWidth,
+            CmdGlyph::ActualSize,
+        ];
+        for (i, g) in zoom.into_iter().enumerate() {
+            let icon = cmdglyph::canvas(g, 24, c.scale());
+            c.blit_over(704 + 28 * i as i32, 5154, &icon);
+        }
+    }
+
     // Stacked: side by side would clip the second page.
     {
         let mut exterior = wizard::Wizard::new(

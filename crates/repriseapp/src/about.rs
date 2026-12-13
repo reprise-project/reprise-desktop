@@ -490,8 +490,10 @@ pub fn format_kb(bytes: u64) -> String {
     tr!("size-kb", kb = bytes / 1024)
 }
 
+/// Gigabytes to one decimal, cut not rounded, as Explorer's sizes are.
 pub fn format_gb(bytes: u64) -> String {
-    tr!("size-gb", gb = bytes as f64 / 1_073_741_824.0)
+    let tenths = u128::from(bytes) * 10 / (1 << 30);
+    tr!("size-gb", gb = tenths as f64 / 10.0)
 }
 
 /// The version line. The parenthetical is a build identifier and, after a colon, a second element; with no build id the whole parenthetical goes.
@@ -546,9 +548,15 @@ mod tests {
     }
 
     #[test]
+    fn free_space_is_cut_like_explorer_sizes() {
+        assert_eq!(format_gb(6_916_313 * 4096), "26.3 GB");
+    }
+
+    #[test]
     fn formats_free_space() {
-        assert_eq!(format_gb(41_000_000_000), "38.2 GB");
+        assert_eq!(format_gb(41_000_000_000), "38.1 GB");
         assert_eq!(format_gb(0), "0.0 GB");
+        assert_eq!(format_gb(500 * 1_073_741_824), "500.0 GB");
         assert_eq!(format_kb(16 * 1_073_741_824), "16,777,216 KB");
         assert_eq!(format_kb(1023), "0 KB");
     }

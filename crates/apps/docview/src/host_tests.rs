@@ -9,6 +9,7 @@ use crate::select::{Spot, Unit};
 use menu::{row, title};
 use repriseapp::{KeyInput, Mods, PointerInput};
 use reprisekit::access::accesskit::{NodeId, Role};
+use reprisekit::art::cmdglyph::CmdGlyph;
 use reprisekit::controls::treeview;
 use reprisekit::interface::Interface;
 use reprisekit::pins::fnv;
@@ -158,6 +159,27 @@ fn typed(v: &mut Viewer, text: &str, ctx: &mut Ctx) {
 
 fn status(v: &mut Viewer, ctx: &Ctx) -> [String; 2] {
     v.status_texts(ctx)
+}
+
+#[test]
+fn the_zoom_buttons_draw_reprise_s_glyphs_whatever_the_icon_theme() {
+    use reprisekit::controls::toolbar::Item;
+    let mut v = opened(fixture::pages(&[(200, 100)]));
+    let mut ctx = test_ctx();
+    settle(&mut v, &mut ctx, 1);
+    let px = reprisekit::controls::toolbar::big_icon(ctx.theme.text);
+    let want = reprisekit::art::cmdglyph::canvas(CmdGlyph::ZoomIn, px, 1);
+    let icon = |want_id: &str| {
+        (v.tools.bar.items.iter()).find_map(|it| match it {
+            Item::Button { id, icon, .. } if *id == want_id => Some(icon.clone()),
+            _ => None,
+        })
+    };
+    let zoom_in = icon("zoomin").flatten().expect("Zoom In has a picture");
+    assert_eq!(zoom_in.pixels, want.pixels);
+    for id in ["zoomout", "fitpage", "fitwidth", "actual"] {
+        assert!(icon(id).flatten().is_some(), "{id} has a picture");
+    }
 }
 
 #[test]

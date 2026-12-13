@@ -1,6 +1,6 @@
 //! Small coloured glyphs for commands no theme icon stands for: Cut, Copy, Paste and Delete, the
-//! window's panes and the view modes. Each is drawn from shapes on a 16-unit square, so any size
-//! and scale is a fresh drawing with anti-aliased edges.
+//! window's panes, the view modes and a viewer's zoom. Each is drawn from shapes on a 16-unit
+//! square, so any size and scale is a fresh drawing with anti-aliased edges.
 
 use crate::raster::Canvas;
 use crate::shape::{self, Px, ellipse, over, premul, rounded, stroke};
@@ -22,9 +22,14 @@ pub enum CmdGlyph {
     Icons,
     List,
     Details,
+    ZoomIn,
+    ZoomOut,
+    FitPage,
+    FitWidth,
+    ActualSize,
 }
 
-pub const ALL: [CmdGlyph; 13] = [
+pub const ALL: [CmdGlyph; 18] = [
     CmdGlyph::Cut,
     CmdGlyph::Copy,
     CmdGlyph::Paste,
@@ -38,6 +43,11 @@ pub const ALL: [CmdGlyph; 13] = [
     CmdGlyph::Icons,
     CmdGlyph::List,
     CmdGlyph::Details,
+    CmdGlyph::ZoomIn,
+    CmdGlyph::ZoomOut,
+    CmdGlyph::FitPage,
+    CmdGlyph::FitWidth,
+    CmdGlyph::ActualSize,
 ];
 
 /// The design square's side in units.
@@ -59,6 +69,10 @@ const PANE: Color = Color::rgb(0x8D, 0xBB, 0xEA);
 const TILE_EDGE: Color = Color::rgb(0x2F, 0x5F, 0x98);
 const TILE: Color = Color::rgb(0x7E, 0xB0, 0xE6);
 const ROW_LINE: Color = Color::rgb(0x6B, 0x7C, 0x90);
+const LENS_RIM: Color = Color::rgb(0x2F, 0x5F, 0x98);
+const LENS: Color = Color::rgb(0xDD, 0xEE, 0xFF);
+const HANDLE: Color = Color::rgb(0x4B, 0x55, 0x63);
+const ZOOM_MARK: Color = Color::rgb(0x0E, 0x4F, 0xA8);
 
 /// `g` drawn `px` logical px square on a canvas at `scale`.
 pub fn canvas(g: CmdGlyph, px: i32, scale: i32) -> Canvas {
@@ -103,6 +117,17 @@ impl Pen {
         let k = self.k;
         ellipse(self.x, self.y, cx * k, cy * k, r * k, r * k)
     }
+}
+
+/// A magnifier: a pale lens in a ring, its handle to the lower right.
+fn lens(p: &Pen) -> [(Color, f64); 3] {
+    let (at, r) = ((6.5, 6.5), 4.4);
+    let ring = p.disc(at, r + 0.8) - p.disc(at, r - 0.8);
+    [
+        (p.edge(HANDLE), p.line(&[(10.0, 10.0), (14.3, 14.3)], 2.6)),
+        (LENS, p.disc(at, r)),
+        (p.edge(LENS_RIM), ring.max(0.0)),
+    ]
 }
 
 /// `layers` laid bottom first, each its colour over the share of the pixel it covers.
@@ -220,6 +245,42 @@ fn paint(g: CmdGlyph, p: &Pen) -> Px {
                 l.push((p.edge(ROW_LINE), p.rect((10.5, y + 1.0, 4.5, 1.0), 0.0)));
             }
         }
+        CmdGlyph::ZoomIn | CmdGlyph::ZoomOut => {
+            l.extend(lens(p));
+            let mark = p.edge(ZOOM_MARK);
+            l.push((mark, p.line(&[(4.3, 6.5), (8.7, 6.5)], 1.4)));
+            if g == CmdGlyph::ZoomIn {
+                l.push((mark, p.line(&[(6.5, 4.3), (6.5, 8.7)], 1.4)));
+            }
+        }
+        CmdGlyph::FitPage => {
+            l.extend(boxed(p, (4.5, 4.0, 7.0, 8.0), 0.0, PAGE_EDGE, PAGE));
+            let mark = p.edge(ZOOM_MARK);
+            for corner in [
+                [(1.5, 5.0), (1.5, 1.5), (5.0, 1.5)],
+                [(11.0, 1.5), (14.5, 1.5), (14.5, 5.0)],
+                [(1.5, 11.0), (1.5, 14.5), (5.0, 14.5)],
+                [(11.0, 14.5), (14.5, 14.5), (14.5, 11.0)],
+            ] {
+                l.push((mark, p.line(&corner, 1.6)));
+            }
+        }
+        CmdGlyph::FitWidth => {
+            l.extend(boxed(p, (3.5, 1.0, 9.0, 14.0), 0.0, PAGE_EDGE, PAGE));
+            let mark = p.edge(ZOOM_MARK);
+            l.push((mark, p.line(&[(1.5, 8.0), (14.5, 8.0)], 1.4)));
+            l.push((mark, p.line(&[(4.0, 5.5), (1.5, 8.0), (4.0, 10.5)], 1.4)));
+            l.push((mark, p.line(&[(12.0, 5.5), (14.5, 8.0), (12.0, 10.5)], 1.4)));
+        }
+        CmdGlyph::ActualSize => {
+            let mark = p.edge(ZOOM_MARK);
+            for x in [4.5, 13.0] {
+                l.push((mark, p.line(&[(x - 1.6, 5.2), (x, 3.5), (x, 13.0)], 1.6)));
+            }
+            for y in [6.5, 11.5] {
+                l.push((mark, p.disc((8.5, y), 1.0)));
+            }
+        }
     }
     layered(&l)
 }
@@ -277,6 +338,26 @@ mod tests {
     }
 
     #[test]
+    fn the_zoom_glyphs_pin_at_the_toolbar_sizes() {
+        let zoom = [
+            CmdGlyph::ZoomIn,
+            CmdGlyph::ZoomOut,
+            CmdGlyph::FitPage,
+            CmdGlyph::FitWidth,
+            CmdGlyph::ActualSize,
+        ];
+        let mut got = Vec::new();
+        for g in zoom {
+            for px in [24, 30, 36] {
+                for s in [1, 2] {
+                    got.push((format!("{g:?} {px} {s}"), fnv(&canvas(g, px, s))));
+                }
+            }
+        }
+        crate::pins::check("art/cmdglyph_zoom", &got);
+    }
+
+    #[test]
     fn a_glyph_is_as_big_as_asked_at_its_scale() {
         for (px, s) in [(16, 1), (16, 2), (20, 1), (24, 2)] {
             let c = canvas(CmdGlyph::Copy, px, s);
@@ -292,7 +373,13 @@ mod tests {
                 assert_ne!(a.pixels, b.pixels, "{:?} is drawn apart", ALL[i]);
             }
         }
-        for g in [CmdGlyph::Cut, CmdGlyph::Delete, CmdGlyph::Paste] {
+        for g in [
+            CmdGlyph::Cut,
+            CmdGlyph::Delete,
+            CmdGlyph::Paste,
+            CmdGlyph::ZoomIn,
+            CmdGlyph::ActualSize,
+        ] {
             let c = canvas(g, 16, 1);
             assert_eq!(
                 c.get(15, 0) >> 24,
@@ -304,7 +391,7 @@ mod tests {
 
     #[test]
     fn curved_and_slanted_edges_are_partly_covered_at_scale_2() {
-        for g in [CmdGlyph::Cut, CmdGlyph::Delete] {
+        for g in [CmdGlyph::Cut, CmdGlyph::Delete, CmdGlyph::ZoomIn] {
             let c = canvas(g, 16, 2);
             let partial = (c.pixels.iter())
                 .filter(|&&v| (1..0xFF).contains(&(v >> 24)))

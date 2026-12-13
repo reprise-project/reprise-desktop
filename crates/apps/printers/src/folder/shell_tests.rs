@@ -230,6 +230,35 @@ fn the_commands_follow_the_selection() {
 }
 
 #[test]
+fn a_selected_scanner_fills_the_details_pane_and_the_summary_counts_the_scanners() {
+    let ctx = glass(Mode::Light);
+    let mut f = folder(&ctx);
+    let tester = |n: u32| repriseapp::scan::Device {
+        name: format!("test:{n}"),
+        vendor: "Noname".into(),
+        model: "frontend-tester".into(),
+        kind: "virtual device".into(),
+    };
+    f.set_scanners(vec![tester(0), tester(1)], &snapshot());
+    select(&mut f, None);
+    let d = &f.shell.details.facts;
+    assert_eq!(
+        (d.title.as_str(), d.subtitle.as_str()),
+        ("Printers", "5 items")
+    );
+    select(&mut f, Some(4));
+    let d = &f.shell.details.facts;
+    assert_eq!(
+        (d.title.as_str(), d.subtitle.as_str()),
+        ("frontend-tester (test:1)", "virtual device")
+    );
+    let rows: Vec<(&str, &str)> = (d.rows.iter())
+        .map(|(n, v)| (n.as_str(), v.as_str()))
+        .collect();
+    assert_eq!(rows, [("Model:", "frontend-tester"), ("Device:", "test:1")]);
+}
+
+#[test]
 fn a_command_runs_on_its_printer_and_organize_renames_it_in_place() {
     let ctx = glass(Mode::Light);
     let mut f = folder(&ctx);

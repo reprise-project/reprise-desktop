@@ -140,6 +140,28 @@ fn facts(p: Option<&Printer>, s: &Snapshot, shown: usize, icon: Option<&Canvas>)
     }
 }
 
+/// The details pane's facts for scanner `d`, listed as `label`: its kind under the name, then
+/// what else SANE gives.
+fn scanner_pane_facts(d: &Device, label: String, icon: Option<&Canvas>) -> Facts {
+    let rows = (scanner_facts(d).into_iter())
+        .filter_map(|(f, value)| {
+            let name = match f {
+                ScannerFact::Maker => tr!("folder-fact-maker"),
+                ScannerFact::Model => tr!("folder-fact-model"),
+                ScannerFact::Kind => return None,
+                ScannerFact::Device => tr!("folder-fact-device"),
+            };
+            Some((name, value.to_string()))
+        })
+        .collect();
+    Facts {
+        icon: icon.cloned(),
+        title: label,
+        subtitle: d.kind.trim().to_string(),
+        rows,
+    }
+}
+
 impl Folder {
     pub fn shell_layout(&self, ctx: &Ctx) -> Option<ShellLayout> {
         if !is_shell(&ctx.theme) {
@@ -209,10 +231,20 @@ impl Folder {
     /// The command bar and the details pane follow the selection.
     pub(super) fn sync_shell(&mut self, s: &Snapshot) {
         let p = self.selected(s);
-        let small = (p.and(self.list.selected()))
+        let small = (self.list.selected())
             .and_then(|i| self.list.view.rows.get(i))
             .and_then(|r| r.icon.as_deref());
-        let f = facts(p, s, self.names.len(), self.folder_icon.as_ref().or(small));
+        let f = match self.selected_scanner() {
+            Some(d) => {
+                let icon = self.scanner_pane_icon.as_ref().or(small);
+                scanner_pane_facts(d, self.scanner_label(d), icon)
+            }
+            None => {
+                let shown = self.names.len() + self.shown_scanners.len();
+                let small = p.and(small);
+                facts(p, s, shown, self.folder_icon.as_ref().or(small))
+            }
+        };
         self.shell.details.set(f);
         let mut acts = vec![None];
         let mut items = Vec::new();
@@ -504,7 +536,7 @@ impl Folder {
         let at = |name: Option<String>| name.and_then(|k| self.names.iter().position(|n| *n == k));
         let (sel, edit_at) = (at(keep), at(edit));
         self.shown_scanners = (self.scanners.iter())
-            .filter(|d| want.is_empty() || d.label().to_lowercase().contains(&want))
+            .filter(|d| want.is_empty() || self.scanner_label(d).to_lowercase().contains(&want))
             .cloned()
             .collect();
         let printers = self.names.len();
@@ -512,17 +544,19 @@ impl Folder {
             let name = keep_scanner?;
             Some(printers + self.shown_scanners.iter().position(|d| d.name == name)?)
         });
-        let view = &mut self.list.view;
-        view.rows = shown.iter().map(|&i| self.all_cells[i].clone()).collect();
         let icon = self
             .scanner_icon
             .as_ref()
             .map(|i| std::rc::Rc::new(i.clone()));
-        view.rows
-            .extend(self.shown_scanners.iter().map(|d| listview::Row {
+        let scanner_rows: Vec<listview::Row> = (self.shown_scanners.iter())
+            .map(|d| listview::Row {
                 icon: icon.clone(),
-                cells: scanner_cells(d),
-            }));
+                cells: scanner_cells(d, &self.scanner_label(d)),
+            })
+            .collect();
+        let view = &mut self.list.view;
+        view.rows = shown.iter().map(|&i| self.all_cells[i].clone()).collect();
+        view.rows.extend(scanner_rows);
         view.groups = match self.shown_scanners.len() {
             0 => Vec::new(),
             _ => [(printers > 0).then(|| (tr!("folder-group-printers"), 0))]
