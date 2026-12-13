@@ -820,12 +820,16 @@ pub fn delay_shown(aids: &KeyAids) -> bool {
 /// while `[accessibility] shortcuts` is on.
 pub fn delay_tip(aids: &KeyAids) -> String {
     let c = aids.filter.config();
+    let seconds = |ms: u32| f64::from(ms) / 1000.0;
     let mut lines = Vec::new();
     if c.slow_keys {
-        lines.push(tr!("misc-delay-tip-slow", ms = c.slow_keys_delay));
+        lines.push(tr!("misc-delay-tip-slow", s = seconds(c.slow_keys_delay)));
     }
     if c.bounce_keys {
-        lines.push(tr!("misc-delay-tip-bounce", ms = c.bounce_keys_delay));
+        lines.push(tr!(
+            "misc-delay-tip-bounce",
+            s = seconds(c.bounce_keys_delay)
+        ));
     }
     if c.slow_keys && c.shortcuts {
         let keys = Aid::SlowKeys.shortcut_keys();
@@ -1294,8 +1298,8 @@ mod tests {
             });
             (delay_shown(&aids), delay_tip(&aids))
         };
-        let slow = "SlowKeys: keys must be held down for 300 ms";
-        let bounce = "BounceKeys: a key pressed again within 1500 ms is ignored";
+        let slow = "SlowKeys: keys must be held down for 0.3 seconds";
+        let bounce = "BounceKeys: a key pressed again within 1.5 seconds is ignored";
         let off = "Holding the right Shift key for eight seconds turns SlowKeys off.";
         assert_eq!(set(true, false, true), (true, format!("{slow}\n{off}")));
         assert_eq!(set(false, true, true), (true, bounce.to_string()));

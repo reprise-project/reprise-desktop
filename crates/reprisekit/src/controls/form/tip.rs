@@ -27,7 +27,7 @@ impl LabelTip {
 pub(super) const TIP_TICKS: u8 = 10;
 
 impl Form {
-    /// The label or drop-down list, else the check box or radio, else the list box row under
+    /// The label or drop-down list, else the check box or radio, else the live list box row under
     /// (`x`, `y`), if any: an ellipsized one shows its whole text in a tip ([`Form::tip_tick`]).
     pub(super) fn label_at(&self, x: i32, y: i32) -> Option<TipOn> {
         let cm = self.rendered.controls.get();
@@ -54,7 +54,7 @@ impl Form {
                         return None;
                     };
                     let r = self.at(it);
-                    if !r.contains(x, y) || !shown(it) {
+                    if !list.enabled || !r.contains(x, y) || !shown(it) {
                         return None;
                     }
                     match listbox::hit(list, &listbox::layout(list, r, &cm), x, y)? {

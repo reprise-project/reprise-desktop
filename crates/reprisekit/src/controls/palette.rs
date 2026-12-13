@@ -67,6 +67,12 @@ pub fn height(unit: i32) -> i32 {
     HEIGHT * unit.max(1)
 }
 
+/// The width from a strip's left edge to the right of its last swatch column, at `unit`.
+pub fn width(swatches: usize, rows: usize, unit: i32) -> i32 {
+    let cols = swatches.div_ceil(rows.max(1)) as i32;
+    (PAD + CURRENT.0 + GAP + cols * SWATCH) * unit.max(1)
+}
+
 /// The current-colours box at `r`'s left, the swatches right of it, both centred down `r`.
 pub fn layout(pal: &Palette, r: Rect) -> Layout {
     let u = pal.unit.max(1);
@@ -172,6 +178,16 @@ mod tests {
             primary: BLACK,
             secondary: WHITE,
             unit: 1,
+        }
+    }
+
+    #[test]
+    fn width_reaches_the_right_of_the_last_swatch_column() {
+        for unit in [1, 2] {
+            let pal = Palette { unit, ..sample() };
+            let lay = layout(&pal, Rect::new(10, 0, 400, height(unit)));
+            let right = lay.swatches.iter().map(|r| r.right()).max().unwrap();
+            assert_eq!(width(8, 2, unit), right - 10, "at unit {unit}");
         }
     }
 

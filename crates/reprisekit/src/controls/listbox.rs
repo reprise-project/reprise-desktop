@@ -67,8 +67,8 @@ pub struct ListBox {
     /// The detail draws as a column against the rows' right end, aligned right in the row's ink
     /// (a part's size), at most half the labels' room, and the labels end short of it.
     pub detail_right: bool,
-    /// A greyed list draws its rows in `gray_text` on the face with no selected or hot row, and
-    /// takes no focus, pointer or keys.
+    /// A greyed list draws its rows in `gray_text` on the face with no selected or hot row and its
+    /// scrollbar with grey arrows and no thumb, and takes no focus, pointer, keys or tips.
     pub enabled: bool,
 }
 
@@ -412,7 +412,11 @@ pub fn draw(
     c.fill_rect(frame, fill);
     draw_field_frame(c, p, frame, fill);
     if let Some(sb) = lay.scrollbar {
-        draw_scrollbar(c, p, sb.scaled(s), lb.top, lay.visible, lb.items.len(), bar);
+        let total = match lb.enabled {
+            true => lb.items.len(),
+            false => 0,
+        };
+        draw_scrollbar(c, p, sb.scaled(s), lb.top, lay.visible, total, bar);
     }
     let inner = lay.inner.scaled(s);
     let rh = lay.row_h * s;
@@ -1001,6 +1005,44 @@ mod tests {
             .unwrap();
         assert!(login.is_disabled(), "and so does each row");
         assert!(!login.supports_action(accesskit::Action::Click));
+    }
+
+    #[test]
+    fn a_greyed_list_that_overflows_draws_grey_arrows_and_no_thumb() {
+        let theme = Theme::default();
+        let text = TextRenderer::load(&FontConfig::default());
+        let cs = &theme.colors;
+        let bar = |enabled: bool| {
+            let lb = ListBox {
+                enabled,
+                ..ListBox::new(names(10), Some(0))
+            };
+            let l = layout(&lb, Rect::new(0, 0, 120, 60), &ControlMetrics::CLASSIC);
+            let mut c = Canvas::new(120, 60);
+            draw(&mut c, &text, &classic_paint(cs, 1), &lb, &l, &[], None, 11);
+            let sb = l.scrollbar.expect("ten rows overflow the list");
+            // The up arrow's glyph, inside its button's edges.
+            let up = Rect::new(sb.x + 3, sb.y + 3, sb.width - 6, sb.width - 6);
+            let track = Rect::new(sb.x, sb.y + sb.width, sb.width, sb.height - 2 * sb.width);
+            let inks = |r: Rect, col: Color| {
+                (r.y..r.bottom()).any(|y| (r.x..r.right()).any(|x| c.get(x, y) == col.argb()))
+            };
+            (
+                inks(up, cs.gray_text),
+                inks(up, cs.button_text),
+                inks(track, cs.button_dk_shadow),
+            )
+        };
+        assert_eq!(
+            bar(true),
+            (false, true, true),
+            "a live bar: black arrows and a thumb"
+        );
+        assert_eq!(
+            bar(false),
+            (true, false, false),
+            "a greyed bar: gray_text arrows and no thumb"
+        );
     }
 
     #[test]

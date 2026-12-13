@@ -670,9 +670,9 @@ misc-aid-mouse-off-title = MouseKeys is off
 # $keys is a comma-separated list of modifier names
 misc-sticky-tip-held = Held for the next key: { $keys }
 misc-sticky-tip-locked = Locked: { $keys }
-# The key delay tray cell's lines; $ms is the aid's delay in milliseconds
-misc-delay-tip-slow = SlowKeys: keys must be held down for { NUMBER($ms, useGrouping: "false") } ms
-misc-delay-tip-bounce = BounceKeys: a key pressed again within { NUMBER($ms, useGrouping: "false") } ms is ignored
+# The key delay tray cell's lines; $s is the aid's delay in seconds
+misc-delay-tip-slow = SlowKeys: keys must be held down for { NUMBER($s, minimumFractionDigits: 1) } seconds
+misc-delay-tip-bounce = BounceKeys: a key pressed again within { NUMBER($s, minimumFractionDigits: 1) } seconds is ignored
 # $keys is the SlowKeys shortcut as misc-aid-slow-shortcut words it
 misc-delay-tip-slow-off = { $keys } turns SlowKeys off.
 misc-mousekeys-button-left = left

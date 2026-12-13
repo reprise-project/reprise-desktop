@@ -113,7 +113,10 @@ fn a_session_s_status_and_client_follow_logind() {
 #[test]
 fn the_own_session_viewed_over_remote_desktop_reads_active_from_its_client() {
     let mut all = sessions();
-    all.push(session("27", 1000, "user", 7));
+    all.push(Session {
+        locked: false,
+        ..session("27", 1000, "user", 7)
+    });
     let client = |address: &str| reprisebus::remote::Client {
         address: address.into(),
         user: "user".into(),
@@ -126,6 +129,7 @@ fn the_own_session_viewed_over_remote_desktop_reads_active_from_its_client() {
         ],
         ..Default::default()
     };
+    let mut locked = all.clone();
     let viewed = rows(all, full_name, Some("27"), Some(&remote));
     let cells: Vec<Vec<String>> = viewed.iter().map(Row::cells).collect();
     assert_eq!(
@@ -143,6 +147,13 @@ fn the_own_session_viewed_over_remote_desktop_reads_active_from_its_client() {
             ],
         ],
         "only Task Manager's own session names the first client"
+    );
+    locked.last_mut().unwrap().locked = true;
+    let viewed = rows(locked, full_name, Some("27"), Some(&remote));
+    assert_eq!(
+        viewed[3].cells()[3],
+        "Locked",
+        "a viewed session that is locked reads Locked"
     );
     let idle = reprisebus::remote::Status::default();
     let plain = rows(sessions(), full_name, Some("2"), Some(&idle));

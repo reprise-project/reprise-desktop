@@ -1443,6 +1443,30 @@ fn fit_page_greys_zoom_out_in_the_draw_after_a_resize_holds_it_at_1_percent() {
 }
 
 #[test]
+fn fit_page_zoom_out_follows_a_resize_before_the_next_draw() {
+    let mut v = opened(fixture::pages(&[(14_400, 14_400)]));
+    let mut ctx = test_ctx();
+    ctx.size = (560, 1000);
+    settle(&mut v, &mut ctx, 1);
+    key(&mut v, u32::from(b'1'), true, &mut ctx);
+    settle(&mut v, &mut ctx, 1);
+    assert_eq!(v.zoom, Zoom::Page);
+    ctx.size = (560, 200);
+    v.event(MAIN, Event::Resized, &mut ctx);
+    key(&mut v, u32::from(b'-'), true, &mut ctx);
+    assert_eq!(v.zoom, Zoom::Page, "Zoom Out at the 1% hold is refused");
+    settle(&mut v, &mut ctx, 1);
+    ctx.size = (560, 1000);
+    v.event(MAIN, Event::Resized, &mut ctx);
+    key(&mut v, u32::from(b'-'), true, &mut ctx);
+    assert_ne!(
+        v.zoom,
+        Zoom::Page,
+        "Zoom Out acts as soon as the page has room"
+    );
+}
+
+#[test]
 fn a_zoom_draws_the_last_zooms_picture_until_the_new_one_arrives() {
     for s in [1, 2] {
         let mut v = opened(fixture::pages(&[(200, 100); 2]));

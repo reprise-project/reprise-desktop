@@ -382,6 +382,23 @@ fn a_list_row_cut_short_tips_its_whole_text_after_a_blink() {
     assert_eq!(tip(&form), Some(format!("Firefox: {LONG}")));
 }
 
+#[test]
+fn a_greyed_list_shows_no_tip_for_its_cut_row() {
+    let text = tr();
+    let theme = Theme::default();
+    let mut form = list_form();
+    if let Some(Control::ListBox { list, .. }) = form.item_mut("apps").map(|i| &mut i.control) {
+        list.enabled = false;
+    }
+    let mut c = Canvas::new(200, 100);
+    draw(&mut c, &text, &theme.paint(), &form, false, PX);
+    form.motion(40, 36, None);
+    form.tip_tick();
+    let mut c = Canvas::new(200, 100);
+    draw(&mut c, &text, &theme.paint(), &form, false, PX);
+    assert_eq!(c.take_tip().map(|t| t.text), None);
+}
+
 /// The list's cut row with its tip up, in each look at scale 1 and 2.
 #[test]
 fn a_list_rows_tip_is_pinned_in_each_look_at_scale_1_and_2() {

@@ -1034,6 +1034,30 @@ fn pixels(c: &Canvas, r: Rect) -> Vec<u32> {
 }
 
 #[test]
+fn a_narrow_grouped_button_cuts_its_title_and_keeps_the_window_count() {
+    let title = "Exploring - My Documents and Settings (4)";
+    let narrow = |l: &mut TaskbarLayout| l.tasks[0].width = 120;
+    let (kept, l) = classic_row(&[title], |state, l| {
+        narrow(l);
+        state.tasks[0].keep = " (4)".len();
+    });
+    let theme = Theme::default();
+    let text = TextRenderer::load(&FontConfig::default());
+    let label_w = l.tasks[0].width - 28 - theme.metrics.icon_grow;
+    let cut = text
+        .ellipsize_showing_keeping(title, " (4)".len(), label_w, false, theme.fonts.size_px)
+        .expect("room for the title")
+        .text
+        .into_owned();
+    assert!(cut.ends_with("... (4)") && cut.len() < title.len(), "{cut}");
+    let (whole, _) = classic_row(&[&cut], |_, l| narrow(l));
+    assert!(
+        pixels(&kept, l.tasks[0]) == pixels(&whole, l.tasks[0]),
+        "the button draws \"{cut}\""
+    );
+}
+
+#[test]
 fn a_fading_button_mixes_from_the_bar_under_it() {
     let (whole, l) = classic_row(&["One", "Two"], |_, _| {});
     let (gone, _) = classic_row(&["One", "Two"], |_, l| l.tasks[1].x = 4000);

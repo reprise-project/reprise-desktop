@@ -555,7 +555,8 @@ async fn a_client_that_leaves_when_offered_tls_after_offering_nla_is_refused_as_
          password in Settings"
     );
     assert_eq!(refused.level(), log::Level::Warn);
-    assert_eq!(refused.kind(), "negotiation");
+    assert_eq!(refused.kind(), "NLA required");
+    assert_eq!(refused.counted_as(), Some("NLA required"));
     assert_eq!(
         left_before_tls(ctx(), nla, None).await,
         Refused::NlaRequired(None),
