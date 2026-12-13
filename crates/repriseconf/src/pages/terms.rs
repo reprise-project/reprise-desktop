@@ -353,6 +353,7 @@ pub(super) fn ids(p: Page) -> &'static [(&'static str, &'static str)] {
             ("kb_add", "pages-input-add"),
             ("kb_remove", "pages-input-remove"),
             ("kb_up", "pages-input-move-up"),
+            ("kb_down", "pages-input-move-down"),
             (
                 "layout_per_window",
                 "pages-input-remember-a-layout-for-each-window",

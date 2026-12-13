@@ -290,6 +290,7 @@ impl SettingsApp {
                 }
                 pages::KB_REMOVE => self.remove_layout(),
                 pages::KB_UP => self.move_layout_up(),
+                pages::KB_DOWN => self.move_layout_down(),
                 crate::providerpage::UP => self.move_provider(true),
                 crate::providerpage::DOWN => self.move_provider(false),
                 menupage::ADD | quickpage::ADD => {

@@ -442,6 +442,7 @@ pub const KB_LAYOUTS: &str = "kb_layouts";
 pub const KB_ADD: &str = "kb_add";
 pub const KB_REMOVE: &str = "kb_remove";
 pub const KB_UP: &str = "kb_up";
+pub const KB_DOWN: &str = "kb_down";
 /// The Compose key and Caps Lock drop-downs, each editing its part of `[keyboard] options`.
 pub const KB_COMPOSE: &str = "kb_compose";
 pub const KB_CAPS: &str = "kb_caps";

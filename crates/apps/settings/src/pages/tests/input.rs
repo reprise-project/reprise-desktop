@@ -372,11 +372,11 @@ fn the_keyboard_page_geometry() {
     let s = built();
     assert_eq!(
         rect(&s, Page::Keyboard, "keyboard_group"),
-        Rect::new(20, 44, 358, 228)
+        Rect::new(20, 44, 358, 255)
     );
     assert_eq!(
         rect(&s, Page::Keyboard, KB_LAYOUTS),
-        Rect::new(116, 62, 169, 55)
+        Rect::new(116, 62, 169, 72)
     );
     assert_eq!(rect(&s, Page::Keyboard, KB_ADD), Rect::new(291, 62, 75, 23));
     assert_eq!(
@@ -385,61 +385,65 @@ fn the_keyboard_page_geometry() {
     );
     assert_eq!(rect(&s, Page::Keyboard, KB_UP), Rect::new(291, 116, 75, 23));
     assert_eq!(
+        rect(&s, Page::Keyboard, KB_DOWN),
+        Rect::new(291, 143, 75, 23)
+    );
+    assert_eq!(
         rect(&s, Page::Keyboard, KB_SWITCH_NOTE),
-        Rect::new(116, 122, 169, 13)
+        Rect::new(116, 139, 169, 13)
     );
     assert_eq!(
         rect(&s, Page::Keyboard, "layout_per_window").y,
-        146,
-        "the check sits under the Layouts list"
+        173,
+        "the check sits under the Move Down button"
     );
     assert_eq!(
         rect(&s, Page::Keyboard, KB_COMPOSE),
-        Rect::new(116, 166, 90, 21)
+        Rect::new(116, 193, 90, 21)
     );
     assert_eq!(
         rect(&s, Page::Keyboard, KB_CAPS),
-        Rect::new(274, 166, 92, 21)
+        Rect::new(274, 193, 92, 21)
     );
     assert_eq!(
         rect(&s, Page::Keyboard, KB_MODEL),
-        Rect::new(116, 192, 90, 21)
+        Rect::new(116, 219, 90, 21)
     );
     assert_eq!(
         rect(&s, Page::Keyboard, "kb_options"),
-        Rect::new(274, 192, 92, 20)
+        Rect::new(274, 219, 92, 20)
     );
     assert_eq!(
         rect(&s, Page::Keyboard, "options_hint"),
-        Rect::new(32, 218, 334, 13)
+        Rect::new(32, 245, 334, 13)
     );
     assert_eq!(
         rect(&s, Page::Keyboard, "repeat_rate"),
-        Rect::new(116, 236, 50, 20)
+        Rect::new(116, 263, 50, 20)
     );
     assert_eq!(
         rect(&s, Page::Keyboard, "repeat_delay"),
-        Rect::new(272, 236, 50, 20)
+        Rect::new(272, 263, 50, 20)
     );
     assert_eq!(
         rect(&s, Page::Keyboard, "rate_units"),
-        Rect::new(172, 240, 50, 13)
+        Rect::new(172, 267, 50, 13)
     );
     assert_eq!(
         rect(&s, Page::Keyboard, "delay_units"),
-        Rect::new(328, 240, 20, 13)
+        Rect::new(328, 267, 20, 13)
     );
     assert_eq!(
         rect(&s, Page::Keyboard, "osd_group"),
-        Rect::new(20, 280, 358, 40)
+        Rect::new(20, 307, 358, 40)
     );
     assert_eq!(
         rect(&s, Page::Keyboard, "osd_caps_lock"),
-        Rect::new(32, 298, 13, 13)
+        Rect::new(32, 325, 13, 13)
     );
     assert_eq!(
         rect(&s, Page::Keyboard, "osd_num_lock"),
-        Rect::new(199, 298, 13, 13)
+        Rect::new(199, 325, 13, 13)
     );
     inside_page(&s, Page::Keyboard);
 }
@@ -525,12 +529,15 @@ fn the_layouts_list_names_each_layout_and_its_buttons_follow_it() {
     assert!(enabled(&s, KB_ADD));
     assert!(!enabled(&s, KB_REMOVE), "nothing picked");
     assert!(!enabled(&s, KB_UP));
+    assert!(!enabled(&s, KB_DOWN));
     fill_layouts(&mut s, &two, &reg(), "us", Some(1));
     assert!(enabled(&s, KB_REMOVE));
     assert!(enabled(&s, KB_UP));
+    assert!(!enabled(&s, KB_DOWN), "the last cannot move down");
     s.pages[Page::Keyboard.index()].focus_id(KB_UP);
     fill_layouts(&mut s, &two, &reg(), "us", Some(0));
     assert!(!enabled(&s, KB_UP), "the first cannot move up");
+    assert!(enabled(&s, KB_DOWN));
     assert_eq!(
         s.pages[Page::Keyboard.index()].focus(),
         s.pages[Page::Keyboard.index()].index_of(KB_LAYOUTS),
@@ -578,6 +585,7 @@ fn an_empty_layout_list_shows_the_layout_in_use_greyed() {
         "nothing to remove"
     );
     assert!(!enabled_on(&s, Page::Keyboard, KB_UP), "nothing to move");
+    assert!(!enabled_on(&s, Page::Keyboard, KB_DOWN), "nothing to move");
     fill_layouts(&mut s, &Settings::default(), &reg(), "hu", None);
     assert_eq!(list(&mut s).items, ["Hungarian (system default)"]);
 }

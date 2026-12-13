@@ -152,6 +152,33 @@ fn alt_shows_the_menu_bar_and_a_second_alt_hides_it() {
 }
 
 #[test]
+fn shift_then_alt_switches_the_layout_and_leaves_the_menu_bar_hidden() {
+    let mut ctx = glass(false);
+    let (_dir, mut ex) = in_folder(&mut ctx);
+    let shifted = |sym| {
+        let mut k = key(sym, None, false);
+        k.mods.shift = true;
+        k
+    };
+    ex.key(key(keysym::SHIFT_L, None, false), &mut ctx);
+    ex.key(shifted(keysym::ALT_L), &mut ctx);
+    route(
+        &mut ex,
+        MAIN,
+        Event::KeyUp(shifted(keysym::ALT_L)),
+        &mut ctx,
+    );
+    route(
+        &mut ex,
+        MAIN,
+        Event::KeyUp(shifted(keysym::SHIFT_L)),
+        &mut ctx,
+    );
+    assert_eq!(shell(&ex, &ctx).menu, None);
+    assert_eq!(ex.bar.active, None, "no menu is lit");
+}
+
+#[test]
 fn alt_f_opens_file_with_the_bar_hidden() {
     let mut ctx = glass(false);
     let (_dir, mut ex) = in_folder(&mut ctx);

@@ -428,6 +428,7 @@ pages-input-layouts = &Layouts:
 pages-input-add = Add...
 pages-input-remove = Remo&ve
 pages-input-move-up = Move &Up
+pages-input-move-down = Move &Down
 pages-input-remember-a-layout-for-each-window = Remember a layout for each &window
 pages-input-compose-key = Compose &key:
 pages-input-caps-lock = Ca&ps Lock:

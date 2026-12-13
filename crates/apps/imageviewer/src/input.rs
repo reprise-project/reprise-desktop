@@ -59,7 +59,7 @@ impl Viewer {
         }
         let is_alt = k.sym == keysym::ALT_L || k.sym == keysym::ALT_R;
         if is_alt && !self.full {
-            self.alt_arm.press_alt();
+            self.alt_arm.press_alt(k.mods);
             return Reply::none();
         }
         self.alt_arm.interrupt();
