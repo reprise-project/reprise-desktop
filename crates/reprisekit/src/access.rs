@@ -1244,6 +1244,19 @@ pub(crate) fn heard_place(t: &Tree, id: NodeId) -> (Option<usize>, Option<usize>
     panic!("{id:?} is not published");
 }
 
+/// The nodes AT-SPI publishes, as a reader walks them from the root.
+#[cfg(test)]
+pub(crate) fn heard(t: &Tree) -> Vec<NodeId> {
+    let reader = accesskit_consumer::Tree::new(Published::default().update(t.clone()), true);
+    let mut out = Vec::new();
+    let mut stack = vec![reader.state().root()];
+    while let Some(n) = stack.pop() {
+        out.push(n.locate().0);
+        stack.extend(n.filtered_children(&accesskit_consumer::common_filter));
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

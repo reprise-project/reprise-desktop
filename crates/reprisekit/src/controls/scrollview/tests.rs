@@ -111,7 +111,6 @@ fn the_view_is_a_scroll_view_node_with_a_scroll_bar_per_bar() {
     let id = v.access(&f, &lay, &mut tree, access::ROOT, "page");
     let n = tree.get(id).unwrap();
     assert_eq!(n.role(), Role::ScrollView);
-    assert!(n.clips_children());
     assert_eq!(n.bounds(), Some(access::bounds(lay.clip)));
     let bars: Vec<_> = (tree.nodes())
         .filter(|(_, n)| n.role() == Role::ScrollBar)

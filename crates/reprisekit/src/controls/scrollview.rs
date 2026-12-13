@@ -286,8 +286,9 @@ impl ScrollView {
         parent: NodeId,
         key: &str,
     ) -> NodeId {
-        let mut view = access::node(Role::ScrollView, lay.clip);
-        view.set_clips_children();
+        // Not clips_children: AccessKit would then drop the controls scrolled wholly out of view.
+        // They keep their bounds outside the view (`Tree::clip`), which marks them out of view.
+        let view = access::node(Role::ScrollView, lay.clip);
         let id = tree.push(parent, (key, "view"), view);
         let (across, down) = f.range();
         let bars = [

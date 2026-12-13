@@ -447,7 +447,6 @@ fn a_reader_click_on_a_hidden_control_scrolls_it_in_and_lands_on_it() {
     let (_, view) = (nodes.iter())
         .find(|(_, n)| n.role() == Role::ScrollView)
         .unwrap();
-    assert!(view.clips_children());
     let cancel = find(Role::DefaultButton, "Cancel");
     assert!(
         !view.children().contains(&cancel),
