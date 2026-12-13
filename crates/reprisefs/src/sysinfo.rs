@@ -2,6 +2,8 @@
 //! `/sys`; parsing is split from the reads so fixture text can test it.
 
 pub const RENDERER_ENV: &str = "REPRISE_RENDERER";
+/// The compositor's `GL_RENDERER` string; unset or empty before it has a GL renderer.
+pub const GL_RENDERER_ENV: &str = "REPRISE_GL_RENDERER";
 /// The compositor's `--version` without the program's name, for the session it runs.
 pub const VERSION_ENV: &str = "REPRISE_VERSION";
 /// The path of the binary the session's compositor started from.

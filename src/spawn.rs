@@ -231,6 +231,8 @@ pub struct SessionEnv {
     /// The compositor started with `QT_QPA_PLATFORMTHEME` set, which "auto" leaves alone.
     pub qt_inherited: bool,
     pub renderer: &'static str,
+    /// The GL renderer's `GL_RENDERER` string, empty until the backend has one.
+    pub gl_renderer: String,
     /// [`reprisefs::configfile::ENV`]: the config file the compositor reads.
     pub config: String,
     pub login: Vec<(&'static str, String)>,
@@ -321,6 +323,7 @@ impl SessionEnv {
             qt_generated: None,
             qt_inherited: get("QT_QPA_PLATFORMTHEME").is_some(),
             renderer: "",
+            gl_renderer: String::new(),
             config: reprisefs::configfile::path()
                 .into_os_string()
                 .into_string()
@@ -430,6 +433,10 @@ impl SessionEnv {
             ("XCURSOR_THEME", self.cursor.0.clone()),
             ("XCURSOR_SIZE", self.cursor.1.to_string()),
             (reprisefs::sysinfo::RENDERER_ENV, self.renderer.into()),
+            (
+                reprisefs::sysinfo::GL_RENDERER_ENV,
+                self.gl_renderer.clone(),
+            ),
             (reprisefs::sysinfo::VERSION_ENV, crate::version().into()),
             (reprisefs::sysinfo::EXE_ENV, crate::exe().into()),
             (reprisefs::configfile::ENV, self.config.clone()),
@@ -1834,6 +1841,7 @@ mod tests {
             qt_generated: None,
             qt_inherited: false,
             renderer: "vulkan",
+            gl_renderer: String::new(),
             config: "/srv/test/config.toml".into(),
             login: vec![("XDG_SEAT", "seat0".into())],
             locale: Vec::new(),
@@ -2182,6 +2190,7 @@ mod tests {
             "XCURSOR_THEME",
             "XCURSOR_SIZE",
             reprisefs::sysinfo::RENDERER_ENV,
+            reprisefs::sysinfo::GL_RENDERER_ENV,
             reprisefs::sysinfo::VERSION_ENV,
             reprisefs::sysinfo::EXE_ENV,
             reprisefs::configfile::ENV,
