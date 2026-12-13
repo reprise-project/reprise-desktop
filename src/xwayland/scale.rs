@@ -22,7 +22,7 @@ use crate::mutex::lock;
 use crate::window::Kind;
 
 /// `Xft.dpi` at scale 1.
-const BASE_DPI: u32 = 96;
+pub(super) const BASE_DPI: u32 = 96;
 
 /// The client scale for Xwayland: the largest of the outputs' whole scales (`whole`) when `on`.
 pub(super) fn wanted(on: bool, whole: impl IntoIterator<Item = i32>) -> f64 {
@@ -32,8 +32,8 @@ pub(super) fn wanted(on: bool, whole: impl IntoIterator<Item = i32>) -> f64 {
     f64::from(whole.into_iter().max().unwrap_or(1).max(1))
 }
 
-/// The whole scale X11 programs are told for client scale `scale`; None at 1, which tells them
-/// nothing and leaves the resources and XSETTINGS alone.
+/// The whole scale X11 programs are told for client scale `scale`; None at 1, which writes nothing
+/// at startup. A server told a scale before is told 1 ([`State::sync_x11_dpi`]).
 pub(super) fn told(scale: f64) -> Option<u32> {
     (scale != 1.0).then(|| scale.round() as u32)
 }
@@ -41,6 +41,15 @@ pub(super) fn told(scale: f64) -> Option<u32> {
 /// `Xft.dpi` at whole scale `scale`.
 pub(super) fn xft_dpi(scale: u32) -> u32 {
     BASE_DPI.saturating_mul(scale)
+}
+
+/// An `Xft.dpi` resource value in 1024ths of a dpi, as XSETTINGS carry it; None unless it is a
+/// number from 1 to 4096.
+pub(super) fn dpi_in_1024ths(value: &str) -> Option<i32> {
+    let dpi: f64 = value.trim().parse().ok()?;
+    (1.0..=4096.0)
+        .contains(&dpi)
+        .then(|| (dpi * 1024.0).round() as i32)
 }
 
 /// `RESOURCE_MANAGER`'s text `resources` with its `Xft.dpi` line set to `value`, or dropped for
@@ -118,10 +127,9 @@ impl State {
         self.xwayland.client = Some(client.clone());
     }
 
-    /// Brings a running Xwayland to [`State::x11_scale`] after the outputs or the config changed:
-    /// its outputs are sent again in client pixels and each managed X11 window is configured
-    /// again to the layout size it had, which is a new size in X pixels. An open menu stays at
-    /// its X position, which is a new layout place.
+    /// Brings a running Xwayland to [`State::x11_scale`]: outputs are resent in client pixels,
+    /// managed windows keep their X size (fitted ones get their layout size), and open menus keep
+    /// their X position.
     pub(crate) fn sync_x11_scale(&mut self) {
         let scale = self.x11_scale();
         let Some(client) = self.xwayland.client.clone() else {
@@ -132,15 +140,30 @@ impl State {
             for o in self.scene.outputs() {
                 o.change_current_state(None, None, None, None);
             }
+            let at = |v: i32| (f64::from(v) * old / scale).round() as i32;
+            let area = self.output_area();
             for w in &self.windows {
-                if let Kind::X11(x) = &w.kind
-                    && !w.override_redirect
-                    && let Err(e) = x.configure(None)
-                {
+                let Kind::X11(x) = &w.kind else {
+                    continue;
+                };
+                if w.override_redirect {
+                    continue;
+                }
+                let mut rect = x.last_configure();
+                if !w.maximized && !w.fullscreen {
+                    // No larger than the outputs (or its old layout size), for a program that
+                    // ignores XSETTINGS and keeps the X size.
+                    let kept = |v: i32, area: i32| at(v).min(area.max(v)).max(1);
+                    rect.size = (
+                        kept(rect.size.w, area.size.w),
+                        kept(rect.size.h, area.size.h),
+                    )
+                        .into();
+                }
+                if let Err(e) = x.configure(rect) {
                     log::debug!("x11 configure at a new scale: {e}");
                 }
             }
-            let at = |v: i32| (f64::from(v) * old / scale).round() as i32;
             let menus: Vec<_> = (self.windows.iter_mut())
                 .filter(|w| w.mapped && w.override_redirect && w.x11().is_some())
                 .map(|w| {
@@ -156,7 +179,7 @@ impl State {
     }
 
     /// Tells the running server's programs [`told`] through `Xft.dpi` and XSETTINGS when it
-    /// differs from what they were told; nothing is written while it stays at scale 1.
+    /// changed. Back at scale 1 XSETTINGS still say 1, as GTK keeps a scale once its setting goes.
     pub(super) fn sync_x11_dpi(&mut self) {
         let told = told(self.x11_scale());
         let Some(wm) = &mut self.xwayland.wm else {
@@ -166,8 +189,21 @@ impl State {
             if let Some(helper) = &self.xwayland.helper {
                 helper.send(super::helper::Req::Dpi(told.map(xft_dpi)));
             }
-            super::xsettings::publish(wm, told);
+            super::xsettings::publish(wm, told.unwrap_or(1), super::xsettings::BASE_UNSCALED);
             self.xwayland.told = told;
+        }
+    }
+
+    /// The helper put back the resources' own `Xft.dpi` value `dpi`: at scale 1 XSETTINGS carry
+    /// it too, as GTK reads them before the resources.
+    pub(super) fn x11_user_dpi(&mut self, dpi: &str) {
+        let Some(unscaled) = dpi_in_1024ths(dpi) else {
+            return;
+        };
+        if let Some(wm) = &mut self.xwayland.wm
+            && self.xwayland.told.is_none()
+        {
+            super::xsettings::publish(wm, 1, unscaled);
         }
     }
 }
@@ -183,7 +219,13 @@ mod tests {
     };
     use x11rb::{
         connection::Connection as _,
-        protocol::xproto::{AtomEnum, ConnectionExt as _, CreateWindowAux, PropMode, WindowClass},
+        protocol::{
+            Event,
+            xproto::{
+                AtomEnum, ChangeWindowAttributesAux, ConfigureWindowAux, ConnectionExt as _,
+                CreateWindowAux, EventMask, PropMode, WindowClass,
+            },
+        },
         rust_connection::RustConnection,
         wrapper::ConnectionExt as _,
     };
@@ -212,18 +254,27 @@ mod tests {
     ) -> T {
         let end = std::time::Instant::now() + crate::harness::CEILING;
         loop {
-            let got = std::thread::scope(|s| {
-                let asking = s.spawn(|| ask(x.conn()));
-                while !asking.is_finished() {
-                    h.run_for(5);
-                }
-                asking.join().expect("the X reply")
-            });
+            let got = x_once(h, x, &ask);
             if &got == want || std::time::Instant::now() >= end {
                 return got;
             }
             h.run_for(20);
         }
+    }
+
+    /// `ask`'s answer from the X server, turning the loop while it waits.
+    fn x_once<T: Send>(
+        h: &mut Harness,
+        x: &X11Client,
+        ask: impl Fn(&RustConnection) -> T + Sync,
+    ) -> T {
+        std::thread::scope(|s| {
+            let asking = s.spawn(|| ask(x.conn()));
+            while !asking.is_finished() {
+                h.run_for(5);
+            }
+            asking.join().expect("the X reply")
+        })
     }
 
     /// The X window under Reprise window `w`.
@@ -304,7 +355,8 @@ mod tests {
 
     /// [`xsettings`] when scale `scale` was published at `serial`.
     fn published(serial: u32, scale: u32) -> (u32, Vec<(String, u32, i32)>) {
-        let settings = super::super::xsettings::settings(scale);
+        let unscaled = super::super::xsettings::BASE_UNSCALED;
+        let settings = super::super::xsettings::settings(scale, unscaled);
         let settings = settings.map(|(name, v)| (name.to_owned(), serial, v));
         (serial, settings.into())
     }
@@ -591,8 +643,43 @@ mod tests {
         assert_eq!(win.client_size(), (60, 40), "the menu's layout size");
     }
 
+    /// X window `xid`'s size in X pixels once the window manager's XSETTINGS serial is `serial`,
+    /// so every configure sent before that publish has reached the server.
+    fn x_size_at_serial(h: &mut Harness, x: &X11Client, xid: u32, serial: u32) -> (i32, i32) {
+        let got = x_answer(h, x, &serial, |c| xsettings(c).0);
+        assert_eq!(got, serial, "XSETTINGS serial");
+        x_once(h, x, |c| {
+            let (_, _, w, h) = x_rect(c, x.root(), xid);
+            (w, h)
+        })
+    }
+
+    /// Program `x` resizes its X window `xid` to `size` X pixels itself, as a toolkit does when
+    /// XSETTINGS give it a new scale, and Reprise window `w` takes the size.
+    fn x_resize_self(h: &mut Harness, x: &X11Client, w: WindowId, xid: u32, size: (i32, i32)) {
+        let aux = ConfigureWindowAux::new()
+            .width(u32::try_from(size.0).unwrap())
+            .height(u32::try_from(size.1).unwrap());
+        x.conn().configure_window(xid, &aux).unwrap();
+        x.conn().flush().unwrap();
+        let got = x_answer(h, x, &size, |c| {
+            let (_, _, w, h) = x_rect(c, x.root(), xid);
+            (w, h)
+        });
+        assert_eq!(got, size, "the X size the program asked for");
+        drawn(h, w);
+    }
+
+    /// Answers Xwayland's last frame, so it draws the size it was given, and waits for it.
+    fn drawn(h: &mut Harness, w: WindowId) {
+        let out = h.state.scene.outputs()[0].clone();
+        h.show_frames();
+        crate::backend::send_frame_callbacks(&mut h.state, &out);
+        h.x11_settle(w);
+    }
+
     #[test]
-    fn an_output_scale_change_keeps_an_x11_windows_layout_size() {
+    fn an_output_scale_change_keeps_an_x11_windows_x_size() {
         let mut h = at_scale_2(true);
         let Some(x) = h.connect_x11() else {
             return;
@@ -603,21 +690,130 @@ mod tests {
         out.change_current_state(None, None, Some(Scale::Integer(1)), None);
         h.state.update_layout();
         let id = xid(&h, w);
-        let want = (200, 150);
-        let got = x_answer(&mut h, &x, &want, |c| {
+        assert_eq!(
+            x_size_at_serial(&mut h, &x, id, 2),
+            (400, 300),
+            "the window keeps its 400x300 X pixels"
+        );
+        let got = x_answer(&mut h, &x, &String::new(), |c| resources(c, x.root()));
+        assert_eq!(got, "", "Xft.dpi goes back to unset");
+        let got = x_answer(&mut h, &x, &published(2, 1), xsettings);
+        assert_eq!(got, published(2, 1), "XSETTINGS say scale 1 at 96 dpi");
+    }
+
+    #[test]
+    fn a_program_that_follows_xsettings_keeps_its_layout_size_when_native_scale_turns_on() {
+        let mut h = at_scale_2(false);
+        let Some(x) = h.connect_x11() else {
+            return;
+        };
+        let w = h.map_x11(&x, "test.follows", 400, 300);
+        h.x11_settle(w);
+        h.state.config.xwayland_native_scale = true;
+        h.state.sync_x11_scale();
+        let id = xid(&h, w);
+        let (xw, xh) = x_size_at_serial(&mut h, &x, id, 1);
+        x_resize_self(&mut h, &x, w, id, (2 * xw, 2 * xh));
+        assert_eq!(
+            h.state.win(w).unwrap().client_size(),
+            (400, 300),
+            "a program doubling its X size at scale 2 stays 400x300 in the layout"
+        );
+    }
+
+    #[test]
+    fn a_program_that_follows_xsettings_keeps_its_layout_size_when_native_scale_turns_off() {
+        let mut h = at_scale_2(true);
+        let Some(x) = h.connect_x11() else {
+            return;
+        };
+        let w = h.map_x11(&x, "test.follows", 400, 300);
+        h.x11_settle(w);
+        h.state.config.xwayland_native_scale = false;
+        h.state.sync_x11_scale();
+        let got = x_answer(&mut h, &x, &published(2, 1), xsettings);
+        assert_eq!(got, published(2, 1), "XSETTINGS tell the program scale 1");
+        let id = xid(&h, w);
+        let (xw, xh) = x_size_at_serial(&mut h, &x, id, 2);
+        x_resize_self(&mut h, &x, w, id, (xw / 2, xh / 2));
+        assert_eq!(
+            h.state.win(w).unwrap().client_size(),
+            (200, 150),
+            "a program halving its X size at scale 1 stays 200x150 in the layout"
+        );
+    }
+
+    #[test]
+    fn a_window_keeping_its_x_size_grows_no_larger_than_the_outputs() {
+        let mut h = at_scale_2(true);
+        let Some(x) = h.connect_x11() else {
+            return;
+        };
+        let w = h.map_x11(&x, "test.ignores", 1800, 1400);
+        h.x11_settle(w);
+        let (cw, ch) = h.state.win(w).unwrap().client_size();
+        assert!(
+            2 * cw > 1024 && 2 * ch > 768,
+            "{cw}x{ch} doubled passes 1024x768"
+        );
+        h.state.config.xwayland_native_scale = false;
+        h.state.sync_x11_scale();
+        let id = xid(&h, w);
+        assert_eq!(
+            x_size_at_serial(&mut h, &x, id, 2),
+            (1024, 768),
+            "the window is capped to the 1024x768 layout"
+        );
+    }
+
+    #[test]
+    fn a_maximized_x11_window_fills_its_output_after_native_scale_turns_on() {
+        let mut h = at_scale_2(false);
+        let Some(x) = h.connect_x11() else {
+            return;
+        };
+        let w = h.map_x11(&x, "test.maximized", 400, 300);
+        h.x11_settle(w);
+        h.state.set_maximized(w, true);
+        drawn(&mut h, w);
+        let filled = h.state.win(w).unwrap().client_size();
+        h.state.config.xwayland_native_scale = true;
+        h.state.sync_x11_scale();
+        let id = xid(&h, w);
+        let fills = (2 * filled.0, 2 * filled.1);
+        assert_eq!(
+            x_size_at_serial(&mut h, &x, id, 1),
+            fills,
+            "the maximized window takes twice its {filled:?} layout size in X pixels"
+        );
+        let notify = ChangeWindowAttributesAux::new().event_mask(EventMask::STRUCTURE_NOTIFY);
+        x.conn().change_window_attributes(id, &notify).unwrap();
+        let aux = ConfigureWindowAux::new()
+            .width(u32::try_from(2 * fills.0).unwrap())
+            .height(u32::try_from(2 * fills.1).unwrap());
+        x.conn().configure_window(id, &aux).unwrap();
+        x.conn().flush().unwrap();
+        let told = x_answer(&mut h, &x, &Some(fills), |c| {
+            let mut last = None;
+            while let Some(ev) = c.poll_for_event().unwrap() {
+                if let Event::ConfigureNotify(n) = ev
+                    && n.window == id
+                {
+                    last = Some((i32::from(n.width), i32::from(n.height)));
+                }
+            }
+            last
+        });
+        assert_eq!(
+            told,
+            Some(fills),
+            "a program doubling the maximized window's X size is told it stays {fills:?}"
+        );
+        let got = x_once(&mut h, &x, |c| {
             let (_, _, w, h) = x_rect(c, x.root(), id);
             (w, h)
         });
-        assert_eq!(
-            got, want,
-            "200x150 in the layout is 200x150 X pixels at scale 1"
-        );
-        h.x11_settle(w);
-        assert_eq!(h.state.win(w).unwrap().client_size(), (200, 150));
-        let got = x_answer(&mut h, &x, &String::new(), |c| resources(c, x.root()));
-        assert_eq!(got, "", "Xft.dpi goes back to unset");
-        let got = x_answer(&mut h, &x, &(2, vec![]), xsettings);
-        assert_eq!(got, (2, vec![]), "XSETTINGS says nothing at scale 1");
+        assert_eq!(got, fills, "the maximized window stays {fills:?} X pixels");
     }
 
     #[test]
@@ -696,6 +892,17 @@ mod tests {
         let want = "Xcursor.size:\t24\nXft.dpi:\t120\n".to_string();
         let got = x_answer(&mut h, &x, &want, |c| resources(c, x.root()));
         assert_eq!(got, want, "the resources' own Xft.dpi of 120 is back");
+        let values = |c: &RustConnection| {
+            let (_, settings) = xsettings(c);
+            settings
+                .into_iter()
+                .map(|(n, _, v)| (n, v))
+                .collect::<Vec<_>>()
+        };
+        let settings = super::super::xsettings::settings(1, 120 * 1024);
+        let want: Vec<_> = settings.map(|(n, v)| (n.to_owned(), v)).into();
+        let got = x_answer(&mut h, &x, &want, values);
+        assert_eq!(got, want, "XSETTINGS say scale 1 at the resources' 120 dpi");
     }
 
     #[test]
@@ -849,6 +1056,15 @@ mod tests {
         assert_eq!(told(1.0), None);
         assert_eq!(told(2.0).map(xft_dpi), Some(192));
         assert_eq!(told(3.0).map(xft_dpi), Some(288));
+    }
+
+    #[test]
+    fn an_xft_dpi_resource_is_read_in_1024ths_from_1_to_4096() {
+        assert_eq!(dpi_in_1024ths(" 120"), Some(120 * 1024));
+        assert_eq!(dpi_in_1024ths("96.5"), Some(98816));
+        for bad in ["", "0", "-96", "5000", "nan", "inf", "big"] {
+            assert_eq!(dpi_in_1024ths(bad), None, "{bad:?} is no dpi");
+        }
     }
 
     #[test]
