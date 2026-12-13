@@ -364,6 +364,79 @@ fn a_later_greeting_brings_the_tiles_notes_up_to_date() {
 }
 
 #[test]
+fn a_later_greeting_adds_and_removes_tiles_as_accounts_come_and_go() {
+    let (mut h, mut d) = login_with(
+        repriselogin::Interface::Blue,
+        vec![user("anna"), user("bob")],
+        |_| {},
+    );
+    let greeting = |users| Greeting {
+        interface: repriselogin::Interface::Blue,
+        show_users: true,
+        users,
+        last_user: None,
+        keyboard: Default::default(),
+        notice: None,
+        outputs: Vec::new(),
+        background: None,
+        animation: true,
+    };
+    let names =
+        |h: &Harness| -> Vec<String> { model(h).users.iter().map(|u| u.name.clone()).collect() };
+    d.says(
+        &mut h,
+        GreeterReply::Greeting(greeting(vec![user("anna"), user("bob"), user("carl")])),
+    );
+    assert_eq!(names(&h), ["anna", "bob", "carl"]);
+    d.says(&mut h, GreeterReply::Greeting(greeting(vec![user("carl")])));
+    assert_eq!(names(&h), ["carl"]);
+    assert_eq!(model(&h).screen, logon::Screen::Tiles);
+}
+
+#[test]
+fn a_list_held_back_by_a_check_reaches_the_screen_once_the_check_fails() {
+    let glass = repriselogin::Interface::Glass;
+    let (mut h, mut d) = login_with(glass, vec![user("anna"), user("bob")], |_| {});
+    tap(&mut h, &[KEY_P, KEY_W, ENTER]);
+    assert_eq!(
+        d.heard(),
+        repriselogin::greeter::GreeterRequest::CreateSession {
+            user: "anna".into()
+        }
+    );
+    d.says(&mut h, secret("Password:"));
+    assert_eq!(d.heard(), answered("pw"));
+    d.says(
+        &mut h,
+        GreeterReply::Greeting(Greeting {
+            interface: glass,
+            show_users: true,
+            users: vec![user("bob")],
+            last_user: None,
+            keyboard: Default::default(),
+            notice: None,
+            outputs: Vec::new(),
+            background: None,
+            animation: true,
+        }),
+    );
+    assert_eq!(model(&h).users.len(), 2, "anna's check is in flight");
+    d.says(
+        &mut h,
+        GreeterReply::Error {
+            kind: ErrorKind::Auth,
+            text: "Authentication failure".into(),
+        },
+    );
+    let m = model(&h);
+    assert_eq!(
+        m.users.iter().map(|u| u.name.as_str()).collect::<Vec<_>>(),
+        ["bob"]
+    );
+    assert_eq!(m.screen, logon::Screen::Tiles);
+}
+
+#[test]
 fn a_greeting_brought_by_switch_user_opens_on_the_tiles_with_the_locked_tile_noted() {
     let mut anna = user("anna");
     anna.note = Some(Note::Locked);

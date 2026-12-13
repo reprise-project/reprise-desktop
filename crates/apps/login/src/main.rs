@@ -560,9 +560,10 @@ impl WorldCache {
 
 /// Whether handling `input` reads the world fresh: a start, power request, hand-over, disconnect
 /// end or the console session's outputs reads `active_vt`, which a cached world could hold for
-/// another VT, and a `Started` checks logind's sessions, which a cached world lacks the new one
-/// of. A removal of a session the daemon does not act on, and another session's outputs, which
-/// only go on its entry, read nothing.
+/// another VT, a `Started` checks logind's sessions, which a cached world lacks the new one
+/// of, and a write to the account files may change the login screen's list. A removal of a
+/// session the daemon does not act on, and another session's outputs, which only go on its
+/// entry, read nothing.
 fn reads_world(input: &Input, daemon: &Daemon) -> bool {
     match input {
         Input::SessionRemoved { id, .. } => return daemon.acts_on_removal(id),
@@ -584,6 +585,7 @@ fn reads_world(input: &Input, daemon: &Daemon) -> bool {
         ) | Input::TerminateFailed { .. }
             | Input::Forwarded { .. }
             | Input::Timer(Timer::Disconnected { .. })
+            | Input::AccountsChanged
     )
 }
 
@@ -2106,6 +2108,7 @@ mod tests {
                 request: SessionRequest::Outputs { outputs: vec![] },
                 seat_active: Some(id.clone()),
             },
+            Input::AccountsChanged,
         ];
         for input in &fresh {
             assert!(reads_world(input, &daemon), "{input:?} reads the world");

@@ -516,6 +516,31 @@ fn the_greeting_marks_users_with_a_session_logged_on() {
 }
 
 #[test]
+fn an_account_added_or_removed_while_the_screen_shows_reaches_it() {
+    let mut run = Run::booted();
+    run.greeting();
+    let greeted = |effects: &[Effect]| -> Option<Vec<String>> {
+        effects.iter().find_map(|e| match e {
+            Effect::Reply(GreeterReply::Greeting(g)) => {
+                Some(g.users.iter().map(|u| u.name.clone()).collect())
+            }
+            _ => None,
+        })
+    };
+    assert_eq!(greeted(&run.on(Input::AccountsChanged)), None, "unchanged");
+    run.world.users.push(user("carl"));
+    assert_eq!(
+        greeted(&run.on(Input::AccountsChanged)),
+        Some(vec!["anna".into(), "bert".into(), "carl".into()])
+    );
+    run.world.users.remove(0);
+    assert_eq!(
+        greeted(&run.on(Input::AccountsChanged)),
+        Some(vec!["bert".into(), "carl".into()])
+    );
+}
+
+#[test]
 fn show_users_off_greets_with_no_users_and_a_typed_name_still_resumes() {
     let config = LoginConfig {
         show_users: false,
