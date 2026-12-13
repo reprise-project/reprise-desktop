@@ -49,11 +49,34 @@ fn request(
     body: Option<&[u8]>,
     timeout: Duration,
 ) -> Result<Vec<u8>, String> {
-    let unreachable = |e: std::io::Error| tr!("snap-unreachable", why = e.to_string());
-    let mut s = UnixStream::connect(SOCKET).map_err(unreachable)?;
-    s.set_read_timeout(Some(timeout)).map_err(unreachable)?;
-    s.set_write_timeout(Some(timeout)).map_err(unreachable)?;
-    exchange(&mut s, method, path, body).map_err(unreachable)
+    send(method, path, body, timeout).map_err(unreachable)
+}
+
+fn send(
+    method: &str,
+    path: &str,
+    body: Option<&[u8]>,
+    timeout: Duration,
+) -> std::io::Result<Vec<u8>> {
+    let mut s = UnixStream::connect(SOCKET)?;
+    s.set_read_timeout(Some(timeout))?;
+    s.set_write_timeout(Some(timeout))?;
+    exchange(&mut s, method, path, body)
+}
+
+fn unreachable(e: std::io::Error) -> String {
+    tr!("snap-unreachable", why = e.to_string())
+}
+
+/// Why the refresh request got no reply: past [`ASK_TIMEOUT`] snapd still waits on its
+/// password prompt, which is no fault of the connection.
+fn unanswered(e: std::io::Error) -> String {
+    match e.kind() {
+        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut => {
+            tr!("snap-prompt-unanswered")
+        }
+        _ => unreachable(e),
+    }
 }
 
 /// Write the request on `s` and read the whole reply, returning its body. An `X-Allow-Interaction`
@@ -324,8 +347,8 @@ impl Change {
 pub fn install(snaps: &[Update], progress: crate::packagekit::Progress<'_>) -> Result<(), Error> {
     let names: Vec<&str> = snaps.iter().map(|u| u.id.as_str()).collect();
     let body = serde_json::json!({ "action": "refresh", "snaps": names }).to_string();
-    let reply =
-        request("POST", "/v2/snaps", Some(body.as_bytes()), ASK_TIMEOUT).map_err(Error::Failed)?;
+    let reply = send("POST", "/v2/snaps", Some(body.as_bytes()), ASK_TIMEOUT)
+        .map_err(|e| Error::Failed(unanswered(e)))?;
     let Some(id) = parse_started(&reply)? else {
         return Ok(());
     };

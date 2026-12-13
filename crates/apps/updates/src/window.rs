@@ -29,11 +29,12 @@ const MSG_X: i32 = 56;
 const MSG_W: i32 = CLIENT.0 - MSG_X - MARGIN;
 const MSG_LINES: usize = 3;
 pub const LIST: Rect = Rect::new(MARGIN, 60, CLIENT.0 - 2 * MARGIN, 228);
-fn columns() -> [(String, i32); 3] {
+const COLUMN_W: [i32; 3] = [214, 132, 128];
+fn columns() -> [String; 3] {
     [
-        (tr!("column-name"), 214),
-        (tr!("column-version"), 132),
-        (tr!("column-type"), 128),
+        tr!("column-name"),
+        tr!("column-version"),
+        tr!("column-type"),
     ]
 }
 const ABOUT_Y: i32 = 296;
@@ -45,6 +46,59 @@ const CLOSE_X: i32 = CLIENT.0 - MARGIN - BUTTON_W;
 const ACT_W: i32 = 90;
 const ACT_X: i32 = CLOSE_X - BUTTON_GAP - ACT_W;
 const RESTART_X: i32 = ACT_X - BUTTON_GAP - ACT_W;
+/// The most a narrow client takes off the width: Restart Now then sits a gap from Check Now.
+const NARROWEST: i32 = RESTART_X - (MARGIN + CHECK_W + BUTTON_GAP);
+
+/// The most the gaps above and below the progress line close up: to 2 px and 1 px.
+const CLOSE_ABOVE: i32 = 6;
+const CLOSE: i32 = CLOSE_ABOVE + 4;
+
+/// The 100% px [`Window::fit`] takes off the layout for a client smaller than [`CLIENT`]. A
+/// short client takes height off the list down to its header and three rows, then the about
+/// line, the message's last line and the gaps around the progress line; a narrow one narrows the
+/// list, its columns and the lines.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Cut {
+    list: i32,
+    about: i32,
+    line: i32,
+    close: i32,
+    width: i32,
+}
+
+impl Cut {
+    /// The cut for a `w` x `h` client at `units`, the list's header and rows `cm` tall.
+    fn of((w, h): (i32, i32), units: TextUnits, cm: &ControlMetrics) -> Cut {
+        // One px over, as the list's rect rounds each edge on its own.
+        let least = units.design(4 + cm.list_header + 3 * cm.list_row) + 1;
+        let short = (CLIENT.1 - units.within(h)).max(0);
+        let list = short.min(LIST.height - least).max(0);
+        let about = (short - list).min(PROGRESS_Y - ABOUT_Y);
+        let line = if short > list + about { LINE_H } else { 0 };
+        let close = (short - list - about - line).clamp(0, CLOSE);
+        let width = (CLIENT.0 - units.within(w)).clamp(0, NARROWEST);
+        Cut {
+            list,
+            about,
+            line,
+            close,
+            width,
+        }
+    }
+
+    /// How far the bar and the buttons move up.
+    fn under(self) -> i32 {
+        self.list + self.about + self.line + self.close
+    }
+
+    fn progress_up(self) -> i32 {
+        self.list + self.about + self.line + self.close.min(CLOSE_ABOVE)
+    }
+
+    fn message_lines(self) -> usize {
+        MSG_LINES - (self.line / LINE_H) as usize
+    }
+}
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Outcome {
@@ -67,8 +121,7 @@ pub struct Window {
     restart_beside: bool,
     /// The last scheduled check fetched nothing on a metered connection.
     pub skipped: bool,
-    /// The 100% px [`Window::fit`] took off the list's height.
-    cut: i32,
+    cut: Cut,
 }
 
 fn button(label: &str, enabled: bool, default: bool) -> Control {
@@ -83,46 +136,33 @@ impl Window {
     pub fn new(icon: Option<Canvas>) -> Window {
         let items = vec![
             Item::picture("icon", ICON, icon),
-            Item::new(
-                "message",
-                Rect::new(MSG_X, 14, MSG_W, LINE_H * MSG_LINES as i32),
-                Control::Lines(Vec::new()),
-            ),
-            Item::label("about", Rect::new(MARGIN, ABOUT_Y, LIST.width, LINE_H), ""),
-            Item::label(
-                "progress",
-                Rect::new(MARGIN, PROGRESS_Y, LIST.width, LINE_H),
-                "",
-            ),
+            Item::new("message", Rect::default(), Control::Lines(Vec::new())),
+            Item::label("about", Rect::default(), ""),
+            Item::label("progress", Rect::default(), ""),
             Item::new(
                 "check",
-                Rect::new(MARGIN, BTN_Y, CHECK_W, BUTTON_H),
+                Rect::default(),
                 button(&tr!("check-now"), true, false),
             ),
-            Item::new(
-                "restart",
-                Rect::new(RESTART_X, BTN_Y, ACT_W, BUTTON_H),
-                Control::Blank,
-            ),
-            Item::new(
-                "act",
-                Rect::new(ACT_X, BTN_Y, ACT_W, BUTTON_H),
-                button(&tr!("install"), false, true),
-            ),
+            Item::new("restart", Rect::default(), Control::Blank),
+            Item::new("act", Rect::default(), button(&tr!("install"), false, true)),
             Item::new(
                 "close",
-                Rect::new(CLOSE_X, BTN_Y, BUTTON_W, BUTTON_H),
+                Rect::default(),
                 button(&kit_tr!("close"), true, false),
             ),
         ];
         let mut form = Form::new(items);
         form.set_focus(None);
-        let band_y = BTN_Y - form::BAND_ABOVE;
-        form.band = Some(Rect::new(0, band_y, CLIENT.0, CLIENT.1 - band_y));
-        Window {
+        let titles = columns();
+        let mut w = Window {
             form,
             list: ListView {
-                columns: columns().iter().map(|(t, w)| Column::new(t, *w)).collect(),
+                columns: titles
+                    .iter()
+                    .zip(COLUMN_W)
+                    .map(|(t, w)| Column::new(t, w))
+                    .collect(),
                 checks: Some(Vec::new()),
                 ..ListView::default()
             },
@@ -132,30 +172,80 @@ impl Window {
             act: Outcome::None,
             restart_beside: false,
             skipped: false,
-            cut: 0,
-        }
+            cut: Cut::default(),
+        };
+        w.place();
+        w
     }
 
-    /// Lay the window out in a client `height` px tall at `units`: held shorter than
-    /// [`CLIENT`] asks, the list gives up the difference and the rows under it move up. A
-    /// window not yet configured has height 0 and keeps its layout.
-    pub fn fit(&mut self, height: i32, units: TextUnits) {
-        if height <= 0 {
+    /// Lay the window out in a client `size` px at `units`, as [`Cut`] says, keeping the selected
+    /// update in view. A window not yet configured has size 0 and keeps its layout.
+    pub fn fit(&mut self, size: (i32, i32), units: TextUnits, cm: &ControlMetrics) {
+        if size.0 <= 0 || size.1 <= 0 {
             return;
         }
-        let cut = (CLIENT.1 - units.within(height)).clamp(0, LIST.height);
-        let by = cut - self.cut;
-        if by == 0 {
+        let cut = Cut::of(size, units, cm);
+        if cut == self.cut {
             return;
         }
         self.cut = cut;
-        for id in ["about", "progress", "check", "restart", "act", "close"] {
+        self.place();
+        if let Some(i) = self.list.selection.focus {
+            let lay = listview::layout(&self.list, self.list_at(units), cm);
+            self.list.reveal(i, &lay);
+        }
+    }
+
+    /// Put the items, the band and the column widths where the cut leaves them.
+    fn place(&mut self) {
+        let c = self.cut;
+        let (under, wide) = (c.under(), LIST.width - c.width);
+        let about_h = if c.about > 0 { 0 } else { LINE_H };
+        let btn_y = BTN_Y - under;
+        let rects = [
+            (
+                "message",
+                Rect::new(
+                    MSG_X,
+                    14,
+                    MSG_W - c.width,
+                    LINE_H * c.message_lines() as i32,
+                ),
+            ),
+            (
+                "about",
+                Rect::new(MARGIN, ABOUT_Y - c.list - c.line, wide, about_h),
+            ),
+            (
+                "progress",
+                Rect::new(MARGIN, PROGRESS_Y - c.progress_up(), wide, LINE_H),
+            ),
+            ("check", Rect::new(MARGIN, btn_y, CHECK_W, BUTTON_H)),
+            (
+                "restart",
+                Rect::new(RESTART_X - c.width, btn_y, ACT_W, BUTTON_H),
+            ),
+            ("act", Rect::new(ACT_X - c.width, btn_y, ACT_W, BUTTON_H)),
+            (
+                "close",
+                Rect::new(CLOSE_X - c.width, btn_y, BUTTON_W, BUTTON_H),
+            ),
+        ];
+        for (id, r) in rects {
             if let Some(item) = self.form.item_mut(id) {
-                item.rect.y -= by;
+                item.rect = r;
             }
         }
-        if let Some(band) = &mut self.form.band {
-            band.y -= by;
+        let band_y = btn_y - form::BAND_ABOVE;
+        self.form.band = Some(Rect::new(
+            0,
+            band_y,
+            CLIENT.0 - c.width,
+            CLIENT.1 - under - band_y,
+        ));
+        let total: i32 = COLUMN_W.iter().sum();
+        for (col, w) in self.list.columns.iter_mut().zip(COLUMN_W) {
+            col.width = w - (c.width * w + total - 1) / total;
         }
     }
 
@@ -164,18 +254,27 @@ impl Window {
     }
 
     fn bar(&self) -> Rect {
-        Rect {
-            y: BAR.y - self.cut,
-            ..BAR
-        }
+        Rect::new(
+            BAR.x,
+            BAR.y - self.cut.under(),
+            BAR.width - self.cut.width,
+            BAR.height,
+        )
     }
 
     /// The list's rect at the text size the form was last drawn at.
     fn list_rect(&self) -> Rect {
-        self.form.units().rect(Rect {
-            height: LIST.height - self.cut,
-            ..LIST
-        })
+        self.list_at(self.form.units())
+    }
+
+    fn list_at(&self, units: TextUnits) -> Rect {
+        let c = self.cut;
+        units.rect(Rect::new(
+            LIST.x,
+            LIST.y - c.line,
+            LIST.width - c.width,
+            LIST.height - c.list,
+        ))
     }
 
     fn selected(&self) -> Option<&Update> {
@@ -260,17 +359,20 @@ impl Window {
         }
         let picked = self.rows.iter().filter(|u| self.wanted(u)).count();
         let headline = model::headline(phase, updates, picked);
-        let (w, px) = (forms.text.len(MSG_W), forms.fonts.size_px);
+        let (w, px) = (forms.text.len(MSG_W - self.cut.width), forms.fonts.size_px);
         let lines = reprisekit::text::wrap(text, &headline, w, px);
         let lang = lines.first().and_then(|l| l.lang);
         let lines: Vec<String> = lines
             .into_iter()
-            .take(MSG_LINES)
+            .take(self.cut.message_lines())
             .map(String::from)
             .collect();
         self.form.set_lines_in("message", &lines, lang);
         self.list.focus_ring = self.list_focus;
-        let about = self.selected().map(Update::about).unwrap_or_default();
+        let about = match self.cut.about {
+            0 => self.selected().map(Update::about).unwrap_or_default(),
+            _ => String::new(),
+        };
         self.form.set_text("about", &about);
         self.form
             .set_text("progress", &model::progress_line(phase, self.skipped));
@@ -781,44 +883,98 @@ mod tests {
         );
     }
 
-    /// At 200% scale a 960x540 output leaves the window a 466 px tall client.
+    /// A 960x540 output at scale 2 leaves the window about 944x420 under Glass and 466 px of
+    /// height under Classic.
     #[test]
-    fn a_client_held_shorter_than_asked_keeps_the_buttons_inside_and_shrinks_the_list() {
+    fn a_small_client_keeps_every_item_inside_and_three_rows_in_the_list() {
+        use reprisekit::interface::Interface;
         let env = Env::new();
-        let height = 466;
-        for pct in [125, 150] {
-            let forms = env.theme.with_text_size(pct);
+        for (i, pct) in [Interface::Classic, Interface::Blue, Interface::Glass]
+            .into_iter()
+            .flat_map(|i| [125, 150, 175, 200].map(|pct| (i, pct)))
+        {
+            let forms = reprisekit::interfaces::theme_for(i).with_text_size(pct);
+            let cm = forms.controls();
             let asked = forms.text.size(CLIENT);
-            assert!(asked.1 > height, "{pct}% text asks for {asked:?}");
-            let mut w = Window::new(None);
-            w.fit(height, forms.text);
-            w.sync(&Phase::Ready, &mixed(), false, &env.text, &forms);
-            let mut c = Canvas::new(asked.0 as u32, height as u32);
-            w.draw(&mut c, &env.text, &forms, &forms, &Phase::Ready);
-            let rect = |id: &str| w.form.rect(id).unwrap();
-            for id in ["check", "act", "close"] {
-                let r = rect(id);
-                assert!(r.bottom() <= height, "{pct}%: {id} ends at {}", r.bottom());
-            }
-            let (about, progress) = (rect("about"), rect("progress"));
-            let bar = forms.text.rect(w.bar());
-            assert!(
-                w.list_rect().bottom() <= about.y,
-                "{pct}%: the list ends at {}, above the line under it at {}",
-                w.list_rect().bottom(),
-                about.y
-            );
-            assert!(about.bottom() <= progress.y && progress.bottom() <= bar.y);
-            assert!(bar.bottom() <= rect("check").y);
+            for (width, height) in [(asked.0.min(944), 466), (asked.0.min(944), 420)] {
+                let at = format!("{i:?} at {pct}% in {width}x{height}");
+                let mut w = Window::new(None);
+                w.fit((width, height), forms.text, &cm);
+                w.sync(&Phase::Ready, &mixed(), false, &env.text, &forms);
+                let mut c = Canvas::new(width as u32, height as u32);
+                w.draw(&mut c, &env.text, &forms, &forms, &Phase::Ready);
+                let rect = |id: &str| w.form.rect(id).unwrap();
+                for id in ["message", "progress", "check", "restart", "act", "close"] {
+                    let r = rect(id);
+                    assert!(
+                        r.right() <= width && r.bottom() <= height,
+                        "{at}: {id} is {r:?}"
+                    );
+                }
+                assert!(rect("check").right() < rect("restart").x, "{at}");
+                let list = w.list_rect();
+                assert!(list.right() <= width, "{at}: the list is {list:?}");
+                assert!(
+                    rect("message").bottom() <= list.y && rect("icon").bottom() <= list.y,
+                    "{at}: the list starts at {}",
+                    list.y
+                );
+                let lay = listview::layout(&w.list, list, &cm);
+                assert!(
+                    lay.body.height >= 3 * cm.list_row,
+                    "{at}: the list's body is {} px tall",
+                    lay.body.height
+                );
+                assert!(lay.hscroll.is_none(), "{at}: the columns fit the list");
+                let (about, progress) = (rect("about"), rect("progress"));
+                let bar = forms.text.rect(w.bar());
+                if about.height > 0 {
+                    assert!(list.bottom() <= about.y && about.bottom() <= progress.y);
+                }
+                assert!(
+                    list.bottom() <= progress.y,
+                    "{at}: the list ends at {}",
+                    list.bottom()
+                );
+                assert!(progress.bottom() <= bar.y && bar.bottom() <= rect("check").y);
+                assert!(bar.right() <= width, "{at}: the bar is {bar:?}");
 
-            w.fit(asked.1, forms.text);
-            w.draw(&mut c, &env.text, &forms, &forms, &Phase::Ready);
-            assert_eq!(
-                w.list_rect(),
-                forms.text.rect(LIST),
-                "{pct}%: the client it asked for gets the whole list"
-            );
+                w.fit(asked, forms.text, &cm);
+                w.draw(&mut c, &env.text, &forms, &forms, &Phase::Ready);
+                assert_eq!(
+                    w.list_rect(),
+                    forms.text.rect(LIST),
+                    "{at}: the client it asked for gets the whole list"
+                );
+                let widths: Vec<i32> = w.list.columns.iter().map(|c| c.width).collect();
+                assert_eq!(widths, COLUMN_W, "{at}: and its columns");
+            }
         }
+    }
+
+    #[test]
+    fn a_list_cut_short_keeps_the_selected_update_in_view() {
+        let env = Env::new();
+        let forms = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Glass)
+            .with_text_size(200);
+        let cm = forms.controls();
+        let asked = forms.text.size(CLIENT);
+        let mut w = Window::new(None);
+        w.fit(asked, forms.text, &cm);
+        let ups = mixed();
+        w.sync(&Phase::Ready, &ups, false, &env.text, &forms);
+        w.form.drawn_with(&forms.paint());
+        let last = ups.len() - 1;
+        let lay = listview::layout(&w.list, w.list_rect(), &cm);
+        w.list.select(Some(last), &lay);
+        w.fit((944, 420), forms.text, &cm);
+        let lay = listview::layout(&w.list, w.list_rect(), &cm);
+        let b = w.list.check_rect(&lay, last);
+        assert!(
+            b.y >= lay.body.y && b.bottom() <= lay.body.bottom(),
+            "the last update's box {b:?} sits in the body {:?}",
+            lay.body
+        );
     }
 
     #[test]

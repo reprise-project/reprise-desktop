@@ -545,7 +545,7 @@ impl IconTheme {
         out
     }
 
-    /// The theme GTK and Qt programs are told to draw with: the configured one when installed,
+    /// The theme GTK programs are told to draw with: the configured one when installed,
     /// else Adwaita or breeze when installed, else the configured name. `hicolor` counts as
     /// missing: it lacks most of the names those programs ask for.
     pub fn toolkit_theme(&self) -> &str {

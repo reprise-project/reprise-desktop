@@ -820,7 +820,8 @@ pub fn delay_shown(aids: &KeyAids) -> bool {
 /// while `[accessibility] shortcuts` is on.
 pub fn delay_tip(aids: &KeyAids) -> String {
     let c = aids.filter.config();
-    let seconds = |ms: u32| f64::from(ms) / 1000.0;
+    // Whole tenths, cut as the Text and Keys page cuts them.
+    let seconds = |ms: u32| f64::from(ms / 100) / 10.0;
     let mut lines = Vec::new();
     if c.slow_keys {
         lines.push(tr!("misc-delay-tip-slow", s = seconds(c.slow_keys_delay)));
@@ -1313,6 +1314,21 @@ mod tests {
             "no shortcut named while the shortcuts are off"
         );
         assert!(!set(false, false, true).0);
+    }
+
+    #[test]
+    fn the_delay_tip_shows_a_hand_edited_250_ms_as_0_2_seconds_as_settings_does() {
+        let mut aids = KeyAids::default();
+        aids.filter.configure(&AccessibilityConfig {
+            slow_keys: true,
+            slow_keys_delay: 250,
+            shortcuts: false,
+            ..Default::default()
+        });
+        assert_eq!(
+            delay_tip(&aids),
+            "SlowKeys: keys must be held down for 0.2 seconds"
+        );
     }
 
     #[test]
