@@ -134,7 +134,16 @@ impl State {
             let now = match parent {
                 Some(p) => Some(p.clone()),
                 None if was.as_ref() == Some(of) => None,
-                None => return,
+                None => {
+                    // An xdg-shell parent the client set since hides the X11 one; drop it too, so
+                    // unsetting that parent cannot bring it back.
+                    if let Target::X11(x) = of
+                        && *x11 == Some(*x)
+                    {
+                        *x11 = None;
+                    }
+                    return;
+                }
             };
             changed = was != now;
             (role.parent, *x11) = match now {
@@ -175,6 +184,17 @@ impl State {
     pub fn unexport_x11(&mut self, xid: u32) {
         let gone: Vec<String> = (self.foreign.exported.iter())
             .filter(|(_, e)| e.target == Target::X11(xid))
+            .map(|(h, _)| h.clone())
+            .collect();
+        for handle in gone {
+            self.unexport_foreign(&handle);
+        }
+    }
+
+    /// Xwayland went away: every X11 handle goes, as a restarted server reuses XIDs.
+    pub fn unexport_all_x11(&mut self) {
+        let gone: Vec<String> = (self.foreign.exported.iter())
+            .filter(|(_, e)| matches!(e.target, Target::X11(_)))
             .map(|(h, _)| h.clone())
             .collect();
         for handle in gone {
@@ -668,5 +688,74 @@ mod tests {
             s.win(dialog.id)
                 .is_some_and(|w| w.parent_handle().is_none())
         });
+    }
+
+    #[test]
+    fn an_xdg_parent_set_since_does_not_bring_back_a_revoked_x11_parent() {
+        let mut h = Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let Some(x) = h.connect_x11() else {
+            return;
+        };
+        let main = h.map_x11(&x, "test.app", 400, 300);
+        let xid = h
+            .state
+            .win(main)
+            .and_then(|w| w.x11())
+            .expect("X11")
+            .window_id();
+        let mut portal = h.connect_portal();
+        let other = h.map_toplevel(&mut portal, "test.portal", 300, 200);
+        let dialog = h.map_toplevel(&mut portal, "test.portal", 200, 150);
+        let (handle, export) = export_x11(&mut h, &mut portal, xid, std::process::id());
+        import(&mut h, &mut portal, handle, dialog);
+        assert_eq!(h.state.owner(dialog.id), Some(main));
+
+        let toplevel = portal.side.shells[dialog.shell].toplevel.clone();
+        toplevel.set_parent(Some(&portal.side.shells[other.shell].toplevel));
+        h.roundtrip(&mut portal);
+        export.destroy();
+        h.roundtrip(&mut portal);
+        toplevel.set_parent(None);
+        h.roundtrip(&mut portal);
+        assert_eq!(
+            h.state.win(dialog.id).and_then(|w| w.parent_handle()),
+            None,
+            "no parent once the client unsets its own"
+        );
+    }
+
+    #[test]
+    fn xwayland_going_away_revokes_its_exports() {
+        let mut h = Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let Some(x) = h.connect_x11() else {
+            return;
+        };
+        let main = h.map_x11(&x, "test.app", 400, 300);
+        let xid = h
+            .state
+            .win(main)
+            .and_then(|w| w.x11())
+            .expect("X11")
+            .window_id();
+        let mut portal = h.connect_portal();
+        let dialog = h.map_toplevel(&mut portal, "test.portal", 200, 150);
+        let (handle, _export) = export_x11(&mut h, &mut portal, xid, std::process::id());
+        import(&mut h, &mut portal, handle, dialog);
+
+        drop(x);
+        h.until("the X11 window goes with Xwayland", |s| {
+            s.win(main).is_none()
+        });
+        assert_eq!(
+            h.state.win(dialog.id).and_then(|w| w.parent_handle()),
+            None,
+            "the import loses its X11 parent"
+        );
+        assert!(
+            (h.state.foreign.exported.values()).all(|e| !matches!(e.target, Target::X11(_))),
+            "no X11 handle outlives Xwayland"
+        );
     }
 }

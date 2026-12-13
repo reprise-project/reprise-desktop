@@ -203,6 +203,10 @@ impl State {
         if let Some(t) = self.xwayland.kept_wait.take() {
             self.handle.remove(t);
         }
+        // A test ends the wait itself, so a slow run cannot cut a window before it answers.
+        if cfg!(test) {
+            return;
+        }
         let timer = Timer::from_duration(KEPT_ANSWER);
         let token = self.handle.insert_source(timer, |_, _, s| {
             s.xwayland.kept_wait = None;
@@ -719,6 +723,11 @@ mod tests {
         drawn(h, w);
     }
 
+    /// Ends the wait for kept X sizes, as `KEPT_ANSWER` running out does outside tests.
+    fn end_kept_wait(h: &mut Harness) {
+        h.state.redraw_changed(State::cut_kept);
+    }
+
     /// Answers Xwayland's last frame, so it draws the size it was given, and waits for it.
     fn drawn(h: &mut Harness, w: WindowId) {
         let out = h.state.scene.outputs()[0].clone();
@@ -853,9 +862,14 @@ mod tests {
         h.until("the window draws its X size at scale 1", |s| {
             s.win(w).unwrap().client_size() != (cw, ch)
         });
-        h.until(
-            "the window is placed once its program leaves the kept size",
-            |s| s.win(w).unwrap().x11_kept.is_none(),
+        assert!(
+            h.state.win(w).unwrap().at_x11_kept(),
+            "the window waits at its kept size"
+        );
+        end_kept_wait(&mut h);
+        assert!(
+            h.state.win(w).unwrap().x11_kept.is_none(),
+            "the wait is over"
         );
         drawn(&mut h, w);
         let win = h.state.win(w).unwrap();

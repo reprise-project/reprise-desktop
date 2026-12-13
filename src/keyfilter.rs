@@ -1458,6 +1458,39 @@ mod tests {
     }
 
     #[test]
+    fn the_mouse_keys_shortcut_leaves_no_sticky_modifier_behind() {
+        let mut f = KeyFilter::default();
+        f.configure(&AccessibilityConfig {
+            sticky_keys: true,
+            sticky_two_keys_off: false,
+            ..Default::default()
+        });
+        f.key(key(ALT, true), 0);
+        f.key(key(LSHIFT, true), 10);
+        let fx = f.key(key(NUMLOCK, true), 20).1;
+        assert_eq!(fx.notice, Some(Notice::Prompt(Aid::MouseKeys)));
+        f.key(key(NUMLOCK, false), 60);
+        f.key(key(LSHIFT, false), 70);
+        f.key(key(ALT, false), 80);
+        assert_eq!((f.latched(), f.locked()), (0, 0), "held for the chord");
+
+        tap(&mut f, CTRL, 1000);
+        assert_eq!(f.latched(), MOD_CTRL);
+        f.key(key(ALT, true), 1100);
+        f.key(key(LSHIFT, true), 1110);
+        let (v, fx) = f.key(key(NUMLOCK, true), 1120);
+        assert_eq!(
+            (v, fx.notice),
+            (Verdict::Swallow, Some(Notice::Prompt(Aid::MouseKeys)))
+        );
+        assert_eq!(f.latched(), 0, "the chord takes the latch");
+        f.key(key(NUMLOCK, false), 1160);
+        f.key(key(LSHIFT, false), 1170);
+        f.key(key(ALT, false), 1180);
+        assert_eq!((f.latched(), f.locked()), (0, 0));
+    }
+
+    #[test]
     fn a_sticky_shift_latches_on_the_layout_in_force() {
         let (mut h, mut c) = crate::harness::Harness::on_second_layout();
         h.state.config.accessibility.sticky_keys = true;

@@ -237,9 +237,9 @@ impl State {
     }
 
     /// Freeze every output behind Welcome panel `id` and fade each to grey, as the panel's choice
-    /// ends the whole session. Popups fading out (the menu that opened the panel) go first. `still` shows an output in grey on a new buffer, false for none; it
-    /// runs once the panel has the keyboard, so windows and task buttons show inactive, with the
-    /// panel's tree off.
+    /// ends the whole session. Popups fading out (the menu that opened the panel) go first.
+    /// `still` shows an output in grey on a new buffer, false for none; it runs once the panel
+    /// has the keyboard, so windows and task buttons show inactive, with the panel's tree off.
     pub(super) fn grey_the_screens_under(
         &mut self,
         id: u64,
