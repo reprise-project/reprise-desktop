@@ -128,13 +128,14 @@ impl State {
     }
 
     /// Brings a running Xwayland to [`State::x11_scale`]: outputs are resent in client pixels,
-    /// managed windows keep their X size (fitted ones get their layout size) and their layout
-    /// place, and open menus keep their X position.
+    /// managed windows keep their X size (fitted ones get their layout size once the new XSETTINGS
+    /// are out) and their layout place, and open menus keep their X position.
     pub(crate) fn sync_x11_scale(&mut self) {
         let scale = self.x11_scale();
         let Some(client) = self.xwayland.client.clone() else {
             return;
         };
+        let mut fitted = Vec::new();
         if let Some(old) = set_client_scale(&client, scale) {
             log::info!("X11 programs draw at scale {scale}");
             for o in self.scene.outputs() {
@@ -155,13 +156,15 @@ impl State {
                 let x = x.clone();
                 let mut rect = x.last_configure();
                 // A window a state or arrangement holds keeps its layout size.
-                if !held.contains(&w.id) {
-                    // Whole, as a toolkit following XSETTINGS scales whatever X size it has; a
-                    // program drawing it as it is gets cut to its room at that commit.
-                    rect.size = (at(rect.size.w).max(1), at(rect.size.h).max(1)).into();
-                    // A layout pass before the program answers must not fit the window to it.
-                    w.x11_kept = Some((rect.size.w, rect.size.h));
+                if held.contains(&w.id) {
+                    fitted.push((x, rect));
+                    continue;
                 }
+                // Whole, as a toolkit following XSETTINGS scales whatever X size it has; a
+                // program drawing it as it is gets cut to its room at that commit.
+                rect.size = (at(rect.size.w).max(1), at(rect.size.h).max(1)).into();
+                // A layout pass before the program answers must not fit the window to it.
+                w.x11_kept = Some((rect.size.w, rect.size.h));
                 if let Err(e) = x.configure(rect) {
                     log::debug!("x11 configure at a new scale: {e}");
                 }
@@ -178,6 +181,13 @@ impl State {
             }
         }
         self.sync_x11_dpi();
+        // GTK takes a size sent before the new XSETTINGS at its old scale, and one equal to its X
+        // size as no change: the layout size goes out after them, as a change of X size.
+        for (x, rect) in fitted {
+            if let Err(e) = x.configure(rect) {
+                log::debug!("x11 configure at a new scale: {e}");
+            }
+        }
     }
 
     /// Tells the running server's programs [`told`] through `Xft.dpi` and XSETTINGS when it
@@ -221,6 +231,7 @@ mod tests {
     };
     use x11rb::{
         connection::Connection as _,
+        properties::WmSizeHints,
         protocol::{
             Event,
             xproto::{
@@ -805,7 +816,7 @@ mod tests {
             "the window keeps its X size until it draws it"
         );
         let snapped_id = xid(&h, snapped);
-        let got = x_once(&mut h, &x, |c| {
+        let got = x_answer(&mut h, &x, &snapped_size, |c| {
             let (_, _, w, h) = x_rect(c, x.root(), snapped_id);
             (w, h)
         });
@@ -858,10 +869,53 @@ mod tests {
         })
     }
 
-    /// The X sizes program `x` knows its windows by when the XSETTINGS change it watches
-    /// ([`x_watch`]) arrives: each `(xid, size)` in `known` takes the last ConfigureNotify for
-    /// `xid` before that change. A toolkit scales these sizes; events after the change are dropped.
-    fn x_sizes_at_xsettings(h: &mut Harness, x: &X11Client, known: &mut [(u32, (i32, i32))]) {
+    /// Program `x` sets its X window `xid`'s minimum size to `min` X pixels.
+    fn x_min_size(x: &X11Client, xid: u32, min: (i32, i32)) {
+        let mut hints = WmSizeHints::new();
+        hints.min_size = Some(min);
+        (hints.set(x.conn(), xid, AtomEnum::WM_NORMAL_HINTS)).unwrap();
+        x.conn().flush().unwrap();
+    }
+
+    /// An X window as GTK keeps it: its scale, the X size of the last ConfigureNotify that
+    /// changed that size, and its size in its own units, which it lays its content out to. A
+    /// ConfigureNotify with the X size it already has leaves its units as they are.
+    struct Toolkit {
+        xid: u32,
+        scale: i32,
+        x_size: (i32, i32),
+        units: (i32, i32),
+        /// Its minimum size in its own units, which it sets in X pixels at each scale.
+        min: Option<(i32, i32)>,
+    }
+
+    impl Toolkit {
+        /// Window `xid`, watched through [`x_watch`], of `x_size` X pixels at `scale`.
+        fn new(xid: u32, scale: i32, x_size: (i32, i32), min: Option<(i32, i32)>) -> Self {
+            let units = (x_size.0 / scale, x_size.1 / scale);
+            Self {
+                xid,
+                scale,
+                x_size,
+                units,
+                min,
+            }
+        }
+
+        fn configured(&mut self, x_size: (i32, i32)) {
+            if x_size != self.x_size {
+                self.x_size = x_size;
+                let units = |v: i32| (v + self.scale - 1) / self.scale;
+                self.units = (units(x_size.0), units(x_size.1));
+            }
+        }
+    }
+
+    /// Program `x` follows the next XSETTINGS change to scale `to` for its windows as GTK does:
+    /// each ConfigureNotify before it counts at the window's old scale; at the change each window
+    /// takes scale `to`, sets its minimum size and asks for its units at that scale. Returns once
+    /// every ask is answered.
+    fn follow_xsettings(h: &mut Harness, x: &X11Client, windows: &mut [&mut Toolkit], to: i32) {
         let end = std::time::Instant::now() + crate::harness::CEILING;
         let settings = x_once(h, x, |c| {
             (c.intern_atom(false, b"_XSETTINGS_SETTINGS").unwrap())
@@ -869,57 +923,64 @@ mod tests {
                 .unwrap()
                 .atom
         });
-        loop {
+        let px = |v: i32| u32::try_from(v).unwrap();
+        let mut asked: Vec<Option<u16>> = vec![None; windows.len()];
+        let mut answered = vec![false; windows.len()];
+        while answered.contains(&false) {
+            assert!(
+                std::time::Instant::now() < end,
+                "XSETTINGS change and answers within the ceiling"
+            );
+            h.run_for(20);
             let events = x_once(h, x, |c| {
                 std::iter::from_fn(|| c.poll_for_event().unwrap()).collect::<Vec<_>>()
             });
             for ev in events {
                 match ev {
                     Event::ConfigureNotify(n) => {
-                        for (xid, size) in known.iter_mut() {
-                            if n.window == *xid {
-                                *size = (i32::from(n.width), i32::from(n.height));
+                        for (i, t) in windows.iter_mut().enumerate() {
+                            if n.window == t.xid {
+                                t.configured((i32::from(n.width), i32::from(n.height)));
+                                // Sequence numbers wrap at 16 bits.
+                                answered[i] |=
+                                    asked[i].is_some_and(|a| n.sequence.wrapping_sub(a) < 0x8000);
                             }
                         }
                     }
-                    Event::PropertyNotify(n) if n.atom == settings => return,
+                    Event::PropertyNotify(n) if n.atom == settings && asked[0].is_none() => {
+                        for (i, t) in windows.iter_mut().enumerate() {
+                            t.scale = to;
+                            if let Some((mw, mh)) = t.min {
+                                x_min_size(x, t.xid, (mw * to, mh * to));
+                            }
+                            let aux = ConfigureWindowAux::new()
+                                .width(px(t.units.0 * to))
+                                .height(px(t.units.1 * to));
+                            let ask = x.conn().configure_window(t.xid, &aux).unwrap();
+                            asked[i] = Some(ask.sequence_number() as u16);
+                        }
+                        x.conn().flush().unwrap();
+                    }
                     _ => {}
                 }
             }
-            assert!(
-                std::time::Instant::now() < end,
-                "XSETTINGS change within the ceiling"
-            );
-            h.run_for(20);
         }
     }
 
-    /// Program `x` asks for X size `size` for its window `xid`, which it watches ([`x_watch`]).
-    /// Returns the size of the ConfigureNotify that answers.
-    fn x_ask_size(h: &mut Harness, x: &X11Client, xid: u32, size: (i32, i32)) -> (i32, i32) {
-        let aux = ConfigureWindowAux::new()
-            .width(u32::try_from(size.0).unwrap())
-            .height(u32::try_from(size.1).unwrap());
-        x.conn().configure_window(xid, &aux).unwrap();
-        x.conn().flush().unwrap();
-        let end = std::time::Instant::now() + crate::harness::CEILING;
-        loop {
-            let events = x_once(h, x, |c| {
-                std::iter::from_fn(|| c.poll_for_event().unwrap()).collect::<Vec<_>>()
-            });
-            for ev in events {
-                if let Event::ConfigureNotify(n) = ev
-                    && n.window == xid
-                {
-                    return (i32::from(n.width), i32::from(n.height));
-                }
-            }
-            assert!(
-                std::time::Instant::now() < end,
-                "a ConfigureNotify answers within the ceiling"
-            );
-            h.run_for(20);
-        }
+    /// Turns native scale `on` through a config reload, as the settings sheet does.
+    fn native_scale(h: &mut Harness, on: bool) {
+        let mut config = h.state.config.clone();
+        config.xwayland_native_scale = on;
+        crate::configwatch::reload(&mut h.state, config);
+    }
+
+    /// Snaps `w` to the left half of the first output's work area and waits for it to draw.
+    fn snap_left(h: &mut Harness, w: WindowId) {
+        let out = h.state.scene.outputs()[0].clone();
+        let area = h.state.usable_area(Some(&out));
+        let half = crate::raster::Rect::new(area.x, area.y, area.width / 2, area.height);
+        h.state.snap_to_zone(w, half);
+        drawn(h, w);
     }
 
     #[test]
@@ -938,47 +999,83 @@ mod tests {
         );
         let snapped = h.map_x11(&x, "test.snapped", 400, 300);
         h.x11_settle(snapped);
-        let out = h.state.scene.outputs()[0].clone();
-        let area = h.state.usable_area(Some(&out));
-        let half = crate::raster::Rect::new(area.x, area.y, area.width / 2, area.height);
-        h.state.snap_to_zone(snapped, half);
-        drawn(&mut h, snapped);
+        snap_left(&mut h, snapped);
         let (snapped_frame, snapped_size) = {
             let win = h.state.win(snapped).unwrap();
             (win.unshaded_frame(), win.client_size())
         };
         let (id, snapped_id) = (xid(&h, w), xid(&h, snapped));
+        let mut wide = Toolkit::new(id, 1, x_watch(&mut h, &x, id), None);
+        let mut held = Toolkit::new(snapped_id, 1, x_watch(&mut h, &x, snapped_id), None);
         for on in [true, false] {
-            let mut known = [
-                (id, x_watch(&mut h, &x, id)),
-                (snapped_id, x_watch(&mut h, &x, snapped_id)),
-            ];
-            let mut config = h.state.config.clone();
-            config.xwayland_native_scale = on;
-            crate::configwatch::reload(&mut h.state, config);
-            x_sizes_at_xsettings(&mut h, &x, &mut known);
-            let follows = |(xw, xh): (i32, i32)| match on {
-                true => (2 * xw, 2 * xh),
-                false => (xw / 2, xh / 2),
-            };
-            let snapped_x = known[1].1;
-            assert_eq!(
-                x_ask_size(&mut h, &x, snapped_id, follows(snapped_x)),
-                snapped_x,
-                "the snapped window is answered with its layout size (native scale {on})"
-            );
-            x_resize_self(&mut h, &x, w, id, follows(known[0].1), None);
-            assert_eq!(
-                h.state.win(w).unwrap().client_size(),
-                size,
-                "a program following XSETTINGS stays 600x400 in the layout (native scale {on})"
-            );
+            native_scale(&mut h, on);
+            let to = if on { 2 } else { 1 };
+            follow_xsettings(&mut h, &x, &mut [&mut wide, &mut held], to);
+            drawn(&mut h, w);
             drawn(&mut h, snapped);
+            assert_eq!(
+                (wide.units, h.state.win(w).unwrap().client_size()),
+                (size, size),
+                "a program following XSETTINGS lays out and stays 600x400 (native scale {on})"
+            );
+            assert_eq!(
+                held.units, snapped_size,
+                "the snapped window lays out its {snapped_size:?} layout size (native scale {on})"
+            );
             let win = h.state.win(snapped).unwrap();
             assert_eq!(
                 (win.unshaded_frame(), win.client_size()),
                 (snapped_frame, snapped_size),
                 "the snapped window keeps its half of the output (native scale {on})"
+            );
+        }
+    }
+
+    #[test]
+    fn a_snapped_window_wider_than_the_output_lays_out_its_layout_size_across_native_scale_switches()
+     {
+        let mut h = at_scale_2(false);
+        let Some(x) = h.connect_x11() else {
+            return;
+        };
+        let min = (1300, 600);
+        let w = h.map_x11(&x, "test.wide", min.0, min.1);
+        let id = xid(&h, w);
+        x_min_size(&x, id, min);
+        h.until("the window takes its minimum size", |s| {
+            s.win(w).unwrap().size_limits().min == min
+        });
+        snap_left(&mut h, w);
+        let (frame, size) = {
+            let win = h.state.win(w).unwrap();
+            (win.unshaded_frame(), win.client_size())
+        };
+        assert_eq!(
+            (frame.x, size.0),
+            (0, min.0),
+            "the snap keeps the window at its minimum width at the output's left edge"
+        );
+        let mut t = Toolkit::new(id, 1, x_watch(&mut h, &x, id), Some(min));
+        for on in [true, false, true, false] {
+            native_scale(&mut h, on);
+            let to = if on { 2 } else { 1 };
+            follow_xsettings(&mut h, &x, &mut [&mut t], to);
+            drawn(&mut h, w);
+            assert_eq!(
+                t.units, size,
+                "the program lays out its {size:?} layout size (native scale {on})"
+            );
+            let want = (size.0 * to, size.1 * to);
+            let got = x_answer(&mut h, &x, &want, |c| {
+                let (_, _, w, h) = x_rect(c, x.root(), id);
+                (w, h)
+            });
+            assert_eq!(got, want, "X has the layout size at scale {to}");
+            let win = h.state.win(w).unwrap();
+            assert_eq!(
+                (win.unshaded_frame(), win.client_size()),
+                (frame, size),
+                "the window keeps its place and size (native scale {on})"
             );
         }
     }
@@ -998,9 +1095,12 @@ mod tests {
         h.state.sync_x11_scale();
         let id = xid(&h, w);
         let fills = (2 * filled.0, 2 * filled.1);
+        let got = x_answer(&mut h, &x, &fills, |c| {
+            let (_, _, w, h) = x_rect(c, x.root(), id);
+            (w, h)
+        });
         assert_eq!(
-            x_size_at_serial(&mut h, &x, id, 1),
-            fills,
+            got, fills,
             "the maximized window takes twice its {filled:?} layout size in X pixels"
         );
         let notify = ChangeWindowAttributesAux::new().event_mask(EventMask::STRUCTURE_NOTIFY);
