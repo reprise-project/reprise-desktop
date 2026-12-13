@@ -28,7 +28,7 @@ impl Explorer {
         // Alt on its own arms the menu bar (the release fires it);
         // any other key is what it is and cancels the arm.
         if k.sym == ALT_L || k.sym == ALT_R {
-            self.alt_arm.press_alt();
+            self.alt_arm.press_alt(k.mods);
             return Reply::none();
         }
         self.alt_arm.interrupt();

@@ -19,8 +19,8 @@ use super::system::{
 };
 use super::{
     BOUNCE_DELAY, CURSOR_FIXED_ROWS, DEBUG_IN_CAPTURES, DEBUG_OVERLAY, DELAY_MAX, DELAY_MIN,
-    DOUBLE_CLICK, GTK_FIXED_ROWS, KB_ADD, KB_CAPS, KB_COMPOSE, KB_LAYOUTS, KB_MODEL, KB_REMOVE,
-    KB_SWITCH_NOTE, KB_UP, KELVIN_MAX, KELVIN_MIN, KELVIN_STEP, MK_ACCEL, MK_SPEED,
+    DOUBLE_CLICK, GTK_FIXED_ROWS, KB_ADD, KB_CAPS, KB_COMPOSE, KB_DOWN, KB_LAYOUTS, KB_MODEL,
+    KB_REMOVE, KB_SWITCH_NOTE, KB_UP, KELVIN_MAX, KELVIN_MIN, KELVIN_STEP, MK_ACCEL, MK_SPEED,
     PRIVACY_LOCATION, SCROLL_SPEED, SHM_GPU_COPY, SHM_GPU_COPY_WHY, SPEED_STEPS, Steps,
     THUMBNAILERS, THUMBS, THUMBS_MB, THUMBS_SIZE, TRAY_CUSTOMIZE, WATER, WATER_STYLE,
     X11_NATIVE_SCALE, speed_text,
@@ -1077,6 +1077,7 @@ pub fn follow(sheet: &mut PropSheet, s: &Settings) {
         (KB_ADD, count < MAX_LAYOUTS),
         (KB_REMOVE, picked.is_some_and(|i| i < count)),
         (KB_UP, picked.is_some_and(|i| 0 < i && i < count)),
+        (KB_DOWN, picked.is_some_and(|i| i + 1 < count)),
     ];
     let focused = page.focus().and_then(|f| page.items.get(f)).map(|i| i.id);
     for (id, on) in lit {

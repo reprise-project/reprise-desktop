@@ -379,7 +379,7 @@ impl Queue {
             return self.popup_step(step);
         }
         if k.sym == keysym::ALT_L || k.sym == keysym::ALT_R {
-            self.alt_arm.press_alt();
+            self.alt_arm.press_alt(k.mods);
             return Outcome::None;
         }
         self.alt_arm.interrupt();

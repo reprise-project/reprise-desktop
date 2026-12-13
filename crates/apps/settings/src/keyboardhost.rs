@@ -182,6 +182,13 @@ impl SettingsApp {
         }
     }
 
+    pub(crate) fn move_layout_down(&mut self) -> Reply {
+        match pages::layout_selection(&self.sheet) {
+            Some(i) if self.want.move_layout_down(i) => self.layouts_changed(Some(i + 1)),
+            _ => Reply::none(),
+        }
+    }
+
     pub(crate) fn add_layout_event(&mut self, ev: Event, ctx: &Ctx) -> Reply {
         let out = {
             let Some(d) = self.add_layout.as_mut() else {

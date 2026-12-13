@@ -940,6 +940,10 @@ impl Settings {
         self.set_layouts(&pairs);
         true
     }
+
+    pub fn move_layout_down(&mut self, i: usize) -> bool {
+        self.move_layout_up(i + 1)
+    }
 }
 
 #[cfg(test)]

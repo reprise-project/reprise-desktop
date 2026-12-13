@@ -8,7 +8,7 @@ use reprisekit::controls::propsheet::{self, PropSheet, RowPointer};
 use reprisekit::pointer::Shape;
 use reprisekit::textedit::{EditKey, TextEdit, keysym};
 
-use crate::{BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, Ctx, Event, KeyInput, PointerInput, Reply};
+use crate::{BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, Ctx, Event, KeyInput, Mods, PointerInput, Reply};
 
 /// Alt-release menu-bar activation: Alt down arms it, Alt up fires it, anything
 /// in between cancels it.
@@ -23,8 +23,10 @@ pub struct AltArm {
 }
 
 impl AltArm {
-    pub fn press_alt(&mut self) {
-        self.armed = true;
+    /// An Alt key went down with `mods` held. Under Shift or Ctrl it is a chord (Shift+Alt
+    /// switches the layout), which arms nothing.
+    pub fn press_alt(&mut self, mods: Mods) {
+        self.armed = !mods.shift && !mods.ctrl;
     }
 
     /// Something else took the keyboard: another key, a click, a popup, a child
@@ -567,18 +569,37 @@ mod tests {
     #[test]
     fn a_bare_alt_fires_and_an_interrupted_one_does_not() {
         let mut a = AltArm::default();
-        a.press_alt();
+        a.press_alt(Mods::default());
         assert!(a.release_alt(), "Alt down, Alt up: the bar activates");
         // The release consumes the arm: a second one fires nothing.
         assert!(!a.release_alt());
 
         // Alt+D: the letter interrupts, so the Alt release means nothing.
-        a.press_alt();
+        a.press_alt(Mods::default());
         a.interrupt();
         assert!(!a.release_alt());
 
         // A release with nothing armed at all.
         assert!(!AltArm::default().release_alt());
+    }
+
+    #[test]
+    fn alt_pressed_under_shift_or_ctrl_arms_nothing() {
+        for mods in [
+            Mods {
+                shift: true,
+                ..Mods::default()
+            },
+            Mods {
+                ctrl: true,
+                ..Mods::default()
+            },
+        ] {
+            let mut a = AltArm::default();
+            a.press_alt(Mods::default());
+            a.press_alt(mods);
+            assert!(!a.release_alt(), "{mods:?} then Alt is a chord");
+        }
     }
 
     /// A held page arrow asks the host for ticks, and a tick steps it once it repeats.

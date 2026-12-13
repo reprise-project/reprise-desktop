@@ -47,6 +47,13 @@ fn the_layout_list_adds_moves_and_removes_through_layout_and_variant() {
         (s.kb_layout.as_str(), s.kb_variant.as_str()),
         ("hu,us", "qwerty,")
     );
+    assert!(!s.move_layout_down(1), "the last stays last");
+    assert!(s.move_layout_down(0));
+    assert_eq!(
+        (s.kb_layout.as_str(), s.kb_variant.as_str()),
+        ("us,hu", ",qwerty")
+    );
+    assert!(s.move_layout_up(1));
     s.remove_layout(0);
     assert_eq!((s.kb_layout.as_str(), s.kb_variant.as_str()), ("us", ""));
     assert!(s.add_layout("de", "", "us"));

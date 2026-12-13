@@ -2,15 +2,15 @@
 
 use super::{
     Area, BOUNCE_DELAY, CURSOR_PREVIEW, DELAY_STEPS, DOUBLE_CLICK, GX, KB_ADD, KB_CAPS, KB_COMPOSE,
-    KB_LAYOUTS, KB_MODEL, KB_REMOVE, KB_SWITCH_NOTE, KB_UP, MK_ACCEL, MK_SPEED, SC_ADD, SC_EDIT,
-    SC_OVERLAY_MS, SC_REMOVE, SCROLL_SPEED, SPEED_STEPS, X, button, choice, combo, combo_of,
-    cursor_default_row, edit, ends_track, group, shortcuts, spin, updown,
+    KB_DOWN, KB_LAYOUTS, KB_MODEL, KB_REMOVE, KB_SWITCH_NOTE, KB_UP, MK_ACCEL, MK_SPEED, SC_ADD,
+    SC_EDIT, SC_OVERLAY_MS, SC_REMOVE, SCROLL_SPEED, SPEED_STEPS, X, button, choice, combo,
+    combo_of, cursor_default_row, edit, ends_track, group, shortcuts, spin, updown,
 };
 use crate::model::{
     ATTENTION_FLASH_MAX, CAPS_LOCK, CLICK_METHODS, COMPOSE_KEY, CURSOR_SIZES, GESTURE_FINGERS,
     TEXT_SIZES, VISUAL_BELLS,
 };
-use reprisefs::xkb::Model;
+use reprisefs::xkb::{MAX_LAYOUTS, Model};
 use reprisekit::art::icons::{self, Icon};
 use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
 use reprisekit::controls::combo::{COMBO_H, Combo, ListItem};
@@ -23,15 +23,20 @@ use reprisekit::theme::TextUnits;
 use reprisekit::tr;
 use reprisekit::trackbar::{self, TrackBar};
 
-/// The Layouts list: three 17 px rows inside its 2 px frame, between the label column and the button column.
+/// The Layouts list: a 17 px row per layout it can hold inside its 2 px frame, between the label
+/// column and the button column.
 const LAYOUTS_Y: i32 = 62;
+
+/// One button and the 4 px under it in the column beside the Layouts list. The rows under the
+/// list start below its fourth button, Move Down.
+const BUTTON_ROW: i32 = BUTTON_H + 4;
 
 fn layouts(a: Area) -> Rect {
     Rect::new(
         GX + 84,
         LAYOUTS_Y,
         a.gw() - 84 - BUTTON_W - 6,
-        3 * reprisekit::controls::listbox::ROW_H + 4,
+        MAX_LAYOUTS as i32 * reprisekit::controls::listbox::ROW_H + 4,
     )
 }
 
@@ -43,7 +48,7 @@ pub fn keyboard(a: Area, models: &[Model]) -> Form {
         a,
         "keyboard_group",
         44,
-        210 + HINT_ROW,
+        210 + HINT_ROW + BUTTON_ROW,
         &tr!("pages-input-keyboard"),
     )];
     // The layouts in switching order, an empty list showing the system default greyed; each button 4 px under the last, beside the list.
@@ -63,19 +68,24 @@ pub fn keyboard(a: Area, models: &[Model]) -> Form {
         },
     ));
     let bx = a.gright() - BUTTON_W;
-    let step = BUTTON_H + 4;
     items.push(button(KB_ADD, bx, LAYOUTS_Y, &tr!("pages-input-add")));
     items.push(button(
         KB_REMOVE,
         bx,
-        LAYOUTS_Y + step,
+        LAYOUTS_Y + BUTTON_ROW,
         &tr!("pages-input-remove"),
     ));
     items.push(button(
         KB_UP,
         bx,
-        LAYOUTS_Y + 2 * step,
+        LAYOUTS_Y + 2 * BUTTON_ROW,
         &tr!("pages-input-move-up"),
+    ));
+    items.push(button(
+        KB_DOWN,
+        bx,
+        LAYOUTS_Y + 3 * BUTTON_ROW,
+        &tr!("pages-input-move-down"),
     ));
     let list = layouts(a);
     items.push(Item::label_at(
@@ -88,7 +98,7 @@ pub fn keyboard(a: Area, models: &[Model]) -> Form {
     items.push(Item::check(
         "layout_per_window",
         GX + 84,
-        146,
+        146 + BUTTON_ROW,
         &tr!("pages-input-remember-a-layout-for-each-window"),
     ));
     // Two columns, sharing the extra width: the Compose and Caps Lock drop-downs over the model and
@@ -97,23 +107,35 @@ pub fn keyboard(a: Area, models: &[Model]) -> Form {
     items.push(Item::label_at(
         "compose_label",
         GX,
-        170,
+        170 + BUTTON_ROW,
         80,
         &tr!("pages-input-compose-key"),
     ));
-    items.push(choice(KB_COMPOSE, x1, 166, 90, COMPOSE_KEY.rows));
+    items.push(choice(
+        KB_COMPOSE,
+        x1,
+        166 + BUTTON_ROW,
+        90,
+        COMPOSE_KEY.rows,
+    ));
     items.push(Item::label_at(
         "caps_label",
         x2,
-        170,
+        170 + BUTTON_ROW,
         56,
         &tr!("pages-input-caps-lock"),
     ));
-    items.push(choice(KB_CAPS, x2 + 60, 166, 92, CAPS_LOCK.rows));
+    items.push(choice(
+        KB_CAPS,
+        x2 + 60,
+        166 + BUTTON_ROW,
+        92,
+        CAPS_LOCK.rows,
+    ));
     items.push(Item::label_at(
         "model_label",
         GX,
-        196,
+        196 + BUTTON_ROW,
         80,
         &tr!("pages-input-model"),
     ));
@@ -121,25 +143,30 @@ pub fn keyboard(a: Area, models: &[Model]) -> Form {
     model.elide = true;
     items.push(Item::new(
         KB_MODEL,
-        Rect::new(x1, 192, 90 + a.dw() / 2, COMBO_H),
+        Rect::new(x1, 192 + BUTTON_ROW, 90 + a.dw() / 2, COMBO_H),
         Control::Combo(model),
     ));
     items.push(Item::label_at(
         "options_label",
         x2,
-        196,
+        196 + BUTTON_ROW,
         56,
         &tr!("pages-input-options"),
     ));
-    items.push(edit("kb_options", x2 + 60, 192, a.gright() - x2 - 60));
+    items.push(edit(
+        "kb_options",
+        x2 + 60,
+        192 + BUTTON_ROW,
+        a.gright() - x2 - 60,
+    ));
     items.push(Item::label_at(
         "options_hint",
         GX,
-        218,
+        218 + BUTTON_ROW,
         a.gw(),
         &tr!("pages-input-options-hint"),
     ));
-    let y = 222 + HINT_ROW;
+    let y = 222 + HINT_ROW + BUTTON_ROW;
     items.extend(spin(
         "rate_label",
         "repeat_rate",
@@ -172,7 +199,7 @@ pub fn keyboard(a: Area, models: &[Model]) -> Form {
         20,
         &tr!("units-ms"),
     ));
-    let y = 262 + HINT_ROW;
+    let y = 262 + HINT_ROW + BUTTON_ROW;
     items.push(group(
         a,
         "osd_group",
