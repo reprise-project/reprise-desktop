@@ -351,30 +351,50 @@ pub(crate) mod testfs {
     }
 
     /// Folders where each entry a walk reads ([`crawl`]) takes a set time, as on a mount where
-    /// every `lstat` is a round trip.
+    /// every `lstat` is a round trip, and is logged with its job's step count.
     pub mod slow {
         use std::path::{Path, PathBuf};
         use std::sync::Mutex;
         use std::time::Duration;
 
-        static SLOW: Mutex<Vec<(PathBuf, Duration)>> = Mutex::new(Vec::new());
+        struct Slow {
+            dir: PathBuf,
+            per: Duration,
+            stirs: Vec<Option<u64>>,
+        }
+
+        static SLOW: Mutex<Vec<Slow>> = Mutex::new(Vec::new());
 
         pub fn set(dir: &Path, per: Duration) {
-            SLOW.lock().unwrap().push((dir.to_path_buf(), per));
+            let dir = dir.to_path_buf();
+            let stirs = Vec::new();
+            SLOW.lock().unwrap().push(Slow { dir, per, stirs });
         }
 
-        pub fn clear(dir: &Path) {
-            SLOW.lock().unwrap().retain(|(d, _)| d != dir);
+        /// Ends `dir`'s slowness. Returns, for each entry read in it, the step count
+        /// ([`crate::progress::Meter::stirring`]) of the job the walk ran under, None outside one.
+        pub fn clear(dir: &Path) -> Vec<Option<u64>> {
+            let mut slow = SLOW.lock().unwrap();
+            let at = slow.iter().position(|s| s.dir == dir);
+            at.map(|at| slow.remove(at).stirs).unwrap_or_default()
         }
 
-        /// Sleeps the set time when `path` lies in a slow folder.
+        /// Whether each entry in `stirs` ([`clear`]) ran under a job and moved its step count.
+        pub fn each_stirred(stirs: &[Option<u64>]) -> bool {
+            stirs.iter().all(Option::is_some) && stirs.windows(2).all(|w| w[0] < w[1])
+        }
+
+        /// Logs `path` and sleeps the set time when it lies in a slow folder.
         pub fn crawl(path: &Path) {
-            let per = (SLOW.lock().unwrap().iter())
-                .find(|(d, _)| path.starts_with(d))
-                .map(|(_, per)| *per);
-            if let Some(per) = per {
-                std::thread::sleep(per);
-            }
+            let per = {
+                let mut slow = SLOW.lock().unwrap();
+                let Some(s) = slow.iter_mut().find(|s| path.starts_with(&s.dir)) else {
+                    return;
+                };
+                (s.stirs).push(crate::progress::current().map(|m| m.stirring().0));
+                s.per
+            };
+            std::thread::sleep(per);
         }
     }
 }

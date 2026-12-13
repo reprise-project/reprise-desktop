@@ -524,8 +524,9 @@ mod tests {
         drop(stall);
     }
 
+    /// A long walk is no stall for the watch while each entry moves the step count it reads.
     #[test]
-    fn a_slow_fingerprint_walk_is_no_stall() {
+    fn the_fingerprint_walk_before_an_undo_steps_at_each_entry() {
         let t = tempfile::tempdir().unwrap();
         let copy = t.path().join("copy");
         tree(&copy, 500);
@@ -533,23 +534,21 @@ mod tests {
         assert!(landed.is_some());
         let root = t.path().join("Trash");
         std::fs::create_dir_all(root.join("files")).unwrap();
-        crate::testfs::slow::set(&copy, Duration::from_millis(1));
+        crate::testfs::slow::set(&copy, Duration::ZERO);
         let (wtx, woke) = channel();
-        let job = RemoveJob::start_metered(
+        let job = RemoveJob::start(
             vec![Removal::Undo {
                 step: crate::undo::Undoable::Copied(copy.clone(), landed),
                 erase: false,
                 since: Since::Copied,
             }],
             Some(Bins::new(root, Vec::new())),
-            Arc::new(Meter::default()),
-            Duration::from_millis(100),
             move || {
                 let _ = wtx.send(());
             },
         );
         let got = run(job, woke);
-        crate::testfs::slow::clear(&copy);
+        let stirs = crate::testfs::slow::clear(&copy);
         assert!(
             matches!(
                 got.as_slice(),
@@ -561,7 +560,16 @@ mod tests {
                     RemoveEvent::Finished,
                 ]
             ),
-            "a walk that reads an entry each millisecond goes on past a 100 ms watch: {got:?}"
+            "the Undo takes the copy away: {got:?}"
+        );
+        assert_eq!(
+            stirs.len(),
+            503,
+            "the walk reads the 500 files and 3 folders"
+        );
+        assert!(
+            crate::testfs::slow::each_stirred(&stirs),
+            "each entry the walk reads moves the job's step count: {stirs:?}"
         );
         assert!(!copy.exists(), "the copy went to the bin");
     }
