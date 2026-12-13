@@ -365,7 +365,11 @@ bin-props-save-bin-settings-cannot-save-the-recycle-bin-settings = Cannot save t
 
 ## status
 status-layout-folders = Folders
-status-panels-selected-object-s-selected = { $selected } object(s) selected
+status-panels-objects-selected =
+    { $selected ->
+        [one] { NUMBER($selected, useGrouping: "false") } object selected
+       *[other] { NUMBER($selected, useGrouping: "false") } objects selected
+    }
 status-details-text-system-folder = System Folder
 status-details-text-file-folder = File Folder
 status-details-text-compressed-folder = Compressed (zipped) Folder

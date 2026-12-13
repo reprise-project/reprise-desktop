@@ -284,7 +284,7 @@ impl State {
                 let Some((_, label)) = at.last() else {
                     return;
                 };
-                let user = crate::text::escape_mnemonic(&crate::lock::current_user());
+                let user = crate::text::escape_mnemonic(&crate::lock::shown_name());
                 crate::text::split_mnemonic(&crate::startmenu::expand_label(label, &user)).0
             }
             RowEdit::Hide { row, .. } => match repriseconf::config::page_of_row(row) {

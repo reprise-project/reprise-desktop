@@ -36,7 +36,7 @@ pub enum Entry {
         /// The default row the entry stands for; None for a row of the user's own.
         id: Option<String>,
         /// The label as the file has it: `&` marks the access key and
-        /// `{user}` stands for the login name.
+        /// `{user}` stands for the full name, else the login name.
         label: String,
         /// An icon theme name or an absolute path.
         icon: Option<String>,

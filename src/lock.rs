@@ -291,6 +291,15 @@ pub fn real_name() -> String {
         .to_string()
 }
 
+/// What `{user}` in a Start menu label stands for: the full name, else the login name.
+pub fn shown_name() -> String {
+    pick_shown(real_name(), current_user())
+}
+
+fn pick_shown(full: String, login: String) -> String {
+    Some(full).filter(|n| !n.is_empty()).unwrap_or(login)
+}
+
 /// Where the login screen lists `user` among `source`'s accounts; 0 when it isn't listed.
 pub fn listed_at(source: repriselogin::users::Source, user: &str) -> usize {
     (source.listed().iter())
@@ -545,6 +554,13 @@ mod tests {
         assert_eq!(pick_user(None, s("env"), s("log")), "env");
         assert_eq!(pick_user(Some(String::new()), None, s("log")), "log");
         assert_eq!(pick_user(None, None, None), "");
+    }
+
+    #[test]
+    fn start_labels_show_the_full_name_else_the_login() {
+        let s = |v: &str| v.to_string();
+        assert_eq!(pick_shown(s("New Person"), s("newbie")), "New Person");
+        assert_eq!(pick_shown(String::new(), s("newbie")), "newbie");
     }
 
     fn creds<'a>(ask: &'a mut Ask<'a>) -> Credentials<'a> {

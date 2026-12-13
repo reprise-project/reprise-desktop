@@ -41,20 +41,20 @@ impl Explorer {
                 icon: self.entry_icon(many[0]),
                 title: tr!("details-pane-selected", count = many.len()),
                 subtitle: String::new(),
-                rows: self.several_facts(many),
+                rows: self.several_facts(many, is_12h),
             },
         }
     }
 
     /// Several items: the span of their modified dates, and the size of the files among them
     /// (a folder's own contents are not walked).
-    fn several_facts(&self, many: &[usize]) -> Vec<(String, String)> {
+    fn several_facts(&self, many: &[usize], is_12h: bool) -> Vec<(String, String)> {
         let chosen = || many.iter().map(|&i| &self.items[i]);
         let mut rows = Vec::new();
         let dates = chosen().filter_map(|it| it.modified);
         if let (Some(first), Some(last)) = (dates.clone().min(), dates.max()) {
-            let day = |secs| reprisefs::locale::short_date(&reprisefs::locale::localtime(secs));
-            let (first, last) = (day(first), day(last));
+            let when = |secs| reprisefs::props::format_pane_time(secs, is_12h);
+            let (first, last) = (when(first), when(last));
             let span = match first == last {
                 true => first,
                 false => tr!("details-pane-date-span", first = first, last = last),
@@ -200,6 +200,7 @@ mod tests {
     use crate::tests::{test_ctx, test_explorer};
     use reprisefs::listing::Item;
     use reprisefs::places::DriveKind;
+    use reprisekit::controls::detailspane;
     use reprisekit::controls::treeview::Style;
     use reprisekit::interface::Interface;
     use reprisekit::interfaces::theme_for;
@@ -336,15 +337,39 @@ mod tests {
             item("b.txt", false, 2000, None),
             item("c", true, 4096, Some(early)),
         ];
-        let day = |secs| reprisefs::locale::short_date(&reprisefs::locale::localtime(secs));
+        let when = |secs| reprisefs::props::format_pane_time(secs, reprisefs::locale::is_12h());
         ex.sv.selection.set = [0, 1, 2].into();
         let f = ex.facts_for(&mut ctx.icons, ctx.theme.text);
-        let span = format!("{} - {}", day(early), day(late));
+        let span = format!("{} - {}", when(early), when(late));
         assert_eq!(f.rows[0], ("Date modified:".to_string(), span));
 
-        ex.items[2].modified = Some(late + 60);
+        ex.items[2].modified = Some(late);
         let f = ex.facts_for(&mut ctx.icons, ctx.theme.text);
-        assert_eq!(f.rows[0].1, day(late), "one day reads once");
+        assert_eq!(f.rows[0].1, when(late), "one time reads once");
+    }
+
+    #[test]
+    fn a_long_date_span_fits_the_glass_details_pane_beside_the_size() {
+        let mut ctx = glass_ctx();
+        ctx.size = (792, 573);
+        let mut ex = test_explorer(Place::Folder("/tmp".into()), &mut ctx);
+        // Two Wednesdays in September (UTC): the longest English weekday and month names.
+        let (early, late) = (1_695_855_180, 1_727_301_600);
+        ex.items = vec![
+            item("a.txt", false, 1000, Some(early)),
+            item("b.txt", false, 2000, Some(late)),
+        ];
+        ex.sv.selection.set = [0, 1].into();
+        ex.details.set(ex.facts_for(&mut ctx.icons, ctx.theme.text));
+        let r = ex
+            .shell_layout(&ctx)
+            .and_then(|sl| sl.details)
+            .expect("pane");
+        let px = ctx.theme.fonts.size_px;
+        // The pane fits its columns in logical pixels at every output scale; draw gives text
+        // set at a scaled size its slack, so this check covers 125% and 200% too.
+        let lay = detailspane::layout(&ex.details, &ctx.text, px, r, &ctx.theme.controls());
+        assert_eq!(lay.rows.len(), 2, "the date span and the size both show");
     }
 
     #[test]

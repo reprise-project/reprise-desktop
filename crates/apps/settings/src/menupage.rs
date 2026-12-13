@@ -221,7 +221,7 @@ pub fn has_tree(form: &Form) -> bool {
 }
 
 pub fn shown(e: &Entry) -> String {
-    shown_as(e, &login())
+    shown_as(e, &user_name())
 }
 
 /// The tree's text for `e` with `{user}` filled in; the entry's label keeps the placeholder.
@@ -232,8 +232,10 @@ pub fn shown_as(e: &Entry, user: &str) -> String {
     }
 }
 
-fn login() -> String {
-    std::env::var("USER").unwrap_or_default()
+fn user_name() -> String {
+    reprisefs::sysinfo::own_name()
+        .unwrap_or_default()
+        .to_string()
 }
 
 fn nodes(entries: &[Entry]) -> Vec<Node> {
@@ -595,7 +597,7 @@ mod tests {
                 "Help and Support".into(),
                 "Run...".into(),
                 "(Separator)".into(),
-                format!("Log Off {}...", login()),
+                format!("Log Off {}...", user_name()),
                 "Turn Off Computer...".into(),
             ]
         );
@@ -610,9 +612,9 @@ mod tests {
     }
 
     #[test]
-    fn log_off_shows_the_login_name_and_keeps_the_placeholder_in_the_menu() {
+    fn log_off_shows_the_user_name_and_keeps_the_placeholder_in_the_menu() {
         let m = default_menu();
-        assert_eq!(shown_as(&m[7], "jan"), "Log Off jan...");
+        assert_eq!(shown_as(&m[7], "New Person"), "Log Off New Person...");
         assert_eq!(
             shown_as(&m[7], "a&b"),
             "Log Off a&b...",

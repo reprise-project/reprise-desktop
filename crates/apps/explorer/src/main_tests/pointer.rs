@@ -64,10 +64,10 @@ fn a_marquee_counts_its_entries_in_the_status_bar() {
     );
     let (x, y) = centre(1);
     ex.pointer(repriseapp::PointerInput::Motion { x, y }, &mut ctx);
-    assert_eq!(ex.status.panels[0].text, "2 object(s) selected");
+    assert_eq!(ex.status.panels[0].text, "2 objects selected");
     let (x, y) = centre(0);
     ex.pointer(repriseapp::PointerInput::Motion { x, y }, &mut ctx);
-    assert_eq!(ex.status.panels[0].text, "3 object(s) selected");
+    assert_eq!(ex.status.panels[0].text, "3 objects selected");
 }
 
 /// With its rectangle drawn and nothing selected, the first Down moves on from a focus the user

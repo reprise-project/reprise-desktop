@@ -158,12 +158,10 @@ impl State {
         }
         let scale = self.draw_scale_at(Some(&output)).max(1);
         let px = PICTURE * scale;
-        let user = crate::lock::current_user();
+        let user = crate::lock::shown_name();
         let mut model = StartPanel::new();
         model.shape = start_shape(&self.config);
-        model.user = Some(crate::lock::real_name())
-            .filter(|n| !n.is_empty())
-            .unwrap_or_else(|| user.clone());
+        model.user = user.clone();
         model.text = self.config.theme.text;
         model.power = self.config.startmenu_power;
         if model.shape != Shape::Blue {
