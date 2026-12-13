@@ -560,22 +560,42 @@ pub fn write(config: &Path, quick: Option<&Path>, picked: &[&Write]) -> Result<(
     ql::write_order(dir, &order).map_err(|e| e.to_string())
 }
 
-/// `dconf dump /`'s output, `None` without dconf.
-fn dconf_dump() -> Option<String> {
+/// Why `dconf dump /` gave no settings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Unread {
+    NoProgram,
+    Failed,
+}
+
+/// `dconf dump /`'s output.
+fn dconf_dump() -> Result<String, Unread> {
     let out = std::process::Command::new("dconf")
         .args(["dump", "/"])
         .stderr(std::process::Stdio::null())
         .output();
     match out {
-        Ok(o) if o.status.success() => String::from_utf8(o.stdout).ok(),
+        Ok(o) if o.status.success() => String::from_utf8(o.stdout).map_err(|_| Unread::Failed),
         Ok(o) => {
             log::warn!("dconf dump / exited with {}", o.status);
-            None
+            Err(Unread::Failed)
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            log::info!("no GNOME settings read: dconf is not installed");
+            Err(Unread::NoProgram)
         }
         Err(e) => {
-            log::info!("no GNOME settings read: dconf: {e}");
-            None
+            log::warn!("no GNOME settings read: dconf: {e}");
+            Err(Unread::Failed)
         }
+    }
+}
+
+/// The package that installs the `dconf` program here.
+fn dconf_package() -> &'static str {
+    if Path::new("/etc/debian_version").exists() {
+        "dconf-cli"
+    } else {
+        "dconf"
     }
 }
 
@@ -585,23 +605,47 @@ fn modified(path: &Path) -> SystemTime {
         .unwrap_or(SystemTime::UNIX_EPOCH)
 }
 
-/// The settings GNOME and Plasma left in this account, the desktop used last first; one that left
-/// none is not listed.
-pub fn find() -> Vec<(&'static str, Vec<Setting>)> {
+/// What [`find`] read in this account.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Found {
+    /// The settings GNOME and Plasma left, the desktop used last first; one that left none is not
+    /// listed.
+    pub desktops: Vec<(&'static str, Vec<Setting>)>,
+    /// GNOME left settings that only the `dconf` program reads, and it is not installed: the
+    /// package that has it.
+    pub dconf_missing: Option<&'static str>,
+}
+
+/// The settings GNOME and Plasma left in this account.
+pub fn find() -> Found {
     let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else {
-        return Vec::new();
+        return Found::default();
     };
     let config = reprisexdg::config_home().unwrap_or_else(|| home.join(".config"));
+    read(
+        &config,
+        &home.to_string_lossy(),
+        dconf_dump(),
+        dconf_package(),
+    )
+}
+
+/// [`find`] over the config folder `config`, the home folder `home` and GNOME's `dump`.
+fn read(config: &Path, home: &str, dump: Result<String, Unread>, package: &'static str) -> Found {
+    let gnome_file = config.join("dconf/user");
+    let dconf_missing = (dump == Err(Unread::NoProgram) && gnome_file.exists()).then_some(package);
     let mut found = Vec::new();
-    if let Some(dump) = dconf_dump() {
-        let s = gnome::settings(&dump);
-        found.push((modified(&config.join("dconf/user")), "GNOME", s));
+    if let Ok(dump) = dump {
+        found.push((modified(&gnome_file), "GNOME", gnome::settings(&dump)));
     }
-    let s = plasma::settings(&config, &home.to_string_lossy());
+    let s = plasma::settings(config, home);
     found.push((modified(&config.join("kdeglobals")), "Plasma", s));
     found.retain(|(_, _, s)| !s.is_empty());
     found.sort_by_key(|(when, ..)| std::cmp::Reverse(*when));
-    found.into_iter().map(|(_, n, s)| (n, s)).collect()
+    Found {
+        desktops: found.into_iter().map(|(_, n, s)| (n, s)).collect(),
+        dconf_missing,
+    }
 }
 
 #[cfg(test)]

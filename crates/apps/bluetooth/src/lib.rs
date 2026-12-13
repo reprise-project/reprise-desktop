@@ -1459,7 +1459,7 @@ mod tests {
                 ..Adapter::default()
             }),
             devices: vec![cans(false)],
-            airplane: None,
+            ..bz::Snapshot::default()
         }
     }
 

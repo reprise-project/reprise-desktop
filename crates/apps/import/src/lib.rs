@@ -22,6 +22,8 @@ struct ImportApp {
     config: PathBuf,
     quick: Option<PathBuf>,
     plans: Vec<Plan>,
+    /// The package with the missing `dconf` program, when GNOME left settings only it reads.
+    dconf_missing: Option<&'static str>,
     /// Built at the first event, with the window's text renderer.
     sheet: Option<Sheet>,
     /// The client size last asked for the main window.
@@ -34,6 +36,7 @@ impl ImportApp {
             config,
             quick,
             plans,
+            dconf_missing: None,
             sheet: None,
             asked: importsheet::CLIENT,
         }
@@ -42,9 +45,13 @@ impl ImportApp {
     /// The sheet, laid out again first when the text size moved.
     fn sheet(&mut self, ctx: &Ctx) -> &mut Sheet {
         let forms = ctx.forms();
-        let plans = &self.plans;
+        let (plans, dconf_missing) = (&self.plans, self.dconf_missing);
         let s = self.sheet.get_or_insert_with(|| {
-            Sheet::new(plans.iter().map(Plan::source).collect(), &ctx.text, &forms)
+            let mut s = Sheet::new(plans.iter().map(Plan::source).collect(), &ctx.text, &forms);
+            if let (true, Some(package)) = (plans.is_empty(), dconf_missing) {
+                s.done(tr!("no-dconf", package = package), false, &ctx.text, &forms);
+            }
+            s
         });
         s.follow(&ctx.text, &forms);
         s
@@ -198,11 +205,12 @@ pub fn main(_args: Vec<OsString>) {
     let config = repriseconf::config_path();
     let text = std::fs::read_to_string(&config).unwrap_or_default();
     let sys = import::Live::new();
-    let plans = import::find()
-        .into_iter()
-        .map(|(name, found)| import::plan(name, &found, &text, &sys))
+    let found = import::find();
+    let plans = (found.desktops.into_iter())
+        .map(|(name, settings)| import::plan(name, &settings, &text, &sys))
         .collect();
-    let app = ImportApp::new(config, reprisefs::quicklaunch::dir(), plans);
+    let mut app = ImportApp::new(config, reprisefs::quicklaunch::dir(), plans);
+    app.dconf_missing = found.dconf_missing;
     repriseapp::run(Box::new(app)).unwrap_or_else(|e| e.exit());
 }
 
@@ -276,6 +284,21 @@ mod tests {
         assert_eq!(
             s.stage,
             importsheet::Stage::Done("Imported 1 GNOME setting.".into())
+        );
+    }
+
+    #[test]
+    fn gnome_settings_unread_for_want_of_dconf_name_the_package() {
+        let mut app = ImportApp::new(scratch("nodconf").join("config.toml"), None, Vec::new());
+        app.dconf_missing = Some("dconf-cli");
+        let s = app.sheet(&test_ctx(100));
+        assert_eq!(
+            s.stage,
+            importsheet::Stage::Done(
+                "Reprise needs the dconf program to read this account's GNOME settings. \
+                 Install the dconf-cli package, then open Import from Another Desktop again."
+                    .into()
+            )
         );
     }
 

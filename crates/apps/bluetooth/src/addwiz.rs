@@ -703,7 +703,7 @@ mod tests {
                 dev("/a/anon", None, false, true),
                 dev("/a/old", Some("Old"), false, false),
             ],
-            airplane: None,
+            ..Snapshot::default()
         }
     }
 

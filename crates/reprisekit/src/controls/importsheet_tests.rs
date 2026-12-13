@@ -165,6 +165,17 @@ fn done_says_what_changed_and_leaves_close() {
 }
 
 #[test]
+fn a_sheet_with_no_source_shows_the_hosts_reason_in_full() {
+    let (text, theme) = env();
+    let mut none = Sheet::new(Vec::new(), &text, &theme);
+    let why = "Reprise needs the dconf program to read this account's GNOME settings. \
+               Install the dconf-cli package, then open Import from Another Desktop again.";
+    none.done(why.into(), false, &text, &theme);
+    assert_eq!(lines(&none, HEAD), why);
+    assert_eq!(button(&none, CLOSE), Some((true, true)));
+}
+
+#[test]
 fn an_empty_list_says_no_settings_were_found() {
     let (text, theme) = env();
     let none = Sheet::new(Vec::new(), &text, &theme);

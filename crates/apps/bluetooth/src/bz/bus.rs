@@ -244,9 +244,30 @@ async fn read(conn: &Connection) -> Snapshot {
         Ok(objects) => fold(&objects),
         Err(e) => {
             log::debug!("no BlueZ objects ({e})");
-            Snapshot::default()
+            Snapshot {
+                no_bluez: !present(conn, NAME).await,
+                ..Snapshot::default()
+            }
         }
     }
+}
+
+/// Whether `name` has an owner or a service file that starts one.
+pub(super) async fn present(conn: &Connection, name: &str) -> bool {
+    const DBUS: &str = "org.freedesktop.DBus";
+    if reprisebus::name_owner(conn, name).await.is_some() {
+        return true;
+    }
+    conn.call_method(
+        Some(DBUS),
+        "/org/freedesktop/DBus",
+        Some(DBUS),
+        "ListActivatableNames",
+        &(),
+    )
+    .await
+    .and_then(|m| m.body().deserialize::<Vec<String>>())
+    .is_ok_and(|names| names.iter().any(|n| n == name))
 }
 
 fn quiet(cmd: &Cmd) -> bool {
@@ -676,6 +697,24 @@ mod tests {
     async fn pause(ms: u64) {
         let rt = zruntime::SharedRuntime::current().unwrap();
         rt.sleep(Duration::from_millis(ms)).await;
+    }
+
+    #[test]
+    fn a_bus_without_bluez_reads_as_not_installed_and_a_silent_bluez_as_no_adapter() {
+        let Some(bus) = reprisebus::testbus::bus_with_no_services() else {
+            return;
+        };
+        zbus::block_on(async {
+            let conn = connect(&bus.1).await;
+            let missing = read(&conn).await;
+            assert!(missing.no_bluez);
+            assert_eq!(missing.adapter, None);
+            let bluez = connect(&bus.1).await;
+            bluez.request_name(NAME).await.unwrap();
+            let silent = read(&conn).await;
+            assert!(!silent.no_bluez, "bluetoothd runs but lists nothing");
+            assert_eq!(silent.adapter, None);
+        });
     }
 
     #[test]

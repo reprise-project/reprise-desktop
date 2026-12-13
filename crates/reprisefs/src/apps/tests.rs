@@ -1278,6 +1278,29 @@ fn typed_entry(id: &str, name: &str, mimes: &[&str]) -> AppEntry {
     }
 }
 
+#[test]
+fn shown_names_give_each_program_of_a_shared_name_its_id() {
+    let png = &["image/png"];
+    let apps = vec![
+        typed_entry("org.gnome.Loupe.desktop", "Image Viewer", png),
+        typed_entry("paint.desktop", "Paint", png),
+        typed_entry("reprise-imageviewer.desktop", "Image Viewer", png),
+    ];
+    assert_eq!(
+        shown_names(&apps, &[2, 0, 1]),
+        [
+            "Image Viewer (reprise-imageviewer)",
+            "Image Viewer (org.gnome.Loupe)",
+            "Paint"
+        ]
+    );
+    assert_eq!(
+        shown_names(&apps, &[2, 1]),
+        ["Image Viewer", "Paint"],
+        "a name listed once stays bare"
+    );
+}
+
 const DOCX: &str = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
 #[test]

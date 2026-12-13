@@ -1507,6 +1507,17 @@ pub fn open_with_in(
     picks
 }
 
+/// The names a list of `picks` (indices into `apps`) shows: a name two of them share carries each
+/// one's desktop-file id stem ([`reprisekit::controls::openwith::told_apart`]).
+pub fn shown_names(apps: &[AppEntry], picks: &[usize]) -> Vec<String> {
+    let names: Vec<&str> = picks.iter().map(|&i| apps[i].name.as_str()).collect();
+    (picks.iter())
+        .map(|&i| {
+            reprisekit::controls::openwith::told_apart(&apps[i].name, apps[i].id.stem(), &names)
+        })
+        .collect()
+}
+
 /// [`declares_in`] the system's MIME database.
 pub fn declares(apps: &[AppEntry], mime: &str) -> Vec<usize> {
     declares_in(apps, &MimeTree::shared(), mime)
