@@ -775,7 +775,7 @@ pub fn render_calendar_events(scale: i32) -> Canvas {
 
 /// The Sound sheet's device rows in Classic, Blue and Glass at `scale`: a tall list box with each
 /// row's icon, name and state, and a peak meter at its end (playing, silent, a muted device's flat
-/// and greyed one).
+/// and greyed one); under it the same list greyed.
 pub fn render_device_rows(scale: i32) -> Canvas {
     use reprisekit::controls::listbox::{self, ListBox, TALL_ROW_H};
     use reprisekit::controls::peakmeter::PeakMeter;
@@ -799,25 +799,29 @@ pub fn render_device_rows(scale: i32) -> Canvas {
             Some(0),
         )
     };
+    let greyed = ListBox {
+        enabled: false,
+        ..list.clone()
+    };
     let frame = Rect::new(10, 10, 300, 3 * TALL_ROW_H + 4);
-    let cw = frame.width + 20;
+    let (cw, rh) = (frame.width + 20, frame.height + 20);
     let looks = [Interface::Classic, Interface::Blue, Interface::Glass];
-    let mut c = Canvas::with_scale(3 * cw as u32, (frame.height + 20) as u32, scale);
+    let mut c = Canvas::with_scale(3 * cw as u32, 2 * rh as u32, scale);
     for (col, look) in looks.into_iter().enumerate() {
         let theme = interfaces::theme_for(look);
         let text = TextRenderer::load(&theme.fonts);
         let x = col as i32 * cw;
-        c.fill_rect(
-            Rect::new(x, 0, cw, frame.height + 20),
-            theme.colors.button_face,
-        );
-        let r = Rect::new(x + frame.x, frame.y, frame.width, frame.height);
-        let lay = listbox::layout(&list, r, &theme.controls());
-        let icons: Vec<_> = ["audio-speakers", "video-display", "audio-input-microphone"]
-            .map(|n| Some(reprisekit::art::standin::draw(&[n], lay.icon, scale)))
-            .to_vec();
-        let px = theme.fonts.size_px;
-        listbox::draw(&mut c, &text, &theme.paint(), &list, &lay, &icons, None, px);
+        c.fill_rect(Rect::new(x, 0, cw, 2 * rh), theme.colors.button_face);
+        for (row, list) in [&list, &greyed].into_iter().enumerate() {
+            let y = frame.y + row as i32 * rh;
+            let r = Rect::new(x + frame.x, y, frame.width, frame.height);
+            let lay = listbox::layout(list, r, &theme.controls());
+            let icons: Vec<_> = ["audio-speakers", "video-display", "audio-input-microphone"]
+                .map(|n| Some(reprisekit::art::standin::draw(&[n], lay.icon, scale)))
+                .to_vec();
+            let px = theme.fonts.size_px;
+            listbox::draw(&mut c, &text, &theme.paint(), list, &lay, &icons, None, px);
+        }
     }
     c
 }

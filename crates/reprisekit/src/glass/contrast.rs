@@ -2410,4 +2410,62 @@ mod tests {
             }
         }
     }
+
+    /// A greyed ticked box's tick against the same box unticked: its most distinct pixel.
+    fn greyed_tick_contrast(st: &crate::style::Style, d: i32) -> f64 {
+        use crate::style::Check;
+        let box_at = |check| {
+            let mut c = Canvas::with_scale(13, 13, d);
+            let r = c.bounds();
+            st.draw_check(&mut c, r, Part::CheckBox, check, State::Disabled, 1);
+            c
+        };
+        let (on, off) = (box_at(Check::Checked), box_at(Check::Unchecked));
+        let solid = |p: u32| Color::rgb((p >> 16) as u8, (p >> 8) as u8, p as u8);
+        (on.pixels.iter().zip(&off.pixels))
+            .filter(|(a, b)| a != b && *a >> 24 == 0xFF && *b >> 24 == 0xFF)
+            .map(|(&a, &b)| solid(a).contrast(solid(b)))
+            .fold(1.0, f64::max)
+    }
+
+    #[test]
+    fn a_greyed_ticked_box_shows_its_tick_at_3_to_1_on_its_well() {
+        crate::pins::fonts();
+        let mut got = Vec::new();
+        let mut faint = Vec::new();
+        for look in [Style::Glass, Style::Onyx] {
+            let schemes = Contrast::ALL.map(|c| (c.name(), Some(c), super::super::Mode::Light));
+            let modes = [
+                ("light", None, super::super::Mode::Light),
+                ("dark", None, super::super::Mode::Dark),
+            ];
+            for (name, contrast, mode) in schemes.into_iter().chain(modes) {
+                for d in [1, 2] {
+                    let st = crate::glass::style(&Settings {
+                        style: look,
+                        contrast,
+                        mode,
+                        ..Settings::default()
+                    })
+                    .at_scale(d);
+                    let ratio = greyed_tick_contrast(&st, d);
+                    if ratio < 3.0 {
+                        faint.push(format!("{look:?} {name} @{d}: {ratio:.2}"));
+                    }
+                    if contrast.is_some() && look == Style::Glass {
+                        let img = st.part(Part::CheckBox).expect("the part is drawn");
+                        got.push((
+                            format!("{look:?} {name} @{d}"),
+                            crate::pins::fnv(&img.atlas),
+                        ));
+                    }
+                }
+            }
+        }
+        assert!(
+            faint.is_empty(),
+            "a greyed tick reads at 3:1 on its well: {faint:#?}"
+        );
+        crate::pins::check("glass/contrast_check_box", &got);
+    }
 }

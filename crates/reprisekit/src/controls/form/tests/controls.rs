@@ -537,6 +537,45 @@ fn a_list_box_takes_type_ahead_and_a_double_click_is_the_default() {
 }
 
 #[test]
+fn a_greyed_list_box_takes_no_focus_click_wheel_or_tab() {
+    let names = (0..20).map(|i| format!("Row {i}")).collect();
+    let mut f = Form::new(vec![
+        Item::new(
+            "rows",
+            Rect::new(10, 10, 100, 60),
+            Control::ListBox {
+                list: ListBox::new(names, Some(0)),
+                icons: Vec::new(),
+            },
+        ),
+        Item::check("wrap", 10, 80, "Wrap"),
+    ]);
+    f.focus_id("rows");
+    f.set_enabled("rows", false);
+    assert_ne!(f.focus(), Some(0), "the focus leaves the greyed list");
+    let list = |f: &Form| match &f.items[0].control {
+        Control::ListBox { list, .. } => (list.selected, list.top, list.hot),
+        _ => unreachable!(),
+    };
+    let row = f.hit(30, 12 + 17, &tr(), PX);
+    assert_eq!(row.map(|h| h.part), Some(Part::Body), "no row is hit");
+    assert_eq!(f.click(row), Event::None);
+    assert_eq!(f.wheel(row, 3), Event::None);
+    f.motion(30, 12 + 17, row);
+    assert_eq!(list(&f), (Some(0), 0, None), "the pick and scroll stay");
+    f.focus_id("wrap");
+    f.key(Key::Tab { back: false });
+    assert_eq!(f.focus(), Some(1), "Tab passes over the greyed list");
+    f.set_enabled("rows", true);
+    f.key(Key::Tab { back: false });
+    assert_eq!(
+        f.focus(),
+        Some(0),
+        "the list takes the focus again once live"
+    );
+}
+
+#[test]
 fn a_readers_focus_moves_to_a_button_or_check_box_without_acting() {
     let mut f = Form::new(vec![
         Item::new(

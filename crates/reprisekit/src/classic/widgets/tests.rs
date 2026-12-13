@@ -1859,3 +1859,123 @@ fn greyed_text_and_arrows_are_solid_grey_text_on_a_dark_face_and_etched_on_a_lig
         }
     }
 }
+
+/// The sides of `r` whose first `depth` pixels in from the edge, at the side's middle, all show
+/// `face`.
+fn sides_lost_in(
+    c: &Canvas,
+    r: Rect,
+    face: Color,
+    depth: i32,
+    sides: &[&'static str],
+) -> Vec<&'static str> {
+    let (mx, my) = (r.x + r.width / 2, r.y + r.height / 2);
+    [
+        ("top", (mx, r.y), (0, 1)),
+        ("bottom", (mx, r.bottom() - 1), (0, -1)),
+        ("left", (r.x, my), (1, 0)),
+        ("right", (r.right() - 1, my), (-1, 0)),
+    ]
+    .into_iter()
+    .filter(|(side, ..)| sides.contains(side))
+    .filter(|&(_, (x, y), (dx, dy))| {
+        (0..depth).all(|i| c.get(x + i * dx, y + i * dy) == face.argb())
+    })
+    .map(|(side, ..)| side)
+    .collect()
+}
+
+/// A drawn part's name, rect and the sides of it that must show.
+type Sides = (&'static str, Rect, &'static [&'static str]);
+
+/// The check box, greyed check box, radio, greyed radio, field, drop button, push button, group
+/// box, page, scrollbar, slider channel and slider thumb drawn at scale `s` on the face, each with its rect
+/// and the sides that must show.
+fn high_contrast_sheet(cs: &ColorScheme, text: &TextRenderer, s: i32) -> (Canvas, Vec<Sides>) {
+    const ALL: &[&str] = &["top", "bottom", "left", "right"];
+    let p = classic_paint(cs, s);
+    let mut c = Canvas::new(300 * s as u32, 140 * s as u32);
+    c.fill_rect(c.bounds(), cs.button_face);
+    let at = |x: i32, y: i32, w: i32, h: i32| Rect::new(x * s, y * s, w * s, h * s);
+    let check = at(4, 4, 13, 13);
+    draw_checkbox(&mut c, &p, check, false);
+    let greyed = at(24, 4, 13, 13);
+    draw_checkbox_disabled(&mut c, &p, greyed, true);
+    let radio = at(180 + BUTTON_W, 4, RADIO, RADIO);
+    draw_radio(&mut c, &p, radio, false);
+    let greyed_radio = at(198 + BUTTON_W, 4, RADIO, RADIO);
+    draw_radio_disabled(&mut c, &p, greyed_radio, true);
+    let field = at(44, 4, 80, 21);
+    draw_sunken_field(&mut c, &p, field, cs.window);
+    let drop = at(130, 4, 16, 17);
+    draw_drop_button(&mut c, &p, drop, true, 4);
+    let button = at(152, 4, BUTTON_W, BUTTON_H);
+    draw_button(&mut c, text, &p, button, "", false, false, true, false, 11);
+    let group = at(4, 34, 100, 40);
+    draw_group_box(&mut c, text, &p, group, group, "", true, 11);
+    let page = at(110, 34, 80, 40);
+    draw_page(&mut c, &p, page);
+    let bar = at(200, 34, 16, 100);
+    draw_scrollbar(&mut c, &p, bar, 0, 10, 30);
+    let thumb_min = p.small_k() * p.look.controls_at_100().thumb_min;
+    let thumb = scrollbar_parts(bar, s, 0, 10, 30, false, thumb_min)
+        .thumb
+        .expect("a thumb");
+    let track = crate::trackbar::layout(&crate::trackbar::TrackBar::new(9, 10), 4, 90, 120);
+    super::super::trackbar::draw(&mut c, &p, &track, true);
+    let slider = track.thumb.scaled(s);
+    let body = Rect::new(slider.x, slider.y, slider.width, 16 * s);
+    let parts: Vec<Sides> = vec![
+        ("check box", check, ALL),
+        ("greyed check box", greyed, ALL),
+        ("radio", radio, ALL),
+        ("greyed radio", greyed_radio, ALL),
+        ("field", field, ALL),
+        ("drop button", drop, ALL),
+        ("push button", button, ALL),
+        ("group box", group, ALL),
+        ("page", page, ALL),
+        ("scrollbar thumb", thumb, ALL),
+        (
+            "slider channel",
+            track.channel.scaled(s),
+            &["top", "bottom"],
+        ),
+        ("slider thumb", body, &["top", "left", "right"]),
+    ];
+    (c, parts)
+}
+
+#[test]
+fn every_high_contrast_control_shows_all_four_sides_and_a_scrollbar_track() {
+    crate::pins::fonts();
+    let text = TextRenderer::load(&FontConfig::default());
+    let mut flat = Vec::new();
+    let mut got = Vec::new();
+    for (name, cs) in crate::schemes::SCHEMES {
+        if !name.starts_with("High Contrast") {
+            continue;
+        }
+        for s in [1, 2] {
+            let (c, parts) = high_contrast_sheet(cs, &text, s);
+            for (part, r, sides) in parts {
+                let lost = sides_lost_in(&c, r, cs.button_face, 2 * s, sides);
+                if !lost.is_empty() {
+                    flat.push(format!("{name} @{s} {part}: {lost:?}"));
+                }
+            }
+            let track = Rect::new(200 * s, 100 * s, 16 * s, 2 * s);
+            let shown = (track.y..track.bottom())
+                .any(|y| (track.x..track.right()).any(|x| c.get(x, y) != cs.button_face.argb()));
+            if !shown {
+                flat.push(format!("{name} @{s} scrollbar track: lost in the face"));
+            }
+            got.push((format!("{name} @{s}"), crate::pins::fnv(&c)));
+        }
+    }
+    assert!(
+        flat.is_empty(),
+        "every side differs from the face: {flat:#?}"
+    );
+    crate::pins::check("classic/high_contrast_controls", &got);
+}

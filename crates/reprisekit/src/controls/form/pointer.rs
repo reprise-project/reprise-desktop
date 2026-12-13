@@ -316,7 +316,8 @@ impl Form {
                 Control::ListBox { list, .. } => {
                     let lay = listbox::layout(list, self.at(it), &self.rendered.controls.get());
                     match listbox::hit(list, &lay, x, y) {
-                        Some(h) => Part::List(h),
+                        Some(h) if list.enabled => Part::List(h),
+                        Some(_) => Part::Body,
                         None if self.at(it).contains(x, y) => Part::Body,
                         None => continue,
                     }
@@ -778,6 +779,7 @@ impl Form {
                     }
                 }
             }
+            (Control::ListBox { list, .. }, _) if !list.enabled => Event::None,
             (Control::ListBox { .. }, _) => Event::Redraw,
             (Control::Tree(tv), Part::Tree(th)) => {
                 let lay = treeview::layout_without_text(tv, rect, &self.rendered.controls.get());
@@ -1125,7 +1127,7 @@ impl Form {
                     Event::None
                 };
             }
-            Control::ListBox { list, .. } => {
+            Control::ListBox { list, .. } if list.enabled => {
                 let visible = listbox::layout(list, rect, &cm).visible;
                 list.scroll(rows, visible)
             }

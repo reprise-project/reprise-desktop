@@ -25,5 +25,5 @@ pub fn draw_tile(c: &mut Canvas, p: &Paint, band: Rect, state: State) {
         return;
     }
     let ring = Rect::new(band.x + 2 * p.s, band.y, band.width - 4 * p.s, band.height);
-    c.ring_t(ring, p.cs.button_dk_shadow, p.cs.button_hilight, p.s);
+    c.ring_t(ring, p.cs.button_dk_shadow, p.cs.lit_edge(), p.s);
 }

@@ -212,6 +212,20 @@ fn a_sound_page_without_a_sound_theme_greys_its_events() {
     assert!(!play_lit(&page));
 }
 
+#[test]
+fn the_sound_events_grey_with_the_theme_list_while_no_theme_is_installed() {
+    let mut page = sound(Area::MIN, &[]);
+    let live = |page: &form::Form| match &page.item(SOUND_EVENT_LIST).unwrap().control {
+        Control::ListBox { list, .. } => list.enabled,
+        c => panic!("the events are a list box, not {c:?}"),
+    };
+    assert!(!live(&page), "no theme installed greys the events");
+    assert!(!page.can_focus(SOUND_EVENT_LIST));
+    show_sound_themes(&mut page, true);
+    assert!(live(&page), "a theme read makes them live");
+    assert!(page.can_focus(SOUND_EVENT_LIST));
+}
+
 /// The theme group: its combo, the event list with a lit and a greyed row, and Play.
 #[test]
 fn the_sound_theme_group_pins() {

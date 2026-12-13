@@ -56,8 +56,8 @@ shared Classic 1 29b81dc59132afc4
 shared Classic 2 e25ff84fdfaa04eb
 shared Blue 1 a78b255ed5998b5f
 shared Blue 2 7457fa283ccdc0ef
-shared Glass 1 ee52e7270fe4aaaf
-shared Glass 2 68f32d58619eeb72
+shared Glass 1 0e0b363889da7713
+shared Glass 2 dd1a0866d3b4f2ea
 no keyring Classic 1 235fb8fcb42e4ddb
 no keyring Classic 2 16f4cdbc1400f585
 no keyring Blue 1 01fc8d67b1a85046

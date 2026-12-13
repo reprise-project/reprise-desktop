@@ -230,6 +230,12 @@ impl ColorScheme {
         }
     }
 
+    /// The hilight for a 3D edge's lit sides, through [`ColorScheme::line_on_face`]: High Contrast
+    /// White's hilight is its face, so those sides take the dark shadow.
+    pub(crate) fn lit_edge(&self) -> Color {
+        self.line_on_face(self.button_hilight)
+    }
+
     /// Lay `pins` (a [`ColorScheme::set`] name and a colour) over the scheme. An ink left
     /// unpinned over a pinned surface takes `picked_over`'s, the scheme the pins were picked
     /// over, so a dark scheme's ink never lands on a light scheme's surface. Err names the first

@@ -8,9 +8,9 @@ Blue number 1 4183de36a260c92f
 Blue number 2 b12a5ef6d628f167
 Glass Light replace with a clash 1 a2acd0570725af65
 Glass Light replace with a clash 2 b4512909d4c28f6f
-Glass Light number 1 eb46d065f6c7e7b2
-Glass Light number 2 8e375d1619b36e79
+Glass Light number 1 21afeaed9e39027a
+Glass Light number 2 c9b94dfa8bd62014
 Glass Dark replace with a clash 1 faf7e24f2faf9c85
 Glass Dark replace with a clash 2 f2589bdf3d6c17b6
-Glass Dark number 1 cafccedf7ca7f2cd
-Glass Dark number 2 0f3e42fb78375152
+Glass Dark number 1 68d9fd5ce32321e4
+Glass Dark number 2 114771d8600fefe8

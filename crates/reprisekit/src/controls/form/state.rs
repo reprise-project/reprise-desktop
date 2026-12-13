@@ -398,6 +398,7 @@ impl Form {
             Some(Control::Time(tf)) => tf.enabled = on,
             Some(Control::HotKey(h)) => h.enabled = on,
             Some(Control::Memo(m)) => m.enabled = on,
+            Some(Control::ListBox { list, .. }) => list.enabled = on,
             _ => {}
         }
         let Some(i) = self.index_of(id) else {

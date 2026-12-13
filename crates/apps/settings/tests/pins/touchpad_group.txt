@@ -6,4 +6,4 @@ gestures off Blue ae6f693f9c7bec1e
 gestures off Glass a3ae967816d9890d
 touchpad off Classic 1935cbf910359248
 touchpad off Blue 423e1afefeea01d0
-touchpad off Glass 46ad6f828f513df8
+touchpad off Glass 719af768f4855934

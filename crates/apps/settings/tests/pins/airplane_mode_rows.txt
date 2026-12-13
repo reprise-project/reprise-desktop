@@ -6,4 +6,4 @@ no radio Blue 7b2123324eb503ac
 no radio Glass cb966a19fd716d03
 hardware kill Classic 517b2307ae4fdde4
 hardware kill Blue adecd0b7790768f4
-hardware kill Glass 2a279e7028d30d29
+hardware kill Glass eabe19027d0332ed
