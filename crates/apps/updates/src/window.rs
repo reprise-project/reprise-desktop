@@ -16,7 +16,7 @@ use reprisekit::look::Paint;
 use reprisekit::look::widgets::draw_running_progress;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
-use reprisekit::theme::Theme;
+use reprisekit::theme::{TextUnits, Theme};
 use reprisekit::{kit_tr, tr};
 
 use crate::model::{self, Phase, Restart, Update};
@@ -67,6 +67,8 @@ pub struct Window {
     restart_beside: bool,
     /// The last scheduled check fetched nothing on a metered connection.
     pub skipped: bool,
+    /// The 100% px [`Window::fit`] took off the list's height.
+    cut: i32,
 }
 
 fn button(label: &str, enabled: bool, default: bool) -> Control {
@@ -130,6 +132,30 @@ impl Window {
             act: Outcome::None,
             restart_beside: false,
             skipped: false,
+            cut: 0,
+        }
+    }
+
+    /// Lay the window out in a client `height` px tall at `units`: held shorter than
+    /// [`CLIENT`] asks, the list gives up the difference and the rows under it move up. A
+    /// window not yet configured has height 0 and keeps its layout.
+    pub fn fit(&mut self, height: i32, units: TextUnits) {
+        if height <= 0 {
+            return;
+        }
+        let cut = (CLIENT.1 - units.within(height)).clamp(0, LIST.height);
+        let by = cut - self.cut;
+        if by == 0 {
+            return;
+        }
+        self.cut = cut;
+        for id in ["about", "progress", "check", "restart", "act", "close"] {
+            if let Some(item) = self.form.item_mut(id) {
+                item.rect.y -= by;
+            }
+        }
+        if let Some(band) = &mut self.form.band {
+            band.y -= by;
         }
     }
 
@@ -137,9 +163,19 @@ impl Window {
         self.form.set_picture("icon", icon);
     }
 
+    fn bar(&self) -> Rect {
+        Rect {
+            y: BAR.y - self.cut,
+            ..BAR
+        }
+    }
+
     /// The list's rect at the text size the form was last drawn at.
     fn list_rect(&self) -> Rect {
-        self.form.units().rect(LIST)
+        self.form.units().rect(Rect {
+            height: LIST.height - self.cut,
+            ..LIST
+        })
     }
 
     fn selected(&self) -> Option<&Update> {
@@ -414,7 +450,7 @@ impl Window {
             theme.fonts.size_px,
         );
         if let Phase::Installing { fraction, .. } = phase {
-            let bar = forms.text.rect(BAR);
+            let bar = forms.text.rect(self.bar());
             draw_running_progress(c, &paint, bar, fraction.unwrap_or(0.0));
         }
     }
@@ -718,6 +754,46 @@ mod tests {
             1,
             "the second row's box sits in the grown list"
         );
+    }
+
+    /// At 200% scale a 960x540 output leaves the window a 466 px tall client.
+    #[test]
+    fn a_client_held_shorter_than_asked_keeps_the_buttons_inside_and_shrinks_the_list() {
+        let env = Env::new();
+        let height = 466;
+        for pct in [125, 150] {
+            let forms = env.theme.with_text_size(pct);
+            let asked = forms.text.size(CLIENT);
+            assert!(asked.1 > height, "{pct}% text asks for {asked:?}");
+            let mut w = Window::new(None);
+            w.fit(height, forms.text);
+            w.sync(&Phase::Ready, &mixed(), false, &env.text, &forms);
+            let mut c = Canvas::new(asked.0 as u32, height as u32);
+            w.draw(&mut c, &env.text, &forms, &forms, &Phase::Ready);
+            let rect = |id: &str| w.form.rect(id).unwrap();
+            for id in ["check", "act", "close"] {
+                let r = rect(id);
+                assert!(r.bottom() <= height, "{pct}%: {id} ends at {}", r.bottom());
+            }
+            let (about, progress) = (rect("about"), rect("progress"));
+            let bar = forms.text.rect(w.bar());
+            assert!(
+                w.list_rect().bottom() <= about.y,
+                "{pct}%: the list ends at {}, above the line under it at {}",
+                w.list_rect().bottom(),
+                about.y
+            );
+            assert!(about.bottom() <= progress.y && progress.bottom() <= bar.y);
+            assert!(bar.bottom() <= rect("check").y);
+
+            w.fit(asked.1, forms.text);
+            w.draw(&mut c, &env.text, &forms, &forms, &Phase::Ready);
+            assert_eq!(
+                w.list_rect(),
+                forms.text.rect(LIST),
+                "{pct}%: the client it asked for gets the whole list"
+            );
+        }
     }
 
     #[test]
