@@ -1112,7 +1112,8 @@ impl XwmHandler for State {
     }
 
     /// We own the position of a mapped window; only its size is
-    /// negotiable, and not while it fills its output. Before the map the
+    /// negotiable, and not while a state or arrangement holds it
+    /// ([`State::layout_holds`]). Before the map the
     /// client gets what it asks for, within `cap_x11_size`. Smithay answers
     /// with a configure of the result either way.
     fn configure_request(
@@ -1135,8 +1136,7 @@ impl XwmHandler for State {
         );
         match self.mapped_x11(&window) {
             Some(id) => {
-                let fitted = self.win(id).is_some_and(|w| w.maximized || w.fullscreen);
-                if !fitted && (cw, ch) != (last.size.w, last.size.h) {
+                if !self.layout_holds(id) && (cw, ch) != (last.size.w, last.size.h) {
                     self.request_size_kept(id, cw, ch);
                 }
             }

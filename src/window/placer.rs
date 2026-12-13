@@ -727,9 +727,20 @@ impl State {
         }
     }
 
-    /// After `w` committed a size of its own: moved back where its way allows, never cut; one the
-    /// user is sizing or that a state fits stays. `was` is its frame before the commit, `client`
-    /// its client size then and `sized_at` its [`Window::sized_at`].
+    /// Whether a state or arrangement holds `w`'s size: maximized, fullscreen, snapped, in a snap
+    /// group, a hidden tab or waiting for an output.
+    pub(crate) fn layout_holds(&self, w: WindowId) -> bool {
+        self.win(w)
+            .is_some_and(|win| win.maximized || win.fullscreen || win.snapped.is_some())
+            || self.wm.snap.group_of(w).is_some()
+            || self.tabs.groups.is_hidden(w)
+            || crate::console::homes::is_held(self, w)
+    }
+
+    /// After `w` committed a size of its own: moved back where its way allows, never cut unless
+    /// it is its [`Window::x11_kept`] size; one the user is sizing or that a state fits stays.
+    /// `was` is its frame before the commit, `client` its client size then and `sized_at` its
+    /// [`Window::sized_at`].
     pub(super) fn place_one(
         &mut self,
         w: WindowId,
@@ -741,14 +752,9 @@ impl State {
             return;
         };
         let user = win.resize_anchor.is_some()
-            || win.maximized
-            || win.fullscreen
-            || win.snapped.is_some()
-            || self.wm.snap.group_of(w).is_some()
+            || self.layout_holds(w)
             || self.interaction.acts_on(w)
-            || self.wm.snap.follows_drag(w)
-            || self.tabs.groups.is_hidden(w)
-            || crate::console::homes::is_held(self, w);
+            || self.wm.snap.follows_drag(w);
         if user {
             return;
         }
@@ -783,18 +789,28 @@ impl State {
             .map_or(laid_text, |(_, t)| t);
         let mut way = (win.way.as_ref().filter(at).cloned())
             .unwrap_or_else(|| Way::of(was, client, was_text, &now, self.buttons(win, was)));
+        // An X size kept through a scale change is no growth of the program's own: it is cut to
+        // the room as a layout change cuts, and never grows to an earlier cut's size.
+        let kept = win.x11_kept == Some(own);
         // At the way's text size the program's new size is its own; a cut one keeps the larger
         // of the two.
         if way.text == text {
-            way.client = match way.cut {
+            way.client = match way.cut && !kept {
                 true => (way.client.0.max(own.0), way.client.1.max(own.1)),
                 false => own,
             };
             way.cut = own.0 < way.client.0 || own.1 < way.client.1;
         }
+        if kept {
+            way.under = None;
+        }
         let pointer = self.lodge_on_unless_locked(&now);
-        if let Some(plan) = self.plan(w, &mut way, &now, &pointer, GROWTH_CUTS) {
+        if let Some(plan) = self.plan(w, &mut way, &now, &pointer, GROWTH_CUTS || kept) {
             self.place_now(w, way, plan);
+        }
+        // Placed: a later commit at this size is the program's own. An ask already cleared it.
+        if kept && let Some(win) = self.win_mut(w) {
+            win.x11_kept = None;
         }
     }
 
@@ -806,6 +822,9 @@ impl State {
         let Some(win) = self.win_mut(w) else {
             return;
         };
+        if win.x11_kept == Some((win.client_w, win.client_h)) {
+            win.x11_kept = None;
+        }
         let Some(mut old) = win.way.take() else {
             return;
         };
