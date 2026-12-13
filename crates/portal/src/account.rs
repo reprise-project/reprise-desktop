@@ -13,6 +13,8 @@ const USER_IFACE: &str = "org.freedesktop.Accounts.User";
 
 pub struct Account {
     pub frontend: crate::Frontend,
+    /// Exports an `x11:` parent window (`dialog::Parent`).
+    pub link: Option<crate::inputlink::Link>,
     pub whoami: Whoami,
 }
 
@@ -39,10 +41,13 @@ impl Account {
         let me = blocking::unblock(self.whoami).await;
         let out = match &me {
             Some(me) => {
-                let (id, shown) = (app_id.clone(), me.clone());
+                let parent =
+                    crate::dialog::Parent::resolve(&self.frontend, &self.link, &handle, &window)
+                        .await;
+                let (id, shown, owner) = (app_id.clone(), me.clone(), parent.handle.clone());
                 let asked = request.ask(None, move |cancel| {
                     let who = crate::permit::who(&crate::remotedesktop::display_name(&id));
-                    access::ask(&input(&who, &window, &reason, &shown), cancel)
+                    access::ask(&input(&who, owner, &reason, &shown), cancel)
                 });
                 asked.await
             }
@@ -72,13 +77,13 @@ pub struct Me {
 
 /// The Access prompt for `who`: what it asks for, the account as shared, the app's `reason`,
 /// Share and Cancel.
-fn input(who: &str, window: &str, reason: &str, me: &Me) -> access::Input {
+fn input(who: &str, parent: Option<String>, reason: &str, me: &Me) -> access::Input {
     let subtitle = match me.picture {
         Some(_) => tr!("account-prompt-picture", who = who),
         None => tr!("account-prompt-name", who = who),
     };
     access::Input {
-        parent: crate::dialog::parent_handle(window),
+        parent,
         modal: true,
         title: tr!("account-title"),
         subtitle,
@@ -238,7 +243,7 @@ mod tests {
     #[test]
     fn the_prompt_names_what_is_shared_and_carries_the_reason() {
         let pic = jane(Some("/p"));
-        let i = input("Recipes", "", "To sign your recipes.", &pic);
+        let i = input("Recipes", None, "To sign your recipes.", &pic);
         assert_eq!(i.subtitle, "Recipes wants your name and picture.");
         assert_eq!(i.body, "To sign your recipes.");
         assert_eq!(i.grant_label.as_deref(), Some("_Share"));
@@ -247,7 +252,7 @@ mod tests {
         let p = i.person.unwrap();
         assert_eq!((p.name.as_str(), p.login.as_str()), ("Jane Doe", "jane"));
         assert_eq!(p.picture.as_deref(), Some("/p"));
-        let i = input("Recipes", "", "", &jane(None));
+        let i = input("Recipes", None, "", &jane(None));
         assert_eq!(i.subtitle, "Recipes wants your name.");
     }
 
@@ -293,6 +298,7 @@ mod tests {
         zbus::block_on(async {
             let (client, portal) = crate::tests::portal_with(&bus, |frontend| Account {
                 frontend,
+                link: None,
                 whoami: jane_held_open,
             })
             .await;

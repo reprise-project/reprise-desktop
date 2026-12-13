@@ -154,7 +154,7 @@ pub fn mnemonic(label: &str) -> String {
 
 /// The xdg-foreign handle after `wayland:` in `parent_window`; anything else
 /// gives None and the dialog opens ownerless.
-pub fn parent_handle(parent_window: &str) -> Option<String> {
+fn parent_handle(parent_window: &str) -> Option<String> {
     parent_window
         .strip_prefix("wayland:")
         .filter(|h| !h.is_empty())
@@ -183,7 +183,7 @@ impl Parent {
     /// before a compositor that exports X11 windows, the dialog opens ownerless.
     pub async fn resolve(
         frontend: &crate::Frontend,
-        link: Option<&crate::inputlink::Link>,
+        link: &Option<crate::inputlink::Link>,
         handle: &str,
         parent_window: &str,
     ) -> Parent {
@@ -200,7 +200,7 @@ impl Parent {
         let Some(pid) = frontend.requester_pid(handle).await else {
             return ownerless();
         };
-        let Some(export) = link.and_then(|l| l.export_x11(xid, pid)) else {
+        let Some(export) = crate::inputlink::live(link).and_then(|l| l.export_x11(xid, pid)) else {
             return ownerless();
         };
         let timeout = async {

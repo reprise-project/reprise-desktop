@@ -257,10 +257,10 @@ impl FileChooser {
         asked: Vec<PathBuf>,
         app_id: String,
     ) -> zbus::fdo::Result<(u32, HashMap<String, OwnedVariant>)> {
-        let link = crate::inputlink::live(&self.link);
         let parent_window = input.parent.take().unwrap_or_default();
         let parent =
-            dialog::Parent::resolve(&self.frontend, link, handle.as_str(), &parent_window).await;
+            dialog::Parent::resolve(&self.frontend, &self.link, handle.as_str(), &parent_window)
+                .await;
         input.parent = parent.handle.clone();
         input.app_id = app_id.clone();
         let filters = input.filters.clone();

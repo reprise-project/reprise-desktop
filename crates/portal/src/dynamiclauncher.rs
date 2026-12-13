@@ -14,6 +14,8 @@ const NOT_ALLOWED: u32 = 2;
 
 pub struct DynamicLauncher {
     pub frontend: crate::Frontend,
+    /// Exports an `x11:` parent window (`dialog::Parent`).
+    pub link: Option<crate::inputlink::Link>,
 }
 
 #[zbus::interface(name = "org.freedesktop.impl.portal.DynamicLauncher")]
@@ -32,10 +34,13 @@ impl DynamicLauncher {
     ) -> zbus::fdo::Result<(u32, crate::Results)> {
         let asker = self.frontend.check(&hdr).await?;
         let ask = Ask::from_call(name, &icon_v, &options);
-        let (id, shown) = (app_id.clone(), ask.clone());
+        let parent =
+            crate::dialog::Parent::resolve(&self.frontend, &self.link, &handle, &parent_window)
+                .await;
+        let (id, shown, owner) = (app_id.clone(), ask.clone(), parent.handle.clone());
         let out = crate::with_request(server, &handle, &asker, &app_id, None, move |cancel| {
             let who = crate::permit::who(&crate::remotedesktop::display_name(&id));
-            access::ask(&input(&who, &parent_window, &shown), cancel)
+            access::ask(&input(&who, owner, &shown), cancel)
         })
         .await?;
         let (code, results) = reply(&out, &ask, &icon_v);
@@ -181,7 +186,7 @@ fn address(target: &str) -> Option<String> {
 
 /// The Access prompt for `who` installing `ask`: the launcher's icon and name, a web app's address,
 /// Install and Cancel.
-fn input(who: &str, window: &str, ask: &Ask) -> access::Input {
+fn input(who: &str, parent: Option<String>, ask: &Ask) -> access::Input {
     let (title, subtitle) = if ask.webapp {
         (
             tr!("launcher-webapp-title"),
@@ -198,7 +203,7 @@ fn input(who: &str, window: &str, ask: &Ask) -> access::Input {
     }
     body.push(tr!("launcher-uninstall"));
     access::Input {
-        parent: crate::dialog::parent_handle(window),
+        parent,
         modal: ask.modal,
         title,
         subtitle,
@@ -288,7 +293,7 @@ mod tests {
 
     #[test]
     fn the_prompt_shows_the_launcher_and_a_web_apps_address() {
-        let i = input("Web", "", &maps());
+        let i = input("Web", None, &maps());
         assert_eq!(i.title, "Install web app");
         assert_eq!(i.subtitle, "Web wants to add a web app to the Start menu.");
         assert_eq!(
@@ -306,7 +311,7 @@ mod tests {
             webapp: false,
             ..maps()
         };
-        let i = input("Store", "", &app);
+        let i = input("Store", None, &app);
         assert_eq!(
             i.subtitle,
             "Store wants to add a launcher to the Start menu."
@@ -321,7 +326,7 @@ mod tests {
                 target: target.into(),
                 ..maps()
             };
-            input("Web", "", &ask).body
+            input("Web", None, &ask).body
         };
         let hint = "You can uninstall it from its right-click menu in All Programs.";
         for forged in [

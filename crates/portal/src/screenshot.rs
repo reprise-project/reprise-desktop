@@ -204,7 +204,14 @@ impl Screenshot {
         parent_window: &str,
         delay: Option<u8>,
     ) -> Result<Option<(Shot, u8)>, String> {
-        let parent = crate::dialog::parent_handle(parent_window);
+        let owner = crate::dialog::Parent::resolve(
+            &self.frontend,
+            &self.link,
+            request.handle(),
+            parent_window,
+        )
+        .await;
+        let parent = owner.handle.clone();
         let link = crate::inputlink::live(&self.link);
         let shot = match plan {
             Plan::Pick(types) => {
@@ -1028,6 +1035,59 @@ mod tests {
             answers(&bus, None, &calls),
             [crate::RESPONSE_OTHER, crate::RESPONSE_OTHER],
             "with no compositor to list screens and windows from"
+        );
+    }
+
+    static ASKED_PARENT: std::sync::Mutex<Option<Option<String>>> = std::sync::Mutex::new(None);
+
+    fn noted_parent_denied(
+        _: crate::permit::Kind,
+        _: &str,
+        _: Vec<String>,
+        _: bool,
+        parent: Option<String>,
+        _: Arc<AtomicBool>,
+    ) -> crate::permit::Answer {
+        *ASKED_PARENT.lock().unwrap() = Some(parent);
+        crate::permit::Answer::Deny
+    }
+
+    #[test]
+    fn an_x11_programs_prompt_is_owned_by_its_window_exported_for_its_pid() {
+        use crate::inputlink::tests::{fake_x11_export, link_on};
+        let Some(bus) = crate::lockmode::tests::bus() else {
+            eprintln!("no dbus-daemon; skipped");
+            return;
+        };
+        let (ours, theirs) = std::os::unix::net::UnixStream::pair().unwrap();
+        let compositor = fake_x11_export(theirs, "abc");
+        zbus::block_on(async {
+            let (client, portal) = crate::tests::portal_with(&bus, |frontend| Screenshot {
+                frontend,
+                link: Some(link_on(ours)),
+                ask: noted_parent_denied,
+                lock: crate::inhibit::shared().0,
+            })
+            .await;
+            let sender = client.unique_name().unwrap().trim_start_matches(':');
+            let handle = format!("{}{}/s", crate::REQUEST_PREFIX, sender.replace('.', "_"));
+            let handle = ObjectPath::try_from(handle.as_str()).unwrap();
+            let body = (handle, "org.example.App", "x11:3a00007", opts(&[]));
+            let reply =
+                crate::tests::call_portal(&client, &portal, "Screenshot", "Screenshot", &body);
+            let (code, _): (u32, HashMap<String, OwnedVariant>) =
+                reply.await.unwrap().body().deserialize().unwrap();
+            assert_eq!(code, crate::RESPONSE_CANCELLED);
+        });
+        assert_eq!(
+            *ASKED_PARENT.lock().unwrap(),
+            Some(Some("abc".to_string())),
+            "the prompt imports the handle the compositor exported"
+        );
+        assert_eq!(
+            compositor.join().unwrap(),
+            (0x3a0_0007, std::process::id(), true),
+            "the window is exported for the calling pid and let go once the call ends"
         );
     }
 
