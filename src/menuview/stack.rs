@@ -429,7 +429,7 @@ impl State {
         entries: &[MenuEntry],
         px: i32,
     ) -> (Vec<MenuItem>, RowIcons) {
-        let user = crate::text::escape_mnemonic(&crate::lock::current_user());
+        let user = crate::text::escape_mnemonic(&crate::lock::shown_name());
         let mut waits = RowIcons::default();
         let items = (entries.iter().enumerate())
             .map(|(row, e)| match e {

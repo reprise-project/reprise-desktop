@@ -139,7 +139,7 @@ fn a_selected_search_hit_names_its_folder_in_the_status_bar() {
     ex.sv.selection.set_only(i);
     ex.refresh_chrome(&mut ctx);
     assert_eq!(
-        ex.status.panels[0].text, "1 object(s) selected",
+        ex.status.panels[0].text, "1 object selected",
         "a folder's own listing"
     );
 }

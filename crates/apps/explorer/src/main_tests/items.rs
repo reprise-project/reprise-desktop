@@ -123,7 +123,7 @@ fn a_shortcut_whose_read_answers_late_puts_its_location_up_on_a_later_wake() {
     ex.held = Some(gate.clone());
     ex.sv.selection.set_only(Some(0));
     ex.refresh_chrome(&mut ctx);
-    assert_eq!(ex.status.panels[0].text, "1 object(s) selected");
+    assert_eq!(ex.status.panels[0].text, "1 object selected");
 
     drop(closed);
     ex.held = None;
@@ -169,11 +169,8 @@ fn one_selected_shortcut_shows_its_location_in_the_status_bar() {
     assert_eq!(status(&mut ex, &["c etc"]), "Location: /");
     assert_eq!(status(&mut ex, &["d.desktop"]), "Location: /bin");
     assert_eq!(status(&mut ex, &["e.desktop"]), "https://example.org/");
-    assert_eq!(status(&mut ex, &["a.txt"]), "1 object(s) selected");
-    assert_eq!(
-        status(&mut ex, &["b link", "c etc"]),
-        "2 object(s) selected"
-    );
+    assert_eq!(status(&mut ex, &["a.txt"]), "1 object selected");
+    assert_eq!(status(&mut ex, &["b link", "c etc"]), "2 objects selected");
 }
 
 /// A shortcut's status text, once read, is kept for that shortcut: refreshing the chrome while it

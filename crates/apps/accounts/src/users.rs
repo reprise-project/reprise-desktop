@@ -1047,10 +1047,13 @@ pub(crate) mod tests {
     #[test]
     fn a_failed_read_says_why_and_greys_the_buttons() {
         let mut u = Users::new();
-        u.fail("AccountsService is not running.".into());
+        u.fail(reprisekit::tr!("accounts-unreadable"));
         assert_eq!(
             u.blank_text().as_deref(),
-            Some("AccountsService is not running.")
+            Some(
+                "User Accounts needs AccountsService. Install the accountsservice package, \
+                 then open User Accounts again."
+            )
         );
         assert!(!enabled(&u, ADD) && !enabled(&u, PROPS));
         assert_eq!(caption(&three()[0]), "Administrator - jo");

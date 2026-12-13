@@ -222,7 +222,7 @@ impl State {
         else {
             return;
         };
-        let (rows, places) = self.start_places(shape, px, &crate::lock::current_user());
+        let (rows, places) = self.start_places(shape, px, &crate::lock::shown_name());
         let Some(v) = self.start_panel.as_mut() else {
             return;
         };

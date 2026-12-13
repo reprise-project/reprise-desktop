@@ -1339,7 +1339,7 @@ fn a_folder_with_nothing_selected_counts_its_objects_and_the_disks_free_space() 
     );
     ex.sv.selection.set_only(Some(0));
     ex.refresh_chrome(&mut ctx);
-    assert_eq!(ex.status.panels[0].text, "1 object(s) selected");
+    assert_eq!(ex.status.panels[0].text, "1 object selected");
     ex.go(Place::Computer, &mut ctx);
     let text = &ex.status.panels[0].text;
     assert!(!text.contains("free"), "Computer spans every disk: {text}");

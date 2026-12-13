@@ -1424,7 +1424,7 @@ action = "terminal"
 #separator = true
 #
 #[[startmenu]]                 # logoff
-#label = "&Log Off {user}..."   # {user} is the login name
+#label = "&Log Off {user}..."   # {user} is the full name, else the login name
 #icon = "system-log-out"
 #action = "logoff"            # asks first, then exits the compositor
 #

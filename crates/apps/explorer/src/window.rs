@@ -957,7 +957,7 @@ fn popup_ctx(ctx: &Ctx) -> menu::MenuCtx<'_> {
 }
 
 /// The status bar's count, size (`None` leaves it blank) and zone panels.
-/// The count reads "N objects", or "N object(s) selected" with a selection.
+/// The count reads "N objects", or "N objects selected" with a selection.
 pub fn status_panels(
     objects: usize,
     selected: usize,
@@ -968,10 +968,7 @@ pub fn status_panels(
     vec![
         statusbar::Panel {
             text: if selected > 0 {
-                tr!(
-                    "status-panels-selected-object-s-selected",
-                    selected = selected
-                )
+                tr!("status-panels-objects-selected", selected = selected)
             } else {
                 tr!("status-panels-objects", objects = objects)
             },
@@ -1446,8 +1443,10 @@ mod tests {
         assert_eq!(p[0].text, "5 objects");
         assert_eq!(p[1].text, "109 MB");
         let p = status_panels(5, 3, Some(1260), "Computer", None);
-        assert_eq!(p[0].text, "3 object(s) selected");
+        assert_eq!(p[0].text, "3 objects selected");
         assert_eq!(p[1].text, "1.23 KB");
+        let p = status_panels(5, 1, Some(1260), "Computer", None);
+        assert_eq!(p[0].text, "1 object selected");
     }
 
     fn item(name: &str, is_dir: bool, kind: &str, size: u64) -> Item {
