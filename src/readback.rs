@@ -95,7 +95,8 @@ pub fn set_after_render(renderer: &GlesRenderer, after: bool) {
 
 struct AfterRender(bool);
 
-fn renderer_name(renderer: &mut GlesRenderer) -> Option<String> {
+/// `renderer`'s `GL_RENDERER` string.
+pub fn renderer_name(renderer: &mut GlesRenderer) -> Option<String> {
     renderer
         .with_context(|gl| {
             // SAFETY: the context is current inside `with_context`; GL_RENDERER is a static string.

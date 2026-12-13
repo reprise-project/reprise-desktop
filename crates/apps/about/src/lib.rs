@@ -247,6 +247,8 @@ mod tests {
         let facts = SystemFacts {
             version: "0.1.0".into(),
             interface: "Classic".into(),
+            renderer: Some("OpenGL ES".into()),
+            software: Some("llvmpipe".into()),
             os: "Arch Linux".into(),
             kernel: "6.17.2-arch1-1".into(),
             arch: "x86_64".into(),

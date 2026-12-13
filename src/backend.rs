@@ -499,6 +499,7 @@ pub fn init(state: &mut State) -> Result<(), Box<dyn std::error::Error>> {
     // SAFETY: as above.
     let mut renderer = unsafe { GlesRenderer::with_capabilities(context, capabilities)? };
     log::info!("renderer: gles2 on {render_node}");
+    state.env.gl_renderer = crate::readback::renderer_name(&mut renderer).unwrap_or_default();
     state.glass.set_renderer(&mut renderer);
     let (streaks_made, made) = smithay::reexports::calloop::ping::make_ping()?;
     state.glass.on_streaks(move || streaks_made.ping());

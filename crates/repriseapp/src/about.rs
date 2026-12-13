@@ -188,6 +188,8 @@ pub struct SystemFacts {
     pub build: Option<String>,
     pub interface: String,
     pub renderer: Option<String>,
+    /// The software rasteriser the compositor draws with, when it draws on the CPU.
+    pub software: Option<String>,
     pub os: String,
     pub logo: Option<String>,
     pub kernel: String,
@@ -233,6 +235,10 @@ impl SystemFacts {
             renderer: std::env::var(si::RENDERER_ENV)
                 .ok()
                 .and_then(|k| renderer_name(&k)),
+            software: std::env::var(si::GL_RENDERER_ENV)
+                .ok()
+                .and_then(|r| software_rasteriser(&r))
+                .map(str::to_string),
             os,
             logo: facts.os.logo.clone(),
             kernel: facts.kernel,
@@ -271,7 +277,14 @@ impl SystemFacts {
                 None => tr!("system-version", version = self.version.as_str()),
             }),
             some(&self.interface).map(|i| tr!("system-interface", interface = i)),
-            (self.renderer.as_ref()).map(|r| tr!("system-renderer", renderer = r.as_str())),
+            (self.renderer.as_ref()).map(|r| match &self.software {
+                Some(s) => tr!(
+                    "system-renderer-software",
+                    renderer = r.as_str(),
+                    software = s.as_str()
+                ),
+                None => tr!("system-renderer", renderer = r.as_str()),
+            }),
         ];
         let kernel = match (self.kernel.is_empty(), self.arch.is_empty()) {
             (false, false) => Some(tr!(
@@ -411,6 +424,17 @@ pub fn renderer_name(kind: &str) -> Option<String> {
         "software" => Some("Software".into()),
         other => Some(other.into()),
     }
+}
+
+/// The Mesa software rasteriser a `GL_RENDERER` string names, or `None` for a GPU (virgl draws on the host's).
+pub fn software_rasteriser(gl_renderer: &str) -> Option<&'static str> {
+    let r = gl_renderer.to_ascii_lowercase();
+    if r.contains("software rasterizer") {
+        return Some("swrast");
+    }
+    ["llvmpipe", "softpipe", "lavapipe", "swrast"]
+        .into_iter()
+        .find(|name| r.contains(name))
 }
 
 pub fn display_lines(heads: &[Head]) -> Vec<String> {
@@ -579,6 +603,7 @@ mod tests {
             build: Some("a1b2c3d".into()),
             interface: "Classic".into(),
             renderer: renderer_name("vulkan"),
+            software: None,
             os: "Arch Linux".into(),
             logo: Some("archlinux-logo".into()),
             kernel: "6.9.0-1-cachyos".into(),
@@ -695,6 +720,46 @@ mod tests {
         assert_eq!(renderer_name("gles2").as_deref(), Some("OpenGL ES"));
         assert_eq!(renderer_name("software").as_deref(), Some("Software"));
         assert_eq!(renderer_name(""), None, "an unset kind leaves no line");
+    }
+
+    #[test]
+    fn only_a_software_rasteriser_is_named_as_software() {
+        let cases = [
+            ("llvmpipe (LLVM 19.1.7, 256 bits)", Some("llvmpipe")),
+            ("softpipe", Some("softpipe")),
+            ("Software Rasterizer", Some("swrast")),
+            (
+                "zink Vulkan 1.3(llvmpipe (LLVM 19.1.7, 256 bits) (LLVMPIPE))",
+                Some("llvmpipe"),
+            ),
+            ("Mesa Intel(R) Graphics (ADL GT2)", None),
+            ("virgl (Mesa Intel(R) Graphics (ADL GT2))", None),
+            (
+                "AMD Radeon 780M (radeonsi, gfx1103_r1, LLVM 19.1.7, DRM 3.61)",
+                None,
+            ),
+            ("", None),
+        ];
+        for (gl, want) in cases {
+            assert_eq!(software_rasteriser(gl), want, "{gl:?}");
+        }
+    }
+
+    #[test]
+    fn a_software_renderer_says_so_and_a_gpu_one_does_not() {
+        let line = |software: Option<&str>| {
+            let f = SystemFacts {
+                renderer: renderer_name("gles2"),
+                software: software.map(str::to_string),
+                ..facts()
+            };
+            f.table()[0].1[2].clone()
+        };
+        assert_eq!(
+            line(Some("llvmpipe")),
+            "OpenGL ES renderer (software: llvmpipe)"
+        );
+        assert_eq!(line(None), "OpenGL ES renderer");
     }
 
     #[test]

@@ -30,6 +30,8 @@ system-version = Version { $version }
 system-version-build = Version { $version } (build { $build })
 system-interface = { $interface } interface
 system-renderer = { $renderer } renderer
+# software is the software rasteriser drawing on the CPU (llvmpipe, softpipe).
+system-renderer-software = { $renderer } renderer (software: { $software })
 system-kernel-arch = Linux { $kernel } ({ $arch })
 system-kernel = Linux { $kernel }
 system-memory-available = { $memory } available
