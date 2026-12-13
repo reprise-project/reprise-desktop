@@ -5,8 +5,9 @@ use crate::encode::avc444::AuxLayout;
 use crate::layout::{Layout, Rect16};
 use crate::stream::Rect;
 use ironrdp_egfx::pdu::{
-    Avc420Region, CapabilitiesAdvertisePdu, CapabilitiesV10Flags, CapabilitiesV81Flags,
-    CapabilitiesV103Flags, CapabilitiesV104Flags, CapabilitiesV107Flags, CapabilitySet, Encoding,
+    Avc420Region, CacheImportOfferPdu, CapabilitiesAdvertisePdu, CapabilitiesV10Flags,
+    CapabilitiesV81Flags, CapabilitiesV103Flags, CapabilitiesV104Flags, CapabilitiesV107Flags,
+    CapabilitySet, Encoding,
 };
 use ironrdp_egfx::server::{GraphicsPipelineHandler, GraphicsPipelineServer};
 use ironrdp_server::{
@@ -17,8 +18,8 @@ use std::mem;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use tokio::sync::Notify;
 use tokio::sync::mpsc::UnboundedSender;
+use tokio::sync::{Notify, watch};
 
 /// Frames per surface sent and not yet acknowledged before the display waits.
 const MAX_IN_FLIGHT: u32 = 3;
@@ -41,6 +42,8 @@ pub struct Gfx {
     /// Counts the client's capability advertisements: each one after the first drops every
     /// surface on both sides.
     advertised: Arc<AtomicU32>,
+    /// Counts the pipeline's openings, one per advertisement it confirms.
+    opens: Arc<watch::Sender<u64>>,
 }
 
 pub enum Prepared {
@@ -67,6 +70,8 @@ struct Link {
     acked_at: Option<Instant>,
     /// The last frame was refused: the warning is logged once until a frame goes again.
     refused: bool,
+    /// Why `prepare` last turned each screen's frame away, logged at debug when it changes.
+    held: Vec<(usize, &'static str)>,
 }
 
 impl Default for Link {
@@ -80,6 +85,7 @@ impl Default for Link {
             waiting: 0,
             acked_at: None,
             refused: false,
+            held: Vec::new(),
         }
     }
 }
@@ -133,9 +139,15 @@ impl Gfx {
         let _ = tokio::time::timeout_at(at + NEGOTIATION, ready).await;
     }
 
+    /// Changes each time the client opens the pipeline, the first time or on advertising again.
+    pub fn opens(&self) -> watch::Receiver<u64> {
+        self.opens.subscribe()
+    }
+
     fn handler(&self) -> Box<dyn GraphicsPipelineHandler> {
         Box::new(Handler {
             ready: self.ready.clone(),
+            opens: self.opens.clone(),
             declined: self.declined.clone(),
             advertised: self.advertised.clone(),
             client: Vec::new(),
@@ -154,13 +166,20 @@ impl Gfx {
     pub fn prepare(&self, layout: &Layout, screen: usize, now: Instant) -> Prepared {
         let mut link = self.link.lock().unwrap();
         let Some(server) = link.server.clone() else {
+            link.hold(screen, Some("the pipeline is not offered"));
             return Prepared::Unavailable;
         };
         let mut s = server.lock().unwrap();
-        if !s.is_ready() || !s.supports_avc420() {
+        if !s.is_ready() {
+            link.hold(screen, Some("the client has not opened the pipeline"));
+            return Prepared::Unavailable;
+        }
+        if !s.supports_avc420() {
+            link.hold(screen, Some("the client takes no AVC420"));
             return Prepared::Unavailable;
         }
         let Some(target) = layout.target(screen).filter(|t| t.w > 0 && t.h > 0) else {
+            link.hold(screen, Some("the screen has no place in the layout"));
             return Prepared::Unavailable;
         };
         let advertised = self.advertised.load(Ordering::Relaxed);
@@ -203,6 +222,15 @@ impl Gfx {
         let reserved = made.iter().filter(|m| m.reserved).count() as u32;
         let max = s.max_frames_in_flight();
         if max != 0 && s.frames_in_flight() + reserved >= max {
+            const BEHIND: &str = "frames the client has not acknowledged";
+            if link.held(screen) != Some(BEHIND) {
+                log::debug!(
+                    "graphics pipeline: {} frames in flight and {reserved} being coded of {max}, client queue depth {:#x}",
+                    s.frames_in_flight(),
+                    s.client_queue_depth()
+                );
+            }
+            link.hold(screen, Some(BEHIND));
             flush(&link, &mut s);
             return Prepared::Behind;
         }
@@ -214,14 +242,23 @@ impl Gfx {
                 }
                 made[at].made = s.create_surface(target.w, target.h).map(|id| (id, target));
                 let Some((id, _)) = made[at].made else {
+                    link.hold(screen, Some("no surface could be made"));
                     flush(&link, &mut s);
                     return Prepared::Unavailable;
                 };
                 s.map_surface_to_output(id, target.x.into(), target.y.into());
+                log::debug!(
+                    "graphics pipeline: surface {id} of {}x{} at {},{} for screen {screen}",
+                    target.w,
+                    target.h,
+                    target.x,
+                    target.y
+                );
                 true
             }
         };
         made[at].reserved = true;
+        link.hold(screen, None);
         flush(&link, &mut s);
         Prepared::Ready {
             new,
@@ -351,6 +388,10 @@ impl Link {
     /// Reset the client's graphics to `layout`; the surfaces are made again as frames come.
     fn reset(&mut self, s: &mut GraphicsPipelineServer, layout: &Layout, advertised: u32) {
         let (w, h) = layout.desktop;
+        log::debug!(
+            "graphics pipeline: graphics reset to {w}x{h} with {} monitors, advertisement {advertised}",
+            layout.monitors.len()
+        );
         s.resize_with_monitors(w, h, layout.monitors.clone());
         let surfaces = layout.placed.len().max(1) as u32;
         s.set_max_frames_in_flight(MAX_IN_FLIGHT * surfaces);
@@ -360,6 +401,33 @@ impl Link {
             advertised,
             made: Vec::new(),
         });
+    }
+
+    /// Log at debug when the reason `prepare` turns `screen`'s frames away changes; `why` is None
+    /// once a frame is taken.
+    fn hold(&mut self, screen: usize, why: Option<&'static str>) {
+        let was = self.held(screen);
+        if was == why {
+            return;
+        }
+        self.held.retain(|&(s, _)| s != screen);
+        match (was, why) {
+            (_, Some(why)) => {
+                log::debug!("graphics pipeline: screen {screen} waits: {why}");
+                self.held.push((screen, why));
+            }
+            (Some(was), None) => {
+                log::debug!("graphics pipeline: screen {screen} goes on after: {was}")
+            }
+            (None, None) => {}
+        }
+    }
+
+    fn held(&self, screen: usize) -> Option<&'static str> {
+        self.held
+            .iter()
+            .find(|&&(s, _)| s == screen)
+            .map(|&(_, why)| why)
     }
 
     fn surface(&self, screen: usize) -> Option<u16> {
@@ -482,6 +550,7 @@ fn offered(pdu: &CapabilitiesAdvertisePdu) -> String {
 /// pipeline server locked, so it never takes [`Gfx::link`].
 struct Handler {
     ready: Arc<Notify>,
+    opens: Arc<watch::Sender<u64>>,
     declined: Arc<AtomicBool>,
     advertised: Arc<AtomicU32>,
     /// The sets of the client's last advertisement that IronRDP models.
@@ -533,6 +602,19 @@ impl GraphicsPipelineHandler for Handler {
     fn on_ready(&mut self, negotiated: &CapabilitySet) {
         log::info!("graphics pipeline ready: {negotiated:?}");
         self.ready.notify_waiters();
+        self.opens.send_modify(|n| *n += 1);
+    }
+
+    fn on_cache_import_offer(&mut self, offer: &CacheImportOfferPdu) -> Vec<u16> {
+        log::debug!(
+            "graphics pipeline: the client offers {} cached bitmaps; none are imported",
+            offer.cache_entries.len()
+        );
+        Vec::new()
+    }
+
+    fn on_close(&mut self) {
+        log::debug!("graphics pipeline: the client closed the channel");
     }
 }
 

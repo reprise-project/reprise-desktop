@@ -55,6 +55,9 @@ const MAX_POINTER: usize = 96;
 /// How long a frame the encoder cannot read waits before the stream is asked to negotiate
 /// again, and as long again before the next encoder takes over.
 const HOLD: Duration = Duration::from_secs(1);
+/// How long after an activation or resize a screen logs at debug each step its frames take until
+/// the first H.264 frame is sent.
+const TRACE: Duration = Duration::from_secs(60);
 
 /// A desktop size shared between the parts of the server that read it.
 pub type ToldSize = Arc<Mutex<DesktopSize>>;
@@ -410,7 +413,15 @@ impl RdpServerDisplay for Display {
         if self.client.desktop() == Some(confirmed) {
             self.told.offered(client_size);
         }
-        self.told.get()
+        let told = self.told.get();
+        log::debug!(
+            "the client confirms a {}x{} desktop and is told {}x{}",
+            client_size.width,
+            client_size.height,
+            told.width,
+            told.height
+        );
+        told
     }
 
     /// Lock mode's screens follow its owner's layout; another viewer's layouts and shared physical
@@ -441,6 +452,7 @@ impl RdpServerDisplay for Display {
     /// A Refresh Rect the server can't answer from its own copy: every screen is sent whole again,
     /// spaced by [`Redraws`].
     fn request_redraw(&mut self, _: InclusiveRectangle) {
+        log::debug!("the client asks for its picture again");
         if let Some(joint) = self.published_to.lock().unwrap().as_ref() {
             joint.redraw();
         }
@@ -640,6 +652,8 @@ struct Live {
     offer: Offer,
     /// None when no H.264 encoder works.
     h264: Option<H264>,
+    /// The pipeline's openings, marked seen as each frame is readied for it.
+    opens: watch::Receiver<u64>,
     config: watch::Receiver<RemoteDesktop>,
     status: watch::Sender<Status>,
     lives: Arc<AtomicUsize>,
@@ -680,6 +694,9 @@ struct Live {
     coding: Option<&'static str>,
     /// The encoding thread ended once and a bitmap one took over.
     respawned: bool,
+    /// Since when the screen waits for its first H.264 frame after an activation or resize; None
+    /// once it is sent.
+    awaiting: Option<Instant>,
 }
 
 impl Live {
@@ -705,6 +722,10 @@ impl Live {
         // The config may have moved on since the stream started.
         offer.max_rate(cfg.frame_rate);
         let joint = Joint::alone();
+        let opens = match &h264 {
+            Some(path) => path.gfx.opens(),
+            None => watch::channel(0).1,
+        };
         let mut live = Live {
             screen: 0,
             relaid: joint.relaid.subscribe(),
@@ -718,6 +739,7 @@ impl Live {
             worker,
             offer,
             h264,
+            opens,
             config,
             status,
             lives,
@@ -742,6 +764,7 @@ impl Live {
             held_resize: None,
             coding: None,
             respawned: false,
+            awaiting: None,
         };
         live.choose(cfg.encoder);
         live
@@ -771,6 +794,21 @@ impl Live {
             self.pending = self.last.clone();
         }
         self.next_at = Instant::now();
+        self.awaiting = Some(self.next_at);
+        let pending = match (&self.pending, self.held_resize) {
+            (Some(_), _) => "the last frame goes again",
+            (None, Some(_)) => "a resize is held",
+            (None, None) => "no frame yet",
+        };
+        self.note(format_args!("activated, {pending}"));
+    }
+
+    /// Log `what` at debug while the screen waits for its first H.264 frame since an activation
+    /// or resize, for at most [`TRACE`].
+    fn note(&self, what: std::fmt::Arguments<'_>) {
+        if self.awaiting.is_some_and(|at| at.elapsed() < TRACE) {
+            log::debug!("screen {}: {what}", self.screen);
+        }
     }
 
     /// The next update; None once the stream ended. Cancel safe: what was taken off the
@@ -838,6 +876,7 @@ impl Live {
                         self.place_pointer(h.position, h.at);
                     }
                 }
+                Ok(()) = self.opens.changed() => self.pipeline_opened(),
                 () = negotiated, if opening.is_some() => self.opened(),
             }
         }
@@ -876,10 +915,29 @@ impl Live {
     /// The client opened the graphics pipeline or ran out of time: the held resize goes now, or
     /// the frame it held back is painted, as another screen told the client the size first.
     fn opened(&mut self) {
+        self.note(format_args!(
+            "the client opened the pipeline or its time ran out, held resize {:?}",
+            self.held_resize
+        ));
         if let Some(size) = self.held_resize.take()
             && !self.resize(size)
         {
             self.repaint();
+        }
+    }
+
+    /// The client opened the graphics pipeline, or advertised again and lost its surfaces, since
+    /// this screen last readied a frame for it: the last frame goes again as a keyframe, as the
+    /// stream sends nothing until the screen changes.
+    fn pipeline_opened(&mut self) {
+        self.opens.borrow_and_update();
+        if self.h264.is_some() && self.using.is_some() {
+            self.repaint();
+            let pending = match self.pending {
+                Some(_) => "a frame goes as a keyframe",
+                None => "no frame yet",
+            };
+            self.note(format_args!("the pipeline opened, {pending}"));
         }
     }
 
@@ -1004,6 +1062,10 @@ impl Live {
             return false;
         }
         if self.h264.as_ref().is_some_and(|p| p.gfx.negotiating()) {
+            self.note(format_args!(
+                "resize to {}x{} held while the client opens the pipeline",
+                size.0, size.1
+            ));
             self.held_resize = Some(size);
             self.pending = None;
             return true;
@@ -1024,6 +1086,15 @@ impl Live {
         let reset = (self.h264.as_ref()).is_some_and(|path| {
             path.on && path.gfx.reset(self.joint.desk.lock().unwrap().layout())
         });
+        self.awaiting = Some(Instant::now());
+        let by = match reset {
+            true => "a graphics reset",
+            false => "a reactivation",
+        };
+        self.note(format_args!(
+            "the client is resized to {}x{} by {by}",
+            want.width, want.height
+        ));
         match reset {
             true => {
                 self.queue.push_back(DisplayUpdate::GraphicsResize(want));
@@ -1041,6 +1112,12 @@ impl Live {
         while let Ok(newer) = self.frames.try_recv() {
             frame = merge(frame, newer);
         }
+        self.note(format_args!(
+            "a {}x{} frame with {} damaged rectangles",
+            frame.size.0,
+            frame.size.1,
+            frame.damage.len()
+        ));
         self.last = Some(frame.clone());
         if self.resize(frame.size) {
             // Pending only after a pipeline reset, which leaves the client active.
@@ -1066,6 +1143,7 @@ impl Live {
             return;
         };
         if frame.damage.is_empty() && !self.keyframe {
+            self.note(format_args!("a frame with no damage is skipped"));
             self.unreadable = None;
             return;
         }
@@ -1077,6 +1155,8 @@ impl Live {
         if let Some(path) = &mut self.h264
             && self.using.is_some()
         {
+            // An opening from here on is one this frame was not readied for.
+            self.opens.borrow_and_update();
             match path.gfx.prepare(layout, self.screen, now) {
                 Prepared::Ready {
                     new,
@@ -1093,6 +1173,9 @@ impl Live {
                     avc444 = offered && sharp_text(self.quality);
                 }
                 Prepared::Behind => {
+                    self.note(format_args!(
+                        "the frame waits for the client's acknowledgements"
+                    ));
                     self.pending = Some(frame);
                     self.next_at = now + self.interval;
                     return;
@@ -1105,14 +1188,20 @@ impl Live {
                         self.keyframe = true;
                     }
                     show_encoder(&self.status, &choice::label(self.choice, None));
+                    self.note(format_args!("the graphics pipeline takes no frame"));
                 }
             }
+        } else if self.h264.is_some() {
+            self.note(format_args!("no H.264 encoder is in use"));
         }
         let fitted = layout.kind != Kind::Whole;
         drop(desk);
         if !h264 && fitted {
             match self.h264.as_ref().is_some_and(|p| p.gfx.negotiating()) {
                 true => {
+                    self.note(format_args!(
+                        "the frame waits while the client opens the pipeline"
+                    ));
                     self.pending = Some(frame);
                     self.next_at = now + self.interval;
                 }
@@ -1127,6 +1216,7 @@ impl Live {
             (None, _) => (None, &[DRM_FORMAT_MOD_LINEAR][..]),
         };
         if !crate::encode::reads_offered(reader, readable, &frame) {
+            self.note(format_args!("the encoder cannot read the frame's buffer"));
             self.release();
             self.hold(frame, now, h264);
             return;
@@ -1136,9 +1226,13 @@ impl Live {
         let target = (target.filter(|_| h264))
             .map(|t| (u32::from(t.w), u32::from(t.h)))
             .filter(|&t| t != crate::encode::hwmap::even(frame.size));
+        let keyframe = std::mem::take(&mut self.keyframe);
+        self.note(format_args!(
+            "the frame goes to the encoder, H.264 {h264}, keyframe {keyframe}"
+        ));
         self.worker.send(Job {
             frame,
-            keyframe: std::mem::take(&mut self.keyframe),
+            keyframe,
             h264,
             quality: self.quality,
             frame_rate: self.frame_rate,
@@ -1220,6 +1314,9 @@ impl Live {
             self.use_backend(done.using);
         }
         if done.epoch != self.epoch {
+            self.note(format_args!(
+                "a frame coded before the last activation or resize is dropped"
+            ));
             self.release();
             return;
         }
@@ -1240,11 +1337,14 @@ impl Live {
                     }
                     false => self.go_whole(),
                 }
+                self.note(format_args!("bitmaps are sent"));
                 false
             }
             Ok(Encoded::Avc420 { data, regions }) => {
                 self.coding("AVC420");
-                !self.send(Video::Avc420(&data), &regions)
+                let sent = self.send(Video::Avc420(&data), &regions);
+                self.sent(sent);
+                !sent
             }
             Ok(Encoded::Avc444 {
                 main,
@@ -1259,13 +1359,16 @@ impl Live {
                     aux,
                     layout,
                 };
-                !self.send(video, &regions)
+                let sent = self.send(video, &regions);
+                self.sent(sent);
+                !sent
             }
             Ok(Encoded::Nothing) => false,
             Err(e) => {
                 if !switched && !self.failing {
                     log::warn!("encoding a frame: {e}");
                 }
+                self.note(format_args!("the frame failed to encode"));
                 true
             }
         };
@@ -1276,6 +1379,18 @@ impl Live {
             if self.pending.is_none() && self.held_resize.is_none() {
                 self.pending = self.last.clone();
             }
+        }
+    }
+
+    /// An H.264 frame went to the pipeline, or was refused: the first one sent ends the wait
+    /// [`Self::note`] logs.
+    fn sent(&mut self, sent: bool) {
+        match sent {
+            true => {
+                self.note(format_args!("the first H.264 frame is sent"));
+                self.awaiting = None;
+            }
+            false => self.note(format_args!("the graphics pipeline refused the frame")),
         }
     }
 
