@@ -397,6 +397,9 @@ impl SettingsApp {
         for (p, page) in pages {
             let shown = &mut self.sheet.pages[p.index()];
             shown.refill_lists(&page);
+            if p == Page::Sound {
+                crate::pages::show_sound_themes(shown, !themes.sounds.is_empty());
+            }
             crate::pages::write_form(shown, &self.want);
         }
         crate::pages::follow(&mut self.sheet, &self.want);

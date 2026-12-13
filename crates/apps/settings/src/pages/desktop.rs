@@ -605,7 +605,7 @@ const EVENTS_CHECK: &str = "taskbar_calendar_events";
 const EVENTS_NOTE_X: i32 = 160;
 pub const FLIP_NOTE: &str = "flip_note";
 pub const OVERVIEW_NOTE: &str = "overview_note";
-/// The search note's rows.
+/// The most rows the search note takes.
 const SEARCH_LINES: usize = 3;
 
 /// The Search page: the Search group's note naming the launcher's keys, its checks for files
@@ -631,7 +631,8 @@ pub fn search(a: Area) -> Form {
             SEARCH_NOTE,
             Rect::new(GX, 66, a.gw(), SEARCH_LINES as i32 * LINE_H),
             Control::Lines(vec![search_note(&[]).0]),
-        ),
+        )
+        .shrinks(),
         Item::check(
             "launcher_files",
             GX,

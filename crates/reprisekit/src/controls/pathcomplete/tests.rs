@@ -706,6 +706,10 @@ fn the_list_reads_as_a_list_box_with_the_highlight_selected() {
         .find(Role::ListBoxOption, "Desktop/")
         .expect("an option");
     assert_eq!(tree.get(first).unwrap().is_selected(), Some(false));
+    assert_eq!(
+        crate::access::heard_place(&tree, second),
+        (Some(2), Some(pc.rows.len()))
+    );
 }
 
 #[test]

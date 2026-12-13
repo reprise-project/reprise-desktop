@@ -52,10 +52,9 @@ impl Form {
         }
     }
 
-    /// `it`'s 100% rect after the notes the last draw found too short for their lines
-    /// ([`Form::lay_out_notes`]): such a note takes its lines' height, an item at or below its
-    /// bottom moves down by the growth and an item around it grows by as much. Items the
-    /// [`View`](super::View) keeps stay.
+    /// `it`'s 100% rect after the notes the last draw flowed ([`Form::lay_out_notes`]): such a
+    /// note takes its lines' height, an item at or below its bottom moves by the change and an
+    /// item around it grows or shrinks by as much. Items the [`View`](super::View) keeps stay.
     pub fn flowed(&self, it: &Item) -> Rect {
         let flow = self.rendered.flow.borrow();
         let mut r = it.rect;
@@ -142,7 +141,8 @@ impl Form {
 
     /// Lay the notes out at the last draw's text size, scale `s` and font size `px`: in a form
     /// with a [`View`](super::View), which scrolls through what it does not show, a note whose lines rewrap
-    /// to more than its rect holds grows ([`Form::flowed`]). [`draw`](fn@super::draw) does this itself.
+    /// to more than its rect holds grows, and one that [`shrinks`](Item::shrinks) takes only the
+    /// rows it draws ([`Form::flowed`]). [`draw`](fn@super::draw) does this itself.
     pub fn lay_out_notes(&self, text: &TextRenderer, s: i32, px: u32) {
         self.rendered.flow.borrow_mut().clear();
         if self.view.is_none() {
@@ -161,7 +161,7 @@ impl Form {
                 let text = item_text(text, it);
                 let grow =
                     shown_note(text, it, lines, width, px).len() as i32 * LINE_H - it.rect.height;
-                (grow > 0).then_some((i, grow))
+                (grow > 0 || (grow < 0 && it.shrinks)).then_some((i, grow))
             })
             .collect();
         *self.rendered.flow.borrow_mut() = flow;

@@ -318,6 +318,48 @@ fn a_note_draws_its_short_wording_when_its_text_needs_more_rows_than_its_rect() 
     assert_eq!(ink(200, long, None).len(), 24, "one pixel per glyph");
 }
 
+#[test]
+fn a_shrinking_note_takes_only_its_rows_and_its_group_shrinks_with_it() {
+    let theme = Theme::default();
+    let text = TextRenderer::stub(11, |_| 8);
+    let build = |shrinks: bool, note: &[&str]| {
+        let lines = Item::lines("note", Rect::new(10, 20, 120, 3 * LINE_H), note);
+        let mut f = Form::new(vec![
+            Item::group("group", Rect::new(4, 4, 140, 20 + 3 * LINE_H + 8), "Group"),
+            if shrinks { lines.shrinks() } else { lines },
+            Item::check("after", 10, 20 + 3 * LINE_H + 16, "After"),
+        ]);
+        f.view = Some(View {
+            rect: Rect::new(0, 0, 200, 120),
+            keep: &[],
+        });
+        let mut c = Canvas::new(200, 120);
+        draw(&mut c, &text, &theme.paint(), &f, false, 11);
+        f
+    };
+    let f = build(true, &["aaaa bbbb"]);
+    let shrink = 2 * LINE_H;
+    assert_eq!(f.rect("note"), Some(Rect::new(10, 20, 120, LINE_H)));
+    assert_eq!(
+        f.rect("group"),
+        Some(Rect::new(4, 4, 140, 20 + 3 * LINE_H + 8 - shrink))
+    );
+    assert_eq!(
+        f.rect("after").map(|r| r.y),
+        Some(20 + 3 * LINE_H + 16 - shrink)
+    );
+    assert_eq!(
+        build(true, &[]).rect("note"),
+        Some(Rect::new(10, 20, 120, 0)),
+        "an empty note takes no rows"
+    );
+    assert_eq!(
+        build(false, &["aaaa bbbb"]).rect("note"),
+        Some(Rect::new(10, 20, 120, 3 * LINE_H)),
+        "a note that does not shrink keeps its rows"
+    );
+}
+
 /// A form set in the second dialog font draws its items in it; the
 /// same form in the UI font draws the UI font's.
 #[test]

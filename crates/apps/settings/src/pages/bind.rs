@@ -779,8 +779,9 @@ pub fn write_form(form: &mut Form, s: &Settings) {
             }
             (Bind::Flag(_, at), Control::Check { checked, .. }) => *checked = *at.get(s),
             (Bind::Flag(_, at), Control::Combo(c)) => c.selected = usize::from(*at.get(s)),
-            (Bind::Choice(_, at), Control::Combo(c)) => {
+            (Bind::Choice(_, at), Control::Combo(c)) if c.enabled => {
                 // A value the list does not offer (a theme that went away) joins it rather than being dropped.
+                // A greyed list keeps the row its page picked (no theme installed).
                 c.select_value(at.get(s));
             }
             (Bind::ChoiceOrDefault(_, at, fixed), Control::Combo(c)) => {

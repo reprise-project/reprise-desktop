@@ -536,6 +536,9 @@ pub fn draw(
             if focused {
                 draw_focus_ring(c, p, bs, cs.hilight.inverted());
             }
+        } else if picked {
+            c.fill_rect(bs, cs.gray_text);
+            text.draw(c, bs, &label, false, cs.button_face, Align::Left, px);
         } else {
             text.draw(c, bs, &label, false, ink, Align::Left, px);
         }
@@ -1532,6 +1535,44 @@ mod tests {
         let b = l.number_box(cal.cell_of(3), text.measure("3", false, 11));
         assert_eq!(c.get(b.x - 1, b.y - 1), cs.hilight.argb());
         assert_eq!(c.get(b.x, b.y), cs.window.argb());
+    }
+
+    #[test]
+    fn a_greyed_calendar_marks_the_picked_day_in_gray_text_at_scale_1_and_2() {
+        crate::pins::fonts();
+        use crate::interface::Interface;
+        let text = TextRenderer::load(&FontConfig::default());
+        let mut cal = Calendar::new(2026, 9, Some(24), 0);
+        cal.today = Some((2026, 9, 24));
+        cal.enabled = false;
+        let mut got = Vec::new();
+        for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            for s in [1, 2] {
+                let theme = crate::interfaces::theme_for(i).scaled(s);
+                let cs = &theme.colors;
+                let l = layout(Rect::new(4, 4, W, H), &theme.controls());
+                let px = 11 * s as u32;
+                let mut c = Canvas::new(((W + 8) * s) as u32, ((H + 8) * s) as u32);
+                c.fill_rect(c.bounds(), cs.button_face);
+                let p = theme.paint();
+                draw(&mut c, &text, &p, &cal, &l, false, None, px);
+                let b = l
+                    .number_box(cal.cell_of(24), text.measure("24", false, px) / s)
+                    .scaled(s);
+                assert_eq!(
+                    c.get(b.x, b.y),
+                    cs.gray_text.argb(),
+                    "{i:?} @{s}: the picked day sits on gray_text"
+                );
+                assert!(
+                    (b.y..b.bottom())
+                        .any(|y| (b.x..b.right()).any(|x| c.get(x, y) == cs.button_face.argb())),
+                    "{i:?} @{s}: its number is button_face"
+                );
+                got.push((format!("{i:?} {s}"), crate::pins::fnv(&c)));
+            }
+        }
+        crate::pins::check("controls/calendar_greyed_pick", &got);
     }
 
     #[test]

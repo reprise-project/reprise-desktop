@@ -203,6 +203,25 @@ fn a_reader_scrolls_a_dropped_row_in_and_the_highlight_stays() {
 }
 
 #[test]
+fn a_reader_hears_each_row_s_place_in_the_list() {
+    use crate::access::{ROOT, Tree, heard_place};
+    let names: Vec<String> = (0..8).map(|i| format!("Row {i}")).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let mut c = Combo::new(&names, 0, 8);
+    let text = TextRenderer::load(&FontConfig::default());
+    let lay = layout(
+        &c,
+        Rect::new(10, 10, 120, COMBO_H),
+        &ControlMetrics::CLASSIC,
+    );
+    assert!(c.toggle());
+    let mut tree = Tree::window("", (200, 300));
+    access(&c, &lay, &text, 11, &mut tree, ROOT, "combo", "Name");
+    let third = tree.find(Role::ListBoxOption, "Row 2").unwrap();
+    assert_eq!(heard_place(&tree, third), (Some(3), Some(8)));
+}
+
+#[test]
 fn a_combo_carries_its_picked_rows_text_as_its_value() {
     use crate::access::{ROOT, Tree};
     let mut c = Combo::new(&["Slate", "Sky", "Rose"], 1, 8);

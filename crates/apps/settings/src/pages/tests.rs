@@ -587,13 +587,8 @@ fn wrapped(text: &TextRenderer, lines: &[String], r: Rect, px: u32) -> Vec<Strin
     wrapped
 }
 
-/// In every look, the Search, Screen Capture and Magnifier key notes draw their whole sentence
-/// wherever it fits their rows at the page's width, on fewer rows on a wide page, and their
-/// shorter wording where long keys make it too long.
-#[test]
-fn a_key_note_keeps_its_long_sentence_where_it_fits_its_page() {
-    use reprisekit::interface::Interface;
-    reprisekit::pins::fonts();
+/// Page `p` at `a` with its key note filled from `binds`: Search, Screen Capture or Magnifier.
+fn key_note_page(p: Page, a: Area, binds: &[Shortcut]) -> Form {
     let src = registry::Sources {
         icon_themes: &[],
         gtk_themes: &[],
@@ -606,26 +601,94 @@ fn a_key_note_keeps_its_long_sentence_where_it_fits_its_page() {
         heads: &[],
         smooth_w: SMOOTH_W,
     };
-    let page = |p: Page, a: Area, binds: &[Shortcut]| -> Form {
-        let mut form = match p {
-            Page::ScreenCapture => {
-                let s = Settings {
-                    shortcuts: binds.to_vec(),
-                    ..Settings::default()
-                };
-                return crate::capturepage::page(&s, a);
-            }
-            _ => registry::build(p, &src, a),
-        };
-        match p {
-            Page::Search => {
-                let (note, short) = search_note(binds);
-                form.set_note(SEARCH_NOTE, note, short);
-            }
-            _ => crate::magnifierpage::show_keys(&mut form, binds),
+    let mut form = match p {
+        Page::ScreenCapture => {
+            let s = Settings {
+                shortcuts: binds.to_vec(),
+                ..Settings::default()
+            };
+            return crate::capturepage::page(&s, a);
         }
-        form
+        _ => registry::build(p, &src, a),
     };
+    match p {
+        Page::Search => {
+            let (note, short) = search_note(binds);
+            form.set_note(SEARCH_NOTE, note, short);
+        }
+        _ => crate::magnifierpage::show_keys(&mut form, binds),
+    }
+    form
+}
+
+/// On a wide page the Search, Screen Capture and Magnifier key notes take only the rows they
+/// draw: their group ends that much sooner and what follows moves up.
+#[test]
+fn a_key_note_on_a_wide_page_gives_back_the_rows_it_does_not_draw() {
+    use reprisekit::classic::widgets::LINE_H;
+    reprisekit::pins::fonts();
+    let theme = Theme::default();
+    let text = TextRenderer::load(&theme.fonts);
+    let px = theme.fonts.size_px;
+    let wide = Area {
+        w: Area::W_MAX,
+        ..Area::MIN
+    };
+    let notes = [
+        (Page::Search, SEARCH_NOTE, Some("launcher_search_group")),
+        (Page::ScreenCapture, crate::capturepage::RECORD_NOTE, None),
+        (Page::MagnifierFilters, "mag_note", Some("mag_group")),
+    ];
+    for (p, id, group) in notes {
+        let mut form = key_note_page(p, wide, &Settings::default().shortcuts);
+        form.view = Some(form::View {
+            rect: Rect::new(0, 0, Area::W_MAX + 40, 560),
+            keep: &[],
+        });
+        let mut c = Canvas::new(Area::W_MAX as u32 + 40, 560);
+        form::draw(&mut c, &text, &theme.paint(), &form, false, px);
+        let note = form.item(id).unwrap();
+        let Control::Lines(lines) = &note.control else {
+            panic!("{id} is a note");
+        };
+        let rows =
+            reprisekit::text::wrap(text.dialog(form.font), &lines[0], note.rect.width, px).len();
+        let gave = note.rect.height - rows as i32 * LINE_H;
+        assert!(gave > 0, "{id} draws fewer rows than it was built with");
+        let r = form.rect(id).unwrap();
+        assert_eq!(r.height, rows as i32 * LINE_H, "{id} takes {rows} rows");
+        if let Some(g) = group {
+            let built = form.item(g).unwrap().rect;
+            let now = form.rect(g).unwrap();
+            assert_eq!(
+                (now.y, now.height),
+                (built.y, built.height - gave),
+                "{g} ends {gave} px sooner"
+            );
+        }
+        for it in form
+            .items
+            .iter()
+            .filter(|it| it.rect.y >= note.rect.bottom())
+        {
+            assert_eq!(
+                form.rect(it.id).map(|r| r.y),
+                Some(it.rect.y - gave),
+                "{} moves up {gave} px",
+                it.id
+            );
+        }
+    }
+}
+
+/// In every look, the Search, Screen Capture and Magnifier key notes draw their whole sentence
+/// wherever it fits their rows at the page's width, on fewer rows on a wide page, and their
+/// shorter wording where long keys make it too long.
+#[test]
+fn a_key_note_keeps_its_long_sentence_where_it_fits_its_page() {
+    use reprisekit::interface::Interface;
+    reprisekit::pins::fonts();
+    let page = key_note_page;
     let wide = Area {
         w: Area::W_MAX,
         ..Area::MIN

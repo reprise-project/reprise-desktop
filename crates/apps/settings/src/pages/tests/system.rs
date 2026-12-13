@@ -1,9 +1,10 @@
 use super::*;
-use crate::pages::system::NOTIFICATION_SOUND;
+use crate::pages::system::{NOTIFICATION_SOUND, SOUND_THEME_NOTE};
 use reprisebus::airplane;
 
 /// The Audio Devices button keeps to the column's left under its note, so a page scrolled
-/// sideways still shows it; the groups follow it down.
+/// sideways still shows it; the groups follow it down. The theme group holds two rows for the
+/// note a page without a sound theme shows, which gives back the rows it does not draw.
 #[test]
 fn the_sound_page_geometry() {
     let s = built();
@@ -15,20 +16,81 @@ fn the_sound_page_geometry() {
     assert_eq!(rect(&s, p, AUDIO_DEVICES), Rect::new(20, 76, 110, 23));
     assert_eq!(
         rect(&s, p, "sound_theme_group"),
-        Rect::new(20, 109, 358, 52)
+        Rect::new(20, 109, 358, 78)
     );
     assert_eq!(rect(&s, p, "sound_theme_label"), Rect::new(GX, 135, 80, 13));
     assert_eq!(rect(&s, p, "sound_theme"), Rect::new(116, 131, 200, 21));
+    assert_eq!(rect(&s, p, SOUND_THEME_NOTE), Rect::new(GX, 157, 334, 26));
     assert_eq!(
         rect(&s, p, "sound_events_group"),
-        Rect::new(20, 171, 358, 72)
+        Rect::new(20, 197, 358, 72)
     );
-    assert_eq!(rect(&s, p, "bell"), Rect::new(GX, 193, 13, 13));
-    assert_eq!(rect(&s, p, "sound_events"), Rect::new(GX, 217, 13, 13));
-    assert_eq!(rect(&s, p, "volume_group"), Rect::new(20, 253, 358, 74));
-    assert_eq!(rect(&s, p, "allow_boost"), Rect::new(GX, 275, 13, 13));
-    assert_eq!(rect(&s, p, "allow_boost_note").y, 295);
+    assert_eq!(rect(&s, p, "bell"), Rect::new(GX, 219, 13, 13));
+    assert_eq!(rect(&s, p, "sound_events"), Rect::new(GX, 243, 13, 13));
+    assert_eq!(rect(&s, p, "volume_group"), Rect::new(20, 279, 358, 74));
+    assert_eq!(rect(&s, p, "allow_boost"), Rect::new(GX, 301, 13, 13));
+    assert_eq!(rect(&s, p, "allow_boost_note").y, 321);
     inside_page(&s, p);
+}
+
+/// With no sound theme installed the list greys on its one "(None installed)" row, adds no
+/// row for the configured theme, and the note names the package; once themes are read the list
+/// lights with the configured theme picked, the note empties and the groups under it move up.
+#[test]
+fn a_sound_page_without_a_sound_theme_says_none_is_installed() {
+    let text = TextRenderer::load(&FontConfig::default());
+    let px = Theme::default().fonts.size_px;
+    let want = Settings::default();
+    assert_eq!(want.sound_theme, "freedesktop");
+    let mut s = registry::sheet(
+        &want,
+        &registry::Sources {
+            icon_themes: &[],
+            gtk_themes: &[],
+            qt_tools: false,
+            cursor_themes: &[],
+            sound_themes: &[],
+            layouts: &[],
+            models: &[],
+            system_layout: "us",
+            heads: &[],
+            smooth_w: SMOOTH_W,
+        },
+    );
+    let p = Page::Sound;
+    let id = "sound_theme";
+    assert_eq!(rows(&s, p, id), (vec!["(None installed)".into()], 0));
+    assert!(!enabled_on(&s, p, id));
+    assert!(!enabled_on(&s, p, "sound_theme_label"));
+    assert_eq!(
+        lines(&s, p, SOUND_THEME_NOTE),
+        ["No sound theme is installed. Install sound-theme-freedesktop to hear event sounds."]
+    );
+    let shown = |s: &PropSheet, id: &str| {
+        let page = &s.pages[p.index()];
+        page.lay_out_notes(&text, 1, px);
+        page.flowed(page.item(id).unwrap())
+    };
+    let missing = shown(&s, "sound_events_group").y;
+
+    let themes = sound_themes();
+    let page = &mut s.pages[p.index()];
+    page.refill_lists(&sound(Area::MIN, &themes));
+    show_sound_themes(page, true);
+    write_form(page, &want);
+    assert_eq!(rows(&s, p, id), (themes.clone(), 0));
+    assert!(enabled_on(&s, p, id));
+    assert!(lines(&s, p, SOUND_THEME_NOTE).is_empty());
+    let installed = shown(&s, "sound_events_group").y;
+    assert_eq!(
+        installed,
+        rect(&s, p, "sound_events_group").y - 26,
+        "the empty note gives back both its rows"
+    );
+    assert!(
+        installed < missing,
+        "the note's rows show while it is filled"
+    );
 }
 
 #[test]

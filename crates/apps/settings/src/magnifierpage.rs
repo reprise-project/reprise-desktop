@@ -124,7 +124,8 @@ pub fn page(a: Area) -> Form {
             MAG_NOTE,
             Rect::new(GX, MAG_TOP + 42, gw, NOTE_LINES as i32 * LINE_H),
             Control::Lines(Vec::new()),
-        ),
+        )
+        .shrinks(),
         group(
             a,
             "motion_group",
@@ -189,7 +190,7 @@ pub fn show_reader(page: &mut Form, installed: bool, running: bool, at_logon: bo
 }
 
 const MAG_NOTE: &str = "mag_note";
-/// The zoom note's rows.
+/// The most rows the zoom note takes.
 const NOTE_LINES: usize = 3;
 
 /// Fill the notes that name keys: the zoom keys' and the screen reader's.

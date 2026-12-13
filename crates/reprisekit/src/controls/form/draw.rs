@@ -38,21 +38,23 @@ use super::layout::{
 };
 use super::{Control, Form, Light};
 
-/// The scheme a greyed field's value is inked in: `None` for a live field or when the look keeps `button_text`.
+/// The scheme a greyed field's value is inked in: `None` for a live field or when the style keeps
+/// `button_text`. Classic inks `gray_text`.
 pub(crate) fn greyed_field_scheme(p: &Paint, enabled: bool) -> Option<ColorScheme> {
-    (!enabled)
-        .then(|| p.look.style())
-        .flatten()
-        .and_then(|st| {
-            st.text_color(
-                crate::style::Part::EditBorder,
-                crate::style::State::Disabled,
-            )
-        })
-        .map(|ink| ColorScheme {
-            button_text: ink,
-            ..p.cs.clone()
-        })
+    if enabled {
+        return None;
+    }
+    let ink = match p.look.style() {
+        Some(st) => st.text_color(
+            crate::style::Part::EditBorder,
+            crate::style::State::Disabled,
+        )?,
+        None => p.cs.gray_text,
+    };
+    Some(ColorScheme {
+        button_text: ink,
+        ..p.cs.clone()
+    })
 }
 
 impl Form {
