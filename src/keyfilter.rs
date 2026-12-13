@@ -1,6 +1,6 @@
 //! StickyKeys, SlowKeys and BounceKeys (`[accessibility]`): the filter every key passes before `keyroute`, so the aids reach clients and the compositor's binds alike.
 //!
-//! [`KeyFilter`] is the pure part. BounceKeys drops a press of the key last let go when it comes within the delay, before anything else sees it. SlowKeys holds a press back until it has been down for the delay; a key let go sooner never happens. StickyKeys turns a lone tap of Shift, Ctrl, Alt or Super into a latch the next key picks up (a second tap locks it, with `sticky_lock`). The shortcuts: Shift pressed five times and right Shift held eight seconds offer either aid or turn it off; left Alt+left Shift+Num Lock is MouseKeys' shortcut (MouseKeys itself is `mousekeys`).
+//! [`KeyFilter`] is the pure part. BounceKeys drops a press of the key last let go when it comes within the delay, before anything else sees it. SlowKeys holds a press back until it has been down for the delay; a key let go sooner never happens. StickyKeys turns a lone tap of Shift, Ctrl, Alt or Super into a latch the next key picks up (a second tap locks it, with `sticky_lock`). The shortcuts: Shift pressed five times and right Shift held eight seconds offer either aid or turn it off; left Alt+left Shift+Num Lock is MouseKeys' shortcut (MouseKeys itself is `mousekeys`), and Super+Alt+H High Contrast's (`highcontrast`).
 //!
 //! The host puts the latched and locked modifiers into the seat keyboard's xkb *latched* mask, so binds and the focused client (`wl_keyboard.modifiers`) see them (`State::sync_aids`).
 
@@ -135,6 +135,8 @@ pub struct Key {
     /// shortcut.
     pub left: bool,
     pub num_lock: bool,
+    /// H with Super and Alt held and no other modifier: the High Contrast shortcut.
+    pub high_contrast: bool,
     pub pressed: bool,
 }
 
@@ -151,6 +153,8 @@ pub enum Notice {
     Prompt(Aid),
     /// The filter turned this aid off (its shortcut, or two keys at once).
     Off(Aid),
+    /// The High Contrast shortcut: ask whether to switch High Contrast.
+    HighContrast,
 }
 
 /// What the host does besides the verdict.
@@ -174,7 +178,7 @@ pub struct KeyFilter {
     right_shift_since: Option<u64>,
     /// Left Shift and left Alt keys down: (keycode, `MOD_*` bit).
     left_down: Vec<(u32, u32)>,
-    /// The Num Lock that made the MouseKeys shortcut, whose release is
+    /// The Num Lock or H that made the MouseKeys or High Contrast shortcut, whose release is
     /// swallowed with it.
     eaten: Option<u32>,
     /// SlowKeys: presses waiting out the delay, with when they went down.
@@ -340,8 +344,8 @@ impl KeyFilter {
     }
 
     /// The shortcuts watch the keys as they are pressed, before SlowKeys.
-    /// True: the key made the MouseKeys shortcut (or is the release of
-    /// the one that did) and is swallowed, so Num Lock stays as it was.
+    /// True: the key made the MouseKeys or High Contrast shortcut (or is the release of the one
+    /// that did) and is swallowed, so Num Lock stays as it was and no program types the H.
     fn shortcuts(&mut self, k: Key, now: u64, fx: &mut Effects) -> bool {
         if !k.pressed {
             self.down.retain(|&c| c != k.code);
@@ -366,9 +370,13 @@ impl KeyFilter {
             self.left_down.push((k.code, bit));
         }
         if k.num_lock && self.cfg.shortcuts && self.mouse_chord(k.code) {
-            self.shift_run = (0, now);
-            self.eaten = Some(k.code);
+            self.chord_taken(k.code, now, fx);
             self.shortcut(Aid::MouseKeys, fx);
+            return true;
+        }
+        if k.high_contrast && self.cfg.high_contrast_shortcut {
+            self.chord_taken(k.code, now, fx);
+            fx.notice = Some(Notice::HighContrast);
             return true;
         }
         self.right_shift_since = (k.right_shift && alone).then_some(now);
@@ -389,6 +397,23 @@ impl KeyFilter {
             self.shortcut(Aid::StickyKeys, fx);
         }
         false
+    }
+
+    /// Key `code` finished a shortcut and is swallowed: StickyKeys counts the modifiers held for
+    /// it as used and drops the latched ones, as for any other key.
+    fn chord_taken(&mut self, code: u32, now: u64, fx: &mut Effects) {
+        self.shift_run = (0, now);
+        self.eaten = Some(code);
+        if !self.cfg.sticky_keys {
+            return;
+        }
+        if !self.held.is_empty() {
+            self.used = true;
+        }
+        if self.latched != 0 {
+            self.latched = 0;
+            fx.mods_changed = true;
+        }
     }
 
     /// Whether Num Lock (`num_lock`) going down now makes the MouseKeys
@@ -519,7 +544,7 @@ pub struct KeyAids {
     resync: bool,
     /// A shortcut's prompt, asked by `aids_after_key` so the key that
     /// asked for it does not land in it.
-    prompt: Option<Aid>,
+    prompt: Option<Notice>,
     /// Where each key SlowKeys holds came from, so its accepted press comes back under that
     /// source.
     held_from: Vec<(u32, InputSource)>,
@@ -554,6 +579,10 @@ impl State {
             right_shift: k.syms.contains(&KEY_Shift_R),
             left: k.syms.iter().any(|&s| s == KEY_Shift_L || s == KEY_Alt_L),
             num_lock: k.syms.contains(&KEY_Num_Lock),
+            high_contrast: k.mods == MOD_LOGO | MOD_ALT
+                && (k.lower.contains(&KEY_h) || k.place == Some(KEY_h))
+                && !self.key_input.inhibit.active()
+                && !self.inputproto.gated(),
             pressed: k.pressed,
         };
         let now = self.aids_now();
@@ -581,11 +610,19 @@ impl State {
             self.sync_aids();
             self.redraw_taskbars();
         }
-        if let Some(aid) = self.key_input.aids.prompt.take()
+        if let Some(prompt) = self.key_input.aids.prompt.take()
             && !self.console_locked()
         {
             let settings = !self.env.refuses_programs;
-            self.open_dialog(crate::dialog::Dialog::key_aid_prompt(aid, settings));
+            let dialog = match prompt {
+                Notice::Prompt(aid) => crate::dialog::Dialog::key_aid_prompt(aid, settings),
+                Notice::HighContrast => crate::dialog::Dialog::high_contrast_prompt(
+                    !crate::highcontrast::is_on(&self.config),
+                    settings,
+                ),
+                Notice::Off(_) => return,
+            };
+            self.open_dialog(dialog);
         }
     }
 
@@ -673,7 +710,9 @@ impl State {
             });
         }
         match fx.notice {
-            Some(Notice::Prompt(aid)) => self.key_input.aids.prompt = Some(aid),
+            Some(n @ (Notice::Prompt(_) | Notice::HighContrast)) => {
+                self.key_input.aids.prompt = Some(n)
+            }
             Some(Notice::Off(aid)) => {
                 log::info!("{} turned off from the keyboard", aid.name());
                 self.store_aid(aid, false);
@@ -778,6 +817,7 @@ mod tests {
     const A: u32 = 38;
     const B: u32 = 56;
     const NUMLOCK: u32 = 77;
+    const H: u32 = 43;
     const EV_LEFTSHIFT: u32 = 42;
     const EV_S: u32 = 31;
 
@@ -795,6 +835,7 @@ mod tests {
             right_shift: code == RSHIFT,
             left: code == LSHIFT || code == ALT,
             num_lock: code == NUMLOCK,
+            high_contrast: false,
             pressed,
         }
     }
@@ -1251,6 +1292,70 @@ mod tests {
         let fx = f.key(key(NUMLOCK, true), 1020).1;
         assert_eq!(fx.notice, Some(Notice::Off(Aid::MouseKeys)));
         assert!(!f.config().mouse_keys);
+    }
+
+    #[test]
+    fn the_high_contrast_shortcut_asks_while_its_box_is_ticked() {
+        let mut f = KeyFilter::default();
+        f.configure(&AccessibilityConfig {
+            shortcuts: false,
+            ..Default::default()
+        });
+        let chord = |pressed| Key {
+            high_contrast: pressed,
+            ..key(H, pressed)
+        };
+        f.key(key(SUPER, true), 0);
+        f.key(key(ALT, true), 10);
+        let (v, fx) = f.key(chord(true), 20);
+        assert_eq!(v, Verdict::Swallow, "no program types the H");
+        assert_eq!(fx.notice, Some(Notice::HighContrast));
+        assert_eq!(f.key(chord(false), 60).0, Verdict::Swallow);
+        f.key(key(ALT, false), 70);
+        f.key(key(SUPER, false), 80);
+
+        f.configure(&AccessibilityConfig {
+            high_contrast_shortcut: false,
+            ..Default::default()
+        });
+        f.key(key(SUPER, true), 1000);
+        f.key(key(ALT, true), 1010);
+        let (v, fx) = f.key(chord(true), 1020);
+        assert_eq!((v, fx.notice), (Verdict::Pass, None));
+    }
+
+    #[test]
+    fn the_high_contrast_shortcut_leaves_no_sticky_modifier_behind() {
+        let mut f = KeyFilter::default();
+        f.configure(&AccessibilityConfig {
+            sticky_keys: true,
+            sticky_two_keys_off: false,
+            ..Default::default()
+        });
+        let chord = |pressed| Key {
+            high_contrast: pressed,
+            ..key(H, pressed)
+        };
+        f.key(key(SUPER, true), 0);
+        f.key(key(ALT, true), 10);
+        assert_eq!(f.key(chord(true), 20).1.notice, Some(Notice::HighContrast));
+        f.key(chord(false), 60);
+        f.key(key(ALT, false), 70);
+        f.key(key(SUPER, false), 80);
+        assert_eq!((f.latched(), f.locked()), (0, 0), "held for the chord");
+
+        tap(&mut f, SUPER, 1000);
+        tap(&mut f, ALT, 1100);
+        assert_eq!(f.latched(), MOD_LOGO | MOD_ALT);
+        let (v, fx) = f.key(chord(true), 1200);
+        assert_eq!(
+            (v, fx.notice),
+            (Verdict::Swallow, Some(Notice::HighContrast))
+        );
+        assert!(fx.mods_changed);
+        assert_eq!(f.latched(), 0, "the chord takes the latches");
+        f.key(chord(false), 1250);
+        assert_eq!((f.latched(), f.locked()), (0, 0));
     }
 
     #[test]

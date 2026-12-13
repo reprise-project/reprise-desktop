@@ -117,6 +117,10 @@ impl State {
                 self.set_aid(aid, true);
                 self.aid_switched(aid, true);
             }
+            Outcome::HighContrast(on) => {
+                self.close_dialog();
+                self.set_high_contrast(on);
+            }
             Outcome::TrayChoices(c) => {
                 self.close_dialog();
                 crate::tray::apply_choices(self, c);

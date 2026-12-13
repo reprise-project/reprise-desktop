@@ -382,6 +382,10 @@ pub(super) fn fields() -> Vec<Field> {
             (1, 20),
         ),
         Field::Flag(k("accessibility", "shortcuts"), lens!(key_shortcuts)),
+        Field::Flag(
+            k("accessibility", "high_contrast_shortcut"),
+            lens!(high_contrast_shortcut),
+        ),
         Field::Text(k("accessibility", "color_filter"), lens!(color_filter)),
         Field::Int(
             k("accessibility", "color_filter_intensity"),

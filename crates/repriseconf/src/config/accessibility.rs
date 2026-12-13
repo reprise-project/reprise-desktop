@@ -1,3 +1,6 @@
+use reprisekit::glass::contrast::Contrast;
+use reprisekit::interface::Interface;
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct NightLightConfig {
     pub enabled: bool,
@@ -59,6 +62,11 @@ pub struct AccessibilityConfig {
     /// Milliseconds; the file gives seconds.
     pub bounce_keys_delay: u32,
     pub shortcuts: bool,
+    pub high_contrast_shortcut: bool,
+    /// The High Contrast scheme the shortcut turns on: the last one it turned off.
+    pub high_contrast_scheme: Option<Contrast>,
+    /// The interface and `color_scheme` the shortcut put High Contrast over, which it puts back.
+    pub high_contrast_restore: Option<(Interface, Option<String>)>,
     pub mouse_keys: bool,
     pub mouse_keys_speed: u32,
     /// Milliseconds; the file gives seconds.
@@ -83,6 +91,9 @@ impl Default for AccessibilityConfig {
             bounce_keys: false,
             bounce_keys_delay: 500,
             shortcuts: true,
+            high_contrast_shortcut: true,
+            high_contrast_scheme: None,
+            high_contrast_restore: None,
             mouse_keys: false,
             mouse_keys_speed: 400,
             mouse_keys_acceleration: 1000,

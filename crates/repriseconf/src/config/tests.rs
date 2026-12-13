@@ -564,6 +564,40 @@ fn bounce_keys_visual_bell_and_locate_pointer_parse_and_default_off() {
 }
 
 #[test]
+fn the_high_contrast_shortcut_keys_read_its_switch_scheme_and_restore() {
+    use reprisekit::glass::contrast::Contrast;
+    use reprisekit::interface::Interface;
+    let d = Config::default().accessibility;
+    assert!(d.high_contrast_shortcut);
+    assert_eq!(
+        (d.high_contrast_scheme, d.high_contrast_restore),
+        (None, None)
+    );
+    let c = Config::parse(
+        "[accessibility]\nhigh_contrast_shortcut = false\n\
+         high_contrast_scheme = \"High Contrast White\"\n\
+         high_contrast_restore = \"blue\"\nhigh_contrast_restore_scheme = \"Brick\"\n",
+    )
+    .unwrap()
+    .accessibility;
+    assert!(!c.high_contrast_shortcut);
+    assert_eq!(c.high_contrast_scheme, Some(Contrast::White));
+    assert_eq!(
+        c.high_contrast_restore,
+        Some((Interface::Blue, Some("Brick".into())))
+    );
+    for bad in [
+        "high_contrast_scheme = \"Brick\"",
+        "high_contrast_restore = \"aqua\"",
+    ] {
+        assert!(
+            Config::parse(&format!("[accessibility]\n{bad}\n")).is_err(),
+            "{bad} is refused"
+        );
+    }
+}
+
+#[test]
 fn the_key_aids_are_off_with_their_shortcuts_on_by_default() {
     let d = Config::default().accessibility;
     assert!(!d.sticky_keys && !d.slow_keys);

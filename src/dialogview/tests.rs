@@ -712,6 +712,10 @@ fn every_dialog(h: &Harness) -> Vec<(&'static str, Dialog)> {
             Dialog::key_aid_prompt(crate::keyfilter::Aid::StickyKeys, true),
         ),
         (
+            "high_contrast_prompt",
+            Dialog::high_contrast_prompt(true, true),
+        ),
+        (
             "end_program",
             Dialog::end_program("foot", crate::hang::Proc::bare(4321)),
         ),
@@ -1232,6 +1236,7 @@ fn message_boxes_publish_an_alert_dialog_and_other_dialogs_a_dialog() {
         "confirm_delete_icons",
         "confirm_delete_start_row",
         "key_aid_prompt",
+        "high_contrast_prompt",
         "end_program",
         "ask_run",
         "ask_open",

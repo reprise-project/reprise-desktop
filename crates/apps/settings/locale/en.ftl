@@ -501,6 +501,7 @@ pages-input-use-bouncekeys = Use &BounceKeys
 pages-input-ignore-a-key-pressed-again-within = &Ignore a key pressed again within:
 pages-input-bouncekeys-delay = BounceKeys delay
 pages-input-use-the-keyboard-shortcuts = Use the keyboard s&hortcuts
+pages-input-high-contrast-shortcut = { $keys }: High &Contrast on and off
 pages-input-key-aid-shortcuts = { $shift } 5 times: StickyKeys. Right { $shift } held 8 seconds: SlowKeys. Left { $alt }+left { $shift }+{ $num_lock }: MouseKeys.
 pages-input-shorter = Shorter
 pages-input-longer = Longer
