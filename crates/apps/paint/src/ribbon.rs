@@ -432,7 +432,7 @@ impl Paint {
                 .enabled(live)
                 .tip(tr!("tip-size")),
         ];
-        let pal = self.palette();
+        let pal = self.palette(ctx);
         let colors = vec![
             Command::new(COLOR_1, tr!("ribbon-color-1"), Kind::Toggle(!self.slot2))
                 .size(Size::Large)

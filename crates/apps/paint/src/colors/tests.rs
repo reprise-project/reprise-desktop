@@ -71,7 +71,7 @@ fn edit_colors_defines_a_custom_colour_that_ok_sets_and_paint_keeps() {
     assert!(p.edit_colors.is_none());
     assert_eq!(p.doc.primary, picked.argb());
     assert_eq!(p.wells[0], picked, "the black well takes the colour");
-    assert_eq!(p.palette().swatches[0].1, colordlg::hex(picked));
+    assert_eq!(p.palette(&ctx).swatches[0].1, colordlg::hex(picked));
 
     let mut again = Paint::new(None);
     again.custom = state::custom_colors(&path);
@@ -85,7 +85,7 @@ fn a_right_double_click_on_a_well_edits_it_as_the_second_colour() {
     let mut ctx = test_ctx();
     let mut p = Paint::new(None);
     let l = p.lay(&ctx);
-    let pal = p.palette();
+    let pal = p.palette(&ctx);
     let red = art::PALETTE.iter().position(|(_, n)| *n == "Red").unwrap();
     let at = mid(palette::layout(&pal, l.colors).swatches[red]);
     click(&mut p, &mut ctx, MAIN, at, BTN_RIGHT);

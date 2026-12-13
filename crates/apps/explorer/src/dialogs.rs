@@ -63,9 +63,10 @@ pub struct Confirm {
     /// erases it and No leaves it, and a batch of more than one item
     /// adds Yes to All and Cancel. The answers go to this batch.
     pub too_big: Option<reprisefs::bincap::TooBig>,
-    /// Undo stopped at an item its Recycle Bin refuses: Yes undoes this entry again, erasing it,
-    /// while it is still the one Undo reverses next ([`crate::Explorer::undo_with`]).
-    pub undo_erase: Option<reprisefs::undo::EntryId>,
+    /// Asked before an Undo, or after one stopped at an item its Recycle Bin refuses: Yes undoes
+    /// this entry, erasing what a Recycle Bin refuses when set, while it is still the one Undo
+    /// reverses next ([`crate::Explorer::undo_with`]).
+    pub undo: Option<(reprisefs::undo::EntryId, bool)>,
     /// The question before running `paths[0]` (`confirm_scripts`): Run runs a script as the
     /// `ScriptOpen` says, Open in Notepad opens it there.
     pub script: Option<(reprisefs::program::ScriptOpen, reprisefs::program::Asked)>,
@@ -794,7 +795,7 @@ impl Explorer {
             bin,
             focus: None,
             too_big: None,
-            undo_erase: None,
+            undo: None,
             script: None,
             mount: false,
             job: None,
@@ -836,7 +837,7 @@ impl Explorer {
             bin: None,
             focus: None,
             too_big: None,
-            undo_erase: None,
+            undo: None,
             script: None,
             mount: false,
             job: Some(asked),
@@ -892,7 +893,7 @@ impl Explorer {
             bin: None,
             focus: None,
             too_big: None,
-            undo_erase: None,
+            undo: None,
             script: None,
             mount: false,
             job: None,
@@ -962,7 +963,7 @@ impl Explorer {
             bin: None,
             focus: None,
             too_big: None,
-            undo_erase: None,
+            undo: None,
             script: Some((open, asked)),
             mount: false,
             job: None,
@@ -1660,9 +1661,9 @@ impl Explorer {
                     None => Reply::redraw_all(),
                 },
                 Some(Dialog::Confirm(Confirm {
-                    undo_erase: Some(entry),
+                    undo: Some((entry, erase)),
                     ..
-                })) => self.undo_with(entry, true, ctx),
+                })) => self.undo_with(entry, erase, ctx),
                 Some(Dialog::Confirm(Confirm {
                     bin: Some(items), ..
                 })) => self.erase_from_bin(items, ctx),

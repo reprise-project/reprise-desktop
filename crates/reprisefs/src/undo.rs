@@ -218,6 +218,23 @@ impl Undoable {
         }
     }
 
+    /// The copies and shortcuts Undo Copy sends to the Recycle Bin; none for an entry Undo names
+    /// otherwise, such as a Restore that put a file back.
+    pub fn landed_copies(&self) -> Vec<&Path> {
+        fn copies<'a>(u: &'a Undoable, out: &mut Vec<&'a Path>) {
+            match u {
+                Undoable::Copied(p, _) => out.push(p),
+                Undoable::Batch(items) => items.iter().for_each(|i| copies(i, out)),
+                _ => {}
+            }
+        }
+        let mut out = Vec::new();
+        if self.label() == Some(Label::Copy) {
+            copies(self, &mut out);
+        }
+        out
+    }
+
     /// Whether reversing it acts on `path`, on an item inside it or on a folder holding it. A
     /// path inside a moved or renamed folder is not one: that folder moves back with or without it.
     fn touches(&self, path: &Path) -> bool {

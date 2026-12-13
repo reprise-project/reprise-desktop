@@ -486,7 +486,7 @@ impl Paint {
                     return Reply::redraw();
                 }
                 if l.colors.contains(x, y) {
-                    let pal = self.palette();
+                    let pal = self.palette(ctx);
                     if let Some(i) = palette::hit(&palette::layout(&pal, l.colors), x, y) {
                         let c = self.wells[i].argb();
                         let secondary = button != BTN_LEFT;

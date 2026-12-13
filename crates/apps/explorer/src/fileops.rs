@@ -1709,6 +1709,18 @@ impl Explorer {
         erase: bool,
         ctx: &mut Ctx,
     ) -> Reply {
+        self.ask_delete_paths(paths, erase, None, ctx)
+    }
+
+    /// [`Explorer::confirm_delete_paths`]; with `undo`, the question before that Undo entry takes
+    /// back the copies `paths`, whose Yes, or no question, runs the Undo instead of a Delete.
+    fn ask_delete_paths(
+        &mut self,
+        paths: Vec<PathBuf>,
+        erase: bool,
+        undo: Option<reprisefs::undo::EntryId>,
+        ctx: &mut Ctx,
+    ) -> Reply {
         let read = paths.clone();
         let work = move |_: &Gate| {
             // A link to a folder deletes as a file: only the link goes.
@@ -1730,8 +1742,12 @@ impl Explorer {
             move |ex, read, ctx| {
                 let ((fates, confirm), one) = read;
                 let mode = reprisefs::bincap::delete_mode(confirm, &fates, erase);
-                if !mode.ask {
-                    return ex.delete_now(&paths, &mode.erase, ctx);
+                match (mode.ask, undo) {
+                    (false, Some(entry)) => {
+                        return ex.reverse_entry(entry, mode.erases(), false, ctx);
+                    }
+                    (false, None) => return ex.delete_now(&paths, &mode.erase, ctx),
+                    (true, _) => {}
                 }
                 let is_dir = one.as_ref().is_some_and(|(_, d)| *d);
                 let name = match (paths.as_slice(), one) {
@@ -1751,6 +1767,7 @@ impl Explorer {
                 let mut c =
                     ex.delete_question(kind, &name, paths, erase, mode.no_bin, icon, None, None);
                 c.erase_each = mode.erase;
+                c.undo = undo.map(|entry| (entry, erase));
                 ex.raise(Dialog::Confirm(c))
             },
         )
@@ -2534,7 +2551,7 @@ impl Explorer {
             false => self.undo_entry,
         };
         match entry {
-            Some(entry) => self.reverse_entry(entry, false, redo, ctx),
+            Some(entry) => self.start_reverse(entry, redo, ctx),
             None if self.undo_edits_pending > 0 => {
                 self.edit_undos(ctx, move |undos| {
                     let ((undo, redone), held) = (undos.heads(), undos.held());
@@ -2542,7 +2559,7 @@ impl Explorer {
                     Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| {
                         ex.sync_undo();
                         match (head, held) {
-                            (Some((entry, _)), None) => ex.reverse_entry(entry, false, redo, ctx),
+                            (Some((entry, _)), None) => ex.start_reverse(entry, redo, ctx),
                             (Some(_), Some(Hold::Undo)) => {
                                 ex.message_box(&tr!("fileops-undo-last-error"), undo_held(), ctx)
                             }
@@ -2554,6 +2571,40 @@ impl Explorer {
             }
             None => Reply::none(),
         }
+    }
+
+    /// [`Explorer::reverse_entry`] of `entry` with nothing erased. An Undo that takes back copies
+    /// still on disk first asks what Delete of those copies asks, and runs on Yes.
+    pub(crate) fn start_reverse(
+        &mut self,
+        entry: reprisefs::undo::EntryId,
+        redo: bool,
+        ctx: &mut Ctx,
+    ) -> Reply {
+        if redo {
+            return self.reverse_entry(entry, false, true, ctx);
+        }
+        self.edit_undos(ctx, move |undos| {
+            let copies: Vec<PathBuf> = undos
+                .top(|id, u| match id == entry {
+                    true => u
+                        .landed_copies()
+                        .into_iter()
+                        .filter(|p| p.symlink_metadata().is_ok())
+                        .map(Path::to_path_buf)
+                        .collect(),
+                    false => Vec::new(),
+                })
+                .unwrap_or_default();
+            Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| {
+                ex.sync_undo();
+                match copies.is_empty() {
+                    true => ex.reverse_entry(entry, false, false, ctx),
+                    false => ex.ask_delete_paths(copies, false, Some(entry), ctx),
+                }
+            })
+        });
+        Reply::redraw()
     }
 
     /// Undo of `entry`, only while it is the top one of the session's history and no undo in any
@@ -2625,7 +2676,7 @@ impl Explorer {
         let mut c =
             self.delete_question(kind, "", Vec::new(), true, BinLack::None, icon, None, None);
         c.text = text;
-        c.undo_erase = Some(entry);
+        c.undo = Some((entry, true));
         self.raise(Dialog::Confirm(c))
     }
 

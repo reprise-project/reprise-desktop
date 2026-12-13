@@ -213,7 +213,10 @@ impl Paint {
         };
         let (boxes_w, palette_h) = match ribbon {
             Some(_) => (0, 0),
-            None => (toolbox::WIDTH, palette::HEIGHT),
+            None => {
+                let k = self.box_unit(ctx);
+                (toolbox::width(k), palette::height(k))
+            }
         };
         let colors = Rect::new(0, h - status_h - palette_h, w, palette_h);
         let tools = Rect::new(0, top, boxes_w, colors.y - top);
@@ -344,8 +347,26 @@ impl Paint {
         self.vscroll.top = scrollbar::held(self.vscroll.top, l.view.height, ph);
     }
 
+    /// The whole step the tool box and colour box grow by: the text's, less while the window is
+    /// too short to show the whole tool box at it.
+    pub(crate) fn box_unit(&self, ctx: &Ctx) -> i32 {
+        let cm = ctx.theme.controls();
+        let status_h = if self.status_bar {
+            statusbar::height(&cm)
+        } else {
+            0
+        };
+        let room = ctx.size.1 - menubar::bar_h(&cm) - status_h;
+        (1..=ctx.theme.text.small())
+            .rev()
+            .find(|&k| toolbox::height_of(TOOLS.len(), k) + palette::height(k) <= room)
+            .unwrap_or(1)
+    }
+
+    /// The tool box with its glyphs drawn at scale `s`, grown with the text by whole steps.
     pub(crate) fn toolbox(&self, s: i32, ctx: &Ctx) -> ToolBox {
-        let tools = self.glyphs.tools(s);
+        let unit = self.box_unit(ctx);
+        let tools = self.glyphs.tools(s * unit);
         let tools = TOOLS
             .iter()
             .zip(tools)
@@ -354,7 +375,7 @@ impl Paint {
                 glyph: Some(g),
             })
             .collect();
-        let (options, option, option_cols) = self.choices(s, ctx);
+        let (options, option, option_cols) = self.choices(s * unit, ctx);
         ToolBox {
             tools,
             current: TOOLS.iter().position(|&t| t == self.tool).unwrap_or(0),
@@ -363,6 +384,7 @@ impl Paint {
             options,
             option_cols,
             option,
+            unit,
         }
     }
 
@@ -453,7 +475,7 @@ impl Paint {
         }
     }
 
-    pub(crate) fn palette(&self) -> Palette {
+    pub(crate) fn palette(&self, ctx: &Ctx) -> Palette {
         Palette {
             swatches: self
                 .wells
@@ -470,6 +492,7 @@ impl Paint {
             rows: 2,
             primary: art::color_of(self.doc.primary),
             secondary: art::color_of(self.doc.secondary),
+            unit: self.box_unit(ctx),
         }
     }
 
@@ -553,7 +576,7 @@ impl Paint {
             let tb = self.toolbox(s, ctx);
             let tlay = toolbox::layout(&tb, l.tools);
             c.in_device_px(|d| toolbox::draw(d, &dev, &tb, &tlay));
-            let pal = self.palette();
+            let pal = self.palette(ctx);
             let play = palette::layout(&pal, l.colors);
             c.in_device_px(|d| palette::draw(d, &dev, &pal, &play));
         }
@@ -753,7 +776,7 @@ impl Paint {
         let menus = self.bar.access(&self.bar_layout(ctx), tree, ROOT);
         let tb = self.toolbox(1, ctx);
         let tools = toolbox::access(&tb, &toolbox::layout(&tb, l.tools), tree, ROOT);
-        let pal = self.palette();
+        let pal = self.palette(ctx);
         palette::access(&pal, &palette::layout(&pal, l.colors), tree, ROOT);
         sizehandles::access(&self.handles(&l), tree, ROOT);
         if let Some((bar, r)) = self.status(&l, ctx) {
@@ -763,8 +786,8 @@ impl Paint {
     }
 }
 
-/// A zoom option's label as a mask in a 32x12 cell, at the 100% font: the tool box and its
-/// options keep their size at every text size.
+/// A zoom option's label as a mask in a 32x12 cell at scale `s`, at the 100% font: the tool box
+/// grows it with the text by whole steps through `s`, as it grows its cells.
 pub(crate) fn zoom_glyph(label: &str, s: i32, ctx: &Ctx) -> Canvas {
     let mut c = Canvas::with_scale(32, 12, s);
     let px = ctx.base_px();

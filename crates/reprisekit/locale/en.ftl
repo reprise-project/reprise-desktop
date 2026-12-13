@@ -360,6 +360,7 @@ calc-key-pi = Pi
 calc-key-e = Euler's number
 calc-key-open = Open parenthesis
 calc-key-close = Close parenthesis
+calc-key-decimal = Decimal separator
 # A trig function on the expression line and in the history; { $operand } is in the angle unit.
 calc-trig = { $unit ->
     [radians] { $func }({ $operand } rad)

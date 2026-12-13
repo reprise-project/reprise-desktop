@@ -130,6 +130,7 @@ fn colours() -> Palette {
         rows: 2,
         primary: Color::rgb(0, 0, 0x80),
         secondary: Color::rgb(0xFF, 0xFF, 0),
+        unit: 1,
     }
 }
 
@@ -155,22 +156,28 @@ pub fn render(scale: i32) -> Canvas {
         options: sizes(scale),
         option_cols: 1,
         option: Some(1),
+        unit: 1,
     };
     let pal = colours();
     let box_h = toolbox::height(&tb);
-    let cell_w = toolbox::WIDTH + GAP + STRIP_W;
+    let cell_w = toolbox::width(1) + GAP + STRIP_W;
     let mut c = Canvas::new(
         ((GAP + looks.len() as i32 * (cell_w + GAP)) * scale) as u32,
-        ((box_h.max(palette::HEIGHT + GAP + VIEW_H) + 2 * GAP) * scale) as u32,
+        ((box_h.max(palette::height(1) + GAP + VIEW_H) + 2 * GAP) * scale) as u32,
     );
     c.fill_rect(c.bounds(), Color::rgb(0x60, 0x60, 0x60));
     for (i, theme) in looks.iter().enumerate() {
         let theme = theme.scaled(scale);
         let p = theme.paint();
         let x = GAP + i as i32 * (cell_w + GAP);
-        let lay = toolbox::layout(&tb, Rect::new(x, GAP, toolbox::WIDTH, box_h));
+        let lay = toolbox::layout(&tb, Rect::new(x, GAP, toolbox::width(1), box_h));
         toolbox::draw(&mut c, &p, &tb, &lay);
-        let strip = Rect::new(x + toolbox::WIDTH + GAP, GAP, STRIP_W, palette::HEIGHT);
+        let strip = Rect::new(
+            x + toolbox::width(1) + GAP,
+            GAP,
+            STRIP_W,
+            palette::height(1),
+        );
         let lay = palette::layout(&pal, strip);
         palette::draw(&mut c, &p, &pal, &lay);
         let view = Rect::new(strip.x, strip.bottom() + GAP, STRIP_W, VIEW_H);

@@ -345,7 +345,7 @@ impl Explorer {
             bin: None,
             focus: None,
             too_big: None,
-            undo_erase: None,
+            undo: None,
             script: None,
             mount: true,
             job: None,

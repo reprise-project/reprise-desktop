@@ -1,5 +1,6 @@
 //! A raster editor's colour box: the primary and secondary colours in a sunken box, then the
-//! swatches in rows of sunken wells. Layout is logical; `draw` scales by `s`.
+//! swatches in rows of sunken wells. Layout is logical and grows by the strip's whole-step `unit`,
+//! frames kept; `draw` scales by `s`.
 
 use crate::access::{self, Tree, accesskit};
 use crate::look::Paint;
@@ -8,8 +9,7 @@ use crate::raster::{Canvas, Rect};
 use crate::theme::Color;
 use accesskit::{NodeId, Role};
 
-/// The height a host reserves for the strip.
-pub const HEIGHT: i32 = 48;
+const HEIGHT: i32 = 48;
 const PAD: i32 = 4;
 const CURRENT: (i32, i32) = (30, 31);
 const CHIP: i32 = 15;
@@ -24,6 +24,9 @@ pub struct Palette {
     pub rows: usize,
     pub primary: Color,
     pub secondary: Color,
+    /// The whole multiple of its 100% size the strip is laid out at, the text's
+    /// [`crate::theme::TextUnits::small`].
+    pub unit: i32,
 }
 
 impl Palette {
@@ -54,31 +57,39 @@ impl Palette {
 pub struct Layout {
     pub bounds: Rect,
     pub current: Rect,
+    pub primary: Rect,
+    pub secondary: Rect,
     pub swatches: Vec<Rect>,
+}
+
+/// The height a host reserves for a strip laid out at `unit`.
+pub fn height(unit: i32) -> i32 {
+    HEIGHT * unit.max(1)
 }
 
 /// The current-colours box at `r`'s left, the swatches right of it, both centred down `r`.
 pub fn layout(pal: &Palette, r: Rect) -> Layout {
+    let u = pal.unit.max(1);
     let rows = pal.rows.max(1) as i32;
     let cols = (pal.swatches.len() as i32 + rows - 1) / rows;
-    let block = CURRENT.1.max(rows * SWATCH);
+    let (cur_w, cur_h, swatch) = (CURRENT.0 * u, CURRENT.1 * u, SWATCH * u);
+    let block = cur_h.max(rows * swatch);
     let y0 = r.y + (r.height - block) / 2;
-    let current = Rect::new(
-        r.x + PAD,
-        y0 + (block - CURRENT.1) / 2,
-        CURRENT.0,
-        CURRENT.1,
-    );
-    let (sx, sy) = (current.right() + GAP, y0 + (block - rows * SWATCH) / 2);
+    let current = Rect::new(r.x + PAD * u, y0 + (block - cur_h) / 2, cur_w, cur_h);
+    let chip =
+        |(x, y): (i32, i32)| Rect::new(current.x + x * u, current.y + y * u, CHIP * u, CHIP * u);
+    let (sx, sy) = (current.right() + GAP * u, y0 + (block - rows * swatch) / 2);
     let swatches = (0..pal.swatches.len() as i32)
         .map(|k| {
             let (col, row) = (k % cols.max(1), k / cols.max(1));
-            Rect::new(sx + col * SWATCH, sy + row * SWATCH, SWATCH, SWATCH)
+            Rect::new(sx + col * swatch, sy + row * swatch, swatch, swatch)
         })
         .collect();
     Layout {
         bounds: r,
         current,
+        primary: chip(PRIMARY_AT),
+        secondary: chip(SECONDARY_AT),
         swatches,
     }
 }
@@ -97,11 +108,9 @@ pub fn draw_swatch(c: &mut Canvas, p: &Paint, r: Rect, fill: Color) {
 
 pub fn draw(c: &mut Canvas, p: &Paint, pal: &Palette, lay: &Layout) {
     p.fill_back(c, lay.bounds.scaled(p.s));
-    let cur = lay.current;
-    draw_swatch(c, p, cur, p.cs.button_face);
-    let chip = |(x, y): (i32, i32)| Rect::new(cur.x + x, cur.y + y, CHIP, CHIP);
-    draw_swatch(c, p, chip(SECONDARY_AT), pal.secondary);
-    draw_swatch(c, p, chip(PRIMARY_AT), pal.primary);
+    draw_swatch(c, p, lay.current, p.cs.button_face);
+    draw_swatch(c, p, lay.secondary, pal.secondary);
+    draw_swatch(c, p, lay.primary, pal.primary);
     for ((color, _), &r) in pal.swatches.iter().zip(&lay.swatches) {
         draw_swatch(c, p, r, *color);
     }
@@ -162,6 +171,7 @@ mod tests {
             rows: 2,
             primary: BLACK,
             secondary: WHITE,
+            unit: 1,
         }
     }
 
@@ -175,8 +185,9 @@ mod tests {
 
     fn drawn(theme: &Theme, pal: &Palette) -> (Canvas, Layout) {
         let s = theme.scale.max(1);
-        let lay = layout(pal, Rect::new(0, 0, 120, HEIGHT));
-        let mut c = Canvas::new((120 * s) as u32, (HEIGHT * s) as u32);
+        let (w, h) = (120 * pal.unit, height(pal.unit));
+        let lay = layout(pal, Rect::new(0, 0, w, h));
+        let mut c = Canvas::new((w * s) as u32, (h * s) as u32);
         draw(&mut c, &theme.paint(), pal, &lay);
         (c, lay)
     }
@@ -192,7 +203,11 @@ mod tests {
                     secondary: Color::rgb(0x12, 0x34, 0x56),
                     ..sample()
                 };
-                for (state, pal) in [("rest", sample()), ("custom", swapped)] {
+                let grown = Palette {
+                    unit: 2,
+                    ..sample()
+                };
+                for (state, pal) in [("rest", sample()), ("custom", swapped), ("unit 2", grown)] {
                     got.push((format!("{name} {s} {state}"), fnv(&drawn(&theme, &pal).0)));
                 }
             }
@@ -224,9 +239,36 @@ mod tests {
     }
 
     #[test]
+    fn at_unit_2_the_current_box_chips_and_swatches_double() {
+        let (one, two) = (
+            sample(),
+            Palette {
+                unit: 2,
+                ..sample()
+            },
+        );
+        assert_eq!(height(2), 2 * height(1));
+        let l1 = layout(&one, Rect::new(0, 0, 200, height(1)));
+        let l2 = layout(&two, Rect::new(0, 0, 400, height(2)));
+        let from = |o: &Rect, r: &Rect| (r.x - o.x, r.y - o.y, r.width, r.height);
+        let rects = |l: &Layout| {
+            let chips = [l.current, l.primary, l.secondary].map(|r| from(&l.current, &r));
+            let swatches = l.swatches.iter().map(|r| from(&l.swatches[0], r));
+            chips.into_iter().chain(swatches).collect::<Vec<_>>()
+        };
+        let doubled: Vec<_> = (rects(&l1).into_iter())
+            .map(|(x, y, w, h)| (2 * x, 2 * y, 2 * w, 2 * h))
+            .collect();
+        assert_eq!(rects(&l2), doubled);
+        assert_eq!(l2.current.x, 2 * l1.current.x);
+        let gap = |l: &Layout| l.swatches[0].x - l.current.right();
+        assert_eq!(gap(&l2), 2 * gap(&l1));
+    }
+
+    #[test]
     fn hit_maps_each_swatch_back_to_its_index() {
         let pal = sample();
-        let lay = layout(&pal, Rect::new(5, 300, 200, HEIGHT));
+        let lay = layout(&pal, Rect::new(5, 300, 200, height(1)));
         assert_eq!(lay.swatches[4].y, lay.swatches[0].bottom(), "four per row");
         for (k, r) in lay.swatches.iter().enumerate() {
             assert_eq!(hit(&lay, r.x, r.y), Some(k));
@@ -251,7 +293,7 @@ mod tests {
             secondary: Color::rgb(0x12, 0x34, 0x56),
             ..sample()
         };
-        let lay = layout(&pal, Rect::new(0, 0, 120, HEIGHT));
+        let lay = layout(&pal, Rect::new(0, 0, 120, height(1)));
         let mut tree = Tree::new(access::node(Role::Window, lay.bounds));
         access(&pal, &lay, &mut tree, access::ROOT);
         assert!(

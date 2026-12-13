@@ -3823,6 +3823,35 @@ fn route(ex: &mut Explorer, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
     ex.settle_drop(reply)
 }
 
+impl Explorer {
+    /// Opens the box or runs the job of a start with no folder window.
+    fn open_alone(&mut self, alone: Option<&Alone>, ctx: &mut Ctx) -> Reply {
+        match alone {
+            Some(Alone::Properties(paths)) => self.open_paths_properties(paths, ctx),
+            Some(Alone::OpenWith(path)) => self.choose_program_for(path, None, ctx),
+            Some(Alone::NewShortcut(dir)) => self.new_shortcut_in(dir.clone(), ctx),
+            Some(Alone::BinProperties) => self.open_bin_props(ctx),
+            Some(Alone::Put {
+                op,
+                target,
+                sources,
+            }) => self.put_paths(*op, sources, target, ctx),
+            Some(Alone::AddToZip { zip, sources }) => {
+                self.put_in_zip(sources, (zip, Path::new("")), ctx)
+            }
+            Some(Alone::Delete { paths, erase }) => {
+                self.confirm_delete_paths(paths.clone(), *erase, ctx)
+            }
+            Some(Alone::EmptyBin) => self.confirm_empty_bins(ctx),
+            Some(Alone::Zip(paths)) => self.zip_paths(paths.clone(), ctx),
+            Some(Alone::Extract(at, paths)) => self.extract_alone(*at, paths.clone(), ctx),
+            Some(Alone::Undo(entry)) => self.start_reverse(*entry, false, ctx),
+            Some(Alone::ZipPassword(rekey, zip)) => self.zip_password_on(zip.clone(), *rekey, ctx),
+            None => Reply::none(),
+        }
+    }
+}
+
 impl App for Lazy {
     fn title(&self) -> String {
         match &self.inner {
@@ -3871,31 +3900,7 @@ impl App for Lazy {
                     Explorer::new,
                     ctx,
                 ));
-                opened = match &start.alone {
-                    Some(Alone::Properties(paths)) => ex.open_paths_properties(paths, ctx),
-                    Some(Alone::OpenWith(path)) => ex.choose_program_for(path, None, ctx),
-                    Some(Alone::NewShortcut(dir)) => ex.new_shortcut_in(dir.clone(), ctx),
-                    Some(Alone::BinProperties) => ex.open_bin_props(ctx),
-                    Some(Alone::Put {
-                        op,
-                        target,
-                        sources,
-                    }) => ex.put_paths(*op, sources, target, ctx),
-                    Some(Alone::AddToZip { zip, sources }) => {
-                        ex.put_in_zip(sources, (zip, Path::new("")), ctx)
-                    }
-                    Some(Alone::Delete { paths, erase }) => {
-                        ex.confirm_delete_paths(paths.clone(), *erase, ctx)
-                    }
-                    Some(Alone::EmptyBin) => ex.confirm_empty_bins(ctx),
-                    Some(Alone::Zip(paths)) => ex.zip_paths(paths.clone(), ctx),
-                    Some(Alone::Extract(at, paths)) => ex.extract_alone(*at, paths.clone(), ctx),
-                    Some(Alone::Undo(entry)) => ex.undo_with(*entry, false, ctx),
-                    Some(Alone::ZipPassword(rekey, zip)) => {
-                        ex.zip_password_on(zip.clone(), *rekey, ctx)
-                    }
-                    None => Reply::none(),
-                };
+                opened = ex.open_alone(start.alone.as_ref(), ctx);
                 ex
             }
         };
