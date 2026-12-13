@@ -230,6 +230,10 @@ sticky-keys-1+locked 16 9fb85d4ce32d147e
 sticky-keys-1+locked 20 186aa4f148e040a8
 sticky-keys-1+locked 24 6362f4f7b2c6b878
 sticky-keys-1+locked 32 d5cdb20fd0582004
+key-delay 16 3f4b0f9092b2420c
+key-delay 20 17dc92b3dc06b49c
+key-delay 24 baa52b7c0adb11a0
+key-delay 32 b5432d3ef2762570
 displays 16 0a2be5beb66d1c45
 displays 20 bd7657a83068e46d
 displays 24 4d725ffd2ee122e5

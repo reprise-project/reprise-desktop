@@ -186,6 +186,7 @@ CONTACTS = "#38414d"  # the USB plug's windows
 LENS = "#1a2636"
 HANDLE = "#ffd75a"  # the door's knob
 RUNE_OFF = "#eef1f5"  # Bluetooth's rune while off
+CLOCK_INK = "#0e3a80"  # the clock badge's hands
 
 
 def defs(p):
@@ -489,6 +490,13 @@ def sticky_held(i):
     return draw
 
 
+def key(p):
+    """One key cap for SlowKeys and BounceKeys, a clock badge over its bottom right."""
+    out = body(p, [rect(p, 1, 1, 12, 12, 1.4)], "cream")
+    out += filled([rect(p, 2.5, 1, 10.5, 8.5, 1.0)], MATERIALS["cream"][0], 'opacity="0.85"')
+    return out
+
+
 def mouse_body(p):
     return path(p, "M7.5f 1 C11.1f 1 12.5f 3.2f 12.5f 6.5f V9.5f C12.5f 12.7f 10.5f 14 7.5f 14 C4.5f 14 2.5f 12.7f 2.5f 9.5f V6.5f C2.5f 3.2f 3.9f 1 7.5f 1 Z")
 
@@ -625,6 +633,7 @@ SMALL = {
     "check": ["....#", "...#.", "#.#..", ".#...", "....."],
     "urgent": ["..#..", "..#..", "..#..", ".....", "..#.."],
     "busy": [".....", ".....", "#.#.#", ".....", "....."],
+    "clock": ["..#..", "..#..", "..###", ".....", "....."],
 }
 
 
@@ -706,6 +715,15 @@ DIGITS = {
 }
 
 
+def badge_clock(p):
+    """A white clock face, its hands at three o'clock."""
+    out = badge_disc(p, "sky", r=3.6)
+    if p.px < 24:
+        return out + pixels(p, SMALL["clock"], 9, 9, CLOCK_INK)
+    hands = path(p, "M11.5f 9.4f V11.5f H13.4f")
+    return out + stroked([hands], CLOCK_INK, 1.0 * p.s)
+
+
 def badge_count(text):
     def draw(p):
         w = 4 * len(text) + 1
@@ -743,6 +761,7 @@ PICTURES = {
     "sticky": sticky,
     **{f"sticky-{k}": sticky_held(i) for i, k in enumerate(["shift", "ctrl", "alt", "super"])},
     "mouse": mouse,
+    "key": key,
     **{f"mouse-{b}-{s}": mouse_button(b, s == "held") for b in MOUSE_BUTTONS for s in ("picked", "held")},
     "sun": sun(False),
     "sun-warm": sun(True),
@@ -762,6 +781,7 @@ PICTURES = {
     "badge-bolt": badge_bolt,
     "badge-moon": badge_moon,
     "badge-rec": badge_rec,
+    "badge-clock": badge_clock,
     **{f"badge-count-{n}": badge_count(str(n)) for n in range(1, 10)},
     "badge-count-many": badge_count("9+"),
 }

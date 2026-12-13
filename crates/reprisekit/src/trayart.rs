@@ -35,6 +35,8 @@ pub enum TrayArt {
         held: bool,
         paused: bool,
     },
+    /// SlowKeys or BounceKeys holds keys back: a key cap with a clock.
+    KeyDelay,
     /// The displays cell, `warm` while night light is warming.
     Displays {
         warm: bool,
@@ -177,6 +179,7 @@ impl TrayArt {
                 flag(held, "held"),
                 flag(paused, "paused")
             ),
+            TrayArt::KeyDelay => "key-delay".into(),
             TrayArt::Displays { warm } => format!("displays{}", flag(warm, "warm")),
             TrayArt::Bell { unseen, dnd } => format!("bell-{unseen}{}", flag(dnd, "dnd")),
             TrayArt::Recording => "recording".into(),
@@ -201,6 +204,7 @@ impl TrayArt {
             | TrayArt::Eject => true,
             TrayArt::StickyKeys { .. }
             | TrayArt::MouseKeys { .. }
+            | TrayArt::KeyDelay
             | TrayArt::Displays { .. }
             | TrayArt::Bell { .. }
             | TrayArt::Recording
@@ -297,6 +301,7 @@ impl TrayArt {
             "power-ac" => TrayArt::Power(Source::Ac),
             "phone" => TrayArt::Phone,
             "eject" => TrayArt::Eject,
+            "key-delay" => TrayArt::KeyDelay,
             "recording" => TrayArt::Recording,
             "sharing" => TrayArt::Sharing,
             "microphone" => TrayArt::Microphone,
@@ -451,6 +456,7 @@ pub(crate) fn every() -> Vec<TrayArt> {
             held: 1,
             locked: true,
         },
+        TrayArt::KeyDelay,
         TrayArt::Displays { warm: false },
         TrayArt::Displays { warm: true },
         TrayArt::Bell {

@@ -407,6 +407,22 @@ kwwwk
 kkkkk
 """)
 
+# One key for SlowKeys and BounceKeys, under the clock badge.
+KEYCAP_ONE_16 = grid("""
+kkkkkkkkkkkk
+kwwwwwwwwwdk
+kwssssssssdk
+kwssssssssdk
+kwssssssssdk
+kwssssssssdk
+kwssssssssdk
+kwssssssssdk
+kwssssssssdk
+kwssssssssdk
+kddddddddddk
+kkkkkkkkkkkk
+""")
+
 SHIFT_16 = grid("""
 kkkkkkkkkkkkkkk
 kwwwwwwwwwwwwdk
@@ -631,6 +647,17 @@ kkkkkkk
 kkkkkkk
 """)
 
+BADGE_CLOCK_16 = grid("""
+..kkkk..
+.kwwwwk.
+kwwkwwsk
+kwwkwwsk
+kwwkkksk
+kwwwwwsk
+.kssssk.
+..kkkk..
+""")
+
 BADGE_MUTE_16 = grid("""
 ..kkkk..
 .krrrrk.
@@ -748,6 +775,7 @@ PICTURES_16 = {
     "sticky": sticky_16,
     **{f"sticky-{k}": (lambda i=i: sticky_held_16(i)) for i, k in enumerate(["shift", "ctrl", "alt", "super"])},
     "mouse": lambda: at(MOUSE_16, 16, 1, 1),
+    "key": lambda: at(KEYCAP_ONE_16, 16, 1, 1),
     **{
         f"mouse-{b}-{s}": (lambda b=b, s=s: mouse_button_16(b, s == "held"))
         for b in MOUSE_BUTTONS_16
@@ -771,6 +799,7 @@ PICTURES_16 = {
     "badge-bolt": lambda: corner_16(BADGE_BOLT_16),
     "badge-moon": lambda: corner_16(BADGE_MOON_16),
     "badge-rec": lambda: corner_16(BADGE_REC_16),
+    "badge-clock": lambda: corner_16(BADGE_CLOCK_16),
     **{f"badge-count-{n}": (lambda n=n: badge_count_16(str(n))) for n in range(1, 10)},
     "badge-count-many": lambda: badge_count_16("9+"),
 }
@@ -1054,6 +1083,10 @@ def sticky_held(i):
     return lambda d: keycap(d, i, True)
 
 
+def key(d):
+    d.body(d.rect(1, 1, 25, 25), **SILVER_BODY)
+
+
 MOUSE_SHAPE = (7, 7, 25, 31, 8)
 MOUSE_BUTTONS = {"left": (7, 7, 13, 16), "middle": (13, 7, 19, 16), "right": (19, 7, 25, 16)}
 
@@ -1191,6 +1224,12 @@ def badge_rec(d):
     d.paint(d.ring(25, 25, 3.6, 4.6, 190, 260), "w")
 
 
+def badge_clock(d):
+    d.body(d.ellipse(25, 25, 7), "w", shadow="s")
+    hands = [(25, 20.5), (25, 25), (29, 25)]
+    d.paint(d.stroke(hands, 1.6) if d.px >= 32 else d.line(hands), "k")
+
+
 def badge_count(text):
     """A red tag in the corner with `text` in DIGITS, each digit cell `k` px: laid out in
     pixels, so the digits stay whole at every size."""
@@ -1231,6 +1270,7 @@ PICTURES = {
     "sticky": sticky,
     **{f"sticky-{k}": sticky_held(i) for i, k in enumerate(["shift", "ctrl", "alt", "super"])},
     "mouse": mouse,
+    "key": key,
     **{f"mouse-{b}-{s}": mouse_button(b, s == "held") for b in MOUSE_BUTTONS for s in ("picked", "held")},
     "sun": sun(False),
     "sun-warm": sun(True),
@@ -1250,6 +1290,7 @@ PICTURES = {
     "badge-bolt": badge_bolt,
     "badge-moon": badge_moon,
     "badge-rec": badge_rec,
+    "badge-clock": badge_clock,
     **{f"badge-count-{n}": badge_count(str(n)) for n in range(1, 10)},
     "badge-count-many": badge_count("9+"),
 }

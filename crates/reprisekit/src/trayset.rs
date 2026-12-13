@@ -36,6 +36,8 @@ pub struct TraySet {
     /// A button over [`TraySet::mouse`], left, middle and right: picked, then held.
     pub mouse_picked: [Strip; 3],
     pub mouse_held: [Strip; 3],
+    /// One key cap, under [`TraySet::badge_clock`] while SlowKeys or BounceKeys is on.
+    pub key: Strip,
     pub sun: Strip,
     pub sun_warm: Strip,
     pub bell: Strip,
@@ -54,6 +56,7 @@ pub struct TraySet {
     pub badge_bolt: Strip,
     pub badge_moon: Strip,
     pub badge_rec: Strip,
+    pub badge_clock: Strip,
     /// One to nine unseen.
     pub badge_count: [Strip; 9],
     pub badge_count_many: Strip,
@@ -137,6 +140,7 @@ macro_rules! tray_set {
                 crate::trayset::strip!($dir, "mouse-middle-held.png"),
                 crate::trayset::strip!($dir, "mouse-right-held.png"),
             ],
+            key: crate::trayset::strip!($dir, "key.png"),
             sun: crate::trayset::strip!($dir, "sun.png"),
             sun_warm: crate::trayset::strip!($dir, "sun-warm.png"),
             bell: crate::trayset::strip!($dir, "bell.png"),
@@ -155,6 +159,7 @@ macro_rules! tray_set {
             badge_bolt: crate::trayset::strip!($dir, "badge-bolt.png"),
             badge_moon: crate::trayset::strip!($dir, "badge-moon.png"),
             badge_rec: crate::trayset::strip!($dir, "badge-rec.png"),
+            badge_clock: crate::trayset::strip!($dir, "badge-clock.png"),
             badge_count: [
                 crate::trayset::strip!($dir, "badge-count-1.png"),
                 crate::trayset::strip!($dir, "badge-count-2.png"),
@@ -292,6 +297,7 @@ impl TraySet {
                 }
                 out
             }
+            TrayArt::KeyDelay => vec![on(&self.key), on(&self.badge_clock)],
             TrayArt::Displays { warm: false } => vec![on(&self.sun)],
             TrayArt::Displays { warm: true } => vec![on(&self.sun_warm)],
             TrayArt::Bell { unseen, dnd } => {
@@ -334,6 +340,7 @@ impl TraySet {
             &self.usb_stick,
             &self.sticky,
             &self.mouse,
+            &self.key,
             &self.sun,
             &self.sun_warm,
             &self.bell,
@@ -352,6 +359,7 @@ impl TraySet {
             &self.badge_bolt,
             &self.badge_moon,
             &self.badge_rec,
+            &self.badge_clock,
             &self.badge_count_many,
         ];
         all.extend(&self.net_wireless);
@@ -393,7 +401,7 @@ mod tests {
     fn every_strip_holds_each_size() {
         for (name, set) in sets() {
             let strips = set.strips();
-            assert_eq!(strips.len(), 66, "{name}");
+            assert_eq!(strips.len(), 68, "{name}");
             for s in strips {
                 for px in STRIP_PX {
                     let c = s.at(px as i32);

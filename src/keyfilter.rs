@@ -570,11 +570,11 @@ impl State {
     pub fn aids_configured(&mut self) {
         let cfg = self.config.accessibility.clone();
         let aids = &mut self.key_input.aids;
-        let was_sticky = aids.filter.config().sticky_keys;
+        let changed = *aids.filter.config() != cfg;
         aids.filter.configure(&cfg);
         self.sync_aids();
         self.arm_aids();
-        if was_sticky != cfg.sticky_keys {
+        if changed {
             self.redraw_taskbars();
         }
     }
@@ -808,6 +808,40 @@ pub fn tip(aids: &KeyAids) -> String {
         tip += &tr!("misc-sticky-tip-locked", keys = names(f.locked()));
     }
     tip
+}
+
+/// Whether the tray shows the key delay cell: while SlowKeys or BounceKeys is on.
+pub fn delay_shown(aids: &KeyAids) -> bool {
+    let c = aids.filter.config();
+    c.slow_keys || c.bounce_keys
+}
+
+/// The key delay cell's tooltip: each aid that is on with its delay, then SlowKeys' shortcut
+/// while `[accessibility] shortcuts` is on.
+pub fn delay_tip(aids: &KeyAids) -> String {
+    let c = aids.filter.config();
+    let mut lines = Vec::new();
+    if c.slow_keys {
+        lines.push(tr!("misc-delay-tip-slow", ms = c.slow_keys_delay));
+    }
+    if c.bounce_keys {
+        lines.push(tr!("misc-delay-tip-bounce", ms = c.bounce_keys_delay));
+    }
+    if c.slow_keys && c.shortcuts {
+        let keys = Aid::SlowKeys.shortcut_keys();
+        lines.push(tr!("misc-delay-tip-slow-off", keys = keys));
+    }
+    lines.join("\n")
+}
+
+/// What a click on the key delay cell runs: Settings on SlowKeys' check box, or BounceKeys'
+/// while only BounceKeys is on.
+pub fn delay_settings_argv(aids: &KeyAids) -> [&'static str; 5] {
+    let mut argv = Aid::SlowKeys.settings_argv();
+    if !aids.filter.config().slow_keys {
+        argv[4] = "bounce_keys";
+    }
+    argv
 }
 
 const MODIFIERS: [(u32, &str); 4] = [
@@ -1243,6 +1277,55 @@ mod tests {
         assert_eq!(
             tip(&aids),
             "StickyKeys\nHeld for the next key: Shift, Ctrl\nLocked: Super"
+        );
+    }
+
+    #[test]
+    fn the_delay_tip_names_each_aid_on_its_delay_and_the_slow_keys_shortcut() {
+        let mut aids = KeyAids::default();
+        let mut set = |slow_keys, bounce_keys, shortcuts| {
+            aids.filter.configure(&AccessibilityConfig {
+                slow_keys,
+                slow_keys_delay: 300,
+                bounce_keys,
+                bounce_keys_delay: 1500,
+                shortcuts,
+                ..Default::default()
+            });
+            (delay_shown(&aids), delay_tip(&aids))
+        };
+        let slow = "SlowKeys: keys must be held down for 300 ms";
+        let bounce = "BounceKeys: a key pressed again within 1500 ms is ignored";
+        let off = "Holding the right Shift key for eight seconds turns SlowKeys off.";
+        assert_eq!(set(true, false, true), (true, format!("{slow}\n{off}")));
+        assert_eq!(set(false, true, true), (true, bounce.to_string()));
+        assert_eq!(
+            set(true, true, true),
+            (true, format!("{slow}\n{bounce}\n{off}"))
+        );
+        assert_eq!(
+            set(true, true, false),
+            (true, format!("{slow}\n{bounce}")),
+            "no shortcut named while the shortcuts are off"
+        );
+        assert!(!set(false, false, true).0);
+    }
+
+    #[test]
+    fn the_delay_cell_opens_settings_on_the_check_box_of_the_aid_that_is_on() {
+        let mut aids = KeyAids::default();
+        let mut focus = |slow_keys, bounce_keys| {
+            aids.filter.configure(&AccessibilityConfig {
+                slow_keys,
+                bounce_keys,
+                ..Default::default()
+            });
+            delay_settings_argv(&aids)
+        };
+        assert_eq!(focus(true, true), Aid::SlowKeys.settings_argv());
+        assert_eq!(
+            focus(false, true)[2..],
+            ["text-and-keys", "--focus", "bounce_keys"]
         );
     }
 

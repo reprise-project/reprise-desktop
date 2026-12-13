@@ -415,6 +415,14 @@ def sticky_held(i):
     return draw
 
 
+def key(p):
+    """One key cap for SlowKeys and BounceKeys, a clock badge over its bottom right."""
+    out = outlined(p, [rect(p, 1, 1, 12, 12, 1.5)])
+    if p.px >= 24:
+        out += svg_el(rect(p, 2.5, 9.5, 10.5, 10.5), 'fill="#9aa5b3" opacity="0.7"')
+    return out
+
+
 def mouse_body(p):
     return path(p, "M8 1 C11.6f 1 13 3.2f 13 6.5f V10 C13 13.2f 11 15 8 15 C5 15 3 13.2f 3 10 V6.5f C3 3.2f 4.4f 1 8 1 Z")
 
@@ -603,6 +611,14 @@ DIGITS = {
 }
 
 
+def badge_clock(p):
+    """A white clock face, its hands at three o'clock."""
+    d = circle(p, 11.5, 11.5, 3.6)
+    out = outlined(p, [d], fill="url(#glyph)", outline="#062a5c", alpha=0.95)
+    hands = path(p, "M11.5f 9.4f V11.5f H13.4f")
+    return out + stroked([hands], "#062a5c", max(1.0, 1.0 * p.s))
+
+
 def badge_count(text):
     def draw(p):
         w = 4 * len(text) + 1
@@ -644,6 +660,7 @@ PICTURES = {
     "sticky": sticky,
     **{f"sticky-{k}": sticky_held(i) for i, k in enumerate(["shift", "ctrl", "alt", "super"])},
     "mouse": mouse,
+    "key": key,
     **{f"mouse-{b}-{s}": mouse_button(b, s == "held") for b in MOUSE_BUTTONS for s in ("picked", "held")},
     "sun": sun(False),
     "sun-warm": sun(True),
@@ -663,6 +680,7 @@ PICTURES = {
     "badge-bolt": badge_bolt,
     "badge-moon": badge_moon,
     "badge-rec": badge_rec,
+    "badge-clock": badge_clock,
     **{f"badge-count-{n}": badge_count(str(n)) for n in range(1, 10)},
     "badge-count-many": badge_count("9+"),
 }
