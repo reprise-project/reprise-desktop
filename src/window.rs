@@ -295,7 +295,8 @@ pub struct Window {
     /// That ask waits for the client's answer.
     pub ask_open: bool,
     /// The size an X11 scale change configured to keep its size in X pixels: the program's own to
-    /// answer, so no pending size. The next size Reprise asks clears it.
+    /// answer, so no pending size. The next size Reprise asks, the commit at it once placed, or
+    /// the end of a move or size it committed in clears it.
     pub x11_kept: Option<(i32, i32)>,
     /// Its client asked to open maximized before it mapped; the pending state also holds a plan's.
     pub asked_maximized: bool,
