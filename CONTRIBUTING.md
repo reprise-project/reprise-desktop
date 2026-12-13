@@ -18,6 +18,8 @@ Run `scripts/affected-tests [BASE]` (default `origin/main`) to test only changed
 
 CI runs these checks as a non-root user in an Arch image from `.github/ci-image/`. Run tests as a normal user too, because root bypasses read-only directory checks. If you edit `.github/ci-image/` or `.github/pacman.sh`, update the image tag in the workflows using `.github/ci-image/tag.sh`.
 
+CI tests a pull request from a fork or a bot on every push. A maintainer's pull request from a branch of this repository runs it in the merge queue only, so run the checks above before queueing it.
+
 The stopped-mount tests mount FUSE in a user namespace of their own and skip where the host allows none. CI sets `REPRISE_TEST_MOUNTS=1`, which fails them instead. Set it too where `unshare --user --map-root-user --mount` works and `/dev/fuse` opens.
 
 The X11 tests start Xwayland and skip where it is not installed. CI sets `REPRISE_TEST_XWAYLAND=1`, which fails them instead.
