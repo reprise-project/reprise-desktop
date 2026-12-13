@@ -701,9 +701,10 @@ struct SettingsApp {
     units: TextUnits,
     /// `[accessibility] text_size` now, kept beside the window size.
     text_size: u32,
-    /// The control a page request named, and its page, until [`SettingsApp::take_pending_focus`]
-    /// gives it the keyboard; a key, a button press or another page drops it.
-    pending_focus: Option<(Page, String)>,
+    /// The control a page request named, and its page, which [`SettingsApp::take_pending_focus`]
+    /// gives the keyboard and keeps in view; a key, a button press, the wheel or another page
+    /// drops it.
+    pending_focus: Option<wake::PendingFocus>,
     /// The open page's row still has to be scrolled into view at the first
     /// [`SettingsApp::fit_window`], once text size and window size are known.
     reveal_due: bool,
@@ -1417,14 +1418,19 @@ impl App for SettingsApp {
                 self.window_dirty = true;
             }
             Event::Focus(false) if main => self.save_window(),
-            Event::Key(_) | Event::Pointer(PointerInput::Press { .. }) => self.pending_focus = None,
+            Event::Key(_)
+            | Event::Pointer(
+                PointerInput::Press { .. }
+                | PointerInput::Scroll { .. }
+                | PointerInput::ScrollAcross { .. },
+            ) => self.pending_focus = None,
             Event::StartFailed { title, text } => {
                 self.error.show(&title, text, None);
                 return Reply::redraw();
             }
             _ => {}
         }
-        let focused = main && self.take_pending_focus();
+        let focused = main && self.take_pending_focus(moved);
         self.prime_nav_icon(ctx);
         let mut reply = self.route(win, ev, ctx);
         if main {
@@ -1477,8 +1483,8 @@ impl App for SettingsApp {
         }
         self.thumbs_follow_mode(ctx);
         if win == repriseapp::MAIN {
-            self.fit_window(ctx.size);
-            self.take_pending_focus();
+            let moved = self.fit_window(ctx.size);
+            self.take_pending_focus(moved);
         }
         self.paint(win, c, ctx);
     }

@@ -4,6 +4,7 @@
 use reprisekit::classic::widgets::LINE_H;
 use reprisekit::controls::form::{Control, Form, Item};
 use reprisekit::controls::propsheet::PropSheet;
+use reprisekit::controls::updown;
 use reprisekit::raster::Rect;
 use reprisekit::tr;
 use reprisekit::trackbar::{self, TrackBar};
@@ -12,7 +13,7 @@ use crate::model::{
     AUDIO_CODECS, Choices, ENCODERS, PNG_COMPRESSIONS, RATE_MODES, RECORD_FRAME_RATES,
     SHOT_FORMATS, Settings, Shortcut, VIDEO_CODECS, and_list, chord_text, software_row,
 };
-use crate::pages::{Area, GX, X, choice, combo_of, grey_choices, group, spin, updown};
+use crate::pages::{Area, GX, X, choice, combo_of, grey_choices, group, spin, updown_w};
 use crate::registry::Page;
 use repriseconf::config::SHOT_DELAY_MAX;
 use repriseconf::recording::{AudioCodec, Codec, Probed};
@@ -86,7 +87,10 @@ const VIDEO_COMBO_W: i32 = 160;
 const RIGHT_X: i32 = X + 224;
 /// The Delay up-down's left, right of the Save check box, its unit ending at the group's inside
 /// at [`Area::MIN`].
-const DELAY_X: i32 = X + 242;
+const DELAY_X: i32 = X + 252;
+/// The Delay up-down's width: narrower than a spin's, since its value has two digits at most, so
+/// the Save check box's label keeps its room in a column narrowed for the page's scrollbar.
+const DELAY_W: i32 = 40;
 /// The microphone check box's left, beside Record what plays.
 const MICROPHONE_X: i32 = X + 160;
 
@@ -141,13 +145,7 @@ fn naming([label, control]: [Item; 2], name: &str) -> [Item; 2] {
 
 /// A spin's unit, right of the up-down [`spin`] puts on row `y`.
 fn units(id: &'static str, y: i32, text: &str) -> Item {
-    Item::label_at(
-        id,
-        CONTROL_X + reprisekit::controls::updown::WIDTH + 4,
-        y,
-        50,
-        text,
-    )
+    Item::label_at(id, CONTROL_X + updown::WIDTH + 4, y, 50, text)
 }
 
 /// The page for `s`'s format, rate mode and audio codec in `a`, before any value is pushed in.
@@ -174,11 +172,11 @@ pub fn page(s: &Settings, a: Area) -> Form {
             36,
             &tr!("capturepage-delay"),
         ),
-        updown(DELAY, delay_x, 62, 0, SHOT_DELAY_MAX.into())
+        updown_w(DELAY, delay_x, 62, DELAY_W, 0, SHOT_DELAY_MAX.into())
             .named(tr!("capturepage-screenshot-delay")),
         Item::label_at(
             "delay_units",
-            delay_x + reprisekit::controls::updown::WIDTH + 4,
+            delay_x + DELAY_W + 4,
             66,
             50,
             &tr!("units-seconds"),

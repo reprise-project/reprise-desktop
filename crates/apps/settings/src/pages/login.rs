@@ -373,15 +373,17 @@ fn offered_schemes(c: &MachineConfig) -> Vec<(Option<String>, String)> {
     rows
 }
 
-/// What the Screens line says of `c`'s outputs: the ones the login screen runs at 100% instead
-/// of their scale, else how many there are.
+/// What the Screens line says of `c`'s outputs: the first the login screen runs at 100% instead
+/// of its scale and how many more do, else how many there are.
 fn screens_note(c: &MachineConfig) -> String {
-    let floored: Vec<&str> = (c.outputs.iter())
-        .filter(|o| o.floored())
-        .map(|o| o.name.as_str())
-        .collect();
-    if !floored.is_empty() {
-        return tr!("pages-login-screens-at-100", outputs = floored.join(", "));
+    let mut floored = c.outputs.iter().filter(|o| o.floored());
+    if let Some(first) = floored.next() {
+        let more = floored.count();
+        return tr!(
+            "pages-login-screens-at-100",
+            output = first.name.as_str(),
+            more = more
+        );
     }
     match c.outputs.len() {
         0 => tr!("pages-login-screens-automatic"),

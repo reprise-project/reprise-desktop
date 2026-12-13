@@ -502,6 +502,50 @@ fn a_named_control_shows_once_a_short_window_cuts_its_page() {
     );
 }
 
+/// The High Contrast box's Settings... opens Text and Keys on its shortcut's check box at 200%
+/// in a window that first holds the whole sheet and is then maximized shorter: the page scrolls
+/// down to the box. A turn of the wheel after that is the user's.
+#[test]
+fn a_named_control_shows_when_the_window_turns_shorter_than_its_page() {
+    const ID: &str = "high_contrast_shortcut";
+    let mut app = app("focus-maximized");
+    app.open_page(Page::TextKeys, Some(ID));
+    let mut ctx = test_ctx();
+    ctx.text_size = 200;
+    ctx.size = (1440, 2000);
+    app.event(MAIN, Event::Resized, &mut ctx);
+    app.draw(MAIN, &mut Canvas::new(1440, 2000), &ctx);
+    ctx.size = (1440, 870);
+    ctx.maximized = true;
+    app.event(MAIN, Event::Resized, &mut ctx);
+    let mut c = Canvas::new(1440, 870);
+    app.draw(MAIN, &mut c, &ctx);
+    let l = app.sheet.layout(&ctx.text, ctx.forms().fonts.size_px);
+    assert!(l.bar.is_some(), "the page scrolls");
+    assert_eq!(focused_id(&app), Some(ID));
+    let r = app.sheet.open().rect(ID).unwrap();
+    assert!(
+        r.y >= l.page.y && r.bottom() <= l.page.bottom(),
+        "{r:?} shows inside {:?}",
+        l.page
+    );
+    let wheel = PointerInput::Scroll {
+        x: l.page.x + 10,
+        y: l.page.y + 10,
+        rows: -100,
+    };
+    app.event(MAIN, Event::Pointer(wheel), &mut ctx);
+    let top = app.sheet.page_offset();
+    ctx.size = (1440, 860);
+    app.event(MAIN, Event::Resized, &mut ctx);
+    app.draw(MAIN, &mut Canvas::new(1440, 860), &ctx);
+    assert_eq!(
+        app.sheet.page_offset(),
+        top,
+        "the page stays where the wheel left it"
+    );
+}
+
 /// At 200% on a screen 1000 px wide the smallest sheet is wider than the window: the
 /// buttons keep to the window's corner, and the page scrolls sideways to its right column.
 #[test]

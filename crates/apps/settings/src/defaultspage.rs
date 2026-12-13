@@ -593,15 +593,14 @@ impl Defaults {
     /// The name of `mime`'s default program, with its id when another program that opens the type
     /// has the name.
     pub fn program_name(&self, mime: &str) -> String {
-        let (openers, current) = self.openers(mime);
-        let Some(c) = current else {
+        let Some(c) = self.current(mime) else {
             return String::new();
         };
-        let names: Vec<&str> = openers
-            .iter()
-            .map(|&i| self.apps[i].name.as_str())
-            .collect();
         let app = &self.apps[c];
+        let names: Vec<&str> = (self.apps.iter().enumerate())
+            .filter(|&(i, a)| i == c || (a.shown && a.mime_types.iter().any(|m| m == mime)))
+            .map(|(_, a)| a.name.as_str())
+            .collect();
         reprisekit::controls::openwith::told_apart(&app.name, app.id.stem(), &names)
     }
 

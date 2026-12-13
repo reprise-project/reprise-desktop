@@ -53,6 +53,8 @@ pub struct ListItem {
     /// A plain list draws a box of this colour before the label, as wide as the row is tall and
     /// 2 px shorter, and the closed field draws it while the row is picked.
     pub swatch: Option<Color>,
+    /// Another name type-ahead finds the row by, besides its text.
+    pub also: Option<String>,
 }
 
 impl ListItem {
@@ -69,6 +71,7 @@ impl ListItem {
             keep: 0,
             value: None,
             swatch: None,
+            also: None,
         }
     }
 
@@ -229,9 +232,13 @@ impl Combo {
     /// Replace the rows with `rows`, `selected` picked, the open list `drop` rows at most; a
     /// greyed or eliding combo stays so.
     pub fn set_rows(&mut self, rows: &[String], selected: usize, drop: usize) {
-        let refs: Vec<&str> = rows.iter().map(String::as_str).collect();
+        self.set_items(rows.iter().map(ListItem::new).collect(), selected, drop);
+    }
+
+    /// [`Combo::set_rows`] with whole rows.
+    pub fn set_items(&mut self, items: Vec<ListItem>, selected: usize, drop: usize) {
         let (enabled, elide) = (self.enabled, self.elide);
-        *self = Combo::new(&refs, selected, drop);
+        *self = Combo::with_items(items, selected, drop);
         self.enabled = enabled;
         self.elide = elide;
     }

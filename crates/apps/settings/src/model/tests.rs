@@ -1388,6 +1388,88 @@ fn a_default_given_new_keys_reads_back_in_its_own_row() {
 }
 
 #[test]
+fn a_none_default_takes_the_place_of_a_bind_only_when_as_many_binds_hold_its_action() {
+    let text = "[[keybinds]]\nkeys = \"Super+l\"\naction = \"none\"\n\n\
+                [[keybinds]]\nkeys = \"Super+F9\"\naction = \"lock\"\n\n\
+                [[keybinds]]\nkeys = \"Super+F10\"\naction = \"lock\"\n";
+    let s = load(text);
+    let mut want = default_shortcuts();
+    let l = want.iter().position(|b| b.keys == "Super+l").unwrap();
+    want[l] = Shortcut::new("Super+l", "none", "");
+    want.push(Shortcut::new("Super+F9", "lock", ""));
+    want.push(Shortcut::new("Super+F10", "lock", ""));
+    assert_eq!(s.shortcuts, want);
+}
+
+#[test]
+fn a_default_sharing_its_action_with_another_default_reads_the_same_after_a_move() {
+    let base = load("");
+    let q = (base.shortcuts.iter())
+        .position(|b| b.keys == "Super+q")
+        .unwrap();
+    let mut moved = base.clone();
+    replace(&mut moved, q, Shortcut::new("Super+F12", "close", ""));
+    assert_eq!(moved.shortcuts[q].stands_for, Some("Super+q"));
+    assert_eq!(load(&saved("", &moved)).shortcuts, moved.shortcuts);
+}
+
+#[test]
+fn both_defaults_of_an_action_moved_read_the_same_after_a_save() {
+    let base = load("");
+    let at = |keys: &str| {
+        (base.shortcuts.iter())
+            .position(|b| b.keys == keys)
+            .unwrap()
+    };
+    let (q, f4) = (at("Super+q"), at("Alt+F4"));
+    let mut moved = base.clone();
+    replace(&mut moved, q, Shortcut::new("Super+F12", "close", ""));
+    replace(&mut moved, f4, Shortcut::new("Super+F11", "close", ""));
+    assert_eq!(moved.shortcuts[q].stands_for, Some("Super+q"));
+    assert_eq!(moved.shortcuts[f4].stands_for, Some("Alt+F4"));
+    assert_eq!(load(&saved("", &moved)).shortcuts, moved.shortcuts);
+}
+
+#[test]
+fn a_default_moved_beside_another_bind_of_its_action_stands_for_nothing() {
+    let mut s = load("");
+    let l = (s.shortcuts.iter())
+        .position(|b| b.keys == "Super+l")
+        .unwrap();
+    s.shortcuts.push(Shortcut::new("Super+F10", "lock", ""));
+    replace(&mut s, l, Shortcut::new("Super+F9", "lock", ""));
+    assert_eq!(s.shortcuts[l].stands_for, None);
+    let back = load(&saved("", &s));
+    assert!(
+        back.shortcuts.iter().all(|b| b.stands_for.is_none()),
+        "{back:?}"
+    );
+    assert_eq!(back.shortcuts[l], Shortcut::new("Super+l", "none", ""));
+}
+
+#[test]
+fn a_default_moved_onto_another_defaults_chord_reads_the_same_after_a_save() {
+    let base = load("");
+    let e = (base.shortcuts.iter())
+        .position(|b| b.keys == "Super+e")
+        .unwrap();
+    let explorer = |s: &Settings| {
+        (s.shortcuts.iter())
+            .filter(|b| b.action == "explorer")
+            .map(|b| (b.keys.clone(), b.stands_for))
+            .collect::<Vec<_>>()
+    };
+    let mut onto = base.clone();
+    replace(&mut onto, e, Shortcut::new("Super+d", "explorer", ""));
+    assert_eq!(explorer(&onto), [("Super+d".to_string(), None)]);
+    assert_eq!(explorer(&load(&saved("", &onto))), explorer(&onto));
+    let mut off = base.clone();
+    replace(&mut off, e, Shortcut::new("Super+F9", "explorer", ""));
+    assert_eq!(explorer(&off), [("Super+F9".to_string(), Some("Super+e"))]);
+    assert_eq!(explorer(&load(&saved("", &off))), explorer(&off));
+}
+
+#[test]
 fn validate_refuses_a_shortcut_it_cannot_bind() {
     let mut s = Settings::default();
     s.shortcuts.push(Shortcut::new("Hyper+x", "close", ""));

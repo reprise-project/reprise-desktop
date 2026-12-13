@@ -611,8 +611,8 @@ pub struct Found {
     /// The settings GNOME and Plasma left, the desktop used last first; one that left none is not
     /// listed.
     pub desktops: Vec<(&'static str, Vec<Setting>)>,
-    /// GNOME left settings that only the `dconf` program reads, and it is not installed: the
-    /// package that has it.
+    /// GNOME or a GTK program left settings that only the `dconf` program reads, and it is not
+    /// installed: the package that has it. The import window names it only when nothing was found.
     pub dconf_missing: Option<&'static str>,
 }
 

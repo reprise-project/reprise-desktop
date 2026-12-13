@@ -20,7 +20,7 @@ use std::collections::HashMap;
 
 use reprisekit::art::clockface::Face;
 use reprisekit::controls::calendar::{self, Calendar, DateNames};
-use reprisekit::controls::combo::Combo;
+use reprisekit::controls::combo::{Combo, ListItem};
 use reprisekit::controls::form::{self, Control, Form, Item};
 use reprisekit::controls::propsheet::{self, PropSheet};
 use reprisekit::controls::timefield::TimeField;
@@ -322,8 +322,13 @@ impl Sheet {
             self.zones.sort();
             self.offsets
                 .extend(zone_offsets(&[zone.to_string()], self.offsets_at));
-            let rows = zone_rows(&self.zones, &self.offsets);
-            self.sheet.pages[TAB_ZONE].set_combo_rows("zone", &rows, 0, ZONE_DROP);
+            let items = zone_items(&self.zones, &self.offsets);
+            if let Some(Control::Combo(c)) = self.sheet.pages[TAB_ZONE]
+                .item_mut("zone")
+                .map(|i| &mut i.control)
+            {
+                c.set_items(items, 0, ZONE_DROP);
+            }
         }
         let shown = picked.as_deref().unwrap_or(zone);
         if let Some(i) = self.zones.iter().position(|z| z == shown) {
@@ -547,6 +552,16 @@ fn zone_rows(zones: &[String], offsets: &HashMap<String, i32>) -> Vec<String> {
     zones.iter().map(row).collect()
 }
 
+/// [`zone_rows`] as the combo's rows, each also found by typing its city ([`place`]).
+fn zone_items(zones: &[String], offsets: &HashMap<String, i32>) -> Vec<ListItem> {
+    (zones.iter().zip(zone_rows(zones, offsets)))
+        .map(|(zone, row)| ListItem {
+            also: Some(place(zone).0),
+            ..ListItem::new(row)
+        })
+        .collect()
+}
+
 /// Each of `zones` that loads, with its offset from UTC in seconds at `at`. It reads every
 /// zone's tzdata file, so the program runs it off the UI thread.
 pub fn zone_offsets(zones: &[String], at: jiff::Timestamp) -> HashMap<String, i32> {
@@ -566,8 +581,7 @@ pub fn noon(now: Local) -> jiff::Timestamp {
 }
 
 fn zone_page(zones: &[String], system: &System) -> Form {
-    let labels = zone_rows(zones, &HashMap::new());
-    let rows: Vec<&str> = labels.iter().map(String::as_str).collect();
+    let items = zone_items(zones, &HashMap::new());
     let selected = zones.iter().position(|z| *z == system.zone).unwrap_or(0);
     let mid = PANEL.y + PANEL.height / 2;
     Form::new(vec![
@@ -576,7 +590,7 @@ fn zone_page(zones: &[String], system: &System) -> Form {
         Item::new(
             "zone",
             Rect::new(18, 73, 362, reprisekit::controls::combo::COMBO_H),
-            Control::Combo(Combo::new(&rows, selected, ZONE_DROP)),
+            Control::Combo(Combo::with_items(items, selected, ZONE_DROP)),
         )
         .named(tr!("tab-zone")),
         panel_well(),
@@ -925,6 +939,56 @@ mod tests {
             ("Buenos Aires".into(), "America, Argentina".into())
         );
         assert_eq!(place("UTC"), ("UTC".into(), String::new()));
+    }
+
+    #[test]
+    fn typing_a_city_or_a_zone_id_on_the_zone_combo_picks_its_zone() {
+        let zones = [
+            "Africa/Tripoli",
+            "America/New_York",
+            "America/North_Dakota/New_Salem",
+            "Europe/Amsterdam",
+            "Europe/Budapest",
+            "Europe/London",
+            "Libya",
+            "UTC",
+        ]
+        .map(String::from);
+        let system = System {
+            zone: "America/New_York".into(),
+            ..system()
+        };
+        let typed = |keys: &[form::Key]| {
+            let mut s = Sheet::new(
+                &system,
+                &zones,
+                now(),
+                0,
+                DateNames::english(),
+                true,
+                REGIONAL,
+            );
+            s.sheet.tabs.open = TAB_ZONE;
+            let page = s.sheet.open_mut();
+            page.focus_id("zone");
+            for k in keys {
+                page.key(k.clone());
+            }
+            s.pending_zone()
+        };
+        let chars = |t: &str| t.chars().map(form::Key::Char).collect::<Vec<_>>();
+        assert_eq!(typed(&chars("London")), "Europe/London");
+        assert_eq!(typed(&chars("Europe/Lon")), "Europe/London");
+        assert_eq!(typed(&chars("n")), "America/North_Dakota/New_Salem");
+        assert_eq!(typed(&chars("new york")), "America/New_York");
+        assert_eq!(typed(&chars("America/New_York")), "America/New_York");
+        let open_list = [
+            vec![form::Key::Drop],
+            chars("new york"),
+            vec![form::Key::Enter],
+        ];
+        assert_eq!(typed(&open_list.concat()), "America/New_York");
+        assert_eq!(typed(&chars("Lib")), "Libya");
     }
 
     #[test]
