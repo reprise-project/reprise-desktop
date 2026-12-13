@@ -74,13 +74,25 @@ pub fn qt_tools_installed() -> Vec<&'static str> {
 
 /// Write what `state`'s `[toolkits]` keys ask for, and hand the launcher the Qt tool that took the
 /// palette. Runs at start, before the Settings portal first answers, and on every retheme.
-pub fn refresh(state: &mut crate::compositor::State) {
-    update(&mut state.toolkits, &state.config, &Dirs::from_env());
-    state.env.qt_generated = state.toolkits.qt();
+/// Returns whether the session's `QT_QPA_PLATFORMTHEME` changed.
+pub fn refresh(state: &mut crate::compositor::State) -> bool {
+    let icons = state.icons.theme();
+    let dirs = Dirs::from_env();
+    update(
+        &mut state.toolkits,
+        &state.config,
+        icons.toolkit_theme(),
+        &dirs,
+    );
+    state.env.set_qt(
+        &state.config.toolkits.qt_platform_theme,
+        state.toolkits.qt(),
+    )
 }
 
-/// Write the generated theme and palette for `cfg`'s look, as its `[toolkits]` keys ask.
-pub fn update(generated: &mut Generated, cfg: &Config, dirs: &Dirs) {
+/// Write the generated theme and palette for `cfg`'s look, as its `[toolkits]` keys ask; the Qt
+/// palette's conf names `icon_theme`.
+pub fn update(generated: &mut Generated, cfg: &Config, icon_theme: &str, dirs: &Dirs) {
     let colors = &cfg.theme.colors;
     let text_size = cfg.accessibility.text_size;
     if cfg.toolkits.gtk_theme == TOOLKIT_REPRISE {
@@ -124,7 +136,7 @@ pub fn update(generated: &mut Generated, cfg: &Config, dirs: &Dirs) {
                 &dirs.config_home.join(tool),
                 tool,
                 &palette,
-                &cfg.icons.theme,
+                icon_theme,
                 (cfg.accessibility.text_size != 100).then_some(&cfg.theme.fonts),
             ) {
                 Ok(()) => {
@@ -229,7 +241,7 @@ mod tests {
         let d = dirs(tmp.path(), &[]);
         let mut g = Generated::default();
         let mut cfg = reprise();
-        update(&mut g, &cfg, &d);
+        update(&mut g, &cfg, "hicolor", &d);
         assert_eq!(g.gtk_theme(), Some("Reprise"));
         let first = d.data_home.join("themes/Reprise/gtk-3.0/gtk.css");
         assert_eq!(
@@ -266,10 +278,10 @@ mod tests {
             let file = d.data_home.join("themes/Reprise/gtk-3.0").join(&rel);
             assert_eq!(std::fs::read(&file).ok(), Some(bytes), "{rel}");
         }
-        update(&mut g, &cfg, &d);
+        update(&mut g, &cfg, "hicolor", &d);
         assert_eq!(g.gtk_theme(), Some("Reprise"), "the same look stays put");
         cfg.theme.colors = reprisekit::schemes::scheme("Tokyo Night").unwrap();
-        update(&mut g, &cfg, &d);
+        update(&mut g, &cfg, "hicolor", &d);
         assert_eq!(g.gtk_theme(), Some("Reprise-alt"));
         assert!(
             std::fs::read_to_string(d.data_home.join("themes/Reprise-alt/gtk-3.0/gtk.css"))
@@ -277,11 +289,11 @@ mod tests {
                 .contains("gtk-contained-dark.css")
         );
         cfg.theme.colors = reprisekit::schemes::scheme("Brick").unwrap();
-        update(&mut g, &cfg, &d);
+        update(&mut g, &cfg, "hicolor", &d);
         assert_eq!(g.gtk_theme(), Some("Reprise"), "and back to the first");
         cfg.interface = reprisekit::interface::Interface::Classic;
         cfg.accessibility.text_size = 200;
-        update(&mut g, &cfg, &d);
+        update(&mut g, &cfg, "hicolor", &d);
         assert_eq!(
             g.gtk_theme(),
             Some("Reprise-alt"),
@@ -301,7 +313,7 @@ mod tests {
         let d = dirs(tmp.path(), &[]);
         let file = d.config_home.join("gtk-4.0/gtk.css");
         let edged = |cfg: &Config| {
-            update(&mut Generated::default(), cfg, &d);
+            update(&mut Generated::default(), cfg, "hicolor", &d);
             std::fs::read_to_string(&file)
                 .unwrap()
                 .contains("data:image/png;base64,")
@@ -321,7 +333,7 @@ mod tests {
         let tmp = Scratch::new("other");
         let d = dirs(tmp.path(), &["qt6ct"]);
         let mut g = Generated::default();
-        update(&mut g, &Config::default(), &d);
+        update(&mut g, &Config::default(), "hicolor", &d);
         assert_eq!((g.gtk_theme(), g.qt()), (None, None));
         assert!(!tmp.path().join("data").exists());
         assert!(!tmp.path().join("config").exists());
@@ -336,7 +348,7 @@ mod tests {
         let qt5 = d.config_home.join("qt5ct/qt5ct.conf");
         std::fs::create_dir_all(qt5.parent().unwrap()).unwrap();
         std::fs::write(&qt5, own).unwrap();
-        update(&mut g, &reprise(), &d);
+        update(&mut g, &reprise(), "Adwaita", &d);
         assert_eq!(g.qt(), Some("qt6ct"));
         let colors = d.config_home.join("qt6ct/colors/Reprise.conf");
         assert_eq!(
@@ -350,9 +362,20 @@ mod tests {
         assert!(!d.config_home.join("qt5ct/colors").exists());
 
         let only5 = dirs(tmp.path(), &["qt5ct"]);
-        update(&mut g, &reprise(), &only5);
+        update(&mut g, &reprise(), "Adwaita", &only5);
         assert_eq!(g.qt(), None, "the user's qt5ct.conf stands");
-        update(&mut g, &reprise(), &dirs(tmp.path(), &[]));
+        update(&mut g, &reprise(), "Adwaita", &dirs(tmp.path(), &[]));
         assert_eq!(g.qt(), None, "no tool, no generated theme");
+    }
+
+    #[test]
+    fn the_qt_conf_names_the_icon_theme_gtk_gets_over_the_configured_hicolor() {
+        let tmp = Scratch::new("qt-icons");
+        let d = dirs(tmp.path(), &["qt6ct"]);
+        let cfg = reprise();
+        assert_eq!(cfg.icons.theme, "hicolor");
+        update(&mut Generated::default(), &cfg, "Adwaita", &d);
+        let conf = std::fs::read_to_string(d.config_home.join("qt6ct/qt6ct.conf")).unwrap();
+        assert!(conf.contains("\nicon_theme=Adwaita\n"), "{conf}");
     }
 }
