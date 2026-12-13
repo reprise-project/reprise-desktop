@@ -1849,6 +1849,25 @@ pub struct EntryFile {
     /// `Keywords` in the session's language ([`localized`]), then as written: Start search and the
     /// launcher find the entry by them.
     pub keywords: Vec<String>,
+    /// `GenericName` in the session's language ([`localized`]), then as written when that
+    /// differs: search finds the entry by it like a keyword.
+    pub generic_names: Vec<String>,
+}
+
+/// `GenericName` in `locales` ([`localized`]), then as written when that differs.
+fn generic_names_in(kv: &HashMap<&str, Cow<'_, str>>, locales: &[String]) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    let written = kv.get("GenericName").map(|v| v.as_ref());
+    for n in [localized(kv, "GenericName", locales), written]
+        .into_iter()
+        .flatten()
+    {
+        let n = n.trim();
+        if !n.is_empty() && !names.iter().any(|m| m == n) {
+            names.push(n.to_string());
+        }
+    }
+    names
 }
 
 /// `Keywords` in `locales` ([`localized`]), then the ones as written it lacks.
@@ -1881,6 +1900,7 @@ pub fn scan_files(dirs: &[PathBuf]) -> (Vec<AppEntry>, HashMap<DesktopId, EntryF
                     subtitle: subtitle_in(&text, locales),
                     comment: comment.to_string(),
                     keywords: keywords_in(&kv, locales),
+                    generic_names: generic_names_in(&kv, locales),
                     path,
                 };
                 (app, file)

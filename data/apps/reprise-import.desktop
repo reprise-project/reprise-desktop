@@ -6,5 +6,6 @@ Exec=reprise-import
 StartupNotify=true
 Icon=reprise
 Categories=Utility;
+Keywords=migrate;gnome;plasma;kde;settings;
 StartupWMClass=reprise.import
 Terminal=false

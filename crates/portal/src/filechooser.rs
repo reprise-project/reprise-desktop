@@ -34,10 +34,25 @@ pub fn uri(path: &Path) -> String {
 /// The folders a call asks to start in, most specific first:
 /// `current_file`'s folder, then `current_folder`.
 fn asked_folders(o: &HashMap<String, Variant<'_>>) -> Vec<PathBuf> {
+    asked_folders_under(o, std::env::var_os("HOME").map(PathBuf::from).as_deref())
+}
+
+/// [`asked_folders`] for a user whose home is `home`. A `current_folder` that is a snap's
+/// private home is no ask; a `current_file` there is still saved over in place.
+fn asked_folders_under(o: &HashMap<String, Variant<'_>>, home: Option<&Path>) -> Vec<PathBuf> {
     let current_file_dir =
         opt_bytes(o, "current_file").and_then(|b| bytes_path(&b).parent().map(Path::to_path_buf));
-    let current_folder = opt_bytes(o, "current_folder").map(|b| bytes_path(&b));
+    let current_folder = opt_bytes(o, "current_folder")
+        .map(|b| bytes_path(&b))
+        .filter(|p| !home.is_some_and(|h| snap_home(p, h)));
     current_file_dir.into_iter().chain(current_folder).collect()
+}
+
+/// Whether `p` is `home/snap/<name>/<revision>` or `home/snap/<name>/common`: a strict snap
+/// passes that as its home folder, and it holds only the snap's own dot folders.
+fn snap_home(p: &Path, home: &Path) -> bool {
+    p.strip_prefix(home.join("snap"))
+        .is_ok_and(|rest| rest.components().count() == 2)
 }
 
 /// The first of `asked` that is a folder, as bytes; empty when none is. Blocking: a caller's
@@ -484,6 +499,35 @@ mod tests {
             [PathBuf::from("/tmp"), PathBuf::from("/srv")]
         );
         assert!(asked_folders(&HashMap::new()).is_empty());
+    }
+
+    #[test]
+    fn a_snaps_private_home_is_no_start_folder() {
+        let home = Path::new("/home/u");
+        assert!(snap_home(Path::new("/home/u/snap/chromium/3614"), home));
+        assert!(snap_home(Path::new("/home/u/snap/firefox/common/"), home));
+        assert!(!snap_home(Path::new("/home/u/snap/chromium"), home));
+        assert!(!snap_home(
+            Path::new("/home/u/snap/chromium/common/Downloads"),
+            home
+        ));
+        assert!(!snap_home(Path::new("/home/u/Documents/snap/a/b"), home));
+
+        let mut o: HashMap<String, Variant<'_>> = HashMap::new();
+        o.insert(
+            "current_folder".into(),
+            Variant::new(b"/home/u/snap/chromium/3614\0".to_vec()),
+        );
+        assert!(asked_folders_under(&o, Some(home)).is_empty());
+        o.insert(
+            "current_file".into(),
+            Variant::new(b"/home/u/snap/chromium/common/a.txt\0".to_vec()),
+        );
+        assert_eq!(
+            asked_folders_under(&o, Some(home)),
+            [PathBuf::from("/home/u/snap/chromium/common")],
+            "a file saved over stays in its folder"
+        );
     }
 
     #[test]

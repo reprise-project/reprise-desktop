@@ -1087,6 +1087,9 @@ installsheet-title-uninstall = Uninstall Software
 installsheet-reading = Looking up { $name }...
 installsheet-ask-install = Do you want to install { $name }?
 installsheet-ask-uninstall = Do you want to uninstall { $name }?
+installsheet-ask-reinstall = { $name } { $version } is already installed. Do you want to reinstall it?
+installsheet-ask-update = Do you want to update { $name } from { $from } to { $to }?
+installsheet-ask-downgrade = Do you want to replace { $name } { $from } with the older version { $to }?
 installsheet-installing = Installing { $name }...
 installsheet-uninstalling = Uninstalling { $name }...
 installsheet-installed = { $name } was installed.
@@ -1097,6 +1100,7 @@ installsheet-cannot-install = Reprise cannot install { $name }.
 installsheet-cannot-uninstall = Reprise cannot uninstall { $name }.
 installsheet-install = &Install
 installsheet-uninstall = &Uninstall
+installsheet-reinstall = &Reinstall
 batchrename-bad-names =
     { $count ->
         [one] { NUMBER($count, useGrouping: "false") } new name cannot be used.

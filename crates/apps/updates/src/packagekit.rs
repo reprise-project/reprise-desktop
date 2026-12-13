@@ -27,6 +27,10 @@ const FILTER_INSTALLED: u64 = 1 << 2;
 const ONLY_TRUSTED: u64 = 1 << 1;
 /// `PK_TRANSACTION_FLAG_ENUM_SIMULATE`'s bit: say what would change, change nothing.
 const SIMULATE: u64 = 1 << 2;
+/// `PK_TRANSACTION_FLAG_ENUM_ALLOW_REINSTALL`'s bit.
+const ALLOW_REINSTALL: u64 = 1 << 4;
+/// `PK_TRANSACTION_FLAG_ENUM_ALLOW_DOWNGRADE`'s bit.
+const ALLOW_DOWNGRADE: u64 = 1 << 6;
 
 const EXIT_SUCCESS: u32 = 1;
 const EXIT_CANCELLED: u32 = 3;
@@ -97,7 +101,20 @@ enum Request {
     InstallFiles {
         files: Vec<String>,
         simulate: bool,
+        /// The same or a newer version is installed, and the user agreed to replace it.
+        replace: bool,
     },
+}
+
+/// `InstallFiles`' transaction flags.
+fn install_files_flags(simulate: bool, replace: bool) -> u64 {
+    let simulate = if simulate { SIMULATE } else { 0 };
+    let replace = if replace {
+        ALLOW_REINSTALL | ALLOW_DOWNGRADE
+    } else {
+        0
+    };
+    simulate | replace
 }
 
 /// The update kind `Package`'s `info` gives. Since PackageKit 1.2.6 the low 16 bits are the info and the high ones a severity; None for a row that is no installable update.
@@ -287,8 +304,12 @@ async fn transaction_within(
         }
         // Not ONLY_TRUSTED: a downloaded package carries no repository signature, so polkit
         // asks for an administrator's password for it.
-        Request::InstallFiles { files, simulate } => {
-            let flags = if *simulate { SIMULATE } else { 0 };
+        Request::InstallFiles {
+            files,
+            simulate,
+            replace,
+        } => {
+            let flags = install_files_flags(*simulate, *replace);
             conn.call_method(
                 Some(NAME),
                 tid.as_str(),
@@ -546,20 +567,22 @@ pub async fn remove(
     Ok(t.removed.into_iter().chain(t.added).collect())
 }
 
-/// Install the package in `file` with what it needs. With `simulate` nothing changes, and the
-/// answer lists the other packages it would touch, without the one named `name` (as
-/// [`guard::arch_name`] gives it).
+/// Install the package in `file` with what it needs; with `replace`, also over the same or a
+/// newer installed version. With `simulate` nothing changes, and the answer lists the other
+/// packages it would touch, without the one named `name` (as [`guard::arch_name`] gives it).
 pub async fn install_file(
     conn: &Connection,
     file: &str,
     name: &str,
     simulate: bool,
+    replace: bool,
     progress: Progress<'_>,
     watch: Watch<'_>,
 ) -> Result<Touched, Error> {
     let request = Request::InstallFiles {
         files: vec![file.into()],
         simulate,
+        replace,
     };
     let said = transaction(conn, request, !simulate, progress, Some(watch)).await?;
     let native = guard::native_arch();
@@ -595,6 +618,17 @@ pub async fn cancel(conn: &Connection, tid: &str) -> zbus::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_install_over_the_installed_version_allows_a_reinstall_and_a_downgrade() {
+        assert_eq!(install_files_flags(false, false), 0);
+        assert_eq!(install_files_flags(true, false), 1 << 2);
+        assert_eq!(install_files_flags(false, true), (1 << 4) | (1 << 6));
+        assert_eq!(
+            install_files_flags(true, true),
+            (1 << 2) | (1 << 4) | (1 << 6)
+        );
+    }
 
     #[test]
     fn a_daemon_the_bus_cannot_reach_is_unavailable() {
@@ -903,6 +937,7 @@ mod tests {
                     &conn,
                     "/d/x-1-1-any.pkg.tar.xz",
                     "x",
+                    false,
                     false,
                     &mut |f, _| shown.push(f),
                     &mut |tx| match tx {

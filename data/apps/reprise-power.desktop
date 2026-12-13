@@ -1,10 +1,12 @@
 [Desktop Entry]
 Type=Application
 Name=Power Options
+GenericName=Power Settings
 Comment=Configure energy-saving settings for your computer.
 Exec=reprise-power
 StartupNotify=true
 Icon=preferences-system-power-management
 Categories=Settings;
+Keywords=battery;sleep;suspend;energy;
 StartupWMClass=reprise.power
 Terminal=false

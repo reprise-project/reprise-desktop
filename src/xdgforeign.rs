@@ -1,19 +1,29 @@
-//! xdg-foreign v1 (zxdg_*_v1, still used by GTK 3 and older Qt), after Smithay's
-//! `src/wayland/xdg_foreign/handlers.rs` (MIT); Smithay serves v2.
+//! xdg-foreign v1 (zxdg_*_v1, still used by GTK 3, older Qt and Chromium) and v2, after
+//! Smithay's `src/wayland/xdg_foreign/handlers.rs` (MIT). Both versions share one handle
+//! table, so a window exported through either can be imported through the other.
 
 use crate::mutex::lock;
 use std::collections::HashMap;
 
 use smithay::{
     reexports::{
-        wayland_protocols::xdg::foreign::zv1::server::{
-            zxdg_exported_v1::{self, ZxdgExportedV1},
-            zxdg_exporter_v1::{self, ZxdgExporterV1},
-            zxdg_imported_v1::{self, ZxdgImportedV1},
-            zxdg_importer_v1::{self, ZxdgImporterV1},
+        wayland_protocols::xdg::foreign::{
+            zv1::server::{
+                zxdg_exported_v1::{self, ZxdgExportedV1},
+                zxdg_exporter_v1::{self, ZxdgExporterV1},
+                zxdg_imported_v1::{self, ZxdgImportedV1},
+                zxdg_importer_v1::{self, ZxdgImporterV1},
+            },
+            zv2::server::{
+                zxdg_exported_v2::{self, ZxdgExportedV2},
+                zxdg_exporter_v2::{self, ZxdgExporterV2},
+                zxdg_imported_v2::{self, ZxdgImportedV2},
+                zxdg_importer_v2::{self, ZxdgImporterV2},
+            },
         },
         wayland_server::{
-            Client, DataInit, DisplayHandle, New, backend::ClientId,
+            Client, DataInit, DisplayHandle, New, Resource,
+            backend::{ClientId, ObjectId},
             protocol::wl_surface::WlSurface,
         },
     },
@@ -23,36 +33,37 @@ use smithay::{
             is_valid_parent,
             xdg::{XDG_TOPLEVEL_ROLE, XdgToplevelSurfaceData},
         },
-        xdg_foreign::{XdgForeignHandler, XdgForeignState},
     },
 };
 
 use crate::compositor::State;
 
+/// Exported toplevels by handle, whichever version exported them.
 pub struct Foreign {
-    v2: XdgForeignState,
-    v1: HashMap<String, Exported>,
+    exported: HashMap<String, Exported>,
 }
 
 struct Exported {
     surface: WlSurface,
-    child: Option<(WlSurface, ZxdgImportedV1)>,
+    /// The child an import parented, and that import's object.
+    child: Option<(WlSurface, ObjectId)>,
 }
 
 impl Foreign {
     pub fn new(dh: &DisplayHandle) -> Foreign {
-        dh.create_global::<State, ZxdgExporterV1, _>(1, V1);
-        dh.create_global::<State, ZxdgImporterV1, _>(1, V1);
+        dh.create_global::<State, ZxdgExporterV1, _>(1, Global);
+        dh.create_global::<State, ZxdgImporterV1, _>(1, Global);
+        dh.create_global::<State, ZxdgExporterV2, _>(1, Global);
+        dh.create_global::<State, ZxdgImporterV2, _>(1, Global);
         Foreign {
-            v2: XdgForeignState::new::<State>(dh),
-            v1: HashMap::new(),
+            exported: HashMap::new(),
         }
     }
 }
 
-pub struct V1;
+pub struct Global;
 
-pub struct V1Handle(String);
+pub struct Handle(String);
 
 fn new_handle() -> String {
     let mut bytes = [0u8; 16];
@@ -68,6 +79,13 @@ fn new_handle() -> String {
         bytes = t.to_ne_bytes();
     }
     bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Why an import could not parent a child.
+enum Refused {
+    NotToplevel,
+    /// The parent would close a cycle, or is no longer a toplevel.
+    BadParent,
 }
 
 impl State {
@@ -95,8 +113,46 @@ impl State {
         }
     }
 
-    fn unparent_v1(&mut self, handle: &str, by: Option<&ZxdgImportedV1>) {
-        let Some(e) = self.foreign.v1.get_mut(handle) else {
+    fn export_foreign(&mut self, surface: WlSurface) -> String {
+        let handle = new_handle();
+        self.foreign.exported.insert(
+            handle.clone(),
+            Exported {
+                surface,
+                child: None,
+            },
+        );
+        handle
+    }
+
+    /// Make the window exported as `handle` the parent of `child`, on behalf of import `by`.
+    /// A handle no longer exported is ignored, as its import has been told `destroyed`.
+    fn import_parent_of(
+        &mut self,
+        handle: &str,
+        child: WlSurface,
+        by: ObjectId,
+    ) -> Result<(), Refused> {
+        let Some(parent) = self.foreign.exported.get(handle).map(|e| e.surface.clone()) else {
+            return Ok(());
+        };
+        if compositor::get_role(&child) != Some(XDG_TOPLEVEL_ROLE) {
+            return Err(Refused::NotToplevel);
+        }
+        if !is_valid_parent(&child, &parent) {
+            return Err(Refused::BadParent);
+        }
+        if let Some(e) = self.foreign.exported.get_mut(handle) {
+            e.child = Some((child.clone(), by));
+        }
+        self.set_foreign_parent(&child, Some(&parent), &parent);
+        Ok(())
+    }
+
+    /// Drop the parent `handle`'s import set: any import's when `by` is None (the export
+    /// went away), else only import `by`'s.
+    fn unparent_foreign(&mut self, handle: &str, by: Option<&ObjectId>) {
+        let Some(e) = self.foreign.exported.get_mut(handle) else {
             return;
         };
         if by.is_some_and(|by| e.child.as_ref().is_none_or(|(_, i)| i != by)) {
@@ -108,35 +164,38 @@ impl State {
         let surface = e.surface.clone();
         self.set_foreign_parent(&child, None, &surface);
     }
-}
 
-impl GlobalDispatch2<ZxdgExporterV1, State> for V1 {
-    fn bind(
-        &self,
-        _state: &mut State,
-        _dh: &DisplayHandle,
-        _client: &Client,
-        resource: New<ZxdgExporterV1>,
-        data_init: &mut DataInit<'_, State>,
-    ) {
-        data_init.init(resource, V1);
+    fn unexport_foreign(&mut self, handle: &str) {
+        self.unparent_foreign(handle, None);
+        self.foreign.exported.remove(handle);
     }
 }
 
-impl GlobalDispatch2<ZxdgImporterV1, State> for V1 {
-    fn bind(
-        &self,
-        _state: &mut State,
-        _dh: &DisplayHandle,
-        _client: &Client,
-        resource: New<ZxdgImporterV1>,
-        data_init: &mut DataInit<'_, State>,
-    ) {
-        data_init.init(resource, V1);
-    }
+macro_rules! bind_global {
+    ($($iface:ty),*) => {$(
+        impl GlobalDispatch2<$iface, State> for Global {
+            fn bind(
+                &self,
+                _state: &mut State,
+                _dh: &DisplayHandle,
+                _client: &Client,
+                resource: New<$iface>,
+                data_init: &mut DataInit<'_, State>,
+            ) {
+                data_init.init(resource, Global);
+            }
+        }
+    )*};
 }
 
-impl Dispatch2<ZxdgExporterV1, State> for V1 {
+bind_global!(
+    ZxdgExporterV1,
+    ZxdgImporterV1,
+    ZxdgExporterV2,
+    ZxdgImporterV2
+);
+
+impl Dispatch2<ZxdgExporterV1, State> for Global {
     fn request(
         &self,
         state: &mut State,
@@ -147,26 +206,43 @@ impl Dispatch2<ZxdgExporterV1, State> for V1 {
         data_init: &mut DataInit<'_, State>,
     ) {
         if let zxdg_exporter_v1::Request::Export { id, surface } = request {
-            let handle = new_handle();
-            let exported = data_init.init(id, V1Handle(handle.clone()));
             // v1 has no error for it: a surface that is not a toplevel is
             // never given a handle.
             if compositor::get_role(&surface) != Some(XDG_TOPLEVEL_ROLE) {
+                data_init.init(id, Handle(String::new()));
                 return;
             }
-            exported.handle(handle.clone());
-            state.foreign.v1.insert(
-                handle,
-                Exported {
-                    surface,
-                    child: None,
-                },
-            );
+            let handle = state.export_foreign(surface);
+            data_init.init(id, Handle(handle.clone())).handle(handle);
         }
     }
 }
 
-impl Dispatch2<ZxdgExportedV1, State> for V1Handle {
+impl Dispatch2<ZxdgExporterV2, State> for Global {
+    fn request(
+        &self,
+        state: &mut State,
+        _client: &Client,
+        resource: &ZxdgExporterV2,
+        request: zxdg_exporter_v2::Request,
+        _dh: &DisplayHandle,
+        data_init: &mut DataInit<'_, State>,
+    ) {
+        if let zxdg_exporter_v2::Request::ExportToplevel { id, surface } = request {
+            if compositor::get_role(&surface) != Some(XDG_TOPLEVEL_ROLE) {
+                resource.post_error(
+                    zxdg_exporter_v2::Error::InvalidSurface,
+                    "exported surface is not an xdg_toplevel",
+                );
+                return;
+            }
+            let handle = state.export_foreign(surface);
+            data_init.init(id, Handle(handle.clone())).handle(handle);
+        }
+    }
+}
+
+impl Dispatch2<ZxdgExportedV1, State> for Handle {
     fn request(
         &self,
         _state: &mut State,
@@ -179,12 +255,28 @@ impl Dispatch2<ZxdgExportedV1, State> for V1Handle {
     }
 
     fn destroyed(&self, state: &mut State, _client: ClientId, _resource: &ZxdgExportedV1) {
-        state.unparent_v1(&self.0, None);
-        state.foreign.v1.remove(&self.0);
+        state.unexport_foreign(&self.0);
     }
 }
 
-impl Dispatch2<ZxdgImporterV1, State> for V1 {
+impl Dispatch2<ZxdgExportedV2, State> for Handle {
+    fn request(
+        &self,
+        _state: &mut State,
+        _client: &Client,
+        _resource: &ZxdgExportedV2,
+        _request: zxdg_exported_v2::Request,
+        _dh: &DisplayHandle,
+        _data_init: &mut DataInit<'_, State>,
+    ) {
+    }
+
+    fn destroyed(&self, state: &mut State, _client: ClientId, _resource: &ZxdgExportedV2) {
+        state.unexport_foreign(&self.0);
+    }
+}
+
+impl Dispatch2<ZxdgImporterV1, State> for Global {
     fn request(
         &self,
         state: &mut State,
@@ -195,8 +287,8 @@ impl Dispatch2<ZxdgImporterV1, State> for V1 {
         data_init: &mut DataInit<'_, State>,
     ) {
         if let zxdg_importer_v1::Request::Import { id, handle } = request {
-            let known = state.foreign.v1.contains_key(&handle);
-            let imported = data_init.init(id, V1Handle(handle));
+            let known = state.foreign.exported.contains_key(&handle);
+            let imported = data_init.init(id, Handle(handle));
             if !known {
                 imported.destroyed();
             }
@@ -204,7 +296,27 @@ impl Dispatch2<ZxdgImporterV1, State> for V1 {
     }
 }
 
-impl Dispatch2<ZxdgImportedV1, State> for V1Handle {
+impl Dispatch2<ZxdgImporterV2, State> for Global {
+    fn request(
+        &self,
+        state: &mut State,
+        _client: &Client,
+        _resource: &ZxdgImporterV2,
+        request: zxdg_importer_v2::Request,
+        _dh: &DisplayHandle,
+        data_init: &mut DataInit<'_, State>,
+    ) {
+        if let zxdg_importer_v2::Request::ImportToplevel { id, handle } = request {
+            let known = state.foreign.exported.contains_key(&handle);
+            let imported = data_init.init(id, Handle(handle));
+            if !known {
+                imported.destroyed();
+            }
+        }
+    }
+}
+
+impl Dispatch2<ZxdgImportedV1, State> for Handle {
     fn request(
         &self,
         state: &mut State,
@@ -214,33 +326,44 @@ impl Dispatch2<ZxdgImportedV1, State> for V1Handle {
         _dh: &DisplayHandle,
         _data_init: &mut DataInit<'_, State>,
     ) {
-        let zxdg_imported_v1::Request::SetParentOf { surface: child } = request else {
-            return;
-        };
-        let Some(parent) = state.foreign.v1.get(&self.0).map(|e| e.surface.clone()) else {
-            return;
-        };
-        // v1 has no error for it: a child that is not a toplevel, or a
-        // parent that would make a cycle, is left alone.
-        if compositor::get_role(&child) != Some(XDG_TOPLEVEL_ROLE)
-            || !is_valid_parent(&child, &parent)
-        {
-            return;
+        if let zxdg_imported_v1::Request::SetParentOf { surface } = request {
+            // v1 has no error for it: a child that is not a toplevel, or a
+            // parent that would make a cycle, is left alone.
+            let _ = state.import_parent_of(&self.0, surface, resource.id());
         }
-        if let Some(e) = state.foreign.v1.get_mut(&self.0) {
-            e.child = Some((child.clone(), resource.clone()));
-        }
-        state.set_foreign_parent(&child, Some(&parent), &parent);
     }
 
     fn destroyed(&self, state: &mut State, _client: ClientId, resource: &ZxdgImportedV1) {
-        state.unparent_v1(&self.0, Some(resource));
+        state.unparent_foreign(&self.0, Some(&resource.id()));
     }
 }
 
-impl XdgForeignHandler for State {
-    fn xdg_foreign_state(&mut self) -> &mut XdgForeignState {
-        &mut self.foreign.v2
+impl Dispatch2<ZxdgImportedV2, State> for Handle {
+    fn request(
+        &self,
+        state: &mut State,
+        _client: &Client,
+        resource: &ZxdgImportedV2,
+        request: zxdg_imported_v2::Request,
+        _dh: &DisplayHandle,
+        _data_init: &mut DataInit<'_, State>,
+    ) {
+        if let zxdg_imported_v2::Request::SetParentOf { surface } = request {
+            // invalid_surface covers only a child that is not a toplevel. A bad
+            // parent is left alone, as in v1, so a closing exporter cannot kill this client.
+            if let Err(Refused::NotToplevel) =
+                state.import_parent_of(&self.0, surface, resource.id())
+            {
+                resource.post_error(
+                    zxdg_imported_v2::Error::InvalidSurface,
+                    "the child is not an xdg_toplevel",
+                );
+            }
+        }
+    }
+
+    fn destroyed(&self, state: &mut State, _client: ClientId, resource: &ZxdgImportedV2) {
+        state.unparent_foreign(&self.0, Some(&resource.id()));
     }
 }
 
@@ -254,5 +377,126 @@ mod tests {
         assert_eq!(a.len(), 32);
         assert!(a.chars().all(|c| c.is_ascii_hexdigit()));
         assert_ne!(a, b);
+    }
+
+    use crate::harness::{ForeignHandle, Harness, ImportGone, TestClient, Toplevel};
+    use wayland_protocols::xdg::foreign::{
+        zv1::client::{zxdg_exporter_v1::ZxdgExporterV1, zxdg_importer_v1::ZxdgImporterV1},
+        zv2::client::{zxdg_exporter_v2::ZxdgExporterV2, zxdg_importer_v2::ZxdgImporterV2},
+    };
+
+    fn parent_of(h: &Harness, t: Toplevel) -> Option<WlSurface> {
+        let surface = h.state.win(t.id).expect("window").wl_surface().clone();
+        compositor::with_states(&surface, |states| {
+            let data = states.data_map.get::<XdgToplevelSurfaceData>();
+            lock(data.expect("toplevel role")).parent.clone()
+        })
+    }
+
+    fn surface_of(h: &Harness, t: Toplevel) -> WlSurface {
+        h.state.win(t.id).expect("window").wl_surface().clone()
+    }
+
+    fn two_windows() -> (Harness, TestClient, Toplevel, TestClient, Toplevel) {
+        let mut h = Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut app = h.connect();
+        let main = h.map_toplevel(&mut app, "test.app", 400, 300);
+        let mut portal = h.connect();
+        let dialog = h.map_toplevel(&mut portal, "test.portal", 200, 150);
+        (h, app, main, portal, dialog)
+    }
+
+    #[test]
+    fn a_v2_import_parents_a_window_exported_through_v1() {
+        let (mut h, mut app, main, mut portal, dialog) = two_windows();
+        let heard = ForeignHandle::default();
+        let exporter: ZxdgExporterV1 = app.bind("zxdg_exporter_v1", 1);
+        exporter.export(
+            &app.side.shells[main.shell].surface,
+            &app.qh(),
+            heard.clone(),
+        );
+        h.roundtrip(&mut app);
+        let handle = lock(&heard).clone().expect("the export has a handle");
+
+        let gone = ImportGone::default();
+        let importer: ZxdgImporterV2 = portal.bind("zxdg_importer_v2", 1);
+        let imported = importer.import_toplevel(handle, &portal.qh(), gone.clone());
+        imported.set_parent_of(&portal.side.shells[dialog.shell].surface);
+        h.roundtrip(&mut portal);
+
+        assert!(
+            !gone.load(std::sync::atomic::Ordering::Relaxed),
+            "the import is live"
+        );
+        assert_eq!(parent_of(&h, dialog), Some(surface_of(&h, main)));
+        imported.destroy();
+        h.roundtrip(&mut portal);
+        assert_eq!(
+            parent_of(&h, dialog),
+            None,
+            "destroying the import unparents"
+        );
+    }
+
+    #[test]
+    fn a_v1_import_parents_a_window_exported_through_v2() {
+        let (mut h, mut app, main, mut portal, dialog) = two_windows();
+        let heard = ForeignHandle::default();
+        let exporter: ZxdgExporterV2 = app.bind("zxdg_exporter_v2", 1);
+        let exported = exporter.export_toplevel(
+            &app.side.shells[main.shell].surface,
+            &app.qh(),
+            heard.clone(),
+        );
+        h.roundtrip(&mut app);
+        let handle = lock(&heard).clone().expect("the export has a handle");
+
+        let gone = ImportGone::default();
+        let importer: ZxdgImporterV1 = portal.bind("zxdg_importer_v1", 1);
+        let imported = importer.import(handle, &portal.qh(), gone.clone());
+        imported.set_parent_of(&portal.side.shells[dialog.shell].surface);
+        h.roundtrip(&mut portal);
+
+        assert!(
+            !gone.load(std::sync::atomic::Ordering::Relaxed),
+            "the import is live"
+        );
+        assert_eq!(parent_of(&h, dialog), Some(surface_of(&h, main)));
+        exported.destroy();
+        h.roundtrip(&mut app);
+        assert_eq!(parent_of(&h, dialog), None, "revoking the export unparents");
+    }
+
+    #[test]
+    fn a_v2_import_parenting_a_window_to_itself_is_ignored() {
+        let (mut h, _app, _main, mut portal, dialog) = two_windows();
+        let heard = ForeignHandle::default();
+        let exporter: ZxdgExporterV1 = portal.bind("zxdg_exporter_v1", 1);
+        exporter.export(
+            &portal.side.shells[dialog.shell].surface,
+            &portal.qh(),
+            heard.clone(),
+        );
+        h.roundtrip(&mut portal);
+        let handle = lock(&heard).clone().expect("the export has a handle");
+
+        let importer: ZxdgImporterV2 = portal.bind("zxdg_importer_v2", 1);
+        let imported = importer.import_toplevel(handle, &portal.qh(), ImportGone::default());
+        imported.set_parent_of(&portal.side.shells[dialog.shell].surface);
+        h.roundtrip(&mut portal);
+
+        assert_eq!(parent_of(&h, dialog), None);
+    }
+
+    #[test]
+    fn an_unknown_handle_imports_as_destroyed() {
+        let (mut h, _app, _main, mut portal, _dialog) = two_windows();
+        let gone = ImportGone::default();
+        let importer: ZxdgImporterV2 = portal.bind("zxdg_importer_v2", 1);
+        let _imported = importer.import_toplevel("0".repeat(32), &portal.qh(), gone.clone());
+        h.roundtrip(&mut portal);
+        assert!(gone.load(std::sync::atomic::Ordering::Relaxed));
     }
 }

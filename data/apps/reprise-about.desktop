@@ -8,5 +8,6 @@ Exec=reprise-about
 StartupNotify=true
 Icon=reprise
 Categories=System;
+Keywords=version;release;system information;
 StartupWMClass=reprise.about
 Terminal=false

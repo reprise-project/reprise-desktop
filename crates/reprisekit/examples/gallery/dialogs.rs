@@ -124,7 +124,8 @@ pub fn render_end_session(with_blue: bool) -> Canvas {
 }
 
 /// The location prompt for a program called Maps, focus on Deny.
-/// The install sheet asking and then running, in each look.
+/// The install sheet asking, running and refusing an uninstall, then asking to reinstall the
+/// installed version of a package file, in each look.
 pub fn render_install_sheet(with_blue: bool) -> Canvas {
     use installsheet::{Sheet, Stage, Verb};
     let mut icon = Canvas::new(32, 32);
@@ -141,6 +142,7 @@ pub fn render_install_sheet(with_blue: bool) -> Canvas {
         ],
         note: "Uninstalling it also removes 1 package that needs it: foot-terminfo.".into(),
         stage,
+        installed: installsheet::Installed::No,
     };
     let stages = [
         sheet(Stage::Asking { ready: true }),
@@ -153,13 +155,20 @@ pub fn render_install_sheet(with_blue: bool) -> Canvas {
             note: "Uninstalling it would remove glibc (needed by the system).".into(),
             ..sheet(Stage::Refused)
         },
+        Sheet {
+            verb: Verb::Install,
+            note: String::new(),
+            installed: installsheet::Installed::Same("1.28.0-2".into()),
+            ..sheet(Stage::Asking { ready: true })
+        },
     ];
     let mut themes = vec![cued(interfaces::classic())];
     if with_blue {
         themes.push(cued(interfaces::theme_for(Interface::Blue)));
         themes.push(cued(interfaces::theme_for(Interface::Glass)));
     }
-    let (w, h) = installsheet::client(&stages[0]);
+    let w = installsheet::client(&stages[0]).0;
+    let h = (stages.iter().map(|s| installsheet::client(s).1).max()).unwrap_or(0);
     let mut c = Canvas::new(
         (stages.len() as i32 * (w + 10) + 10) as u32,
         (themes.len() as i32 * (h + 10) + 10) as u32,

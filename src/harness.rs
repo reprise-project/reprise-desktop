@@ -58,6 +58,10 @@ use wayland_protocols::{
             zxdg_decoration_manager_v1::ZxdgDecorationManagerV1,
             zxdg_toplevel_decoration_v1::{self, ZxdgToplevelDecorationV1},
         },
+        foreign::{
+            zv1::client::{zxdg_exported_v1, zxdg_exporter_v1, zxdg_imported_v1, zxdg_importer_v1},
+            zv2::client::{zxdg_exported_v2, zxdg_exporter_v2, zxdg_imported_v2, zxdg_importer_v2},
+        },
         shell::client::{xdg_popup, xdg_positioner, xdg_surface, xdg_toplevel, xdg_wm_base},
     },
 };
@@ -2977,6 +2981,75 @@ pub enum Presented {
 pub type Feedback = Arc<std::sync::Mutex<Option<Presented>>>;
 
 pub type FrameDone = Arc<std::sync::atomic::AtomicBool>;
+
+/// The handle an xdg-foreign export was given, once heard.
+pub type ForeignHandle = Arc<std::sync::Mutex<Option<String>>>;
+
+impl wc::Dispatch<zxdg_exported_v1::ZxdgExportedV1, ForeignHandle> for ClientSide {
+    fn event(
+        _: &mut Self,
+        _: &zxdg_exported_v1::ZxdgExportedV1,
+        ev: zxdg_exported_v1::Event,
+        heard: &ForeignHandle,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        let zxdg_exported_v1::Event::Handle { handle } = ev else {
+            return;
+        };
+        *crate::mutex::lock(heard) = Some(handle);
+    }
+}
+
+impl wc::Dispatch<zxdg_exported_v2::ZxdgExportedV2, ForeignHandle> for ClientSide {
+    fn event(
+        _: &mut Self,
+        _: &zxdg_exported_v2::ZxdgExportedV2,
+        ev: zxdg_exported_v2::Event,
+        heard: &ForeignHandle,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        let zxdg_exported_v2::Event::Handle { handle } = ev else {
+            return;
+        };
+        *crate::mutex::lock(heard) = Some(handle);
+    }
+}
+
+/// Set once an xdg-foreign import is told `destroyed`.
+pub type ImportGone = Arc<std::sync::atomic::AtomicBool>;
+
+impl wc::Dispatch<zxdg_imported_v1::ZxdgImportedV1, ImportGone> for ClientSide {
+    fn event(
+        _: &mut Self,
+        _: &zxdg_imported_v1::ZxdgImportedV1,
+        _: zxdg_imported_v1::Event,
+        gone: &ImportGone,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        gone.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+impl wc::Dispatch<zxdg_imported_v2::ZxdgImportedV2, ImportGone> for ClientSide {
+    fn event(
+        _: &mut Self,
+        _: &zxdg_imported_v2::ZxdgImportedV2,
+        _: zxdg_imported_v2::Event,
+        gone: &ImportGone,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        gone.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+wc::delegate_noop!(ClientSide: ignore zxdg_exporter_v1::ZxdgExporterV1);
+wc::delegate_noop!(ClientSide: ignore zxdg_exporter_v2::ZxdgExporterV2);
+wc::delegate_noop!(ClientSide: ignore zxdg_importer_v1::ZxdgImporterV1);
+wc::delegate_noop!(ClientSide: ignore zxdg_importer_v2::ZxdgImporterV2);
 
 impl wc::Dispatch<wl_callback::WlCallback, FrameDone> for ClientSide {
     fn event(

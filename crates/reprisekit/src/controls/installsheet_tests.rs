@@ -28,6 +28,17 @@ fn sheet(stage: Stage) -> Sheet {
         ],
         note: "Uninstalling it also removes foot-terminfo.".into(),
         stage,
+        installed: Installed::No,
+    }
+}
+
+/// [`sheet`] installing a package file whose version 1.28.0-2 is installed.
+fn reinstalling() -> Sheet {
+    Sheet {
+        verb: Verb::Install,
+        note: String::new(),
+        installed: Installed::Same("1.28.0-2".into()),
+        ..sheet(Stage::Asking { ready: true })
     }
 }
 
@@ -126,6 +137,51 @@ fn each_stage_says_where_it_stands_and_offers_its_buttons() {
     let done = form(&install, &text, px, TextUnits::ONE);
     assert_eq!(lines(&done, HEAD), ["Foot was installed."]);
     assert_eq!(install.title(), "Install Software");
+}
+
+#[test]
+fn installing_a_package_file_says_what_is_installed_of_it() {
+    let (text, px) = rend();
+    let f = |s: &Sheet| form(s, &text, px, TextUnits::ONE);
+    let act = |f: &Form| match &f.item(ACT).expect("the button").control {
+        Control::Button { label, .. } => label.clone(),
+        other => panic!("{other:?}"),
+    };
+    let same = f(&reinstalling());
+    assert_eq!(
+        lines(&same, HEAD).join(" "),
+        "Foot 1.28.0-2 is already installed. Do you want to reinstall it?"
+    );
+    assert_eq!(act(&same), "&Reinstall");
+    let update = Sheet {
+        installed: Installed::Update {
+            from: "1.27.0-1".into(),
+            to: "1.28.0-2".into(),
+        },
+        ..reinstalling()
+    };
+    let update = f(&update);
+    assert_eq!(
+        lines(&update, HEAD).join(" "),
+        "Do you want to update Foot from 1.27.0-1 to 1.28.0-2?"
+    );
+    assert_eq!(act(&update), "&Install");
+    let downgrade = Sheet {
+        installed: Installed::Downgrade {
+            from: "1.29.0-1".into(),
+            to: "1.28.0-2".into(),
+        },
+        ..reinstalling()
+    };
+    assert_eq!(
+        lines(&f(&downgrade), HEAD).join(" "),
+        "Do you want to replace Foot 1.29.0-1 with the older version 1.28.0-2?"
+    );
+    let new = Sheet {
+        installed: Installed::No,
+        ..reinstalling()
+    };
+    assert_eq!(lines(&f(&new), HEAD), ["Do you want to install Foot?"]);
 }
 
 #[test]
@@ -241,6 +297,17 @@ fn the_sheet_pins_its_pixels_in_every_stage_and_look() {
                 draw(&mut c, &text, &theme.paint(), &f, px);
                 got.push((format!("{look} {name} {scale}"), fnv(&c)));
             }
+        }
+        let s = reinstalling();
+        for scale in [1, 2] {
+            let theme = base.scaled(scale);
+            let text = TextRenderer::load(&theme.fonts);
+            let px = theme.fonts.size_px;
+            let f = form(&s, &text, px, TextUnits::ONE);
+            let (w, h) = client(&s);
+            let mut c = Canvas::new((w * scale) as u32, (h * scale) as u32);
+            draw(&mut c, &text, &theme.paint(), &f, px);
+            got.push((format!("{look} reinstall {scale}"), fnv(&c)));
         }
     }
     crate::pins::check("installsheet", &got);

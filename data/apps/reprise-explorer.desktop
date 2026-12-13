@@ -1,11 +1,13 @@
 [Desktop Entry]
 Type=Application
 Name=Explorer
+GenericName=File Manager
 Comment=Displays the files and folders on your computer.
 Exec=reprise-explorer %f
 StartupNotify=true
 Icon=system-file-manager
 Categories=Utility;FileManager;
+Keywords=files;folders;browse;directory;
 MimeType=inode/directory;
 StartupWMClass=reprise.explorer
 Terminal=false

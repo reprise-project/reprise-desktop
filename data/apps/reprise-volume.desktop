@@ -1,10 +1,12 @@
 [Desktop Entry]
 Type=Application
 Name=Volume Control
+GenericName=Volume Mixer
 Comment=Adjust the volume and balance of your speakers, each program playing sound and each recording device.
 Exec=reprise-volume
 StartupNotify=true
 Icon=multimedia-volume-control
 Categories=AudioVideo;Audio;Mixer;Settings;
+Keywords=sound;audio;mixer;
 StartupWMClass=reprise.volume
 Terminal=false

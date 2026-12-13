@@ -52,6 +52,20 @@ pub enum Stage {
     Refused,
 }
 
+/// How a package file stands to the installed package of its name.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Installed {
+    /// Not installed, or its version cannot be told.
+    #[default]
+    No,
+    /// This version is installed: going ahead reinstalls it.
+    Same(String),
+    /// Version `from` is installed and the file holds the newer `to`.
+    Update { from: String, to: String },
+    /// Version `from` is installed and the file holds the older `to`.
+    Downgrade { from: String, to: String },
+}
+
 /// What the user picked.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Choice {
@@ -75,6 +89,8 @@ pub struct Sheet {
     /// What else changes with it, or why it cannot go ahead.
     pub note: String,
     pub stage: Stage,
+    /// For [`Verb::Install`] of a package file: what is installed of it.
+    pub installed: Installed,
 }
 
 impl Sheet {
@@ -90,9 +106,26 @@ impl Sheet {
         let n = &self.name;
         match (&self.stage, self.verb) {
             (Stage::Reading, _) => tr!("installsheet-reading", name = n.as_str()),
-            (Stage::Asking { .. }, Verb::Install) => {
-                tr!("installsheet-ask-install", name = n.as_str())
-            }
+            (Stage::Asking { .. }, Verb::Install) => match &self.installed {
+                Installed::No => tr!("installsheet-ask-install", name = n.as_str()),
+                Installed::Same(version) => tr!(
+                    "installsheet-ask-reinstall",
+                    name = n.as_str(),
+                    version = version.as_str()
+                ),
+                Installed::Update { from, to } => tr!(
+                    "installsheet-ask-update",
+                    name = n.as_str(),
+                    from = from.as_str(),
+                    to = to.as_str()
+                ),
+                Installed::Downgrade { from, to } => tr!(
+                    "installsheet-ask-downgrade",
+                    name = n.as_str(),
+                    from = from.as_str(),
+                    to = to.as_str()
+                ),
+            },
             (Stage::Asking { .. }, Verb::Uninstall) => {
                 tr!("installsheet-ask-uninstall", name = n.as_str())
             }
@@ -256,9 +289,10 @@ pub fn form(s: &Sheet, text: &TextRenderer, px: u32, u: TextUnits) -> Form {
         CLOSE
     } else {
         let left = Rect::new(right.x - BUTTON_GAP - BUTTON_W, by, BUTTON_W, BUTTON_H);
-        let act = match s.verb {
-            Verb::Install => tr!("installsheet-install"),
-            Verb::Uninstall => tr!("installsheet-uninstall"),
+        let act = match (s.verb, &s.installed) {
+            (Verb::Install, Installed::Same(_)) => tr!("installsheet-reinstall"),
+            (Verb::Install, _) => tr!("installsheet-install"),
+            (Verb::Uninstall, _) => tr!("installsheet-uninstall"),
         };
         let ready = s.stage == Stage::Asking { ready: true };
         let cancellable = match &s.stage {
