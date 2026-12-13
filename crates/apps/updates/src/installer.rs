@@ -13,7 +13,7 @@ use reprisefs::apps::{AppId, DesktopId};
 use reprisefs::software::{Installation, Remover};
 use reprisekit::access::Tree;
 use reprisekit::controls::form::Form;
-use reprisekit::controls::installsheet::{self, Choice, Sheet, Stage, Verb};
+use reprisekit::controls::installsheet::{self, Choice, Installed, Sheet, Stage, Verb};
 use reprisekit::look::Paint;
 use reprisekit::raster::Canvas;
 use reprisekit::theme::TextUnits;
@@ -73,6 +73,8 @@ pub struct Found {
     pub ready: bool,
     /// It may never go ahead: the note says why.
     pub refused: bool,
+    /// What is installed of the package a file holds.
+    pub installed: Installed,
 }
 
 /// What Install or Uninstall runs.
@@ -84,8 +86,12 @@ enum Plan {
     Flatpak { at: Installation, args: Vec<String> },
     /// Remove this package id and what needs it.
     Remove(String),
-    /// Install the package in `file`, named `name`.
-    InstallFile { file: String, name: String },
+    /// Install the package in `file`, named `name`; `replace` lets it reinstall or downgrade.
+    InstallFile {
+        file: String,
+        name: String,
+        replace: bool,
+    },
     /// Install this Arch package with `pkexec pacman -U`.
     Pacman(PathBuf),
     /// Delete the portal-installed launcher with this desktop file.
@@ -498,6 +504,11 @@ fn read_file(path: &Path, signed: bool, conn: Option<&Connection>) -> (Found, Pl
                     };
                     found.name = facts.name.clone();
                     let name = guard::arch_name(&facts.name, &facts.arch, guard::native_arch());
+                    found.installed = standing(
+                        pkgfile::installed_version(kind, &facts.name, &facts.arch),
+                        &facts.version,
+                        |a, b| pkgfile::version_order(kind, a, b),
+                    );
                     found.facts = vec![
                         fact(&tr!("installer-fact-package"), &name),
                         fact(&tr!("installer-fact-version"), facts.version),
@@ -579,8 +590,36 @@ fn conflict_note(names: &[String]) -> String {
     tr!("installer-conflicts", count = n, list = list)
 }
 
+/// How version `file` of a package stands to its `installed` version, as `order` ranks the two.
+fn standing(
+    installed: Option<String>,
+    file: &str,
+    order: impl Fn(&str, &str) -> Option<std::cmp::Ordering>,
+) -> Installed {
+    use std::cmp::Ordering::{Equal, Greater, Less};
+    let Some(from) = installed else {
+        return Installed::No;
+    };
+    let to = file.to_string();
+    match order(&from, file) {
+        Some(Equal) => Installed::Same(from),
+        None if from == file => Installed::Same(from),
+        Some(Less) => Installed::Update { from, to },
+        Some(Greater) => Installed::Downgrade { from, to },
+        None => Installed::No,
+    }
+}
+
+/// Whether installing over `installed` needs PackageKit's leave to reinstall or downgrade.
+fn replaces(installed: &Installed) -> bool {
+    matches!(installed, Installed::Same(_) | Installed::Downgrade { .. })
+}
+
 async fn simulate_file(c: &Connection, file: &str, name: &str, found: &mut Found) -> Plan {
-    match packagekit::install_file(c, file, name, true, &mut |_, _| {}, &mut |_| {}).await {
+    let replace = replaces(&found.installed);
+    let mut progress = |_: Option<f64>, _: Option<String>| {};
+    let mut watch = |_: packagekit::Tx| {};
+    match packagekit::install_file(c, file, name, true, replace, &mut progress, &mut watch).await {
         Ok(touched) => file_plan(&touched, guard::native_arch(), file, name, found),
         Err(e) => {
             found.note = pk_text(e);
@@ -611,6 +650,7 @@ fn file_plan(
     Plan::InstallFile {
         file: file.into(),
         name: name.into(),
+        replace: replaces(&found.installed),
     }
 }
 
@@ -694,9 +734,22 @@ fn run(
             &mut report,
             &mut watch,
         ))),
-        (Plan::InstallFile { file, name }, Some(c)) => pk(zbus::block_on(
-            packagekit::install_file(c, file, name, false, &mut report, &mut watch),
-        )
+        (
+            Plan::InstallFile {
+                file,
+                name,
+                replace,
+            },
+            Some(c),
+        ) => pk(zbus::block_on(packagekit::install_file(
+            c,
+            file,
+            name,
+            false,
+            *replace,
+            &mut report,
+            &mut watch,
+        ))
         .map(|t| t.added)),
     };
     let cancelled = std::mem::take(&mut lock(stop).cancelled);
@@ -858,6 +911,7 @@ impl Installer {
             facts: blank_facts(),
             note: String::new(),
             stage: Stage::Reading,
+            installed: Installed::No,
         };
         let asked = installsheet::client(&sheet);
         Installer {
@@ -931,6 +985,7 @@ impl Installer {
                     self.sheet.facts = f.facts;
                 }
                 self.sheet.note = f.note;
+                self.sheet.installed = f.installed;
                 self.icon = f.icon;
                 self.icon_loaded = false;
                 self.set_stage(if f.refused {
@@ -1270,6 +1325,62 @@ mod tests {
         assert!(matches!(plan, Plan::InstallFile { .. }), "{plan:?}");
         assert!(found.ready && !found.refused);
         assert_eq!(found.note, "Installing it removes 1 package: foo.");
+    }
+
+    #[test]
+    fn a_package_file_is_told_apart_from_the_installed_version() {
+        use std::cmp::Ordering::{Equal, Greater, Less};
+        let by = |o: Option<std::cmp::Ordering>| move |_: &str, _: &str| o;
+        assert_eq!(standing(None, "2", by(Some(Less))), Installed::No);
+        assert_eq!(
+            standing(Some("2".into()), "2", by(Some(Equal))),
+            Installed::Same("2".into())
+        );
+        assert_eq!(
+            standing(Some("1".into()), "2", by(Some(Less))),
+            Installed::Update {
+                from: "1".into(),
+                to: "2".into()
+            }
+        );
+        assert_eq!(
+            standing(Some("3".into()), "2", by(Some(Greater))),
+            Installed::Downgrade {
+                from: "3".into(),
+                to: "2".into()
+            }
+        );
+        assert_eq!(
+            standing(Some("2".into()), "2", by(None)),
+            Installed::Same("2".into()),
+            "the same text with no tool to order it"
+        );
+        assert_eq!(standing(Some("1".into()), "2", by(None)), Installed::No);
+
+        let mut found = Found {
+            installed: Installed::Same("2".into()),
+            ..Found::default()
+        };
+        let plan = file_plan(&Default::default(), "amd64", "/d/x.deb", "x", &mut found);
+        assert!(
+            matches!(plan, Plan::InstallFile { replace: true, .. }),
+            "{plan:?}"
+        );
+        let mut app = Installer::new(Target::Install("/d/x.deb".into()));
+        app.worker_msg(Msg::Found(found));
+        assert_eq!(app.sheet.installed, Installed::Same("2".into()));
+        let mut found = Found {
+            installed: Installed::Update {
+                from: "1".into(),
+                to: "2".into(),
+            },
+            ..Found::default()
+        };
+        let plan = file_plan(&Default::default(), "amd64", "/d/x.deb", "x", &mut found);
+        assert!(
+            matches!(plan, Plan::InstallFile { replace: false, .. }),
+            "{plan:?}"
+        );
     }
 
     #[test]

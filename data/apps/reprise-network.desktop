@@ -1,10 +1,12 @@
 [Desktop Entry]
 Type=Application
 Name=Network Connections
+GenericName=Network Settings
 Comment=Wired, wireless and VPN connections
 Exec=reprise-network
 StartupNotify=true
 Icon=preferences-system-network
 Categories=Settings;
+Keywords=wifi;wi-fi;wireless;ethernet;vpn;internet;
 StartupWMClass=reprise.network
 Terminal=false

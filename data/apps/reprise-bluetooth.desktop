@@ -1,10 +1,12 @@
 [Desktop Entry]
 Type=Application
 Name=Bluetooth Devices
+GenericName=Bluetooth Settings
 Comment=Add, connect and remove Bluetooth devices
 Exec=reprise-bluetooth
 StartupNotify=true
 Icon=bluetooth
 Categories=Settings;
+Keywords=pair;headset;wireless;
 StartupWMClass=reprise.bluetooth
 Terminal=false

@@ -280,6 +280,81 @@ fn vercmp(a: &str, b: &str) -> Option<std::cmp::Ordering> {
     Some(n.cmp(&0))
 }
 
+/// The installed version of package `name` built for `arch`; None when it is not installed or
+/// the tool cannot say.
+pub fn installed_version(kind: Kind, name: &str, arch: &str) -> Option<String> {
+    let os = OsStr::new;
+    match kind {
+        Kind::Pacman => {
+            let out = output("pacman", &[os("-Q"), os("--"), os(name)]).ok()?;
+            parse_pacman_q(&out, name)
+        }
+        Kind::Deb => {
+            let format = "${db:Status-Status}\t${Version}";
+            let spec = dpkg_spec(name, arch);
+            let args = [
+                os("-W"),
+                os("--showformat"),
+                os(format),
+                os("--"),
+                os(&spec),
+            ];
+            parse_dpkg_query(&output("dpkg-query", &args).ok()?)
+        }
+        Kind::FlatpakRef | Kind::FlatpakBundle => None,
+    }
+}
+
+/// `name:arch` for dpkg, so a plain name never matches another architecture's instance of a
+/// Multi-Arch: same package.
+fn dpkg_spec(name: &str, arch: &str) -> String {
+    if arch.is_empty() || arch == "all" {
+        name.to_string()
+    } else {
+        format!("{name}:{arch}")
+    }
+}
+
+/// `pacman -Q NAME`'s `name version` line.
+fn parse_pacman_q(out: &str, name: &str) -> Option<String> {
+    let (n, version) = out.lines().next()?.split_once(' ')?;
+    (n == name && !version.trim().is_empty()).then(|| version.trim().to_string())
+}
+
+/// `dpkg-query -W`'s `status<TAB>version`: the version only of a package that is installed,
+/// not of one removed with its configuration kept.
+fn parse_dpkg_query(out: &str) -> Option<String> {
+    let (status, version) = out.lines().next()?.split_once('\t')?;
+    (status == "installed" && !version.is_empty()).then(|| version.to_string())
+}
+
+/// How version `a` orders against `b` in `kind`'s package manager; None when it cannot say.
+pub fn version_order(kind: Kind, a: &str, b: &str) -> Option<std::cmp::Ordering> {
+    use std::cmp::Ordering::{Equal, Greater, Less};
+    match kind {
+        Kind::Pacman => vercmp(a, b),
+        Kind::Deb => {
+            let holds = |op: &str| {
+                Command::new("dpkg")
+                    .args(["--compare-versions", a, op, b])
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status()
+                    .ok()
+                    .and_then(|s| s.code())
+            };
+            match (holds("lt")?, holds("gt")?) {
+                (0, _) => Some(Less),
+                (_, 0) => Some(Greater),
+                (1, 1) => Some(Equal),
+                _ => None,
+            }
+        }
+        Kind::FlatpakRef | Kind::FlatpakBundle => None,
+    }
+}
+
 /// `dpkg-deb --field`'s `Key: value` lines; `Installed-Size` is in KiB.
 fn parse_deb(out: &str) -> Facts {
     let mut f = Facts::default();
@@ -678,6 +753,27 @@ pub fn pacman_install(
 mod tests {
     use super::*;
     use crate::guard::Desc;
+
+    #[test]
+    fn the_installed_version_is_read_only_off_an_installed_package() {
+        assert_eq!(
+            parse_pacman_q("foot 1.28.0-2\n", "foot").as_deref(),
+            Some("1.28.0-2")
+        );
+        assert_eq!(parse_pacman_q("foot-git 1.29\n", "foot"), None);
+        assert_eq!(
+            parse_dpkg_query("installed\t0.1.0.r5205.734902efd").as_deref(),
+            Some("0.1.0.r5205.734902efd")
+        );
+        assert_eq!(
+            parse_dpkg_query("config-files\t0.1.0"),
+            None,
+            "removed, its configuration kept"
+        );
+        assert_eq!(parse_dpkg_query("not-installed\t"), None);
+        assert_eq!(dpkg_spec("libfoo", "amd64"), "libfoo:amd64");
+        assert_eq!(dpkg_spec("libfoo", "all"), "libfoo");
+    }
 
     #[test]
     fn the_name_says_what_kind_of_file_it_is() {

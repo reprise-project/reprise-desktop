@@ -1,10 +1,12 @@
 [Desktop Entry]
 Type=Application
 Name=User Accounts
+GenericName=Account Settings
 Comment=Change your name, picture and password, and manage the accounts on this computer.
 Exec=reprise-accounts
 StartupNotify=true
 Icon=system-users
 Categories=Settings;
+Keywords=users;user;password;picture;login;
 StartupWMClass=reprise.accounts
 Terminal=false

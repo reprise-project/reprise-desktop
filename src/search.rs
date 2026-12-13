@@ -108,17 +108,20 @@ fn listed_first(found: Vec<usize>, apps: &[AppEntry]) -> Vec<usize> {
 /// A query shorter than this finds no program by its desktop file id.
 const ID_MIN_QUERY: usize = 3;
 
-/// What else a search finds `a` by besides its names: its keywords, then (`with_id`) its
-/// desktop file id as [`id_words`] gives it.
+/// What else a search finds `a` by besides its names: its generic names and keywords, then
+/// (`with_id`) its desktop file id as [`id_words`] gives it.
 fn terms<'a>(
     a: &'a AppEntry,
     file: Option<&'a EntryFile>,
     with_id: bool,
 ) -> impl Iterator<Item = &'a str> {
-    let keywords = file
-        .into_iter()
-        .flat_map(|f| f.keywords.iter().map(String::as_str));
-    keywords.chain(with_id.then(|| id_words(&a.id)))
+    let words = file.into_iter().flat_map(|f| {
+        f.generic_names
+            .iter()
+            .chain(&f.keywords)
+            .map(String::as_str)
+    });
+    words.chain(with_id.then(|| id_words(&a.id)))
 }
 
 /// Code forges whose reverse-DNS ids name the host, then the user (`io.github.user.App`).
@@ -1093,6 +1096,7 @@ mod tests {
             subtitle: None,
             comment: String::new(),
             keywords: keywords.iter().map(|k| k.to_string()).collect(),
+            generic_names: Vec::new(),
         };
         let files = HashMap::from([
             (apps[0].id.clone(), file(&["math", "arithmetic"])),
@@ -1106,6 +1110,38 @@ mod tests {
             [3, 0, 2],
             "a name it starts a word of, a keyword, then a name holding its letters"
         );
+    }
+
+    #[test]
+    fn rank_apps_finds_a_generic_name() {
+        let apps = [app("Notepad", true), app("Task Manager", true)];
+        let file = |generic: &str| EntryFile {
+            path: "/x.desktop".into(),
+            subtitle: None,
+            comment: String::new(),
+            keywords: Vec::new(),
+            generic_names: vec![generic.to_string()],
+        };
+        let files = HashMap::from([
+            (apps[0].id.clone(), file("Text Editor")),
+            (apps[1].id.clone(), file("System Monitor")),
+        ]);
+        assert_eq!(rank_apps("text editor", &apps, &files, 8), [0]);
+        assert_eq!(rank_apps("system mon", &apps, &files, 8), [1]);
+    }
+
+    #[test]
+    fn reprise_programs_are_found_by_what_they_are() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("data/apps");
+        let (apps, files) = reprisefs::apps::scan_files(&[dir]);
+        let first = |query: &str| {
+            let found = rank_apps(query, &apps, &files, 8);
+            found.first().map(|&i| apps[i].id.stem().to_owned())
+        };
+        assert_eq!(first("files").as_deref(), Some("reprise-explorer"));
+        assert_eq!(first("file manager").as_deref(), Some("reprise-explorer"));
+        assert_eq!(first("text editor").as_deref(), Some("reprise-notepad"));
+        assert_eq!(first("system monitor").as_deref(), Some("reprise-taskmgr"));
     }
 
     #[test]

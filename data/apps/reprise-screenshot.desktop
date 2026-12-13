@@ -1,6 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=Screenshot
+GenericName=Screenshot Tool
 Comment=Takes a picture of the window you click or the area you drag.
 Exec=reprise-screenshot
 StartupNotify=false

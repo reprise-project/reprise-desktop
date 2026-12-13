@@ -6,4 +6,5 @@ Exec=reprise-screenrecorder
 StartupNotify=false
 Icon=media-record
 Categories=Utility;
+Keywords=record;video;screencast;capture;
 Terminal=false

@@ -1,10 +1,12 @@
 [Desktop Entry]
 Type=Application
 Name=Software Updates
+GenericName=Software Updater
 Comment=Check for, download and install updates for your computer.
 Exec=reprise-updates
 StartupNotify=true
 Icon=system-software-update
 Categories=Settings;System;
+Keywords=update;upgrade;packages;
 StartupWMClass=reprise.updates
 Terminal=false

@@ -383,6 +383,7 @@ fn entry_file(subtitle: Option<&str>, keywords: &[&str]) -> reprisefs::apps::Ent
         subtitle: subtitle.map(String::from),
         comment: String::new(),
         keywords: keywords.iter().map(|k| k.to_string()).collect(),
+        generic_names: Vec::new(),
     }
 }
 

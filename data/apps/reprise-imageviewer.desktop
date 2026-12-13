@@ -6,6 +6,7 @@ Exec=reprise-imageviewer %f
 StartupNotify=true
 Icon=image-x-generic
 Categories=Utility;Graphics;Viewer;2DGraphics;RasterGraphics;
+Keywords=pictures;photos;images;slide show;
 MimeType=image/png;image/apng;image/jpeg;image/gif;image/bmp;image/x-bmp;image/webp;image/tiff;image/x-icon;image/qoi;image/x-portable-bitmap;image/x-portable-graymap;image/x-portable-pixmap;image/x-portable-anymap;image/vnd.radiance;image/x-exr;image/jxl;image/avif;
 StartupWMClass=reprise.imageviewer
 Terminal=false

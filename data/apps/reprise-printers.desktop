@@ -1,10 +1,12 @@
 [Desktop Entry]
 Type=Application
 Name=Printers
+GenericName=Printer Settings
 Comment=Add, remove and set up printers, and see what is printing.
 Exec=reprise-printers
 StartupNotify=true
 Icon=printer
 Categories=Settings;HardwareSettings;Printing;
+Keywords=printer;print;queue;
 StartupWMClass=reprise.printers
 Terminal=false

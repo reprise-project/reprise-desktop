@@ -1,10 +1,12 @@
 [Desktop Entry]
 Type=Application
 Name=Disk Usage
+GenericName=Disk Usage Analyzer
 Comment=See which folders and files take up space on a drive.
 Exec=reprise-diskusage %f
 StartupNotify=true
 Icon=drive-harddisk
 Categories=System;Filesystem;
+Keywords=disk;space;storage;folder size;
 StartupWMClass=reprise.diskusage
 Terminal=false

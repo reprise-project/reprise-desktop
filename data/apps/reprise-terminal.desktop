@@ -1,10 +1,12 @@
 [Desktop Entry]
 Type=Application
 Name=Terminal
+GenericName=Terminal Emulator
 Comment=Runs programs from a command line.
 Exec=reprise-terminal
 StartupNotify=true
 Icon=utilities-terminal
 Categories=System;TerminalEmulator;
+Keywords=shell;console;command line;prompt;
 StartupWMClass=reprise.terminal
 Terminal=false

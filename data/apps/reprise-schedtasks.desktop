@@ -1,6 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=Scheduled Tasks
+GenericName=Task Scheduler
 Comment=See the tasks that run on a schedule, run one now, and turn one on or off.
 Exec=reprise-schedtasks
 StartupNotify=true
