@@ -233,6 +233,55 @@ pub fn status() -> Option<Status> {
     crate::wait(read(&conn))
 }
 
+/// Calls `changed` once subscribed and then each time the server starts, stops or changes what
+/// it reports, until `changed` returns false, connecting again after the session bus goes. The
+/// first call covers what changed before the subscription. Blocks.
+pub fn follow(mut changed: impl FnMut() -> bool) {
+    let mut pause = std::time::Duration::ZERO;
+    loop {
+        let start = std::time::Instant::now();
+        let gone = match crate::session() {
+            Ok(conn) => crate::wait(changes(&conn, &mut changed)),
+            Err(e) => {
+                log::info!("no session bus: {e}");
+                false
+            }
+        };
+        if gone {
+            return;
+        }
+        pause = crate::reconnect_pause(pause, start.elapsed());
+        std::thread::sleep(pause);
+    }
+}
+
+/// [`follow`] on `conn` until the stream ends; true once `changed` returned false.
+async fn changes(conn: &Connection, changed: &mut impl FnMut() -> bool) -> bool {
+    use futures_util::StreamExt as _;
+    let rule = zbus::MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .path(PATH)
+        .interface("org.freedesktop.DBus.Properties")
+        .member("PropertiesChanged")
+        .add_arg(INTERFACE)
+        .build()
+        .map(Into::into);
+    let rules = rule
+        .inspect_err(|e| log::warn!("no match rule: {e}"))
+        .into_iter()
+        .collect();
+    let mut signals = crate::signals(conn, NAME, rules).await;
+    if !changed() {
+        return true;
+    }
+    while signals.next().await.is_some() {
+        if !changed() {
+            return true;
+        }
+    }
+    false
+}
+
 /// End every client's session.
 pub fn disconnect_all() -> Result<(), String> {
     call("Disconnect")

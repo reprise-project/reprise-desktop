@@ -515,6 +515,77 @@ async fn a_client_offering_no_protocol_in_common_is_told_and_refused() {
     );
 }
 
+/// How the front with `ctx` refuses a client that offers `protocol` with `cookie`, reads the
+/// answer and leaves before its TLS ClientHello.
+async fn left_before_tls(ctx: Ctx, protocol: SecurityProtocol, cookie: Option<&str>) -> Refused {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mut client = TcpStream::connect(listener.local_addr().unwrap())
+        .await
+        .unwrap();
+    let request = ironrdp_core::encode_vec(&X224(ironrdp_pdu::nego::ConnectionRequest {
+        nego_data: cookie.map(|c| {
+            ironrdp_pdu::nego::NegoRequestData::Cookie(ironrdp_pdu::nego::Cookie(c.into()))
+        }),
+        flags: ironrdp_pdu::nego::RequestFlags::empty(),
+        protocol,
+        correlation_info: None,
+    }))
+    .unwrap();
+    client.write_all(&request).await.unwrap();
+    let (tcp, _) = listener.accept().await.unwrap();
+    let (_tell, mut heard) = mpsc::unbounded_channel();
+    let leave = async {
+        let mut answer = [0; 19];
+        client.read_exact(&mut answer).await.unwrap();
+        drop(client);
+    };
+    let (refused, ()) = tokio::join!(to_client_info(tcp, 1, &ctx, &mut heard), leave);
+    refused.unwrap_err()
+}
+
+#[tokio::test]
+async fn a_client_that_leaves_when_offered_tls_after_offering_nla_is_refused_as_requiring_nla() {
+    let nla = SecurityProtocol::SSL | SecurityProtocol::HYBRID;
+    let refused = left_before_tls(ctx_with_anna(), nla, Some("bert")).await;
+    assert_eq!(refused, Refused::NlaRequired(Some("bert".into())));
+    assert_eq!(
+        refused.to_string(),
+        "the client left when offered TLS security, so it requires NLA, and its user bert has no \
+         Remote Desktop password; choose TLS security in the client, or set a Remote Desktop \
+         password in Settings"
+    );
+    assert_eq!(refused.level(), log::Level::Warn);
+    assert_eq!(refused.kind(), "negotiation");
+    assert_eq!(
+        left_before_tls(ctx(), nla, None).await,
+        Refused::NlaRequired(None),
+        "with no user to name, no cookie"
+    );
+    let long = "u".repeat(MAX_USER + 1);
+    assert_eq!(
+        left_before_tls(ctx_with_anna(), nla, Some(&long)).await,
+        Refused::NlaRequired(None),
+        "a cookie over the longest user name names none"
+    );
+    assert_eq!(
+        left_before_tls(ctx_with_anna(), SecurityProtocol::SSL, Some("bert")).await,
+        Refused::Tls("unexpected end of file".into()),
+        "a client that offered only TLS just failed its handshake"
+    );
+}
+
+#[test]
+fn an_ipv4_mapped_peer_reads_as_ipv4() {
+    let peer = |s: &str| s.parse::<SocketAddr>().unwrap();
+    assert_eq!(
+        canonical(peer("[::ffff:192.0.2.7]:44296")),
+        peer("192.0.2.7:44296")
+    );
+    for kept in ["192.0.2.7:44296", "[2001:db8::7]:44296"] {
+        assert_eq!(canonical(peer(kept)), peer(kept), "{kept} is kept");
+    }
+}
+
 #[test]
 fn a_recording_over_12_kib_is_refused() {
     let pdu = |n: usize| Step::Pdu {
@@ -1919,11 +1990,11 @@ async fn failed_nla_proofs_are_logged_in_full_and_other_nla_refusals_counted() {
     let ctx = ctx_with_anna();
     let peer: SocketAddr = "127.0.0.1:3390".parse().unwrap();
     assert!(
-        crate::refused(&ctx, peer, Some("TLS"), "TLS"),
+        crate::refused(&ctx, peer, log::Level::Info, Some("TLS"), "TLS"),
         "the first is in full"
     );
     assert!(
-        !crate::refused(&ctx, peer, Some("TLS"), "TLS"),
+        !crate::refused(&ctx, peer, log::Level::Info, Some("TLS"), "TLS"),
         "the next is counted"
     );
     let (_tell, mut heard) = mpsc::unbounded_channel();
@@ -1937,7 +2008,7 @@ async fn failed_nla_proofs_are_logged_in_full_and_other_nla_refusals_counted() {
         client.abort();
         let refusal = pending.unwrap_err();
         assert!(
-            crate::refused(&ctx, peer, refusal.counted_as(), &refusal),
+            crate::refused(&ctx, peer, log::Level::Info, refusal.counted_as(), &refusal),
             "a failed proof is logged in full: {refusal:?}"
         );
     }
@@ -1951,7 +2022,7 @@ async fn failed_nla_proofs_are_logged_in_full_and_other_nla_refusals_counted() {
     client.abort();
     let refusal = pending.unwrap_err();
     assert!(
-        !crate::refused(&ctx, peer, refusal.counted_as(), &refusal),
+        !crate::refused(&ctx, peer, log::Level::Info, refusal.counted_as(), &refusal),
         "a client quitting before its proof is counted: {refusal:?}"
     );
 }
@@ -1980,7 +2051,7 @@ async fn a_connection_logs_failed_and_stalled_nla_proofs_in_full_and_counts_the_
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let peer: SocketAddr = "127.0.0.1:3390".parse().unwrap();
     assert!(
-        crate::refused(&ctx, peer, Some("TLS"), "TLS"),
+        crate::refused(&ctx, peer, log::Level::Info, Some("TLS"), "TLS"),
         "the first is in full"
     );
     let from = |i| IpAddr::from(Ipv4Addr::new(127, 0, 0, i));
@@ -2005,7 +2076,13 @@ async fn a_connection_logs_failed_and_stalled_nla_proofs_in_full_and_counts_the_
         },
         ..hybrid("anna", "anna-rd-pass")
     };
-    assert!(crate::refused(&ctx, peer, Some("TLS"), "TLS"));
+    assert!(crate::refused(
+        &ctx,
+        peer,
+        log::Level::Info,
+        Some("TLS"),
+        "TLS"
+    ));
     through_connection(&ctx, &limits, &listener, quits).await;
     assert_eq!(
         ctx.refusals.borrow_mut().report().as_deref(),

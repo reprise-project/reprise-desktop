@@ -1186,12 +1186,22 @@ pub fn show_remote(
     }
     page.set_enabled(REMOTE_REGENERATE, shown.is_some() && machine.is_none());
     page.set_enabled(REMOTE_DISCONNECT, picked);
-    follow_lock(page);
     follow_screen(page);
+    follow_lock(page);
 }
 
-/// Grey the lock's wait unless the lock check box is ticked and lit.
+/// Grey the lock check box in lock mode, where the session is locked from the start, and the
+/// lock's wait unless the check box is ticked and lit. Reads the radios [`follow_screen`] set.
 pub(super) fn follow_lock(page: &mut Form) {
+    let radio = |id| match page.item(id).map(|i| &i.control) {
+        Some(Control::Radio {
+            checked, enabled, ..
+        }) => (*checked, *enabled),
+        _ => (false, false),
+    };
+    let on = radio(REMOTE_SCREEN_SHOW).1;
+    let lock_mode = radio(REMOTE_SCREEN_LOCK) == (true, true);
+    page.set_enabled(REMOTE_LOCK_ON_LEAVE, on && !lock_mode);
     let lit = matches!(
         page.item(REMOTE_LOCK_ON_LEAVE).map(|i| &i.control),
         Some(Control::Check {
