@@ -1152,6 +1152,60 @@ fn glass_tabs_through_the_badge_and_both_power_halves_on_every_screen() {
 }
 
 #[test]
+fn classic_and_blue_tab_to_the_badge_beside_the_password_field() {
+    use Part::*;
+    let mut classic = Logon::new(Interface::Classic, Vec::new(), false, None);
+    classic.layout = Some("EN".into());
+    assert_eq!(
+        classic.stops(),
+        [Name, Password, Layout, Submit, Cancel, Power]
+    );
+    let mut blue = Logon::new(Interface::Blue, users(2), true, None);
+    blue.layout = Some("EN".into());
+    assert_eq!(
+        blue.stops(),
+        [Tile(0), Tile(1), Power],
+        "no badge on the tiles"
+    );
+    blue.click(Tile(1));
+    assert_eq!(blue.stops(), [Password, Submit, Layout, Power]);
+    let mut typed = Logon::new(Interface::Blue, Vec::new(), true, None);
+    typed.layout = Some("EN".into());
+    assert_eq!(typed.stops(), [Name, Password, Submit, Layout, Power]);
+    let mut lock = locked(Interface::Classic, true);
+    lock.layout = Some("EN".into());
+    assert_eq!(
+        lock.stops(),
+        [Password, Layout, SwitchUser, Submit, Cancel, Power]
+    );
+    let mut lock = locked(Interface::Blue, true);
+    lock.layout = Some("EN".into());
+    assert_eq!(lock.stops(), [Password, Submit, Layout, Power, SwitchUser]);
+    for mut m in [classic, blue] {
+        m.focus = Layout;
+        assert_eq!(m.key(LogonKey::Text(" ")), Some(LogonAction::NextLayout));
+    }
+}
+
+#[test]
+fn enter_on_the_classic_badge_presses_ok_and_space_switches_the_layout() {
+    let mut m = Logon::new(Interface::Classic, Vec::new(), false, None);
+    m.layout = Some("EN".into());
+    typed(&mut m, "alice");
+    m.key(LogonKey::Enter);
+    typed(&mut m, "pw");
+    assert_eq!(m.key(LogonKey::Tab { back: false }), None);
+    assert_eq!(m.focus, Part::Layout);
+    assert_eq!(m.key(LogonKey::Text(" ")), Some(LogonAction::NextLayout));
+    assert_eq!(
+        m.key(LogonKey::Enter),
+        Some(LogonAction::Submit {
+            user: "alice".into()
+        })
+    );
+}
+
+#[test]
 fn ease_of_access_is_a_stop_and_asks_only_where_the_host_offers_it() {
     for interface in [Interface::Classic, Interface::Blue, Interface::Glass] {
         let mut m = Logon::new(interface, users(2), true, None);

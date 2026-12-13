@@ -547,24 +547,33 @@ impl Logon {
             (_, Screen::Message) => vec![MessageOk],
             (Interface::Classic, _) if unlocking => [Password]
                 .into_iter()
+                .chain(badge)
                 .chain(switch)
                 .chain([Submit, Cancel, Power])
                 .collect(),
-            (Interface::Blue, _) if unlocking => [Password, Submit, Power]
+            (Interface::Blue, _) if unlocking => [Password, Submit]
                 .into_iter()
+                .chain(badge)
+                .chain([Power])
                 .chain(switch)
                 .collect(),
             (Interface::Classic, _) => [Name, Password]
                 .into_iter()
+                .chain(badge)
                 .chain(ease)
                 .chain([Submit, Cancel, Power])
                 .collect(),
             (Interface::Blue, Screen::Tiles) => tiles.chain([Power]).chain(ease).collect(),
-            (Interface::Blue, Screen::Tile(_)) => {
-                [Password, Submit, Power].into_iter().chain(ease).collect()
-            }
-            (Interface::Blue, Screen::Typed) => [Name, Password, Submit, Power]
+            (Interface::Blue, Screen::Tile(_)) => [Password, Submit]
                 .into_iter()
+                .chain(badge)
+                .chain([Power])
+                .chain(ease)
+                .collect(),
+            (Interface::Blue, Screen::Typed) => [Name, Password, Submit]
+                .into_iter()
+                .chain(badge)
+                .chain([Power])
                 .chain(ease)
                 .collect(),
             (Interface::Glass, Screen::Tiles) => tiles
@@ -644,6 +653,8 @@ impl Logon {
                     self.focus = Part::Password;
                     None
                 }
+                // Classic keeps OK's default ring while the badge has focus, so Enter presses OK.
+                Part::Layout if self.interface == Interface::Classic => self.press(Part::Submit),
                 part => self.press(part),
             },
             LogonKey::Escape => self.escape(),

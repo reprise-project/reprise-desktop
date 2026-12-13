@@ -1980,6 +1980,37 @@ fn blue_switched_to_high_contrast_becomes_classic_and_back() {
 }
 
 #[test]
+fn blue_switched_to_high_contrast_mid_login_cancels_it_and_starts_classic_afresh() {
+    let blue = repriselogin::Interface::Blue;
+    let (mut h, mut d) = login_with(blue, vec![user("anna")], |_| {});
+    on_password(&mut h, blue);
+    tap(&mut h, &[KEY_P, KEY_W, ENTER]);
+    assert_eq!(
+        d.heard(),
+        GreeterRequest::CreateSession {
+            user: "anna".into()
+        }
+    );
+    d.says(&mut h, secret("Password:"));
+    assert_eq!(d.heard(), answered("pw"));
+    assert!(model(&h).busy);
+    d.says(
+        &mut h,
+        GreeterReply::Greeting(greeting_in(blue, Some(true))),
+    );
+    assert_eq!(model(&h).interface, Interface::Classic);
+    assert!(!model(&h).busy, "the Classic screen starts afresh");
+    assert_eq!(model(&h).password.text(), "");
+    d.says(&mut h, secret("Token:"));
+    assert_eq!(
+        d.heard(),
+        GreeterRequest::CancelSession,
+        "the cancel waits out the answer's reply"
+    );
+    assert_eq!(model(&h).prompt, None, "the fresh screen asks nothing");
+}
+
+#[test]
 fn switching_glass_to_high_contrast_keeps_the_typed_password() {
     let glass = repriselogin::Interface::Glass;
     let (mut h, mut d) = login_with(glass, vec![user("anna")], |_| {});

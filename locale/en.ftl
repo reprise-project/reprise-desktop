@@ -424,6 +424,16 @@ dlg-high-contrast-off-text =
     Turn off High Contrast?
     To leave it on, click No.
     To turn off this shortcut, click Settings...
+dlg-high-contrast-login-on-text =
+    Pressing Super, Alt and H together is the shortcut for High Contrast. With High Contrast, the login screen uses strongly contrasting colors that are easier to read.
+
+    Turn on High Contrast?
+    To leave it off, click No.
+dlg-high-contrast-login-off-text =
+    Pressing Super, Alt and H together is the shortcut for High Contrast. Turning it off brings back the login screen's usual look.
+
+    Turn off High Contrast?
+    To leave it on, click No.
 
 ## End Program
 dlg-end-program-title = End Program - { $program }

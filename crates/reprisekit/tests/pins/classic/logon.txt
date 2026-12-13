@@ -10,6 +10,8 @@ caps lock @1 b0eeb483fd959360
 caps lock @2 57c4f27dfe484d76
 layout badge @1 58a5b81b6191ff31
 layout badge @2 0d7c05a96140fa3b
+layout badge focused @1 2f54bdbec9b153bd
+layout badge focused @2 9623e496ccb46333
 admin shut down @1 5350b3d3bd02cbd4
 admin shut down @2 9a2fa3800f717749
 admin restart filled @1 2bd491f8eb6925cc

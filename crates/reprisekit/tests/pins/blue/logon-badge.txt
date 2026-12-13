@@ -1,0 +1,40 @@
+Blue badge @1 54933152db432654
+Blue badge focused @1 2e4e80fdd1fce4a4
+Blue badge @2 150fc56b31e430d4
+Blue badge focused @2 022092d463e55774
+Olive badge @1 f1f0e3618aa059ec
+Olive badge focused @1 97cde84ac5e560bc
+Olive badge @2 49b7128976864ed4
+Olive badge focused @2 8667535738f40f24
+Silver badge @1 a1d7b7a2a26c82ec
+Silver badge focused @1 2eecb1d77fb3e074
+Silver badge @2 fe95d00a6996dd54
+Silver badge focused @2 b675dad38e696364
+Slate badge @1 ec9b0877b99ce11c
+Slate badge focused @1 71701f81d5ca535c
+Slate badge @2 42df912c6e44ed94
+Slate badge focused @2 5995348ad8fb093c
+Sapphire badge @1 f6bdd5725470373c
+Sapphire badge focused @1 3ee7a6390cb7c5b4
+Sapphire badge @2 d48c7d9ec54f72a4
+Sapphire badge focused @2 e730ec7ddf3cd464
+Obsidian badge @1 f14b57998507302c
+Obsidian badge focused @1 724f03b86965822c
+Obsidian badge @2 125a8f8c439f4dd4
+Obsidian badge focused @2 b6ab57d9cd353604
+Ember badge @1 69d0d278d805f894
+Ember badge focused @1 1c14576902c7af84
+Ember badge @2 20b94cc22d2c0c24
+Ember badge focused @2 58fb86f92eb38ce4
+Cobalt badge @1 2a6f9e792c94f6ac
+Cobalt badge focused @1 b71db5272e07a804
+Cobalt badge @2 871a061e47d29984
+Cobalt badge focused @2 fd211178a78f2d74
+Carbon badge @1 e02ea3aa364e822c
+Carbon badge focused @1 1520d10eb38ec974
+Carbon badge @2 7a4e96d045a64134
+Carbon badge focused @2 31838f9a26528b34
+Steel badge @1 e3af0726c86be574
+Steel badge focused @1 e1ce4ce6db2ece74
+Steel badge @2 71e1b656ad553e64
+Steel badge focused @2 f6fb8a716f3679d4

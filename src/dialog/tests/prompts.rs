@@ -550,6 +550,19 @@ fn the_high_contrast_prompt_asks_on_the_key_aid_template() {
     assert_eq!(click_button(&mut d, &l, 2, &text), Outcome::Nothing);
 }
 
+#[test]
+fn the_login_screens_high_contrast_prompt_leaves_out_the_shortcut_setting() {
+    for on in [true, false] {
+        let d = Dialog::high_contrast_prompt(on, false);
+        assert!(
+            !d.text.contains("Settings") && !d.text.contains("turn off this shortcut"),
+            "no line points at the greyed Settings..., got {:?}",
+            d.text
+        );
+        assert!(d.text.contains("Super, Alt and H"), "{:?}", d.text);
+    }
+}
+
 /// Every key aid prompt keeps the same room between its last line and its button band at 100%
 /// and 150% text, however many lines its text wraps to.
 #[test]

@@ -6,6 +6,8 @@ Blue tile open empty @1 dd835dd2c41cb923
 Blue tile open empty @2 6c1c0d446ca17492
 Blue tile open with message @1 7897d679594b8029
 Blue tile open with message @2 e6e3aa2a0fca0202
+Blue tile open with the badge focused @1 8fcaa15f0403e96c
+Blue tile open with the badge focused @2 da5472ebe73d0984
 Blue busy @1 eeb3994a0801f071
 Blue busy @2 e70b7d5ed971794b
 Blue typed @1 99f225df9bb308ca
