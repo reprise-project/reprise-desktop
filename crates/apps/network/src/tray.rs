@@ -1117,6 +1117,27 @@ mod tests {
     }
 
     #[test]
+    fn a_profile_netplan_generated_leaves_the_tooltip_and_the_status_title_to_the_shell_name() {
+        let up = snap(vec![nm::Device {
+            profile: Some(nm::Profile {
+                path: "/Settings/1".into(),
+                id: "netplan-ens18".into(),
+                generated: true,
+                ..Default::default()
+            }),
+            ..wired(nm::State::Connected, true, 100)
+        }]);
+        assert_eq!(
+            tooltip(&up),
+            "Local Area Connection\nSpeed: 100.0 Mbps\nStatus: Connected"
+        );
+        assert_eq!(
+            crate::status::Status::window_title(&up.devices[0]),
+            "Local Area Connection Status"
+        );
+    }
+
+    #[test]
     fn edges_name_the_wifi_network() {
         let mut edges = Edges::default();
         edges.feed(&snap(vec![wifi(nm::State::Disconnected, None, 0)]));

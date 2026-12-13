@@ -180,3 +180,58 @@ fn a_selected_folder_greys_mail_recipient_and_sends_no_mail() {
         "nothing sent"
     );
 }
+
+#[test]
+fn mail_recipient_with_a_browser_for_mail_shows_a_box_and_runs_nothing() {
+    let _guard = lock(&TRASH_ENV);
+    let home = tempfile::tempdir().expect("a temp dir");
+    let _data_home = DataHome::set(home.path());
+    let d = home.path().join("folder");
+    std::fs::create_dir(&d).expect("mkdir");
+    std::fs::write(d.join("a.png"), "1").expect("write");
+    let list = "[Default Applications]\nx-scheme-handler/mailto=firefox.desktop\n";
+    std::fs::write(home.path().join("config/mimeapps.list"), list).expect("write");
+    let mut ctx = test_ctx();
+    let mut ex = crate::tests::test_explorer(Place::Folder(d.clone()), &mut ctx);
+    let mut firefox = app("Firefox", "firefox", &["x-scheme-handler/mailto"]);
+    firefox.categories = vec!["Network".into(), "WebBrowser".into()];
+    ex.app_index = vec![firefox].into();
+    ex.sv.selection.set_only(ex.index_of(&d.join("a.png")));
+    let reply = ex.mail(ex.selected_paths(), &mut ctx);
+    assert!(reply.spawn.is_empty(), "xdg-email does not run");
+    let Some(Dialog::Message { text, .. }) = ex.dialog() else {
+        panic!("a box says why");
+    };
+    assert_eq!(
+        text,
+        "The default mail program, Firefox, is a web browser, which cannot attach files. Choose a \
+         mail program in Default Programs, then try again."
+    );
+}
+
+#[test]
+fn mail_recipient_before_the_lists_are_read_leaves_the_program_to_xdg_email() {
+    let tmp = tempfile::tempdir().expect("a temp dir");
+    let d = tmp.path().join("folder");
+    std::fs::create_dir(&d).expect("mkdir");
+    std::fs::write(d.join("a.png"), "1").expect("write");
+    let mut ctx = test_ctx();
+    let mut ex = crate::tests::test_explorer(Place::Folder(d.clone()), &mut ctx);
+    let mut firefox = app("Firefox", "firefox", &["x-scheme-handler/mailto"]);
+    firefox.categories = vec!["Network".into(), "WebBrowser".into()];
+    ex.app_index = vec![firefox].into();
+    let (hold, held) = std::sync::mpsc::channel::<()>();
+    ex.defaults_read = Some(repriseapp::listjob::Job::spawn(None, move || {
+        let _ = held.recv();
+        reprisefs::props::Defaults::default()
+    }));
+    ex.defaults_landed = false;
+    ex.sv.selection.set_only(ex.index_of(&d.join("a.png")));
+    let reply = ex.mail(ex.selected_paths(), &mut ctx);
+    match ex.dialog() {
+        Some(Dialog::Message { text, .. }) => assert!(text.contains("xdg-utils"), "{text}"),
+        Some(_) => panic!("only the box saying xdg-email is missing"),
+        None => assert_eq!(reply.spawn[0][0], "xdg-email"),
+    }
+    drop(hold);
+}

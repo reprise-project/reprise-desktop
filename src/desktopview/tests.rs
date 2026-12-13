@@ -121,6 +121,36 @@ fn send_to_menu_greys_a_disabled_row() {
     assert_eq!(commands[3], Some(DesktopCommand::SendToDest(3)));
 }
 
+#[test]
+fn mail_recipient_with_a_browser_for_mail_shows_why_in_a_box() {
+    if !crate::harness::in_child(
+        "desktopview::tests::mail_recipient_with_a_browser_for_mail_shows_why_in_a_box",
+    ) {
+        return;
+    }
+    let list = reprisefs::props::user_mimeapps().expect("a config home");
+    std::fs::create_dir_all(list.parent().expect("a config home")).expect("mkdir");
+    let text = "[Default Applications]\nx-scheme-handler/mailto=firefox.desktop\n";
+    std::fs::write(&list, text).expect("write");
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let entry = "[Desktop Entry]\nType=Application\nName=Firefox\nExec=firefox %u\n\
+                 Categories=Network;WebBrowser;\nMimeType=x-scheme-handler/mailto;\n";
+    let id = "firefox.desktop".parse().expect("an id");
+    h.state.app_index = vec![reprisefs::apps::parse_desktop(entry, &id).expect("Firefox")];
+    h.state.mail(&[PathBuf::from("/d/a.png")]);
+    let texts: Vec<&str> = (h.state.dialogs.views.iter())
+        .map(|v| v.dialog.text.as_str())
+        .collect();
+    assert_eq!(
+        texts,
+        [
+            "The default mail program, Firefox, is a web browser, which cannot attach files. \
+             Choose a mail program in Default Programs, then try again."
+        ]
+    );
+}
+
 fn file(name: &str) -> DesktopEntry {
     let path = PathBuf::from("/d").join(name);
     DesktopEntry {

@@ -445,8 +445,9 @@ pub struct Folder {
     folder_icon: Option<Canvas>,
     /// [`shell::BIG_ICONS`] at 48 px, for the details pane's selected row.
     big_icons: [Option<Canvas>; 3],
-    /// The device and the profile an open name edit renames, as they were when it opened.
-    renaming: Option<(String, nm::Profile)>,
+    /// The device and the profile an open name edit renames, as they were when it opened, and the
+    /// name it opened on.
+    renaming: Option<(String, nm::Profile, String)>,
 }
 
 impl Default for Folder {
@@ -841,7 +842,7 @@ impl Folder {
         }
     }
 
-    /// The selected device's name opens for editing, holding its profile's id; a row with no
+    /// The selected device's name opens for editing, holding the name the row shows; a row with no
     /// profile has nothing to rename.
     fn begin_rename(&mut self, s: &nm::Snapshot) -> Outcome {
         let Some(i) = self.list.selected() else {
@@ -853,22 +854,23 @@ impl Folder {
         };
         self.shell.focus = Part::List;
         self.shell.cmdbar.blur();
-        self.list.begin_rename(i, &profile.id);
-        self.renaming = Some((d.path.clone(), profile.clone()));
+        let shown = d.name().to_string();
+        self.list.begin_rename(i, &shown);
+        self.renaming = Some((d.path.clone(), profile.clone(), shown));
         Outcome::Redraw
     }
 
-    /// The edit closes; a name typed other than the profile's, not blank, goes to the host for
-    /// the profile the edit opened on.
+    /// The edit closes; a name typed other than the one it opened on, not blank, goes to the host
+    /// for the profile the edit opened on.
     pub(super) fn commit_rename(&mut self) -> Outcome {
         let Some((_, ed)) = self.list.view.edit.take() else {
             return Outcome::None;
         };
-        let Some((device, profile)) = self.renaming.take() else {
+        let Some((device, profile, shown)) = self.renaming.take() else {
             return Outcome::Redraw;
         };
         let name = ed.text().trim();
-        if name.is_empty() || name == profile.id {
+        if name.is_empty() || name == shown {
             return Outcome::Redraw;
         }
         Outcome::RenameProfile {
@@ -2139,6 +2141,34 @@ mod tests {
         key_in(&mut f, &other, &ctx, 0, Some(typed));
         assert_eq!(
             key_in(&mut f, &other, &ctx, keysym::RETURN, None),
+            Outcome::RenameProfile {
+                device: "/dev/1".into(),
+                conn_path: "/settings/3".into(),
+                name: "Office".into(),
+            }
+        );
+    }
+
+    #[test]
+    fn a_profile_netplan_generated_renames_from_the_shown_name() {
+        let (mut f, mut s, ctx) = renaming();
+        let p = s.devices[0].profile.as_mut().unwrap();
+        (p.id, p.generated) = ("netplan-ens18".into(), true);
+        f.refresh(&s, None);
+        assert_eq!(f.list.view.rows[0].cells[0], "Local Area Connection");
+        key_in(&mut f, &s, &ctx, keysym::F2, None);
+        let (_, ed) = f.list.view.edit.as_ref().expect("F2 opens the name");
+        assert_eq!(ed.text(), "Local Area Connection");
+        assert_eq!(
+            key_in(&mut f, &s, &ctx, keysym::RETURN, None),
+            Outcome::Redraw,
+            "the name as shown renames nothing"
+        );
+        key_in(&mut f, &s, &ctx, keysym::F2, None);
+        let typed = reprisekit::textedit::EditKey::Insert("Office".into());
+        key_in(&mut f, &s, &ctx, 0, Some(typed));
+        assert_eq!(
+            key_in(&mut f, &s, &ctx, keysym::RETURN, None),
             Outcome::RenameProfile {
                 device: "/dev/1".into(),
                 conn_path: "/settings/3".into(),

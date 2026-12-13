@@ -11,7 +11,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use zbus::{ObjectPath, Variant};
 
-const MAILTO: &str = "x-scheme-handler/mailto";
+use reprisefs::sendto::MAILTO;
 
 /// The least time between two of one app's balloons: a sandboxed app may call as often as it likes.
 const BALLOON_GAP: Duration = Duration::from_secs(60);
@@ -203,14 +203,22 @@ fn client_of(entry: &AppEntry) -> Client {
 #[derive(Debug)]
 enum Failure {
     NoProgram,
+    /// The default program is the web browser named, and the mail has attachments.
+    CannotAttach(String),
     Refused(ExecRefused),
-    Start { name: String, error: std::io::Error },
+    Start {
+        name: String,
+        error: std::io::Error,
+    },
 }
 
 impl std::fmt::Display for Failure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Failure::NoProgram => write!(f, "no mail program is set for {MAILTO}"),
+            Failure::CannotAttach(name) => {
+                write!(f, "{name} is a web browser; it attaches nothing")
+            }
             Failure::Refused(e) => write!(f, "{e}"),
             Failure::Start { name, error } => write!(f, "{name} did not start: {error}"),
         }
@@ -224,6 +232,10 @@ impl Failure {
             Failure::NoProgram => (
                 tr!("email-no-program"),
                 tr!("email-no-program-body", who = who),
+            ),
+            Failure::CannotAttach(name) => (
+                tr!("email-not-opened"),
+                tr!("email-cannot-attach-body", who = who, name = name.as_str()),
             ),
             Failure::Refused(e) => (tr!("email-not-opened"), e.to_string()),
             Failure::Start { name, error } => (
@@ -244,7 +256,7 @@ fn compose(mail: &Mail, token: Option<&str>) -> Result<String, Failure> {
     let apps = reprisefs::apps::scan(&reprisefs::apps::default_dirs());
     let entry = reprisefs::props::default_app_entry(MAILTO, &apps).ok_or(Failure::NoProgram)?;
     let terminal = repriseconf::current().terminal.clone();
-    let (argv, as_uri) = compose_argv(entry, mail, &terminal).map_err(Failure::Refused)?;
+    let (argv, as_uri) = compose_argv(entry, mail, &terminal)?;
     if let Some(bus) = reprisefs::apps::bus_start(entry, &as_uri, &terminal) {
         use reprisebus::application::{Outcome, activate_blocking};
         let handoff = reprisebus::instance::Handoff {
@@ -270,18 +282,21 @@ fn compose(mail: &Mail, token: Option<&str>) -> Result<String, Failure> {
 }
 
 /// The command line that opens `mail` in `entry`, and `entry` given the mailto: URI itself. A
-/// program that runs in a terminal runs under `terminal`.
+/// program that runs in a terminal runs under `terminal`. A web browser gets no mail with
+/// attachments.
 fn compose_argv(
     entry: &AppEntry,
     mail: &Mail,
     terminal: &str,
-) -> Result<(Vec<OsString>, Vec<OsString>), ExecRefused> {
-    let as_uri = reprisefs::apps::open_args_argv(entry, terminal, vec![mailto(mail).into()])?;
+) -> Result<(Vec<OsString>, Vec<OsString>), Failure> {
+    if !mail.attachments.is_empty() && !reprisefs::sendto::attaches_files(entry) {
+        return Err(Failure::CannotAttach(entry.name.clone()));
+    }
+    let open =
+        |args| reprisefs::apps::open_args_argv(entry, terminal, args).map_err(Failure::Refused);
+    let as_uri = open(vec![mailto(mail).into()])?;
     let argv = match client_of(entry) {
-        Client::Thunderbird => {
-            let args = vec!["-compose".into(), compose_fields(mail).into()];
-            reprisefs::apps::open_args_argv(entry, terminal, args)?
-        }
+        Client::Thunderbird => open(vec!["-compose".into(), compose_fields(mail).into()])?,
         Client::Evolution => as_uri.clone(),
         Client::Other => xdg_email_argv(mail),
     };
@@ -572,6 +587,26 @@ mod tests {
         let uri: Vec<&str> = as_uri.iter().map(|a| a.to_str().unwrap()).collect();
         assert_eq!(uri[..3], ["foot", "-e", "neomutt"]);
         assert!(uri[3].starts_with("mailto:"), "{uri:?}");
+    }
+
+    #[test]
+    fn a_web_browser_gets_only_a_mail_without_attachments() {
+        let text = "[Desktop Entry]\nType=Application\nName=Firefox\nExec=firefox %u\n\
+                    Categories=Network;WebBrowser;\n";
+        let entry =
+            reprisefs::apps::parse_desktop(text, &"firefox.desktop".parse().unwrap()).unwrap();
+        assert!(
+            matches!(
+                compose_argv(&entry, &report(), "foot"),
+                Err(Failure::CannotAttach(name)) if name == "Firefox"
+            ),
+            "a mail with an attachment is refused"
+        );
+        let bare = Mail {
+            attachments: Vec::new(),
+            ..report()
+        };
+        assert!(compose_argv(&entry, &bare, "foot").is_ok());
     }
 
     #[test]

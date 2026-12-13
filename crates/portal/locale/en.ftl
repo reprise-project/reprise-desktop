@@ -97,6 +97,7 @@ remote-notice-forget = Stop and forget
 email-no-program = No mail program
 email-no-program-body = { $who } wanted to write an email. Choose a mail program on the Default Programs page of Reprise Settings.
 email-not-opened = The email did not open
+email-cannot-attach-body = { $who } wanted to send files by email, but the default mail program, { $name }, is a web browser, which cannot attach files. Choose a mail program on the Default Programs page of Reprise Settings.
 email-start-failed = Reprise could not start { $name }: { $error }.
 
 ## File chooser

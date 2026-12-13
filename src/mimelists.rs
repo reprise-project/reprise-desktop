@@ -25,6 +25,7 @@ const WAIT: Duration = if cfg!(test) {
 pub struct MimeLists {
     worker: Worker,
     last: Arc<Defaults>,
+    landed: bool,
     /// A read the loop stopped waiting for.
     late: Option<Answer<Option<Defaults>>>,
     /// [`WAIT`], for a test to shorten.
@@ -37,6 +38,7 @@ impl Default for MimeLists {
         MimeLists {
             worker: Worker::new("mime-apps"),
             last: Arc::default(),
+            landed: false,
             late: None,
             #[cfg(test)]
             wait: WAIT,
@@ -48,6 +50,11 @@ impl MimeLists {
     /// The lists as read now, or past the wait the last read; empty before any.
     pub fn get(&mut self) -> Arc<Defaults> {
         self.get_from(Defaults::try_read)
+    }
+
+    /// Whether a read of the lists has landed; until one has, [`MimeLists::get`] gives empty ones.
+    pub fn landed(&self) -> bool {
+        self.landed
     }
 
     /// [`MimeLists::get`] with `read` reading the lists.
@@ -90,7 +97,7 @@ impl MimeLists {
     /// Takes a read's answer; a read that met a broken mount leaves the last one standing.
     fn keep(&mut self, read: Option<Defaults>) {
         match read {
-            Some(d) => self.last = Arc::new(d),
+            Some(d) => (self.last, self.landed) = (Arc::new(d), true),
             None => {
                 log::warn!("mime-apps lists: a list is on a broken mount; the last read stands")
             }

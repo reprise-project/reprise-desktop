@@ -2983,9 +2983,69 @@ mod tests {
                 id: "Wired connection 1".into(),
                 transient: false,
                 ip4: Some(nm::ProfileIp4::default()),
+                generated: false,
             }),
             ..nm::Device::default()
         }
+    }
+
+    #[test]
+    fn a_radio_s_status_properties_edits_the_profile_it_runs() {
+        let mut ctx = test_ctx(folder::CLIENT);
+        let (nm, sent) = nm::NmHandle::channel();
+        let radio = nm::Device {
+            path: "/dev/2".into(),
+            iface: "wlan0".into(),
+            kind: nm::Kind::Wifi,
+            shell_name: "Wireless Network Connection".into(),
+            wifi: Some(nm::Wifi {
+                active_ssid: Some("Home".into()),
+                ..Default::default()
+            }),
+            profile: None,
+            active_wifi: Some(nm::Profile {
+                path: "/settings/4".into(),
+                id: "Home".into(),
+                ip4: Some(nm::ProfileIp4::default()),
+                ..Default::default()
+            }),
+            ..wired_on_dhcp()
+        };
+        let mut app = NetApp {
+            nm: Some(nm),
+            snapshot: nm::Snapshot {
+                devices: vec![radio],
+                ..Default::default()
+            },
+            ..NetApp::default()
+        };
+        app.open_status("/dev/2");
+        app.status_outcome(status::Outcome::Properties);
+        let Some(StatusBox::Ip4(p)) = app.status_box.as_mut() else {
+            panic!("the TCP/IP sheet");
+        };
+        p.form.focus_id("manual_dns");
+        let ev = p.form.key(reprisekit::controls::form::Key::Space);
+        p.event(ev);
+        p.form.focus_id("dns1");
+        for ch in "9.9.9.9".chars() {
+            let ev = p.form.key(reprisekit::controls::form::Key::Char(ch));
+            p.event(ev);
+        }
+        app.event(STATUS_BOX, enter(), &mut ctx);
+        let want = nm::ProfileIp4 {
+            dns: vec!["9.9.9.9".into()],
+            own_dns: true,
+            ..nm::ProfileIp4::default()
+        };
+        assert_eq!(
+            next_cmd(&sent),
+            Ok(nm::Cmd::SaveIp4 {
+                device: "/dev/2".into(),
+                conn_path: "/settings/4".into(),
+                ip4: want,
+            })
+        );
     }
 
     #[test]

@@ -113,6 +113,10 @@ desk-menu-empty-recycle-bin = Empt&y Recycle Bin
 
 ## Desktop file actions
 desk-send-to = Send To
+desk-mail-recipient = Mail Recipient
+desk-mail-no-xdg-email = Reprise sends files by mail through xdg-email, which is not installed. Install xdg-utils, then try again.
+desk-mail-no-program = No mail program is set. Choose one in Default Programs, then try again.
+desk-mail-web-browser = The default mail program, { $name }, is a web browser, which cannot attach files. Choose a mail program in Default Programs, then try again.
 desk-allow-launching = Allow Launching
 desk-allow-launching-failed = Cannot allow { $name } to launch: { $error }
 desk-udisks-not-running = UDisks2 is not running.

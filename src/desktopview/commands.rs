@@ -67,13 +67,7 @@ impl State {
                 }
             }
             SendTo::Mail if folder => {}
-            SendTo::Mail => match reprisefs::sendto::mail_argv(&paths) {
-                Some(argv) => self.spawn_argv_activated(&argv),
-                None => self.open_dialog(crate::dialog::Dialog::error(
-                    reprisefs::sendto::NO_MAIL_TITLE,
-                    reprisefs::sendto::NO_MAIL_TEXT.into(),
-                )),
-            },
+            SendTo::Mail => self.mail(&paths),
             SendTo::Phone(id) => reprisefs::sendto::send_to_phone(id, &paths),
             SendTo::Folder(dir) => {
                 use crate::dragview::DropOp;
@@ -112,6 +106,23 @@ impl State {
             log::warn!("send to: no deadline: {}", e.error);
         }
         settled
+    }
+
+    /// Mail Recipient: a new mail with `paths` attached, or a box saying why none can be written.
+    pub(super) fn mail(&mut self, paths: &[PathBuf]) {
+        use reprisefs::sendto::{self, Mail};
+        let lists = self.mime_lists.get();
+        let handler = self.mime_lists.landed().then(|| {
+            (lists.default_app(sendto::MAILTO, &self.app_index)).map(|i| &self.app_index[i])
+        });
+        let text = match sendto::mail(handler, paths) {
+            Mail::Spawn(argv) => return self.spawn_argv_activated(&argv),
+            Mail::NoXdgEmail => tr!("desk-mail-no-xdg-email"),
+            Mail::NoMailProgram => tr!("desk-mail-no-program"),
+            Mail::WebBrowser(name) => tr!("desk-mail-web-browser", name = name),
+        };
+        let d = crate::dialog::Dialog::error(&tr!("desk-mail-recipient"), text);
+        self.open_dialog(d);
     }
 
     fn send_to_not_responding(&mut self, dir: &Path) {

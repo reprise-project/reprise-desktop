@@ -2399,6 +2399,37 @@ fn tcp_ip_properties_write_the_typed_address_at_the_profiles_version() {
 }
 
 #[test]
+fn tcp_ip_properties_on_a_wifi_profile_write_no_key_so_the_stored_one_stays() {
+    let wifi = || {
+        let mut s = home_psk(0);
+        s.insert(
+            "ipv4".into(),
+            props(vec![("method", Variant::from("auto"))]),
+        );
+        s
+    };
+    let ip4 = crate::nm::ProfileIp4 {
+        dns: vec!["9.9.9.9".into()],
+        own_dns: true,
+        ..Default::default()
+    };
+    let (saved, calls) = on_bus(wifi, async |c| save_ip4(c, DEV, HOME, &ip4).await);
+    assert_eq!(saved, Ok(()));
+    let written = calls.written();
+    assert_eq!(written.len(), 1);
+    assert_eq!(crate::nm::ProfileIp4::read(&written[0].settings), Some(ip4));
+    let security = &written[0].settings["802-11-wireless-security"];
+    assert_eq!(
+        security.get("key-mgmt"),
+        home_psk(0)["802-11-wireless-security"].get("key-mgmt")
+    );
+    assert!(
+        !security.contains_key("psk"),
+        "a write holding no secret keeps the stored key"
+    );
+}
+
+#[test]
 fn properties_keep_remember_on_a_profile_shared_with_other_users() {
     let save = Cmd::SaveWifi {
         device: DEV.into(),
