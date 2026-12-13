@@ -1402,7 +1402,7 @@ fn act(state: &mut State, side: Side, action: LogonAction) {
             }
         }
         LogonAction::SwitchUser if side == Side::Console => crate::loginlink::switch_user(state),
-        LogonAction::SwitchUser => {}
+        LogonAction::SwitchUser | LogonAction::EaseOfAccess => {}
         LogonAction::Power | LogonAction::PowerMenu => crate::lockpower::open(state, side),
         LogonAction::NextLayout => state.next_layout(),
         LogonAction::Media(t) => crate::lockmedia::press(state, side, t),

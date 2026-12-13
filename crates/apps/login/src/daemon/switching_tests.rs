@@ -34,6 +34,7 @@ fn remember(interface: Interface) -> Vec<Effect> {
         last_user: None,
         last_interface: Some(interface),
         last_outputs: Vec::new(),
+        high_contrast: None,
     })]
 }
 

@@ -54,6 +54,9 @@ pub const TERMINATE_RETRY: Duration = Duration::from_secs(1);
 pub const KILL_WAIT: Duration = Duration::from_secs(5);
 /// Most users one `Greeting` lists; fewer when their entries would not fit one frame.
 pub const MAX_USERS: usize = 100;
+/// The login screen's High Contrast switch changes at most once in this long; a request sooner
+/// is dropped.
+pub const HIGH_CONTRAST_EVERY: Duration = Duration::from_secs(1);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct WorkerId(pub u32);
@@ -549,6 +552,8 @@ pub struct Daemon {
     authed: HashMap<WorkerId, u32>,
     /// The layout last offered to `FIRST_LAYOUT` (the file is gone if that write failed); the daemon removes it as it starts.
     first_written: Vec<FirstOutput>,
+    /// When the login screen's High Contrast switch last changed.
+    high_contrast_at: Option<Instant>,
 }
 
 impl Daemon {
@@ -587,6 +592,7 @@ impl Daemon {
             cancelled: None,
             authed: HashMap::new(),
             first_written: Vec::new(),
+            high_contrast_at: None,
         }
     }
 
@@ -1060,7 +1066,37 @@ impl Daemon {
             GreeterRequest::PowerAs { action, user } => {
                 self.open(now, user, Purpose::Power(action), out)
             }
+            GreeterRequest::HighContrast { on } => self.switch_high_contrast(now, on, out),
         }
+    }
+
+    /// The login screen's High Contrast switch to `on`, remembered, and the screen greeted again
+    /// to wear it. Asking for the opposite of what is remembered clears it, so the login screen
+    /// follows `[login] color_scheme` again. A change within `HIGH_CONTRAST_EVERY` of the last
+    /// one is dropped.
+    fn switch_high_contrast(&mut self, now: Instant, on: bool, out: &mut Vec<Effect>) {
+        let next = match self.remembered.high_contrast {
+            Some(was) if was != on => None,
+            _ => Some(on),
+        };
+        if next == self.remembered.high_contrast {
+            return;
+        }
+        if self
+            .high_contrast_at
+            .is_some_and(|at| now.saturating_duration_since(at) < HIGH_CONTRAST_EVERY)
+        {
+            log::warn!("login screen: High Contrast switch dropped, too soon after the last");
+            return;
+        }
+        self.high_contrast_at = Some(now);
+        self.remembered.high_contrast = next;
+        log::info!(
+            "login screen: High Contrast turned {}",
+            if on { "on" } else { "off" }
+        );
+        out.push(Effect::Remember(self.remembered.clone()));
+        self.regreet = true;
     }
 
     /// Spawns `mode`'s worker for `user` and opens the greeter's conversation with it; `key` is
@@ -1222,6 +1258,7 @@ impl Daemon {
             background: self.config.login.background.clone(),
             animation: self.config.login.animation,
             color_scheme: self.config.login.color_scheme.clone(),
+            high_contrast: self.remembered.high_contrast,
         };
         while !greeting.users.is_empty()
             && frame::encode(&GreeterReply::Greeting(greeting.clone())).is_err()

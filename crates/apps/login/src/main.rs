@@ -1660,6 +1660,7 @@ mod tests {
                         last_user: None,
                         last_interface: Some(interface),
                         last_outputs: Vec::new(),
+                        high_contrast: None,
                     });
                 }
                 assert!(!path.exists(), "nothing is written at once");

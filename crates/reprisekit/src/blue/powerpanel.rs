@@ -183,6 +183,8 @@ pub enum Mark {
     Unplug,
     /// A shut padlock with a keyhole.
     Padlock,
+    /// A ring with its right half filled.
+    Contrast,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -429,6 +431,14 @@ fn mark_cover(mark: Mark, x: f64, y: f64, pen: Pen) -> f64 {
                 body * (1.0 - hole),
             ]
         }
+        Mark::Contrast => {
+            let right = [(16.0, 0.0), (32.0, 0.0), (32.0, 32.0), (16.0, 32.0)];
+            let right = right.map(|(a, b)| (a * g, b * g));
+            vec![
+                ring(x, y, pen, (16.0, 16.0), 10.0),
+                ellipse(x, y, 16.0 * g, 16.0 * g, 10.0 * g, 10.0 * g) * polygon(x, y, &right),
+            ]
+        }
     };
     parts.into_iter().fold(0.0, f64::max).min(1.0)
 }
@@ -555,7 +565,7 @@ mod tests {
 
     use crate::pins::fnv;
 
-    const MARKS: [(Hue, Mark); 8] = [
+    const MARKS: [(Hue, Mark); 9] = [
         (Hue::Green, Mark::Arrows),
         (Hue::Orange, Mark::Key),
         (Hue::Amber, Mark::Power),
@@ -564,6 +574,7 @@ mod tests {
         (Hue::Green, Mark::Burst),
         (Hue::Green, Mark::Unplug),
         (Hue::Amber, Mark::Padlock),
+        (Hue::Amber, Mark::Contrast),
     ];
 
     #[test]

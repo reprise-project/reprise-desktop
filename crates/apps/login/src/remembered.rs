@@ -10,8 +10,8 @@ use crate::atomic;
 
 pub const STATE_PATH: &str = "/var/lib/reprise-login/state.toml";
 
-/// What the login screen offers first: the last user who logged in, and the interface and
-/// outputs last used at the console.
+/// What the login screen offers first: the last user who logged in, the interface and outputs
+/// last used at the console, and the login screen's High Contrast switch.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Remembered {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -24,6 +24,9 @@ pub struct Remembered {
         deserialize_with = "lenient"
     )]
     pub last_outputs: Vec<ShownOutput>,
+    /// Set from the login screen; it outranks `[login] color_scheme` until switched back.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub high_contrast: Option<bool>,
 }
 
 /// `last_outputs`, or none when they don't parse, so a bad layout costs only itself.
@@ -86,6 +89,7 @@ mod tests {
                 quarters: 8,
                 monitor: "BOE|0x0BCA|".into(),
             }],
+            high_contrast: Some(true),
         };
         state.save(&path).unwrap();
         assert_eq!(Remembered::load(&path), state);
@@ -104,6 +108,7 @@ mod tests {
             last_user: Some("anna".into()),
             last_interface: Some(Interface::Blue),
             last_outputs: Vec::new(),
+            high_contrast: None,
         };
         for outputs in [
             "[[last_outputs]]\nname = \"DP-1\"\nquarters = 300\n\
@@ -114,5 +119,15 @@ mod tests {
             std::fs::write(&path, format!("{head}{outputs}")).unwrap();
             assert_eq!(Remembered::load(&path), kept, "{outputs}");
         }
+    }
+
+    #[test]
+    fn a_high_contrast_switch_that_is_no_bool_leaves_nothing_remembered() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("state.toml");
+        std::fs::write(&path, "high_contrast = \"High Contrast Black\"\n").unwrap();
+        assert_eq!(Remembered::load(&path), Remembered::default());
+        std::fs::write(&path, "high_contrast = false\n").unwrap();
+        assert_eq!(Remembered::load(&path).high_contrast, Some(false));
     }
 }

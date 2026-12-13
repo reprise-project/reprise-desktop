@@ -303,6 +303,7 @@ logon-power-off = Shut down
 logon-verifying = Verifying...
 logon-welcome = Welcome
 logon-power-options = Shut down options
+logon-ease-of-access = Ease of Access
 logon-user-name-cue = User name
 logon-admin-shut-down = Other people are logged on to this computer. Type an administrator's user name and password to shut it down.
 logon-admin-restart = Other people are logged on to this computer. Type an administrator's user name and password to restart it.

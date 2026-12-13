@@ -44,6 +44,15 @@ pub struct Greeter {
     pub started: bool,
     /// The newest greeting's listed users, which the screen takes once no check holds it.
     users: Vec<UserEntry>,
+    /// The interface and scheme the screen wears ([`crate::greeter::worn`]).
+    worn: Worn,
+}
+
+type Worn = (Interface, Option<String>);
+
+fn worn(g: &Greeting) -> Worn {
+    let (interface, scheme) = crate::greeter::worn(g);
+    (interface, scheme.map(str::to_owned))
 }
 
 /// The greeter's covers lie in `layers.background`, under any dialog.
@@ -98,24 +107,32 @@ fn logon_users(users: &[UserEntry]) -> Vec<LogonUser> {
 
 /// Starts the login screen from reprise-login's `greeting`.
 pub fn setup(state: &mut State, g: Greeting) {
+    let worn = worn(&g);
+    let model = screen(&g, worn.0);
+    state.greeter.login = Some(Greeter {
+        view: LogonView::new(model, state.compose.as_ref().map(Compose::over)),
+        conv: Conversation::default(),
+        started: false,
+        users: if g.show_users { g.users } else { Vec::new() },
+        worn,
+    });
+    refit(state);
+    came_forward(state);
+}
+
+/// The login screen `g` asks for, in `interface`.
+fn screen(g: &Greeting, interface: Interface) -> Logon {
     let users = logon_users(&g.users);
-    let interface = crate::greeter::interface(g.interface);
     let mut model = Logon::new(interface, users, g.show_users, g.last_user.as_deref());
-    model.over_picture = crate::greeter::background(&g).is_some();
+    model.over_picture = crate::greeter::background(g).is_some();
+    model.ease_of_access = true;
     if g.notice == Some(Notice::SessionEndedEarly) {
         model.info(logon::text::session_ended_early());
     }
     if g.notice == Some(Notice::SwitchUser) {
         model.pick_user();
     }
-    state.greeter.login = Some(Greeter {
-        view: LogonView::new(model, state.compose.as_ref().map(Compose::over)),
-        conv: Conversation::default(),
-        started: false,
-        users: if g.show_users { g.users } else { Vec::new() },
-    });
-    refit(state);
-    came_forward(state);
+    model
 }
 
 /// One reply from reprise-login, in the order it sent them; none counts once the link is lost.
@@ -129,6 +146,12 @@ pub fn reply(state: &mut State, reply: GreeterReply) {
         return;
     };
     if let GreeterReply::Greeting(fresh) = &reply {
+        if g.worn != worn(fresh) && rewear(state, fresh) {
+            return;
+        }
+        let Some(g) = state.greeter.login.as_mut() else {
+            return;
+        };
         if let Some(action) = catch_up(g, fresh) {
             act(state, action);
         }
@@ -152,6 +175,45 @@ fn follow_users(g: &mut Greeter) -> Option<LogonAction> {
         return None;
     }
     g.view.model.set_users(logon_users(&g.users))
+}
+
+/// The High Contrast switch changed what the screen wears: the look follows at once. True when the
+/// interface changed with it (Blue's High Contrast is Classic's): the screen then starts afresh
+/// from `fresh`, cancelling a login in progress.
+fn rewear(state: &mut State, fresh: &Greeting) -> bool {
+    let worn = worn(fresh);
+    log::info!(
+        "greeter: the login screen wears {} {}",
+        worn.0.as_str(),
+        worn.1.as_deref().unwrap_or("in its default scheme")
+    );
+    crate::configwatch::reload(state, crate::greeter::config_from(fresh));
+    let Some(g) = state.greeter.login.as_mut() else {
+        return false;
+    };
+    let afresh = g.view.model.interface != worn.0;
+    let cancel = if afresh {
+        g.view.model = screen(fresh, worn.0);
+        g.users = if fresh.show_users {
+            fresh.users.clone()
+        } else {
+            Vec::new()
+        };
+        g.conv.cancel()
+    } else {
+        g.view.model.over_picture = crate::greeter::background(fresh).is_some();
+        None
+    };
+    g.worn = worn;
+    if let Some(req) = cancel {
+        crate::greeterlink::send(state, &req);
+    }
+    refit(state);
+    match afresh {
+        true => came_forward(state),
+        false => redraw(state),
+    }
+    afresh
 }
 
 /// A later Greeting, in place: the list follows accounts added and removed, the tiles' notes and
@@ -286,6 +348,10 @@ fn act(state: &mut State, action: LogonAction) {
         LogonAction::Power => state.open_dialog(crate::dialog::Dialog::greeter_turn_off()),
         LogonAction::PowerMenu => open_power_menu(state),
         LogonAction::NextLayout => state.next_layout(),
+        LogonAction::EaseOfAccess => {
+            let on = !crate::highcontrast::is_on(&state.config);
+            state.open_dialog(crate::dialog::Dialog::high_contrast_prompt(on, false));
+        }
         LogonAction::SwitchUser | LogonAction::Media(_) => {}
     }
 }

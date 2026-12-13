@@ -64,6 +64,10 @@ const MENU_W: i32 = 20;
 const POWER_H: i32 = 26;
 const MENU_ARROW: i32 = 7;
 const BADGE_W: i32 = 34;
+/// The Ease of Access button at the bottom left, and the gap to the badge right of it.
+const EASE_W: i32 = 36;
+const EASE_GAP: i32 = 8;
+const EASE_MARK: f64 = 7.0;
 const MARK: i32 = 32;
 const MARK_PX: u32 = 24;
 const MARK_GAP: i32 = 8;
@@ -326,8 +330,14 @@ fn geometry(m: &Logon, theme: &Theme, output: Rect, button_w: i32) -> Geometry {
             Rect::new(power.right(), power.y, MENU_W, POWER_H),
         ));
     }
+    let mut left = output.x + EDGE;
+    if m.offers_ease_of_access() {
+        let ease = Rect::new(left, bottom - POWER_H, EASE_W, POWER_H);
+        g.parts.push((Part::EaseOfAccess, ease));
+        left = ease.right() + EASE_GAP;
+    }
     if m.layout.is_some() {
-        let badge = Rect::new(output.x + EDGE, bottom - POWER_H, BADGE_W, POWER_H);
+        let badge = Rect::new(left, bottom - POWER_H, BADGE_W, POWER_H);
         g.parts.push((Part::Layout, badge));
     }
     let mark_h = u.len(MARK);
@@ -454,6 +464,13 @@ pub fn draw_shown(
             None => power_button(c, at(r), halves.0, halves.1, s),
         }
     }
+    if let Some(r) = l.rect(Part::EaseOfAccess) {
+        let f = face(m, Part::EaseOfAccess);
+        glass_box_look(c, at(r), BUTTON_R, &Look::of(f, cs), s);
+        let mark = cs.map_or(WHITE, |cs| ink(contrast_ink(f, cs)));
+        let r = at(r);
+        crate::logon::draw_ease_mark(c, (r.x, r.y), (EASE_W, POWER_H), EASE_MARK, mark, s);
+    }
     if let (Some(r), Some(short)) = (l.rect(Part::Layout), m.layout.as_deref()) {
         let f = face(m, Part::Layout);
         let ink = match cs {
@@ -519,10 +536,15 @@ pub fn notes(l: &LogonLayout) -> Notes {
 }
 
 /// Where `draw` paints from the model: the centre block grown by a lit frame's glow, and the power
-/// button, its menu and the badge grown by the text's halo.
+/// button, its menu, Ease of Access and the badge grown by the text's halo.
 pub fn live(m: &Logon, l: &LogonLayout, theme: &Theme) -> Vec<Rect> {
     let g = geometry(m, theme, l.output, button_width(l));
-    let chrome = [Part::Power, Part::PowerMenu, Part::Layout];
+    let chrome = [
+        Part::Power,
+        Part::PowerMenu,
+        Part::EaseOfAccess,
+        Part::Layout,
+    ];
     let outside = |p: &Part| chrome.contains(p) || matches!(p, Part::Media(_));
     let doubled = |r: Rect| Rect {
         height: 2 * r.height,
