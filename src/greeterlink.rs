@@ -150,6 +150,7 @@ mod tests {
             background: None,
             animation: true,
             color_scheme: None,
+            high_contrast: None,
         }
     }
 

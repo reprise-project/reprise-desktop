@@ -118,6 +118,9 @@ pub mod text {
     pub fn unlock_title() -> String {
         tr!("logon-unlock-title")
     }
+    pub fn ease_of_access() -> String {
+        tr!("logon-ease-of-access")
+    }
     pub fn locked_heading() -> String {
         tr!("logon-locked-heading")
     }
@@ -219,6 +222,8 @@ pub enum Part {
     PowerMenu,
     Layout,
     MessageOk,
+    /// The login screen's Ease of Access button, while its host offers it.
+    EaseOfAccess,
     /// A button of the lock's now-playing strip.
     Media(Transport),
 }
@@ -238,6 +243,8 @@ pub enum LogonAction {
     SwitchUser,
     /// Press the lock's player's button: the host calls its Previous, PlayPause or Next.
     Media(Transport),
+    /// The host asks whether to switch High Contrast.
+    EaseOfAccess,
 }
 
 /// A question the login conversation asks after the password; `echo` shows the answer as typed.
@@ -307,6 +314,8 @@ pub struct Logon {
     /// The screen lies over a picture: Classic leaves the space around its dialog clear, Blue dims
     /// its field.
     pub over_picture: bool,
+    /// The host offers the Ease of Access button; a lock never shows it.
+    pub ease_of_access: bool,
     /// The busy ring's step, which the host advances while the screen is busy.
     pub spin: u32,
     /// The lock's player, which the now-playing strip shows; set through [`Logon::set_media`].
@@ -365,6 +374,7 @@ impl Logon {
             first_tile: 0,
             column: COLUMN,
             over_picture: false,
+            ease_of_access: false,
             spin: 0,
             media: None,
             moves: Moves::Off,
@@ -484,6 +494,11 @@ impl Logon {
         }
     }
 
+    /// Whether the screen shows the Ease of Access button: a login screen whose host offers it.
+    pub fn offers_ease_of_access(&self) -> bool {
+        self.ease_of_access && !self.unlocking()
+    }
+
     /// Whether the screen shows the power button and menu: always, except on a lock whose host
     /// has no power to offer.
     pub fn offers_power(&self) -> bool {
@@ -526,6 +541,7 @@ impl Logon {
         let tiles = (0..self.users.len()).map(Tile);
         let switch = self.offers_switch_user().then_some(SwitchUser);
         let badge = (self.layout.is_some()).then_some(Layout);
+        let ease = self.offers_ease_of_access().then_some(EaseOfAccess);
         let unlocking = self.unlocking();
         let mut stops = match (self.interface, self.screen) {
             (_, Screen::Message) => vec![MessageOk],
@@ -538,24 +554,36 @@ impl Logon {
                 .into_iter()
                 .chain(switch)
                 .collect(),
-            (Interface::Classic, _) => vec![Name, Password, Submit, Cancel, Power],
-            (Interface::Blue, Screen::Tiles) => tiles.chain([Power]).collect(),
-            (Interface::Blue, Screen::Tile(_)) => vec![Password, Submit, Power],
-            (Interface::Blue, Screen::Typed) => vec![Name, Password, Submit, Power],
+            (Interface::Classic, _) => [Name, Password]
+                .into_iter()
+                .chain(ease)
+                .chain([Submit, Cancel, Power])
+                .collect(),
+            (Interface::Blue, Screen::Tiles) => tiles.chain([Power]).chain(ease).collect(),
+            (Interface::Blue, Screen::Tile(_)) => {
+                [Password, Submit, Power].into_iter().chain(ease).collect()
+            }
+            (Interface::Blue, Screen::Typed) => [Name, Password, Submit, Power]
+                .into_iter()
+                .chain(ease)
+                .collect(),
             (Interface::Glass, Screen::Tiles) => tiles
                 .chain([OtherUser])
+                .chain(ease)
                 .chain(badge)
                 .chain([Power, PowerMenu])
                 .collect(),
             (Interface::Glass, Screen::Tile(_)) => [Password, Submit]
                 .into_iter()
                 .chain(switch)
+                .chain(ease)
                 .chain(badge)
                 .chain([Power, PowerMenu])
                 .collect(),
             (Interface::Glass, Screen::Typed) => [Name, Password, Submit]
                 .into_iter()
                 .chain(switch)
+                .chain(ease)
                 .chain(badge)
                 .chain([Power, PowerMenu])
                 .collect(),
@@ -667,6 +695,8 @@ impl Logon {
             Part::Power => Some(LogonAction::Power),
             Part::PowerMenu => Some(LogonAction::PowerMenu),
             Part::Layout => Some(LogonAction::NextLayout),
+            Part::EaseOfAccess if !self.offers_ease_of_access() => None,
+            Part::EaseOfAccess => Some(LogonAction::EaseOfAccess),
             Part::Media(t) => (self.media.as_ref())
                 .filter(|np| np.can(t))
                 .map(|_| LogonAction::Media(t)),
@@ -1055,11 +1085,38 @@ impl Logon {
             },
             Part::PowerMenu => text::power_options(),
             Part::Layout => self.layout.clone().unwrap_or_default(),
+            Part::EaseOfAccess => text::ease_of_access(),
             Part::Media(t) => (self.media.as_ref())
                 .map(|np| np.glyph(t).1)
                 .unwrap_or_default(),
         }
     }
+}
+
+/// The Ease of Access mark's stroke, design px.
+const EASE_MARK_W: f64 = 1.8;
+
+/// The Ease of Access mark in `ink`, `radius` design px, centred on the `w` x `h` design px box
+/// at device `at`: a ring with its right half filled.
+pub(crate) fn draw_ease_mark(
+    c: &mut Canvas,
+    at: (i32, i32),
+    (w, h): (i32, i32),
+    radius: f64,
+    ink: crate::shape::Px,
+    s: i32,
+) {
+    use crate::shape::{self, ellipse};
+    let k = f64::from(s);
+    let (cx, cy) = (f64::from(w / 2) * k, f64::from(h / 2) * k);
+    let (outer, inner) = (radius * k, (radius - EASE_MARK_W) * k);
+    let mark = shape::draw(w, h, s, |x, y| {
+        let disc = ellipse(x, y, cx, cy, outer, outer);
+        let ring = disc - ellipse(x, y, cx, cy, inner, inner);
+        let half = if x + 0.5 > cx { disc } else { 0.0 };
+        shape::scale(ink, ring.max(half).clamp(0.0, 1.0))
+    });
+    c.blit_over(at.0, at.1, &mark);
 }
 
 /// Where an interface put the screen's parts, in design px within `output`. `dialog` is the

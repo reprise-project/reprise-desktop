@@ -1,5 +1,6 @@
 //! The login screen's states and locks in each interface at 800x600, some over a picture, the
-//! locks again with a player playing, Glass under High Contrast last, written to
+//! locks again with a player playing, each login screen with Ease of Access focused, Glass under
+//! High Contrast last, written to
 //! `target/reprisekit-gallery-logon@<scale>.png`.
 
 mod glass;
@@ -70,6 +71,11 @@ fn screens() -> Vec<(Logon, Tone, Option<&'static str>)> {
         m.over_picture = true;
         (m, Variant::Blue.into(), Some(picture))
     });
+    let eased = starts.clone().map(|mut m| {
+        m.ease_of_access = true;
+        m.focus = Part::EaseOfAccess;
+        (m, Variant::Blue.into(), None)
+    });
     let locks = [Interface::Classic, Interface::Blue, Interface::Glass]
         .map(|i| Logon::locked(i, users().remove(0), true, true));
     let playing = locks.clone().map(|mut m| {
@@ -100,6 +106,7 @@ fn screens() -> Vec<(Logon, Tone, Option<&'static str>)> {
         )
         .map(|(m, v)| (m, v, None))
         .chain(pictured)
+        .chain(eased)
         .collect()
 }
 

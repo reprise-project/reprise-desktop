@@ -1,6 +1,7 @@
 //! Blue's welcome screen: dark bands, the Reprise mark left of a middle rule and the user tiles
-//! right of it. The lock opens its one tile, puts Switch User at the bottom band's right end and
-//! its now-playing strip, in a rimmed box, in the band's middle.
+//! right of it, Ease of Access at the bottom band's right end when the host offers it. The lock
+//! opens its one tile, puts Switch User at that end instead and its now-playing strip, in a
+//! rimmed box, in the band's middle.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -243,17 +244,23 @@ pub fn layout(m: &Logon, theme: &Theme, text: &TextRenderer, output: Rect) -> Lo
     if m.offers_power() {
         parts.push((Part::Power, power));
     }
-    if m.unlocking() && m.offers_switch_user() {
-        let w = POWER + POWER_GAP + words_w(text, theme, &switch_label());
+    let at_right = |part: Part, words: &str| {
+        let w = POWER + POWER_GAP + words_w(text, theme, words);
         let x = output.right() - POWER_X - w;
-        parts.push((
-            Part::SwitchUser,
+        (
+            part,
             Rect {
                 x,
                 width: w,
                 ..power
             },
-        ));
+        )
+    };
+    if m.unlocking() && m.offers_switch_user() {
+        parts.push(at_right(Part::SwitchUser, &switch_label()));
+    }
+    if m.offers_ease_of_access() {
+        parts.push(at_right(Part::EaseOfAccess, &strings::ease_of_access()));
     }
     let media = m.media.as_ref().map(|_| {
         let u = theme.text;
@@ -715,10 +722,11 @@ fn draw_titled(
             }
         }
     }
-    let Some(r) = l.rect(Part::Power) else {
-        return;
-    };
-    draw_button(c, m, Part::Power, r, &pen);
+    for part in [Part::EaseOfAccess, Part::Power] {
+        if let Some(r) = l.rect(part) {
+            draw_button(c, m, part, r, &pen);
+        }
+    }
 }
 
 /// The tiles, the typed fields, the password row and Switch User.
@@ -753,10 +761,12 @@ fn draw_column(
     }
 }
 
-/// Turn off computer or Switch User at design `r`: the coloured tile and its words beside it.
+/// Turn off computer, Switch User or Ease of Access at design `r`: the coloured tile and its
+/// words beside it.
 fn draw_button(c: &mut Canvas, m: &Logon, part: Part, r: Rect, pen: &Pen) {
     let (hue, mark, words) = match part {
         Part::Power => (Hue::Red, Mark::Off, strings::turn_off()),
+        Part::EaseOfAccess => (Hue::Amber, Mark::Contrast, strings::ease_of_access()),
         _ => (Hue::Green, Mark::Arrows, switch_label()),
     };
     let state = state_of(m, part, !m.busy || part == Part::Power);
@@ -902,7 +912,12 @@ pub fn live(m: &Logon, l: &LogonLayout, theme: &Theme) -> Vec<Rect> {
         ..r
     };
     let column = (l.parts.iter())
-        .filter(|(p, _)| !matches!(p, Part::Power | Part::SwitchUser | Part::Media(_)))
+        .filter(|(p, _)| {
+            !matches!(
+                p,
+                Part::Power | Part::SwitchUser | Part::EaseOfAccess | Part::Media(_)
+            )
+        })
         .map(|&(p, r)| match p {
             Part::Name | Part::Password => labelled(r),
             _ => r,
@@ -910,7 +925,8 @@ pub fn live(m: &Logon, l: &LogonLayout, theme: &Theme) -> Vec<Rect> {
         .chain(l.rect(Part::Password).map(|f| said_under(m, l, f, k).0))
         .reduce(|a, b| a.union(&b));
     // A focused button's dotted rectangle lies round its rect.
-    let buttons = [Part::SwitchUser, Part::Power].map(|p| l.rect(p).map(|r| r.inset(-FOCUS_PAD)));
+    let buttons = [Part::SwitchUser, Part::EaseOfAccess, Part::Power]
+        .map(|p| l.rect(p).map(|r| r.inset(-FOCUS_PAD)));
     [Some(mark), column]
         .into_iter()
         .chain(buttons)

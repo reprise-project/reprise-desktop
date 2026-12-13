@@ -174,6 +174,7 @@ fn resumed(vt: u16, user: &str) -> Vec<Effect> {
             last_user: Some(user.into()),
             last_interface: None,
             last_outputs: Vec::new(),
+            high_contrast: None,
         }),
     ]
 }
@@ -470,6 +471,7 @@ fn hello_greets_with_the_configured_interface_else_the_last_one() {
         last_user: None,
         last_interface: Some(Interface::Blue),
         last_outputs: Vec::new(),
+        high_contrast: None,
     };
     let mut run = Run::up(LoginConfig::default(), remembered.clone());
     assert_eq!(run.greeting().interface, Interface::Blue);
@@ -491,6 +493,7 @@ fn the_greeting_marks_users_with_a_session_logged_on() {
         last_user: Some("bert".into()),
         last_interface: None,
         last_outputs: Vec::new(),
+        high_contrast: None,
     };
     let mut run = Run::anna_switched(remembered);
     assert_eq!(
@@ -512,6 +515,7 @@ fn the_greeting_marks_users_with_a_session_logged_on() {
             background: None,
             animation: true,
             color_scheme: None,
+            high_contrast: None,
         }
     );
 }
@@ -590,6 +594,90 @@ fn the_greeting_carries_the_machine_outputs_background_and_color_scheme() {
     assert_eq!(g.color_scheme.as_deref(), Some("High Contrast Black"));
 }
 
+/// The login screen's High Contrast switch to `on`: the state it remembers, and the switch the
+/// fresh Greeting carries.
+fn switch_high_contrast(run: &mut Run, on: bool) -> (Option<bool>, Option<bool>) {
+    let effects = run.greeter(GreeterRequest::HighContrast { on });
+    let [
+        Effect::Remember(r),
+        Effect::Reply(GreeterReply::Greeting(g)),
+    ] = effects.as_slice()
+    else {
+        panic!("a change is remembered and greeted again, got {effects:?}");
+    };
+    (r.high_contrast, g.high_contrast)
+}
+
+#[test]
+fn the_high_contrast_switch_is_remembered_and_switching_back_follows_login_toml_again() {
+    let mut run = Run::booted();
+    assert_eq!(run.greeting().high_contrast, None);
+    assert_eq!(
+        switch_high_contrast(&mut run, true),
+        (Some(true), Some(true))
+    );
+    run.now += HIGH_CONTRAST_EVERY;
+    assert_eq!(
+        run.greeter(GreeterRequest::HighContrast { on: true }),
+        vec![],
+        "asking again for what is remembered changes nothing"
+    );
+    assert_eq!(switch_high_contrast(&mut run, false), (None, None));
+    run.now += HIGH_CONTRAST_EVERY;
+    assert_eq!(
+        switch_high_contrast(&mut run, false),
+        (Some(false), Some(false)),
+        "off over a High Contrast color_scheme is remembered too"
+    );
+}
+
+#[test]
+fn the_high_contrast_switch_changes_at_most_once_a_second() {
+    let mut run = Run::booted();
+    assert_eq!(
+        switch_high_contrast(&mut run, true),
+        (Some(true), Some(true))
+    );
+    run.now += HIGH_CONTRAST_EVERY - Duration::from_millis(1);
+    assert_eq!(
+        run.greeter(GreeterRequest::HighContrast { on: false }),
+        vec![],
+        "dropped"
+    );
+    assert_eq!(run.greeting().high_contrast, Some(true));
+    run.now += Duration::from_millis(1);
+    assert_eq!(switch_high_contrast(&mut run, false), (None, None));
+}
+
+#[test]
+fn the_remembered_high_contrast_switch_greets_beside_the_login_tomls_scheme() {
+    let config = LoginConfig {
+        color_scheme: Some("Brick".into()),
+        ..LoginConfig::default()
+    };
+    let remembered = Remembered {
+        high_contrast: Some(true),
+        ..Remembered::default()
+    };
+    let g = Run::up(config, remembered).greeting();
+    assert_eq!(
+        (g.color_scheme.as_deref(), g.high_contrast),
+        (Some("Brick"), Some(true))
+    );
+}
+
+#[test]
+fn only_the_running_greeter_switches_high_contrast() {
+    let mut run = Run::booted();
+    let other = WorkerId(99);
+    let effects = run.on(Input::GreeterRequest(
+        other,
+        GreeterRequest::HighContrast { on: true },
+    ));
+    assert_eq!(effects, vec![]);
+    assert_eq!(run.greeting().high_contrast, None);
+}
+
 #[test]
 fn a_huge_user_list_still_encodes() {
     let mut run = Run::booted();
@@ -642,6 +730,7 @@ fn a_login_for_a_new_user_starts_a_session_on_the_lowest_free_vt() {
                 last_user: Some("anna".into()),
                 last_interface: None,
                 last_outputs: Vec::new(),
+                high_contrast: None,
             }),
         ]
     );
@@ -707,6 +796,7 @@ fn the_greeting_names_no_last_user_while_their_session_runs() {
         last_user: Some("anna".into()),
         last_interface: None,
         last_outputs: Vec::new(),
+        high_contrast: None,
     };
     let mut run = Run::anna_switched(anna);
     assert_eq!(run.greeting().last_user, None, "anna switched away");
@@ -764,6 +854,7 @@ fn the_table_keeps_the_name_pam_resolved() {
                 last_user: Some("anna".into()),
                 last_interface: None,
                 last_outputs: Vec::new(),
+                high_contrast: None,
             }),
         ]
     );
@@ -793,6 +884,7 @@ fn a_resume_remembers_its_user_as_the_last_one() {
         last_user: Some("bert".into()),
         last_interface: None,
         last_outputs: Vec::new(),
+        high_contrast: None,
     };
     let mut run = Run::anna_switched(bert);
     run.greeter(create("anna"));
@@ -803,6 +895,7 @@ fn a_resume_remembers_its_user_as_the_last_one() {
         last_user: Some("anna".into()),
         last_interface: None,
         last_outputs: Vec::new(),
+        high_contrast: None,
     };
     assert!(
         effects.contains(&Effect::Remember(anna)),
@@ -1306,6 +1399,7 @@ fn hello_from_a_session_remembers_its_interface() {
             last_user: None,
             last_interface: Some(Interface::Glass),
             last_outputs: Vec::new(),
+            high_contrast: None,
         })]
     );
     assert_eq!(run.session("c1", hello), vec![], "nothing changed");
@@ -1676,6 +1770,7 @@ fn a_start_finishing_after_its_greeter_died_tells_the_next_greeter_nothing() {
             last_user: Some("bert".into()),
             last_interface: None,
             last_outputs: Vec::new(),
+            high_contrast: None,
         })],
         "greeter 3 asked for no session"
     );

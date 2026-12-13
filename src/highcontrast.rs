@@ -7,7 +7,8 @@
 //! and `color_scheme` it replaced go into `high_contrast_restore` and
 //! `high_contrast_restore_scheme`; off puts them back, or without them takes `color_scheme` out.
 //! An interface picked since then stays, and off only takes `color_scheme` out.
-//! The config watch applies the write.
+//! The config watch applies the write. On the login screen reprise-login keeps the switch
+//! instead (`greeter::worn`).
 
 use reprisekit::glass::contrast::Contrast;
 use reprisekit::interface::Interface;
@@ -82,10 +83,15 @@ pub fn edits(cfg: &Config, on: bool) -> Vec<(repriseconf::Key, Option<Value>)> {
 }
 
 impl State {
-    /// Switch High Contrast on or off in config.toml, which the config watch then applies.
+    /// Switch High Contrast on or off in config.toml, which the config watch then applies. The
+    /// login screen asks reprise-login instead, which greets it again in the new look.
     pub fn set_high_contrast(&mut self, on: bool) {
         if is_on(&self.config) == on {
             return;
+        }
+        if self.host == crate::compositor::Host::Greeter {
+            let req = repriselogin::greeter::GreeterRequest::HighContrast { on };
+            return crate::greeterlink::send(self, &req);
         }
         log::info!(
             "High Contrast turned {} from the keyboard",

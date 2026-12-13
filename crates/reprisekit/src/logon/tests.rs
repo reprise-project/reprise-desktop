@@ -1145,3 +1145,71 @@ fn glass_tabs_through_the_badge_and_both_power_halves_on_every_screen() {
         [Tile(0), Tile(1), OtherUser, Power, PowerMenu]
     );
 }
+
+#[test]
+fn ease_of_access_is_a_stop_and_asks_only_where_the_host_offers_it() {
+    for interface in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        let mut m = Logon::new(interface, users(2), true, None);
+        assert!(!m.stops().contains(&Part::EaseOfAccess), "{interface:?}");
+        assert_eq!(m.click(Part::EaseOfAccess), None, "{interface:?}");
+        m.ease_of_access = true;
+        assert!(m.stops().contains(&Part::EaseOfAccess), "{interface:?}");
+        assert_eq!(
+            m.click(Part::EaseOfAccess),
+            Some(LogonAction::EaseOfAccess),
+            "{interface:?}"
+        );
+        m.focus = Part::EaseOfAccess;
+        assert_eq!(
+            m.key(LogonKey::Enter),
+            Some(LogonAction::EaseOfAccess),
+            "{interface:?}"
+        );
+        let mut lock = Logon::locked(interface, users(1).remove(0), true, true);
+        lock.ease_of_access = true;
+        assert!(!lock.offers_ease_of_access(), "{interface:?}");
+        assert!(!lock.stops().contains(&Part::EaseOfAccess), "{interface:?}");
+    }
+}
+
+#[test]
+fn ease_of_access_sits_in_reading_order() {
+    use Part::*;
+    let offered = |interface, n| {
+        let mut m = Logon::new(interface, users(n), true, None);
+        m.ease_of_access = true;
+        m.stops()
+    };
+    assert_eq!(
+        offered(Interface::Classic, 0),
+        [Name, Password, EaseOfAccess, Submit, Cancel, Power]
+    );
+    assert_eq!(
+        offered(Interface::Blue, 0),
+        [Name, Password, Submit, Power, EaseOfAccess]
+    );
+    assert_eq!(
+        offered(Interface::Glass, 0),
+        [Name, Password, Submit, EaseOfAccess, Power, PowerMenu]
+    );
+}
+
+#[test]
+fn the_ease_of_access_mark_fills_its_right_half_with_soft_edges_at_2() {
+    let white = crate::shape::premul(crate::theme::Color::rgb(255, 255, 255), 255);
+    for s in [1, 2] {
+        let mut c = Canvas::new((36 * s) as u32, (26 * s) as u32);
+        draw_ease_mark(&mut c, (0, 0), (36, 26), 7.0, white, s);
+        let (cx, cy) = (18 * s, 13 * s);
+        let a = |x: i32, y: i32| c.get(x, y) >> 24;
+        assert_eq!(a(cx + 3 * s, cy), 255, "@{s}: the right half is filled");
+        assert_eq!(a(cx - 3 * s, cy), 0, "@{s}: the left half is open");
+        assert!(a(cx - 6 * s, cy) > 200, "@{s}: the ring closes it");
+        if s == 2 {
+            let soft = (c.pixels.iter())
+                .filter(|&&p| (1..255).contains(&(p >> 24)))
+                .count();
+            assert!(soft >= 8, "the ring is anti-aliased at 2 ({soft})");
+        }
+    }
+}

@@ -532,3 +532,48 @@ fn the_user_name_shows_its_start_while_the_password_has_the_focus() {
         "with the focus it shows the caret at the end"
     );
 }
+
+/// The login screen with Ease of Access offered, at rest, focused and pressed.
+fn ease_states() -> Vec<(&'static str, Logon)> {
+    let mut rest = Logon::new(Interface::Classic, Vec::new(), false, Some("alice"));
+    rest.ease_of_access = true;
+    let mut focused = rest.clone();
+    focused.focus = Part::EaseOfAccess;
+    let mut pressed = focused.clone();
+    pressed.lit = Some((Part::EaseOfAccess, crate::pointer::Interaction::Pressed));
+    vec![
+        ("ease of access", rest),
+        ("ease of access focused", focused),
+        ("ease of access pressed", pressed),
+    ]
+}
+
+#[test]
+fn classic_ease_of_access_pins_at_scale_1_and_2() {
+    crate::pins::fonts();
+    let mut got = Vec::new();
+    for (name, m) in ease_states() {
+        for s in [1, 2] {
+            got.push((format!("{name} @{s}"), fnv(&drawn(&m, s).0)));
+        }
+    }
+    crate::pins::check("classic/logon-ease", &got);
+}
+
+#[test]
+fn ease_of_access_is_a_square_button_starting_the_row() {
+    let (_, l, _) = drawn(&ease_states().remove(0).1, 1);
+    let ease = l.rect(Part::EaseOfAccess).expect("Ease of Access");
+    let ok = l.rect(Part::Submit).unwrap();
+    assert_eq!(
+        (ease.y, ease.height, ease.width),
+        (ok.y, ok.height, ok.height)
+    );
+    let name = l.rect(Part::Name).unwrap();
+    assert!(
+        ease.right() < ok.x && ease.x < name.x,
+        "{ease:?} starts the row"
+    );
+    let plain = Logon::new(Interface::Classic, Vec::new(), false, Some("alice"));
+    assert_eq!(drawn(&plain, 1).1.rect(Part::EaseOfAccess), None);
+}

@@ -1,6 +1,7 @@
-//! Classic's login screen: the "Log On to Reprise" dialog centred on the desktop colour. The lock
-//! fixes the name and puts Switch User at the start of the button row; its now-playing strip sits
-//! in a raised panel the dialog's width under it.
+//! Classic's login screen: the "Log On to Reprise" dialog centred on the desktop colour, Ease of
+//! Access at the start of its button row when the host offers it. The lock fixes the name and
+//! puts Switch User there instead; its now-playing strip sits in a raised panel the dialog's width
+//! under it.
 
 use crate::art::logo;
 use crate::classic::indicator;
@@ -31,6 +32,8 @@ const MESSAGE_LINES: usize = 2;
 /// The most rows the message grows to, for a long heading and the Caps Lock notice.
 const MESSAGE_MAX: usize = 5;
 const BADGE_GAP: i32 = 6;
+/// The Ease of Access mark's radius, inside the button's focus rectangle.
+const EASE_MARK: f64 = 5.0;
 /// The band's wordmark: the product's name, never translated.
 const MARK: &str = "Reprise";
 /// The now-playing panel's gap under the dialog.
@@ -47,6 +50,8 @@ struct Geometry {
     cancel: Rect,
     power: Rect,
     switch: Rect,
+    /// Ease of Access: a square button in Switch User's place.
+    ease: Rect,
     badge: Rect,
 }
 
@@ -118,6 +123,7 @@ fn geometry(theme: &Theme, output: Rect, rows: usize) -> Geometry {
         cancel,
         power,
         switch: Rect::new(client.x + u.len(PAD), y(buttons_y), bw, bh),
+        ease: Rect::new(client.x + u.len(PAD), y(buttons_y), bh, bh),
         badge: Rect::new(
             power.right() - ICON_SIZE,
             message.bottom() - ICON_SIZE,
@@ -169,6 +175,9 @@ fn laid_out(m: &Logon, theme: &Theme, output: Rect, rows: usize) -> LogonLayout 
     }
     if m.unlocking() && m.offers_switch_user() {
         parts.push((Part::SwitchUser, g.switch));
+    }
+    if m.offers_ease_of_access() {
+        parts.push((Part::EaseOfAccess, g.ease));
     }
     if m.layout.is_some() {
         parts.push((Part::Layout, g.badge));
@@ -294,7 +303,9 @@ pub fn draw(
     }
 
     let default = match m.focus {
-        Part::Submit | Part::Cancel | Part::Power | Part::SwitchUser => m.focus,
+        Part::Submit | Part::Cancel | Part::Power | Part::SwitchUser | Part::EaseOfAccess => {
+            m.focus
+        }
         _ => Part::Submit,
     };
     for (part, caption) in [
@@ -302,6 +313,8 @@ pub fn draw(
         (Part::Cancel, strings::cancel()),
         (Part::Power, strings::shut_down()),
         (Part::SwitchUser, strings::switch_user()),
+        // The mark is drawn over it below.
+        (Part::EaseOfAccess, String::new()),
     ] {
         let Some(r) = l.rect(part) else { continue };
         let enabled = !m.busy || part == Part::Power;
@@ -317,6 +330,15 @@ pub fn draw(
             m.focus == part,
             px,
         );
+    }
+    if let Some(r) = l.rect(Part::EaseOfAccess) {
+        let r = at(r);
+        let pushed = i32::from(m.lit == Some((Part::EaseOfAccess, Interaction::Pressed))) * s;
+        let ink = if m.busy { cs.gray_text } else { cs.button_text };
+        let side = r.height / s;
+        let at = (r.x + pushed, r.y + pushed);
+        let ink = crate::shape::premul(ink, 255);
+        crate::logon::draw_ease_mark(c, at, (side, side), EASE_MARK, ink, s);
     }
     if let (Some(np), Some(panel)) = (&m.media, l.media) {
         let r = at(panel);

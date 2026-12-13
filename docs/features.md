@@ -99,7 +99,7 @@ Log Off, Turn Off and Restart first ask the programs and close nothing. A progra
 
 `reprise-login` is installed disabled ([install.md](install.md#use-the-login-manager)). `[login] interface` in `/etc/reprise/login.toml` chooses Classic, Blue or Glass, defaulting to the last session's interface ([configuration.md](configuration.md#login-manager)).
 
-Features include user switching while locked sessions keep running, resuming an existing local or remote session on login ([remote-desktop.md](remote-desktop.md#remote-logins)), `Super+Alt+S` Orca screen reader support, Caps Lock and keyboard layout indicators, autologin (`[login] autologin_user`), and custom backgrounds, colour schemes (High Contrast from boot) and display layouts in Settings > Login Manager. Shut Down and Restart require an admin password when another user is logged in. If the login screen fails, it falls back to tty2.
+Features include user switching while locked sessions keep running, resuming an existing local or remote session on login ([remote-desktop.md](remote-desktop.md#remote-logins)), `Super+Alt+S` Orca screen reader support, `Super+Alt+H` and an Ease of Access button switching the login screen to High Contrast across boots, Caps Lock and keyboard layout indicators, autologin (`[login] autologin_user`), and custom backgrounds, colour schemes (High Contrast from boot) and display layouts in Settings > Login Manager. Shut Down and Restart require an admin password when another user is logged in. If the login screen fails, it falls back to tty2.
 
 ## Displays
 

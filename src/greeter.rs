@@ -148,11 +148,11 @@ fn hold_power_keys() {
     }
 }
 
-/// The defaults, in the greeting's interface, colour scheme, keyboard layout and outputs, with no
-/// idle lock: the login screen is what a lock would cover, over the greeting's background or its
-/// default look.
+/// The defaults, in the interface and colour scheme the greeting has the login screen wear
+/// ([`worn`]), its keyboard layout and outputs, with no idle lock: the login screen is what a
+/// lock would cover, over the greeting's background or its default look.
 pub fn config_from(g: &Greeting) -> Config {
-    let interface = interface(g.interface);
+    let (interface, scheme) = worn(g);
     let shown = background(g);
     if let Some(b @ Background::Builtin(uri)) = &g.background
         && background_path(b).is_none()
@@ -181,7 +181,7 @@ pub fn config_from(g: &Greeting) -> Config {
         ..Default::default()
     };
     base.effects.logon_animation = g.animation;
-    if let Some(name) = &g.color_scheme
+    if let Some(name) = scheme
         && !wear(&mut base, name)
     {
         log::warn!(
@@ -226,9 +226,31 @@ fn wear(base: &mut repriseconf::config::Config, name: &str) -> bool {
     true
 }
 
-/// Whether the greeting's interface wears a High Contrast scheme.
+/// The scheme the login screen's High Contrast switch puts on.
+const SWITCHED_ON: Contrast = Contrast::Black;
+
+/// The interface and scheme name the login screen wears for `g`. The High Contrast switch
+/// outranks `color_scheme`: on, Classic and Glass wear High Contrast Black, and Blue, which has no
+/// High Contrast scheme, gives way to Classic in it; off, a High Contrast `color_scheme` gives
+/// way to the default.
+pub fn worn(g: &Greeting) -> (reprisekit::interface::Interface, Option<&str>) {
+    use reprisekit::interface::Interface as Kit;
+    let i = interface(g.interface);
+    match g.high_contrast {
+        Some(true) if i == Kit::Blue => (Kit::Classic, Some(SWITCHED_ON.name())),
+        Some(true) => (i, Some(SWITCHED_ON.name())),
+        Some(false) => (
+            i,
+            (g.color_scheme.as_deref()).filter(|&n| !wears_high_contrast(i, Some(n))),
+        ),
+        None => (i, g.color_scheme.as_deref()),
+    }
+}
+
+/// Whether the login screen wears a High Contrast scheme for `g`.
 fn high_contrast(g: &Greeting) -> bool {
-    wears_high_contrast(interface(g.interface), g.color_scheme.as_deref())
+    let (interface, scheme) = worn(g);
+    wears_high_contrast(interface, scheme)
 }
 
 /// Whether the login screen in `interface` wears a High Contrast scheme under `scheme`: Classic
@@ -345,6 +367,7 @@ mod tests {
             background: None,
             animation: true,
             color_scheme: None,
+            high_contrast: None,
         }
     }
 
@@ -712,6 +735,52 @@ mod tests {
             ..in_scheme(I::Classic, "Brick")
         };
         assert_eq!(background(&g), Some(PathBuf::from(BACKGROUND_PICTURE)));
+    }
+
+    fn switched(i: repriselogin::Interface, scheme: Option<&str>, on: bool) -> Greeting {
+        Greeting {
+            interface: i,
+            color_scheme: scheme.map(Into::into),
+            high_contrast: Some(on),
+            ..greeting()
+        }
+    }
+
+    #[test]
+    fn the_high_contrast_switch_on_outranks_the_greetings_scheme() {
+        use reprisekit::interface::Interface as Kit;
+        use repriselogin::Interface as I;
+        let black = reprisekit::schemes::scheme("High Contrast Black").unwrap();
+        let classic = config_from(&switched(I::Classic, Some("Brick"), true));
+        assert_eq!(classic.color_scheme.as_deref(), Some("High Contrast Black"));
+        assert_eq!(classic.theme.colors, black);
+        let blue = config_from(&switched(I::Blue, Some("Olive Green"), true));
+        assert_eq!(blue.interface, Kit::Classic, "Blue gives way to Classic");
+        assert_eq!(blue.theme.colors, black);
+        let glass = config_from(&switched(I::Glass, Some("High Contrast White"), true));
+        assert_eq!(glass.glass.contrast, Some(Contrast::Black));
+        assert_eq!(glass.wallpaper.image, None);
+        let g = Greeting {
+            background: Some(Background::Picture),
+            ..switched(I::Blue, None, true)
+        };
+        assert_eq!(background(&g), None, "the picture is left out");
+    }
+
+    #[test]
+    fn the_high_contrast_switch_off_drops_only_a_high_contrast_scheme() {
+        use repriselogin::Interface as I;
+        let off = config_from(&switched(I::Classic, Some("High Contrast #1"), false));
+        assert_eq!(off.color_scheme, None);
+        assert_eq!(
+            off.theme,
+            reprisekit::interfaces::theme_for(interface(I::Classic))
+        );
+        let kept = config_from(&switched(I::Classic, Some("Brick"), false));
+        assert_eq!(kept.color_scheme.as_deref(), Some("Brick"));
+        let glass = config_from(&switched(I::Glass, Some("High Contrast White"), false));
+        assert_eq!(glass.glass.contrast, None);
+        assert!(glass.wallpaper.image.is_some(), "Glass's wallpaper is back");
     }
 
     #[test]

@@ -1004,3 +1004,53 @@ fn the_badge_draws_the_focus_on_the_tiles() {
     assert_eq!(m.focus, Part::Layout);
     assert_ne!(badge(&m), rest, "the focused badge lights");
 }
+
+/// A tile with Ease of Access offered: at rest, focused, hot, pressed, and beside the badge.
+fn ease_states() -> Vec<(&'static str, Logon)> {
+    let mut rest = tile();
+    rest.ease_of_access = true;
+    let mut focused = rest.clone();
+    focused.focus = Part::EaseOfAccess;
+    let mut hot = rest.clone();
+    hot.lit = Some((Part::EaseOfAccess, Interaction::Hot));
+    let mut pressed = rest.clone();
+    pressed.lit = Some((Part::EaseOfAccess, Interaction::Pressed));
+    let mut badge = rest.clone();
+    badge.layout = Some("EN".into());
+    vec![
+        ("ease of access", rest),
+        ("ease of access focused", focused),
+        ("ease of access hot", hot),
+        ("ease of access pressed", pressed),
+        ("ease of access and badge", badge),
+    ]
+}
+
+#[test]
+fn glass_ease_of_access_pins_at_scale_1_and_2() {
+    use crate::glass::contrast::Contrast;
+    crate::pins::fonts();
+    let mut got = Vec::new();
+    for (name, m) in ease_states() {
+        for s in [1, 2] {
+            got.push((format!("{name} @{s}"), fnv(&drawn(&m, s).0)));
+            let (c, _, _) = drawn_contrast(&m, Contrast::Black, s);
+            got.push((format!("black {name} @{s}"), fnv(&c)));
+        }
+    }
+    crate::pins::check("glass/logon-ease", &got);
+}
+
+#[test]
+fn ease_of_access_sits_bottom_left_and_moves_the_badge_right() {
+    let states = ease_states();
+    let (_, l) = drawn(&states[4].1, 1);
+    let ease = l.rect(Part::EaseOfAccess).expect("Ease of Access");
+    let power = l.rect(Part::Power).unwrap();
+    assert_eq!((ease.x, ease.y, ease.height), (EDGE, power.y, power.height));
+    let badge = l.rect(Part::Layout).unwrap();
+    assert_eq!((badge.x, badge.y), (ease.right() + EASE_GAP, ease.y));
+    let mut plain = tile();
+    plain.layout = Some("EN".into());
+    assert_eq!(drawn(&plain, 1).1.rect(Part::Layout).unwrap().x, EDGE);
+}

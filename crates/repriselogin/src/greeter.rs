@@ -30,6 +30,11 @@ pub enum GreeterRequest {
         action: PowerAction,
         user: String,
     },
+    /// Switch the login screen to High Contrast (`on`) or back; reprise-login remembers it
+    /// across boots.
+    HighContrast {
+        on: bool,
+    },
 }
 
 impl fmt::Debug for GreeterRequest {
@@ -58,6 +63,9 @@ impl fmt::Debug for GreeterRequest {
                 .field("action", action)
                 .field("user", user)
                 .finish(),
+            GreeterRequest::HighContrast { on } => {
+                f.debug_struct("HighContrast").field("on", on).finish()
+            }
         }
     }
 }
@@ -103,6 +111,10 @@ pub struct Greeting {
     /// has a scheme by that name.
     #[serde(default)]
     pub color_scheme: Option<String>,
+    /// The login screen's High Contrast switch, which outranks `color_scheme`: on, off, or
+    /// unset to follow `color_scheme`.
+    #[serde(default)]
+    pub high_contrast: Option<bool>,
 }
 
 fn on() -> bool {
@@ -249,6 +261,7 @@ mod tests {
             background: None,
             animation: true,
             color_scheme: None,
+            high_contrast: None,
         };
         let json = body(&GreeterReply::Greeting(g.clone()));
         assert!(json.starts_with(r#"{"greeting":{"interface":"classic","#));
@@ -260,7 +273,7 @@ mod tests {
     }
 
     #[test]
-    fn a_greeting_carries_the_outputs_background_and_color_scheme() {
+    fn a_greeting_carries_the_outputs_background_color_scheme_and_high_contrast() {
         use crate::machine::{LoginMode, Transform};
         let g = Greeting {
             interface: Interface::Blue,
@@ -284,6 +297,7 @@ mod tests {
             background: Some(Background::Picture),
             animation: true,
             color_scheme: Some("High Contrast Black".into()),
+            high_contrast: Some(false),
         };
         let json = body(&GreeterReply::Greeting(g.clone()));
         assert!(
@@ -294,7 +308,7 @@ mod tests {
         );
         assert!(
             json.ends_with(
-                r#""background":"picture","animation":true,"color_scheme":"High Contrast Black"}}"#
+                r#""animation":true,"color_scheme":"High Contrast Black","high_contrast":false}}"#
             ),
             "{json}"
         );
@@ -321,6 +335,31 @@ mod tests {
             g.color_scheme, None,
             "a daemon that sends no color_scheme key leaves the default scheme"
         );
+        assert_eq!(
+            g.high_contrast, None,
+            "a daemon that sends no high_contrast key leaves the scheme to color_scheme"
+        );
+    }
+
+    #[test]
+    fn the_high_contrast_request_carries_only_a_bool() {
+        for on in [true, false] {
+            let json = body(&GreeterRequest::HighContrast { on });
+            assert_eq!(json, format!(r#"{{"high_contrast":{{"on":{on}}}}}"#));
+            assert_eq!(
+                decode::<GreeterRequest>(json.as_bytes()).unwrap(),
+                GreeterRequest::HighContrast { on }
+            );
+        }
+        for bad in [
+            r#"{"high_contrast":{"on":"High Contrast Black"}}"#,
+            r#"{"high_contrast":{"on":1}}"#,
+            r#"{"high_contrast":{"on":null}}"#,
+            r#"{"high_contrast":{}}"#,
+            r#"{"high_contrast":true}"#,
+        ] {
+            assert!(decode::<GreeterRequest>(bad.as_bytes()).is_err(), "{bad}");
+        }
     }
 
     #[test]

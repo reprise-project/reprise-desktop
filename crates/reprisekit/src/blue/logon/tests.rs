@@ -778,3 +778,44 @@ fn the_user_name_shows_its_start_while_the_password_has_the_focus() {
         "with the focus it shows the caret at the end"
     );
 }
+
+/// The tiles with Ease of Access offered, at rest, focused and hot.
+fn ease_states() -> Vec<(&'static str, Logon)> {
+    let mut rest = Logon::new(Interface::Blue, users(), true, Some("carol"));
+    rest.ease_of_access = true;
+    let mut focused = rest.clone();
+    focused.focus = Part::EaseOfAccess;
+    let mut hot = rest.clone();
+    hot.lit = Some((Part::EaseOfAccess, Interaction::Hot));
+    vec![
+        ("ease of access", rest),
+        ("ease of access focused", focused),
+        ("ease of access hot", hot),
+    ]
+}
+
+#[test]
+fn blue_ease_of_access_pins_at_scale_1_and_2() {
+    crate::pins::fonts();
+    let mut got = Vec::new();
+    for v in [Variant::Blue, Variant::Olive] {
+        for (name, m) in ease_states() {
+            for s in [1, 2] {
+                got.push((format!("{v:?} {name} @{s}"), fnv(&drawn(&m, v, s).0)));
+            }
+        }
+    }
+    crate::pins::check("blue/logon-ease", &got);
+}
+
+#[test]
+fn ease_of_access_sits_at_the_bottom_bands_right_end_level_with_turn_off() {
+    crate::pins::fonts();
+    let m = ease_states().remove(0).1;
+    let (_, l) = drawn(&m, Variant::Blue, 1);
+    let ease = l.rect(Part::EaseOfAccess).expect("Ease of Access");
+    let power = l.rect(Part::Power).unwrap();
+    assert_eq!((ease.y, ease.height), (power.y, power.height));
+    assert_eq!(ease.right(), OUTPUT.right() - POWER_X);
+    assert_eq!(hit(&l, ease.x + 4, ease.y + 4), Some(Part::EaseOfAccess));
+}

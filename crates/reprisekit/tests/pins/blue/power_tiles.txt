@@ -78,3 +78,13 @@ Amber Padlock 2 Focus 118e36eedba220ce
 Amber Padlock 2 Hot 3c566cf96be4e8ee
 Amber Padlock 2 Pressed 537b13dd38fa7d1c
 Amber Padlock 2 Disabled da1ee1c5aa782e73
+Amber Contrast 1 Normal 169a10d9914b191b
+Amber Contrast 1 Focus 73cd158e5563e261
+Amber Contrast 1 Hot 732c32615c79aa3e
+Amber Contrast 1 Pressed 7c00cb5ee91e9d1d
+Amber Contrast 1 Disabled 9f7d03687b05fa46
+Amber Contrast 2 Normal 02e09de3245a3191
+Amber Contrast 2 Focus 0a9628ab1baac319
+Amber Contrast 2 Hot 061bf08856298aad
+Amber Contrast 2 Pressed a81d0e342214e537
+Amber Contrast 2 Disabled 5ea7d61464923d3d

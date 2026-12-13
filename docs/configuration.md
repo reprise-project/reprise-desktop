@@ -108,7 +108,7 @@ Settings > Login Manager edits this file via `pkexec reprise-login-settings` (re
 | `autologin_user` | Log this user in automatically when no session is running | unset |
 | `greeter_socket` | Expose a Wayland socket for testing (unsafe on real machines) | `false` |
 | `animation` | Animate login and lock screen transitions | `true` |
-| `color_scheme` | A colour scheme of the login screen's interface, as `[appearance] color_scheme` names it: any Classic scheme, a Blue scheme on Blue, a High Contrast scheme on Glass. A High Contrast scheme leaves out `background`. A name the interface lacks is logged and shows its default | Interface default |
+| `color_scheme` | A colour scheme of the login screen's interface, as `[appearance] color_scheme` names it: any Classic scheme, a Blue scheme on Blue, a High Contrast scheme on Glass. A High Contrast scheme leaves out `background`. A name the interface lacks is logged and shows its default. The login screen's own High Contrast switch outranks it | Interface default |
 | `background` | `"reprise:design/variant"` or `"/var/lib/reprise-login/background"`; the lock leaves it out under a High Contrast scheme | Interface default |
 
 `autologin_user` logs in only when `reprise-login` starts with no running session. Logging out returns to the login screen. `greeter_socket = true` lets any process owned by `reprise-greeter` capture or control the login screen.
@@ -118,6 +118,8 @@ You can add up to 16 `[[outputs]]` tables in `/etc/reprise/login.toml` using `na
 A new account's first session starts with the login screen's layout. `reprise-login` writes the outputs the login screen runs, each with the monitor the last console session had on that connector, to `/var/lib/reprise-login/displays.toml` (`0644`, root). An account's first session (no `config.toml` and an empty state file, the start that shows Welcome) started by `reprise-login`, with no `displays.toml` and no `[[outputs]]` of its own, saves that layout as its first one when it names exactly the connected monitors on their connectors. Every other session, and a first session whose monitors differ, starts each monitor at its preferred mode.
 
 Login accounts are users with a UID between `UID_MIN` and `UID_MAX` in `/etc/login.defs` (default 1000 to 60000) and a valid shell in `/etc/shells` (not `nologin` or `false`), up to 100 listed. `reprise-login` stores the last user, interface and outputs in `/var/lib/reprise-login/state.toml` (`0600`, root).
+
+`Super+Alt+H` or the Ease of Access button on the login screen asks whether to switch the login screen to High Contrast: High Contrast Black on Classic and Glass, Classic in High Contrast Black on Blue. The switch shows at once and is kept as `high_contrast` in `state.toml`, outranking `color_scheme` until it is switched back; switching back follows `color_scheme` again. It changes no user's own settings.
 
 ### Remote logins
 

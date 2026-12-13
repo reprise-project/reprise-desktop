@@ -5,7 +5,7 @@ use crate::harness::Harness;
 use crate::keys::{KEY_Delete, KEY_r, MOD_ALT, MOD_CTRL};
 use reprisekit::logon::Part;
 use reprisekit::raster::Canvas;
-use repriselogin::greeter::ErrorKind;
+use repriselogin::greeter::{ErrorKind, GreeterRequest};
 use zeroize::Zeroizing;
 
 const RIGHT: u32 = 0x111;
@@ -133,6 +133,7 @@ fn login_with(
         background: None,
         animation: true,
         color_scheme: None,
+        high_contrast: None,
     };
     let mut config = crate::greeter::config_from(&greeting);
     // Glass's wallpaper draws on a thread into the cache; the screen is what these tests read.
@@ -360,6 +361,7 @@ fn a_later_greeting_brings_the_tiles_notes_up_to_date() {
         background: None,
         animation: true,
         color_scheme: None,
+        high_contrast: None,
     };
     d.says(&mut h, GreeterReply::Greeting(fresh));
     assert_eq!(model(&h).users[0].note, None, "anna logged off");
@@ -383,6 +385,7 @@ fn a_later_greeting_adds_and_removes_tiles_as_accounts_come_and_go() {
         background: None,
         animation: true,
         color_scheme: None,
+        high_contrast: None,
     };
     let names =
         |h: &Harness| -> Vec<String> { model(h).users.iter().map(|u| u.name.clone()).collect() };
@@ -422,6 +425,7 @@ fn a_list_held_back_by_a_check_reaches_the_screen_once_the_check_fails() {
             background: None,
             animation: true,
             color_scheme: None,
+            high_contrast: None,
         }),
     );
     assert_eq!(model(&h).users.len(), 2, "anna's check is in flight");
@@ -459,6 +463,7 @@ fn a_greeting_brought_by_switch_user_opens_on_the_tiles_with_the_locked_tile_not
         background: None,
         animation: true,
         color_scheme: None,
+        high_contrast: None,
     };
     d.says(&mut h, GreeterReply::Greeting(switched.clone()));
     assert_eq!(model(&h).screen, logon::Screen::Tiles, "the running screen");
@@ -612,7 +617,7 @@ fn the_power_key_opens_turn_off() {
 #[test]
 fn space_on_a_focused_shut_down_opens_turn_off() {
     let (mut h, _d) = login(repriselogin::Interface::Classic);
-    tap(&mut h, &[TAB, TAB, TAB, TAB]);
+    tap(&mut h, &[TAB, TAB, TAB, TAB, TAB]);
     assert_eq!(model(&h).focus, Part::Power);
     tap(&mut h, &[SPACE]);
     assert_eq!(h.state.dialogs.views.len(), 1, "the Turn Off dialog");
@@ -631,6 +636,7 @@ fn switch_user_empties_the_classic_name_the_last_user_left() {
         background: None,
         animation: true,
         color_scheme: None,
+        high_contrast: None,
     };
     let (mut h, mut d) = login(repriselogin::Interface::Classic);
     tap(&mut h, &[KEY_A, KEY_N, KEY_N, KEY_A, TAB, KEY_P]);
@@ -1441,6 +1447,7 @@ fn a_background_that_does_not_load_gives_back_the_interfaces_own_look() {
             background: Some(repriselogin::machine::Background::Picture),
             animation: true,
             color_scheme: None,
+            high_contrast: None,
         };
         let mut config = crate::greeter::config_from(&greeting);
         config.wallpaper.image = Some(junk.clone());
@@ -1700,6 +1707,7 @@ fn glass_greeting(anna: Option<Note>, notice: Option<Notice>) -> Greeting {
         background: None,
         animation: true,
         color_scheme: None,
+        high_contrast: None,
     }
 }
 
@@ -1857,4 +1865,132 @@ fn the_login_screen_repaints_in_part_for_its_target_and_whole_for_a_new_one() {
     h.state.config.subpixel = Subpixel::Auto;
     assert_eq!(typed(&mut h), 0, "a new target draws the screen whole");
     assert!(typed(&mut h) > 0, "and in part again after");
+}
+
+const KEY_H: u32 = 35;
+
+fn super_alt_h(h: &mut Harness) {
+    for k in [LEFTMETA, LEFTALT, KEY_H] {
+        h.key(k, true);
+    }
+    for k in [KEY_H, LEFTALT, LEFTMETA] {
+        h.key(k, false);
+    }
+}
+
+/// Answer the High Contrast question, which asks `asks`, with Enter (Yes).
+fn high_contrast_yes(h: &mut Harness, asks: &str) {
+    let top = (h.state.dialogs.views.last()).expect("the High Contrast question");
+    assert_eq!(top.dialog.title, "High Contrast");
+    assert!(top.dialog.text.contains(asks), "{}", top.dialog.text);
+    h.key(ENTER, true);
+    h.key(ENTER, false);
+    assert!(h.state.dialogs.views.is_empty(), "Yes closes the question");
+}
+
+fn greeting_in(interface: repriselogin::Interface, high_contrast: Option<bool>) -> Greeting {
+    Greeting {
+        interface,
+        show_users: true,
+        users: vec![user("anna")],
+        last_user: None,
+        keyboard: Default::default(),
+        notice: None,
+        outputs: Vec::new(),
+        background: None,
+        animation: true,
+        color_scheme: None,
+        high_contrast,
+    }
+}
+
+#[test]
+fn super_alt_h_on_the_login_screen_asks_and_switches_through_the_login_manager() {
+    let classic = repriselogin::Interface::Classic;
+    let (mut h, mut d) = login_with(classic, vec![user("anna")], |_| {});
+    super_alt_h(&mut h);
+    high_contrast_yes(&mut h, "Turn on High Contrast?");
+    assert_eq!(d.heard(), GreeterRequest::HighContrast { on: true });
+    assert!(
+        !crate::highcontrast::is_on(&h.state.config),
+        "it waits for the greeting"
+    );
+    assert_eq!(model(&h).name.text(), "", "the H types nothing");
+    d.says(
+        &mut h,
+        GreeterReply::Greeting(greeting_in(classic, Some(true))),
+    );
+    assert!(crate::highcontrast::is_on(&h.state.config));
+    assert_eq!(
+        h.state.config.color_scheme.as_deref(),
+        Some("High Contrast Black")
+    );
+    assert_eq!(
+        crate::logonview::backdrop(&h.state),
+        Some(reprisekit::theme::Color::rgb(0, 0, 0).as_f32()),
+        "the screen draws on High Contrast Black's desktop colour"
+    );
+    super_alt_h(&mut h);
+    high_contrast_yes(&mut h, "Turn off High Contrast?");
+    assert_eq!(d.heard(), GreeterRequest::HighContrast { on: false });
+    d.says(&mut h, GreeterReply::Greeting(greeting_in(classic, None)));
+    assert!(!crate::highcontrast::is_on(&h.state.config));
+    assert_eq!(
+        h.state.config.theme,
+        reprisekit::interfaces::theme_for(Interface::Classic)
+    );
+}
+
+#[test]
+fn the_ease_of_access_button_asks_the_same_question() {
+    for i in [
+        repriselogin::Interface::Classic,
+        repriselogin::Interface::Blue,
+        repriselogin::Interface::Glass,
+    ] {
+        let (mut h, mut d) = login_with(i, vec![user("anna")], |_| {});
+        click_part(&mut h, Part::EaseOfAccess);
+        high_contrast_yes(&mut h, "Turn on High Contrast?");
+        assert_eq!(
+            d.heard(),
+            GreeterRequest::HighContrast { on: true },
+            "{i:?}"
+        );
+    }
+}
+
+#[test]
+fn blue_switched_to_high_contrast_becomes_classic_and_back() {
+    let blue = repriselogin::Interface::Blue;
+    let (mut h, mut d) = login_with(blue, vec![user("anna")], |_| {});
+    d.says(
+        &mut h,
+        GreeterReply::Greeting(greeting_in(blue, Some(true))),
+    );
+    assert_eq!(h.state.config.interface, Interface::Classic);
+    assert_eq!(model(&h).interface, Interface::Classic);
+    assert!(model(&h).offers_ease_of_access());
+    assert!(crate::highcontrast::is_on(&h.state.config));
+    let covers = |h: &Harness| h.state.greeter.login.as_ref().unwrap().view.covers.len();
+    assert_eq!(covers(&h), 1, "the screen keeps its one cover");
+    d.says(&mut h, GreeterReply::Greeting(greeting_in(blue, None)));
+    assert_eq!(h.state.config.interface, Interface::Blue);
+    assert_eq!(model(&h).interface, Interface::Blue);
+    assert_eq!(covers(&h), 1);
+}
+
+#[test]
+fn switching_glass_to_high_contrast_keeps_the_typed_password() {
+    let glass = repriselogin::Interface::Glass;
+    let (mut h, mut d) = login_with(glass, vec![user("anna")], |_| {});
+    tap(&mut h, &[KEY_P, KEY_W]);
+    d.says(
+        &mut h,
+        GreeterReply::Greeting(greeting_in(glass, Some(true))),
+    );
+    assert_eq!(
+        h.state.config.glass.contrast,
+        Some(reprisekit::glass::contrast::Contrast::Black)
+    );
+    assert_eq!(model(&h).password.text(), "pw");
 }
