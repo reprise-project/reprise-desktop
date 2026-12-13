@@ -277,7 +277,7 @@ impl Viewer {
     }
 
     /// Whether a zoom step in and a step out would change the zoom. A fitted zoom reads its
-    /// ratio from the last layout, so it lags a resize until the next event.
+    /// ratio from the last layout, so the main window's draw resyncs the menus after it.
     pub(crate) fn zoom_room(&self) -> (bool, bool) {
         let Some(max) = self.max_zoom() else {
             return (false, false);

@@ -943,7 +943,9 @@ mod tests {
     /// Program `x` follows the next XSETTINGS change to scale `to` for its windows as GTK does:
     /// each ConfigureNotify before it counts at the window's old scale; at the change each window
     /// takes scale `to`, sets its minimum size and asks for its units at that scale. Returns once
-    /// every ask is answered.
+    /// each window had a ConfigureNotify sent after the server took its ask and the model's X size
+    /// is the one X reports. That configure may be one of Reprise's own crossing the ask, so
+    /// callers check the sizes that result, not that Reprise answered.
     fn follow_xsettings(h: &mut Harness, x: &X11Client, windows: &mut [&mut Toolkit], to: i32) {
         let end = std::time::Instant::now() + crate::harness::CEILING;
         let settings = x_once(h, x, |c| {
@@ -955,14 +957,23 @@ mod tests {
         let px = |v: i32| u32::try_from(v).unwrap();
         let mut asked: Vec<Option<u16>> = vec![None; windows.len()];
         let mut answered = vec![false; windows.len()];
-        while answered.contains(&false) {
+        let ids: Vec<u32> = windows.iter().map(|t| t.xid).collect();
+        loop {
             assert!(
                 std::time::Instant::now() < end,
                 "XSETTINGS change and answers within the ceiling"
             );
             h.run_for(20);
-            let events = x_once(h, x, |c| {
-                std::iter::from_fn(|| c.poll_for_event().unwrap()).collect::<Vec<_>>()
+            // Events the server sent before a reply arrive before it, so the drain after these
+            // replies brings the model up to the sizes they report.
+            let (sizes, events) = x_once(h, x, |c| {
+                let size = |&xid: &u32| {
+                    let (_, _, w, h) = x_rect(c, x.root(), xid);
+                    (w, h)
+                };
+                let sizes: Vec<(i32, i32)> = ids.iter().map(size).collect();
+                let events = std::iter::from_fn(|| c.poll_for_event().unwrap());
+                (sizes, events.collect::<Vec<_>>())
             });
             for ev in events {
                 match ev {
@@ -992,6 +1003,10 @@ mod tests {
                     }
                     _ => {}
                 }
+            }
+            let caught_up = windows.iter().zip(&sizes).all(|(t, s)| t.x_size == *s);
+            if caught_up && !answered.contains(&false) {
+                return;
             }
         }
     }
@@ -1057,6 +1072,14 @@ mod tests {
                 (snapped_frame, snapped_size),
                 "the snapped window keeps its half of the output (native scale {on})"
             );
+            for (xid, layout) in [(id, size), (snapped_id, snapped_size)] {
+                let want = (layout.0 * to, layout.1 * to);
+                let got = x_answer(&mut h, &x, &want, |c| {
+                    let (_, _, w, h) = x_rect(c, x.root(), xid);
+                    (w, h)
+                });
+                assert_eq!(got, want, "X has the {layout:?} layout size at scale {to}");
+            }
         }
     }
 
