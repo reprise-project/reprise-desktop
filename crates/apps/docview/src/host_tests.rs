@@ -1311,22 +1311,24 @@ fn the_zoom_steps_fits_and_keeps_the_page_in_view() {
     );
 }
 
+/// Whether View row `r` is live, checking toolbar button `id` agrees with it.
+fn zoom_live(v: &Viewer, r: usize, id: &str) -> bool {
+    use reprisekit::controls::toolbar::Item;
+    let button = (v.tools.bar.items.iter()).find_map(|it| match it {
+        Item::Button { id: b, enabled, .. } if *b == id => Some(*enabled),
+        _ => None,
+    });
+    let row = v.row_live(title::VIEW, r);
+    assert_eq!(button, Some(row), "the {id} button follows its row");
+    row
+}
+
 #[test]
 fn zoom_in_and_zoom_out_grey_at_the_top_and_bottom_steps() {
     use reprisekit::controls::imageview::ZOOMS;
-    use reprisekit::controls::toolbar::Item;
     let mut v = opened(fixture::pages(&[(612, 792); 3]));
     let mut ctx = test_ctx();
     settle(&mut v, &mut ctx, 1);
-    let live = |v: &Viewer, r: usize, id: &str| {
-        let button = (v.tools.bar.items.iter()).find_map(|it| match it {
-            Item::Button { id: b, enabled, .. } if *b == id => Some(*enabled),
-            _ => None,
-        });
-        let row = v.row_live(title::VIEW, r);
-        assert_eq!(button, Some(row), "the {id} button follows its row");
-        row
-    };
     let zoom = |v: &mut Viewer, ctx: &mut Ctx, sym: u8| {
         key(v, u32::from(sym), true, ctx);
         settle(v, ctx, 1);
@@ -1335,27 +1337,109 @@ fn zoom_in_and_zoom_out_grey_at_the_top_and_bottom_steps() {
         zoom(&mut v, &mut ctx, b'=');
     }
     assert_eq!(status(&mut v, &ctx)[1], "3200%");
-    assert!(!live(&v, row::ZOOM_IN, "zoomin"), "Zoom In greys at 3200%");
     assert!(
-        live(&v, row::ZOOM_OUT, "zoomout"),
+        !zoom_live(&v, row::ZOOM_IN, "zoomin"),
+        "Zoom In greys at 3200%"
+    );
+    assert!(
+        zoom_live(&v, row::ZOOM_OUT, "zoomout"),
         "Zoom Out is live at 3200%"
     );
     zoom(&mut v, &mut ctx, b'-');
     assert!(
-        live(&v, row::ZOOM_IN, "zoomin"),
+        zoom_live(&v, row::ZOOM_IN, "zoomin"),
         "Zoom In is live a step under 3200%"
     );
     for _ in ZOOMS {
         zoom(&mut v, &mut ctx, b'-');
     }
     assert_eq!(status(&mut v, &ctx)[1], "1%");
-    assert!(!live(&v, row::ZOOM_OUT, "zoomout"), "Zoom Out greys at 1%");
-    assert!(live(&v, row::ZOOM_IN, "zoomin"), "Zoom In is live at 1%");
+    assert!(
+        !zoom_live(&v, row::ZOOM_OUT, "zoomout"),
+        "Zoom Out greys at 1%"
+    );
+    assert!(
+        zoom_live(&v, row::ZOOM_IN, "zoomin"),
+        "Zoom In is live at 1%"
+    );
     zoom(&mut v, &mut ctx, b'=');
     assert!(
-        live(&v, row::ZOOM_OUT, "zoomout"),
+        zoom_live(&v, row::ZOOM_OUT, "zoomout"),
         "Zoom Out is live a step over 1%"
     );
+}
+
+#[test]
+fn zoom_in_greys_at_the_top_ratio_a_large_page_allows() {
+    use reprisekit::controls::imageview::ZOOMS;
+    let mut v = opened(fixture::pages(&[(14_400, 14_400)]));
+    let mut ctx = test_ctx();
+    settle(&mut v, &mut ctx, 1);
+    for _ in ZOOMS {
+        key(&mut v, u32::from(b'='), true, &mut ctx);
+        settle(&mut v, &mut ctx, 1);
+    }
+    assert_eq!(
+        status(&mut v, &ctx)[1],
+        "341%",
+        "a 14400 pt page stops at 341%"
+    );
+    assert!(
+        !zoom_live(&v, row::ZOOM_IN, "zoomin"),
+        "Zoom In greys at 341%"
+    );
+    assert!(
+        zoom_live(&v, row::ZOOM_OUT, "zoomout"),
+        "Zoom Out is live at 341%"
+    );
+    key(&mut v, u32::from(b'-'), true, &mut ctx);
+    settle(&mut v, &mut ctx, 1);
+    assert_eq!(
+        status(&mut v, &ctx)[1],
+        "300%",
+        "a step out from 341% is 300%"
+    );
+    assert!(
+        zoom_live(&v, row::ZOOM_IN, "zoomin"),
+        "Zoom In is live at 300%"
+    );
+}
+
+#[test]
+fn fit_page_greys_zoom_out_in_the_draw_after_a_resize_holds_it_at_1_percent() {
+    let mut v = opened(fixture::pages(&[(14_400, 14_400)]));
+    let mut ctx = test_ctx();
+    ctx.size = (560, 1000);
+    settle(&mut v, &mut ctx, 1);
+    key(&mut v, u32::from(b'1'), true, &mut ctx);
+    settle(&mut v, &mut ctx, 1);
+    assert_eq!(v.zoom, Zoom::Page);
+    assert!(
+        zoom_live(&v, row::ZOOM_OUT, "zoomout"),
+        "Zoom Out is live over 1%"
+    );
+    let resize = |v: &mut Viewer, ctx: &mut Ctx, size| {
+        ctx.size = size;
+        v.event(MAIN, Event::Resized, ctx);
+        settle(v, ctx, 1);
+    };
+    resize(&mut v, &mut ctx, (560, 200));
+    assert_eq!(
+        status(&mut v, &ctx)[1],
+        "1%",
+        "the fitted page is held at 1%"
+    );
+    assert!(
+        !zoom_live(&v, row::ZOOM_OUT, "zoomout"),
+        "Zoom Out greys in the first draw at 1%"
+    );
+    resize(&mut v, &mut ctx, (560, 1000));
+    assert!(
+        zoom_live(&v, row::ZOOM_OUT, "zoomout"),
+        "Zoom Out is live again in the first draw over 1%"
+    );
+    key(&mut v, u32::from(b'-'), true, &mut ctx);
+    assert_ne!(v.zoom, Zoom::Page, "Zoom Out acts right after the resize");
 }
 
 #[test]
