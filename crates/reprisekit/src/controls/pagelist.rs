@@ -261,13 +261,7 @@ impl PageList {
     /// Where a key on the focused list lands: Up and Down the next shown page or live link (itself
     /// at an end; last or first from a hidden row), Home and End the ends; else `None`.
     pub fn target(&self, open: usize, key: &form::Key) -> Option<Pick> {
-        let live: Vec<Pick> = self
-            .picks()
-            .filter(|p| match p {
-                Pick::Page(_) => true,
-                Pick::Link(k) => self.links.get(*k).is_some_and(|l| l.enabled),
-            })
-            .collect();
+        let live: Vec<Pick> = self.picks().filter(|p| self.live(*p)).collect();
         let at = live.iter().position(|p| *p == self.current(open));
         match (key, at) {
             (form::Key::Up, Some(i)) => Some(live[i.saturating_sub(1)]),
@@ -281,6 +275,14 @@ impl PageList {
     /// The `n`th shown page or link down the list, as a reader counts the items.
     pub fn item(&self, n: usize) -> Option<Pick> {
         self.picks().nth(n)
+    }
+
+    /// Every page row, and a link row while it is enabled.
+    pub(crate) fn live(&self, pick: Pick) -> bool {
+        match pick {
+            Pick::Page(_) => true,
+            Pick::Link(k) => self.links.get(k).is_some_and(|l| l.enabled),
+        }
     }
 
     /// The shown pages and links, down the list.

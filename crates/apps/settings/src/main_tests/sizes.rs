@@ -164,6 +164,22 @@ fn at_150_percent_the_window_holds_the_grown_sheet() {
     assert_eq!(rename.map(|c| c.size), Some(u.size(renamedlg::CLIENT)));
 }
 
+/// A window that opens at the sheet's own size lays nothing out again, and still scrolls the
+/// list to a page low in it, opened before the text size was known.
+#[test]
+fn a_page_opened_at_start_is_in_view_at_150_percent() {
+    let mut app = app("reveal-150");
+    app.open_page(Page::Privacy, None);
+    let mut ctx = test_ctx();
+    ctx.text_size = 150;
+    let u = ctx.forms().text;
+    let (w, h) = u.size(app.sheet.size);
+    ctx.size = (w, h + app.sheet.row_height());
+    app.event(MAIN, Event::Focus(true), &mut ctx);
+    assert_eq!(app.sheet.client(), ctx.size, "no new layout");
+    assert!(!app.sheet.reveal_open(), "Privacy's row is in view");
+}
+
 /// The size Settings opens at follows the text size live: its smallest sheet at 200%, the
 /// opening size again back at 100%, whatever size the window took in between.
 #[test]

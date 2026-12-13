@@ -16,7 +16,8 @@
 //! ([`PropSheet::reveal_open`]). The keys also rest on a live link row, which
 //! opens nothing; Enter on it, or a press on it, comes back as [`Event::Link`].
 //! A search field over the list is the tab stop before it: Ctrl+F ([`find_key`]) and typing on the
-//! list reach it, Escape in it empties it, Enter opens the first row it leaves.
+//! list reach it, Escape in it empties it, Enter opens the row the host ranks best
+//! ([`PropSheet::set_best_found`]) or else the first row it leaves.
 //! Escape cancels a list-mode sheet only while Apply is greyed; with edits pending it does nothing.
 //! Under a look with page inks a list-mode sheet is a settings page ([`crate::look::widgets::page`]):
 //! the search field and the list stand in a side pane, the open page's name is its heading, the
@@ -57,7 +58,7 @@
 use crate::classic::widgets::{BUTTON_H, BUTTON_W, BarHit};
 use crate::controls::form::{self, Control, Form, Item};
 use crate::controls::navrow::{self, NavRow};
-use crate::controls::pagelist::{self, PageList};
+use crate::controls::pagelist::{self, PageList, Pick};
 use crate::controls::scrollview::ScrollView;
 use crate::controls::tabstrip::TabStrip;
 use crate::raster::Rect;
@@ -153,6 +154,8 @@ pub struct PropSheet {
     /// The page open when a search first turned the sheet, while the page it shows is one the
     /// search opened ([`PropSheet::open_found`]).
     found: Option<usize>,
+    /// The row the host ranks first for the query ([`PropSheet::set_best_found`]).
+    best_found: Option<Pick>,
     /// The field has the keyboard: neither the list (`tabs.focused`) nor the page does.
     pub search_focused: bool,
     /// Where the last paste key was pressed ([`PropSheet::paste`]).
@@ -277,6 +280,7 @@ impl PropSheet {
             history: History::default(),
             asked: None,
             found: None,
+            best_found: None,
             search_focused: false,
             paste_to: None,
             unapplied: false,
@@ -323,6 +327,7 @@ impl PropSheet {
             history: History::default(),
             asked: None,
             found: None,
+            best_found: None,
             search_focused: false,
             paste_to: None,
             unapplied: false,
