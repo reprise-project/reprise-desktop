@@ -71,15 +71,15 @@ headerbar stackswitcher button:disabled:checked, headerbar stackswitcher button:
 .titlebar:not(headerbar) button.toggle:backdrop:disabled:checked,
 button.suggested-action:disabled, button.destructive-action:disabled,
 button.image-button:not(.flat):disabled, dropdown > button:disabled {
-  color: @reprise_shadow;
+  color: %greyed%;
   background-color: @theme_bg_color;
   background-image: none;
   box-shadow: %raised%;
-  text-shadow: 1px 1px @reprise_hilight;
-  -gtk-icon-shadow: 1px 1px @reprise_hilight;
+  text-shadow: %greyed_etch%;
+  -gtk-icon-shadow: %greyed_etch%;
   -gtk-icon-filter: none;
 }
-button:disabled label, button:backdrop:disabled label { color: @reprise_shadow; }
+button:disabled label, button:backdrop:disabled label { color: %greyed%; }
 button.flat, button.flat:backdrop, button.flat:disabled, button.flat:backdrop:disabled,
 button.sidebar-button, notebook > header > tabs > arrow, windowcontrols button,
 .toolbar > button, .toolbar > :not(.linked) > button {
@@ -91,7 +91,7 @@ button.sidebar-button, notebook > header > tabs > arrow, windowcontrols button,
   box-shadow: none;
   -gtk-icon-filter: none;
 }
-button.flat:disabled, button.flat:backdrop:disabled { color: @reprise_shadow; }
+button.flat:disabled, button.flat:backdrop:disabled { color: %greyed%; }
 button.flat:hover, button.sidebar-button:hover, notebook > header > tabs > arrow:hover,
 .toolbar > button:hover, .toolbar > :not(.linked) > button:hover {
   color: @theme_fg_color;
@@ -120,8 +120,8 @@ button.link, button.link:hover, button.link:active, button.link:checked {
 }
 
 label:disabled, label:disabled:backdrop {
-  color: @reprise_shadow;
-  text-shadow: 1px 1px @reprise_hilight;
+  color: %greyed%;
+  text-shadow: %greyed_etch%;
 }
 .view label:disabled, row label:disabled, tooltip label:disabled, headerbar label:disabled,
 button label:disabled { text-shadow: none; }
@@ -328,8 +328,8 @@ popover.background > arrow, popover.menu > arrow {
 }
 popover.menu modelbutton { min-height: 17px; padding: 0 6px; border-radius: 0; }
 popover.menu modelbutton:disabled {
-  color: @reprise_shadow;
-  text-shadow: 1px 1px @reprise_hilight;
+  color: %greyed%;
+  text-shadow: %greyed_etch%;
 }
 popover.menu separator, popover.background > contents separator {
   min-height: 2px;

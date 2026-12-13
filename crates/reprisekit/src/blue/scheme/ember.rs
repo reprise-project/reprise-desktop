@@ -62,6 +62,7 @@ pub const EMBER: Scheme = Scheme {
         task_link: Color::rgb(0x45, 0x45, 0x45),
         task_link_hot: Color::rgb(0x80, 0x80, 0x80),
         track_tick: Color::rgb(0xA1, 0xA1, 0x92),
+        workspace: Color::rgb(0xB4, 0xB4, 0xB4),
     },
     metrics: Metrics {
         frame: 4,

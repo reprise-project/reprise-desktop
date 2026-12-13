@@ -1979,3 +1979,30 @@ fn every_high_contrast_control_shows_all_four_sides_and_a_scrollbar_track() {
     );
     crate::pins::check("classic/high_contrast_controls", &got);
 }
+
+#[test]
+fn calendar_weekday_letters_read_at_4_5_to_1_on_the_band_in_every_scheme() {
+    let mut faint = Vec::new();
+    for (name, cs) in crate::schemes::SCHEMES {
+        let mut c = Canvas::new(20, 10);
+        let ink = crate::look::widgets::draw_calendar_band(
+            &mut c,
+            &classic_paint(cs, 1),
+            Rect::new(0, 0, 20, 10),
+            true,
+        );
+        let band = c.get(5, 5);
+        let ratio = ink.contrast(Color::rgb(
+            (band >> 16) as u8,
+            (band >> 8) as u8,
+            band as u8,
+        ));
+        if ratio < 4.5 {
+            faint.push(format!("{name}: {ratio:.2}"));
+        }
+    }
+    assert!(
+        faint.is_empty(),
+        "letters reach 4.5:1 on the band: {faint:#?}"
+    );
+}

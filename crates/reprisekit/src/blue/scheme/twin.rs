@@ -182,6 +182,9 @@ const INFO_BK: f32 = 0.31;
 /// The Start menu's places column: above the program column.
 const PLACES: f32 = 0.30;
 
+/// A program's work area round its document: below the window ground.
+const WORKSPACE: f32 = 0.16;
+
 /// Lightness from which a face colour is part of the body; below it, an outline or glyph.
 const BODY_FROM: f32 = 0.78;
 
@@ -772,6 +775,7 @@ fn darken(s: &Scheme, k: Tuning) -> Scheme {
             toolbar_drop_disabled: ink(i.toolbar_drop_disabled),
             rebar_label: ink(i.rebar_label),
             track_tick: ink(i.track_tick),
+            workspace: relit(ink(sys.window), (WORKSPACE, 1.0)),
             task_title: tinted_at(h, TASK_INK),
             task_title_hot: tinted_at(h, TASK_INK_HOT),
             task_link: tinted_at(h, TASK_INK),

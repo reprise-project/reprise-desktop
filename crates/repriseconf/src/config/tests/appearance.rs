@@ -1148,6 +1148,11 @@ fn wallpaper_defaults_to_each_interfaces_own() {
         image("[appearance]\ninterface = \"blue\"\n"),
         Some(PathBuf::from("reprise:tarn/blue"))
     );
+    assert_eq!(
+        image("[appearance]\ninterface = \"blue\"\nmode = \"dark\"\n"),
+        Some(PathBuf::from("reprise:tarn/night")),
+        "Blue's lake turns to night in dark mode"
+    );
     let glass = image("[appearance]\ninterface = \"glass\"\n").unwrap();
     assert!(
         glass.to_str().unwrap().starts_with("reprise:flow/hue-"),

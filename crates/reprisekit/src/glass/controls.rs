@@ -282,8 +282,8 @@ const RADIO_DISABLED: RadioInks = RadioInks {
     ring: rgb(0xDDDCDD),
     well: [rgb(0xD8D9D9), rgb(0xF7F8F8)],
     dot: Dot {
-        rim: rgb(0x949595),
-        body: [rgb(0xB6B7B7), rgb(0xB1B2B2)],
+        rim: super::GREYED_CHOICE_TEXT,
+        body: [super::GREYED_CHOICE_TEXT; 2],
         gloss: rgb(0xEFEEEF),
     },
 };

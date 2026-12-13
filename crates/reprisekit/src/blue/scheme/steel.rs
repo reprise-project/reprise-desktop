@@ -62,6 +62,7 @@ pub const STEEL: Scheme = Scheme {
         task_link: Color::rgb(0x3D, 0x3B, 0x3B),
         task_link_hot: Color::rgb(0x7B, 0x7A, 0x79),
         track_tick: Color::rgb(0x9E, 0x9F, 0x8F),
+        workspace: Color::rgb(0x9B, 0x9B, 0x9F),
     },
     metrics: Metrics {
         frame: 4,

@@ -2411,13 +2411,14 @@ mod tests {
         }
     }
 
-    /// A greyed ticked box's tick against the same box unticked: its most distinct pixel.
-    fn greyed_tick_contrast(st: &crate::style::Style, d: i32) -> f64 {
+    /// A greyed ticked box's tick (or a greyed picked radio's dot, for `Part::Radio`) against the
+    /// same control unticked: its most distinct pixel.
+    fn greyed_mark_contrast(st: &crate::style::Style, part: Part, d: i32) -> f64 {
         use crate::style::Check;
         let box_at = |check| {
             let mut c = Canvas::with_scale(13, 13, d);
             let r = c.bounds();
-            st.draw_check(&mut c, r, Part::CheckBox, check, State::Disabled, 1);
+            st.draw_check(&mut c, r, part, check, State::Disabled, 1);
             c
         };
         let (on, off) = (box_at(Check::Checked), box_at(Check::Unchecked));
@@ -2448,7 +2449,7 @@ mod tests {
                         ..Settings::default()
                     })
                     .at_scale(d);
-                    let ratio = greyed_tick_contrast(&st, d);
+                    let ratio = greyed_mark_contrast(&st, Part::CheckBox, d);
                     if ratio < 3.0 {
                         faint.push(format!("{look:?} {name} @{d}: {ratio:.2}"));
                     }
@@ -2496,5 +2497,36 @@ mod tests {
             }
         }
         crate::pins::check("glass/contrast_list_frame", &got);
+    }
+
+    #[test]
+    fn a_greyed_picked_radio_shows_its_dot_at_3_to_1_on_its_well() {
+        let mut faint = Vec::new();
+        for look in [Style::Glass, Style::Onyx] {
+            let schemes = Contrast::ALL.map(|c| (c.name(), Some(c), super::super::Mode::Light));
+            let modes = [
+                ("light", None, super::super::Mode::Light),
+                ("dark", None, super::super::Mode::Dark),
+            ];
+            for (name, contrast, mode) in schemes.into_iter().chain(modes) {
+                for d in [1, 2] {
+                    let st = crate::glass::style(&Settings {
+                        style: look,
+                        contrast,
+                        mode,
+                        ..Settings::default()
+                    })
+                    .at_scale(d);
+                    let ratio = greyed_mark_contrast(&st, Part::Radio, d);
+                    if ratio < 3.0 {
+                        faint.push(format!("{look:?} {name} @{d}: {ratio:.2}"));
+                    }
+                }
+            }
+        }
+        assert!(
+            faint.is_empty(),
+            "a greyed dot reads at 3:1 on its well: {faint:#?}"
+        );
     }
 }

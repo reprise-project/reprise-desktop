@@ -123,7 +123,7 @@ interface = "classic"        # classic | blue | glass; an unknown value runs cla
 # [wallpaper]                # the picture under the desktop icons, drawn over [colors] background
 # image = "/usr/share/backgrounds/picture.jpg"   # bmp, jpg, png, dib, jxl or avif; "" or a file that does not decode shows the colour alone
 # image = "reprise:tarn/dusk"   # a built-in drawn picture, see below; unset, classic shows the colour alone, blue tarn/blue, glass flow/glass
-#                            # built-ins: caustic, reeded, panes (sky ruby green violet dark), ridges, tarn (dawn day dusk night blue),
+#                            # built-ins: caustic, reeded, panes (sky ruby green violet dark), ridges, tarn (dawn day dusk night blue; blue is night in dark mode),
 #                            # terraces (spring harvest dusk frost blue), fold (teal steel sand night), contour (teal night paper dusk),
 #                            # flow (night ink teal ember). caustic, reeded, panes and flow also take glass (tinted from [glass] color; flow is night in dark mode),
 #                            # hue-<0..359> and hue-<0..359>-dark. A design alone ("reprise:tarn") is its first variant.

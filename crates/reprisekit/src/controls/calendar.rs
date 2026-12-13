@@ -1520,8 +1520,9 @@ mod tests {
         assert_eq!(c.get(30, 89), cs.button_shadow.argb());
         assert_eq!(c.get(30, 106), cs.button_shadow.argb());
         assert_eq!(c.get(30, 107), cs.window.argb());
-        // The letters are face coloured inside the band.
-        assert!((95..103).any(|y| (29..45).any(|x| c.get(x, y) == cs.button_face.argb())));
+        // The letters are lettered inside the band.
+        let letters = crate::classic::widgets::calendar_letters(cs).argb();
+        assert!((95..103).any(|y| (29..45).any(|x| c.get(x, y) == letters)));
         // The 24th is on the highlight, rows 164..=176, as wide as the
         // font draws "24".
         let p = l.number_box(cal.cell_of(24), text.measure("24", false, 11));

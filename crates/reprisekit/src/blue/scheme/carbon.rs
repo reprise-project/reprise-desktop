@@ -61,6 +61,7 @@ pub const CARBON: Scheme = Scheme {
         task_link: Color::rgb(0x1E, 0x2D, 0x3B),
         task_link_hot: Color::rgb(0xA4, 0x63, 0x13),
         track_tick: Color::rgb(0xA1, 0xA1, 0x92),
+        workspace: Color::rgb(0xA7, 0xA6, 0xAA),
     },
     metrics: Metrics {
         frame: 4,

@@ -73,6 +73,26 @@ pub(crate) fn dark_face(cs: &ColorScheme) -> bool {
     cs.button_face.luminance() <= DARK_FACE
 }
 
+/// The calendar's weekday letters on its `button_shadow` band: the first of `button_face`,
+/// `button_hilight`, `button_text` and `hilight_text` reaching 4.5:1 on it, else the one that
+/// contrasts most.
+pub fn calendar_letters(cs: &ColorScheme) -> Color {
+    let inks = [
+        cs.button_face,
+        cs.button_hilight,
+        cs.button_text,
+        cs.hilight_text,
+    ];
+    let on_band = |ink: &Color| ink.contrast(cs.button_shadow);
+    inks.into_iter()
+        .find(|ink| on_band(ink) >= 4.5)
+        .unwrap_or_else(|| {
+            inks.into_iter()
+                .max_by(|a, b| on_band(a).total_cmp(&on_band(b)))
+                .unwrap_or(cs.button_face)
+        })
+}
+
 /// A greyed check mark or radio dot's ink: [`greyed_passes`]'s last.
 fn greyed_mark(cs: &ColorScheme) -> Color {
     match dark_face(cs) {

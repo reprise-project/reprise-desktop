@@ -160,5 +160,12 @@ fn glass_resolves_to_the_glass_hue() {
         b("flow/glass").resolve(200, false).to_string(),
         "flow/hue-200"
     );
-    assert_eq!(b("tarn/blue").resolve(10, true), b("tarn/blue"));
+}
+
+#[test]
+fn blues_tarn_turns_to_night_in_dark_mode_and_named_variants_stay() {
+    assert_eq!(b("tarn/blue").resolve(10, true), b("tarn/night"));
+    assert_eq!(b("tarn/blue").resolve(10, false), b("tarn/blue"));
+    assert_eq!(b("tarn/dusk").resolve(10, true), b("tarn/dusk"));
+    assert_eq!(b("ridges/blue").resolve(10, true), b("ridges/blue"));
 }

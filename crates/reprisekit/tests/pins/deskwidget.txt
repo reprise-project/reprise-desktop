@@ -1,11 +1,11 @@
 Classic 1 clock 84febe1dc3a5d241
 Classic 1 clock alt ec3a991639a6e445
-Classic 1 calendar 266a2e5927b5177c
+Classic 1 calendar 183c8af28ac991a0
 Classic 1 meter e82c71f9ac2eedfd
 Classic 1 meter alt 42a68bfa51374036
 Classic 2 clock ca98faa0c274f9d7
 Classic 2 clock alt 100a8b024cf10175
-Classic 2 calendar 33ea8ec86bdba668
+Classic 2 calendar 57e1b1cf9fe26684
 Classic 2 meter d4523604dc43531b
 Classic 2 meter alt 8c11c37e440e9aea
 Blue 1 clock 44313b4590a34beb

@@ -61,6 +61,7 @@ pub const SLATE: Scheme = Scheme {
         task_link: Color::rgb(0x00, 0x44, 0x75),
         task_link_hot: Color::rgb(0x00, 0x61, 0xAB),
         track_tick: Color::rgb(0xA1, 0xA1, 0x92),
+        workspace: Color::rgb(0xB5, 0xB4, 0xB8),
     },
     metrics: Metrics {
         frame: 4,

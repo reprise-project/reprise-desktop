@@ -260,6 +260,8 @@ pub struct Inks {
     pub task_link: Color,
     pub task_link_hot: Color,
     pub track_tick: Color,
+    /// A program's work area round its document ([`crate::style::Style::workspace`]).
+    pub workspace: Color,
 }
 
 /// A window frame part, drawn `inactive` while its window is not active.
@@ -661,6 +663,7 @@ mod tests {
             ink(Part::TaskGroupBody, State::Normal),
             ink(Part::TaskGroupBody, State::Hot),
             st.track_marks.ink,
+            st.workspace.unwrap()[0],
         ]
     }
 
@@ -690,6 +693,7 @@ mod tests {
             i.task_link,
             i.task_link_hot,
             i.track_tick,
+            i.workspace,
         ]
     }
 
