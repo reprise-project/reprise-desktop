@@ -1,5 +1,5 @@
 //! `reprise_input_v1`, the private global reprise-portal binds. Glue only: each request calls
-//! `eis`, `inputcapture`, `globalshortcuts`, `remotekeys`, `toplevels`, `colorpickview`, `regionview`, `screenshot` or `console`.
+//! `eis`, `inputcapture`, `globalshortcuts`, `remotekeys`, `toplevels`, `colorpickview`, `regionview`, `screenshot`, `xdgforeign` or `console`.
 //!
 //! Protocol objects carry ids, not the objects themselves: a resource whose
 //! object the compositor already dropped finds nothing behind its id.
@@ -27,6 +27,7 @@ use proto::reprise_keys_v1::{self, RepriseKeysV1};
 use proto::reprise_lock_screen_v1::{self, RepriseLockScreenV1};
 use proto::reprise_sandboxed_v1::{self, RepriseSandboxedV1};
 use proto::reprise_shortcuts_v1::{self, RepriseShortcutsV1};
+use proto::reprise_x11_export_v1::{self, RepriseX11ExportV1};
 
 #[allow(
     dead_code,
@@ -53,7 +54,7 @@ pub mod proto {
     wayland_scanner::generate_server_code!("protocols/reprise-input-v1.xml");
 }
 
-const VERSION: u32 = 13;
+const VERSION: u32 = 14;
 
 pub const DEVICE_KEYBOARD: u32 = 1;
 pub const DEVICE_POINTER: u32 = 2;
@@ -295,6 +296,11 @@ impl Dispatch2<RepriseInputV1, State> for InputData {
             Request::ActiveWindow { id } => {
                 let r = data_init.init(id, ActiveWindowData);
                 r.window(state.active_window_identifier().unwrap_or_default());
+            }
+            Request::ExportX11Window { id, window, pid } => {
+                let handle = state.export_x11(window, pid);
+                let r = data_init.init(id, X11ExportData(handle.clone()));
+                r.handle(handle.unwrap_or_default());
             }
             Request::RemoteCapture => {
                 if let Some(d) = client.get_data::<crate::compositor::ClientState>() {
@@ -625,6 +631,28 @@ impl Dispatch2<RepriseActiveWindowV1, State> for ActiveWindowData {
         _dh: &DisplayHandle,
         _data_init: &mut DataInit<'_, State>,
     ) {
+    }
+}
+
+/// An export_x11_window answer: the handle it gave, if any, until the portal destroys it.
+pub struct X11ExportData(Option<String>);
+
+impl Dispatch2<RepriseX11ExportV1, State> for X11ExportData {
+    fn request(
+        &self,
+        _state: &mut State,
+        _client: &Client,
+        _resource: &RepriseX11ExportV1,
+        _request: reprise_x11_export_v1::Request,
+        _dh: &DisplayHandle,
+        _data_init: &mut DataInit<'_, State>,
+    ) {
+    }
+
+    fn destroyed(&self, state: &mut State, _client: ClientId, _resource: &RepriseX11ExportV1) {
+        if let Some(handle) = &self.0 {
+            state.unexport_foreign(handle);
+        }
     }
 }
 

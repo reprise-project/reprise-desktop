@@ -692,7 +692,8 @@ impl Window {
 
     pub fn parent_handle(&self) -> Option<Handle> {
         match &self.kind {
-            Kind::Xdg(t) => t.parent().map(Handle::Wl),
+            Kind::Xdg(t) => (t.parent().map(Handle::Wl))
+                .or_else(|| crate::xdgforeign::x11_parent(t.wl_surface()).map(Handle::X11)),
             Kind::X11(x) => x11_parent(x),
         }
     }

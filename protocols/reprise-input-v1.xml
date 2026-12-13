@@ -4,7 +4,7 @@
     reprise private protocol: input injection and capture for reprise-portal.
   </copyright>
 
-  <interface name="reprise_input_v1" version="13">
+  <interface name="reprise_input_v1" version="14">
     <description summary="EIS sockets and pointer barriers for the portal">
       One global. connect_eis hands the compositor one end of a socketpair
       to run libei's EIS side on; create_capture makes an object that owns
@@ -18,7 +18,8 @@
       server's, recorder_capture as the screen recorder's.
       recorder_granted names a recorder the user started. lock_screen starts lock mode for the remote desktop server.
       connect_app_sender and create_app_keys name the app a sender or keys
-      object serves.
+      object serves. export_x11_window gives a dialog's X11 parent a
+      handle.
     </description>
 
     <enum name="kind">
@@ -192,6 +193,18 @@
         answers on the new object at once.
       </description>
       <arg name="id" type="new_id" interface="reprise_active_window_v1"/>
+    </request>
+
+    <request name="export_x11_window" since="14">
+      <description summary="a parent handle for a program's X11 window">
+        For a dialog the portal opens for a call whose parent_window is
+        x11:XID: the compositor answers on the new object at once, with a
+        zxdg_exporter handle for X11 window window when the X client that
+        made it is process pid, the process that made the call.
+      </description>
+      <arg name="id" type="new_id" interface="reprise_x11_export_v1"/>
+      <arg name="window" type="uint" summary="the X11 window id"/>
+      <arg name="pid" type="uint"/>
     </request>
   </interface>
 
@@ -441,6 +454,20 @@
     <event name="window">
       <arg name="identifier" type="string"
            summary="its ext_foreign_toplevel_handle_v1 identifier; empty with no window focused or the desktop locked"/>
+    </event>
+  </interface>
+
+  <interface name="reprise_x11_export_v1" version="1">
+    <description summary="one X11 window, exported">
+      The compositor sends handle once, right after the object is made.
+      A window imported through zxdg_importer_v1 or v2 with the handle
+      becomes the X11 window's child until this object or the X11 window
+      is destroyed.
+    </description>
+    <request name="destroy" type="destructor"/>
+    <event name="handle">
+      <arg name="handle" type="string"
+           summary="empty when no X11 window by that id belongs to the process"/>
     </event>
   </interface>
 
