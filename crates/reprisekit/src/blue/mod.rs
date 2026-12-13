@@ -294,6 +294,11 @@ fn build(v: Tone, scale: i32) -> Style {
     .with_text_color(Part::PushButton, State::Disabled, inks.greyed_label)
     .with_text_color(Part::CheckBox, State::Disabled, inks.greyed_label)
     .with_text_color(Part::Radio, State::Disabled, inks.greyed_label)
+    .with_text_color(
+        Part::EditBorder,
+        State::Disabled,
+        v.scheme().system.gray_text,
+    )
     .with_text_color(Part::GroupBox, State::Normal, inks.group_label)
     .with_text_color(Part::CalendarBand, State::Normal, inks.calendar_letters)
     .with_text_color(Part::CalendarBand, State::Disabled, inks.calendar_letters)

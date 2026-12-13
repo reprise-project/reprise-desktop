@@ -63,7 +63,7 @@ impl SettingsApp {
         }
     }
 
-    /// Step the Screen Saver & Lock page's monitor saver and put the frame up. Whether it
+    /// Step the Screen Saver and Lock page's monitor saver and put the frame up. Whether it
     /// wants the next tick.
     pub(crate) fn saver_tick(&mut self, ctx: &Ctx) -> bool {
         if self.sheet.tabs.open != Page::ScreenSaverLock.index() {
@@ -133,7 +133,7 @@ impl SettingsApp {
         true
     }
 
-    /// List the paired devices when the Screen Saver & Lock page comes up. Whether the page
+    /// List the paired devices when the Screen Saver and Lock page comes up. Whether the page
     /// changed.
     pub(crate) fn ensure_away_devices(&mut self) -> bool {
         if crate::registry::open(&self.sheet) != Page::ScreenSaverLock {

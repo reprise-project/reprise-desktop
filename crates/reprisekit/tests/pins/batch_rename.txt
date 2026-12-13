@@ -2,10 +2,10 @@ Classic replace with a clash 1 ce846d6e36885143
 Classic replace with a clash 2 a6ad7cee1e4f04a1
 Classic number 1 fc2f50e66ed97987
 Classic number 2 ed9f71803287bc55
-Blue replace with a clash 1 3c44365f388a9ce9
-Blue replace with a clash 2 18c1c4dd56ef67ca
-Blue number 1 67c657fae513d0bf
-Blue number 2 1d333092c963357e
+Blue replace with a clash 1 01e0dca765a6bc90
+Blue replace with a clash 2 b152dfd06e5ab15a
+Blue number 1 4183de36a260c92f
+Blue number 2 b12a5ef6d628f167
 Glass Light replace with a clash 1 a2acd0570725af65
 Glass Light replace with a clash 2 b4512909d4c28f6f
 Glass Light number 1 eb46d065f6c7e7b2

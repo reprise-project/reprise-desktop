@@ -1,4 +1,4 @@
-//! The Region & Language page's host: reads the locales, this account's locale.conf and the
+//! The Region and Language page's host: reads the locales, this account's locale.conf and the
 //! system's locale off the loop when the page first opens; Apply writes locale.conf and tells
 //! AccountsService, Apply to the System sets localed's locale at once.
 
@@ -187,7 +187,7 @@ impl SettingsApp {
                 Ok(None) => None,
                 Ok(Some(r)) => Some(r),
                 Err(()) => {
-                    log::warn!("the Region & Language read ended without a result");
+                    log::warn!("the Region and Language read ended without a result");
                     Some(Reading {
                         locales: Vec::new(),
                         user: user_choice(&self.region_conf, |_| None),

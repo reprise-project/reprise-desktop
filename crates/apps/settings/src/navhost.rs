@@ -248,8 +248,11 @@ mod tests {
     fn a_pages_crumbs_run_control_panel_its_heading_and_the_page() {
         let (crumbs, text) = crumbs(Page::NightLight);
         let labels: Vec<&str> = crumbs.iter().map(|c| c.label.as_str()).collect();
-        assert_eq!(labels, ["Control Panel", "Display & Sound", "Night Light"]);
-        assert_eq!(text, "Control Panel\\Display & Sound\\Night Light");
+        assert_eq!(
+            labels,
+            ["Control Panel", "Display and Sound", "Night Light"]
+        );
+        assert_eq!(text, "Control Panel\\Display and Sound\\Night Light");
         let targets: Vec<Option<Target>> =
             crumbs.iter().map(|c| Target::parse(&c.target)).collect();
         assert_eq!(

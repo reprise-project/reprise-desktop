@@ -658,3 +658,19 @@ fn the_list_widens_for_a_row_it_cannot_hold_and_the_pages_move_over() {
     assert_eq!(lay.page.x, list.frame.right() + 6);
     assert!(!s.fit_list(&text, px), "idempotent");
 }
+
+#[test]
+fn a_list_set_wider_moves_the_pages_over_and_fit_list_keeps_it_that_wide() {
+    let text = TextRenderer::load(&FontConfig::default());
+    let theme = Theme::default();
+    let px = theme.fonts.size_px;
+    let plain = long_list_sheet();
+    let mut s = long_list_sheet().with_list_width(pagelist::WIDTH + 12);
+    assert_eq!(s.size, (plain.size.0 + 12, plain.size.1));
+    assert_eq!(s.list_advance(), pagelist::ADVANCE + 12);
+    let (moved, built) = (s.pages[0].items[0].rect.x, plain.pages[0].items[0].rect.x);
+    assert_eq!(moved, built + 12);
+    s.drawn_with(&theme.paint());
+    assert!(!s.fit_list(&text, px), "short rows leave the set width");
+    assert_eq!(s.list_advance(), pagelist::ADVANCE + 12);
+}

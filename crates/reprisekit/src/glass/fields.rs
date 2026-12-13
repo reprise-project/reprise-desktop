@@ -998,10 +998,7 @@ mod tests {
         assert_eq!(count(&glass, inside, 0x000000), 0, "nothing inks black");
         assert!(count(&glass, inside, 0xFFFFFF) > 0, "on white");
         let blue = draw(Interface::Blue);
-        assert!(
-            count(&blue, inside, 0x000000) > 0,
-            "Blue's value stays black"
-        );
+        assert_eq!(count(&blue, inside, 0x000000), 0, "Blue's value greys too");
     }
 
     #[test]

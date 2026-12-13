@@ -183,6 +183,50 @@ fn the_zoom_buttons_draw_reprise_s_glyphs_whatever_the_icon_theme() {
 }
 
 #[test]
+fn previous_and_next_draw_reprise_s_page_glyphs_and_grey_apart_from_live() {
+    use reprisekit::controls::toolbar::Item;
+    let mut v = opened(fixture::pages(&[(100, 600), (100, 600), (100, 600)]));
+    let mut ctx = test_ctx();
+    settle(&mut v, &mut ctx, 1);
+    let px = reprisekit::controls::toolbar::big_icon(ctx.theme.text);
+    for (want_id, g) in [("previous", CmdGlyph::PageUp), ("next", CmdGlyph::PageDown)] {
+        let icon = (v.tools.bar.items.iter()).find_map(|it| match it {
+            Item::Button { id, icon, .. } if *id == want_id => icon.clone(),
+            _ => None,
+        });
+        let want = reprisekit::art::cmdglyph::canvas(g, px, 1);
+        assert_eq!(icon.map(|c| c.pixels), Some(want.pixels), "{want_id}");
+    }
+    let tinted = |c: &Canvas, r: Rect| {
+        (r.y..r.bottom())
+            .flat_map(|y| (r.x..r.right()).map(move |x| (x, y)))
+            .filter(|&(x, y)| {
+                let p = c.get(x, y);
+                let [r, g, b] = [p >> 16 & 0xFF, p >> 8 & 0xFF, p & 0xFF];
+                r.max(g).max(b) - r.min(g).min(b) > 40
+            })
+            .count()
+    };
+    let c = settle(&mut v, &mut ctx, 1);
+    let b = v.chrome(&ctx).buttons;
+    let live_next = tinted(&c, b[3]);
+    assert_eq!(tinted(&c, b[2]), 0, "a greyed Previous draws in greys");
+    assert!(
+        live_next > 20,
+        "a live Next draws its blue arrow: {live_next}"
+    );
+    v.go_to(2, &ctx);
+    v.sync_menus();
+    let c = settle(&mut v, &mut ctx, 1);
+    assert_eq!(v.current, 2, "the last page is current");
+    assert_eq!(tinted(&c, b[3]), 0, "a greyed Next draws in greys");
+    assert!(
+        tinted(&c, b[2]) > 20,
+        "a live Previous draws its blue arrow"
+    );
+}
+
+#[test]
 fn the_main_window_is_pinned_per_interface_and_scale() {
     reprisekit::pins::fonts();
     let mut got = Vec::new();

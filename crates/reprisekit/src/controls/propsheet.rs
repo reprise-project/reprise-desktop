@@ -133,6 +133,8 @@ pub struct PropSheet {
     pub nav: Nav,
     /// The page list's width at 100%, in list mode ([`PropSheet::fit_list`]).
     list_w: i32,
+    /// The narrowest [`PropSheet::fit_list`] leaves the list ([`PropSheet::with_list_width`]).
+    list_min: i32,
     /// Restore Defaults' width at 100% ([`PropSheet::fit_list`]).
     restore_w: i32,
     /// The page's scroll in a client smaller than the sheet ([`PropSheet::fit`]), at 100%: each
@@ -271,6 +273,7 @@ impl PropSheet {
             font: pages.first().map(|p| p.font).unwrap_or_default(),
             nav: Nav::Tabs,
             list_w: pagelist::WIDTH,
+            list_min: pagelist::WIDTH,
             restore_w: RESTORE_W,
             scroll: ScrollView::default(),
             bar_room: 0,
@@ -318,6 +321,7 @@ impl PropSheet {
             font: pages.first().map(|p| p.font).unwrap_or_default(),
             nav: Nav::List(PageList::new(groups)),
             list_w: pagelist::WIDTH,
+            list_min: pagelist::WIDTH,
             restore_w: RESTORE_W,
             scroll: ScrollView::default(),
             bar_room: 0,
@@ -334,6 +338,13 @@ impl PropSheet {
         };
         sheet.pages = pages.into_iter().map(|p| sheet.dress(p, false)).collect();
         sheet
+    }
+
+    /// This list sheet with its page list `w` wide at 100%, and never narrower.
+    pub fn with_list_width(mut self, w: i32) -> PropSheet {
+        self.list_min = w;
+        self.set_list_width(w);
+        self
     }
 
     /// The page list, in list mode.

@@ -1,4 +1,4 @@
-//! Region & Language: the installed locales with their own names and formats, and the user's
+//! Region and Language: the installed locales with their own names and formats, and the user's
 //! `locale.conf` under `$XDG_CONFIG_HOME`, which the session takes at log on ([`session_env`]).
 
 use std::ffi::{CStr, CString};

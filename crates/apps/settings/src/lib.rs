@@ -1,6 +1,6 @@
 //! Reprise Settings: a property sheet over `config.toml` and the XDG autostart directories.
 //!
-//! Pages are listed in `registry::GROUPS`. `--page night-light` opens on one (`--focus mouse_keys` then focuses a control there), else it opens on the page it was last left on (`winstate`), and a second start hands its page to the running sheet (`reprisebus::instance`). OK and Apply rewrite `config.toml` with `toml_edit` and the autostart files, save the Login Manager page through `pkexec` (`loginhost`) and the Region & Language page to locale.conf (`regionhost`); a change written elsewhere while the sheet is open is reread (`configwatch`). The Startup list's Add... and Remove, Quick Launch changes, the Privacy page's Forget, the Advanced page's Clear and the Backup page's Export... and Import... (`backup`, also `--export`/`--import FILE`) act at once. The Display page goes through wlr-output-management (`repriseapp::heads`); only a Yes on the Monitor Settings question writes `[[outputs]]`.
+//! Pages are listed in `registry::GROUPS`. `--page night-light` opens on one (`--focus mouse_keys` then focuses a control there), else it opens on the page it was last left on (`winstate`), and a second start hands its page to the running sheet (`reprisebus::instance`). OK and Apply rewrite `config.toml` with `toml_edit` and the autostart files, save the Login Manager page through `pkexec` (`loginhost`) and the Region and Language page to locale.conf (`regionhost`); a change written elsewhere while the sheet is open is reread (`configwatch`). The Startup list's Add... and Remove, Quick Launch changes, the Privacy page's Forget, the Advanced page's Clear and the Backup page's Export... and Import... (`backup`, also `--export`/`--import FILE`) act at once. The Display page goes through wlr-output-management (`repriseapp::heads`); only a Yes on the Monitor Settings question writes `[[outputs]]`.
 
 #[cfg(test)]
 reprisebus::test_session!();
@@ -97,7 +97,6 @@ use reprisekit::controls::hosted::Hosted;
 use reprisekit::controls::listview::{IconRows, ListView};
 use reprisekit::controls::metrics::ControlMetrics;
 use reprisekit::controls::openwith::{self, OpenWith};
-use reprisekit::controls::pagelist;
 use reprisekit::controls::propsheet::PropSheet;
 use reprisekit::icontheme::IconTheme;
 use reprisekit::look::Paint;
@@ -570,7 +569,7 @@ struct SettingsApp {
     proxy: proxyhost::Proxy,
     thunderbolt: thunderbolthost::Thunderbolt,
 
-    /// The Region & Language page's locales and choices, read when it first opens; the account's
+    /// The Region and Language page's locales and choices, read when it first opens; the account's
     /// locale.conf is `region_conf`.
     region: Option<regionhost::Region>,
     region_conf: PathBuf,
@@ -623,7 +622,7 @@ struct SettingsApp {
     open_windows: Option<Receiver<Vec<(String, String)>>>,
     saver_preview: Option<(saverpage::Preview, std::time::Instant)>,
     saver_ticking: bool,
-    /// BlueZ's paired devices, listed each time the Screen Saver & Lock page opens.
+    /// BlueZ's paired devices, listed each time the Screen Saver and Lock page opens.
     away_devices: Vec<reprisebus::bluez::Device>,
     away_fresh: bool,
     away_reading: Option<Receiver<Vec<reprisebus::bluez::Device>>>,
@@ -1143,11 +1142,11 @@ impl SettingsApp {
             decoding: None,
             state_path: None,
             kept: winstate::Kept {
-                size: Area::MIN.sheet_size(pagelist::ADVANCE),
+                size: Area::MIN.sheet_size(pages::LIST_ADVANCE),
                 text_size: None,
             },
             saved_page: None,
-            window: Area::MIN.sheet_size(pagelist::ADVANCE),
+            window: Area::MIN.sheet_size(pages::LIST_ADVANCE),
             window_dirty: false,
             units: TextUnits::ONE,
             text_size: 100,

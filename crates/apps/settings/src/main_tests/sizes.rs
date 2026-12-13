@@ -6,7 +6,7 @@ fn the_window_resizes_and_its_size_is_kept() {
     let mut app = app("resize");
     assert!(!app.fixed());
     let min = app.min_size(MAIN).unwrap();
-    assert_eq!(min, (544, 528));
+    assert_eq!(min, (556, 528));
     assert_eq!(app.sheet.size, min, "built at its smallest");
     let (w, h) = winstate::DEFAULT;
     assert!(
@@ -29,7 +29,7 @@ fn the_window_resizes_and_its_size_is_kept() {
     let after = add(&app);
     assert_eq!(
         (after.x, after.y),
-        (before.x + 356, before.y + 172),
+        (before.x + 344, before.y + 172),
         "Add... keeps to the longer, wider list's corner"
     );
     assert_eq!(app.sheet.pages[windows].checked("window_tabs"), Some(tabs));
@@ -113,7 +113,7 @@ fn a_held_opening_size_is_not_kept() {
     winstate::save(&state, (900, 700), 100);
     let mut ctx = test_ctx();
     ctx.text_size = 200;
-    ctx.size = (1088, 1026);
+    ctx.size = (1112, 1026);
     ctx.at_pick = true;
     app.event(MAIN, Event::Resized, &mut ctx);
     app.event(MAIN, Event::Focus(false), &mut ctx);
@@ -143,7 +143,7 @@ fn at_150_percent_the_window_holds_the_grown_sheet() {
     assert_eq!(ctx.forms().text, u);
     ctx.size = (1000, 900);
     app.event(MAIN, Event::Resized, &mut ctx);
-    assert_eq!(app.min_size(MAIN), Some(u.size((544, 528))));
+    assert_eq!(app.min_size(MAIN), Some(u.size((556, 528))));
     let (w, h) = app.sheet.size;
     assert_eq!(app.sheet.client(), u.size((w, h)));
     assert!(
@@ -157,7 +157,7 @@ fn at_150_percent_the_window_holds_the_grown_sheet() {
 
     ctx.size = (300, 200);
     app.event(MAIN, Event::Resized, &mut ctx);
-    assert_eq!(app.sheet.size, (544, 528), "no smaller than its smallest");
+    assert_eq!(app.sheet.size, (556, 528), "no smaller than its smallest");
 
     app.rename = Some(renamedlg::NameBox::new("Name"));
     let rename = app.children().into_iter().find(|c| c.id == RENAME_WIN);
@@ -191,9 +191,9 @@ fn the_opening_size_follows_the_text_size() {
     };
     let mut ctx = test_ctx();
     ctx.text_size = 200;
-    ctx.size = (1088, 1026);
+    ctx.size = (1112, 1026);
     app.event(MAIN, Event::Resized, &mut ctx);
-    assert_eq!(app.initial_size(), (1088, 1056));
+    assert_eq!(app.initial_size(), (1112, 1056));
     ctx.text_size = 100;
     app.event(MAIN, Event::Resized, &mut ctx);
     assert_eq!(app.initial_size(), winstate::DEFAULT);
@@ -238,10 +238,10 @@ fn at_200_percent_a_window_shorter_than_the_sheet_keeps_its_buttons_in_it() {
         );
         ctx.size = (w, h);
         app.event(MAIN, Event::Resized, &mut ctx);
-        // Glass's 12 px text widens the page list by 2 px for its longest page name.
+        // Glass's 12 px text widens the page list by 3 px for its longest page name.
         let smallest = match i {
-            Interface::Glass => (546, 528),
-            _ => (544, 528),
+            Interface::Glass => (559, 528),
+            _ => (556, 528),
         };
         let (sw, sh) = u.size(smallest);
         assert_eq!(app.min_size(MAIN), Some((sw, sh + app.sheet.row_height())));
@@ -291,7 +291,7 @@ fn at_200_percent_a_window_shorter_than_the_sheet_keeps_its_buttons_in_it() {
             // Given back the row's height, every page ends above the window's bottom again,
             // except Glass's Appearance page, whose fourth check box under the backdrop rows
             // keeps a scrollbar down its right edge here and nothing along its bottom, the
-            // Effects and Advanced pages, and Fonts & Icons, whose full-width Family row runs
+            // Effects and Advanced pages, and Fonts and Icons, whose full-width Family row runs
             // it 6 px past the room under Glass's taller page title.
             ctx.size = (w, h + app.sheet.row_height());
             app.event(MAIN, Event::Resized, &mut ctx);
@@ -388,7 +388,7 @@ fn at_200_percent_a_window_narrower_than_the_sheet_keeps_restore_defaults_clear_
         ctx.theme = reprisekit::interfaces::theme_for(i);
         ctx.text_size = 200;
         assert!(
-            ctx.forms().text.len(544) > w,
+            ctx.forms().text.len(556) > w,
             "{i:?}: the sheet is wider than {w}"
         );
         ctx.size = (w, h);

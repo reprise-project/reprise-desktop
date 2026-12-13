@@ -35,7 +35,7 @@ Reprise does not ship or link to proprietary fonts. If you hold a license, copy 
 
 Reprise loads application and desktop icons by freedesktop name from `[icons] theme` (default `hicolor`). Each icon theme keeps its own license.
 
-Set `[icons] theme` to a directory name under `/usr/share/icons` or `~/.local/share/icons`, or choose it on the Fonts & Icons page. `hicolor` has very few icons, so install a complete theme. Early-2000s-style themes (32 px desktop, 16 px menu) match best, while Adwaita, Breeze and Papirus cover nearly every requested name.
+Set `[icons] theme` to a directory name under `/usr/share/icons` or `~/.local/share/icons`, or choose it on the Fonts and Icons page. `hicolor` has very few icons, so install a complete theme. Early-2000s-style themes (32 px desktop, 16 px menu) match best, while Adwaita, Breeze and Papirus cover nearly every requested name.
 
 Themes with an `icon-theme.cache` start faster. Run `gtk-update-icon-cache ~/.local/share/icons/<theme>` for manually installed themes. Reprise reloads icons automatically when files change. A missing icon falls back to a generic one, or to a picture Reprise draws itself.
 

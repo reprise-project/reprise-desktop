@@ -138,7 +138,7 @@ fn restore_defaults_takes_only_the_pages_keys_out_of_the_file() {
         .rect;
     assert_eq!(
         at,
-        reprisekit::raster::Rect::new(152, 498, 96, 23),
+        reprisekit::raster::Rect::new(164, 498, 96, 23),
         "under the page's left edge"
     );
     assert_eq!(at.y, ok.y, "on the button row");

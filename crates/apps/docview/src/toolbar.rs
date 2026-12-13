@@ -45,12 +45,12 @@ const BUTTONS: [Option<Button>; 10] = [
     Some((
         "previous",
         Action::Row(title::VIEW, row::PREVIOUS),
-        Pic::Theme(&["go-up", "go-previous"]),
+        Pic::Own(CmdGlyph::PageUp),
     )),
     Some((
         "next",
         Action::Row(title::VIEW, row::NEXT),
-        Pic::Theme(&["go-down", "go-next"]),
+        Pic::Own(CmdGlyph::PageDown),
     )),
     None,
     Some((

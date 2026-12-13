@@ -2,8 +2,8 @@ classic waiting 1 bc411c3441fa5b8f
 classic waiting 2 4e917ae78d049062
 classic ready 1 77c71a26f72ff8fc
 classic ready 2 54279495d2136afa
-blue waiting 1 951aaa72dc1c9117
-blue waiting 2 247c1d383eb07c23
+blue waiting 1 469255b19ab31e75
+blue waiting 2 a26688805cae631c
 blue ready 1 6f2ba0208bf83bc1
 blue ready 2 7a8f1337deadb6dd
 glass waiting 1 f772148de730cd25

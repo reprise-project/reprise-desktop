@@ -1205,7 +1205,7 @@ mod tests {
                 Setting::Page(Page::PointerAlerts)
             ],
             "the Mouse page by name, then Touchpad by the external mouse control its keyword names, \
-             Shortcuts by its mouse bindings and Pointer & Alerts by MouseKeys"
+             Shortcuts by its mouse bindings and Pointer and Alerts by MouseKeys"
         );
         assert_eq!(rank("touchpad"), [Setting::Page(Page::Touchpad)]);
         assert_eq!(
@@ -1214,7 +1214,7 @@ mod tests {
                 Setting::Page(Page::Cursor),
                 Setting::Page(Page::MagnifierFilters)
             ],
-            "the Cursor page by name, then Magnifier & Filters by its text cursor check"
+            "the Cursor page by name, then Magnifier and Filters by its text cursor check"
         );
         assert_eq!(
             rank("power"),
@@ -1351,7 +1351,7 @@ mod tests {
         let rank = rank_settings("text size", &[], &[], 8);
         assert!(
             matches!(rank[0], Setting::Control(Page::TextKeys, _)),
-            "Text & Keys first: {rank:?}"
+            "Text and Keys first: {rank:?}"
         );
         assert!(rank.contains(&Setting::Page(Page::FontsAndIcons)));
     }

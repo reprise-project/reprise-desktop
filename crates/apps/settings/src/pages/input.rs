@@ -1,4 +1,4 @@
-//! Keyboard, Shortcuts, Mouse, Touchpad, Cursor, Text & Keys and Pointer & Alerts.
+//! Keyboard, Shortcuts, Mouse, Touchpad, Cursor, Text and Keys and Pointer and Alerts.
 
 use super::{
     Area, BOUNCE_DELAY, CURSOR_PREVIEW, DELAY_STEPS, DOUBLE_CLICK, GX, KB_ADD, KB_CAPS, KB_COMPOSE,
@@ -727,7 +727,7 @@ fn model_rows(models: &[Model]) -> Vec<ListItem> {
         .collect()
 }
 
-/// The Pointer & Alerts link that opens the Cursor page at its Size box.
+/// The Pointer and Alerts link that opens the Cursor page at its Size box.
 pub const POINTER_SIZE_NOTE: &str = "pointer_size_note";
 
 /// The StickyKeys controls that grey with its check box, the SlowKeys, BounceKeys and MouseKeys ones.
@@ -761,7 +761,7 @@ pub(super) const BOUNCE_CONTROLS: [&str; 5] = [
     "bounce_long",
 ];
 
-/// The Text & Keys page: the text size on top, then StickyKeys, SlowKeys, BounceKeys and the
+/// The Text and Keys page: the text size on top, then StickyKeys, SlowKeys, BounceKeys and the
 /// shortcuts that turn the aids on and off, each in its group.
 pub fn text_and_keys(a: Area) -> Form {
     let gw = a.gw();
@@ -910,7 +910,7 @@ fn delay_group(
     items
 }
 
-/// The Pointer & Alerts page: MouseKeys, the Ctrl tap that shows where the pointer is, what
+/// The Pointer and Alerts page: MouseKeys, the Ctrl tap that shows where the pointer is, what
 /// flashes when a program rings the bell, and how long a button asking for attention flashes.
 pub fn pointer_and_alerts(a: Area) -> Form {
     let gw = a.gw();

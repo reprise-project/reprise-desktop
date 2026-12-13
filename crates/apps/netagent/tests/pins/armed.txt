@@ -50,8 +50,8 @@ vpn waiting Classic 1 431a13018092e0d8
 vpn waiting Classic 2 00171ee78df1f1a0
 vpn retyped Classic 1 277d3087dbd52b65
 vpn retyped Classic 2 08e14acd2940a17c
-vpn waiting Blue 1 d811c8ffef41efac
-vpn waiting Blue 2 6337faf53aeed687
+vpn waiting Blue 1 25b32e9af7f3299c
+vpn waiting Blue 2 3e531b415203d657
 vpn retyped Blue 1 ac6c69cdf63b2b07
 vpn retyped Blue 2 a56320aaab1573ad
 vpn waiting Glass 1 311dad3813185451

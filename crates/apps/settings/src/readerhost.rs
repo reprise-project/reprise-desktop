@@ -1,4 +1,4 @@
-//! The Magnifier & Filters page's screen reader check boxes. Whether Orca is installed and running
+//! The Magnifier and Filters page's screen reader check boxes. Whether Orca is installed and running
 //! is read off the loop while the page shows, again every [`POLL`]; both boxes act at once.
 
 use crate::registry::{self, Page};

@@ -1905,7 +1905,7 @@ mod tests {
         assert!(enabled);
         assert_eq!(
             label,
-            "Text size on the Text & Keys page enlarges all text."
+            "Text size on the Text and Keys page enlarges all text."
         );
     }
 
@@ -1984,7 +1984,7 @@ mod tests {
         let mut d = Display::with_heads(vec![h]);
         d.sensor = Some(false);
         let groups: &[(&str, &[pagelist::Item])] =
-            &[("Display & Sound", &[pagelist::Item::Page("Display")])];
+            &[("Display and Sound", &[pagelist::Item::Page("Display")])];
         for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
             let theme = reprisekit::interfaces::theme_for(i);
             let text = TextRenderer::load(&theme.fonts);
@@ -2026,7 +2026,7 @@ mod tests {
         d.set_profiles(vec![listed("/p/dell.icc", long)], Vec::new());
         d.pick_profile(1);
         let groups: &[(&str, &[pagelist::Item])] =
-            &[("Display & Sound", &[pagelist::Item::Page("Display")])];
+            &[("Display and Sound", &[pagelist::Item::Page("Display")])];
         for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
             let theme = reprisekit::interfaces::theme_for(i);
             let text = TextRenderer::load(&theme.fonts);
@@ -2084,7 +2084,7 @@ mod tests {
     fn a_read_moves_the_pick_and_the_rebuild_keeps_the_focus() {
         let mut d = Display::with_heads(vec![test_head("DP-1")]);
         let groups: &[(&str, &[pagelist::Item])] =
-            &[("Display & Sound", &[pagelist::Item::Page("Display")])];
+            &[("Display and Sound", &[pagelist::Item::Page("Display")])];
         let mut sheet =
             PropSheet::with_list(groups, vec![page(&d, Area::MIN)], crate::pages::CLIENT);
         sheet.pages[0].set_track(MODE, 0);

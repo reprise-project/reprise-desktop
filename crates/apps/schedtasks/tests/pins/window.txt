@@ -5,7 +5,7 @@ new task Classic a7f7c5b148e230c3
 window Blue 6d2c00dea948221a
 properties Blue cda91d077b8eea86
 output Blue 2347498e487862f6
-new task Blue 04796adcc335cab0
+new task Blue a654d71398e8d010
 window Glass 5bc101b8ea1952d0
 properties Glass c049155ab29aec35
 output Glass 98bdc41e12626a8d

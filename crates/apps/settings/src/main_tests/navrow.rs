@@ -118,7 +118,7 @@ fn a_crumb_or_a_typed_name_opens_a_page_and_other_text_is_searched_for() {
     );
     a.nav_go("mouse");
     assert_eq!(registry::open(&a.sheet), Page::Mouse);
-    a.nav_go("Control Panel\\Display & Sound\\Night Light");
+    a.nav_go("Control Panel\\Display and Sound\\Night Light");
     assert_eq!(registry::open(&a.sheet), Page::NightLight);
     let bluetooth = a.nav_go("Bluetooth");
     assert!(bluetooth.spawn.is_empty(), "typed text starts no program");
