@@ -226,6 +226,10 @@ sticky-keys-77 16 74e18a76dd9c65e0
 sticky-keys-77 20 5a3d30314e377150
 sticky-keys-77 24 6e32d064c868f334
 sticky-keys-77 32 13ab76d58e6ccb4e
+sticky-keys-1+locked 16 2f646df12096695a
+sticky-keys-1+locked 20 968e74a560c4bf18
+sticky-keys-1+locked 24 906094f92c75ac41
+sticky-keys-1+locked 32 8ac00c0c2a8d556a
 displays 16 0ac1809232c5d91f
 displays 20 6927f0b742b1df04
 displays 24 308d9a077b274ec3

@@ -385,7 +385,8 @@ pub(crate) fn draw_taskbar_on(
             if let Some((_, (x, _))) = badge {
                 label = crate::taskbar::label_before_badge(label, x, s);
             }
-            let title = text.ellipsize_showing(&task.title, label.width, false, size);
+            let title =
+                text.ellipsize_showing_keeping(&task.title, task.keep, label.width, false, size);
             title.map(|t| (label, t))
         });
         let narrow = r.width < (lb.icon_x + lb.icon_box) * s;

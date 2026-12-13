@@ -2186,6 +2186,33 @@ impl TextRenderer {
         bold: bool,
         size_px: u32,
     ) -> Option<Cut<'t>> {
+        self.ellipsize_showing_keeping(text, 0, width, bold, size_px)
+    }
+
+    /// [`TextRenderer::ellipsize_showing`] with the last `keep` bytes of `text` kept whole, as
+    /// [`TextRenderer::ellipsize_keeping`] does. When fewer than [`LEAST_SHOWN`] characters of the
+    /// start would show before the dots, the tail gives way and `text` is cut from its end.
+    pub fn ellipsize_showing_keeping<'t>(
+        &self,
+        text: &'t str,
+        keep: usize,
+        width: i32,
+        bold: bool,
+        size_px: u32,
+    ) -> Option<Cut<'t>> {
+        let tail = text.get(text.len().saturating_sub(keep)..).unwrap_or("");
+        if !tail.is_empty() {
+            let cut = self.ellipsize_keeping(text, keep, width, bold, size_px);
+            let start = match &cut.text {
+                std::borrow::Cow::Borrowed(_) => return Some(cut),
+                std::borrow::Cow::Owned(s) => {
+                    s.strip_suffix(tail).and_then(|h| h.strip_suffix("..."))
+                }
+            };
+            if start.is_some_and(|h| h.graphemes(true).count() >= LEAST_SHOWN) {
+                return Some(cut);
+            }
+        }
         let cut = self.ellipsize(text, width, bold, size_px);
         if let std::borrow::Cow::Owned(s) = &cut.text {
             let kept = s.strip_suffix("...").unwrap_or_default();

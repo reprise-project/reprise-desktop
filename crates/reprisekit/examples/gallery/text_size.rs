@@ -201,6 +201,7 @@ fn text_size_taskbar(theme: &Theme, text: &TextRenderer, width: i32) -> Canvas {
                 attention: Attention::None,
                 icon: None,
                 glow: None,
+                keep: 0,
             })
             .collect(),
         tray_icons: vec![None],

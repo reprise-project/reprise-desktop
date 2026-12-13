@@ -195,8 +195,18 @@ fn rows() -> Vec<Vec<TrayArt>> {
         TrayArt::Updates(Updates::Urgent),
         TrayArt::Updates(Updates::Restart),
         TrayArt::Updates(Updates::LogOff),
-        TrayArt::StickyKeys { held: 0 },
-        TrayArt::StickyKeys { held: 1 | 64 },
+        TrayArt::StickyKeys {
+            held: 0,
+            locked: false,
+        },
+        TrayArt::StickyKeys {
+            held: 1 | 64,
+            locked: false,
+        },
+        TrayArt::StickyKeys {
+            held: 1 | 4,
+            locked: true,
+        },
     ];
     for pick in [MouseButton::Left, MouseButton::Middle, MouseButton::Right] {
         own.push(TrayArt::MouseKeys {

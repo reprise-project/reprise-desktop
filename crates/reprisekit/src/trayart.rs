@@ -23,9 +23,11 @@ pub enum TrayArt {
     Updates(Updates),
     /// A removable drive can be stopped safely.
     Eject,
-    /// The StickyKeys cell; `held` in wlr modifier bits (Shift 1, Ctrl 4, Alt 8, Super 64).
+    /// The StickyKeys cell; `held` in wlr modifier bits (Shift 1, Ctrl 4, Alt 8, Super 64),
+    /// `locked` while one of them stays down past the next key.
     StickyKeys {
         held: u32,
+        locked: bool,
     },
     /// MouseKeys; `paused` while Num Lock is off and MouseKeys waits for it.
     MouseKeys {
@@ -166,7 +168,9 @@ impl TrayArt {
             TrayArt::Printer { error } => format!("printer{}", flag(error, "error")),
             TrayArt::Updates(u) => format!("updates-{}", word(&UPDATES, u)),
             TrayArt::Eject => "eject".into(),
-            TrayArt::StickyKeys { held } => format!("sticky-keys-{held}"),
+            TrayArt::StickyKeys { held, locked } => {
+                format!("sticky-keys-{held}{}", flag(locked, "locked"))
+            }
             TrayArt::MouseKeys { pick, held, paused } => format!(
                 "mouse-keys-{}{}{}",
                 word(&BUTTONS, pick),
@@ -271,7 +275,11 @@ impl TrayArt {
         }
         if let Some(rest) = name.strip_prefix("sticky-keys-") {
             let held = number(rest)?;
-            return flags.is_empty().then_some(TrayArt::StickyKeys { held });
+            let has = takes(&["locked"])?;
+            return Some(TrayArt::StickyKeys {
+                held,
+                locked: has("locked"),
+            });
         }
         let art = match name {
             "printer" => {
@@ -431,9 +439,17 @@ pub(crate) fn every() -> Vec<TrayArt> {
         TrayArt::Printer { error: false },
         TrayArt::Printer { error: true },
         TrayArt::Eject,
-        TrayArt::StickyKeys { held: 0 },
+        TrayArt::StickyKeys {
+            held: 0,
+            locked: false,
+        },
         TrayArt::StickyKeys {
             held: 1 | 4 | 8 | 64,
+            locked: false,
+        },
+        TrayArt::StickyKeys {
+            held: 1,
+            locked: true,
         },
         TrayArt::Displays { warm: false },
         TrayArt::Displays { warm: true },
@@ -547,6 +563,7 @@ mod tests {
             "volume-loud",
             "updates-",
             "mouse-keys-left+dnd",
+            "sticky-keys-1+vpn",
             "audio-volume-high",
             &"x".repeat(MAX_ID + 1),
         ] {

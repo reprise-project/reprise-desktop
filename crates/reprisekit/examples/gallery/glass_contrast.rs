@@ -193,6 +193,7 @@ fn contrast_row(style: Style, c: Contrast, n: i32) -> Canvas {
         attention,
         icon: None,
         glow: None,
+        keep: 0,
     };
     let state = TaskbarState {
         tasks: vec![

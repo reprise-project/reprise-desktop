@@ -1117,6 +1117,7 @@ mod tests {
             attention: Attention::None,
             icon: None,
             glow: None,
+            keep: 0,
         };
         let base = || {
             let mut st = empty_taskbar_state();
@@ -1365,6 +1366,7 @@ mod tests {
                     attention: Default::default(),
                     icon: None,
                     glow: None,
+                    keep: 0,
                 })
                 .collect();
             st.tray_icons = vec![None];
@@ -1928,6 +1930,7 @@ mod tests {
                             attention: crate::taskbar::Attention::None,
                             icon: Some(icon.clone()),
                             glow: None,
+                            keep: 0,
                         })
                         .collect();
                     let mut c = Canvas::new(l.width as u32, l.height as u32);
@@ -2009,6 +2012,7 @@ mod tests {
                                 attention: crate::taskbar::Attention::None,
                                 icon: Some(icon.clone()),
                                 glow: None,
+                                keep: 0,
                             })
                             .collect();
                         let mut c = Canvas::new(l.width as u32, l.height as u32);
@@ -2085,6 +2089,7 @@ mod tests {
                 attention: crate::taskbar::Attention::None,
                 icon: None,
                 glow: None,
+                keep: 0,
             })
             .collect();
             for s in [1, 2] {
@@ -2135,6 +2140,7 @@ mod tests {
                     attention: crate::taskbar::Attention::None,
                     icon: None,
                     glow: None,
+                    keep: 0,
                 })
                 .collect();
             for s in [1, 2] {
@@ -2266,6 +2272,7 @@ mod tests {
                             attention: crate::taskbar::Attention::None,
                             icon,
                             glow: None,
+                            keep: 0,
                         })
                         .collect();
                     let mut c = Canvas::new(l.width as u32, l.height as u32);

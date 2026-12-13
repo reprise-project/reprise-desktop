@@ -594,6 +594,33 @@ pub(crate) fn title_lines(
     lines
 }
 
+/// The close box of a bubble `w` wide: the look's, or Classic's 11x11 round a 7x7 cross, at the
+/// bubble's top right. It and its cross grow with the text like the other small controls.
+fn close_box(look: Option<&BalloonLook>, w: i32, theme: &Theme) -> Rect {
+    let s = theme.scale.max(1);
+    let u = s * theme.text.small();
+    match look {
+        Some(b) => {
+            let (cx, cy, cw, ch) = b.close;
+            Rect::new(w - (cx - cw) * s - cw * u, cy * s, cw * u, ch * u)
+        }
+        None => {
+            let pad = NOTIFY_PAD * s;
+            Rect::new(w - pad + s - 11 * u, pad - s, 11 * u, 11 * u)
+        }
+    }
+}
+
+/// Where the title ends: 4 px short of the look's `close` box, or of Classic's cross in it.
+fn title_end(look: Option<&BalloonLook>, close: Rect, theme: &Theme) -> i32 {
+    let s = theme.scale.max(1);
+    let inset = match look {
+        Some(_) => 0,
+        None => 2 * s * theme.text.small(),
+    };
+    close.x + inset - 4 * s
+}
+
 /// Lay out the balloon for `title`, `body` and the action labels `actions`
 /// (every one but the body's own action). The first [`NOTIFY_BUTTONS`] get a
 /// button each, right-aligned under the body; more put a "..." button at the
@@ -647,30 +674,25 @@ pub fn notify_layout(
     // The icon, the text's left edge and width, the title's box and
     // size, the body's first line and pitch, the room under the body,
     // the close box, the tail's length and the shadow's reach.
-    let (icon_at, text_x, text_w, title_px, line_h, close, tail_h, shadow) = match &look {
-        Some(b) => {
-            let (cx, cy, cw, ch) = b.close;
-            (
-                (b.icon_at.0 * s, b.icon_at.1 * s),
-                b.text_x * s,
-                w - (b.text_x + b.right) * s,
-                b.title_px * s as u32,
-                b.line_h * s,
-                Rect::new(w - cx * s, cy * s, cw * s, ch * s),
-                b.tail.2 * s,
-                b.shadow.map_or(0, |_| BalloonShadow::REACH * s),
-            )
-        }
+    let close = close_box(look.as_ref(), w, theme);
+    let (icon_at, text_x, text_w, title_px, line_h, tail_h, shadow) = match &look {
+        Some(b) => (
+            (b.icon_at.0 * s, b.icon_at.1 * s),
+            b.text_x * s,
+            w - (b.text_x + b.right) * s,
+            b.title_px * s as u32,
+            b.line_h * s,
+            b.tail.2 * s,
+            b.shadow.map_or(0, |_| BalloonShadow::REACH * s),
+        ),
         None => {
             let text_x = pad + theme.icon_size() + pad;
-            let (cx, cy) = (w - pad - 8 * s, pad + s);
             (
                 (pad, pad),
                 text_x,
                 w - text_x - pad,
                 size,
                 size as i32 + 4 * s,
-                Rect::new(cx - 2 * s, cy - 2 * s, 11 * s, 11 * s),
                 NOTIFY_TAIL_H * s,
                 0,
             )
@@ -679,15 +701,11 @@ pub fn notify_layout(
     let mut lines = wrap(text, body, text_w, size);
     lines.truncate(NOTIFY_BODY_LINES);
     let n = lines.len().max(1) as i32;
-    // Classic's title leaves 12 px for the 7x7 close cross at the far
-    // top-right; a look's ends 4 px short of its close box. Each title line
-    // past the first moves the body down a title line.
+    // Each title line past the first moves the body down a title line.
+    let tw = title_end(look.as_ref(), close, theme) - text_x;
     let title_box = match &look {
-        Some(b) => {
-            let tw = close.x - 4 * s - text_x;
-            Rect::new(text_x, b.title_y * s, tw, (b.title_px as i32 + 4) * s)
-        }
-        None => Rect::new(text_x, pad, text_w - 12 * s, line_h),
+        Some(b) => Rect::new(text_x, b.title_y * s, tw, (b.title_px as i32 + 4) * s),
+        None => Rect::new(text_x, pad, tw, line_h),
     };
     let title = title_lines(text, title, title_box.width, look.is_none(), title_px);
     let more_title = (title.len() as i32 - 1) * title_box.height;
@@ -782,18 +800,12 @@ fn notify_width(
         theme.text.len(NOTIFY_W) * s,
         theme.text.len(NOTIFY_MIN_W) * s,
     );
-    // The text's left edge, its right margin, the title's right margin past the close box, and
-    // the title's face.
-    let (text_x, right, title_right, title_px, bold) = match look {
-        Some(b) => (
-            b.text_x * s,
-            b.right * s,
-            (b.close.0 + 4) * s,
-            b.title_px * s as u32,
-            false,
-        ),
-        None => (pad + theme.icon_size() + pad, pad, pad + 12 * s, size, true),
+    // The text's left edge, its right margin and the title's face.
+    let (text_x, right, title_px, bold) = match look {
+        Some(b) => (b.text_x * s, b.right * s, b.title_px * s as u32, false),
+        None => (pad + theme.icon_size() + pad, pad, size, true),
     };
+    let title_right = -title_end(look, close_box(look, 0, theme), theme);
     let mut lines = wrap(text, body, most - text_x - right, size);
     lines.truncate(NOTIFY_BODY_LINES);
     let widest = (lines.iter())
@@ -1040,7 +1052,8 @@ pub fn draw_notify_balloon(
             };
             styled::balloon::draw_bubble(b, &mut c, bubble, tail, s);
             let lit = hot == Some(NotifyHit::Close);
-            styled::balloon::draw_close(st, b, &mut c, lay.close, lit, s);
+            let u = s * theme.text.small();
+            styled::balloon::draw_close(st, b, &mut c, lay.close, lit, s, u);
             (b.title, b.text)
         }
         _ => {
@@ -1065,10 +1078,11 @@ pub fn draw_notify_balloon(
             // Open the body's border where the tail joins it.
             let seam = if top > 0 { top } else { body_h - s };
             c.fill_rect(Rect::new(x0 + s, seam, tail_w - 2 * s, s), bg);
-            let (cx, cy) = (w - pad - 8 * s, top + pad + s);
+            let u = s * theme.text.small();
+            let (cx, cy) = (lay.close.x + 2 * u, lay.close.y + 2 * u);
             for i in 0..7 {
-                c.fill_rect(Rect::new(cx + i * s, cy + i * s, s, s), ink);
-                c.fill_rect(Rect::new(cx + (6 - i) * s, cy + i * s, s, s), ink);
+                c.fill_rect(Rect::new(cx + i * u, cy + i * u, u, u), ink);
+                c.fill_rect(Rect::new(cx + (6 - i) * u, cy + i * u, u, u), ink);
             }
             (ink, ink)
         }

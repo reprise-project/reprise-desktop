@@ -63,6 +63,7 @@ fn drawing_basics() {
                 attention: crate::taskbar::Attention::None,
                 icon: None,
                 glow: None,
+                keep: 0,
             },
             TaskEntry {
                 title: "Two".into(),
@@ -70,6 +71,7 @@ fn drawing_basics() {
                 attention: crate::taskbar::Attention::None,
                 icon: None,
                 glow: None,
+                keep: 0,
             },
         ],
         tray_icons: vec![],
@@ -156,6 +158,7 @@ fn a_150_percent_bar_grows_around_its_titles_and_clock() {
             attention: crate::taskbar::Attention::None,
             icon: None,
             glow: None,
+            keep: 0,
         }],
         tray_icons: vec![],
         meter: None,
@@ -239,6 +242,7 @@ fn drawing_at_scale_two_is_twice_the_pixels() {
             attention: crate::taskbar::Attention::None,
             icon: None,
             glow: None,
+            keep: 0,
         }],
         tray_icons: vec![],
         meter: None,
@@ -295,6 +299,7 @@ fn a_pinned_app_without_windows_is_a_bare_icon() {
         attention: crate::taskbar::Attention::None,
         icon: None,
         glow: None,
+        keep: 0,
     };
     let mut state = TaskbarState {
         start_pressed: false,
@@ -398,6 +403,7 @@ fn an_attention_button_is_pushed_in_the_selection_colours_while_lit() {
             attention,
             icon: None,
             glow: None,
+            keep: 0,
         }],
         tray_icons: vec![],
         meter: None,
@@ -929,6 +935,7 @@ fn the_show_desktop_strip_is_a_thin_raised_button_after_the_clock() {
                 attention: crate::taskbar::Attention::None,
                 icon: None,
                 glow: None,
+                keep: 0,
             }],
             tray_icons: vec![],
             meter: None,
@@ -1007,6 +1014,7 @@ fn classic_row(
                 attention: crate::taskbar::Attention::None,
                 icon: None,
                 glow: None,
+                keep: 0,
             })
             .collect(),
         tray_icons: vec![],
@@ -1123,6 +1131,7 @@ fn classic_bar_on(edge: Edge, chevron: bool) -> (Canvas, TaskbarLayout) {
         attention: crate::taskbar::Attention::None,
         icon: None,
         glow: None,
+        keep: 0,
     };
     let state = TaskbarState {
         start_pressed: false,
@@ -1414,6 +1423,7 @@ fn classic_side_with(
         attention: crate::taskbar::Attention::None,
         icon: None,
         glow: None,
+        keep: 0,
     };
     let state = TaskbarState {
         start_pressed: false,
@@ -1658,6 +1668,7 @@ fn classic_popup_cells(
                 attention: crate::taskbar::Attention::None,
                 icon: None,
                 glow: None,
+                keep: 0,
             })
             .collect(),
         tray_icons: vec![None],

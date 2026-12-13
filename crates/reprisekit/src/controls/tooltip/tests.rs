@@ -236,6 +236,42 @@ fn a_grown_tip_pitches_its_lines_with_the_text() {
 }
 
 #[test]
+fn a_notify_balloons_close_box_grows_with_the_text_from_its_corner() {
+    use crate::interface::Interface;
+    let text = TextRenderer::load(&FontConfig::default());
+    let lay = |theme: &Theme| {
+        notify_layout(
+            theme,
+            &text,
+            "MouseKeys is on",
+            "On.",
+            &[],
+            &[],
+            None,
+            false,
+        )
+    };
+    let classic = lay(&Theme::default());
+    assert_eq!((classic.close.width, classic.close.height), (11, 11));
+    for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        let base = crate::interfaces::theme_for(i);
+        let (one, two) = (lay(&base), lay(&base.with_text_size(200)));
+        assert_eq!(two.close.width, 2 * one.close.width, "{i:?}");
+        assert_eq!(two.close.height, 2 * one.close.height, "{i:?}");
+        let margin = |l: &NotifyLayout| (l.bubble_w - l.close.right(), l.close.y);
+        assert_eq!(
+            margin(&two),
+            margin(&one),
+            "{i:?}: the corner keeps its margins"
+        );
+        assert!(
+            two.title_box.right() < two.close.x + 4,
+            "{i:?}: the title stops short of it"
+        );
+    }
+}
+
+#[test]
 fn a_grown_balloon_tip_grows_its_title_and_lines() {
     let text = TextRenderer::load(&FontConfig::default());
     let body = "Closes your programs.";

@@ -651,7 +651,12 @@ misc-aid-slow-shortcut = Holding the right { $shift } key for eight seconds
 misc-aid-mouse-shortcut = Left { $alt }+left { $shift }+{ $num_lock }
 misc-aid-sticky-what = { $shift }, { $ctrl }, { $alt } and the { $super_key } key work one key at a time.
 misc-aid-slow-what = A key counts only once it has been held down for a moment.
-misc-aid-mouse-what = The keypad moves the pointer. Hold { $ctrl } to go faster or { $shift } to creep.
+# $state is paused while MouseKeys waits for Num Lock, else active
+misc-aid-mouse-what =
+    { $state ->
+        [paused] Press { $num_lock } to start: the keypad then moves the pointer. Hold { $ctrl } to go faster or { $shift } to creep.
+       *[active] The keypad moves the pointer. Hold { $ctrl } to go faster or { $shift } to creep.
+    }
 # $what is the aid's description, $keys the shortcut that turns it off
 misc-aid-on-body-shortcut = { $what } { $keys } turns it off.
 misc-aid-off-body-shortcut = { $keys } turns it on again.

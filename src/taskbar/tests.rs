@@ -1524,6 +1524,7 @@ fn a_dialogs_button_draws_as_a_task_button() {
         attention: reprisekit::taskbar::Attention::None,
         icon: None,
         glow: None,
+        keep: 0,
     };
     let draw = |active: bool| {
         let state = TaskbarState {
@@ -1762,6 +1763,11 @@ fn jump_lists_follow_what_the_button_stands_for() {
 }
 
 #[test]
+fn a_group_title_keeps_its_window_count_whole() {
+    assert_eq!(group_title("Explorer", 4), ("Explorer (4)".to_string(), 4));
+}
+
+#[test]
 fn a_window_list_moves_the_group_only_with_several_desktops() {
     use WindowListRow::*;
     let titles = ["a", "b"].map(String::from);
@@ -1778,7 +1784,7 @@ fn a_window_list_moves_the_group_only_with_several_desktops() {
         ]
     );
     assert!(
-        matches!(&items[4], MenuItem::Entry { submenu: true, label, .. } if label == "Move to desktop")
+        matches!(&items[4], MenuItem::Entry { submenu: true, label, .. } if label == "Move to Desktop")
     );
     let (_, rows) = window_list(&titles, 1, false);
     assert_eq!(rows[3..], [Some(Minimize), Some(Close)]);

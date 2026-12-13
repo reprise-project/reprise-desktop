@@ -76,6 +76,8 @@ pub struct TaskEntry {
     pub icon: Option<Arc<Canvas>>,
     /// None for an icon without a hue.
     pub glow: Option<Color>,
+    /// Bytes at the end of `title` a cut keeps whole: a group's window count.
+    pub keep: usize,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

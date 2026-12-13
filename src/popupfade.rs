@@ -154,11 +154,16 @@ pub fn output_gone(state: &mut State, output: &Output) {
     }
 }
 
-/// Ends every fade at once: a reload may have turned fades off or changed the look.
-pub fn end_all(state: &mut State) {
+/// Ends every fade out at once: a still of the screen taken next shows none of the closed popups.
+pub fn end_leaving(state: &mut State) {
     for l in std::mem::take(&mut state.popup_fades.leaving) {
         finish(state, l);
     }
+}
+
+/// Ends every fade at once: a reload may have turned fades off or changed the look.
+pub fn end_all(state: &mut State) {
+    end_leaving(state);
     for a in std::mem::take(&mut state.popup_fades.arriving) {
         state.scene.set_opacity(a.tree, 1.0);
         crate::backend::schedule(state, &a.output);

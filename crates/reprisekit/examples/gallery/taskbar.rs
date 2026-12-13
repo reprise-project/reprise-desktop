@@ -56,6 +56,7 @@ pub fn render_task_progress(scale: i32) -> Canvas {
                 attention: reprisekit::taskbar::Attention::None,
                 icon: None,
                 glow: None,
+                keep: 0,
             };
             let state = TaskbarState {
                 tasks: vec![task("Copying..."), task("Moving..."), task("Notepad")],
@@ -143,6 +144,7 @@ pub fn render_task_fade(scale: i32) -> Canvas {
                     attention: reprisekit::taskbar::Attention::None,
                     icon: None,
                     glow: None,
+                    keep: 0,
                 })
                 .collect(),
             clock: "3:45 PM".into(),
@@ -261,6 +263,7 @@ pub fn render_task_attention(scale: i32) -> Canvas {
                     crate::interfaces::tray_cell(theme, TrayArt::Sharing, theme.icon_size()).into(),
                 ),
                 glow: None,
+                keep: 0,
             };
             let state = TaskbarState {
                 tasks: vec![
@@ -339,6 +342,7 @@ pub fn render_onyx_taskbar(scale: i32) -> Canvas {
         attention,
         icon: Some(crate::interfaces::tray_cell(theme, TrayArt::Sharing, theme.icon_size()).into()),
         glow: None,
+        keep: 0,
     };
     let mut rows: Vec<Canvas> = Vec::new();
     for theme in &themes {
@@ -463,6 +467,7 @@ pub fn render_taskbar_top() -> Canvas {
             attention: reprisekit::taskbar::Attention::None,
             icon: Some(icon.into()),
             glow: None,
+            keep: 0,
         };
         let state = TaskbarState {
             start_pressed: false,
@@ -558,6 +563,7 @@ pub fn render_taskbar_edges() -> Canvas {
         attention: reprisekit::taskbar::Attention::None,
         icon: Some(icon.into()),
         glow: None,
+        keep: 0,
     };
     let state = |quick: usize, two_lines: bool, icon_px: i32| TaskbarState {
         start_pressed: false,
@@ -789,6 +795,7 @@ pub fn render_taskbar_cells() -> Canvas {
                         .into(),
                 ),
                 glow: None,
+                keep: 0,
             })
             .collect(),
         tray_icons: vec![Some(
@@ -1507,6 +1514,7 @@ pub fn render_taskbar_keys() -> Canvas {
                             crate::interfaces::tray_cell(&theme, TrayArt::Sharing, icon_px).into(),
                         ),
                         glow: None,
+                        keep: 0,
                     })
                     .collect(),
                 tray_icons: vec![Some(
@@ -1807,6 +1815,7 @@ pub fn render_taskbar_rows(n: i32) -> Canvas {
                         attention: Attention::None,
                         icon: None,
                         glow: None,
+                        keep: 0,
                     })
                     .collect(),
                 tray_icons: [
