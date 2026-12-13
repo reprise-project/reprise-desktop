@@ -38,7 +38,7 @@ pub const DEFAULT_ACTION: &str = "default";
 pub const INLINE_REPLY: &str = "inline-reply";
 
 /// What a balloon plays when its sender names no sound.
-pub const DEFAULT_SOUND: &str = "message-new-instant";
+pub const DEFAULT_SOUND: &str = repriseaudio::sounds::Event::Notification.names()[0];
 
 pub fn actions(raw: &[String]) -> Vec<(String, String)> {
     let mut out: Vec<(String, String)> = Vec::new();

@@ -70,6 +70,7 @@ mod saverpage;
 mod searchhost;
 mod shortcutdlg;
 mod sidelists;
+mod soundhost;
 mod tablethost;
 mod tabletpage;
 mod thunderbolthost;
@@ -593,6 +594,9 @@ struct SettingsApp {
     login_files: loginhost::Files,
     login_source: fn() -> repriselogin::users::Source,
     login_run: loginhost::Run,
+    /// What each event plays from each installed sound theme ([`homeread::Themes`]).
+    sound_events: HashMap<String, repriseaudio::sounds::EventSounds>,
+    sound_player: soundhost::Player,
     login_users: Option<Receiver<Vec<String>>>,
     login_job: Option<loginhost::Saving>,
     /// The page's next read of the front's fingerprint.
@@ -1052,6 +1056,8 @@ impl SettingsApp {
             login_files: loginhost::Files::default(),
             login_source: loginhost::machine_users,
             login_run: loginhost::pkexec,
+            sound_events: themes.sound_events.clone(),
+            sound_player: repriseaudio::sounds::play,
             login_users: None,
             login_job: None,
             login_poll: None,

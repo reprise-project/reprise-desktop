@@ -192,6 +192,7 @@ impl SettingsApp {
 
     pub(crate) fn sync_apply(&mut self) {
         self.sync_remove();
+        self.show_sound_events();
         self.sync_shortcut_buttons();
         self.follow_away();
         self.sync_forget();

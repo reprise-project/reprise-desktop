@@ -2152,3 +2152,139 @@ fn browse_on_the_font_boxes_picks_an_installed_family_for_each() {
     assert!(a.font_dlg.is_none(), "closing is Cancel");
     assert_eq!(a.want.font_shell_dlg, families[second]);
 }
+
+thread_local! {
+    static PLAYED: std::cell::RefCell<Vec<(repriseaudio::sounds::Sound, String)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+fn record_sound(sound: repriseaudio::sounds::Sound, theme: String) {
+    PLAYED.with_borrow_mut(|p| p.push((sound, theme)));
+}
+
+fn pick_sound_theme(a: &mut SettingsApp, theme: &str) {
+    let p = Page::Sound.index();
+    if let Some(form::Control::Combo(c)) = a.sheet.pages[p]
+        .item_mut("sound_theme")
+        .map(|i| &mut i.control)
+    {
+        c.selected = c.items.iter().position(|i| i.text == theme).unwrap();
+    }
+    a.sheet_event(propsheet::Event::Page(
+        p,
+        form::Event::Changed("sound_theme"),
+    ));
+}
+
+fn play_lit(a: &SettingsApp) -> bool {
+    match &a.sheet.pages[Page::Sound.index()]
+        .item(pages::SOUND_PLAY)
+        .unwrap()
+        .control
+    {
+        form::Control::Button { enabled, .. } => *enabled,
+        c => panic!("Play is a button, not {c:?}"),
+    }
+}
+
+/// Play asks for the selected event's first name the picked, unapplied theme has, from that
+/// theme, while desktop event sounds are off too; a theme without the event greys Play.
+#[test]
+fn play_asks_for_the_selected_events_sound_from_the_picked_theme() {
+    use repriseaudio::sounds::{Event, Sound};
+    let mut a = app("sound-play");
+    a.sound_player = record_sound;
+    let root = tmp("sound-play-themes");
+    for f in [
+        "deep/stereo/service-login.oga",
+        "deep/stereo/dialog-warning.oga",
+        "ocean/index.theme",
+    ] {
+        let path = root.join(f);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, "").unwrap();
+    }
+    a.themes_read(&homeread::Themes::sounds_in(std::slice::from_ref(&root)));
+    std::fs::remove_dir_all(&root).unwrap();
+    let p = Page::Sound.index();
+
+    pick_sound_theme(&mut a, "deep");
+    assert_eq!(a.want.sound_theme, "deep");
+    a.sheet.pages[p].set_check("sound_events", false);
+    a.sheet_event(propsheet::Event::Page(
+        p,
+        form::Event::Changed("sound_events"),
+    ));
+    assert!(!a.want.sound_events);
+    assert!(!play_lit(&a), "nothing selected");
+
+    if let Some(form::Control::ListBox { list, .. }) = a.sheet.pages[p]
+        .item_mut(pages::SOUND_EVENT_LIST)
+        .map(|i| &mut i.control)
+    {
+        list.selected = Some(Event::Error as usize);
+    }
+    a.sheet_event(propsheet::Event::Page(
+        p,
+        form::Event::Changed(pages::SOUND_EVENT_LIST),
+    ));
+    assert!(play_lit(&a));
+    a.sheet_event(propsheet::Event::Page(
+        p,
+        form::Event::Pressed(pages::SOUND_PLAY),
+    ));
+    assert_eq!(
+        PLAYED.take(),
+        [(Sound::Name("dialog-warning".into()), "deep".into())]
+    );
+
+    pick_sound_theme(&mut a, "ocean");
+    assert!(!play_lit(&a), "ocean plays nothing for an error box");
+    a.sheet_event(propsheet::Event::Page(
+        p,
+        form::Event::Pressed(pages::SOUND_PLAY),
+    ));
+    assert_eq!(PLAYED.take(), []);
+}
+
+/// A picked theme that is not installed lights and plays what the fallback theme has, as the
+/// desktop's event sounds do.
+#[test]
+fn a_missing_picked_theme_plays_the_fallback_themes_sounds() {
+    use repriseaudio::sounds::{Event, FALLBACK_THEME, Sound};
+    let mut a = app("sound-missing");
+    a.sound_player = record_sound;
+    a.want.sound_theme = "gone".into();
+    let root = tmp("sound-missing-themes");
+    for f in [
+        &format!("{FALLBACK_THEME}/stereo/dialog-error.oga"),
+        "deep/index.theme",
+    ] {
+        let path = root.join(f);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, "").unwrap();
+    }
+    a.themes_read(&homeread::Themes::sounds_in(std::slice::from_ref(&root)));
+    std::fs::remove_dir_all(&root).unwrap();
+    let p = Page::Sound.index();
+
+    if let Some(form::Control::ListBox { list, .. }) = a.sheet.pages[p]
+        .item_mut(pages::SOUND_EVENT_LIST)
+        .map(|i| &mut i.control)
+    {
+        list.selected = Some(Event::Error as usize);
+    }
+    a.sheet_event(propsheet::Event::Page(
+        p,
+        form::Event::Changed(pages::SOUND_EVENT_LIST),
+    ));
+    assert!(play_lit(&a), "the fallback theme has an error sound");
+    a.sheet_event(propsheet::Event::Page(
+        p,
+        form::Event::Pressed(pages::SOUND_PLAY),
+    ));
+    assert_eq!(
+        PLAYED.take(),
+        [(Sound::Name("dialog-error".into()), "gone".into())]
+    );
+}

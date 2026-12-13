@@ -268,6 +268,7 @@ impl SettingsApp {
                     Reply::redraw_all()
                 }
                 pages::TB_AUTHORIZE | pages::TB_FORGET => self.thunderbolt_pressed(id),
+                pages::SOUND_PLAY => self.play_sound_event(),
                 pages::THUMBS_CLEAR if self.clearing.is_none() => {
                     // Off the loop: a full cache is thousands of files.
                     self.clearing = Some(self.spawn(repriseapp::thumbs::clear_cache));

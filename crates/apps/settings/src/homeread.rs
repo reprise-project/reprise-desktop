@@ -10,6 +10,7 @@ use crate::linkhost::Links;
 use crate::registry::{Page, ThemeRow};
 use crate::{quickpage, winstate};
 use repriseapp::Waker;
+use repriseaudio::sounds::EventSounds;
 use reprisekit::raster::Canvas;
 use reprisexdg::worker::{Answer, Worker};
 use std::collections::HashMap;
@@ -114,6 +115,8 @@ pub(crate) struct Themes {
     pub(crate) qt_tools: bool,
     pub(crate) cursors: Vec<String>,
     pub(crate) sounds: Vec<String>,
+    /// What each event plays from each of `sounds`.
+    pub(crate) sound_events: HashMap<String, EventSounds>,
 }
 
 impl Themes {
@@ -123,7 +126,20 @@ impl Themes {
             gtk: crate::gtk_themes(),
             qt_tools: crate::qt_tools(),
             cursors: crate::cursors::themes(),
-            sounds: repriseaudio::sounds::themes(&repriseaudio::sounds::sound_dirs()),
+            ..Themes::sounds_in(&repriseaudio::sounds::sound_dirs())
+        }
+    }
+
+    /// The sound themes under `dirs` and what each event plays from each.
+    pub(crate) fn sounds_in(dirs: &[std::path::PathBuf]) -> Themes {
+        let sounds = repriseaudio::sounds::themes(dirs);
+        let sound_events = (sounds.iter())
+            .map(|t| (t.clone(), repriseaudio::sounds::event_sounds(dirs, t)))
+            .collect();
+        Themes {
+            sounds,
+            sound_events,
+            ..Themes::default()
         }
     }
 }
@@ -403,6 +419,8 @@ impl SettingsApp {
             crate::pages::write_form(shown, &self.want);
         }
         crate::pages::follow(&mut self.sheet, &self.want);
+        self.sound_events = themes.sound_events.clone();
+        self.show_sound_events();
         // The Sound page's Audio Devices... greys without a shown entry.
         self.show_links();
         self.preview_for = None;

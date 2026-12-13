@@ -125,30 +125,49 @@ pub fn resolve(dirs: &[PathBuf], theme: &str, name: &str) -> Option<PathBuf> {
     }
 }
 
-/// A desktop moment with a sound of its own.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Event {
+/// Declares [`Event`] and its `ALL` from one list, so `ALL` holds every variant and
+/// `event as usize` indexes it.
+macro_rules! events {
+    ($($event:ident),* $(,)?) => {
+        /// A desktop moment with a sound of its own.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub enum Event {
+            $($event),*
+        }
+
+        impl Event {
+            /// Every event, in declaration order.
+            pub const ALL: [Event; [$(stringify!($event)),*].len()] = [$(Event::$event),*];
+        }
+    };
+}
+
+events![
     Login,
     Logout,
+    Notification,
     Error,
     Warning,
+    Bell,
     DeviceAdded,
     DeviceRemoved,
     TrashEmpty,
     ScreenCapture,
     PowerPlug,
     PowerUnplug,
-}
+];
 
 impl Event {
     /// Sound naming spec ids, tried in order: the later ones are what the freedesktop theme
     /// ships for a moment whose own id it lacks.
-    pub fn names(self) -> &'static [&'static str] {
+    pub const fn names(self) -> &'static [&'static str] {
         match self {
             Event::Login => &["desktop-login", "service-login"],
             Event::Logout => &["desktop-logout", "service-logout"],
+            Event::Notification => &["message-new-instant"],
             Event::Error => &["dialog-error", "dialog-warning"],
             Event::Warning => &["dialog-warning"],
+            Event::Bell => &["bell-window-system"],
             Event::DeviceAdded => &["device-added"],
             Event::DeviceRemoved => &["device-removed"],
             Event::TrashEmpty => &["trash-empty"],
@@ -168,8 +187,18 @@ impl Event {
     }
 }
 
-/// The number of [`Event`]s: the last one's index plus one.
-const EVENTS: usize = Event::PowerUnplug as usize + 1;
+const EVENTS: usize = Event::ALL.len();
+
+/// Per event of [`Event::ALL`], the name it plays: the first of its [`Event::names`] that
+/// resolves.
+pub type EventSounds = [Option<&'static str>; EVENTS];
+
+/// What each event plays from `theme` under `dirs`, None where nothing resolves.
+pub fn event_sounds(dirs: &[PathBuf], theme: &str) -> EventSounds {
+    Event::ALL.map(|event| {
+        (event.names().iter().copied()).find(|name| resolve(dirs, theme, name).is_some())
+    })
+}
 
 /// An event comes again within this of its last sound silently, so a burst (a hub's devices, a
 /// run of errors) sounds once.
@@ -343,6 +372,20 @@ mod tests {
         assert_eq!(Event::of_box_icon("dialog-error"), Some(Event::Error));
         assert_eq!(Event::of_box_icon("dialog-warning"), Some(Event::Warning));
         assert_eq!(Event::of_box_icon("dialog-question"), None);
+    }
+
+    #[test]
+    fn each_event_plays_its_first_name_the_theme_resolves() {
+        let root = tree(&[
+            "sys/deep/stereo/service-login.oga",
+            "sys/deep/stereo/dialog-warning.oga",
+        ]);
+        let got = event_sounds(&[root.join("sys")], "deep");
+        let at = |e: Event| got[e as usize];
+        assert_eq!(at(Event::Login), Some("service-login"));
+        assert_eq!(at(Event::Error), Some("dialog-warning"));
+        assert_eq!(at(Event::Warning), Some("dialog-warning"));
+        assert_eq!(got.iter().flatten().count(), 3, "{got:?}");
     }
 
     #[test]
