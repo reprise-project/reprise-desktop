@@ -437,6 +437,17 @@ impl Form {
         self.item(id).map(|it| self.at(it))
     }
 
+    /// The lines note `id` draws in `width` px at `px` through `text`: a host laying out what sits
+    /// under a note that rewraps asks this.
+    pub fn note_rows(&self, id: &str, text: &TextRenderer, width: i32, px: u32) -> Option<usize> {
+        let it = self.item(id)?;
+        let (Control::Lines(lines) | Control::GreyedLines(lines)) = &it.control else {
+            return None;
+        };
+        let text = item_text(text.dialog(self.font), it);
+        Some(shown_note(text, it, lines, width, px).len())
+    }
+
     /// The layout icon list `id` was last drawn with.
     pub(crate) fn icon_list_layout(&self, id: &str) -> Option<iconlist::Layout> {
         let it = self.item(id)?;

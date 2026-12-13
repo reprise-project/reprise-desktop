@@ -434,6 +434,12 @@ fn made(s: &Settings, small_bar: bool, scale: i32) -> crate::style::Style {
             });
         let cs = c.colors();
         let st = st.with_painted(Part::EditBorder, move || fields::contrast_field(&cs, scale));
+        let st = [Part::ListBorder, Part::WellFrame]
+            .into_iter()
+            .fold(st, |st, part| {
+                let cs = c.colors();
+                st.with_painted(part, move || header::contrast_list_border(&cs, scale))
+            });
         let cs = c.colors();
         let st = st.with_painted(Part::SearchClear, move || {
             navrow::contrast_clear(&cs, scale)

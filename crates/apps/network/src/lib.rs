@@ -1486,7 +1486,7 @@ impl NetApp {
                 return Reply::none();
             };
             c.units = ctx.theme.text;
-            c.fit(ctx.size);
+            c.fit(ctx);
             match ev {
                 Event::CloseRequest => chooser::Outcome::Close,
                 Event::Key(k) => c
@@ -2018,7 +2018,7 @@ impl App for NetApp {
         match win {
             CHOOSER => {
                 if let Some(ch) = &mut self.chooser {
-                    ch.fit(ctx.size);
+                    ch.fit(ctx);
                     ch.draw(c, ctx);
                 }
             }

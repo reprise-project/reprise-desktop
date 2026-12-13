@@ -26,9 +26,10 @@ pub const ROW_H: i32 = 52;
 
 const PANE_W: i32 = 180;
 const BODY_X: i32 = PANE_W + 12;
-const BODY_W: i32 = CLIENT.0 - BODY_X - 12;
 const HEAD_Y: i32 = 12;
 const INTRO_Y: i32 = 34;
+/// The rows the intro is laid out for; a narrower body wraps it to more and moves the list down.
+const INTRO_ROWS: i32 = 2;
 const LIST_Y: i32 = 70;
 const BTN_W: i32 = 88;
 const BTN_Y: i32 = CLIENT.1 - 12 - BUTTON_H;
@@ -45,15 +46,21 @@ const fn button_rect(client: (i32, i32)) -> Rect {
     )
 }
 
-/// The list's rect in a `client` at 100%: under the intro, down to above Connect and across to
-/// its right edge, keeping one row however short the client.
-const fn list_rect(client: (i32, i32)) -> Rect {
+/// The heading's and intro's width in a `client` at 100%.
+const fn body_w(client: (i32, i32)) -> i32 {
+    client.0 - BODY_X - 12
+}
+
+/// The list's rect in a `client` at 100%: under the intro's `intro_rows`, down to above Connect
+/// and across to its right edge, keeping one row however short the client.
+const fn list_rect(client: (i32, i32), intro_rows: i32) -> Rect {
     let b = button_rect(client);
-    let h = b.y - (BTN_Y - LIST_H);
+    let y = LIST_Y + (intro_rows - INTRO_ROWS) * LINE_H;
+    let h = b.y - (BTN_Y - LIST_H) - (y - LIST_Y);
     let least = ROW_H + 4;
     Rect::new(
         BODY_X,
-        LIST_Y,
+        y,
         b.x + BTN_W - BODY_X,
         if h > least { h } else { least },
     )
@@ -244,6 +251,8 @@ pub struct Chooser {
     pub units: TextUnits,
     /// The client at 100% the list and Connect are laid out in ([`Chooser::fit`]).
     client: (i32, i32),
+    /// The rows the intro wraps to in that client, at least [`INTRO_ROWS`].
+    intro_rows: i32,
     /// The open row menu; it shows on popups of its own ([`repriseapp::Extended::popup`]).
     pub popup: Option<Popup<RowAct>>,
     /// The pointer is over the list: a refresh keeps the rows in place, so a click lands on the
@@ -288,11 +297,12 @@ impl Chooser {
                 "intro",
                 BODY_X,
                 INTRO_Y,
-                BODY_W,
+                body_w(CLIENT),
                 &intro.lines().collect::<Vec<_>>(),
             )]),
             units,
             client: CLIENT,
+            intro_rows: INTRO_ROWS,
             popup: None,
             held: false,
             pressed: None,
@@ -406,22 +416,32 @@ impl Chooser {
     }
 
     fn list_r(&self) -> Rect {
-        self.units.rect(list_rect(self.client))
+        self.units.rect(list_rect(self.client, self.intro_rows))
     }
 
-    /// Lays the list and Connect out in the window's client `size`: a window the screen holds
-    /// shorter or narrower than [`CLIENT`] grown gives up list rows and width, so Connect stays
-    /// inside it.
-    pub fn fit(&mut self, size: (i32, i32)) {
+    /// Lays the intro, the list and Connect out in the window's client `ctx.size`: a window the
+    /// screen holds shorter or narrower than [`CLIENT`] grown gives up list rows and width, so
+    /// Connect stays inside it, and the intro wraps to the narrower body above the list.
+    pub fn fit(&mut self, ctx: &Ctx) {
         let u = self.units;
         let client = (
-            u.within(size.0).min(CLIENT.0),
-            u.within(size.1).min(CLIENT.1),
+            u.within(ctx.size.0).min(CLIENT.0),
+            u.within(ctx.size.1).min(CLIENT.1),
         );
-        if client == self.client {
+        let px = ctx.theme.fonts.size_px;
+        let width = u
+            .rect(Rect::new(BODY_X, INTRO_Y, body_w(client), LINE_H))
+            .width;
+        let rows = (self.intro.note_rows("intro", &ctx.text, width, px))
+            .map_or(INTRO_ROWS, |n| n as i32)
+            .max(INTRO_ROWS);
+        if let Some(intro) = self.intro.item_mut("intro") {
+            intro.rect = Rect::new(BODY_X, INTRO_Y, body_w(client), rows * LINE_H);
+        }
+        if (client, rows) == (self.client, self.intro_rows) {
             return;
         }
-        self.client = client;
+        (self.client, self.intro_rows) = (client, rows);
         if let Some(it) = self.button.item_mut("connect") {
             it.rect = button_rect(client);
         }
@@ -744,7 +764,7 @@ impl Chooser {
         let u = self.units;
         ctx.text.draw(
             c,
-            u.rect(Rect::new(BODY_X, HEAD_Y, BODY_W, LINE_H)),
+            u.rect(Rect::new(BODY_X, HEAD_Y, body_w(self.client), LINE_H)),
             &tr!("chooser-heading"),
             true,
             cs.window_text,
@@ -794,7 +814,7 @@ impl Chooser {
         taskpane::access(&self.pane, &pl, tree, ROOT);
         let u = self.units;
         let head = access::heading(
-            u.rect(Rect::new(BODY_X, HEAD_Y, BODY_W, LINE_H)),
+            u.rect(Rect::new(BODY_X, HEAD_Y, body_w(self.client), LINE_H)),
             &tr!("chooser-heading"),
         );
         tree.push(ROOT, "heading", head);
@@ -874,14 +894,13 @@ pub fn draw_row(c: &mut Canvas, ctx: &Ctx, p: &Paint, r: Rect, row: &NetRow, sel
         !greyed,
         k,
     );
-    let name_r = ctx
-        .text
-        .line_box(Rect::new(r.x + TEXT_X, name_y, r.width, line_h), true, px);
-    ctx.text
-        .draw(c, name_r, &row.ssid.to_string(), true, ink, Align::Left, px);
+    // The bars take their own column: the lines left of them end a tag gap short.
+    let text_end = bars_x - k * TAG_GAP;
+    let mut name_end = text_end;
     if !row.tag.is_empty() {
         let w = ctx.text.measure(&row.tag, false, px);
-        let tag_x = bars_x - k * TAG_GAP - w;
+        let tag_x = text_end - w;
+        name_end = tag_x - k * (STAR_W + TAG_GAP);
         ctx.text.draw(
             c,
             ctx.text
@@ -894,16 +913,27 @@ pub fn draw_row(c: &mut Canvas, ctx: &Ctx, p: &Paint, r: Rect, row: &NetRow, sel
         );
         sprite(c, tag_x - k * STAR_W, name_y + lift + k * 3, &STAR, ink, k);
     }
+    let name_x = r.x + TEXT_X;
+    let name_w = (name_end - name_x).max(0);
+    let name = row.ssid.to_string();
+    let name = ctx.text.ellipsize(&name, name_w, true, px);
+    let name_r = ctx
+        .text
+        .line_box(Rect::new(name_x, name_y, name_w, line_h), true, px);
+    ctx.text
+        .draw(c, name_r, &name.text, true, ink, Align::Left, px);
     let lock = row.security != nm::Security::Open;
     if lock {
         sprite(c, r.x + TEXT_X, caption_y + lift + k * 2, &PADLOCK, ink, k);
     }
     let cap_x = r.x + TEXT_X + if lock { k * LOCK_W } else { 0 };
+    let cap_w = (text_end - cap_x).max(0);
+    let cap = caption(row.security, row.joinable());
     ctx.text.draw(
         c,
         ctx.text
-            .line_box(Rect::new(cap_x, caption_y, r.width, line_h), false, px),
-        &caption(row.security, row.joinable()),
+            .line_box(Rect::new(cap_x, caption_y, cap_w, line_h), false, px),
+        &ctx.text.ellipsize(&cap, cap_w, false, px).text,
         false,
         ink,
         Align::Left,
@@ -1596,7 +1626,7 @@ mod tests {
         let mut c = Chooser::new(&device(), u);
         let (pane_r, list_r) = c.layout(&ctx);
         assert_eq!(pane_r.width, 2 * PANE_W);
-        assert_eq!(list_r, u.rect(list_rect(CLIENT)));
+        assert_eq!(list_r, u.rect(list_rect(CLIENT, INTRO_ROWS)));
         assert_eq!(c.page(), (list_r.height - 4) / (2 * ROW_H));
         let mut canvas = Canvas::new(ctx.size.0 as u32, ctx.size.1 as u32);
         c.draw(&mut canvas, &ctx);
@@ -1625,7 +1655,7 @@ mod tests {
         let mut c = Chooser::new(&device(), u);
         let tall = c.page();
         let mut canvas = Canvas::new(ctx.size.0 as u32, ctx.size.1 as u32);
-        c.fit(ctx.size);
+        c.fit(&ctx);
         c.draw(&mut canvas, &ctx);
         let (_, list_r) = c.layout(&ctx);
         let btn = c.button.rect("connect").unwrap();
@@ -1640,8 +1670,89 @@ mod tests {
         );
         assert_eq!(list_r.right(), btn.right(), "both end on one column");
         assert!(c.page() < tall, "the list gives up rows");
-        c.fit(full);
+        ctx.size = full;
+        c.fit(&ctx);
         assert_eq!(c.page(), tall, "a full window gets them back");
+    }
+
+    /// At 200% on a 960x540 screen the window comes out narrower than it asked for: the intro
+    /// wraps to the body it got, inside the client, and the list starts under its last line.
+    #[test]
+    fn a_window_cut_narrow_wraps_the_intro_above_the_list() {
+        use reprisekit::interface::Interface;
+        for family in ["Tahoma", "DejaVu Sans"] {
+            for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+                let (mut ctx, mut c) = themed(i, 200, family);
+                if !ctx.text.has_face(family) {
+                    reprisekit::pins::skipped(&format!("no {family} installed"));
+                    continue;
+                }
+                ctx.size = (944, 420);
+                c.fit(&ctx);
+                let mut canvas = Canvas::new(ctx.size.0 as u32, ctx.size.1 as u32);
+                c.draw(&mut canvas, &ctx);
+                let at = format!("{family}, {}", i.as_str());
+                let px = ctx.theme.fonts.size_px;
+                let over = c.intro.overflows(&ctx.text, px);
+                assert_eq!(over, Vec::new(), "{at}: the intro fits the body it got");
+                let intro = c.intro.rect("intro").unwrap();
+                assert!(
+                    intro.right() <= ctx.size.0,
+                    "{at}: the intro {intro:?} ends inside {:?}",
+                    ctx.size
+                );
+                let rows = c
+                    .intro
+                    .note_rows("intro", &ctx.text, intro.width, px)
+                    .unwrap();
+                let bottom = intro.y + rows as i32 * ctx.theme.text.len(LINE_H);
+                let (_, list_r) = c.layout(&ctx);
+                assert!(
+                    bottom <= list_r.y,
+                    "{at}: the list at {list_r:?} starts under the intro's {rows} lines"
+                );
+                let btn = c.button.rect("connect").unwrap();
+                assert!(btn.y > list_r.bottom(), "{at}: Connect clears the list");
+            }
+        }
+    }
+
+    /// At 200% a secured network's caption, too long for its row, ends short of the signal bars:
+    /// the bars' column draws as it does under an open network's shorter caption.
+    #[test]
+    fn the_security_line_ends_short_of_the_signal_bars() {
+        reprisekit::pins::fonts();
+        let (ctx, _) = themed(reprisekit::interface::Interface::Glass, 200, "Tahoma");
+        let base = chooser().rows[0].clone();
+        let row = |security| NetRow {
+            security,
+            tag: String::new(),
+            ..base.clone()
+        };
+        let u = ctx.theme.text;
+        let k = u.small();
+        let r = Rect::new(0, 0, u.len(240), u.len(ROW_H));
+        let column = r.right() - k * (BARS_RIGHT + signalbars::WIDTH + TAG_GAP);
+        let paint = Paint {
+            s: 1,
+            ..ctx.theme.paint()
+        };
+        let draw = |row: &NetRow| {
+            let mut canvas = Canvas::new(r.width as u32, r.height as u32);
+            draw_row(&mut canvas, &ctx, &paint, r, row, false);
+            canvas
+        };
+        let secured = draw(&row(nm::Security::Psk));
+        let open = draw(&row(nm::Security::Open));
+        for y in u.len(CAPTION_Y)..u.len(CAPTION_Y + LINE_H) {
+            for x in column..r.right() {
+                assert_eq!(
+                    secured.get(x, y),
+                    open.get(x, y),
+                    "the bars' column at ({x}, {y}) holds no caption"
+                );
+            }
+        }
     }
 
     /// The chooser at `pct` text size under interface `i`, its text set in `family`.

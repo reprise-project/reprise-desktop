@@ -11,8 +11,8 @@
 //! Start panel's lit right-column row are drawn from geometry: the face (a header item with a
 //! divider in the text colour), outlined in the highlight when hovered, filled with it when held;
 //! the lit row is the face in a ring of the text colour, as a lit left-column row recolours. Text,
-//! address and search fields are drawn flat with an edge in the text colour, widened when lit; the
-//! Start panel's glyphs and rules are solid in the text colour, and items are unboxed. The
+//! address and search fields are drawn flat with an edge in the text colour, widened when lit, and
+//! list frames and wells are a line in it; the Start panel's glyphs and rules are solid in the text colour, and items are unboxed. The
 //! taskbar is the face under a rule, the command bar the face over one; lights and glows are
 //! dropped. Text, menus, panes and popups take the scheme's colours, balloons and notifications
 //! its window colours.
@@ -2467,5 +2467,34 @@ mod tests {
             "a greyed tick reads at 3:1 on its well: {faint:#?}"
         );
         crate::pins::check("glass/contrast_check_box", &got);
+    }
+
+    /// A list's frame and a picture's well are a 1 px line in the window text colour, clear inside.
+    #[test]
+    fn list_frames_and_wells_are_a_line_in_the_window_text() {
+        let mut got = Vec::new();
+        for look in [Style::Glass, Style::Onyx] {
+            for c in Contrast::ALL {
+                let edge = c.colors().window_text.argb();
+                for d in [1, 2] {
+                    let st = style(look, c, d);
+                    for part in [Part::ListBorder, Part::WellFrame] {
+                        let what = format!("{look:?} {} {part:?} @{d}", c.name());
+                        let (frame, k) = rows(&st, part, State::Normal, 0);
+                        let (h, w) = (frame.len() as i32, frame[0].len() as i32);
+                        for (y, row) in (0..).zip(&frame) {
+                            for (x, &p) in (0..).zip(row) {
+                                let line = x.min(y).min(w - 1 - x).min(h - 1 - y) < k;
+                                let want = if line { edge } else { 0 };
+                                assert_eq!(p, want, "{what}: the frame at ({x}, {y})");
+                            }
+                        }
+                        let img = st.part(part).expect("the part is drawn");
+                        got.push((what, crate::pins::fnv(&img.atlas)));
+                    }
+                }
+            }
+        }
+        crate::pins::check("glass/contrast_list_frame", &got);
     }
 }

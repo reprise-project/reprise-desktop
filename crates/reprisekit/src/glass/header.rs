@@ -214,6 +214,15 @@ fn list_border() -> PartImage {
     }
 }
 
+/// The list frame under a High Contrast scheme: the line in the window text colour.
+pub(super) fn contrast_list_border(cs: &crate::theme::ColorScheme, d: i32) -> PartImage {
+    let frames = super::navrow::flat_field(cs, &[State::Normal], (5, 5), None, d);
+    PartImage {
+        border_only: true,
+        ..frames
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
