@@ -107,6 +107,8 @@ pub struct Xwayland {
     /// The untyped override-redirect windows that showed while an X client held the pointer
     /// grab: menus to `menus::dismiss`.
     grabbing: Vec<X11Window>,
+    /// The wait after a scale change for programs to answer the X sizes it kept (`scale`).
+    kept_wait: Option<RegistrationToken>,
 }
 
 /// How long an X server must have run for its death not to count as a failed start.
@@ -153,6 +155,7 @@ impl Xwayland {
             claims: claims::Claims::default(),
             pressed: Vec::new(),
             grabbing: Vec::new(),
+            kept_wait: None,
         }
     }
 
@@ -1137,7 +1140,13 @@ impl XwmHandler for State {
         match self.mapped_x11(&window) {
             Some(id) => {
                 if !self.layout_holds(id) && (cw, ch) != (last.size.w, last.size.h) {
+                    // A commit at a kept X size after the program's own ask is still no size of
+                    // its own.
+                    let kept = self.win(id).and_then(|x| x.x11_kept);
                     self.request_size_kept(id, cw, ch);
+                    if let Some(win) = self.win_mut(id) {
+                        win.x11_kept = kept;
+                    }
                 }
             }
             None => {
