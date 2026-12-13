@@ -1,0 +1,6 @@
+# A hand-over replays the front's accept in the session's reprise-rdp: both run one build.
+post_upgrade() {
+  [ -d /run/systemd/system ] || return 0
+  systemctl daemon-reload
+  systemctl try-restart reprise-login-rdp.service
+}

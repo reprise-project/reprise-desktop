@@ -5,5 +5,7 @@ if [ "$1" = configure ]; then
   systemd-tmpfiles --create reprise-login.conf
   if [ -d /run/systemd/system ]; then
     systemctl daemon-reload
+    # A hand-over replays the front's accept in the session's reprise-rdp: both run one build.
+    [ -n "$2" ] && systemctl try-restart reprise-login-rdp.service || true
   fi
 fi
