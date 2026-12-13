@@ -203,6 +203,17 @@ pub fn menu_row_lit(p: &Paint) -> Color {
     }
 }
 
+/// A greyed label's ink on [`menu_row_lit`]: `gray_text`, or halfway from the row to
+/// `hilight_text` on a dark face where `gray_text` holds under 2:1 on the row.
+pub fn menu_row_lit_greyed(p: &Paint) -> Color {
+    let lit = menu_row_lit(p);
+    let grey = p.cs.gray_text;
+    match classic::widgets::dark_face(p.cs) && grey.contrast(lit) < 2.0 {
+        true => lit.toward(p.cs.hilight_text, 128),
+        false => grey,
+    }
+}
+
 /// A lit popup menu row filling `r`: [`menu_row_lit`], in a 1 px `hilight` frame under flat menus.
 pub fn draw_menu_row_lit(c: &mut Canvas, p: &Paint, r: Rect) {
     c.fill_rect(r, menu_row_lit(p));
