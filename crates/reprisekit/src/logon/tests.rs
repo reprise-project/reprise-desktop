@@ -1040,3 +1040,58 @@ fn the_blue_and_glass_locks_read_out_the_locked_tile_and_their_buttons() {
         }
     }
 }
+
+#[test]
+fn the_caps_lock_notice_is_read_out_only_on_screens_with_a_password_field() {
+    use crate::interfaces::logon::logon_layout;
+    let output = Rect::new(0, 0, 1024, 768);
+    let read_out = |m: &Logon| {
+        let theme = crate::interfaces::theme_for(m.interface);
+        let fonts = TextRenderer::load(&theme.fonts);
+        let l = logon_layout(m, &theme, &fonts, output);
+        let mut tree = Tree::new(ax::node(Role::Window, l.output));
+        access(m, &l, &mut tree);
+        (tree.nodes())
+            .filter(|(_, n)| n.role() == Role::Label)
+            .any(|(_, n)| n.value().is_some_and(|s| s.contains(&text::caps_lock())))
+    };
+    for i in [Interface::Blue, Interface::Glass] {
+        let mut tiles = Logon::new(i, users(2), true, None);
+        tiles.pick_user();
+        tiles.caps_lock = true;
+        assert_eq!(tiles.screen, Screen::Tiles, "{i:?}");
+        assert!(!read_out(&tiles), "{i:?}: the tiles draw no notice");
+        let mut tile = tiles.clone();
+        tile.click(Part::Tile(1));
+        assert!(
+            read_out(&tile),
+            "{i:?}: an open tile draws it under its field"
+        );
+    }
+}
+
+#[test]
+fn glass_tabs_through_the_badge_and_both_power_halves_on_every_screen() {
+    use Part::*;
+    let mut tiles = Logon::new(Interface::Glass, users(2), true, None);
+    tiles.pick_user();
+    tiles.layout = Some("EN".into());
+    assert_eq!(
+        tiles.stops(),
+        [Tile(0), Tile(1), OtherUser, Layout, Power, PowerMenu]
+    );
+    let mut tile = tiles.clone();
+    tile.click(Tile(1));
+    assert_eq!(
+        tile.stops(),
+        [Password, Submit, SwitchUser, Layout, Power, PowerMenu]
+    );
+    tile.focus = Layout;
+    assert_eq!(tile.key(LogonKey::Text(" ")), Some(LogonAction::NextLayout));
+    let mut bare = tiles.clone();
+    bare.layout = None;
+    assert_eq!(
+        bare.stops(),
+        [Tile(0), Tile(1), OtherUser, Power, PowerMenu]
+    );
+}

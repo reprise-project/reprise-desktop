@@ -564,6 +564,7 @@ pages-login-screens-automatic = Screens: automatic
 pages-login-screens-1-from-your-display-settings = Screens: 1, from your display settings
 pages-login-minutes = { " minutes" }
 pages-login-screens-n = Screens: { $n }, from your display settings
+pages-login-screens-at-100 = The login screen will use 100% on { $outputs }.
 pages-login-minutes-n = { $n } minutes
 pages-login-group-note = Members of the group { $group } can log on remotely.
 

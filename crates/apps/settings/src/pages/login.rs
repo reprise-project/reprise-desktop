@@ -326,8 +326,16 @@ pub struct Picture<'a> {
     pub saved: bool,
 }
 
-/// What the Screens line says of `c`'s outputs.
+/// What the Screens line says of `c`'s outputs: the ones the login screen runs at 100% instead
+/// of their scale, else how many there are.
 fn screens_note(c: &MachineConfig) -> String {
+    let floored: Vec<&str> = (c.outputs.iter())
+        .filter(|o| o.floored())
+        .map(|o| o.name.as_str())
+        .collect();
+    if !floored.is_empty() {
+        return tr!("pages-login-screens-at-100", outputs = floored.join(", "));
+    }
     match c.outputs.len() {
         0 => tr!("pages-login-screens-automatic"),
         1 => tr!("pages-login-screens-1-from-your-display-settings"),

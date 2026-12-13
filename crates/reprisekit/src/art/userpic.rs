@@ -33,6 +33,15 @@ pub const ALL: [Picture; 8] = [
 
 pub const SAVED_PX: u32 = 96;
 
+/// The index into [`ALL`] of the stock picture Blue shows for account `name` without a picture
+/// of its own: an FNV-1a hash of the name, so it stays as other accounts come and go.
+pub fn stock_of(name: &str) -> usize {
+    let hash = (name.bytes()).fold(0x811c_9dc5_u32, |h, b| {
+        (h ^ u32::from(b)).wrapping_mul(0x0100_0193)
+    });
+    hash as usize % ALL.len()
+}
+
 const SS: u32 = 4;
 
 pub const SKY: Color = Color::rgb(0x6c, 0xb4, 0xe8);
@@ -364,6 +373,13 @@ mod tests {
     fn px(c: &Canvas, x: i32, y: i32) -> Color {
         let v = c.get(x, y);
         Color::rgb((v >> 16) as u8, (v >> 8) as u8, v as u8)
+    }
+
+    #[test]
+    fn the_stock_pick_reaches_every_picture() {
+        let picked: std::collections::BTreeSet<usize> =
+            (0..64).map(|i| stock_of(&format!("user{i}"))).collect();
+        assert_eq!(picked.len(), ALL.len(), "{picked:?}");
     }
 
     #[test]

@@ -49,6 +49,12 @@ impl LoginOutput {
     pub fn scale(&self) -> f32 {
         f32::from(self.quarters) / 4.0
     }
+
+    /// Whether the login screen runs this output at 100% instead of its scale, the mode at that
+    /// scale not being [`roomy`].
+    pub fn floored(&self) -> bool {
+        self.quarters > 4 && (self.mode).is_some_and(|m| !roomy(m.width, m.height, self.quarters))
+    }
 }
 
 /// What a session runs on one connector. The login screen starts at the console's last one when

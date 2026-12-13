@@ -986,3 +986,21 @@ fn glass_contrast_logon_pins_at_scale_1_and_2() {
     }
     crate::pins::check("glass/logon-contrast", &got);
 }
+
+#[test]
+fn the_badge_draws_the_focus_on_the_tiles() {
+    crate::pins::fonts();
+    let mut m = Logon::new(Interface::Glass, users(2), true, None);
+    m.pick_user();
+    m.layout = Some("EN".into());
+    let badge = |m: &Logon| {
+        let (c, l) = drawn(m, 1);
+        fnv(&c.copy_rect(l.rect(Part::Layout).unwrap()))
+    };
+    let rest = badge(&m);
+    for _ in 0..3 {
+        m.key(LogonKey::Tab { back: false });
+    }
+    assert_eq!(m.focus, Part::Layout);
+    assert_ne!(badge(&m), rest, "the focused badge lights");
+}
