@@ -432,6 +432,7 @@ mod tests {
                     sharp: None,
                 },
             )
+            .grows()
         };
         Page::all()
             .map(|p| {
@@ -445,7 +446,6 @@ mod tests {
                     Page::Startup => Some(pages::list(a)),
                     Page::Shortcuts => Some(pages::shortcuts(a)),
                     Page::Privacy => Some(pages::permissions(a)),
-                    Page::DefaultPrograms => Some(crate::defaultspage::list(a)),
                     _ => None,
                 };
                 f.items.extend(list.map(side));
@@ -457,7 +457,7 @@ mod tests {
 
     /// The forms a page swaps in for its state, besides [`every_page`]'s: the Appearance page
     /// under Classic and Blue, the panel Start menus' page, Remote Desktop under the login
-    /// manager and the Screen Capture rows ([`capture_variants`]).
+    /// manager and with its server running, and the Screen Capture rows ([`capture_variants`]).
     fn variants(a: Area) -> impl Iterator<Item = (Page, Form)> {
         let appearance = ["classic", "blue"].map(|i| {
             let s = Settings {
@@ -470,11 +470,19 @@ mod tests {
             fingerprint: String::new(),
             thumbprint: String::new(),
         };
+        let running = reprisebus::remote::Status {
+            encoder: "Software H.264".into(),
+            ..Default::default()
+        };
         let others = [
             (Page::StartMenu, crate::menupage::page(a, false)),
             (
                 Page::RemoteDesktop,
                 pages::remote_desktop(a, None, false, Some(&managed)),
+            ),
+            (
+                Page::RemoteDesktop,
+                pages::remote_desktop(a, Some(&running), true, None),
             ),
         ];
         appearance
@@ -620,6 +628,95 @@ mod tests {
         assert!(clashes.is_empty(), "{}", clashes.join("\n"));
     }
 
+    /// At every text size, in each look and face, what each page draws keeps to its own box: no
+    /// control or label's text covers another, a check box's or radio's label included. The pages
+    /// are laid out at the smallest and the default size and, from 125%, where a 720-line screen
+    /// cuts the window short, narrowed for the page's scrollbar ([`Area::shown`]).
+    #[test]
+    fn no_control_covers_another_at_any_text_size() {
+        use reprisekit::controls::form::Control;
+        use reprisekit::text::{Align, split_mnemonic};
+        let clashes = reprisekit::interfaces::overflows(|_, theme, text| {
+            let px = theme.fonts.size_px;
+            let cm = theme.look.controls_at_100().grown(theme.text);
+            let wide = |t: &str| {
+                let t = split_mnemonic(t).0;
+                (t.split('\n').map(|l| text.measure(l, false, px)).max()).unwrap_or(0)
+            };
+            let mut areas = vec![
+                Area::MIN,
+                Area::of_size(crate::winstate::DEFAULT, pages::LIST_ADVANCE),
+            ];
+            if theme.text.len(100) >= 125 {
+                areas.push(Area {
+                    w: Area::MIN.w - theme.text.design(cm.scroll),
+                    foot: 0,
+                    ..Area::MIN
+                });
+            }
+            let mut clashes = Vec::new();
+            for a in areas {
+                for (p, f) in every_page(a) {
+                    f.drawn_with(&theme.paint());
+                    f.overflows(text, px);
+                    let placed: Vec<(Rect, bool)> = (f.items.iter())
+                        .map(|it| {
+                            let r = f.rect(it.id).unwrap();
+                            (r, matches!(it.control, Control::Group { .. }))
+                        })
+                        .collect();
+                    // A check box's or radio's label is cut at the next control on its row and
+                    // inside its group box, as the form draws it.
+                    let cut = |r: Rect| {
+                        let next = (placed.iter())
+                            .filter(|&&(o, group)| !group && o.x > r.x && o.y < r.bottom())
+                            .filter(|&&(o, _)| r.y < o.bottom())
+                            .map(|&(o, _)| o.x);
+                        let group = (placed.iter())
+                            .filter(|&&(g, group)| group && inside(r, g))
+                            .map(|&(g, _)| g.right() - theme.text.len(2));
+                        next.chain(group).min().unwrap_or(i32::MAX)
+                    };
+                    let drawn: Vec<(&'static str, bool, Rect)> = (f.items.iter())
+                        .zip(&placed)
+                        .map(|(it, &(r, group))| {
+                            let r = match &it.control {
+                                Control::Check { label, .. } | Control::Radio { label, .. } => {
+                                    let right = (r.x + cm.check_label + wide(label)).min(cut(r));
+                                    Rect::new(r.x, r.y, right - r.x, r.height)
+                                }
+                                Control::Label { text, align, .. } => {
+                                    let w = wide(text).min(r.width);
+                                    match align {
+                                        Align::Right => Rect::new(r.right() - w, r.y, w, r.height),
+                                        _ => Rect::new(r.x, r.y, w, r.height),
+                                    }
+                                }
+                                _ => r,
+                            };
+                            (it.id, group, r)
+                        })
+                        .collect();
+                    for (k, &(id, group, r)) in drawn.iter().enumerate() {
+                        for &(other, other_group, o) in &drawn[k + 1..] {
+                            let clash = match (group, other_group) {
+                                (false, false) | (true, true) => overlap(r, o),
+                                (true, false) => overlap(r, o) && !inside(o, interior(r)),
+                                (false, true) => overlap(r, o) && !inside(r, interior(o)),
+                            };
+                            if clash {
+                                let at = format!("{} at {}: {id} {r:?} covers", p.label(), a.w);
+                                clashes.push((at, other, 1));
+                            }
+                        }
+                    }
+                }
+            }
+            clashes
+        });
+        assert!(clashes.is_empty(), "{}", clashes.join("\n"));
+    }
+
     /// From the smallest to a large size, content holders grow (group boxes that
     /// end at the column's right edge, the Display page's resolution group by half the extra
     /// width, fields, lists, the tree, other previews); combos and trackbars
@@ -687,7 +784,7 @@ mod tests {
             (Page::Cursor, pages::CURSOR_PREVIEW),
             (Page::Startup, SIDE_LIST),
             (Page::Shortcuts, SIDE_LIST),
-            (Page::DefaultPrograms, SIDE_LIST),
+            (Page::DefaultPrograms, crate::defaultspage::TYPES),
             (Page::Search, crate::providerpage::LIST),
         ] {
             let (was, now) = grower(p, id);

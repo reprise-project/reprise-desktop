@@ -141,7 +141,8 @@ pub fn fonts_and_icons(
         false => (GX, 84, 208),
     };
     let subpixel_x = label_x + label_w + 4;
-    let contrast_x = subpixel_x + SUBPIXEL_COMBO_W + 8;
+    let subpixel_w = SUBPIXEL_COMBO_W - a.under_min();
+    let contrast_x = subpixel_x + subpixel_w + 8;
     let dy = if shared { 0 } else { 26 };
     items.push(group(
         a,
@@ -174,7 +175,7 @@ pub fn fonts_and_icons(
         "font_subpixel",
         subpixel_x,
         y,
-        SUBPIXEL_COMBO_W,
+        subpixel_w,
         SUBPIXELS,
     ));
     items.push(Item::label_at(

@@ -397,6 +397,7 @@ pub fn virtual_desktops(a: Area) -> Form {
 /// triggers indented under it, the live window pictures and their rate, and the Start button's
 /// logo and glow.
 pub fn taskbar(a: Area) -> Form {
+    let under = a.under_min();
     let mut items = vec![
         Item::label_at(
             "location_label",
@@ -405,12 +406,18 @@ pub fn taskbar(a: Area) -> Form {
             100,
             &tr!("pages-desktop-taskbar-location"),
         ),
-        choice("taskbar_position", X + 104, 44, 120, TASKBAR_POSITIONS),
+        choice(
+            "taskbar_position",
+            X + 104,
+            44,
+            120 - under,
+            TASKBAR_POSITIONS,
+        ),
     ];
     items.extend(spin(
         "taskbar_height_label",
         "taskbar_height",
-        X + 234,
+        X + 234 - under,
         48,
         44,
         &tr!("pages-desktop-height"),
@@ -419,7 +426,7 @@ pub fn taskbar(a: Area) -> Form {
     items.extend([
         Item::label_at(
             "taskbar_height_units",
-            X + 338 - a.under_min(),
+            X + 338 - under,
             48,
             20,
             &tr!("units-px"),

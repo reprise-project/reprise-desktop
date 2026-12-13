@@ -30,11 +30,34 @@ const BODY_W: i32 = CLIENT.0 - BODY_X - 12;
 const HEAD_Y: i32 = 12;
 const INTRO_Y: i32 = 34;
 const LIST_Y: i32 = 70;
-const LIST_R: Rect = Rect::new(BODY_X, LIST_Y, BODY_W, LIST_H);
 const BTN_W: i32 = 88;
 const BTN_Y: i32 = CLIENT.1 - 12 - BUTTON_H;
 const BTN_X: i32 = CLIENT.0 - 12 - BTN_W;
 const LIST_H: i32 = BTN_Y - 8 - LIST_Y;
+
+/// Connect's rect in the bottom-right corner of a `client` at 100%.
+const fn button_rect(client: (i32, i32)) -> Rect {
+    Rect::new(
+        client.0 - (CLIENT.0 - BTN_X),
+        client.1 - (CLIENT.1 - BTN_Y),
+        BTN_W,
+        BUTTON_H,
+    )
+}
+
+/// The list's rect in a `client` at 100%: under the intro, down to above Connect and across to
+/// its right edge, keeping one row however short the client.
+const fn list_rect(client: (i32, i32)) -> Rect {
+    let b = button_rect(client);
+    let h = b.y - (BTN_Y - LIST_H);
+    let least = ROW_H + 4;
+    Rect::new(
+        BODY_X,
+        LIST_Y,
+        b.x + BTN_W - BODY_X,
+        if h > least { h } else { least },
+    )
+}
 
 const TEXT_X: i32 = 9;
 const NAME_Y: i32 = 9;
@@ -219,6 +242,8 @@ pub struct Chooser {
     intro: Form,
     /// The text units the window is laid out at: its 100% layout grows by them.
     pub units: TextUnits,
+    /// The client at 100% the list and Connect are laid out in ([`Chooser::fit`]).
+    client: (i32, i32),
     /// The open row menu; it shows on popups of its own ([`repriseapp::Extended::popup`]).
     pub popup: Option<Popup<RowAct>>,
     /// The pointer is over the list: a refresh keeps the rows in place, so a click lands on the
@@ -267,6 +292,7 @@ impl Chooser {
                 &intro.lines().collect::<Vec<_>>(),
             )]),
             units,
+            client: CLIENT,
             popup: None,
             held: false,
             pressed: None,
@@ -380,7 +406,26 @@ impl Chooser {
     }
 
     fn list_r(&self) -> Rect {
-        self.units.rect(LIST_R)
+        self.units.rect(list_rect(self.client))
+    }
+
+    /// Lays the list and Connect out in the window's client `size`: a window the screen holds
+    /// shorter or narrower than [`CLIENT`] grown gives up list rows and width, so Connect stays
+    /// inside it.
+    pub fn fit(&mut self, size: (i32, i32)) {
+        let u = self.units;
+        let client = (
+            u.within(size.0).min(CLIENT.0),
+            u.within(size.1).min(CLIENT.1),
+        );
+        if client == self.client {
+            return;
+        }
+        self.client = client;
+        if let Some(it) = self.button.item_mut("connect") {
+            it.rect = button_rect(client);
+        }
+        self.list.clamp(self.list_r(), u);
     }
 
     /// The rows the list shows at once, which Page Up and Page Down move by.
@@ -1551,7 +1596,7 @@ mod tests {
         let mut c = Chooser::new(&device(), u);
         let (pane_r, list_r) = c.layout(&ctx);
         assert_eq!(pane_r.width, 2 * PANE_W);
-        assert_eq!(list_r, u.rect(LIST_R));
+        assert_eq!(list_r, u.rect(list_rect(CLIENT)));
         assert_eq!(c.page(), (list_r.height - 4) / (2 * ROW_H));
         let mut canvas = Canvas::new(ctx.size.0 as u32, ctx.size.1 as u32);
         c.draw(&mut canvas, &ctx);
@@ -1564,6 +1609,39 @@ mod tests {
         let (x, y) = slot_point(&ctx, &c, 2);
         c.press(one(x, y), BTN_LEFT, &ctx);
         assert_eq!(c.list.selected_row(), Some(2));
+    }
+
+    /// At 125% text on a 960x540 screen the window comes out shorter than it asked for: the list
+    /// gives up rows and Connect stays inside the client, under the list, on its right edge.
+    #[test]
+    fn a_window_cut_short_keeps_connect_inside() {
+        let theme = reprisekit::theme::Theme::default().with_text_size(125);
+        let u = theme.text;
+        let full = u.size(CLIENT);
+        let mut ctx = crate::tests::test_ctx((full.0, 453));
+        ctx.text_size = 125;
+        ctx.theme = theme;
+        assert!(full.1 > ctx.size.1, "the window asked for {full:?}");
+        let mut c = Chooser::new(&device(), u);
+        let tall = c.page();
+        let mut canvas = Canvas::new(ctx.size.0 as u32, ctx.size.1 as u32);
+        c.fit(ctx.size);
+        c.draw(&mut canvas, &ctx);
+        let (_, list_r) = c.layout(&ctx);
+        let btn = c.button.rect("connect").unwrap();
+        assert!(
+            btn.bottom() <= ctx.size.1,
+            "{btn:?} shows in {:?}",
+            ctx.size
+        );
+        assert!(
+            btn.y > list_r.bottom(),
+            "{btn:?} clears the list at {list_r:?}"
+        );
+        assert_eq!(list_r.right(), btn.right(), "both end on one column");
+        assert!(c.page() < tall, "the list gives up rows");
+        c.fit(full);
+        assert_eq!(c.page(), tall, "a full window gets them back");
     }
 
     /// The chooser at `pct` text size under interface `i`, its text set in `family`.

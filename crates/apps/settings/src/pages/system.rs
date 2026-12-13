@@ -757,7 +757,7 @@ pub fn startup(a: Area) -> Form {
 pub const REMOTE_ALLOW: &str = "allow";
 const REMOTE_NOTE: &str = "allow_note";
 const REMOTE_STATUS: &str = "status";
-const ENCODER: &str = "encoder";
+pub(super) const ENCODER: &str = "encoder";
 pub(super) const REMOTE_PORT: &str = "port";
 pub(super) const REMOTE_QUALITY: &str = "quality";
 pub(super) const QUALITY_VALUE: &str = "quality_value";
@@ -843,7 +843,8 @@ const MANAGED_DY: i32 = -10;
 /// Where the second client's radios start, right of their label.
 const SECOND_CLIENT_X: i32 = X + 182;
 const LOCK_GRACE_W: i32 = 96;
-/// Where the encoder's column starts, right of the frame rate's and the sound check box's.
+/// Where the encoder's column starts, right of the frame rate's: its label and combo, and on the
+/// row of the Connected computers label, the line naming the encoder in use.
 const ENCODER_X: i32 = X + 224;
 const ENCODER_W: i32 = Area::MIN.w - (ENCODER_X - X);
 
@@ -985,7 +986,7 @@ pub fn remote_desktop(
             244 + dy,
             &tr!("pages-system-play-sound-on-the-remote-computer"),
         ),
-        Item::label_at(ENCODER, ENCODER_X, 244 + dy, a.right() - ENCODER_X, ""),
+        Item::label_at(ENCODER, ENCODER_X, 263 + dy, a.right() - ENCODER_X, ""),
         Item::label_at(
             "clients_label",
             X,

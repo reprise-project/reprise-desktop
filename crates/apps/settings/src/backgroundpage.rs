@@ -216,6 +216,8 @@ fn row_labels(paths: &[PathBuf]) -> Vec<(String, String)> {
 /// Desktop icons group stays under the monitor.
 pub fn page(a: Area) -> Form {
     let right = a.right() - BUTTON_W;
+    // A column narrowed for the page's scrollbar takes the width from the colour button.
+    let (color_x, color_w) = (right + a.under_min(), BUTTON_W - a.under_min());
     let dh = a.dh;
     Form::new(vec![
         Item::new(MONITOR, MONITOR_RECT, Control::Monitor(Screen::Black)),
@@ -253,14 +255,14 @@ pub fn page(a: Area) -> Form {
         choice(POSITION, RX, 246 + dh, BUTTON_W, POSITIONS),
         Item::label_at(
             "color_label",
-            right,
+            color_x,
             230 + dh,
-            BUTTON_W,
+            color_w,
             &tr!("backgroundpage-color"),
         ),
         Item::new(
             "background",
-            Rect::new(right, 246 + dh, BUTTON_W, 21),
+            Rect::new(color_x, 246 + dh, color_w, 21),
             Control::Color(ColorButton::new(
                 Color::rgb(0, 0, 0),
                 schemes::PALETTE.to_vec(),

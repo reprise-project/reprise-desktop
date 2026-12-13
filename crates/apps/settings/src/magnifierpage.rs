@@ -82,7 +82,13 @@ pub fn page(a: Area) -> Form {
             70,
             &tr!("magnifierpage-color-filter-2"),
         ),
-        choice("color_filter", GX + 74, TOP + 18, 150, FILTERS),
+        choice(
+            "color_filter",
+            GX + 74,
+            TOP + 18,
+            150 - a.under_min(),
+            FILTERS,
+        ),
         Item::new(
             PREVIEW,
             preview_rect(a),

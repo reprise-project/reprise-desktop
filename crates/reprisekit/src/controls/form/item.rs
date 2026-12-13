@@ -53,6 +53,8 @@ pub struct Item {
     pub short: Option<String>,
     /// A note that gives back the rows of its rect it does not draw ([`Item::shrinks`]).
     pub shrinks: bool,
+    /// The height at 100% the item takes at least in a scrolled form ([`Item::least_height`]).
+    pub least_h: i32,
     /// The list an edit's Up, Down, Page Up and Page Down step ([`Item::steers`]).
     pub steers: Option<&'static str>,
 }
@@ -87,6 +89,7 @@ impl Item {
             lang: None,
             short: None,
             shrinks: false,
+            least_h: 0,
             steers: None,
         }
     }
@@ -119,6 +122,13 @@ impl Item {
             shrinks: true,
             ..self
         }
+    }
+
+    /// An item at least `h` px tall at 100%: in a form with a [`View`](super::View) one built
+    /// shorter takes `h`, moving the items under it down as a note that grows does
+    /// ([`Form::flowed`](super::Form::flowed)). A host-drawn list keeps its rows so on a short page.
+    pub fn least_height(self, h: i32) -> Item {
+        Item { least_h: h, ..self }
     }
 
     /// A label whose host cut `whole` short to fit: it tips `whole` as an ellipsized label tips

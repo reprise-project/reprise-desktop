@@ -1486,6 +1486,7 @@ impl NetApp {
                 return Reply::none();
             };
             c.units = ctx.theme.text;
+            c.fit(ctx.size);
             match ev {
                 Event::CloseRequest => chooser::Outcome::Close,
                 Event::Key(k) => c
@@ -2016,7 +2017,8 @@ impl App for NetApp {
         let form_px = forms.fonts.size_px;
         match win {
             CHOOSER => {
-                if let Some(ch) = &self.chooser {
+                if let Some(ch) = &mut self.chooser {
+                    ch.fit(ctx.size);
                     ch.draw(c, ctx);
                 }
             }

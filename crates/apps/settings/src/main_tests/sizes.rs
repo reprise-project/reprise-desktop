@@ -211,8 +211,8 @@ fn client_at_200(i: Interface) -> (i32, i32) {
 /// At 200% on a 1080-line screen the work area is shorter than the smallest sheet under every
 /// interface, and every page, the Remote Desktop page under the login manager too, keeps its
 /// buttons inside the window: under Classic and Blue the page ends above the window's bottom,
-/// under Glass a tall page scrolls under the nav row, and the Effects, Advanced and Text and Keys
-/// pages may scroll down.
+/// under Glass a tall page scrolls under the nav row, and the Effects, Advanced, Text and Keys
+/// and Default Programs pages may scroll down.
 #[test]
 fn at_200_percent_a_window_shorter_than_the_sheet_keeps_its_buttons_in_it() {
     let all = [Interface::Classic, Interface::Blue, Interface::Glass];
@@ -259,15 +259,17 @@ fn at_200_percent_a_window_shorter_than_the_sheet_keeps_its_buttons_in_it() {
             // Glass's nav row takes the last of the height: a tall page scrolls down instead,
             // by no more than the row (below). The Effects page's list of motion checks, the
             // Advanced page's rows under its three groups, Text and Keys' High Contrast
-            // shortcut under its four groups and Login Manager's Remote Logins group may scroll
-            // down under every interface.
+            // shortcut under its four groups, Login Manager's Remote Logins group and the File
+            // types list's rows may scroll down under every interface.
+            let scrolls = [
+                Page::Effects,
+                Page::Advanced,
+                Page::TextKeys,
+                Page::LoginManager,
+                Page::DefaultPrograms,
+            ];
             match l.bar {
-                Some(bar)
-                    if matches!(
-                        pg,
-                        Page::Effects | Page::Advanced | Page::TextKeys | Page::LoginManager
-                    ) =>
-                {
+                Some(bar) if scrolls.contains(&pg) => {
                     assert!(
                         bar.height > bar.width && bar.right() <= w,
                         "{i:?}: {pg:?} scrolls down only: {bar:?}"
@@ -299,9 +301,9 @@ fn at_200_percent_a_window_shorter_than_the_sheet_keeps_its_buttons_in_it() {
             // Given back the row's height, every page ends above the window's bottom again,
             // except Glass's Appearance page, whose fourth check box under the backdrop rows
             // keeps a scrollbar down its right edge here and nothing along its bottom, the
-            // Effects, Advanced, Text and Keys and Login Manager pages, and Fonts and Icons,
-            // whose full-width Family row runs it 6 px past the room under Glass's taller page
-            // title.
+            // Effects, Advanced, Text and Keys, Login Manager and Default Programs pages, and
+            // Fonts and Icons, whose full-width Family row runs it 6 px past the room under
+            // Glass's taller page title.
             ctx.size = (w, h + app.sheet.row_height());
             app.event(MAIN, Event::Resized, &mut ctx);
             let mut c = Canvas::new(w as u32, ctx.size.1 as u32);
@@ -309,16 +311,15 @@ fn at_200_percent_a_window_shorter_than_the_sheet_keeps_its_buttons_in_it() {
                 app.sheet.tabs.open = pg.index();
                 app.draw(MAIN, &mut c, &ctx);
                 let l = app.sheet.layout(&ctx.text, ctx.forms().fonts.size_px);
-                if matches!(
-                    pg,
-                    Page::Effects
-                        | Page::Advanced
-                        | Page::FontsAndIcons
-                        | Page::TextKeys
-                        | Page::LoginManager
-                ) && l.bar.is_some()
-                    || pg == Page::Appearance
-                {
+                let scrolls = [
+                    Page::Effects,
+                    Page::Advanced,
+                    Page::TextKeys,
+                    Page::LoginManager,
+                    Page::DefaultPrograms,
+                    Page::FontsAndIcons,
+                ];
+                if scrolls.contains(&pg) && l.bar.is_some() || pg == Page::Appearance {
                     let bar = l.bar.expect("the Appearance page scrolls down here");
                     assert!(
                         bar.height > bar.width && bar.right() <= c.width as i32,
@@ -332,6 +333,51 @@ fn at_200_percent_a_window_shorter_than_the_sheet_keeps_its_buttons_in_it() {
                 );
             }
         }
+    }
+}
+
+/// At 200% on a 1080-line screen, under every interface, the File types list keeps a header and
+/// three rows, its scrollbar's arrows apart, and the page scrolls down to Change... and Restore
+/// Default under it.
+#[test]
+fn at_200_percent_a_short_window_keeps_three_file_type_rows() {
+    for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        let dir = tmp(&format!("types-200-{}", i.as_str()));
+        let path = dir.join("config.toml");
+        std::fs::write(
+            &path,
+            format!("[appearance]\ninterface = \"{}\"\n", i.as_str()),
+        )
+        .unwrap();
+        let mut app = SettingsApp::open(path, "us".into());
+        app.defaults = Some(defaultspage::tests::defaults());
+        app.refill_defaults();
+        let mut ctx = test_ctx();
+        ctx.theme = reprisekit::interfaces::theme_for(i);
+        ctx.text_size = 200;
+        let (w, h) = client_at_200(i);
+        ctx.size = (w, h);
+        app.open_page(Page::DefaultPrograms, None);
+        app.event(MAIN, Event::Resized, &mut ctx);
+        let mut c = Canvas::new(w as u32, h as u32);
+        app.draw(MAIN, &mut c, &ctx);
+        let lay = listview::layout(&app.types, app.types_rect(), &ctx.forms().controls());
+        assert!(lay.rows >= 3, "{i:?}: {} rows show", lay.rows);
+        let bar = lay.scrollbar.expect("more types than rows scroll");
+        assert!(
+            bar.height >= 2 * bar.width,
+            "{i:?}: {bar:?} keeps its arrows apart"
+        );
+        let page = app.sheet.layout(&ctx.text, ctx.forms().fonts.size_px).page;
+        app.sheet
+            .wheel(Some(propsheet::Hit::PageBar(BarHit::Track)), 100);
+        app.draw(MAIN, &mut c, &ctx);
+        let change = app.sheet.open().rect(defaultspage::CHANGE).unwrap();
+        let types = app.types_rect();
+        assert!(
+            change.y > types.bottom() && change.bottom() <= page.bottom(),
+            "{i:?}: Change... at {change:?} shows under the list at {types:?}"
+        );
     }
 }
 
