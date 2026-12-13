@@ -2466,7 +2466,7 @@ fn the_magnifiers_zoom_labels_keep_the_100_percent_font_until_the_box_doubles() 
         let mut at_100 = None;
         for pct in [100, 150, 200] {
             let mut ctx = test_ctx();
-            ctx.size = (480, 800);
+            ctx.size = (560, 800);
             ctx.theme = Theme::default().with_text_size(pct);
             ctx.text_size = pct;
             for n in view::MAGNIFY {
@@ -2482,7 +2482,7 @@ fn the_magnifiers_zoom_labels_keep_the_100_percent_font_until_the_box_doubles() 
             let mut p = Paint::new(None);
             pick(&mut p, &mut ctx, Tool::Magnifier);
             let r = toolbox::layout(&p.toolbox(1, &ctx), p.lay(&ctx).tools).well;
-            let mut c = Canvas::with_scale(480, 800, s);
+            let mut c = Canvas::with_scale(560, 800, s);
             ctx.at_scale(s, |ctx| p.draw(MAIN, &mut c, ctx));
             if std::env::var_os("REPRISE_PAINT_PREVIEW").is_some() {
                 reprisekit::raster::write_preview(&c, &format!("paint-zoom-{pct}-{s}"));
@@ -2559,6 +2559,20 @@ fn a_window_too_short_for_the_grown_tool_box_keeps_it_at_its_100_percent_size() 
         p.palette(&ctx).unit,
         1,
         "the colour box keeps its size with it"
+    );
+    ctx.size = (960, 900);
+    assert_eq!(p.box_unit(&ctx), 2, "a tall, wide window grows both boxes");
+    ctx.size = (400, 900);
+    assert_eq!(
+        p.box_unit(&ctx),
+        1,
+        "a window too narrow for the grown swatches"
+    );
+    let l = p.lay(&ctx);
+    let lay = palette::layout(&p.palette(&ctx), l.colors);
+    assert!(
+        lay.swatches.iter().all(|r| r.right() <= 400),
+        "every swatch shows in the narrow window"
     );
 }
 

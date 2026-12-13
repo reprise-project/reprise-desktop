@@ -491,7 +491,7 @@ def sticky_held(i):
 
 
 def key(p):
-    """One key cap for SlowKeys and BounceKeys, a clock badge over its bottom right."""
+    """One key cap for SlowKeys and BounceKeys."""
     out = body(p, [rect(p, 1, 1, 12, 12, 1.4)], "cream")
     out += filled([rect(p, 2.5, 1, 10.5, 8.5, 1.0)], MATERIALS["cream"][0], 'opacity="0.85"')
     return out

@@ -57,6 +57,7 @@ const GRID_INK: u32 = 0xFF80_8080;
 /// logical px.
 pub(crate) const CHECK: [u32; 2] = [0xFFFF_FFFF, 0xFFCC_CCCC];
 const CHECK_CELL: i32 = 8;
+const PALETTE_ROWS: usize = 2;
 
 pub const WIDTHS: [i32; 5] = [1, 2, 3, 4, 5];
 pub const ERASERS: [i32; 4] = [4, 6, 8, 10];
@@ -348,7 +349,7 @@ impl Paint {
     }
 
     /// The whole step the tool box and colour box grow by: the text's, less while the window is
-    /// too short to show the whole tool box at it.
+    /// too short to show the whole tool box or too narrow for every swatch at it.
     pub(crate) fn box_unit(&self, ctx: &Ctx) -> i32 {
         let cm = ctx.theme.controls();
         let status_h = if self.status_bar {
@@ -359,7 +360,10 @@ impl Paint {
         let room = ctx.size.1 - menubar::bar_h(&cm) - status_h;
         (1..=ctx.theme.text.small())
             .rev()
-            .find(|&k| toolbox::height_of(TOOLS.len(), k) + palette::height(k) <= room)
+            .find(|&k| {
+                toolbox::height_of(TOOLS.len(), k) + palette::height(k) <= room
+                    && palette::width(art::PALETTE.len(), PALETTE_ROWS, k) <= ctx.size.0
+            })
             .unwrap_or(1)
     }
 
@@ -489,7 +493,7 @@ impl Paint {
                     (c, name)
                 })
                 .collect(),
-            rows: 2,
+            rows: PALETTE_ROWS,
             primary: art::color_of(self.doc.primary),
             secondary: art::color_of(self.doc.secondary),
             unit: self.box_unit(ctx),

@@ -120,6 +120,12 @@ impl Viewer {
 
     /// An accelerator reaches here without the menu, so a greyed row refuses it too.
     pub(crate) fn command(&mut self, title: usize, row: usize, ctx: &Ctx) -> Reply {
+        // A fitted zoom's room to step comes from the layout, which a resize since the last draw
+        // has moved.
+        if title == title::VIEW && matches!(row, row::ZOOM_IN | row::ZOOM_OUT) {
+            self.frame(ctx);
+            self.sync_menus();
+        }
         if !self.row_live(title, row) {
             return Reply::none();
         }

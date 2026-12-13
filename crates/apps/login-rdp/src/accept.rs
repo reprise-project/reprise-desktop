@@ -153,7 +153,8 @@ impl Refused {
         match self {
             Refused::NoHello | Refused::Deadline => "deadline",
             Refused::TooLong => "too long",
-            Refused::Negotiation(_) | Refused::NlaRequired(_) => "negotiation",
+            Refused::Negotiation(_) => "negotiation",
+            Refused::NlaRequired(_) => "NLA required",
             Refused::Tls(_) => "TLS",
             Refused::NoPassword | Refused::NoUser | Refused::UserTooLong => "logon info",
             Refused::Io(_) => "connection error",

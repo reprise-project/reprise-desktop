@@ -1115,8 +1115,8 @@ pub fn hit(l: &LogonLayout, x: i32, y: i32) -> Option<Part> {
 
 /// The screen's fields and buttons under `tree`'s root, inside a dialog node when there is one,
 /// with the focus on the focused part. The message, with the Caps Lock notice on a screen with a
-/// password field, is a label in a polite live region, so a reader speaks each new one. Each failure adds it afresh, so a
-/// failure repeating the last one's text is spoken too.
+/// password field, is a label in a polite live region, so a reader speaks each new one. Each
+/// failure adds it afresh, so a failure repeating the last one's text is spoken too.
 pub fn access(m: &Logon, l: &LogonLayout, tree: &mut Tree) {
     let parent = match l.dialog {
         Some(r) => tree.push(ROOT, "dialog", ax::titled(Role::Dialog, r, &m.title())),

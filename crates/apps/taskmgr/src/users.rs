@@ -31,10 +31,10 @@ pub enum Status {
 
 impl Row {
     pub fn status(&self) -> Status {
-        if self.viewer.is_some() {
-            return Status::Active;
-        }
-        match (self.session.active, self.session.locked) {
+        match (
+            self.viewer.is_some() || self.session.active,
+            self.session.locked,
+        ) {
             (false, _) => Status::Disconnected,
             (true, true) => Status::Locked,
             (true, false) => Status::Active,

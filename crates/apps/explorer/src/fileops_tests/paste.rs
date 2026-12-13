@@ -680,6 +680,10 @@ fn undo_in_one_window_reverses_the_newest_operation_of_any_window_first() {
     assert_eq!(copier.undo, Some(reprisefs::undo::Label::Copy));
     copier.run(Command::Undo, &mut ctx);
     copier.finish_puts(&mut ctx);
+    assert!(
+        matches!(copier.dialog(), Some(Dialog::Confirm(_))),
+        "Undo of the copy asks before recycling it"
+    );
     copier.dialog_outcome(reprisekit::controls::form::Event::Default, &mut ctx);
     copier.finish_puts(&mut ctx);
     assert!(!dir.join("a.txt").exists() && from.join("a.txt").is_file());
@@ -992,6 +996,7 @@ fn a_close_waits_for_a_put_back_the_history_lock_kept_out() {
     let mut ctx = test_ctx();
     let mut ex = crate::tests::test_explorer(Place::Folder(home.path().to_path_buf()), &mut ctx);
     ex.undos = SharedUndo::at(home.path().join("reprise-undo"));
+    // The copies are never written, so Undo has nothing to recycle and asks nothing.
     let [a, b] = ["a.txt", "b.txt"].map(|n| home.path().join(n));
     ex.undos
         .push_all(vec![Undoable::Copied(a, None), Undoable::Copied(b, None)]);
