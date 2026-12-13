@@ -21,6 +21,8 @@ pub(crate) struct Region {
     pub(crate) setting: bool,
     /// localed read again: the page opened while the last read had no answer.
     pub(crate) reread: Option<std::sync::mpsc::Receiver<System>>,
+    /// Apply wrote locale.conf in this run.
+    pub(crate) written: bool,
 }
 
 impl Region {
@@ -204,6 +206,7 @@ impl SettingsApp {
                     system: r.system,
                     setting: false,
                     reread: None,
+                    written: false,
                 });
                 self.show_region(true);
                 changed = true;
@@ -262,6 +265,7 @@ impl SettingsApp {
             regionpage::show_choice(page, &r.locales, &r.want, now());
         }
         regionpage::show_system(page, &r.system, &r.locales, Some(&r.want), r.setting);
+        regionpage::show_note(page, r.written);
         self.sync_apply();
     }
 
@@ -305,7 +309,9 @@ impl SettingsApp {
         let language = choice.language.clone();
         if let Some(r) = &mut self.region {
             r.loaded = choice;
+            r.written = true;
         }
+        self.show_region(false);
         self.start_set_language(move || set_language(language));
         true
     }

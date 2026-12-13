@@ -989,6 +989,35 @@ fn a_close_while_boltd_authorizes_waits_for_its_answer() {
     assert!(a.wake().quit, "boltd answered: Settings ends");
 }
 
+#[test]
+fn after_apply_writes_locale_conf_the_note_says_the_clock_changes_formats_at_the_next_logon() {
+    use crate::regionpage::{FORMATS, next_logon, shell_keeps_formats};
+    let mut a = app("region-note");
+    a.region_conf = tmp("region-note-conf").join("locale.conf");
+    let english = reprisefs::region::Choice {
+        language: "en_US.UTF-8".into(),
+        formats: None,
+    };
+    region_ready(&mut a, english, "en_US.UTF-8");
+    let p = Page::RegionLanguage.index();
+    let note = |a: &SettingsApp| match &a.sheet.pages[p].item("region_note").unwrap().control {
+        form::Control::Lines(l) => l.join(" "),
+        c => panic!("the note is lines, not {c:?}"),
+    };
+    assert_eq!(note(&a), next_logon());
+    a.sheet.pages[p].set_combo(FORMATS, 1);
+    a.sheet_event(propsheet::Event::Page(p, form::Event::Changed(FORMATS)));
+    assert_eq!(note(&a), next_logon(), "a choice not yet applied");
+    assert!(a.apply());
+    assert!(
+        std::fs::read_to_string(&a.region_conf)
+            .unwrap()
+            .contains("LC_TIME="),
+        "the formats were written"
+    );
+    assert_eq!(note(&a), shell_keeps_formats());
+}
+
 fn region_set(a: &mut SettingsApp, set: crate::regionhost::Set) {
     let (tx, rx) = std::sync::mpsc::channel();
     tx.send(set).unwrap();

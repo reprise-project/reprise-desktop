@@ -237,14 +237,16 @@ fn run_jobs(rx: Receiver<Job>, poster: Poster, first: Duration) {
                             poster.post(Msg::Needs(needs));
                             continue;
                         }
-                        Ok(_) => zbus::block_on(install(conn.as_ref(), updates, &poster)),
+                        Ok(_) => {
+                            forget_snaps(&updates, &mut snaps);
+                            zbus::block_on(install(conn.as_ref(), updates, &poster))
+                        }
                         Err(why) => {
                             log::warn!("planning the Flatpak updates: {why}");
                             Err(Failure::Text(why))
                         }
                     };
                     poster.post(Msg::Installed(done));
-                    snaps = None;
                     poster.post(Msg::Checking);
                     let found = zbus::block_on(check(
                         conn.as_ref(),
@@ -333,7 +335,7 @@ async fn ask_metered(conn: &Connection) -> bool {
         .is_some_and(is_metered)
 }
 
-/// `snaps` is the refresh list snapd gave last, None before the first or after an install.
+/// `snaps` is the refresh list snapd gave last, None before the first or after a snap install.
 async fn check(
     conn: Option<&Connection>,
     fetch: Fetch,
@@ -386,6 +388,14 @@ async fn check(
         }
     }
     found
+}
+
+/// A snap install changes snapd's refresh list, so the next check asks for it again; an install
+/// without snaps keeps it.
+fn forget_snaps(installed: &[Update], snaps: &mut Option<Vec<Update>>) {
+    if installed.iter().any(|u| u.origin == Origin::Snap) {
+        *snaps = None;
+    }
 }
 
 /// snapd asks the store for its refresh list, so a check that fetches nothing keeps the last list,
@@ -660,6 +670,22 @@ mod tests {
         let mut last = Some(kept.clone());
         assert_eq!(read_snaps(Fetch::Nothing, &mut last), Ok(kept.clone()));
         assert_eq!(last, Some(kept));
+    }
+
+    #[test]
+    fn only_a_snap_install_drops_the_kept_snap_list() {
+        let kept = Some(vec![update("core24", Origin::Snap)]);
+        let mut last = kept.clone();
+        forget_snaps(&[update("Editor", Origin::App(Install::User))], &mut last);
+        assert_eq!(last, kept, "a Flatpak install keeps it");
+        forget_snaps(
+            &[
+                update("Editor", Origin::App(Install::User)),
+                update("core24", Origin::Snap),
+            ],
+            &mut last,
+        );
+        assert_eq!(last, None);
     }
 
     #[test]

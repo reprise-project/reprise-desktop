@@ -253,3 +253,20 @@ fn a_change_that_stops_moving_is_given_up() {
         ControlFlow::Break(Err(Error::Failed(tr!("snap-stalled"))))
     );
 }
+
+#[test]
+fn a_refresh_request_left_on_its_password_prompt_says_so_rather_than_unreachable() {
+    use std::io::{Error, ErrorKind};
+    for kind in [ErrorKind::WouldBlock, ErrorKind::TimedOut] {
+        assert_eq!(
+            unanswered(Error::from(kind)),
+            tr!("snap-prompt-unanswered"),
+            "{kind:?}"
+        );
+    }
+    let refused = Error::from(ErrorKind::ConnectionRefused);
+    assert_eq!(
+        unanswered(Error::from(ErrorKind::ConnectionRefused)),
+        unreachable(refused)
+    );
+}

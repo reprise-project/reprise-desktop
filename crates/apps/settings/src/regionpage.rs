@@ -14,6 +14,7 @@ pub const FORMATS: &str = "region_formats";
 pub const SYSTEM: &str = "region_system";
 const SYSTEM_TEXT: &str = "region_system_text";
 const SYSTEM_NOTE: &str = "region_system_note";
+const NOTE: &str = "region_note";
 
 /// Each sample row's label id, value id and label.
 const SAMPLE_ROWS: [(&str, &str, Label); 6] = [
@@ -43,6 +44,10 @@ pub fn same() -> String {
 }
 pub fn next_logon() -> String {
     tr!("regionpage-changes-take-effect-the-next-time")
+}
+/// The note once Apply wrote locale.conf: the shell read its formats when the session began.
+pub fn shell_keeps_formats() -> String {
+    tr!("regionpage-the-clock-keeps-its-formats")
 }
 pub fn add_locale() -> String {
     tr!("regionpage-add-a-locale")
@@ -116,7 +121,7 @@ pub fn page(a: Area) -> Form {
     }
     let note_y = SAMPLE_Y + SAMPLE_ROWS.len() as i32 * SAMPLE_DY + 40;
     items.extend([
-        Item::lines_at("region_note", X, note_y, a.w, &[&next_logon()]),
+        Item::lines_at(NOTE, X, note_y, a.w, &[&next_logon()]),
         Item::lines(
             "region_add_locale_note",
             Rect::new(X, note_y + LINE_H, a.w, ADD_LOCALE_ROWS * LINE_H),
@@ -314,6 +319,15 @@ pub fn show_system(
     page.set_text(SYSTEM_NOTE, &note);
 }
 
+/// The note under the sample: [`shell_keeps_formats`] once Apply has `written` locale.conf.
+pub fn show_note(page: &mut Form, written: bool) {
+    let note = match written {
+        true => shell_keeps_formats(),
+        false => next_logon(),
+    };
+    page.set_lines(NOTE, &[note]);
+}
+
 /// The page at `a` with long names, the widest sample texts and the longest note, for the fit
 /// checks.
 #[cfg(test)]
@@ -350,6 +364,7 @@ pub fn filled(a: Area) -> Form {
         may_set: true,
     };
     show_system(&mut p, &system, &locales, Some(&want), false);
+    show_note(&mut p, true);
     p.set_text(SYSTEM_NOTE, &no_localed());
     p
 }

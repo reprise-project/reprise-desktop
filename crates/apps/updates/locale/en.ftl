@@ -234,6 +234,7 @@ snap-unreachable = snapd could not be reached: { $why }.
 snap-unreadable = snapd sent a reply Reprise cannot read.
 snap-failed = snapd could not refresh the snaps.
 snap-stalled = snapd stopped reporting progress on the refresh.
+snap-prompt-unanswered = The password prompt went unanswered. If it is still open, snapd refreshes the snaps once the password is typed.
 
 ## Firmware
 fwupd-unfinished = fwupd stopped answering before the firmware install finished.
