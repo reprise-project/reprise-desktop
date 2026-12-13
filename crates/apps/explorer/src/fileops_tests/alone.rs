@@ -406,6 +406,43 @@ fn undo_of_a_named_entry_runs_only_while_it_is_on_top() {
 }
 
 #[test]
+fn undo_of_a_copy_asks_first_and_the_process_ends_when_the_box_closes() {
+    use reprisefs::undo::{SharedUndo, Undoable, landed};
+    let _guard = lock(&TRASH_ENV);
+    let home = tempfile::tempdir().expect("a temp dir");
+    let _data_home = DataHome::set(home.path());
+    let copy = home.path().join("a.txt");
+    std::fs::write(&copy, "1").expect("write");
+    let undos = SharedUndo::at(home.path().join("reprise-undo"));
+    undos.push(Undoable::Copied(copy.clone(), landed(&copy)));
+    let entry = undos.top(|id, _| id).expect("on top").to_string();
+    let mut ctx = test_ctx();
+    let start = |ctx: &mut repriseapp::Ctx| {
+        let mut app = started(&["--undo".as_ref(), entry.as_ref()]);
+        let mut ex = Explorer::open(app.start.clone(), |d| d.is_dir(), Explorer::new, ctx);
+        ex.undos = undos.clone();
+        let _ = ex.open_alone(app.start.alone.as_ref(), ctx);
+        app.inner = Some(ex);
+        assert!(!run(&mut app, ctx, |ex| ex.dialog().is_some()));
+        app
+    };
+
+    let mut app = start(&mut ctx);
+    let text = confirm_text(&app).expect("the Delete question");
+    assert!(text.contains("a.txt"), "names the copy: {text}");
+    let win = app.inner.as_ref().expect("the program").dialog_win();
+    app.event(win, key_event_escape(), &mut ctx);
+    run_out(&mut app, &mut ctx);
+    assert!(copy.exists(), "closing the box keeps the copy");
+
+    let mut app = start(&mut ctx);
+    yes(&mut app, &mut ctx);
+    run_out(&mut app, &mut ctx);
+    assert!(!copy.exists());
+    assert!(home.path().join("Trash/files/a.txt").exists(), "recycled");
+}
+
+#[test]
 fn zip_password_asks_for_a_password_or_says_first_why_the_zip_takes_none() {
     use super::into_zip::zip_beside;
     let mut ctx = test_ctx();

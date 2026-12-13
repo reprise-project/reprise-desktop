@@ -156,11 +156,12 @@ fn key_item(x0: i32, k: &Key) -> Item {
     }
 }
 
-/// What a screen reader says for a key drawn as a symbol or an abbreviation; None for a digit
-/// or the decimal separator, which a reader speaks as drawn.
+/// What a screen reader says for a key drawn as a symbol or an abbreviation; None for a digit,
+/// which a reader speaks as drawn.
 fn spoken(input: Input) -> Option<String> {
     Some(match input {
-        Input::Digit(_) | Input::Point => return None,
+        Input::Digit(_) => return None,
+        Input::Point => tr!("calc-key-decimal"),
         Input::MemClear => tr!("calc-key-memory-clear"),
         Input::MemRecall => tr!("calc-key-memory-recall"),
         Input::MemStore => tr!("calc-key-memory-store"),

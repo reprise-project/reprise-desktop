@@ -720,7 +720,7 @@ fn a_reader_hears_each_symbol_key_by_its_name() {
         "Power",
         "Open parenthesis",
         "7",
-        ".",
+        "Decimal separator",
     ] {
         assert!(
             names.iter().any(|n| n == name),
@@ -728,7 +728,7 @@ fn a_reader_hears_each_symbol_key_by_its_name() {
         );
     }
     for glyph in [
-        "\u{2190}", "\u{b1}", "\u{221a}", "\u{f7}", "\u{d7}", "\u{2212}", "M+", "1/x",
+        "\u{2190}", "\u{b1}", "\u{221a}", "\u{f7}", "\u{d7}", "\u{2212}", "M+", "1/x", ".", ",",
     ] {
         assert!(!names.iter().any(|n| n == glyph), "no key named {glyph:?}");
     }

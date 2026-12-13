@@ -72,6 +72,12 @@ fn send_to_a_folder_copies_on_a_job() {
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::Copy));
     ex.run(Command::Undo, &mut ctx);
     ex.finish_puts(&mut ctx);
+    assert!(
+        matches!(ex.dialog(), Some(Dialog::Confirm(_))),
+        "Undo asks what Delete of the copies asks"
+    );
+    ex.dialog_outcome(reprisekit::controls::form::Event::Default, &mut ctx);
+    ex.finish_puts(&mut ctx);
     assert!(!dest.path().join("a.txt").exists(), "one undo takes both");
     assert!(!dest.path().join("b.txt").exists(), "one undo takes both");
 }

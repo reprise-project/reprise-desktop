@@ -202,7 +202,7 @@ fn swatches_set_the_first_color_on_the_left_and_the_second_on_the_right() {
     let mut ctx = test_ctx();
     let mut p = Paint::new(None);
     let l = p.lay(&ctx);
-    let pal = p.palette();
+    let pal = p.palette(&ctx);
     let lay = palette::layout(&pal, l.colors);
     let red = art::PALETTE.iter().position(|(_, n)| *n == "Red").unwrap();
     let blue = art::PALETTE.iter().position(|(_, n)| *n == "Blue").unwrap();
@@ -2459,14 +2459,14 @@ fn a_click_opens_a_line_tall_box_that_widens_as_text_is_typed() {
 }
 
 #[test]
-fn the_magnifiers_zoom_labels_keep_the_100_percent_font_at_every_text_size() {
+fn the_magnifiers_zoom_labels_keep_the_100_percent_font_until_the_box_doubles() {
     reprisekit::pins::fonts();
     let mut got = Vec::new();
     for s in [1, 2] {
         let mut at_100 = None;
         for pct in [100, 150, 200] {
             let mut ctx = test_ctx();
-            ctx.size = (480, 480);
+            ctx.size = (480, 800);
             ctx.theme = Theme::default().with_text_size(pct);
             ctx.text_size = pct;
             for n in view::MAGNIFY {
@@ -2482,21 +2482,84 @@ fn the_magnifiers_zoom_labels_keep_the_100_percent_font_at_every_text_size() {
             let mut p = Paint::new(None);
             pick(&mut p, &mut ctx, Tool::Magnifier);
             let r = toolbox::layout(&p.toolbox(1, &ctx), p.lay(&ctx).tools).well;
-            let mut c = Canvas::with_scale(480, 480, s);
+            let mut c = Canvas::with_scale(480, 800, s);
             ctx.at_scale(s, |ctx| p.draw(MAIN, &mut c, ctx));
             if std::env::var_os("REPRISE_PAINT_PREVIEW").is_some() {
                 reprisekit::raster::write_preview(&c, &format!("paint-zoom-{pct}-{s}"));
             }
             let well = fnv(&c.copy_rect(r));
             assert_eq!(
-                *at_100.get_or_insert(well),
-                well,
-                "the zoom labels at {pct}% and scale {s} draw as at 100%"
+                p.box_unit(&ctx),
+                ctx.theme.text.small(),
+                "the box grows at {pct}%"
             );
+            if p.box_unit(&ctx) == 1 {
+                assert_eq!(
+                    *at_100.get_or_insert(well),
+                    well,
+                    "the zoom labels at {pct}% and scale {s} draw as at 100%"
+                );
+            }
             got.push((format!("{pct}% {s}"), well));
         }
     }
     check_pins("zoom", &got);
+}
+
+#[test]
+fn the_tool_buttons_and_swatches_grow_with_the_text_by_whole_steps() {
+    use reprisekit::access::{Tree, accesskit::Role};
+    for (pct, tool, swatch) in [(100, 25, 16), (150, 25, 16), (200, 50, 32)] {
+        let mut ctx = test_ctx();
+        ctx.theme = Theme::default().with_text_size(pct);
+        ctx.text_size = pct;
+        ctx.size = ctx.theme.text.size(view::INITIAL_SIZE);
+        let mut p = Paint::new(None);
+        let mut tree = Tree::window("Paint", ctx.size);
+        Extended::access(&mut p, MAIN, &mut tree, &ctx);
+        let side = |role, name: &str| {
+            let id = tree.find(role, name).expect(name);
+            let b = tree.get(id).and_then(|n| n.bounds()).expect("bounds");
+            ((b.x1 - b.x0) as i32, (b.y1 - b.y0) as i32)
+        };
+        let fill = view::tool_name(Tool::Fill);
+        assert_eq!(side(Role::Button, &fill), (tool, tool), "a tool at {pct}%");
+        assert_eq!(
+            side(Role::Button, "Red"),
+            (swatch, swatch),
+            "a swatch at {pct}%"
+        );
+        let l = p.lay(&ctx);
+        let tb = p.toolbox(1, &ctx);
+        let lay = toolbox::layout(&tb, l.tools);
+        assert!(
+            lay.tools.iter().all(|r| l.tools.intersect(r) == *r),
+            "the tools fit their column in the first window at {pct}%"
+        );
+    }
+}
+
+#[test]
+fn a_window_too_short_for_the_grown_tool_box_keeps_it_at_its_100_percent_size() {
+    let mut ctx = test_ctx();
+    ctx.theme = Theme::default().with_text_size(200);
+    ctx.text_size = 200;
+    ctx.size = (960, 540);
+    let p = Paint::new(None);
+    let l = p.lay(&ctx);
+    let tb = p.toolbox(1, &ctx);
+    assert_eq!(tb.unit, 1);
+    let lay = toolbox::layout(&tb, l.tools);
+    assert_eq!((lay.tools[0].width, lay.tools[0].height), (25, 25));
+    assert!(
+        lay.well.bottom() <= l.tools.bottom(),
+        "the options well shows"
+    );
+    assert_eq!(
+        p.palette(&ctx).unit,
+        1,
+        "the colour box keeps its size with it"
+    );
 }
 
 #[test]
@@ -3767,7 +3830,7 @@ fn under_glass_the_ribbon_stands_in_for_the_menu_bar_tool_box_and_colour_box() {
     let p = Paint::new(None);
     let classic = p.lay(&ctx);
     assert_eq!(classic.ribbon, None);
-    assert_eq!(classic.tools.width, toolbox::WIDTH);
+    assert_eq!(classic.tools.width, toolbox::width(1));
     ctx = glass_ctx(view::INITIAL_SIZE);
     let l = p.lay(&ctx);
     let r = l.ribbon.expect("Glass shows the ribbon");

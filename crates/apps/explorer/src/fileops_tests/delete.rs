@@ -437,8 +437,79 @@ fn a_permanent_delete_drops_the_undos_that_reach_it_and_keeps_a_later_rename() {
     assert_eq!(ex.undo, None, "the copy of the erased file went with it");
 }
 
-/// Undo of a copy onto a drive that removes files immediately asks before erasing the copy: No
-/// keeps it and the Undo row, Yes erases it with nothing put in the bin.
+/// Undo of a copy asks what Delete of the copies asks: closing the box keeps them and the Undo
+/// row, Yes sends them to the Recycle Bin. With the confirmation off it asks nothing.
+#[test]
+fn undo_of_a_copy_asks_as_delete_of_the_copies_does() {
+    use reprisefs::undo::{Undoable, landed};
+    use reprisekit::controls::form;
+    let _guard = lock(&TRASH_ENV);
+    let home = tempfile::tempdir().expect("a temp dir");
+    let data_home = DataHome::set(home.path());
+    let dir = home.path().join("folder");
+    std::fs::create_dir(&dir).expect("mkdir");
+    let copies = ["a.txt", "b.txt", "c.txt"].map(|n| dir.join(n));
+    for copy in &copies {
+        std::fs::write(copy, "1").expect("write");
+    }
+    let mut ctx = test_ctx();
+    let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
+    let batch = || {
+        (copies.iter())
+            .map(|c| Undoable::Copied(c.clone(), landed(c)))
+            .collect()
+    };
+    ex.undos.push_all(batch());
+    ex.sync_undo();
+
+    ex.run(Command::Undo, &mut ctx);
+    ex.finish_puts(&mut ctx);
+    let Some(Dialog::Confirm(c)) = ex.dialog() else {
+        panic!("the Delete question is up")
+    };
+    assert_eq!(
+        c.text,
+        "Are you sure you want to send these 3 items to the Recycle Bin?"
+    );
+    ex.dialog_event(repriseapp::Event::CloseRequest, &mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert!(ex.dialog().is_none());
+    assert!(
+        copies.iter().all(|c| c.exists()),
+        "closing keeps the copies"
+    );
+    assert_eq!(
+        ex.undo,
+        Some(reprisefs::undo::Label::Copy),
+        "and the Undo row"
+    );
+
+    ex.run(Command::Undo, &mut ctx);
+    ex.finish_puts(&mut ctx);
+    ex.dialog_outcome(form::Event::Default, &mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert!(ex.dialog().is_none());
+    assert!(copies.iter().all(|c| !c.exists()), "Yes takes the copies");
+    let binned = std::fs::read_dir(home.path().join("Trash/files")).map_or(0, |d| d.count());
+    assert_eq!(binned, 3, "into the Recycle Bin");
+
+    for copy in &copies {
+        std::fs::write(copy, "1").expect("write");
+    }
+    ex.undos.push_all(batch());
+    data_home.recycle_bin("confirm = false\n");
+    ex.sync_undo();
+    ex.run(Command::Undo, &mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert!(
+        ex.dialog().is_none(),
+        "no question with the confirmation off"
+    );
+    assert!(copies.iter().all(|c| !c.exists()), "the copies went");
+}
+
+/// Undo of a copy onto a drive that removes files immediately asks what Delete of the copy asks:
+/// No keeps it and the Undo row, Yes erases it with nothing put in the bin.
 #[test]
 fn undo_of_a_copy_on_a_remove_immediately_drive_asks_then_erases() {
     use reprisekit::controls::form;
@@ -463,10 +534,7 @@ fn undo_of_a_copy_on_a_remove_immediately_drive_asks_then_erases() {
     let Some(Dialog::Confirm(c)) = ex.dialog() else {
         panic!("the question is up")
     };
-    assert_eq!(
-        c.text,
-        "'copy.txt' is on a drive that removes files immediately. Do you want to delete it permanently?"
-    );
+    assert_eq!(c.text, "Are you sure you want to delete 'copy.txt'?");
     assert_eq!(c.buttons(), ["&Yes", "&No"]);
     let no = reprisekit::controls::msgbox::button_id(1);
     ex.dialog_outcome(form::Event::Pressed(no), &mut ctx);
@@ -488,11 +556,11 @@ fn undo_of_a_copy_on_a_remove_immediately_drive_asks_then_erases() {
     assert_eq!(ex.undo, None);
 }
 
-/// The erase question's Yes acts on the entry it asked about: a copy that landed while that undo
-/// ran stays, and so does one that landed while the question was up.
+/// The erase question's Yes acts on the entry it asked about, a New Text Document: a copy that
+/// landed while that undo ran stays, and so does one that landed while the question was up.
 #[test]
-fn undos_erase_answer_erases_only_the_copy_it_asked_about() {
-    use reprisefs::undo::Undoable;
+fn undos_erase_answer_erases_only_the_item_it_asked_about() {
+    use reprisefs::undo::{Undoable, file_id};
     use reprisekit::controls::form;
     let _guard = lock(&TRASH_ENV);
     let home = tempfile::tempdir().expect("a temp dir");
@@ -506,10 +574,7 @@ fn undos_erase_answer_erases_only_the_copy_it_asked_about() {
     }
     let mut ctx = test_ctx();
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
-    ex.undos.push(Undoable::Copied(
-        asked.clone(),
-        reprisefs::undo::landed(&asked),
-    ));
+    ex.undos.push(Undoable::New(asked.clone(), file_id(&asked)));
 
     ex.sync_undo();
     ex.run(Command::Undo, &mut ctx);
@@ -522,7 +587,7 @@ fn undos_erase_answer_erases_only_the_copy_it_asked_about() {
     assert!(c.text.starts_with("'asked.txt'"), "{}", c.text);
     ex.dialog_outcome(form::Event::Default, &mut ctx);
     ex.finish_puts(&mut ctx);
-    assert!(!asked.exists(), "Yes erases the copy it asked about");
+    assert!(!asked.exists(), "Yes erases the item it asked about");
     assert!(during.exists(), "and not the one that landed meanwhile");
 
     ex.run(Command::Undo, &mut ctx);
@@ -550,7 +615,7 @@ fn until_undo_runs(ex: &mut Explorer, ctx: &mut Ctx) {
 /// before it came up.
 #[test]
 fn undos_erase_question_counts_the_entry_it_asks_about() {
-    use reprisefs::undo::Undoable;
+    use reprisefs::undo::{Undoable, file_id};
     let _guard = lock(&TRASH_ENV);
     let home = tempfile::tempdir().expect("a temp dir");
     let data_home = DataHome::set(home.path());
@@ -561,10 +626,7 @@ fn undos_erase_question_counts_the_entry_it_asks_about() {
     std::fs::write(&asked, "1").expect("write");
     let mut ctx = test_ctx();
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
-    ex.undos.push(Undoable::Copied(
-        asked.clone(),
-        reprisefs::undo::landed(&asked),
-    ));
+    ex.undos.push(Undoable::New(asked.clone(), file_id(&asked)));
     ex.sync_undo();
 
     ex.run(Command::Undo, &mut ctx);

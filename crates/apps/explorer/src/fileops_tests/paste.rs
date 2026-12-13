@@ -680,6 +680,8 @@ fn undo_in_one_window_reverses_the_newest_operation_of_any_window_first() {
     assert_eq!(copier.undo, Some(reprisefs::undo::Label::Copy));
     copier.run(Command::Undo, &mut ctx);
     copier.finish_puts(&mut ctx);
+    copier.dialog_outcome(reprisekit::controls::form::Event::Default, &mut ctx);
+    copier.finish_puts(&mut ctx);
     assert!(!dir.join("a.txt").exists() && from.join("a.txt").is_file());
     renamer.sync_undo();
     assert_eq!(renamer.undo, None);
@@ -996,7 +998,9 @@ fn a_close_waits_for_a_put_back_the_history_lock_kept_out() {
 
     ex.sync_undo();
     ex.run(Command::Undo, &mut ctx);
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
     while ex.removing.is_none() {
+        assert!(std::time::Instant::now() < end, "the undo's job started");
         std::thread::sleep(std::time::Duration::from_millis(2));
         ex.poll_jobs(&mut ctx);
     }

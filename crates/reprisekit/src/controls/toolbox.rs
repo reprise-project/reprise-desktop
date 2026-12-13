@@ -1,5 +1,6 @@
 //! A raster editor's tool box: square toggle buttons in two columns, the current one latched
-//! down, over a sunken well of the current tool's options. Layout is logical; `draw` scales by `s`.
+//! down, over a sunken well of the current tool's options. Layout is logical and grows by the
+//! box's whole-step `unit`, bevels and frames kept; `draw` scales by `s`.
 
 use crate::access::{self, Tree, accesskit};
 use crate::look::Paint;
@@ -8,8 +9,7 @@ use crate::raster::{Canvas, Rect};
 use crate::theme::Color;
 use accesskit::{NodeId, Role, Toggled};
 
-/// The width a host reserves for the box.
-pub const WIDTH: i32 = 56;
+const WIDTH: i32 = 56;
 pub const CELL: i32 = 25;
 const COLS: i32 = 2;
 const PAD: i32 = 3;
@@ -18,8 +18,8 @@ pub const WELL_H: i32 = 66;
 /// The well's sunken frame, which the option cells sit inside.
 const WELL_EDGE: i32 = 2;
 
-/// A tool button. `glyph` is a coverage mask drawn at the paint scale (16x16 logical); only its
-/// alpha is read.
+/// A tool button. `glyph` is a coverage mask drawn at the paint scale times the box's `unit`
+/// (16x16 logical); only its alpha is read.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Tool {
     pub name: String,
@@ -42,6 +42,15 @@ pub struct ToolBox {
     pub options: Vec<Choice>,
     pub option_cols: usize,
     pub option: Option<usize>,
+    /// The whole multiple of its 100% size the box is laid out at, the text's
+    /// [`crate::theme::TextUnits::small`].
+    pub unit: i32,
+}
+
+impl ToolBox {
+    fn unit(&self) -> i32 {
+        self.unit.max(1)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -59,26 +68,42 @@ pub enum Hit {
 }
 
 fn tool_rows(tb: &ToolBox) -> i32 {
-    (tb.tools.len() as i32 + COLS - 1) / COLS
+    rows_of(tb.tools.len())
+}
+
+fn rows_of(tools: usize) -> i32 {
+    (tools as i32 + COLS - 1) / COLS
+}
+
+/// The width a host reserves for a box laid out at `unit`.
+pub fn width(unit: i32) -> i32 {
+    WIDTH * unit.max(1)
 }
 
 /// The height the box needs: its buttons and the options well.
 pub fn height(tb: &ToolBox) -> i32 {
-    PAD + tool_rows(tb) * CELL + WELL_GAP + WELL_H + PAD
+    height_of(tb.tools.len(), tb.unit())
+}
+
+/// [`height`] of a box of `tools` buttons laid out at `unit`.
+pub fn height_of(tools: usize, unit: i32) -> i32 {
+    (PAD + rows_of(tools) * CELL + WELL_GAP + WELL_H + PAD) * unit.max(1)
 }
 
 /// The buttons centred across `r` from its top, the well under them and its option cells.
 pub fn layout(tb: &ToolBox, r: Rect) -> Layout {
-    let x0 = r.x + (r.width - COLS * CELL) / 2;
-    let y0 = r.y + PAD;
+    let k = tb.unit();
+    let cell = CELL * k;
+    let x0 = r.x + (r.width - COLS * cell) / 2;
+    let y0 = r.y + PAD * k;
     let tools = (0..tb.tools.len() as i32)
-        .map(|i| Rect::new(x0 + i % COLS * CELL, y0 + i / COLS * CELL, CELL, CELL))
+        .map(|i| Rect::new(x0 + i % COLS * cell, y0 + i / COLS * cell, cell, cell))
         .collect();
     let well = Rect::new(
         x0,
-        y0 + tool_rows(tb) * CELL + WELL_GAP,
-        COLS * CELL,
-        WELL_H,
+        y0 + tool_rows(tb) * cell + WELL_GAP * k,
+        COLS * cell,
+        WELL_H * k,
     );
     let inner = well.inset(WELL_EDGE);
     let cols = tb.option_cols.max(1) as i32;
@@ -213,6 +238,15 @@ mod tests {
                 .collect(),
             option_cols: 1,
             option: Some(1),
+            unit: 1,
+        }
+    }
+
+    /// [`sample`] laid out at `unit`, its glyphs drawn to match.
+    fn sample_at(s: i32, unit: i32) -> ToolBox {
+        ToolBox {
+            unit,
+            ..sample(s * unit)
         }
     }
 
@@ -234,7 +268,7 @@ mod tests {
 
     fn drawn(theme: &Theme, tb: &ToolBox) -> (Canvas, Layout) {
         let s = theme.scale.max(1);
-        let r = Rect::new(0, 0, WIDTH, height(tb));
+        let r = Rect::new(0, 0, width(tb.unit), height(tb));
         let lay = layout(tb, r);
         let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
         draw(&mut c, &theme.paint(), tb, &lay);
@@ -288,6 +322,7 @@ mod tests {
                             ..rest.clone()
                         },
                     ),
+                    ("unit 2", sample_at(s, 2)),
                 ];
                 for (state, tb) in states {
                     got.push((format!("{name} {s} {state}"), fnv(&drawn(&theme, &tb).0)));
@@ -393,6 +428,45 @@ mod tests {
     }
 
     #[test]
+    fn at_unit_2_buttons_well_and_options_double_and_glyphs_stay_centred() {
+        let (one, two) = (sample(1), sample_at(1, 2));
+        assert_eq!(width(2), 2 * width(1));
+        assert_eq!(height(&two), 2 * height(&one));
+        let at = |tb: &ToolBox, k: i32| layout(tb, Rect::new(10 * k, 20 * k, width(k), height(tb)));
+        let (l1, l2) = (at(&one, 1), at(&two, 2));
+        let doubled = |r: &Rect| r.scaled(2);
+        assert_eq!(l2.tools, l1.tools.iter().map(doubled).collect::<Vec<_>>());
+        assert_eq!(l2.well, l1.well.scaled(2));
+        for (o1, o2) in l1.options.iter().zip(&l2.options) {
+            assert!(
+                o2.height >= 2 * o1.height && o2.width >= 2 * o1.width,
+                "{o2:?}"
+            );
+            assert_eq!(
+                l2.well.inset(WELL_EDGE).intersect(o2),
+                *o2,
+                "inside the well's frame"
+            );
+        }
+        for (name, theme) in themes() {
+            let cs = &theme.colors;
+            let (c, lay) = drawn(&theme, &two);
+            let r = lay.tools[2];
+            let ink = |x: i32, y: i32| c.get(x, y) == cs.button_text.argb();
+            assert!(
+                ink(r.x + 17, r.y + 17),
+                "{name}: the 32 px glyph's square starts"
+            );
+            assert!(ink(r.x + 32, r.y + 32), "{name}: and ends");
+            assert!(
+                !ink(r.x + 16, r.y + 16),
+                "{name}: centred in the 50 px button"
+            );
+            assert!(!ink(r.x + 33, r.y + 33), "{name}: on both sides");
+        }
+    }
+
+    #[test]
     fn hit_maps_each_rect_back_to_its_index() {
         let mut tb = sample(1);
         tb.options = (0..12)
@@ -402,7 +476,7 @@ mod tests {
             })
             .collect();
         tb.option_cols = 3;
-        let lay = layout(&tb, Rect::new(10, 20, WIDTH, height(&tb)));
+        let lay = layout(&tb, Rect::new(10, 20, width(1), height(&tb)));
         for (i, r) in lay.tools.iter().enumerate() {
             assert_eq!(hit(&lay, r.x, r.y), Some(Hit::Tool(i)));
             assert_eq!(hit(&lay, r.right() - 1, r.bottom() - 1), Some(Hit::Tool(i)));
@@ -427,7 +501,7 @@ mod tests {
     #[test]
     fn access_names_the_tools_and_marks_the_current_and_the_option() {
         let tb = sample(1);
-        let lay = layout(&tb, Rect::new(0, 0, WIDTH, height(&tb)));
+        let lay = layout(&tb, Rect::new(0, 0, width(1), height(&tb)));
         let mut tree = Tree::new(access::node(Role::Window, lay.bounds));
         access(&tb, &lay, &mut tree, access::ROOT);
         let toggled = |role, name: &str| {
