@@ -2510,6 +2510,7 @@ mod tests {
             &m,
             &ended,
             Duration::from_millis(100),
+            crate::progress::Clock::Real,
             "lockwait",
             move |_| {
                 let _ = gave_up.send(());

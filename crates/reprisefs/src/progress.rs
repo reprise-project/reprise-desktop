@@ -483,14 +483,47 @@ pub(crate) enum Rest {
 /// NFS mount fails its call within it; a hard one, or a pulled stick, never answers.
 const FLUSH_ALLOWANCE: u32 = 20;
 
+/// Where [`watch`] reads the time.
+#[derive(Clone)]
+pub(crate) enum Clock {
+    Real,
+    /// A test's clock, still until [`Clock::advance`] moves it on.
+    #[cfg(test)]
+    Held(Arc<Mutex<Instant>>),
+}
+
+impl Clock {
+    fn now(&self) -> Instant {
+        match self {
+            Clock::Real => Instant::now(),
+            #[cfg(test)]
+            Clock::Held(at) => *at.lock().unwrap_or_else(PoisonError::into_inner),
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn held() -> Clock {
+        Clock::Held(Arc::new(Mutex::new(Instant::now())))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn advance(&self, by: Duration) {
+        if let Clock::Held(at) = self {
+            *at.lock().unwrap_or_else(PoisonError::into_inner) += by;
+        }
+    }
+}
+
 /// Cancels the job and runs `give_up` (which reports it as not responding) once `meter` stands
-/// still for `deadline` outside a pause, or one flush lasts [`FLUSH_ALLOWANCE`] deadlines. `ended`
-/// is set by whichever ends the job first, the job or the watch, so only one of them reports its
-/// end. While the job's thread is parked the watch sleeps, and its deadline starts at the wake.
+/// still for `deadline` of `clock` outside a pause, or one flush lasts [`FLUSH_ALLOWANCE`]
+/// deadlines. `ended` is set by whichever ends the job first, the job or the watch, so only one of
+/// them reports its end. While the job's thread is parked the watch sleeps, and its deadline starts
+/// at the wake.
 pub(crate) fn watch(
     meter: &Arc<Meter>,
     ended: &Arc<AtomicBool>,
     deadline: Duration,
+    clock: Clock,
     job: &'static str,
     give_up: impl FnOnce(&Meter) + Send + 'static,
 ) {
@@ -500,14 +533,14 @@ pub(crate) fn watch(
     let spawned = std::thread::Builder::new()
         .name(format!("reprisefs-{job}-watch"))
         .spawn(move || {
-            let mut headway = Headway::new(m.stirring().0, Instant::now());
+            let mut headway = Headway::new(m.stirring().0, clock.now());
             while !ended.load(Ordering::Acquire) {
                 std::thread::sleep(every);
                 if m.sleep_while_parked() {
-                    headway = Headway::new(m.stirring().0, Instant::now());
+                    headway = Headway::new(m.stirring().0, clock.now());
                     continue;
                 }
-                if !headway.stalled(m.stirring(), Instant::now(), deadline, flush_deadline)
+                if !headway.stalled(m.stirring(), clock.now(), deadline, flush_deadline)
                     || ended.swap(true, Ordering::AcqRel)
                 {
                     continue;
@@ -1136,9 +1169,14 @@ mod tests {
         let m = Arc::new(Meter::default());
         let ended = Arc::new(AtomicBool::new(false));
         let (gave_up, given) = std::sync::mpsc::channel();
-        watch(&m, &ended, Duration::from_millis(20), "test", move |_| {
-            gave_up.send(()).expect("the test waits")
-        });
+        watch(
+            &m,
+            &ended,
+            Duration::from_millis(20),
+            Clock::Real,
+            "test",
+            move |_| gave_up.send(()).expect("the test waits"),
+        );
         assert_eq!(given.recv_timeout(Duration::from_secs(30)), Ok(()));
         assert!(m.cancelled());
         assert!(ended.load(Ordering::Acquire), "the watch ended the job");
@@ -1152,9 +1190,16 @@ mod tests {
     ) -> (PathBuf, Arc<AtomicBool>, std::sync::mpsc::Receiver<Instant>) {
         let ended = Arc::new(AtomicBool::new(false));
         let (gave_up, given) = std::sync::mpsc::channel();
-        watch(m, &ended, Duration::from_millis(200), job, move |_| {
-            let _ = gave_up.send(Instant::now());
-        });
+        watch(
+            m,
+            &ended,
+            Duration::from_millis(200),
+            Clock::Real,
+            job,
+            move |_| {
+                let _ = gave_up.send(Instant::now());
+            },
+        );
         let comm: String = format!("reprisefs-{job}-watch").chars().take(15).collect();
         let named = |t: &std::fs::DirEntry| {
             std::fs::read_to_string(t.path().join("comm")).is_ok_and(|c| c.trim_end() == comm)

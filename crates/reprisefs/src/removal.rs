@@ -5,7 +5,7 @@
 
 use crate::bincap::Measured;
 use crate::deadline::ACTION_DEADLINE;
-use crate::progress::{self, Decision, Meter, Phase, Snapshot, Totals};
+use crate::progress::{self, Clock, Decision, Meter, Phase, Snapshot, Totals};
 use crate::replace::Replacing;
 use crate::trash::{self, Bins, Trashed};
 use crate::undo::{Since, Undoable};
@@ -227,6 +227,7 @@ impl RemoveJob {
             bins,
             Arc::new(Meter::default()),
             ACTION_DEADLINE,
+            Clock::Real,
             wake,
         )
     }
@@ -240,23 +241,24 @@ impl RemoveJob {
     ) -> RemoveJob {
         let meter = Arc::new(Meter::default());
         meter.ask_on_failure();
-        Self::start_metered(items, bins, meter, ACTION_DEADLINE, wake)
+        Self::start_metered(items, bins, meter, ACTION_DEADLINE, Clock::Real, wake)
     }
 
-    /// [`Self::start`], counting on `meter` and failing after `deadline` without headway, so a test
-    /// can pause it before the thread runs or wait less.
+    /// [`Self::start`], counting on `meter` and failing after `deadline` of `clock` without
+    /// headway, so a test can pause it before the thread runs or hold the time.
     fn start_metered(
         items: Vec<Removal>,
         bins: Option<Bins>,
         meter: Arc<Meter>,
         deadline: Duration,
+        clock: Clock,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> RemoveJob {
         let (tx, events) = mpsc::channel();
         let wake = Arc::new(wake);
         let ended = Arc::new(AtomicBool::new(false));
         let (watch_tx, watch_wake) = (tx.clone(), wake.clone());
-        progress::watch(&meter, &ended, deadline, "removal", move |m| {
+        progress::watch(&meter, &ended, deadline, clock, "removal", move |m| {
             let error = not_responding();
             let _ = watch_tx.send(RemoveEvent::Failed {
                 index: m.at(),
@@ -381,10 +383,29 @@ mod tests {
     use std::sync::mpsc::channel;
     use std::time::Duration;
 
-    fn run(mut job: RemoveJob, woke: Receiver<()>) -> Vec<RemoveEvent> {
+    fn run(job: RemoveJob, woke: Receiver<()>) -> Vec<RemoveEvent> {
+        run_held(job, woke, &Clock::Real, |_, _| false)
+    }
+
+    /// Runs `job` to its end, moving `clock` an hour on at each turn once `stuck` holds, so only
+    /// the step the test holds stands still past the watch's deadline.
+    fn run_held(
+        mut job: RemoveJob,
+        woke: Receiver<()>,
+        clock: &Clock,
+        stuck: impl Fn(&Meter, &[RemoveEvent]) -> bool,
+    ) -> Vec<RemoveEvent> {
+        let until = std::time::Instant::now() + Duration::from_secs(30);
         let mut all = Vec::new();
         while !job.is_finished() {
-            woke.recv_timeout(Duration::from_secs(5)).expect("a wake");
+            assert!(
+                std::time::Instant::now() < until,
+                "the job finishes: {all:?}"
+            );
+            if stuck(job.meter(), &all) {
+                clock.advance(Duration::from_secs(3600));
+            }
+            let _ = woke.recv_timeout(Duration::from_millis(10));
             all.extend(job.poll());
         }
         all
@@ -452,6 +473,7 @@ mod tests {
             None,
             meter.clone(),
             ACTION_DEADLINE,
+            Clock::Real,
             || {},
         );
         let deadline = std::time::Instant::now() + Duration::from_secs(5);
@@ -487,6 +509,7 @@ mod tests {
         std::fs::create_dir_all(root.join("files")).unwrap();
         // Trashing b.txt waits on this lock as a call on a drive that stopped answering waits.
         let stall = crate::bincap::stall_totals();
+        let clock = Clock::held();
         let (wtx, woke) = channel();
         let job = RemoveJob::start_metered(
             vec![
@@ -499,12 +522,15 @@ mod tests {
             Some(Bins::new(root.clone(), Vec::new())),
             Arc::new(Meter::default()),
             Duration::from_millis(300),
+            clock.clone(),
             move || {
                 let _ = wtx.send(());
             },
         );
         let meter = job.meter().clone();
-        let got = run(job, woke);
+        let got = run_held(job, woke, &clock, |m, got| {
+            m.at() == 1 && matches!(got, [RemoveEvent::Done { index: 0, .. }])
+        });
         assert!(
             matches!(
                 got.as_slice(),
@@ -594,6 +620,7 @@ mod tests {
             Some(Bins::new(root, Vec::new())),
             m.clone(),
             Duration::from_secs(30),
+            Clock::Real,
             move || {
                 let _ = wtx.send(());
             },
@@ -922,6 +949,7 @@ mod tests {
             None,
             meter.clone(),
             ACTION_DEADLINE,
+            Clock::Real,
             move || {
                 let _ = wtx.send(());
             },
