@@ -127,7 +127,11 @@ fn parse_updates(
             let summary = match (field(4), field(5)) {
                 ("", _) => String::new(),
                 (o, "") => tr!("flatpak-from", origin = o),
-                (o, size) => tr!("flatpak-from-size", origin = o, size = size),
+                (o, size) => {
+                    let size = crate::pkgfile::size_bytes(size)
+                        .map_or_else(|| size.to_string(), reprisefs::props::short_size);
+                    tr!("flatpak-from-size", origin = o, size = size)
+                }
             };
             Some(Update {
                 id: r.to_string(),
@@ -962,7 +966,10 @@ mod tests {
         assert_eq!(u[0].id, "app/org.example.Editor/x86_64/stable");
         assert_eq!(u[0].name, "Editor");
         assert_eq!(u[0].version_cell(), "2.1.0 → 2.2.0");
-        assert_eq!(u[0].summary, "from flathub, 1.2 MB to download");
+        assert_eq!(
+            u[0].summary, "from flathub, 1.14 MB to download",
+            "Flatpak's 1.2 MB in Reprise's own size format"
+        );
         assert_eq!(u[1].origin, Origin::Runtime(Install::System));
         assert_eq!(u[1].name, "Mesa (Extra)");
         assert_eq!(u[2].version_cell(), "26.08");

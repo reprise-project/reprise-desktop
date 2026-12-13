@@ -403,6 +403,7 @@ impl UpdatesApp {
     }
 
     fn sync_window(&mut self, ctx: &Ctx) {
+        self.window.fit(ctx.size.1, ctx.forms().text);
         self.window.sync(
             &self.phase,
             &self.updates,
