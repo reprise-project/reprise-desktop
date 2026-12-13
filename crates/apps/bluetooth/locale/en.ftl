@@ -14,6 +14,8 @@ devices-connect = &Connect
 devices-disconnect = &Disconnect
 devices-properties = &Properties
 devices-no-adapter = No Bluetooth adapter was found.
+# $package is the system package with the Bluetooth service, such as bluez.
+devices-no-bluez = Bluetooth support is not installed. Install the { $package } package, then open Bluetooth Devices again.
 devices-radio-off = Bluetooth is turned off. Turn it on from the Options tab.
 
 ## Device groups in the list

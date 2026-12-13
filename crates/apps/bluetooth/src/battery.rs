@@ -68,7 +68,7 @@ mod tests {
                 battery,
                 ..Device::default()
             }],
-            airplane: None,
+            ..Snapshot::default()
         }
     }
 

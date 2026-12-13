@@ -215,7 +215,7 @@ Missing packages disable only their feature.
 - **kwallet-pam:** KWallet unlock at login via `pam_kwallet5` and `pam_kwallet_init`. Name the wallet `kdewallet`, use the login password, and use Blowfish encryption.
 - **fprintd:** Lock screen fingerprints via `reprise-fingerprint` (User Accounts > Fingerprints). Add `pam_fprintd` to `/etc/pam.d/polkit-1` for admin prompts.
 - **geoclue:** Location access and automatic time zone. `/etc/geoclue/conf.d/90-reprise.conf` registers Reprise as its agent.
-- **dconf (`dconf-cli` on Ubuntu):** GNOME settings in Import from Another Desktop.
+- **dconf (`dconf-cli` on Ubuntu):** GNOME settings in Import from Another Desktop, which names the package when it is missing. Ubuntu's `.deb` recommends it.
 
 **Portals and toolkits**
 

@@ -72,6 +72,8 @@ pub struct Devices {
     applied: Options,
     pending: Options,
     adapter: bool,
+    /// BlueZ is not installed, which the blank page says in place of no adapter.
+    no_bluez: bool,
     /// obexd is installed, so files can be received.
     obex: bool,
 }
@@ -200,6 +202,7 @@ impl Devices {
             applied: options,
             pending: options,
             adapter: false,
+            no_bluez: false,
             obex: false,
         };
         d.write();
@@ -233,7 +236,9 @@ impl Devices {
     }
 
     pub fn blank_text(&self) -> Option<String> {
-        if !self.adapter {
+        if self.no_bluez {
+            Some(tr!("devices-no-bluez", package = "bluez"))
+        } else if !self.adapter {
             Some(tr!("devices-no-adapter"))
         } else if !self.applied.powered {
             Some(tr!("devices-radio-off"))
@@ -253,6 +258,7 @@ impl Devices {
             .select_row(keep.and_then(|p| self.rows.iter().position(|d| d.path == p)));
         self.list.clamp(self.list_rect(), self.sheet.open().units());
         self.adapter = s.adapter.is_some();
+        self.no_bluez = s.no_bluez;
         let now = Options {
             powered: s.adapter.as_ref().is_some_and(|a| a.powered),
             discoverable: s.adapter.as_ref().is_some_and(|a| a.discoverable),
@@ -538,7 +544,7 @@ mod tests {
                 ..Adapter::default()
             }),
             devices,
-            airplane: None,
+            ..Snapshot::default()
         }
     }
 
@@ -712,6 +718,23 @@ mod tests {
         assert_eq!(
             d.blank_text(),
             Some("No Bluetooth adapter was found.".to_string())
+        );
+    }
+
+    #[test]
+    fn without_bluez_the_page_names_its_package_not_a_missing_adapter() {
+        let mut d = Devices::new(15, true);
+        d.refresh(&Snapshot {
+            no_bluez: true,
+            ..Snapshot::default()
+        });
+        assert!(!enabled(&d, ADD));
+        assert_eq!(
+            d.blank_text().as_deref(),
+            Some(
+                "Bluetooth support is not installed. \
+                 Install the bluez package, then open Bluetooth Devices again."
+            )
         );
     }
 

@@ -147,16 +147,13 @@ pub struct OpenWith {
     rows: std::cell::Cell<usize>,
 }
 
-/// A program's row text: its name, with its id when another listed program has the name.
-fn row_name(p: &Program, names: &[String]) -> String {
-    if names.iter().filter(|n| **n == p.name).count() < 2 {
-        return p.name.clone();
+/// A program's name in a list of programs named `names`: with `tell` (what tells it apart, such
+/// as its desktop-file id's stem) after it when another listed program has the name.
+pub fn told_apart<S: AsRef<str>>(name: &str, tell: &str, names: &[S]) -> String {
+    if names.iter().filter(|n| n.as_ref() == name).count() < 2 {
+        return name.to_string();
     }
-    tr!(
-        "openwith-same-name",
-        name = p.name.as_str(),
-        id = p.tell.as_str()
-    )
+    tr!("openwith-same-name", name = name, id = tell)
 }
 
 fn rows(recommended_programs: Vec<Program>, other_programs: Vec<Program>) -> Vec<Row<Program>> {
@@ -174,7 +171,7 @@ fn rows(recommended_programs: Vec<Program>, other_programs: Vec<Program>) -> Vec
         }
         rows.push(Row::Group(label));
         rows.extend(programs.into_iter().map(|p| Row::Item {
-            name: row_name(&p, &names),
+            name: told_apart(&p.name, &p.tell, &names),
             data: p,
         }));
     }

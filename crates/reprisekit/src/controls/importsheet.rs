@@ -171,15 +171,13 @@ impl Sheet {
     }
 
     fn headline(&self) -> String {
-        let Some(src) = self.shown() else {
-            return tr!("importsheet-reprise-found-no-gnome-or-plasma");
-        };
-        match &self.stage {
-            Stage::Done(line) => line.clone(),
-            Stage::Asking if src.lines.iter().any(|l| !l.greyed) => {
+        match (&self.stage, self.shown()) {
+            (Stage::Done(line), _) => line.clone(),
+            (Stage::Asking, None) => tr!("importsheet-reprise-found-no-gnome-or-plasma"),
+            (Stage::Asking, Some(src)) if src.lines.iter().any(|l| !l.greyed) => {
                 tr!("importsheet-found-these", source = src.name.as_str())
             }
-            Stage::Asking => tr!(
+            (Stage::Asking, Some(src)) => tr!(
                 "importsheet-found-these-all-set",
                 source = src.name.as_str()
             ),
@@ -297,8 +295,8 @@ impl Sheet {
         }
     }
 
-    /// The import ended: `line` says how, and only Close is left. When it `wrote`, the list
-    /// keeps just the rows written.
+    /// The import ended, or with no source could not begin: `line` says how, and only Close is
+    /// left. When it `wrote`, the list keeps just the rows written.
     pub fn done(&mut self, line: String, wrote: bool, text: &TextRenderer, forms: &Theme) {
         if wrote {
             let rows: Vec<Line> = (self.checked().into_iter())

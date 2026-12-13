@@ -11,7 +11,7 @@ use futures_util::stream::StreamExt;
 use zbus::message::Header;
 use zbus::{Connection, ObjectPath, OwnedObjectPath, OwnedVariant};
 
-use super::bus::Poster;
+use super::bus::{Poster, present};
 use super::{BzMsg, Objects, Offer, Props, device_at, label};
 use reprisebus::prop;
 
@@ -23,7 +23,6 @@ const TRANSFER_IFACE: &str = "org.bluez.obex.Transfer1";
 const SESSION_IFACE: &str = "org.bluez.obex.Session1";
 const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 const OBJECT_MANAGER: &str = "org.freedesktop.DBus.ObjectManager";
-const DBUS: &str = "org.freedesktop.DBus";
 
 /// obexd stops waiting after 60 s and then takes the file into its own folder, so an unanswered
 /// offer is refused before that.
@@ -229,23 +228,6 @@ impl Agent {
 pub struct Obex {
     conn: Connection,
     shared: Arc<Shared>,
-}
-
-/// Whether `name` has an owner or a service file that starts one.
-async fn present(conn: &Connection, name: &str) -> bool {
-    if reprisebus::name_owner(conn, name).await.is_some() {
-        return true;
-    }
-    conn.call_method(
-        Some(DBUS),
-        "/org/freedesktop/DBus",
-        Some(DBUS),
-        "ListActivatableNames",
-        &(),
-    )
-    .await
-    .and_then(|m| m.body().deserialize::<Vec<String>>())
-    .is_ok_and(|names| names.iter().any(|n| n == name))
 }
 
 /// Serves the agent on the session bus, with BlueZ read off `bluez`, and posts whether obexd is

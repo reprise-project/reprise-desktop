@@ -9,3 +9,5 @@ imported =
     }
 # $error is the system's own message.
 import-failed = Reprise couldn't import the settings: { $error }
+# $package is the system package that installs the dconf program, such as dconf-cli.
+no-dconf = Reprise needs the dconf program to read this account's GNOME settings. Install the { $package } package, then open Import from Another Desktop again.
