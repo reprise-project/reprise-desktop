@@ -1,4 +1,4 @@
-//! The tray cells the compositor draws itself: the StickyKeys, MouseKeys and keyboard layout indicators before the StatusNotifier items, and after them the displays cell, the notification bell, the screen recording's stop button, a delayed screenshot's countdown and the privacy indicators nearest the clock. A new indicator is one more variant here.
+//! The tray cells the compositor draws itself: the StickyKeys, key delay (SlowKeys and BounceKeys), MouseKeys and keyboard layout indicators before the StatusNotifier items, and after them the displays cell, the notification bell, the screen recording's stop button, a delayed screenshot's countdown and the privacy indicators nearest the clock. A new indicator is one more variant here.
 
 use crate::compositor::State;
 use crate::input::{BTN_LEFT, BTN_RIGHT};
@@ -15,6 +15,8 @@ use smithay::output::Output;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Builtin {
     StickyKeys,
+    /// SlowKeys or BounceKeys, while either is on: one cell for both.
+    KeyDelay,
     /// MouseKeys, while it is on: which button the keys click, whether it is held, or paused while
     /// Num Lock is off.
     MouseKeys,
@@ -37,7 +39,7 @@ impl Builtin {
     pub fn leads(self) -> bool {
         matches!(
             self,
-            Builtin::StickyKeys | Builtin::MouseKeys | Builtin::Layout
+            Builtin::StickyKeys | Builtin::KeyDelay | Builtin::MouseKeys | Builtin::Layout
         )
     }
 }
@@ -48,6 +50,10 @@ pub fn shown(state: &State) -> Vec<Builtin> {
         (
             Builtin::StickyKeys,
             crate::keyfilter::shown(&state.key_input.aids),
+        ),
+        (
+            Builtin::KeyDelay,
+            crate::keyfilter::delay_shown(&state.key_input.aids),
         ),
         (
             Builtin::MouseKeys,
@@ -104,6 +110,7 @@ fn art(state: &State, b: Builtin) -> Option<TrayArt> {
                 locked: f.locked() != 0,
             }
         }
+        Builtin::KeyDelay => TrayArt::KeyDelay,
         Builtin::MouseKeys => {
             let m = &state.key_input.mouse_keys.model;
             let pick = match m.pick() {
@@ -147,6 +154,7 @@ fn text_cell(state: &State, text: &str, px: i32) -> Canvas {
 pub fn label(state: &State, b: Builtin) -> Option<String> {
     match b {
         Builtin::StickyKeys => Some(crate::keyfilter::tip(&state.key_input.aids)),
+        Builtin::KeyDelay => Some(crate::keyfilter::delay_tip(&state.key_input.aids)),
         Builtin::MouseKeys => Some(crate::mousekeys::tip(
             &state.key_input.mouse_keys,
             crate::mousekeys::num_lock(state),
@@ -215,6 +223,9 @@ pub fn click(state: &mut State, output: &Output, b: Builtin, cell: Rect, button:
         Builtin::StickyKeys if button == BTN_LEFT => {
             state.spawn_argv_activated(&crate::keyfilter::Aid::StickyKeys.settings_argv())
         }
+        Builtin::KeyDelay if button == BTN_LEFT => state.spawn_argv_activated(
+            &crate::keyfilter::delay_settings_argv(&state.key_input.aids),
+        ),
         Builtin::MouseKeys if button == BTN_LEFT => {
             state.spawn_argv_activated(&crate::keyfilter::Aid::MouseKeys.settings_argv())
         }
@@ -224,6 +235,7 @@ pub fn click(state: &mut State, output: &Output, b: Builtin, cell: Rect, button:
         }
         // The other indicators only tell; a click on them does nothing.
         Builtin::StickyKeys
+        | Builtin::KeyDelay
         | Builtin::MouseKeys
         | Builtin::Layout
         | Builtin::Displays
@@ -283,6 +295,38 @@ mod tests {
         assert_eq!(cells(&h), [Builtin::Notifications]);
         h.state.config.taskbar.icons_off = vec![SystemIcon::Notifications];
         assert_eq!(cells(&h), [Builtin::Layout]);
+    }
+
+    #[test]
+    fn the_key_delay_cell_follows_slow_and_bounce_keys_live() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let drawn = |h: &crate::harness::Harness| {
+            (h.state.bar_shared.builtin_icons.iter()).any(|(b, _, _)| *b == Builtin::KeyDelay)
+        };
+        assert!(!shown(&h.state).contains(&Builtin::KeyDelay));
+        h.state.config.accessibility.bounce_keys = true;
+        h.state.aids_configured();
+        assert!(shown(&h.state).contains(&Builtin::KeyDelay));
+        assert!(drawn(&h), "the bar redraws with the cell");
+        let tip = label(&h.state, Builtin::KeyDelay).unwrap();
+        assert!(tip.starts_with("BounceKeys"), "{tip}");
+        h.state.config.accessibility.slow_keys = true;
+        h.state.aids_configured();
+        let cells = shown(&h.state);
+        assert_eq!(
+            cells.iter().filter(|b| **b == Builtin::KeyDelay).count(),
+            1,
+            "one cell for both"
+        );
+        assert_eq!(
+            label(&h.state, Builtin::KeyDelay),
+            Some(crate::keyfilter::delay_tip(&h.state.key_input.aids))
+        );
+        h.state.config.accessibility.slow_keys = false;
+        h.state.config.accessibility.bounce_keys = false;
+        h.state.aids_configured();
+        assert!(!shown(&h.state).contains(&Builtin::KeyDelay));
     }
 
     #[test]

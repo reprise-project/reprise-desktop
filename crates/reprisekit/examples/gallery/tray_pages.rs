@@ -223,6 +223,7 @@ fn rows() -> Vec<Vec<TrayArt>> {
         });
     }
     own.extend([
+        TrayArt::KeyDelay,
         TrayArt::Displays { warm: false },
         TrayArt::Displays { warm: true },
         TrayArt::Bell {

@@ -644,7 +644,7 @@ location-using =
        *[other] { $rest } and { $last } are using your location
     }
 
-## Accessibility aids (StickyKeys, SlowKeys, MouseKeys)
+## Accessibility aids (StickyKeys, SlowKeys, BounceKeys, MouseKeys)
 
 misc-aid-sticky-shortcut = Pressing { $shift } five times
 misc-aid-slow-shortcut = Holding the right { $shift } key for eight seconds
@@ -670,6 +670,11 @@ misc-aid-mouse-off-title = MouseKeys is off
 # $keys is a comma-separated list of modifier names
 misc-sticky-tip-held = Held for the next key: { $keys }
 misc-sticky-tip-locked = Locked: { $keys }
+# The key delay tray cell's lines; $ms is the aid's delay in milliseconds
+misc-delay-tip-slow = SlowKeys: keys must be held down for { NUMBER($ms, useGrouping: "false") } ms
+misc-delay-tip-bounce = BounceKeys: a key pressed again within { NUMBER($ms, useGrouping: "false") } ms is ignored
+# $keys is the SlowKeys shortcut as misc-aid-slow-shortcut words it
+misc-delay-tip-slow-off = { $keys } turns SlowKeys off.
 misc-mousekeys-button-left = left
 misc-mousekeys-button-middle = middle
 misc-mousekeys-button-right = right
