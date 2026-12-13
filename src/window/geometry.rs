@@ -248,6 +248,7 @@ impl State {
         if let Some(win) = self.win_mut(w) {
             win.sized = true;
             win.last_ask = None;
+            win.x11_kept = None;
         }
         if self.win(w).is_some_and(|x| x.x11().is_some()) {
             self.configure_x11(w, cw, ch);

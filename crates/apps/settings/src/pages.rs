@@ -365,6 +365,8 @@ pub const DEBUG_IN_CAPTURES: &str = "debug_overlay_in_captures";
 /// can't run, and the line under it saying why.
 pub const SHM_GPU_COPY: &str = "shm_gpu_copy";
 pub const SHM_GPU_COPY_WHY: &str = "shm_gpu_copy_why";
+/// The Advanced page's check for `[display] xwayland_native_scale`.
+pub const X11_NATIVE_SCALE: &str = "xwayland_native_scale";
 pub const FORGET: &str = "permission_forget";
 /// The Privacy page's button opening the Password Prompts dialog ([`crate::promptsdlg`]).
 pub const PASSWORD_PROMPTS: &str = "password_prompts";

@@ -972,6 +972,7 @@ fn save_round_trips_every_field() {
         session_end_processes: false,
         restart_notice: false,
         shm_gpu_copy: true,
+        xwayland_native_scale: true,
         display_gpu: None,
         font_family: "Verdana".into(),
         font_size_px: 13,

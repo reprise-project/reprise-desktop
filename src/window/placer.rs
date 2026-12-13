@@ -586,6 +586,7 @@ impl State {
             return false;
         }
         win.last_ask = Some((size, area));
+        win.x11_kept = None;
         if win.x11().is_some() {
             self.configure_x11(w, size.0, size.1);
             return false;

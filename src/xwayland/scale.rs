@@ -128,8 +128,8 @@ impl State {
     }
 
     /// Brings a running Xwayland to [`State::x11_scale`]: outputs are resent in client pixels,
-    /// managed windows keep their X size (fitted ones get their layout size), and open menus keep
-    /// their X position.
+    /// managed windows keep their X size (fitted ones get their layout size) and their layout
+    /// place, and open menus keep their X position.
     pub(crate) fn sync_x11_scale(&mut self) {
         let scale = self.x11_scale();
         let Some(client) = self.xwayland.client.clone() else {
@@ -142,13 +142,14 @@ impl State {
             }
             let at = |v: i32| (f64::from(v) * old / scale).round() as i32;
             let area = self.output_area();
-            for w in &self.windows {
+            for w in &mut self.windows {
                 let Kind::X11(x) = &w.kind else {
                     continue;
                 };
                 if w.override_redirect {
                     continue;
                 }
+                let x = x.clone();
                 let mut rect = x.last_configure();
                 if !w.maximized && !w.fullscreen {
                     // No larger than the outputs (or its old layout size), for a program that
@@ -159,6 +160,8 @@ impl State {
                         kept(rect.size.h, area.size.h),
                     )
                         .into();
+                    // A layout pass before the program answers must not fit the window to it.
+                    w.x11_kept = Some((rect.size.w, rect.size.h));
                 }
                 if let Err(e) = x.configure(rect) {
                     log::debug!("x11 configure at a new scale: {e}");
@@ -655,11 +658,22 @@ mod tests {
     }
 
     /// Program `x` resizes its X window `xid` to `size` X pixels itself, as a toolkit does when
-    /// XSETTINGS give it a new scale, and Reprise window `w` takes the size.
-    fn x_resize_self(h: &mut Harness, x: &X11Client, w: WindowId, xid: u32, size: (i32, i32)) {
-        let aux = ConfigureWindowAux::new()
+    /// XSETTINGS give it a new scale, and Reprise window `w` takes the size. `at` is an origin the
+    /// program sends along.
+    fn x_resize_self(
+        h: &mut Harness,
+        x: &X11Client,
+        w: WindowId,
+        xid: u32,
+        size: (i32, i32),
+        at: Option<(i32, i32)>,
+    ) {
+        let mut aux = ConfigureWindowAux::new()
             .width(u32::try_from(size.0).unwrap())
             .height(u32::try_from(size.1).unwrap());
+        if let Some((ax, ay)) = at {
+            aux = aux.x(ax).y(ay);
+        }
         x.conn().configure_window(xid, &aux).unwrap();
         x.conn().flush().unwrap();
         let got = x_answer(h, x, &size, |c| {
@@ -713,7 +727,7 @@ mod tests {
         h.state.sync_x11_scale();
         let id = xid(&h, w);
         let (xw, xh) = x_size_at_serial(&mut h, &x, id, 1);
-        x_resize_self(&mut h, &x, w, id, (2 * xw, 2 * xh));
+        x_resize_self(&mut h, &x, w, id, (2 * xw, 2 * xh), None);
         assert_eq!(
             h.state.win(w).unwrap().client_size(),
             (400, 300),
@@ -722,25 +736,41 @@ mod tests {
     }
 
     #[test]
-    fn a_program_that_follows_xsettings_keeps_its_layout_size_when_native_scale_turns_off() {
-        let mut h = at_scale_2(true);
-        let Some(x) = h.connect_x11() else {
-            return;
-        };
-        let w = h.map_x11(&x, "test.follows", 400, 300);
-        h.x11_settle(w);
-        h.state.config.xwayland_native_scale = false;
-        h.state.sync_x11_scale();
-        let got = x_answer(&mut h, &x, &published(2, 1), xsettings);
-        assert_eq!(got, published(2, 1), "XSETTINGS tell the program scale 1");
-        let id = xid(&h, w);
-        let (xw, xh) = x_size_at_serial(&mut h, &x, id, 2);
-        x_resize_self(&mut h, &x, w, id, (xw / 2, xh / 2));
-        assert_eq!(
-            h.state.win(w).unwrap().client_size(),
-            (200, 150),
-            "a program halving its X size at scale 1 stays 200x150 in the layout"
-        );
+    fn a_program_that_follows_xsettings_keeps_its_layout_rect_when_native_scale_turns_off() {
+        for sends_origin in [None, Some((10, 10))] {
+            let mut h = at_scale_2(true);
+            let Some(x) = h.connect_x11() else {
+                return;
+            };
+            let w = h.map_x11(&x, "test.follows", 400, 300);
+            h.x11_settle(w);
+            // Twice its layout size would pass the output's right and bottom edges here.
+            h.state.move_to(w, 700, 500);
+            h.x11_settle(w);
+            let origin = h.state.win(w).unwrap().client_origin();
+            let mut off = h.state.config.clone();
+            off.xwayland_native_scale = false;
+            crate::configwatch::reload(&mut h.state, off);
+            let got = x_answer(&mut h, &x, &published(2, 1), xsettings);
+            assert_eq!(got, published(2, 1), "XSETTINGS tell the program scale 1");
+            let id = xid(&h, w);
+            let (xw, xh) = x_size_at_serial(&mut h, &x, id, 2);
+            x_resize_self(&mut h, &x, w, id, (xw / 2, xh / 2), sends_origin);
+            let win = h.state.win(w).unwrap();
+            assert_eq!(
+                win.client_size(),
+                (200, 150),
+                "a program halving its X size at scale 1 stays 200x150 in the layout"
+            );
+            assert_eq!(
+                win.client_origin(),
+                origin,
+                "the window stays at {origin:?} (origin sent: {sends_origin:?})"
+            );
+            let want = (origin.0, origin.1, 200, 150);
+            let got = x_answer(&mut h, &x, &want, |c| x_rect(c, x.root(), id));
+            assert_eq!(got, want, "X has it at its layout origin at scale 1");
+        }
     }
 
     #[test]

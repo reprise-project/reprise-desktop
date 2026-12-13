@@ -294,6 +294,9 @@ pub struct Window {
     pub last_ask: Option<((i32, i32), Rect)>,
     /// That ask waits for the client's answer.
     pub ask_open: bool,
+    /// The size an X11 scale change configured to keep its size in X pixels: the program's own to
+    /// answer, so no pending size. The next size Reprise asks clears it.
+    pub x11_kept: Option<(i32, i32)>,
     /// Its client asked to open maximized before it mapped; the pending state also holds a plan's.
     pub asked_maximized: bool,
     /// Where its last carry to another output took it from ([`place::Carried`]).
@@ -491,10 +494,13 @@ impl Window {
         }
     }
 
-    /// The size an X11 window was last configured to, while its committed size differs.
+    /// The size an X11 window was last configured to, while its committed size differs and it is
+    /// no [`Window::x11_kept`] size.
     fn x11_configured(&self) -> Option<(i32, i32)> {
         let s = self.x11()?.last_configure().size;
-        Some((s.w, s.h)).filter(|&c| s.w > 0 && s.h > 0 && c != (self.client_w, self.client_h))
+        Some((s.w, s.h)).filter(|&c| {
+            s.w > 0 && s.h > 0 && c != (self.client_w, self.client_h) && Some(c) != self.x11_kept
+        })
     }
 
     pub fn x11(&self) -> Option<&X11Surface> {
