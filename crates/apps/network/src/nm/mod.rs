@@ -275,6 +275,9 @@ pub struct Device {
     pub hotspot_clients: Option<usize>,
     /// The saved connection a wired device's row is named by and renames ([`wired_profile`]).
     pub profile: Option<Profile>,
+    /// The saved connection a radio runs now, which TCP/IP Properties edits; it never names the
+    /// row, as a radio joins many networks.
+    pub active_wifi: Option<Profile>,
 }
 
 /// A saved connection: its settings object and its `connection.id`.
@@ -287,6 +290,8 @@ pub struct Profile {
     pub transient: bool,
     /// Its `ipv4` setting, None when the method is neither `auto` nor `manual`.
     pub ip4: Option<ProfileIp4>,
+    /// netplan wrote it at boot ([`generated`]): its id is netplan's, not a name anyone gave it.
+    pub generated: bool,
 }
 
 /// A profile's IPv4 setting as the TCP/IP Properties sheet edits it.
@@ -418,16 +423,24 @@ pub fn transient(flags: u32) -> bool {
     flags & (0x4 | 0x8) != 0
 }
 
+/// Whether a profile with id `id`, kept in keyfile `filename`, is one netplan generates at each
+/// boot: netplan names it `netplan-<interface>` and writes it under NetworkManager's `/run` folder.
+/// A renamed one no longer starts with `netplan-`, so its new name shows.
+pub fn generated(id: &str, filename: &str) -> bool {
+    id.starts_with("netplan-") && filename.starts_with("/run/NetworkManager/system-connections/")
+}
+
 impl Device {
-    /// The row's name: its profile's id, else [`Device::shell_name`].
     /// The profile Rename sets the name of: none for a transient one.
     pub fn renamable(&self) -> Option<&Profile> {
         self.profile.as_ref().filter(|p| !p.transient)
     }
 
+    /// The row's name: its profile's id, else [`Device::shell_name`], as for a profile netplan
+    /// generated.
     pub fn name(&self) -> &str {
         match &self.profile {
-            Some(p) if !p.id.trim().is_empty() => &p.id,
+            Some(p) if !p.generated && !p.id.trim().is_empty() => &p.id,
             _ => &self.shell_name,
         }
     }
@@ -673,6 +686,7 @@ pub fn fold_device(props: &DeviceProps) -> Device {
         hotspot: props.hotspot.clone(),
         hotspot_clients: None,
         profile: props.profile.clone(),
+        active_wifi: None,
     }
 }
 
@@ -1369,6 +1383,20 @@ pub fn hotspot_profiles(saved: &[(String, HashMap<String, Props>)]) -> HashMap<S
         .collect()
 }
 
+/// A device's ([`Device::profile`], [`Device::active_wifi`]): a radio's is only the profile it
+/// runs, never one it could run.
+pub fn device_profiles(
+    wifi: bool,
+    running: Option<&str>,
+    available: &[String],
+    saved: &[(String, HashMap<String, Props>)],
+) -> (Option<Profile>, Option<Profile>) {
+    match wifi {
+        false => (wired_profile(running, available, saved), None),
+        true => (None, running.and_then(|r| saved_profile(r, saved))),
+    }
+}
+
 /// The saved connection a wired device's row names: the one `running` on it, else the device's
 /// one `available` connection. With several and none running, the row keeps its shell name.
 pub fn wired_profile(
@@ -1381,12 +1409,18 @@ pub fn wired_profile(
         (None, [only]) => only.as_str(),
         _ => return None,
     };
+    saved_profile(path, saved)
+}
+
+/// Saved connection `path`, None when `saved` lacks it or its `connection` setting.
+pub fn saved_profile(path: &str, saved: &[(String, HashMap<String, Props>)]) -> Option<Profile> {
     let (_, settings) = saved.iter().find(|(p, _)| p == path)?;
     Some(Profile {
         path: path.to_string(),
         id: settings.get("connection").map(|c| text(c, "id"))?,
         transient: false,
         ip4: ProfileIp4::read(settings),
+        generated: false,
     })
 }
 
@@ -2610,6 +2644,53 @@ mod tests {
             ..Default::default()
         });
         assert_eq!(d.name(), "Office");
+    }
+
+    #[test]
+    fn a_radio_keeps_only_the_profile_it_runs_for_properties() {
+        let saved = [wired_saved("/S/1", "Home"), wired_saved("/S/2", "Cafe")];
+        let available = ["/S/1".to_string()];
+        let path = |p: Option<Profile>| p.map(|p| p.path);
+        let (row, running) = device_profiles(true, Some("/S/2"), &available, &saved);
+        assert_eq!((path(row), path(running)), (None, Some("/S/2".into())));
+        let (row, running) = device_profiles(true, None, &available, &saved);
+        assert_eq!(
+            (path(row), path(running)),
+            (None, None),
+            "a profile it could run is not the one it runs"
+        );
+        let (row, running) = device_profiles(false, None, &available, &saved);
+        assert_eq!((path(row), path(running)), (Some("/S/1".into()), None));
+    }
+
+    #[test]
+    fn a_profile_netplan_generated_names_no_row() {
+        let run = "/run/NetworkManager/system-connections/netplan-ens18.nmconnection";
+        assert!(generated("netplan-ens18", run));
+        assert!(
+            !generated(
+                "netplan-ens18",
+                "/etc/NetworkManager/system-connections/netplan-ens18.nmconnection"
+            ),
+            "a keyfile in /etc is the user's own"
+        );
+        assert!(
+            !generated("Office", run),
+            "a renamed profile keeps its name"
+        );
+        let mut d = Device {
+            shell_name: "Local Area Connection".into(),
+            profile: Some(Profile {
+                id: "netplan-ens18".into(),
+                generated: true,
+                ..Default::default()
+            }),
+            ..Device::default()
+        };
+        assert_eq!(d.name(), "Local Area Connection");
+        assert!(d.renamable().is_some(), "Rename still gives it a name");
+        d.profile.as_mut().unwrap().generated = false;
+        assert_eq!(d.name(), "netplan-ens18");
     }
 
     #[test]

@@ -188,10 +188,13 @@ impl Status {
     }
 }
 
-/// The profile Properties... edits: a wired device's saved one, kept on disk, with an IPv4 method
-/// the TCP/IP sheet knows.
+/// The profile Properties... edits: a wired device's saved one or the one a radio runs, kept on
+/// disk, with an IPv4 method the TCP/IP sheet knows.
 pub fn tcp_ip_profile(d: &nm::Device) -> Option<(&nm::Profile, &nm::ProfileIp4)> {
-    let p = d.renamable().filter(|_| d.kind == nm::Kind::Wired)?;
+    let p = match d.kind {
+        nm::Kind::Wired => d.renamable(),
+        nm::Kind::Wifi => d.active_wifi.as_ref().filter(|p| !p.transient),
+    }?;
     Some((p, p.ip4.as_ref()?))
 }
 
@@ -434,6 +437,7 @@ mod tests {
             hotspot: None,
             hotspot_clients: None,
             profile: None,
+            active_wifi: None,
         }
     }
 
@@ -888,6 +892,7 @@ mod tests {
             id: "Wired connection 1".into(),
             transient,
             ip4,
+            generated: false,
         };
         let dhcp = Some(nm::ProfileIp4::default());
         for (d, want, why) in [
@@ -922,7 +927,23 @@ mod tests {
                     ..wireless()
                 },
                 false,
-                "a radio",
+                "a radio's row profile",
+            ),
+            (
+                nm::Device {
+                    active_wifi: Some(profile(false, dhcp.clone())),
+                    ..wireless()
+                },
+                true,
+                "the profile a radio runs",
+            ),
+            (
+                nm::Device {
+                    active_wifi: Some(profile(true, dhcp.clone())),
+                    ..wireless()
+                },
+                false,
+                "a radio's profile held in memory",
             ),
         ] {
             let s = Status::new(&d, Interface::Classic);

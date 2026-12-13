@@ -2118,19 +2118,29 @@ impl Explorer {
         self.put_all(&paths, &dir, &|_| Some(op), false, ctx)
     }
 
-    /// Mail Recipient: a new mail with `paths` attached, or the box saying xdg-email is missing.
+    /// Mail Recipient: a new mail with `paths` attached, or a box saying why none can be written.
     /// A folder sends nothing, as its rows are greyed.
     pub fn mail(&mut self, paths: Vec<PathBuf>, ctx: &mut Ctx) -> Reply {
         if paths.is_empty() || self.picked().any(|(_, it)| it.is_folder()) {
             return Reply::none();
         }
-        match sendto::mail_argv(&paths) {
-            Some(argv) => Reply {
-                spawn: vec![argv],
-                ..Reply::none()
-            },
-            None => self.message_box(sendto::NO_MAIL_TITLE, sendto::NO_MAIL_TEXT.into(), ctx),
-        }
+        self.app_index.ready();
+        let defaults = self.defaults(ctx);
+        let handler = (self.defaults_landed && !self.app_index.is_scanning()).then(|| {
+            (defaults.default_app(sendto::MAILTO, &self.app_index)).map(|i| &self.app_index[i])
+        });
+        let text = match sendto::mail(handler, &paths) {
+            sendto::Mail::Spawn(argv) => {
+                return Reply {
+                    spawn: vec![argv],
+                    ..Reply::none()
+                };
+            }
+            sendto::Mail::NoXdgEmail => tr!("send-to-mail-no-xdg-email"),
+            sendto::Mail::NoMailProgram => tr!("send-to-mail-no-program"),
+            sendto::Mail::WebBrowser(name) => tr!("send-to-mail-web-browser", name = name),
+        };
+        self.message_box(&tr!("send-to-mail-recipient"), text, ctx)
     }
 
     /// The file a launcher shortcut that is a document shortcut opens

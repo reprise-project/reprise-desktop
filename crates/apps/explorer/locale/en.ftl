@@ -378,6 +378,10 @@ status-folder-tip-text-files = Files
 
 ## send-to
 send-to-send-not-responding-send-to = Send To
+send-to-mail-recipient = Mail Recipient
+send-to-mail-no-xdg-email = Reprise sends files by mail through xdg-email, which is not installed. Install xdg-utils, then try again.
+send-to-mail-no-program = No mail program is set. Choose one in Default Programs, then try again.
+send-to-mail-web-browser = The default mail program, { $name }, is a web browser, which cannot attach files. Choose a mail program in Default Programs, then try again.
 
 ## drag
 drag-write-links-cannot-create-name-e = Cannot create { $name }: { $e }

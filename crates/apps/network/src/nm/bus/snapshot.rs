@@ -206,14 +206,16 @@ pub(super) async fn build(
             .iter()
             .map(|p| p.as_str().to_string())
             .collect();
-        let mut profile = (!wifi)
-            .then(|| wired_profile(running.as_deref(), &available, saved))
-            .flatten();
-        if let Some(p) = &mut profile {
-            let flags = get_all(conn, &p.path, CONNECTION_IFACE).await;
-            p.transient = flags.is_some_and(|f| transient(uint(&f, "Flags")));
+        let (mut profile, mut active_wifi) =
+            device_profiles(wifi, running.as_deref(), &available, saved);
+        for p in profile.iter_mut().chain(active_wifi.iter_mut()) {
+            let own = get_all(conn, &p.path, CONNECTION_IFACE)
+                .await
+                .unwrap_or_default();
+            p.transient = transient(uint(&own, "Flags"));
+            p.generated = generated(&p.id, &text(&own, "Filename"));
         }
-        Some(fold_device(&DeviceProps {
+        let mut device = fold_device(&DeviceProps {
             path: path.clone(),
             device: props,
             wired: (!wifi).then(|| link.clone().unwrap_or_default()),
@@ -227,7 +229,9 @@ pub(super) async fn build(
             dhcp,
             hotspot,
             profile,
-        }))
+        });
+        device.active_wifi = active_wifi;
+        Some(device)
     }))
     .await
     .into_iter()

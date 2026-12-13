@@ -8,6 +8,7 @@ use std::sync::{Mutex, Once};
 use reprisebus::kdeconnect::{self, Device};
 use reprisebus::mutex::lock;
 
+use crate::apps::AppEntry;
 use crate::places;
 use reprisekit::tr;
 
@@ -270,26 +271,51 @@ pub fn send_to_phone(id: String, paths: &[PathBuf]) {
 /// row.
 pub const MAIL_PROGRAM: &str = "xdg-email";
 
-/// The box a Mail Recipient shows when [`MAIL_PROGRAM`] is not installed.
-pub const NO_MAIL_TITLE: &str = "Mail Recipient";
-pub const NO_MAIL_TEXT: &str = "Reprise sends files by mail through xdg-email, which is not \
-                                 installed. Install xdg-utils, then try again.";
+/// The type whose default program writes mail.
+pub const MAILTO: &str = "x-scheme-handler/mailto";
 
-/// The command line attaching `paths` to a new mail, None when xdg-email is not on `PATH`.
-pub fn mail_argv(paths: &[PathBuf]) -> Option<Vec<OsString>> {
-    mail_argv_if(
+/// What Mail Recipient does with the files picked; the host words every case but `Spawn`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Mail {
+    /// Run this command line: [`MAIL_PROGRAM`] attaching the files.
+    Spawn(Vec<OsString>),
+    /// [`MAIL_PROGRAM`] is not on `PATH`.
+    NoXdgEmail,
+    /// No program is the default for [`MAILTO`].
+    NoMailProgram,
+    /// The default for [`MAILTO`] is the web browser named, which drops attachments.
+    WebBrowser(String),
+}
+
+/// Whether `app`, a default for [`MAILTO`], takes files attached: a web browser hands the mail to
+/// web mail, which cannot read a local path.
+pub fn attaches_files(app: &AppEntry) -> bool {
+    !app.categories.iter().any(|c| c == "WebBrowser")
+}
+
+/// Mail Recipient for `paths` with `handler`, the default program for [`MAILTO`]: None while the
+/// host has not read the defaults or the installed programs, when xdg-email runs and picks one.
+pub fn mail(handler: Option<Option<&AppEntry>>, paths: &[PathBuf]) -> Mail {
+    mail_if(
         crate::autostart::find_program(MAIL_PROGRAM).is_some(),
+        handler,
         paths,
     )
 }
 
-fn mail_argv_if(installed: bool, paths: &[PathBuf]) -> Option<Vec<OsString>> {
+fn mail_if(installed: bool, handler: Option<Option<&AppEntry>>, paths: &[PathBuf]) -> Mail {
+    match handler {
+        Some(None) => return Mail::NoMailProgram,
+        Some(Some(app)) if !attaches_files(app) => return Mail::WebBrowser(app.name.clone()),
+        _ if !installed => return Mail::NoXdgEmail,
+        _ => {}
+    }
     let mut argv = vec![OsString::from(MAIL_PROGRAM)];
     for p in paths {
         argv.push("--attach".into());
         argv.push(p.into());
     }
-    installed.then_some(argv)
+    Mail::Spawn(argv)
 }
 
 #[cfg(test)]
@@ -346,17 +372,47 @@ mod tests {
         assert!(phone_rows().is_empty(), "nothing followed, no phones");
     }
 
+    fn handler(name: &str, categories: &str) -> AppEntry {
+        let text = format!(
+            "[Desktop Entry]\nType=Application\nName={name}\nExec={name} %u\n\
+             Categories={categories}\nMimeType={MAILTO};\n"
+        );
+        let id = crate::apps::DesktopId::from_file_name("h.desktop").unwrap();
+        crate::apps::parse_desktop(&text, &id).unwrap()
+    }
+
     #[test]
     fn mail_attaches_every_path() {
         let paths = ["/a b".into(), "/c".into()];
-        let argv = mail_argv_if(true, &paths).unwrap();
+        let thunderbird = handler("Thunderbird", "Network;Email;");
+        let Mail::Spawn(argv) = mail_if(true, Some(Some(&thunderbird)), &paths) else {
+            panic!("a mail program attaches the files");
+        };
         assert_eq!(argv, ["xdg-email", "--attach", "/a b", "--attach", "/c"]);
         assert_eq!(
-            mail_argv_if(false, &paths),
-            None,
+            mail_if(true, None, &paths),
+            Mail::Spawn(argv),
+            "a default not read yet leaves the pick to xdg-email"
+        );
+        assert_eq!(
+            mail_if(false, Some(Some(&thunderbird)), &paths),
+            Mail::NoXdgEmail,
             "no xdg-email, no command"
         );
-        assert!(NO_MAIL_TEXT.contains("xdg-email") && NO_MAIL_TEXT.contains("xdg-utils"));
+        assert_eq!(mail_if(false, None, &paths), Mail::NoXdgEmail);
+    }
+
+    #[test]
+    fn mail_with_a_browser_or_no_mail_program_runs_nothing() {
+        let paths = ["/a".into()];
+        let firefox = handler("Firefox", "Network;WebBrowser;");
+        assert_eq!(
+            mail_if(true, Some(Some(&firefox)), &paths),
+            Mail::WebBrowser("Firefox".into())
+        );
+        assert_eq!(mail_if(true, Some(None), &paths), Mail::NoMailProgram);
+        assert!(!attaches_files(&firefox));
+        assert!(attaches_files(&handler("Mutt", "Network;Email;")));
     }
 
     #[test]

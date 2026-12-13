@@ -814,7 +814,6 @@ impl AppIndex {
     }
 
     /// Whether the scan has not landed.
-    #[cfg(test)]
     pub(crate) fn is_scanning(&self) -> bool {
         self.scan.is_some()
     }
