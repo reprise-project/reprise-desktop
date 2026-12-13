@@ -1382,7 +1382,7 @@ fn password_for(side: Side) -> lockfinger::PasswordFor {
 }
 
 /// The side whose lock the seat's input reaches: the remote side's in lock mode.
-fn desk_side(state: &State) -> Side {
+pub(crate) fn desk_side(state: &State) -> Side {
     match crate::console::remote_side(state) {
         true => Side::Remote,
         false => Side::Console,
@@ -1457,12 +1457,9 @@ pub fn desk_screen_shows(state: &State) -> bool {
     screen_shows(state, desk_side(state))
 }
 
-/// The desktop's lock screen as a reader sees it, while it shows.
-pub fn access(state: &State) -> Option<reprisekit::access::Tree> {
-    let l = state
-        .lock
-        .on(desk_side(state))
-        .filter(|l| l.screen_shown())?;
+/// `side`'s lock screen as a reader sees it, while it shows.
+pub fn access(state: &State, side: Side) -> Option<reprisekit::access::Tree> {
+    let l = state.lock.on(side).filter(|l| l.screen_shown())?;
     l.view.access()
 }
 
