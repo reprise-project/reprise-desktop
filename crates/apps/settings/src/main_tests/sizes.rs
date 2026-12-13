@@ -546,7 +546,7 @@ fn the_quick_launch_rows_icons_load_at_the_text_size_and_again_when_it_changes()
 }
 
 #[test]
-fn the_mouse_test_folder_is_the_theme_folder_at_the_text_size() {
+fn the_mouse_test_folder_is_the_theme_folder_at_the_text_size_open_or_closed() {
     let mut a = app("click-test-icon");
     let root = tmp("click-test-theme");
     let places = root.join("hicolor/scalable/places");
@@ -564,7 +564,6 @@ fn the_mouse_test_folder_is_the_theme_folder_at_the_text_size() {
         .unwrap()
     };
     svg("folder", "red");
-    svg("folder-open", "red");
     let mut ctx = test_ctx();
     ctx.icons = reprisekit::icontheme::IconCache::new(IconTheme::load(
         "hicolor",
@@ -580,10 +579,32 @@ fn the_mouse_test_folder_is_the_theme_folder_at_the_text_size() {
     };
     ctx.text_size = 200;
     a.prime_icons(&mut ctx);
+    let closed = folder(&a);
+    assert_eq!(closed.get(32, 60), 0xFFFF_0000, "the theme's folder");
+    let click = |time| reprisekit::pointer::Click {
+        x: 0,
+        y: 0,
+        time,
+        double_ms: 500,
+    };
+    a.click_test.press(true, click(1000));
     assert!(
-        folder(&a) == pages::click_test_standin(false, 64, 1),
-        "an open folder the same as the closed one keeps Reprise's own pair"
+        a.click_test.press(true, click(1100)),
+        "a double click opens it"
     );
+    a.prime_icons(&mut ctx);
+    let open = folder(&a);
+    assert_eq!(
+        (open.get(4, 60), open.get(32, 60)),
+        (0xFFFF_0000, 0xFFFF_0000),
+        "open without an open folder in the theme, the theme's folder below its page"
+    );
+    assert_ne!(
+        open.get(32, 8),
+        0xFFFF_0000,
+        "a page stands in the open folder"
+    );
+    svg("folder-open", "red");
     svg("folder-drag-accept", "blue");
     ctx.icons = reprisekit::icontheme::IconCache::new(IconTheme::load(
         "hicolor",
@@ -597,10 +618,6 @@ fn the_mouse_test_folder_is_the_theme_folder_at_the_text_size() {
     ctx.text_size = 100;
     a.prime_icons(&mut ctx);
     assert_eq!(folder(&a).width, 32, "32 px once the text is back at 100%");
-    let click = |time| reprisekit::pointer::Click {
-        double_ms: 500,
-        ..ctx.theme.metrics.click(0, 0, time)
-    };
     let (first, second) = (click(1000), click(1100));
     a.click_test.press(true, first);
     assert!(a.click_test.press(true, second), "a double click opens it");
@@ -608,7 +625,7 @@ fn the_mouse_test_folder_is_the_theme_folder_at_the_text_size() {
     assert_eq!(
         folder(&a).get(16, 16),
         0xFF00_00FF,
-        "the theme's open folder"
+        "the theme's open folder, past an open folder the same as the closed one"
     );
 }
 

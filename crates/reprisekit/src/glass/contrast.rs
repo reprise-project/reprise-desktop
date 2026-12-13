@@ -306,15 +306,32 @@ fn held_as_rest(img: PartImage) -> PartImage {
     copy_frame(img, rest, held)
 }
 
-/// `img` with a spin button's Disabled frame replaced by its Normal one: the greyed art is too
-/// pale for the recolouring to find its outline and arrow, so it takes the resting art's in its own
-/// inks.
+/// `img` with its Disabled frame replaced by its Normal one, for parts whose greyed art is too
+/// pale for the recolouring to find, so the resting outline and glyph take the greyed inks.
 fn greyed_as_rest(img: PartImage) -> PartImage {
     let at = |state| img.states.iter().position(|&s| s == state);
     match (at(State::Normal), at(State::Disabled)) {
         (Some(rest), Some(greyed)) => copy_frame(img, rest, greyed),
         _ => img,
     }
+}
+
+/// `img` with its Hot and Checked frames' top and bottom design rows cleared, so the crumb field's
+/// [`FLAT_HOT_RING`] edge stays whole under a lit box. A Pressed box keeps its edge by design.
+fn clear_ends(mut img: PartImage) -> PartImage {
+    let stride = img.atlas.width as usize * img.atlas.scale() as usize;
+    let rows = img.scale.max(1) as usize;
+    for i in 0..img.states.len() {
+        if !matches!(img.states[i], State::Hot | State::Checked) {
+            continue;
+        }
+        let (x, y, w, h) = frame_px(&img, i);
+        for row in (0..rows).chain(h.saturating_sub(rows)..h) {
+            let at = (y + row) * stride + x;
+            img.atlas.pixels[at..at + w].fill(0);
+        }
+    }
+    img
 }
 
 /// `img` with frame `to`'s pixels replaced by frame `from`'s.
@@ -369,10 +386,19 @@ pub(super) fn recolorer(c: Contrast) -> Recolor {
                 false => img,
             };
             let img = match part {
-                Part::SpinUp | Part::SpinDown => greyed_as_rest(img),
+                Part::SpinUp
+                | Part::SpinDown
+                | Part::PictureStep
+                | Part::RibbonKeyTip
+                | Part::MenuRadioMark
+                | Part::SlideShow => greyed_as_rest(img),
                 _ => img,
             };
             let img = recolor(img, |state| inks(&cs, part, state));
+            let img = match part {
+                Part::CrumbButton => clear_ends(img),
+                _ => img,
+            };
             match outline(part) {
                 Some(o) => cued(img, o, |state| inks(&cs, part, state)),
                 None => img,
@@ -1918,13 +1944,24 @@ mod tests {
     }
 
     #[test]
-    fn a_greyed_field_and_spin_button_keep_their_resting_shape_in_the_greyed_text_colour() {
+    fn a_greyed_part_keeps_its_resting_shape_in_the_greyed_text_colour() {
         for look in [Style::Glass, Style::Onyx] {
             for c in Contrast::ALL {
                 let cs = c.colors();
                 for d in [1, 2] {
                     let st = style(look, c, d);
-                    for part in [Part::EditBorder, Part::SpinUp, Part::SpinDown] {
+                    for part in [
+                        Part::EditBorder,
+                        Part::SpinUp,
+                        Part::SpinDown,
+                        Part::PictureStep,
+                        Part::RibbonKeyTip,
+                        Part::MenuRadioMark,
+                        Part::SlideShow,
+                    ] {
+                        if part == Part::RibbonKeyTip && look == Style::Onyx {
+                            continue; // Onyx draws no ribbon.
+                        }
                         let what = format!("{look:?} {} @{d} {part:?}", c.name());
                         let Inks { ground, ink, .. } = inks(&cs, part, State::Normal);
                         let shares = |state: State, ink: Color| -> Vec<f32> {

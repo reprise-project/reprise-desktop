@@ -334,8 +334,9 @@ impl ClickTest {
         self.shown != Some((px, scale, self.open))
     }
 
-    /// The folder on `page` at `px`, from the theme through `get` (a name at `px`) when it has
-    /// an open folder that differs from its closed one, else Reprise's own pair at `scale`.
+    /// The folder on `page` at `px`, from the theme through `get` (a name at `px`) when it has a
+    /// folder, else Reprise's own pair at `scale`. Open, a theme without a distinct open folder
+    /// shows its folder holding a page.
     pub fn show(
         &mut self,
         page: &mut Form,
@@ -343,22 +344,14 @@ impl ClickTest {
         scale: i32,
         mut get: impl FnMut(&str) -> Option<Canvas>,
     ) {
-        let closed = get("folder");
-        let open = closed.as_ref().and_then(|closed| {
-            ["folder-open", "folder-drag-accept"]
+        let icon = match get("folder") {
+            Some(closed) if self.open => ["folder-open", "folder-drag-accept"]
                 .into_iter()
                 .filter_map(&mut get)
-                .find(|open| open != closed)
-        });
-        let icon = match (closed, open) {
-            (Some(closed), Some(open)) => {
-                if self.open {
-                    open
-                } else {
-                    closed
-                }
-            }
-            _ => click_test_standin(self.open, px, scale),
+                .find(|open| *open != closed)
+                .unwrap_or_else(|| holding_a_page(closed)),
+            Some(closed) => closed,
+            None => click_test_standin(self.open, px, scale),
         };
         page.set_picture(CLICK_TEST, icon);
         if let Some(it) = page.item_mut(CLICK_TEST) {
@@ -366,6 +359,17 @@ impl ClickTest {
         }
         self.shown = Some((px, scale, self.open));
     }
+}
+
+/// `folder` with a page half its size standing in it, its top at the folder's top.
+fn holding_a_page(folder: Canvas) -> Canvas {
+    let s = folder.scale();
+    let (w, h) = folder.device_size();
+    let mut c = Canvas::new(w, h);
+    c.pixels = folder.pixels;
+    let page = icons::sized(icons::TEXT, (w / 2) as i32);
+    c.blit_over((w / 4) as i32, 0, &page);
+    c.at_scale(s)
 }
 
 fn click_test_name(open: bool) -> String {

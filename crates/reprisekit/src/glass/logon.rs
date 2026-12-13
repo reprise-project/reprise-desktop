@@ -382,10 +382,15 @@ pub fn layout(m: &Logon, theme: &Theme, text: &TextRenderer, output: Rect) -> Lo
         w.max(theme.text.len(BUTTON_MIN_W))
     });
     let g = geometry(m, theme, output, button_w);
+    let notice = (g.notice).map(|r| Rect {
+        height: 2 * r.height,
+        ..r
+    });
     LogonLayout {
         output,
         parts: g.parts,
         dialog: None,
+        said: notice.or(g.message),
         media: g.media,
     }
 }
@@ -506,14 +511,9 @@ fn contrast_ink(f: Face, cs: &ColorScheme) -> Color {
 
 /// The notice row and the row a second line runs into, or the error screen's text, and the badge
 /// on `l`, each grown by the text's halo.
-pub fn notes(m: &Logon, l: &LogonLayout, theme: &Theme) -> Notes {
-    let g = geometry(m, theme, l.output, button_width(l));
-    let notice = (g.notice).map(|r| Rect {
-        height: 2 * r.height,
-        ..r
-    });
+pub fn notes(l: &LogonLayout) -> Notes {
     Notes {
-        said: notice.or(g.message).map(|r| r.inset(-HALO)),
+        said: l.said.map(|r| r.inset(-HALO)),
         badge: l.rect(Part::Layout).map(|r| r.inset(-HALO)),
     }
 }

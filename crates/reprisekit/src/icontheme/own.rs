@@ -16,7 +16,7 @@
 
 use super::decode::{open_icon_file, read_icon_file};
 use crate::art::goarrow::{self, Arrow};
-use crate::art::icons::{self, Icon, PRINTER_16, PRINTER_32, TEXT_16, TEXT_32, TEXT_48};
+use crate::art::icons::{self, Icon, PRINTER_16, PRINTER_32};
 use crate::art::printbadge::{self, Badge};
 use crate::art::programicon;
 use crate::raster::Canvas;
@@ -24,7 +24,6 @@ use std::io::Read;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
-static TEXT: [&Icon; 3] = [&TEXT_16, &TEXT_32, &TEXT_48];
 static PRINTER: [&Icon; 2] = [&PRINTER_16, &PRINTER_32];
 
 /// The theme name of Reprise's Show Desktop picture.
@@ -51,7 +50,7 @@ impl Own {
             "text-plain" => (
                 &["gnome-mime-text-plain"][..],
                 Some("text-x-generic"),
-                |dpx| icons::sized(&TEXT, dpx),
+                |dpx| icons::sized(icons::TEXT, dpx),
             ),
             "printer" => (&["gnome-dev-printer"][..], None, |dpx| {
                 icons::sized(&PRINTER, dpx)
@@ -59,7 +58,7 @@ impl Own {
             // No theme carries it: Quick Launch's Show Desktop button asks for it.
             SHOW_DESKTOP => (&[][..], None, |dpx| icons::sized(icons::SHOW_DESKTOP, dpx)),
             MAGNIFIER => (&[][..], None, |dpx| icons::sized(icons::MAGNIFIER, dpx)),
-            RUN => (&[][..], None, |dpx| icons::sized(icons::RUN, dpx)),
+            RUN => (&[][..], None, |dpx| icons::filled(icons::RUN, dpx)),
             GLASS_PRINTER => (&["printer", "gnome-dev-printer"][..], None, |dpx| {
                 icons::GLASS_PRINTER.at(dpx)
             }),

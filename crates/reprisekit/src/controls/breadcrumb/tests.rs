@@ -494,3 +494,62 @@ fn every_pinned_state_draws_differently() {
         }
     }
 }
+
+#[test]
+fn a_lit_crumb_leaves_the_high_contrast_fields_lit_edge_whole() {
+    use crate::glass::contrast::Contrast;
+    crate::pins::fonts();
+    for style in crate::glass::Style::ALL {
+        for c in Contrast::ALL {
+            let g = crate::glass::Settings {
+                style,
+                contrast: Some(c),
+                ..Default::default()
+            };
+            let theme = interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
+            let edge = c.colors().window_text.argb();
+            let mut b = home_music();
+            b.hover(Hit::Segment(1));
+            let text = TextRenderer::load(&theme.fonts);
+            let l = layout(&b, FIELD, &text, theme.fonts.size_px, &theme.controls());
+            let seg = l.segments.iter().find(|s| s.crumb == 1).unwrap().button;
+            for s in [1, 2] {
+                let canvas = drawn(&theme, &b, FIELD, s);
+                let x = (seg.x + seg.width / 2) * s;
+                let rows = (0..2 * s).chain((FIELD.height - 2) * s..FIELD.height * s);
+                for row in rows {
+                    let got = canvas.get(x, FIELD.y * s + row);
+                    assert_eq!(
+                        got,
+                        edge,
+                        "{style:?} {} @{s}: row {row} of the lit field over the lit crumb is \
+                         the window text",
+                        c.name()
+                    );
+                }
+            }
+            let ground = c.colors().window.argb();
+            for hovered in [false, true] {
+                let mut open = home_music();
+                if hovered {
+                    open.hover(Hit::Chevron(1));
+                }
+                open.open_menu = Some(Part::Chevron(1));
+                for s in [1, 2] {
+                    let canvas = drawn(&theme, &open, FIELD, s);
+                    let x = (seg.x + seg.width / 2) * s;
+                    for row in s..2 * s {
+                        let got = canvas.get(x, FIELD.y * s + row);
+                        assert_ne!(
+                            got,
+                            ground,
+                            "{style:?} {} @{s} hovered {hovered}: row {row} inside the field's \
+                             outer edge is the open crumb's top edge",
+                            c.name()
+                        );
+                    }
+                }
+            }
+        }
+    }
+}

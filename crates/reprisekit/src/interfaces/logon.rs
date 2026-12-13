@@ -217,7 +217,7 @@ fn logon_touched(m: &Logon, l: &LogonLayout, theme: &Theme, t: Touched) -> Vec<R
     let notes = match m.interface {
         Interface::Classic => classic::logon::notes(theme, l),
         Interface::Blue => blue::logon::notes(m, l, theme),
-        Interface::Glass => glass::logon::notes(m, l, theme),
+        Interface::Glass => glass::logon::notes(l),
     };
     let fields = [Part::Name, Part::Password].map(|p| l.rect(p).filter(|_| t.fields));
     (fields.into_iter())

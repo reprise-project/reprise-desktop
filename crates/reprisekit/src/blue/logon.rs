@@ -265,12 +265,15 @@ pub fn layout(m: &Logon, theme: &Theme, text: &TextRenderer, output: Rect) -> Lo
         parts.extend(media::buttons(u, frame.inset(pad)));
         frame
     });
-    LogonLayout {
+    let mut l = LogonLayout {
         output,
         parts,
         dialog: None,
+        said: None,
         media,
-    }
+    };
+    l.said = notes(m, &l, theme).said;
+    l
 }
 
 /// `words`' width in design px as drawn at the theme's scale: hinting can draw them wider than

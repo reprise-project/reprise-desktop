@@ -306,6 +306,8 @@ icons! {
     MAGNIFIER_48 = "magnifier-48.png";
 }
 
+/// The text document's drawings, smallest first, for [`sized`].
+pub static TEXT: &[&Icon] = &[&TEXT_16, &TEXT_32, &TEXT_48];
 /// The Run picture's drawings, smallest first, for [`sized`].
 pub static RUN: &[&Icon] = &[&RUN_32, &RUN_64];
 /// The Show Desktop picture's drawings, smallest first, for [`sized`].
@@ -330,6 +332,16 @@ pub static GLASS_PRINTER: Strip = Strip::new(
 /// the slot, centred. A slot larger than every drawing and more than 5/4 of that fill takes a
 /// resample of the largest drawing instead.
 pub fn sized(set: &[&'static Icon], dpx: i32) -> Canvas {
+    drawn(set, dpx, false)
+}
+
+/// [`sized`] for a picture whose drawings leave a gap: a fill under 3/4 of the slot takes the
+/// next larger drawing resampled down instead.
+pub fn filled(set: &[&'static Icon], dpx: i32) -> Canvas {
+    drawn(set, dpx, true)
+}
+
+fn drawn(set: &[&'static Icon], dpx: i32, shrink: bool) -> Canvas {
     let dpx = dpx.max(1);
     let mut c = Canvas::new(dpx as u32, dpx as u32);
     // Smallest first, so a tie goes to the larger drawing at fewer cells.
@@ -338,17 +350,21 @@ pub fn sized(set: &[&'static Icon], dpx: i32) -> Canvas {
         .map(|(i, side)| (i, side, (dpx / side).min(MAX_CELLS)))
         .filter(|&(_, _, cells)| cells > 0)
         .max_by_key(|&(_, side, cells)| side * cells);
-    let largest = set[set.len() - 1];
-    match best {
-        Some((icon, side, cells))
-            if dpx <= largest.size().0 as i32 || dpx * 4 <= side * cells * 5 =>
-        {
-            let at = (dpx - side * cells) / 2;
+    let Some((icon, side, cells)) = best else {
+        return set[0].canvas().resample_box(c.width, c.height);
+    };
+    let fill = side * cells;
+    let larger = set.iter().find(|i| i.size().0 as i32 > dpx);
+    match larger {
+        Some(larger) if shrink && fill * 4 < dpx * 3 => {
+            larger.canvas().resample_box(c.width, c.height)
+        }
+        None if dpx * 4 > fill * 5 => set[set.len() - 1].canvas().resample_box(c.width, c.height),
+        _ => {
+            let at = (dpx - fill) / 2;
             icon.paint(&mut c, at, at, cells);
             c
         }
-        Some(_) => largest.canvas().resample_box(c.width, c.height),
-        None => set[0].canvas().resample_box(c.width, c.height),
     }
 }
 
@@ -465,6 +481,28 @@ mod tests {
         assert_eq!(big.get(12, 20), outline);
         assert_eq!(big.get(20, 2) >> 24, 0, "a rounded prong tip");
         assert_ne!(big.pixels, small.resample_box(64, 64).pixels);
+    }
+
+    #[test]
+    fn a_picture_slot_between_two_drawings_takes_the_larger_one_shrunk() {
+        let span = |c: &Canvas| {
+            let cols = (0..c.width as i32)
+                .filter(|&x| (0..c.height as i32).any(|y| c.get(x, y) >> 24 > 0));
+            cols.clone().max().unwrap() - cols.min().unwrap() + 1
+        };
+        for (what, set) in [("run", RUN), ("plug", PLUG)] {
+            let full = span(&filled(set, 64));
+            let shrunk = span(&filled(set, 48));
+            assert!(
+                shrunk * 64 >= full * 48 - 64,
+                "{what} at 48 spans 3/4 of its 64 px drawing's {full} columns, not {shrunk}"
+            );
+            assert_eq!(
+                filled(set, 32).pixels,
+                set[0].canvas().pixels,
+                "{what} at 32 is drawn as is"
+            );
+        }
     }
 
     #[test]
