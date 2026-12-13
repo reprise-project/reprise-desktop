@@ -186,26 +186,29 @@ impl SettingsApp {
             form_px,
         );
         let open = self.sheet.tabs.open;
-        let page = self.sheet.page_clip(&ctx.text, form_px);
-        c.with_clip(page.unwrap_or(c.bounds()), |c| {
-            if open == Page::Startup.index() {
-                let r = self.on_page(pages::list(self.area()));
-                pages::draw_list(c, &ctx.text, &forms, &self.list, r, form_px, 1);
-            }
-            if open == Page::Shortcuts.index() {
-                let r = self.on_page(pages::shortcuts(self.area()));
-                pages::draw_list(c, &ctx.text, &forms, &self.shortcuts, r, form_px, 1);
-            }
-            if open == Page::DefaultPrograms.index() {
-                let r = self.on_page(defaultspage::list(self.area()));
-                pages::draw_list(c, &ctx.text, &forms, &self.types, r, form_px, 1);
-            }
-            if open == Page::Privacy.index() {
-                let r = self.on_page(pages::permissions(self.area()));
-                pages::draw_list(c, &ctx.text, &forms, &self.permissions, r, form_px, 1);
-            }
-        });
-        if open == Page::DefaultPrograms.index() || self.sheet.editing_address() {
+        let cleared = self.sheet.resting_link().is_some();
+        if !cleared {
+            let page = self.sheet.page_clip(&ctx.text, form_px);
+            c.with_clip(page.unwrap_or(c.bounds()), |c| {
+                if open == Page::Startup.index() {
+                    let r = self.on_page(pages::list(self.area()));
+                    pages::draw_list(c, &ctx.text, &forms, &self.list, r, form_px, 1);
+                }
+                if open == Page::Shortcuts.index() {
+                    let r = self.on_page(pages::shortcuts(self.area()));
+                    pages::draw_list(c, &ctx.text, &forms, &self.shortcuts, r, form_px, 1);
+                }
+                if open == Page::DefaultPrograms.index() {
+                    let r = self.on_page(defaultspage::list(self.area()));
+                    pages::draw_list(c, &ctx.text, &forms, &self.types, r, form_px, 1);
+                }
+                if open == Page::Privacy.index() {
+                    let r = self.on_page(pages::permissions(self.area()));
+                    pages::draw_list(c, &ctx.text, &forms, &self.permissions, r, form_px, 1);
+                }
+            });
+        }
+        if (open == Page::DefaultPrograms.index() && !cleared) || self.sheet.editing_address() {
             // A combo dropped over the list covers it.
             let p = Paint {
                 s: 1,
@@ -300,7 +303,7 @@ impl SettingsApp {
                     self.sheet
                         .access(tree, ROOT, &ctx.text, drawn(self.sheet.open()));
                 let name = self.side_list_name();
-                if let Some((list, rect, focused)) = self.side_list() {
+                if let Some((list, rect, focused)) = self.side_list_shown() {
                     let lay = listview::layout(list, rect, &ctx.forms().controls());
                     let up = tree.group_holding(panel, rect);
                     let row = list.access(

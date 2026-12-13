@@ -103,6 +103,89 @@ fn enter_on_the_link_the_list_rests_on_opens_it() {
 }
 
 #[test]
+fn resting_on_a_link_shows_its_name_over_a_page_cleared_to_the_buttons() {
+    let theme = Theme::default();
+    let text = TextRenderer::load(&theme.fonts);
+    let px = theme.fonts.size_px;
+    let mut s = link_sheet();
+    s.tabs.open = 1;
+    s.click(Some(Hit::Tab(1)));
+    let page = drawn(&s, &theme);
+    let check = s.open().rect("check").expect("the page's check box");
+    let ok = s.open().rect(OK).expect("OK");
+    let title = s.layout(&text, px).title;
+    assert_eq!(s.key(form::Key::Down, None), Event::Redraw);
+    assert_eq!(s.resting_link(), Some(0));
+    let resting = drawn(&s, &theme);
+    let changed = page.differing_rect(&resting);
+    assert!(
+        !changed.intersect(&title).is_empty() && changed.intersect(&check) == check,
+        "the heading and the check box change, within {changed:?}"
+    );
+    assert!(
+        changed.intersect(&ok).is_empty(),
+        "the buttons stay, outside {changed:?}"
+    );
+    let blank = resting.get(check.x - 2, check.y);
+    for y in check.y..check.bottom() {
+        for x in check.x..check.right() {
+            assert_eq!(resting.get(x, y), blank, "the check box is gone at {x},{y}");
+        }
+    }
+    let at = |r: Rect| (r.x + 5, r.y + 5);
+    let (cx, cy) = at(check);
+    assert_eq!(
+        s.hit(cx, cy, &text, px),
+        None,
+        "a cleared control takes no press"
+    );
+    let (ox, oy) = at(ok);
+    assert!(matches!(s.hit(ox, oy, &text, px), Some(Hit::Control(_))));
+    s.key(form::Key::Up, None);
+    assert_eq!(
+        drawn(&s, &theme).differing_rect(&page),
+        Rect::default(),
+        "back on the page, it draws as before"
+    );
+}
+
+#[test]
+fn a_page_cleared_under_a_link_takes_no_wheel_and_shows_again_before_a_key_acts() {
+    use crate::access::{ROOT, Tree, accesskit::Role};
+    let mut s = link_sheet();
+    s.pages[1] = Form::new(vec![
+        Item::check("top", 20, 50, "Top"),
+        Item::check("low", 20, 350, "&Low"),
+    ]);
+    s.drawn_with(&Theme::default().paint());
+    assert!(s.fit((398, 300)));
+    s.tabs.open = 1;
+    s.click(Some(Hit::Tab(1)));
+    assert_eq!(s.clone().wheel(None, 1), Event::Redraw, "the page scrolls");
+    s.key(form::Key::Down, None);
+    assert_eq!(s.resting_link(), Some(0));
+    let offset = s.page_offset();
+    assert_eq!(
+        s.wheel(None, 1),
+        Event::None,
+        "the wheel over the cleared page"
+    );
+    assert_eq!(s.page_offset(), offset, "the page stays put");
+    let text = TextRenderer::load(&FontConfig::default());
+    let top = |s: &PropSheet| {
+        let mut tree = Tree::window("T", s.size);
+        s.access(&mut tree, ROOT, &text, 11);
+        tree.find(Role::CheckBox, "Top").is_some()
+    };
+    assert!(!top(&s), "a reader finds no cleared control");
+    assert_eq!(s.key(form::Key::Access('z'), None), Event::None);
+    assert_eq!(s.resting_link(), Some(0), "a key no control takes");
+    assert_ne!(s.key(form::Key::Access('l'), None), Event::None);
+    assert_eq!(s.resting_link(), None, "a key the page takes shows it");
+    assert!(top(&s), "and a reader finds its controls again");
+}
+
+#[test]
 fn a_reader_scrolls_a_page_list_row_in_without_turning_to_it() {
     use crate::access::{Published, ROOT, Tree, accesskit::Role};
     let text = TextRenderer::load(&FontConfig::default());

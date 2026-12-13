@@ -78,8 +78,10 @@ impl PropSheet {
         true
     }
 
-    /// The link the page list's keyboard rests on.
-    fn cursor(&self) -> Option<usize> {
+    /// The link the page list's keyboard rests on. The sheet then shows that link's name over a
+    /// page cleared to its buttons; the pointer and the wheel pass the cleared controls by, and a
+    /// key the page takes shows it again first.
+    pub fn resting_link(&self) -> Option<usize> {
         match &self.nav {
             Nav::List(list) => list.cursor,
             Nav::Tabs => None,
@@ -284,7 +286,7 @@ impl PropSheet {
     fn after_nav(&mut self, r: StripKey) -> StripKey {
         self.settle_cursor();
         self.settle_search();
-        match (r, self.cursor()) {
+        match (r, self.resting_link()) {
             (StripKey::Turned, _) => {
                 self.visited();
                 self.drop_cursor();
@@ -357,7 +359,7 @@ impl PropSheet {
         if key == form::Key::Enter
             && ctrl_tab.is_none()
             && self.tabs.focused
-            && let Some(k) = self.cursor()
+            && let Some(k) = self.resting_link()
         {
             return Event::Link(k);
         }
@@ -369,12 +371,18 @@ impl PropSheet {
                 return Event::Redraw;
             }
         }
+        let resting = self.resting_link().is_some();
         let i = self.tabs.open;
         let ev = self.pages[i].key(key);
+        // A key the page takes brings it back from under a resting link before its event goes out.
+        if ev != form::Event::None {
+            self.drop_cursor();
+        }
         // An access key that focused a control moves the keyboard off the strip, as a press does.
         self.page_clicked();
+        let shown = resting && self.resting_link().is_none();
         match self.event(i, ev) {
-            Event::None if self.reveal_focus() => Event::Redraw,
+            Event::None if self.reveal_focus() || shown => Event::Redraw,
             ev => {
                 self.reveal_focus();
                 ev
@@ -524,6 +532,12 @@ impl PropSheet {
         }
         if let Some(i) = tabstrip::hit(&l.tabs, x, y) {
             return Some(Hit::Tab(i));
+        }
+        if self.resting_link().is_some() {
+            let page = self.open();
+            return (page.hit(x, y, text, px))
+                .filter(|h| page.items.get(h.item).is_some_and(super::is_button))
+                .map(Hit::Control);
         }
         let thumb_min = self.open().controls().thumb_min;
         let view = self.page_view(l.page);
@@ -753,7 +767,7 @@ impl PropSheet {
     }
 
     /// The wheel over the page list scrolls it a row per row; elsewhere it is the
-    /// open page's ([`Form::wheel`]).
+    /// open page's ([`Form::wheel`]), unless the list rests on a link and the page is cleared.
     pub fn wheel(&mut self, hit: Option<Hit>, rows: i32) -> Event {
         if let Some(Hit::Search(_) | Hit::Row) = hit {
             return Event::None;
@@ -766,6 +780,9 @@ impl PropSheet {
         {
             let moved = self.on_list(|list, lay| list.scroll(rows * lay.row_h, lay));
             return if moved { Event::Redraw } else { Event::None };
+        }
+        if self.resting_link().is_some() {
+            return Event::None;
         }
         match hit {
             Some(Hit::PageBar(_)) => return self.wheel_page(rows),

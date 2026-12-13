@@ -149,6 +149,83 @@ fn the_chevrons_list_the_headings_and_the_open_pages_heading_and_the_page_has_no
     assert!(a.sheet.row.crumbs.leaf, "no chevron follows Mouse");
 }
 
+#[test]
+fn the_crumbs_name_the_program_whose_link_the_list_rests_on() {
+    let mut a = app("nav-link");
+    a.open_page(Page::Mouse, None);
+    a.sync_trail();
+    assert_eq!(crumbs(&a).last(), Some(&"Mouse"));
+    let printers = (repriseconf::pages::links())
+        .position(|p| p.id == "reprise-printers.desktop")
+        .expect("a Printers link");
+    a.sheet.list_mut().expect("the page list").cursor = Some(printers);
+    a.sync_trail();
+    assert_eq!(crumbs(&a).last(), Some(&"Printers"));
+    a.sheet.list_mut().expect("the page list").cursor = None;
+    a.sync_trail();
+    assert_eq!(crumbs(&a).last(), Some(&"Mouse"));
+}
+
+#[test]
+fn the_permission_list_neither_draws_nor_takes_a_press_while_the_page_list_rests_on_a_link() {
+    let mut a = app("nav-link-side-list");
+    let mut ctx = test_ctx();
+    ctx.size = (1920, 1080);
+    a.open_page(Page::Privacy, None);
+    a.permissions_due = false;
+    pages::fill_permissions(
+        &mut a.permissions,
+        &[("Maps".into(), "Location".into(), true)],
+    );
+    a.event(MAIN, Event::Resized, &mut ctx);
+    let (list, rect, _) = a.side_list().expect("Privacy's permission list");
+    let lay = listview::layout(list, rect, &ctx.forms().controls());
+    let x = lay.body.x + 8;
+    let y = (lay.body.y..lay.body.bottom())
+        .find(|&y| list.hit(&lay, x, y) == listview::Hit::Row(0))
+        .expect("the row is on screen");
+    let datetime = (repriseconf::pages::links())
+        .position(|p| p.id == "reprise-datetime.desktop")
+        .expect("a Date and Time link");
+    a.sheet.list_mut().expect("the page list").cursor = Some(datetime);
+
+    let (w, h) = ctx.size;
+    let mut c = Canvas::new(w as u32, h as u32);
+    a.paint(MAIN, &mut c, &ctx);
+    let blank = c.get(rect.x, rect.y);
+    for py in rect.y..rect.bottom() {
+        for px in rect.x..rect.right() {
+            assert_eq!(c.get(px, py), blank, "the list is gone at {px},{py}");
+        }
+    }
+
+    let press = PointerInput::Press {
+        x,
+        y,
+        button: BTN_LEFT,
+        time: 1000,
+        mods: Mods::default(),
+    };
+    a.event(MAIN, Event::Pointer(press), &mut ctx);
+    assert!(!a.permissions_focus, "the hidden list takes no keyboard");
+    assert_eq!(a.permissions.selection.picked(), None, "and picks no row");
+}
+
+#[test]
+fn tab_from_a_link_the_list_rests_on_reaches_the_startup_list() {
+    let (mut a, ctx) = (app("nav-link-tab"), test_ctx());
+    a.open_page(Page::Startup, None);
+    a.sheet.focus_list();
+    a.blur_side_lists();
+    let printers = (repriseconf::pages::links())
+        .position(|p| p.id == "reprise-printers.desktop")
+        .expect("a Printers link");
+    a.sheet.list_mut().expect("the page list").cursor = Some(printers);
+    tab(&mut a, &ctx, false);
+    assert!(a.list_focus, "the Startup list holds the keyboard");
+    assert_eq!(a.sheet.resting_link(), None, "the page shows again");
+}
+
 /// Under the row a query opens the first page it finds; Back from there returns to the page
 /// before it, however many pages the typing went through. A match on the open page pushes
 /// nothing, and an emptied query starts the next search afresh.

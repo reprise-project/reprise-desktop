@@ -32,28 +32,28 @@ Blue Gpu("card2") @2 9a3b8f68501bfcd6
 Blue Sensors @1 b36564cd6c6b0004
 Blue Sensors @2 6adc9f412c871dd8
 Blue per core @1 3882ef6e958198f3
-Glass Cpu @1 8d74bcb19a1826f0
-Glass Cpu @2 d7068afd070ebbbf
-Glass Memory @1 b035a46714035686
-Glass Memory @2 3285b0b9aa909711
-Glass Disk("nvme0n1") @1 75f15c99e8a94e43
-Glass Disk("nvme0n1") @2 d06bfc98cf5a4cba
-Glass Net("enp4s0") @1 56505f9a68e4a227
-Glass Net("enp4s0") @2 5410f5773dce3940
-Glass Net("wlan0") @1 e381ccb0094ad662
-Glass Net("wlan0") @2 c050d5531b582a57
-Glass Gpu("card1") @1 5f40208e60f6c051
-Glass Gpu("card1") @2 f1b17b78f514f8c3
-Glass Gpu("card2") @1 a286d7ff68fc85ce
-Glass Gpu("card2") @2 83052eeab03a57b4
-Glass Sensors @1 26593c11ba940b6a
-Glass Sensors @2 ee44e866c3c64eba
-Glass per core @1 b4c0324b6ddff84b
-Classic Cpu (760, 560) 125% text @1 ecc5f80d6493bfa7
-Classic Cpu (760, 560) 125% text @2 ecf8adfdc574ddc5
-Classic Memory (760, 560) 125% text @1 5a23cd82e2737778
-Classic Memory (760, 560) 125% text @2 2b8e81628561c7b7
-Classic Cpu (720, 500) 125% text @1 399fa9c3842cac1f
-Classic Cpu (720, 500) 125% text @2 bc5811c4550a3940
-Classic Memory (720, 500) 125% text @1 65a6f34822f51db3
-Classic Memory (720, 500) 125% text @2 f6d2c70ba779dcf3
+Glass Cpu @1 6f4d06c116e00bc4
+Glass Cpu @2 ec62ac525035c8c7
+Glass Memory @1 7fbc13d99b2ede0a
+Glass Memory @2 ed9565e6c4c67329
+Glass Disk("nvme0n1") @1 3266b120a6047ae7
+Glass Disk("nvme0n1") @2 3f2fa6b04c602682
+Glass Net("enp4s0") @1 e8784f1a65ad07cb
+Glass Net("enp4s0") @2 6f27be79a1d4d0d8
+Glass Net("wlan0") @1 25f7170f20c8a686
+Glass Net("wlan0") @2 20af50aa14352a7f
+Glass Gpu("card1") @1 57fdd569cc896d15
+Glass Gpu("card1") @2 b935f38919a8f28b
+Glass Gpu("card2") @1 cc233cc98a6d09f2
+Glass Gpu("card2") @2 e71e1426ed0663ec
+Glass Sensors @1 bd74e90c077b798e
+Glass Sensors @2 5d08927e40cc2882
+Glass per core @1 28af9ce4f171c3ef
+Classic Cpu (760, 560) 125% text @1 728a4d7ec108a567
+Classic Cpu (760, 560) 125% text @2 dc8327142a6e3dc5
+Classic Memory (760, 560) 125% text @1 923b6ab87414f6f8
+Classic Memory (760, 560) 125% text @2 a75bf04092b6a6b7
+Classic Cpu (720, 500) 125% text @1 9cf26fa5fb33d05f
+Classic Cpu (720, 500) 125% text @2 3e2d1abcaf213f40
+Classic Memory (720, 500) 125% text @1 959ffd08d664c773
+Classic Memory (720, 500) 125% text @2 9c44bc2eebd369f3
