@@ -817,6 +817,63 @@ impl Logon {
         self.open(if listed { Screen::Tiles } else { Screen::Typed })
     }
 
+    /// The listed users become `users`, as accounts come and go: the shown tile, the focus and
+    /// Glass's way back from its message follow their user by name. A shown user who is gone
+    /// sends the screen to the users to pick from, cancelling a waiting prompt; while a check is
+    /// in flight the list stays until the next one. The first user listed opens the tiles from
+    /// an untouched empty name. A lock keeps its one user.
+    pub fn set_users(&mut self, users: Vec<LogonUser>) -> Option<LogonAction> {
+        if self.unlocking() || users == self.users {
+            return None;
+        }
+        let moved = |i: usize| {
+            let name = &self.users.get(i)?.name;
+            users.iter().position(|u| u.name == *name)
+        };
+        let shown = |s: Screen| match s {
+            Screen::Tile(i) => moved(i).map(Screen::Tile),
+            s => Some(s),
+        };
+        let tile = |p: Part| match p {
+            Part::Tile(i) => moved(i).map(Part::Tile),
+            p => Some(p),
+        };
+        let (screen, back) = (shown(self.screen), shown(self.back));
+        let gone = screen.is_none() || (self.screen == Screen::Message && back.is_none());
+        if gone && self.busy {
+            return None;
+        }
+        let focus = tile(self.focus);
+        let admin_from = tile(self.admin_from).unwrap_or(Part::Tile(0));
+        let was_listed = !self.users.is_empty();
+        self.users = users;
+        self.admin_from = admin_from;
+        if self.lit.is_some_and(|(p, _)| matches!(p, Part::Tile(_))) {
+            self.lit = None;
+        }
+        let listed = self.interface != Interface::Classic && !self.users.is_empty();
+        let untouched = self.purpose == Purpose::Login
+            && self.screen == Screen::Typed
+            && !self.busy
+            && self.prompt.is_none()
+            && self.name.text().is_empty();
+        if gone || (self.screen == Screen::Tiles && !listed) || (listed && !was_listed && untouched)
+        {
+            return self.open(if listed { Screen::Tiles } else { Screen::Typed });
+        }
+        self.screen = screen.unwrap_or(self.screen);
+        self.back = back.unwrap_or(Screen::Typed);
+        self.focus = match (focus, self.focus) {
+            (Some(p), _) => p,
+            (None, Part::Tile(i)) => Part::Tile(i.min(self.users.len().saturating_sub(1))),
+            (None, _) => self.home(),
+        };
+        if let Part::Tile(i) = self.focus {
+            self.scroll_to(i);
+        }
+        None
+    }
+
     /// Cancel: both fields emptied, the conversation dropped and the focus on the name. The lock
     /// keeps its name and empties only the password.
     fn clear(&mut self) -> Option<LogonAction> {
