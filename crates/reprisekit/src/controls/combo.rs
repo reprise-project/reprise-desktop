@@ -1336,11 +1336,14 @@ fn push_access(
         lay.list.width - 2,
         combo.visible() as i32 * rh,
     );
-    let list = tree.push(id, "list", access::node(Role::ListBox, rows));
+    let mut l = access::node(Role::ListBox, rows);
+    l.set_size_of_set(combo.items.len());
+    let list = tree.push(id, "list", l);
     let picked = combo.open.unwrap_or(combo.selected);
     for (i, item) in combo.items.iter().enumerate() {
         let mut o = Node::new(Role::ListBoxOption);
         o.set_label(item.text.as_str());
+        o.set_position_in_set(i);
         if let Some(c) = item.swatch {
             o.set_description(c.hex());
         }

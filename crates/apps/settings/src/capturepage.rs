@@ -45,7 +45,7 @@ pub const FLAC_COMPRESSION: &str = "recording_flac_compression";
 /// The note under the groups saying how a recording starts ([`record_note`]). It stands in the
 /// page's foot, so a window too short to show all of it leaves it out.
 pub const RECORD_NOTE: &str = "record_note";
-/// The record note's rows.
+/// The most rows the record note takes.
 const NOTE_LINES: usize = 2;
 /// The gap between the Audio group and the note.
 const NOTE_GAP: i32 = 8;
@@ -395,7 +395,8 @@ pub fn page(s: &Settings, a: Area) -> Form {
                 Rect::new(X, AUDIO_Y + AUDIO_H + NOTE_GAP, a.w, note_h),
                 Control::Lines(vec![note]),
             )
-            .short(short),
+            .short(short)
+            .shrinks(),
         );
     }
     Form::new(items)

@@ -51,6 +51,8 @@ pub struct Item {
     pub lang: Option<Lang>,
     /// A note's shorter wording ([`Item::short`]).
     pub short: Option<String>,
+    /// A note that gives back the rows of its rect it does not draw ([`Item::shrinks`]).
+    pub shrinks: bool,
     /// The list an edit's Up, Down, Page Up and Page Down step ([`Item::steers`]).
     pub steers: Option<&'static str>,
 }
@@ -84,6 +86,7 @@ impl Item {
             tops: None,
             lang: None,
             short: None,
+            shrinks: false,
             steers: None,
         }
     }
@@ -107,6 +110,15 @@ impl Item {
     /// its rect holds. A reader hears its own text.
     pub fn short(self, short: Option<String>) -> Item {
         Item { short, ..self }
+    }
+
+    /// A note sized for its longest text: in a form with a [`View`](super::View) it takes only
+    /// the rows it draws, none while empty ([`Form::flowed`](super::Form::flowed)).
+    pub fn shrinks(self) -> Item {
+        Item {
+            shrinks: true,
+            ..self
+        }
     }
 
     /// A label whose host cut `whole` short to fit: it tips `whole` as an ellipsized label tips

@@ -46,8 +46,8 @@ wireguard waiting Glass 1 9217232f2a3520fe
 wireguard waiting Glass 2 c02ac526ac66ad87
 wireguard retyped Glass 1 9c0abf9984bca9d1
 wireguard retyped Glass 2 b5ba634f707b2e92
-vpn waiting Classic 1 fe987166a0ac4fd8
-vpn waiting Classic 2 e841a0b0571fa5a0
+vpn waiting Classic 1 431a13018092e0d8
+vpn waiting Classic 2 00171ee78df1f1a0
 vpn retyped Classic 1 277d3087dbd52b65
 vpn retyped Classic 2 08e14acd2940a17c
 vpn waiting Blue 1 d811c8ffef41efac

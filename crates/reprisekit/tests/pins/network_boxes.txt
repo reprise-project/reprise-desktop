@@ -1,11 +1,11 @@
 Classic connect 1 a9105fb683b10347
 Classic connect 2 f4f4091370e7621c
-Classic connecting 1 723ed239c6e70ea3
-Classic connecting 2 57f479e4ae0eb7c0
+Classic connecting 1 1897a5331a377223
+Classic connecting 2 8a3d1170bf67a540
 Classic smb retry 1 d89a173b13009dae
 Classic smb retry 2 7b6a20868778c761
-Classic sftp no keyring 1 a1c77f72107a0d90
-Classic sftp no keyring 2 d65dd96b62c47879
+Classic sftp no keyring 1 54669071cad92290
+Classic sftp no keyring 2 54ec589af6ade179
 Blue connect 1 9fb4b77a8ffc2cbc
 Blue connect 2 fc0df4da307cc585
 Blue connecting 1 e44a07e4d3a74bb4

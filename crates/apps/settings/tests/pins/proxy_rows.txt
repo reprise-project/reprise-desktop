@@ -1,6 +1,6 @@
 manual Classic 9fcfe959167badfc
 manual Blue 4c7227f2683b34ed
 manual Glass 971fa0c884eca1fd
-automatic Classic 507913d9a27fafb1
+automatic Classic 436ee94f6bfe99b1
 automatic Blue 2c2595481a0301cf
 automatic Glass 9ed22beada0b8277

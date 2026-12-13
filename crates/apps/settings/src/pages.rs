@@ -66,7 +66,7 @@ pub use system::shown_print;
 pub use system::{
     RD_PASSWORD_ACCOUNTS, REMOTE_ALLOW, REMOTE_DISCONNECT, REMOTE_PRINT, REMOTE_REGENERATE,
     advanced, backup, managed, notifications, privacy, remote_desktop, selected_client,
-    show_remote, show_remote_stopped, sound, startup,
+    show_remote, show_remote_stopped, show_sound_themes, sound, startup,
 };
 pub use thunderbolt::{
     TB_AUTHORIZE, TB_FORGET, TB_LIST, selected as selected_device, show_thunderbolt, thunderbolt,

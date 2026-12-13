@@ -688,10 +688,13 @@ pub fn access(pc: &PathComplete, lay: &Layout, tree: &mut Tree, parent: NodeId) 
         return;
     }
     let rows = lay.list.inset(1);
-    let list = tree.push(parent, "completions", access::node(Role::ListBox, rows));
+    let mut l = access::node(Role::ListBox, rows);
+    l.set_size_of_set(pc.rows.len());
+    let list = tree.push(parent, "completions", l);
     for (i, label) in pc.rows.iter().enumerate() {
         let mut o = Node::new(Role::ListBoxOption);
         o.set_label(label.as_str());
+        o.set_position_in_set(i);
         let y = rows.y + (i as i32 - pc.top(lay.rows) as i32) * lay.row_h;
         o.set_bounds(access::row_bounds(
             rows,

@@ -383,11 +383,19 @@ const FROM_DESKTOP_W: i32 = 150;
 /// The button that opens Sounds and Audio Devices under the note that leads to it, the sound
 /// theme picked from `sound_themes`, the bell, event sounds and the volume's reach. The button
 /// sits at the column's left, so it shows wherever the page does, scrolled sideways or not; a
-/// note rewrapped to more lines moves it and the rest down.
+/// note rewrapped to more lines moves it and the rest down. With no theme installed the list
+/// is greyed on a "(None installed)" row over a note naming the package that brings one.
 pub fn sound(a: Area, sound_themes: &[String]) -> Form {
     let button_y = 44 + 2 * LINE_H + 6;
     let dy = button_y + BUTTON_H + 10 - 80;
-    Form::new(vec![
+    let note_h = 2 * LINE_H;
+    let below = dy + note_h;
+    let none = [tr!("pages-system-sound-theme-none-installed")];
+    let rows = match sound_themes {
+        [] => &none[..],
+        themes => themes,
+    };
+    let mut page = Form::new(vec![
         Item::new(
             "audio_devices_note",
             Rect::new(X, 44, a.w, 2 * LINE_H),
@@ -407,7 +415,7 @@ pub fn sound(a: Area, sound_themes: &[String]) -> Form {
             a,
             "sound_theme_group",
             80 + dy,
-            52,
+            52 + note_h,
             &tr!("pages-system-sound-theme"),
         ),
         Item::label_at(
@@ -417,48 +425,75 @@ pub fn sound(a: Area, sound_themes: &[String]) -> Form {
             80,
             &tr!("pages-system-sound-theme-2"),
         ),
-        combo(
-            SOUND_CONTROLS[1],
-            GX + 84,
-            102 + dy,
-            a.combo(200),
-            sound_themes,
-            8,
-        ),
+        combo(SOUND_CONTROLS[1], GX + 84, 102 + dy, a.combo(200), rows, 8),
+        Item::new(
+            SOUND_THEME_NOTE,
+            Rect::new(GX, 128 + dy, a.gw(), note_h),
+            Control::Lines(Vec::new()),
+        )
+        .shrinks(),
         group(
             a,
             "sound_events_group",
-            142 + dy,
+            142 + below,
             72,
             &tr!("pages-system-play-sounds"),
         ),
         Item::check(
             BELL,
             GX,
-            164 + dy,
+            164 + below,
             &tr!("pages-system-play-a-sound-when-a-program"),
         ),
         Item::check(
             SOUND_EVENTS,
             GX,
-            188 + dy,
+            188 + below,
             &tr!("pages-system-play-sounds-for-desktop-events"),
         ),
-        group(a, "volume_group", 224 + dy, 74, &tr!("pages-system-volume")),
+        group(
+            a,
+            "volume_group",
+            224 + below,
+            74,
+            &tr!("pages-system-volume"),
+        ),
         Item::check(
             ALLOW_BOOST,
             GX,
-            246 + dy,
+            246 + below,
             &tr!("pages-system-allow-volume-above-100"),
         ),
         Item::label_at(
             "allow_boost_note",
             GX + 18,
-            266 + dy,
+            266 + below,
             a.gw() - 18,
             &tr!("pages-system-sliders-and-the-volume-keys-go"),
         ),
-    ])
+    ]);
+    show_sound_themes(&mut page, !sound_themes.is_empty());
+    page
+}
+
+/// The sound theme list live when a theme is `installed`, else greyed on its one row with the
+/// note naming the package that brings a theme.
+pub fn show_sound_themes(page: &mut Form, installed: bool) {
+    page.set_enabled(SOUND_CONTROLS[0], installed);
+    page.set_enabled(SOUND_CONTROLS[1], installed);
+    if !installed
+        && let Some(Control::Combo(c)) = page.item_mut(SOUND_CONTROLS[1]).map(|i| &mut i.control)
+    {
+        c.select_or_add(Some(0), "");
+    }
+    let missing = match installed {
+        true => Vec::new(),
+        false => vec![tr!(
+            "pages-system-sound-theme-missing",
+            package = "sound-theme-freedesktop"
+        )],
+    };
+    page.set_lines(SOUND_THEME_NOTE, &missing);
 }
 
 /// The notification sound and balloon style, Do Not Disturb's triggers, then each program's
@@ -579,6 +614,7 @@ pub(super) const ALLOW_BOOST: &str = "allow_boost";
 
 /// The sound theme's label and combo.
 pub(super) const SOUND_CONTROLS: [&str; 2] = ["sound_theme_label", "sound_theme"];
+pub(super) const SOUND_THEME_NOTE: &str = "sound_theme_note";
 
 /// The Startup page: the autostart list (a [`ListView`](reprisekit::controls::listview::ListView) the host draws over
 /// the page and routes the pointer to, see `main.rs`), its two buttons, and
