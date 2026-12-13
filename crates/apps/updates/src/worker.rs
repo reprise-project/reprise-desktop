@@ -12,7 +12,7 @@ use reprisekit::tr;
 use zbus::Connection;
 
 use crate::model::{self, Fetch, Found, Group, Install, Op, Origin, Request, Restart, Update};
-use crate::{flatpak, fwupd, packagekit};
+use crate::{flatpak, fwupd, packagekit, snap};
 
 const FIRST_CHECK: Duration = Duration::from_secs(90);
 const CHECK_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
@@ -182,6 +182,7 @@ fn run_jobs(rx: Receiver<Job>, poster: Poster, first: Duration) {
     };
     let mut next_check = boot_clock() + first;
     let mut read = Read::new();
+    let mut snaps = None;
     let mut checked = false;
     let mut skipping = false;
     let metered = || conn.as_ref().is_some_and(|c| zbus::block_on(metered(c)));
@@ -212,7 +213,7 @@ fn run_jobs(rx: Receiver<Job>, poster: Poster, first: Duration) {
                     let Some(fetch) = step.run else { continue };
                     (checked, ran) = (true, Some(fetch));
                     poster.post(Msg::Checking);
-                    let found = zbus::block_on(check(conn.as_ref(), fetch, &mut read));
+                    let found = zbus::block_on(check(conn.as_ref(), fetch, &mut read, &mut snaps));
                     poster.post(Msg::Checked(found));
                 }
                 Job::Changed(group, at) => {
@@ -222,7 +223,12 @@ fn run_jobs(rx: Receiver<Job>, poster: Poster, first: Duration) {
                     log::info!("{group:?} changed; checking");
                     checked = true;
                     poster.post(Msg::Checking);
-                    let found = zbus::block_on(check(conn.as_ref(), reread(metered()), &mut read));
+                    let found = zbus::block_on(check(
+                        conn.as_ref(),
+                        reread(metered()),
+                        &mut read,
+                        &mut snaps,
+                    ));
                     poster.post(Msg::Checked(found));
                 }
                 Job::Install(updates, allowed) => {
@@ -238,8 +244,14 @@ fn run_jobs(rx: Receiver<Job>, poster: Poster, first: Duration) {
                         }
                     };
                     poster.post(Msg::Installed(done));
+                    snaps = None;
                     poster.post(Msg::Checking);
-                    let found = zbus::block_on(check(conn.as_ref(), reread(metered()), &mut read));
+                    let found = zbus::block_on(check(
+                        conn.as_ref(),
+                        reread(metered()),
+                        &mut read,
+                        &mut snaps,
+                    ));
                     poster.post(Msg::Checked(found));
                 }
             }
@@ -321,7 +333,13 @@ async fn ask_metered(conn: &Connection) -> bool {
         .is_some_and(is_metered)
 }
 
-async fn check(conn: Option<&Connection>, fetch: Fetch, read: &mut Read) -> Found {
+/// `snaps` is the refresh list snapd gave last, None before the first or after an install.
+async fn check(
+    conn: Option<&Connection>,
+    fetch: Fetch,
+    read: &mut Read,
+    snaps: &mut Option<Vec<Update>>,
+) -> Found {
     let refresh = fetch >= Fetch::Due;
     let mut found = Found::new();
     if let Some(c) = conn {
@@ -348,6 +366,9 @@ async fn check(conn: Option<&Connection>, fetch: Fetch, read: &mut Read) -> Foun
         };
         found.push((Group::Flatpak, updates));
     }
+    if snap::present() {
+        found.push((Group::Snap, read_snaps(fetch, snaps)));
+    }
     if let Some(c) = conn {
         if refresh
             && let Err(fwupd::Error::Failed(e)) = fwupd::refresh(c, fetch == Fetch::All).await
@@ -367,21 +388,39 @@ async fn check(conn: Option<&Connection>, fetch: Fetch, read: &mut Read) -> Foun
     found
 }
 
+/// snapd asks the store for its refresh list, so a check that fetches nothing keeps the last list,
+/// unless there is none to keep.
+fn read_snaps(fetch: Fetch, last: &mut Option<Vec<Update>>) -> Result<Vec<Update>, String> {
+    if fetch == Fetch::Nothing
+        && let Some(kept) = last
+    {
+        return Ok(kept.clone());
+    }
+    let found = snap::updates();
+    if let Ok(u) = &found {
+        *last = Some(u.clone());
+    }
+    found
+}
+
 #[derive(Debug, PartialEq)]
 enum Stage {
     Packages(Vec<String>),
     Flatpak(Install, Vec<Update>),
+    Snap(Vec<Update>),
     Firmware(Update),
 }
 
 fn stages(updates: Vec<Update>) -> Vec<Stage> {
     let mut packages = Vec::new();
     let mut flatpak: BTreeMap<Install, Vec<Update>> = BTreeMap::new();
+    let mut snaps = Vec::new();
     let mut firmware = Vec::new();
     for u in updates {
         match u.origin {
             Origin::Package => packages.push(u.id),
             Origin::App(at) | Origin::Runtime(at) => flatpak.entry(at).or_default().push(u),
+            Origin::Snap => snaps.push(u),
             Origin::Firmware => firmware.push(Stage::Firmware(u)),
         }
     }
@@ -394,6 +433,9 @@ fn stages(updates: Vec<Update>) -> Vec<Stage> {
             .into_iter()
             .map(|(at, refs)| Stage::Flatpak(at, refs)),
     );
+    if !snaps.is_empty() {
+        out.push(Stage::Snap(snaps));
+    }
     out.extend(firmware);
     out
 }
@@ -456,6 +498,11 @@ async fn install(
                 .map(|()| Restart::None)
                 .map_err(Failure::Text)
             }
+            (Stage::Snap(snaps), _) => match snap::install(&snaps, &mut report) {
+                Ok(()) => Ok(Restart::None),
+                Err(snap::Error::Dismissed) => Err(Failure::Dismissed),
+                Err(snap::Error::Failed(e)) => Err(Failure::Text(e)),
+            },
             (_, None) => Err(Failure::Text(tr!("install-no-bus"))),
             (Stage::Packages(ids), Some(c)) => {
                 match packagekit::install(c, ids, &mut report).await {
@@ -608,6 +655,14 @@ mod tests {
     }
 
     #[test]
+    fn a_check_that_fetches_nothing_keeps_the_last_snap_list() {
+        let kept = vec![update("core24", Origin::Snap)];
+        let mut last = Some(kept.clone());
+        assert_eq!(read_snaps(Fetch::Nothing, &mut last), Ok(kept.clone()));
+        assert_eq!(last, Some(kept));
+    }
+
+    #[test]
     fn a_dismissed_stage_is_silent_unless_every_stage_was_dismissed() {
         let text = || Err(Failure::Text("No network.".into()));
         assert_eq!(
@@ -754,6 +809,8 @@ mod tests {
             update("zlib", Origin::Package),
             update("runtime/p", Origin::Runtime(Install::User)),
             update("dock", Origin::Firmware),
+            update("core24", Origin::Snap),
+            update("firefox", Origin::Snap),
         ]);
         let kinds: Vec<String> = s
             .iter()
@@ -763,6 +820,14 @@ mod tests {
                     "{} {}",
                     at.label(),
                     refs.iter()
+                        .map(|u| u.id.as_str())
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                ),
+                Stage::Snap(snaps) => format!(
+                    "snaps {}",
+                    snaps
+                        .iter()
                         .map(|u| u.id.as_str())
                         .collect::<Vec<_>>()
                         .join(" ")
@@ -777,6 +842,7 @@ mod tests {
                 "system runtime/p",
                 "user app/a runtime/p",
                 "extra app/x",
+                "snaps core24 firefox",
                 "firmware cam",
                 "firmware dock"
             ]

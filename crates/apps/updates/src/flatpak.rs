@@ -126,11 +126,11 @@ fn parse_updates(
             };
             let summary = match (field(4), field(5)) {
                 ("", _) => String::new(),
-                (o, "") => tr!("flatpak-from", origin = o),
+                (o, "") => tr!("update-from", origin = o),
                 (o, size) => {
                     let size = crate::pkgfile::size_bytes(size)
                         .map_or_else(|| size.to_string(), reprisefs::props::short_size);
-                    tr!("flatpak-from-size", origin = o, size = size)
+                    tr!("update-from-size", origin = o, size = size)
                 }
             };
             Some(Update {

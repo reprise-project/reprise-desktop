@@ -5855,6 +5855,8 @@ dependencies = [
  "reprisekit",
  "reprisetray",
  "reprisexdg",
+ "serde",
+ "serde_json",
  "zbus 6.6.0",
 ]
 
