@@ -67,6 +67,7 @@ pub fn is_input(ev: &Event) -> bool {
     matches!(
         ev,
         Event::Key(_)
+            | Event::SuperKey(_)
             | Event::KeyUp(_)
             | Event::Pointer(_)
             | Event::Pasted(_)

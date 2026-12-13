@@ -4753,3 +4753,20 @@ fn a_drag_or_a_shift_pick_is_offered_as_the_primary_selection_and_a_middle_click
     let released = np.pointer(release, &ctx);
     assert_eq!(released.copy_primary, None, "a Find match is no pick");
 }
+
+#[test]
+fn super_g_types_nothing() {
+    let mut np = Notepad::new(None);
+    let mut ctx = test_ctx();
+    np.event(MAIN, Event::Focus(true), &mut ctx);
+    let g = KeyInput {
+        sym: 0x67,
+        utf8: Some("g".into()),
+        mods: repriseapp::Mods::default(),
+        edit: Some(EditKey::Insert("g".into())),
+    };
+    np.event(MAIN, Event::SuperKey(g.clone()), &mut ctx);
+    assert_eq!(np.edit.text(), "", "Super+G types nothing");
+    np.event(MAIN, Event::Key(g), &mut ctx);
+    assert_eq!(np.edit.text(), "g");
+}

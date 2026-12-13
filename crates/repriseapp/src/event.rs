@@ -148,6 +148,9 @@ pub struct DropId(pub u64);
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
     Key(KeyInput),
+    /// A key pressed with Super held that the compositor passed on. It is never text, an access
+    /// key or a program's key binding: only a focused hot-key field records it.
+    SuperKey(KeyInput),
     /// A key came back up. A menu bar activates on Alt's release,
     /// not on the key after it.
     KeyUp(KeyInput),
