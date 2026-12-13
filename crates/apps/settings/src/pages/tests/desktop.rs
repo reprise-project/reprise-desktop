@@ -723,7 +723,7 @@ fn the_taskbar_height_line_pins_its_pixels_in_every_look() {
             text_size,
             ..Settings::default()
         };
-        row_pins(&with(&s).pages[Page::Taskbar.index()], row)
+        sheet_row_pins(&with(&s), Page::Taskbar, row)
     });
     check_rows("taskbar_height_line", &["100%", "150%"], &pins);
 }

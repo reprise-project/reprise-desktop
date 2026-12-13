@@ -245,14 +245,32 @@ fn row_pins(form: &form::Form, row: Rect) -> [u64; 3] {
 
 /// [`row_pins`] at output scale `scale`.
 fn row_pins_at(form: &form::Form, row: Rect, scale: i32) -> [u64; 3] {
+    row_crops(form, row, scale).map(|c| reprisekit::pins::fnv(&c))
+}
+
+/// [`row_pins`] of `page` on `sheet`, `row` in the coordinates the page was built in.
+fn sheet_row_pins(sheet: &PropSheet, page: Page, row: Rect) -> [u64; 3] {
+    row_pins(&sheet.pages[page.index()], on_sheet(sheet, row))
+}
+
+/// [`sheet_row_pins`] of the group `id` on `page`, cropped to the rect the page lays it out at.
+fn group_pins(sheet: &PropSheet, page: Page, id: &str) -> [u64; 3] {
+    sheet_row_pins(sheet, page, rect(sheet, page, id))
+}
+
+/// `row`, in the coordinates a page was built in, where `sheet` draws it.
+fn on_sheet(sheet: &PropSheet, row: Rect) -> Rect {
+    let (dx, dy) = sheet.page_offset();
+    Rect::new(row.x + dx, row.y + dy, row.width, row.height)
+}
+
+/// `row` of `form` drawn in each of Classic, Blue and Glass at output scale `scale`, with the
+/// test fonts.
+fn row_crops(form: &form::Form, row: Rect, scale: i32) -> [Canvas; 3] {
     use reprisekit::interface::Interface;
     reprisekit::pins::fonts();
-    let mut got = [0; 3];
     let row = row.scaled(scale);
-    for (k, i) in [Interface::Classic, Interface::Blue, Interface::Glass]
-        .into_iter()
-        .enumerate()
-    {
+    [Interface::Classic, Interface::Blue, Interface::Glass].map(|i| {
         let theme = Theme {
             access_keys: true,
             ..reprisekit::interfaces::theme_for(i).scaled(scale)
@@ -268,9 +286,36 @@ fn row_pins_at(form: &form::Form, row: Rect, scale: i32) -> [u64; 3] {
             false,
             theme.fonts.size_px,
         );
-        got[k] = reprisekit::pins::fnv(&c.copy_rect(row));
+        c.copy_rect(row)
+    })
+}
+
+/// A group pinned off a sheet draws its frame within 3 px of both edges of the crop in every
+/// look.
+#[test]
+fn sheet_group_pins_hold_the_whole_group() {
+    let sheet = built();
+    for (page, id) in [
+        (Page::TextKeys, "shortcuts_group"),
+        (Page::PointerAlerts, "mouse_keys_group"),
+        (Page::Touchpad, "touchpad_group"),
+        (Page::Advanced, "turnoff_group"),
+    ] {
+        let row = rect(&sheet, page, id);
+        let crops = row_crops(&sheet.pages[page.index()], on_sheet(&sheet, row), 1);
+        for (look, c) in ["Classic", "Blue", "Glass"].iter().zip(&crops) {
+            let drawn = |x: i32| (1..row.height).any(|y| c.get(x, y) != c.get(x, 0));
+            let w = row.width;
+            assert!(
+                (0..3).any(drawn),
+                "{id} under {look} draws at its left edge"
+            );
+            assert!(
+                (w - 3..w).any(drawn),
+                "{id} under {look} draws at its right edge"
+            );
+        }
     }
-    got
 }
 
 /// JPG, Constant bitrate, AV1 through its CPU encoder and FLAC, with what plays recorded.

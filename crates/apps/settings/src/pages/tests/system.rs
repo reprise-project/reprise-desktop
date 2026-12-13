@@ -2366,10 +2366,6 @@ fn the_session_exclude_terminal_apps_and_attention_flash_rows_pin_their_pixels()
 /// The Turn Off group, each label 16 px over its half-width field.
 #[test]
 fn the_turn_off_group_pins_its_pixels_in_every_look() {
-    let row = Rect::new(20, 112, 358, 95);
-    let pins = [row_pins(
-        &with(&Settings::default()).pages[Page::Advanced.index()],
-        row,
-    )];
+    let pins = [group_pins(&built(), Page::Advanced, "turnoff_group")];
     check_rows("turnoff_group", &["default"], &pins);
 }
