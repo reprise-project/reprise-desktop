@@ -386,6 +386,8 @@ struct Greeter {
     relaunch: bool,
     /// The notes of its last Greeting; None before its Hello.
     notes: Option<HashMap<String, Note>>,
+    /// The accounts its last Greeting listed, before notes and the frame's cap.
+    users: Vec<UserEntry>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -530,8 +532,8 @@ pub struct Daemon {
     notice: Option<Notice>,
     /// The sessions logind reports `LockedHint` set for, by id, in the table yet or not.
     locked: BTreeSet<String>,
-    /// The running greeter came forward or its notes changed: it gets a fresh Greeting once the
-    /// input is handled.
+    /// The running greeter came forward or its notes or accounts changed: it gets a fresh
+    /// Greeting once the input is handled.
     regreet: bool,
     next_worker: u32,
     unlocks: u32,
@@ -892,9 +894,10 @@ impl Daemon {
         if !self.start_in_flight() && !self.remote_start_in_flight() {
             self.removed_early.clear();
         }
-        if (self.greeter.as_ref())
-            .is_some_and(|g| !g.leaving && g.notes.as_ref().is_some_and(|n| *n != self.notes()))
-        {
+        let stale = |g: &Greeter| {
+            (g.notes.as_ref()).is_some_and(|n| *n != self.notes() || g.users != self.listed(world))
+        };
+        if (self.greeter.as_ref()).is_some_and(|g| !g.leaving && stale(g)) {
             self.regreet = true;
         }
         if std::mem::take(&mut self.regreet) {
@@ -1188,17 +1191,18 @@ impl Daemon {
     /// session: after their Switch User, the next person's password would go to their account.
     fn greeting(&mut self, world: &World) -> Greeting {
         let notes = self.notes();
+        let listed = self.listed(world);
         if let Some(g) = self.greeter.as_mut() {
             g.notes = Some(notes.clone());
+            g.users = listed.to_vec();
         }
         let show_users = self.config.login.show_users;
-        let listed = if show_users { MAX_USERS } else { 0 };
         let mut greeting = Greeting {
             interface: (self.config.login.interface)
                 .or(self.remembered.last_interface)
                 .unwrap_or(Interface::Classic),
             show_users,
-            users: (world.users.iter().take(listed))
+            users: (listed.iter())
                 .map(|u| UserEntry {
                     note: notes.get(&u.name).copied(),
                     ..u.clone()
@@ -1225,6 +1229,16 @@ impl Daemon {
         }
         greeting.notice = self.notice.take();
         greeting
+    }
+
+    /// The accounts a greeting lists: at most [`MAX_USERS`], none while `show_users` is off.
+    fn listed<'w>(&self, world: &'w World) -> &'w [UserEntry] {
+        let cap = if self.config.login.show_users {
+            MAX_USERS
+        } else {
+            0
+        };
+        &world.users[..world.users.len().min(cap)]
     }
 
     fn start_session(&mut self, world: &World, out: &mut Vec<Effect>) {
@@ -2086,6 +2100,7 @@ impl Daemon {
             leaving: false,
             relaunch: false,
             notes: None,
+            users: Vec::new(),
         });
     }
 }
