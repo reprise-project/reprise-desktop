@@ -597,6 +597,34 @@ struct HeldWarp {
     at: (u16, u16),
 }
 
+/// How long the screen stays still after a P frame past [`RESIDUE_BYTES`] before the last frame
+/// goes again as a refresh; longer than a graph's once-a-second update, which codes it anyway.
+const STILL_REFRESH: Duration = Duration::from_millis(1500);
+
+/// The bytes of a P frame's AVC420 picture or AVC444 aux view from which it can leave residue
+/// for a refresh to clear; a list repainting its rows codes about 150.
+const RESIDUE_BYTES: usize = 512;
+
+/// The least time from a still refresh sent as a keyframe to the next.
+const REFRESH_GAP: Duration = Duration::from_secs(5);
+
+/// The least time from a still refresh of the aux view alone, a fraction of a keyframe, to the
+/// next.
+const AUX_GAP: Duration = Duration::from_secs(2);
+
+/// What a sent H.264 frame does to the still refresh.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Still {
+    /// A keyframe: nothing is left to refresh.
+    Cleared,
+    /// A refresh: the next one waits this long.
+    Refreshed(Duration),
+    /// A P frame that can leave residue: it arms or postpones the refresh.
+    Changed,
+    /// A P frame under [`RESIDUE_BYTES`].
+    Kept,
+}
+
 /// The least time between two repaints a client's redraw requests bring to one screen.
 const REDRAW_GAP: Duration = Duration::from_millis(300);
 
@@ -697,6 +725,12 @@ struct Live {
     /// Since when the screen waits for its first H.264 frame after an activation or resize; None
     /// once it is sent.
     awaiting: Option<Instant>,
+    /// When the last frame goes again as a refresh if the screen stays still ([`STILL_REFRESH`]).
+    refresh_at: Option<Instant>,
+    /// The pending frame is the last one again, as a refresh.
+    refresh: bool,
+    /// The soonest the next refresh may go ([`REFRESH_GAP`], [`AUX_GAP`]).
+    refresh_from: Option<Instant>,
 }
 
 impl Live {
@@ -765,6 +799,9 @@ impl Live {
             coding: None,
             respawned: false,
             awaiting: None,
+            refresh_at: None,
+            refresh: false,
+            refresh_from: None,
         };
         live.choose(cfg.encoder);
         live
@@ -790,6 +827,7 @@ impl Live {
             seat.position = None;
         }
         self.held = None;
+        self.refresh_at = None;
         if self.held_resize.is_none() {
             self.pending = self.last.clone();
         }
@@ -829,6 +867,9 @@ impl Live {
             let at = tokio::time::Instant::from_std(self.next_at);
             let held = self.held.map(|h| tokio::time::Instant::from_std(h.until));
             let redraw = self.redrawn.due_at().map(tokio::time::Instant::from_std);
+            let refresh = (self.refresh_at)
+                .filter(|_| self.pending.is_none() && !self.busy)
+                .map(tokio::time::Instant::from_std);
             let opening = self
                 .held_resize
                 .and(self.h264.as_ref())
@@ -875,6 +916,9 @@ impl Live {
                     if let Some(h) = self.held.take() {
                         self.place_pointer(h.position, h.at);
                     }
+                }
+                () = tokio::time::sleep_until(refresh.unwrap_or(at)), if refresh.is_some() => {
+                    self.refresh_still();
                 }
                 Ok(()) = self.opens.changed() => self.pipeline_opened(),
                 () = negotiated, if opening.is_some() => self.opened(),
@@ -947,6 +991,16 @@ impl Live {
         let pixels = self.joint.desk.lock().unwrap().layout().pixels(self.screen);
         if !pixels.is_some_and(|p| self.resize(p)) {
             self.repaint();
+        }
+    }
+
+    /// The screen stayed still since its last H.264 P frame: that frame goes again as a refresh.
+    fn refresh_still(&mut self) {
+        self.refresh_at = None;
+        if self.held_resize.is_none() {
+            self.note(format_args!("the still screen goes again as a refresh"));
+            self.refresh = true;
+            self.pending = self.last.clone();
         }
     }
 
@@ -1083,6 +1137,7 @@ impl Live {
         self.told.set(want);
         self.epoch += 1;
         self.keyframe = true;
+        self.refresh_at = None;
         let reset = (self.h264.as_ref()).is_some_and(|path| {
             path.on && path.gfx.reset(self.joint.desk.lock().unwrap().layout())
         });
@@ -1127,6 +1182,7 @@ impl Live {
             return;
         }
         self.pointer_updates(&frame);
+        self.refresh = false;
         self.pending = Some(match self.pending.take() {
             Some(older) => merge(older, frame),
             None => frame,
@@ -1142,7 +1198,7 @@ impl Live {
             self.unreadable = None;
             return;
         };
-        if frame.damage.is_empty() && !self.keyframe {
+        if frame.damage.is_empty() && !self.keyframe && !self.refresh {
             self.note(format_args!("a frame with no damage is skipped"));
             self.unreadable = None;
             return;
@@ -1227,12 +1283,14 @@ impl Live {
             .map(|t| (u32::from(t.w), u32::from(t.h)))
             .filter(|&t| t != crate::encode::hwmap::even(frame.size));
         let keyframe = std::mem::take(&mut self.keyframe);
+        let refresh = std::mem::take(&mut self.refresh) && h264 && !keyframe;
         self.note(format_args!(
-            "the frame goes to the encoder, H.264 {h264}, keyframe {keyframe}"
+            "the frame goes to the encoder, H.264 {h264}, keyframe {keyframe}, refresh {refresh}"
         ));
         self.worker.send(Job {
             frame,
             keyframe,
+            refresh,
             h264,
             quality: self.quality,
             frame_rate: self.frame_rate,
@@ -1320,8 +1378,15 @@ impl Live {
             self.release();
             return;
         }
+        let still = |residue| match (done.keyframe, done.refresh, residue) {
+            (true, ..) => Still::Cleared,
+            (false, true, _) => Still::Refreshed(REFRESH_GAP),
+            (false, false, true) => Still::Changed,
+            (false, false, false) => Still::Kept,
+        };
         let failed = match done.encoded {
             Ok(Encoded::Bitmap(updates)) => {
+                self.refresh_at = None;
                 match self.whole() {
                     true => {
                         let desk = self.joint.desk.lock().unwrap();
@@ -1343,7 +1408,7 @@ impl Live {
             Ok(Encoded::Avc420 { data, regions }) => {
                 self.coding("AVC420");
                 let sent = self.send(Video::Avc420(&data), &regions);
-                self.sent(sent);
+                self.sent(sent, still(data.len() >= RESIDUE_BYTES));
                 !sent
             }
             Ok(Encoded::Avc444 {
@@ -1353,14 +1418,30 @@ impl Live {
                 layout,
             }) => {
                 self.coding("AVC444");
-                let aux = aux.as_deref();
+                let still = still(aux.as_ref().is_some_and(|a| a.len() >= RESIDUE_BYTES));
                 let video = Video::Avc444 {
                     main: &main,
-                    aux,
+                    aux: aux.as_deref(),
                     layout,
                 };
                 let sent = self.send(video, &regions);
-                self.sent(sent);
+                self.sent(sent, still);
+                !sent
+            }
+            Ok(Encoded::AuxRefresh {
+                main,
+                aux,
+                regions,
+                layout,
+            }) => {
+                self.coding("AVC444");
+                let video = Video::Avc444 {
+                    main: &main,
+                    aux: Some(&aux),
+                    layout,
+                };
+                let sent = self.send(video, &regions);
+                self.sent(sent, Still::Refreshed(AUX_GAP));
                 !sent
             }
             Ok(Encoded::Nothing) => false,
@@ -1383,12 +1464,26 @@ impl Live {
     }
 
     /// An H.264 frame went to the pipeline, or was refused: the first one sent ends the wait
-    /// [`Self::note`] logs.
-    fn sent(&mut self, sent: bool) {
+    /// [`Self::note`] logs, and `still` cancels, arms or postpones the still refresh: to
+    /// [`STILL_REFRESH`] from now, no sooner than the last refresh's gap.
+    fn sent(&mut self, sent: bool, still: Still) {
         match sent {
             true => {
                 self.note(format_args!("the first H.264 frame is sent"));
                 self.awaiting = None;
+                let now = Instant::now();
+                match still {
+                    Still::Cleared => self.refresh_at = None,
+                    Still::Refreshed(gap) => {
+                        self.refresh_at = None;
+                        self.refresh_from = Some(now + gap);
+                    }
+                    Still::Changed => {
+                        let at = now + STILL_REFRESH;
+                        self.refresh_at = Some(self.refresh_from.map_or(at, |from| at.max(from)));
+                    }
+                    Still::Kept => {}
+                }
             }
             false => self.note(format_args!("the graphics pipeline refused the frame")),
         }

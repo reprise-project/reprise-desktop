@@ -26,6 +26,12 @@ pub trait Encoder {
     /// What changed in `frame`, or all of it on a `keyframe`.
     fn encode(&mut self, frame: &Frame, keyframe: bool) -> Result<Encoded, EncodeError>;
 
+    /// `frame` again once the screen went still, clearing what P pictures left behind: a
+    /// keyframe unless the encoder has a cheaper picture for it.
+    fn refresh(&mut self, frame: &Frame) -> Result<Encoded, EncodeError> {
+        self.encode(frame, true)
+    }
+
     /// The quality to code at from now on, for an encoder coded at constant QP.
     fn set_quality(&mut self, _quality: Quality) {}
 
@@ -47,6 +53,14 @@ pub enum Encoded {
     Avc444 {
         main: Vec<u8>,
         aux: Option<Vec<u8>>,
+        regions: Vec<Rect>,
+        layout: avc444::AuxLayout,
+    },
+    /// [`Encoded::Avc444`] of a refresh: the auxiliary view an I picture, which clears what its
+    /// P pictures left, for a fraction of a keyframe's bytes.
+    AuxRefresh {
+        main: Vec<u8>,
+        aux: Vec<u8>,
         regions: Vec<Rect>,
         layout: avc444::AuxLayout,
     },

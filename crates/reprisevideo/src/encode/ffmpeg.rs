@@ -512,14 +512,79 @@ impl Encoder for Ffmpeg {
     }
 
     fn encode(&mut self, frame: &Frame, keyframe: bool) -> Result<Encoded, EncodeError> {
+        let coded = self.code(frame, keyframe, self.takes_avc444(frame));
+        self.recover(frame, coded)
+    }
+
+    /// With both views open on their own encoders, the auxiliary view as an I picture, which
+    /// clears what its P pictures left; a keyframe otherwise.
+    fn refresh(&mut self, frame: &Frame) -> Result<Encoded, EncodeError> {
+        let avc444 = self.takes_avc444(frame);
+        let coded = match self.refresh_aux(frame, avc444) {
+            Some(coded) => coded,
+            None => self.code(frame, true, avc444),
+        };
+        self.recover(frame, coded)
+    }
+}
+
+impl Ffmpeg {
+    fn takes_avc444(&self, frame: &Frame) -> bool {
         // The GPU draws the views from dma-bufs only; a shared-memory frame takes the AVC420 path.
         let gpu_views = self.devices.is_some();
         let shm = matches!(frame.buffer, FrameBuffer::Shm { .. });
-        let avc444 = self.avc444
+        self.avc444
             && self.backend.codes_avc444()
             && self.no_views != Some(frame.size)
-            && !(gpu_views && shm);
-        match self.code(frame, keyframe, avc444) {
+            && !(gpu_views && shm)
+    }
+
+    /// `frame` with its auxiliary view an I picture on its own encoder; None unless the open
+    /// encoders code `frame` that way.
+    fn refresh_aux(&mut self, frame: &Frame, avc444: bool) -> Option<Result<Encoded, Failed>> {
+        let fourcc = match &frame.buffer {
+            FrameBuffer::Dmabuf { fourcc, .. } | FrameBuffer::Shm { fourcc, .. } => *fourcc,
+        };
+        let target = self.target.unwrap_or(frame.size);
+        let quality = self.quality;
+        let open = (self.open.as_mut())
+            .filter(|o| avc444 && o.input.fits(frame.size, target, fourcc, true))
+            .filter(|o| o.quality == quality)?;
+        let (Input::Avc444(views), Some(aux), Some(merge)) =
+            (&mut open.input, &mut open.aux, self.merge.as_mut())
+        else {
+            return None;
+        };
+        let codec = self.backend.encoder(Codec::H264);
+        let layout = views.layout;
+        let mut coded = || {
+            let split = (views.split(frame, Rect::full(avc444::view_size(target))))
+                .map_err(Failed::Views)?;
+            let (main, key) = send(&mut open.encoder, split.main, false, &mut open.pts, codec)?;
+            open.since_idr = if key { 0 } else { open.since_idr + 1 };
+            let main = merge.main(&main).map_err(merge_failed)?;
+            let sent = send(&mut aux.encoder, split.aux, true, &mut aux.pts, codec);
+            aux.idr = false;
+            let aux = merge
+                .aux(&sent.map_err(Failed::Merge)?.0)
+                .map_err(merge_failed)?;
+            Ok(Encoded::AuxRefresh {
+                main,
+                aux,
+                regions: avc444::regions(target, 0, &[]),
+                layout,
+            })
+        };
+        Some(coded())
+    }
+
+    /// `coded`, or `frame` coded again on what still works after the way it failed.
+    fn recover(
+        &mut self,
+        frame: &Frame,
+        coded: Result<Encoded, Failed>,
+    ) -> Result<Encoded, EncodeError> {
+        match coded {
             Ok(coded) => Ok(coded),
             Err(Failed::Views(e)) => {
                 log::warn!(
@@ -1994,6 +2059,99 @@ pub(crate) mod tests {
                 "frame {t}: chroma {full:.1} dB, {half:.1} dB from the main view alone"
             );
         }
+    }
+
+    /// A white window with a title bar, blue while it has focus, a checkered icon in it, and on
+    /// `dialog` a box over its white area in saturated colours.
+    fn window(x: u32, y: u32, dialog: bool) -> (u8, u8, u8) {
+        let boxed = dialog && (40..152).contains(&x) && (32..120).contains(&y);
+        match (y, boxed) {
+            (2..14, _) if (2..14).contains(&x) => [(255, 0, 0), (0, 255, 0)][(x + y) as usize % 2],
+            (0..16, _) if dialog => (128, 128, 128),
+            (0..16, _) => (0, 0, 128),
+            (_, true) if y < 46 => (0, 0, 128),
+            (_, true) if (52..68).contains(&x) && (56..72).contains(&y) => match (x + y) % 3 {
+                0 => (255, 0, 0),
+                1 => (255, 255, 0),
+                _ => (0, 128, 0),
+            },
+            (_, true) if (76..140).contains(&x) && y % 6 < 2 => (0, 0, 0),
+            (_, true) => (192, 192, 192),
+            _ => (255, 255, 255),
+        }
+    }
+
+    /// Pixels in the window's white area whose chroma differs from `src` at the samples the aux
+    /// view carries: all but each 2x2 block's top left.
+    fn aux_off(shown: &avc444::Planes444, src: &avc444::Planes444) -> usize {
+        let w = src.width as usize;
+        (16 * w..src.u.len())
+            .filter(|&i| (i % w % 2, i / w % 2) != (0, 0))
+            .filter(|&i| shown.u[i] != src.u[i] || shown.v[i] != src.v[i])
+            .count()
+    }
+
+    #[test]
+    fn a_refresh_codes_the_aux_view_as_an_i_picture_and_clears_its_residue() {
+        let size = (192, 144);
+        let mut encoder = x264_avc444();
+        let mut decoder = Decoder::new();
+        let mut aux = None;
+        for (t, dialog) in [false, true, false].into_iter().enumerate() {
+            let (frame, _) = picture(size, |x, y| window(x, y, dialog));
+            let (m, a, _) = views(encoder.encode(&frame, t == 0).unwrap());
+            decoder.decode(&m);
+            let a = a.expect("an aux view for the checkered icon");
+            aux = Some(nv12(&decoder.decode(&a)));
+        }
+        let (frame, src) = picture(size, |x, y| window(x, y, false));
+        let Ok(Encoded::AuxRefresh {
+            main,
+            aux: fresh_aux,
+            regions,
+            ..
+        }) = encoder.refresh(&frame)
+        else {
+            panic!("both views, the aux view an I picture");
+        };
+        assert_eq!(regions, [Rect::full(size)], "over the whole picture");
+        let main = decoder.decode(&main);
+        assert_eq!(
+            main.kind(),
+            ::ffmpeg::picture::Type::P,
+            "the main view a P picture"
+        );
+        let main = nv12(&main);
+        let closed = aux_off(&avc444::combine_v2(&main, &aux.unwrap()), &src);
+        let decoded = decoder.decode(&fresh_aux);
+        assert_eq!(
+            decoded.kind(),
+            ::ffmpeg::picture::Type::I,
+            "the aux view an I picture"
+        );
+        let refreshed = aux_off(&avc444::combine_v2(&main, &nv12(&decoded)), &src);
+        let aux = fresh_aux;
+
+        let mut fresh = x264_avc444();
+        let mut fresh_decoder = Decoder::new();
+        let (m, a, _) = views(fresh.encode(&frame, true).unwrap());
+        let m = nv12(&fresh_decoder.decode(&m));
+        let a = nv12(&fresh_decoder.decode(&a.unwrap()));
+        let keyframe = aux_off(&avc444::combine_v2(&m, &a), &src);
+        assert!(
+            closed > keyframe && refreshed <= keyframe,
+            "aux samples off: {closed} after the close, {refreshed} after the refresh of {} bytes, \
+             {keyframe} on a keyframe",
+            aux.len()
+        );
+
+        let (main, aux, _) = views(encoder.encode(&frame, false).unwrap());
+        assert_eq!(
+            decoder.decode(&main).kind(),
+            ::ffmpeg::picture::Type::P,
+            "the main view goes on predicting"
+        );
+        decoder.decode(&aux.expect("the icon's aux view"));
     }
 
     const COLOUR_SIZE: (u32, u32) = (1920, 1080);
