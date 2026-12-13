@@ -3,7 +3,8 @@
 //!
 //! `accesskit_unix` calls the handlers from its own D-Bus thread; the shared
 //! `reprisekit::access::Handler` only posts a [`Msg`] to the event loop, where the program's state
-//! lives. Nothing is built until an assistive tool asks for the tree.
+//! lives. Nothing is built until an assistive tool asks for the tree, or the magnifier for the
+//! focused control (`focusreport`).
 
 use reprisekit::access::{
     Gesture, Handler, Published, Request, Reveal, Route, Target, Tree, accesskit,
@@ -68,6 +69,9 @@ pub(crate) struct AccessState {
     pub active: bool,
     /// The focus was in a password field at the last update.
     pub secret: bool,
+    /// The focused control last told the compositor (`focusreport`); None when nothing was told
+    /// since it asked.
+    pub reported: Option<Option<Rect>>,
 }
 
 impl AccessState {
@@ -77,6 +81,7 @@ impl AccessState {
             dirty: true,
             active: false,
             secret: false,
+            reported: None,
         }
     }
 
@@ -253,11 +258,7 @@ impl Host {
         let box_owner = crate::filebox::owner(&self.file_box, id);
         let (app, ctx) = (&mut self.app, &self.ctx);
         let menu = self.edit_menu.menu(id);
-        let acc = &mut self.slots[i].access;
-        let Some(adapter) = acc.adapter.as_mut() else {
-            return;
-        };
-        adapter.update_if_active(|| {
+        let mut build = || {
             let mut tree = Tree::window(&title, size);
             if modal && let Some(root) = tree.get_mut(reprisekit::access::ROOT) {
                 root.set_role(accesskit::Role::Dialog);
@@ -271,11 +272,23 @@ impl Host {
                 let node = menu.access(&mut tree, reprisekit::access::ROOT);
                 tree.set_focus(node);
             }
-            acc.state.secret = tree
-                .get(tree.focus())
-                .is_some_and(|n| n.role() == accesskit::Role::PasswordInput);
-            acc.state.published.update(tree)
-        });
+            tree
+        };
+        let mut built = self.focus_follow.then(&mut build);
+        let focus = built.as_ref().map(crate::focusreport::focus_rect);
+        let acc = &mut self.slots[i].access;
+        if let Some(adapter) = acc.adapter.as_mut() {
+            adapter.update_if_active(|| {
+                let tree = built.take().unwrap_or_else(build);
+                acc.state.secret = tree
+                    .get(tree.focus())
+                    .is_some_and(|n| n.role() == accesskit::Role::PasswordInput);
+                acc.state.published.update(tree)
+            });
+        }
+        if let Some(rect) = focus {
+            self.report_focus(i, rect);
+        }
     }
 
     pub(crate) fn access_msg(&mut self, msg: Msg) {

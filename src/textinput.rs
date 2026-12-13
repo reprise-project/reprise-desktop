@@ -1265,7 +1265,9 @@ impl State {
                 .as_ref()
                 .and_then(|pp| pp.get_parent().map(|parent| (pp, parent)))
                 .filter(|_| mapped)
-                .and_then(|(pp, parent)| self.caret(&parent.surface, pp.text_input_rectangle())),
+                .and_then(|(pp, parent)| {
+                    self.surface_rect(&parent.surface, pp.text_input_rectangle())
+                }),
         };
         let Some(caret) = caret else {
             self.scene.set_enabled(node, false);
@@ -1307,11 +1309,14 @@ impl State {
         }
     }
 
-    /// The text cursor `rect` (local to `surface`, the text input's) in
-    /// layout coordinates, while `surface` is shown. A client that reports
-    /// no rectangle leaves it empty at the surface's origin, so the popup
-    /// still opens by the window.
-    fn caret(&self, surface: &WlSurface, rect: Rectangle<i32, Logical>) -> Option<Rect> {
+    /// `rect`, local to `surface`, in layout coordinates while `surface` is shown. A text
+    /// input that reports no caret leaves it empty at the surface's origin, so the popup still
+    /// opens by the window.
+    pub(crate) fn surface_rect(
+        &self,
+        surface: &WlSurface,
+        rect: Rectangle<i32, Logical>,
+    ) -> Option<Rect> {
         let node = self.scene.surface_node(surface)?;
         let (origin, shown) = self.scene.coords(node)?;
         shown.then(|| {
@@ -1330,7 +1335,7 @@ impl State {
         {
             let rect = pp.text_input_rectangle();
             if !(rect.is_empty() && rect.loc == (0, 0).into()) {
-                return self.caret(&parent.surface, rect);
+                return self.surface_rect(&parent.surface, rect);
             }
         }
         let mut found = None;
@@ -1347,7 +1352,7 @@ impl State {
                 }
             });
         let (surface, c) = found?;
-        self.caret(
+        self.surface_rect(
             &surface,
             Rectangle::new((c.x, c.y).into(), (c.width, c.height).into()),
         )

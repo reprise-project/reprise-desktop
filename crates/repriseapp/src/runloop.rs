@@ -220,6 +220,13 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
         app.starts_by_reprise() && caption_manager.is_some(),
         std::sync::atomic::Ordering::Relaxed,
     );
+    let focus_reports = globals
+        .bind::<crate::focusreport::proto::reprise_focus_v1::RepriseFocusV1, _, _>(
+            &qh,
+            1..=1,
+            crate::focusreport::Follow,
+        )
+        .ok();
     // Bound for its events alone: the object lives on without its handle.
     let _ = globals.bind::<crate::toolwin::reprise_tool_window_v1::RepriseToolWindowV1, _, _>(
         &qh,
@@ -300,6 +307,8 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
         on_top_manager,
         reopen_manager,
         caption_manager,
+        focus_reports,
+        focus_follow: false,
         on_top: false,
         outputs: None,
         inhibit_manager,

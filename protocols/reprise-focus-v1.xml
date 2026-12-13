@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<protocol name="reprise_focus_v1">
+  <copyright>
+    reprise private protocol: where the keyboard focus sits inside a program's surface.
+  </copyright>
+
+  <interface name="reprise_focus_v1" version="1">
+    <description summary="report where the focused control is">
+      One global. While the magnifier is zoomed in and follows the keyboard
+      focus, Reprise asks programs to report where their focused control sits
+      in each of their surfaces. The zoomed view pans to hold the control
+      reported for the surface that has the keyboard, the way it holds a text
+      caret.
+    </description>
+
+    <request name="destroy" type="destructor">
+      <description summary="destroy the manager">
+        What was reported is forgotten when follow next turns on.
+      </description>
+    </request>
+
+    <request name="set">
+      <description summary="the focused control in surface">
+        In surface-local logical pixels. Kept only while follow is on; after
+        follow turns on again a program reports anew. Ignored when surface
+        belongs to another client.
+      </description>
+      <arg name="surface" type="object" interface="wl_surface"/>
+      <arg name="x" type="int"/>
+      <arg name="y" type="int"/>
+      <arg name="width" type="int"/>
+      <arg name="height" type="int"/>
+    </request>
+
+    <request name="clear">
+      <description summary="surface has no focused control to hold">
+        The view holds the window instead. Ignored when surface belongs to
+        another client.
+      </description>
+      <arg name="surface" type="object" interface="wl_surface"/>
+    </request>
+
+    <event name="follow">
+      <description summary="whether to report the focus">
+        Sent on bind and each time it changes. 1 asks for a set or clear for
+        each surface now and after each change of its focus; 0 asks for
+        nothing more.
+      </description>
+      <arg name="on" type="uint"/>
+    </event>
+  </interface>
+</protocol>

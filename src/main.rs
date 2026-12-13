@@ -53,6 +53,7 @@ mod eventsound;
 mod fdlimit;
 mod flipview;
 mod focus;
+mod focusproto;
 mod framepace;
 mod gammacontrol;
 mod glass;
