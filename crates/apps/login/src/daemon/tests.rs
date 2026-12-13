@@ -641,12 +641,43 @@ fn the_high_contrast_switch_changes_at_most_once_a_second() {
     run.now += HIGH_CONTRAST_EVERY - Duration::from_millis(1);
     assert_eq!(
         run.greeter(GreeterRequest::HighContrast { on: false }),
-        vec![],
+        vec![dropped_high_contrast()],
         "dropped"
     );
     assert_eq!(run.greeting().high_contrast, Some(true));
     run.now += Duration::from_millis(1);
     assert_eq!(switch_high_contrast(&mut run, false), (None, None));
+}
+
+fn dropped_high_contrast() -> Effect {
+    Effect::Log(
+        log::Level::Warn,
+        "login screen: High Contrast switch dropped, too soon after the last".into(),
+    )
+}
+
+#[test]
+fn only_the_first_dropped_high_contrast_request_after_a_change_is_logged() {
+    let mut run = Run::booted();
+    switch_high_contrast(&mut run, true);
+    assert_eq!(
+        run.greeter(GreeterRequest::HighContrast { on: false }),
+        vec![dropped_high_contrast()]
+    );
+    for _ in 0..3 {
+        assert_eq!(
+            run.greeter(GreeterRequest::HighContrast { on: false }),
+            vec![],
+            "a further drop in the same window logs nothing"
+        );
+    }
+    run.now += HIGH_CONTRAST_EVERY;
+    switch_high_contrast(&mut run, false);
+    assert_eq!(
+        run.greeter(GreeterRequest::HighContrast { on: true }),
+        vec![dropped_high_contrast()],
+        "the next change starts a new window"
+    );
 }
 
 #[test]

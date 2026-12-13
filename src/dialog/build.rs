@@ -335,11 +335,14 @@ impl Dialog {
     }
 
     /// What the High Contrast shortcut asks, on the key aids' box: switch High Contrast on (`on`)
-    /// or off (Yes), leave it (No), or open the shortcut's check box in Settings.
+    /// or off (Yes), leave it (No), or open the shortcut's check box in Settings. Without
+    /// `settings` (the login screen) Settings... is greyed and the text leaves it out.
     pub fn high_contrast_prompt(on: bool, settings: bool) -> Dialog {
-        let text = match on {
-            true => tr!("dlg-high-contrast-on-text"),
-            false => tr!("dlg-high-contrast-off-text"),
+        let text = match (on, settings) {
+            (true, true) => tr!("dlg-high-contrast-on-text"),
+            (false, true) => tr!("dlg-high-contrast-off-text"),
+            (true, false) => tr!("dlg-high-contrast-login-on-text"),
+            (false, false) => tr!("dlg-high-contrast-login-off-text"),
         };
         let argv = crate::highcontrast::SETTINGS_ARGV.join(" ");
         shortcut_prompt(

@@ -56,6 +56,7 @@ fn screens() -> Vec<(Logon, Tone, Option<&'static str>)> {
     let mut badge = filled.clone();
     badge.layout = Some("EN".into());
     badge.message = Some(text::power_refused());
+    badge.focus = Part::Layout;
     let starts = [Interface::Classic, Interface::Blue, Interface::Glass]
         .map(|i| Logon::new(i, users(), true, Some("carol")));
     let admins = starts.clone().map(|mut m| {
@@ -111,8 +112,8 @@ fn screens() -> Vec<(Logon, Tone, Option<&'static str>)> {
 }
 
 /// Blue's tiles with one hot, a tile open empty, with a message, Caps Lock and the badge, and
-/// busy, the typed screen, then the open tile with its message in Olive Green and Silver, and the
-/// hot tile and the open tile with its message in Blue's dark twin.
+/// busy, the typed screen, then the open tile with its message and the badge focused in Olive
+/// Green and Silver, and the hot tile and the open tile with its message in Blue's dark twin.
 fn blue_screens() -> Vec<(Logon, Tone)> {
     let rest = Logon::new(Interface::Blue, users(), true, Some("carol"));
     let mut hot = rest.clone();
@@ -128,11 +129,13 @@ fn blue_screens() -> Vec<(Logon, Tone)> {
     busy.key(LogonKey::Text("hunter2"));
     busy.set_busy(true);
     let typed = Logon::new(Interface::Blue, Vec::new(), false, None);
+    let mut focused = message.clone();
+    focused.focus = Part::Layout;
     let dark = Tone::new(Variant::Blue, true);
     [hot.clone(), open, message.clone(), busy, typed]
         .map(|m| (m, Variant::Blue.into()))
         .into_iter()
-        .chain([Variant::Olive, Variant::Silver].map(|v| (message.clone(), v.into())))
+        .chain([Variant::Olive, Variant::Silver].map(|v| (focused.clone(), v.into())))
         .chain([(hot, dark), (message, dark)])
         .collect()
 }

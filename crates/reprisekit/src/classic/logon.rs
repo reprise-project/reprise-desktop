@@ -300,6 +300,9 @@ pub fn draw(
         // The badge is the taskbar's picture: its label keeps the 100% size.
         let b = indicator::draw_layout(text, cs, short, badge.width, theme.text.base_px(px));
         c.blit_canvas(badge.x, badge.y, &b);
+        if m.focus == Part::Layout {
+            crate::paint::draw_focus_ring(c, badge, s, cs.hilight_text);
+        }
     }
 
     let default = match m.focus {

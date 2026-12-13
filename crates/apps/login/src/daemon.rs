@@ -554,6 +554,8 @@ pub struct Daemon {
     first_written: Vec<FirstOutput>,
     /// When the login screen's High Contrast switch last changed.
     high_contrast_at: Option<Instant>,
+    /// A High Contrast request was dropped since that change, so later drops log nothing.
+    high_contrast_warned: bool,
 }
 
 impl Daemon {
@@ -593,6 +595,7 @@ impl Daemon {
             authed: HashMap::new(),
             first_written: Vec::new(),
             high_contrast_at: None,
+            high_contrast_warned: false,
         }
     }
 
@@ -1073,7 +1076,7 @@ impl Daemon {
     /// The login screen's High Contrast switch to `on`, remembered, and the screen greeted again
     /// to wear it. Asking for the opposite of what is remembered clears it, so the login screen
     /// follows `[login] color_scheme` again. A change within `HIGH_CONTRAST_EVERY` of the last
-    /// one is dropped.
+    /// one is dropped; only the first drop after a change is logged.
     fn switch_high_contrast(&mut self, now: Instant, on: bool, out: &mut Vec<Effect>) {
         let next = match self.remembered.high_contrast {
             Some(was) if was != on => None,
@@ -1086,10 +1089,16 @@ impl Daemon {
             .high_contrast_at
             .is_some_and(|at| now.saturating_duration_since(at) < HIGH_CONTRAST_EVERY)
         {
-            log::warn!("login screen: High Contrast switch dropped, too soon after the last");
+            if !std::mem::replace(&mut self.high_contrast_warned, true) {
+                out.push(Effect::Log(
+                    log::Level::Warn,
+                    "login screen: High Contrast switch dropped, too soon after the last".into(),
+                ));
+            }
             return;
         }
         self.high_contrast_at = Some(now);
+        self.high_contrast_warned = false;
         self.remembered.high_contrast = next;
         log::info!(
             "login screen: High Contrast turned {}",

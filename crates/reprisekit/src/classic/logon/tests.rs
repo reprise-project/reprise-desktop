@@ -20,6 +20,8 @@ fn states() -> Vec<(&'static str, Logon)> {
     let mut badge = filled.clone();
     badge.layout = Some("EN".into());
     badge.caps_lock = true;
+    let mut badge_focused = badge.clone();
+    badge_focused.focus = Part::Layout;
     let mut over_picture = filled.clone();
     over_picture.over_picture = true;
     vec![
@@ -29,6 +31,7 @@ fn states() -> Vec<(&'static str, Logon)> {
         ("busy", busy),
         ("caps lock", caps),
         ("layout badge", badge),
+        ("layout badge focused", badge_focused),
         ("admin shut down", admin(PowerAction::PowerOff, "")),
         ("admin restart filled", admin(PowerAction::Reboot, "anna")),
         ("admin shut down caps lock and badge", admin_caps()),
@@ -167,6 +170,27 @@ fn over_a_picture_only_the_dialog_is_drawn() {
             theme.colors.button_face.argb(),
             "@{s}: the frame"
         );
+    }
+}
+
+#[test]
+fn the_focused_badge_draws_the_focus_rectangle_on_its_edge() {
+    crate::pins::fonts();
+    let mut m = Logon::new(Interface::Classic, Vec::new(), false, None);
+    m.layout = Some("EN".into());
+    for s in [1, 2] {
+        let badge = |m: &Logon| {
+            let (c, l, _) = drawn(m, s);
+            c.copy_rect(l.rect(Part::Layout).unwrap().scaled(s))
+        };
+        let rest = badge(&m);
+        let mut focused = m.clone();
+        focused.focus = Part::Layout;
+        let lit = badge(&focused);
+        let ink = Theme::default().colors.hilight_text.argb();
+        assert_ne!(rest.get(0, 0), ink, "@{s}");
+        assert_eq!(lit.get(0, 0), ink, "@{s}: a dot in the corner");
+        assert_eq!(lit.get(s, 0), rest.get(s, 0), "@{s}: the dots skip one");
     }
 }
 

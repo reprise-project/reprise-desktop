@@ -520,11 +520,17 @@ fn rim_box(rim: Color, w: i32, h: i32, d: i32) -> Canvas {
     })
 }
 
-fn badge_box(fill: Color, d: i32) -> Canvas {
+/// The layout badge's box at `d`: `fill`, and while focused a 1 px `ring` inside its edge.
+fn badge_box(fill: Color, ring: Option<Color>, d: i32) -> Canvas {
     let k = f64::from(d);
     let n = f64::from(BADGE) * k;
     shape::draw(BADGE, BADGE, d, |x, y| {
-        shape::scale(solid(fill), rounded(x, y, n, n, BADGE_R * k))
+        let outer = rounded(x, y, n, n, BADGE_R * k);
+        let Some(ring) = ring else {
+            return shape::scale(solid(fill), outer);
+        };
+        let inner = rounded(x - k, y - k, n - 2.0 * k, n - 2.0 * k, (BADGE_R - 1.0) * k);
+        shares(&[(solid(ring), outer - inner), (solid(fill), inner)])
     })
 }
 
@@ -1037,7 +1043,8 @@ fn draw_password_row(
     }
     if let (Some(short), Some(b)) = (&m.layout, l.rect(Part::Layout)) {
         let at = pen.at(b);
-        c.blit_over(at.x, at.y, &badge_box(sc.welcome_band, s));
+        let ring = (m.focus == Part::Layout).then_some(pen.ink);
+        c.blit_over(at.x, at.y, &badge_box(sc.welcome_band, ring, s));
         let px = pen.u.base_px(pen.px);
         pen.text
             .draw(c, at, short, false, pen.ink, Align::Center, px);
