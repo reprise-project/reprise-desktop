@@ -73,6 +73,10 @@ display-named = { $mode } ({ $name })
 size-kb = { NUMBER($kb) } KB
 size-gb = { NUMBER($gb, minimumFractionDigits: 1, maximumFractionDigits: 1) } GB
 
+## Scanning
+# label is a scanner's maker and model, device the scanning service's name for it, shown when two scanners share a label.
+scan-device-repeated = { $label } ({ $device })
+
 ## Printing
 print-not-running = The printing service (CUPS) is not running.
 print-denied = The printing service did not let this account print.

@@ -6,6 +6,7 @@ use super::*;
 use menu::{row, title};
 use repriseapp::menutools::{self, rebar_of};
 use reprisekit::access::accesskit::NodeId;
+use reprisekit::art::cmdglyph::{self, CmdGlyph};
 use reprisekit::art::viewsicon;
 use reprisekit::controls::menubar;
 use reprisekit::controls::rebar;
@@ -23,52 +24,59 @@ pub(crate) enum Action {
     Sidebar,
 }
 
-/// A button: its id, what it does, and the icon names it tries in turn.
-type Button = (&'static str, Action, &'static [&'static str]);
+/// A button's picture: the first of these icon names the theme has, or Reprise's own glyph.
+#[derive(Clone, Copy, Debug)]
+enum Pic {
+    Theme(&'static [&'static str]),
+    Own(CmdGlyph),
+}
+
+/// A button: its id, what it does, and its picture.
+type Button = (&'static str, Action, Pic);
 
 /// The buttons left to right; `None` is a separator.
 const BUTTONS: [Option<Button>; 10] = [
     Some((
         "sidebar",
         Action::Sidebar,
-        &["sidebar-show", "view-sidebar", "view-list"],
+        Pic::Theme(&["sidebar-show", "view-sidebar", "view-list"]),
     )),
     None,
     Some((
         "previous",
         Action::Row(title::VIEW, row::PREVIOUS),
-        &["go-up", "go-previous"],
+        Pic::Theme(&["go-up", "go-previous"]),
     )),
     Some((
         "next",
         Action::Row(title::VIEW, row::NEXT),
-        &["go-down", "go-next"],
+        Pic::Theme(&["go-down", "go-next"]),
     )),
     None,
     Some((
         "zoomin",
         Action::Row(title::VIEW, row::ZOOM_IN),
-        &["zoom-in"],
+        Pic::Own(CmdGlyph::ZoomIn),
     )),
     Some((
         "zoomout",
         Action::Row(title::VIEW, row::ZOOM_OUT),
-        &["zoom-out"],
+        Pic::Own(CmdGlyph::ZoomOut),
     )),
     Some((
         "fitpage",
         Action::Row(title::VIEW, row::FIT_PAGE),
-        &["zoom-fit-best"],
+        Pic::Own(CmdGlyph::FitPage),
     )),
     Some((
         "fitwidth",
         Action::Row(title::VIEW, row::FIT_WIDTH),
-        &["zoom-fit-width", "panel-fit-width", "zoom-fit-best"],
+        Pic::Own(CmdGlyph::FitWidth),
     )),
     Some((
         "actual",
         Action::Row(title::VIEW, row::ACTUAL),
-        &["zoom-original"],
+        Pic::Own(CmdGlyph::ActualSize),
     )),
 ];
 
@@ -94,20 +102,23 @@ pub(crate) struct Chrome {
 }
 
 impl Viewer {
-    /// The buttons with their icons from `ctx.icons`, greyed as their rows are.
+    /// The buttons with their pictures, greyed as their rows are.
     pub(crate) fn build_toolbar(&mut self, ctx: &mut Ctx) {
         let px = toolbar::big_icon(ctx.theme.text);
         self.tools.bar.items = BUTTONS
             .iter()
             .map(|b| match b {
-                Some((id, action, icons)) => Item::Button {
+                Some((id, action, pic)) => Item::Button {
                     id,
-                    icon: (ctx.icons.rank(icons).into_iter())
-                        .find_map(|n| ctx.icons.get(n, px))
-                        .or_else(|| {
-                            let sidebar = *action == Action::Sidebar;
-                            sidebar.then(|| viewsicon::draw24_grown(px, self.scale))
-                        }),
+                    icon: match pic {
+                        Pic::Own(g) => Some(cmdglyph::canvas(*g, px, self.scale)),
+                        Pic::Theme(icons) => (ctx.icons.rank(icons).into_iter())
+                            .find_map(|n| ctx.icons.get(n, px))
+                            .or_else(|| {
+                                let sidebar = *action == Action::Sidebar;
+                                sidebar.then(|| viewsicon::draw24_grown(px, self.scale))
+                            }),
+                    },
                     label: None,
                     enabled: self.action_live(*action),
                 },

@@ -198,9 +198,9 @@ fn actions(p: &Printer, s: &Snapshot, menu: bool) -> Vec<(String, bool, Option<A
 }
 
 /// A scanner's row: its label, its kind under Comments and its model.
-fn scanner_cells(d: &Device) -> Vec<String> {
+fn scanner_cells(d: &Device, label: &str) -> Vec<String> {
     vec![
-        d.label(),
+        label.to_string(),
         String::new(),
         String::new(),
         d.kind.clone(),
@@ -209,18 +209,38 @@ fn scanner_cells(d: &Device) -> Vec<String> {
     ]
 }
 
-/// The details pane's lines and the Properties box's text for a scanner.
-pub fn scanner_details(d: &Device) -> Vec<String> {
-    let (vendor, model, kind) = (d.vendor.trim(), d.model.trim(), d.kind.trim());
+/// A fact about a scanner, as SANE gives it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ScannerFact {
+    Maker,
+    Model,
+    Kind,
+    Device,
+}
+
+/// The facts SANE gives for `d`, empty ones left out.
+pub(crate) fn scanner_facts(d: &Device) -> Vec<(ScannerFact, &str)> {
     [
-        (!vendor.is_empty()).then(|| tr!("folder-scanner-maker", value = vendor)),
-        (!model.is_empty()).then(|| tr!("folder-scanner-model", value = model)),
-        (!kind.is_empty()).then(|| tr!("folder-scanner-kind", value = kind)),
-        Some(tr!("folder-scanner-device", value = d.name.as_str())),
+        (ScannerFact::Maker, d.maker()),
+        (ScannerFact::Model, d.model.trim()),
+        (ScannerFact::Kind, d.kind.trim()),
+        (ScannerFact::Device, d.name.as_str()),
     ]
     .into_iter()
-    .flatten()
+    .filter(|(_, v)| !v.is_empty())
     .collect()
+}
+
+/// The details pane's lines and the Properties box's text for a scanner.
+pub fn scanner_details(d: &Device) -> Vec<String> {
+    (scanner_facts(d).into_iter())
+        .map(|(f, value)| match f {
+            ScannerFact::Maker => tr!("folder-scanner-maker", value = value),
+            ScannerFact::Model => tr!("folder-scanner-model", value = value),
+            ScannerFact::Kind => tr!("folder-scanner-kind", value = value),
+            ScannerFact::Device => tr!("folder-scanner-device", value = value),
+        })
+        .collect()
 }
 
 fn details(p: Option<&Printer>, s: &Snapshot) -> Vec<(String, bool)> {
@@ -313,8 +333,12 @@ pub struct Folder {
     /// The scanners SANE found, and those the search keeps, listed after the printers.
     scanners: Vec<Device>,
     shown_scanners: Vec<Device>,
+    /// Each of `scanners`' [`repriseapp::scan::labels`].
+    scanner_labels: Vec<String>,
     /// The scanners' row icon, at the printers' size.
     pub scanner_icon: Option<Canvas>,
+    /// A scanner at [`reprisekit::controls::detailspane::ICON`] px, for the details pane.
+    pub scanner_pane_icon: Option<Canvas>,
 }
 
 impl Default for Folder {
@@ -361,7 +385,9 @@ impl Folder {
             folder_icon: None,
             scanners: Vec::new(),
             shown_scanners: Vec::new(),
+            scanner_labels: Vec::new(),
             scanner_icon: None,
+            scanner_pane_icon: None,
         }
     }
 
@@ -402,12 +428,20 @@ impl Folder {
 
     /// The scanners SANE found, listed after the printers.
     pub fn set_scanners(&mut self, scanners: Vec<Device>, s: &Snapshot) {
+        self.scanner_labels = repriseapp::scan::labels(&scanners);
         self.scanners = scanners;
         self.filter(s);
     }
 
     pub fn scanner(&self, name: &str) -> Option<&Device> {
         self.scanners.iter().find(|d| d.name == name)
+    }
+
+    /// The name scanner `d` is listed under, told apart from another of its model.
+    pub fn scanner_label(&self, d: &Device) -> String {
+        (self.scanners.iter().position(|o| o.name == d.name))
+            .and_then(|i| self.scanner_labels.get(i).cloned())
+            .unwrap_or_else(|| d.label())
     }
 
     fn selected_scanner(&self) -> Option<&Device> {
@@ -455,7 +489,7 @@ impl Folder {
         self.tasks = acts;
         self.pane.sections[TASKS].body = Body::Links(rows);
         self.pane.sections[DETAILS].body = Body::Lines(match &scanner {
-            Some(d) => [(d.label(), true)]
+            Some(d) => [(self.scanner_label(d), true)]
                 .into_iter()
                 .chain(scanner_details(d).into_iter().map(|l| (l, false)))
                 .collect(),
@@ -1334,7 +1368,7 @@ mod tests {
         assert_eq!(
             f.list.view.rows[2].cells,
             [
-                "Noname frontend-tester",
+                "frontend-tester",
                 "",
                 "",
                 "virtual device",
@@ -1376,17 +1410,41 @@ mod tests {
     }
 
     #[test]
+    fn two_scanners_of_one_model_are_listed_with_their_device_names() {
+        let (s, mut f) = (snap(), folder(None));
+        let mut two = scanners();
+        two.push(Device {
+            name: "test:1".into(),
+            ..two[0].clone()
+        });
+        f.set_scanners(two, &s);
+        let names: Vec<&str> = (f.list.view.rows[2..].iter())
+            .map(|r| r.cells[0].as_str())
+            .collect();
+        assert_eq!(
+            names,
+            ["frontend-tester (test:0)", "frontend-tester (test:1)"]
+        );
+        assert_eq!(
+            f.scanner_label(f.scanner("test:1").unwrap()),
+            "frontend-tester (test:1)"
+        );
+    }
+
+    #[test]
     fn a_scanner_s_details_name_what_sane_gives() {
         let mut d = scanners().remove(0);
         assert_eq!(
             scanner_details(&d),
             [
-                "Manufacturer: Noname",
                 "Model: frontend-tester",
                 "Type: virtual device",
                 "Device: test:0"
-            ]
+            ],
+            "SANE's Noname is no manufacturer"
         );
+        d.vendor = "Acme".into();
+        assert_eq!(scanner_details(&d)[0], "Manufacturer: Acme");
         d.vendor.clear();
         d.kind = " ".into();
         assert_eq!(

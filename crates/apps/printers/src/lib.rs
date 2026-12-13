@@ -742,6 +742,7 @@ impl PrintersApp {
         if (self.icons_at.1, self.icons_at.2) != (at.1, at.2) {
             let big = reprisekit::controls::detailspane::ICON;
             self.folder.folder_icon = ctx.icons.get(printer, big);
+            self.folder.scanner_pane_icon = ctx.icons.get("scanner", big);
             self.icon32 = ctx.icons.get(printer, 32);
             self.warn_icon = ctx.icons.get("dialog-warning", 32);
             self.info_icon = ctx.icons.get("dialog-information", 32);
@@ -802,7 +803,10 @@ impl PrintersApp {
             O::Properties(p) => self.props_opened(&p, props::GENERAL, MAIN),
             O::Scanner(name) => {
                 if let Some(d) = self.folder.scanner(&name) {
-                    let title = tr!("scanner-properties-title", name = d.label());
+                    let title = tr!(
+                        "scanner-properties-title",
+                        name = self.folder.scanner_label(d)
+                    );
                     let body = folder::scanner_details(d).join("\n");
                     let icon = self.info_icon.clone();
                     self.note.inform_over(MAIN, &title, body, icon);
@@ -2035,7 +2039,7 @@ mod tests {
             .find(|c| Some(c.id) == app.note.win());
         assert_eq!(
             box_.map(|c| c.title),
-            Some("Noname frontend-tester Properties".to_string())
+            Some("frontend-tester Properties".to_string())
         );
     }
 

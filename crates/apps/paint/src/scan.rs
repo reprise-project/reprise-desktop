@@ -209,7 +209,7 @@ impl Scan {
             match job.rx.try_recv() {
                 Ok(Landed::Devices(Ok(d))) => {
                     self.devices = d;
-                    let rows: Vec<String> = self.devices.iter().map(Device::label).collect();
+                    let rows = sane::labels(&self.devices);
                     f.set_combo_rows(DEVICE, &rows, 0, DROP_ROWS);
                     if self.devices.is_empty() {
                         self.error = Some(tr!("scan-none-found"));
@@ -329,10 +329,12 @@ fn fitted(pic: &Canvas) -> Canvas {
 /// the preview on the right, and Preview, Scan and Cancel along the bottom.
 pub fn form() -> Form {
     let combo = |id, y| {
+        let mut c = Combo::new(&[], 0, DROP_ROWS);
+        c.elide = true;
         Item::new(
             id,
             Rect::new(COMBO_X, y, COMBO_W, COMBO_H),
-            Control::Combo(Combo::new(&[], 0, DROP_ROWS)),
+            Control::Combo(c),
         )
         .enabled(false)
     };
@@ -673,6 +675,43 @@ mod tests {
         assert!(p.dialog.is_none() && p.scan.is_none());
         assert!(cancel.load(Ordering::Relaxed), "the scan is told to stop");
         assert_eq!((p.doc.img.w, p.doc.img.h), NEW_SIZE, "the picture stays");
+    }
+
+    #[test]
+    fn a_long_source_keeps_the_four_combos_on_one_right_edge() {
+        fn feeder(_: &str) -> Result<Caps, Error> {
+            Ok(Caps {
+                sources: vec!["Automatic Document Feeder".into(), "Flatbed".into()],
+                modes: vec![(Mode::Colour, "Color".into())],
+                resolutions: Resolutions::List(vec![150]),
+            })
+        }
+        reprisekit::pins::fonts();
+        for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            let mut ctx = test_ctx();
+            ctx.theme = reprisekit::interfaces::theme_for(look);
+            let mut p = opened(
+                Backend {
+                    caps: feeder,
+                    ..FAKE
+                },
+                &mut ctx,
+            );
+            let size = (p.children().into_iter())
+                .find(|c| c.id == DIALOG)
+                .unwrap()
+                .size;
+            ctx.size = size;
+            p.draw(DIALOG, &mut Canvas::new(size.0 as u32, size.1 as u32), &ctx);
+            let f = form(&p);
+            let rights: Vec<i32> = [DEVICE, SOURCE, MODE, DPI]
+                .map(|id| f.rect(id).unwrap().right())
+                .to_vec();
+            assert!(
+                rights.iter().all(|&r| r == rights[0]),
+                "{look:?}: {rights:?}"
+            );
+        }
     }
 
     #[test]

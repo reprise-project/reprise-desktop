@@ -513,7 +513,8 @@ pub struct TaskMgr {
     /// The program file a process runs ([`worker::exe_of`]).
     exe_of: fn(i32) -> Option<PathBuf>,
     entries: Arc<Vec<AppEntry>>,
-    icons: HashMap<String, Option<Rc<Canvas>>>,
+    /// The Applications rows' icons by name and logical px ([`listview::icon_px`]).
+    icons: HashMap<(String, i32), Option<Rc<Canvas>>>,
     tip: Option<Tip>,
     alt_arm: AltArm,
     /// The dialog look and text of the last event, for the message box's window.
@@ -1261,9 +1262,10 @@ impl TaskMgr {
     }
 
     fn icon(&mut self, name: &str, ctx: &mut Ctx) -> Option<Rc<Canvas>> {
+        let px = listview::icon_px(ctx.theme.text);
         self.icons
-            .entry(name.to_string())
-            .or_insert_with(|| ctx.icons.get(name, 16).map(Rc::new))
+            .entry((name.to_string(), px))
+            .or_insert_with(|| ctx.icons.get(name, px).map(Rc::new))
             .clone()
     }
 

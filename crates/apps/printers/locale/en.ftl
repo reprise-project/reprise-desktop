@@ -63,7 +63,9 @@ folder-fact-status = Status:
 folder-fact-documents = Documents:
 folder-fact-model = Model:
 folder-fact-location = Location:
-# count is how many printers the list shows.
+folder-fact-maker = Manufacturer:
+folder-fact-device = Device:
+# count is how many printers and scanners the list shows.
 folder-items =
     { $count ->
         [one] 1 item

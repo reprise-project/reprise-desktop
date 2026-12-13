@@ -3167,6 +3167,35 @@ fn a_thumb_held_across_a_page_switch_lets_go_at_the_release() {
 }
 
 #[test]
+fn at_150_percent_text_the_application_icons_grow_with_their_column() {
+    reprisekit::pins::fonts();
+    let mut ctx = themed_ctx(Theme::default().with_text_size(150));
+    ctx.size = ctx.theme.text.size(pages::CLIENT);
+    let mut t = loaded(&mut ctx);
+    let px = listview::icon_px(ctx.theme.text);
+    let names: Vec<String> = t.lines.iter().filter_map(|l| l.icon.clone()).collect();
+    assert!(!names.is_empty(), "the snapshot has rows with icons");
+    let mut ic = Canvas::new(px as u32, px as u32);
+    ic.pixels.fill(0xFF12_3456);
+    let ic = Rc::new(ic);
+    for n in names {
+        t.icons.insert((n, px), Some(ic.clone()));
+    }
+    t.take(snapshot(), &mut ctx);
+    let rows = &t.apps.view.rows.rows;
+    assert!(
+        (rows.iter()).any(|(r, _)| r.icon.as_ref().is_some_and(|i| i.width == px as u32)),
+        "the rows take the {px} px icons"
+    );
+    let slot = listview::Rows::icon_slot(rows, ctx.theme.text);
+    assert_eq!(slot, px, "the column holds them");
+    let (w, h) = ctx.size;
+    let mut c = Canvas::new(w as u32, h as u32);
+    t.draw(MAIN, &mut c, &ctx);
+    pins("apps150", &[("Applications at 150%".into(), fnv(&c))]);
+}
+
+#[test]
 fn at_200_percent_text_the_page_buttons_and_the_performance_heading_land_inside_the_page() {
     let mut ctx = themed_ctx(Theme::default().with_text_size(200));
     ctx.size = ctx.theme.text.size(pages::CLIENT);
