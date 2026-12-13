@@ -29,14 +29,8 @@ jobs:
           # pkgver counts the commits.
           fetch-depth: 0
           persist-credentials: false
-      # OnlyShowIn=reprise is not in the menu-spec registry: registering the name or renaming it
-      # to X-Reprise is still open, so that one error is filtered out. DesktopNames is the
-      # display managers' session key, which the validator does not know.
       - name: Validate the desktop entries
-        run: |
-          out=$(desktop-file-validate data/reprise.desktop data/apps/*.desktop data/autostart/*.desktop 2>&1 || true)
-          printf '%s\n' "$out"
-          ! printf '%s\n' "$out" | grep -v -e 'key "OnlyShowIn" .* unregistered value "reprise"' -e 'reprise.desktop: error: file contains key "DesktopNames"' | grep -E ': (error|warning): '
+        run: scripts/desktop-validate
       # makepkg refuses root; -s finds the depends installed and needs sudo only for one missing.
       - name: Create build user
         run: |

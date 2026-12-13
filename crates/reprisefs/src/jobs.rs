@@ -7,7 +7,7 @@
 
 use crate::deadline::ACTION_DEADLINE;
 use crate::ops::{self, DropOp};
-use crate::progress::{self, Decision, Meter, Phase, Snapshot, Totals};
+use crate::progress::{self, Clock, Decision, Meter, Phase, Snapshot, Totals};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -163,7 +163,7 @@ impl PutJob {
     ) -> PutJob {
         let meter = Arc::new(Meter::default());
         meter.ask_on_failure();
-        Self::start_until(items, dir, Vec::new(), meter, deadline, wake)
+        Self::start_until(items, dir, Vec::new(), meter, deadline, Clock::Real, wake)
     }
 
     /// [`Self::start`], with `taken` counted among `dir`'s names when a copy or shortcut is named.
@@ -174,17 +174,18 @@ impl PutJob {
         wake: impl Fn() + Send + Sync + 'static,
     ) -> PutJob {
         let meter = Arc::new(Meter::default());
-        Self::start_until(items, dir, taken, meter, ACTION_DEADLINE, wake)
+        Self::start_until(items, dir, taken, meter, ACTION_DEADLINE, Clock::Real, wake)
     }
 
-    /// [`Self::start_past`], counting on `meter` and failing after `deadline` without headway, so a
-    /// test can pause it before the thread runs or wait less.
+    /// [`Self::start_past`], counting on `meter` and failing after `deadline` of `clock` without
+    /// headway, so a test can pause it before the thread runs or hold the time.
     fn start_until(
         items: Vec<PutItem>,
         dir: PathBuf,
         taken: Vec<String>,
         meter: Arc<Meter>,
         deadline: Duration,
+        clock: Clock,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> PutJob {
         let count = items.len();
@@ -192,7 +193,7 @@ impl PutJob {
         let wake = Arc::new(wake);
         let ended = Arc::new(AtomicBool::new(false));
         let (watch_tx, watch_wake) = (tx.clone(), wake.clone());
-        progress::watch(&meter, &ended, deadline, "put", move |m| {
+        progress::watch(&meter, &ended, deadline, clock, "put", move |m| {
             let error = ops::PutError::NotResponding;
             let _ = watch_tx.send(match m.phase() {
                 Phase::Finishing => PutEvent::Unflushed { error },
@@ -540,10 +541,29 @@ mod tests {
         }
     }
 
-    fn run(mut job: PutJob, woke: Receiver<()>) -> Vec<PutEvent> {
+    fn run(job: PutJob, woke: Receiver<()>) -> Vec<PutEvent> {
+        run_held(job, woke, &Clock::Real, |_, _| false)
+    }
+
+    /// Runs `job` to its end, moving `clock` an hour on at each turn once `stuck` holds, so only
+    /// the step the test holds stands still past the watch's deadlines.
+    fn run_held(
+        mut job: PutJob,
+        woke: Receiver<()>,
+        clock: &Clock,
+        stuck: impl Fn(&Meter, &[PutEvent]) -> bool,
+    ) -> Vec<PutEvent> {
+        let until = std::time::Instant::now() + Duration::from_secs(30);
         let mut all = Vec::new();
         while !job.is_finished() {
-            woke.recv_timeout(Duration::from_secs(5)).expect("a wake");
+            assert!(
+                std::time::Instant::now() < until,
+                "the job finishes: {all:?}"
+            );
+            if stuck(job.meter(), &all) {
+                clock.advance(Duration::from_secs(3600));
+            }
+            let _ = woke.recv_timeout(Duration::from_millis(10));
             all.extend(job.poll());
         }
         all
@@ -1314,6 +1334,7 @@ mod tests {
         let dest = t.path().join("dest");
         std::fs::create_dir_all(&dest).unwrap();
         std::fs::write(t.path().join("a"), "a").unwrap();
+        let clock = Clock::held();
         let (wtx, woke) = channel();
         let job = PutJob::start_until(
             vec![item(t.path().join("a"), DropOp::Copy)],
@@ -1321,11 +1342,14 @@ mod tests {
             Vec::new(),
             Arc::default(),
             Duration::from_millis(100),
+            clock.clone(),
             move || {
                 let _ = wtx.send(());
             },
         );
-        let got = run(job, woke);
+        let got = run_held(job, woke, &clock, |m, _| {
+            m.stirring().1 == progress::Rest::Flushing
+        });
         release.wait();
         assert!(
             matches!(
@@ -1492,6 +1516,7 @@ mod tests {
         let dest = t.path().join("dest");
         std::fs::create_dir_all(&dest).unwrap();
         let (release, gate) = channel();
+        let clock = Clock::held();
         let (wtx, woke) = channel();
         let job = PutJob::start_until(
             vec![
@@ -1502,12 +1527,15 @@ mod tests {
             Vec::new(),
             Arc::default(),
             Duration::from_millis(300),
+            clock.clone(),
             move || {
                 let _ = wtx.send(());
             },
         );
         let meter = job.meter().clone();
-        let got = run(job, woke);
+        let got = run_held(job, woke, &clock, |m, got| {
+            m.at() == 1 && matches!(got, [PutEvent::Landed { index: 0, .. }])
+        });
         assert!(
             matches!(
                 got.as_slice(),
@@ -1543,6 +1571,7 @@ mod tests {
             Vec::new(),
             Arc::default(),
             Duration::from_millis(300),
+            Clock::Real,
             move || {
                 let _ = wtx.send(());
             },
@@ -1574,6 +1603,7 @@ mod tests {
             Vec::new(),
             Arc::default(),
             Duration::from_millis(300),
+            Clock::Real,
             move || {
                 let _ = wtx.send(());
             },
@@ -1610,6 +1640,7 @@ mod tests {
                 Vec::new(),
                 Arc::default(),
                 Duration::from_millis(300),
+                Clock::Real,
                 move || {
                     let _ = wtx.send(());
                 },
@@ -1669,6 +1700,7 @@ mod tests {
             Vec::new(),
             Arc::default(),
             Duration::from_millis(300),
+            Clock::Real,
             move || {
                 let _ = wtx.send(());
             },
@@ -2176,6 +2208,7 @@ mod tests {
             Vec::new(),
             Arc::default(),
             Duration::from_millis(300),
+            Clock::Real,
             move || {
                 let _ = wtx.send(());
             },
@@ -2212,6 +2245,7 @@ mod tests {
             Vec::new(),
             meter,
             Duration::from_millis(500),
+            Clock::Real,
             move || {
                 let _ = wtx.send(());
             },
@@ -2249,6 +2283,7 @@ mod tests {
             Vec::new(),
             meter.clone(),
             ACTION_DEADLINE,
+            Clock::Real,
             move || {
                 let _ = wtx.send(());
             },
