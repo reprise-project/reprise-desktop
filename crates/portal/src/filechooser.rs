@@ -247,20 +247,20 @@ fn base_input(kind: Kind, title: String, o: &HashMap<String, Variant<'_>>) -> In
 }
 
 impl FileChooser {
-    #[allow(clippy::too_many_arguments)]
+    /// Shows the dialog for `input`, whose `parent` holds the caller's `parent_window` as sent.
     async fn run(
         &self,
         server: &zbus::ObjectServer,
         handle: &ObjectPath<'_>,
         asker: &crate::Caller,
-        parent_window: &str,
         mut input: Input,
         asked: Vec<PathBuf>,
         app_id: String,
     ) -> zbus::fdo::Result<(u32, HashMap<String, OwnedVariant>)> {
         let link = crate::inputlink::live(&self.link);
+        let parent_window = input.parent.take().unwrap_or_default();
         let parent =
-            dialog::Parent::resolve(&self.frontend, link, handle.as_str(), parent_window).await;
+            dialog::Parent::resolve(&self.frontend, link, handle.as_str(), &parent_window).await;
         input.parent = parent.handle.clone();
         input.app_id = app_id.clone();
         let filters = input.filters.clone();
@@ -296,12 +296,13 @@ impl FileChooser {
     ) -> zbus::fdo::Result<(u32, HashMap<String, OwnedVariant>)> {
         let asker = self.frontend.check(&hdr).await?;
         log::info!("OpenFile for {app_id:?}");
+        let mut input = base_input(Kind::Open, title, &options);
+        input.parent = Some(parent_window);
         self.run(
             server,
             &handle,
             &asker,
-            &parent_window,
-            base_input(Kind::Open, title, &options),
+            input,
             asked_folders(&options),
             app_id,
         )
@@ -323,11 +324,11 @@ impl FileChooser {
         log::info!("SaveFile for {app_id:?}");
         let mut input = base_input(Kind::Save, title, &options);
         (input.name, input.name_raw) = start_name(&options);
+        input.parent = Some(parent_window);
         self.run(
             server,
             &handle,
             &asker,
-            &parent_window,
             input,
             asked_folders(&options),
             app_id,
@@ -371,11 +372,11 @@ impl FileChooser {
             return Ok((crate::RESPONSE_OTHER, HashMap::new()));
         }
         input.files = files;
+        input.parent = Some(parent_window);
         self.run(
             server,
             &handle,
             &asker,
-            &parent_window,
             input,
             asked_folders(&options),
             app_id,

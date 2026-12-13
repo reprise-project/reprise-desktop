@@ -253,6 +253,11 @@ fn a_shown_user_who_is_gone_goes_back_to_the_tiles() {
 
     let mut busy = Logon::new(Interface::Glass, users(3), true, Some("user0"));
     busy.set_busy(true);
+    assert!(!busy.takes_users(&["user1", "user2"]));
+    assert!(
+        busy.takes_users(&["user0", "user2"]),
+        "the shown user stays"
+    );
     assert_eq!(busy.set_users(fewer), None);
     assert_eq!(
         (busy.users.len(), busy.screen),

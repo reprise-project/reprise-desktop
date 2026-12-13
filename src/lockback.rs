@@ -100,7 +100,8 @@ enum Read {
 }
 
 /// Compose login.toml's background, none when the login screen leaves it out under a High
-/// Contrast scheme; `session` stands for the login interface "the last one used".
+/// Contrast scheme. With `[login] interface` unset this reads `session`, the session's interface,
+/// where the login screen reads the one it last remembered.
 fn compose(
     config: &Path,
     picture: &Path,

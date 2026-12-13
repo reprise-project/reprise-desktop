@@ -853,7 +853,8 @@ impl Logon {
     /// in flight the list stays until the next one. The first user listed opens the tiles from
     /// an untouched empty name. A lock keeps its one user.
     pub fn set_users(&mut self, users: Vec<LogonUser>) -> Option<LogonAction> {
-        if self.unlocking() || users == self.users {
+        let names: Vec<&str> = users.iter().map(|u| u.name.as_str()).collect();
+        if users == self.users || !self.takes_users(&names) {
             return None;
         }
         let moved = |i: usize| {
@@ -870,9 +871,6 @@ impl Logon {
         };
         let (screen, back) = (shown(self.screen), shown(self.back));
         let gone = screen.is_none() || (self.screen == Screen::Message && back.is_none());
-        if gone && self.busy {
-            return None;
-        }
         let focus = tile(self.focus);
         let admin_from = tile(self.admin_from).unwrap_or(Part::Tile(0));
         let was_listed = !self.users.is_empty();
@@ -902,6 +900,22 @@ impl Logon {
             self.scroll_to(i);
         }
         None
+    }
+
+    /// Whether [`Logon::set_users`] takes a list of users named `names` now. It turns down any
+    /// list on a lock, and one dropping the shown user while a check is in flight.
+    pub fn takes_users(&self, names: &[&str]) -> bool {
+        if self.unlocking() {
+            return false;
+        }
+        let stays = |s: Screen| match s {
+            Screen::Tile(i) => {
+                (self.users.get(i)).is_some_and(|u| names.contains(&u.name.as_str()))
+            }
+            _ => true,
+        };
+        let gone = !stays(self.screen) || (self.screen == Screen::Message && !stays(self.back));
+        !(gone && self.busy)
     }
 
     /// Cancel: both fields emptied, the conversation dropped and the focus on the name. The lock
