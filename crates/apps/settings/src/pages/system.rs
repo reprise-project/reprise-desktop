@@ -557,11 +557,12 @@ pub fn selected_sound_event(page: &Form) -> Option<Event> {
     Event::ALL.get(list.selected?).copied()
 }
 
-/// The sound theme list live when a theme is `installed`, else greyed on its one row with the
-/// note naming the package that brings a theme.
+/// The sound theme list and the events live when a theme is `installed`, else greyed, the theme
+/// list on its one row with the note naming the package that brings a theme.
 pub fn show_sound_themes(page: &mut Form, installed: bool) {
-    page.set_enabled(SOUND_CONTROLS[0], installed);
-    page.set_enabled(SOUND_CONTROLS[1], installed);
+    for id in SOUND_CONTROLS.into_iter().chain(SOUND_EVENTS_CONTROLS) {
+        page.set_enabled(id, installed);
+    }
     if !installed
         && let Some(Control::Combo(c)) = page.item_mut(SOUND_CONTROLS[1]).map(|i| &mut i.control)
     {
@@ -695,6 +696,8 @@ pub(super) const ALLOW_BOOST: &str = "allow_boost";
 
 /// The sound theme's label and combo.
 pub(super) const SOUND_CONTROLS: [&str; 2] = ["sound_theme_label", "sound_theme"];
+/// The events' label and list.
+const SOUND_EVENTS_CONTROLS: [&str; 2] = ["sound_events_label", SOUND_EVENT_LIST];
 pub(super) const SOUND_THEME_NOTE: &str = "sound_theme_note";
 pub const SOUND_EVENT_LIST: &str = "sound_event_list";
 pub const SOUND_PLAY: &str = "sound_play";

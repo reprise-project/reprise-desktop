@@ -34,7 +34,7 @@ const METER_RIGHT: i32 = 4;
 const METER_DY: i32 = 3;
 const METER_GAP: i32 = 6;
 
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ListBox {
     pub items: Vec<String>,
     pub selected: Option<usize>,
@@ -67,6 +67,15 @@ pub struct ListBox {
     /// The detail draws as a column against the rows' right end, aligned right in the row's ink
     /// (a part's size), at most half the labels' room, and the labels end short of it.
     pub detail_right: bool,
+    /// A greyed list draws its rows in `gray_text` on the face with no selected or hot row, and
+    /// takes no focus, pointer or keys.
+    pub enabled: bool,
+}
+
+impl Default for ListBox {
+    fn default() -> ListBox {
+        ListBox::new(Vec::new(), None)
+    }
 }
 
 impl ListBox {
@@ -85,6 +94,7 @@ impl ListBox {
             tall: false,
             meters: Vec::new(),
             detail_right: false,
+            enabled: true,
         }
     }
 
@@ -395,8 +405,12 @@ pub fn draw(
 ) {
     let Paint { cs, s, .. } = *p;
     let frame = lay.frame.scaled(s);
-    c.fill_rect(frame, cs.window);
-    draw_field_frame(c, p, frame, cs.window);
+    let fill = match lb.enabled {
+        true => cs.window,
+        false => cs.button_face,
+    };
+    c.fill_rect(frame, fill);
+    draw_field_frame(c, p, frame, fill);
     if let Some(sb) = lay.scrollbar {
         draw_scrollbar(c, p, sb.scaled(s), lb.top, lay.visible, lb.items.len(), bar);
     }
@@ -419,8 +433,8 @@ pub fn draw(
         // A look that boxes its items boxes the selected and the hot row, 1 px in from
         // either side, under its icon and its text, which stay as they are.
         let mark = Mark {
-            selected: lb.selected == Some(i),
-            hot: lb.hot == Some(i),
+            selected: lb.enabled && lb.selected == Some(i),
+            hot: lb.enabled && lb.hot == Some(i),
             ..Mark::default()
         };
         let boxed = c.with_clip(inner, |c| {
@@ -440,7 +454,7 @@ pub fn draw(
         }
         let icon_x = inner.x + icon_x(lb, lay) * s;
         if let Some(Some(ic)) = icons.get(i) {
-            let ic = &*crate::icon::on_ground(ic, cs.window, cs.window_text, s);
+            let ic = &*crate::icon::on_ground(ic, fill, cs.window_text, s);
             // An icon smaller than the column (not yet loaded at the text size) sits centred in it.
             let icon_x = icon_x + ((slot - ic.width as i32) / 2).max(0);
             let iy = y + icon_dy + ((slot - ic.height as i32) / 2).max(0);
@@ -456,8 +470,8 @@ pub fn draw(
         let tx = inner.x + text_x(lb, lay, icons) * s;
         let label = text.ellipsize(&lb.items[i], label_w, false, px);
         let tw = text.pinned(label.lang).measure(&label.text, false, px);
-        let greyed = lb.greyed.get(i).copied().unwrap_or(false);
-        let (fg, bg) = if lb.selected == Some(i) && !boxed {
+        let greyed = !lb.enabled || lb.greyed.get(i).copied().unwrap_or(false);
+        let (fg, bg) = if mark.selected && !boxed {
             (cs.hilight_text, Some(cs.hilight))
         } else if greyed && !mark.selected {
             (cs.gray_text, None)
@@ -537,7 +551,7 @@ pub fn access(
     key: impl std::hash::Hash,
 ) -> NodeId {
     let mut n = access::node(Role::ListBox, lay.shown());
-    access::focusable(&mut n, true);
+    access::focusable(&mut n, lb.enabled);
     let id = tree.push(parent, key, n);
     let mut focus = id;
     for (i, item) in lb.items.iter().enumerate() {
@@ -551,7 +565,7 @@ pub fn access(
         let row = Rect::new(lay.inner.x, y, lay.inner.width, lay.row_h);
         o.set_bounds(access::row_bounds(lay.shown(), row));
         o.set_selected(lb.selected == Some(i));
-        if lb.greyed_unavailable && lb.greyed.get(i).copied().unwrap_or(false) {
+        if !lb.enabled || (lb.greyed_unavailable && lb.greyed.get(i).copied().unwrap_or(false)) {
             o.set_disabled();
         }
         if let Some(&checked) = lb.checks.get(i) {
@@ -948,6 +962,45 @@ mod tests {
             inks(row(0), cs.hilight_text),
             "the selected row keeps the highlight"
         );
+    }
+
+    #[test]
+    fn a_greyed_list_draws_grey_rows_on_the_face_with_no_selection_and_reads_disabled() {
+        use crate::access::{ROOT, Tree};
+        let theme = Theme::default();
+        let text = TextRenderer::load(&FontConfig::default());
+        let cs = &theme.colors;
+        let lb = ListBox {
+            enabled: false,
+            ..ListBox::new(vec!["Login".into(), "Logout".into()], Some(0))
+        };
+        let l = layout(&lb, Rect::new(0, 0, 120, 40), &ControlMetrics::CLASSIC);
+        let mut c = Canvas::new(120, 40);
+        draw(&mut c, &text, &classic_paint(cs, 1), &lb, &l, &[], None, 11);
+        let x = l.inner.x + text_x(&lb, &l, &[]);
+        let row = |i: i32| Rect::new(x - 2, l.inner.y + i * ROW_H, 60, ROW_H);
+        let inks = |r: Rect, col: Color| {
+            (r.y..r.bottom()).any(|y| (r.x..r.right()).any(|x| c.get(x, y) == col.argb()))
+        };
+        assert_eq!(
+            c.get(l.inner.x, l.inner.y),
+            cs.button_face.argb(),
+            "the face fills it"
+        );
+        for i in [0, 1] {
+            assert!(inks(row(i), cs.gray_text), "row {i} inks in gray_text");
+            assert!(!inks(row(i), cs.hilight), "row {i} shows no highlight");
+            assert!(!inks(row(i), cs.button_text), "row {i} has no live text");
+        }
+        let mut tree = Tree::window("List", (120, 40));
+        access(&lb, &l, &mut tree, ROOT, "list");
+        let list = tree.nodes().find(|(_, n)| n.role() == Role::ListBox);
+        assert!(list.unwrap().1.is_disabled(), "the list reads disabled");
+        let login = tree
+            .get(tree.find(Role::ListBoxOption, "Login").unwrap())
+            .unwrap();
+        assert!(login.is_disabled(), "and so does each row");
+        assert!(!login.supports_action(accesskit::Action::Click));
     }
 
     #[test]

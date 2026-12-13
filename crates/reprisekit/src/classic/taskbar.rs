@@ -44,7 +44,7 @@ pub fn draw_taskbar(
     let full = Rect::new(0, 0, layout.width, layout.height);
     canvas.fill_rect(full, cs.button_face);
     layout.edge.draw_art(canvas, full, |c, at| {
-        c.fill_rect(Rect::new(at.x, at.y + s, at.width, s), cs.button_hilight)
+        c.fill_rect(Rect::new(at.x, at.y + s, at.width, s), cs.lit_edge())
     });
 
     let st = layout.start;

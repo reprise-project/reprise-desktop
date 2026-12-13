@@ -200,40 +200,36 @@ impl Canvas {
         self.fill_rect(Rect::new(r.right() - t, r.y, t, r.height), br);
     }
 
+    /// A 3D edge `t` px per ring; its hilight sides take [`ColorScheme::lit_edge`].
     pub fn edge_t(&mut self, r: Rect, style: EdgeStyle, cs: &ColorScheme, t: i32) {
         let t = t.max(1);
+        let lit = cs.lit_edge();
         match style {
             EdgeStyle::WindowRaised => {
                 self.ring_t(r, cs.button_face, cs.button_dk_shadow, t);
-                self.ring_t(r.inset(t), cs.button_hilight, cs.button_shadow, t);
+                self.ring_t(r.inset(t), lit, cs.button_shadow, t);
             }
             EdgeStyle::ButtonRaised => {
-                self.ring_t(r, cs.button_hilight, cs.button_dk_shadow, t);
+                self.ring_t(r, lit, cs.button_dk_shadow, t);
                 self.ring_t(r.inset(t), cs.button_light, cs.button_shadow, t);
             }
             EdgeStyle::ButtonSunken => {
-                self.ring_t(r, cs.button_shadow, cs.button_hilight, t);
+                self.ring_t(r, cs.button_shadow, lit, t);
                 self.ring_t(r.inset(t), cs.button_dk_shadow, cs.button_light, t);
             }
             EdgeStyle::ButtonPushed => {
-                self.ring_t(r, cs.button_dk_shadow, cs.button_hilight, t);
+                self.ring_t(r, cs.button_dk_shadow, lit, t);
                 self.ring_t(r.inset(t), cs.button_shadow, cs.button_light, t);
             }
-            EdgeStyle::ThinSunken | EdgeStyle::ThinRaised => {
-                let shadow = cs.line_on_face(cs.button_shadow);
-                let hilight = cs.line_on_face(cs.button_hilight);
-                match style {
-                    EdgeStyle::ThinSunken => self.ring_t(r, shadow, hilight, t),
-                    _ => self.ring_t(r, hilight, shadow, t),
-                }
-            }
+            EdgeStyle::ThinSunken => self.ring_t(r, cs.line_on_face(cs.button_shadow), lit, t),
+            EdgeStyle::ThinRaised => self.ring_t(r, lit, cs.line_on_face(cs.button_shadow), t),
         }
     }
 
     pub fn etched_hline_t(&mut self, x0: i32, x1: i32, y: i32, cs: &ColorScheme, t: i32) {
         let t = t.max(1);
         self.fill_rect(Rect::new(x0, y, x1 - x0, t), cs.button_shadow);
-        self.fill_rect(Rect::new(x0, y + t, x1 - x0, t), cs.button_hilight);
+        self.fill_rect(Rect::new(x0, y + t, x1 - x0, t), cs.lit_edge());
     }
 
     /// The divider across a dialog or a group box: like `etched_hline_t`,
@@ -242,14 +238,14 @@ impl Canvas {
     pub fn etched_divider_t(&mut self, x0: i32, x1: i32, y: i32, cs: &ColorScheme, t: i32) {
         let t = t.max(1);
         self.fill_rect(Rect::new(x0, y, x1 - x0, t), cs.button_shadow);
-        self.fill_rect(Rect::new(x0, y + t, x1 - x0 + t, t), cs.button_hilight);
-        self.fill_rect(Rect::new(x1, y, t, t), cs.button_hilight);
+        self.fill_rect(Rect::new(x0, y + t, x1 - x0 + t, t), cs.lit_edge());
+        self.fill_rect(Rect::new(x1, y, t, t), cs.lit_edge());
     }
 
     pub fn etched_vline_t(&mut self, x: i32, y0: i32, y1: i32, cs: &ColorScheme, t: i32) {
         let t = t.max(1);
         self.fill_rect(Rect::new(x, y0, t, y1 - y0), cs.button_shadow);
-        self.fill_rect(Rect::new(x + t, y0, t, y1 - y0), cs.button_hilight);
+        self.fill_rect(Rect::new(x + t, y0, t, y1 - y0), cs.lit_edge());
     }
 
     /// The etched frame of a group box in `r`, `t` px per line: a sunken
@@ -258,8 +254,8 @@ impl Canvas {
     /// colour.
     pub fn etched_frame_t(&mut self, r: Rect, cs: &ColorScheme, t: i32) {
         let t = t.max(1);
-        self.ring_t(r, cs.button_shadow, cs.button_hilight, t);
-        self.ring_t(r.inset(t), cs.button_hilight, cs.button_shadow, t);
+        self.ring_t(r, cs.button_shadow, cs.lit_edge(), t);
+        self.ring_t(r.inset(t), cs.lit_edge(), cs.button_shadow, t);
     }
 
     /// Checkerboard of `t` x `t` logical cells of `a` and `b`, phase

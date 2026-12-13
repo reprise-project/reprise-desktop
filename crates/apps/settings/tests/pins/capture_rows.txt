@@ -1,9 +1,9 @@
 defaults x1 Classic db192a9c9c23c90e
 defaults x1 Blue 05e1a12109a62880
-defaults x1 Glass 34acf65473294865
+defaults x1 Glass b8b93faeb8921a7d
 defaults x2 Classic fade2a801289f246
 defaults x2 Blue baf36db5e549b41f
-defaults x2 Glass 144172155a33d387
+defaults x2 Glass bcf00d18d0ef9f5e
 JPEG XL lossy after a probe x1 Classic 0b7e5bea3999d6fa
 JPEG XL lossy after a probe x1 Blue f139d23b91dfa9c5
 JPEG XL lossy after a probe x1 Glass 176d1806a82638da
@@ -18,7 +18,7 @@ JPG after a failed probe x2 Blue 6f73d6e2b35b8b4f
 JPG after a failed probe x2 Glass 1f795462550b6dc2
 JPEG XL lossless while checking x1 Classic 443c0b97e23ba71f
 JPEG XL lossless while checking x1 Blue a8027b0b286365dd
-JPEG XL lossless while checking x1 Glass 1c1105d48d4772fa
+JPEG XL lossless while checking x1 Glass 8628be52d7e06bca
 JPEG XL lossless while checking x2 Classic 596285da332dd6fa
 JPEG XL lossless while checking x2 Blue 1f7c2c7b6b1f6fb2
-JPEG XL lossless while checking x2 Glass 3b686120e0dd5d95
+JPEG XL lossless while checking x2 Glass 422b586061e1cc24

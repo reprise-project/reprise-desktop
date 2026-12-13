@@ -3,7 +3,8 @@
 //! The check box is a flat 13x13 square: a 1 px border, a 1 px pale ring inside it and a 9x9 well with
 //! a 1 px bevel (darker along the top and left) round a fill that lightens from the top-left to the
 //! bottom-right. Hot tints it all pale blue, held a deeper blue; greyed, the border pales and the inside
-//! is one soft grey ramp. The tick is a 2 px dark blue line over a white halo; the mixed mark fills the
+//! is one soft grey ramp. The tick is a 2 px dark blue line over a white halo, greyed in the greyed
+//! label's grey (light in dark mode, the scheme's grey under High Contrast); the mixed mark fills the
 //! well with a blue square, bevelled twice and shaded darker towards the bottom-right (held, the shading turns over).
 //!
 //! The radio is a 12 px disc with anti-aliased edges: a 1 px rim, a 1 px pale ring and a well shaded
@@ -97,7 +98,7 @@ const BOX_DISABLED: BoxInks = BoxInks {
         edges: None,
         fill: Fill::Ramp([rgb(0xEFEEEF), rgb(0xFAFBFB)]),
     },
-    tick: rgb(0xBBBABB),
+    tick: super::GREYED_CHOICE_TEXT,
     halo: 0x60,
     mark: &MARK_DISABLED,
 };

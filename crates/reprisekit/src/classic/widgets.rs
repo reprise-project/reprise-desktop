@@ -573,7 +573,7 @@ fn radio(c: &mut Canvas, cs: &ColorScheme, b: Rect, checked: bool, s: i32, enabl
                 if dark {
                     cs.button_shadow
                 } else {
-                    cs.button_hilight
+                    cs.lit_edge()
                 }
             } else if d2 >= (n - 4) * (n - 4) {
                 if dark {
@@ -797,7 +797,7 @@ fn scrollbar(
     let p = &p.small(&look);
     let Paint { cs, s, .. } = *p;
     let enabled = total > visible;
-    c.dither_rect_t(sb, cs.button_face, cs.button_hilight, s);
+    c.dither_rect_t(sb, cs.button_face, cs.lit_edge(), s);
     let (back, forward) = if horizontal {
         (Arrow::Left, Arrow::Right)
     } else {
@@ -896,8 +896,8 @@ pub fn draw_caption(
 pub fn draw_page(c: &mut Canvas, p: &Paint, page: Rect) {
     let Paint { cs, s, .. } = *p;
     c.fill_rect(page, cs.button_face);
-    c.fill_rect(Rect::new(page.x, page.y, page.width, s), cs.button_hilight);
-    c.fill_rect(Rect::new(page.x, page.y, s, page.height), cs.button_hilight);
+    c.fill_rect(Rect::new(page.x, page.y, page.width, s), cs.lit_edge());
+    c.fill_rect(Rect::new(page.x, page.y, s, page.height), cs.lit_edge());
     c.fill_rect(
         Rect::new(page.right() - 2 * s, page.y + s, s, page.height - s),
         cs.button_shadow,
@@ -933,13 +933,13 @@ pub fn draw_tab(
     c.fill_rect(r, cs.button_face);
     c.fill_rect(
         Rect::new(r.x, r.y + 2 * s, s, r.height - 2 * s),
-        cs.button_hilight,
+        cs.lit_edge(),
     );
     c.fill_rect(
         Rect::new(r.x + 2 * s, r.y, r.width - 4 * s, s),
-        cs.button_hilight,
+        cs.lit_edge(),
     );
-    c.fill_rect(Rect::new(r.x + s, r.y + s, s, s), cs.button_hilight);
+    c.fill_rect(Rect::new(r.x + s, r.y + s, s, s), cs.lit_edge());
     c.fill_rect(
         Rect::new(r.right() - 2 * s, r.y + s, s, s),
         cs.button_dk_shadow,

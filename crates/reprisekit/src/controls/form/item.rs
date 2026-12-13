@@ -459,6 +459,7 @@ impl Item {
             Control::HotKey(h) => h.enabled = on,
             Control::Memo(m) => m.enabled = on,
             Control::Arrange(a) => a.enabled = on,
+            Control::ListBox { list, .. } => list.enabled = on,
             Control::Lines(l) | Control::GreyedLines(l) => {
                 let l = std::mem::take(l);
                 self.control = if on {
@@ -489,7 +490,8 @@ impl Item {
             Control::Memo(m) => m.enabled,
             Control::IconList(l) => !l.names.is_empty(),
             Control::Arrange(a) => a.enabled && !a.tiles.is_empty(),
-            Control::ListBox { .. } | Control::Tree(_) => true,
+            Control::ListBox { list, .. } => list.enabled,
+            Control::Tree(_) => true,
             _ => false,
         }
     }

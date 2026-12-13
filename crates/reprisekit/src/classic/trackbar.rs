@@ -97,10 +97,10 @@ pub(crate) fn draw_thumb(c: &mut Canvas, cs: &ColorScheme, t: Rect, enabled: boo
                 if x == r {
                     cs.button_dk_shadow
                 } else {
-                    cs.button_hilight
+                    cs.lit_edge()
                 }
             } else if x == l && l < r {
-                cs.button_hilight
+                cs.lit_edge()
             } else if x == r {
                 cs.button_dk_shadow
             } else if x == r - 1 && (y < body || l < r - 1) {

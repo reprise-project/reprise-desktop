@@ -20,5 +20,5 @@ peers Classic 1 960f34dd9a4e5ddb
 peers Classic 2 3060ae7742d52748
 peers Blue 1 0f8452b153bac7a0
 peers Blue 2 432f8038d9555619
-peers Glass 1 3f1a1dfeb7b56b4c
-peers Glass 2 e0d70ff0603f5b97
+peers Glass 1 d6200d7d675a78fc
+peers Glass 2 51b70e65a82e89ff
