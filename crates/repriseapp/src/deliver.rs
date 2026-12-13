@@ -616,6 +616,7 @@ pub(crate) fn input_blocked(ev: &Event, modal: Option<WinId>, win: WinId, flyout
     let gated = matches!(
         ev,
         Event::Key(_)
+            | Event::SuperKey(_)
             | Event::KeyUp(_)
             | Event::Pointer(_)
             | Event::DragEnter { .. }

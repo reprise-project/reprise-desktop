@@ -453,8 +453,9 @@ pub fn form_holds_back(form: &mut Form, ev: &Event) -> bool {
 
 /// [`sheet_input`] for a one-form window: a dialog. A focused hot-key field gets
 /// the keys, the wheel and the buttons pressed on it but a plain left or right click first ([`hotkey_input`],
-/// [`hotkey_pointer`]), and is blurred when the window loses the keyboard or the compositor
-/// takes its shortcuts back. Alt+Left presses its round Back button ([`form::Key::GoBack`]).
+/// [`hotkey_pointer`]) and is the only control a [`Event::SuperKey`] reaches. It is blurred when
+/// the window loses the keyboard or the compositor takes its shortcuts back. Alt+Left presses
+/// its round Back button ([`form::Key::GoBack`]).
 pub fn form_input(form: &mut Form, ev: &Event, ctx: &Ctx) -> Option<form::Event> {
     let out = form_event(form, ev, ctx);
     note_tip(form.tip_waiting());
@@ -496,6 +497,7 @@ fn form_event(form: &mut Form, ev: &Event, ctx: &Ctx) -> Option<form::Event> {
                 form.key(form_key(k)?)
             }
         },
+        Event::SuperKey(k) => hotkey_input(form, k, true, true)?,
         Event::Pasted(text) | Event::PastedPrimary(text) => form.paste(text.clone()),
         Event::KeyUp(k) => {
             if keysym::is_shift(k.sym) {
@@ -825,8 +827,8 @@ mod tests {
         assert_eq!(h.keys(), "Ctrl+t");
     }
 
-    /// Super held before the field took the focus never reaches it as a key, so the field reads
-    /// it from the seat's modifiers for both a key and a wheel turn.
+    /// Super held before the field took the focus never reaches it as a key: the field records
+    /// it from a Super key and, for a wheel turn, from the seat's modifiers.
     #[test]
     fn super_held_before_the_focus_records_in_the_chord() {
         use reprisekit::controls::form::{Control, Item};
@@ -851,7 +853,7 @@ mod tests {
             mods: crate::Mods::default(),
             edit: None,
         };
-        let _ = form_input(&mut form, &Event::Key(f5), &ctx);
+        let _ = form_input(&mut form, &Event::SuperKey(f5), &ctx);
         assert_eq!(keys(&form), "Super+F5");
         let wheel = PointerInput::Wheel {
             x: 20,

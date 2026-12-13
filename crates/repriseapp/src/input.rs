@@ -45,6 +45,15 @@ impl DownSyms {
     }
 }
 
+/// The event a key press makes: under Super, a [`Event::SuperKey`].
+fn pressed(input: KeyInput, logo: bool) -> Event {
+    if logo {
+        Event::SuperKey(input)
+    } else {
+        Event::Key(input)
+    }
+}
+
 impl Host {
     /// The keysym a program reads for `event`: under Ctrl, Alt or Super, a non-Latin letter reads
     /// as the Latin keysym another configured layout gives the key.
@@ -142,7 +151,7 @@ impl Host {
             s.cues.key(alt);
             s.dirty |= s.cues.keys != was;
         }
-        self.input(win, Event::Key(input));
+        self.input(win, pressed(input, self.mods.logo));
     }
 
     fn key_up(&mut self, mut event: KeyEvent) {
@@ -604,7 +613,8 @@ impl Dispatch2<zwp_text_input_v3::ZwpTextInputV3, Host> for TextInputOf {
 
 #[cfg(test)]
 mod tests {
-    use super::DownSyms;
+    use super::{DownSyms, pressed};
+    use crate::{Event, KeyInput, Mods};
 
     #[test]
     fn a_key_comes_up_as_the_keysym_it_went_down_as() {
@@ -616,5 +626,17 @@ mod tests {
         d.press(48, b);
         d.press(48, b);
         assert_eq!(d.release(48, b), b);
+    }
+
+    #[test]
+    fn a_press_under_super_is_a_super_key() {
+        let g = KeyInput {
+            sym: 0x67,
+            utf8: Some("g".into()),
+            mods: Mods::default(),
+            edit: None,
+        };
+        assert!(matches!(pressed(g.clone(), true), Event::SuperKey(k) if k == g));
+        assert!(matches!(pressed(g.clone(), false), Event::Key(k) if k == g));
     }
 }
