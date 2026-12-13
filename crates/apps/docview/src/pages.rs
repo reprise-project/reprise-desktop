@@ -264,13 +264,34 @@ impl Viewer {
 
     /// One zoom step in (`up`) or out round logical point `at`.
     pub(crate) fn zoom_step(&mut self, up: bool, at: Option<(i32, i32)>, ctx: &Ctx) {
-        let Some(ratio) = self.ratio(ctx) else {
+        let (Some(ratio), Some(max)) = (self.ratio(ctx), self.max_zoom()) else {
             return;
         };
-        let sizes = &self.doc.as_ref().expect("a document").pages;
-        let tall: f64 = sizes.iter().map(|p| f64::from(p.1)).sum();
-        let max = max_ratio(sizes, tall, self.d());
         self.set_zoom(Zoom::Ratio(step(ratio, up, max)), at);
+    }
+
+    fn max_zoom(&self) -> Option<f64> {
+        let sizes = &self.doc.as_ref()?.pages;
+        let tall: f64 = sizes.iter().map(|p| f64::from(p.1)).sum();
+        Some(max_ratio(sizes, tall, self.d()))
+    }
+
+    /// Whether a zoom step in and a step out would change the zoom. A fitted zoom reads its
+    /// ratio from the last layout, so it lags a resize until the next event.
+    pub(crate) fn zoom_room(&self) -> (bool, bool) {
+        let Some(max) = self.max_zoom() else {
+            return (false, false);
+        };
+        let ratio = match (self.zoom, self.laid) {
+            (Zoom::Ratio(r), _) => held(r, max),
+            (_, Some(l)) => l.scale / (POINT * l.d),
+            (_, None) => return (true, true),
+        };
+        const EPS: f64 = 1e-6;
+        (
+            step(ratio, true, max) > ratio + EPS,
+            step(ratio, false, max) < ratio - EPS,
+        )
     }
 
     /// Scrolls so page `i` (held to the document) starts at the view's top.

@@ -1312,6 +1312,53 @@ fn the_zoom_steps_fits_and_keeps_the_page_in_view() {
 }
 
 #[test]
+fn zoom_in_and_zoom_out_grey_at_the_top_and_bottom_steps() {
+    use reprisekit::controls::imageview::ZOOMS;
+    use reprisekit::controls::toolbar::Item;
+    let mut v = opened(fixture::pages(&[(612, 792); 3]));
+    let mut ctx = test_ctx();
+    settle(&mut v, &mut ctx, 1);
+    let live = |v: &Viewer, r: usize, id: &str| {
+        let button = (v.tools.bar.items.iter()).find_map(|it| match it {
+            Item::Button { id: b, enabled, .. } if *b == id => Some(*enabled),
+            _ => None,
+        });
+        let row = v.row_live(title::VIEW, r);
+        assert_eq!(button, Some(row), "the {id} button follows its row");
+        row
+    };
+    let zoom = |v: &mut Viewer, ctx: &mut Ctx, sym: u8| {
+        key(v, u32::from(sym), true, ctx);
+        settle(v, ctx, 1);
+    };
+    for _ in ZOOMS {
+        zoom(&mut v, &mut ctx, b'=');
+    }
+    assert_eq!(status(&mut v, &ctx)[1], "3200%");
+    assert!(!live(&v, row::ZOOM_IN, "zoomin"), "Zoom In greys at 3200%");
+    assert!(
+        live(&v, row::ZOOM_OUT, "zoomout"),
+        "Zoom Out is live at 3200%"
+    );
+    zoom(&mut v, &mut ctx, b'-');
+    assert!(
+        live(&v, row::ZOOM_IN, "zoomin"),
+        "Zoom In is live a step under 3200%"
+    );
+    for _ in ZOOMS {
+        zoom(&mut v, &mut ctx, b'-');
+    }
+    assert_eq!(status(&mut v, &ctx)[1], "1%");
+    assert!(!live(&v, row::ZOOM_OUT, "zoomout"), "Zoom Out greys at 1%");
+    assert!(live(&v, row::ZOOM_IN, "zoomin"), "Zoom In is live at 1%");
+    zoom(&mut v, &mut ctx, b'=');
+    assert!(
+        live(&v, row::ZOOM_OUT, "zoomout"),
+        "Zoom Out is live a step over 1%"
+    );
+}
+
+#[test]
 fn a_zoom_draws_the_last_zooms_picture_until_the_new_one_arrives() {
     for s in [1, 2] {
         let mut v = opened(fixture::pages(&[(200, 100); 2]));

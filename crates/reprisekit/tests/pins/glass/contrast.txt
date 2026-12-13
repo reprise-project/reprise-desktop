@@ -9,6 +9,7 @@ Glass High Contrast #1 StartShutdownArrow @1 b84569c0f03f14fc
 Glass High Contrast #1 StartButton @1 558c0b328cc9d49a
 Glass High Contrast #1 StartAbove @1 4601a6bd40adbb60
 Glass High Contrast #1 StartDisc @1 c4271a45d785718e
+Glass High Contrast #1 StartHotRight @1 4408aac7e7462bb7
 Glass High Contrast #1 PushButton @1 235cabf895eaeef2
 Glass High Contrast #1 ScrollArrowUp @1 a4fd600b0c6c5461
 Glass High Contrast #1 ScrollArrowDown @1 c0769a3de9407902
@@ -53,6 +54,7 @@ Glass High Contrast #1 StartShutdownArrow @2 d37b51f9b9e3c5f0
 Glass High Contrast #1 StartButton @2 ebe49ec0b7b02c38
 Glass High Contrast #1 StartAbove @2 0d51f266a693906c
 Glass High Contrast #1 StartDisc @2 5f89644568660830
+Glass High Contrast #1 StartHotRight @2 febb2776f1ddb779
 Glass High Contrast #1 PushButton @2 b5a5ae1e19776bdf
 Glass High Contrast #1 ScrollArrowUp @2 1ff379efeba47e93
 Glass High Contrast #1 ScrollArrowDown @2 d0f5e6a42cb0830c
@@ -97,6 +99,7 @@ Glass High Contrast #2 StartShutdownArrow @1 48bd5c0a4be036e0
 Glass High Contrast #2 StartButton @1 2ef8fdc9aa0adfea
 Glass High Contrast #2 StartAbove @1 4601a6bd40adbb60
 Glass High Contrast #2 StartDisc @1 0f8b836d189d99be
+Glass High Contrast #2 StartHotRight @1 6347451125f2199f
 Glass High Contrast #2 PushButton @1 d67a5abd48fb818b
 Glass High Contrast #2 ScrollArrowUp @1 ce8b1fc8a2eea065
 Glass High Contrast #2 ScrollArrowDown @1 f7c13c796665eedf
@@ -141,6 +144,7 @@ Glass High Contrast #2 StartShutdownArrow @2 5398f915e672188c
 Glass High Contrast #2 StartButton @2 1ce2ba2d4d8f1328
 Glass High Contrast #2 StartAbove @2 0d51f266a693906c
 Glass High Contrast #2 StartDisc @2 6d3393ef7739b1c0
+Glass High Contrast #2 StartHotRight @2 e6d75819517c4909
 Glass High Contrast #2 PushButton @2 6ef3b123c1e59b47
 Glass High Contrast #2 ScrollArrowUp @2 b1450684a1d69474
 Glass High Contrast #2 ScrollArrowDown @2 775f3ba4aa8b6f0d
@@ -185,6 +189,7 @@ Glass High Contrast Black StartShutdownArrow @1 2d6dd494d928c5f0
 Glass High Contrast Black StartButton @1 33f5fe2c8ef8670a
 Glass High Contrast Black StartAbove @1 4601a6bd40adbb60
 Glass High Contrast Black StartDisc @1 39ac7a7f9b48197e
+Glass High Contrast Black StartHotRight @1 4408aac7e7462bb7
 Glass High Contrast Black PushButton @1 a5d5a4e95c660ef5
 Glass High Contrast Black ScrollArrowUp @1 b0c7ee7a6f75af3d
 Glass High Contrast Black ScrollArrowDown @1 5b3f21428189d65d
@@ -229,6 +234,7 @@ Glass High Contrast Black StartShutdownArrow @2 9b7864199ba370ac
 Glass High Contrast Black StartButton @2 86b4f5ec82051578
 Glass High Contrast Black StartAbove @2 0d51f266a693906c
 Glass High Contrast Black StartDisc @2 c7c6da8146a405d0
+Glass High Contrast Black StartHotRight @2 febb2776f1ddb779
 Glass High Contrast Black PushButton @2 1332689244f8dfc7
 Glass High Contrast Black ScrollArrowUp @2 38c198eb3287fc3b
 Glass High Contrast Black ScrollArrowDown @2 b5288bb931b6e406
@@ -273,6 +279,7 @@ Glass High Contrast White StartShutdownArrow @1 8fd36b6ec11babd0
 Glass High Contrast White StartButton @1 5b634d750517fada
 Glass High Contrast White StartAbove @1 4601a6bd40adbb60
 Glass High Contrast White StartDisc @1 1666022dfffc480e
+Glass High Contrast White StartHotRight @1 797ba7f41eda8737
 Glass High Contrast White PushButton @1 3ae9c48232936b6d
 Glass High Contrast White ScrollArrowUp @1 059f4deb14e1b572
 Glass High Contrast White ScrollArrowDown @1 d66415367097cc27
@@ -317,6 +324,7 @@ Glass High Contrast White StartShutdownArrow @2 77f6479bd47c718c
 Glass High Contrast White StartButton @2 4ee8d22c38b99c78
 Glass High Contrast White StartAbove @2 0d51f266a693906c
 Glass High Contrast White StartDisc @2 4ce9d47c88513650
+Glass High Contrast White StartHotRight @2 d991a82ecf2a7f49
 Glass High Contrast White PushButton @2 b1df270ab1d24ee7
 Glass High Contrast White ScrollArrowUp @2 78d5f7be2c770e61
 Glass High Contrast White ScrollArrowDown @2 d1654f7d7bb569cd
@@ -361,6 +369,7 @@ Onyx High Contrast #1 StartShutdownArrow @1 b84569c0f03f14fc
 Onyx High Contrast #1 StartButton @1 5d65a51b628dfaa2
 Onyx High Contrast #1 StartAbove @1 228a14b86db04c79
 Onyx High Contrast #1 StartDisc @1 fdd555a893cf3e7c
+Onyx High Contrast #1 StartHotRight @1 669c90159d0d10d1
 Onyx High Contrast #1 PushButton @1 235cabf895eaeef2
 Onyx High Contrast #1 ScrollArrowUp @1 a4fd600b0c6c5461
 Onyx High Contrast #1 ScrollArrowDown @1 c0769a3de9407902
@@ -403,6 +412,7 @@ Onyx High Contrast #1 StartShutdownArrow @2 d37b51f9b9e3c5f0
 Onyx High Contrast #1 StartButton @2 0b87ad6c91029ac6
 Onyx High Contrast #1 StartAbove @2 4486832ca8f8a93c
 Onyx High Contrast #1 StartDisc @2 405a8bc8f2cff943
+Onyx High Contrast #1 StartHotRight @2 f307f510d33c26ce
 Onyx High Contrast #1 PushButton @2 b5a5ae1e19776bdf
 Onyx High Contrast #1 ScrollArrowUp @2 1ff379efeba47e93
 Onyx High Contrast #1 ScrollArrowDown @2 d0f5e6a42cb0830c
@@ -445,6 +455,7 @@ Onyx High Contrast #2 StartShutdownArrow @1 48bd5c0a4be036e0
 Onyx High Contrast #2 StartButton @1 c2ddfa98d7a46aca
 Onyx High Contrast #2 StartAbove @1 980727121a2153a4
 Onyx High Contrast #2 StartDisc @1 6db27b1a65551939
+Onyx High Contrast #2 StartHotRight @1 13a202a06e577f09
 Onyx High Contrast #2 PushButton @1 d67a5abd48fb818b
 Onyx High Contrast #2 ScrollArrowUp @1 ce8b1fc8a2eea065
 Onyx High Contrast #2 ScrollArrowDown @1 f7c13c796665eedf
@@ -487,6 +498,7 @@ Onyx High Contrast #2 StartShutdownArrow @2 5398f915e672188c
 Onyx High Contrast #2 StartButton @2 7d73e3c3ccf5f2da
 Onyx High Contrast #2 StartAbove @2 4cddca47da425c70
 Onyx High Contrast #2 StartDisc @2 788ceb887fd4737b
+Onyx High Contrast #2 StartHotRight @2 4511bd10f6ba74be
 Onyx High Contrast #2 PushButton @2 6ef3b123c1e59b47
 Onyx High Contrast #2 ScrollArrowUp @2 b1450684a1d69474
 Onyx High Contrast #2 ScrollArrowDown @2 775f3ba4aa8b6f0d
@@ -529,6 +541,7 @@ Onyx High Contrast Black StartShutdownArrow @1 2d6dd494d928c5f0
 Onyx High Contrast Black StartButton @1 d9ebe771499f1e16
 Onyx High Contrast Black StartAbove @1 96671bf257611b9e
 Onyx High Contrast Black StartDisc @1 2544cde80d60d0df
+Onyx High Contrast Black StartHotRight @1 669c90159d0d10d1
 Onyx High Contrast Black PushButton @1 a5d5a4e95c660ef5
 Onyx High Contrast Black ScrollArrowUp @1 b0c7ee7a6f75af3d
 Onyx High Contrast Black ScrollArrowDown @1 5b3f21428189d65d
@@ -571,6 +584,7 @@ Onyx High Contrast Black StartShutdownArrow @2 9b7864199ba370ac
 Onyx High Contrast Black StartButton @2 993ab7f1b43823c2
 Onyx High Contrast Black StartAbove @2 2261e79974fd9a00
 Onyx High Contrast Black StartDisc @2 8f8b03a28aecf26b
+Onyx High Contrast Black StartHotRight @2 f307f510d33c26ce
 Onyx High Contrast Black PushButton @2 1332689244f8dfc7
 Onyx High Contrast Black ScrollArrowUp @2 38c198eb3287fc3b
 Onyx High Contrast Black ScrollArrowDown @2 b5288bb931b6e406
@@ -613,6 +627,7 @@ Onyx High Contrast White StartShutdownArrow @1 8fd36b6ec11babd0
 Onyx High Contrast White StartButton @1 2b3ed9be3527c2bb
 Onyx High Contrast White StartAbove @1 fe9f8bc92a28ce63
 Onyx High Contrast White StartDisc @1 1e36dda73fd7f247
+Onyx High Contrast White StartHotRight @1 5ba9f05f0e2c8ff9
 Onyx High Contrast White PushButton @1 3ae9c48232936b6d
 Onyx High Contrast White ScrollArrowUp @1 059f4deb14e1b572
 Onyx High Contrast White ScrollArrowDown @1 d66415367097cc27
@@ -655,6 +670,7 @@ Onyx High Contrast White StartShutdownArrow @2 77f6479bd47c718c
 Onyx High Contrast White StartButton @2 c508f09f47a6a8a2
 Onyx High Contrast White StartAbove @2 f677d76e47214930
 Onyx High Contrast White StartDisc @2 8af5a0f45a8ede6b
+Onyx High Contrast White StartHotRight @2 0e0e8745d7a503be
 Onyx High Contrast White PushButton @2 b1df270ab1d24ee7
 Onyx High Contrast White ScrollArrowUp @2 78d5f7be2c770e61
 Onyx High Contrast White ScrollArrowDown @2 d1654f7d7bb569cd
