@@ -173,6 +173,7 @@ impl ShortcutDialog {
                 String::new()
             },
             action,
+            stands_for: None,
         }
     }
 

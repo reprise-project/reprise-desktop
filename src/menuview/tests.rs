@@ -260,6 +260,61 @@ fn show_desktop_and_back_gives_the_keyboard_back_to_the_window_that_had_it() {
 }
 
 #[test]
+fn minimize_all_then_restore_brings_back_only_what_it_minimized_stacked_and_focused_as_before() {
+    use crate::config::Action;
+    let (mut h, mut c) = two_outputs();
+    let [notepad, explorer, settings, terminal, clock] =
+        ["notepad", "explorer", "settings", "terminal", "clock"]
+            .map(|id| h.map_toplevel(&mut c, id, 300, 200).id);
+    h.state.move_to(notepad, 100, 100);
+    h.state.move_to(explorer, 200, 150);
+    h.state.move_to(settings, 1124, 100);
+    h.state.move_to(terminal, 1224, 150);
+    h.state.set_minimized(clock, true);
+    h.state.focus_window(terminal);
+    let before = stacking(&h);
+    h.state.run_action(&Action::MinimizeAll, 0);
+    let all = [notepad, explorer, settings, terminal];
+    assert!(
+        all.iter().all(|&w| minimized(&h, w)),
+        "every window on both screens goes down"
+    );
+    h.state.run_action(&Action::MinimizeAll, 0);
+    assert!(
+        all.iter().all(|&w| minimized(&h, w)),
+        "a second press leaves them down"
+    );
+    h.state.set_minimized(explorer, false);
+    h.state.set_minimized(explorer, true);
+    let calc = h.map_toplevel(&mut c, "calc", 300, 200).id;
+    h.state.run_action(&Action::RestoreMinimized, 0);
+    for w in [notepad, settings, terminal] {
+        assert!(!minimized(&h, w), "{w:?} comes back");
+    }
+    assert!(minimized(&h, explorer), "Explorer came back by other means");
+    assert!(minimized(&h, clock), "Clock was down before");
+    assert!(!minimized(&h, calc), "Calc opened after and stays");
+    let order = |h: &crate::harness::Harness| {
+        let mut s = stacking(h);
+        s.retain(|w| [notepad, settings, terminal].contains(w));
+        s
+    };
+    let mut was = before;
+    was.retain(|w| [notepad, settings, terminal].contains(w));
+    assert_eq!(order(&h), was, "stacked as before");
+    assert_eq!(
+        h.state.focused,
+        Some(terminal),
+        "Terminal has the keyboard again"
+    );
+    h.state.run_action(&Action::RestoreMinimized, 0);
+    assert!(
+        minimized(&h, explorer) && minimized(&h, clock),
+        "a second restore brings back nothing"
+    );
+}
+
+#[test]
 fn show_desktop_and_back_leaves_a_window_minimized_before_it_minimized() {
     let (mut h, mut c) = two_outputs();
     let [notepad, explorer] =

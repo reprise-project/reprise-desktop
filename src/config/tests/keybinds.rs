@@ -162,7 +162,7 @@ fn numbered_actions_name_a_button_or_desktop_counted_from_one() {
 }
 
 #[test]
-fn super_digits_d_and_e_are_bound_by_default() {
+fn super_digits_d_e_and_m_are_bound_by_default() {
     let cfg = Config::default();
     let on = |keys: &str| {
         let (mods, keysym) = parse_keybind(keys).unwrap();
@@ -180,6 +180,8 @@ fn super_digits_d_and_e_are_bound_by_default() {
         "Super+0 stays the magnifier's"
     );
     assert_eq!(on("Super+d"), [Action::ShowDesktop]);
+    assert_eq!(on("Super+m"), [Action::MinimizeAll]);
+    assert_eq!(on("Super+Shift+m"), [Action::RestoreMinimized]);
     assert_eq!(on("Super+comma"), [Action::PeekDesktop]);
     assert_eq!(on("Super+e"), [Action::Explorer]);
     assert_eq!(on("Super+Shift+e"), [Action::Exit]);

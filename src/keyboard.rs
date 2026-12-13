@@ -912,6 +912,8 @@ impl State {
             }
             Action::ShowDesktop => self.toggle_show_desktop(),
             Action::MinimizeOthers => crate::shakeview::key(self),
+            Action::MinimizeAll => self.minimize_all(),
+            Action::RestoreMinimized => self.restore_minimized(),
             Action::PeekDesktop => crate::peek::key_down(self),
             Action::TaskItem(n) => self.task_item_key(*n),
             Action::AlwaysOnTop => {

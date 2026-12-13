@@ -34,6 +34,8 @@ mod programs;
 mod proxy_page;
 #[path = "main_tests/search.rs"]
 mod search;
+#[path = "main_tests/shortcuts.rs"]
+mod shortcuts;
 #[path = "main_tests/sizes.rs"]
 mod sizes;
 #[path = "main_tests/text_fit.rs"]

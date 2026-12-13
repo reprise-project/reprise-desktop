@@ -21,8 +21,8 @@ pub(crate) fn run_as_question() -> String {
 }
 
 /// What Restore Defaults takes out of `config.toml` on a page: its keys off their defaults or set
-/// in the file (on Start Menu, the menu's too) and, on Background, the connected monitors' own
-/// wallpaper keys as (connector, key).
+/// in the file (on Start Menu, the menu's too; on Shortcuts, `[[keybinds]]`) and, on Background,
+/// the connected monitors' own wallpaper keys as (connector, key).
 #[derive(Debug, Default)]
 pub(crate) struct Restorable {
     pub keys: Vec<Key>,
@@ -228,7 +228,8 @@ impl SettingsApp {
             let on = keys.iter().any(|k| self.in_file.contains(k))
                 || !self.off_default(keys, &mut apart).is_empty()
                 || !self.own_wallpapers(p).is_empty()
-                || !self.menu_keys(p).is_empty();
+                || !self.menu_keys(p).is_empty()
+                || !self.keybind_keys(p).is_empty();
             self.sheet.pages[i].set_enabled(propsheet::RESTORE, on);
         }
     }
@@ -257,6 +258,7 @@ impl SettingsApp {
             keys: (keys.into_iter())
                 .filter(|k| off.contains(k) || self.in_file.contains(k))
                 .chain(self.menu_keys(p))
+                .chain(self.keybind_keys(p))
                 .collect(),
             outputs: self.own_wallpapers(p),
         }
@@ -275,6 +277,16 @@ impl SettingsApp {
         match set.is_empty() && self.want.startmenu != startmenu::default_menu() {
             true => vec![startmenu::CHANGES],
             false => set,
+        }
+    }
+
+    /// On Shortcuts, `[[keybinds]]` while the file sets it or the sheet holds a bind off the
+    /// defaults.
+    fn keybind_keys(&self, p: Page) -> Vec<Key> {
+        let off = self.want.shortcuts != model::default_shortcuts();
+        match p == Page::Shortcuts && (off || self.in_file.contains(&model::KEYBINDS)) {
+            true => vec![model::KEYBINDS],
+            false => Vec::new(),
         }
     }
 
@@ -364,6 +376,10 @@ impl SettingsApp {
             .any(|k| [startmenu::STARTMENU, startmenu::CHANGES].contains(k))
         {
             self.want.startmenu = startmenu::default_menu();
+        }
+        if keys.contains(&model::KEYBINDS) {
+            self.want.shortcuts = model::default_shortcuts();
+            self.fill_shortcuts();
         }
         self.config_changed();
         pages::write(&mut self.sheet, &self.want, &self.xkb, &self.system_layout);

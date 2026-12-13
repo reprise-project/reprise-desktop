@@ -38,6 +38,10 @@ pub enum Action {
     /// Minimize the other windows on the focused window's output, or bring them back, as a
     /// shake of its title bar does (`shakeview::key`).
     MinimizeOthers,
+    /// Minimize every shown task window, as the first press of Show Desktop does.
+    MinimizeAll,
+    /// Bring back the windows the last Minimize all or Show Desktop on this desktop minimized.
+    RestoreMinimized,
     /// Look through every window while the bind is held (`peek::key_down`).
     PeekDesktop,
     /// Task button `n` (from 0) of the row on the pointer's output, as a click on it.
@@ -173,6 +177,8 @@ pub(crate) const NAMED_ACTIONS: &[(&str, Action)] = &[
         Action::ShowDesktop,
     ),
     ("minimize-others", Action::MinimizeOthers),
+    ("minimize-all", Action::MinimizeAll),
+    ("restore-minimized", Action::RestoreMinimized),
     ("peek-desktop", Action::PeekDesktop),
     ("toggleframe", Action::ToggleFrame),
     ("alwaysontop", Action::AlwaysOnTop),

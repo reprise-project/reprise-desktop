@@ -1175,7 +1175,7 @@ fn validate_refuses_a_snap_layout_the_compositor_would() {
 #[test]
 fn shortcuts_default_to_the_compositors_list() {
     let s = load("");
-    assert_eq!(s.shortcuts.len(), 69);
+    assert_eq!(s.shortcuts.len(), 71);
     assert_eq!(
         s.shortcuts[0],
         Shortcut::new("Super+Return", "terminal", "")
@@ -1353,7 +1353,31 @@ fn a_files_none_survives_a_rewrite_of_its_keybinds() {
         out.contains("[[keybinds]]\nkeys = \"Super+l\"\naction = \"none\"\n"),
         "{out}"
     );
-    assert_eq!(load(&out), want);
+    let l = (base.shortcuts.iter())
+        .position(|b| b.keys == "Super+l")
+        .unwrap();
+    let back = load(&out);
+    assert_eq!(back.shortcuts.len(), base.shortcuts.len(), "{back:?}");
+    assert_eq!(
+        back.shortcuts[l].keys, "Super+F9",
+        "the lock bind reads as Super+l's moved"
+    );
+}
+
+#[test]
+fn a_default_given_new_keys_reads_back_in_its_own_row() {
+    let text = "[[keybinds]]\nkeys = \"Super+e\"\naction = \"none\"\n\n\
+                [[keybinds]]\nkeys = \"Super+F9\"\naction = \"lock\"\n\n\
+                [[keybinds]]\nkeys = \"Super+f\"\naction = \"explorer\"\n";
+    let s = load(text);
+    let mut want = default_shortcuts();
+    let e = want.iter().position(|b| b.keys == "Super+e").unwrap();
+    want[e] = Shortcut {
+        stands_for: Some("Super+e"),
+        ..Shortcut::new("Super+f", "explorer", "")
+    };
+    want.push(Shortcut::new("Super+F9", "lock", ""));
+    assert_eq!(s.shortcuts, want);
 }
 
 #[test]

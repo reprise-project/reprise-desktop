@@ -1,0 +1,123 @@
+use super::*;
+
+fn row_of(a: &SettingsApp, keys: &str) -> usize {
+    (a.want.shortcuts.iter())
+        .position(|b| b.keys == keys)
+        .unwrap_or_else(|| panic!("{keys} has a row"))
+}
+
+fn restore_lit(a: &SettingsApp) -> bool {
+    match a.sheet.pages[Page::Shortcuts.index()].item(propsheet::RESTORE) {
+        Some(it) => matches!(it.control, form::Control::Button { enabled: true, .. }),
+        None => panic!("Shortcuts has Restore Defaults"),
+    }
+}
+
+#[test]
+fn a_default_given_new_keys_keeps_its_row_after_apply_and_delete_brings_it_back() {
+    let path = tmp("shortcut-moved").join("config.toml");
+    std::fs::write(&path, "").unwrap();
+    let mut a = SettingsApp::open(path.clone(), "us".into());
+    let e = row_of(&a, "Super+e");
+    let n = a.want.shortcuts.len();
+    a.open_shortcut(Some(e));
+    assert_eq!(
+        a.accept_shortcut(model::Shortcut::new("Super+f", "explorer", "")),
+        e
+    );
+    assert!(a.apply());
+    let text = || std::fs::read_to_string(&path).unwrap();
+    assert!(
+        text().contains("keys = \"Super+e\"\naction = \"none\""),
+        "{}",
+        text()
+    );
+    a.config_changed();
+    assert_eq!(a.shortcuts.rows[e].cells, ["Super+F", "Explorer"]);
+    assert_eq!(a.want.shortcuts.len(), n, "no Nothing row is left");
+    assert_eq!(a.loaded, a.want, "nothing is left pending");
+
+    a.shortcuts.selection.set_only(Some(e));
+    a.remove_shortcut();
+    assert_eq!(a.shortcuts.rows[e].cells, ["Super+E", "Explorer"]);
+    assert!(a.apply());
+    assert_eq!(text(), "");
+}
+
+#[test]
+fn delete_on_a_default_turned_to_nothing_or_another_action_brings_the_default_back() {
+    let mut a = app("shortcut-nothing");
+    let q = row_of(&a, "Super+q");
+    a.shortcuts.selection.set_only(Some(q));
+    a.remove_shortcut();
+    assert_eq!(a.shortcuts.rows[q].cells, ["Super+Q", "Nothing"]);
+    a.remove_shortcut();
+    assert_eq!(a.shortcuts.rows[q].cells, ["Super+Q", "Close the window"]);
+
+    a.open_shortcut(Some(q));
+    a.accept_shortcut(model::Shortcut::new("Super+q", "lock", ""));
+    a.shortcuts.selection.set_only(Some(q));
+    a.remove_shortcut();
+    assert_eq!(
+        a.want.shortcuts[q],
+        model::Shortcut::new("Super+q", "close", "")
+    );
+    assert_eq!(a.loaded, a.want);
+}
+
+#[test]
+fn delete_on_an_added_shortcut_removes_it() {
+    let mut a = app("shortcut-added");
+    let n = a.want.shortcuts.len();
+    a.open_shortcut(None);
+    let row = a.accept_shortcut(model::Shortcut::new("Super+F9", "explorer", ""));
+    assert_eq!(row, n);
+    a.shortcuts.selection.set_only(Some(row));
+    a.remove_shortcut();
+    assert_eq!(a.want.shortcuts.len(), n);
+    assert_eq!(a.loaded, a.want);
+}
+
+#[test]
+fn restore_defaults_on_shortcuts_takes_every_bind_out_of_the_file() {
+    let path = tmp("shortcut-restore").join("config.toml");
+    std::fs::write(
+        &path,
+        "[[keybinds]]\nkeys = \"Super+e\"\naction = \"none\"\n\n\
+         [[keybinds]]\nkeys = \"Super+f\"\naction = \"explorer\"\n\n\
+         [[keybinds]]\nkeys = \"Super+F9\"\naction = \"lock\"\n",
+    )
+    .unwrap();
+    let mut a = SettingsApp::open(path.clone(), "us".into());
+    assert!(restore_lit(&a), "binds in the file count");
+    assert_eq!(
+        apply::restore_question(Page::Shortcuts, &a.restorable(Page::Shortcuts)),
+        "Restore the defaults on the Shortcuts page?\n\
+         These settings go back to their defaults:\n    Shortcuts"
+    );
+    a.restore_defaults(Page::Shortcuts);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "");
+    assert_eq!(a.shortcuts.rows[row_of(&a, "Super+e")].cells[1], "Explorer");
+    assert!(!a.want.shortcuts.iter().any(|b| b.keys == "Super+F9"));
+    assert_eq!(a.loaded, a.want, "nothing is left pending");
+    assert!(!restore_lit(&a));
+
+    let mut a = app("shortcut-restore-unapplied");
+    assert!(!restore_lit(&a), "the defaults");
+    let q = row_of(&a, "Super+q");
+    a.shortcuts.selection.set_only(Some(q));
+    a.remove_shortcut();
+    assert!(restore_lit(&a), "an unapplied change counts");
+}
+
+#[test]
+fn the_delete_key_on_the_shortcut_list_deletes_the_picked_row() {
+    let mut a = app("shortcut-delete-key");
+    let mut ctx = test_ctx();
+    a.open_page(Page::Shortcuts, None);
+    press_side_row(&mut a, &mut ctx, 1, 1000);
+    plain_key(&mut a, &ctx, keysym::DELETE);
+    assert_eq!(a.shortcuts.rows[1].cells, ["Super+Q", "Nothing"]);
+    plain_key(&mut a, &ctx, keysym::DELETE);
+    assert_eq!(a.shortcuts.rows[1].cells, ["Super+Q", "Close the window"]);
+}

@@ -81,7 +81,7 @@ impl SettingsApp {
                 self.want.shortcuts.len() + j
             }
             Some(model::Row::Bind(i)) if i < self.want.shortcuts.len() => {
-                self.want.shortcuts[i] = sc;
+                model::replace(&mut self.want, i, sc);
                 i
             }
             _ => {

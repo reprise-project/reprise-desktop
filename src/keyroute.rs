@@ -966,6 +966,7 @@ pub fn runs_during_drag(a: &Action) -> bool {
             | Action::Launcher
             | Action::Run
             | Action::ShowDesktop
+            | Action::MinimizeAll
             | Action::Minimize
             | Action::Maximize
             | Action::Snap(_)
