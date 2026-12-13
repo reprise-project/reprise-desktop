@@ -19,7 +19,17 @@ fn scratch(name: &str, toml: &str) -> PathBuf {
 /// Locked under `interface` with login.toml and the picture read from `dir`, under reprise-login
 /// when `linked` (the daemon's end of the link returned), once the background read has landed.
 fn locked(interface: &str, dir: &Path, linked: bool) -> (Harness, Option<UnixStream>) {
-    let config = format!("[appearance]\ninterface = \"{interface}\"\n");
+    locked_with(interface, "", dir, linked)
+}
+
+/// As [`locked`], `extra` added to the `[appearance]` config.
+fn locked_with(
+    interface: &str,
+    extra: &str,
+    dir: &Path,
+    linked: bool,
+) -> (Harness, Option<UnixStream>) {
+    let config = format!("[appearance]\ninterface = \"{interface}\"\n{extra}");
     let mut h = Harness::with_config(crate::config::Config::parse(&config).unwrap());
     h.output("TEST-1", 64, 48);
     h.state.lock.helpers.finger = |_| None;
@@ -83,6 +93,33 @@ fn the_lock_shows_the_login_background_login_toml_names() {
             shown.get(10, 10),
             0xFFFF_0000,
             "{interface}: the named picture, stretched"
+        );
+    }
+}
+
+#[test]
+fn under_high_contrast_the_lock_keeps_its_backdrop_over_a_named_background() {
+    let toml = format!("[login]\nbackground = \"{BACKGROUND_PICTURE}\"\n");
+    let dir = scratch("contrast", &toml);
+    let scheme = "color_scheme = \"High Contrast White\"\n";
+    for interface in ["classic", "glass"] {
+        let (h, _daemon) = locked_with(interface, scheme, &dir, true);
+        assert!(
+            h.state.lock.back.shows(),
+            "{interface}: the picture is read"
+        );
+        assert!(
+            !over_picture(&h),
+            "{interface}: the screen lies over its backdrop"
+        );
+        assert_eq!(walls(&h), [None], "{interface}: no picture on the cover");
+        let backdrop = (crate::logonview::backdrop(&h.state))
+            .unwrap_or_else(|| h.state.config.theme.colors.background.as_f32());
+        let l = h.state.lock.console.as_ref().unwrap();
+        assert_eq!(
+            h.state.scene.rect_color(l.view.covers[0].rect),
+            Some(backdrop),
+            "{interface}: the cover is the backdrop colour"
         );
     }
 }

@@ -1,7 +1,10 @@
 //! Glass's login screens: the tile at rest, frame hot, typed into with the arrow hot, Other user,
-//! the tiles, the error, after its OK, busy, and power hot with Caps Lock and a layout badge.
+//! the tiles, the error, after its OK, busy, and power hot with Caps Lock and a layout badge; then
+//! under High Contrast Black the typed tile, the tiles with one hot, the error and the lock with
+//! Caps Lock and the badge, and under High Contrast White the tile and the lock.
 
 use reprisekit::art::userpic;
+use reprisekit::glass::contrast::Contrast;
 use reprisekit::interface::Interface;
 use reprisekit::logon::{Logon, LogonKey, LogonUser, Part, UserNote, text};
 use reprisekit::pointer::Interaction;
@@ -53,4 +56,18 @@ pub fn screens() -> Vec<Logon> {
     vec![
         rest, frame_hot, typed, other, tiles, message, after_ok, busy, power,
     ]
+}
+
+pub fn contrast_screens() -> Vec<(Logon, Contrast)> {
+    let s = screens();
+    let (rest, typed, tiles, message) = (&s[0], &s[2], &s[4], &s[5]);
+    let mut lock = Logon::locked(Interface::Glass, users().remove(0), true, true);
+    lock.key(LogonKey::Text("hunter2"));
+    lock.caps_lock = true;
+    lock.layout = Some("EN".into());
+    [typed, tiles, message, &lock]
+        .map(|m| (m.clone(), Contrast::Black))
+        .into_iter()
+        .chain([rest, &lock].map(|m| (m.clone(), Contrast::White)))
+        .collect()
 }

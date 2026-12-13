@@ -1,5 +1,6 @@
 use super::*;
 use crate::harness::Harness;
+use reprisekit::interface::Interface;
 
 const CTRL: u32 = 29;
 const ALT: u32 = 56;

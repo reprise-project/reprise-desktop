@@ -1,6 +1,8 @@
 //! Glass's login screen over the host's wallpaper: a picture tile with a password field and round
 //! arrow, the user tiles, the error screen, the busy spinner, the mark and the power button. The
-//! lock's now-playing strip sits in a dark box centred over the mark.
+//! lock's now-playing strip sits in a dark box centred over the mark. Under a High Contrast scheme
+//! the host shows the desktop colour instead of the wallpaper and the screen draws flat in the
+//! scheme: words in the window text, boxes outlined in the button text, lit parts highlighted.
 
 use super::Settings;
 use super::panel::{self, Fade, LightBox};
@@ -13,6 +15,7 @@ use crate::logon::{
 use crate::paint::{self, Paint};
 use crate::pointer::Interaction;
 use crate::raster::{Canvas, Rect};
+use crate::schemes::is_high_contrast;
 use crate::shape::{
     self, CLEAR, Glyph, Px, Stops, centre, ellipse, glyph, over, premul, radial, ringed, rounded,
     stroke,
@@ -395,7 +398,8 @@ fn button_width(l: &LogonLayout) -> i32 {
         .map_or(0, |r| r.width)
 }
 
-/// `c` covers `l.output` at scale `s` and starts clear: the host lays it over the wallpaper.
+/// `c` covers `l.output` at scale `s` and starts clear: the host lays it over the wallpaper, or the
+/// desktop colour under a High Contrast scheme.
 /// `theme` is the output's (`Theme::scaled(s)`) and `text` its renderer.
 pub fn draw(
     c: &mut Canvas,
@@ -426,30 +430,40 @@ pub fn draw_shown(
     let o = l.output;
     let at = |r: Rect| Rect::new(r.x - o.x, r.y - o.y, r.width, r.height).scaled(s);
     let ui = ui_px(theme) * s as u32;
+    let cs = contrast(theme);
     if let (Some(np), Some(frame), true) = (&m.media, l.media, show != Show::Chrome) {
         let box_at = at(frame);
-        if c.reaches(box_at) {
+        if cs.is_none() && c.reaches(box_at) {
             let b = panel::light_box(&MEDIA_BOX, frame.width, frame.height, s);
             c.blit_over(box_at.x, box_at.y, &b);
         }
         let strip = frame.inset(theme.text.len(media::PAD));
         for (r, words) in media::lines(np, theme.text, strip) {
-            left_label(c, text, at(r), words, ui, INK, s);
+            left_label(c, text, at(r), words, ui, pen(cs, INK), s);
         }
     }
     if let Some(r) = l.rect(Part::Power) {
-        power_button(c, at(r), face(m, Part::Power), face(m, Part::PowerMenu), s);
+        let halves = (face(m, Part::Power), face(m, Part::PowerMenu));
+        match cs {
+            Some(cs) => contrast_power_button(c, at(r), halves, cs, s),
+            None => power_button(c, at(r), halves.0, halves.1, s),
+        }
     }
     if let (Some(r), Some(short)) = (l.rect(Part::Layout), m.layout.as_deref()) {
-        glass_box(c, at(r), BUTTON_R, face(m, Part::Layout), s);
-        label(c, text, at(r), short, ui, INK, s);
+        let f = face(m, Part::Layout);
+        let ink = match cs {
+            Some(cs) => Ink::flat(contrast_ink(f, cs)),
+            None => Ink::haloed(INK),
+        };
+        glass_box_look(c, at(r), BUTTON_R, &Look::of(f, cs), s);
+        label(c, text, at(r), short, ui, ink, s);
     }
     wordmark(
         c,
         text,
         at(g.mark),
         theme.text.px(MARK_PX) * s as u32,
-        None,
+        cs.map(|cs| cs.window_text),
         s,
     );
     if show == Show::Chrome {
@@ -457,8 +471,36 @@ pub fn draw_shown(
     }
     for f in frames(&g) {
         if show != Show::AllBut(f.part) {
-            frame_at(c, m, &f, o, s);
+            frame_at(c, m, &f, o, cs, s);
         }
+    }
+}
+
+/// The High Contrast scheme `theme` wears, which the screen then draws in.
+fn contrast(theme: &Theme) -> Option<&ColorScheme> {
+    security::in_contrast(theme).then_some(&theme.colors)
+}
+
+/// Words in `glass` over a dark halo, or flat in the window text under a High Contrast scheme.
+fn pen(cs: Option<&ColorScheme>, glass: Color) -> Ink {
+    cs.map_or(Ink::haloed(glass), |cs| Ink::flat(cs.window_text))
+}
+
+/// In a High Contrast scheme: the highlight while lit or focused, else the button face.
+fn contrast_fill(f: Face, cs: &ColorScheme) -> Color {
+    if f == Face::Rest {
+        cs.button_face
+    } else {
+        cs.hilight
+    }
+}
+
+/// The words or mark on [`contrast_fill`].
+fn contrast_ink(f: Face, cs: &ColorScheme) -> Color {
+    if f == Face::Rest {
+        cs.button_text
+    } else {
+        cs.hilight_text
     }
 }
 
@@ -515,7 +557,7 @@ pub fn live(m: &Logon, l: &LogonLayout, theme: &Theme) -> Vec<Rect> {
 pub fn draw_frame(c: &mut Canvas, m: &Logon, l: &LogonLayout, theme: &Theme, s: i32, part: Part) {
     let g = geometry(m, theme, l.output, button_width(l));
     if let Some(f) = frames(&g).into_iter().find(|f| f.part == part) {
-        frame_at(c, m, &f, l.output, s);
+        frame_at(c, m, &f, l.output, contrast(theme), s);
     }
 }
 
@@ -543,18 +585,18 @@ fn frames(g: &Geometry) -> Vec<FrameAt> {
     big.chain(small).collect()
 }
 
-fn frame_at(c: &mut Canvas, m: &Logon, f: &FrameAt, o: Rect, s: i32) {
-    draw_posed(c, m, f.part, &f.pose(m, o, s), s);
+fn frame_at(c: &mut Canvas, m: &Logon, f: &FrameAt, o: Rect, cs: Option<&ColorScheme>, s: i32) {
+    draw_posed(c, m, f.part, &f.pose(m, o, cs, s), s);
 }
 
 impl FrameAt {
-    fn pose(&self, m: &Logon, o: Rect, s: i32) -> Pose {
+    fn pose(&self, m: &Logon, o: Rect, cs: Option<&ColorScheme>, s: i32) -> Pose {
         let r = self.rect;
         Pose {
             rect: Rect::new(r.x - o.x, r.y - o.y, r.width, r.height).scaled(s),
             pad: f64::from(self.pad * s),
             radius: self.radius,
-            look: Look::of(face(m, self.part)),
+            look: Look::of(face(m, self.part), cs),
         }
     }
 }
@@ -604,7 +646,8 @@ fn lerp_px(a: Px, b: Px, u: f64) -> Px {
 }
 
 /// A glass box's face as numbers a transition can ease: the glow's share, the outline, the
-/// light line, the sheen's lift and the pressed shade's share.
+/// light line, the sheen's lift and the pressed shade's share. Under a High Contrast scheme
+/// `flat` holds the outline and fill colours the box is drawn in instead.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Look {
     glow: f64,
@@ -612,10 +655,11 @@ struct Look {
     line: Px,
     lift: f64,
     shade: f64,
+    flat: Option<(Color, Color)>,
 }
 
 impl Look {
-    fn of(face: Face) -> Look {
+    fn of(face: Face, cs: Option<&ColorScheme>) -> Look {
         let (outline, line, lift, shade) = match face {
             Face::Rest => (OUTLINE, LINE, 0.0, 0.0),
             Face::Hot => (OUTLINE, LINE_LIT, LIFT_HOT, 0.0),
@@ -623,8 +667,8 @@ impl Look {
             Face::Pressed => (OUTLINE_PRESSED, LINE, 0.0, 1.0),
         };
         let glow = match face {
-            Face::Hot | Face::Focused => 1.0,
-            Face::Rest | Face::Pressed => 0.0,
+            Face::Hot | Face::Focused if cs.is_none() => 1.0,
+            _ => 0.0,
         };
         Look {
             glow,
@@ -632,6 +676,7 @@ impl Look {
             line,
             lift,
             shade,
+            flat: cs.map(|cs| (cs.button_text, contrast_fill(face, cs))),
         }
     }
 
@@ -642,6 +687,7 @@ impl Look {
             line: lerp_px(a.line, b.line, u),
             lift: lerp(a.lift, b.lift, u),
             shade: lerp(a.shade, b.shade, u),
+            flat: if u < 0.5 { a.flat } else { b.flat },
         }
     }
 }
@@ -650,7 +696,7 @@ impl Look {
 pub fn pose(m: &Logon, l: &LogonLayout, theme: &Theme, s: i32, part: Part) -> Option<Pose> {
     let g = geometry(m, theme, l.output, button_width(l));
     let f = frames(&g).into_iter().find(|f| f.part == part)?;
-    Some(f.pose(m, l.output, s))
+    Some(f.pose(m, l.output, contrast(theme), s))
 }
 
 /// `part`'s picture frame at `pose`, with no picture holding a person's outline.
@@ -842,14 +888,16 @@ fn draw_block(
     let ui = ui_px(theme) * s as u32;
     let face = |part: Part| face(m, part);
     let note = |part: Part| user_of(m, part).and_then(|u| u.note).map(UserNote::text);
+    let cs = contrast(theme);
+    let (ink, note_ink) = (pen(cs, INK), pen(cs, NOTE_INK));
 
     if let Some((part, _)) = g.frame {
         let shown = user_of(m, part).map_or_else(strings::other_user, |u| u.shown().to_owned());
         if let Some(r) = g.name {
-            label(c, text, at(r), &shown, u.px(NAME_PX) * s as u32, INK, s);
+            label(c, text, at(r), &shown, u.px(NAME_PX) * s as u32, ink, s);
         }
         if let (Some(r), Some(note)) = (g.note, note(part)) {
-            label(c, text, at(r), &note, ui, NOTE_INK, s);
+            label(c, text, at(r), &note, ui, note_ink, s);
         }
     }
     if let Some(r) = g.notice {
@@ -865,7 +913,7 @@ fn draw_block(
                     y: r.y + k as i32 * r.height,
                     ..r
                 };
-                label(c, text.pinned(line.lang), row, &line.text, ui, NOTE_INK, s);
+                label(c, text.pinned(line.lang), row, &line.text, ui, note_ink, s);
             }
         }
     }
@@ -875,15 +923,25 @@ fn draw_block(
         } else {
             face(part)
         };
+        let (ink, note_ink) = match cs {
+            Some(cs) if lit != Face::Rest => {
+                let k = Ink::flat(contrast_ink(lit, cs));
+                (k, k)
+            }
+            _ => (ink, note_ink),
+        };
         if lit != Face::Rest
             && let Some(cell) = l.rect(part)
         {
-            lit_cell(c, at(cell), lit, s);
+            match cs {
+                Some(cs) => c.fill_rect(at(cell), contrast_fill(lit, cs)),
+                None => lit_cell(c, at(cell), lit, s),
+            }
         }
         let shown = user_of(m, part).map_or_else(strings::other_user, |u| u.shown().to_owned());
-        label(c, text, at(name), &shown, ui, INK, s);
+        label(c, text, at(name), &shown, ui, ink, s);
         if let Some(words) = note(part) {
-            label(c, text, at(note_at), &words, ui, NOTE_INK, s);
+            label(c, text, at(note_at), &words, ui, note_ink, s);
         }
     }
 
@@ -905,15 +963,16 @@ fn draw_block(
         field(c, m, part, &cue, at(r), state, text, &p, ui);
     }
     if let Some(r) = l.rect(Part::Submit) {
-        arrow(c, at(r), face(Part::Submit), s);
+        arrow(c, at(r), face(Part::Submit), cs, s);
     }
+    // Under a High Contrast scheme `interfaces::logon` draws these as the look's push buttons.
     for (part, caption) in [
         (Part::SwitchUser, plain(&strings::switch_user())),
         (Part::MessageOk, plain(&strings::ok())),
     ] {
-        if let Some(r) = l.rect(part) {
+        if let (Some(r), None) = (l.rect(part), cs) {
             glass_box(c, at(r), BUTTON_R, face(part), s);
-            label(c, text, at(r), &caption, ui, INK, s);
+            label(c, text, at(r), &caption, ui, ink, s);
         }
     }
     if let Some(r) = g.message {
@@ -936,15 +995,15 @@ fn draw_block(
                     k as i32 * line_h
                 };
             let row = Rect::new(left, y, r.right() - left, line_h);
-            left_label(c, text.pinned(line.lang), row, &line.text, ui, INK, s);
+            left_label(c, text.pinned(line.lang), row, &line.text, ui, ink, s);
         }
     }
     if let Some(b) = busy_row(m, g, theme, text, o, s) {
-        spinner(c, b.ring.x, b.ring.y, s, m.spin);
+        spinner(c, b.ring.x, b.ring.y, s, m.spin, cs);
         let left = b.ring.right() + ICON_GAP * s;
         let r = b.row;
         let row = Rect::new(left, r.y - r.height / 2, r.right() - left, 2 * r.height);
-        left_label(c, text, row, &b.word, b.px, INK, s);
+        left_label(c, text, row, &b.word, b.px, ink, s);
     }
 }
 
@@ -1006,7 +1065,7 @@ pub fn draw_spinner(
 ) {
     if let Some(r) = spinner_rect(m, l, theme, text, s) {
         c.clear_rect(r);
-        spinner(c, r.x, r.y, s, m.spin);
+        spinner(c, r.x, r.y, s, m.spin, contrast(theme));
     }
 }
 
@@ -1064,7 +1123,7 @@ fn glow(c: &mut Canvas, r: Rect, radius: f64, strength: f64, s: i32) {
 
 /// The glass colour from `[glass]`'s defaults under an outline, a light line and a sheen.
 fn glass_box(c: &mut Canvas, r: Rect, radius: f64, face: Face, s: i32) {
-    glass_box_look(c, r, radius, &Look::of(face), s);
+    glass_box_look(c, r, radius, &Look::of(face, None), s);
 }
 
 fn glass_box_look(c: &mut Canvas, r: Rect, radius: f64, look: &Look, s: i32) {
@@ -1085,6 +1144,12 @@ fn glass_box_under(
         return;
     }
     let (w, h) = (r.width / s, r.height / s);
+    let put = |x, y, px| put_over(c, r.x + x, r.y + y, px);
+    if let Some((outline, fill)) = look.flat {
+        let paint = |_, _, ring| ink(if ring == 0 { outline } else { fill });
+        shape::ringed_each(w, h, radius, 1, s, hidden, paint, put);
+        return;
+    }
     let glass = tint::plain(&Settings::default(), Surface::Active);
     let body = if look.shade > 0.0 {
         over(shape::scale(PRESSED_SHADE, look.shade), glass)
@@ -1106,11 +1171,11 @@ fn glass_box_under(
             fill
         }
     };
-    let put = |x, y, px| put_over(c, r.x + x, r.y + y, px);
     shape::ringed_each(w, h, radius, 2, s, hidden, paint, put);
 }
 
-fn arrow(c: &mut Canvas, r: Rect, face: Face, s: i32) {
+/// The round arrow, or under a High Contrast scheme a flat disc outlined in the button text.
+fn arrow(c: &mut Canvas, r: Rect, face: Face, cs: Option<&ColorScheme>, s: i32) {
     if !c.reaches(Rect::new(r.x, r.y, ARROW * s, ARROW * s)) {
         return;
     }
@@ -1122,11 +1187,12 @@ fn arrow(c: &mut Canvas, r: Rect, face: Face, s: i32) {
         Face::Hot => &DISC_HOT,
         Face::Rest | Face::Focused => &DISC,
     };
-    let rim = if face == Face::Focused {
-        RIM_FOCUS
-    } else {
-        RIM
+    let rim = match cs {
+        Some(cs) => ink(cs.button_text),
+        None if face == Face::Focused => RIM_FOCUS,
+        None => RIM,
     };
+    let mark = cs.map_or(WHITE, |cs| ink(contrast_ink(face, cs)));
     let shaft = [(7.0 * k, half), (17.5 * k, half)];
     let head = [
         (13.0 * k, half - 6.0 * k),
@@ -1139,13 +1205,16 @@ fn arrow(c: &mut Canvas, r: Rect, face: Face, s: i32) {
             return CLEAR;
         }
         let inside = ellipse(x, y, half, half, half - k, half - k);
-        let fill = radial(x, y, half, 0.2 * n, 1.1 * half, n, &Stops(stops));
-        let gloss = ellipse(x, y, half, 0.32 * n, 0.36 * n, 0.24 * n);
+        let fill = match cs {
+            Some(cs) => ink(contrast_fill(face, cs)),
+            None => {
+                let fill = radial(x, y, half, 0.2 * n, 1.1 * half, n, &Stops(stops));
+                let gloss = ellipse(x, y, half, 0.32 * n, 0.36 * n, 0.24 * n);
+                over(shape::scale(GLOSS, gloss), fill)
+            }
+        };
         let arrow = stroke(x, y, &shaft, 2.5 * k).max(shape::polygon(x, y, &head));
-        let face = over(
-            shape::scale(WHITE, arrow),
-            over(shape::scale(GLOSS, gloss), fill),
-        );
+        let face = over(shape::scale(mark, arrow), fill);
         shape::shares(&[(rim, (disc - inside).max(0.0)), (face, inside)])
     });
     c.blit_over(r.x, r.y, &img);
@@ -1195,15 +1264,8 @@ fn contrast_power_button(
     if !c.reaches(Rect::new(r.x, r.y, w * s, h * s)) {
         return;
     }
-    let lit = |f: Face| f != Face::Rest;
-    let fill = |f| ink(if lit(f) { cs.hilight } else { cs.button_face });
-    let mark = |f| {
-        ink(if lit(f) {
-            cs.hilight_text
-        } else {
-            cs.button_text
-        })
-    };
+    let fill = |f| ink(contrast_fill(f, cs));
+    let mark = |f| ink(contrast_ink(f, cs));
     let px = ringed(w, h, BUTTON_R, 1, s, |x, _, ring| {
         let column = x.round() as i32;
         match ring {
@@ -1265,24 +1327,29 @@ fn error_icon(c: &mut Canvas, x: i32, y: i32, s: i32) {
 }
 
 /// At device (`x`, `y`), turned `step` of [`SPIN_STEPS`]; the ring's light fades back from its
-/// head.
-fn spinner(c: &mut Canvas, x: i32, y: i32, s: i32, step: u32) {
+/// head, in the window text under a High Contrast scheme.
+fn spinner(c: &mut Canvas, x: i32, y: i32, s: i32, step: u32, cs: Option<&ColorScheme>) {
     let k = f64::from(s);
     let half = f64::from(SPINNER) * k / 2.0;
     let tau = std::f64::consts::TAU;
     let head = SPIN_HEAD + f64::from(step % SPIN_STEPS) * tau / f64::from(SPIN_STEPS);
+    let stops = cs.map_or(SPIN, |cs| {
+        let k = ink(cs.window_text);
+        SPIN.map(|(t, (a, _))| (t, shape::scale(k, a / 255.0)))
+    });
     let img = shape::draw(SPINNER, SPINNER, s, |x, y| {
         let outer = ellipse(x, y, half, half, half, half);
         let inner = ellipse(x, y, half, half, half - 4.0 * k, half - 4.0 * k);
         let turn = (x + 0.5 - half).atan2(half - y - 0.5);
         let t = 1.0 - (head - turn).rem_euclid(tau) / tau;
-        shape::scale(Stops(&SPIN).at(t), (outer - inner).max(0.0))
+        shape::scale(Stops(&stops).at(t), (outer - inner).max(0.0))
     });
     c.blit_over(x, y, &img);
 }
 
 /// `part`'s edit in Glass's edit border at device `r`, the text drawn as every line edit's. The
-/// field is white in both modes, so its text takes the light scheme's ink.
+/// field is white in both modes, so its text takes the light scheme's ink; a High Contrast scheme
+/// draws it in its window colours.
 #[expect(clippy::too_many_arguments)]
 fn field(
     c: &mut Canvas,
@@ -1305,11 +1372,16 @@ fn field(
     }
     let s = p.s;
     let light = super::colors(super::Mode::Light);
-    let p = &Paint { cs: &light, ..*p };
-    let fill = if edit.is_read_only() {
-        READ_ONLY_FILL
+    let fill = match (is_high_contrast(p.cs), edit.is_read_only()) {
+        (true, false) => p.cs.window,
+        (true, true) => p.cs.button_face,
+        (false, false) => FIELD_FILL,
+        (false, true) => READ_ONLY_FILL,
+    };
+    let p = &if is_high_contrast(p.cs) {
+        *p
     } else {
-        FIELD_FILL
+        Paint { cs: &light, ..*p }
     };
     c.fill_rect(r.inset(s), fill);
     if let Some(st) = p.look.style() {
@@ -1326,21 +1398,29 @@ fn field(
     paint::draw_edit(c, text, &edit, inner, px, p, caret, first);
 }
 
-/// `words` centred on `r` in `color` over a dark halo, cut short to fit.
-fn label(c: &mut Canvas, text: &TextRenderer, r: Rect, words: &str, px: u32, color: Color, s: i32) {
+/// Words' colour, and whether a dark halo lies under them to keep them readable on the wallpaper.
+#[derive(Clone, Copy)]
+struct Ink {
+    color: Color,
+    halo: bool,
+}
+
+impl Ink {
+    const fn haloed(color: Color) -> Ink {
+        Ink { color, halo: true }
+    }
+
+    const fn flat(color: Color) -> Ink {
+        Ink { color, halo: false }
+    }
+}
+
+/// `words` centred on `r` in `ink`, cut short to fit.
+fn label(c: &mut Canvas, text: &TextRenderer, r: Rect, words: &str, px: u32, ink: Ink, s: i32) {
     let shown = text.ellipsize(words, r.width, false, px);
     let text = text.pinned(shown.lang);
     let w = text.measure(&shown.text, false, px);
-    inked(
-        c,
-        text,
-        r,
-        r.x + (r.width - w) / 2,
-        &shown.text,
-        px,
-        color,
-        s,
-    );
+    inked(c, text, r, r.x + (r.width - w) / 2, &shown.text, px, ink, s);
 }
 
 fn left_label(
@@ -1349,20 +1429,11 @@ fn left_label(
     r: Rect,
     words: &str,
     px: u32,
-    color: Color,
+    ink: Ink,
     s: i32,
 ) {
     let shown = text.ellipsize(words, r.width, false, px);
-    inked(
-        c,
-        text.pinned(shown.lang),
-        r,
-        r.x,
-        &shown.text,
-        px,
-        color,
-        s,
-    );
+    inked(c, text.pinned(shown.lang), r, r.x, &shown.text, px, ink, s);
 }
 
 #[expect(clippy::too_many_arguments)]
@@ -1373,7 +1444,7 @@ fn inked(
     pen: i32,
     words: &str,
     px: u32,
-    color: Color,
+    ink: Ink,
     s: i32,
 ) {
     let Some(baseline) = text.baseline(r, false, px) else {
@@ -1390,20 +1461,23 @@ fn inked(
         let text = text.inked();
         text.draw_run(cc, m, baseline - area.y, local, words, false, white, px);
     });
-    halo_and_ink(c, area, &cov, color, text.contrast(), s);
+    halo_and_ink(c, area, &cov, ink, text.contrast(), s);
 }
 
-/// The dark halo keeps white text readable on a light wallpaper. Text inks at `level`.
-fn halo_and_ink(c: &mut Canvas, area: Rect, cov: &[u8], color: Color, level: Contrast, s: i32) {
+/// `ink`'s dark halo, where it has one, keeps white text readable on a light wallpaper. Text inks
+/// at `level`.
+fn halo_and_ink(c: &mut Canvas, area: Rect, cov: &[u8], ink: Ink, level: Contrast, s: i32) {
     let (w, h) = (area.width as usize, area.height as usize);
-    let reach = (HALO * s / 2).max(1) as usize;
-    let halo: Vec<u8> = blur(&blur(cov, w, h, reach), w, h, reach)
-        .iter()
-        .map(|&v| (2.0 * f64::from(v) * HALO_ALPHA / 255.0).min(HALO_ALPHA) as u8)
-        .collect();
     let all = c.bounds();
-    c.blit_mask(area.x, area.y, w, h, &halo, HALO_INK, true, all);
-    crate::text::contrast::ink_mask(c, area.x, area.y, w, h, cov, color, level, all);
+    if ink.halo {
+        let reach = (HALO * s / 2).max(1) as usize;
+        let halo: Vec<u8> = blur(&blur(cov, w, h, reach), w, h, reach)
+            .iter()
+            .map(|&v| (2.0 * f64::from(v) * HALO_ALPHA / 255.0).min(HALO_ALPHA) as u8)
+            .collect();
+        c.blit_mask(area.x, area.y, w, h, &halo, HALO_INK, true, all);
+    }
+    crate::text::contrast::ink_mask(c, area.x, area.y, w, h, cov, ink.color, level, all);
 }
 
 fn blur(src: &[u8], w: usize, h: usize, reach: usize) -> Vec<u8> {
@@ -1446,19 +1520,13 @@ fn wordmark(c: &mut Canvas, text: &TextRenderer, r: Rect, px: u32, flat: Option<
             let at = (row + m as usize) * side + m as usize;
             cov[at..at + line.len()].copy_from_slice(line);
         }
-        match flat {
-            Some(k) => {
-                let all = c.bounds();
-                let (x, y) = (area.x, area.y);
-                crate::text::contrast::ink_mask(c, x, y, side, side, &cov, k, Contrast::Off, all);
-            }
-            None => halo_and_ink(c, area, &cov, INK, Contrast::Off, s),
-        }
+        let ink = flat.map_or(Ink::haloed(INK), Ink::flat);
+        halo_and_ink(c, area, &cov, ink, Contrast::Off, s);
     }
     let word = Rect::new(x + mark + MARK_GAP * s, r.y, w, r.height);
     match flat {
         Some(k) => text.draw(c, word, WORD, false, k, Align::Left, px),
-        None => left_label(c, text, word, WORD, px, INK, s),
+        None => left_label(c, text, word, WORD, px, Ink::haloed(INK), s),
     }
 }
 

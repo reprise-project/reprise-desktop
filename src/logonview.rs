@@ -367,18 +367,25 @@ pub fn shown_outputs(state: &State) -> Vec<Output> {
     shown.into_iter().map(|(o, _)| o).collect()
 }
 
-/// The welcome backdrop: the desktop colour on Classic, the scheme's welcome field on Blue, and on
-/// Glass none, since a picture shows there.
+/// The welcome backdrop: the desktop colour on Classic and on Glass under a High Contrast scheme,
+/// the scheme's welcome field on Blue, and on Glass otherwise none, since a picture shows there.
 pub fn backdrop(state: &State) -> Option<[f32; 4]> {
     let theme = &state.config.theme;
     match state.config.interface {
-        Interface::Classic => Some(theme.colors.background.as_f32()),
+        _ if over_wallpaper(state) => None,
         Interface::Blue => {
             let scheme = reprisekit::blue::Tone::of(&theme.look).scheme();
             Some(scheme.welcome_field.as_f32())
         }
-        Interface::Glass => None,
+        Interface::Classic | Interface::Glass => Some(theme.colors.background.as_f32()),
     }
+}
+
+/// Whether the welcome, lock and security screens lie over the wallpaper: on Glass, unless a High
+/// Contrast scheme is worn.
+pub fn over_wallpaper(state: &State) -> bool {
+    state.config.interface == Interface::Glass
+        && !reprisekit::schemes::is_high_contrast(&state.config.theme.colors)
 }
 
 /// Where a host's covers go: `outputs` each get one under `layer`, `color` behind (none leaves it

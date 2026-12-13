@@ -77,6 +77,7 @@ impl Drawn<'_> {
         }
         if show != Show::Chrome {
             super::draw_media(c, m, l, theme, text, s);
+            super::draw_contrast_buttons(c, m, l, theme, text, s);
         }
     }
 
