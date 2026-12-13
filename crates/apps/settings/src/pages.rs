@@ -53,8 +53,8 @@ pub use lists::{
     new_shortcut_list, show_permissions_loading,
 };
 pub use login::{
-    LOGIN_BACKGROUND, LOGIN_BROWSE, LOGIN_RESET_DISPLAYS, LOGIN_USE_DISPLAYS,
-    Picture as LoginPicture, Prints, follow_login, login_manager, read_login,
+    LOGIN_BACKGROUND, LOGIN_BROWSE, LOGIN_INTERFACE, LOGIN_RESET_DISPLAYS, LOGIN_SCHEME,
+    LOGIN_USE_DISPLAYS, Picture as LoginPicture, Prints, follow_login, login_manager, read_login,
     read_login_background, show_login,
 };
 pub use network::{AIRPLANE, grey_proxy, is_proxy, network, read_proxy, show_airplane, show_proxy};

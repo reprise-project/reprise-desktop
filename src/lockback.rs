@@ -1,5 +1,5 @@
-//! The login screen's background on the lock: what login.toml names, read under reprise-login
-//! off the loop and composed once per covered output size.
+//! The login screen's background on the lock: what login.toml names, unless its colour scheme
+//! leaves it out, read under reprise-login off the loop and composed once per covered output size.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -85,9 +85,10 @@ pub fn read(state: &mut State) {
     let (config, picture, key) = (b.config.clone(), b.picture.clone(), b.key.clone());
     let held: Vec<(u32, u32)> = (b.pictures.iter()).map(|p| (p.width, p.height)).collect();
     let want = wanted(state);
+    let session = state.config.interface;
     state.lock.back.asked = want.iter().map(|w| w.0).collect();
     state.spawn_job(move || {
-        let got = compose(&config, &picture, key.as_ref(), &held, &want);
+        let got = compose(&config, &picture, session, key.as_ref(), &held, &want);
         Box::new(move |state: &mut State| land(state, got))
     });
 }
@@ -98,23 +99,30 @@ enum Read {
     New(Key, Vec<Arc<Canvas>>),
 }
 
+/// Compose login.toml's background, none when the login screen leaves it out under a High
+/// Contrast scheme; `session` stands for the login interface "the last one used".
 fn compose(
     config: &Path,
     picture: &Path,
+    session: reprisekit::interface::Interface,
     key: Option<&Key>,
     held: &[(u32, u32)],
     want: &[Want],
 ) -> Read {
-    let named = match std::fs::read_to_string(config) {
-        Ok(text) => MachineConfig::parse(&text).0.login.background,
+    let login = match std::fs::read_to_string(config) {
+        Ok(text) => MachineConfig::parse(&text).0.login,
         Err(e) => {
             if e.kind() != std::io::ErrorKind::NotFound {
                 log::warn!("lock: {}: {e}", config.display());
             }
-            None
+            Default::default()
         }
     };
-    let path = match named {
+    let interface = login.interface.map_or(session, crate::greeter::interface);
+    if crate::greeter::wears_high_contrast(interface, login.color_scheme.as_deref()) {
+        return Read::Unset;
+    }
+    let path = match login.background {
         None => return Read::Unset,
         Some(Background::Picture) => picture.to_path_buf(),
         Some(b @ Background::Builtin(_)) => match crate::greeter::background_path(&b) {

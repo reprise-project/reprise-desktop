@@ -206,6 +206,126 @@ fn show_users_greys_with_the_classic_login_screen_and_keeps_its_value() {
 }
 
 #[test]
+fn the_color_scheme_combo_lists_the_login_interfaces_schemes() {
+    let high_contrast = [
+        "Default",
+        "High Contrast #1",
+        "High Contrast #2",
+        "High Contrast Black",
+        "High Contrast White",
+    ];
+    let dir = tmp("schemes");
+    let mut a = app(&dir);
+    open_login(&mut a);
+    assert_eq!(combo_rows(login(&a), "login_scheme"), high_contrast);
+    assert_eq!(combo_text(login(&a), "login_scheme"), "Default");
+    pick(&mut a, "login_interface", 1);
+    let blue = combo_rows(login(&a), "login_scheme");
+    assert_eq!(blue[..3], ["Default", "Blue", "Olive Green"]);
+    assert_eq!(blue.len(), 1 + reprisekit::blue::Variant::ALL.len());
+    pick(&mut a, "login_interface", 0);
+    let classic = combo_rows(login(&a), "login_scheme");
+    assert_eq!(classic.len(), 1 + reprisekit::schemes::names().count());
+    assert!(classic.contains(&"Brick".to_string()), "{classic:?}");
+    pick(&mut a, "login_interface", 2);
+    assert_eq!(combo_rows(login(&a), "login_scheme"), high_contrast);
+}
+
+#[test]
+fn a_color_scheme_the_interface_lacks_keeps_a_row_of_its_own() {
+    let dir = tmp("scheme-kept");
+    std::fs::write(
+        dir.join("login.toml"),
+        "[login]\ninterface = \"glass\"\ncolor_scheme = \"Brick\"\n",
+    )
+    .unwrap();
+    let mut a = app(&dir);
+    open_login(&mut a);
+    let rows = combo_rows(login(&a), "login_scheme");
+    assert_eq!(rows.last().map(String::as_str), Some("Brick"));
+    assert_eq!(combo_text(login(&a), "login_scheme"), "Brick");
+    assert!(!a.dirty(), "reading the page is no change for Apply");
+}
+
+#[test]
+fn moving_off_a_kept_color_scheme_keeps_rows_and_picks_in_step() {
+    let dir = tmp("scheme-moved");
+    std::fs::write(
+        dir.join("login.toml"),
+        "[login]\ninterface = \"glass\"\ncolor_scheme = \"Brick\"\n",
+    )
+    .unwrap();
+    let mut a = saving_app_in(&dir, helper_saves);
+    pick(&mut a, "login_scheme", 3);
+    let rows = combo_rows(login(&a), "login_scheme");
+    assert_eq!(
+        rows.len(),
+        5,
+        "only the default and Glass's schemes: {rows:?}"
+    );
+    pick(&mut a, "login_scheme", 4);
+    assert_eq!(combo_text(login(&a), "login_scheme"), "High Contrast White");
+    a.sheet_event(propsheet::Event::Apply);
+    a.wake();
+    let sent = SENT.with(|s| s.borrow().clone());
+    assert_eq!(sent.len(), 1, "one save");
+    let got = MachineConfig::parse(&sent[0]).0;
+    assert_eq!(
+        got.login.color_scheme.as_deref(),
+        Some("High Contrast White")
+    );
+}
+
+#[test]
+fn a_color_scheme_the_new_interface_lacks_goes_back_to_default() {
+    let dir = tmp("scheme-switch");
+    let mut a = app(&dir);
+    open_login(&mut a);
+    pick(&mut a, "login_interface", 0);
+    let brick = combo_rows(login(&a), "login_scheme")
+        .iter()
+        .position(|r| r == "Brick")
+        .expect("Classic offers Brick");
+    pick(&mut a, "login_scheme", brick);
+    pick(&mut a, "login_interface", 1);
+    assert_eq!(combo_text(login(&a), "login_scheme"), "Default");
+    let rows = combo_rows(login(&a), "login_scheme");
+    assert!(!rows.contains(&"Brick".to_string()), "{rows:?}");
+    let want = &a.login.as_ref().unwrap().want;
+    assert_eq!(want.login.color_scheme, None);
+}
+
+#[test]
+fn every_offered_color_scheme_passes_the_login_daemons_check() {
+    let names = (reprisekit::schemes::names().map(str::to_string))
+        .chain(reprisekit::blue::Variant::ALL.map(|v| v.name().to_string()))
+        .chain(reprisekit::glass::contrast::Contrast::ALL.map(|c| c.name().to_string()));
+    for name in names {
+        let toml = format!("[login]\ncolor_scheme = {name:?}\n");
+        let (got, warnings) = MachineConfig::parse(&toml);
+        assert_eq!(warnings, Vec::<String>::new(), "{name}");
+        assert_eq!(got.login.color_scheme.as_deref(), Some(name.as_str()));
+    }
+}
+
+#[test]
+fn apply_sends_the_picked_color_scheme() {
+    let mut a = saving_app("scheme-apply", helper_saves);
+    pick(&mut a, "login_scheme", 3);
+    assert!(a.dirty());
+    a.sheet_event(propsheet::Event::Apply);
+    a.wake();
+    let sent = SENT.with(|s| s.borrow().clone());
+    assert_eq!(sent.len(), 1, "one save");
+    let (got, warnings) = MachineConfig::parse(&sent[0]);
+    assert_eq!(warnings, Vec::<String>::new());
+    assert_eq!(
+        got.login.color_scheme.as_deref(),
+        Some("High Contrast Black")
+    );
+}
+
+#[test]
 fn automatic_logon_offers_the_accounts_the_login_screen_lists() {
     let dir = tmp("users");
     let mut a = app(&dir);

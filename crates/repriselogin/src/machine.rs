@@ -160,6 +160,10 @@ pub struct LoginConfig {
     pub background: Option<Background>,
     /// The login screen's transitions and busy ring.
     pub animation: bool,
+    /// A scheme name as the session's `[appearance] color_scheme` holds it; `None` wears the
+    /// interface's default. Only its form is checked here: the greeter knows each interface's
+    /// schemes.
+    pub color_scheme: Option<String>,
 }
 
 impl Default for LoginConfig {
@@ -171,6 +175,7 @@ impl Default for LoginConfig {
             greeter_socket: false,
             background: None,
             animation: true,
+            color_scheme: None,
         }
     }
 }
@@ -277,6 +282,9 @@ impl MachineConfig {
         }
         if !l.animation {
             line(&mut out, "animation", false);
+        }
+        if let Some(s) = &l.color_scheme {
+            line(&mut out, "color_scheme", s.as_str());
         }
         out.push_str("\n[remote_desktop]\n");
         let r = &self.remote;
@@ -392,6 +400,29 @@ fn string(value: &toml::Value) -> Result<&str, String> {
     value.as_str().ok_or_else(|| "expected a string".into())
 }
 
+/// The longest `[login] color_scheme`, in bytes.
+pub const MAX_SCHEME_NAME: usize = 64;
+
+/// `s` when it has a scheme name's form: 1 to [`MAX_SCHEME_NAME`] bytes of ASCII letters, digits,
+/// spaces and `#,-`, with no space at either end.
+fn scheme_name(s: &str) -> Result<&str, String> {
+    let allowed = |b: u8| b.is_ascii_alphanumeric() || b" #,-".contains(&b);
+    let ok = (1..=MAX_SCHEME_NAME).contains(&s.len()) && s.bytes().all(allowed) && s.trim() == s;
+    match ok {
+        true => Ok(s),
+        false => Err(format!("{:?} is not a colour scheme's name", shown(s))),
+    }
+}
+
+/// The start of `s`, cut at a character boundary, for a warning about it.
+fn shown(s: &str) -> &str {
+    let mut end = s.len().min(MAX_SCHEME_NAME);
+    while !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    &s[..end]
+}
+
 impl LoginConfig {
     fn set(&mut self, key: &str, value: &toml::Value) -> Result<(), String> {
         match key {
@@ -409,6 +440,7 @@ impl LoginConfig {
                 self.autologin_user = (!s.is_empty()).then(|| s.to_owned());
             }
             "background" => self.background = Some(Background::parse(string(value)?)?),
+            "color_scheme" => self.color_scheme = Some(scheme_name(string(value)?)?.to_owned()),
             _ => return Err("unknown key".into()),
         }
         Ok(())
@@ -458,6 +490,7 @@ mod tests {
                 greeter_socket: true,
                 background: None,
                 animation: true,
+                color_scheme: None,
             }
         );
         assert!(warnings.is_empty(), "{warnings:?}");
@@ -611,6 +644,7 @@ mod tests {
                 greeter_socket: true,
                 background: Some(Background::Builtin("reprise:tarn/dusk".into())),
                 animation: false,
+                color_scheme: Some("Red, White, and Blue".into()),
             },
             remote: MachineRemote {
                 enabled: true,
@@ -641,6 +675,7 @@ mod tests {
             "end_disconnected_after",
             "allow_256_bit_key_exchange",
             "background",
+            "color_scheme",
             "outputs",
         ] {
             assert!(!text.contains(unset), "{text}");
@@ -656,6 +691,76 @@ mod tests {
         assert!(
             !MachineConfig::default().to_toml().contains("animation"),
             "on is left out"
+        );
+    }
+
+    #[test]
+    fn the_color_scheme_is_a_scheme_name() {
+        for name in [
+            "High Contrast Black",
+            "High Contrast #1",
+            "Olive Green",
+            "Red, White, and Blue",
+        ] {
+            let (config, warnings) =
+                MachineConfig::parse(&format!("[login]\ncolor_scheme = \"{name}\"\n"));
+            assert!(warnings.is_empty(), "{warnings:?}");
+            assert_eq!(config.login.color_scheme.as_deref(), Some(name));
+            assert!(
+                config
+                    .to_toml()
+                    .contains(&format!("color_scheme = \"{name}\"\n"))
+            );
+        }
+    }
+
+    #[test]
+    fn a_malformed_color_scheme_warns_and_leaves_it_unset() {
+        let long = "a".repeat(MAX_SCHEME_NAME + 1);
+        let wide = "\u{e9}".repeat(MAX_SCHEME_NAME);
+        for value in [
+            "\"\"".to_string(),
+            "\" High Contrast Black\"".into(),
+            "\"High Contrast Black \"".into(),
+            "\"High\\nContrast\"".into(),
+            "\"High\\u0000Contrast\"".into(),
+            "\"../../etc/passwd\"".into(),
+            "\"Contr\u{e4}st\"".into(),
+            format!("\"{long}\""),
+            format!("\"{wide}\""),
+            "1".into(),
+            "true".into(),
+            "[\"High Contrast Black\"]".into(),
+            "{ name = \"High Contrast Black\" }".into(),
+        ] {
+            let (config, warnings) =
+                MachineConfig::parse(&format!("[login]\ncolor_scheme = {value}\n"));
+            assert_eq!(config.login.color_scheme, None, "{value}");
+            assert_eq!(warnings.len(), 1, "{value}: {warnings:?}");
+            assert!(
+                warnings[0].starts_with("login.color_scheme: "),
+                "{warnings:?}"
+            );
+            assert!(warnings[0].len() < 200, "{warnings:?}");
+        }
+        assert_eq!(
+            MachineConfig::parse("[login]\ncolor_scheme = \"\"\n").1,
+            ["login.color_scheme: \"\" is not a colour scheme's name"]
+        );
+    }
+
+    #[test]
+    fn a_reread_keeps_the_last_color_scheme_over_a_malformed_one() {
+        let (last, _) = MachineConfig::parse("[login]\ncolor_scheme = \"High Contrast White\"\n");
+        let (config, warnings) =
+            MachineConfig::parse_over("[login]\ncolor_scheme = 7\n", &last).unwrap();
+        assert_eq!(
+            config.login.color_scheme.as_deref(),
+            Some("High Contrast White")
+        );
+        assert_eq!(
+            warnings,
+            ["login.color_scheme: expected a string; it keeps its last value"]
         );
     }
 

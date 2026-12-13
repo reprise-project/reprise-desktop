@@ -444,7 +444,8 @@ impl SettingsApp {
         (self.login.as_ref()).is_some_and(|l| l.want != l.loaded || l.picked.is_some())
     }
 
-    /// Control `id` on the page moved; the background combo's rows follow its pick.
+    /// Control `id` on the page moved; the background and colour scheme combos' rows follow their
+    /// pick, and the colour scheme combo's the interface.
     pub(crate) fn login_changed(&mut self, id: &str) {
         let page = &mut self.sheet.pages[Page::LoginManager.index()];
         if let Some(l) = &mut self.login {
@@ -460,7 +461,13 @@ impl SettingsApp {
             }
         }
         pages::follow_login(page);
-        if id == pages::LOGIN_BACKGROUND {
+        if [
+            pages::LOGIN_BACKGROUND,
+            pages::LOGIN_INTERFACE,
+            pages::LOGIN_SCHEME,
+        ]
+        .contains(&id)
+        {
             self.show_login();
         }
         self.sync_apply();

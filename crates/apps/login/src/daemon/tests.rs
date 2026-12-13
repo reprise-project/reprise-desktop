@@ -511,6 +511,7 @@ fn the_greeting_marks_users_with_a_session_logged_on() {
             outputs: Vec::new(),
             background: None,
             animation: true,
+            color_scheme: None,
         }
     );
 }
@@ -537,7 +538,7 @@ fn show_users_off_greets_with_no_users_and_a_typed_name_still_resumes() {
 }
 
 #[test]
-fn the_greeting_carries_the_machine_outputs_and_background() {
+fn the_greeting_carries_the_machine_outputs_background_and_color_scheme() {
     let outputs = vec![
         LoginOutput {
             quarters: 6,
@@ -550,6 +551,7 @@ fn the_greeting_carries_the_machine_outputs_and_background() {
     let mut run = Run::machine(MachineConfig {
         login: LoginConfig {
             background: Some(Background::Picture),
+            color_scheme: Some("High Contrast Black".into()),
             ..LoginConfig::default()
         },
         outputs: outputs.clone(),
@@ -560,6 +562,7 @@ fn the_greeting_carries_the_machine_outputs_and_background() {
     let g = run.greeting();
     assert_eq!(g.outputs, outputs);
     assert_eq!(g.background, Some(Background::Picture));
+    assert_eq!(g.color_scheme.as_deref(), Some("High Contrast Black"));
 }
 
 #[test]

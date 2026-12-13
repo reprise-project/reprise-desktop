@@ -1217,6 +1217,7 @@ impl Daemon {
             },
             background: self.config.login.background.clone(),
             animation: self.config.login.animation,
+            color_scheme: self.config.login.color_scheme.clone(),
         };
         while !greeting.users.is_empty()
             && frame::encode(&GreeterReply::Greeting(greeting.clone())).is_err()

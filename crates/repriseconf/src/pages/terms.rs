@@ -668,6 +668,7 @@ pub(super) fn ids(p: Page) -> &'static [(&'static str, &'static str)] {
         ],
         Page::LoginManager => &[
             ("login_interface", "pages-login-interface"),
+            ("login_scheme", "pages-login-color-scheme"),
             ("login_show_users", "pages-login-show-users"),
             ("login_animation", "pages-login-animate-the-screen"),
             ("login_autologin", "pages-login-log-on-automatically-as"),

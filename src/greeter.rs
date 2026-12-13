@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::Duration;
 
+use reprisekit::glass::contrast::Contrast;
 use repriselogin::greeter::Greeting;
 use repriselogin::machine::{BACKGROUND_PICTURE, Background, LoginOutput};
 use smithay::reexports::calloop::{EventLoop, Interest, Mode, PostAction, generic::Generic};
@@ -147,19 +148,22 @@ fn hold_power_keys() {
     }
 }
 
-/// The defaults, in the greeting's interface, keyboard layout and outputs, with no idle lock: the
-/// login screen is what a lock would cover, over the greeting's background or its default look.
+/// The defaults, in the greeting's interface, colour scheme, keyboard layout and outputs, with no
+/// idle lock: the login screen is what a lock would cover, over the greeting's background or its
+/// default look.
 pub fn config_from(g: &Greeting) -> Config {
     let interface = interface(g.interface);
     let shown = background(g);
-    if let (Some(Background::Builtin(uri)), None) = (&g.background, &shown) {
+    if let Some(b @ Background::Builtin(uri)) = &g.background
+        && background_path(b).is_none()
+    {
         log::warn!("greeter: no built-in wallpaper {uri}");
     }
     let mut base = repriseconf::config::Config {
         interface,
         theme: reprisekit::interfaces::theme_for(interface),
         wallpaper: crate::config::WallpaperConfig {
-            image: shown.or_else(|| default_wallpaper(interface)),
+            image: shown.or_else(|| (!high_contrast(g)).then(|| default_wallpaper(interface))?),
             ..Default::default()
         },
         keyboard: crate::config::KeyboardConfig {
@@ -177,15 +181,72 @@ pub fn config_from(g: &Greeting) -> Config {
         ..Default::default()
     };
     base.effects.logon_animation = g.animation;
+    if let Some(name) = &g.color_scheme
+        && !wear(&mut base, name)
+    {
+        log::warn!(
+            "greeter: {} has no colour scheme {name:?}; it wears its default",
+            interface.as_str()
+        );
+    }
     Config {
         base,
         ..Config::default()
     }
 }
 
-/// The greeting's background as a wallpaper path; None without one, or for a built-in this build
-/// does not draw.
+/// Puts `base` in scheme `name` as the session's `[appearance] color_scheme` would: any Classic
+/// scheme, a Blue scheme on Blue, a High Contrast scheme on Glass. False, leaving `base` as it
+/// was, when its interface has no scheme by that name.
+fn wear(base: &mut repriseconf::config::Config, name: &str) -> bool {
+    use reprisekit::interface::Interface as Kit;
+    match base.interface {
+        Kit::Classic => match reprisekit::schemes::scheme(name) {
+            Some(colors) => base.theme.colors = colors,
+            None => return false,
+        },
+        Kit::Blue => match reprisekit::blue::Variant::from_name(name) {
+            Some(v) => base.blue_variant = v,
+            None => return false,
+        },
+        Kit::Glass => match Contrast::named(name) {
+            Some(c) => base.glass.contrast = Some(c),
+            None => return false,
+        },
+    }
+    if base.interface != Kit::Classic {
+        base.theme = reprisekit::interfaces::theme_with(
+            base.interface,
+            base.blue_variant,
+            false,
+            &base.glass,
+        );
+    }
+    base.color_scheme = Some(name.into());
+    true
+}
+
+/// Whether the greeting's interface wears a High Contrast scheme.
+fn high_contrast(g: &Greeting) -> bool {
+    wears_high_contrast(interface(g.interface), g.color_scheme.as_deref())
+}
+
+/// Whether the login screen in `interface` wears a High Contrast scheme under `scheme`: Classic
+/// and Glass have them.
+pub fn wears_high_contrast(
+    interface: reprisekit::interface::Interface,
+    scheme: Option<&str>,
+) -> bool {
+    interface != reprisekit::interface::Interface::Blue
+        && scheme.and_then(Contrast::named).is_some()
+}
+
+/// The greeting's background as a wallpaper path; None without one, under a High Contrast scheme
+/// (whose flat backdrop the lock keeps too), or for a built-in this build does not draw.
 pub fn background(g: &Greeting) -> Option<PathBuf> {
+    if high_contrast(g) {
+        return None;
+    }
     background_path(g.background.as_ref()?)
 }
 
@@ -283,6 +344,7 @@ mod tests {
             outputs: Vec::new(),
             background: None,
             animation: true,
+            color_scheme: None,
         }
     }
 
@@ -575,6 +637,81 @@ mod tests {
             ..greeting()
         };
         assert!(!config_from(&g).effects.logon_animation);
+    }
+
+    fn in_scheme(i: repriselogin::Interface, name: &str) -> Greeting {
+        Greeting {
+            interface: i,
+            color_scheme: Some(name.into()),
+            ..greeting()
+        }
+    }
+
+    #[test]
+    fn the_login_screen_wears_the_greetings_scheme_on_each_interface() {
+        use repriselogin::Interface as I;
+        let classic = config_from(&in_scheme(I::Classic, "High Contrast Black"));
+        assert_eq!(
+            classic.theme.colors,
+            reprisekit::schemes::scheme("High Contrast Black").unwrap()
+        );
+        assert!(classic.classic_high_contrast());
+
+        let glass = config_from(&in_scheme(I::Glass, "High Contrast White"));
+        assert_eq!(glass.glass.contrast, Some(Contrast::White));
+        assert!(reprisekit::schemes::is_high_contrast(&glass.theme.colors));
+
+        let blue = config_from(&in_scheme(I::Blue, "Olive Green"));
+        assert_eq!(blue.blue_variant, reprisekit::blue::Variant::Olive);
+        assert_eq!(
+            blue.theme,
+            reprisekit::interfaces::blue_theme(reprisekit::blue::Variant::Olive)
+        );
+        assert_eq!(blue.color_scheme.as_deref(), Some("Olive Green"));
+    }
+
+    #[test]
+    fn a_scheme_the_interface_lacks_leaves_its_default() {
+        use repriselogin::Interface as I;
+        for (i, name) in [
+            (I::Glass, "Brick"),
+            (I::Blue, "High Contrast Black"),
+            (I::Classic, "Olive Green"),
+            (I::Classic, "high contrast black"),
+        ] {
+            let config = config_from(&in_scheme(i, name));
+            assert_eq!(
+                config.theme,
+                reprisekit::interfaces::theme_for(interface(i)),
+                "{i:?} {name}"
+            );
+            assert_eq!(config.color_scheme, None, "{i:?} {name}");
+            assert_eq!(config.glass.contrast, None, "{i:?} {name}");
+        }
+    }
+
+    #[test]
+    fn a_high_contrast_scheme_leaves_out_the_background_picture() {
+        use repriselogin::Interface as I;
+        for i in [I::Classic, I::Glass] {
+            let g = Greeting {
+                background: Some(Background::Picture),
+                ..in_scheme(i, "High Contrast #1")
+            };
+            assert_eq!(background(&g), None, "{i:?}");
+            assert_eq!(config_from(&g).wallpaper.image, None, "{i:?}");
+            let mut h = Harness::with_host(config_from(&g), Host::Greeter);
+            h.output("TEST-1", 1024, 768);
+            crate::greeterview::setup(&mut h.state, g);
+            let login = h.state.greeter.login.as_ref().expect("the login screen");
+            assert!(!login.view.model.over_picture, "{i:?}");
+            assert!(!crate::logonview::over_wallpaper(&h.state), "{i:?}");
+        }
+        let g = Greeting {
+            background: Some(Background::Picture),
+            ..in_scheme(I::Classic, "Brick")
+        };
+        assert_eq!(background(&g), Some(PathBuf::from(BACKGROUND_PICTURE)));
     }
 
     #[test]
