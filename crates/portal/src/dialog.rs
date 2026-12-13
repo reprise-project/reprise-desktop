@@ -161,6 +161,62 @@ pub fn parent_handle(parent_window: &str) -> Option<String> {
         .map(str::to_string)
 }
 
+/// The X11 window id in `parent_window`'s `x11:<hex id>`.
+pub fn x11_window(parent_window: &str) -> Option<u32> {
+    let hex = parent_window.strip_prefix("x11:")?;
+    u32::from_str_radix(hex, 16).ok().filter(|&id| id != 0)
+}
+
+/// A dialog's parent: the handle it imports, and for an `x11:` parent the compositor's export
+/// behind that handle, which lasts as long as this does.
+pub struct Parent {
+    pub handle: Option<String>,
+    _export: Option<crate::inputlink::PickHandle<String>>,
+}
+
+/// How long the compositor gets to answer an `x11:` parent's export.
+const EXPORT_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+
+impl Parent {
+    /// The parent `parent_window` names for the request at `handle`. An `x11:` window is exported
+    /// through `link` only when its X client is the process that made the request; otherwise, and
+    /// before a compositor that exports X11 windows, the dialog opens ownerless.
+    pub async fn resolve(
+        frontend: &crate::Frontend,
+        link: Option<&crate::inputlink::Link>,
+        handle: &str,
+        parent_window: &str,
+    ) -> Parent {
+        let ownerless = || Parent {
+            handle: None,
+            _export: None,
+        };
+        let Some(xid) = x11_window(parent_window) else {
+            return Parent {
+                handle: parent_handle(parent_window),
+                _export: None,
+            };
+        };
+        let Some(pid) = frontend.requester_pid(handle).await else {
+            return ownerless();
+        };
+        let Some(export) = link.and_then(|l| l.export_x11(xid, pid)) else {
+            return ownerless();
+        };
+        let timeout = async {
+            async_io::Timer::after(EXPORT_WAIT).await;
+            None
+        };
+        match futures_lite::future::or(export.answer(), timeout).await {
+            Some(h) => Parent {
+                handle: Some(h),
+                _export: Some(export),
+            },
+            None => ownerless(),
+        }
+    }
+}
+
 pub fn run_toml<T: serde::Serialize>(
     args: &[&str],
     input: &T,
@@ -635,11 +691,22 @@ mod tests {
     }
 
     #[test]
-    fn only_a_wayland_parent_gives_a_handle() {
+    fn a_wayland_parent_gives_a_handle_and_an_x11_parent_its_window() {
         assert_eq!(parent_handle("wayland:abc"), Some("abc".to_string()));
-        assert_eq!(parent_handle("x11:1f"), None);
+        assert_eq!(
+            parent_handle("x11:1f"),
+            None,
+            "an X11 window needs an export"
+        );
         assert_eq!(parent_handle("wayland:"), None);
         assert_eq!(parent_handle(""), None);
+        assert_eq!(x11_window("x11:1f"), Some(0x1f));
+        assert_eq!(x11_window("x11:3a00007"), Some(0x3a0_0007));
+        assert_eq!(x11_window("x11:"), None);
+        assert_eq!(x11_window("x11:0"), None);
+        assert_eq!(x11_window("x11:1g"), None);
+        assert_eq!(x11_window("x11:100000000"), None, "X ids are 32-bit");
+        assert_eq!(x11_window("wayland:1f"), None);
     }
 
     #[test]

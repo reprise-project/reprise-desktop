@@ -152,6 +152,8 @@ fn reply(out: &Output, filters: &[Filter]) -> (u32, HashMap<String, OwnedVariant
 
 pub struct FileChooser {
     pub frontend: crate::Frontend,
+    /// Exports an `x11:` parent window (`dialog::Parent`).
+    pub link: Option<crate::inputlink::Link>,
 }
 
 /// SaveFile's starting name: `current_file`'s file name, else the last
@@ -200,12 +202,7 @@ fn opt_bytes(o: &HashMap<String, Variant<'_>>, k: &str) -> Option<Vec<u8>> {
         .collect()
 }
 
-fn base_input(
-    kind: Kind,
-    parent_window: &str,
-    title: String,
-    o: &HashMap<String, Variant<'_>>,
-) -> Input {
+fn base_input(kind: Kind, title: String, o: &HashMap<String, Variant<'_>>) -> Input {
     let folder_mode =
         kind == Kind::SaveFiles || (kind == Kind::Open && opt_bool(o, "directory") == Some(true));
     let default_label = match (kind, folder_mode) {
@@ -226,7 +223,7 @@ fn base_input(
         o.get("current_filter").and_then(filters::parse_filter),
     );
     Input {
-        parent: dialog::parent_handle(parent_window),
+        parent: None,
         modal: opt_bool(o, "modal").unwrap_or(true),
         kind: Some(kind),
         folder_mode,
@@ -250,15 +247,21 @@ fn base_input(
 }
 
 impl FileChooser {
+    #[allow(clippy::too_many_arguments)]
     async fn run(
         &self,
         server: &zbus::ObjectServer,
         handle: &ObjectPath<'_>,
         asker: &crate::Caller,
+        parent_window: &str,
         mut input: Input,
         asked: Vec<PathBuf>,
         app_id: String,
     ) -> zbus::fdo::Result<(u32, HashMap<String, OwnedVariant>)> {
+        let link = crate::inputlink::live(&self.link);
+        let parent =
+            dialog::Parent::resolve(&self.frontend, link, handle.as_str(), parent_window).await;
+        input.parent = parent.handle.clone();
         input.app_id = app_id.clone();
         let filters = input.filters.clone();
         let out: Output =
@@ -273,6 +276,7 @@ impl FileChooser {
                     .unwrap_or_default()
             })
             .await?;
+        drop(parent);
         Ok(reply(&out, &filters))
     }
 }
@@ -296,7 +300,8 @@ impl FileChooser {
             server,
             &handle,
             &asker,
-            base_input(Kind::Open, &parent_window, title, &options),
+            &parent_window,
+            base_input(Kind::Open, title, &options),
             asked_folders(&options),
             app_id,
         )
@@ -316,12 +321,13 @@ impl FileChooser {
     ) -> zbus::fdo::Result<(u32, HashMap<String, OwnedVariant>)> {
         let asker = self.frontend.check(&hdr).await?;
         log::info!("SaveFile for {app_id:?}");
-        let mut input = base_input(Kind::Save, &parent_window, title, &options);
+        let mut input = base_input(Kind::Save, title, &options);
         (input.name, input.name_raw) = start_name(&options);
         self.run(
             server,
             &handle,
             &asker,
+            &parent_window,
             input,
             asked_folders(&options),
             app_id,
@@ -342,7 +348,7 @@ impl FileChooser {
     ) -> zbus::fdo::Result<(u32, HashMap<String, OwnedVariant>)> {
         let asker = self.frontend.check(&hdr).await?;
         log::info!("SaveFiles for {app_id:?}");
-        let mut input = base_input(Kind::SaveFiles, &parent_window, title, &options);
+        let mut input = base_input(Kind::SaveFiles, title, &options);
         let files: Vec<Vec<u8>> = match options.get("files") {
             Some(Variant::Array(a)) => a
                 .inner()
@@ -369,6 +375,7 @@ impl FileChooser {
             server,
             &handle,
             &asker,
+            &parent_window,
             input,
             asked_folders(&options),
             app_id,
@@ -421,7 +428,7 @@ mod tests {
         let title = |kind, directory: bool, title: &str| {
             let mut o: HashMap<String, Variant<'_>> = HashMap::new();
             o.insert("directory".into(), Variant::Bool(directory));
-            base_input(kind, "", title.into(), &o).title
+            base_input(kind, title.into(), &o).title
         };
         assert_eq!(title(Kind::Open, false, ""), "Open");
         assert_eq!(title(Kind::Open, true, " "), "Select Folder");
@@ -639,7 +646,7 @@ mod tests {
 
     #[test]
     fn a_call_without_filters_gets_no_filter_back() {
-        let input = base_input(Kind::Open, "", "Open".into(), &HashMap::new());
+        let input = base_input(Kind::Open, "Open".into(), &HashMap::new());
         assert!(input.filters.is_empty(), "no filter is made up");
         let out = Output {
             paths: vec![b"/tmp/a".to_vec()],

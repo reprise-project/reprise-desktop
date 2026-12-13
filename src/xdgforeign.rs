@@ -1,9 +1,12 @@
 //! xdg-foreign v1 (zxdg_*_v1, still used by GTK 3, older Qt and Chromium) and v2, after
 //! Smithay's `src/wayland/xdg_foreign/handlers.rs` (MIT). Both versions share one handle
-//! table, so a window exported through either can be imported through the other.
+//! table, so a window exported through either can be imported through the other. The portal
+//! also exports X11 windows into it (`reprise_input_v1.export_x11_window`), so a dialog it opens
+//! for an X11 program imports its parent the same way.
 
 use crate::mutex::lock;
 use std::collections::HashMap;
+use std::sync::Mutex;
 
 use smithay::{
     reexports::{
@@ -44,9 +47,29 @@ pub struct Foreign {
 }
 
 struct Exported {
-    surface: WlSurface,
+    target: Target,
     /// The child an import parented, and that import's object.
     child: Option<(WlSurface, ObjectId)>,
+}
+
+/// What a handle names.
+#[derive(Clone, Debug, PartialEq)]
+enum Target {
+    Surface(WlSurface),
+    /// An X11 window, by its id.
+    X11(u32),
+}
+
+/// The X11 window an import made an xdg toplevel's parent, kept beside xdg-shell's parent, which
+/// can only be a wl_surface.
+#[derive(Default)]
+struct X11Parent(Mutex<Option<u32>>);
+
+/// The X11 window an import made toplevel `surface`'s parent.
+pub fn x11_parent(surface: &WlSurface) -> Option<u32> {
+    compositor::with_states(surface, |states| {
+        (states.data_map.get::<X11Parent>()).and_then(|p| *lock(&p.0))
+    })
 }
 
 impl Foreign {
@@ -89,40 +112,74 @@ enum Refused {
 }
 
 impl State {
-    fn set_foreign_parent(
-        &mut self,
-        child: &WlSurface,
-        parent: Option<&WlSurface>,
-        of: &WlSurface,
-    ) {
+    /// Parent `child` to `parent`, or with None unparent it if `of` is still its parent.
+    fn set_foreign_parent(&mut self, child: &WlSurface, parent: Option<&Target>, of: &Target) {
         let mut changed = false;
         compositor::with_states(child, |states| {
-            if let Some(data) = states.data_map.get::<XdgToplevelSurfaceData>() {
-                let mut role = lock(data);
-                let now = match parent {
-                    Some(p) => Some(p.clone()),
-                    None if role.parent.as_ref() == Some(of) => None,
-                    None => return,
-                };
-                changed = role.parent != now;
-                role.parent = now;
-            }
+            let Some(data) = states.data_map.get::<XdgToplevelSurfaceData>() else {
+                return;
+            };
+            states
+                .data_map
+                .insert_if_missing_threadsafe(X11Parent::default);
+            let Some(x11) = states.data_map.get::<X11Parent>() else {
+                return;
+            };
+            let mut role = lock(data);
+            let mut x11 = lock(&x11.0);
+            let was = match (&role.parent, *x11) {
+                (Some(s), _) => Some(Target::Surface(s.clone())),
+                (None, x) => x.map(Target::X11),
+            };
+            let now = match parent {
+                Some(p) => Some(p.clone()),
+                None if was.as_ref() == Some(of) => None,
+                None => return,
+            };
+            changed = was != now;
+            (role.parent, *x11) = match now {
+                Some(Target::Surface(s)) => (Some(s), None),
+                Some(Target::X11(x)) => (None, Some(x)),
+                None => (None, None),
+            };
         });
         if changed && let Some(w) = self.window_for_surface(child) {
             self.on_parent_changed(w);
         }
     }
 
-    fn export_foreign(&mut self, surface: WlSurface) -> String {
+    fn export_foreign(&mut self, target: Target) -> String {
         let handle = new_handle();
         self.foreign.exported.insert(
             handle.clone(),
             Exported {
-                surface,
+                target,
                 child: None,
             },
         );
         handle
+    }
+
+    /// A handle for X11 window `xid`, None unless Reprise has a window for it whose X client is
+    /// process `pid`.
+    pub fn export_x11(&mut self, xid: u32, pid: u32) -> Option<String> {
+        let w = self.window_for_x11_id(xid)?;
+        if self.client_pid(w) != Some(i32::try_from(pid).ok()?) {
+            log::info!("x11 window {xid:#x} is not process {pid}'s; not exported");
+            return None;
+        }
+        Some(self.export_foreign(Target::X11(xid)))
+    }
+
+    /// X11 window `xid` was destroyed: its handles go, and the parent they gave.
+    pub fn unexport_x11(&mut self, xid: u32) {
+        let gone: Vec<String> = (self.foreign.exported.iter())
+            .filter(|(_, e)| e.target == Target::X11(xid))
+            .map(|(h, _)| h.clone())
+            .collect();
+        for handle in gone {
+            self.unexport_foreign(&handle);
+        }
     }
 
     /// Make the window exported as `handle` the parent of `child`, on behalf of import `by`.
@@ -133,13 +190,15 @@ impl State {
         child: WlSurface,
         by: ObjectId,
     ) -> Result<(), Refused> {
-        let Some(parent) = self.foreign.exported.get(handle).map(|e| e.surface.clone()) else {
+        let Some(parent) = self.foreign.exported.get(handle).map(|e| e.target.clone()) else {
             return Ok(());
         };
         if compositor::get_role(&child) != Some(XDG_TOPLEVEL_ROLE) {
             return Err(Refused::NotToplevel);
         }
-        if !is_valid_parent(&child, &parent) {
+        if let Target::Surface(p) = &parent
+            && !is_valid_parent(&child, p)
+        {
             return Err(Refused::BadParent);
         }
         if let Some(e) = self.foreign.exported.get_mut(handle) {
@@ -161,11 +220,11 @@ impl State {
         let Some((child, _)) = e.child.take() else {
             return;
         };
-        let surface = e.surface.clone();
-        self.set_foreign_parent(&child, None, &surface);
+        let target = e.target.clone();
+        self.set_foreign_parent(&child, None, &target);
     }
 
-    fn unexport_foreign(&mut self, handle: &str) {
+    pub fn unexport_foreign(&mut self, handle: &str) {
         self.unparent_foreign(handle, None);
         self.foreign.exported.remove(handle);
     }
@@ -212,7 +271,7 @@ impl Dispatch2<ZxdgExporterV1, State> for Global {
                 data_init.init(id, Handle(String::new()));
                 return;
             }
-            let handle = state.export_foreign(surface);
+            let handle = state.export_foreign(Target::Surface(surface));
             data_init.init(id, Handle(handle.clone())).handle(handle);
         }
     }
@@ -236,7 +295,7 @@ impl Dispatch2<ZxdgExporterV2, State> for Global {
                 );
                 return;
             }
-            let handle = state.export_foreign(surface);
+            let handle = state.export_foreign(Target::Surface(surface));
             data_init.init(id, Handle(handle.clone())).handle(handle);
         }
     }
@@ -498,5 +557,116 @@ mod tests {
         let _imported = importer.import_toplevel("0".repeat(32), &portal.qh(), gone.clone());
         h.roundtrip(&mut portal);
         assert!(gone.load(std::sync::atomic::Ordering::Relaxed));
+    }
+
+    use crate::harness::input_client::{
+        reprise_input_v1::RepriseInputV1, reprise_x11_export_v1::RepriseX11ExportV1,
+    };
+    use crate::window::Handle;
+
+    /// The portal's answer to export_x11_window for `xid` and `pid`, and the export.
+    fn export_x11(
+        h: &mut Harness,
+        portal: &mut TestClient,
+        xid: u32,
+        pid: u32,
+    ) -> (String, RepriseX11ExportV1) {
+        let heard = ForeignHandle::default();
+        let input: RepriseInputV1 = portal.bind("reprise_input_v1", 14);
+        let export = input.export_x11_window(xid, pid, &portal.qh(), heard.clone());
+        h.roundtrip(portal);
+        let handle = lock(&heard).clone().expect("an answer at once");
+        (handle, export)
+    }
+
+    fn import(h: &mut Harness, portal: &mut TestClient, handle: String, child: Toplevel) {
+        let importer: ZxdgImporterV2 = portal.bind("zxdg_importer_v2", 1);
+        let imported = importer.import_toplevel(handle, &portal.qh(), ImportGone::default());
+        imported.set_parent_of(&portal.side.shells[child.shell].surface);
+        h.roundtrip(portal);
+    }
+
+    #[test]
+    fn an_x11_window_exported_for_its_own_process_owns_the_import_until_the_export_goes() {
+        let mut h = Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let Some(x) = h.connect_x11() else {
+            return;
+        };
+        let main = h.map_x11(&x, "test.app", 400, 300);
+        let xid = h
+            .state
+            .win(main)
+            .and_then(|w| w.x11())
+            .expect("X11")
+            .window_id();
+        let mut portal = h.connect_portal();
+        let dialog = h.map_toplevel(&mut portal, "test.portal", 200, 150);
+
+        let (handle, export) = export_x11(&mut h, &mut portal, xid, std::process::id());
+        assert_eq!(handle.len(), 32, "a handle for the X client's own process");
+        import(&mut h, &mut portal, handle, dialog);
+        assert_eq!(h.state.owner(dialog.id), Some(main));
+
+        export.destroy();
+        h.roundtrip(&mut portal);
+        assert_eq!(
+            h.state.owner(dialog.id),
+            None,
+            "revoking the export unparents"
+        );
+    }
+
+    #[test]
+    fn an_x11_window_is_not_exported_for_another_process() {
+        let mut h = Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let Some(x) = h.connect_x11() else {
+            return;
+        };
+        let main = h.map_x11(&x, "test.app", 400, 300);
+        let xid = h
+            .state
+            .win(main)
+            .and_then(|w| w.x11())
+            .expect("X11")
+            .window_id();
+        let mut portal = h.connect_portal();
+        let (handle, _export) = export_x11(&mut h, &mut portal, xid, std::process::id() + 1);
+        assert_eq!(handle, "");
+        let (handle, _export) = export_x11(&mut h, &mut portal, xid + 1, std::process::id());
+        assert_eq!(handle, "", "nor an X window Reprise has no window for");
+    }
+
+    #[test]
+    fn destroying_the_x11_window_unparents_its_import() {
+        let mut h = Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let Some(x) = h.connect_x11() else {
+            return;
+        };
+        let main = h.map_x11(&x, "test.app", 400, 300);
+        let xid = h
+            .state
+            .win(main)
+            .and_then(|w| w.x11())
+            .expect("X11")
+            .window_id();
+        let mut portal = h.connect_portal();
+        let dialog = h.map_toplevel(&mut portal, "test.portal", 200, 150);
+        let (handle, _export) = export_x11(&mut h, &mut portal, xid, std::process::id());
+        import(&mut h, &mut portal, handle, dialog);
+        assert_eq!(
+            h.state.win(dialog.id).and_then(|w| w.parent_handle()),
+            Some(Handle::X11(xid))
+        );
+
+        use x11rb::{connection::Connection, protocol::xproto::ConnectionExt};
+        x.conn().destroy_window(xid).expect("destroy_window");
+        x.conn().flush().expect("X flush");
+        h.until("the import loses its parent", |s| {
+            s.win(dialog.id)
+                .is_some_and(|w| w.parent_handle().is_none())
+        });
     }
 }

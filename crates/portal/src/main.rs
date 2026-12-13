@@ -284,6 +284,11 @@ impl Frontend {
         }
     }
 
+    /// The pid behind the sender the frontend names in request `handle`.
+    pub(crate) async fn requester_pid(&self, handle: &str) -> Option<u32> {
+        trusted::pid_of(self.conn.get()?, &trusted::request_sender(handle)?).await
+    }
+
     /// Whether `name` owns `FRONTEND` as `watch_frontends` last heard.
     pub(crate) fn owns(&self, name: &str) -> bool {
         lock(&self.owner).as_deref() == Some(name)
@@ -1617,6 +1622,7 @@ async fn serve(
             PATH,
             filechooser::FileChooser {
                 frontend: frontend(),
+                link: link.clone(),
             },
         )
         .serve_at(PATH, appchooser::AppChooser::new(frontend()))
@@ -1777,7 +1783,7 @@ fn main() {
     }
     log::info!("serving {BUS_NAME}: source types {source_types}");
     // The compositor's input link backs RemoteDesktop, InputCapture,
-    // GlobalShortcuts, Background and PickColor; without it those interfaces answer
+    // GlobalShortcuts, Background, PickColor and X11 file dialog parents; without it those answer
     // but grant nothing.
     let link = match inputlink::Link::start() {
         Ok(l) => Some(l),

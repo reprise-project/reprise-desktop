@@ -3045,6 +3045,22 @@ impl wc::Dispatch<zxdg_exported_v2::ZxdgExportedV2, ForeignHandle> for ClientSid
     }
 }
 
+impl wc::Dispatch<input_client::reprise_x11_export_v1::RepriseX11ExportV1, ForeignHandle>
+    for ClientSide
+{
+    fn event(
+        _: &mut Self,
+        _: &input_client::reprise_x11_export_v1::RepriseX11ExportV1,
+        ev: input_client::reprise_x11_export_v1::Event,
+        heard: &ForeignHandle,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        let input_client::reprise_x11_export_v1::Event::Handle { handle } = ev;
+        *crate::mutex::lock(heard) = Some(handle);
+    }
+}
+
 /// Set once an xdg-foreign import is told `destroyed`.
 pub type ImportGone = Arc<std::sync::atomic::AtomicBool>;
 

@@ -1,4 +1,4 @@
-//! The long-lived Wayland connection behind RemoteDesktop, InputCapture, GlobalShortcuts, Background, PickColor, Screenshot's Area and Active Window and Clipboard:
+//! The long-lived Wayland connection behind RemoteDesktop, InputCapture, GlobalShortcuts, Background, PickColor, Screenshot's Area and Active Window, Clipboard and FileChooser's X11 parents:
 //! binds `reprise_input_v1`, `zxdg_output_manager_v1` and, when offered, `ext_data_control_manager_v1`,
 //! keeps the zones and the sandboxed apps with a window current, and runs every request on
 //! its own thread. Requests come in over a channel with a socket as the wake-up; capture, shortcuts
@@ -15,6 +15,7 @@ use crate::inputproto::{
     reprise_lock_screen_v1::{self, Reason, RepriseLockScreenV1},
     reprise_sandboxed_v1::{self, RepriseSandboxedV1},
     reprise_shortcuts_v1::{self, RepriseShortcutsV1},
+    reprise_x11_export_v1::{self, RepriseX11ExportV1},
 };
 use reprisekit::raster::Rect;
 use std::collections::{BTreeSet, HashMap, VecDeque};
@@ -143,6 +144,7 @@ enum Cmd {
     PickColor(u32, async_channel::Sender<Option<u32>>),
     PickArea(u32, String, async_channel::Sender<Option<Rect>>),
     ActiveWindow(u32, async_channel::Sender<Option<String>>),
+    ExportX11(u32, u32, u32, async_channel::Sender<Option<String>>),
     DestroyPick(u32),
     LockScreen(
         u32,
@@ -186,6 +188,8 @@ pub struct Link {
     picks: bool,
     /// pick_area and active_window (v13).
     areas: bool,
+    /// export_x11_window (v14).
+    x11_exports: bool,
     lock_screens: bool,
     /// The compositor offered `ext_data_control_manager_v1` and a seat.
     clipboard: bool,
@@ -320,8 +324,9 @@ impl Drop for KeysHandle {
     }
 }
 
-/// One question to the compositor: a colour pick, an area pick or the active window. Dropping it
-/// destroys its object, closing a picker that is still open.
+/// One question to the compositor: a colour pick, an area pick, the active window or an X11
+/// window's export. Dropping it destroys its object, closing a picker that is still open or
+/// revoking the export.
 pub struct PickHandle<T> {
     link: Link,
     id: u32,
@@ -429,13 +434,14 @@ impl Link {
             registry_queue_init::<State>(&conn).map_err(|e| format!("registry: {e}"))?;
         let qh = queue.handle();
         let input: RepriseInputV1 = globals
-            .bind(&qh, 2..=13, ())
+            .bind(&qh, 2..=14, ())
             .map_err(|e| format!("reprise_input_v1: {e}"))?;
         let shortcuts = input.version() >= 3;
         let keys = input.version() >= 4;
         let pointer = input.version() >= 12;
         let picks = input.version() >= 6;
         let areas = input.version() >= 13;
+        let x11_exports = input.version() >= 14;
         let lock_screens = input.version() >= 9;
         let xdg: ZxdgOutputManagerV1 = globals
             .bind(&qh, 3..=3, ())
@@ -506,6 +512,7 @@ impl Link {
             pointer,
             picks,
             areas,
+            x11_exports,
             lock_screens,
             clipboard,
             sandboxed_changes: changed_rx,
@@ -642,6 +649,12 @@ impl Link {
         (self.areas).then(|| self.ask(Cmd::ActiveWindow))
     }
 
+    /// An xdg-foreign handle for X11 window `xid`, live while the handle lives; the answer is
+    /// None unless the window's X client is process `pid`. None before v14.
+    pub fn export_x11(&self, xid: u32, pid: u32) -> Option<PickHandle<String>> {
+        (self.x11_exports).then(|| self.ask(|id, tx| Cmd::ExportX11(id, xid, pid, tx)))
+    }
+
     fn ask<T>(
         &self,
         cmd: impl FnOnce(u32, async_channel::Sender<Option<T>>) -> Cmd,
@@ -749,6 +762,7 @@ enum Pick {
     Color(RepriseColorPickV1, async_channel::Sender<Option<u32>>),
     Area(RepriseAreaPickV1, async_channel::Sender<Option<Rect>>),
     Window(RepriseActiveWindowV1, async_channel::Sender<Option<String>>),
+    X11(RepriseX11ExportV1, async_channel::Sender<Option<String>>),
 }
 
 impl State {
@@ -912,10 +926,15 @@ impl State {
                 let p = self.input.active_window(qh, id);
                 self.picks.insert(id, Pick::Window(p, tx));
             }
+            Cmd::ExportX11(id, xid, pid, tx) => {
+                let p = self.input.export_x11_window(xid, pid, qh, id);
+                self.picks.insert(id, Pick::X11(p, tx));
+            }
             Cmd::DestroyPick(id) => match self.picks.remove(&id) {
                 Some(Pick::Color(p, _)) => p.destroy(),
                 Some(Pick::Area(p, _)) => p.destroy(),
                 Some(Pick::Window(p, _)) => p.destroy(),
+                Some(Pick::X11(p, _)) => p.destroy(),
                 None => {}
             },
             Cmd::LockScreen(id, layout, events, ended) => {
@@ -1463,6 +1482,23 @@ impl Dispatch<RepriseActiveWindowV1, u32> for State {
     }
 }
 
+impl Dispatch<RepriseX11ExportV1, u32> for State {
+    fn event(
+        state: &mut Self,
+        _: &RepriseX11ExportV1,
+        ev: reprise_x11_export_v1::Event,
+        id: &u32,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        let Some(Pick::X11(_, tx)) = state.picks.get(id) else {
+            return;
+        };
+        let reprise_x11_export_v1::Event::Handle { handle } = ev;
+        let _ = tx.try_send(Some(handle).filter(|h| !h.is_empty()));
+    }
+}
+
 impl Dispatch<RepriseLockScreenV1, u32> for State {
     fn event(
         state: &mut Self,
@@ -1941,6 +1977,65 @@ pub(crate) mod tests {
             "a v12 global has no pick_area"
         );
         assert!(link.active_window().is_none(), "nor active_window");
+    }
+
+    /// A v14 compositor that answers the first `export_x11_window` with `handle`; returns the
+    /// window and pid it carried and whether the export was destroyed.
+    fn fake_x11_export(
+        mut theirs: UnixStream,
+        handle: &'static str,
+    ) -> std::thread::JoinHandle<(u32, u32, bool)> {
+        std::thread::spawn(move || {
+            let input = fake_compositor(&mut theirs, 2, 14);
+            theirs
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            let (export, window, pid) = loop {
+                let (object, opcode, body) = request(&mut theirs).unwrap();
+                if (object, opcode) == (input, 14) {
+                    let word =
+                        |i: usize| u32::from_ne_bytes(body[i * 4..i * 4 + 4].try_into().unwrap());
+                    break (word(0), word(1), word(2));
+                }
+            };
+            let mut body = Vec::new();
+            put_string(&mut body, handle);
+            send(&mut theirs, export, 0, &body);
+            let destroyed = std::iter::from_fn(|| request(&mut theirs).ok())
+                .any(|(object, opcode, _)| (object, opcode) == (export, 0));
+            (window, pid, destroyed)
+        })
+    }
+
+    #[test]
+    fn an_x11_export_names_the_window_and_pid_and_lasts_as_long_as_its_handle() {
+        let (ours, theirs) = UnixStream::pair().unwrap();
+        let compositor = fake_x11_export(theirs, "abc");
+        let link = link_on(ours);
+        let export = link.export_x11(0x3a0_0007, 4242).unwrap();
+        assert_eq!(zbus::block_on(export.answer()).as_deref(), Some("abc"));
+        drop(export);
+        assert_eq!(
+            compositor.join().unwrap(),
+            (0x3a0_0007, 4242, true),
+            "dropping the handle destroys the export"
+        );
+        let (link, _hang_up, _fake) = start_with_fake(13);
+        assert!(
+            link.export_x11(1, 1).is_none(),
+            "a v13 global exports no X11 window"
+        );
+    }
+
+    #[test]
+    fn a_refused_x11_export_answers_none() {
+        let (ours, theirs) = UnixStream::pair().unwrap();
+        let compositor = fake_x11_export(theirs, "");
+        let link = link_on(ours);
+        let export = link.export_x11(0x1f, 1).unwrap();
+        assert_eq!(zbus::block_on(export.answer()), None);
+        drop(export);
+        compositor.join().unwrap();
     }
 
     /// The requests `reprise_input_v1` gets until `stop` arrives: opcode and the string at

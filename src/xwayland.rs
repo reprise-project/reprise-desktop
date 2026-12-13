@@ -558,7 +558,7 @@ impl State {
         self.window_for_x11_id(x.window_id())
     }
 
-    fn window_for_x11_id(&self, id: X11Window) -> Option<WindowId> {
+    pub(crate) fn window_for_x11_id(&self, id: X11Window) -> Option<WindowId> {
         self.windows
             .iter()
             .find(|w| w.x11().is_some_and(|x| x.window_id() == id))
@@ -1112,6 +1112,7 @@ impl XwmHandler for State {
         if let Some(w) = self.window_for_x11(&window) {
             self.destroy_window(w);
         }
+        self.unexport_x11(window.window_id());
     }
 
     /// We own the position of a mapped window; only its size is
