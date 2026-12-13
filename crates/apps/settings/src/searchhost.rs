@@ -1,6 +1,6 @@
 //! The search field over the page list: a query shows the pages and link rows it matches and, under
-//! the nav row, opens the first page found; Enter or a press on a found row focuses the control the
-//! query named.
+//! the nav row, opens the best page found as it is typed. Enter opens the best row, a press any found
+//! row, and a page so opened focuses the control the query named.
 
 use crate::SettingsApp;
 use crate::registry::Page;
@@ -10,7 +10,7 @@ use repriseconf::pages::{Hit, links};
 use repriseconf::search::all_words;
 use reprisekit::controls::listview::{self, Rows};
 use reprisekit::controls::metrics::ControlMetrics;
-use reprisekit::controls::pagelist::Filter;
+use reprisekit::controls::pagelist::{Filter, Pick};
 use std::sync::OnceLock;
 
 /// The list's filter for `query` and each page's hit, in `Page::all()` order, with no hit on the
@@ -54,6 +54,19 @@ fn best(hits: &[Option<Hit>]) -> Option<usize> {
     ranked.min().map(|(_, i)| i)
 }
 
+/// The row Enter in the field lands on: the [`best`] page, or a `live` link whose hit ranks better.
+fn best_row(query: &str, hits: &[Option<Hit>], live: impl Fn(usize) -> bool) -> Option<Pick> {
+    let page = best(hits).and_then(|i| Some((hits[i]?.rank(), Pick::Page(i))));
+    let link = links().enumerate().filter(|(k, _)| live(*k));
+    let link = link.filter_map(|(k, p)| Some((p.find(query, &p.label())?.rank(), k)));
+    let link = link.min().map(|(rank, k)| (rank, Pick::Link(k)));
+    match (page, link) {
+        (Some((p, _)), Some((l, pick))) if l < p => Some(pick),
+        (None, Some((_, pick))) => Some(pick),
+        (page, _) => page.map(|(_, pick)| pick),
+    }
+}
+
 /// `filter` with `absent` hidden as well; `None` while it hides nothing.
 fn without(filter: Option<Filter>, absent: &[Page]) -> Option<Filter> {
     if absent.is_empty() {
@@ -73,7 +86,8 @@ impl SettingsApp {
     /// Filter the page list by `query`, leaving out the pages this machine lacks. New rows bring
     /// the open page's row into view, and under the nav row first open the [`best`] page found, the
     /// keyboard staying in the field, or with no page found the page the search began on; the
-    /// same rows again leave the list where it is scrolled.
+    /// same rows again leave the list where it is scrolled. Enter in the field lands on the
+    /// [`best_row`].
     pub(crate) fn search(&mut self, query: &str) -> Reply {
         let found = find(query, &self.absent);
         let filter = without(found.as_ref().map(|(f, _)| f.clone()), &self.absent);
@@ -95,6 +109,11 @@ impl SettingsApp {
         if found.is_none() {
             self.sheet.search_ended();
         }
+        let live = |k: usize| matches!(self.links.rows.get(k), Some(Some(_)));
+        let row = found
+            .as_ref()
+            .and_then(|(_, hits)| best_row(query, hits, live));
+        self.sheet.set_best_found(row);
         self.search_hits = found.map(|(_, hits)| hits).unwrap_or_default();
         Reply::redraw()
     }
@@ -201,6 +220,27 @@ mod tests {
             .unwrap();
         assert!(f.links[power], "Power Options");
         assert_eq!(shown("qzx"), []);
+    }
+
+    #[test]
+    fn enter_lands_on_the_row_whose_hit_ranks_best() {
+        let row = |q: &str| best_row(q, &find(q, &[]).unwrap().1, |_| true);
+        assert_eq!(row("mouse"), Some(Pick::Page(Page::Mouse.index())));
+        let datetime = links()
+            .position(|p| p.id == "reprise-datetime.desktop")
+            .unwrap();
+        assert_eq!(
+            row("date"),
+            Some(Pick::Link(datetime)),
+            "the link's name ranks over a page's keyword"
+        );
+        assert_eq!(row("qzx"), None);
+        let greyed = best_row("date", &find("date", &[]).unwrap().1, |_| false);
+        assert_eq!(
+            greyed,
+            Some(Pick::Page(Page::RegionLanguage.index())),
+            "a greyed link leaves Enter on the best page"
+        );
     }
 
     #[test]

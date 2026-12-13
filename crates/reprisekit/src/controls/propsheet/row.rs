@@ -5,6 +5,7 @@ use crate::controls::breadcrumb::{self, Crumb};
 use crate::controls::form;
 use crate::controls::hosted::Hosted;
 use crate::controls::navrow::{self, Hit};
+use crate::controls::pagelist::Pick;
 use crate::pointer::Shape;
 use crate::raster::{Canvas, Rect};
 use crate::text::TextRenderer;
@@ -162,6 +163,12 @@ impl PropSheet {
             }
         }
         self.open_mut().set_focus(None);
+    }
+
+    /// The row that matches the query best, or `None`: Enter in the search field lands on it
+    /// while it shows, else on the first row shown.
+    pub fn set_best_found(&mut self, pick: Option<Pick>) {
+        self.best_found = pick;
     }
 
     /// The query emptied: the next page a search opens goes into the history again.

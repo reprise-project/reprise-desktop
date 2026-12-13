@@ -237,6 +237,16 @@ impl PropSheet {
         }
     }
 
+    /// Where Enter in the search field lands: the best match's row while it shows and is live,
+    /// else the first row shown.
+    fn best_shown(&self) -> Option<Pick> {
+        let best = self.best_found;
+        match &self.nav {
+            Nav::List(list) if best.is_some_and(|b| list.shows(b) && list.live(b)) => best,
+            _ => self.first_shown(),
+        }
+    }
+
     /// The list takes the keyboard on `pick`: a page opens as a press on its row opens it, a
     /// link takes the list's cursor.
     fn land(&mut self, pick: Pick) -> StripKey {
@@ -408,7 +418,7 @@ impl PropSheet {
                 self.open_mut().focus_edge(false);
                 Some(Event::Redraw)
             }
-            form::Key::Enter if self.search_focused => Some(match self.first_shown() {
+            form::Key::Enter if self.search_focused => Some(match self.best_shown() {
                 _ if self.row.search.text().is_empty() => Event::None,
                 Some(Pick::Link(k)) => Event::Link(k),
                 Some(page) => self.land_key(page),

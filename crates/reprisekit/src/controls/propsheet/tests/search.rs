@@ -555,6 +555,39 @@ fn enter_in_the_field_opens_the_first_row_the_filter_shows() {
 }
 
 #[test]
+fn enter_in_the_field_opens_the_best_row_while_it_shows() {
+    let filtered = |best: Pick| {
+        let mut s = filtered_link_sheet([false, false, true], [true, false]);
+        s.focus_search();
+        s.key(form::Key::Edit(EditKey::Insert("x".into())), None);
+        s.set_best_found(Some(best));
+        s
+    };
+    let mut s = filtered(Pick::Page(2));
+    assert_eq!(s.key(form::Key::Enter, None), Event::Redraw);
+    assert_eq!((s.tabs.open, s.tabs.focused), (2, true));
+    let mut s = filtered(Pick::Page(1));
+    assert_eq!(
+        s.key(form::Key::Enter, None),
+        Event::Link(0),
+        "a hidden row leaves Enter to the first row shown"
+    );
+    let mut s = filtered(Pick::Link(0));
+    assert_eq!(s.key(form::Key::Enter, None), Event::Link(0));
+    let mut s = filtered(Pick::Link(0));
+    grey(&mut s, 0);
+    assert_eq!(
+        s.key(form::Key::Enter, None),
+        Event::Redraw,
+        "a greyed link leaves Enter to the first live row"
+    );
+    assert_eq!(s.tabs.open, 2);
+    let mut s = filtered(Pick::Page(2));
+    s.key(form::Key::Down, None);
+    assert_eq!(cursor(&s), Some(0), "Down still steps onto the first row");
+}
+
+#[test]
 fn down_in_the_field_steps_onto_the_first_shown_row() {
     let mut s = filtered_link_sheet([false, true, false], [false, false]);
     s.focus_search();

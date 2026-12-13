@@ -701,6 +701,9 @@ struct SettingsApp {
     /// The control a page request named, and its page, until [`SettingsApp::take_pending_focus`]
     /// gives it the keyboard; a key, a button press or another page drops it.
     pending_focus: Option<(Page, String)>,
+    /// The open page's row still has to be scrolled into view at the first
+    /// [`SettingsApp::fit_window`], once text size and window size are known.
+    reveal_due: bool,
     /// The nav row's crumbs and the menus it opens, under a look whose glass runs under the
     /// client.
     nav: navhost::NavHost,
@@ -764,8 +767,9 @@ impl SettingsApp {
         let (u, min) = (self.units, self.smallest_sheet());
         let shown = (u.within(size.0), u.within(size.1));
         let size = (shown.0.max(min.0), shown.1.max(min.1));
+        let reveal = std::mem::take(&mut self.reveal_due);
         if size == self.sheet.size && Area::shown(&self.sheet, shown) == self.area() {
-            if !self.sheet.fit(shown) {
+            if !self.sheet.fit(shown) && !reveal {
                 return false;
             }
             // A shorter window shortens the page list too.
@@ -1148,6 +1152,7 @@ impl SettingsApp {
             units: TextUnits::ONE,
             text_size: 100,
             pending_focus: None,
+            reveal_due: true,
             nav: navhost::NavHost::default(),
         };
         app.saved_display_from_config();

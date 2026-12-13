@@ -93,6 +93,18 @@ fn enter_on_a_found_page_row_goes_into_the_page_and_presses_no_ok() {
     assert_eq!(holders(&a), SIDE_LIST, "the page's first stop is its list");
 }
 
+/// Pages earlier in the list hold the word too (Shortcuts holds "mouse", Appearance "taskbar").
+#[test]
+fn enter_opens_the_page_the_query_names_over_earlier_rows() {
+    for (query, page) in [("mouse", Page::Mouse), ("taskbar", Page::Taskbar)] {
+        let (mut a, mut ctx) = (app("search-enter-named"), test_ctx());
+        find(&mut a, &mut ctx, query);
+        assert_eq!(a.search_hits[page.index()], Some(Hit::Label), "{query}");
+        plain_key(&mut a, &ctx, keysym::RETURN);
+        assert_eq!(registry::open(&a.sheet), page, "{query}");
+    }
+}
+
 #[test]
 fn enter_on_a_found_page_already_open_focuses_the_control_it_found() {
     let (mut a, mut ctx) = (app("search-enter-open"), test_ctx());
