@@ -129,6 +129,7 @@ pub fn render_glass_frames() -> Canvas {
                 attention: reprisekit::taskbar::Attention::None,
                 icon: None,
                 glow: None,
+                keep: 0,
             };
             let state = TaskbarState {
                 start_pressed: false,
@@ -496,6 +497,7 @@ pub fn render_glass_task_rows() -> Canvas {
                     crate::interfaces::tray_cell(&theme, TrayArt::Microphone, 16).into()
                 }),
                 glow: None,
+                keep: 0,
             })
             .collect();
         let state = TaskbarState {
@@ -658,6 +660,7 @@ pub fn render_glass_spots() -> Canvas {
                     attention: reprisekit::taskbar::Attention::None,
                     icon: Some(icon.clone().into()),
                     glow: glow(icon),
+                    keep: 0,
                 }
             })
             .collect();

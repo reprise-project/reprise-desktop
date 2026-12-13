@@ -1,7 +1,6 @@
 use std::{borrow::Cow, collections::HashSet, sync::Arc, time::Instant};
 
 use reprisekit::taskbar::{Attention, BarSpan, ClockText};
-use reprisekit::tr;
 use reprisescene::{Input, NodeId, TreeId};
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 
@@ -296,22 +295,19 @@ impl State {
                         attention: Attention::None,
                         icon: name.and_then(|n| quick_icon(icons, n.as_deref(), task_px)),
                         glow: None,
+                        keep: 0,
                     };
                 }
                 let icon = match win(group[0]) {
                     Some(w) => crate::icon::window_icon(icons, index, w, task_px),
                     None => app_icon(icons, index, &apps[group[0]], task_px),
                 };
-                let title = if group.len() == 1 {
-                    (win(group[0]).map(|w| crate::taskbar::task_title(index, w)))
-                        .unwrap_or_default()
+                let (title, keep) = if group.len() == 1 {
+                    let title = win(group[0]).map(|w| crate::taskbar::task_title(index, w));
+                    (title.unwrap_or_default(), 0)
                 } else {
                     let name = crate::taskbar::group_name(index, &apps[group[0]]);
-                    tr!(
-                        "bar-group-title",
-                        name = name,
-                        count = group.len().to_string()
-                    )
+                    crate::taskbar::group_title(&name, group.len())
                 };
                 TaskEntry {
                     title,
@@ -324,6 +320,7 @@ impl State {
                         }),
                     glow: glow_of(&icon),
                     icon,
+                    keep,
                 }
             })
             .collect();

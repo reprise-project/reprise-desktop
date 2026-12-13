@@ -242,7 +242,8 @@ pub fn draw_taskbar(
             if let Some((_, (x, _))) = badge {
                 label = crate::taskbar::label_before_badge(label, x, s);
             }
-            let title = text.ellipsize_showing(&task.title, label.width, pressed, size);
+            let title =
+                text.ellipsize_showing_keeping(&task.title, task.keep, label.width, pressed, size);
             title.map(|t| (label, t))
         });
         let icon_x = match label {

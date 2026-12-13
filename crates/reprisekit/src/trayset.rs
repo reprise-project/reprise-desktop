@@ -262,7 +262,7 @@ impl TraySet {
                 Updates::LogOff => vec![on(&self.log_off)],
             },
             TrayArt::Eject => vec![on(&self.usb_stick), on(&self.badge_check)],
-            TrayArt::StickyKeys { held } => {
+            TrayArt::StickyKeys { held, locked } => {
                 const BITS: [u32; 4] = [1, 1 << 2, 1 << 3, 1 << 6];
                 let mut out = vec![on(&self.sticky)];
                 out.extend(
@@ -270,6 +270,9 @@ impl TraySet {
                         .filter(|(bit, _)| held & **bit != 0)
                         .map(|(_, s)| on(s)),
                 );
+                if locked {
+                    out.push(on(&self.badge_lock));
+                }
                 out
             }
             TrayArt::MouseKeys { pick, held, paused } => {
@@ -527,8 +530,24 @@ mod tests {
                 },
             ),
             (
-                TrayArt::StickyKeys { held: 0 },
-                TrayArt::StickyKeys { held: 1 },
+                TrayArt::StickyKeys {
+                    held: 0,
+                    locked: false,
+                },
+                TrayArt::StickyKeys {
+                    held: 1,
+                    locked: false,
+                },
+            ),
+            (
+                TrayArt::StickyKeys {
+                    held: 1,
+                    locked: false,
+                },
+                TrayArt::StickyKeys {
+                    held: 1,
+                    locked: true,
+                },
             ),
             (
                 TrayArt::Displays { warm: false },

@@ -452,6 +452,7 @@ fn glass_scale2_bars(c: &mut Canvas, rows: &[reprisekit::glass::Settings], top: 
             attention: reprisekit::taskbar::Attention::None,
             glow: Some(Color::rgb(0xD0, 0x40, 0x30)),
             icon: Some(icon.into()),
+            keep: 0,
         };
         let state = TaskbarState {
             start_pressed: false,
@@ -590,6 +591,7 @@ fn render_glass_dark_bar(theme: &Theme) -> Canvas {
         attention: reprisekit::taskbar::Attention::None,
         icon: None,
         glow: None,
+        keep: 0,
     };
     let state = TaskbarState {
         start_pressed: false,

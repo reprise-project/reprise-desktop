@@ -1939,6 +1939,19 @@ fn a_closed_menu_takes_no_input_and_fades_out_on_its_output_then_goes() {
 }
 
 #[test]
+fn the_log_off_box_greys_the_screen_without_the_menu_that_opened_it() {
+    let mut h = fading("fade", false);
+    h.state.open_desktop_menu((300, 300));
+    let tree = h.state.menus[0].tree;
+    settle(&mut h);
+    h.state.close_menu();
+    h.state.run_action(&crate::config::Action::LogOff, 0);
+    assert_eq!(h.state.dialogs.views.len(), 1, "the Log Off box");
+    assert!(h.state.popup_fades.leaving().is_empty());
+    assert_eq!(h.state.scene.opacity(tree), None, "the closed menu is gone");
+}
+
+#[test]
 fn a_menu_opened_again_during_its_fade_out_fades_back_in_from_where_it_got() {
     let mut h = fading("slide", false);
     h.state.open_desktop_menu((300, 300));

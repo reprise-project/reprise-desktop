@@ -518,6 +518,7 @@ fn drawn_rows(theme: &Theme, rows: i32, s: i32) -> crate::raster::Canvas {
                 attention: Attention::None,
                 icon: None,
                 glow: None,
+                keep: 0,
             })
             .collect(),
         clock: clock_for(&l),

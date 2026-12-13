@@ -59,6 +59,7 @@ pub fn draw(c: &mut Canvas, theme: &Theme, text: &TextRenderer, r: Rect) {
         attention: reprisekit::taskbar::Attention::None,
         icon: None,
         glow: None,
+        keep: 0,
     };
     let state = TaskbarState {
         start_pressed: false,

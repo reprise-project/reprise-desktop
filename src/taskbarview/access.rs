@@ -36,14 +36,7 @@ impl State {
             many => {
                 let name = crate::taskbar::group_name(&self.app_index, &many[0].app_id());
                 let active = many.iter().any(|w| live(w));
-                Some((
-                    reprisekit::tr!(
-                        "bar-group-title",
-                        name = name,
-                        count = many.len().to_string()
-                    ),
-                    active,
-                ))
+                Some((crate::taskbar::group_title(&name, many.len()).0, active))
             }
         }
     }

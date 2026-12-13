@@ -1238,6 +1238,7 @@ pub fn page_desk(
                 attention: reprisekit::taskbar::Attention::None,
                 icon: None,
                 glow: None,
+                keep: 0,
             },
             TaskEntry {
                 title: "A window with a title too long for its button".into(),
@@ -1245,6 +1246,7 @@ pub fn page_desk(
                 attention: reprisekit::taskbar::Attention::None,
                 icon: None,
                 glow: None,
+                keep: 0,
             },
             TaskEntry {
                 title: "Explorer".into(),
@@ -1252,6 +1254,7 @@ pub fn page_desk(
                 attention: reprisekit::taskbar::Attention::None,
                 icon: None,
                 glow: None,
+                keep: 0,
             },
         ];
         let state = TaskbarState {

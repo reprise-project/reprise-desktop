@@ -81,7 +81,8 @@ impl Aid {
         }
     }
 
-    fn what(self) -> String {
+    /// What the aid does; `paused` while MouseKeys waits for Num Lock.
+    fn what(self, paused: bool) -> String {
         let key = shown_chord;
         match self {
             Aid::StickyKeys => tr!(
@@ -94,21 +95,30 @@ impl Aid {
             Aid::SlowKeys => tr!("misc-aid-slow-what"),
             Aid::MouseKeys => tr!(
                 "misc-aid-mouse-what",
+                state = if paused { "paused" } else { "active" },
                 ctrl = key("Ctrl"),
-                shift = key("Shift")
+                shift = key("Shift"),
+                num_lock = key("Num Lock")
             ),
         }
     }
 }
 
-/// The balloon after `aid` was turned on or off: summary and body. `shortcuts`: the
-/// `[accessibility] shortcuts` switch, without which the body names no shortcut. `settings`:
-/// whether a click on the balloon can open Settings.
-fn switched_notice(aid: Aid, on: bool, shortcuts: bool, settings: bool) -> (String, String) {
+/// The balloon after `aid` was turned on or off: summary and body. `paused`: MouseKeys waits
+/// for Num Lock. `shortcuts`: the `[accessibility] shortcuts` switch, without which the body
+/// names no shortcut. `settings`: whether a click on the balloon can open Settings.
+fn switched_notice(
+    aid: Aid,
+    on: bool,
+    paused: bool,
+    shortcuts: bool,
+    settings: bool,
+) -> (String, String) {
     let keys = aid.shortcut_keys();
+    let what = || aid.what(paused);
     let body = match (on, shortcuts) {
-        (true, true) => tr!("misc-aid-on-body-shortcut", what = aid.what(), keys = keys),
-        (true, false) => aid.what(),
+        (true, true) => tr!("misc-aid-on-body-shortcut", what = what(), keys = keys),
+        (true, false) => what(),
         (false, true) => tr!("misc-aid-off-body-shortcut", keys = keys),
         (false, false) if settings => tr!("misc-aid-off-body-settings"),
         (false, false) => String::new(),
@@ -727,7 +737,9 @@ impl State {
     pub fn aid_switched(&mut self, aid: Aid, on: bool) {
         let settings = !self.env.refuses_programs;
         let shortcuts = self.config.accessibility.shortcuts;
-        let (summary, body) = switched_notice(aid, on, shortcuts, settings);
+        let num_lock = crate::mousekeys::num_lock(self);
+        let paused = aid == Aid::MouseKeys && self.key_input.mouse_keys.model.paused(num_lock);
+        let (summary, body) = switched_notice(aid, on, paused, shortcuts, settings);
         if settings {
             let argv = aid.settings_argv().iter().map(Into::into).collect();
             crate::notifyview::notice_opening(
@@ -1388,27 +1400,39 @@ mod tests {
             ),
             (Aid::MouseKeys, "Left Alt+left Shift+Num Lock"),
         ] {
-            let (summary, body) = switched_notice(aid, true, true, true);
+            let (summary, body) = switched_notice(aid, true, false, true, true);
             assert_eq!(summary, format!("{} is on", aid.name()));
-            assert!(body.starts_with(&aid.what()), "{body}");
+            assert!(body.starts_with(&aid.what(false)), "{body}");
             assert!(body.ends_with(&format!("{keys} turns it off.")), "{body}");
-            let (summary, body) = switched_notice(aid, false, true, true);
+            let (summary, body) = switched_notice(aid, false, false, true, true);
             assert_eq!(summary, format!("{} is off", aid.name()));
             assert_eq!(body, format!("{keys} turns it on again."));
         }
     }
 
     #[test]
+    fn mouse_keys_waiting_for_num_lock_says_to_press_it() {
+        let (_, body) = switched_notice(Aid::MouseKeys, true, true, true, true);
+        assert_eq!(
+            body,
+            "Press Num Lock to start: the keypad then moves the pointer. Hold Ctrl to go faster \
+             or Shift to creep. Left Alt+left Shift+Num Lock turns it off."
+        );
+        let (_, body) = switched_notice(Aid::MouseKeys, true, false, true, true);
+        assert!(body.starts_with("The keypad moves the pointer."), "{body}");
+    }
+
+    #[test]
     fn with_the_shortcuts_off_the_notice_names_no_shortcut() {
-        let (_, on) = switched_notice(Aid::StickyKeys, true, false, true);
-        assert_eq!(on, Aid::StickyKeys.what());
-        let (_, off) = switched_notice(Aid::StickyKeys, false, false, true);
+        let (_, on) = switched_notice(Aid::StickyKeys, true, false, false, true);
+        assert_eq!(on, Aid::StickyKeys.what(false));
+        let (_, off) = switched_notice(Aid::StickyKeys, false, false, false, true);
         assert_eq!(off, "Click here to turn it on again in Settings.");
     }
 
     #[test]
     fn without_settings_the_off_notice_has_no_body() {
-        let (summary, off) = switched_notice(Aid::StickyKeys, false, false, false);
+        let (summary, off) = switched_notice(Aid::StickyKeys, false, false, false, false);
         assert_eq!((summary.as_str(), off.as_str()), ("StickyKeys is off", ""));
     }
 

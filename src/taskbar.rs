@@ -546,6 +546,7 @@ pub fn dialog_entry(
         attention: reprisekit::taskbar::Attention::None,
         icon,
         glow: None,
+        keep: 0,
     }
 }
 
@@ -1165,7 +1166,7 @@ impl WindowListRow {
 }
 
 /// A grouped task button's window list: the windows' `titles`, then below a separator Recent Files
-/// (a submenu, when the program has `recent` files), Minimize Group, Move to desktop (a submenu with
+/// (a submenu, when the program has `recent` files), Minimize Group, Move to Desktop (a submenu with
 /// more than one of `desktops`) and Close Group. Returns the rows and, parallel to them, what each
 /// does (None at the separator).
 pub fn window_list(
@@ -1186,7 +1187,8 @@ pub fn window_list(
     items.push(MenuItem::entry(tr!("bar-group-minimize")));
     rows.push(Some(WindowListRow::Minimize));
     if desktops > 1 {
-        items.push(MenuItem::entry(tr!("bar-move-to-desktop")).submenu(true));
+        let label = tr!("start-win-move-to-desktop");
+        items.push(MenuItem::item(&label).submenu(true));
         rows.push(Some(WindowListRow::MoveToMenu));
     }
     items.push(MenuItem::entry(tr!("bar-group-close")));
@@ -1237,6 +1239,14 @@ pub fn group_name(index: &[reprisefs::apps::AppEntry], app_id: &str) -> String {
     } else {
         base.to_string()
     }
+}
+
+/// A grouped task button's label for `count` windows of `name`, and how many bytes at its end
+/// follow the name: a cut shortens the name and keeps the count ([`TaskEntry::keep`]).
+pub fn group_title(name: &str, count: usize) -> (String, usize) {
+    let title = tr!("bar-group-title", name = name, count = count.to_string());
+    let keep = (title.rfind(name)).map_or(0, |at| title.len() - at - name.len());
+    (title, keep)
 }
 
 /// Local time as the LC_TIME locale's short time ("3:39 PM" or "15:39"). `main` sets LC_TIME from the environment.

@@ -101,6 +101,7 @@ fn art(state: &State, b: Builtin) -> Option<TrayArt> {
             let f = &state.key_input.aids.filter;
             TrayArt::StickyKeys {
                 held: f.latched() | f.locked(),
+                locked: f.locked() != 0,
             }
         }
         Builtin::MouseKeys => {

@@ -97,6 +97,27 @@ fn ellipsize_showing_gives_up_below_its_least_characters() {
 }
 
 #[test]
+fn ellipsize_showing_keeping_cuts_the_name_and_keeps_the_count() {
+    let r = TextRenderer::load(&FontConfig::default());
+    let w = |s: &str| r.measure(s, false, 11);
+    let title = "Explorer (4)";
+    let cut = |width| {
+        (r.ellipsize_showing_keeping(title, " (4)".len(), width, false, 11))
+            .map(|c| c.text.into_owned())
+    };
+    assert_eq!(cut(w(title)).as_deref(), Some(title));
+    assert_eq!(cut(w("Expl... (4)")).as_deref(), Some("Expl... (4)"));
+    assert_eq!(cut(w("Ex... (4)")).as_deref(), Some("Ex... (4)"));
+    let narrow = w("Ex... (4)") - 1;
+    assert_eq!(
+        cut(narrow),
+        (r.ellipsize_showing(title, narrow, false, 11)).map(|c| c.text.into_owned()),
+        "with one letter of the name left the count gives way"
+    );
+    assert_eq!(cut(w("...")), None, "nor do the dots alone");
+}
+
+#[test]
 fn ellipsize_keeping_cuts_before_the_kept_end_then_from_the_start() {
     let r = TextRenderer::load(&FontConfig::default());
     let w = |s: &str| r.measure(s, false, 11);

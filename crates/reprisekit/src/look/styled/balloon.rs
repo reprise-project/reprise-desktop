@@ -200,16 +200,18 @@ fn kept_mask(key: ShadowKey, make: impl FnOnce() -> Vec<u8>) -> Rc<[u8]> {
     })
 }
 
-pub fn draw_close(st: &Style, b: &BalloonLook, c: &mut Canvas, r: Rect, hot: bool, s: i32) {
+/// The close box `r` and its cross, each cross pixel `u` device px (the scale times the text's
+/// growth for small controls).
+pub fn draw_close(st: &Style, b: &BalloonLook, c: &mut Canvas, r: Rect, hot: bool, s: i32, u: i32) {
     if hot && st.part(Part::BalloonClose).is_some() {
         st.draw(c, r, Part::BalloonClose, State::Hot, s);
     }
     let ink = if hot { b.cross_ink.1 } else { b.cross_ink.0 };
-    let (cx, cy) = (r.x + b.cross_at.0 * s, r.y + b.cross_at.1 * s);
+    let (cx, cy) = (r.x + b.cross_at.0 * u, r.y + b.cross_at.1 * u);
     for (y, bits) in b.cross.iter().enumerate() {
         for x in 0..16 {
             if bits >> x & 1 == 1 {
-                c.fill_rect(Rect::new(cx + x * s, cy + y as i32 * s, s, s), ink);
+                c.fill_rect(Rect::new(cx + x * u, cy + y as i32 * u, u, u), ink);
             }
         }
     }
