@@ -62,6 +62,7 @@ pub const COBALT: Scheme = Scheme {
         task_link: Color::rgb(0x00, 0x0B, 0x35),
         task_link_hot: Color::rgb(0x00, 0x3F, 0x96),
         track_tick: Color::rgb(0xA1, 0xA1, 0x92),
+        workspace: Color::rgb(0xA7, 0xA6, 0xAA),
     },
     metrics: Metrics {
         frame: 4,

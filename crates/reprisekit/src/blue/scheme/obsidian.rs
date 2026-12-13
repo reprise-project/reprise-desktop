@@ -61,6 +61,7 @@ pub const OBSIDIAN: Scheme = Scheme {
         task_link: Color::rgb(0x1E, 0x2D, 0x3B),
         task_link_hot: Color::rgb(0x29, 0x6D, 0xC1),
         track_tick: Color::rgb(0xA1, 0xA1, 0x92),
+        workspace: Color::rgb(0xA7, 0xA6, 0xAA),
     },
     metrics: Metrics {
         frame: 4,

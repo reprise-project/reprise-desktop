@@ -171,6 +171,7 @@ impl Builtin {
     pub fn resolve(self, hue: u16, dark: bool) -> Builtin {
         let variant = match (self.variant, self.design, dark) {
             (Variant::Glass, Design::Flow, true) => Variant::Named("night"),
+            (Variant::Named("blue"), Design::Tarn, true) => Variant::Named("night"),
             (Variant::Glass, _, _) => Variant::Hue {
                 hue: hue % 360,
                 dark,

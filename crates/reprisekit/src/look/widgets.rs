@@ -708,7 +708,7 @@ fn perf_look(p: &Paint) -> crate::perfart::PerfLook {
 
 /// A month calendar's weekday band in `r`; returns the ink of the day
 /// letters: the style's band part and text colour, else Classic's button
-/// shadow band with face-coloured letters.
+/// shadow band with [`classic::widgets::calendar_letters`].
 pub fn draw_calendar_band(c: &mut Canvas, p: &Paint, r: Rect, enabled: bool) -> Color {
     let state = if enabled {
         State::Normal
@@ -724,7 +724,7 @@ pub fn draw_calendar_band(c: &mut Canvas, p: &Paint, r: Rect, enabled: bool) -> 
             .unwrap_or(p.cs.button_face);
     }
     c.fill_rect(r, p.cs.button_shadow);
-    p.cs.button_face
+    classic::widgets::calendar_letters(p.cs)
 }
 
 /// A group box title's ink: the style's group box label colour, else `button_text`.

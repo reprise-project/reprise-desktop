@@ -61,6 +61,7 @@ pub const NAVY: Scheme = Scheme {
         task_link: Color::rgb(0x20, 0x53, 0xC2),
         task_link_hot: Color::rgb(0x3D, 0x81, 0xFF),
         track_tick: Color::rgb(0x9E, 0x9F, 0x8F),
+        workspace: Color::rgb(0xAA, 0xA7, 0x96),
     },
     metrics: Metrics {
         frame: 4,

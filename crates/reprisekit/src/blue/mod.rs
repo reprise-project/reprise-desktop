@@ -283,6 +283,7 @@ fn build(v: Tone, scale: i32) -> Style {
     .with_flat_menus()
     .with_hung_veil(frame::HUNG_VEIL)
     .with_desktop_label_edge(DESKTOP_LABEL_EDGE)
+    .with_workspace([inks.workspace; 2])
     .with_painted_group(&[Part::MenuFrame, Part::MenuItem], move || {
         menus::parts(v.scheme(), scale)
     })
@@ -940,5 +941,33 @@ mod tests {
             crate::pins::skip!(face "Trebuchet MS");
         }
         assert_eq!(t.measure("My Computer", spec.bold, spec.size_px), 81);
+    }
+
+    #[test]
+    fn a_programs_work_area_is_the_shadow_grey_in_light_and_below_the_window_in_dark() {
+        use crate::look::widgets::draw_workspace;
+        use crate::raster::{Canvas, Rect};
+        for v in Variant::ALL {
+            for dark in [false, true] {
+                let theme = crate::interfaces::blue_theme_in(v, dark);
+                let mut c = Canvas::new(8, 8);
+                draw_workspace(&mut c, &theme.paint(), Rect::new(0, 0, 8, 8));
+                let got = c.get(4, 4);
+                let cs = &theme.colors;
+                if dark {
+                    let lum = |argb: u32| {
+                        crate::theme::Color::rgb((argb >> 16) as u8, (argb >> 8) as u8, argb as u8)
+                            .luminance()
+                    };
+                    assert!(
+                        lum(got) <= cs.window.luminance(),
+                        "{v:?} dark: the work area {got:08X} lies at or below the window {:?}",
+                        cs.window
+                    );
+                } else {
+                    assert_eq!(got, cs.button_shadow.argb(), "{v:?} light: the shadow grey");
+                }
+            }
+        }
     }
 }

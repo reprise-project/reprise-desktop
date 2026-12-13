@@ -61,6 +61,7 @@ pub const OLIVE: Scheme = Scheme {
         task_link: Color::rgb(0x51, 0x63, 0x2C),
         task_link_hot: Color::rgb(0x69, 0x8E, 0x1C),
         track_tick: Color::rgb(0x9E, 0x9F, 0x8F),
+        workspace: Color::rgb(0xAA, 0xA7, 0x96),
     },
     metrics: Metrics {
         frame: 4,

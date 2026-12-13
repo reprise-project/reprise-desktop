@@ -8,7 +8,7 @@
 use crate::art::glyph::Glyph;
 use crate::classic::trackbar::draw_thumb;
 use crate::classic::widgets::{
-    Arrow, CLOSE_H, CLOSE_W, CheckState, RADIO, draw_arrow_h, draw_arrow_v, draw_bullet,
+    Arrow, CLOSE_H, CLOSE_W, CheckState, RADIO, dark_face, draw_arrow_h, draw_arrow_v, draw_bullet,
     draw_caption_button, draw_check, draw_checkbox_disabled, draw_checkbox_held, draw_list_check,
     draw_radio, draw_radio_disabled,
 };
@@ -122,6 +122,9 @@ fn fills(
         ("thin_raised", stack(&edge_rings(cs, EdgeStyle::ThinRaised))),
         ("thin_sunken", stack(&edge_rings(cs, EdgeStyle::ThinSunken))),
         ("etched", stack(&etched_rings(cs))),
+        // Greyed text as `greyed_passes` draws it: etched on a light face, `gray_text` on a dark one.
+        ("greyed", greyed_ink(cs).into()),
+        ("greyed_etch", greyed_etch(cs).into()),
         (
             "pressed",
             stack(&[
@@ -146,6 +149,20 @@ fn fills(
         (name, text)
     }));
     v
+}
+
+fn greyed_ink(cs: &ColorScheme) -> &'static str {
+    match dark_face(cs) {
+        true => "@insensitive_fg_color",
+        false => "@reprise_shadow",
+    }
+}
+
+fn greyed_etch(cs: &ColorScheme) -> &'static str {
+    match dark_face(cs) {
+        true => "none",
+        false => "1px 1px @reprise_hilight",
+    }
 }
 
 /// The sheet's scale trough height, which does not grow with the text.
@@ -1704,5 +1721,44 @@ mod tests {
         }
         assert_eq!(got.len(), 2 * 11);
         crate::pins::check("classic/gtk_parts", &got);
+    }
+
+    #[test]
+    fn greyed_text_is_etched_on_a_light_face_and_plain_grey_text_on_a_dark_one() {
+        let selectors = [
+            "label:disabled, label:disabled:backdrop {",
+            "button.flat:disabled, button.flat:backdrop:disabled {",
+        ];
+        for (name, cs) in crate::schemes::SCHEMES {
+            let dark = cs.button_face.luminance() <= 0.18;
+            for css in [bevels(cs, TextUnits::ONE), gtk4_bevels(cs, TextUnits::ONE)] {
+                for selector in selectors {
+                    let r = rule(&css, selector);
+                    let (ink, etch) = match dark {
+                        true => ("@insensitive_fg_color", false),
+                        false => ("@reprise_shadow", true),
+                    };
+                    assert!(
+                        r.contains(&format!("color: {ink};")),
+                        "{name} {selector} is {ink}: {r}"
+                    );
+                    assert!(
+                        etch || !r.contains("@reprise_hilight"),
+                        "{name} {selector} etched only on a light face: {r}"
+                    );
+                }
+                let label = rule(&css, selectors[0]);
+                assert_eq!(
+                    label.contains("text-shadow: 1px 1px @reprise_hilight;"),
+                    !dark,
+                    "{name}: a greyed label is etched on a light face: {label}"
+                );
+                assert_eq!(
+                    css.matches("color: @reprise_shadow;").count() == 0,
+                    dark,
+                    "{name}: no greyed text in the shadow colour on a dark face"
+                );
+            }
+        }
     }
 }

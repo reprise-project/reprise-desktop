@@ -96,16 +96,16 @@ headerbar stackswitcher button:disabled:checked, headerbar stackswitcher button:
 .titlebar:not(headerbar) button.toggle:backdrop:disabled:checked,
 button.suggested-action:disabled, button.destructive-action:disabled,
 headerbar button:disabled, .titlebar button:disabled {
-  color: @reprise_shadow;
+  color: %greyed%;
   background-color: @theme_bg_color;
   background-image: none;
   box-shadow: %raised%;
-  text-shadow: 1px 1px @reprise_hilight;
-  -gtk-icon-shadow: 1px 1px @reprise_hilight;
+  text-shadow: %greyed_etch%;
+  -gtk-icon-shadow: %greyed_etch%;
   -gtk-icon-effect: none;
 }
 button:disabled label, button:backdrop:disabled label,
-headerbar button:disabled label, .titlebar button:disabled label { color: @reprise_shadow; }
+headerbar button:disabled label, .titlebar button:disabled label { color: %greyed%; }
 button.flat, button.flat:backdrop, button.flat:disabled, button.flat:backdrop:disabled,
 button.sidebar-button, notebook > header > tabs > arrow {
   color: @theme_fg_color;
@@ -113,7 +113,7 @@ button.sidebar-button, notebook > header > tabs > arrow {
   background-image: none;
   box-shadow: none;
 }
-button.flat:disabled, button.flat:backdrop:disabled { color: @reprise_shadow; }
+button.flat:disabled, button.flat:backdrop:disabled { color: %greyed%; }
 button.flat:hover, button.sidebar-button:hover, notebook > header > tabs > arrow:hover {
   color: @theme_fg_color;
   background-image: none;
@@ -186,8 +186,8 @@ button.link, button.link:hover, button.link:active, button:link, button:visited 
 }
 
 label:disabled, label:disabled:backdrop {
-  color: @reprise_shadow;
-  text-shadow: 1px 1px @reprise_hilight;
+  color: %greyed%;
+  text-shadow: %greyed_etch%;
 }
 .view label:disabled, row label:disabled, tooltip label:disabled,
 headerbar label:disabled, .titlebar label:disabled { text-shadow: none; }
@@ -416,8 +416,8 @@ menu:backdrop, .menu:backdrop, .context-menu:backdrop {
 menu menuitem, .menu menuitem, .context-menu menuitem { min-height: 13px; padding: 2px 6px; }
 menu menuitem:disabled, .menu menuitem:disabled, .context-menu menuitem:disabled,
 menu menuitem:disabled:backdrop, .menu menuitem:disabled:backdrop, .context-menu menuitem:disabled:backdrop {
-  color: @reprise_shadow;
-  text-shadow: 1px 1px @reprise_hilight;
+  color: %greyed%;
+  text-shadow: %greyed_etch%;
 }
 menu menuitem accelerator, .menu menuitem accelerator { color: inherit; }
 menu menuitem check, .menu menuitem check, .context-menu menuitem check,
