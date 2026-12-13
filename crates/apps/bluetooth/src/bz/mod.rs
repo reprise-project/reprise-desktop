@@ -27,6 +27,8 @@ pub struct Snapshot {
     pub devices: Vec<Device>,
     /// None on a machine with no radio switch.
     pub airplane: Option<reprisebus::airplane::Mode>,
+    /// BlueZ is not installed: `org.bluez` has no owner and no service file.
+    pub no_bluez: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -318,7 +320,7 @@ pub fn fold(objects: &Objects) -> Snapshot {
     Snapshot {
         adapter: Some(adapter),
         devices,
-        airplane: None,
+        ..Snapshot::default()
     }
 }
 

@@ -474,7 +474,14 @@ impl Defaults {
     /// its first type, and its default if that is not one of them. With
     /// the default's place among them.
     pub fn offer(&self, k: &Kind) -> (Vec<usize>, Option<usize>) {
-        let mime = k.types[0];
+        let (offer, current) = self.openers(k.types[0]);
+        let at = current.and_then(|c| offer.iter().position(|&i| i == c));
+        (offer, at)
+    }
+
+    /// The programs that open `mime`, by name: the shown ones that declare it, and its default;
+    /// with the default.
+    fn openers(&self, mime: &str) -> (Vec<usize>, Option<usize>) {
         let current = self.current(mime);
         let mut offer: Vec<usize> = (0..self.apps.len())
             .filter(|&i| {
@@ -485,15 +492,14 @@ impl Defaults {
             .collect();
         offer.sort_by_key(|&i| (self.apps[i].name.to_lowercase(), i));
         offer.dedup();
-        let at = current.and_then(|c| offer.iter().position(|&i| i == c));
-        (offer, at)
+        (offer, current)
     }
 
     /// The combo's rows for kind `k` and the picked one: "(None)" first
-    /// while its type has no program.
+    /// while its type has no program. Two programs of a name show their ids.
     pub fn kind_rows(&self, k: &Kind) -> (Vec<String>, usize) {
         let (offer, at) = self.offer(k);
-        let names = offer.iter().map(|&i| self.apps[i].name.clone());
+        let names = reprisefs::apps::shown_names(&self.apps, &offer).into_iter();
         match at {
             Some(at) => (names.collect(), at),
             None => (
@@ -584,10 +590,19 @@ impl Defaults {
             .collect();
     }
 
+    /// The name of `mime`'s default program, with its id when another program that opens the type
+    /// has the name.
     pub fn program_name(&self, mime: &str) -> String {
-        self.current(mime)
-            .map(|i| self.apps[i].name.clone())
-            .unwrap_or_default()
+        let (openers, current) = self.openers(mime);
+        let Some(c) = current else {
+            return String::new();
+        };
+        let names: Vec<&str> = openers
+            .iter()
+            .map(|&i| self.apps[i].name.as_str())
+            .collect();
+        let app = &self.apps[c];
+        reprisekit::controls::openwith::told_apart(&app.name, app.id.stem(), &names)
     }
 
     pub fn type_at(&self, row: usize) -> Option<&FileType> {
@@ -999,6 +1014,58 @@ pub(crate) mod tests {
             id_of(&d, "application/pdf").as_deref(),
             Some("reprise-docview.desktop")
         );
+    }
+
+    #[test]
+    fn two_programs_of_a_name_show_their_ids_in_the_combo_and_the_type_list() {
+        let pdf = &["application/pdf"];
+        let apps = vec![
+            app(
+                "reprise-docview.desktop",
+                "Document Viewer",
+                "x %f",
+                pdf,
+                &[],
+            ),
+            app(
+                "org.gnome.Papers.desktop",
+                "Document Viewer",
+                "y %f",
+                pdf,
+                &[],
+            ),
+            app("browser.desktop", "Browser", "browser %u", pdf, &[]),
+        ];
+        let desktop = "[Default Applications]\napplication/pdf=org.gnome.Papers.desktop\n";
+        let lists = vec![String::new(), String::new(), desktop.into()];
+        let mut d = Defaults::new(
+            apps,
+            MimeTree::default(),
+            lists,
+            1,
+            &HashMap::new(),
+            &|_| None,
+        );
+        let (rows, at) = d.kind_rows(kind("dp_documents"));
+        assert_eq!(
+            rows,
+            [
+                "Browser",
+                "Document Viewer (reprise-docview)",
+                "Document Viewer (org.gnome.Papers)"
+            ]
+        );
+        assert_eq!(at, 2);
+        assert_eq!(
+            d.program_name("application/pdf"),
+            "Document Viewer (org.gnome.Papers)"
+        );
+        assert!(d.pick(kind("dp_documents"), 1));
+        assert_eq!(
+            id_of(&d, "application/pdf").as_deref(),
+            Some("reprise-docview.desktop")
+        );
+        assert_eq!(d.program_name("text/plain"), "");
     }
 
     #[test]

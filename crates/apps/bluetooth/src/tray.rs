@@ -165,7 +165,7 @@ mod tests {
                     ..Device::default()
                 })
                 .collect(),
-            airplane: None,
+            ..Snapshot::default()
         }
     }
 

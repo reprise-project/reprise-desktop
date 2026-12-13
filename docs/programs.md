@@ -194,7 +194,7 @@ Runs on first login (`Start > Programs > Accessories > Welcome`) to pick interfa
 
 ## Import from Another Desktop
 
-Open from Accessories, Settings > Backup or Welcome to read GNOME (`dconf dump /`) or Plasma (`~/.config`) settings read-only and write checked entries into `config.toml`.
+Open from Accessories, Settings > Backup or Welcome to read GNOME (`dconf dump /`) or Plasma (`~/.config`) settings read-only and write checked entries into `config.toml`. When GNOME left settings but the `dconf` program is missing, it names the package to install.
 
 | Source setting | Reprise target |
 | --- | --- |

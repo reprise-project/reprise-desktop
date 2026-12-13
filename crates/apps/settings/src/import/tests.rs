@@ -654,3 +654,24 @@ fn a_plasma_file_that_is_a_fifo_reads_as_none() {
     assert!(made.success());
     assert!(plasma::settings(&dir, "/home/sam").is_empty());
 }
+
+#[test]
+fn gnome_settings_without_the_dconf_program_name_its_package() {
+    let dir = scratch("nodconf");
+    let found = |dump| read(&dir, "/home/sam", dump, "dconf-cli");
+    let none = found(Err(Unread::NoProgram));
+    assert!(none.desktops.is_empty());
+    assert_eq!(none.dconf_missing, None, "an account GNOME never used");
+    std::fs::create_dir_all(dir.join("dconf")).unwrap();
+    std::fs::write(dir.join("dconf/user"), "GVariant").unwrap();
+    let unread = found(Err(Unread::NoProgram));
+    assert!(unread.desktops.is_empty());
+    assert_eq!(unread.dconf_missing, Some("dconf-cli"));
+    assert_eq!(found(Err(Unread::Failed)).dconf_missing, None);
+    let dump = "[org/gnome/desktop/peripherals/mouse]\nnatural-scroll=true\n";
+    let read_back = found(Ok(dump.into()));
+    assert_eq!(read_back.dconf_missing, None);
+    assert_eq!(read_back.desktops.len(), 1);
+    assert_eq!(read_back.desktops[0].0, "GNOME");
+    let _ = std::fs::remove_dir_all(&dir);
+}
