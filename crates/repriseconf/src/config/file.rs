@@ -5,6 +5,8 @@ use super::{
     NIGHT_KELVIN, NightLightConfig, NightSchedule, SLOW_KEYS_DELAY, TEXT_SIZE, TEXT_SIZE_STEP,
     VisualBell, parse_hhmm,
 };
+use reprisekit::glass::contrast::Contrast;
+use reprisekit::interface::Interface;
 use serde::Deserialize;
 use std::collections::HashMap;
 
@@ -568,6 +570,10 @@ pub struct FileAccessibility {
     pub bounce_keys: Option<bool>,
     pub bounce_keys_delay: Option<f64>,
     pub shortcuts: Option<bool>,
+    pub high_contrast_shortcut: Option<bool>,
+    pub high_contrast_scheme: Option<String>,
+    pub high_contrast_restore: Option<String>,
+    pub high_contrast_restore_scheme: Option<String>,
     pub color_filter: Option<String>,
     pub color_filter_intensity: Option<i64>,
     pub magnifier_follow: Option<String>,
@@ -614,6 +620,7 @@ impl FileAccessibility {
             (self.slow_keys, &mut cfg.slow_keys),
             (self.bounce_keys, &mut cfg.bounce_keys),
             (self.shortcuts, &mut cfg.shortcuts),
+            (self.high_contrast_shortcut, &mut cfg.high_contrast_shortcut),
             (self.mouse_keys, &mut cfg.mouse_keys),
             (self.mouse_keys_num_lock, &mut cfg.mouse_keys_num_lock),
             (self.locate_pointer, &mut cfg.locate_pointer),
@@ -640,6 +647,23 @@ impl FileAccessibility {
                 ));
             }
             cfg.bounce_keys_delay = (d * 1000.0).round() as u32;
+        }
+        if let Some(name) = &self.high_contrast_scheme {
+            cfg.high_contrast_scheme = Some(Contrast::named(name).ok_or_else(|| {
+                let names: Vec<&str> = Contrast::ALL.iter().map(|c| c.name()).collect();
+                format!(
+                    "accessibility.high_contrast_scheme must be one of {}, got {name:?}",
+                    names.join(", ")
+                )
+            })?);
+        }
+        if let Some(name) = &self.high_contrast_restore {
+            let i = Interface::parse(name).ok_or_else(|| {
+                format!(
+                    "accessibility.high_contrast_restore must be \"classic\", \"blue\" or \"glass\", got {name:?}"
+                )
+            })?;
+            cfg.high_contrast_restore = Some((i, self.high_contrast_restore_scheme.clone()));
         }
         if let Some(name) = &self.visual_bell {
             cfg.visual_bell = VisualBell::parse(name).ok_or_else(|| {

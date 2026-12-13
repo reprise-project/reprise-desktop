@@ -30,19 +30,25 @@ fn the_text_and_keys_page_geometry() {
         rect(&s, p, "bounce_keys_delay"),
         Rect::new(78, 345, 238, trackbar::HEIGHT)
     );
-    assert_eq!(rect(&s, p, "shortcuts_group"), Rect::new(20, 382, 358, 66));
+    assert_eq!(rect(&s, p, "shortcuts_group"), Rect::new(20, 382, 358, 85));
     assert_eq!(rect(&s, p, "key_shortcuts"), Rect::new(32, 400, 13, 13));
     assert_eq!(rect(&s, p, "shortcuts_note"), Rect::new(50, 417, 316, 26));
+    assert_eq!(
+        rect(&s, p, "high_contrast_shortcut"),
+        Rect::new(32, 449, 13, 13)
+    );
     inside_page(&s, p);
 }
 
-/// The Shortcuts group, its note wrapping to the group's width.
+/// The Shortcuts group, its note wrapping to the group's width, the High Contrast shortcut's
+/// check box under it.
 #[test]
 fn the_shortcuts_group_pins_its_pixels_in_every_look() {
     let pins = [
         Settings::default(),
         Settings {
             key_shortcuts: false,
+            high_contrast_shortcut: false,
             ..Settings::default()
         },
     ]
@@ -108,6 +114,7 @@ fn text_and_keys_values_go_in_and_come_back_out() {
         bounce_keys: true,
         bounce_keys_delay: 3,
         key_shortcuts: false,
+        high_contrast_shortcut: false,
         text_size: 175,
         ..Settings::default()
     };
@@ -118,6 +125,7 @@ fn text_and_keys_values_go_in_and_come_back_out() {
     assert_eq!(page.combo_selected("text_size"), Some(3));
     assert_eq!(page.checked("sticky_lock"), Some(false));
     assert_eq!(page.checked("key_shortcuts"), Some(false));
+    assert_eq!(page.checked("high_contrast_shortcut"), Some(false));
     assert_eq!(
         lines(&s, Page::TextKeys, "slow_delay_value"),
         ["1.5 seconds"]

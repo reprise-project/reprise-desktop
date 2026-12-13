@@ -50,6 +50,46 @@ pub fn save_flag(path: &Path, key: repriseconf::Key, on: bool) {
     save_value(path, key, Value::from(on));
 }
 
+/// `text` with each key set to its value, or taken out for None. Err as [`set_value`].
+pub fn set_values(
+    text: &str,
+    edits: &[(repriseconf::Key, Option<Value>)],
+) -> Result<String, String> {
+    let mut doc: DocumentMut = text.parse().map_err(|e| format!("{e}"))?;
+    for (key, v) in edits {
+        match v {
+            Some(v) => repriseconf::set(&mut doc, key, v.clone()).map_err(|e| e.to_string())?,
+            None => repriseconf::remove(&mut doc, key),
+        }
+    }
+    Ok(doc.to_string())
+}
+
+/// [`set_values`] on `path` in one write, queued as [`save_value`] queues, so the config watch
+/// reads every key changed together.
+pub fn save_values(path: &Path, edits: Vec<(repriseconf::Key, Option<Value>)>) {
+    let path = path.to_path_buf();
+    queue(Box::new(move || {
+        let saved = repriseconf::edit(&path, |text| set_values(text, &edits))
+            .map_err(|e| e.to_string())
+            .and_then(|r| r);
+        let names: Vec<String> = (edits.iter())
+            .map(|(k, v)| match v {
+                Some(v) => format!("{}.{} = {v}", k.table, k.name),
+                None => format!("{}.{} removed", k.table, k.name),
+            })
+            .collect();
+        match saved {
+            Ok(_) => log::info!("config {}: saved {}", path.display(), names.join(", ")),
+            Err(e) => log::error!(
+                "config {}: {e}; {} not saved",
+                path.display(),
+                names.join(", ")
+            ),
+        }
+    }));
+}
+
 /// `text` with `[taskbar] icons_off` naming `off`, then the names of the old array this build
 /// does not know, so a later build's choices survive an OK here. Err when `text` is not TOML.
 pub fn set_icons_off(text: &str, off: &[SystemIcon]) -> Result<String, String> {

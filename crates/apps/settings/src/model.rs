@@ -479,6 +479,7 @@ pub struct Settings {
     /// Tenths of a second, 1 to 20.
     pub bounce_keys_delay: i64,
     pub key_shortcuts: bool,
+    pub high_contrast_shortcut: bool,
     pub mouse_keys: bool,
     pub mouse_keys_num_lock: bool,
     /// Pixels a second.
@@ -877,6 +878,7 @@ impl Settings {
             bounce_keys: a.bounce_keys,
             bounce_keys_delay: (a.bounce_keys_delay / 100).into(),
             key_shortcuts: a.shortcuts,
+            high_contrast_shortcut: a.high_contrast_shortcut,
             mouse_keys: a.mouse_keys,
             mouse_keys_num_lock: a.mouse_keys_num_lock,
             mouse_keys_speed: a.mouse_keys_speed.into(),

@@ -330,21 +330,25 @@ impl Dialog {
                 tr!("dlg-key-aid-mouse-text"),
             ),
         };
-        let buttons = vec![kit_tr!("yes"), kit_tr!("no"), tr!("dlg-key-aid-settings")];
-        let t = TemplateBox {
-            greyed: if settings { Vec::new() } else { vec![2] },
-            text_h: Some(KEY_AID_TEXT_H),
-            ..TemplateBox::new(Template::KeyAid, text, buttons, 0)
+        let argv = aid.settings_argv().join(" ");
+        shortcut_prompt(title, text, Outcome::TurnOn(aid), argv, settings)
+    }
+
+    /// What the High Contrast shortcut asks, on the key aids' box: switch High Contrast on (`on`)
+    /// or off (Yes), leave it (No), or open the shortcut's check box in Settings.
+    pub fn high_contrast_prompt(on: bool, settings: bool) -> Dialog {
+        let text = match on {
+            true => tr!("dlg-high-contrast-on-text"),
+            false => tr!("dlg-high-contrast-off-text"),
         };
-        let answers = vec![
-            Outcome::TurnOn(aid),
-            Outcome::Close,
-            Outcome::Spawn(aid.settings_argv().join(" ")),
-        ];
-        Dialog {
-            placement: Placement::CenterAs(180),
-            ..message(title, None, t, answers)
-        }
+        let argv = crate::highcontrast::SETTINGS_ARGV.join(" ");
+        shortcut_prompt(
+            tr!("dlg-high-contrast-title"),
+            text,
+            Outcome::HighContrast(on),
+            argv,
+            settings,
+        )
     }
 
     /// End Program, over a window whose client did not answer a ping
@@ -637,5 +641,27 @@ impl Dialog {
             w.always_blue = true;
         }
         self
+    }
+}
+
+/// A shortcut's question on the key aid template: Yes answers `yes`, No closes, Settings...
+/// spawns `argv` (greyed without `settings`).
+fn shortcut_prompt(
+    title: String,
+    text: String,
+    yes: Outcome,
+    argv: String,
+    settings: bool,
+) -> Dialog {
+    let buttons = vec![kit_tr!("yes"), kit_tr!("no"), tr!("dlg-key-aid-settings")];
+    let t = TemplateBox {
+        greyed: if settings { Vec::new() } else { vec![2] },
+        text_h: Some(KEY_AID_TEXT_H),
+        ..TemplateBox::new(Template::KeyAid, text, buttons, 0)
+    };
+    let answers = vec![yes, Outcome::Close, Outcome::Spawn(argv)];
+    Dialog {
+        placement: Placement::CenterAs(180),
+        ..message(title, None, t, answers)
     }
 }

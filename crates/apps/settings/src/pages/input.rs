@@ -762,7 +762,7 @@ pub(super) const BOUNCE_CONTROLS: [&str; 5] = [
 ];
 
 /// The Text and Keys page: the text size on top, then StickyKeys, SlowKeys, BounceKeys and the
-/// shortcuts that turn the aids on and off, each in its group.
+/// shortcuts that turn the aids and High Contrast on and off, each in its group.
 pub fn text_and_keys(a: Area) -> Form {
     let gw = a.gw();
     let note = |id, y, text: &str| Item::label_at(id, GX, y, gw, text);
@@ -848,7 +848,7 @@ pub fn text_and_keys(a: Area) -> Form {
         a,
         "shortcuts_group",
         382,
-        66,
+        85,
         &tr!("pages-input-shortcuts"),
     ));
     items.push(Item::check(
@@ -870,6 +870,15 @@ pub fn text_and_keys(a: Area) -> Form {
         )
         .under_check(),
     );
+    items.push(Item::check(
+        "high_contrast_shortcut",
+        GX,
+        449,
+        &tr!(
+            "pages-input-high-contrast-shortcut",
+            keys = shown_chord("Super+Alt+H")
+        ),
+    ));
     Form::new(items)
 }
 

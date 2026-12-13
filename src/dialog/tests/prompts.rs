@@ -527,6 +527,29 @@ fn a_key_aid_prompt_asks_on_its_fixed_template() {
     }
 }
 
+#[test]
+fn the_high_contrast_prompt_asks_on_the_key_aid_template() {
+    let (theme, text) = (Theme::default(), tahoma());
+    for on in [true, false] {
+        let mut d = Dialog::high_contrast_prompt(on, true);
+        assert_eq!(d.title, "High Contrast");
+        assert_eq!(d.placement, Placement::CenterAs(180));
+        let l = laid(&theme, &text, &mut d);
+        let h = if l.lines.len() == 7 { 176 } else { 163 };
+        assert_eq!(l.size, (410, h), "a line more for a seventh line");
+        assert_eq!(d.key(Key::Enter), Outcome::HighContrast(on));
+        assert_eq!(d.key(Key::Escape), Outcome::Close);
+        let settings = Outcome::Spawn(
+            "reprise-settings --page text-and-keys --focus high_contrast_shortcut".into(),
+        );
+        assert_eq!(click_button(&mut d, &l, 2, &text), settings);
+    }
+    let mut d = Dialog::high_contrast_prompt(true, false);
+    let l = laid(&theme, &text, &mut d);
+    assert!(!d.message_buttons()[2].1, "Settings... is greyed");
+    assert_eq!(click_button(&mut d, &l, 2, &text), Outcome::Nothing);
+}
+
 /// Every key aid prompt keeps the same room between its last line and its button band at 100%
 /// and 150% text, however many lines its text wraps to.
 #[test]

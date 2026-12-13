@@ -29,6 +29,7 @@ fn args(message: &str) -> Vec<(&'static str, Value<'static>)> {
         }
         "pages-input-hold-super-to-show-them-after" => chord("super_key", "Super"),
         "pages-system-paste-with-ctrl-shift-v-into" => chord("keys", "Ctrl+Shift+V"),
+        "pages-input-high-contrast-shortcut" => chord("keys", "Super+Alt+H"),
         "backgroundpage-home-owned" => vec![("owner", Value::from(""))],
         _ => Vec::new(),
     }
@@ -447,6 +448,10 @@ pub(super) fn ids(p: Page) -> &'static [(&'static str, &'static str)] {
             ("bounce_keys", "pages-input-use-bouncekeys"),
             ("bounce_keys_delay", "pages-input-bouncekeys-delay"),
             ("key_shortcuts", "pages-input-use-the-keyboard-shortcuts"),
+            (
+                "high_contrast_shortcut",
+                "pages-input-high-contrast-shortcut",
+            ),
         ],
         Page::PointerAlerts => &[
             ("mouse_keys", "pages-input-use-mousekeys"),

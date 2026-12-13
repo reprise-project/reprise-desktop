@@ -343,6 +343,7 @@ fn template_dialogs() -> Vec<Dialog> {
         ]
         .map(|aid| Dialog::key_aid_prompt(aid, true)),
     );
+    ds.extend([true, false].map(|on| Dialog::high_contrast_prompt(on, true)));
     ds
 }
 

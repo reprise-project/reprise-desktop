@@ -411,6 +411,19 @@ dlg-key-aid-mouse-text =
     To leave it off, click No.
     To turn off this shortcut, click Settings...
 dlg-key-aid-settings = &Settings...
+dlg-high-contrast-title = High Contrast
+dlg-high-contrast-on-text =
+    Pressing Super, Alt and H together is the shortcut for High Contrast. With High Contrast, the desktop and programs use strongly contrasting colors that are easier to read.
+
+    Turn on High Contrast?
+    To leave it off, click No.
+    To turn off this shortcut, click Settings...
+dlg-high-contrast-off-text =
+    Pressing Super, Alt and H together is the shortcut for High Contrast. Turning it off brings back the look in use before.
+
+    Turn off High Contrast?
+    To leave it on, click No.
+    To turn off this shortcut, click Settings...
 
 ## End Program
 dlg-end-program-title = End Program - { $program }

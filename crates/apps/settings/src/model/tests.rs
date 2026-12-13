@@ -1074,6 +1074,7 @@ fn save_round_trips_every_field() {
         bounce_keys: true,
         bounce_keys_delay: 12,
         key_shortcuts: false,
+        high_contrast_shortcut: false,
         color_filter: "protanopia".into(),
         color_filter_intensity: 60,
         magnifier_follow: "pointer".into(),

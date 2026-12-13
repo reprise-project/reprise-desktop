@@ -465,6 +465,7 @@ pub(super) fn binds() -> Vec<Bind> {
         Bind::Flag("bounce_keys", lens!(bounce_keys)),
         Bind::Steps("bounce_keys_delay", lens!(bounce_keys_delay), BOUNCE_DELAY),
         Bind::Flag("key_shortcuts", lens!(key_shortcuts)),
+        Bind::Flag("high_contrast_shortcut", lens!(high_contrast_shortcut)),
         Bind::Named(
             "color_filter",
             lens!(color_filter),

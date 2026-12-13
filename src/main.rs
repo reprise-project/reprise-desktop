@@ -69,6 +69,7 @@ mod harness;
 reprisebus::test_session!();
 mod headless;
 mod heldkeys;
+mod highcontrast;
 mod hoverfade;
 mod icon;
 mod iconedit;

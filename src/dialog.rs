@@ -444,6 +444,8 @@ pub enum Outcome {
     },
     EndProgram(crate::hang::Proc),
     TurnOn(crate::keyfilter::Aid),
+    /// Switch High Contrast on (true) or off.
+    HighContrast(bool),
     TrayChoices(traycustomize::Choices),
     /// The tray's Customize asked for the system icons' list.
     TraySystemIcons,
