@@ -2233,6 +2233,34 @@ fn the_login_screen_group_pins_its_pixels_in_every_look() {
     check_rows("login_screen_group", &["defaults", "set"], &[unset, set]);
 }
 
+#[test]
+fn the_screens_line_names_an_output_the_login_screen_runs_at_100_percent() {
+    use repriselogin::machine::{LoginMode, LoginOutput};
+    let screens = |quarters: u8| {
+        let mut f = login_manager(Area::MIN);
+        let c = repriselogin::machine::MachineConfig {
+            outputs: vec![LoginOutput {
+                mode: Some(LoginMode {
+                    width: 1920,
+                    height: 1080,
+                    refresh_mhz: None,
+                }),
+                quarters,
+                ..LoginOutput::named("Virtual-1")
+            }],
+            ..Default::default()
+        };
+        show_login(&mut f, &c, &[], None, Default::default());
+        match &f.item(crate::pages::login::LOGIN_SCREENS).unwrap().control {
+            Control::Label { text, .. } => text.clone(),
+            _ => panic!("the Screens line is a label"),
+        }
+    };
+    assert_eq!(screens(8), "The login screen will use 100% on Virtual-1.");
+    assert_eq!(screens(5), "Screens: 1, from your display settings");
+    assert_eq!(screens(4), "Screens: 1, from your display settings");
+}
+
 /// The Remote Desktop page while the login manager runs remote logins, with its fingerprint
 /// and the row that sends you to User Accounts for your Remote Desktop password.
 #[test]

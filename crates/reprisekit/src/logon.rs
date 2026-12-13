@@ -141,7 +141,8 @@ pub struct LogonUser {
     pub real_name: String,
     pub picture: Option<Canvas>,
     pub note: Option<UserNote>,
-    /// The stock picture Blue shows without `picture`: the user's place in the login screen's list.
+    /// The stock picture Blue shows without `picture`, an index into `art::userpic::ALL`; hosts
+    /// pick it with `userpic::stock_of`.
     pub stock: usize,
 }
 
@@ -524,6 +525,7 @@ impl Logon {
         use Part::*;
         let tiles = (0..self.users.len()).map(Tile);
         let switch = self.offers_switch_user().then_some(SwitchUser);
+        let badge = (self.layout.is_some()).then_some(Layout);
         let unlocking = self.unlocking();
         let mut stops = match (self.interface, self.screen) {
             (_, Screen::Message) => vec![MessageOk],
@@ -540,15 +542,21 @@ impl Logon {
             (Interface::Blue, Screen::Tiles) => tiles.chain([Power]).collect(),
             (Interface::Blue, Screen::Tile(_)) => vec![Password, Submit, Power],
             (Interface::Blue, Screen::Typed) => vec![Name, Password, Submit, Power],
-            (Interface::Glass, Screen::Tiles) => tiles.chain([OtherUser, Power]).collect(),
+            (Interface::Glass, Screen::Tiles) => tiles
+                .chain([OtherUser])
+                .chain(badge)
+                .chain([Power, PowerMenu])
+                .collect(),
             (Interface::Glass, Screen::Tile(_)) => [Password, Submit]
                 .into_iter()
                 .chain(switch)
+                .chain(badge)
                 .chain([Power, PowerMenu])
                 .collect(),
             (Interface::Glass, Screen::Typed) => [Name, Password, Submit]
                 .into_iter()
                 .chain(switch)
+                .chain(badge)
                 .chain([Power, PowerMenu])
                 .collect(),
         };
@@ -1049,8 +1057,8 @@ pub fn hit(l: &LogonLayout, x: i32, y: i32) -> Option<Part> {
 }
 
 /// The screen's fields and buttons under `tree`'s root, inside a dialog node when there is one,
-/// with the focus on the focused part. The message, Caps Lock notice included, is a label in a
-/// polite live region, so a reader speaks each new one. Each failure adds it afresh, so a
+/// with the focus on the focused part. The message, with the Caps Lock notice on a screen with a
+/// password field, is a label in a polite live region, so a reader speaks each new one. Each failure adds it afresh, so a
 /// failure repeating the last one's text is spoken too.
 pub fn access(m: &Logon, l: &LogonLayout, tree: &mut Tree) {
     let parent = match l.dialog {
@@ -1116,7 +1124,7 @@ pub fn access(m: &Logon, l: &LogonLayout, tree: &mut Tree) {
             focus = Some(id);
         }
     }
-    let notice = m.caps_lock.then(text::caps_lock);
+    let notice = (m.caps_lock && l.rect(Part::Password).is_some()).then(text::caps_lock);
     let message = m.standing();
     let said: Vec<String> = notice.into_iter().chain(message).collect();
     if !said.is_empty() {

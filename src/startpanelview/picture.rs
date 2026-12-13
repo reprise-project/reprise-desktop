@@ -165,14 +165,15 @@ impl State {
     }
 
     /// The user picture at `px` device pixels. Without one, Blue shows the stock picture its
-    /// lock and login screen give the user (`lockview::find_listed`), the others avatar-default.
+    /// lock and login screen give the user (`userpic::stock_of`), the others avatar-default.
     pub(super) fn start_user_picture(&mut self, px: i32) -> Option<Canvas> {
         if let Some(p) = self.start_pictures.shown(px) {
             return Some(p);
         }
         if self.config.interface == reprisekit::interface::Interface::Blue {
-            use reprisekit::art::userpic::{ALL, draw};
-            return Some(draw(ALL[self.lock.listed_at % ALL.len()], px as u32));
+            use reprisekit::art::userpic::{ALL, draw, stock_of};
+            let stock = stock_of(&crate::lock::current_user());
+            return Some(draw(ALL[stock], px as u32));
         }
         super::lists::unread(&mut self.icons, "avatar-default", px)
     }

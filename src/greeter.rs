@@ -538,6 +538,36 @@ mod tests {
     }
 
     #[test]
+    fn a_users_stock_picture_stays_as_accounts_come_and_go() {
+        let entry = |name: &str| repriselogin::greeter::UserEntry {
+            name: name.into(),
+            real_name: String::new(),
+            picture: None,
+            note: None,
+        };
+        let stock_of_user = |names: &[&str]| {
+            let g = Greeting {
+                interface: repriselogin::Interface::Blue,
+                users: names.iter().map(|n| entry(n)).collect(),
+                ..greeting()
+            };
+            let mut h = Harness::with_host(config_from(&g), Host::Greeter);
+            h.output("TEST-1", 1024, 768);
+            crate::greeterview::setup(&mut h.state, g);
+            let login = h.state.greeter.login.as_ref().expect("the login screen");
+            let users = &login.view.model.users;
+            users.iter().find(|u| u.name == "user").unwrap().stock
+        };
+        let alone = stock_of_user(&["user"]);
+        assert_eq!(
+            stock_of_user(&["anna", "user"]),
+            alone,
+            "an account added before it"
+        );
+        assert_eq!(stock_of_user(&["anna", "bob", "user"]), alone);
+    }
+
+    #[test]
     fn the_login_screen_animates_as_login_toml_says() {
         assert!(config_from(&greeting()).effects.logon_animation);
         let g = Greeting {

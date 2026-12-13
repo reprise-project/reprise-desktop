@@ -492,7 +492,6 @@ fn run(
     keymonitor::setup(&mut state);
     startread::read_late(&mut state);
     loginlink::setup(&mut state);
-    lockview::find_listed(&mut state);
     lockback::read(&mut state);
     // After the seat is ours (headless: after `headless::refused_here`): a start that cannot
     // take it never stops the scopes.
