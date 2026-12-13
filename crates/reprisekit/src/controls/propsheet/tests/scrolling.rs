@@ -586,3 +586,52 @@ fn a_sheet_cut_short_widens_by_its_bar_and_scrolls_down_only() {
     s.fit((361, 482));
     assert_eq!(s.layout(&text, px).bar, None);
 }
+
+/// A page taller than its view publishes every control to a reader, at its own bounds: those
+/// outside the view are out of view (a reader's action scrolls them in), the rest are not, and
+/// scrolling to the end changes which.
+#[test]
+fn a_scrolled_page_publishes_every_control_and_marks_those_out_of_view() {
+    use crate::access::{Published, ROOT, Tree, accesskit::Role, heard};
+    const IDS: [&str; 12] = [
+        "c0", "c1", "c2", "c3", "c4", "c5", "c6", "c7", "c8", "c9", "c10", "c11",
+    ];
+    let theme = Theme::default();
+    let text = TextRenderer::load(&theme.fonts);
+    let px = theme.fonts.size_px;
+    let tall = Form::new(
+        (IDS.iter().enumerate())
+            .map(|(i, id)| Item::check(id, 20, 50 + 30 * i as i32, id))
+            .collect(),
+    );
+    let pages = vec![tall, check_page("Effects"), check_page("Mouse")];
+    let mut s = PropSheet::with_list(LIST_GROUPS, pages, (398, 424));
+    s.fit((544, 220));
+    assert!(s.scrolls());
+    let out_of_view = |s: &PropSheet| {
+        let mut tree = Tree::window("T", (544, 220));
+        s.access(&mut tree, ROOT, &text, px);
+        let heard = heard(&tree);
+        let checks: Vec<_> = (tree.nodes())
+            .filter(|(_, n)| n.role() == Role::CheckBox)
+            .map(|(id, n)| (id, n.label().unwrap_or_default().to_string()))
+            .collect();
+        assert_eq!(checks.len(), IDS.len());
+        for (id, label) in &checks {
+            assert!(heard.contains(id), "{label} is published");
+        }
+        let mut p = Published::default();
+        p.update(tree);
+        (checks.into_iter())
+            .filter(|(id, _)| p.reveal(*id).is_some())
+            .map(|(_, label)| label)
+            .collect::<Vec<_>>()
+    };
+    let top = out_of_view(&s);
+    assert!(!top.contains(&"c0".to_string()), "{top:?}");
+    assert!(top.contains(&"c11".to_string()), "{top:?}");
+    s.wheel_page(100);
+    let end = out_of_view(&s);
+    assert!(end.contains(&"c0".to_string()), "{end:?}");
+    assert!(!end.contains(&"c11".to_string()), "{end:?}");
+}
