@@ -707,16 +707,22 @@ pub(super) fn ready_gfx() -> (Gfx, Client) {
     })
 }
 
+/// A pipeline offered to a client that has not opened it yet.
+fn offered_gfx() -> (Gfx, Client) {
+    use ironrdp_dvc::DvcProcessor;
+    let gfx = Gfx::default();
+    let (events, events_rx) = unbounded_channel();
+    gfx.factory().set_sender(events);
+    let (_bridge, server) = gfx.open();
+    server.lock().unwrap().start(0).unwrap();
+    (gfx, (server, events_rx))
+}
+
 /// A pipeline the client opened with `caps`.
 fn opened_gfx(caps: ironrdp_egfx::pdu::CapabilitySet) -> (Gfx, Client) {
     use ironrdp_dvc::DvcProcessor;
     use ironrdp_egfx::pdu::CapabilitiesAdvertisePdu;
-    let gfx = Gfx::default();
-    let (events, events_rx) = unbounded_channel();
-    let mut factory = gfx.factory();
-    factory.set_sender(events);
-    let (_bridge, server) = gfx.open();
-    server.lock().unwrap().start(0).unwrap();
+    let (gfx, (server, events_rx)) = offered_gfx();
     let advertise =
         ironrdp_egfx::pdu::GfxPdu::CapabilitiesAdvertise(CapabilitiesAdvertisePdu::from_typed(&[
             caps,
@@ -729,6 +735,9 @@ fn opened_gfx(caps: ironrdp_egfx::pdu::CapabilitySet) -> (Gfx, Client) {
 /// A connection sending H.264 coded by [`Coder`]s, `working` found by the probe.
 struct Coding {
     live: Live,
+    frames: Frames,
+    /// Kept so the stream does not end.
+    _sizes: Sizes,
     coded: Coded,
     modes: Modes,
     /// The frame rate each encoder was opened at.
@@ -746,8 +755,8 @@ fn coding(working: &[Backend]) -> Coding {
 
 /// [`coding`] on `gfx`, `lost` failing every frame.
 fn coding_on(working: &[Backend], (gfx, client): (Gfx, Client), lost: Option<Backend>) -> Coding {
-    let (_frames, frames_rx) = unbounded_channel();
-    let (_sizes, sizes_rx) = unbounded_channel();
+    let (frames, frames_rx) = unbounded_channel();
+    let (sizes, sizes_rx) = unbounded_channel();
     let (coded, modes) = (Coded::default(), Modes::default());
     let (log, mode_log) = (coded.clone(), modes.clone());
     let opened = Opened::default();
@@ -787,6 +796,8 @@ fn coding_on(working: &[Backend], (gfx, client): (Gfx, Client), lost: Option<Bac
     );
     Coding {
         live,
+        frames,
+        _sizes: sizes,
         coded,
         modes,
         opened,
@@ -978,6 +989,55 @@ async fn a_resize_while_h264_goes_over_the_pipeline_resets_it_without_a_reactiva
         Some(&(Backend::Software, true, 25)),
         "as a keyframe"
     );
+}
+
+/// Run `c`'s connection until `n` frames were coded, or for `within`; whether they were.
+async fn coded_within(c: &mut Coding, n: usize, within: Duration) -> bool {
+    let coded = c.coded.clone();
+    let enough = async {
+        while coded.lock().unwrap().len() < n {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    tokio::select! {
+        update = c.live.next() => panic!("no update but H.264 frames, got {update:?}"),
+        () = enough => true,
+        () = tokio::time::sleep(within) => false,
+    }
+}
+
+#[tokio::test]
+async fn a_pipeline_opened_after_the_first_bitmaps_gets_a_keyframe_with_no_new_frame() {
+    let mut c = coding_on(&[Backend::Software], offered_gfx(), None);
+    code(&mut c.live, frame((4, 2), SMALL)).await;
+    assert_eq!(
+        bitmap_size(c.live.queue.pop_front()),
+        (4, 2),
+        "a whole bitmap before the pipeline opens"
+    );
+    crate::gfx::tests::client_opens(&c.client.0);
+    assert!(
+        coded_within(&mut c, 1, Duration::from_secs(2)).await,
+        "the opening sends a frame with no new one from the stream"
+    );
+    assert_eq!(
+        *c.coded.lock().unwrap(),
+        [(Backend::Software, true, 25)],
+        "a keyframe"
+    );
+}
+
+#[tokio::test]
+async fn a_pipeline_opened_before_the_first_frame_gets_one_keyframe() {
+    let mut c = coding_on(&[Backend::Software], offered_gfx(), None);
+    crate::gfx::tests::client_opens(&c.client.0);
+    c.frames.send(frame((4, 2), SMALL)).unwrap();
+    assert!(coded_within(&mut c, 1, Duration::from_secs(2)).await);
+    assert!(
+        !coded_within(&mut c, 2, Duration::from_millis(200)).await,
+        "the first frame covers the opening"
+    );
+    assert_eq!(*c.coded.lock().unwrap(), [(Backend::Software, true, 25)]);
 }
 
 const Y_TILED: u64 = 0x0100_0000_0000_0002;
