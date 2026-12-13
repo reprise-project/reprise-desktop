@@ -1,6 +1,6 @@
 //! Screen reader side of the compositor's own surfaces: one AccessKit adapter per taskbar, menu stack, switcher, dialog, launcher, clipboard history, emoji picker, calendar, displays panel, tray flyout, task preview panel, notification history, the balloons, the shortcut sheet, the colour picker's loupe, the desktop's icons, each framed window's caption, the lock screen and reprise-login's login screen, speaking AT-SPI on the session's accessibility bus (the greeter user's at the login screen).
 //! `accesskit_unix` runs its D-Bus side on its own thread and calls the handlers (`reprisekit::access::Handler`) there; they post a `Msg` to a calloop channel, so the loop never waits on the bus. Trees are built on the loop, in an idle pass [`touch`] queues, only for adapters a reader holds.
-//! Bounds are layout coordinates: a tree's root carries its surface's place as a transform and its controls lay out surface-local. A tree claims the focus only while its surface has the keyboard (see [`focus_of`]). Under the desktop's lock only the lock screen and its power menu publish a tree; there and at the login screen no key is echoed ([`key_note`]).
+//! Bounds are layout coordinates: a tree's root carries its surface's place as a transform and its controls lay out surface-local. A tree claims the focus only while its surface has the keyboard (see [`focus_of`]). Under the console's lock, lock mode included, only that lock's screen and its power menu publish a tree; there and at the login screen no key is echoed ([`key_note`]).
 //! A reader's action on a node runs as the click a user would give it ([`click`], `reprisekit::access::gesture`) through the pointer's press and release paths, a client's flyout over the node closed first; focusing a taskbar item gives the bar the keyboard (`barkeys`), a switcher, overview or launcher row takes the selection, a dialog's button or a Start panel spot takes it unpressed, and a click on a desktop icon opens it as a double click would; ScrollIntoView on a row out of view scrolls its list ([`reveal`]); any other action there scrolls it in, then acts on it.
 //! The same idle pass withholds the window's keyboard before publishing and gives it back after (`State::follow_client_keyboard`), so a reader hears the popup's tree lose the focus before the window regains it.
 
@@ -15,6 +15,7 @@ use smithay::utils::{Logical, Point};
 use zeroize::Zeroizing;
 
 use crate::compositor::State;
+use crate::console::Side;
 use crate::input::{Hit, Interaction};
 use crate::keyroute::KeyPress;
 use crate::popups::Popup;
@@ -57,7 +58,7 @@ pub enum Surface {
     /// A framed window's caption: its buttons, window menu and tabs. It never claims the
     /// focus; the client's own tree has it.
     Frame(WindowId),
-    /// The desktop's lock screen (`lockview::access`).
+    /// The console's lock screen (`lockview::access`).
     Lock,
     /// reprise-login's login screen (`greeterview::access`).
     Greeter,
@@ -322,6 +323,26 @@ pub fn focus_of(k: &Keyboard) -> Option<Surface> {
     }
 }
 
+/// Whether the bus shows the console's lock alone: while it is locked, and in lock mode, where the
+/// computer's own keys go to it (`console::keys`) and the desktop is the remote client's.
+fn console_lock_only(state: &State) -> bool {
+    state.console_locked() || crate::console::remote_side(state)
+}
+
+/// The keyboard as the bus tells it: in lock mode the console's lock's, else the seat's.
+fn bus_keyboard(state: &State) -> Keyboard {
+    if !crate::console::remote_side(state) {
+        return keyboard(state);
+    }
+    Keyboard {
+        lock: crate::lockview::screen_shows(state, Side::Console),
+        menus: crate::lockpower::menu_open(state),
+        elsewhere: true,
+        ..Keyboard::default()
+    }
+}
+
+/// The seat's keyboard: in lock mode the remote side's.
 fn keyboard(state: &State) -> Keyboard {
     let mut k = Keyboard {
         lock: state.desktop_locked() && crate::lockview::desk_screen_shows(state),
@@ -358,7 +379,12 @@ pub fn focus_rect(state: &State) -> Option<Rect> {
     if surface == Surface::Desktop && state.desktop.as_ref().is_some_and(unpicked) {
         return None;
     }
-    let b = tree(state, surface)?.focus_bounds()?;
+    // The view follows the seat's keys: in lock mode the remote side's lock takes them.
+    let t = match surface {
+        Surface::Lock => crate::lockview::access(state, crate::lockview::desk_side(state)),
+        s => tree(state, s),
+    };
+    let b = t?.focus_bounds()?;
     let (x0, y0) = (b.x0.floor() as i32, b.y0.floor() as i32);
     Some(Rect::new(
         x0,
@@ -409,13 +435,13 @@ fn surface_of(p: Popup) -> Surface {
     }
 }
 
-/// The surfaces with a tree. Under the desktop's lock only the lock's own: its screen while it
-/// shows (a locker client publishes its own) and the power menu it opens, all the seal left open.
+/// The surfaces with a tree. Under the console's lock, and in lock mode, only that lock's own: its
+/// screen while it shows (a locker client publishes its own) and the power menu it opens.
 fn surfaces(state: &State) -> Vec<Surface> {
-    if state.desktop_locked() {
+    if console_lock_only(state) {
         let shown = [
-            crate::lockview::desk_screen_shows(state).then_some(Surface::Lock),
-            Popup::Menu.is_open(state).then_some(Surface::Menus),
+            crate::lockview::screen_shows(state, Side::Console).then_some(Surface::Lock),
+            crate::lockpower::menu_open(state).then_some(Surface::Menus),
         ];
         return shown.into_iter().flatten().collect();
     }
@@ -503,7 +529,7 @@ fn tree(state: &State, surface: Surface) -> Option<Tree> {
         Surface::Widgets => state.widgets_access(),
         Surface::Desktop => state.desktop_access(),
         Surface::Frame(w) => frame_tree(state, w),
-        Surface::Lock => crate::lockview::access(state),
+        Surface::Lock => crate::lockview::access(state, Side::Console),
         Surface::Greeter => crate::greeterview::access(state),
     }
 }
@@ -519,7 +545,7 @@ fn sync(state: &mut State) {
     {
         state.access.syncs += 1;
     }
-    let focus = focus_of(&keyboard(state));
+    let focus = focus_of(&bus_keyboard(state));
     let away = state.withholds_client();
     if away {
         state.follow_client_keyboard();
@@ -901,10 +927,11 @@ pub fn echo_key(state: &mut State, code: Keycode, k: &KeyPress, time: u32) {
         .send(note);
 }
 
-/// Whether keys stay in the compositor: under the desktop's lock or at the login screen every key
-/// typed goes to its fields. The computer's own keys in lock mode never get here (`console::keys`).
+/// Whether the bus hears no key: under the console's lock and at the login screen, whose fields take
+/// every key, and in lock mode, where the seat's keys are the remote side's and the computer's own
+/// never get here (`console::keys`).
 pub fn keys_private(state: &State) -> bool {
-    state.desktop_locked() || state.host == crate::compositor::Host::Greeter
+    console_lock_only(state) || state.host == crate::compositor::Host::Greeter
 }
 
 /// What `echo_key` reports, or None: never while the keys are private ([`keys_private`]).
@@ -1522,7 +1549,7 @@ mod tests {
     }
 
     #[test]
-    fn keys_typed_into_the_desktops_lock_are_not_echoed_to_accessibility() {
+    fn no_key_is_echoed_to_accessibility_under_the_lock_or_in_lock_mode() {
         use crate::config::PowerAction;
         use crate::lockview::Origin;
         let a = crate::keyboard::key_press(vec![u32::from('a')], 0, true);
@@ -1547,8 +1574,8 @@ mod tests {
         let (mut h, _portal, _lock) = crate::console::tests::in_lock_mode();
         open_dialog(&mut h.state);
         assert!(
-            key_note(&mut h.state, code, &a, 0).is_some(),
-            "in lock mode the remote side's keys are echoed"
+            key_note(&mut h.state, code, &a, 0).is_none(),
+            "in lock mode the remote side's keys are not echoed"
         );
     }
 
@@ -1642,6 +1669,50 @@ mod tests {
             .expect("the message");
         assert_eq!(msg.value(), Some(crate::lock::incorrect().as_str()));
         assert_eq!(msg.live(), Some(Live::Polite), "spoken when it changes");
+    }
+
+    #[test]
+    fn in_lock_mode_only_the_consoles_lock_is_published_with_its_password_focused() {
+        let (mut h, _portal, _lock) = crate::console::tests::in_lock_mode();
+        let mut c = h.connect();
+        h.map_titled(&mut c, "mail", "Inbox - private", (300, 200));
+        let edp = (h.state.scene.outputs().iter())
+            .find(|o| o.name() == "eDP-1")
+            .cloned()
+            .expect("eDP-1");
+        let console = h.state.layout_box(Some(&edp));
+        let check = |h: &crate::harness::Harness, when: &str| {
+            assert_eq!(
+                surfaces(&h.state),
+                [Surface::Lock],
+                "{when}: the console's lock alone"
+            );
+            assert_eq!(
+                focus_of(&bus_keyboard(&h.state)),
+                Some(Surface::Lock),
+                "{when}: the console's lock has the focus"
+            );
+            let t = tree(&h.state, Surface::Lock).expect("the console's lock's tree");
+            let (pw, _) = (t.nodes())
+                .find(|(_, n)| n.role() == Role::PasswordInput)
+                .expect("the password field");
+            assert_eq!(t.focus(), pw, "{when}: the password has the focus");
+            let b = t.focus_bounds().expect("placed");
+            let mid = (((b.x0 + b.x1) / 2.0) as i32, ((b.y0 + b.y1) / 2.0) as i32);
+            assert!(
+                console.contains(mid.0, mid.1),
+                "{when}: the field is on eDP-1 {console:?}, at {mid:?}"
+            );
+        };
+        check(&h, "the remote side unlocked");
+        crate::lockview::lock_remote(&mut h.state);
+        assert!(h.state.desktop_locked(), "the remote side is locked");
+        check(&h, "the remote side locked");
+        let r = focus_rect(&h.state).expect("the remote lock's field");
+        assert!(
+            !console.contains(r.x + r.width / 2, r.y + r.height / 2),
+            "a zoomed view follows the seat's keys to the remote lock, not eDP-1: {r:?}"
+        );
     }
 
     #[test]

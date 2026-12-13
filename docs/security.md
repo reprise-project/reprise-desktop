@@ -107,7 +107,7 @@ Screen capture starts only after authentication and stops on disconnect. Disconn
 
 ### Lock mode
 
-With `[remote_desktop] laptop_screen = "lock"` (default, disabled if `[power] locker` is set), the compositor locks local monitors (`LockedHint=true`) and creates virtual monitors matching the client layout. Local input reaches only the local lock screen, while remote input reaches only the virtual monitors.
+With `[remote_desktop] laptop_screen = "lock"` (default, disabled if `[power] locker` is set), the compositor locks local monitors (`LockedHint=true`) and creates virtual monitors matching the client layout. Local input reaches only the local lock screen, while remote input reaches only the virtual monitors. Of Reprise's own surfaces, AT-SPI exposes only the local lock screen, as under a plain lock, and Reprise echoes no key typed on either side to a screen reader or its key monitor. Programs on the remote side still publish their own accessibility trees.
 
 Virtual monitors lock independently under `reprise-rdp` (with per-address backoff, no PAM fail delay and no fingerprint or `pam_faillock`). Unlocking locally ends lock mode, cuts remote input, returns windows and disconnects the viewer.
 

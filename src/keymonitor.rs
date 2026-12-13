@@ -1,7 +1,7 @@
 //! The seat's keys for a screen reader's keyboard monitor (`reprisebus::keymonitor`), asked from
 //! `State::route_key`. Nothing is reported or grabbed while the keys are private
-//! (`access::keys_private`: the lock and the login screen), while a password prompt has the
-//! keyboard ([`secret_prompt`]), while a window inhibits shortcuts, or while an input capture
+//! (`access::keys_private`: the lock, lock mode and the login screen), while a password prompt has
+//! the keyboard ([`secret_prompt`]), while a window inhibits shortcuts, or while an input capture
 //! takes the keys: they go on as if no monitor ran. A key pressed then is not reported at its
 //! release either, even after unlock or once the prompt closed. A grab never takes the keys
 //! Reprise keeps (`keyroute::outranks_reader`).

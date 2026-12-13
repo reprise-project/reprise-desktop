@@ -249,7 +249,8 @@ mod tests {
             tap(&mut h, KEY_TAB);
         }
         assert_eq!(lock(&h).view.model.focus, Part::Media(Transport::PlayPause));
-        let tree = crate::lockview::access(&h.state).expect("the lock's tree");
+        let tree = crate::lockview::access(&h.state, crate::console::Side::Console)
+            .expect("the lock's tree");
         assert_eq!(tree.find(Role::Button, "Pause"), Some(tree.focus()));
         tap(&mut h, KEY_ENTER);
         assert_eq!(sent(&h), [(OWNER.to_string(), "PlayPause")]);
@@ -287,7 +288,8 @@ mod tests {
                 .map(|np| (np.title.as_str(), np.artist.as_str())),
             Some(("Song", "Band"))
         );
-        let tree = crate::lockview::access(&h.state).expect("the lock's tree");
+        let tree = crate::lockview::access(&h.state, crate::console::Side::Console)
+            .expect("the lock's tree");
         let said: Vec<String> = (tree.nodes())
             .flat_map(|(_, n)| [n.label(), n.value()])
             .flatten()
@@ -315,7 +317,8 @@ mod tests {
         let mut h = at(LockMedia::Controls);
         let np = lock(&h).view.model.media.clone().expect("a strip");
         assert_eq!((np.title.as_str(), np.artist.as_str()), ("", ""));
-        let tree = crate::lockview::access(&h.state).expect("the lock's tree");
+        let tree = crate::lockview::access(&h.state, crate::console::Side::Console)
+            .expect("the lock's tree");
         let said = (tree.nodes())
             .flat_map(|(_, n)| [n.label(), n.value()])
             .flatten()
