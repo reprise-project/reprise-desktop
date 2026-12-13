@@ -64,6 +64,8 @@ pub enum Back {
     Census(bool, super::Asked),
     /// A program asked to change this X window's maximized state by naming one axis.
     Maximize(u32, StateChange),
+    /// `Req::Dpi(None)` put back the resources' own `Xft.dpi`, this value.
+    UserDpi(String),
 }
 
 pub const IDLE_GRACE: Duration = Duration::from_secs(10);
@@ -361,7 +363,14 @@ fn run(
                     None => user_dpi.clone().flatten(),
                 };
                 match set_xft_dpi(&conn, root, value.as_deref()) {
-                    Ok(_) if dpi.is_none() => user_dpi = None,
+                    Ok(_) if dpi.is_none() => {
+                        user_dpi = None;
+                        if let Some(value) = value
+                            && back.send(Back::UserDpi(value)).is_err()
+                        {
+                            return Ok(());
+                        }
+                    }
                     Ok(had) => {
                         user_dpi.get_or_insert(had);
                     }

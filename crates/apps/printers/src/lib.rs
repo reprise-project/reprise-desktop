@@ -171,7 +171,7 @@ struct PrintersApp {
     waker: Option<repriseapp::Waker>,
     /// The scanners SANE finds, while `scanimage` looks for them.
     scanners: Option<Receiver<Result<Vec<repriseapp::scan::Device>, repriseapp::scan::Error>>>,
-    /// The folder looked for scanners once it showed; Refresh looks again.
+    /// The folder looked for scanners since it last showed; Refresh looks again.
     scanners_asked: bool,
 }
 
@@ -401,6 +401,11 @@ impl PrintersApp {
         }
     }
 
+    /// The folder shows and has not looked for scanners since it last showed.
+    fn scanners_due(&self) -> bool {
+        !self.hidden && !self.scanners_asked
+    }
+
     /// Looks for scanners off the loop, unless a look is out already.
     fn list_scanners(&mut self) {
         self.scanners_asked = true;
@@ -437,7 +442,7 @@ impl PrintersApp {
     fn wake(&mut self) -> Reply {
         let listed = self.scanners_in();
         let reply = self.woke();
-        if !self.hidden && !self.scanners_asked && self.waker.is_some() {
+        if self.scanners_due() && self.waker.is_some() {
             self.list_scanners();
         }
         match listed {
@@ -716,6 +721,7 @@ impl PrintersApp {
             return self.quit();
         }
         self.hidden = true;
+        self.scanners_asked = false;
         self.sync_watching();
         Reply::redraw()
     }
@@ -1266,7 +1272,7 @@ impl App for PrintersApp {
         if matches!(ev, Event::Wake) {
             return self.wake();
         }
-        if !self.hidden && !self.scanners_asked && self.waker.is_some() {
+        if self.scanners_due() && self.waker.is_some() {
             self.list_scanners();
         }
         self.read_icons(ctx);
@@ -1817,6 +1823,27 @@ mod tests {
         assert_eq!(app.wake().activate, None);
         tx.send(reprisetray::Msg::Activate(0, 0)).unwrap();
         assert_eq!(app.wake().activate, Some((repriseapp::MAIN, handoff)));
+    }
+
+    #[test]
+    fn the_folder_looks_for_scanners_again_each_time_it_shows() {
+        let handoff = reprisebus::instance::Handoff {
+            token: None,
+            by_key: false,
+        };
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut app = PrintersApp {
+            tray: Some(reprisetray::TrayHandle::holding(handoff)),
+            msgs: Some(rx),
+            scanners_asked: true,
+            ..PrintersApp::default()
+        };
+        assert!(!app.scanners_due(), "shown, the folder looked already");
+        app.close_main();
+        assert!(!app.scanners_due(), "hidden, the folder does not look");
+        tx.send(reprisetray::Msg::Activate(0, 0)).unwrap();
+        app.wake();
+        assert!(app.scanners_due(), "shown again, the folder looks again");
     }
 
     #[test]

@@ -466,6 +466,7 @@ fn start_helper(state: &mut State, display: u32) -> Option<helper::Helper> {
             ChannelEvent::Msg(helper::Back::Maximize(window, change)) => {
                 state.x11_maximize_axis(window, change);
             }
+            ChannelEvent::Msg(helper::Back::UserDpi(dpi)) => state.x11_user_dpi(&dpi),
             ChannelEvent::Msg(helper::Back::Census(clears, asked)) => {
                 state.x11_census_answered(clears, asked);
             }
