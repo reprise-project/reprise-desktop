@@ -712,6 +712,7 @@ pub fn key_labels(p: Page, keys: &[Key]) -> Vec<String> {
             .peekable();
         let names: Vec<String> = match named.peek() {
             Some(_) => named.collect(),
+            None if *k == crate::model::KEYBINDS => vec![tr!("pages-input-shortcuts")],
             None => vec![match k.table {
                 "" => k.name.to_string(),
                 t => format!("{t}.{}", k.name),

@@ -13,6 +13,9 @@ pub struct Shortcut {
     pub keys: String,
     pub action: String,
     pub command: String,
+    /// The default's chord this bind took the row of when its keys moved off it; the file holds
+    /// that chord as a [`NONE`](repriseconf::keybind::NONE) entry.
+    pub stands_for: Option<&'static str>,
 }
 
 impl Shortcut {
@@ -21,6 +24,7 @@ impl Shortcut {
             keys: keys.into(),
             action: action.into(),
             command: command.into(),
+            stands_for: None,
         }
     }
 }
@@ -57,7 +61,7 @@ pub const ACTIONS: [&str; repriseconf::keybind::ACTION_NAMES.len() + 1] = {
 
 /// The compositor's default binds (`repriseconf::keybind::DEFAULTS`), which
 /// a file's `[[keybinds]]` layer over.
-pub(super) fn default_shortcuts() -> Vec<Shortcut> {
+pub fn default_shortcuts() -> Vec<Shortcut> {
     (repriseconf::keybind::DEFAULTS.iter())
         .map(|(k, a)| Shortcut::new(k, a, ""))
         .collect()
@@ -66,8 +70,60 @@ pub(super) fn default_shortcuts() -> Vec<Shortcut> {
 /// Whether `keys` is one of the default binds' chords, the only chords a
 /// [`repriseconf::keybind::NONE`] row unbinds.
 pub fn default_chord(keys: &str) -> bool {
+    default_on(keys).is_some()
+}
+
+/// The default bind on chord `keys`, as (keys, action).
+fn default_on(keys: &str) -> Option<(&'static str, &'static str)> {
     use repriseconf::keybind::{DEFAULTS, same};
-    DEFAULTS.iter().any(|(k, _)| same(keys, k))
+    DEFAULTS.iter().find(|(k, _)| same(keys, k)).copied()
+}
+
+/// The default bind `b` overrides: the one on its chord, or the one it stands for.
+fn overridden(b: &Shortcut) -> Option<(&'static str, &'static str)> {
+    use repriseconf::keybind::DEFAULTS;
+    let stood = |&&(k, _): &&(&str, &str)| b.stands_for == Some(k);
+    default_on(&b.keys).or_else(|| DEFAULTS.iter().find(stood).copied())
+}
+
+/// Puts each "none" row on a default's chord in the place of the first bind on no default chord
+/// that holds the default's action, as the file keeps a default given new keys.
+pub(super) fn place_moved(binds: &mut Vec<Shortcut>) {
+    let mut i = 0;
+    while i < binds.len() {
+        let b = &binds[i];
+        let def = (b.action == repriseconf::keybind::NONE)
+            .then(|| default_on(&b.keys))
+            .flatten();
+        let moved = def.and_then(|(_, action)| {
+            (binds.iter()).position(|m| {
+                m.stands_for.is_none() && m.action == action && !default_chord(&m.keys)
+            })
+        });
+        if let (Some((keys, _)), Some(j)) = (def, moved) {
+            let mut m = binds.remove(j);
+            m.stands_for = Some(keys);
+            i -= usize::from(j < i);
+            binds[i] = m;
+        }
+        i += 1;
+    }
+}
+
+/// Row `i` edited to `sc`: a default's row given new keys stands for the default's chord while
+/// no other row holds it.
+pub fn replace(s: &mut Settings, i: usize, mut sc: Shortcut) {
+    use repriseconf::keybind::same;
+    let old = &s.shortcuts[i];
+    let others_on =
+        |k: &str| (s.shortcuts.iter().enumerate()).any(|(j, o)| j != i && same(&o.keys, k));
+    let stood = old.stands_for.or_else(|| {
+        default_on(&old.keys)
+            .map(|(k, _)| k)
+            .filter(|k| !others_on(k))
+    });
+    sc.stands_for = stood.filter(|k| !same(k, &sc.keys));
+    s.shortcuts[i] = sc;
 }
 
 pub fn check_keys(keys: &str) -> Result<(), String> {
@@ -161,7 +217,7 @@ pub fn program_text(p: &ProgramShortcut, name: &str) -> String {
     )
 }
 
-pub(super) const KEYBINDS: Key = k("", "keybinds");
+pub const KEYBINDS: Key = k("", "keybinds");
 
 /// `[[keybinds]]` (or an inline `keybinds = [{...}]`) as shortcuts; None
 /// when the item is neither. An entry without `keys` or `action` is
@@ -186,6 +242,7 @@ pub(super) fn read_shortcuts(item: &Item) -> Option<Vec<Shortcut>> {
                     keys: text(*t, "keys")?,
                     action: repriseconf::keybind::current_name(&text(*t, "action")?).into(),
                     command: text(*t, "command").unwrap_or_default(),
+                    stands_for: None,
                 })
             })
             .collect(),
@@ -304,18 +361,29 @@ pub fn row(s: &Settings, i: usize) -> Option<Row> {
     }
 }
 
-/// Delete on a row: a bind goes, or on a default's chord becomes "none";
-/// a program forgets every shortcut of that program, or its refusal, so it
-/// asks again.
+/// Delete on a row: a default becomes "none", a row overriding a default gives it back (or goes
+/// when another row holds the default's chord), any other bind goes; a program forgets every
+/// shortcut of that program, or its refusal, so it asks again.
 pub fn forget(s: &mut Settings, r: Row) {
     match r {
-        Row::Bind(i) if default_chord(&s.shortcuts[i].keys) => {
-            let sc = &mut s.shortcuts[i];
-            sc.action = repriseconf::keybind::NONE.into();
-            sc.command.clear();
-        }
         Row::Bind(i) => {
-            s.shortcuts.remove(i);
+            let b = &s.shortcuts[i];
+            match overridden(b) {
+                Some((keys, action)) if *b == Shortcut::new(keys, action, "") => {
+                    let sc = &mut s.shortcuts[i];
+                    sc.action = repriseconf::keybind::NONE.into();
+                    sc.command.clear();
+                }
+                Some((keys, action))
+                    if !(s.shortcuts.iter().enumerate())
+                        .any(|(j, o)| j != i && repriseconf::keybind::same(&o.keys, keys)) =>
+                {
+                    s.shortcuts[i] = Shortcut::new(keys, action, "");
+                }
+                _ => {
+                    s.shortcuts.remove(i);
+                }
+            }
         }
         Row::Program(i) => {
             let app = s.programs[i].app.clone();

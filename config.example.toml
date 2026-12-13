@@ -919,8 +919,8 @@ suspend_after = 0            # run [power] standby
 #
 # Every other action is one of these names:
 #   Windows: close cycle cycle-app flip maximize minimize windowmenu
-#     showdesktop minimize-others peek-desktop toggleframe alwaysontop
-#     mini-view center tab-next tab-prev
+#     showdesktop minimize-others minimize-all restore-minimized
+#     peek-desktop toggleframe alwaysontop mini-view center tab-next tab-prev
 #     snap-left snap-right snap-up snap-down snap-layouts overview
 #     move-output-left move-output-right move-output-up move-output-down
 #   Desktops: desktop-prev desktop-next desktop-carry-prev desktop-carry-next
@@ -1001,6 +1001,14 @@ action = "showdesktop"
 [[keybinds]]                 # the other windows on the focused one's screen down, or back up, as
 keys = "Super+Home"          # shaking its title bar does; only while [windows] shake is on
 action = "minimize-others"
+
+[[keybinds]]                 # every window down, as Show Desktop's first press
+keys = "Super+m"
+action = "minimize-all"
+
+[[keybinds]]                 # back up, where they stood: the windows the last Super+m or
+keys = "Super+Shift+m"       # Show Desktop took down that nothing brought back since
+action = "restore-minimized"
 
 [[keybinds]]                 # held, every window goes see-through as on the Show desktop
 keys = "Super+comma"         # strip; letting go brings them back ([taskbar] peek)
@@ -1117,7 +1125,7 @@ action = "desktop-carry-next"
 # Open a mini view of the focused window, or close it; the window menu's
 # Mini View row does the same. Not bound by default.
 #[[keybinds]]
-#keys = "Super+Shift+m"
+#keys = "Super+Alt+m"
 #action = "mini-view"
 
 # Turn Do Not Disturb on or off: only critical notifications raise a

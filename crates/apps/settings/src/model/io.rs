@@ -2,8 +2,8 @@
 
 use super::fields::{GLASS_STYLE, INTERFACE, fields};
 use super::shortcuts::{
-    DENIED, GLOBALS, KEYBINDS, keybind_entries, merge_denied, merge_programs, program_tables,
-    read_programs, read_shortcuts, shortcut_tables,
+    DENIED, GLOBALS, KEYBINDS, keybind_entries, merge_denied, merge_programs, place_moved,
+    program_tables, read_programs, read_shortcuts, shortcut_tables,
 };
 use super::{
     ACTIONS, ProgramShortcut, Settings, Shortcut, check_keys, check_program_keys, default_chord,
@@ -84,6 +84,7 @@ pub fn load(text: &str) -> Settings {
         binds.retain(|b| {
             b.action != NONE || default_chord(&b.keys) && !bound.iter().any(|k| same(k, &b.keys))
         });
+        place_moved(&mut binds);
         s.shortcuts = binds;
     }
     if let Some(list) = get(&doc, &GLOBALS).and_then(Item::as_array_of_tables) {
@@ -264,9 +265,13 @@ pub fn keys_in(text: &str) -> Vec<Key> {
     let Ok(doc) = text.parse::<DocumentMut>() else {
         return Vec::new();
     };
-    let menu = [crate::startmenu::STARTMENU, crate::startmenu::CHANGES];
+    let lists = [
+        crate::startmenu::STARTMENU,
+        crate::startmenu::CHANGES,
+        KEYBINDS,
+    ];
     (fields().iter().map(|f| *f.key()))
-        .chain(menu)
+        .chain(lists)
         .filter(|k| get(&doc, k).is_some())
         .collect()
 }

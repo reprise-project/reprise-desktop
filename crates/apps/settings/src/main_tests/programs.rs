@@ -178,6 +178,7 @@ fn a_bind_on_a_none_rows_keys_takes_that_row() {
     );
 
     model::forget(&mut a.want, model::Row::Bind(q));
+    model::forget(&mut a.want, model::Row::Bind(q));
     a.want
         .shortcuts
         .push(model::Shortcut::new("Super+F9", "close", ""));

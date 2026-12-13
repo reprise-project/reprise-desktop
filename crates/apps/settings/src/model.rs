@@ -8,7 +8,6 @@ use repriseconf::config::{
 };
 use reprisekit::glass;
 use reprisekit::interface::Interface;
-use shortcuts::default_shortcuts;
 
 mod choices;
 mod fields;
@@ -25,8 +24,9 @@ pub use io::{
 };
 pub(crate) use repriseconf::fields::text_to_list;
 pub use shortcuts::{
-    ACTIONS, ProgramShortcut, Row, Shortcut, action_text, and_list, check_keys, check_program_keys,
-    chord_text, default_chord, forget, keys_for, program_text, row,
+    ACTIONS, KEYBINDS, ProgramShortcut, Row, Shortcut, action_text, and_list, check_keys,
+    check_program_keys, chord_text, default_chord, default_shortcuts, forget, keys_for,
+    program_text, replace, row,
 };
 
 /// One output's own wallpaper keys in its `[[outputs]]` entry, spelled as `wallpaper` and

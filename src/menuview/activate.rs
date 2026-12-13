@@ -367,6 +367,24 @@ impl State {
         self.after_peek(Self::toggle_desktop_shown);
     }
 
+    /// The `minimize-all` bind: Show Desktop's minimizing press, whether or not any window is
+    /// already down.
+    pub fn minimize_all(&mut self) {
+        self.after_peek(|s| {
+            crate::peek::leave(s);
+            s.show_desktop_now();
+        });
+    }
+
+    /// The `restore-minimized` bind: Show Desktop's restoring press, limited to the windows this
+    /// desktop's last press or Minimize all took down.
+    pub fn restore_minimized(&mut self) {
+        self.after_peek(|s| {
+            crate::peek::leave(s);
+            s.restore_desktop(false);
+        });
+    }
+
     fn toggle_desktop_shown(&mut self) {
         crate::peek::leave(self);
         let items = self.task_windows();
@@ -374,7 +392,13 @@ impl State {
             self.show_desktop_now();
             return;
         }
-        let minimized: Vec<WindowId> = (items.into_iter())
+        self.restore_desktop(true);
+    }
+
+    /// Restores the task windows this desktop's record holds, where they stood, and gives the
+    /// keyboard back; with no record, every minimized one when `all`, else none.
+    fn restore_desktop(&mut self, all: bool) {
+        let minimized: Vec<WindowId> = (self.task_windows().into_iter())
             .filter(|&w| self.win(w).is_some_and(|x| x.minimized))
             .collect();
         let shown = self.shown_desktops.take(self.desktops.current);
@@ -382,7 +406,8 @@ impl State {
             Some(s) => (minimized.into_iter())
                 .filter(|w| s.minimized.contains(w))
                 .collect(),
-            None => minimized,
+            None if all => minimized,
+            None => Vec::new(),
         };
         if restore.is_empty() {
             return;
@@ -567,8 +592,8 @@ impl Before {
     }
 }
 
-/// Show Desktop's records, at most one per desktop: what that desktop's last press minimized,
-/// for its next press.
+/// Show Desktop's and Minimize all's records, at most one per desktop: what that desktop's last
+/// press minimized, for its next Show Desktop or Restore minimized windows.
 #[derive(Default)]
 pub struct ShownDesktops(Vec<ShownDesktop>);
 
