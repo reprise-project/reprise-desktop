@@ -360,6 +360,36 @@ fn a_shrinking_note_takes_only_its_rows_and_its_group_shrinks_with_it() {
     );
 }
 
+#[test]
+fn an_item_built_shorter_than_its_least_height_grows_and_moves_what_is_under_it() {
+    let theme = Theme::default();
+    let text = TextRenderer::stub(11, |_| 8);
+    let build = |view: bool| {
+        let mut f = Form::new(vec![
+            Item::new("list", Rect::new(10, 20, 120, 30), Control::Blank).least_height(70),
+            Item::button_at("under", 10, 56, 75, "Under", true),
+        ]);
+        if view {
+            f.view = Some(View {
+                rect: Rect::new(0, 0, 200, 60),
+                keep: &[],
+            });
+        }
+        let mut c = Canvas::new(200, 120);
+        draw(&mut c, &text, &theme.paint(), &f, false, 11);
+        f
+    };
+    let f = build(true);
+    assert_eq!(f.rect("list"), Some(Rect::new(10, 20, 120, 70)));
+    assert_eq!(f.rect("under").map(|r| r.y), Some(96));
+    let f = build(false);
+    assert_eq!(
+        f.rect("list"),
+        Some(Rect::new(10, 20, 120, 30)),
+        "a form that does not scroll keeps the rect as built"
+    );
+}
+
 /// A form set in the second dialog font draws its items in it; the
 /// same form in the UI font draws the UI font's.
 #[test]

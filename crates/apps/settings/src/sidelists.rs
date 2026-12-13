@@ -65,13 +65,20 @@ impl SettingsApp {
         self.side_list()
     }
 
+    /// Where the File types list draws: over its item on the Default Programs page, which a
+    /// short window lengthens ([`defaultspage::TYPES`]).
+    pub(crate) fn types_rect(&self) -> Rect {
+        let page = &self.sheet.pages[Page::DefaultPrograms.index()];
+        page.rect(defaultspage::TYPES).unwrap_or_default()
+    }
+
     pub(crate) fn side_list(&mut self) -> Option<(&mut ListView<IconRows>, Rect, &mut bool)> {
         let a = self.area();
         let (list, shortcuts) = (
             self.on_page(pages::list(a)),
             self.on_page(pages::shortcuts(a)),
         );
-        let types = self.on_page(defaultspage::list(a));
+        let types = self.types_rect();
         let permissions = self.on_page(pages::permissions(a));
         match registry::open(&self.sheet) {
             Page::Startup => Some((&mut self.list, list, &mut self.list_focus)),

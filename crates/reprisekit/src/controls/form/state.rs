@@ -131,8 +131,9 @@ impl Form {
         }
     }
 
-    /// Move each control to the rect of `template`'s item with the same id, moved by `offset`;
-    /// a control without one stays. Lets a resized window rebuild the page and keep what the controls hold.
+    /// Move each control to the rect of `template`'s item with the same id, moved by `offset`, and
+    /// give it that item's [`least_height`](Item::least_height); a control without one stays.
+    /// Lets a resized window rebuild the page and keep what the controls hold.
     pub fn take_layout(&mut self, template: &Form, offset: (i32, i32)) {
         for it in &mut self.items {
             if let Some(t) = template.items.iter().find(|t| t.id == it.id) {
@@ -142,6 +143,7 @@ impl Form {
                     t.rect.width,
                     t.rect.height,
                 );
+                it.least_h = t.least_h;
             }
         }
     }

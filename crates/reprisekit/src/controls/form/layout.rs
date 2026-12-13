@@ -142,13 +142,17 @@ impl Form {
     /// Lay the notes out at the last draw's text size, scale `s` and font size `px`: in a form
     /// with a [`View`](super::View), which scrolls through what it does not show, a note whose lines rewrap
     /// to more than its rect holds grows, and one that [`shrinks`](Item::shrinks) takes only the
-    /// rows it draws ([`Form::flowed`]). [`draw`](fn@super::draw) does this itself.
+    /// rows it draws ([`Form::flowed`]). An item built shorter than its
+    /// [`least_height`](Item::least_height) grows to it. [`draw`](fn@super::draw) does this itself.
     pub fn lay_out_notes(&self, text: &TextRenderer, s: i32, px: u32) {
         self.rendered.flow.borrow_mut().clear();
         if self.view.is_none() {
             return;
         }
         let text = text.dialog(self.font);
+        let least = (self.items.iter().enumerate())
+            .filter(|(_, it)| it.least_h > it.rect.height)
+            .map(|(i, it)| (i, it.least_h - it.rect.height));
         let flow = self
             .items
             .iter()
@@ -163,6 +167,7 @@ impl Form {
                     shown_note(text, it, lines, width, px).len() as i32 * LINE_H - it.rect.height;
                 (grow > 0 || (grow < 0 && it.shrinks)).then_some((i, grow))
             })
+            .chain(least)
             .collect();
         *self.rendered.flow.borrow_mut() = flow;
     }

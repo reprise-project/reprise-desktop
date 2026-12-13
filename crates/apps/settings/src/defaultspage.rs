@@ -12,11 +12,11 @@ use reprisefs::mimetree::MimeTree;
 use reprisefs::props;
 use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W};
 use reprisekit::controls::form::{Control, Form, Item};
-use reprisekit::controls::listview::{Column, IconRows, ListView, Row};
+use reprisekit::controls::listview::{self, Column, IconRows, ListView, Row};
 use reprisekit::raster::Rect;
 
 use crate::model::Label;
-use crate::pages::{Area, X, button};
+use crate::pages::{Area, FOOT, X, button};
 use reprisekit::tr;
 
 /// One kind of program: its combo and label, and the types it is the
@@ -146,8 +146,14 @@ const ROW_STEP: i32 = 23;
 const LABEL_W: i32 = 140;
 const DROP_ROWS: usize = 12;
 
-/// The File types list, under the kinds' rows and the six after them, taking the page's
-/// [`FOOT`](crate::pages::FOOT): two rows at [`Area::MIN`], more with extra page height.
+/// The page's item the File types list draws over ([`list`]). Once a window shorter than the
+/// sheet takes the page's [`FOOT`], it keeps [`CUT_ROWS`] rows under its header and a sideways
+/// scrollbar, and the page scrolls for them.
+pub const TYPES: &str = "dp_types";
+const CUT_ROWS: i32 = 3;
+
+/// The File types list as built, under the kinds' rows and the six after them, taking the page's
+/// [`FOOT`]: two rows at [`Area::MIN`], more with extra page height.
 pub fn list(a: Area) -> Rect {
     let y = ROW0 + (KINDS.len() as i32 + 6) * ROW_STEP + 18;
     Rect::new(X, y, a.w, LIST_BOTTOM - y + a.foot + a.dh)
@@ -275,6 +281,11 @@ pub fn page(a: Area) -> Form {
         "",
         true,
     ));
+    let types = Item::new(TYPES, list, Control::Blank);
+    items.push(match a.foot < FOOT {
+        true => types.least_height(4 + (CUT_ROWS + 2) * listview::ROW_H),
+        false => types,
+    });
     let by = list.bottom() + 6;
     items.push(button(
         CHANGE,

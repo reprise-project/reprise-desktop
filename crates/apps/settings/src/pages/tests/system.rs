@@ -1312,8 +1312,8 @@ fn the_remote_desktop_page_geometry() {
     assert_eq!(rect(&s, p, "remote_sound"), Rect::new(20, 244, 13, 13));
     assert_eq!(
         rect(&s, p, "encoder"),
-        Rect::new(244, 244, 134, 13),
-        "the encoder in use shows under the choice"
+        Rect::new(244, 263, 134, 13),
+        "the encoder in use shows beside the Connected computers label"
     );
     assert_eq!(rect(&s, p, "clients_label"), Rect::new(20, 263, 200, 13));
     assert_eq!(
@@ -1412,6 +1412,43 @@ fn the_remote_switch_says_it_acts_at_once() {
         lines(&s, p, "allow_note"),
         ["Turning this on or off takes effect at once."]
     );
+}
+
+/// The line naming the encoder in use keeps clear of the sound check box's whole label at every
+/// text size, in each look and face, with the server running and under the login manager.
+#[test]
+fn the_encoder_in_use_keeps_clear_of_the_sound_check_box() {
+    use crate::pages::system::{ENCODER, REMOTE_SOUND};
+    let status = reprisebus::remote::Status {
+        encoder: "Software H.264".into(),
+        ..serving(Vec::new())
+    };
+    let prints = Prints::default();
+    let close = reprisekit::interfaces::overflows(|_, theme, text| {
+        let px = theme.fonts.size_px;
+        let check_label = theme.look.controls_at_100().grown(theme.text).check_label;
+        let gap = theme.text.len(4);
+        let mut close = Vec::new();
+        for machine in [None, Some(&prints)] {
+            let page = remote_desktop(Area::MIN, Some(&status), true, machine);
+            page.drawn_with(&theme.paint());
+            page.overflows(text, px);
+            let Some(Control::Check { label, .. }) = page.item(REMOTE_SOUND).map(|i| &i.control)
+            else {
+                panic!("the sound check box");
+            };
+            let label = reprisekit::text::split_mnemonic(label).0;
+            let check = page.rect(REMOTE_SOUND).unwrap();
+            let ends = check.x + check_label + text.measure(&label, false, px);
+            let line = page.rect(ENCODER).unwrap();
+            let rows_meet = line.y < check.bottom() && check.y < line.bottom();
+            if rows_meet && line.x < ends + gap {
+                close.push(("Remote Desktop".into(), ENCODER, ends + gap - line.x));
+            }
+        }
+        close
+    });
+    assert!(close.is_empty(), "{}", close.join("\n"));
 }
 
 /// The encoder rows lit, top to bottom.

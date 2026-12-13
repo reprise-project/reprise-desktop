@@ -28,7 +28,7 @@ impl SettingsApp {
         }
         let a = self.area();
         let shortcuts = self.on_page(pages::shortcuts(a));
-        let types = self.on_page(defaultspage::list(a));
+        let types = self.types_rect();
         let permissions = self.on_page(pages::permissions(a));
         let half = cm.text.within(shortcuts.width / 2);
         (self.shortcuts).fit_cells(0, text, px, cm.text, half);
@@ -199,7 +199,7 @@ impl SettingsApp {
                     pages::draw_list(c, &ctx.text, &forms, &self.shortcuts, r, form_px, 1);
                 }
                 if open == Page::DefaultPrograms.index() {
-                    let r = self.on_page(defaultspage::list(self.area()));
+                    let r = self.types_rect();
                     pages::draw_list(c, &ctx.text, &forms, &self.types, r, form_px, 1);
                 }
                 if open == Page::Privacy.index() {
