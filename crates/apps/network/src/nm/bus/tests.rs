@@ -1,6 +1,6 @@
 use super::act::{
     Asked, Write, act, added_uuid, claim_import, hotspot_on, hotspot_settings, import_error,
-    import_of, join_wifi, once_more, own_hotspot, save_wifi, told, vpn_asked,
+    import_of, join_wifi, once_more, own_hotspot, save_ip4, save_wifi, told, vpn_asked,
 };
 use super::call::{Failure, auth_failure, clean};
 use super::follow::{Joining, Seen, Settle, Why, not_joined};
@@ -2364,6 +2364,38 @@ fn home_psk(psk_flags: u32) -> HashMap<String, Props> {
         ]),
     );
     s
+}
+
+#[test]
+fn tcp_ip_properties_write_the_typed_address_at_the_profiles_version() {
+    let wired = || {
+        HashMap::from([(
+            "ipv4".to_string(),
+            props(vec![
+                ("method", Variant::from("auto")),
+                ("route-metric", Variant::from(100i64)),
+            ]),
+        )])
+    };
+    let ip4 = crate::nm::ProfileIp4 {
+        manual: true,
+        addr: "10.0.0.5".into(),
+        prefix: 24,
+        gateway: "10.0.0.1".into(),
+        dns: vec!["1.1.1.1".into()],
+        own_dns: true,
+    };
+    let (saved, calls) = on_bus(wired, async |c| save_ip4(c, DEV, HOME, &ip4).await);
+    assert_eq!(saved, Ok(()), "a device that does not reapply still saves");
+    let written = calls.written();
+    assert_eq!(written.len(), 1);
+    assert!(written[0].version.is_some(), "written at the version read");
+    assert_eq!(crate::nm::ProfileIp4::read(&written[0].settings), Some(ip4));
+    assert_eq!(
+        written[0].settings["ipv4"].get("route-metric"),
+        wired()["ipv4"].get("route-metric"),
+        "the rest of the setting stays"
+    );
 }
 
 #[test]

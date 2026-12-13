@@ -568,6 +568,31 @@ pub(super) async fn update_at(
     }
 }
 
+/// `ip4` written to profile `conn_path` at its `VersionId` (a change since the read is read again
+/// once), then reapplied to `device` so the address changes without a reconnect. A device that
+/// will not reapply (not connected, or running another profile) takes it at its next connect.
+pub(super) async fn save_ip4(
+    conn: &Connection,
+    device: &str,
+    conn_path: &str,
+    ip4: &crate::nm::ProfileIp4,
+) -> Result<(), Failure> {
+    once_more(|| async {
+        let (version, current) = read_versioned(conn, conn_path).await?;
+        update_at(conn, conn_path, crate::nm::with_ip4(current, ip4), version).await
+    })
+    .await?;
+    let reapplied = async {
+        let p = proxy(conn, device, DEVICE_IFACE).await?;
+        let none: HashMap<String, HashMap<String, Variant<'_>>> = HashMap::new();
+        call_auth::<_, ()>(&p, "Reapply", &(none, 0u64, 0u32)).await
+    };
+    if let Err(e) = reapplied.await {
+        log::info!("{device} did not reapply {conn_path}: {e:?}");
+    }
+    Ok(())
+}
+
 /// A saved VPN for its Properties sheet; WireGuard keys come from `GetSecrets`, which may prompt;
 /// refused, the key fields are empty. OpenVPN's secrets are read without a prompt.
 async fn load_vpn(conn: &Connection, conn_path: &str) -> Result<VpnEdit, Failure> {
@@ -1201,6 +1226,11 @@ pub(super) async fn act(conn: &Connection, cmd: &Cmd) -> Result<(), Failure> {
                 None => Err(tr!("nm-hotspot-not-running").into()),
             }
         }
+        Cmd::SaveIp4 {
+            device,
+            conn_path,
+            ip4,
+        } => save_ip4(conn, device, conn_path, ip4).await,
         Cmd::RenameProfile {
             conn_path, name, ..
         } => {

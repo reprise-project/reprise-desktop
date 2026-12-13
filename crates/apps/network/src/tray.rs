@@ -1098,6 +1098,7 @@ mod tests {
                 path: "/Settings/1".into(),
                 id: "Office".into(),
                 transient: false,
+                ..Default::default()
             }),
             ..wired(state, carrier, speed)
         };

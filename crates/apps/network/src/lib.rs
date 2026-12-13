@@ -15,9 +15,11 @@ reprisebus::test_session!();
 reprisekit::strings!("network");
 
 mod chooser;
+mod details;
 mod folder;
 mod hotspot;
 mod import;
+mod ipprops;
 mod keydlg;
 pub mod keyfile;
 mod nm;
@@ -68,6 +70,7 @@ const KEY: WinId = WinId::named("key");
 const EAP: WinId = WinId::named("eap");
 const PROPS: WinId = WinId::named("wifiprops");
 const STATUS: WinId = WinId::named("status");
+const STATUS_BOX: WinId = WinId::named("statusbox");
 const VPN: WinId = WinId::named("vpn");
 const IMPORT: WinId = WinId::named("import");
 const HOTSPOT: WinId = WinId::named("hotspot");
@@ -141,6 +144,42 @@ enum Browse {
     Eap(&'static str),
 }
 
+/// The modal box over the Status sheet: its Details, or its profile's TCP/IP Properties.
+enum StatusBox {
+    Details(details::Details),
+    Ip4(ipprops::IpProps),
+}
+
+impl StatusBox {
+    fn form(&self) -> &form::Form {
+        match self {
+            StatusBox::Details(b) => &b.form,
+            StatusBox::Ip4(p) => &p.form,
+        }
+    }
+
+    fn form_mut(&mut self) -> &mut form::Form {
+        match self {
+            StatusBox::Details(b) => &mut b.form,
+            StatusBox::Ip4(p) => &mut p.form,
+        }
+    }
+
+    fn title(&self) -> String {
+        match self {
+            StatusBox::Details(_) => details::Details::title(),
+            StatusBox::Ip4(_) => ipprops::IpProps::title(),
+        }
+    }
+
+    fn client(&self) -> (i32, i32) {
+        match self {
+            StatusBox::Details(b) => b.client,
+            StatusBox::Ip4(p) => p.client,
+        }
+    }
+}
+
 /// The window an OK box was raised from: it covers that window and leaves with it.
 enum Over {
     Main,
@@ -148,6 +187,8 @@ enum Over {
     Vpn(u64),
     /// A saved network's Properties sheet while it is open.
     Props,
+    /// The TCP/IP Properties sheet over the Status sheet while it is open.
+    Ip4,
     /// The wireless chooser while it is open.
     Chooser,
 }
@@ -189,6 +230,7 @@ struct NetApp {
     /// A saved network's Properties, over the chooser.
     props: Option<wifiprops::WifiProps>,
     status: Option<status::Status>,
+    status_box: Option<StatusBox>,
     /// Reads the Status sheet's interface counters while the sheet is open.
     speed: Option<speed::Ticker>,
     waker: Option<repriseapp::Waker>,
@@ -262,6 +304,7 @@ impl NetApp {
     fn close_status(&mut self) {
         self.speed = None;
         self.status = None;
+        self.status_box = None;
     }
 
     /// The chooser for radio `path`, in place of the one open, whose key prompt or login dialog
@@ -427,6 +470,7 @@ impl NetApp {
             Over::Main => Some(repriseapp::MAIN),
             Over::Vpn(n) => (self.vpn.is_some() && *n == self.vpn_opened).then_some(VPN),
             Over::Props => self.props.as_ref().map(|_| PROPS),
+            Over::Ip4 => matches!(self.status_box, Some(StatusBox::Ip4(_))).then_some(STATUS_BOX),
             Over::Chooser => self.chooser.as_ref().map(|_| CHOOSER),
         }
     }
@@ -769,6 +813,7 @@ impl NetApp {
                     why,
                     note,
                 } => self.wifi_saved(&conn_path, why, note),
+                nm::NmMsg::Ip4Saved { conn_path, why } => self.ip4_saved(&conn_path, why),
                 nm::NmMsg::VpnSaved { name, note } => self.tell(&name, &note),
                 nm::NmMsg::Keys { list, why } => {
                     if let Some(d) = &mut self.keys {
@@ -1196,6 +1241,69 @@ impl NetApp {
         }
     }
 
+    fn status_box_event(&mut self, ev: Event, ctx: &Ctx) -> Reply {
+        let Some(b) = self.status_box.as_mut() else {
+            return Reply::none();
+        };
+        let ev = match ev {
+            Event::CloseRequest => form::Event::Cancel,
+            Event::Pasted(text) => b.form_mut().paste(text),
+            ev => match form_input(b.form_mut(), &ev, ctx) {
+                Some(ev) => ev,
+                None => return Reply::none(),
+            },
+        };
+        match b {
+            StatusBox::Details(d) => match d.event(ev) {
+                details::Outcome::None => Reply::none(),
+                details::Outcome::Redraw => Reply::redraw(),
+                details::Outcome::Close => {
+                    self.status_box = None;
+                    Reply::redraw_all()
+                }
+            },
+            StatusBox::Ip4(p) => match p.event(ev) {
+                ipprops::Outcome::None => Reply::none(),
+                ipprops::Outcome::Redraw => Reply::redraw(),
+                ipprops::Outcome::Cancel => {
+                    self.status_box = None;
+                    Reply::redraw_all()
+                }
+                ipprops::Outcome::Save(ip4) => {
+                    p.set_saving(true);
+                    let cmd = nm::Cmd::SaveIp4 {
+                        device: p.device.clone(),
+                        conn_path: p.conn_path.clone(),
+                        ip4,
+                    };
+                    self.send(cmd);
+                    Reply::redraw()
+                }
+            },
+        }
+    }
+
+    /// NetworkManager's answer to the TCP/IP sheet's OK: saved closes the sheet; refused keeps it
+    /// with what was typed, under a box saying why (none for a dismissed password prompt). An
+    /// answer for a sheet closed before it came leaves a reopened one alone.
+    fn ip4_saved(&mut self, conn_path: &str, why: Option<String>) {
+        let Some(StatusBox::Ip4(p)) = self.status_box.as_mut() else {
+            return;
+        };
+        if !p.saving() || p.conn_path != conn_path {
+            return;
+        }
+        match why {
+            None => self.status_box = None,
+            Some(why) => {
+                p.set_saving(false);
+                if !why.is_empty() {
+                    self.tell_over(Over::Ip4, &ipprops::IpProps::title(), &why);
+                }
+            }
+        }
+    }
+
     /// NetworkManager's answer to the Properties sheet's OK: saved closes the sheet, with a box
     /// over the chooser for a `note`; refused keeps it with what was typed, under a box saying why
     /// (none for a dismissed password prompt). An answer for a sheet closed before it came leaves
@@ -1594,6 +1702,10 @@ impl NetApp {
                 },
             }
         };
+        self.status_outcome(out)
+    }
+
+    fn status_outcome(&mut self, out: status::Outcome) -> Reply {
         let Some(device) = self.status.as_ref().map(|s| s.device_path.clone()) else {
             return Reply::none();
         };
@@ -1612,6 +1724,19 @@ impl NetApp {
                 raise: self.open_chooser(&device),
                 ..Reply::redraw_all()
             },
+            status::Outcome::Details | status::Outcome::Properties => {
+                let d = self.snapshot.devices.iter().find(|d| d.path == device);
+                self.status_box = match (out, d) {
+                    (status::Outcome::Details, Some(d)) => {
+                        Some(StatusBox::Details(details::Details::new(d)))
+                    }
+                    (_, Some(d)) => status::tcp_ip_profile(d).map(|(p, ip4)| {
+                        StatusBox::Ip4(ipprops::IpProps::new(&device, &p.path, ip4))
+                    }),
+                    (_, None) => None,
+                };
+                Reply::redraw_all()
+            }
             status::Outcome::Close => {
                 self.close_status();
                 Reply::redraw_all()
@@ -1753,6 +1878,15 @@ impl App for NetApp {
                 modal: false,
             });
         }
+        if let Some(b) = &self.status_box {
+            out.push(Child {
+                id: STATUS_BOX,
+                title: b.title(),
+                size: u.size(b.client()),
+                fixed: true,
+                modal: true,
+            });
+        }
         if let Some(w) = &self.vpn {
             out.push(Child {
                 id: VPN,
@@ -1844,6 +1978,14 @@ impl App for NetApp {
                 self.eap_event(ev, ctx).with_clipboard(clip)
             }
             STATUS => self.status_event(ev, ctx),
+            STATUS_BOX => {
+                let field = self
+                    .status_box
+                    .as_ref()
+                    .and_then(|b| b.form().focused_edit());
+                let clip = form_clipboard(field, &ev);
+                self.status_box_event(ev, ctx).with_clipboard(clip)
+            }
             VPN => {
                 let field = self
                     .vpn
@@ -1937,6 +2079,22 @@ impl App for NetApp {
                             ..forms.paint()
                         },
                         &s.sheet,
+                        true,
+                        form_px,
+                    );
+                }
+            }
+            STATUS_BOX => {
+                c.fill_rect(c.bounds(), cs.button_face);
+                if let Some(b) = &self.status_box {
+                    form::draw(
+                        c,
+                        &ctx.text,
+                        &Paint {
+                            s: 1,
+                            ..forms.paint()
+                        },
+                        b.form(),
                         true,
                         form_px,
                     );
@@ -2048,6 +2206,7 @@ impl repriseapp::Extended for NetApp {
     fn parent(&self, win: WinId) -> Option<WinId> {
         let over = match win {
             KEY | EAP | PROPS => self.chooser.as_ref().map(|_| CHOOSER),
+            STATUS_BOX => self.status.as_ref().map(|_| STATUS),
             IMPORT => self.browse_over(),
             w => self.notices.parent(w),
         };
@@ -2098,6 +2257,11 @@ impl repriseapp::Extended for NetApp {
                     oneshot::access_sheet(&s.sheet, tree, &ctx.text, form_px);
                 }
             }
+            STATUS_BOX => {
+                if let Some(b) = &self.status_box {
+                    oneshot::access_form(b.form(), tree, &ctx.text, form_px);
+                }
+            }
             VPN => {
                 if let Some(w) = &self.vpn {
                     oneshot::access_sheet(w.sheet(), tree, &ctx.text, form_px);
@@ -2141,6 +2305,7 @@ impl repriseapp::Extended for NetApp {
             KEY => &mut self.key.as_mut()?.form,
             EAP => &mut self.eap.as_mut()?.form,
             PROPS => &mut self.props.as_mut()?.form,
+            STATUS_BOX => self.status_box.as_mut()?.form_mut(),
             _ => return None,
         };
         Some(DropForm { form, px: None })
@@ -2792,6 +2957,224 @@ mod tests {
             );
             assert!(shown(&app).is_none(), "no box over the reopened sheet");
             app.event(PROPS, Event::CloseRequest, &mut ctx);
+        }
+    }
+
+    /// A wired device on a saved DHCP profile, as the Status sheet's boxes read it.
+    fn wired_on_dhcp() -> nm::Device {
+        nm::Device {
+            path: "/dev/1".into(),
+            iface: "enp1s0".into(),
+            shell_name: "Local Area Connection".into(),
+            state: nm::State::Connected,
+            managed: true,
+            carrier: true,
+            mac: "52:54:00:12:34:56".into(),
+            ip4: Some(nm::Ip4 {
+                addr: "192.168.1.241".into(),
+                prefix: 24,
+                gateway: "192.168.1.1".into(),
+                dns: vec!["192.168.1.1".into()],
+                dhcp: true,
+                lease: None,
+            }),
+            profile: Some(nm::Profile {
+                path: "/settings/1".into(),
+                id: "Wired connection 1".into(),
+                transient: false,
+                ip4: Some(nm::ProfileIp4::default()),
+            }),
+            ..nm::Device::default()
+        }
+    }
+
+    #[test]
+    fn status_details_and_properties_open_boxes_over_the_sheet_and_ok_saves_the_profile() {
+        let mut ctx = test_ctx(folder::CLIENT);
+        let (nm, sent) = nm::NmHandle::channel();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut app = NetApp {
+            nm: Some(nm),
+            nm_rx: Some(rx),
+            snapshot: nm::Snapshot {
+                devices: vec![wired_on_dhcp()],
+                ..Default::default()
+            },
+            ..NetApp::default()
+        };
+        app.open_status("/dev/1");
+        app.status_outcome(status::Outcome::Details);
+        let child = app.children().into_iter().find(|c| c.id == STATUS_BOX);
+        assert_eq!(
+            child.map(|c| (c.title, c.modal)),
+            Some(("Network Connection Details".into(), true))
+        );
+        assert_eq!(app.parent(STATUS_BOX), Some(STATUS));
+        app.event(STATUS_BOX, enter(), &mut ctx);
+        assert!(app.status_box.is_none(), "Enter closes Details");
+
+        app.status_outcome(status::Outcome::Properties);
+        let child = app.children().into_iter().find(|c| c.id == STATUS_BOX);
+        assert_eq!(
+            child.map(|c| c.title).as_deref(),
+            Some("Internet Protocol (TCP/IP) Properties")
+        );
+        app.event(STATUS_BOX, enter(), &mut ctx);
+        assert!(app.status_box.is_none(), "OK with nothing changed closes");
+        assert!(next_cmd(&sent).is_err(), "and saves nothing");
+
+        app.status_outcome(status::Outcome::Properties);
+        let Some(StatusBox::Ip4(p)) = app.status_box.as_mut() else {
+            panic!("the TCP/IP sheet");
+        };
+        p.form.focus_id("manual_dns");
+        let ev = p.form.key(reprisekit::controls::form::Key::Space);
+        p.event(ev);
+        p.form.focus_id("dns1");
+        for ch in "9.9.9.9".chars() {
+            let ev = p.form.key(reprisekit::controls::form::Key::Char(ch));
+            p.event(ev);
+        }
+        app.event(STATUS_BOX, enter(), &mut ctx);
+        let want = nm::ProfileIp4 {
+            dns: vec!["9.9.9.9".into()],
+            own_dns: true,
+            ..nm::ProfileIp4::default()
+        };
+        assert_eq!(
+            next_cmd(&sent),
+            Ok(nm::Cmd::SaveIp4 {
+                device: "/dev/1".into(),
+                conn_path: "/settings/1".into(),
+                ip4: want,
+            })
+        );
+        assert!(
+            app.status_box.is_some(),
+            "the sheet waits for NetworkManager"
+        );
+        tx.send(nm::NmMsg::Ip4Saved {
+            conn_path: "/settings/1".into(),
+            why: Some("Not allowed.".into()),
+        })
+        .unwrap();
+        app.event(repriseapp::MAIN, Event::Wake, &mut ctx);
+        assert!(app.status_box.is_some(), "a refusal keeps what was typed");
+        let boxes = app
+            .children()
+            .into_iter()
+            .filter(|c| app.notices.owns(c.id));
+        assert_eq!(boxes.count(), 1, "under a box saying why");
+        app.event(STATUS_BOX, enter(), &mut ctx);
+        assert!(matches!(next_cmd(&sent), Ok(nm::Cmd::SaveIp4 { .. })));
+        tx.send(nm::NmMsg::Ip4Saved {
+            conn_path: "/settings/1".into(),
+            why: None,
+        })
+        .unwrap();
+        app.event(repriseapp::MAIN, Event::Wake, &mut ctx);
+        assert!(app.status_box.is_none(), "saved closes the sheet");
+        app.status_outcome(status::Outcome::Close);
+        assert!(app.status.is_none());
+    }
+
+    #[test]
+    fn closing_the_status_sheet_closes_its_box() {
+        let mut app = NetApp {
+            snapshot: nm::Snapshot {
+                devices: vec![wired_on_dhcp()],
+                ..Default::default()
+            },
+            ..NetApp::default()
+        };
+        app.open_status("/dev/1");
+        app.status_outcome(status::Outcome::Properties);
+        assert!(app.status_box.is_some());
+        app.status_outcome(status::Outcome::Close);
+        assert!(app.status_box.is_none());
+    }
+
+    #[test]
+    fn the_status_boxes_are_pinned_in_every_interface_at_1_and_2() {
+        use reprisekit::interface::Interface;
+        reprisekit::pins::fonts();
+        let d = wired_on_dhcp();
+        let boxes = [
+            ("details", StatusBox::Details(details::Details::new(&d))),
+            (
+                "tcp/ip",
+                StatusBox::Ip4(ipprops::IpProps::new(
+                    "/dev/1",
+                    "/settings/1",
+                    &nm::ProfileIp4 {
+                        manual: true,
+                        addr: "192.168.1.50".into(),
+                        prefix: 24,
+                        gateway: "192.168.1.1".into(),
+                        dns: vec!["192.168.1.1".into()],
+                        own_dns: true,
+                    },
+                )),
+            ),
+        ];
+        let mut got = Vec::new();
+        for (name, b) in boxes {
+            let size = b.client();
+            let mut app = NetApp {
+                status_box: Some(b),
+                ..NetApp::default()
+            };
+            for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+                let theme = reprisekit::interfaces::theme_for(i);
+                let mut ctx = test_ctx(size);
+                ctx.text = reprisekit::text::TextRenderer::load(&reprisekit::theme::FontConfig {
+                    family: vec!["Tahoma".into()],
+                    ..theme.fonts.clone()
+                })
+                .into();
+                ctx.theme = theme;
+                for d in [1, 2] {
+                    let mut c = Canvas::with_scale(size.0 as u32, size.1 as u32, d);
+                    ctx.at_scale(d, |ctx| app.draw(STATUS_BOX, &mut c, ctx));
+                    got.push((
+                        format!("{name} {} @{d}", i.as_str()),
+                        reprisekit::pins::fnv(&c),
+                    ));
+                }
+            }
+        }
+        let pins = reprisekit::crate_dir!().join("tests/pins/statusbox.txt");
+        reprisekit::pins::check_file(&pins, &got);
+    }
+
+    #[test]
+    #[ignore = "preview for scripts/pixels-unchanged.sh"]
+    fn render_status_boxes() {
+        let d = wired_on_dhcp();
+        let ip4 = nm::ProfileIp4 {
+            dns: vec!["9.9.9.9".into()],
+            own_dns: true,
+            ..nm::ProfileIp4::default()
+        };
+        for (name, b) in [
+            (
+                "status-details.png",
+                StatusBox::Details(details::Details::new(&d)),
+            ),
+            (
+                "status-tcpip.png",
+                StatusBox::Ip4(ipprops::IpProps::new("/dev/1", "/settings/1", &ip4)),
+            ),
+        ] {
+            let size = b.client();
+            let mut app = NetApp {
+                status_box: Some(b),
+                ..NetApp::default()
+            };
+            let ctx = test_ctx(size);
+            let mut c = Canvas::new(size.0 as u32, size.1 as u32);
+            app.draw(STATUS_BOX, &mut c, &ctx);
+            reprisekit::raster::write_preview(&c, name);
         }
     }
 
@@ -3841,6 +4224,15 @@ mod tests {
         };
         app.props = wifiprops::WifiProps::new("/dev/1", &row);
         check(&mut app, &mut found, &[PROPS]);
+        app.snapshot.devices.push(nm::Device {
+            path: "/dev/9".into(),
+            ..wired_on_dhcp()
+        });
+        app.open_status("/dev/9");
+        app.status_outcome(status::Outcome::Details);
+        check(&mut app, &mut found, &[STATUS_BOX]);
+        app.status_outcome(status::Outcome::Properties);
+        check(&mut app, &mut found, &[STATUS_BOX]);
         for i in [Interface::Blue, Interface::Glass] {
             let mut ctx = test_ctx(folder::CLIENT);
             ctx.theme = reprisekit::interfaces::theme_for(i);
