@@ -98,7 +98,7 @@ pub static SCHEMES: &[(&str, ColorScheme)] = &[
             window_text: Color::rgb(205, 214, 244),
             hilight: Color::rgb(203, 166, 247),
             hilight_text: Color::rgb(30, 30, 46),
-            gray_text: Color::rgb(108, 112, 134),
+            gray_text: Color::rgb(127, 132, 156),
             menu: Color::rgb(49, 50, 68),
             menu_text: Color::rgb(205, 214, 244),
             menu_band: Color::rgb(203, 166, 247),
@@ -170,7 +170,7 @@ pub static SCHEMES: &[(&str, ColorScheme)] = &[
             window_text: Color::rgb(248, 248, 242),
             hilight: Color::rgb(189, 147, 249),
             hilight_text: Color::rgb(40, 42, 54),
-            gray_text: Color::rgb(98, 114, 164),
+            gray_text: Color::rgb(120, 134, 178),
             menu: Color::rgb(52, 55, 70),
             menu_text: Color::rgb(248, 248, 242),
             menu_band: Color::rgb(189, 147, 249),
@@ -638,7 +638,7 @@ pub static SCHEMES: &[(&str, ColorScheme)] = &[
             window_text: Color::rgb(236, 239, 244),
             hilight: Color::rgb(94, 129, 172),
             hilight_text: Color::rgb(0, 0, 0),
-            gray_text: Color::rgb(97, 110, 136),
+            gray_text: Color::rgb(135, 145, 166),
             menu: Color::rgb(59, 66, 82),
             menu_text: Color::rgb(236, 239, 244),
             menu_band: Color::rgb(94, 129, 172),
@@ -674,7 +674,7 @@ pub static SCHEMES: &[(&str, ColorScheme)] = &[
             window_text: Color::rgb(171, 178, 191),
             hilight: Color::rgb(82, 139, 255),
             hilight_text: Color::rgb(0, 0, 0),
-            gray_text: Color::rgb(92, 99, 112),
+            gray_text: Color::rgb(114, 121, 134),
             menu: Color::rgb(40, 44, 52),
             menu_text: Color::rgb(171, 178, 191),
             menu_band: Color::rgb(82, 139, 255),
@@ -1034,7 +1034,7 @@ pub static SCHEMES: &[(&str, ColorScheme)] = &[
             window_text: Color::rgb(192, 202, 245),
             hilight: Color::rgb(61, 89, 161),
             hilight_text: Color::rgb(255, 255, 255),
-            gray_text: Color::rgb(86, 95, 137),
+            gray_text: Color::rgb(115, 122, 162),
             menu: Color::rgb(36, 40, 59),
             menu_text: Color::rgb(192, 202, 245),
             menu_band: Color::rgb(61, 89, 161),
@@ -1351,6 +1351,25 @@ mod tests {
                     "{name}: {what} is {least}:1 on its fill, got {ratio:.2}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn dark_faced_schemes_grey_text_is_3_to_1_on_the_face_and_2_to_1_under_button_text() {
+        for (name, cs) in SCHEMES {
+            if cs.button_face.luminance() > crate::classic::widgets::DARK_FACE {
+                continue;
+            }
+            let on_face = cs.gray_text.contrast(cs.button_face);
+            assert!(
+                on_face >= 3.0,
+                "{name}: gray_text is 3:1 on the face, got {on_face:.2}"
+            );
+            let step = cs.button_text.contrast(cs.gray_text);
+            assert!(
+                step >= 2.0,
+                "{name}: button_text is 2:1 against gray_text, got {step:.2}"
+            );
         }
     }
 

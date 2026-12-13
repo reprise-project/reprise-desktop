@@ -311,7 +311,7 @@ pub fn draw_menu_at(
                 let (bg, fg) = if hovered_here && *enabled {
                     (lit, cs.hilight_text)
                 } else if hovered_here {
-                    (lit, cs.gray_text)
+                    (lit, crate::look::widgets::menu_row_lit_greyed(&paint))
                 } else if *enabled {
                     (cs.menu, cs.menu_text)
                 } else {

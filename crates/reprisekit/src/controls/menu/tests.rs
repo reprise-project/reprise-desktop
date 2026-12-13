@@ -1187,6 +1187,42 @@ fn disabled_entry_uses_gray_text_even_when_hovered() {
 }
 
 #[test]
+fn a_hovered_disabled_entry_on_a_dark_scheme_reads_at_2_to_1_on_the_row() {
+    let text = TextRenderer::load(&FontConfig::default());
+    let items = vec![MenuItem::entry("Off").enabled(false)];
+    for (name, cs) in crate::schemes::SCHEMES {
+        if !crate::classic::widgets::dark_face(cs) {
+            continue;
+        }
+        let theme = Theme {
+            colors: cs.clone(),
+            ..wide_theme()
+        };
+        let paint = theme.paint();
+        let (lit, ink) = (
+            crate::look::widgets::menu_row_lit(&paint),
+            crate::look::widgets::menu_row_lit_greyed(&paint),
+        );
+        let on_row = ink.contrast(lit);
+        assert!(
+            on_row >= 2.0,
+            "{name}: the label is 2:1 on the row, got {on_row:.2}"
+        );
+        let l = MenuLayout::compute(&theme.metrics, &items);
+        let mut c = Canvas::new(l.width as u32, l.height as u32);
+        draw_menu(&mut c, &theme, &text, &l, &items, Some(0), "", false);
+        let r = l.rows[0];
+        let inked =
+            (r.x + TEXT_X..r.right()).any(|x| (r.y..r.bottom()).any(|y| c.get(x, y) == ink.argb()));
+        assert!(
+            inked,
+            "{name}: the label inks {:06X}",
+            ink.argb() & 0xFF_FFFF
+        );
+    }
+}
+
+#[test]
 fn context_menus_fit_their_labels() {
     crate::pins::fonts();
     let theme = Theme::default();

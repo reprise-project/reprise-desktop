@@ -56,7 +56,7 @@ pub fn draw_disabled_label(
 }
 
 /// A button face at most this luminance is dark: its shadow and highlight sink into it.
-const DARK_FACE: f64 = 0.18;
+pub(crate) const DARK_FACE: f64 = 0.18;
 
 /// The passes greyed text or a glyph on the face is drawn in, each an offset down and right and
 /// an ink: etched (`button_hilight` `s` down and right, `button_shadow` over it) on a light face;
@@ -69,7 +69,7 @@ pub fn greyed_passes(cs: &ColorScheme, s: i32) -> impl Iterator<Item = (i32, Col
     std::iter::once(first).chain(etch)
 }
 
-fn dark_face(cs: &ColorScheme) -> bool {
+pub(crate) fn dark_face(cs: &ColorScheme) -> bool {
     cs.button_face.luminance() <= DARK_FACE
 }
 
