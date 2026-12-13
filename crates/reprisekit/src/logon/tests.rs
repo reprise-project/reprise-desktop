@@ -218,6 +218,56 @@ fn escape_on_a_glass_tile_goes_to_the_tiles() {
 }
 
 #[test]
+fn a_new_user_list_keeps_the_screen_on_its_user() {
+    let fresh: Vec<LogonUser> = users(4).into_iter().skip(1).collect();
+    let mut b = Logon::new(Interface::Blue, users(3), true, Some("user2"));
+    assert_eq!(b.set_users(fresh.clone()), None);
+    assert_eq!(b.users, fresh);
+    assert_eq!((b.screen, b.focus), (Screen::Tiles, Part::Tile(1)));
+    let mut first = Logon::new(Interface::Blue, Vec::new(), true, None);
+    assert_eq!(first.set_users(fresh.clone()), None);
+    assert_eq!((first.screen, first.focus), (Screen::Tiles, Part::Tile(0)));
+
+    let mut g = Logon::new(Interface::Glass, users(3), true, Some("user1"));
+    typed(&mut g, "half");
+    assert_eq!(g.set_users(fresh.clone()), None);
+    assert_eq!((g.screen, g.focus), (Screen::Tile(0), Part::Password));
+    assert_eq!((g.name.text(), g.password.text()), ("user1", "half"));
+
+    let mut c = Logon::new(Interface::Classic, users(3), true, None);
+    typed(&mut c, "user0");
+    assert_eq!(c.set_users(fresh), None);
+    assert_eq!((c.screen, c.name.text()), (Screen::Typed, "user0"));
+}
+
+#[test]
+fn a_shown_user_who_is_gone_goes_back_to_the_tiles() {
+    let fewer: Vec<LogonUser> = users(3).into_iter().skip(1).collect();
+    let mut g = Logon::new(Interface::Glass, users(3), true, Some("user0"));
+    g.ask(Prompt {
+        text: "Code:".into(),
+        echo: true,
+    });
+    assert_eq!(g.set_users(fewer.clone()), Some(LogonAction::Cancel));
+    assert_eq!((g.screen, g.focus), (Screen::Tiles, Part::Tile(0)));
+
+    let mut busy = Logon::new(Interface::Glass, users(3), true, Some("user0"));
+    busy.set_busy(true);
+    assert_eq!(busy.set_users(fewer), None);
+    assert_eq!(
+        (busy.users.len(), busy.screen),
+        (3, Screen::Tile(0)),
+        "the list waits for the check"
+    );
+
+    let mut b = Logon::new(Interface::Blue, users(3), true, Some("user2"));
+    b.set_users(users(2));
+    assert_eq!(b.focus, Part::Tile(1), "the focus stays on the last tile");
+    b.set_users(Vec::new());
+    assert_eq!((b.screen, b.focus), (Screen::Typed, Part::Name));
+}
+
+#[test]
 fn down_past_the_column_scrolls_the_first_tile() {
     let mut b = Logon::new(Interface::Blue, users(8), true, None);
     for _ in 0..COLUMN {

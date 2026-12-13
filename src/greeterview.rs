@@ -3,7 +3,7 @@
 
 use reprisekit::interface::Interface;
 use reprisekit::logon::{self, Logon, LogonAction, LogonUser, UserNote};
-use repriselogin::greeter::{GreeterReply, Greeting, Note, Notice, PowerAction};
+use repriselogin::greeter::{GreeterReply, Greeting, Note, Notice, PowerAction, UserEntry};
 use smithay::backend::input::InputTime;
 use smithay::input::keyboard::KeysymHandle;
 use smithay::input::pointer::AxisFrame;
@@ -42,6 +42,8 @@ pub struct Greeter {
     pub conv: Conversation,
     /// The session started; the loop stops after this turn.
     pub started: bool,
+    /// The newest greeting's listed users, which the screen takes once no check holds it.
+    users: Vec<UserEntry>,
 }
 
 /// The greeter's covers lie in `layers.background`, under any dialog.
@@ -80,9 +82,10 @@ fn user_picture(path: &std::path::Path) -> Option<reprisekit::raster::Canvas> {
     .ok()
 }
 
-/// Starts the login screen from reprise-login's `greeting`.
-pub fn setup(state: &mut State, g: Greeting) {
-    let users = (g.users.iter())
+/// The screen's tiles for a greeting's `users`, each picture read and decoded.
+fn logon_users(users: &[UserEntry]) -> Vec<LogonUser> {
+    users
+        .iter()
         .map(|u| LogonUser {
             name: u.name.clone(),
             real_name: u.real_name.clone(),
@@ -90,7 +93,12 @@ pub fn setup(state: &mut State, g: Greeting) {
             note: u.note.map(user_note),
             stock: reprisekit::art::userpic::stock_of(&u.name),
         })
-        .collect();
+        .collect()
+}
+
+/// Starts the login screen from reprise-login's `greeting`.
+pub fn setup(state: &mut State, g: Greeting) {
+    let users = logon_users(&g.users);
     let interface = crate::greeter::interface(g.interface);
     let mut model = Logon::new(interface, users, g.show_users, g.last_user.as_deref());
     model.over_picture = crate::greeter::background(&g).is_some();
@@ -104,6 +112,7 @@ pub fn setup(state: &mut State, g: Greeting) {
         view: LogonView::new(model, state.compose.as_ref().map(Compose::over)),
         conv: Conversation::default(),
         started: false,
+        users: if g.show_users { g.users } else { Vec::new() },
     });
     refit(state);
     came_forward(state);
@@ -128,12 +137,32 @@ pub fn reply(state: &mut State, reply: GreeterReply) {
     for step in g.conv.on_reply(reply) {
         apply(state, step);
     }
+    let login = state.greeter.login.as_mut().filter(|g| !g.started);
+    if let Some(action) = login.and_then(follow_users) {
+        act(state, action);
+    }
     update(state);
 }
 
-/// A later Greeting, in place: the tiles' notes and the notice catch up with the sessions, and
-/// Switch User's opens on the tiles or an empty name.
+/// The screen takes the newest greeting's list when its tiles differ from it. A check in flight
+/// may decline it, and the next reply offers it again.
+fn follow_users(g: &mut Greeter) -> Option<LogonAction> {
+    let shown = (g.view.model.users.iter()).map(|u| (&u.name, &u.real_name));
+    if shown.eq(g.users.iter().map(|u| (&u.name, &u.real_name))) {
+        return None;
+    }
+    g.view.model.set_users(logon_users(&g.users))
+}
+
+/// A later Greeting, in place: the list follows accounts added and removed, the tiles' notes and
+/// the notice catch up with the sessions, and Switch User's opens on the tiles or an empty name.
 fn catch_up(g: &mut Greeter, fresh: &Greeting) -> Option<LogonAction> {
+    g.users = if fresh.show_users {
+        fresh.users.clone()
+    } else {
+        Vec::new()
+    };
+    let cancel = follow_users(g);
     for u in &mut g.view.model.users {
         let note = fresh
             .users
@@ -144,10 +173,10 @@ fn catch_up(g: &mut Greeter, fresh: &Greeting) -> Option<LogonAction> {
     }
     match fresh.notice {
         Some(Notice::SessionEndedEarly) => g.view.model.info(logon::text::session_ended_early()),
-        Some(Notice::SwitchUser) => return g.view.model.pick_user(),
+        Some(Notice::SwitchUser) => return g.view.model.pick_user().or(cancel),
         _ => {}
     }
-    None
+    cancel
 }
 
 fn apply(state: &mut State, step: Step) {
