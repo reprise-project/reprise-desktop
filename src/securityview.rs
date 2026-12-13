@@ -6,7 +6,6 @@
 //! font or layout change draws it again.
 
 use reprisekit::controls::endsession::Goal;
-use reprisekit::interface::Interface;
 use reprisekit::interfaces::security::{draw_security, security_layout};
 use reprisekit::security::{self, Event, Item, Key, Part, Security, SecurityLayout};
 use reprisescene::BufferId;
@@ -129,12 +128,11 @@ pub(crate) fn redraw(state: &mut State) {
     let color = (crate::logonview::backdrop(state))
         .unwrap_or_else(|| state.config.theme.colors.background.as_f32());
     let interface = state.config.interface;
+    let glass = crate::logonview::over_wallpaper(state);
     let Some(s) = state.security.shown.as_mut() else {
         return;
     };
     s.model.interface = interface;
-    let glass = interface == Interface::Glass
-        && !reprisekit::schemes::is_high_contrast(&state.config.theme.colors);
     let mut covers = std::mem::take(&mut s.covers);
     let page_on = s.output.clone();
     for c in &mut covers {

@@ -1,5 +1,6 @@
 //! The login screen's states and locks in each interface at 800x600, some over a picture, the
-//! locks again with a player playing, written to `target/reprisekit-gallery-logon@<scale>.png`.
+//! locks again with a player playing, Glass under High Contrast last, written to
+//! `target/reprisekit-gallery-logon@<scale>.png`.
 
 mod glass;
 pub mod motion;
@@ -130,7 +131,13 @@ fn blue_screens() -> Vec<(Logon, Tone)> {
 }
 
 pub fn render(scale: i32) -> Canvas {
-    let screens = screens();
+    let screens: Vec<_> = (screens().into_iter())
+        .map(|(m, v, picture)| (m, v, picture, None))
+        .chain(
+            (glass::contrast_screens().into_iter())
+                .map(|(m, k)| (m, Variant::Blue.into(), None, Some(k))),
+        )
+        .collect();
     let rows = (screens.len() as i32 + COLS - 1) / COLS;
     let at = |i: i32, n: i32| (GAP + i * (n + GAP)) * scale;
     let mut c = Canvas::new(
@@ -138,14 +145,12 @@ pub fn render(scale: i32) -> Canvas {
         at(rows, OUTPUT.height) as u32,
     );
     c.fill_rect(c.bounds(), Color::rgb(0x60, 0x60, 0x60));
-    for (i, (m, v, picture)) in screens.iter().enumerate() {
-        let theme = theme_with(
-            m.interface,
-            v.variant,
-            v.dark,
-            &reprisekit::glass::Settings::default(),
-        )
-        .scaled(scale);
+    for (i, (m, v, picture, contrast)) in screens.iter().enumerate() {
+        let g = reprisekit::glass::Settings {
+            contrast: *contrast,
+            ..Default::default()
+        };
+        let theme = theme_with(m.interface, v.variant, v.dark, &g).scaled(scale);
         let text = TextRenderer::load(&theme.fonts);
         let l = logon_layout(m, &theme, &text, OUTPUT);
         let (w, h) = (
@@ -153,6 +158,11 @@ pub fn render(scale: i32) -> Canvas {
             (OUTPUT.height * scale) as u32,
         );
         let mut screen = match default_wallpaper(m.interface) {
+            _ if contrast.is_some() => {
+                let mut c = Canvas::new(w, h);
+                c.fill_rect(c.bounds(), theme.colors.background);
+                c
+            }
             Some(b) if m.interface == Interface::Glass => wallpapers::render(b, w, h, 0),
             _ => Canvas::new(w, h),
         };

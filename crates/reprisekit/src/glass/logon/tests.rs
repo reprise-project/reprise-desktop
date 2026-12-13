@@ -39,7 +39,7 @@ fn a_label_follows_the_text_contrast() {
             10,
             "Welcome",
             15,
-            ink,
+            Ink::haloed(ink),
             1,
         );
         c.pixels
@@ -774,4 +774,215 @@ fn glass_lock_now_playing_pins_at_scale_1_and_2() {
         }
     }
     crate::pins::check("glass/logon-locked-media", &got);
+}
+
+/// `m` as a host shows it under High Contrast `k`: the desktop colour, then the screen and its push
+/// buttons over it.
+fn drawn_contrast(
+    m: &Logon,
+    k: crate::glass::contrast::Contrast,
+    s: i32,
+) -> (Canvas, LogonLayout, Theme) {
+    let g = crate::glass::Settings {
+        contrast: Some(k),
+        ..Default::default()
+    };
+    let theme =
+        crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &g).scaled(s);
+    let text = TextRenderer::load(&theme.fonts);
+    let l = layout(m, &theme, &text, OUTPUT);
+    let mut c = Canvas::new((OUTPUT.width * s) as u32, (OUTPUT.height * s) as u32);
+    c.fill_rect(c.bounds(), theme.colors.background);
+    crate::interfaces::logon::draw_logon(&mut c, m, &l, &theme, text.for_output(s), s);
+    (c, l, theme)
+}
+
+/// Every login and lock state under High Contrast.
+fn contrast_states() -> Vec<(&'static str, Logon)> {
+    let mut focused_tile = tile();
+    focused_tile.click(Part::SwitchUser);
+    let mut switch_hot = tile();
+    switch_hot.lit = Some((Part::SwitchUser, Interaction::Hot));
+    let mut menu_hot = tile();
+    menu_hot.lit = Some((Part::PowerMenu, Interaction::Hot));
+    (states().into_iter())
+        .chain(locked_states())
+        .chain([
+            ("tile after ok", tile_after_ok()),
+            ("tiles focused", focused_tile),
+            ("switch user hot", switch_hot),
+            ("power menu hot", menu_hot),
+        ])
+        .collect()
+}
+
+/// Whether `argb` is a mix of three of `cs`'s colours, as where a rounded outline meets its fill
+/// and the ground.
+fn mixes_three(cs: &ColorScheme, argb: u32) -> bool {
+    let mut inks: Vec<[f64; 3]> = (cs.pairs().into_iter())
+        .map(|(_, c)| [c.r, c.g, c.b].map(f64::from))
+        .collect();
+    inks.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    inks.dedup();
+    let p = [16, 8, 0].map(|k| f64::from((argb >> k) & 0xFF));
+    let sub = |a: [f64; 3], b: [f64; 3]| std::array::from_fn::<f64, 3, _>(|i| a[i] - b[i]);
+    let dot = |a: [f64; 3], b: [f64; 3]| (0..3).map(|i| a[i] * b[i]).sum::<f64>();
+    let n = inks.len();
+    (0..n).any(|i| {
+        (i + 1..n).any(|j| {
+            (j + 1..n).any(|k| {
+                let (u, v, w) = (
+                    sub(inks[i], inks[k]),
+                    sub(inks[j], inks[k]),
+                    sub(p, inks[k]),
+                );
+                let (uu, uv, vv) = (dot(u, u), dot(u, v), dot(v, v));
+                let det = uu * vv - uv * uv;
+                if det.abs() < 1e-6 {
+                    return false;
+                }
+                let s = (vv * dot(u, w) - uv * dot(v, w)) / det;
+                let t = (uu * dot(v, w) - uv * dot(u, w)) / det;
+                let off = sub(w, std::array::from_fn(|q| s * u[q] + t * v[q]));
+                let e = 0.02;
+                s >= -e && t >= -e && s + t <= 1.0 + e && dot(off, off).sqrt() < 3.0
+            })
+        })
+    })
+}
+
+#[test]
+fn under_high_contrast_the_lock_and_login_draw_in_the_scheme() {
+    use crate::glass::contrast::Contrast;
+    for k in [Contrast::Black, Contrast::White] {
+        let cs = k.colors();
+        for (state, m) in contrast_states() {
+            let (c, l, theme) = drawn_contrast(&m, k, 1);
+            let g = geometry(&m, &theme, l.output, button_width(&l));
+            let pictures: Vec<Rect> = (frames(&g).iter())
+                .map(|f| f.rect.inset(f.pad))
+                .chain(g.message)
+                .collect();
+            for y in 0..c.height as i32 {
+                for x in 0..c.width as i32 {
+                    if pictures.iter().any(|r| r.contains(x, y)) {
+                        continue;
+                    }
+                    let px = c.get(x, y);
+                    assert!(
+                        crate::schemes::in_scheme(&cs, px) || mixes_three(&cs, px),
+                        "{k:?} {state}: ({x}, {y}) {px:08X} is a scheme colour"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn under_high_contrast_a_lit_frame_and_power_half_take_the_highlight() {
+    use crate::glass::contrast::Contrast;
+    let cs = Contrast::Black.colors();
+    let mut tile_hot = tile();
+    tile_hot.lit = Some((Part::Tile(0), Interaction::Hot));
+    let mut power_hot = tile();
+    power_hot.lit = Some((Part::Power, Interaction::Hot));
+    let (c, l, _) = drawn_contrast(&tile_hot, Contrast::Black, 1);
+    let frame = l.rect(Part::Tile(0)).expect("the tile's frame");
+    assert_eq!(
+        c.get(frame.x + 3, frame.y + frame.height / 2),
+        cs.hilight.argb(),
+        "a hot frame is the highlight"
+    );
+    let (c, l, _) = drawn_contrast(&power_hot, Contrast::Black, 1);
+    let power = l.rect(Part::Power).expect("the power button");
+    assert_eq!(
+        c.get(power.x + 3, power.y + power.height / 2),
+        cs.hilight.argb(),
+        "a hot power half is the highlight"
+    );
+}
+
+#[test]
+fn under_high_contrast_switch_user_and_ok_are_push_buttons_on_the_desktop_colour() {
+    use crate::glass::contrast::Contrast;
+    for k in [Contrast::Black, Contrast::White] {
+        let cs = k.colors();
+        let mut error = tile();
+        error.key(LogonKey::Text("abc"));
+        error.fail(strings::incorrect());
+        for (m, part) in [(tile(), Part::SwitchUser), (error, Part::MessageOk)] {
+            let (c, l, _) = drawn_contrast(&m, k, 1);
+            let r = l.rect(part).expect("the button");
+            let r = Rect::new(r.x - l.output.x, r.y - l.output.y, r.width, r.height);
+            let (cx, cy) = (r.x + r.width / 2, r.y + r.height / 2);
+            assert_eq!(
+                c.get(r.x + 6, cy),
+                cs.button_face.argb(),
+                "{k:?} {part:?}: inside the bevel and the focus ring is the button face"
+            );
+            for (x, y) in [
+                (r.x - 1, cy),
+                (r.right(), cy),
+                (cx, r.y - 1),
+                (cx, r.bottom()),
+            ] {
+                assert_eq!(
+                    c.get(x, y),
+                    cs.background.argb(),
+                    "{k:?} {part:?}: ({x}, {y}) round the button is the desktop colour"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn under_high_contrast_white_the_name_is_flat_text_without_a_halo() {
+    use crate::glass::contrast::Contrast;
+    let k = Contrast::White;
+    let cs = k.colors();
+    let m = tile();
+    let (c, l, theme) = drawn_contrast(&m, k, 1);
+    let g = geometry(&m, &theme, l.output, button_width(&l));
+    let r = g.name.expect("the tile's name row");
+    let r = Rect::new(r.x - l.output.x, r.y - l.output.y, r.width, r.height);
+    let text = TextRenderer::load(&theme.fonts);
+    let mut flat = Canvas::new(c.width, c.height);
+    flat.fill_rect(r, cs.background);
+    let px = theme.text.px(NAME_PX);
+    label(
+        &mut flat,
+        &text,
+        r,
+        m.users[0].shown(),
+        px,
+        Ink::flat(cs.window_text),
+        1,
+    );
+    for y in r.y..r.bottom() {
+        for x in r.x..r.right() {
+            assert_eq!(
+                c.get(x, y),
+                flat.get(x, y),
+                "({x}, {y}) is the window text on the desktop colour"
+            );
+        }
+    }
+}
+
+#[test]
+fn glass_contrast_logon_pins_at_scale_1_and_2() {
+    use crate::glass::contrast::Contrast;
+    crate::pins::fonts();
+    let mut got = Vec::new();
+    for (k, name) in [(Contrast::Black, "black"), (Contrast::White, "white")] {
+        for (state, m) in contrast_states() {
+            for s in [1, 2] {
+                let (c, _, _) = drawn_contrast(&m, k, s);
+                got.push((format!("{name} {state} @{s}"), fnv(&c)));
+            }
+        }
+    }
+    crate::pins::check("glass/logon-contrast", &got);
 }

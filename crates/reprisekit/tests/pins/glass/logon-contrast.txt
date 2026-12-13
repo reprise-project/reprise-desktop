@@ -1,0 +1,88 @@
+black tile @1 42e9f4b3e8797a84
+black tile @2 99914c0aaa7b2910
+black tile hot @1 4eeabc1a74712d34
+black tile hot @2 b1d04c5644b09628
+black arrow hot @1 313ff1b3e7bd8899
+black arrow hot @2 eeddd90da68f1ff4
+black typed @1 542bad47d635571e
+black typed @2 2002eb2e6ee67227
+black tiles @1 bb0276aa50f306dc
+black tiles @2 1cbb7e5a5f054d95
+black message @1 2bcb7d2cfa4b973f
+black message @2 2cb27f18517fda41
+black busy @1 e3e014d68d16e3b1
+black busy @2 0347480fab677b6d
+black power hot @1 21f6b1dcc1dafe0c
+black power hot @2 82cb0953aef85118
+black admin shut down @1 e01e09b628711d32
+black admin shut down @2 269e02df13ff2679
+black admin restart filled @1 87c1cd1f017f0fb0
+black admin restart filled @2 937bd7730833f6a2
+black shutting down @1 3fc132817dc4ab20
+black shutting down @2 b583c3643e140c6f
+black remote note @1 730541a8b5465076
+black remote note @2 6f67b7ee8f6f9b7e
+black locked @1 dd0e87c3e8e13bc9
+black locked @2 cb71191391ec3d93
+black locked typed with caps lock and badge @1 d08c90a9cb02fdcd
+black locked typed with caps lock and badge @2 871607a7b3093084
+black locked failed @1 2bcb7d2cfa4b973f
+black locked failed @2 2cb27f18517fda41
+black locked busy @1 e3e014d68d16e3b1
+black locked busy @2 0347480fab677b6d
+black locked without power @1 3131d86b26a5a6e1
+black locked without power @2 75ddff88bc399d23
+black locked without switch user @1 3d2da30cc7e2bb70
+black locked without switch user @2 7ffab56abc18cc4c
+black tile after ok @1 42e9f4b3e8797a84
+black tile after ok @2 99914c0aaa7b2910
+black tiles focused @1 bb0276aa50f306dc
+black tiles focused @2 1cbb7e5a5f054d95
+black switch user hot @1 eb6772403887ccc4
+black switch user hot @2 b30c9d45954315c0
+black power menu hot @1 9b48485bb19c4534
+black power menu hot @2 c21a49ca269b6a18
+white tile @1 3976a824647558aa
+white tile @2 de97cae5f9e1ac7a
+white tile hot @1 9b851bbc3a2f0dfa
+white tile hot @2 ae055c2ff5dcc406
+white arrow hot @1 f9631eae445ae089
+white arrow hot @2 ee735bb444f48e50
+white typed @1 1624e49608709974
+white typed @2 e43954b57fe7aa5d
+white tiles @1 c94e04b82d3a0f78
+white tiles @2 6a3d775b91b668e1
+white message @1 3b4ed0b0ddd5e657
+white message @2 f025541aee116ecd
+white busy @1 bb249a17ea1d9bb9
+white busy @2 5a3794b60ff5851d
+white power hot @1 e15c30c05452090a
+white power hot @2 3d3d7bcceb31050a
+white admin shut down @1 1939f9c392acb60c
+white admin shut down @2 b0f31475f70c1921
+white admin restart filled @1 c4812155e2d77e3c
+white admin restart filled @2 0fa733ae94f3f3ea
+white shutting down @1 2d40fcf4244cec98
+white shutting down @2 888ae17ec362a587
+white remote note @1 896d48529bca2126
+white remote note @2 c32ab572e3dcafea
+white locked @1 f555ab4a2183d253
+white locked @2 5cec4f7dbce28b8d
+white locked typed with caps lock and badge @1 8c5b2431a299b31d
+white locked typed with caps lock and badge @2 d161d630d60c01c0
+white locked failed @1 3b4ed0b0ddd5e657
+white locked failed @2 f025541aee116ecd
+white locked busy @1 bb249a17ea1d9bb9
+white locked busy @2 5a3794b60ff5851d
+white locked without power @1 1af4858265131753
+white locked without power @2 dfa756b5d53d6cbd
+white locked without switch user @1 977cd5f53201afde
+white locked without switch user @2 9fe36afaa60bfbc6
+white tile after ok @1 3976a824647558aa
+white tile after ok @2 de97cae5f9e1ac7a
+white tiles focused @1 c94e04b82d3a0f78
+white tiles focused @2 6a3d775b91b668e1
+white switch user hot @1 d56dcbeab181020a
+white switch user hot @2 cc2dd885b1d7954a
+white power menu hot @1 6bdb8d136c8ac24a
+white power menu hot @2 f3c628fd4744b5f2

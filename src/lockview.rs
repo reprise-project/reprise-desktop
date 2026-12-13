@@ -1042,9 +1042,15 @@ fn screen_output(state: &State, side: Side) -> Option<Output> {
     }
 }
 
-/// Cover `side`'s outputs with its lock, or refit the covers: an opaque backdrop, under Glass
-/// the wallpaper over it, and the screen on [`screen_output`]. An output with no layout box
-/// loses its cover.
+/// Whether the lock lies over the background login.toml names: one is read, and no High Contrast
+/// scheme is worn, whose flat text needs the plain backdrop.
+fn over_login_picture(state: &State) -> bool {
+    state.lock.back.shows() && !reprisekit::schemes::is_high_contrast(&state.config.theme.colors)
+}
+
+/// Cover `side`'s outputs with its lock, or refit the covers: an opaque backdrop, over it the
+/// login picture or, where [`logonview::over_wallpaper`], the wallpaper, and the screen on
+/// [`screen_output`]. An output with no layout box loses its cover.
 fn refit_side(state: &mut State, side: Side) {
     if state.lock.on(side).is_none() {
         return;
@@ -1053,8 +1059,8 @@ fn refit_side(state: &mut State, side: Side) {
         .filter(|o| crate::console::side_of(o) == side)
         .collect();
     let screen = screen_output(state, side);
-    let login = state.lock.back.shows();
-    let glass = state.config.interface == Interface::Glass;
+    let login = over_login_picture(state);
+    let glass = logonview::over_wallpaper(state);
     if !glass || login {
         unwall(state, side);
     }
@@ -1160,7 +1166,7 @@ fn paint_wall(state: &mut State, output: &Output, tree: TreeId, wall: BufferId) 
 pub fn repaint_wall(state: &mut State, output: &Output) {
     let side = crate::console::side_of(output);
     let found = walls(state, side).into_iter().find(|(o, _, _)| o == output);
-    if let Some((output, tree, wall)) = found.filter(|_| !state.lock.back.shows()) {
+    if let Some((output, tree, wall)) = found.filter(|_| !over_login_picture(state)) {
         paint_wall(state, &output, tree, wall);
         state.redraw_all();
     }
@@ -1214,7 +1220,7 @@ fn prepare(state: &mut State, side: Side) {
     let switch_user = crate::loginlink::offered(state, side);
     let power = crate::lockpower::offered(state, side);
     let interface = state.config.interface;
-    let over_picture = state.lock.back.shows();
+    let over_picture = over_login_picture(state);
     let note = note(state, side);
     let media = crate::lockmedia::shown(state, side);
     let Some(l) = state.lock.on_mut(side) else {
@@ -2274,6 +2280,27 @@ mod tests {
     fn middle(h: &crate::harness::Harness) -> Point<f64, Logical> {
         let b = h.state.layout_box(None);
         Point::from((f64::from(b.width / 2), f64::from(b.height / 2)))
+    }
+
+    #[test]
+    fn a_glass_lock_under_high_contrast_covers_the_wallpaper_with_the_desktop_colour() {
+        let h = locked_glass();
+        let l = h.state.lock.console.as_ref().unwrap();
+        assert!(l.view.covers[0].wall.is_some(), "Glass shows its wallpaper");
+        let h = locked_glass_with("color_scheme = \"High Contrast Black\"\n");
+        let background = h.state.config.theme.colors.background;
+        assert!(reprisekit::schemes::is_high_contrast(
+            &h.state.config.theme.colors
+        ));
+        let l = h.state.lock.console.as_ref().unwrap();
+        for c in &l.view.covers {
+            assert!(c.wall.is_none(), "no wallpaper under High Contrast");
+            assert_eq!(
+                h.state.scene.rect_color(c.rect),
+                Some(background.as_f32()),
+                "the backdrop is the desktop colour"
+            );
+        }
     }
 
     #[test]

@@ -1,9 +1,9 @@
 //! The login screen in the interface in force.
 
 use crate::interface::Interface;
-use crate::logon::{COLUMN, Logon, LogonLayout, Part, Touched, media};
+use crate::logon::{COLUMN, Logon, LogonLayout, Part, Touched, media, text as strings};
 use crate::look::Paint;
-use crate::look::widgets::draw_media_button;
+use crate::look::widgets::{draw_button, draw_media_button};
 use crate::pointer::lit_of;
 use crate::raster::{Canvas, Rect};
 use crate::text::TextRenderer;
@@ -58,6 +58,49 @@ pub fn draw_logon(
         Interface::Glass => glass::logon::draw(c, m, l, theme, text, s),
     }
     draw_media(c, m, l, theme, text, s);
+    draw_contrast_buttons(c, m, l, theme, text, s);
+}
+
+/// Glass's Switch User and OK as the look's push buttons under a High Contrast scheme.
+pub(crate) fn draw_contrast_buttons(
+    c: &mut Canvas,
+    m: &Logon,
+    l: &LogonLayout,
+    theme: &Theme,
+    text: &TextRenderer,
+    s: i32,
+) {
+    if m.interface != Interface::Glass || !glass::logon::security::in_contrast(theme) {
+        return;
+    }
+    let o = l.output;
+    let p = Paint { s, ..theme.paint() };
+    let px = theme.fonts.size_px * s as u32 / theme.scale.max(1) as u32;
+    for (part, label) in [
+        (Part::SwitchUser, strings::switch_user()),
+        (Part::MessageOk, strings::ok()),
+    ] {
+        let Some(r) = l.rect(part) else {
+            continue;
+        };
+        let at = Rect::new(r.x - o.x, r.y - o.y, r.width, r.height).scaled(s);
+        if !c.reaches(at) {
+            continue;
+        }
+        let focus = m.focus == part;
+        draw_button(
+            c,
+            text,
+            &p,
+            at,
+            &label,
+            focus,
+            lit_of(m.lit, part),
+            true,
+            focus,
+            px,
+        );
+    }
 }
 
 /// The now-playing strip's buttons in the look's push buttons, greyed where the player can't do

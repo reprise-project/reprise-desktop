@@ -5,8 +5,8 @@
 //! as the look's push button.
 
 use super::{
-    BUTTON_H, BUTTON_MIN_W, BUTTON_PAD, BUTTON_R, EDGE, Face, INK, LIFT, MARK, MARK_PX, MENU_W,
-    POWER_H, POWER_W, SWITCH_GAP, contrast_power_button, glass_box, label, lit_cell, plain,
+    BUTTON_H, BUTTON_MIN_W, BUTTON_PAD, BUTTON_R, EDGE, Face, INK, Ink, LIFT, MARK, MARK_PX,
+    MENU_W, POWER_H, POWER_W, SWITCH_GAP, contrast_power_button, glass_box, label, lit_cell, plain,
     power_button, ui_px, wordmark,
 };
 use crate::pointer::Interaction;
@@ -119,12 +119,14 @@ pub fn draw(
                     lit_cell(c, at(r), f, s);
                 }
                 let ink = if m.live(part) { INK } else { GREYED_INK };
+                let ink = Ink::haloed(ink);
                 label(c, text, at(r), &plain(&i.label()), item_px, ink, s);
             }
             (Part::Cancel, Some(_)) | (Part::PowerMenu, _) => {}
             (Part::Cancel, None) => {
                 glass_box(c, at(r), BUTTON_R, f, s);
-                label(c, text, at(r), &plain(&m.name_of(part)), ui, INK, s);
+                let ink = Ink::haloed(INK);
+                label(c, text, at(r), &plain(&m.name_of(part)), ui, ink, s);
             }
             (Part::Power, _) => {
                 let arrow = face(m, Part::PowerMenu);

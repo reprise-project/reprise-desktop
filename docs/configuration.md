@@ -108,7 +108,7 @@ Settings > Login Manager edits this file via `pkexec reprise-login-settings` (re
 | `autologin_user` | Log this user in automatically when no session is running | unset |
 | `greeter_socket` | Expose a Wayland socket for testing (unsafe on real machines) | `false` |
 | `animation` | Animate login and lock screen transitions | `true` |
-| `background` | `"reprise:design/variant"` or `"/var/lib/reprise-login/background"` | Interface default |
+| `background` | `"reprise:design/variant"` or `"/var/lib/reprise-login/background"`; the lock leaves it out under a High Contrast scheme | Interface default |
 
 `autologin_user` logs in only when `reprise-login` starts with no running session. Logging out returns to the login screen. `greeter_socket = true` lets any process owned by `reprise-greeter` capture or control the login screen.
 
