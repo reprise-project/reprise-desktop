@@ -20,6 +20,12 @@ pub trait Encoder {
     /// What changed in `frame`, or all of it on a `keyframe`.
     fn encode(&mut self, frame: &Frame, keyframe: bool) -> Result<Encoded, EncodeError>;
 
+    /// `frame` again once the screen went still, clearing what P pictures left behind: a
+    /// keyframe unless the encoder has a cheaper picture for it.
+    fn refresh(&mut self, frame: &Frame) -> Result<Encoded, EncodeError> {
+        self.encode(frame, true)
+    }
+
     /// The quality to code at from now on, for an encoder coded at constant QP.
     fn set_quality(&mut self, _quality: Quality) {}
 
@@ -33,6 +39,10 @@ pub trait Encoder {
 impl<T: video::Encoder> Encoder for T {
     fn encode(&mut self, frame: &Frame, keyframe: bool) -> Result<Encoded, EncodeError> {
         video::Encoder::encode(self, frame, keyframe).map(Encoded::from)
+    }
+
+    fn refresh(&mut self, frame: &Frame) -> Result<Encoded, EncodeError> {
+        video::Encoder::refresh(self, frame).map(Encoded::from)
     }
 
     fn set_quality(&mut self, quality: Quality) {
@@ -64,6 +74,13 @@ pub enum Encoded {
         regions: Vec<crate::stream::Rect>,
         layout: avc444::AuxLayout,
     },
+    /// AVC444 views of a refresh, the auxiliary view an I picture.
+    AuxRefresh {
+        main: Vec<u8>,
+        aux: Vec<u8>,
+        regions: Vec<crate::stream::Rect>,
+        layout: avc444::AuxLayout,
+    },
     Nothing,
 }
 
@@ -77,6 +94,17 @@ impl From<video::Encoded> for Encoded {
                 regions,
                 layout,
             } => Encoded::Avc444 {
+                main,
+                aux,
+                regions,
+                layout,
+            },
+            video::Encoded::AuxRefresh {
+                main,
+                aux,
+                regions,
+                layout,
+            } => Encoded::AuxRefresh {
                 main,
                 aux,
                 regions,
@@ -142,11 +170,13 @@ impl Switch {
         self.h264 = None;
     }
 
-    /// `frame` as H.264 when `h264` is asked for and a backend still works, else as bitmaps.
+    /// `frame` as H.264 when `h264` is asked for and a backend still works, else as bitmaps; as
+    /// the encoder's [`Encoder::refresh`] on `refresh`.
     pub fn encode(
         &mut self,
         frame: &Frame,
         mut keyframe: bool,
+        mut refresh: bool,
         h264: bool,
     ) -> Result<Encoded, EncodeError> {
         if !h264 {
@@ -162,7 +192,10 @@ impl Switch {
                 }),
             };
             let error = match made {
-                Ok(mut encoder) => match encoder.encode(frame, keyframe) {
+                Ok(mut encoder) => match match refresh {
+                    true => encoder.refresh(frame),
+                    false => encoder.encode(frame, keyframe),
+                } {
                     Ok(encoded) => {
                         self.h264 = Some(encoder);
                         return Ok(encoded);
@@ -173,6 +206,7 @@ impl Switch {
             };
             self.at += 1;
             keyframe = true;
+            refresh = false;
             let next = self.order.get(self.at).copied();
             match next {
                 Some(next) => log::warn!(
@@ -235,6 +269,8 @@ impl Switch {
 pub struct Job {
     pub frame: Frame,
     pub keyframe: bool,
+    /// The frame goes again through [`Encoder::refresh`].
+    pub refresh: bool,
     pub h264: bool,
     pub quality: Quality,
     pub frame_rate: u32,
@@ -252,6 +288,10 @@ pub struct Job {
 
 pub struct Done {
     pub epoch: u64,
+    /// The job asked for a keyframe.
+    pub keyframe: bool,
+    /// The job asked for a refresh.
+    pub refresh: bool,
     pub encoded: Result<Encoded, EncodeError>,
     pub choice: u64,
     /// The backend that codes H.264 after this frame; None once every one failed.
@@ -291,9 +331,11 @@ fn run(mut switch: Switch, jobs: std::sync::mpsc::Receiver<Job>, done: Unbounded
         switch.set_frame_rate(job.frame_rate);
         switch.set_avc444(job.avc444);
         switch.set_target(job.target);
-        let encoded = switch.encode(&job.frame, job.keyframe, job.h264);
+        let encoded = switch.encode(&job.frame, job.keyframe, job.refresh, job.h264);
         let finished = Done {
             epoch: job.epoch,
+            keyframe: job.keyframe,
+            refresh: job.refresh,
             encoded,
             choice: job.choice,
             using: switch.using(),
@@ -366,13 +408,13 @@ mod tests {
         };
         let frame = Frame::detached(vec![0; 4 * 2 * 4], (4, 2), vec![damage]);
         assert_eq!(
-            sizes(switch.encode(&frame, false, true)),
+            sizes(switch.encode(&frame, false, false, true)),
             vec![(4, 2)],
             "the frame that failed goes whole as a bitmap"
         );
         assert!(switch.fell_back());
         assert_eq!(
-            sizes(switch.encode(&frame, false, true)),
+            sizes(switch.encode(&frame, false, false, true)),
             vec![(1, 1)],
             "later frames go as bitmaps of their damage"
         );
@@ -395,6 +437,32 @@ mod tests {
     }
 
     #[test]
+    fn a_refresh_goes_to_the_encoders_refresh() {
+        let mut switch = Switch::new(Box::new(|_, _, _| Ok(Box::new(x264()))));
+        switch.select(vec![Backend::Software]);
+        switch.set_avc444(true);
+        let frame = frame((192, 144), vec![Rect::full((192, 144))]);
+        switch.encode(&frame, true, false, true).unwrap();
+        assert!(matches!(
+            switch.encode(&frame, false, true, true),
+            Ok(Encoded::AuxRefresh { .. })
+        ));
+
+        let coded = Coded::default();
+        let log = coded.clone();
+        let mut switch = Switch::new(Box::new(move |b, _, _| {
+            Ok(Box::new(Recorder(b, log.clone())))
+        }));
+        switch.select(vec![Backend::Software]);
+        switch.encode(&frame, false, true, true).unwrap();
+        assert_eq!(
+            *coded.lock().unwrap(),
+            [(Backend::Software, true)],
+            "an encoder with no refresh of its own codes a keyframe"
+        );
+    }
+
+    #[test]
     fn a_chosen_encoder_that_fails_to_open_hands_the_frame_to_the_next() {
         crate::listen::tests::capture_log();
         let coded = Coded::default();
@@ -406,10 +474,10 @@ mod tests {
         switch.select(vec![Backend::Nvenc, Backend::Software]);
         let frame = Frame::detached(vec![0; 4 * 2 * 4], (4, 2), vec![Rect::full((4, 2))]);
         assert!(matches!(
-            switch.encode(&frame, false, true),
+            switch.encode(&frame, false, false, true),
             Ok(Encoded::Avc420 { .. })
         ));
-        switch.encode(&frame, false, true).unwrap();
+        switch.encode(&frame, false, false, true).unwrap();
         assert_eq!(
             *coded.lock().unwrap(),
             [(Backend::Software, true), (Backend::Software, false)],
@@ -449,7 +517,7 @@ mod tests {
             _ => Ok(Box::new(Recorder(backend, log.clone()))),
         }));
         switch.select(vec![VAAPI, Backend::Software]);
-        assert!(switch.encode(&dmabuf(Y_TILED), false, true).is_err());
+        assert!(switch.encode(&dmabuf(Y_TILED), false, false, true).is_err());
         assert_eq!(
             switch.using(),
             Some(Backend::Software),
@@ -457,13 +525,13 @@ mod tests {
         );
         assert!(coded.lock().unwrap().is_empty(), "x264 got no tiled buffer");
         switch
-            .encode(&dmabuf(DRM_FORMAT_MOD_LINEAR), true, true)
+            .encode(&dmabuf(DRM_FORMAT_MOD_LINEAR), true, false, true)
             .unwrap();
         assert_eq!(*coded.lock().unwrap(), [(Backend::Software, true)]);
 
         switch.select(vec![VAAPI]);
         assert!(
-            switch.encode(&dmabuf(Y_TILED), false, true).is_err(),
+            switch.encode(&dmabuf(Y_TILED), false, false, true).is_err(),
             "nor to the bitmap encoder"
         );
         assert!(switch.fell_back());
@@ -537,9 +605,9 @@ mod tests {
         switch.select(vec![Backend::Software]);
         switch.set_target(Some((960, 540)));
         let frame = Frame::detached(vec![0; 4 * 2 * 4], (4, 2), vec![Rect::full((4, 2))]);
-        switch.encode(&frame, false, true).unwrap();
+        switch.encode(&frame, false, false, true).unwrap();
         switch.set_frame_rate(30);
-        switch.encode(&frame, false, true).unwrap();
+        switch.encode(&frame, false, false, true).unwrap();
         assert_eq!(
             *targets.lock().unwrap(),
             [Some((960, 540)), Some((960, 540))],
@@ -567,6 +635,7 @@ mod tests {
             let job = Job {
                 frame: frame(small),
                 keyframe: false,
+                refresh: false,
                 h264,
                 quality: Quality::Balanced,
                 frame_rate: 60,
@@ -607,7 +676,7 @@ mod tests {
             width: 1,
             height: 1,
         };
-        let first = switch.encode(&frame((4, 2), vec![damage]), false, true);
+        let first = switch.encode(&frame((4, 2), vec![damage]), false, false, true);
         assert!(switch.fell_back());
         match first {
             Ok(Encoded::Bitmap(updates)) => {
@@ -643,7 +712,7 @@ mod tests {
             *fourcc = NV12;
         }
         for _ in 0..3 {
-            switch.encode(&nv12, false, true).unwrap();
+            switch.encode(&nv12, false, false, true).unwrap();
         }
         assert!(switch.fell_back());
         assert_eq!(

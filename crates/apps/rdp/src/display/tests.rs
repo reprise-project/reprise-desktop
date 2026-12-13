@@ -637,8 +637,8 @@ async fn an_encoding_thread_that_panics_is_replaced_by_one_sending_bitmaps() {
 /// Each frame a [`Coder`] coded: its backend, whether a keyframe was asked for, its QP.
 type Coded = Arc<Mutex<Vec<(Backend, bool, u8)>>>;
 
-/// Codes an empty access unit over the whole frame, noting whether AVC444 was asked for;
-/// a `lost` one fails every frame.
+/// Codes an access unit of [`RESIDUE_BYTES`] over the whole frame, noting whether AVC444 was
+/// asked for; a `lost` one fails every frame.
 struct Coder {
     backend: Backend,
     quality: Quality,
@@ -665,8 +665,10 @@ impl Encoder for Coder {
             .lock()
             .unwrap()
             .push((self.backend, keyframe, qp));
+        let mut data = vec![0, 0, 0, 1, 0x65];
+        data.resize(RESIDUE_BYTES, 0);
         Ok(Encoded::Avc420 {
-            data: vec![0, 0, 0, 1, 0x65],
+            data,
             regions: vec![Rect::full(frame.size)],
         })
     }
@@ -1038,6 +1040,194 @@ async fn a_pipeline_opened_before_the_first_frame_gets_one_keyframe() {
         "the first frame covers the opening"
     );
     assert_eq!(*c.coded.lock().unwrap(), [(Backend::Software, true, 25)]);
+}
+
+/// Acknowledge every frame `c` sent its client so far.
+fn acknowledge_all(c: &mut Coding) -> usize {
+    let (server, events) = &mut c.client;
+    let ids = crate::gfx::tests::frame_ids(&crate::gfx::tests::sent(events));
+    for &id in &ids {
+        crate::gfx::tests::acknowledge(server, id, 0);
+    }
+    ids.len()
+}
+
+/// Code a frame on `c` and acknowledge it.
+async fn code_acked(c: &mut Coding) {
+    code(&mut c.live, frame((4, 2), SMALL)).await;
+    acknowledge_all(c);
+}
+
+/// Send `c`'s last frame again as the still refresh, and acknowledge it.
+async fn refresh_acked(c: &mut Coding) {
+    c.live.refresh_still();
+    c.live.next_at = Instant::now();
+    c.live.start(Instant::now());
+    let done = c.live.worker.done.recv().await.unwrap();
+    assert!(done.refresh, "the frame goes as a refresh");
+    c.live.finish(done);
+    acknowledge_all(c);
+}
+
+#[tokio::test]
+async fn a_still_screen_after_a_change_goes_again_once_as_a_refresh() {
+    let mut c = coding(&[Backend::Software]);
+    code_acked(&mut c).await;
+    assert_eq!(
+        c.live.refresh_at, None,
+        "a keyframe leaves nothing to refresh"
+    );
+    let before = Instant::now();
+    code_acked(&mut c).await;
+    assert!(c.live.refresh_at.expect("armed") >= before + STILL_REFRESH);
+    assert!(coded_within(&mut c, 3, STILL_REFRESH * 4).await);
+    assert!(Instant::now() >= before + STILL_REFRESH);
+    acknowledge_all(&mut c);
+    assert!(
+        !coded_within(&mut c, 4, STILL_REFRESH * 2).await,
+        "one refresh per still period"
+    );
+    assert!(c.live.refresh_from.is_some(), "the frame went as a refresh");
+    assert_eq!(
+        *c.coded.lock().unwrap(),
+        [
+            (Backend::Software, true, 25),
+            (Backend::Software, false, 25),
+            (Backend::Software, true, 25)
+        ],
+        "a keyframe, the change, then the refresh: a keyframe on an encoder with no refresh of its own"
+    );
+}
+
+#[tokio::test]
+async fn a_change_after_a_refresh_refreshes_no_sooner_than_refresh_gap() {
+    let mut c = coding(&[Backend::Software]);
+    code_acked(&mut c).await;
+    let before = Instant::now();
+    refresh_acked(&mut c).await;
+    let from = c.live.refresh_from.expect("the refresh was sent");
+    assert!(
+        from >= before + REFRESH_GAP,
+        "a keyframe refresh waits REFRESH_GAP"
+    );
+    assert_eq!(
+        c.live.refresh_at, None,
+        "the refresh leaves nothing to refresh"
+    );
+    code_acked(&mut c).await;
+    assert_eq!(c.live.refresh_at, Some(from));
+}
+
+/// [`coding`] on a pipeline that takes AVC444, with one keyframe coded.
+async fn coding_avc444() -> Coding {
+    use ironrdp_egfx::pdu::{CapabilitiesV107Flags, CapabilitySet};
+    let v10_7 = CapabilitySet::V10_7 {
+        flags: CapabilitiesV107Flags::empty(),
+    };
+    let mut c = coding_on(&[Backend::Software], opened_gfx(v10_7), None);
+    code_acked(&mut c).await;
+    c
+}
+
+/// Hand `c` the result of a job asked as a `refresh` and acknowledge it.
+fn finish_acked(c: &mut Coding, refresh: bool, encoded: Encoded) {
+    c.live.finish(Done {
+        epoch: c.live.epoch,
+        keyframe: false,
+        refresh,
+        encoded: Ok(encoded),
+        choice: c.live.choices,
+        using: c.live.using,
+    });
+    assert_eq!(acknowledge_all(c), 1, "the frame was sent");
+}
+
+/// An access unit of `bytes`.
+fn unit(bytes: usize) -> Vec<u8> {
+    let mut au = vec![0, 0, 0, 1, 0x41];
+    au.resize(bytes, 0);
+    au
+}
+
+#[tokio::test]
+async fn a_change_arms_the_refresh_only_from_residue_bytes() {
+    let mut c = coding_avc444().await;
+    let (small, large) = (unit(RESIDUE_BYTES - 1), unit(RESIDUE_BYTES));
+    let views = |aux: Option<&Vec<u8>>| Encoded::Avc444 {
+        main: large.clone(),
+        aux: aux.cloned(),
+        regions: vec![Rect::full((4, 2))],
+        layout: crate::encode::avc444::AuxLayout::V2,
+    };
+    let picture = |data: &Vec<u8>| Encoded::Avc420 {
+        data: data.clone(),
+        regions: vec![Rect::full((4, 2))],
+    };
+    let changes = [
+        (views(None), false, "AVC444 with no aux view"),
+        (views(Some(&small)), false, "AVC444 with a small aux view"),
+        (picture(&small), false, "a small AVC420 picture"),
+        (
+            views(Some(&large)),
+            true,
+            "AVC444 with an aux view of RESIDUE_BYTES",
+        ),
+    ];
+    for (encoded, armed, what) in changes {
+        finish_acked(&mut c, false, encoded);
+        assert_eq!(c.live.refresh_at.is_some(), armed, "{what}");
+    }
+    c.live.refresh_at = None;
+    finish_acked(&mut c, false, picture(&large));
+    assert!(
+        c.live.refresh_at.is_some(),
+        "an AVC420 picture of RESIDUE_BYTES"
+    );
+}
+
+#[tokio::test]
+async fn a_refresh_of_the_aux_view_waits_aux_gap() {
+    let mut c = coding_avc444().await;
+    let before = Instant::now();
+    let aux = Encoded::AuxRefresh {
+        main: unit(5),
+        aux: unit(5),
+        regions: vec![Rect::full((4, 2))],
+        layout: crate::encode::avc444::AuxLayout::V2,
+    };
+    finish_acked(&mut c, true, aux);
+    let from = c.live.refresh_from.expect("the refresh was sent");
+    assert!(from >= before + AUX_GAP && from < before + REFRESH_GAP);
+}
+
+#[tokio::test]
+async fn a_new_frame_postpones_the_refresh_and_goes_as_a_change() {
+    let mut c = coding(&[Backend::Software]);
+    code_acked(&mut c).await;
+    code_acked(&mut c).await;
+    let armed = c.live.refresh_at.expect("armed");
+    code_acked(&mut c).await;
+    assert!(c.live.refresh_at.expect("still armed") > armed, "postponed");
+    c.live.refresh_still();
+    code_acked(&mut c).await;
+    assert_eq!(c.live.refresh_from, None, "no refresh went");
+    assert!(c.live.refresh_at.is_some(), "the change arms it again");
+    let keyframes: Vec<bool> = (c.coded.lock().unwrap().iter())
+        .map(|&(_, keyframe, _)| keyframe)
+        .collect();
+    assert_eq!(keyframes, [true, false, false, false]);
+}
+
+#[tokio::test]
+async fn a_keyframe_cancels_the_still_refresh() {
+    let mut c = coding(&[Backend::Software]);
+    code_acked(&mut c).await;
+    code_acked(&mut c).await;
+    assert!(c.live.refresh_at.is_some());
+    c.live.keyframe = true;
+    code_acked(&mut c).await;
+    assert_eq!(c.live.refresh_at, None, "the keyframe cancels the refresh");
+    assert_eq!(c.live.refresh_from, None);
 }
 
 const Y_TILED: u64 = 0x0100_0000_0000_0002;
@@ -1412,6 +1602,8 @@ async fn a_held_resize_repaints_no_frame_of_the_new_size() {
     assert_eq!(live.held_resize, Some((4, 2)));
     live.finish(Done {
         epoch: live.epoch,
+        keyframe: false,
+        refresh: false,
         encoded: Err(crate::encode::EncodeError("lost".into())),
         choice: live.choices,
         using: live.using,
@@ -1452,6 +1644,8 @@ async fn a_fallback_shows_in_the_encoder_status() {
     );
     live.finish(Done {
         epoch: live.epoch,
+        keyframe: false,
+        refresh: false,
         encoded: Ok(Encoded::Nothing),
         choice: live.choices,
         using: None,
@@ -1484,6 +1678,8 @@ async fn the_encoder_label_is_reset_when_the_last_connection_ends() {
     let second = start(links);
     first.finish(Done {
         epoch: first.epoch,
+        keyframe: false,
+        refresh: false,
         encoded: Ok(Encoded::Nothing),
         choice: first.choices,
         using: None,
