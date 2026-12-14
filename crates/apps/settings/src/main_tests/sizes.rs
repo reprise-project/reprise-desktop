@@ -896,3 +896,81 @@ fn a_sheet_cut_short_at_the_smallest_width_scrolls_its_pages_down_only() {
         );
     }
 }
+
+/// Blue at 200% in its narrowest window, 990 px tall: shorter than the sheet, so every page
+/// leaves the page scrollbar room. The window is drawn on page `pg`.
+fn narrowest_at_200(name: &str, pg: Page) -> (SettingsApp, Ctx) {
+    let dir = tmp(name);
+    let path = dir.join("config.toml");
+    std::fs::write(&path, "[appearance]\ninterface = \"blue\"\n").unwrap();
+    let mut app = SettingsApp::open(path, "us".into());
+    let mut ctx = test_ctx();
+    ctx.theme = reprisekit::interfaces::theme_for(Interface::Blue);
+    ctx.text_size = 200;
+    app.follow_text(&ctx);
+    ctx.size = (app.min_window().0, client_at_200(Interface::Blue).1);
+    app.event(MAIN, Event::Resized, &mut ctx);
+    app.open_page(pg, None);
+    let (w, h) = ctx.size;
+    app.draw(MAIN, &mut Canvas::new(w as u32, h as u32), &ctx);
+    (app, ctx)
+}
+
+/// At 200% a program whose name is wider than the column keeps its combo as wide as the others,
+/// ending where the File types list does, left of the page scrollbar.
+#[test]
+fn at_200_percent_a_long_program_name_keeps_its_combo_in_the_column() {
+    let (mut app, ctx) = narrowest_at_200("long-program-200", Page::DefaultPrograms);
+    app.defaults = Some(defaultspage::tests::defaults());
+    app.refill_defaults();
+    let pg = Page::DefaultPrograms.index();
+    let rows = ["Notepad (reprise-notepad-from-a-long-desktop-entry)".to_string()];
+    app.sheet.pages[pg].set_combo_rows("dp_editor", &rows, 0, 12);
+    let (w, h) = ctx.size;
+    app.draw(MAIN, &mut Canvas::new(w as u32, h as u32), &ctx);
+    let bar = app.sheet.layout(&ctx.text, ctx.forms().fonts.size_px).bar;
+    let bar = bar.expect("the page scrolls down");
+    let page = &app.sheet.pages[pg];
+    let list = page.rect(defaultspage::TYPES).unwrap();
+    for id in defaultspage::KINDS
+        .iter()
+        .map(|k| k.id)
+        .chain([defaultspage::TERMINAL])
+    {
+        let r = page.rect(id).unwrap();
+        assert_eq!(
+            r.right(),
+            list.right(),
+            "{id} ends where the File types list does"
+        );
+        assert!(r.right() < bar.x, "{id} ends left of the page scrollbar");
+    }
+}
+
+/// At 200% in a window that narrows the page for its scrollbar, the Keyboard page's Compose
+/// key combo keeps 8 px before "Caps Lock:", and each column's combos and field end together.
+#[test]
+fn at_200_percent_the_keyboard_columns_keep_their_gap() {
+    let (app, _) = narrowest_at_200("keyboard-200", Page::Keyboard);
+    let page = &app.sheet.pages[Page::Keyboard.index()];
+    let r = |id: &str| page.rect(id).unwrap();
+    assert!(
+        r(pages::KB_COMPOSE).right() + 8 <= r("caps_label").x,
+        "{:?} ends 8 px before {:?}",
+        r(pages::KB_COMPOSE),
+        r("caps_label")
+    );
+    assert_eq!(r(pages::KB_COMPOSE).right(), r(pages::KB_MODEL).right());
+    assert_eq!(r(pages::KB_CAPS).right(), r("kb_options").right());
+}
+
+/// At 200% the Region and Language page keeps 20 px between the add-a-language note and the
+/// group under it.
+#[test]
+fn at_200_percent_the_region_note_keeps_its_gap_above_the_system_group() {
+    let (app, _) = narrowest_at_200("region-200", Page::RegionLanguage);
+    let page = &app.sheet.pages[Page::RegionLanguage.index()];
+    let note = page.rect("region_add_locale_note").unwrap();
+    let group = page.rect("region_system_group").unwrap();
+    assert_eq!(group.y - note.bottom(), 20);
+}

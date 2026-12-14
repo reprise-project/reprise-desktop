@@ -115,7 +115,7 @@ pub fn keyboard(a: Area, models: &[Model]) -> Form {
         KB_COMPOSE,
         x1,
         166 + BUTTON_ROW,
-        90,
+        90 + a.dw() / 2,
         COMPOSE_KEY.rows,
     ));
     items.push(Item::label_at(
@@ -129,7 +129,7 @@ pub fn keyboard(a: Area, models: &[Model]) -> Form {
         KB_CAPS,
         x2 + 60,
         166 + BUTTON_ROW,
-        92,
+        a.gright() - x2 - 60,
         CAPS_LOCK.rows,
     ));
     items.push(Item::label_at(
