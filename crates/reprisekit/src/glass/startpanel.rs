@@ -2479,19 +2479,22 @@ mod tests {
             (Mode::Home, Spot::AllPrograms),
             (Mode::Search, Spot::Result(0, 2)),
         ];
-        for (look, sample) in [
+        // The Onyx sample has no jump list.
+        let jump = (Mode::Jump(1), Spot::Jump(1));
+        for (look, sample, jumps) in [
             (
                 Settings::default(),
                 sample as fn(Mode, Option<Spot>) -> StartPanel,
+                true,
             ),
-            (onyx(), onyx_sample),
+            (onyx(), onyx_sample, false),
         ] {
             for c in Contrast::ALL {
                 let s = Settings {
                     contrast: Some(c),
                     ..look
                 };
-                for (mode, spot) in rows {
+                for (mode, spot) in rows.into_iter().chain(jumps.then_some(jump)) {
                     let what = format!("{:?} {} {spot:?}", s.style, c.name());
                     let mut p = sample(mode, None);
                     let rest = render_in(&s, &p, None);

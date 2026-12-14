@@ -32,21 +32,43 @@ fn every_page_fits_its_text_in_every_look_and_size() {
     assert!(over.is_empty(), "{}", over.join("\n"));
 }
 
+/// In every look at 100% and 200% text, Restore Defaults starts 1 to 20 px (grown) under the
+/// lowest control as laid out, its label included.
 #[test]
 fn restore_defaults_sits_under_the_last_group_and_the_sheet_fits_720_lines_at_200_percent() {
+    use crate::access::{ROOT, Tree};
+    use crate::controls::form;
     let s = FolderSheet::new(Settings::default());
-    for page in [s.page_general(), s.page_view()] {
-        let restore = page.item(DEFAULTS).expect("Restore Defaults").rect;
-        let last = (page.items.iter())
-            .filter(|it| it.id != DEFAULTS)
-            .map(|it| it.rect.bottom())
-            .max()
-            .unwrap_or(0);
-        assert!(
-            (1..=20).contains(&(restore.y - last)),
-            "Restore Defaults is 1 to 20 px under the last control, not {}",
-            restore.y - last
-        );
+    for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        for pct in [100, 200] {
+            let theme = crate::interfaces::theme_for(look).with_form_text(pct);
+            let (text, px, p) = (
+                TextRenderer::load(&theme.fonts),
+                theme.fonts.size_px,
+                theme.paint(),
+            );
+            for page in [s.page_general(), s.page_view()] {
+                let (w, h) = (theme.text.len(SIZE.0), theme.text.len(SIZE.1));
+                let mut c = Canvas::new(w as u32, h as u32);
+                form::draw(&mut c, &text, &p, &page, false, px);
+                let mut t = Tree::window("", (w, h));
+                page.access(&mut t, ROOT, &text, px);
+                let restore = page.rect(DEFAULTS).expect("Restore Defaults");
+                let last = t
+                    .nodes()
+                    .filter(|&(id, _)| id != ROOT)
+                    .filter_map(|(_, n)| n.bounds())
+                    .filter(|b| b.y0 < f64::from(restore.y))
+                    .map(|b| b.y1.ceil() as i32)
+                    .max()
+                    .unwrap_or(0);
+                let gap = restore.y - last;
+                assert!(
+                    (1..=theme.text.len(20)).contains(&gap),
+                    "{look:?} {pct}%: Restore Defaults is 1 to 20 px under the last control, not {gap}"
+                );
+            }
+        }
     }
     let tall = crate::theme::TextUnits::new(2, 1).len(SIZE.1);
     assert!(

@@ -133,6 +133,15 @@ fn resting_on_a_link_shows_its_name_over_a_page_cleared_to_the_buttons() {
             assert_eq!(resting.get(x, y), blank, "the check box is gone at {x},{y}");
         }
     }
+    let (fx, fy) = (check.y..check.bottom())
+        .map(|y| (check.x, y))
+        .find(|&(x, y)| !hint.contains(x, y) && page.get(x, y) != blank)
+        .expect("the check box's frame shows outside the hint");
+    assert_eq!(
+        resting.get(fx, fy),
+        blank,
+        "the check box's frame is ground at {fx},{fy}"
+    );
     let at = |r: Rect| (r.x + 5, r.y + 5);
     let (cx, cy) = at(check);
     assert_eq!(

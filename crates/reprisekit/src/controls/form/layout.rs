@@ -144,9 +144,11 @@ impl Form {
     /// lines rewrap to more than its rect holds grows, and one that [`shrinks`](Item::shrinks)
     /// takes only the rows it draws ([`Form::flowed`]). An item built shorter than its
     /// [`least_height`](Item::least_height) grows to it, a note to the taller of the two.
-    /// [`draw`](fn@super::draw) does this itself.
+    /// A label whose ink at the text size runs below its grown rect records how far, for
+    /// [`Form::ink_below`]. [`draw`](fn@super::draw) does this itself.
     pub fn lay_out_notes(&self, text: &TextRenderer, s: i32, px: u32) {
         self.rendered.flow.borrow_mut().clear();
+        self.rendered.ink.borrow_mut().clear();
         if self.view.is_none() {
             return;
         }
@@ -171,6 +173,31 @@ impl Form {
             })
             .collect();
         *self.rendered.flow.borrow_mut() = flow;
+        let ink = self
+            .items
+            .iter()
+            .enumerate()
+            .filter_map(|(i, it)| {
+                let Control::Label { text: label, .. } = &it.control else {
+                    return None;
+                };
+                let r = self.at(it).scaled(s);
+                let below =
+                    item_text(text, it).ink_box(r, label, false, px, 1).bottom() - r.bottom();
+                let below = (below + s - 1) / s;
+                (below > 0).then_some((i, below))
+            })
+            .collect();
+        *self.rendered.ink.borrow_mut() = ink;
+    }
+
+    /// How far below item `i`'s grown rect its label's ink ran at the last draw, in logical px (0
+    /// for an item whose ink stays inside, and in a form without a [`View`](super::View)).
+    pub fn ink_below(&self, i: usize) -> i32 {
+        let ink = self.rendered.ink.borrow();
+        ink.iter()
+            .find(|&&(k, _)| k == i)
+            .map_or(0, |&(_, below)| below)
     }
 
     /// Per item, whether the [`View`](super::View) keeps it in place (empty without one), and

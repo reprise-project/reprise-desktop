@@ -203,7 +203,10 @@ fn double_clicking_a_folder_enters_it_in_every_mode() {
         let mut d = multi(mode, false);
         d.click(R, entry_hit(0), Mods::default());
         assert!(
-            matches!(d.double_click(R, entry_hit(0)), Event::NeedListing(900)),
+            matches!(
+                d.double_click(&text(), 11, R, entry_hit(0), (0, 0)),
+                Event::NeedListing(900)
+            ),
             "{mode:?}"
         );
     }
@@ -213,13 +216,16 @@ fn double_clicking_a_folder_enters_it_in_every_mode() {
 fn double_clicking_a_file_accepts_it() {
     let mut d = multi(DlgMode::Open, true);
     d.click(R, entry_hit(2), Mods::default());
-    match d.double_click(R, entry_hit(2)) {
+    match d.double_click(&text(), 11, R, entry_hit(2), (0, 0)) {
         Event::Accept(names) => assert_eq!(names, vec!["b.txt"]),
         e => panic!("expected Accept, got {e:?}"),
     }
     let mut f = multi(DlgMode::Folder, false);
     assert!(
-        matches!(f.double_click(R, entry_hit(2)), Event::Redraw | Event::None),
+        matches!(
+            f.double_click(&text(), 11, R, entry_hit(2), (0, 0)),
+            Event::Redraw | Event::None
+        ),
         "no file pick in folder mode"
     );
 }

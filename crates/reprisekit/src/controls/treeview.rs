@@ -214,6 +214,9 @@ pub struct TreeView {
     /// label. The host opens it ([`TreeView::begin_edit`]), feeds it keys and
     /// takes it back to commit or drop.
     pub edit: Option<(Path, TextEdit)>,
+    /// The selection [`TreeView::follow`] last scrolled to, which it scrolls sideways to again
+    /// only once the selection moves.
+    followed: Option<Path>,
     /// The visible rows as last built; `visible` checks them against `roots`
     /// and `expanded` (one walk, no allocation) and rebuilds only on a difference.
     rows: RefCell<Option<Rc<Vec<VisibleRow>>>>,
@@ -430,22 +433,26 @@ impl TreeView {
         rows.iter().position(|r| &r.path == sel)
     }
 
-    /// Scroll the selected row into view, and sideways to its icon and the start of its label
-    /// when either is out of view: the row then starts at the body's left edge, its expander first.
+    /// Scroll the selected row into view, and, when the selection moved since the last follow
+    /// that could scroll sideways, sideways to its icon and the start of its label when either is
+    /// out of view: the row then starts at the body's left edge, its expander first.
     pub fn follow(&mut self, lay: &Layout) {
         let rows = self.visible();
         let mut top = self.top;
         if let Some(i) = self.selected_row(&rows) {
             scroll_into_view(&mut top, i, lay.rows);
-            let depth = rows[i].depth;
-            let from = self.expander(lay, &rows, i).map_or_else(
-                || self.icon_x(depth, lay.icon),
-                |e| e.x - lay.body.x + self.left_in(lay),
-            );
-            let to = self.label_x(depth, lay.icon, lay.bare) + lay.icon;
-            let left = self.left_in(lay);
-            if lay.content_w > 0 && (from < left || to > left + lay.body.width) {
-                self.left = scrollbar::held(from, lay.body.width, lay.content_w);
+            if lay.content_w > 0 && self.followed != self.selected {
+                self.followed.clone_from(&self.selected);
+                let depth = rows[i].depth;
+                let from = self.expander(lay, &rows, i).map_or_else(
+                    || self.icon_x(depth, lay.icon),
+                    |e| e.x - lay.body.x + self.left_in(lay),
+                );
+                let to = self.label_x(depth, lay.icon, lay.bare) + lay.icon;
+                let left = self.left_in(lay);
+                if from < left || to > left + lay.body.width {
+                    self.left = scrollbar::held(from, lay.body.width, lay.content_w);
+                }
             }
         }
         self.set_top(top.min(self.max_top(lay)));

@@ -1855,6 +1855,28 @@ fn deep(depth: usize, style: Style) -> TreeView {
     tv
 }
 
+/// A follow with the selection where the last follow left it (a relist of the same folder) keeps
+/// the sideways scroll the user put the tree at; a moved selection scrolls sideways to its row.
+#[test]
+fn follow_keeps_the_sideways_scroll_until_the_selection_moves() {
+    let text = TextRenderer::load(&FontConfig::default());
+    let px = FontConfig::default().size_px;
+    let mut tv = deep(20, Style::Explorer);
+    let frame = Rect::new(0, 0, 180, 120);
+    let lay = layout(&tv, &text, px, frame, &ControlMetrics::CLASSIC);
+    tv.follow(&lay);
+    let deepest = tv.left_in(&lay);
+    assert!(deepest > 0, "the first follow scrolls to the deep row");
+
+    tv.hscroll(-deepest, &lay);
+    tv.follow(&lay);
+    assert_eq!(tv.left_in(&lay), 0, "the same selection keeps the scroll");
+
+    tv.selected = Some(vec![0; 20]);
+    tv.follow(&lay);
+    assert!(tv.left_in(&lay) > 0, "a new selection scrolls to its row");
+}
+
 #[test]
 fn follow_scrolls_sideways_to_a_deep_selected_folder() {
     let text = TextRenderer::load(&FontConfig::default());
