@@ -864,12 +864,14 @@ impl State {
             .map(|c| c.id())
     }
 
-    /// A token for a program started now, marked by key when the last input was a keystroke.
+    /// A token for a program started now, marked by key when the last input was a keystroke, on
+    /// [`State::input_output`]'s screen.
     pub fn new_launch(&mut self) -> crate::spawn::Launch {
         crate::spawn::Launch {
             token: Some(self.new_activation_token()),
             by_key: self.key_input.last_key_input,
             turns: self.turns.at_act(),
+            output: self.input_output().map(|o| o.name()),
         }
     }
 

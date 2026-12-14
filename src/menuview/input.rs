@@ -39,6 +39,23 @@ impl State {
         self.set_menu_hover(depth, first);
     }
 
+    /// Lights the row a menu the Menu key opened starts on: its bold default (a tray icon's
+    /// Status), else its first. A window menu's bold row is what a double click does, so it
+    /// starts on its first row, as Alt+Space opens it.
+    pub(crate) fn light_default_row(&mut self, depth: usize) {
+        let Some(m) = self.menus.get(depth) else {
+            return;
+        };
+        let default = match m.kind {
+            MenuKind::Window { .. } => None,
+            _ => reprisekit::controls::menu::default_row(&m.items),
+        };
+        match default {
+            Some(row) => self.set_menu_hover(depth, Some(row)),
+            None => self.light_first_row(depth),
+        }
+    }
+
     pub fn menu_key(&mut self, sym: u32) {
         let Some(depth) = self.menus.len().checked_sub(1) else {
             return;

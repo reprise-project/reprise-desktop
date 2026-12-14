@@ -1079,14 +1079,15 @@ fn run_waited(cmds: Vec<Vec<String>>) {
     }
 }
 
-/// A start: the xdg-activation token of the user's act, whether the last input was a key, and the
+/// A start: the xdg-activation token of the user's act, whether the last input was a key, the
 /// user's turn count then (`activation::Turns`), which its first window's launch keeps
-/// ([`crate::mapfocus::Launch::turns`]).
+/// ([`crate::mapfocus::Launch::turns`]), and the connector of the screen it was made on.
 #[derive(Clone, Debug)]
 pub struct Launch {
     pub token: Option<String>,
     pub by_key: bool,
     pub turns: u64,
+    pub output: Option<String>,
 }
 
 impl Launch {
@@ -1097,6 +1098,7 @@ impl Launch {
             token: None,
             by_key: false,
             turns,
+            output: None,
         }
     }
 
@@ -1536,24 +1538,24 @@ fn started(
     launch: Option<&Launch>,
     spawn: impl FnOnce() -> std::io::Result<u32>,
 ) -> std::io::Result<u32> {
-    let turns = launch.map(|l| l.turns);
+    let grant = |pid| {
+        if let Some(l) = launch {
+            crate::mapfocus::grant_on(pid, l.turns, l.output.clone());
+        }
+    };
     #[cfg(test)]
     if RECORDED
         .with_borrow_mut(|r| r.as_mut().map(|r| r.push(what.to_string())))
         .is_some()
     {
         let pid = RECORDED_PID.get();
-        if let Some(turns) = turns {
-            crate::mapfocus::grant(pid, turns);
-        }
+        grant(pid);
         return Ok(pid as u32);
     }
     let pid = spawn()?;
     lock(&CHILDREN).push((pid as libc::pid_t, what.to_string()));
     raise_sigchld();
-    if let Some(turns) = turns {
-        crate::mapfocus::grant(pid as i32, turns);
-    }
+    grant(pid as i32);
     log::info!("spawned {what:?}");
     Ok(pid)
 }
@@ -2757,6 +2759,7 @@ mod tests {
             token: Some("tok-1".into()),
             by_key: false,
             turns: 0,
+            output: None,
         };
         let c = command("true", &env(None), Some(&launch)).unwrap();
         assert_eq!(
@@ -2812,6 +2815,7 @@ mod tests {
                 token: Some("t".into()),
                 by_key,
                 turns: 0,
+                output: None,
             };
             env_of(
                 &command("true", &env(None), Some(&launch)).unwrap(),

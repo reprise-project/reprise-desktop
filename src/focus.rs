@@ -392,7 +392,7 @@ impl State {
         let (lineage, session) = new_pid.map(mapfocus::lineage).unwrap_or_default();
         let launch = mapfocus::take_recorded_launch(&lineage, session, turns);
         if let Some(win) = self.win_mut(w) {
-            win.launch = launch;
+            win.launch = launch.clone();
         }
         let window = self
             .focused

@@ -21,13 +21,15 @@ use std::time::{Duration, Instant};
 /// an activation token's lifetime (`activation::TOKEN_LIFETIME`).
 pub const LAUNCH_GRACE: Duration = Duration::from_secs(30);
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Launch {
     pub pid: i32,
     pub at: Instant,
     /// The user's turn count (`activation::Turns`) when Reprise started or asked `pid`; its
     /// windows take the launch only while the count is unchanged.
     pub turns: u64,
+    /// The connector of the screen the start was made on; its windows open there.
+    pub output: Option<String>,
 }
 
 /// Every launch still within `LAUNCH_GRACE` that has not mapped a window.
@@ -37,6 +39,11 @@ static LAUNCHES: Mutex<Vec<Launch>> = Mutex::new(Vec::new());
 /// Records `pid`, a process Reprise just started, or a running one it asked to act (a tray click,
 /// a notification action, a search result), at the user's turn count `turns` ([`Launch::turns`]).
 pub fn grant(pid: i32, turns: u64) {
+    grant_on(pid, turns, None);
+}
+
+/// [`grant`] for a start made on the screen with connector `output`.
+pub fn grant_on(pid: i32, turns: u64, output: Option<String>) {
     if pid <= 0 {
         return;
     }
@@ -47,6 +54,7 @@ pub fn grant(pid: i32, turns: u64) {
         pid,
         at: now,
         turns,
+        output,
     });
 }
 
@@ -66,6 +74,16 @@ pub fn take_launch(
     launches.retain(|l| now.duration_since(l.at) < LAUNCH_GRACE && !refused(l));
     let i = launches.iter().position(named)?;
     Some(launches.remove(i))
+}
+
+/// The screen connector of the launch still within `LAUNCH_GRACE` that `lineage` or `session`
+/// names, whatever the user turned to since: a window opens where it was started.
+pub fn launch_output(lineage: &[i32], session: Option<i32>) -> Option<String> {
+    let now = Instant::now();
+    (lock(&LAUNCHES).iter().rev())
+        .filter(|l| now.duration_since(l.at) < LAUNCH_GRACE)
+        .find(|l| lineage.contains(&l.pid) || session == Some(l.pid))
+        .and_then(|l| l.output.clone())
 }
 
 pub fn take_recorded_launch(lineage: &[i32], session: Option<i32>, turns: u64) -> Option<Launch> {
@@ -1305,6 +1323,7 @@ mod tests {
             pid: 42,
             at: t0,
             turns: 0,
+            output: None,
         }];
         assert_eq!(
             take_launch(&mut v, &[43, 42], None, 0, t0),
@@ -1312,6 +1331,7 @@ mod tests {
                 pid: 42,
                 at: t0,
                 turns: 0,
+                output: None,
             }),
             "the child matches"
         );
@@ -1329,7 +1349,7 @@ mod tests {
         grant(pid, 0);
         let first = take_recorded_launch(&[pid], None, 0).expect("the first window takes it");
         assert_eq!(take_recorded_launch(&[pid], None, 0), None, "taken already");
-        give_back(first, 2);
+        give_back(first.clone(), 2);
         assert_eq!(
             take_recorded_launch(&[pid], None, 2),
             Some(Launch { turns: 2, ..first }),
@@ -1344,6 +1364,7 @@ mod tests {
             pid: 42,
             at: t0,
             turns: 0,
+            output: None,
         }];
         assert!(
             take_launch(&mut v, &[43, 1], Some(42), 0, t0).is_some(),
@@ -1358,6 +1379,7 @@ mod tests {
             pid: 42,
             at: t0,
             turns: 0,
+            output: None,
         }];
         let late = t0 + LAUNCH_GRACE;
         assert_eq!(
@@ -1375,15 +1397,19 @@ mod tests {
             pid: 42,
             at: t0,
             turns: 3,
+            output: None,
         };
-        let mut v = vec![launch];
-        assert_eq!(take_launch(&mut v, &[42], None, 3, t0), Some(launch));
+        let mut v = vec![launch.clone()];
+        assert_eq!(
+            take_launch(&mut v, &[42], None, 3, t0),
+            Some(launch.clone())
+        );
         for lineage in [&[42][..], &[43, 42]] {
-            let mut v = vec![launch];
+            let mut v = vec![launch.clone()];
             assert_eq!(take_launch(&mut v, lineage, None, 4, t0), None, "turned");
             assert!(v.is_empty(), "{lineage:?} used it up");
         }
-        let mut v = vec![launch];
+        let mut v = vec![launch.clone()];
         assert_eq!(take_launch(&mut v, &[44], None, 4, t0), None);
         assert_eq!(v, [launch], "a window it does not name leaves it alone");
     }
