@@ -2687,7 +2687,7 @@ fn a_move_to_another_drive_stopped_during_the_flush_keeps_the_source() {
             &stop,
         );
         assert!(
-            matches!(&put, Err(PutError::Io(e)) if e.kind() == io::ErrorKind::Interrupted),
+            matches!(&put, Err(Unlanded { error: PutError::Io(e), .. }) if e.kind() == io::ErrorKind::Interrupted),
             "the move into {} is interrupted: {put:?}",
             dir.display()
         );
