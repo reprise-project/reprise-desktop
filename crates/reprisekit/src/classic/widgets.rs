@@ -865,7 +865,6 @@ pub fn draw_arrow_h(c: &mut Canvas, r: Rect, s: i32, right: bool, color: Color) 
 }
 
 pub fn draw_size_grip(c: &mut Canvas, cs: &ColorScheme, r: Rect, s: i32) {
-    c.fill_rect(r, cs.button_face);
     let n = r.width / s;
     for y in 0..n {
         for x in 0..n {

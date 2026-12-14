@@ -1168,8 +1168,16 @@ pub fn draw(
             continue;
         }
         let tx = -left + tv.label_x(row.depth, lay.icon, lay.bare) * s;
-        let tw = (all.right() - tx - 2 * s).max(0);
-        let shown = text.ellipsize(&node.label, tw, false, px);
+        let room = (all.right() - tx - 2 * s).max(0);
+        // A tree that scrolls sideways shows a long label whole and clips it at the edge.
+        let (shown, tw) = match lay.hscroll {
+            Some(_) => {
+                let shown = text.ellipsize(&node.label, i32::MAX / 4, false, px);
+                let w = text.pinned(shown.lang).measure(&shown.text, false, px);
+                (shown, w.max(room))
+            }
+            None => (text.ellipsize(&node.label, room, false, px), room),
+        };
         let tr = Rect::new(tx, y + tv.label_dy() * s, tw, row_h);
         if boxed {
             let ink = match (node.greyed, selected || drop) {

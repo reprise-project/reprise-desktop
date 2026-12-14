@@ -275,7 +275,7 @@ glass-dark.png "Application" x3
 glass-dark.png "Default" x1
 glass-dark.png "Desktop" x1
 glass-dark.png "Disabled" x1
-glass-dark.png "Docume..." x1
+glass-dark.png "Documents" x1
 glass-dark.png "Edit" x5
 glass-dark.png "File Folder" x6
 glass-dark.png "File" x2
@@ -337,7 +337,7 @@ glass.png "Application" x3
 glass.png "Default" x1
 glass.png "Desktop" x1
 glass.png "Disabled" x1
-glass.png "Docume..." x1
+glass.png "Documents" x1
 glass.png "Edit" x5
 glass.png "File Folder" x6
 glass.png "File" x2
@@ -420,8 +420,7 @@ reprisekit-gallery.png "Choose the program you want to use to open this file:" x
 reprisekit-gallery.png "Closed" x1
 reprisekit-gallery.png "Collapsed Tasks" x1
 reprisekit-gallery.png "Combo Drop" x1
-reprisekit-gallery.png "Computer with..." x1
-reprisekit-gallery.png "Computer..." x1
+reprisekit-gallery.png "Computer with a name long enough to overflow" x2
 reprisekit-gallery.png "Ctrl+Alt+" x1
 reprisekit-gallery.png "Date Mo..." x1
 reprisekit-gallery.png "Default" x1

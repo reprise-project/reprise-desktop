@@ -12,7 +12,7 @@ use crate::controls::scrollbar::RowScroll;
 use crate::icon::ICON_SIZE;
 use crate::look::Paint;
 use crate::look::widgets::item::{self, Mark};
-use crate::look::widgets::{draw_field_frame, draw_list_check, draw_scrollbar};
+use crate::look::widgets::{draw_field_frame, draw_focus_ring, draw_list_check, draw_scrollbar};
 use crate::pointer::Lit;
 use crate::raster::{Canvas, Rect};
 use crate::selection::{TypeAhead, scroll_into_view, step_index};
@@ -120,9 +120,10 @@ impl ListBox {
         changed
     }
 
+    /// Move the selection by `delta` rows. With none, Up and Down land on the first row, where
+    /// the focus mark sits.
     pub fn step(&mut self, delta: i64, visible: usize) -> bool {
-        let cur = Some(self.selected.unwrap_or(0));
-        let Some(to) = step_index(cur, delta, self.items.len()) else {
+        let Some(to) = step_index(self.selected, delta, self.items.len()) else {
             return false;
         };
         self.select(to, visible)
@@ -403,7 +404,25 @@ pub fn draw(
     bar: Lit<ScrollHit>,
     px: u32,
 ) {
+    draw_focused(c, text, p, lb, lay, icons, bar, false, px);
+}
+
+/// [`draw`] for a list that may hold the keyboard: with `ring`, the row the keys move from (the
+/// selected one, else the first) carries the focus mark.
+#[expect(clippy::too_many_arguments)]
+pub fn draw_focused(
+    c: &mut Canvas,
+    text: &TextRenderer,
+    p: &Paint,
+    lb: &ListBox,
+    lay: &Layout,
+    icons: &[Option<Canvas>],
+    bar: Lit<ScrollHit>,
+    ring: bool,
+    px: u32,
+) {
     let Paint { cs, s, .. } = *p;
+    let ringed = (ring && lb.enabled).then(|| lb.selected.unwrap_or(0));
     let frame = lay.frame.scaled(s);
     let fill = match lb.enabled {
         true => cs.window,
@@ -439,6 +458,7 @@ pub fn draw(
         let mark = Mark {
             selected: lb.enabled && lb.selected == Some(i),
             hot: lb.enabled && lb.hot == Some(i),
+            ring: ringed == Some(i),
             ..Mark::default()
         };
         let boxed = c.with_clip(inner, |c| {
@@ -482,16 +502,17 @@ pub fn draw(
         } else {
             (cs.button_text, None)
         };
+        let band = Rect::new(tx - 2 * s, y, tw + 4 * s, line_h).intersect(&row);
         if let Some(bg) = bg {
-            c.fill_rect(
-                Rect::new(tx - 2 * s, y, tw + 4 * s, line_h).intersect(&row),
-                bg,
-            );
+            c.fill_rect(band, bg);
         }
         // A partly shown row keeps the baseline of a whole one; only the clip shrinks.
         let tr = Rect::new(tx, y, (inner.right() - tx).max(0), line_h);
         text.pinned(label.lang)
             .draw_clipped(c, tr, row, &label.text, false, fg, Align::Left, px);
+        if mark.ring && !boxed {
+            draw_focus_ring(c, p, band, fg);
+        }
         if let Some(d) = detail.filter(|_| column > 0) {
             let ink = match greyed && !mark.selected {
                 true => cs.gray_text,
@@ -588,13 +609,13 @@ pub fn access(
 
 /// A filter field over a list box, as the launcher and the clipboard
 /// history draw them: `edit` in the sunken `field` as a text input, then
-/// the list at `lay`, the field read as `name`. Returns the highlighted
-/// row's node, else the field's: the arrows move the highlight while the
+/// the list at `lay`, the field read as `names.0` and the list as `names.1`. Returns the
+/// highlighted row's node, else the field's: the arrows move the highlight while the
 /// text stays in the field, so a reader follows the row.
 #[allow(clippy::too_many_arguments)]
 pub fn access_filtered(
     edit: &crate::textedit::TextEdit,
-    name: &str,
+    names: (&str, &str),
     field: Rect,
     lb: &ListBox,
     lay: Option<&Layout>,
@@ -609,14 +630,17 @@ pub fn access_filtered(
         edit, first, false, field, true, text, px, tree, parent, "field",
     );
     if let Some(n) = tree.get_mut(f) {
-        n.set_label(name);
+        n.set_label(names.0);
     }
-    match lay {
-        Some(lay) if lb.selected.is_some() => access(lb, lay, tree, parent, "rows"),
-        Some(lay) => {
-            access(lb, lay, tree, parent, "rows");
-            f
-        }
+    let Some(lay) = lay else {
+        return f;
+    };
+    let row = access(lb, lay, tree, parent, "rows");
+    if let Some(n) = tree.get_mut(Tree::id_of(parent, "rows")) {
+        n.set_label(names.1);
+    }
+    match lb.selected {
+        Some(_) => row,
         None => f,
     }
 }

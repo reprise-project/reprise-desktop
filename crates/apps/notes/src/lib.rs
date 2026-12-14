@@ -621,6 +621,9 @@ impl Notes {
             ROOT,
             "edit",
         );
+        if let Some(n) = tree.get_mut(edit) {
+            n.set_label(tr!("note-text"));
+        }
         let menu = (self.menu.as_ref())
             .filter(|_| self.menu_win == win)
             .map(|m| m.access(tree, ROOT));

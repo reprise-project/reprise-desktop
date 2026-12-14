@@ -781,7 +781,8 @@ fn size_grip_draws_three_ridges() {
     let mut c = Canvas::new(16, 16);
     draw_size_grip(&mut c, cs, Rect::new(0, 0, 16, 16), 1);
     let row: Vec<u32> = (0..16).map(|x| c.get(x, 15)).collect();
-    let f = cs.button_face.argb();
+    // Between the ridges the square keeps what lay under it.
+    let f = 0;
     let h = cs.button_hilight.argb();
     let s = cs.button_shadow.argb();
     assert_eq!(row, [f, f, f, f, h, s, s, f, h, s, s, f, h, s, s, f]);

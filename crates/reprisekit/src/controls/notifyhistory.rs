@@ -1041,7 +1041,8 @@ pub fn access(
     );
     let dnd = tree.push(parent, "dnd", dnd);
     let ll = h.list_layout(cm);
-    let mut focus = grouplist::access(&h.list, &ll, tree, parent, "list");
+    let name = tr!("notifyhistory-list");
+    let mut focus = grouplist::access(&h.list, &ll, &name, tree, parent, "list");
     let list = crate::access::Tree::id_of(parent, "list");
     let rows = tree
         .get(list)
@@ -2147,6 +2148,7 @@ mod tests {
             (Role::Button, Some("Clear All"))
         );
         assert!(!clear_all.is_disabled());
+        assert_eq!(tree.get(root[1]).unwrap().label(), Some("Notifications"));
         let rows = tree.get(root[1]).unwrap().children().to_vec();
         assert_eq!(rows.len(), 6);
         let mail = tree.get(rows[0]).unwrap();

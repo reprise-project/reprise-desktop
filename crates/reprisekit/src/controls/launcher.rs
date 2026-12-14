@@ -1115,7 +1115,7 @@ pub fn access(
     let ll = lay.list.map(|frame| listbox::layout(&l.list, frame, &cm));
     let focus = listbox::access_filtered(
         &l.edit,
-        &search(),
+        (&search(), &tr!("launcher-results")),
         lay.field,
         &l.list,
         ll.as_ref(),
@@ -1133,9 +1133,6 @@ pub fn access(
         if let Some(n) = tree.get_mut(id) {
             n.set_bounds(crate::access::bounds(r));
         }
-    }
-    if let Some(n) = tree.get_mut(list) {
-        n.set_label(tr!("launcher-results"));
     }
     let mut top = Vec::with_capacity(rows.len());
     let mut group: Option<(accesskit::NodeId, Vec<accesskit::NodeId>)> = None;

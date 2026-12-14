@@ -397,10 +397,12 @@ pub fn draw<T>(
 /// The list's `access` part: a list box with an option per row, headers included (they take the
 /// selection too), the selected one marked. The list's bounds are the rows shown whole, so a row
 /// scrolled out lies outside them, where a reader can ask to scroll it in ([`GroupList::reveal`]).
-/// Returns the node focused when the list is: the selected row, else the list.
+/// The list is read as `name`. Returns the node focused when the list is: the selected row, else
+/// the list.
 pub fn access<T>(
     list: &GroupList<T>,
     lay: &Layout,
+    name: &str,
     tree: &mut crate::access::Tree,
     parent: crate::access::accesskit::NodeId,
     key: impl std::hash::Hash,
@@ -413,6 +415,7 @@ pub fn access<T>(
         lay.visible as i32 * lay.row_h,
     );
     let mut n = access::node(Role::ListBox, shown);
+    n.set_label(name);
     access::focusable(&mut n, true);
     let id = tree.push(parent, key, n);
     let mut focus = id;
@@ -445,7 +448,7 @@ mod tests {
         let l = list(3);
         let lay = layout(&l, Rect::new(0, 0, 200, 100), &ControlMetrics::CLASSIC);
         let mut t = crate::access::Tree::window("", (200, 100));
-        let focus = access(&l, &lay, &mut t, crate::access::ROOT, "list");
+        let focus = access(&l, &lay, "List", &mut t, crate::access::ROOT, "list");
         let n = t.get(focus).unwrap();
         assert_eq!(n.is_selected(), Some(true));
         assert_eq!(n.label(), Some(l.rows[l.selected.unwrap()].label()));
@@ -608,7 +611,7 @@ mod tests {
         );
         assert!(grey_cols(0).is_empty(), "no detail on a header");
         let mut t = crate::access::Tree::window("", (300, 120));
-        access(&g, &l, &mut t, crate::access::ROOT, "list");
+        access(&g, &l, "List", &mut t, crate::access::ROOT, "list");
         let described = t
             .nodes()
             .any(|(_, n)| n.description() == Some("terminal editor"));

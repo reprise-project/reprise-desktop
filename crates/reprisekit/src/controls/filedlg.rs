@@ -156,7 +156,7 @@ struct Labels<'a> {
 
 /// `label` with an access key outside `taken`: its own when free, else its first letter not taken,
 /// else none.
-fn key_around<'a>(label: impl Into<Cow<'a, str>>, taken: &[char]) -> Cow<'a, str> {
+pub fn key_around<'a>(label: impl Into<Cow<'a, str>>, taken: &[char]) -> Cow<'a, str> {
     let label = label.into();
     let free = |c: char| c.is_alphanumeric() && c.to_lowercase().all(|l| !taken.contains(&l));
     if access_key(&label).is_some_and(free) {
@@ -1327,6 +1327,30 @@ impl FileDlg {
 
     pub fn file_name(&self) -> &str {
         self.filename.text()
+    }
+
+    /// The access keys the dialog's labels and accept button take, for a host keying its extra
+    /// rows around them.
+    pub fn label_keys(&self) -> Vec<char> {
+        let l = self.labels();
+        [&*l.lookin, &*l.filename, &*l.filetype, &*l.accept]
+            .into_iter()
+            .filter_map(access_key)
+            .collect()
+    }
+
+    /// While the file list holds the dialog's keyboard it is on an entry (the first, left
+    /// unselected, when none is focused) and its focus rectangle shows there; elsewhere the
+    /// list shows none. A host calls it after each event; whether either changed.
+    pub fn hold_list_keys(&mut self) -> bool {
+        let held = self.focus == Focus::Shell;
+        let sv = &mut self.shell;
+        let before = (sv.selection.focus, sv.focus_ring);
+        if held {
+            sv.selection.enter(sv.entries.len());
+        }
+        sv.focus_ring = held;
+        before != (sv.selection.focus, sv.focus_ring)
     }
 
     /// The rename box while it is open, else the field with the focus: File name, or under

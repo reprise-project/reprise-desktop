@@ -108,6 +108,8 @@ impl FileDlg {
     ) {
         let Paint { cs, s, .. } = *p;
         let labels = self.labels();
+        // Under the buttons: Cancel's right end overlaps the grip's square.
+        crate::look::widgets::draw_size_grip(c, p, lay.grip.scaled(s));
         draw_label(
             c,
             text,
@@ -234,7 +236,6 @@ impl FileDlg {
             );
         }
 
-        crate::look::widgets::draw_size_grip(c, p, lay.grip.scaled(s));
         if let Some(ch) = &lay.chrome {
             self.draw_chrome_lists(c, text, p, ch, px);
         }

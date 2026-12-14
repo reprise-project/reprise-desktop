@@ -1,11 +1,11 @@
-Classic plain 1 1ed010ccb6c0c1bf
-Classic plain 2 cdb667d6e19bb358
-Classic with widths, the last row picked 1 b1a879feb2ae3fa5
-Classic with widths, the last row picked 2 ff99aa2d1604ab5d
-Blue plain 1 745e3fc8aaa290a5
-Blue plain 2 d89cca474ad61500
-Blue with widths, the last row picked 1 ad925117bd93f451
-Blue with widths, the last row picked 2 59eaeb11354cb52b
+Classic plain 1 a1361f2cfe479d9f
+Classic plain 2 d9a97370049181b8
+Classic with widths, the last row picked 1 18d5eb824ccf7275
+Classic with widths, the last row picked 2 a6f8082ac536ff5d
+Blue plain 1 de2f38d1589ca139
+Blue plain 2 f6003a6999497ed0
+Blue with widths, the last row picked 1 908a6c9cc59059dd
+Blue with widths, the last row picked 2 76cb626f703df24b
 Glass plain 1 f42455078ccfea7c
 Glass plain 2 9c1b6b5083deaede
 Glass with widths, the last row picked 1 5874fed1df7292f6

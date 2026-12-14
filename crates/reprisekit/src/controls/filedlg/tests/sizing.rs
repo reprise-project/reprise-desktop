@@ -301,6 +301,61 @@ fn the_size_grip_follows_the_corner_and_asks_for_a_resize() {
     assert!(matches!(d.click(big, hit, Mods::default()), Event::Resize));
 }
 
+/// Cancel's right end lies over the grip's square and draws whole there in every look: each pixel
+/// a lone Cancel draws solid is the dialog's pixel too.
+#[test]
+fn cancel_draws_whole_over_the_size_grips_square_in_every_look() {
+    use crate::interface::Interface;
+    use crate::pointer::Interaction;
+    for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        for s in [1, 2] {
+            let theme = crate::interfaces::theme_for(i).scaled(s);
+            let t = TextRenderer::load(&theme.fonts);
+            let px = theme.fonts.size_px;
+            let mut d = sample();
+            d.follow_look(&theme.paint());
+            let r = Rect::new(0, 0, d.client().0, d.client().1);
+            let shot = || Canvas::new((r.width * s) as u32, (r.height * s) as u32);
+            let mut c = shot();
+            d.draw(&mut c, &t, &theme.paint(), r, px);
+            let lay = d.layout(&t, px, r, &d.drawn.0.get());
+            let b = lay.cancel.scaled(s);
+            let over = b.intersect(&lay.grip.scaled(s));
+            assert!(
+                !over.is_empty(),
+                "{i:?}@{s}: Cancel reaches into the grip's square"
+            );
+            let mut alone = shot();
+            let label = cancel_label();
+            let p = theme.paint();
+            crate::look::widgets::draw_button(
+                &mut alone,
+                &t,
+                &p,
+                b,
+                &label,
+                false,
+                Interaction::Idle,
+                true,
+                false,
+                px,
+            );
+            let mut solid = 0;
+            for y in over.y..over.bottom() {
+                for x in over.x..over.right() {
+                    let want = alone.get(x, y);
+                    if want >> 24 != 0xFF {
+                        continue;
+                    }
+                    solid += 1;
+                    assert_eq!(c.get(x, y), want, "{i:?}@{s}: Cancel at ({x}, {y})");
+                }
+            }
+            assert!(solid > 0, "{i:?}@{s}: Cancel draws inside the square");
+        }
+    }
+}
+
 #[test]
 fn choice_combo_list_fits_the_grown_dialog() {
     let d = with_extra();

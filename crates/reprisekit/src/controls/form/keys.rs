@@ -507,8 +507,10 @@ impl Form {
                         self.next_button(i, false)
                     }
                     (Control::ListBox { list, .. }, Key::Space) => {
-                        let flipped = list.selected.is_some_and(|r| list.toggle(r));
-                        if flipped {
+                        // With nothing picked, Space acts on the first row, where the mark sits.
+                        let row = list.selected.unwrap_or(0);
+                        if list.toggle(row) {
+                            list.selected = Some(row);
                             Event::Changed(id)
                         } else {
                             Event::None

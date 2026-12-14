@@ -20,8 +20,8 @@ Classic Applications open @1 3f97bc8416131855
 Classic Applications open @2 1545eae835d4fde5
 Classic Processes menu @1 c522474ba11daea0
 Classic Processes menu @2 de4443943da517c1
-Classic Select Columns @1 f967e189d324e436
-Classic Select Columns @2 49c352f8951fb7af
+Classic Select Columns @1 72ffe146cbc21346
+Classic Select Columns @2 6fd580d46a8d382f
 Classic Services menu @1 ce8b529df3425acc
 Classic Services menu @2 cc07dacdc77c99d1
 Classic Service log @1 e628bfbc24d8a3bc
@@ -52,8 +52,8 @@ Blue Applications open @1 aae94b70ce1cdfe2
 Blue Applications open @2 61ea62f5ccf48e04
 Blue Processes menu @1 a836590e139da3c0
 Blue Processes menu @2 30cb2cc2245c4b96
-Blue Select Columns @1 0bb13be7f486ac35
-Blue Select Columns @2 2229d2ee8ab299b5
+Blue Select Columns @1 63a9003f442a8771
+Blue Select Columns @2 a3b921d8a0c46405
 Blue Services menu @1 106e38e97f73f75c
 Blue Services menu @2 92539200aa632679
 Blue Service log @1 0ed1d102c737d752

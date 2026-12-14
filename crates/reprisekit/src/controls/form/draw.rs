@@ -394,7 +394,7 @@ pub fn draw_only(
             Control::ListBox { list, icons } => {
                 let lay = listbox::layout(list, placed, &cm);
                 let p = &item::pane(p, focused);
-                listbox::draw(c, text, p, list, &lay, icons, form.bar_lit(i), px);
+                listbox::draw_focused(c, text, p, list, &lay, icons, form.bar_lit(i), cue, px);
                 let cut = listbox::cut_rows(text, list, &lay, icons, s, px);
                 (form.rendered.ellipsized.borrow_mut())
                     .extend(cut.into_iter().map(|row| (i, Some(row))));
