@@ -410,6 +410,9 @@ pub struct ListView<R: Rows = Vec<Row>, C = Vec<Column>, S = Selection> {
     /// The sorted column and the px [`ListView::fit_titles`] widened it by for its arrow, given
     /// back when the sort moves on.
     pub arrow_room: Option<(usize, i32)>,
+    /// The column whose right divider [`ListView::pointer`] drags: its index, the press's x and
+    /// its 100% width at the press.
+    pub resizing: Option<(usize, i32, i32)>,
 }
 
 /// A column title held for a move: `live` once the pointer has gone past [`MOVE_PX`], `gap` the
@@ -469,6 +472,7 @@ impl<R: Rows + Default> Default for ListView<R> {
             sorts: false,
             moving: None,
             arrow_room: None,
+            resizing: None,
         }
     }
 }

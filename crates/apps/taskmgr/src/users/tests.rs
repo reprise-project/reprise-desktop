@@ -148,14 +148,21 @@ fn the_own_session_viewed_over_remote_desktop_reads_active_from_its_client() {
         ],
         "only Task Manager's own session names the first client"
     );
-    locked.last_mut().unwrap().locked = true;
-    let viewed = rows(locked, full_name, Some("27"), Some(&remote));
+    let console = locked.last_mut().unwrap();
+    (console.active, console.locked) = (true, true);
+    let viewed = rows(locked.clone(), full_name, Some("27"), Some(&remote));
     assert_eq!(
         viewed[3].cells()[3],
-        "Locked",
-        "a viewed session that is locked reads Locked"
+        "Active",
+        "the console keeps the lock while a client works in the session"
     );
     let idle = reprisebus::remote::Status::default();
+    let alone = rows(locked, full_name, Some("27"), Some(&idle));
+    assert_eq!(
+        alone[3].cells()[3],
+        "Locked",
+        "a locked session with no client reads Locked"
+    );
     let plain = rows(sessions(), full_name, Some("2"), Some(&idle));
     assert_eq!(
         plain[0].cells()[3..],

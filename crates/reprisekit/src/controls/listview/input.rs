@@ -4,7 +4,7 @@
 use super::{Hit, Layout, ListView, Rows};
 use crate::controls::form;
 use crate::controls::scrollbar::ThumbDrag;
-use crate::pointer::Axis;
+use crate::pointer::{Axis, Shape};
 use crate::raster::Rect;
 use crate::selection::Mods;
 
@@ -38,8 +38,9 @@ fn moved(changed: bool) -> Took {
 
 impl<R: Rows> ListView<R> {
     /// A pointer event on the list laid out as `lay` in `rect`, if it takes it: a press inside
-    /// selects a row, holds its box (when `checks` may flip), steps or pages a bar or grabs its
-    /// thumb; a held box or thumb follows the motion until the release; the wheel inside scrolls.
+    /// selects a row, holds its box (when `checks` may flip), steps or pages a bar, grabs its
+    /// thumb or a column's divider; a held box, thumb or divider follows the motion until the
+    /// release; the wheel inside scrolls.
     pub fn pointer(&mut self, ev: Input, lay: &Layout, rect: Rect, checks: bool) -> Option<Took> {
         match ev {
             Input::Press(x, y) if rect.contains(x, y) => {
@@ -48,8 +49,10 @@ impl<R: Rows> ListView<R> {
                     self.press_check(hit);
                 }
                 self.thumb = ThumbDrag::default();
+                self.resizing = None;
                 match hit {
                     Hit::Check(i) | Hit::Row(i) => self.select(Some(i), lay),
+                    Hit::Divider(i) => self.resizing = self.columns.get(i).map(|c| (i, x, c.width)),
                     Hit::VBar(b) => {
                         let by = self.thumb.press(Axis::Vertical, b);
                         self.scroll(by.by(1, lay.rows as i64), lay);
@@ -67,6 +70,12 @@ impl<R: Rows> ListView<R> {
                 Some(moved(self.motion_check(hit)))
             }
             Input::Motion(x, y) => {
+                if let Some((i, from, width)) = self.resizing {
+                    let before = self.columns.get(i).map(|c| c.width);
+                    let u = lay.text;
+                    self.resize_column(i, u.within(u.len(width) + x - from));
+                    return Some(moved(self.columns.get(i).map(|c| c.width) != before));
+                }
                 if let Some(grab) = self.thumb.grab(Axis::Horizontal) {
                     let left = self.left_at(lay, x, grab);
                     let changed = left != self.left_in(lay);
@@ -90,6 +99,7 @@ impl<R: Rows> ListView<R> {
                 })
             }
             Input::Release(..) if self.thumb.release() => Some(Took::Same),
+            Input::Release(..) if self.resizing.take().is_some() => Some(Took::Same),
             Input::Scroll(x, y, rows) if rect.contains(x, y) => {
                 Some(moved(self.scroll(rows as i64, lay)))
             }
@@ -97,10 +107,20 @@ impl<R: Rows> ListView<R> {
         }
     }
 
+    /// The pointer's shape at (`x`, `y`): the column arrow over a divider and through its drag.
+    pub fn shape(&self, lay: &Layout, x: i32, y: i32) -> Shape {
+        match self.resizing {
+            Some(_) => Shape::ColResize,
+            None => self.hit(lay, x, y).shape(),
+        }
+    }
+
     /// Let go of the pointer outright, for a host whose window will not see the release: the held
-    /// box, the grabbed thumb, the held header column, a column move and the bar part.
+    /// box, the grabbed thumb, a dragged divider, the held header column, a column move and the
+    /// bar part.
     pub fn cancel_pointer(&mut self) {
         self.held_check.clear();
+        self.resizing = None;
         self.moving = None;
         self.thumb = ThumbDrag::default();
         self.header.clear();
