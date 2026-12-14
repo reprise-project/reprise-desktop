@@ -552,6 +552,64 @@ fn a_paste_that_merges_a_folder_leaves_nothing_earlier_to_undo() {
     assert_eq!((ex.undo, ex.redo), (None, None));
 }
 
+/// A merge that failed after part of it merged keeps that part, so it too leaves nothing earlier
+/// to undo, also when it fails after its job gave up on it; one that failed before anything merged
+/// keeps the Undo before it.
+#[test]
+fn a_merge_that_fails_part_way_leaves_nothing_earlier_to_undo() {
+    use reprisefs::jobs::{PutEvent, PutItem, PutJob};
+    use reprisefs::ops::PutError;
+    let failed = |merged: bool| PutEvent::Failed {
+        index: 0,
+        error: std::io::Error::from(std::io::ErrorKind::PermissionDenied).into(),
+        merged,
+    };
+    let undo_after = |events: Vec<PutEvent>| {
+        let mut ctx = test_ctx();
+        let t = tempfile::tempdir().expect("a temp dir");
+        let dest = t.path().join("dest");
+        std::fs::create_dir_all(dest.join("Reports")).expect("mkdir");
+        std::fs::create_dir(t.path().join("Reports")).expect("mkdir");
+        let mut ex = crate::tests::test_explorer(Place::Folder(dest.clone()), &mut ctx);
+        copied_earlier(&dest, &mut ex);
+        let pending = PendingPut {
+            items: vec![PutItem {
+                src: t.path().join("Reports"),
+                display_name: "Reports".into(),
+                is_app: false,
+                op: DropOp::Copy,
+                shortcut: Box::new(|_| None),
+                replace: None,
+            }],
+            folders: vec![true],
+            dir: dest,
+            select_landed: false,
+            cut: None,
+            zip: None,
+        };
+        let ops = pending.ops();
+        ex.start_put(pending, ops, &ctx);
+        ex.put.as_mut().expect("the put").job = PutJob::replaying(1, events);
+        ex.finish_puts(&mut ctx);
+        assert!(ex.put.is_none(), "the put ended");
+        ex.undo
+    };
+    assert_eq!(undo_after(vec![failed(true), PutEvent::Finished]), None);
+    let gave_up = PutEvent::Failed {
+        index: 0,
+        error: PutError::NotResponding,
+        merged: false,
+    };
+    assert_eq!(
+        undo_after(vec![gave_up, PutEvent::Finished, failed(true)]),
+        None
+    );
+    assert_eq!(
+        undo_after(vec![failed(false), PutEvent::Finished]),
+        Some(reprisefs::undo::Label::Copy)
+    );
+}
+
 /// No on a file inside a merged folder keeps that file; the rest of the folder still merges.
 #[test]
 fn no_on_a_file_inside_a_merge_keeps_it() {
