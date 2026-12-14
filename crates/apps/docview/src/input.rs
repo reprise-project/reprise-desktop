@@ -179,7 +179,8 @@ impl Viewer {
     }
 
     /// A left press: the menu bar, the toolbar and the page field, the command bar, the sidebar,
-    /// the grip, then the pages, which take the keyboard.
+    /// the grip, then the pages, which take the keyboard. A toolbar or page arrow press hands the
+    /// command bar's keyboard to the pages.
     fn press(&mut self, p: PointerInput, x: i32, y: i32, ctx: &Ctx) -> Reply {
         let (blay, px) = (self.bar_layout(ctx), ctx.theme.fonts.size_px);
         let on_menus =
@@ -198,6 +199,9 @@ impl Viewer {
         let was = self.focus;
         if let Some(r) = self.toolbar_press(x, y, ctx) {
             self.commands.blur();
+            if self.focus == Focus::Commands {
+                self.focus = Focus::Pages;
+            }
             return r;
         }
         if let (Some(r), _) = self.command_pointer(&p, ctx) {

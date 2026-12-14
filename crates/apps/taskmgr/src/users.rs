@@ -100,7 +100,8 @@ impl Row {
 }
 
 /// The sessions people logged on with. The row of `own`, the session Task Manager runs in, names
-/// the first client of `remote`, its Remote Desktop server's status.
+/// the first client of `remote`, its Remote Desktop server's status, and while a client views it
+/// reads Locked or Active from `remote.locked`.
 pub fn rows(
     sessions: Vec<Session>,
     full_name: impl Fn(u32) -> Option<String>,
@@ -287,8 +288,8 @@ fn reader(rx: &Receiver<()>, post: &Post, own: Option<&str>) {
     }
 }
 
-/// Follows logind's signals, and the Remote Desktop server's as its clients come and go, each on
-/// a thread of its own, posting a [`Msg::Changed`] for each change until the window is gone.
+/// Follows logind's signals, and the Remote Desktop server's as its clients come and go and its
+/// desktop locks or unlocks, each on a thread of its own, posting a [`Msg::Changed`] for each change until the window is gone.
 pub fn follow(post: Post) {
     let remote = post.clone();
     std::thread::spawn(move || {

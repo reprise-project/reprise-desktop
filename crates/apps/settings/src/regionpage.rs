@@ -69,7 +69,8 @@ const COMBO_W: i32 = 250;
 const SAMPLE_Y: i32 = 138;
 const SAMPLE_DY: i32 = 18;
 const NOTE_Y: i32 = SAMPLE_Y + SAMPLE_ROWS.len() as i32 * SAMPLE_DY + 40;
-/// The rows the add-a-locale note wraps to at the page's width.
+/// The rows the add-a-locale note wraps to at the page's width at 100%; the form grows the note
+/// when larger text wraps it to more.
 const ADD_LOCALE_ROWS: i32 = 2;
 const SYSTEM_Y: i32 = NOTE_Y + (1 + ADD_LOCALE_ROWS) * LINE_H + 10;
 const DROP_ROWS: usize = 12;

@@ -332,10 +332,24 @@ impl Viewer {
         self.access_toolbar(tree, ctx);
         let command = (self.cmdbar_layout(ctx)).and_then(|l| self.commands.access(&l, tree, ROOT));
         let lay = self.view_layout(ctx);
-        let name = self.status_texts(ctx)[0].clone();
+        let [name, rest @ ..] = self.status_texts(ctx);
         let picture = imageview::access(tree, ROOT, &self.view, &lay, &name);
         if let Some((bar, r)) = self.status(ctx) {
-            statusbar::access(&bar, r, ctx.theme.text, tree, ROOT);
+            let id = statusbar::access(&bar, r, ctx.theme.text, tree, ROOT);
+            // Panels `status` dropped from the end for a long name are still read, at the bar's
+            // right edge.
+            let end = Rect::new(r.x + r.width, r.y, 0, r.height);
+            let left_out = rest
+                .iter()
+                .filter(|t| !t.is_empty())
+                .skip(bar.panels.len() - 1);
+            for (i, text) in left_out.enumerate() {
+                tree.push(
+                    id,
+                    ("left out", i),
+                    reprisekit::access::static_text(end, text, true),
+                );
+            }
         }
         let strip = self.access_strip(tree, ctx);
         tree.set_focus(menus.or(command).or(strip).unwrap_or(picture));

@@ -502,7 +502,8 @@ fn the_replace_prompt_asks_per_clash_and_carries_out_each_answer() {
     assert_eq!(ex.undo, None, "a replacement cannot be undone");
 }
 
-/// Pushes an Undo Copy of `earlier.txt` in `dest` made before the paste up.
+/// Writes `earlier.txt` in `dest` and puts an Undo Copy of it on the Undo list, as a copy made
+/// before the paste would.
 fn copied_earlier(dest: &std::path::Path, ex: &mut Explorer) -> std::path::PathBuf {
     use reprisefs::undo::{Undoable, landed};
     let earlier = dest.join("earlier.txt");

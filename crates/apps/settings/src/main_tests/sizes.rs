@@ -908,8 +908,8 @@ fn a_sheet_cut_short_at_the_smallest_width_scrolls_its_pages_down_only() {
     }
 }
 
-/// Blue at 200% in its narrowest window, 990 px tall: shorter than the sheet, so every page
-/// leaves the page scrollbar room. The window is drawn on page `pg`.
+/// Blue at 200% in its narrowest window, [`client_at_200`] tall: shorter than the sheet, so every
+/// page leaves the page scrollbar room. The window is drawn on page `pg`.
 fn narrowest_at_200(name: &str, pg: Page) -> (SettingsApp, Ctx) {
     let dir = tmp(name);
     let path = dir.join("config.toml");
@@ -975,13 +975,23 @@ fn at_200_percent_the_keyboard_columns_keep_their_gap() {
     assert_eq!(r(pages::KB_CAPS).right(), r("kb_options").right());
 }
 
-/// At 200% the Region and Language page keeps 20 px between the add-a-language note and the
-/// group under it.
+/// At 200% the Region and Language page's add-a-language note holds every row it wraps to and
+/// keeps 20 px above the group under it.
 #[test]
-fn at_200_percent_the_region_note_keeps_its_gap_above_the_system_group() {
-    let (app, _) = narrowest_at_200("region-200", Page::RegionLanguage);
+fn at_200_percent_the_region_note_holds_its_rows_above_the_system_group() {
+    let (app, ctx) = narrowest_at_200("region-200", Page::RegionLanguage);
     let page = &app.sheet.pages[Page::RegionLanguage.index()];
     let note = page.rect("region_add_locale_note").unwrap();
+    let forms = ctx.forms();
+    let rows = page.note_rows(
+        "region_add_locale_note",
+        &ctx.text,
+        note.width,
+        forms.fonts.size_px,
+    );
+    let rows = rows.unwrap() as i32;
+    let tall = forms.text.len(rows * reprisekit::classic::widgets::LINE_H);
+    assert!(note.height >= tall, "{note:?} holds {rows} rows, {tall} px");
     let group = page.rect("region_system_group").unwrap();
     assert_eq!(group.y - note.bottom(), 20);
 }
