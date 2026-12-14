@@ -12,6 +12,7 @@ reprisebus::test_session!();
 reprisekit::strings!("welcome");
 
 use reprise_settings::welcome as settings;
+use repriseapp::formscroll;
 use repriseapp::keys::form_input;
 use repriseapp::oneshot::NoticeBox;
 use repriseapp::{App, Caption, Child, Ctx, Event, Reply, Start, Waker, WinId};
@@ -310,7 +311,9 @@ impl WelcomeApp {
         Reply::none()
     }
 
-    /// The pages, laid out again first when the text size moved or a schedule turned the session.
+    /// The pages, laid out again first when the text size moved or a schedule turned the session,
+    /// and fitted to the client: in one the work area holds short the body scrolls between the
+    /// header and the buttons ([`formscroll`]).
     fn welcome(&mut self, ctx: &Ctx) -> &mut Welcome {
         let forms = ctx.forms();
         let dark = repriseapp::session_dark();
@@ -334,6 +337,7 @@ impl WelcomeApp {
             w
         });
         w.follow(&ctx.text, &forms);
+        formscroll::follow(&mut w.wizard.fit, &mut w.wizard.form, ctx);
         w
     }
 
@@ -347,10 +351,26 @@ impl WelcomeApp {
                 return Reply::redraw();
             }
             Event::Resized | Event::Focus(_) => return Reply::redraw(),
-            ev => match form_input(&mut w.wizard.form, &ev, ctx) {
-                Some(e) => w.event(e, &ctx.text, &forms),
-                None => return Reply::none(),
-            },
+            ev => {
+                let (fit, form) = (&mut w.wizard.fit, &mut w.wizard.form);
+                if let Some(r) = formscroll::bar_input(fit, form, &ev) {
+                    return r;
+                }
+                let (before, page) = (formscroll::focus(form), w.page);
+                let out = match form_input(form, &ev, ctx) {
+                    Some(e) => w.event(e, &ctx.text, &forms),
+                    None => Outcome::None,
+                };
+                if w.page == page && matches!(out, Outcome::None | Outcome::Redraw) {
+                    let reply = match out {
+                        Outcome::Redraw => Reply::redraw(),
+                        _ => Reply::none(),
+                    };
+                    let (fit, form) = (&mut w.wizard.fit, &mut w.wizard.form);
+                    return formscroll::after_input(fit, form, &ev, before, reply);
+                }
+                out
+            }
         };
         match out {
             Outcome::None => Reply::none(),
@@ -556,6 +576,14 @@ impl repriseapp::Extended for WelcomeApp {
         self.welcome(ctx)
             .access(tree, &ctx.text, forms.fonts.size_px);
     }
+
+    fn reader(&mut self, win: WinId, act: repriseapp::Reader, ctx: &Ctx) -> bool {
+        if self.error.owns(win) {
+            return repriseapp::reader_forms(self, win, act, ctx);
+        }
+        let w = self.welcome(ctx);
+        formscroll::reader(Some(&mut w.wizard.fit), &mut w.wizard.form, act, ctx)
+    }
 }
 
 /// Whether a `--first-login` start has anything to show: the flag in `state` is set, and is
@@ -753,6 +781,34 @@ mod tests {
             reply.size, None,
             "a window held at its old size is not asked again"
         );
+    }
+
+    #[test]
+    fn a_client_the_work_area_holds_short_keeps_next_and_skip_inside_it() {
+        use reprisekit::controls::wizard;
+        for look in [Interface::Classic, Interface::Glass] {
+            let mut app = WelcomeApp::new(scratch("short").join("config.toml"), home());
+            let mut ctx = test_ctx(200);
+            ctx.theme = reprisekit::interfaces::theme_for(look);
+            let full = ctx.forms().text.size(welcome::CLIENT);
+            ctx.size = (full.0, full.1 - 80);
+            for page in [welcome::Page::Interface, welcome::Page::Look] {
+                app.event(repriseapp::MAIN, Event::Resized, &mut ctx);
+                let w = app.welcome(&ctx);
+                assert_eq!(w.page, page);
+                let form = &w.wizard.form;
+                for id in [wizard::NEXT, wizard::CANCEL] {
+                    let r = form.units().rect(form.item(id).unwrap().rect);
+                    assert!(
+                        r.bottom() <= ctx.size.1,
+                        "{look:?} {page:?}: {id} {r:?} inside"
+                    );
+                }
+                let next = reprisekit::controls::form::Event::Pressed(wizard::NEXT);
+                let forms = ctx.forms();
+                w.event(next, &ctx.text, &forms);
+            }
+        }
     }
 
     /// Holds `home` on a job it gave up on, as a home that stopped answering; the returned sender

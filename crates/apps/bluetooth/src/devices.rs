@@ -16,6 +16,7 @@ use reprisekit::controls::updown::{self, UpDown};
 use reprisekit::look::Paint;
 use reprisekit::pointer::Click;
 use reprisekit::raster::{Canvas, Rect};
+use reprisekit::room;
 use reprisekit::tr;
 
 use crate::bz::{self, Device, Snapshot};
@@ -76,6 +77,8 @@ pub struct Devices {
     no_bluez: bool,
     /// obexd is installed, so files can be received.
     obex: bool,
+    /// How much height the list gave up for a client cut short, at 100% ([`Devices::fit_list`]).
+    given: i32,
 }
 
 pub fn entries(rows: &[Device]) -> Vec<Entry> {
@@ -204,6 +207,7 @@ impl Devices {
             adapter: false,
             no_bluez: false,
             obex: false,
+            given: 0,
         };
         d.write();
         d
@@ -222,9 +226,33 @@ impl Devices {
         self.write();
     }
 
-    /// The device list on the Devices page as last drawn: it grows and scrolls with the page.
+    /// The device list on the Devices page as last drawn: it grows and scrolls with the page, and
+    /// gives up height to a client cut short ([`Devices::fit_list`]).
     pub fn list_rect(&self) -> Rect {
-        self.sheet.on_page(LIST)
+        let height = LIST.height - self.given;
+        self.sheet.on_page(Rect { height, ..LIST })
+    }
+
+    /// Fits the Devices page to the client [`PropSheet::fit`] last cut the sheet to: the list
+    /// gives up height, down to a tile and a half, and the buttons under it move up with its
+    /// bottom; past that the page scrolls.
+    pub fn fit_list(&mut self) {
+        let short = self.sheet.size.1 - self.sheet.shown().1;
+        let given = room::give(short, LIST.height, TILE_H * 3 / 2);
+        let dy = given - self.given;
+        if dy == 0 {
+            return;
+        }
+        self.given = given;
+        let page = &mut self.sheet.pages[TAB_DEVICES];
+        for id in [ADD, REMOVE, CONNECT, PROPS] {
+            if let Some(it) = page.item_mut(id) {
+                it.rect.y -= dy;
+            }
+        }
+        let shown = self.sheet.shown();
+        self.sheet.fit(shown);
+        self.list.clamp(self.list_rect(), self.sheet.open().units());
     }
 
     pub fn selected(&self) -> Option<&Device> {

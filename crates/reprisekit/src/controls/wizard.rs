@@ -131,17 +131,20 @@ impl Wizard {
         if form.focus().is_none() || !first {
             form.focus_id(NEXT);
         }
-        let (top, lay): (i32, Lay) = match style {
-            Style::Exterior { .. } => (EXTERIOR_BODY.y, |form, _| {
+        // The round Back button's looks wrap the subtitle down to the body, so the view starts there.
+        let (top, orb_top, lay): (i32, i32, Lay) = match style {
+            Style::Exterior { .. } => (EXTERIOR_BODY.y, EXTERIOR_BODY.y, |form, _| {
                 arrange(form, true);
                 CLIENT
             }),
-            Style::Interior { .. } => (HEADER_H + 2, |form, _| {
+            Style::Interior { .. } => (HEADER_H + 2, INTERIOR_BODY.y, |form, _| {
                 arrange(form, false);
                 CLIENT
             }),
         };
-        let fit = FormScroll::new(&BUTTONS, lay).inset(top, BUTTON_Y - RULE_Y);
+        let fit = (FormScroll::new(&BUTTONS, lay))
+            .inset(top, BUTTON_Y - RULE_Y)
+            .orb_inset(orb_top);
         Wizard {
             style,
             form,
@@ -305,8 +308,10 @@ pub fn draw<'a>(
                 }
             }
             if let Some(subtitle) = subtitle {
-                let r = text.line_box(subtitle_r.scaled(s), false, px);
-                text.draw(c, r, subtitle, false, cs.window_text, Align::Left, px);
+                let end = len(INTERIOR_BODY.y);
+                for (r, line) in subtitle_lines(text, subtitle, subtitle_r.scaled(s), end, px) {
+                    text.draw(c, r, &line, false, cs.window_text, Align::Left, px);
+                }
             }
             if let Some(icon) = icon {
                 c.blit_over(len(ICON_AT.0), len(ICON_AT.1), icon);
@@ -346,9 +351,10 @@ pub fn draw<'a>(
             let header_h = len(HEADER_H);
             c.fill_rect(Rect::new(0, 0, cw, header_h), cs.window);
             let (title_r, subtitle_r) = interior_text(u);
-            for (r, line, bold) in [(title_r, title, true), (subtitle_r, subtitle, false)] {
-                let r = text.line_box(r.scaled(s), bold, px);
-                text.draw(c, r, line, bold, cs.window_text, Align::Left, px);
+            let r = text.line_box(title_r.scaled(s), true, px);
+            text.draw(c, r, title, true, cs.window_text, Align::Left, px);
+            for (r, line) in subtitle_lines(text, subtitle, subtitle_r.scaled(s), header_h, px) {
+                text.draw(c, r, &line, false, cs.window_text, Align::Left, px);
             }
             if let Some(icon) = icon {
                 c.blit_over(len(ICON_AT.0), len(ICON_AT.1), icon);
@@ -373,6 +379,42 @@ fn head_text(u: crate::theme::TextUnits, exterior: bool) -> (Rect, Rect) {
         u.rect(Rect::new(HEAD_X, 0, cw - HEAD_X - end, HEAD_ROW_H)),
         u.rect(Rect::new(HEAD_X, HEAD_SUBTITLE_Y, cw - HEAD_X - end, 13)),
     )
+}
+
+/// An interior page's subtitle wrapped to `first`'s width, `first` its first line's rect: as many
+/// lines as end by `end`, the last ending in "..." when the text runs on.
+fn subtitle_lines(
+    text: &TextRenderer,
+    subtitle: &str,
+    first: Rect,
+    end: i32,
+    px: u32,
+) -> Vec<(Rect, String)> {
+    let pitch = text.line_box(first, false, px).height.max(first.height);
+    let fit = (1..)
+        .take_while(|&k| first.y + k * pitch <= end)
+        .count()
+        .max(1);
+    let lines = crate::text::wrap_capped(text, subtitle, first.width, px, false, fit);
+    (lines.into_iter().enumerate())
+        .map(|(k, line)| {
+            let r = Rect {
+                y: first.y + k as i32 * pitch,
+                ..first
+            };
+            (text.line_box(r, false, px), line.text.into_owned())
+        })
+        .collect()
+}
+
+/// The rect an interior page's subtitle's lines take ([`subtitle_lines`]), for its access node.
+fn subtitle_span(text: &TextRenderer, subtitle: &str, first: Rect, end: i32, px: u32) -> Rect {
+    let lines = subtitle_lines(text, subtitle, first, end, px);
+    let bottom = lines.last().map_or(first.bottom(), |(r, _)| r.bottom());
+    Rect {
+        height: bottom - first.y,
+        ..first
+    }
 }
 
 /// An interior page's title and subtitle rects at the text size `u`.
@@ -427,11 +469,9 @@ impl Wizard {
             } if self.back_orb() => {
                 let (title_r, subtitle_r) = head_text(u, false);
                 tree.push(parent, "title", access::heading(title_r, title));
-                tree.push(
-                    parent,
-                    "subtitle",
-                    access::static_text(subtitle_r, subtitle, true),
-                );
+                let end = u.len(INTERIOR_BODY.y);
+                let r = subtitle_span(text, subtitle, subtitle_r, end, px);
+                tree.push(parent, "subtitle", access::static_text(r, subtitle, true));
             }
             Style::Exterior { title } => {
                 let r = u.rect(Rect::new(
@@ -447,11 +487,8 @@ impl Wizard {
             } => {
                 let (title_r, subtitle_r) = interior_text(u);
                 tree.push(parent, "title", access::heading(title_r, title));
-                tree.push(
-                    parent,
-                    "subtitle",
-                    access::static_text(subtitle_r, subtitle, true),
-                );
+                let r = subtitle_span(text, subtitle, subtitle_r, u.len(HEADER_H), px);
+                tree.push(parent, "subtitle", access::static_text(r, subtitle, true));
             }
         }
         self.fit.access_view(&self.form, tree, parent, text, px)
@@ -477,6 +514,36 @@ mod tests {
             false,
             false,
         )
+    }
+
+    #[test]
+    fn a_subtitle_too_long_for_its_line_wraps_above_the_body() {
+        let theme =
+            crate::interfaces::theme_for(crate::interface::Interface::Glass).with_form_text(200);
+        let text = TextRenderer::load(&theme.fonts);
+        let px = theme.fonts.size_px;
+        let long =
+            "If it is not listed, make sure it is on and discoverable, then click Search Again.";
+        let (_, first) = head_text(theme.text, false);
+        let end = theme.text.len(INTERIOR_BODY.y);
+        let lines = subtitle_lines(&text, long, first, end, px);
+        assert!(lines.len() > 1, "{lines:?}");
+        let joined: Vec<&str> = lines.iter().map(|(_, l)| l.as_str()).collect();
+        assert_eq!(joined.join(" "), long, "every word shows");
+        for (r, line) in &lines {
+            assert!(
+                text.measure(line, false, px) <= first.width,
+                "{line:?} fits its line"
+            );
+            assert!(r.bottom() <= end, "{r:?} ends above the body at {end}");
+        }
+        let short = subtitle_lines(&text, "Subtitle", first, end, px);
+        assert_eq!(short.len(), 1);
+        assert_eq!(
+            short[0].0,
+            text.line_box(first, false, px),
+            "one line stays where it was"
+        );
     }
 
     #[test]
@@ -1009,8 +1076,43 @@ mod tests {
         let u = theme.with_form_text(150).text;
         assert_eq!(
             bar.y,
-            u.len(HEADER_H + 2),
+            u.len(INTERIOR_BODY.y),
             "the view starts under the subtitle"
+        );
+    }
+
+    #[test]
+    fn scrolled_with_the_round_back_button_the_body_stays_under_a_wrapped_subtitle() {
+        let theme = orb_theme(false, false);
+        let mut w = fitted(&theme, short_client());
+        let long =
+            "If it is not listed, make sure it is on and discoverable, then click Search Again.";
+        w.style = Style::Interior {
+            title: "Title".into(),
+            subtitle: long.into(),
+            icon: None,
+        };
+        let t = theme.with_form_text(150);
+        let (u, px) = (t.text, t.fonts.size_px);
+        let text = TextRenderer::load(&t.fonts);
+        let (_, first) = head_text(u, false);
+        let lines = subtitle_lines(&text, long, first, u.len(INTERIOR_BODY.y), px);
+        assert!(lines.len() > 1, "the subtitle wraps: {lines:?}");
+        let under = lines.last().unwrap().0.bottom();
+
+        assert!(w.fit.wheel(&mut w.form, 1000));
+        let clip = w.fit.clip(&w.form);
+        let tops: Vec<i32> = (CHECKS.iter())
+            .map(|id| u.rect(w.form.item(id).unwrap().rect).y)
+            .collect();
+        assert!(
+            tops.iter().any(|&y| y < under),
+            "the body scrolls up past the subtitle: {tops:?}"
+        );
+        assert!(
+            clip.y >= under,
+            "the scrolled body shows from {} on, under the subtitle's last line at {under}",
+            clip.y
         );
     }
 

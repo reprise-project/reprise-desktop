@@ -477,7 +477,7 @@ fn date_page(
     let mut items = vec![
         Item::group(
             "date_group",
-            Rect::new(16, 39, 183, 197),
+            Rect::new(16, 39, 183, 191),
             &tr!("group-date"),
         ),
         Item::combo("month", 27, 58, 75, &month_refs, 12).named(tr!("month")),
@@ -498,7 +498,7 @@ fn date_page(
         .named(tr!("group-date")),
         Item::group(
             "time_group",
-            Rect::new(208, 39, 170, 197),
+            Rect::new(208, 39, 170, 191),
             &tr!("group-time"),
         ),
         Item::new(
@@ -512,8 +512,8 @@ fn date_page(
             Control::Time(TimeField::new(now.h, now.m, now.s, twelve)),
         )
         .named(tr!("group-time")),
-        Item::check("ntp", 16, 244, &tr!("ntp")).checked(system.ntp),
-        Item::label_at("regional", 16, 261, 362, regional),
+        Item::check("ntp", 16, 238, &tr!("ntp")).checked(system.ntp),
+        Item::label_at("regional", 16, 255, 362, regional),
     ];
     if let Some(Item {
         control: Control::Combo(c),
@@ -879,6 +879,52 @@ mod tests {
             &reprisekit::crate_dir!().join("tests/pins/date_tab.txt"),
             &got,
         );
+    }
+
+    /// A window up to 10 px shorter than the sheet at 200% (the work area holding it) still shows
+    /// the regional format line's descenders inside the page.
+    #[test]
+    fn at_200_percent_a_client_cut_a_little_short_keeps_the_regional_lines_ink_on_the_page() {
+        use reprisekit::glass::{Mode, Settings, Style};
+        use reprisekit::interface::Interface;
+        use reprisekit::interfaces::theme_with;
+        use reprisekit::text::TextRenderer;
+        reprisekit::pins::fonts();
+        let onyx = Settings {
+            mode: Mode::Dark,
+            style: Style::Onyx,
+            ..Settings::default()
+        };
+        let onyx = theme_with(
+            Interface::Glass,
+            reprisekit::blue::Variant::Blue,
+            true,
+            &onyx,
+        );
+        for (name, base) in looks().into_iter().chain([("onyx", onyx)]) {
+            let theme = base.with_form_text(200);
+            let text = TextRenderer::load(&theme.fonts);
+            let px = theme.fonts.size_px;
+            for cut in 0..=10 {
+                let mut s = sheet();
+                s.sheet.drawn_with(&theme.paint());
+                s.sheet.fit_tabs(&text, px);
+                s.sheet.fit((s.sheet.size.0, CLIENT.1 - cut));
+                let lay = s.sheet.layout(&text, px);
+                let line = s.sheet.pages[TAB_DATE].rect("regional").unwrap();
+                let ink =
+                    text.ink_box(line, "Regional format: magyar (Magyarország)", false, px, 1);
+                let inside = s
+                    .sheet
+                    .page_clip(&text, px)
+                    .map_or(lay.page.bottom() - 2, |c| c.bottom());
+                assert!(
+                    ink.bottom() <= inside,
+                    "{name}, {cut} px short: ink to {} on a page to {inside}",
+                    ink.bottom()
+                );
+            }
+        }
     }
 
     /// The zone tab in every look: the panel is filled with the window colour and the city drawn in the

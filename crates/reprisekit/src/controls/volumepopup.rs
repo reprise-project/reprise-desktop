@@ -59,6 +59,8 @@ const ROW_H: i32 = 13;
 const LEVEL_Y: i32 = NAME_Y + ROW_H + 1;
 const TRACK_Y: i32 = LEVEL_Y + ROW_H + 8;
 const TRACK_H: i32 = 140;
+/// The shortest a trackbar gets in a panel the screen holds short.
+const TRACK_LEAST: i32 = 70;
 /// The thumb, its width past the look's own.
 const THUMB_WIDER: i32 = 4;
 const THUMB_H: i32 = 15;

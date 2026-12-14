@@ -53,7 +53,7 @@ Classic Cpu (760, 560) 125% text @1 728a4d7ec108a567
 Classic Cpu (760, 560) 125% text @2 dc8327142a6e3dc5
 Classic Memory (760, 560) 125% text @1 923b6ab87414f6f8
 Classic Memory (760, 560) 125% text @2 a75bf04092b6a6b7
-Classic Cpu (720, 500) 125% text @1 9cf26fa5fb33d05f
-Classic Cpu (720, 500) 125% text @2 3e2d1abcaf213f40
-Classic Memory (720, 500) 125% text @1 959ffd08d664c773
-Classic Memory (720, 500) 125% text @2 9c44bc2eebd369f3
+Classic Cpu (720, 500) 125% text @1 990fd3ac39727356
+Classic Cpu (720, 500) 125% text @2 64ab29b3b96b9a28
+Classic Memory (720, 500) 125% text @1 111c806c38d02faa
+Classic Memory (720, 500) 125% text @2 82064746e1451afb

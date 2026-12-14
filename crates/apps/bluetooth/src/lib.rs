@@ -723,10 +723,14 @@ impl BtApp {
             }
             ev => match self.devices_list_event(&ev, ctx) {
                 Some(out) => out,
-                None => match sheet_input(&mut self.devices.sheet, &ev, ctx) {
-                    Some(e) => self.devices.event(e),
-                    None => return Reply::none(),
-                },
+                None => {
+                    let ev = sheet_input(&mut self.devices.sheet, &ev, ctx);
+                    self.devices.fit_list();
+                    match ev {
+                        Some(e) => self.devices.event(e),
+                        None => return Reply::none(),
+                    }
+                }
             },
         };
         match out {
@@ -2328,7 +2332,7 @@ mod tests {
             })
             .collect();
         a.snapshot_in(s, 0);
-        ctx.size = (devices::CLIENT.0, 300);
+        ctx.size = (devices::CLIENT.0, 150);
         a.event(MAIN, Event::Pointer(PointerInput::Leave), &mut ctx);
         let px = ctx.theme.fonts.size_px;
         let bar = a
@@ -2376,6 +2380,64 @@ mod tests {
             pts.filter(|&(x, y)| clip.contains(x, y))
                 .any(|(x, y)| first.get(x, y) != scrolled.get(x, y)),
             "the list draws inside it"
+        );
+    }
+
+    /// A window the work area holds short at 200%: the list gives up height, so the Devices page
+    /// does not scroll, its buttons stay on it and the list shows from its first row.
+    #[test]
+    fn at_200_percent_in_a_short_client_the_list_gives_up_height_and_the_buttons_stay_on_the_page()
+    {
+        let mut a = app();
+        let mut ctx = test_ctx();
+        ctx.text_size = 200;
+        ctx.theme = Theme::default().with_text_size(200);
+        let u = ctx.theme.text;
+        let full = u.size(devices::CLIENT);
+        ctx.size = (full.0, full.1 - 222);
+        let mut s = snap(true);
+        s.devices = (0..2)
+            .map(|i| Device {
+                path: format!("/a/d{i}"),
+                alias: format!("Device {i}"),
+                ..cans(false)
+            })
+            .collect();
+        a.snapshot_in(s, 0);
+        let mut c = Canvas::new(ctx.size.0 as u32, ctx.size.1 as u32);
+        a.draw(MAIN, &mut c, &ctx);
+        a.event(MAIN, Event::Pointer(PointerInput::Leave), &mut ctx);
+        let px = ctx.forms().fonts.size_px;
+        let lay = a.devices.sheet.layout(&ctx.text, px);
+        assert_eq!(
+            lay.page.bottom(),
+            ctx.size.1 - u.len(36),
+            "the page is cut short"
+        );
+        assert_eq!(lay.bar, None, "the Devices page does not scroll");
+        let page = &a.devices.sheet.pages[devices::TAB_DEVICES];
+        for id in [
+            devices::ADD,
+            devices::REMOVE,
+            devices::CONNECT,
+            devices::PROPS,
+        ] {
+            let r = page.rect(id).unwrap();
+            assert!(
+                r.bottom() <= lay.page.bottom() - 2,
+                "{id} {r:?} on {:?}",
+                lay.page
+            );
+        }
+        let list = a.devices.list_rect();
+        assert!(list.y > lay.page.y && list.bottom() < page.rect(devices::ADD).unwrap().y);
+        assert_eq!(a.devices.list.top, 0, "the list shows from its first row");
+        ctx.size = full;
+        a.event(MAIN, Event::Pointer(PointerInput::Leave), &mut ctx);
+        assert_eq!(
+            a.devices.list_rect(),
+            a.devices.sheet.on_page(devices::LIST),
+            "a whole client gives it back"
         );
     }
 

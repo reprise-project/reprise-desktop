@@ -90,6 +90,7 @@ pub mod powerpanel;
 pub mod projection;
 pub mod projector;
 pub mod raster;
+pub mod room;
 pub mod saver;
 pub mod schemes;
 pub mod security;
