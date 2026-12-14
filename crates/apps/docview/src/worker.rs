@@ -254,6 +254,9 @@ pub fn args(file: u64) -> Args {
 fn open(r: &Renderer, path: &Path) -> (Result<Session, OpenError>, Option<Arc<Vec<u8>>>) {
     let bytes = match read(path) {
         Ok(b) => Arc::new(b),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return (Err(OpenError::NotFound), None);
+        }
         Err(e) => return (Err(OpenError::Unreadable(e.to_string())), None),
     };
     let s = Session::open(&r.program, &args(bytes.len() as u64), &bytes, r.deadlines);

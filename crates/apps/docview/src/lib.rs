@@ -423,6 +423,7 @@ impl Viewer {
                     replacing.as_ref().or(self.path.as_ref())
                 );
                 let text = match e {
+                    OpenError::NotFound => tr!("not-found"),
                     OpenError::Encrypted => tr!("protected"),
                     OpenError::Unreadable(_) => tr!("unreadable"),
                     OpenError::Lost(_) => tr!("lost"),

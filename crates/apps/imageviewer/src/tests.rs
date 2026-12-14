@@ -628,6 +628,51 @@ fn a_file_that_is_no_picture_says_so_in_the_box() {
     assert_eq!(v.blank_text(), load::cannot_open());
 }
 
+#[test]
+fn a_missing_file_says_it_cannot_be_found() {
+    let dir = tempfile::tempdir().unwrap();
+    let v = opened(dir.path().join("nothere.bmp"));
+    assert_eq!(v.blank, Blank::Failed(load::not_found()));
+}
+
+#[test]
+fn the_status_bar_keeps_the_name_whole_at_200_percent_text() {
+    use reprisekit::controls::statusbar;
+    let long = "small-picture-with-a-longer-name.bmp";
+    let dir = folder(&[(long, 48, 48)]);
+    let shown = opened(dir.path().join(long));
+    let missing = opened(dir.path().join("nothere.bmp"));
+    let mut ctx = test_ctx().with_size((720, 540));
+    let blue = reprisekit::interfaces::theme_for(Interface::Blue);
+    ctx.theme = blue.with_form_text(200);
+    let u = ctx.theme.text;
+    let px = ctx.theme.fonts.size_px;
+    for v in [&shown, &missing] {
+        let (bar, r) = v.status(&ctx).expect("the status bar");
+        let name = &bar.panels[0].text;
+        let need = u.len(statusbar::fit_width(
+            &ctx.text,
+            name,
+            px,
+            statusbar::TEXT_PAD,
+            u,
+        ));
+        let lay = statusbar::layout(&bar, r, u);
+        assert!(lay[0].width >= need, "{name}: {} < {need}", lay[0].width);
+    }
+    let (bar, _) = missing.status(&ctx).unwrap();
+    assert_eq!(bar.panels.len(), 1, "no empty panels beside a missing file");
+
+    ctx.theme = blue;
+    let (bar, _) = shown.status(&ctx).unwrap();
+    let widths: Vec<i32> = bar.panels.iter().map(|p| p.width).collect();
+    assert_eq!(
+        widths,
+        [0, 80, 110, 80, 60],
+        "at 100% the name fits beside every panel"
+    );
+}
+
 use reprisekit::pins::fnv;
 
 #[test]

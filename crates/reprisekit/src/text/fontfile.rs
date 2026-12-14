@@ -133,7 +133,7 @@ pub fn from_records(records: &[NameRecord]) -> FaceNames {
             .filter_map(|r| Some((rank(r), decode(r)?)))
             .filter(|(_, s)| !s.trim().is_empty())
             .min_by_key(|(k, _)| *k)
-            .map(|(_, s)| s.trim().to_string())
+            .map(|(_, s)| one_line(&s))
             .unwrap_or_default()
     };
     let or = |a: String, b: String| if a.is_empty() { b } else { a };
@@ -146,6 +146,14 @@ pub fn from_records(records: &[NameRecord]) -> FaceNames {
         version: get(VERSION),
         copyright: get(COPYRIGHT),
     }
+}
+
+/// `s` on one line: trimmed, each run of line breaks or other control characters one space.
+fn one_line(s: &str) -> String {
+    let breaks = |c: char| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}');
+    (s.split(breaks).map(str::trim).filter(|l| !l.is_empty()))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// A record's text: UTF-16BE on the Unicode and Windows platforms, Mac Roman read as Latin-1 on
@@ -227,6 +235,16 @@ mod tests {
         );
         assert_eq!(n.full_name, "");
         assert_eq!(n.title(), "Sample Sans Light");
+    }
+
+    #[test]
+    fn a_name_with_line_breaks_reads_as_one_line() {
+        let text = "Copyright A. All Rights Reserved.\r\nCopyright B.\n\nDejaVu changes\u{2028}end";
+        let n = from_records(&[utf16(WINDOWS, EN_US, COPYRIGHT, text)]);
+        assert_eq!(
+            n.copyright,
+            "Copyright A. All Rights Reserved. Copyright B. DejaVu changes end"
+        );
     }
 
     #[test]

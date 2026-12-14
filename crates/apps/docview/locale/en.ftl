@@ -78,6 +78,7 @@ title-about = About Document Viewer
 no-document = No document is open.
 protected = This document is protected by a password. Document Viewer can't open protected documents yet.
 unreadable = Document Viewer can't open this file. It isn't a PDF, or it's damaged.
+not-found = This file cannot be found. It may have been moved or deleted.
 lost = Document Viewer couldn't read this file.
 page-failed = This page couldn't be shown.
 # A page's name to a screen reader; plain digits.
