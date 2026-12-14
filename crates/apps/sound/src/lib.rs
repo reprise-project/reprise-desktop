@@ -235,7 +235,7 @@ fn pick(list: &[pipewire::Device], name: Option<&str>) -> Option<usize> {
 }
 
 /// The popup's view of a snapshot: master is the tray's sink, programs
-/// carry their 32 px icon from `icons` (keyed by `App::key`).
+/// carry their large icon from `icons` (keyed by `App::key`).
 fn mix(
     snap: &pipewire::Snapshot,
     icons: &BTreeMap<String, appicons::AppIcon>,
@@ -352,9 +352,9 @@ impl Sound {
     }
 
     fn push_app_icons(&mut self, ctx: &mut Ctx) {
-        let small = list_icon_px(ctx);
-        self.icons = self.app_icons.icons(&self.snapshot.apps, &ctx.icons, small);
-        self.speaker = ctx.icons.get(SPEAKER, 32);
+        let (small, large) = (list_icon_px(ctx), volumepopup::icon_px(ctx.forms().text));
+        self.icons = (self.app_icons).icons(&self.snapshot.apps, &ctx.icons, (small, large));
+        self.speaker = ctx.icons.get(SPEAKER, large);
         self.speaker_missing = !ctx.icons.has(tray::NO_DEVICE_BASE);
         if let Some(s) = &mut self.sheet {
             s.set_app_icons(self.icons.clone());

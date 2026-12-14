@@ -426,6 +426,8 @@ pub struct DocLayout {
     pub closes: Vec<Rect>,
     pub add: Rect,
     pub menu: Rect,
+    /// The close cross, + and arrow's multiple of their 100% size.
+    pub glyph: i32,
 }
 
 /// How tall a document strip is: its tabs as tall as `u` grows 18 px, the open one 2 px more,
@@ -445,8 +447,9 @@ pub fn doc_layout(
 ) -> DocLayout {
     let tab_h = u.len(TAB_H);
     let (min, max) = (u.len(DOC_MIN), u.len(DOC_MAX));
-    let menu_w = if strip.adder_menu { MENU_W } else { 0 };
-    let adder_w = ADD_W + menu_w;
+    let (close, add_w) = (u.len(CLOSE), u.len(ADD_W));
+    let menu_w = if strip.adder_menu { u.len(MENU_W) } else { 0 };
+    let adder_w = add_w + menu_w;
     let room = area.width - 4 - adder_w;
     let n = strip.labels.len() as i32;
     let (w, odd) = match n {
@@ -478,10 +481,10 @@ pub fn doc_layout(
             slot
         });
         closes.push(Rect::new(
-            slot.right() - 3 - CLOSE,
-            slot.y + 1 + (tab_h - 1 - CLOSE) / 2 - lift,
-            CLOSE,
-            CLOSE,
+            slot.right() - 3 - close,
+            slot.y + 1 + (tab_h - 1 - close) / 2 - lift,
+            close,
+            close,
         ));
         x += w;
     }
@@ -490,8 +493,9 @@ pub fn doc_layout(
         area,
         tabs,
         closes,
-        add: Rect::new(ax, top, ADD_W, tab_h),
-        menu: Rect::new(ax + ADD_W, top, menu_w, tab_h),
+        add: Rect::new(ax, top, add_w, tab_h),
+        menu: Rect::new(ax + add_w, top, menu_w, tab_h),
+        glyph: u.small(),
     }
 }
 
@@ -569,6 +573,7 @@ pub fn doc_draw(
             hot: strip.hot == Some(i),
             close: shift(l.closes[i]),
             close_ptr: close,
+            glyph: l.glyph,
         };
         c.with_clip(row, |c| {
             draw_doc_tab(c, text, p, &t, meet.scaled(s), glass, px)
@@ -592,6 +597,7 @@ pub fn doc_draw(
         l.menu.scaled(s),
         part(AdderPart::Add),
         part(AdderPart::Menu),
+        l.glyph,
         glass,
         px,
     );
@@ -1605,5 +1611,75 @@ mod tests {
             cs.button_hilight.argb(),
             "the lip's top line under a closed tab"
         );
+    }
+
+    /// The box of the pixels inside `r` darker than halfway between its darkest and lightest: a
+    /// glyph's ink on a light face.
+    fn dark_box(c: &Canvas, r: Rect) -> Option<Rect> {
+        let lum = |p: u32| [16, 8, 0].iter().map(|sh| (p >> sh) & 0xFF).sum::<u32>();
+        let all = (r.x..r.right()).flat_map(|x| (r.y..r.bottom()).map(move |y| lum(c.get(x, y))));
+        let (lo, hi) = all.fold((u32::MAX, 0), |(lo, hi), l| (lo.min(l), hi.max(l)));
+        let dark = |p: u32| hi > lo + 150 && lum(p) < (lo + hi) / 2;
+        let mut found: Option<(i32, i32, i32, i32)> = None;
+        for y in r.y..r.bottom() {
+            for x in r.x..r.right() {
+                if dark(c.get(x, y)) {
+                    let (x0, y0, x1, y1) = found.unwrap_or((x, y, x, y));
+                    found = Some((x0.min(x), y0.min(y), x1.max(x), y1.max(y)));
+                }
+            }
+        }
+        found.map(|(x0, y0, x1, y1)| Rect::new(x0, y0, x1 + 1 - x0, y1 + 1 - y0))
+    }
+
+    #[test]
+    fn at_200_percent_the_close_cross_plus_and_arrow_grow_with_the_tabs() {
+        let looks = [
+            ("Classic", Theme::default()),
+            ("Blue", interfaces::blue_theme(crate::blue::Variant::ALL[0])),
+            ("Glass", theme_for_glass(crate::glass::Style::Glass)),
+            ("Onyx", theme_for_glass(crate::glass::Style::Onyx)),
+        ];
+        let strip = TabStrip::document(vec![String::new(); 2], 0);
+        for (name, theme) in looks {
+            let text = TextRenderer::load(&theme.fonts);
+            let p = theme.paint();
+            let marks = |u: TextUnits| {
+                let area = Rect::new(2, 2, 600, doc_height(u));
+                let l = doc_layout(&text, theme.fonts.size_px, &strip, area, u);
+                let mut c = Canvas::new(604, (area.bottom() + 2) as u32);
+                c.fill_rect(c.bounds(), p.cs.button_face);
+                doc_draw(&mut c, &text, &p, &strip, &l, false, theme.fonts.size_px);
+                let ink = |r: Rect| {
+                    dark_box(&c, r.inset(3)).unwrap_or_else(|| panic!("{name}: no glyph inked"))
+                };
+                (l.closes[1], ink(l.closes[1]), ink(l.add), ink(l.menu))
+            };
+            let (close1, cross1, plus1, arrow1) = marks(TextUnits::ONE);
+            let (close2, cross2, plus2, arrow2) = marks(TextUnits::new(22, 11));
+            assert_eq!(
+                (close2.width, close2.height),
+                (2 * close1.width, 2 * close1.height),
+                "{name}: the close box doubles"
+            );
+            for (what, one, two) in [
+                ("cross", cross1, cross2),
+                ("plus", plus1, plus2),
+                ("arrow", arrow1, arrow2),
+            ] {
+                assert!(
+                    two.width >= 2 * one.width - 2 && two.height >= 2 * one.height - 2,
+                    "{name}: the {what} at 200% is {two:?}, twice its 100% {one:?}"
+                );
+            }
+        }
+    }
+
+    fn theme_for_glass(style: crate::glass::Style) -> Theme {
+        let g = crate::glass::Settings {
+            style,
+            ..Default::default()
+        };
+        interfaces::theme_with(Interface::Glass, Default::default(), false, &g)
     }
 }

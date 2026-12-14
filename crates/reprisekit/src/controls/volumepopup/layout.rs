@@ -136,10 +136,10 @@ pub(super) fn column_layout(
     });
     ColumnLayout {
         rect: Rect::new(x, y, w, h),
-        icon: col
-            .icon
-            .as_ref()
-            .map(|_| Rect::new(x + (w - ICON) / 2, y + (l(ICON) - ICON) / 2, ICON, ICON)),
+        icon: col.icon.as_ref().map(|_| {
+            let side = super::icon_px(u);
+            Rect::new(x + (w - side) / 2, y + (l(ICON) - side) / 2, side, side)
+        }),
         label: Rect::new(x, y + l(NAME_Y), w, l(ROW_H)),
         level: Rect::new(x, y + l(LEVEL_Y), w, l(ROW_H)),
         track,

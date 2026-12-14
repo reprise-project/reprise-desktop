@@ -221,6 +221,26 @@ fn commands_past_the_bar_fold_into_more_and_its_menu_runs_them() {
     assert_eq!(b.access_key(&alt('c')), Some(ids[3]), "folded, still Alt+C");
 }
 
+/// The menu takes the pointer while open, so the window's leave on the way into it never reaches
+/// the bar.
+#[test]
+fn a_closed_menu_leaves_its_button_unlit_until_the_pointer_comes_back() {
+    let mut b = bar();
+    let l = laid(&b, 200);
+    let (x, y) = centre(l.more.expect("»"));
+    b.pointer(&PointerInput::Motion { x, y }, &l);
+    b.pointer(&press(x, y), &l);
+    assert_eq!(b.bar.hot, Some(Hit::More));
+    b.menu_closed();
+    assert_eq!(b.bar.hot, None, "» is unlit once its menu closes");
+    assert_eq!(b.pointer(&PointerInput::Motion { x, y }, &l), Out::Redraw);
+    assert_eq!(
+        b.bar.hot,
+        Some(Hit::More),
+        "the pointer over » lights it again"
+    );
+}
+
 #[test]
 fn the_focused_command_is_the_screen_readers_focus() {
     let mut b = bar();

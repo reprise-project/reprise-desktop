@@ -2079,10 +2079,10 @@ fn the_speaker_button_is_a_toggle_named_mute() {
 }
 
 #[test]
-fn at_200_percent_the_parts_and_thumbs_grow_and_icons_and_glyphs_keep_their_size() {
+fn at_200_percent_the_parts_thumbs_and_icons_grow() {
     let theme = Theme::default().with_form_text(200);
     let mut a = app("mpv", 8);
-    a.icon = Some(Canvas::new(32, 32));
+    a.icon = Some(Canvas::new(64, 64));
     let vp = VolumePopup::new(&one_output(&[a]));
     let l = lay_with(&vp, &theme, (960, 1052));
     let one = lay(&vp);
@@ -2091,7 +2091,12 @@ fn at_200_percent_the_parts_and_thumbs_grow_and_icons_and_glyphs_keep_their_size
     assert_eq!(c.rect.height, 494);
     assert_eq!(c.track.channel.height, 280);
     assert_eq!((c.mute.width, c.mute.height), (60, 52));
-    assert_eq!(c.icon.map(|r| (r.width, r.height)), Some((32, 32)));
+    assert_eq!(
+        c.icon,
+        Some(Rect::new(c.rect.x + 64, c.rect.y, 64, 64)),
+        "the icon fills its grown row"
+    );
+    assert_eq!(icon_px(theme.text), 64);
     let size = |r: Rect| (r.width, r.height);
     let (w, h) = size(c1.track.thumb);
     assert_eq!(size(c.track.thumb), (2 * w, 2 * h));
@@ -2099,6 +2104,42 @@ fn at_200_percent_the_parts_and_thumbs_grow_and_icons_and_glyphs_keep_their_size
     assert_eq!(l.output.field.width, 300, "the narrowest combo, doubled");
     assert_eq!(l.output.row_h, 2 * one.output.row_h);
     assert_eq!(l.bar, None);
+}
+
+/// The dark pixels' box inside `r`: a speaker glyph's ink on a light button face.
+fn dark_box(c: &Canvas, r: Rect) -> Option<Rect> {
+    let dark = |p: u32| [16, 8, 0].iter().all(|sh| (p >> sh) & 0xFF < 0x50);
+    let mut found: Option<(i32, i32, i32, i32)> = None;
+    for y in r.y..r.bottom() {
+        for x in r.x..r.right() {
+            if dark(c.get(x, y)) {
+                let (x0, y0, x1, y1) = found.unwrap_or((x, y, x, y));
+                found = Some((x0.min(x), y0.min(y), x1.max(x), y1.max(y)));
+            }
+        }
+    }
+    found.map(|(x0, y0, x1, y1)| Rect::new(x0, y0, x1 + 1 - x0, y1 + 1 - y0))
+}
+
+#[test]
+fn at_200_percent_the_mute_buttons_speaker_grows_with_the_button() {
+    crate::pins::fonts();
+    for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        let vp = VolumePopup::new(&one_output(&[app("mpv", 8)]));
+        let glyph = |theme: &Theme| {
+            let (c, l) = drawn(theme, &vp);
+            let mute = col(&l, 0).mute;
+            dark_box(&c, mute.inset(4)).expect("the speaker is inked")
+        };
+        let (one, two) = (
+            glyph(&theme_for(i)),
+            glyph(&theme_for(i).with_form_text(200)),
+        );
+        assert!(
+            two.width >= 2 * one.width - 2 && two.height >= 2 * one.height - 2,
+            "{i:?}: the speaker at 200% is {two:?}, twice its 100% {one:?}"
+        );
+    }
 }
 
 #[test]

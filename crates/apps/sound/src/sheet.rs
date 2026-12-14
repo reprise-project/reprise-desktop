@@ -1268,7 +1268,8 @@ fn app_items() -> Vec<Item> {
                 frame: 0,
                 sharp: None,
             },
-        ),
+        )
+        .grows(),
         Item::new(
             APP_LIST,
             Rect::new(70, y + 18, 261, list_h),
@@ -2749,7 +2750,7 @@ mod tests {
             reprisebus::testsession::ICONS,
             &IconTheme::default_roots(),
         ));
-        let icons = crate::appicons::Resolver::default().icons(&snap.apps, &cache, 16);
+        let icons = crate::appicons::Resolver::default().icons(&snap.apps, &cache, (16, 32));
         s.set_app_icons(icons);
         s.open(APPS);
         let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);

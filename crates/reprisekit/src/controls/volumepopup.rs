@@ -1,6 +1,6 @@
 //! The speaker's volume popup: a raised flyout ([`crate::flyout`]) over the tray with Output and Input device combos on top (greyed, reading [`NO_DEVICE`], with no device) and, under a separator, master's column, an etched line and a column per program playing sound.
 //!
-//! Columns are 96 px wide: the 32 px icon, the name ("Volume" on master), the level in percent, a vertical trackbar (one position per 5 %, loudest on top, on to 150 % shaded past 100 with [`Mix::boost`]), with [`Mix::metered`] a 9 px peak meter 2 px right of it (the pair centred, the meter as tall as the channel), and a 30x26 speaker button that mutes; a muted column greys its trackbar and level. With two outputs or more a program's column ends in a combo picking its output ("Default", then each output), whose list opens above it. Six programs fit side by side; past six a scrollbar under them scrolls them a column at a time while master stays. The device combos are 360 px wide. Lengths are at 100% text and grow with it; icons, glyphs, the thumb and the scrollbar keep their size.
+//! Columns are 96 px wide: the 32 px icon, the name ("Volume" on master), the level in percent, a vertical trackbar (one position per 5 %, loudest on top, on to 150 % shaded past 100 with [`Mix::boost`]), with [`Mix::metered`] a 9 px peak meter 2 px right of it (the pair centred, the meter as tall as the channel), and a 30x26 speaker button that mutes; a muted column greys its trackbar and level. With two outputs or more a program's column ends in a combo picking its output ("Default", then each output), whose list opens above it. Six programs fit side by side; past six a scrollbar under them scrolls them a column at a time while master stays. The device combos are 360 px wide. Lengths are at 100% text and grow with it, the icons and the speaker glyph too; the player's glyphs and the scrollbar keep their size.
 //!
 //! While a media player is active a strip under a second separator shows the title over the artist and Previous, Play or Pause and Next buttons (32x28, greyed when the player cannot act). A [`SETTINGS`] link ends the panel at its right, 8 px under the rest; it opens the Sound page of the settings. Text is set in the second dialog font (`DialogFont::ShellDlg`).
 //!
@@ -13,6 +13,7 @@ use crate::controls::peakmeter::Ballistics;
 pub use crate::media::{NowPlaying, Transport};
 use crate::pointer::Pointer;
 use crate::raster::Canvas;
+use crate::theme::TextUnits;
 use crate::trackbar::TrackBar;
 use std::time::{Duration, Instant};
 
@@ -91,6 +92,12 @@ const MEDIA_H: i32 = 28;
 const MEDIA_GAP: i32 = 4;
 const LINK_GAP: i32 = 8;
 
+/// A column icon's edge at the text size `u`, which the host loads [`Level::icon`] and
+/// [`AppLevel::icon`] at.
+pub fn icon_px(u: TextUnits) -> i32 {
+    u.icon(ICON)
+}
+
 pub fn volume() -> String {
     tr!("volumepopup-volume")
 }
@@ -125,7 +132,7 @@ pub struct Level {
     pub mute: bool,
     /// False with no device: the column greys.
     pub live: bool,
-    /// Master's 32 px icon.
+    /// Master's icon, [`icon_px`] a side.
     pub icon: Option<Canvas>,
 }
 
@@ -134,7 +141,7 @@ pub struct AppLevel {
     /// What ties the program's streams together (`pipewire::App::key`).
     pub key: String,
     pub label: String,
-    /// The program's 32 px icon.
+    /// The program's icon, [`icon_px`] a side.
     pub icon: Option<Canvas>,
     pub pos: usize,
     pub mute: bool,
