@@ -167,6 +167,35 @@ fn a_reader_finds_the_page_titled_with_its_focus_on_lock() {
 }
 
 #[test]
+fn a_reader_finds_lock_where_it_is_drawn_on_the_second_screen() {
+    let mut h = Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let two = h.output("TEST-2", 800, 600);
+    let b = h.state.layout_box(Some(&two));
+    h.pointer_to(f64::from(b.x + 100), 100.0);
+    open(&mut h.state);
+    h.dispatch();
+    let s = h.state.security.shown.as_ref().expect("the page is up");
+    let lock = s
+        .layout
+        .rect(Part::Item(Item::Lock))
+        .expect("Lock is laid out");
+    assert!(b.contains(lock.x, lock.y), "Lock is drawn on TEST-2");
+    let tree = access(&h.state).expect("a tree while up");
+    let r = tree.focus_bounds().expect("Lock has bounds");
+    assert_eq!(
+        (r.x0, r.y0, r.x1, r.y1),
+        (
+            f64::from(lock.x),
+            f64::from(lock.y),
+            f64::from(lock.right()),
+            f64::from(lock.bottom())
+        ),
+        "a reader finds Lock at its drawn rect"
+    );
+}
+
+#[test]
 fn losing_a_backdrop_output_closes_the_page() {
     let mut h = Harness::new();
     h.output("TEST-1", 1024, 768);

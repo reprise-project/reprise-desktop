@@ -92,6 +92,8 @@ struct Sound {
     /// The client size last asked for the main window.
     asked: (i32, i32),
     gate: tray::ClickGate,
+    /// The click `gate` waits on came by key, so the popup it opens shows its focus mark.
+    gate_by_key: bool,
     waker: Option<repriseapp::Waker>,
     flyout: Option<Open>,
     app_icons: appicons::Resolver,
@@ -135,6 +137,7 @@ struct Open {
     framed: bool,
     /// The panel the last draw laid out ([`repriseapp::Flyout::panel`]).
     panel: Option<Rect>,
+    by_key: bool,
 }
 
 const TIP_DELAY: Duration = Duration::from_millis(tooltip::SHOW_MS as u64);
@@ -827,6 +830,9 @@ impl Sound {
         let changed = edited || resync || !msgs.is_empty();
         // A wheel step never comes with a handoff.
         let raised = msgs.iter().any(|m| !matches!(m, tray::TrayMsg::Scroll(_)));
+        let handoff = (self.tray.as_ref())
+            .filter(|_| raised)
+            .and_then(|t| t.take_handoff());
         let mut show = false;
         // A fast wheel burst arrives as several messages in one wake. Each
         // one recomputing from the same snapshot would move the volume a
@@ -860,6 +866,7 @@ impl Sound {
                             spawn.push(vec![VOLUME_CONTROL.into()]);
                         }
                         tray::Press::First => {
+                            self.gate_by_key = handoff.as_ref().is_some_and(|h| h.by_key);
                             if let Some(w) = self.waker.clone() {
                                 std::thread::spawn(move || {
                                     std::thread::sleep(interval + Duration::from_millis(10));
@@ -902,13 +909,16 @@ impl Sound {
             // A program installed since it started playing finds its icon when the popup opens.
             self.push_app_icons(ctx);
             let mix = self.popup_mix();
+            let mut popup = VolumePopup::new(&mix);
+            popup.cues = self.gate_by_key;
             self.flyout = Some(Open {
                 at,
                 edge: repriseconf::current().taskbar.position,
-                popup: VolumePopup::new(&mix),
+                popup,
                 tip: None,
                 framed: false,
                 panel: None,
+                by_key: self.gate_by_key,
             });
         }
         if show {
@@ -917,11 +927,7 @@ impl Sound {
             self.suspended = false;
         }
         Reply {
-            activate: reprisetray::handoff_for(
-                self.tray.as_ref(),
-                raised,
-                show.then_some(repriseapp::MAIN),
-            ),
+            activate: show.then_some(repriseapp::MAIN).zip(handoff),
             spawn,
             ..Reply::redraw_all()
         }
@@ -1097,6 +1103,7 @@ impl repriseapp::Extended for Sound {
             at: f.at,
             title: volumepopup::volume(),
             panel: f.panel,
+            by_key: f.by_key,
         })
     }
 
@@ -1551,6 +1558,35 @@ mod tests {
     }
 
     #[test]
+    fn a_click_by_key_opens_the_popup_with_its_focus_mark_and_one_by_pointer_without() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let handoff = |by_key| reprisebus::instance::Handoff {
+            token: Some("t".into()),
+            by_key,
+        };
+        let mut app = Sound {
+            tray: Some(reprisetray::TrayHandle::holding(handoff(true))),
+            msgs: Some(rx),
+            hidden: true,
+            ..Sound::default()
+        };
+        let mut ctx = test_ctx();
+        ctx.theme.metrics.double_click_ms = 0;
+        tx.send(reprisetray::Msg::Activate(0, 0)).unwrap();
+        app.wake(&mut ctx);
+        let cues = |app: &Sound| {
+            let f = repriseapp::Extended::flyout(app).expect("the popup is open");
+            (f.by_key, app.flyout.as_ref().expect("open").popup.cues)
+        };
+        assert_eq!(cues(&app), (true, true), "opened by key, the cues are out");
+        app.flyout = None;
+        app.tray = Some(reprisetray::TrayHandle::holding(handoff(false)));
+        tx.send(reprisetray::Msg::Activate(0, 0)).unwrap();
+        app.wake(&mut ctx);
+        assert_eq!(cues(&app), (false, false), "opened by pointer, no cues");
+    }
+
+    #[test]
     fn a_cut_column_name_shows_whole_in_a_tip_after_a_rest() {
         let mut ctx = test_ctx();
         ctx.size = (800, 600);
@@ -1566,6 +1602,7 @@ mod tests {
                 tip: None,
                 framed: false,
                 panel: None,
+                by_key: false,
             }),
             ..Sound::default()
         };
@@ -1652,6 +1689,7 @@ mod tests {
                 tip: None,
                 framed: false,
                 panel: None,
+                by_key: false,
             }),
             ..Sound::default()
         };

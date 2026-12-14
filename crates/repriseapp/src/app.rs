@@ -410,6 +410,8 @@ pub struct Flyout {
     /// The panel, in the flyout's coordinates, once the program laid it out. Drawn over
     /// [`Ctx::flyout_backdrop`] `Blurred`, its border gets the compositor's glass under it.
     pub panel: Option<Rect>,
+    /// A key opened it (the tray icon's `Activate` was by key): its keyboard cues show at once.
+    pub by_key: bool,
 }
 
 impl Flyout {

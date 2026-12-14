@@ -3,6 +3,7 @@ use super::watcher::MAX_REGISTRATIONS;
 use super::{Apps, ITEM_IFACE, Icons, Sizes, lock, sizes_now, uncached_proxy};
 use crate::tray::{IconFiles, ItemIcon, TrayItem, decode_item_icons, item_pixmaps};
 use reprisebus::bounded;
+use reprisebus::instance::Handoff;
 use reprisebus::peer::{AppIdentity, Files, Identities};
 use reprisebus::tray::ITEM_INTERFACE;
 use reprisefs::apps::AppEntry;
@@ -376,4 +377,19 @@ where
 /// or menu row shows or raises can take focus. Items without the method ignore it.
 pub(super) async fn provide_token(conn: &Connection, item: &TrayItem, token: &str) {
     call_item(conn, item, "ProvideXdgActivationToken", &(token,)).await;
+}
+
+/// Tell a Reprise item its next `Activate` came from a key, so what it opens shows its keyboard
+/// cues at once. Other items serve no `org.reprise.TrayItem` and ignore it.
+pub(super) async fn provide_by_key(conn: &Connection, item: &TrayItem, token: Option<String>) {
+    let data = Handoff {
+        token,
+        by_key: true,
+    }
+    .platform_data();
+    if let Ok(proxy) = uncached_proxy(conn, &item.service, &item.path, ITEM_INTERFACE).await
+        && let Err(e) = proxy.call_method("ProvidePlatformData", &(data,)).await
+    {
+        log::debug!("tray: ProvidePlatformData on {} failed: {e}", item.id);
+    }
 }

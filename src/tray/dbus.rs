@@ -29,7 +29,7 @@ mod notifications;
 mod tests;
 mod watcher;
 
-use item::{call_item, fetch_item, provide_token};
+use item::{call_item, fetch_item, provide_by_key, provide_token};
 use menu::{get_layout, send_menu_event};
 use notifications::{Notifications, Programs, Senders};
 use watcher::{Published, Watcher, resolve_registration, split_service};
@@ -1047,12 +1047,16 @@ impl Loop {
                 y,
                 kind,
                 token,
+                by_key,
             } => {
                 if let Some(p) = peer(&id) {
                     let conn = self.conn.clone();
                     self.spawn(async move {
-                        if let Some(token) = token {
-                            provide_token(&conn, &p, &token).await;
+                        if let Some(token) = &token {
+                            provide_token(&conn, &p, token).await;
+                        }
+                        if by_key {
+                            provide_by_key(&conn, &p, token).await;
                         }
                         call_item(&conn, &p, kind.method(), &(x, y)).await
                     });

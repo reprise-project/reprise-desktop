@@ -50,6 +50,7 @@ struct Flyout {
     entries: Vec<Entry>,
     tree: MenuTree,
     menu: Option<PopupMenu>,
+    by_key: bool,
 }
 
 /// The flyout's rows: a row per drive or device to remove, else one greyed row saying there is none.
@@ -734,12 +735,14 @@ impl DrivesApp {
                 Some(tray::TrayMsg::Open(x, y)) => {
                     let entries = self.entries.clone();
                     let tree = menu_tree(&entries);
+                    let handoff = self.tray.as_ref().and_then(|t| t.take_handoff());
                     self.flyout = Some(Flyout {
                         at: (x, y),
                         edge: repriseconf::current().taskbar.position,
                         entries,
                         tree,
                         menu: None,
+                        by_key: handoff.is_some_and(|h| h.by_key),
                     });
                 }
                 Some(tray::TrayMsg::Remove(target)) => {
@@ -967,6 +970,7 @@ impl repriseapp::Extended for DrivesApp {
             at: f.at,
             title: tray::tip().to_string(),
             panel: None,
+            by_key: f.by_key,
         })
     }
 

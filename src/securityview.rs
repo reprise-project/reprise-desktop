@@ -315,8 +315,16 @@ pub fn access(state: &State) -> Option<reprisekit::access::Tree> {
     use reprisekit::access::{ROOT, accesskit::Role};
     let s = state.security.shown.as_ref()?;
     let r: Rect = s.layout.output;
+    let local = |p: Rect| Rect::new(p.x - r.x, p.y - r.y, p.width, p.height);
+    let layout = SecurityLayout {
+        output: local(r),
+        dialog: s.layout.dialog.map(local),
+        parts: (s.layout.parts.iter())
+            .map(|&(p, at)| (p, local(at)))
+            .collect(),
+    };
     let mut tree = crate::access::root(Role::Window, &security::text::title(), r);
-    if let Some(focus) = security::access(&s.model, &s.layout, &mut tree, ROOT) {
+    if let Some(focus) = security::access(&s.model, &layout, &mut tree, ROOT) {
         tree.set_focus(focus);
     }
     Some(tree)

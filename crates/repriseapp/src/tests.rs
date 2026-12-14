@@ -1187,6 +1187,7 @@ fn a_flyout_is_made_dropped_or_left() {
         at: (10, 20),
         title: "Volume".into(),
         panel: None,
+        by_key: false,
     };
     assert_eq!(
         flyout_wanted(Some(f.clone()), None),
@@ -1205,6 +1206,7 @@ fn a_flyout_is_made_dropped_or_left() {
         at: (0, 0),
         title: "Other".into(),
         panel: None,
+        by_key: false,
     };
     assert_eq!(
         flyout_wanted(Some(g.clone()), Some(WinId::named("flyout"))),

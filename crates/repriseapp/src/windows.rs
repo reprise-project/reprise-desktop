@@ -795,6 +795,7 @@ impl Host {
             Caption::Window,
         );
         slot.flyout = Some(point);
+        slot.cues = Cues::opened(self.key_last || f.by_key);
         self.slots.push(slot);
     }
 
