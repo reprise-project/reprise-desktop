@@ -12,8 +12,8 @@ use reprisekit::pointer::Shape;
 use reprisekit::raster::Rect;
 use reprisekit::tr;
 
-/// Give a side list the keyboard or take it away; the dotted rectangle goes with it, and a boxing
-/// look greys the selection without it. Given it with nothing focused, the keyboard lands on the
+/// Give a side list the keyboard or take it away; the dotted rectangle goes with it, and the
+/// selection greys without it. Given it with nothing focused, the keyboard lands on the
 /// first row, unselected.
 pub(crate) fn hand_focus(
     sheet: &mut PropSheet,

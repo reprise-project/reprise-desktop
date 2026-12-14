@@ -3,25 +3,25 @@ Classic done 1 97c669b3a11d357d
 Classic none 1 2b9e567aeecb7e74
 Classic unchecked 1 c1fe27e7deb6224d
 Classic scrolled 1 3628e2e9d1f63469
-Classic form focus 1 955b49f132eb9074
+Classic form focus 1 7f12c978768c0739
 Classic asking 2 bfae4c8b3eac6fc0
 Classic done 2 74d145a9100cbe31
 Classic none 2 07ba5c228f885354
 Classic unchecked 2 5fbe72d77ea9f819
 Classic scrolled 2 38c0c7b0de8edf24
-Classic form focus 2 e0640b0456a40a5d
+Classic form focus 2 2f4c5732f7f28ca4
 Blue asking 1 fb89783515284484
 Blue done 1 bcbfcd6e2dd5220e
 Blue none 1 6ae9a6f183c017bf
 Blue unchecked 1 b34d2080c8051f00
 Blue scrolled 1 d63e1ace26210414
-Blue form focus 1 2952e38f6e0c7d15
+Blue form focus 1 d65b1534f570ce4c
 Blue asking 2 e29feab902f91a7e
 Blue done 2 51ecf0b431b76f5a
 Blue none 2 61696aee8e49aa99
 Blue unchecked 2 5ead78ee963333d4
 Blue scrolled 2 7d407211f6ad1bb5
-Blue form focus 2 28135c5388227361
+Blue form focus 2 2181e6c268d155a4
 Glass asking 1 77e1268ab3de8a0a
 Glass done 1 d2cf734463b56518
 Glass none 1 799f6f6f4a7be74a

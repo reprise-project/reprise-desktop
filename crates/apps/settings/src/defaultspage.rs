@@ -1352,14 +1352,17 @@ pub(crate) mod tests {
         let header = (list.x + 80, list.y + 6);
         let row = |r: i32| list.y + 2 + 17 + 17 * r + 8;
         let lit = |c: &reprisekit::raster::Canvas, y| {
-            (list.x..list.x + 60).any(|x| c.get(x, y) == cs.hilight.argb())
+            (list.x + 3..list.x + 60).any(|x| c.get(x, y) == cs.button_face.argb())
         };
         assert_eq!(
             c.get(header.0, header.1),
             cs.button_face.argb(),
             "the header"
         );
-        assert!(lit(&c, row(1)), "the picked row");
+        assert!(
+            lit(&c, row(1)),
+            "the picked row, in the face colour without the keyboard"
+        );
         assert!(!lit(&c, row(0)), "the row above it");
         assert_eq!(c.get(list.x + 3, row(0)), cs.window.argb(), "the body");
         let field = (terminal.right() - 30, terminal.y + 10);

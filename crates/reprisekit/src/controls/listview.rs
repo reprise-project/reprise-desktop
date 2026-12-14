@@ -14,6 +14,8 @@
 //!   focused row from the first column to the body's right edge and one row past its foot, shared with
 //!   the next row's box; text stays black. The lead row draws darker with focus; without it
 //!   ([`ListView::inactive`]) the selection greys.
+//! - Classic fills a selection with `hilight`, or with the face colour while the list lacks the
+//!   keyboard; a drop target stays lit.
 
 use crate::access::{self, Tree, accesskit};
 use crate::classic::widgets::{
@@ -388,7 +390,7 @@ pub struct ListView<R: Rows = Vec<Row>, C = Vec<Column>, S = Selection> {
     pub header: Pointer<usize>,
     /// The row under the pointer ([`ListView::hover`]), lit by a look that boxes its items.
     pub hot: Option<usize>,
-    /// The list lacks the focus: a boxing look greys the selection.
+    /// The list lacks the focus: the selection greys.
     pub inactive: bool,
     /// The last left press on a row, for [`ListView::activated`].
     pub clicks: DoubleClick<usize>,
@@ -1549,6 +1551,7 @@ fn draw_rows<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>>(
         let sel = lv.selection.borrow();
         let selected = sel.is(i) || lv.drop_row == Some(i);
         let ring = lv.focus_ring && sel.focus == Some(i) && lv.drop_row != Some(i);
+        let unfocused = lv.inactive && lv.drop_row != Some(i);
         let mut cx = body.x - lv.left_in(lay) * s;
         let row_end = cx
             + (lv.columns.as_ref().iter())
@@ -1636,8 +1639,9 @@ fn draw_rows<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>>(
                 };
                 let hl = Rect::new(tx - 2 * s, y, end - tx + 2 * s, row_h).intersect(&body);
                 let ink = if selected {
-                    c.fill_rect(hl, cs.hilight);
-                    cs.hilight_text
+                    let (fill, ink) = sel_colors(cs, unfocused);
+                    c.fill_rect(hl, fill);
+                    ink
                 } else {
                     cs.button_text
                 };
@@ -1648,7 +1652,9 @@ fn draw_rows<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>>(
                 }
             } else {
                 let ink = match (lv.rows.greyed(i), boxed && selected) {
-                    _ if lv.full_row && selected && !boxed && !editing => cs.hilight_text,
+                    _ if lv.full_row && selected && !boxed && !editing => {
+                        sel_colors(cs, unfocused).1
+                    }
                     (true, true) => item::dimmed_on_selection(p),
                     (true, false) => cs.gray_text,
                     (false, _) => cs.button_text,
@@ -1661,6 +1667,14 @@ fn draw_rows<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>>(
     if let Some((i, ed)) = &lv.edit {
         let b = lv.edit_rect(lay, *i, text, px).scaled(s);
         draw_rename_box(c, text, p, ed, b, px, Caret::new(p.active, true));
+    }
+}
+
+/// A Classic selection's fill and ink: the face colour while the list lacks the keyboard.
+fn sel_colors(cs: &ColorScheme, unfocused: bool) -> (Color, Color) {
+    match unfocused {
+        true => (cs.button_face, cs.button_text),
+        false => (cs.hilight, cs.hilight_text),
     }
 }
 
