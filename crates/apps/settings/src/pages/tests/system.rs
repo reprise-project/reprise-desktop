@@ -252,7 +252,7 @@ fn sound_opens_sounds_and_audio_devices() {
     let p = Page::Sound;
     assert_eq!(
         lines(&s, p, "audio_devices_note"),
-        ["To pick speakers and microphones or set each program's volume, open"]
+        ["To pick speakers and microphones or set each program's volume, open Audio Devices."]
     );
     assert_eq!(
         program_for(AUDIO_DEVICES),

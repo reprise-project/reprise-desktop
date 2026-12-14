@@ -173,6 +173,17 @@ impl Form {
         *self.rendered.flow.borrow_mut() = flow;
     }
 
+    /// Per item, whether the [`View`](super::View) keeps it in place (empty without one), and
+    /// the view's right edge as [`Form::clip_of`] places it.
+    fn kept(&self) -> (Vec<bool>, Option<i32>) {
+        let Some(v) = self.view else {
+            return (Vec::new(), None);
+        };
+        let kept = self.items.iter().map(|it| v.keep.contains(&it.id));
+        let right = self.units().rect(v.rect).right() + self.origin.0;
+        (kept.collect(), Some(right))
+    }
+
     /// The rects every item takes as built, before [`Form::fit_text`] moves them and notes
     /// flow, with what each holds for the fit: text drawn at `px` on a paint at scale `s`, in
     /// 1x px.
@@ -268,7 +279,12 @@ impl Form {
         let mut deltas = self.rendered.fit.borrow_mut();
         deltas.clear();
         let u = self.units();
-        let out = fit::fit(&rects, &kinds, u.len(fit::GAP), u.len(fit::PAD));
+        let (kept, view_right) = self.kept();
+        let scroll = fit::Scroll {
+            kept: &kept,
+            view_right,
+        };
+        let out = fit::fit(&rects, &kinds, scroll, u.len(fit::GAP), u.len(fit::PAD));
         if out == rects {
             return;
         }
@@ -359,7 +375,8 @@ impl Form {
                 (Control::Label { text: label, .. }, fit::Kind::Text { .. }) => {
                     let t = item_text(text, it);
                     let need = measure(t, label) + lead(t, label);
-                    let gap = fit::next_x(rects, kinds, i).map(|x| r.x + need + gap - x);
+                    let gap =
+                        fit::next_x(rects, kinds, room.scroll(), i).map(|x| r.x + need + gap - x);
                     gap.map_or(need - r.width, |g| g.max(need - r.width))
                 }
                 (Control::Label { text: label, .. }, _) => {
@@ -406,10 +423,13 @@ impl Form {
             Control::Radio { .. } => it.rect.width > RADIO_ROW,
             _ => false,
         };
+        let (kept, view_right) = self.kept();
         ChoiceRoom {
             rects: self.items.iter().map(|it| self.at(it)).collect(),
             wide: self.items.iter().map(wide).collect(),
             kinds,
+            kept,
+            view_right,
             pad: self.units().len(2),
         }
     }
@@ -730,15 +750,25 @@ pub(super) struct ChoiceRoom {
     /// Built wider than its box at 100%: a grown box-sized rect is no edge for its label.
     wide: Vec<bool>,
     kinds: Vec<fit::Kind>,
+    /// Kept in place by the [`View`](super::View).
+    kept: Vec<bool>,
+    view_right: Option<i32>,
     /// Kept inside a group box's frame.
     pad: i32,
 }
 
 impl ChoiceRoom {
+    fn scroll(&self) -> fit::Scroll<'_> {
+        fit::Scroll {
+            kept: &self.kept,
+            view_right: self.view_right,
+        }
+    }
+
     /// Where item `i`'s label starting at `from` may run to for [`Form::overflows`]: where
     /// drawing cuts it ([`ChoiceRoom::cut`], the view `clip`), else the form's right edge.
     fn edge(&self, i: usize, from: i32, clip: Option<Rect>) -> i32 {
-        let form = fit::limit(&self.rects, &self.kinds, i, from, self.pad);
+        let form = fit::limit(&self.rects, &self.kinds, self.scroll(), i, from, self.pad);
         let drawn = self.cut(i, from).into_iter().chain(clip.map(|v| v.right()));
         drawn.fold(form, i32::min)
     }
@@ -747,7 +777,7 @@ impl ChoiceRoom {
     /// box's frame, or the item's own right edge when it was built wider than the box.
     fn cut(&self, i: usize, from: i32) -> Option<i32> {
         let own = Some(self.rects[i].right()).filter(|&r| self.wide[i] && r > from);
-        let stop = fit::stop(&self.rects, &self.kinds, i, from, self.pad);
+        let stop = fit::stop(&self.rects, &self.kinds, self.scroll(), i, from, self.pad);
         stop.into_iter().chain(own).min()
     }
 }

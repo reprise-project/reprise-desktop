@@ -4,6 +4,10 @@
 //! over. A push button whose label does not fit widens into the room beside it on its row, then
 //! into what the next push button has to spare. Widths only change where the text does not fit,
 //! and a label or button that cannot get all the room it needs leaves the layout as it was.
+//! The items a scrolled form keeps in place lay out apart from the ones it scrolls: neither is on
+//! the other's rows. A scrolled field or combo reaches only as far right as the scrolled items
+//! do, so a column of them keeps one right edge; other scrolled items reach no further right
+//! than the view shows.
 
 use crate::raster::Rect;
 
@@ -39,11 +43,19 @@ pub(crate) const BUTTON_PAD: i32 = 4;
 /// Where text on item `i`'s row starting at `from` may run to in `rects`: the next control on
 /// the row starting right of `from`, or item `i`'s group box's right edge less `pad`. A control
 /// at `from` itself (a check box label's second line) is the text's own.
-pub(crate) fn limit(rects: &[Rect], kinds: &[Kind], i: usize, from: i32, pad: i32) -> i32 {
-    stop(rects, kinds, i, from, pad).unwrap_or_else(|| {
+pub(crate) fn limit(
+    rects: &[Rect],
+    kinds: &[Kind],
+    scroll: Scroll<'_>,
+    i: usize,
+    from: i32,
+    pad: i32,
+) -> i32 {
+    stop(rects, kinds, scroll, i, from, pad).unwrap_or_else(|| {
         let f = Fit {
             out: rects.to_vec(),
             kinds,
+            scroll,
             gap: 0,
             pad,
         };
@@ -52,10 +64,11 @@ pub(crate) fn limit(rects: &[Rect], kinds: &[Kind], i: usize, from: i32, pad: i3
 }
 
 /// The left edge of the nearest control right of item `i`'s left edge on its row.
-pub(crate) fn next_x(rects: &[Rect], kinds: &[Kind], i: usize) -> Option<i32> {
+pub(crate) fn next_x(rects: &[Rect], kinds: &[Kind], scroll: Scroll<'_>, i: usize) -> Option<i32> {
     let f = Fit {
         out: rects.to_vec(),
         kinds,
+        scroll,
         gap: 0,
         pad: 0,
     };
@@ -64,10 +77,18 @@ pub(crate) fn next_x(rects: &[Rect], kinds: &[Kind], i: usize) -> Option<i32> {
 
 /// What text on item `i`'s row starting at `from` runs into, as [`limit`] finds it, or `None`
 /// for text outside any group box with no control after it.
-pub(crate) fn stop(rects: &[Rect], kinds: &[Kind], i: usize, from: i32, pad: i32) -> Option<i32> {
+pub(crate) fn stop(
+    rects: &[Rect],
+    kinds: &[Kind],
+    scroll: Scroll<'_>,
+    i: usize,
+    from: i32,
+    pad: i32,
+) -> Option<i32> {
     let f = Fit {
         out: rects.to_vec(),
         kinds,
+        scroll,
         gap: 0,
         pad,
     };
@@ -76,6 +97,14 @@ pub(crate) fn stop(rects: &[Rect], kinds: &[Kind], i: usize, from: i32, pad: i32
         .map(|j| rects[j].x)
         .min()
         .or_else(|| f.group(i).map(|g| rects[g].right() - pad))
+}
+
+/// What a scrolled form tells the fit: per item whether it is kept in place (empty for a form
+/// that does not scroll), and the right edge of the view the other items show through.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Scroll<'a> {
+    pub kept: &'a [bool],
+    pub view_right: Option<i32>,
 }
 
 impl Kind {
@@ -87,10 +116,17 @@ impl Kind {
 /// The rects `rects` take with every text and value given the width it needs where there is
 /// room: `gap` px is kept before the next control on a row, and `pad` px inside a group box's
 /// right edge.
-pub(crate) fn fit(rects: &[Rect], kinds: &[Kind], gap: i32, pad: i32) -> Vec<Rect> {
+pub(crate) fn fit(
+    rects: &[Rect],
+    kinds: &[Kind],
+    scroll: Scroll<'_>,
+    gap: i32,
+    pad: i32,
+) -> Vec<Rect> {
     let mut f = Fit {
         out: rects.to_vec(),
         kinds,
+        scroll,
         gap,
         pad,
     };
@@ -130,11 +166,21 @@ pub(crate) fn fit(rects: &[Rect], kinds: &[Kind], gap: i32, pad: i32) -> Vec<Rec
 struct Fit<'a> {
     out: Vec<Rect>,
     kinds: &'a [Kind],
+    scroll: Scroll<'a>,
     gap: i32,
     pad: i32,
 }
 
 impl Fit<'_> {
+    fn kept(&self, i: usize) -> bool {
+        self.scroll.kept.get(i).copied().unwrap_or(false)
+    }
+
+    /// Whether items `a` and `b` are both kept in place or both scroll.
+    fn side(&self, a: usize, b: usize) -> bool {
+        self.kept(a) == self.kept(b)
+    }
+
     /// The px text item `i` may fill: its rect, and no closer than the gap to the next control.
     fn text_room(&self, i: usize) -> i32 {
         let w = self.out[i].width;
@@ -266,6 +312,7 @@ impl Fit<'_> {
     fn row(&self, a: usize, b: usize) -> bool {
         let (p, q) = (self.out[a], self.out[b]);
         a != b
+            && self.side(a, b)
             && self.kinds[a].in_rows()
             && self.kinds[b].in_rows()
             && p.y < q.bottom()
@@ -283,7 +330,7 @@ impl Fit<'_> {
     fn group(&self, i: usize) -> Option<usize> {
         let r = self.out[i];
         (0..self.out.len())
-            .filter(|&g| g != i && self.kinds[g] == Kind::Group)
+            .filter(|&g| g != i && self.kinds[g] == Kind::Group && self.side(i, g))
             .filter(|&g| {
                 let b = self.out[g];
                 b.x <= r.x && b.y <= r.y && r.right() <= b.right() && r.bottom() <= b.bottom()
@@ -292,15 +339,25 @@ impl Fit<'_> {
     }
 
     /// How far right item `i` may reach: its group box's right edge less the pad, or outside
-    /// any group the rightmost edge in the form.
+    /// any group the rightmost edge in the form. A scrolled item stops at the rightmost scrolled
+    /// edge if it stretches, else at the view's right edge unless a scrolled item reaches past.
     fn bound(&self, i: usize) -> i32 {
-        match self.group(i) {
-            Some(g) => self.out[g].right() - self.pad,
-            None => (0..self.out.len())
-                .filter(|&k| self.kinds[k] != Kind::Apart)
+        if let Some(g) = self.group(i) {
+            return self.out[g].right() - self.pad;
+        }
+        let right = |side: bool| {
+            (0..self.out.len())
+                .filter(|&k| self.kinds[k] != Kind::Apart && (!side || self.side(i, k)))
                 .map(|k| self.out[k].right())
                 .max()
-                .unwrap_or(0),
+                .unwrap_or(0)
+        };
+        match self.scroll.view_right {
+            Some(_) if !self.kept(i) && matches!(self.kinds[i], Kind::Stretch { .. }) => {
+                right(true)
+            }
+            Some(v) if !self.kept(i) => right(true).max(right(false).min(v)),
+            _ => right(false),
         }
     }
 
@@ -308,7 +365,12 @@ impl Fit<'_> {
     fn shift_column_by(&mut self, j: usize, d: i32) {
         let (x, group) = (self.out[j].x, self.group(j));
         let column: Vec<usize> = (0..self.out.len())
-            .filter(|&k| self.kinds[k].in_rows() && self.out[k].x == x && self.group(k) == group)
+            .filter(|&k| {
+                self.kinds[k].in_rows()
+                    && self.side(j, k)
+                    && self.out[k].x == x
+                    && self.group(k) == group
+            })
             .collect();
         let mut moved = vec![false; self.out.len()];
         for k in column {
@@ -358,7 +420,10 @@ mod tests {
             Kind::Text { need: 76 },
             Kind::Stretch { need: 90 },
         ];
-        assert_eq!(fit(&rects, &kinds, GAP, PAD), rects.to_vec());
+        assert_eq!(
+            fit(&rects, &kinds, Scroll::default(), GAP, PAD),
+            rects.to_vec()
+        );
     }
 
     #[test]
@@ -375,7 +440,7 @@ mod tests {
             Kind::Text { need: 73 },
             Kind::Stretch { need: 0 },
         ];
-        let out = fit(&rects, &kinds, GAP, PAD);
+        let out = fit(&rects, &kinds, Scroll::default(), GAP, PAD);
         assert_eq!(out[3], r(84, 40, 168, 20), "3 px short of the gap");
         assert_eq!(out[1], r(84, 12, 168, 20), "the column moves as one");
         assert_eq!(out[2], r(7, 40, 73, 20), "the label ends at its text");
@@ -398,7 +463,7 @@ mod tests {
             Kind::Fixed,
             Kind::Button { need: 60 },
         ];
-        let out = fit(&rects, &kinds, GAP, PAD);
+        let out = fit(&rects, &kinds, Scroll::default(), GAP, PAD);
         assert_eq!(
             out[1],
             r(97, 0, 242, 13),
@@ -416,7 +481,7 @@ mod tests {
     fn a_label_widens_into_the_gap_before_its_field() {
         let rects = [r(12, 20, 70, 13), r(90, 16, 100, 21)];
         let kinds = [Kind::Text { need: 74 }, Kind::Stretch { need: 0 }];
-        let out = fit(&rects, &kinds, GAP, PAD);
+        let out = fit(&rects, &kinds, Scroll::default(), GAP, PAD);
         assert_eq!(out[0], r(12, 20, 74, 13));
         assert_eq!(out[1], rects[1], "the field keeps its place");
     }
@@ -438,7 +503,7 @@ mod tests {
             Kind::Text { need: 90 },
             Kind::Stretch { need: 0 },
         ];
-        let out = fit(&rects, &kinds, GAP, PAD);
+        let out = fit(&rects, &kinds, Scroll::default(), GAP, PAD);
         assert_eq!(out[3], r(12, 46, 90, 13));
         assert_eq!(out[4], r(106, 42, 82, 21), "14 px over, right edge kept");
         assert_eq!(out[2], r(106, 16, 82, 21), "the column moves as one");
@@ -459,7 +524,7 @@ mod tests {
             Kind::Fixed,
             Kind::Text { need: 12 },
         ];
-        let out = fit(&rects, &kinds, GAP, PAD);
+        let out = fit(&rects, &kinds, Scroll::default(), GAP, PAD);
         assert_eq!(out[1].width, 110);
         assert_eq!(out[2], r(126, 16, 50, 20));
         assert_eq!(out[3], r(180, 20, 30, 13));
@@ -468,11 +533,17 @@ mod tests {
     #[test]
     fn a_label_alone_on_its_row_widens_up_to_the_group_pad() {
         let rects = [r(0, 0, 200, 80), r(12, 20, 160, 13)];
-        let widened = fit(&rects, &[Kind::Group, Kind::Text { need: 170 }], GAP, PAD);
+        let widened = fit(
+            &rects,
+            &[Kind::Group, Kind::Text { need: 170 }],
+            Scroll::default(),
+            GAP,
+            PAD,
+        );
         assert_eq!(widened[1].width, 170);
         let kinds = [Kind::Group, Kind::Text { need: 190 }];
         assert_eq!(
-            fit(&rects, &kinds, GAP, PAD),
+            fit(&rects, &kinds, Scroll::default(), GAP, PAD),
             rects.to_vec(),
             "past 6 px inside the box's right edge, nothing moves"
         );
@@ -492,9 +563,105 @@ mod tests {
             Kind::Stretch { need: 160 },
             Kind::Fixed,
         ];
-        let out = fit(&rects, &kinds, GAP, PAD);
+        let out = fit(&rects, &kinds, Scroll::default(), GAP, PAD);
         assert_eq!(out[1].width, 130);
         assert_eq!(out[2].width, 134, "up to the gap before the next control");
+    }
+
+    #[test]
+    fn a_scrolled_combo_widens_only_to_the_scrolled_items_edge() {
+        let rects = [
+            r(0, 0, 100, 21),
+            r(0, 30, 200, 100),
+            r(150, 120, 75, 23),
+            r(230, 120, 75, 23),
+        ];
+        let kinds = [
+            Kind::Stretch { need: 280 },
+            Kind::Stretch { need: 0 },
+            Kind::Button { need: 60 },
+            Kind::Button { need: 60 },
+        ];
+        let scroll = Scroll {
+            kept: &[false, false, true, true],
+            view_right: Some(220),
+        };
+        let out = fit(&rects, &kinds, scroll, GAP, PAD);
+        assert_eq!(
+            out[0],
+            r(0, 0, 200, 21),
+            "the list's right edge, not the view's or the buttons'"
+        );
+        let wide = [rects[0], r(0, 30, 300, 100), rects[2], rects[3]];
+        assert_eq!(
+            fit(&wide, &kinds, scroll, GAP, PAD)[0].width,
+            280,
+            "a list scrolled across makes the room"
+        );
+        assert_eq!(
+            fit(&rects, &kinds, Scroll::default(), GAP, PAD)[0].width,
+            280
+        );
+    }
+
+    #[test]
+    fn a_scrolled_label_widens_up_to_the_views_right_edge() {
+        let rects = [r(10, 0, 180, 13), r(150, 120, 75, 23), r(230, 120, 75, 23)];
+        let kinds = |need| {
+            [
+                Kind::Text { need },
+                Kind::Button { need: 60 },
+                Kind::Button { need: 60 },
+            ]
+        };
+        let scroll = Scroll {
+            kept: &[false, true, true],
+            view_right: Some(220),
+        };
+        let out = fit(&rects, &kinds(210), scroll, GAP, PAD);
+        assert_eq!(out[0], r(10, 0, 210, 13), "past the scrolled items' edge");
+        let out = fit(&rects, &kinds(211), scroll, GAP, PAD);
+        assert_eq!(out[0], rects[0], "1 px past the view, nothing moves");
+        let out = fit(&rects, &kinds(211), Scroll::default(), GAP, PAD);
+        assert_eq!(out[0].width, 211);
+    }
+
+    #[test]
+    fn a_kept_button_with_nothing_kept_before_it_widens_left_to_the_form_edge() {
+        let rects = [r(10, 0, 200, 13), r(150, 120, 40, 23), r(196, 120, 75, 23)];
+        let kinds = [
+            Kind::Text { need: 0 },
+            Kind::Button { need: 60 },
+            Kind::Button { need: 60 },
+        ];
+        let scroll = Scroll {
+            kept: &[false, true, true],
+            view_right: Some(271),
+        };
+        let out = fit(&rects, &kinds, scroll, GAP, PAD);
+        assert_eq!(out[1], r(132, 120, 60, 23), "2 px right, 18 px left");
+        assert_eq!(out[2], rects[2]);
+    }
+
+    #[test]
+    fn kept_and_scrolled_items_are_never_on_one_row() {
+        let rects = [r(0, 0, 80, 13), r(0, 30, 150, 20), r(70, 0, 75, 23)];
+        let kinds = [
+            Kind::Text { need: 100 },
+            Kind::Stretch { need: 0 },
+            Kind::Button { need: 60 },
+        ];
+        let scroll = Scroll {
+            kept: &[false, false, true],
+            view_right: None,
+        };
+        let out = fit(&rects, &kinds, scroll, GAP, PAD);
+        assert_eq!(out[0].width, 100, "the label runs under the kept button");
+        assert_eq!(out[2], rects[2]);
+        assert_eq!(
+            fit(&rects, &kinds, Scroll::default(), GAP, PAD)[0].width,
+            80
+        );
     }
 
     #[test]
@@ -505,7 +672,7 @@ mod tests {
             Kind::Stretch { need: 87 },
             Kind::Stretch { need: 50 },
         ];
-        let out = fit(&rects, &kinds, GAP, PAD);
+        let out = fit(&rects, &kinds, Scroll::default(), GAP, PAD);
         assert_eq!(out[1], r(12, 16, 87, 21));
         assert_eq!(out[2], r(103, 16, 73, 21), "right edge kept");
         let kinds = [
@@ -513,7 +680,7 @@ mod tests {
             Kind::Stretch { need: 87 },
             Kind::Stretch { need: 76 },
         ];
-        let out = fit(&rects, &kinds, GAP, PAD);
+        let out = fit(&rects, &kinds, Scroll::default(), GAP, PAD);
         assert_eq!(
             out[2], rects[2],
             "a field is not narrowed below its own value"
@@ -525,7 +692,7 @@ mod tests {
     fn a_control_at_the_form_edge_holds_its_column() {
         let rects = [r(10, 20, 100, 13), r(114, 16, 75, 23)];
         let kinds = [Kind::Text { need: 130 }, Kind::Fixed];
-        let out = fit(&rects, &kinds, GAP, PAD);
+        let out = fit(&rects, &kinds, Scroll::default(), GAP, PAD);
         assert_eq!(out[1], rects[1], "the control keeps the form's right edge");
         assert_eq!(out[0].width, 100);
     }
@@ -538,7 +705,7 @@ mod tests {
             Kind::Text { need: 130 },
             Kind::Button { need: 60 },
         ];
-        let out = fit(&rects, &kinds, GAP, PAD);
+        let out = fit(&rects, &kinds, Scroll::default(), GAP, PAD);
         assert_eq!(out[2], rects[2]);
         assert_eq!(out[1].width, 100);
     }
@@ -547,10 +714,10 @@ mod tests {
     fn a_right_aligned_value_widens_left_up_to_the_text_before_it() {
         let rects = [r(37, 0, 60, 13), r(103, 0, 80, 13)];
         let kinds = |need| [Kind::Text { need: 35 }, Kind::TextRight { need }];
-        let out = fit(&rects, &kinds(85), GAP, PAD);
+        let out = fit(&rects, &kinds(85), Scroll::default(), GAP, PAD);
         assert_eq!(out[1], r(98, 0, 85, 13), "the right edge holds");
         assert_eq!(out[0], rects[0]);
-        let out = fit(&rects, &kinds(110), GAP, PAD);
+        let out = fit(&rects, &kinds(110), Scroll::default(), GAP, PAD);
         assert_eq!(
             out,
             rects.to_vec(),
@@ -568,7 +735,7 @@ mod tests {
                 Kind::Button { need: 120 },
             ]
         };
-        let out = fit(&rects, &kinds(83, 53), GAP, PAD);
+        let out = fit(&rects, &kinds(83, 53), Scroll::default(), GAP, PAD);
         assert_eq!(
             out[0],
             r(10, 0, 83, 23),
@@ -576,10 +743,16 @@ mod tests {
         );
         assert_eq!(out[1], r(97, 0, 75, 23), "the next keeps its right edge");
         assert_eq!(out[2], rects[2]);
-        let out = fit(&rects, &kinds(83, 80), GAP, PAD);
+        let out = fit(&rects, &kinds(83, 80), Scroll::default(), GAP, PAD);
         assert_eq!(out, rects.to_vec(), "3 px to spare is short of 8");
         let lone = [r(0, 30, 200, 23), r(125, 0, 75, 23)];
-        let out = fit(&lone, &[Kind::Fixed, Kind::Button { need: 90 }], GAP, PAD);
+        let out = fit(
+            &lone,
+            &[Kind::Fixed, Kind::Button { need: 90 }],
+            Scroll::default(),
+            GAP,
+            PAD,
+        );
         assert_eq!(
             out[1],
             r(110, 0, 90, 23),
@@ -601,7 +774,7 @@ mod tests {
             Kind::Text { need: 90 },
             Kind::Stretch { need: 0 },
         ];
-        let out = fit(&rects, &kinds, GAP, PAD);
+        let out = fit(&rects, &kinds, Scroll::default(), GAP, PAD);
         assert_eq!(out[1], rects[1]);
         assert_eq!(out[0], rects[0]);
         assert_eq!(out[3], r(106, 16, 74, 21));
