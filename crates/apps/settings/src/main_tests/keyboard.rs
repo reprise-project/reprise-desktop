@@ -133,6 +133,63 @@ fn the_shortcut_list_takes_its_tab_stop_after_the_delay() {
     assert_eq!(a.sheet.open().focus(), None, "one dotted rectangle");
 }
 
+fn page_index(a: &SettingsApp, id: &str) -> usize {
+    a.sheet.open().index_of(id).unwrap()
+}
+
+#[test]
+fn default_programs_opened_without_the_page_list_leaves_the_file_types_list_unfocused() {
+    let mut a = app("types-opened");
+    a.open_page(Page::DefaultPrograms, None);
+    a.sheet.tabs.focused = false;
+    a.tab_opened();
+    assert!(!a.types_focus, "the list sits under the program combos");
+}
+
+#[test]
+fn the_file_types_list_takes_its_tab_stop_after_the_filter() {
+    let mut a = app("types-tab");
+    let ctx = test_ctx();
+    a.open_page(Page::DefaultPrograms, None);
+    a.sheet.focus_list();
+    a.sheet_took_keyboard();
+    tab(&mut a, &ctx, false);
+    assert!(!a.types_focus);
+    assert_eq!(
+        focused_id(&a),
+        Some(defaultspage::KINDS[0].id),
+        "Tab from the page list goes to the first program"
+    );
+
+    let filter = page_index(&a, defaultspage::FILTER);
+    a.sheet.open_mut().set_focus(Some(filter));
+    tab(&mut a, &ctx, false);
+    assert!(
+        a.types_focus && a.types.focus_ring,
+        "Tab from the filter enters the list"
+    );
+    assert_eq!(a.sheet.open().focus(), None, "one dotted rectangle");
+    tab(&mut a, &ctx, false);
+    assert!(!a.types_focus);
+    let (page, filter) = (a.sheet.open(), page_index(&a, defaultspage::FILTER));
+    let next = page.focus().expect("a form control after the list");
+    assert!(
+        next > filter,
+        "Tab leaves the list onward, got {}",
+        page.items[next].id
+    );
+
+    tab(&mut a, &ctx, true);
+    assert!(a.types_focus, "Shift+Tab comes back into the list");
+    tab(&mut a, &ctx, true);
+    assert!(!a.types_focus);
+    assert_eq!(
+        focused_id(&a),
+        Some(defaultspage::FILTER),
+        "Shift+Tab leaves it for the filter"
+    );
+}
+
 const FIELD: [bool; 4] = [true, false, false, false];
 
 fn ctrl_key(a: &mut SettingsApp, ctx: &Ctx, sym: u32, shift: bool) {
@@ -222,7 +279,11 @@ fn the_search_field_and_a_side_list_never_hold_the_keyboard_together() {
     assert_eq!(holders(&a), SIDE_LIST, "Ctrl+Tab from the field");
 
     a.open_page(Page::DefaultPrograms, None);
-    assert_eq!(holders(&a), SIDE_LIST, "Default Programs opens on its list");
+    assert_ne!(
+        holders(&a),
+        SIDE_LIST,
+        "Default Programs opens with its list below the combos unfocused"
+    );
     press_control(&mut a, &mut ctx, defaultspage::TERMINAL_ARGS, BTN_RIGHT);
     assert_eq!(holders(&a), PAGE, "a right press in the arguments field");
 }

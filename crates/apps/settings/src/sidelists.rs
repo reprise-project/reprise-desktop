@@ -115,6 +115,15 @@ impl SettingsApp {
         }
     }
 
+    /// Give the open page's side list the keyboard from a key: the page scrolls as little as it
+    /// takes to show the list. A press leaves the page where it is, under the pointer.
+    pub(crate) fn enter_side_list(&mut self) {
+        self.focus_side_list(true);
+        if let Some((_, r, _)) = self.side_list() {
+            self.sheet.show(r);
+        }
+    }
+
     pub(crate) fn blur_side_lists(&mut self) {
         self.focus_list(false);
         self.focus_shortcuts(false);
@@ -161,7 +170,7 @@ impl SettingsApp {
     pub(crate) fn side_tab(&mut self, back: bool) -> Reply {
         if self.sheet.search_focused {
             if !back && self.sheet.list_shows_nothing() && self.side_list_after().is_none() {
-                self.focus_side_list(true);
+                self.enter_side_list();
                 return Reply::redraw();
             }
             let ev = self.sheet.key(form::Key::Tab { back }, None);
@@ -178,16 +187,17 @@ impl SettingsApp {
                 self.sheet.focus_list();
             } else {
                 self.sheet.open_mut().focus_edge(false);
+                self.sheet.reveal_focus();
             }
             return Reply::redraw();
         }
         if self.sheet.tabs.focused && !back {
-            self.focus_side_list(true);
+            self.enter_side_list();
             return Reply::redraw();
         }
         if !self.sheet.tabs.focused && back {
             if !self.sheet.open_mut().tab_no_wrap(true) {
-                self.focus_side_list(true);
+                self.enter_side_list();
             }
             return Reply::redraw();
         }
@@ -201,6 +211,7 @@ impl SettingsApp {
         match registry::open(&self.sheet) {
             Page::Privacy => self.sheet.open().index_of(pages::PRIVACY_LOCATION),
             Page::Shortcuts => self.sheet.open().index_of(pages::SC_OVERLAY_MS),
+            Page::DefaultPrograms => self.sheet.open().index_of(defaultspage::FILTER),
             _ => None,
         }
     }
@@ -217,19 +228,22 @@ impl SettingsApp {
             if !back {
                 page.tab_no_wrap(false);
             }
+            self.sheet.reveal_focus();
             return Reply::redraw();
         }
         if !self.sheet.tabs.focused {
             let page = self.sheet.open_mut();
             let at = page.focus();
             if !back && at == Some(after) {
-                self.focus_side_list(true);
+                self.enter_side_list();
                 return Reply::redraw();
             }
             if back && at.is_some_and(|f| f > after) {
                 page.tab_no_wrap(true);
                 if page.focus().is_some_and(|f| f <= after) {
-                    self.focus_side_list(true);
+                    self.enter_side_list();
+                } else {
+                    self.sheet.reveal_focus();
                 }
                 return Reply::redraw();
             }
@@ -238,11 +252,16 @@ impl SettingsApp {
         self.sheet_event(ev)
     }
 
-    /// A page with a side list starts on it unless the page list kept the focus; Privacy's list
-    /// sits under its check and starts unfocused. A list with no row picked shows its dotted
-    /// rectangle once a key moves it, on every visit.
+    /// A page with a side list starts on it unless the page list kept the focus; Privacy's and
+    /// Default Programs' lists sit below other controls and start unfocused. A list with no row
+    /// picked shows its dotted rectangle once a key moves it, on every visit.
     pub(crate) fn tab_opened(&mut self) {
-        if !self.sheet.tabs.focused && registry::open(&self.sheet) != Page::Privacy {
+        if !self.sheet.tabs.focused
+            && !matches!(
+                registry::open(&self.sheet),
+                Page::Privacy | Page::DefaultPrograms
+            )
+        {
             let entered =
                 (self.side_list()).is_some_and(|(l, _, _)| l.selection.picked().is_none());
             self.focus_side_list(true);

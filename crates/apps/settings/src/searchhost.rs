@@ -158,7 +158,7 @@ impl SettingsApp {
         };
         let lay = listview::layout(list, rect, cm);
         list.select(Some(row), &lay);
-        self.focus_side_list(true);
+        self.enter_side_list();
         self.sync_apply();
     }
 }

@@ -144,7 +144,7 @@ impl Form {
     /// lines rewrap to more than its rect holds grows, and one that [`shrinks`](Item::shrinks)
     /// takes only the rows it draws ([`Form::flowed`]). An item built shorter than its
     /// [`least_height`](Item::least_height) grows to it, a note to the taller of the two.
-    /// A label whose ink at the text size runs below its grown rect records how far, for
+    /// An item that draws below its grown rect at the text size records how far, for
     /// [`Form::ink_below`]. [`draw`](fn@super::draw) does this itself.
     pub fn lay_out_notes(&self, text: &TextRenderer, s: i32, px: u32) {
         self.rendered.flow.borrow_mut().clear();
@@ -173,31 +173,62 @@ impl Form {
             })
             .collect();
         *self.rendered.flow.borrow_mut() = flow;
-        let ink = self
-            .items
-            .iter()
-            .enumerate()
+        let cm = self.controls();
+        let ink = (self.items.iter().enumerate())
             .filter_map(|(i, it)| {
-                let Control::Label { text: label, .. } = &it.control else {
-                    return None;
-                };
-                let r = self.at(it).scaled(s);
-                let below =
-                    item_text(text, it).ink_box(r, label, false, px, 1).bottom() - r.bottom();
-                let below = (below + s - 1) / s;
+                let below = self.drawn_below(it, text, &cm, s, px);
                 (below > 0).then_some((i, below))
             })
             .collect();
         *self.rendered.ink.borrow_mut() = ink;
     }
 
-    /// How far below item `i`'s grown rect its label's ink ran at the last draw, in logical px (0
-    /// for an item whose ink stays inside, and in a form without a [`View`](super::View)).
+    /// How far below item `i`'s grown rect it drew at the last draw, in logical px: a label's ink
+    /// box, a check box's or radio's label ink and focus ring. 0 for an item that stays inside,
+    /// and in a form without a [`View`](super::View).
     pub fn ink_below(&self, i: usize) -> i32 {
         let ink = self.rendered.ink.borrow();
         ink.iter()
             .find(|&&(k, _)| k == i)
             .map_or(0, |&(_, below)| below)
+    }
+
+    /// How many logical px below its grown rect item `it` draws through `text` at device size `px`
+    /// at scale `s`: a label's ink box, its line's descent included (none for an empty label),
+    /// and a check box's or radio's lowest ink row, on the baseline [`draw`](fn@super::draw) lays
+    /// it on, and focus ring.
+    fn drawn_below(
+        &self,
+        it: &Item,
+        text: &TextRenderer,
+        cm: &ControlMetrics,
+        s: i32,
+        px: u32,
+    ) -> i32 {
+        let placed = self.at(it).scaled(s);
+        let choice = |r: Rect, line: &str| {
+            let (r, plain) = (r.scaled(s), crate::text::split_mnemonic(line).0);
+            let text = text.lang_of(line);
+            (text.baseline(r, false, px))
+                .map_or(r.bottom(), |b| b + text.ink_below(&plain, false, px))
+                .max(r.bottom())
+        };
+        let bottom = match &it.control {
+            Control::Label { text: label, .. } if label.trim().is_empty() => return 0,
+            Control::Label { text: label, .. } => {
+                (item_text(text, it).ink_box(placed, label, false, px, 1)).bottom()
+            }
+            Control::Radio { label, .. } => choice(radio_label_rect(self.at(it), cm, 0), label),
+            Control::Check { label, .. } => {
+                let n = label.split('\n').count();
+                (label.split('\n').enumerate())
+                    .map(|(k, line)| choice(check_label_rect(self.at(it), k, n, cm, 0), line))
+                    .max()
+                    .unwrap_or(placed.bottom())
+            }
+            _ => return 0,
+        };
+        (bottom - placed.bottom() + s - 1).max(0) / s
     }
 
     /// Per item, whether the [`View`](super::View) keeps it in place (empty without one), and

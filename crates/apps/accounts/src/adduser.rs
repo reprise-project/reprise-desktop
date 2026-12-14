@@ -169,7 +169,7 @@ impl AddUser {
                 },
             ),
             Item::check(AT_LOGIN, X + 12, py + 72, &tr!("add-account-at-login")),
-            Item::label(HINT, Rect::new(X, py + 99, CLIENT.0 - 2 * X, LINE_H), ""),
+            Item::label(HINT, Rect::new(X, py + 98, CLIENT.0 - 2 * X, LINE_H), ""),
             Item::button(
                 CREATE,
                 Rect::new(CLIENT.0 - X - 2 * BUTTON_W - 6, by, BUTTON_W, BUTTON_H),
@@ -369,6 +369,16 @@ mod tests {
         let (w, full) = u.size(CLIENT);
         d.fit.fit(&mut d.form, (w, full), &text, px);
         assert!(!d.fit.scrolls(&d.form), "the full client holds the form");
+        type_into(&mut d, FULL, "Jo Doe");
+        assert_eq!(
+            d.problem().as_deref(),
+            Some("Type a password for the account.")
+        );
+        d.fit.fit(&mut d.form, (w, full), &text, px);
+        assert!(
+            !d.fit.scrolls(&d.form),
+            "the full client holds the form with the hint's descenders"
+        );
         d.fit.fit(&mut d.form, (w, 464), &text, px);
         assert!(d.fit.scrolls(&d.form), "a short one scrolls it");
         let bar = d.fit.bar(&d.form).expect("a bar down the fields");

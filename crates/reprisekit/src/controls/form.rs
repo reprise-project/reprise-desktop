@@ -366,8 +366,8 @@ struct Rendered {
     /// The notes the last draw found taller than their rects, by item, and by how much at
     /// 100%: their rewrapped lines run below, so [`Form::flowed`] moves what lies under them.
     flow: RefCell<Vec<(usize, i32)>>,
-    /// The labels whose ink the last draw found running below their grown rects, by item, and by
-    /// how many logical px ([`Form::ink_below`]).
+    /// The items the last draw found drawing below their grown rects, by item, and by how many
+    /// logical px ([`Form::ink_below`]).
     ink: RefCell<Vec<(usize, i32)>>,
     /// The labels the last draw ended in an ellipsis, by item, and by row in a list box.
     ellipsized: RefCell<Vec<(usize, Option<usize>)>>,

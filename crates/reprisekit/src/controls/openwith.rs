@@ -40,8 +40,10 @@ pub fn title() -> String {
 }
 pub const ICON: &str = "system-run";
 pub const PROGRAM_ICON: &str = "application-x-executable";
-pub fn prompt() -> String {
-    tr!("openwith-prompt")
+/// The heading over the programs: for a link, or for a file.
+pub fn prompt(link: bool) -> String {
+    let target = if link { "link" } else { "file" };
+    tr!("openwith-prompt", target = target)
 }
 pub fn recommended() -> String {
     tr!("openwith-recommended")
@@ -141,6 +143,8 @@ pub enum Event {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OpenWith {
     pub file: String,
+    /// What it opens is a link, not a file: the heading says so.
+    pub link: bool,
     pub list: GroupList<Program>,
     pub always: Check,
     pub browse_enabled: bool,
@@ -211,6 +215,7 @@ impl OpenWith {
     pub fn new(file: &str, recommended: Vec<Program>, others: Vec<Program>) -> OpenWith {
         OpenWith {
             file: file.into(),
+            link: false,
             list: programs_list(recommended, others),
             always: Check {
                 on: false,
@@ -632,7 +637,7 @@ impl OpenWith {
         text.draw(
             c,
             lay.prompt.scaled(s),
-            &prompt(),
+            &prompt(self.link),
             false,
             cs.button_text,
             Align::Left,
@@ -751,11 +756,11 @@ impl OpenWith {
     pub fn access(&self, tree: &mut Tree, lay: &Layout) -> NodeId {
         let root = access::ROOT;
         let (words, at) = match self.file.is_empty() {
-            true => (prompt(), lay.prompt),
+            true => (prompt(self.link), lay.prompt),
             false => (
                 tr!(
                     "openwith-file-line",
-                    prompt = prompt().as_str(),
+                    prompt = prompt(self.link).as_str(),
                     file = self.file.as_str()
                 ),
                 lay.prompt.union(&lay.file),
@@ -998,9 +1003,32 @@ mod tests {
         o.access(&mut tree, &l);
         assert!(
             tree.nodes()
-                .any(|(_, n)| n.value() == Some(prompt().as_str())),
+                .any(|(_, n)| n.value() == Some(prompt(false).as_str())),
             "the reader hears the prompt alone"
         );
+    }
+
+    #[test]
+    fn a_link_is_called_a_link_in_the_heading() {
+        let theme = Theme::default();
+        let t = text();
+        assert_eq!(
+            prompt(true),
+            "Choose the program you want to use to open this link:"
+        );
+        let mut o = OpenWith::new("", vec![p("a", "A")], vec![]);
+        o.link = true;
+        let l = o.layout(
+            &t,
+            theme.fonts.size_px,
+            (0, 0),
+            &theme.look.controls_at_100(),
+        );
+        let mut tree = Tree::window(&title(), CLIENT);
+        o.access(&mut tree, &l);
+        let heard = |words: &str| tree.nodes().any(|(_, n)| n.value() == Some(words));
+        assert!(heard(&prompt(true)), "the reader hears the link heading");
+        assert!(!heard(&prompt(false)), "and no file heading");
     }
 
     #[test]

@@ -16,6 +16,9 @@ pub struct Input {
     pub parent: Option<String>,
     pub modal: bool,
     pub file: String,
+    /// The target is a URI other than `file:`: the chooser's heading calls it a link.
+    #[serde(default)]
+    pub link: bool,
     pub content_type: Option<String>,
     /// Desktop-file ids, without `.desktop` or with it, as the caller sent them.
     pub choices: Vec<String>,
@@ -120,7 +123,8 @@ impl AppChooser {
 impl Input {
     /// The chooser for one `ChooseApplication` call. `modal` defaults to
     /// true; the file line is `filename`, else the URI's name
-    /// (`uri_name`), else empty.
+    /// (`uri_name`), else empty; a `uri` with a scheme other than `file`
+    /// is a link.
     fn from_call(
         parent: Option<String>,
         choices: Vec<String>,
@@ -130,18 +134,29 @@ impl Input {
             Some(Variant::Str(s)) if !s.is_empty() => Some(s.to_string()),
             _ => None,
         };
+        let uri = string("uri");
         let file = string("filename")
-            .or_else(|| string("uri").map(|u| uri_name(&u)))
+            .or_else(|| uri.as_deref().map(uri_name))
             .unwrap_or_default();
+        let link = (uri.as_deref().and_then(|u| u.split_once(':')))
+            .is_some_and(|(scheme, _)| is_scheme(scheme) && !scheme.eq_ignore_ascii_case("file"));
         Input {
             parent,
             modal: !matches!(options.get("modal"), Some(Variant::Bool(false))),
             file,
+            link,
             content_type: string("content_type"),
             choices,
             last_choice: string("last_choice"),
         }
     }
+}
+
+/// Whether `s` is a URI scheme: a letter, then letters, digits, `+`, `-` and `.` (RFC 3986).
+fn is_scheme(s: &str) -> bool {
+    let mut chars = s.chars();
+    chars.next().is_some_and(|c| c.is_ascii_alphabetic())
+        && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
 }
 
 /// The file line for a URI: its path's last segment, unescaped, without
@@ -205,6 +220,7 @@ mod tests {
         assert_eq!(i.parent.as_deref(), Some("h1"));
         assert!(!i.modal);
         assert_eq!(i.file, "My Notes.txt", "the URI's last segment, unescaped");
+        assert!(!i.link, "a file: URI is a file");
         assert_eq!(i.content_type.as_deref(), Some("text/plain"));
         assert_eq!(i.last_choice.as_deref(), Some("vim.desktop"));
     }
@@ -221,6 +237,25 @@ mod tests {
         );
         assert_eq!(uri_name("file:///"), "", "the root names nothing");
         assert_eq!(uri_name("https://host"), "", "nor does a bare host");
+    }
+
+    #[test]
+    fn a_uri_with_another_scheme_is_a_link() {
+        for (uri, link) in [
+            ("https://example.com/", true),
+            ("https://example.com/page.html", true),
+            ("mailto:someone@example.com", true),
+            ("FILE:///x/b.txt", false),
+            ("my notes:v2.txt", false),
+            ("./notes:v2.txt", false),
+            ("2024:notes", false),
+        ] {
+            let mut o: HashMap<String, Variant<'_>> = HashMap::new();
+            o.insert("uri".into(), Variant::from(uri));
+            assert_eq!(Input::from_call(None, vec![], &o).link, link, "{uri}");
+        }
+        let i = Input::from_call(None, vec![], &HashMap::new());
+        assert!(!i.link, "no URI is no link");
     }
 
     #[test]
@@ -241,6 +276,7 @@ mod tests {
             parent: Some("h".into()),
             modal: true,
             file: "a b.txt".into(),
+            link: true,
             content_type: Some("text/plain".into()),
             choices: vec!["x.desktop".into()],
             last_choice: None,

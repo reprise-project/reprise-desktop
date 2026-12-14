@@ -603,7 +603,11 @@ notifyhistory-no-app = Other
 
 ## openwith
 openwith-title = Open With
-openwith-prompt = Choose the program you want to use to open this file:
+# $target is what is being opened: link (a web address) or file.
+openwith-prompt = { $target ->
+        [link] Choose the program you want to use to open this link:
+       *[file] Choose the program you want to use to open this file:
+    }
 openwith-recommended = Recommended Programs:
 openwith-others = Other Programs:
 # A program whose name another listed program shares, told apart by its desktop entry's id.
@@ -873,8 +877,7 @@ folderopts-show-hidden-files-and-folders = &Show hidden files and folders
 folderopts-hide-extensions-for-known-file-types = &Hide extensions for known file types
 folderopts-show-pop-up-description-for-folder = Show &pop-up description for folder items
 folderopts-do-not-cache-thumbnails = Do not cache &thumbnails
-folderopts-the-program-that-opens-each-type = The program that opens each type of file is picked
-folderopts-in-default-programs = in Default Programs.
+folderopts-types-about = The program that opens each type of file is picked in Default Programs.
 folderopts-default-programs = Default &Programs...
 
 ## importsheet

@@ -73,6 +73,7 @@ pub fn group(
 fn chooser(input: &Input, apps: &[AppEntry], default: Option<&DesktopId>) -> OpenWith {
     let (rec, oth) = group(&input.choices, apps, input.content_type.as_deref(), default);
     let mut ow = OpenWith::new(&input.file, rec, oth);
+    ow.link = input.link;
     if let Some(d) = default
         && let Some(id) = input
             .choices
@@ -429,6 +430,21 @@ mod tests {
             None,
         );
         assert_eq!(ow.chosen().map(|p| p.id.as_str()), Some("other"));
+    }
+
+    #[test]
+    fn a_link_keeps_its_link_heading_in_the_chooser() {
+        let input = Input {
+            choices: vec!["firefox".into()],
+            link: true,
+            ..Default::default()
+        };
+        assert!(chooser(&input, &[], None).link);
+        let file = Input {
+            link: false,
+            ..input
+        };
+        assert!(!chooser(&file, &[], None).link);
     }
 
     #[test]

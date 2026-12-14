@@ -8,5 +8,5 @@ blue end 1 e988cffa0a18fc56
 blue end 2 3df6d4a2aa360818
 glass top 1 9c4d9af3d129542d
 glass top 2 8ba74e86d110986a
-glass end 1 45769e02b3b0e4bc
-glass end 2 9185e75711c4aff1
+glass end 1 829c6d68008d2732
+glass end 2 35582d196ac4f056

@@ -719,14 +719,13 @@ fn a_page_cut_short_scrolls_to_a_low_labels_ink_at_200_percent() {
         draw(&mut c, &text, &p, &s, false, px);
         let lay = s.layout(&text, px);
         let line = s.open().rect("low").unwrap();
-        let ink = text.ink_box(line, label, false, px, 1);
+        let ink = text.baseline(line, false, px).unwrap() + text.ink_below(label, false, px);
         let inside = s
             .page_clip(&text, px)
             .map_or(lay.page.bottom() - PAGE_EDGE, |c| c.bottom());
         assert!(
-            ink.bottom() <= inside,
-            "{cut} px short: ink to {} on a page to {inside}",
-            ink.bottom()
+            ink <= inside,
+            "{cut} px short: ink to {ink} on a page to {inside}"
         );
     }
 }
