@@ -685,11 +685,29 @@ fn the_calendar_events_row_greys_without_evolution_data_server() {
     assert!(row(&a, "taskbar_calendar_events").1);
 }
 
-fn reader_read(a: &mut SettingsApp, reader: readerhost::Reader, failed: Option<String>) {
+/// Lands one reader read; true when the page asks to be drawn again.
+fn reader_read(a: &mut SettingsApp, reader: readerhost::Reader, failed: Option<String>) -> bool {
     let (tx, rx) = std::sync::mpsc::channel();
     tx.send(readerhost::Reading { reader, failed }).unwrap();
     a.reader_job = Some(rx);
-    a.reader_done();
+    a.reader_done()
+}
+
+/// The first read finding no Orca greys the boxes the page was built with enabled, so it redraws
+/// though it reads the same as the state before any read.
+#[test]
+fn the_first_read_without_orca_redraws_the_screen_reader_boxes() {
+    let mut a = app("reader-first");
+    let none = readerhost::Reader::default();
+    assert_eq!(a.reader, none);
+    assert!(
+        reader_read(&mut a, none, None),
+        "the boxes grey and the note shows"
+    );
+    assert!(
+        !reader_read(&mut a, none, None),
+        "a repeat read changes nothing"
+    );
 }
 
 #[test]

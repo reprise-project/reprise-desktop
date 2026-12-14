@@ -678,7 +678,8 @@ impl Sheet {
         self.sheet.set_apply_enabled(dirty);
     }
 
-    /// The profile combo: the daemon's profiles with the picked or active one selected; greyed and empty while the daemon is missing.
+    /// The profile combo: the daemon's profiles with the picked or active one selected; greyed and
+    /// empty while the daemon is missing, with a note naming what to install.
     fn write_profiles(&mut self) {
         let page = &mut self.sheet.pages[TAB_SCHEMES];
         let labels: Vec<String> = self
@@ -697,6 +698,11 @@ impl Sheet {
         page.set_combo("profile", selected.unwrap_or(0));
         page.set_enabled("profile", !labels.is_empty());
         page.set_enabled("schemes_g", !labels.is_empty());
+        let note = match labels.is_empty() {
+            true => tr!("schemes-missing-note"),
+            false => String::new(),
+        };
+        page.set_text(PROFILES_NOTE, &note);
         for (name, id, note) in PLANS {
             let offered = self.profiles.available.iter().any(|p| p == name);
             page.set_check(id, shown == name);
@@ -963,14 +969,18 @@ fn plans_page(battery: bool) -> Form {
             &plan_note(name),
         ));
     }
-    items.extend([group("settings_g", 226, 110, &tr!("settings-group"))]);
+    items.extend([group("settings_g", 226, 102, &tr!("settings-group"))]);
     items.extend(timeouts(battery, 242));
     items.extend([
-        Item::check(KEEP_AWAKE, X, 344, &tr!("keep-awake")),
-        Item::label_at("schemes_note", X, 368, W, &tr!("schemes-note")),
+        Item::check(KEEP_AWAKE, X, 336, &tr!("keep-awake")),
+        Item::label_at("schemes_note", X, 360, W, &tr!("schemes-note")),
+        Item::label_at(PROFILES_NOTE, X, 360 + LINE_H, W, ""),
     ]);
     Form::new(items)
 }
+
+/// The Power Schemes line that names what to install while no daemon offers profiles.
+const PROFILES_NOTE: &str = "profiles_note";
 
 fn schemes_page(icon: Option<Canvas>, battery: bool) -> Form {
     let intro = intro(battery);
@@ -995,6 +1005,7 @@ fn schemes_page(icon: Option<Canvas>, battery: bool) -> Form {
         W,
         &tr!("schemes-note"),
     ));
+    items.push(Item::label_at(PROFILES_NOTE, X, 358, W, ""));
     Form::new(items)
 }
 
@@ -1361,6 +1372,29 @@ mod tests {
         assert!(!schemes_group_enabled(&s), "and its group's title with it");
     }
 
+    fn profiles_note(s: &Sheet) -> String {
+        match &s.sheet.pages[TAB_SCHEMES]
+            .item(PROFILES_NOTE)
+            .unwrap()
+            .control
+        {
+            Control::Label { text, .. } => text.clone(),
+            c => panic!("a label, not {c:?}"),
+        }
+    }
+
+    #[test]
+    fn power_schemes_names_the_daemon_to_install_while_none_offers_profiles() {
+        let missing = "Install power-profiles-daemon to choose a power scheme.";
+        for pane in [false, true] {
+            let mut s = sheet();
+            s.restyle(pane);
+            assert_eq!(profiles_note(&s), missing, "pane {pane}");
+            s.refresh_profiles(&profiles("balanced"));
+            assert_eq!(profiles_note(&s), "", "pane {pane}");
+        }
+    }
+
     #[test]
     fn a_picked_profile_is_applied_and_an_outside_change_follows() {
         let mut s = Sheet::new(&Settings::default(), &laptop(), &profiles("balanced"), None);
@@ -1588,7 +1622,8 @@ mod tests {
         let dx = s.sheet.list_advance();
         assert!(dx > 0, "the pane pushes the pages over");
         let page = &s.sheet.pages[TAB_SCHEMES];
-        for item in &page.items {
+        let buttons = [propsheet::OK, propsheet::CANCEL, propsheet::APPLY];
+        for item in page.items.iter().filter(|it| !buttons.contains(&it.id)) {
             let r = item.rect;
             assert!(
                 r.x >= 6 + dx && r.right() <= CLIENT.0 - 6 + dx,
@@ -1596,7 +1631,7 @@ mod tests {
                 item.id
             );
             assert!(
-                r.y >= 28 && r.bottom() <= CLIENT.1 - 7,
+                r.y >= 28 && r.bottom() <= s.size().1 - 36,
                 "{}: {r:?}",
                 item.id
             );

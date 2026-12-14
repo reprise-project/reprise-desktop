@@ -35,6 +35,7 @@ use reprisekit::controls::hosted::Hosted;
 use reprisekit::controls::msgbox::Fields;
 use reprisekit::controls::remotepassword;
 use reprisekit::controls::{form, propsheet};
+use reprisekit::interface::Interface;
 use reprisekit::look::Paint;
 use reprisekit::look::widgets::page;
 use reprisekit::raster::{Canvas, Rect};
@@ -750,19 +751,22 @@ impl AccountsApp {
     fn row_pictures(&self, rows: &[User]) -> Vec<Canvas> {
         let px = self.forms.text.px(ROW_PX);
         rows.iter()
-            .map(|u| picture::of_user(&u.icon, u.you, px))
+            .map(|u| picture::of_user(u, self.interface(), px))
             .collect()
     }
 
-    /// The text size changed: the list's pictures and the sheet's are made again at their
-    /// grown sizes.
+    fn interface(&self) -> Interface {
+        reprisekit::interfaces::interface_of(&self.forms)
+    }
+
+    /// The text size or the interface changed: the list's pictures and the sheet's are made
+    /// again at their grown sizes.
     fn regrow(&mut self) {
         self.users.pictures = self.row_pictures(&self.users.rows);
         self.primed = false;
+        let interface = self.interface();
         if let Some(p) = &mut self.props {
-            p.regrow(self.forms.text, |u, px| {
-                picture::of_user(&u.icon, u.you, px)
-            });
+            p.regrow(self.forms.text, |u, px| picture::of_user(u, interface, px));
         }
     }
 
@@ -774,7 +778,7 @@ impl AccountsApp {
             return;
         };
         let px = self.forms.text.px(props::PREVIEW_PX);
-        let face = picture::of_user(&u.icon, u.you, px);
+        let face = picture::of_user(&u, self.interface(), px);
         let last = self.last_admin(uid);
         self.sheets += 1;
         let mut p = props::Props::new(u, face, last, self.forms.text);
@@ -1297,8 +1301,10 @@ impl App for AccountsApp {
 
     fn event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
         self.text = Some(ctx.text.clone());
-        let was = std::mem::replace(&mut self.forms, ctx.forms()).text;
-        if self.forms.text != was {
+        let was = std::mem::replace(&mut self.forms, ctx.forms());
+        if self.forms.text != was.text
+            || reprisekit::interfaces::interface_of(&was) != self.interface()
+        {
             self.regrow();
         }
         self.users
