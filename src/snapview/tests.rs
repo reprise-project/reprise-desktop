@@ -1452,9 +1452,44 @@ fn super_shift_arrows_shrink_only_a_window_too_large_for_the_other_output() {
     );
     assert_eq!(
         h.state.win(large).expect("window").frame_rect(),
-        crate::snap::carried(before, sw, tw),
-        "too wide for TEST-2: in proportion"
+        crate::snap::carried_frame(before, sw, tw),
+        "too wide for TEST-2: the width in proportion, the height kept"
     );
+}
+
+#[test]
+fn super_shift_arrow_round_trips_put_a_window_too_tall_for_the_other_output_back() {
+    let mut h = crate::harness::Harness::new();
+    let short = h.add_output("TEST-1", 1536, 864, Some((0, 0)));
+    let tall = h.add_output("TEST-2", 1440, 900, Some((1536, 0)));
+    h.dispatch();
+    let mut c = h.connect();
+    let w = h.map_toplevel(&mut c, "test.app", 944, 850).id;
+    h.state.move_to(w, 2005, 196);
+    h.roundtrip(&mut c);
+    h.state.focus_window(w);
+    let frame = |h: &crate::harness::Harness| h.state.win(w).expect("window").frame_rect();
+    let before = frame(&h);
+    let low = h.state.usable_area(Some(&short));
+    assert!(
+        before.height > low.height,
+        "too tall for TEST-1: {before:?}"
+    );
+    for round in 0..3 {
+        super_shift_arrow(&mut h, &mut c, KEY_LEFT);
+        let there = frame(&h);
+        assert!(
+            there.width == before.width && there.height <= low.height,
+            "round {round}: only the height shrinks on TEST-1: {there:?} in {low:?}"
+        );
+        super_shift_arrow(&mut h, &mut c, KEY_RIGHT);
+        assert_eq!(
+            frame(&h),
+            before,
+            "round {round}: back where it was on TEST-2"
+        );
+    }
+    assert!(h.state.layout_box(Some(&tall)).contains(before.x, before.y));
 }
 
 #[test]

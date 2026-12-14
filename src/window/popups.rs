@@ -53,14 +53,16 @@ impl State {
         self.window_for_surface(&root)
     }
 
-    /// Fits a popup's pending geometry to its positioner: a window's popups inside the area the
-    /// window fits to (the taskbar stacks above them), a panel's inside its output.
+    /// Fits a popup's pending geometry to its positioner: a window's popups inside the area of
+    /// the output under their anchor point (the taskbar stacks above them), a panel's inside its
+    /// output.
     pub fn unconstrain_popup(&self, popup: &PopupSurface) {
         let kind = PopupKind::Xdg(popup.clone());
+        let parent = get_popup_toplevel_coords(&kind);
+        let anchor = popup.with_pending_state(|s| s.positioner.get_anchor_point()) + parent;
         let bounds = find_popup_root_surface(&kind)
             .ok()
-            .and_then(|root| self.popup_bounds(&root));
-        let parent = get_popup_toplevel_coords(&kind);
+            .and_then(|root| self.popup_bounds(&root, anchor));
         popup.with_pending_state(|s| {
             s.geometry = match bounds {
                 Some((area, (ox, oy))) => {
@@ -75,16 +77,36 @@ impl State {
         });
     }
 
-    /// The layout rect a popup under `root` stays inside, and the layout point its offsets are
-    /// from.
-    fn popup_bounds(&self, root: &WlSurface) -> Option<(Rect, (i32, i32))> {
+    /// The layout rect a popup under `root` anchored at `anchor` (from the root's origin) stays
+    /// inside, and the layout point its offsets are from.
+    fn popup_bounds(
+        &self,
+        root: &WlSurface,
+        anchor: Point<i32, Logical>,
+    ) -> Option<(Rect, (i32, i32))> {
         if let Some(w) = self.window_for_surface(root) {
             let origin = self.win(w)?.client_origin();
-            let area = Some(self.fit_target(w))
-                .filter(|r| r.width > 0 && r.height > 0)
-                .unwrap_or_else(|| self.output_box_for_window(w));
+            let at = (origin.0 + anchor.x, origin.1 + anchor.y);
+            let area = Some(
+                self.anchor_area(w, at)
+                    .unwrap_or_else(|| self.fit_target(w)),
+            )
+            .filter(|r| r.width > 0 && r.height > 0)
+            .unwrap_or_else(|| self.output_box_for_window(w));
             return Some((area, origin));
         }
         self.layer_popup_bounds(root)
+    }
+
+    /// The usable area of the output under layout point `at`, for a popup of normal window `w`
+    /// anchored there; a fullscreen window's popups keep to the output it fills.
+    fn anchor_area(&self, w: WindowId, at: (i32, i32)) -> Option<Rect> {
+        if self.win(w)?.fullscreen || crate::console::remote_side(self) {
+            return None;
+        }
+        let out = self
+            .output_at(f64::from(at.0), f64::from(at.1))
+            .filter(|o| self.layout_box(Some(o)).contains(at.0, at.1))?;
+        Some(self.usable_area(Some(&out))).filter(|r| r.width > 0 && r.height > 0)
     }
 }

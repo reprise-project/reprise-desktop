@@ -839,6 +839,52 @@ fn menu_by_the_bar(
 }
 
 #[test]
+fn a_menu_anchored_on_the_part_of_a_window_over_the_next_screen_opens_there() {
+    use crate::raster::Rect;
+    use smithay::desktop::{PopupKind, PopupManager};
+    use wayland_protocols::xdg::shell::client::xdg_positioner::{
+        Anchor, ConstraintAdjustment, Gravity,
+    };
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let right = h.output("TEST-2", 1024, 768);
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    let win = h.state.win(t.id).unwrap();
+    let (cx, cy) = win.client_origin();
+    let (fx, fy) = (win.x, win.y);
+    h.state.move_to(t.id, 1024 - 250 + fx - cx, 200 + fy - cy);
+    h.dispatch();
+    let (cx, _) = h.state.win(t.id).unwrap().client_origin();
+    let pointer = 1024 + 20 - cx;
+    h.map_popup_with(&mut c, t, 100, 60, |p| {
+        p.set_anchor_rect(pointer, 50, 1, 1);
+        p.set_anchor(Anchor::TopLeft);
+        p.set_gravity(Gravity::BottomRight);
+        p.set_constraint_adjustment(
+            ConstraintAdjustment::FlipX
+                | ConstraintAdjustment::FlipY
+                | ConstraintAdjustment::SlideX
+                | ConstraintAdjustment::SlideY,
+        );
+    });
+    let win = h.state.win(t.id).unwrap();
+    let (cx, cy) = win.client_origin();
+    let open: Vec<_> = PopupManager::popups_for_surface(win.wl_surface()).collect();
+    let PopupKind::Xdg(popup) = &open[0].0 else {
+        panic!("an xdg popup");
+    };
+    let g = popup.with_pending_state(|s| s.geometry);
+    let menu = Rect::new(cx + g.loc.x, cy + g.loc.y, g.size.w, g.size.h);
+    assert_eq!(
+        (menu.x, menu.y),
+        (1024 + 20, 200 + 50),
+        "the menu opens at its anchor on TEST-2: {menu:?} in {:?}",
+        h.state.usable_area(Some(&right))
+    );
+}
+
+#[test]
 fn a_menu_dropping_onto_the_bottom_taskbar_opens_above_its_anchor() {
     let (menu, area) = menu_by_the_bar(reprisekit::taskbar::Edge::Bottom, false);
     assert!(area.height < 768, "the taskbar takes a strip: {area:?}");
