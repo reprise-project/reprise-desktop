@@ -226,7 +226,7 @@ pub struct ShellView {
     pub fields: Vec<Field>,
     /// The entry under the pointer ([`ShellView::hover`]), lit by a look that boxes its items.
     pub hot: Option<usize>,
-    /// The view lacks the focus: a look that boxes its items greys the selection.
+    /// The view lacks the keyboard: its selection is drawn dimmed.
     pub inactive: bool,
     /// The letters typed on the view in a row, for type-ahead.
     pub typed: crate::selection::TypeAhead,

@@ -166,7 +166,7 @@ fn a_cut_is_used_up_when_its_move_lands_and_a_copy_or_a_cut_left_in_place_is_not
 
 #[test]
 fn moving_out_the_only_subfolder_of_an_unopened_folder_takes_its_plus_away() {
-    // A tempdir's own name is hidden, which keeps it out of the Folders tree.
+    // A tempdir's default name is dotted, which the Folders tree hides.
     let t = tempfile::Builder::new()
         .prefix("tree")
         .tempdir()

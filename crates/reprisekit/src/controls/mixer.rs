@@ -410,10 +410,10 @@ pub enum Hit {
     Outside,
 }
 
-/// The layout's lengths at the text size: the columns, their text rows, the channels and the
-/// Advanced button grow with the text; the slots, the etched lines, the channel's width, the
-/// speakers and the thumbs keep their size. The check box and the scrollbar come from
-/// [`Theme::controls`].
+/// The layout's lengths at the text size: the columns, their text rows, the channels, the
+/// Advanced button and Glass's mute button with its speaker grow with the text; the slots, the
+/// etched lines, the channel's width, the balance speakers and the thumbs keep their size. The
+/// check box and the scrollbar come from [`Theme::controls`].
 #[derive(Clone, Copy, Debug)]
 struct Dims {
     u: TextUnits,
