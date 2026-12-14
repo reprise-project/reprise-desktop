@@ -1,10 +1,12 @@
 //! The toolbar under the menu bar: the sidebar button, Previous and Next with the page number
 //! field after them, and the zoom buttons. Each button but the sidebar's runs a menu row, greys
-//! with it and names it in its tip and to a screen reader.
+//! with it and names it in its tip and to a screen reader. Where the look draws a command bar
+//! ([`crate::cmdbar`]) there is no toolbar and the page field sits in the command bar.
 
 use super::*;
 use menu::{row, title};
 use repriseapp::menutools::{self, rebar_of};
+use reprisekit::access::ROOT;
 use reprisekit::access::accesskit::NodeId;
 use reprisekit::art::cmdglyph::{self, CmdGlyph};
 use reprisekit::art::viewsicon;
@@ -161,8 +163,12 @@ impl Viewer {
         }
     }
 
-    /// The toolbar's place under the menu bar, the page field among its buttons.
-    pub(crate) fn chrome(&self, ctx: &Ctx) -> Chrome {
+    /// The toolbar's place under the menu bar, the page field among its buttons; none where the
+    /// command bar stands in for it.
+    pub(crate) fn chrome(&self, ctx: &Ctx) -> Option<Chrome> {
+        if repriseapp::cmdbar::shown(&ctx.theme) {
+            return None;
+        }
         let cm = ctx.theme.controls();
         let rb = rebar_of(&cm);
         let top = menubar::bar_h(&cm);
@@ -171,6 +177,26 @@ impl Viewer {
         let px = ctx.theme.fonts.size_px;
         let mut buttons = toolbar::layout(&self.tools.bar, &ctx.text, px, band, &cm);
         let x = buttons.get(FIELD_AFTER).map_or(band.x, |b| b.right()) + FIELD_PAD;
+        let (field, count) = self.place_field(x, band, ctx);
+        let shift = count.right() + FIELD_PAD - x + FIELD_PAD;
+        for b in buttons.iter_mut().skip(FIELD_AFTER + 1) {
+            b.x += shift;
+        }
+        Some(Chrome {
+            rebar: r,
+            band,
+            buttons,
+            field,
+            count,
+            etch_y: r.bottom(),
+            bottom: r.bottom() + cm.rebar.closing,
+        })
+    }
+
+    /// The page field from `x` on and its "of N" label after it, both centred down `band`.
+    fn place_field(&self, x: i32, band: Rect, ctx: &Ctx) -> (updown::Layout, Rect) {
+        let cm = ctx.theme.controls();
+        let px = ctx.theme.fonts.size_px;
         let size = cm.text.len(updown::HEIGHT);
         let fy = band.y + (band.height - size) / 2;
         let field = updown::layout_for(
@@ -188,36 +214,49 @@ impl Viewer {
             count_w,
             band.height,
         );
-        let shift = count.right() + FIELD_PAD - x + FIELD_PAD;
-        for b in buttons.iter_mut().skip(FIELD_AFTER + 1) {
-            b.x += shift;
+        (field, count)
+    }
+
+    /// The width the command bar leaves for the page field and its label, with a pad each side.
+    pub(crate) fn field_room(&self, ctx: &Ctx) -> i32 {
+        let (_, count) = self.place_field(FIELD_PAD, Rect::default(), ctx);
+        count.right() + FIELD_PAD
+    }
+
+    /// The page field and its "of N" label: in the toolbar, or in the command bar's room.
+    pub(crate) fn page_field(&self, ctx: &Ctx) -> Option<(updown::Layout, Rect)> {
+        if let Some(ch) = self.chrome(ctx) {
+            return Some((ch.field, ch.count));
         }
-        Chrome {
-            rebar: r,
-            band,
-            buttons,
-            field,
-            count,
-            etch_y: r.bottom(),
-            bottom: r.bottom() + cm.rebar.closing,
-        }
+        let room = self.cmdbar_layout(ctx)?.room?;
+        Some(self.place_field(room.x + FIELD_PAD, room, ctx))
     }
 
     pub(crate) fn draw_toolbar(&self, c: &mut Canvas, ctx: &Ctx, paint: &Paint) {
-        let ch = self.chrome(ctx);
-        let (bar, px, band) = (&self.tools.bar, ctx.theme.fonts.size_px, ch.band);
-        rebar::draw(c, paint, &rebar_of(&ctx.theme.controls()), ch.rebar);
-        toolbar::draw(c, &ctx.text, paint, bar, band, &ch.buttons, px);
-        let caret = self.focus == Focus::Field;
-        updown::draw(c, &ctx.text, paint, &self.field, &ch.field, caret, None, px);
-        let ink = match self.doc.is_some() {
-            true => paint.cs.button_text,
-            false => paint.cs.gray_text,
+        if let Some(ch) = self.chrome(ctx) {
+            let (bar, px, band) = (&self.tools.bar, ctx.theme.fonts.size_px, ch.band);
+            rebar::draw(c, paint, &rebar_of(&ctx.theme.controls()), ch.rebar);
+            toolbar::draw(c, &ctx.text, paint, bar, band, &ch.buttons, px);
+            rebar::draw_closing_line(c, paint, 0, ctx.size.0, ch.etch_y);
+        }
+        let commands = self.cmdbar_layout(ctx);
+        if let Some(l) = &commands {
+            self.commands.draw(c, &ctx.text, &ctx.theme, l);
+        }
+        let Some((field, count)) = self.page_field(ctx) else {
+            return;
         };
-        let line = Rect::new(ch.count.x, ch.count.y, ch.count.width, ch.count.height);
+        let px = ctx.theme.fonts.size_px;
+        let caret = self.focus == Focus::Field;
+        updown::draw(c, &ctx.text, paint, &self.field, &field, caret, None, px);
+        let live = self.doc.is_some();
+        let ink = match (commands.is_some(), live) {
+            (true, _) => reprisekit::controls::commandbar::ink(paint, live),
+            (false, true) => paint.cs.button_text,
+            (false, false) => paint.cs.gray_text,
+        };
         ctx.text
-            .draw(c, line, &self.count_text(), false, ink, Align::Left, px);
-        rebar::draw_closing_line(c, paint, 0, ctx.size.0, ch.etch_y);
+            .draw(c, count, &self.count_text(), false, ink, Align::Left, px);
     }
 
     /// Button `i`'s name and key: its row's, or the sidebar's.
@@ -243,44 +282,55 @@ impl Viewer {
         (self.tools).draw_tip(c, ctx, self.client(ctx), |i| self.tip_text(i));
     }
 
-    /// The toolbar's buttons and the page field; returns the field's node.
-    pub(crate) fn access_toolbar(&self, tree: &mut Tree, ctx: &Ctx) -> NodeId {
-        let ch = self.chrome(ctx);
-        let names: Vec<String> = (0..BUTTONS.len())
-            .map(|i| self.button_name(i).map(|(n, _)| n).unwrap_or_default())
-            .collect();
-        let bar = toolbar::access(
-            &self.tools.bar,
-            ch.rebar,
-            &ch.buttons,
-            &names,
-            tree,
-            reprisekit::access::ROOT,
-            "toolbar",
-        );
+    /// The toolbar's buttons, or the command bar, and the page field; returns the bar's focused
+    /// command and the field's node.
+    pub(crate) fn access_toolbar(
+        &self,
+        tree: &mut Tree,
+        ctx: &Ctx,
+    ) -> (Option<NodeId>, Option<NodeId>) {
+        let (parent, command) = match (self.chrome(ctx), self.cmdbar_layout(ctx)) {
+            (Some(ch), _) => {
+                let names: Vec<String> = (0..BUTTONS.len())
+                    .map(|i| self.button_name(i).map(|(n, _)| n).unwrap_or_default())
+                    .collect();
+                let bar = toolbar::access(
+                    &self.tools.bar,
+                    ch.rebar,
+                    &ch.buttons,
+                    &names,
+                    tree,
+                    ROOT,
+                    "toolbar",
+                );
+                (bar, None)
+            }
+            (None, Some(l)) => (ROOT, self.commands.access(&l, tree, ROOT)),
+            (None, None) => (ROOT, None),
+        };
         let px = ctx.theme.fonts.size_px;
-        updown::access(&self.field, &ch.field, &ctx.text, px, tree, bar, "page")
+        let field = (self.page_field(ctx))
+            .map(|(f, _)| updown::access(&self.field, &f, &ctx.text, px, tree, parent, "page"));
+        (command, field)
     }
 
     /// The pointer moved to `(x, y)`: the hot button and the tip's rest follow it. Whether the
     /// toolbar changed and whether a tip waits on ticks.
     pub(crate) fn toolbar_motion(&mut self, x: i32, y: i32, ctx: &Ctx) -> (bool, bool) {
-        let ch = self.chrome(ctx);
-        let on = toolbar::hit(&self.tools.bar, &ch.buttons, x, y);
+        let on = (self.chrome(ctx)).and_then(|ch| toolbar::hit(&self.tools.bar, &ch.buttons, x, y));
         self.tools.motion(on, (x, y))
     }
 
-    /// A left press on the toolbar: a button held until its release, or the page field. `None`
-    /// when the press is not on the chrome.
+    /// A left press on the toolbar or the page field: a button held until its release, or the
+    /// field. `None` when the press is on neither.
     pub(crate) fn toolbar_press(&mut self, x: i32, y: i32, ctx: &Ctx) -> Option<Reply> {
-        let ch = self.chrome(ctx);
-        if !(y >= ch.rebar.y && y < ch.bottom) {
-            return None;
-        }
-        let up = self.hide_tip();
-        if self.field.enabled {
+        let ch = (self.chrome(ctx)).filter(|ch| y >= ch.rebar.y && y < ch.bottom);
+        let up = ch.is_some() && self.hide_tip();
+        if self.field.enabled
+            && let Some((field, _)) = self.page_field(ctx)
+        {
             let px = ctx.theme.fonts.size_px;
-            match updown::hit(&self.field, &ch.field, x, y, &ctx.text, px) {
+            match updown::hit(&self.field, &field, x, y, &ctx.text, px) {
                 Some(updown::Hit::Up) => return Some(self.field_step(1, ctx)),
                 Some(updown::Hit::Down) => return Some(self.field_step(-1, ctx)),
                 Some(updown::Hit::Edit(at)) => {
@@ -291,15 +341,14 @@ impl Viewer {
                 None => {}
             }
         }
-        let hit = toolbar::hit(&self.tools.bar, &ch.buttons, x, y);
+        let hit = toolbar::hit(&self.tools.bar, &ch?.buttons, x, y);
         Some(self.tools.press(hit, up))
     }
 
     /// The left button let go: a held button acts when the pointer is still on it.
     pub(crate) fn toolbar_release(&mut self, x: i32, y: i32, ctx: &Ctx) -> Option<Reply> {
         let held = self.tools.release()?;
-        let ch = self.chrome(ctx);
-        let on = toolbar::hit(&self.tools.bar, &ch.buttons, x, y);
+        let on = (self.chrome(ctx)).and_then(|ch| toolbar::hit(&self.tools.bar, &ch.buttons, x, y));
         let action = BUTTONS.get(held).copied().flatten().map(|(_, a, _)| a);
         Some(match (on == Some(held), action) {
             (true, Some(Action::Row(t, r))) => Reply {

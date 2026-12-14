@@ -445,6 +445,7 @@ impl FileDlg {
                 views: None,
                 pane: None,
                 help: None,
+                room: None,
             },
             pane,
             tree: pane.map(|bl| treeview::layout_without_text(&self.chrome.tree, bl.body, &cm)),

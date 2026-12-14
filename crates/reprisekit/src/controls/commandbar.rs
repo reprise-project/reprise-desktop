@@ -97,6 +97,8 @@ pub enum RightItem {
     /// Shows or hides the preview pane; held down while it shows ([`Commandbar::pane_shown`]).
     PreviewPane,
     Help,
+    /// A gap this many px wide that the host draws its own control into ([`Layout::room`]).
+    Room(i32),
 }
 
 /// A part of the bar a press or a key lands on.
@@ -157,6 +159,8 @@ pub struct Layout {
     pub views: Option<(Rect, Rect)>,
     pub pane: Option<Rect>,
     pub help: Option<Rect>,
+    /// The [`RightItem::Room`] gap, the bar's full height.
+    pub room: Option<Rect>,
 }
 
 impl Commandbar {
@@ -269,7 +273,7 @@ pub fn layout(
     let box_h = u.len(BOX_H).min(r.height);
     let y = r.y + u.len(BOX_TOP).min(r.height - box_h);
     let mut right = r.right() - u.len(TRAIL);
-    let (mut views, mut pane, mut help) = (None, None, None);
+    let (mut views, mut pane, mut help, mut room) = (None, None, None, None);
     for item in bar.right.iter().rev() {
         match item {
             RightItem::PreviewPane => {
@@ -285,6 +289,10 @@ pub fn layout(
                 let drop = Rect::new(right, y, u.len(DROP_W), box_h);
                 right -= u.len(VIEWS_W);
                 views = Some((Rect::new(right, y, u.len(VIEWS_W), box_h), drop));
+            }
+            RightItem::Room(w) => {
+                right -= w;
+                room = Some(Rect::new(right, r.y, *w, r.height));
             }
         }
         right -= u.len(CLEAR);
@@ -323,6 +331,7 @@ pub fn layout(
         views,
         pane,
         help,
+        room,
     }
 }
 
@@ -415,7 +424,8 @@ fn held_ink(p: &Paint, state: State) -> Option<Color> {
         .flatten()
 }
 
-fn ink(p: &Paint, enabled: bool) -> Color {
+/// The ink of text on the bar, live or greyed, for a label a host draws into [`Layout::room`].
+pub fn ink(p: &Paint, enabled: bool) -> Color {
     let state = if enabled {
         State::Normal
     } else {
@@ -1038,6 +1048,20 @@ mod tests {
         access(&bar, &l, &mut t, access::ROOT, "bar");
         let toggled = t.nodes().find_map(|(_, n)| n.toggled());
         assert_eq!(toggled, Some(accesskit::Toggled::True));
+    }
+
+    #[test]
+    fn a_room_holds_its_width_before_help_and_the_commands_fold_short_of_it() {
+        let mut bar = sample();
+        bar.right = vec![RightItem::Room(120), RightItem::Help];
+        let l = laid(&bar, 700, &ControlMetrics::CLASSIC);
+        let (room, help) = (l.room.expect("a room"), l.help.unwrap());
+        assert_eq!(room, Rect::new(help.x - CLEAR - 120, 0, 120, HEIGHT));
+        assert_eq!(hit(&bar, &l, room.x + 60, 10), None, "the host's part");
+        let need = l.items[1].drop.unwrap().right() + MORE_W;
+        let narrow = laid(&bar, need + 700 - room.x + CLEAR, &ControlMetrics::CLASSIC);
+        assert_eq!(narrow.items.len(), 2, "New folder folds before the room");
+        assert_eq!(narrow.more.unwrap().right() + CLEAR, narrow.room.unwrap().x);
     }
 
     #[test]

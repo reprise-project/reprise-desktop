@@ -32,6 +32,16 @@ menu-fit-width = Fit &Width
 menu-status-bar = &Status Bar
 menu-about = &About Document Viewer
 
+## The command bar
+command-file = File
+command-print = Print
+command-previous = Previous
+command-next = Next
+command-zoom = Zoom
+command-view = View
+# A check row in the File command's menu: the menu bar stays shown.
+command-menu-bar = &Menu Bar
+
 ## The toolbar
 button-sidebar = Sidebar
 # Right of the page number field: how many pages there are, plain digits.

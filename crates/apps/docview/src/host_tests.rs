@@ -208,7 +208,7 @@ fn previous_and_next_draw_reprise_s_page_glyphs_and_grey_apart_from_live() {
             .count()
     };
     let c = settle(&mut v, &mut ctx, 1);
-    let b = v.chrome(&ctx).buttons;
+    let b = v.chrome(&ctx).unwrap().buttons;
     let live_next = tinted(&c, b[3]);
     assert_eq!(tinted(&c, b[2]), 0, "a greyed Previous draws in greys");
     assert!(
@@ -1563,10 +1563,10 @@ fn the_toolbar_buttons_stay_put_when_a_document_opens() {
     let mut ctx = test_ctx();
     let mut v = unopened();
     settle(&mut v, &mut ctx, 1);
-    let before = v.chrome(&ctx).buttons;
+    let before = v.chrome(&ctx).unwrap().buttons;
     let mut v = opened(fixture::pages(&[(612, 792); 3]));
     settle(&mut v, &mut ctx, 1);
-    assert_eq!(v.chrome(&ctx).buttons, before);
+    assert_eq!(v.chrome(&ctx).unwrap().buttons, before);
 }
 
 #[test]
@@ -2002,4 +2002,222 @@ fn help_about_opens_the_about_box_and_esc_closes_it() {
         v.children().iter().all(|k| k.id != about),
         "Esc closes the About box"
     );
+}
+
+mod glass {
+    use super::*;
+    use reprisekit::controls::commandbar::Hit;
+    use reprisekit::glass::Style;
+
+    fn glass_ctx(style: Style) -> Ctx {
+        let mut ctx = test_ctx();
+        let g = reprisekit::glass::Settings {
+            style,
+            ..Default::default()
+        };
+        ctx.theme =
+            reprisekit::interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
+        ctx.size = (640, 480);
+        ctx
+    }
+
+    fn middle(r: Rect) -> (i32, i32) {
+        (r.x + r.width / 2, r.y + r.height / 2)
+    }
+
+    fn command_at(v: &Viewer, i: usize, ctx: &Ctx) -> (i32, i32) {
+        middle(v.cmdbar_layout(ctx).unwrap().items[i].main)
+    }
+
+    fn letter(ch: char, alt: bool) -> Event {
+        let mods = Mods {
+            alt,
+            ..Mods::default()
+        };
+        Event::Key(KeyInput {
+            sym: u32::from(ch),
+            utf8: Some(ch.to_string()),
+            mods,
+            edit: None,
+        })
+    }
+
+    fn alt_tap(v: &mut Viewer, ctx: &mut Ctx) {
+        let alt = KeyInput {
+            sym: keysym::ALT_L,
+            utf8: None,
+            mods: Mods::default(),
+            edit: None,
+        };
+        v.event(MAIN, Event::Key(alt.clone()), ctx);
+        v.event(MAIN, Event::KeyUp(alt), ctx);
+    }
+
+    fn focused(v: &mut Viewer, ctx: &Ctx) -> Option<String> {
+        let mut tree = Tree::window("", ctx.size);
+        v.access(MAIN, &mut tree, ctx);
+        let id = tree.focus();
+        tree.get(id).and_then(|n| n.label().map(str::to_owned))
+    }
+
+    #[test]
+    fn the_command_bar_and_its_page_field_stand_in_for_the_toolbar_under_glass_and_onyx() {
+        for style in Style::ALL {
+            let mut v = opened(fixture::pages(&[(612, 792); 3]));
+            let mut ctx = glass_ctx(style);
+            settle(&mut v, &mut ctx, 1);
+            assert!(v.chrome(&ctx).is_none(), "{style:?}: no toolbar");
+            assert!(!v.menu_shown(&ctx), "{style:?}: the menu bar waits for Alt");
+            let l = v.cmdbar_layout(&ctx).expect("a command bar");
+            assert_eq!(l.bar.y, 0, "the command bar tops the window");
+            assert_eq!(v.middle(&ctx).y, l.bar.bottom(), "the pages start under it");
+            let labels: Vec<&str> = (v.commands.bar.left.iter())
+                .map(|c| c.label.as_str())
+                .collect();
+            assert_eq!(
+                labels,
+                ["File", "Print", "Previous", "Next", "Zoom", "View"]
+            );
+            assert_eq!(l.items.len(), 6, "every command shows at 640 px");
+            let (field, count) = v.page_field(&ctx).expect("the page field");
+            let room = l.room.expect("room for the page field");
+            assert!(
+                room.x < field.field.x && count.right() <= room.right(),
+                "{style:?}: the page field sits in the bar's right end, {room:?} {field:?} {count:?}"
+            );
+            assert!(l.bar.y < field.field.y && field.field.bottom() < l.bar.bottom());
+        }
+        let mut v = opened(fixture::pages(&[(612, 792); 3]));
+        for i in [Interface::Classic, Interface::Blue] {
+            let mut ctx = test_ctx();
+            ctx.theme = reprisekit::interfaces::theme_for(i);
+            settle(&mut v, &mut ctx, 1);
+            assert!(v.chrome(&ctx).is_some(), "{i:?} keeps its toolbar");
+            assert!(v.cmdbar_layout(&ctx).is_none() && v.menu_shown(&ctx));
+            let ch = v.chrome(&ctx).unwrap();
+            assert_eq!(v.page_field(&ctx), Some((ch.field, ch.count)));
+        }
+    }
+
+    #[test]
+    fn previous_and_next_run_their_rows_and_zoom_and_view_open_their_menus() {
+        let mut v = opened(fixture::pages(&[(612, 792); 5]));
+        let mut ctx = glass_ctx(Style::Glass);
+        settle(&mut v, &mut ctx, 1);
+        let at = command_at(&v, 3, &ctx);
+        click(&mut v, at, 0, &mut ctx);
+        assert_eq!(v.current, 1, "Next");
+        let at = command_at(&v, 2, &ctx);
+        click(&mut v, at, 500, &mut ctx);
+        assert_eq!(v.current, 0, "Previous");
+        let at = command_at(&v, 4, &ctx);
+        click(&mut v, at, 1000, &mut ctx);
+        assert!(v.popup(MAIN, &ctx).is_some(), "Zoom opens its menu");
+        assert_eq!(v.commands.bar.pressed, Some(Hit::Item(4)), "shown held");
+        v.event(MAIN, letter('e', false), &mut ctx);
+        assert_eq!(v.zoom, Zoom::Page, "Fit Page");
+        assert!(v.popup(MAIN, &ctx).is_none());
+        assert_eq!(v.commands.bar.pressed, None, "let go once the menu closes");
+        let at = command_at(&v, 5, &ctx);
+        click(&mut v, at, 1500, &mut ctx);
+        v.event(MAIN, letter('g', false), &mut ctx);
+        assert_eq!(v.focus, Focus::Field, "View > Go to Page");
+        let drop = v.cmdbar_layout(&ctx).unwrap().items[1]
+            .drop
+            .expect("Print splits");
+        click(&mut v, middle(drop), 2000, &mut ctx);
+        assert!(v.popup(MAIN, &ctx).is_some(), "Print's drop opens its menu");
+        assert_eq!(v.commands.bar.pressed, Some(Hit::ItemDrop(1)));
+    }
+
+    #[test]
+    fn alt_shows_the_menu_bar_and_file_menu_bar_keeps_it_shown() {
+        let mut v = opened(fixture::pages(&[(612, 792); 2]));
+        let mut ctx = glass_ctx(Style::Onyx);
+        settle(&mut v, &mut ctx, 1);
+        let pages = v.middle(&ctx);
+        alt_tap(&mut v, &mut ctx);
+        assert!(v.menu_shown(&ctx));
+        assert_eq!(v.bar.active, Some(0), "File is lit");
+        let row = reprisekit::controls::menubar::bar_h(&ctx.theme.controls());
+        assert_eq!(v.cmdbar_layout(&ctx).unwrap().bar.y, row);
+        assert_eq!(v.middle(&ctx).y, pages.y + row, "the pages move down");
+        alt_tap(&mut v, &mut ctx);
+        assert!(!v.menu_shown(&ctx));
+        assert_eq!(v.middle(&ctx), pages);
+        let at = command_at(&v, 0, &ctx);
+        click(&mut v, at, 0, &mut ctx);
+        v.event(MAIN, letter('m', false), &mut ctx);
+        assert!(v.popup(MAIN, &ctx).is_none(), "Menu Bar closes the menu");
+        assert!(v.menu_shown(&ctx), "and keeps the bar shown");
+        let at = command_at(&v, 0, &ctx);
+        click(&mut v, at, 500, &mut ctx);
+        v.event(MAIN, letter('m', false), &mut ctx);
+        assert!(!v.menu_shown(&ctx), "Menu Bar again hides it");
+    }
+
+    #[test]
+    fn tab_walks_the_pages_the_command_bar_and_the_page_field() {
+        let mut v = opened(fixture::pages(&[(612, 792); 5]));
+        let mut ctx = glass_ctx(Style::Glass);
+        settle(&mut v, &mut ctx, 1);
+        key(&mut v, keysym::TAB, false, &mut ctx);
+        assert_eq!(v.focus, Focus::Commands);
+        assert_eq!(v.commands.bar.focus, Some(Hit::Item(0)));
+        assert_eq!(focused(&mut v, &ctx).as_deref(), Some("File"));
+        key(&mut v, keysym::RIGHT, false, &mut ctx);
+        assert_eq!(
+            v.commands.bar.focus,
+            Some(Hit::Item(1)),
+            "Right walks the bar"
+        );
+        assert_eq!(v.current, 0, "and leaves the pages be");
+        key(&mut v, keysym::TAB, false, &mut ctx);
+        assert_eq!((v.focus, v.commands.bar.focus), (Focus::Field, None));
+        typed(&mut v, "4", &mut ctx);
+        key(&mut v, keysym::RETURN, false, &mut ctx);
+        assert_eq!((v.current, v.focus), (3, Focus::Pages));
+        key(&mut v, keysym::TAB, false, &mut ctx);
+        key(&mut v, keysym::ESCAPE, false, &mut ctx);
+        assert_eq!(v.focus, Focus::Pages, "Escape hands the keyboard back");
+        key(&mut v, keysym::RIGHT, false, &mut ctx);
+        assert_eq!(v.current, 4, "the pages have the arrows again");
+        let (field, _) = v.page_field(&ctx).unwrap();
+        click(&mut v, middle(field.field), 0, &mut ctx);
+        assert_eq!(v.focus, Focus::Field, "a click in the field");
+    }
+
+    #[test]
+    fn print_and_the_page_commands_grey_without_a_document() {
+        let mut v = unopened();
+        v.sync_menus();
+        let live: Vec<bool> = v.commands.bar.left.iter().map(|c| c.enabled).collect();
+        assert_eq!(
+            live,
+            [true, false, false, false, true, true],
+            "menus always open"
+        );
+    }
+
+    #[test]
+    fn the_command_bar_is_pinned_per_style_and_scale() {
+        reprisekit::pins::fonts();
+        let mut got = Vec::new();
+        for style in Style::ALL {
+            for s in [1, 2] {
+                let mut v = opened(fixture::pages(&[(200, 100), (100, 300)]));
+                let mut ctx = glass_ctx(style);
+                settle(&mut v, &mut ctx, s);
+                let at = command_at(&v, 3, &ctx);
+                pointer(&mut v, PointerInput::Motion { x: at.0, y: at.1 }, &mut ctx);
+                let c = settle(&mut v, &mut ctx, s);
+                got.push((format!("{style:?}@{s}"), fnv(&c)));
+                alt_tap(&mut v, &mut ctx);
+                let c = settle(&mut v, &mut ctx, s);
+                got.push((format!("{style:?}@{s} menu bar"), fnv(&c)));
+            }
+        }
+        let file = reprisekit::crate_dir!().join("tests/pins/command_bar.txt");
+        reprisekit::pins::check_file(&file, &got);
+    }
 }
