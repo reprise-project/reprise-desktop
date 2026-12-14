@@ -6,7 +6,8 @@
 //! batch ([`crate::ops::put_in_with`]). A Yes replaces only what the prompt
 //! showed: each clash keeps a [`Seen`], and a file that changed since is not
 //! replaced but numbered past. Keep both puts the item last in the batch, numbered past every
-//! name taken by then ("a (2).txt").
+//! name taken by then ("a (2).txt"); on a file inside a merge, it puts that file beside the one
+//! there, numbered past it.
 //!
 //! A copy into its own folder never asks ("Copy of x"); nor do shortcuts and
 //! launchers, which number past a taken name.
@@ -15,7 +16,7 @@
 //! file it replaces to the bin first ([`crate::trash::restore_over`]).
 
 use crate::ops::DropOp;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -101,11 +102,14 @@ pub struct Found {
 
 /// What a Yes puts an item over: what held its name as the prompt saw it and, for a folder
 /// merge, the files inside answered Yes, by path under the folder. A clashing file inside that is
-/// not listed stays, and the incoming one is left where it was.
+/// not listed stays, and the incoming one is left where it was, unless `beside` lists it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Replacing {
     pub seen: Seen,
     pub files: BTreeMap<PathBuf, Seen>,
+    /// The files inside a merge answered Keep both, by path under the folder: each lands beside
+    /// the file there, numbered past its name.
+    pub beside: BTreeSet<PathBuf>,
 }
 
 /// Whether a put asks before it lands. `same_dir`: a put into the source's own
@@ -283,6 +287,7 @@ impl Asker {
                 Some(f) if all => Verdict::Replace(Replacing {
                     seen: f.seen,
                     files: f.inside.iter().cloned().collect(),
+                    beside: BTreeSet::new(),
                 }),
                 Some(_) => break,
             });
@@ -343,12 +348,14 @@ impl Asker {
             (None, _) if found.inside.is_empty() => this.decide(Verdict::Replace(Replacing {
                 seen: found.seen,
                 files: BTreeMap::new(),
+                beside: BTreeSet::new(),
             })),
             (None, _) => Asker {
                 merging: Some((
                     Replacing {
                         seen: found.seen,
                         files: BTreeMap::new(),
+                        beside: BTreeSet::new(),
                     },
                     0,
                 )),
@@ -376,10 +383,17 @@ impl Asker {
         self.step()
     }
 
-    /// Keep both: the item asked about is put beside what holds its name ([`Verdict::Beside`]).
-    /// Asked about a file inside a merge, it answers No.
+    /// Keep both: the item asked about is put beside what holds its name ([`Verdict::Beside`]),
+    /// or a file inside a merge beside the file there ([`Replacing::beside`]).
     pub fn keep_both(&mut self) -> Step {
-        if self.merging.is_some() || self.cancelled || self.asking().is_none() {
+        if self.cancelled || self.asking().is_none() {
+            return self.step();
+        }
+        if let Some((merge, k)) = &mut self.merging {
+            let path = self.clashes[self.verdicts.len()]
+                .as_ref()
+                .map(|f| f.inside[*k].0.clone());
+            merge.beside.extend(path);
             return self.answer(Answer::No);
         }
         let this = std::mem::replace(self, Asker::new(Vec::new()));
@@ -455,6 +469,7 @@ mod tests {
             dir: false,
         },
         files: BTreeMap::new(),
+        beside: BTreeSet::new(),
     });
 
     /// A folder clash whose merge would put files `names` over files.
@@ -484,6 +499,7 @@ mod tests {
                 .iter()
                 .map(|n| (PathBuf::from(n), Seen::default()))
                 .collect(),
+            beside: BTreeSet::new(),
         })
     }
 
@@ -631,6 +647,25 @@ mod tests {
             a.answer(Answer::No),
             Step::Done(vec![Verdict::Beside, Verdict::Skip])
         );
+    }
+
+    /// Keep both on a file inside a merge lists it to land beside the file there, and the merge
+    /// asks on about the next file.
+    #[test]
+    fn keep_both_inside_a_merge_puts_that_file_beside() {
+        let mut a = Asker::new(vec![merging(&["a.txt", "q1/b.txt"]), c(Clash::File)]);
+        a.answer(Answer::Yes);
+        assert_eq!(a.keep_both(), ask(0, Clash::File, Some("q1/b.txt")));
+        assert_eq!(a.answer(Answer::Yes), ask(1, Clash::File, None));
+        let Step::Done(v) = a.answer(Answer::No) else {
+            panic!("all asked");
+        };
+        let Verdict::Replace(r) = &v[0] else {
+            panic!("the folder merges: {v:?}");
+        };
+        assert_eq!(r.files.keys().collect::<Vec<_>>(), [Path::new("q1/b.txt")]);
+        assert_eq!(r.beside, BTreeSet::from([PathBuf::from("a.txt")]));
+        assert_eq!(v[1], Verdict::Skip);
     }
 
     /// A folder's Yes asks about each file inside it the merge would put over a file, and only

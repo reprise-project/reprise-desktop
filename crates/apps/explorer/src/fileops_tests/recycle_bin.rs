@@ -781,6 +781,10 @@ fn restore_onto_a_folder_merges_asking_about_each_clashing_file() {
         matches!(ex.dialog(), Some(Dialog::Replace(r)) if r.fields.folder.as_deref() == Some("D")),
         "the file inside names the folder 'D'"
     );
+    assert!(
+        matches!(ex.dialog(), Some(Dialog::Replace(r)) if !r.fields.keep_both),
+        "a file inside a restore's merge offers no Keep both"
+    );
     ex.dialog_event(key_event_alt('y'), &mut ctx);
     assert!(ex.dialog().is_none());
     ex.finish_puts(&mut ctx);
@@ -930,7 +934,7 @@ fn a_yes_on_a_restore_whose_clash_changed_since_replaces_nothing() {
     ex.run(Command::Restore, &mut ctx);
     assert!(asked(&ex).is_some());
     std::fs::write(dir.join("a.txt"), "saved again since").expect("write");
-    ex.dialog_event(key_event_alt('r'), &mut ctx);
+    ex.dialog_event(key_event_alt('y'), &mut ctx);
     ex.finish_puts(&mut ctx);
 
     assert_eq!(read(&dir.join("a.txt")), "saved again since");
@@ -955,7 +959,7 @@ fn undoing_a_restore_over_an_edited_file_says_it_changed_since_it_was_restored()
     let (dir, mut ex) = bin_under_new_files(home.path(), &[("a.txt", "old a")], &mut ctx);
     ex.run(Command::Restore, &mut ctx);
     assert!(asked(&ex).is_some());
-    ex.dialog_event(key_event_alt('r'), &mut ctx);
+    ex.dialog_event(key_event_alt('y'), &mut ctx);
     ex.finish_puts(&mut ctx);
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::Restore));
     std::fs::write(dir.join("a.txt"), "old a, edited since").expect("write");

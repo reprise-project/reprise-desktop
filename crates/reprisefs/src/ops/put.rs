@@ -11,7 +11,7 @@ use crate::progress::{Decision, shown_as};
 use crate::replace::{Replacing, Seen};
 use crate::trash::Placed;
 use crate::undo::{FileId, MergeStep};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{CStr, CString, OsStr, OsString};
 use std::io;
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd};
@@ -1188,15 +1188,15 @@ fn is_itself(src: &Path, from: &std::fs::Metadata, dest: &std::fs::Metadata) -> 
 /// A file lands only over `expect` (device and inode), the file the
 /// prompt asked about; anything else there by then stays, and the file
 /// lands numbered beside it ([`swap_in`]). A merge puts a file over one
-/// inside only as `files` lists it ([`Replacing::files`]).
+/// inside only as `files` lists it ([`Replacing::files`]), and beside one as `beside` lists it.
 fn replace_into(
     src: &Path,
     dest: &Path,
     moving: bool,
-    expect: (u64, u64),
-    files: &BTreeMap<PathBuf, Seen>,
+    over: &Replacing,
     stop: &AtomicBool,
 ) -> Result<(Swap, LeftOut), PutError> {
+    let (expect, files) = (over.seen.id(), &over.files);
     let from = source_meta(src, moving)?;
     let to = std::fs::symlink_metadata(dest)?;
     if is_itself(src, &from, &to) {
@@ -1219,7 +1219,10 @@ fn replace_into(
                 refuse_stuck_original(src)?;
             }
             preflight_merge(src, Some(dest), moving, crossing, 0)?;
-            let run = &mut Merging::default();
+            let run = &mut Merging {
+                beside: over.beside.clone(),
+                ..Merging::default()
+            };
             let id = id_of(&from);
             let ids = (id, id_of(&to));
             let top = (files, Path::new(""));
@@ -1548,6 +1551,32 @@ fn merge_held(
                     left = merge_held((inner, gone), into, moving, (files, &under), stop, run)?;
                     kept = moving && std::fs::symlink_metadata(&from).is_ok();
                 }
+                Ok(there) if !kind.is_dir() && !there.is_dir() && run.beside.contains(&under) => {
+                    let land = |to: &Path| -> io::Result<LeftOut> {
+                        go_on(stop)?;
+                        if moving {
+                            return crate::trash::move_whole_until(&from, to, stop);
+                        }
+                        if kind.is_symlink() {
+                            std::os::unix::fs::symlink(std::fs::read_link(&from)?, to)?;
+                        } else {
+                            let copy = |part: &Part| copy_new(&from, Top::is(&meta), part);
+                            land_part(to, copy, |_| Ok(()), stop)?;
+                        }
+                        Ok(LeftOut::default())
+                    };
+                    let landed =
+                        at_free_name(&dest.at(OsStr::new("")), name.as_os_str(), false, |to| {
+                            left = land(to)?;
+                            Ok(())
+                        })?;
+                    log::info!(
+                        "reprisefs: merge keeps {} with {} beside it",
+                        shown_to.display(),
+                        landed.to_string_lossy()
+                    );
+                    kept = !left.is_empty();
+                }
                 Ok(there) if !kind.is_dir() && !there.is_dir() => {
                     let answered = run.put_back.get(&under).or(files.get(&under));
                     let Some(seen) = answered.filter(|seen| seen.still(&to)) else {
@@ -1666,6 +1695,8 @@ struct Merging {
     /// Files a restore sent to the bin and took back after the one coming in failed, as they are
     /// now, by path under the top: a Retry puts the file over them as their Yes did.
     put_back: BTreeMap<PathBuf, Seen>,
+    /// Files inside answered Keep both, by path under the top ([`Replacing::beside`]).
+    beside: BTreeSet<PathBuf>,
 }
 
 /// What a Restore's merge did, for its Undo ([`crate::undo::Undoable::Merged`]): what it did at
@@ -2210,7 +2241,7 @@ pub(crate) fn put_in_until(
         DropOp::Move if !is_app => {
             let dest = dir.join(&file_name);
             let mut landed = if let Some(r) = over(&dest, true) {
-                let (swap, left) = replace_into(src, &dest, true, r.seen.id(), &r.files, stop)?;
+                let (swap, left) = replace_into(src, &dest, true, r, stop)?;
                 landing(swap, file_name).leaving(left)
             } else {
                 // Never `fs::rename` straight over the destination: that
@@ -2247,7 +2278,7 @@ pub(crate) fn put_in_until(
                 && let Some(r) = over(&dir.join(&name), false)
             {
                 let dest = dir.join(&name);
-                let (swap, left) = replace_into(src, &dest, false, r.seen.id(), &r.files, stop)?;
+                let (swap, left) = replace_into(src, &dest, false, r, stop)?;
                 return Ok(landing(swap, name).leaving(left));
             }
             if is_app {

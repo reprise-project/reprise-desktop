@@ -430,11 +430,23 @@ impl TreeView {
         rows.iter().position(|r| &r.path == sel)
     }
 
+    /// Scroll the selected row into view, and sideways to its icon and the start of its label
+    /// when either is out of view: the row then starts at the body's left edge, its expander first.
     pub fn follow(&mut self, lay: &Layout) {
         let rows = self.visible();
         let mut top = self.top;
         if let Some(i) = self.selected_row(&rows) {
             scroll_into_view(&mut top, i, lay.rows);
+            let depth = rows[i].depth;
+            let from = self.expander(lay, &rows, i).map_or_else(
+                || self.icon_x(depth, lay.icon),
+                |e| e.x - lay.body.x + self.left_in(lay),
+            );
+            let to = self.label_x(depth, lay.icon, lay.bare) + lay.icon;
+            let left = self.left_in(lay);
+            if lay.content_w > 0 && (from < left || to > left + lay.body.width) {
+                self.left = scrollbar::held(from, lay.body.width, lay.content_w);
+            }
         }
         self.set_top(top.min(self.max_top(lay)));
     }

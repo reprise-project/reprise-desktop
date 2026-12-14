@@ -669,6 +669,7 @@ mod tests {
             replace: seen.map(|seen| crate::replace::Replacing {
                 seen,
                 files: Default::default(),
+                beside: Default::default(),
             }),
             ..item(src, op)
         };
@@ -982,6 +983,7 @@ mod tests {
             replace: Some(crate::replace::Replacing {
                 seen,
                 files: Default::default(),
+                beside: Default::default(),
             }),
             ..item(src.clone(), DropOp::Copy)
         };
@@ -1756,6 +1758,7 @@ mod tests {
                     crate::replace::Replacing {
                         seen,
                         files: Default::default(),
+                        beside: Default::default(),
                     }
                 }),
                 ..item(src.join("x.txt"), op)
@@ -1846,6 +1849,7 @@ mod tests {
                     crate::replace::Replacing {
                         seen,
                         files: Default::default(),
+                        beside: Default::default(),
                     }
                 }),
                 ..item(src.join("x.txt"), op)
@@ -2064,6 +2068,7 @@ mod tests {
                     crate::replace::Replacing {
                         seen,
                         files: Default::default(),
+                        beside: Default::default(),
                     }
                 }),
                 ..item(src.join("F"), op)

@@ -2,10 +2,9 @@
 //! folder already holds. Confirm File Replace shows the file that is
 //! there and the one coming in, each with its icon, size and date;
 //! Confirm Folder Replace says the folders merge. A batch of several
-//! items answers Yes, Yes to All, Skip or Cancel; a single file Replace,
-//! Skip or Cancel, and a single folder Yes, Skip or Cancel. Where the host
-//! can put the item beside the one there ([`Fields::keep_both`]), Keep both
-//! comes before Skip.
+//! items answers Yes, Yes to All, Skip or Cancel, a single item Yes, Skip
+//! or Cancel. Where the host can put the item beside the one there
+//! ([`Fields::keep_both`]), Keep both comes before Skip.
 //!
 //! The model is [`Fields`]; [`form`] lays it out over [`client`]'s size
 //! as a [`Form`], which draws ([`draw`]), hit-tests (`Form::hit`) and adds
@@ -111,7 +110,7 @@ pub enum Choice {
     Cancel,
 }
 
-/// The button a form event stands for: Enter presses Yes or Replace, Escape (and
+/// The button a form event stands for: Enter presses Yes, Escape (and
 /// the frame's close box, which the host sends as `Event::Cancel`) is
 /// Cancel. Anything else is no answer yet.
 pub fn choice(ev: &Event) -> Option<Choice> {
@@ -189,11 +188,9 @@ fn op_key(op: Op) -> &'static str {
 }
 
 fn buttons(f: &Fields) -> Vec<(&'static str, String)> {
-    let file = matches!(f.subject, Subject::File { .. });
-    let head = match (f.many, file) {
-        (true, _) => vec![(YES, tr!("yes")), (YES_ALL, tr!("yes-to-all"))],
-        (false, true) => vec![(YES, tr!("replacebox-replace"))],
-        (false, false) => vec![(YES, tr!("yes"))],
+    let head = match f.many {
+        true => vec![(YES, tr!("yes")), (YES_ALL, tr!("yes-to-all"))],
+        false => vec![(YES, tr!("yes"))],
     };
     let keep = f
         .keep_both
@@ -347,7 +344,7 @@ pub fn client(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> (i32, i
     (w, p.button_y + BUTTON_H + MARGIN)
 }
 
-/// Lay the prompt out over [`client`]'s size. Yes or Replace is the default button.
+/// Lay the prompt out over [`client`]'s size. Yes is the default button.
 pub fn form(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> Form {
     layout(f, text, px, u, client(f, text, px, u))
 }
@@ -484,9 +481,8 @@ mod tests {
             .collect()
     }
 
-    /// One file gets Replace, Keep both, Skip and Cancel; a batch Yes, Yes to All, Keep both,
-    /// Skip and Cancel; one folder Yes, Skip and Cancel. Keep both shows only where the host
-    /// offers it, before Skip.
+    /// One file or folder gets Yes, Keep both, Skip and Cancel; a batch adds Yes to All after Yes.
+    /// Keep both shows only where the host offers it, before Skip.
     /// Enter is Yes and Escape is Cancel every way.
     #[test]
     fn the_buttons_follow_the_batch_and_map_to_answers() {
@@ -496,7 +492,7 @@ mod tests {
         assert_eq!(button_ids(&one), [YES, KEEP_BOTH, NO, CANCEL]);
         assert_eq!(
             button_labels(&one),
-            ["&Replace", "&Keep both", "&Skip", "Cancel"]
+            ["&Yes", "&Keep both", "&Skip", "Cancel"]
         );
         assert_eq!(one.default_button().map(|i| one.items[i].id), Some(YES));
         let without = Fields {
@@ -873,7 +869,7 @@ mod tests {
         crate::pins::check("controls/replacebox_restore", &got);
     }
 
-    /// The pixels: the default ring around Replace, the plain bevel of Cancel,
+    /// The pixels: the default ring around Yes, the plain bevel of Cancel,
     /// the size line's ink beside the incoming file, and the empty margin
     /// under the buttons.
     #[test]
@@ -890,7 +886,7 @@ mod tests {
         assert_eq!(
             c.get(68, 200),
             cs.button_text.argb(),
-            "Replace wears the black default ring at x 68"
+            "Yes wears the black default ring at x 68"
         );
         assert_eq!(
             c.get(329, 200),
