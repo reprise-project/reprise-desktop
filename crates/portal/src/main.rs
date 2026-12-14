@@ -876,18 +876,15 @@ impl ScreenCast {
             }
             _ => Pick::Ask,
         };
-        // The recorder's pick shows no box to own.
-        let owner = match pick {
-            Pick::Ask => Some(
-                dialog::Parent::resolve(
-                    &self.frontend,
-                    &self.link,
-                    request.handle(),
-                    &parent_window,
-                )
-                .await,
-            ),
-            _ => None,
+        let mut owner = None;
+        let parent = async {
+            let resolved = dialog::Parent::resolve(
+                &self.frontend,
+                &self.link,
+                request.handle(),
+                &parent_window,
+            );
+            owner.insert(resolved.await).handle.clone()
         };
         let started = pick_and_cast(
             &self.sessions,
@@ -895,7 +892,7 @@ impl ScreenCast {
             conn,
             &key,
             &app_id,
-            owner.as_ref().and_then(|o| o.handle.clone()),
+            parent,
             pick,
             inputlink::live(&self.link),
         );
@@ -945,6 +942,8 @@ pub(crate) enum Pick {
     Recorder,
 }
 
+/// Start's pick and casts. `parent` yields the share picker's parent and is awaited only when the
+/// picker comes up ([`picker_parent`]).
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn pick_and_cast(
     sessions: &Sessions,
@@ -952,7 +951,7 @@ pub(crate) async fn pick_and_cast(
     conn: &zbus::Connection,
     key: &str,
     app_id: &str,
-    parent: Option<String>,
+    parent: impl Future<Output = Option<String>>,
     pick: Pick,
     link: Option<&inputlink::Link>,
 ) -> Result<Started, u32> {
@@ -971,6 +970,19 @@ pub(crate) async fn pick_and_cast(
     };
     let session = Some((sessions, key));
     let desk = link.and_then(inputlink::Link::lock_mode_screens);
+    let listed = {
+        let desk = desk.clone();
+        request.ask(None, move |_| list_on_desk(desk.as_deref()))
+    };
+    let listed = match listed.await {
+        Some(Ok(l)) => l,
+        None => return Err(RESPONSE_CANCELLED),
+        Some(Err(e)) => {
+            log::warn!("Start: {e}");
+            return Err(RESPONSE_OTHER);
+        }
+    };
+    let parent = picker_parent((sessions, key), &pick, restore.as_ref(), &listed, parent).await?;
     let chosen = request.ask(session, move |cancel| {
         choose(
             types,
@@ -981,6 +993,7 @@ pub(crate) async fn pick_and_cast(
             cancel,
             pick,
             desk,
+            listed,
         )
     });
     let chosen = match chosen.await {
@@ -1236,9 +1249,36 @@ struct Chosen {
     virtual_screens: bool,
 }
 
-/// Pick what to capture ([`choose_from`]) from the outputs [`on_desk`] for `desk`; the share
-/// dialog is modal on `parent` and offers Remember when `offer_remember`. Blocking; runs off the
-/// bus thread.
+/// The outputs [`on_desk`] for `desk` and the toplevels a share can pick from.
+type Listed = (Vec<wayland::OutputInfo>, Vec<wayland::ToplevelInfo>);
+
+/// [`Listed`] as the compositor has them now. Blocking.
+fn list_on_desk(desk: Option<&[String]>) -> Result<Listed, String> {
+    let wl = Wayland::connect()?;
+    Ok((on_desk(wl.outputs(), desk), wl.toplevels()))
+}
+
+/// The share picker's parent: `resolve`, awaited only when [`needs_dialog`] holds for `listed`.
+/// Cancelled when the session at `key` closed meanwhile: its Close had no picker to cancel yet.
+async fn picker_parent(
+    (sessions, key): (&Sessions, &str),
+    pick: &Pick,
+    restore: Option<&Target>,
+    (outputs, toplevels): &Listed,
+    resolve: impl Future<Output = Option<String>>,
+) -> Result<Option<String>, u32> {
+    let parent = match needs_dialog(pick, restore, outputs, toplevels) {
+        true => resolve.await,
+        false => None,
+    };
+    match sessions.lock().unwrap().contains_key(key) {
+        true => Ok(parent),
+        false => Err(RESPONSE_CANCELLED),
+    }
+}
+
+/// Pick what to capture ([`choose_from`]) from `listed`; the share dialog is modal on `parent`
+/// and offers Remember when `offer_remember`. Blocking; runs off the bus thread.
 #[allow(clippy::too_many_arguments)]
 fn choose(
     types: u32,
@@ -1249,12 +1289,9 @@ fn choose(
     cancel: Arc<AtomicBool>,
     pick: Pick,
     desk: Option<Vec<String>>,
+    listed: Listed,
 ) -> Result<Option<Chosen>, String> {
-    let list = || -> Result<_, String> {
-        let wl = Wayland::connect()?;
-        Ok((on_desk(wl.outputs(), desk.as_deref()), wl.toplevels()))
-    };
-    let (mut outputs, mut toplevels) = list()?;
+    let (mut outputs, mut toplevels) = listed;
     let mut turn = None;
     if needs_dialog(&pick, restore.as_ref(), &outputs, &toplevels) {
         let Some(t) = picker::turn(&cancel) else {
@@ -1262,7 +1299,7 @@ fn choose(
         };
         turn = Some(t);
         // Another picker may have been up meanwhile: list what is there now.
-        (outputs, toplevels) = list()?;
+        (outputs, toplevels) = list_on_desk(desk.as_deref())?;
     }
     choose_from(pick, types, &outputs, &toplevels, restore, |entries| {
         let Some(turn) = turn else {
@@ -2043,6 +2080,66 @@ mod tests {
             });
             assert_eq!(needs, asked, "{name}");
         }
+    }
+
+    #[test]
+    fn a_restored_share_the_picker_skips_exports_no_x11_parent() {
+        use crate::inputlink::tests::{fake_x11_exports_until, link_on};
+        const WINDOW: u32 = 0x3a0_0007;
+        const LAST: u32 = 1;
+        let listed: Listed = (vec![at("DP-1", 0, 0)], Vec::new());
+        let gone = Some(Target::Output("DP-9".into()));
+        let there = Some(Target::Output("DP-1".into()));
+        let cases = [
+            (Pick::Ask, None, true),
+            (Pick::Ask, gone, true),
+            (Pick::Ask, there.clone(), false),
+            (Pick::All, None, false),
+            (Pick::Remote(vec!["DP-1".into()]), there, false),
+        ];
+        let sessions: Sessions = Arc::default();
+        let session = SessionData::new(":1.5".into(), SessionKind::ScreenCast(Default::default()));
+        sessions.lock().unwrap().insert("s".into(), session);
+        for (pick, restore, picker) in cases {
+            let name = format!("{pick:?} {restore:?}");
+            let (ours, theirs) = std::os::unix::net::UnixStream::pair().unwrap();
+            let compositor = fake_x11_exports_until(theirs, LAST);
+            let link = link_on(ours);
+            let resolve = async {
+                let export = link.export_x11(WINDOW, std::process::id());
+                export.map(|_| "abc".to_string())
+            };
+            let parent = picker_parent((&sessions, "s"), &pick, restore.as_ref(), &listed, resolve);
+            let parent = zbus::block_on(parent).unwrap();
+            let _last = link.export_x11(LAST, std::process::id());
+            let exported = compositor.join().unwrap();
+            match picker {
+                true => assert_eq!(
+                    (parent.as_deref(), exported),
+                    (Some("abc"), vec![WINDOW, LAST]),
+                    "{name}: the picker's parent is exported"
+                ),
+                false => assert_eq!(
+                    (parent, exported),
+                    (None, vec![LAST]),
+                    "{name}: no window is exported before the test's own"
+                ),
+            }
+        }
+    }
+
+    #[test]
+    fn a_session_closed_while_the_pickers_parent_resolves_cancels_the_start() {
+        let listed: Listed = (vec![at("DP-1", 0, 0)], Vec::new());
+        let sessions: Sessions = Arc::default();
+        let session = SessionData::new(":1.5".into(), SessionKind::ScreenCast(Default::default()));
+        sessions.lock().unwrap().insert("s".into(), session);
+        let resolve = async {
+            sessions.lock().unwrap().remove("s");
+            Some("abc".to_string())
+        };
+        let parent = picker_parent((&sessions, "s"), &Pick::Ask, None, &listed, resolve);
+        assert_eq!(zbus::block_on(parent), Err(RESPONSE_CANCELLED));
     }
 
     #[test]
