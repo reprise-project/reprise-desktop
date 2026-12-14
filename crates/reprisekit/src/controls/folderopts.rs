@@ -6,6 +6,7 @@
 //! of the two has Restore Defaults, which puts back its own page's boxes. File Types points at
 //! Default Programs, which the host opens.
 
+use crate::classic::widgets::LINE_H;
 use crate::controls::form::{Event as FormEvent, Form, Item};
 use crate::controls::propsheet::{self, PropSheet};
 use crate::raster::Rect;
@@ -193,15 +194,10 @@ impl FolderSheet {
 
     pub(crate) fn page_types(&self) -> Form {
         Form::new(vec![
-            Item::lines_at(
+            Item::lines(
                 "types",
-                15,
-                42,
-                330,
-                &[
-                    &tr!("folderopts-the-program-that-opens-each-type"),
-                    &tr!("folderopts-in-default-programs"),
-                ],
+                Rect::new(15, 42, 330, 2 * LINE_H),
+                &[&tr!("folderopts-types-about")],
             ),
             Item::button_at(
                 PROGRAMS,

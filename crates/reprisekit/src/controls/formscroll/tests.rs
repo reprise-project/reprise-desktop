@@ -187,10 +187,11 @@ fn an_inset_view_starts_under_the_header_and_ends_its_gap_over_the_buttons() {
         "the bar runs down the view in px"
     );
     assert!(fs.wheel(&mut f, 1000));
+    let check = f.index_of("check").unwrap();
     assert_eq!(
-        rect(&f, "check").bottom(),
+        fs.drawn(&f, check, rect(&f, "check")).bottom(),
         97,
-        "the range ends at the view's bottom"
+        "the range ends at the view's bottom under the check box's ink"
     );
     f.focus_id("first");
     assert!(fs.reveal_focus(&mut f));
@@ -422,6 +423,64 @@ fn at_grown_text_the_view_ends_at_the_bar_and_over_the_buttons_in_px() {
         "{cancel:?}"
     );
     assert!(cancel.y > view.bottom());
+}
+
+/// Three radios over [`form`]'s buttons, the last checked and focused.
+fn radios() -> Form {
+    let kept = form().items.into_iter().filter(|it| KEEP.contains(&it.id));
+    let mut items = vec![
+        Item::label("note", Rect::new(9, 9, 170, 13), "Pick a look."),
+        Item::radio("one", 9, 40, "Reprise &Plain", "look"),
+        Item::radio("two", 9, 110, "Reprise &Deep", "look"),
+        Item::radio("last", 9, 180, "Reprise &Glossy", "look").checked(true),
+    ];
+    items.extend(kept);
+    let mut f = Form::new(items);
+    f.focus_id("last");
+    f
+}
+
+/// The lowest row of `c` from `top` down to `below` that differs from `face`, within `cols`.
+fn lowest_ink(c: &Canvas, face: u32, cols: (i32, i32), top: i32, below: i32) -> Option<i32> {
+    (top..below)
+        .rev()
+        .find(|&y| (cols.0..cols.1).any(|x| c.get(x, y) != face))
+}
+
+#[test]
+fn at_grown_text_the_scrolls_end_shows_the_last_radios_label_and_focus_ring_whole() {
+    crate::pins::fonts();
+    let client = (400, 200);
+    for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        let theme = crate::interfaces::theme_for(i);
+        let (mut f, mut fs) = fit_form(radios(), &theme, 200, client, as_built);
+        for state in ["fitted", "end"] {
+            if state == "end" {
+                fs.wheel(&mut f, 1000);
+            }
+            let t = theme.with_form_text(200);
+            let (text, p) = (TextRenderer::load(&t.fonts), t.paint());
+            let face = p.cs.button_face.argb();
+            let mut whole = f.clone();
+            whole.view = None;
+            let mut c = Canvas::new(client.0 as u32, 2 * client.1 as u32);
+            c.fill_rect(c.bounds(), p.cs.button_face);
+            crate::controls::form::draw(&mut c, &text, &p, &whole, true, t.fonts.size_px);
+            let (last, clip) = (f.rect("last").unwrap(), fs.clip(&f));
+            let cols = (clip.x, clip.right());
+            let ink = lowest_ink(&c, face, cols, last.y, clip.bottom() + 10);
+            let ink = ink.expect("the radio draws");
+            assert!(
+                ink >= last.bottom(),
+                "{i:?} {state}: the label and ring run below the radio's {last:?}, to {ink}"
+            );
+            assert!(
+                ink < clip.bottom(),
+                "{i:?} {state}: the view down to {} shows row {ink}",
+                clip.bottom()
+            );
+        }
+    }
 }
 
 #[test]

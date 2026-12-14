@@ -295,10 +295,15 @@ fn enter_on_a_greyed_found_control_leaves_the_keyboard_on_the_list() {
 }
 
 /// A query that matches nothing leaves the page list no row: Tab runs between the field and the
-/// open page, its side list first where the page starts on one.
+/// open page, its side list first where the list is the page's first stop.
 #[test]
 fn tab_passes_over_a_page_list_that_matches_nothing() {
-    for (page, first) in [(Page::Mouse, PAGE), (Page::DefaultPrograms, SIDE_LIST)] {
+    let pages = [
+        (Page::Mouse, PAGE),
+        (Page::DefaultPrograms, PAGE),
+        (Page::Startup, SIDE_LIST),
+    ];
+    for (page, first) in pages {
         let (mut a, mut ctx) = (app("search-tab-none"), test_ctx());
         a.open_page(page, None);
         find(&mut a, &mut ctx, "qzx");

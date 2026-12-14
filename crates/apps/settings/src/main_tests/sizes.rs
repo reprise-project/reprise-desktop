@@ -927,6 +927,108 @@ fn narrowest_at_200(name: &str, pg: Page) -> (SettingsApp, Ctx) {
     (app, ctx)
 }
 
+#[test]
+fn at_200_percent_tab_reaches_the_file_types_list_last_and_scrolls_it_into_view() {
+    let (mut app, mut ctx) = narrowest_at_200("types-tab-200", Page::DefaultPrograms);
+    ctx.size.1 = 560;
+    app.defaults = Some(defaultspage::tests::defaults());
+    app.refill_defaults();
+    app.event(MAIN, Event::Resized, &mut ctx);
+    let (w, h) = ctx.size;
+    app.draw(MAIN, &mut Canvas::new(w as u32, h as u32), &ctx);
+    app.sheet.focus_list();
+    app.sheet_took_keyboard();
+    let mut stops = 0;
+    while !app.types_focus {
+        tab(&mut app, &ctx, false);
+        stops += 1;
+        assert!(stops < 40, "Tab never reaches the File types list");
+    }
+    assert!(stops > 1, "the page's controls come before the list");
+    let px = ctx.forms().fonts.size_px;
+    let clip = app
+        .sheet
+        .page_clip(&ctx.text, px)
+        .expect("the page scrolls");
+    let list = app.types_rect();
+    assert!(
+        list.y >= clip.y && list.y < clip.bottom(),
+        "the list's top {list:?} shows in {clip:?}"
+    );
+    let shows = |app: &SettingsApp| {
+        let page = app.sheet.open();
+        let r = page.focus().map(|i| page.rect(page.items[i].id).unwrap());
+        r.filter(|r| clip.intersect(r) == *r)
+    };
+    tab(&mut app, &ctx, true);
+    assert_eq!(
+        focused_id(&app),
+        Some(defaultspage::FILTER),
+        "the filter is the stop before"
+    );
+    assert!(shows(&app).is_some(), "the filter shows in {clip:?}");
+    tab(&mut app, &ctx, false);
+    assert!(app.types_focus, "Tab comes back into the list");
+    plain_key(&mut app, &ctx, keysym::DOWN);
+    tab(&mut app, &ctx, false);
+    let after = focused_id(&app);
+    assert!(
+        after == Some(defaultspage::CHANGE),
+        "Change... is the stop after the list with a type picked, got {after:?}"
+    );
+    assert!(shows(&app).is_some(), "Change... shows in {clip:?}");
+}
+
+/// At 200% in a short window a press on a row of the File types list, partly shown, picks the
+/// row under the pointer and leaves the page where it is.
+#[test]
+fn at_200_percent_a_press_on_a_partly_shown_file_types_list_picks_the_row_under_it() {
+    let (mut app, mut ctx) = narrowest_at_200("types-press-200", Page::DefaultPrograms);
+    ctx.size.1 = 560;
+    app.defaults = Some(defaultspage::tests::defaults());
+    app.refill_defaults();
+    app.event(MAIN, Event::Resized, &mut ctx);
+    let (w, h) = ctx.size;
+    app.draw(MAIN, &mut Canvas::new(w as u32, h as u32), &ctx);
+    let px = ctx.forms().fonts.size_px;
+    let clip = (app.sheet.page_clip(&ctx.text, px)).expect("the page scrolls");
+    while app.types_rect().y > clip.bottom() - clip.height / 4 {
+        assert!(
+            app.sheet.wheel_page(1) != propsheet::Event::None,
+            "the page scrolls on"
+        );
+    }
+    app.draw(MAIN, &mut Canvas::new(w as u32, h as u32), &ctx);
+    let list = app.types_rect();
+    assert!(
+        list.y > clip.y && list.y < clip.bottom() && list.bottom() > clip.bottom(),
+        "the list {list:?} shows only its top in {clip:?}"
+    );
+    let cm = ctx.forms().controls();
+    let (x, y, row) = {
+        let (list, rect, _) = app.side_list().expect("the File types list");
+        let lay = listview::layout(list, rect, &cm);
+        let x = lay.body.x + 8;
+        (lay.body.y..lay.body.bottom().min(clip.bottom()))
+            .rev()
+            .find_map(|y| match list.hit(&lay, x, y) {
+                listview::Hit::Row(row) => Some((x, y, row)),
+                _ => None,
+            })
+            .expect("a row shows")
+    };
+    let press = PointerInput::Press {
+        x,
+        y,
+        button: BTN_LEFT,
+        time: 0,
+        mods: Mods::default(),
+    };
+    app.event(MAIN, Event::Pointer(press), &mut ctx);
+    assert_eq!(app.types.selection.picked(), Some(row), "the row pressed");
+    assert_eq!(app.types_rect(), list, "the page keeps its scroll");
+}
+
 /// At 200% a program whose name is wider than the column keeps its combo as wide as the others,
 /// ending where the File types list does, left of the page scrollbar.
 #[test]

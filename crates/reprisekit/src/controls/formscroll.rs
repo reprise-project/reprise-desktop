@@ -156,10 +156,20 @@ impl FormScroll {
         self.moved(form, by);
     }
 
-    /// Whether the focused control's part shows whole in the view.
+    /// Whether the focused control's part shows whole in the view, with what it draws past it.
     fn part_shows(&self, form: &Form) -> bool {
         let clip = self.clip(form);
-        form.focus_part_px().is_none_or(|r| clip.intersect(&r) == r)
+        let below = form.focus().map_or(0, |i| form.ink_below(i));
+        let part = (form.focus_part_px()).map(|r| Rect {
+            height: r.height + below,
+            ..r
+        });
+        part.is_none_or(|r| clip.intersect(&r) == r)
+    }
+
+    /// [`Form::focus_part`] grown down over what the focused control draws past it.
+    fn focus_part(&self, form: &Form) -> Option<Rect> {
+        Some(self.drawn(form, form.focus()?, form.focus_part()?))
     }
 
     /// Lays the form out in `room` with the kept items as `lay` puts them, then moves those to
@@ -177,13 +187,25 @@ impl FormScroll {
         self.move_kept(form, self.pinned);
     }
 
-    /// Rewraps the form's notes for the room laid out, under a view so they grow.
+    /// Rewraps the form's notes for the room laid out, under a view so they grow, and notes
+    /// how far each item draws past its rect ([`Form::ink_below`]).
     fn flow(&self, form: &mut Form, text: &TextRenderer, px: u32) {
         form.view = Some(View {
             rect: self.frame(form).inside,
             keep: self.keep,
         });
         form.lay_out_notes(text, 1, px);
+    }
+
+    /// Item `i`'s 100% rect `r` grown down over what it draws past it.
+    fn drawn(&self, form: &Form, i: usize, r: Rect) -> Rect {
+        let below = form.ink_below(i);
+        if below == 0 {
+            return r;
+        }
+        let u = form.units();
+        let bottom = u.design(u.len(r.bottom()) + below).max(r.bottom());
+        Rect::new(r.x, r.y, r.width, bottom - r.y)
     }
 
     /// Whether the form scrolls in the client it was last fitted to; never before the first fit.
@@ -214,7 +236,7 @@ impl FormScroll {
     }
 
     /// The view's frame at 100%: the client between its inset and the buttons' row, over the
-    /// form's controls but the kept ones as far as they reach, notes grown.
+    /// form's controls but the kept ones as far as they draw, notes grown.
     fn frame(&self, form: &Form) -> Frame {
         let u = form.units();
         let room = (u.within(self.client.0), u.within(self.client.1));
@@ -223,9 +245,9 @@ impl FormScroll {
         let view_top = self.top(form);
         let bottom = bottom.max(view_top);
         let (left, top) = self.scroll.offset();
-        let reach = (form.items.iter())
-            .filter(|it| !self.keep.contains(&it.id))
-            .map(|it| form.flowed(it))
+        let reach = (form.items.iter().enumerate())
+            .filter(|(_, it)| !self.keep.contains(&it.id))
+            .map(|(i, it)| self.drawn(form, i, form.flowed(it)))
             .fold((0, 0), |(right, low), r| {
                 (right.max(r.right() + left), low.max(r.bottom() + top))
             });
@@ -372,7 +394,9 @@ impl FormScroll {
             if self.part_shows(form) {
                 break;
             }
-            let Some(r) = form.focus_part() else { break };
+            let Some(r) = self.focus_part(form) else {
+                break;
+            };
             let by = self.scroll.reveal(&self.frame(form), r);
             moved |= self.moved(form, by);
         }

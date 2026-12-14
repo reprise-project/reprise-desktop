@@ -218,3 +218,13 @@ fn the_sheet_draws_its_pins() {
     }
     crate::pins::check("folderopts", &got);
 }
+
+#[test]
+fn the_file_types_paragraph_is_one_line_the_tab_wraps() {
+    let page = FolderSheet::new(Settings::default()).page_types();
+    let Some(Control::Lines(lines)) = page.item("types").map(|i| &i.control) else {
+        panic!("the File Types tab has its paragraph");
+    };
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(!lines[0].contains('\n'), "{lines:?}");
+}
