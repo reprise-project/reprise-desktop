@@ -36,7 +36,7 @@ use store::{Autosave, Saved};
 const BUS_NAME: &str = "org.reprise.Notes";
 /// What an autostart's start hands a copy already running: nothing to do.
 const RESTORE_ACTION: &str = "restore";
-/// A new note's client size, logical px.
+/// A new note's client size at 100% text, logical px.
 const NOTE_SIZE: (i32, i32) = (200, 180);
 const MIN_NOTE: (i32, i32) = (120, 80);
 /// How long the loop waits on the notes folder, which may lie on a network mount that stopped
@@ -290,7 +290,7 @@ impl Notes {
             edit: MultiEdit::new(&s.text),
             view: View::default(),
             colour: s.colour,
-            size: s.size.unwrap_or(NOTE_SIZE),
+            size: s.size.unwrap_or(self.forms.text.size(NOTE_SIZE)),
             strip: Strip::default(),
             dragging: None,
             thumb: ThumbDrag::default(),
@@ -664,7 +664,7 @@ impl App for Notes {
     }
 
     fn initial_size(&self) -> (i32, i32) {
-        NOTE_SIZE
+        self.forms.text.size(NOTE_SIZE)
     }
 
     fn children(&self) -> Vec<Child> {

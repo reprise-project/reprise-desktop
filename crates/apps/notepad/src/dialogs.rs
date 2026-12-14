@@ -39,6 +39,8 @@ pub(crate) enum Ask {
 const GOTO_LINE: &str = "line";
 const GOTO_OK: &str = "ok";
 const GOTO_CANCEL: &str = "cancel";
+const GOTO_CANCEL_X: i32 = GOTO_CLIENT.0 - 8 - widgets::BUTTON_W;
+const GOTO_OK_X: i32 = GOTO_CANCEL_X - widgets::BUTTON_GAP - widgets::BUTTON_W;
 
 pub(crate) fn goto_form(value: &str) -> Form {
     Form::new(vec![
@@ -62,7 +64,7 @@ pub(crate) fn goto_form(value: &str) -> Form {
         ),
         Item::new(
             GOTO_OK,
-            Rect::new(8, 56, widgets::BUTTON_W, widgets::BUTTON_H),
+            Rect::new(GOTO_OK_X, 56, widgets::BUTTON_W, widgets::BUTTON_H),
             Control::Button {
                 label: reprisekit::kit_tr!("ok"),
                 enabled: true,
@@ -71,7 +73,7 @@ pub(crate) fn goto_form(value: &str) -> Form {
         ),
         Item::new(
             GOTO_CANCEL,
-            Rect::new(114, 56, widgets::BUTTON_W, widgets::BUTTON_H),
+            Rect::new(GOTO_CANCEL_X, 56, widgets::BUTTON_W, widgets::BUTTON_H),
             Control::Button {
                 label: reprisekit::kit_tr!("cancel"),
                 enabled: true,

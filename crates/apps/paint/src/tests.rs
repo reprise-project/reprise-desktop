@@ -281,6 +281,29 @@ fn the_text_toolbar_is_up_only_with_the_text_tool() {
 }
 
 #[test]
+fn the_picture_starts_below_a_fonts_bar_lying_across_the_top_of_the_canvas() {
+    let mut ctx = test_ctx();
+    let mut p = Paint::new(None);
+    let before = p.lay(&ctx).view;
+    pick(&mut p, &mut ctx, Tool::Text);
+    let bar = Rect::new(before.right() - 300, before.y - 10, 300, 60);
+    ctx.tool_frames = vec![(FONTS, bar)];
+    let l = p.lay(&ctx);
+    assert_eq!((l.view.y, l.view.bottom()), (bar.bottom(), before.bottom()));
+    assert!(!p.on_window(&l, p.doc.img.bounds()).intersects(bar));
+    let moved = Rect::new(before.x + 100, before.y + 100, 300, 60);
+    ctx.tool_frames = vec![(FONTS, moved)];
+    assert_eq!(
+        p.lay(&ctx).view,
+        before,
+        "a bar moved onto the canvas leaves it in place"
+    );
+    ctx.tool_frames = vec![(FONTS, bar)];
+    pick(&mut p, &mut ctx, Tool::Pencil);
+    assert_eq!(p.lay(&ctx).view, before, "a closed bar leaves it in place");
+}
+
+#[test]
 fn the_magnifier_zooms_in_on_the_point_and_back_out() {
     let mut ctx = test_ctx();
     let mut p = Paint::new(None);

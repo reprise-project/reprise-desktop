@@ -222,6 +222,7 @@ impl Paint {
         let colors = Rect::new(0, h - status_h - palette_h, w, palette_h);
         let tools = Rect::new(0, top, boxes_w, colors.y - top);
         let area = Rect::new(tools.right(), top, w - tools.right(), colors.y - top);
+        let area = self.below_fonts(area, ctx);
         let (pw, ph) = self.extent();
         let bar = cm.scroll;
         let mut vbar = ph > area.height;
@@ -250,6 +251,20 @@ impl Paint {
                 (view.x + MARGIN - left, view.y + MARGIN - up),
             ),
         }
+    }
+
+    /// `area` less the rows the open Fonts bar covers when it lies across its top edge, so the
+    /// picture and a text box being typed stay clear of it.
+    fn below_fonts(&self, area: Rect, ctx: &Ctx) -> Rect {
+        let Some(bar) = self.fonts.as_ref().and(ctx.child_over(crate::FONTS)) else {
+            return area;
+        };
+        let cover = bar.intersect(&area);
+        let down = cover.bottom() - area.y;
+        if cover.is_empty() || bar.y > area.y || down >= area.height {
+            return area;
+        }
+        Rect::new(area.x, area.y + down, area.width, area.height - down)
     }
 
     pub(crate) fn d(&self) -> f64 {

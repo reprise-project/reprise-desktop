@@ -113,22 +113,16 @@ props-comment = &Comment:
 props-model = Model:
 props-features = Features
 props-test-page = Print &Test Page
-props-sharing-about =
-    You can share this printer with other
-    computers on your network.
+props-sharing-about = You can share this printer with other computers on your network.
 props-no-share = Do &not share this printer
 props-share = &Share this printer
-props-sharing-note =
-    Other computers see a shared printer only while
-    CUPS shares printers (cupsctl --share-printers).
+props-sharing-note = Other computers see a shared printer only while CUPS shares printers (cupsctl --share-printers).
 props-ports-about = Documents print to the printer at this address.
 props-uri = &Address (URI):
 props-connection = Connection:
 props-examples-title = Examples:
 props-reading-settings = Reading the printer's settings...
-props-device-about =
-    Documents print with these settings unless they
-    ask for others.
+props-device-about = Documents print with these settings unless they ask for others.
 props-paper-size = &Paper size:
 props-two-sided = T&wo-sided:
 props-color = C&olor:
