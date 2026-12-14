@@ -232,6 +232,7 @@ impl SeatHandler for State {
             self.ime.vk.im_deactivated();
         }
         self.follow_keyring_keyboard(focused);
+        crate::focusproto::keys_moved(self, focused);
         crate::wake::keyboard_moved(self);
         let window = focused.and_then(|s| self.window_for_surface(s));
         crate::wake::entered(self, window);

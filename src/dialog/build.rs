@@ -316,19 +316,22 @@ impl Dialog {
 
     /// What a key aid's shortcut asks: turn the aid on (Yes), leave it
     /// off (No), or open its settings, where the shortcut itself can be
-    /// turned off. Without `settings` (the login screen) Settings... is greyed.
+    /// turned off. Without `settings` (the login screen) Settings... is greyed and the text
+    /// leaves it out.
     pub fn key_aid_prompt(aid: crate::keyfilter::Aid, settings: bool) -> Dialog {
         use crate::keyfilter::Aid;
-        let (title, text) = match aid {
-            Aid::StickyKeys => (
-                tr!("dlg-key-aid-sticky-title"),
-                tr!("dlg-key-aid-sticky-text"),
-            ),
-            Aid::SlowKeys => (tr!("dlg-key-aid-slow-title"), tr!("dlg-key-aid-slow-text")),
-            Aid::MouseKeys => (
-                tr!("dlg-key-aid-mouse-title"),
-                tr!("dlg-key-aid-mouse-text"),
-            ),
+        let title = match aid {
+            Aid::StickyKeys => tr!("dlg-key-aid-sticky-title"),
+            Aid::SlowKeys => tr!("dlg-key-aid-slow-title"),
+            Aid::MouseKeys => tr!("dlg-key-aid-mouse-title"),
+        };
+        let text = match (aid, settings) {
+            (Aid::StickyKeys, true) => tr!("dlg-key-aid-sticky-text"),
+            (Aid::SlowKeys, true) => tr!("dlg-key-aid-slow-text"),
+            (Aid::MouseKeys, true) => tr!("dlg-key-aid-mouse-text"),
+            (Aid::StickyKeys, false) => tr!("dlg-key-aid-sticky-login-text"),
+            (Aid::SlowKeys, false) => tr!("dlg-key-aid-slow-login-text"),
+            (Aid::MouseKeys, false) => tr!("dlg-key-aid-mouse-login-text"),
         };
         let argv = aid.settings_argv().join(" ");
         shortcut_prompt(title, text, Outcome::TurnOn(aid), argv, settings)

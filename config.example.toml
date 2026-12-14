@@ -92,9 +92,10 @@ theme = "hicolor"            # freedesktop icon theme for menus, taskbar, captio
 # qt_platform_theme = "auto" # QT_QPA_PLATFORMTHEME for programs Reprise starts and those
 #                            # systemd or D-Bus starts in the session
 #                            # (xdgdesktopportal, qt6ct, qt5ct, kde, gtk3); "auto" keeps
-#                            # the session's own, else xdgdesktopportal (Reprise's file
-#                            # dialog and dark scheme; a running Qt program keeps the
-#                            # light or dark it started in);
+#                            # one Reprise itself started with (one set only in
+#                            # environment.d does not count), else xdgdesktopportal
+#                            # (Reprise's file dialog and dark scheme; a running Qt
+#                            # program keeps the light or dark it started in);
 #                            # "reprise" is qt6ct or qt5ct with Fusion in the look's
 #                            # colours, which running programs follow, and the icon
 #                            # theme GTK gets (needs one of them; Reprise writes qt6ct.conf
@@ -1064,8 +1065,9 @@ action = "snap-down"
 
 # Super+Shift and an arrow carry the focused window to the screen on that side
 # of its own, wrapping round to the far one in its row or column past the end.
-# It keeps its place and size in proportion to the work area; a maximized or
-# snapped window stays maximized or snapped there.
+# It keeps its size where that fits there, else shrinks in proportion to the
+# work area, and keeps its place in proportion; a maximized or snapped window
+# stays maximized or snapped there.
 [[keybinds]]
 keys = "Super+Shift+Left"
 action = "move-output-left"

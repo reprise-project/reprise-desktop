@@ -46,7 +46,9 @@ pub fn apply(state: &mut State, theme: IconTheme) {
         crate::tray::TrayCommand::IconTheme(state.icons.theme()),
     );
     // An install or removal can change which theme GTK and the Qt conf are told to draw with.
-    crate::toolkits::refresh(state);
+    if crate::toolkits::refresh(state) {
+        crate::spawn::export_session_env(&state.env);
+    }
     let appearance = crate::tray::settings::Appearance::live(state);
     state.sync_x11_look(&appearance);
     crate::tray::send(

@@ -265,10 +265,10 @@ pub fn at_rows(boxes: &[Rect], r: Rect) -> bool {
 /// lies a step or more from each of `held`, in runs of ten that start a step further on; `frame`
 /// itself when no spot is free. The frame moves whole, right or down while it stays in the room,
 /// else left or up, to spots `bounds` takes. A spot inside the room comes first. A frame that fits
-/// in the room then takes one a step straight down inside it, and never leaves it. A larger one
-/// takes one further past the room's bottom or its left edge; then one a step straight down; then,
-/// when an output in `left` holds the frame's rows, one past the left edge onto it. A step never
-/// takes the frame past the room's right or top edge.
+/// in the room then takes one a step straight down or up inside it, and never leaves it. A larger
+/// one takes one further past the room's bottom or its left edge; then one a step straight down or
+/// up; then, when an output in `left` holds the frame's rows, one past the left edge onto it. A
+/// step never takes the frame past the room's right or top edge.
 pub fn spaced(
     frame: Rect,
     axes: (bool, bool),
