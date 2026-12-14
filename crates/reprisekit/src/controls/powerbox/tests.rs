@@ -29,7 +29,7 @@ fn log_off() -> Panel {
 
 fn built(f: &Fields) -> Form {
     let (text, px) = rend();
-    form(f, &text, px, TextUnits::ONE)
+    form(f, &text, px, TextUnits::ONE, 1)
 }
 
 fn tip(f: &Form) -> Vec<String> {
@@ -159,7 +159,7 @@ fn the_box_lays_out_on_its_grid() {
     let mut p = turn_off();
     p.restart_into = true;
     let fields = Fields::of(&p);
-    let (w, h) = client(&fields, &text, px, TextUnits::ONE);
+    let (w, h) = client(&fields, &text, px, TextUnits::ONE, 1);
     assert_eq!(w, 360);
     let f = built(&fields);
     let r = |id: &str| f.item(id).expect("the item exists").rect;
@@ -192,6 +192,25 @@ fn the_description_keeps_room_for_the_longest_choice() {
     }
 }
 
+#[test]
+fn the_description_keeps_room_for_the_longest_choice_as_each_scale_and_text_size_wraps_it() {
+    let fields = Fields::of(&turn_off());
+    for pct in [100, 125, 150, 200] {
+        let theme = Theme::default().with_text_size(pct);
+        let text = TextRenderer::load(&theme.fonts);
+        let (px, u) = (theme.fonts.size_px, theme.text);
+        for s in [1, 2] {
+            let f = form(&fields, &text, px, u, s);
+            let room = f.item(TIP).unwrap().rect.height / LINE_H;
+            let col = u.len(W - TEXT_X - MARGIN) * s;
+            for c in &fields.choices {
+                let rows = crate::text::wrap(&text, &c.tip(), col, px * s as u32).len() as i32;
+                assert!(rows <= room, "{pct}% at {s}x, {c:?}: {rows} rows in {room}");
+            }
+        }
+    }
+}
+
 /// The three boxes in Classic's default scheme, a High Contrast one and a dark one.
 #[test]
 fn the_boxes_pin_in_each_scheme_family_at_scale_1_and_2() {
@@ -218,9 +237,9 @@ fn the_boxes_pin_in_each_scheme_family_at_scale_1_and_2() {
         for (name, p) in &boxes {
             let fields = Fields::of(p);
             let (text, px) = rend();
-            let (w, h) = client(&fields, &text, px, TextUnits::ONE);
-            let f = form(&fields, &text, px, TextUnits::ONE);
             for s in [1, 2] {
+                let (w, h) = client(&fields, &text, px, TextUnits::ONE, s);
+                let f = form(&fields, &text, px, TextUnits::ONE, s);
                 let theme = theme.scaled(s);
                 let text = TextRenderer::load(&theme.fonts);
                 let mut c = Canvas::new((w * s) as u32, (h * s) as u32);
@@ -242,8 +261,8 @@ fn the_box_wears_the_schemes_colours() {
         let cs = &theme.colors;
         let fields = Fields::of(&turn_off());
         let (text, px) = rend();
-        let (w, h) = client(&fields, &text, px, TextUnits::ONE);
-        let f = form(&fields, &text, px, TextUnits::ONE);
+        let (w, h) = client(&fields, &text, px, TextUnits::ONE, 1);
+        let f = form(&fields, &text, px, TextUnits::ONE, 1);
         let mut c = Canvas::new(w as u32, h as u32);
         draw(&mut c, &text, &theme.paint(), &f, px);
         assert_eq!(c.get(2, h - 2), cs.button_face.argb(), "{scheme}: the face");
@@ -281,7 +300,7 @@ fn render_powerbox() {
         .map(Fields::of)
         .collect();
     let sizes: Vec<(i32, i32)> = (boxes.iter())
-        .map(|f| client(f, &text, px, TextUnits::ONE))
+        .map(|f| client(f, &text, px, TextUnits::ONE, 1))
         .collect();
     let w = sizes.iter().map(|s| s.0 + 10).sum::<i32>() + 10;
     let h = sizes.iter().map(|s| s.1).max().unwrap_or(0) + 20;
@@ -293,7 +312,7 @@ fn render_powerbox() {
             &mut b,
             &text,
             &theme.paint(),
-            &form(f, &text, px, TextUnits::ONE),
+            &form(f, &text, px, TextUnits::ONE, 1),
             px,
         );
         c.blit_canvas(x, 10, &b);

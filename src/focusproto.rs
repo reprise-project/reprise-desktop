@@ -3,8 +3,10 @@
 //! that never binds it may have its focus heard over AT-SPI instead ([`heard`]).
 
 use std::cell::Cell;
+use std::time::Instant;
 
 use smithay::desktop::find_popup_root_surface;
+use smithay::reexports::wayland_server::backend::ObjectId;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::reexports::wayland_server::{Client, DataInit, DisplayHandle, New, Resource};
 use smithay::utils::Rectangle;
@@ -60,6 +62,8 @@ pub struct Reports {
     following: bool,
     /// Counts each turn on; a place reported under an older one is stale.
     epoch: u32,
+    /// The surface the keys last moved to, and when.
+    keys: Option<(Option<ObjectId>, Instant)>,
     pub spi: crate::spifocus::Spi,
 }
 
@@ -127,11 +131,20 @@ pub fn reported(state: &State) -> Option<Rect> {
     state.surface_rect(&surface, local)
 }
 
+/// The keys moved to `focused`: a focus heard over AT-SPI before then was another surface's.
+pub fn keys_moved(state: &mut State, focused: Option<&WlSurface>) {
+    let id = focused.map(Resource::id);
+    let r = &mut state.magnifier.focus_reports;
+    if r.keys.as_ref().is_none_or(|(held, _)| *held != id) {
+        r.keys = Some((id, Instant::now()));
+    }
+}
+
 /// A focused object's extents heard over AT-SPI, kept for the surface hearing the keys when its
-/// program sent them and reports nothing over `reprise_focus_v1`.
+/// program sent them after the keys moved there and reports nothing over `reprise_focus_v1`.
 pub fn heard(state: &mut State, heard: crate::spifocus::Heard) {
     let r = &state.magnifier.focus_reports;
-    if !r.following {
+    if !r.following || r.keys.as_ref().is_some_and(|&(_, since)| heard.at < since) {
         return;
     }
     let Some(keys) = state.client_hearing_keys() else {
@@ -360,6 +373,7 @@ mod tests {
                 origin: Origin::Surface,
             },
             rect: Rect::new(x, y, w, hh),
+            at: std::time::Instant::now(),
         }
     }
 
@@ -381,6 +395,29 @@ mod tests {
 
         crate::focusproto::heard(&mut h.state, heard_at(pid, 20, 30, 90, 22));
         assert_eq!(held(&h), on_screen(&h, 20, 30, 90, 22), "the next focus");
+    }
+
+    #[test]
+    fn a_focus_heard_before_the_keys_moved_to_another_window_of_the_program_is_dropped() {
+        let (mut h, mut c, _frame, pid) = zoomed_window(false);
+        let late = heard_at(pid, 500, 400, 80, 24);
+        let b = h.map_toplevel(&mut c, "test.app", 400, 300);
+        h.state.focus_window(b.id);
+        h.roundtrip(&mut c);
+        let frame_b = h.state.win(b.id).expect("the second window").frame_rect();
+        crate::focusproto::heard(&mut h.state, late);
+        assert_eq!(
+            held(&h),
+            Some(frame_b),
+            "the first window's focus came late"
+        );
+
+        crate::focusproto::heard(&mut h.state, heard_at(pid, 20, 30, 90, 22));
+        assert_eq!(
+            held(&h),
+            on_screen(&h, 20, 30, 90, 22),
+            "the second window's"
+        );
     }
 
     #[test]

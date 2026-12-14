@@ -396,6 +396,11 @@ dlg-key-aid-sticky-text =
     Turn on StickyKeys?
     To leave it off, click No.
     To turn off this shortcut, click Settings...
+dlg-key-aid-sticky-login-text =
+    Pressing the Shift key five times is the shortcut for StickyKeys. With StickyKeys, Shift, Ctrl, Alt and the Super key work one key at a time.
+
+    Turn on StickyKeys?
+    To leave it off, click No.
 dlg-key-aid-slow-title = SlowKeys
 dlg-key-aid-slow-text =
     Holding down the right Shift key for eight seconds is the shortcut for SlowKeys. With SlowKeys, a key counts only once it has been held down for a moment, so brief keystrokes are ignored.
@@ -403,6 +408,11 @@ dlg-key-aid-slow-text =
     Turn on SlowKeys?
     To leave it off, click No.
     To turn off this shortcut, click Settings...
+dlg-key-aid-slow-login-text =
+    Holding down the right Shift key for eight seconds is the shortcut for SlowKeys. With SlowKeys, a key counts only once it has been held down for a moment, so brief keystrokes are ignored.
+
+    Turn on SlowKeys?
+    To leave it off, click No.
 dlg-key-aid-mouse-title = MouseKeys
 dlg-key-aid-mouse-text =
     Pressing left Alt, left Shift and Num Lock together is the shortcut for MouseKeys. With MouseKeys, the keypad moves the pointer and clicks.
@@ -410,6 +420,11 @@ dlg-key-aid-mouse-text =
     Turn on MouseKeys?
     To leave it off, click No.
     To turn off this shortcut, click Settings...
+dlg-key-aid-mouse-login-text =
+    Pressing left Alt, left Shift and Num Lock together is the shortcut for MouseKeys. With MouseKeys, the keypad moves the pointer and clicks.
+
+    Turn on MouseKeys?
+    To leave it off, click No.
 dlg-key-aid-settings = &Settings...
 dlg-high-contrast-title = High Contrast
 dlg-high-contrast-on-text =

@@ -150,11 +150,13 @@ struct Plan {
 }
 
 /// The box at 100% for text set at `px`, which grows by `u`: the description keeps room for the
-/// longest of its choices', wrapped at the width its column grows to.
-fn plan(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> Plan {
-    let col = u.len(W - TEXT_X - MARGIN);
+/// longest of its choices', wrapped at the width its column grows to as an output at `scale`
+/// draws it.
+fn plan(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits, scale: i32) -> Plan {
+    let s = scale.max(1);
+    let col = u.len(W - TEXT_X - MARGIN) * s;
     let tip_rows = (f.choices.iter())
-        .map(|c| crate::text::wrap(text, &c.tip(), col, px).len() as i32)
+        .map(|c| crate::text::wrap(text, &c.tip(), col, px * s as u32).len() as i32)
         .max()
         .unwrap_or(0)
         .max(1);
@@ -171,14 +173,14 @@ fn plan(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> Plan {
     }
 }
 
-/// The client size the box needs.
-pub fn client(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> (i32, i32) {
-    (W, plan(f, text, px, u).button_y + BUTTON_H + MARGIN)
+/// The client size the box needs on an output at `scale`.
+pub fn client(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits, scale: i32) -> (i32, i32) {
+    (W, plan(f, text, px, u, scale).button_y + BUTTON_H + MARGIN)
 }
 
 /// Lay the box out over [`client`]'s size: the drop list has the focus and OK is the default.
-pub fn form(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> Form {
-    let p = plan(f, text, px, u);
+pub fn form(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits, scale: i32) -> Form {
+    let p = plan(f, text, px, u, scale);
     let col = W - TEXT_X - MARGIN;
     let rows: Vec<String> = (f.choices.iter())
         .map(|c| split_mnemonic(&c.label()).0)
