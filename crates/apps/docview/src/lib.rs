@@ -8,6 +8,7 @@ reprisebus::test_session!();
 reprisekit::strings!("docview");
 
 pub mod client;
+mod cmdbar;
 mod dialogs;
 mod fonts;
 mod input;
@@ -45,6 +46,7 @@ use client::{DEADLINES, OpenError, PageError, Program};
 use menu::menus;
 use proto::{Ask, Entry};
 use repriseapp::about::AboutBox;
+use repriseapp::ctxmenu::Popup;
 use repriseapp::filedlg::Host;
 use repriseapp::keys::AltArm;
 use repriseapp::oneshot::NoticeBox;
@@ -109,6 +111,8 @@ enum Side {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Focus {
     Pages,
+    /// The command bar, in a look that draws one.
+    Commands,
     Field,
     Side,
 }
@@ -177,8 +181,13 @@ struct Viewer {
     to_reveal: Option<u32>,
     seen: u64,
     bar: Bar,
+    /// The File > Menu Bar check: the menu bar stays shown over the command bar.
+    menu_kept: bool,
+    commands: repriseapp::cmdbar::Bar,
+    /// The menu a command opened, each row the menu bar row it stands for.
+    command_menu: Option<Popup<(usize, usize)>>,
     tools: toolbar::Tools,
-    /// The toolbar's page number field.
+    /// The page number field, in the toolbar or the command bar.
     field: UpDown,
     focus: Focus,
     side: Option<Side>,
@@ -256,6 +265,9 @@ impl Viewer {
             to_reveal: None,
             seen: 0,
             bar: Bar::new(menus()),
+            menu_kept: false,
+            commands: repriseapp::cmdbar::Bar::default(),
+            command_menu: None,
             tools: toolbar::Tools::new(),
             field: UpDown::new(1, 1, 1),
             focus: Focus::Pages,
@@ -649,8 +661,11 @@ impl Extended for Viewer {
         if win != MAIN {
             return repriseapp::reader_popup(self, win, ctx);
         }
-        self.bar.open.as_ref()?;
-        Some(Box::new(&mut self.bar))
+        if self.bar.open.is_some() {
+            return Some(Box::new(&mut self.bar));
+        }
+        self.command_menu.as_ref()?;
+        Some(Box::new(&mut self.command_menu))
     }
 
     fn drop_file_dialog(&mut self, win: WinId) -> Option<FileDrop<'_>> {

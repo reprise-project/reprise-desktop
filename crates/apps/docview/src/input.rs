@@ -53,9 +53,10 @@ impl Viewer {
             return r;
         }
         if matches!(k.sym, keysym::TAB | keysym::ISO_LEFT_TAB) && !k.mods.ctrl && !k.mods.alt {
-            return self.tab(k.mods.shift || k.sym == keysym::ISO_LEFT_TAB);
+            return self.tab(k.mods.shift || k.sym == keysym::ISO_LEFT_TAB, ctx);
         }
         let on_part = match self.focus {
+            Focus::Commands => self.command_key(&k, ctx),
             Focus::Field => self.field_key(&k, ctx),
             Focus::Side if !k.mods.ctrl => self.side_key(k.sym, ctx),
             _ => None,
@@ -107,9 +108,12 @@ impl Viewer {
         })
     }
 
-    /// Tab walks the pages, the page field and the sidebar; Shift+Tab walks back.
-    fn tab(&mut self, back: bool) -> Reply {
+    /// Tab walks the pages, the command bar, the page field and the sidebar; Shift+Tab walks back.
+    fn tab(&mut self, back: bool, ctx: &Ctx) -> Reply {
         let mut parts = vec![Focus::Pages];
+        if self.cmdbar_layout(ctx).is_some() {
+            parts.push(Focus::Commands);
+        }
         if self.doc.is_some() {
             parts.push(Focus::Field);
             if self.side.is_some() {
@@ -123,6 +127,10 @@ impl Viewer {
             self.field.enter();
         } else {
             self.field.leave();
+        }
+        self.commands.blur();
+        if next == Focus::Commands {
+            self.focus_commands(back, ctx);
         }
         self.focus = next;
         Reply::redraw()
@@ -170,11 +178,13 @@ impl Viewer {
         }
     }
 
-    /// A left press: the menu bar, the toolbar, the sidebar, the grip, then the pages, which
-    /// take the keyboard.
+    /// A left press: the menu bar, the toolbar and the page field, the command bar, the sidebar,
+    /// the grip, then the pages, which take the keyboard.
     fn press(&mut self, p: PointerInput, x: i32, y: i32, ctx: &Ctx) -> Reply {
         let (blay, px) = (self.bar_layout(ctx), ctx.theme.fonts.size_px);
-        match self.bar.press(x, y, &blay, &ctx.text, &ctx.theme, px) {
+        let on_menus =
+            (self.menu_shown(ctx)).then(|| self.bar.press(x, y, &blay, &ctx.text, &ctx.theme, px));
+        match on_menus.unwrap_or(Action::Ignored) {
             Action::Chosen { title, row, .. } => return self.command(title, row, ctx),
             Action::Redraw => return Reply::redraw(),
             Action::Passed => {
@@ -187,11 +197,16 @@ impl Viewer {
         }
         let was = self.focus;
         if let Some(r) = self.toolbar_press(x, y, ctx) {
+            self.commands.blur();
+            return r;
+        }
+        if let (Some(r), _) = self.command_pointer(&p, ctx) {
             return r;
         }
         if self.focus == Focus::Field {
             self.field.leave();
         }
+        self.commands.blur();
         if let Some(r) = self.side_press(x, y, ctx) {
             return r;
         }
@@ -244,6 +259,9 @@ impl Viewer {
                 None => Reply::none(),
             },
             PointerInput::Release { x, y, button, .. } => {
+                if let (Some(r), _) = self.command_pointer(&p, ctx) {
+                    return r;
+                }
                 if button == BTN_LEFT
                     && let Some(r) = self.toolbar_release(x, y, ctx)
                 {
@@ -261,7 +279,7 @@ impl Viewer {
             }
             PointerInput::Leave => {
                 let picked = self.drag_ended();
-                let tools = self.toolbar_leave();
+                let tools = self.toolbar_leave() | self.command_leave();
                 let title = self.bar.leave();
                 let lit = self.pages.leave() | self.thumbs.leave() | title;
                 let r = match tools {
@@ -270,16 +288,17 @@ impl Viewer {
                 };
                 r.and(picked)
             }
-            PointerInput::Motion { x, y } => self.motion(x, y, ctx),
+            PointerInput::Motion { x, y } => self.motion(p, x, y, ctx),
             PointerInput::Scroll { x, y, rows } => self.wheel(x, y, rows, ctx),
             PointerInput::ScrollAcross { .. } | PointerInput::Wheel { .. } => Reply::none(),
         }
     }
 
-    fn motion(&mut self, x: i32, y: i32, ctx: &Ctx) -> Reply {
+    fn motion(&mut self, p: PointerInput, x: i32, y: i32, ctx: &Ctx) -> Reply {
         let blay = self.bar_layout(ctx);
         let px = ctx.theme.fonts.size_px;
-        if self.bar.open.is_some() {
+        let menus = self.menu_shown(ctx);
+        if menus && self.bar.open.is_some() {
             self.bar.motion(x, y, &blay, &ctx.text, &ctx.theme, px);
             return Reply::redraw();
         }
@@ -290,7 +309,7 @@ impl Viewer {
                 ..Reply::redraw()
             };
         }
-        let title = self.bar.hover(x, y, &blay);
+        let title = menus && self.bar.hover(x, y, &blay);
         if self.side_motion(x, y, ctx) {
             return Reply::redraw();
         }
@@ -299,6 +318,7 @@ impl Viewer {
             true => (false, false),
             false => self.toolbar_motion(x, y, ctx),
         };
+        let tools = tools | (!dragging && self.command_pointer(&p, ctx).1);
         let moved = match self.frame(ctx) {
             Some(f) if self.tools.held.is_none() => self.pages.motion(x, y, &f.lay),
             _ => false,
@@ -346,6 +366,9 @@ impl Viewer {
     }
 
     pub(crate) fn main_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
+        if let Some(r) = self.command_menu_event(&ev, ctx) {
+            return r;
+        }
         match ev {
             Event::Key(k) => {
                 let tip = self.hide_tip();
@@ -380,6 +403,7 @@ impl Viewer {
                 self.alt_arm.interrupt();
                 self.bar.close();
                 self.toolbar_leave();
+                self.command_leave();
                 self.ctrl = false;
                 let picked = self.drag_ended().and(self.shift_up());
                 Reply::redraw().and(picked)

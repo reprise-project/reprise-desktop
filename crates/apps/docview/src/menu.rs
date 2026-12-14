@@ -30,6 +30,8 @@ pub(crate) mod title {
     pub const EDIT: usize = 1;
     pub const VIEW: usize = 2;
     pub const HELP: usize = 3;
+    /// The command bar's own rows, past the menu bar's titles.
+    pub const COMMAND_BAR: usize = 4;
 }
 
 pub(crate) mod row {
@@ -56,6 +58,7 @@ pub(crate) mod row {
     pub const FIT_WIDTH: usize = 13;
     pub const STATUS_BAR: usize = 15;
     pub const ABOUT: usize = repriseapp::about::HELP_ABOUT;
+    pub const MENU_BAR: usize = 0;
 }
 
 pub(crate) fn menus() -> Vec<(String, Vec<MenuItem>)> {
@@ -120,6 +123,10 @@ impl Viewer {
 
     /// An accelerator reaches here without the menu, so a greyed row refuses it too.
     pub(crate) fn command(&mut self, title: usize, row: usize, ctx: &Ctx) -> Reply {
+        if (title, row) == (title::COMMAND_BAR, row::MENU_BAR) {
+            self.menu_kept = !self.menu_kept;
+            return Reply::redraw();
+        }
         // A fitted zoom's room to step comes from the layout, which a resize since the last draw
         // has moved.
         if title == title::VIEW && matches!(row, row::ZOOM_IN | row::ZOOM_OUT) {
@@ -217,5 +224,6 @@ impl Viewer {
             self.bar.menus[title::VIEW][r].set_checked(on);
         }
         self.sync_toolbar();
+        self.sync_commands();
     }
 }

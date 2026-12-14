@@ -1,5 +1,5 @@
-//! The main window: the menu bar, the toolbar, the sidebar and the page area side by side, and
-//! the status bar, drawn and named.
+//! The main window: the menu bar, the toolbar or the command bar, the sidebar and the page area
+//! side by side, and the status bar, drawn and named.
 
 use super::*;
 use reprisekit::access::ROOT;
@@ -25,10 +25,12 @@ impl Viewer {
             .reaching(ctx.menu_within())
     }
 
-    /// The client between the toolbar and the status bar.
+    /// The client between the toolbar or the command bar and the status bar.
     pub(crate) fn middle(&self, ctx: &Ctx) -> Rect {
         let c = self.client(ctx);
-        let top = self.chrome(ctx).bottom;
+        let top = (self.chrome(ctx).map(|ch| ch.bottom))
+            .or_else(|| self.cmdbar_layout(ctx).map(|l| l.bar.bottom()))
+            .unwrap_or(0);
         let bottom = match self.status_bar {
             true => statusbar::height(&ctx.theme.controls()),
             false => 0,
@@ -75,8 +77,10 @@ impl Viewer {
             statusbar::draw(c, &ctx.text, &paint, &bar, r, px);
         }
         self.draw_toolbar(c, ctx, &paint);
-        let lay = self.bar_layout(ctx);
-        self.bar.draw(c, &ctx.text, &ctx.theme, &lay);
+        if self.menu_shown(ctx) {
+            let lay = self.bar_layout(ctx);
+            self.bar.draw(c, &ctx.text, &ctx.theme, &lay);
+        }
         self.draw_tip(c, ctx);
     }
 
@@ -140,15 +144,19 @@ impl Viewer {
     }
 
     pub(crate) fn access_main(&mut self, tree: &mut Tree, ctx: &Ctx) {
-        let menus = self.bar.access(&self.bar_layout(ctx), tree, ROOT);
-        let field = self.access_toolbar(tree, ctx);
+        let menus = match self.menu_shown(ctx) {
+            true => self.bar.access(&self.bar_layout(ctx), tree, ROOT),
+            false => None,
+        };
+        let (command, field) = self.access_toolbar(tree, ctx);
         let side = self.access_side(tree, ctx);
         let pages = self.access_pages(tree, ctx);
         if let Some((bar, r)) = self.status(ctx) {
             statusbar::access(&bar, r, ctx.theme.text, tree, ROOT);
         }
         let focus = match self.focus {
-            Focus::Field => field,
+            Focus::Commands => command.unwrap_or(pages),
+            Focus::Field => field.unwrap_or(pages),
             Focus::Side => side.unwrap_or(pages),
             Focus::Pages => pages,
         };
