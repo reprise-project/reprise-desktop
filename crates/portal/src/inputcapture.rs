@@ -99,11 +99,11 @@ impl InputCapture {
                 )
                 .await;
                 let (parent, id) = (owner.handle.clone(), app_id.to_string());
-                let offer = offer_remember;
-                (request.ask(None, move |c| {
-                    permit(&id, sandboxed, caps, parent, offer, c)
-                }))
-                .await
+                request
+                    .ask(None, move |c| {
+                        permit(&id, sandboxed, caps, parent, offer_remember, c)
+                    })
+                    .await
             }
         };
         allowed.unwrap_or_default() && !request.closed()

@@ -795,7 +795,7 @@ impl Host {
             Caption::Window,
         );
         slot.flyout = Some(point);
-        slot.cues = Cues::opened(self.key_last || f.by_key);
+        slot.cues = flyout_cues(self.key_last, f.by_key);
         self.slots.push(slot);
     }
 
@@ -1212,6 +1212,12 @@ pub(crate) fn reparent_to(
         Placement::Alone => None,
     };
     (to != set).then_some(to)
+}
+
+/// A flyout shows its keyboard cues when the last input here was a key, or `by_key`: the tray
+/// click that opened it came by key.
+pub(crate) fn flyout_cues(key_last: bool, by_key: bool) -> Cues {
+    Cues::opened(key_last || by_key)
 }
 
 pub(crate) fn flyout_wanted(

@@ -648,12 +648,9 @@ impl Dispatch2<crate::toolwin::reprise_tool_window_v1::RepriseToolWindowV1, Host
             return;
         };
         let frame = reprisekit::raster::Rect::new(x, y, width, height);
-        let frames = &mut host.ctx.tool_frames;
-        if frames.contains(&(id, frame)) {
+        if !host.ctx.tool_frame_moved(id, frame) {
             return;
         }
-        frames.retain(|&(w, _)| w != id);
-        frames.push((id, frame));
         // An owner may lay itself out around its tool window (Ctx::child_over).
         for s in &mut host.slots {
             s.dirty = true;

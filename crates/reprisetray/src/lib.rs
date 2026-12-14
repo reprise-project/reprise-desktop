@@ -632,8 +632,9 @@ fn hand_token(handoff: &Token, token: String) {
     });
 }
 
-/// What the item tells a Reprise host beside the SNI interface: a second instance's [`Handoff`]
-/// (the SNI interface carries only a token) and the icon's [`Icon::Art`].
+/// What the item tells a Reprise host beside the SNI interface: the [`Handoff`] of a second
+/// instance or of the tray host's click by key (the SNI interface carries only a token), and the
+/// icon's [`Icon::Art`].
 struct Handoffs(Token, Arc<Mutex<State>>);
 
 #[zbus::interface(name = "org.reprise.TrayItem")]

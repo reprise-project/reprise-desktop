@@ -1394,4 +1394,26 @@ mod tests {
         let r = open_menu(&tree, (1860, 1060), Edge::Right, &cx).rect();
         assert_eq!((r.right(), r.bottom()), (1860, 1060));
     }
+
+    #[test]
+    fn a_tray_click_by_key_marks_the_flyout_by_key() {
+        let by_key = |by_key: bool| {
+            let mut ctx = test_ctx(100);
+            let handoff = reprisebus::instance::Handoff {
+                token: None,
+                by_key,
+            };
+            let (tx, rx) = std::sync::mpsc::channel();
+            let mut app = DrivesApp {
+                tray: Some(reprisetray::TrayHandle::holding(handoff)),
+                msgs: Some(rx),
+                ..DrivesApp::default()
+            };
+            tx.send(reprisetray::Msg::Activate(5, 6)).unwrap();
+            app.wake(&mut ctx);
+            repriseapp::Extended::flyout(&app).map(|f| (f.at, f.by_key))
+        };
+        assert_eq!(by_key(true), Some(((5, 6), true)));
+        assert_eq!(by_key(false), Some(((5, 6), false)));
+    }
 }

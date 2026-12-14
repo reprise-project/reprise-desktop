@@ -15,8 +15,8 @@ use crate::sizing::{
     sane_side,
 };
 use crate::windows::{
-    Placement, asks_token, decoration_mode, decorations, failure_window, flyout_wanted,
-    main_wanted, modality, placement, reconcile, reparent_to,
+    Placement, asks_token, decoration_mode, decorations, failure_window, flyout_cues,
+    flyout_wanted, main_wanted, modality, placement, reconcile, reparent_to,
 };
 use reprisefs::pipe::PasteBuf;
 use reprisekit::icontheme::{IconCache, IconTheme};
@@ -698,6 +698,32 @@ fn a_flyouts_blur_region_is_its_panels_border_in_rects_that_do_not_overlap() {
     assert_eq!(ring(Rect::new(0, 0, 10, 10), 8), [Rect::new(0, 0, 10, 10)]);
 }
 
+#[test]
+fn a_tool_window_frame_counts_as_moved_only_when_it_changes() {
+    let theme = Theme::default();
+    let mut ctx = Ctx::new(
+        theme.clone(),
+        Rc::new(TextRenderer::load(&theme.fonts)),
+        IconCache::new(IconTheme::load("test", &[])),
+        Waker::noop(),
+    );
+    let (fonts, colors) = (WinId::named("fonts"), WinId::named("colors"));
+    let at = |x| Rect::new(x, 10, 200, 30);
+    assert!(ctx.tool_frame_moved(fonts, at(0)), "the first frame");
+    assert!(!ctx.tool_frame_moved(fonts, at(0)), "the same frame again");
+    assert!(
+        ctx.tool_frame_moved(colors, at(0)),
+        "another window's frame"
+    );
+    assert!(ctx.tool_frame_moved(fonts, at(5)), "a moved frame");
+    assert_eq!(
+        ctx.child_over(fonts),
+        Some(at(5)),
+        "the moved frame replaces the first"
+    );
+    assert_eq!(ctx.tool_frames.len(), 2);
+}
+
 /// A fixed window held smaller than it asked draws its forms at the largest text that fits,
 /// never above the text size nor below 100%.
 #[test]
@@ -1211,6 +1237,26 @@ fn a_flyout_is_made_dropped_or_left() {
     assert_eq!(
         flyout_wanted(Some(g.clone()), Some(WinId::named("flyout"))),
         (Some(WinId::named("flyout")), Some(g))
+    );
+}
+
+#[test]
+fn a_flyout_shows_its_keyboard_cues_after_a_key_or_a_tray_click_by_key() {
+    use reprisekit::cues::Cues;
+    assert_eq!(
+        flyout_cues(false, false),
+        Cues::NONE,
+        "opened by the pointer"
+    );
+    assert_eq!(
+        flyout_cues(true, false),
+        Cues::ALL,
+        "the last input here a key"
+    );
+    assert_eq!(
+        flyout_cues(false, true),
+        Cues::ALL,
+        "the tray click came by key"
     );
 }
 

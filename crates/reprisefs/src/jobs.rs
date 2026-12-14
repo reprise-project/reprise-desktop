@@ -997,7 +997,7 @@ mod tests {
         if std::fs::File::open(&locked).is_ok() {
             return None;
         }
-        let seen = crate::replace::Seen::of(&dest.join("src"))?;
+        let seen = crate::replace::Seen::of(&dest.join("src")).expect("the folder to merge into");
         let it = PutItem {
             replace: Some(crate::replace::Replacing {
                 seen,
@@ -1197,7 +1197,8 @@ mod tests {
             }
             let it = PutItem {
                 replace: Some(crate::replace::Replacing {
-                    seen: crate::replace::Seen::of(&dest.join("src"))?,
+                    seen: crate::replace::Seen::of(&dest.join("src"))
+                        .expect("the folder to merge into"),
                     ..Default::default()
                 }),
                 ..item(src.clone(), DropOp::Copy)

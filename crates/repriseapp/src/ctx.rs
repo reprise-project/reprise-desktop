@@ -143,6 +143,16 @@ impl Ctx {
         (self.tool_frames.iter()).find_map(|&(w, r)| (w == win).then_some(r))
     }
 
+    /// Note tool window `win`'s frame from the compositor; whether it differs from the one noted.
+    pub(crate) fn tool_frame_moved(&mut self, win: WinId, frame: Rect) -> bool {
+        if self.tool_frames.contains(&(win, frame)) {
+            return false;
+        }
+        self.tool_frames.retain(|&(w, _)| w != win);
+        self.tool_frames.push((win, frame));
+        true
+    }
+
     /// Point the window fields at slot `s`'s window, for an event, draw or tree of it.
     pub(crate) fn aim(&mut self, s: &Slot) {
         self.size = s.size;
