@@ -1390,6 +1390,42 @@ mod tests {
         crate::pins::check("controls/calendar_blue_arrows", &got);
     }
 
+    /// At 200% text a month arrow is the 100% arrow drawn at scale 2, idle and lit, in every look
+    /// at scale 1 and 2.
+    #[test]
+    fn month_arrows_at_200_percent_text_are_the_100_percent_arrows_at_scale_2() {
+        use crate::interface::Interface;
+        let mut got = Vec::new();
+        for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            for s in [1, 2] {
+                let big = crate::interfaces::theme_for(i)
+                    .with_text_size(200)
+                    .scaled(s);
+                let doubled = crate::interfaces::theme_for(i).scaled(2 * s);
+                let lay = popup_layout(&big.controls(), false);
+                for (arrow, r) in [(Arrow::Left, lay.prev), (Arrow::Right, lay.next)] {
+                    let r = Rect::new(0, 0, r.width * s, r.height * s);
+                    assert_eq!(r.width, 2 * ARROW_W * s, "{i:?}@{s}: a 32 px wide button");
+                    for hot in [false, true] {
+                        let draw = |p: &Paint| {
+                            let mut c = Canvas::new(r.width as u32, r.height as u32);
+                            draw_calendar_arrow(&mut c, p, r, arrow, hot);
+                            c
+                        };
+                        let grown = draw(&big.paint());
+                        let what = format!("{i:?}@{s} {arrow:?} hot {hot}");
+                        assert!(
+                            grown == draw(&doubled.paint()),
+                            "{what}: the 100% arrow at scale 2"
+                        );
+                        got.push((what, crate::pins::fnv(&grown)));
+                    }
+                }
+            }
+        }
+        crate::pins::check("controls/calendar_arrows_200", &got);
+    }
+
     /// Each look's popup with a day focused by the keyboard, at scale 1 and 2.
     #[test]
     fn the_popup_with_a_focused_day_pins_in_each_look_at_scale_1_and_2() {

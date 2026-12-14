@@ -317,7 +317,7 @@ impl State {
             return;
         };
         let theme = &config.theme;
-        let lay = regionselect::layout(&v.model, text, theme, area, screen);
+        let lay = regionselect::layout(&v.model, text, theme, area, screen, scale);
         let mut place = |nodes: &[RectId; 4], rects: &[Rect]| {
             for (i, &n) in nodes.iter().enumerate() {
                 match rects.get(i) {
@@ -341,7 +341,7 @@ impl State {
             }
             _ => scene.buffer_clear(v.readout),
         }
-        let mode = regionselect::draw_mode(&theme, text, &v.model, screen.width);
+        let mode = regionselect::draw_mode(&theme, text, &lay);
         upload_scaled(scene, v.mode, &mode, scale);
         scene.set_position(v.mode, lay.mode.x, lay.mode.y);
         self.redraw_all();
@@ -354,8 +354,17 @@ pub fn access(state: &State) -> Option<reprisekit::access::Tree> {
     use reprisekit::access::{ROOT, accesskit::Role};
     let v = state.panels.region.as_ref()?;
     let area = state.layout_box(None);
-    let screen = state.layout_box(state.region_output(&v.model).as_ref());
-    let lay = regionselect::layout(&v.model, &state.text, &state.config.theme, area, screen);
+    let out = state.region_output(&v.model);
+    let screen = state.layout_box(out.as_ref());
+    let scale = state.target_at(out.as_ref()).scale();
+    let lay = regionselect::layout(
+        &v.model,
+        &state.text,
+        &state.config.theme,
+        area,
+        screen,
+        scale,
+    );
     let title = if v.model.records() {
         tr!("region-title-record")
     } else {

@@ -2391,3 +2391,19 @@ fn a_word_typed_into_start_reaches_the_launcher_whole() {
         "Start opened again starts a new word"
     );
 }
+
+#[test]
+fn a_letter_typed_into_a_start_rows_menu_stays_out_of_the_search() {
+    let mut h = accessories_cascade();
+    h.state.menu_row_press(2, Some(0), crate::input::BTN_RIGHT);
+    assert_eq!(h.state.menus.len(), 4, "Notepad's menu is open");
+    tap(&mut h, KEY_Z);
+    assert_eq!(h.state.menus.len(), 4, "Notepad's menu stays open");
+    h.state.close_menus_above(2);
+    tap(&mut h, KEY_E);
+    assert_eq!(
+        launcher_query(&h).as_deref(),
+        Some("e"),
+        "only the letters Start took lead the search"
+    );
+}

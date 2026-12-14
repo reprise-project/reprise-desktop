@@ -1,9 +1,10 @@
 //! Region select for a screenshot or a screen recording: the screen dims, a drag draws the
 //! rectangle to keep (undimmed, with a 1 px white line just outside it) and a tip beside the
 //! pointer reads its size, "W x H". A click that never moves `DRAG_PX` picks the point instead (the
-//! host takes the window under it). A tip at the top of the pointer's screen names the mode, which
-//! V switches, or for a screenshot an app asked for, the app; V does nothing then, and a click picks
-//! nothing: the app opens the overlay when it likes, so a click meant for a window must not take it.
+//! host takes the window under it). A tip at the top of the pointer's screen, or at its bottom when
+//! that keeps it off the selection and the size tip, names the mode, which V switches, or for a
+//! screenshot an app asked for, the app; V does nothing then, and a click picks nothing: the app
+//! opens the overlay when it likes, so a click meant for a window must not take it.
 //!
 //! By keys, Tab, Shift+Tab or the arrows step through the windows the host listed, and
 //! Shift+arrows mark an area from the middle of the screen, sizing its right and bottom edges
@@ -30,7 +31,8 @@ pub const BORDER: u32 = 0xffff_ffff;
 /// it where it would leave the screen.
 pub const READOUT_OFFSET: i32 = 16;
 
-/// The mode tip's top sits this far below the top of the pointer's screen.
+/// The mode tip's top sits this far below the top of the pointer's screen, or its bottom this far
+/// above the screen's bottom.
 pub const MODE_TOP: i32 = 24;
 
 /// The mode tip keeps at least this far from the sides of the pointer's screen, its lines wrapping
@@ -265,29 +267,43 @@ pub struct Layout {
     pub border: Vec<Rect>,
     /// The size tip, while dragging.
     pub readout: Option<Rect>,
-    /// The mode tip, top centre of the pointer's screen.
+    /// The mode tip, centred at the top or the bottom of the pointer's screen.
     pub mode: Rect,
+    /// The mode tip's text, wrapped to fit the pointer's screen at its scale, for [`draw_mode`].
+    pub mode_label: String,
 }
 
 /// The overlay over `area` (every output), with the readout kept inside `screen` (the pointer's
-/// output).
+/// output, drawn at `scale`). `theme` and `text` are at scale 1.
 pub fn layout(
     m: &RegionSelect,
     text: &TextRenderer,
     theme: &Theme,
     area: Rect,
     screen: Rect,
+    scale: i32,
 ) -> Layout {
-    let mode = place_mode(
-        tip_size(text, theme, &mode_label(m, text, theme, screen.width)),
-        screen,
-    );
-    let Some(sel) = m.selection().map(|s| s.intersect(&area)) else {
+    let scale = scale.max(1);
+    let (scaled, t) = (theme.scaled(scale), text.for_output(scale));
+    let mode_label = mode_label(m, t, &scaled, screen.width);
+    let (w, h) = tip_size(t, &scaled, &mode_label);
+    let size = ((w + scale - 1) / scale, (h + scale - 1) / scale);
+    let sel = m.selection().map(|s| s.intersect(&area));
+    let readout = sel.map(|sel| {
+        place_readout(
+            m.spot(&[screen]),
+            tip_size(text, theme, &label(sel)),
+            screen,
+        )
+    });
+    let mode = place_mode(size, screen, sel, readout);
+    let Some(sel) = sel else {
         return Layout {
             dim: vec![area],
             border: Vec::new(),
             readout: None,
             mode,
+            mode_label,
         };
     };
     let dim = [
@@ -313,12 +329,12 @@ pub fn layout(
             .filter(|r| !r.is_empty())
             .collect()
     };
-    let (w, h) = tip_size(text, theme, &label(sel));
     Layout {
         dim: keep(dim),
         border: keep(border),
-        readout: Some(place_readout(m.spot(&[screen]), (w, h), screen)),
+        readout,
         mode,
+        mode_label,
     }
 }
 
@@ -344,7 +360,8 @@ pub fn mode_text(m: &RegionSelect) -> String {
     format!("{mode}\n{keys}")
 }
 
-/// [`mode_text`] wrapped so its tip fits `screen_w` logical px less `MODE_MARGIN` each side.
+/// [`mode_text`] wrapped so its tip drawn with `theme` fits `screen_w` logical px less
+/// `MODE_MARGIN` each side.
 fn mode_label(m: &RegionSelect, text: &TextRenderer, theme: &Theme, screen_w: i32) -> String {
     let full = mode_text(m);
     let room = (screen_w - 2 * MODE_MARGIN) * theme.scale.max(1) - tip_size(text, theme, "").0;
@@ -355,10 +372,17 @@ fn mode_label(m: &RegionSelect, text: &TextRenderer, theme: &Theme, screen_w: i3
         .join("\n")
 }
 
-/// `MODE_TOP` below the top of `screen`, centred, kept inside it.
-fn place_mode((w, h): (i32, i32), screen: Rect) -> Rect {
-    let x = screen.x + (screen.width - w) / 2;
-    Rect::new(x.max(screen.x), screen.y + MODE_TOP, w, h)
+/// `MODE_TOP` below the top of `screen`, centred, kept inside it; as far above its bottom when the
+/// top one would cover `sel` and that one would cover neither `sel` nor the size tip `readout`.
+fn place_mode((w, h): (i32, i32), screen: Rect, sel: Option<Rect>, readout: Option<Rect>) -> Rect {
+    let x = (screen.x + (screen.width - w) / 2).max(screen.x);
+    let top = Rect::new(x, screen.y + MODE_TOP, w, h);
+    let bottom = Rect::new(x, screen.bottom() - MODE_TOP - h, w, h);
+    let covers = |r: Rect, o: Option<Rect>| o.is_some_and(|o| r.intersects(o));
+    match covers(top, sel) && !covers(bottom, sel) && !covers(bottom, readout) {
+        true => bottom,
+        false => top,
+    }
 }
 
 fn label(sel: Rect) -> String {
@@ -390,9 +414,9 @@ pub fn draw_readout(theme: &Theme, text: &TextRenderer, m: &RegionSelect) -> Opt
     m.selection().map(|sel| draw_tip(theme, text, &label(sel)))
 }
 
-/// The mode tip for a screen `screen_w` logical px wide.
-pub fn draw_mode(theme: &Theme, text: &TextRenderer, m: &RegionSelect, screen_w: i32) -> Canvas {
-    draw_tip(theme, text, &mode_label(m, text, theme, screen_w))
+/// The mode tip with the lines `lay` wrapped, drawn at the scale `lay` was laid out for.
+pub fn draw_mode(theme: &Theme, text: &TextRenderer, lay: &Layout) -> Canvas {
+    draw_tip(theme, text, &lay.mode_label)
 }
 
 /// The mode tip and, while dragging, the size tip, as labels under `parent`.
@@ -415,7 +439,7 @@ pub fn draw(
     under: &Canvas,
 ) -> Canvas {
     let mut c = under.clone();
-    let lay = layout(m, text, theme, area, area);
+    let lay = layout(m, text, theme, area, area, 1);
     let at = |r: Rect| Rect::new(r.x - area.x, r.y - area.y, r.width, r.height);
     for r in &lay.dim {
         dim_rect(&mut c, at(*r));
@@ -433,7 +457,7 @@ pub fn draw(
         c.blit_over(r.x, r.y, &tip);
     }
     let r = at(lay.mode);
-    c.blit_over(r.x, r.y, &draw_mode(theme, text, m, area.width));
+    c.blit_over(r.x, r.y, &draw_mode(theme, text, &lay));
     c
 }
 
@@ -522,6 +546,7 @@ mod tests {
             &Theme::default(),
             area,
             area,
+            1,
         );
         assert_eq!(lay.dim, vec![area]);
         assert!(lay.border.is_empty());
@@ -533,7 +558,7 @@ mod tests {
         let text = TextRenderer::load(&FontConfig::default());
         let area = Rect::new(0, 0, 800, 600);
         let m = dragged((100, 100), (300, 200));
-        let lay = layout(&m, &text, &Theme::default(), area, area);
+        let lay = layout(&m, &text, &Theme::default(), area, area, 1);
         assert_eq!(
             lay.dim,
             vec![
@@ -584,7 +609,7 @@ mod tests {
         assert_eq!(c.get(150, 99), BORDER, "border above");
         assert_eq!(c.get(200, 120), BORDER, "border right");
         assert_eq!(c.get(99, 150), BORDER, "border bottom-left corner");
-        let lay = layout(&m, &text, &theme, area, area);
+        let lay = layout(&m, &text, &theme, area, area, 1);
         let tip = lay.readout.unwrap();
         assert_eq!((tip.x, tip.y), (216, 166));
         assert_eq!(c.get(tip.x, tip.y) & 0xff_ffff, 0);
@@ -765,11 +790,11 @@ mod tests {
     fn the_mode_tip_sits_top_centre_of_the_pointer_screen() {
         let screen = Rect::new(1920, 0, 1280, 1024);
         assert_eq!(
-            place_mode((400, 20), screen),
+            place_mode((400, 20), screen, None, None),
             Rect::new(2360, MODE_TOP, 400, 20)
         );
         assert_eq!(
-            place_mode((1400, 20), screen),
+            place_mode((1400, 20), screen, None, None),
             Rect::new(1920, MODE_TOP, 1400, 20),
             "a tip wider than the screen starts at its left edge"
         );
@@ -781,13 +806,14 @@ mod tests {
         let screen = Rect::new(0, 0, 360, 600);
         let m = RegionSelect::new((0, 0), false);
         let theme = Theme::default();
-        let mode = layout(&m, &text, &theme, screen, screen).mode;
-        assert!(
-            mode.x >= MODE_MARGIN && mode.right() <= screen.width - MODE_MARGIN,
-            "the tip stays {MODE_MARGIN} px inside the screen: {mode:?}"
-        );
         for s in [1, 2] {
-            let tip = draw_mode(&theme.scaled(s), &text, &m, screen.width);
+            let lay = layout(&m, &text, &theme, screen, screen, s);
+            let mode = lay.mode;
+            assert!(
+                mode.x >= MODE_MARGIN && mode.right() <= screen.width - MODE_MARGIN,
+                "at scale {s} the tip stays {MODE_MARGIN} px inside the screen: {mode:?}"
+            );
+            let tip = draw_mode(&theme.scaled(s), text.for_output(s), &lay);
             assert!(
                 tip.width as i32 <= (screen.width - 2 * MODE_MARGIN) * s,
                 "at scale {s} the drawn tip is at most {} px wide, not {}",
@@ -798,11 +824,63 @@ mod tests {
     }
 
     #[test]
+    fn the_mode_tip_draws_at_every_scale_the_lines_its_layout_wrapped() {
+        let text = TextRenderer::load(&FontConfig::default());
+        let theme = Theme::default();
+        let m = RegionSelect::new((0, 0), false);
+        for w in (240..=900).step_by(2) {
+            let screen = Rect::new(0, 0, w, 600);
+            for s in [1, 2] {
+                let lay = layout(&m, &text, &theme, screen, screen, s);
+                let tip = draw_mode(&theme.scaled(s), text.for_output(s), &lay);
+                let drawn = (tip.width as i32 + s - 1) / s;
+                let tall = (tip.height as i32 + s - 1) / s;
+                assert_eq!(
+                    (drawn, tall),
+                    (lay.mode.width, lay.mode.height),
+                    "a {w} px screen at scale {s}: the tip is as laid out"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_mode_tip_moves_to_the_screen_bottom_off_a_window_marked_under_it() {
+        let text = TextRenderer::load(&FontConfig::default());
+        let screen = Rect::new(0, 0, 1280, 720);
+        let windows = vec![
+            Rect::new(100, 30, 1000, 400),
+            Rect::new(900, 400, 200, 200),
+            screen,
+        ];
+        let mut m = RegionSelect::new((0, 0), false).with_windows(windows.clone());
+        let tab = |m: &mut RegionSelect| {
+            m.key(keysym::TAB, false, screen, screen);
+            layout(m, &text, &Theme::default(), screen, screen, 1).mode
+        };
+        let mode = tab(&mut m);
+        assert_eq!(
+            mode.bottom(),
+            screen.bottom() - MODE_TOP,
+            "the tip sits {MODE_TOP} px above the screen bottom"
+        );
+        assert!(!mode.intersects(windows[0]), "clear of the marked window");
+        assert_eq!(tab(&mut m).y, MODE_TOP, "back at the top over another");
+        assert_eq!(tab(&mut m).y, MODE_TOP, "at the top over a whole screen");
+        let (sel, readout) = (Rect::new(100, 30, 400, 400), Rect::new(500, 660, 60, 20));
+        assert_eq!(
+            place_mode((400, 40), screen, Some(sel), Some(readout)).y,
+            MODE_TOP,
+            "at the top where the bottom one would cover the size tip"
+        );
+    }
+
+    #[test]
     fn a_reader_hears_the_mode_and_the_size() {
         let text = TextRenderer::load(&FontConfig::default());
         let area = Rect::new(0, 0, 800, 600);
         let m = dragged((100, 100), (300, 200));
-        let lay = layout(&m, &text, &Theme::default(), area, area);
+        let lay = layout(&m, &text, &Theme::default(), area, area, 1);
         let mut tree = Tree::window("Screenshot", (800, 600));
         access(&m, &lay, &mut tree, access::ROOT);
         assert!(tree.find(Role::Label, &mode_text(&m)).is_some());
@@ -822,9 +900,11 @@ mod tests {
                 ("record=true", RegionSelect::new((0, 0), true)),
                 ("app", RegionSelect::for_app((0, 0), "Paint")),
             ];
+            let screen = Rect::new(0, 0, 1280, 1024);
             for (mode, m) in &modes {
                 for s in [1, 2] {
-                    let c = draw_mode(&base.scaled(s), text.for_output(s), m, 1280);
+                    let lay = layout(m, &text, &base, screen, screen, s);
+                    let c = draw_mode(&base.scaled(s), text.for_output(s), &lay);
                     got.push((format!("{i:?} {mode} {s}"), fnv(&c)));
                 }
             }
