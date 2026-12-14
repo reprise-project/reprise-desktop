@@ -629,11 +629,17 @@ mod tests {
         assert!(crate::trayflyout::open_on(&h.state).is_none());
         let clicks: Vec<_> = std::iter::from_fn(|| heard.try_recv().ok())
             .filter_map(|c| match c {
-                TrayCommand::Click { id, kind, .. } => Some((id, kind)),
+                TrayCommand::Click {
+                    id, kind, by_key, ..
+                } => Some((id, kind, by_key)),
                 _ => None,
             })
             .collect();
-        assert_eq!(clicks, [("a".to_string(), ClickKind::Activate)]);
+        assert_eq!(
+            clicks,
+            [("a".to_string(), ClickKind::Activate, true)],
+            "the item hears an Activate made by key"
+        );
     }
 
     #[test]

@@ -70,9 +70,19 @@ impl State {
         if !record && self.cancel_waiting_shot() {
             return;
         }
-        let p = self.pointer_location();
-        let model = RegionSelect::new((p.x as i32, p.y as i32), record);
+        let model = RegionSelect::new(self.region_start(), record);
         self.show_region(model.with_windows(self.shown_frames()), None);
+    }
+
+    /// Where the overlay's tips start: the pointer, unless a key opened it on another screen
+    /// ([`State::input_output`]), then that screen's middle.
+    fn region_start(&self) -> (i32, i32) {
+        let p = self.pointer_location();
+        let at = (p.x as i32, p.y as i32);
+        match self.input_output().map(|o| self.layout_box(Some(&o))) {
+            Some(b) if !b.contains(at.0, at.1) => (b.x + b.width / 2, b.y + b.height / 2),
+            _ => at,
+        }
     }
 
     /// The frames of the windows on screen, topmost first, less those the windows above hide.
@@ -121,8 +131,7 @@ impl State {
         if open || self.desktop_locked() {
             return asker.cancelled();
         }
-        let p = self.pointer_location();
-        let model = RegionSelect::for_app((p.x as i32, p.y as i32), &app);
+        let model = RegionSelect::for_app(self.region_start(), &app);
         self.show_region(model, Some(asker));
     }
 
@@ -339,8 +348,8 @@ impl State {
     }
 }
 
-/// The overlay as a reader sees it: a window over the pointer's screen naming the mode, its tips as
-/// labels.
+/// The overlay as a reader sees it: a window over the screen of its tips naming the mode, its tips
+/// as labels.
 pub fn access(state: &State) -> Option<reprisekit::access::Tree> {
     use reprisekit::access::{ROOT, accesskit::Role};
     let v = state.panels.region.as_ref()?;
@@ -496,6 +505,50 @@ mod tests {
         h.key(KEY_LEFTSHIFT, true);
         tap(h, code);
         h.key(KEY_LEFTSHIFT, false);
+    }
+
+    #[test]
+    fn shift_print_by_key_starts_on_the_focused_windows_screen() {
+        const KEY_PRINT: u32 = 99;
+        let mut h = Harness::new();
+        let one = h.output("TEST-1", 1024, 768);
+        let two = h.output("TEST-2", 800, 600);
+        let (a, b) = (
+            h.state.layout_box(Some(&one)),
+            h.state.layout_box(Some(&two)),
+        );
+        h.pointer_to(f64::from(a.x + 500), 400.0);
+        let mut c = h.connect();
+        let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+        h.roundtrip(&mut c);
+        h.state.focus_window(t.id);
+        h.pointer_to(f64::from(b.x + 700), 500.0);
+        shifted(&mut h, KEY_PRINT);
+        h.dispatch();
+        let screens = [a, b];
+        let spot = |h: &Harness| {
+            let v = h.state.panels.region.as_ref().expect("open");
+            v.model.spot(&screens)
+        };
+        let p = spot(&h);
+        assert!(a.contains(p.0, p.1), "the tips start on TEST-1: {p:?}");
+        shifted(&mut h, KEY_RIGHT);
+        let v = h.state.panels.region.as_ref().expect("open");
+        let (cx, cy) = (a.x + a.width / 2, a.y + a.height / 2);
+        assert_eq!(
+            v.model.selection(),
+            Some(Rect::new(cx, cy, regionselect::KEY_STEP, 0)),
+            "the keyed area grows from the middle of TEST-1"
+        );
+        h.state.close_region();
+        h.button(LEFT, true);
+        h.button(LEFT, false);
+        h.state.open_region(false);
+        assert_eq!(
+            spot(&h),
+            (b.x + 700, 500),
+            "after a click, the tips start under the pointer"
+        );
     }
 
     #[test]

@@ -108,7 +108,8 @@ pub fn click_item(
         .as_ref()
         .and_then(|t| t.item(&id))
         .is_some_and(|i| i.menu_path.is_some());
-    let Some(command) = click_command(id.clone(), at, button, has_menu, || {
+    let by_key = state.key_input.last_key_input;
+    let Some(command) = click_command(id.clone(), at, button, has_menu, by_key, || {
         state.new_activation_token()
     }) else {
         return;
@@ -123,12 +124,13 @@ pub fn click_item(
 }
 
 /// An activation carries a token from `mint`, so the window it shows or
-/// raises can take focus.
+/// raises can take focus, and whether a key made it.
 pub(super) fn click_command(
     id: String,
     at: (i32, i32),
     button: u32,
     has_menu: bool,
+    by_key: bool,
     mint: impl FnOnce() -> String,
 ) -> Option<TrayCommand> {
     let (x, y) = at;
@@ -146,6 +148,7 @@ pub(super) fn click_command(
         y,
         kind,
         token,
+        by_key,
     })
 }
 

@@ -181,6 +181,7 @@ pub(super) fn open_layout(state: &mut State, id: String, parent: i32, nodes: Vec
                     y,
                     kind,
                     token,
+                    by_key: false,
                 },
             );
             crate::autohideview::poke(state);

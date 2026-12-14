@@ -393,7 +393,9 @@ fn an_item_hears_a_click_at_the_point_it_is_given() {
         (BTN_MIDDLE, true, ClickKind::SecondaryActivate),
         (BTN_RIGHT, false, ClickKind::ContextMenu),
     ] {
-        match click_command("a".into(), (1849, 1050), button, has_menu, || "t".into()) {
+        match click_command("a".into(), (1849, 1050), button, has_menu, false, || {
+            "t".into()
+        }) {
             Some(TrayCommand::Click { id, x, y, kind, .. }) => assert_eq!(
                 (id.as_str(), x, y, kind),
                 ("a", 1849, 1050, want),
@@ -404,13 +406,14 @@ fn an_item_hears_a_click_at_the_point_it_is_given() {
     }
     assert!(
         matches!(
-            click_command("a".into(), (1849, 1050), BTN_RIGHT, true, || "t".into()),
+            click_command("a".into(), (1849, 1050), BTN_RIGHT, true, false, || "t"
+                .into()),
             Some(TrayCommand::GetLayout { parent: 0, .. })
         ),
         "a right click on an item with a menu asks for the menu's layout"
     );
     assert!(
-        click_command("a".into(), (1849, 1050), 0x113, false, || "t".into()).is_none(),
+        click_command("a".into(), (1849, 1050), 0x113, false, false, || "t".into()).is_none(),
         "a side button asks nothing"
     );
 }
@@ -422,7 +425,7 @@ fn an_activation_carries_a_token_and_a_context_menu_none() {
         (BTN_MIDDLE, Some("t")),
         (BTN_RIGHT, None),
     ] {
-        match click_command("a".into(), (0, 0), button, false, || "t".into()) {
+        match click_command("a".into(), (0, 0), button, false, false, || "t".into()) {
             Some(TrayCommand::Click { token, .. }) => {
                 assert_eq!(
                     token.as_deref(),

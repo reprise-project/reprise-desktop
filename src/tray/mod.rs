@@ -402,13 +402,15 @@ impl Notification {
 pub enum TrayCommand {
     /// A click on the icon, reported at layout (`x`, `y`): over the
     /// icon's centre, on the bar's or flyout's edge facing the screen.
-    /// `token` goes to the item through `ProvideXdgActivationToken` first.
+    /// `token` goes to the item through `ProvideXdgActivationToken` first; a click `by_key` also
+    /// tells a Reprise item so through `org.reprise.TrayItem.ProvidePlatformData`.
     Click {
         id: String,
         x: i32,
         y: i32,
         kind: ClickKind,
         token: Option<String>,
+        by_key: bool,
     },
     /// A wheel step over the icon. `delta` is in wheel steps in the item's
     /// own convention, positive away from the user (up, or left).
