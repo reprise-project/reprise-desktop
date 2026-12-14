@@ -312,6 +312,7 @@ pub enum Shown {
     /// text.
     Away,
     Focused,
+    /// Focused with the keyboard cues: the pick ringed, else the first row.
     Cued,
 }
 
@@ -346,6 +347,8 @@ pub fn draw<T>(
     let rh = lay.row_h * s;
     let last = list.rows.len().min(list.top + lay.visible);
     let slot = icon_slot(lay, icons);
+    // With nothing picked, a cued list rings the first row, where Up and Down land.
+    let ringed = (shown == Shown::Cued && list.selected.is_none()).then_some(0);
     for (k, i) in (list.top..last).enumerate() {
         let y = inner.y + k as i32 * rh;
         let (icon_x, text_x) = columns(&list.rows[i], slot);
@@ -363,8 +366,9 @@ pub fn draw<T>(
         let tr = Rect::new(tx, y, (inner.right() - trail - tx).max(0), rh);
         let label = text.ellipsize(list.rows[i].label(), tr.width, false, px);
         let tw = text.pinned(label.lang).measure(&label.text, false, px);
+        let hi = Rect::new(tx - SEL_PAD.0 * s, y, tw + SEL_PAD.1 * s, rh);
+        let o = (-lay.inner.x, -lay.inner.y);
         let fg = if list.selected == Some(i) {
-            let hi = Rect::new(tx - SEL_PAD.0 * s, y, tw + SEL_PAD.1 * s, rh);
             if shown == Shown::Away {
                 c.fill_rect(hi, cs.button_face);
                 cs.button_text
@@ -373,13 +377,15 @@ pub fn draw<T>(
                 if shown == Shown::Cued {
                     // Black where x + y counts even from the list's inside, the inverted highlight
                     // between.
-                    let o = (-lay.inner.x, -lay.inner.y);
                     draw_focus_ring_screen(c, hi, s, cs.hilight.inverted(), o);
                     draw_focus_ring_screen(c, hi, s, cs.button_text, (o.0 + 1, o.1));
                 }
                 cs.hilight_text
             }
         } else {
+            if ringed == Some(i) {
+                draw_focus_ring_screen(c, hi, s, cs.button_text, (o.0 + 1, o.1));
+            }
             cs.button_text
         };
         text.pinned(label.lang)
@@ -657,6 +663,33 @@ mod tests {
         assert_eq!(c.get(44, 21), cs.hilight.argb(), "the highlight inside");
         let (plain, _, _) = shot(Shown::Focused);
         assert_eq!(plain.get(44, 20), cs.hilight.argb(), "no ring without cues");
+    }
+
+    #[test]
+    fn a_cued_list_with_nothing_picked_rings_its_first_row_and_down_picks_it() {
+        let theme = Theme::default();
+        let text = TextRenderer::load(&FontConfig::default());
+        let px = theme.fonts.size_px;
+        let mut g = list(2);
+        g.selected = None;
+        let l = layout(&g, Rect::new(0, 0, 200, 120), &ControlMetrics::CLASSIC);
+        let shot = |g: &GroupList<usize>, shown| {
+            let mut c = Canvas::new(200, 120);
+            let p = classic_paint(&theme.colors, 1);
+            draw(&mut c, &text, &p, g, &l, &[], shown, px);
+            c
+        };
+        let (plain, cued) = (shot(&g, Shown::Focused), shot(&g, Shown::Cued));
+        let first = row_rect(&g, &l, 0).unwrap();
+        let moved = plain.differing_rect(&cued);
+        assert!(!moved.is_empty(), "the first row is ringed");
+        assert!(
+            first.contains(moved.x, moved.y)
+                && first.contains(moved.right() - 1, moved.bottom() - 1),
+            "only the first row moves: {moved:?} in {first:?}"
+        );
+        assert!(g.step(1, l.visible));
+        assert_eq!(g.selected, Some(0), "Down picks the ringed row");
     }
 
     #[test]

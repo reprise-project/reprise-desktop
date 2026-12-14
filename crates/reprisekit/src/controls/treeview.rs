@@ -1049,6 +1049,7 @@ fn dotted(c: &mut Canvas, r: Rect, s: i32, ink: Color) {
     }
 }
 
+/// [`draw_focused`] with the ring as `tv.focus_ring` says.
 pub fn draw(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -1056,6 +1057,22 @@ pub fn draw(
     tv: &TreeView,
     lay: &Layout,
     bars: Lit<(Axis, ScrollHit)>,
+    px: u32,
+) {
+    draw_focused(c, text, p, tv, lay, bars, tv.focus_ring, px);
+}
+
+/// Draw the tree; with `ring`, the row the keys move from (the selected one, else the first that
+/// can be picked) carries the focus mark.
+#[expect(clippy::too_many_arguments)]
+pub fn draw_focused(
+    c: &mut Canvas,
+    text: &TextRenderer,
+    p: &Paint,
+    tv: &TreeView,
+    lay: &Layout,
+    bars: Lit<(Axis, ScrollHit)>,
+    ring: bool,
     px: u32,
 ) {
     let Paint { cs, s, .. } = *p;
@@ -1069,6 +1086,11 @@ pub fn draw(
     }
     let body = lay.body.scaled(s);
     let rows = tv.visible();
+    let ringed = match &tv.selected {
+        _ if !ring || tv.inactive => None,
+        Some(_) => tv.selected_row(&rows),
+        None => (0..rows.len()).find(|&i| tv.pickable_in(&rows, i)),
+    };
     // The rows go into a canvas of their own so a `left` past 0 clips there instead of drawing over the frame or scrollbar.
     let mut bc = Canvas::with_scale(
         body.width.max(0) as u32,
@@ -1124,6 +1146,7 @@ pub fn draw(
                 selected: selected || drop,
                 hot: (tv.over.row == Some(i) && !node.greyed) || drop,
                 dim: tv.inactive && !drop,
+                ring: ringed == Some(i) && !drop,
                 ..Mark::default()
             },
         );
@@ -1198,30 +1221,29 @@ pub fn draw(
                 bc.fill_rect(ul, ink);
             }
         };
-        if selected || tv.drop_hilight == Some(i) {
+        let band = || {
+            let w = text.pinned(shown.lang).measure(&shown.text, false, px);
+            let w = w + (BAND_BEFORE + BAND_AFTER) * s;
+            Rect::new(tx - BAND_BEFORE * s, y, w, row_h).intersect(&all)
+        };
+        // The drop target wins over the ring on a row that is both.
+        let ringed = ringed == Some(i) && !drop;
+        if selected || drop {
             // Without focus the pick reads in the face colour with no ring; a drop target (always focused while dragging) never dims.
-            let unfocused = tv.inactive && selected && tv.drop_hilight != Some(i);
+            let unfocused = tv.inactive && selected && !drop;
             let (fill, ink) = if unfocused {
                 (cs.button_face, cs.button_text)
             } else {
                 (cs.hilight, cs.hilight_text)
             };
-            let w = text.pinned(shown.lang).measure(&shown.text, false, px);
-            let hl = Rect::new(
-                tx - BAND_BEFORE * s,
-                y,
-                w + (BAND_BEFORE + BAND_AFTER) * s,
-                row_h,
-            )
-            .intersect(&all);
+            let hl = band();
             bc.fill_rect(hl, fill);
             text.pinned(shown.lang)
                 .draw(&mut bc, tr, &shown.text, false, ink, Align::Left, px);
             if hot {
                 underline(&mut bc, ink);
             }
-            // The drop target wins over the ring on a row that is both.
-            if tv.focus_ring && selected && tv.drop_hilight != Some(i) && !unfocused {
+            if ringed {
                 draw_focus_ring(&mut bc, hl, s, cs.hilight_text);
             }
         } else if hot {
@@ -1242,6 +1264,9 @@ pub fn draw(
             };
             text.pinned(shown.lang)
                 .draw(&mut bc, tr, &shown.text, false, ink, Align::Left, px);
+        }
+        if ringed && !selected {
+            draw_focus_ring(&mut bc, band(), s, cs.button_text);
         }
     }
     if let Some(layer) = fading {

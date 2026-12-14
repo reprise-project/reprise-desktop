@@ -404,7 +404,8 @@ pub fn draw_only(
                 let bars = form
                     .bar_lit(i)
                     .map(|(hit, how)| ((Axis::Vertical, hit), how));
-                treeview::draw(c, text, &item::pane(p, focused), tv, &lay, bars, px);
+                let p = &item::pane(p, focused);
+                treeview::draw_focused(c, text, p, tv, &lay, bars, cue, px);
             }
             Control::UpDown(u) => {
                 let lay = updown::layout_for(u, placed, &cm, grow);
