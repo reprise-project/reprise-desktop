@@ -1017,6 +1017,8 @@ pub struct DocTab<'a> {
     pub hot: bool,
     pub close: Rect,
     pub close_ptr: Interaction,
+    /// The close cross's multiple of its 100% size.
+    pub glyph: i32,
 }
 
 /// The gap between a document tab's icon and its label, design px.
@@ -1075,6 +1077,7 @@ pub fn draw_doc_tab(
         t.close.height,
     );
     let ink_area = icon.map_or(room, |(_, r)| r.union(&room)).union(&cross);
+    let g = s * t.glyph;
     inked(c, p, glass && !t.open, ink_area, |c, o| {
         let at = |r: Rect| Rect::new(r.x - o.0, r.y - o.1, r.width, r.height);
         if let Some((icon, r)) = icon {
@@ -1085,15 +1088,16 @@ pub fn draw_doc_tab(
             .draw(c, at(room), &label.text, false, ink, Align::Left, px);
         match p.look.style() {
             Some(_) => {
-                styled::doctab::draw_glyph(c, at(cross), shape::Glyph::Cross, 7, glyph_ink, s)
+                styled::doctab::draw_glyph(c, at(cross), shape::Glyph::Cross, 7, glyph_ink, g)
             }
-            None => classic::widgets::draw_doc_cross(c, at(cross), s, ink),
+            None => classic::widgets::draw_doc_cross(c, at(cross), g, ink),
         }
     });
 }
 
 /// The new-tab button after a document strip's tabs: one closed tab over its + part `add` and
 /// its menu part `menu` (device px, empty for none), each part lit on its own as a close box is.
+/// The + and arrow draw at `glyph` times their 100% size.
 #[expect(clippy::too_many_arguments)]
 pub fn draw_doc_adder(
     c: &mut Canvas,
@@ -1103,6 +1107,7 @@ pub fn draw_doc_adder(
     menu: Rect,
     add_ptr: Interaction,
     menu_ptr: Interaction,
+    glyph: i32,
     glass: bool,
     px: u32,
 ) {
@@ -1133,20 +1138,21 @@ pub fn draw_doc_adder(
     };
     let (plus, arrow) = (shift(add, add_ptr), shift(menu, menu_ptr));
     let glyphs = if has_menu { plus.union(&arrow) } else { plus };
+    let g = s * glyph;
     inked(c, p, glass, glyphs, |c, o| {
         let at = |r: Rect| Rect::new(r.x - o.0, r.y - o.1, r.width, r.height);
         let (plus, arrow) = (at(plus), at(arrow));
         match p.look.style() {
             Some(_) => {
-                styled::doctab::draw_glyph(c, plus, shape::Glyph::Plus, 8, ink, s);
+                styled::doctab::draw_glyph(c, plus, shape::Glyph::Plus, 8, ink, g);
                 if has_menu {
-                    styled::doctab::draw_glyph(c, arrow, shape::Glyph::ArrowDown, 7, ink, s);
+                    styled::doctab::draw_glyph(c, arrow, shape::Glyph::ArrowDown, 7, ink, g);
                 }
             }
-            None if !has_menu => classic::widgets::draw_doc_plus(c, plus, s, ink),
+            None if !has_menu => classic::widgets::draw_doc_plus(c, plus, g, ink),
             None => {
-                classic::widgets::draw_doc_plus(c, plus, s, ink);
-                draw_small_arrow(c, s, arrow, ink);
+                classic::widgets::draw_doc_plus(c, plus, g, ink);
+                draw_small_arrow(c, g, arrow, ink);
             }
         }
     });

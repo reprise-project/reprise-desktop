@@ -223,7 +223,9 @@ impl Volume {
         if !self.glass {
             return;
         }
-        let apps = self.app_icons.icons(&self.snapshot.apps, &ctx.icons, 16);
+        let apps = self
+            .app_icons
+            .icons(&self.snapshot.apps, &ctx.icons, (16, 32));
         for col in &self.mixer.columns {
             let icon = match col.key.strip_prefix("app:") {
                 Some(app) => apps.get(app).and_then(|i| i.large.clone()),

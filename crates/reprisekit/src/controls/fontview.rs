@@ -118,19 +118,14 @@ pub fn form(faces: &[FaceNames], picked: usize, install: &Install) -> Form {
     Form::new(items)
 }
 
-/// The sample's well in a form grown by `u`, at `s` device px per unit.
-pub fn well(u: TextUnits, s: i32) -> Rect {
+/// The sample's well in a form grown by `u`, filling the `client` (logical px) the screen gave the
+/// window down to its margins, at `s` device px per unit.
+pub fn well(u: TextUnits, (w, h): (i32, i32), s: i32) -> Rect {
     let r = u.rect(WELL);
-    Rect::new(
-        r.x,
-        r.y,
-        u.len(CLIENT.0) - 2 * r.x,
-        u.len(CLIENT.1) - r.y - r.x,
-    )
-    .scaled(s)
+    Rect::new(r.x, r.y, (w - 2 * r.x).max(0), (h - r.y - r.x).max(0)).scaled(s)
 }
 
-/// Draw the window: its face, `form`, and `sample` in the well.
+/// Draw the window over all of `c`: its face, `form`, and `sample` in the well.
 pub fn draw(
     c: &mut Canvas,
     p: &Paint,
@@ -143,22 +138,24 @@ pub fn draw(
     c.fill_rect(c.bounds(), p.cs.button_face);
     crate::controls::form::draw(c, text, p, f, true, px);
     if let Some(sample) = sample {
-        fontsample::draw(c, p, text, px, sample, well(p.text, s));
+        let client = (c.width as i32 / s, c.height as i32 / s);
+        fontsample::draw(c, p, text, px, sample, well(p.text, client, s));
     }
 }
 
-/// The window's nodes: the form's, then the sample named for the face `title`. Returns the
-/// focused node.
+/// The window's nodes in its `client`: the form's, then the sample named for the face `title`.
+/// Returns the focused node.
 pub fn access(
     tree: &mut Tree,
     parent: NodeId,
     f: &Form,
+    client: (i32, i32),
     text: &TextRenderer,
     px: u32,
     title: &str,
 ) -> Option<NodeId> {
     let focus = f.access(tree, parent, text, px);
-    fontsample::access(tree, parent, title, well(f.units(), 1));
+    fontsample::access(tree, parent, title, well(f.units(), client, 1));
     focus
 }
 
@@ -312,5 +309,29 @@ mod tests {
             }
         }
         crate::pins::check("font_viewer", &got);
+    }
+
+    #[test]
+    fn at_200_percent_in_a_client_the_screen_holds_short_the_sample_box_ends_inside_it() {
+        let dir = crate::pins::fonts();
+        let sample = TextRenderer::from_file(&dir.join("tahoma.ttf"), 0).expect("Tahoma");
+        let theme = Theme::default().with_form_text(200);
+        let text = TextRenderer::load(&theme.fonts);
+        let p = theme.paint();
+        let f = form(&faces()[..1], 0, &Install::No);
+        let (w, h) = (1100, 812);
+        let mut c = Canvas::new(w as u32, h as u32);
+        draw(&mut c, &p, &text, theme.fonts.size_px, &f, Some(&sample));
+        let face = p.cs.button_face.argb();
+        let margin = theme.text.len(MARGIN);
+        let row_is_face = |y: i32| (0..w).all(|x| c.get(x, y) == face);
+        let top = theme.text.len(WELL.y);
+        let col_is_face = |x: i32| (top..h).all(|y| c.get(x, y) == face);
+        assert!(
+            (h - margin..h).all(row_is_face) && (w - margin..w).all(col_is_face),
+            "a {margin} px margin under and right of the box"
+        );
+        assert!(!row_is_face(h - margin - 1), "the box's bottom edge shows");
+        assert!(!col_is_face(w - margin - 1), "the box's right edge shows");
     }
 }

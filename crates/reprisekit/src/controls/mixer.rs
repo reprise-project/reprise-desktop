@@ -1247,7 +1247,7 @@ fn draw_column(
             text,
             p,
             cl.check,
-            (glyph, G_SPEAKER),
+            (glyph, p.text.icon(G_SPEAKER)),
             live,
             ptr,
             focus,

@@ -240,6 +240,8 @@ blue-variants.png "Steel: toolbar" x1
 blue-variants.png "Steel: tooltip" x1
 blue-variants.png "Type" x40
 desk-widgets@1.png "Memory 42%" x1
+fonts@1.png "48" x8
+fonts@1.png "72" x8
 glass-contrast-controls.png "(None)" x20
 glass-contrast-controls.png "10" x8
 glass-contrast-controls.png "Default" x4

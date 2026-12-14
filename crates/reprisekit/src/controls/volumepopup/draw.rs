@@ -258,7 +258,7 @@ pub(super) fn draw_column(
         text,
         p,
         cl.mute,
-        (glyph, SPEAKER),
+        (glyph, p.text.icon(SPEAKER)),
         live,
         vp.ptr.of(Part::Mute(i)),
         live && vp.cues && vp.focus == Focus::Mute(i),

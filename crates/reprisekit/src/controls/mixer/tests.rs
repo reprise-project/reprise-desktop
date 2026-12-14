@@ -1262,6 +1262,39 @@ fn glass_mute_button_flips_its_line() {
     assert_eq!(m.release(), Event::Check("firefox".into(), true));
 }
 
+/// The dark pixels' box inside `r`: a speaker glyph's ink on a light button face.
+fn dark_box(c: &Canvas, r: Rect) -> Option<Rect> {
+    let dark = |p: u32| [16, 8, 0].iter().all(|sh| (p >> sh) & 0xFF < 0x50);
+    let mut found: Option<(i32, i32, i32, i32)> = None;
+    for y in r.y..r.bottom() {
+        for x in r.x..r.right() {
+            if dark(c.get(x, y)) {
+                let (x0, y0, x1, y1) = found.unwrap_or((x, y, x, y));
+                found = Some((x0.min(x), y0.min(y), x1.max(x), y1.max(y)));
+            }
+        }
+    }
+    found.map(|(x0, y0, x1, y1)| Rect::new(x0, y0, x1 + 1 - x0, y1 + 1 - y0))
+}
+
+#[test]
+fn at_200_percent_the_glass_mute_buttons_speaker_grows_with_the_button() {
+    crate::pins::fonts();
+    let m = Mixer::new(&lines(), false);
+    let glyph = |theme: &Theme| {
+        let (c, l) = drawn(theme, &m);
+        let b = col(&l, 1);
+        assert!(b.button, "Glass mutes with a button");
+        dark_box(&c, b.check.inset(4)).expect("the speaker is inked")
+    };
+    let glass = theme_for(Interface::Glass);
+    let (one, two) = (glyph(&glass), glyph(&glass.with_text_size(200)));
+    assert!(
+        two.width >= 2 * one.width - 2 && two.height >= 2 * one.height - 2,
+        "the speaker at 200% is {two:?}, twice its 100% {one:?}"
+    );
+}
+
 #[test]
 fn glass_wraps_a_long_title_on_two_rows_and_tips_it_whole_once_cut() {
     let theme = theme_for(Interface::Glass);

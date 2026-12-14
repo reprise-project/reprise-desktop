@@ -120,10 +120,11 @@ impl Bar {
         self.bar.focus = None;
     }
 
-    /// A menu the bar asked for closed: the part that opened it stops showing held.
+    /// A menu the bar asked for closed: the part that opened it stops showing held, and nothing
+    /// stays lit until the pointer moves over the bar, as the open menu took the window's leave.
     pub fn menu_closed(&mut self) {
         if self.menu_open() {
-            self.bar.pressed = None;
+            (self.bar.pressed, self.bar.hot) = (None, None);
         }
     }
 

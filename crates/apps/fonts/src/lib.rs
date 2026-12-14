@@ -242,9 +242,15 @@ impl repriseapp::Extended for Viewer {
         let px = ctx.forms().fonts.size_px;
         let title = self.title_of();
         let form = self.form(ctx).clone();
-        if let Some(f) =
-            fontview::access(tree, reprisekit::access::ROOT, &form, &ctx.text, px, &title)
-        {
+        if let Some(f) = fontview::access(
+            tree,
+            reprisekit::access::ROOT,
+            &form,
+            ctx.size,
+            &ctx.text,
+            px,
+            &title,
+        ) {
             tree.set_focus(f);
         }
     }

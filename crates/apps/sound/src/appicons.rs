@@ -59,8 +59,8 @@ pub struct Resolver {
     late_entries: Arc<Mutex<Option<Vec<AppEntry>>>>,
     apps_dirs: Vec<PathBuf>,
     icon_roots: Vec<PathBuf>,
-    /// The small icons' size, logical px.
-    small: i32,
+    /// The small and large icons' sizes, logical px.
+    px: (i32, i32),
 }
 
 /// The desktop entries and the icon theme as they were at `at`: a theme lists each directory
@@ -99,7 +99,7 @@ impl Resolver {
             late_entries: Arc::default(),
             apps_dirs,
             icon_roots,
-            small: reprisekit::icon::ICON_SIZE,
+            px: (reprisekit::icon::ICON_SIZE, 32),
         }
     }
 
@@ -179,10 +179,11 @@ impl Resolver {
     }
 
     /// The window icon found for `key`, turning a landed answer into canvases once.
-    fn window_icon(&mut self, key: &str, icons: &mut IconCache, small: i32) -> Option<AppIcon> {
+    fn window_icon(&mut self, key: &str, icons: &mut IconCache) -> Option<AppIcon> {
+        let px = self.px;
         let looked = self.windows.get_mut(key)?;
         if let Looked::Landed(icon) = looked {
-            let found = window_canvases(icon, icons, small);
+            let found = window_canvases(icon, icons, px);
             *looked = match found {
                 Some(f) => Looked::Found(Box::new(f)),
                 None => Looked::Missed(Instant::now()),
@@ -194,15 +195,16 @@ impl Resolver {
         }
     }
 
-    /// Icons for `list` by `App::key`, in the theme and at the scale of `like`, the small ones `small` px.
+    /// Icons for `list` by `App::key`, in the theme and at the scale of `like`, the small and
+    /// large ones `px` px.
     pub fn icons(
         &mut self,
         list: &[App],
         like: &IconCache,
-        small: i32,
+        px: (i32, i32),
     ) -> BTreeMap<String, AppIcon> {
         let (theme, scale) = (like.theme_name(), like.scale());
-        if std::mem::replace(&mut self.small, small) != small {
+        if std::mem::replace(&mut self.px, px) != px {
             // A found window icon holds canvases at the old size.
             self.windows
                 .retain(|_, l| matches!(l, Looked::Asking | Looked::Missed(_)));
@@ -243,8 +245,8 @@ impl Resolver {
             let icon = self.icon(app, &mut scan);
             let generic = |s: &mut Scan, px| s.icons.get(PROGRAM_ICON, px);
             let icon = AppIcon {
-                small: icon.small.or_else(|| generic(&mut scan, small)),
-                large: icon.large.or_else(|| generic(&mut scan, 32)),
+                small: icon.small.or_else(|| generic(&mut scan, px.0)),
+                large: icon.large.or_else(|| generic(&mut scan, px.1)),
             };
             out.insert(app.key.clone(), icon);
         }
@@ -253,10 +255,10 @@ impl Resolver {
     }
 
     fn icon(&mut self, app: &App, scan: &mut Scan) -> AppIcon {
-        let small = self.small;
+        let (small, large) = self.px;
         let named = |s: &mut Scan, n: &str| AppIcon {
             small: s.icons.get(n, small),
-            large: s.icons.get(n, 32),
+            large: s.icons.get(n, large),
         };
         let hinted = match self.names.get(&app.program) {
             Some(n) => Some(n.clone()),
@@ -272,7 +274,7 @@ impl Resolver {
         }
         self.names.remove(&app.program);
         self.ask_window(app);
-        if let Some(icon) = self.window_icon(&app.program, &mut scan.icons, small) {
+        if let Some(icon) = self.window_icon(&app.program, &mut scan.icons) {
             return icon;
         }
         match guessed_icon(app, &scan.entries).map(str::to_string) {
@@ -282,13 +284,17 @@ impl Resolver {
     }
 }
 
-/// Canvases for a window icon at the cache's scale, the small one `small` px; None for a name the
-/// theme lacks.
-fn window_canvases(icon: &WindowIcon, icons: &mut IconCache, small: i32) -> Option<AppIcon> {
+/// Canvases for a window icon at the cache's scale, the small and large ones `small` and `large`
+/// px; None for a name the theme lacks.
+fn window_canvases(
+    icon: &WindowIcon,
+    icons: &mut IconCache,
+    (small, large): (i32, i32),
+) -> Option<AppIcon> {
     let found = match icon {
         WindowIcon::Named(n) => AppIcon {
             small: icons.get(n, small),
-            large: icons.get(n, 32),
+            large: icons.get(n, large),
         },
         WindowIcon::Pixels {
             width,
@@ -304,7 +310,7 @@ fn window_canvases(icon: &WindowIcon, icons: &mut IconCache, small: i32) -> Opti
             let at = |px: i32| Some(src.to_canvas(px * scale).at_scale(scale));
             AppIcon {
                 small: at(small),
-                large: at(32),
+                large: at(large),
             }
         }
     };
@@ -665,7 +671,10 @@ mod tests {
         let mut hinted = app(&["late-app"], None);
         hinted.pids = vec![4312];
         let list = [hinted];
-        assert_eq!(centre(&r.icons(&list, &like, 16)["k"].small), Some(RED));
+        assert_eq!(
+            centre(&r.icons(&list, &like, (16, 32))["k"].small),
+            Some(RED)
+        );
         assert_eq!(
             calls.load(Ordering::SeqCst),
             0,
@@ -678,12 +687,12 @@ mod tests {
         guessed.pids = vec![4312];
         let list = [guessed];
         assert_eq!(
-            centre(&r.icons(&list, &like, 16)["g"].small),
+            centre(&r.icons(&list, &like, (16, 32))["g"].small),
             Some(RED),
             "the entry named Late stands in while the window is asked for"
         );
         land(&mut r);
-        let icon = &r.icons(&list, &like, 16)["g"];
+        let icon = &r.icons(&list, &like, (16, 32))["g"];
         assert_eq!(centre(&icon.small), Some(BLUE));
         assert_eq!(
             icon.large.as_ref().map(|c| (c.width, c.height)),
@@ -701,14 +710,14 @@ mod tests {
         let mut late = app(&["Late"], None);
         late.pids = vec![4312];
         let list = [late];
-        r.icons(&list, &like, 16);
+        r.icons(&list, &like, (16, 32));
         land(&mut r);
-        r.icons(&list, &like, 16);
+        r.icons(&list, &like, (16, 32));
         assert_eq!(calls.load(Ordering::SeqCst), 1, "a recent miss stands");
         if let Some(Looked::Missed(at)) = r.windows.get_mut("k") {
             *at -= WINDOW_RETRY;
         }
-        r.icons(&list, &like, 16);
+        r.icons(&list, &like, (16, 32));
         land(&mut r);
         assert_eq!(calls.load(Ordering::SeqCst), 2);
     }
@@ -722,16 +731,16 @@ mod tests {
         late.key = "late-app".into();
         late.program = "late-app".into();
         let list = [late];
-        assert!(r.icons(&list, &like, 16)["late-app"].small.is_none());
+        assert!(r.icons(&list, &like, (16, 32))["late-app"].small.is_none());
         install(&d, "late-app");
         assert!(
-            r.icons(&list, &like, 16)["late-app"].small.is_none(),
+            r.icons(&list, &like, (16, 32))["late-app"].small.is_none(),
             "the scan stands for RESCAN_AFTER"
         );
         if let Some(s) = &mut r.scan {
             s.at -= RESCAN_AFTER;
         }
-        let icon = &r.icons(&list, &like, 16)["late-app"];
+        let icon = &r.icons(&list, &like, (16, 32))["late-app"];
         assert_eq!(
             icon.small.as_ref().map(|c| (c.width, c.height)),
             Some((16, 16))
@@ -740,7 +749,7 @@ mod tests {
     }
 
     #[test]
-    fn the_small_icon_follows_the_size_asked_for() {
+    fn the_small_and_large_icons_follow_the_sizes_asked_for() {
         let d = dirs("small");
         install(&d, "late-app");
         let like = IconCache::new(IconTheme::load("hicolor", &[]));
@@ -756,23 +765,32 @@ mod tests {
         window.program = "w".into();
         window.pids = vec![4312];
         let list = [app(&["late-app"], None), window];
-        let small = |r: &mut Resolver, px, key| {
-            let icons = r.icons(&list, &like, px);
-            (icons[key].small.as_ref()).map(|c| (c.width, c.height, centre(&icons[key].small)))
+        // The small icon's size and centre, and the large icon's size, at a small edge of `px`.
+        let small = |r: &mut Resolver, px: i32, key| {
+            let icons = r.icons(&list, &like, (px, 2 * px));
+            let size = |c: &Option<Canvas>| c.as_ref().map(|c| (c.width, c.height));
+            let icon = &icons[key];
+            (size(&icon.small)).map(|(w, h)| (w, h, centre(&icon.small), size(&icon.large)))
         };
-        r.icons(&list, &like, 16);
+        r.icons(&list, &like, (16, 32));
         land(&mut r);
-        assert_eq!(small(&mut r, 16, "k"), Some((16, 16, Some(RED))));
-        assert_eq!(small(&mut r, 16, "w"), Some((16, 16, Some(BLUE))));
+        assert_eq!(
+            small(&mut r, 16, "k"),
+            Some((16, 16, Some(RED), Some((32, 32))))
+        );
+        assert_eq!(
+            small(&mut r, 16, "w"),
+            Some((16, 16, Some(BLUE), Some((32, 32))))
+        );
         assert_eq!(
             small(&mut r, 32, "k"),
-            Some((32, 32, Some(RED))),
+            Some((32, 32, Some(RED), Some((64, 64)))),
             "a named icon at 200% text"
         );
         land(&mut r);
         assert_eq!(
             small(&mut r, 32, "w"),
-            Some((32, 32, Some(BLUE))),
+            Some((32, 32, Some(BLUE), Some((64, 64)))),
             "a window's icon at 200% text"
         );
         assert_eq!(
@@ -806,7 +824,7 @@ mod tests {
         assert_eq!(held.wait(Duration::ZERO), None);
         let list = [app(&["late-app"], None)];
         let start = Instant::now();
-        assert_eq!(centre(&r.icons(&list, &like, 16)["k"].small), None);
+        assert_eq!(centre(&r.icons(&list, &like, (16, 32))["k"].small), None);
         assert!(start.elapsed() < WAIT * 2, "the loop waited on the scan");
 
         go.send(()).unwrap();
@@ -815,6 +833,9 @@ mod tests {
             assert!(Instant::now() < until, "the scan never landed");
             std::thread::yield_now();
         }
-        assert_eq!(centre(&r.icons(&list, &like, 16)["k"].small), Some(RED));
+        assert_eq!(
+            centre(&r.icons(&list, &like, (16, 32))["k"].small),
+            Some(RED)
+        );
     }
 }
