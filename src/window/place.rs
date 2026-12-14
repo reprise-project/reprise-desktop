@@ -233,13 +233,20 @@ impl State {
         b
     }
 
-    /// What window `w`'s frame draws for: the target of the output under its middle.
+    /// What window `w`'s frame draws for: the target of the output with the highest scale among
+    /// those its frame meets; on equal scales, the output under its middle.
     pub fn target_for_window(&self, w: WindowId) -> reprisekit::raster::Target {
         let Some(r) = self.win(w).map(Window::frame_rect) else {
             return reprisekit::raster::Target::plain(1);
         };
-        let out = self.output_at((r.x + r.width / 2) as f64, (r.y + r.height / 2) as f64);
-        self.target_at(out.as_ref())
+        let middle = self.output_at((r.x + r.width / 2) as f64, (r.y + r.height / 2) as f64);
+        let frame = smithay::utils::Rectangle::new((r.x, r.y).into(), (r.width, r.height).into());
+        let scale = |o: &smithay::output::Output| o.current_scale().fractional_scale();
+        let sharper = (self.scene.outputs().iter())
+            .filter(|o| reprisescene::output_rect(o).is_some_and(|a| a.overlaps(frame)))
+            .filter(|o| middle.as_ref().is_none_or(|m| scale(o) > scale(m)))
+            .max_by(|a, b| scale(a).total_cmp(&scale(b)));
+        self.target_at(sharper.or(middle.as_ref()))
     }
 
     pub fn centre_window(&mut self, w: WindowId, output: Option<&smithay::output::Output>) {

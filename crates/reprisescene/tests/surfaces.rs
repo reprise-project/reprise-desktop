@@ -18,7 +18,7 @@ use smithay::{
         test::DummyRenderer,
         utils::on_commit_buffer_handler,
     },
-    output::{Mode, Output, PhysicalProperties, Subpixel},
+    output::{Mode, Output, PhysicalProperties, Scale, Subpixel},
     reexports::wayland_server::{
         Client, Display,
         backend::{ClientData, ClientId, DisconnectReason},
@@ -27,7 +27,8 @@ use smithay::{
     utils::{Physical, Point, Rectangle, Transform},
     wayland::{
         buffer::BufferHandler,
-        compositor::{CompositorClientState, CompositorHandler, CompositorState},
+        compositor::{CompositorClientState, CompositorHandler, CompositorState, with_states},
+        fractional_scale::with_fractional_scale,
         output::OutputHandler,
         shm::{ShmHandler, ShmState},
     },
@@ -93,6 +94,8 @@ struct Peer {
     shm: Option<WlShm>,
     outputs: Vec<WlOutput>,
     events: Vec<String>,
+    /// Each `preferred_buffer_scale` heard.
+    scales: Vec<i32>,
 }
 
 impl Dispatch<wl_registry::WlRegistry, ()> for Peer {
@@ -143,6 +146,7 @@ impl Dispatch<wl_surface::WlSurface, ()> for Peer {
             wl_surface::Event::Leave { output } => {
                 state.events.push(format!("leave {}", name(&output, state)))
             }
+            wl_surface::Event::PreferredBufferScale { factor } => state.scales.push(factor),
             _ => {}
         }
     }
@@ -213,7 +217,7 @@ impl World {
         let display = Display::<Server>::new().unwrap();
         let dh = display.handle();
         let server = Server {
-            compositor: CompositorState::new::<Server>(&dh),
+            compositor: CompositorState::new_v6::<Server>(&dh),
             shm: ShmState::new::<Server>(&dh, vec![]),
             surfaces: Vec::new(),
         };
@@ -1156,6 +1160,76 @@ fn removing_an_output_makes_its_surfaces_leave() {
     assert_eq!(w.rendered(&mut scene), ["enter L"]);
     scene.remove_output(&w.left);
     assert_eq!(w.events(), ["leave L"]);
+}
+
+#[test]
+fn a_surface_is_asked_for_the_highest_scale_among_the_outputs_it_lies_on() {
+    let mut w = World::new();
+    let surface = w.surface();
+    w.right
+        .change_current_state(None, None, Some(Scale::Fractional(1.25)), None);
+    let mut scene = Scene::<DummyRenderer>::new();
+    scene.add_output(&w.left);
+    scene.add_output(&w.right);
+    let s = scene.surface_create(scene.root(), surface.clone());
+    let fractional = || {
+        with_states(&surface, |d| {
+            with_fractional_scale(d, |f| f.preferred_scale())
+        })
+    };
+    let asked = |w: &mut World, scene: &mut Scene<DummyRenderer>| {
+        w.rendered(scene);
+        std::mem::take(&mut w.peer.scales)
+    };
+
+    scene.set_position(s, 10, 10);
+    assert_eq!(
+        asked(&mut w, &mut scene),
+        [] as [i32; 0],
+        "wholly on the 1x output, buffer scale 1 stands"
+    );
+    assert_eq!(fractional(), Some(1.0));
+
+    scene.set_position(s, 70, 10);
+    assert_eq!(
+        asked(&mut w, &mut scene),
+        [2],
+        "a strip on the 1.25x output"
+    );
+    assert_eq!(fractional(), Some(1.25));
+
+    scene.set_position(s, 65, 20);
+    assert_eq!(
+        asked(&mut w, &mut scene),
+        [] as [i32; 0],
+        "still on both outputs"
+    );
+
+    let cover = scene.rect_create(scene.root(), (100, 100), [0.0, 0.0, 0.0, 1.0]);
+    scene.set_position(cover, 100, 0);
+    assert_eq!(
+        asked(&mut w, &mut scene),
+        [] as [i32; 0],
+        "the strip covered on the 1.25x output"
+    );
+    assert_eq!(fractional(), Some(1.25));
+    scene.raise_to_top(s);
+    assert_eq!(
+        asked(&mut w, &mut scene),
+        [] as [i32; 0],
+        "raised above the cover"
+    );
+    scene.raise_to_top(cover);
+    assert_eq!(asked(&mut w, &mut scene), [] as [i32; 0], "covered again");
+    assert_eq!(fractional(), Some(1.25));
+
+    scene.set_position(s, 10, 10);
+    assert_eq!(
+        asked(&mut w, &mut scene),
+        [1],
+        "back wholly on the 1x output"
+    );
+    assert_eq!(fractional(), Some(1.0));
 }
 
 #[test]
