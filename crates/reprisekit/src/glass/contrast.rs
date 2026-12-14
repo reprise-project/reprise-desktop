@@ -11,11 +11,12 @@
 //! Start panel's lit right-column row are drawn from geometry: the face (a header item with a
 //! divider in the text colour), outlined in the highlight when hovered, filled with it when held;
 //! the lit row is the face in a ring of the text colour, as a lit left-column row recolours. Text,
-//! address and search fields are drawn flat with an edge in the text colour, widened when lit, and
-//! list frames and wells are a line in it; the Start panel's glyphs and rules are solid in the text colour, and items are unboxed. The
-//! taskbar is the face under a rule, the command bar the face over one; lights and glows are
-//! dropped. Text, menus, panes and popups take the scheme's colours, balloons and notifications
-//! its window colours.
+//! address and search fields are drawn flat with an edge in the text colour, widened when lit;
+//! list frames and wells are a line in it, and a scroll track has one down each long edge. The
+//! Start panel's glyphs and rules are solid in the text colour, and items are unboxed. The taskbar
+//! is the face under a rule, the command bar the face over one; lights and glows are dropped.
+//! Text, menus, panes and popups take the scheme's colours, balloons and notifications its window
+//! colours.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -335,6 +336,25 @@ fn clear_ends(mut img: PartImage) -> PartImage {
     img
 }
 
+/// A scroll track with a 1 px line of `ink` down its two long edges (along its rows when
+/// `lying`), so its extent shows on a ground of the face's colour.
+fn edged_track(mut img: PartImage, lying: bool, ink: Color) -> PartImage {
+    let stride = img.atlas.width as usize * img.atlas.scale() as usize;
+    let k = img.scale.max(1) as usize;
+    for i in 0..img.states.len() {
+        let (x0, y0, w, h) = frame_px(&img, i);
+        for y in 0..h {
+            for x in 0..w {
+                let (at, across) = if lying { (y, h) } else { (x, w) };
+                if at < k || at + k >= across {
+                    img.atlas.pixels[(y0 + y) * stride + x0 + x] = ink.argb();
+                }
+            }
+        }
+    }
+    img
+}
+
 /// `img` with frame `to`'s pixels replaced by frame `from`'s.
 fn copy_frame(mut img: PartImage, from: usize, to: usize) -> PartImage {
     let stride = img.atlas.width as usize * img.atlas.scale() as usize;
@@ -399,6 +419,8 @@ pub(super) fn recolorer(c: Contrast) -> Recolor {
             let img = recolor(img, |state| inks(&cs, part, state));
             let img = match part {
                 Part::CrumbButton => clear_ends(img),
+                Part::ScrollTrackV => edged_track(img, false, cs.window_text),
+                Part::ScrollTrackH => edged_track(img, true, cs.window_text),
                 _ => img,
             };
             match outline(part) {
@@ -2497,6 +2519,43 @@ mod tests {
             }
         }
         crate::pins::check("glass/contrast_list_frame", &got);
+    }
+
+    /// A scroll track, at rest and held, has a 1 px line in the window text colour down each long
+    /// edge, and the face between them.
+    #[test]
+    fn a_scroll_track_has_a_line_in_the_window_text_down_each_long_edge() {
+        let mut got = Vec::new();
+        for look in [Style::Glass, Style::Onyx] {
+            for c in Contrast::ALL {
+                let cs = c.colors();
+                let (edge, face) = (cs.window_text.argb(), cs.button_face.argb());
+                for d in [1, 2] {
+                    let st = style(look, c, d);
+                    for (part, lying) in [(Part::ScrollTrackV, false), (Part::ScrollTrackH, true)] {
+                        for state in [State::Normal, State::Pressed] {
+                            let what = format!("{look:?} {} {part:?} {state:?} @{d}", c.name());
+                            let (frame, k) = rows(&st, part, state, 0);
+                            let (h, w) = (frame.len() as i32, frame[0].len() as i32);
+                            for (y, row) in (0..).zip(&frame) {
+                                for (x, &p) in (0..).zip(row) {
+                                    let (at, across) = if lying { (y, h) } else { (x, w) };
+                                    let line = at < k || at >= across - k;
+                                    let want = if line { edge } else { face };
+                                    assert_eq!(p, want, "{what}: the track at ({x}, {y})");
+                                }
+                            }
+                        }
+                        let img = st.part(part).expect("the part is drawn");
+                        got.push((
+                            format!("{look:?} {} {part:?} @{d}", c.name()),
+                            crate::pins::fnv(&img.atlas),
+                        ));
+                    }
+                }
+            }
+        }
+        crate::pins::check("glass/contrast_scroll_track", &got);
     }
 
     #[test]
