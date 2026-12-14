@@ -198,8 +198,12 @@ impl<R: Rows + Default> List<R> {
     }
 
     /// Pointer motion: a held thumb drags, and the part under the pointer lights, a row too under
-    /// a look that boxes its items. True when something moved or lit.
+    /// a look that boxes its items. True when something moved or lit. The column arrow shows over
+    /// a divider and through its drag.
     pub fn motion(&mut self, x: i32, y: i32, r: Rect, ctx: &Ctx) -> bool {
+        if r.contains(x, y) || self.view.resizing.is_some() {
+            keys::note_pointer(self.view.shape(&self.layout(r, ctx), x, y));
+        }
         if self.view.resizing.is_some() {
             let lay = self.layout(r, ctx);
             let drag = listview::Input::Motion(x, y);
@@ -256,11 +260,7 @@ impl<R: Rows + Default> List<R> {
 
     /// Esc during a divider drag: the column takes back the width it had. True when one was held.
     pub fn cancel_resize(&mut self) -> bool {
-        let Some((i, _, width)) = self.view.resizing.take() else {
-            return false;
-        };
-        self.view.resize_column(i, width);
-        true
+        self.view.cancel_resize()
     }
 
     /// The pointer left the window: lit parts and the row go cold and a moving title goes back.
@@ -299,11 +299,11 @@ impl<R: Rows + Default> List<R> {
         self.view.hscroll(by, &lay)
     }
 
-    /// Esc drops a title held to move where it was. The arrows, Home, End and the page keys move
-    /// the selection, and a character typed without Ctrl or Alt jumps ([`ListView::jump`]);
-    /// `None` for any other key.
+    /// Esc drops a title held to move where it was and puts a dragged divider's column back. The
+    /// arrows, Home, End and the page keys move the selection, and a character typed without Ctrl
+    /// or Alt jumps ([`ListView::jump`]); `None` for any other key.
     pub fn key(&mut self, k: &KeyInput, r: Rect, ctx: &Ctx) -> Option<bool> {
-        if k.sym == keysym::ESCAPE && self.view.cancel_move() {
+        if k.sym == keysym::ESCAPE && (self.view.cancel_move() || self.view.cancel_resize()) {
             return Some(true);
         }
         let lay = self.layout(r, ctx);
@@ -377,6 +377,7 @@ mod tests {
     use super::*;
     use crate::BTN_RIGHT;
     use reprisekit::classic::widgets::scrollbar_parts;
+    use reprisekit::pointer::Shape;
     use reprisekit::theme::Theme;
 
     fn ctx() -> Ctx {
@@ -499,19 +500,52 @@ mod tests {
     }
 
     #[test]
+    fn the_column_arrow_shows_over_a_divider_and_through_its_drag() {
+        let ctx = ctx();
+        let r = Rect::new(0, 0, 200, 100);
+        let mut l = movable();
+        keys::take_pointer();
+        l.motion(60, 5, r, &ctx);
+        assert_eq!(keys::take_pointer(), Shape::ColResize, "over Name's edge");
+        l.press(ctx.theme.metrics.click(60, 5, 0), BTN_LEFT, r, &ctx);
+        l.motion(30, 50, r, &ctx);
+        assert_eq!(keys::take_pointer(), Shape::ColResize, "on a row mid-drag");
+        l.release(&ctx);
+        l.motion(30, 50, r, &ctx);
+        assert_eq!(keys::take_pointer(), Shape::Default, "let go");
+    }
+
+    #[test]
+    fn esc_mid_divider_drag_puts_the_column_back_and_ends_the_drag() {
+        let ctx = ctx();
+        let r = Rect::new(0, 0, 200, 100);
+        let mut l = movable();
+        l.press(ctx.theme.metrics.click(60, 5, 0), BTN_LEFT, r, &ctx);
+        l.motion(90, 5, r, &ctx);
+        assert_eq!(l.view.columns[0].width, 90);
+        assert_eq!(l.key(&esc(), r, &ctx), Some(true));
+        assert_eq!(l.view.columns[0].width, 60, "the width from the press");
+        l.motion(120, 5, r, &ctx);
+        assert_eq!(l.view.columns[0].width, 60, "the drag is over");
+    }
+
+    fn esc() -> KeyInput {
+        KeyInput {
+            sym: keysym::ESCAPE,
+            utf8: None,
+            mods: Default::default(),
+            edit: None,
+        }
+    }
+
+    #[test]
     fn esc_drops_a_dragged_title_where_it_was() {
         let ctx = ctx();
         let r = Rect::new(0, 0, 200, 100);
         let mut l = movable();
         l.press(ctx.theme.metrics.click(80, 5, 0), BTN_LEFT, r, &ctx);
         assert!(l.motion(145, 5, r, &ctx), "the title follows");
-        let esc = KeyInput {
-            sym: keysym::ESCAPE,
-            utf8: None,
-            mods: Default::default(),
-            edit: None,
-        };
-        assert_eq!(l.key(&esc, r, &ctx), Some(true));
+        assert_eq!(l.key(&esc(), r, &ctx), Some(true));
         assert_eq!(l.release(&ctx).moved, None);
     }
 }

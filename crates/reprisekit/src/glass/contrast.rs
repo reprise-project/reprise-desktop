@@ -345,12 +345,13 @@ fn clear_ends(mut img: PartImage) -> PartImage {
     img
 }
 
-/// A scroll track with a 1 px line of `ink` down its two long edges (along its rows when
-/// `lying`), so its extent shows on a ground of the face's colour.
-fn edged_track(mut img: PartImage, lying: bool, ink: Color) -> PartImage {
+/// A scroll track with a 1 px line down its two long edges (along its rows when `lying`), so its
+/// extent shows on a ground of the face's colour: `ink` for each frame's state.
+fn edged_track(mut img: PartImage, lying: bool, ink: impl Fn(State) -> Color) -> PartImage {
     let stride = img.atlas.width as usize * img.atlas.scale() as usize;
     let k = img.scale.max(1) as usize;
     for i in 0..img.states.len() {
+        let ink = ink(img.states[i]);
         let (x0, y0, w, h) = frame_px(&img, i);
         for y in 0..h {
             for x in 0..w {
@@ -429,8 +430,13 @@ pub(super) fn recolorer(c: Contrast) -> Recolor {
             let img = recolor(img, |state| inks(&cs, part, state));
             let img = match part {
                 Part::CrumbButton => clear_ends(img),
-                Part::ScrollTrackV => edged_track(img, false, cs.window_text),
-                Part::ScrollTrackH => edged_track(img, true, cs.window_text),
+                Part::ScrollTrackV | Part::ScrollTrackH => {
+                    let edge = |state| match state {
+                        State::Disabled => cs.gray_text,
+                        _ => cs.window_text,
+                    };
+                    edged_track(img, part == Part::ScrollTrackH, edge)
+                }
                 _ => img,
             };
             match outline(part) {
@@ -2532,18 +2538,22 @@ mod tests {
     }
 
     /// A scroll track, at rest and held, has a 1 px line in the window text colour down each long
-    /// edge, and the face between them.
+    /// edge, a greyed one in the greyed text colour, and the face between them.
     #[test]
-    fn a_scroll_track_has_a_line_in_the_window_text_down_each_long_edge() {
+    fn a_scroll_track_has_a_line_in_its_text_colour_down_each_long_edge() {
         let mut got = Vec::new();
         for look in [Style::Glass, Style::Onyx] {
             for c in Contrast::ALL {
                 let cs = c.colors();
-                let (edge, face) = (cs.window_text.argb(), cs.button_face.argb());
+                let face = cs.button_face.argb();
                 for d in [1, 2] {
                     let st = style(look, c, d);
                     for (part, lying) in [(Part::ScrollTrackV, false), (Part::ScrollTrackH, true)] {
-                        for state in [State::Normal, State::Pressed] {
+                        for (state, edge) in [
+                            (State::Normal, cs.window_text.argb()),
+                            (State::Pressed, cs.window_text.argb()),
+                            (State::Disabled, cs.gray_text.argb()),
+                        ] {
                             let what = format!("{look:?} {} {part:?} {state:?} @{d}", c.name());
                             let (frame, k) = rows(&st, part, state, 0);
                             let (h, w) = (frame.len() as i32, frame[0].len() as i32);

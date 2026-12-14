@@ -155,7 +155,15 @@ impl App for ImportApp {
     }
 
     fn event(&mut self, _win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
+        let motion = match ev {
+            Event::Pointer(PointerInput::Motion { x, y }) => Some((x, y)),
+            _ => None,
+        };
         let mut reply = self.dispatch(ev, ctx);
+        if let Some((x, y)) = motion {
+            let shape = self.sheet(ctx).list_shape(x, y, &ctx.forms());
+            reply.pointer = reply.pointer.or(shape);
+        }
         let size = Sheet::size(ctx.forms().text);
         reply.ask_size(&mut self.asked, size);
         reply

@@ -133,6 +133,48 @@ fn an_open_source_box_takes_the_pointer_over_the_list() {
 }
 
 #[test]
+fn a_list_divider_shows_the_column_arrow_and_esc_ends_its_drag() {
+    let (text, theme) = env();
+    let mut s = Sheet::new(vec![gnome()], &text, &theme);
+    let cm = theme.controls();
+    let lay = listview::layout(&s.list, s.list_rect(&cm), &cm);
+    let edge = lay.header.x + lay.col_w(&s.list.columns[0]);
+    let y = lay.header.y + lay.header.height / 2;
+    let width = s.list.columns[0].width;
+    assert_eq!(s.list_shape(edge, y, &theme), Shape::ColResize);
+    s.list_pointer(listview::Input::Press(edge, y), &text, &theme);
+    s.list_pointer(listview::Input::Motion(edge + 30, y), &text, &theme);
+    assert_eq!(s.list_shape(edge + 30, y + 40, &theme), Shape::ColResize);
+    assert_eq!(
+        key(&mut s, Key::Escape, &text, &theme),
+        Some(Outcome::Redraw)
+    );
+    assert_eq!(s.list.columns[0].width, width, "the width from the press");
+    assert_eq!(s.list_shape(edge + 30, y + 40, &theme), Shape::Default);
+}
+
+#[test]
+fn a_release_over_the_open_source_box_ends_the_divider_drag() {
+    let (text, theme) = env();
+    let mut s = Sheet::new(vec![gnome(), plasma()], &text, &theme);
+    let cm = theme.controls();
+    let lay = listview::layout(&s.list, s.list_rect(&cm), &cm);
+    let edge = lay.header.x + lay.col_w(&s.list.columns[0]);
+    let y = lay.header.y + lay.header.height / 2;
+    s.list_pointer(listview::Input::Press(edge, y), &text, &theme);
+    s.list_pointer(listview::Input::Motion(edge + 30, y), &text, &theme);
+    let width = s.list.columns[0].width;
+    s.form.focus_id(SOURCE);
+    s.form.key(Key::Drop);
+    assert!(s.form.popup_open());
+    let up = listview::Input::Release(edge + 30, y);
+    assert_eq!(s.list_pointer(up, &text, &theme), None, "the box takes it");
+    s.form.key(Key::Escape);
+    s.list_pointer(listview::Input::Motion(edge + 60, y), &text, &theme);
+    assert_eq!(s.list.columns[0].width, width, "no button held");
+}
+
+#[test]
 fn done_says_what_changed_and_leaves_close() {
     let (text, theme) = env();
     let mut s = Sheet::new(vec![gnome(), plasma()], &text, &theme);

@@ -115,6 +115,16 @@ impl<R: Rows> ListView<R> {
         }
     }
 
+    /// Esc during a divider drag: the column takes back the width it had at the press. True when
+    /// one was held.
+    pub fn cancel_resize(&mut self) -> bool {
+        let Some((i, _, width)) = self.resizing.take() else {
+            return false;
+        };
+        self.resize_column(i, width);
+        true
+    }
+
     /// Let go of the pointer outright, for a host whose window will not see the release: the held
     /// box, the grabbed thumb, a dragged divider, the held header column, a column move and the
     /// bar part.
@@ -128,9 +138,13 @@ impl<R: Rows> ListView<R> {
     }
 
     /// A key on the focused list laid out as `lay`, if it takes it: the arrows, Home / End and the
-    /// Page keys move the selection, a typed character jumps ([`ListView::jump`]), and Space flips
-    /// the focused row's check when `checks` may.
+    /// Page keys move the selection, a typed character jumps ([`ListView::jump`]), Space flips
+    /// the focused row's check when `checks` may, and Esc ends a divider drag
+    /// ([`ListView::cancel_resize`]).
     pub fn key(&mut self, key: &form::Key, lay: &Layout, checks: bool) -> Option<Took> {
+        if *key == form::Key::Escape && self.cancel_resize() {
+            return Some(Took::Moved);
+        }
         let flat = match key {
             form::Key::Edit(e) => form::flat_key(e)?,
             other => other.clone(),
@@ -275,6 +289,27 @@ mod tests {
             Some(true),
             "the box keeps its tick"
         );
+    }
+
+    #[test]
+    fn esc_mid_divider_drag_puts_the_width_back_and_ends_the_drag() {
+        let mut lv = checked(3);
+        let lay = layout(&lv, R, &ControlMetrics::CLASSIC);
+        let edge = lay.header.x + lay.col_w(&lv.columns[0]);
+        let y = lay.header.y + lay.header.height / 2;
+        assert_eq!(lv.key(&form::Key::Escape, &lay, true), None, "no drag");
+        lv.pointer(Input::Press(edge, y), &lay, R, true);
+        lv.pointer(Input::Motion(edge + 30, y), &lay, R, true);
+        assert_eq!(lv.columns[0].width, 150);
+        assert_eq!(lv.key(&form::Key::Escape, &lay, true), Some(Took::Moved));
+        assert_eq!(lv.columns[0].width, 120, "the width from the press");
+        assert_eq!(
+            lv.pointer(Input::Motion(edge + 20, y), &lay, R, true),
+            None,
+            "the drag is over"
+        );
+        assert_eq!(lv.columns[0].width, 120);
+        assert_eq!(lv.shape(&lay, edge + 20, y), Shape::Default);
     }
 
     #[test]

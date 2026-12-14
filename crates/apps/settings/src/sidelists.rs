@@ -8,6 +8,7 @@ use reprisekit::controls::listview::{self, IconRows, ListView, Took};
 use reprisekit::controls::metrics::ControlMetrics;
 use reprisekit::controls::propsheet::PropSheet;
 use reprisekit::look::widgets::item;
+use reprisekit::pointer::Shape;
 use reprisekit::raster::Rect;
 use reprisekit::tr;
 
@@ -354,12 +355,32 @@ impl SettingsApp {
 
     pub(crate) fn list_release(&mut self, x: i32, y: i32, cm: &ControlMetrics) -> Option<Reply> {
         let r = self.list_pointer(listview::Input::Release(x, y), cm);
-        // A page switched from mid-press leaves its list holding the thumb or a box.
+        // A page switched from mid-press leaves its list holding the thumb, a box or a divider.
         for list in self.side_lists() {
             list.thumb.release();
             list.held_check.clear();
+            list.resizing = None;
         }
         r
+    }
+
+    /// Esc during a divider drag on any page's side list: the column takes back its width. True
+    /// when one was held.
+    pub(crate) fn cancel_resize(&mut self) -> bool {
+        (self.side_lists().into_iter()).fold(false, |held, list| list.cancel_resize() | held)
+    }
+
+    /// The pointer's shape over the side list where it shows: the column arrow over a divider and
+    /// through its drag, none where a popup or menu covers it.
+    pub(crate) fn list_shape(&mut self, x: i32, y: i32, ctx: &Ctx) -> Shape {
+        let cm = ctx.forms().controls();
+        let over = self.over_side_list(x, y, ctx);
+        match self.side_list_shown() {
+            Some((list, rect, _)) if over || list.resizing.is_some() => {
+                list.shape(&listview::layout(list, rect, &cm), x, y)
+            }
+            _ => Shape::Default,
+        }
     }
 
     /// Every page's side list, shown or not.

@@ -564,6 +564,7 @@ impl UpdatesApp {
                 Reply::none()
             }
             window::Outcome::Close => {
+                self.window.let_go();
                 if let Some(balloon) = model::closed_balloon(&self.phase) {
                     self.notify(balloon, true);
                 }
