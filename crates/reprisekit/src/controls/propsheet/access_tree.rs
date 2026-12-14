@@ -8,10 +8,11 @@ use accesskit::{NodeId, Role};
 use super::{Nav, PropSheet};
 
 impl PropSheet {
-    /// The sheet's `access` part: tabs, or the nav row or search field and page list, then the open page as a
-    /// panel named by its tab or item, or its label when filtered out, its controls under a
-    /// scroll view while the page scrolls, then the sheet's buttons. While the list rests on a link
-    /// the page is named after the link and holds no controls. Returns the panel and the focus.
+    /// The sheet's `access` part: the open page as a panel named by its tab or item, or its label
+    /// when filtered out, its controls under a scroll view while the page scrolls, then the tabs,
+    /// or the nav row or search field and page list, then the sheet's buttons. While the list
+    /// rests on a link the page is named after the link and holds no controls. Returns the panel
+    /// and the focus.
     pub fn access(
         &self,
         tree: &mut Tree,
@@ -21,6 +22,20 @@ impl PropSheet {
     ) -> (NodeId, Option<NodeId>) {
         let l = self.layout(text, px);
         let open = self.tabs.open;
+        let role = match (&self.nav, &l.list) {
+            (Nav::List(_), Some(_)) => Role::Group,
+            _ => Role::TabPanel,
+        };
+        // A reader hit-tests children last to first, so the tabs and nav row, pushed after the
+        // page, win a point over a control scrolled out of view under them; they read after it.
+        // Keyed by the page, so a switch replaces the panel whole.
+        let panel = tree.push(parent, ("page", open), access::node(role, l.page));
+        let cleared = self.resting_link().is_some();
+        let view = (self.scrolls() && !cleared).then(|| {
+            let lay = self.page_view(l.page);
+            self.scroll
+                .access(&self.view_frame(), &lay, tree, panel, "scroll")
+        });
         let row = l.row.map(|lay| {
             let (field, cm) = (self.address_field(), self.open().controls());
             navrow::access(&self.row, &lay, field, text, px, &cm, tree, parent)
@@ -31,7 +46,7 @@ impl PropSheet {
         });
         let field = field.or(row.map(|r| r.search));
         let address = row.map(|r| r.address).filter(|_| self.editing_address());
-        let (page, nav, role) = match (&self.nav, &l.list) {
+        let (page, nav) = match (&self.nav, &l.list) {
             (Nav::List(list), Some(lay)) => {
                 let nodes = pagelist::access(list, &self.tabs, lay, tree, parent, "pages");
                 let nav = match list.current(open) {
@@ -41,37 +56,29 @@ impl PropSheet {
                 (
                     nodes.pages.get(open).copied().flatten(),
                     nav.copied().flatten(),
-                    Role::Group,
                 )
             }
             _ => {
                 let tabs = tabstrip::access(&self.tabs, &l.tabs, tree, parent, "tabs");
                 let tab = tabs.get(open).copied();
-                (tab, tab, Role::TabPanel)
+                (tab, tab)
             }
         };
         let resting = match &self.nav {
             Nav::List(list) => self.resting_link().and_then(|k| list.links.get(k)),
             Nav::Tabs => None,
         };
-        let mut panel = access::node(role, l.page);
-        match (resting, page) {
-            (Some(link), _) => panel.set_label(link.name.as_str()),
-            (None, Some(t)) => panel.push_labelled_by(t),
-            (None, None) => {
-                if let Some(label) = self.tabs.labels.get(open) {
-                    panel.set_label(label.as_str());
+        if let Some(n) = tree.get_mut(panel) {
+            match (resting, page) {
+                (Some(link), _) => n.set_label(link.name.as_str()),
+                (None, Some(t)) => n.push_labelled_by(t),
+                (None, None) => {
+                    if let Some(label) = self.tabs.labels.get(open) {
+                        n.set_label(label.as_str());
+                    }
                 }
             }
         }
-        // Keyed by the page, so a switch replaces the panel whole.
-        let panel = tree.push(parent, ("page", open), panel);
-        let cleared = self.resting_link().is_some();
-        let view = (self.scrolls() && !cleared).then(|| {
-            let lay = self.page_view(l.page);
-            self.scroll
-                .access(&self.view_frame(), &lay, tree, panel, "scroll")
-        });
         let keep = |it: &Item| !cleared || super::is_button(it);
         // OK, Cancel and Apply sit below the page, so they hang under the sheet, not its panel.
         let focus =

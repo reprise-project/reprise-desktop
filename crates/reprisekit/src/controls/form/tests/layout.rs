@@ -390,6 +390,41 @@ fn an_item_built_shorter_than_its_least_height_grows_and_moves_what_is_under_it(
     );
 }
 
+/// A note that rewraps past its rect and has a least height grows to the taller of the two, and
+/// what lies under it moves by that much.
+#[test]
+fn a_growing_note_with_a_least_height_grows_to_the_taller_of_the_two() {
+    let theme = Theme::default();
+    let text = TextRenderer::stub(11, |_| 8);
+    let build = |least: i32| {
+        let note = Item::lines("note", Rect::new(10, 20, 120, LINE_H), &["a", "b", "c"]);
+        let mut f = Form::new(vec![
+            note.least_height(least),
+            Item::button_at("under", 10, 20 + LINE_H + 6, 75, "Under", true),
+        ]);
+        f.view = Some(View {
+            rect: Rect::new(0, 0, 200, 60),
+            keep: &[],
+        });
+        let mut c = Canvas::new(200, 120);
+        draw(&mut c, &text, &theme.paint(), &f, false, 11);
+        f
+    };
+    for (least, want) in [(2 * LINE_H, 3 * LINE_H), (5 * LINE_H, 5 * LINE_H)] {
+        let f = build(least);
+        assert_eq!(
+            f.rect("note").map(|r| r.height),
+            Some(want),
+            "a note of 3 lines at least {least} px tall"
+        );
+        assert_eq!(
+            f.rect("under").map(|r| r.y),
+            Some(20 + want + 6),
+            "the button under a note of 3 lines at least {least} px tall"
+        );
+    }
+}
+
 /// A form set in the second dialog font draws its items in it; the
 /// same form in the UI font draws the UI font's.
 #[test]

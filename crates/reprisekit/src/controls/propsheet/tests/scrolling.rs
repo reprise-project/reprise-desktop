@@ -635,3 +635,57 @@ fn a_scrolled_page_publishes_every_control_and_marks_those_out_of_view() {
     assert!(end.contains(&"c0".to_string()), "{end:?}");
     assert!(!end.contains(&"c11".to_string()), "{end:?}");
 }
+
+/// A reader's point query on a tab of a scrolled sheet finds the tab, not a control scrolled out
+/// of view under it.
+#[test]
+fn a_point_on_a_tab_of_a_scrolled_sheet_finds_the_tab() {
+    use crate::access::{Published, ROOT, Tree, accesskit};
+    let text = TextRenderer::load(&FontConfig::default());
+    let px = Theme::default().fonts.size_px;
+    let page = |label: &str| {
+        Form::new(vec![
+            Item::check("top", 10, 50, &format!("{label} with a long label")),
+            Item::check("low", 20, 424 - PAGE_BOTTOM - PAGE_EDGE - 13, "Low"),
+        ])
+    };
+    let mut s = PropSheet::new(
+        &["General", "Advanced"],
+        vec![page("A"), page("B")],
+        (398, 424),
+    );
+    s.fit((398, 300));
+    assert!(s.scrolls());
+    let overlap = |s: &PropSheet| {
+        let mut tree = Tree::window("T", (398, 300));
+        s.access(&mut tree, ROOT, &text, px);
+        let bounds = |role| {
+            (tree.nodes())
+                .filter(|(_, n)| n.role() == role)
+                .map(|(id, n)| (id, n.bounds().expect("placed")))
+                .collect::<Vec<_>>()
+        };
+        let check = bounds(accesskit::Role::CheckBox)[0].1;
+        let hit = (bounds(accesskit::Role::Tab).into_iter())
+            .map(|(id, b)| (id, b.intersect(check)))
+            .find(|(_, v)| v.width() > 0.0 && v.height() > 0.0);
+        hit.map(|(id, v)| {
+            let at = accesskit::Point::new((v.x0 + v.x1) / 2.0, (v.y0 + v.y1) / 2.0);
+            (tree, id, at)
+        })
+    };
+    let (tree, tab, at) = loop {
+        if let Some(found) = overlap(&s) {
+            break found;
+        }
+        assert!(
+            matches!(s.wheel_page(1), Event::Redraw),
+            "a control scrolls under a tab"
+        );
+    };
+    let reader = accesskit_consumer::Tree::new(Published::default().update(tree), true);
+    let found = (reader.state().root())
+        .node_at_point(at, &accesskit_consumer::common_filter)
+        .map(|n| n.locate().0);
+    assert_eq!(found, Some(tab), "the tab at {at:?}");
+}

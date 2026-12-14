@@ -1730,7 +1730,7 @@ mod tests {
             "button.flat:disabled, button.flat:backdrop:disabled {",
         ];
         for (name, cs) in crate::schemes::SCHEMES {
-            let dark = cs.button_face.luminance() <= 0.18;
+            let dark = dark_face(cs);
             for css in [bevels(cs, TextUnits::ONE), gtk4_bevels(cs, TextUnits::ONE)] {
                 for selector in selectors {
                     let r = rule(&css, selector);
