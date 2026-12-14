@@ -2221,3 +2221,22 @@ fn a_scheme_picked_while_high_contrast_is_on_drops_the_look_its_off_puts_back() 
     };
     assert_eq!(restore(&save(&out, &back, &brick).unwrap()), None);
 }
+
+#[test]
+fn delete_on_a_bind_paired_with_a_removed_default_drops_the_bind_and_keeps_the_default_off() {
+    let mut s = load("");
+    let e = (s.shortcuts.iter())
+        .position(|b| b.keys == "Super+e")
+        .unwrap();
+    forget(&mut s, Row::Bind(e));
+    s.shortcuts.push(Shortcut::new("Super+F9", "explorer", ""));
+    let mut back = load(&saved("", &s));
+    assert_eq!(back.shortcuts[e].keys, "Super+F9");
+    assert_eq!(back.shortcuts[e].stands_for, Some("Super+e"));
+
+    forget(&mut back, Row::Bind(e));
+    assert_eq!(back.shortcuts[e], Shortcut::new("Super+e", "none", ""));
+    assert!(!back.shortcuts.iter().any(|b| b.keys == "Super+F9"));
+    forget(&mut back, Row::Bind(e));
+    assert_eq!(back.shortcuts, default_shortcuts());
+}
