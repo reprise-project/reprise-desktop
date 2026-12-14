@@ -1407,9 +1407,13 @@ impl TaskMgr {
                 title: tr!("section-applications"),
                 first: 0,
             }),
-            (at.background < at.others).then(|| Group {
+            (at.background < at.reprise).then(|| Group {
                 title: tr!("section-background"),
                 first: at.background,
+            }),
+            (at.reprise < at.others).then(|| Group {
+                title: tr!("section-reprise"),
+                first: at.reprise,
             }),
             (at.others < self.lines.len()).then(|| Group {
                 title: tr!("section-processes"),

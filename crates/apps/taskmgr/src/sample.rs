@@ -68,6 +68,8 @@ pub struct ProcRow {
     pub net: Option<sockets::ProcNet>,
     /// Its program file as the details helper read it, where `/proc` hides it from the user.
     pub exe: Option<PathBuf>,
+    /// It is the user's and runs one of Reprise's binaries ([`procfs::is_reprise`]).
+    pub reprise: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -164,10 +166,11 @@ pub struct Watch {
 /// changed comm or argv address) starts the rereads over.
 const REREADS: u8 = 2;
 
-/// A process's command line as last read, the comm and argv address it was read under, and how
-/// many more samples read it again ([`REREADS`]).
+/// A process's command line and whether it runs Reprise's binary as last read, the comm and argv
+/// address they were read under, and how many more samples read them again ([`REREADS`]).
 struct Seen {
     cmdline: procfs::Cmdline,
+    reprise: bool,
     comm: String,
     arg_start: u64,
     rereads: u8,
@@ -198,6 +201,9 @@ pub struct Sampler {
     /// Read the swap of `uid`'s processes too, for the Applications page, which lists them.
     pub programs: bool,
     uid: u32,
+    /// Where Reprise's binaries are installed ([`procfs::install_dirs`]); empty marks no process
+    /// as Reprise's.
+    install_dirs: Vec<PathBuf>,
     /// Each process's storage bytes at the last reading, and when that was.
     io: HashMap<Key, procfs::IoBytes>,
     /// Reads what `/proc` hides from the user through the details helper while one runs.
@@ -238,6 +244,7 @@ impl Sampler {
             programs: false,
             // SAFETY: getuid has no failure case and touches no memory.
             uid: unsafe { libc::getuid() },
+            install_dirs: Vec::new(),
             io: HashMap::new(),
             elevated: elevated::Reader::new(root),
             at: None,
@@ -268,6 +275,7 @@ impl Sampler {
             );
         }
         Sampler {
+            install_dirs: procfs::install_dirs(),
             devices: Some(devices::Sampler::new(Path::new("/"))),
             lookup: |uid| reprisefs::sysinfo::account(uid).map(|(login, _)| login),
             ask_windows: Some(|| {
@@ -349,18 +357,22 @@ impl Sampler {
             ticks.insert(key, p.stat.ticks);
             let root = &self.root;
             let read = || procfs::read_cmdline(root, pid, &p.stat.comm);
-            let cmdline = match self.cmdlines.get_mut(&key) {
+            let dirs = &self.install_dirs;
+            let reprise =
+                || p.uid == self.uid && !p.stat.kernel && procfs::runs_reprise(root, pid, dirs);
+            let (cmdline, reprise) = match self.cmdlines.get_mut(&key) {
                 Some(seen)
                     if !p.stat.kernel
                         && (seen.comm != p.stat.comm || seen.arg_start != p.stat.arg_start) =>
                 {
                     *seen = Seen {
                         cmdline: read(),
+                        reprise: reprise(),
                         comm: p.stat.comm.clone(),
                         arg_start: p.stat.arg_start,
                         rereads: REREADS,
                     };
-                    seen.cmdline.clone()
+                    (seen.cmdline.clone(), seen.reprise)
                 }
                 Some(seen) if seen.rereads > 0 => {
                     let now = read();
@@ -370,21 +382,21 @@ impl Sampler {
                         0
                     };
                     seen.cmdline = now;
-                    seen.cmdline.clone()
+                    seen.reprise = reprise();
+                    (seen.cmdline.clone(), seen.reprise)
                 }
-                Some(seen) => seen.cmdline.clone(),
+                Some(seen) => (seen.cmdline.clone(), seen.reprise),
                 None => {
-                    let cmdline = read();
-                    self.cmdlines.insert(
-                        key,
-                        Seen {
-                            cmdline: cmdline.clone(),
-                            comm: p.stat.comm.clone(),
-                            arg_start: p.stat.arg_start,
-                            rereads: REREADS,
-                        },
-                    );
-                    cmdline
+                    let seen = Seen {
+                        cmdline: read(),
+                        reprise: reprise(),
+                        comm: p.stat.comm.clone(),
+                        arg_start: p.stat.arg_start,
+                        rereads: REREADS,
+                    };
+                    let got = (seen.cmdline.clone(), seen.reprise);
+                    self.cmdlines.insert(key, seen);
+                    got
                 }
             };
             let read = if self.disk {
@@ -440,6 +452,7 @@ impl Sampler {
                 exe: (!p.stat.kernel)
                     .then(|| self.elevated.exe(key, &p.stat.comm, p.stat.arg_start, now))
                     .flatten(),
+                reprise,
             });
         }
         self.cmdlines.retain(|k, _| ticks.contains_key(k));
@@ -1013,6 +1026,54 @@ mod tests {
         );
         assert_eq!(gpu(&next, 11), None, "no DRM client");
         assert_eq!((mem(&next, 10), mem(&next, 11)), (Some(64 * 1024), None));
+    }
+
+    #[test]
+    fn reprises_binaries_are_marked_by_program_file_for_the_users_own_processes() {
+        let root = tempfile::tempdir().unwrap();
+        let r = root.path();
+        let cpu = "cpu 0 0 0 1000 0 0 0 0\n";
+        let procs = |child: &str| {
+            [
+                (10, stat(10, "reprise", 1, 5)),
+                (11, stat(11, "reprise-sound", 1, 6)),
+                (12, stat(12, child, 1, 7)),
+            ]
+        };
+        write(r, cpu, &procs("reprise"));
+        let exe = |pid: i32, to: &str| {
+            let link = r.join(format!("{pid}/exe"));
+            let _ = std::fs::remove_file(&link);
+            std::os::unix::fs::symlink(to, link).unwrap();
+        };
+        exe(10, "/usr/bin/reprise");
+        exe(11, "/home/u/bin/reprise-sound");
+        exe(12, "/usr/bin/reprise");
+        let sampler = || Sampler {
+            install_dirs: vec![PathBuf::from("/usr/bin")],
+            ..Sampler::new(r, None, HashMap::new())
+        };
+        let marks = |s: &mut Sampler| {
+            let mut procs = s.sample().procs;
+            procs.sort_by_key(|p| p.pid);
+            procs.iter().map(|p| p.reprise).collect::<Vec<_>>()
+        };
+        let mut s = sampler();
+        assert_eq!(
+            marks(&mut s),
+            [true, false, true],
+            "the child before its exec"
+        );
+        write(r, cpu, &procs("Xwayland"));
+        exe(12, "/usr/bin/Xwayland");
+        assert_eq!(
+            marks(&mut s),
+            [true, false, false],
+            "the child after its exec"
+        );
+        let mut other = sampler();
+        other.uid += 1;
+        assert_eq!(marks(&mut other), [false; 3], "another user's processes");
     }
 
     #[test]

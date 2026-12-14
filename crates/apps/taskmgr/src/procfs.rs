@@ -378,6 +378,45 @@ pub fn program_file(link: PathBuf) -> Option<PathBuf> {
     (link.is_absolute() && !deleted).then_some(link)
 }
 
+/// The file names of Reprise's binaries a session runs as its user: the compositor, the
+/// programs' shared binary ([`reprisefs::multicall::BINARY`]) and the services.
+const BINARIES: [&str; 7] = [
+    "reprise",
+    reprisefs::multicall::BINARY,
+    "reprise-portal",
+    "reprise-rdp",
+    "reprise-record",
+    "reprise-encode",
+    "reprise-decode",
+];
+
+/// The directories Reprise's binaries may run from: the package's, the local override's and the
+/// one this program runs from.
+pub fn install_dirs() -> Vec<PathBuf> {
+    let own = std::env::current_exe()
+        .ok()
+        .and_then(|e| Some(e.parent()?.to_path_buf()));
+    let mut dirs: Vec<PathBuf> = ["/usr/bin", "/usr/local/bin"].map(PathBuf::from).into();
+    dirs.extend(own.filter(|d| !dirs.contains(d)));
+    dirs
+}
+
+/// Whether `link`, what `/proc/<pid>/exe` names, is one of Reprise's [`BINARIES`] in one of
+/// `dirs`. A binary replaced since the process started still counts; the name alone does not.
+pub fn is_reprise(link: &Path, dirs: &[PathBuf]) -> bool {
+    let bytes = link.as_os_str().as_bytes();
+    let path = Path::new(std::ffi::OsStr::from_bytes(
+        bytes.strip_suffix(b" (deleted)").unwrap_or(bytes),
+    ));
+    let named = (path.file_name()).is_some_and(|n| BINARIES.iter().any(|b| n == *b));
+    named && path.parent().is_some_and(|d| dirs.iter().any(|x| x == d))
+}
+
+/// Whether process `pid` under `root` runs one of Reprise's binaries in `dirs` ([`is_reprise`]).
+pub fn runs_reprise(root: &Path, pid: i32, dirs: &[PathBuf]) -> bool {
+    std::fs::read_link(root.join(pid.to_string()).join("exe")).is_ok_and(|l| is_reprise(&l, dirs))
+}
+
 pub fn read_cpu(root: &Path) -> Option<(CpuTimes, Vec<CpuTimes>)> {
     parse_cpu(&std::fs::read_to_string(root.join("stat")).ok()?)
 }
@@ -395,6 +434,29 @@ mod tests {
     pub(crate) const STAT: &str = "4242 (Web Content (x)) S 1 4242 4242 0 -1 4194560 \
         100 0 0 0 250 50 0 0 20 0 7 0 98765 123456789 3000 18446744073709551615 1 1 0 0 0 0 0 \
         4096 0 0 0 0 17 3 0 0 0 0 0";
+
+    #[test]
+    fn a_reprise_binary_is_known_by_its_name_in_an_install_directory() {
+        let dirs = [PathBuf::from("/usr/bin"), PathBuf::from("/opt/reprise/bin")];
+        let is = |l: &str| is_reprise(Path::new(l), &dirs);
+        assert!(is("/usr/bin/reprise"));
+        assert!(
+            is("/usr/bin/reprise-apps"),
+            "every program runs the shared binary"
+        );
+        assert!(is("/opt/reprise/bin/reprise-portal"));
+        assert!(is("/usr/bin/reprise (deleted)"), "replaced by an update");
+        assert!(
+            !is("/home/u/bin/reprise-apps"),
+            "outside the install directories"
+        );
+        assert!(
+            !is("/usr/bin/reprise-sound"),
+            "a program's link resolves to the shared binary"
+        );
+        assert!(!is("/usr/bin/Xwayland"));
+        assert!(!is("/usr/bin/sub/reprise"));
+    }
 
     #[test]
     fn a_program_file_is_kept_unlooked_while_absolute_and_not_deleted() {

@@ -59,6 +59,7 @@ pub(crate) fn proc(pid: i32, name: &str, uid: u32, cpu: f64, mem_kb: u64) -> Pro
         gpu_mem: None,
         net: None,
         exe: None,
+        reprise: false,
     }
 }
 
@@ -4021,10 +4022,25 @@ fn an_application_menu_offers_what_its_row_supports() {
     );
 }
 
-/// Notepad shows a window; Ark, mystery and the sound applet show none.
+/// Notepad shows a window; Ark, mystery and the sound applet show none. The compositor and the
+/// portal run Reprise's binaries outside any scope, the compositor's Xwayland and a program that
+/// calls itself reprise-sound do not.
 fn with_background() -> Snapshot {
     let mut s = snapshot();
-    s.procs.push(proc(60, "reprise-sound", UID, 0.0, 4_096));
+    s.procs[1].reprise = true;
+    let reprise = |pid, ppid, name: &str| ProcRow {
+        ppid,
+        reprise: true,
+        ..proc(pid, name, UID, 0.0, 4_096)
+    };
+    s.procs.push(reprise(60, 1, "reprise-sound"));
+    s.procs.push(reprise(70, 1, "reprise"));
+    s.procs.push(reprise(71, 1, "reprise-portal"));
+    s.procs.push(ProcRow {
+        ppid: 70,
+        ..proc(72, "Xwayland", UID, 0.0, 4_096)
+    });
+    s.procs.push(proc(73, "reprise-sound", UID, 0.0, 4_096));
     s.scopes.push(Scope {
         unit: "app-reprise-reprise\\x2dsound-4ax1x0.scope".into(),
         app: AppId::from_static("reprise-sound"),
@@ -4035,7 +4051,7 @@ fn with_background() -> Snapshot {
 }
 
 #[test]
-fn background_programs_are_listed_apart_and_end_task_greys_for_reprises_helpers() {
+fn background_programs_and_reprise_processes_are_listed_apart_and_end_task_greys_for_helpers() {
     let mut ctx = ctx();
     let mut t = mgr();
     t.end_task = record_end;
@@ -4044,12 +4060,31 @@ fn background_programs_are_listed_apart_and_end_task_greys_for_reprises_helpers(
     let groups: Vec<(&str, usize)> = (t.apps.view.groups.iter())
         .map(|g| (g.title.as_str(), g.first))
         .collect();
-    assert_eq!(groups, [("Applications", 0), ("Background", 1)]);
+    assert_eq!(
+        groups,
+        [
+            ("Applications", 0),
+            ("Background", 1),
+            ("Reprise processes", 3),
+            ("Processes", 6)
+        ]
+    );
     assert_eq!(
         app_names(&t),
-        ["Notepad", "Ark", "mystery", "reprise-sound"]
+        [
+            "Notepad",
+            "Ark",
+            "mystery",
+            "reprise-sound",
+            "reprise",
+            "reprise-portal",
+            "reprise-sound",
+            "Xwayland"
+        ]
     );
-    assert_eq!(t.summary(), "1 program and 4 processes running");
+    assert_eq!(t.lines[3].pid, None, "the sound applet stays a program");
+    assert_eq!(t.lines[6].pid, Some(73), "not Reprise's binary");
+    assert_eq!(t.summary(), "1 program and 8 processes running");
 
     select_app(&mut t, &mut ctx, "reprise-sound");
     pages::follow_form(&mut t, &ctx);
