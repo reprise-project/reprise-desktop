@@ -12,12 +12,13 @@ use super::{Nav, PropSheet};
 /// How far the side pane reaches past the page list, into the gap before the page.
 const PANE_PAST: i32 = 3;
 /// The heading's indent from the page's edge, where a page's group boxes start.
-const HEADING_IN: i32 = 14;
+pub(super) const HEADING_IN: i32 = 14;
 
 /// Draw the sheet onto a canvas already filled with face: the page, the tabs (or
 /// the search field, the list and the open page's name, over the band the buttons sit in under a
 /// look with one, under the nav row while it is on), then the open page's controls and buttons.
-/// While the list's keys rest on a link, its name heads a page that holds the buttons alone.
+/// While the list's keys rest on a link, its name heads a page that holds a line saying Enter
+/// starts it, and the buttons.
 pub fn draw(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -100,6 +101,12 @@ pub fn draw(
     }
     let on = if inks.is_some() { *p } else { p.on_page(page) };
     if sheet.resting_link().is_some() {
+        let (r, lines) = sheet.link_hint(nav_text, l.title, s, px);
+        let line_h = r.height / lines.len().max(1) as i32;
+        for (k, line) in lines.iter().enumerate() {
+            let lr = Rect::new(r.x, r.y + k as i32 * line_h, r.width, line_h).scaled(s);
+            nav_text.draw(c, lr, line, false, on.cs.button_text, Align::Left, px);
+        }
         form::draw_only(c, text, &on, sheet.open(), cues, px, &super::is_button);
         return;
     }

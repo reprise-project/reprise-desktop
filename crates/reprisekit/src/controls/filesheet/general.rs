@@ -1,8 +1,8 @@
 //! The General page: its rows, its form and what a host reads back from it.
 
 use super::{
-    ADVANCED, APP_ICON_X, APP_NAME_X, CHANGE, CHECK_DY, CHECK_PITCH, CHECK_X, COUNT, EXECUTABLE,
-    Executable, FIELD, FIELD_TO_SEP, FILE_ADVANCED_RIGHT, FILE_HIDDEN_X, Facts, HIDDEN,
+    ADVANCED, APP_ICON_PX, APP_ICON_X, APP_NAME_X, CHANGE, CHECK_DY, CHECK_PITCH, CHECK_X, COUNT,
+    EXECUTABLE, Executable, FIELD, FIELD_TO_SEP, FILE_ADVANCED_RIGHT, FILE_HIDDEN_X, Facts, HIDDEN,
     HIDDEN_NOTE, ICON_PX, ICON_Y, LABEL_X, NAME, PAGE_BOTTOM, READ_ONLY, ROW_BUTTON_DY,
     ROW_BUTTON_RIGHT, ROW_BUTTON_W, ROW_PITCH, Row, SEP_IDS, SEP_RIGHT, SEP_TO_ROW, SET_SHEET_H,
     SetFacts, Subject, TAIL_INLINE, TAIL_STACKED, button, check, check_enabled, name_edit, sep,
@@ -187,11 +187,14 @@ pub fn general_page(
     for row in rows {
         match row {
             Row::Header | Row::Count { .. } => {
-                items.push(Item::picture(
-                    "icon",
-                    Rect::new(LABEL_X, ICON_Y, ICON_PX, ICON_PX),
-                    icon.clone(),
-                ));
+                items.push(
+                    Item::picture(
+                        "icon",
+                        Rect::new(LABEL_X, ICON_Y, ICON_PX, ICON_PX),
+                        icon.clone(),
+                    )
+                    .grows(),
+                );
                 items.push(match row {
                     Row::Count { text } => Item::label_at(
                         COUNT,
@@ -233,11 +236,14 @@ pub fn general_page(
                     value_x - LABEL_X,
                     &tr!("filesheet-general-opens-with"),
                 ));
-                items.push(Item::picture(
-                    "opens_icon",
-                    Rect::new(APP_ICON_X, y, 16, 16),
-                    app.clone(),
-                ));
+                items.push(
+                    Item::picture(
+                        "opens_icon",
+                        Rect::new(APP_ICON_X, y, APP_ICON_PX, APP_ICON_PX),
+                        app.clone(),
+                    )
+                    .grows(),
+                );
                 let change_x = ROW_BUTTON_RIGHT - ROW_BUTTON_W;
                 // Change... holds its place: a longer name runs onto a second line beside it.
                 items.push(Item::lines(

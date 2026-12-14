@@ -65,7 +65,7 @@ see-through = S&ee-through under Glass
 opacity = &Opacity:
 # The opacity beside its slider, read as the slider's value.
 opacity-percent = { NUMBER($percent, useGrouping: "false") }%
-profiles-intro = Each profile is an entry in the + menu that runs its command.
+profiles-intro = Each profile adds a New Tab menu entry for its command.
 profile-add = &Add...
 profile-edit = &Edit...
 profile-remove = &Remove

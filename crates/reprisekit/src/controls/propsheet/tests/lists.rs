@@ -126,9 +126,10 @@ fn resting_on_a_link_shows_its_name_over_a_page_cleared_to_the_buttons() {
         changed.intersect(&ok).is_empty(),
         "the buttons stay, outside {changed:?}"
     );
-    let blank = resting.get(check.x - 2, check.y);
+    let (hint, _) = s.link_hint(text.dialog(s.font), title, 1, px);
+    let blank = resting.get(check.x - 2, check.bottom() - 1);
     for y in check.y..check.bottom() {
-        for x in check.x..check.right() {
+        for x in (check.x..check.right()).filter(|&x| !hint.contains(x, y)) {
             assert_eq!(resting.get(x, y), blank, "the check box is gone at {x},{y}");
         }
     }
@@ -147,6 +148,36 @@ fn resting_on_a_link_shows_its_name_over_a_page_cleared_to_the_buttons() {
         Rect::default(),
         "back on the page, it draws as before"
     );
+}
+
+#[test]
+fn resting_on_a_link_the_page_says_enter_opens_it() {
+    use crate::access::{ROOT, Tree, accesskit::Role};
+    let theme = Theme::default();
+    let text = TextRenderer::load(&theme.fonts);
+    let px = theme.fonts.size_px;
+    let mut s = link_sheet();
+    s.tabs.open = 1;
+    s.click(Some(Hit::Tab(1)));
+    s.key(form::Key::Down, None);
+    assert_eq!(s.resting_link(), Some(0));
+    let hint = tr!(
+        "propsheet-link-hint",
+        enter = crate::keycap::shown_chord("Enter")
+    );
+    let mut tree = Tree::window("T", s.size);
+    s.access(&mut tree, ROOT, &text, px);
+    assert!(
+        tree.find(Role::Label, &hint).is_some(),
+        "a reader hears {hint:?}"
+    );
+    let c = drawn(&s, &theme);
+    let (r, lines) = s.link_hint(text.dialog(s.font), s.layout(&text, px).title, 1, px);
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0], hint);
+    let ground = c.get(r.right() - 1, r.bottom() - 1);
+    let inked = (r.y..r.bottom()).any(|y| (r.x..r.right()).any(|x| c.get(x, y) != ground));
+    assert!(inked, "the line is drawn in {r:?}");
 }
 
 #[test]

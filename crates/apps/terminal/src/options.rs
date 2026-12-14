@@ -451,6 +451,11 @@ mod tests {
     }
 
     #[test]
+    fn the_profiles_intro_names_the_new_tab_button() {
+        assert!(tr!("profiles-intro").contains(&*tr!("new-tab")));
+    }
+
+    #[test]
     fn every_control_on_every_page_has_a_name() {
         let mut o = Options::new(&Settings::default());
         let theme = reprisekit::theme::Theme::default();

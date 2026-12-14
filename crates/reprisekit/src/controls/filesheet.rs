@@ -128,6 +128,8 @@ const FIELD_TO_SEP: i32 = 11;
 const SEP_TO_ROW: i32 = 13;
 const ROW_PITCH: i32 = 26;
 const APP_ICON_X: i32 = 95;
+/// The opens-with program's icon, grown with the text as the sheet's own icon is.
+pub const APP_ICON_PX: i32 = 16;
 const APP_NAME_X: i32 = 120;
 const ROW_BUTTON_W: i32 = 105;
 const ROW_BUTTON_RIGHT: i32 = 339;

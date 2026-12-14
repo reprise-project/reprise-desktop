@@ -85,7 +85,7 @@ pub fn shortcut_page(facts: &ShortcutFacts, icon: Option<Canvas>) -> Form {
     };
     let [target, start, comment] = &facts.fields;
     let mut form = Form::new(vec![
-        Item::picture("icon", SC_ICON, icon),
+        Item::picture("icon", SC_ICON, icon).grows(),
         Item::label_at(
             "sc_name",
             SC_NAME.0,
@@ -185,7 +185,7 @@ pub fn web_page(facts: &WebFacts, icon: Option<Canvas>) -> Form {
         Item::label_at(id, LABEL_X, WD_FIELDS[k] + WD_LABEL_DY, label_w, text)
     };
     let mut form = Form::new(vec![
-        Item::picture("icon", WD_ICON, icon),
+        Item::picture("icon", WD_ICON, icon).grows(),
         Item::label_at(
             "wd_name",
             WD_NAME.0,

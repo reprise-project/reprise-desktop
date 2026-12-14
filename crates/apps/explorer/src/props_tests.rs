@@ -2883,3 +2883,28 @@ fn a_label_with_spaces_around_it_opens_clean() {
     type_name(&mut p, "data");
     assert_eq!(p.label_move(), None, "the spaces alone are no change");
 }
+
+#[test]
+fn at_200_percent_the_general_pages_icon_is_drawn_at_its_grown_size() {
+    use crate::place::Place;
+    use reprisekit::controls::filesheet::ICON_PX;
+    use reprisekit::controls::form::Control;
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let f = dir.path().join("a.txt");
+    std::fs::write(&f, "a").expect("write");
+    let mut ctx = crate::tests::test_ctx();
+    ctx.theme = ctx.theme.with_text_size(200);
+    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.open_properties(&f, "a.txt", "a.txt", &mut ctx);
+    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.props.is_some());
+    let p = ex.props.as_ref().expect("the sheet is up");
+    let want = ctx.forms().text.icon(ICON_PX) * ctx.icons.scale();
+    match p.sheet.pages[0].item("icon").map(|i| &i.control) {
+        Some(Control::Picture {
+            canvas: Some(c), ..
+        }) => {
+            assert_eq!((c.width as i32, c.height as i32), (want, want));
+        }
+        _ => panic!("the General page shows the file's icon"),
+    }
+}

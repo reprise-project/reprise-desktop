@@ -1034,6 +1034,10 @@ openwith-file = File:
 pagelist-pages = Pages
 pagelist-no-match = No items match your search.
 
+## propsheet
+# Under the name of a page list row that starts a program of its own, while the keyboard rests on it.
+propsheet-link-hint = Press { $enter } to open this program.
+
 ## palette
 palette-colors = Colors
 
