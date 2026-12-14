@@ -1016,7 +1016,7 @@ fn after_apply_writes_locale_conf_the_note_says_changes_and_the_clock_wait_for_t
         "the formats were written"
     );
     assert_eq!(note(&a), applied_next_logon());
-    assert!(note(&a).starts_with("Changes take effect"), "{}", note(&a));
+    assert!(note(&a).contains("the clock's too"), "{}", note(&a));
 }
 
 fn region_set(a: &mut SettingsApp, set: crate::regionhost::Set) {
