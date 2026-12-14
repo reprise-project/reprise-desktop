@@ -493,10 +493,12 @@ impl RemoteDesktop {
                 } else {
                     crate::Pick::Ask
                 };
-                if !trusted && owner.is_none() {
-                    owner = Some(resolve().await);
-                }
-                let parent = owner.as_ref().and_then(|o| o.handle.clone());
+                let parent = async {
+                    if owner.is_none() {
+                        owner = Some(resolve().await);
+                    }
+                    owner.as_ref().and_then(|o| o.handle.clone())
+                };
                 match crate::pick_and_cast(
                     &self.sessions,
                     request,
