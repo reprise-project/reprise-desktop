@@ -155,11 +155,13 @@ pub fn keys_moved(state: &mut State, focused: Option<&WlSurface>) {
         return;
     }
     // Moved once the focus change is done, outside the seat's locks. The old surface keeps it
-    // when the new one refuses it.
+    // unless it went to a menu of the old surface, where it was the menu's focus.
     state.insert_idle_woken(move |state| {
         heard(state, last);
         let r = &state.magnifier.focus_reports;
-        if r.last_heard.as_ref().is_some_and(|(_, on)| *on != kept_on) && kept_on.is_alive() {
+        let root = |on: &WlSurface| find_popup_root_surface(&state.popups.find_popup(on)?).ok();
+        let to_its_menu = |(_, on): &(_, WlSurface)| root(on).as_ref() == Some(&kept_on);
+        if r.last_heard.as_ref().is_some_and(to_its_menu) && kept_on.is_alive() {
             store(state, &kept_on, None, Source::Heard);
         }
     });
@@ -485,6 +487,53 @@ mod tests {
         crate::focusproto::heard(&mut h.state, early);
         second_window_takes_the_keys(&mut h, &mut c);
         assert_eq!(held(&h), on_screen(&h, 20, 30, 90, 22));
+    }
+
+    /// Dates the last focus heard far enough back that the next move of the keys leaves it.
+    fn heard_long_ago(h: &mut Harness) {
+        let r = &mut h.state.magnifier.focus_reports;
+        let (last, _) = r.last_heard.as_mut().expect("a focus was heard");
+        last.at -= Duration::from_secs(7200);
+    }
+
+    #[test]
+    fn a_window_keeps_its_heard_focus_when_its_program_opens_another_window_just_after() {
+        let (mut h, mut c, _frame, pid) = zoomed_window(false);
+        let keys = h
+            .state
+            .client_hearing_keys()
+            .expect("the window hears the keys");
+        let a = h.state.window_for_surface(&keys).expect("its window");
+        let mut early = heard_at(pid, 20, 30, 90, 22);
+        early.at += Duration::from_secs(3600);
+        crate::focusproto::heard(&mut h.state, early);
+        second_window_takes_the_keys(&mut h, &mut c);
+        heard_long_ago(&mut h);
+        h.state.focus_window(a);
+        h.roundtrip(&mut c);
+        assert_eq!(held(&h), on_screen(&h, 20, 30, 90, 22));
+    }
+
+    #[test]
+    fn a_focus_heard_just_before_a_menu_took_the_keys_leaves_its_window() {
+        let (mut h, mut c, frame, pid) = zoomed_window(false);
+        let keys = h
+            .state
+            .client_hearing_keys()
+            .expect("the window hears the keys");
+        let id = h.state.window_for_surface(&keys).expect("its window");
+        let t = crate::harness::Toplevel { id, shell: 0 };
+        let mut early = heard_at(pid, 20, 30, 90, 22);
+        early.at += Duration::from_secs(3600);
+        crate::focusproto::heard(&mut h.state, early);
+        let popup = h.map_popup(&mut c, t, 120, 90);
+        heard_long_ago(&mut h);
+        popup.popup.destroy();
+        popup.xdg.destroy();
+        popup.surface.destroy();
+        h.roundtrip(&mut c);
+        assert_eq!(h.state.client_hearing_keys(), Some(keys));
+        assert_eq!(held(&h), Some(frame), "the menu's focus closed with it");
     }
 
     #[test]

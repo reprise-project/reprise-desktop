@@ -109,4 +109,30 @@ mod tests {
             from + std::time::Duration::from_secs(5),
         );
     }
+
+    #[test]
+    fn a_caption_glow_is_drawn_at_the_animation_clocks_time() {
+        let text = "[appearance]\ninterface = \"glass\"\n[effects]\nhover_fade = true\n";
+        let config = crate::config::Config::parse(text).unwrap();
+        let mut h = crate::harness::Harness::with_config(config);
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+        let caption = |h: &crate::harness::Harness| {
+            let strip = h.state.win(t.id).unwrap().frame[0];
+            h.state.scene.buffer_canvas(strip)
+        };
+        let dark = caption(&h);
+        let start = std::time::Instant::now() - std::time::Duration::from_secs(60);
+        crate::animclock::hold_clock_at(start);
+        h.state.win_mut(t.id).unwrap().hot = Some(reprisekit::frame::CaptionButton::Close);
+        h.state.glow_to_hot(t.id);
+        let begun = caption(&h);
+        crate::animclock::pass(60_000);
+        h.state.redraw_caption(t.id);
+        let lit = caption(&h);
+        crate::animclock::release_clock();
+        assert_eq!(begun, dark, "the glow starts dark");
+        assert_ne!(lit, dark, "the glow lights once its fade has run");
+    }
 }
