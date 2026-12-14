@@ -232,10 +232,16 @@ impl RegionSelect {
         ))
     }
 
-    /// Where the tips follow: the pointer, or the bottom right corner of what the keys marked.
-    pub fn spot(&self) -> (i32, i32) {
+    /// Where the tips follow: the pointer, or the bottom right corner of what the keys marked
+    /// within `area`.
+    pub fn spot(&self, area: Rect) -> (i32, i32) {
         match self.selection() {
-            Some(r) if !self.dragging => (r.right() - 1, r.bottom() - 1),
+            Some(r) if !self.dragging => {
+                let r = Some(r.intersect(&area))
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or(r);
+                (r.right() - 1, r.bottom() - 1)
+            }
             _ => self.pointer,
         }
     }
@@ -302,7 +308,7 @@ pub fn layout(
     Layout {
         dim: keep(dim),
         border: keep(border),
-        readout: Some(place_readout(m.spot(), (w, h), screen)),
+        readout: Some(place_readout(m.spot(area), (w, h), screen)),
         mode,
     }
 }
@@ -618,7 +624,7 @@ mod tests {
         );
         keyed(&mut m, keysym::LEFT, false);
         assert_eq!(m.selection(), Some(WINDOWS[1]));
-        assert_eq!(m.spot(), (699, 349), "the size tip follows the mark");
+        assert_eq!(m.spot(SCREEN), (699, 349), "the size tip follows the mark");
         assert_eq!(
             keyed(&mut m, keysym::KP_ENTER, false),
             Event::Region(WINDOWS[1])
@@ -626,6 +632,14 @@ mod tests {
         let mut m = RegionSelect::new((0, 0), false);
         assert_eq!(keyed(&mut m, keysym::TAB, false), Event::None, "no windows");
         assert_eq!(m.selection(), None);
+    }
+
+    #[test]
+    fn a_window_hanging_past_the_layout_puts_the_spot_on_its_shown_corner() {
+        let past = Rect::new(600, 500, 400, 300);
+        let mut m = RegionSelect::new((0, 0), false).with_windows(vec![past]);
+        keyed(&mut m, keysym::TAB, false);
+        assert_eq!(m.spot(SCREEN), (799, 599));
     }
 
     #[test]

@@ -14,6 +14,7 @@ use reprisekit::tr;
 use reprisescene::{BufferId, RectId, TreeId};
 use smithay::backend::input::InputTime;
 use smithay::reexports::wayland_server::Resource;
+use smithay::utils::{Logical, Rectangle};
 use std::time::Instant;
 
 use crate::compositor::State;
@@ -73,20 +74,34 @@ impl State {
         self.show_region(model.with_windows(self.shown_frames()), None);
     }
 
-    /// The frames of the windows on screen, topmost first.
+    /// The frames of the windows on screen, topmost first, less those the windows above hide.
     fn shown_frames(&self) -> Vec<Rect> {
         let l = &self.layers;
         let area = self.layout_box(None);
         let trees = [l.fullscreen, l.on_top, l.windows]
             .into_iter()
             .flat_map(|l| self.scene.children(l).iter().rev());
-        trees
+        let logical =
+            |r: Rect| Rectangle::<i32, Logical>::new((r.x, r.y).into(), (r.width, r.height).into());
+        let mut above = Vec::new();
+        let mut shown = Vec::new();
+        let frames = trees
             .filter_map(|&t| self.windows.iter().find(|w| w.tree.node() == t))
             .filter(|w| w.mapped && self.scene.enabled(w.tree))
             .filter(|w| self.on_current_desktop(w.id) && !self.minimized_along_chain(w.id))
-            .map(|w| w.frame_rect())
-            .filter(|r| !r.intersect(&area).is_empty())
-            .collect()
+            .map(|w| w.frame_rect());
+        for r in frames {
+            let seen = r.intersect(&area);
+            if !seen.is_empty()
+                && !logical(seen)
+                    .subtract_rects(above.iter().copied())
+                    .is_empty()
+            {
+                shown.push(r);
+            }
+            above.push(logical(r));
+        }
+        shown
     }
 
     /// [`Self::open_region`] for a screenshot a program asked for over the bus.
@@ -195,7 +210,7 @@ impl State {
     pub fn region_key(&mut self, sym: u32, mods: u32) {
         let shift = mods & crate::keys::MOD_SHIFT != 0;
         let area = self.layout_box(None);
-        let Some(p) = self.panels.region.as_ref().map(|v| v.model.spot()) else {
+        let Some(p) = self.panels.region.as_ref().map(|v| v.model.spot(area)) else {
             return;
         };
         let screen = self.layout_box(self.output_at(f64::from(p.0), f64::from(p.1)).as_ref());
@@ -262,7 +277,7 @@ impl State {
             return;
         };
         let area = self.layout_box(None);
-        let p = v.model.spot();
+        let p = v.model.spot(area);
         let out = self.output_at(f64::from(p.0), f64::from(p.1));
         let screen = self.layout_box(out.as_ref());
         let target = self.target_at(out.as_ref());
@@ -314,15 +329,10 @@ impl State {
 pub fn access(state: &State) -> Option<reprisekit::access::Tree> {
     use reprisekit::access::{ROOT, accesskit::Role};
     let v = state.panels.region.as_ref()?;
-    let p = v.model.spot();
+    let area = state.layout_box(None);
+    let p = v.model.spot(area);
     let screen = state.layout_box(state.output_at(f64::from(p.0), f64::from(p.1)).as_ref());
-    let lay = regionselect::layout(
-        &v.model,
-        &state.text,
-        &state.config.theme,
-        state.layout_box(None),
-        screen,
-    );
+    let lay = regionselect::layout(&v.model, &state.text, &state.config.theme, area, screen);
     let title = if v.model.records() {
         tr!("region-title-record")
     } else {
@@ -499,6 +509,32 @@ mod tests {
         assert_eq!(marked(&h), Some(low));
         tap(&mut h, KEY_TAB);
         assert_eq!(marked(&h), Some(top), "Tab goes round");
+    }
+
+    #[test]
+    fn tab_skips_a_window_a_fullscreen_one_hides() {
+        let mut h = Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        h.map_toplevel(&mut c, "printer", 200, 100);
+        let f = h.map_toplevel(&mut c, "player", 300, 200);
+        h.state.set_fullscreen(f.id, true);
+        h.roundtrip(&mut c);
+        h.state.open_region(false);
+        let full = h.state.win(f.id).expect("mapped").frame_rect();
+        let marked = |h: &Harness| {
+            h.state
+                .panels
+                .region
+                .as_ref()
+                .expect("open")
+                .model
+                .selection()
+        };
+        tap(&mut h, KEY_TAB);
+        assert_eq!(marked(&h), Some(full));
+        tap(&mut h, KEY_TAB);
+        assert_eq!(marked(&h), Some(full), "the window under it is not listed");
     }
 
     #[test]

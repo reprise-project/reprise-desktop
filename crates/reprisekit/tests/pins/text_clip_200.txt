@@ -450,7 +450,7 @@ reprisekit-gallery.png "New Text Document.txt" x1
 reprisekit-gallery.png "No devices are paired." x1
 reprisekit-gallery.png "No user accounts can be" x1
 reprisekit-gallery.png "None" x1
-reprisekit-gallery.png "Notepad" x2
+reprisekit-gallery.png "Notepad" x3
 reprisekit-gallery.png "Open" x1
 reprisekit-gallery.png "Open:" x1
 reprisekit-gallery.png "OpenDo..." x1

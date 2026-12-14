@@ -1203,6 +1203,7 @@ mod tests {
 
     #[test]
     fn tab_walks_the_task_pane_from_the_list_and_enter_runs_a_link() {
+        use reprisekit::access::accesskit::Role;
         use reprisekit::controls::taskpane::Stop;
         let (ctx, s) = (ctx(), snap());
         let mut f = folder(None);
@@ -1210,16 +1211,38 @@ mod tests {
         f.press(one(x, y), BTN_LEFT, &s, &ctx);
         let mut shift_tab = key(keysym::TAB);
         shift_tab.mods.shift = true;
+        let greyed = |f: &mut Folder| {
+            f.draw(&mut Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32), &ctx);
+            f.list.view.inactive
+        };
+        let focused = |f: &Folder| {
+            let mut tree = Tree::window("folder", CLIENT);
+            f.access(&mut tree, &ctx);
+            let n = tree.get(tree.focus()).expect("a focused node");
+            (n.role(), tree.name_of(n))
+        };
         assert_eq!(f.key(&shift_tab, &s, &ctx), Outcome::Redraw);
         assert_eq!(f.pane.focus, Some(Stop::Header(DETAILS)));
+        assert!(
+            greyed(&mut f),
+            "the list greys while the pane holds the keyboard"
+        );
+        let title = f.pane.sections[DETAILS].title.clone();
+        assert_eq!(focused(&f), (Role::Group, Some(title)));
         f.key(&key(keysym::TAB), &s, &ctx);
         assert_eq!(
             f.pane.focus, None,
             "Tab past the last stop gives the list back"
         );
+        assert!(!greyed(&mut f));
         f.key(&key(keysym::TAB), &s, &ctx);
         assert_eq!(f.pane.focus, Some(Stop::Header(TASKS)));
         f.key(&key(keysym::DOWN), &s, &ctx);
+        let link = match &f.pane.sections[TASKS].body {
+            Body::Links(rows) => rows[0].text.clone(),
+            Body::Lines(_) => unreachable!(),
+        };
+        assert_eq!(focused(&f), (Role::Link, Some(link)));
         assert_eq!(f.key(&key(keysym::RETURN), &s, &ctx), Outcome::Add);
         assert_eq!(f.key(&key(keysym::DELETE), &s, &ctx), Outcome::None);
         assert_eq!(f.key(&key(keysym::F5), &s, &ctx), Outcome::Refresh);
