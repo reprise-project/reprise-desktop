@@ -20,6 +20,7 @@ use std::time::{Duration, Instant};
 
 use reprisekit::access::Tree;
 use reprisekit::access::accesskit::NodeId;
+use reprisekit::classic::frame::Edges;
 use reprisekit::controls::captiontabs::{self, CaptionTabs, TabEntry, TabHit};
 use reprisekit::frame::FrameHit;
 use reprisekit::raster::Rect;
@@ -972,13 +973,15 @@ impl State {
     /// After a settled motion of a move of `w`: note the caption under the
     /// pointer, arming it once the pointer has rested there for
     /// [`DROP_DELAY`]. On the snap bar's area no caption counts: the bar
-    /// wins (`snapbarview::holds`). Returns whether a release now would
+    /// wins (`snapbarview::holds`), and so does the maximize drop at a top
+    /// edge ([`State::pressed_to_top`]). Returns whether a release now would
     /// join a group, in which case the move snaps nowhere.
     pub fn track_tab_drop(&mut self, w: WindowId) -> bool {
         let pos = self.pointer_location();
         let on_bar = (self.output_exactly_at(pos.x, pos.y))
             .is_some_and(|o| crate::snapbarview::holds(self, &o, pos.x, pos.y));
-        let target = if self.tabbable(w) && !on_bar && !self.win(w).is_some_and(|x| x.maximized) {
+        let snaps = on_bar || self.pressed_to_top(w, pos.x, pos.y);
+        let target = if self.tabbable(w) && !snaps && !self.win(w).is_some_and(|x| x.maximized) {
             let skip = self.tabs.groups.members_of(w);
             self.caption_under(&skip, pos.x, pos.y)
         } else {
@@ -1026,6 +1029,23 @@ impl State {
             (None, None) => {}
         }
         self.tab_drop_armed(w)
+    }
+
+    /// Whether a move of `w` at (`x`, `y`) presses against the top row of the output there, with
+    /// no output above it: a drop maximizes, over a maximized window's caption too.
+    fn pressed_to_top(&self, w: WindowId, x: f64, y: f64) -> bool {
+        if !self.config.window_snapping.enabled || !self.win(w).is_some_and(|x| x.snappable()) {
+            return false;
+        }
+        let Some(out) = self.output_exactly_at(x, y) else {
+            return false;
+        };
+        let b = self.layout_box(Some(&out));
+        let (px, py) = (x.floor() as i32, y.floor() as i32);
+        let outputs: Vec<Rect> = (self.scene.outputs().iter())
+            .map(|o| self.layout_box(Some(o)))
+            .collect();
+        py == b.y && crate::snap::outer_sides(b, &outputs, px, py).contains(Edges::TOP)
     }
 
     /// The delay ran out with the pointer at rest: arm the drop if the
@@ -1336,6 +1356,82 @@ mod tests {
         assert_eq!(take_asked_outputs(), ["TEST-1"], "armed on TEST-1");
         h.state.end_tab_drop();
         assert_eq!(take_asked_outputs(), ["TEST-1"], "let go on TEST-1");
+    }
+
+    /// `dragged` held by its title, past [`DROP_DELAY`], at `y` over the caption of `target`,
+    /// maximized on a lone output, left of the snap bar's area.
+    fn held_over_a_maximized_caption(
+        y: f64,
+    ) -> (
+        crate::harness::Harness,
+        crate::harness::TestClient,
+        WindowId,
+        WindowId,
+    ) {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let target = h.map_toplevel(&mut c, "target", 300, 200).id;
+        h.state.set_maximized(target, true);
+        h.roundtrip(&mut c);
+        let dragged = h.map_toplevel(&mut c, "dragged", 300, 200).id;
+        h.state.move_to(dragged, 400, 300);
+        h.roundtrip(&mut c);
+        let win = h.state.win(dragged).expect("dragged");
+        let cap = win.geom.caption;
+        let (x, y0) = (
+            win.x + cap.x + cap.width / 3,
+            win.y + cap.y + cap.height / 2,
+        );
+        h.pointer_to(f64::from(x), f64::from(y0));
+        h.button(crate::harness::LEFT, true);
+        let (x, y0) = (f64::from(x), f64::from(y0));
+        for k in 1..=4 {
+            let t = f64::from(k) / 4.0;
+            h.pointer_to(x + (150.0 - x) * t, y0 + (y - y0) * t);
+        }
+        h.state.settle_moves();
+        if let Some(d) = h.state.tabs.drop.as_mut() {
+            d.since = Instant::now()
+                .checked_sub(DROP_DELAY)
+                .expect("an instant past the delay");
+        }
+        h.state.track_tab_drop(dragged);
+        (h, c, target, dragged)
+    }
+
+    #[test]
+    fn a_drag_held_against_the_top_edge_over_a_maximized_caption_maximizes() {
+        let (mut h, mut c, target, dragged) = held_over_a_maximized_caption(0.0);
+        assert!(
+            !h.state.tab_drop_armed(dragged),
+            "no tab drop at the top row"
+        );
+        h.button(crate::harness::LEFT, false);
+        h.roundtrip(&mut c);
+        assert!(
+            h.state.win(dragged).expect("dragged").maximized,
+            "maximized"
+        );
+        assert!(h.state.tabs.groups.group_of(target).is_none(), "no group");
+    }
+
+    #[test]
+    fn a_drag_held_on_a_maximized_caption_below_the_top_row_joins_its_tabs() {
+        let caption = {
+            let (h, _, target, _) = held_over_a_maximized_caption(0.0);
+            let win = h.state.win(target).expect("target");
+            f64::from(win.y + win.geom.caption.y + win.geom.caption.height / 2)
+        };
+        let (mut h, mut c, target, dragged) = held_over_a_maximized_caption(caption);
+        assert!(h.state.tab_drop_armed(dragged), "armed over the caption");
+        h.button(crate::harness::LEFT, false);
+        h.roundtrip(&mut c);
+        let joined = h.state.tabs.groups.members_of(target);
+        assert!(
+            joined.contains(&dragged),
+            "joined {target:?}'s tabs: {joined:?}"
+        );
     }
 
     /// `t` of the program `a` shows and holds the focus in a group with `b1` of the sandboxed

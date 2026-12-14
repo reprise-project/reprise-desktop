@@ -200,6 +200,15 @@ impl State {
             return Some(k.clone());
         }
         let client = (win.client_w, win.client_h);
+        // A fitted frame belongs to the output at its origin: its size may be an unanswered ask
+        // behind, its centre off that output.
+        let fitted = (win.maximized || win.fullscreen)
+            .then(|| laid.iter().find(|l| fitted_at(l, (r.x, r.y))))
+            .flatten();
+        let r = fitted.map_or(r, |l| match win.fullscreen {
+            true => l.b,
+            false => l.area,
+        });
         Some(Way::of(r, client, text, laid, self.buttons(win, r)))
     }
 
@@ -639,15 +648,14 @@ impl State {
         };
         way.lodged = lodged.map(|l| l.screen.clone());
         let to = if win.fullscreen { on.b } else { on.area };
-        let r = win.frame_rect();
-        let inside = to.contains(r.x + r.width / 2, r.y + r.height / 2);
         // The fit puts the frame at `to`'s origin: a frame found elsewhere later was moved.
         way.put = Some((Rect::new(to.x, to.y, to.width, to.height), to));
+        let moved = (win.x, win.y) != (to.x, to.y);
         if let Some(win) = self.win_mut(w) {
-            if !inside {
-                (win.x, win.y) = (to.x, to.y);
-            }
             win.way = lodged.is_some().then_some(way);
+        }
+        if moved {
+            self.move_to(w, to.x, to.y);
         }
     }
 
@@ -955,4 +963,10 @@ impl State {
             l.screen = to.clone();
         }
     }
+}
+
+/// Whether a frame at `at` is fitted to `l`: at its box's or its work area's origin, as
+/// [`State::fit_output`] reads a maximized or fullscreen frame.
+fn fitted_at(l: &Laid, at: (i32, i32)) -> bool {
+    (l.b.x, l.b.y) == at || (l.area.x, l.area.y) == at
 }

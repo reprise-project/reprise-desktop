@@ -215,10 +215,6 @@ pub fn beside(out: Rect, boxes: &[Rect], right: bool, span: Rect, y: i32) -> Opt
 /// `r` carried from work area `from` into `to`: each edge's offset scaled by the areas' ratio on
 /// its axis, so rects that shared an edge still do, then cut to `to` and moved inside it.
 pub fn carried(r: Rect, from: Rect, to: Rect) -> Rect {
-    let along = |v: i32, a: i32, b: i32| {
-        let a = i64::from(a.max(1));
-        (i64::from(v) * i64::from(b) + a / 2).div_euclid(a) as i32
-    };
     let x = to.x + along(r.x - from.x, from.width, to.width);
     let y = to.y + along(r.y - from.y, from.height, to.height);
     let right = to.x + along(r.right() - from.x, from.width, to.width);
@@ -231,6 +227,29 @@ pub fn carried(r: Rect, from: Rect, to: Rect) -> Rect {
         w,
         h,
     )
+}
+
+/// A window frame `r` carried from work area `from` into `to`: at its own size where that fits
+/// in `to`, its origin's offset scaled as [`carried`] scales it and held inside `to`; else
+/// [`carried`].
+pub fn carried_frame(r: Rect, from: Rect, to: Rect) -> Rect {
+    if r.width > to.width || r.height > to.height {
+        return carried(r, from, to);
+    }
+    let x = to.x + along(r.x - from.x, from.width, to.width);
+    let y = to.y + along(r.y - from.y, from.height, to.height);
+    Rect::new(
+        x.clamp(to.x, to.right() - r.width),
+        y.clamp(to.y, to.bottom() - r.height),
+        r.width,
+        r.height,
+    )
+}
+
+/// Offset `v` along an axis `a` long, scaled to one `b` long, rounded to nearest.
+fn along(v: i32, a: i32, b: i32) -> i32 {
+    let a = i64::from(a.max(1));
+    (i64::from(v) * i64::from(b) + a / 2).div_euclid(a) as i32
 }
 
 /// `r` let go in work area `to` from another output: each side longer than `to`'s cut to it, the
@@ -626,7 +645,8 @@ pub fn key_step(
             neighbour(zones, i, dir).map_or(KeyStep::NextOutput, KeyStep::Zone)
         }
         (Dir::Left | Dir::Right, _) => zone(edge_zone(work, zones, dir == Dir::Left, y)),
-        (Dir::Up, _) if maximized => KeyStep::Nothing,
+        // Maximize again: a maximized window not filling its screen is fitted to it.
+        (Dir::Up, _) if maximized => KeyStep::Maximize,
         (Dir::Up, Some(i)) => neighbour(zones, i, Dir::Up).map_or(KeyStep::Maximize, KeyStep::Zone),
         (Dir::Up, None) => KeyStep::Maximize,
         (Dir::Down, _) if maximized => KeyStep::Unmaximize,
@@ -792,6 +812,28 @@ mod tests {
             carried(Rect::new(100, 100, 3000, 300), from, to),
             Rect::new(1000, 125, 2000, 375),
             "a size past the target's is cut to it"
+        );
+    }
+
+    #[test]
+    fn a_carried_frame_that_fits_keeps_its_size_and_one_too_large_is_carried_in_proportion() {
+        let from = Rect::new(0, 0, 1920, 1050);
+        let to = Rect::new(1920, 0, 960, 572);
+        assert_eq!(
+            carried_frame(Rect::new(214, 163, 592, 278), from, to),
+            Rect::new(1920 + 107, 89, 592, 278),
+            "its size kept, its place in proportion"
+        );
+        assert_eq!(
+            carried_frame(Rect::new(1700, 900, 592, 278), from, to),
+            Rect::new(1920 + 960 - 592, 572 - 278, 592, 278),
+            "held inside the smaller area"
+        );
+        let large = Rect::new(100, 100, 1000, 600);
+        assert_eq!(
+            carried_frame(large, from, to),
+            carried(large, from, to),
+            "too large: in proportion"
         );
     }
 
@@ -1662,7 +1704,7 @@ mod tests {
         assert_eq!(step(Some(1), false, Dir::Right), KeyStep::NextOutput);
         assert_eq!(step(Some(0), false, Dir::Up), KeyStep::Maximize);
         assert_eq!(step(None, false, Dir::Up), KeyStep::Maximize);
-        assert_eq!(step(None, true, Dir::Up), KeyStep::Nothing);
+        assert_eq!(step(None, true, Dir::Up), KeyStep::Maximize);
         assert_eq!(step(None, true, Dir::Down), KeyStep::Unmaximize);
         assert_eq!(step(Some(0), false, Dir::Down), KeyStep::Unsnap);
         assert_eq!(
