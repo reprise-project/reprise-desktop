@@ -16,9 +16,17 @@ pub const ID: usize = 2;
 pub struct Row {
     pub session: Session,
     pub full_name: String,
-    /// Where the Remote Desktop client viewing the session connects from, as the session's own
-    /// server reports it; known only for the session Task Manager runs in.
-    pub viewer: Option<String>,
+    /// The Remote Desktop client viewing the session, as the session's own server reports it;
+    /// known only for the session Task Manager runs in.
+    pub viewer: Option<Viewer>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Viewer {
+    /// Where the client connects from.
+    pub host: String,
+    /// Whether the desktop the client is shown is locked.
+    pub locked: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,9 +40,13 @@ pub enum Status {
 impl Row {
     pub fn status(&self) -> Status {
         // In lock mode the console keeps its lock, so logind reads the session locked for as long
-        // as the client works in it.
-        if self.viewer.is_some() {
-            return Status::Active;
+        // as the client works in it; the server tells the client's side apart.
+        if let Some(viewer) = &self.viewer {
+            return if viewer.locked {
+                Status::Locked
+            } else {
+                Status::Active
+            };
         }
         match (self.session.active, self.session.locked) {
             (false, _) => Status::Disconnected,
@@ -46,12 +58,12 @@ impl Row {
     /// Where the session is used from: the computer's console (on its VT), or a remote client.
     pub fn client(&self) -> String {
         let s = &self.session;
-        if let Some(host) = &self.viewer {
+        if let Some(viewer) = &self.viewer {
             return tr!(
                 "user-session",
                 kind = "rdp-from",
                 vt = "",
-                host = host.as_str()
+                host = viewer.host.as_str()
             );
         }
         let rdp = s.service.starts_with("reprise-login-remote");
@@ -95,9 +107,12 @@ pub fn rows(
     own: Option<&str>,
     remote: Option<&RemoteStatus>,
 ) -> Vec<Row> {
-    let viewer = remote
-        .and_then(|r| r.clients.first())
-        .map(|c| client_host(&c.address));
+    let viewer = remote.and_then(|r| {
+        r.clients.first().map(|c| Viewer {
+            host: client_host(&c.address),
+            locked: r.locked,
+        })
+    });
     (sessions.into_iter())
         .filter(Session::is_person)
         .map(|session| Row {

@@ -46,6 +46,8 @@ pub struct Status {
     pub fingerprint: String,
     /// SHA-1 of its certificate, 40 lowercase hex digits.
     pub thumbprint: String,
+    /// Whether the desktop its clients are shown is locked.
+    pub locked: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -76,6 +78,7 @@ pub fn from_props(props: &Props) -> Status {
         encoders: prop(props, "Encoders").unwrap_or_default(),
         fingerprint: text("Fingerprint"),
         thumbprint: text("Thumbprint"),
+        locked: prop(props, "Locked").unwrap_or_default(),
     }
 }
 
@@ -519,6 +522,7 @@ mod tests {
             ("Encoder".to_string(), owned(Variant::from("VA-API H.264"))),
             ("Fingerprint".to_string(), owned(Variant::from("AB:CD"))),
             ("Thumbprint".to_string(), owned(Variant::from("abcd"))),
+            ("Locked".to_string(), owned(Variant::from(true))),
         ]);
         assert_eq!(
             from_props(&props),
@@ -533,6 +537,7 @@ mod tests {
                 encoders: Vec::new(),
                 fingerprint: "AB:CD".into(),
                 thumbprint: "abcd".into(),
+                locked: true,
             }
         );
         assert_eq!(

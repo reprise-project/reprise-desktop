@@ -1233,6 +1233,7 @@ fn serving(clients: Vec<reprisebus::remote::Client>) -> reprisebus::remote::Stat
         encoders: vec!["vaapi".into(), "software".into(), "none".into()],
         fingerprint: "3F:9A:0C:51:E2:7B:44:D8:19:A6:5E:C0:2D:93:7F:B1:08:6C:E4:5A:21:DF:90:3B:C7:12:6E:A8:F5:04:9D:B3".into(),
         thumbprint: "3f9a0c51e27b44d819a65ec02d937fb1086ce45a".into(),
+        locked: false,
     }
 }
 

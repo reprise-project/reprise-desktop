@@ -24,6 +24,8 @@ pub struct Status {
     pub thumbprint: String,
     /// The monitors of lock mode's first viewer, primary first; empty in show mode.
     pub console_layout: Vec<crate::console::Monitor>,
+    /// Whether the desktop the viewers are shown is locked, as [`crate::desklock`] follows it.
+    pub locked: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -149,6 +151,9 @@ async fn serve(
         if now.console_layout != sent.console_layout {
             signalled(server.console_layout_changed(emitter).await);
         }
+        if now.locked != sent.locked {
+            signalled(server.locked_changed(emitter).await);
+        }
         sent = now;
     }
     Ok(())
@@ -217,6 +222,13 @@ impl RemoteDesktop {
     #[zbus(property)]
     fn console_layout(&self) -> Vec<(i32, i32, i32, i32, u32)> {
         self.status.borrow().console_layout.clone()
+    }
+
+    /// Whether the desktop the clients are shown is locked: the clients' side in lock mode, this
+    /// computer's screen in show mode.
+    #[zbus(property)]
+    fn locked(&self) -> bool {
+        self.status.borrow().locked
     }
 
     /// Ends every connected client's session.
@@ -393,6 +405,7 @@ pub(crate) mod tests {
             assert_eq!(text(&all, "Thumbprint"), "abcd");
             assert_eq!(all["Clients"].value_signature(), "a(sst)");
             assert_eq!(all["ConsoleLayout"].value_signature(), "a(iiiiu)");
+            assert!(!bool::try_from(all["Locked"].try_clone().unwrap()).unwrap());
             assert_eq!(
                 <Vec<String>>::try_from(all["Encoders"].try_clone().unwrap()).unwrap(),
                 ["software", "none"]
@@ -454,6 +467,13 @@ pub(crate) mod tests {
             )
             .unwrap();
             assert_eq!(published, layout);
+
+            status.send_modify(|s| s.locked = true);
+            let change = next_change().await;
+            let args = change.args().unwrap();
+            let changed = args.changed_properties();
+            assert_eq!(changed.keys().copied().collect::<Vec<_>>(), ["Locked"]);
+            assert!(bool::try_from(changed["Locked"].try_to_owned().unwrap()).unwrap());
 
             conn.call_method(Some(NAME), PATH, Some(NAME), "Disconnect", &())
                 .await
