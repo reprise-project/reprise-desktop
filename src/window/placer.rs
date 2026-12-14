@@ -463,12 +463,13 @@ impl State {
         };
         let mut room = way::room(on.area, over);
         let (mut size, mut ask) = sized(room);
+        let centred = |size: (i32, i32)| {
+            let a = on.area;
+            (a.x + (a.width - size.0) / 2, a.y + (a.height - size.1) / 2)
+        };
         let base = match home {
             Some(h) => (h.b.x + way.at.0, h.b.y + way.at.1),
-            None => (
-                on.area.x + (on.area.width - size.0) / 2,
-                on.area.y + (on.area.height - size.1) / 2,
-            ),
+            None => centred(size),
         };
         let on_screen = |p: (i32, i32)| now.iter().any(|l| l.b.contains(p.0, p.1));
         let frame = |at: (i32, i32), size: (i32, i32)| Rect::new(at.0, at.1, size.0, size.1);
@@ -491,14 +492,14 @@ impl State {
         };
         let left = bounds.left_at(from);
         // A spot is kept at the size it was put at; a lodged frame resized since is held from
-        // it, its centre where it was.
+        // it, its centre where it was. A lodged spot's `from` is its size centred on the area,
+        // then held in the room.
         let fresh = way.put.is_some_and(|(p, _)| (p.width, p.height) == size);
         let derived = |s: &way::Spot| match home {
             Some(_) => fresh && s.from == from,
             None => {
-                let (w, h) = (s.from.width, s.from.height);
-                let a = on.area;
-                (s.from.x, s.from.y) == (a.x + (a.width - w) / 2, a.y + (a.height - h) / 2)
+                let size = (s.from.width, s.from.height);
+                (s.from.x, s.from.y) == way::held(centred(size), size, room)
             }
         };
         let kept = (way.spot.as_ref())
