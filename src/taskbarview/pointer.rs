@@ -1,4 +1,4 @@
-use std::{sync::Arc, time::Instant};
+use std::sync::Arc;
 
 use reprisescene::{Input, TreeId};
 use smithay::output::Output;
@@ -28,7 +28,7 @@ impl State {
         crate::trayreveal::hover(self, area);
         let none = (false, None, None, None, false, None, false);
         let (fade_in, fade_out) = self.config.effects.hover_ms();
-        let now = Instant::now();
+        let now = crate::animclock::now();
         let hot_x = match (hit, tree.and_then(|t| self.bar(t))) {
             (TaskbarHit::Task(i), Some(bar)) => self.task_pointer_x(bar, i),
             _ => None,
