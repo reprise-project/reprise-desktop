@@ -224,3 +224,47 @@ fn the_classic_box_hands_the_focus_on_when_a_focused_button_or_check_box_goes() 
     d = fitted(d, &theme);
     assert!(focused(&d, CHOICE), "Install updates went: the list");
 }
+
+#[test]
+fn the_classic_boxs_symbolic_picture_reads_on_a_dark_high_contrast_face() {
+    for scheme in ["High Contrast #1", "High Contrast Black"] {
+        let theme = Theme {
+            colors: reprisekit::schemes::scheme(scheme).unwrap(),
+            ..Theme::default()
+        };
+        let face = theme.colors.button_face;
+        let text = TextRenderer::load(&theme.fonts);
+        for (d, name) in [(turn_off(), "turn off"), (log_off(), "log off")] {
+            let d = fitted(d, &theme);
+            let l = DialogLayout::compute(&theme, &d);
+            let mut glyph = Canvas::new(32, 32);
+            glyph.fill_rect(Rect::new(4, 4, 24, 24), Color::rgb(0x2E, 0x34, 0x36));
+            let c = draw_at(
+                &theme,
+                &text,
+                &l,
+                Some(&glyph),
+                None,
+                &d,
+                Lit::default(),
+                Cues::NONE,
+                true,
+                None,
+                None,
+            );
+            let r = l.icon.expect("the picture's slot");
+            let readable = (r.y..r.bottom())
+                .flat_map(|y| (r.x..r.right()).map(move |x| (x, y)))
+                .filter(|&(x, y)| {
+                    let p = c.get(x, y);
+                    Color::rgb((p >> 16) as u8, (p >> 8) as u8, p as u8).contrast(face) >= 3.0
+                })
+                .count();
+            assert_eq!(
+                readable,
+                24 * 24,
+                "{scheme} {name}: every pixel of the picture reads at 3:1 on the face"
+            );
+        }
+    }
+}

@@ -61,6 +61,8 @@ const FOLDER_ICON: &str = "folder";
 
 pub(crate) const LIST: crate::raster::Rect = crate::raster::Rect::new(24, 81, 338, 210);
 pub const ROWS: usize = ((LIST.height - 4) / grouplist::ROW_H) as usize;
+/// The rows a list squeezed by [`OpenWith::room`] keeps.
+const MIN_ROWS: i32 = 3;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Program {
@@ -145,6 +147,9 @@ pub struct OpenWith {
     thumb: ThumbDrag,
     /// The list's rows in view at the last layout's text size: what the keys page and scroll by.
     rows: std::cell::Cell<usize>,
+    /// The client height the box must fit in, at its text size: on a short screen the list gives
+    /// up height, down to [`MIN_ROWS`] rows, and what lies under it moves up.
+    pub room: Option<i32>,
 }
 
 /// A program's name in a list of programs named `names`: with `tell` (what tells it apart, such
@@ -214,6 +219,7 @@ impl OpenWith {
             pointer: Pointer::new(),
             thumb: ThumbDrag::default(),
             rows: std::cell::Cell::new(ROWS),
+            room: None,
         }
     }
 
@@ -501,7 +507,22 @@ impl OpenWith {
     ) -> Layout {
         let u = cm.text;
         let moved = |r: Rect| Rect::new(r.x + origin.0, r.y + origin.1, r.width, r.height);
-        let at = |r: Rect| moved(u.rect(r));
+        let full = moved(u.rect(LIST));
+        let keep = 4 + MIN_ROWS * u.len(grouplist::ROW_H);
+        let give = (self.room)
+            .map_or(0, |h| u.len(CLIENT.1) - h)
+            .clamp(0, (full.height - keep).max(0));
+        let at = |r: Rect| {
+            let r = moved(u.rect(r));
+            match r.y > full.y {
+                true => Rect::new(r.x, r.y - give, r.width, r.height),
+                false => r,
+            }
+        };
+        let tall = |r: Rect| {
+            let r = at(r);
+            Rect::new(r.x, r.y, r.width, r.height - give)
+        };
         let (plain_group, _) = split_mnemonic(&group());
         let (plain_always, _) = split_mnemonic(&always());
         // The box grows with the text, centred down the label's grown line.
@@ -517,14 +538,14 @@ impl OpenWith {
             cm.check,
             cm.check,
         );
-        let list = grouplist::layout(&self.list, at(LIST), cm);
+        let list = grouplist::layout(&self.list, tall(LIST), cm);
         self.rows.set(list.visible);
         Layout {
-            client: at(Rect::new(0, 0, CLIENT.0, CLIENT.1)),
+            client: tall(Rect::new(0, 0, CLIENT.0, CLIENT.1)),
             icon: moved(u.at(ICON_AT)),
             prompt: at(PROMPT_AT),
             file: at(FILE_AT),
-            group: at(GROUP_R),
+            group: tall(GROUP_R),
             group_label: Rect {
                 width: text.measure(&plain_group, false, px),
                 ..at(Rect::new(GROUP_LABEL.0, GROUP_LABEL.1, 0, LINE_H))
@@ -596,32 +617,34 @@ impl OpenWith {
             Align::Left,
             px,
         );
-        text.draw(
-            c,
-            lay.file.scaled(s),
-            &tr!("openwith-file"),
-            false,
-            cs.button_text,
-            Align::Left,
-            px,
-        );
-        let indent = p.text.len(FILE_NAME_X) - p.text.len(FILE_AT.x);
-        let name_r = Rect::new(
-            lay.file.x + indent,
-            lay.file.y,
-            lay.file.width - indent,
-            lay.file.height,
-        );
-        let name = text.ellipsize(&self.file, name_r.width * s, false, px);
-        text.pinned(name.lang).draw(
-            c,
-            name_r.scaled(s),
-            &name.text,
-            false,
-            cs.button_text,
-            Align::Left,
-            px,
-        );
+        if !self.file.is_empty() {
+            text.draw(
+                c,
+                lay.file.scaled(s),
+                &tr!("openwith-file"),
+                false,
+                cs.button_text,
+                Align::Left,
+                px,
+            );
+            let indent = p.text.len(FILE_NAME_X) - p.text.len(FILE_AT.x);
+            let name_r = Rect::new(
+                lay.file.x + indent,
+                lay.file.y,
+                lay.file.width - indent,
+                lay.file.height,
+            );
+            let name = text.ellipsize(&self.file, name_r.width * s, false, px);
+            text.pinned(name.lang).draw(
+                c,
+                name_r.scaled(s),
+                &name.text,
+                false,
+                cs.button_text,
+                Align::Left,
+                px,
+            );
+        }
         let label = label_rect(lay.group_label, s);
         draw_group_box(
             c,
@@ -706,16 +729,18 @@ impl OpenWith {
 
     pub fn access(&self, tree: &mut Tree, lay: &Layout) -> NodeId {
         let root = access::ROOT;
-        let words = tr!(
-            "openwith-file-line",
-            prompt = prompt().as_str(),
-            file = self.file.as_str()
-        );
-        tree.push(
-            root,
-            "text",
-            access::static_text(lay.prompt.union(&lay.file), &words, true),
-        );
+        let (words, at) = match self.file.is_empty() {
+            true => (prompt(), lay.prompt),
+            false => (
+                tr!(
+                    "openwith-file-line",
+                    prompt = prompt().as_str(),
+                    file = self.file.as_str()
+                ),
+                lay.prompt.union(&lay.file),
+            ),
+        };
+        tree.push(root, "text", access::static_text(at, &words, true));
         let group = tree.push(
             root,
             "group",
@@ -828,6 +853,86 @@ mod tests {
         assert_eq!(o.list.selected, Some(1 + lay.list.visible));
         let ok = grouplist::hit(&o.list, &lay.list, 60, 162 + 2 + 36 + 5);
         assert_eq!(ok, Some(grouplist::Hit::Row(o.list.top + 1)));
+    }
+
+    /// At 125% on a 540-line screen the window holds a 453 px client: the list gives up the
+    /// rest, so the box, Browse..., OK and Cancel stay inside, and a client too short for that
+    /// leaves the list three rows.
+    #[test]
+    fn a_short_client_takes_its_height_from_the_list() {
+        let mut o = sample();
+        let u = crate::theme::TextUnits::new(15, 12);
+        let cm = ControlMetrics::CLASSIC.grown(u);
+        let tall = o.layout(&text(), 15, (0, 0), &cm);
+        o.room = Some(client(&cm).1);
+        assert_eq!(
+            o.layout(&text(), 15, (0, 0), &cm),
+            tall,
+            "a room that holds the box"
+        );
+        o.room = Some(453);
+        let lay = o.layout(&text(), 15, (0, 0), &cm);
+        let give = tall.client.height - 453;
+        assert_eq!(lay.client.height, 453);
+        assert_eq!(lay.list.frame.height, tall.list.frame.height - give);
+        assert_eq!(lay.group.bottom(), tall.group.bottom() - give);
+        for (r, was, what) in [
+            (lay.check, tall.check, "the box"),
+            (lay.browse, tall.browse, "Browse..."),
+            (lay.ok, tall.ok, "OK"),
+            (lay.cancel, tall.cancel, "Cancel"),
+        ] {
+            assert_eq!(
+                r,
+                Rect {
+                    y: was.y - give,
+                    ..was
+                },
+                "{what} moves up"
+            );
+            assert!(r.bottom() <= 453, "{what} ends inside the client");
+        }
+        assert_eq!((lay.prompt, lay.file), (tall.prompt, tall.file));
+        o.room = Some(100);
+        let lay = o.layout(&text(), 15, (0, 0), &cm);
+        assert_eq!(
+            lay.list.visible, MIN_ROWS as usize,
+            "the list keeps three rows"
+        );
+    }
+
+    /// A URL that names no file leaves the File: line out, on screen and for a reader.
+    #[test]
+    fn an_empty_file_draws_no_file_line() {
+        let theme = Theme::default();
+        let cs = &theme.colors;
+        let t = text();
+        let o = OpenWith::new("", vec![p("a", "A")], vec![]);
+        let l = o.layout(
+            &t,
+            theme.fonts.size_px,
+            (0, 0),
+            &theme.look.controls_at_100(),
+        );
+        let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
+        o.draw(
+            &mut c,
+            &t,
+            &classic_paint(cs, 1),
+            &l,
+            None,
+            &[],
+            Cues::NONE,
+            theme.fonts.size_px,
+        );
+        assert!(!any_in(&c, l.file, cs.button_text.argb()), "no File: line");
+        let mut tree = Tree::window(&title(), CLIENT);
+        o.access(&mut tree, &l);
+        assert!(
+            tree.nodes()
+                .any(|(_, n)| n.value() == Some(prompt().as_str())),
+            "the reader hears the prompt alone"
+        );
     }
 
     #[test]
