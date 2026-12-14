@@ -1566,6 +1566,7 @@ fn a_put_whose_drive_did_not_confirm_the_writes_says_so_in_the_copys_error_box()
         PutEvent::Failed {
             index: 0,
             error: drive_error(),
+            merged: false,
         },
         PutEvent::Unflushed {
             error: drive_error(),

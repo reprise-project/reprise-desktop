@@ -1068,8 +1068,8 @@ impl Explorer {
         }
     }
 
-    /// Tells each item an unsettled put landed after all, and records its undo; lets go of the puts
-    /// that settled.
+    /// Tells each item an unsettled put landed after all, and records its undo, or clears the
+    /// history for a merge that failed after part of it merged; lets go of the puts that settled.
     fn poll_unsettled(&mut self, ctx: &mut Ctx) -> Option<Reply> {
         let mut told = Vec::new();
         let mut batch = Vec::new();
@@ -1079,6 +1079,10 @@ impl Explorer {
             // Settled read first: everything the thread sent is in by then.
             let settled = u.job.settled();
             for ev in u.job.late() {
+                if let PutEvent::Failed { merged: true, .. } = ev {
+                    replaced_any = true;
+                    continue;
+                }
                 let PutEvent::Landed {
                     index,
                     landed,
@@ -1124,7 +1128,7 @@ impl Explorer {
             }
             !settled
         });
-        if told.is_empty() {
+        if told.is_empty() && !replaced_any {
             return None;
         }
         if replaced_any {
@@ -1184,7 +1188,12 @@ impl Explorer {
                         left.stayed,
                     ));
                 }
-                PutEvent::Failed { index, error } => {
+                PutEvent::Failed {
+                    index,
+                    error,
+                    merged,
+                } => {
+                    put.replaced |= merged;
                     let (_, op, name, _) = &put.ops[index];
                     let failure = op.failure(name, &error);
                     let failure = (failure.0.to_string(), failure.1);

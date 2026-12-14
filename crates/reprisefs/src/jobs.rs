@@ -42,9 +42,12 @@ pub enum PutEvent {
         unlisted: bool,
         left: ops::LeftOut,
     },
+    /// `merged`: a folder merge had merged part of the item before the error. That part stays, and
+    /// like a landing that `replaced` it has nothing to undo.
     Failed {
         index: usize,
         error: ops::PutError,
+        merged: bool,
     },
     /// The drive did not confirm writing what landed: a flush of it failed or stopped answering.
     /// Comes just before [`PutEvent::Finished`].
@@ -200,6 +203,7 @@ impl PutJob {
                 _ => PutEvent::Failed {
                     index: m.at(),
                     error,
+                    merged: false,
                 },
             });
             let _ = watch_tx.send(PutEvent::Finished);
@@ -315,8 +319,15 @@ impl PutJob {
                             }
                         }
                         Err(_) if m.cancelled() => break,
-                        Err(ops::PutError::Io(e)) if ops::Declined::of(&e) => break,
-                        Err(error) => PutEvent::Failed { index, error },
+                        Err(ops::Unlanded {
+                            error: ops::PutError::Io(e),
+                            ..
+                        }) if ops::Declined::of(&e) => break,
+                        Err(ops::Unlanded { error, merged }) => PutEvent::Failed {
+                            index,
+                            error,
+                            merged,
+                        },
                     };
                     let failed = matches!(ev, PutEvent::Failed { .. });
                     if failed {
@@ -396,11 +407,13 @@ impl PutJob {
                 Ok(PutEvent::Failed {
                     index,
                     error: ops::PutError::NotResponding,
+                    ..
                 }) if self.landed.contains(&index) => {
                     if index + 1 < self.items {
                         out.push(PutEvent::Failed {
                             index: index + 1,
                             error: ops::PutError::NotResponding,
+                            merged: false,
                         });
                     }
                 }
@@ -483,7 +496,11 @@ fn entry_ask<W: Fn() + Send + Sync + 'static>(
         let under = from.strip_prefix(&src).unwrap_or(from);
         let error = ops::PutError::Io(ops::in_tree(under, e));
         m.ask();
-        let d = match tx.send(PutEvent::Failed { index, error }) {
+        let d = match tx.send(PutEvent::Failed {
+            index,
+            error,
+            merged: false,
+        }) {
             Ok(()) => {
                 (*wake)();
                 m.decision()
@@ -853,7 +870,9 @@ mod tests {
             return;
         };
         let [
-            PutEvent::Failed { index: 0, error },
+            PutEvent::Failed {
+                index: 0, error, ..
+            },
             PutEvent::Landed { index: 0, .. },
             PutEvent::Finished,
         ] = got.as_slice()
@@ -1155,6 +1174,54 @@ mod tests {
             "one question, then the job ends: {got:?}"
         );
         assert_eq!(tree(&merged), ["sub", "sub/old.txt"]);
+    }
+
+    #[test]
+    fn a_replace_merge_failing_on_an_entry_tells_whether_part_had_merged() {
+        use std::os::unix::fs::PermissionsExt;
+        // A job that does not ask ends at the failure; returns its `merged` and the merged tree.
+        let fail_at = |locked: &str| {
+            let t = tempfile::tempdir().unwrap();
+            let (src, dest) = (t.path().join("src"), t.path().join("dest"));
+            std::fs::create_dir_all(&src).unwrap();
+            std::fs::create_dir_all(dest.join("src")).unwrap();
+            for name in ["a.txt", "b.txt"] {
+                std::fs::write(src.join(name), name).unwrap();
+            }
+            let locked = src.join(locked);
+            std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+            if std::fs::File::open(&locked).is_ok() {
+                return None;
+            }
+            let it = PutItem {
+                replace: Some(crate::replace::Replacing {
+                    seen: crate::replace::Seen::of(&dest.join("src"))?,
+                    files: Default::default(),
+                }),
+                ..item(src.clone(), DropOp::Copy)
+            };
+            let (wtx, woke) = channel();
+            let job = PutJob::start(vec![it], dest.clone(), move || {
+                let _ = wtx.send(());
+            });
+            let got = run(job, woke);
+            std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o644)).unwrap();
+            let merged = match got.as_slice() {
+                [
+                    PutEvent::Failed {
+                        index: 0, merged, ..
+                    },
+                    PutEvent::Finished,
+                ] => *merged,
+                _ => panic!("the merge fails: {got:?}"),
+            };
+            Some((merged, tree(&dest.join("src"))))
+        };
+        let Some(after_one) = fail_at("b.txt") else {
+            return;
+        };
+        assert_eq!(after_one, (true, vec!["a.txt".to_string()]));
+        assert_eq!(fail_at("a.txt"), Some((false, Vec::new())));
     }
 
     /// The paths under `dir`, sorted, links not followed.
@@ -1543,7 +1610,8 @@ mod tests {
                     PutEvent::Landed { index: 0, .. },
                     PutEvent::Failed {
                         index: 1,
-                        error: ops::PutError::NotResponding
+                        error: ops::PutError::NotResponding,
+                        ..
                     },
                     PutEvent::Finished,
                 ]
@@ -1656,7 +1724,8 @@ mod tests {
                     [
                         PutEvent::Failed {
                             index: 0,
-                            error: ops::PutError::NotResponding
+                            error: ops::PutError::NotResponding,
+                            ..
                         },
                         PutEvent::Finished,
                     ]
@@ -1716,7 +1785,8 @@ mod tests {
                 [
                     PutEvent::Failed {
                         index: 0,
-                        error: ops::PutError::NotResponding
+                        error: ops::PutError::NotResponding,
+                        ..
                     },
                     PutEvent::Finished,
                 ]
@@ -1801,6 +1871,7 @@ mod tests {
             let not_responding = PutEvent::Failed {
                 index: 0,
                 error: ops::PutError::NotResponding,
+                merged: false,
             };
             for ev in [landed, not_responding, PutEvent::Finished] {
                 tx.send(ev).unwrap();
@@ -1815,7 +1886,8 @@ mod tests {
                     PutEvent::Landed { index: 0, .. },
                     PutEvent::Failed {
                         index: 1,
-                        error: ops::PutError::NotResponding
+                        error: ops::PutError::NotResponding,
+                        ..
                     },
                     PutEvent::Finished
                 ]

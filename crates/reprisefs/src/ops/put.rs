@@ -1188,7 +1188,8 @@ fn is_itself(src: &Path, from: &std::fs::Metadata, dest: &std::fs::Metadata) -> 
 /// A file lands only over `expect` (device and inode), the file the
 /// prompt asked about; anything else there by then stays, and the file
 /// lands numbered beside it ([`swap_in`]). A merge puts a file over one
-/// inside only as `files` lists it ([`Replacing::files`]).
+/// inside only as `files` lists it ([`Replacing::files`]). A merge that fails after part of it
+/// merged tells so ([`Unlanded::merged`]).
 fn replace_into(
     src: &Path,
     dest: &Path,
@@ -1196,14 +1197,14 @@ fn replace_into(
     expect: (u64, u64),
     files: &BTreeMap<PathBuf, Seen>,
     stop: &AtomicBool,
-) -> Result<(Swap, LeftOut), PutError> {
+) -> Result<(Swap, LeftOut), Unlanded> {
     let from = source_meta(src, moving)?;
     let to = std::fs::symlink_metadata(dest)?;
     if is_itself(src, &from, &to) {
-        return Err(PutError::SameFile);
+        return Err(PutError::SameFile.into());
     }
     if resolved(src).starts_with(resolved(dest)) {
-        return Err(PutError::Occupied);
+        return Err(PutError::Occupied.into());
     }
     if moving {
         refuse_mount_point(src)?;
@@ -1223,14 +1224,18 @@ fn replace_into(
             let id = id_of(&from);
             let ids = (id, id_of(&to));
             let top = (files, Path::new(""));
-            let mut left = merge_into((src, dest), ids, moving, top, stop, run)?;
+            let mut left =
+                merge_into((src, dest), ids, moving, top, stop, run).map_err(|error| Unlanded {
+                    error,
+                    merged: run.merged,
+                })?;
             if moving && crate::undo::file_id(src) == Some(id) {
                 left.stayed = Stayed::Part(id);
             }
             Ok((Swap::Replaced, left))
         }
         (false, false) => Ok(replace_file(src, dest, &from, moving, expect, stop)?),
-        _ => Err(PutError::Occupied),
+        _ => Err(PutError::Occupied.into()),
     }
 }
 
@@ -2119,6 +2124,7 @@ pub fn put_in_with(
         &never,
     )
     .map(|l| l.name)
+    .map_err(|u| u.error)
 }
 
 /// Where [`put_in_until`] put an item.
@@ -2155,6 +2161,29 @@ impl Landing {
     }
 }
 
+/// Why [`put_in_until`] put nothing, or not all of an item.
+#[derive(Debug)]
+pub(crate) struct Unlanded {
+    pub error: PutError,
+    /// A folder merge had merged part of the item before `error`; that part stays.
+    pub merged: bool,
+}
+
+impl From<PutError> for Unlanded {
+    fn from(error: PutError) -> Unlanded {
+        Unlanded {
+            error,
+            merged: false,
+        }
+    }
+}
+
+impl From<io::Error> for Unlanded {
+    fn from(e: io::Error) -> Unlanded {
+        PutError::Io(e).into()
+    }
+}
+
 /// [`put_in_with`], with a folder copy stopped by `stop` as
 /// [`copy_dir_until`] stops it.
 #[allow(clippy::too_many_arguments)]
@@ -2168,7 +2197,7 @@ pub(crate) fn put_in_until(
     shortcut: &dyn Fn(&str) -> Option<String>,
     replace: Option<&Replacing>,
     stop: &AtomicBool,
-) -> Result<Landing, PutError> {
+) -> Result<Landing, Unlanded> {
     // Only what the prompt saw, and only by its own kind.
     let over = |dest: &Path, moving: bool| {
         replace.filter(|r| r.seen.still(dest) && same_kind(src, dest, moving))
@@ -2203,10 +2232,10 @@ pub(crate) fn put_in_until(
         .unwrap_or_else(|| display_name.into());
     let same_dir = same_folder(src, dir);
     if into_own_tree(src, dir, op, is_app) {
-        return Err(PutError::Subfolder);
+        return Err(PutError::Subfolder.into());
     }
     match op {
-        DropOp::Move if !is_app && same_dir => Err(PutError::SameFolder),
+        DropOp::Move if !is_app && same_dir => Err(PutError::SameFolder.into()),
         DropOp::Move if !is_app => {
             let dest = dir.join(&file_name);
             let mut landed = if let Some(r) = over(&dest, true) {

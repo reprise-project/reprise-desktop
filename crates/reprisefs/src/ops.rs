@@ -35,8 +35,9 @@ pub(crate) use parts::Part;
 #[cfg(test)]
 pub(crate) use put::{AFTER_BINNING, FLUSHES, IN_FLUSH};
 pub(crate) use put::{
-    Landing, Restored, Unmerged, go_on, land_part, merge_back, merge_clashes, merge_restoring,
-    put_in_until, refuse_stuck_move, remove_moved, rename2, sync_landed, unsupported,
+    Landing, Restored, Unlanded, Unmerged, go_on, land_part, merge_back, merge_clashes,
+    merge_restoring, put_in_until, refuse_stuck_move, remove_moved, rename2, sync_landed,
+    unsupported,
 };
 pub use put::{PutError, into_own_tree, put_in, put_in_with, same_device, same_folder};
 
