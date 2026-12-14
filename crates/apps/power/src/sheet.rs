@@ -1623,6 +1623,8 @@ mod tests {
         assert!(dx > 0, "the pane pushes the pages over");
         let page = &s.sheet.pages[TAB_SCHEMES];
         let buttons = [propsheet::OK, propsheet::CANCEL, propsheet::APPLY];
+        // The page's frame ends 6 px above the OK button.
+        let bottom = page.item(propsheet::OK).expect("the OK button").rect.y - 6;
         for item in page.items.iter().filter(|it| !buttons.contains(&it.id)) {
             let r = item.rect;
             assert!(
@@ -1631,8 +1633,8 @@ mod tests {
                 item.id
             );
             assert!(
-                r.y >= 28 && r.bottom() <= s.size().1 - 36,
-                "{}: {r:?}",
+                r.y >= 28 && r.bottom() <= bottom,
+                "{}: {r:?} ends by y {bottom}",
                 item.id
             );
         }

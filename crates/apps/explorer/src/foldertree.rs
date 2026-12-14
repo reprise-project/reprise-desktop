@@ -599,9 +599,33 @@ fn mounted(dir: &Path, inp: &Inputs) -> bool {
 /// Whether `dir` is where a block device on a local file system is mounted, which a read never
 /// leaves waiting on a server.
 fn local_drive(dir: &Path, inp: &Inputs) -> bool {
-    (inp.drives.iter()).any(|d| {
-        d.mount == dir && d.device.starts_with("/dev/") && !reprisefs::places::unlisted_fs(&d.fs)
+    local_mount(
+        dir,
+        inp.drives,
+        &std::fs::read("/proc/self/mounts").unwrap_or_default(),
+    )
+}
+
+/// [`local_drive`] with the mount table `mounts`. `drives` holds one mount per device, so a
+/// second mount of a drive (a btrfs subvolume) is matched by the device the table gives `dir`.
+fn local_mount(dir: &Path, drives: &[reprisefs::places::Drive], mounts: &[u8]) -> bool {
+    let device = (reprisefs::places::mount_devices(mounts).into_iter())
+        .rfind(|(m, _)| m == dir)
+        .map(|(_, device)| device);
+    (drives.iter()).any(|d| {
+        (d.mount == dir || device.as_ref() == Some(&d.device))
+            && d.device.starts_with("/dev/")
+            && !server_device(&d.device)
+            && !reprisefs::places::unlisted_fs(&d.fs)
     })
+}
+
+/// Whether block device `device` is served over the network (Ceph's rbd, nbd), so a read can wait
+/// on a server.
+fn server_device(device: &str) -> bool {
+    ["/dev/rbd", "/dev/nbd"]
+        .iter()
+        .any(|p| device.starts_with(p))
 }
 
 /// [`fill`] with the node's children already read: true when one wears its own or a
@@ -1558,6 +1582,25 @@ mod tests {
             [Some(true), Some(false), Some(false), Some(true)],
             "a + unread, none once opened empty or reread, a + again once it holds a folder"
         );
+    }
+
+    #[test]
+    fn a_second_mount_of_a_local_drive_is_local_and_a_server_backed_device_is_not() {
+        let mounts = b"/dev/sda2 / btrfs rw,subvol=/@ 0 0\n\
+            /dev/sda2 /home btrfs rw,subvol=/@home 0 0\n\
+            /dev/rbd0 /mnt/rbd ext4 rw 0 0\n\
+            /dev/nbd0 /mnt/nbd ext4 rw 0 0\n\
+            nas:/export /mnt/nfs nfs4 rw 0 0\n";
+        let drives = reprisefs::places::drives_from(mounts, &|_| false, &|_| None, &|_| {
+            reprisefs::places::Space::default()
+        });
+        let local = |dir: &str| local_mount(Path::new(dir), &drives, mounts);
+        assert!(local("/"), "the root is local");
+        assert!(local("/home"), "a subvolume of the root's device is local");
+        assert!(!local("/mnt/rbd"), "an rbd device waits on its cluster");
+        assert!(!local("/mnt/nbd"), "an nbd device waits on its server");
+        assert!(!local("/mnt/nfs"), "an NFS mount waits on its server");
+        assert!(!local("/mnt/none"), "a folder with no mount is no drive");
     }
 
     #[test]

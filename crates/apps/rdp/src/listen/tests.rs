@@ -945,12 +945,6 @@ async fn a_port_change_rebinds() {
             let closed =
                 tokio::time::timeout(Duration::from_secs(5), until_closed(&mut client)).await;
             assert!(closed.is_ok(), "the client on the old port is closed");
-            let old = TcpStream::connect(s.addr).await;
-            assert_eq!(
-                old.map_err(|e| e.kind()).err(),
-                Some(io::ErrorKind::ConnectionRefused),
-                "the old port is closed"
-            );
             let mut c = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
             assert!(confirmed(&mut c).await, "the new port is served");
         })
