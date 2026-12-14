@@ -1077,6 +1077,49 @@ fn a_full_row_selection_highlights_every_column_in_highlight_text() {
 }
 
 #[test]
+fn a_classic_list_without_the_keyboard_fills_its_selection_with_the_face_colour() {
+    crate::pins::fonts();
+    let r = Rect::new(0, 0, 300, 100);
+    for full_row in [false, true] {
+        let mut lv = ListView {
+            full_row,
+            inactive: true,
+            ..view(3)
+        };
+        let lay = layout(&lv, r, &ControlMetrics::CLASSIC);
+        lv.select(Some(1), &lay);
+        let (c, lay, theme) = render(&lv, r);
+        let cs = &theme.colors;
+        let mid = lay.body.y + ROW_H + 8;
+        let end = lay.body.x + 120 + 60;
+        let name = c.get(lay.body.x + NAME_X - 1, mid);
+        assert_eq!(name, cs.button_face.argb(), "full_row {full_row}: the name");
+        let size = if full_row { cs.button_face } else { cs.window };
+        assert_eq!(
+            c.get(end - 1, mid),
+            size.argb(),
+            "full_row {full_row}: Size"
+        );
+        let row = (lay.body.x..end).flat_map(|x| (mid - 8..mid + 8).map(move |y| (x, y)));
+        let lit = row
+            .filter(|&(x, y)| c.get(x, y) == cs.hilight.argb())
+            .count();
+        assert_eq!(lit, 0, "full_row {full_row}: no highlight left");
+        let ink = (lay.body.x + 120..end)
+            .any(|x| (mid - 6..mid + 6).any(|y| c.get(x, y) == cs.button_text.argb()));
+        assert!(ink, "full_row {full_row}: the Size text is button text");
+    }
+    let lv = ListView {
+        drop_row: Some(2),
+        inactive: true,
+        ..view(4)
+    };
+    let (c, lay, theme) = render(&lv, r);
+    let at = c.get(lay.body.x + NAME_X - 1, lay.body.y + 2 * ROW_H + 8);
+    assert_eq!(at, theme.colors.hilight.argb(), "a drop target stays lit");
+}
+
+#[test]
 fn scrolling_left_shifts_the_header_and_the_cells() {
     let mut lv = view(3);
     let r = Rect::new(0, 0, 300, 100);
