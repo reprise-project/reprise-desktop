@@ -75,8 +75,9 @@ pub fn save(src: &Source) -> Result<PathBuf, String> {
 }
 
 /// The picture a user's list row and sheet show: your `~/.face` first, as
-/// the Start panel reads it, then AccountsService's file, else the picture
-/// the Start panel, lock and login screen give the account in `interface`.
+/// the Start panel reads it, then AccountsService's file, else in Blue the
+/// account's stock picture (as the Start panel, lock and login screen show it
+/// there) and in Classic and Glass the silhouette.
 pub fn of_user(u: &User, interface: Interface, px: u32) -> Canvas {
     let face = u
         .you

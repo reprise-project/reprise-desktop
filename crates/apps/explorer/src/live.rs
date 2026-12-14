@@ -410,7 +410,7 @@ impl Explorer {
         .filter(|r| *r != Reply::none());
         // What landed above draws whichever return below is taken: a wake whose icons land with a
         // volume snapshot that changed nothing still repaints them.
-        let landed = |dirty: bool| Reply {
+        let drawn = |dirty: bool| Reply {
             redraw: dirty,
             redraw_all: organize_relisted,
             ..Default::default()
@@ -425,7 +425,7 @@ impl Explorer {
         let checking_here = (self.checking.as_ref()).is_some_and(|c| c.place == self.place);
         if !checking_here && let Some(from) = self.watch.as_mut().and_then(|w| w.take_gone()) {
             let r = self.follow_gone(&from, ctx);
-            return put.unwrap_or_default().and(r).and(landed(dirty));
+            return put.unwrap_or_default().and(r).and(drawn(dirty));
         }
         let due = self.relist.take();
         let metadata = self.gvfs.take();
@@ -463,23 +463,23 @@ impl Explorer {
         // the node again itself.
         if (watched || relisted) && !self.search.hold_change() {
             let r = self.refresh(ctx);
-            return put.unwrap_or_default().and(r).and(landed(dirty));
+            return put.unwrap_or_default().and(r).and(drawn(dirty));
         }
         if watched {
             let here = self.place.clone();
             self.refill_tree_node(&here, ctx);
         }
         if let Some(r) = self.rerun_stale(ctx) {
-            return put.unwrap_or_default().and(r).and(landed(dirty));
+            return put.unwrap_or_default().and(r).and(drawn(dirty));
         }
         if let Some(r) = self.poll_volumes(ctx) {
-            return put.unwrap_or_default().and(r).and(landed(dirty));
+            return put.unwrap_or_default().and(r).and(drawn(dirty));
         }
         if let Some(r) = self.poll_portable(ctx) {
-            return put.unwrap_or_default().and(r).and(landed(dirty));
+            return put.unwrap_or_default().and(r).and(drawn(dirty));
         }
         if let Some(r) = put {
-            return r.and(landed(dirty));
+            return r.and(drawn(dirty));
         }
         // Rewrite a tip written before the dimensions were known.
         if let Some(crate::Hover {
@@ -492,7 +492,7 @@ impl Explorer {
                 self.show_tip(ctx);
             }
         }
-        landed(dirty)
+        drawn(dirty)
     }
 
     /// The folder shown, or one above it, was deleted or moved away: show the nearest folder that exists at or above

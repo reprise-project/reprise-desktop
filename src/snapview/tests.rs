@@ -1450,10 +1450,18 @@ fn super_shift_arrows_shrink_only_a_window_too_large_for_the_other_output() {
         h.state.usable_area(Some(&big)),
         h.state.usable_area(Some(&small)),
     );
+    let carried = h.state.win(large).expect("window").frame_rect();
     assert_eq!(
-        h.state.win(large).expect("window").frame_rect(),
+        carried,
         crate::snap::carried_frame(before, sw, tw),
         "too wide for TEST-2: the width in proportion, the height kept"
+    );
+    assert_eq!(carried.height, before.height, "the height is kept");
+    assert!(
+        carried.width <= tw.width && carried.width < before.width,
+        "the width shrinks to fit TEST-2: {} of {}",
+        carried.width,
+        tw.width
     );
 }
 
