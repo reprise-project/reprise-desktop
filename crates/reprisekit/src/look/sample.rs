@@ -15,7 +15,7 @@ use crate::look::widgets::{
 use crate::paint::Paint;
 use crate::pointer::Interaction;
 use crate::raster::{Canvas, EdgeStyle, Rect};
-use crate::style::State;
+use crate::style::{Part, State};
 use crate::text::{Align, TextRenderer};
 use crate::theme::{Color, TextUnits, Theme};
 
@@ -111,7 +111,8 @@ fn draw_selected(c: &mut Canvas, p: &Paint, r: Rect) -> Color {
     if let Some(st) = p.look.style()
         && styled::menu::draw_title(st, c, r, State::Hot, p.s)
     {
-        return p.cs.menu_text;
+        let lit = st.text_color(Part::MenuBarItem, State::Hot);
+        return lit.unwrap_or(p.cs.menu_text);
     }
     draw_menu_title_lit(c, p, r);
     p.cs.hilight_text
@@ -399,10 +400,18 @@ mod tests {
         use crate::interface::Interface;
         use crate::interfaces::theme_for;
         let text = TextRenderer::load(&FontConfig::default());
+        let onyx_black = crate::glass::Settings {
+            style: crate::glass::Style::Onyx,
+            contrast: Some(crate::glass::contrast::Contrast::Black),
+            ..Default::default()
+        };
+        let onyx_black =
+            crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &onyx_black);
         for (name, theme) in [
             ("classic", Theme::default()),
             ("blue", theme_for(Interface::Blue)),
             ("glass", theme_for(Interface::Glass)),
+            ("onyx high contrast", onyx_black),
         ] {
             let cs = &theme.colors;
             let ink = match name {
@@ -424,6 +433,14 @@ mod tests {
                 .unwrap();
             assert!(first > 100, "{name}: only Selected is lit, from x {first}");
             assert!(last - first > 40, "{name}: the highlight spans the word");
+            if name == "onyx high contrast" {
+                let mid = c.get((first + last) / 2, bar + 1);
+                assert_eq!(
+                    mid,
+                    cs.hilight.argb(),
+                    "{name}: the highlight is the scheme's"
+                );
+            }
             let inked = (first..=last).any(|x| (bar..bar + 19).any(|y| c.get(x, y) == ink.argb()));
             assert!(inked, "{name}: Selected is inked in {ink:?}");
         }

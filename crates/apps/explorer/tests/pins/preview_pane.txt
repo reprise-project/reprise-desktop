@@ -4,5 +4,5 @@ light text @1 71c1d51565669c74
 light text @2 e59168ac23614d9c
 dark nothing @1 ffd85a71a765f975
 dark nothing @2 4014da468cbdeaf8
-dark text @1 588f06a87f4f61c9
-dark text @2 8b45a9aa7b0d2bec
+dark text @1 95fad923dc12a568
+dark text @2 7d15d05eb3480f93

@@ -210,15 +210,16 @@ fn draw_framed(
         look::draw_bar(st, c, lay.bar.scaled(s), s);
     }
     let rest = if p.active { cs.menu_text } else { cs.gray_text };
+    let lit = |state| st.text_color(Part::MenuBarItem, state).unwrap_or(rest);
     let hot = hot.filter(|_| open.is_none());
     for (i, (t, r)) in titles.iter().zip(&lay.frames).enumerate() {
         let r = r.scaled(s);
         let ink = if open == Some(i) {
             look::draw_title(st, c, r, State::Pressed, s);
-            rest
+            lit(State::Pressed)
         } else if hot == Some(i) {
             look::draw_title(st, c, r, State::Hot, s);
-            rest
+            lit(State::Hot)
         } else {
             glass.unwrap_or(rest)
         };
@@ -1884,6 +1885,64 @@ mod bar_tests {
         (f.y..f.bottom())
             .flat_map(|y| (f.x..f.right()).map(move |x| px[(y * dw + x) as usize]))
             .collect()
+    }
+
+    #[test]
+    fn under_glass_high_contrast_a_lit_or_open_title_is_the_highlight_under_its_text() {
+        use crate::glass::contrast::Contrast;
+        use crate::glass::{Settings, Style};
+        use crate::interface::Interface;
+        let text = TextRenderer::load(&FontConfig::default());
+        for look in [Style::Glass, Style::Onyx] {
+            for c in Contrast::ALL {
+                let settings = Settings {
+                    style: look,
+                    contrast: Some(c),
+                    ..Settings::default()
+                };
+                let theme = crate::interfaces::theme_with(
+                    Interface::Glass,
+                    crate::blue::Variant::default(),
+                    false,
+                    &settings,
+                );
+                let cs = &theme.colors;
+                let lay = b_layout(&text, &theme);
+                for (what, lit) in [
+                    ("hovered", (|b: &mut Bar| b.hot = Some(1)) as fn(&mut Bar)),
+                    ("keyboard", |b| b.active = Some(1)),
+                    ("open", |b| b.open = Some(1)),
+                ] {
+                    let mut b = bar();
+                    lit(&mut b);
+                    let mut canvas = Canvas::new(200, 40);
+                    b.draw_titles(&mut canvas, &text, &theme, &lay);
+                    let f = lay.frames[1];
+                    let px: Vec<u32> = (f.y..f.bottom())
+                        .flat_map(|y| (f.x..f.right()).map(move |x| (x, y)))
+                        .map(|(x, y)| canvas.get(x, y))
+                        .collect();
+                    let what = format!("{look:?} {} {what}", c.name());
+                    let ground = px.iter().filter(|&&p| p == cs.hilight.argb()).count();
+                    assert!(
+                        ground * 2 > px.len(),
+                        "{what}: the title is the highlight, {ground} of {} px",
+                        px.len()
+                    );
+                    let ink = cs.hilight_text.argb();
+                    assert!(px.contains(&ink), "{what}: its text is {ink:08X}");
+                }
+            }
+        }
+    }
+
+    fn b_layout(text: &TextRenderer, theme: &Theme) -> Layout {
+        bar().layout(
+            text,
+            theme.fonts.size_px,
+            Rect::new(0, 0, 200, 40),
+            &theme.controls(),
+        )
     }
 
     #[test]

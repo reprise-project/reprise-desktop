@@ -16,9 +16,9 @@ Glass Light Letter landscape fitted 1 b6111b44b4492838
 Glass Light Letter landscape fitted 2 fca05392b454c13f
 Glass Light A4 with header and footer 1 0200baf64efa5d85
 Glass Light A4 with header and footer 2 3e7a1eb2b5bff59d
-Glass Dark A4 portrait 1 d42d49557324903f
-Glass Dark A4 portrait 2 593538f0a16dd024
-Glass Dark Letter landscape fitted 1 a58732fbcc52baac
-Glass Dark Letter landscape fitted 2 1ba4286ef9aa5c1f
-Glass Dark A4 with header and footer 1 bd1b2a66548d749a
-Glass Dark A4 with header and footer 2 b2f3cddf7928a3e2
+Glass Dark A4 portrait 1 edc25211b1ae599f
+Glass Dark A4 portrait 2 04ec3f05d657699c
+Glass Dark Letter landscape fitted 1 14fd032eb70eb888
+Glass Dark Letter landscape fitted 2 4d928c15e826d46f
+Glass Dark A4 with header and footer 1 350609e430beb5f6
+Glass Dark A4 with header and footer 2 abbb75334cc648ea

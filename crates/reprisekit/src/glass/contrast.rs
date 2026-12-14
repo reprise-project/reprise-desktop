@@ -8,15 +8,15 @@
 //! and the open tab keeps the rest inks. A default push button has a second ring inside its
 //! outline past a gap in the face; where the highlight is the text colour, a hovered button, spin
 //! arrow, key or tab has an outline [`FLAT_HOT_RING`] wide. A command box, a header item and the
-//! Start panel's lit right-column row are drawn from geometry: the face (a header item with a
-//! divider in the text colour), outlined in the highlight when hovered, filled with it when held;
-//! the lit row is the face in a ring of the text colour, as a lit left-column row recolours. Text,
-//! address and search fields are drawn flat with an edge in the text colour, widened when lit;
-//! list frames and wells are a line in it, and a scroll track has one down each long edge. The
-//! Start panel's glyphs and rules are solid in the text colour, and items are unboxed. The taskbar
-//! is the face under a rule, the command bar the face over one; lights and glows are dropped.
-//! Text, menus, panes and popups take the scheme's colours, balloons and notifications its window
-//! colours.
+//! Start panel's lit rows are drawn from geometry: the face (a header item with a divider in the
+//! text colour), outlined in the highlight when hovered, filled with it when held; a lit row is
+//! the face in a ring of the text colour. A hot menu item and a hot or open menu bar title fill
+//! with the highlight under the highlight text. Text, address and search fields are drawn flat
+//! with an edge in the text colour, widened when lit; list frames and wells are a line in it, and
+//! a scroll track has one down each long edge. The Start panel's glyphs and rules are solid in
+//! the text colour, and items are unboxed. The taskbar is the face under a rule, the command bar
+//! the face over one; lights and glows are dropped. Text, menus, panes and popups take the
+//! scheme's colours, balloons and notifications its window colours.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -411,7 +411,15 @@ pub(super) fn recolorer(c: Contrast) -> Recolor {
         }
         Role::Glow => clear(img),
         _ if matches!(part, Part::CommandButton | Part::HeaderItem) => flat_box(img, part, &cs),
-        _ if part == Part::StartHotRight => ringed_row(img, inks(&cs, part, State::Normal)),
+        _ if part == Part::StartHotRight => {
+            ringed_row(img, inks(&cs, part, State::Normal), RIGHT_ROW_OUTLINE)
+        }
+        _ if LEFT_ROWS.contains(&part) => {
+            ringed_row(img, inks(&cs, part, State::Normal), LEFT_ROW_OUTLINE)
+        }
+        _ if matches!(part, Part::MenuItem | Part::MenuBarItem) => {
+            lit_filled(recolor(img, |state| inks(&cs, part, state)), cs.hilight)
+        }
         _ => {
             let img = match held_fills(part) {
                 true => held_as_rest(img),
@@ -549,13 +557,40 @@ const RIGHT_ROW_OUTLINE: Outline = Outline {
     radius: 3.0,
 };
 
-/// The lit right-column row in `inks` from geometry: the ground in a 1 px ring of the ink.
-fn ringed_row(mut img: PartImage, inks: Inks) -> PartImage {
+/// The Start panel's lit left-column rows, whose boxes fill their frames.
+const LEFT_ROWS: [Part; 4] = [
+    Part::StartHotLeft,
+    Part::StartHotAll,
+    Part::StartHotJump,
+    Part::StartLitResult,
+];
+const LEFT_ROW_OUTLINE: Outline = Outline {
+    inset: [0.0; 4],
+    radius: 3.0,
+};
+
+/// A lit Start panel row in `inks` from geometry: the ground in a 1 px ring of the ink along `o`.
+fn ringed_row(mut img: PartImage, inks: Inks, o: Outline) -> PartImage {
     let bands = [(0.0, 1.0, inks.ink), (1.0, f64::INFINITY, inks.ground)];
     for i in 0..img.states.len() {
         let frame = frame_px(&img, i);
         clear_frame(&mut img, frame);
-        paint_bands(&mut img, frame, RIGHT_ROW_OUTLINE, &bands);
+        paint_bands(&mut img, frame, o, &bands);
+    }
+    img
+}
+
+/// `img` with its hot and open frames solid in `fill`, under the text [`restyle`] gives them.
+fn lit_filled(mut img: PartImage, fill: Color) -> PartImage {
+    let stride = img.atlas.width as usize * img.atlas.scale() as usize;
+    let px = pack(premul(fill, 255));
+    for i in 0..img.states.len() {
+        if matches!(img.states[i], State::Hot | State::Pressed) {
+            let (x, y, w, h) = frame_px(&img, i);
+            for y in y..y + h {
+                img.atlas.pixels[y * stride + x..][..w].fill(px);
+            }
+        }
     }
     img
 }
@@ -726,6 +761,13 @@ pub(super) fn restyle(st: crate::style::Style, c: Contrast) -> crate::style::Sty
         State::Attention,
     ] {
         st = st.with_text_color(Part::TaskButton, state, cs.hilight_text);
+    }
+    for (part, state) in [
+        (Part::MenuItem, State::Hot),
+        (Part::MenuBarItem, State::Hot),
+        (Part::MenuBarItem, State::Pressed),
+    ] {
+        st = st.with_text_color(part, state, cs.hilight_text);
     }
     for part in [
         Part::PushButton,
@@ -2048,6 +2090,36 @@ mod tests {
                             off.is_none(),
                             "{what}: greyed, the resting outline and glyph in the greyed text, \
                              apart at pixel {off:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_hot_menu_item_and_a_lit_or_open_menu_title_fill_with_the_highlight_under_its_text() {
+        let lit = [
+            (Part::MenuItem, State::Hot),
+            (Part::MenuBarItem, State::Hot),
+            (Part::MenuBarItem, State::Pressed),
+        ];
+        for look in [Style::Glass, Style::Onyx] {
+            for c in Contrast::ALL {
+                let cs = c.colors();
+                for d in [1, 2] {
+                    let st = style(look, c, d);
+                    for (part, state) in lit {
+                        let what = format!("{look:?} {} {part:?} {state:?} @{d}", c.name());
+                        let mut canvas = Canvas::new(48 * d as u32, 20 * d as u32);
+                        let r = crate::raster::Rect::new(0, 0, 48 * d, 20 * d);
+                        st.draw(&mut canvas, r, part, state, d);
+                        let off = canvas.pixels.iter().filter(|&&p| p != cs.hilight.argb());
+                        assert_eq!(off.count(), 0, "{what}: the whole row is the highlight");
+                        assert_eq!(
+                            st.text_color(part, state),
+                            Some(cs.hilight_text),
+                            "{what}: its text is the highlight text"
                         );
                     }
                 }
