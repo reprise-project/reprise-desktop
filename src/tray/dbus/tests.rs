@@ -757,17 +757,48 @@ async fn peers(timeout: Duration) -> (Connection, Connection) {
     (our_side.unwrap(), item_side.unwrap())
 }
 
+/// A method call an item served by [`serve_items`] heard: its name and its arguments.
+type Heard = Mutex<Vec<(String, String)>>;
+
 /// Serve items on `conn` from `calls`, its message stream: a `Title` read on `/answering` or
-/// `/changing` gets "B" and counts in `titles`, any other property read there an error, and
-/// calls on any other path no reply at all. `/changing` sends `NewTitle` right after its first
-/// `Title` read. The stream must exist before the calls arrive, or it never sees them.
-async fn serve_items(conn: Connection, mut calls: zbus::MessageStream, titles: &AtomicUsize) {
+/// `/changing` gets "B" and counts in `titles`, any other property read there an error, any other
+/// method call there an empty reply, noted in `heard`, and calls on any other path no reply at
+/// all. `/changing` sends `NewTitle` right after its first `Title` read. The stream must exist
+/// before the calls arrive, or it never sees them.
+async fn serve_items(
+    conn: Connection,
+    mut calls: zbus::MessageStream,
+    titles: &AtomicUsize,
+    heard: &Heard,
+) {
     while let Some(Ok(msg)) = calls.next().await {
         let hdr = msg.header();
         let Some(path) = hdr.path().map(|p| p.as_str().to_string()) else {
             continue;
         };
         if path != "/answering" && path != "/changing" {
+            continue;
+        }
+        if hdr
+            .interface()
+            .is_some_and(|i| i != "org.freedesktop.DBus.Properties")
+        {
+            let member = hdr.member().map(|m| m.to_string()).unwrap_or_default();
+            let body = msg.body();
+            let args = match member.as_str() {
+                "ProvideXdgActivationToken" => body.deserialize::<(String,)>().map(|a| a.0),
+                "ProvidePlatformData" => body
+                    .deserialize::<(HashMap<String, zbus::OwnedVariant>,)>()
+                    .map(|a| {
+                        format!(
+                            "{:?}",
+                            reprisebus::instance::Handoff::from_platform_data(&a.0)
+                        )
+                    }),
+                _ => body.deserialize::<(i32, i32)>().map(|a| format!("{a:?}")),
+            };
+            lock(heard).push((member, args.unwrap_or_default()));
+            let _ = conn.reply(&hdr, &()).await;
             continue;
         }
         let Ok((_, name)) = msg.body().deserialize::<(String, String)>() else {
@@ -794,6 +825,7 @@ struct Harness {
     wakes: async_channel::Sender<Wake>,
     events: Receiver<TrayEvent>,
     titles: AtomicUsize,
+    heard: Heard,
     item: Connection,
 }
 
@@ -814,6 +846,7 @@ fn drive<T>(script: impl AsyncFnOnce(&Harness) -> T) -> T {
             wakes,
             events,
             titles: AtomicUsize::new(0),
+            heard: Heard::default(),
             item,
         };
         let script = async {
@@ -823,7 +856,7 @@ fn drive<T>(script: impl AsyncFnOnce(&Harness) -> T) -> T {
         };
         let work = async { futures_util::join!(script, lp.run()).0 };
         let serve = async {
-            serve_items(h.item.clone(), calls, &h.titles).await;
+            serve_items(h.item.clone(), calls, &h.titles, &h.heard).await;
             std::future::pending().await
         };
         futures_lite::future::or(work, serve).await
@@ -884,6 +917,41 @@ fn a_silent_item_does_not_hold_up_the_next() {
     assert_eq!(added.as_deref(), Some(":1.1/answering"));
 }
 
+/// A click by key hands the item its token, then the by-key mark with the token, then the click,
+/// so the item holds both by the time the click opens a window.
+#[test]
+fn a_click_by_key_hands_the_token_then_the_by_key_mark_then_activates() {
+    let heard = drive(async |h| {
+        register(&h.wakes, "/answering").await;
+        let Some(TrayEvent::Added(item)) = next_event(&h.events, CEILING).await else {
+            panic!("the item is added");
+        };
+        let click = TrayCommand::Click {
+            id: item.id,
+            x: 3,
+            y: 4,
+            kind: crate::tray::ClickKind::Activate,
+            token: Some("tok".into()),
+            by_key: true,
+        };
+        h.wakes.send(Wake::Command(click)).await.unwrap();
+        until("three calls on the item", || lock(&h.heard).len() >= 3).await;
+        lock(&h.heard).clone()
+    });
+    let by_key = reprisebus::instance::Handoff {
+        token: Some("tok".into()),
+        by_key: true,
+    };
+    assert_eq!(
+        heard,
+        [
+            ("ProvideXdgActivationToken".into(), "tok".into()),
+            ("ProvidePlatformData".into(), format!("{by_key:?}")),
+            ("Activate".into(), "(3, 4)".into()),
+        ]
+    );
+}
+
 /// zbus stops reading the socket while any match queue (64 deep) is full, and `add_match`
 /// waits on the reader's lock: a queue the loop has not drained must not stall the next watch.
 #[test]
@@ -927,7 +995,7 @@ fn a_signal_flood_before_the_loop_drains_it_does_not_stall_the_connection() {
             std::future::pending().await
         };
         let serve = async {
-            serve_items(item.clone(), calls, &titles).await;
+            serve_items(item.clone(), calls, &titles, &Heard::default()).await;
             std::future::pending().await
         };
         futures_lite::future::or(script, futures_lite::future::or(run, serve)).await
@@ -953,7 +1021,7 @@ fn an_item_read_reaches_the_item_while_the_loop_is_busy() {
         lp.fetch(":1.1".into(), "/answering".into(), Duration::ZERO, false);
         let busy = until("the Title read", || titles.load(Ordering::Relaxed) > 0);
         let serve = async {
-            serve_items(item.clone(), calls, &titles).await;
+            serve_items(item.clone(), calls, &titles, &Heard::default()).await;
             std::future::pending().await
         };
         futures_lite::future::or(busy, serve).await;
@@ -2660,7 +2728,7 @@ fn a_removed_items_read_never_reaches_it() {
         lp.remove_item(":1.1/answering").await;
         let wait = async_io::Timer::after(Duration::from_millis(500));
         let serve = async {
-            serve_items(item.clone(), calls, &titles).await;
+            serve_items(item.clone(), calls, &titles, &Heard::default()).await;
             std::future::pending().await
         };
         futures_lite::future::or(
