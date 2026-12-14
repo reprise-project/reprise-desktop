@@ -484,7 +484,14 @@ impl App for UpdatesApp {
 
     fn event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
         self.units = ctx.forms().text;
+        let motion = match ev {
+            Event::Pointer(PointerInput::Motion { x, y }) => Some((x, y)),
+            _ => None,
+        };
         let mut reply = self.dispatch(win, ev, ctx);
+        if let Some((x, y)) = motion {
+            reply.pointer = self.window.list_shape(x, y, &ctx.theme.controls());
+        }
         let size = self.units.size(window::CLIENT);
         reply.ask_size(&mut self.asked, size);
         reply

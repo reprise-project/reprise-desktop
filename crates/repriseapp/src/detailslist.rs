@@ -15,8 +15,6 @@ use reprisekit::textedit::{TextEdit, keysym};
 
 pub struct List<R: Rows = Vec<Row>> {
     pub view: ListView<R>,
-    /// A divider drag: the column, the pointer's x at the press and the column's width then.
-    resizing: Option<(usize, i32, i32)>,
     box_paste: BoxPaste,
 }
 
@@ -60,7 +58,6 @@ impl<R: Rows + Default> List<R> {
                 frame: false,
                 ..Default::default()
             },
-            resizing: None,
             box_paste: BoxPaste::default(),
         }
     }
@@ -191,11 +188,6 @@ impl<R: Rows + Default> List<R> {
                 self.view.press_header(n, x);
                 Press::Column(n)
             }
-            listview::Hit::Divider(i) => {
-                let width = self.view.columns.get(i).map_or(0, |c| c.width);
-                self.resizing = Some((i, x, width));
-                moved(false)
-            }
             _ => {
                 let at = (self.view.top, self.view.left_in(&lay));
                 let press = listview::Input::Press(x, y);
@@ -208,12 +200,10 @@ impl<R: Rows + Default> List<R> {
     /// Pointer motion: a held thumb drags, and the part under the pointer lights, a row too under
     /// a look that boxes its items. True when something moved or lit.
     pub fn motion(&mut self, x: i32, y: i32, r: Rect, ctx: &Ctx) -> bool {
-        if let Some((i, from, width)) = self.resizing {
-            let u = ctx.theme.controls().text;
-            let before = self.view.columns.get(i).map(|c| c.width);
-            self.view
-                .resize_column(i, u.within(u.len(width) + x - from));
-            return self.view.columns.get(i).map(|c| c.width) != before;
+        if self.view.resizing.is_some() {
+            let lay = self.layout(r, ctx);
+            let drag = listview::Input::Motion(x, y);
+            return self.view.pointer(drag, &lay, r, false) == Some(listview::Took::Moved);
         }
         if self.view.moving.is_some() {
             let lay = self.layout(r, ctx);
@@ -257,7 +247,7 @@ impl<R: Rows + Default> List<R> {
     /// back. True when a lit part did.
     pub fn let_go(&mut self) -> bool {
         self.view.thumb.release();
-        self.resizing = None;
+        self.view.resizing = None;
         let moving = self.view.cancel_move();
         let column = self.view.header.holding();
         self.view.header.release();
@@ -266,7 +256,7 @@ impl<R: Rows + Default> List<R> {
 
     /// Esc during a divider drag: the column takes back the width it had. True when one was held.
     pub fn cancel_resize(&mut self) -> bool {
-        let Some((i, _, width)) = self.resizing.take() else {
+        let Some((i, _, width)) = self.view.resizing.take() else {
             return false;
         };
         self.view.resize_column(i, width);

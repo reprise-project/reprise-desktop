@@ -14,6 +14,7 @@ use reprisekit::controls::listview::{self, Column, Group, ListView, Row};
 use reprisekit::controls::metrics::ControlMetrics;
 use reprisekit::look::Paint;
 use reprisekit::look::widgets::draw_running_progress;
+use reprisekit::pointer::Shape;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
 use reprisekit::theme::{TextUnits, Theme};
@@ -459,6 +460,13 @@ impl Window {
             self.focus_list(true);
         }
         Some(self.took(took))
+    }
+
+    /// The pointer's shape at (`x`, `y`) over the list.
+    pub fn list_shape(&self, x: i32, y: i32, cm: &ControlMetrics) -> Shape {
+        let list = self.list_rect();
+        self.list
+            .shape(&listview::layout(&self.list, list, cm), x, y)
     }
 
     /// A key, if the list takes it.
@@ -976,7 +984,21 @@ mod tests {
         let cm = forms.controls();
         let mut w = Window::new(None);
         w.fit(forms.text.size(CLIENT), forms.text, &cm);
-        w.list.columns[0].width = 300;
+        let lay = listview::layout(&w.list, w.list_rect(), &cm);
+        let edge = lay.header.x + lay.col_w(&w.list.columns[0]);
+        let y = lay.header.y + lay.header.height / 2;
+        assert_eq!(w.list_shape(edge, y, &cm), Shape::ColResize);
+        for ev in [
+            ListInput::Press(edge, y),
+            ListInput::Motion(edge + 86, y),
+            ListInput::Release(edge + 86, y),
+        ] {
+            w.list_pointer(ev, &cm);
+        }
+        assert_eq!(
+            w.list.columns[0].width, 300,
+            "the Name column's divider drags"
+        );
         w.fit((CLIENT.0 - 60, CLIENT.1), forms.text, &cm);
         let narrow: Vec<i32> = w.list.columns.iter().map(|c| c.width).collect();
         assert!(

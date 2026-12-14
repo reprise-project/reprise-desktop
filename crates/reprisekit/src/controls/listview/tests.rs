@@ -706,6 +706,37 @@ fn a_wider_list_holds_its_sideways_scroll_to_the_columns() {
 }
 
 #[test]
+fn a_divider_dragged_through_the_pointer_resizes_its_column_at_the_text_size() {
+    let u = TextUnits::new(22, 11);
+    let cm = ControlMetrics::CLASSIC.grown(u);
+    let mut lv = view(3);
+    let r = Rect::new(0, 0, 400, 100);
+    let lay = layout(&lv, r, &cm);
+    let (edge, y) = (lay.header.x + lay.col_w(&lv.columns[0]), lay.header.y + 2);
+    assert_eq!(lv.shape(&lay, edge, y), Shape::ColResize);
+    assert_eq!(lv.shape(&lay, edge - 20, y), Shape::Default, "on the title");
+    let mut ev = |ev: Input| lv.pointer(ev, &lay, r, false);
+    assert_eq!(ev(Input::Press(edge, y)), Some(Took::Moved));
+    assert_eq!(ev(Input::Motion(edge + 40, y + 30)), Some(Took::Moved));
+    assert_eq!(ev(Input::Motion(edge - 400, y)), Some(Took::Moved));
+    assert_eq!(ev(Input::Motion(edge + 40, y)), Some(Took::Moved));
+    assert_eq!(ev(Input::Release(edge + 40, y)), Some(Took::Same));
+    assert_eq!(ev(Input::Motion(edge + 90, y)), None, "the release lets go");
+    assert_eq!(lv.columns[0].width, 140, "40 px at 200% is 20 at 100%");
+    assert_eq!(lv.columns[1].width, 60);
+    lv.pointer(Input::Press(edge + 40, y), &lay, r, false);
+    lv.pointer(Input::Motion(edge - 400, y), &lay, r, false);
+    assert_eq!(lv.columns[0].width, MIN_COL_W);
+    assert_eq!(
+        lv.shape(&lay, edge, y + 50),
+        Shape::ColResize,
+        "through the drag"
+    );
+    lv.cancel_pointer();
+    assert_eq!(lv.shape(&lay, edge, y + 50), Shape::Default);
+}
+
+#[test]
 fn resizing_a_column_grows_the_total_and_brings_the_hscroll() {
     let mut lv = view(3);
     let r = Rect::new(0, 0, 300, 100);
