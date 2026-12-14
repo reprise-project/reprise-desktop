@@ -779,6 +779,44 @@ fn a_folder_made_in_the_shown_folder_gives_its_tree_node_a_plus() {
     wake_until(&mut ex, &mut ctx, |ex| plus(ex) == Some(false));
 }
 
+#[test]
+fn refresh_gives_an_unopened_subfolder_its_plus_when_it_gains_a_folder_and_takes_it_back() {
+    let top = tempfile::Builder::new()
+        .prefix("tree")
+        .tempdir()
+        .expect("a temp dir");
+    let many = top.path().join("many");
+    std::fs::create_dir(&many).expect("mkdir");
+    let mut ctx = test_ctx();
+    let here = Place::Folder(top.path().to_path_buf());
+    let mut ex = test_explorer(here.clone(), &mut ctx);
+    ex.build_tree(&mut ctx);
+    ex.show(here, &mut ctx);
+    let plus = |ex: &Explorer| {
+        let path = ex.tree_path_of(&Place::Folder(many.clone()))?;
+        ex.tree.node(&path).map(|n| n.has_children)
+    };
+    wake_until(&mut ex, &mut ctx, |ex| plus(ex).is_some());
+    assert_eq!(plus(&ex), Some(false), "many holds no folder yet");
+
+    std::fs::create_dir(many.join("sub")).expect("mkdir");
+    ex.run(Command::Refresh, &mut ctx);
+    wake_until_seen(
+        &mut ex,
+        &mut ctx,
+        |ex| plus(ex) == Some(true),
+        |ex| format!("many's plus {:?}", plus(ex)),
+    );
+    std::fs::remove_dir(many.join("sub")).expect("rmdir");
+    ex.run(Command::Refresh, &mut ctx);
+    wake_until_seen(
+        &mut ex,
+        &mut ctx,
+        |ex| plus(ex) == Some(false),
+        |ex| format!("many's plus {:?}", plus(ex)),
+    );
+}
+
 /// A Folders node expanded beside the shown folder follows a subfolder or compressed folder made
 /// or removed outside the window; collapsing it stops its watch.
 #[test]

@@ -192,12 +192,7 @@ impl Explorer {
     ) -> impl FnOnce() -> Kids + Send + 'static {
         let known: Vec<Place> = tree
             .node(path)
-            .map(|n| {
-                n.children
-                    .iter()
-                    .map(|c| places[c.id as usize].clone())
-                    .collect()
-            })
+            .map(|n| foldertree::read_children(n, places).cloned().collect())
             .unwrap_or_default();
         let world = foldertree::World {
             targets_only: places.targets_only,
@@ -416,17 +411,17 @@ impl Explorer {
         foldertree::path_of(&self.tree, &self.tree_places, place, &self.drive_mounts)
     }
 
-    /// Reads the children of every opened node standing for `place` again, off the loop as
-    /// [`Explorer::fill_node`] reads: [`Explorer::tree_follow`] only fills a node whose children
-    /// are still empty. A read of a node still in flight may predate the change, so that node is
-    /// read again once it lands.
+    /// Reads the children of the nodes [`foldertree::refill_paths`] gives for `place` again, off
+    /// the loop as [`Explorer::fill_node`] reads: [`Explorer::tree_follow`] only fills a node whose
+    /// children are still empty. A read of a node still in flight may predate the change, so that
+    /// node is read again once it lands.
     pub fn refill_tree_node(&mut self, place: &Place, ctx: &mut Ctx) {
-        for at in foldertree::refill_paths(&self.tree, &self.tree_places, place) {
+        for (at, place) in foldertree::refill_paths(&self.tree, &self.tree_places, place) {
             // Filling one node can move another ([`Explorer::refollow`]).
-            let Some(path) = foldertree::landing(&self.tree, &self.tree_places, place, &at) else {
+            let Some(path) = foldertree::landing(&self.tree, &self.tree_places, &place, &at) else {
                 continue;
             };
-            if let Some(f) = self.filling.iter_mut().find(|f| f.is(place, &path)) {
+            if let Some(f) = self.filling.iter_mut().find(|f| f.is(&place, &path)) {
                 f.again = true;
                 continue;
             }

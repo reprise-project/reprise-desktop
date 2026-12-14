@@ -462,11 +462,7 @@ pub fn fill(
     let Some(node) = tree.node(&path) else {
         return false;
     };
-    let known: Vec<&Place> = node
-        .children
-        .iter()
-        .map(|n| &places[n.id as usize])
-        .collect();
+    let known: Vec<&Place> = read_children(node, places).collect();
     let specials = crate::place::user_dirs().special_folders();
     let kids = read_kids(
         &places[node.id as usize],
@@ -476,6 +472,14 @@ pub fn fill(
         &specials,
     );
     fill_with(tree, places, path, kids, inp, icons)
+}
+
+/// The places of `node`'s children whose own children were read, which a new read of `node`
+/// passes to [`read_kids`] as known: every other child is asked for its + again.
+pub fn read_children<'a>(node: &'a Node, places: &'a [Place]) -> impl Iterator<Item = &'a Place> {
+    (node.children.iter())
+        .filter(|c| !c.children.is_empty())
+        .map(|c| &places[c.id as usize])
 }
 
 /// The children of the places a walk fills ([`to_fill`]), read ahead for [`follow_with`].
@@ -1018,18 +1022,28 @@ fn child_index(tree: &TreeView, places: &[Place], path: &[usize], want: &Place) 
         .position(|n| places.get(n.id as usize) == Some(want))
 }
 
-/// The nodes standing for `place` whose children are worth reading again: a folder renamed, made
-/// or deleted in the view changes them. Only an opened node (with children, or read empty)
-/// qualifies; an unopened one fills correctly when opened.
-pub fn refill_paths(tree: &TreeView, places: &[Place], place: &Place) -> Vec<Vec<usize>> {
-    let opened = |p: &Vec<usize>| {
-        tree.node(p)
-            .is_some_and(|n| !(n.children.is_empty() && n.has_children))
-    };
-    paths_of(tree, places, place)
-        .into_iter()
-        .filter(opened)
-        .collect()
+/// The nodes to read again, each with its place, once a folder renamed, made or deleted in the
+/// view changed `place`'s subfolders: each opened node (with children, or read empty) standing for
+/// `place`. An unopened one fills correctly when opened, so its parent is read instead, which asks
+/// for its + again.
+pub fn refill_paths(tree: &TreeView, places: &[Place], place: &Place) -> Vec<(Vec<usize>, Place)> {
+    let mut out: Vec<(Vec<usize>, Place)> = Vec::new();
+    for path in paths_of(tree, places, place) {
+        let unopened = tree
+            .node(&path)
+            .is_some_and(|n| n.children.is_empty() && n.has_children);
+        let at = match path.split_last() {
+            Some((_, parent)) if unopened => parent.to_vec(),
+            _ => path,
+        };
+        if at.is_empty() || out.iter().any(|(p, _)| *p == at) {
+            continue;
+        }
+        if let Some(of) = place_of(tree, places, &at) {
+            out.push((at, of));
+        }
+    }
+    out
 }
 
 /// The places whose nodes [`follow_with`] fills on its way to `place`: from the first one not yet
@@ -1478,7 +1492,7 @@ mod tests {
 
         std::fs::create_dir(home.path().join("a")).expect("mkdir a");
         let here = Place::Folder(home.path().to_path_buf());
-        let [path] = &refill_paths(&tree, &places, &here)[..] else {
+        let [(path, _)] = &refill_paths(&tree, &places, &here)[..] else {
             panic!("one opened node");
         };
         let path = path.clone();

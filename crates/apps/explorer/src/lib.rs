@@ -95,7 +95,6 @@ use reprisekit::controls::taskpane::TaskPane;
 use reprisekit::controls::toolbar::ToolBar;
 use reprisekit::controls::treeview::{Style, TreeView};
 use reprisekit::icontheme::ListingIcons;
-use reprisekit::look::widgets::item;
 use reprisekit::pointer::DoubleClick;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
@@ -3973,11 +3972,8 @@ impl App for Lazy {
         }
         ex.main_size = ctx.size;
         ex.status.grip = !ctx.maximized;
-        // The tree greys its selection without the keyboard in every look; the file list greys
-        // its only in a look that boxes its items.
-        let boxed = item::boxed(&ctx.theme.paint());
         ex.tree.inactive = ex.focus != Focus::Tree || !ex.keyboard;
-        ex.sv.inactive = boxed && ex.focus != Focus::View;
+        ex.sv.inactive = ex.focus != Focus::View;
         // Thumbnails follow the view's scroll and size, which every frame shows.
         ex.request_thumbs(ctx);
         window::draw(ex, c, ctx);
