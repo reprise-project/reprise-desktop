@@ -39,6 +39,15 @@ const DARK_ROW_HOT: LightBox = items::opaque(0x52798C, (0x485157, 0x41494F), (0x
 const DARK_SELECTED: LightBox = items::opaque(0x2F9AC9, (0x25506A, 0x1F465D), (0x214B63, 0x1A3F55));
 const DARK_SELECTED_HOT: LightBox =
     items::opaque(0x52B8E6, (0x2F6383, 0x285875), (0x2A5D7C, 0x23516D));
+/// The focus alone: [`DARK_SELECTED_HOT`]'s outline round a faint line, nothing inside.
+const DARK_FOCUS: LightBox = LightBox {
+    outline: (Color::rgb(0x52, 0xB8, 0xE6), 255),
+    line: Some((
+        (Color::rgb(0xFF, 0xFF, 0xFF), 24),
+        (Color::rgb(0xFF, 0xFF, 0xFF), 24),
+    )),
+    ..FOCUS
+};
 
 const BOXES: Boxes = Boxes {
     hot: HOT,
@@ -48,7 +57,7 @@ const BOXES: Boxes = Boxes {
     selected_dim: SELECTED_DIM,
     focus: FOCUS,
     pressed: PRESSED,
-    remap_focus_and_held: false,
+    remap_held: false,
 };
 
 const DARK_BOXES: Boxes = Boxes {
@@ -57,9 +66,9 @@ const DARK_BOXES: Boxes = Boxes {
     selected: DARK_SELECTED,
     selected_hot: DARK_SELECTED_HOT,
     selected_dim: items::DARK_SELECTED_DIM,
-    focus: FOCUS,
+    focus: DARK_FOCUS,
     pressed: PRESSED,
-    remap_focus_and_held: true,
+    remap_held: true,
 };
 
 fn boxes(mode: Mode) -> &'static Boxes {
@@ -303,6 +312,25 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    /// Dark mode's focus alone is a cyan outline well lighter than a dark list's face.
+    #[test]
+    fn the_dark_focus_outline_is_light_cyan() {
+        let lum = |p: u32| [16, 8, 0].map(|sh| (p >> sh) & 0xFF).iter().sum::<u32>();
+        for d in [1, 2] {
+            let c = frame(Mode::Dark, Part::ListItem, State::Focused, d);
+            let outline = c.get(c.width as i32 / 2, 0);
+            assert_eq!(outline >> 24, 0xFF, "the outline is opaque at {d}");
+            assert!(
+                lum(outline) > 3 * 0x35 + 240,
+                "outline {outline:08X} is light at {d}"
+            );
+            assert!(
+                outline & 0xFF > (outline >> 16 & 0xFF) + 80,
+                "outline {outline:08X} is cyan at {d}"
+            );
         }
     }
 

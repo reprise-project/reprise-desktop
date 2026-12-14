@@ -26,6 +26,9 @@ const DOTS: [(i32, i32); 6] = [(6, 0), (3, 3), (6, 3), (0, 6), (3, 6), (6, 6)];
 const DOT_RADIUS: f64 = 0.5;
 pub const GRIP_LIGHT: Color = Color::rgb(0xFF, 0xFF, 0xFF);
 pub const GRIP_SHADE: Color = Color::rgb(0xAC, 0xAD, 0xAD);
+/// Dark Glass's dots: lit and shaded the same way, both well lighter than its bar's face.
+const DARK_GRIP_LIGHT: Color = Color::rgb(0xB4, 0xB5, 0xB5);
+const DARK_GRIP_SHADE: Color = Color::rgb(0x76, 0x77, 0x77);
 
 pub fn parts(d: i32) -> [(Part, PartImage); 3] {
     let mut a = Canvas::new(BAR_W as u32, BAR_H as u32);
@@ -46,16 +49,18 @@ pub fn parts(d: i32) -> [(Part, PartImage); 3] {
     [
         (Part::StatusBar, bar),
         (Part::StatusPane, pane),
-        (Part::SizeBox, size_grip(d)),
+        (Part::SizeBox, size_grip(GRIP_LIGHT, GRIP_SHADE, d)),
     ]
 }
 
-fn size_grip(d: i32) -> PartImage {
+/// Dark Glass's [`Part::SizeBox`], drawn in its own greys instead of remapped.
+pub fn dark_size_grip(d: i32) -> PartImage {
+    size_grip(DARK_GRIP_LIGHT, DARK_GRIP_SHADE, d)
+}
+
+fn size_grip(lit: Color, shaded: Color, d: i32) -> PartImage {
     let k = f64::from(d);
-    let shade = [
-        (0.0, premul(GRIP_LIGHT, 255)),
-        (1.0, premul(GRIP_SHADE, 255)),
-    ];
+    let shade = [(0.0, premul(lit, 255)), (1.0, premul(shaded, 255))];
     let frame = shape::draw(GRIP, GRIP, d, |x, y| {
         let (cx, cy) = (centre(x as i32, d), centre(y as i32, d));
         DOTS.iter()
@@ -74,7 +79,6 @@ fn size_grip(d: i32) -> PartImage {
 
 #[cfg(test)]
 mod tests {
-    use crate::glass::dark::remap_part;
     use crate::interface::Interface;
     use crate::interfaces::theme_for;
     use crate::look::styled::fixture::doubles_at_paint_scale_2;
@@ -185,6 +189,36 @@ mod tests {
         }
     }
 
+    /// In dark Glass each dot is lit at its upper left and shaded to its lower right, both
+    /// well lighter than the bar's face.
+    #[test]
+    fn the_dark_glass_size_grip_reads_on_the_bar_face() {
+        let theme = crate::interfaces::theme_with(
+            Interface::Glass,
+            crate::blue::Variant::default(),
+            true,
+            &crate::glass::Settings::default(),
+        );
+        let p = theme.paint();
+        let mut c = Canvas::new(300, H as u32);
+        let r = Rect::new(0, 0, 300, H);
+        draw_bar(&mut c, &p, r);
+        draw_grip(&mut c, &p, r, Rect::new(283, 3, 16, 16));
+        let face = c.get(297, 21);
+        for (ox, oy, what) in [
+            (296, 19, "the corner dot"),
+            (296, 13, "the top dot"),
+            (290, 19, "the left dot"),
+        ] {
+            let (lit, shade) = (c.get(ox, oy), c.get(ox + 1, oy + 1));
+            assert!(light(lit) > light(shade), "{what}: lit at its upper left");
+            assert!(
+                light(shade) > light(face) + 3 * 0x30,
+                "{what}: shade {shade:08X} over the face {face:08X}"
+            );
+        }
+    }
+
     #[test]
     fn a_glass_status_bar_and_grip_double_at_paint_scale_2() {
         assert!(doubles_at_paint_scale_2(
@@ -279,7 +313,11 @@ mod tests {
         let cases = [(1, false), (2, false), (1, true), (2, true)];
         let got: Vec<_> = cases
             .map(|(d, dark)| {
-                let g = if dark { remap_part(grip(d)) } else { grip(d) };
+                let g = if dark {
+                    super::dark_size_grip(d)
+                } else {
+                    grip(d)
+                };
                 (format!("{d} dark={dark}"), fnv(&g.atlas))
             })
             .into();

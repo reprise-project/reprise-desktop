@@ -803,6 +803,7 @@ fn build_at(s: &Settings, scale: i32) -> crate::style::Style {
             .with_painted(Part::PlacesTile, move || items::dark_places(scale))
             .with_painted(Part::ListItem, move || items::dark_items(scale))
             .with_painted(Part::EditBorder, move || fields::dark_field(scale))
+            .with_painted(Part::SizeBox, move || statusbar::dark_size_grip(scale))
             .with_dimmed_on_selection(DARK_DIMMED_ON_SELECTION)
     } else {
         style
@@ -1610,7 +1611,11 @@ mod tests {
             .filter(|&p| {
                 !matches!(
                     p,
-                    Part::ProgressChunk | Part::ProgressGlint | Part::ShareChunk | Part::EditBorder
+                    Part::ProgressChunk
+                        | Part::ProgressGlint
+                        | Part::ShareChunk
+                        | Part::EditBorder
+                        | Part::SizeBox
                 )
             });
         for part in controls {

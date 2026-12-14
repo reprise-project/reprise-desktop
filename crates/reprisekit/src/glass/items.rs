@@ -67,6 +67,13 @@ const FOCUS: LightBox = LightBox {
     radius: 3.0,
     fade: Fade::Ring,
 };
+/// The focus alone on a dark list: the blue of [`DARK_SELECTED_HOT`]'s outline round a faint
+/// line, nothing inside.
+const DARK_FOCUS: LightBox = LightBox {
+    outline: ink(0x5E9DE8, 255),
+    line: Some((ink(0xFFFFFF, 24), ink(0xFFFFFF, 24))),
+    ..FOCUS
+};
 
 const fn glassy(outline: (u32, u8), line: (u32, u32, u8), fill: (u32, u32, u8)) -> LightBox {
     LightBox {
@@ -168,8 +175,8 @@ const BOX_W: i32 = 10;
 const BOX_H: i32 = 70;
 const BOX_GRID: Insets = Insets::new(4, 4, 4, 4);
 
-/// A look's item boxes, one per state. With `remap_focus_and_held`, `focus` and `pressed` are
-/// light boxes drawn through the dark remap.
+/// A look's item boxes, one per state. With `remap_held`, `pressed` is a light box drawn
+/// through the dark remap.
 pub(super) struct Boxes {
     /// A places tile under the pointer.
     pub hot: LightBox,
@@ -180,7 +187,7 @@ pub(super) struct Boxes {
     pub selected_dim: LightBox,
     pub focus: LightBox,
     pub pressed: LightBox,
-    pub remap_focus_and_held: bool,
+    pub remap_held: bool,
 }
 
 const LIGHT: Boxes = Boxes {
@@ -191,20 +198,21 @@ const LIGHT: Boxes = Boxes {
     selected_dim: SELECTED_DIM,
     focus: FOCUS,
     pressed: PRESSED,
-    remap_focus_and_held: false,
+    remap_held: false,
 };
 
 /// Dark Glass's boxes: the remap turns the light blue boxes into near-black ones alike, so
-/// the lit and selected boxes take their own blues, each lighter and bluer than the last.
+/// the lit and selected boxes take their own blues, each lighter and bluer than the last, and
+/// the focus alone a light blue outline.
 const DARK: Boxes = Boxes {
     hot: DARK_HOT,
     row_hot: DARK_ROW_HOT,
     selected: DARK_SELECTED,
     selected_hot: DARK_SELECTED_HOT,
     selected_dim: DARK_SELECTED_DIM,
-    focus: FOCUS,
+    focus: DARK_FOCUS,
     pressed: PRESSED,
-    remap_focus_and_held: true,
+    remap_held: true,
 };
 
 impl Boxes {
@@ -212,11 +220,11 @@ impl Boxes {
         panel::light_box(b, BOX_W, BOX_H, d)
     }
 
-    /// The focus ring's or the held tile's box `b`.
-    fn focus_or_held(&self, b: &LightBox, d: i32) -> Canvas {
-        match self.remap_focus_and_held {
-            true => remapped(b, d),
-            false => self.lit(b, d),
+    /// The held tile's box.
+    fn held(&self, d: i32) -> Canvas {
+        match self.remap_held {
+            true => remapped(&self.pressed, d),
+            false => self.lit(&self.pressed, d),
         }
     }
 
@@ -228,7 +236,7 @@ impl Boxes {
                 (self.lit(&self.selected, d), State::Checked),
                 (self.lit(&self.selected_hot, d), State::CheckedHot),
                 (self.lit(&self.selected_dim, d), State::Inactive),
-                (self.focus_or_held(&self.focus, d), State::Focused),
+                (self.lit(&self.focus, d), State::Focused),
             ],
             d,
         )
@@ -241,7 +249,7 @@ impl Boxes {
                 (self.lit(&self.hot, d), State::Hot),
                 (self.lit(&self.selected, d), State::Checked),
                 (self.lit(&self.selected_hot, d), State::CheckedHot),
-                (self.focus_or_held(&self.pressed, d), State::Pressed),
+                (self.held(d), State::Pressed),
             ],
             d,
         )
@@ -328,7 +336,7 @@ fn remapped(b: &LightBox, d: i32) -> Canvas {
     c
 }
 
-/// Dark Glass's list items ([`DARK`]); the focus ring keeps its remapped box.
+/// Dark Glass's list items ([`DARK`]).
 pub fn dark_items(d: i32) -> PartImage {
     DARK.items(d)
 }
@@ -1185,18 +1193,26 @@ mod tests {
         }
     }
 
-    /// The dark rows' focus ring is the light one remapped.
+    /// A dark list's focus alone is a blue outline well lighter than the list, round the list's
+    /// own face.
     #[test]
-    fn dark_glass_rings_rows_with_the_remapped_box() {
+    fn a_dark_focus_outline_reads_on_the_list() {
+        let lum = |p: u32| [16, 8, 0].map(|sh| (p >> sh) & 0xFF).iter().sum::<u32>();
+        let blue = |p: u32| (p & 0xFF) as i32 - ((p >> 16) & 0xFF) as i32;
         for d in [1, 2] {
-            let dark = super::dark_items(d);
-            let light = crate::glass::dark::remap_part(super::parts(d)[0].1.clone());
-            assert_eq!(dark.atlas.height, light.atlas.height, "five boxes at {d}");
-            let rows = |img: &crate::style::PartImage| -> Vec<u32> {
-                let from = (4 * super::BOX_H * d * img.atlas.width as i32) as usize;
-                img.atlas.pixels[from..].to_vec()
-            };
-            assert_eq!(rows(&dark), rows(&light), "focus box at {d}");
+            let rows = rows_in(&dark_glass(), d);
+            let list = rows[0].get(60 * d, 10 * d);
+            let outline = rows[5].get(60 * d, 0);
+            assert!(
+                lum(outline) > lum(list) + 240,
+                "outline {outline:08X} over the list {list:08X} at {d}"
+            );
+            assert!(blue(outline) > 80, "outline {outline:08X} is blue at {d}");
+            let inside = rows[5].get(60 * d, 10 * d);
+            assert!(
+                lum(inside).abs_diff(lum(list)) <= 12,
+                "inside {inside:08X} keeps the list {list:08X} at {d}"
+            );
         }
     }
 

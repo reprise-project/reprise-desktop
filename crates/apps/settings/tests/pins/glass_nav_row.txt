@@ -18,8 +18,8 @@ Dark Taskbar and Windows @1 33e8e5a370c37eb1
 Dark Taskbar and Windows @2 5332e12b2c452660
 Dark Display and Sound @1 31ba12bcfbf44361
 Dark Display and Sound @2 0d1dcfdc45c27278
-Dark Devices @1 60c5d6446cf1c20f
-Dark Devices @2 51ebfc87400e3de4
+Dark Devices @1 5d128bd85f46690b
+Dark Devices @2 0ef7529246eb9858
 Dark Accessibility @1 bbe74bc75e5109ba
 Dark Accessibility @2 0c8fdae4123eb3ff
 Dark Network @1 82d3b13c745cf37b
