@@ -155,6 +155,15 @@ impl Choose {
         Self::quit()
     }
 
+    /// The chooser laid out in the window's client, which the work area may hold shorter than
+    /// the box.
+    fn layout(&mut self, ctx: &Ctx) -> openwith::Layout {
+        self.ow.room = Some(ctx.size.1);
+        let forms = ctx.forms();
+        self.ow
+            .layout(&ctx.text, forms.fonts.size_px, (0, 0), &forms.controls())
+    }
+
     fn quit() -> Reply {
         Reply {
             quit: true,
@@ -208,12 +217,7 @@ impl App for Choose {
             }
             ev if !armed(&mut self.arm, &ev, Instant::now()) => return Reply::none(),
             ev => {
-                let lay = self.ow.layout(
-                    &ctx.text,
-                    ctx.forms().fonts.size_px,
-                    (0, 0),
-                    &ctx.forms().controls(),
-                );
+                let lay = self.layout(ctx);
                 self.input_state
                     .event(&mut self.ow, &lay, &ev, &ctx.theme.metrics)
             }
@@ -228,9 +232,7 @@ impl App for Choose {
 
     fn draw(&mut self, _win: WinId, c: &mut Canvas, ctx: &Ctx) {
         let px = ctx.forms().fonts.size_px;
-        let lay = self
-            .ow
-            .layout(&ctx.text, px, (0, 0), &ctx.forms().controls());
+        let lay = self.layout(ctx);
         let rows: Vec<Option<&Canvas>> = self.row_icons.iter().map(Option::as_ref).collect();
         self.ow.draw(
             c,
@@ -268,12 +270,7 @@ impl repriseapp::Extended for Choose {
     }
 
     fn access(&mut self, _win: WinId, tree: &mut Tree, ctx: &Ctx) {
-        let lay = self.ow.layout(
-            &ctx.text,
-            ctx.forms().fonts.size_px,
-            (0, 0),
-            &ctx.forms().controls(),
-        );
+        let lay = self.layout(ctx);
         self.ow.access(tree, &lay);
     }
 }
@@ -571,6 +568,45 @@ mod tests {
             reply.size,
             Some(want),
             "the fixed chooser asks for its 200% size"
+        );
+    }
+
+    #[test]
+    fn a_chooser_held_short_by_the_work_area_keeps_ok_and_cancel_inside() {
+        let input = Input {
+            choices: (0..20).map(|i| format!("app{i}")).collect(),
+            ..Default::default()
+        };
+        let mut app = Choose {
+            ow: chooser(&input, &[], None),
+            default: None,
+            input,
+            apps: Vec::new(),
+            icon: None,
+            row_icons: Vec::new(),
+            icons: IconCache::new(reprisekit::icontheme::IconTheme::load("hicolor", &[])),
+            updates: None,
+            pending: Arc::new(Mutex::new(Vec::new())),
+            input_state: ChooserInput::default(),
+            out: Arc::new(Mutex::new(Output::default())),
+            arm: Arm::default(),
+        };
+        let ctx = crate::dialog::test_ctx(125);
+        let (w, h) = openwith::client(&ctx.forms().controls());
+        let ctx = ctx.with_size((w, h - 41));
+        let lay = app.layout(&ctx);
+        for (r, what) in [
+            (lay.ok, "OK"),
+            (lay.cancel, "Cancel"),
+            (lay.check, "the box"),
+        ] {
+            assert!(r.bottom() <= h - 41, "{what} ends inside the client: {r:?}");
+        }
+        let full = app.layout(&ctx.with_size((w, h)));
+        assert_eq!(
+            full.ok.bottom() - lay.ok.bottom(),
+            41,
+            "the list gives up the 41 px"
         );
     }
 

@@ -84,11 +84,12 @@ pub fn draw_at(
         c.blit_over(r.x + (r.width - w) / 2, r.y + (r.height - h) / 2, &pic);
     } else if let (Some(r), Some(ic)) = (layout.icon, icon) {
         let r = r.scaled(s);
-        c.blit_over(
+        let at = (
             r.x + (r.width - ic.width as i32) / 2,
             r.y + (r.height - ic.height as i32) / 2,
-            ic,
         );
+        let ic = reprisekit::icon::on_canvas(ic, &c, at, cs.button_text, s);
+        c.blit_over(at.0, at.1, &ic);
     }
     if let Some(r) = layout
         .icon

@@ -308,14 +308,23 @@ fn held_as_rest(img: PartImage) -> PartImage {
     copy_frame(img, rest, held)
 }
 
-/// `img` with its Disabled frame replaced by its Normal one, for parts whose greyed art is too
-/// pale for the recolouring to find, so the resting outline and glyph take the greyed inks.
-fn greyed_as_rest(img: PartImage) -> PartImage {
-    let at = |state| img.states.iter().position(|&s| s == state);
-    match (at(State::Normal), at(State::Disabled)) {
-        (Some(rest), Some(greyed)) => copy_frame(img, rest, greyed),
-        _ => img,
+/// `img` with each Disabled frame replaced by the Normal one of the same check, for parts whose
+/// greyed art is too pale for the recolouring to find, so the resting outline and glyph take the
+/// greyed inks.
+fn greyed_as_rest(mut img: PartImage) -> PartImage {
+    let check = |i: usize| img.checks.get(i).copied();
+    let pairs: Vec<(usize, usize)> = (0..img.states.len())
+        .filter(|&i| img.states[i] == State::Disabled)
+        .filter_map(|greyed| {
+            let rest = (0..img.states.len())
+                .find(|&i| img.states[i] == State::Normal && check(i) == check(greyed))?;
+            Some((rest, greyed))
+        })
+        .collect();
+    for (rest, greyed) in pairs {
+        img = copy_frame(img, rest, greyed);
     }
+    img
 }
 
 /// `img` with its Hot and Checked frames' top and bottom design rows cleared, so the crumb field's
@@ -413,6 +422,7 @@ pub(super) fn recolorer(c: Contrast) -> Recolor {
                 | Part::PictureStep
                 | Part::RibbonKeyTip
                 | Part::MenuRadioMark
+                | Part::Radio
                 | Part::SlideShow => greyed_as_rest(img),
                 _ => img,
             };
@@ -2586,6 +2596,52 @@ mod tests {
         assert!(
             faint.is_empty(),
             "a greyed dot reads at 3:1 on its well: {faint:#?}"
+        );
+    }
+
+    #[test]
+    fn a_greyed_radio_and_check_box_show_every_side_at_3_to_1_on_the_face() {
+        use crate::style::Check;
+        let mut faint = Vec::new();
+        for look in [Style::Glass, Style::Onyx] {
+            for c in Contrast::ALL {
+                let cs = c.colors();
+                for d in [1, 2] {
+                    let st = crate::glass::style(&Settings {
+                        style: look,
+                        contrast: Some(c),
+                        ..Settings::default()
+                    })
+                    .at_scale(d);
+                    for part in [Part::Radio, Part::CheckBox] {
+                        let mut cv = Canvas::with_scale(13, 13, d);
+                        let r = cv.bounds();
+                        cv.fill_rect(r, cs.button_face);
+                        st.draw_check(&mut cv, r, part, Check::Unchecked, State::Disabled, 1);
+                        let (n, mid) = (13 * d as usize, 13 * d as usize / 2);
+                        let at = |x: usize, y: usize| {
+                            let p = cv.pixels[y * n + x];
+                            Color::rgb((p >> 16) as u8, (p >> 8) as u8, p as u8)
+                                .contrast(cs.button_face)
+                        };
+                        let band = 2 * d as usize;
+                        let sides = [
+                            (0..band).map(|y| at(mid, y)).fold(1.0, f64::max),
+                            (n - band..n).map(|y| at(mid, y)).fold(1.0, f64::max),
+                            (0..band).map(|x| at(x, mid)).fold(1.0, f64::max),
+                            (n - band..n).map(|x| at(x, mid)).fold(1.0, f64::max),
+                        ];
+                        let ratio = sides.into_iter().fold(f64::INFINITY, f64::min);
+                        if ratio < 3.0 {
+                            faint.push(format!("{look:?} {} {part:?} @{d}: {ratio:.2}", c.name()));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(
+            faint.is_empty(),
+            "a greyed radio's circle and check box's border read at 3:1 on the face: {faint:#?}"
         );
     }
 }
