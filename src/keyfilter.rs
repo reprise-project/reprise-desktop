@@ -141,9 +141,9 @@ pub struct Key {
     /// other key.
     pub modifier: Option<u32>,
     pub right_shift: bool,
-    /// Left Shift or left Alt, which with Num Lock make the MouseKeys
-    /// shortcut.
-    pub left: bool,
+    /// The `MOD_*` bit of a left Shift or left Alt, which with Num Lock make the MouseKeys
+    /// shortcut; read at the key's first level when a `grp:` option made it a layout switch.
+    pub left: Option<u32>,
     pub num_lock: bool,
     /// H with Super and Alt held and no other modifier: the High Contrast shortcut.
     pub high_contrast: bool,
@@ -175,6 +175,9 @@ pub struct Effects {
     pub accept: Vec<u32>,
     pub notice: Option<Notice>,
     pub mods_changed: bool,
+    /// The key finished the MouseKeys or High Contrast shortcut: the modifiers held for it make
+    /// no chord of their own.
+    pub chord_taken: bool,
 }
 
 /// The filter's state; it keeps its own copy of the settings, since it
@@ -373,8 +376,7 @@ impl KeyFilter {
         if !self.down.contains(&k.code) {
             self.down.push(k.code);
         }
-        if k.left
-            && let Some(bit) = k.modifier
+        if let Some(bit) = k.left
             && !self.left_down.iter().any(|l| l.0 == k.code)
         {
             self.left_down.push((k.code, bit));
@@ -414,6 +416,7 @@ impl KeyFilter {
     fn chord_taken(&mut self, code: u32, now: u64, fx: &mut Effects) {
         self.shift_run = (0, now);
         self.eaten = Some(code);
+        fx.chord_taken = true;
         if !self.cfg.sticky_keys {
             return;
         }
@@ -558,6 +561,9 @@ pub struct KeyAids {
     /// Where each key SlowKeys holds came from, so its accepted press comes back under that
     /// source.
     held_from: Vec<(u32, InputSource)>,
+    /// A modifier key that went down as something else (a `grp:` option's layout switch), and
+    /// the layout before it: a shortcut taken while it is down puts that layout back.
+    switched: Option<(u32, u32)>,
 }
 
 impl State {
@@ -583,11 +589,29 @@ impl State {
     /// is swallowed: the caller routes nothing and the keyboard's xkb
     /// state skips it too. True: route it, then call `aids_after_key`.
     pub fn aids_key(&mut self, code: u32, k: &KeyPress) -> bool {
+        let modifier = k.syms.iter().find_map(|&s| modifier_key(s));
+        let group_switch = k
+            .syms
+            .iter()
+            .any(|s| (KEY_ISO_Next_Group..=KEY_ISO_Last_Group_Lock).contains(s));
+        // StickyKeys still sees the layout switch, so only the shortcuts read its first level.
+        let first_level = (modifier.is_none() && group_switch)
+            .then(|| self.first_level_modifier(code))
+            .flatten();
+        if k.pressed && first_level.is_some() {
+            self.key_input.aids.switched = Some((code, self.active_layout()));
+        }
+        if !k.pressed && self.key_input.aids.switched.is_some_and(|s| s.0 == code) {
+            self.key_input.aids.switched = None;
+        }
         let key = Key {
             code,
-            modifier: k.syms.iter().find_map(|&s| modifier_key(s)).map(|m| m.1),
+            modifier: modifier.map(|m| m.1),
             right_shift: k.syms.contains(&KEY_Shift_R),
-            left: k.syms.iter().any(|&s| s == KEY_Shift_L || s == KEY_Alt_L),
+            left: modifier
+                .or(first_level)
+                .filter(|m| m.0 == KEY_Shift_L || m.0 == KEY_Alt_L)
+                .map(|m| m.1),
             num_lock: k.syms.contains(&KEY_Num_Lock),
             high_contrast: k.mods == MOD_LOGO | MOD_ALT
                 && (k.lower.contains(&KEY_h) || k.place == Some(KEY_h))
@@ -603,6 +627,14 @@ impl State {
         }
         let (verdict, fx) = self.key_input.aids.filter.key(key, now);
         self.key_input.aids.resync |= fx.mods_changed;
+        if fx.chord_taken {
+            self.key_input.chord.spoil();
+            if let Some((_, layout)) = self.key_input.aids.switched.take()
+                && layout != self.active_layout()
+            {
+                self.set_layout(layout);
+            }
+        }
         self.aids_effects(fx);
         self.arm_aids();
         if verdict == Verdict::Swallow {
@@ -636,12 +668,29 @@ impl State {
         }
     }
 
+    /// The modifier key `code` is at its first level, for a key the keys held made a layout
+    /// switch: with a `grp:` option the second of left Alt and left Shift is one.
+    fn first_level_modifier(&mut self, code: u32) -> Option<(u32, u32)> {
+        let keyboard = self.seat.get_keyboard()?;
+        keyboard.with_xkb_state(self, |ctx| {
+            let x = ctx.xkb().lock().unwrap();
+            // SAFETY: the state is only read; no reference to it outlives the lock.
+            let state = unsafe { x.state() };
+            let code = Keycode::new(code);
+            let layout = state.key_get_layout(code);
+            let keymap = state.get_keymap();
+            let syms = keymap.key_get_syms_by_level(code, layout, 0);
+            syms.iter().find_map(|s| modifier_key(s.raw()))
+        })
+    }
+
     /// Lock mode, the session leaving the seat or the lock screen begins: the aids forget every key
     /// they hold and what StickyKeys latched and locked, on the seat's keyboard too. Clients hear
     /// no release from this; the seat sends its own.
     pub fn aids_reset(&mut self) {
         let aids = &mut self.key_input.aids;
         aids.held_from.clear();
+        aids.switched = None;
         if aids.filter.reset() {
             self.sync_aids();
             self.redraw_taskbars();
@@ -884,7 +933,7 @@ mod tests {
             code,
             modifier,
             right_shift: code == RSHIFT,
-            left: code == LSHIFT || code == ALT,
+            left: modifier.filter(|_| code == LSHIFT || code == ALT),
             num_lock: code == NUMLOCK,
             high_contrast: false,
             pressed,
@@ -1524,6 +1573,85 @@ mod tests {
             (1, 1, 1),
             "de, and the client hears it"
         );
+    }
+
+    const EV_LEFTALT: u32 = 56;
+    const EV_NUMLOCK: u32 = 69;
+
+    fn two_layouts(options: &str) -> crate::harness::Harness {
+        let config = crate::config::Config::parse(&format!(
+            "[keyboard]\nlayout = \"us,de\"\noptions = \"{options}\"\n"
+        ))
+        .expect("the config");
+        let mut h = crate::harness::Harness::with_config(config);
+        h.state.apply_keyboard();
+        h.output("TEST-1", 1024, 768);
+        h
+    }
+
+    fn press_mouse_keys_shortcut(h: &mut crate::harness::Harness, first: u32, second: u32) {
+        for (code, down) in [
+            (first, true),
+            (second, true),
+            (EV_NUMLOCK, true),
+            (EV_NUMLOCK, false),
+            (second, false),
+            (first, false),
+        ] {
+            h.key(code, down);
+        }
+    }
+
+    #[test]
+    fn the_mouse_keys_shortcut_asks_and_keeps_the_layout() {
+        for options in ["", "grp:alt_shift_toggle"] {
+            for (first, second) in [(EV_LEFTALT, EV_LEFTSHIFT), (EV_LEFTSHIFT, EV_LEFTALT)] {
+                let mut h = two_layouts(options);
+                press_mouse_keys_shortcut(&mut h, first, second);
+                let case = format!("options {options:?}, key {first} first");
+                let top = h.state.dialogs.views.last();
+                assert_eq!(
+                    top.map(|v| v.dialog.title.as_str()),
+                    Some("MouseKeys"),
+                    "{case}"
+                );
+                assert_eq!(h.state.active_layout(), 0, "{case}: us stays");
+                assert_eq!(h.state.key_input.layouts.current, 0, "{case}");
+            }
+        }
+    }
+
+    #[test]
+    fn an_alt_shift_tap_after_the_mouse_keys_shortcut_switches_the_layout() {
+        let mut h = two_layouts("");
+        press_mouse_keys_shortcut(&mut h, EV_LEFTALT, EV_LEFTSHIFT);
+        for (code, down) in [
+            (EV_LEFTALT, true),
+            (EV_LEFTSHIFT, true),
+            (EV_LEFTSHIFT, false),
+            (EV_LEFTALT, false),
+        ] {
+            h.key(code, down);
+        }
+        assert_eq!(h.state.active_layout(), 1, "de");
+    }
+
+    #[test]
+    fn a_latched_alt_then_shift_switches_the_layout_and_drops_the_latch() {
+        let mut h = two_layouts("grp:alt_shift_toggle");
+        h.state.config.accessibility.sticky_keys = true;
+        h.state.aids_configured();
+        for (code, down) in [
+            (EV_LEFTALT, true),
+            (EV_LEFTALT, false),
+            (EV_LEFTSHIFT, true),
+            (EV_LEFTSHIFT, false),
+        ] {
+            h.key(code, down);
+        }
+        let f = &h.state.key_input.aids.filter;
+        assert_eq!((f.latched(), f.locked()), (0, 0));
+        assert_eq!(h.state.active_layout(), 1, "de");
     }
 
     #[test]
