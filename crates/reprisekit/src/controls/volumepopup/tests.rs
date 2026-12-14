@@ -10,6 +10,7 @@ use crate::metrics::ControlMetrics;
 use crate::pointer::{Interaction, WHEEL_ROWS};
 use crate::raster::{Canvas, Rect};
 use crate::taskbar::Edge;
+use crate::testink::dark_box;
 use crate::text::TextRenderer;
 use crate::theme::Theme;
 use crate::trackbar;
@@ -2104,21 +2105,6 @@ fn at_200_percent_the_parts_thumbs_and_icons_grow() {
     assert_eq!(l.output.field.width, 300, "the narrowest combo, doubled");
     assert_eq!(l.output.row_h, 2 * one.output.row_h);
     assert_eq!(l.bar, None);
-}
-
-/// The dark pixels' box inside `r`: a speaker glyph's ink on a light button face.
-fn dark_box(c: &Canvas, r: Rect) -> Option<Rect> {
-    let dark = |p: u32| [16, 8, 0].iter().all(|sh| (p >> sh) & 0xFF < 0x50);
-    let mut found: Option<(i32, i32, i32, i32)> = None;
-    for y in r.y..r.bottom() {
-        for x in r.x..r.right() {
-            if dark(c.get(x, y)) {
-                let (x0, y0, x1, y1) = found.unwrap_or((x, y, x, y));
-                found = Some((x0.min(x), y0.min(y), x1.max(x), y1.max(y)));
-            }
-        }
-    }
-    found.map(|(x0, y0, x1, y1)| Rect::new(x0, y0, x1 + 1 - x0, y1 + 1 - y0))
 }
 
 #[test]

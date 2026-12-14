@@ -2728,6 +2728,17 @@ mod tests {
         );
     }
 
+    #[test]
+    fn at_200_percent_the_program_picture_is_as_large_as_the_icon_loaded_for_it() {
+        use reprisekit::controls::volumepopup;
+        let theme = Theme::default().with_form_text(200);
+        let s = sheet(&playing());
+        s.sheet.drawn_with(&theme.paint());
+        let r = s.sheet.pages[APPS].rect(APP_ICON).expect("item exists");
+        let side = volumepopup::icon_px(theme.text);
+        assert_eq!((r.width, r.height), (side, side));
+    }
+
     fn rect_of(s: &Sheet, id: &str) -> Rect {
         s.sheet.pages[AUDIO].item(id).expect("item exists").rect
     }

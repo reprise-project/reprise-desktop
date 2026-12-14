@@ -2,9 +2,10 @@
 //! rectangle to keep (undimmed, with a 1 px white line just outside it) and a tip beside the
 //! pointer reads its size, "W x H". A click that never moves `DRAG_PX` picks the point instead (the
 //! host takes the window under it). A tip at the top of the pointer's screen, or at its bottom when
-//! that keeps it off the selection and the size tip, names the mode, which V switches, or for a
-//! screenshot an app asked for, the app; V does nothing then, and a click picks nothing: the app
-//! opens the overlay when it likes, so a click meant for a window must not take it.
+//! that keeps it off the selection and the size tip (where a drag then keeps it while it stays off
+//! both), names the mode, which V switches, or for a screenshot an app asked for, the app; V does
+//! nothing then, and a click picks nothing: the app opens the overlay when it likes, so a click
+//! meant for a window must not take it.
 //!
 //! By keys, Tab, Shift+Tab or the arrows step through the windows the host listed, and
 //! Shift+arrows mark an area from the middle of the screen, sizing its right and bottom edges
@@ -55,6 +56,8 @@ pub struct RegionSelect {
     windows: Vec<Rect>,
     /// What the keys marked, while no drag is going.
     keyed: Option<Keyed>,
+    /// The last layout put the mode tip at the screen bottom ([`keep_mode`](Self::keep_mode)).
+    mode_low: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -219,6 +222,12 @@ impl RegionSelect {
         }
     }
 
+    /// Keeps the mode tip where `lay` put it for the next layout: during a drag, a tip at the
+    /// screen bottom stays there while it covers neither the selection nor the size tip.
+    pub fn keep_mode(&mut self, lay: &Layout) {
+        self.mode_low = lay.mode_low;
+    }
+
     /// The rectangle between the anchor and the pointer while dragging, else what the keys
     /// marked; the pointer's corner is exclusive, so a drag from (100, 100) to (300, 200) keeps
     /// 200 x 100.
@@ -269,8 +278,12 @@ pub struct Layout {
     pub readout: Option<Rect>,
     /// The mode tip, centred at the top or the bottom of the pointer's screen.
     pub mode: Rect,
+    /// `mode` sits at the bottom of the screen.
+    pub mode_low: bool,
     /// The mode tip's text, wrapped to fit the pointer's screen at its scale, for [`draw_mode`].
     pub mode_label: String,
+    /// The output scale `mode_label` was wrapped for.
+    pub scale: i32,
 }
 
 /// The overlay over `area` (every output), with the readout kept inside `screen` (the pointer's
@@ -283,6 +296,7 @@ pub fn layout(
     screen: Rect,
     scale: i32,
 ) -> Layout {
+    debug_assert_eq!(theme.scale, 1, "layout scales the theme itself");
     let scale = scale.max(1);
     let (scaled, t) = (theme.scaled(scale), text.for_output(scale));
     let mode_label = mode_label(m, t, &scaled, screen.width);
@@ -296,14 +310,16 @@ pub fn layout(
             screen,
         )
     });
-    let mode = place_mode(size, screen, sel, readout);
+    let (mode, mode_low) = place_mode(size, screen, sel, readout, m.mode_low && m.dragging);
     let Some(sel) = sel else {
         return Layout {
             dim: vec![area],
             border: Vec::new(),
             readout: None,
             mode,
+            mode_low,
             mode_label,
+            scale,
         };
     };
     let dim = [
@@ -334,7 +350,9 @@ pub fn layout(
         border: keep(border),
         readout,
         mode,
+        mode_low,
         mode_label,
+        scale,
     }
 }
 
@@ -372,16 +390,24 @@ fn mode_label(m: &RegionSelect, text: &TextRenderer, theme: &Theme, screen_w: i3
         .join("\n")
 }
 
-/// `MODE_TOP` below the top of `screen`, centred, kept inside it; as far above its bottom when the
-/// top one would cover `sel` and that one would cover neither `sel` nor the size tip `readout`.
-fn place_mode((w, h): (i32, i32), screen: Rect, sel: Option<Rect>, readout: Option<Rect>) -> Rect {
+/// `MODE_TOP` below the top of `screen`, centred, kept inside it; as far above its bottom, and
+/// whether it is there, when that one covers neither `sel` nor the size tip `readout` and either
+/// the top one would cover `sel` or the tip is `low` already.
+fn place_mode(
+    (w, h): (i32, i32),
+    screen: Rect,
+    sel: Option<Rect>,
+    readout: Option<Rect>,
+    low: bool,
+) -> (Rect, bool) {
     let x = (screen.x + (screen.width - w) / 2).max(screen.x);
     let top = Rect::new(x, screen.y + MODE_TOP, w, h);
     let bottom = Rect::new(x, screen.bottom() - MODE_TOP - h, w, h);
     let covers = |r: Rect, o: Option<Rect>| o.is_some_and(|o| r.intersects(o));
-    match covers(top, sel) && !covers(bottom, sel) && !covers(bottom, readout) {
-        true => bottom,
-        false => top,
+    let clear = !covers(bottom, sel) && !covers(bottom, readout);
+    match clear && (low || covers(top, sel)) {
+        true => (bottom, true),
+        false => (top, false),
     }
 }
 
@@ -416,6 +442,10 @@ pub fn draw_readout(theme: &Theme, text: &TextRenderer, m: &RegionSelect) -> Opt
 
 /// The mode tip with the lines `lay` wrapped, drawn at the scale `lay` was laid out for.
 pub fn draw_mode(theme: &Theme, text: &TextRenderer, lay: &Layout) -> Canvas {
+    debug_assert_eq!(
+        theme.scale, lay.scale,
+        "the mode tip draws at its layout's scale"
+    );
     draw_tip(theme, text, &lay.mode_label)
 }
 
@@ -790,11 +820,11 @@ mod tests {
     fn the_mode_tip_sits_top_centre_of_the_pointer_screen() {
         let screen = Rect::new(1920, 0, 1280, 1024);
         assert_eq!(
-            place_mode((400, 20), screen, None, None),
+            place_mode((400, 20), screen, None, None, false).0,
             Rect::new(2360, MODE_TOP, 400, 20)
         );
         assert_eq!(
-            place_mode((1400, 20), screen, None, None),
+            place_mode((1400, 20), screen, None, None, false).0,
             Rect::new(1920, MODE_TOP, 1400, 20),
             "a tip wider than the screen starts at its left edge"
         );
@@ -869,10 +899,42 @@ mod tests {
         assert_eq!(tab(&mut m).y, MODE_TOP, "at the top over a whole screen");
         let (sel, readout) = (Rect::new(100, 30, 400, 400), Rect::new(500, 660, 60, 20));
         assert_eq!(
-            place_mode((400, 40), screen, Some(sel), Some(readout)).y,
+            place_mode((400, 40), screen, Some(sel), Some(readout), false)
+                .0
+                .y,
             MODE_TOP,
             "at the top where the bottom one would cover the size tip"
         );
+    }
+
+    #[test]
+    fn during_a_drag_the_mode_tip_stays_at_the_bottom_until_it_would_cover_something() {
+        let text = TextRenderer::load(&FontConfig::default());
+        let screen = Rect::new(0, 0, 1280, 720);
+        let mut m = dragged((900, 500), (300, 40));
+        let to = |m: &mut RegionSelect, p: (i32, i32)| {
+            m.motion(p);
+            let lay = layout(m, &text, &Theme::default(), screen, screen, 1);
+            m.keep_mode(&lay);
+            (lay.mode_low, lay.mode.y)
+        };
+        let low = to(&mut m, (300, 40));
+        assert!(
+            low.0,
+            "at the bottom off a selection under the top: {low:?}"
+        );
+        let low = to(&mut m, (300, 200));
+        assert!(
+            low.0,
+            "still at the bottom once the selection leaves the top: {low:?}"
+        );
+        let off = (false, MODE_TOP);
+        assert_eq!(
+            to(&mut m, (300, 690)),
+            off,
+            "at the top off a selection under the bottom"
+        );
+        assert_eq!(to(&mut m, (300, 200)), off, "and it stays at the top");
     }
 
     #[test]
