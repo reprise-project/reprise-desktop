@@ -241,7 +241,7 @@ impl State {
         };
         let mode = self.config.taskbar.buttons;
         let flash_for = std::time::Duration::from_secs(self.config.taskbar.attention_flash.into());
-        let now = Instant::now();
+        let now = crate::animclock::now();
         let dialog_tasks: Vec<crate::taskbar::DialogTask> = dialogs
             .iter()
             .map(|d| crate::taskbar::DialogTask {
@@ -370,7 +370,7 @@ impl State {
         let task_spot_fade =
             (spot && !bar.spot_fade.settled(now)).then(|| bar.spot_fade.value(now) as f32);
         bar.spot_fading = task_spot_fade.is_some();
-        let motion = taskslide::draw_state(bar, Instant::now(), scale);
+        let motion = taskslide::draw_state(bar, crate::animclock::now(), scale);
         let pid = |w: WindowId| self.client_pid(w).and_then(|p| u32::try_from(p).ok());
         let any_shown = self.launcher_entries.any_shown();
         let owners: HashSet<u32> = match any_shown {
@@ -487,7 +487,8 @@ impl State {
             (canvas, draw_orb(state))
         };
         let held = state.start_pressed;
-        let fading = !bar.start_glow.settled(Instant::now()) && base.look.style().is_some();
+        let fading =
+            !bar.start_glow.settled(crate::animclock::now()) && base.look.style().is_some();
         let painted = if fading {
             let mut state = state;
             state.start_hot = false;
@@ -505,7 +506,7 @@ impl State {
                 layout: layout.clone(),
             });
             bar.drawn = None;
-            self.redraw_start(bar, Instant::now());
+            self.redraw_start(bar, crate::animclock::now());
             true
         } else {
             bar.start_mix = None;

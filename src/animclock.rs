@@ -104,7 +104,7 @@ impl State {
             self.anim_clock.kicked = true;
             self.insert_idle_woken(|state| {
                 state.anim_clock.kicked = false;
-                step(state, Instant::now());
+                step(state, now());
             });
         }
     }
@@ -112,7 +112,35 @@ impl State {
 
 /// Steps every running animation at the frame's time: from `backend::advance`.
 pub fn frame(state: &mut State) {
-    step(state, Instant::now());
+    step(state, now());
+}
+
+#[cfg(test)]
+thread_local! {
+    static CLOCK: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
+}
+
+/// The time an animation starts, turns or steps at; a test may hold it ([`hold_clock`]).
+pub fn now() -> Instant {
+    #[cfg(test)]
+    if let Some(t) = CLOCK.get() {
+        return t;
+    }
+    Instant::now()
+}
+
+/// Stops [`now`] on this thread, so a test's animations sit at the times it sets however slow
+/// it runs; [`pass`] moves it on.
+#[cfg(test)]
+pub fn hold_clock() {
+    CLOCK.set(Some(Instant::now()));
+}
+
+/// Moves the held clock on by `ms`.
+#[cfg(test)]
+pub fn pass(ms: u64) {
+    let t = CLOCK.get().expect("the clock is held");
+    CLOCK.set(Some(t + Duration::from_millis(ms)));
 }
 
 /// Steps every running animation at `now` and keeps those still moving.
@@ -166,7 +194,7 @@ fn arm_fallback(state: &mut State) {
     let token = state
         .handle
         .insert_source(Timer::from_duration(FALLBACK), |_, _, state| {
-            let now = Instant::now();
+            let now = now();
             let quiet =
                 (state.anim_clock.stepped).map_or(FALLBACK, |t| now.saturating_duration_since(t));
             if quiet < FALLBACK && !state.anim_clock.running.is_empty() {

@@ -287,7 +287,7 @@ impl State {
             .iter()
             .filter_map(|&(k, x)| Some((crate::taskbar::pin_renamed(k, order)?, x)))
             .collect();
-        let now = Instant::now();
+        let now = crate::animclock::now();
         let Some(bar) = self.bar_mut(tree) else {
             return;
         };
@@ -361,7 +361,7 @@ impl State {
             .map(|r| bar.layout.to_along(*r).x);
         // From where the float is on screen; a motion since the last frame has not
         // moved it yet.
-        let now = Instant::now();
+        let now = crate::animclock::now();
         let from = bar.task_float_drawn.unwrap_or(at.x(now));
         match slot.filter(|&to| slide && to != from) {
             Some(to) => {
@@ -492,7 +492,8 @@ mod tests {
         assert!(bar.task_float.is_none(), "its float is dropped");
     }
 
-    /// Three windows' buttons on a bar at rest; the harness, its output's name and the toplevels.
+    /// Three windows' buttons on a bar at rest under a held animation clock; the harness, its
+    /// output's name and the toplevels.
     fn three_at_rest(
         config: crate::config::Config,
     ) -> (
@@ -501,16 +502,14 @@ mod tests {
         String,
         Vec<crate::harness::Toplevel>,
     ) {
+        crate::animclock::hold_clock();
         let mut h = crate::harness::Harness::with_config(config);
         h.output("TEST-1", 1024, 768);
         let mut c = h.connect();
         let tops = ["a.app", "b.app", "c.app"]
             .map(|app| h.map_toplevel(&mut c, app, 300, 200))
             .into();
-        crate::animclock::step(
-            &mut h.state,
-            Instant::now() + std::time::Duration::from_secs(1),
-        );
+        settle(&mut h);
         let output = h.state.bars[0].output.name();
         (h, c, output, tops)
     }
@@ -520,7 +519,7 @@ mod tests {
         let (mut h, mut c, output, mut tops) = three_at_rest(crate::config::Config::default());
         let tree = h.state.bars[0].tree;
         let last_x = row(h.state.bar(tree).unwrap())[1].1;
-        let from = Instant::now();
+        let from = crate::animclock::now();
         c.destroy(tops.remove(1));
         h.roundtrip(&mut c);
         let bar = h.state.bar(tree).unwrap();
@@ -545,8 +544,7 @@ mod tests {
                 .iter()
                 .any(|(k, _)| *k == key)
         );
-        let end =
-            Instant::now() + std::time::Duration::from_millis(u64::from(FADE_MS.max(SLIDE_MS)));
+        let end = from + std::time::Duration::from_millis(u64::from(FADE_MS.max(SLIDE_MS)));
         crate::animclock::assert_steps_until(&mut h.state, Anim::TaskSlide, &[&output], from, end);
         let bar = h.state.bar(tree).unwrap();
         assert!(bar.task_ghosts.is_empty() && bar.task_slides.is_empty());
@@ -556,11 +554,11 @@ mod tests {
     fn a_new_button_fades_in_from_clear() {
         let (mut h, mut c, _, _) = three_at_rest(crate::config::Config::default());
         let tree = h.state.bars[0].tree;
-        let from = Instant::now();
+        let from = crate::animclock::now();
         h.map_toplevel(&mut c, "d.app", 300, 200);
         let motion = draw_state(h.state.bar_mut(tree).unwrap(), from, 1);
         assert_eq!(motion.fade, [1.0, 1.0, 1.0, 0.0]);
-        let later = Instant::now() + std::time::Duration::from_millis(u64::from(FADE_MS));
+        let later = from + std::time::Duration::from_millis(u64::from(FADE_MS));
         let motion = draw_state(h.state.bar_mut(tree).unwrap(), later, 1);
         assert_eq!(motion.fade, [1.0; 4]);
     }
@@ -584,12 +582,10 @@ mod tests {
         crate::config::Config::parse(toml).unwrap()
     }
 
-    /// Steps every animation well past its end.
+    /// Moves the held clock well past every animation's end and steps them there.
     fn settle(h: &mut crate::harness::Harness) {
-        crate::animclock::step(
-            &mut h.state,
-            Instant::now() + std::time::Duration::from_secs(1),
-        );
+        crate::animclock::pass(1000);
+        crate::animclock::step(&mut h.state, crate::animclock::now());
     }
 
     fn still(bar: &Bar) -> bool {
@@ -677,6 +673,7 @@ mod tests {
 
     #[test]
     fn unpinning_a_middle_pin_snaps_the_row() {
+        crate::animclock::hold_clock();
         let mut h = crate::harness::Harness::with_config(config("[taskbar]\npinned = true\n"));
         h.state.quicklaunch = ["one", "two", "three", "four"].map(pin).into();
         h.output("TEST-1", 1024, 768);
@@ -749,7 +746,8 @@ mod tests {
             c.destroy(tops.remove(1));
             h.roundtrip(&mut c);
             for _ in 0..3 {
-                crate::animclock::step(&mut h.state, Instant::now());
+                crate::animclock::pass(u64::from(FADE_MS) / 4);
+                crate::animclock::step(&mut h.state, crate::animclock::now());
                 let bar = &h.state.bars[0];
                 assert!(!bar.task_ghosts.is_empty(), "{interface}: still fading");
                 assert!(
@@ -782,7 +780,7 @@ mod tests {
         Instant,
     ) {
         let (mut h, mut c, _, _) = three_at_rest(config("[taskbar]\nbuttons = \"combine\"\n"));
-        let from = Instant::now();
+        let from = crate::animclock::now();
         let first = h.map_toplevel(&mut c, "d.app", 300, 200);
         (h, c, first, from)
     }
