@@ -4,5 +4,5 @@ Blue 1 76a57cbcb5d9f17b
 Blue 2 6005c84dbb22c74b
 Glass Light 1 a388a69dfc5071fc
 Glass Light 2 f43a1cb9930d36dd
-Glass Dark 1 c4d0a60c68414279
-Glass Dark 2 a2f1a1b2488cc8e2
+Glass Dark 1 bb5ce998123734d2
+Glass Dark 2 66b19d0ca1244432

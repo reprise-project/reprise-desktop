@@ -2472,6 +2472,49 @@ mod tests {
     }
 
     #[test]
+    fn a_lit_left_column_row_in_high_contrast_rings_at_4_5_to_1_against_the_panel() {
+        use crate::glass::contrast::Contrast;
+        let rows = [
+            (Mode::Home, Spot::Program(3)),
+            (Mode::Home, Spot::AllPrograms),
+            (Mode::Search, Spot::Result(0, 2)),
+        ];
+        for (look, sample) in [
+            (
+                Settings::default(),
+                sample as fn(Mode, Option<Spot>) -> StartPanel,
+            ),
+            (onyx(), onyx_sample),
+        ] {
+            for c in Contrast::ALL {
+                let s = Settings {
+                    contrast: Some(c),
+                    ..look
+                };
+                for (mode, spot) in rows {
+                    let what = format!("{:?} {} {spot:?}", s.style, c.name());
+                    let mut p = sample(mode, None);
+                    let rest = render_in(&s, &p, None);
+                    p.pointer(Some(spot));
+                    let lit = render_in(&s, &p, None);
+                    // A result's box runs a pixel past its row.
+                    let r = lit.l.rect(spot).unwrap();
+                    let ringed = (r.y..=r.bottom())
+                        .flat_map(|y| (r.x..r.right()).map(move |x| (x, y)))
+                        .filter(|&(x, y)| lit.at(x, y) != rest.at(x, y))
+                        .map(|(x, y)| shown(lit.at(x, y)).contrast(shown(rest.at(x, y))))
+                        .filter(|&k| k >= 4.5)
+                        .count();
+                    assert!(
+                        ringed >= 2 * r.width as usize,
+                        "{what}: the lit row's ring runs its width at 4.5:1 or more, {ringed} px"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
     fn onyx_menu_draws_the_onyx_menu_in_its_mode_whatever_the_glass_mode() {
         use crate::glass::Mode::{Dark, Light};
         let p = onyx_sample(Mode::Home, Some(Spot::Program(3)));

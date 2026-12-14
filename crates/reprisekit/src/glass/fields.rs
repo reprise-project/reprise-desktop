@@ -72,6 +72,29 @@ const FIELD_LINES: [Line; 4] = [
     [Color::rgb(0xAC, 0xAD, 0xAD); 4],
 ];
 
+/// Dark Glass's field lines at rest, hovered and focused, light enough to stand off the dark
+/// window around and inside the field; a greyed field's are the light one's remapped.
+const DARK_FIELD_LINES: [Line; 3] = [
+    [
+        Color::rgb(0x8A, 0x8B, 0x92),
+        Color::rgb(0x84, 0x85, 0x8C),
+        Color::rgb(0x84, 0x85, 0x8C),
+        Color::rgb(0x87, 0x8B, 0x90),
+    ],
+    [
+        Color::rgb(0x5F, 0x98, 0xD0),
+        Color::rgb(0x6F, 0x90, 0xB4),
+        Color::rgb(0x6F, 0x90, 0xB4),
+        Color::rgb(0x73, 0x95, 0xB6),
+    ],
+    [
+        Color::rgb(0x6A, 0xA6, 0xE0),
+        Color::rgb(0x70, 0x96, 0xBE),
+        Color::rgb(0x70, 0x96, 0xBE),
+        Color::rgb(0x74, 0x9A, 0xC0),
+    ],
+];
+
 const FIELD: i32 = 5;
 
 const FIELD_RADIUS: f64 = 1.5;
@@ -270,11 +293,22 @@ pub fn parts(d: i32) -> [(Part, PartImage); 5] {
 }
 
 fn field_part(d: i32) -> PartImage {
+    field_in(&FIELD_LINES, d)
+}
+
+/// Dark Glass's field frame: [`DARK_FIELD_LINES`], drawn as they are.
+pub(super) fn dark_field(d: i32) -> PartImage {
+    let greyed = FIELD_LINES[3].map(remap_color);
+    let [rest, hot, focused] = DARK_FIELD_LINES;
+    field_in(&[rest, hot, focused, greyed], d)
+}
+
+fn field_in(lines: &[Line; 4], d: i32) -> PartImage {
     let d = d.max(1);
     PartImage {
         border_only: true,
         ..PartImage::new(
-            stack(FIELD_LINES.iter().map(|l| field_frame(l, d))),
+            stack(lines.iter().map(|l| field_frame(l, d))),
             &FIELD_STATES,
             Layout::Vertical,
         )
@@ -1699,5 +1733,41 @@ mod tests {
             corner.iter().any(|&v| v > 0x70 && v < 0xF0),
             "a soft corner: {corner:X?}"
         );
+    }
+
+    #[test]
+    fn a_dark_fields_edge_reads_at_3_to_1_on_the_window_on_every_side() {
+        use crate::glass::{Mode, Settings, Style, style};
+        for look in [Style::Glass, Style::Onyx] {
+            let s = Settings {
+                style: look,
+                mode: Mode::Dark,
+                ..Settings::default()
+            };
+            for d in [1, 2] {
+                let st = style(&s).at_scale(d);
+                let window = st.colors.window;
+                for state in [State::Normal, State::Hot, State::Focused] {
+                    let (w, h) = (40 * d, 20 * d);
+                    let mut c = Canvas::new(w as u32, h as u32);
+                    c.fill_rect(Rect::new(0, 0, w, h), window);
+                    st.draw(&mut c, Rect::new(0, 0, w, h), Part::EditBorder, state, d);
+                    for (side, (x, y)) in [
+                        ("top", (w / 2, 0)),
+                        ("left", (0, h / 2)),
+                        ("right", (w - 1, h / 2)),
+                        ("bottom", (w / 2, h - 1)),
+                    ] {
+                        let p = c.pixels[(y * w + x) as usize];
+                        let edge = Color::rgb((p >> 16) as u8, (p >> 8) as u8, p as u8);
+                        let k = edge.contrast(window);
+                        assert!(
+                            k >= 3.0,
+                            "{look:?} {state:?} @{d}: the {side} edge {p:08X} reads at {k:.2}:1"
+                        );
+                    }
+                }
+            }
+        }
     }
 }

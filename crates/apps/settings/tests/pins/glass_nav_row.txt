@@ -12,17 +12,17 @@ Light Network @1 84a5947f9fe48e19
 Light Network @2 0c6dc8924f77b669
 Light System @1 c57a320693c331e3
 Light System @2 64ef1485e3c62587
-Dark Personalize @1 d4d2e46dda4e721a
-Dark Personalize @2 3ba7674a4e208f7d
-Dark Taskbar and Windows @1 d6505e8639e36455
-Dark Taskbar and Windows @2 b7f3876766e2b700
+Dark Personalize @1 54b71e3860f6e43a
+Dark Personalize @2 ca238c3d3696213d
+Dark Taskbar and Windows @1 33e8e5a370c37eb1
+Dark Taskbar and Windows @2 5332e12b2c452660
 Dark Display and Sound @1 31ba12bcfbf44361
 Dark Display and Sound @2 0d1dcfdc45c27278
-Dark Devices @1 b3f251bafd66dc5a
-Dark Devices @2 8e052f3ab8b19a0f
+Dark Devices @1 60c5d6446cf1c20f
+Dark Devices @2 51ebfc87400e3de4
 Dark Accessibility @1 bbe74bc75e5109ba
 Dark Accessibility @2 0c8fdae4123eb3ff
-Dark Network @1 b3be5dabd3059b67
-Dark Network @2 a1669feaf1196a85
-Dark System @1 c3e0b41e1d3e9941
-Dark System @2 bfce80a17c9d3991
+Dark Network @1 82d3b13c745cf37b
+Dark Network @2 eff8b93c48e35061
+Dark System @1 5779e234f58a92e4
+Dark System @2 804c841870c619c2

@@ -802,6 +802,7 @@ fn build_at(s: &Settings, scale: i32) -> crate::style::Style {
         style
             .with_painted(Part::PlacesTile, move || items::dark_places(scale))
             .with_painted(Part::ListItem, move || items::dark_items(scale))
+            .with_painted(Part::EditBorder, move || fields::dark_field(scale))
             .with_dimmed_on_selection(DARK_DIMMED_ON_SELECTION)
     } else {
         style
@@ -1594,7 +1595,7 @@ mod tests {
     }
 
     #[test]
-    fn dark_glass_remaps_every_control_part_but_the_fill_and_no_chrome() {
+    fn dark_glass_remaps_every_control_part_but_the_fill_the_field_and_no_chrome() {
         let (light, dimmed) = (style(&Settings::default()), style(&dark_settings()));
         let controls = controls::parts(1)
             .into_iter()
@@ -1609,7 +1610,7 @@ mod tests {
             .filter(|&p| {
                 !matches!(
                     p,
-                    Part::ProgressChunk | Part::ProgressGlint | Part::ShareChunk
+                    Part::ProgressChunk | Part::ProgressGlint | Part::ShareChunk | Part::EditBorder
                 )
             });
         for part in controls {
