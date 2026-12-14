@@ -1,5 +1,6 @@
 //! `reprise_focus_v1`: while the magnifier zooms in and follows the focus, programs report
-//! where their focused control sits (`State::magnifier_focus` holds it). Glue only.
+//! where their focused control sits (`State::magnifier_focus` holds it). Glue only. A program
+//! that never binds it may have its focus heard over AT-SPI instead ([`heard`]).
 
 use std::cell::Cell;
 
@@ -8,10 +9,12 @@ use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::reexports::wayland_server::{Client, DataInit, DisplayHandle, New, Resource};
 use smithay::utils::Rectangle;
 use smithay::wayland::compositor::with_states;
+use smithay::wayland::shell::xdg::SurfaceCachedState;
 use smithay::wayland::{Dispatch2, GlobalDispatch2};
 
 use crate::compositor::State;
 use crate::raster::Rect;
+use crate::spifocus::Origin;
 
 use proto::reprise_focus_v1::{self, RepriseFocusV1};
 
@@ -57,11 +60,31 @@ pub struct Reports {
     following: bool,
     /// Counts each turn on; a place reported under an older one is stale.
     epoch: u32,
+    pub spi: crate::spifocus::Spi,
 }
 
-/// The place last reported for a surface, under [`Reports::epoch`].
+/// The places last reported for a surface, each under [`Reports::epoch`]: by the program itself
+/// and heard over AT-SPI.
 #[derive(Default)]
-struct Reported(Cell<Option<(u32, Rect)>>);
+struct Reported {
+    own: Cell<Option<(u32, Rect)>>,
+    heard: Cell<Option<(u32, Rect)>>,
+}
+
+#[derive(Clone, Copy)]
+enum Source {
+    Own,
+    Heard,
+}
+
+impl Reported {
+    fn cell(&self, source: Source) -> &Cell<Option<(u32, Rect)>> {
+        match source {
+            Source::Own => &self.own,
+            Source::Heard => &self.heard,
+        }
+    }
+}
 
 /// Turns reporting on while a zoomed output follows the focus, off otherwise.
 pub fn sync(state: &mut State, following: bool) {
@@ -77,6 +100,7 @@ pub fn sync(state: &mut State, following: bool) {
     for m in &r.managers {
         m.follow(u32::from(following));
     }
+    crate::spifocus::sync(state, following);
 }
 
 /// The focused control reported for the surface hearing the keys, in layout coordinates.
@@ -87,10 +111,11 @@ pub fn reported(state: &State) -> Option<Rect> {
     }
     let keys = state.client_hearing_keys()?;
     let current = |surface: &WlSurface| {
+        let fresh = |p: Option<(u32, Rect)>| p.filter(|&(epoch, _)| epoch == r.epoch);
         with_states(surface, |s| {
-            s.data_map.get::<Reported>().and_then(|p| p.0.get())
+            let p = s.data_map.get::<Reported>()?;
+            fresh(p.own.get()).or_else(|| fresh(p.heard.get()))
         })
-        .filter(|&(epoch, _)| epoch == r.epoch)
         .map(|(_, rect)| (surface.clone(), rect))
     };
     // A menu open in a popup takes the keys while its program reports on the toplevel.
@@ -102,7 +127,61 @@ pub fn reported(state: &State) -> Option<Rect> {
     state.surface_rect(&surface, local)
 }
 
-fn store(state: &mut State, surface: &WlSurface, rect: Option<Rect>) {
+/// A focused object's extents heard over AT-SPI, kept for the surface hearing the keys when its
+/// program sent them and reports nothing over `reprise_focus_v1`.
+pub fn heard(state: &mut State, heard: crate::spifocus::Heard) {
+    let r = &state.magnifier.focus_reports;
+    if !r.following {
+        return;
+    }
+    let Some(keys) = state.client_hearing_keys() else {
+        return;
+    };
+    let Some(client) = keys.client() else {
+        return;
+    };
+    let pid = i32::try_from(heard.who.pid).ok();
+    if pid.is_none() || state.pid_of_client(&client.id()) != pid {
+        return;
+    }
+    let reports = |m: &RepriseFocusV1| m.client().is_some_and(|c| c.id() == client.id());
+    if r.managers.iter().any(|m| m.is_alive() && reports(m)) {
+        return;
+    }
+    let rect = clamped(heard.rect);
+    if rect.width <= 0 || rect.height <= 0 {
+        return;
+    }
+    let at = match heard.who.origin {
+        Origin::Surface => (0, 0),
+        Origin::Geometry => with_states(&keys, |s| {
+            let g = s
+                .cached_state
+                .get::<SurfaceCachedState>()
+                .current()
+                .geometry;
+            g.map_or((0, 0), |g| (g.loc.x, g.loc.y))
+        }),
+    };
+    let rect = Rect::new(
+        rect.x.saturating_add(at.0),
+        rect.y.saturating_add(at.1),
+        rect.width,
+        rect.height,
+    );
+    store(state, &keys, Some(clamped(rect)), Source::Heard);
+}
+
+fn clamped(rect: Rect) -> Rect {
+    Rect::new(
+        rect.x.clamp(-REACH, REACH),
+        rect.y.clamp(-REACH, REACH),
+        rect.width.clamp(0, REACH),
+        rect.height.clamp(0, REACH),
+    )
+}
+
+fn store(state: &mut State, surface: &WlSurface, rect: Option<Rect>, source: Source) {
     let r = &state.magnifier.focus_reports;
     if !r.following {
         return;
@@ -111,7 +190,7 @@ fn store(state: &mut State, surface: &WlSurface, rect: Option<Rect>) {
     let was = with_states(surface, |s| {
         s.data_map.insert_if_missing(Reported::default);
         let p = s.data_map.get::<Reported>().expect("inserted above");
-        p.0.replace(now)
+        p.cell(source).replace(now)
     });
     if was != now && state.client_hearing_keys().as_ref() == Some(surface) {
         let zoomed: Vec<_> = (state.scene.outputs().iter())
@@ -167,19 +246,11 @@ impl Dispatch2<RepriseFocusV1, State> for FocusData {
                 y,
                 width,
                 height,
-            } => {
-                let rect = Rect::new(
-                    x.clamp(-REACH, REACH),
-                    y.clamp(-REACH, REACH),
-                    width.clamp(0, REACH),
-                    height.clamp(0, REACH),
-                );
-                (surface, Some(rect))
-            }
+            } => (surface, Some(clamped(Rect::new(x, y, width, height)))),
             reprise_focus_v1::Request::Clear { surface } => (surface, None),
         };
         if surface.client().map(|c| c.id()) == Some(client.id()) {
-            store(state, &surface, rect);
+            store(state, &surface, rect, Source::Own);
         }
     }
 }
@@ -193,6 +264,7 @@ mod tests {
     use crate::harness::focus_client::reprise_focus_v1::RepriseFocusV1;
     use crate::magnifier::ZoomStep;
     use crate::raster::Rect;
+    use crate::spifocus::{Heard, Origin, Who};
 
     /// What the zoomed output's view holds, in layout coordinates.
     fn held(h: &Harness) -> Option<Rect> {
@@ -257,6 +329,100 @@ mod tests {
             "the menu takes the keys"
         );
         assert_eq!(held(&h), reported, "the toplevel's reported control");
+    }
+
+    /// A zoomed output over a 600x500 window of a client that binds no `reprise_focus_v1`
+    /// unless `binds`, the window's frame, and the pid its program has.
+    fn zoomed_window(binds: bool) -> (Harness, crate::harness::TestClient, Rect, u32) {
+        let mut h = Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        if binds {
+            let _: RepriseFocusV1 = c.bind("reprise_focus_v1", 1);
+        }
+        let t = h.map_toplevel(&mut c, "test.app", 600, 500);
+        h.pointer_to(900.0, 700.0);
+        h.state.zoom(ZoomStep::In);
+        h.roundtrip(&mut c);
+        let w = h.state.win(t.id).expect("the window");
+        let frame = w.frame_rect();
+        let pid = h
+            .state
+            .surface_pid(w.wl_surface())
+            .expect("the client's pid");
+        (h, c, frame, u32::try_from(pid).expect("a pid"))
+    }
+
+    fn heard_at(pid: u32, x: i32, y: i32, w: i32, hh: i32) -> Heard {
+        Heard {
+            who: Who {
+                pid,
+                origin: Origin::Surface,
+            },
+            rect: Rect::new(x, y, w, hh),
+        }
+    }
+
+    /// Where `x, y, w, hh` in the coordinates of the surface hearing the keys sits on the screen.
+    fn on_screen(h: &Harness, x: i32, y: i32, w: i32, hh: i32) -> Option<Rect> {
+        let keys = h
+            .state
+            .client_hearing_keys()
+            .expect("a surface hears the keys");
+        (h.state).surface_rect(&keys, Rectangle::new((x, y).into(), (w, hh).into()))
+    }
+
+    #[test]
+    fn the_zoomed_view_holds_the_focus_heard_over_atspi_from_the_program_with_the_keys() {
+        let (mut h, _c, frame, pid) = zoomed_window(false);
+        crate::focusproto::heard(&mut h.state, heard_at(pid, 500, 400, 80, 24));
+        assert_eq!(held(&h), on_screen(&h, 500, 400, 80, 24));
+        assert_ne!(held(&h), Some(frame));
+
+        crate::focusproto::heard(&mut h.state, heard_at(pid, 20, 30, 90, 22));
+        assert_eq!(held(&h), on_screen(&h, 20, 30, 90, 22), "the next focus");
+    }
+
+    #[test]
+    fn a_focus_counted_from_the_window_geometry_is_moved_by_the_geometrys_corner() {
+        let (mut h, mut c, _frame, pid) = zoomed_window(false);
+        let shell = &c.side.shells[0];
+        shell.xdg.set_window_geometry(10, 12, 580, 476);
+        shell.surface.commit();
+        h.roundtrip(&mut c);
+        let mut heard = heard_at(pid, 500, 400, 80, 24);
+        heard.who.origin = Origin::Geometry;
+        crate::focusproto::heard(&mut h.state, heard);
+        assert_eq!(held(&h), on_screen(&h, 510, 412, 80, 24));
+    }
+
+    #[test]
+    fn a_focus_heard_from_another_process_or_with_no_size_is_dropped() {
+        let (mut h, _c, frame, pid) = zoomed_window(false);
+        crate::focusproto::heard(&mut h.state, heard_at(pid + 1, 500, 400, 80, 24));
+        assert_eq!(held(&h), Some(frame), "another program's focus");
+        crate::focusproto::heard(&mut h.state, heard_at(pid, 500, 400, 0, 24));
+        crate::focusproto::heard(&mut h.state, heard_at(pid, -1, -1, -1, -1));
+        assert_eq!(held(&h), Some(frame), "an object with no extents");
+    }
+
+    #[test]
+    fn a_program_reporting_its_own_focus_is_not_followed_over_atspi() {
+        let (mut h, _c, frame, pid) = zoomed_window(true);
+        crate::focusproto::heard(&mut h.state, heard_at(pid, 500, 400, 80, 24));
+        assert_eq!(held(&h), Some(frame));
+    }
+
+    #[test]
+    fn a_focus_heard_unzoomed_or_in_an_earlier_zoom_is_not_held() {
+        let (mut h, mut c, frame, pid) = zoomed_window(false);
+        crate::focusproto::heard(&mut h.state, heard_at(pid, 500, 400, 80, 24));
+        h.state.zoom(ZoomStep::Reset);
+        h.roundtrip(&mut c);
+        crate::focusproto::heard(&mut h.state, heard_at(pid, 20, 30, 90, 22));
+        h.state.zoom(ZoomStep::In);
+        h.roundtrip(&mut c);
+        assert_eq!(held(&h), Some(frame));
     }
 
     #[test]

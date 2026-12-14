@@ -239,6 +239,7 @@ mod snapbarview;
 mod snappickerview;
 mod snapview;
 mod spawn;
+mod spifocus;
 mod stall;
 mod standby;
 mod startmenu;
