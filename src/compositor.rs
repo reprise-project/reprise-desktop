@@ -201,7 +201,7 @@ pub struct State {
     /// poll with while any is owed.
     idles_owed: u32,
     idle_wake: Ping,
-    /// Stops the event loop: SIGTERM, SIGINT.
+    /// Stops the event loop: a `spawn::TERM_SIGNALS` signal.
     /// The session's end (the `exit` bind, Log Off) stops it too.
     pub signal: LoopSignal,
     pub clock: Clock<Monotonic>,

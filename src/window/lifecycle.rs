@@ -793,6 +793,7 @@ impl State {
     }
 
     fn unmap(&mut self, w: WindowId) {
+        crate::sessionend::keep_if_signal_pending(self);
         self.session.owe();
         // Before anything hides it: its still is taken as it shows.
         self.window_closing(w);
@@ -925,6 +926,7 @@ impl State {
     }
 
     fn destroy(&mut self, w: WindowId) {
+        crate::sessionend::keep_if_signal_pending(self);
         // A window closing without the keyboard leaves it where it is: under the taskbar's keys,
         // Start, a menu or the desktop.
         let focused = self.focused == Some(w);
