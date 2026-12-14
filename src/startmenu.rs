@@ -26,11 +26,11 @@ impl State {
     pub fn toggle_start_from_keys(&mut self) {
         // Opening: an auto-hidden bar heads out first, so the menu or the
         // Start panel docks on it.
-        if self.start_panel.is_none() && self.menus.is_empty() {
-            let p = self.pointer_location();
-            if let Some(o) = self.output_at(p.x, p.y) {
-                crate::autohideview::keys(self, &o, true);
-            }
+        if self.start_panel.is_none()
+            && self.menus.is_empty()
+            && let Some(o) = self.keys_output()
+        {
+            crate::autohideview::keys(self, &o, true);
         }
         match self.config.startmenu_style {
             StartMenuStyle::Classic => self.classic_toggle_start_menu_from_keys(),

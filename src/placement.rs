@@ -294,22 +294,83 @@ impl State {
         want
     }
 
-    /// The output window `w` opens on: its owner's, else [`State::placement_output`].
+    /// The output window `w` opens on: its owner's, else that of the launch its process came
+    /// from ([`crate::mapfocus::launch_output`]), else [`State::placement_output`].
     pub(crate) fn opening_output(&self, w: WindowId, want: Option<&Want>) -> Option<Output> {
-        (self.owner(w).and_then(|p| self.fit_output(p))).or_else(|| self.placement_output(want))
+        let launched = || {
+            let (lineage, session) = crate::mapfocus::lineage(self.client_pid(w)?);
+            let name = crate::mapfocus::launch_output(&lineage, session)?;
+            self.live_output_named(&name)
+        };
+        (self.owner(w).and_then(|p| self.fit_output(p)))
+            .or_else(|| self.placement_output_after(want, launched))
     }
 
-    /// The output `want` names, by connector or monitor id, else the one under the pointer. In
+    /// The output what the keyboard opens shows on: that of the taskbar with the keyboard, else
+    /// of the window a window bind acts on ([`State::bind_window`]), else of the dialog with the
+    /// keyboard, else the pointer's. Only a live output answers.
+    pub(crate) fn keys_output(&self) -> Option<Output> {
+        let live = |o: Output| self.scene.outputs().contains(&o).then_some(o);
+        let bar = || (self.bar_shared.keys).and_then(|k| self.bar(k.bar).map(|b| b.output.clone()));
+        let dialog = || {
+            (self.dialogs.views.last())
+                .filter(|_| self.dialog_has_keyboard())
+                .map(|v| v.output.clone())
+        };
+        (bar().and_then(live))
+            .or_else(|| self.bind_window().and_then(|w| self.fit_output(w)))
+            .or_else(|| dialog().and_then(live))
+            .or_else(|| self.pointer_output())
+    }
+
+    /// The output of the open menu or Start panel, which keys go to ahead of the window.
+    pub(crate) fn menu_output(&self) -> Option<Output> {
+        (self.menus.first().map(|m| m.output.clone()))
+            .or_else(|| crate::startpanelview::open_on(self))
+    }
+
+    /// The output what the last input opens shows on: after a key, that of the menu or Start
+    /// panel it was typed into, even one it closed, else [`State::keys_output`]; after a click,
+    /// the pointer's.
+    pub(crate) fn input_output(&self) -> Option<Output> {
+        let live = |o: Output| self.scene.outputs().contains(&o).then_some(o);
+        match self.key_input.last_key_input {
+            true => {
+                (self.key_input.menu_output.clone().and_then(live)).or_else(|| self.keys_output())
+            }
+            false => self.pointer_output(),
+        }
+    }
+
+    fn pointer_output(&self) -> Option<Output> {
+        let p = self.pointer_location();
+        self.output_at(p.x, p.y)
+    }
+
+    fn live_output_named(&self, name: &str) -> Option<Output> {
+        (self.scene.outputs().iter())
+            .find(|o| o.name() == name && self.layout_box(Some(o)).width > 0)
+            .cloned()
+    }
+
+    /// The output `want` names, by connector or monitor id, else [`State::input_output`]. In
     /// lock mode only a Remote output, else the remote primary.
     pub fn placement_output(&self, want: Option<&Want>) -> Option<Output> {
+        self.placement_output_after(want, || None)
+    }
+
+    /// [`State::placement_output`] with `launched` asked ahead of [`State::input_output`].
+    fn placement_output_after(
+        &self,
+        want: Option<&Want>,
+        launched: impl FnOnce() -> Option<Output>,
+    ) -> Option<Output> {
         let named = want.and_then(|w| w.output.as_deref()).and_then(|name| {
-            (self.scene.outputs().iter())
-                .find(|o| o.name() == name && self.layout_box(Some(o)).width > 0)
-                .cloned()
+            self.live_output_named(name)
                 .or_else(|| self.output_of_monitor(&name.into()))
         });
         let p = self.pointer_location();
-        let found = named.or_else(|| self.output_at(p.x, p.y));
+        let found = named.or_else(launched).or_else(|| self.input_output());
         if !crate::console::remote_side(self) {
             return found;
         }

@@ -54,6 +54,9 @@ pub struct KeyInput {
     /// dialog opens with its focus rectangles showing only when it was.
     /// Pointer motion on its own does not count.
     pub last_key_input: bool,
+    /// The output of the menu or Start panel open when the last key went down
+    /// ([`State::input_output`]).
+    pub menu_output: Option<smithay::output::Output>,
     /// The modifier-only chords (`[[keybinds]]` on a modifier key).
     pub chord: ChordState,
     /// StickyKeys, SlowKeys and BounceKeys.
@@ -95,6 +98,7 @@ impl KeyInput {
             super_tap_armed: false,
             held: HeldKeys::default(),
             last_key_input: false,
+            menu_output: None,
             chord: ChordState::default(),
             aids: Default::default(),
             ctrl_tap: Default::default(),
@@ -182,6 +186,9 @@ impl State {
             return;
         };
         self.key_input.last_key_input = true;
+        if pressed {
+            self.key_input.menu_output = self.menu_output();
+        }
         let keycode = code.raw();
         let mods_before = keyboard.modifier_state();
         let k = keyboard.with_xkb_state(self, |ctx| {

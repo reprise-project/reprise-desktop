@@ -88,10 +88,9 @@ impl State {
         }
     }
 
-    /// The output a dialog with no parent opens on: the pointer's, else the first.
+    /// The output a dialog with no parent opens on: [`State::input_output`], else the first.
     pub(crate) fn new_dialog_output(&self) -> Option<Output> {
-        let pos = self.pointer_location();
-        (self.output_at(pos.x, pos.y)).or_else(|| self.scene.outputs().first().cloned())
+        (self.input_output()).or_else(|| self.scene.outputs().first().cloned())
     }
 
     /// Show `d` on top, as `parent`'s child when given; returns its view, None with no output to
@@ -642,7 +641,7 @@ impl State {
         self.redraw_dialog(index);
     }
 
-    /// Move each dialog whose output left the layout onto the pointer's output, or the first, so
+    /// Move each dialog whose output left the layout onto [`State::new_dialog_output`], so
     /// a question or a job's progress stays up. A Welcome panel, frozen over every output as it
     /// opened, closes once any output comes, goes, moves or rescales, as does every dialog once no
     /// output is left.

@@ -1424,8 +1424,12 @@ mod tests {
         let mut c = h.connect();
         let t = h.map_toplevel(&mut c, "test.app", 300, 200);
         assert_eq!(h.state.focused, Some(t.id));
-        h.pointer_to(2500.0, 500.0);
-        h.state.focus_taskbar(false);
+        let bar = (h.state.bars.iter())
+            .find(|b| b.output == two)
+            .unwrap()
+            .tree;
+        h.state
+            .focus_bar_item(bar, reprisekit::taskbar::TaskbarHit::Start);
         assert!(h.state.bar_shared.keys.is_some(), "DP-2's bar has the keys");
         assert_eq!(h.state.focused, None);
         unplug(&mut h, &two);

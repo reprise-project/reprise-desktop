@@ -944,7 +944,9 @@ impl State {
         }
         let snapped = self.win(w).is_some_and(|x| x.snapped.is_some());
         match crate::snap::key_step(work, &zones, at, maximized, snapped, cy, dir) {
-            KeyStep::Zone(i) => self.key_into_zone(&out, w, i, maximized),
+            KeyStep::Zone(i) => {
+                self.key_into_zone(&out, w, i, maximized);
+            }
             KeyStep::NextOutput => {
                 let b = self.layout_box(Some(&out));
                 let outs = self.scene.outputs().to_vec();
@@ -957,7 +959,15 @@ impl State {
                 let nwork = self.usable_area(Some(&next));
                 let (nzones, _) = self.active_zones(&next);
                 if let Some(i) = crate::snap::edge_zone(nwork, &nzones, dir == Dir::Right, cy) {
-                    self.key_into_zone(&next, w, i, maximized);
+                    // The rect Super+Down restores goes along from the screen it left, as a
+                    // carry to another screen takes it.
+                    if self.key_into_zone(&next, w, i, maximized)
+                        && let Some(win) = self.win_mut(w)
+                        && let Some(r) = win.snapped
+                        && b.contains(r.x + r.width / 2, r.y + r.height / 2)
+                    {
+                        win.snapped = Some(crate::snap::carried_frame(r, work, nwork));
+                    }
                 }
             }
             KeyStep::Maximize => {
@@ -1128,14 +1138,15 @@ impl State {
     }
 
     /// `w` into zone `zone` of `out`'s active layout, in the group a drop there joins; a member
-    /// it swaps with fills the zone `w` left. Zones the group leaves free get snap assist.
-    fn key_into_zone(&mut self, out: &Output, w: WindowId, zone: usize, maximized: bool) {
+    /// it swaps with fills the zone `w` left. Zones the group leaves free get snap assist. False
+    /// when the zone takes nothing.
+    fn key_into_zone(&mut self, out: &Output, w: WindowId, zone: usize, maximized: bool) -> bool {
         let work = self.usable_area(Some(out));
         let live = self.snap_live();
         let landing =
             (self.wm.snap).key_zone(w, &out.name(), work, zone, maximized, |m| live.contains(&m));
         let Some(l) = landing else {
-            return;
+            return false;
         };
         if let Some((o, from)) = l.swapped {
             self.snap_to_zone(o, l.zones[from]);
@@ -1143,6 +1154,7 @@ impl State {
         self.snap_to_zone(w, l.zones[zone]);
         let free = self.free_zones(w, &l.zones);
         self.open_snap_assist(w, free);
+        true
     }
 
     /// Give snapped `w` back its rect from before the snap: Super+Down and the window menu's Restore.

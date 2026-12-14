@@ -576,8 +576,7 @@ impl State {
             self.close_menu();
             return;
         }
-        let p = self.pointer_location();
-        let Some(output) = self.output_at(p.x, p.y) else {
+        let Some(output) = self.keys_output() else {
             return;
         };
         let Some(bar) = self

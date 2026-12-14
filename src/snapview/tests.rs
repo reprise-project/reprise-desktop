@@ -993,6 +993,10 @@ fn super_arrows_step_through_the_zones_to_the_next_output_and_back_out() {
         (before.width, before.height),
         "the size from before the snap"
     );
+    assert!(
+        w.frame_rect().x >= second,
+        "restored on the output the snap carried it to"
+    );
 }
 
 #[test]

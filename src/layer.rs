@@ -30,6 +30,9 @@ pub struct LayerShell {
     /// No window had the keyboard when `focused` took it from the desktop, so the desktop
     /// gets it back when the last one leaves.
     over_desktop: bool,
+    /// The taskbar's keys `focused` took the keyboard from; the last one leaving hands it back
+    /// to what they took it from.
+    from_bar: Option<crate::barkeys::BarKeys>,
     usable: Vec<(Output, Rect, Rect)>,
 }
 
@@ -43,6 +46,7 @@ impl LayerShell {
             surfaces: Vec::new(),
             focused: None,
             over_desktop: false,
+            from_bar: None,
             usable: Vec::new(),
         }
     }
@@ -375,12 +379,20 @@ impl State {
             .iter()
             .find(|l| l.mapped && l.exclusive() && on_desk(self, l))
             .map(|l| l.wl().clone());
-        match next {
-            Some(s) => focus_layer(self, &s),
-            None if self.focused.is_none() && self.layers_shell.over_desktop => {
+        let from_bar = self.layers_shell.from_bar.take();
+        match (next, from_bar) {
+            (Some(s), _) => {
+                focus_layer(self, &s);
+                self.layers_shell.from_bar = from_bar;
+            }
+            (None, Some(k)) if self.focused.is_none() => {
+                self.enter_keyboard(None);
+                self.hand_back(k);
+            }
+            (None, _) if self.focused.is_none() && self.layers_shell.over_desktop => {
                 self.enter_keyboard(None);
             }
-            None => self.focus_top(),
+            (None, _) => self.focus_top(),
         }
     }
 }
@@ -728,7 +740,8 @@ pub fn focus_layer(state: &mut State, wl: &WlSurface) {
     if !state.layer_of(wl).is_some_and(|l| on_desk(state, l)) {
         return;
     }
-    if state.layers_shell.focused.is_none() {
+    let first = state.layers_shell.focused.is_none();
+    if first {
         state.layers_shell.over_desktop = state.focused.is_none();
     }
     state.layers_shell.focused = Some(wl.clone());
@@ -736,6 +749,9 @@ pub fn focus_layer(state: &mut State, wl: &WlSurface) {
     crate::access::touch(state);
     if state.desktop_locked() {
         return;
+    }
+    if first {
+        state.layers_shell.from_bar = state.bar_shared.keys;
     }
     state.enter_keyboard(Some(wl.clone()));
 }
@@ -1148,5 +1164,28 @@ mod tests {
         let shown = h.state.layers_shell.surfaces.iter().map(|l| l.popups.len());
         assert_eq!(shown.sum::<usize>(), 0, "the menu is gone");
         assert_eq!(take_asked_outputs(), ["TEST-1"], "it goes from TEST-1");
+    }
+
+    #[test]
+    fn a_flyout_opened_from_the_bars_keys_gives_the_keyboard_back_to_the_window_it_came_from() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+        h.roundtrip(&mut c);
+        h.state.focus_taskbar(true);
+        assert!(
+            h.state.bar_shared.keys.is_some(),
+            "the tray has the keyboard"
+        );
+        let mut applet = h.connect();
+        h.map_flyout(&mut applet);
+        assert!(h.state.bar_shared.keys.is_none(), "the flyout took it");
+        applet.hang_up();
+        h.dispatch();
+        assert_eq!(h.state.focused, Some(t.id));
+        let held = h.state.seat.get_keyboard().and_then(|k| k.current_focus());
+        let window = h.state.win(t.id).map(|w| w.wl_surface().clone());
+        assert_eq!(held, window, "the window has the keyboard again");
     }
 }
