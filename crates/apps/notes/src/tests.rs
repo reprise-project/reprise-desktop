@@ -106,6 +106,16 @@ fn a_first_start_opens_one_empty_note_and_keeps_it() {
 }
 
 #[test]
+fn a_new_note_grows_with_the_text_size() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut n = Notes::new(Some(dir.path().to_path_buf()), false);
+    n.forms = Theme::default().with_form_text(200);
+    n.start(repriseapp::Waker::noop());
+    assert_eq!(n.children()[0].size, (400, 360));
+    assert_eq!(n.initial_size(), (400, 360));
+}
+
+#[test]
 fn a_login_start_with_no_notes_ends_at_once() {
     let dir = tempfile::tempdir().unwrap();
     let mut n = Notes::new(Some(dir.path().to_path_buf()), true);

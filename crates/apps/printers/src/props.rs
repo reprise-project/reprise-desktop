@@ -198,25 +198,18 @@ fn general(icon: Option<Canvas>) -> Form {
     Form::new(items)
 }
 
+/// A two-row note the form wraps to its width.
+fn paragraph(id: &'static str, x: i32, y: i32, w: i32, text: &str) -> Item {
+    Item::lines(id, Rect::new(x, y, w, 2 * LINE_H), &[text])
+}
+
 fn sharing(icon: Option<Canvas>) -> Form {
     Form::new(vec![
         Item::picture("icon", Rect::new(LABEL_X, 44, 32, 32), icon),
-        Item::lines_at(
-            "about",
-            62,
-            46,
-            FULL_W - 44,
-            &tr!("props-sharing-about").lines().collect::<Vec<_>>(),
-        ),
+        paragraph("about", 62, 46, FULL_W - 44, &tr!("props-sharing-about")),
         Item::radio(NOSHARE, LABEL_X, 100, &tr!("props-no-share"), "share"),
         Item::radio(SHARE, LABEL_X, 124, &tr!("props-share"), "share"),
-        Item::lines_at(
-            "note",
-            LABEL_X,
-            156,
-            FULL_W,
-            &tr!("props-sharing-note").lines().collect::<Vec<_>>(),
-        ),
+        paragraph("note", LABEL_X, 156, FULL_W, &tr!("props-sharing-note")),
     ])
 }
 
@@ -262,12 +255,12 @@ fn device(o: Option<&Options>) -> Form {
             &tr!("props-reading-settings"),
         )]);
     };
-    let mut items = vec![Item::lines_at(
+    let mut items = vec![paragraph(
         "about",
         LABEL_X,
         44,
         FULL_W,
-        &tr!("props-device-about").lines().collect::<Vec<_>>(),
+        &tr!("props-device-about"),
     )];
     let (paper, sided, color, quality) = (
         tr!("props-paper-size"),
@@ -668,6 +661,20 @@ mod tests {
             pages
         });
         assert!(over.is_empty(), "{}", over.join("\n"));
+    }
+
+    #[test]
+    fn the_paragraphs_are_one_line_each_the_tab_wraps() {
+        let mut p = PropsSheet::new(&laser(), None);
+        p.set_options(options(), &laser());
+        for (page, id) in [(SHARING, "about"), (SHARING, "note"), (DEVICE, "about")] {
+            let Some(Control::Lines(lines)) = p.sheet.pages[page].item(id).map(|i| &i.control)
+            else {
+                panic!("page {page} has a note {id}");
+            };
+            assert_eq!(lines.len(), 1, "page {page} {id}: {lines:?}");
+            assert!(!lines[0].contains('\n'), "page {page} {id}: {lines:?}");
+        }
     }
 
     #[test]

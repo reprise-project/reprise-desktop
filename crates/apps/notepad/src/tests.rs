@@ -18,6 +18,24 @@ fn go_to_fits_its_text_under_every_interface() {
 use repriseapp::filedlg::places;
 
 #[test]
+fn go_to_puts_ok_and_cancel_at_the_bottom_right() {
+    let f = goto_form("1");
+    let at = |id| f.item(id).expect("a Go To button").rect;
+    let (ok, cancel) = (at("ok"), at("cancel"));
+    assert_eq!(
+        cancel.x + cancel.width,
+        GOTO_CLIENT.0 - 8,
+        "Cancel ends 8 from the right"
+    );
+    assert_eq!(
+        ok.x + ok.width + widgets::BUTTON_GAP,
+        cancel.x,
+        "OK sits left of Cancel"
+    );
+    assert_eq!(ok.y, cancel.y);
+}
+
+#[test]
 fn a_fallback_edit_font_is_antialiased() {
     let font = edit_font(&Settings::default());
     let mono = font.get();
