@@ -222,6 +222,7 @@ fn main() -> ExitCode {
             seat_away,
         );
         let tcp_status = status.clone();
+        let desktop_lock = desklock::follow(status.clone());
         let listed = status.subscribe();
         let session_user = user.clone();
         let idle = Rc::new(Notify::new());
@@ -243,7 +244,6 @@ fn main() -> ExitCode {
             viewers: viewers.clone(),
         };
         let sync_owner = input::SyncOwner::default();
-        let desktop_lock = desklock::follow();
         let handlers = |shown: listen::Shown, ending: listen::Ending| {
             let on_shown = shown.subscribe();
             let cut = ending.clipboard();

@@ -111,7 +111,7 @@ fn a_session_s_status_and_client_follow_logind() {
 }
 
 #[test]
-fn the_own_session_viewed_over_remote_desktop_reads_active_from_its_client() {
+fn the_own_session_viewed_over_remote_desktop_reads_its_status_from_its_server() {
     let mut all = sessions();
     all.push(Session {
         locked: false,
@@ -155,6 +155,21 @@ fn the_own_session_viewed_over_remote_desktop_reads_active_from_its_client() {
         viewed[3].cells()[3],
         "Active",
         "the console keeps the lock while a client works in the session"
+    );
+    let remote = reprisebus::remote::Status {
+        locked: true,
+        ..remote
+    };
+    let viewed = rows(locked.clone(), full_name, Some("27"), Some(&remote));
+    assert_eq!(
+        viewed[3].cells()[3],
+        "Locked",
+        "the client's side locked reads Locked"
+    );
+    assert_eq!(
+        viewed[0].cells()[3],
+        "Active",
+        "other sessions follow logind"
     );
     let idle = reprisebus::remote::Status::default();
     let alone = rows(locked, full_name, Some("27"), Some(&idle));
