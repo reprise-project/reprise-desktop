@@ -4,7 +4,7 @@
 
 use crate::SettingsApp;
 use crate::registry::Page;
-use repriseapp::Reply;
+use repriseapp::{Ctx, Reply};
 use repriseconf::keybind;
 use repriseconf::pages::{Hit, links};
 use repriseconf::search::all_words;
@@ -158,8 +158,32 @@ impl SettingsApp {
         };
         let lay = listview::layout(list, rect, cm);
         list.select(Some(row), &lay);
-        self.enter_side_list();
+        self.focus_side_list(true);
+        self.found_row_due = true;
         self.sync_apply();
+    }
+
+    /// At a draw after [`SettingsApp::pick_found_row`], with the opened page laid out at the
+    /// window's size: the side list scrolls its picked row into view, and the page as little as it
+    /// takes to show that row.
+    pub(crate) fn show_found_row(&mut self, ctx: &Ctx) {
+        if !std::mem::take(&mut self.found_row_due) {
+            return;
+        }
+        let forms = ctx.forms();
+        (self.sheet.open()).lay_out_notes(&ctx.text, 1, forms.fonts.size_px);
+        let cm = forms.controls();
+        let Some((list, rect, _)) = self.side_list() else {
+            return;
+        };
+        let Some(row) = list.selection.picked() else {
+            return;
+        };
+        let lay = listview::layout(list, rect, &cm);
+        list.scroll(0, &lay);
+        list.follow(&lay);
+        let shown = list.row_rect(&lay, row);
+        self.sheet.show(shown);
     }
 }
 

@@ -774,7 +774,13 @@ pub(crate) mod tests {
     use super::*;
     use std::collections::HashMap;
 
-    fn app(id: &str, name: &str, exec: &str, mimes: &[&str], categories: &[&str]) -> AppEntry {
+    pub(crate) fn app(
+        id: &str,
+        name: &str,
+        exec: &str,
+        mimes: &[&str],
+        categories: &[&str],
+    ) -> AppEntry {
         AppEntry {
             plain_name: None,
             name: name.into(),

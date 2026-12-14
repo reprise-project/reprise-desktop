@@ -908,8 +908,8 @@ fn a_sheet_cut_short_at_the_smallest_width_scrolls_its_pages_down_only() {
     }
 }
 
-/// Blue at 200% in its narrowest window, [`client_at_200`] tall: shorter than the sheet, so every
-/// page leaves the page scrollbar room. The window is drawn on page `pg`.
+/// Blue at 200% in its narrowest window, as tall as [`client_at_200`] gives for Blue: shorter than
+/// the sheet, so every page leaves the page scrollbar room. The window is drawn on page `pg`.
 fn narrowest_at_200(name: &str, pg: Page) -> (SettingsApp, Ctx) {
     let dir = tmp(name);
     let path = dir.join("config.toml");
@@ -1027,6 +1027,57 @@ fn at_200_percent_a_press_on_a_partly_shown_file_types_list_picks_the_row_under_
     app.event(MAIN, Event::Pointer(press), &mut ctx);
     assert_eq!(app.types.selection.picked(), Some(row), "the row pressed");
     assert_eq!(app.types_rect(), list, "the page keeps its scroll");
+}
+
+/// At 200% in a short window Enter on a search for a word on a File types row far down the list
+/// picks that row and scrolls the page until it shows, the keyboard on the list.
+#[test]
+fn at_200_percent_a_search_hit_on_a_file_types_row_scrolls_the_page_to_it() {
+    let (mut app, mut ctx) = narrowest_at_200("types-search-200", Page::Appearance);
+    ctx.size.1 = 560;
+    let mimes: Vec<String> = (0..16).map(|i| format!("text/x-kind{i:02}")).collect();
+    let mut mimes: Vec<&str> = mimes.iter().map(String::as_str).collect();
+    mimes.push("text/x-pdf");
+    let viewer = defaultspage::tests::app("viewer.desktop", "Viewer", "viewer %f", &mimes, &[]);
+    app.defaults = Some(defaultspage::Defaults::new(
+        vec![viewer],
+        Default::default(),
+        vec![String::new()],
+        0,
+        &Default::default(),
+        &|_| None,
+    ));
+    app.refill_defaults();
+    app.event(MAIN, Event::Resized, &mut ctx);
+    let (w, h) = ctx.size;
+    app.draw(MAIN, &mut Canvas::new(w as u32, h as u32), &ctx);
+    find(&mut app, &mut ctx, "pdf");
+    plain_key(&mut app, &ctx, keysym::RETURN);
+    app.draw(MAIN, &mut Canvas::new(w as u32, h as u32), &ctx);
+    assert_eq!(registry::open(&app.sheet), Page::DefaultPrograms);
+    assert!(app.types_focus, "the File types list holds the keyboard");
+    let last = app.types.rows.len() - 1;
+    assert_eq!(
+        app.types.selection.picked(),
+        Some(last),
+        "the row holding pdf"
+    );
+    let px = ctx.forms().fonts.size_px;
+    let clip = (app.sheet.page_clip(&ctx.text, px)).expect("the page scrolls");
+    let cm = ctx.forms().controls();
+    let (list, rect, _) = app.side_list().expect("the File types list");
+    let lay = listview::layout(list, rect, &cm);
+    assert_eq!(
+        list.top,
+        last + 1 - lay.rows,
+        "the picked row is the list's last shown"
+    );
+    let row = list.row_rect(&lay, last);
+    assert_eq!(
+        clip.intersect(&row),
+        row,
+        "the picked row shows whole in {clip:?}"
+    );
 }
 
 /// At 200% a program whose name is wider than the column keeps its combo as wide as the others,
