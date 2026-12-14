@@ -183,8 +183,8 @@ impl Form {
         *self.rendered.ink.borrow_mut() = ink;
     }
 
-    /// How far below item `i`'s grown rect it drew at the last draw, in logical px: a label's ink
-    /// box, a check box's or radio's label ink and focus ring. 0 for an item that stays inside,
+    /// How far below item `i`'s grown rect it drew at the last draw, in logical px: a label's line
+    /// and ink, a check box's or radio's label ink and focus ring. 0 for an item that stays inside,
     /// and in a form without a [`View`](super::View).
     pub fn ink_below(&self, i: usize) -> i32 {
         let ink = self.rendered.ink.borrow();
@@ -194,9 +194,9 @@ impl Form {
     }
 
     /// How many logical px below its grown rect item `it` draws through `text` at device size `px`
-    /// at scale `s`: a label's ink box, its line's descent included (none for an empty label),
-    /// and a check box's or radio's lowest ink row, on the baseline [`draw`](fn@super::draw) lays
-    /// it on, and focus ring.
+    /// at scale `s`: a label's line, its descent included, or its ink below the baseline where
+    /// that reaches lower (none for an empty label), and a check box's or radio's lowest ink row,
+    /// on the baseline [`draw`](fn@super::draw) lays it on, and focus ring.
     fn drawn_below(
         &self,
         it: &Item,
@@ -216,7 +216,10 @@ impl Form {
         let bottom = match &it.control {
             Control::Label { text: label, .. } if label.trim().is_empty() => return 0,
             Control::Label { text: label, .. } => {
-                (item_text(text, it).ink_box(placed, label, false, px, 1)).bottom()
+                let text = item_text(text, it);
+                let line = text.line_box(placed, false, px).bottom();
+                (text.baseline(placed, false, px))
+                    .map_or(line, |b| line.max(b + text.ink_below(label, false, px)))
             }
             Control::Radio { label, .. } => choice(radio_label_rect(self.at(it), cm, 0), label),
             Control::Check { label, .. } => {

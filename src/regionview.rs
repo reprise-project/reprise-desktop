@@ -313,11 +313,12 @@ impl State {
             text,
             ..
         } = self;
-        let Some(v) = panels.region.as_ref() else {
+        let Some(v) = panels.region.as_mut() else {
             return;
         };
         let theme = &config.theme;
         let lay = regionselect::layout(&v.model, text, theme, area, screen, scale);
+        v.model.keep_mode(&lay);
         let mut place = |nodes: &[RectId; 4], rects: &[Rect]| {
             for (i, &n) in nodes.iter().enumerate() {
                 match rects.get(i) {

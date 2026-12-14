@@ -32,6 +32,8 @@
 //! Reprise Blue's own palette and painters.
 
 #[cfg(test)]
+mod testink;
+#[cfg(test)]
 mod testsession;
 
 // First, so every module after it can call `tr!`.

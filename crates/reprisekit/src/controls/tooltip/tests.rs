@@ -1395,14 +1395,14 @@ fn every_tip_keeps_its_ink_at_every_text_size_and_scale() {
             let text = TextRenderer::load(&base.fonts);
             let screen = Rect::new(0, 0, 1280, 1024);
             for s in [1, 2] {
-                let mode = regionselect::layout(&mode, &text, &base, screen, screen, s);
+                let lay = regionselect::layout(&mode, &text, &base, screen, screen, s);
                 let theme = base.scaled(s);
                 let t = text.for_output(s);
                 let ((), cuts) = crate::pins::clipped_ink(|| {
                     draw_tip(&theme, t, label);
                     draw_tip(&theme, t, speed);
                     draw_info_tip(&theme, t, "Shows the typing gypsy quay.");
-                    regionselect::draw_mode(&theme, t, &mode);
+                    regionselect::draw_mode(&theme, t, &lay);
                     draw_tip_at(&base, &text, label, s);
                     infotip::draw(&base, &text, &facts, s);
                     let mut c = Canvas::with_scale(400, 200, s);
