@@ -227,7 +227,11 @@ fn a_drag_over_the_window_lights_only_a_folder_it_can_enter() {
 
     let at = centre(&ex, &ctx, file);
     let r = ex.drag_over(at.0, at.1, &ctx);
-    assert_eq!(r.drag_accept, Some(None), "a file takes no drop");
+    assert!(
+        r.drag_accept.flatten().is_some(),
+        "a file's row takes it for the folder shown"
+    );
+    assert_eq!(ex.sv.drop_target, None, "and lights nothing");
 
     let at = centre(&ex, &ctx, crate_);
     let r = ex.drag_over(at.0, at.1, &ctx);
@@ -408,6 +412,21 @@ fn a_drop_on_the_background_lands_in_the_folder_shown() {
         ex.dropped_at.is_none(),
         "a drop that asked nothing leaves no box to come up"
     );
+}
+
+#[test]
+fn a_drop_on_a_file_row_lands_in_the_folder_shown() {
+    let mut ctx = test_ctx();
+    let (dir, mut ex) = explorer(&mut ctx);
+    let other = tempfile::tempdir().expect("a temp dir");
+    let src = other.path().join("far.txt");
+    std::fs::write(&src, "x").expect("write");
+
+    let at = centre(&ex, &ctx, index_of(&ex, "a.txt"));
+    drop_at(&mut ex, &mut ctx, at, vec![src.clone()], DragAction::Move);
+
+    assert!(dir.path().join("far.txt").is_file());
+    assert!(!src.exists());
 }
 
 /// A drop goes through Paste's path: a taken name asks with the replace prompt first.

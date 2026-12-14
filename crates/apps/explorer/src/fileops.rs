@@ -1031,6 +1031,8 @@ impl Explorer {
         wake_to_show(ctx);
         let kind = if ops.iter().all(|(_, op, ..)| *op == DropOp::Move) {
             Kind::Move
+        } else if ops.iter().all(|(_, op, ..)| *op == DropOp::Shortcut) {
+            Kind::Shortcut
         } else {
             Kind::Copy
         };

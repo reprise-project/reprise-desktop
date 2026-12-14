@@ -179,7 +179,7 @@ fn a_folder_counted_part_way_reads_at_least() {
     };
     assert_eq!(
         value("Contains:").as_deref(),
-        Some("At least 49,999 Files, 1 Folder")
+        Some("At least 49999 Files, 1 Folder")
     );
     assert_eq!(value("Size:").as_deref(), Some("At least 140 bytes"));
 }

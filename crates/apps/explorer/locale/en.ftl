@@ -325,6 +325,7 @@ copy-holds-off-emptying-the-recycle-bin = Emptying the Recycle Bin
 copy-holds-off-restoring-files = Restoring files
 copy-holds-off-extracting-files = Extracting files
 copy-holds-off-compressing-files = Compressing files
+copy-holds-off-creating-shortcuts = Creating shortcuts
 copy-holds-off-password = { $doing ->
     [remove] Removing a password
     [change] Changing a password

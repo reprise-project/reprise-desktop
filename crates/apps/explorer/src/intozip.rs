@@ -19,7 +19,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-const ZIP: &str = "application/zip";
+pub(crate) const ZIP: &str = "application/zip";
 
 /// What the check of a drop onto a zip read off the loop.
 pub(crate) struct ZipChecked {

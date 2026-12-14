@@ -1306,8 +1306,13 @@ impl Explorer {
             let shellview::Hit::Entry(i) = shellview::hit(&self.sv, &sl, x, y) else {
                 return self.takes_drop(paths, &here).then_some(Target::Background);
             };
-            let dir = self.entry_dir(i)?;
-            return self.takes_drop(paths, &dir).then_some(Target::ViewEntry(i));
+            return match self.entry_dir(i) {
+                Some(dir) => self.takes_drop(paths, &dir).then_some(Target::ViewEntry(i)),
+                None if self.plain_file(i) => {
+                    self.takes_drop(paths, &here).then_some(Target::Background)
+                }
+                None => None,
+            };
         }
         let (Some(bl), Some(frame)) = (&lay.bar, lay.tree) else {
             return None;
@@ -1337,6 +1342,15 @@ impl Explorer {
         }
         let it = self.items.get(i)?;
         (it.is_dir && !it.is_link || self.takes_into_zip(it)).then(|| it.path.clone())
+    }
+
+    /// Whether entry `i` is a listed file that is not a zip: a drop on it lands in the folder
+    /// shown, as on the background. A zip that takes no files refuses the drop, so files meant
+    /// for it never land beside it.
+    fn plain_file(&self, i: usize) -> bool {
+        self.shell_row(i).is_none()
+            && (self.items.get(i))
+                .is_some_and(|it| !it.is_dir && it.mime.as_deref() != Some(crate::intozip::ZIP))
     }
 
     /// The folder a drop on the tree node for `place` lands in; an unmounted drive's node, its

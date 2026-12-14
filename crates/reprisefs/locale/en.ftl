@@ -35,6 +35,8 @@ mount-image-text =
 compress-failed-title = Error Compressing File
 compress-failed = Cannot compress { $name }: { $why }
 compress-cancelled = the operation was cancelled.
+# $entry is the item's path in the zip.
+zip-backslash = { $entry } has a \ in its name, which a zip reads as a folder.
 extract-failed-title = Error Extracting File
 extract-failed = Cannot extract { $name }: { $why }
 extract-cancelled = the operation was cancelled.
@@ -134,6 +136,7 @@ archive-gone = it no longer holds '{ $name }'.
 archive-entry-links = '{ $name }' holds links or special files, which a compressed folder leaves as they are.
 archive-rename-taken = it already holds an item named '{ $name }' there.
 archive-rename-bad = a name cannot hold a slash or be . or ..
+archive-rename-backslash = a name cannot hold a \, which a zip reads as a folder.
 extract-list-too-long = it took too long to read.
 extract-too-long = it took too long to extract.
 
@@ -518,20 +521,20 @@ props-generic-file = File
 compressed-folder = Compressed (zipped) Folder
 # The Opens with line of a file whose type no program opens.
 props-no-program = No program chosen
-# $files and $folders are the counts; NUMBER groups them and they pick the plural. $partial is "yes" when the folder was too big to count to the end.
+# $files and $folders are ungrouped counts that pick the plural. $partial is "yes" when the folder was too big to count to the end.
 props-contains =
     { $partial ->
-        [yes] At least { NUMBER($files) } { $files ->
+        [yes] At least { NUMBER($files, useGrouping: "false") } { $files ->
             [one] File
            *[other] Files
-        }, { NUMBER($folders) } { $folders ->
+        }, { NUMBER($folders, useGrouping: "false") } { $folders ->
             [one] Folder
            *[other] Folders
         }
-       *[no] { NUMBER($files) } { $files ->
+       *[no] { NUMBER($files, useGrouping: "false") } { $files ->
             [one] File
            *[other] Files
-        }, { NUMBER($folders) } { $folders ->
+        }, { NUMBER($folders, useGrouping: "false") } { $folders ->
             [one] Folder
            *[other] Folders
         }
