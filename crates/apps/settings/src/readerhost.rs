@@ -77,9 +77,8 @@ impl SettingsApp {
         if let Some(why) = &done.failed {
             self.fail(why);
         }
-        let changed = done.reader != self.reader;
         self.reader = done.reader;
-        self.show_reader();
+        let changed = self.show_reader();
         if registry::open(&self.sheet) == Page::MagnifierFilters {
             self.start_reader(|| {
                 std::thread::sleep(POLL);
@@ -122,15 +121,16 @@ impl SettingsApp {
         self.show_reader();
     }
 
-    /// Put the reader as last read, and its autostart entries, on the page.
-    pub(crate) fn show_reader(&mut self) {
+    /// Put the reader as last read, and its autostart entries, on the page. True when the page
+    /// changed.
+    pub(crate) fn show_reader(&mut self) -> bool {
         let at_logon = autostart::reader_at_logon(&self.entries, &self.desktops);
         magnifierpage::show_reader(
             &mut self.sheet.pages[Page::MagnifierFilters.index()],
             self.reader.installed,
             self.reader.running,
             at_logon,
-        );
+        )
     }
 
     #[cfg(not(test))]

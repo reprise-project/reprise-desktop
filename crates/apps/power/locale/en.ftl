@@ -44,6 +44,7 @@ standby-ac-name = System stand by, plugged in
 standby-battery-name = System stand by, on batteries
 keep-awake = &Keep Awake: no screen saver, lock or stand by
 schemes-note = Screen saver and lock times are in Reprise Settings.
+schemes-missing-note = Install power-profiles-daemon to choose a power scheme.
 profile-power-saver = Power saver
 profile-balanced = Balanced
 profile-performance = Performance

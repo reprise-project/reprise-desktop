@@ -6,9 +6,12 @@ use std::path::{Path, PathBuf};
 
 use repriseapp::decode::Decoders;
 use reprisekit::art::userpic::{self, Picture};
+use reprisekit::interface::Interface;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::theme::Color;
 use reprisekit::tr;
+
+use crate::acct::User;
 
 /// Files bigger than this are not taken as pictures.
 const MAX_BYTES: u64 = 16 << 20;
@@ -72,21 +75,39 @@ pub fn save(src: &Source) -> Result<PathBuf, String> {
 }
 
 /// The picture a user's list row and sheet show: your `~/.face` first, as
-/// the Start panel reads it, then AccountsService's file, else the silhouette.
-pub fn of_user(icon: &str, you: bool, px: u32) -> Canvas {
-    let face = you
+/// the Start panel reads it, then AccountsService's file, else the picture
+/// the Start panel, lock and login screen give the account in `interface`.
+pub fn of_user(u: &User, interface: Interface, px: u32) -> Canvas {
+    let face = u
+        .you
         .then(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".face")))
         .flatten();
     face.iter()
         .map(PathBuf::as_path)
-        .chain((!icon.is_empty()).then(|| Path::new(icon)))
+        .chain((!u.icon.is_empty()).then(|| Path::new(&u.icon)))
         .find_map(|p| load_file(p, px))
-        .unwrap_or_else(|| userpic::silhouette(px))
+        .unwrap_or_else(|| match interface {
+            Interface::Blue => userpic::draw(userpic::ALL[userpic::stock_of(&u.login)], px),
+            Interface::Classic | Interface::Glass => userpic::silhouette(px),
+        })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_account_without_a_picture_shows_its_blue_stock_picture_in_blue_only() {
+        let u = User {
+            login: "user".into(),
+            ..User::default()
+        };
+        let stock = userpic::draw(userpic::ALL[userpic::stock_of("user")], 48);
+        assert!(of_user(&u, Interface::Blue, 48) == stock);
+        for i in [Interface::Classic, Interface::Glass] {
+            assert!(of_user(&u, i, 48) == userpic::silhouette(48), "{i:?}");
+        }
+    }
 
     #[test]
     fn a_wide_picture_is_cut_to_its_centre() {

@@ -182,8 +182,11 @@ pub fn page(a: Area) -> Form {
     ])
 }
 
-/// The screen reader's check boxes: `running` and `at_logon`, greyed with a note unless `installed`.
-pub fn show_reader(page: &mut Form, installed: bool, running: bool, at_logon: bool) {
+/// The screen reader's check boxes: `running` and `at_logon`, greyed with a note unless
+/// `installed`. True when the page changed.
+pub fn show_reader(page: &mut Form, installed: bool, running: bool, at_logon: bool) -> bool {
+    let ids = [READER, READER_LOGON, READER_MISSING];
+    let before: Vec<_> = ids.iter().map(|id| page.item(id).cloned()).collect();
     page.set_check(READER, running);
     page.set_check(READER_LOGON, at_logon);
     page.set_enabled(READER, installed);
@@ -193,6 +196,9 @@ pub fn show_reader(page: &mut Form, installed: bool, running: bool, at_logon: bo
         false => vec![tr!("magnifierpage-install-orca-to-use-the-screen")],
     };
     page.set_lines(READER_MISSING, &missing);
+    !ids.iter()
+        .map(|id| page.item(id))
+        .eq(before.iter().map(Option::as_ref))
 }
 
 const MAG_NOTE: &str = "mag_note";

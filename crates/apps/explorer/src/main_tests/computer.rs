@@ -2109,3 +2109,31 @@ fn the_main_window_icon_is_the_shown_places() {
     ex.go(Place::Computer, &mut ctx);
     assert_eq!(app.window_icon(MAIN), Some("computer"), "back at Computer");
 }
+
+/// The volume and phone monitors' first answers often come in the same wake as the first icons.
+#[test]
+fn icons_landing_with_an_unchanged_volume_or_device_list_redraw_the_window() {
+    for portable in [false, true] {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let mut ctx = test_ctx();
+        let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        wake_until(&mut ex, &mut ctx, |ex| ex.filling.is_empty());
+        let icon = dir.path().join("waited.png").to_string_lossy().into_owned();
+        assert!(ex.chrome_waits.get(&mut ctx.icons, &icon, 16).is_err());
+        let landed = Some(reprisekit::raster::Canvas::new(16, 16));
+        ctx.icons.put_files(vec![(icon, 16, landed)]);
+        if portable {
+            let (tx, rx) = std::sync::mpsc::channel();
+            ex.portable_changes = Some(rx);
+            tx.send(ex.portable.clone()).unwrap();
+        } else {
+            let (tx, rx) = std::sync::mpsc::channel();
+            ex.volume_changes = Some(rx);
+            tx.send(ex.volumes.clone()).unwrap();
+        }
+        assert!(
+            ex.wake(&mut ctx).redraw,
+            "portable {portable}: the landed icon is drawn"
+        );
+    }
+}
