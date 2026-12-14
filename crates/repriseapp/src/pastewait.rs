@@ -151,7 +151,7 @@ impl PasteWait {
     /// its press went, also once the wait is over.
     pub fn aim(&mut self, win: WinId, ev: &Event, gate: Option<WinId>) -> WinId {
         match ev {
-            Event::Key(k) => match gate.filter(|g| self.boxes.contains(g)) {
+            Event::Key(k) | Event::SuperKey(k) => match gate.filter(|g| self.boxes.contains(g)) {
                 Some(b) => {
                     if k.sym != 0 {
                         self.downs.push((k.sym, b));
@@ -288,6 +288,7 @@ mod tests {
                     "Escape".into()
                 }
                 Held::Event(Event::Key(k)) => name(k),
+                Held::Event(Event::SuperKey(k)) => format!("Super+{}", name(k)),
                 Held::Event(Event::KeyUp(k)) => format!("{} up", name(k)),
                 Held::Event(Event::Pasted(t)) if t == "clash" => {
                     self.modal = true;
@@ -338,7 +339,10 @@ mod tests {
         /// `input` for `win` past the gate: a key for a window under the box, or for the box
         /// once Escape closed it, is dropped.
         fn deliver(&mut self, win: WinId, input: Held) {
-            let key = matches!(input, Held::Event(Event::Key(_) | Event::KeyUp(_)));
+            let key = matches!(
+                input,
+                Held::Event(Event::Key(_) | Event::SuperKey(_) | Event::KeyUp(_))
+            );
             if key && (self.gate(win).is_some() || (win == BOX && self.prog.closed)) {
                 return;
             }
@@ -348,7 +352,7 @@ mod tests {
         /// The user's `ev` for `win`, as the host takes it: a press clears a release owed to a
         /// box, and input that does not wait is aimed with no gate.
         fn input(&mut self, win: WinId, ev: Event) {
-            if let Event::Key(k) = &ev {
+            if let Event::Key(k) | Event::SuperKey(k) = &ev {
                 self.wait.pressed(k.sym);
             }
             if let Some(ev) = self.wait.hold(win, ev) {
@@ -624,6 +628,28 @@ mod tests {
             "the release of the key that opened the box stays behind its gate"
         );
         assert!(!s.wait.holding());
+    }
+
+    #[test]
+    fn a_super_chord_typed_ahead_of_a_box_a_replayed_key_opens_goes_to_that_box() {
+        let mut s = Seat::new();
+        s.tap(MAIN, key('v', true));
+        s.tap(MAIN, key('s', true));
+        let f = key('f', false);
+        s.input(MAIN, Event::SuperKey(f.clone()));
+        s.input(MAIN, Event::KeyUp(f));
+        s.answer(0, "pasted");
+        assert_eq!(
+            s.handled(),
+            [
+                "MAIN Ctrl+V",
+                "MAIN pasted",
+                "MAIN v up",
+                "MAIN Ctrl+S",
+                "BOX Super+f",
+                "BOX f up"
+            ]
+        );
     }
 
     #[test]

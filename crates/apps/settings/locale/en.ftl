@@ -1023,7 +1023,7 @@ regionpage-measures = Measures:
 regionpage-paper = Paper:
 regionpage-same-as-the-language = Same as the language
 regionpage-changes-take-effect-the-next-time = Changes take effect the next time you log on.
-regionpage-the-clock-keeps-its-formats = The clock and calendar change formats when you next log on.
+regionpage-applied-takes-effect-the-next-time = Changes take effect when you next log on, in the clock too.
 # Names how to add a language or formats the lists do not offer.
 regionpage-add-a-locale = To add a language, run locale-gen as root: name it on Ubuntu, or enable it in /etc/locale.gen on Arch.
 regionpage-ask-an-administrator-to-change-the = Ask an administrator to change the system's language.
@@ -1429,6 +1429,7 @@ model-io-program-keys-refused = { $name }: { $why }
 
 ## keyboardhost.rs
 keyboardhost-high-contrast = High Contrast on and off, set on { $page }
+keyboardhost-mouse-keys = MouseKeys on and off, set on { $page }
 
 ## model/shortcuts.rs
 model-shortcuts-a-program-shortcut-ends-in-a = A program shortcut ends in a key that is not a modifier.

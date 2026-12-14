@@ -45,9 +45,10 @@ pub fn same() -> String {
 pub fn next_logon() -> String {
     tr!("regionpage-changes-take-effect-the-next-time")
 }
-/// The note once Apply wrote locale.conf: the shell read its formats when the session began.
-pub fn shell_keeps_formats() -> String {
-    tr!("regionpage-the-clock-keeps-its-formats")
+/// The note once Apply wrote locale.conf: the session read its language and formats, the shell's
+/// clock and calendar included, when it began.
+pub fn applied_next_logon() -> String {
+    tr!("regionpage-applied-takes-effect-the-next-time")
 }
 pub fn add_locale() -> String {
     tr!("regionpage-add-a-locale")
@@ -319,10 +320,10 @@ pub fn show_system(
     page.set_text(SYSTEM_NOTE, &note);
 }
 
-/// The note under the sample: [`shell_keeps_formats`] once Apply has `written` locale.conf.
+/// The note under the sample: [`applied_next_logon`] once Apply has `written` locale.conf.
 pub fn show_note(page: &mut Form, written: bool) {
     let note = match written {
-        true => shell_keeps_formats(),
+        true => applied_next_logon(),
         false => next_logon(),
     };
     page.set_lines(NOTE, &[note]);

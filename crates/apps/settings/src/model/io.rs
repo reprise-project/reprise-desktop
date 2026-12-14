@@ -19,6 +19,10 @@ use toml_edit::{Array, DocumentMut, Item, Value};
 /// Read for the Remote Desktop page and never written: no page sets it.
 const LOCKER: Key = k("power", "locker");
 
+/// The look the High Contrast shortcut replaced, which its off puts back.
+const HIGH_CONTRAST_RESTORE: Key = k("accessibility", "high_contrast_restore");
+const HIGH_CONTRAST_RESTORE_SCHEME: Key = k("accessibility", "high_contrast_restore_scheme");
+
 /// `[glass] transmission` and `inactive_lift`, read for the Appearance sample and never written:
 /// no page sets them. A value the compositor would refuse leaves the default.
 fn read_glass_optics(doc: &DocumentMut, s: &mut Settings) {
@@ -171,6 +175,12 @@ pub fn save(text: &str, want: &Settings, base: &Settings) -> Result<String, Stri
         .map_err(|e| e.to_string())?;
     repriseconf::fields::save(&mut doc, &shifted, want, &def, &def, &def)
         .map_err(|e| e.to_string())?;
+    // A look picked here stays when the High Contrast shortcut turns off.
+    if want.color_scheme != base.color_scheme || want.interface != base.interface {
+        remove(&mut doc, &HIGH_CONTRAST_RESTORE);
+        remove(&mut doc, &HIGH_CONTRAST_RESTORE_SCHEME);
+        remove_table_if_empty(&mut doc, HIGH_CONTRAST_RESTORE.table);
+    }
     // The list is written whole or not at all: a table's comments do not
     // survive a rewrite anyway.
     if want.shortcuts != base.shortcuts && want.shortcuts != have.shortcuts {

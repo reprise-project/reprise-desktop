@@ -990,8 +990,8 @@ fn a_close_while_boltd_authorizes_waits_for_its_answer() {
 }
 
 #[test]
-fn after_apply_writes_locale_conf_the_note_says_the_clock_changes_formats_at_the_next_logon() {
-    use crate::regionpage::{FORMATS, next_logon, shell_keeps_formats};
+fn after_apply_writes_locale_conf_the_note_says_changes_and_the_clock_wait_for_the_next_logon() {
+    use crate::regionpage::{FORMATS, applied_next_logon, next_logon};
     let mut a = app("region-note");
     a.region_conf = tmp("region-note-conf").join("locale.conf");
     let english = reprisefs::region::Choice {
@@ -1015,7 +1015,8 @@ fn after_apply_writes_locale_conf_the_note_says_the_clock_changes_formats_at_the
             .contains("LC_TIME="),
         "the formats were written"
     );
-    assert_eq!(note(&a), shell_keeps_formats());
+    assert_eq!(note(&a), applied_next_logon());
+    assert!(note(&a).starts_with("Changes take effect"), "{}", note(&a));
 }
 
 fn region_set(a: &mut SettingsApp, set: crate::regionhost::Set) {

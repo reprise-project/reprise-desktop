@@ -384,7 +384,8 @@ fn relit(ev: propsheet::Event, lit: bool) -> propsheet::Event {
 
 /// A press or release for a focused hot-key field, which reads raw keys ahead
 /// of `dialog_key`; `None` when no field has the focus or it passes the key on.
-/// `logo` is [`Ctx::logo_held`].
+/// `logo` is whether Super is held: true for an [`Event::SuperKey`], never for an
+/// [`Event::Key`].
 pub fn hotkey_input(form: &mut Form, k: &KeyInput, logo: bool, down: bool) -> Option<form::Event> {
     let name = repriseconf::keybind::key_name(k.sym).unwrap_or_default();
     let held = hotkey::Mods {
@@ -427,8 +428,8 @@ pub fn armed(arm: &mut form::Arm, ev: &Event, now: std::time::Instant) -> bool {
             arm.focused(now);
             true
         }
-        Event::Key(k) if is_modifier(k.sym) => arm.modifier(k.sym, now),
-        Event::Key(k) => arm.key(k.sym, now),
+        Event::Key(k) | Event::SuperKey(k) if is_modifier(k.sym) => arm.modifier(k.sym, now),
+        Event::Key(k) | Event::SuperKey(k) => arm.key(k.sym, now),
         Event::KeyUp(k) => {
             arm.key_up(k.sym);
             true
@@ -490,7 +491,7 @@ fn form_event(form: &mut Form, ev: &Event, ctx: &Ctx) -> Option<form::Event> {
         {
             form.key(form::Key::GoBack)
         }
-        Event::Key(k) => match hotkey_input(form, k, ctx.logo_held, true) {
+        Event::Key(k) => match hotkey_input(form, k, false, true) {
             Some(e) => e,
             None => {
                 note_clipboard(form.focused_edit(), ev);
@@ -825,6 +826,27 @@ mod tests {
             unreachable!()
         };
         assert_eq!(h.keys(), "Ctrl+t");
+    }
+
+    #[test]
+    fn a_super_chord_pressed_while_the_arm_is_shut_stays_refused_until_it_comes_up() {
+        let mut arm = form::Arm::default();
+        let t0 = std::time::Instant::now();
+        assert!(armed(&mut arm, &Event::Focus(true), t0));
+        let f = KeyInput {
+            sym: 'f' as u32,
+            utf8: None,
+            mods: crate::Mods::default(),
+            edit: None,
+        };
+        let open = t0 + form::CONSENT_ARM;
+        assert!(!armed(&mut arm, &Event::SuperKey(f.clone()), t0));
+        assert!(
+            !armed(&mut arm, &Event::SuperKey(f.clone()), open),
+            "its repeat"
+        );
+        assert!(armed(&mut arm, &Event::KeyUp(f.clone()), open));
+        assert!(armed(&mut arm, &Event::SuperKey(f), open));
     }
 
     /// Super held before the field took the focus never reaches it as a key: the field records

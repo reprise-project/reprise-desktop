@@ -17,7 +17,8 @@ impl SettingsApp {
     }
 
     /// Every key taken but `row`'s; a program's is under its list text so the conflict note names
-    /// it, as is the High Contrast shortcut while it is on, which the desktop takes before any bind.
+    /// it, as are the High Contrast and MouseKeys shortcuts while they are on, which the desktop
+    /// takes before any bind.
     pub(crate) fn taken_keys(&self, row: Option<model::Row>) -> Vec<model::Shortcut> {
         let binds = (self.want.shortcuts.iter().enumerate())
             .filter(|(i, _)| row != Some(model::Row::Bind(*i)))
@@ -37,7 +38,15 @@ impl SettingsApp {
             let what = tr!("keyboardhost-high-contrast", page = Page::TextKeys.label());
             model::Shortcut::new("Super+Alt+h", &what, "")
         });
-        binds.chain(programs).chain(high_contrast).collect()
+        // Num Lock with Shift is Pointer_EnableKeys under the keypad:pointerkeys option.
+        let mouse_keys = self.want.key_shortcuts.then(|| {
+            let what = tr!("keyboardhost-mouse-keys", page = Page::TextKeys.label());
+            ["Alt+Shift+Num_Lock", "Alt+Shift+Pointer_EnableKeys"]
+                .map(|keys| model::Shortcut::new(keys, &what, ""))
+        });
+        (binds.chain(programs).chain(high_contrast))
+            .chain(mouse_keys.into_iter().flatten())
+            .collect()
     }
 
     pub(crate) fn open_shortcut(&mut self, row: Option<usize>) {
