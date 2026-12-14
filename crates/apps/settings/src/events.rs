@@ -371,6 +371,9 @@ impl SettingsApp {
     }
 
     pub(crate) fn key(&mut self, k: KeyInput, cm: &ControlMetrics) -> Reply {
+        if k.sym == keysym::ESCAPE && self.cancel_resize() {
+            return Reply::redraw();
+        }
         let ctrl_tab = propsheet::page_step(k.sym, k.mods.ctrl, k.mods.shift);
         if let Some(dir) = form::shove_dir(k.sym, k.mods.ctrl, k.mods.shift, k.mods.alt)
             && let Some(ev) = self.sheet.shove(dir)
@@ -628,7 +631,8 @@ impl SettingsApp {
                 let (_, row) = self
                     .sheet
                     .row_pointer(RowPointer::Motion(x, y), &ctx.text, px);
-                let pointer = (self.sheet.row_shape(x, y, &ctx.text, px)).unwrap_or_default();
+                let pointer = (self.sheet.row_shape(x, y, &ctx.text, px))
+                    .unwrap_or_else(|| self.list_shape(x, y, ctx));
                 let lit = self.list_hover(x, y, ctx) || row;
                 if let Some(r) = self.list_motion(x, y, &ctx.forms().controls()) {
                     return Reply {

@@ -462,6 +462,11 @@ impl Window {
         Some(self.took(took))
     }
 
+    /// The window hides and will not see the release: the list lets go of what it holds.
+    pub fn let_go(&mut self) {
+        self.list.cancel_pointer();
+    }
+
     /// The pointer's shape at (`x`, `y`) over the list.
     pub fn list_shape(&self, x: i32, y: i32, cm: &ControlMetrics) -> Shape {
         let list = self.list_rect();
@@ -1008,6 +1013,36 @@ mod tests {
         w.fit(forms.text.size(CLIENT), forms.text, &cm);
         let back: Vec<i32> = w.list.columns.iter().map(|c| c.width).collect();
         assert_eq!(back[0], 300, "and grows back with it: {back:?}");
+    }
+
+    #[test]
+    fn esc_puts_a_dragged_column_back_and_a_hidden_window_lets_go() {
+        let forms = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Classic);
+        let cm = forms.controls();
+        let mut w = Window::new(None);
+        w.fit(forms.text.size(CLIENT), forms.text, &cm);
+        let lay = listview::layout(&w.list, w.list_rect(), &cm);
+        let edge = lay.header.x + lay.col_w(&w.list.columns[0]);
+        let y = lay.header.y + lay.header.height / 2;
+        let width = w.list.columns[0].width;
+        w.list_pointer(ListInput::Press(edge, y), &cm);
+        w.list_pointer(ListInput::Motion(edge + 40, y), &cm);
+        assert_eq!(w.list.columns[0].width, width + 40);
+        assert_eq!(
+            w.list_key(&form::Key::Escape, &cm),
+            Some(Outcome::Redraw),
+            "the list takes Esc from the window"
+        );
+        assert_eq!(w.list.columns[0].width, width);
+
+        w.list_pointer(ListInput::Press(edge, y), &cm);
+        w.let_go();
+        assert_eq!(
+            w.list_pointer(ListInput::Motion(edge + 40, y), &cm),
+            None,
+            "no button is held"
+        );
+        assert_eq!(w.list.columns[0].width, width);
     }
 
     #[test]

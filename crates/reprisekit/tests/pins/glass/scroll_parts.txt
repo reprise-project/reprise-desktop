@@ -36,8 +36,10 @@ ScrollGripH Pressed 1 edfa7135fc0a43ab
 ScrollGripH BarHot 1 42b87e87bf89cb36
 ScrollTrackV Normal 1 7c59bab550076995
 ScrollTrackV Pressed 1 9dde703bfc7fb3fd
+ScrollTrackV Disabled 1 7c59bab550076995
 ScrollTrackH Normal 1 49ec855ae629ca75
 ScrollTrackH Pressed 1 9c64afa3c8bd8c1d
+ScrollTrackH Disabled 1 49ec855ae629ca75
 ScrollArrowUp Normal 2 2c7c317eed2557b5
 ScrollArrowUp Hot 2 b91d0636a04c22a5
 ScrollArrowUp Pressed 2 1b0240dc25da2481
@@ -76,5 +78,7 @@ ScrollGripH Pressed 2 fe34a570271ead2a
 ScrollGripH BarHot 2 8f25eecb3df24a72
 ScrollTrackV Normal 2 9e09cc5eb8dee144
 ScrollTrackV Pressed 2 08e2f4b4c19c4944
+ScrollTrackV Disabled 2 9e09cc5eb8dee144
 ScrollTrackH Normal 2 f5855c7b6dd6e4a4
 ScrollTrackH Pressed 2 ca9c9d77a7dc56e4
+ScrollTrackH Disabled 2 f5855c7b6dd6e4a4

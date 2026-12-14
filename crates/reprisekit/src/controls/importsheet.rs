@@ -7,6 +7,7 @@ use crate::controls::form::{self, Form, Item};
 use crate::controls::listview::{self, Column, Group, ListView, Rows};
 use crate::controls::metrics::ControlMetrics;
 use crate::look::Paint;
+use crate::pointer::Shape;
 use crate::raster::{Canvas, Rect};
 use crate::text::{TextRenderer, escape_mnemonic, wrap};
 use crate::theme::{TextUnits, Theme};
@@ -355,7 +356,8 @@ impl Sheet {
         }
     }
 
-    /// A pointer event, if the list takes it: none while the source box's list is open over it.
+    /// A pointer event, if the list takes it: none while the source box's list is open over it,
+    /// though a release there still lets go of what the list held.
     pub fn list_pointer(
         &mut self,
         ev: listview::Input,
@@ -363,6 +365,9 @@ impl Sheet {
         forms: &Theme,
     ) -> Option<Outcome> {
         if self.form.popup_open() {
+            if matches!(ev, listview::Input::Release(..)) {
+                self.list.cancel_pointer();
+            }
             return None;
         }
         let cm = forms.controls();
@@ -375,8 +380,19 @@ impl Sheet {
         Some(self.took(took, text, forms))
     }
 
+    /// The pointer's shape at (`x`, `y`): the column arrow over a list divider and through its
+    /// drag, none while the source box's list is open over it.
+    pub fn list_shape(&self, x: i32, y: i32, forms: &Theme) -> Shape {
+        if self.form.popup_open() {
+            return Shape::Default;
+        }
+        let cm = forms.controls();
+        let lay = listview::layout(&self.list, self.list_rect(&cm), &cm);
+        self.list.shape(&lay, x, y)
+    }
+
     /// A key, if the list takes it: Tab moves between the list and the form, and in the list the
-    /// arrows move the selection and Space flips its check.
+    /// arrows move the selection, Space flips its check and Esc ends a divider drag.
     pub fn list_key(
         &mut self,
         key: &form::Key,

@@ -2318,3 +2318,49 @@ fn a_missing_picked_theme_plays_the_fallback_themes_sounds() {
         [(Sound::Name("dialog-error".into()), "gone".into())]
     );
 }
+
+/// Press the Startup list's first divider and drag it 40 px right; returns the divider's (x, y)
+/// and the width it had.
+fn drag_startup_divider(a: &mut SettingsApp, ctx: &Ctx) -> ((i32, i32), i32) {
+    let cm = ctx.forms().controls();
+    sample_startup(a);
+    a.sheet.tabs.open = Page::Startup.index();
+    let (list, rect, _) = a.side_list().expect("the Startup list");
+    let lay = listview::layout(list, rect, &cm);
+    let edge = lay.header.x + lay.col_w(&list.columns[0]);
+    let y = lay.header.y + lay.header.height / 2;
+    let width = list.columns[0].width;
+    a.list_press(edge, y, 0, ctx);
+    a.list_motion(edge + 40, y, &cm);
+    assert_eq!(a.list.columns[0].width, width + 40, "the divider drags");
+    ((edge, y), width)
+}
+
+#[test]
+fn a_release_after_a_page_switch_ends_the_hidden_lists_divider_drag() {
+    let mut a = app("divider-page-switch");
+    let ctx = test_ctx();
+    let cm = ctx.forms().controls();
+    let ((x, y), width) = drag_startup_divider(&mut a, &ctx);
+    a.sheet.tabs.open = Page::Shortcuts.index();
+    a.list_release(x + 40, y, &cm);
+    a.sheet.tabs.open = Page::Startup.index();
+    a.list_motion(x + 80, y, &cm);
+    assert_eq!(a.list.columns[0].width, width + 40, "no button is held");
+}
+
+#[test]
+fn esc_mid_divider_drag_puts_the_startup_column_back() {
+    let mut a = app("divider-esc");
+    let ctx = test_ctx();
+    let cm = ctx.forms().controls();
+    let ((x, y), width) = drag_startup_divider(&mut a, &ctx);
+    let r = a.key(key_input(keysym::ESCAPE, Mods::default(), None), &cm);
+    assert!(
+        r.redraw && !r.quit,
+        "Esc ends the drag and leaves the window up"
+    );
+    assert_eq!(a.list.columns[0].width, width);
+    a.list_motion(x + 80, y, &cm);
+    assert_eq!(a.list.columns[0].width, width, "the drag is over");
+}

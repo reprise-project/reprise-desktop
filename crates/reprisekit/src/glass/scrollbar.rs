@@ -42,7 +42,7 @@ const ARROW_STATES: [State; 5] = [
 
 const LIT_STATES: [State; 4] = [State::Normal, State::Hot, State::Pressed, State::BarHot];
 
-const TRACK_STATES: [State; 2] = [State::Normal, State::Pressed];
+const TRACK_STATES: [State; 3] = [State::Normal, State::Pressed, State::Disabled];
 
 const BAR: i32 = 17;
 const THUMB: i32 = 11;
@@ -429,7 +429,7 @@ pub fn parts(d: i32) -> [(Part, PartImage); 10] {
     ];
     let thumbs: Vec<Canvas> = thumb_faces.iter().map(|f| thumb(f, d)).collect();
     let grips: Vec<Canvas> = grip_looks.iter().map(|&(f, r)| grip(f, r, d)).collect();
-    let tracks = [track(&GROOVE, d), track(&GROOVE_HELD, d)];
+    let tracks = [track(&GROOVE, d), track(&GROOVE_HELD, d), track(&GROOVE, d)];
     let lit_part = |cells: &[Canvas], states: &[State], lying| {
         PartImage::new(frames(cells, lying), states, Layout::Vertical).at_scale(d)
     };
@@ -609,7 +609,8 @@ mod tests {
         );
     }
 
-    /// Every state draws its own frame except the grip: held is its hot frame, bar-lit is its rest frame.
+    /// Every state draws its own frame except the grip, whose held frame is its hot one and bar-lit
+    /// its rest one, and the track, whose greyed frame is its rest one.
     #[test]
     fn every_state_of_a_scroll_part_draws_its_own_frame() {
         for d in [1, 2] {
@@ -618,11 +619,16 @@ mod tests {
                 let st = states(p);
                 for (i, &a) in st.iter().enumerate() {
                     for &b in &st[i + 1..] {
-                        let alias = matches!(p, Part::ScrollGripV | Part::ScrollGripH)
-                            && matches!(
+                        let alias = match p {
+                            Part::ScrollGripV | Part::ScrollGripH => matches!(
                                 (a, b),
                                 (State::Hot, State::Pressed) | (State::Normal, State::BarHot)
-                            );
+                            ),
+                            Part::ScrollTrackV | Part::ScrollTrackH => {
+                                (a, b) == (State::Normal, State::Disabled)
+                            }
+                            _ => false,
+                        };
                         let same = frame(&img, a) == frame(&img, b);
                         assert_eq!(same, alias, "{p:?} at {d}: {a:?} against {b:?}");
                     }
