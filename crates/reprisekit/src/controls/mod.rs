@@ -85,6 +85,7 @@ pub mod peakmeter;
 pub mod perfgraph;
 pub mod picturebar;
 pub mod placesbar;
+pub mod powerbox;
 pub mod printdlg;
 pub mod printpage;
 pub mod printpreview;

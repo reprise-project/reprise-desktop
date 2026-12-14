@@ -123,6 +123,11 @@ impl DialogLayout {
     }
 
     fn compute_body(theme: &Theme, d: &Dialog) -> DialogLayout {
+        if let Style::Welcome(w) = &d.style
+            && let Some(f) = &w.classic
+        {
+            return Self::compute_form(theme, d, f);
+        }
         let body = match &d.style {
             Style::Welcome(w) if framed_welcome(theme, w) => Self::compute_welcome_glass(d),
             Style::Welcome(w) => return Self::compute_welcome(w, theme.text),

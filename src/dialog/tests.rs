@@ -21,6 +21,7 @@ use reprisekit::pointer::{Interaction, Lit};
 
 mod fit;
 mod frame;
+mod powerbox;
 mod preview;
 mod prompts;
 mod run;

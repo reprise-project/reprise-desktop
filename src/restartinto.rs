@@ -368,12 +368,7 @@ pub fn open_menu(state: &mut State, keys: bool) {
     let Some(v) = state.dialogs.views.last() else {
         return;
     };
-    let Some(i) = (v.dialog.buttons.iter())
-        .position(|b| b.action == crate::dialog::DialogAction::RestartInto)
-    else {
-        return;
-    };
-    let Some(r) = v.layout.buttons.get(i) else {
+    let Some(r) = v.dialog.restart_into_at(&v.layout) else {
         return;
     };
     if state.boot_targets.is_empty() {

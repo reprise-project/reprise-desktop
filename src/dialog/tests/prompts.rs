@@ -29,7 +29,9 @@ fn a_message_box_focuses_its_default_button_and_reads_its_text() {
         "the text is there"
     );
     let (t, focus) = tree_of(&turn_off());
-    assert_eq!(t.get(focus).unwrap().label(), Some("Turn Off"));
+    let list = t.get(focus).unwrap();
+    assert_eq!(list.label(), Some("What do you want the computer to do?"));
+    assert_eq!(list.value(), Some("Turn Off"));
 }
 
 #[test]

@@ -443,16 +443,17 @@ fn alt_tab_on_a_welcome_panel_moves_nothing() {
     let mut c = h.connect();
     h.map_toplevel(&mut c, "app", 300, 200);
     h.state.run_action(&Action::TurnOff, 0);
-    let focus = |h: &crate::harness::Harness| match &h.state.dialogs.views[0].dialog.style {
-        crate::dialog::Style::Welcome(w) => w.panel.focus,
-        _ => panic!("Turn Off is a Welcome panel"),
+    let focus = |h: &crate::harness::Harness| {
+        let d = &h.state.dialogs.views[0].dialog;
+        assert!(matches!(d.style, crate::dialog::Style::Welcome(_)));
+        d.form().expect("under Classic, the box").form.focus()
     };
     let before = focus(&h);
     h.key(ALT, true);
     h.key(TAB, true);
     h.key(TAB, false);
     h.key(ALT, false);
-    assert_eq!(focus(&h), before, "the panel's focus stays");
+    assert_eq!(focus(&h), before, "the box's focus stays");
     assert!(!h.state.switcher.is_open(), "and no switcher opens");
     h.key(TAB, true);
     h.key(TAB, false);

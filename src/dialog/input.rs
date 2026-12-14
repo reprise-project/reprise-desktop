@@ -7,7 +7,10 @@ impl Dialog {
     /// A key: a form, a Welcome panel or the tray's page takes it.
     pub fn key(&mut self, key: Key) -> Outcome {
         if let Some(f) = self.form_mut() {
-            return f.key(key);
+            return match f.key(key) {
+                Outcome::RestartInto { .. } => Outcome::RestartInto { keys: true },
+                out => out,
+            };
         }
         // Ctrl+Enter is its own key only in a form's memo.
         let key = match key {
@@ -415,24 +418,28 @@ impl Dialog {
         if matches!(b.action, DialogAction::ToggleUpdates) {
             return self.welcome_toggle_updates();
         }
-        let b = &self.buttons[i];
-        match &b.action {
-            DialogAction::Cancel => Outcome::Close,
-            DialogAction::StandBy(cmd) => Outcome::StandBy(cmd.clone()),
-            DialogAction::Hibernate(cmd) => Outcome::Hibernate(cmd.clone()),
-            DialogAction::EndSession(goal, cmd) => Outcome::EndSession(*goal, cmd.clone()),
-            DialogAction::EndSessionUpdates { goal, cmd, updates } => Outcome::EndSessionUpdates {
-                goal: *goal,
-                cmd: cmd.clone(),
-                updates: *updates,
-            },
-            DialogAction::ToggleUpdates => Outcome::Nothing,
-            DialogAction::SwitchUser => Outcome::SwitchUser,
-            DialogAction::Disconnect => Outcome::Disconnect,
-            DialogAction::GreeterPower(a) => Outcome::GreeterPower(*a),
-            DialogAction::RestartInto => Outcome::RestartInto { keys: false },
-            DialogAction::Act(a) => Outcome::Act(a.clone()),
-        }
+        outcome_of(&self.buttons[i].action)
+    }
+}
+
+/// What a button doing `action` answers when pressed.
+pub(super) fn outcome_of(action: &DialogAction) -> Outcome {
+    match action {
+        DialogAction::Cancel => Outcome::Close,
+        DialogAction::StandBy(cmd) => Outcome::StandBy(cmd.clone()),
+        DialogAction::Hibernate(cmd) => Outcome::Hibernate(cmd.clone()),
+        DialogAction::EndSession(goal, cmd) => Outcome::EndSession(*goal, cmd.clone()),
+        DialogAction::EndSessionUpdates { goal, cmd, updates } => Outcome::EndSessionUpdates {
+            goal: *goal,
+            cmd: cmd.clone(),
+            updates: *updates,
+        },
+        DialogAction::ToggleUpdates => Outcome::Nothing,
+        DialogAction::SwitchUser => Outcome::SwitchUser,
+        DialogAction::Disconnect => Outcome::Disconnect,
+        DialogAction::GreeterPower(a) => Outcome::GreeterPower(*a),
+        DialogAction::RestartInto => Outcome::RestartInto { keys: false },
+        DialogAction::Act(a) => Outcome::Act(a.clone()),
     }
 }
 

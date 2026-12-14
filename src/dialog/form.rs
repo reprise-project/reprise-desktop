@@ -19,6 +19,8 @@ pub enum Kind {
     Run,
     /// Rename Desktop for desktop n: OK names it the field's text.
     Rename(usize),
+    /// A Welcome panel's Classic box; [`PowerBox::event`].
+    Power(Box<super::welcome::PowerBox>),
 }
 
 /// A form dialog: its size at 100% text, its form, and which dialog it is. The client sits
@@ -285,6 +287,9 @@ impl FormDialog {
     /// What `ev` answers; Browse... hands the focus back to the field, where the picked path
     /// lands.
     pub(crate) fn event(&mut self, ev: reprisekit::controls::form::Event) -> Outcome {
+        if let FormKind::Power(b) = &mut self.kind {
+            return b.event(&mut self.form, ev);
+        }
         let out = self.outcome(ev);
         if out == Outcome::BrowseRun {
             self.form.focus_id(FIELD);
@@ -299,6 +304,7 @@ impl FormDialog {
             FormKind::Launcher(ref path, ref ask) => launcher_event(path, ask, ev),
             FormKind::Message(ref answers) => message_event(&self.form, answers, ev),
             FormKind::Run | FormKind::Rename(_) => self.field_event(ev),
+            FormKind::Power(ref b) => b.outcome(&self.form, ev),
         }
     }
 
