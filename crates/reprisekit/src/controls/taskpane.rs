@@ -483,6 +483,7 @@ impl TaskPane {
             Hit::Header(i) => {
                 if let Some(s) = self.sections.get_mut(i) {
                     s.open = !s.open;
+                    self.settle_focus();
                     return Event::Toggle(i);
                 }
                 Event::None
@@ -1076,6 +1077,27 @@ mod tests {
         tp.sections[0].body = Body::Links(Vec::new());
         tp.settle_focus();
         assert_eq!(tp.focus, None, "a hidden section lets go");
+    }
+
+    #[test]
+    fn a_section_folded_by_click_passes_its_held_link_to_its_header() {
+        let (theme, text) = renderer();
+        let mut tp = pane();
+        tp.focus = Some(Stop::Row(0, 0));
+        let lay = layout(
+            &tp,
+            &text,
+            theme.fonts.size_px,
+            PANE,
+            &ControlMetrics::CLASSIC,
+        );
+        assert_eq!(tp.click(Hit::Header(0), &lay), Event::Toggle(0));
+        assert_eq!(tp.focus, Some(Stop::Header(0)));
+        assert_eq!(
+            tp.activate(),
+            Event::Toggle(0),
+            "Enter opens the section, it runs no hidden link"
+        );
     }
 
     #[test]
