@@ -23,6 +23,9 @@ const NVENC_SESSIONS: usize = 8;
 /// P pictures a change is still corrected in: at a constant QP an encoder leaves part of a
 /// change, such as a moved window's old edge, to the next pictures, outside their damage.
 const CARRIED: usize = 2;
+/// The bytes of the main view's P pictures since its last I picture from which a refresh of the
+/// aux view codes the main view as an I picture too, as those pictures leave residue there.
+const MAIN_RESIDUE_BYTES: usize = 64 * 1024;
 
 pub struct Ffmpeg {
     backend: Backend,
@@ -54,6 +57,8 @@ struct Open {
     aux: Option<AuxEncoder>,
     /// Pictures since the last IDR.
     since_idr: u32,
+    /// The bytes of the main view's P pictures since the last IDR ([`MAIN_RESIDUE_BYTES`]).
+    p_bytes: usize,
     pts: i64,
     /// The damage of the last [`CARRIED`] P pictures, oldest first, which the next picture's
     /// regions cover too.
@@ -212,6 +217,7 @@ impl Ffmpeg {
             encoder,
             aux,
             since_idr: 0,
+            p_bytes: 0,
             pts: 0,
             carried: Vec::new(),
         })
@@ -373,19 +379,20 @@ impl Ffmpeg {
                         aux,
                         regions,
                         layout,
+                        aux_refresh: false,
                     },
                 )
             }
         };
         open.since_idr = coded.0;
+        open.p_bytes = match &coded.1 {
+            _ if coded.0 == 0 => 0,
+            Encoded::Avc444 { main, .. } => open.p_bytes + main.len(),
+            _ => open.p_bytes,
+        };
         open.carried = match coded.0 {
             0 => Vec::new(),
-            _ => {
-                let mut carried = carried;
-                carried.push(damage);
-                let old = carried.len().saturating_sub(CARRIED);
-                carried.split_off(old)
-            }
+            _ => carry(carried, damage),
         };
         Ok(coded.1)
     }
@@ -395,6 +402,13 @@ impl Ffmpeg {
 /// two sessions per screen fit in [`NVENC_SESSIONS`].
 fn split_encoders(backend: Backend, on: bool, screens: usize) -> bool {
     on && (backend != Backend::Nvenc || 2 * screens <= NVENC_SESSIONS)
+}
+
+/// `carried` with `damage` after it, trimmed to the last [`CARRIED`].
+fn carry(mut carried: Vec<Vec<Rect>>, damage: Vec<Rect>) -> Vec<Vec<Rect>> {
+    carried.push(damage);
+    let old = carried.len().saturating_sub(CARRIED);
+    carried.split_off(old)
 }
 
 fn merge_failed(e: super::h264merge::Error) -> Failed {
@@ -517,7 +531,8 @@ impl Encoder for Ffmpeg {
     }
 
     /// With both views open on their own encoders, the auxiliary view as an I picture, which
-    /// clears what its P pictures left; a keyframe otherwise.
+    /// clears what its P pictures left, and the main view one too once its P pictures reach
+    /// [`MAIN_RESIDUE_BYTES`]; a keyframe otherwise.
     fn refresh(&mut self, frame: &Frame) -> Result<Encoded, EncodeError> {
         let avc444 = self.takes_avc444(frame);
         let coded = match self.refresh_aux(frame, avc444) {
@@ -557,22 +572,32 @@ impl Ffmpeg {
         };
         let codec = self.backend.encoder(Codec::H264);
         let layout = views.layout;
-        let mut coded = || {
+        let idr = open.p_bytes >= MAIN_RESIDUE_BYTES;
+        let damage = scaled(&frame.damage, frame.size, target);
+        let coded = || {
             let split = (views.split(frame, Rect::full(avc444::view_size(target))))
                 .map_err(Failed::Views)?;
-            let (main, key) = send(&mut open.encoder, split.main, false, &mut open.pts, codec)?;
-            open.since_idr = if key { 0 } else { open.since_idr + 1 };
+            let (main, key) = send(&mut open.encoder, split.main, idr, &mut open.pts, codec)?;
+            (open.since_idr, open.p_bytes) = match key {
+                true => (0, 0),
+                false => (open.since_idr + 1, open.p_bytes + main.len()),
+            };
+            open.carried = match key {
+                true => Vec::new(),
+                false => carry(std::mem::take(&mut open.carried), damage),
+            };
             let main = merge.main(&main).map_err(merge_failed)?;
             let sent = send(&mut aux.encoder, split.aux, true, &mut aux.pts, codec);
             aux.idr = false;
             let aux = merge
                 .aux(&sent.map_err(Failed::Merge)?.0)
                 .map_err(merge_failed)?;
-            Ok(Encoded::AuxRefresh {
+            Ok(Encoded::Avc444 {
                 main,
-                aux,
+                aux: Some(aux),
                 regions: avc444::regions(target, 0, &[]),
                 layout,
+                aux_refresh: true,
             })
         };
         Some(coded())
@@ -1204,6 +1229,7 @@ pub(crate) mod tests {
                 aux,
                 regions,
                 layout,
+                ..
             } = encoder.encode(&frame, true).unwrap()
             else {
                 panic!("AVC444 views");
@@ -1993,6 +2019,7 @@ pub(crate) mod tests {
                 aux,
                 regions,
                 layout,
+                ..
             }) = encoder.encode(&frame, t == 0)
             else {
                 panic!("frame {t}: AVC444 views");
@@ -2105,10 +2132,11 @@ pub(crate) mod tests {
             aux = Some(nv12(&decoder.decode(&a)));
         }
         let (frame, src) = picture(size, |x, y| window(x, y, false));
-        let Ok(Encoded::AuxRefresh {
+        let Ok(Encoded::Avc444 {
             main,
-            aux: fresh_aux,
+            aux: Some(fresh_aux),
             regions,
+            aux_refresh: true,
             ..
         }) = encoder.refresh(&frame)
         else {
@@ -2152,6 +2180,85 @@ pub(crate) mod tests {
             "the main view goes on predicting"
         );
         decoder.decode(&aux.expect("the icon's aux view"));
+    }
+
+    #[test]
+    fn a_refresh_after_main_residue_bytes_of_p_pictures_codes_the_main_view_as_an_idr_too() {
+        let size = (192, 144);
+        let mut encoder = x264_avc444();
+        let busy = |t: u32| {
+            move |x: u32, y: u32| {
+                let n = |k: u32| ((x * k + y * (k + 6) + t * 29) % 256) as u8;
+                (n(7), n(11), n(3))
+            }
+        };
+        let mut p_bytes = 0;
+        for t in 0..200 {
+            let (frame, _) = picture(size, busy(t));
+            let (main, _, _) = views(encoder.encode(&frame, t == 0).unwrap());
+            if t > 0 {
+                p_bytes += main.len();
+            }
+            if p_bytes >= MAIN_RESIDUE_BYTES {
+                break;
+            }
+        }
+        assert!(
+            p_bytes >= MAIN_RESIDUE_BYTES,
+            "P pictures of {p_bytes} bytes"
+        );
+        let (frame, _) = picture(size, busy(0));
+        let Ok(Encoded::Avc444 {
+            main,
+            aux_refresh: true,
+            ..
+        }) = encoder.refresh(&frame)
+        else {
+            panic!("both views as a refresh");
+        };
+        assert!(idr(&main), "the main view an IDR");
+        let (frame, _) = picture(size, busy(1));
+        encoder.encode(&frame, false).unwrap();
+        let Ok(Encoded::Avc444 { main, .. }) = encoder.refresh(&frame) else {
+            panic!("both views as a refresh");
+        };
+        assert!(!idr(&main), "the IDR starts the count again");
+    }
+
+    #[test]
+    fn the_next_p_pictures_regions_cover_the_damage_a_refresh_coded() {
+        let size = (192, 144);
+        let mut encoder = x264_avc444();
+        let (frame, _) = picture(size, |x, y| window(x, y, false));
+        encoder.encode(&frame, true).unwrap();
+        let dialog = Rect {
+            x: 32,
+            y: 32,
+            width: 128,
+            height: 96,
+        };
+        let (mut frame, _) = picture(size, |x, y| window(x, y, true));
+        frame.damage = vec![dialog];
+        let Ok(Encoded::Avc444 {
+            main,
+            aux_refresh: true,
+            ..
+        }) = encoder.refresh(&frame)
+        else {
+            panic!("both views as a refresh");
+        };
+        assert!(!idr(&main), "the main view a P picture");
+        frame.damage = vec![Rect {
+            x: 0,
+            y: 0,
+            width: 16,
+            height: 16,
+        }];
+        let (_, _, regions) = views(encoder.encode(&frame, false).unwrap());
+        assert!(
+            regions.contains(&dialog),
+            "the dialog's rect among the regions, got {regions:?}"
+        );
     }
 
     const COLOUR_SIZE: (u32, u32) = (1920, 1080);
@@ -2446,6 +2553,7 @@ pub(crate) mod tests {
             aux,
             regions,
             layout,
+            ..
         } = encoder.encode(&frame, true).unwrap()
         else {
             panic!("AVC444 views");
@@ -2494,6 +2602,7 @@ pub(crate) mod tests {
             aux,
             regions,
             layout,
+            ..
         } = encoder.encode(&frame, true).unwrap()
         else {
             panic!("AVC444 views");
@@ -2563,6 +2672,7 @@ pub(crate) mod tests {
                     aux,
                     regions,
                     layout,
+                    ..
                 } => {
                     assert_eq!(regions, [Rect::full(target)]);
                     assert_eq!(layout, AuxLayout::V2);
@@ -2593,6 +2703,7 @@ pub(crate) mod tests {
                 aux,
                 regions,
                 layout,
+                ..
             } = encoder.encode(&frame, t == 0).unwrap()
             else {
                 panic!("frame {t}: AVC444 views");

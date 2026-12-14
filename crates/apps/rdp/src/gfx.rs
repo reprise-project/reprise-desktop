@@ -749,18 +749,33 @@ pub(crate) mod tests {
         use ironrdp_dvc::pdu::{DrdynvcDataPdu, DrdynvcServerPdu};
         let mut zgfx = ironrdp_graphics::zgfx::Decompressor::new();
         let mut pdus = Vec::new();
+        // A message split over a DVC first PDU and data PDUs: its length and the bytes so far.
+        let mut partial: Option<(usize, Vec<u8>)> = None;
         while let Ok(ServerEvent::Egfx(EgfxServerMessage::SendMessages { messages })) =
             events.try_recv()
         {
             for message in messages {
                 let bytes = message.encode_unframed_pdu().unwrap();
-                let DrdynvcServerPdu::Data(DrdynvcDataPdu::Data(data)) =
-                    ironrdp_core::decode(&bytes).unwrap()
-                else {
-                    panic!("each message is one DVC data PDU");
+                let DrdynvcServerPdu::Data(pdu) = ironrdp_core::decode(&bytes).unwrap() else {
+                    panic!("each message is a DVC data PDU");
                 };
+                let (total, mut data) = match (pdu, partial.take()) {
+                    (DrdynvcDataPdu::DataFirst(first), None) => {
+                        (first.length() as usize, first.into_data())
+                    }
+                    (DrdynvcDataPdu::Data(data), Some((total, mut so_far))) => {
+                        so_far.extend_from_slice(data.data());
+                        (total, so_far)
+                    }
+                    (DrdynvcDataPdu::Data(data), None) => (data.data().len(), data.data().to_vec()),
+                    _ => panic!("a first PDU while a message is unfinished"),
+                };
+                if data.len() < total {
+                    partial = Some((total, std::mem::take(&mut data)));
+                    continue;
+                }
                 let mut gfx = Vec::new();
-                zgfx.decompress(data.data(), &mut gfx).unwrap();
+                zgfx.decompress(&data, &mut gfx).unwrap();
                 pdus.push(ironrdp_core::decode(&gfx).unwrap());
             }
         }

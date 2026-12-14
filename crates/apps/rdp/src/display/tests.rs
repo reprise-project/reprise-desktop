@@ -1080,11 +1080,14 @@ async fn a_still_screen_after_a_change_goes_again_once_as_a_refresh() {
     let before = Instant::now();
     code_acked(&mut c).await;
     assert!(c.live.refresh_at.expect("armed") >= before + STILL_REFRESH);
-    assert!(coded_within(&mut c, 3, STILL_REFRESH * 4).await);
-    assert!(Instant::now() >= before + STILL_REFRESH);
+    c.live.refresh_at = Some(Instant::now());
+    assert!(
+        coded_within(&mut c, 3, Duration::from_secs(2)).await,
+        "the refresh goes when its time comes"
+    );
     acknowledge_all(&mut c);
     assert!(
-        !coded_within(&mut c, 4, STILL_REFRESH * 2).await,
+        !coded_within(&mut c, 4, Duration::from_millis(200)).await,
         "one refresh per still period"
     );
     assert!(c.live.refresh_from.is_some(), "the frame went as a refresh");
@@ -1150,50 +1153,58 @@ fn unit(bytes: usize) -> Vec<u8> {
 }
 
 #[tokio::test]
-async fn a_change_arms_the_refresh_only_from_residue_bytes() {
+async fn a_change_arms_the_refresh_from_residue_bytes_or_a_large_main_view_with_an_aux_view() {
     let mut c = coding_avc444().await;
     let (small, large) = (unit(RESIDUE_BYTES - 1), unit(RESIDUE_BYTES));
-    let views = |aux: Option<&Vec<u8>>| Encoded::Avc444 {
-        main: large.clone(),
+    let views = |main: &Vec<u8>, aux: Option<&Vec<u8>>| Encoded::Avc444 {
+        main: main.clone(),
         aux: aux.cloned(),
         regions: vec![Rect::full((4, 2))],
         layout: crate::encode::avc444::AuxLayout::V2,
+        aux_refresh: false,
     };
     let picture = |data: &Vec<u8>| Encoded::Avc420 {
         data: data.clone(),
         regions: vec![Rect::full((4, 2))],
     };
+    let (repaint, change) = (unit(CHANGE_BYTES - 1), unit(CHANGE_BYTES));
     let changes = [
-        (views(None), false, "AVC444 with no aux view"),
-        (views(Some(&small)), false, "AVC444 with a small aux view"),
+        (views(&change, None), false, "AVC444 with no aux view"),
+        (
+            views(&repaint, Some(&small)),
+            false,
+            "AVC444 with a small aux view",
+        ),
         (picture(&small), false, "a small AVC420 picture"),
         (
-            views(Some(&large)),
+            views(&repaint, Some(&large)),
             true,
             "AVC444 with an aux view of RESIDUE_BYTES",
         ),
+        (
+            views(&change, Some(&small)),
+            true,
+            "AVC444 with a small aux view under a main view of CHANGE_BYTES",
+        ),
+        (picture(&large), true, "an AVC420 picture of RESIDUE_BYTES"),
     ];
     for (encoded, armed, what) in changes {
+        c.live.refresh_at = None;
         finish_acked(&mut c, false, encoded);
         assert_eq!(c.live.refresh_at.is_some(), armed, "{what}");
     }
-    c.live.refresh_at = None;
-    finish_acked(&mut c, false, picture(&large));
-    assert!(
-        c.live.refresh_at.is_some(),
-        "an AVC420 picture of RESIDUE_BYTES"
-    );
 }
 
 #[tokio::test]
 async fn a_refresh_of_the_aux_view_waits_aux_gap() {
     let mut c = coding_avc444().await;
     let before = Instant::now();
-    let aux = Encoded::AuxRefresh {
+    let aux = Encoded::Avc444 {
         main: unit(5),
-        aux: unit(5),
+        aux: Some(unit(5)),
         regions: vec![Rect::full((4, 2))],
         layout: crate::encode::avc444::AuxLayout::V2,
+        aux_refresh: true,
     };
     finish_acked(&mut c, true, aux);
     let from = c.live.refresh_from.expect("the refresh was sent");
@@ -1201,21 +1212,63 @@ async fn a_refresh_of_the_aux_view_waits_aux_gap() {
 }
 
 #[tokio::test]
-async fn a_new_frame_postpones_the_refresh_and_goes_as_a_change() {
+async fn a_new_frame_postpones_the_refresh() {
     let mut c = coding(&[Backend::Software]);
     code_acked(&mut c).await;
     code_acked(&mut c).await;
     let armed = c.live.refresh_at.expect("armed");
     code_acked(&mut c).await;
     assert!(c.live.refresh_at.expect("still armed") > armed, "postponed");
+    assert_eq!(c.live.refresh_from, None, "no refresh went");
+}
+
+#[tokio::test]
+async fn a_frame_that_comes_once_the_refresh_is_due_goes_as_the_refresh() {
+    let mut c = coding(&[Backend::Software]);
+    code_acked(&mut c).await;
+    code_acked(&mut c).await;
     c.live.refresh_still();
     code_acked(&mut c).await;
-    assert_eq!(c.live.refresh_from, None, "no refresh went");
-    assert!(c.live.refresh_at.is_some(), "the change arms it again");
+    assert!(
+        c.live.refresh_from.is_some(),
+        "the refresh went with the frame"
+    );
+    assert_eq!(c.live.refresh_at, None);
+    c.live.refresh_at = Some(Instant::now());
+    code_acked(&mut c).await;
+    assert!(
+        c.live.refresh_at.is_none(),
+        "a due refresh goes with the next frame"
+    );
     let keyframes: Vec<bool> = (c.coded.lock().unwrap().iter())
         .map(|&(_, keyframe, _)| keyframe)
         .collect();
-    assert_eq!(keyframes, [true, false, false, false]);
+    assert_eq!(
+        keyframes,
+        [true, false, true, true],
+        "both refreshes a keyframe on an encoder with no refresh of its own"
+    );
+}
+
+#[tokio::test]
+async fn a_screen_that_keeps_changing_refreshes_by_still_cap_from_the_arming() {
+    let mut c = coding(&[Backend::Software]);
+    code_acked(&mut c).await;
+    let before = Instant::now();
+    code_acked(&mut c).await;
+    let armed = c.live.armed_at.expect("armed");
+    assert!(armed >= before);
+    c.live.armed_at = Some(armed - STILL_CAP + Duration::from_millis(100));
+    code_acked(&mut c).await;
+    assert_eq!(
+        c.live.refresh_at,
+        Some(armed + Duration::from_millis(100)),
+        "a change near the cap postpones the refresh only up to it"
+    );
+    assert_eq!(
+        c.live.armed_at,
+        Some(armed - STILL_CAP + Duration::from_millis(100))
+    );
 }
 
 #[tokio::test]

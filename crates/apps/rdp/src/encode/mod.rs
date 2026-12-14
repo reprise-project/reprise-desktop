@@ -73,13 +73,8 @@ pub enum Encoded {
         aux: Option<Vec<u8>>,
         regions: Vec<crate::stream::Rect>,
         layout: avc444::AuxLayout,
-    },
-    /// AVC444 views of a refresh, the auxiliary view an I picture.
-    AuxRefresh {
-        main: Vec<u8>,
-        aux: Vec<u8>,
-        regions: Vec<crate::stream::Rect>,
-        layout: avc444::AuxLayout,
+        /// A refresh: the auxiliary view is an I picture.
+        aux_refresh: bool,
     },
     Nothing,
 }
@@ -93,22 +88,13 @@ impl From<video::Encoded> for Encoded {
                 aux,
                 regions,
                 layout,
+                aux_refresh,
             } => Encoded::Avc444 {
                 main,
                 aux,
                 regions,
                 layout,
-            },
-            video::Encoded::AuxRefresh {
-                main,
-                aux,
-                regions,
-                layout,
-            } => Encoded::AuxRefresh {
-                main,
-                aux,
-                regions,
-                layout,
+                aux_refresh,
             },
             video::Encoded::Nothing => Encoded::Nothing,
         }
@@ -445,7 +431,10 @@ mod tests {
         switch.encode(&frame, true, false, true).unwrap();
         assert!(matches!(
             switch.encode(&frame, false, true, true),
-            Ok(Encoded::AuxRefresh { .. })
+            Ok(Encoded::Avc444 {
+                aux_refresh: true,
+                ..
+            })
         ));
 
         let coded = Coded::default();
