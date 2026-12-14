@@ -164,6 +164,43 @@ fn a_cut_is_used_up_when_its_move_lands_and_a_copy_or_a_cut_left_in_place_is_not
     assert!(dest.join("a.txt").exists() && !src.join("a.txt").exists());
 }
 
+#[test]
+fn moving_out_the_only_subfolder_of_an_unopened_folder_takes_its_plus_away() {
+    // A tempdir's own name is hidden, which keeps it out of the Folders tree.
+    let t = tempfile::Builder::new()
+        .prefix("tree")
+        .tempdir()
+        .expect("a temp dir");
+    let [src, dest] = ["src", "dest"].map(|n| t.path().join(n));
+    std::fs::create_dir_all(src.join("merge")).expect("mkdir");
+    std::fs::create_dir(&dest).expect("mkdir");
+    let mut ctx = test_ctx();
+    let mut ex = crate::tests::test_explorer(Place::Folder(dest.clone()), &mut ctx);
+    ex.build_tree(&mut ctx);
+    ex.show(Place::Folder(dest.clone()), &mut ctx);
+    let plus = |ex: &Explorer| {
+        let path = ex.tree_path_of(&Place::Folder(src.clone()))?;
+        ex.tree
+            .node(&path)
+            .map(|n| (n.has_children, n.children.len()))
+    };
+    crate::tests::wake_until(&mut ex, &mut ctx, |ex| plus(ex).is_some());
+    assert_eq!(
+        plus(&ex),
+        Some((true, 0)),
+        "src shows a + and is not opened"
+    );
+
+    paste_to_its_end(&mut ex, vec![src.join("merge")], true, |_, _| {}, &mut ctx);
+    assert!(dest.join("merge").is_dir(), "merge moved");
+    crate::tests::wake_until_seen(
+        &mut ex,
+        &mut ctx,
+        |ex| plus(ex) == Some((false, 0)),
+        |ex| format!("src's plus and children {:?}", plus(ex)),
+    );
+}
+
 /// A cut of a.txt and b.txt pasted where a.txt is taken: Cancel at the replace box keeps the cut,
 /// and Skip moves b.txt alone, which alone leaves the clipboard.
 #[test]

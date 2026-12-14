@@ -1224,6 +1224,52 @@ fn the_folders_tree_marks_its_selection_by_whether_it_holds_the_keyboard() {
     }
 }
 
+#[test]
+fn a_classic_file_list_greys_its_selection_while_the_folders_tree_holds_the_keyboard() {
+    let mut ctx = test_ctx();
+    let dir = tempfile::tempdir().expect("a temp dir");
+    std::fs::write(dir.path().join("a.txt"), "a").expect("write");
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.sv.set_mode(shellview::Mode::Details);
+    ex.sv.selection.set_only(Some(0));
+    let view = ex.layout(&ctx).view;
+    let mut app = Lazy {
+        start: Start {
+            place: ex.place.clone(),
+            dir: None,
+            select: Vec::new(),
+            alone: None,
+            connect: None,
+            search: None,
+            tabs: None,
+        },
+        inner: Some(ex),
+        units: TextUnits::ONE,
+    };
+    app.event(MAIN, Event::Focus(true), &mut ctx);
+    let cs = ctx.theme.colors.clone();
+    let mut count = |focus: Focus, color: reprisekit::theme::Color| {
+        app.inner.as_mut().unwrap().focus = focus;
+        let mut c = Canvas::with_scale(ctx.size.0 as u32, ctx.size.1 as u32, 1);
+        app.draw(MAIN, &mut c, &ctx);
+        let view = c.copy_rect(view);
+        view.pixels.iter().filter(|&&px| px == color.argb()).count()
+    };
+    assert!(
+        count(Focus::View, cs.hilight) > 0,
+        "the list's selection is filled with the highlight while it holds the keyboard"
+    );
+    assert_eq!(
+        count(Focus::Tree, cs.hilight),
+        0,
+        "the list's selection drops the highlight while the tree holds the keyboard"
+    );
+    assert!(
+        count(Focus::Tree, cs.button_face) > count(Focus::View, cs.button_face),
+        "the list's selection is filled with the face colour while the tree holds the keyboard"
+    );
+}
+
 /// Opened from the keyboard, the file list rings its first item at once; either way the first
 /// arrow selects that item.
 #[test]

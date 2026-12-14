@@ -740,15 +740,15 @@ impl Explorer {
     ) -> bool {
         let skip = filled;
         let mut filled = false;
-        for at in foldertree::refill_paths(&b.bf.tree, &b.places, place) {
+        for (at, place) in foldertree::refill_paths(&b.bf.tree, &b.places, place) {
             if skip == Some(at.as_slice()) {
                 continue;
             }
-            if let Some(f) = b.filling.iter_mut().find(|f| f.is(place, &at)) {
+            if let Some(f) = b.filling.iter_mut().find(|f| f.is(&place, &at)) {
                 f.again = true;
                 continue;
             }
-            filled |= self.fill_browse_node(b, place.clone(), at, ctx);
+            filled |= self.fill_browse_node(b, place, at, ctx);
         }
         filled
     }
