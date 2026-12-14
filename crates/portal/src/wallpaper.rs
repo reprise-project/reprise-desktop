@@ -129,14 +129,29 @@ impl Wallpaper {
             );
             return crate::RESPONSE_OTHER;
         };
-        let owner = crate::dialog::Parent::resolve(
-            &self.frontend,
-            &self.link,
-            request.handle(),
-            &parent_window,
-        )
+        let id = app_id.clone();
+        let (applies, remembered) = blocking::unblock(move || {
+            let applies = remembered_applies(&real, &app_folders(&id));
+            let stored = || reprisebus::permissions::app_permission(STORE.table, STORE.id, &id);
+            let remembered = applies
+                && crate::permit::consent(&id, &[], stored) == crate::permit::Consent::Remembered;
+            (applies, remembered)
+        })
         .await;
-        let parent = owner.handle.clone();
+        // A remembered Allow shows no prompt to own.
+        let owner = match remembered {
+            true => None,
+            false => Some(
+                crate::dialog::Parent::resolve(
+                    &self.frontend,
+                    &self.link,
+                    request.handle(),
+                    &parent_window,
+                )
+                .await,
+            ),
+        };
+        let parent = owner.as_ref().and_then(|o| o.handle.clone());
         let items = vec![file_name(&path)];
         let shown = shows_preview(&app_id, show_preview);
         let id = app_id.clone();
@@ -152,7 +167,7 @@ impl Wallpaper {
                 ..Default::default()
             };
             let kind = crate::permit::Kind::Wallpaper;
-            let allowed = match remembered_applies(&real, &app_folders(&id)) {
+            let allowed = match applies {
                 // The table is xdg-desktop-portal's, which keeps its own prompt's `yes` by app id alone.
                 true => crate::permit::ask_remembered(kind, STORE, &id, false, &[], input, &cancel),
                 false => crate::permit::ask_with(kind, input, &cancel).allowed(),

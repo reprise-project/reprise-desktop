@@ -567,6 +567,28 @@ pub(crate) async fn with_request<T: Send + 'static>(
     Ok(out)
 }
 
+/// [`with_request`] for a box owned by `parent_window`, resolved ([`dialog::Parent`]) with the
+/// Request served so a Close during an `x11:` export lands; `dialog` gets the handle it imports.
+/// A request closed by then answers `T::default()` without the box.
+pub(crate) async fn with_owned_request<T: Default + Send + 'static>(
+    server: &zbus::ObjectServer,
+    handle: &ObjectPath<'_>,
+    asker: &Caller,
+    app_id: &str,
+    (link, parent_window): (&Option<inputlink::Link>, &str),
+    dialog: impl FnOnce(Option<String>, Arc<AtomicBool>) -> T + Send + 'static,
+) -> zbus::fdo::Result<T> {
+    let request = Served::new(server, handle, asker, app_id).await?;
+    let owner =
+        dialog::Parent::resolve(&asker.frontend, link, request.handle(), parent_window).await;
+    let parent = owner.handle.clone();
+    let out = request
+        .ask(None, move |cancel| dialog(parent, cancel))
+        .await;
+    request.end().await;
+    Ok(out.unwrap_or_default())
+}
+
 /// Called once a call stored session `key` for `owner`: when `owner` no longer owns `FRONTEND`,
 /// `watch_frontends` may have swept before the session landed, so `owner`'s sessions end here
 /// and `key`'s object goes. True when they did.
@@ -854,9 +876,6 @@ impl ScreenCast {
         let asker = self.frontend.check(&hdr).await?;
         let request = Served::new(server, &handle, &asker, &app_id).await?;
         let key = session_handle.to_string();
-        let owner =
-            dialog::Parent::resolve(&self.frontend, &self.link, request.handle(), &parent_window)
-                .await;
         let caller = trusted::session_caller(conn, &key).await;
         let pick = match caller {
             Some(pid) if recorder_granted(pid, self.link.as_ref()).await => {
@@ -865,13 +884,26 @@ impl ScreenCast {
             }
             _ => Pick::Ask,
         };
+        // The recorder's pick shows no box to own.
+        let owner = match pick {
+            Pick::Ask => Some(
+                dialog::Parent::resolve(
+                    &self.frontend,
+                    &self.link,
+                    request.handle(),
+                    &parent_window,
+                )
+                .await,
+            ),
+            _ => None,
+        };
         let started = pick_and_cast(
             &self.sessions,
             &request,
             conn,
             &key,
             &app_id,
-            owner.handle.clone(),
+            owner.as_ref().and_then(|o| o.handle.clone()),
             pick,
             inputlink::live(&self.link),
         );

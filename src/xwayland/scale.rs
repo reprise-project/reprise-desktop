@@ -1255,6 +1255,63 @@ mod tests {
     }
 
     #[test]
+    fn an_x11_programs_ask_before_it_draws_the_kept_size_holds_the_window_in_place() {
+        let mut h = at_scale_2(true);
+        let Some(x) = h.connect_x11() else {
+            return;
+        };
+        let w = h.map_x11(&x, "test.kept", 1200, 800);
+        h.x11_settle(w);
+        // Its X size kept at scale 1 passes the output's right and bottom edges.
+        h.state.move_to(w, 32, 40);
+        h.x11_settle(w);
+        let frame = h.state.win(w).unwrap().unshaded_frame();
+        let id = xid(&h, w);
+        native_scale(&mut h, false);
+        h.run_for(200);
+        // The ask reaches Reprise in the turn that sends the frame callback Xwayland commits the
+        // kept size on, so that commit comes after Reprise answered the ask.
+        let ask = ConfigureWindowAux::new().width(600).height(400);
+        x.conn().configure_window(id, &ask).unwrap();
+        x.conn().get_input_focus().unwrap().reply().unwrap();
+        let out = h.state.scene.outputs()[0].clone();
+        let end = std::time::Instant::now() + crate::harness::CEILING;
+        let mut sizes = Vec::new();
+        while sizes != [(1200, 800), (600, 400)] {
+            assert!(
+                std::time::Instant::now() < end,
+                "the window draws its kept size, then its answer, within the ceiling (drew {sizes:?})"
+            );
+            h.show_frames();
+            crate::backend::send_frame_callbacks(&mut h.state, &out);
+            h.state.dh.flush_clients().unwrap();
+            h.dispatch();
+            let win = h.state.win(w).unwrap();
+            let (at, size) = (win.unshaded_frame(), win.client_size());
+            if size == (1200, 800) || !sizes.is_empty() {
+                sizes.push(size);
+                sizes.dedup();
+            }
+            assert_eq!(
+                (at.x, at.y),
+                (frame.x, frame.y),
+                "the window holds its place at {size:?} after the ask"
+            );
+            if size == (1200, 800) {
+                assert!(
+                    win.at_x11_kept(),
+                    "the commit at the kept size after the ask is still the kept size"
+                );
+            }
+        }
+        assert_eq!(
+            h.state.win(w).unwrap().unshaded_frame(),
+            frame,
+            "the answer to its ask puts the window back as it was"
+        );
+    }
+
+    #[test]
     fn a_free_window_keeps_its_place_and_size_across_native_scale_switches() {
         let mut h = at_scale_2(true);
         let Some(x) = h.connect_x11() else {

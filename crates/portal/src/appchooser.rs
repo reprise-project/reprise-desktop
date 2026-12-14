@@ -69,10 +69,7 @@ impl AppChooser {
             log::warn!("AppChooser for {app_id:?}: no choices");
             return Ok((crate::RESPONSE_OTHER, HashMap::new()));
         }
-        let parent =
-            dialog::Parent::resolve(&self.frontend, &self.link, handle.as_str(), &parent_window)
-                .await;
-        let input = Input::from_call(parent.handle.clone(), choices, &options);
+        let mut input = Input::from_call(None, choices, &options);
         let token = match options.get("activation_token") {
             Some(Variant::Str(s)) => Some(s.to_string()),
             _ => None,
@@ -80,9 +77,18 @@ impl AppChooser {
         let (tx, rx) = mpsc::channel();
         let key = handle.to_string();
         self.live.lock().unwrap().insert(key.clone(), tx);
-        let out = crate::with_request(server, &handle, &asker, &app_id, None, move |cancel| {
-            ask(&input, rx, cancel)
-        })
+        let owner = (&self.link, parent_window.as_str());
+        let out = crate::with_owned_request(
+            server,
+            &handle,
+            &asker,
+            &app_id,
+            owner,
+            move |parent, cancel| {
+                input.parent = parent;
+                ask(&input, rx, cancel)
+            },
+        )
         .await;
         self.live.lock().unwrap().remove(&key);
         let out = out?;
