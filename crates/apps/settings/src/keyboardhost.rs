@@ -20,12 +20,13 @@ impl SettingsApp {
     /// The High Contrast and MouseKeys shortcuts while they are on, which the desktop takes
     /// before any bind, each under the text that names it.
     pub(crate) fn desktop_keys(&self) -> Vec<model::Shortcut> {
-        let high_contrast = self.want.high_contrast_shortcut.then(|| {
+        let (high_contrast, mouse_keys) = self.desktop_keys_on();
+        let high_contrast = high_contrast.then(|| {
             let what = tr!("keyboardhost-high-contrast", page = Page::TextKeys.label());
             model::Shortcut::new("Super+Alt+h", &what, "")
         });
         // Num Lock with Shift is Pointer_EnableKeys under the keypad:pointerkeys option.
-        let mouse_keys = self.want.key_shortcuts.then(|| {
+        let mouse_keys = mouse_keys.then(|| {
             let what = tr!("keyboardhost-mouse-keys", page = Page::TextKeys.label());
             ["Alt+Shift+Num_Lock", "Alt+Shift+Pointer_EnableKeys"]
                 .map(|keys| model::Shortcut::new(keys, &what, ""))
@@ -33,6 +34,11 @@ impl SettingsApp {
         (high_contrast.into_iter())
             .chain(mouse_keys.into_iter().flatten())
             .collect()
+    }
+
+    /// Which of [`Self::desktop_keys`] are on: (High Contrast, MouseKeys).
+    pub(crate) fn desktop_keys_on(&self) -> (bool, bool) {
+        (self.want.high_contrast_shortcut, self.want.key_shortcuts)
     }
 
     /// Every key taken but `row`'s; a program's is under its list text so the conflict note names
