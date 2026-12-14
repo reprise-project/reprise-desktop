@@ -554,7 +554,7 @@ const PAD: i32 = 4;
 /// The date line's row over the title row, and the settings link's at the foot.
 const DATE_H: i32 = 16;
 const LINK_H: i32 = 16;
-/// The title row: two 16x16 arrow buttons and the month between them.
+/// The title row: two 16x16 arrow buttons and the month between them, all grown with the text.
 const TITLE_H: i32 = 16;
 /// The link at the popup's foot, which opens Date and Time Properties.
 pub fn settings() -> String {
@@ -624,7 +624,7 @@ pub fn popup_layout(cm: &ControlMetrics, with_agenda: bool) -> PopupLayout {
     let date_h = cm.text.len(DATE_H);
     let y = x + date_h + PAD;
     let (w, h) = size(cm);
-    let title_h = cm.text.len(TITLE_H);
+    let (title_h, arrow_w) = (cm.text.len(TITLE_H), cm.text.len(ARROW_W));
     let grid = Rect::new(x, y + title_h + PAD, w, h);
     let side = clock_side(cm);
     let clock = (side > 0).then(|| {
@@ -644,9 +644,9 @@ pub fn popup_layout(cm: &ControlMetrics, with_agenda: bool) -> PopupLayout {
     };
     PopupLayout {
         date: Rect::new(x, x, width, date_h),
-        prev: Rect::new(x, y, ARROW_W, title_h),
-        next: Rect::new(x + w - ARROW_W, y, ARROW_W, title_h),
-        title: Rect::new(x + ARROW_W, y, w - 2 * ARROW_W, title_h),
+        prev: Rect::new(x, y, arrow_w, title_h),
+        next: Rect::new(x + w - arrow_w, y, arrow_w, title_h),
+        title: Rect::new(x + arrow_w, y, w - 2 * arrow_w, title_h),
         grid: layout(grid, cm),
         clock,
         time,
@@ -1751,8 +1751,8 @@ mod tests {
         }
     }
 
-    /// The popup's grid and title row grow with the text in a theme at 200%; its border and arrow
-    /// buttons' widths keep their px.
+    /// The popup's grid, title row and arrow buttons grow with the text in a theme at 200%; its
+    /// border keeps its px.
     #[test]
     fn a_grown_popup_grows_its_grid_and_title_row() {
         let u = crate::theme::TextUnits::new(22, 11);
@@ -1763,7 +1763,9 @@ mod tests {
             (2 * W + 12, 2 * 16 + 2 * H + 16 + 2 * (32 + 4))
         );
         assert_eq!(lay.date, Rect::new(6, 6, 2 * W, 32));
-        assert_eq!(lay.prev, Rect::new(6, 42, 16, 32));
+        assert_eq!(lay.prev, Rect::new(6, 42, 32, 32));
+        assert_eq!(lay.next, Rect::new(6 + 2 * W - 32, 42, 32, 32));
+        assert_eq!(lay.title, Rect::new(38, 42, 2 * W - 64, 32));
         assert_eq!(lay.grid.frame, Rect::new(6, 78, 2 * W, 2 * H));
         assert_eq!(lay.settings.height, 32);
         assert_eq!(

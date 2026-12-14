@@ -506,6 +506,7 @@ impl State {
 
     pub fn open_start_menu(&mut self, bar: TreeId) {
         self.close_menu();
+        self.key_input.start_word.clear();
         let Some((output, start)) = self.bar(bar).map(|b| (b.output.clone(), b.layout.start))
         else {
             return;

@@ -10,6 +10,7 @@ mod activate;
 pub use activate::{Arranged, ShownDesktops};
 mod context;
 mod input;
+pub use input::StartWord;
 mod jump;
 pub use jump::JumpListAt;
 mod stack;

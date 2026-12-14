@@ -16,6 +16,31 @@ use crate::{
 
 use super::*;
 
+/// The letters Start took as access keys since it opened, in order: a key that then searches
+/// hands them to the launcher ahead of itself, so the whole word typed reaches the search.
+#[derive(Debug, Default)]
+pub struct StartWord(String);
+
+impl StartWord {
+    /// Notes a key Start kept: a letter or digit joins the word, a menu key (an arrow, Enter,
+    /// Escape) ends it, and any other key (a modifier) leaves it.
+    pub fn kept(&mut self, key: Option<MenuKey>) {
+        match key {
+            Some(MenuKey::Char(c)) => self.0.push(c),
+            Some(_) => self.0.clear(),
+            None => {}
+        }
+    }
+
+    pub fn clear(&mut self) {
+        self.0.clear();
+    }
+
+    pub fn take(&mut self) -> String {
+        std::mem::take(&mut self.0)
+    }
+}
+
 impl State {
     fn key_open_submenu(&mut self, depth: usize, row: usize) {
         if !self.submenu_open_for(depth, row) {
@@ -134,16 +159,36 @@ impl State {
         !takes(depth) && !(hover_opened && parent_takes)
     }
 
-    /// Closes Start and opens the launcher for a key [`Self::start_key_searches`] picked. The key
-    /// then takes the launcher's own route, the input method's grab included.
+    /// Closes Start and opens the launcher for a key [`Self::start_key_searches`] picked, with the
+    /// letters Start took before it ([`StartWord`]) in the field. The key then takes the
+    /// launcher's own route, the input method's grab included.
     pub fn search_from_start(&mut self) {
+        let word = self.key_input.start_word.take();
         self.close_menu();
         self.close_start_panel();
         if self.launcher.is_none() {
             self.toggle_launcher();
         }
+        if !word.is_empty() {
+            self.launcher_paste(&word);
+        }
         // The input method serves the field before the key is routed, so it hears this one.
         self.ime_field_sync();
+    }
+
+    /// Notes `sym`, a key Start kept rather than searched with, in [`StartWord`]. A key with Alt,
+    /// Ctrl or Super held ends the word.
+    pub fn start_key_kept(&mut self, sym: u32) {
+        let held = (self.seat.get_keyboard()).is_some_and(|k| {
+            let m = k.modifier_state();
+            m.alt || m.ctrl || m.logo
+        });
+        let ch = keys::key_char(sym).map(String::from);
+        let key = match held {
+            true => Some(MenuKey::Escape),
+            false => MenuKey::from_keysym(sym, ch.as_deref()),
+        };
+        self.key_input.start_word.kept(key);
     }
 
     /// Whether menu `depth` lists Start's own rows: in Classic the Start menu, Programs and its

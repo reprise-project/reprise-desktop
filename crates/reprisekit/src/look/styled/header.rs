@@ -70,10 +70,12 @@ pub fn sort_arrow_width(st: &Style) -> Option<i32> {
 }
 
 /// The sort arrow with its left edge at `x`, over the header `header`:
-/// the frame is the header's height and carries the arrow on its rows,
-/// the rising one in its Normal frame and the falling one in Checked.
-/// Over an item held for `ptr` it takes the held title's ink where the
-/// style has one.
+/// the frame is the header's height at 100% text and carries the arrow on
+/// its rows, the rising one in its Normal frame and the falling one in
+/// Checked. A header grown with the text centres the frame down it, but
+/// for an arrow over the title, which keeps to the header's top. Over an
+/// item held for `ptr` it takes the held title's ink where the style has
+/// one.
 pub fn draw_sort_arrow(
     st: &Style,
     c: &mut Canvas,
@@ -88,12 +90,12 @@ pub fn draw_sort_arrow(
     };
     let state = if asc { State::Normal } else { State::Checked };
     let f = img.frame(state);
-    let r = Rect::new(
-        x,
-        header.y,
-        f.width / img.scale * p.s,
-        f.height / img.scale * p.s,
-    );
+    let (w, h) = (f.width / img.scale * p.s, f.height / img.scale * p.s);
+    let dy = match p.look.controls_at_100().header_arrow_over {
+        true => 0,
+        false => ((header.height - h) / p.s).max(0) / 2 * p.s,
+    };
+    let r = Rect::new(x, header.y + dy, w, h);
     match super::button::held_ink(st, Part::HeaderItem, ptr) {
         Some(ink) => {
             let k = c.scale();

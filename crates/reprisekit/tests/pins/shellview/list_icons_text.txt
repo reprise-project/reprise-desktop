@@ -4,8 +4,8 @@ Classic 100% Details x1 6723db3a648f4b08
 Classic 100% Details x2 3f9f5bbb8a8c0bae
 Classic 200% List x1 7f2b62e978d8294d
 Classic 200% List x2 68359b2fd9b68f2f
-Classic 200% Details x1 ceae5f0a3e69a2e0
-Classic 200% Details x2 34fa89b694e0537e
+Classic 200% Details x1 e8253cd5998906d0
+Classic 200% Details x2 7a27c8bbbc81720e
 Glass 100% List x1 bdfe3660b268f2c3
 Glass 100% List x2 955239e16edc1a4e
 Glass 100% Details x1 964317ad4b743a29

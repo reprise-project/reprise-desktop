@@ -2303,7 +2303,11 @@ fn an_access_key_in_classic_start_runs_its_row_and_a_folder_passes_other_letters
     assert_eq!(launcher_query(&h), None);
     tap(&mut h, KEY_Z);
     assert!(h.state.menus.is_empty());
-    assert_eq!(launcher_query(&h).as_deref(), Some("z"));
+    assert_eq!(
+        launcher_query(&h).as_deref(),
+        Some("rz"),
+        "the R Start kept leads the search; Alt+Z ended the word before it"
+    );
 }
 
 /// A Blue Start menu opened from the keyboard, with no programs.
@@ -2347,5 +2351,43 @@ fn an_access_key_in_blue_start_runs_its_row_and_its_menu_passes_other_letters_on
     );
     tap(&mut h, KEY_Z);
     assert!(h.state.menus.is_empty() && h.state.start_panel.is_none());
-    assert_eq!(launcher_query(&h).as_deref(), Some("z"));
+    assert_eq!(
+        launcher_query(&h).as_deref(),
+        Some("alz"),
+        "the A and L Start kept lead the search; Alt+Z ended the word before them"
+    );
+}
+
+#[test]
+fn a_word_typed_into_start_reaches_the_launcher_whole() {
+    const KEY_DOWN: u32 = 108;
+    let mut h = blue_start_from_keys();
+    tap(&mut h, KEY_A);
+    assert_eq!(h.state.menus.len(), 1, "A opens All Programs");
+    tap(&mut h, KEY_Z);
+    tap(&mut h, KEY_E);
+    assert_eq!(launcher_query(&h).as_deref(), Some("aze"));
+
+    let mut h = blue_start_from_keys();
+    tap(&mut h, KEY_A);
+    tap(&mut h, KEY_DOWN);
+    tap(&mut h, KEY_Z);
+    assert_eq!(
+        launcher_query(&h).as_deref(),
+        Some("z"),
+        "Down ends the word"
+    );
+
+    let mut h = classic_start_from_keys();
+    tap(&mut h, KEY_P);
+    assert_eq!(h.state.menus.len(), 2, "P opens Programs");
+    h.state.toggle_start_from_keys();
+    h.state.toggle_start_from_keys();
+    h.dispatch();
+    tap(&mut h, KEY_Z);
+    assert_eq!(
+        launcher_query(&h).as_deref(),
+        Some("z"),
+        "Start opened again starts a new word"
+    );
 }
