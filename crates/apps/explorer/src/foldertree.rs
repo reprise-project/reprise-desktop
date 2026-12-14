@@ -512,9 +512,8 @@ pub type Kids = Vec<(String, Place, Option<bool>, Own)>;
 /// The file system half of [`fill`]: `place`'s children with their own icons (icon files decoded
 /// at `art`, logical px and scale), their icons among `specials` or a drive's kind's, and whether
 /// each child holds a folder. Of the children the node holds (`held`, from [`held_children`]), a
-/// read one keeps its +, and a mount point without one is read for it: it answered when opened,
-/// while one never opened shows its + unread ([`opens`]). A host reads them off its loop for
-/// [`follow_with`].
+/// read one keeps its +, and a local drive without one is read for it, while any other mount point
+/// without one stays bare unread ([`opens`]). A host reads them off its loop for [`follow_with`].
 pub fn read_kids(
     place: &Place,
     inp: &Inputs,
@@ -569,7 +568,7 @@ pub fn read_kids(
             let opens = match (held.get(&p), p.path()) {
                 (Some(Held::Read), _) => None,
                 (Some(Held::Bare), Some(dir)) if mounted(&dir, inp) => {
-                    Some(has_subfolder(&dir, inp))
+                    Some(local_drive(&dir, inp) && has_subfolder(&dir, inp))
                 }
                 _ => Some(opens(&p, inp)),
             };
@@ -582,9 +581,10 @@ pub fn read_kids(
         .collect()
 }
 
-/// Whether `p`'s node shows a +. A drive's or other mount point's is shown unread: one that never answers
-/// would hold up its siblings, and opening an empty one drops the +. A phone not mounted holds
-/// nothing until it mounts.
+/// Whether `p`'s node shows a +. A drive's or other mount point's is shown unread: one that never
+/// answers would hold up its siblings, and opening an empty one drops the +. A reread of its
+/// parent reads an opened empty one only when it is a local drive ([`read_kids`]). A phone not
+/// mounted holds nothing until it mounts.
 fn opens(p: &Place, inp: &Inputs) -> bool {
     *p != Place::RecycleBin
         && !matches!(p, Place::Network(_) | Place::Device { .. })
@@ -594,6 +594,14 @@ fn opens(p: &Place, inp: &Inputs) -> bool {
 
 fn mounted(dir: &Path, inp: &Inputs) -> bool {
     inp.drive_mounts.iter().any(|m| m.as_path() == dir) || reprisefs::listing::is_mount_root(dir)
+}
+
+/// Whether `dir` is where a block device on a local file system is mounted, which a read never
+/// leaves waiting on a server.
+fn local_drive(dir: &Path, inp: &Inputs) -> bool {
+    (inp.drives.iter()).any(|d| {
+        d.mount == dir && d.device.starts_with("/dev/") && !reprisefs::places::unlisted_fs(&d.fs)
+    })
 }
 
 /// [`fill`] with the node's children already read: true when one wears its own or a
@@ -1486,13 +1494,40 @@ mod tests {
         assert_eq!(worn, [["drive-harddisk"], ["drive-removable-media"]]);
     }
 
-    #[test]
-    fn an_opened_empty_drive_shows_a_plus_on_a_reread_only_once_it_holds_a_folder() {
-        let disk = tempfile::tempdir().expect("a temp drive");
-        let drive = Drive {
-            mount: disk.path().to_path_buf(),
-            device: "/dev/sdb1".into(),
-            fs: "ext4".into(),
+    /// The + of `dir`'s node under Computer: unread, after opening it empty, after a reread of
+    /// Computer, and after a reread once `dir` holds a folder.
+    fn plus_through_an_empty_open(inp: &Inputs, dir: &Path) -> [Option<bool>; 4] {
+        let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
+        let mut tree = TreeView::default();
+        let mut places = Places::default();
+        build(&mut tree, &mut places, &mut icons);
+        fill(&mut tree, &mut places, vec![0], inp, &mut icons);
+        let computer =
+            path_of(&tree, &places, &Place::Computer, inp.drive_mounts).expect("Computer's node");
+        fill(&mut tree, &mut places, computer.clone(), inp, &mut icons);
+        let here = Place::Folder(dir.to_path_buf());
+        let plus = |tree: &TreeView, places: &Places| {
+            let at = child_index(tree, places, &computer, &here)?;
+            tree.node(&[computer.as_slice(), &[at]].concat())
+                .map(|n| n.has_children)
+        };
+        let unread = plus(&tree, &places);
+        let at = child_index(&tree, &places, &computer, &here).expect("the mount's node");
+        let node = [computer.as_slice(), &[at]].concat();
+        fill(&mut tree, &mut places, node, inp, &mut icons);
+        let opened = plus(&tree, &places);
+        fill(&mut tree, &mut places, computer.clone(), inp, &mut icons);
+        let reread = plus(&tree, &places);
+        std::fs::create_dir(dir.join("new")).expect("a folder in the mount");
+        fill(&mut tree, &mut places, computer.clone(), inp, &mut icons);
+        [unread, opened, reread, plus(&tree, &places)]
+    }
+
+    fn drive_at(mount: &Path, device: &str, fs: &str) -> Drive {
+        Drive {
+            mount: mount.to_path_buf(),
+            device: device.into(),
+            fs: fs.into(),
             label: None,
             removable: true,
             optical: false,
@@ -1500,7 +1535,13 @@ mod tests {
             free: 1,
             used: 0,
             twin: false,
-        };
+        }
+    }
+
+    #[test]
+    fn an_opened_empty_drive_shows_a_plus_on_a_reread_only_once_it_holds_a_folder() {
+        let disk = tempfile::tempdir().expect("a temp drive");
+        let drive = drive_at(disk.path(), "/dev/sdb1", "ext4");
         let volumes = Snapshot::default();
         let mounts = [disk.path().to_path_buf()];
         let inp = Inputs {
@@ -1512,49 +1553,49 @@ mod tests {
             portable: &[],
             archives: None,
         };
-        let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
-        let mut tree = TreeView::default();
-        let mut places = Places::default();
-        build(&mut tree, &mut places, &mut icons);
-        fill(&mut tree, &mut places, vec![0], &inp, &mut icons);
-        let computer = path_of(&tree, &places, &Place::Computer, &mounts).expect("Computer's node");
-        fill(&mut tree, &mut places, computer.clone(), &inp, &mut icons);
-        let here = Place::Folder(disk.path().to_path_buf());
-        let plus = |tree: &TreeView, places: &Places| {
-            let at = child_index(tree, places, &computer, &here)?;
-            tree.node(&[computer.as_slice(), &[at]].concat())
-                .map(|n| n.has_children)
+        assert_eq!(
+            plus_through_an_empty_open(&inp, disk.path()),
+            [Some(true), Some(false), Some(false), Some(true)],
+            "a + unread, none once opened empty or reread, a + again once it holds a folder"
+        );
+    }
+
+    #[test]
+    fn an_opened_empty_network_mount_is_not_read_on_a_reread() {
+        let (share_dir, root_dir) = (
+            tempfile::tempdir().expect("a share"),
+            tempfile::tempdir().expect("a root"),
+        );
+        let share = reprisefs::netshare::Share {
+            name: "public on nas".into(),
+            icon: "folder-remote".into(),
+            path: share_dir.path().to_path_buf(),
+            backend: "smb-share".into(),
+            host: "nas".into(),
         };
-        assert_eq!(plus(&tree, &places), Some(true), "a drive shows a + unread");
-
-        let at = child_index(&tree, &places, &computer, &here).expect("the drive's node");
-        fill(
-            &mut tree,
-            &mut places,
-            [computer.as_slice(), &[at]].concat(),
-            &inp,
-            &mut icons,
-        );
-        assert_eq!(
-            plus(&tree, &places),
-            Some(false),
-            "opening the empty drive drops its +"
-        );
-
-        fill(&mut tree, &mut places, computer.clone(), &inp, &mut icons);
-        assert_eq!(
-            plus(&tree, &places),
-            Some(false),
-            "a reread of Computer keeps the + off"
-        );
-
-        std::fs::create_dir(disk.path().join("new")).expect("a folder on the drive");
-        fill(&mut tree, &mut places, computer.clone(), &inp, &mut icons);
-        assert_eq!(
-            plus(&tree, &places),
-            Some(true),
-            "a reread of Computer gives the + back once the drive holds a folder"
-        );
+        let nfs_root = drive_at(root_dir.path(), "nas:/export", "nfs4");
+        let volumes = Snapshot::default();
+        for (dir, drives, shares) in [
+            (share_dir.path(), &[][..], std::slice::from_ref(&share)),
+            (root_dir.path(), std::slice::from_ref(&nfs_root), &[][..]),
+        ] {
+            let mounts = [dir.to_path_buf()];
+            let inp = Inputs {
+                show_hidden: false,
+                drives,
+                volumes: &volumes,
+                shares,
+                drive_mounts: &mounts,
+                portable: &[],
+                archives: None,
+            };
+            assert_eq!(
+                plus_through_an_empty_open(&inp, dir),
+                [Some(true), Some(false), Some(false), Some(false)],
+                "{}: a + unread, none once opened empty, and no read for one on a reread",
+                dir.display()
+            );
+        }
     }
 
     /// Re-reading an open folder keeps what was open below it and the selection on its node, when a new sibling sorts ahead of both.
