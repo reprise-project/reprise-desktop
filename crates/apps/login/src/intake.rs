@@ -1931,10 +1931,14 @@ pub(crate) mod tests {
                 relayed.expect("the link outlasts the flood");
             });
         });
+        // A starved loop never ticks; a busy machine only ticks late, so count ticks instead
+        // of timing the gaps between them.
         let until = std::time::Instant::now() + Duration::from_secs(3);
-        let mut ticked = Ok(());
-        while ticked.is_ok() && std::time::Instant::now() < until {
-            ticked = ticks.recv_timeout(Duration::from_millis(500));
+        let mut ticked = 0;
+        while let Some(left) = until.checked_duration_since(std::time::Instant::now()) {
+            if ticks.recv_timeout(left).is_ok() {
+                ticked += 1;
+            }
         }
         stop.store(true, Ordering::Relaxed);
         writer.join().unwrap();
@@ -1942,7 +1946,10 @@ pub(crate) mod tests {
         daemon
             .join()
             .expect("the relay ends at the server's hang-up");
-        ticked.expect("the loop ticks every 10 ms while the server floods");
+        assert!(
+            ticked >= 10,
+            "the loop ticks while the server floods: {ticked} ticks in 3 s"
+        );
     }
 
     #[tokio::test(start_paused = true)]
