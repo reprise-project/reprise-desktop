@@ -1,5 +1,6 @@
-//! The login screen's background on the lock: what login.toml names, unless its colour scheme
-//! leaves it out, read under reprise-login off the loop and composed once per covered output size.
+//! The login screen's background on the lock: what login.toml names, unless its colour scheme or
+//! the login screen's High Contrast switch leaves it out, read under reprise-login off the loop and
+//! composed once per covered output size.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -22,6 +23,8 @@ pub struct LoginBack {
     /// The sizes the last read composed, landed or failed; a cover of another size reads again.
     asked: Vec<(u32, u32)>,
     reading: bool,
+    /// A read was asked for while one ran; another follows when it lands.
+    again: bool,
 }
 
 impl Default for LoginBack {
@@ -33,6 +36,7 @@ impl Default for LoginBack {
             pictures: Vec::new(),
             asked: Vec::new(),
             reading: false,
+            again: false,
         }
     }
 }
@@ -74,12 +78,18 @@ fn device_size(state: &State, o: &Output) -> (u32, u32) {
     ((b.width * s) as u32, (b.height * s) as u32)
 }
 
-/// Read login.toml again and compose its background for every output, unless a read is on its
-/// way. Only under reprise-login: another display manager's screen has no background of ours.
+/// Read login.toml again and compose its background for every output; asked while a read runs,
+/// another follows when it lands. Only under reprise-login: another display manager's screen has
+/// no background of ours.
 pub fn read(state: &mut State) {
-    if state.login_link.is_none() || state.lock.back.reading {
+    if state.login_link.is_none() {
         return;
     }
+    if state.lock.back.reading {
+        state.lock.back.again = true;
+        return;
+    }
+    let switched = crate::loginlink::login_high_contrast(state);
     let b = &mut state.lock.back;
     b.reading = true;
     let (config, picture, key) = (b.config.clone(), b.picture.clone(), b.key.clone());
@@ -88,7 +98,15 @@ pub fn read(state: &mut State) {
     let session = state.config.interface;
     state.lock.back.asked = want.iter().map(|w| w.0).collect();
     state.spawn_job(move || {
-        let got = compose(&config, &picture, session, key.as_ref(), &held, &want);
+        let got = compose(
+            &config,
+            &picture,
+            session,
+            switched,
+            key.as_ref(),
+            &held,
+            &want,
+        );
         Box::new(move |state: &mut State| land(state, got))
     });
 }
@@ -99,13 +117,15 @@ enum Read {
     New(Key, Vec<Arc<Canvas>>),
 }
 
-/// Compose login.toml's background, none when the login screen leaves it out under a High
-/// Contrast scheme. With `[login] interface` unset this reads `session`, the session's interface,
-/// where the login screen reads the one it last remembered.
+/// Compose login.toml's background, none when the login screen leaves it out: with its High
+/// Contrast switch on (`switched`), or under a High Contrast scheme while it was never switched. With `[login] interface`
+/// unset this reads `session`, the session's interface, where the login screen reads the one it
+/// last remembered.
 fn compose(
     config: &Path,
     picture: &Path,
     session: reprisekit::interface::Interface,
+    switched: Option<bool>,
     key: Option<&Key>,
     held: &[(u32, u32)],
     want: &[Want],
@@ -120,7 +140,8 @@ fn compose(
         }
     };
     let interface = login.interface.map_or(session, crate::greeter::interface);
-    if crate::greeter::wears_high_contrast(interface, login.color_scheme.as_deref()) {
+    let wears = || crate::greeter::wears_high_contrast(interface, login.color_scheme.as_deref());
+    if switched.unwrap_or_else(wears) {
         return Read::Unset;
     }
     let path = match login.background {
@@ -168,8 +189,12 @@ fn compose(
 }
 
 fn land(state: &mut State, got: Read) {
+    state.lock.back.reading = false;
+    if std::mem::take(&mut state.lock.back.again) && state.login_link.is_some() {
+        read(state);
+        return;
+    }
     let b = &mut state.lock.back;
-    b.reading = false;
     match got {
         // A cover of a size the read was not asked for showed while it ran.
         Read::Same => {

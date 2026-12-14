@@ -203,6 +203,7 @@ async fn run() -> Result<(), String> {
     follow_accounts(events.clone());
 
     let gate = Rc::new(RefCell::new(Gate::new(greeter.uid)));
+    gate.borrow().set_high_contrast(remembered.high_contrast);
     let (input, mut sockets) = mpsc::channel(ipc::QUEUE);
     let front = Rc::new(RefCell::new(Front::default()));
     let opener: intake::Opener = Rc::new(|uid| Box::pin(intake::open(uid)));
@@ -769,7 +770,10 @@ impl Runtime {
                 });
             }
             Effect::Arm { timer, after } => self.timers.arm(timer, after, &self.events),
-            Effect::Remember(remembered) => self.saver.remember(remembered),
+            Effect::Remember(remembered) => {
+                (self.gate.borrow()).set_high_contrast(remembered.high_contrast);
+                self.saver.remember(remembered);
+            }
             Effect::FirstLayout(first) => {
                 let text = firstlayout::render(&first);
                 let path = Path::new(FIRST_LAYOUT);

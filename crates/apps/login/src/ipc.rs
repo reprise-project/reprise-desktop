@@ -20,7 +20,7 @@ use repriselogin::session::{SessionReply, SessionRequest};
 use repriselogin::{GREETER_SOCKET, SESSION_SOCKET};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::{UnixListener, UnixStream};
-use tokio::sync::{Notify, mpsc};
+use tokio::sync::{Notify, mpsc, watch};
 use tokio::task::AbortHandle;
 use zeroize::Zeroizing;
 
@@ -139,9 +139,11 @@ pub struct Gate {
     /// The session table: logind session id to uid.
     sessions: HashMap<String, u32>,
     link: Option<Link>,
-    /// One link per table session, with its serial.
-    session_links: HashMap<String, (u64, Reader)>,
+    /// One link per table session.
+    session_links: HashMap<String, SessionLink>,
     serials: u64,
+    /// The login screen's High Contrast switch, told to each linked session.
+    high_contrast: watch::Sender<Option<bool>>,
     /// Woken when the greeter changes, for a greeter connection waiting on it.
     changed: Rc<Notify>,
 }
@@ -151,6 +153,13 @@ struct Link {
     serial: u64,
     worker: WorkerId,
     tx: mpsc::Sender<Zeroizing<Vec<u8>>>,
+    _writer: Reader,
+    _reader: Reader,
+}
+
+/// A linked session's reader and writer, with the link's serial.
+struct SessionLink {
+    serial: u64,
     _writer: Reader,
     _reader: Reader,
 }
@@ -179,6 +188,7 @@ impl Gate {
             link: None,
             session_links: HashMap::new(),
             serials: 0,
+            high_contrast: watch::Sender::new(None),
             changed: Rc::new(Notify::new()),
         }
     }
@@ -210,6 +220,13 @@ impl Gate {
     pub fn set_sessions(&mut self, sessions: HashMap<String, u32>) {
         (self.session_links).retain(|id, _| sessions.contains_key(id));
         self.sessions = sessions;
+    }
+
+    /// The login screen's High Contrast switch is `on` (`None`: never switched); each linked
+    /// session is told of a change.
+    pub fn set_high_contrast(&self, on: Option<bool>) {
+        self.high_contrast
+            .send_if_modified(|was| std::mem::replace(was, on) != on);
     }
 
     /// Queues `reply` for the connected greeter; with none connected it is dropped. A greeter
@@ -484,7 +501,8 @@ async fn admit_greeter(
     true
 }
 
-/// Links a table session; its earlier link, if any, is closed.
+/// Links a table session and tells it the login screen's High Contrast switch, now and on each
+/// change; its earlier link, if any, is closed.
 fn admit_session(stream: UnixStream, uid: u32, session: Option<String>, s: &Rc<Server>) -> bool {
     let allowed = {
         let gate = s.gate.borrow();
@@ -506,8 +524,21 @@ fn admit_session(stream: UnixStream, uid: u32, session: Option<String>, s: &Rc<S
     };
     let mut gate = s.gate.borrow_mut();
     let serial = gate.serial();
-    let reader = Reader::spawn(read_session(stream, id.clone(), serial, s.clone()));
-    gate.session_links.insert(id, (serial, reader));
+    let (rd, wr) = stream.into_split();
+    let mut high_contrast = gate.high_contrast.subscribe();
+    high_contrast.mark_changed();
+    let writer = Reader::spawn(write_frames(wr, async move || {
+        high_contrast.changed().await.ok()?;
+        let high_contrast = *high_contrast.borrow_and_update();
+        frame::encode(&SessionReply::LoginScreen { high_contrast }).ok()
+    }));
+    let reader = Reader::spawn(read_session(rd, id.clone(), serial, s.clone()));
+    let link = SessionLink {
+        serial,
+        _writer: writer,
+        _reader: reader,
+    };
+    gate.session_links.insert(id, link);
     true
 }
 
@@ -574,8 +605,8 @@ async fn read_greeter(
 /// one handling per spacing, besides those two. An Outputs the login screen can't take is
 /// skipped as it is read; the one waiting is checked against what the monitors list as it is
 /// queued (`listed`). A skip is logged once per link.
-async fn read_session(stream: UnixStream, id: String, serial: u64, s: Rc<Server>) {
-    let mut frames = Frames::new(stream);
+async fn read_session(rd: tokio::net::unix::OwnedReadHalf, id: String, serial: u64, s: Rc<Server>) {
+    let mut frames = Frames::new(rd);
     let bad = Spell::default();
     let mut hello = None;
     let mut outputs = None;
@@ -682,7 +713,11 @@ async fn read_session(stream: UnixStream, id: String, serial: u64, s: Rc<Server>
         log::warn!("session {id}: dropping its link: {}", error_kind(&why));
     }
     let mut gate = s.gate.borrow_mut();
-    if gate.session_links.get(&id).is_some_and(|l| l.0 == serial) {
+    if gate
+        .session_links
+        .get(&id)
+        .is_some_and(|l| l.serial == serial)
+    {
         gate.session_links.remove(&id);
     }
 }
@@ -1046,6 +1081,60 @@ mod tests {
             .await;
     }
 
+    fn login_screen(high_contrast: Option<bool>) -> Vec<u8> {
+        encode(&SessionReply::LoginScreen { high_contrast })
+            .unwrap()
+            .to_vec()
+    }
+
+    /// The next `want.len()` bytes `stream` sends, within 5 s.
+    async fn read_exact(stream: &mut UnixStream, want: &[u8]) {
+        let mut got = vec![0; want.len()];
+        let read = tokio::time::timeout(Duration::from_secs(5), stream.read_exact(&mut got)).await;
+        assert!(matches!(read, Ok(Ok(_))), "the bytes arrive: {read:?}");
+        assert_eq!(got, want);
+    }
+
+    #[tokio::test]
+    async fn a_linked_session_hears_the_high_contrast_switch_and_each_change() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let dir = tempfile::tempdir().unwrap();
+                let (gate, _rx) = serve_in(dir.path(), ids().0, "3");
+                gate.borrow().set_high_contrast(Some(true));
+                let mut c = UnixStream::connect(dir.path().join("session.sock"))
+                    .await
+                    .unwrap();
+                read_exact(&mut c, &login_screen(Some(true))).await;
+                gate.borrow().set_high_contrast(Some(true));
+                gate.borrow().set_high_contrast(Some(false));
+                read_exact(&mut c, &login_screen(Some(false))).await;
+                assert_eq!(
+                    eof_within(&mut c, Duration::from_millis(100)).await,
+                    None,
+                    "an unchanged switch is not told again"
+                );
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn a_refused_session_peer_never_hears_the_high_contrast_switch() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let dir = tempfile::tempdir().unwrap();
+                let (gate, _rx) = serve_in(dir.path(), ids().0, "9");
+                gate.borrow().set_high_contrast(Some(true));
+                let mut c = UnixStream::connect(dir.path().join("session.sock"))
+                    .await
+                    .unwrap();
+                assert_eq!(all_within(&mut c, Duration::from_secs(5)).await, refused());
+            })
+            .await;
+    }
+
     #[tokio::test]
     async fn a_peer_with_no_reason_to_connect_is_closed_before_any_lookup() {
         let local = tokio::task::LocalSet::new();
@@ -1123,8 +1212,8 @@ mod tests {
                     }
                 ));
                 assert_eq!(
-                    eof_within(&mut old, Duration::from_secs(5)).await,
-                    Some(true)
+                    all_within(&mut old, Duration::from_secs(5)).await,
+                    login_screen(None)
                 );
             })
             .await;
@@ -1143,7 +1232,10 @@ mod tests {
                 send(&mut c, &hello()).await;
                 assert!(matches!(next(&mut rx).await, Input::Session { .. }));
                 gate.borrow_mut().set_sessions(HashMap::new());
-                assert_eq!(eof_within(&mut c, Duration::from_secs(5)).await, Some(true));
+                assert_eq!(
+                    all_within(&mut c, Duration::from_secs(5)).await,
+                    login_screen(None)
+                );
             })
             .await;
     }
