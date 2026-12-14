@@ -4,7 +4,7 @@ use reprisekit::classic::frame::{CaptionButton, Chrome, FrameGeometry, FrameStat
 use reprisekit::controls::form::{self};
 use reprisekit::controls::{
     aboutbox, columnpick, endsession, favorites, filedlg, fontdlg, importsheet, installsheet,
-    locationprompt, namebox, pagesetup, printdlg, printpreview, shellview,
+    locationprompt, namebox, pagesetup, powerbox, printdlg, printpreview, shellview,
 };
 use reprisekit::interface::Interface;
 use reprisekit::look;
@@ -418,6 +418,60 @@ pub fn render_location_prompt(with_blue: bool) -> Canvas {
         let mut box_c = Canvas::new(bw as u32, bh as u32);
         locationprompt::draw(&mut box_c, &text, &theme.paint(), &f, px);
         c.blit_canvas(10 + i as i32 * (w + 10), 10, &box_c);
+    }
+    c
+}
+
+/// The Classic box for Turn Off Computer (with the update check box and Restart Into...), Log Off
+/// and the login screen's Turn off, in the default scheme, High Contrast Black and Dracula.
+pub fn render_power_box() -> Canvas {
+    use reprisekit::powerpanel::{First, Leave, Panel, UpdatesBox};
+    let mut turn_off = Panel::turn_off(First::StandBy {
+        live: true,
+        hibernate: true,
+    });
+    turn_off.restart_into = true;
+    turn_off.updates = Some(UpdatesBox {
+        checked: false,
+        touched: false,
+    });
+    let login = Panel::turn_off(First::StandBy {
+        live: false,
+        hibernate: false,
+    });
+    let log_off = Panel::log_off(Leave::SwitchUser { live: true });
+    let boxes: Vec<powerbox::Fields> = [turn_off, log_off, login]
+        .iter()
+        .map(powerbox::Fields::of)
+        .collect();
+    let themes: Vec<Theme> = ["Reprise Standard", "High Contrast Black", "Dracula"]
+        .into_iter()
+        .map(|name| {
+            cued(Theme {
+                colors: reprisekit::schemes::scheme(name).unwrap(),
+                ..interfaces::classic()
+            })
+        })
+        .collect();
+    let text = TextRenderer::load(&Theme::default().fonts);
+    let px = Theme::default().fonts.size_px;
+    let u = reprisekit::theme::TextUnits::ONE;
+    let sizes: Vec<(i32, i32)> = (boxes.iter())
+        .map(|f| powerbox::client(f, &text, px, u))
+        .collect();
+    let w = sizes.iter().map(|s| s.0 + 10).sum::<i32>() + 10;
+    let h = sizes.iter().map(|s| s.1).max().unwrap_or(0) + 10;
+    let mut c = Canvas::new(w as u32, (themes.len() as i32 * h + 10) as u32);
+    c.fill_rect(c.bounds(), Color::rgb(58, 110, 165));
+    for (row, theme) in themes.iter().enumerate() {
+        let mut x = 10;
+        for (f, &(bw, bh)) in boxes.iter().zip(&sizes) {
+            let mut box_c = Canvas::new(bw as u32, bh as u32);
+            let form = powerbox::form(f, &text, px, u);
+            powerbox::draw(&mut box_c, &text, &theme.paint(), &form, px);
+            c.blit_canvas(x, 10 + row as i32 * h, &box_c);
+            x += bw + 10;
+        }
     }
     c
 }

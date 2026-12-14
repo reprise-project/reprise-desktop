@@ -323,6 +323,7 @@ fn template_dialogs() -> Vec<Dialog> {
         Dialog::run(&history()),
         log_off(),
         turn_off(),
+        Dialog::greeter_turn_off(),
         Dialog::confirm_delete_icons(vec!["computer".into()], paths.clone()),
         Dialog::end_program("Text Editor", crate::hang::Proc::bare(42)),
         Dialog::error("Run", "Reprise cannot find 'frobnicate'.".into()),

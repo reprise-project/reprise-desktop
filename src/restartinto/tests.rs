@@ -400,10 +400,7 @@ fn restart_into_lists_the_targets_and_a_pick_restarts_into_one() {
     assert_eq!(m.items.len(), 3, "A, a separator, Firmware Setup");
     let button = {
         let v = h.state.dialogs.views.last().unwrap();
-        let i = (v.dialog.buttons.iter())
-            .position(|b| b.action == crate::dialog::DialogAction::RestartInto)
-            .unwrap();
-        let r = v.layout.buttons[i];
+        let r = v.dialog.restart_into_at(&v.layout).unwrap();
         (v.x + r.x, v.y + r.bottom())
     };
     assert_eq!((m.x, m.y), button, "the menu drops from the button");

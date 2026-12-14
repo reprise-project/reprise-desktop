@@ -280,6 +280,12 @@ powerpanel-disconnect-tip = Ends every remote connection and leaves your session
 powerpanel-restart-into = Restart &Into...
 powerpanel-install-updates = Install u&pdates
 
+## The Turn Off Computer and Log Off panels under Classic, as a box
+powerbox-title-turn-off = Shut Down Reprise
+powerbox-prompt-turn-off = &What do you want the computer to do?
+powerbox-prompt-log-off = &What do you want to do?
+powerbox-help = &Help
+
 ## The login screen
 logon-title = Log On to Reprise
 logon-user-name = User name:

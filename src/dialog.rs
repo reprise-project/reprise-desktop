@@ -94,8 +94,9 @@ pub fn remember(history: &mut Vec<String>, cmd: &str) {
 /// How the dialog is drawn, with the state only that kind has.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Style {
-    /// Log Off or Turn Off Computer: the Blue `powerpanel`, or under glass or a High Contrast
-    /// scheme a framed dialog with push buttons unless the panel is to be Blue there too.
+    /// Log Off or Turn Off Computer: the Blue `powerpanel`; under Classic the `powerbox` form, and
+    /// under glass or a High Contrast scheme a framed dialog with push buttons, unless the panel
+    /// is to be Blue there too.
     Welcome(Box<Welcome>),
     /// A form: the message boxes, Run, Rename Desktop, End Program, and the forms laid out
     /// around their measured text (the session-end prompt, the location prompt).
@@ -114,6 +115,9 @@ pub struct Welcome {
     pub always_blue: bool,
     /// Offers the Install updates check box while an offline update is prepared.
     pub updates: bool,
+    /// The panel as a Classic box, which takes its keys and pointer; built by [`Dialog::fit`]
+    /// under Classic.
+    pub classic: Option<Box<FormDialog>>,
 }
 
 /// Where the dialog lands on the output.
@@ -233,7 +237,10 @@ impl Dialog {
                 t.fit(text, theme.fonts.size_px);
                 self.title = t.words().title();
             }
-            _ => {}
+            Style::Welcome(w) => {
+                self.title = w.fit(theme, text);
+                self.sync_welcome();
+            }
         }
     }
 
@@ -303,23 +310,26 @@ impl Dialog {
                 | FormKind::Location(_)
                 | FormKind::Launcher(..)
                 | FormKind::Message(_) => true,
-                FormKind::Run | FormKind::Rename(_) => false,
+                FormKind::Run | FormKind::Rename(_) | FormKind::Power(_) => false,
             },
             Style::Welcome(_) | Style::TrayCustomize(_) => false,
         }
     }
 
+    /// A form dialog's form, or the Classic box of a Welcome panel.
     pub fn form(&self) -> Option<&FormDialog> {
         match &self.style {
             Style::Form(f) => Some(f),
-            _ => None,
+            Style::Welcome(w) => w.classic.as_deref(),
+            Style::TrayCustomize(_) => None,
         }
     }
 
     pub fn form_mut(&mut self) -> Option<&mut FormDialog> {
         match &mut self.style {
             Style::Form(f) => Some(f),
-            _ => None,
+            Style::Welcome(w) => w.classic.as_deref_mut(),
+            Style::TrayCustomize(_) => None,
         }
     }
 }

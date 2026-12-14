@@ -556,6 +556,7 @@ impl Dialog {
                 ],
                 always_blue: false,
                 updates: false,
+                classic: None,
             },
             "system-log-out",
         )
@@ -597,6 +598,7 @@ impl Dialog {
                 ],
                 always_blue: false,
                 updates: true,
+                classic: None,
             },
             "system-shutdown",
         )
@@ -624,6 +626,7 @@ impl Dialog {
                 ],
                 always_blue: false,
                 updates: false,
+                classic: None,
             },
             "system-shutdown",
         )

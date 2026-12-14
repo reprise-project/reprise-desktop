@@ -89,7 +89,7 @@ Lock the computer with `Super+L`, Lock in the Log Off box, or Lock under Glass's
 
 Configure idle timeouts for screen saver, lock, screen off and suspend separately for AC and battery. The screen always locks before suspend. Set a Bluetooth phone in Settings > Screen Saver and Lock to lock when you walk away ([configuration.md](configuration.md#lock-when-away)).
 
-Power features include lid and button actions, clamshell mode, battery alarms, automatic low-battery power saver (`[power] low_battery_saver`) and UPower battery charge limits (Power Options > Power Meter). In the Turn Off dialog, hold `Shift` to change Stand By to Hibernate.
+Power features include lid and button actions, clamshell mode, battery alarms, automatic low-battery power saver (`[power] low_battery_saver`) and UPower battery charge limits (Power Options > Power Meter). In the Turn Off dialog, hold `Shift` to change Stand By to Hibernate. Under Classic, Turn Off Computer, Log Off and the login screen's Turn off open a Shut Down Reprise or Log Off Reprise box instead: pick from the list (Hibernate is its own row) and press OK. Blue and Glass keep their panels.
 
 Where `systemd-boot` exposes boot entries through logind, Restart Into... performs a one-shot reboot into another OS or Firmware Setup. If PackageKit has a prepared offline update (such as via `pkcon update --only-download`), the Turn Off dialog and Glass Shut down menu offer to install updates on shutdown or restart.
 

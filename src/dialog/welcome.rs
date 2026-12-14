@@ -4,12 +4,13 @@ use crate::text::{Align, split_mnemonic};
 use crate::theme::TextUnits;
 use reprisekit::blue::powerpanel::TileState;
 use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, draw_label};
-use reprisekit::controls::form::Key;
+use reprisekit::controls::form::{Event as FormEvent, Form, Key};
+use reprisekit::controls::powerbox::{self, Answer};
 use reprisekit::cues::Cues;
 use reprisekit::look::Paint;
 use reprisekit::look::widgets::draw_button;
 use reprisekit::pointer::{Interaction, Lit};
-use reprisekit::powerpanel::{self, Event, Part, Updates};
+use reprisekit::powerpanel::{self, Event, Part, Updates, UpdatesBox};
 
 impl DialogLayout {
     /// The Blue panel: `powerpanel`'s layout, with its cells, Cancel, Restart Into... and the Install
@@ -191,6 +192,112 @@ fn buttons_of(w: &Welcome) -> Vec<DialogButton> {
     out
 }
 
+/// What a Welcome panel's Classic box does: its drop list's rows, what each does, and whether the
+/// Install updates check box was ticked or unticked.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PowerBox {
+    pub choices: Vec<Choice>,
+    pub actions: Vec<(Choice, DialogAction)>,
+    pub touched: bool,
+}
+
+impl PowerBox {
+    /// `ev` from the box's `form`: the description follows the picked row and Restart Into...
+    /// the check box before the answer is read.
+    pub(super) fn event(&mut self, form: &mut Form, ev: FormEvent) -> Outcome {
+        if ev == FormEvent::Changed(powerbox::UPDATES) {
+            self.touched = true;
+        }
+        let synced = powerbox::sync(form, &self.choices);
+        match self.outcome(form, ev) {
+            Outcome::Nothing if synced => Outcome::Redraw,
+            out => out,
+        }
+    }
+
+    /// OK goes with the picked row as its big button would, the check box saying what Turn Off
+    /// and Restart do about a prepared update; Help does nothing.
+    pub(super) fn outcome(&self, form: &Form, ev: FormEvent) -> Outcome {
+        match powerbox::answer(form, &self.choices, &ev) {
+            Some(Answer::Go(choice)) => (self.actions.iter())
+                .find(|(c, _)| *c == choice)
+                .map_or(Outcome::Nothing, |(_, a)| {
+                    super::input::outcome_of(&with_updates(a.clone(), self.updates(form)))
+                }),
+            Some(Answer::Cancel) => Outcome::Close,
+            Some(Answer::RestartInto) => Outcome::RestartInto { keys: false },
+            None if ev == FormEvent::None => Outcome::Nothing,
+            None => Outcome::Redraw,
+        }
+    }
+
+    fn updates(&self, form: &Form) -> Updates {
+        match form.checked(powerbox::UPDATES) {
+            Some(true) => Updates::Install,
+            Some(false) if self.touched => Updates::Skip,
+            _ => Updates::Leave,
+        }
+    }
+}
+
+impl Welcome {
+    /// Build the Classic box again for `theme` under Classic, keeping what its controls hold, or
+    /// drop it under any other look or for a panel that is always Blue. Returns the title.
+    pub(super) fn fit(&mut self, theme: &Theme, text: &TextRenderer) -> String {
+        self.settle();
+        if !matches!(theme.look, reprisekit::paint::Look::Classic) || self.always_blue {
+            self.classic = None;
+            return self.panel.title.clone();
+        }
+        let fields = powerbox::Fields::of(&self.panel);
+        let (px, u) = (theme.fonts.size_px, theme.text);
+        let size = powerbox::client(&fields, text, px, u);
+        let mut form = powerbox::form(&fields, text, px, u);
+        if let Some(old) = &self.classic {
+            form.carry(&old.form);
+        }
+        powerbox::sync(&mut form, &fields.choices);
+        form.drawn_with(&theme.paint());
+        let kind = FormKind::Power(Box::new(PowerBox {
+            choices: fields.choices.clone(),
+            actions: self.actions.clone(),
+            touched: self.panel.updates.is_some_and(|b| b.touched),
+        }));
+        let mut fd = FormDialog::from_client(size, form, kind);
+        fd.fit_frame(super::layout::client_shift(theme));
+        self.classic = Some(Box::new(fd));
+        fields.title()
+    }
+
+    /// Take the Classic box's Install updates check box into the panel.
+    fn settle(&mut self) {
+        let Some(fd) = &self.classic else {
+            return;
+        };
+        let (FormKind::Power(b), Some(checked)) = (&fd.kind, fd.form.checked(powerbox::UPDATES))
+        else {
+            return;
+        };
+        if self.panel.updates.is_some() {
+            self.panel.updates = Some(UpdatesBox {
+                checked,
+                touched: b.touched,
+            });
+        }
+    }
+
+    fn updates(&self) -> Updates {
+        match self.classic.as_deref() {
+            Some(FormDialog {
+                kind: FormKind::Power(b),
+                form,
+                ..
+            }) => b.updates(form),
+            _ => self.panel.updates(),
+        }
+    }
+}
+
 impl Dialog {
     /// Lay `d.buttons` out again from the Welcome panel's model.
     pub(super) fn sync_welcome(&mut self) {
@@ -266,12 +373,24 @@ impl Dialog {
         if !restarts || w.panel.restart_into == on {
             return false;
         }
+        w.settle();
         w.panel.restart_into = on;
         if !w.panel.live(w.panel.focus) {
             w.panel.focus = Part::Cancel;
         }
         self.sync_welcome();
         true
+    }
+
+    /// Where a Turn Off Computer panel's Restart Into... sits on the dialog laid out as `layout`.
+    pub fn restart_into_at(&self, layout: &DialogLayout) -> Option<Rect> {
+        if let Style::Welcome(w) = &self.style
+            && let Some(f) = &w.classic
+        {
+            return f.form.rect(powerbox::RESTART_INTO);
+        }
+        let i = (self.buttons.iter()).position(|b| b.action == DialogAction::RestartInto)?;
+        layout.buttons.get(i).copied()
     }
 
     /// Whether an offline update is `prepared` changed what a Turn Off Computer panel shows: the
@@ -281,6 +400,7 @@ impl Dialog {
         let Style::Welcome(w) = &mut self.style else {
             return false;
         };
+        w.settle();
         if !w.updates || w.panel.offer_updates(prepared, !late) == Event::None {
             return false;
         }
@@ -292,7 +412,7 @@ impl Dialog {
     /// other dialog.
     pub fn updates(&self) -> Updates {
         match &self.style {
-            Style::Welcome(w) => w.panel.updates(),
+            Style::Welcome(w) => w.updates(),
             _ => Updates::Leave,
         }
     }
@@ -309,11 +429,15 @@ impl Dialog {
         Outcome::Redraw
     }
 
-    /// Shift went down or up while a Welcome panel is open: Stand By turns into Hibernate and back.
+    /// Shift went down or up while a Welcome panel is open: Stand By turns into Hibernate and back,
+    /// except in the Classic box, which lists Hibernate on its own.
     pub fn welcome_shift(&mut self, on: bool) -> Outcome {
         let Style::Welcome(w) = &mut self.style else {
             return Outcome::Nothing;
         };
+        if w.classic.is_some() {
+            return Outcome::Nothing;
+        }
         if w.panel.set_shift(on) == Event::None {
             return Outcome::Nothing;
         }
