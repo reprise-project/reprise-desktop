@@ -1013,6 +1013,8 @@ fn draw_cell_with(
         item::draw_desktop_item(c, &theme.paint(), r, mark.mark)
     };
     let selected = (mark.mark.selected && !boxed).then_some(mark);
+    let grey = matches!(ground, Ground::Window) && mark.mark.dim;
+    let (fill, ink) = crate::controls::listview::sel_colors(cs, grey);
     let grounded;
     let icon = match ground {
         Ground::Window => {
@@ -1026,11 +1028,11 @@ fn draw_cell_with(
     };
     let tinted;
     let icon = match selected {
-        Some(_) => {
+        Some(_) if !grey => {
             tinted = tint_selected(icon, cs.hilight);
             &tinted
         }
-        None => icon,
+        _ => icon,
     };
     let ix = (size - icon.width as i32 + 1) / 2;
     c.blit_over(x0 + ix, y0 + ICON_TOP * s, icon);
@@ -1060,8 +1062,8 @@ fn draw_cell_with(
             (cs.hilight_text, None)
         }
         (Some(_), Ground::Window) => {
-            c.fill_rect(rect, cs.hilight);
-            (cs.hilight_text, None)
+            c.fill_rect(rect, fill);
+            (ink, None)
         }
         (None, Ground::Wallpaper) => (cs.desktop_text, Some(label_shadow(cs.desktop_text))),
         (None, Ground::Window) => (cs.window_text, None),
@@ -1088,7 +1090,7 @@ fn draw_cell_with(
         origin: (ox, oy),
     }) = selected
     {
-        let dot = cs.hilight.inverted();
+        let dot = fill.inverted();
         let origin = (ox - x0 / s, oy - y0 / s);
         crate::classic::widgets::draw_focus_ring_screen(c, rect, s, dot, origin);
     }
@@ -1194,6 +1196,13 @@ impl CellMark {
             ..Default::default()
         };
         CellMark { mark, origin }
+    }
+
+    /// The cell with `mark.dim`: a selection in a window's view without the keyboard draws its
+    /// label in the face colour and its icon unblended.
+    pub fn dim(mut self, dim: bool) -> Self {
+        self.mark.dim = dim;
+        self
     }
 }
 

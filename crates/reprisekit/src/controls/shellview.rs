@@ -303,7 +303,7 @@ impl ShellView {
             selected: self.selection.is(i) || drop,
             hot: self.hot == Some(i) || drop,
             lead: self.selection.focus == Some(i),
-            dim: self.inactive,
+            dim: self.inactive && !drop,
             ring: self.focus_ring && self.selection.focus == Some(i) && !drop,
         }
     }

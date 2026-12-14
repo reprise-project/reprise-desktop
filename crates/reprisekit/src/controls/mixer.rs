@@ -659,6 +659,11 @@ fn column_meter(col: &Column, cl: &ColumnLayout, level: f64) -> PeakMeter {
     }
 }
 
+/// A Glass column icon's edge at the text size `u`, which the host loads the icons at.
+pub fn icon_px(u: TextUnits) -> i32 {
+    u.icon(G_ICON)
+}
+
 /// [`column_layout`] under Glass: icon, two title rows, balance, volume with the meter beside it,
 /// then the mute button (or Select's check box), centred in the column.
 #[expect(clippy::too_many_arguments)]
@@ -677,6 +682,7 @@ fn glass_column_layout(
     let w = d.col_w;
     let top = y + d.top;
     let cx = x + w / 2;
+    let icon = icon_px(d.u);
     let k = d.small;
     let channel_x = x + d.mid - k;
     let balance_x = channel_x + k * CHANNEL_W / 2 - d.balance_w / 2;
@@ -723,7 +729,7 @@ fn glass_column_layout(
     });
     ColumnLayout {
         rect: Rect::new(x, y, w, h),
-        icon: Some(Rect::new(cx - G_ICON / 2, top, G_ICON, G_ICON)),
+        icon: Some(Rect::new(cx - icon / 2, top, icon, icon)),
         title: Rect::new(x + d.pad, top + l(G_NAME_Y), w - 2 * d.pad, 2 * d.row_h),
         underline: None,
         balance_label: Rect::new(x, top, 0, 0),

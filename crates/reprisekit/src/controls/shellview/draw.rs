@@ -77,8 +77,9 @@ pub(super) fn draw_list_row(
     let gap = listview::NAME_GAP * s;
     let lit = Rect::new(label.x - gap, label.y, ink_w + 2 * gap, label.height).intersect(&clip_s);
     let fg = if row.selected && !boxed {
-        c.fill_rect(lit, cs.hilight);
-        cs.hilight_text
+        let (fill, ink) = listview::sel_colors(cs, row.mark.dim);
+        c.fill_rect(lit, fill);
+        ink
     } else {
         cs.window_text
     };

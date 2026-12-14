@@ -2,7 +2,7 @@
 
 use crate::classic::widgets::draw_focus_ring;
 use crate::controls::iconview;
-use crate::controls::listview::{GROUP_RULE_Y, GroupRule, draw_group_header};
+use crate::controls::listview::{self, GROUP_RULE_Y, GroupRule, draw_group_header};
 use crate::controls::shellview::{Entry, Group, Layout, Mode, ShellView, draw_wrapped_rename};
 use crate::look::widgets::item;
 use crate::look::{self, Paint};
@@ -10,7 +10,7 @@ use crate::raster::{Canvas, Rect};
 use crate::style::PaneLook;
 use crate::text::{Align, TextRenderer};
 use crate::textedit::Caret;
-use crate::theme::{TextUnits, Theme};
+use crate::theme::{Color, TextUnits, Theme};
 use std::borrow::Cow;
 
 /// A thumbnail's frame, border included.
@@ -255,7 +255,7 @@ pub(crate) fn faded<'a>(e: &Entry, icon: Option<&'a Canvas>) -> Option<Cow<'a, C
     Some(Cow::Owned(icon))
 }
 
-/// One tile: the 48 px `icon`, centred down a grown cell, then the name and `detail` lines in one block, filled with the highlight when selected, unless renaming takes their place (`label` None). `cell` and `label` are already scaled and offset into the canvas.
+/// One tile: the 48 px `icon`, centred down a grown cell, then the name and `detail` lines in one block, filled and inked with `sel`'s selection colours ([`listview::sel_colors`]) when selected, unless renaming takes their place (`label` None). `cell` and `label` are already scaled and offset into the canvas.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn draw_tile(
     c: &mut Canvas,
@@ -265,12 +265,12 @@ pub(crate) fn draw_tile(
     icon: Option<&Canvas>,
     cell: Rect,
     label: Option<Rect>,
-    sel: (bool, bool),
+    sel: (Option<(Color, Color)>, bool),
     px: u32,
     u: TextUnits,
 ) {
     let Paint { cs, s, .. } = *p;
-    let (selected, ring) = sel;
+    let (lit, ring) = sel;
     if let Some(icon) = icon {
         let icon = &*crate::icon::on_ground(icon, cs.window, cs.window_text, s);
         let dy = TILE_ICON_OFF.1 + (cell.height / s - TILE_CELL.1) / 2;
@@ -283,8 +283,8 @@ pub(crate) fn draw_tile(
     let Some(label) = label else {
         return;
     };
-    if selected {
-        c.fill_rect(label, cs.hilight);
+    if let Some((fill, _)) = lit {
+        c.fill_rect(label, fill);
     }
     let avail = (cell.width - TILE_TEXT_X * s).max(0);
     for (k, line) in tile_lines(e).iter().enumerate() {
@@ -299,10 +299,10 @@ pub(crate) fn draw_tile(
             look::widgets::draw_share_bar(c, p, bar, sp.used(), true);
             continue;
         }
-        let fg = match (selected, k) {
-            (true, _) => cs.hilight_text,
-            (false, 0) => cs.window_text,
-            (false, _) => cs.gray_text,
+        let fg = match (lit, k) {
+            (Some((_, ink)), _) => ink,
+            (None, 0) => cs.window_text,
+            (None, _) => cs.gray_text,
         };
         let shown = text.ellipsize(line, avail, false, px);
         let r = text
@@ -312,16 +312,12 @@ pub(crate) fn draw_tile(
             .draw(c, r, &shown.text, false, fg, Align::Left, px);
     }
     if ring {
-        let ink = if selected {
-            cs.hilight_text
-        } else {
-            cs.window_text
-        };
+        let ink = lit.map_or(cs.window_text, |(_, ink)| ink);
         draw_focus_ring(c, label.inset(-s), s, ink);
     }
 }
 
-/// One thumbnail: the framed image `img` (a thumbnail, or the item's icon centred in it), a `THUMB_RING` highlight ring when selected, and the wrapped label under it unless renaming takes its place (`label` None).
+/// One thumbnail: the framed image `img` (a thumbnail, or the item's icon centred in it), a `THUMB_RING` ring and the label's fill in `sel`'s selection fill when selected, and the wrapped label under it unless renaming takes its place (`label` None).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn draw_thumb(
     c: &mut Canvas,
@@ -331,12 +327,12 @@ pub(crate) fn draw_thumb(
     img: Option<&Canvas>,
     cell: Rect,
     label: Option<Rect>,
-    sel: (bool, bool),
+    sel: (Option<(Color, Color)>, bool),
     px: u32,
     u: TextUnits,
 ) {
     let Paint { cs, s, .. } = *p;
-    let (selected, ring) = sel;
+    let (lit, ring) = sel;
     let at = thumb_frame(Rect::new(0, 0, cell.width / s, cell.height / s));
     let frame = Rect::new(
         cell.x + at.x * s,
@@ -344,8 +340,8 @@ pub(crate) fn draw_thumb(
         THUMB_FRAME * s,
         THUMB_FRAME * s,
     );
-    if selected {
-        c.fill_rect(frame.inset(-(THUMB_RING * s)), cs.hilight);
+    if let Some((fill, _)) = lit {
+        c.fill_rect(frame.inset(-(THUMB_RING * s)), fill);
     }
     c.fill_rect(frame, cs.window);
     c.ring_t(frame, cs.button_face, cs.button_face, s);
@@ -360,13 +356,12 @@ pub(crate) fn draw_thumb(
     let Some(label) = label else {
         return;
     };
-    if selected {
-        c.fill_rect(label, cs.hilight);
-    }
-    let fg = if selected {
-        cs.hilight_text
-    } else {
-        cs.window_text
+    let fg = match lit {
+        Some((fill, ink)) => {
+            c.fill_rect(label, fill);
+            ink
+        }
+        None => cs.window_text,
     };
     let text = text.lang_of(&e.name);
     for (k, line) in thumb_lines(text, &e.name, px, u, s).iter().enumerate() {
@@ -498,12 +493,14 @@ pub(crate) fn draw_grid(
         };
         let boxed = item::draw_item(&mut bc, p, item_box, mark);
         let selected = !boxed && (sv.selection.is(i) || sv.drop_target == Some(i));
+        let dim = sv.mark(i).dim;
+        let lit = selected.then(|| listview::sel_colors(cs, dim));
         let ring =
             !boxed && sv.focus_ring && sv.selection.focus == Some(i) && sv.drop_target != Some(i);
         match sv.mode {
             Mode::Icons => {
                 let sel = match selected {
-                    true => iconview::CellMark::selected(ring, (cell.x / s, cell.y / s)),
+                    true => iconview::CellMark::selected(ring, (cell.x / s, cell.y / s)).dim(dim),
                     false => iconview::CellMark::default(),
                 };
                 let rename = match &sv.edit {
@@ -537,7 +534,7 @@ pub(crate) fn draw_grid(
                     entry_icon(e, Mode::Tiles).as_deref(),
                     cell,
                     (!editing).then_some(label),
-                    (selected, ring),
+                    (lit, ring),
                     px,
                     u,
                 );
@@ -555,7 +552,7 @@ pub(crate) fn draw_grid(
                     entry_icon(e, Mode::Thumbnails).as_deref(),
                     cell,
                     (!editing).then_some(label),
-                    (selected, ring),
+                    (lit, ring),
                     px,
                     u,
                 );
@@ -690,7 +687,7 @@ mod tests {
                 None,
                 cell,
                 Some(label),
-                (false, false),
+                (None, false),
                 11,
                 u,
             );

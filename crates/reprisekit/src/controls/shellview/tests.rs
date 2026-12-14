@@ -3052,3 +3052,82 @@ fn page_keys_move_details_by_the_rows_that_fit() {
     assert_eq!(sv.selection.set, (0..=59).collect());
     assert_eq!(sv.top, 0);
 }
+
+/// Without the keyboard each mode's selection label is filled with the face colour and drawn in
+/// button text, a thumbnail's ring greys with it and an icon is not blended; a drop target stays lit.
+#[test]
+fn an_inactive_view_greys_its_selection_but_not_its_drop_target() {
+    let (text, px) = rend();
+    let red = Color::rgb(255, 0, 0).argb();
+    for mode in [Mode::List, Mode::Icons, Mode::Tiles, Mode::Thumbnails] {
+        let mut sv = iconed(3, mode);
+        for e in &mut sv.entries {
+            e.icon = Some(std::rc::Rc::new(square(16, Color::rgb(255, 0, 0))));
+        }
+        sv.selection.set_only(Some(0));
+        sv.drop_target = Some(1);
+        sv.inactive = true;
+        let (c, lay, theme) = render(&sv, Rect::new(0, 0, 600, 300));
+        let cs = &theme.colors;
+        let label = |i| label_rect(&sv, &lay, i, &text, px);
+        let (grey, lit) = (label(0), label(1));
+        assert_eq!(c.get(grey.x, grey.y), cs.button_face.argb(), "{mode:?}");
+        assert_eq!(c.get(lit.x, lit.y), cs.hilight.argb(), "{mode:?}: drop");
+        let inks = |r: Rect| {
+            (r.y..r.bottom())
+                .flat_map(|y| (r.x..r.right()).map(move |x| (x, y)))
+                .map(|(x, y)| c.get(x, y))
+                .collect::<Vec<_>>()
+        };
+        assert!(
+            !inks(grey).contains(&cs.hilight_text.argb()),
+            "{mode:?}: no hilight text on the grey"
+        );
+        assert!(inks(lit).contains(&cs.hilight_text.argb()), "{mode:?}");
+        let cells = |i: usize| inks(lay.cells[i]);
+        match mode {
+            Mode::Icons => {
+                assert!(
+                    cells(0).contains(&red),
+                    "the grey selection's icon is plain"
+                );
+                assert!(
+                    !cells(1).contains(&red),
+                    "the drop target's icon is blended"
+                );
+            }
+            Mode::Thumbnails => {
+                let ring = |i: usize| {
+                    let f = shellgrid::thumb_frame(lay.cells[i]);
+                    c.get(f.x - 1, f.y + f.height / 2)
+                };
+                assert_eq!(ring(0), cs.button_face.argb(), "the ring greys");
+                assert_eq!(ring(1), cs.hilight.argb(), "the drop target's ring");
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Each mode's selection and drop target in a view without the keyboard, at scale 1 and 2.
+#[test]
+fn inactive_selection_pin() {
+    crate::pins::fonts();
+    let theme = Theme::default();
+    let text = TextRenderer::load(&theme.fonts);
+    let px = theme.fonts.size_px;
+    let mut got = Vec::new();
+    for mode in [Mode::List, Mode::Icons, Mode::Tiles, Mode::Thumbnails] {
+        let mut sv = iconed(3, mode);
+        sv.selection.set_only(Some(0));
+        sv.drop_target = Some(1);
+        sv.inactive = true;
+        let lay = layout(&sv, Rect::new(0, 0, 300, 160), &theme.controls());
+        for s in [1, 2] {
+            let mut c = Canvas::with_scale(300, 160, s);
+            draw(&mut c, &text, &theme.paint(), &sv, &lay, None, px);
+            got.push((format!("{mode:?} {s}"), fnv(&c)));
+        }
+    }
+    crate::pins::check("shellview/inactive_selection", &got);
+}

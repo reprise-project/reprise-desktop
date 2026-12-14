@@ -63,7 +63,7 @@ const ADVANCED_WIN: WinId = WinId::named("advanced");
 const ICON: &str = "multimedia-volume-control";
 /// The speaker at the Balance sliders' ends, the left one flipped.
 const SPEAKER: &str = "audio-volume-high";
-/// Glass: the output device's and a recording device's 32 px icons.
+/// Glass: the output device's and a recording device's column icons.
 const SPEAKERS_ICON: &str = "audio-speakers";
 const MIC_ICON: &str = "audio-input-microphone";
 const TIP_DELAY: Duration = Duration::from_millis(tooltip::SHOW_MS as u64);
@@ -159,8 +159,9 @@ struct Volume {
     /// The look at the last event is Glass: the columns wear icons and meters.
     glass: bool,
     app_icons: Resolver,
-    /// Glass: the output device's and a recording device's icons.
+    /// Glass: the output device's and a recording device's icons, `icon_px` px.
     device_icons: [Option<Canvas>; 2],
+    icon_px: i32,
     /// The recorders behind the meters; `None` before the event loop starts.
     meters: Option<Meters>,
     /// The compositor suspended the main window: nothing of it shows, so nothing is metered.
@@ -208,6 +209,7 @@ impl Volume {
             glass: false,
             app_icons: Resolver::default(),
             device_icons: [None, None],
+            icon_px: 0,
             meters: None,
             suspended: false,
             tip: None,
@@ -225,7 +227,7 @@ impl Volume {
         }
         let apps = self
             .app_icons
-            .icons(&self.snapshot.apps, &ctx.icons, (16, 32));
+            .icons(&self.snapshot.apps, &ctx.icons, (16, self.icon_px));
         for col in &self.mixer.columns {
             let icon = match col.key.strip_prefix("app:") {
                 Some(app) => apps.get(app).and_then(|i| i.large.clone()),
@@ -853,7 +855,13 @@ impl Volume {
     fn styled_event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
         let glass = ctx.theme.glass().is_some();
         let restyled = glass != self.glass;
-        if restyled {
+        let px = mixer::icon_px(ctx.theme.text);
+        let regrown = glass && px != self.icon_px;
+        if regrown {
+            self.icon_px = px;
+            self.device_icons = [SPEAKERS_ICON, MIC_ICON].map(|n| ctx.icons.get(n, px));
+        }
+        if restyled || regrown {
             self.glass = glass;
             self.dress(ctx);
         }
@@ -984,9 +992,6 @@ impl App for Volume {
         }
         if self.mixer.speaker.is_none() {
             self.mixer.speaker = ctx.icons.get(SPEAKER, 16);
-        }
-        if self.device_icons[0].is_none() {
-            self.device_icons = [SPEAKERS_ICON, MIC_ICON].map(|n| ctx.icons.get(n, 32));
         }
         self.forms = ctx.forms();
         self.dialog_px = ctx.base_px();
@@ -1564,6 +1569,21 @@ mod tests {
             sinks: vec![device(40, "speakers")],
             default_sink: Some("speakers".into()),
             ..Snapshot::default()
+        }
+    }
+
+    #[test]
+    fn glass_loads_the_column_icons_at_the_text_sizes_edge() {
+        let mut v = Volume::new(View::Playback, speakers(), State::default());
+        let mut ctx = test_ctx();
+        ctx.theme = Theme::default().with_text_size(200);
+        v.event(repriseapp::MAIN, Event::Focus(true), &mut ctx);
+        assert_eq!(v.icon_px, 0, "Classic loads no column icons");
+        let glass = glass_ctx().theme;
+        for (pct, px) in [(200, 64), (100, 32)] {
+            ctx.theme = glass.clone().with_text_size(pct);
+            v.event(repriseapp::MAIN, Event::Focus(true), &mut ctx);
+            assert_eq!(v.icon_px, px, "{pct}%");
         }
     }
 
