@@ -258,14 +258,17 @@ impl FileChooser {
         app_id: String,
     ) -> zbus::fdo::Result<(u32, HashMap<String, OwnedVariant>)> {
         let parent_window = input.parent.take().unwrap_or_default();
-        let parent =
-            dialog::Parent::resolve(&self.frontend, &self.link, handle.as_str(), &parent_window)
-                .await;
-        input.parent = parent.handle.clone();
         input.app_id = app_id.clone();
         let filters = input.filters.clone();
-        let out: Output =
-            crate::with_request(server, handle, asker, &app_id, None, move |cancel| {
+        let owner = (&self.link, parent_window.as_str());
+        let out: Output = crate::with_owned_request(
+            server,
+            handle,
+            asker,
+            &app_id,
+            owner,
+            move |parent, cancel| {
+                input.parent = parent;
                 input.start = start_in(asked);
                 dialog::run_toml(&["--file"], &input, &cancel)
                     .and_then(|s| {
@@ -274,9 +277,9 @@ impl FileChooser {
                             .ok()
                     })
                     .unwrap_or_default()
-            })
-            .await?;
-        drop(parent);
+            },
+        )
+        .await?;
         Ok(reply(&out, &filters))
     }
 }

@@ -58,13 +58,19 @@ impl Access {
         #[zbus(object_server)] server: &zbus::ObjectServer,
     ) -> zbus::fdo::Result<(u32, HashMap<String, OwnedVariant>)> {
         let asker = self.frontend.check(&hdr).await?;
-        let parent =
-            dialog::Parent::resolve(&self.frontend, &self.link, handle.as_str(), &parent_window)
-                .await;
-        let input = Input::from_call(parent.handle.clone(), title, subtitle, body, &options);
-        let out = crate::with_request(server, &handle, &asker, &app_id, None, move |cancel| {
-            ask(&input, cancel)
-        })
+        let mut input = Input::from_call(None, title, subtitle, body, &options);
+        let owner = (&self.link, parent_window.as_str());
+        let out = crate::with_owned_request(
+            server,
+            &handle,
+            &asker,
+            &app_id,
+            owner,
+            move |parent, cancel| {
+                input.parent = parent;
+                ask(&input, cancel)
+            },
+        )
         .await?;
         log::info!(
             "Access for {app_id:?}: {}",
@@ -1248,5 +1254,61 @@ mod tests {
         c.fill_rect(c.bounds(), theme.colors.button_face);
         form::draw(&mut c, &text, &theme.paint(), &f, true, theme.fonts.size_px);
         reprisekit::raster::write_preview(&c, "access-preview.png");
+    }
+
+    #[test]
+    fn a_close_while_an_x11_parent_is_exported_lands_on_the_request() {
+        use crate::inputlink::tests::{fake_compositor, link_on, request};
+        let Some(bus) = crate::lockmode::tests::bus() else {
+            eprintln!("no dbus-daemon; skipped");
+            return;
+        };
+        let (ours, mut theirs) = std::os::unix::net::UnixStream::pair().unwrap();
+        let (exporting, exported) = std::sync::mpsc::channel();
+        // Takes the export and never answers it, so the call waits out its export.
+        std::thread::spawn(move || {
+            let input = fake_compositor(&mut theirs, 2, 14);
+            while let Ok((object, opcode, _)) = request(&mut theirs) {
+                if (object, opcode) == (input, 14) {
+                    let _ = exporting.send(());
+                }
+            }
+        });
+        zbus::block_on(async {
+            let (client, portal) = crate::tests::portal_with(&bus, |frontend| Access {
+                frontend,
+                link: Some(link_on(ours)),
+            })
+            .await;
+            let sender = client.unique_name().unwrap().trim_start_matches(':');
+            let handle = format!("{}{}/a", crate::REQUEST_PREFIX, sender.replace('.', "_"));
+            let path = ObjectPath::try_from(handle.as_str()).unwrap();
+            let none: HashMap<&str, Variant<'_>> = HashMap::new();
+            let body = (
+                path,
+                "org.example.App",
+                "x11:3a00007",
+                "Title",
+                "",
+                "",
+                none,
+            );
+            let call = crate::tests::call_portal(&client, &portal, "Access", "AccessDialog", &body);
+            let close = async {
+                let wait = std::time::Duration::from_secs(5);
+                let asked = blocking::unblock(move || exported.recv_timeout(wait)).await;
+                asked.expect("the parent is exported");
+                crate::tests::close_request(&client, &portal, &handle).await
+            };
+            let (reply, closed) = futures_lite::future::zip(call, close).await;
+            assert!(
+                closed.is_ok(),
+                "the Close lands on the served request: {closed:?}"
+            );
+            let (code, results): (u32, HashMap<String, OwnedVariant>) =
+                reply.unwrap().body().deserialize().unwrap();
+            assert_eq!(code, crate::RESPONSE_CANCELLED);
+            assert!(results.is_empty(), "no choices from a prompt");
+        });
     }
 }

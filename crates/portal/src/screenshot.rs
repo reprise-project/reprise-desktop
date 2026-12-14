@@ -204,17 +204,11 @@ impl Screenshot {
         parent_window: &str,
         delay: Option<u8>,
     ) -> Result<Option<(Shot, u8)>, String> {
-        let owner = crate::dialog::Parent::resolve(
-            &self.frontend,
-            &self.link,
-            request.handle(),
-            parent_window,
-        )
-        .await;
-        let parent = owner.handle.clone();
         let link = crate::inputlink::live(&self.link);
         let shot = match plan {
             Plan::Pick(types) => {
+                let owner = self.owner(request, parent_window).await;
+                let parent = owner.handle.clone();
                 let id = app_id.to_string();
                 let desk = link.and_then(crate::inputlink::Link::lock_mode_screens);
                 let picked = request.ask(None, move |c| pick(&id, parent, c, types, delay, desk));
@@ -233,7 +227,7 @@ impl Screenshot {
                 }
             }
             Plan::Desktop { ask } => {
-                let denied = ask && !self.allowed(request, app_id, parent).await;
+                let denied = ask && !self.allowed(request, app_id, parent_window).await;
                 (!denied).then_some(Shot::Desktop)
             }
             Plan::ActiveWindow { ask } => {
@@ -244,11 +238,22 @@ impl Screenshot {
                 let Some(window) = query.answer().await else {
                     return Err("no window has the focus".into());
                 };
-                let denied = ask && !self.allowed(request, app_id, parent).await;
+                let denied = ask && !self.allowed(request, app_id, parent_window).await;
                 (!denied).then_some(Shot::Of(Target::Toplevel(window)))
             }
         };
         Ok(shot.map(|s| (s, 0)))
+    }
+
+    /// The parent `parent_window` names, resolved only where a box comes up: it owns the box
+    /// while held.
+    async fn owner(
+        &self,
+        request: &crate::Served<'_>,
+        parent_window: &str,
+    ) -> crate::dialog::Parent {
+        crate::dialog::Parent::resolve(&self.frontend, &self.link, request.handle(), parent_window)
+            .await
     }
 
     /// Whether the user allows `app_id`'s screenshot in the Access prompt, which offers no
@@ -257,8 +262,10 @@ impl Screenshot {
         &self,
         request: &crate::Served<'_>,
         app_id: &str,
-        parent: Option<String>,
+        parent_window: &str,
     ) -> bool {
+        let owner = self.owner(request, parent_window).await;
+        let parent = owner.handle.clone();
         let (id, ask) = (app_id.to_string(), self.ask);
         let asked = request.ask(None, move |cancel| {
             let kind = crate::permit::Kind::Screenshot;
@@ -1105,5 +1112,62 @@ mod tests {
             ("interactive", false),
             ("permission_store_checked", true)
         ])));
+    }
+
+    #[test]
+    fn a_shot_without_a_prompt_exports_no_x11_parent() {
+        use crate::inputlink::tests::{fake_compositor, link_on, put_string, request, send};
+        let Some(bus) = crate::lockmode::tests::bus() else {
+            eprintln!("no dbus-daemon; skipped");
+            return;
+        };
+        let (ours, mut theirs) = std::os::unix::net::UnixStream::pair().unwrap();
+        // Names no focused window; returns the requests that came before that ask.
+        let compositor = std::thread::spawn(move || {
+            let input = fake_compositor(&mut theirs, 2, 14);
+            let mut before = Vec::new();
+            loop {
+                let (object, opcode, body) = request(&mut theirs).unwrap();
+                if object != input {
+                    continue;
+                }
+                if opcode == 13 {
+                    let mut none = Vec::new();
+                    put_string(&mut none, "");
+                    send(
+                        &mut theirs,
+                        u32::from_ne_bytes(body[..4].try_into().unwrap()),
+                        0,
+                        &none,
+                    );
+                    return before;
+                }
+                before.push(opcode);
+            }
+        });
+        zbus::block_on(async {
+            let (client, portal) = crate::tests::portal_with(&bus, |frontend| Screenshot {
+                frontend,
+                link: Some(link_on(ours)),
+                ask: never_asked,
+                lock: crate::inhibit::shared().0,
+            })
+            .await;
+            let sender = client.unique_name().unwrap().trim_start_matches(':');
+            let handle = format!("{}{}/s", crate::REQUEST_PREFIX, sender.replace('.', "_"));
+            let handle = ObjectPath::try_from(handle.as_str()).unwrap();
+            let options = with_target(&[("permission_store_checked", true)], TARGET_ACTIVE_WINDOW);
+            let body = (handle, "org.example.App", "x11:3a00007", options);
+            let reply =
+                crate::tests::call_portal(&client, &portal, "Screenshot", "Screenshot", &body);
+            let (code, _): (u32, HashMap<String, OwnedVariant>) =
+                reply.await.unwrap().body().deserialize().unwrap();
+            assert_eq!(code, crate::RESPONSE_OTHER, "no window has the focus");
+        });
+        assert_eq!(
+            compositor.join().unwrap(),
+            Vec::<u32>::new(),
+            "nothing is exported before the active window is asked for"
+        );
     }
 }

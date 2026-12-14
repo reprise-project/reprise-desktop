@@ -185,14 +185,16 @@ impl InputCapture {
             session_handle.as_str()
         );
         let id = app_id.clone();
-        let owner =
-            crate::dialog::Parent::resolve(&self.frontend, &self.link, &handle, &parent_window)
-                .await;
-        let parent = owner.handle.clone();
         let sandboxed = self.frontend.sandboxed_app(handle.as_str()).await;
-        let ok = crate::with_request(server, &handle, &asker, &app_id, None, move |cancel| {
-            permit(&id, sandboxed, caps, parent, cancel)
-        })
+        let owner = (&self.link, parent_window.as_str());
+        let ok = crate::with_owned_request(
+            server,
+            &handle,
+            &asker,
+            &app_id,
+            owner,
+            move |parent, cancel| permit(&id, sandboxed, caps, parent, cancel),
+        )
         .await?;
         if !ok {
             log::info!("InputCapture.CreateSession for {app_id:?} denied");
