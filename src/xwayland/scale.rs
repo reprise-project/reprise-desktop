@@ -135,9 +135,13 @@ impl State {
 
     /// Brings a running Xwayland to [`State::x11_scale`]: outputs are resent in client pixels,
     /// managed windows keep their X size (fitted ones get their layout size once the new XSETTINGS
-    /// are out) and their layout place, and open menus keep their X position.
+    /// are out) and their layout place, and open menus keep their X position. Republishes the
+    /// session's `QT_FONT_DPI` when the scale X11 programs are told crosses 1.
     pub(crate) fn sync_x11_scale(&mut self) {
         let scale = self.x11_scale();
+        if self.env.set_x11_scaled(told(scale).is_some()) {
+            crate::spawn::export_session_env(&self.env);
+        }
         let Some(client) = self.xwayland.client.clone() else {
             return;
         };

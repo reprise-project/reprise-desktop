@@ -100,6 +100,14 @@ theme = "hicolor"            # freedesktop icon theme for menus, taskbar, captio
 #                            # colours, which running programs follow, and the icon
 #                            # theme GTK gets (needs one of them; Reprise writes qt6ct.conf
 #                            # and qt5ct.conf only when they are absent or its own)
+#                            # Above 100% text size the same programs get QT_FONT_DPI at the
+#                            # text size (Qt 6 under Wayland draws the whole program that
+#                            # much larger), except under "reprise" with qt6ct, whose font
+#                            # has the size, and while xwayland_native_scale tells X11
+#                            # programs a scale above 1 (Qt under X11 takes QT_FONT_DPI in
+#                            # place of Xft.dpi), where Qt programs keep their text size.
+#                            # One Reprise itself started with stays; else Reprise takes
+#                            # QT_FONT_DPI out of the systemd user environment when it sets none
 # gtk4_colors = false        # true: GTK4 and libadwaita programs take the look's colours
 #                            # from ~/.config/gtk-4.0/gtk.css, which Reprise writes when it
 #                            # is absent or its own and rewrites when the look changes;
@@ -765,7 +773,8 @@ suspend_after = 0            # run [power] standby
 #                            # Explorer, Notepad, Network
 #                            # Connections, Printers, Volume Control, Software Updates, User
 #                            # Accounts, Bluetooth Devices and Safely Remove Hardware, Notepad's
-#                            # and Terminal's text, and GTK's and Qt's text (text-scaling-factor, the qt6ct font).
+#                            # and Terminal's text, GTK's text (text-scaling-factor) and Qt
+#                            # programs (the qt6ct font or QT_FONT_DPI, see qt_platform_theme).
 #                            # The desktop's labels grow and its grid with them; icons keep
 #                            # 32 px, and one placed by hand keeps its place on the wider grid.
 #                            # Other programs' lists and bars keep their size.

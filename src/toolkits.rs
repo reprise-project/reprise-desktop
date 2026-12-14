@@ -74,7 +74,7 @@ pub fn qt_tools_installed() -> Vec<&'static str> {
 
 /// Write what `state`'s `[toolkits]` keys ask for, and hand the launcher the Qt tool that took the
 /// palette. Runs at start, before the Settings portal first answers, and on every retheme.
-/// Returns whether the session's `QT_QPA_PLATFORMTHEME` changed.
+/// Returns whether the session's `QT_QPA_PLATFORMTHEME` or `QT_FONT_DPI` changed.
 pub fn refresh(state: &mut crate::compositor::State) -> bool {
     let icons = state.icons.theme();
     let dirs = Dirs::from_env();
@@ -87,6 +87,7 @@ pub fn refresh(state: &mut crate::compositor::State) -> bool {
     state.env.set_qt(
         &state.config.toolkits.qt_platform_theme,
         state.toolkits.qt(),
+        state.config.accessibility.text_size,
     )
 }
 
