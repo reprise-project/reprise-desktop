@@ -60,6 +60,9 @@ pub enum Undoable {
     /// A folder an archive came out into, as it landed. Undoing it trashes it with everything in
     /// it, and refuses one changed since.
     Extracted(PathBuf, Landed),
+    /// An item a Restore put back from the Recycle Bin, as it landed. Undoing it sends it to the
+    /// bin again, and refuses one changed since or one whose landing could not be read (`None`).
+    Restored(PathBuf, Option<Landed>),
     /// A New Folder or New Text Document, with its [`file_id`] when it was made. Undoing it
     /// trashes a file and removes a folder only while it is empty, and refuses a different item
     /// that took the path since.
@@ -167,6 +170,7 @@ impl Undoable {
             Undoable::Trash(_) => Label::Delete,
             Undoable::Copied(..) => Label::Copy,
             Undoable::Extracted(..) => Label::Extract,
+            Undoable::Restored(..) => Label::Restore,
             Undoable::InZip { wrote, .. } => match wrote {
                 ZipUndo::Added { made: true, .. } => Label::New,
                 ZipUndo::Added { made: false, .. } => Label::Copy,
@@ -175,14 +179,8 @@ impl Undoable {
             },
             Undoable::New(..) => Label::New,
             Undoable::Merged { .. } => Label::Restore,
-            // A restore that sent the file holding its name to the bin ([`crate::removal`]).
-            Undoable::Batch(items)
-                if matches!(
-                    items.as_slice(),
-                    [Undoable::Trash(_), Undoable::Copied(..)]
-                        | [Undoable::Copied(..), Undoable::Trash(_)]
-                ) =>
-            {
+            // Restores, with any file they sent to the bin ([`crate::removal`]).
+            Undoable::Batch(items) if items.iter().any(|i| matches!(i, Undoable::Restored(..))) => {
                 Label::Restore
             }
             Undoable::Batch(items) => return items.last()?.label(),
@@ -212,24 +210,25 @@ impl Undoable {
             }
             Undoable::Copied(..)
             | Undoable::Extracted(..)
+            | Undoable::Restored(..)
             | Undoable::New(..)
             | Undoable::InZip { .. } => Vec::new(),
             Undoable::Batch(items) => items.iter().flat_map(Undoable::restores).collect(),
         }
     }
 
-    /// The copies and shortcuts Undo Copy sends to the Recycle Bin; none for an entry Undo names
-    /// otherwise, such as a Restore that put a file back.
+    /// The copies, shortcuts and extracted folders Undo Copy or Undo Extract sends to the Recycle
+    /// Bin; none for an entry Undo names otherwise, such as a Restore that put a file back.
     pub fn landed_copies(&self) -> Vec<&Path> {
         fn copies<'a>(u: &'a Undoable, out: &mut Vec<&'a Path>) {
             match u {
-                Undoable::Copied(p, _) => out.push(p),
+                Undoable::Copied(p, _) | Undoable::Extracted(p, _) => out.push(p),
                 Undoable::Batch(items) => items.iter().for_each(|i| copies(i, out)),
                 _ => {}
             }
         }
         let mut out = Vec::new();
-        if self.label() == Some(Label::Copy) {
+        if matches!(self.label(), Some(Label::Copy | Label::Extract)) {
             copies(self, &mut out);
         }
         out
@@ -245,7 +244,10 @@ impl Undoable {
             }
             Undoable::Trash(t) => near(&t.original),
             Undoable::Merged { from, rel, .. } => near(&from.bin.original.join(rel)),
-            Undoable::Copied(p, _) | Undoable::Extracted(p, _) | Undoable::New(p, _) => near(p),
+            Undoable::Copied(p, _)
+            | Undoable::Extracted(p, _)
+            | Undoable::Restored(p, _)
+            | Undoable::New(p, _) => near(p),
             Undoable::InZip { zip, .. } => near(zip),
             Undoable::Batch(items) => items.iter().any(|i| i.touches(path)),
         }
@@ -275,7 +277,10 @@ impl Undoable {
         let paths: Vec<&Path> = match self {
             Undoable::Move { from, to, .. } | Undoable::Rename { from, to, .. } => vec![from, to],
             Undoable::Trash(t) => vec![&t.original],
-            Undoable::Copied(p, _) | Undoable::Extracted(p, _) | Undoable::New(p, _) => vec![p],
+            Undoable::Copied(p, _)
+            | Undoable::Extracted(p, _)
+            | Undoable::Restored(p, _)
+            | Undoable::New(p, _) => vec![p],
             Undoable::InZip { zip, .. } => vec![zip],
             Undoable::Merged { from, rel, .. } => {
                 let at = from.bin.original.join(rel);
@@ -483,7 +488,7 @@ impl Undoable {
                 }
                 Ok(())
             }
-            Undoable::Copied(path, landed) => {
+            Undoable::Copied(path, landed) | Undoable::Restored(path, landed) => {
                 let Some(l) = landed else {
                     return Err(Changed::error(path, since, true));
                 };
@@ -561,10 +566,11 @@ impl Undoable {
     }
 
     /// The step a Redo's reversal recorded, as the entry it redid (`label`) records it: an item
-    /// put back from the bin is an extraction or a new file again.
+    /// put back from the bin is an extraction, a restored item or a new file again.
     fn redone_as(self, label: Option<Label>) -> Undoable {
         match (self, label) {
             (Undoable::Copied(p, Some(l)), Some(Label::Extract)) => Undoable::Extracted(p, l),
+            (Undoable::Copied(p, l), Some(Label::Restore)) => Undoable::Restored(p, l),
             (Undoable::Copied(p, _), Some(Label::New)) => {
                 let id = file_id(&p);
                 Undoable::New(p, id)
@@ -1693,7 +1699,7 @@ impl UndoStack {
 
     /// [`UndoStack::undo_in`] off the Redo list.
     #[cfg(test)]
-    fn redo_in(&mut self, bins: Option<&trash::Bins>) -> Option<io::Result<()>> {
+    pub(crate) fn redo_in(&mut self, bins: Option<&trash::Bins>) -> Option<io::Result<()>> {
         let undo = self.take_redo(self.redo_head()?.0)?;
         Some(self.reverse_taken(undo, bins, false))
     }

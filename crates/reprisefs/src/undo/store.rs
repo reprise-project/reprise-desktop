@@ -1046,6 +1046,11 @@ impl Out {
                 self.path(p);
                 self.landed(Some(*landed));
             }
+            Undoable::Restored(p, landed) => {
+                self.field(b"restored");
+                self.path(p);
+                self.landed(*landed);
+            }
             Undoable::New(p, id) => {
                 self.field(b"new");
                 self.path(p);
@@ -1269,6 +1274,7 @@ impl<'b> In<'_, 'b> {
             b"merged+" => self.merged(self.2.clone()?)?,
             b"copied" => Undoable::Copied(self.path()?, self.landed()?),
             b"extracted" => Undoable::Extracted(self.path()?, self.landed()??),
+            b"restored" => Undoable::Restored(self.path()?, self.landed()?),
             b"new" => Undoable::New(self.path()?, self.id()?),
             b"inzip" => Undoable::InZip {
                 zip: self.path()?,
@@ -1512,6 +1518,14 @@ mod tests {
                         id: (3, 4),
                         contents: 5,
                     },
+                ),
+                Undoable::Restored("/a/r".into(), None),
+                Undoable::Restored(
+                    "/a/s".into(),
+                    Some(Landed {
+                        id: (6, 7),
+                        contents: 8,
+                    }),
                 ),
                 Undoable::InZip {
                     zip: odd.clone(),

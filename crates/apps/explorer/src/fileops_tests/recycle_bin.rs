@@ -33,8 +33,8 @@ fn a_data_home_keeps_the_test_terminal() {
     assert_eq!(Path::new(&repriseconf::current().terminal), term);
 }
 
-/// Restore in the Recycle Bin puts the selected item back (with nothing selected, the rest). Undo no
-/// longer offers to restore what Restore already put back.
+/// Restore in the Recycle Bin puts the selected item back (with nothing selected, the rest). Undo
+/// Restore sends it to the bin again, and Undo no longer offers to restore what Restore put back.
 #[test]
 fn restore_puts_the_selection_back_then_everything() {
     let _guard = lock(&TRASH_ENV);
@@ -73,6 +73,13 @@ fn restore_puts_the_selection_back_then_everything() {
     );
     assert!(!dir.join("a.txt").exists(), "only the selection came back");
     assert_eq!(ex.items.len(), 1, "the bin re-listed without it");
+    assert_eq!(ex.undo, Some(reprisefs::undo::Label::Restore));
+
+    ex.run(Command::Undo, &mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert!(ex.dialog().is_none(), "Undo Restore asks nothing");
+    assert!(!dir.join("b.txt").exists(), "Undo sent b back to the bin");
+    assert_eq!(ex.items.len(), 2);
     assert_eq!(
         ex.undo,
         Some(reprisefs::undo::Label::Delete),
@@ -83,12 +90,11 @@ fn restore_puts_the_selection_back_then_everything() {
     ex.run(Command::Restore, &mut ctx);
     ex.finish_puts(&mut ctx);
 
-    assert_eq!(
-        std::fs::read_to_string(dir.join("a.txt")).expect("a"),
-        "a.txt"
-    );
+    for n in ["a.txt", "b.txt"] {
+        assert_eq!(std::fs::read_to_string(dir.join(n)).expect("restored"), n);
+    }
     assert!(ex.items.is_empty());
-    assert_eq!(ex.undo, None);
+    assert_eq!(ex.undo, Some(reprisefs::undo::Label::Restore));
     assert!(ex.dialog().is_none(), "no error box");
 }
 
@@ -205,7 +211,7 @@ fn an_open_recycle_bin_lists_a_drives_trash_once_udisks_reports_it_mounted() {
 
 /// The Recycle Bin lists where each item came from and when it went, in its columns, status bar and
 /// sheet, whose Restore puts the item back. Delete there asks, then deletes the item and its record for
-/// good, and Undo no longer offers it; Copy copies nothing.
+/// good, and Undo no longer offers it, only the Restore; Copy copies nothing.
 #[test]
 fn the_bin_shows_origins_and_deletes_for_good() {
     use reprisekit::controls::{form, propsheet, shellview};
@@ -281,7 +287,11 @@ fn the_bin_shows_origins_and_deletes_for_good() {
     assert!(std::fs::symlink_metadata(&files).is_err() && !info.exists());
     assert!(!dir.join("b.txt").exists());
     assert!(ex.items.is_empty());
-    assert_eq!(ex.undo, None, "nothing is left to put back");
+    assert_eq!(
+        ex.undo,
+        Some(reprisefs::undo::Label::Restore),
+        "only a's Restore is left to undo"
+    );
     assert!(ex.dialog().is_none(), "no error box");
 }
 
@@ -687,7 +697,7 @@ fn bin_bodies(home: &Path) -> Vec<String> {
 
 /// Restore onto taken names asks about each: Yes sends the file there to the bin and restores
 /// over it, Skip leaves the item in the bin, Keep both restores it numbered. Undo puts the
-/// replaced file back and the restored one in the bin.
+/// replaced file back and both restored ones in the bin.
 #[test]
 fn restore_onto_a_taken_name_asks_and_carries_out_each_answer() {
     let _guard = lock(&TRASH_ENV);
@@ -719,7 +729,8 @@ fn restore_onto_a_taken_name_asks_and_carries_out_each_answer() {
     ex.run(Command::Undo, &mut ctx);
     ex.finish_puts(&mut ctx);
     assert_eq!(read(&dir.join("a.txt")), "new a");
-    assert_eq!(bin_bodies(home.path()), ["old a", "old b"]);
+    assert!(!dir.join("c (2).txt").exists());
+    assert_eq!(bin_bodies(home.path()), ["old a", "old b", "old c"]);
 }
 
 #[test]
@@ -928,7 +939,11 @@ fn a_yes_on_a_restore_whose_clash_changed_since_replaces_nothing() {
         bin_bodies(home.path()).is_empty(),
         "nothing went to the bin"
     );
-    assert_eq!(ex.undo, None);
+    assert_eq!(
+        ex.undo,
+        Some(reprisefs::undo::Label::Restore),
+        "the numbered item can be sent back"
+    );
 }
 
 #[test]

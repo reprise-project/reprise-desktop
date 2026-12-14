@@ -1031,6 +1031,8 @@ pub struct RestoredOver {
     pub left: LeftOut,
     /// The file that held the name, now in the bin.
     pub replaced: Option<Trashed>,
+    /// It merged into the folder holding its name, which `to` names.
+    pub merge: bool,
     /// A merge's Undo steps ([`crate::undo::Undoable::Merged`]).
     pub merged: Vec<crate::undo::Undoable>,
     /// A merge of more than [`MERGE_UNDO_MAX`] entries, which recorded no Undo: the history keeps
@@ -1096,6 +1098,7 @@ pub fn restore_over(
             to: t.original.clone(),
             left,
             replaced: None,
+            merge: true,
             unrecorded: steps.is_none(),
             merged: steps.unwrap_or_default(),
         });
