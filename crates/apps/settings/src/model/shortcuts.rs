@@ -390,23 +390,29 @@ pub fn row(s: &Settings, i: usize) -> Option<Row> {
     }
 }
 
-/// Delete on a row: a default becomes "none", a row overriding a default gives it back (or goes
-/// when another row holds the default's chord), any other bind goes; a program forgets every
-/// shortcut of that program, or its refusal, so it asks again.
+/// Delete on a row: a default becomes "none", a bind standing for a default leaves the default's
+/// chord on "none" (the file cannot tell a moved default from a bind added after a removed one),
+/// another row overriding a default gives it back; each goes instead when another row holds the
+/// default's chord, as does any other bind. A program forgets every shortcut of that program, or
+/// its refusal, so it asks again.
 pub fn forget(s: &mut Settings, r: Row) {
+    use repriseconf::keybind::{NONE, same};
     match r {
         Row::Bind(i) => {
             let b = &s.shortcuts[i];
+            let held = |keys: &str| {
+                (s.shortcuts.iter().enumerate()).any(|(j, o)| j != i && same(&o.keys, keys))
+            };
             match overridden(b) {
                 Some((keys, action)) if *b == Shortcut::new(keys, action, "") => {
                     let sc = &mut s.shortcuts[i];
-                    sc.action = repriseconf::keybind::NONE.into();
+                    sc.action = NONE.into();
                     sc.command.clear();
                 }
-                Some((keys, action))
-                    if !(s.shortcuts.iter().enumerate())
-                        .any(|(j, o)| j != i && repriseconf::keybind::same(&o.keys, keys)) =>
-                {
+                Some((keys, _)) if b.stands_for.is_some() && !held(keys) => {
+                    s.shortcuts[i] = Shortcut::new(keys, NONE, "");
+                }
+                Some((keys, action)) if !held(keys) => {
                     s.shortcuts[i] = Shortcut::new(keys, action, "");
                 }
                 _ => {

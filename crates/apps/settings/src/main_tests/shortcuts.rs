@@ -14,7 +14,7 @@ fn restore_lit(a: &SettingsApp) -> bool {
 }
 
 #[test]
-fn a_default_given_new_keys_keeps_its_row_after_apply_and_delete_brings_it_back() {
+fn a_default_given_new_keys_keeps_its_row_after_apply_and_delete_turns_it_off_then_back() {
     let path = tmp("shortcut-moved").join("config.toml");
     std::fs::write(&path, "").unwrap();
     let mut a = SettingsApp::open(path.clone(), "us".into());
@@ -38,6 +38,8 @@ fn a_default_given_new_keys_keeps_its_row_after_apply_and_delete_brings_it_back(
     assert_eq!(a.loaded, a.want, "nothing is left pending");
 
     a.shortcuts.selection.set_only(Some(e));
+    a.remove_shortcut();
+    assert_eq!(a.shortcuts.rows[e].cells, ["Super+E", "Nothing"]);
     a.remove_shortcut();
     assert_eq!(a.shortcuts.rows[e].cells, ["Super+E", "Explorer"]);
     assert!(a.apply());
