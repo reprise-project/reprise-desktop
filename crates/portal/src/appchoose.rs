@@ -12,6 +12,7 @@ use repriseapp::{App, Ctx, Event, Reply, Waker, WinId};
 use reprisefs::apps::{AppEntry, DesktopId};
 use reprisekit::access::Tree;
 use reprisekit::controls::form::Arm;
+use reprisekit::controls::grouplist;
 use reprisekit::controls::openwith::{self, Check, OpenWith, Program};
 use reprisekit::icontheme::IconCache;
 use reprisekit::look::Paint;
@@ -98,6 +99,8 @@ struct Choose {
     default: Option<DesktopId>,
     icon: Option<Canvas>,
     row_icons: Vec<Option<Canvas>>,
+    /// The edge `row_icons` are loaded at, which grows with the text.
+    row_px: i32,
     icons: IconCache,
     /// Updates from the parent: the reader thread's end until `start`,
     /// then drained into `pending` by a forwarding thread.
@@ -111,13 +114,10 @@ struct Choose {
 }
 
 impl Choose {
-    fn resolve_icons(&mut self) {
-        self.row_icons = self
-            .ow
-            .list
-            .rows
-            .iter()
-            .map(|r| openwith::icon_name(r).and_then(|n| self.icons.get(n, 16)))
+    fn resolve_icons(&mut self, px: i32) {
+        self.row_px = px;
+        self.row_icons = (self.ow.list.rows.iter())
+            .map(|r| openwith::icon_name(r).and_then(|n| self.icons.get(n, px)))
             .collect();
     }
 
@@ -138,7 +138,7 @@ impl Choose {
                 Err(e) => log::warn!("appchoose update: {e}"),
             }
         }
-        self.resolve_icons();
+        self.resolve_icons(self.row_px);
     }
 
     /// OK on `id`: with the box ticked it becomes the type's default
@@ -232,6 +232,10 @@ impl App for Choose {
 
     fn draw(&mut self, _win: WinId, c: &mut Canvas, ctx: &Ctx) {
         let px = ctx.forms().fonts.size_px;
+        let row_px = grouplist::icon_px(ctx.forms().controls().text);
+        if row_px != self.row_px {
+            self.resolve_icons(row_px);
+        }
         let lay = self.layout(ctx);
         let rows: Vec<Option<&Canvas>> = self.row_icons.iter().map(Option::as_ref).collect();
         self.ow.draw(
@@ -310,6 +314,7 @@ pub fn run_dialog() {
         default,
         icon,
         row_icons: Vec::new(),
+        row_px: 0,
         icons,
         updates: Some(rx),
         pending: Arc::new(Mutex::new(Vec::new())),
@@ -317,7 +322,7 @@ pub fn run_dialog() {
         out: out.clone(),
         arm: Arm::default(),
     };
-    app.resolve_icons();
+    app.resolve_icons(grouplist::icon_px(dialog::start_forms().controls().text));
     repriseapp::run(Box::new(app)).unwrap_or_else(|e| e.exit());
     let out = out.lock().unwrap().clone();
     match toml::to_string(&out) {
@@ -346,6 +351,24 @@ mod tests {
             path: None,
             actions: Vec::new(),
             dbus_activatable: false,
+        }
+    }
+
+    fn choose(input: Input, apps: Vec<AppEntry>) -> Choose {
+        Choose {
+            ow: chooser(&input, &apps, None),
+            default: None,
+            input,
+            apps,
+            icon: None,
+            row_icons: Vec::new(),
+            row_px: 0,
+            icons: IconCache::new(reprisekit::icontheme::IconTheme::load("hicolor", &[])),
+            updates: None,
+            pending: Arc::new(Mutex::new(Vec::new())),
+            input_state: ChooserInput::default(),
+            out: Arc::new(Mutex::new(Output::default())),
+            arm: Arm::default(),
         }
     }
 
@@ -452,20 +475,7 @@ mod tests {
             last_choice: Some("zed".into()),
             ..Default::default()
         };
-        let mut app = Choose {
-            ow: chooser(&input, &apps, None),
-            default: None,
-            input,
-            apps,
-            icon: None,
-            row_icons: Vec::new(),
-            icons: IconCache::new(reprisekit::icontheme::IconTheme::load("hicolor", &[])),
-            updates: None,
-            pending: Arc::new(Mutex::new(Vec::new())),
-            input_state: ChooserInput::default(),
-            out: Arc::new(Mutex::new(Output::default())),
-            arm: Arm::default(),
-        };
+        let mut app = choose(input, apps);
         let update = Update {
             choices: vec!["vim".into(), "zed".into(), "ark".into()],
         };
@@ -510,20 +520,7 @@ mod tests {
             ..Default::default()
         };
         let apps = vec![e("zed.desktop", "Zed", &[])];
-        let mut app = Choose {
-            ow: chooser(&input, &apps, None),
-            default: None,
-            input,
-            apps,
-            icon: None,
-            row_icons: Vec::new(),
-            icons: IconCache::new(reprisekit::icontheme::IconTheme::load("hicolor", &[])),
-            updates: None,
-            pending: Arc::new(Mutex::new(Vec::new())),
-            input_state: ChooserInput::default(),
-            out: Arc::new(Mutex::new(Output::default())),
-            arm: Arm::default(),
-        };
+        let mut app = choose(input, apps);
         let mut ctx = crate::dialog::test_ctx(100);
         app.event(repriseapp::MAIN, Event::Focus(true), &mut ctx);
         let early = app.event(repriseapp::MAIN, Event::Key(key()), &mut ctx);
@@ -543,20 +540,7 @@ mod tests {
     #[test]
     fn a_text_size_change_resizes_the_chooser_to_its_grown_size() {
         let input = Input::default();
-        let mut app = Choose {
-            ow: chooser(&input, &[], None),
-            default: None,
-            input,
-            apps: Vec::new(),
-            icon: None,
-            row_icons: Vec::new(),
-            icons: IconCache::new(reprisekit::icontheme::IconTheme::load("hicolor", &[])),
-            updates: None,
-            pending: Arc::new(Mutex::new(Vec::new())),
-            input_state: ChooserInput::default(),
-            out: Arc::new(Mutex::new(Output::default())),
-            arm: Arm::default(),
-        };
+        let mut app = choose(input, Vec::new());
         let mut ctx = crate::dialog::test_ctx(200);
         let reply = app.event(repriseapp::MAIN, Event::Resized, &mut ctx);
         let want = openwith::client(&ctx.forms().controls());
@@ -572,25 +556,38 @@ mod tests {
     }
 
     #[test]
+    fn the_rows_icons_grow_with_the_text() {
+        let dir = tempfile::tempdir().unwrap();
+        let png = dir.path().join("zed.png");
+        let mut c = Canvas::new(64, 64);
+        c.pixels.fill(0xff20_8040);
+        std::fs::write(&png, reprisekit::raster::to_png(&c)).unwrap();
+        let mut zed = e("zed.desktop", "Zed", &[]);
+        zed.icon = Some(png.display().to_string());
+        let input = Input {
+            choices: vec!["zed".into()],
+            ..Default::default()
+        };
+        let mut app = choose(input, vec![zed]);
+        for text_size in [100, 200, 100] {
+            let ctx = crate::dialog::test_ctx(text_size);
+            let (w, h) = openwith::client(&ctx.forms().controls());
+            app.draw(repriseapp::MAIN, &mut Canvas::new(w as u32, h as u32), &ctx);
+            let want = grouplist::icon_px(ctx.forms().controls().text);
+            let sizes: Vec<_> = (app.row_icons.iter().flatten())
+                .map(|c| (c.width, c.height))
+                .collect();
+            assert_eq!(sizes, [(want as u32, want as u32)], "at {text_size}%");
+        }
+    }
+
+    #[test]
     fn a_chooser_held_short_by_the_work_area_keeps_ok_and_cancel_inside() {
         let input = Input {
             choices: (0..20).map(|i| format!("app{i}")).collect(),
             ..Default::default()
         };
-        let mut app = Choose {
-            ow: chooser(&input, &[], None),
-            default: None,
-            input,
-            apps: Vec::new(),
-            icon: None,
-            row_icons: Vec::new(),
-            icons: IconCache::new(reprisekit::icontheme::IconTheme::load("hicolor", &[])),
-            updates: None,
-            pending: Arc::new(Mutex::new(Vec::new())),
-            input_state: ChooserInput::default(),
-            out: Arc::new(Mutex::new(Output::default())),
-            arm: Arm::default(),
-        };
+        let mut app = choose(input, Vec::new());
         let ctx = crate::dialog::test_ctx(125);
         let (w, h) = openwith::client(&ctx.forms().controls());
         let ctx = ctx.with_size((w, h - 41));
