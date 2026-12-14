@@ -9,10 +9,13 @@
 //!   is too large, and a frame whose caption buttons were on an output keeps them on one.
 //! - Home gone: centred on the output the pointer was on when it went (`lodged`), kept there
 //!   until the home comes back or that output goes too.
+//! - Maximized or fullscreen: its home is the output at its frame's origin; it stays in that
+//!   state and fills its home, or the output it is lodged on while the home is gone.
 //! - Only a change of the room a frame was laid out in (its work area, or its frame's chrome)
 //!   cuts it to the room, and gives the size back once there is room, at the text size it was
 //!   taken at. A window displaced onto a spot another's caption buttons hold steps a cascade step
-//!   at a time until they are clear, moved whole and never cut ([`spaced`]).
+//!   at a time until they are clear, moved whole and never cut, and never out of a room it fits
+//!   in ([`spaced`]).
 //! - Each pass derives the frame from the user's place (held, then pulled for its caption
 //!   buttons, or centred when lodged). It keeps the spot an earlier pass stepped it to only while
 //!   that derived frame is the one the spot came from and the spot still passes the checks a new
@@ -261,10 +264,11 @@ pub fn at_rows(boxes: &[Rect], r: Rect) -> bool {
 /// `frame` stepped by cascade `step` along `axes` until its caption-button point (`buttons`)
 /// lies a step or more from each of `held`, in runs of ten that start a step further on; `frame`
 /// itself when no spot is free. The frame moves whole, right or down while it stays in the room,
-/// else left or up, to spots `bounds` takes. A spot inside the room comes first; then one further
-/// past its bottom or its left edge; then one a step straight down; then, when an output in
-/// `left` holds the frame's rows, one past the left edge onto it. A step never takes the frame
-/// past the room's right or top edge.
+/// else left or up, to spots `bounds` takes. A spot inside the room comes first. A frame that fits
+/// in the room then takes one a step straight down inside it, and never leaves it. A larger one
+/// takes one further past the room's bottom or its left edge; then one a step straight down; then,
+/// when an output in `left` holds the frame's rows, one past the left edge onto it. A step never
+/// takes the frame past the room's right or top edge.
 pub fn spaced(
     frame: Rect,
     axes: (bool, bool),
@@ -283,12 +287,20 @@ pub fn spaced(
     }
     let room = bounds.room;
     let left_taken = bounds.left_at(frame);
+    let fits = frame.width <= room.width && frame.height <= room.height;
     // (axes, may it go further past the room's left edge, past its bottom edge)
-    let mut runs = vec![(axes, false, false), (axes, !left_taken, true)];
-    if axes.0 {
-        runs.push(((false, true), false, true));
-        if left_taken {
-            runs.push((axes, true, true));
+    let mut runs = vec![(axes, false, false)];
+    if fits {
+        if axes.0 {
+            runs.push(((false, true), false, false));
+        }
+    } else {
+        runs.push((axes, !left_taken, true));
+        if axes.0 {
+            runs.push(((false, true), false, true));
+            if left_taken {
+                runs.push((axes, true, true));
+            }
         }
     }
     for (axes, past_left, past_bottom) in runs {

@@ -183,6 +183,9 @@ impl State {
             return;
         };
         if on == win.maximized {
+            if on && !win.fullscreen && !self.fills_target(w) {
+                self.refit(w);
+            }
             return;
         }
         if on && !win.can_maximize() {
@@ -270,6 +273,34 @@ impl State {
         self.request_size_kept(w, cw, ch);
     }
 
+    /// [`State::fit_maximized`], asking again a size the client was asked and drew another than.
+    fn refit(&mut self, w: WindowId) {
+        self.fit_maximized(w);
+        let Some(win) = self.win(w).filter(|x| !x.size_pending()) else {
+            return;
+        };
+        if let Some(t) = win.xdg()
+            && t.is_initial_configure_sent()
+        {
+            let serial = t.send_configure();
+            if let Some(win) = self.win_mut(w) {
+                win.size_serial = Some(serial);
+            }
+        }
+    }
+
+    /// Whether maximized or fullscreen `w` fills its [`State::fit_target`], at the size it has
+    /// and at any size it was asked and has not answered yet.
+    fn fills_target(&self, w: WindowId) -> bool {
+        let Some(win) = self.win(w) else {
+            return true;
+        };
+        let to = self.fit_target(w);
+        let m = &self.config.theme.metrics;
+        let want = FrameGeometry::client_size_for_total(m, to.width, to.height, true, win.chrome());
+        win.frame_rect() == to && win.pending_size().is_none_or(|s| s == want)
+    }
+
     pub fn fit_target(&self, w: WindowId) -> Rect {
         if self.win(w).is_some_and(|x| x.fullscreen) {
             self.output_box_for_window(w)
@@ -297,7 +328,7 @@ impl State {
             .map(|w| w.id)
             .collect();
         for w in fits {
-            if self.win(w).map(Window::frame_rect) != Some(self.fit_target(w)) {
+            if !self.fills_target(w) {
                 self.fit_maximized(w);
             }
         }

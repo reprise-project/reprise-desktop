@@ -3,6 +3,7 @@
 use crate::harness::{Harness, LEFT, TestClient, Toplevel};
 use crate::raster::Rect;
 use crate::window::WindowId;
+use smithay::output::Output;
 
 const GLASS: &str = "[appearance]\ninterface = \"glass\"\n";
 /// A setting that changes no window's room.
@@ -1288,25 +1289,7 @@ fn windows_pushed_against_the_right_edge_at_one_height_step_apart_uncut() {
 }
 
 #[test]
-fn windows_too_wide_to_step_right_lodged_on_one_screen_step_apart_uncut() {
-    let mut h = Harness::new();
-    h.output("A-1", 1920, 1080);
-    let b = h.output("B-1", 1920, 1080);
-    let mut c = h.connect();
-    let ts = [
-        open(&mut h, &mut c, 1900, 600, (1930, 100)),
-        open(&mut h, &mut c, 1900, 600, (1930, 200)),
-    ];
-    h.pointer_to(500.0, 500.0);
-    unplug(&mut h, &mut c, &b);
-    assert_apart(&h, &ts);
-    for t in ts {
-        assert_eq!(c.side.shells[t.shell].size, (1900, 600), "moved, not cut");
-    }
-}
-
-#[test]
-fn windows_spaced_past_the_left_edge_come_back_when_a_screen_is_plugged_in_there() {
+fn windows_too_wide_to_step_right_lodged_on_one_screen_step_apart_uncut_inside_it() {
     let mut h = Harness::new();
     let a = h.output("A-1", 1920, 1080);
     let b = h.output("B-1", 1920, 1080);
@@ -1317,14 +1300,16 @@ fn windows_spaced_past_the_left_edge_come_back_when_a_screen_is_plugged_in_there
     ];
     h.pointer_to(500.0, 500.0);
     unplug(&mut h, &mut c, &b);
-    let past = |h: &Harness| ts.iter().filter(|&&t| frame(h, t).x < 0).count();
-    assert_eq!(past(&h), 1, "one window is spaced past A-1's left edge");
-    let area = h.state.usable_area(Some(&a));
-    plug(&mut h, &mut c, "Z-1", (1920, 1080), Some((-1920, 0)));
-    assert_eq!(h.state.usable_area(Some(&a)), area, "A-1's work area stays");
-    assert_eq!(past(&h), 0, "no window hangs onto Z-1");
     assert_apart(&h, &ts);
-    assert_settled(&mut h, &mut c);
+    let area = h.state.usable_area(Some(&a));
+    for t in ts {
+        assert_eq!(c.side.shells[t.shell].size, (1900, 600), "moved, not cut");
+        let r = frame(&h, t);
+        assert!(
+            r.x >= area.x && r.right() <= area.right() && r.bottom() <= area.bottom(),
+            "{r:?} inside A-1's work area {area:?}"
+        );
+    }
 }
 
 #[test]
@@ -1427,8 +1412,8 @@ fn a_frame_on_a_taken_spot_steps_away_from_the_room_edges_until_its_buttons_are_
     let wide = Rect::new(0, 210, 720, 200);
     assert_eq!(
         space(wide, (true, false), &alone),
-        Rect::new(-24, 210, 720, 200),
-        "a frame filling the room moves whole past its left edge"
+        Rect::new(0, 186, 720, 200),
+        "a frame filling the room's width steps up, inside the room"
     );
     let large = Rect::new(-80, 0, 800, 500);
     assert_eq!(
@@ -1463,14 +1448,15 @@ fn a_frame_on_a_taken_spot_steps_away_from_the_room_edges_until_its_buttons_are_
         left: vec![Rect::new(-720, -40, 720, 240)],
         ..alone.clone()
     };
+    let over = Rect::new(-80, 210, 800, 200);
     assert_eq!(
-        space(wide, (true, true), &alone),
-        Rect::new(-24, 186, 720, 200),
-        "with no screen to the left it steps up and left"
+        space(over, (true, true), &alone),
+        Rect::new(-104, 186, 800, 200),
+        "a frame wider than the room, with no screen to the left, steps up and left"
     );
     assert_eq!(
-        space(wide, (true, true), &above),
-        Rect::new(-24, 210, 720, 200),
+        space(over, (true, true), &above),
+        Rect::new(-104, 210, 800, 200),
         "past the left edge it stays below a screen there that ends above it"
     );
 }
@@ -1721,4 +1707,157 @@ fn a_snapped_window_whose_minimum_a_smaller_work_area_passes_is_cut_to_the_bound
     reload(&mut h, &mut c, &v2_scale("1.25"));
     assert!(h.state.wm.snap.group_of(t.id).is_some(), "still snapped");
     assert_fits_v2_height(&h, &c, t);
+}
+
+/// A driven output put at `at` at `scale`.
+fn put(at: (i32, i32), scale: f64) -> crate::output::HeadRequest {
+    crate::output::HeadRequest {
+        enabled: true,
+        mode: None,
+        position: Some(at),
+        transform: smithay::utils::Transform::Normal,
+        scale,
+        adaptive_sync: None,
+    }
+}
+
+type Placed = ((i32, i32), f64);
+
+/// V-1 (1920x1080) and V-2 (1440x900), each at its place and scale.
+fn two_at(v1: Placed, v2: Placed) -> (Harness, TestClient, Output, Output) {
+    let mut h = Harness::new();
+    let a = h.head("V-1", 1920, 1080);
+    let b = h.head("V-2", 1440, 900);
+    let mut c = h.connect();
+    assert!(h.state.apply_head(&a, &put(v1.0, v1.1)));
+    assert!(h.state.apply_head(&b, &put(v2.0, v2.1)));
+    h.state.update_layout();
+    h.roundtrip(&mut c);
+    (h, c, a, b)
+}
+
+fn assert_maximized_on(h: &Harness, t: Toplevel, o: &Output) {
+    let win = h.state.win(t.id).unwrap();
+    assert!(win.maximized, "still maximized");
+    assert_eq!(
+        win.frame_rect(),
+        h.state.usable_area(Some(o)),
+        "fills {}'s work area",
+        o.name()
+    );
+}
+
+/// `t` opened on V-2 of [`two_at`] and maximized there.
+fn maximized_on_v2(h: &mut Harness, c: &mut TestClient, v2: &Output) -> Toplevel {
+    let b = h.state.usable_area(Some(v2));
+    let t = open(h, c, 540, 500, (b.x + 100, b.y + 100));
+    h.state.set_maximized(t.id, true);
+    h.roundtrip(c);
+    assert_maximized_on(h, t, v2);
+    t
+}
+
+fn project(h: &mut Harness, c: &mut TestClient, p: repriseconf::projection::Projection) {
+    h.state.project(p);
+    h.dispatch();
+    h.roundtrip(c);
+}
+
+#[test]
+fn a_maximized_window_stays_maximized_on_its_screen_when_the_screens_swap_sides() {
+    let (mut h, mut c, a, b) = two_at(((0, 0), 1.0), ((1920, 0), 1.5));
+    let t = open(&mut h, &mut c, 540, 500, (100, 100));
+    h.state.set_maximized(t.id, true);
+    h.roundtrip(&mut c);
+    for (v1, v2) in [((960, 0), (0, 0)), ((0, 0), (1920, 0))] {
+        assert!(h.state.apply_head(&b, &put(v2, 1.5)));
+        assert!(h.state.apply_head(&a, &put(v1, 1.0)));
+        h.state.update_layout();
+        h.roundtrip(&mut c);
+        assert_eq!(h.state.layout_box(Some(&a)).x, v1.0, "V-1 moved");
+        assert_maximized_on(&h, t, &a);
+        assert_settled(&mut h, &mut c);
+    }
+}
+
+#[test]
+fn a_maximized_window_is_drawn_on_its_screen_when_screens_of_one_size_swap_sides() {
+    let mut h = Harness::new();
+    let a = h.head("V-1", 1920, 1080);
+    let b = h.head("V-2", 1920, 1080);
+    let mut c = h.connect();
+    assert!(h.state.apply_head(&a, &put((0, 0), 1.0)));
+    assert!(h.state.apply_head(&b, &put((1920, 0), 1.0)));
+    h.state.update_layout();
+    h.roundtrip(&mut c);
+    let t = maximized_on_v2(&mut h, &mut c, &b);
+    assert!(h.state.apply_head(&b, &put((0, 0), 1.0)));
+    assert!(h.state.apply_head(&a, &put((1920, 0), 1.0)));
+    h.state.update_layout();
+    h.roundtrip(&mut c);
+    assert_maximized_on(&h, t, &b);
+    let win = h.state.win(t.id).unwrap();
+    assert_eq!(
+        h.state.scene.position(win.tree),
+        Some((win.x, win.y).into()),
+        "the frame is drawn at V-2's work area origin"
+    );
+    assert_settled(&mut h, &mut c);
+}
+
+#[test]
+fn a_maximized_window_fills_its_screen_after_duplicate_only_2_and_extend() {
+    use repriseconf::projection::Projection;
+    let (mut h, mut c, _, b) = two_at(((0, 0), 2.0), ((960, 0), 1.25));
+    let t = maximized_on_v2(&mut h, &mut c, &b);
+    for p in [
+        Projection::Duplicate,
+        Projection::Only(1),
+        Projection::Extend,
+    ] {
+        project(&mut h, &mut c, p);
+    }
+    assert_maximized_on(&h, t, &b);
+    assert_settled(&mut h, &mut c);
+}
+
+#[test]
+fn a_maximized_window_goes_back_maximized_to_its_screen_plugged_in_again() {
+    let (mut h, mut c, a, b) = two_at(((0, 0), 1.0), ((1920, 0), 1.5));
+    let t = maximized_on_v2(&mut h, &mut c, &b);
+    h.pointer_to(500.0, 500.0);
+    let off = crate::output::HeadRequest {
+        enabled: false,
+        ..put((1920, 0), 1.5)
+    };
+    assert!(h.state.apply_head(&b, &off));
+    h.state.update_layout();
+    h.roundtrip(&mut c);
+    assert_maximized_on(&h, t, &a);
+    assert!(h.state.apply_head(&b, &put((1920, 0), 1.5)));
+    h.state.update_layout();
+    // A second pass before the client answers the first, as a work area settling runs.
+    h.state.refit_maximized();
+    h.roundtrip(&mut c);
+    assert_maximized_on(&h, t, &b);
+    assert_settled(&mut h, &mut c);
+}
+
+#[test]
+fn a_window_gathered_by_only_1_onto_a_taken_spot_stays_inside_the_work_area() {
+    use repriseconf::projection::Projection;
+    let (mut h, mut c, a, b) = two_at(((0, 0), 2.0), ((960, 0), 1.25));
+    let area = h.state.usable_area(Some(&a));
+    let probe = open(&mut h, &mut c, 100, 100, (area.x, area.y));
+    let f = frame(&h, probe);
+    let client = (area.width - (f.width - 100), area.height - (f.height - 100));
+    h.resize_self(&mut c, probe, client.0, client.1);
+    h.roundtrip(&mut c);
+    assert_eq!(frame(&h, probe), area, "a window fills V-1's work area");
+    let v2 = h.state.usable_area(Some(&b));
+    let t = open(&mut h, &mut c, client.0, client.1, (v2.x + 40, v2.y + 40));
+    h.pointer_to(100.0, 100.0);
+    project(&mut h, &mut c, Projection::Only(0));
+    assert_eq!(frame(&h, t), area, "inside V-1's work area");
+    assert_settled(&mut h, &mut c);
 }

@@ -26,7 +26,7 @@ Press `Super+Space` (or type in the Glass Start menu, or type a letter that no r
 
 Frames provide minimize, maximize, close, configurable caption double-click (`[windows] title_double_click`) and `Super+drag` move. Press `Alt+Space` or right-click a title bar for the window menu: Roll Up, Always on Top, Always Open Here, Mini View, Move to Desktop, Move to Screen (with two or more screens) and tab actions. Always Open Here creates a window rule for the current screen, position and size. Mini View creates a small always-on-top live picture.
 
-Drop one title bar onto another to group windows as tabs (`Super+\`` and `Super+Page Up`/`Page Down` cycle tabs). Shake a title bar, or press `Super+Home`, to minimize the other windows on that monitor; do it again to bring them back (`[windows] shake`, on under Glass). Dim unfocused windows up to 40% (`[windows] dim_inactive`), cap hidden vsynced windows (`[windows] hidden_frame_rate`), and remember window positions per monitor set (`[windows] remember`). Configure these on Settings > Window Behavior.
+Drop one title bar onto another, held there a moment, to group windows as tabs (`Super+\`` and `Super+Page Up`/`Page Down` cycle tabs). Shake a title bar, or press `Super+Home`, to minimize the other windows on that monitor; do it again to bring them back (`[windows] shake`, on under Glass). Dim unfocused windows up to 40% (`[windows] dim_inactive`), cap hidden vsynced windows (`[windows] hidden_frame_rate`), and remember window positions per monitor set (`[windows] remember`). Configure these on Settings > Window Behavior.
 
 Window rules (Settings > Window Rules) match by app ID and title to set size, position, screen, desktop, state or tab group. Picture-in-picture videos stay on top on every desktop unless a rule overrides them. The built-in rule knows the browsers' English window titles; for a browser in another language, add a rule with its title (`config.example.toml` shows one).
 
@@ -34,9 +34,9 @@ Window rules (Settings > Window Rules) match by app ID and title to set size, po
 
 ## Snapping
 
-Drag a window to a side to fill half the screen, to the top to maximize, or into a corner for a quarter (`[window_snapping] distance`). Hover a maximize button, press `Super+Z`, or drag toward the top edge for snap layouts (customizable via `[window_snapping] layouts`) and recent screen arrangements. A custom layout that does not parse is refused in Settings with the layout's name and the reason.
+Drag a window to a side to fill half the screen, to the top to maximize, or into a corner for a quarter (`[window_snapping] distance`). Held against the top edge it maximizes even over a maximized window's title bar. Hover a maximize button, press `Super+Z`, or drag toward the top edge for snap layouts (customizable via `[window_snapping] layouts`) and recent screen arrangements. A custom layout that does not parse is refused in Settings with the layout's name and the reason.
 
-After snapping, snap assist offers live thumbnails of other windows for empty zones. Drag the shared edge between snapped windows to resize both together. Use `Super+Arrow` keys to snap across zones and monitors (`Super+Down` restores a maximized or snapped window, then minimizes it; over quarters a corner drop made, `Super+Left` and `Super+Right` take a window from outside them to a half), and `Super+Shift+Arrow` to move a window proportionally to the monitor on that side; a maximized or fullscreen window stays maximized or fullscreen there.
+After snapping, snap assist offers live thumbnails of other windows for empty zones. Drag the shared edge between snapped windows to resize both together. Use `Super+Arrow` keys to snap across zones and monitors (`Super+Down` restores a maximized or snapped window, then minimizes it; over quarters a corner drop made, `Super+Left` and `Super+Right` take a window from outside them to a half), and `Super+Shift+Arrow` to move a window to the monitor on that side, at its size where it fits there and in proportion where it does not; a maximized or fullscreen window stays maximized or fullscreen there.
 
 ![Snap assist offering Explorer for the free half after Notepad snapped left](screenshots/snap-assist.png)
 
@@ -105,7 +105,7 @@ Features include user switching while locked sessions keep running, resuming an 
 
 Configure multiple monitors (mode, fractional scale from 1 to 4 in 0.25 steps, rotation, position, ICC calibration via `[[outputs]] icc_profile`, and VRR `off`/`on`/`fullscreen`) in Settings > Display. Unconfirmed changes revert automatically.
 
-Reprise saves layouts per connected monitor set and restores them on dock or undock. Press `Super+P` to switch between Extend, Duplicate, Only 1 and Only 2. Night light follows sunset/sunrise or a schedule and can be paused from the tray displays icon (which also adjusts brightness per display). Convertibles with `iio-sensor-proxy` support `[display] auto_rotate`. Explicit sync is enabled for drivers that need it.
+Reprise saves layouts per connected monitor set and restores them on dock or undock. Press `Super+P` to switch between Extend, Duplicate, Only 1 and Only 2. Windows on a screen that goes move to another one, inside its work area, and come back when the screen does; a maximized window stays maximized and fills whichever screen it is on. Night light follows sunset/sunrise or a schedule and can be paused from the tray displays icon (which also adjusts brightness per display). Convertibles with `iio-sensor-proxy` support `[display] auto_rotate`. Explicit sync is enabled for drivers that need it.
 
 ## Input
 

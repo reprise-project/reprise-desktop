@@ -1018,9 +1018,9 @@ impl State {
         }
     }
 
-    /// Carry window `w` to output `to`, fullscreen, maximized, snapped (with no snap assist) or in
-    /// proportion as it was ([`crate::snap::carried`]). A fullscreen window's normal and maximized
-    /// frames go with it, so leaving fullscreen lands on `to`.
+    /// Carry window `w` to output `to`, fullscreen, maximized, snapped (with no snap assist) or as
+    /// it was, at its size where that fits ([`crate::snap::carried_frame`]). A fullscreen
+    /// window's normal and maximized frames go with it, so leaving fullscreen lands on `to`.
     pub fn move_to_output(&mut self, w: WindowId, to: &Output) {
         if self.win(w).is_none_or(|x| x.override_redirect) {
             return;
@@ -1040,7 +1040,7 @@ impl State {
         let Some(win) = self.win(w) else {
             return;
         };
-        let carry = |r: Rect| crate::snap::carried(r, sw, tw);
+        let carry = |r: Rect| crate::snap::carried_frame(r, sw, tw);
         let snapped = win.snapped.map(carry);
         if win.fullscreen {
             let (saved, normal) = (win.saved.map(carry), win.saved_fullscreen.map(carry));

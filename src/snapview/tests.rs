@@ -1295,7 +1295,7 @@ fn two_sizes() -> (
 }
 
 #[test]
-fn super_shift_arrows_carry_a_window_to_the_other_output_in_proportion() {
+fn super_shift_arrows_carry_a_window_that_fits_to_the_other_output_at_its_size() {
     let (mut h, mut c, w, small, big) = two_sizes();
     h.state.move_to(w, 100, 120);
     h.roundtrip(&mut c);
@@ -1307,11 +1307,11 @@ fn super_shift_arrows_carry_a_window_to_the_other_output_in_proportion() {
     );
     super_shift_arrow(&mut h, &mut c, KEY_RIGHT);
     let r = frame(&h);
-    assert_eq!(r, crate::snap::carried(before, sw, bw));
+    assert_eq!(r, crate::snap::carried_frame(before, sw, bw));
     assert_eq!(
-        (r.x, r.width),
-        (1024 + 200, 2 * before.width),
-        "twice as far in and as wide"
+        (r.x, r.width, r.height),
+        (1024 + 200, before.width, before.height),
+        "twice as far in, at its size"
     );
     assert!(
         bw.contains(r.x, r.y) && r.bottom() <= bw.bottom(),
@@ -1355,7 +1355,7 @@ fn the_window_menus_move_to_screen_lists_the_other_output_and_carries_the_window
     h.state.menu_activate(1, 0);
     h.roundtrip(&mut c);
     let r = h.state.win(w).expect("window").frame_rect();
-    assert_eq!(r, crate::snap::carried(before, sw, bw));
+    assert_eq!(r, crate::snap::carried_frame(before, sw, bw));
 }
 
 #[test]
@@ -1405,9 +1405,75 @@ fn a_maximized_window_carried_to_the_other_output_stays_maximized_there() {
     );
     assert_eq!(
         r,
-        crate::snap::carried(normal, sw, bw),
-        "it restores to its size in proportion on the big output"
+        crate::snap::carried_frame(normal, sw, bw),
+        "it restores at its size on the big output"
     );
+}
+
+#[test]
+fn super_shift_arrows_shrink_only_a_window_too_large_for_the_other_output() {
+    let mut h = crate::harness::Harness::new();
+    let big = h.add_output("TEST-1", 1920, 1080, Some((0, 0)));
+    let small = h.add_output("TEST-2", 1440, 900, Some((1920, 0)));
+    h.dispatch();
+    let mut c = h.connect();
+    let w = h.map_toplevel(&mut c, "test.app", 592, 278).id;
+    h.state.move_to(w, 214, 163);
+    h.roundtrip(&mut c);
+    h.state.focus_window(w);
+    let frame = |h: &crate::harness::Harness| h.state.win(w).expect("window").frame_rect();
+    let fits = frame(&h);
+    super_shift_arrow(&mut h, &mut c, KEY_RIGHT);
+    let r = frame(&h);
+    assert_eq!(
+        (r.width, r.height),
+        (fits.width, fits.height),
+        "it fits: same size"
+    );
+    assert!(
+        h.state.usable_area(Some(&small)).contains(r.x, r.y),
+        "on TEST-2"
+    );
+    super_shift_arrow(&mut h, &mut c, KEY_LEFT);
+    assert_eq!(frame(&h), fits, "back where it was");
+    let large = h.map_toplevel(&mut c, "test.app", 1500, 800).id;
+    h.state.move_to(large, 100, 100);
+    h.roundtrip(&mut c);
+    h.state.focus_window(large);
+    let before = h.state.win(large).expect("window").frame_rect();
+    super_shift_arrow(&mut h, &mut c, KEY_RIGHT);
+    let (sw, tw) = (
+        h.state.usable_area(Some(&big)),
+        h.state.usable_area(Some(&small)),
+    );
+    assert_eq!(
+        h.state.win(large).expect("window").frame_rect(),
+        crate::snap::carried(before, sw, tw),
+        "too wide for TEST-2: in proportion"
+    );
+}
+
+#[test]
+fn super_up_fits_a_maximized_window_that_does_not_fill_its_screen() {
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    h.roundtrip(&mut c);
+    h.state.focus_window(t.id);
+    h.state.set_maximized(t.id, true);
+    h.roundtrip(&mut c);
+    let frame = |h: &crate::harness::Harness| h.state.win(t.id).expect("window").frame_rect();
+    let full = frame(&h);
+    h.resize_self(&mut c, t, 300, 200);
+    h.roundtrip(&mut c);
+    assert_ne!(frame(&h), full, "its client drew a smaller size");
+    super_arrow(&mut h, &mut c, KEY_UP);
+    assert!(
+        h.state.win(t.id).expect("window").maximized,
+        "still maximized"
+    );
+    assert_eq!(frame(&h), full, "fills the work area again");
 }
 
 #[test]
@@ -1430,8 +1496,8 @@ fn a_fullscreen_window_carried_to_the_other_output_fills_it_and_leaves_fullscree
     );
     assert_eq!(
         h.state.win(w).expect("window").frame_rect(),
-        crate::snap::carried(normal, sw, bw),
-        "it leaves fullscreen at its size in proportion on the big output"
+        crate::snap::carried_frame(normal, sw, bw),
+        "it leaves fullscreen at its size on the big output"
     );
 }
 
@@ -2306,8 +2372,8 @@ fn a_carry_back_after_an_edge_resize_keeps_the_new_size() {
     let to = h.state.usable_area(Some(&first));
     assert_eq!(
         h.state.win(w).expect("window").frame_rect(),
-        crate::snap::carried(sized, from, to),
-        "in proportion from the resized frame"
+        crate::snap::carried_frame(sized, from, to),
+        "from the resized frame"
     );
 }
 
@@ -2350,8 +2416,8 @@ fn a_window_rolled_up_when_carried_and_down_since_comes_back_at_its_full_height(
     );
     assert_eq!(
         h.state.win(w).expect("window").frame_rect(),
-        crate::snap::carried(there, from, to),
-        "in proportion from the rolled-down frame"
+        crate::snap::carried_frame(there, from, to),
+        "from the rolled-down frame"
     );
 }
 
