@@ -596,6 +596,79 @@ fn a_list_box_with_the_keyboard_marks_its_first_row_and_down_picks_it() {
     );
 }
 
+/// A tree given the keyboard with nothing picked marks its first row, in every look, and the
+/// first Down picks that row; a tree without the keyboard, or with the cues hidden, marks none,
+/// and a pick made by the keys loses its mark when Tab moves on.
+#[test]
+fn a_tree_with_the_keyboard_marks_its_first_row_and_down_picks_it() {
+    use crate::controls::treeview::{self, Node, TreeView};
+    use crate::interface::Interface;
+    let text = TextRenderer::load(&FontConfig::default());
+    let roots = ["Programs", "Accessories", "Games"]
+        .map(|n| Node::new(n, false))
+        .to_vec();
+    let mut f = Form::new(vec![
+        Item::new(
+            "tree",
+            Rect::new(10, 10, 120, 60),
+            Control::Tree(TreeView::new(roots, treeview::Style::Plain)),
+        ),
+        Item::button("ok", Rect::new(10, 80, 75, 23), "OK", true, false),
+    ]);
+    // The first row's top, and a band lower down that holds no first row in any look.
+    let (first, lower) = (Rect::new(10, 10, 120, 15), Rect::new(12, 46, 116, 6));
+    let tree = |f: &Form| match &f.items[0].control {
+        Control::Tree(tv) => tv.clone(),
+        _ => unreachable!(),
+    };
+    for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        let theme = crate::interfaces::theme_for(i);
+        let shot = |f: &Form, cues: bool| {
+            let mut c = Canvas::new(140, 110);
+            c.fill_rect(c.bounds(), theme.colors.button_face);
+            draw(&mut c, &text, &theme.paint(), f, cues, 11);
+            c
+        };
+        let same = |a: &Canvas, b: &Canvas, r: Rect| {
+            (r.y..r.bottom()).all(|y| (r.x..r.right()).all(|x| a.get(x, y) == b.get(x, y)))
+        };
+        f.focus_id("ok");
+        let away = shot(&f, true);
+        f.focus_id("tree");
+        let hidden = shot(&f, false);
+        let marked = shot(&f, true);
+        assert!(
+            same(&away, &hidden, first),
+            "{i:?}: no mark without the cues"
+        );
+        assert!(
+            !same(&hidden, &marked, first),
+            "{i:?}: the first row is marked"
+        );
+        assert!(
+            same(&hidden, &marked, lower),
+            "{i:?}: the other rows are not"
+        );
+        let unpicked = tree(&f);
+        assert_eq!(f.key(Key::Down), Event::Changed("tree"));
+        assert_eq!(
+            tree(&f).selected,
+            Some(vec![0]),
+            "{i:?}: the first Down picks the marked row"
+        );
+        f.focus_id("ok");
+        let keyed = shot(&f, true);
+        if let Control::Tree(tv) = &mut f.items[0].control {
+            tv.focus_ring = false;
+        }
+        assert!(
+            same(&keyed, &shot(&f, true), first),
+            "{i:?}: no mark once Tab moves on"
+        );
+        f.items[0].control = Control::Tree(unpicked);
+    }
+}
+
 #[test]
 fn a_greyed_list_box_takes_no_focus_click_wheel_or_tab() {
     let names = (0..20).map(|i| format!("Row {i}")).collect();
