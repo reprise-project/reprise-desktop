@@ -229,6 +229,13 @@ pub struct SessionEnv {
     pub qt_generated: Option<&'static str>,
     /// The compositor started with `QT_QPA_PLATFORMTHEME` set, which "auto" leaves alone.
     pub qt_inherited: bool,
+    /// `[accessibility] text_size`, which Qt takes as [`SessionEnv::qt_font_dpi`].
+    pub text_size: u32,
+    /// The compositor started with `QT_FONT_DPI` set, which the text size leaves alone.
+    pub qt_font_dpi_inherited: bool,
+    /// X11 programs are told a whole scale above 1 through `Xft.dpi`, which Qt under X11 would
+    /// take `QT_FONT_DPI` in place of.
+    pub x11_scaled: bool,
     pub renderer: &'static str,
     /// The GL renderer's `GL_RENDERER` string, empty until the backend has one.
     pub gl_renderer: String,
@@ -321,6 +328,9 @@ impl SessionEnv {
             qt_platform_theme: crate::config::TOOLKIT_AUTO.into(),
             qt_generated: None,
             qt_inherited: get("QT_QPA_PLATFORMTHEME").is_some(),
+            text_size: 100,
+            qt_font_dpi_inherited: get(QT_FONT_DPI).is_some(),
+            x11_scaled: false,
             renderer: "",
             gl_renderer: String::new(),
             config: reprisefs::configfile::path()
@@ -445,6 +455,9 @@ impl SessionEnv {
         if let Some(qt) = self.qt_published() {
             v.push((QT_ENV, qt.into()));
         }
+        if let Some(dpi) = self.qt_font_dpi() {
+            v.push((QT_FONT_DPI, dpi.to_string()));
+        }
         if let Some(x) = &self.x11 {
             v.push(("DISPLAY", x.display.clone()));
             v.push(("XAUTHORITY", x.authority.clone()));
@@ -465,17 +478,44 @@ impl SessionEnv {
         .filter(|t| !t.is_empty())
     }
 
-    /// Take `[toolkits] qt_platform_theme` and the Qt tool holding the generated palette.
-    /// Returns whether [`SessionEnv::qt_published`] changed, so the session bus needs it.
-    pub fn set_qt(&mut self, configured: &str, generated: Option<&'static str>) -> bool {
-        let before = self.qt_published().map(String::from);
+    /// The `QT_FONT_DPI` that carries the text size to Qt: Qt 6 under Wayland draws a program
+    /// at `dpi / 96` on top of the output scale. Qt under X11 takes it in place of `Xft.dpi`, so
+    /// it is None while X11 programs are told a scale above 1. None also at 100%, under the
+    /// generated qt6ct conf (its font has the size; Qt 6 cannot load qt5ct) and while the
+    /// session keeps its own value.
+    pub(crate) fn qt_font_dpi(&self) -> Option<u32> {
+        let qt6ct = self.qt_generated == Some("qt6ct") && self.qt_published() == Some("qt6ct");
+        (self.text_size > 100 && !qt6ct && !self.qt_font_dpi_inherited && !self.x11_scaled)
+            .then(|| 96 * self.text_size / 100)
+    }
+
+    /// Take whether X11 programs are told a scale above 1. Returns whether
+    /// [`SessionEnv::qt_font_dpi`] changed, so the session bus needs it.
+    pub fn set_x11_scaled(&mut self, scaled: bool) -> bool {
+        let before = self.qt_font_dpi();
+        self.x11_scaled = scaled;
+        self.qt_font_dpi() != before
+    }
+
+    /// Take `[toolkits] qt_platform_theme`, the Qt tool holding the generated palette and the
+    /// text size. Returns whether [`SessionEnv::qt_published`] or [`SessionEnv::qt_font_dpi`]
+    /// changed, so the session bus needs them.
+    pub fn set_qt(
+        &mut self,
+        configured: &str,
+        generated: Option<&'static str>,
+        text_size: u32,
+    ) -> bool {
+        let before = (self.qt_published().map(String::from), self.qt_font_dpi());
         self.qt_platform_theme = configured.into();
         self.qt_generated = generated;
-        self.qt_published() != before.as_deref()
+        self.text_size = text_size;
+        (self.qt_published(), self.qt_font_dpi()) != (before.0.as_deref(), before.1)
     }
 }
 
 const QT_ENV: &str = "QT_QPA_PLATFORMTHEME";
+const QT_FONT_DPI: &str = "QT_FONT_DPI";
 
 /// Publish the display sockets to the systemd user manager and D-Bus activation environment, so
 /// bus-activated services find the compositor. [`begin_session`] publishes first; this runs when
@@ -540,6 +580,10 @@ fn export_argv(env: &SessionEnv) -> Vec<String> {
             .iter()
             .filter(|k| !env.locale.iter().any(|(set, _)| set == *k));
         argv.extend(absent.map(|k| format!("{k}=")));
+    }
+    // Qt reads an empty value as unset, so this takes back one published at a larger text size.
+    if env.qt_font_dpi().is_none() && !env.qt_font_dpi_inherited {
+        argv.push(format!("{QT_FONT_DPI}="));
     }
     argv
 }
@@ -699,18 +743,20 @@ fn exported_names() -> Vec<&'static str> {
         x11: Some(X11Env::default()),
         login: FORWARDED.map(|k| (k, String::new())).to_vec(),
         qt_platform_theme: crate::config::TOOLKIT_AUTO.into(),
+        text_size: 200,
         ..SessionEnv::default()
     };
     every.pairs().into_iter().map(|(k, _)| k).collect()
 }
 
-/// [`exported_names`] less `QT_QPA_PLATFORMTHEME` while `env` keeps the session's own value,
-/// which the user manager may hold from elsewhere.
+/// [`exported_names`] less `QT_QPA_PLATFORMTHEME` and `QT_FONT_DPI` while `env` keeps the
+/// session's own value, which the user manager may hold from elsewhere.
 fn owned_names(env: &SessionEnv) -> Vec<&'static str> {
     let qt = env.qt_published().is_some();
     exported_names()
         .into_iter()
         .filter(|k| qt || *k != QT_ENV)
+        .filter(|k| !env.qt_font_dpi_inherited || *k != QT_FONT_DPI)
         .collect()
 }
 
@@ -1866,6 +1912,9 @@ mod tests {
             qt_platform_theme: "auto".into(),
             qt_generated: None,
             qt_inherited: false,
+            text_size: 100,
+            qt_font_dpi_inherited: false,
+            x11_scaled: false,
             renderer: "vulkan",
             gl_renderer: String::new(),
             config: "/srv/test/config.toml".into(),
@@ -2222,6 +2271,7 @@ mod tests {
             reprisefs::configfile::ENV,
             "GTK_USE_PORTAL",
             "QT_QPA_PLATFORMTHEME",
+            "QT_FONT_DPI",
             "DISPLAY",
             "XAUTHORITY",
             "XDG_SESSION_DESKTOP",
@@ -2535,6 +2585,7 @@ mod tests {
                 "systemctl",
                 "--user",
                 "unset-environment",
+                "QT_FONT_DPI",
                 "DISPLAY",
                 "XAUTHORITY",
                 "XDG_SESSION_DESKTOP",
@@ -2545,6 +2596,7 @@ mod tests {
         let every = SessionEnv {
             x11: Some(X11Env::default()),
             login: FORWARDED.map(|k| (k, String::new())).to_vec(),
+            text_size: 200,
             ..SessionEnv::default()
         };
         assert_eq!(unset_unpublished(&every), None);
@@ -2973,16 +3025,79 @@ mod tests {
     #[test]
     fn set_qt_reports_a_change_only_when_the_published_value_moves() {
         let mut e = env(None);
-        assert!(!e.set_qt("auto", None));
+        assert!(!e.set_qt("auto", None, 100));
         assert!(
-            !e.set_qt("reprise", None),
+            !e.set_qt("reprise", None, 100),
             "\"reprise\" with no tool stays on the portal"
         );
-        assert!(e.set_qt("reprise", Some("qt6ct")));
+        assert!(e.set_qt("reprise", Some("qt6ct"), 100));
         assert_eq!(e.qt_published(), Some("qt6ct"));
-        assert!(!e.set_qt("reprise", Some("qt6ct")));
-        assert!(e.set_qt("auto", Some("qt6ct")));
+        assert!(!e.set_qt("reprise", Some("qt6ct"), 100));
+        assert!(e.set_qt("auto", Some("qt6ct"), 100));
         assert_eq!(e.qt_published(), Some("xdgdesktopportal"));
+        assert!(e.set_qt("auto", Some("qt6ct"), 150), "the text size moves");
+        assert!(!e.set_qt("auto", Some("qt6ct"), 150));
+        assert!(
+            e.set_qt("reprise", Some("qt6ct"), 150),
+            "the generated conf takes the size over"
+        );
+    }
+
+    #[test]
+    fn qt_programs_take_the_text_size_as_font_dpi_outside_the_generated_conf() {
+        let dpi = |e: &SessionEnv| {
+            (export_argv(e).into_iter())
+                .filter(|a| a.starts_with("QT_FONT_DPI="))
+                .collect::<Vec<_>>()
+        };
+        let mut e = env(None);
+        assert_eq!(
+            dpi(&e),
+            ["QT_FONT_DPI="],
+            "100% takes back a published value"
+        );
+        e.set_qt("auto", None, 200);
+        assert_eq!(dpi(&e), ["QT_FONT_DPI=192"]);
+        assert!(e.pairs().contains(&("QT_FONT_DPI", "192".into())));
+        e.set_qt("auto", None, 125);
+        assert_eq!(dpi(&e), ["QT_FONT_DPI=120"]);
+        e.set_qt("reprise", None, 150);
+        assert_eq!(
+            dpi(&e),
+            ["QT_FONT_DPI=144"],
+            "\"reprise\" without qt6ct or qt5ct stays on the portal"
+        );
+        e.set_qt("reprise", Some("qt6ct"), 150);
+        assert_eq!(dpi(&e), ["QT_FONT_DPI="], "qt6ct.conf's font has the size");
+        assert_eq!(e.qt_font_dpi(), None);
+        e.set_qt("reprise", Some("qt5ct"), 150);
+        assert_eq!(
+            dpi(&e),
+            ["QT_FONT_DPI=144"],
+            "Qt 6 programs cannot load qt5ct"
+        );
+        assert!(e.set_x11_scaled(true));
+        assert_eq!(
+            dpi(&e),
+            ["QT_FONT_DPI="],
+            "Qt under X11 would take it in place of the scale's Xft.dpi"
+        );
+        assert!(!e.set_x11_scaled(true));
+        assert!(e.set_x11_scaled(false));
+
+        let inherited = SessionEnv {
+            text_size: 200,
+            qt_font_dpi_inherited: true,
+            ..env(None)
+        };
+        assert_eq!(dpi(&inherited), Vec::<String>::new());
+        let unsets =
+            |e: &SessionEnv| end_commands(e, false, false)[0].contains(&"QT_FONT_DPI".to_string());
+        assert!(unsets(&env(None)), "the published value goes at the end");
+        assert!(
+            !unsets(&inherited),
+            "the user manager keeps a value Reprise never published"
+        );
     }
 
     /// The GTK portal backend's drop-in sets `GTK_THEME`, quoted for
