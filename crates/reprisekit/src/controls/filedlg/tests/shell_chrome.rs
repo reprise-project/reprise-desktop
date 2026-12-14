@@ -1399,3 +1399,26 @@ fn a_middle_press_off_the_text_fields_takes_nothing() {
         "the crumbs are no field"
     );
 }
+
+/// Under Glass, Details' Name divider takes the press past the chrome and sizes Name as the
+/// pointer drags; Esc puts the width back and leaves the dialog open.
+#[test]
+fn a_glass_details_divider_drags_and_esc_puts_it_back() {
+    let (mut d, theme, text) = glass(DlgMode::Open);
+    d.shell.set_mode(Mode::Details);
+    shot(&d, &theme, &text, 1);
+    let r = client(&d);
+    let (x, y) = divider_at(&d, r);
+    let hit = d.hit(&text, 12, r, x, y);
+    assert_eq!(hit, Some(Hit::Shell(shellview::Hit::Divider(0))));
+    let width = d.shell.columns[0].width;
+    assert!(d.press_with(&text, 12, r, hit, (x, y)).is_none());
+    d.click_at(r, hit, Mods::default(), (x, y));
+    d.motion(&text, 12, r, x + 30, y);
+    assert!(d.shell.columns[0].width > width, "the drag widens Name");
+    let esc = key(&mut d, form::Key::Escape);
+    assert!(matches!(esc, Event::Redraw), "Esc ends the drag: {esc:?}");
+    assert_eq!(d.shell.columns[0].width, width);
+    d.release_with(&text, 12, r, x + 30, y);
+    assert_eq!(d.shell.columns[0].width, width);
+}

@@ -528,6 +528,8 @@ pub struct FileDlg {
     context: Option<context::Context>,
     /// A marquee drag in the list of a dialog that picks several ([`FileDlg::click_at`]).
     marquee: Option<shellview::MarqueeDrag>,
+    /// A Details divider held: its column, the press's x and the column's width at the press.
+    resizing: Option<(usize, i32, i32)>,
     /// An entry to select once a listing has it, and whether to rename it ([`FileDlg::expect`]).
     expected: Option<(String, bool)>,
     /// The look's control sizes of the last `draw`, which `hit`, `access`,
@@ -718,6 +720,7 @@ impl FileDlg {
             name_drop: None,
             context: None,
             marquee: None,
+            resizing: None,
             expected: None,
             drawn: Drawn::default(),
             text: TextUnits::ONE,

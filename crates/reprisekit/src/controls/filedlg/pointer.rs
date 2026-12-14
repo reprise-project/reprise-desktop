@@ -26,12 +26,14 @@ fn combo_click(combo: &mut Combo, h: combo::Hit) {
 }
 
 impl FileDlg {
-    /// The pointer over `hit`: the I-beam on File name and the rename box, and the extra
-    /// controls' own ([`form::Form::shape`]).
+    /// The pointer over `hit`: the I-beam on File name and the rename box, the column arrow on a
+    /// Details divider and through its drag, and the extra controls' own ([`form::Form::shape`]).
     pub fn shape(&self, hit: Option<Hit>) -> Shape {
         match hit {
+            _ if self.resizing.is_some() => Shape::ColResize,
             _ if self.context.is_some() => Shape::Default,
             Some(Hit::FileName | Hit::Rename(_)) => Shape::Text,
+            Some(Hit::Shell(h)) if !self.off_list(hit) => h.shape(),
             Some(Hit::Extra(h)) => self
                 .extra
                 .as_ref()
@@ -305,9 +307,15 @@ impl FileDlg {
                 }
             }
             Some(Hit::Shell(h)) => {
-                if let shellview::Hit::Header(i) = h {
-                    self.shell.header.press(Some(i), false);
-                    shellview::sort_by_column(&mut self.shell, i);
+                match (h, at) {
+                    // The release on the same title sorts by it.
+                    (shellview::Hit::Header(i), _) => {
+                        self.shell.header.press(Some(i), false);
+                    }
+                    (shellview::Hit::Divider(i), Some((x, _))) => {
+                        self.resizing = self.shell.columns.get(i).map(|c| (i, x, c.width));
+                    }
+                    _ => {}
                 }
                 let lay = self.shell_layout(r, cm);
                 if let (shellview::Hit::Background, Some(at)) = (h, at)
@@ -626,13 +634,29 @@ impl FileDlg {
         true
     }
 
+    /// Escape during a divider drag or with a column title held: the column's width at the
+    /// press comes back, or the title lets go without sorting.
+    pub(super) fn cancel_column(&mut self) -> bool {
+        if let Some((col, _, width)) = self.resizing.take() {
+            if let Some(c) = self.shell.columns.get_mut(col) {
+                c.width = width;
+            }
+            return true;
+        }
+        self.shell.header.holding() && {
+            self.shell.header.clear();
+            true
+        }
+    }
+
     /// Let go of the pointer outright, for a host whose window will not see the release: a
-    /// marquee keeps the selection it reached, as a release does, and no button, title or place
-    /// stays held.
+    /// marquee keeps the selection it reached and a divider drag its width, as a release does,
+    /// and no button, title or place stays held.
     pub fn cancel_pointer(&mut self) {
         if let Some(m) = self.marquee.take() {
             m.release(&mut self.shell);
         }
+        self.resizing = None;
         self.toolbar.pressed = None;
         self.shell.header.clear();
         self.places.pressed = None;
@@ -641,31 +665,47 @@ impl FileDlg {
         (nav.buttons.pressed, nav.crumbs.pressed, nav.search.clearing) = (None, None, false);
     }
 
-    /// Ends a press on a toolbar button, a Details column title, a place or a marquee, the
-    /// presses the dialog tracks.
+    /// Ends a press on a toolbar button, a Details column title (sorting by it when released on
+    /// it), a divider drag, a place or a marquee, the presses the dialog tracks.
     pub fn release(&mut self) -> Event {
         if let Some(m) = self.marquee.take() {
             m.release(&mut self.shell);
             return Event::Redraw;
         }
+        if self.resizing.take().is_some() {
+            return Event::None;
+        }
         let column = self.shell.header.holding();
-        self.shell.header.release();
+        let sorted = self.shell.header.release();
+        if let Some(i) = sorted {
+            shellview::sort_by_column(&mut self.shell, i);
+        }
         let place = self.places.pressed.take().is_some();
-        if self.toolbar.pressed.take().is_some() || ((column || place) && self.drawn.1.get()) {
+        if sorted.is_some()
+            || self.toolbar.pressed.take().is_some()
+            || ((column || place) && self.drawn.1.get())
+        {
             Event::Redraw
         } else {
             Event::None
         }
     }
 
-    /// The pointer moved to (`x`, `y`) in `r`: the Details column title or the place
-    /// under it lights, or the held title follows it. A redraw only when
-    /// that changed and the look draws it lit.
+    /// The pointer moved to (`x`, `y`) in `r`: a held Details divider sizes its column, the
+    /// column title or the place under it lights, or the held title follows it. A redraw only
+    /// when that changed and the look draws it lit.
     /// The extra rows light their own control under it, and a cut label there times its tip
     /// ([`FileDlg::blink`]). While a list is open only that list lights, and no label tips.
     pub fn motion(&mut self, text: &TextRenderer, px: u32, r: Rect, x: i32, y: i32) -> Event {
         if self.marquee.is_some() {
             return self.marquee_motion(r, (x, y));
+        }
+        if let Some((col, from, width)) = self.resizing {
+            let u = self.drawn.0.get().text;
+            return match shellview::resize_column(&mut self.shell, col, width, x - from, u) {
+                true => Event::Redraw,
+                false => Event::None,
+            };
         }
         let hit = self.hit(text, px, r, x, y);
         let listed = self.lookin.open.is_some() || self.filetype.open.is_some();
