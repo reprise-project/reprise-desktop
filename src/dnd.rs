@@ -58,6 +58,7 @@ use crate::{
     compositor::State,
     input::{BTN_LEFT, Hit},
     keys,
+    window::WindowId,
     xdnd::PointerFocus,
 };
 
@@ -616,13 +617,21 @@ struct Icon {
     hook: HookId,
 }
 
+/// Where a drag rests to bring a window forward.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Spot {
+    /// Task button `.1` of bar `.0`.
+    Button(TreeId, usize),
+    /// A window's thumbnail on the task preview panel.
+    Thumb(WindowId),
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Rest {
-    bar: TreeId,
-    button: usize,
+    spot: Spot,
     since: u32,
     /// The window came up already; it does not again until the pointer
-    /// leaves the button.
+    /// leaves the spot.
     sprung: bool,
 }
 
@@ -920,21 +929,17 @@ impl State {
     /// The pointer moved to `pos` during the drag: the surface under it
     /// gets the drag's focus. Over the compositor's own drawing the focus
     /// clears, and a desktop or taskbar target answers for itself; a
-    /// taskbar button starts the spring-load rest, and Printers' button
-    /// hands the drag to its window ([`BUTTON_DROP_APP`]). No other hover
-    /// of the compositor's own reacts.
+    /// task button lights and starts the spring-load rest, a group's
+    /// button opens its preview panel after the same delay as a resting
+    /// pointer does, a thumbnail on it starts a rest of its own, and
+    /// Printers' button hands the drag to its window ([`BUTTON_DROP_APP`]).
+    /// No other hover of the compositor's own reacts.
     pub fn drag_motion(&mut self, pos: Point<f64, Logical>, time: InputTime) {
         if !self.drag_running() || self.drag_finger().is_some() {
             return;
         }
         let hit = self.scene_hit(pos);
-        let task = match hit {
-            Hit::Taskbar {
-                bar,
-                hit: TaskbarHit::Task(i),
-            } => Some((bar, i)),
-            _ => None,
-        };
+        let spot = self.drag_hover_bar(&hit);
         let focus = self.drag_focus(hit, pos);
         // A new target is heard from afresh: what the old one accepted
         // goes before Reprise answers for its own.
@@ -973,11 +978,10 @@ impl State {
         d.focus = surface;
         d.over = over;
         d.source.set_reprise_target(over.is_some());
-        d.rest = match (d.rest, task) {
-            (Some(r), Some((bar, button))) if r.bar == bar && r.button == button => Some(r),
-            (_, Some((bar, button))) => Some(Rest {
-                bar,
-                button,
+        d.rest = match (d.rest, spot) {
+            (Some(r), Some(spot)) if r.spot == spot => Some(r),
+            (_, Some(spot)) => Some(Rest {
+                spot,
                 since: now,
                 sprung: false,
             }),
@@ -987,6 +991,42 @@ impl State {
         self.place_drag_image(pos);
         self.carry_to(pos);
         self.update_drag_cursor();
+    }
+
+    /// The drag over `hit` lights the task button under it and opens a group's preview panel or
+    /// keeps it up, as a pointer's hover does; returns the spot it rests on.
+    fn drag_hover_bar(&mut self, hit: &Hit) -> Option<Spot> {
+        match *hit {
+            Hit::Taskbar { bar, hit } => {
+                let task = match hit {
+                    TaskbarHit::Task(i) => Some(i),
+                    _ => None,
+                };
+                let group = task.is_some_and(|i| {
+                    (self.bar(bar).and_then(|b| b.slots.get(i)))
+                        .is_some_and(|s| s.windows.len() > 1)
+                });
+                let lit = task.map_or(TaskbarHit::Nothing, TaskbarHit::Task);
+                self.taskbar_hover(Some(bar), lit);
+                if task.is_none() || group {
+                    crate::taskpreview::hover(self, bar, hit);
+                } else {
+                    crate::taskpreview::leave(self);
+                }
+                task.map(|i| Spot::Button(bar, i))
+            }
+            Hit::TaskPreview { cell } => {
+                self.taskbar_hover(None, TaskbarHit::Nothing);
+                crate::taskpreview::hover_panel(self, cell);
+                cell.and_then(|c| crate::taskpreview::cell_window(self, c))
+                    .map(Spot::Thumb)
+            }
+            _ => {
+                self.taskbar_hover(None, TaskbarHit::Nothing);
+                crate::taskpreview::leave(self);
+                None
+            }
+        }
     }
 
     /// The surface a drag at `pos` over `hit` goes to, and its origin; none while it is a keyring
@@ -1328,27 +1368,26 @@ impl State {
             return;
         }
         rest.sprung = true;
-        let (bar, button) = (rest.bar, rest.button);
+        match rest.spot {
+            Spot::Thumb(w) => crate::taskpreview::pick(self, w, false),
+            Spot::Button(bar, button) => self.spring_button(bar, button),
+        }
+    }
+
+    /// The drag rested on task button `button` of bar `bar`: its window comes up as a click
+    /// brings it, a group's next one without previews.
+    fn spring_button(&mut self, bar: TreeId, button: usize) {
         let Some(windows) = self
             .bar(bar)
             .and_then(|b| b.slots.get(button).map(|s| s.windows.clone()))
         else {
             return;
         };
-        let Some(w) = self
-            .focus_order
-            .iter()
-            .rev()
-            .copied()
-            .find(|w| windows.contains(w))
-            .or_else(|| windows.first().copied())
-        else {
+        // A group's panel opens on its own rest (`drag_hover_bar`) and its thumbnail picks.
+        if windows.len() > 1 && self.config.previews.taskbar {
             return;
-        };
-        if self.win(w).is_some_and(|w| w.minimized) {
-            self.set_minimized(w, false);
         }
-        self.focus_window(w);
+        self.cycle_group(&windows);
     }
 
     /// The drag ended: `dropped`, or cancelled or replaced by another grab.
@@ -1838,5 +1877,151 @@ mod tests {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod spring_tests {
+    use super::*;
+    use crate::harness::{Harness, TestClient, Toplevel};
+    use crate::taskbar::TaskKey;
+
+    /// A text drag held from `source`'s window, which has the keyboard.
+    fn drag_from(h: &mut Harness, c: &mut TestClient, source: &Toplevel) {
+        h.state.focus_window(source.id);
+        let w = h.state.win(source.id).expect("the window");
+        let (g, x, y) = (w.geom.client, w.x, w.y);
+        h.pointer_to(
+            f64::from(x + g.x + g.width / 2),
+            f64::from(y + g.y + g.height / 2),
+        );
+        h.button(BTN_LEFT, true);
+        h.roundtrip(c);
+        c.start_text_drag(source.shell);
+        h.roundtrip(c);
+        assert!(h.state.drag_running(), "the drag started");
+    }
+
+    /// The screen point at the centre of the first bar's task button holding `w`.
+    fn button_centre(h: &Harness, w: WindowId) -> (f64, f64) {
+        let bar = &h.state.bars[0];
+        let origin = h.state.bar_drawn(&bar.output).shown;
+        let i = (bar.slots.iter().position(|s| s.windows.contains(&w))).expect("its task button");
+        let r = bar.layout.tasks[i];
+        (
+            f64::from(origin.x + r.x + r.width / 2),
+            f64::from(origin.y + r.y + r.height / 2),
+        )
+    }
+
+    fn rest(h: &mut Harness) {
+        h.run_for(u64::from(SPRING_MS) + 150);
+    }
+
+    /// `covered` mapped first and `source` over it, both at the same place, `source` dragging.
+    fn covered_pair(
+        config: &str,
+        covered: &str,
+        source: &str,
+    ) -> (Harness, TestClient, [Toplevel; 2]) {
+        let mut h = Harness::with_config(crate::config::Config::parse(config).unwrap());
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let under = h.map_titled(&mut c, covered, "Under", (300, 200));
+        let over = h.map_titled(&mut c, source, "Over", (300, 200));
+        h.state.move_to(under.id, 100, 100);
+        h.state.move_to(over.id, 100, 100);
+        h.dispatch();
+        drag_from(&mut h, &mut c, &over);
+        (h, c, [under, over])
+    }
+
+    #[test]
+    fn a_drag_resting_on_a_task_button_lights_it_and_brings_its_covered_window_forward() {
+        let (mut h, _c, [under, over]) = covered_pair("", "test.under", "test.over");
+        let (x, y) = button_centre(&h, under.id);
+        h.pointer_to(x, y);
+        let hot = h.state.bars[0].task_hot;
+        assert_eq!(hot, Some(TaskKey::Window(under.id)), "the button shows hot");
+        h.run_for(u64::from(SPRING_MS) - 200);
+        h.pointer_to(x + 3.0, y + 1.0);
+        h.run_for(250);
+        assert_eq!(h.state.focused, Some(under.id), "a nudge keeps the rest");
+        assert_eq!(
+            h.state.focus_order.last(),
+            Some(&under.id),
+            "it came forward"
+        );
+        assert!(h.state.drag_running(), "the drag goes on");
+        assert_ne!(h.state.focused, Some(over.id));
+    }
+
+    #[test]
+    fn a_drag_resting_on_a_minimized_windows_task_button_restores_it() {
+        let (mut h, _c, [under, _]) = covered_pair("", "test.under", "test.over");
+        h.state.set_minimized(under.id, true);
+        h.dispatch();
+        let (x, y) = button_centre(&h, under.id);
+        h.pointer_to(x, y);
+        rest(&mut h);
+        assert!(!h.state.win(under.id).unwrap().minimized, "it came back");
+        assert_eq!(h.state.focused, Some(under.id));
+        assert!(h.state.drag_running());
+    }
+
+    #[test]
+    fn a_drag_passing_over_a_task_button_brings_nothing_forward() {
+        let (mut h, _c, [under, over]) = covered_pair("", "test.under", "test.over");
+        let (x, y) = button_centre(&h, under.id);
+        h.pointer_to(x, y);
+        h.run_for(u64::from(SPRING_MS) - 200);
+        h.pointer_to(600.0, 300.0);
+        rest(&mut h);
+        assert_eq!(h.state.focused, Some(over.id));
+        assert_eq!(h.state.bars[0].task_hot, None, "the button is plain again");
+        assert!(h.state.drag_running());
+    }
+
+    #[test]
+    fn a_drag_resting_on_a_group_opens_its_panel_and_a_thumbnail_brings_its_window_forward() {
+        let config = "[taskbar]\nbuttons = \"combine\"\n";
+        let (mut h, _c, [under, over]) = covered_pair(config, "test.app", "test.app");
+        let (x, y) = button_centre(&h, under.id);
+        h.pointer_to(x, y);
+        rest(&mut h);
+        h.settle_animations();
+        assert!(h.state.task_preview.is_shown(), "the group's panel opened");
+        assert_eq!(
+            h.state.focused,
+            Some(over.id),
+            "the button alone raises nothing"
+        );
+        let (cx, cy) = crate::taskpreview::cell_centre(&h.state, under.id).expect("its thumbnail");
+        h.pointer_to(cx, cy);
+        rest(&mut h);
+        h.settle_animations();
+        assert_eq!(
+            h.state.focused,
+            Some(under.id),
+            "the thumbnail's window came forward"
+        );
+        assert!(!h.state.task_preview.is_shown(), "the panel went");
+        assert!(h.state.drag_running(), "the drag goes on");
+    }
+
+    #[test]
+    fn without_previews_a_drag_resting_on_a_group_brings_up_the_window_a_click_would() {
+        let config = "[taskbar]\nbuttons = \"combine\"\n[previews]\ntaskbar = false\n";
+        let (mut h, _c, [under, _]) = covered_pair(config, "test.app", "test.app");
+        let (x, y) = button_centre(&h, under.id);
+        h.pointer_to(x, y);
+        rest(&mut h);
+        assert!(!h.state.task_preview.is_shown());
+        assert_eq!(
+            h.state.focused,
+            Some(under.id),
+            "the group's next window came forward"
+        );
+        assert!(h.state.drag_running());
     }
 }

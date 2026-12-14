@@ -215,7 +215,7 @@ pub struct Bar {
     pub(crate) opaque: bool,
     /// By key, so a button closing under the pointer lights no neighbour that
     /// slides into its place.
-    task_hot: Option<TaskKey<WindowId>>,
+    pub(crate) task_hot: Option<TaskKey<WindowId>>,
     task_held: Option<usize>,
     /// Logical px from the button's left edge.
     task_hot_x: Option<i32>,

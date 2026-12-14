@@ -756,7 +756,7 @@ impl State {
     }
 
     /// Bring up the window of group `wins` a click picks (`taskbar::group_click_pick`).
-    fn cycle_group(&mut self, wins: &[WindowId]) {
+    pub(crate) fn cycle_group(&mut self, wins: &[WindowId]) {
         let live = self.task_windows();
         let wins: Vec<WindowId> = wins.iter().copied().filter(|w| live.contains(w)).collect();
         let active = self.active_task_window();
