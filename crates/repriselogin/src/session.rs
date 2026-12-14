@@ -1,4 +1,4 @@
-//! Messages a user session sends reprise-login over `SESSION_SOCKET`, and the one it hears.
+//! Messages a user session sends reprise-login over `SESSION_SOCKET`, and the ones it hears.
 
 use serde::{Deserialize, Serialize};
 
@@ -18,11 +18,15 @@ pub enum SessionRequest {
     },
 }
 
-/// Sent before reprise-login closes a session's link because the session is not one of its own.
+/// What reprise-login tells a session. A session skips a reply it does not know.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum SessionReply {
+    /// Sent before reprise-login closes a session's link because the session is not one of its own.
     Refused,
+    /// The login screen's High Contrast switch, `None` while it was never switched: sent to a
+    /// session reprise-login links, and again on each change.
+    LoginScreen { high_contrast: Option<bool> },
 }
 
 #[cfg(test)]
@@ -61,6 +65,20 @@ mod tests {
         assert_eq!(
             encode(&SessionReply::Refused).unwrap()[4..],
             *br#"{"type":"refused"}"#
+        );
+        assert_eq!(
+            encode(&SessionReply::LoginScreen {
+                high_contrast: Some(true)
+            })
+            .unwrap()[4..],
+            *br#"{"type":"login_screen","high_contrast":true}"#
+        );
+        assert_eq!(
+            encode(&SessionReply::LoginScreen {
+                high_contrast: None
+            })
+            .unwrap()[4..],
+            *br#"{"type":"login_screen","high_contrast":null}"#
         );
     }
 }

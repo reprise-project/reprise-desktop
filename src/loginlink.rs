@@ -1,6 +1,6 @@
 //! The session's link to reprise-login over `REPRISE_LOGIN_SOCKET`: Hello with the interface,
-//! the outputs it runs, Switch User. While the daemon is away it calls every 2 s, until
-//! `MAX_REFUSALS` in a row.
+//! the outputs it runs, Switch User; the daemon tells it the login screen's High Contrast switch.
+//! While the daemon is away it calls every 2 s, until `MAX_REFUSALS` in a row.
 
 use std::io::{self, Read};
 use std::os::unix::net::UnixStream;
@@ -42,6 +42,9 @@ pub struct LoginLink {
     background: bool,
     /// The outputs last sent on the current stream.
     shown: Option<Vec<ShownOutput>>,
+    /// The login screen's High Contrast switch as the daemon last told it, kept while it is away;
+    /// `None` while it was never switched.
+    high_contrast: Option<bool>,
 }
 
 impl LoginLink {
@@ -57,6 +60,7 @@ impl LoginLink {
             refusals: 0,
             background: false,
             shown: None,
+            high_contrast: None,
         }
     }
 
@@ -107,6 +111,12 @@ pub(crate) fn install(state: &mut State, link: LoginLink) {
 
 pub fn connected(state: &State) -> bool {
     (state.login_link.as_ref()).is_some_and(|l| l.stream.is_some())
+}
+
+/// The login screen's High Contrast switch as the daemon last told it; `None` while it was never
+/// switched or no daemon told it.
+pub fn login_high_contrast(state: &State) -> Option<bool> {
+    state.login_link.as_ref().and_then(|l| l.high_contrast)
 }
 
 /// Whether `side`'s lock offers Switch User: only the computer's own, never a remote viewer's.
@@ -347,16 +357,24 @@ fn shown_outputs(state: &State) -> Vec<ShownOutput> {
         .collect()
 }
 
-/// Notes a `Refused` among `bytes`; anything else the daemon sends is skipped.
+/// Notes a `Refused` and the login screen's High Contrast switch among `bytes`, reading the
+/// lock's login picture again when the switch changes; a reply it does not know is skipped.
 fn heard(state: &mut State, frames: &mut FrameReader, bytes: &[u8]) {
     if frames.push(bytes).is_err() {
         return;
     }
     while let Some(body) = frames.next_frame() {
-        if let Ok(SessionReply::Refused) = frame::decode(&body)
-            && let Some(link) = state.login_link.as_mut()
-        {
-            link.refused = true;
+        let Some(link) = state.login_link.as_mut() else {
+            return;
+        };
+        match frame::decode(&body) {
+            Ok(SessionReply::Refused) => link.refused = true,
+            Ok(SessionReply::LoginScreen { high_contrast }) => {
+                if std::mem::replace(&mut link.high_contrast, high_contrast) != high_contrast {
+                    crate::lockback::read(state);
+                }
+            }
+            Err(_) => {}
         }
     }
 }

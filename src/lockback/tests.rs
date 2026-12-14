@@ -144,6 +144,77 @@ fn a_high_contrast_login_scheme_leaves_the_picture_off_the_lock() {
 }
 
 #[test]
+fn the_login_screens_high_contrast_switch_outranks_its_scheme_for_the_picture() {
+    let picture = format!("background = \"{BACKGROUND_PICTURE}\"\n");
+    let plain = scratch("switch", &format!("[login]\n{picture}"));
+    let contrast = format!("[login]\n{picture}color_scheme = \"High Contrast #1\"\n");
+    let contrast = scratch("switch-contrast", &contrast);
+    let compose = |dir: &Path, switched| {
+        let want = [((4, 4), 1)];
+        let session = reprisekit::interface::Interface::Classic;
+        let config = dir.join("login.toml");
+        compose(
+            &config,
+            &dir.join("background"),
+            session,
+            switched,
+            None,
+            &[],
+            &want,
+        )
+    };
+    assert!(
+        matches!(compose(&plain, Some(true)), Read::Unset),
+        "switched on"
+    );
+    assert!(
+        matches!(compose(&plain, Some(false)), Read::New(..)),
+        "switched off"
+    );
+    assert!(
+        matches!(compose(&plain, None), Read::New(..)),
+        "never switched"
+    );
+    assert!(
+        matches!(compose(&contrast, Some(false)), Read::New(..)),
+        "switched off over a High Contrast scheme"
+    );
+    assert!(
+        matches!(compose(&contrast, None), Read::Unset),
+        "a High Contrast scheme never switched"
+    );
+}
+
+/// Waits until the background read the daemon's last reply started has landed.
+fn told(h: &mut Harness, daemon: &mut UnixStream, high_contrast: Option<bool>) {
+    let reply = repriselogin::session::SessionReply::LoginScreen { high_contrast };
+    repriselogin::frame::write_msg(daemon, &reply).unwrap();
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    h.run_for(5);
+    while h.state.lock.back.reading
+        || crate::loginlink::login_high_contrast(&h.state) != high_contrast
+    {
+        assert!(std::time::Instant::now() < end, "the background read lands");
+        h.run_for(5);
+    }
+}
+
+#[test]
+fn the_lock_follows_the_login_screens_high_contrast_switch_while_it_shows() {
+    let toml = format!("[login]\nbackground = \"{BACKGROUND_PICTURE}\"\n");
+    let dir = scratch("switch-locked", &toml);
+    let (mut h, daemon) = locked("classic", &dir, true);
+    let mut daemon = daemon.unwrap();
+    assert!(over_picture(&h), "the switch is off at first");
+    told(&mut h, &mut daemon, Some(true));
+    assert!(!h.state.lock.back.shows(), "switched on");
+    assert!(!over_picture(&h), "switched on");
+    told(&mut h, &mut daemon, Some(false));
+    assert!(over_picture(&h), "switched off");
+    assert_eq!(walls(&h), [Some(true)], "switched off");
+}
+
+#[test]
 fn without_a_named_background_or_reprise_login_the_lock_keeps_its_backdrop() {
     let unset = scratch("unset", "[login]\nshow_users = true\n");
     let toml = format!("[login]\nbackground = \"{BACKGROUND_PICTURE}\"\n");
