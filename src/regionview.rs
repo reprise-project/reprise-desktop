@@ -13,6 +13,7 @@ use reprisekit::controls::regionselect::{self, BORDER, DIM, Event, RegionSelect}
 use reprisekit::tr;
 use reprisescene::{BufferId, RectId, TreeId};
 use smithay::backend::input::InputTime;
+use smithay::output::Output;
 use smithay::reexports::wayland_server::Resource;
 use smithay::utils::{Logical, Rectangle};
 use std::time::Instant;
@@ -210,10 +211,15 @@ impl State {
     pub fn region_key(&mut self, sym: u32, mods: u32) {
         let shift = mods & crate::keys::MOD_SHIFT != 0;
         let area = self.layout_box(None);
-        let Some(p) = self.panels.region.as_ref().map(|v| v.model.spot(area)) else {
+        let Some(out) = self
+            .panels
+            .region
+            .as_ref()
+            .map(|v| self.region_output(&v.model))
+        else {
             return;
         };
-        let screen = self.layout_box(self.output_at(f64::from(p.0), f64::from(p.1)).as_ref());
+        let screen = self.layout_box(out.as_ref());
         let Some(v) = self.panels.region.as_mut() else {
             return;
         };
@@ -272,13 +278,22 @@ impl State {
         }
     }
 
+    /// The output the tips sit on: the one under the pointer, or under the corner of what the
+    /// keys marked.
+    fn region_output(&self, m: &RegionSelect) -> Option<Output> {
+        let screens: Vec<Rect> = (self.scene.outputs().iter())
+            .map(|o| self.layout_box(Some(o)))
+            .collect();
+        let (x, y) = m.spot(&screens);
+        self.output_at(f64::from(x), f64::from(y))
+    }
+
     pub(crate) fn redraw_region(&mut self) {
         let Some(v) = self.panels.region.as_ref() else {
             return;
         };
         let area = self.layout_box(None);
-        let p = v.model.spot(area);
-        let out = self.output_at(f64::from(p.0), f64::from(p.1));
+        let out = self.region_output(&v.model);
         let screen = self.layout_box(out.as_ref());
         let target = self.target_at(out.as_ref());
         let scale = target.scale();
@@ -330,8 +345,7 @@ pub fn access(state: &State) -> Option<reprisekit::access::Tree> {
     use reprisekit::access::{ROOT, accesskit::Role};
     let v = state.panels.region.as_ref()?;
     let area = state.layout_box(None);
-    let p = v.model.spot(area);
-    let screen = state.layout_box(state.output_at(f64::from(p.0), f64::from(p.1)).as_ref());
+    let screen = state.layout_box(state.region_output(&v.model).as_ref());
     let lay = regionselect::layout(&v.model, &state.text, &state.config.theme, area, screen);
     let title = if v.model.records() {
         tr!("region-title-record")
@@ -555,6 +569,35 @@ mod tests {
         let step = regionselect::KEY_STEP;
         assert_eq!(heard(&log), [Heard::Picked(512, 384, step, step)]);
         assert!(h.state.panels.region.is_none(), "the pick closes it");
+    }
+
+    #[test]
+    fn a_window_hanging_off_the_shorter_screen_keeps_the_tips_and_keys_on_it() {
+        let mut h = Harness::new();
+        h.output("TEST-1", 1920, 1080);
+        let right = h.add_output("TEST-2", 1280, 1024, Some((1920, 0)));
+        h.dispatch();
+        assert_eq!(
+            h.state.layout_box(Some(&right)),
+            Rect::new(1920, 0, 1280, 1024)
+        );
+        h.state.open_region(false);
+        let v = h.state.panels.region.as_mut().expect("open");
+        v.model = v
+            .model
+            .clone()
+            .with_windows(vec![Rect::new(2400, 800, 400, 400)]);
+        tap(&mut h, KEY_TAB);
+        let v = h.state.panels.region.as_ref().expect("open");
+        let on = h.state.region_output(&v.model).map(|o| o.name());
+        assert_eq!(on.as_deref(), Some("TEST-2"));
+        shifted(&mut h, KEY_RIGHT);
+        let v = h.state.panels.region.as_ref().expect("open");
+        assert_eq!(
+            v.model.selection(),
+            Some(Rect::new(2560, 512, regionselect::KEY_STEP, 0)),
+            "a keyed area starts in the middle of the right screen"
+        );
     }
 
     #[test]

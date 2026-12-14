@@ -233,12 +233,14 @@ impl RegionSelect {
     }
 
     /// Where the tips follow: the pointer, or the bottom right corner of what the keys marked
-    /// within `area`.
-    pub fn spot(&self, area: Rect) -> (i32, i32) {
+    /// within the one of `screens` it covers most.
+    pub fn spot(&self, screens: &[Rect]) -> (i32, i32) {
         match self.selection() {
             Some(r) if !self.dragging => {
-                let r = Some(r.intersect(&area))
+                let r = (screens.iter())
+                    .map(|s| r.intersect(s))
                     .filter(|s| !s.is_empty())
+                    .max_by_key(|s| i64::from(s.width) * i64::from(s.height))
                     .unwrap_or(r);
                 (r.right() - 1, r.bottom() - 1)
             }
@@ -308,7 +310,7 @@ pub fn layout(
     Layout {
         dim: keep(dim),
         border: keep(border),
-        readout: Some(place_readout(m.spot(area), (w, h), screen)),
+        readout: Some(place_readout(m.spot(&[screen]), (w, h), screen)),
         mode,
     }
 }
@@ -624,7 +626,11 @@ mod tests {
         );
         keyed(&mut m, keysym::LEFT, false);
         assert_eq!(m.selection(), Some(WINDOWS[1]));
-        assert_eq!(m.spot(SCREEN), (699, 349), "the size tip follows the mark");
+        assert_eq!(
+            m.spot(&[SCREEN]),
+            (699, 349),
+            "the size tip follows the mark"
+        );
         assert_eq!(
             keyed(&mut m, keysym::KP_ENTER, false),
             Event::Region(WINDOWS[1])
@@ -639,7 +645,20 @@ mod tests {
         let past = Rect::new(600, 500, 400, 300);
         let mut m = RegionSelect::new((0, 0), false).with_windows(vec![past]);
         keyed(&mut m, keysym::TAB, false);
-        assert_eq!(m.spot(SCREEN), (799, 599));
+        assert_eq!(m.spot(&[SCREEN]), (799, 599));
+    }
+
+    #[test]
+    fn a_window_hanging_off_the_shorter_screen_puts_the_spot_on_that_screen() {
+        let screens = [Rect::new(0, 0, 1920, 1080), Rect::new(1920, 0, 1280, 1024)];
+        let hanging = Rect::new(2400, 800, 400, 400);
+        let mut m = RegionSelect::new((0, 0), false).with_windows(vec![hanging]);
+        keyed(&mut m, keysym::TAB, false);
+        assert_eq!(m.spot(&screens), (2799, 1023));
+        let straddling = Rect::new(1800, 100, 400, 200);
+        let mut m = RegionSelect::new((0, 0), false).with_windows(vec![straddling]);
+        keyed(&mut m, keysym::TAB, false);
+        assert_eq!(m.spot(&screens), (2199, 299), "the screen it covers most");
     }
 
     #[test]
