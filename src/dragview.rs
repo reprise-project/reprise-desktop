@@ -181,10 +181,10 @@ pub struct DragState {
     /// What was grabbed first, then the rest of the desktop selection (see `State::drag_sources`).
     pub sources: Vec<DragSource>,
     pub button: u32,
-    image: Option<BufferId>,
+    pub(crate) image: Option<BufferId>,
     offset: (i32, i32),
-    /// Where the image was grabbed and the scale it is drawn at: crossing to an output of another
-    /// scale draws it again from the same grab.
+    /// Where the button went down, the spot the image keeps under the pointer, and the scale it
+    /// is drawn at: crossing to an output of another scale draws it again from the same grab.
     grab: Point<f64, Logical>,
     image_scale: i32,
     /// Armed on a program row: the row to activate if the button comes up without a drag.
@@ -519,17 +519,17 @@ impl State {
         }
     }
 
-    /// Draw the drag image at half strength, grabbed where the pointer sat (`pos`): the selected desktop
-    /// cells as they lie, or a menu program's cell by its middle. A set bigger than
-    /// `desktop_drag_window` is cut to it and fades toward its edges.
+    /// Draw the drag image at half strength, grabbed where the button went down, and show it under
+    /// the pointer at `pos`: the selected desktop cells as they lie, or a menu program's cell by
+    /// its middle. A set bigger than `desktop_drag_window` is cut to it and fades toward its edges.
     fn start_drag_image(&mut self, pos: Point<f64, Logical>) {
+        let Some(grab) = self.drags.armed.as_ref().map(|d| d.grab) else {
+            return;
+        };
         let scale = self
             .draw_scale_at(self.output_at(pos.x, pos.y).as_ref())
             .max(1);
-        if let Some(d) = self.drags.armed.as_mut() {
-            d.grab = pos;
-        }
-        self.draw_drag_image(pos, scale);
+        self.draw_drag_image(grab, scale);
         self.place_drag_image(pos);
     }
 

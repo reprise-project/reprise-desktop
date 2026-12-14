@@ -229,21 +229,33 @@ pub fn carried(r: Rect, from: Rect, to: Rect) -> Rect {
     )
 }
 
-/// A window frame `r` carried from work area `from` into `to`: at its own size where that fits
-/// in `to`, its origin's offset scaled as [`carried`] scales it and held inside `to`; else
-/// [`carried`].
+/// A window frame `r` carried from work area `from` into `to`, each axis on its own: at its own
+/// length where that fits in `to`, its origin's offset scaled as [`carried`] scales it and held
+/// inside `to`; else as [`carried`] carries it.
 pub fn carried_frame(r: Rect, from: Rect, to: Rect) -> Rect {
-    if r.width > to.width || r.height > to.height {
-        return carried(r, from, to);
-    }
-    let x = to.x + along(r.x - from.x, from.width, to.width);
-    let y = to.y + along(r.y - from.y, from.height, to.height);
-    Rect::new(
-        x.clamp(to.x, to.right() - r.width),
-        y.clamp(to.y, to.bottom() - r.height),
+    let scaled = carried(r, from, to);
+    let axis = |at: i32, len: i32, from: (i32, i32), to: (i32, i32), scaled: (i32, i32)| {
+        if len > to.1 {
+            return scaled;
+        }
+        let at = to.0 + along(at - from.0, from.1, to.1);
+        (at.clamp(to.0, to.0 + to.1 - len), len)
+    };
+    let (x, w) = axis(
+        r.x,
         r.width,
+        (from.x, from.width),
+        (to.x, to.width),
+        (scaled.x, scaled.width),
+    );
+    let (y, h) = axis(
+        r.y,
         r.height,
-    )
+        (from.y, from.height),
+        (to.y, to.height),
+        (scaled.y, scaled.height),
+    );
+    Rect::new(x, y, w, h)
 }
 
 /// Offset `v` along an axis `a` long, scaled to one `b` long, rounded to nearest.
@@ -816,7 +828,7 @@ mod tests {
     }
 
     #[test]
-    fn a_carried_frame_that_fits_keeps_its_size_and_one_too_large_is_carried_in_proportion() {
+    fn a_carried_frame_keeps_each_length_that_fits_and_carries_one_too_large_in_proportion() {
         let from = Rect::new(0, 0, 1920, 1050);
         let to = Rect::new(1920, 0, 960, 572);
         assert_eq!(
@@ -834,6 +846,15 @@ mod tests {
             carried_frame(large, from, to),
             carried(large, from, to),
             "too large: in proportion"
+        );
+        let tall = Rect::new(469, 196, 952, 850);
+        let (from, to) = (Rect::new(0, 0, 1440, 860), Rect::new(0, 0, 1536, 824));
+        let r = carried_frame(tall, from, to);
+        assert_eq!((r.x, r.width), (500, 952), "the width fits: kept");
+        assert_eq!(
+            (r.y, r.height),
+            (carried(tall, from, to).y, carried(tall, from, to).height),
+            "too tall: the height in proportion"
         );
     }
 

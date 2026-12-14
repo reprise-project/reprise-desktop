@@ -1552,6 +1552,26 @@ fn a_drag_carries_the_grabbed_icon_first_then_its_set() {
 }
 
 #[test]
+fn a_dragged_icon_picture_keeps_the_spot_the_press_grabbed() {
+    use crate::input::BTN_LEFT;
+    let (mut h, _desk) = desktop_in("desktop-drag-grab", &["f3.txt"]);
+    let cell = h.state.desktop.as_ref().unwrap().cells[icon(&h, "f3.txt")];
+    let press = (f64::from(cell.x + cell.width / 2), f64::from(cell.y + 20));
+    h.pointer_to(press.0, press.1);
+    h.button(BTN_LEFT, true);
+    h.pointer_to(press.0 + 120.0, press.1 + 50.0);
+    h.pointer_to(press.0 + 121.0, press.1 + 50.0);
+    let image = h.state.drags.armed.as_ref().and_then(|d| d.image);
+    let at = image.and_then(|i| h.state.scene.position(i));
+    assert_eq!(
+        at.map(|p| (p.x, p.y)),
+        Some((cell.x + 121, cell.y + 50)),
+        "the picture moves with the pointer from where the icon lay"
+    );
+    h.button(BTN_LEFT, false);
+}
+
+#[test]
 fn a_band_below_an_icons_label_leaves_it_and_selects_the_icons_it_crosses() {
     let (mut h, _) = desktop_in("desktop-band", &["diary.txt", "fresh.txt", "later.txt"]);
     let (first, second) = (icon(&h, "diary.txt"), icon(&h, "fresh.txt"));

@@ -1119,7 +1119,10 @@ impl State {
             if let Some(win) = self.win_mut(w) {
                 win.resize_anchor = None;
             }
-            self.request_size_within(w, (cw, ch), Some(most));
+            let sent = self.request_size_within(w, (cw, ch), Some(most));
+            let (dw, dh) = (sent.0 - cw, sent.1 - ch);
+            let frame = Rect::new(n.x, n.y, n.width + dw, n.height + dh);
+            self.way_at(w, frame, sent);
         }
     }
 
