@@ -190,6 +190,7 @@ fn rows_start_closed_and_an_open_branch_shows_its_children_sorted_under_it() {
         at,
         Sections {
             background: 4,
+            reprise: 4,
             others: 4
         }
     );

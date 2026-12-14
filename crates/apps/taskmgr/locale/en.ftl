@@ -43,6 +43,7 @@ role-audio = audio service
 role-video-capture = video capture service
 section-applications = Applications
 section-background = Background
+section-reprise = Reprise processes
 section-processes = Processes
 apps-summary = { $programs ->
         [one] { $programs } program

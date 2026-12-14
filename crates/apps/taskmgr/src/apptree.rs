@@ -1,8 +1,9 @@
 //! The Applications page's tree. A program is an app scope, or the windows of one app id whose
 //! clients run in no scope; it holds the scope's processes, or those clients and their children.
-//! An app scope showing no window is a background program, listed after the programs. The user's
-//! other processes come last. Within each, a process sits under its parent when the parent is in
-//! the same set.
+//! An app scope showing no window is a background program, listed after the programs. Reprise's
+//! own follow: the background programs whose top processes run Reprise's binaries, then the
+//! user's processes in no program that run one. The user's other processes come last. Within
+//! each, a process sits under its parent when the parent is in the same set.
 
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
@@ -50,6 +51,8 @@ pub struct Program {
     pub hung: bool,
     /// An app scope showing no window, while the compositor lists them.
     pub background: bool,
+    /// A background program whose top processes run Reprise's binaries ([`ProcRow::reprise`]).
+    pub reprise: bool,
     /// An app scope of Reprise's own helpers ([`reprisefs::autostart::HELPERS`]): End Task only closes
     /// its windows.
     pub helper: bool,
@@ -78,7 +81,9 @@ pub struct Proc {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Forest {
     pub programs: Vec<Program>,
-    /// The user's processes in no program.
+    /// The user's processes in no program that run Reprise's binaries.
+    pub reprise: Vec<Proc>,
+    /// The user's other processes in no program.
     pub others: Vec<Proc>,
 }
 
@@ -125,8 +130,11 @@ pub fn build(s: &Session) -> Forest {
         pids.extend(outside(&windows, &scoped, &claimed, s.procs));
         claimed.extend(&pids);
         let background = s.windows.is_some() && windows.is_empty();
+        let procs = forest(&pids, &at, s.procs);
+        let reprise =
+            background && !procs.is_empty() && procs.iter().all(|r| s.procs[r.at].reprise);
         programs.push(Program {
-            procs: forest(&pids, &at, s.procs),
+            procs,
             key: ProgramKey::Scope(sc.unit.clone()),
             unit: Some(sc.unit.clone()),
             app: Some(sc.app.clone()),
@@ -135,6 +143,7 @@ pub fn build(s: &Session) -> Forest {
             windows,
             hung,
             background,
+            reprise,
             helper: reprisefs::autostart::HELPERS.contains(&sc.app.as_str()),
         });
     }
@@ -161,13 +170,14 @@ pub fn build(s: &Session) -> Forest {
             ..lone_program(key, windows, s.entries, s.procs)
         });
     }
-    let others: Vec<i32> = (s.procs.iter())
+    let (reprise, others): (Vec<&ProcRow>, Vec<&ProcRow>) = (s.procs.iter())
         .filter(|p| p.uid == s.uid && !claimed.contains(&p.pid))
-        .map(|p| p.pid)
-        .collect();
+        .partition(|p| p.reprise);
+    let pids = |ps: Vec<&ProcRow>| ps.iter().map(|p| p.pid).collect::<Vec<_>>();
     Forest {
         programs,
-        others: forest(&others, &at, s.procs),
+        reprise: forest(&pids(reprise), &at, s.procs),
+        others: forest(&pids(others), &at, s.procs),
     }
 }
 
@@ -230,6 +240,7 @@ fn lone_program(
         windows,
         hung: false,
         background: false,
+        reprise: false,
         helper: false,
         procs: Vec::new(),
     }
@@ -445,13 +456,15 @@ impl Line {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Sections {
     pub background: usize,
+    pub reprise: usize,
     pub others: usize,
 }
 
-/// The rows as shown: the programs, the background programs, then the other processes, each level
-/// sorted by `sort` (equal rows by name, then pid, ascending) and a branch's rows under it while it
-/// is in `open`. A process's command line is filled in only with `commands`. `hinted` holds the
-/// processes that showed a hint, which keep it while they run ([`shown_names`]).
+/// The rows as shown: the programs, the background programs, Reprise's background programs and
+/// processes, then the other processes, each level sorted by `sort` (equal rows by name, then
+/// pid, ascending) and a branch's rows under it while it is in `open`. A process's command line
+/// is filled in only with `commands`. `hinted` holds the processes that showed a hint, which keep
+/// it while they run ([`shown_names`]).
 pub fn lines(
     f: &Forest,
     procs: &[ProcRow],
@@ -497,16 +510,15 @@ pub fn lines(
             (i, line)
         })
         .collect();
-    progs.sort_by(|a, b| {
-        let back = |i: usize| f.programs[i].background;
-        back(a.0)
-            .cmp(&back(b.0))
-            .then_with(|| order(&a.1, &b.1, sort))
-    });
-    let mut background = None;
+    let section = |i: usize| (f.programs[i].background, f.programs[i].reprise);
+    progs.sort_by(|a, b| (section(a.0).cmp(&section(b.0))).then_with(|| order(&a.1, &b.1, sort)));
+    let (mut background, mut reprise) = (None, None);
     for (i, line) in progs {
         if f.programs[i].background && background.is_none() {
             background = Some(w.out.len());
+        }
+        if f.programs[i].reprise && reprise.is_none() {
+            reprise = Some(w.out.len());
         }
         let shown = line.open == Some(true);
         let icon = line.icon.clone();
@@ -515,10 +527,19 @@ pub fn lines(
             w.push(&f.programs[i].procs, 1, Some(i), &icon);
         }
     }
+    let reprise = reprise.unwrap_or(w.out.len());
+    w.push(&f.reprise, 0, None, &None);
     let others = w.out.len();
     w.push(&f.others, 0, None, &None);
-    let background = background.unwrap_or(others);
-    (w.out, Sections { background, others })
+    let background = background.unwrap_or(reprise);
+    (
+        w.out,
+        Sections {
+            background,
+            reprise,
+            others,
+        },
+    )
 }
 
 fn total(r: &Proc, procs: &[ProcRow], into: &mut Sums) {
@@ -647,12 +668,12 @@ pub fn programs(f: &Forest) -> usize {
     f.programs.iter().filter(|p| !p.background).count()
 }
 
-/// The number of processes under the programs and among the others.
+/// The number of processes under the programs, among Reprise's and among the others.
 pub fn count(f: &Forest) -> usize {
     fn n(rows: &[Proc]) -> usize {
         rows.iter().map(|r| 1 + n(&r.kids)).sum()
     }
-    f.programs.iter().map(|p| n(&p.procs)).sum::<usize>() + n(&f.others)
+    f.programs.iter().map(|p| n(&p.procs)).sum::<usize>() + n(&f.reprise) + n(&f.others)
 }
 
 /// The processes of `rows` and every one under them, as indexes into the snapshot's processes.
@@ -685,7 +706,7 @@ pub fn find<'a>(f: &'a Forest, procs: &[ProcRow], key: &NodeKey) -> Option<&'a [
             .map(|p| &p.procs[..]),
         NodeKey::Process(pid, start) => {
             let progs = f.programs.iter().map(|p| &p.procs[..]);
-            (progs.chain(std::iter::once(&f.others[..])))
+            (progs.chain([&f.reprise[..], &f.others[..]]))
                 .find_map(|rows| walk(rows, procs, *pid, *start))
         }
     }
