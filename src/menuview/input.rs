@@ -123,11 +123,7 @@ impl State {
         });
         let dragging = self.drag_running() || self.own_menu_drag();
         let depth = self.menus.len().checked_sub(1);
-        let on_start = match depth {
-            Some(d) => self.lists_start(d),
-            None => self.blue_start_panel(),
-        };
-        if held || dragging || !on_start {
+        if held || dragging || !self.start_on_top() {
             return false;
         }
         if (keys::KEY_dead_grave..=keys::KEY_dead_longsolidusoverlay).contains(&sym)
@@ -177,18 +173,27 @@ impl State {
     }
 
     /// Notes `sym`, a key Start kept rather than searched with, in [`StartWord`]. A key with Alt,
-    /// Ctrl or Super held ends the word.
+    /// Ctrl or Super held, or one a menu outside Start's lists took (a row's menu), ends the word.
     pub fn start_key_kept(&mut self, sym: u32) {
         let held = (self.seat.get_keyboard()).is_some_and(|k| {
             let m = k.modifier_state();
             m.alt || m.ctrl || m.logo
         });
         let ch = keys::key_char(sym).map(String::from);
-        let key = match held {
+        let key = match held || !self.start_on_top() {
             true => Some(MenuKey::Escape),
             false => MenuKey::from_keysym(sym, ch.as_deref()),
         };
         self.key_input.start_word.kept(key);
+    }
+
+    /// Whether the keys reach Start's own rows: the top menu lists them, or no menu is open over
+    /// the Blue panel.
+    fn start_on_top(&self) -> bool {
+        match self.menus.len().checked_sub(1) {
+            Some(d) => self.lists_start(d),
+            None => self.blue_start_panel(),
+        }
     }
 
     /// Whether menu `depth` lists Start's own rows: in Classic the Start menu, Programs and its
