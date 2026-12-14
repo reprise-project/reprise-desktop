@@ -254,6 +254,8 @@ async fn still_open(c: &mut TcpStream) -> bool {
         .is_err()
 }
 
+/// A port free as this returns, which another process may bind first: a server under test starts
+/// on port 0 and takes this only as a port to move to.
 fn free_port() -> u16 {
     let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     l.local_addr().unwrap().port()
@@ -794,7 +796,7 @@ async fn a_port_change_ends_every_client() {
     let local = LocalSet::new();
     local
         .run_until(async {
-            let mut s = start_admitting(&local, free_port(), 4).await;
+            let mut s = start_admitting(&local, 0, 4).await;
             let [(mut a, _), (mut b, _)] = two_listed(&mut s).await;
             let port = free_port();
             s.config.send_modify(|c| c.port = port);
@@ -934,7 +936,7 @@ async fn a_port_change_rebinds() {
     let local = LocalSet::new();
     local
         .run_until(async {
-            let mut s = start_on(&local, free_port()).await;
+            let mut s = start_on(&local, 0).await;
             let mut client = TcpStream::connect(s.addr).await.unwrap();
             assert!(confirmed(&mut client).await);
             let port = free_port();
@@ -960,7 +962,7 @@ async fn a_port_move_that_cannot_bind_keeps_the_old_port_and_its_client() {
     let local = LocalSet::new();
     local
         .run_until(async {
-            let mut s = start_on(&local, free_port()).await;
+            let mut s = start_on(&local, 0).await;
             let mut client = TcpStream::connect(s.addr).await.unwrap();
             assert!(confirmed(&mut client).await);
             let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -988,7 +990,7 @@ async fn a_quality_change_keeps_the_client() {
     let local = LocalSet::new();
     local
         .run_until(async {
-            let s = start_on(&local, free_port()).await;
+            let s = start_on(&local, 0).await;
             let mut client = TcpStream::connect(s.addr).await.unwrap();
             assert!(confirmed(&mut client).await);
             s.config.send_modify(|c| {
