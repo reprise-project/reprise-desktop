@@ -596,9 +596,6 @@ fn a_list_box_with_the_keyboard_marks_its_first_row_and_down_picks_it() {
     );
 }
 
-/// A tree given the keyboard with nothing picked marks its first row, in every look, and the
-/// first Down picks that row; a tree without the keyboard, or with the cues hidden, marks none,
-/// and a pick made by the keys loses its mark when Tab moves on.
 #[test]
 fn a_tree_with_the_keyboard_marks_its_first_row_and_down_picks_it() {
     use crate::controls::treeview::{self, Node, TreeView};

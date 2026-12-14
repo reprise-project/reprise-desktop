@@ -53,6 +53,7 @@ fn open(state: &mut State, output: &Output, cell: Rect) {
     let usable = state.usable_area(Some(output));
     let cm = state.config.theme.controls();
     let mut model = History::new();
+    model.cues = reprisekit::cues::Cues::opened(state.key_input.last_key_input);
     model.fit((usable.width, usable.height), &cm);
     let size = size(&model, &cm);
     let at = crate::barplace::bar_popup(&state.bar_placement(output), cell, size, usable);
