@@ -74,8 +74,10 @@ pub struct Slot {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Layout {
     pub inner: Rect,
+    /// The entries in view from the top: `page` whole ones, then the one the list's bottom cuts.
     pub slots: Vec<Slot>,
     pub scrollbar: Option<Rect>,
+    /// How many entries show whole.
     pub page: usize,
     pub thumb_min: i32,
     /// How the rows and headers grew with the text ([`ControlMetrics::text`]).
@@ -197,7 +199,7 @@ impl TileList {
             self.top = want;
             return;
         }
-        while self.top < i && !layout(self, rect, cm).slots.iter().any(|s| s.entry == i) {
+        while self.top < i && !layout(self, rect, cm).whole().iter().any(|s| s.entry == i) {
             self.top += 1;
         }
     }
@@ -369,6 +371,13 @@ impl TileList {
     }
 }
 
+impl Layout {
+    /// The slots that show whole.
+    pub fn whole(&self) -> &[Slot] {
+        &self.slots[..self.page]
+    }
+}
+
 pub fn layout(list: &TileList, rect: Rect, cm: &ControlMetrics) -> Layout {
     let inner = rect.inset(2);
     let u = cm.text;
@@ -377,19 +386,23 @@ pub fn layout(list: &TileList, rect: Rect, cm: &ControlMetrics) -> Layout {
         .then(|| Rect::new(inner.right() - cm.scroll, inner.y, cm.scroll, inner.height));
     let row_w = inner.width - scrollbar.map_or(0, |s| s.width);
     let mut slots = Vec::new();
+    let mut page = 0;
     let mut y = inner.y;
     for (i, e) in list.entries.iter().enumerate().skip(list.top) {
-        let h = list.entry_h(e, u);
-        if y + h > inner.bottom() {
+        if y >= inner.bottom() {
             break;
         }
+        let h = list.entry_h(e, u);
         slots.push(Slot {
             entry: i,
             rect: Rect::new(inner.x, y, row_w, h),
         });
         y += h;
+        if y > inner.bottom() {
+            break;
+        }
+        page += 1;
     }
-    let page = slots.len();
     Layout {
         inner,
         slots,
@@ -415,7 +428,10 @@ pub fn hit(list: &TileList, lay: &Layout, x: i32, y: i32) -> Option<Hit> {
         );
         return scrollbar_hit(&parts, x, y, false).map(Hit::Scroll);
     }
-    let slot = lay.slots.iter().find(|s| s.rect.contains(x, y))?;
+    let slot = lay
+        .slots
+        .iter()
+        .find(|s| s.rect.intersect(&lay.inner).contains(x, y))?;
     Some(match list.entries[slot.entry] {
         Entry::Header(_) => Hit::Header,
         Entry::Row(_) => Hit::Row(slot.entry),
@@ -447,38 +463,40 @@ pub fn draw(
     };
     // A look with pane faces titles a group in their heading ink, as a list does.
     let heading = (p.look.style().and_then(|st| st.panes)).map_or(cs.window_text, |pn| pn.heading);
-    for slot in &lay.slots {
-        match &list.entries[slot.entry] {
-            Entry::Header(title) => draw_group_header(
-                c,
-                text,
-                heading,
-                slot.rect,
-                title,
-                (HEADER_TITLE.0, title_h),
-                &rule,
-                px,
-                1,
-            ),
-            Entry::Row(i) => {
-                let selected = list.selected == Some(slot.entry);
-                row(c, slot.rect, *i, selected);
-                if selected && list.focus_ring {
-                    let ink = match item::boxed(p) {
-                        true => cs.window_text,
-                        false => cs.hilight_text,
-                    };
-                    let ring = Rect::new(
-                        slot.rect.x + 2,
-                        slot.rect.y + 1,
-                        slot.rect.width - 4,
-                        slot.rect.height - 2,
-                    );
-                    draw_focus_ring(c, p, ring, ink);
+    c.with_clip(lay.inner, |c| {
+        for slot in &lay.slots {
+            match &list.entries[slot.entry] {
+                Entry::Header(title) => draw_group_header(
+                    c,
+                    text,
+                    heading,
+                    slot.rect,
+                    title,
+                    (HEADER_TITLE.0, title_h),
+                    &rule,
+                    px,
+                    1,
+                ),
+                Entry::Row(i) => {
+                    let selected = list.selected == Some(slot.entry);
+                    row(c, slot.rect, *i, selected);
+                    if selected && list.focus_ring {
+                        let ink = match item::boxed(p) {
+                            true => cs.window_text,
+                            false => cs.hilight_text,
+                        };
+                        let ring = Rect::new(
+                            slot.rect.x + 2,
+                            slot.rect.y + 1,
+                            slot.rect.width - 4,
+                            slot.rect.height - 2,
+                        );
+                        draw_focus_ring(c, p, ring, ink);
+                    }
                 }
             }
         }
-    }
+    });
     if let Some(sb) = lay.scrollbar {
         draw_scrollbar(
             c,
@@ -671,13 +689,14 @@ pub fn access(
     let id = tree.push(parent, key, n);
     let mut focus = id;
     for slot in &lay.slots {
+        let shown = slot.rect.intersect(&lay.inner);
         match list.entries.get(slot.entry) {
             Some(Entry::Header(h)) => {
-                tree.push(id, slot.entry, access::static_text(slot.rect, h, true));
+                tree.push(id, slot.entry, access::static_text(shown, h, true));
             }
             Some(Entry::Row(row)) => {
                 let (title, caption) = tile(*row);
-                let mut o = access::node(Role::ListBoxOption, slot.rect);
+                let mut o = access::node(Role::ListBoxOption, shown);
                 o.set_label(title);
                 if !caption.is_empty() {
                     o.set_description(caption);
@@ -826,6 +845,71 @@ mod tests {
             lay.slots[0].rect.width,
             BOX.width - 4 - ControlMetrics::CLASSIC.scroll,
             "rows stop at the bar"
+        );
+    }
+
+    #[test]
+    fn a_row_the_lists_bottom_cuts_is_drawn_and_named_inside_the_list_but_not_paged() {
+        use crate::access::{ROOT, Tree};
+        let list = TileList::rows(4, TILE_H);
+        let cut = Rect::new(0, 0, 300, 2 * TILE_H + 30 + 4);
+        let cm = ControlMetrics::CLASSIC;
+        let lay = layout(&list, cut, &cm);
+        assert_eq!(lay.page, 2, "two rows show whole");
+        assert_eq!(lay.slots.len(), 3, "and the third in part");
+        assert_eq!(lay.whole().len(), 2);
+        let theme = Theme::default();
+        let text = TextRenderer::load(&theme.fonts);
+        let ink = theme.colors.window_text;
+        let mut c = Canvas::new(cut.width as u32, cut.height as u32 + 40);
+        draw(
+            &mut c,
+            &text,
+            &theme.paint(),
+            &list,
+            &lay,
+            11,
+            |c, r, _, _| c.fill_rect(r, ink),
+        );
+        let third = lay.slots[2].rect;
+        assert_eq!(
+            c.get(third.x + 4, third.y + 4),
+            ink.argb(),
+            "the cut row draws"
+        );
+        let below = lay.inner.bottom() + 2;
+        assert!(
+            (0..cut.width).all(|x| c.get(x, below) != ink.argb()),
+            "but not past the list"
+        );
+        assert!(third.contains(third.x + 4, below));
+        assert_eq!(
+            hit(&list, &lay, third.x + 4, below),
+            None,
+            "nor hit past the list"
+        );
+        assert_eq!(
+            hit(&list, &lay, third.x + 4, lay.inner.bottom() - 1),
+            Some(Hit::Row(2))
+        );
+        let mut tree = Tree::window("", (cut.width, cut.height));
+        access(
+            &list,
+            &lay,
+            |i| (format!("tile {i}"), String::new()),
+            &mut tree,
+            ROOT,
+            "t",
+            "L",
+        );
+        let id = tree
+            .find(Role::ListBoxOption, "tile 2")
+            .expect("the cut row is named");
+        let b = tree.get(id).and_then(|n| n.bounds()).expect("bounds");
+        assert_eq!(
+            b.y1 as i32,
+            lay.inner.bottom(),
+            "its bounds end at the list's"
         );
     }
 

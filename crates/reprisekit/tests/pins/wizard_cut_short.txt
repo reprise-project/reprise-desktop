@@ -14,10 +14,10 @@ blue exterior top 1 d9d1e39d2bc75e0c
 blue exterior top 2 5445fa67c6c2cf36
 blue exterior end 1 05b6caa9d5855761
 blue exterior end 2 73af019b2205befe
-glass top 1 8d5060d10bd77580
-glass top 2 e92a1ddb74b85f9f
-glass end 1 8f0a7a2741abfafc
-glass end 2 5a4b9da44ffd42dd
+glass top 1 997094fd5f35d98a
+glass top 2 e648c6d7b2c6b0df
+glass end 1 8a2bfa0c168767fa
+glass end 2 a0159e9fbeaea89d
 glass exterior top 1 8b9409cad31cad0a
 glass exterior top 2 c42210f216ec2360
 glass exterior end 1 4ad5c4ff2bdd7d2d

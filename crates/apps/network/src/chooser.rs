@@ -546,9 +546,15 @@ impl Chooser {
         }
         let i = self.list.selected_row().filter(|&i| i < self.rows.len())?;
         let lay = tilelist::layout(&self.list, self.list_r(), &ctx.theme.controls());
-        let r = lay.slots.iter().find(|s| s.entry == i)?.rect;
+        let r = lay
+            .slots
+            .iter()
+            .find(|s| s.entry == i)?
+            .rect
+            .intersect(&lay.inner);
         let u = self.units;
-        self.open_menu(r.x + u.len(TEXT_X), r.y + u.len(CAPTION_Y), ctx, true);
+        let y = (r.y + u.len(CAPTION_Y)).min(r.bottom() - 1);
+        self.open_menu(r.x + u.len(TEXT_X), y, ctx, true);
         Some(Outcome::Redraw)
     }
 

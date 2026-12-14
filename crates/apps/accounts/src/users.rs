@@ -18,6 +18,7 @@ use reprisekit::look::Paint;
 use reprisekit::look::widgets::{draw_dialog_band, page};
 use reprisekit::pointer::Click;
 use reprisekit::raster::{Canvas, Rect};
+use reprisekit::room;
 use reprisekit::style::PageInks;
 use reprisekit::theme::TextUnits;
 use reprisekit::{kit_tr, tr};
@@ -208,7 +209,7 @@ impl Users {
     pub fn fit(&mut self, (w, h): (i32, i32), u: TextUnits) {
         let full = self.design_list();
         let room = (u.within(w), u.within(h - self.top));
-        let short = (self.client().1 - room.1).clamp(0, (full.height - TILE_H * 3 / 2).max(0));
+        let short = room::give(self.client().1 - room.1, full.height, TILE_H * 3 / 2);
         let least = if self.pane { MIN_LIST_W } else { MIN_ROW_W };
         let narrow = (self.client().0 - room.0).clamp(0, (full.width - least).max(0));
         let (dx, dy) = (narrow - self.narrow, short - self.short);
@@ -686,6 +687,35 @@ pub(crate) mod tests {
             let close = u.form.item(CLOSE).unwrap().rect;
             assert_eq!(close.y, CLOSE_Y, "pane {pane}: Close back at its place");
         }
+    }
+
+    /// At 200% a list cut short under "Other accounts" still shows the start of the next
+    /// account, so the group does not read as empty.
+    #[test]
+    fn at_200_percent_a_list_cut_short_shows_part_of_the_next_account() {
+        let theme = reprisekit::theme::Theme::default().with_text_size(200);
+        let (cm, t) = (theme.controls(), theme.text);
+        let mut u = Users::new();
+        u.restyle(true);
+        u.form.drawn_with(&theme.paint());
+        u.refresh(
+            vec![user(1000, "jo", true, true), user(1001, "sam", true, false)],
+            faces(2),
+        );
+        let short = u.design_list().height - 165;
+        u.fit((t.size(u.client()).0, t.len(u.client().1 - short)), t);
+        let lay = tilelist::layout(&u.list, u.list_rect(), &cm);
+        assert_eq!(
+            lay.page, 3,
+            "your account and the Other accounts heading show whole"
+        );
+        let other = lay.slots.last().expect("a slot");
+        assert_eq!(
+            u.list.entries[other.entry],
+            Entry::Row(1),
+            "sam shows in part"
+        );
+        assert!(other.rect.y < lay.inner.bottom() && other.rect.bottom() > lay.inner.bottom());
     }
 
     #[test]

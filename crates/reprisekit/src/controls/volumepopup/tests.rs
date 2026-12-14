@@ -2101,6 +2101,47 @@ fn at_200_percent_the_parts_and_thumbs_grow_and_icons_and_glyphs_keep_their_size
     assert_eq!(l.bar, None);
 }
 
+#[test]
+fn at_200_percent_on_a_720_line_screen_the_trackbars_give_up_height_and_the_panel_ends_on_the_taskbar()
+ {
+    let theme = theme_for(Interface::Glass).with_form_text(200);
+    let text = TextRenderer::load(&theme.fonts);
+    let vp = VolumePopup::new(&one_output(&[app("mpv", 8)]));
+    let (screen, taskbar_top) = (Rect::new(0, 0, 1280, 720), 676);
+    let tall = layout(
+        &vp,
+        &theme,
+        &text,
+        (1100, 1036),
+        Edge::Bottom,
+        Rect::new(0, 0, 1280, 1080),
+    );
+    let l = layout(
+        &vp,
+        &theme,
+        &text,
+        (1100, taskbar_top),
+        Edge::Bottom,
+        screen,
+    );
+    assert_eq!(
+        l.panel.bottom(),
+        taskbar_top,
+        "the panel ends on the taskbar"
+    );
+    assert!(l.panel.y >= 0, "and starts on the screen: {:?}", l.panel);
+    let (short, whole) = (col(&l, 0).track.bounds, col(&tall, 0).track.bounds);
+    assert_eq!(
+        short.height,
+        whole.height - (tall.panel.height - l.panel.height)
+    );
+    assert!(col(&l, 0).mute.bottom() <= col(&l, 0).rect.bottom());
+    assert!(l.settings.bottom() <= l.panel.bottom());
+    let from_top = layout(&vp, &theme, &text, (1100, 44), Edge::Top, screen);
+    assert_eq!(from_top.panel.y, 44, "under a top bar");
+    assert!(from_top.panel.bottom() <= 720, "{:?}", from_top.panel);
+}
+
 use crate::pins::fnv;
 
 /// Two programs with their output combos, the second muted, the focus ring on the first's thumb, at scale 1 and 2.

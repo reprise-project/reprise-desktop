@@ -563,7 +563,9 @@ impl AddWizard {
         };
         let lay = tilelist::layout(&self.list, self.list_rect(), cm);
         let slot = (lay.slots.iter()).find(|s| self.list.entries[s.entry] == Entry::Row(row));
-        slot.is_some_and(|s| self.page.fit.show(&mut self.page.form, s.rect))
+        slot.is_some_and(|s| {
+            (self.page.fit).show(&mut self.page.form, s.rect.intersect(&lay.inner))
+        })
     }
 
     pub fn access(&self, tree: &mut Tree, ctx: &Ctx) {

@@ -5,6 +5,7 @@ use crate::controls::peakmeter;
 use crate::flyout;
 use crate::metrics::ControlMetrics;
 use crate::raster::Rect;
+use crate::room;
 use crate::taskbar::Edge;
 use crate::text::{DialogFont, TextRenderer};
 use crate::theme::{TextUnits, Theme};
@@ -15,7 +16,7 @@ use super::{
     DIVIDER_GAP, Dir, FIELD_CHROME, FIELD_MIN_W, FIELD_W, ICON, LABEL_GAP, LABEL_W, LEVEL_Y,
     LINK_GAP, MARGIN, MAX_SHOWN, MEDIA_GAP, MEDIA_H, MEDIA_W, METER_GAP, MUTE_H, MUTE_W, MUTE_Y,
     NAME_Y, NowPlaying, Pick, ROW_H, SEP_GAP, SEP_H, STRIP_H, STRIP_MIN_W, THUMB_H, THUMB_WIDER,
-    TRACK_H, TRACK_Y, Transport, VolumePopup, input, output, settings,
+    TRACK_H, TRACK_LEAST, TRACK_Y, Transport, VolumePopup, input, output, settings,
 };
 
 #[derive(Clone, Debug)]
@@ -84,24 +85,27 @@ pub enum Hit {
     Outside,
 }
 
-/// A column's height: taller by the output combo's row when any column has one.
-fn column_h(vp: &VolumePopup, u: TextUnits) -> i32 {
+/// A column's height, its trackbar `given` shorter: taller by the output combo's row when any
+/// column has one.
+fn column_h(vp: &VolumePopup, u: TextUnits, given: i32) -> i32 {
     let devices = vp.columns.iter().any(|c| c.output.is_some());
-    u.len(COL_H) + i32::from(devices) * (u.len(DEVICE_GAP) + u.len(COMBO_H))
+    u.len(COL_H) - given + i32::from(devices) * (u.len(DEVICE_GAP) + u.len(COMBO_H))
 }
 
-/// A column's parts with its top-left at (`x`, `y`), its lengths grown by `u`. A program's output
-/// list opens above its combo, as wide as its widest row inside `bounds`, the screen.
+/// A column's parts with its top-left at (`x`, `y`), its lengths grown by `u` and its trackbar
+/// `given` shorter. A program's output list opens above its combo, as wide as its widest row
+/// inside `bounds`, the screen.
 pub(super) fn column_layout(
     col: &Column,
     cm: &ControlMetrics,
     u: TextUnits,
-    (x, y, h): (i32, i32, i32),
+    (x, y, h, given): (i32, i32, i32, i32),
     bounds: Rect,
     text: &TextRenderer,
     px: u32,
 ) -> ColumnLayout {
     let l = |v| u.len(v);
+    let mute_y = l(MUTE_Y) - given;
     let w = l(COL_W);
     let (thumb, k) = ((cm.vtrack_thumb + THUMB_WIDER, THUMB_H), u.small());
     let (meter_w, gap) = match col.meter {
@@ -110,8 +114,9 @@ pub(super) fn column_layout(
     };
     let track_w = k * trackbar::vertical_width(thumb.0);
     let track_x = x + (w - (track_w + gap + meter_w)) / 2;
+    let track_h = l(TRACK_H) - given;
     let track =
-        trackbar::layout_vertical_sized(&col.volume, track_x, y + l(TRACK_Y), l(TRACK_H), thumb, k);
+        trackbar::layout_vertical_sized(&col.volume, track_x, y + l(TRACK_Y), track_h, thumb, k);
     let meter = col.meter.map(|_| {
         let c = track.channel;
         Rect::new(track_x + track_w + gap, c.y, meter_w, c.height)
@@ -121,7 +126,7 @@ pub(super) fn column_layout(
         let inset = l(DEVICE_INSET);
         let field = Rect::new(
             x + inset,
-            y + l(MUTE_Y) + mh + l(DEVICE_GAP),
+            y + mute_y + mh + l(DEVICE_GAP),
             w - 2 * inset,
             l(COMBO_H),
         );
@@ -139,13 +144,14 @@ pub(super) fn column_layout(
         level: Rect::new(x, y + l(LEVEL_Y), w, l(ROW_H)),
         track,
         meter,
-        mute: Rect::new(x + (w - mw) / 2, y + l(MUTE_Y), mw, mh),
+        mute: Rect::new(x + (w - mw) / 2, y + mute_y, mw, mh),
         output,
     }
 }
 
 /// Lay the panel out with its edge nearest the taskbar centred on `anchor`, kept inside `bounds`.
-/// Lengths grow by `theme.text`.
+/// Lengths grow by `theme.text`; where the room between the anchor and the far edge of `bounds`
+/// is shorter than the panel, the trackbars give up height, down to half.
 pub fn layout(
     vp: &VolumePopup,
     theme: &Theme,
@@ -192,25 +198,35 @@ pub fn layout(
     let inner_w = strip_w.max(rows_w).max(player_w);
     let w = 2 * margin + inner_w;
     let bar_h = if scrolls { l(BAR_GAP) + cm.scroll } else { 0 };
-    let col_h = column_h(vp, u);
     let strip_h = if vp.playing.is_some() {
         l(SEP_GAP) + SEP_H + l(SEP_GAP) + l(STRIP_H)
     } else {
         0
     };
     let link_h = l(LINK_GAP) + l(ROW_H);
-    let h = margin
+    let rest = margin
         + l(COMBO_H)
         + l(COMBO_GAP)
         + l(COMBO_H)
         + l(SEP_GAP)
         + SEP_H
         + l(SEP_GAP)
-        + col_h
         + bar_h
         + strip_h
         + link_h
         + margin;
+    let space = match edge {
+        Edge::Bottom => anchor.1 - bounds.y,
+        Edge::Top => bounds.bottom() - anchor.1,
+        Edge::Left | Edge::Right => bounds.height,
+    };
+    let given = room::give(
+        rest + column_h(vp, u, 0) - space,
+        l(TRACK_H),
+        l(TRACK_LEAST),
+    );
+    let col_h = column_h(vp, u, given);
+    let h = rest + col_h;
     // Across the bar the near edge is on the anchor; along it the panel is
     // centred on the anchor, kept inside `bounds`.
     let centred_x = (anchor.0 - w / 2).min(bounds.right() - w).max(bounds.x);
@@ -242,7 +258,7 @@ pub fn layout(
                 Some(a) => (a >= vp.first && a < vp.first + MAX_SHOWN)
                     .then(|| px0 + (a - vp.first) as i32 * (col_w + gap)),
             };
-            at.map(|ax| column_layout(c, &cm, u, (ax, cy, col_h), bounds, text, px))
+            at.map(|ax| column_layout(c, &cm, u, (ax, cy, col_h, given), bounds, text, px))
         })
         .collect();
     let field = |fy: i32| Rect::new(fx, fy, field_w, combo_h);

@@ -31,8 +31,9 @@ pub struct FormScroll {
     head: &'static [&'static str],
     lay: Lay,
     /// Where the view starts down the client, and how far above the kept items' row it ends,
-    /// at 100%.
+    /// at 100%; `orb_top` stands for `top` while Back is the round Back button.
     top: i32,
+    orb_top: Option<i32>,
     gap: i32,
     /// How far the kept items moved from where `lay` put them, at 100%.
     pinned: (i32, i32),
@@ -53,6 +54,7 @@ impl FormScroll {
             head: &[],
             lay,
             top: 0,
+            orb_top: None,
             gap: BAND_GAP,
             pinned: (0, 0),
             client: (0, 0),
@@ -75,6 +77,20 @@ impl FormScroll {
     pub fn inset(mut self, top: i32, gap: i32) -> FormScroll {
         (self.top, self.gap) = (top, gap);
         self
+    }
+
+    /// With the round Back button the view starts `top` down the client instead, under the
+    /// taller header that look draws.
+    pub fn orb_inset(mut self, top: i32) -> FormScroll {
+        self.orb_top = Some(top);
+        self
+    }
+
+    fn top(&self, form: &Form) -> i32 {
+        match self.orb_top {
+            Some(top) if form.items.iter().any(|it| it.nav_back) => top,
+            _ => self.top,
+        }
     }
 
     /// Lays `form` out for `client` px at its last draw's text size and look, its notes wrapped
@@ -204,7 +220,8 @@ impl FormScroll {
         let room = (u.within(self.client.0), u.within(self.client.1));
         let kept = (form.items.iter()).filter(|it| self.pinned_item(it));
         let bottom = (kept.map(|it| it.rect.y).min()).map_or(room.1, |y| y - self.gap);
-        let bottom = bottom.max(self.top);
+        let view_top = self.top(form);
+        let bottom = bottom.max(view_top);
         let (left, top) = self.scroll.offset();
         let reach = (form.items.iter())
             .filter(|it| !self.keep.contains(&it.id))
@@ -213,7 +230,7 @@ impl FormScroll {
                 (right.max(r.right() + left), low.max(r.bottom() + top))
             });
         Frame {
-            inside: Rect::new(0, self.top, room.0, bottom - self.top),
+            inside: Rect::new(0, view_top, room.0, bottom - view_top),
             reach,
             bar: u.design(form.controls().scroll),
             edge: 0,
