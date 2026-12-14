@@ -1000,6 +1000,12 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>> ListView<R, C, S> {
         }
     }
 
+    /// Row `row` across the body, at its place under the current scroll.
+    pub fn row_rect(&self, lay: &Layout, row: usize) -> Rect {
+        let y = lay.body.y + self.slot_y(row, lay);
+        Rect::new(lay.body.x, y, lay.body.width, lay.row_h())
+    }
+
     /// Row `row`'s check box in control space: [`CHECK_X`] from the frame edge, [`CHECK_Y`] below the row top.
     pub fn check_rect(&self, lay: &Layout, row: usize) -> Rect {
         check_box(lay, self.slot_y(row, lay))
@@ -2054,7 +2060,8 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>> ListView<R, C, S> {
             if self.rows.greyed(i) {
                 o.set_disabled();
             }
-            let y = lay.body.y + self.slot_y(i, lay);
+            let row = self.row_rect(lay, i);
+            let y = row.y;
             let open = self.tree(i).and_then(|b| {
                 o.set_level(b.depth + 1);
                 b.open
@@ -2078,7 +2085,6 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>> ListView<R, C, S> {
                         access::row_bounds(lay.body, cell),
                     )
                 });
-            let row = Rect::new(lay.body.x, y, lay.body.width, lay.row_h());
             o.set_bounds(access::row_bounds(lay.body, row));
             let oid = tree.push(id, i, o);
             if let Some(t) = expander {

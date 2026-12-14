@@ -289,7 +289,8 @@ fn reader(rx: &Receiver<()>, post: &Post, own: Option<&str>) {
 }
 
 /// Follows logind's signals, and the Remote Desktop server's as its clients come and go and its
-/// desktop locks or unlocks, each on a thread of its own, posting a [`Msg::Changed`] for each change until the window is gone.
+/// desktop locks or unlocks, each on a thread of its own, posting a [`Msg::Changed`] for each
+/// change until the window is gone.
 pub fn follow(post: Post) {
     let remote = post.clone();
     std::thread::spawn(move || {

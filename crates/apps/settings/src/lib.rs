@@ -708,6 +708,9 @@ struct SettingsApp {
     /// The open page's row still has to be scrolled into view at the first
     /// [`SettingsApp::fit_window`], once text size and window size are known.
     reveal_due: bool,
+    /// A search picked a row of the open page's side list, which
+    /// [`SettingsApp::show_found_row`] shows at the next draw.
+    found_row_due: bool,
     /// The nav row's crumbs and the menus it opens, under a look whose glass runs under the
     /// client.
     nav: navhost::NavHost,
@@ -1159,6 +1162,7 @@ impl SettingsApp {
             text_size: 100,
             pending_focus: None,
             reveal_due: true,
+            found_row_due: false,
             nav: navhost::NavHost::default(),
         };
         app.saved_display_from_config();
@@ -1485,6 +1489,7 @@ impl App for SettingsApp {
         if win == repriseapp::MAIN {
             let moved = self.fit_window(ctx.size);
             self.take_pending_focus(moved);
+            self.show_found_row(ctx);
         }
         self.paint(win, c, ctx);
     }
