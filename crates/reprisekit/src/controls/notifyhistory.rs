@@ -40,6 +40,7 @@ use crate::controls::grouplist::{self, GroupList, ROW_H, Row, Shown};
 use crate::controls::infotip;
 use crate::controls::metrics::ControlMetrics;
 use crate::controls::scrollbar::RowBar;
+use crate::cues::Cues;
 use crate::flyout;
 use crate::look::widgets::{draw_button, draw_checkbox, draw_disabled_label, draw_focus_ring};
 use crate::pointer::{Interaction, Pointer};
@@ -143,6 +144,8 @@ pub struct History {
     /// The pointed notification's tip as last drawn, logical px: a click on it lands on its row.
     tip: Cell<Option<Rect>>,
     focus: Stop,
+    /// Opened by key it rings the list's row at once; opened by the pointer, from the first key.
+    pub cues: Cues,
 }
 
 /// The parts Tab walks, in order.
@@ -322,6 +325,7 @@ impl History {
             pointed: None,
             tip: Cell::new(None),
             focus: Stop::List,
+            cues: Cues::NONE,
         }
     }
 
@@ -558,6 +562,7 @@ impl History {
     }
 
     pub fn key(&mut self, key: Key) -> Event {
+        self.cues.key(false);
         match (key, self.focus()) {
             (Key::Escape, _) => return Event::Close,
             (Key::Tab { back }, _) => return self.tab(back),
@@ -886,7 +891,8 @@ pub fn draw(theme: &Theme, text: &TextRenderer, h: &History) -> Canvas {
     let ll = h.list_layout(&cm);
     let icons: Vec<Option<&Canvas>> = h.icons.iter().map(|i| i.as_deref()).collect();
     let shown = match h.focus() {
-        Stop::List => Shown::Cued,
+        Stop::List if h.cues.focus => Shown::Cued,
+        Stop::List => Shown::Focused,
         _ => Shown::Away,
     };
     grouplist::draw(&mut c, text, p, &h.list, &ll, &icons, shown, px);
@@ -1419,25 +1425,35 @@ mod tests {
     }
 
     #[test]
-    fn the_list_with_the_keyboard_and_nothing_picked_rings_its_first_row() {
+    fn the_list_with_the_keyboard_and_nothing_picked_rings_its_first_row_once_cued() {
         let theme = Theme::default();
         let text = TextRenderer::load(&theme.fonts);
         let cm = theme.controls();
         let mut h = History::new();
         h.set_entries(sample().entries);
         assert_eq!((h.focus(), h.list.selected), (Stop::List, None));
-        let listed = draw(&theme, &text, &h);
+        let by_pointer = draw(&theme, &text, &h);
+        h.cues = Cues::opened(true);
+        let by_key = draw(&theme, &text, &h);
         h.key(Key::Tab { back: true });
         let away = draw(&theme, &text, &h);
-        let differs = |r: Rect| {
-            (r.y..r.bottom()).any(|y| (r.x..r.right()).any(|x| listed.get(x, y) != away.get(x, y)))
+        let differs = |a: &Canvas, r: Rect| {
+            (r.y..r.bottom()).any(|y| (r.x..r.right()).any(|x| a.get(x, y) != away.get(x, y)))
         };
+        let first = h.row_rect(0, &cm).unwrap();
         assert!(
-            differs(h.row_rect(0, &cm).unwrap()),
-            "the first row is ringed"
+            !differs(&by_pointer, first),
+            "opened by the pointer, no row is ringed"
+        );
+        assert!(
+            differs(&by_key, first),
+            "opened by key, the first row is ringed"
         );
         for i in 1..h.list.rows.len() {
-            assert!(!differs(h.row_rect(i, &cm).unwrap()), "row {i} is not");
+            assert!(
+                !differs(&by_key, h.row_rect(i, &cm).unwrap()),
+                "row {i} is not"
+            );
         }
         h.key(Key::Tab { back: false });
         assert_eq!(h.key(Key::Down), Event::Redraw);
