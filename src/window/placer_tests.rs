@@ -379,6 +379,34 @@ fn a_client_that_takes_more_than_it_is_asked_hears_the_ask_once() {
 }
 
 #[test]
+fn windows_wider_than_their_room_that_draw_their_minimum_settle_in_one_pass() {
+    let mut h = Harness::new();
+    let a = h.output("A-1", 1920, 1080);
+    let b = h.output("B-1", 1920, 1080);
+    let mut c = h.connect();
+    let ts = [(1930, 100), (1930, 200)].map(|(x, y)| {
+        let t = h.open_toplevel(&mut c, "test.app", |t| t.set_min_size(1940, 600));
+        h.roundtrip(&mut c);
+        h.resize_self(&mut c, t, 1940, 600);
+        h.state.move_to(t.id, x, y);
+        h.roundtrip(&mut c);
+        // Wider than A-1's room at their minimum, they draw at it whatever they are asked.
+        c.side.shells[t.shell].floor = (1940, 600);
+        t
+    });
+    h.pointer_to(500.0, 500.0);
+    unplug(&mut h, &mut c, &b);
+    let area = h.state.usable_area(Some(&a));
+    let held = |h: &Harness| ts.iter().all(|&t| frame(h, t).right() == area.right());
+    assert!(held(&h), "their right edges meet A-1's work area's");
+    assert_apart(&h, &ts);
+    plug(&mut h, &mut c, "Z-1", (1920, 1080), Some((-1920, 0)));
+    assert_eq!(h.state.usable_area(Some(&a)), area, "A-1's work area stays");
+    assert!(held(&h), "no window hangs further onto Z-1");
+    assert_apart(&h, &ts);
+}
+
+#[test]
 fn windows_of_an_unplugged_screen_stay_where_the_pointer_was_when_it_went() {
     let mut h = Harness::new();
     let a = h.output("A-1", 1920, 1080);
