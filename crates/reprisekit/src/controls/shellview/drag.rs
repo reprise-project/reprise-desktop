@@ -144,7 +144,7 @@ fn grid_drag_image(
             Mode::Tiles => shellgrid::draw_tile,
             _ => shellgrid::draw_thumb,
         };
-        let unselected = (false, false);
+        let unselected = (None, false);
         draw(
             &mut c,
             text,

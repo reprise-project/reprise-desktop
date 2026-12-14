@@ -1281,6 +1281,26 @@ fn at_200_percent_the_glass_mute_buttons_speaker_grows_with_the_button() {
     );
 }
 
+/// A Glass column's icon is 32 px at 100% text and 64 px at 200%, centred over its title.
+#[test]
+fn at_200_percent_the_glass_column_icons_grow_with_the_text() {
+    const EXPECTED: [(u32, i32); 2] = [(100, 32), (200, 64)];
+    let m = dressed();
+    for (pct, side) in EXPECTED {
+        let theme = theme_for(Interface::Glass).with_text_size(pct);
+        assert_eq!(icon_px(theme.text), side, "{pct}%");
+        let (w, h) = m.size(&theme);
+        let l = lay_in(&m, &theme, Rect::new(0, 0, w, h));
+        for i in 0..3 {
+            let c = col(&l, i);
+            let icon = c.icon.expect("an icon");
+            assert_eq!((icon.width, icon.height), (side, side), "{pct}% {i}");
+            assert_eq!(icon.x + side / 2, c.rect.x + c.rect.width / 2, "{pct}% {i}");
+            assert!(icon.bottom() <= c.title.y, "{pct}% {i}: over the title");
+        }
+    }
+}
+
 #[test]
 fn glass_wraps_a_long_title_on_two_rows_and_tips_it_whole_once_cut() {
     let theme = theme_for(Interface::Glass);
