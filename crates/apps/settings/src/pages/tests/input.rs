@@ -492,7 +492,7 @@ fn the_shortcuts_page_geometry() {
             ..reprisekit::controls::metrics::ControlMetrics::CLASSIC
         };
         let mut full = new_shortcut_list();
-        fill_shortcuts(&mut full, &Settings::default(), &|a| a.into());
+        fill_shortcuts(&mut full, &Settings::default(), &[], &|a| a.into());
         fit_shortcut_columns(&mut full, &cm, shortcuts(Area::MIN));
         assert_eq!(full.columns[1].width, action);
         let lay = listview::layout(&full, shortcuts(Area::MIN), &cm);
@@ -631,7 +631,7 @@ fn the_shortcut_list_shows_key_caps_and_the_actions_plain_name() {
         ],
         ..Settings::default()
     };
-    fill_shortcuts(&mut lv, &s, &|a| a.into());
+    fill_shortcuts(&mut lv, &s, &[], &|a| a.into());
     assert_eq!(lv.rows.len(), 3);
     assert_eq!(lv.rows[0].cells, vec!["Super+Enter", "Terminal"]);
     assert_eq!(lv.rows[1].cells, vec!["Super+T", "Run foot"]);
@@ -648,7 +648,7 @@ fn program_rows_follow_the_binds() {
         "[[global_shortcuts]]\napp = \"t\"\nid = \"talk\"\ndescription = \"Hold to talk\"\nkeys = \"\"\n[portal]\nshortcuts_denied = [\"n\"]\n",
     );
     let mut l = new_shortcut_list();
-    fill_shortcuts(&mut l, &s, &|a| {
+    fill_shortcuts(&mut l, &s, &[], &|a| {
         if a == "t" { "Taltos".into() } else { a.into() }
     });
     let n = s.shortcuts.len();

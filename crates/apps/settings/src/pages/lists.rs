@@ -1,9 +1,10 @@
 //! The Startup, Shortcuts and App Permissions lists.
 
 use super::{COLUMNS, PERMISSION_COLUMNS, SHORTCUT_COLUMNS};
-use crate::model::{Label, Settings};
+use crate::model::{Label, Settings, Shortcut};
 use reprisefs::autostart::Entry;
 use reprisekit::controls::form;
+use reprisekit::controls::hotkey::Chord;
 use reprisekit::controls::listview::{self, Column, IconRows, ListView, Row, Rows};
 use reprisekit::look::Paint;
 use reprisekit::raster::{Canvas, Rect};
@@ -77,19 +78,35 @@ pub fn fit_shortcut_columns(
 
 /// Refill `lv` from `s` in [`crate::model::row`]'s order, keys by [`crate::model::chord_text`]:
 /// the desktop's binds by [`crate::model::action_text`], each program shortcut as
-/// "Program: description", then each program refused one. `name` gives a
-/// program's name for its app id.
-pub fn fill_shortcuts(lv: &mut ListView<IconRows>, s: &Settings, name: &dyn Fn(&str) -> String) {
+/// "Program: description", then each program refused one. A row on a chord in `held`, which
+/// the desktop takes first, says what takes it. `name` gives a program's name for its app id.
+pub fn fill_shortcuts(
+    lv: &mut ListView<IconRows>,
+    s: &Settings,
+    held: &[Shortcut],
+    name: &dyn Fn(&str) -> String,
+) {
     let row = |keys: String, what: String| Row {
         icon: None,
         cells: vec![keys, what],
     };
+    let taken = |keys: &str, what: String| {
+        let by = Chord::parse(keys).and_then(|chord| {
+            (held.iter()).find(|h| Chord::parse(&h.keys).is_some_and(|c| c.same(&chord)))
+        });
+        match by {
+            Some(h) => tr!("pages-lists-taken", action = what, by = h.action.as_str()),
+            None => what,
+        }
+    };
     let binds = s.shortcuts.iter().map(|sc| {
         let command = (sc.action == "spawn").then_some(sc.command.as_str());
-        row(
-            crate::model::chord_text(&sc.keys),
-            crate::model::action_text(&sc.action, command),
-        )
+        let what = crate::model::action_text(&sc.action, command);
+        let what = match sc.action == repriseconf::keybind::NONE {
+            true => what,
+            false => taken(&sc.keys, what),
+        };
+        row(crate::model::chord_text(&sc.keys), what)
     });
     let programs = s.programs.iter().map(|p| {
         let keys = if p.keys.is_empty() {
@@ -97,7 +114,10 @@ pub fn fill_shortcuts(lv: &mut ListView<IconRows>, s: &Settings, name: &dyn Fn(&
         } else {
             crate::model::chord_text(&p.keys)
         };
-        row(keys, crate::model::program_text(p, &name(&p.app)))
+        row(
+            keys,
+            taken(&p.keys, crate::model::program_text(p, &name(&p.app))),
+        )
     });
     let denied = (s.denied.iter()).map(|app| {
         row(

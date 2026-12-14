@@ -379,8 +379,8 @@ impl SettingsApp {
         }
         if keys.contains(&model::KEYBINDS) {
             self.want.shortcuts = model::default_shortcuts();
-            self.fill_shortcuts();
         }
+        self.fill_shortcuts();
         self.config_changed();
         pages::write(&mut self.sheet, &self.want, &self.xkb, &self.system_layout);
         if p == Page::Appearance || self.want.mode != mode {

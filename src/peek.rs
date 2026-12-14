@@ -481,18 +481,13 @@ pub(crate) fn take_sheet(state: &mut State, w: WindowId) {
     }
     let sheet = state.sheet_of(w);
     let ms = fade_ms(state).0;
-    if state.peek.fades.set_sheet(w, sheet, now(), ms) {
+    if state
+        .peek
+        .fades
+        .set_sheet(w, sheet, crate::animclock::now(), ms)
+    {
         watch(state);
     }
-}
-
-/// The time a fade starts or turns at: `Instant::now()`, or a test's fixed instant.
-fn now() -> Instant {
-    #[cfg(test)]
-    if let Some(t) = tests::NOW.get() {
-        return t;
-    }
-    Instant::now()
 }
 
 fn disarm(state: &mut State) {
@@ -583,7 +578,10 @@ fn hide_one(state: &mut State, w: WindowId, at_once: bool) {
         let was = state.scene.outputs_of(tree);
         let kind = state.sheet_of(w);
         let ms = if at_once { (0, 0) } else { fade_ms(state) };
-        state.peek.fades.set(w, true, kind, now(), ms);
+        state
+            .peek
+            .fades
+            .set(w, true, kind, crate::animclock::now(), ms);
         // A sheet the switch from another target left at rest (`put_back`) is
         // drawn already, unless the new target draws another kind.
         let rest = state.peek.pose(w).is_some_and(Pose::rest);
@@ -634,7 +632,7 @@ fn apply(state: &mut State, undo: Undo) {
 /// window back to its own form unless the running peek (switched to a new
 /// target) keeps it hidden: `hide_all` turns its content off again next.
 fn put_back(state: &mut State, restore: &[(WindowId, bool)]) {
-    let (now, ms) = (now(), fade_ms(state));
+    let (now, ms) = (crate::animclock::now(), fade_ms(state));
     for &(w, enabled) in restore {
         let stays = stays_hidden(state, w);
         if !stays {
@@ -1098,16 +1096,11 @@ mod tests {
         );
     }
 
-    thread_local! {
-        /// The instant `now()` gives while set.
-        pub(super) static NOW: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
-    }
-
     /// Every peek fade run to its end; the fades after it start there.
     fn settle(h: &mut crate::harness::Harness) {
-        let end = NOW.get().unwrap_or_else(Instant::now) + Duration::from_secs(1);
+        let end = crate::animclock::now() + Duration::from_secs(1);
         crate::animclock::step(&mut h.state, end);
-        NOW.set(Some(end));
+        crate::animclock::hold_clock_at(end);
     }
 
     /// `w`'s sheet, whether glass blurs what lies behind it, and whether it casts a shadow.
@@ -1259,7 +1252,7 @@ mod tests {
         let mut t = Instant::now();
         for (what, go) in [("enter", key_down as fn(&mut State)), ("leave", key_up)] {
             t += Duration::from_secs(2);
-            NOW.set(Some(t));
+            crate::animclock::hold_clock_at(t);
             go(&mut h.state);
             let end = t + Duration::from_secs(1);
             crate::animclock::assert_steps_until(&mut h.state, Anim::PeekFade, &["TEST-1"], t, end);
@@ -1342,7 +1335,7 @@ mod tests {
         let (mut h, _c, _, above) = stacked_sheets();
         let t0 = Instant::now();
         let mid = t0 + Duration::from_millis(u64::from(FADE_IN_MS / 4));
-        NOW.set(Some(t0));
+        crate::animclock::hold_clock_at(t0);
         key_down(&mut h.state);
         crate::animclock::step(&mut h.state, mid);
         let k = h.state.peek.pose(above).expect("a fade").k;
@@ -1355,9 +1348,9 @@ mod tests {
             h.state.scene.enabled(content),
             "the content fades, not gone"
         );
-        NOW.set(Some(mid));
+        crate::animclock::hold_clock_at(mid);
         key_up(&mut h.state);
-        NOW.set(None);
+        crate::animclock::release_clock();
         let back = h.state.peek.pose(above).expect("fading back");
         assert!(!back.hidden);
         assert_eq!(back.k, k, "from where it got to, not from the end");
@@ -1383,9 +1376,9 @@ mod tests {
         ] {
             // Past the settled end of the last fade.
             t0 += Duration::from_secs(2);
-            NOW.set(Some(t0));
+            crate::animclock::hold_clock_at(t0);
             arm(&mut h.state, target);
-            NOW.set(None);
+            crate::animclock::release_clock();
             crate::animclock::step(&mut h.state, at(t0, FADE_IN_MS / 2));
             let p = h.state.peek.pose(third).expect("hidden");
             assert!(p.rest(), "{target:?}: stays hidden throughout");

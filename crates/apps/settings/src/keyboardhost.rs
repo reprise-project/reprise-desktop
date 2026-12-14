@@ -9,16 +9,34 @@ use reprisekit::tr;
 
 impl SettingsApp {
     pub(crate) fn fill_shortcuts(&mut self) {
+        let held = self.desktop_keys();
         let names = &self.app_names;
-        pages::fill_shortcuts(&mut self.shortcuts, &self.want, &|app| {
+        pages::fill_shortcuts(&mut self.shortcuts, &self.want, &held, &|app| {
             names.get(app).cloned().unwrap_or_else(|| app.to_string())
         });
         pages::show_keys(&mut self.sheet, &self.want.shortcuts);
     }
 
+    /// The High Contrast and MouseKeys shortcuts while they are on, which the desktop takes
+    /// before any bind, each under the text that names it.
+    pub(crate) fn desktop_keys(&self) -> Vec<model::Shortcut> {
+        let high_contrast = self.want.high_contrast_shortcut.then(|| {
+            let what = tr!("keyboardhost-high-contrast", page = Page::TextKeys.label());
+            model::Shortcut::new("Super+Alt+h", &what, "")
+        });
+        // Num Lock with Shift is Pointer_EnableKeys under the keypad:pointerkeys option.
+        let mouse_keys = self.want.key_shortcuts.then(|| {
+            let what = tr!("keyboardhost-mouse-keys", page = Page::TextKeys.label());
+            ["Alt+Shift+Num_Lock", "Alt+Shift+Pointer_EnableKeys"]
+                .map(|keys| model::Shortcut::new(keys, &what, ""))
+        });
+        (high_contrast.into_iter())
+            .chain(mouse_keys.into_iter().flatten())
+            .collect()
+    }
+
     /// Every key taken but `row`'s; a program's is under its list text so the conflict note names
-    /// it, as are the High Contrast and MouseKeys shortcuts while they are on, which the desktop
-    /// takes before any bind.
+    /// it, as are the [`Self::desktop_keys`].
     pub(crate) fn taken_keys(&self, row: Option<model::Row>) -> Vec<model::Shortcut> {
         let binds = (self.want.shortcuts.iter().enumerate())
             .filter(|(i, _)| row != Some(model::Row::Bind(*i)))
@@ -34,19 +52,7 @@ impl SettingsApp {
             .map(|(_, p)| {
                 model::Shortcut::new(&p.keys, &model::program_text(p, &name(&p.app)), "")
             });
-        let high_contrast = self.want.high_contrast_shortcut.then(|| {
-            let what = tr!("keyboardhost-high-contrast", page = Page::TextKeys.label());
-            model::Shortcut::new("Super+Alt+h", &what, "")
-        });
-        // Num Lock with Shift is Pointer_EnableKeys under the keypad:pointerkeys option.
-        let mouse_keys = self.want.key_shortcuts.then(|| {
-            let what = tr!("keyboardhost-mouse-keys", page = Page::TextKeys.label());
-            ["Alt+Shift+Num_Lock", "Alt+Shift+Pointer_EnableKeys"]
-                .map(|keys| model::Shortcut::new(keys, &what, ""))
-        });
-        (binds.chain(programs).chain(high_contrast))
-            .chain(mouse_keys.into_iter().flatten())
-            .collect()
+        (binds.chain(programs).chain(self.desktop_keys())).collect()
     }
 
     pub(crate) fn open_shortcut(&mut self, row: Option<usize>) {
