@@ -10,9 +10,9 @@ use crate::ops::{self, DropOp};
 use crate::progress::{self, Clock, Decision, Meter, Phase, Snapshot, Totals};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 pub type ShortcutText = Box<dyn Fn(&str) -> Option<String> + Send>;
@@ -195,18 +195,25 @@ impl PutJob {
         let (tx, events) = mpsc::channel();
         let wake = Arc::new(wake);
         let ended = Arc::new(AtomicBool::new(false));
-        let (watch_tx, watch_wake) = (tx.clone(), wake.clone());
+        let failures = Arc::new(Failures {
+            tx: tx.clone(),
+            ended: ended.clone(),
+            give_up: Arc::default(),
+        });
+        let (watch_tx, watch_wake, give_up) = (tx.clone(), wake.clone(), failures.give_up.clone());
         progress::watch(&meter, &ended, deadline, clock, "put", move |m| {
+            let mut give_up = give_up.lock().unwrap_or_else(PoisonError::into_inner);
             let error = ops::PutError::NotResponding;
             let _ = watch_tx.send(match m.phase() {
                 Phase::Finishing => PutEvent::Unflushed { error },
                 _ => PutEvent::Failed {
                     index: m.at(),
                     error,
-                    merged: false,
+                    merged: give_up.merged,
                 },
             });
             let _ = watch_tx.send(PutEvent::Finished);
+            give_up.sent = true;
             (*watch_wake)();
         });
         let m = meter.clone();
@@ -271,7 +278,7 @@ impl PutJob {
                     m.set_current(it.src.file_name().unwrap_or(it.display_name.as_ref()));
                     wrote |= writes(it, &dir);
                     let declined = std::rc::Rc::new(std::cell::Cell::new(false));
-                    let ask = entry_ask(it, index, &m, &tx, &wake, &declined);
+                    let ask = entry_ask(it, index, &m, &failures, &wake, &declined);
                     let r = progress::asking_entries(ask, || {
                         progress::metered(&m, || {
                             ops::put_in_until(
@@ -330,10 +337,11 @@ impl PutJob {
                         },
                     };
                     let failed = matches!(ev, PutEvent::Failed { .. });
-                    if failed {
-                        m.ask();
-                    }
-                    if tx.send(ev).is_err() {
+                    let sent = match failed {
+                        true => failures.send(ev, &m),
+                        false => tx.send(ev).is_ok(),
+                    };
+                    if !sent {
                         ended.store(true, Ordering::Release);
                         return;
                     }
@@ -434,7 +442,8 @@ impl PutJob {
     }
 
     /// What landed after the job finished: the item its watch gave up on as not responding,
-    /// whose stuck call returned having landed it after all. Read until the job
+    /// whose stuck call returned having landed it after all, or a merge's failure after part of it
+    /// merged (`merged`, nothing else is sent once the job finished). Read until the job
     /// [`Self::settled`]; once it has, this holds the last of them.
     pub fn late(&mut self) -> Vec<PutEvent> {
         match self.finished {
@@ -476,6 +485,42 @@ impl Drop for PutJob {
     }
 }
 
+/// Sends a put thread's [`PutEvent::Failed`]s. Once the watch gave up on the job
+/// ([`progress::watch`] sets `ended`) only whether a merge merged part goes on: in the watch's
+/// give-up while it is still to go, else as a late failure after its [`PutEvent::Finished`]. The
+/// watch holds `give_up` through its give-up.
+struct Failures {
+    tx: mpsc::Sender<PutEvent>,
+    ended: Arc<AtomicBool>,
+    give_up: Arc<Mutex<GiveUp>>,
+}
+
+#[derive(Default)]
+struct GiveUp {
+    sent: bool,
+    /// A merge failed after part of it merged once the job ended, before the give-up went.
+    merged: bool,
+}
+
+impl Failures {
+    /// Puts `m` in its asking state and sends `failed`; false when the job ended or its host let
+    /// go of it.
+    fn send(&self, failed: PutEvent, m: &Meter) -> bool {
+        let mut give_up = self.give_up.lock().unwrap_or_else(PoisonError::into_inner);
+        if !self.ended.load(Ordering::Acquire) {
+            m.ask();
+            return self.tx.send(failed).is_ok();
+        }
+        if let PutEvent::Failed { merged: true, .. } = failed {
+            match give_up.sent {
+                true => drop(self.tx.send(failed)),
+                false => give_up.merged = true,
+            }
+        }
+        false
+    }
+}
+
 /// For a copy, or a move to another drive, in a job that asks, the question about an entry of a
 /// folder that failed: the host hears it as a failure of item `index` naming the entry, and the
 /// folder copy goes on as it answers. A move then removes only what it copied.
@@ -483,29 +528,29 @@ fn entry_ask<W: Fn() + Send + Sync + 'static>(
     it: &PutItem,
     index: usize,
     m: &Arc<Meter>,
-    tx: &mpsc::Sender<PutEvent>,
+    failures: &Arc<Failures>,
     wake: &Arc<W>,
     declined: &std::rc::Rc<std::cell::Cell<bool>>,
 ) -> Option<progress::EntryAsk> {
     if it.op == DropOp::Shortcut || it.is_app || !m.asks() {
         return None;
     }
-    let (src, m, tx, wake) = (it.src.clone(), m.clone(), tx.clone(), wake.clone());
+    let (src, m, failures, wake) = (it.src.clone(), m.clone(), failures.clone(), wake.clone());
     let declined = declined.clone();
     Some(Box::new(move |from: &Path, e| {
         let under = from.strip_prefix(&src).unwrap_or(from);
         let error = ops::PutError::Io(ops::in_tree(under, e));
-        m.ask();
-        let d = match tx.send(PutEvent::Failed {
+        let failed = PutEvent::Failed {
             index,
             error,
             merged: false,
-        }) {
-            Ok(()) => {
+        };
+        let d = match failures.send(failed, &m) {
+            true => {
                 (*wake)();
                 m.decision()
             }
-            Err(_) => Decision::Abort,
+            false => Decision::Abort,
         };
         if matches!(d, Decision::Abort | Decision::Pending) {
             declined.set(true);
@@ -917,6 +962,11 @@ mod tests {
     fn a_copy_or_a_move_asks_about_a_file_inside_and_a_shortcut_does_not() {
         let src = PathBuf::from("/src");
         let (tx, _rx) = channel();
+        let tx = Arc::new(Failures {
+            tx,
+            ended: Arc::default(),
+            give_up: Arc::default(),
+        });
         let m = Arc::new(Meter::default());
         m.ask_on_failure();
         let wake = Arc::new(|| {});
@@ -1225,6 +1275,78 @@ mod tests {
         };
         assert_eq!(after_one, (true, vec!["a.txt".to_string()]));
         assert_eq!(fail_at("a.txt"), Some((false, Vec::new())));
+    }
+
+    #[test]
+    fn a_merge_failing_after_the_watch_gave_up_tells_in_the_give_up_that_part_merged() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = tempfile::tempdir().unwrap();
+        let (src, dest) = (t.path().join("src"), t.path().join("dest"));
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::create_dir_all(dest.join("src")).unwrap();
+        for name in ["a.txt", "b.txt"] {
+            std::fs::write(src.join(name), name).unwrap();
+        }
+        let locked = src.join("b.txt");
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+        if std::fs::File::open(&locked).is_ok() {
+            return;
+        }
+        let it = PutItem {
+            replace: Some(crate::replace::Replacing {
+                seen: crate::replace::Seen::of(&dest.join("src"))
+                    .expect("the folder to merge into"),
+                ..Default::default()
+            }),
+            ..item(src.clone(), DropOp::Copy)
+        };
+        let meter: Arc<Meter> = Arc::default();
+        let (give_up, merged) = (progress::give_up_key(&meter), dest.join("src/a.txt"));
+        crate::testfs::dead::hold("give up", &give_up);
+        crate::testfs::dead::hold("rename", &merged);
+        let (wtx, woke) = channel();
+        let mut job = PutJob::start_until(
+            vec![it],
+            dest.clone(),
+            Vec::new(),
+            meter,
+            Duration::from_millis(300),
+            Clock::Real,
+            move || {
+                let _ = wtx.send(());
+            },
+        );
+        crate::testfs::dead::reached_soon("give up", &give_up);
+        crate::testfs::dead::let_go("rename", &merged);
+        let until = std::time::Instant::now() + Duration::from_secs(5);
+        while !job.settled() {
+            let left = until.saturating_duration_since(std::time::Instant::now());
+            woke.recv_timeout(left)
+                .expect("a wake as the thread returns");
+        }
+        crate::testfs::dead::let_go("give up", &give_up);
+        let mut got = Vec::new();
+        while !job.is_finished() {
+            woke.recv_timeout(Duration::from_secs(5)).expect("a wake");
+            got.extend(job.poll());
+        }
+        got.extend(job.late());
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(
+            matches!(
+                got.as_slice(),
+                [
+                    PutEvent::Failed {
+                        index: 0,
+                        error: ops::PutError::NotResponding,
+                        merged: true,
+                    },
+                    PutEvent::Finished,
+                ]
+            ),
+            "only the watch's give-up is heard, saying part merged: {got:?}"
+        );
+        assert_eq!(tree(&dest.join("src")), ["a.txt"], "what merged stays");
     }
 
     /// The paths under `dir`, sorted, links not followed.

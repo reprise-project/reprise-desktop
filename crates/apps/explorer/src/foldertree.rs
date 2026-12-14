@@ -462,24 +462,43 @@ pub fn fill(
     let Some(node) = tree.node(&path) else {
         return false;
     };
-    let known: Vec<&Place> = read_children(node, places).collect();
+    let held: Vec<(&Place, Held)> = held_children(node, places).collect();
     let specials = crate::place::user_dirs().special_folders();
     let kids = read_kids(
         &places[node.id as usize],
         inp,
-        &known,
+        &held,
         (places.px, icons.scale()),
         &specials,
     );
     fill_with(tree, places, path, kids, inp, icons)
 }
 
-/// The places of `node`'s children whose own children were read, which a new read of `node`
-/// passes to [`read_kids`] as known: every other child is asked for its + again.
-pub fn read_children<'a>(node: &'a Node, places: &'a [Place]) -> impl Iterator<Item = &'a Place> {
-    (node.children.iter())
-        .filter(|c| !c.children.is_empty())
-        .map(|c| &places[c.id as usize])
+/// What a node shows of a child it holds, for [`read_kids`].
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Held {
+    /// Its children were read.
+    Read,
+    /// It shows a + unread.
+    Plus,
+    /// It shows no +: it held no folder when last asked or read.
+    Bare,
+}
+
+/// The places of `node`'s children with what the node shows of each, which a new read of `node`
+/// passes to [`read_kids`].
+pub fn held_children<'a>(
+    node: &'a Node,
+    places: &'a [Place],
+) -> impl Iterator<Item = (&'a Place, Held)> {
+    (node.children.iter()).map(|c| {
+        let held = match (c.children.is_empty(), c.has_children) {
+            (false, _) => Held::Read,
+            (true, true) => Held::Plus,
+            (true, false) => Held::Bare,
+        };
+        (&places[c.id as usize], held)
+    })
 }
 
 /// The children of the places a walk fills ([`to_fill`]), read ahead for [`follow_with`].
@@ -491,13 +510,15 @@ pub type Chain = Vec<(Place, Kids)>;
 pub type Kids = Vec<(String, Place, Option<bool>, Own)>;
 
 /// The file system half of [`fill`]: `place`'s children with their own icons (icon files decoded
-/// at `art`, logical px and scale), their icons among `specials` or a drive's kind's, and for
-/// those not in `known` whether they hold a folder. A host reads them off its loop for
+/// at `art`, logical px and scale), their icons among `specials` or a drive's kind's, and whether
+/// each child holds a folder. Of the children the node holds (`held`, from [`held_children`]), a
+/// read one keeps its +, and a mount point without one is read for it: it answered when opened,
+/// while one never opened shows its + unread ([`opens`]). A host reads them off its loop for
 /// [`follow_with`].
 pub fn read_kids(
     place: &Place,
     inp: &Inputs,
-    known: &[&Place],
+    held: &[(&Place, Held)],
     art: (i32, i32),
     specials: &[(PathBuf, &str)],
 ) -> Kids {
@@ -522,12 +543,15 @@ pub fn read_kids(
             // The listing is in hand, so each folder's + is known without a read.
             let entries = archive_entries(file, inp).unwrap_or_default();
             let holders = archive_holders(&entries, inner, inp.show_hidden);
-            let known: HashSet<&Place> = known.iter().copied().collect();
+            let read: HashSet<&Place> = (held.iter())
+                .filter(|(_, h)| *h == Held::Read)
+                .map(|(p, _)| *p)
+                .collect();
             return (archive_subfolders(&entries, inner, inp.show_hidden))
                 .map(|(name, inner)| {
                     let opens = holders.contains(&inner);
                     let p = Place::Archive(file.clone(), inner);
-                    let opens = (!known.contains(&p)).then_some(opens);
+                    let opens = (!read.contains(&p)).then_some(opens);
                     let own = Own::read(&p, inp, art, specials);
                     (name, p, opens, own)
                 })
@@ -539,10 +563,16 @@ pub fn read_kids(
                 .map(|(n, p)| (n, p, None)),
         ),
     }
-    let known: HashSet<&Place> = known.iter().copied().collect();
+    let held: HashMap<&Place, Held> = held.iter().copied().collect();
     kids.into_iter()
         .map(|(label, p, drive)| {
-            let opens = (!known.contains(&&p)).then(|| opens(&p, inp));
+            let opens = match (held.get(&p), p.path()) {
+                (Some(Held::Read), _) => None,
+                (Some(Held::Bare), Some(dir)) if mounted(&dir, inp) => {
+                    Some(has_subfolder(&dir, inp))
+                }
+                _ => Some(opens(&p, inp)),
+            };
             let own = match drive {
                 Some(k) => Own::Named(vec![k.icon().to_string()]),
                 None => Own::read(&p, inp, art, specials),
@@ -552,17 +582,18 @@ pub fn read_kids(
         .collect()
 }
 
-/// Whether `p`'s node shows a +. A drive's or other mount point's is shown unread: one that never
-/// answers would hold up its siblings, and opening an empty one drops the +. A phone not mounted
-/// holds nothing until it mounts.
+/// Whether `p`'s node shows a +. A drive's or other mount point's is shown unread: one that never answers
+/// would hold up its siblings, and opening an empty one drops the +. A phone not mounted holds
+/// nothing until it mounts.
 fn opens(p: &Place, inp: &Inputs) -> bool {
     *p != Place::RecycleBin
         && !matches!(p, Place::Network(_) | Place::Device { .. })
-        && p.path().is_none_or(|dir| {
-            inp.drive_mounts.contains(&dir)
-                || reprisefs::listing::is_mount_root(&dir)
-                || has_subfolder(&dir, inp)
-        })
+        && p.path()
+            .is_none_or(|dir| mounted(&dir, inp) || has_subfolder(&dir, inp))
+}
+
+fn mounted(dir: &Path, inp: &Inputs) -> bool {
+    inp.drive_mounts.iter().any(|m| m.as_path() == dir) || reprisefs::listing::is_mount_root(dir)
 }
 
 /// [`fill`] with the node's children already read: true when one wears its own or a
@@ -1453,6 +1484,77 @@ mod tests {
             })
             .collect();
         assert_eq!(worn, [["drive-harddisk"], ["drive-removable-media"]]);
+    }
+
+    #[test]
+    fn an_opened_empty_drive_shows_a_plus_on_a_reread_only_once_it_holds_a_folder() {
+        let disk = tempfile::tempdir().expect("a temp drive");
+        let drive = Drive {
+            mount: disk.path().to_path_buf(),
+            device: "/dev/sdb1".into(),
+            fs: "ext4".into(),
+            label: None,
+            removable: true,
+            optical: false,
+            total: 1,
+            free: 1,
+            used: 0,
+            twin: false,
+        };
+        let volumes = Snapshot::default();
+        let mounts = [disk.path().to_path_buf()];
+        let inp = Inputs {
+            show_hidden: false,
+            drives: std::slice::from_ref(&drive),
+            volumes: &volumes,
+            shares: &[],
+            drive_mounts: &mounts,
+            portable: &[],
+            archives: None,
+        };
+        let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
+        let mut tree = TreeView::default();
+        let mut places = Places::default();
+        build(&mut tree, &mut places, &mut icons);
+        fill(&mut tree, &mut places, vec![0], &inp, &mut icons);
+        let computer = path_of(&tree, &places, &Place::Computer, &mounts).expect("Computer's node");
+        fill(&mut tree, &mut places, computer.clone(), &inp, &mut icons);
+        let here = Place::Folder(disk.path().to_path_buf());
+        let plus = |tree: &TreeView, places: &Places| {
+            let at = child_index(tree, places, &computer, &here)?;
+            tree.node(&[computer.as_slice(), &[at]].concat())
+                .map(|n| n.has_children)
+        };
+        assert_eq!(plus(&tree, &places), Some(true), "a drive shows a + unread");
+
+        let at = child_index(&tree, &places, &computer, &here).expect("the drive's node");
+        fill(
+            &mut tree,
+            &mut places,
+            [computer.as_slice(), &[at]].concat(),
+            &inp,
+            &mut icons,
+        );
+        assert_eq!(
+            plus(&tree, &places),
+            Some(false),
+            "opening the empty drive drops its +"
+        );
+
+        fill(&mut tree, &mut places, computer.clone(), &inp, &mut icons);
+        assert_eq!(
+            plus(&tree, &places),
+            Some(false),
+            "a reread of Computer keeps the + off"
+        );
+
+        std::fs::create_dir(disk.path().join("new")).expect("a folder on the drive");
+        fill(&mut tree, &mut places, computer.clone(), &inp, &mut icons);
+        assert_eq!(
+            plus(&tree, &places),
+            Some(true),
+            "a reread of Computer gives the + back once the drive holds a folder"
+        );
     }
 
     /// Re-reading an open folder keeps what was open below it and the selection on its node, when a new sibling sorts ahead of both.

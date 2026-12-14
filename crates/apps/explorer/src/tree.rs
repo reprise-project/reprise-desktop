@@ -190,20 +190,24 @@ impl Explorer {
         path: &[usize],
         place: Place,
     ) -> impl FnOnce() -> Kids + Send + 'static {
-        let known: Vec<Place> = tree
+        let held: Vec<(Place, foldertree::Held)> = tree
             .node(path)
-            .map(|n| foldertree::read_children(n, places).cloned().collect())
+            .map(|n| {
+                foldertree::held_children(n, places)
+                    .map(|(p, h)| (p.clone(), h))
+                    .collect()
+            })
             .unwrap_or_default();
         let world = foldertree::World {
             targets_only: places.targets_only,
             ..self.tree_world()
         };
         move || {
-            let known: Vec<&Place> = known.iter().collect();
+            let held: Vec<(&Place, foldertree::Held)> = held.iter().map(|(p, h)| (p, *h)).collect();
             foldertree::read_kids(
                 &place,
                 &world.inputs(),
-                &known,
+                &held,
                 (world.px, world.scale),
                 &world.specials,
             )

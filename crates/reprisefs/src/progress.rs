@@ -545,6 +545,8 @@ pub(crate) fn watch(
                 {
                     continue;
                 }
+                #[cfg(test)]
+                crate::testfs::dead::at("give up", &give_up_key(&m));
                 m.cancel();
                 log::warn!("reprisefs: a {job} stood still past its deadline; giving up");
                 give_up(&m);
@@ -554,6 +556,13 @@ pub(crate) fn watch(
     if let Err(e) = spawned {
         log::warn!("reprisefs: no watch on a {job}: {e}");
     }
+}
+
+/// The path a test holds [`watch`] at with `dead::hold("give up", ..)`: after it claimed the
+/// job's end, before it cancels the job.
+#[cfg(test)]
+pub(crate) fn give_up_key(m: &Arc<Meter>) -> PathBuf {
+    PathBuf::from(format!("meter-{:p}", Arc::as_ptr(m)))
 }
 
 /// [`watch`]'s memory of the last step it saw and when, and when the flush it is in began.
