@@ -3973,7 +3973,7 @@ impl App for Lazy {
         ex.main_size = ctx.size;
         ex.status.grip = !ctx.maximized;
         ex.tree.inactive = ex.focus != Focus::Tree || !ex.keyboard;
-        ex.sv.inactive = ex.focus != Focus::View;
+        ex.sv.inactive = ex.focus != Focus::View || !ex.keyboard;
         // Thumbnails follow the view's scroll and size, which every frame shows.
         ex.request_thumbs(ctx);
         window::draw(ex, c, ctx);

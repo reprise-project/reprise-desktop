@@ -1013,6 +1013,7 @@ fn page_explorer(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
         multi.click_at(r, background, ctrl, from);
         multi.motion(text, px, r, to.0, to.1);
     }
+    multi.hold_list_keys();
     draw_dialog(&mut c, &multi, 7140);
     let folder_dlg = dialog_in(filedlg::DlgMode::Folder, "Select Folder", false, true);
     draw_dialog(&mut c, &folder_dlg, 7600);

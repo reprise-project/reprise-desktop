@@ -1914,3 +1914,33 @@ fn follow_scrolls_sideways_to_a_deep_selected_folder() {
         );
     }
 }
+
+/// A tree without the focus greys its pick to the face colour, unless the scheme's face is its
+/// window colour: there the pick keeps the highlight.
+#[test]
+fn an_inactive_pick_keeps_the_highlight_where_the_face_is_the_window() {
+    let text = TextRenderer::load(&FontConfig::default());
+    let mut tv = TreeView::new(vec![Node::new("Desktop", false)], Style::Classic);
+    tv.selected = Some(vec![0]);
+    tv.inactive = true;
+    let r = Rect::new(0, 0, 200, 60);
+    let lay = layout(&tv, &text, 11, r, &ControlMetrics::CLASSIC);
+    for (name, lit) in [
+        ("High Contrast Black", true),
+        ("High Contrast White", true),
+        ("Reprise Standard", false),
+    ] {
+        let cs = crate::schemes::scheme(name).expect("a scheme");
+        let mut c = Canvas::new(200, 60);
+        draw(&mut c, &text, &classic_paint(&cs, 1), &tv, &lay, None, 11);
+        let fill = match lit {
+            true => cs.hilight,
+            false => cs.button_face,
+        };
+        assert_eq!(
+            c.get(lay.body.x + 76, lay.body.y + 8),
+            fill.argb(),
+            "{name}"
+        );
+    }
+}

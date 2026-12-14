@@ -92,6 +92,7 @@ fn the_band_in_the_list_is_drawn_as_pinned() {
         d.click_at(R, BACKGROUND, Mods::default(), corner);
         let a = lay.cells[1];
         drag_to(&mut d, (a.x + 6, a.y + 3));
+        d.hold_list_keys();
         let mut c = Canvas::new((CLIENT.0 * s) as u32, (CLIENT.1 * s) as u32);
         d.draw(
             &mut c,

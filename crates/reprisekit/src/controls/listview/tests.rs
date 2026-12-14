@@ -2991,3 +2991,37 @@ fn dark_glass_lightens_a_greyed_row_on_its_selection_box() {
     }
     crate::pins::check("controls/listview_glass_greyed_on_selection", &got);
 }
+
+/// Without the keyboard a pick greys to the face colour, unless the scheme's face is its window
+/// colour: there it keeps the highlight.
+#[test]
+fn an_inactive_pick_keeps_the_highlight_where_the_face_is_the_window() {
+    let text = TextRenderer::load(&FontConfig::default());
+    let mut lv = view(2);
+    lv.inactive = true;
+    let r = Rect::new(0, 0, 300, 100);
+    let lay = layout(&lv, r, &ControlMetrics::CLASSIC);
+    lv.select(Some(0), &lay);
+    for (name, lit) in [
+        ("High Contrast Black", true),
+        ("High Contrast White", true),
+        ("Reprise Standard", false),
+    ] {
+        let cs = crate::schemes::scheme(name).expect("a scheme");
+        let mut c = Canvas::new(300, 100);
+        draw(&mut c, &text, &classic_paint(&cs, 1), &lv, &lay, None, 11);
+        let row = Rect::new(lay.body.x, lay.body.y, lay.body.width, lay.row_h());
+        let has = |color: Color| {
+            (row.y..row.bottom()).any(|y| (row.x..row.right()).any(|x| c.get(x, y) == color.argb()))
+        };
+        let (fill, ink) = match lit {
+            true => (cs.hilight, cs.hilight_text),
+            false => (cs.button_face, cs.button_text),
+        };
+        assert!(has(fill), "{name}: the pick's fill");
+        assert!(has(ink), "{name}: the pick's ink");
+        if !lit {
+            assert!(!has(cs.hilight), "{name}: no highlight");
+        }
+    }
+}

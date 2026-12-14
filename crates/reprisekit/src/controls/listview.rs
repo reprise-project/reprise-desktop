@@ -1676,9 +1676,10 @@ fn draw_rows<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>>(
     }
 }
 
-/// A Classic selection's fill and ink: the face colour while the list lacks the keyboard.
+/// A Classic selection's fill and ink: the face colour while the list lacks the keyboard, unless
+/// the face is the window colour (High Contrast), where the face would hide the selection.
 pub(crate) fn sel_colors(cs: &ColorScheme, unfocused: bool) -> (Color, Color) {
-    match unfocused {
+    match unfocused && cs.button_face != cs.window {
         true => (cs.button_face, cs.button_text),
         false => (cs.hilight, cs.hilight_text),
     }
