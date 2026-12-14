@@ -14,7 +14,7 @@ use crate::window::WindowId;
 impl State {
     pub fn glow_to_hot(&mut self, w: WindowId) {
         let (fade_in, fade_out) = self.config.effects.hover_ms();
-        let now = Instant::now();
+        let now = crate::animclock::now();
         let Some(win) = self.win_mut(w) else {
             return;
         };
@@ -27,7 +27,7 @@ impl State {
     }
 
     fn watch_window(&mut self, w: WindowId) {
-        let now = Instant::now();
+        let now = crate::animclock::now();
         let settled = self
             .win(w)
             .is_none_or(|x| x.glow.iter().all(|g| g.settled(now)));
@@ -39,7 +39,7 @@ impl State {
     }
 
     pub fn watch_bar(&mut self, tree: TreeId) {
-        let now = Instant::now();
+        let now = crate::animclock::now();
         let fading = self.bar(tree).is_some_and(|b| !b.start_glow.settled(now));
         if !fading || self.fading_bars.contains(&tree) {
             return;

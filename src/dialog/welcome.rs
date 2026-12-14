@@ -257,12 +257,9 @@ impl Welcome {
         let mut form = powerbox::form(&fields, measure, px, u, scale);
         if let Some(old) = &self.classic {
             form.carry(&old.form);
-            // A focused Restart Into... or Install updates that went takes the focus with it.
+            // The list takes the focus from a focused button or check box that went.
             if old.form.focus().is_some() && form.focus().is_none() {
                 form.focus_id(powerbox::CHOICE);
-                if form.focus().is_none() {
-                    form.focus_id(powerbox::CANCEL);
-                }
             }
         }
         powerbox::sync(&mut form, &fields.choices);
