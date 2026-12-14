@@ -1248,13 +1248,9 @@ pub fn draw_focused(
         // The drop target wins over the ring on a row that is both.
         let ringed = ringed == Some(i) && !drop;
         if selected || drop {
-            // Without focus the pick reads in the face colour with no ring; a drop target (always focused while dragging) never dims.
+            // Without focus the pick takes the list view's inactive colours with no ring; a drop target (always focused while dragging) never dims.
             let unfocused = tv.inactive && selected && !drop;
-            let (fill, ink) = if unfocused {
-                (cs.button_face, cs.button_text)
-            } else {
-                (cs.hilight, cs.hilight_text)
-            };
+            let (fill, ink) = crate::controls::listview::sel_colors(cs, unfocused);
             let hl = band();
             bc.fill_rect(hl, fill);
             text.pinned(shown.lang)

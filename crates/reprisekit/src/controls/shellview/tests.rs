@@ -3131,3 +3131,37 @@ fn inactive_selection_pin() {
     }
     crate::pins::check("shellview/inactive_selection", &got);
 }
+
+/// A view without the keyboard greys its pick to the face colour, unless the scheme's face is its
+/// window colour: there the label and a thumbnail's ring keep the highlight.
+#[test]
+fn an_inactive_view_keeps_the_highlight_where_the_face_is_the_window() {
+    let (text, px) = rend();
+    for mode in [Mode::List, Mode::Thumbnails] {
+        let mut sv = iconed(2, mode);
+        sv.selection.set_only(Some(0));
+        sv.inactive = true;
+        let r = Rect::new(0, 0, 600, 300);
+        let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
+        let label = label_rect(&sv, &lay, 0, &text, px);
+        for (name, lit) in [
+            ("High Contrast Black", true),
+            ("High Contrast White", true),
+            ("Reprise Standard", false),
+        ] {
+            let cs = crate::schemes::scheme(name).expect("a scheme");
+            let mut c = Canvas::new(r.width as u32, r.height as u32);
+            draw(&mut c, &text, &classic_paint(&cs, 1), &sv, &lay, None, px);
+            let fill = match lit {
+                true => cs.hilight,
+                false => cs.button_face,
+            };
+            assert_eq!(c.get(label.x, label.y), fill.argb(), "{name} {mode:?}");
+            if mode == Mode::Thumbnails {
+                let f = shellgrid::thumb_frame(lay.cells[0]);
+                let ring = c.get(f.x - 1, f.y + f.height / 2);
+                assert_eq!(ring, fill.argb(), "{name}: the ring");
+            }
+        }
+    }
+}

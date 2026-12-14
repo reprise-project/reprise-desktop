@@ -433,6 +433,7 @@ fn the_menus_and_the_rename_box_are_drawn_as_pinned() {
         let mut d = multi(DlgMode::Open, false);
         d.focus = Focus::Shell;
         d.click(R, entry_hit(1), Mods::default());
+        d.hold_list_keys();
         d.shortcut(R, keysym::MENU, false, false, false);
         got.push((format!("item menu {s}"), fnv(&shot(&d))));
         d.right_click(R, Some(Hit::Shell(shellview::Hit::Background)), (300, 200));

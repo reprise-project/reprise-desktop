@@ -1270,6 +1270,53 @@ fn a_classic_file_list_greys_its_selection_while_the_folders_tree_holds_the_keyb
     );
 }
 
+/// With the whole window inactive the file list greys its selection, as the Folders tree does.
+#[test]
+fn a_classic_file_list_greys_its_selection_while_its_window_is_inactive() {
+    let mut ctx = test_ctx();
+    let dir = tempfile::tempdir().expect("a temp dir");
+    std::fs::write(dir.path().join("a.txt"), "a").expect("write");
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.sv.set_mode(shellview::Mode::Details);
+    ex.sv.selection.set_only(Some(0));
+    let view = ex.layout(&ctx).view;
+    let mut app = Lazy {
+        start: Start {
+            place: ex.place.clone(),
+            dir: None,
+            select: Vec::new(),
+            alone: None,
+            connect: None,
+            search: None,
+            tabs: None,
+        },
+        inner: Some(ex),
+        units: TextUnits::ONE,
+    };
+    let cs = ctx.theme.colors.clone();
+    let lit = |app: &mut Lazy, ctx: &Ctx| {
+        let mut c = Canvas::with_scale(ctx.size.0 as u32, ctx.size.1 as u32, 1);
+        app.draw(MAIN, &mut c, ctx);
+        let view = c.copy_rect(view);
+        view.pixels
+            .iter()
+            .filter(|&&px| px == cs.hilight.argb())
+            .count()
+    };
+    app.event(MAIN, Event::Focus(true), &mut ctx);
+    app.inner.as_mut().unwrap().focus = Focus::View;
+    assert!(
+        lit(&mut app, &ctx) > 0,
+        "the selection is filled with the highlight in the active window"
+    );
+    app.event(MAIN, Event::Focus(false), &mut ctx);
+    assert_eq!(
+        lit(&mut app, &ctx),
+        0,
+        "the selection drops the highlight once the window is inactive"
+    );
+}
+
 /// Opened from the keyboard, the file list rings its first item at once; either way the first
 /// arrow selects that item.
 #[test]

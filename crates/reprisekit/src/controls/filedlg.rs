@@ -685,6 +685,7 @@ impl FileDlg {
             shell: ShellView {
                 mode: Mode::List,
                 sort: Some((0, true)),
+                inactive: true,
                 ..Default::default()
             },
             filename: TextEdit::new("", false),
@@ -1347,17 +1348,18 @@ impl FileDlg {
 
     /// While the file list holds the dialog's keyboard it is on an entry (the first, left
     /// unselected, when none is focused) and its focus rectangle shows there; elsewhere the
-    /// list shows none. A host calls it after each event, a listing on its own; whether either
-    /// changed.
+    /// list shows none and greys its selection. A host calls it after each event, a listing on
+    /// its own; whether any of it changed.
     pub fn hold_list_keys(&mut self) -> bool {
         let held = self.focus == Focus::Shell;
         let sv = &mut self.shell;
-        let before = (sv.selection.focus, sv.focus_ring);
+        let before = (sv.selection.focus, sv.focus_ring, sv.inactive);
         if held {
             sv.selection.enter(sv.entries.len());
         }
         sv.focus_ring = held;
-        before != (sv.selection.focus, sv.focus_ring)
+        sv.inactive = !held;
+        before != (sv.selection.focus, sv.focus_ring, sv.inactive)
     }
 
     /// The rename box while it is open, else the field with the focus: File name, or under
