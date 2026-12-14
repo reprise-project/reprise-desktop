@@ -530,6 +530,7 @@ pages-lists-allowed = Allowed
 pages-lists-denied = Denied
 pages-lists-loading = Loading...
 pages-lists-not-allowed = { $name }: not allowed
+pages-lists-taken = { $action } (taken by { $by })
 
 ## pages/login.rs
 pages-login-not-running = Not running

@@ -34,14 +34,19 @@ impl DynamicLauncher {
     ) -> zbus::fdo::Result<(u32, crate::Results)> {
         let asker = self.frontend.check(&hdr).await?;
         let ask = Ask::from_call(name, &icon_v, &options);
-        let parent =
-            crate::dialog::Parent::resolve(&self.frontend, &self.link, &handle, &parent_window)
-                .await;
-        let (id, shown, owner) = (app_id.clone(), ask.clone(), parent.handle.clone());
-        let out = crate::with_request(server, &handle, &asker, &app_id, None, move |cancel| {
-            let who = crate::permit::who(&crate::remotedesktop::display_name(&id));
-            access::ask(&input(&who, owner, &shown), cancel)
-        })
+        let (id, shown) = (app_id.clone(), ask.clone());
+        let owner = (&self.link, parent_window.as_str());
+        let out = crate::with_owned_request(
+            server,
+            &handle,
+            &asker,
+            &app_id,
+            owner,
+            move |parent, cancel| {
+                let who = crate::permit::who(&crate::remotedesktop::display_name(&id));
+                access::ask(&input(&who, parent, &shown), cancel)
+            },
+        )
         .await?;
         let (code, results) = reply(&out, &ask, &icon_v);
         log::info!(
@@ -402,5 +407,66 @@ mod tests {
             !own_program("reprise-gone", false, false),
             "no desktop entry"
         );
+    }
+
+    #[test]
+    fn a_close_while_an_x11_parent_is_exported_lands_on_the_request() {
+        use crate::inputlink::tests::{fake_compositor, link_on, request};
+        let Some(bus) = crate::lockmode::tests::bus() else {
+            eprintln!("no dbus-daemon; skipped");
+            return;
+        };
+        let (ours, mut theirs) = std::os::unix::net::UnixStream::pair().unwrap();
+        let (exporting, exported) = std::sync::mpsc::channel();
+        // Takes the export and never answers it, so the call waits out its export.
+        std::thread::spawn(move || {
+            let input = fake_compositor(&mut theirs, 2, 14);
+            while let Ok((object, opcode, _)) = request(&mut theirs) {
+                if (object, opcode) == (input, 14) {
+                    let _ = exporting.send(());
+                }
+            }
+        });
+        zbus::block_on(async {
+            let (client, portal) = crate::tests::portal_with(&bus, |frontend| DynamicLauncher {
+                frontend,
+                link: Some(link_on(ours)),
+            })
+            .await;
+            let sender = client.unique_name().unwrap().trim_start_matches(':');
+            let handle = format!("{}{}/l", crate::REQUEST_PREFIX, sender.replace('.', "_"));
+            let path = ObjectPath::try_from(handle.as_str()).unwrap();
+            let none: HashMap<&str, Variant<'_>> = HashMap::new();
+            let body = (
+                path,
+                "org.example.App",
+                "x11:3a00007",
+                "Maps",
+                serialized(b"\x89PNG"),
+                none,
+            );
+            let call = crate::tests::call_portal(
+                &client,
+                &portal,
+                "DynamicLauncher",
+                "PrepareInstall",
+                &body,
+            );
+            let close = async {
+                let wait = std::time::Duration::from_secs(5);
+                let asked = blocking::unblock(move || exported.recv_timeout(wait)).await;
+                asked.expect("the parent is exported");
+                crate::tests::close_request(&client, &portal, &handle).await
+            };
+            let (reply, closed) = futures_lite::future::zip(call, close).await;
+            assert!(
+                closed.is_ok(),
+                "the Close lands on the served request: {closed:?}"
+            );
+            let (code, results): (u32, HashMap<String, zbus::zvariant::OwnedVariant>) =
+                reply.unwrap().body().deserialize().unwrap();
+            assert_eq!(code, crate::RESPONSE_CANCELLED);
+            assert!(results.is_empty(), "no name or icon from a closed box");
+        });
     }
 }

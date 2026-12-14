@@ -143,3 +143,32 @@ fn super_shift_d_presses_no_access_key_on_the_shortcuts_page() {
     a.event(MAIN, Event::Key(d), &mut ctx);
     assert!(a.shortcut.is_some(), "Shift+D presses A&dd...");
 }
+
+#[test]
+fn a_bind_on_the_high_contrast_chord_says_what_takes_it_while_that_shortcut_is_on() {
+    let path = tmp("shortcut-high-contrast").join("config.toml");
+    std::fs::write(
+        &path,
+        "[accessibility]\nhigh_contrast_shortcut = true\n\n\
+         [[keybinds]]\nkeys = \"Super+Alt+h\"\naction = \"explorer\"\n",
+    )
+    .unwrap();
+    let mut a = SettingsApp::open(path, "us".into());
+    let what = |a: &SettingsApp| a.shortcuts.rows[row_of(a, "Super+Alt+h")].cells[1].clone();
+    assert_eq!(
+        what(&a),
+        "Explorer (taken by High Contrast on and off, set on Text and Keys)"
+    );
+    let p = Page::TextKeys.index();
+    let id = "high_contrast_shortcut";
+    a.sheet.pages[p].set_check(id, false);
+    a.sheet_event(propsheet::Event::Page(p, form::Event::Changed(id)));
+    assert_eq!(what(&a), "Explorer", "the shortcut is off");
+    a.sheet.pages[p].set_check(id, true);
+    a.sheet_event(propsheet::Event::Page(p, form::Event::Changed(id)));
+    assert_eq!(
+        what(&a),
+        "Explorer (taken by High Contrast on and off, set on Text and Keys)",
+        "turning it on marks the bind"
+    );
+}

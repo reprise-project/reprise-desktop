@@ -1108,7 +1108,7 @@ fn render_the_pages() {
          [portal]\nshortcuts_denied = [\"org.example.Notes\"]\n",
     );
     let mut sc = new_shortcut_list();
-    fill_shortcuts(&mut sc, &keyboard, &|a| {
+    fill_shortcuts(&mut sc, &keyboard, &[], &|a| {
         a.strip_prefix("org.example.").unwrap_or(a).into()
     });
     let n = keyboard.shortcuts.len();

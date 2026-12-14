@@ -102,7 +102,11 @@ impl SettingsApp {
                 // Only the control just worked is read back: reading all would write clamped values for keys the control cannot show.
                 let from = self.want.interface.clone();
                 let from_style = self.want.glass_style.clone();
+                let held = self.desktop_keys();
                 pages::read_one(&self.sheet, id, &mut self.want);
+                if self.desktop_keys() != held {
+                    self.fill_shortcuts();
+                }
                 if self.want.interface != from {
                     self.interface_moved(&from);
                 }

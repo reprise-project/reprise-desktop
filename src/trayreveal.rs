@@ -172,7 +172,7 @@ fn set(state: &mut State, tree: TreeId, open: bool) {
     } else {
         state.config.effects.motion_ms(SLIDE_MS)
     };
-    let now = Instant::now();
+    let now = crate::animclock::now();
     let Some(bar) = state.bar_mut(tree) else {
         return;
     };
@@ -187,7 +187,7 @@ fn set(state: &mut State, tree: TreeId, open: bool) {
 /// Shut every open run at once: the bar moved, or the session locked.
 pub fn collapse_all(state: &mut State) {
     let trees: Vec<TreeId> = (state.bars.iter())
-        .filter(|b| b.tray_open || b.tray_reveal.x(Instant::now()) != 0)
+        .filter(|b| b.tray_open || b.tray_reveal.x(crate::animclock::now()) != 0)
         .map(|b| b.tree)
         .collect();
     for tree in trees {
@@ -360,7 +360,7 @@ pub fn keys_gone(state: &mut State, tree: TreeId) {
 /// Whether `bar` must stay shown under auto-hide: its run is open or
 /// still moving.
 pub fn holds(bar: &Bar) -> bool {
-    bar.tray_open || !bar.tray_reveal.settled(Instant::now())
+    bar.tray_open || !bar.tray_reveal.settled(crate::animclock::now())
 }
 
 /// Whether a step redraws a bar whose run is `slide` and was last drawn
@@ -708,24 +708,38 @@ mod tests {
     }
 
     #[test]
-    fn an_opening_run_steps_on_its_bars_frames_until_it_settles() {
+    fn an_opening_run_steps_on_its_bars_frames_on_the_animation_clock_until_it_settles() {
         let (mut h, tree) = hidden_two();
+        // A minute off the wall clock, so a read of the wall clock shows.
+        crate::animclock::hold_clock_at(Instant::now() + Duration::from_secs(60));
         let (x, y) = arrow(&h, tree);
         h.click(x, y);
         assert!(open(&h, tree));
+        let drawn = |h: &Harness| h.state.bar(tree).expect("bar").tray_reveal_drawn;
+        let full = h.state.bar(tree).expect("bar").layout.run_width;
+        assert!(full > 0, "two hidden icons make a run");
         crate::backend::take_asks();
-        crate::animclock::step(&mut h.state, Instant::now());
+        crate::animclock::pass(u64::from(SLIDE_MS) / 2);
+        crate::animclock::step(&mut h.state, crate::animclock::now());
         assert_eq!(
             crate::backend::take_asked_outputs(),
             ["TEST-1"],
             "a frame asks the next"
         );
-        // Its bar draws the run at the wall clock's time, so the end is waited for.
-        h.until("the run settles", |s| {
-            !s.anim_clock.running(Anim::TrayReveal)
-        });
+        assert!(
+            0 < drawn(&h) && drawn(&h) < full,
+            "the bar draws the run partway at half its time: {} of {full}",
+            drawn(&h)
+        );
+        crate::animclock::pass(u64::from(SLIDE_MS) / 2);
+        crate::animclock::step(&mut h.state, crate::animclock::now());
+        assert!(
+            !h.state.anim_clock.running(Anim::TrayReveal),
+            "the run settles at its end"
+        );
+        assert_eq!(drawn(&h), full, "the bar draws the whole run at its end");
         crate::backend::take_asks();
-        crate::animclock::step(&mut h.state, Instant::now());
+        crate::animclock::step(&mut h.state, crate::animclock::now());
         assert_eq!(
             crate::backend::take_asks(),
             [],

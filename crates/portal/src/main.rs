@@ -551,25 +551,10 @@ impl<'a> Served<'a> {
     }
 }
 
-/// Run `dialog` with the `Request` at `handle` served, for a call with nothing to await
-/// before its box; see [`Served`].
-pub(crate) async fn with_request<T: Send + 'static>(
-    server: &zbus::ObjectServer,
-    handle: &ObjectPath<'_>,
-    asker: &Caller,
-    app_id: &str,
-    session: Option<(&Sessions, &str)>,
-    dialog: impl FnOnce(Arc<AtomicBool>) -> T + Send + 'static,
-) -> zbus::fdo::Result<T> {
-    let request = Served::new(server, handle, asker, app_id).await?;
-    let out = request.run(session, dialog).await;
-    request.end().await;
-    Ok(out)
-}
-
-/// [`with_request`] for a box owned by `parent_window`, resolved ([`dialog::Parent`]) with the
-/// Request served so a Close during an `x11:` export lands; `dialog` gets the handle it imports.
-/// A request closed by then answers `T::default()` without the box.
+/// Run `dialog`, a box owned by `parent_window`, with the `Request` at `handle` served
+/// ([`Served`]). The parent resolves ([`dialog::Parent`]) once it is served, so a Close during an
+/// `x11:` export lands; `dialog` gets the handle it imports. A request closed by then answers
+/// `T::default()` without the box.
 pub(crate) async fn with_owned_request<T: Default + Send + 'static>(
     server: &zbus::ObjectServer,
     handle: &ObjectPath<'_>,
@@ -1894,6 +1879,20 @@ fn main() {
 mod tests {
     use super::*;
 
+    /// Run `dialog` with the `Request` at `handle` served, as a call's box runs.
+    async fn with_request<T: Send + 'static>(
+        server: &zbus::ObjectServer,
+        handle: &ObjectPath<'_>,
+        asker: &Caller,
+        session: Option<(&Sessions, &str)>,
+        dialog: impl FnOnce(Arc<AtomicBool>) -> T + Send + 'static,
+    ) -> zbus::fdo::Result<T> {
+        let request = Served::new(server, handle, asker, "").await?;
+        let out = request.run(session, dialog).await;
+        request.end().await;
+        Ok(out)
+    }
+
     fn at(name: &str, x: i32, y: i32) -> wayland::OutputInfo {
         wayland::OutputInfo {
             name: name.into(),
@@ -2373,21 +2372,14 @@ mod tests {
             let handle = ObjectPath::try_from(format!("{REQUEST_PREFIX}1_1/t")).unwrap();
             let shown = Arc::new(AtomicBool::new(false));
             let up = shown.clone();
-            let dialog = with_request(
-                portal.object_server(),
-                &handle,
-                &asker,
-                "",
-                None,
-                move |c| {
-                    up.store(true, Ordering::SeqCst);
-                    let end = std::time::Instant::now() + reprisebus::testbus::REPLY;
-                    while !c.load(Ordering::SeqCst) && std::time::Instant::now() < end {
-                        std::thread::sleep(std::time::Duration::from_millis(5));
-                    }
-                    c.load(Ordering::SeqCst)
-                },
-            );
+            let dialog = with_request(portal.object_server(), &handle, &asker, None, move |c| {
+                up.store(true, Ordering::SeqCst);
+                let end = std::time::Instant::now() + reprisebus::testbus::REPLY;
+                while !c.load(Ordering::SeqCst) && std::time::Instant::now() < end {
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                }
+                c.load(Ordering::SeqCst)
+            });
             let leave = async {
                 while !shown.load(Ordering::SeqCst) {
                     async_io::Timer::after(std::time::Duration::from_millis(5)).await;
@@ -2554,21 +2546,14 @@ mod tests {
                 let (up, server, sessions, key) =
                     (up.clone(), portal.object_server(), &sessions, &key);
                 async move {
-                    with_request(
-                        server,
-                        &handle,
-                        asker,
-                        "",
-                        Some((sessions, key)),
-                        move |c| {
-                            up.fetch_add(1, Ordering::SeqCst);
-                            let end = std::time::Instant::now() + reprisebus::testbus::REPLY;
-                            while !c.load(Ordering::SeqCst) && std::time::Instant::now() < end {
-                                std::thread::sleep(std::time::Duration::from_millis(5));
-                            }
-                            c.load(Ordering::SeqCst)
-                        },
-                    )
+                    with_request(server, &handle, asker, Some((sessions, key)), move |c| {
+                        up.fetch_add(1, Ordering::SeqCst);
+                        let end = std::time::Instant::now() + reprisebus::testbus::REPLY;
+                        while !c.load(Ordering::SeqCst) && std::time::Instant::now() < end {
+                            std::thread::sleep(std::time::Duration::from_millis(5));
+                        }
+                        c.load(Ordering::SeqCst)
+                    })
                     .await
                     .unwrap()
                 }

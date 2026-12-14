@@ -117,7 +117,7 @@ impl State {
         let p = self.bar_placement(&bar.output);
         let chevron = crate::tray::chevron_shown(self);
         let hide_offer = crate::tray::drag::offers_hide(self, bar);
-        let now = Instant::now();
+        let now = crate::animclock::now();
         let reveal = bar.tray_reveal.x(now).max(0);
         let hidden = crate::trayreveal::hidden(self);
         let revealed = crate::trayreveal::cells(

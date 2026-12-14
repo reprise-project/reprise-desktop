@@ -136,6 +136,18 @@ pub fn hold_clock() {
     CLOCK.set(Some(Instant::now()));
 }
 
+/// Holds [`now`] at `t` on this thread.
+#[cfg(test)]
+pub fn hold_clock_at(t: Instant) {
+    CLOCK.set(Some(t));
+}
+
+/// Lets [`now`] run with the wall clock again.
+#[cfg(test)]
+pub fn release_clock() {
+    CLOCK.set(None);
+}
+
 /// Moves the held clock on by `ms`.
 #[cfg(test)]
 pub fn pass(ms: u64) {
