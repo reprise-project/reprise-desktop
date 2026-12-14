@@ -44,11 +44,13 @@ const MAX_EVENT: usize = 4096;
 const MAX_PATH: usize = 1024;
 const MAX_SENDERS: usize = 64;
 
-/// A focused object's extents, in its window's coordinates, and its program.
+/// A focused object's extents, in its window's coordinates, its program, and when its focus
+/// event came.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Heard {
     pub who: Who,
     pub rect: Rect,
+    pub at: Instant,
 }
 
 /// A sender's pid and where its window coordinates start.
@@ -123,9 +125,15 @@ fn listen(tx: channel::Sender<Heard>) -> Option<Listener> {
     let (stop, stopped) = async_channel::bounded::<()>(1);
     let run = move || {
         let work = async {
+            let mut failed = 0u32;
             loop {
-                if let Err(e) = connect_and_follow(&tx).await {
-                    log::info!("magnifier: AT-SPI focus: {e}; trying again");
+                match connect_and_follow(&tx).await {
+                    Ok(()) => failed = 0,
+                    Err(e) => {
+                        let level = retry_level(failed);
+                        log::log!(level, "magnifier: AT-SPI focus: {e}; trying again");
+                        failed = failed.saturating_add(1);
+                    }
                 }
                 async_io::Timer::after(RETRY).await;
             }
@@ -143,6 +151,14 @@ fn listen(tx: channel::Sender<Heard>) -> Option<Listener> {
             log::warn!("magnifier: AT-SPI focus: no thread: {e}");
             None
         }
+    }
+}
+
+/// The level a failed connect logs at after `failed` failures in a row: only the first is told.
+fn retry_level(failed: u32) -> log::Level {
+    match failed {
+        0 => log::Level::Info,
+        _ => log::Level::Debug,
     }
 }
 
@@ -186,7 +202,11 @@ async fn follow(conn: &zbus::Connection, post: impl Fn(Heard) -> bool) -> zbus::
                 .and_then(|(sender, path)| limiter.heard(&sender, path, Instant::now())),
             Step::Read(Some(done)) => {
                 if let (Some(who), Some(rect)) = (done.who, done.rect)
-                    && !post(Heard { who, rect })
+                    && !post(Heard {
+                        who,
+                        rect,
+                        at: done.heard,
+                    })
                 {
                     return Ok(());
                 }
@@ -237,12 +257,14 @@ fn focused(msg: &zbus::Message) -> Option<(String, String)> {
     gained.then(|| (sender, path.to_owned()))
 }
 
-/// A read of one sender's focused object, to start no earlier than `not_before`.
+/// A read of one sender's focused object, whose focus event came at `heard`, to start no earlier
+/// than `not_before`.
 #[derive(Debug, PartialEq, Eq)]
 struct Read {
     sender: String,
     path: String,
     who: Option<Who>,
+    heard: Instant,
     not_before: Instant,
 }
 
@@ -251,6 +273,7 @@ struct Done {
     sender: String,
     who: Option<Who>,
     rect: Option<Rect>,
+    heard: Instant,
 }
 
 async fn extents(conn: &zbus::Connection, dbus: &zbus::fdo::DBusProxy<'_>, r: Read) -> Done {
@@ -291,6 +314,7 @@ async fn extents(conn: &zbus::Connection, dbus: &zbus::fdo::DBusProxy<'_>, r: Re
         sender: r.sender,
         who,
         rect,
+        heard: r.heard,
     }
 }
 
@@ -324,7 +348,7 @@ struct Limiter {
 struct Sender {
     who: Option<Who>,
     busy: bool,
-    waiting: Option<String>,
+    waiting: Option<(String, Instant)>,
     last: Option<Instant>,
 }
 
@@ -339,10 +363,10 @@ impl Limiter {
         }
         let s = self.senders.entry(sender.to_owned()).or_default();
         if s.busy {
-            s.waiting = Some(path);
+            s.waiting = Some((path, now));
             return None;
         }
-        Some(s.start(sender, path, now))
+        Some(s.start(sender, path, now, now))
     }
 
     /// `sender`'s read ended, its program learned or not: the read of a focus heard meanwhile.
@@ -350,13 +374,13 @@ impl Limiter {
         let s = self.senders.get_mut(sender)?;
         s.busy = false;
         s.who = s.who.or(who);
-        let path = s.waiting.take()?;
-        Some(s.start(sender, path, now))
+        let (path, heard) = s.waiting.take()?;
+        Some(s.start(sender, path, heard, now))
     }
 }
 
 impl Sender {
-    fn start(&mut self, sender: &str, path: String, now: Instant) -> Read {
+    fn start(&mut self, sender: &str, path: String, heard: Instant, now: Instant) -> Read {
         let not_before = self.last.map_or(now, |last| (last + GAP).max(now));
         self.busy = true;
         self.last = Some(not_before);
@@ -364,6 +388,7 @@ impl Sender {
             sender: sender.to_owned(),
             path,
             who: self.who,
+            heard,
             not_before,
         }
     }
@@ -385,11 +410,18 @@ mod tests {
         origin: Origin::Surface,
     };
 
-    fn read(sender: &str, path: &str, who: Option<Who>, not_before: Instant) -> Option<Read> {
+    fn read(
+        sender: &str,
+        path: &str,
+        who: Option<Who>,
+        heard: Instant,
+        not_before: Instant,
+    ) -> Option<Read> {
         Some(Read {
             sender: sender.into(),
             path: path.into(),
             who,
+            heard,
             not_before,
         })
     }
@@ -400,22 +432,32 @@ mod tests {
         let mut l = Limiter::default();
         assert_eq!(
             l.heard(":1.5", "/a".into(), t0),
-            read(":1.5", "/a", None, t0)
+            read(":1.5", "/a", None, t0, t0)
         );
         assert_eq!(l.heard(":1.5", "/b".into(), t0), None, "one read at a time");
-        assert_eq!(l.heard(":1.5", "/c".into(), t0), None);
+        let tc = t0 + Duration::from_millis(5);
+        assert_eq!(l.heard(":1.5", "/c".into(), tc), None);
         let t1 = t0 + Duration::from_millis(10);
         assert_eq!(
             l.done(":1.5", Some(WHO), t1),
-            read(":1.5", "/c", Some(WHO), t0 + GAP),
-            "the latest focus, gap after the last read, with its program learned"
+            read(":1.5", "/c", Some(WHO), tc, t0 + GAP),
+            "the latest focus, heard when its event came, gap after the last read, with its \
+             program learned"
         );
         let t2 = t0 + GAP * 5;
         assert_eq!(l.done(":1.5", None, t2), None, "nothing waits");
         assert_eq!(
             l.heard(":1.5", "/d".into(), t2),
-            read(":1.5", "/d", Some(WHO), t2)
+            read(":1.5", "/d", Some(WHO), t2, t2)
         );
+    }
+
+    #[test]
+    fn only_the_first_of_a_run_of_failed_connects_logs_at_info() {
+        use super::retry_level;
+        assert_eq!(retry_level(0), log::Level::Info);
+        assert_eq!(retry_level(1), log::Level::Debug);
+        assert_eq!(retry_level(u32::MAX), log::Level::Debug);
     }
 
     #[test]
@@ -567,14 +609,15 @@ mod tests {
         let got = heard
             .recv_timeout(Duration::from_secs(10))
             .expect("a focus");
-        let want = Heard {
-            who: Who {
-                pid: std::process::id(),
-                origin: Origin::Geometry,
-            },
-            rect: Rect::new(10, 20, 30, 40),
+        let want = Who {
+            pid: std::process::id(),
+            origin: Origin::Geometry,
         };
-        assert_eq!(got, want, "the object at /ok, past the hung one");
+        assert_eq!(
+            (got.who, got.rect),
+            (want, Rect::new(10, 20, 30, 40)),
+            "the object at /ok, past the hung one"
+        );
         assert_eq!(*coord_types.lock().unwrap(), [1, 1], "window coordinates");
         assert!(
             heard.recv_timeout(Duration::from_millis(200)).is_err(),

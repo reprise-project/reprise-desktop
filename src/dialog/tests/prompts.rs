@@ -565,6 +565,32 @@ fn the_login_screens_high_contrast_prompt_leaves_out_the_shortcut_setting() {
     }
 }
 
+#[test]
+fn the_login_screens_key_aid_prompts_leave_out_the_shortcut_setting() {
+    use crate::keyfilter::Aid;
+    for aid in [Aid::StickyKeys, Aid::SlowKeys, Aid::MouseKeys] {
+        let d = Dialog::key_aid_prompt(aid, false);
+        assert!(
+            !d.text.contains("Settings") && !d.text.contains("turn off this shortcut"),
+            "no line points at the greyed Settings..., got {:?}",
+            d.text
+        );
+        assert!(
+            d.text.contains("To leave it off, click No."),
+            "{:?}",
+            d.text
+        );
+        let session = Dialog::key_aid_prompt(aid, true);
+        assert!(
+            session
+                .text
+                .ends_with("To turn off this shortcut, click Settings..."),
+            "{:?}",
+            session.text
+        );
+    }
+}
+
 /// Every key aid prompt keeps the same room between its last line and its button band at 100%
 /// and 150% text, however many lines its text wraps to.
 #[test]

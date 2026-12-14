@@ -457,7 +457,7 @@ pub fn render_power_box() -> Canvas {
     let px = Theme::default().fonts.size_px;
     let u = reprisekit::theme::TextUnits::ONE;
     let sizes: Vec<(i32, i32)> = (boxes.iter())
-        .map(|f| powerbox::client(f, &text, px, u))
+        .map(|f| powerbox::client(f, &text, px, u, 1))
         .collect();
     let w = sizes.iter().map(|s| s.0 + 10).sum::<i32>() + 10;
     let h = sizes.iter().map(|s| s.1).max().unwrap_or(0) + 10;
@@ -467,7 +467,7 @@ pub fn render_power_box() -> Canvas {
         let mut x = 10;
         for (f, &(bw, bh)) in boxes.iter().zip(&sizes) {
             let mut box_c = Canvas::new(bw as u32, bh as u32);
-            let form = powerbox::form(f, &text, px, u);
+            let form = powerbox::form(f, &text, px, u, 1);
             powerbox::draw(&mut box_c, &text, &theme.paint(), &form, px);
             c.blit_canvas(x, 10 + row as i32 * h, &box_c);
             x += bw + 10;

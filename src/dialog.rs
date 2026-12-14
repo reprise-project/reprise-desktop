@@ -238,7 +238,7 @@ impl Dialog {
                 self.title = t.words().title();
             }
             Style::Welcome(w) => {
-                self.title = w.fit(theme, text);
+                self.title = w.fit(theme, text, scale.max(1));
                 self.sync_welcome();
             }
         }

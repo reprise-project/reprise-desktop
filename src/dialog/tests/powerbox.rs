@@ -199,3 +199,28 @@ fn every_control_of_the_classic_box_is_in_the_reader_tree() {
         "the list has the focus"
     );
 }
+
+#[test]
+fn the_classic_box_hands_the_focus_on_when_a_focused_button_or_check_box_goes() {
+    use reprisekit::controls::powerbox::{CHOICE, RESTART_INTO, UPDATES};
+    let theme = Theme::default();
+    let focused = |d: &Dialog, id: &str| {
+        let f = &d.form().unwrap().form;
+        f.focus().is_some() && f.focus() == f.index_of(id)
+    };
+    let mut d = classic(turn_off());
+    assert!(d.offer_restart_into(true));
+    d = fitted(d, &theme);
+    d.form_mut().unwrap().form.focus_id(RESTART_INTO);
+    assert!(focused(&d, RESTART_INTO));
+    assert!(d.offer_restart_into(false));
+    d = fitted(d, &theme);
+    assert!(focused(&d, CHOICE), "Restart Into... went: the list");
+    assert!(d.offer_updates(true, false));
+    d = fitted(d, &theme);
+    d.form_mut().unwrap().form.focus_id(UPDATES);
+    assert!(focused(&d, UPDATES));
+    assert!(d.offer_updates(false, false));
+    d = fitted(d, &theme);
+    assert!(focused(&d, CHOICE), "Install updates went: the list");
+}

@@ -242,8 +242,9 @@ impl PowerBox {
 
 impl Welcome {
     /// Build the Classic box again for `theme` under Classic, keeping what its controls hold, or
-    /// drop it under any other look or for a panel that is always Blue. Returns the title.
-    pub(super) fn fit(&mut self, theme: &Theme, text: &TextRenderer) -> String {
+    /// drop it under any other look or for a panel that is always Blue, on an output at `scale`.
+    /// Returns the title.
+    pub(super) fn fit(&mut self, theme: &Theme, text: &TextRenderer, scale: i32) -> String {
         self.settle();
         if !matches!(theme.look, reprisekit::paint::Look::Classic) || self.always_blue {
             self.classic = None;
@@ -251,10 +252,18 @@ impl Welcome {
         }
         let fields = powerbox::Fields::of(&self.panel);
         let (px, u) = (theme.fonts.size_px, theme.text);
-        let size = powerbox::client(&fields, text, px, u);
-        let mut form = powerbox::form(&fields, text, px, u);
+        let measure = text.for_output(scale);
+        let size = powerbox::client(&fields, measure, px, u, scale);
+        let mut form = powerbox::form(&fields, measure, px, u, scale);
         if let Some(old) = &self.classic {
             form.carry(&old.form);
+            // A focused Restart Into... or Install updates that went takes the focus with it.
+            if old.form.focus().is_some() && form.focus().is_none() {
+                form.focus_id(powerbox::CHOICE);
+                if form.focus().is_none() {
+                    form.focus_id(powerbox::CANCEL);
+                }
+            }
         }
         powerbox::sync(&mut form, &fields.choices);
         form.drawn_with(&theme.paint());
