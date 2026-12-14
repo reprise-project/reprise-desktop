@@ -44,6 +44,8 @@ struct UpdatesApp {
     phase: Phase,
     updates: Vec<Update>,
     announced: Announced,
+    /// The ready balloon still in the tray's list: whether its headline names security updates.
+    news_security: Option<bool>,
     /// An install just ended: its result stays up, and Install greyed, through the check that
     /// follows it.
     hold: bool,
@@ -89,6 +91,7 @@ impl UpdatesApp {
             phase: Phase::Unchecked,
             updates: Vec::new(),
             announced: Announced::default(),
+            news_security: None,
             hold: false,
             owed: Restart::None,
             allowed: Vec::new(),
@@ -111,15 +114,16 @@ impl UpdatesApp {
         }
     }
 
-    /// A balloon about the current phase; the tray shows that phase first, so the balloon wears
-    /// its picture.
-    fn notify(&mut self, (summary, body): (String, String), clickable: bool) {
+    /// A clickable balloon about the current phase, sent with `tag`; the tray shows that phase
+    /// first, so the balloon wears its picture. The ready balloon is resident, so a withdraw
+    /// still finds it after a click.
+    fn notify(&mut self, (summary, body): (String, String), tag: u32) {
         self.push_state();
         if let Some(t) = &self.tray {
-            if clickable {
-                t.notify_clickable(&summary, &body, 0);
+            if tag == tray::NEWS_BALLOON {
+                t.notify_resident(&summary, &body, tag);
             } else {
-                t.notify(&summary, &body);
+                t.notify_clickable(&summary, &body, tag);
             }
         }
     }
@@ -277,8 +281,20 @@ impl UpdatesApp {
                         None => self.settled(),
                     };
                 }
+                // A newer ready balloon replaces the open one, and one whose headline no longer
+                // holds is taken back.
+                let security = model::has_security(&self.updates);
+                if let Some(said) = self.news_security
+                    && (news || self.updates.is_empty() || (said && !security))
+                {
+                    self.news_security = None;
+                    if let Some(t) = &self.tray {
+                        t.withdraw(tray::NEWS_BALLOON);
+                    }
+                }
                 if news {
-                    self.notify(model::news_balloon(&self.updates), true);
+                    self.notify(model::news_balloon(&self.updates), tray::NEWS_BALLOON);
+                    self.news_security = Some(security);
                 }
             }
             worker::Msg::Progress { fraction, doing } => {
@@ -298,7 +314,7 @@ impl UpdatesApp {
                 if let Some(r) = &r
                     && (self.hidden || !r.now)
                 {
-                    self.notify(model::request_balloon(r), true);
+                    self.notify(model::request_balloon(r), 0);
                 }
                 if let Phase::Installing { request, .. } = &mut self.phase {
                     *request = r.filter(|r| r.now).map(|r| r.message);
@@ -317,7 +333,7 @@ impl UpdatesApp {
                 self.phase = Phase::Needs(model::needs_names(&ops));
                 if self.hidden {
                     let why = model::headline(&self.phase, &self.updates, 0);
-                    self.notify((tr!("install-needs-title"), why), true);
+                    self.notify((tr!("install-needs-title"), why), 0);
                 }
             }
             worker::Msg::Installed(result) => {
@@ -332,7 +348,7 @@ impl UpdatesApp {
                         }
                         self.phase = Phase::Installed(restart);
                         if self.hidden || restart != Restart::None {
-                            self.notify(model::installed_balloon(restart), true);
+                            self.notify(model::installed_balloon(restart), 0);
                         }
                     }
                     Err(worker::Failure::Dismissed) => self.phase = self.settled(),
@@ -340,7 +356,7 @@ impl UpdatesApp {
                         log::warn!("installing updates: {why}");
                         self.phase = Phase::Failed(model::install_failed(&why));
                         if self.hidden {
-                            self.notify((tr!("install-failed-title"), why), true);
+                            self.notify((tr!("install-failed-title"), why), 0);
                         }
                     }
                 }
@@ -566,7 +582,7 @@ impl UpdatesApp {
             window::Outcome::Close => {
                 self.window.let_go();
                 if let Some(balloon) = model::closed_balloon(&self.phase) {
-                    self.notify(balloon, true);
+                    self.notify(balloon, 0);
                 }
                 self.hidden = true;
                 Reply::redraw()
@@ -1039,6 +1055,76 @@ mod tests {
                 Seen::Balloon(tr!("balloon-installed-title")),
             ]
         );
+    }
+
+    #[test]
+    fn the_ready_balloon_is_withdrawn_once_no_update_is_left() {
+        use reprisetray::Seen;
+        let (tray, sent) = reprisetray::TrayHandle::recording();
+        let mut app = UpdatesApp {
+            tray: Some(tray),
+            ..UpdatesApp::new(true)
+        };
+        app.worker_msg(found(Ok(vec![update("a"), update("b")])));
+        let balloons = |sent: &reprisetray::Sent| -> Vec<Seen> {
+            (sent.stream().into_iter())
+                .filter(|s| !matches!(s, Seen::State(_)))
+                .collect()
+        };
+        let news = model::news_balloon(&app.updates).0;
+        assert_eq!(balloons(&sent), [Seen::Resident(news)]);
+        app.worker_msg(found(Ok(vec![update("b")])));
+        assert_eq!(balloons(&sent), [], "one is still ready");
+        app.worker_msg(worker::Msg::Installed(Ok(Restart::None)));
+        app.worker_msg(found(Ok(Vec::new())));
+        assert_eq!(
+            balloons(&sent),
+            [
+                Seen::Balloon(tr!("balloon-installed-title")),
+                Seen::Withdrawn(tray::NEWS_BALLOON)
+            ]
+        );
+    }
+
+    #[test]
+    fn the_security_ready_balloon_is_withdrawn_once_no_security_update_is_left() {
+        use reprisetray::Seen;
+        let (tray, sent) = reprisetray::TrayHandle::recording();
+        let mut app = UpdatesApp {
+            tray: Some(tray),
+            ..UpdatesApp::new(true)
+        };
+        let balloons = |sent: &reprisetray::Sent| -> Vec<Seen> {
+            (sent.stream().into_iter())
+                .filter(|s| !matches!(s, Seen::State(_)))
+                .collect()
+        };
+        let fix = Update {
+            kind: Kind::Security,
+            ..update("a")
+        };
+        app.worker_msg(found(Ok(vec![fix, update("b")])));
+        assert_eq!(
+            balloons(&sent),
+            [Seen::Resident(tr!("balloon-news-security"))]
+        );
+        app.worker_msg(found(Ok(vec![update("b")])));
+        assert_eq!(balloons(&sent), [Seen::Withdrawn(tray::NEWS_BALLOON)]);
+        app.worker_msg(found(Ok(vec![update("b"), update("c")])));
+        assert_eq!(balloons(&sent), [Seen::Resident(tr!("balloon-news"))]);
+        app.worker_msg(found(Ok(vec![update("b"), update("c"), update("d")])));
+        assert_eq!(
+            balloons(&sent),
+            [
+                Seen::Withdrawn(tray::NEWS_BALLOON),
+                Seen::Resident(tr!("balloon-news"))
+            ],
+            "a newer ready balloon replaces the open one"
+        );
+        app.worker_msg(found(Ok(Vec::new())));
+        assert_eq!(balloons(&sent), [Seen::Withdrawn(tray::NEWS_BALLOON)]);
+        app.worker_msg(found(Ok(Vec::new())));
+        assert_eq!(balloons(&sent), [], "withdrawn once");
     }
 
     /// A wake that shows no window leaves a second instance's handoff for the wake whose raise does.

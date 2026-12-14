@@ -592,11 +592,7 @@ fn dconf_dump() -> Result<String, Unread> {
 
 /// The package that installs the `dconf` program here.
 fn dconf_package() -> &'static str {
-    if Path::new("/etc/debian_version").exists() {
-        "dconf-cli"
-    } else {
-        "dconf"
-    }
+    reprisefs::sysinfo::family().pick("dconf", "dconf-cli")
 }
 
 fn modified(path: &Path) -> SystemTime {

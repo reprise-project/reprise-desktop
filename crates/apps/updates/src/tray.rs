@@ -17,6 +17,8 @@ pub fn title() -> String {
 }
 /// The tag of the restart balloon, whose buttons are Restart Now and Later.
 pub const RESTART_BALLOON: u32 = 1;
+/// The tag of the balloon saying updates are ready, withdrawn once none are left.
+pub const NEWS_BALLOON: u32 = 2;
 pub fn restart_buttons() -> [String; 2] {
     [tr!("balloon-restart-now"), tr!("balloon-later")]
 }

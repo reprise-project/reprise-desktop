@@ -380,7 +380,7 @@ pub struct TrayLook {
 }
 
 pub fn tray_look(phase: &Phase, updates: &[Update]) -> TrayLook {
-    let urgent = updates.iter().any(|u| u.kind == Kind::Security);
+    let urgent = has_security(updates);
     let available = if urgent {
         "software-update-urgent"
     } else {
@@ -450,8 +450,12 @@ impl Announced {
     }
 }
 
+pub fn has_security(updates: &[Update]) -> bool {
+    updates.iter().any(|u| u.kind == Kind::Security)
+}
+
 pub fn news_balloon(updates: &[Update]) -> (String, String) {
-    let summary = if updates.iter().any(|u| u.kind == Kind::Security) {
+    let summary = if has_security(updates) {
         tr!("balloon-news-security")
     } else {
         tr!("balloon-news")

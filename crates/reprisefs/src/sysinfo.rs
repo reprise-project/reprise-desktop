@@ -81,6 +81,51 @@ pub fn os_release(text: &str) -> OsRelease {
     }
 }
 
+/// Whose package names the running system uses, for a hint naming a package to install. A
+/// system os-release places in neither family is Debian when `/etc/debian_version` exists, else
+/// it gets Arch's names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Family {
+    Arch,
+    Debian,
+}
+
+impl Family {
+    /// `arch` or `debian`, by the family.
+    pub fn pick(self, arch: &'static str, debian: &'static str) -> &'static str {
+        match self {
+            Family::Arch => arch,
+            Family::Debian => debian,
+        }
+    }
+}
+
+/// The [`Family`] os-release text names in `ID` or `ID_LIKE`.
+pub fn family_of(os_release: &str) -> Family {
+    let ids = [
+        env_value(os_release, "ID"),
+        env_value(os_release, "ID_LIKE"),
+    ];
+    let debian = (ids.iter().flatten())
+        .flat_map(|v| v.split_whitespace())
+        .any(|id| id == "debian" || id == "ubuntu");
+    if debian { Family::Debian } else { Family::Arch }
+}
+
+/// The running system's [`Family`], read once.
+pub fn family() -> Family {
+    static FAMILY: std::sync::OnceLock<Family> = std::sync::OnceLock::new();
+    *FAMILY.get_or_init(|| {
+        let text = std::fs::read_to_string("/etc/os-release")
+            .or_else(|_| std::fs::read_to_string("/usr/lib/os-release"))
+            .unwrap_or_default();
+        match family_of(&text) {
+            Family::Arch if std::path::Path::new("/etc/debian_version").exists() => Family::Debian,
+            f => f,
+        }
+    })
+}
+
 pub fn pretty_hostname(machine_info: &str) -> Option<String> {
     env_value(machine_info, "PRETTY_HOSTNAME")
 }
@@ -413,6 +458,20 @@ pub fn display_name(login: &str, gecos: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_package_family_comes_from_id_and_id_like() {
+        let ubuntu = "NAME=\"Ubuntu\"\nID=ubuntu\nID_LIKE=debian\n";
+        assert_eq!(family_of(ubuntu), Family::Debian);
+        assert_eq!(family_of("ID=debian\n"), Family::Debian);
+        let mint = "ID=linuxmint\nID_LIKE=\"ubuntu debian\"\n";
+        assert_eq!(family_of(mint), Family::Debian);
+        assert_eq!(family_of("ID=arch\n"), Family::Arch);
+        assert_eq!(family_of("ID=cachyos\nID_LIKE=arch\n"), Family::Arch);
+        assert_eq!(family_of(""), Family::Arch, "no os-release");
+        assert_eq!(Family::Debian.pick("geoclue", "geoclue-2.0"), "geoclue-2.0");
+        assert_eq!(Family::Arch.pick("geoclue", "geoclue-2.0"), "geoclue");
+    }
 
     #[test]
     fn reads_os_release() {

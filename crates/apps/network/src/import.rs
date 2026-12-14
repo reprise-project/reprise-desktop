@@ -5,6 +5,7 @@
 
 use std::path::Path;
 
+use reprisefs::sysinfo::{Family, family};
 use reprisekit::tr;
 
 use crate::nm::vpn_kind_label;
@@ -66,6 +67,14 @@ fn wanted(ext: &str) -> Option<&'static str> {
     }
 }
 
+/// The system package of NetworkManager's `kind` plugin in `family`.
+fn plugin_package(family: Family, kind: &str) -> String {
+    format!(
+        "{}-{kind}",
+        family.pick("networkmanager", "network-manager")
+    )
+}
+
 /// The plan for `path`, whose text is `text` (None when it is not UTF-8),
 /// with `installed` plugins. Err is the sentence to show.
 pub fn plan(path: &Path, text: Option<&str>, installed: &[String]) -> Result<Plan, String> {
@@ -89,9 +98,13 @@ pub fn plan(path: &Path, text: Option<&str>, installed: &[String]) -> Result<Pla
         Some(kind) => Err(tr!(
             "import-plugin-missing",
             kind = kind,
-            label = vpn_kind_label(kind)
+            label = vpn_kind_label(kind),
+            package = plugin_package(family(), kind)
         )),
-        None if installed.is_empty() => Err(tr!("import-no-plugin")),
+        None if installed.is_empty() => Err(tr!(
+            "import-no-plugin",
+            package = plugin_package(family(), "openvpn")
+        )),
         None => Ok(Plan::Plugins(installed.to_vec())),
     }
 }
@@ -140,26 +153,38 @@ mod tests {
 
     #[test]
     fn a_missing_plugin_says_what_to_install() {
+        let openvpn = plugin_package(family(), "openvpn");
         assert_eq!(
             plan(Path::new("/tmp/work.ovpn"), Some("client\n"), &[]),
-            Err(
+            Err(format!(
                 "This is an OpenVPN file, and NetworkManager's OpenVPN plugin is not installed. \
-                 Install networkmanager-openvpn, then import the file again."
-                    .into()
-            )
+                 Install {openvpn}, then import the file again."
+            ))
         );
+        let vpnc = plugin_package(family(), "vpnc");
         assert_eq!(
             plan(Path::new("/tmp/cisco.pcf"), None, &[]),
-            Err(
+            Err(format!(
                 "This is a Cisco VPN (vpnc) file, and NetworkManager's Cisco VPN (vpnc) plugin is \
-                 not installed. Install networkmanager-vpnc, then import the file again."
-                    .into()
-            )
+                 not installed. Install {vpnc}, then import the file again."
+            ))
         );
         assert!(
             plan(Path::new("/tmp/x.vpn"), None, &[])
                 .unwrap_err()
                 .starts_with("No VPN plugin")
+        );
+    }
+
+    #[test]
+    fn the_plugin_package_takes_the_systems_name() {
+        assert_eq!(
+            plugin_package(Family::Arch, "openvpn"),
+            "networkmanager-openvpn"
+        );
+        assert_eq!(
+            plugin_package(Family::Debian, "openvpn"),
+            "network-manager-openvpn"
         );
     }
 

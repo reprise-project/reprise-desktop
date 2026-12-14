@@ -34,12 +34,14 @@ network-filter-all = All Files (*.*)
 network-import-unreadable = { $path } could not be read: { $why }.
 
 ## Import plan
+# $kind is the plugin's name ("openvpn"), $package the system package that installs it ("network-manager-openvpn").
 import-plugin-missing =
     { $kind ->
-        [openvpn] This is an { $label } file, and NetworkManager's { $label } plugin is not installed. Install networkmanager-{ $kind }, then import the file again.
-       *[other] This is a { $label } file, and NetworkManager's { $label } plugin is not installed. Install networkmanager-{ $kind }, then import the file again.
+        [openvpn] This is an { $label } file, and NetworkManager's { $label } plugin is not installed. Install { $package }, then import the file again.
+       *[other] This is a { $label } file, and NetworkManager's { $label } plugin is not installed. Install { $package }, then import the file again.
     }
-import-no-plugin = No VPN plugin for NetworkManager is installed. Install the plugin for your VPN (networkmanager-openvpn, for one), then import the file again.
+# $package is the system package of NetworkManager's OpenVPN plugin.
+import-no-plugin = No VPN plugin for NetworkManager is installed. Install the plugin for your VPN ({ $package }, for one), then import the file again.
 
 ## Wireless network chooser
 chooser-hidden-network = Connect to a hidden network...
