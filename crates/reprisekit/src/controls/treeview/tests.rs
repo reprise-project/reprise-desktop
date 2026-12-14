@@ -568,6 +568,40 @@ fn wide_labels_bring_the_horizontal_scrollbar() {
     assert_eq!(tv.hit(&lay, bx + INDENT, y), Hit::Row(2));
 }
 
+/// A tree that scrolls sideways draws a long label whole, clipped at the body's edge: the narrow
+/// tree's rows match a roomy tree's across the narrow body, with no "..." at the edge.
+#[test]
+fn a_sideways_scrolling_tree_clips_a_long_label_instead_of_cutting_it() {
+    let theme = Theme::default();
+    let text = TextRenderer::load(&FontConfig::default());
+    let px = theme.fonts.size_px;
+    for style in [Style::Classic, Style::Explorer, Style::Nav] {
+        let mut tv = tree();
+        tv.style = style;
+        tv.roots[0].children[2].label = "a folder with a very, very long name".into();
+        let shot = |r: Rect| {
+            let lay = layout(&tv, &text, px, r, &ControlMetrics::CLASSIC);
+            let mut c = Canvas::new(r.width as u32, r.height as u32);
+            let p = classic_paint(&theme.colors, 1);
+            draw(&mut c, &text, &p, &tv, &lay, None, px);
+            (c, lay)
+        };
+        let (narrow, nl) = shot(Rect::new(0, 0, 160, 300));
+        let (roomy, rl) = shot(Rect::new(0, 0, 400, 300));
+        assert!(nl.hscroll.is_some() && rl.hscroll.is_none(), "{style:?}");
+        let row = nl.body.y + 5 * nl.row_h;
+        for y in row..row + nl.row_h {
+            for x in nl.body.x..nl.body.right() {
+                assert_eq!(
+                    narrow.get(x, y),
+                    roomy.get(x, y),
+                    "{style:?}: the long label at ({x}, {y})"
+                );
+            }
+        }
+    }
+}
+
 /// A folder icon and its open twin, as solid blocks so a test can find their columns.
 fn icons() -> (Canvas, Canvas) {
     let mut shut = Canvas::new(ICON_PX as u32, ICON_PX as u32);

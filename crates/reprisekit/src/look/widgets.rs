@@ -408,11 +408,11 @@ pub fn draw_scroll_corner(c: &mut Canvas, p: &Paint, r: Rect, grip: bool) {
     });
     let look = p.small_look(c);
     let p = &p.small(&look);
+    c.fill_rect(r, p.cs.button_face);
     if grip && !styled {
         classic::widgets::draw_size_grip(c, p.cs, r, p.s);
         return;
     }
-    c.fill_rect(r, p.cs.button_face);
     if grip && let Some(st) = p.look.style() {
         draw_size_box(st, c, p, r);
     }
@@ -423,7 +423,6 @@ pub fn draw_size_grip(c: &mut Canvas, p: &Paint, r: Rect) {
     if let Some(st) = p.look.style()
         && st.part(Part::SizeBox).is_some()
     {
-        c.fill_rect(r, p.cs.button_face);
         draw_size_box(st, c, p, r);
         return;
     }
@@ -1851,13 +1850,44 @@ mod tests {
     fn a_size_grip_draws_blues_dots_and_classics_ridges() {
         let r = Rect::new(2, 2, 16, 16);
         let mut c = Canvas::new(20, 20);
-        draw_size_grip(&mut c, &theme_for(Interface::Blue).paint(), r);
+        let blue = theme_for(Interface::Blue);
+        c.fill_rect(r, blue.colors.button_face);
+        draw_size_grip(&mut c, &blue.paint(), r);
         assert_blue_grip(&c, r);
         let classic = theme_for(Interface::Classic);
         let (mut a, mut b) = (Canvas::new(20, 20), Canvas::new(20, 20));
         draw_size_grip(&mut a, &classic.paint(), r);
         classic::widgets::draw_size_grip(&mut b, &classic.colors, r, 1);
         assert!(a == b, "Classic's size grip is its ridges");
+    }
+
+    /// The grip draws its dots or ridges and nothing else: the rest of its square keeps
+    /// whatever lies under it (a button's corner, a Glass band), in every look.
+    #[test]
+    fn a_size_grip_leaves_the_rest_of_its_square_to_what_lies_under_it() {
+        let under = Color::rgb(0xFF, 0x00, 0xFF);
+        for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            for s in [1, 2] {
+                let theme = theme_for(i).scaled(s);
+                let r = Rect::new(0, 0, 16 * s, 16 * s);
+                let mut c = Canvas::new(r.width as u32, r.height as u32);
+                c.fill_rect(r, under);
+                draw_size_grip(&mut c, &theme.paint(), r);
+                let kept = (0..r.height)
+                    .flat_map(|y| (0..r.width).map(move |x| (x, y)))
+                    .filter(|&(x, y)| c.get(x, y) == under.argb())
+                    .count();
+                let all = (r.width * r.height) as usize;
+                assert!(kept > all / 2, "{i:?}@{s}: {kept} of {all} kept");
+                assert_eq!(c.get(0, 0), under.argb(), "{i:?}@{s}: top-left kept");
+                let corner = (r.width - 6 * s..r.width)
+                    .flat_map(|x| (r.height - 6 * s..r.height).map(move |y| (x, y)));
+                assert!(
+                    corner.into_iter().any(|(x, y)| c.get(x, y) != under.argb()),
+                    "{i:?}@{s}: the grip draws in its corner"
+                );
+            }
+        }
     }
 
     #[test]
@@ -1875,8 +1905,12 @@ mod tests {
         let r = Rect::new(2, 2, 16, 16);
         let (mut a, mut b) = (Canvas::new(20, 20), Canvas::new(20, 20));
         draw_scroll_corner(&mut a, &theme.paint(), r, true);
+        b.fill_rect(r, theme.colors.button_face);
         classic::widgets::draw_size_grip(&mut b, &theme.colors, r, 1);
-        assert!(a == b, "a Classic corner with a grip is the size grip");
+        assert!(
+            a == b,
+            "a Classic corner with a grip is the size grip on face"
+        );
         let (mut a, mut b) = (Canvas::new(20, 20), Canvas::new(20, 20));
         draw_scroll_corner(&mut a, &theme.paint(), r, false);
         b.fill_rect(r, theme.colors.button_face);
@@ -1933,6 +1967,7 @@ mod tests {
         let r = Rect::new(2, 2, 16, 16);
         let (mut a, mut b) = (Canvas::new(20, 20), Canvas::new(20, 20));
         draw_scroll_corner(&mut a, &p, r, true);
+        b.fill_rect(r, cs.button_face);
         classic::widgets::draw_size_grip(&mut b, &cs, r, 1);
         assert!(
             a == b,

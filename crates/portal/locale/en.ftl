@@ -114,6 +114,8 @@ chooser-replace =
     { $path } already exists.
     Do you want to replace it?
 chooser-all-files = All Files
+# A program's extra choice in the file dialog, a label before its list; $label is the program's text.
+choice-label = { $label }:
 
 ## GlobalShortcuts, as listed in the permission prompt
 shortcut-no-key = no key

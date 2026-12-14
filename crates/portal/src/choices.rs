@@ -5,11 +5,13 @@
 
 use reprisekit::classic::widgets::LINE_H;
 use reprisekit::controls::combo::{self, COMBO_H, Combo};
+use reprisekit::controls::filedlg;
 use reprisekit::controls::form::{CHECK, Control, Form, Item};
 use reprisekit::metrics::ControlMetrics;
 use reprisekit::raster::Rect;
-use reprisekit::text::TextRenderer;
+use reprisekit::text::{TextRenderer, access_key, split_mnemonic};
 use reprisekit::theme::TextUnits;
+use reprisekit::tr;
 use zbus::Variant;
 
 pub use reprisefs::filechild::Choice;
@@ -90,15 +92,50 @@ pub fn parse_choices(v: &Variant<'_>) -> Vec<Choice> {
         .collect()
 }
 
+/// How a row's label reads and where a combo's label sits.
+pub enum Labels {
+    /// Plain text, a combo's label before its combo in the row (the Access dialog).
+    Inline,
+    /// The file dialog's rows: each label takes an access key outside `taken`, and a combo's
+    /// label ends in a colon in the column from `x`, its combo at the rows' x as the fields are.
+    Column { x: i32, taken: Vec<char> },
+}
+
+impl Labels {
+    /// `label` with an access key outside those taken, which then takes it too; plain text
+    /// stays as it is.
+    fn keyed(&mut self, label: String) -> String {
+        let Labels::Column { taken, .. } = self else {
+            return label;
+        };
+        let label = filedlg::key_around(label, taken).into_owned();
+        taken.extend(access_key(&label));
+        label
+    }
+}
+
 /// The rows for `choices` stacked from `(x, y)`, and the y under the last row, in 100% units for
 /// text set at `px` that grows by `u`. The combos end `w` px from `x`, or `room` px (at least
 /// `w`) for one whose widest option needs it; the form's text may run `room` px from `x`. Labels
 /// keep their whole text for the form to cut and tip.
 pub fn choice_rows(
     choices: &[Choice],
-    (x, y): (i32, i32),
+    origin: (i32, i32),
     w: i32,
     room: i32,
+    text: &TextRenderer,
+    px: u32,
+    u: TextUnits,
+) -> (Vec<Item>, i32) {
+    labelled_rows(choices, origin, (w, room), Labels::Inline, text, px, u)
+}
+
+/// [`choice_rows`] with its labels read as `labels` says.
+pub fn labelled_rows(
+    choices: &[Choice],
+    (x, y): (i32, i32),
+    (w, room): (i32, i32),
+    mut labels: Labels,
     text: &TextRenderer,
     px: u32,
     u: TextUnits,
@@ -112,13 +149,14 @@ pub fn choice_rows(
         // A form label reads `&` as an access key; a caller's is text,
         // on one line.
         let plain = crate::dialog::one_line(&c.label);
+        let escaped = reprisekit::text::escape_mnemonic(&plain);
         if c.options.is_empty() {
             // The rect spans the room so the form lets the label run that far.
             items.push(Item::new(
                 IDS[i],
                 Rect::new(x, y, room, CHECK),
                 Control::Check {
-                    label: reprisekit::text::escape_mnemonic(&plain),
+                    label: labels.keyed(escaped),
                     checked: c.initial == "true",
                     enabled: true,
                     mixed: None,
@@ -145,16 +183,31 @@ pub fn choice_rows(
                 .width;
             let widest = names.iter().map(|n| text.measure(n, false, px)).max();
             let need = u.design(widest.unwrap_or(0)) + inset;
-            // The label takes what it needs while the combo keeps its need or half the room.
-            let most = room - LABEL_GAP - need.min(room / 2);
-            let label_w = u.design(text.measure(&plain, false, px) + 1).min(most);
+            let label_y = y + (COMBO_H - LINE_H) / 2;
+            let column = match &labels {
+                Labels::Column { x, .. } => Some(*x),
+                Labels::Inline => None,
+            };
+            let (from, label) = match column {
+                Some(lx) => {
+                    let bare = escaped.trim_end().trim_end_matches([':', '\u{ff1a}']);
+                    (lx, labels.keyed(tr!("choice-label", label = bare)))
+                }
+                None => (x, escaped),
+            };
+            let label_need = u.design(text.measure(&split_mnemonic(&label).0, false, px) + 1);
+            // A label that fits the column ends there and its combo lines up with the fields;
+            // a longer one takes what it needs while the combo keeps its need or half the room.
+            let (label_w, cx) = if column.is_some() && label_need + LABEL_GAP <= x - from {
+                (x - from, x)
+            } else {
+                let most = x + room - from - LABEL_GAP - need.min(room / 2);
+                let label_w = label_need.min(most);
+                (label_w, from + label_w + LABEL_GAP)
+            };
             // Whole: the form cuts a label longer than its rect and tips the rest.
-            items.push(Item::label(
-                LABEL_IDS[i],
-                Rect::new(x, y + (COMBO_H - LINE_H) / 2, label_w, LINE_H),
-                &reprisekit::text::escape_mnemonic(&plain),
-            ));
-            let cx = x + label_w + LABEL_GAP;
+            let r = Rect::new(from, label_y, label_w, LINE_H);
+            items.push(Item::label(LABEL_IDS[i], r, &label));
             let right = if cx + need > x + w { x + room } else { x + w };
             items.push(Item::new(
                 IDS[i],
@@ -270,6 +323,53 @@ mod tests {
         let f = Form::new(items);
         assert_eq!(f.item("choice0").unwrap().rect.right(), 195 + 246);
         assert_eq!(f.item("choice1").unwrap().rect.right(), 195 + 354);
+    }
+
+    /// In the file dialog a combo's label sits in the label column ending in one colon, each
+    /// label takes a key the dialog's labels and the rows above leave free, and a combo starts
+    /// with the fields.
+    #[test]
+    fn a_file_dialog_row_is_keyed_and_its_combo_lines_up_with_the_fields() {
+        let text = TextRenderer::load(&FontConfig::default());
+        let named = |label: &str, id: &str| Choice {
+            label: label.into(),
+            ..combo(id, "a")
+        };
+        let cs = [
+            check("keep", "true"),
+            named("Encoding", "enc"),
+            named("Line endings:", "end"),
+        ];
+        let labels = Labels::Column {
+            x: 102,
+            taken: vec!['i', 'n', 't', 'o'],
+        };
+        let (items, _) = labelled_rows(
+            &cs,
+            (195, 451),
+            (246, 354),
+            labels,
+            &text,
+            11,
+            TextUnits::ONE,
+        );
+        let f = Form::new(items);
+        let label = |id: &str| match &f.item(id).unwrap().control {
+            Control::Label { text, .. } => text.clone(),
+            Control::Check { label, .. } => label.clone(),
+            _ => panic!("{id}: a label"),
+        };
+        assert_eq!(label("choice0"), "&Remember && keep");
+        assert_eq!(label("choice1-label"), "&Encoding:");
+        assert_eq!(label("choice2-label"), "&Line endings:", "one colon");
+        let r = f.item("choice1-label").unwrap().rect;
+        assert_eq!((r.x, r.right()), (102, 195), "the label column");
+        let c = f.item("choice1").unwrap().rect;
+        assert_eq!(
+            (c.x, c.right()),
+            (195, 195 + 246),
+            "the fields' x and width"
+        );
     }
 
     #[test]

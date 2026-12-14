@@ -759,6 +759,9 @@ pub fn access(
     let field = access_edit(
         &m.edit, first, false, lay.field, true, text, px, tree, parent, "field",
     );
+    if let Some(n) = tree.get_mut(field) {
+        n.set_label(tr!("emojipicker-search"));
+    }
     let shown = Rect::new(
         lay.cells.x,
         lay.cells.y,
@@ -783,6 +786,7 @@ pub fn access(
         }
     }
     let mut n = access::node(Role::ListBox, shown);
+    n.set_label(tr!("emojipicker-list"));
     access::focusable(&mut n, true);
     n.set_size_of_set(m.len());
     let list = tree.push(parent, "cells", n);
@@ -1078,6 +1082,15 @@ mod tests {
             (t, focus, rows)
         };
         let (t, _, rows) = cells(&m);
+        let (_, field) = t
+            .nodes()
+            .find(|(_, n)| n.role() == Role::TextInput)
+            .unwrap();
+        assert_eq!(field.label(), Some("Search emoji"));
+        assert!(
+            t.find(Role::ListBox, "Emoji").is_some(),
+            "the grid is named"
+        );
         assert_eq!(
             rows.len(),
             (ROWS + 1) * COLS,

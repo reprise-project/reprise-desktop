@@ -72,8 +72,9 @@ pub fn draw_grip(c: &mut Canvas, p: &Paint, bar: Rect, g: Rect) {
         return;
     }
     let s = p.s;
-    // One row and column past the ridge box wipe the last pane's recess lines
+    // The ridge box and one row and column past it wipe the last pane's recess lines
     // under the grip.
+    c.fill_rect(g, p.cs.button_face);
     let row = Rect::new(g.x + 4 * s, g.bottom(), g.width - 3 * s, s);
     c.fill_rect(row, p.cs.button_face);
     let col = Rect::new(g.right(), g.y + 4 * s, s, g.height - 4 * s);

@@ -3628,3 +3628,39 @@ fn a_cancelled_dialogs_read_does_not_replace_the_next() {
         "the dialog and File name stay on doc once the cancelled read lands"
     );
 }
+
+/// Each event leaves the file list's focus mark where the keyboard is: Tab round every stop and
+/// the dialog has nothing left to bring in line.
+#[test]
+fn tab_round_the_dialog_keeps_the_lists_focus_mark_in_step() {
+    use reprisekit::controls::filedlg::{Crumb, Folder};
+    let mut dlg = FileDlg::new(open_fields(), vec![]);
+    dlg.set_listing(Folder {
+        id: 1,
+        parent: None,
+        crumbs: vec![Crumb {
+            id: 1,
+            label: "Folder".into(),
+            depth: 0,
+            icon: None,
+        }],
+        entries: vec![Entry {
+            name: "a.txt".into(),
+            ..Default::default()
+        }],
+    });
+    let text = TextRenderer::load(&reprisekit::theme::FontConfig::default());
+    let mut host = Host::default();
+    for _ in 0..12 {
+        let tab = key(keysym::TAB, false, None);
+        host.event(
+            &mut dlg,
+            &tab,
+            &text,
+            &Theme::default(),
+            CLIENT,
+            &Metrics::default(),
+        );
+        assert!(!dlg.hold_list_keys(), "the host brought the list in line");
+    }
+}

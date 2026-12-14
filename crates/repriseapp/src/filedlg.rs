@@ -1496,6 +1496,9 @@ impl Host {
             },
         );
         let mut step = self.event_inner(dlg, ev, text, forms.fonts.size_px, size, metrics);
+        if dlg.hold_list_keys() && matches!(step, Step::None) {
+            step = Step::Redraw;
+        }
         match step {
             Step::Closed => self.end_search(dlg),
             _ => self.follow_search(dlg),

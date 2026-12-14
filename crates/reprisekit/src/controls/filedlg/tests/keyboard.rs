@@ -320,3 +320,46 @@ fn tab_onto_the_list_then_down_selects_its_first_entry() {
     key(&mut d, form::Key::Down);
     assert_eq!(d.shell.selection.single(), Some(0), "Down selects sub");
 }
+
+/// The file list rings its focused entry while it holds the dialog's keyboard, landing on the
+/// first entry when none is focused, and shows no ring once the keyboard moves on.
+#[test]
+fn the_file_list_rings_its_focused_entry_only_while_it_holds_the_keyboard() {
+    let t = text();
+    let cs = ColorScheme::default();
+    let shot = |d: &FileDlg| {
+        let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
+        d.draw(&mut c, &t, &classic_paint(&cs, 1), R, 11);
+        c
+    };
+    let list = |d: &FileDlg| d.layout(&t, 11, R, &d.drawn.0.get()).shell.frame;
+    let same = |a: &Canvas, b: &Canvas, r: Rect| {
+        (r.y..r.bottom()).all(|y| (r.x..r.right()).all(|x| a.get(x, y) == b.get(x, y)))
+    };
+    let mut d = sample();
+    d.set_listing(folder(
+        1,
+        None,
+        vec![dir("Shared Documents"), file("a.txt")],
+    ));
+    d.shell.selection = Default::default();
+    let before = shot(&d);
+    d.focus = Focus::Shell;
+    assert!(d.hold_list_keys());
+    assert_eq!(d.shell.selection.focus, Some(0), "on the first entry");
+    assert!(d.shell.selection.set.is_empty(), "left unselected");
+    let held = shot(&d);
+    assert!(!same(&before, &held, list(&d)), "the first entry is ringed");
+
+    d.select_named("Shared Documents");
+    let picked = shot(&d);
+    d.key(R, form::Key::Tab { back: false }, None, Mods::default());
+    assert_ne!(d.focus, Focus::Shell);
+    assert!(d.hold_list_keys());
+    let away = shot(&d);
+    assert!(
+        !same(&picked, &away, list(&d)),
+        "the picked entry loses its ring with the keyboard"
+    );
+    assert!(!d.hold_list_keys(), "nothing left to change");
+}

@@ -371,11 +371,15 @@ fn add_choices(dlg: &mut FileDlg, cs: &[choices::Choice], text: &TextRenderer, p
     if cs.is_empty() {
         return;
     }
-    let (items, bottom) = choices::choice_rows(
+    let labels = choices::Labels::Column {
+        x: filedlg::ROW_LABEL_X,
+        taken: dlg.label_keys(),
+    };
+    let (items, bottom) = choices::labelled_rows(
         cs,
         (filedlg::FIELD_X, filedlg::EXTRA_Y),
-        filedlg::field_w(CLIENT.0),
-        filedlg::extra_w(CLIENT.0),
+        (filedlg::field_w(CLIENT.0), filedlg::extra_w(CLIENT.0)),
+        labels,
         text,
         px,
         reprisekit::theme::TextUnits::ONE,

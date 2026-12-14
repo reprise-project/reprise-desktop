@@ -741,12 +741,13 @@ impl OpenWith {
             ),
         };
         tree.push(root, "text", access::static_text(at, &words, true));
+        let name = crate::text::split_mnemonic(&group()).0;
         let group = tree.push(
             root,
             "group",
             access::named(Role::Group, lay.group, &group()),
         );
-        let list = grouplist::access(&self.list, &lay.list, tree, group, "list");
+        let list = grouplist::access(&self.list, &lay.list, &name, tree, group, "list");
         let always = tree.push(
             root,
             "always",
@@ -991,6 +992,10 @@ mod tests {
         let lay = o.layout(&text(), 11, (0, 0), &ControlMetrics::CLASSIC);
         let mut tree = Tree::window("", (lay.client.width, lay.client.height));
         o.access(&mut tree, &lay);
+        assert!(
+            tree.find(Role::ListBox, "Programs").is_some(),
+            "a reader hears the list's name"
+        );
         let last = tree.find(Role::ListBoxOption, "Program 11").unwrap();
         let mut p = Published::default();
         p.update(tree);

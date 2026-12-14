@@ -806,3 +806,18 @@ fn a_new_note_with_an_unreadable_notes_id_leaves_that_file_alone() {
         "the unreadable note is whole"
     );
 }
+
+#[test]
+fn a_reader_hears_the_notes_text_field_by_name() {
+    use reprisekit::access::accesskit::Role;
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = test_ctx();
+    let mut n = started(dir.path());
+    let win = n.notes[0].win;
+    let mut tree = Tree::window("", ctx.size);
+    n.access(win, &mut tree, &ctx);
+    let (_, edit) = (tree.nodes())
+        .find(|(_, n)| n.role() == Role::MultilineTextInput)
+        .expect("the note's text field");
+    assert_eq!(edit.label(), Some("Note text"));
+}

@@ -574,10 +574,13 @@ navrow-splitter = Resize the search box
 ## cliphistory
 cliphistory-empty = Nothing has been copied yet.
 cliphistory-filter = Filter
+cliphistory-list = Clipboard items
 
 ## emojipicker
 emojipicker-no-match = No emoji match.
 emojipicker-tabs = Categories
+emojipicker-search = Search emoji
+emojipicker-list = Emoji
 emojipicker-tab-recent = Recently used
 emojipicker-tab-smileys = Smileys and emotion
 emojipicker-tab-people = People and body
@@ -594,6 +597,7 @@ notifyhistory-dnd-label = Do not disturb
 notifyhistory-clear-label = Clear All
 notifyhistory-group-clear-label = Clear
 notifyhistory-empty-label = No notifications
+notifyhistory-list = Notifications
 notifyhistory-replied-label = Replied
 notifyhistory-no-app = Other
 

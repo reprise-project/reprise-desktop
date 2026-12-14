@@ -536,6 +536,66 @@ fn a_list_box_takes_type_ahead_and_a_double_click_is_the_default() {
     assert_eq!(list(&f), Some(1));
 }
 
+/// A list box given the keyboard with nothing picked marks its first row, in every look, and the
+/// first Down picks that row; a list without the keyboard, or with the cues hidden, marks none.
+#[test]
+fn a_list_box_with_the_keyboard_marks_its_first_row_and_down_picks_it() {
+    use crate::interface::Interface;
+    let text = TextRenderer::load(&FontConfig::default());
+    let names = ["Space Cadet", "Web", "Mail"].map(String::from).to_vec();
+    let mut f = Form::new(vec![
+        Item::new(
+            "apps",
+            Rect::new(10, 10, 120, 60),
+            Control::ListBox {
+                list: ListBox::new(names, None),
+                icons: Vec::new(),
+            },
+        ),
+        Item::button("ok", Rect::new(10, 80, 75, 23), "OK", true, false),
+    ]);
+    // The first row's top, and a band lower down that holds no first row in any look.
+    let (first, lower) = (Rect::new(10, 10, 120, 14), Rect::new(12, 46, 116, 6));
+    for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        let theme = crate::interfaces::theme_for(i);
+        let shot = |f: &Form, cues: bool| {
+            let mut c = Canvas::new(140, 110);
+            c.fill_rect(c.bounds(), theme.colors.button_face);
+            draw(&mut c, &text, &theme.paint(), f, cues, 11);
+            c
+        };
+        let same = |a: &Canvas, b: &Canvas, r: Rect| {
+            (r.y..r.bottom()).all(|y| (r.x..r.right()).all(|x| a.get(x, y) == b.get(x, y)))
+        };
+        f.focus_id("ok");
+        let away = shot(&f, true);
+        f.focus_id("apps");
+        let hidden = shot(&f, false);
+        let marked = shot(&f, true);
+        assert!(
+            same(&away, &hidden, first),
+            "{i:?}: no mark without the cues"
+        );
+        assert!(
+            !same(&hidden, &marked, first),
+            "{i:?}: the first row is marked"
+        );
+        assert!(
+            same(&hidden, &marked, lower),
+            "{i:?}: the other rows are not"
+        );
+    }
+    assert_eq!(f.key(Key::Down), Event::Changed("apps"));
+    let Control::ListBox { list, .. } = &f.items[0].control else {
+        unreachable!()
+    };
+    assert_eq!(
+        list.selected,
+        Some(0),
+        "the first Down picks the marked row"
+    );
+}
+
 #[test]
 fn a_greyed_list_box_takes_no_focus_click_wheel_or_tab() {
     let names = (0..20).map(|i| format!("Row {i}")).collect();
@@ -689,6 +749,15 @@ fn a_checked_list_box_flips_on_its_box_and_on_space() {
     assert_eq!(state(&f), (Some(0), vec![true, false]), "only selected");
     assert_eq!(f.key(Key::Space), Event::Changed("shown"));
     assert_eq!(state(&f), (Some(0), vec![false, false]));
+    if let Control::ListBox { list, .. } = &mut f.items[0].control {
+        list.selected = None;
+    }
+    assert_eq!(f.key(Key::Space), Event::Changed("shown"));
+    assert_eq!(
+        state(&f),
+        (Some(0), vec![true, false]),
+        "with nothing picked Space flips and picks the marked first row"
+    );
 }
 
 #[test]

@@ -387,7 +387,7 @@ pub fn access(
     let ll = listbox::layout(&m.list, lay.list, cm);
     let focus = listbox::access_filtered(
         &m.edit,
-        &filter(),
+        (&filter(), &tr!("cliphistory-list")),
         lay.field,
         &m.list,
         Some(&ll),
@@ -446,6 +446,8 @@ mod tests {
             &ControlMetrics::CLASSIC,
         );
         assert_eq!(t.get(focus).unwrap().label(), Some("newest"));
+        let list = t.find(crate::access::accesskit::Role::ListBox, "Clipboard items");
+        assert!(list.is_some(), "a reader hears the list's name");
         let empty = ClipHistory::new(Vec::new());
         let mut t = crate::access::Tree::window("", (W, 200));
         let focus = access(
