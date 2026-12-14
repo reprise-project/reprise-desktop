@@ -412,9 +412,11 @@ pub fn is_reprise(link: &Path, dirs: &[PathBuf]) -> bool {
     named && path.parent().is_some_and(|d| dirs.iter().any(|x| x == d))
 }
 
-/// Whether process `pid` under `root` runs one of Reprise's binaries in `dirs` ([`is_reprise`]).
-pub fn runs_reprise(root: &Path, pid: i32, dirs: &[PathBuf]) -> bool {
-    std::fs::read_link(root.join(pid.to_string()).join("exe")).is_ok_and(|l| is_reprise(&l, dirs))
+/// Whether process `pid` under `root` runs one of Reprise's binaries in `dirs` ([`is_reprise`]);
+/// `None` when its program file is hidden (a non-dumpable process).
+pub fn runs_reprise(root: &Path, pid: i32, dirs: &[PathBuf]) -> Option<bool> {
+    let link = std::fs::read_link(root.join(pid.to_string()).join("exe")).ok()?;
+    Some(is_reprise(&link, dirs))
 }
 
 pub fn read_cpu(root: &Path) -> Option<(CpuTimes, Vec<CpuTimes>)> {
