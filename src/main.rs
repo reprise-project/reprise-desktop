@@ -528,12 +528,17 @@ fn run(
     )?;
     event_loop.handle().insert_source(
         Generic::new(spawn::term_fd()?, Interest::READ, Mode::Level),
-        |_, fd, state| {
-            if let Some(sig) = spawn::read_signal(fd) {
-                log::info!("signal {sig}: shutting down");
-                sessionend::quit(state);
+        {
+            let mut quitting = false;
+            move |_, fd, state| {
+                if let Some(sig) = spawn::read_signal(fd) {
+                    log::info!("signal {sig}: shutting down");
+                    if !std::mem::replace(&mut quitting, true) {
+                        sessionend::quit(state);
+                    }
+                }
+                Ok(PostAction::Continue)
             }
-            Ok(PostAction::Continue)
         },
     )?;
     power::setup(&mut state);
@@ -589,7 +594,7 @@ fn run(
     crash::ending();
     tray::shutdown(&mut state);
     // Open windows end with the session: their places and apps are what the next
-    // one restores.
+    // one restores. A Log Off or a signal kept them already.
     session::end(&mut state);
     shutdown(state, event_loop);
     ran.map_err(Into::into)

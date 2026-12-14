@@ -1,7 +1,7 @@
 //! A panic on the compositor thread, outside `guarded` work, starts a new session in place: the
 //! hook re-execs this binary with its environment and `--after-crash <crashes>`, adding `--locked`
 //! when the session was locked so the restart locks before its first frame. There is no restart
-//! when the session was ending, a SIGTERM or SIGINT is pending, or the crash comes within
+//! when the session was ending, a signal ending the session is pending, or the crash comes within
 //! `LOOP_WINDOW` of a restart; a signal such as SIGSEGV never reaches the hook. Wayland programs do
 //! not survive it and session restore starts them again; autostart skips a program whose app
 //! scope still runs, and the `--startup` command is not run again.
@@ -184,14 +184,14 @@ pub fn install(prior: Option<u32>) {
     }));
 }
 
-/// A SIGTERM or SIGINT pending for this thread, taken. The loop keeps them blocked for its
-/// signalfd, and the exec would empty the mask and let the default action kill the restart.
+/// A `spawn::TERM_SIGNALS` signal pending for this thread, taken. The loop keeps them blocked for
+/// its signalfd, and the exec would empty the mask and let the default action kill the restart.
 fn take_end_signal() -> Option<libc::c_int> {
     // SAFETY: the set is initialised by sigemptyset before use; a zero timeout never blocks.
     unsafe {
         let mut set: libc::sigset_t = std::mem::zeroed();
         libc::sigemptyset(&mut set);
-        for sig in [libc::SIGTERM, libc::SIGINT] {
+        for sig in crate::spawn::TERM_SIGNALS {
             libc::sigaddset(&mut set, sig);
         }
         let zero = libc::timespec {

@@ -7,9 +7,10 @@
 //! ([`Pending`]) and opens on that window's virtual desktop, in its frame, maximized when it was.
 //!
 //! The list is taken when Log Off, Turn Off or Restart starts, before the
-//! windows are asked to close (`sessionend`), when the loop stops for a
-//! signal, and `SAVE_EVERY` after a change while the session runs, so a crash leaves
-//! a fresh one. It lives in the state file.
+//! windows are asked to close (`sessionend`), as a signal or a lost GPU ends the session
+//! (`sessionend::quit`), or as a window leaves while that signal still waits for the loop, before
+//! the programs the same signal reaches close their windows, and `SAVE_EVERY` after a change
+//! while the session runs, so a crash leaves a fresh one. It lives in the state file.
 //!
 //! Tab groups come back too: each saved group's windows, matched by app id
 //! (and title, when a window maps with the one it had) as they map, join in their old tab order on the group's desktop and in
@@ -2770,6 +2771,88 @@ mod tests {
         assert!(
             crate::state::QUEUED.with(|n| n.get()) > queued,
             "session_restoring is written false before the flush"
+        );
+    }
+
+    /// A harness with foot and calc mapped and saved, writing its state file to `name`.
+    fn two_saved(
+        name: &str,
+    ) -> (
+        crate::harness::Harness,
+        crate::harness::TestClient,
+        crate::harness::Toplevel,
+        crate::harness::Toplevel,
+    ) {
+        crate::state::OWN_PATH.set(Some(crate::harness::scratch().join(name)));
+        let mut h = crate::harness::Harness::new();
+        h.state.app_index = vec![app("foot", "foot", None), app("calc", "calc", None)];
+        h.output("TEST-1", 1024, 768);
+        restore(&mut h.state, &[]);
+        let mut c = h.connect();
+        let foot = h.map_toplevel(&mut c, "foot", 300, 200);
+        let calc = h.map_toplevel(&mut c, "calc", 300, 200);
+        h.run_for(100);
+        assert_eq!(saved_ids(), ["foot", "calc"]);
+        (h, c, foot, calc)
+    }
+
+    /// The app ids of the session list in the state file, once its writes so far are done.
+    fn saved_ids() -> Vec<String> {
+        crate::state::flush();
+        let saved = crate::state::load_from(&crate::state::path()).session;
+        saved.into_iter().map(|a| a.app_id).collect()
+    }
+
+    #[test]
+    fn a_signal_end_right_after_a_window_closes_saves_the_windows_open_as_it_comes() {
+        let (mut h, mut c, foot, calc) = two_saved("signal-end.toml");
+        c.destroy(calc);
+        h.roundtrip(&mut c);
+        crate::sessionend::quit(&mut h.state);
+        assert_eq!(saved_ids(), ["foot"], "calc closed before the signal");
+        c.destroy(foot);
+        h.roundtrip(&mut c);
+        h.until("the fade", |s| s.session_fade.darkens());
+        h.run_for(100);
+        assert_eq!(
+            saved_ids(),
+            ["foot"],
+            "foot closed for the signal and stays"
+        );
+    }
+
+    #[test]
+    fn a_window_closing_while_a_signal_waits_for_the_loop_stays_in_the_list() {
+        let (mut h, mut c, _foot, calc) = two_saved("signal-waits.toml");
+        // SAFETY: SIGTERM is blocked on this thread before it is raised there, then taken and the
+        // old mask put back; the sets are initialised before use.
+        let (set, old) = unsafe {
+            let mut set: libc::sigset_t = std::mem::zeroed();
+            libc::sigemptyset(&mut set);
+            libc::sigaddset(&mut set, libc::SIGTERM);
+            let mut old: libc::sigset_t = std::mem::zeroed();
+            libc::pthread_sigmask(libc::SIG_BLOCK, &set, &mut old);
+            libc::raise(libc::SIGTERM);
+            (set, old)
+        };
+        c.destroy(calc);
+        h.roundtrip(&mut c);
+        // SAFETY: as above.
+        let taken = unsafe {
+            let zero = libc::timespec {
+                tv_sec: 0,
+                tv_nsec: 0,
+            };
+            let taken = libc::sigtimedwait(&set, std::ptr::null_mut(), &zero);
+            libc::pthread_sigmask(libc::SIG_SETMASK, &old, std::ptr::null_mut());
+            taken
+        };
+        assert_eq!(taken, libc::SIGTERM);
+        crate::sessionend::quit(&mut h.state);
+        assert_eq!(
+            saved_ids(),
+            ["foot", "calc"],
+            "calc closed as the signal came, before the loop read it"
         );
     }
 }

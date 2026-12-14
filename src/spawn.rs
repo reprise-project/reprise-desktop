@@ -115,9 +115,11 @@ pub fn recorded() -> Vec<String> {
     RECORDED.with_borrow(|r| r.clone().unwrap_or_default())
 }
 
-const TERM_SIGNALS: [libc::c_int; 2] = [libc::SIGTERM, libc::SIGINT];
+/// The signals that end the session. logind sends `SIGHUP` right after `SIGTERM` when it stops a
+/// session's scope.
+pub const TERM_SIGNALS: [libc::c_int; 3] = [libc::SIGTERM, libc::SIGINT, libc::SIGHUP];
 
-/// Block `SIGCHLD`, `SIGTERM` and `SIGINT` before any thread exists so only the loop's
+/// Block `SIGCHLD` and the `TERM_SIGNALS` before any thread exists so only the loop's
 /// signalfds see them; `start` clears the mask in children.
 pub fn block_signals() {
     // SAFETY: `set` is a local sigset_t, all-zero is a valid value for it,
@@ -134,7 +136,7 @@ pub fn block_signals() {
 
 /// Run `f` with the `block_signals` signals unblocked on this thread, for a child another crate
 /// forks (Xwayland): it must not inherit them blocked. A `SIGCHLD` meanwhile is reaped on the
-/// next one; a `SIGTERM` or `SIGINT` meanwhile ends the compositor without its signalfd.
+/// next one; a `TERM_SIGNALS` signal meanwhile ends the compositor without its signalfd.
 pub fn with_signals_unblocked<T>(f: impl FnOnce() -> T) -> T {
     // SAFETY: as in `block_signals`.
     let mask = |how| unsafe {
@@ -156,7 +158,7 @@ pub fn sigchld_fd() -> std::io::Result<std::os::fd::OwnedFd> {
     signal_fd(&[libc::SIGCHLD])
 }
 
-/// A signalfd readable on SIGTERM or SIGINT (`read_signal` names which).
+/// A signalfd readable on a `TERM_SIGNALS` signal (`read_signal` names which).
 pub fn term_fd() -> std::io::Result<std::os::fd::OwnedFd> {
     signal_fd(&TERM_SIGNALS)
 }
@@ -1843,7 +1845,7 @@ fn ended_with(pid: libc::pid_t, status: libc::c_int) -> Ended {
     }
 }
 
-/// Whether a SIGTERM or SIGINT waits for the loop's signalfd, left pending for it.
+/// Whether a `TERM_SIGNALS` signal waits for the loop's signalfd, left pending for it.
 pub fn end_signal_pending() -> bool {
     // SAFETY: sigpending fills the zeroed set it is given; sigismember only reads it.
     unsafe {
@@ -3232,6 +3234,25 @@ mod tests {
             0,
             "SIGINT is not ignored"
         );
+    }
+
+    #[test]
+    fn block_signals_holds_sighup_for_the_loop() {
+        std::thread::spawn(|| {
+            super::block_signals();
+            // SAFETY: the sets are initialised before use and the mask is only read.
+            let held = |sig| unsafe {
+                let mut set: libc::sigset_t = std::mem::zeroed();
+                libc::sigemptyset(&mut set);
+                libc::pthread_sigmask(libc::SIG_BLOCK, std::ptr::null(), &mut set);
+                libc::sigismember(&set, sig) == 1
+            };
+            for sig in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] {
+                assert!(held(sig), "signal {sig} waits for the loop");
+            }
+        })
+        .join()
+        .unwrap();
     }
 
     #[test]

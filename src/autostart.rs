@@ -303,7 +303,8 @@ fn start_again(state: &mut State, e: Entry) {
     }
 }
 
-/// Log Off, Turn Off or Restart went past the point of no return, or a SIGTERM or SIGINT waits.
+/// Log Off, Turn Off or Restart went past the point of no return, or a signal ending the session
+/// waits.
 fn session_ending() -> bool {
     crate::crash::is_ending() || crate::spawn::end_signal_pending()
 }

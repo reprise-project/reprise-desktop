@@ -600,6 +600,14 @@ fn keep_session(state: &mut State) {
     state.session.kept = true;
 }
 
+/// A window leaves while a signal ending the session waits for the loop: keep the session first,
+/// as `quit` will, so the list holds the windows open as the signal came.
+pub(crate) fn keep_if_signal_pending(state: &mut State) {
+    if !state.session.kept && !crate::crash::is_ending() && crate::spawn::end_signal_pending() {
+        keep_session(state);
+    }
+}
+
 /// Ask the windows still unasked to close once the holders are known, all but those of a program
 /// holding off log off ([`holds`]), which wait until it lets go, and modal dialogs over their
 /// program's windows ([`modal_over_own`]).
@@ -937,11 +945,14 @@ fn arrive(wait: &Mutex<Wait>, state: &mut State, mark: impl FnOnce(&mut Wait)) {
     }
 }
 
-/// End the session now, whatever is open (a SIGTERM, a GPU gone): once screenshot files under way
-/// are written, fade out, then stop the loop. The power action under way is given up, so neither
-/// its answer nor its deadline brings the desktop back.
+/// End the session now, whatever is open (a SIGTERM, a GPU gone): keep the windows open now for the
+/// next login, then, once screenshot files under way are written, fade out and stop the loop. The
+/// power action under way is given up, so neither its answer nor its deadline brings the desktop
+/// back.
 pub fn quit(state: &mut State) {
     crate::crash::ending();
+    // The signal that ends the session reaches its programs too, and their windows close.
+    keep_session(state);
     if state.powering.give_up_all() {
         log::info!("session end: quitting gives up the power action under way");
         withdraw_prompts(state, true);
