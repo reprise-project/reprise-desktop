@@ -1840,3 +1840,55 @@ fn dark_glass_lightens_a_greyed_node_on_its_selection_box() {
     }
     crate::pins::check("controls/treeview_glass_greyed_on_selection", &got);
 }
+
+/// A chain of `depth` folders under one root, each named long, the deepest selected.
+fn deep(depth: usize, style: Style) -> TreeView {
+    let mut node = Node::new("a_rather_long_directory_name_number_20", false);
+    for n in (0..depth).rev() {
+        let mut up = Node::new(&format!("a_rather_long_directory_name_number_{n}"), true);
+        up.children = vec![node];
+        up.expanded = true;
+        node = up;
+    }
+    let mut tv = TreeView::new(vec![node], style);
+    tv.selected = Some(vec![0; depth + 1]);
+    tv
+}
+
+#[test]
+fn follow_scrolls_sideways_to_a_deep_selected_folder() {
+    let text = TextRenderer::load(&FontConfig::default());
+    let px = FontConfig::default().size_px;
+    for style in [Style::Explorer, Style::Picker, Style::Classic] {
+        let mut tv = deep(20, style);
+        let frame = Rect::new(0, 0, 180, 120);
+        let lay = layout(&tv, &text, px, frame, &ControlMetrics::CLASSIC);
+        tv.follow(&lay);
+        let rows = tv.visible();
+        let i = tv.selected_row(&rows).unwrap();
+        assert!(
+            i >= tv.top && i < tv.top + lay.rows,
+            "{style:?}: the row is in view"
+        );
+        let left = tv.left_in(&lay);
+        let icon = lay.body.x - left + tv.icon_x(20, lay.icon);
+        let label = lay.body.x - left + tv.label_x(20, lay.icon, lay.bare);
+        assert!(
+            icon >= lay.body.x,
+            "{style:?}: the icon starts inside the tree, at {icon}"
+        );
+        assert!(
+            label + 40 <= lay.body.right(),
+            "{style:?}: the label shows past {label}"
+        );
+        // A row already in view leaves the sideways scroll where the user put it.
+        tv.hscroll(-3, &lay);
+        let kept = tv.left_in(&lay);
+        tv.follow(&lay);
+        assert_eq!(
+            tv.left_in(&lay),
+            kept,
+            "{style:?}: a shown row keeps the scroll"
+        );
+    }
+}

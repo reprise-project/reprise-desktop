@@ -1128,7 +1128,6 @@ regionselect-keys = Or press { $tab } or the arrow keys to pick a window, or hol
 regionselect-keys-area = Or hold { $shift } and press the arrow keys to mark an area, then press { $enter }.
 replacebox-title-file = Confirm File Replace
 replacebox-title-folder = Confirm Folder Replace
-replacebox-replace = &Replace
 replacebox-keep-both = &Keep both
 replacebox-skip = &Skip
 ## The date line under a file.

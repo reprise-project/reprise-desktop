@@ -17,6 +17,7 @@ fn yes(seen: Option<Seen>) -> Option<Replacing> {
     seen.map(|seen| Replacing {
         seen,
         files: BTreeMap::new(),
+        beside: Default::default(),
     })
 }
 
@@ -25,6 +26,7 @@ fn yes_all(src: &Path, dest: &Path) -> Option<Replacing> {
     Some(Replacing {
         seen: Seen::of(dest)?,
         files: merge_clashes(src, dest, false).into_iter().collect(),
+        beside: Default::default(),
     })
 }
 
@@ -529,6 +531,42 @@ fn put_in_with_replace_merges_a_folder() {
     assert!(!src.exists(), "a moved folder is removed once merged");
 }
 
+/// A file inside a merge answered Keep both lands beside the file there, numbered past its name
+/// and past a numbered name already taken, and the file there keeps its contents.
+#[test]
+fn a_merge_puts_a_file_answered_keep_both_beside_the_one_there() {
+    for op in [DropOp::Copy, DropOp::Move] {
+        let t = tempfile::tempdir().unwrap();
+        let (src, dest) = (t.path().join("src/Reports"), t.path().join("dest"));
+        fs::create_dir_all(src.join("q1")).unwrap();
+        fs::create_dir_all(dest.join("Reports/q1")).unwrap();
+        fs::write(src.join("q1/a.txt"), "new").unwrap();
+        fs::write(dest.join("Reports/q1/a.txt"), "old").unwrap();
+        fs::write(dest.join("Reports/q1/a (2).txt"), "taken").unwrap();
+        let over = Replacing {
+            seen: Seen::of(&dest.join("Reports")).unwrap(),
+            files: BTreeMap::new(),
+            beside: [PathBuf::from("q1/a.txt")].into(),
+        };
+        let sc = |_: &str| None;
+        let put = put_in_with(&src, "Reports", false, &dest, op, &[], &sc, Some(&over));
+        assert_eq!(put.unwrap(), "Reports", "{op:?}");
+        let read = |p: &str| fs::read_to_string(dest.join("Reports/q1").join(p)).unwrap();
+        assert_eq!(read("a.txt"), "old", "{op:?}: the file there stays");
+        assert_eq!(read("a (2).txt"), "taken", "{op:?}");
+        assert_eq!(
+            read("a (3).txt"),
+            "new",
+            "{op:?}: the one coming in lands beside"
+        );
+        assert_eq!(
+            src.exists(),
+            op == DropOp::Copy,
+            "{op:?}: a move empties the source"
+        );
+    }
+}
+
 /// A merge puts a file over one inside only when the prompt's Yes covered it and it is still
 /// what the prompt saw: a file answered No, or changed since, keeps its contents, and a move
 /// leaves the incoming one in its folder, which it reports as staying.
@@ -557,6 +595,7 @@ fn a_merge_replaces_only_the_files_answered_yes() {
             ]
             .into_iter()
             .collect(),
+            beside: Default::default(),
         };
         fs::write(dest.join("R/changed.txt"), "changed since").unwrap();
         let sc = |_: &str| None;
@@ -2697,6 +2736,7 @@ fn a_replace_move_to_another_drive_keeps_a_file_changed_during_its_copy() {
                 files: merge_clashes(&folder, &t.path().join("proj"), true)
                     .into_iter()
                     .collect(),
+                beside: Default::default(),
             }),
         ),
     ] {

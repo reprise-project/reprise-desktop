@@ -565,16 +565,43 @@ fn no_on_a_file_inside_a_merge_keeps_it() {
         asked(&ex),
         Some(("Confirm File Replace".to_string(), "r.txt".to_string()))
     );
-    assert!(
-        matches!(ex.dialog(), Some(Dialog::Replace(r)) if !r.fields.keep_both),
-        "a file inside a merge offers no Keep both"
-    );
     ex.dialog_event(key_event_alt('s'), &mut ctx);
     assert!(ex.dialog().is_none());
     ex.finish_puts(&mut ctx);
     let read = |n: &str| std::fs::read_to_string(dest.join(n)).expect("read");
     assert!(read("Reports/r.txt").ends_with("dest"), "Skip kept r.txt");
     assert_eq!(read("Reports/mine.txt"), "mine", "the rest merged");
+}
+
+/// A file inside a merged folder offers Keep both, which puts the incoming file beside the one
+/// there under a numbered name.
+#[test]
+fn keep_both_on_a_file_inside_a_merge_puts_it_beside_the_one_there() {
+    let mut ctx = test_ctx();
+    let (_t, dest, mut ex) = paste_onto_taken_names(&mut ctx);
+    ex.dialog_event(key_event_alt('s'), &mut ctx);
+    ex.dialog_event(key_event_alt('s'), &mut ctx);
+    ex.dialog_event(key_event_alt('y'), &mut ctx);
+    assert_eq!(
+        asked(&ex),
+        Some(("Confirm File Replace".to_string(), "r.txt".to_string()))
+    );
+    assert!(
+        matches!(ex.dialog(), Some(Dialog::Replace(r)) if r.fields.keep_both),
+        "a file inside a merge offers Keep both"
+    );
+    ex.dialog_event(key_event_alt('k'), &mut ctx);
+    assert!(ex.dialog().is_none());
+    ex.finish_puts(&mut ctx);
+    let read = |n: &str| std::fs::read_to_string(dest.join(n)).expect("read");
+    assert!(
+        read("Reports/r.txt").ends_with("dest"),
+        "the file there is kept"
+    );
+    assert!(
+        read("Reports/r (2).txt").ends_with("src"),
+        "the copy lands beside it"
+    );
 }
 
 /// A folder's clash offers Keep both, which copies the folder beside the one there under a
@@ -750,7 +777,7 @@ fn a_box_or_a_second_prompt_waits_for_the_prompt_up() {
         "the second batch asks next"
     );
     assert!(matches!(ex.dialog(), Some(Dialog::Replace(r)) if !r.fields.many));
-    ex.event(ex.dialog_win(), key_event_alt('r'), &mut ctx);
+    ex.event(ex.dialog_win(), key_event_alt('y'), &mut ctx);
     match ex.dialog() {
         Some(Dialog::Message { text, .. }) => assert_eq!(text, "Cannot copy x"),
         _ => panic!("the waiting box comes last"),

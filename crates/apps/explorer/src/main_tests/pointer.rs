@@ -314,6 +314,7 @@ fn closing_the_folder_over_the_view_picks_it_and_up_steps_from_it() {
         .expect("a visible row");
     let above = rows[i - 1].path.clone();
     ex.tree.top = i.saturating_sub(1);
+    ex.tree.left = 0;
     let frame = ex.layout(&ctx).tree.expect("the Folders pane");
     let px = ctx.theme.fonts.size_px;
     let tl = treeview::layout(&ex.tree, &ctx.text, px, frame, &ctx.theme.controls());

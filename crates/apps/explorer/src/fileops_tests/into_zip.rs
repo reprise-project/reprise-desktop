@@ -160,7 +160,7 @@ fn a_name_the_zip_holds_asks_first_and_yes_replaces_its_entry() {
         },
         _ => panic!("the replace prompt is up"),
     }
-    ex.event(crate::DIALOG, key_event_alt('r'), &mut ctx);
+    ex.event(crate::DIALOG, key_event_alt('y'), &mut ctx);
     ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
     assert_eq!(
         zip_holds(&zip),
@@ -441,7 +441,7 @@ fn a_paste_that_replaced_a_zips_file_leaves_undo_nothing_from_before_it_to_reach
     with_earlier(&mut ex, &mut ctx, &earlier);
     ex.drop_into(&[zip.with_file_name("a.txt")], &zip, DropOp::Copy, &mut ctx);
     crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
-    ex.event(crate::DIALOG, key_event_alt('r'), &mut ctx);
+    ex.event(crate::DIALOG, key_event_alt('y'), &mut ctx);
     ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
     crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.undo_edits_pending == 0);
     assert_eq!(zip_holds(&zip), [("a.txt".into(), "newer".into())]);

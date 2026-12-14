@@ -958,9 +958,10 @@ impl Explorer {
             None => (replacebox::Subject::Folder, None),
         };
         let folder = IconSlot::chrome(&mut ctx.icons, &["folder"], 32);
-        // A put into a zip replaces whatever it lands on, and a file inside a merge has no
-        // numbered name to take.
-        let keep_both = ask.folder.is_none() && ask.pending.zip().is_none();
+        // A put into a zip replaces whatever it lands on, and a Restore's merge sends what it
+        // replaces to the bin with no numbered name to take.
+        let restoring = matches!(ask.pending, Pending::Restore(_));
+        let keep_both = ask.pending.zip().is_none() && (ask.folder.is_none() || !restoring);
         let op = match ask.pending {
             Pending::Put(_) => replacebox::Op::Put,
             Pending::Restore(_) => replacebox::Op::Restore,
