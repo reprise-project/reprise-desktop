@@ -128,12 +128,15 @@ impl Security {
     }
 
     /// The parts Tab visits, in order: the live items, Cancel, the power button and, on Glass,
-    /// its arrow.
+    /// its arrow. Classic's power button stands in its rows of items, so it comes before Cancel.
     pub fn stops(&self) -> Vec<Part> {
-        let arrow = (self.interface == Interface::Glass).then_some(Part::PowerMenu);
+        let end: &[Part] = match self.interface {
+            Interface::Classic => &[Part::Power, Part::Cancel],
+            Interface::Blue => &[Part::Cancel, Part::Power],
+            Interface::Glass => &[Part::Cancel, Part::Power, Part::PowerMenu],
+        };
         (Item::ALL.into_iter().map(Part::Item))
-            .chain([Part::Cancel, Part::Power])
-            .chain(arrow)
+            .chain(end.iter().copied())
             .filter(|&p| self.live(p))
             .collect()
     }

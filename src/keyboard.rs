@@ -530,7 +530,7 @@ impl State {
             KeyRoute::NotifyCenter(sym) => crate::notifycenter::key(self, sym, k.mods),
             KeyRoute::Region(sym) if self.consent_refuses_pick(sym == keys::KEY_Escape) => {}
             KeyRoute::Region(sym) if self.panels.colorpick.is_some() => self.color_pick_key(sym),
-            KeyRoute::Region(sym) => self.region_key(sym),
+            KeyRoute::Region(sym) => self.region_key(sym, k.mods),
             KeyRoute::Calendar(sym) => crate::calendarview::key(self, sym),
             KeyRoute::Rename => self.rename_key(code, &k.syms),
             KeyRoute::IconMove(dir, mods) => self.navigate(dir, mods),

@@ -13,7 +13,7 @@ fn page(greyed: &[Item]) -> Security {
 }
 
 #[test]
-fn it_opens_on_lock_and_tab_walks_the_live_parts_round() {
+fn it_opens_on_lock_and_tab_walks_classics_rows_round() {
     let mut m = page(&[]);
     assert_eq!(m.focus, Part::Item(Item::Lock));
     let mut seen = vec![m.focus];
@@ -22,15 +22,27 @@ fn it_opens_on_lock_and_tab_walks_the_live_parts_round() {
         seen.push(m.focus);
     }
     let all: Vec<Part> = (Item::ALL.into_iter().map(Part::Item))
-        .chain([Part::Cancel, Part::Power, Part::Item(Item::Lock)])
+        .chain([Part::Power, Part::Cancel, Part::Item(Item::Lock)])
         .collect();
     assert_eq!(seen, all);
     m.key(Key::Up);
     assert_eq!(
         m.focus,
-        Part::Power,
+        Part::Cancel,
         "Up from the first part wraps to the last"
     );
+}
+
+#[test]
+fn classics_tab_order_reads_its_buttons_row_by_row() {
+    let m = page(&[]);
+    let theme = theme_with(m.interface, Default::default(), false, &Settings::default());
+    let text = TextRenderer::load(&theme.fonts);
+    let l = security_layout(&m, &theme, &text, OUTPUT);
+    let mut by_rows = l.parts.clone();
+    by_rows.sort_by_key(|&(_, r)| (r.y, r.x));
+    let by_rows: Vec<Part> = by_rows.into_iter().map(|(p, _)| p).collect();
+    assert_eq!(m.stops(), by_rows);
 }
 
 #[test]

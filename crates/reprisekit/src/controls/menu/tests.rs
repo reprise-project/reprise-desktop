@@ -822,6 +822,30 @@ fn hovered_row_uses_hilight() {
 }
 
 #[test]
+fn a_symbolic_icon_on_a_lit_row_takes_the_rows_ink() {
+    use crate::icon::testing::{dark_glyph, drawn_contrast};
+    let theme = wide_theme();
+    let text = TextRenderer::load(&FontConfig::default());
+    let rows = |icon: Option<Canvas>| {
+        vec![
+            MenuItem::entry("Search").icon(icon),
+            MenuItem::entry("Help"),
+        ]
+    };
+    let drawn = |icon: Option<Canvas>, hovered: Option<usize>| {
+        let l = MenuLayout::compute(&theme.metrics, &rows(icon.clone()));
+        let mut c = Canvas::new(l.width as u32, l.height as u32);
+        draw_menu(&mut c, &theme, &text, &l, &rows(icon), hovered, "", false);
+        c
+    };
+    let glyph = dark_glyph(16, 1);
+    for hovered in [None, Some(0)] {
+        let contrast = drawn_contrast(&drawn(None, hovered), &drawn(Some(glyph.clone()), hovered));
+        assert!(contrast >= 3.0, "lit {hovered:?}: {contrast:.2}");
+    }
+}
+
+#[test]
 fn scaled_layout_doubles_rows() {
     let m = wide_metrics();
     let l = MenuLayout::compute(&m, &items());

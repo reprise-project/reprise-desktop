@@ -2,7 +2,8 @@
 //! over every output, on top of the overlay layer. Its dim and border are
 //! solid scene rects, its size and mode tips a buffer each. While it is open
 //! it takes the pointer (`repoint`, `handle_button`, the wheel) and every key
-//! press (`keyroute`), and the pointer shows a crosshair. On release the
+//! press (`keyroute`), and the pointer shows a crosshair. Tab steps through
+//! the windows shown when it opened, topmost first. On release the
 //! overlay goes first, so the still `screenshot` renders is clean; in Record
 //! mode the pick starts a recording (`screenrecord`) instead. Opened for the
 //! Screenshot portal's Area target, the pick goes to its `reprise_area_pick_v1`.
@@ -68,7 +69,24 @@ impl State {
             return;
         }
         let p = self.pointer_location();
-        self.show_region(RegionSelect::new((p.x as i32, p.y as i32), record), None);
+        let model = RegionSelect::new((p.x as i32, p.y as i32), record);
+        self.show_region(model.with_windows(self.shown_frames()), None);
+    }
+
+    /// The frames of the windows on screen, topmost first.
+    fn shown_frames(&self) -> Vec<Rect> {
+        let l = &self.layers;
+        let area = self.layout_box(None);
+        let trees = [l.fullscreen, l.on_top, l.windows]
+            .into_iter()
+            .flat_map(|l| self.scene.children(l).iter().rev());
+        trees
+            .filter_map(|&t| self.windows.iter().find(|w| w.tree.node() == t))
+            .filter(|w| w.mapped && self.scene.enabled(w.tree))
+            .filter(|w| self.on_current_desktop(w.id) && !self.minimized_along_chain(w.id))
+            .map(|w| w.frame_rect())
+            .filter(|r| !r.intersect(&area).is_empty())
+            .collect()
     }
 
     /// [`Self::open_region`] for a screenshot a program asked for over the bus.
@@ -172,20 +190,25 @@ impl State {
         self.apply_region(e);
     }
 
-    /// A key press while open: Escape cancels, V switches between a screenshot and a recording,
-    /// the rest do nothing.
-    pub fn region_key(&mut self, sym: u32) {
-        use crate::keys::{KEY_Escape, KEY_V, KEY_v};
+    /// A key press while open, `mods` the `MOD_*` mask held: `RegionSelect::key`. An app's
+    /// overlay takes no pick until it is armed.
+    pub fn region_key(&mut self, sym: u32, mods: u32) {
+        let shift = mods & crate::keys::MOD_SHIFT != 0;
+        let area = self.layout_box(None);
+        let Some(p) = self.panels.region.as_ref().map(|v| v.model.spot()) else {
+            return;
+        };
+        let screen = self.layout_box(self.output_at(f64::from(p.0), f64::from(p.1)).as_ref());
         let Some(v) = self.panels.region.as_mut() else {
             return;
         };
-        let e = if sym == KEY_Escape {
-            v.model.escape()
-        } else if sym == KEY_v || sym == KEY_V {
-            v.model.toggle_record()
-        } else {
-            return;
+        let e = match v.model.key(sym, shift, screen, area) {
+            Event::Region(_) if !v.armed(Instant::now()) => Event::None,
+            e => e,
         };
+        if e == Event::None {
+            return;
+        }
         self.apply_region(e);
         crate::access::touch(self);
     }
@@ -239,7 +262,7 @@ impl State {
             return;
         };
         let area = self.layout_box(None);
-        let p = v.model.pointer();
+        let p = v.model.spot();
         let out = self.output_at(f64::from(p.0), f64::from(p.1));
         let screen = self.layout_box(out.as_ref());
         let target = self.target_at(out.as_ref());
@@ -291,7 +314,7 @@ impl State {
 pub fn access(state: &State) -> Option<reprisekit::access::Tree> {
     use reprisekit::access::{ROOT, accesskit::Role};
     let v = state.panels.region.as_ref()?;
-    let p = v.model.pointer();
+    let p = v.model.spot();
     let screen = state.layout_box(state.output_at(f64::from(p.0), f64::from(p.1)).as_ref());
     let lay = regionselect::layout(
         &v.model,
@@ -437,6 +460,65 @@ mod tests {
             [Heard::Picked(100, 100, 200, 100)],
             "a remote drag picks"
         );
+    }
+
+    const KEY_TAB: u32 = 15;
+    const KEY_ENTER: u32 = 28;
+    const KEY_LEFTSHIFT: u32 = 42;
+    const KEY_RIGHT: u32 = 106;
+    const KEY_DOWN: u32 = 108;
+
+    fn shifted(h: &mut Harness, code: u32) {
+        h.key(KEY_LEFTSHIFT, true);
+        tap(h, code);
+        h.key(KEY_LEFTSHIFT, false);
+    }
+
+    #[test]
+    fn tab_marks_each_shown_window_topmost_first() {
+        let mut h = Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let low = h.map_toplevel(&mut c, "low.app", 300, 200);
+        let top = h.map_toplevel(&mut c, "top.app", 200, 100);
+        let frame = |h: &Harness, id| h.state.win(id).expect("mapped").frame_rect();
+        let (low, top) = (frame(&h, low.id), frame(&h, top.id));
+        h.state.open_region(false);
+        tap(&mut h, KEY_TAB);
+        let marked = |h: &Harness| {
+            h.state
+                .panels
+                .region
+                .as_ref()
+                .expect("open")
+                .model
+                .selection()
+        };
+        assert_eq!(marked(&h), Some(top));
+        tap(&mut h, KEY_TAB);
+        assert_eq!(marked(&h), Some(low));
+        tap(&mut h, KEY_TAB);
+        assert_eq!(marked(&h), Some(top), "Tab goes round");
+    }
+
+    #[test]
+    fn a_portal_area_pick_hears_an_area_marked_by_keys_once_armed() {
+        let mut h = Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut portal = h.connect_portal();
+        let (_pick, log) = portal.pick_area("Paint");
+        h.roundtrip(&mut portal);
+        shifted(&mut h, KEY_RIGHT);
+        shifted(&mut h, KEY_DOWN);
+        tap(&mut h, KEY_ENTER);
+        h.roundtrip(&mut portal);
+        assert_eq!(heard(&log), [], "Enter right after it opens picks nothing");
+        armed(&mut h);
+        tap(&mut h, KEY_ENTER);
+        h.roundtrip(&mut portal);
+        let step = regionselect::KEY_STEP;
+        assert_eq!(heard(&log), [Heard::Picked(512, 384, step, step)]);
+        assert!(h.state.panels.region.is_none(), "the pick closes it");
     }
 
     #[test]

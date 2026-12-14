@@ -1117,8 +1117,11 @@ batchrename-bad-names =
 locationprompt-question = Allow { $program } to use your location?
 regionselect-shot-app = Screenshot for an app: drag an area.
 regionselect-shot-for = Screenshot for { $app }: drag an area.
-regionselect-shot = Screenshot: drag an area or click a window. Press V to record instead.
-regionselect-record = Record: drag an area or click a window. Press V for a screenshot instead.
+regionselect-shot = Screenshot: drag an area or click a window. Press { $v } to record instead.
+regionselect-record = Record: drag an area or click a window. Press { $v } for a screenshot instead.
+# The mode tip's second line, under the one above.
+regionselect-keys = Or press { $tab } or the arrow keys to pick a window, or hold { $shift } and press the arrow keys to mark an area, then press { $enter }.
+regionselect-keys-area = Or hold { $shift } and press the arrow keys to mark an area, then press { $enter }.
 replacebox-title-file = Confirm File Replace
 replacebox-title-folder = Confirm Folder Replace
 replacebox-replace = &Replace
