@@ -2495,6 +2495,14 @@ fn the_region_page_names_how_to_add_a_locale_above_the_system_group() {
         panic!("the note is lines");
     };
     assert!(lines[0].contains("locale-gen"), "{lines:?}");
+    let text = TextRenderer::load(&FontConfig::default());
+    let px = Theme::default().fonts.size_px;
+    let rows = f.note_rows(note.id, &text, note.rect.width, px).unwrap();
+    assert_eq!(
+        note.rect.height,
+        rows as i32 * reprisekit::classic::widgets::LINE_H,
+        "the note is built as tall as the {rows} rows it wraps to"
+    );
     let group = f.item("region_system_group").unwrap().rect;
     assert!(
         note.rect.bottom() <= group.y,

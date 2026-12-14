@@ -366,7 +366,7 @@ fn a_missing_file_fails_as_not_found_and_leaves_the_document_before_it_to_draw()
     let Ok(Msg::Opened { doc, .. }) = rx.recv_timeout(Duration::from_secs(5)) else {
         panic!("opened")
     };
-    assert!(matches!(doc, Err(OpenError::NotFound)), "{doc:?}");
+    assert!(matches!(doc, Err(OpenError::NotFound(_))), "{doc:?}");
     w.want(vec![want(1)], 0);
     assert_eq!(next_drawn(&rx).2, Ok(vec![7, 7]));
     assert_eq!(starts(&dir), 1, "the first file's renderer draws on");

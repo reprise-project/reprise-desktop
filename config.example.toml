@@ -102,10 +102,14 @@ theme = "hicolor"            # freedesktop icon theme for menus, taskbar, captio
 #                            # and qt5ct.conf only when they are absent or its own)
 #                            # Above 100% text size the same programs get QT_FONT_DPI at the
 #                            # text size (Qt 6 under Wayland draws the whole program that
-#                            # much larger), except under "reprise" with qt6ct, whose font
-#                            # has the size, and while xwayland_native_scale tells X11
-#                            # programs a scale above 1 (Qt under X11 takes QT_FONT_DPI in
-#                            # place of Xft.dpi), where Qt programs keep their text size.
+#                            # much larger), read when a program starts, so a change reaches
+#                            # programs started after it. Not under "reprise" with qt6ct,
+#                            # whose font has the size, nor while xwayland_native_scale tells
+#                            # X11 programs a scale above 1 (an output at scale 2 or more; Qt
+#                            # under X11 takes QT_FONT_DPI in place of Xft.dpi): then Qt
+#                            # programs, Wayland ones too, keep their text size. Under
+#                            # "reprise" with only qt5ct, a Qt 5 program that falls back to
+#                            # X11 gets the size twice, from QT_FONT_DPI and qt5ct's font.
 #                            # One Reprise itself started with stays; else Reprise takes
 #                            # QT_FONT_DPI out of the systemd user environment when it sets none
 # gtk4_colors = false        # true: GTK4 and libadwaita programs take the look's colours

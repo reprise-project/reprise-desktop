@@ -59,7 +59,8 @@ const STOP_POLL: Duration = Duration::from_millis(50);
 /// Why a file gave no document.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OpenError {
-    NotFound,
+    /// No file at the path; why is for the log.
+    NotFound(String),
     Encrypted,
     /// Not a PDF the renderer reads; why is for the log.
     Unreadable(String),

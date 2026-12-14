@@ -2188,6 +2188,21 @@ mod glass {
     }
 
     #[test]
+    fn a_click_on_the_page_arrow_takes_the_keyboard_from_the_command_bar() {
+        let mut v = opened(fixture::pages(&[(612, 792); 5]));
+        let mut ctx = glass_ctx(Style::Glass);
+        settle(&mut v, &mut ctx, 1);
+        key(&mut v, keysym::TAB, false, &mut ctx);
+        assert_eq!(v.focus, Focus::Commands);
+        let (field, _) = v.page_field(&ctx).unwrap();
+        click(&mut v, middle(field.up), 0, &mut ctx);
+        assert_eq!(v.current, 1, "the arrow steps a page");
+        assert_eq!((v.focus, v.commands.bar.focus), (Focus::Pages, None));
+        key(&mut v, keysym::TAB, false, &mut ctx);
+        assert_eq!(v.focus, Focus::Commands, "Tab goes back to the command bar");
+    }
+
+    #[test]
     fn print_and_the_page_commands_grey_without_a_document() {
         let mut v = unopened();
         v.sync_menus();

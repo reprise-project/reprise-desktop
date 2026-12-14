@@ -673,6 +673,28 @@ fn the_status_bar_keeps_the_name_whole_at_200_percent_text() {
     );
 }
 
+#[test]
+fn status_panels_left_out_for_a_long_name_are_still_read() {
+    let long = "small-picture-with-a-longer-name.bmp";
+    let dir = folder(&[(long, 48, 48)]);
+    let mut v = opened(dir.path().join(long));
+    let mut ctx = test_ctx().with_size((720, 540));
+    ctx.theme = reprisekit::interfaces::theme_for(Interface::Blue).with_form_text(200);
+    let (bar, _) = v.status(&ctx).unwrap();
+    assert!(bar.panels.len() < 5, "the zoom panel is left out");
+    let mut tree = Tree::new(reprisekit::access::node(
+        reprisekit::access::accesskit::Role::Window,
+        Rect::new(0, 0, 720, 540),
+    ));
+    v.access(MAIN, &mut tree, &ctx);
+    let read: Vec<String> = (tree.nodes())
+        .filter_map(|(_, n)| n.value().map(str::to_owned))
+        .collect();
+    for text in &v.status_texts(&ctx)[1..] {
+        assert!(read.contains(text), "{text:?} is read");
+    }
+}
+
 use reprisekit::pins::fnv;
 
 #[test]

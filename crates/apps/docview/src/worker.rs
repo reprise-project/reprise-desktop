@@ -255,7 +255,7 @@ fn open(r: &Renderer, path: &Path) -> (Result<Session, OpenError>, Option<Arc<Ve
     let bytes = match read(path) {
         Ok(b) => Arc::new(b),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            return (Err(OpenError::NotFound), None);
+            return (Err(OpenError::NotFound(e.to_string())), None);
         }
         Err(e) => return (Err(OpenError::Unreadable(e.to_string())), None),
     };
