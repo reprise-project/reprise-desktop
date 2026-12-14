@@ -1979,6 +1979,31 @@ pub(crate) mod tests {
         assert!(link.active_window().is_none(), "nor active_window");
     }
 
+    /// A v14 compositor that answers no `export_x11_window`; returns the windows asked for, up to
+    /// and including `last`.
+    pub(crate) fn fake_x11_exports_until(
+        mut theirs: UnixStream,
+        last: u32,
+    ) -> std::thread::JoinHandle<Vec<u32>> {
+        std::thread::spawn(move || {
+            let input = fake_compositor(&mut theirs, 2, 14);
+            theirs
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            let mut windows = Vec::new();
+            while let Ok((object, opcode, body)) = request(&mut theirs) {
+                if (object, opcode) == (input, 14) {
+                    let window = u32::from_ne_bytes(body[4..8].try_into().unwrap());
+                    windows.push(window);
+                    if window == last {
+                        break;
+                    }
+                }
+            }
+            windows
+        })
+    }
+
     /// A v14 compositor that answers the first `export_x11_window` with `handle`; returns the
     /// window and pid it carried and whether the export was destroyed.
     pub(crate) fn fake_x11_export(

@@ -456,6 +456,7 @@ pub(crate) struct Served<'a> {
     server: &'a zbus::ObjectServer,
     handle: ObjectPath<'a>,
     cancel: Arc<AtomicBool>,
+    sandboxed: bool,
     _held: Held,
 }
 
@@ -506,7 +507,13 @@ impl<'a> Served<'a> {
             handle: handle.clone(),
             _held: held,
             cancel,
+            sandboxed,
         })
+    }
+
+    /// Whether the app that asked runs sandboxed; false for an empty app id.
+    pub(crate) fn sandboxed(&self) -> bool {
+        self.sandboxed
     }
 
     pub(crate) fn closed(&self) -> bool {
@@ -1633,6 +1640,7 @@ async fn serve(
                 sessions,
                 link: link.clone(),
                 frontend: frontend(),
+                stored: permit::stored,
             },
         )
         .serve_at(
@@ -1709,6 +1717,7 @@ async fn serve(
                 frontend: frontend(),
                 link,
                 ask: usb::permit,
+                stored: permit::stored,
             },
         )
         .build()

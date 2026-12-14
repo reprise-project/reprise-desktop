@@ -313,7 +313,7 @@ pub(crate) fn held_for<'a>(grant: &[&'a str], sandboxed: bool) -> Vec<&'a str> {
 }
 
 /// How a prompt backed by a [`Store`] gets the user's consent.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Consent {
     /// An Allow remembered in the store: no prompt.
     Remembered,
@@ -353,31 +353,52 @@ pub(crate) fn consent(
     }
 }
 
-/// `ask_with`, unless `store` remembers `app_id`'s Allow of `grant`; true when allowed. An Allow
-/// with Remember is kept in `store` as `yes` and `grant`, marked when the caller is `sandboxed`
+/// Reads `app_id`'s answer in a store: [`stored`] outside tests. Blocking.
+pub type Lookup = fn(Store, &str) -> zbus::Result<Option<Vec<String>>>;
+
+/// `app_id`'s answer in `store`, read from the permission store. Blocking.
+pub fn stored(store: Store, app_id: &str) -> zbus::Result<Option<Vec<String>>> {
+    reprisebus::permissions::app_permission(store.table, store.id, app_id)
+}
+
+/// The consent `app_id` needs for `grant` from `store`, read once through `lookup`, for a caller
+/// `sandboxed` or not. Blocking.
+pub(crate) fn remembered(
+    lookup: Lookup,
+    store: Store,
+    app_id: &str,
+    sandboxed: bool,
+    grant: &[&str],
+) -> Consent {
+    let found = consent(app_id, &held_for(grant, sandboxed), || {
+        lookup(store, app_id)
+    });
+    if found == Consent::Remembered {
+        log::info!(
+            "{} for {app_id:?}: the permission store allows it",
+            store.id
+        );
+    }
+    found
+}
+
+/// `ask_with`; true when allowed. An Allow with Remember, offered by `input.offer_remember`, is
+/// kept in `store` as `yes` and `grant`, marked when the caller is `sandboxed`
 /// ([`STORE_SANDBOXED`]), a Deny never. Blocking.
-pub fn ask_remembered(
+pub fn ask_keeping(
     kind: Kind,
     store: Store,
     app_id: &str,
     sandboxed: bool,
     grant: &[&str],
-    mut input: Input,
+    input: Input,
     cancel: &AtomicBool,
 ) -> bool {
-    use reprisebus::permissions::{app_permission, set_app_permission};
+    use reprisebus::permissions::set_app_permission;
     let grant = held_for(grant, sandboxed);
-    let grant = grant.as_slice();
-    let lookup = || app_permission(store.table, store.id, app_id);
-    input.offer_remember = match consent(app_id, grant, lookup) {
-        Consent::Remembered => {
-            log::info!("{kind:?} for {app_id:?}: the permission store allows it");
-            return true;
-        }
-        Consent::Ask { offer_remember } => offer_remember,
-    };
+    let offered = input.offer_remember;
     match ask_with(kind, input, cancel) {
-        Answer::Allow { remember: true } => {
+        Answer::Allow { remember: true } if offered => {
             let kept: Vec<&str> = std::iter::once(STORE_YES)
                 .chain(grant.iter().copied())
                 .collect();

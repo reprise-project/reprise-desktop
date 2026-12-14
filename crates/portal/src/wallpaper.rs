@@ -4,6 +4,7 @@
 //! `$XDG_DATA_HOME/reprise/wallpapers`, so a document portal path that goes
 //! away with the app does not take the background with it.
 
+use crate::permit::Consent;
 use reprisekit::tr;
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
@@ -130,18 +131,17 @@ impl Wallpaper {
             return crate::RESPONSE_OTHER;
         };
         let id = app_id.clone();
-        let (applies, remembered) = blocking::unblock(move || {
-            let applies = remembered_applies(&real, &app_folders(&id));
-            let stored = || reprisebus::permissions::app_permission(STORE.table, STORE.id, &id);
-            let remembered = applies
-                && crate::permit::consent(&id, &[], stored) == crate::permit::Consent::Remembered;
-            (applies, remembered)
+        // The table is xdg-desktop-portal's, which keeps its own prompt's `yes` by app id alone.
+        // None where a remembered answer does not apply.
+        let consent = blocking::unblock(move || {
+            remembered_applies(&real, &app_folders(&id))
+                .then(|| crate::permit::remembered(crate::permit::stored, STORE, &id, false, &[]))
         })
         .await;
         // A remembered Allow shows no prompt to own.
-        let owner = match remembered {
-            true => None,
-            false => Some(
+        let owner = match consent {
+            Some(Consent::Remembered) => None,
+            _ => Some(
                 crate::dialog::Parent::resolve(
                     &self.frontend,
                     &self.link,
@@ -164,13 +164,19 @@ impl Wallpaper {
                 app: crate::remotedesktop::display_name(&id),
                 items,
                 preview,
+                offer_remember: consent
+                    == Some(Consent::Ask {
+                        offer_remember: true,
+                    }),
                 ..Default::default()
             };
             let kind = crate::permit::Kind::Wallpaper;
-            let allowed = match applies {
-                // The table is xdg-desktop-portal's, which keeps its own prompt's `yes` by app id alone.
-                true => crate::permit::ask_remembered(kind, STORE, &id, false, &[], input, &cancel),
-                false => crate::permit::ask_with(kind, input, &cancel).allowed(),
+            let allowed = match consent {
+                Some(Consent::Remembered) => true,
+                Some(Consent::Ask { .. }) => {
+                    crate::permit::ask_keeping(kind, STORE, &id, false, &[], input, &cancel)
+                }
+                None => crate::permit::ask_with(kind, input, &cancel).allowed(),
             };
             (allowed, picture)
         });

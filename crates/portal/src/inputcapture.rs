@@ -24,22 +24,25 @@ const STORE: crate::permit::Store = crate::permit::Store {
     id: "input-capture",
 };
 
-/// Ask for `app_id`'s consent, or find it remembered, and keep an Allow with Remember. Blocking.
+/// Ask for `app_id`'s consent, offering Remember when `offer_remember`, and keep an Allow with
+/// Remember. Blocking.
 fn permit(
     app_id: &str,
     sandboxed: bool,
     caps: u32,
     parent: Option<String>,
+    offer_remember: bool,
     cancel: Arc<AtomicBool>,
 ) -> bool {
     use crate::permit::{Devices, Input, Kind};
     let input = Input {
         parent,
         app: crate::remotedesktop::display_name(app_id),
+        offer_remember,
         ..Default::default()
     };
     let kind = Kind::InputCapture(Devices::from_mask(caps));
-    crate::permit::ask_remembered(kind, STORE, app_id, sandboxed, &grant(caps), input, &cancel)
+    crate::permit::ask_keeping(kind, STORE, app_id, sandboxed, &grant(caps), input, &cancel)
 }
 
 /// The store's words for the devices in `caps`. A bare `yes` holds none, so it covers no session.
@@ -66,6 +69,45 @@ pub struct InputCapture {
     /// does once the link's connection is lost.
     pub link: Option<Link>,
     pub frontend: crate::Frontend,
+    pub stored: crate::permit::Lookup,
+}
+
+impl InputCapture {
+    /// Whether `app_id` may capture `caps`: remembered in the store, or allowed at the prompt. The
+    /// parent window resolves only for a prompt.
+    async fn allowed(
+        &self,
+        request: &crate::Served<'_>,
+        app_id: &str,
+        caps: u32,
+        parent_window: &str,
+    ) -> bool {
+        use crate::permit::Consent;
+        let (sandboxed, lookup, id) = (request.sandboxed(), self.stored, app_id.to_string());
+        let consent = blocking::unblock(move || {
+            crate::permit::remembered(lookup, STORE, &id, sandboxed, &grant(caps))
+        })
+        .await;
+        let allowed = match consent {
+            Consent::Remembered => Some(true),
+            Consent::Ask { offer_remember } => {
+                let owner = crate::dialog::Parent::resolve(
+                    &self.frontend,
+                    &self.link,
+                    request.handle(),
+                    parent_window,
+                )
+                .await;
+                let (parent, id) = (owner.handle.clone(), app_id.to_string());
+                let offer = offer_remember;
+                (request.ask(None, move |c| {
+                    permit(&id, sandboxed, caps, parent, offer, c)
+                }))
+                .await
+            }
+        };
+        allowed.unwrap_or_default() && !request.closed()
+    }
 }
 
 pub fn validate(barriers: &[Barrier], zones: &[Zone]) -> Vec<u32> {
@@ -184,18 +226,9 @@ impl InputCapture {
             "InputCapture.CreateSession {} for {app_id:?}: capabilities {caps}",
             session_handle.as_str()
         );
-        let id = app_id.clone();
-        let sandboxed = self.frontend.sandboxed_app(handle.as_str()).await;
-        let owner = (&self.link, parent_window.as_str());
-        let ok = crate::with_owned_request(
-            server,
-            &handle,
-            &asker,
-            &app_id,
-            owner,
-            move |parent, cancel| permit(&id, sandboxed, caps, parent, cancel),
-        )
-        .await?;
+        let request = crate::Served::new(server, &handle, &asker, &app_id).await?;
+        let ok = self.allowed(&request, &app_id, caps, &parent_window).await;
+        request.end().await;
         if !ok {
             log::info!("InputCapture.CreateSession for {app_id:?} denied");
             return Ok((crate::RESPONSE_CANCELLED, HashMap::new()));
@@ -624,5 +657,50 @@ mod tests {
     #[test]
     fn nothing_is_valid_without_zones() {
         assert_eq!(validate(&[b(1, 0, 0, 10, 0)], &[]), vec![1]);
+    }
+
+    fn the_pointer_stored(_: crate::permit::Store, app: &str) -> zbus::Result<Option<Vec<String>>> {
+        Ok((app == "org.example.Share").then(|| vec!["yes".into(), "pointer".into()]))
+    }
+
+    #[test]
+    fn a_remembered_allow_opens_the_session_without_exporting_the_x11_parent() {
+        use crate::inputlink::tests::{fake_x11_exports_until, link_on};
+        const LAST: u32 = 1;
+        let Some(bus) = crate::lockmode::tests::bus() else {
+            eprintln!("no dbus-daemon; skipped");
+            return;
+        };
+        let (ours, theirs) = std::os::unix::net::UnixStream::pair().unwrap();
+        let compositor = fake_x11_exports_until(theirs, LAST);
+        let link = link_on(ours);
+        zbus::block_on(async {
+            let (client, portal) = crate::tests::portal_with(&bus, |frontend| InputCapture {
+                sessions: Default::default(),
+                link: Some(link.clone()),
+                frontend,
+                stored: the_pointer_stored,
+            })
+            .await;
+            let sender = client.unique_name().unwrap().trim_start_matches(':');
+            let sender = sender.replace('.', "_");
+            let handle = format!("{}{sender}/ic", crate::REQUEST_PREFIX);
+            let session = format!("{}{sender}/ic", crate::SESSION_PREFIX);
+            let handle = ObjectPath::try_from(handle.as_str()).unwrap();
+            let session = ObjectPath::try_from(session.as_str()).unwrap();
+            let options = HashMap::from([("capabilities", Variant::from(CAP_POINTER))]);
+            let body = (handle, session, "org.example.Share", "x11:3a00007", options);
+            let reply =
+                crate::tests::call_portal(&client, &portal, "InputCapture", "CreateSession", &body);
+            let (code, _): (u32, HashMap<String, OwnedVariant>) =
+                reply.await.unwrap().body().deserialize().unwrap();
+            assert_eq!(code, RESPONSE_OK);
+        });
+        let _last = link.export_x11(LAST, std::process::id());
+        assert_eq!(
+            compositor.join().unwrap(),
+            [LAST],
+            "no window is exported before the test's own"
+        );
     }
 }
