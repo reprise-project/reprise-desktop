@@ -285,11 +285,16 @@ impl Viewer {
         ]
     }
 
+    /// The status bar and its rect. While the name would be cut, the panels after it narrow to
+    /// their text, empty ones go, and then the last ones go until the name fits or stands alone.
     pub(crate) fn status(&self, ctx: &Ctx) -> Option<(StatusBar, Rect)> {
         if !self.status_bar || self.full {
             return None;
         }
         let [name, rest @ ..] = self.status_texts(ctx);
+        let (px, u) = (ctx.theme.fonts.size_px, ctx.theme.text);
+        let fit = |text: &str| statusbar::fit_width(&ctx.text, text, px, statusbar::TEXT_PAD, u);
+        let need = u.len(fit(&name));
         let panel = |text: String, width: i32| Panel {
             text,
             width,
@@ -299,13 +304,24 @@ impl Viewer {
         let mut panels = vec![panel(name, 0)];
         panels.extend(rest.into_iter().zip(PANELS).map(|(t, w)| panel(t, w)));
         let strip = self.strip_h(ctx);
-        let bar = StatusBar {
+        let mut bar = StatusBar {
             panels,
             grip: !ctx.maximized && strip == 0,
             slider: None,
         };
         let h = statusbar::height(&ctx.theme.controls());
-        Some((bar, Rect::new(0, ctx.size.1 - strip - h, ctx.size.0, h)))
+        let r = Rect::new(0, ctx.size.1 - strip - h, ctx.size.0, h);
+        let cut = |bar: &StatusBar| statusbar::layout(bar, r, u)[0].width < need;
+        if cut(&bar) {
+            bar.panels.retain(|p| p.width == 0 || !p.text.is_empty());
+            for p in &mut bar.panels[1..] {
+                p.width = p.width.min(fit(&p.text));
+            }
+            while bar.panels.len() > 1 && cut(&bar) {
+                bar.panels.pop();
+            }
+        }
+        Some((bar, r))
     }
 
     pub(crate) fn access_main(&self, tree: &mut Tree, ctx: &Ctx) {

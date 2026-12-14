@@ -117,21 +117,31 @@ pub fn cannot_open() -> String {
     tr!("cannot-open")
 }
 
+/// The message a path with no file at it shows instead of a picture.
+pub fn not_found() -> String {
+    tr!("not-found")
+}
+
 /// The message a picture past the viewer's [`Budget`] shows instead.
 pub fn too_large() -> String {
     tr!("too-large")
 }
 
+/// The message an error opening or reading a picture's file shows; the error itself goes to
+/// the log.
+fn read_error(path: &std::path::Path, e: std::io::Error) -> String {
+    log::warn!("open {}: {e}", path.display());
+    match e.kind() {
+        std::io::ErrorKind::NotFound => not_found(),
+        std::io::ErrorKind::FileTooLarge => too_large(),
+        _ => cannot_open(),
+    }
+}
+
 fn open(path: &std::path::Path) -> Result<Picture, String> {
     let budget = Budget::viewer();
-    let file = reprisefs::ops::open_regular(path).map_err(|e| match e.kind() {
-        std::io::ErrorKind::InvalidInput => cannot_open(),
-        _ => e.to_string(),
-    })?;
-    let bytes = read_capped_from(file, budget.file).map_err(|e| match e.kind() {
-        std::io::ErrorKind::FileTooLarge => too_large(),
-        _ => e.to_string(),
-    })?;
+    let file = reprisefs::ops::open_regular(path).map_err(|e| read_error(path, e))?;
+    let bytes = read_capped_from(file, budget.file).map_err(|e| read_error(path, e))?;
     let mut p = picture(&bytes, budget)?;
     if reprisefs::ops::is_read_only(path) {
         if p.rewrite == Rewrite::Exif {

@@ -83,6 +83,7 @@ title-about = About Image Viewer
 ## The picture area and the status bar
 no-picture = No picture is open.
 cannot-open = This picture cannot be shown.
+not-found = This file cannot be found. It may have been moved or deleted.
 too-large = This picture is too large to show.
 # The shown picture's place in its folder; both are plain digits.
 position = { $at } of { $count }

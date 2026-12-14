@@ -239,6 +239,22 @@ mod tests {
     }
 
     #[test]
+    fn a_cut_copyright_tips_its_whole_text() {
+        let long = "Copyright (c) 2003 by Bitstream, Inc. All Rights Reserved. Copyright (c) 2006 \
+                    by Tavmjong Bah. All Rights Reserved. DejaVu changes are in public domain";
+        let mut all = faces();
+        all[0].copyright = long.into();
+        let mut f = form(&all[..1], 0, &Install::No);
+        let theme = Theme::default();
+        let text = TextRenderer::load(&theme.fonts);
+        let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
+        draw(&mut c, &theme.paint(), &text, theme.fonts.size_px, &f, None);
+        f.motion(MARGIN + 20, NAME_Y + 2 * LINE + 6, None);
+        assert!(f.tip_tick(), "the cut copyright tips");
+        assert_eq!(f.label_tip().as_deref(), Some(long));
+    }
+
+    #[test]
     fn the_window_fits_its_text_under_every_interface() {
         let over = interfaces::form_overflows(|_, _, _| {
             vec![("Font".into(), form(&faces(), 0, &Install::System))]
