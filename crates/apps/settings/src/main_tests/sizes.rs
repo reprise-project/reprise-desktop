@@ -381,23 +381,28 @@ fn at_200_percent_a_short_window_keeps_three_file_type_rows() {
     }
 }
 
-/// At 200% on a 1440x900 screen a maximized window is shorter than the sheet under every
-/// interface: a page that scrolls down, Glass's Appearance page among them, leaves its scrollbar
-/// room, so none scrolls sideways.
+/// At 200% on a 1440x900 or 1280x720 screen a window maximized, or as wide as it opens and as
+/// tall as the work area, is shorter than the sheet under every interface: a page that scrolls
+/// down, Glass's Appearance page among them, leaves its scrollbar room, so none scrolls sideways.
 #[test]
 fn at_200_percent_a_page_cut_short_leaves_its_scrollbar_room() {
-    for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+    let screens = [(1440, 900), (1280, 720)];
+    let looks = [Interface::Classic, Interface::Blue, Interface::Glass];
+    for (((sw, sh), i), maximized) in (screens.into_iter())
+        .flat_map(|s| looks.map(|i| (s, i)))
+        .flat_map(|si| [(si, true), (si, false)])
+    {
         let m = reprisekit::interfaces::theme_for(i)
             .with_text_size(200)
             .metrics;
         let (w, h) = FrameGeometry::client_size_for_total(
             &m,
-            1440,
-            900 - m.taskbar_height,
-            true,
+            sw,
+            sh - m.taskbar_height,
+            maximized,
             Chrome::WINDOW,
         );
-        let dir = tmp(&format!("cut-short-200-{}", i.as_str()));
+        let dir = tmp(&format!("cut-short-200-{}-{sh}-{maximized}", i.as_str()));
         let path = dir.join("config.toml");
         let config = format!("[appearance]\ninterface = \"{}\"\n", i.as_str());
         std::fs::write(&path, config).unwrap();
@@ -406,17 +411,23 @@ fn at_200_percent_a_page_cut_short_leaves_its_scrollbar_room() {
         ctx.theme = reprisekit::interfaces::theme_for(i);
         ctx.text_size = 200;
         ctx.size = (w, h);
-        ctx.maximized = true;
+        ctx.maximized = maximized;
         app.event(MAIN, Event::Resized, &mut ctx);
+        if !maximized {
+            ctx.size = (app.initial_size().0.min(w), h);
+            app.event(MAIN, Event::Resized, &mut ctx);
+        }
+        let (w, h) = ctx.size;
         let mut c = Canvas::new(w as u32, h as u32);
         for pg in Page::all() {
             app.sheet.tabs.open = pg.index();
             app.draw(MAIN, &mut c, &ctx);
             let l = app.sheet.layout(&ctx.text, ctx.forms().fonts.size_px);
-            if (i, pg) == (Interface::Glass, Page::Appearance) {
-                assert!(l.bar.is_some(), "{i:?}: {pg:?} scrolls down");
+            let at = format!("{i:?} {sw}x{sh} {w}x{h}");
+            if (i, pg, maximized) == (Interface::Glass, Page::Appearance, true) {
+                assert!(l.bar.is_some(), "{at}: {pg:?} scrolls down");
             }
-            assert_eq!(l.hbar, None, "{i:?}: {pg:?} keeps to the page's width");
+            assert_eq!(l.hbar, None, "{at}: {pg:?} keeps to the page's width");
         }
     }
 }

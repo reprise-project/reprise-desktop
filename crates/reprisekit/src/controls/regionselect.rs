@@ -14,7 +14,7 @@ use crate::access::{self, Tree, accesskit};
 use crate::controls::tooltip::{draw_tip, tip_size};
 use crate::keycap::shown_chord;
 use crate::raster::{Canvas, Rect};
-use crate::text::TextRenderer;
+use crate::text::{TextRenderer, wrap};
 use crate::textedit::keysym;
 use crate::theme::Theme;
 use accesskit::NodeId;
@@ -32,6 +32,10 @@ pub const READOUT_OFFSET: i32 = 16;
 
 /// The mode tip's top sits this far below the top of the pointer's screen.
 pub const MODE_TOP: i32 = 24;
+
+/// The mode tip keeps at least this far from the sides of the pointer's screen, its lines wrapping
+/// to fit.
+pub const MODE_MARGIN: i32 = 8;
 
 /// How far (logical px) an arrow moves a keyed area, or Shift+arrow moves its edge.
 pub const KEY_STEP: i32 = 10;
@@ -274,7 +278,10 @@ pub fn layout(
     area: Rect,
     screen: Rect,
 ) -> Layout {
-    let mode = place_mode(tip_size(text, theme, &mode_text(m)), screen);
+    let mode = place_mode(
+        tip_size(text, theme, &mode_label(m, text, theme, screen.width)),
+        screen,
+    );
     let Some(sel) = m.selection().map(|s| s.intersect(&area)) else {
         return Layout {
             dim: vec![area],
@@ -337,6 +344,17 @@ pub fn mode_text(m: &RegionSelect) -> String {
     format!("{mode}\n{keys}")
 }
 
+/// [`mode_text`] wrapped so its tip fits `screen_w` logical px less `MODE_MARGIN` each side.
+fn mode_label(m: &RegionSelect, text: &TextRenderer, theme: &Theme, screen_w: i32) -> String {
+    let full = mode_text(m);
+    let room = (screen_w - 2 * MODE_MARGIN) * theme.scale.max(1) - tip_size(text, theme, "").0;
+    let text = text.lang_of(&full);
+    (wrap(text, &full, room, theme.fonts.size_px).iter())
+        .map(|l| &*l.text)
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 /// `MODE_TOP` below the top of `screen`, centred, kept inside it.
 fn place_mode((w, h): (i32, i32), screen: Rect) -> Rect {
     let x = screen.x + (screen.width - w) / 2;
@@ -372,8 +390,9 @@ pub fn draw_readout(theme: &Theme, text: &TextRenderer, m: &RegionSelect) -> Opt
     m.selection().map(|sel| draw_tip(theme, text, &label(sel)))
 }
 
-pub fn draw_mode(theme: &Theme, text: &TextRenderer, m: &RegionSelect) -> Canvas {
-    draw_tip(theme, text, &mode_text(m))
+/// The mode tip for a screen `screen_w` logical px wide.
+pub fn draw_mode(theme: &Theme, text: &TextRenderer, m: &RegionSelect, screen_w: i32) -> Canvas {
+    draw_tip(theme, text, &mode_label(m, text, theme, screen_w))
 }
 
 /// The mode tip and, while dragging, the size tip, as labels under `parent`.
@@ -414,7 +433,7 @@ pub fn draw(
         c.blit_over(r.x, r.y, &tip);
     }
     let r = at(lay.mode);
-    c.blit_over(r.x, r.y, &draw_mode(theme, text, m));
+    c.blit_over(r.x, r.y, &draw_mode(theme, text, m, area.width));
     c
 }
 
@@ -757,6 +776,28 @@ mod tests {
     }
 
     #[test]
+    fn the_mode_tip_wraps_to_stay_inside_a_narrow_screen() {
+        let text = TextRenderer::load(&FontConfig::default());
+        let screen = Rect::new(0, 0, 360, 600);
+        let m = RegionSelect::new((0, 0), false);
+        let theme = Theme::default();
+        let mode = layout(&m, &text, &theme, screen, screen).mode;
+        assert!(
+            mode.x >= MODE_MARGIN && mode.right() <= screen.width - MODE_MARGIN,
+            "the tip stays {MODE_MARGIN} px inside the screen: {mode:?}"
+        );
+        for s in [1, 2] {
+            let tip = draw_mode(&theme.scaled(s), &text, &m, screen.width);
+            assert!(
+                tip.width as i32 <= (screen.width - 2 * MODE_MARGIN) * s,
+                "at scale {s} the drawn tip is at most {} px wide, not {}",
+                (screen.width - 2 * MODE_MARGIN) * s,
+                tip.width
+            );
+        }
+    }
+
+    #[test]
     fn a_reader_hears_the_mode_and_the_size() {
         let text = TextRenderer::load(&FontConfig::default());
         let area = Rect::new(0, 0, 800, 600);
@@ -783,7 +824,7 @@ mod tests {
             ];
             for (mode, m) in &modes {
                 for s in [1, 2] {
-                    let c = draw_mode(&base.scaled(s), text.for_output(s), m);
+                    let c = draw_mode(&base.scaled(s), text.for_output(s), m, 1280);
                     got.push((format!("{i:?} {mode} {s}"), fnv(&c)));
                 }
             }

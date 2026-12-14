@@ -11,8 +11,8 @@ impl PropSheet {
     /// The sheet's `access` part: the open page as a panel named by its tab or item, or its label
     /// when filtered out, its controls under a scroll view while the page scrolls, then the tabs,
     /// or the nav row or search field and page list, then the sheet's buttons. While the list
-    /// rests on a link the page is named after the link and holds no controls. Returns the panel
-    /// and the focus.
+    /// rests on a link the page is named after the link and holds only the line saying Enter
+    /// starts it. Returns the panel and the focus.
     pub fn access(
         &self,
         tree: &mut Tree,
@@ -78,6 +78,11 @@ impl PropSheet {
                     }
                 }
             }
+        }
+        if cleared {
+            let (r, lines) = self.link_hint(text.dialog(self.font), l.title, 1, px);
+            let hint = access::static_text(r, &lines.join(" "), true);
+            tree.push(panel, "link_hint", hint);
         }
         let keep = |it: &Item| !cleared || super::is_button(it);
         // OK, Cancel and Apply sit below the page, so they hang under the sheet, not its panel.

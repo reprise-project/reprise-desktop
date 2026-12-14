@@ -341,7 +341,7 @@ impl State {
             }
             _ => scene.buffer_clear(v.readout),
         }
-        let mode = regionselect::draw_mode(&theme, text, &v.model);
+        let mode = regionselect::draw_mode(&theme, text, &v.model, screen.width);
         upload_scaled(scene, v.mode, &mode, scale);
         scene.set_position(v.mode, lay.mode.x, lay.mode.y);
         self.redraw_all();

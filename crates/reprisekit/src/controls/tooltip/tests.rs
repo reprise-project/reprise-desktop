@@ -1400,7 +1400,7 @@ fn every_tip_keeps_its_ink_at_every_text_size_and_scale() {
                     draw_tip(&theme, t, label);
                     draw_tip(&theme, t, speed);
                     draw_info_tip(&theme, t, "Shows the typing gypsy quay.");
-                    regionselect::draw_mode(&theme, t, &mode);
+                    regionselect::draw_mode(&theme, t, &mode, 1280);
                     draw_tip_at(&base, &text, label, s);
                     infotip::draw(&base, &text, &facts, s);
                     let mut c = Canvas::with_scale(400, 200, s);

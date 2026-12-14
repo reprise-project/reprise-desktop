@@ -33,6 +33,29 @@ fn every_page_fits_its_text_in_every_look_and_size() {
 }
 
 #[test]
+fn restore_defaults_sits_under_the_last_group_and_the_sheet_fits_720_lines_at_200_percent() {
+    let s = FolderSheet::new(Settings::default());
+    for page in [s.page_general(), s.page_view()] {
+        let restore = page.item(DEFAULTS).expect("Restore Defaults").rect;
+        let last = (page.items.iter())
+            .filter(|it| it.id != DEFAULTS)
+            .map(|it| it.rect.bottom())
+            .max()
+            .unwrap_or(0);
+        assert!(
+            (1..=20).contains(&(restore.y - last)),
+            "Restore Defaults is 1 to 20 px under the last control, not {}",
+            restore.y - last
+        );
+    }
+    let tall = crate::theme::TextUnits::new(2, 1).len(SIZE.1);
+    assert!(
+        tall <= 600,
+        "the sheet is at most 600 px tall at 200% text, not {tall}"
+    );
+}
+
+#[test]
 fn the_boxes_read_into_the_settings_and_apply_greys_once_saved() {
     let mut s = FolderSheet::new(Settings::default());
     assert!(!apply_on(&s));

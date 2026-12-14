@@ -13,7 +13,7 @@ use reprisekit::saver::{self, Kind, Options, Saver};
 use reprisekit::text::TextRenderer;
 
 use crate::model::{LOCK_MEDIA, Settings};
-use crate::pages::{Area, GX, X, button, choice, spin};
+use crate::pages::{Area, GX, X, choice, spin};
 use reprisekit::tr;
 
 pub const MONITOR: &str = "saver_monitor";
@@ -27,8 +27,11 @@ pub const LOCK_MEDIA_ID: &str = "lock_media";
 const AWAY_ROWS: usize = 8;
 /// The monitor, at the page's left; the saver's controls stand in the column right of it.
 const MONITOR_RECT: Rect = Rect::new(X, 44, 191, 168);
-/// The right column, beside the monitor; 159 px wide at [`Area::MIN`].
+/// The right column, beside the monitor; 159 px wide at [`Area::MIN`], narrower by what
+/// [`Area::under_min`] gives up.
 const RX: i32 = X + 199;
+/// The least room between Settings and Preview, which narrow with the column.
+const BUTTON_GAP: i32 = 9;
 pub fn none_row() -> String {
     tr!("saverpage-none")
 }
@@ -40,13 +43,21 @@ pub fn page(a: Area) -> Form {
         .chain(Kind::ALL.iter().map(|k| k.label().to_string()))
         .collect();
     let rows: Vec<&str> = rows.iter().map(String::as_str).collect();
-    let rw = Area::MIN.right() - RX;
+    let rw = Area::MIN.right() - RX - a.under_min();
+    let bw = BUTTON_W.min((rw - BUTTON_GAP) / 2);
     let mut items = vec![
         Item::new(MONITOR, MONITOR_RECT, Control::Monitor(Screen::Black)),
         Item::label_at("saver_label", RX, 44, rw, &tr!("saverpage-screen-saver")),
         Item::combo(SAVER, RX, 60, rw, &rows, rows.len()),
-        button(SETTINGS, RX, 89, &tr!("saverpage-settings")),
-        button(PREVIEW, RX + rw - BUTTON_W, 89, &tr!("saverpage-preview")),
+        Item::button_at(SETTINGS, RX, 89, bw, &tr!("saverpage-settings"), true),
+        Item::button_at(
+            PREVIEW,
+            RX + rw - bw,
+            89,
+            bw,
+            &tr!("saverpage-preview"),
+            true,
+        ),
     ];
     items.extend(spin(
         "wait_label",

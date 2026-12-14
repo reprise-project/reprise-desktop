@@ -19,6 +19,7 @@ use reprisekit::controls::{filesheet, iconview};
 use reprisekit::icontheme::IconCache;
 use reprisekit::look::Paint;
 use reprisekit::raster::Canvas;
+use reprisekit::theme::TextUnits;
 use reprisekit::tr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -76,11 +77,11 @@ impl Explorer {
         let shares = self.shares.shares.clone();
         let (apps, globs) = (self.app_index.clone(), self.globs.clone());
         let defaults = self.sheet_defaults(ctx);
-        let scale = ctx.icons.scale();
+        let (scale, u) = (ctx.icons.scale(), ctx.forms().text);
         let work = move |_: &Gate| {
             let (path, name, title) = place_sheet_of(&place, &shares)?;
             Some((
-                glance(&path, &name, &apps, &globs, defaults.as_deref(), scale),
+                glance(&path, &name, &apps, &globs, defaults.as_deref(), scale, u),
                 name,
                 title,
             ))
@@ -163,8 +164,9 @@ impl Explorer {
         let (apps, globs) = (self.app_index.clone(), self.globs.clone());
         let defaults = self.sheet_defaults(ctx);
         let read = name.clone();
-        let scale = ctx.icons.scale();
-        let work = move |_: &Gate| glance(&path, &read, &apps, &globs, defaults.as_deref(), scale);
+        let (scale, u) = (ctx.icons.scale(), ctx.forms().text);
+        let work =
+            move |_: &Gate| glance(&path, &read, &apps, &globs, defaults.as_deref(), scale, u);
         self.act(
             ctx,
             Action::reads(tr!("props-open-properties-properties")),
@@ -186,14 +188,14 @@ impl Explorer {
         let path = path.to_path_buf();
         let (apps, globs) = (self.app_index.clone(), self.globs.clone());
         let defaults = self.sheet_defaults(ctx);
-        let scale = ctx.icons.scale();
+        let (scale, u) = (ctx.icons.scale(), ctx.forms().text);
         let work = move |_: &Gate| {
             let name = match menu_entry(&path, &apps) {
                 Some(e) => e.name.clone(),
                 None => reprisefs::listing::label_at(&path),
             };
             (
-                glance(&path, &name, &apps, &globs, defaults.as_deref(), scale),
+                glance(&path, &name, &apps, &globs, defaults.as_deref(), scale, u),
                 name,
             )
         };
@@ -268,8 +270,9 @@ impl Explorer {
         let (path, name) = (it.path.clone(), it.label().to_string());
         let (apps, globs) = (self.app_index.clone(), self.globs.clone());
         let defaults = self.sheet_defaults(ctx);
-        let scale = ctx.icons.scale();
-        let work = move |_: &Gate| glance(&path, &name, &apps, &globs, defaults.as_deref(), scale);
+        let (scale, u) = (ctx.icons.scale(), ctx.forms().text);
+        let work =
+            move |_: &Gate| glance(&path, &name, &apps, &globs, defaults.as_deref(), scale, u);
         self.act(
             ctx,
             Action::reads(tr!("props-open-bin-item-properties-properties")),
@@ -312,7 +315,8 @@ impl Explorer {
         ctx: &mut Ctx,
     ) -> Reply {
         let (apps, globs) = (self.app_index.clone(), self.globs.clone());
-        let mut g = glance(dir, "", &apps, &globs, None, 1).expect("the folder read");
+        let mut g =
+            glance(dir, "", &apps, &globs, None, 1, TextUnits::ONE).expect("the folder read");
         g.drive = Some(d);
         self.open_sheet(SheetRead::One(g, String::new()), ctx)
     }
@@ -447,7 +451,7 @@ impl Explorer {
         if by_record {
             (info.type_name, info.describing) = (facts.type_name.clone(), it.describing.clone());
         }
-        let icon = props_icon(sheet_icon, &info.path, waits, ctx);
+        let icon = props_icon(sheet_icon, &info.path, ICON_PX, waits, ctx);
         let page = bin_page(&facts, it.label(), icon);
         let sheet = PropSheet::new(
             &[&tr!("props-build-bin-props-general")],
@@ -644,13 +648,15 @@ impl Explorer {
     ) -> Props {
         let info = glanced.info.clone();
         let rows = rows(&info, reprisefs::locale::is_12h());
-        let icon = props_icon(&glanced.icon, &info.path, waits, ctx);
+        let u = ctx.forms().text;
+        let icon = props_icon(&glanced.icon, &info.path, u.icon(ICON_PX), waits, ctx);
         let icon = match info.is_shortcut {
             true => icon.map(iconview::with_shortcut_arrow),
             false => icon,
         };
-        let app =
-            (info.opens_with_icon.as_deref()).and_then(|n| waits.first(&mut ctx.icons, &[n], 16));
+        let app_px = u.icon(filesheet::APP_ICON_PX);
+        let app = (info.opens_with_icon.as_deref())
+            .and_then(|n| waits.first(&mut ctx.icons, &[n], app_px));
         // The Hidden box stands for the leading dot, so the field leaves it out.
         let shown = filesheet::shown_name(&info.file_name(), &info.hidden_ext, info.hidden);
         let (page, height) = general_page(&rows, &shown, icon.clone(), app);
@@ -1554,11 +1560,11 @@ impl Explorer {
             self.globs.clone(),
         );
         let defaults = self.sheet_defaults(ctx);
-        let scale = ctx.icons.scale();
+        let (scale, u) = (ctx.icons.scale(), ctx.forms().text);
         let work = move |_: &Gate| {
             let name = name.unwrap_or_else(|| reprisefs::listing::label_at(&path));
             (
-                glance(&path, &name, &apps, &globs, defaults.as_deref(), scale),
+                glance(&path, &name, &apps, &globs, defaults.as_deref(), scale, u),
                 name,
             )
         };
@@ -1618,6 +1624,7 @@ pub(crate) struct Picks {
 /// picture and preview (Choose Picture...'s picture over the preview), and Change...'s program
 /// beside its name. Stand-ins while they decode.
 pub(crate) fn wear_picks(p: &mut Props, ctx: &mut Ctx) {
+    let u = ctx.forms().text;
     let shown = p.shown_icon();
     let waits = &mut p.picks.waits;
     *waits = IconWaits::default();
@@ -1627,7 +1634,7 @@ pub(crate) fn wear_picks(p: &mut Props, ctx: &mut Ctx) {
         && let Some(Some(name)) = &p.icon_chosen
         && let Some(k) = shortcut
     {
-        match waits.get(&mut ctx.icons, name, ICON_PX) {
+        match waits.get(&mut ctx.icons, name, u.icon(ICON_PX)) {
             Ok(Some(c)) | Err(c) => {
                 p.sheet.pages[k].set_picture("icon", iconview::with_shortcut_arrow(c));
             }
@@ -1639,7 +1646,8 @@ pub(crate) fn wear_picks(p: &mut Props, ctx: &mut Ctx) {
         wear_folder_icon(&mut p.sheet, &shown, waits, ctx);
     }
     if let Some(icon) = &p.picks.opens_icon {
-        let canvas = (icon.as_deref()).and_then(|n| waits.first(&mut ctx.icons, &[n], 16));
+        let px = u.icon(filesheet::APP_ICON_PX);
+        let canvas = (icon.as_deref()).and_then(|n| waits.first(&mut ctx.icons, &[n], px));
         if let Some(it) = p.general_mut().item_mut("opens_icon")
             && let Control::Picture { canvas: c, .. } = &mut it.control
         {
@@ -1780,6 +1788,7 @@ fn glance(
     globs: &reprisefs::apps::MimeDb,
     defaults: Option<&Defaults>,
     scale: i32,
+    u: TextUnits,
 ) -> std::io::Result<Glanced> {
     let info = reprisefs::props::glance_in(path, name, apps, globs, defaults)?;
     let meta = std::fs::metadata(&info.path).ok();
@@ -1803,7 +1812,13 @@ fn glance(
         SheetIcon::Shortcut(name) => Some(name.as_str()),
         SheetIcon::File(_) | SheetIcon::Program(_) => None,
     };
-    let mut wanted = vec![(own, ICON_PX), (info.opens_with_icon.as_deref(), 16)];
+    let mut wanted = vec![
+        (own, u.icon(ICON_PX)),
+        (
+            info.opens_with_icon.as_deref(),
+            u.icon(filesheet::APP_ICON_PX),
+        ),
+    ];
     if info.is_dir {
         let own = info.own_icon.as_deref();
         wanted.extend([(own, ICON_PX), (own, filesheet::PREVIEW_PX)]);
@@ -1916,10 +1931,11 @@ fn glance_set_items(
 fn props_icon(
     icon: &SheetIcon,
     path: &Path,
+    px: i32,
     waits: &mut IconWaits,
     ctx: &mut Ctx,
 ) -> Option<Canvas> {
-    crate::icons::picked_icon(waits, &mut ctx.icons, ICON_PX, |has| match icon {
+    crate::icons::picked_icon(waits, &mut ctx.icons, px, |has| match icon {
         SheetIcon::Folder(own) => crate::icons::sheet_folder_icon(
             own.as_deref().unwrap_or(filesheet::STANDARD_FOLDER_ICON),
             has,
@@ -2001,7 +2017,7 @@ mod tests {
             let path = dir.path().join(name);
             std::fs::write(&path, "#!/bin/sh\necho hi\n").expect("write");
             std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).expect("chmod");
-            glance(&path, name, &[], &globs, None, 1)
+            glance(&path, name, &[], &globs, None, 1, TextUnits::ONE)
                 .expect("glance")
                 .icon
         };

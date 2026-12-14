@@ -229,6 +229,25 @@ fn an_ampersand_on_a_shortcut_or_web_page_shows_and_is_no_access_key() {
 }
 
 #[test]
+fn at_200_percent_the_files_icon_and_its_programs_icon_grow_with_the_text() {
+    let (page, _) = page(false);
+    page.drawn_with(&Theme::default().with_text_size(200).paint());
+    let u = TextUnits::new(2, 1);
+    let size = |id: &str| page.rect(id).map(|r| (r.width, r.height)).expect(id);
+    let rect = |id: &str| page.rect(id).expect(id);
+    assert_eq!(size("icon"), (u.icon(ICON_PX), u.icon(ICON_PX)));
+    assert_eq!(
+        size("opens_icon"),
+        (u.icon(APP_ICON_PX), u.icon(APP_ICON_PX))
+    );
+    let (icon, name) = (rect("opens_icon"), rect("v_opens"));
+    assert_eq!(
+        icon.y, name.y,
+        "the program's icon stands level with its name"
+    );
+}
+
+#[test]
 fn a_files_page_lands_on_its_grid() {
     let (page, height) = page(false);
     let rect = |id: &str| page.item(id).expect(id).rect;

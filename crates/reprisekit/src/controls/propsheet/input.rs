@@ -1,9 +1,12 @@
+use crate::classic::widgets::LINE_H;
 use crate::controls::form;
 use crate::controls::hosted::Hosted;
 use crate::controls::pagelist::{self, PageList, Pick};
 use crate::controls::scrollview;
 use crate::controls::{searchfield, tabstrip};
+use crate::keycap::shown_chord;
 use crate::pointer::{Click, Shape};
+use crate::raster::Rect;
 use crate::text::TextRenderer;
 use crate::textedit::EditKey;
 
@@ -86,6 +89,32 @@ impl PropSheet {
             Nav::List(list) => list.cursor,
             Nav::Tabs => None,
         }
+    }
+
+    /// The line under a resting link's heading saying Enter starts its program: its rect, a line
+    /// under the heading row `title` and in where the page's groups start, and its lines wrapped
+    /// at the canvas scale `s` with `px` the text size there.
+    pub(super) fn link_hint(
+        &self,
+        text: &TextRenderer,
+        title: Rect,
+        s: i32,
+        px: u32,
+    ) -> (Rect, Vec<String>) {
+        let u = self.units();
+        let (dx, line_h) = (u.len(super::draw::HEADING_IN), u.len(LINE_H));
+        let w = title.width - 2 * dx;
+        let hint = tr!("propsheet-link-hint", enter = shown_chord("Enter"));
+        let lines: Vec<String> = (crate::text::wrap(text, &hint, w * s, px).into_iter())
+            .map(|l| l.text.into_owned())
+            .collect();
+        let r = Rect::new(
+            title.x + dx,
+            title.bottom() + line_h,
+            w,
+            line_h * lines.len() as i32,
+        );
+        (r, lines)
     }
 
     /// Let go of the list's cursor. True when there was one.

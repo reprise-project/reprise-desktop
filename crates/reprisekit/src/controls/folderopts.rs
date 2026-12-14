@@ -1,4 +1,4 @@
-//! Folder Options: a 360x376 sheet with General, View and File Types tabs over [`Settings`],
+//! Folder Options: a 360x270 sheet with General, View and File Types tabs over [`Settings`],
 //! which the host reads from and writes to `config.toml`.
 //!
 //! General picks where a folder opens and whether a click or a double click opens an item; View
@@ -49,7 +49,7 @@ pub enum Outcome {
     DefaultPrograms,
 }
 
-pub const SIZE: (i32, i32) = (360, 376);
+pub const SIZE: (i32, i32) = (360, 270);
 pub fn tabs() -> [String; 3] {
     [
         tr!("folderopts-tab-general"),
@@ -68,12 +68,12 @@ pub struct FolderSheet {
     pub sheet: PropSheet,
 }
 
-/// Restore Defaults, at the page's bottom right.
+/// Restore Defaults, at the page's bottom right under the last group.
 fn restore_defaults() -> Item {
     Item::button_at(
         DEFAULTS,
         250,
-        306,
+        200,
         95,
         &tr!("folderopts-restore-defaults"),
         true,
