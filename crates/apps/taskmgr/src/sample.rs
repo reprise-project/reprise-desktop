@@ -170,7 +170,8 @@ const REREADS: u8 = 2;
 /// address they were read under, and how many more samples read them again ([`REREADS`]).
 struct Seen {
     cmdline: procfs::Cmdline,
-    reprise: bool,
+    /// `None` while its program file is hidden.
+    reprise: Option<bool>,
     comm: String,
     arg_start: u64,
     rereads: u8,
@@ -348,6 +349,7 @@ impl Sampler {
         };
         let mut ticks = HashMap::new();
         let mut procs = Vec::new();
+        let mut hidden = Vec::new();
         for pid in procfs::pids(&self.root) {
             let Some(p) = procfs::read_process(&self.root, pid) else {
                 continue;
@@ -358,8 +360,10 @@ impl Sampler {
             let root = &self.root;
             let read = || procfs::read_cmdline(root, pid, &p.stat.comm);
             let dirs = &self.install_dirs;
-            let reprise =
-                || p.uid == self.uid && !p.stat.kernel && procfs::runs_reprise(root, pid, dirs);
+            let reprise = || match p.uid == self.uid && !p.stat.kernel {
+                true => procfs::runs_reprise(root, pid, dirs),
+                false => Some(false),
+            };
             let (cmdline, reprise) = match self.cmdlines.get_mut(&key) {
                 Some(seen)
                     if !p.stat.kernel
@@ -424,6 +428,9 @@ impl Sampler {
                 read: bytes.read,
                 write: bytes.write,
             });
+            if reprise.is_none() && procfs::is_reprise(Path::new(&cmdline.argv0), dirs) {
+                hidden.push(procs.len());
+            }
             procs.push(ProcRow {
                 pid,
                 ppid: p.stat.ppid,
@@ -452,8 +459,14 @@ impl Sampler {
                 exe: (!p.stat.kernel)
                     .then(|| self.elevated.exe(key, &p.stat.comm, p.stat.arg_start, now))
                     .flatten(),
-                reprise,
+                reprise: reprise.unwrap_or(false),
             });
+        }
+        // A confined child hides its program file; it counts when a Reprise process started it
+        // from one of Reprise's binaries.
+        let marked: HashSet<i32> = procs.iter().filter(|p| p.reprise).map(|p| p.pid).collect();
+        for i in hidden {
+            procs[i].reprise = marked.contains(&procs[i].ppid);
         }
         self.cmdlines.retain(|k, _| ticks.contains_key(k));
         self.elevated.keep_exes(|k| ticks.contains_key(k));
@@ -1074,6 +1087,49 @@ mod tests {
         let mut other = sampler();
         other.uid += 1;
         assert_eq!(marks(&mut other), [false; 3], "another user's processes");
+    }
+
+    #[test]
+    fn a_hidden_program_file_counts_as_reprises_when_a_reprise_parent_started_one_of_its_binaries()
+    {
+        let root = tempfile::tempdir().unwrap();
+        let r = root.path();
+        let child = |pid: i32, ppid: i32| {
+            format!("{pid} (child) S {ppid} 1 1 0 -1 0 0 0 0 0 1 0 0 0 20 0 3 0 {pid} 1000 250 0")
+        };
+        write(
+            r,
+            "cpu 0 0 0 1000 0 0 0 0\n",
+            &[
+                (10, stat(10, "reprise", 1, 5)),
+                (13, child(13, 10)),
+                (14, child(14, 10)),
+                (15, child(15, 1)),
+            ],
+        );
+        std::os::unix::fs::symlink("/usr/bin/reprise", r.join("10/exe")).unwrap();
+        let argv = |pid: i32, argv0: &str| {
+            std::fs::write(
+                r.join(format!("{pid}/cmdline")),
+                format!("{argv0}\0--serve\0"),
+            )
+            .unwrap();
+        };
+        argv(13, "/usr/bin/reprise-decode");
+        argv(14, "/usr/bin/Xwayland");
+        argv(15, "/usr/bin/reprise-decode");
+        let mut s = Sampler {
+            install_dirs: vec![PathBuf::from("/usr/bin")],
+            ..Sampler::new(r, None, HashMap::new())
+        };
+        let mut procs = s.sample().procs;
+        procs.sort_by_key(|p| p.pid);
+        let marks: Vec<bool> = procs.iter().map(|p| p.reprise).collect();
+        assert_eq!(
+            marks,
+            [true, true, false, false],
+            "a hidden child counts only with a Reprise binary as argv0 and a Reprise parent"
+        );
     }
 
     #[test]
