@@ -30,8 +30,8 @@ Dark ListItem CheckedHot @1 912bf6e3d984f564
 Dark ListItem CheckedHot @2 75ba8744e2c74860
 Dark ListItem Inactive @1 818638e4b37e1448
 Dark ListItem Inactive @2 740a81c21a0d494c
-Dark ListItem Focused @1 b00780aba6b12f28
-Dark ListItem Focused @2 2591f1d1acddd3ac
+Dark ListItem Focused @1 82274278862e30f8
+Dark ListItem Focused @2 459c526586499454
 Dark PlacesTile Hot @1 23d79f29e7648dc4
 Dark PlacesTile Hot @2 07f263d3a4ca977c
 Dark PlacesTile Checked @1 5888111a9ab4a680
