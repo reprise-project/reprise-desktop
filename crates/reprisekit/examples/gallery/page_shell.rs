@@ -285,6 +285,27 @@ pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer, with_blue: 
             grouplist::Shown::Focused,
             px,
         );
+        let cued = GroupList::new(vec![
+            Row::Group("Recommended Programs:".into()),
+            item("Notepad"),
+            item("Text Editor"),
+        ]);
+        c.fill_rect(Rect::new(705, 3545, 240, 120), cs.button_face);
+        let lay = grouplist::layout(
+            &cued,
+            Rect::new(715, 3555, 220, 100),
+            &theme.look.controls_at_100(),
+        );
+        grouplist::draw(
+            &mut c,
+            text,
+            &Paint { s, ..theme.paint() },
+            &cued,
+            &lay,
+            &icons,
+            grouplist::Shown::Cued,
+            px,
+        );
     }
 
     {

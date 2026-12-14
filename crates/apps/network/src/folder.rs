@@ -1710,6 +1710,7 @@ mod tests {
 
     #[test]
     fn tab_walks_the_task_pane_from_the_list_and_enter_runs_a_link() {
+        use reprisekit::access::accesskit::Role;
         use reprisekit::controls::taskpane::Stop;
         let (ctx, s) = (ctx(), snapshot());
         let mut f = folder();
@@ -1725,10 +1726,28 @@ mod tests {
             };
             f.key(&k, &s, &ctx)
         };
+        let greyed = |f: &mut Folder| {
+            f.draw(&mut Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32), &ctx);
+            f.list.view.inactive
+        };
+        let focused = |f: &Folder| {
+            let mut tree = Tree::window("folder", CLIENT);
+            f.access(&mut tree, &ctx);
+            let n = tree.get(tree.focus()).expect("a focused node");
+            (n.role(), tree.name_of(n))
+        };
         assert_eq!(press(&mut f, keysym::TAB, false), Outcome::Redraw);
         assert_eq!(f.pane.focus, Some(Stop::Header(TASKS)));
+        assert!(
+            greyed(&mut f),
+            "the list greys while the pane holds the keyboard"
+        );
+        let title = f.pane.sections[TASKS].title.clone();
+        assert_eq!(focused(&f), (Role::Group, Some(title)));
         press(&mut f, keysym::DOWN, false);
         assert_eq!(f.pane.focus, Some(Stop::Row(TASKS, TASK_WIREGUARD)));
+        let link = task_texts(&f)[TASK_WIREGUARD].0.clone();
+        assert_eq!(focused(&f), (Role::Link, Some(link)));
         assert_eq!(
             f.list.selected(),
             None,
@@ -1742,6 +1761,7 @@ mod tests {
             f.pane.focus, None,
             "Shift+Tab past the first stop gives the list back"
         );
+        assert!(!greyed(&mut f));
         press(&mut f, keysym::DOWN, false);
         assert_eq!(f.list.selected(), Some(0), "the list takes Down again");
         assert_eq!(press(&mut f, keysym::F6, false), Outcome::Redraw);

@@ -510,7 +510,9 @@ impl Form {
                         // With nothing picked, Space acts on the first row, where the mark sits.
                         let row = list.selected.unwrap_or(0);
                         if list.toggle(row) {
-                            list.selected = Some(row);
+                            let cm = self.rendered.controls.get();
+                            let visible = listbox::layout(list, rect, &cm).visible;
+                            list.select(row, visible);
                             Event::Changed(id)
                         } else {
                             Event::None

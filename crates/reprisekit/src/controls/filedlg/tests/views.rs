@@ -794,7 +794,14 @@ fn a_relist_of_the_folder_shown_keeps_the_selection_rename_and_scroll_by_name() 
     assert_eq!(d.file_name(), "a.txt", "File name loses the name that left");
     let picked: Vec<&str> = d.selected().iter().map(|e| e.name.as_str()).collect();
     assert_eq!(picked, ["a.txt"]);
-    assert_eq!(d.shell.selection.focus, None);
+    assert_eq!(
+        d.shell
+            .selection
+            .focus
+            .map(|i| d.entries()[i].name.as_str()),
+        Some("sub"),
+        "the list holding the keyboard is back on its first entry"
+    );
 }
 
 #[test]

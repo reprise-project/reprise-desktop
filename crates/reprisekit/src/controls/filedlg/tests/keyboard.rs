@@ -363,3 +363,18 @@ fn the_file_list_rings_its_focused_entry_only_while_it_holds_the_keyboard() {
     );
     assert!(!d.hold_list_keys(), "nothing left to change");
 }
+
+#[test]
+fn a_listing_that_lands_while_the_list_holds_the_keyboard_rings_its_first_entry() {
+    let mut d = multi(DlgMode::Folder, false);
+    d.focus = Focus::Shell;
+    d.hold_list_keys();
+    d.set_listing(folder(2, Some(1), vec![dir("one"), dir("two")]));
+    assert_eq!(d.shell.selection.focus, Some(0), "on the first entry");
+    assert!(d.shell.selection.set.is_empty(), "left unselected");
+    assert!(d.shell.focus_ring);
+    assert!(
+        !d.hold_list_keys(),
+        "nothing left for the next input to change"
+    );
+}

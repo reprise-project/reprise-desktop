@@ -828,6 +828,19 @@ fn a_checked_list_box_flips_on_its_box_and_on_space() {
         (Some(0), vec![true, false]),
         "with nothing picked Space flips and picks the marked first row"
     );
+    if let Control::ListBox { list, icons } = &mut f.items[0].control {
+        *icons = vec![None; 12];
+        list.items = (0..12).map(|n| format!("Row {n}")).collect();
+        list.checks = vec![false; 12];
+        list.selected = None;
+        list.top = 5;
+    }
+    assert_eq!(f.key(Key::Space), Event::Changed("shown"));
+    let top = match &f.items[0].control {
+        Control::ListBox { list, .. } => list.top,
+        _ => unreachable!(),
+    };
+    assert_eq!(top, 0, "the first row scrolls into view");
 }
 
 #[test]

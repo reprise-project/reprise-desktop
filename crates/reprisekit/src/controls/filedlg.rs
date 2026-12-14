@@ -811,6 +811,9 @@ impl FileDlg {
         {
             self.expected = Some((name, rename));
         }
+        if self.focus == Focus::Shell {
+            self.hold_list_keys();
+        }
         self.sync_toolbar();
     }
 
@@ -1341,7 +1344,8 @@ impl FileDlg {
 
     /// While the file list holds the dialog's keyboard it is on an entry (the first, left
     /// unselected, when none is focused) and its focus rectangle shows there; elsewhere the
-    /// list shows none. A host calls it after each event; whether either changed.
+    /// list shows none. A host calls it after each event, a listing on its own; whether either
+    /// changed.
     pub fn hold_list_keys(&mut self) -> bool {
         let held = self.focus == Focus::Shell;
         let sv = &mut self.shell;
