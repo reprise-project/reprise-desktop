@@ -252,7 +252,15 @@ impl SettingsApp {
         Reply::redraw_all()
     }
 
+    /// The chooser fits its window's client, which the work area may hold shorter than the box.
+    pub(crate) fn fit_chooser(&mut self, ctx: &Ctx) {
+        if let Some(c) = self.chooser.as_mut() {
+            c.ow.room = Some(ctx.size.1);
+        }
+    }
+
     pub(crate) fn chooser_event(&mut self, ev: Event, ctx: &Ctx) -> Reply {
+        self.fit_chooser(ctx);
         let dt = self.dialog_theme(&ctx.theme);
         let Some(c) = self.chooser.as_mut() else {
             return Reply::none();

@@ -192,9 +192,9 @@ impl Folder {
         self.shell.cmdbar.layout(r, &ctx.theme, &ctx.text)
     }
 
-    /// The look changed whether it takes the shell layout: menus close and the edits end, the
-    /// search's filter goes, and the keyboard stays where the new layout has its part. True on a
-    /// change.
+    /// The look changed whether it takes the shell layout: menus close, the edits end and the task
+    /// pane lets go, the search's filter goes, and the keyboard stays where the new layout has its
+    /// part. True on a change.
     pub fn follow_look(&mut self, s: &Snapshot, ctx: &Ctx) -> bool {
         let on = is_shell(&ctx.theme);
         if on == self.shell.on {
@@ -203,6 +203,7 @@ impl Folder {
         self.shell.on = on;
         self.popup = None;
         self.popup_for = None;
+        self.pane.focus = None;
         let sh = &mut self.shell;
         sh.nav.blur();
         sh.nav.menu_closed();

@@ -496,6 +496,7 @@ impl Folder {
             None => details(self.selected(s), s),
         });
         self.pane.hot = None;
+        self.pane.settle_focus();
         self.running = s.running;
         self.sync_shell(s);
     }
@@ -538,6 +539,7 @@ impl Folder {
             return Outcome::None;
         };
         let name = name.clone();
+        self.pane.focus = None;
         self.list.begin_rename(i, &name);
         Outcome::Redraw
     }
@@ -610,6 +612,7 @@ impl Folder {
             }
         }
         if list_r.contains(x, y) {
+            self.pane.focus = None;
             let press = self.list.press(at, button, list_r, ctx);
             self.set_pane(s);
             return match press {
@@ -636,16 +639,41 @@ impl Folder {
         if pane_r.contains(x, y) && button == BTN_LEFT {
             let lay = self.pane_layout(ctx);
             let hit = taskpane::hit(&self.pane, &lay, x, y);
-            return match self.pane.click(hit, &lay) {
-                taskpane::Event::Row(TASKS, j) => {
-                    let a = self.tasks.get(j).cloned().flatten();
-                    self.act(a)
-                }
-                taskpane::Event::None => Outcome::None,
-                _ => Outcome::Redraw,
-            };
+            let ev = self.pane.click(hit, &lay);
+            return self.pane_event(ev);
         }
         Outcome::None
+    }
+
+    /// What a task pane link or header does, clicked or pressed.
+    fn pane_event(&mut self, ev: taskpane::Event) -> Outcome {
+        match ev {
+            taskpane::Event::Row(TASKS, j) => {
+                let a = self.tasks.get(j).cloned().flatten();
+                self.act(a)
+            }
+            taskpane::Event::None => Outcome::None,
+            _ => Outcome::Redraw,
+        }
+    }
+
+    /// Outside the shell layout, Tab and F6 trade the keyboard between the list and the task
+    /// pane ([`TaskPane::tab_key`]), and the pane takes its keys while it holds it. `None` for the
+    /// list's keys.
+    fn pane_key(&mut self, k: &KeyInput, ctx: &Ctx) -> Option<Outcome> {
+        if k.mods.ctrl || k.mods.alt || self.shell_layout(ctx).is_some() {
+            return None;
+        }
+        let ev = match self.pane.tab_key(k.sym, k.mods.shift) {
+            true => taskpane::Event::Redraw,
+            false if self.pane.focus.is_some() => self.pane.key(k.sym)?,
+            false => return None,
+        };
+        if ev == taskpane::Event::Redraw {
+            let lay = self.pane_layout(ctx);
+            self.pane.reveal(&lay);
+        }
+        Some(self.pane_event(ev))
     }
 
     fn open_menu(
@@ -764,6 +792,15 @@ impl Folder {
         if self.part() != Part::List {
             return Outcome::None;
         }
+        if let Some(out) = self.pane_key(k, ctx) {
+            return out;
+        }
+        if self.pane.focus.is_some() {
+            return match k.sym {
+                keysym::F5 => Outcome::Refresh,
+                _ => Outcome::None,
+            };
+        }
         let (_, r) = self.layout(ctx);
         if let Some(moved) = self.list.key(k, r, ctx) {
             self.set_pane(s);
@@ -861,10 +898,11 @@ impl Folder {
 
     pub fn draw(&mut self, c: &mut Canvas, ctx: &Ctx) {
         let sl = self.shell_layout(ctx);
-        // Under the shell layout the selection greys while the keyboard or a command's menu is
-        // off the list.
-        self.list.view.inactive =
-            sl.is_some() && (self.part() != shell::Part::List || self.shell.cmdbar.menu_open());
+        // The selection greys while the keyboard is off the list or a command's menu is open.
+        self.list.view.inactive = match sl {
+            Some(_) => self.part() != shell::Part::List || self.shell.cmdbar.menu_open(),
+            None => self.pane.focus.is_some(),
+        };
         if let Some(sl) = sl {
             self.draw_shell(c, &sl, ctx);
             if let Some(p) = &self.popup {
@@ -916,7 +954,7 @@ impl Folder {
         }
         let (_, list_r) = self.layout(ctx);
         let pl = self.pane_layout(ctx);
-        taskpane::access(&self.pane, &pl, tree, ROOT);
+        let pane = taskpane::access(&self.pane, &pl, tree, ROOT);
         let lay = self.list.layout(list_r, ctx);
         let row = self.list.view.access_editing(
             &lay,
@@ -928,7 +966,7 @@ impl Folder {
             &tr!("folder-list"),
         );
         let popup = self.popup.as_ref().map(|p| p.access(tree, ROOT));
-        tree.set_focus(popup.unwrap_or(row));
+        tree.set_focus(popup.or(pane).unwrap_or(row));
     }
 }
 
@@ -1161,6 +1199,37 @@ mod tests {
             Outcome::Redraw
         );
         assert!(f.editing(), "Rename this printer opened the box");
+    }
+
+    #[test]
+    fn tab_walks_the_task_pane_from_the_list_and_enter_runs_a_link() {
+        use reprisekit::controls::taskpane::Stop;
+        let (ctx, s) = (ctx(), snap());
+        let mut f = folder(None);
+        let (x, y) = row_point(&f, &ctx, 1);
+        f.press(one(x, y), BTN_LEFT, &s, &ctx);
+        let mut shift_tab = key(keysym::TAB);
+        shift_tab.mods.shift = true;
+        assert_eq!(f.key(&shift_tab, &s, &ctx), Outcome::Redraw);
+        assert_eq!(f.pane.focus, Some(Stop::Header(DETAILS)));
+        f.key(&key(keysym::TAB), &s, &ctx);
+        assert_eq!(
+            f.pane.focus, None,
+            "Tab past the last stop gives the list back"
+        );
+        f.key(&key(keysym::TAB), &s, &ctx);
+        assert_eq!(f.pane.focus, Some(Stop::Header(TASKS)));
+        f.key(&key(keysym::DOWN), &s, &ctx);
+        assert_eq!(f.key(&key(keysym::RETURN), &s, &ctx), Outcome::Add);
+        assert_eq!(f.key(&key(keysym::DELETE), &s, &ctx), Outcome::None);
+        assert_eq!(f.key(&key(keysym::F5), &s, &ctx), Outcome::Refresh);
+        for _ in 0..6 {
+            f.key(&key(keysym::DOWN), &s, &ctx);
+        }
+        assert_eq!(f.pane.focus, Some(Stop::Row(TASKS, 6)));
+        assert_eq!(f.key(&key(keysym::SPACE), &s, &ctx), Outcome::Redraw);
+        assert!(f.editing(), "Rename this printer opened the box");
+        assert_eq!(f.pane.focus, None, "the box holds the keyboard");
     }
 
     #[test]

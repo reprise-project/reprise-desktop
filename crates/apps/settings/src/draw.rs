@@ -131,6 +131,7 @@ impl SettingsApp {
             return;
         }
         if win == CHOOSER_WIN {
+            self.fit_chooser(ctx);
             if let Some(ch) = &self.chooser {
                 let dt = self.dialog_theme(&ctx.theme);
                 let lay = ch
@@ -284,6 +285,7 @@ impl SettingsApp {
                 }
             }
             CHOOSER_WIN => {
+                self.fit_chooser(ctx);
                 if let Some(ch) = &self.chooser {
                     let dt = self.dialog_theme(&ctx.theme);
                     let lay =

@@ -523,6 +523,25 @@ mod tests {
         assert!(clashes.is_empty(), "access keys held twice: {clashes:#?}");
     }
 
+    #[test]
+    fn every_button_on_a_page_has_an_access_key() {
+        use reprisekit::controls::form::Control;
+        let bare: Vec<String> = every_page(Area::MIN)
+            .into_iter()
+            .flat_map(|(p, f)| {
+                f.items.into_iter().filter_map(move |it| match &it.control {
+                    Control::Button { label, .. }
+                        if reprisekit::text::access_key(label).is_none() =>
+                    {
+                        Some(format!("{} {}: {label:?}", p.label(), it.id))
+                    }
+                    _ => None,
+                })
+            })
+            .collect();
+        assert!(bare.is_empty(), "buttons with no access key: {bare:#?}");
+    }
+
     /// The Screen Capture page with each row the format, rate mode and audio codec swap in.
     fn capture_variants(a: Area) -> impl Iterator<Item = (Page, Form)> {
         let jpg = Settings {

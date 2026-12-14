@@ -32,7 +32,15 @@ impl Explorer {
         host
     }
 
+    /// The chooser fits its window's client, which the work area may hold shorter than the box.
+    pub fn fit_chooser(&mut self, ctx: &Ctx) {
+        if let Some(Dialog::ChooseProgram(cp)) = self.dialogs.up_mut() {
+            cp.ow.room = Some(ctx.size.1);
+        }
+    }
+
     pub fn chooser_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
+        self.fit_chooser(ctx);
         let Some(Dialog::ChooseProgram(cp)) = self.dialogs.up_mut() else {
             return Reply::none();
         };
@@ -67,7 +75,8 @@ impl Explorer {
 
     /// A reader's ScrollIntoView on a program out of view, or Focus on a button; true when the
     /// chooser changed.
-    pub fn chooser_reader(&mut self, act: repriseapp::Reader) -> bool {
+    pub fn chooser_reader(&mut self, act: repriseapp::Reader, ctx: &Ctx) -> bool {
+        self.fit_chooser(ctx);
         let Some(Dialog::ChooseProgram(cp)) = self.dialogs.up_mut() else {
             return false;
         };

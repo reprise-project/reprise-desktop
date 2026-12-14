@@ -552,6 +552,7 @@ impl Folder {
         if let Some(d) = self.pane.sections.get_mut(DETAILS) {
             d.body = Body::Lines(lines);
         }
+        self.pane.settle_focus();
         self.sync_shell(s);
     }
 
@@ -606,6 +607,7 @@ impl Folder {
             }
         }
         if list_r.contains(x, y) {
+            self.pane.focus = None;
             let press = self.list.press(at, button, list_r, ctx);
             if matches!(
                 press,
@@ -634,22 +636,49 @@ impl Folder {
                 &ctx.theme.controls(),
             );
             let hit = taskpane::hit(&self.pane, &lay, x, y);
-            return match self.pane.click(hit, &lay) {
-                taskpane::Event::Row(OTHER, i) => OTHER_PLACES
-                    .get(i)
-                    .map_or(Outcome::None, |(_, o)| Outcome::Spawn(o.argv())),
-                taskpane::Event::None => Outcome::None,
-                taskpane::Event::Row(TASKS, i) => {
-                    let row = self.list.selected().and_then(|i| self.rows.get(i));
-                    match tasks(row, s).into_iter().nth(i).and_then(|(_, o)| o) {
-                        Some(Outcome::Rename(_)) => self.begin_rename(s),
-                        out => out.unwrap_or(Outcome::None),
-                    }
-                }
-                _ => Outcome::Redraw,
-            };
+            let ev = self.pane.click(hit, &lay);
+            return self.pane_event(ev, s);
         }
         Outcome::None
+    }
+
+    /// What a task pane link or header does, clicked or pressed.
+    fn pane_event(&mut self, ev: taskpane::Event, s: &nm::Snapshot) -> Outcome {
+        match ev {
+            taskpane::Event::Row(OTHER, i) => OTHER_PLACES
+                .get(i)
+                .map_or(Outcome::None, |(_, o)| Outcome::Spawn(o.argv())),
+            taskpane::Event::None => Outcome::None,
+            taskpane::Event::Row(TASKS, i) => {
+                let row = self.list.selected().and_then(|i| self.rows.get(i));
+                match tasks(row, s).into_iter().nth(i).and_then(|(_, o)| o) {
+                    Some(Outcome::Rename(_)) => self.begin_rename(s),
+                    out => out.unwrap_or(Outcome::None),
+                }
+            }
+            _ => Outcome::Redraw,
+        }
+    }
+
+    /// Outside the shell layout, Tab and F6 trade the keyboard between the list and the task
+    /// pane ([`TaskPane::tab_key`]), and the pane takes its keys while it holds it. `None` for the
+    /// list's keys.
+    fn pane_key(&mut self, k: &KeyInput, s: &nm::Snapshot, ctx: &Ctx) -> Option<Outcome> {
+        if k.mods.ctrl || k.mods.alt || self.shell_layout(ctx).is_some() {
+            return None;
+        }
+        let ev = match self.pane.tab_key(k.sym, k.mods.shift) {
+            true => taskpane::Event::Redraw,
+            false if self.pane.focus.is_some() => self.pane.key(k.sym)?,
+            false => return None,
+        };
+        if ev == taskpane::Event::Redraw {
+            let (pane_r, _) = self.layout(ctx);
+            let px = ctx.theme.fonts.size_px;
+            let lay = taskpane::layout(&self.pane, &ctx.text, px, pane_r, &ctx.theme.controls());
+            self.pane.reveal(&lay);
+        }
+        Some(self.pane_event(ev, s))
     }
 
     /// Pointer motion: an open menu lights its rows; otherwise the list's held thumb or divider drags and its parts light. Device Name keeps filling the body as a divider moves.
@@ -674,8 +703,9 @@ impl Folder {
         redraw(self.list.release(ctx).redraw)
     }
 
-    /// A key. An open menu takes the menu keys; otherwise the arrows, Home, End and the page keys
-    /// step the list, Enter acts as a double click, and Shift+F10 or the Menu key opens the row's menu.
+    /// A key. An open menu takes the menu keys, and Tab and F6 move between the list and the task
+    /// pane; on the list the arrows, Home, End and the page keys step it, Enter acts as a double
+    /// click, and Shift+F10 or the Menu key opens the row's menu.
     pub fn key(&mut self, k: &KeyInput, s: &nm::Snapshot, ctx: &Ctx) -> Outcome {
         if let Some(p) = self.popup.as_mut() {
             let step = p.key(k, ctx);
@@ -699,6 +729,12 @@ impl Folder {
             return out;
         }
         if self.part() != Part::List {
+            return Outcome::None;
+        }
+        if let Some(out) = self.pane_key(k, s, ctx) {
+            return out;
+        }
+        if self.pane.focus.is_some() {
             return Outcome::None;
         }
         let (_, list_r) = self.layout(ctx);
@@ -742,10 +778,11 @@ impl Folder {
 
     pub fn draw(&mut self, c: &mut Canvas, ctx: &Ctx) {
         let sl = self.shell_layout(ctx);
-        // Under the shell layout the selection greys while the keyboard or a command's menu is
-        // off the list.
-        self.list.view.inactive =
-            sl.is_some() && (self.part() != shell::Part::List || self.shell.cmdbar.menu_open());
+        // The selection greys while the keyboard is off the list or a command's menu is open.
+        self.list.view.inactive = match sl {
+            Some(_) => self.part() != shell::Part::List || self.shell.cmdbar.menu_open(),
+            None => self.pane.focus.is_some(),
+        };
         if let Some(sl) = sl {
             self.draw_shell(c, &sl, ctx);
             if let Some(p) = &self.popup {
@@ -789,7 +826,7 @@ impl Folder {
         let (pane_r, list_r) = self.layout(ctx);
         let px = ctx.theme.fonts.size_px;
         let pl = taskpane::layout(&self.pane, &ctx.text, px, pane_r, &ctx.theme.controls());
-        taskpane::access(&self.pane, &pl, tree, ROOT);
+        let pane = taskpane::access(&self.pane, &pl, tree, ROOT);
         let ll = self.list.layout(list_r, ctx);
         let row = self.list.view.access_editing(
             &ll,
@@ -801,7 +838,7 @@ impl Folder {
             &tr!("folder-list"),
         );
         let popup = self.popup.as_ref().map(|p| p.access(tree, ROOT));
-        tree.set_focus(popup.unwrap_or(row));
+        tree.set_focus(popup.or(pane).unwrap_or(row));
     }
 
     fn open_popup(
@@ -854,6 +891,7 @@ impl Folder {
         };
         self.shell.focus = Part::List;
         self.shell.cmdbar.blur();
+        self.pane.focus = None;
         let shown = d.name().to_string();
         self.list.begin_rename(i, &shown);
         self.renaming = Some((d.path.clone(), profile.clone(), shown));
@@ -1668,6 +1706,49 @@ mod tests {
             Outcome::Redraw
         );
         assert!(!f.pane.sections[0].open, "the header folded the section");
+    }
+
+    #[test]
+    fn tab_walks_the_task_pane_from_the_list_and_enter_runs_a_link() {
+        use reprisekit::controls::taskpane::Stop;
+        let (ctx, s) = (ctx(), snapshot());
+        let mut f = folder();
+        let press = |f: &mut Folder, sym: u32, shift: bool| {
+            let k = KeyInput {
+                sym,
+                utf8: None,
+                mods: repriseapp::Mods {
+                    shift,
+                    ..Default::default()
+                },
+                edit: None,
+            };
+            f.key(&k, &s, &ctx)
+        };
+        assert_eq!(press(&mut f, keysym::TAB, false), Outcome::Redraw);
+        assert_eq!(f.pane.focus, Some(Stop::Header(TASKS)));
+        press(&mut f, keysym::DOWN, false);
+        assert_eq!(f.pane.focus, Some(Stop::Row(TASKS, TASK_WIREGUARD)));
+        assert_eq!(
+            f.list.selected(),
+            None,
+            "Down in the pane leaves the list unselected"
+        );
+        assert_eq!(press(&mut f, keysym::RETURN, false), Outcome::NewWireGuard);
+        press(&mut f, keysym::TAB, true);
+        assert_eq!(f.pane.focus, Some(Stop::Header(TASKS)));
+        press(&mut f, keysym::TAB, true);
+        assert_eq!(
+            f.pane.focus, None,
+            "Shift+Tab past the first stop gives the list back"
+        );
+        press(&mut f, keysym::DOWN, false);
+        assert_eq!(f.list.selected(), Some(0), "the list takes Down again");
+        assert_eq!(press(&mut f, keysym::F6, false), Outcome::Redraw);
+        assert_eq!(f.pane.focus, Some(Stop::Header(TASKS)));
+        assert_eq!(press(&mut f, keysym::DELETE, false), Outcome::None);
+        press(&mut f, keysym::F6, false);
+        assert_eq!(f.pane.focus, None);
     }
 
     fn task_texts(f: &Folder) -> Vec<(String, bool)> {

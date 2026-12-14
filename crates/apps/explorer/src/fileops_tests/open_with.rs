@@ -551,3 +551,31 @@ fn edit_leaves_out_a_picked_file_without_an_editor() {
     );
     assert!(ex.dialog().is_none(), "no chooser for the GIF");
 }
+
+#[test]
+fn a_chooser_held_short_by_the_work_area_keeps_ok_and_cancel_inside() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    std::fs::write(dir.path().join("b.txt"), "").unwrap();
+    let mut ctx = test_ctx();
+    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.choose_program_for(&dir.path().join("b.txt"), None, &mut ctx);
+    let (_, h) = reprisekit::controls::openwith::client(&ex.forms.controls());
+    ctx.size.1 = h - 41;
+    ex.chooser_event(repriseapp::Event::Resized, &mut ctx);
+    let Some(Dialog::ChooseProgram(cp)) = ex.dialog() else {
+        panic!("no chooser");
+    };
+    let lay = (cp.ow).layout(
+        &ex.dialog_text,
+        ex.forms.fonts.size_px,
+        (0, 0),
+        &ex.forms.controls(),
+    );
+    for (r, what) in [
+        (lay.ok, "OK"),
+        (lay.cancel, "Cancel"),
+        (lay.check, "the box"),
+    ] {
+        assert!(r.bottom() <= h - 41, "{what} ends inside the client: {r:?}");
+    }
+}
