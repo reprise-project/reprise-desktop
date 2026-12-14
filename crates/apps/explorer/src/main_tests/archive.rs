@@ -206,7 +206,7 @@ fn extract_all_picks_a_folder_and_shows_the_archives_folder_made_in_it() {
 }
 
 #[test]
-fn undo_after_extract_all_takes_back_the_folder_it_made_and_nothing_else() {
+fn undo_after_extract_all_asks_then_takes_back_the_folder_it_made_and_nothing_else() {
     let _guard = reprisebus::mutex::lock(&TRASH_ENV);
     let (dir, zip) = pack();
     let to = dir.path().join("to");
@@ -221,6 +221,17 @@ fn undo_after_extract_all_takes_back_the_folder_it_made_and_nothing_else() {
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::Extract));
 
     ex.undo_last(&mut ctx);
+    ex.finish_puts(&mut ctx);
+    let Some(crate::dialogs::Dialog::Confirm(c)) = ex.dialog() else {
+        panic!("Undo Extract asks what Delete of the folder asks")
+    };
+    assert_eq!(
+        c.text,
+        "Are you sure you want to remove the folder 'pack' and move all its contents to the \
+         Recycle Bin?"
+    );
+    assert!(to.join("pack").exists(), "nothing goes before the answer");
+    ex.dialog_outcome(reprisekit::controls::form::Event::Default, &mut ctx);
     ex.finish_puts(&mut ctx);
     assert!(
         !to.join("pack").exists(),

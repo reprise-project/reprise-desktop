@@ -502,6 +502,56 @@ fn the_replace_prompt_asks_per_clash_and_carries_out_each_answer() {
     assert_eq!(ex.undo, None, "a replacement cannot be undone");
 }
 
+/// Pushes an Undo Copy of `earlier.txt` in `dest` made before the paste up.
+fn copied_earlier(dest: &std::path::Path, ex: &mut Explorer) -> std::path::PathBuf {
+    use reprisefs::undo::{Undoable, landed};
+    let earlier = dest.join("earlier.txt");
+    std::fs::write(&earlier, "earlier").expect("write");
+    ex.undos
+        .push(Undoable::Copied(earlier.clone(), landed(&earlier)));
+    ex.sync_undo();
+    assert_eq!(ex.undo, Some(reprisefs::undo::Label::Copy));
+    earlier
+}
+
+/// A paste that replaced a file cannot be undone, so Ctrl+Z after it never reaches the copy before.
+#[test]
+fn a_paste_that_replaces_a_file_leaves_nothing_earlier_to_undo() {
+    let mut ctx = test_ctx();
+    let (_t, dest, mut ex) = paste_onto_taken_names(&mut ctx);
+    let earlier = copied_earlier(&dest, &mut ex);
+    ex.dialog_event(key_event_alt('y'), &mut ctx);
+    ex.dialog_event(key_event_alt('s'), &mut ctx);
+    ex.dialog_event(key_event_alt('s'), &mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert_eq!(
+        std::fs::read_to_string(dest.join("a.txt")).expect("read"),
+        "new a"
+    );
+    assert_eq!((ex.undo, ex.redo), (None, None));
+    ex.run(Command::Undo, &mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert!(ex.dialog().is_none(), "nothing is asked");
+    assert!(earlier.exists(), "the earlier copy stays");
+}
+
+/// A paste that merged into a folder of the same name cannot be undone either, though it replaced
+/// no file inside it.
+#[test]
+fn a_paste_that_merges_a_folder_leaves_nothing_earlier_to_undo() {
+    let mut ctx = test_ctx();
+    let (t, dest, mut ex) = paste_onto_taken_names(&mut ctx);
+    std::fs::write(t.path().join("src/Reports/mine.txt"), "mine").expect("write");
+    copied_earlier(&dest, &mut ex);
+    ex.dialog_event(key_event_alt('s'), &mut ctx);
+    ex.dialog_event(key_event_alt('s'), &mut ctx);
+    ex.dialog_event(key_event_alt('y'), &mut ctx);
+    ex.dialog_event(key_event_alt('s'), &mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert!(dest.join("Reports/mine.txt").exists(), "the folder merged");
+    assert_eq!((ex.undo, ex.redo), (None, None));
+}
+
 /// No on a file inside a merged folder keeps that file; the rest of the folder still merges.
 #[test]
 fn no_on_a_file_inside_a_merge_keeps_it() {

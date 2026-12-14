@@ -109,9 +109,10 @@ impl Removal {
                         (to, from.parent())
                     }
                     Undoable::Trash(t) => (&t.files, t.original.parent()),
-                    Undoable::Copied(p, _) | Undoable::Extracted(p, _) | Undoable::New(p, _) => {
-                        (p, None)
-                    }
+                    Undoable::Copied(p, _)
+                    | Undoable::Extracted(p, _)
+                    | Undoable::Restored(p, _)
+                    | Undoable::New(p, _) => (p, None),
                     // A rename into the bin, which refuses another drive.
                     Undoable::Merged { .. } => return Some(Totals { bytes: 0, items: 1 }),
                     // The zip's rewrite counts itself.
@@ -143,7 +144,10 @@ impl Removal {
                 Undoable::Move { to, .. } | Undoable::Rename { to, .. } => to,
                 Undoable::Trash(t) => &t.original,
                 Undoable::Merged { rel, .. } => rel,
-                Undoable::Copied(p, _) | Undoable::Extracted(p, _) | Undoable::New(p, _) => p,
+                Undoable::Copied(p, _)
+                | Undoable::Extracted(p, _)
+                | Undoable::Restored(p, _)
+                | Undoable::New(p, _) => p,
                 Undoable::InZip { zip, .. } => zip,
                 Undoable::Batch(_) => return std::ffi::OsStr::new(""),
             },
@@ -183,14 +187,13 @@ impl Removal {
                 // Undo takes the restored item back to the bin first, freeing the name for the
                 // file it replaced.
                 let merged = std::mem::take(&mut back.merged);
+                let restored =
+                    || Undoable::Restored(back.to.clone(), crate::undo::landed(&back.to));
                 let undo = match back.replaced.clone() {
                     Some(held) if back.left.is_empty() => {
-                        let landed = crate::undo::landed(&back.to);
-                        Some(Undoable::Batch(vec![
-                            Undoable::Trash(held),
-                            Undoable::Copied(back.to.clone(), landed),
-                        ]))
+                        Some(Undoable::Batch(vec![Undoable::Trash(held), restored()]))
                     }
+                    None if !back.merge && back.left.is_empty() => Some(restored()),
                     _ => (!merged.is_empty()).then_some(Undoable::Batch(merged)),
                 };
                 let stays = std::fs::symlink_metadata(files).is_ok();
@@ -729,7 +732,7 @@ mod tests {
             matches!(
                 got.as_slice(),
                 [
-                    RemoveEvent::Done { index: 0, removed: Removed::Restored { back, undo: None, .. } },
+                    RemoveEvent::Done { index: 0, removed: Removed::Restored { back, undo: Some(_), .. } },
                     RemoveEvent::Done { index: 1, removed: Removed::Emptied(1) },
                     RemoveEvent::Finished,
                 ] if back.to == keep
@@ -798,6 +801,71 @@ mod tests {
             .map(|e| read(&e.path()))
             .collect();
         assert_eq!(binned, ["old"]);
+    }
+
+    /// A restore beside the file holding its name undoes as a Restore that sends it back to the
+    /// bin and leaves that file; Redo puts it back beside it again, as a Restore.
+    #[test]
+    fn undoing_a_restore_beside_a_taken_name_bins_it_again_and_redo_restores_it() {
+        use crate::undo::{Label, UndoStack};
+        let t = tempfile::tempdir().unwrap();
+        let root = t.path().join("Trash");
+        let x = t.path().join("x.txt");
+        std::fs::write(&x, "old").unwrap();
+        let put = trash::trash_in(&root, &x).unwrap();
+        std::fs::write(&x, "new").unwrap();
+        let bins = Bins::new(root.clone(), Vec::new());
+        let (wtx, woke) = channel();
+        let job = RemoveJob::start(
+            vec![Removal::Restore {
+                files: put.files.clone(),
+                record: Some(put.clone()),
+                over: None,
+            }],
+            Some(bins.clone()),
+            move || {
+                let _ = wtx.send(());
+            },
+        );
+        let got = run(job, woke);
+        let [
+            RemoveEvent::Done {
+                removed:
+                    Removed::Restored {
+                        undo: Some(undo), ..
+                    },
+                ..
+            },
+            RemoveEvent::Finished,
+        ] = got.as_slice()
+        else {
+            panic!("one restore with its undo: {got:?}");
+        };
+        let beside = t.path().join("x (2).txt");
+        let read = |p: &Path| std::fs::read_to_string(p).unwrap();
+        assert_eq!(read(&beside), "old");
+
+        let mut u = UndoStack::default();
+        u.push_all(vec![(**undo).clone()]);
+        assert_eq!(u.label(), Some(Label::Restore));
+        u.undo_in(Some(&bins), false).unwrap().unwrap();
+        assert!(!beside.exists(), "the restored file went back to the bin");
+        assert_eq!(read(&x), "new", "the file holding the name stays");
+        let binned: Vec<String> = std::fs::read_dir(root.join("files"))
+            .unwrap()
+            .flatten()
+            .map(|e| read(&e.path()))
+            .collect();
+        assert_eq!(binned, ["old"]);
+        assert_eq!(u.redo_head().map(|(_, l)| l), Some(Label::Restore));
+
+        u.redo_in(Some(&bins)).unwrap().unwrap();
+        assert_eq!(read(&beside), "old", "Redo restores it beside again");
+        assert_eq!(
+            u.label(),
+            Some(Label::Restore),
+            "and is undone as a Restore"
+        );
     }
 
     /// A folder restored onto one of its name merges, here with No on `b.txt`: one Undo Restore

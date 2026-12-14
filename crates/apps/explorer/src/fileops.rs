@@ -65,6 +65,9 @@ pub(crate) struct Put {
     pub(crate) dir: PathBuf,
     pub(crate) ops: Vec<ItemOp>,
     batch: Vec<Undoable>,
+    /// An item replaced a file or merged into a folder: the put cannot be undone, and its end
+    /// leaves nothing earlier to undo.
+    replaced: bool,
     /// The cut read the batch pastes ([`PendingPut::cut`]).
     cut: Option<CutId>,
     /// The cut's files a move took whole from their source, which the job's end takes off the
@@ -1043,6 +1046,7 @@ impl Explorer {
             dir: pending.dir,
             ops,
             batch: Vec::new(),
+            replaced: false,
             cut: pending.cut,
             cut_moved: Vec::new(),
             landed: Vec::new(),
@@ -1067,6 +1071,7 @@ impl Explorer {
     fn poll_unsettled(&mut self, ctx: &mut Ctx) -> Option<Reply> {
         let mut told = Vec::new();
         let mut batch = Vec::new();
+        let mut replaced_any = false;
         let mut folders = Vec::new();
         self.unsettled.retain_mut(|u| {
             // Settled read first: everything the thread sent is in by then.
@@ -1102,6 +1107,7 @@ impl Explorer {
                         }
                     }
                 }
+                replaced_any |= replaced;
                 if !replaced && !overtaken {
                     batch.push(landed_undo(
                         src,
@@ -1119,7 +1125,9 @@ impl Explorer {
         if told.is_empty() {
             return None;
         }
-        if !batch.is_empty() {
+        if replaced_any {
+            self.record_undos(ctx, |undos| undos.clear());
+        } else if !batch.is_empty() {
             self.record_undos(ctx, move |undos| undos.push_all(batch));
         }
         for d in folders {
@@ -1160,6 +1168,7 @@ impl Explorer {
                         let (title, text) = op.left_out(name, &left);
                         put.left_out.get_or_insert((title, Vec::new())).1.push(text);
                     }
+                    put.replaced |= replaced;
                     if replaced || overtaken {
                         continue;
                     }
@@ -1217,7 +1226,10 @@ impl Explorer {
         put.progress.ended(put.landed.len(), failed.as_ref());
         self.publish_task_progress();
         let batch = std::mem::take(&mut put.batch);
-        self.record_undos(ctx, move |undos| undos.push_all(batch));
+        match put.replaced {
+            true => self.record_undos(ctx, |undos| undos.clear()),
+            false => self.record_undos(ctx, move |undos| undos.push_all(batch)),
+        }
         if put.landed_folder {
             let moved = (put.ops.iter())
                 .filter(|(_, op, ..)| *op == DropOp::Move)

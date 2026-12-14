@@ -182,9 +182,10 @@ impl PendingRemoval {
                     Undoable::Move { to, .. } | Undoable::Rename { to, .. } => to.clone(),
                     Undoable::Trash(t) => t.files.clone(),
                     Undoable::Merged { from, rel, .. } => from.bin.original.join(rel),
-                    Undoable::Copied(p, _) | Undoable::Extracted(p, _) | Undoable::New(p, _) => {
-                        p.clone()
-                    }
+                    Undoable::Copied(p, _)
+                    | Undoable::Extracted(p, _)
+                    | Undoable::Restored(p, _)
+                    | Undoable::New(p, _) => p.clone(),
                     Undoable::InZip { zip, .. } => zip.clone(),
                     Undoable::Batch(_) => PathBuf::new(),
                 };
@@ -215,6 +216,7 @@ impl PendingRemoval {
             Some(
                 Undoable::Copied(p, _)
                 | Undoable::Extracted(p, _)
+                | Undoable::Restored(p, _)
                 | Undoable::New(p, _)
                 | Undoable::InZip { zip: p, .. },
             ) => (
