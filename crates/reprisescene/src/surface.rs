@@ -14,7 +14,7 @@ use smithay::{
         surface_presentation_feedback_flags_from_states, take_presentation_feedback_surface_tree,
         update_surface_primary_scanout_output, with_surfaces_surface_tree,
     },
-    output::Output,
+    output::{Output, Scale},
     reexports::wayland_server::protocol::wl_surface::WlSurface,
     utils::{Logical, Rectangle},
     wayland::{
@@ -72,6 +72,8 @@ struct PassSurface {
     /// It meets the output and is neither hidden nor covered there: the frame draws it.
     drawn: bool,
     primary: Option<Output>,
+    /// The scale it is asked to draw at: the highest among the outputs it lies on.
+    scale: Option<Scale>,
 }
 
 impl SurfacePass {
@@ -200,6 +202,7 @@ impl<R: Renderer, D> Scene<R, D> {
                     r
                 }),
                 primary: extents.and_then(|e| self.primary_in(id, e, &covered)),
+                scale: extents.and_then(|e| self.scale_in(e)),
             });
         }
         SurfacePass {
@@ -210,7 +213,6 @@ impl<R: Renderer, D> Scene<R, D> {
 
     pub fn update_surfaces(&mut self, pass: &SurfacePass, states: &RenderElementStates) {
         let output = &pass.output;
-        let scale = output.current_scale();
         for p in &pass.surfaces {
             output_update(output, p.overlap, &p.surface);
             with_surfaces_surface_tree(&p.surface, |s, data| {
@@ -223,6 +225,7 @@ impl<R: Renderer, D> Scene<R, D> {
                     prefer(p.primary.as_ref()),
                 );
                 if p.primary.as_ref() == Some(output) {
+                    let scale = p.scale.unwrap_or_else(|| output.current_scale());
                     with_fractional_scale(data, |f| {
                         f.set_preferred_scale(scale.fractional_scale())
                     });

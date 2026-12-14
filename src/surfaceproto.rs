@@ -279,7 +279,7 @@ pub fn drop_gone_sync_sources(state: &mut State) {
 }
 
 /// Preferred scale: the output under the pointer until the surface shows
-/// somewhere, then its primary output's.
+/// somewhere, then the highest among the outputs it lies on.
 impl FractionalScaleHandler for State {
     fn new_fractional_scale(&mut self, surface: WlSurface) {
         let pointer = self.pointer_location();

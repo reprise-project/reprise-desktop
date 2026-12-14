@@ -1162,6 +1162,39 @@ fn a_window_hears_new_bounds_when_its_output_changes_mode_or_scale() {
 }
 
 #[test]
+fn a_window_reaching_onto_a_125_percent_output_draws_its_frame_and_asks_its_client_at_that_scale() {
+    use smithay::output::Scale;
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let b = h.output("TEST-2", 1280, 960);
+    b.change_current_state(None, None, Some(Scale::Fractional(1.25)), None);
+    h.state.update_layout();
+    let b_at = reprisescene::output_rect(&b).expect("TEST-2's place").loc;
+    assert_eq!((b_at.x, b_at.y), (1024, 0), "TEST-2 right of TEST-1");
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "test.app", 400, 300);
+    let mut moved = |h: &mut crate::harness::Harness, x: i32, y: i32| {
+        h.state.move_to(t.id, x, y);
+        h.show_frames();
+        h.roundtrip(&mut c);
+        let frame = h.state.win(t.id).unwrap().frame_target.scale();
+        (frame, std::mem::take(&mut c.side.preferred_scales))
+    };
+    assert_eq!(moved(&mut h, 100, 100).0, 1, "wholly on TEST-1");
+    assert_eq!(
+        moved(&mut h, b_at.x - 300, 100),
+        (2, vec![2]),
+        "mostly on TEST-1, a strip on TEST-2"
+    );
+    assert_eq!(
+        moved(&mut h, b_at.x - 310, 120),
+        (2, vec![]),
+        "a move that keeps both outputs asks for nothing new"
+    );
+    assert_eq!(moved(&mut h, 100, 100), (1, vec![1]), "back on TEST-1");
+}
+
+#[test]
 fn a_window_shrunk_by_a_scale_change_stays_inside_the_work_area() {
     use smithay::output::Scale;
     for (w, h_px) in [(1920, 1080), (1366, 768)] {

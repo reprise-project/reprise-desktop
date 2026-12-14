@@ -5,7 +5,7 @@ use std::cell::Cell;
 use smithay::{
     backend::renderer::Renderer,
     desktop::utils::bbox_from_surface_tree,
-    output::Output,
+    output::{Output, Scale},
     reexports::wayland_server::protocol::wl_surface::WlSurface,
     utils::{Logical, Physical, Point, Rectangle},
     wayland::compositor::get_parent,
@@ -383,5 +383,14 @@ impl<R: Renderer, D> Scene<R, D> {
             }
         }
         best.map(|(_, o)| o.clone())
+    }
+
+    /// The highest scale among the outputs `e` (layout) meets, covered or hidden there or not,
+    /// so only moving or resizing `e` changes it: a buffer drawn at it shows sharp on each.
+    pub(crate) fn scale_in(&self, e: Rectangle<i32, Logical>) -> Option<Scale> {
+        (self.outputs.iter())
+            .filter(|o| output_rect(o).is_some_and(|r| r.overlaps(e)))
+            .map(Output::current_scale)
+            .max_by(|a, b| a.fractional_scale().total_cmp(&b.fractional_scale()))
     }
 }
