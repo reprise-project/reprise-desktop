@@ -228,6 +228,23 @@ pub(crate) fn armed_for(state: &State) -> Option<(TreeId, usize)> {
     v.shown.as_ref().map(|p| (p.bar, p.button)).or(v.pending)
 }
 
+/// The window of `cell` on the shown panel.
+pub(crate) fn cell_window(state: &State, cell: usize) -> Option<WindowId> {
+    (state.task_preview.shown.as_ref()).and_then(|p| p.windows.get(cell).copied())
+}
+
+/// The screen point at the centre of `w`'s cell on the shown panel.
+#[cfg(test)]
+pub(crate) fn cell_centre(state: &State, w: WindowId) -> Option<(f64, f64)> {
+    let p = state.task_preview.shown.as_ref()?;
+    let k = p.windows.iter().position(|&x| x == w)?;
+    let (r, c) = (p.layout.rect, p.layout.cells[k]);
+    Some((
+        f64::from(r.x + c.x + c.width / 2),
+        f64::from(r.y + c.y + c.height / 2),
+    ))
+}
+
 /// The taskbar lost the keyboard: a panel its focus armed goes.
 pub fn keys_gone(state: &mut State) {
     if state.task_preview.keyed {
@@ -568,7 +585,7 @@ fn reshow(state: &mut State) {
 
 /// Close `w`, the panel staying up until it goes ([`window_gone`]); or take the panel down and
 /// bring `w` up.
-fn pick(state: &mut State, w: WindowId, close: bool) {
+pub(crate) fn pick(state: &mut State, w: WindowId, close: bool) {
     if close {
         state.task_preview.closing.push(w);
         state.close(w);
