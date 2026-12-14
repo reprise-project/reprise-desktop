@@ -45,12 +45,25 @@ fn sizes_and_counts_read_as_byte_counts() {
     assert_eq!(format_size(1_234_567), "1.17 MB (1,234,567 bytes)");
     assert_eq!(format_size(12_345_678), "11.7 MB (12,345,678 bytes)");
     assert_eq!(format_size(13_738_771), "13.1 MB (13,738,771 bytes)");
+}
+
+#[test]
+fn a_folders_counts_read_as_the_delete_box_reads_its_count() {
     assert_eq!(format_contains(1, 0, false), "1 File, 0 Folders");
-    assert_eq!(format_contains(1200, 1, false), "1,200 Files, 1 Folder");
+    assert_eq!(format_contains(0, 2, false), "0 Files, 2 Folders");
+    assert_eq!(format_contains(5000, 1, false), "5000 Files, 1 Folder");
     assert_eq!(
-        format_contains(1200, 1, true),
-        "At least 1,200 Files, 1 Folder"
+        format_contains(1200, 1200, true),
+        "At least 1200 Files, 1200 Folders"
     );
+    let (_, question) = crate::bincap::delete_prompt(
+        crate::bincap::ConfirmKind::Multiple,
+        "",
+        5000,
+        false,
+        crate::bincap::BinLack::None,
+    );
+    assert!(question.contains("these 5000 items"), "{question}");
 }
 
 #[test]
@@ -1357,16 +1370,6 @@ fn a_default_set_while_another_writer_edits_mimeapps_list_keeps_both() {
         default_in_list(&text, "image/png").as_deref(),
         Some("viewer.desktop")
     );
-}
-
-#[test]
-fn the_contents_line_groups_thousands_and_pluralizes() {
-    assert_eq!(format_contains(1234, 1, false), "1,234 Files, 1 Folder");
-    assert_eq!(
-        format_contains(1, 1_000_000, false),
-        "1 File, 1,000,000 Folders"
-    );
-    assert_eq!(format_contains(0, 2, false), "0 Files, 2 Folders");
 }
 
 #[test]

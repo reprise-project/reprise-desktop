@@ -70,12 +70,22 @@ pub fn one_folder(paths: &[PathBuf]) -> bool {
 }
 
 /// bsdtar writing `paths`, items of one folder, as a zip into `to`, one `a name` line on stderr
-/// per entry. The format is named because `to` is a temp name without the `.zip` suffix.
+/// per entry. The format is named because `to` is a temp name without the `.zip` suffix. The `-s`
+/// takes off the `./` [`ops::members`] puts before a name; `S` leaves link targets as they are.
 pub fn compress_argv(paths: &[PathBuf], to: &Path) -> Vec<OsString> {
     let (dir, names) = ops::members(paths);
-    let mut argv: Vec<OsString> = ["bsdtar", "-c", "-v", "--format", "zip", "-f"]
-        .map(OsString::from)
-        .into();
+    let mut argv: Vec<OsString> = [
+        "bsdtar",
+        "-c",
+        "-v",
+        "--format",
+        "zip",
+        "-s",
+        ",^\\./,,S",
+        "-f",
+    ]
+    .map(OsString::from)
+    .into();
     argv.extend([to.into(), "-C".into(), dir.into(), "--".into()]);
     argv.extend(names);
     argv
@@ -130,8 +140,14 @@ fn zip(c: &Compress, m: &Meter, path: Option<&OsStr>) -> Result<PathBuf, Failure
     let io_err = |e: io::Error| Failure::Tool(e.to_string());
     m.set_current(c.zip.file_name().unwrap_or_default());
     let mut total = Totals::default();
+    let mut slashed = None;
     for p in &c.paths {
-        total = total + count(p, m).ok_or(Failure::Cancelled)?;
+        total = total + count(p, m, &mut slashed).ok_or(Failure::Cancelled)?;
+    }
+    if let Some(p) = slashed {
+        let dir = ops::members(&c.paths).0;
+        let entry = p.strip_prefix(dir).unwrap_or(&p).display().to_string();
+        return Err(Failure::Refused(tr!("zip-backslash", entry = entry)));
     }
     m.add_totals(total);
     m.set_phase(Phase::Copying);
@@ -285,11 +301,17 @@ fn unreadable(path: &Path, m: &Meter, shut: &mut Vec<PathBuf>) {
 }
 
 /// The entries bsdtar writes for `path`, it and everything under it when a folder, and their
-/// files' bytes. Links are not followed. `None` once `m` is cancelled.
-fn count(path: &Path, m: &Meter) -> Option<Totals> {
+/// files' bytes. Links are not followed. `None` once `m` is cancelled. The first entry whose name
+/// holds a `\` goes into `slashed`: zip readers take it as a folder separator.
+fn count(path: &Path, m: &Meter, slashed: &mut Option<PathBuf>) -> Option<Totals> {
     let Ok(meta) = path.symlink_metadata() else {
         return Some(Totals::default());
     };
+    if slashed.is_none()
+        && (path.file_name()).is_some_and(|n| n.as_encoded_bytes().contains(&b'\\'))
+    {
+        *slashed = Some(path.to_path_buf());
+    }
     let mut n = Totals {
         bytes: if meta.is_file() { meta.len() } else { 0 },
         items: 1,
@@ -299,7 +321,7 @@ fn count(path: &Path, m: &Meter) -> Option<Totals> {
             if m.cancelled() {
                 return None;
             }
-            n = n + count(&entry.path(), m)?;
+            n = n + count(&entry.path(), m, slashed)?;
         }
     }
     Some(n)
@@ -417,6 +439,8 @@ mod tests {
                 "-v",
                 "--format",
                 "zip",
+                "-s",
+                ",^\\./,,S",
                 "-f",
                 "/d/.b.zip.1.tmp",
                 "-C",
@@ -759,6 +783,99 @@ mod tests {
         let ev = rx.recv_timeout(std::time::Duration::from_secs(10)).unwrap();
         assert!(matches!(ev, ArchiveEvent::Finished), "{ev:?}");
         worker.join().unwrap();
+    }
+
+    #[test]
+    fn a_name_like_an_option_or_an_archive_is_stored_as_its_name() {
+        let t = tempfile::tempdir().unwrap();
+        let d = t.path();
+        std::fs::create_dir(d.join("-dir")).unwrap();
+        std::fs::write(d.join("-dir/a.txt"), "a").unwrap();
+        std::fs::write(d.join("-x.txt"), "x").unwrap();
+        std::fs::write(d.join("@y"), "y").unwrap();
+        let c = Compress {
+            paths: vec![d.join("-dir"), d.join("-x.txt"), d.join("@y")],
+            zip: d.join("z.zip"),
+        };
+        let got = events(&c, &Meter::default(), None);
+        assert!(
+            matches!(
+                &got[..],
+                [ArchiveEvent::Landed { .. }, ArchiveEvent::Finished]
+            ),
+            "{got:?}"
+        );
+        let listed = std::process::Command::new("bsdtar")
+            .arg("-tf")
+            .arg(&c.zip)
+            .output()
+            .unwrap();
+        assert_eq!(
+            String::from_utf8_lossy(&listed.stdout),
+            "-dir/\n-dir/a.txt\n-x.txt\n@y\n"
+        );
+    }
+
+    #[test]
+    fn a_symlink_keeps_a_target_starting_with_dot_slash() {
+        let t = tempfile::tempdir().unwrap();
+        let d = t.path();
+        std::os::unix::fs::symlink("./a.txt", d.join("-link")).unwrap();
+        let c = Compress {
+            paths: vec![d.join("-link")],
+            zip: d.join("z.zip"),
+        };
+        events(&c, &Meter::default(), None);
+        let listed = std::process::Command::new("bsdtar")
+            .arg("-tvf")
+            .arg(&c.zip)
+            .output()
+            .unwrap();
+        let listed = String::from_utf8_lossy(&listed.stdout);
+        assert!(listed.trim_end().ends_with(" -link -> ./a.txt"), "{listed}");
+    }
+
+    #[test]
+    fn a_name_holding_a_backslash_is_refused_before_bsdtar_runs() {
+        let t = tempfile::tempdir().unwrap();
+        let d = t.path();
+        std::fs::create_dir(d.join("Docs")).unwrap();
+        std::fs::write(d.join("Docs/back\\slash.txt"), "b").unwrap();
+        std::fs::write(d.join("a.txt"), "a").unwrap();
+        let c = Compress {
+            paths: vec![d.join("Docs"), d.join("a.txt")],
+            zip: d.join("Docs.zip"),
+        };
+        let got = events(&c, &Meter::default(), None);
+        assert!(
+            matches!(&got[..], [ArchiveEvent::Failed { text, .. }, ArchiveEvent::Finished]
+                if text == "Cannot compress Docs.zip: Docs/back\\slash.txt has a \\ in its name, which a zip reads as a folder."),
+            "{got:?}"
+        );
+        assert_eq!(names_in(d), ["Docs", "a.txt"]);
+    }
+
+    #[test]
+    fn a_zip_entry_holding_a_backslash_lists_as_a_folder() {
+        let t = tempfile::tempdir().unwrap();
+        let d = t.path();
+        std::fs::write(d.join("back\\slash.txt"), "b").unwrap();
+        let zip = d.join("z.zip");
+        let st = std::process::Command::new("bsdtar")
+            .args(["-c", "--format", "zip", "-f"])
+            .arg(&zip)
+            .arg("-C")
+            .arg(d)
+            .arg("back\\slash.txt")
+            .status()
+            .unwrap();
+        assert!(st.success(), "bsdtar made the zip");
+        let listed = crate::archive::list(&zip, &Meter::default()).unwrap();
+        let listed: Vec<_> = (listed.iter()).map(|e| e.path.clone()).collect();
+        assert!(
+            listed.contains(&PathBuf::from("back/slash.txt")),
+            "{listed:?}"
+        );
     }
 
     #[test]

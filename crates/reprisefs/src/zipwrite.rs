@@ -570,6 +570,9 @@ fn rename(
     if bytes.contains(&b'/') || bytes.contains(&0) || !plain(Path::new(name)) {
         return Err(Unwritten::Failed(tr!("archive-rename-bad")));
     }
+    if bytes.contains(&b'\\') {
+        return Err(Unwritten::Failed(tr!("archive-rename-backslash")));
+    }
     let to = from.with_file_name(name);
     let mut pick = |_: &[Entry], _: &HashSet<PathBuf>| Ok(Vec::new());
     let writes = Writes::Rename {
@@ -1785,7 +1788,8 @@ fn beneath_portal(
 /// The files and folders under `adds` as the rewritten zip lists them: regular files with their
 /// sizes and folders, by their paths in the zip. Links are not followed, and links and other
 /// kinds, which the zip keeps but its listing leaves out, are not counted. Refused past `most`
-/// entries; cancelling `m` stops it.
+/// entries or at a name holding a `\`, which zip readers take as a folder separator; cancelling
+/// `m` stops it.
 fn walk(adds: &[Adding], m: &Meter, most: u64) -> Result<Vec<Listed>, String> {
     let mut out = Vec::new();
     let mut todo: Vec<(PathBuf, PathBuf)> = Vec::new();
@@ -1803,6 +1807,9 @@ fn walk(adds: &[Adding], m: &Meter, most: u64) -> Result<Vec<Listed>, String> {
     while let Some((path, inner)) = todo.pop() {
         if m.cancelled() {
             return Err(Failure::Cancelled.why());
+        }
+        if inner.as_os_str().as_bytes().contains(&b'\\') {
+            return Err(tr!("zip-backslash", entry = inner.display().to_string()));
         }
         let Ok(meta) = std::fs::symlink_metadata(&path) else {
             return Err(tr!("archive-missing"));
@@ -2306,6 +2313,24 @@ mod tests {
             before,
             "the zip is left alone"
         );
+    }
+
+    #[test]
+    fn an_item_holding_a_backslash_is_refused_before_the_zip_is_written() {
+        let (_t, zip) = zip_of(
+            &[("kept.txt", "kept")],
+            &[("Docs/back\\slash.txt", "b"), ("top\\name.txt", "t")],
+        );
+        let before = std::fs::read(&zip).expect("read");
+        assert_eq!(
+            paste(&zip, &["Docs"]).err().as_deref(),
+            Some("Docs/back\\slash.txt has a \\ in its name, which a zip reads as a folder.")
+        );
+        assert_eq!(
+            paste(&zip, &["top\\name.txt"]).err().as_deref(),
+            Some("top\\name.txt has a \\ in its name, which a zip reads as a folder.")
+        );
+        assert_eq!(std::fs::read(&zip).expect("read"), before);
     }
 
     #[test]
@@ -3380,6 +3405,10 @@ mod tests {
                 "{bad:?}"
             );
         }
+        assert_eq!(
+            renamed(&zip, "a.txt", "a\\b").err().as_deref(),
+            Some("a name cannot hold a \\, which a zip reads as a folder.")
+        );
         assert_eq!(std::fs::read(&zip).expect("read"), before);
 
         let Ok(Wrote::Renamed { from, now }) = renamed(&zip, "a.txt", "c.txt") else {

@@ -369,6 +369,7 @@ fn holds_off(kind: Kind) -> String {
         Kind::Restore => tr!("copy-holds-off-restoring-files"),
         Kind::Extract => tr!("copy-holds-off-extracting-files"),
         Kind::Compress => tr!("copy-holds-off-compressing-files"),
+        Kind::Shortcut => tr!("copy-holds-off-creating-shortcuts"),
         Kind::Password(lock) => tr!("copy-holds-off-password", doing = lock.word()),
     }
 }

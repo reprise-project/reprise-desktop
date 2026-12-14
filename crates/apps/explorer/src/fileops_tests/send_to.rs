@@ -241,3 +241,37 @@ fn mail_recipient_before_the_lists_are_read_leaves_the_program_to_xdg_email() {
     }
     drop(hold);
 }
+
+#[test]
+fn a_put_of_shortcuts_runs_as_making_shortcuts() {
+    let _guard = lock(&TRASH_ENV);
+    let home = tempfile::tempdir().expect("a temp dir");
+    let _data_home = DataHome::set(home.path());
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let dest = tempfile::tempdir().expect("a temp dir");
+    let paths: Vec<PathBuf> = ["a.txt", "b.txt"]
+        .iter()
+        .map(|n| dir.path().join(n))
+        .collect();
+    for p in &paths {
+        std::fs::write(p, "1").expect("write");
+    }
+    let mut ctx = test_ctx();
+    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+
+    ex.put_all(
+        &paths,
+        dest.path(),
+        &|_| Some(DropOp::Shortcut),
+        false,
+        &mut ctx,
+    );
+    let kind = ex.put.as_ref().expect("the shortcuts' job").progress.kind;
+    assert_eq!(kind, reprisekit::controls::copyprogress::Kind::Shortcut);
+    ex.finish_puts(&mut ctx);
+    assert_eq!(
+        std::fs::read_dir(dest.path()).expect("list").count(),
+        2,
+        "one shortcut each"
+    );
+}

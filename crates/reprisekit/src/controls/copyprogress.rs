@@ -34,6 +34,8 @@ pub enum Kind {
     Extract,
     /// Into a new zip.
     Compress,
+    /// Shortcuts to the items made in a folder.
+    Shortcut,
     /// A zip written again with a password added, removed or changed.
     Password(Lock),
 }
@@ -58,8 +60,8 @@ impl Lock {
 }
 
 impl Kind {
-    /// Whether the job is measured in items rather than bytes: a delete, Empty, Restore or
-    /// Extract.
+    /// Whether the job is measured in items rather than bytes: a delete, Empty, Restore, Extract
+    /// or Shortcut.
     pub fn by_items(self) -> bool {
         !matches!(
             self,
@@ -71,7 +73,12 @@ impl Kind {
     fn has_dest(self) -> bool {
         matches!(
             self,
-            Kind::Copy | Kind::Move | Kind::Extract | Kind::Compress | Kind::Password(_)
+            Kind::Copy
+                | Kind::Move
+                | Kind::Extract
+                | Kind::Compress
+                | Kind::Shortcut
+                | Kind::Password(_)
         )
     }
 }
@@ -199,6 +206,14 @@ pub fn ended_note(kind: Kind, from: &str, to: &str, landed: usize) -> Option<(St
             tr!("copyprogress-done-compress", items = items),
             tr!("copyprogress-done-compress-body", items = items, to = to),
         ),
+        Kind::Shortcut => {
+            let made = tr!("copyprogress-shortcuts", count = landed as i64);
+            let made = made.as_str();
+            (
+                tr!("copyprogress-done-shortcut", shortcuts = made),
+                tr!("copyprogress-done-shortcut-body", shortcuts = made, to = to),
+            )
+        }
         Kind::Password(lock) => (
             tr!("copyprogress-done-password", doing = lock.word()),
             tr!(
@@ -246,6 +261,7 @@ impl CopyProgress {
             Kind::Restore => tr!("copyprogress-title-restore"),
             Kind::Extract => tr!("copyprogress-title-extract"),
             Kind::Compress => tr!("copyprogress-title-compress"),
+            Kind::Shortcut => tr!("copyprogress-title-shortcut"),
             Kind::Password(lock) => tr!("copyprogress-title-password", doing = lock.word()),
         }
     }
@@ -414,6 +430,7 @@ impl CopyProgress {
             Kind::Restore => tr!("copyprogress-verb-restore"),
             Kind::Extract => tr!("copyprogress-verb-extract"),
             Kind::Compress => tr!("copyprogress-verb-compress"),
+            Kind::Shortcut => tr!("copyprogress-verb-shortcut"),
             Kind::Password(lock) => tr!("copyprogress-verb-password", doing = lock.word()),
         }
     }
@@ -428,7 +445,7 @@ impl CopyProgress {
             fraction: self.fraction(),
             moving: !matches!(
                 self.kind,
-                Kind::Copy | Kind::Extract | Kind::Compress | Kind::Password(_)
+                Kind::Copy | Kind::Extract | Kind::Compress | Kind::Shortcut | Kind::Password(_)
             ),
             stage: match self.status.phase {
                 Phase::Preparing | Phase::Waiting => Stage::Preparing,
@@ -445,6 +462,7 @@ impl CopyProgress {
                 | Kind::Restore
                 | Kind::Extract
                 | Kind::Compress
+                | Kind::Shortcut
                 | Kind::Password(_) => End::Folder,
                 Kind::Delete => End::Bin,
                 Kind::Erase | Kind::Empty => End::Gone,
@@ -582,6 +600,7 @@ impl CopyProgress {
             (Phase::Preparing, Kind::Restore) => tr!("copyprogress-preparing-restore"),
             (Phase::Preparing, Kind::Extract) => tr!("copyprogress-preparing-extract"),
             (Phase::Preparing, Kind::Compress) => tr!("copyprogress-preparing-compress"),
+            (Phase::Preparing, Kind::Shortcut) => tr!("copyprogress-preparing-shortcut"),
             (Phase::Preparing, Kind::Password(_)) => tr!("copyprogress-preparing-password"),
             (Phase::Preparing, _) => tr!("copyprogress-preparing-delete"),
             _ => self.status.current.clone(),
@@ -769,9 +788,9 @@ impl CopyProgress {
         )
     }
 
-    /// "Copying 12 items (1.2 GB) from Downloads to KINGSTON", the folders in the link ink.
-    fn draw_header(&self, c: &mut Canvas, text: &TextRenderer, p: &Paint, r: Rect, px: u32) {
-        let lead = match self.status.phase {
+    /// The header up to its folders: "Copying 12 items (1.2 GB) from".
+    fn lead(&self) -> String {
+        match self.status.phase {
             _ if self.kind.by_items() => tr!(
                 "copyprogress-lead",
                 verb = self.verb().as_str(),
@@ -788,7 +807,12 @@ impl CopyProgress {
                 items = self.items_text().as_str(),
                 size = crate::i18n::short_size(self.status.total_bytes).as_str()
             ),
-        } + " ";
+        }
+    }
+
+    /// "Copying 12 items (1.2 GB) from Downloads to KINGSTON", the folders in the link ink.
+    fn draw_header(&self, c: &mut Canvas, text: &TextRenderer, p: &Paint, r: Rect, px: u32) {
+        let lead = self.lead() + " ";
         let to = if self.kind.has_dest() {
             format!(" {} ", tr!("copyprogress-to"))
         } else {
@@ -1112,6 +1136,35 @@ mod tests {
             assert!(cp.ended_note(0).is_some(), "a password job counts bytes");
             assert!(!cp.flight().moving, "the zip stays where it is");
         }
+    }
+
+    #[test]
+    fn a_shortcut_job_says_it_made_shortcuts() {
+        let mut cp = CopyProgress::new(Kind::Shortcut, "Documents", "Desktop", SKY);
+        assert_eq!(cp.title(), "Creating Shortcuts...");
+        assert_eq!(cp.name_line(), "Preparing to create shortcuts...");
+        assert_eq!(
+            cp.ended_note(21),
+            Some((
+                "Created 21 shortcuts".to_string(),
+                "Created 21 shortcuts in Desktop".to_string()
+            ))
+        );
+        assert_eq!(
+            cp.ended_note(1).map(|n| n.0).as_deref(),
+            Some("Created 1 shortcut")
+        );
+        assert_eq!(cp.ended_note(0), None);
+        assert!(!cp.flight().moving, "the files stay where they are");
+        assert!(
+            Kind::Shortcut.by_items(),
+            "a shortcut is an item of no bytes"
+        );
+        cp.status.phase = Phase::Copying;
+        cp.status.current = "a.txt".into();
+        assert_eq!(cp.name_line(), "a.txt");
+        cp.status.total_items = 21;
+        assert_eq!(cp.lead(), "Creating shortcuts of 21 items from");
     }
 
     #[test]
