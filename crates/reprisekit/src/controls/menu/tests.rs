@@ -3328,3 +3328,70 @@ fn the_turned_banner_draws_grey_for_a_subpixel_renderer() {
     };
     assert_eq!(draw(t.for_target(target(Some(Lcd::Rgb)))), draw(&t));
 }
+
+/// A window menu's caption glyphs in each look at 100% and 200% text, scale 1 and 2: at 200% each
+/// glyph's ink is twice its 100% size, as the check marks are, and stays clear of the label.
+#[test]
+fn window_menu_glyphs_grow_with_the_text() {
+    crate::pins::fonts();
+    let glyphs = [
+        MenuGlyph::Restore,
+        MenuGlyph::Minimize,
+        MenuGlyph::Maximize,
+        MenuGlyph::Close,
+    ];
+    let rows = |glyph: bool| -> Vec<MenuItem> {
+        (glyphs.iter())
+            .map(|&g| MenuItem::entry("Move").glyph(glyph.then_some(g)))
+            .collect()
+    };
+    for interface in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        let mut sizes = Vec::new();
+        for pct in [100, 200] {
+            let base = crate::interfaces::theme_for(interface).with_text_size(pct);
+            let text = TextRenderer::load(&base.fonts);
+            let style = MenuStyle::context_for(&base, &rows(true));
+            let style = style.fit(&text, &rows(true), base.fonts.size_px, i32::MAX);
+            for s in [1, 2] {
+                let theme = base.scaled(s);
+                let text = text.for_output(s);
+                let l = MenuLayout::compute_styled(&style, &rows(true), usize::MAX).scaled(s);
+                let draw = |items: &[MenuItem]| {
+                    let mut c = Canvas::new(l.width as u32, l.height as u32);
+                    draw_menu(&mut c, &theme, text, &l, items, None, "", false);
+                    c
+                };
+                let (with, without) = (draw(&rows(true)), draw(&rows(false)));
+                let at = format!("{interface:?} at {pct}% scale {s}");
+                for (i, r) in l.rows.iter().enumerate() {
+                    let inked: Vec<(i32, i32)> = (r.y..r.bottom())
+                        .flat_map(|y| (r.x..r.right()).map(move |x| (x, y)))
+                        .filter(|&(x, y)| with.get(x, y) != without.get(x, y))
+                        .collect();
+                    let xs = inked.iter().map(|p| p.0);
+                    let ys = inked.iter().map(|p| p.1);
+                    let (x0, x1) = (xs.clone().min().unwrap(), xs.max().unwrap());
+                    let (y0, y1) = (ys.clone().min().unwrap(), ys.max().unwrap());
+                    assert!(
+                        x1 < r.x + l.text_x,
+                        "{at} {:?}: clear of the label",
+                        glyphs[i]
+                    );
+                    assert!(y0 > r.y && y1 < r.bottom() - 1, "{at}: inside its row");
+                    sizes.push(((pct, s, i), (x1 - x0 + 1, y1 - y0 + 1)));
+                }
+            }
+        }
+        let size = |pct, s, i| sizes.iter().find(|e| e.0 == (pct, s, i)).unwrap().1;
+        for s in [1, 2] {
+            for (i, glyph) in glyphs.iter().enumerate() {
+                let (w, h) = size(100, s, i);
+                assert_eq!(
+                    size(200, s, i),
+                    (2 * w, 2 * h),
+                    "{interface:?} scale {s} {glyph:?}: twice its 100% size at 200%"
+                );
+            }
+        }
+    }
+}

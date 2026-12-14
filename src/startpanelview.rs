@@ -149,6 +149,7 @@ impl State {
     fn open_start_panel(&mut self, bar: TreeId) {
         self.close_menu();
         self.close_launcher();
+        self.key_input.start_word.clear();
         let Some(output) = self.bar(bar).map(|b| b.output.clone()) else {
             return;
         };

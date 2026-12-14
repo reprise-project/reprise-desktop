@@ -15,11 +15,9 @@ use crate::raster::{Canvas, EdgeStyle, Rect};
 use crate::style::Part;
 use crate::theme::Color;
 
-/// Classic's sort arrow: rows of 1, 3, 5 and 7 px, 6 rows under the
-/// header's top.
+/// Classic's sort arrow: rows of 1, 3, 5 and 7 px, centred down the header.
 const ARROW_W: i32 = 7;
 const ARROW_H: i32 = 4;
-const ARROW_Y: i32 = 6;
 
 /// The drop mark's width in design px.
 const MARK_W: i32 = 2;
@@ -122,7 +120,8 @@ pub fn draw_sort_arrow(
     {
         return;
     }
-    let (y, s) = (header.y + ARROW_Y * p.s, p.s);
+    let s = p.s;
+    let y = header.y + ((header.height / s - ARROW_H) / 2).max(0) * s;
     for row in 0..ARROW_H {
         let w = 1 + 2 * row;
         let inset = (ARROW_H - 1 - row) * s;
@@ -156,4 +155,49 @@ pub fn draw_move_mark(c: &mut Canvas, p: &Paint, x: i32, header: Rect) {
     // An edge scrolled just out of the strip still shows its mark at the strip's end.
     let left = (x - w / 2).clamp(header.x, header.right() - w);
     c.fill_rect(Rect::new(left, header.y, w, header.height), ink);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::interface::Interface;
+    use crate::interfaces::theme_for;
+
+    /// At 100% and 200% text and scale 1 and 2, both arrows' ink sits centred down the header
+    /// beside the title, a design pixel off at most, and on the header's top over the title.
+    #[test]
+    fn the_sort_arrow_is_centred_down_a_header_grown_with_the_text() {
+        for interface in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            let mut tops = Vec::new();
+            for pct in [100, 200] {
+                for s in [1, 2] {
+                    let theme = theme_for(interface).with_text_size(pct).scaled(s);
+                    let p = theme.paint();
+                    let h = theme.controls().list_header * s;
+                    let header = Rect::new(0, 0, 60 * s, h);
+                    for asc in [true, false] {
+                        let mut c = Canvas::new(header.width as u32, h as u32);
+                        draw_sort_arrow(&mut c, &p, 10 * s, header, asc, Interaction::Idle);
+                        let inked: Vec<i32> = (0..h)
+                            .filter(|&y| (0..header.width).any(|x| c.get(x, y) >> 24 != 0))
+                            .collect();
+                        let at = format!("{interface:?} at {pct}% scale {s}, rising {asc}");
+                        let (top, bottom) = (inked[0], h - 1 - inked[inked.len() - 1]);
+                        match p.look.controls_at_100().header_arrow_over {
+                            true => tops.push((s, asc, top)),
+                            false => assert!(
+                                (top - bottom).abs() <= s,
+                                "{at}: {top} px over, {bottom} under"
+                            ),
+                        }
+                    }
+                }
+            }
+            let (at_100, at_200) = tops.split_at(tops.len() / 2);
+            assert_eq!(
+                at_100, at_200,
+                "{interface:?}: over the title, the same rows at 200%"
+            );
+        }
+    }
 }

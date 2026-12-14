@@ -73,6 +73,8 @@ pub struct KeyInput {
     pub media: crate::media::MediaState,
     /// The key held in one of Reprise's own fields, repeating.
     pub field_repeat: Option<FieldRepeat>,
+    /// The letters open Start took as access keys.
+    pub start_word: crate::menuview::StartWord,
 }
 
 /// A key held in a field route (`imefield::field_route`) or the lock screen: what it was and where it
@@ -107,6 +109,7 @@ impl KeyInput {
             inhibit: crate::shortcutinhibit::Inhibit::new(dh),
             media: Default::default(),
             field_repeat: None,
+            start_word: Default::default(),
         }
     }
 }
@@ -252,10 +255,17 @@ impl State {
             KeyRoute::StartPanel => k.syms.first().copied(),
             _ => None,
         };
-        if k.pressed
-            && let Some(sym) = start_sym
-            && self.start_key_searches(sym)
-        {
+        let searches = match start_sym {
+            Some(sym) if k.pressed => {
+                let searches = self.start_key_searches(sym);
+                if !searches {
+                    self.start_key_kept(sym);
+                }
+                searches
+            }
+            _ => false,
+        };
+        if searches {
             self.search_from_start();
             parked = self.ime_park_key(keycode - 8, time.millis());
             routed.route = match parked {

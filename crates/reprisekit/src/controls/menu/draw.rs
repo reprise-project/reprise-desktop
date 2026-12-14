@@ -350,14 +350,13 @@ pub fn draw_menu_at(
                         mark(canvas, x, y, g, fg);
                     }
                     None => {
-                        if let Some(g) = glyph {
-                            let gy = centred(r, 14, s);
+                        if let Some(glyph) = glyph {
                             crate::art::glyph::draw_glyph_strokes(
                                 canvas,
-                                r.x + layout.icon_x,
-                                gy,
-                                s,
-                                *g,
+                                r.x + layout.icon_x * k,
+                                centred(r, 14 * k, s),
+                                g,
+                                *glyph,
                                 fg,
                                 bg,
                             );
@@ -639,15 +638,15 @@ fn draw_gutter_menu(
                 look::draw_check(marks, m, canvas, square, *radio, lit, !*enabled, g);
             }
             None => {
-                if let Some(g) = glyph {
-                    let gy = centred(&r, 14, s);
-                    let bg = canvas.get(r.x + layout.icon_x, gy);
+                if let Some(glyph) = glyph {
+                    let (gx, gy) = (r.x + layout.icon_x * k, centred(&r, 14 * k, s));
+                    let bg = canvas.get(gx, gy);
                     crate::art::glyph::draw_glyph_strokes(
                         canvas,
-                        r.x + layout.icon_x,
+                        gx,
                         gy,
-                        s,
-                        *g,
+                        g,
+                        *glyph,
                         fg,
                         crate::theme::Color::rgb((bg >> 16) as u8, (bg >> 8) as u8, bg as u8),
                     );

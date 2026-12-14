@@ -502,8 +502,11 @@ fn draw_day_box<'a>(
 
 /// A month calendar's step-back (`Arrow::Left`) or step-on arrow in `r`: the
 /// style's bare arrow centred in `r`, else its push button with a
-/// [`CALENDAR_ARROW`] px arrow on it, else Classic's raised arrow button.
+/// [`CALENDAR_ARROW`] px arrow on it, else Classic's raised arrow button; the
+/// arrow and its button grow by [`Paint::small_k`].
 pub fn draw_calendar_arrow(c: &mut Canvas, p: &Paint, r: Rect, arrow: Arrow, hot: bool) {
+    let look = p.small_look(c);
+    let p = &p.small(&look);
     let part = if arrow == Arrow::Left {
         Part::CalendarPrev
     } else {
