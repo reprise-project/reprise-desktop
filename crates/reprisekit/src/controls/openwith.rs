@@ -18,6 +18,7 @@ use crate::style::Part;
 use crate::text::{Align, TextRenderer, split_mnemonic};
 
 const ICON_AT: Rect = Rect::new(11, 11, 32, 32);
+const ICON_GAP: i32 = 4;
 const PROMPT_AT: Rect = Rect::new(54, 12, 327, LINE_H);
 const FILE_AT: Rect = Rect::new(54, 38, 327, LINE_H);
 const FILE_NAME_X: i32 = 90;
@@ -111,6 +112,7 @@ pub struct Layout {
     pub client: Rect,
     pub icon: Rect,
     pub prompt: Rect,
+    /// Zero height when no file is named.
     pub file: Rect,
     pub group: Rect,
     pub group_label: Rect,
@@ -508,10 +510,19 @@ impl OpenWith {
         let u = cm.text;
         let moved = |r: Rect| Rect::new(r.x + origin.0, r.y + origin.1, r.width, r.height);
         let full = moved(u.rect(LIST));
+        // With no file named, the group moves up into the File: line's place, kept below the
+        // icon, which does not grow with the text, and the list takes the height.
+        let lift = match self.file.is_empty() {
+            true => {
+                let below_icon = u.at(ICON_AT).bottom() + u.len(ICON_GAP);
+                u.len(GROUP_LABEL.1) - u.len(FILE_AT.y).max(below_icon)
+            }
+            false => 0,
+        };
         let keep = 4 + MIN_ROWS * u.len(grouplist::ROW_H);
         let give = (self.room)
             .map_or(0, |h| u.len(CLIENT.1) - h)
-            .clamp(0, (full.height - keep).max(0));
+            .clamp(0, (full.height + lift - keep).max(0));
         let at = |r: Rect| {
             let r = moved(u.rect(r));
             match r.y > full.y {
@@ -522,6 +533,10 @@ impl OpenWith {
         let tall = |r: Rect| {
             let r = at(r);
             Rect::new(r.x, r.y, r.width, r.height - give)
+        };
+        let raised = |r: Rect| {
+            let r = tall(r);
+            Rect::new(r.x, r.y - lift, r.width, r.height + lift)
         };
         let (plain_group, _) = split_mnemonic(&group());
         let (plain_always, _) = split_mnemonic(&always());
@@ -538,17 +553,23 @@ impl OpenWith {
             cm.check,
             cm.check,
         );
-        let list = grouplist::layout(&self.list, tall(LIST), cm);
+        let list = grouplist::layout(&self.list, raised(LIST), cm);
         self.rows.set(list.visible);
+        let file = at(FILE_AT);
+        let label = at(Rect::new(GROUP_LABEL.0, GROUP_LABEL.1, 0, LINE_H));
         Layout {
             client: tall(Rect::new(0, 0, CLIENT.0, CLIENT.1)),
             icon: moved(u.at(ICON_AT)),
             prompt: at(PROMPT_AT),
-            file: at(FILE_AT),
-            group: tall(GROUP_R),
+            file: match self.file.is_empty() {
+                true => Rect { height: 0, ..file },
+                false => file,
+            },
+            group: raised(GROUP_R),
             group_label: Rect {
+                y: label.y - lift,
                 width: text.measure(&plain_group, false, px),
-                ..at(Rect::new(GROUP_LABEL.0, GROUP_LABEL.1, 0, LINE_H))
+                ..label
             },
             list,
             check,
@@ -902,9 +923,10 @@ mod tests {
         );
     }
 
-    /// A URL that names no file leaves the File: line out, on screen and for a reader.
+    /// A URL that names no file leaves the File: line out, on screen and for a reader, and the
+    /// group moves up into its place.
     #[test]
-    fn an_empty_file_draws_no_file_line() {
+    fn an_empty_file_gives_the_file_line_to_the_list() {
         let theme = Theme::default();
         let cs = &theme.colors;
         let t = text();
@@ -926,7 +948,52 @@ mod tests {
             Cues::NONE,
             theme.fonts.size_px,
         );
-        assert!(!any_in(&c, l.file, cs.button_text.argb()), "no File: line");
+        let named = OpenWith::new("f", vec![p("a", "A")], vec![]).layout(
+            &t,
+            theme.fonts.size_px,
+            (0, 0),
+            &theme.look.controls_at_100(),
+        );
+        let band = Rect::new(
+            0,
+            l.prompt.bottom(),
+            CLIENT.0,
+            l.group_label.y - l.prompt.bottom(),
+        );
+        assert!(!any_in(&c, band, cs.button_text.argb()), "no File: line");
+        assert_eq!(l.file.height, 0);
+        assert!(l.group_label.y < named.group_label.y, "Programs moves up");
+        assert_eq!(
+            l.group_label.y,
+            l.icon.bottom() + ICON_GAP,
+            "Programs stays below the icon"
+        );
+        let big = Theme::default().with_text_size(200);
+        let at = |file: &str| {
+            OpenWith::new(file, vec![p("a", "A")], vec![]).layout(
+                &t,
+                big.fonts.size_px,
+                (0, 0),
+                &big.controls(),
+            )
+        };
+        let (empty, filed) = (at(""), at("f"));
+        assert_eq!(
+            empty.group_label.y, filed.file.y,
+            "at 200% Programs takes the File: line's place"
+        );
+        assert!(empty.group_label.y > empty.icon.bottom());
+        let lift = named.group.y - l.group.y;
+        assert_eq!(l.list.frame.y, named.list.frame.y - lift);
+        assert_eq!(
+            l.list.frame.bottom(),
+            named.list.frame.bottom(),
+            "the list takes the height"
+        );
+        assert_eq!(
+            (l.group.bottom(), l.ok, l.client),
+            (named.group.bottom(), named.ok, named.client)
+        );
         let mut tree = Tree::window(&title(), CLIENT);
         o.access(&mut tree, &l);
         assert!(
