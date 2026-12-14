@@ -280,24 +280,14 @@ impl Explorer {
         }
     }
 
-    /// The task pane's keys while it holds the keyboard: Up and Down walk its stops, Enter and
-    /// Space act as a click on the one held. `None` for any other key.
+    /// The task pane's keys while it holds the keyboard ([`taskpane::TaskPane::key`]). `None` for
+    /// any other key.
     fn tasks_key(&mut self, k: &KeyInput, ctx: &mut Ctx) -> Option<Reply> {
-        match k.sym {
-            keysym::RETURN | keysym::KP_ENTER | SPACE => {
-                let ev = self.taskpane.activate();
-                Some(self.taskpane_event(ev, ctx))
-            }
-            keysym::UP | keysym::KP_UP | keysym::DOWN | keysym::KP_DOWN => {
-                let back = matches!(k.sym, keysym::UP | keysym::KP_UP);
-                if !self.taskpane.step(back) {
-                    self.taskpane.step(!back);
-                }
-                self.reveal_task(ctx);
-                Some(Reply::redraw())
-            }
-            _ => None,
+        let ev = self.taskpane.key(k.sym)?;
+        if ev == taskpane::Event::Redraw {
+            self.reveal_task(ctx);
         }
+        Some(self.taskpane_event(ev, ctx))
     }
 
     /// Scrolls the task pane's held stop into view.

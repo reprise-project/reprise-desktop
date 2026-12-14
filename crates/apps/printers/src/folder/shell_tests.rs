@@ -741,3 +741,20 @@ fn a_name_edit_ask_nobody_answered_does_not_take_the_next_search_paste() {
     assert_eq!(f.paste("label", &s), Outcome::Redraw);
     assert_eq!(f.names, ["Label Maker"], "the search took the answer");
 }
+
+#[test]
+fn a_task_pane_held_under_blue_lets_go_when_the_look_turns_glass() {
+    let (blue, ctx, s) = (blue(), glass(Mode::Light), snapshot());
+    let mut f = folder(&blue);
+    select(&mut f, Some(0));
+    f.key(&plain(keysym::TAB), &s, &blue);
+    assert!(f.pane.focus.is_some(), "Tab under Blue takes the task pane");
+    assert!(f.follow_look(&s, &ctx));
+    assert_eq!(f.pane.focus, None);
+    f.key(&plain(keysym::DOWN), &s, &ctx);
+    assert_ne!(
+        f.list.selected(),
+        Some(0),
+        "Down under Glass moves the list off its first row"
+    );
+}

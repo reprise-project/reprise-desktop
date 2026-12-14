@@ -828,3 +828,20 @@ fn a_search_pick_is_offered_on_shift_up_and_a_middle_click_pastes_and_filters() 
     assert_eq!(f.search_text(), "vpn");
     assert_eq!(f.rows.len(), 1);
 }
+
+#[test]
+fn a_task_pane_held_under_blue_lets_go_when_the_look_turns_glass() {
+    let (blue, ctx, s) = (blue(), glass(Mode::Light), snapshot());
+    let mut f = folder(&blue);
+    select(&mut f, Some(0));
+    f.key(&plain(keysym::TAB), &s, &blue);
+    assert!(f.pane.focus.is_some(), "Tab under Blue takes the task pane");
+    assert!(f.follow_look(&s, &ctx));
+    assert_eq!(f.pane.focus, None);
+    f.key(&plain(keysym::DOWN), &s, &ctx);
+    assert_ne!(
+        f.list.selected(),
+        Some(0),
+        "Down under Glass moves the list off its first row"
+    );
+}

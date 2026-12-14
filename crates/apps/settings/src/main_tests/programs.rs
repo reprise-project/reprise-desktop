@@ -103,6 +103,30 @@ fn browse_in_the_chooser_picks_a_program_file_into_its_list() {
     assert_eq!(picked.as_deref(), Some("/opt/view"));
 }
 
+#[test]
+fn a_chooser_held_short_by_the_work_area_keeps_ok_and_cancel_inside() {
+    let mut a = app("types-short");
+    let mut ctx = test_ctx();
+    a.open_page(Page::DefaultPrograms, None);
+    a.defaults = Some(defaultspage::tests::defaults());
+    a.refill_defaults();
+    press_side_row(&mut a, &mut ctx, 1, 1000);
+    plain_key(&mut a, &ctx, keysym::RETURN);
+    let dt = a.dialog_theme(&ctx.theme);
+    let (_, h) = reprisekit::controls::openwith::client(&dt.controls());
+    ctx.size.1 = h - 41;
+    a.event(CHOOSER_WIN, Event::Resized, &mut ctx);
+    let ow = &a.chooser.as_ref().expect("the chooser is up").ow;
+    let lay = ow.layout(&a.dialog_text, dt.fonts.size_px, (0, 0), &dt.controls());
+    for (r, what) in [
+        (lay.ok, "OK"),
+        (lay.cancel, "Cancel"),
+        (lay.check, "the box"),
+    ] {
+        assert!(r.bottom() <= h - 41, "{what} ends inside the client: {r:?}");
+    }
+}
+
 /// The chooser up, and its Browse... file dialog over it.
 fn browsing_from_the_chooser(tag: &str, ctx: &mut Ctx) -> SettingsApp {
     let mut a = app(tag);

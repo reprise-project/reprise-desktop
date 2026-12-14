@@ -382,6 +382,17 @@ impl TaskPane {
         self.focus.is_some()
     }
 
+    /// Call after the sections change: a held link that went or greyed passes the keyboard to its
+    /// section's header, and a stop in a hidden section lets go.
+    pub fn settle_focus(&mut self) {
+        let stops = self.stops();
+        self.focus = self.focus.and_then(|f| match f {
+            _ if stops.contains(&f) => Some(f),
+            Stop::Row(i, _) => Some(Stop::Header(i)).filter(|h| stops.contains(h)),
+            Stop::Header(_) => None,
+        });
+    }
+
     /// Enter or Space on the stop held: a header opens or closes its section, a link reports
     /// itself, as a click on them does.
     pub fn activate(&mut self) -> Event {
@@ -389,6 +400,42 @@ impl TaskPane {
             Some(Stop::Header(i)) => self.press(Hit::Header(i)),
             Some(Stop::Row(i, j)) => self.press(Hit::Row(i, j)),
             None => Event::None,
+        }
+    }
+
+    /// Tab, Shift+Tab (`shift`, or ISO Left Tab) and F6 in a window whose pane trades the keyboard
+    /// with one other part: Tab walks the stops and lets go past either end, F6 takes the first
+    /// stop or lets go. False for any other key.
+    pub fn tab_key(&mut self, sym: u32, shift: bool) -> bool {
+        use crate::textedit::keysym;
+        match sym {
+            keysym::TAB | keysym::ISO_LEFT_TAB => {
+                self.step(shift || sym == keysym::ISO_LEFT_TAB);
+            }
+            keysym::F6 => {
+                if self.focus.take().is_none() {
+                    self.step(false);
+                }
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    /// A key while the pane holds the keyboard: Up and Down walk its stops, held at the ends, and
+    /// Enter and Space act on the stop held. `None` for any other key.
+    pub fn key(&mut self, sym: u32) -> Option<Event> {
+        use crate::textedit::keysym;
+        match sym {
+            keysym::RETURN | keysym::KP_ENTER | keysym::SPACE => Some(self.activate()),
+            keysym::UP | keysym::KP_UP | keysym::DOWN | keysym::KP_DOWN => {
+                let back = matches!(sym, keysym::UP | keysym::KP_UP);
+                if !self.step(back) {
+                    self.step(!back);
+                }
+                Some(Event::Redraw)
+            }
+            _ => None,
         }
     }
 
@@ -987,6 +1034,48 @@ mod tests {
             .filter_map(|(_, n)| n.label())
             .collect();
         assert_eq!(groups, ["Other Places", "Details"]);
+    }
+
+    #[test]
+    fn tab_and_f6_trade_the_keyboard_and_the_arrows_stay_inside() {
+        use crate::textedit::keysym;
+        let mut tp = pane();
+        let last = tp.stops().last().copied();
+        assert!(tp.tab_key(keysym::ISO_LEFT_TAB, false));
+        assert_eq!(tp.focus, last, "Shift+Tab from outside takes the last stop");
+        assert!(tp.tab_key(keysym::TAB, false));
+        assert_eq!(tp.focus, None, "Tab past the last stop lets go");
+        assert!(tp.tab_key(keysym::F6, false));
+        assert_eq!(tp.focus, Some(Stop::Header(0)));
+        assert_eq!(tp.key(keysym::UP), Some(Event::Redraw));
+        assert_eq!(
+            tp.focus,
+            Some(Stop::Header(0)),
+            "Up holds at the first stop"
+        );
+        assert_eq!(tp.key(keysym::DOWN), Some(Event::Redraw));
+        assert_eq!(tp.focus, Some(Stop::Row(0, 0)));
+        assert_eq!(tp.key(keysym::RETURN), Some(Event::Row(0, 0)));
+        assert_eq!(tp.key(keysym::F2), None);
+        assert!(tp.tab_key(keysym::F6, false));
+        assert_eq!(tp.focus, None, "F6 lets go from any stop");
+        assert!(!tp.tab_key(keysym::DOWN, false));
+    }
+
+    #[test]
+    fn a_held_link_that_greys_passes_the_keyboard_to_its_header() {
+        let mut tp = pane();
+        tp.focus = Some(Stop::Row(0, 1));
+        tp.settle_focus();
+        assert_eq!(tp.focus, Some(Stop::Row(0, 1)), "a live link stays held");
+        if let Body::Links(rows) = &mut tp.sections[0].body {
+            rows[1].enabled = false;
+        }
+        tp.settle_focus();
+        assert_eq!(tp.focus, Some(Stop::Header(0)));
+        tp.sections[0].body = Body::Links(Vec::new());
+        tp.settle_focus();
+        assert_eq!(tp.focus, None, "a hidden section lets go");
     }
 
     #[test]

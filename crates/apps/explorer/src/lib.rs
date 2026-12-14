@@ -3935,6 +3935,7 @@ impl App for Lazy {
         ex.follow_look(ctx);
         if is_dialog(win) {
             ex.shortcut_page(ctx);
+            ex.fit_chooser(ctx);
             ex.draw_dialog(c, ctx);
             return;
         }
@@ -4102,7 +4103,9 @@ impl repriseapp::Extended for Lazy {
     fn reader(&mut self, win: WinId, act: repriseapp::Reader, ctx: &Ctx) -> bool {
         match (win, &mut self.inner) {
             (MAIN, Some(ex)) => window::reader(ex, act, ctx),
-            (w, Some(ex)) if is_dialog(w) => ex.shortcut_reader(act, ctx) || ex.chooser_reader(act),
+            (w, Some(ex)) if is_dialog(w) => {
+                ex.shortcut_reader(act, ctx) || ex.chooser_reader(act, ctx)
+            }
             _ => repriseapp::reader_forms(self, win, act, ctx),
         }
     }
@@ -4148,6 +4151,7 @@ impl repriseapp::Extended for Lazy {
         match win {
             w if is_dialog(w) => {
                 ex.shortcut_page(ctx);
+                ex.fit_chooser(ctx);
                 ex.access_dialog(tree, ctx)
             }
             copydlg::COPY | copydlg::REMOVE | copydlg::EXTRACT => ex.access_progress(win, tree),
