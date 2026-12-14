@@ -957,6 +957,39 @@ fn a_divider_drag_sizes_its_column_and_esc_puts_it_back() {
     assert_eq!(d.shell.sort, sort);
 }
 
+/// A double-click on Name's divider fits Name to its title and cells, and the second press,
+/// held and moved, drags on from the fitted width.
+#[test]
+fn a_divider_double_click_fits_its_column_and_the_held_press_still_drags() {
+    let text = text();
+    let mut d = multi(DlgMode::Open, false);
+    d.set_listing(folder(1, None, long_names(3)));
+    let (x, y) = name_divider(&mut d, &text, 11, R);
+    let mut fitted = d.shell.clone();
+    let p = Theme::default();
+    let u = crate::theme::TextUnits::ONE;
+    assert!(shellview::fit_column(
+        &mut fitted,
+        0,
+        &text,
+        &p.paint(),
+        11,
+        u
+    ));
+    let fit = fitted.columns[0].width;
+    let hit = d.hit(&text, 11, R, x, y);
+
+    d.click_at(R, hit, Mods::default(), (x, y));
+    d.release();
+    let ev = d.double_click(&text, 11, R, hit, (x, y));
+    assert!(matches!(ev, Event::Redraw), "{ev:?}");
+    assert_eq!(d.shell.columns[0].width, fit);
+    d.motion(&text, 11, R, x + 30, y);
+    assert_eq!(d.shell.columns[0].width, fit + 30);
+    d.release();
+    assert_eq!(d.shell.columns[0].width, fit + 30);
+}
+
 /// Esc with a column title held lets go of it with no sort, and the dialog stays open. The
 /// release on the title it was pressed on sorts; one after the pointer left the title does not.
 #[test]

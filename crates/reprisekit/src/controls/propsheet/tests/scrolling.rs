@@ -689,3 +689,44 @@ fn a_point_on_a_tab_of_a_scrolled_sheet_finds_the_tab() {
         .map(|n| n.locate().0);
     assert_eq!(found, Some(tab), "the tab at {at:?}");
 }
+
+/// At 200% in Glass, where a label's ink runs below its grown rect, a sheet cut short scrolls its
+/// page far enough to show that ink inside the page.
+#[test]
+fn a_page_cut_short_scrolls_to_a_low_labels_ink_at_200_percent() {
+    use crate::interface::Interface;
+    crate::pins::fonts();
+    let glass = crate::glass::Settings::default();
+    let base =
+        crate::interfaces::theme_with(Interface::Glass, crate::blue::Variant::Blue, false, &glass);
+    let theme = base.with_form_text(200);
+    let (u, px) = (theme.text, theme.fonts.size_px);
+    let text = TextRenderer::load(&theme.fonts);
+    let p = theme.paint();
+    let label = "Regional format: magyar (Magyarország)";
+    let y = 424 - PAGE_BOTTOM - PAGE_EDGE - LINE_H - 2;
+    for cut in 0..=20 {
+        let page = Form::new(vec![
+            Item::check("top", 20, 50, "Top"),
+            Item::label_at("low", 16, y, 362, label),
+        ]);
+        let mut s = PropSheet::new(&["General"], vec![page], (398, 424));
+        s.drawn_with(&p);
+        s.fit((398, 424 - cut));
+        let mut c = Canvas::new(u.len(398) as u32, u.len(424) as u32);
+        draw(&mut c, &text, &p, &s, false, px);
+        s.wheel(None, 100);
+        draw(&mut c, &text, &p, &s, false, px);
+        let lay = s.layout(&text, px);
+        let line = s.open().rect("low").unwrap();
+        let ink = text.ink_box(line, label, false, px, 1);
+        let inside = s
+            .page_clip(&text, px)
+            .map_or(lay.page.bottom() - PAGE_EDGE, |c| c.bottom());
+        assert!(
+            ink.bottom() <= inside,
+            "{cut} px short: ink to {} on a page to {inside}",
+            ink.bottom()
+        );
+    }
+}

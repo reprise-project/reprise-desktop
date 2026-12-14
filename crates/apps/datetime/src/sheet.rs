@@ -881,8 +881,9 @@ mod tests {
         );
     }
 
-    /// A window up to 10 px shorter than the sheet at 200% (the work area holding it) still shows
-    /// the regional format line's descenders inside the page.
+    /// A window up to 24 px shorter than the sheet at 200% (the work area holding it) shows the
+    /// regional format line's descenders inside the page: up to 10 px short as it opens, further
+    /// short with the page scrolled to its end.
     #[test]
     fn at_200_percent_a_client_cut_a_little_short_keeps_the_regional_lines_ink_on_the_page() {
         use reprisekit::glass::{Mode, Settings, Style};
@@ -905,11 +906,17 @@ mod tests {
             let theme = base.with_form_text(200);
             let text = TextRenderer::load(&theme.fonts);
             let px = theme.fonts.size_px;
-            for cut in 0..=10 {
+            for cut in 0..=24 {
                 let mut s = sheet();
                 s.sheet.drawn_with(&theme.paint());
                 s.sheet.fit_tabs(&text, px);
                 s.sheet.fit((s.sheet.size.0, CLIENT.1 - cut));
+                let (w, h) = s.sheet.client();
+                let mut c = Canvas::new(w as u32, h as u32);
+                propsheet::draw(&mut c, &text, &theme.paint(), &s.sheet, false, px);
+                if cut > 10 {
+                    s.sheet.wheel(None, 100);
+                }
                 let lay = s.sheet.layout(&text, px);
                 let line = s.sheet.pages[TAB_DATE].rect("regional").unwrap();
                 let ink =

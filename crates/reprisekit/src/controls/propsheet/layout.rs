@@ -244,16 +244,25 @@ impl PropSheet {
 
     /// How far right and down the open page's controls reach unscrolled, at 100%, up to where
     /// the inside of the page as built ends, lower by what rewrapped notes pushed down
-    /// ([`Form::flowed`]): a rect built past that edge is not scrolled to.
+    /// ([`Form::flowed`]): a rect built past that edge is not scrolled to. A label reaches as far
+    /// down as its ink at the text size ([`Form::ink_below`]), less what the page's bevel leaves:
+    /// it keeps its 100% width, so the grown page shows that much more than its 100% inside.
     fn reach(&self) -> (i32, i32) {
         let Some(page) = self.pages.get(self.tabs.open) else {
             return (0, 0);
         };
+        let u = page.units();
+        let slack = u.len(PAGE_EDGE) - PAGE_EDGE;
         let (right, bottom) = page
             .items
             .iter()
-            .filter(|it| !is_button(it))
-            .map(|it| page.flowed(it))
+            .enumerate()
+            .filter(|(_, it)| !is_button(it))
+            .map(|(i, it)| {
+                let r = page.flowed(it);
+                let ink = u.design((page.ink_below(i) - slack).max(0));
+                Rect::new(r.x, r.y, r.width, r.height + ink)
+            })
             .fold((0, 0), |(right, bottom), r| {
                 (
                     right.max(r.right() + self.scroll.across.top),

@@ -798,11 +798,12 @@ fn a_relist_keeps_the_results_and_another_folder_ends_them() {
 
 #[test]
 fn a_result_is_picked_by_its_full_path_and_rename_and_delete_leave_it_alone() {
-    let (mut d, _, _) = glass(DlgMode::Open);
+    let (mut d, _, text) = glass(DlgMode::Open);
     let serial = search(&mut d, "plan");
     assert!(d.set_found(serial, plan_results()));
     let r = client(&d);
-    let picked = d.double_click(r, Some(Hit::Shell(shellview::Hit::Entry(1))));
+    let entry = Some(Hit::Shell(shellview::Hit::Entry(1)));
+    let picked = d.double_click(&text, 12, r, entry, (0, 0));
     assert!(
         matches!(&picked, Event::Accept(n) if n == &["/home/u/Documents/Work/plan.txt"]),
         "got {picked:?}"

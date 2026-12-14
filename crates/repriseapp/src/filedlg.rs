@@ -1564,7 +1564,7 @@ impl Host {
                 let double = self.clicks.press(hit, metrics.click(*x, *y, *time));
                 match dlg.press_with(text, px, r, hit, (*x, *y)) {
                     Some(ev) => ev,
-                    None if double => dlg.double_click(r, hit),
+                    None if double => dlg.double_click(text, px, r, hit, (*x, *y)),
                     None => dlg.click_at(r, hit, mods(m), (*x, *y)),
                 }
             }

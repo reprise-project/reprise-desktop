@@ -433,12 +433,28 @@ impl FileDlg {
         Event::Redraw
     }
 
-    /// A double click on an entry enters a folder, or accepts a file
-    /// (outside folder mode); anywhere else it is one more click.
-    pub fn double_click(&mut self, r: Rect, hit: Option<Hit>) -> Event {
+    /// A double click at `at`: on an entry it enters a folder, or accepts a file (outside folder
+    /// mode); on a Details divider it fits the column to its title and cells, and the press still
+    /// drags from there; anywhere else it is one more press ([`FileDlg::click_at`]).
+    pub fn double_click(
+        &mut self,
+        text: &TextRenderer,
+        px: u32,
+        r: Rect,
+        hit: Option<Hit>,
+        at: (i32, i32),
+    ) -> Event {
         let busy = self.context.is_some() || self.shell.edit.is_some();
+        if let Some(Hit::Shell(shellview::Hit::Divider(col))) = hit {
+            let ev = self.click_at(r, hit, Mods::default(), at);
+            let held = self.resizing.is_some_and(|(c, _, _)| c == col);
+            return match held && self.fit_column(text, px, col) {
+                true => Event::Redraw,
+                false => ev,
+            };
+        }
         let (false, Some(Hit::Shell(shellview::Hit::Entry(i)))) = (busy, hit) else {
-            return self.click(r, hit, Mods::default());
+            return self.click_at(r, hit, Mods::default(), at);
         };
         let Some(entry) = self.shell.entries.get(i) else {
             return Event::None;
@@ -454,6 +470,19 @@ impl FileDlg {
             return Event::Redraw;
         }
         Event::Accept(vec![pick])
+    }
+
+    /// Fits Details' column `col` to its title and cells, from there on the width a held divider
+    /// drags from. Whether the width changed.
+    fn fit_column(&mut self, text: &TextRenderer, px: u32, col: usize) -> bool {
+        let theme = self.menu_theme(self.drawn.0.get().text);
+        if !shellview::fit_column(&mut self.shell, col, text, &theme.paint(), px, theme.text) {
+            return false;
+        }
+        if let Some((_, _, width)) = &mut self.resizing {
+            *width = self.shell.columns[col].width;
+        }
+        true
     }
 
     /// The wheel turned `rows` rows (down is positive) over `hit`. An open
