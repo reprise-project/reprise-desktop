@@ -3,6 +3,7 @@
 //! each of them. xdg-desktop-portal opens the devices the reply names without checking them
 //! against the call, so the reply names only devices the call asked for, writable only where asked.
 
+use crate::permit::Consent;
 use reprisekit::tr;
 use std::collections::HashMap;
 use std::sync::atomic::AtomicBool;
@@ -31,18 +32,20 @@ pub struct Usb {
     /// Exports an `x11:` parent window (`dialog::Parent`).
     pub link: Option<crate::inputlink::Link>,
     pub ask: Ask,
+    pub stored: crate::permit::Lookup,
 }
 
 /// The prompt, [`permit`] outside tests: true when allowed. Blocking.
 pub type Ask = fn(Asked, &AtomicBool) -> bool;
 
-/// One AcquireDevices call, as the prompt needs it.
+/// One AcquireDevices call the store does not remember, as the prompt needs it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Asked {
     pub app_id: String,
     pub sandboxed: bool,
     pub parent: Option<String>,
     pub devices: Vec<Device>,
+    pub offer_remember: bool,
 }
 
 /// A device the call asks for.
@@ -122,17 +125,41 @@ impl Usb {
             return Err(crate::RESPONSE_OTHER);
         }
         let devices: Vec<Device> = devices.into_iter().map(device).collect();
-        let parent =
-            crate::dialog::Parent::resolve(&self.frontend, &self.link, handle, &parent_window)
-                .await;
-        let asked = Asked {
-            sandboxed: self.frontend.sandboxed_app(handle.as_str()).await,
-            parent: parent.handle.clone(),
-            app_id: app_id.clone(),
-            devices: devices.clone(),
+        let sandboxed = request.sandboxed();
+        let consent = match grant(&devices) {
+            Some(words) => {
+                let (lookup, id) = (self.stored, app_id.clone());
+                blocking::unblock(move || {
+                    let words: Vec<&str> = words.iter().map(String::as_str).collect();
+                    crate::permit::remembered(lookup, STORE, &id, sandboxed, &words)
+                })
+                .await
+            }
+            None => Consent::Ask {
+                offer_remember: false,
+            },
         };
-        let ask = self.ask;
-        let allowed = request.ask(None, move |cancel| ask(asked, &cancel)).await;
+        let allowed = match consent {
+            Consent::Remembered => Some(true),
+            Consent::Ask { offer_remember } => {
+                let parent = crate::dialog::Parent::resolve(
+                    &self.frontend,
+                    &self.link,
+                    handle,
+                    &parent_window,
+                )
+                .await;
+                let asked = Asked {
+                    sandboxed,
+                    parent: parent.handle.clone(),
+                    app_id: app_id.clone(),
+                    devices: devices.clone(),
+                    offer_remember,
+                };
+                let ask = self.ask;
+                request.ask(None, move |cancel| ask(asked, &cancel)).await
+            }
+        };
         match allowed.filter(|_| !request.closed()) {
             Some(true) => {
                 log::info!("AcquireDevices for {app_id:?}: allowed {}", devices.len());
@@ -160,28 +187,23 @@ fn results(allowed: Vec<Device>) -> crate::Results {
     HashMap::from([("devices".to_string(), devices)])
 }
 
-/// The prompt for `asked`, offering Remember only when every device has a key. Blocking.
+/// The prompt for `asked`, offering Remember when `asked.offer_remember`, which needs every
+/// device to have a key. Blocking.
 pub fn permit(asked: Asked, cancel: &AtomicBool) -> bool {
     use crate::permit::{Input, Kind};
+    let words = grant(&asked.devices).filter(|_| asked.offer_remember);
     let input = Input {
         parent: asked.parent,
         app: crate::remotedesktop::display_name(&asked.app_id),
         items: asked.devices.iter().map(|d| d.line.clone()).collect(),
+        offer_remember: words.is_some(),
         ..Default::default()
     };
-    match grant(&asked.devices) {
+    match words {
         Some(words) => {
             let words: Vec<&str> = words.iter().map(String::as_str).collect();
-            let id = &asked.app_id;
-            crate::permit::ask_remembered(
-                Kind::Usb,
-                STORE,
-                id,
-                asked.sandboxed,
-                &words,
-                input,
-                cancel,
-            )
+            let (id, sandboxed) = (&asked.app_id, asked.sandboxed);
+            crate::permit::ask_keeping(Kind::Usb, STORE, id, sandboxed, &words, input, cancel)
         }
         None => crate::permit::ask_with(Kind::Usb, input, cancel).allowed(),
     }
@@ -405,23 +427,47 @@ mod tests {
     );
 
     fn wire(id: &str, writable: Option<bool>) -> Wire {
-        let props: HashMap<String, OwnedVariant> = STICK
-            .iter()
-            .map(|(k, v)| (k.to_string(), OwnedVariant::from(zbus::Str::from(*v))))
-            .collect();
-        let info = HashMap::from([(
-            "properties".to_string(),
-            OwnedVariant::try_from(zbus::Variant::from(props)).unwrap(),
-        )]);
         let access = writable
             .map(|w| HashMap::from([("writable".to_string(), OwnedVariant::from(w))]))
             .unwrap_or_default();
-        (id.to_string(), info, access)
+        (id.to_string(), wire_info(&STICK), access)
+    }
+
+    fn wire_info(pairs: &[(&str, &str)]) -> HashMap<String, OwnedVariant> {
+        let props: HashMap<String, OwnedVariant> = (pairs.iter())
+            .map(|(k, v)| (k.to_string(), OwnedVariant::from(zbus::Str::from(*v))))
+            .collect();
+        HashMap::from([(
+            "properties".to_string(),
+            OwnedVariant::try_from(zbus::Variant::from(props)).unwrap(),
+        )])
+    }
+
+    fn nothing_stored(_: crate::permit::Store, _: &str) -> zbus::Result<Option<Vec<String>>> {
+        Ok(None)
+    }
+
+    /// A store holding the Flasher's Allow to read the stick.
+    fn the_stick_stored(_: crate::permit::Store, app: &str) -> zbus::Result<Option<Vec<String>>> {
+        let words = ["yes", "usb:0781/5567/SanDisk_Cruzer_Blade_4C53"];
+        Ok((app == "org.example.Flasher").then(|| words.map(String::from).to_vec()))
     }
 
     /// AcquireDevices with `devices` to a portal whose prompt is `ask`: the response code and the
     /// devices replied, each with whether it is writable.
     fn acquire(ask: Ask, devices: Vec<Wire>) -> Option<(u32, Vec<(String, bool)>)> {
+        acquire_with(ask, nothing_stored, None, "", devices)
+    }
+
+    /// [`acquire`] from a window `parent_window` exported through `link`, with `stored` as the
+    /// permission store.
+    fn acquire_with(
+        ask: Ask,
+        stored: crate::permit::Lookup,
+        link: Option<crate::inputlink::Link>,
+        parent_window: &str,
+        devices: Vec<Wire>,
+    ) -> Option<(u32, Vec<(String, bool)>)> {
         let Some(bus) = crate::lockmode::tests::bus() else {
             eprintln!("no dbus-daemon; skipped");
             return None;
@@ -429,14 +475,17 @@ mod tests {
         zbus::block_on(async {
             let (client, portal) = crate::tests::portal_with(&bus, |frontend| Usb {
                 frontend,
-                link: None,
+                link,
                 ask,
+                stored,
             })
             .await;
-            let handle = "/org/freedesktop/portal/desktop/request/1_1/usb0";
+            let sender = client.unique_name().unwrap().trim_start_matches(':');
+            let handle = format!("{}{}/usb0", crate::REQUEST_PREFIX, sender.replace('.', "_"));
+            let handle = handle.as_str();
             let path = ObjectPath::try_from(handle).unwrap();
             let options: HashMap<String, OwnedVariant> = HashMap::new();
-            let body = (path, "", "org.example.Flasher", devices, options);
+            let body = (path, parent_window, "org.example.Flasher", devices, options);
             let reply =
                 crate::tests::call_portal(&client, &portal, "Usb", "AcquireDevices", &body).await;
             let reply = reply.expect("AcquireDevices answers");
@@ -490,5 +539,62 @@ mod tests {
             assert_eq!(code, crate::RESPONSE_OTHER);
             assert!(replied.is_empty());
         }
+    }
+
+    #[test]
+    fn a_remembered_allow_answers_without_exporting_the_x11_parent() {
+        use crate::inputlink::tests::{fake_x11_exports_until, link_on};
+        const LAST: u32 = 1;
+        let (ours, theirs) = std::os::unix::net::UnixStream::pair().unwrap();
+        let compositor = fake_x11_exports_until(theirs, LAST);
+        let link = link_on(ours);
+        let devices = vec![wire("dev1", Some(false))];
+        let prompted = |_: Asked, _: &AtomicBool| panic!("prompted");
+        let Some(replied) = acquire_with(
+            prompted,
+            the_stick_stored,
+            Some(link.clone()),
+            "x11:3a00007",
+            devices,
+        ) else {
+            return;
+        };
+        assert_eq!(replied, (crate::RESPONSE_OK, vec![("dev1".into(), false)]));
+        let _last = link.export_x11(LAST, std::process::id());
+        assert_eq!(
+            compositor.join().unwrap(),
+            [LAST],
+            "no window is exported before the test's own"
+        );
+    }
+
+    /// Answers every prompt with Allow, and records what it was asked.
+    fn allow_noted(asked: Asked, _: &AtomicBool) -> bool {
+        *NOTED.lock().unwrap() = Some(asked);
+        true
+    }
+
+    static NOTED: std::sync::Mutex<Option<Asked>> = std::sync::Mutex::new(None);
+
+    #[test]
+    fn a_device_the_store_lacks_is_asked_under_the_exported_parent_offering_remember() {
+        use crate::inputlink::tests::{fake_x11_export, link_on};
+        let (ours, theirs) = std::os::unix::net::UnixStream::pair().unwrap();
+        let compositor = fake_x11_export(theirs, "abc");
+        let mut other = STICK;
+        other[4] = ("ID_SERIAL", "SanDisk_Cruzer_Blade_9999");
+        let mut devices = vec![wire("dev1", Some(false))];
+        devices[0].1 = wire_info(&other);
+        let link = Some(link_on(ours));
+        let Some((code, _)) =
+            acquire_with(allow_noted, the_stick_stored, link, "x11:3a00007", devices)
+        else {
+            return;
+        };
+        assert_eq!(code, crate::RESPONSE_OK);
+        let asked = NOTED.lock().unwrap().take().expect("the prompt was asked");
+        assert_eq!(asked.parent.as_deref(), Some("abc"));
+        assert!(asked.offer_remember);
+        assert_eq!(compositor.join().unwrap().0, 0x3a0_0007);
     }
 }

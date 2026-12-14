@@ -409,24 +409,21 @@ impl RemoteDesktop {
             log::info!("RemoteDesktop.Start for {app_id:?}: trusted");
             requested = 0;
         }
-        // A trusted session shows neither the permit box nor the share picker.
-        let owner = match trusted {
-            true => None,
-            false => Some(
-                crate::dialog::Parent::resolve(
-                    &self.frontend,
-                    &self.link,
-                    request.handle(),
-                    &parent_window,
-                )
-                .await,
-            ),
+        // The parent of the permit box or the share picker, resolved before the first of them
+        // shows. A trusted session shows neither.
+        let resolve = || {
+            crate::dialog::Parent::resolve(
+                &self.frontend,
+                &self.link,
+                request.handle(),
+                &parent_window,
+            )
         };
-        let parent = owner.as_ref().and_then(|o| o.handle.clone());
+        let mut owner = None;
         let mut remember = restored;
         if !restored && !trusted {
             let id = app_id.clone();
-            let parent = parent.clone();
+            let parent = owner.insert(resolve().await).handle.clone();
             let ask = self.ask;
             let session = Some((&self.sessions, key.as_str()));
             let answer = request.ask(session, move |c| {
@@ -496,6 +493,10 @@ impl RemoteDesktop {
                 } else {
                     crate::Pick::Ask
                 };
+                if !trusted && owner.is_none() {
+                    owner = Some(resolve().await);
+                }
+                let parent = owner.as_ref().and_then(|o| o.handle.clone());
                 match crate::pick_and_cast(
                     &self.sessions,
                     request,
