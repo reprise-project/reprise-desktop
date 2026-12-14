@@ -119,6 +119,16 @@ const SHIFT: Mods = Mods {
     shift: true,
 };
 
+/// The first point of `d`'s Details view in `r` on Name's divider.
+fn divider_at(d: &FileDlg, r: Rect) -> (i32, i32) {
+    let lay = d.shell_layout(r, &d.drawn.0.get());
+    let f = lay.frame;
+    (f.y..f.bottom())
+        .flat_map(|y| (f.x..f.right()).map(move |x| (x, y)))
+        .find(|&(x, y)| shellview::hit(&d.shell, &lay, x, y) == shellview::Hit::Divider(0))
+        .expect("Name's divider")
+}
+
 fn entry_hit(i: usize) -> Option<Hit> {
     Some(Hit::Shell(shellview::Hit::Entry(i)))
 }

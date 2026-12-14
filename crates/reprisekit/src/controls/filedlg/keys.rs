@@ -258,7 +258,7 @@ impl FileDlg {
         mods: Mods,
         cm: &ControlMetrics,
     ) -> Event {
-        if matches!(key, form::Key::Escape) && self.cancel_marquee() {
+        if matches!(key, form::Key::Escape) && (self.cancel_marquee() || self.cancel_column()) {
             return Event::Redraw;
         }
         if self.context.is_some() {

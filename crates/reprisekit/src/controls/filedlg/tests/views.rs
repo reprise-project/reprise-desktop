@@ -906,3 +906,80 @@ fn an_expected_rename_shows_in_the_fitted_columns() {
         lay.body
     );
 }
+
+/// `d` in Details, and the point on Name's divider as `hit` finds it at `px`.
+fn name_divider(d: &mut FileDlg, text: &TextRenderer, px: u32, r: Rect) -> (i32, i32) {
+    d.shell.set_mode(Mode::Details);
+    let at = divider_at(d, r);
+    let divider = Some(Hit::Shell(shellview::Hit::Divider(0)));
+    assert_eq!(d.hit(text, px, r, at.0, at.1), divider);
+    at
+}
+
+/// A press on Name's divider sizes Name as the pointer drags, with the column arrow over the
+/// divider and through the drag. Esc puts the press's width back and the dialog stays open; a
+/// drag that ends with the release keeps its width. A divider press sorts nothing.
+#[test]
+fn a_divider_drag_sizes_its_column_and_esc_puts_it_back() {
+    let text = text();
+    let mut d = multi(DlgMode::Open, false);
+    let (x, y) = name_divider(&mut d, &text, 11, R);
+    let (width, sort) = (d.shell.columns[0].width, d.shell.sort);
+    let hit = d.hit(&text, 11, R, x, y);
+    assert_eq!(d.shape(hit), Shape::ColResize);
+
+    d.click_at(R, hit, Mods::default(), (x, y));
+    assert!(matches!(d.motion(&text, 11, R, x + 30, y), Event::Redraw));
+    assert_eq!(d.shell.columns[0].width, width + 30);
+    let row = d.hit(&text, 11, R, x + 30, y + 40);
+    assert_eq!(
+        d.shape(row),
+        Shape::ColResize,
+        "the arrow stays through the drag"
+    );
+    let esc = d.key(R, form::Key::Escape, None, Mods::default());
+    assert!(matches!(esc, Event::Redraw), "Esc ends the drag: {esc:?}");
+    assert_eq!(d.shell.columns[0].width, width);
+    d.motion(&text, 11, R, x + 60, y);
+    assert_eq!(d.shell.columns[0].width, width, "the drag is over");
+    d.release();
+
+    d.click_at(R, hit, Mods::default(), (x, y));
+    d.motion(&text, 11, R, x - 20, y);
+    d.release();
+    assert_eq!(d.shell.columns[0].width, width - 20);
+    d.motion(&text, 11, R, x + 40, y);
+    assert_eq!(
+        d.shell.columns[0].width,
+        width - 20,
+        "the release ended the drag"
+    );
+    assert_eq!(d.shell.sort, sort);
+}
+
+/// Esc with a column title held lets go of it with no sort, and the dialog stays open. The
+/// release on the title it was pressed on sorts; one after the pointer left the title does not.
+#[test]
+fn esc_lets_go_of_a_held_column_title_and_the_dialog_stays_open() {
+    let mut d = multi(DlgMode::Open, false);
+    d.shell.set_mode(Mode::Details);
+    let size = Some(Hit::Shell(shellview::Hit::Header(1)));
+    d.click(R, size, Mods::default());
+    let esc = d.key(R, form::Key::Escape, None, Mods::default());
+    assert!(
+        matches!(esc, Event::Redraw),
+        "Esc lets go of the title: {esc:?}"
+    );
+    assert!(!d.shell.header.holding());
+    d.release();
+    assert_eq!(d.shell.sort, Some((0, true)), "no sort after Esc");
+
+    d.click(R, size, Mods::default());
+    d.hover(entry_hit(0));
+    d.release();
+    assert_eq!(d.shell.sort, Some((0, true)), "released off the title");
+
+    d.click(R, size, Mods::default());
+    d.release();
+    assert_eq!(d.shell.sort, Some((1, true)));
+}
