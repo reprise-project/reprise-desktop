@@ -597,19 +597,28 @@ struct HeldWarp {
     at: (u16, u16),
 }
 
-/// How long the screen stays still after a P frame past [`RESIDUE_BYTES`] before the last frame
-/// goes again as a refresh; longer than a graph's once-a-second update, which codes it anyway.
+/// How long the screen stays still after a P frame that can leave residue before the last frame
+/// goes again as a refresh. A window repainting once a second, such as a graph, postpones the
+/// refresh with each repaint, up to [`STILL_CAP`].
 const STILL_REFRESH: Duration = Duration::from_millis(1500);
+
+/// The longest a screen that keeps changing postpones a refresh, from the P frame that armed it.
+const STILL_CAP: Duration = Duration::from_secs(10);
 
 /// The bytes of a P frame's AVC420 picture or AVC444 aux view from which it can leave residue
 /// for a refresh to clear; a list repainting its rows codes about 150.
 const RESIDUE_BYTES: usize = 512;
 
+/// The bytes of an AVC444 P frame's main view from which its aux view can leave residue however
+/// few bytes that codes: a tab switch between near-grey lists codes 3-8 KB in the main view and
+/// under 300 in the aux view, a status bar's repaint under 400 in the main view.
+const CHANGE_BYTES: usize = 2048;
+
 /// The least time from a still refresh sent as a keyframe to the next.
 const REFRESH_GAP: Duration = Duration::from_secs(5);
 
-/// The least time from a still refresh of the aux view alone, a fraction of a keyframe, to the
-/// next.
+/// The least time from a still refresh of the aux view, a fraction of a keyframe but for the main
+/// view coded with it now and then, to the next.
 const AUX_GAP: Duration = Duration::from_secs(2);
 
 /// What a sent H.264 frame does to the still refresh.
@@ -727,7 +736,9 @@ struct Live {
     awaiting: Option<Instant>,
     /// When the last frame goes again as a refresh if the screen stays still ([`STILL_REFRESH`]).
     refresh_at: Option<Instant>,
-    /// The pending frame is the last one again, as a refresh.
+    /// When the P frame that armed the pending refresh was sent ([`STILL_CAP`]).
+    armed_at: Option<Instant>,
+    /// The pending frame goes as a refresh.
     refresh: bool,
     /// The soonest the next refresh may go ([`REFRESH_GAP`], [`AUX_GAP`]).
     refresh_from: Option<Instant>,
@@ -800,6 +811,7 @@ impl Live {
             respawned: false,
             awaiting: None,
             refresh_at: None,
+            armed_at: None,
             refresh: false,
             refresh_from: None,
         };
@@ -827,7 +839,7 @@ impl Live {
             seat.position = None;
         }
         self.held = None;
-        self.refresh_at = None;
+        self.disarm();
         if self.held_resize.is_none() {
             self.pending = self.last.clone();
         }
@@ -996,7 +1008,7 @@ impl Live {
 
     /// The screen stayed still since its last H.264 P frame: that frame goes again as a refresh.
     fn refresh_still(&mut self) {
-        self.refresh_at = None;
+        self.disarm();
         if self.held_resize.is_none() {
             self.note(format_args!("the still screen goes again as a refresh"));
             self.refresh = true;
@@ -1137,7 +1149,7 @@ impl Live {
         self.told.set(want);
         self.epoch += 1;
         self.keyframe = true;
-        self.refresh_at = None;
+        self.disarm();
         let reset = (self.h264.as_ref()).is_some_and(|path| {
             path.on && path.gfx.reset(self.joint.desk.lock().unwrap().layout())
         });
@@ -1182,7 +1194,6 @@ impl Live {
             return;
         }
         self.pointer_updates(&frame);
-        self.refresh = false;
         self.pending = Some(match self.pending.take() {
             Some(older) => merge(older, frame),
             None => frame,
@@ -1198,6 +1209,11 @@ impl Live {
             self.unreadable = None;
             return;
         };
+        if self.refresh_at.is_some_and(|at| at <= now) {
+            // The refresh is due: this frame goes as it.
+            self.disarm();
+            self.refresh = true;
+        }
         if frame.damage.is_empty() && !self.keyframe && !self.refresh {
             self.note(format_args!("a frame with no damage is skipped"));
             self.unreadable = None;
@@ -1386,7 +1402,7 @@ impl Live {
         };
         let failed = match done.encoded {
             Ok(Encoded::Bitmap(updates)) => {
-                self.refresh_at = None;
+                self.disarm();
                 match self.whole() {
                     true => {
                         let desk = self.joint.desk.lock().unwrap();
@@ -1407,6 +1423,7 @@ impl Live {
             }
             Ok(Encoded::Avc420 { data, regions }) => {
                 self.coding("AVC420");
+                log::debug!("AVC420 {} B", data.len());
                 let sent = self.send(Video::Avc420(&data), &regions);
                 self.sent(sent, still(data.len() >= RESIDUE_BYTES));
                 !sent
@@ -1416,9 +1433,20 @@ impl Live {
                 aux,
                 regions,
                 layout,
+                aux_refresh,
             }) => {
                 self.coding("AVC444");
-                let still = still(aux.as_ref().is_some_and(|a| a.len() >= RESIDUE_BYTES));
+                let aux_bytes = aux.as_ref().map(Vec::len);
+                log::debug!(
+                    "AVC444 main {} B, aux {aux_bytes:?} B, aux refresh {aux_refresh}",
+                    main.len()
+                );
+                let residue =
+                    aux_bytes.is_some_and(|b| b >= RESIDUE_BYTES || main.len() >= CHANGE_BYTES);
+                let still = match aux_refresh {
+                    true => Still::Refreshed(AUX_GAP),
+                    false => still(residue),
+                };
                 let video = Video::Avc444 {
                     main: &main,
                     aux: aux.as_deref(),
@@ -1426,22 +1454,6 @@ impl Live {
                 };
                 let sent = self.send(video, &regions);
                 self.sent(sent, still);
-                !sent
-            }
-            Ok(Encoded::AuxRefresh {
-                main,
-                aux,
-                regions,
-                layout,
-            }) => {
-                self.coding("AVC444");
-                let video = Video::Avc444 {
-                    main: &main,
-                    aux: Some(&aux),
-                    layout,
-                };
-                let sent = self.send(video, &regions);
-                self.sent(sent, Still::Refreshed(AUX_GAP));
                 !sent
             }
             Ok(Encoded::Nothing) => false,
@@ -1463,9 +1475,16 @@ impl Live {
         }
     }
 
+    /// Drops the pending still refresh and its arming, so the next change arms afresh.
+    fn disarm(&mut self) {
+        self.refresh_at = None;
+        self.armed_at = None;
+    }
+
     /// An H.264 frame went to the pipeline, or was refused: the first one sent ends the wait
     /// [`Self::note`] logs, and `still` cancels, arms or postpones the still refresh: to
-    /// [`STILL_REFRESH`] from now, no sooner than the last refresh's gap.
+    /// [`STILL_REFRESH`] from now but no later than [`STILL_CAP`] from the arming, and no sooner
+    /// than the last refresh's gap.
     fn sent(&mut self, sent: bool, still: Still) {
         match sent {
             true => {
@@ -1473,13 +1492,14 @@ impl Live {
                 self.awaiting = None;
                 let now = Instant::now();
                 match still {
-                    Still::Cleared => self.refresh_at = None,
+                    Still::Cleared => self.disarm(),
                     Still::Refreshed(gap) => {
-                        self.refresh_at = None;
+                        self.disarm();
                         self.refresh_from = Some(now + gap);
                     }
                     Still::Changed => {
-                        let at = now + STILL_REFRESH;
+                        let armed = *self.armed_at.get_or_insert(now);
+                        let at = (now + STILL_REFRESH).min(armed + STILL_CAP);
                         self.refresh_at = Some(self.refresh_from.map_or(at, |from| at.max(from)));
                     }
                     Still::Kept => {}

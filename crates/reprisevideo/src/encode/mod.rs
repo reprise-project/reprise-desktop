@@ -55,14 +55,9 @@ pub enum Encoded {
         aux: Option<Vec<u8>>,
         regions: Vec<Rect>,
         layout: avc444::AuxLayout,
-    },
-    /// [`Encoded::Avc444`] of a refresh: the auxiliary view an I picture, which clears what its
-    /// P pictures left, for a fraction of a keyframe's bytes.
-    AuxRefresh {
-        main: Vec<u8>,
-        aux: Vec<u8>,
-        regions: Vec<Rect>,
-        layout: avc444::AuxLayout,
+        /// A refresh: the auxiliary view is an I picture, which clears what its P pictures left
+        /// for a fraction of a keyframe's bytes, and now and then the main view too.
+        aux_refresh: bool,
     },
     Nothing,
 }
