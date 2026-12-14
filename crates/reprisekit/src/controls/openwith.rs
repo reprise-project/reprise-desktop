@@ -40,10 +40,12 @@ pub fn title() -> String {
 }
 pub const ICON: &str = "system-run";
 pub const PROGRAM_ICON: &str = "application-x-executable";
+fn target(link: bool) -> &'static str {
+    if link { "link" } else { "file" }
+}
 /// The heading over the programs: for a link, or for a file.
 pub fn prompt(link: bool) -> String {
-    let target = if link { "link" } else { "file" };
-    tr!("openwith-prompt", target = target)
+    tr!("openwith-prompt", target = target(link))
 }
 pub fn recommended() -> String {
     tr!("openwith-recommended")
@@ -54,8 +56,9 @@ pub fn others() -> String {
 pub fn group() -> String {
     tr!("openwith-group")
 }
-pub fn always() -> String {
-    tr!("openwith-always")
+/// The check box under the programs: for a link, or for a file.
+pub fn always(link: bool) -> String {
+    tr!("openwith-always", target = target(link))
 }
 pub fn browse() -> String {
     tr!("openwith-browse")
@@ -544,7 +547,7 @@ impl OpenWith {
             Rect::new(r.x, r.y - lift, r.width, r.height + lift)
         };
         let (plain_group, _) = split_mnemonic(&group());
-        let (plain_always, _) = split_mnemonic(&always());
+        let (plain_always, _) = split_mnemonic(&always(self.link));
         // The box grows with the text, centred down the label's grown line.
         let line = at(Rect::new(
             CHECK_AT.0,
@@ -689,7 +692,7 @@ impl OpenWith {
         };
         grouplist::draw(c, text, p, &self.list, &lay.list, row_icons, shown, px);
         let (b, lr) = (lay.check.scaled(s), label_rect(lay.check_label, s));
-        let always_text = always();
+        let always_text = always(self.link);
         let always = cues.label(&always_text);
         if self.always.enabled {
             draw_checkbox(c, p, b, self.always.on, self.pointer.of(Focus::Always));
@@ -780,7 +783,7 @@ impl OpenWith {
             access::toggle(
                 Role::CheckBox,
                 lay.check.union(&lay.check_label),
-                &always(),
+                &always(self.link),
                 self.always.on.into(),
                 self.always.enabled,
             ),
@@ -1009,7 +1012,7 @@ mod tests {
     }
 
     #[test]
-    fn a_link_is_called_a_link_in_the_heading() {
+    fn a_link_is_called_a_link_in_the_heading_and_the_check_box() {
         let theme = Theme::default();
         let t = text();
         assert_eq!(
@@ -1029,6 +1032,19 @@ mod tests {
         let heard = |words: &str| tree.nodes().any(|(_, n)| n.value() == Some(words));
         assert!(heard(&prompt(true)), "the reader hears the link heading");
         assert!(!heard(&prompt(false)), "and no file heading");
+        let box_named = |words: &str| tree.nodes().any(|(_, n)| n.label() == Some(words));
+        assert_eq!(
+            split_mnemonic(&always(true)).0,
+            "Always use the selected program to open this kind of link"
+        );
+        assert!(
+            box_named(&split_mnemonic(&always(true)).0),
+            "the check box speaks of a link"
+        );
+        assert!(
+            !box_named(&split_mnemonic(&always(false)).0),
+            "and not of a file"
+        );
     }
 
     #[test]

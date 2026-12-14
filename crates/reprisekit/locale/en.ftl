@@ -613,7 +613,11 @@ openwith-others = Other Programs:
 # A program whose name another listed program shares, told apart by its desktop entry's id.
 openwith-same-name = { $name } ({ $id })
 openwith-group = &Programs
-openwith-always = &Always use the selected program to open this kind of file
+# $target is what is being opened: link (a web address) or file.
+openwith-always = { $target ->
+        [link] &Always use the selected program to open this kind of link
+       *[file] &Always use the selected program to open this kind of file
+    }
 openwith-browse = &Browse...
 
 ## newshortcut

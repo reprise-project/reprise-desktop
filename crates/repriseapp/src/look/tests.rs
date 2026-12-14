@@ -523,3 +523,25 @@ fn the_reduce_motion_key_is_followed() {
     assert!(!look.set(a::REDUCE_MOTION, "yes".into()));
     assert!(look.reduce_motion);
 }
+
+#[test]
+fn an_interface_or_text_size_change_moves_the_form_layout_and_a_colour_change_keeps_it() {
+    use reprisebus::appearance as a;
+    use reprisekit::interface::Interface;
+    let mut look = Look {
+        text_size: 100,
+        ..Look::default()
+    };
+    assert_eq!(look.form_layout(), (100, Interface::Classic));
+    for (key, value, want) in [
+        (a::INTERFACE, "blue", (100, Interface::Blue)),
+        (a::BLUE_VARIANT, "olive", (100, Interface::Blue)),
+        (a::INTERFACE, "glass", (100, Interface::Glass)),
+        (a::GLASS_MATERIAL, "smoked", (100, Interface::Glass)),
+        (a::TEXT_SIZE, "150", (150, Interface::Glass)),
+        (a::INTERFACE, "classic", (150, Interface::Classic)),
+    ] {
+        assert!(look.set(key, value.into()), "{key} {value} is a change");
+        assert_eq!(look.form_layout(), want, "after {key} {value}");
+    }
+}

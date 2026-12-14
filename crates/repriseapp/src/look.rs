@@ -251,6 +251,15 @@ impl Look {
         theme
     }
 
+    /// What every form's layout follows: the text size and the interface. A change to it resizes
+    /// each window.
+    pub(crate) fn form_layout(&self) -> (u32, reprisekit::interface::Interface) {
+        (
+            self.text_size,
+            reprisekit::interfaces::interface_of(&self.theme()),
+        )
+    }
+
     pub(crate) fn icons(&self) -> IconCache {
         IconCache::new(IconTheme::load(
             &self.icon_theme,
@@ -523,7 +532,7 @@ impl Host {
     }
 
     pub(crate) fn relook(&mut self, key: &str, value: String) {
-        let text_size = self.look.text_size;
+        let layout = self.look.form_layout();
         if !self.look.set(key, value) {
             return;
         }
@@ -563,9 +572,10 @@ impl Host {
                 self.send(id, Event::Resized);
             }
         }
-        // Forms and the windows that hold them grow with the text size: each window hears it as
-        // a resize and answers with its new size, then grows to what its program asks now.
-        if self.look.text_size != text_size {
+        // Forms and the windows that hold them grow with the text size and change layout with the
+        // interface: each window hears it as a resize and answers with its new size, then grows
+        // to what its program asks now.
+        if self.look.form_layout() != layout {
             let ids: Vec<WinId> = self.slots.iter().map(|s| s.id).collect();
             for &id in &ids {
                 self.send(id, Event::Resized);

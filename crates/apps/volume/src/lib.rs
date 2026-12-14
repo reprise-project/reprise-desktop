@@ -162,6 +162,8 @@ struct Volume {
     /// Glass: the output device's and a recording device's icons, `icon_px` px.
     device_icons: [Option<Canvas>; 2],
     icon_px: i32,
+    /// The edge the mixer's speaker was loaded at.
+    speaker_px: i32,
     /// The recorders behind the meters; `None` before the event loop starts.
     meters: Option<Meters>,
     /// The compositor suspended the main window: nothing of it shows, so nothing is metered.
@@ -210,6 +212,7 @@ impl Volume {
             app_icons: Resolver::default(),
             device_icons: [None, None],
             icon_px: 0,
+            speaker_px: 0,
             meters: None,
             suspended: false,
             tip: None,
@@ -990,8 +993,10 @@ impl App for Volume {
         if self.app_icon.is_none() {
             self.app_icon = ctx.icons.get(ICON, 32);
         }
-        if self.mixer.speaker.is_none() {
-            self.mixer.speaker = ctx.icons.get(SPEAKER, 16);
+        let speaker_px = mixer::speaker_px(ctx.theme.text);
+        if self.mixer.speaker.is_none() || speaker_px != self.speaker_px {
+            self.speaker_px = speaker_px;
+            self.mixer.speaker = ctx.icons.get(SPEAKER, speaker_px);
         }
         self.forms = ctx.forms();
         self.dialog_px = ctx.base_px();
@@ -1569,6 +1574,17 @@ mod tests {
             sinks: vec![device(40, "speakers")],
             default_sink: Some("speakers".into()),
             ..Snapshot::default()
+        }
+    }
+
+    #[test]
+    fn the_balance_speaker_loads_at_the_text_sizes_edge() {
+        let mut v = Volume::new(View::Playback, speakers(), State::default());
+        let mut ctx = test_ctx();
+        for (pct, px) in [(200, 32), (100, 16)] {
+            ctx.theme = Theme::default().with_text_size(pct);
+            v.event(repriseapp::MAIN, Event::Focus(true), &mut ctx);
+            assert_eq!(v.speaker_px, px, "{pct}%");
         }
     }
 
