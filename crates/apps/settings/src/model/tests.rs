@@ -2186,3 +2186,38 @@ fn validate_names_the_window_rule_without_an_app_id() {
     );
     assert_eq!(validate(&s, &s), Ok(()), "a rule as loaded is left alone");
 }
+
+#[test]
+fn a_scheme_picked_while_high_contrast_is_on_drops_the_look_its_off_puts_back() {
+    let on = "[appearance]\ninterface = \"classic\"\ncolor_scheme = \"High Contrast #1\"\n\n\
+              [accessibility]\nhigh_contrast_scheme = \"High Contrast #1\"\n\
+              high_contrast_restore = \"blue\"\nhigh_contrast_restore_scheme = \"Olive Green\"\n";
+    let base = load(on);
+    let restore = |text: &str| {
+        Config::parse(text)
+            .unwrap()
+            .accessibility
+            .high_contrast_restore
+    };
+    let other = Settings {
+        wallpaper: "/tmp/a.png".into(),
+        ..base.clone()
+    };
+    assert!(
+        restore(&save(on, &other, &base).unwrap()).is_some(),
+        "a save that leaves the look keeps it"
+    );
+    let brick = Settings {
+        color_scheme: "Brick".into(),
+        ..base.clone()
+    };
+    let out = save(on, &brick, &base).unwrap();
+    assert_eq!(restore(&out), None, "{out}");
+    assert!(!out.contains("high_contrast_restore"), "{out}");
+    assert!(out.contains("high_contrast_scheme"), "{out}");
+    let back = Settings {
+        color_scheme: "High Contrast #1".into(),
+        ..brick.clone()
+    };
+    assert_eq!(restore(&save(&out, &back, &brick).unwrap()), None);
+}

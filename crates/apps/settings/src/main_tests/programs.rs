@@ -318,6 +318,31 @@ fn the_high_contrast_shortcut_is_taken_while_it_is_on() {
 }
 
 #[test]
+fn the_mouse_keys_chord_is_taken_while_the_keyboard_shortcuts_are_on() {
+    let dir = tmp("mouse-keys-taken");
+    let open = |on: bool| {
+        let text = format!("[accessibility]\nshortcuts = {on}\n");
+        std::fs::write(dir.join("config.toml"), text).unwrap();
+        SettingsApp::open(dir.join("config.toml"), "us".into())
+    };
+    let app = open(true);
+    for keys in ["Alt+Shift+Num_Lock", "Shift+Alt+pointer_enablekeys"] {
+        let typed = model::Shortcut::new(keys, "run", "");
+        let d = crate::shortcutdlg::ShortcutDialog::new(Some(&typed), app.taken_keys(None));
+        assert_eq!(
+            d.conflict().map(|o| o.action.as_str()),
+            Some("MouseKeys on and off, set on Text and Keys"),
+            "{keys}"
+        );
+        assert!(!d.valid(), "{keys}");
+    }
+    let app = open(false);
+    let typed = model::Shortcut::new("Alt+Shift+Num_Lock", "run", "");
+    let d = crate::shortcutdlg::ShortcutDialog::new(Some(&typed), app.taken_keys(None));
+    assert!(d.conflict().is_none(), "{:?}", d.conflict());
+}
+
+#[test]
 fn a_link_row_starts_its_program_in_its_app_scope_and_settings_stays() {
     use repriseconf::pages::links;
     use std::ffi::OsString;

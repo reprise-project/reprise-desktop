@@ -30,6 +30,11 @@ const MSG_W: i32 = CLIENT.0 - MSG_X - MARGIN;
 const MSG_LINES: usize = 3;
 pub const LIST: Rect = Rect::new(MARGIN, 60, CLIENT.0 - 2 * MARGIN, 228);
 const COLUMN_W: [i32; 3] = [214, 132, 128];
+/// The columns' widths in a list `cut` px narrower than [`LIST`], each giving up its share.
+fn column_widths(cut: i32) -> [i32; 3] {
+    let total: i32 = COLUMN_W.iter().sum();
+    COLUMN_W.map(|w| w - (cut * w + total - 1) / total)
+}
 fn columns() -> [String; 3] {
     [
         tr!("column-name"),
@@ -188,15 +193,17 @@ impl Window {
         if cut == self.cut {
             return;
         }
+        let was = self.cut;
         self.cut = cut;
         self.place();
+        self.refit_columns(was.width);
         if let Some(i) = self.list.selection.focus {
             let lay = listview::layout(&self.list, self.list_at(units), cm);
             self.list.reveal(i, &lay);
         }
     }
 
-    /// Put the items, the band and the column widths where the cut leaves them.
+    /// Put the items and the band where the cut leaves them.
     fn place(&mut self) {
         let c = self.cut;
         let (under, wide) = (c.under(), LIST.width - c.width);
@@ -243,9 +250,20 @@ impl Window {
             CLIENT.0 - c.width,
             CLIENT.1 - under - band_y,
         ));
-        let total: i32 = COLUMN_W.iter().sum();
-        for (col, w) in self.list.columns.iter_mut().zip(COLUMN_W) {
-            col.width = w - (c.width * w + total - 1) / total;
+    }
+
+    /// Fit the columns to a cut `was` px narrower before: columns at their shares take the new
+    /// cut's shares, and widths the user dragged scale with the list.
+    fn refit_columns(&mut self, was: i32) {
+        let widths: Vec<i32> = self.list.columns.iter().map(|c| c.width).collect();
+        let fresh = column_widths(self.cut.width);
+        let (old_w, new_w) = (LIST.width - was, LIST.width - self.cut.width);
+        let dragged = widths != column_widths(was);
+        for (i, col) in self.list.columns.iter_mut().enumerate() {
+            col.width = match dragged {
+                true => (col.width * new_w + old_w / 2) / old_w,
+                false => fresh[i],
+            };
         }
     }
 
@@ -950,6 +968,24 @@ mod tests {
                 assert_eq!(widths, COLUMN_W, "{at}: and its columns");
             }
         }
+    }
+
+    #[test]
+    fn a_dragged_column_keeps_its_share_when_the_client_narrows_and_grows_back() {
+        let forms = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Classic);
+        let cm = forms.controls();
+        let mut w = Window::new(None);
+        w.fit(forms.text.size(CLIENT), forms.text, &cm);
+        w.list.columns[0].width = 300;
+        w.fit((CLIENT.0 - 60, CLIENT.1), forms.text, &cm);
+        let narrow: Vec<i32> = w.list.columns.iter().map(|c| c.width).collect();
+        assert!(
+            narrow[0] > 260,
+            "the dragged column narrows with the list: {narrow:?}"
+        );
+        w.fit(forms.text.size(CLIENT), forms.text, &cm);
+        let back: Vec<i32> = w.list.columns.iter().map(|c| c.width).collect();
+        assert_eq!(back[0], 300, "and grows back with it: {back:?}");
     }
 
     #[test]
