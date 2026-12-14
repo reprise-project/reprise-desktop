@@ -512,8 +512,9 @@ pub type Kids = Vec<(String, Place, Option<bool>, Own)>;
 /// The file system half of [`fill`]: `place`'s children with their own icons (icon files decoded
 /// at `art`, logical px and scale), their icons among `specials` or a drive's kind's, and whether
 /// each child holds a folder. Of the children the node holds (`held`, from [`held_children`]), a
-/// read one keeps its +, and a local drive without one is read for it, while any other mount point
-/// without one stays bare unread ([`opens`]). A host reads them off its loop for [`follow_with`].
+/// read one keeps its +, a local drive is read for one, so it gains and loses its + with its
+/// folders, and any other mount point without one stays bare unread ([`opens`]). A host reads
+/// them off its loop for [`follow_with`].
 pub fn read_kids(
     place: &Place,
     inp: &Inputs,
@@ -567,9 +568,10 @@ pub fn read_kids(
         .map(|(label, p, drive)| {
             let opens = match (held.get(&p), p.path()) {
                 (Some(Held::Read), _) => None,
-                (Some(Held::Bare), Some(dir)) if mounted(&dir, inp) => {
-                    Some(local_drive(&dir, inp) && has_subfolder(&dir, inp))
+                (Some(_), Some(dir)) if mounted(&dir, inp) && local_drive(&dir, inp) => {
+                    Some(has_subfolder(&dir, inp))
                 }
+                (Some(Held::Bare), Some(dir)) if mounted(&dir, inp) => Some(false),
                 _ => Some(opens(&p, inp)),
             };
             let own = match drive {
@@ -583,8 +585,8 @@ pub fn read_kids(
 
 /// Whether `p`'s node shows a +. A drive's or other mount point's is shown unread: one that never
 /// answers would hold up its siblings, and opening an empty one drops the +. A reread of its
-/// parent reads an opened empty one only when it is a local drive ([`read_kids`]). A phone not
-/// mounted holds nothing until it mounts.
+/// parent reads it only when it is a local drive ([`read_kids`]). A phone not mounted holds
+/// nothing until it mounts.
 fn opens(p: &Place, inp: &Inputs) -> bool {
     *p != Place::RecycleBin
         && !matches!(p, Place::Network(_) | Place::Device { .. })
@@ -1519,8 +1521,8 @@ mod tests {
     }
 
     /// The + of `dir`'s node under Computer: unread, after opening it empty, after a reread of
-    /// Computer, and after a reread once `dir` holds a folder.
-    fn plus_through_an_empty_open(inp: &Inputs, dir: &Path) -> [Option<bool>; 4] {
+    /// Computer, after a reread once `dir` holds a folder, and after one once that folder is gone.
+    fn plus_through_an_empty_open(inp: &Inputs, dir: &Path) -> [Option<bool>; 5] {
         let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
         let mut tree = TreeView::default();
         let mut places = Places::default();
@@ -1544,7 +1546,10 @@ mod tests {
         let reread = plus(&tree, &places);
         std::fs::create_dir(dir.join("new")).expect("a folder in the mount");
         fill(&mut tree, &mut places, computer.clone(), inp, &mut icons);
-        [unread, opened, reread, plus(&tree, &places)]
+        let gained = plus(&tree, &places);
+        std::fs::remove_dir(dir.join("new")).expect("the folder out of the mount");
+        fill(&mut tree, &mut places, computer.clone(), inp, &mut icons);
+        [unread, opened, reread, gained, plus(&tree, &places)]
     }
 
     fn drive_at(mount: &Path, device: &str, fs: &str) -> Drive {
@@ -1563,7 +1568,7 @@ mod tests {
     }
 
     #[test]
-    fn an_opened_empty_drive_shows_a_plus_on_a_reread_only_once_it_holds_a_folder() {
+    fn an_opened_empty_drive_shows_a_plus_on_a_reread_only_while_it_holds_a_folder() {
         let disk = tempfile::tempdir().expect("a temp drive");
         let drive = drive_at(disk.path(), "/dev/sdb1", "ext4");
         let volumes = Snapshot::default();
@@ -1579,8 +1584,14 @@ mod tests {
         };
         assert_eq!(
             plus_through_an_empty_open(&inp, disk.path()),
-            [Some(true), Some(false), Some(false), Some(true)],
-            "a + unread, none once opened empty or reread, a + again once it holds a folder"
+            [
+                Some(true),
+                Some(false),
+                Some(false),
+                Some(true),
+                Some(false)
+            ],
+            "a + unread, none once opened empty or reread, a + while it holds a folder"
         );
     }
 
@@ -1634,7 +1645,13 @@ mod tests {
             };
             assert_eq!(
                 plus_through_an_empty_open(&inp, dir),
-                [Some(true), Some(false), Some(false), Some(false)],
+                [
+                    Some(true),
+                    Some(false),
+                    Some(false),
+                    Some(false),
+                    Some(false)
+                ],
                 "{}: a + unread, none once opened empty, and no read for one on a reread",
                 dir.display()
             );

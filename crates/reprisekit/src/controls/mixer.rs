@@ -314,7 +314,7 @@ pub enum Event {
 
 pub struct Mixer {
     pub columns: Vec<Column>,
-    /// The host's speaker icon (16 px, facing right) for the balance
+    /// The host's speaker icon ([`speaker_px`], facing right) for the balance
     /// trackbar's ends; `None` leaves them empty.
     pub speaker: Option<Canvas>,
     /// Glass: each line's 32 px icon, by [`Line::key`].
@@ -411,9 +411,10 @@ pub enum Hit {
 }
 
 /// The layout's lengths at the text size: the columns, their text rows, the channels, the
-/// Advanced button and Glass's mute button with its speaker grow with the text; the slots, the
-/// etched lines, the channel's width, the balance speakers and the thumbs keep their size. The
-/// check box and the scrollbar come from [`Theme::controls`].
+/// Advanced button and Glass's mute button with its speaker grow with the text, and the thumbs
+/// and the balance speakers by their whole multiple; the slots, the etched lines and the
+/// channel's width keep their size. The check box and the scrollbar come from
+/// [`Theme::controls`].
 #[derive(Clone, Copy, Debug)]
 struct Dims {
     u: TextUnits,
@@ -592,7 +593,6 @@ fn column_layout(
     // The channels run from a pixel left of the centre line, `k` grown.
     let channel_x = x + mid - k;
     let balance_x = channel_x + k * CHANNEL_W / 2 - d.balance_w / 2;
-    let speaker_y = y + d.balance_y + SPEAKER_Y;
     let thumb = cm.vtrack_thumb;
     let row = |top: i32, w: i32| Rect::new(x + d.pad, y + top, w, d.row_h);
     let output = col.output.as_ref().map(|c| {
@@ -612,20 +612,7 @@ fn column_layout(
         underline: device.then(|| Rect::new(x + d.pad, y + d.underline_y, d.underline_w, 2)),
         balance_label: row(d.balance_label_y, label_w),
         balance: trackbar::layout_grown(&col.balance, balance_x, y + d.balance_y, d.balance_w, k),
-        speakers: [
-            Rect::new(
-                balance_x - SPEAKER_GAP - SPEAKER,
-                speaker_y,
-                SPEAKER,
-                SPEAKER,
-            ),
-            Rect::new(
-                balance_x + d.balance_w + SPEAKER_GAP,
-                speaker_y,
-                SPEAKER,
-                SPEAKER,
-            ),
-        ],
+        speakers: speakers(balance_x, y + d.balance_y, d.balance_w, k),
         volume_label: row(d.volume_label_y, label_w),
         volume: trackbar::layout_vertical_with(
             &col.volume,
@@ -664,6 +651,22 @@ pub fn icon_px(u: TextUnits) -> i32 {
     u.icon(G_ICON)
 }
 
+/// The balance speakers' edge at the text size `u`, which the host loads the speaker at: they
+/// grow by the thumbs' whole multiple.
+pub fn speaker_px(u: TextUnits) -> i32 {
+    u.small() * SPEAKER
+}
+
+/// The speakers left and right of a balance trackbar at `x`, `w` wide, whose top is `y`.
+fn speakers(x: i32, y: i32, w: i32, k: i32) -> [Rect; 2] {
+    let (edge, gap) = (k * SPEAKER, k * SPEAKER_GAP);
+    let y = y + k * SPEAKER_Y;
+    [
+        Rect::new(x - gap - edge, y, edge, edge),
+        Rect::new(x + w + gap, y, edge, edge),
+    ]
+}
+
 /// [`column_layout`] under Glass: icon, two title rows, balance, volume with the meter beside it,
 /// then the mute button (or Select's check box), centred in the column.
 #[expect(clippy::too_many_arguments)]
@@ -686,7 +689,6 @@ fn glass_column_layout(
     let k = d.small;
     let channel_x = x + d.mid - k;
     let balance_x = channel_x + k * CHANNEL_W / 2 - d.balance_w / 2;
-    let speaker_y = top + d.balance_y + SPEAKER_Y;
     let thumb = cm.vtrack_thumb;
     // A recording device's line is not metered: its trackbar takes the middle alone.
     let button = col.check != Check::Select;
@@ -734,20 +736,7 @@ fn glass_column_layout(
         underline: None,
         balance_label: Rect::new(x, top, 0, 0),
         balance: trackbar::layout_grown(&col.balance, balance_x, top + d.balance_y, d.balance_w, k),
-        speakers: [
-            Rect::new(
-                balance_x - SPEAKER_GAP - SPEAKER,
-                speaker_y,
-                SPEAKER,
-                SPEAKER,
-            ),
-            Rect::new(
-                balance_x + d.balance_w + SPEAKER_GAP,
-                speaker_y,
-                SPEAKER,
-                SPEAKER,
-            ),
-        ],
+        speakers: speakers(balance_x, top + d.balance_y, d.balance_w, k),
         volume_label: Rect::new(x, top, 0, 0),
         volume,
         check,

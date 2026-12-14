@@ -550,7 +550,7 @@ fn inked(c: &Canvas, r: Rect, ink: u32) -> usize {
 }
 
 /// At 150% and 200% the columns, their text rows, the channels, the check box and the Advanced
-/// button grow with the text, and the thumbs by their whole multiple; the speakers and the slots
+/// button grow with the text, and the thumbs and the speakers by their whole multiple; the slots
 /// keep their size, and every label is inked inside its grown row.
 #[test]
 fn a_grown_text_size_grows_the_columns_and_keeps_the_glyphs() {
@@ -583,7 +583,7 @@ fn a_grown_text_size_grows_the_columns_and_keeps_the_glyphs() {
             "{pct}%"
         );
         assert_eq!(d.balance.channel.width, u.len(BALANCE_W), "{pct}%");
-        assert_eq!(d.speakers[0].width, SPEAKER, "{pct}%");
+        assert_eq!(d.speakers[0].width, u.small() * SPEAKER, "{pct}%");
         assert_eq!(d.check.width, u.len(13), "{pct}%");
         assert_eq!(
             d.check.y - d.check_label.y,
@@ -1297,6 +1297,34 @@ fn at_200_percent_the_glass_column_icons_grow_with_the_text() {
             assert_eq!((icon.width, icon.height), (side, side), "{pct}% {i}");
             assert_eq!(icon.x + side / 2, c.rect.x + c.rect.width / 2, "{pct}% {i}");
             assert!(icon.bottom() <= c.title.y, "{pct}% {i}: over the title");
+        }
+    }
+}
+
+#[test]
+fn at_200_percent_the_balance_speakers_double_with_the_thumb() {
+    for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        for (pct, k) in [(100, 1), (200, 2)] {
+            let theme = theme_for(i).with_text_size(pct);
+            assert_eq!(speaker_px(theme.text), k * SPEAKER, "{i:?} {pct}%");
+            let m = dressed();
+            let (w, h) = m.size(&theme);
+            let l = lay_in(&m, &theme, Rect::new(0, 0, w, h));
+            let c = col(&l, 0);
+            let [left, right] = c.speakers;
+            let edge = k * SPEAKER;
+            assert_eq!((left.width, left.height), (edge, edge), "{i:?} {pct}%");
+            assert_eq!((right.width, right.height), (edge, edge), "{i:?} {pct}%");
+            assert_eq!(
+                c.balance.channel.x - left.right(),
+                k * SPEAKER_GAP,
+                "{i:?} {pct}%"
+            );
+            assert_eq!(
+                right.x - c.balance.channel.right(),
+                k * SPEAKER_GAP,
+                "{i:?} {pct}%"
+            );
         }
     }
 }

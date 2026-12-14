@@ -1587,6 +1587,38 @@ mod tests {
     }
 
     #[test]
+    fn a_resize_after_an_interface_change_makes_the_pictures_layout_and_size_anew() {
+        use reprisekit::art::userpic;
+        let mut app = stub_accounts(
+            vec![user(1001, "user", false, false)],
+            acct::PasswordMode::Regular,
+        );
+        let stock = userpic::draw(userpic::ALL[userpic::stock_of("user")], ROW_PX);
+        let silhouette = userpic::silhouette(ROW_PX);
+        let mut ctx = test_ctx();
+        for (i, want, client) in [
+            (Interface::Classic, &silhouette, users::CLIENT),
+            (Interface::Blue, &stock, users::CLIENT),
+            (Interface::Glass, &silhouette, users::PANE_CLIENT),
+            (Interface::Blue, &stock, users::CLIENT),
+        ] {
+            ctx.theme = reprisekit::interfaces::theme_for(i);
+            app.event(MAIN, Event::Resized, &mut ctx);
+            assert!(
+                app.users.pictures[0] == *want,
+                "{i:?} shows its own picture"
+            );
+            assert_eq!(app.users.client(), client, "{i:?} lays the list out");
+            let (w, h) = ctx.forms().text.size(client);
+            assert_eq!(
+                app.asked,
+                (w, h + app.users.row_height()),
+                "{i:?} asks the size of its layout"
+            );
+        }
+    }
+
+    #[test]
     fn the_first_frame_draws_the_page_at_the_text_size() {
         let mut ctx = test_ctx();
         ctx.theme = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Glass);
