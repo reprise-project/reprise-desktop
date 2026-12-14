@@ -328,7 +328,12 @@ pub fn draw_menu_at(
                 let glyph_y = centred(r, 7 * k, s);
                 match icon {
                     Some(ic) => {
-                        let ic = &*crate::icon::on_ground(ic, cs.menu, cs.menu_text, s);
+                        // A symbolic icon on a lit row takes the row's ink, as its label does.
+                        let (ground, ink) = match hovered_here && crate::icon::is_symbolic(ic) {
+                            true => (bg, fg),
+                            false => (cs.menu, cs.menu_text),
+                        };
+                        let ic = &*crate::icon::on_ground(ic, ground, ink, s);
                         let iy = r.y + (r.height - ic.height as i32) / 2;
                         canvas.blit_canvas(r.x + layout.icon_x, iy, ic);
                     }

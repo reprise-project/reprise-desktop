@@ -4,11 +4,18 @@
 //! host takes the window under it). A tip at the top of the pointer's screen names the mode, which
 //! V switches, or for a screenshot an app asked for, the app; V does nothing then, and a click picks
 //! nothing: the app opens the overlay when it likes, so a click meant for a window must not take it.
+//!
+//! By keys, Tab, Shift+Tab or the arrows step through the windows the host listed, and
+//! Shift+arrows mark an area from the middle of the screen, sizing its right and bottom edges
+//! `KEY_STEP` px a press, after which the arrows alone move it. Enter takes what is marked. An
+//! app's screenshot takes only an area by keys, as it takes no click.
 
 use crate::access::{self, Tree, accesskit};
 use crate::controls::tooltip::{draw_tip, tip_size};
+use crate::keycap::shown_chord;
 use crate::raster::{Canvas, Rect};
 use crate::text::TextRenderer;
+use crate::textedit::keysym;
 use crate::theme::Theme;
 use accesskit::NodeId;
 
@@ -26,6 +33,9 @@ pub const READOUT_OFFSET: i32 = 16;
 /// The mode tip's top sits this far below the top of the pointer's screen.
 pub const MODE_TOP: i32 = 24;
 
+/// How far (logical px) an arrow moves a keyed area, or Shift+arrow moves its edge.
+pub const KEY_STEP: i32 = 10;
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RegionSelect {
     anchor: Option<(i32, i32)>,
@@ -35,6 +45,17 @@ pub struct RegionSelect {
     record: bool,
     /// The display name of the app the screenshot goes to.
     app: Option<String>,
+    /// The windows Tab steps through, topmost first.
+    windows: Vec<Rect>,
+    /// What the keys marked, while no drag is going.
+    keyed: Option<Keyed>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Keyed {
+    /// An index into `windows`.
+    Window(usize),
+    Area(Rect),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -64,6 +85,11 @@ impl RegionSelect {
         }
     }
 
+    /// The windows Tab steps through, topmost first, each the area it takes.
+    pub fn with_windows(self, windows: Vec<Rect>) -> RegionSelect {
+        RegionSelect { windows, ..self }
+    }
+
     pub fn app(&self) -> Option<&str> {
         self.app.as_deref()
     }
@@ -82,6 +108,7 @@ impl RegionSelect {
     }
 
     pub fn press(&mut self, p: (i32, i32)) -> Event {
+        self.keyed = None;
         self.anchor = Some(p);
         self.pointer = p;
         self.dragging = false;
@@ -122,10 +149,80 @@ impl RegionSelect {
         Event::Cancel
     }
 
-    /// The rectangle between the anchor and the pointer while dragging; the pointer's corner is
-    /// exclusive, so a drag from (100, 100) to (300, 200) keeps 200 x 100.
+    /// Key `sym` pressed, with Shift held for `shift`. A keyed area starts in the middle of
+    /// `screen` and stays inside `area`.
+    pub fn key(&mut self, sym: u32, shift: bool, screen: Rect, area: Rect) -> Event {
+        let (dx, dy) = match sym {
+            keysym::ESCAPE => return self.escape(),
+            V | V_UPPER => return self.toggle_record(),
+            keysym::RETURN | keysym::KP_ENTER => return self.take(),
+            keysym::TAB => return self.step_window(if shift { -1 } else { 1 }),
+            keysym::ISO_LEFT_TAB => return self.step_window(-1),
+            keysym::LEFT | keysym::KP_LEFT => (-1, 0),
+            keysym::RIGHT | keysym::KP_RIGHT => (1, 0),
+            keysym::UP | keysym::KP_UP => (0, -1),
+            keysym::DOWN | keysym::KP_DOWN => (0, 1),
+            _ => return Event::None,
+        };
+        if self.anchor.is_some() {
+            return Event::None;
+        }
+        let (cx, cy) = (screen.x + screen.width / 2, screen.y + screen.height / 2);
+        let r = match self.keyed {
+            Some(Keyed::Area(r)) => r,
+            _ if shift => Rect::new(cx, cy, 0, 0),
+            _ => return self.step_window(dx + dy),
+        };
+        let r = if shift {
+            let w = (r.width + dx * KEY_STEP).min(area.right() - r.x).max(0);
+            let h = (r.height + dy * KEY_STEP).min(area.bottom() - r.y).max(0);
+            Rect::new(r.x, r.y, w, h)
+        } else {
+            let x = (r.x + dx * KEY_STEP)
+                .min(area.right() - r.width)
+                .max(area.x);
+            let y = (r.y + dy * KEY_STEP)
+                .min(area.bottom() - r.height)
+                .max(area.y);
+            Rect::new(x, y, r.width, r.height)
+        };
+        self.keyed = Some(Keyed::Area(r));
+        Event::Redraw
+    }
+
+    /// Marks the next window (`by` 1) or the one before (-1), round the list.
+    fn step_window(&mut self, by: i32) -> Event {
+        let n = self.windows.len() as i32;
+        if self.app.is_some() || n == 0 || self.anchor.is_some() {
+            return Event::None;
+        }
+        let at = match self.keyed {
+            Some(Keyed::Window(i)) => (i as i32 + by).rem_euclid(n),
+            _ if by < 0 => n - 1,
+            _ => 0,
+        };
+        self.keyed = Some(Keyed::Window(at as usize));
+        Event::Redraw
+    }
+
+    /// Enter: what the keys marked, if it has an area.
+    fn take(&mut self) -> Event {
+        match self.selection() {
+            Some(r) if self.anchor.is_none() && !r.is_empty() => Event::Region(r),
+            _ => Event::None,
+        }
+    }
+
+    /// The rectangle between the anchor and the pointer while dragging, else what the keys
+    /// marked; the pointer's corner is exclusive, so a drag from (100, 100) to (300, 200) keeps
+    /// 200 x 100.
     pub fn selection(&self) -> Option<Rect> {
-        let (ax, ay) = self.anchor.filter(|_| self.dragging)?;
+        let Some((ax, ay)) = self.anchor.filter(|_| self.dragging) else {
+            return match self.keyed? {
+                Keyed::Window(i) => self.windows.get(i).copied(),
+                Keyed::Area(r) => Some(r),
+            };
+        };
         let (px, py) = self.pointer;
         Some(Rect::new(
             ax.min(px),
@@ -135,10 +232,17 @@ impl RegionSelect {
         ))
     }
 
-    pub fn pointer(&self) -> (i32, i32) {
-        self.pointer
+    /// Where the tips follow: the pointer, or the bottom right corner of what the keys marked.
+    pub fn spot(&self) -> (i32, i32) {
+        match self.selection() {
+            Some(r) if !self.dragging => (r.right() - 1, r.bottom() - 1),
+            _ => self.pointer,
+        }
     }
 }
+
+const V: u32 = b'v' as u32;
+const V_UPPER: u32 = b'V' as u32;
 
 /// Where everything goes, in the coordinates of `area`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -198,19 +302,31 @@ pub fn layout(
     Layout {
         dim: keep(dim),
         border: keep(border),
-        readout: Some(place_readout(m.pointer, (w, h), screen)),
+        readout: Some(place_readout(m.spot(), (w, h), screen)),
         mode,
     }
 }
 
-/// What the mode tip says: what a pick does now and that V switches, or who the screenshot is for.
+/// What the mode tip says: what a pick does now and that V switches, or who the screenshot is for,
+/// then a line naming the keys that pick.
 pub fn mode_text(m: &RegionSelect) -> String {
-    match (m.app.as_deref(), m.record) {
-        (Some(""), _) => tr!("regionselect-shot-app"),
-        (Some(app), _) => tr!("regionselect-shot-for", app = app),
-        (None, false) => tr!("regionselect-shot"),
-        (None, true) => tr!("regionselect-record"),
-    }
+    let v = shown_chord("V");
+    let (tab, shift, enter) = (
+        shown_chord("Tab"),
+        shown_chord("Shift"),
+        shown_chord("Enter"),
+    );
+    let (mode, keys) = match (m.app.as_deref(), m.record) {
+        (Some(""), _) => (tr!("regionselect-shot-app"), None),
+        (Some(app), _) => (tr!("regionselect-shot-for", app = app), None),
+        (None, false) => (tr!("regionselect-shot", v = v), Some(tab)),
+        (None, true) => (tr!("regionselect-record", v = v), Some(tab)),
+    };
+    let keys = match keys {
+        Some(tab) => tr!("regionselect-keys", tab = tab, shift = shift, enter = enter),
+        None => tr!("regionselect-keys-area", shift = shift, enter = enter),
+    };
+    format!("{mode}\n{keys}")
 }
 
 /// `MODE_TOP` below the top of `screen`, centred, kept inside it.
@@ -463,9 +579,134 @@ mod tests {
         let mut m = RegionSelect::for_app((0, 0), "Paint");
         assert_eq!(m.toggle_record(), Event::None);
         assert!(!m.records());
-        assert_eq!(mode_text(&m), "Screenshot for Paint: drag an area.");
+        assert_eq!(
+            mode_text(&m),
+            "Screenshot for Paint: drag an area.\n\
+             Or hold Shift and press the arrow keys to mark an area, then press Enter."
+        );
         let m = RegionSelect::for_app((0, 0), "");
         assert!(mode_text(&m).starts_with("Screenshot for an app:"));
+    }
+
+    const SCREEN: Rect = Rect::new(0, 0, 800, 600);
+    const WINDOWS: [Rect; 3] = [
+        Rect::new(10, 10, 200, 100),
+        Rect::new(300, 50, 400, 300),
+        Rect::new(500, 400, 100, 100),
+    ];
+
+    fn keyed(m: &mut RegionSelect, sym: u32, shift: bool) -> Event {
+        m.key(sym, shift, SCREEN, SCREEN)
+    }
+
+    #[test]
+    fn tab_and_the_arrows_step_round_the_windows_and_enter_takes_the_marked_one() {
+        let mut m = RegionSelect::new((0, 0), false).with_windows(WINDOWS.to_vec());
+        assert_eq!(keyed(&mut m, keysym::RETURN, false), Event::None);
+        assert_eq!(keyed(&mut m, keysym::TAB, false), Event::Redraw);
+        assert_eq!(m.selection(), Some(WINDOWS[0]));
+        keyed(&mut m, keysym::RIGHT, false);
+        assert_eq!(m.selection(), Some(WINDOWS[1]));
+        keyed(&mut m, keysym::DOWN, false);
+        keyed(&mut m, keysym::TAB, false);
+        assert_eq!(m.selection(), Some(WINDOWS[0]), "Tab wraps to the first");
+        keyed(&mut m, keysym::ISO_LEFT_TAB, true);
+        assert_eq!(
+            m.selection(),
+            Some(WINDOWS[2]),
+            "Shift+Tab wraps to the last"
+        );
+        keyed(&mut m, keysym::LEFT, false);
+        assert_eq!(m.selection(), Some(WINDOWS[1]));
+        assert_eq!(m.spot(), (699, 349), "the size tip follows the mark");
+        assert_eq!(
+            keyed(&mut m, keysym::KP_ENTER, false),
+            Event::Region(WINDOWS[1])
+        );
+        let mut m = RegionSelect::new((0, 0), false);
+        assert_eq!(keyed(&mut m, keysym::TAB, false), Event::None, "no windows");
+        assert_eq!(m.selection(), None);
+    }
+
+    #[test]
+    fn shift_arrows_size_an_area_from_the_screen_middle_and_the_arrows_move_it() {
+        let mut m = RegionSelect::new((0, 0), false).with_windows(WINDOWS.to_vec());
+        keyed(&mut m, keysym::TAB, false);
+        assert_eq!(keyed(&mut m, keysym::RIGHT, true), Event::Redraw);
+        assert_eq!(m.selection(), Some(Rect::new(400, 300, KEY_STEP, 0)));
+        assert_eq!(keyed(&mut m, keysym::RETURN, false), Event::None, "empty");
+        for _ in 0..3 {
+            keyed(&mut m, keysym::DOWN, true);
+        }
+        keyed(&mut m, keysym::UP, true);
+        keyed(&mut m, keysym::RIGHT, true);
+        assert_eq!(m.selection(), Some(Rect::new(400, 300, 20, 20)));
+        keyed(&mut m, keysym::LEFT, false);
+        keyed(&mut m, keysym::UP, false);
+        assert_eq!(m.selection(), Some(Rect::new(390, 290, 20, 20)));
+        keyed(&mut m, keysym::TAB, false);
+        assert_eq!(
+            m.selection(),
+            Some(WINDOWS[0]),
+            "Tab goes back to the windows"
+        );
+        keyed(&mut m, keysym::DOWN, true);
+        assert_eq!(
+            m.selection(),
+            Some(Rect::new(400, 300, 0, KEY_STEP)),
+            "a new area starts in the middle again"
+        );
+        assert_eq!(
+            keyed(&mut m, keysym::RETURN, false),
+            Event::None,
+            "an empty area takes nothing"
+        );
+        for _ in 0..50 {
+            keyed(&mut m, keysym::RIGHT, true);
+            keyed(&mut m, keysym::DOWN, true);
+        }
+        for _ in 0..5 {
+            keyed(&mut m, keysym::RIGHT, false);
+            keyed(&mut m, keysym::DOWN, false);
+        }
+        assert_eq!(
+            m.selection(),
+            Some(Rect::new(400, 300, 400, 300)),
+            "the area grows and moves only inside the screens"
+        );
+        for _ in 0..50 {
+            keyed(&mut m, keysym::LEFT, false);
+        }
+        assert_eq!(
+            keyed(&mut m, keysym::RETURN, false),
+            Event::Region(Rect::new(0, 300, 400, 300))
+        );
+    }
+
+    #[test]
+    fn an_apps_screenshot_steps_through_no_window_by_keys_but_takes_an_area() {
+        let mut m = RegionSelect::for_app((0, 0), "Paint").with_windows(WINDOWS.to_vec());
+        assert_eq!(keyed(&mut m, keysym::TAB, false), Event::None);
+        assert_eq!(keyed(&mut m, keysym::RIGHT, false), Event::None);
+        assert_eq!(m.selection(), None);
+        keyed(&mut m, keysym::RIGHT, true);
+        keyed(&mut m, keysym::DOWN, true);
+        assert_eq!(
+            keyed(&mut m, keysym::RETURN, false),
+            Event::Region(Rect::new(400, 300, KEY_STEP, KEY_STEP))
+        );
+    }
+
+    #[test]
+    fn escape_and_v_work_by_key_and_a_press_drops_the_keyed_mark() {
+        let mut m = RegionSelect::new((0, 0), false).with_windows(WINDOWS.to_vec());
+        assert_eq!(keyed(&mut m, b'v' as u32, false), Event::Redraw);
+        assert!(m.records());
+        keyed(&mut m, keysym::TAB, false);
+        m.press((5, 5));
+        assert_eq!(m.selection(), None);
+        assert_eq!(keyed(&mut m, keysym::TAB, false), Event::None, "while held");
+        assert_eq!(keyed(&mut m, keysym::ESCAPE, false), Event::Cancel);
     }
 
     #[test]
