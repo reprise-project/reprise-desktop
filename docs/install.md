@@ -194,7 +194,7 @@ Missing packages disable only their feature.
 - gvfs (with `gvfsd-fuse`, and `gio` from GLib for unmounting and browsing), for Connect to Server, Network Locations, and the Network place, plus `gvfs-smb` for SMB shares.
 - dnsmasq, for NetworkManager hotspot sharing.
 - curl, for naming a new Internet shortcut after its page's title (it reads the page's first 8 KB, waiting at most 3 seconds) and for firmware downloads with fwupd.
-- NetworkManager VPN plugins (such as `networkmanager-openvpn`), for importing and running VPNs; each plugin's auth dialog supplies the rows of a VPN's password box. WireGuard needs no plugin.
+- NetworkManager VPN plugins (such as `networkmanager-openvpn`, `network-manager-openvpn` on Ubuntu), for importing and running VPNs; each plugin's auth dialog supplies the rows of a VPN's password box. WireGuard needs no plugin.
 
 **Printing, updates and accounts**
 
@@ -214,7 +214,7 @@ Missing packages disable only their feature.
 - **gnome-keyring** (or another Secret Service): Saved passwords, Secret portal, share passwords, and remembered network keys and passwords. Password logins and the lock screen unlock it. Under autologin, create the keyring once with `gnome-keyring-daemon --unlock` (type password, press Ctrl+D) or one password login. A Wi-Fi network whose key is in the keyring connects once the keyring unlocks; one joined while the keyring is locked keeps its key in its root-only profile.
 - **kwallet-pam:** KWallet unlock at login via `pam_kwallet5` and `pam_kwallet_init`. Name the wallet `kdewallet`, use the login password, and use Blowfish encryption.
 - **fprintd:** Lock screen fingerprints via `reprise-fingerprint` (User Accounts > Fingerprints). Add `pam_fprintd` to `/etc/pam.d/polkit-1` for admin prompts.
-- **geoclue:** Location access and automatic time zone. `/etc/geoclue/conf.d/90-reprise.conf` registers Reprise as its agent.
+- **geoclue** (`geoclue-2.0` on Ubuntu): Location access and automatic time zone. `/etc/geoclue/conf.d/90-reprise.conf` registers Reprise as its agent.
 - **dconf (`dconf-cli` on Ubuntu):** GNOME settings in Import from Another Desktop, which names the package when it is missing. Ubuntu's `.deb` recommends it.
 
 **Portals and toolkits**
@@ -223,6 +223,7 @@ Missing packages disable only their feature.
 - xdg-desktop-portal-wlr, for screen sharing and screenshot fallback.
 - xdg-desktop-portal-gtk, for GTK3 printing.
 - gnome-themes-extra, for the GTK3 dark theme.
+- Qt's desktop portal platform theme, for Reprise's file dialog and dark scheme in Qt programs (`[toolkits] qt_platform_theme = "auto"`). `qt6-base` and `qt5-base` carry it on Arch. On Ubuntu it is `qt6-xdgdesktopportal-platformtheme`, which the `.deb` recommends, and `qt5-xdgdesktopportal-platformtheme`.
 - qt6ct or qt5ct, for Qt colours (`[toolkits] qt_platform_theme = "reprise"`).
 
 **Input, text and files**
@@ -234,7 +235,7 @@ Missing packages disable only their feature.
 - **CJK fonts:** Noto Sans CJK (or similar) for CJK text. Add WenQuanYi Bitmap Song (Chinese), Shinonome (Japanese) and Baekmuk (Korean) bitmap fonts for crisp CJK text with `antialias = false`; without one, kana and Hangul draw smoothed. On Debian and Ubuntu they are `xfonts-wqy`, `xfonts-shinonome` and `xfonts-baekmuk`. The packages install a system-wide fontconfig rule, `/usr/share/fontconfig/conf.avail/64-reprise-cjk.conf`, linked into `/etc/fonts/conf.d`: in every program, text asked for in Japanese, Korean or Chinese (`lang` `ja`, `ko`, `zh-cn`, `zh-sg`, `zh-tw`, `zh-hk` or `zh-mo`) prefers Noto Sans CJK JP, KR, SC, TC or HK for `sans-serif`, Noto Serif CJK for `serif` and Noto Sans Mono CJK for `monospace`, when that face is installed. Rules in `~/.config/fontconfig` still come first. On Arch, removing the link turns it off and upgrades leave it off. On Debian and Ubuntu the link belongs to the package, so an upgrade puts a removed link back; divert it instead: `sudo dpkg-divert --local --rename --divert /etc/fonts/conf.d/64-reprise-cjk.conf.off --add /etc/fonts/conf.d/64-reprise-cjk.conf`.
 - **Colour emoji font:** Noto Color Emoji (or similar) for colour emoji in text and the emoji picker.
 - **shared-mime-info:** File types and icons.
-- **xdg-utils and libarchive:** Web links, Explorer archives and compressed folders, network sign-in pages, and Send To > Mail Recipient (`xdg-email`). Also handles Send by Email attachments outside Thunderbird and Evolution.
+- **xdg-utils and libarchive** (`libarchive-tools` on Ubuntu): Web links, Explorer archives and compressed folders, network sign-in pages, and Send To > Mail Recipient (`xdg-email`). Also handles Send by Email attachments outside Thunderbird and Evolution.
 - **plocate or fd:** File search in the launcher and Explorer. With both, `fd` adds files changed since the last `updatedb`.
 - **localsearch:** Full-text search in the launcher and Start menu (enable in Settings > Search).
 - **evolution-data-server:** Calendar events under the clock from GNOME Calendar, Evolution, or GNOME Online Accounts.

@@ -50,7 +50,8 @@ extract-not-a-folder = it holds the folder { $folder }, which is not a folder he
 extract-kept = { $why } Some of its entries stay in place, and the rest in { $folder }.
 extract-no-folder = it has no folder
 extract-no-output = bsdtar gave no output
-extract-no-bsdtar = bsdtar cannot start ({ $why }); is libarchive installed?
+# $package is the system package with bsdtar ("libarchive").
+extract-no-bsdtar = bsdtar cannot start ({ $why }); is { $package } installed?
 # $why is the first entry's reason; $others counts the entries that failed after it.
 extract-and-others =
     { $others ->

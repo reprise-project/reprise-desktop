@@ -85,7 +85,10 @@ impl Blocked {
 
     pub fn note(self) -> String {
         match self {
-            Blocked::NoGeoclue => tr!("blocked-no-geoclue"),
+            Blocked::NoGeoclue => tr!(
+                "blocked-no-geoclue",
+                package = reprisefs::sysinfo::family().pick("geoclue", "geoclue-2.0")
+            ),
             Blocked::LocationOff => tr!("blocked-location-off"),
             Blocked::NotAllowed => tr!("blocked-not-allowed"),
         }

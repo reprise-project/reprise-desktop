@@ -1483,8 +1483,14 @@ pub(crate) fn spawn_io(
     }
     cmd.args(&argv[1..]).stdin(stdin).stdout(stdout);
     cmd.stderr(Stdio::piped());
-    cmd.spawn()
-        .map_err(|e| Failure::Tool(tr!("extract-no-bsdtar", why = e.to_string())))
+    cmd.spawn().map_err(|e| {
+        let package = crate::sysinfo::family().pick("libarchive", "libarchive-tools");
+        Failure::Tool(tr!(
+            "extract-no-bsdtar",
+            why = e.to_string(),
+            package = package
+        ))
+    })
 }
 
 /// The longest line [`lines`] takes: an output with a longer one is no listing.

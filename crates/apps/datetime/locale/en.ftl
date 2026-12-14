@@ -24,7 +24,8 @@ zone-time = { $time } (UTC{ $offset })
 # A row of the time zone list: $zone is the zone's name ("America/New York"), $offset its offset from UTC ("-04:00").
 zone-row = { $zone } (UTC{ $offset })
 # Under "Set time zone automatically" while it cannot be turned on.
-blocked-no-geoclue = Install geoclue, the location service, first.
+# $package is the system package of the location service ("geoclue").
+blocked-no-geoclue = Install { $package }, the location service, first.
 blocked-location-off = Turn on Location in Settings > Privacy first.
 blocked-not-allowed = Ask an administrator to allow time zone changes.
 

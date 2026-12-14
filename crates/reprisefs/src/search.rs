@@ -56,6 +56,9 @@ pub enum Engine {
 const PSEUDO_DIRS: [&str; 4] = ["/dev", "/proc", "/run", "/sys"];
 /// Where udisks mounts removable drives: searched though /run is not.
 const RUN_MEDIA: &str = "/run/media";
+/// The folder in home where snaps keep each program's own data. It is not hidden, but a search
+/// treats it as hidden.
+const SNAP_DATA: &str = "snap";
 
 /// Trees a [`Filter`] with `system` off leaves out.
 pub const SYSTEM_DIRS: [&str; 14] = [
@@ -141,6 +144,8 @@ pub struct Query {
     pub limit: usize,
     pub budget: Duration,
     pub filter: Filter,
+    /// The home folder, whose [`SNAP_DATA`] the search leaves out with the hidden entries.
+    pub home: Option<PathBuf>,
 }
 
 impl Query {
@@ -153,6 +158,7 @@ impl Query {
             limit: 200,
             budget: Duration::from_millis(300),
             filter: Filter::default(),
+            home: Some(home.to_path_buf()),
         }
     }
 
@@ -164,6 +170,7 @@ impl Query {
             limit: 2000,
             budget: Duration::from_secs(10),
             filter: Filter::default(),
+            home: std::env::var_os("HOME").map(PathBuf::from),
         }
     }
 }
@@ -295,7 +302,8 @@ fn fd_argv(bin: &Path, q: &Query, within: Option<u64>, mounts: &[u8]) -> Vec<OsS
         v.push("--changed-within".into());
         v.push(format!("{secs}s").into());
     }
-    for rel in fd_skips(&q.root, mounts) {
+    let snaps = snap_data(q).and_then(|d| d.strip_prefix(&q.root).ok().map(Path::to_path_buf));
+    for rel in fd_skips(&q.root, mounts).into_iter().chain(snaps) {
         v.push("--exclude".into());
         // fd anchors a leading `/` at the root it walks.
         v.push(format!("/{}", exclude_glob(&rel)).into());
@@ -322,6 +330,9 @@ pub fn keep(q: &Query, path: &Path) -> bool {
         return false;
     }
     if pseudo_below(&q.root).any(|d| path.starts_with(d)) && !path.starts_with(RUN_MEDIA) {
+        return false;
+    }
+    if snap_data(q).is_some_and(|d| path.starts_with(d)) {
         return false;
     }
     let mut depth = 0;
@@ -354,6 +365,13 @@ fn listed_below(
         dir.push(c);
     }
     false
+}
+
+/// The home folder's [`SNAP_DATA`] when hidden entries are left out and it lies strictly below
+/// the root: a search from inside it still walks it.
+fn snap_data(q: &Query) -> Option<PathBuf> {
+    let dir = q.home.as_ref()?.join(SNAP_DATA);
+    (!q.filter.hidden && dir.starts_with(&q.root) && dir != q.root).then_some(dir)
 }
 
 /// [`PSEUDO_DIRS`] strictly below `root`.
@@ -849,6 +867,7 @@ mod tests {
             limit: 100,
             budget: Duration::from_secs(5),
             filter: Filter::default(),
+            home: None,
         }
     }
 
@@ -1258,6 +1277,43 @@ u@h:/ /home/u nfs rw 0 0
             &q("/home/u/.local", None),
             Path::new("/home/u/.local/note")
         ));
+    }
+
+    #[test]
+    fn snap_data_in_home_is_left_out_like_a_hidden_folder() {
+        let home = Query {
+            home: Some("/home/u".into()),
+            ..q("/home/u", None)
+        };
+        let chromium = Path::new("/home/u/snap/chromium/common/chromium/notes");
+        assert!(!keep(&home, chromium));
+        assert!(keep(&home, Path::new("/home/u/Docs/snap/notes")));
+        let fd = fd_argv(Path::new("fd"), &home, None, b"");
+        assert!(fd.windows(2).any(|w| w == ["--exclude", "/snap"]));
+        let from_root = Query {
+            root: "/".into(),
+            ..home.clone()
+        };
+        assert!(!keep(&from_root, chromium));
+        let fd = fd_argv(Path::new("fd"), &from_root, None, b"");
+        assert!(fd.windows(2).any(|w| w == ["--exclude", "/home/u/snap"]));
+        let hidden = Query {
+            filter: Filter {
+                hidden: true,
+                ..Filter::default()
+            },
+            ..home.clone()
+        };
+        assert!(keep(&hidden, chromium), "hidden entries asked for");
+        for root in ["/home/u/snap", "/home/u/snap/chromium"] {
+            let inside = Query {
+                root: root.into(),
+                ..home.clone()
+            };
+            assert!(keep(&inside, chromium), "a search from {root}");
+            let fd = fd_argv(Path::new("fd"), &inside, None, b"");
+            assert!(!fd.iter().any(|a| a == "--exclude"), "a search from {root}");
+        }
     }
 
     #[test]
