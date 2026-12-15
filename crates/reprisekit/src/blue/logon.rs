@@ -10,9 +10,10 @@ use crate::art::{logo, userpic};
 use crate::blue::Tone;
 use crate::blue::powerpanel::{self, Glaze, Hue, Mark, RIM, TileState, glaze, title_text};
 use crate::blue::scheme::Scheme;
+use crate::cues::Cues;
 use crate::logon::{
-    Change, Logon, LogonLayout, Notes, Part, Plan, Screen, Show, Slice, UserNote, Window, media,
-    message_lines, text as strings,
+    Change, Logon, LogonLayout, Notes, Part, Plan, Screen, Show, Slice, UserNote, Window,
+    fitted_label, media, message_lines, text as strings,
 };
 use crate::paint::{self, Paint, draw_edit};
 use crate::pointer::Interaction;
@@ -586,6 +587,15 @@ impl Pen<'_> {
         );
     }
 
+    /// `label` in design rect `r`, cut to fit on its words, its access key underlined while
+    /// `keys`.
+    fn label(&self, c: &mut Canvas, r: Rect, label: &str, keys: bool) {
+        let r = self.at(r);
+        let (with, marked) = fitted_label(self.text, label, r.width, self.px);
+        let marked = Cues { focus: false, keys }.label(&marked);
+        with.draw_marked(c, r, &marked, false, self.ink, Align::Left, self.px, self.s);
+    }
+
     /// `text` in `with` in device rect `r`.
     #[expect(clippy::too_many_arguments)]
     fn put(
@@ -745,7 +755,6 @@ fn draw_column(
     k: Lines,
     pen: &Pen,
 ) {
-    let px = pen.px;
     for (i, r) in l.parts.iter().filter_map(|&(p, r)| match p {
         Part::Tile(i) => Some((i, r)),
         _ => None,
@@ -756,8 +765,7 @@ fn draw_column(
         && let Some(name) = l.rect(Part::Name)
     {
         let label = Rect::new(name.x, name.y - k.line, name.width, k.line);
-        let words = split_mnemonic(&strings::user_name()).0;
-        pen.line(c, label, &words, false, px, Align::Left);
+        pen.label(c, label, &strings::user_name(), m.underlined);
         draw_field(c, m, theme, sc, Part::Name, name, pen);
     }
     if let Some(field) = l.rect(Part::Password) {
@@ -1028,12 +1036,12 @@ fn draw_password_row(
     let px = pen.px;
     let right = row_right(m, l, field);
     if m.screen == Screen::Typed {
-        let label = m.prompt.as_ref().map_or_else(
-            || split_mnemonic(&strings::password()).0,
-            |q| q.text.clone(),
-        );
         let r = Rect::new(field.x, field.y - k.line, right - field.x, k.line);
-        pen.line(c, r, &label, false, px, Align::Left);
+        match &m.prompt {
+            // The conversation's text has no access keys: an `&` in it is drawn as is.
+            Some(q) => pen.line(c, r, &q.text, false, px, Align::Left),
+            None => pen.label(c, r, &strings::password(), m.underlined),
+        }
     }
     draw_field(c, m, theme, sc, Part::Password, field, pen);
     if let Some(go_at) = l.rect(Part::Submit) {

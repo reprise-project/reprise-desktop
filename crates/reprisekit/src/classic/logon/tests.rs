@@ -286,21 +286,49 @@ fn busy_says_verifying_on_the_first_free_message_line() {
     assert_eq!(inked(&caps), [true, true], "under the Caps Lock notice");
 }
 
+/// Device pixels that differ between `a` and `b`, which are the same size.
+fn differing(a: &Canvas, b: &Canvas) -> Vec<(i32, i32)> {
+    let (w, h) = (a.width as i32, a.height as i32);
+    (0..h)
+        .flat_map(|y| (0..w).map(move |x| (x, y)))
+        .filter(|&(x, y)| a.get(x, y) != b.get(x, y))
+        .collect()
+}
+
 #[test]
-fn a_label_is_cut_on_its_words_without_the_access_key_marker() {
+fn alt_underlines_the_user_name_and_password_labels_and_no_button() {
     crate::pins::fonts();
-    let theme = Theme::default();
-    let text = TextRenderer::load(&theme.fonts);
-    let px = theme.fonts.size_px;
-    let width = text.measure("Password:", false, px);
-    assert!(text.cuts("&Password:", width, false, px));
-    assert_eq!(fitted_label(&text, "&Password:", width, px).1, "&Password:");
-    let cut = fitted_label(&text, "&Password:", width - 1, px).1;
+    for s in [1, 2] {
+        let mut m = Logon::new(Interface::Classic, Vec::new(), false, Some("alice"));
+        let (plain, l, _) = drawn(&m, s);
+        m.key(crate::logon::LogonKey::Alt);
+        let (cued, _, _) = drawn(&m, s);
+        let changed = differing(&plain, &cued);
+        for part in [Part::Name, Part::Password] {
+            let f = l.rect(part).unwrap().scaled(s);
+            assert!(
+                changed.iter().any(|&(_, y)| y >= f.y && y < f.bottom()),
+                "{part:?}'s label is underlined at {s}"
+            );
+        }
+        let (name, password) = (l.rect(Part::Name).unwrap(), l.rect(Part::Password).unwrap());
+        let rows = Rect::new(0, name.y, name.x, password.bottom() - name.y).scaled(s);
+        assert!(
+            changed.iter().all(|&(x, y)| rows.contains(x, y)),
+            "only the labels change at {s}"
+        );
+    }
+    let mut lock = locked_states().remove(0).1;
+    let (plain, _, _) = drawn(&lock, 1);
+    lock.key(crate::logon::LogonKey::Alt);
+    let (cued, l, _) = drawn(&lock, 1);
+    let password = l.rect(Part::Password).unwrap();
     assert!(
-        cut.starts_with("&P") && cut.ends_with("..."),
-        "a cut label keeps its key: {cut:?}"
+        differing(&plain, &cued)
+            .iter()
+            .all(|&(_, y)| y >= password.y && y < password.bottom()),
+        "the lock underlines Password: alone, not its fixed User name: or Switch User"
     );
-    assert_eq!(fitted_label(&text, "A&&&B", 1000, px).1, "A&&&B");
 }
 
 #[test]

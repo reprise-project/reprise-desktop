@@ -169,6 +169,8 @@ pub enum Typed {
     Text(KeyText),
     /// Alt with a letter, lowercase.
     Access(char),
+    /// Alt alone.
+    Alt,
     PowerKey,
 }
 
@@ -191,6 +193,10 @@ pub fn decode_with(
     code: Keycode,
 ) -> Option<Typed> {
     let (v, _) = (host.view)(state)?;
+    let syms = xkb.key_get_syms(code);
+    if (syms.iter()).any(|s| matches!(s.raw(), keys::KEY_Alt_L | keys::KEY_Alt_R)) {
+        return Some(Typed::Alt);
+    }
     // A chord neither starts nor ends a sequence, so it never types a composed character.
     let fed = match v.compose.as_mut() {
         Some(c) if !(mods.alt || mods.ctrl || mods.logo) => c.feed(xkb.key_get_one_sym(code).raw()),
@@ -201,7 +207,7 @@ pub fn decode_with(
         Fed::Composed(t) => return Some(Typed::Text(t)),
         Fed::Plain => {}
     }
-    for sym in xkb.key_get_syms(code) {
+    for sym in syms {
         return Some(match sym.raw() {
             keys::KEY_Return | keys::KEY_KP_Enter => Typed::Enter,
             keys::KEY_Escape => Typed::Escape,
@@ -260,6 +266,7 @@ pub fn key(state: &mut State, host: &Host, typed: Option<Typed>) {
         Typed::Edit(k) => m.key(LogonKey::Edit(k.clone())),
         Typed::Text(text) => m.key(LogonKey::Text(text.as_str())),
         Typed::Access(k) => m.key(LogonKey::Access(*k)),
+        Typed::Alt => m.key(LogonKey::Alt),
     };
     act(state, host, action);
     update(state, host);

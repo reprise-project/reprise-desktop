@@ -7,7 +7,9 @@ use crate::art::logo;
 use crate::classic::indicator;
 use crate::classic::widgets::{self, BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
 use crate::icon::ICON_SIZE;
-use crate::logon::{Logon, LogonLayout, Notes, Part, media, message_lines, text as strings};
+use crate::logon::{
+    Logon, LogonLayout, Notes, Part, fitted_label, media, message_lines, text as strings,
+};
 use crate::paint::Paint;
 use crate::pointer::Interaction;
 use crate::raster::{Canvas, EdgeStyle, Rect};
@@ -223,33 +225,6 @@ pub fn live(theme: &Theme, l: &LogonLayout) -> Vec<Rect> {
         .collect()
 }
 
-/// `label` cut to `width` on its words alone, with its access key's marker put back while the
-/// key survives the cut, and the renderer pinned to the cut's language.
-fn fitted_label<'r>(
-    text: &'r TextRenderer,
-    label: &str,
-    width: i32,
-    px: u32,
-) -> (&'r TextRenderer, String) {
-    let (words, key) = split_mnemonic(label);
-    let cut = text.ellipsize(&words, width, false, px);
-    let kept = match *cut.text == *words {
-        true => usize::MAX,
-        false => cut.text.chars().count().saturating_sub("...".len()),
-    };
-    let mut marked = String::with_capacity(label.len());
-    for (i, ch) in cut.text.chars().enumerate() {
-        if key == Some(i) && i < kept {
-            marked.push('&');
-        }
-        if ch == '&' {
-            marked.push('&');
-        }
-        marked.push(ch);
-    }
-    (text.pinned(cut.lang), marked)
-}
-
 /// `c` covers `l.output` at scale `s`; `theme` is the output's (`Theme::scaled(s)`) and `text`
 /// its renderer.
 pub fn draw(
@@ -265,7 +240,11 @@ pub fn draw(
     let o = l.output;
     let at = |r: Rect| Rect::new(r.x - o.x, r.y - o.y, r.width, r.height).scaled(s);
     let px = theme.fonts.size_px * s as u32 / theme.scale.max(1) as u32;
-    let p = Paint { s, ..theme.paint() };
+    let p = Paint {
+        s,
+        access_keys: theme.access_keys || m.underlined,
+        ..theme.paint()
+    };
     let cs = &theme.colors;
     draw_chrome(c, &g.chrome, &m.title(), m.over_picture, theme, text, o, s);
 
@@ -344,6 +323,11 @@ pub fn draw(
         }
         _ => Part::Submit,
     };
+    // No Alt chord presses a button, so their access keys stay hidden.
+    let buttons = Paint {
+        access_keys: false,
+        ..p
+    };
     for (part, caption) in [
         (Part::Submit, strings::ok()),
         (Part::Cancel, strings::cancel()),
@@ -359,7 +343,7 @@ pub fn draw(
             text,
             &p,
             at(r),
-            &p.label(&caption),
+            &buttons.label(&caption),
             enabled && part == default,
             m.lit == Some((part, Interaction::Pressed)),
             enabled,

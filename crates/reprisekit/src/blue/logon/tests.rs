@@ -557,6 +557,36 @@ fn column_is_how_many_tiles_the_output_shows() {
 }
 
 #[test]
+fn alt_underlines_the_typed_screens_labels() {
+    crate::pins::fonts();
+    for s in [1, 2] {
+        let mut m = Logon::new(Interface::Blue, Vec::new(), false, None);
+        let (plain, l) = drawn(&m, Variant::Blue, s);
+        m.key(LogonKey::Alt);
+        let (cued, _) = drawn(&m, Variant::Blue, s);
+        let changed: Vec<(i32, i32)> = (0..plain.height as i32)
+            .flat_map(|y| (0..plain.width as i32).map(move |x| (x, y)))
+            .filter(|&(x, y)| plain.get(x, y) != cued.get(x, y))
+            .collect();
+        let line = lines(blue_theme(Variant::Blue).text).line;
+        let labels = [Part::Name, Part::Password].map(|part| {
+            let f = l.rect(part).unwrap();
+            Rect::new(f.x, f.y - line, f.width, line).scaled(s)
+        });
+        for (part, r) in [Part::Name, Part::Password].iter().zip(labels) {
+            assert!(
+                changed.iter().any(|&(x, y)| r.contains(x, y)),
+                "{part:?}'s label is underlined at {s}"
+            );
+        }
+        assert!(
+            (changed.iter()).all(|&(x, y)| labels.iter().any(|r| r.contains(x, y))),
+            "only the labels change at {s}"
+        );
+    }
+}
+
+#[test]
 fn caps_lock_goes_under_the_field_on_both_screens() {
     for m in [states().remove(2).1, states().remove(5).1] {
         let (off, l) = drawn(&m, Variant::Blue, 1);
