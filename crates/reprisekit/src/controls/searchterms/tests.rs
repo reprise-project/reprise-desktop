@@ -103,6 +103,18 @@ fn escape_in_an_empty_box_goes_on_past_the_list() {
     let (mut t, mut edit) = typed("");
     assert!(t.list.is_open());
     assert!(!t.key(&mut edit, &form::Key::Escape));
+    let (mut t, mut edit) = typed("");
+    t.key(&mut edit, &form::Key::Down);
+    assert!(
+        t.key(&mut edit, &form::Key::Escape) && !t.list.is_open(),
+        "with a row Down lit, Escape closes the list"
+    );
+    let (mut t, mut edit) = typed("");
+    t.hover(Some(0));
+    assert!(
+        !t.key(&mut edit, &form::Key::Escape),
+        "a row the pointer lit leaves Escape to the box"
+    );
     let (mut t, mut edit) = typed("beach ");
     assert!(
         t.key(&mut edit, &form::Key::Escape) && !t.list.is_open(),

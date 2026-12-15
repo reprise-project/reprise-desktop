@@ -62,6 +62,11 @@ impl DropList {
         self.hot
     }
 
+    /// Whether Up or Down lit the highlighted row, as opposed to the pointer.
+    pub fn key_lit(&self) -> bool {
+        self.hot.is_some() && !self.pointer
+    }
+
     /// Closes the list: no rows, nothing lit, and a list opened again hangs under its field.
     pub fn clear(&mut self) {
         let (hosted, min_width) = (self.hosted, self.min_width);

@@ -786,7 +786,7 @@ impl History {
             },
             Hit::List(h) => {
                 let by = h.bar().map_or(0, |b| self.bar.press(b, self.page as _));
-                if self.list.scroll(by as i32, self.page) {
+                if self.scroll_list(by as i32) {
                     Event::Redraw
                 } else {
                     Event::None
@@ -818,6 +818,7 @@ impl History {
         let top = grouplist::top_at(&self.list, &ll, y, grab);
         let moved = top != self.list.top;
         self.list.top = top;
+        self.keep_focus();
         moved
     }
 
@@ -825,7 +826,7 @@ impl History {
     /// list moved.
     pub fn tick(&mut self, now: Instant) -> bool {
         let rows = self.bar.tick(now) as i32;
-        rows != 0 && self.list.scroll(rows, self.page)
+        rows != 0 && self.scroll_list(rows)
     }
 
     /// The pointer moved onto `hit` while holding a part, which draws
@@ -877,7 +878,15 @@ impl History {
 
     pub fn scroll(&mut self, rows: i64) -> bool {
         let rows = rows.clamp(i32::MIN.into(), i32::MAX.into()) as i32;
-        self.list.scroll(rows, self.page)
+        self.scroll_list(rows)
+    }
+
+    /// Scrolls the list by `rows`; an action button scrolled out of view gives the keyboard back
+    /// to the list.
+    fn scroll_list(&mut self, rows: i32) -> bool {
+        let moved = self.list.scroll(rows, self.page);
+        self.keep_focus();
+        moved
     }
 
     /// The pointer moved onto `hit` without a button held, `None` off the panel: a notification
@@ -2622,6 +2631,11 @@ mod tests {
             "in view, Tab reaches its buttons"
         );
         assert!(h.scroll(3), "the wheel scrolls the row away");
+        assert_eq!(
+            h.focus(),
+            Stop::List,
+            "the list takes the keyboard back as the row scrolls away"
+        );
         assert_eq!(
             h.key(Key::Enter),
             Event::Invoke(4),
