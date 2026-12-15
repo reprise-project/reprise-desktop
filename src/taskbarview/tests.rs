@@ -680,6 +680,36 @@ mod per_bar {
     }
 
     #[test]
+    fn on_one_display_lock_mode_keeps_the_console_bar_and_bars_the_remote_primary() {
+        let (mut h, _c, _t) = two_outputs("[taskbar]\nall_displays = false");
+        let one = output(&h, "TEST-1");
+        let area = h.state.usable_area(Some(&one));
+        assert!(area.height < 768, "TEST-1 keeps its bar");
+        let mut portal = h.connect_portal();
+        let lock = portal.lock_screen();
+        lock.set_layout(&[(0, 0, 1280, 720, 100), (1280, 0, 1280, 720, 100)]);
+        h.roundtrip(&mut portal);
+        h.dispatch();
+        assert!(crate::console::remote_side(&h.state));
+        let remotes = crate::virtualout::remote_outputs(&h.state);
+        assert_eq!(remotes.len(), 2);
+        assert_eq!(bar_outputs(&h), ["TEST-1".to_string(), remotes[0].name()]);
+        assert_eq!(
+            h.state.usable_area(Some(&one)),
+            area,
+            "TEST-1's work area stays"
+        );
+        let two = output(&h, "TEST-2");
+        let bar = |o: &smithay::output::Output| h.state.bar_for(o).map(|b| b.output.name());
+        assert_eq!(
+            bar(&remotes[1]),
+            Some(remotes[0].name()),
+            "the remote side's bar"
+        );
+        assert_eq!(bar(&two), Some("TEST-1".into()), "the console's bar");
+    }
+
+    #[test]
     fn retitling_a_window_on_another_desktop_asks_no_frame() {
         let (mut h, mut c, t) = two_outputs("[workspaces]\ncount = 2");
         h.state.move_to_desktop(&[t.id], 1);

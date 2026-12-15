@@ -831,22 +831,30 @@ impl State {
     }
 
     /// Whether `output` shows a taskbar: every output does, or with `[taskbar] all_displays` off
-    /// the primary alone.
+    /// the primary of its side alone, the computer's own or the remote one in lock mode.
     pub(crate) fn has_bar(&self, output: &Output) -> bool {
         if self.config.taskbar.all_displays {
             return true;
         }
-        let primary = self.first_output();
+        let primary = match crate::virtualout::is_remote(output) {
+            true => self.remote_primary(),
+            false => self.console_primary(),
+        };
         primary.as_ref().map(|p| self.copy_source(p).unwrap_or(p)) == Some(output)
     }
 
-    /// The bar on `output`, else with one bar on the primary alone that one.
+    /// The bar on `output`, else with one bar per side the one on `output`'s side, else the first.
     pub(crate) fn bar_for(&self, output: &Output) -> Option<&Bar> {
-        (self.bars.iter().find(|b| b.output == *output)).or_else(|| {
-            self.bars
-                .first()
-                .filter(|_| !self.config.taskbar.all_displays)
-        })
+        if let Some(b) = self.bars.iter().find(|b| b.output == *output) {
+            return Some(b);
+        }
+        if self.config.taskbar.all_displays {
+            return None;
+        }
+        let remote = crate::virtualout::is_remote(output);
+        (self.bars.iter())
+            .find(|b| crate::virtualout::is_remote(&b.output) == remote)
+            .or_else(|| self.bars.first())
     }
 
     fn bar_at(&self, output: &Output, hidden: f32) -> BarPlacement {
