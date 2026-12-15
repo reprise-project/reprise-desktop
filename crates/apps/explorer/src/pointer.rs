@@ -280,6 +280,9 @@ impl Explorer {
 
         self.sync_menus();
         let lay = self.layout(ctx);
+        if let Some(reply) = self.terms_press(x, y, ctx) {
+            return reply;
+        }
         if let Some(reply) = self.address_press_outside(x, y, ctx) {
             return reply;
         }
@@ -1023,6 +1026,15 @@ impl Explorer {
             self.bar.motion(x, y, &ml, &ctx.text, &m, px);
             return Reply::redraw();
         }
+        // The terms list lights the row under the pointer, and nothing under the list lights.
+        let (on_terms, terms_lit) = self.terms_hover(x, y, ctx);
+        if on_terms {
+            return if terms_lit {
+                Reply::redraw()
+            } else {
+                Reply::none()
+            };
+        }
         // The open list lights the row under the pointer, and nothing else lights under it.
         if self.address.combo.open.is_some() {
             let lit = self.address_layout(ctx).is_some_and(|al| {
@@ -1031,7 +1043,7 @@ impl Explorer {
             });
             return if lit { Reply::redraw() } else { Reply::none() };
         }
-        let mut dirty = false;
+        let mut dirty = terms_lit;
         // The completion list lights the row under the pointer, and nothing under that row lights.
         if self.address.combo.completing()
             && let Some(al) = self.address_layout(ctx)

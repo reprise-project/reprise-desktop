@@ -1621,7 +1621,7 @@ fn an_editable_combos_completion_reads_out_its_rows_and_draws_unless_hosted() {
     canvas.fill_rect(canvas.bounds(), face);
     draw_completion(&c, &mut canvas, &text, &theme.paint(), &lay, 11);
     assert_eq!(canvas.get(x, y), theme.colors.window.argb(), "the list");
-    c.complete.as_mut().expect("a completion").hosted = true;
+    c.complete.as_mut().expect("a completion").list.hosted = true;
     canvas.fill_rect(canvas.bounds(), face);
     draw_completion(&c, &mut canvas, &text, &theme.paint(), &lay, 11);
     assert_eq!(canvas.get(x, y), face.argb(), "a host draws it on a popup");

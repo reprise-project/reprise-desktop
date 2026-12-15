@@ -41,6 +41,7 @@ use reprisefs::launcher::Launcher;
 use reprisefs::listing::Item;
 use reprisekit::access::{ROOT, Tree};
 use reprisekit::classic::widgets::FIELD_PAD;
+use reprisekit::controls::droplist;
 use reprisekit::controls::hosted::Chain;
 use reprisekit::controls::metrics::ControlMetrics;
 use reprisekit::icontheme::IconCache;
@@ -667,6 +668,9 @@ pub fn access(ex: &Explorer, tree: &mut Tree, ctx: &Ctx) {
     }
     let search = search_field(ex, ctx)
         .map(|r| searchfield::access(&ex.navrow.search, r, &ctx.text, px, tree, ROOT, "search"));
+    if let (Some(node), Some(l)) = (search, ex.terms_layout(ctx)) {
+        droplist::access(&ex.terms.list, &l, tree, node);
+    }
     let mut address = None;
     if let Some(r) = lay.address {
         let al = addressbar::layout(&ex.address, &ctx.text, px, r, &ctx.theme.controls());
@@ -737,6 +741,9 @@ fn access_shell(ex: &Explorer, tree: &mut Tree, ctx: &Ctx, sl: &ShellLayout) {
     let (nr, row) = (&ex.navrow, sl.navrow());
     let nodes = navrow::access(nr, &row, field, &ctx.text, px, &cm, tree, ROOT);
     let (address, search) = (nodes.address, nodes.search);
+    if let Some(l) = ex.terms_layout(ctx) {
+        droplist::access(&ex.terms.list, &l, tree, search);
+    }
     let cl = ex.cmdbar_layout(sl.command, ctx);
     let commands = commandbar::access(&ex.cmdbar, &cl, tree, ROOT, "commandbar");
     ex.access_tabs(tree, ctx);

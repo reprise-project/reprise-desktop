@@ -1,5 +1,6 @@
 //! The toolbar's Search field. As it is typed in, the folder shown narrows to the names holding
-//! its text once the text has held still [`NARROW_AFTER`]; an emptied field shows the whole
+//! its text, and the items its terms admit ([`reprisefs::search::terms`]), once the text has held
+//! still [`NARROW_AFTER`]; an emptied field shows the whole
 //! folder at once. The narrowing filters the folder's last listing in memory, so typing reads
 //! nothing; an item New makes stays shown until its name's edit ends. A narrowing that leaves
 //! nothing says so and points at Enter. Enter runs [`reprisefs::search`] rooted at the folder
@@ -7,16 +8,22 @@
 //! the view until the field is emptied, Escape, Back or a navigation, each of which empties the
 //! field. A refresh searches again for the same text. New over results ends the search: the item
 //! is made in the folder's listing, where its rename field opens, as the results would neither
-//! name it past the folder's names nor list it.
+//! name it past the folder's names nor list it. While the field takes the keyboard, its terms list
+//! ([`reprisekit::controls::searchterms`]) offers the terms' keys and values.
 
 use crate::commands::Command;
 use crate::place::{Listed, Place};
 use crate::{AfterRead, Explorer, Focus, NoteAct, Read};
 use repriseapp::listicons::ReadIcons;
 use repriseapp::{Ctx, Reply};
+use reprisefs::apps::MimeDb;
 use reprisefs::netshare::Share;
 use reprisefs::search::Query;
+use reprisefs::search::terms::{self, Calendar, Kind, Period, SizeRange, Terms};
+use reprisekit::controls::droplist;
+use reprisekit::controls::searchterms::{TermKey, TermValue};
 use reprisekit::controls::shellview;
+use reprisekit::raster::Rect;
 use reprisekit::tr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -48,12 +55,16 @@ impl Narrow {
         (self.made, self.made_edited) = (Some(path), false);
     }
 
-    /// The part of `whole` the view shows ([`reprisefs::search::name_matches`]): matching names,
-    /// the item made and the one named `editing`, in the groups still holding one.
+    /// The part of `whole` the view shows ([`reprisefs::search::name_matches`]): matching names
+    /// the terms admit, the item made and the one named `editing`, in the groups still holding one.
     pub(crate) fn view(&self, whole: &Read, editing: Option<&Path>) -> (Listed, ReadIcons) {
+        let terms = Terms::parse(&self.applied, &Calendar::local());
         let keep: Vec<bool> = (whole.listed.items.iter())
             .map(|it| {
-                reprisefs::search::name_matches(&self.applied, &it.name, false)
+                let folder = it.is_folder();
+                let kind = Kind::of(folder, it.program.is_some(), it.mime.as_deref());
+                (reprisefs::search::name_matches(&terms.name, &it.name, false)
+                    && terms.admits(kind, folder, it.size, it.modified))
                     || self.made.as_ref() == Some(&it.path)
                     || editing == Some(it.path.as_path())
             })
@@ -125,9 +136,16 @@ impl Search {
         place.path().filter(|_| *place != Place::RecycleBin)
     }
 
-    /// Starts a search for `text` under `place`'s folder, stopping one under way. `None` for blank
-    /// text or a place with no folder (Computer, the Recycle Bin).
-    pub fn start(&mut self, place: &Place, text: &str, hidden: bool) -> Option<Started> {
+    /// Starts a search for `text` under `place`'s folder, stopping one under way; its terms read
+    /// kinds through `globs`. `None` for blank text or a place with no folder (Computer, the
+    /// Recycle Bin).
+    pub fn start(
+        &mut self,
+        place: &Place,
+        text: &str,
+        hidden: bool,
+        globs: &Arc<MimeDb>,
+    ) -> Option<Started> {
         let text = text.trim();
         let root = Self::root(place)?;
         if text.is_empty() {
@@ -136,7 +154,9 @@ impl Search {
         self.serial += 1;
         self.stale = false;
         self.last_start = Some(Instant::now());
-        let mut query = Query::folder(text, &root);
+        let terms = Terms::parse(text, &Calendar::local());
+        let mut query = Query::folder(&terms.name, &root);
+        terms.narrow(&mut query.filter, globs);
         query.filter.hidden = hidden;
         let cancel = Arc::new(AtomicBool::new(false));
         self.running = Some(Running {
@@ -243,6 +263,68 @@ pub(crate) fn again_labels() -> Vec<String> {
     vec![tr!("search-again-computer"), tr!("search-again-home")]
 }
 
+/// The terms list's keys and their values, each typing its term's English word.
+pub(crate) fn term_keys() -> Vec<TermKey> {
+    let values = |words: Vec<(&str, String)>| {
+        (words.into_iter())
+            .map(|(text, label)| TermValue {
+                label,
+                text: text.to_string(),
+            })
+            .collect()
+    };
+    let kinds = Kind::ALL.map(|k| {
+        let label = match k {
+            Kind::Folder => tr!("search-kind-folder"),
+            Kind::Document => tr!("search-kind-document"),
+            Kind::Picture => tr!("search-kind-picture"),
+            Kind::Music => tr!("search-kind-music"),
+            Kind::Video => tr!("search-kind-video"),
+            Kind::Program => tr!("search-kind-program"),
+            Kind::Archive => tr!("search-kind-archive"),
+        };
+        (k.word(), label)
+    });
+    let sizes = SizeRange::ALL.map(|r| {
+        let label = match r {
+            SizeRange::Empty => tr!("search-size-empty"),
+            SizeRange::Tiny => tr!("search-size-tiny"),
+            SizeRange::Small => tr!("search-size-small"),
+            SizeRange::Medium => tr!("search-size-medium"),
+            SizeRange::Large => tr!("search-size-large"),
+            SizeRange::Huge => tr!("search-size-huge"),
+        };
+        (r.word(), label)
+    });
+    let periods = Period::ALL.map(|p| {
+        let label = match p {
+            Period::Today => tr!("search-modified-today"),
+            Period::Yesterday => tr!("search-modified-yesterday"),
+            Period::Week => tr!("search-modified-week"),
+            Period::Month => tr!("search-modified-month"),
+            Period::Year => tr!("search-modified-year"),
+        };
+        (p.word(), label)
+    });
+    vec![
+        TermKey {
+            label: tr!("search-term-kind"),
+            key: terms::KIND.into(),
+            values: values(kinds.into()),
+        },
+        TermKey {
+            label: tr!("search-term-size"),
+            key: terms::SIZE.into(),
+            values: values(sizes.into()),
+        },
+        TermKey {
+            label: tr!("search-term-modified"),
+            key: terms::MODIFIED.into(),
+            values: values(periods.into()),
+        },
+    ]
+}
+
 /// A search's answer, read on its thread.
 pub(crate) struct Found {
     serial: u64,
@@ -304,6 +386,58 @@ impl Explorer {
         (self.renarrow(ctx), false)
     }
 
+    /// The Search field, in the nav row under the shell layout, else in the toolbar band.
+    pub(crate) fn search_rect(&self, ctx: &Ctx) -> Option<Rect> {
+        match self.shell_layout(ctx) {
+            Some(sl) => Some(sl.search),
+            None => crate::window::search_field(self, ctx),
+        }
+    }
+
+    /// The terms list's place under the Search field while it shows.
+    pub(crate) fn terms_layout(&self, ctx: &Ctx) -> Option<droplist::Layout> {
+        let field = self.search_rect(ctx)?;
+        droplist::open_layout(&self.terms.list, field, None, &ctx.theme.controls())
+    }
+
+    /// The terms list follows the Search field: it shows while the field takes the keyboard, as
+    /// wide as its rows need. Whether it changed.
+    pub(crate) fn follow_terms(&mut self, ctx: &Ctx) -> bool {
+        let focused = self.keyboard && self.focus == Focus::Search;
+        let changed = self.terms.follow(focused, self.navrow.search.text());
+        let (row_h, px) = (ctx.theme.controls().combo_row, ctx.theme.fonts.size_px);
+        let need = droplist::rows_need(&self.terms.list, row_h, &ctx.text, px);
+        changed | (std::mem::replace(&mut self.terms.list.min_width, need) != need)
+    }
+
+    /// A key for the terms list while the Search field takes the keyboard.
+    pub(crate) fn terms_key(&mut self, k: &reprisekit::controls::form::Key) -> bool {
+        self.terms.key(&mut self.navrow.search.edit, k)
+    }
+
+    /// A press at (`x`, `y`) on the terms list takes the row under it; `Some` when it was on
+    /// the list.
+    pub(crate) fn terms_press(&mut self, x: i32, y: i32, ctx: &Ctx) -> Option<Reply> {
+        let lay = self.terms_layout(ctx)?;
+        let row = droplist::list_hit(&self.terms.list, &lay, x, y)?;
+        if let Some(i) = row {
+            self.terms.take(&mut self.navrow.search.edit, i);
+        }
+        Some(Reply::redraw())
+    }
+
+    /// The pointer at (`x`, `y`) lights the terms list's row under it: whether it is on the list,
+    /// and whether the light moved.
+    pub(crate) fn terms_hover(&mut self, x: i32, y: i32, ctx: &Ctx) -> (bool, bool) {
+        let Some(lay) = self.terms_layout(ctx) else {
+            return (false, false);
+        };
+        let lit = self
+            .terms
+            .hover(droplist::hit(&self.terms.list, &lay, x, y));
+        (lay.list.contains(x, y), lit)
+    }
+
     /// Ctrl+F and F3: the keyboard goes to the Search field, its text selected.
     pub(crate) fn search_focus(&mut self) -> Reply {
         self.focus = Focus::Search;
@@ -320,10 +454,8 @@ impl Explorer {
     }
 
     fn search_for(&mut self, text: &str, ctx: &mut Ctx) -> Reply {
-        let Some(started) = self
-            .search
-            .start(&self.place, text, self.folders.show_hidden)
-        else {
+        let hidden = self.folders.show_hidden;
+        let Some(started) = self.search.start(&self.place, text, hidden, &self.globs) else {
             return Reply::none();
         };
         self.narrow.applied.clear();
@@ -531,11 +663,22 @@ mod tests {
     #[test]
     fn a_search_needs_text_and_a_folder() {
         let mut s = Search::default();
-        assert!(s.start(&folder("/data"), "  ", false).is_none());
-        assert!(s.start(&Place::Computer, "notes", false).is_none());
-        assert!(s.start(&Place::RecycleBin, "notes", false).is_none());
+        assert!(
+            s.start(&folder("/data"), "  ", false, &Arc::default())
+                .is_none()
+        );
+        assert!(
+            s.start(&Place::Computer, "notes", false, &Arc::default())
+                .is_none()
+        );
+        assert!(
+            s.start(&Place::RecycleBin, "notes", false, &Arc::default())
+                .is_none()
+        );
         assert!(!s.running());
-        let run = s.start(&folder("/data"), " notes ", true).expect("a run");
+        let run = s
+            .start(&folder("/data"), " notes ", true, &Arc::default())
+            .expect("a run");
         assert_eq!(run.query.text, "notes", "the text is trimmed");
         assert_eq!(run.query.root, PathBuf::from("/data"));
         assert_eq!(run.query.depth, None, "every level under the folder");
@@ -546,8 +689,12 @@ mod tests {
     #[test]
     fn a_new_search_stops_the_one_under_way_whose_answer_is_then_dropped() {
         let mut s = Search::default();
-        let first = s.start(&folder("/data"), "a", false).expect("first");
-        let second = s.start(&folder("/data"), "ab", false).expect("second");
+        let first = s
+            .start(&folder("/data"), "a", false, &Arc::default())
+            .expect("first");
+        let second = s
+            .start(&folder("/data"), "ab", false, &Arc::default())
+            .expect("second");
         assert!(first.cancel.load(Ordering::Relaxed), "the first run stops");
         assert!(!second.cancel.load(Ordering::Relaxed));
         assert!(!s.landed(first.serial, false), "its answer is dropped");
@@ -567,7 +714,9 @@ mod tests {
     fn a_change_during_a_run_is_held_and_searches_once_more_after_it_lands() {
         let mut s = Search::default();
         assert!(!s.hold_change(), "no run: the change refreshes at once");
-        let run = s.start(&folder("/data"), "a", false).expect("a run");
+        let run = s
+            .start(&folder("/data"), "a", false, &Arc::default())
+            .expect("a run");
         let later = Instant::now() + RERUN_AFTER;
         assert!(s.hold_change());
         assert!(s.hold_change(), "every change during the run is held");
@@ -583,9 +732,13 @@ mod tests {
             "the landed run searches once more"
         );
         assert_eq!(s.take_stale(later), Stale::None);
-        let run = s.start(&folder("/data"), "a", false).expect("a run");
+        let run = s
+            .start(&folder("/data"), "a", false, &Arc::default())
+            .expect("a run");
         assert!(s.hold_change());
-        let fresh = s.start(&folder("/data"), "a", false).expect("a new run");
+        let fresh = s
+            .start(&folder("/data"), "a", false, &Arc::default())
+            .expect("a new run");
         assert_eq!(
             s.take_stale(later + RERUN_AFTER),
             Stale::None,
@@ -598,7 +751,9 @@ mod tests {
     fn a_held_change_searches_again_five_seconds_after_the_last_run_started() {
         let mut s = Search::default();
         let before = Instant::now();
-        let run = s.start(&folder("/data"), "a", false).expect("a run");
+        let run = s
+            .start(&folder("/data"), "a", false, &Arc::default())
+            .expect("a run");
         assert!(s.hold_change());
         assert!(s.landed(run.serial, false));
         let Stale::WakeAt(at) = s.take_stale(Instant::now()) else {
@@ -619,11 +774,15 @@ mod tests {
     fn cancel_stops_the_run_and_drops_the_results() {
         let mut s = Search::default();
         assert!(!s.cancel(), "nothing to cancel");
-        let run = s.start(&folder("/data"), "a", false).expect("a run");
+        let run = s
+            .start(&folder("/data"), "a", false, &Arc::default())
+            .expect("a run");
         assert!(s.cancel());
         assert!(run.cancel.load(Ordering::Relaxed));
         assert!(!s.landed(run.serial, false), "a cancelled run never shows");
-        let run = s.start(&folder("/data"), "a", false).expect("a run");
+        let run = s
+            .start(&folder("/data"), "a", false, &Arc::default())
+            .expect("a run");
         assert!(s.landed(run.serial, false));
         assert!(s.cancel());
         assert_eq!(s.shown(), None);

@@ -13,9 +13,9 @@
 //! entries modified since the database was built. A file moved in with an
 //! older modification time stays unfound until the next `updatedb`.
 //!
-//! A [`Filter`] narrows hits by a date range, size, a phrase in the file,
-//! hidden entries and the system's trees. Dates and sizes cost one `stat` per
-//! hit, only when named. A phrase ([`holds`]) reads only regular files, only
+//! A [`Filter`] narrows hits by a date range, size, kind, a phrase in the file,
+//! hidden entries and the system's trees. Dates, sizes and kinds cost one `stat`
+//! per hit, only when named; [`terms`] reads them from a search's text. A phrase ([`holds`]) reads only regular files, only
 //! their first [`CONTENT_CAP`] bytes, and skips binaries (a NUL in the first
 //! block).
 //!
@@ -42,6 +42,8 @@ const SLICE_MS: i32 = 20;
 /// How much of a file a phrase search reads.
 pub const CONTENT_CAP: u64 = 16 << 20;
 const BLOCK: usize = 64 << 10;
+
+pub mod terms;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Engine {
@@ -80,6 +82,7 @@ pub struct Filter {
     pub time: Option<(Stamp, i64, i64)>,
     /// Size in `min..=max` bytes; folders are left out.
     pub size: Option<(u64, u64)>,
+    pub kind: Option<terms::KindIs>,
     pub hidden: bool,
     /// Match the name and `content` case-sensitively.
     pub case_sensitive: bool,
@@ -94,6 +97,7 @@ impl Default for Filter {
         Filter {
             time: None,
             size: None,
+            kind: None,
             hidden: false,
             case_sensitive: false,
             content: String::new(),
@@ -124,7 +128,7 @@ impl Filter {
     }
 
     fn reads_meta(&self) -> bool {
-        self.time.is_some() || self.size.is_some()
+        self.time.is_some() || self.size.is_some() || self.kind.is_some()
     }
 
     /// Whether the filter narrows beyond the name, so an empty name still searches.
@@ -451,7 +455,7 @@ fn in_system(path: &Path) -> bool {
     SYSTEM_DIRS.iter().any(|d| path.starts_with(d))
 }
 
-/// Whether `path` passes the dates and sizes (links followed); unreadable entries fail.
+/// Whether `path` passes the dates, sizes and kinds (links followed); unreadable entries fail.
 fn keep_meta(f: &Filter, path: &Path) -> bool {
     if !f.reads_meta() {
         return true;
@@ -468,7 +472,7 @@ fn keep_meta(f: &Filter, path: &Path) -> bool {
         m.is_dir(),
         m.len(),
         [secs(m.modified()), secs(m.created()), secs(m.accessed())],
-    )
+    ) && f.kind.as_ref().is_none_or(|k| k.admits(path, &m))
 }
 
 /// Whether `path` holds the filter's phrase (always, when none). Only regular

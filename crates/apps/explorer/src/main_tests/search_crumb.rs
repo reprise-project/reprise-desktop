@@ -202,7 +202,8 @@ fn the_search_crumb_pins_light_and_dark_at_scale_1_and_2() {
         let docs = dir.path().join("Documents");
         std::fs::create_dir(&docs).expect("mkdir");
         let mut ex = test_explorer(Place::Folder(docs.clone()), &mut ctx);
-        ex.search.start(&Place::Folder(docs), "notes", false);
+        ex.search
+            .start(&Place::Folder(docs), "notes", false, &Default::default());
         ex.sync_search_crumb();
         let look = if dark { "dark" } else { "light" };
         let n = ex.navrow.crumbs.crumbs.len();

@@ -1,4 +1,6 @@
 use super::*;
+use crate::access::accesskit::Role;
+use crate::controls::hosted::{Anchor, Hosted};
 use crate::interface::Interface;
 use crate::interfaces::theme_for;
 use crate::theme::{FontConfig, Theme};
@@ -218,7 +220,7 @@ fn down_and_enter_take_a_row_and_a_folder_lists_its_contents_next() {
     typed(&mut pc, &mut edit, "~/D");
     serve(&mut pc, &mut edit, &[HOME]);
     assert!(pc.nav(&mut edit, Key::Down));
-    assert_eq!(pc.hot, Some(0));
+    assert_eq!(pc.hot(), Some(0));
     assert!(pc.nav(&mut edit, Key::Down));
     assert!(pc.nav(&mut edit, Key::Up));
     assert!(pc.nav(&mut edit, Key::Enter));
@@ -628,7 +630,7 @@ fn the_wheel_scrolls_a_list_with_more_matches_than_rows_and_keys_bring_the_highl
     );
     pc.nav(&mut edit, Key::Down);
     assert_eq!(
-        (pc.hot, pc.top(4)),
+        (pc.hot(), pc.top(4)),
         (Some(0), 0),
         "Down brings row 0 back in view"
     );
@@ -708,7 +710,7 @@ fn the_list_reads_as_a_list_box_with_the_highlight_selected() {
     assert_eq!(tree.get(first).unwrap().is_selected(), Some(false));
     assert_eq!(
         crate::access::heard_place(&tree, second),
-        (Some(2), Some(pc.rows.len()))
+        (Some(2), Some(pc.rows().len()))
     );
 }
 

@@ -742,16 +742,20 @@ pub fn widen_list(combo: &Combo, lay: &mut Layout, text: &TextRenderer, px: u32,
 /// The width in logical px the open list's rows, `row_h` tall, take for the widest row's text at
 /// `px`, scrollbar aside. A canvas drawn at scale `s` passes `s` times the 1x px.
 pub fn rows_need(combo: &Combo, row_h: i32, text: &TextRenderer, px: u32, s: i32) -> i32 {
+    items_need(&combo.items, row_h, text, px, s)
+}
+
+/// [`rows_need`] for a list of `items`.
+pub fn items_need(items: &[ListItem], row_h: i32, text: &TextRenderer, px: u32, s: i32) -> i32 {
     let s = s.max(1);
-    let shell = shell(&combo.items);
-    let slot = icon_slot(&combo.items, 1, row_h);
-    combo
-        .items
+    let shell = shell(items);
+    let slot = icon_slot(items, 1, row_h);
+    items
         .iter()
         .map(|it| {
             let start = match shell {
                 true => LIST_ICON_X + it.indent * INDENT_STEP + slot + ICON_GAP,
-                false => plain_text_x(&combo.items, row_h, TextUnits::ONE),
+                false => plain_text_x(items, row_h, TextUnits::ONE),
             };
             1 + start + (text.measure(&it.text, false, px) + s - 1) / s + 3
         })

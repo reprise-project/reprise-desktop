@@ -54,15 +54,7 @@ pub fn icons_for_mime_in(tree: &MimeTree, mime: Option<&str>) -> Vec<String> {
     let given = mime;
     let mime = mime.to_ascii_lowercase();
     let media = mime.split('/').next().unwrap_or("text");
-    let generic = match media {
-        "image" | "audio" | "video" | "font" => format!("{media}-x-generic"),
-        "application"
-            if mime.contains("zip") || mime.contains("tar") || mime.contains("compress") =>
-        {
-            "package-x-generic".into()
-        }
-        _ => "text-x-generic".into(),
-    };
+    let generic = media_of(&mime).icon().to_string();
     let mut chain = vec![given.to_string()];
     if media == "text" {
         chain.extend(
@@ -82,6 +74,50 @@ pub fn icons_for_mime_in(tree: &MimeTree, mime: Option<&str>) -> Vec<String> {
     }
     out.push(generic);
     out
+}
+
+/// The broad sort of a type: its generic icon, and the kind a search narrows to
+/// ([`crate::search::Kind`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Media {
+    Image,
+    Audio,
+    Video,
+    Font,
+    /// An archive or a compressed file.
+    Package,
+    /// Everything else, drawn as a document.
+    Text,
+}
+
+impl Media {
+    pub fn icon(self) -> &'static str {
+        match self {
+            Media::Image => "image-x-generic",
+            Media::Audio => "audio-x-generic",
+            Media::Video => "video-x-generic",
+            Media::Font => "font-x-generic",
+            Media::Package => "package-x-generic",
+            Media::Text => "text-x-generic",
+        }
+    }
+}
+
+/// The [`Media`] of a MIME type, in any case.
+pub fn media_of(mime: &str) -> Media {
+    let mime = mime.to_ascii_lowercase();
+    match mime.split('/').next().unwrap_or("text") {
+        "image" => Media::Image,
+        "audio" => Media::Audio,
+        "video" => Media::Video,
+        "font" => Media::Font,
+        "application"
+            if mime.contains("zip") || mime.contains("tar") || mime.contains("compress") =>
+        {
+            Media::Package
+        }
+        _ => Media::Text,
+    }
 }
 
 /// The name to draw a file with given a theme that answers `has`: the first of [`icons_for_mime`]'s
