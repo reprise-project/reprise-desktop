@@ -205,3 +205,36 @@ impl Harness {
         });
     }
 }
+
+/// `ask`'s answer from the X server once it is `want`, turning the loop between asks; the last
+/// answer after [`super::CEILING`].
+pub fn x_answer<T: PartialEq + Send>(
+    h: &mut Harness,
+    x: &X11Client,
+    want: &T,
+    ask: impl Fn(&RustConnection) -> T + Sync,
+) -> T {
+    let end = std::time::Instant::now() + super::CEILING;
+    loop {
+        let got = x_once(h, x, &ask);
+        if &got == want || std::time::Instant::now() >= end {
+            return got;
+        }
+        h.run_for(20);
+    }
+}
+
+/// `ask`'s answer from the X server, turning the loop while it waits.
+pub fn x_once<T: Send>(
+    h: &mut Harness,
+    x: &X11Client,
+    ask: impl Fn(&RustConnection) -> T + Sync,
+) -> T {
+    std::thread::scope(|s| {
+        let asking = s.spawn(|| ask(x.conn()));
+        while !asking.is_finished() {
+            h.run_for(5);
+        }
+        asking.join().expect("the X reply")
+    })
+}

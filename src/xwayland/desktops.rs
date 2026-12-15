@@ -1,0 +1,289 @@
+//! Reprise's desktops as X11 programs see them: the root window's `_NET_NUMBER_OF_DESKTOPS`,
+//! `_NET_CURRENT_DESKTOP` and `_NET_DESKTOP_NAMES`, and each managed window's `_NET_WM_DESKTOP`,
+//! written at the end of every loop turn where they changed. A program's request to move a window
+//! or show a desktop takes the window menu's and the pager's paths.
+
+use smithay::xwayland::{X11Surface, xwm::SpaceAssignment};
+
+use crate::compositor::State;
+use crate::desktops::Desktops;
+use crate::window::WindowId;
+
+/// What the root window was last told: the desktops and `[workspaces] names`.
+pub(super) type Told = (Desktops, Vec<String>);
+
+/// `_NET_WM_DESKTOP` for a window on desktop `desktop`, None for one on every desktop.
+fn assignment(desktop: Option<usize>) -> SpaceAssignment {
+    match desktop {
+        Some(n) => SpaceAssignment::Single(index(n)),
+        None => SpaceAssignment::All,
+    }
+}
+
+/// Desktop `n` as an X index; never the all-desktops value.
+fn index(n: usize) -> u32 {
+    u32::try_from(n).unwrap_or(u32::MAX).min(u32::MAX - 1)
+}
+
+/// The desktop an X index names among `count`, None past the last.
+fn desktop(index: u32, count: usize) -> Option<usize> {
+    usize::try_from(index).ok().filter(|&n| n < count)
+}
+
+impl State {
+    /// The `_NET_WM_DESKTOP` Reprise gives window `w`: its owner chain's desktop.
+    fn x11_assignment(&self, w: WindowId) -> SpaceAssignment {
+        assignment(self.desktop_of(w))
+    }
+
+    /// Writes the root window's desktops where they changed since last told, and each mapped X11
+    /// window's desktop where it differs from the one X has.
+    pub fn refresh_x11_desktops(&mut self) {
+        let Some(wm) = self.xwayland.wm.as_mut() else {
+            return;
+        };
+        let (d, names) = (self.desktops, &self.config.workspace_names);
+        if (self.xwayland.told_desktops.as_ref()).is_none_or(|t| t.0 != d || t.1 != *names) {
+            let shown: Vec<String> = (0..d.count)
+                .map(|n| crate::config::desktop_name(names, n))
+                .collect();
+            let shown: Vec<&str> = shown.iter().map(String::as_str).collect();
+            match wm.set_spaces(index(d.count), index(d.current), &shown) {
+                Ok(()) => self.xwayland.told_desktops = Some((d, names.clone())),
+                Err(e) => log::debug!("x11 desktops: {e}"),
+            }
+        }
+        for win in self
+            .windows
+            .iter()
+            .filter(|w| w.mapped && !w.override_redirect)
+        {
+            if let Some(x) = win.x11() {
+                let want = self.x11_assignment(win.id);
+                if x.space_assignment() != want {
+                    write(x, want);
+                }
+            }
+        }
+    }
+
+    /// Writes `w`'s desktop to X whatever X has: at map, where an unset property reads as desktop 0.
+    pub(super) fn write_x11_desktop(&self, w: WindowId) {
+        if let Some(x) = self.win(w).and_then(|w| w.x11()) {
+            write(x, self.x11_assignment(w));
+        }
+    }
+
+    /// An X11 program asks to put `x` on desktop `asked`: on every desktop, or on one of them as the
+    /// window menu moves it. A desktop past the last is refused.
+    pub(super) fn x11_desktop_request(&mut self, x: &X11Surface, asked: SpaceAssignment) {
+        let Some(w) = self.mapped_x11(x) else {
+            return;
+        };
+        match asked {
+            SpaceAssignment::All => self.set_all_desktops(w, true),
+            SpaceAssignment::Single(i) => {
+                let Some(n) = desktop(i, self.desktops.count) else {
+                    return;
+                };
+                self.set_all_desktops(w, false);
+                self.move_to_desktop(&[w], n);
+            }
+        }
+    }
+
+    /// An X11 pager asks to show desktop `index`, as a click on the pager does.
+    pub(super) fn x11_current_desktop_request(&mut self, index: u32) {
+        if let Some(n) = desktop(index, self.desktops.count) {
+            self.switch_desktop(n);
+        }
+    }
+}
+
+fn write(x: &X11Surface, assignment: SpaceAssignment) {
+    if let Err(e) = x.set_space_assignment(assignment) {
+        log::debug!("x11 desktop: {e}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_desktop_is_its_index_and_every_desktop_the_all_value() {
+        assert_eq!(assignment(Some(0)), SpaceAssignment::Single(0));
+        assert_eq!(assignment(Some(3)), SpaceAssignment::Single(3));
+        assert_eq!(assignment(None), SpaceAssignment::All);
+        assert_eq!(
+            assignment(Some(usize::MAX)),
+            SpaceAssignment::Single(0xFFFF_FFFE),
+            "a desktop index never reads as every desktop"
+        );
+    }
+
+    #[test]
+    fn a_requested_desktop_past_the_last_is_none() {
+        assert_eq!(desktop(0, 4), Some(0));
+        assert_eq!(desktop(3, 4), Some(3));
+        assert_eq!(desktop(4, 4), None);
+        assert_eq!(desktop(0xFFFF_FFFE, 4), None);
+    }
+
+    use x11rb::{
+        connection::Connection as _,
+        protocol::xproto::{AtomEnum, ClientMessageEvent, ConnectionExt as _, EventMask},
+        rust_connection::RustConnection,
+    };
+
+    use crate::harness::{
+        Harness,
+        x11::{X11Client, x_answer, x_once},
+    };
+
+    const ALL: u32 = 0xFFFF_FFFF;
+
+    /// A harness with three desktops, the first named "Work", and an X client; None without
+    /// Xwayland.
+    fn three_desktops() -> Option<(Harness, X11Client)> {
+        let mut h = Harness::new();
+        h.output("TEST-1", 1024, 768);
+        h.state.config.workspace_names = vec!["Work".into()];
+        h.state.set_desktop_count(3);
+        let x = h.connect_x11()?;
+        Some((h, x))
+    }
+
+    fn atom(conn: &RustConnection, name: &str) -> u32 {
+        (conn.intern_atom(false, name.as_bytes()).unwrap())
+            .reply()
+            .unwrap()
+            .atom
+    }
+
+    /// Window `window`'s property `name` as 32-bit values, empty when unset.
+    fn prop32(conn: &RustConnection, window: u32, name: &str) -> Vec<u32> {
+        (conn.get_property(false, window, atom(conn, name), AtomEnum::ANY, 0, 1024))
+            .unwrap()
+            .reply()
+            .unwrap()
+            .value32()
+            .map(Iterator::collect)
+            .unwrap_or_default()
+    }
+
+    fn xid(h: &Harness, w: WindowId) -> u32 {
+        (h.state.win(w))
+            .and_then(|w| w.x11())
+            .map(|x| x.window_id())
+            .expect("an X11 window")
+    }
+
+    /// The X client sends the root window an EWMH message `name` about `window`.
+    fn ask(x: &X11Client, window: u32, name: &str, data: [u32; 5]) {
+        let conn = x.conn();
+        let event = ClientMessageEvent::new(32, window, atom(conn, name), data);
+        let mask = EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY;
+        conn.send_event(false, x.root(), mask, event).unwrap();
+        conn.flush().unwrap();
+    }
+
+    #[test]
+    fn an_x11_window_reads_its_desktop_as_it_moves_and_the_all_value_on_every_desktop() {
+        let Some((mut h, x)) = three_desktops() else {
+            return;
+        };
+        let w = h.map_x11(&x, "test.desk", 200, 150);
+        let id = xid(&h, w);
+        let read = |want: u32, h: &mut Harness| {
+            x_answer(h, &x, &vec![want], |c| prop32(c, id, "_NET_WM_DESKTOP"))
+        };
+        assert_eq!(read(0, &mut h), [0], "a window mapped on desktop 1 reads 0");
+        h.state.move_to_desktop(&[w], 2);
+        assert_eq!(read(2, &mut h), [2], "moved to desktop 3 it reads 2");
+        h.state.set_all_desktops(w, true);
+        assert_eq!(
+            read(ALL, &mut h),
+            [ALL],
+            "on every desktop it reads 0xFFFFFFFF"
+        );
+        h.state.set_all_desktops(w, false);
+        assert_eq!(
+            read(0, &mut h),
+            [0],
+            "back on the shown desktop 1 it reads 0"
+        );
+    }
+
+    #[test]
+    fn the_root_window_holds_the_desktop_count_the_shown_desktop_and_the_names() {
+        let Some((mut h, x)) = three_desktops() else {
+            return;
+        };
+        h.map_x11(&x, "test.desk", 200, 150);
+        let root = x.root();
+        h.state.switch_desktop(1);
+        let current = x_answer(&mut h, &x, &vec![1], |c| {
+            prop32(c, root, "_NET_CURRENT_DESKTOP")
+        });
+        assert_eq!(current, [1], "desktop 2 shows");
+        let count = x_once(&mut h, &x, |c| prop32(c, root, "_NET_NUMBER_OF_DESKTOPS"));
+        assert_eq!(count, [3]);
+        let names = x_once(&mut h, &x, |c| {
+            let names = atom(c, "_NET_DESKTOP_NAMES");
+            (c.get_property(false, root, names, AtomEnum::ANY, 0, 1024))
+                .unwrap()
+                .reply()
+                .unwrap()
+                .value
+        });
+        assert_eq!(names, b"Work\0Desktop 2\0Desktop 3\0");
+        let (supported, wanted) = x_once(&mut h, &x, |c| {
+            let wanted: Vec<u32> = ["_NET_NUMBER_OF_DESKTOPS", "_NET_CURRENT_DESKTOP"]
+                .iter()
+                .chain(&["_NET_DESKTOP_NAMES", "_NET_WM_DESKTOP"])
+                .map(|n| atom(c, n))
+                .collect();
+            (prop32(c, root, "_NET_SUPPORTED"), wanted)
+        });
+        for a in wanted {
+            assert!(supported.contains(&a), "_NET_SUPPORTED lists atom {a}");
+        }
+        h.state.set_desktop_count(2);
+        let count = x_answer(&mut h, &x, &vec![2], |c| {
+            prop32(c, root, "_NET_NUMBER_OF_DESKTOPS")
+        });
+        assert_eq!(count, [2], "a reload to two desktops reads 2");
+    }
+
+    #[test]
+    fn an_x11_program_moves_its_window_and_shows_a_desktop_as_the_pager_does() {
+        let Some((mut h, x)) = three_desktops() else {
+            return;
+        };
+        let w = h.map_x11(&x, "test.desk", 200, 150);
+        let id = xid(&h, w);
+        ask(&x, id, "_NET_WM_DESKTOP", [2, 2, 0, 0, 0]);
+        h.until("the window moves to desktop 3", |s| {
+            s.desktop_of(w) == Some(2)
+        });
+        assert_eq!(h.state.desktops.current, 0, "desktop 1 stays shown");
+        ask(&x, id, "_NET_WM_DESKTOP", [ALL, 2, 0, 0, 0]);
+        h.until("the window is on every desktop", |s| {
+            s.desktop_of(w).is_none()
+        });
+        ask(&x, id, "_NET_WM_DESKTOP", [1, 2, 0, 0, 0]);
+        h.until("the window moves to desktop 2", |s| {
+            s.desktop_of(w) == Some(1)
+        });
+        ask(&x, id, "_NET_WM_DESKTOP", [3, 2, 0, 0, 0]);
+        ask(&x, x.root(), "_NET_CURRENT_DESKTOP", [7, 0, 0, 0, 0]);
+        ask(&x, x.root(), "_NET_CURRENT_DESKTOP", [2, 0, 0, 0, 0]);
+        h.until("desktop 3 shows", |s| s.desktops.current == 2);
+        assert_eq!(
+            h.state.desktop_of(w),
+            Some(1),
+            "a desktop past the last leaves the window on desktop 2"
+        );
+    }
+}

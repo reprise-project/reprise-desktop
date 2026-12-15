@@ -1091,6 +1091,7 @@ impl State {
         self.refresh_toplevels();
         self.refresh_tool_frames();
         self.refresh_workspaces();
+        self.refresh_x11_desktops();
         self.refresh_opaque_bars();
         crate::idle::inhibitors_settle(self);
         crate::sessionend::tick(self);

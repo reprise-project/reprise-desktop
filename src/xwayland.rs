@@ -5,6 +5,7 @@ mod auth;
 mod bridge;
 pub mod census;
 mod claims;
+mod desktops;
 mod helper;
 pub mod menus;
 mod scale;
@@ -46,8 +47,8 @@ use smithay::{
     xwayland::{
         X11Surface, X11Wm, XWayland, XWaylandClientData, XWaylandEvent, XwmHandler,
         xwm::{
-            MwmDecorationsHint, MwmHints, Reorder, ResizeEdge, SelectionGone, WmInputModel,
-            WmWindowProperty, WmWindowType, X11Window, XwmId,
+            MwmDecorationsHint, MwmHints, Reorder, ResizeEdge, SelectionGone, SpaceAssignment,
+            WmInputModel, WmWindowProperty, WmWindowType, X11Window, XwmId,
         },
     },
 };
@@ -111,6 +112,8 @@ pub struct Xwayland {
     grabbing: Vec<X11Window>,
     /// The wait after a scale change for programs to answer the X sizes it kept (`scale`).
     kept_wait: Option<RegistrationToken>,
+    /// What the running window manager last wrote to the root window's desktops.
+    told_desktops: Option<desktops::Told>,
 }
 
 /// How long an X server must have run for its death not to count as a failed start.
@@ -159,6 +162,7 @@ impl Xwayland {
             pressed: Vec::new(),
             grabbing: Vec::new(),
             kept_wait: None,
+            told_desktops: None,
         }
     }
 
@@ -358,6 +362,7 @@ fn spawn(state: &mut State) {
                             .unwrap_or(0);
                         state.xwayland.helper = start_helper(state, display_number);
                         state.xwayland.look = None;
+                        state.xwayland.told_desktops = None;
                         let look = crate::tray::settings::Appearance::live(state);
                         state.sync_x11_look(&look);
                         state.xwayland.told = None;
@@ -746,7 +751,7 @@ impl State {
         });
     }
 
-    /// Write the window's maximized and fullscreen state back to its X11
+    /// Write the window's maximized and fullscreen state and its desktop back to its X11
     /// client, so one whose request was refused learns it.
     pub fn write_x11_state(&self, w: WindowId) {
         let Some(win) = self.win(w) else {
@@ -761,6 +766,7 @@ impl State {
         if let Err(e) = written {
             log::debug!("x11 state: {e}");
         }
+        self.write_x11_desktop(w);
     }
 
     /// The helper read X11 window `window`'s `_NET_WM_ICON`.
@@ -1244,6 +1250,19 @@ impl XwmHandler for State {
         if let Some(w) = self.mapped_x11(&window) {
             self.restore_on_request(w);
         }
+    }
+
+    fn space_assignment_request(
+        &mut self,
+        _xwm: XwmId,
+        window: X11Surface,
+        asked: SpaceAssignment,
+    ) {
+        self.x11_desktop_request(&window, asked);
+    }
+
+    fn current_space_request(&mut self, _xwm: XwmId, index: u32, _timestamp: u32) {
+        self.x11_current_desktop_request(index);
     }
 
     fn resize_request(&mut self, _xwm: XwmId, window: X11Surface, _button: u32, edge: ResizeEdge) {
