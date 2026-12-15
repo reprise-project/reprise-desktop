@@ -276,7 +276,7 @@ impl State {
         let count = config.startmenu_programs as usize;
         let (frequent, launched) = frequent_rows(
             launches.frequent(app_index, count),
-            &crate::launches::starters(app_index),
+            &crate::launches::starters(app_index, &config.terminal),
             &pinned,
             count,
         );
