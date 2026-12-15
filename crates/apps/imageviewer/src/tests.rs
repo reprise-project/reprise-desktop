@@ -363,6 +363,221 @@ fn a_slideshow_holds_while_the_picture_is_still_opening() {
     assert_eq!(v.slide_due, Some(due + SLIDE));
 }
 
+/// A slideshow started with F5 on the first of `n` pictures, at a stopped clock.
+fn slideshow_of(n: usize, ctx: &mut Ctx) -> (tempfile::TempDir, Viewer) {
+    let names: Vec<String> = (1..=n).map(|i| format!("{i}.bmp")).collect();
+    let files: Vec<_> = names.iter().map(|n| (n.as_str(), 4, 4)).collect();
+    let dir = folder(&files);
+    let mut v = opened(dir.path().join("1.bmp"));
+    v.clock = Some(Instant::now());
+    press(&mut v, keysym::F5, ctx);
+    (dir, v)
+}
+
+#[test]
+fn space_pauses_a_slideshow_and_plays_it_again() {
+    let mut ctx = test_ctx();
+    let (_dir, mut v) = slideshow_of(2, &mut ctx);
+    let start = v.clock.unwrap();
+    press(&mut v, keysym::SPACE, &mut ctx);
+    assert_eq!(v.slide_due, None, "paused");
+    due_at(&mut v, start + SLIDE * 3);
+    assert_eq!(name(&v), "1.bmp", "a paused show stays");
+    assert!(v.full, "and stays full screen");
+    press(&mut v, keysym::SPACE, &mut ctx);
+    assert_eq!(v.slide_due, Some(start + SLIDE * 4), "plays on");
+    press(&mut v, keysym::RIGHT, &mut ctx);
+    assert_eq!(name(&v), "2.bmp", "Right steps");
+    press(&mut v, keysym::LEFT, &mut ctx);
+    assert_eq!(name(&v), "1.bmp", "Left steps back");
+}
+
+#[test]
+fn the_slideshow_paces_slow_medium_and_fast() {
+    let mut ctx = test_ctx();
+    let (_dir, mut v) = slideshow_of(2, &mut ctx);
+    let now = v.clock.unwrap();
+    assert_eq!(v.slide_due, Some(now + Duration::from_secs(3)), "Medium");
+    for (r, secs) in [
+        (slides::row::FAST, 1.5),
+        (slides::row::SLOW, 6.0),
+        (slides::row::MEDIUM, 3.0),
+        (slides::row::FAST, 1.5),
+    ] {
+        v.command(menu::title::SLIDESHOW, r, &ctx);
+        assert_eq!(v.slide_due, Some(now + Duration::from_secs_f64(secs)));
+    }
+    due_at(&mut v, now + Duration::from_millis(1500));
+    assert_eq!(name(&v), "2.bmp");
+    press(&mut v, keysym::ESCAPE, &mut ctx);
+    press(&mut v, keysym::F5, &mut ctx);
+    assert_eq!(
+        v.slide_due,
+        Some(v.clock.unwrap() + Duration::from_millis(1500)),
+        "the next show keeps the pace"
+    );
+}
+
+#[test]
+fn without_loop_the_slideshow_pauses_on_the_last_picture_and_play_starts_over() {
+    let mut ctx = test_ctx();
+    let (_dir, mut v) = slideshow_of(2, &mut ctx);
+    let start = v.clock.unwrap();
+    v.command(menu::title::SLIDESHOW, slides::row::LOOP, &ctx);
+    due_at(&mut v, start + SLIDE);
+    assert_eq!(name(&v), "2.bmp");
+    due_at(&mut v, start + SLIDE * 2);
+    assert_eq!(name(&v), "2.bmp", "no wrap");
+    assert_eq!(v.slide_due, None, "paused at the end");
+    press(&mut v, keysym::RIGHT, &mut ctx);
+    assert_eq!(name(&v), "2.bmp", "Right stops at the end too");
+    assert!(!slide_row_live(&v, slides::row::NEXT), "Next greys");
+    assert!(slide_row_live(&v, slides::row::BACK));
+    press(&mut v, keysym::SPACE, &mut ctx);
+    assert_eq!(name(&v), "1.bmp", "Play starts over");
+    assert!(v.slide_due.is_some());
+}
+
+#[test]
+fn a_greyed_step_asks_nothing_about_a_picture_turned_on_screen_only() {
+    let mut ctx = test_ctx();
+    let asks =
+        |v: &Viewer| (v.questions.iter()).any(|(_, q)| matches!(q, save::Question::Leave(..)));
+    let (_dir, mut v) = slideshow_of(2, &mut ctx);
+    v.command(menu::title::SLIDESHOW, slides::row::LOOP, &ctx);
+    press(&mut v, keysym::SPACE, &mut ctx);
+    ctrl(&mut v, u32::from(b'r'), &mut ctx);
+    assert!(v.turn_unsaved());
+    press(&mut v, keysym::LEFT, &mut ctx);
+    v.command(menu::title::SLIDESHOW, slides::row::BACK, &ctx);
+    assert!(!asks(&v), "Left and Back at the first picture ask nothing");
+    assert_eq!((name(&v).as_str(), v.view.turns), ("1.bmp", 1));
+
+    let (_dir, mut v) = slideshow_of(2, &mut ctx);
+    let start = v.clock.unwrap();
+    v.command(menu::title::SLIDESHOW, slides::row::LOOP, &ctx);
+    due_at(&mut v, start + SLIDE);
+    due_at(&mut v, start + SLIDE * 2);
+    ctrl(&mut v, u32::from(b'r'), &mut ctx);
+    press(&mut v, keysym::RIGHT, &mut ctx);
+    v.command(menu::title::SLIDESHOW, slides::row::NEXT, &ctx);
+    assert!(!asks(&v), "Right and Next at the last picture ask nothing");
+    assert_eq!((name(&v).as_str(), v.view.turns), ("2.bmp", 1));
+}
+
+/// Whether the slideshow menu's row `r` can be picked.
+fn slide_row_live(v: &Viewer, r: usize) -> bool {
+    (v.slide_rows().iter()).any(|(_, at)| *at == Some((menu::title::SLIDESHOW, r)))
+}
+
+#[test]
+fn play_at_the_end_of_a_round_asks_first_about_a_picture_turned_on_screen_only() {
+    let mut ctx = test_ctx();
+    let (_dir, mut v) = slideshow_of(2, &mut ctx);
+    let start = v.clock.unwrap();
+    v.command(menu::title::SLIDESHOW, slides::row::LOOP, &ctx);
+    due_at(&mut v, start + SLIDE);
+    due_at(&mut v, start + SLIDE * 2);
+    assert_eq!((name(&v).as_str(), v.slide_due), ("2.bmp", None));
+    ctrl(&mut v, u32::from(b'r'), &mut ctx);
+    assert!(v.turn_unsaved());
+    press(&mut v, keysym::SPACE, &mut ctx);
+    assert!(
+        (v.questions.iter()).any(|(_, q)| matches!(q, save::Question::Leave(..))),
+        "the save question is up"
+    );
+    assert_eq!(name(&v), "2.bmp", "the picture stays until it is answered");
+    assert_eq!(v.view.turns, 1);
+}
+
+#[test]
+fn shuffle_shows_each_picture_once_a_round_and_back_retraces_them() {
+    let mut ctx = test_ctx();
+    let (_dir, mut v) = slideshow_of(5, &mut ctx);
+    v.command(menu::title::SLIDESHOW, slides::row::SHUFFLE, &ctx);
+    v.command(menu::title::SLIDESHOW, slides::row::LOOP, &ctx);
+    let mut seen = vec![name(&v)];
+    for _ in 0..4 {
+        press(&mut v, keysym::RIGHT, &mut ctx);
+        seen.push(name(&v));
+    }
+    let mut sorted = seen.clone();
+    sorted.sort();
+    assert_eq!(sorted, ["1.bmp", "2.bmp", "3.bmp", "4.bmp", "5.bmp"]);
+    press(&mut v, keysym::RIGHT, &mut ctx);
+    assert_eq!(name(&v), seen[4], "the round ends without Loop");
+    for back in seen[..4].iter().rev() {
+        press(&mut v, keysym::LEFT, &mut ctx);
+        assert_eq!(&name(&v), back);
+    }
+}
+
+#[test]
+fn a_right_click_during_a_slideshow_opens_its_menu() {
+    let mut ctx = test_ctx();
+    let (_dir, mut v) = slideshow_of(2, &mut ctx);
+    let labels = |v: &Viewer| -> Vec<(String, bool)> {
+        (v.slide_rows().into_iter())
+            .filter_map(|(item, _)| match item {
+                MenuItem::Entry { label, checked, .. } => Some((label, checked)),
+                _ => None,
+            })
+            .collect()
+    };
+    let rows = |on: [bool; 9]| -> Vec<(String, bool)> {
+        let names = [
+            "Pause",
+            "Next",
+            "Back",
+            "Shuffle",
+            "Loop",
+            "Slow",
+            "Medium",
+            "Fast",
+            "Exit Slide Show",
+        ];
+        names
+            .iter()
+            .zip(on)
+            .map(|(n, c)| (n.to_string(), c))
+            .collect()
+    };
+    let on = [false, false, false, false, true, false, true, false, false];
+    assert_eq!(labels(&v), rows(on));
+    let right = Event::Pointer(PointerInput::Press {
+        x: 160,
+        y: 120,
+        button: repriseapp::BTN_RIGHT,
+        time: 0,
+        mods: Mods::default(),
+    });
+    v.event(MAIN, right, &mut ctx);
+    assert!(v.popup(MAIN, &ctx).is_some());
+    let letter = |ch: char| {
+        Event::Key(KeyInput {
+            sym: u32::from(ch),
+            utf8: Some(ch.to_string()),
+            mods: Mods::default(),
+            edit: None,
+        })
+    };
+    v.event(MAIN, letter('p'), &mut ctx);
+    assert!(v.popup(MAIN, &ctx).is_none());
+    assert_eq!(v.slide_due, None, "Pause pauses");
+    assert_eq!(labels(&v)[0].0, "Play");
+    press(&mut v, keysym::MENU, &mut ctx);
+    v.event(MAIN, letter('x'), &mut ctx);
+    assert!(!v.full, "Exit Slide Show leaves full screen");
+    assert!(!v.slides.on);
+    press(&mut v, keysym::MENU, &mut ctx);
+    let edit = v.event(MAIN, letter('e'), &mut ctx);
+    assert_eq!(
+        edit.spawn.len(),
+        1,
+        "outside a show the menu is the picture's"
+    );
+}
+
 /// The clock stopped at `at`, and the timer's deadline passing then.
 fn due_at(v: &mut Viewer, at: Instant) {
     v.clock = Some(at);
@@ -1060,6 +1275,24 @@ fn next_and_previous_walk_the_pictures_of_the_compressed_folder_a_copy_came_out_
         std::thread::sleep(Duration::from_millis(5));
     }
     assert!(!b.exists(), "b.bmp's copy goes once another picture shows");
+}
+
+#[test]
+fn a_shuffled_slideshow_in_a_compressed_folder_ends_its_round_and_back_retraces_it() {
+    let (_dir, _zip, copy) = zip_of_photos();
+    let mut ctx = test_ctx();
+    let mut v = opened(copy);
+    v.clock = Some(Instant::now());
+    press(&mut v, keysym::F5, &mut ctx);
+    v.command(menu::title::SLIDESHOW, slides::row::SHUFFLE, &ctx);
+    v.command(menu::title::SLIDESHOW, slides::row::LOOP, &ctx);
+    press(&mut v, keysym::RIGHT, &mut ctx);
+    assert_eq!(name(&v), "b.bmp");
+    press(&mut v, keysym::RIGHT, &mut ctx);
+    assert_eq!(name(&v), "b.bmp", "a.bmp showed this round");
+    assert!(!slide_row_live(&v, slides::row::NEXT));
+    press(&mut v, keysym::LEFT, &mut ctx);
+    assert_eq!(name(&v), "a.bmp", "Back retraces the round");
 }
 
 #[test]
@@ -2801,6 +3034,27 @@ mod resizing {
             v.bar.menus[title::IMAGE][row::RESIZE],
             MenuItem::Entry { enabled: true, .. }
         ));
+    }
+
+    #[test]
+    fn resize_underlines_its_access_keys_while_its_window_shows_them() {
+        let dir = folder(&[("a.bmp", 6, 2)]);
+        let mut ctx = test_ctx();
+        let mut v = opened(dir.path().join("a.bmp"));
+        v.prime(&mut ctx);
+        v.command(title::IMAGE, row::RESIZE, &ctx);
+        let (w, h) = (v.children().into_iter())
+            .find(|c| c.id == RESIZE)
+            .expect("its window")
+            .size;
+        let mut drawn = |ctx: &Ctx| {
+            let mut c = Canvas::new(w as u32, h as u32);
+            v.draw(RESIZE, &mut c, ctx);
+            fnv(&c)
+        };
+        let plain = drawn(&ctx);
+        ctx.theme.access_keys = true;
+        assert_ne!(drawn(&ctx), plain, "the labels take their underlines");
     }
 
     #[test]

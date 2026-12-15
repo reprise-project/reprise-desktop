@@ -1,0 +1,262 @@
+//! The slideshow: its pace, Shuffle and Loop, kept for the program's run, how it steps along the
+//! folder, and the menu a right-click opens while it runs.
+
+use super::*;
+use crate::menu::title;
+use crate::walk::Walk;
+
+/// How long each picture shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Pace {
+    Slow,
+    Medium,
+    Fast,
+}
+
+impl Pace {
+    pub(crate) fn every(self) -> Duration {
+        match self {
+            Pace::Slow => SLIDE * 2,
+            Pace::Medium => SLIDE,
+            Pace::Fast => SLIDE / 2,
+        }
+    }
+}
+
+/// The slideshow menu's rows, under [`title::SLIDESHOW`].
+pub(crate) mod row {
+    pub const PLAY: usize = 0;
+    pub const NEXT: usize = 1;
+    pub const BACK: usize = 2;
+    pub const SHUFFLE: usize = 3;
+    pub const LOOP: usize = 4;
+    pub const SLOW: usize = 5;
+    pub const MEDIUM: usize = 6;
+    pub const FAST: usize = 7;
+    pub const EXIT: usize = 8;
+}
+
+/// The slideshow's settings and where a running one stands.
+pub(crate) struct Slides {
+    /// A slideshow runs, playing or paused; it plays while [`Viewer::slide_due`] is set.
+    pub(crate) on: bool,
+    pub(crate) pace: Pace,
+    pub(crate) shuffle: bool,
+    /// Past the last picture the show starts over; without it the show pauses there.
+    pub(crate) looping: bool,
+    /// The pictures this shuffled round has shown, in order, so Back retraces them.
+    shown: Vec<PathBuf>,
+}
+
+impl Default for Slides {
+    fn default() -> Slides {
+        Slides {
+            on: false,
+            pace: Pace::Medium,
+            shuffle: false,
+            looping: true,
+            shown: Vec::new(),
+        }
+    }
+}
+
+impl Slides {
+    /// A new round: Shuffle picks from every picture again.
+    pub(crate) fn restart(&mut self) {
+        self.shown.clear();
+    }
+
+    /// The pictures a shuffled step may land on.
+    fn unshown<'a>(&'a self, folder: &'a Folder) -> impl Iterator<Item = usize> + 'a {
+        let current = folder.current();
+        (folder.pictures.iter().enumerate())
+            .filter(move |(_, p)| Some(p.as_path()) != current && !self.shown.contains(p))
+            .map(|(i, _)| i)
+    }
+
+    /// Whether the round has shown every picture, so only Loop steps on.
+    pub(crate) fn at_end(&self, folder: &Folder) -> bool {
+        match self.shuffle {
+            true => self.unshown(folder).next().is_none(),
+            false => folder.at + 1 >= folder.pictures.len(),
+        }
+    }
+
+    /// Whether [`Slides::advance`] moves on, or with `back` back.
+    pub(crate) fn can_step(&self, folder: &Folder, back: bool) -> bool {
+        folder.pictures.len() > 1
+            && match (self.shuffle, back) {
+                (true, true) => !self.shown.is_empty(),
+                (false, true) => self.looping || folder.at > 0,
+                (_, false) => self.looping || !self.at_end(folder),
+            }
+    }
+
+    /// Moves `folder` to the show's next picture, or with `back` the one before it; false where
+    /// the round ends without Loop, or with one picture. A shuffled round records each picture
+    /// by its address in `walk`, as the folder holds it once another shows.
+    pub(crate) fn advance(&mut self, folder: &mut Folder, walk: Option<&Walk>, back: bool) -> bool {
+        if folder.pictures.len() < 2 {
+            return false;
+        }
+        if !self.shuffle {
+            let at_edge = match back {
+                true => folder.at == 0,
+                false => folder.at + 1 >= folder.pictures.len(),
+            };
+            if at_edge && !self.looping {
+                return false;
+            }
+            return folder.step(if back { Step::Previous } else { Step::Next });
+        }
+        if back {
+            while let Some(p) = self.shown.pop() {
+                if let Some(i) = folder.pictures.iter().position(|q| *q == p) {
+                    folder.at = i;
+                    return true;
+                }
+            }
+            return false;
+        }
+        if self.at_end(folder) {
+            if !self.looping {
+                return false;
+            }
+            self.shown.clear();
+        }
+        let left: Vec<usize> = self.unshown(folder).collect();
+        let Some(&to) = left.get(reprisefs::pictures::roll() as usize % left.len().max(1)) else {
+            return false;
+        };
+        let here = folder.current().map(|p| walk.map_or(p, |w| w.address(p)));
+        self.shown.extend(here.map(Path::to_path_buf));
+        folder.at = to;
+        true
+    }
+}
+
+impl Viewer {
+    /// The menu a right-click or the Menu key opens while a slideshow runs.
+    pub(crate) fn slide_rows(&self) -> Vec<(MenuItem, Option<(usize, usize)>)> {
+        let s = &self.slides;
+        let can = |back| s.can_step(&self.folder, back);
+        let play = match self.slide_due {
+            Some(_) => tr!("slides-pause"),
+            None => tr!("slides-play"),
+        };
+        let pace = |p: Pace| s.pace == p;
+        let rows = [
+            Some((
+                MenuItem::item(&play).shortcut(Some("Space".into())),
+                row::PLAY,
+            )),
+            Some((
+                mi(&tr!("slides-next"), "Right").enabled(can(false)),
+                row::NEXT,
+            )),
+            Some((
+                mi(&tr!("slides-back"), "Left").enabled(can(true)),
+                row::BACK,
+            )),
+            None,
+            Some((
+                MenuItem::item(&tr!("slides-shuffle")).checked(s.shuffle),
+                row::SHUFFLE,
+            )),
+            Some((
+                MenuItem::item(&tr!("slides-loop")).checked(s.looping),
+                row::LOOP,
+            )),
+            None,
+            Some((radio(&tr!("slides-slow"), pace(Pace::Slow)), row::SLOW)),
+            Some((
+                radio(&tr!("slides-medium"), pace(Pace::Medium)),
+                row::MEDIUM,
+            )),
+            Some((radio(&tr!("slides-fast"), pace(Pace::Fast)), row::FAST)),
+            None,
+            Some((mi(&tr!("slides-exit"), "Esc"), row::EXIT)),
+        ];
+        (rows.into_iter())
+            .map(|r| match r {
+                Some((item, r)) => {
+                    let live = matches!(item, MenuItem::Entry { enabled: true, .. });
+                    (item, live.then_some((title::SLIDESHOW, r)))
+                }
+                None => (MenuItem::Separator, None),
+            })
+            .collect()
+    }
+
+    /// A row of the slideshow menu.
+    pub(crate) fn slide_command(&mut self, r: usize) -> Reply {
+        match r {
+            row::PLAY => return self.play(self.slide_due.is_none()),
+            row::NEXT => return self.slide_step(false),
+            row::BACK => return self.slide_step(true),
+            row::SHUFFLE => {
+                self.slides.shuffle = !self.slides.shuffle;
+                self.slides.restart();
+            }
+            row::LOOP => self.slides.looping = !self.slides.looping,
+            row::SLOW | row::MEDIUM | row::FAST => {
+                self.slides.pace = match r {
+                    row::SLOW => Pace::Slow,
+                    row::MEDIUM => Pace::Medium,
+                    _ => Pace::Fast,
+                };
+                if self.slide_due.is_some() {
+                    self.slide_due = Some(self.now() + self.slides.pace.every());
+                    self.arm();
+                }
+            }
+            row::EXIT => return self.full_screen(false),
+            _ => {}
+        }
+        Reply::redraw()
+    }
+
+    /// Plays the slideshow, starting over at the end of a round without Loop (asking first about
+    /// an unsaved turn), or pauses it.
+    pub(crate) fn play(&mut self, on: bool) -> Reply {
+        self.slide_due = on.then(|| self.now() + self.slides.pace.every());
+        self.arm();
+        if on && !self.slides.looping && self.slides.at_end(&self.folder) {
+            self.slides.restart();
+            if !self.slides.shuffle && self.folder.pictures.len() > 1 {
+                return self.leave(save::Leave::Step(Step::First));
+            }
+        }
+        Reply::redraw()
+    }
+
+    /// The slideshow's own keys: Space plays and pauses, the arrows step.
+    pub(crate) fn slide_key(&mut self, sym: u32) -> Option<Reply> {
+        use reprisekit::textedit::keysym;
+        if !self.slides.on {
+            return None;
+        }
+        Some(match sym {
+            keysym::SPACE => self.play(self.slide_due.is_none()),
+            keysym::RIGHT | keysym::KP_RIGHT => self.slide_step(false),
+            keysym::LEFT | keysym::KP_LEFT => self.slide_step(true),
+            _ => return None,
+        })
+    }
+
+    /// Next, or with `back` Back; a step that would not move asks nothing about an unsaved turn.
+    fn slide_step(&mut self, back: bool) -> Reply {
+        if !self.slides.can_step(&self.folder, back) {
+            return Reply::none();
+        }
+        self.go(if back { Step::Previous } else { Step::Next })
+    }
+}
+
+fn mi(label: &str, key: &str) -> MenuItem {
+    MenuItem::item(label).shortcut(Some(key.into()))
+}
+
+fn radio(label: &str, on: bool) -> MenuItem {
+    MenuItem::item(label).checked(on).radio(true)
+}

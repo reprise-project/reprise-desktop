@@ -35,6 +35,8 @@ pub(crate) mod title {
     pub const HELP: usize = 4;
     /// The command bar's own rows, past the menu bar's titles.
     pub const LAYOUT: usize = 5;
+    /// The slideshow menu's rows ([`crate::slides::row`]).
+    pub const SLIDESHOW: usize = 6;
 }
 
 pub(crate) mod row {
@@ -140,6 +142,9 @@ impl Viewer {
         if (title, row) == (title::LAYOUT, row::MENU_BAR) {
             self.menu_kept = !self.menu_kept;
             return Reply::redraw();
+        }
+        if title == title::SLIDESHOW {
+            return self.slide_command(row);
         }
         if !matches!(
             self.bar.menus[title][row],
