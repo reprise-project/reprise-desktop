@@ -54,6 +54,18 @@ fn rects_sharing_only_an_edge_do_not_intersect() {
 }
 
 #[test]
+fn a_rect_scaled_by_1_5_keeps_its_size_on_a_half_device_px() {
+    for y in 0..4 {
+        let r = Rect::new(1, y, 213, 213).scaled_by(1.5);
+        assert_eq!((r.width, r.height), (320, 320), "at logical y {y}");
+    }
+    assert_eq!(
+        Rect::new(1, 3, 10, 10).scaled_by(1.5),
+        Rect::new(2, 5, 15, 15)
+    );
+}
+
+#[test]
 fn fit_size_scales_down_keeping_aspect() {
     assert_eq!(fit_size(800, 600, (96, 96)), (96, 72));
 }

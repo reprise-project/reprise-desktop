@@ -2188,7 +2188,6 @@ mod spring_tests {
 
     #[test]
     fn a_finger_put_down_during_a_touch_drag_leaves_no_frame_due() {
-        use crate::harness::TouchHeard;
         let (mut h, mut c, [_, over]) = covered("", "test.under", "test.over");
         touch_drag_from(&mut h, &mut c, &over);
         let w = h.state.win(over.id).expect("the window");
@@ -2209,8 +2208,8 @@ mod spring_tests {
             "no touch frame is sent with nothing in it: {warnings:?}"
         );
         assert!(
-            !c.side.touch_heard.contains(&TouchHeard::Frame),
-            "the finger put down during the drag reaches no client: {:?}",
+            c.side.touch_heard.is_empty(),
+            "no client hears the second finger: {:?}",
             c.side.touch_heard
         );
         assert!(h.state.drag_running(), "the drag goes on");
