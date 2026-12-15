@@ -808,7 +808,8 @@ impl State {
             source.cancel();
             return;
         };
-        let finger = (start.slot, start.location);
+        let at = self.client_finger_at(start.slot);
+        let finger = (start.slot, at.unwrap_or(start.location));
         let grab = DnDGrab::new_touch(&self.dh, start, source.clone(), self.seat.clone());
         self.begin_drag(source, icon, BTN_LEFT, Some(finger));
         touch.set_grab(self, grab, serial);
@@ -2013,6 +2014,133 @@ mod spring_tests {
         h.dispatch();
         assert!(!h.state.drag_running());
         assert_eq!(h.state.bars[0].task_hot, None, "the button is plain again");
+    }
+
+    #[test]
+    fn each_touch_drag_ends_its_finger_for_the_client_and_drops_its_own_data() {
+        use crate::harness::TouchHeard;
+        let mut h = Harness::new();
+        h.output("TEST-1", 1024, 768);
+        h.add_touchscreen();
+        let mut b = h.connect();
+        let target = h.map_toplevel(&mut b, "target.app", 300, 200);
+        b.side.takes_drags = true;
+        b.data_device();
+        h.roundtrip(&mut b);
+        let mut a = h.connect();
+        let source = h.map_toplevel(&mut a, "source.app", 300, 200);
+        a.bind_touch();
+        h.roundtrip(&mut a);
+        h.state.move_to(source.id, 40, 40);
+        h.state.move_to(target.id, 600, 400);
+        let centre = |h: &Harness, id| {
+            let w = h.state.win(id).expect("the window");
+            let g = w.geom.client;
+            (
+                f64::from(w.x + g.x + g.width / 2),
+                f64::from(w.y + g.y + g.height / 2),
+            )
+        };
+        let (sx, sy) = centre(&h, source.id);
+        let (tx, ty) = centre(&h, target.id);
+        for (n, mime) in ["text/x-first", "text/x-second"].into_iter().enumerate() {
+            a.side.touch_heard.clear();
+            h.finger_down(0, sx, sy);
+            h.finger_to(0, sx + 20.0, sy);
+            h.roundtrip(&mut a);
+            a.start_touch_drag_offering(source.shell, mime);
+            h.roundtrip(&mut a);
+            assert!(h.state.drag_finger().is_some(), "drag {n} started");
+            h.finger_to(0, tx, ty);
+            h.roundtrip(&mut b);
+            h.finger_up(0);
+            h.roundtrip(&mut b);
+            h.roundtrip(&mut a);
+            assert!(!h.state.drag_running(), "drag {n} ended");
+            assert_eq!(b.side.drops, n as u32 + 1, "drag {n} dropped");
+            assert!(
+                b.last_offer_mimes().iter().any(|m| m == mime),
+                "drag {n} offers {mime}: {:?}",
+                b.last_offer_mimes()
+            );
+            let heard = &a.side.touch_heard;
+            let Some(&TouchHeard::Down(id, down_at)) = heard.first() else {
+                panic!("drag {n} began with a down: {heard:?}");
+            };
+            assert!(
+                heard.ends_with(&[TouchHeard::Up(id), TouchHeard::Frame]),
+                "drag {n}'s touch ends with its up and a frame: {heard:?}"
+            );
+            assert!(
+                !heard.contains(&TouchHeard::Motion(id, down_at)),
+                "no motion goes back to the down's point: {heard:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_cancelled_touch_drag_cancels_the_clients_touch() {
+        let (mut h, mut c, [_, over]) = covered("", "test.under", "test.over");
+        touch_drag_from(&mut h, &mut c, &over);
+        h.finger_cancel(0);
+        h.roundtrip(&mut c);
+        assert!(!h.state.drag_running(), "the drag ended");
+        let heard = &c.side.touch_heard;
+        assert_eq!(
+            heard.last(),
+            Some(&crate::harness::TouchHeard::Cancel),
+            "the client's touch is cancelled: {heard:?}"
+        );
+    }
+
+    #[test]
+    fn a_second_finger_on_the_source_moves_and_lifts_for_its_client_during_a_touch_drag() {
+        use crate::harness::TouchHeard;
+        let (mut h, mut c, [_, over]) = covered("", "test.under", "test.over");
+        h.add_touchscreen();
+        c.bind_touch();
+        h.roundtrip(&mut c);
+        h.state.focus_window(over.id);
+        let w = h.state.win(over.id).expect("the window");
+        let g = w.geom.client;
+        let x = f64::from(w.x + g.x + g.width / 2);
+        let y = f64::from(w.y + g.y + g.height / 2);
+        h.finger_down(0, x, y);
+        h.roundtrip(&mut c);
+        let drag_serial = c.side.touch_down_serial;
+        h.finger_down(1, x + 30.0, y);
+        h.roundtrip(&mut c);
+        let Some(&TouchHeard::Down(second, _)) = c
+            .side
+            .touch_heard
+            .iter()
+            .rfind(|e| matches!(e, TouchHeard::Down(..)))
+        else {
+            panic!("the second finger went down: {:?}", c.side.touch_heard);
+        };
+        c.side.touch_down_serial = drag_serial;
+        c.start_touch_text_drag(over.shell);
+        h.roundtrip(&mut c);
+        assert!(h.state.drag_running(), "the first finger's drag started");
+        c.side.touch_heard.clear();
+        h.finger_to(1, x + 40.0, y);
+        h.finger_up(1);
+        h.roundtrip(&mut c);
+        assert!(h.state.drag_running(), "the drag goes on");
+        let heard = &c.side.touch_heard;
+        assert!(
+            heard
+                .iter()
+                .any(|e| matches!(e, TouchHeard::Motion(id, _) if *id == second)),
+            "the second finger's motion reaches its client: {heard:?}"
+        );
+        assert!(
+            heard.ends_with(&[TouchHeard::Up(second), TouchHeard::Frame]),
+            "the second finger's touch ends with its up and a frame: {heard:?}"
+        );
+        h.finger_up(0);
+        h.roundtrip(&mut c);
+        assert!(!h.state.drag_running(), "the drag ended");
     }
 
     #[test]
