@@ -622,6 +622,7 @@ fn the_taskbar_page_geometry() {
         "taskbar_show_desktop",
         "taskbar_peek",
         "taskbar_badges",
+        "taskbar_all_displays",
         "taskbar_per_monitor",
         "taskbar_tray_overflow",
         "taskbar_network_meter",
@@ -631,9 +632,10 @@ fn the_taskbar_page_geometry() {
     .into_iter()
     .enumerate()
     {
+        let x = if id == "taskbar_per_monitor" { 38 } else { 20 };
         assert_eq!(
             rect(&s, p, id),
-            Rect::new(20, 129 + 18 * i as i32, 13, 13),
+            Rect::new(x, 129 + 18 * i as i32, 13, 13),
             "{id} is row {i}"
         );
     }
@@ -642,31 +644,31 @@ fn the_taskbar_page_geometry() {
         rect(&s, p, "taskbar_height_note"),
         Rect::new(20, 113, 358, 13)
     );
-    assert_eq!(rect(&s, p, TRAY_CUSTOMIZE), Rect::new(294, 214, 84, 23));
+    assert_eq!(rect(&s, p, TRAY_CUSTOMIZE), Rect::new(294, 232, 84, 23));
     assert_eq!(
         rect(&s, p, "taskbar_slide_note"),
-        Rect::new(282, 255, 96, 13)
+        Rect::new(282, 273, 96, 13)
     );
     assert_eq!(
         rect(&s, p, "taskbar_events_note"),
-        Rect::new(180, 273, 198, 13)
+        Rect::new(180, 291, 198, 13)
     );
-    assert_eq!(rect(&s, p, "taskbar_auto_hide").y, 291);
+    assert_eq!(rect(&s, p, "taskbar_auto_hide").y, 309);
     for (i, id) in REVEAL_CONTROLS.into_iter().enumerate() {
         assert_eq!(
             rect(&s, p, id),
-            Rect::new(38, 309 + 18 * i as i32, 13, 13),
+            Rect::new(38, 327 + 18 * i as i32, 13, 13),
             "{id} sits under the auto-hide label"
         );
     }
-    assert_eq!(rect(&s, p, "preview_taskbar"), Rect::new(20, 363, 13, 13));
-    assert_eq!(rect(&s, p, "fps_label"), Rect::new(38, 383, 110, 13));
-    assert_eq!(rect(&s, p, "previews_fps"), Rect::new(152, 379, 50, 20));
-    assert_eq!(rect(&s, p, "fps_units"), Rect::new(208, 383, 170, 13));
-    assert_eq!(rect(&s, p, "start_icon"), Rect::new(20, 405, 13, 13));
-    assert_eq!(rect(&s, p, "orb_glow_label"), Rect::new(20, 429, 110, 13));
-    assert_eq!(rect(&s, p, "glass_orb_glow"), Rect::new(134, 423, 150, 26));
-    assert_eq!(rect(&s, p, "orb_glow_note"), Rect::new(292, 429, 86, 13));
+    assert_eq!(rect(&s, p, "preview_taskbar"), Rect::new(20, 381, 13, 13));
+    assert_eq!(rect(&s, p, "fps_label"), Rect::new(38, 401, 110, 13));
+    assert_eq!(rect(&s, p, "previews_fps"), Rect::new(152, 397, 50, 20));
+    assert_eq!(rect(&s, p, "fps_units"), Rect::new(208, 401, 170, 13));
+    assert_eq!(rect(&s, p, "start_icon"), Rect::new(20, 423, 13, 13));
+    assert_eq!(rect(&s, p, "orb_glow_label"), Rect::new(20, 447, 110, 13));
+    assert_eq!(rect(&s, p, "glass_orb_glow"), Rect::new(134, 441, 150, 26));
+    assert_eq!(rect(&s, p, "orb_glow_note"), Rect::new(292, 447, 86, 13));
     inside_page(&s, p);
 }
 
@@ -762,7 +764,7 @@ fn the_taskbar_customize_stays_beside_its_row_on_a_wide_page_and_the_note_takes_
         ..Area::MIN
     });
     let at = |id: &str| wide.item(id).unwrap().rect;
-    assert_eq!(at(TRAY_CUSTOMIZE), Rect::new(294, 214, 84, 23));
+    assert_eq!(at(TRAY_CUSTOMIZE), Rect::new(294, 232, 84, 23));
     assert_eq!(
         at("taskbar_tray_overflow").y + 18,
         at("taskbar_network_meter").y
@@ -789,6 +791,7 @@ fn taskbar_values_go_in_and_come_back_out() {
         taskbar_tray_overflow: true,
         taskbar_badges: false,
         taskbar_per_monitor: true,
+        taskbar_all_displays: false,
         taskbar_network_meter: true,
         taskbar_calendar_events: false,
         recent_files: false,
@@ -822,6 +825,7 @@ fn taskbar_values_go_in_and_come_back_out() {
     assert_eq!(tb.checked("taskbar_reveal_on_keys"), Some(true));
     assert_eq!(tb.checked("taskbar_badges"), Some(false));
     assert_eq!(tb.checked("taskbar_per_monitor"), Some(true));
+    assert_eq!(tb.checked("taskbar_all_displays"), Some(false));
     assert_eq!(tb.checked("taskbar_network_meter"), Some(true));
     assert_eq!(tb.checked("taskbar_calendar_events"), Some(false));
     let mut got = Settings::default();
@@ -895,6 +899,45 @@ fn the_reveal_check_boxes_grey_while_auto_hide_is_off() {
     for id in REVEAL_CONTROLS {
         assert!(enabled_on(&s, p, id), "{id} comes back with auto-hide on");
     }
+}
+
+#[test]
+fn the_per_monitor_buttons_box_greys_while_the_taskbar_is_on_one_display() {
+    let mut got = Settings::default();
+    let mut s = with(&got);
+    let p = Page::Taskbar;
+    assert_eq!(
+        s.pages[p.index()].checked("taskbar_all_displays"),
+        Some(true)
+    );
+    assert!(enabled_on(&s, p, "taskbar_per_monitor"));
+    if let Some(Control::Check { checked, .. }) = s.pages[p.index()]
+        .item_mut("taskbar_all_displays")
+        .map(|i| &mut i.control)
+    {
+        *checked = false;
+    }
+    read_one(&s, "taskbar_all_displays", &mut got);
+    follow(&mut s, &got);
+    assert!(!got.taskbar_all_displays);
+    assert!(
+        !enabled_on(&s, p, "taskbar_per_monitor"),
+        "the per-monitor buttons box greys with one taskbar"
+    );
+}
+
+#[test]
+fn the_display_rows_pin_their_pixels_in_every_look() {
+    let rows = Rect::new(20, 199, 358, 35);
+    let sheet = |all: bool| {
+        with(&Settings {
+            taskbar_all_displays: all,
+            ..Settings::default()
+        })
+    };
+    let all = sheet_row_pins(&sheet(true), Page::Taskbar, rows);
+    let one = sheet_row_pins(&sheet(false), Page::Taskbar, rows);
+    check_rows("taskbar_display_rows", &["all", "one"], &[all, one]);
 }
 
 #[test]

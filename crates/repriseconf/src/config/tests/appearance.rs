@@ -516,6 +516,7 @@ fn taskbar_defaults_follow_the_interface() {
             tray_overflow: true,
             badges: true,
             per_monitor_buttons: false,
+            all_displays: true,
             auto_hide: false,
             reveal_on_edge: true,
             reveal_on_keys: true,
@@ -614,6 +615,15 @@ fn per_monitor_buttons_are_off_by_default_and_take_their_key() {
     }
     let c = Config::parse("[taskbar]\nper_monitor_buttons = true\n").unwrap();
     assert!(c.taskbar.per_monitor_buttons);
+}
+
+#[test]
+fn all_displays_is_on_by_default_and_takes_its_key() {
+    for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        assert!(TaskbarConfig::default_for(i).all_displays, "{i:?}");
+    }
+    let c = Config::parse("[taskbar]\nall_displays = false\n").unwrap();
+    assert!(!c.taskbar.all_displays);
 }
 
 #[test]

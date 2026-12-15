@@ -299,6 +299,7 @@ pub(super) fn binds() -> Vec<Bind> {
         Bind::Flag("taskbar_tray_overflow", lens!(taskbar_tray_overflow)),
         Bind::Flag("taskbar_badges", lens!(taskbar_badges)),
         Bind::Flag("taskbar_per_monitor", lens!(taskbar_per_monitor)),
+        Bind::Flag("taskbar_all_displays", lens!(taskbar_all_displays)),
         Bind::Flag("taskbar_network_meter", lens!(taskbar_network_meter)),
         Bind::Flag("taskbar_calendar_events", lens!(taskbar_calendar_events)),
         Bind::Flag(NOTIFICATION_SOUND, lens!(notification_sound)),
@@ -1028,6 +1029,7 @@ pub fn follow(sheet: &mut PropSheet, s: &Settings) {
         tb.set_enabled(id, s.taskbar_auto_hide);
     }
     tb.set_enabled(TRAY_CUSTOMIZE, s.taskbar_tray_overflow);
+    tb.set_enabled("taskbar_per_monitor", s.taskbar_all_displays);
     tb.set_enabled("taskbar_slide", moving);
     tb.set_text(
         SLIDE_MOTION_NOTE,

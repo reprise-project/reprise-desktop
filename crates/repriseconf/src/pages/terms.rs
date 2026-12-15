@@ -193,6 +193,10 @@ pub(super) fn ids(p: Page) -> &'static [(&'static str, &'static str)] {
                 "pages-desktop-show-unread-counts-on-task-buttons",
             ),
             (
+                "taskbar_all_displays",
+                "pages-desktop-extend-the-taskbar-to-all",
+            ),
+            (
                 "taskbar_per_monitor",
                 "pages-desktop-show-each-windows-button-only-on",
             ),

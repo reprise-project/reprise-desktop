@@ -741,7 +741,7 @@ impl State {
         let Some(output) = self.output_at(p.x, p.y) else {
             return;
         };
-        let Some(bar) = self.bars.iter().find(|b| b.output == output) else {
+        let Some(bar) = self.bar_for(&output) else {
             return;
         };
         let tree = bar.tree;

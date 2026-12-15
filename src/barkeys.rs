@@ -61,9 +61,7 @@ impl State {
 
     fn keys_bar(&self) -> Option<(TreeId, Vec<TaskbarHit>)> {
         let output = self.keys_output()?;
-        (self.bars.iter())
-            .find(|b| b.output == output)
-            .map(|b| (b.tree, taskbarfocus::items(&b.layout)))
+        (self.bar_for(&output)).map(|b| (b.tree, taskbarfocus::items(&b.layout)))
     }
 
     pub fn focus_bar_item(&mut self, tree: TreeId, at: TaskbarHit) {

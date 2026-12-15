@@ -561,6 +561,124 @@ mod per_bar {
         }
     }
 
+    fn bar_outputs(h: &Harness) -> Vec<String> {
+        (h.state.bars.iter()).map(|b| b.output.name()).collect()
+    }
+
+    fn output(h: &Harness, name: &str) -> smithay::output::Output {
+        (h.state.scene.outputs().iter())
+            .find(|o| o.name() == name)
+            .cloned()
+            .expect("the output")
+    }
+
+    #[test]
+    fn on_one_display_the_primary_bar_lists_every_window() {
+        let (mut h, mut c, one) =
+            two_outputs("[taskbar]\nall_displays = false\nper_monitor_buttons = true");
+        let two = h.map_titled(&mut c, "other", "two", (300, 200));
+        h.dispatch();
+        h.state.move_to(one.id, 100, 100);
+        h.state.move_to(two.id, 1124, 100);
+        h.dispatch();
+        assert_eq!(bar_outputs(&h), ["TEST-1"]);
+        assert_eq!(titles(&h, "TEST-1"), ["one", "two"]);
+    }
+
+    #[test]
+    fn a_display_without_a_bar_gives_windows_its_full_height() {
+        let (mut h, mut c, t) = two_outputs("[taskbar]\nall_displays = false");
+        let (one, two) = (output(&h, "TEST-1"), output(&h, "TEST-2"));
+        assert_eq!(
+            h.state.usable_area(Some(&two)),
+            h.state.layout_box(Some(&two))
+        );
+        assert!(
+            h.state.usable_area(Some(&one)).height < 768,
+            "TEST-1 keeps its bar"
+        );
+        h.state.move_to(t.id, 1124, 100);
+        h.state.set_maximized(t.id, true);
+        h.roundtrip(&mut c);
+        assert_eq!(
+            h.state.win(t.id).unwrap().frame_rect().height,
+            768,
+            "a maximized window takes the whole display"
+        );
+    }
+
+    #[test]
+    fn all_displays_turns_the_other_bars_on_and_off_live() {
+        let (mut h, mut c, t) = two_outputs("");
+        h.state.move_to(t.id, 1124, 100);
+        h.state.set_maximized(t.id, true);
+        h.roundtrip(&mut c);
+        let height = |h: &Harness| h.state.win(t.id).unwrap().frame_rect().height;
+        let with_bar = height(&h);
+        assert!(with_bar < 768);
+        let reload = |h: &mut Harness, all: bool| {
+            let mut cfg = h.state.config.clone();
+            cfg.taskbar.all_displays = all;
+            crate::configwatch::reload(&mut h.state, cfg);
+            h.dispatch();
+        };
+        reload(&mut h, false);
+        h.roundtrip(&mut c);
+        assert_eq!(bar_outputs(&h), ["TEST-1"]);
+        assert_eq!(height(&h), 768);
+        reload(&mut h, true);
+        h.roundtrip(&mut c);
+        assert_eq!(bar_outputs(&h), ["TEST-1", "TEST-2"]);
+        assert_eq!(height(&h), with_bar);
+    }
+
+    #[test]
+    fn on_one_display_the_bar_follows_the_primary() {
+        let (mut h, _c, _t) = two_outputs("[taskbar]\nall_displays = false");
+        assert!(h.state.set_primary("TEST-2"));
+        h.dispatch();
+        assert_eq!(bar_outputs(&h), ["TEST-2"]);
+        let one = output(&h, "TEST-1");
+        assert_eq!(
+            h.state.usable_area(Some(&one)),
+            h.state.layout_box(Some(&one))
+        );
+    }
+
+    /// TEST-1's bar on one display, auto-hidden with the pointer on TEST-2.
+    fn one_hidden_bar() -> (Harness, TestClient, Toplevel, smithay::output::Output) {
+        let (mut h, c, t) = two_outputs("[taskbar]\nall_displays = false\nauto_hide = true");
+        let one = output(&h, "TEST-1");
+        h.pointer_to(1500.0, 300.0);
+        h.until("TEST-1's bar hidden", |s| s.bar_hide.drawn(&one) == 1.0);
+        (h, c, t, one)
+    }
+
+    #[test]
+    fn on_one_display_a_window_on_another_wanting_attention_reveals_the_bar() {
+        let (mut h, _c, t, one) = one_hidden_bar();
+        h.state.move_to(t.id, 1124, 100);
+        h.state.ask_attention(t.id);
+        h.until("TEST-1's bar shown", |s| s.bar_hide.drawn(&one) == 0.0);
+    }
+
+    #[test]
+    fn on_one_display_alt_tab_on_another_reveals_the_bar() {
+        let (mut h, _c, _t, one) = one_hidden_bar();
+        let two = output(&h, "TEST-2");
+        crate::autohideview::keys(&mut h.state, &two, false);
+        h.until("TEST-1's bar shown", |s| s.bar_hide.drawn(&one) == 0.0);
+    }
+
+    #[test]
+    fn on_one_display_the_notification_history_opens_on_the_bars_display() {
+        let (mut h, _c, _t) = two_outputs("[taskbar]\nall_displays = false");
+        h.pointer_to(1500.0, 300.0);
+        crate::notifycenter::toggle_answering(&mut h.state);
+        let at = crate::notifycenter::open_on(&h.state).map(|o| o.name());
+        assert_eq!(at.as_deref(), Some("TEST-1"));
+    }
+
     #[test]
     fn retitling_a_window_on_another_desktop_asks_no_frame() {
         let (mut h, mut c, t) = two_outputs("[workspaces]\ncount = 2");

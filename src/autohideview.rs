@@ -123,7 +123,8 @@ fn attention_on(state: &State, out: &Output) -> bool {
         w.attention.is_some()
             && w.mapped
             && state.on_current_desktop(w.id)
-            && state.output_at(centre.0, centre.1).as_ref() == Some(out)
+            && (state.output_at(centre.0, centre.1))
+                .is_some_and(|o| state.bar_for(&o).is_some_and(|b| b.output == *out))
     })
 }
 
@@ -307,20 +308,19 @@ pub fn frame(state: &mut State, output: &Output) {
 }
 
 /// The Start key, Ctrl+Esc or Alt+Tab acts on `output`: with
-/// `reveal_on_keys` its bar heads out first, so the menu docks on the shown
-/// bar. Over a fullscreen window only the Start key does.
+/// `reveal_on_keys` its bar ([`State::bar_for`]) heads out first, so the menu
+/// docks on the shown bar. Over a fullscreen window only the Start key does.
 pub fn keys(state: &mut State, output: &Output, start: bool) {
     if !state.config.taskbar.auto_hide || state.desktop_locked() {
         return;
     }
-    let Some(fullscreen) = (state.bars.iter())
-        .find(|b| b.output == *output)
-        .map(|b| state.under_fullscreen(b))
+    let Some((output, fullscreen)) =
+        (state.bar_for(output)).map(|b| (b.output.clone(), state.under_fullscreen(b)))
     else {
         return;
     };
     let r = rules(&state.config);
-    if let Some(e) = state.bar_hide.entry_mut(output) {
+    if let Some(e) = state.bar_hide.entry_mut(&output) {
         e.hide.keyed(r, start, fullscreen, Instant::now());
     }
     refresh(state);

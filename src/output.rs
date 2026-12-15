@@ -1065,7 +1065,7 @@ impl State {
     }
 
     /// What an output leaves ordinary windows: `layer::arrange`'s last record, else its box less
-    /// the taskbar and its panels' zones (all of it on the login screen). Empty is real: a
+    /// its taskbar, if it has one, and its panels' zones (all of it on the login screen). Empty is real: a
     /// full-height zone is honoured.
     pub fn usable_area(&self, output: Option<&Output>) -> Rect {
         self.usable_area_at(output, self.layout_box(output))
@@ -1092,7 +1092,12 @@ impl State {
                 );
                 let p =
                     crate::barplace::place_hiding(b, tb.position, t, tb.auto_hide.then_some(0.0));
-                let u = crate::barplace::usable(b, &p);
+                let barless = output.is_some_and(|o| !self.has_bar(o));
+                let u = if barless {
+                    b
+                } else {
+                    crate::barplace::usable(b, &p)
+                };
                 output.map_or(u, |o| crate::layer::reserved(self, o, b, u))
             })
     }

@@ -776,6 +776,7 @@ pub struct FileTaskbar {
     pub tray_overflow: Option<bool>,
     pub badges: Option<bool>,
     pub per_monitor_buttons: Option<bool>,
+    pub all_displays: Option<bool>,
     pub network_meter: Option<bool>,
     pub calendar_events: Option<bool>,
     pub auto_hide: Option<bool>,

@@ -96,7 +96,8 @@ impl State {
         let waits = self.icons.waits();
         let before = BarLook::of(&self.scene, bar);
         let b = self.layout_box(Some(&bar.output));
-        if b.width <= 0 {
+        // A bar whose output no longer has one draws nothing until `sync_bars` drops it.
+        if b.width <= 0 || !self.has_bar(&bar.output) {
             self.scene.set_enabled(bar.tree, false);
             self.scene.set_enabled(bar.orb_tree, false);
             bar.glass

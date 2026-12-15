@@ -393,7 +393,8 @@ pub fn virtual_desktops(a: Area) -> Form {
 /// The edge the bar sits on, its height and how windows become task buttons, the notes that the
 /// page follows the interface and on the bar's height at the text size, then one check box per
 /// optional part of the taskbar (Customize... beside the idle icons' row, which stays put on a
-/// wide page) with the calendar events' note ([`show_events`]), auto-hide with its three
+/// wide page, and the per-monitor buttons indented under all displays) with the calendar events'
+/// note ([`show_events`]), auto-hide with its three
 /// triggers indented under it, the live window pictures and their rate, and the Start button's
 /// logo and glow.
 pub fn taskbar(a: Area) -> Form {
@@ -458,6 +459,10 @@ pub fn taskbar(a: Area) -> Form {
             &tr!("pages-desktop-show-unread-counts-on-task-buttons"),
         ),
         (
+            "taskbar_all_displays",
+            &tr!("pages-desktop-extend-the-taskbar-to-all"),
+        ),
+        (
             "taskbar_per_monitor",
             &tr!("pages-desktop-show-each-windows-button-only-on"),
         ),
@@ -487,7 +492,11 @@ pub fn taskbar(a: Area) -> Form {
     let tray_y = row_y(tray.expect("the idle icons have a row"));
     let slide_y = row_y(checks.len() - 1);
     for (i, (id, text)) in checks.into_iter().enumerate() {
-        items.push(Item::check(id, X, row_y(i), text));
+        let check = Item::check(id, X, row_y(i), text);
+        items.push(match id {
+            "taskbar_per_monitor" => check.under_check(),
+            _ => check,
+        });
     }
     items.push(Item::label_at(
         SLIDE_MOTION_NOTE,
@@ -521,10 +530,11 @@ pub fn taskbar(a: Area) -> Form {
         true,
         false,
     ));
+    let low = slide_y + 36;
     items.push(Item::check(
         "taskbar_auto_hide",
         X,
-        291,
+        low,
         &tr!("pages-desktop-auto-hide-the-taskbar"),
     ));
     let reveals = [
@@ -533,19 +543,19 @@ pub fn taskbar(a: Area) -> Form {
         &tr!("pages-desktop-show-when-a-window-needs-attention"),
     ];
     for (i, (id, text)) in REVEAL_CONTROLS.into_iter().zip(reveals).enumerate() {
-        items.push(Item::check(id, X, 309 + 18 * i as i32, text).under_check());
+        items.push(Item::check(id, X, low + 18 + 18 * i as i32, text).under_check());
     }
     items.push(Item::check(
         "preview_taskbar",
         X,
-        363,
+        low + 72,
         &tr!("pages-desktop-show-live-window-pictures-over-taskbar"),
     ));
     let [fps_label, fps] = spin(
         "fps_label",
         "previews_fps",
         X,
-        383,
+        low + 92,
         110,
         &tr!("pages-desktop-refresh-rate"),
         (1, PREVIEW_FPS_MAX as i32),
@@ -554,7 +564,7 @@ pub fn taskbar(a: Area) -> Form {
     let fps_units = Item::label_at(
         "fps_units",
         X + 170,
-        383,
+        low + 92,
         a.w - 188,
         &tr!("pages-desktop-times-a-second-alt-tab-too", keys = alt_tab()),
     );
@@ -564,25 +574,25 @@ pub fn taskbar(a: Area) -> Form {
         Item::check(
             "start_icon",
             X,
-            405,
+            low + 114,
             &tr!("pages-desktop-show-the-icon-themes-logo-on"),
         ),
         Item::label_at(
             "orb_glow_label",
             X,
-            429,
+            low + 138,
             110,
             &tr!("pages-desktop-start-button-glow"),
         ),
         Item::new(
             "glass_orb_glow",
-            Rect::new(X + 114, 423, glow_w, trackbar::HEIGHT),
+            Rect::new(X + 114, low + 132, glow_w, trackbar::HEIGHT),
             Control::TrackBar(TrackBar::new(100, 101).paged(10, 5)),
         ),
         Item::label_at(
             "orb_glow_note",
             X + GLOW_NOTE_X + glow_w,
-            429,
+            low + 138,
             a.w - GLOW_NOTE_X - glow_w,
             &tr!("pages-desktop-glass-only"),
         ),
