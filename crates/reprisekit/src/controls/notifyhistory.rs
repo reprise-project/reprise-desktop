@@ -1209,16 +1209,8 @@ fn draw_whole(
         .filter(|t| !t.is_empty())
         .collect::<Vec<_>>()
         .join("\n");
-    let mut cap = WHOLE_LINES;
     let text = text.lang_of(&whole);
-    let lines = loop {
-        let lines = wrap_capped(text, &whole, wrap_w, px, false, cap);
-        let lines: Vec<String> = lines.into_iter().map(String::from).collect();
-        if cap == 1 || infotip::size(text, theme, &lines).1 <= inner.height {
-            break lines;
-        }
-        cap -= 1;
-    };
+    let lines = tip_lines(text, theme, &whole, wrap_w, inner.height);
     let (w, tip_h) = infotip::size(text, theme, &lines);
     let x = x.min(inner.right() - w - s).max(inner.x);
     let y = tip_y(label.scaled(s), tip_h, inner);
@@ -1242,18 +1234,36 @@ fn draw_label_tip(
     whole: &str,
     inner: Rect,
 ) {
-    let (s, px) = (theme.scale.max(1), theme.fonts.size_px);
+    let s = theme.scale.max(1);
     let text = text.lang_of(whole);
     let wrap_w = inner.width - 2 * (infotip::PAD + 1) * s - 2 * s;
-    let lines: Vec<String> = (wrap_capped(text, whole, wrap_w, px, false, WHOLE_LINES))
-        .into_iter()
-        .map(String::from)
-        .collect();
+    let lines = tip_lines(text, theme, whole, wrap_w, inner.height);
     let (w, tip_h) = infotip::size(text, theme, &lines);
     let x = button.x.min(inner.right() - w - s).max(inner.x);
     let y = tip_y(button, tip_h, inner);
     let tip = infotip::draw(theme, text, &lines, s);
     c.blit_over(x, y, &tip.copy_rect(Rect::new(0, 0, w, tip_h)));
+}
+
+/// `whole` wrapped at `wrap_w` (device px) into at most [`WHOLE_LINES`] lines, fewer where their
+/// info tip would be taller than `room`.
+fn tip_lines(
+    text: &TextRenderer,
+    theme: &Theme,
+    whole: &str,
+    wrap_w: i32,
+    room: i32,
+) -> Vec<String> {
+    let px = theme.fonts.size_px;
+    let mut cap = WHOLE_LINES;
+    loop {
+        let lines = wrap_capped(text, whole, wrap_w, px, false, cap);
+        let lines: Vec<String> = lines.into_iter().map(String::from).collect();
+        if cap == 1 || infotip::size(text, theme, &lines).1 <= room {
+            break lines;
+        }
+        cap -= 1;
+    }
 }
 
 /// Where a tip `tip_h` tall goes beside `anchor`: under it, else over it, inside `inner`.
@@ -1608,6 +1618,32 @@ mod tests {
         assert!(
             draw(&theme, &text, &h) == plain,
             "Open shows whole on {open:?}, so no tip"
+        );
+    }
+
+    #[test]
+    fn a_long_cut_labels_tip_keeps_inside_a_two_row_list() {
+        let theme = Theme::default();
+        let text = TextRenderer::load(&theme.fonts);
+        let cm = theme.controls();
+        let mut h = cut_button();
+        let mut entries = h.entries.clone();
+        entries[0].actions[1].1 = "Remind me again tomorrow morning ".repeat(8);
+        h.set_entries(entries);
+        h.page = 2;
+        h.list.select(1, h.page);
+        let plain = draw(&theme, &text, &h);
+        h.hover(Some(Hit::Action(1, 1)));
+        let tip = draw(&theme, &text, &h).differing_rect(&plain);
+        let ll = h.list_layout(&cm);
+        assert!(
+            tip.height > ll.row_h,
+            "the label wraps to more than one line: {tip:?}"
+        );
+        assert!(
+            tip.y >= ll.inner.y && tip.bottom() <= ll.inner.bottom(),
+            "{tip:?} inside the list's {:?}",
+            ll.inner
         );
     }
 

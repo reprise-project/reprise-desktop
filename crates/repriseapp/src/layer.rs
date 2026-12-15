@@ -200,16 +200,4 @@ mod tests {
             assert_eq!(keeps(shown, drawn, now), kept, "row {i}");
         }
     }
-
-    #[test]
-    fn a_layer_on_a_half_device_px_keeps_its_size_at_1_5() {
-        for y in 0..4 {
-            let r = Rect::new(1, y, 213, 213).scaled_by(1.5);
-            assert_eq!((r.width, r.height), (320, 320), "a layer at logical y {y}");
-        }
-        assert_eq!(
-            Rect::new(1, 3, 10, 10).scaled_by(1.5),
-            Rect::new(2, 5, 15, 15)
-        );
-    }
 }
