@@ -581,12 +581,7 @@ impl State {
         let Some(output) = self.keys_output() else {
             return;
         };
-        let Some(bar) = self
-            .bars
-            .iter()
-            .find(|b| b.output == output)
-            .map(|b| b.tree)
-        else {
+        let Some(bar) = self.bar_for(&output).map(|b| b.tree) else {
             return;
         };
         self.open_start_menu(bar);

@@ -373,6 +373,7 @@ pages-desktop-use-small-icons-on-a-shorter = Use small icons on a shorter &Glass
 pages-desktop-show-desktop-button-at-the-taskbars = Show &desktop button at the taskbar's end
 pages-desktop-peek-at-the-desktop-or-a = Pee&k at the desktop or a window from the taskbar
 pages-desktop-show-unread-counts-on-task-buttons = Show unread &counts on task buttons
+pages-desktop-extend-the-taskbar-to-all = E&xtend the taskbar to all displays
 pages-desktop-show-each-windows-button-only-on = Show each window's button onl&y on its monitor
 pages-desktop-hide-idle-notification-icons = Hide &idle notification icons
 pages-desktop-show-network-speed-beside-the-clock = Show network &speed beside the clock

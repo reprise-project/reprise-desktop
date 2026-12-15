@@ -27,7 +27,7 @@ pub struct Changes {
     /// entry: commit each output's changed keys ([`output_change`]).
     pub outputs: bool,
     pub wallpaper: WallpaperChange,
-    /// `[taskbar] position`, `side_width` on a side bar or `rows` on a top or
+    /// `[taskbar] position`, `all_displays`, `side_width` on a side bar or `rows` on a top or
     /// bottom one: every popup closes, a balloon moves to the new corner,
     /// and a window whose caption a top bar covers moves down. Layer surfaces
     /// and maximized windows follow in `update_layout`.
@@ -96,6 +96,7 @@ pub fn diff(old: &Config, new: &Config) -> Changes {
             WallpaperChange::None
         },
         bar_moved: old.taskbar.position != new.taskbar.position
+            || old.taskbar.all_displays != new.taskbar.all_displays
             || match new.taskbar.position.is_side() {
                 true => old.taskbar.side_width != new.taskbar.side_width,
                 false => old.taskbar.rows != new.taskbar.rows,
@@ -1097,6 +1098,15 @@ mod tests {
                 ..Changes::default()
             }
         );
+    }
+
+    #[test]
+    fn turning_the_other_displays_bars_off_closes_the_bars_popups() {
+        let old = Config::default();
+        let mut one = old.clone();
+        one.taskbar.all_displays = false;
+        assert!(diff(&old, &one).closes_bar_popups());
+        assert!(diff(&one, &old).closes_bar_popups());
     }
 
     #[test]

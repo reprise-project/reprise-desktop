@@ -127,7 +127,7 @@ impl State {
         let Some(output) = self.keys_output() else {
             return;
         };
-        if let Some(bar) = self.bars.iter().find(|b| b.output == output) {
+        if let Some(bar) = self.bar_for(&output) {
             let bar = bar.tree;
             self.open_start_panel(bar);
             self.start_panel_keys();

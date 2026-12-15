@@ -148,6 +148,7 @@ pub(super) fn fields() -> Vec<Field> {
             k("taskbar", "per_monitor_buttons"),
             lens!(taskbar_per_monitor),
         ),
+        Field::Flag(k("taskbar", "all_displays"), lens!(taskbar_all_displays)),
         Field::Flag(k("taskbar", "network_meter"), lens!(taskbar_network_meter)),
         Field::Flag(
             k("taskbar", "calendar_events"),

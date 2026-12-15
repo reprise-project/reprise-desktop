@@ -307,6 +307,8 @@ pub struct TaskbarConfig {
     /// With more than one monitor, each bar shows only the buttons of the windows whose frame
     /// centre is on its monitor.
     pub per_monitor_buttons: bool,
+    /// Every monitor has a bar; off, only the primary one does and it lists every window.
+    pub all_displays: bool,
     /// The tray shows download and upload speed beside the clock.
     pub network_meter: bool,
     /// The clock's calendar lists the picked day's events from evolution-data-server.
@@ -357,6 +359,7 @@ impl TaskbarConfig {
             tray_overflow: true,
             badges: true,
             per_monitor_buttons: false,
+            all_displays: true,
             network_meter: false,
             calendar_events: true,
             auto_hide: false,

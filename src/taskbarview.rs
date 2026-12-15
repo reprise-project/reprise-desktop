@@ -572,12 +572,14 @@ impl State {
         }
     }
 
-    /// One taskbar per output; the login screen has none.
+    /// One taskbar per output that [`State::has_bar`]; the login screen has none.
     pub fn sync_bars(&mut self) {
         let outputs = if self.host == crate::compositor::Host::Greeter {
             Vec::new()
         } else {
-            self.own_outputs()
+            (self.own_outputs().into_iter())
+                .filter(|o| self.has_bar(o))
+                .collect()
         };
         let (kept, gone): (Vec<Bar>, Vec<Bar>) = std::mem::take(&mut self.bars)
             .into_iter()
@@ -828,9 +830,31 @@ impl State {
             .unwrap_or(0)
     }
 
+    /// Whether `output` shows a taskbar: every output does, or with `[taskbar] all_displays` off
+    /// the primary alone.
+    pub(crate) fn has_bar(&self, output: &Output) -> bool {
+        if self.config.taskbar.all_displays {
+            return true;
+        }
+        let primary = self.first_output();
+        primary.as_ref().map(|p| self.copy_source(p).unwrap_or(p)) == Some(output)
+    }
+
+    /// The bar on `output`, else with one bar on the primary alone that one.
+    pub(crate) fn bar_for(&self, output: &Output) -> Option<&Bar> {
+        (self.bars.iter().find(|b| b.output == *output)).or_else(|| {
+            self.bars
+                .first()
+                .filter(|_| !self.config.taskbar.all_displays)
+        })
+    }
+
     fn bar_at(&self, output: &Output, hidden: f32) -> BarPlacement {
         let b = self.layout_box(Some(output));
         let (theme, tb) = (&self.config.theme, &self.config.taskbar);
+        if !self.has_bar(output) {
+            return crate::barplace::place(b, tb.position, 0);
+        }
         let t = crate::barplace::thickness(
             tb.position,
             &theme.metrics,
