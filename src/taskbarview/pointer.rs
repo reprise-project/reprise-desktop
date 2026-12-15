@@ -20,7 +20,7 @@ impl State {
         let area = tree.filter(|&t| {
             matches!(hit, TaskbarHit::Tray(_) | TaskbarHit::Chevron)
                 || self.bar(t).is_some_and(|b| {
-                    let p = self.pointer_location();
+                    let p = self.drag_point();
                     let (x, y) = self.bar_local(b, p.x, p.y);
                     b.layout.notification.contains(x, y)
                 })

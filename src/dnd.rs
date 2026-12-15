@@ -881,7 +881,8 @@ impl State {
         self.carry_start();
     }
 
-    /// The point the taskbar's preview panel follows: the drag's while one runs, else the pointer.
+    /// The point the taskbar's hover and preview panel follow: the drag's while one runs, else
+    /// the pointer.
     pub(crate) fn drag_point(&self) -> Point<f64, Logical> {
         match self.dnd.drag.as_ref() {
             Some(d) => d.at,
@@ -1096,13 +1097,17 @@ impl State {
     }
 
     /// The surface a drag over task button `button` of bar `bar` goes to, and the origin that
-    /// puts `pos` at [`dropdata::TASK_BUTTON_POINT`] on it ([`BUTTON_DROP_APP`]).
+    /// puts `pos` at [`dropdata::TASK_BUTTON_POINT`] on it ([`BUTTON_DROP_APP`]); none for a button
+    /// crossed between a shown panel and its group's button, which stays unlit too.
     fn button_drop(
         &self,
         bar: TreeId,
         button: usize,
         pos: Point<f64, Logical>,
     ) -> Option<(WlSurface, Point<f64, Logical>)> {
+        if crate::taskpreview::bridged(self, bar) {
+            return None;
+        }
         let windows = &self.bar(bar)?.slots.get(button)?.windows;
         let windows: Vec<_> = windows.iter().filter_map(|&w| self.win(w)).collect();
         let i = button_drop_window(
@@ -2088,11 +2093,28 @@ mod spring_tests {
         let mut h = Harness::with_config(crate::config::Config::parse(config).unwrap());
         h.output("TEST-1", 1024, 768);
         let mut c = h.connect();
-        for k in 0..40 {
-            h.map_titled(&mut c, &format!("test.solo{k}"), "Solo", (300, 200));
-        }
+        let solos: Vec<Toplevel> = (0..40)
+            .map(|k| h.map_titled(&mut c, &format!("test.solo{k}"), "Solo", (300, 200)))
+            .collect();
         let group = ["One", "Two"].map(|t| h.map_titled(&mut c, "test.app", t, (300, 200)));
         h.dispatch();
+        let crossed = |h: &Harness| {
+            let bar = &h.state.bars[0];
+            let gi = (bar.slots.iter().position(|s| s.windows.len() == 2)).unwrap();
+            let g = bar.layout.tasks[gi];
+            let si = (bar.layout.tasks.iter())
+                .position(|r| r.y < g.y && r.x < g.right() && g.x < r.right())
+                .expect("a button in the row above the group's");
+            bar.slots[si].windows[0]
+        };
+        let printers = crossed(&h);
+        let shell = &c.side.shells[solos.iter().find(|t| t.id == printers).unwrap().shell];
+        shell.toplevel.set_app_id(BUTTON_DROP_APP.into());
+        shell.surface.commit();
+        h.roundtrip(&mut c);
+        h.dispatch();
+        assert_eq!(h.state.win(printers).unwrap().app_id(), BUTTON_DROP_APP);
+        assert_eq!(crossed(&h), printers, "the crossed button takes drops");
         drag_from(&mut h, &mut c, &group[1]);
         let (x, y) = button_centre(&h, group[0].id);
         h.pointer_to(x, y);
@@ -2124,6 +2146,11 @@ mod spring_tests {
         assert_eq!(
             h.state.bars[0].task_hot, None,
             "the crossed button stays plain"
+        );
+        assert_eq!(
+            h.state.dnd.drag.as_ref().unwrap().focus,
+            None,
+            "nor does it take the drop"
         );
         rest(&mut h);
         assert_eq!(h.state.focused, Some(group[1].id), "nothing came forward");

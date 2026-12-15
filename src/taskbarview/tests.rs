@@ -138,6 +138,45 @@ fn entering_a_glass_task_button_redraws_its_spot_each_tick_until_whole() {
 }
 
 #[test]
+fn a_touch_drag_over_a_glass_task_button_puts_its_spot_under_the_finger() {
+    let text = "[appearance]\ninterface = \"glass\"\n";
+    let mut h = crate::harness::Harness::with_config(crate::config::Config::parse(text).unwrap());
+    h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    h.map_titled(&mut c, "test.target", "Target", (300, 200));
+    let source = h.map_titled(&mut c, "test.source", "Source", (300, 200));
+    h.run_for(50);
+    h.add_touchscreen();
+    c.bind_touch();
+    h.roundtrip(&mut c);
+    h.pointer_to(5.0, 5.0);
+    let w = h.state.win(source.id).expect("the window");
+    let (g, x, y) = (w.geom.client, w.x, w.y);
+    h.finger_down(
+        0,
+        f64::from(x + g.x + g.width / 2),
+        f64::from(y + g.y + g.height / 2),
+    );
+    h.roundtrip(&mut c);
+    c.start_touch_text_drag(source.shell);
+    h.roundtrip(&mut c);
+    assert!(h.state.drag_finger().is_some(), "the finger's drag started");
+    let bar = &h.state.bars[0];
+    let r = bar.layout.tasks[0];
+    let s = h.state.bar_drawn(&bar.output).shown;
+    let y = f64::from(s.y + r.y + r.height / 2);
+    for along in [12, 40] {
+        h.finger_to(0, f64::from(s.x + r.x + along), y);
+        assert!(h.state.bars[0].task_hot.is_some(), "the button is hot");
+        assert_eq!(
+            h.state.bars[0].task_hot_x,
+            Some(along),
+            "the spot sits under the finger"
+        );
+    }
+}
+
+#[test]
 fn a_redraw_from_elsewhere_that_draws_a_fading_spot_arms_the_tick() {
     let (mut h, _c) = glass_button_entered("");
     h.run_for(u64::from(h.state.config.effects.hover_in_ms) + 200);

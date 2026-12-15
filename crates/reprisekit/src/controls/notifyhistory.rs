@@ -27,12 +27,13 @@
 //!   rests on, show the buttons of the actions it can still run in place of
 //!   its time: at most [`ROW_BUTTONS`], each 88 px wide (narrower so the
 //!   text keeps 2/5 of the row), 4 px apart, ending where a group's Clear
-//!   ends. A click on the rest of the row still runs its default action.
+//!   ends. They draw over a tip and take a click there. A click on the rest
+//!   of the row still runs its default action.
 //! - **Clear All**: a 75x23 push button 8 px under the list, greyed with
 //!   nothing to clear.
 //! - **Keys**: Tab and Shift+Tab walk the check box, the list and Clear All
 //!   (skipped while greyed), the selected notification's action buttons
-//!   between the list and Clear All; the list holds the keyboard as the
+//!   between the list and Clear All while its row is in view; the list holds the keyboard as the
 //!   panel opens. Space flips the check box, Enter or Space presses Clear
 //!   All or an action button, and a group's Clear is Delete on its header.
 
@@ -600,10 +601,20 @@ impl History {
         }
     }
 
-    /// An action button the selected row no longer has gives the keyboard back to the list.
+    /// How many of row `i`'s action buttons the keyboard reaches: none while it is scrolled out
+    /// of view.
+    fn keyed_actions(&self, i: usize) -> usize {
+        let top = self.list.top;
+        match (top..top + self.page).contains(&i) {
+            true => self.actions_of(i).len(),
+            false => 0,
+        }
+    }
+
+    /// An action button the selected row no longer shows gives the keyboard back to the list.
     fn keep_focus(&mut self) {
         if let Stop::Action(k) = self.focus
-            && (self.list.selected).is_none_or(|i| k >= self.actions_of(i).len())
+            && (self.list.selected).is_none_or(|i| k >= self.keyed_actions(i))
         {
             self.focus = Stop::List;
         }
@@ -665,7 +676,7 @@ impl History {
     }
 
     fn tab(&mut self, back: bool) -> Event {
-        let buttons = self.list.selected.map_or(0, |i| self.actions_of(i).len());
+        let buttons = self.list.selected.map_or(0, |i| self.keyed_actions(i));
         let mut stops = vec![Stop::Dnd, Stop::List];
         stops.extend((0..buttons).map(Stop::Action));
         if !self.list.rows.is_empty() {
@@ -679,6 +690,7 @@ impl History {
 
     pub fn key(&mut self, key: Key) -> Event {
         self.cues.key(false);
+        self.keep_focus();
         match (key, self.focus()) {
             (Key::Escape, _) => return Event::Close,
             (Key::Tab { back }, _) => return self.tab(back),
@@ -962,15 +974,15 @@ pub fn hit(h: &History, x: i32, y: i32, cm: &ControlMetrics) -> Hit {
     if lay.clear.contains(x, y) {
         return Hit::Clear;
     }
-    if let (Some(i), Some(tip)) = (h.pointed(), h.tip.get())
-        && tip.contains(x, y)
-    {
-        return Hit::List(grouplist::Hit::Row(i));
-    }
     for i in h.button_rows() {
         if let Some(k) = h.buttons(i, cm).iter().position(|r| r.contains(x, y)) {
             return Hit::Action(i, k);
         }
+    }
+    if let (Some(i), Some(tip)) = (h.pointed(), h.tip.get())
+        && tip.contains(x, y)
+    {
+        return Hit::List(grouplist::Hit::Row(i));
     }
     let ll = h.list_layout(cm);
     match grouplist::hit(&h.list, &ll, x, y) {
@@ -1066,26 +1078,7 @@ pub fn draw(theme: &Theme, text: &TextRenderer, h: &History) -> Canvas {
                     px,
                 );
             }
-            Meta::Note { .. } if !h.shown_actions(i).is_empty() => {
-                let buttons = h.buttons(i, &cm);
-                for (k, (r, (_, label))) in buttons.iter().zip(h.shown_actions(i)).enumerate() {
-                    let r = r.scaled(s);
-                    let room = r.width - 2 * ROW_BUTTON_PAD * s;
-                    let label = text.ellipsize(label, room, false, px);
-                    draw_button(
-                        &mut c,
-                        text,
-                        p,
-                        r,
-                        &label.text,
-                        false,
-                        h.pointer.of(Held::Action(i, k)),
-                        true,
-                        h.focus() == Stop::Action(k) && h.list.selected == Some(i),
-                        px,
-                    );
-                }
-            }
+            Meta::Note { .. } if !h.shown_actions(i).is_empty() => {}
             Meta::Note { time, replied, .. } => {
                 let w = cm.text.len(time_w(*replied));
                 let r = Rect::new(row.right() - w, row.y, w - TIME_INSET, row.height);
@@ -1103,6 +1096,27 @@ pub fn draw(theme: &Theme, text: &TextRenderer, h: &History) -> Canvas {
     }
     h.tip
         .set(draw_whole(&mut c, theme, text, h, &list, &ll, &icons));
+    // Over the tip, where they take a click (`hit`).
+    for i in h.button_rows() {
+        let buttons = h.buttons(i, &cm);
+        for (k, (r, (_, label))) in buttons.iter().zip(h.shown_actions(i)).enumerate() {
+            let r = r.scaled(s);
+            let room = r.width - 2 * ROW_BUTTON_PAD * s;
+            let label = text.ellipsize(label, room, false, px);
+            draw_button(
+                &mut c,
+                text,
+                p,
+                r,
+                &label.text,
+                false,
+                h.pointer.of(Held::Action(i, k)),
+                true,
+                h.focus() == Stop::Action(k) && h.list.selected == Some(i),
+                px,
+            );
+        }
+    }
     if h.list.rows.is_empty() {
         let first = Rect::new(ll.inner.x, ll.inner.y + 4, ll.inner.width, ll.row_h);
         draw_disabled_label(
@@ -1454,6 +1468,31 @@ mod tests {
         assert_eq!(
             hit(&h, below.0, below.1, &cm),
             Hit::List(grouplist::Hit::Row(1))
+        );
+    }
+
+    #[test]
+    fn the_selected_rows_buttons_show_and_take_a_click_over_a_pointed_rows_tip() {
+        let theme = Theme::default();
+        let text = TextRenderer::load(&theme.fonts);
+        let cm = theme.controls();
+        let mut h = long_body();
+        h.list.selected = Some(3);
+        assert_eq!(h.note_at(3), Some(4), "the mail notice with two buttons");
+        let b = h.buttons(3, &cm)[0];
+        let (x, y) = (b.x + b.width / 2, b.y + b.height / 2);
+        let tipped = draw(&theme, &text, &h);
+        assert!(
+            h.tip.get().is_some_and(|t| t.contains(x, y)),
+            "the tip reaches over the button"
+        );
+        assert_eq!(hit(&h, x, y, &cm), Hit::Action(3, 0));
+        h.hover(None);
+        let plain = draw(&theme, &text, &h);
+        assert_eq!(
+            tipped.copy_rect(b),
+            plain.copy_rect(b),
+            "the button draws whole over the tip"
         );
     }
 
@@ -2568,6 +2607,31 @@ mod tests {
             "buttons gone, the list takes the keyboard back"
         );
         assert_eq!(tab(&mut h, false), Stop::Clear);
+    }
+
+    #[test]
+    fn the_buttons_of_a_selected_row_scrolled_out_of_view_take_no_keys() {
+        let mut h = sample();
+        h.page = 2;
+        h.list.select(1, h.page);
+        assert_eq!(h.note_at(1), Some(4), "the mail notice with two buttons");
+        h.key(Key::Tab { back: false });
+        assert_eq!(
+            h.focus(),
+            Stop::Action(0),
+            "in view, Tab reaches its buttons"
+        );
+        assert!(h.scroll(3), "the wheel scrolls the row away");
+        assert_eq!(
+            h.key(Key::Enter),
+            Event::Invoke(4),
+            "the list takes Enter for its selected row"
+        );
+        assert_eq!(h.focus(), Stop::List);
+        h.key(Key::Tab { back: false });
+        assert_eq!(h.focus(), Stop::Clear, "Tab passes over the buttons");
+        h.key(Key::Tab { back: true });
+        assert_eq!(h.focus(), Stop::List, "and so does a Tab back");
     }
 
     #[test]
