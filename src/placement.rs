@@ -309,8 +309,8 @@ impl State {
     }
 
     /// The live screen window `w` was started from: that of the launch its process came from
-    /// ([`crate::mapfocus::launch_output`]), else of a start of its program handed to the running
-    /// copy ([`crate::mapfocus::bus_start_output`]).
+    /// ([`crate::mapfocus::launch_output`]), else of a start of its program, which the program may
+    /// have handed to its running copy ([`crate::mapfocus::app_start_output`]).
     fn launched_output(&self, w: WindowId) -> Option<Output> {
         let by_process = || {
             let (lineage, session) = crate::mapfocus::lineage(self.client_pid(w)?);
@@ -318,7 +318,7 @@ impl State {
         };
         let by_app = || {
             let app = self.desktop_id_of(&self.win(w)?.app_id())?;
-            crate::mapfocus::bus_start_output(&app)
+            crate::mapfocus::app_start_output(&app)
         };
         self.live_output_named(&by_process().or_else(by_app)?)
     }

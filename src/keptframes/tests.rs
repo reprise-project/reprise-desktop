@@ -601,6 +601,81 @@ fn a_start_handed_to_a_running_program_opens_its_window_on_the_starts_screen() {
 }
 
 #[test]
+fn a_start_handed_to_a_running_copy_by_its_own_means_opens_on_the_starts_screen_once() {
+    const FORWARDED: &str = "org.example.Forwarded";
+    const PID: i32 = i32::MAX - 4102;
+    let mut h = one_screen();
+    let one = h.state.scene.outputs()[0].clone();
+    let two = h.output("TEST-2", 1280, 1024);
+    let entry = "[Desktop Entry]\nType=Application\nName=Forwarded\nExec=true\n";
+    let id: reprisefs::apps::DesktopId = format!("{FORWARDED}.desktop").parse().unwrap();
+    let entry = reprisefs::apps::parse_desktop(entry, &id).expect("an entry");
+    h.state.app_index = vec![entry.clone()];
+    keep_for(&mut h, FORWARDED, "TEST-2", 600, 500);
+    h.pointer_to(300.0, 300.0);
+    crate::spawn::record_as(PID);
+    h.state.launch_entry(&entry);
+    assert_eq!(crate::spawn::recorded().len(), 1, "started by its Exec");
+    let b = h.state.layout_box(Some(&two));
+    h.pointer_to(f64::from(b.x + 300), 300.0);
+    let mut older = h.connect();
+    let t = h.map_toplevel(&mut older, FORWARDED, 300, 200);
+    let a = h.state.layout_box(Some(&one));
+    assert_eq!(
+        (frame_of(&h, t).x, frame_of(&h, t).y),
+        (a.x + 600, a.y + 500),
+        "the window the running copy opens goes to TEST-1"
+    );
+    close(&mut h, &mut older, t);
+    keep_for(&mut h, FORWARDED, "TEST-2", 600, 500);
+    let next = h.map_toplevel(&mut older, FORWARDED, 300, 200);
+    assert_eq!(
+        (frame_of(&h, next).x, frame_of(&h, next).y),
+        (b.x + 600, b.y + 500),
+        "its next window opens at its kept place on TEST-2"
+    );
+}
+
+#[test]
+fn a_file_explorer_opens_with_a_running_copy_opens_on_the_screen_it_was_opened_from() {
+    const FORWARDED: &str = "org.example.Forwarded";
+    const PID: i32 = i32::MAX - 4103;
+    const EXPLORER: i32 = i32::MAX - 4104;
+    let mut h = one_screen();
+    let one = h.state.scene.outputs()[0].clone();
+    let two = h.output("TEST-2", 1280, 1024);
+    let entry = "[Desktop Entry]\nType=Application\nName=Forwarded\nExec=true %u\n";
+    let id: reprisefs::apps::DesktopId = format!("{FORWARDED}.desktop").parse().unwrap();
+    h.state.app_index = vec![reprisefs::apps::parse_desktop(entry, &id).expect("an entry")];
+    keep_for(&mut h, FORWARDED, "TEST-2", 600, 500);
+    let mut ex = h.connect_as(EXPLORER);
+    let explorer = h.map_toplevel(&mut ex, "reprise-explorer", 300, 200);
+    h.state.focus_window(explorer.id);
+    h.roundtrip(&mut ex);
+    h.pointer_to(300.0, 300.0);
+    crate::spawn::record_as(PID);
+    let start = reprisebus::tray::Start {
+        argv: vec!["true".into(), "/tmp/page.html".into()],
+        app: Some(FORWARDED.into()),
+        entry: true,
+        ..Default::default()
+    };
+    h.state.start_asked(start, &[EXPLORER], None, |_| {});
+    h.dispatch();
+    assert_eq!(crate::spawn::recorded().len(), 1, "started by its Exec");
+    let b = h.state.layout_box(Some(&two));
+    h.pointer_to(f64::from(b.x + 300), 300.0);
+    let mut older = h.connect();
+    let t = h.map_toplevel(&mut older, FORWARDED, 300, 200);
+    let a = h.state.layout_box(Some(&one));
+    assert_eq!(
+        (frame_of(&h, t).x, frame_of(&h, t).y),
+        (a.x + 600, a.y + 500),
+        "the window the running copy opens goes to TEST-1"
+    );
+}
+
+#[test]
 fn a_window_rule_place_and_size_beat_the_kept_ones() {
     let config = crate::config::Config {
         window_rules: vec![crate::windowrules::WindowRule {

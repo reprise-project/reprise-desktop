@@ -87,27 +87,40 @@ pub fn launch_output(lineage: &[i32], session: Option<i32>) -> Option<String> {
         .and_then(|l| l.output.clone())
 }
 
-/// Starts of a desktop entry that may go to its running copy over D-Bus, which leaves no process
-/// of Reprise's to follow: each one's entry, screen connector and time.
-static BUS_STARTS: Mutex<Vec<(DesktopId, String, Instant)>> = Mutex::new(Vec::new());
+/// Starts of a desktop entry, each one's entry, screen connector and time. A start the program
+/// hands to its running copy, over D-Bus or by its own means, leaves no process of Reprise's to
+/// follow; its program's first window to map after it opens on its screen. Only the event loop's
+/// thread records and reads them, so each test's harness keeps its own.
+type AppStarts = std::cell::RefCell<Vec<(DesktopId, String, Instant)>>;
+thread_local! {
+    static APP_STARTS: AppStarts = const { std::cell::RefCell::new(Vec::new()) };
+}
 
-/// Records a start of `app` made on the screen with connector `output`, before it goes over D-Bus.
-pub fn bus_start_on(app: &DesktopId, output: Option<String>) {
+/// Records a start of `app` made on the screen with connector `output`.
+pub fn app_start_on(app: &DesktopId, output: Option<String>) {
     let Some(output) = output else {
         return;
     };
-    let mut v = lock(&BUS_STARTS);
     let now = Instant::now();
-    v.retain(|(a, _, at)| now.duration_since(*at) < LAUNCH_GRACE && a != app);
-    v.push((app.clone(), output, now));
+    APP_STARTS.with_borrow_mut(|v| {
+        v.retain(|(a, _, at)| now.duration_since(*at) < LAUNCH_GRACE && a != app);
+        v.push((app.clone(), output, now));
+    });
 }
 
-/// The screen connector of the start of `app` still within `LAUNCH_GRACE` ([`bus_start_on`]).
-pub fn bus_start_output(app: &DesktopId) -> Option<String> {
+/// The screen connector of the start of `app` still within `LAUNCH_GRACE` ([`app_start_on`]).
+pub fn app_start_output(app: &DesktopId) -> Option<String> {
     let now = Instant::now();
-    (lock(&BUS_STARTS).iter())
-        .find(|(a, _, at)| a == app && now.duration_since(*at) < LAUNCH_GRACE)
-        .map(|(_, o, _)| o.clone())
+    APP_STARTS.with_borrow(|v| {
+        (v.iter())
+            .find(|(a, _, at)| a == app && now.duration_since(*at) < LAUNCH_GRACE)
+            .map(|(_, o, _)| o.clone())
+    })
+}
+
+/// Drops the start of `app`, whose window just mapped.
+pub fn app_start_mapped(app: &DesktopId) {
+    APP_STARTS.with_borrow_mut(|v| v.retain(|(a, _, _)| a != app));
 }
 
 pub fn take_recorded_launch(lineage: &[i32], session: Option<i32>, turns: u64) -> Option<Launch> {
