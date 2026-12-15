@@ -49,6 +49,7 @@ pub struct RemoteDesktop {
     pub frontend: crate::Frontend,
     pub notices: crate::remotenotice::Notices,
     pub ask: Ask,
+    pub(crate) screens: Arc<dyn crate::Screens>,
 }
 
 /// The permit dialog, [`crate::permit::ask_remote`] outside tests.
@@ -508,6 +509,7 @@ impl RemoteDesktop {
                     parent,
                     pick,
                     live(&self.link),
+                    &self.screens,
                 )
                 .await
                 {
@@ -826,6 +828,7 @@ mod tests {
             frontend: crate::Frontend::default(),
             notices: Default::default(),
             ask: never_asked,
+            screens: Arc::new(crate::LiveScreens),
         };
         let keys = |key: &str| {
             let mut map = sessions.lock().unwrap();
@@ -1071,6 +1074,7 @@ mod tests {
                         frontend: frontend.clone(),
                         notices: notices.clone(),
                         ask,
+                        screens: Arc::new(crate::LiveScreens),
                     },
                 )
                 .serve_at(
@@ -1080,6 +1084,7 @@ mod tests {
                         source_types: crate::SOURCE_MONITOR | crate::SOURCE_WINDOW,
                         frontend: frontend.clone(),
                         link: None,
+                        screens: Arc::new(crate::LiveScreens),
                     },
                 )
                 .serve_at(
@@ -1425,6 +1430,183 @@ mod tests {
                 "SelectSources without a token keeps the screen"
             );
         });
+    }
+
+    /// The screen a restored share's token names.
+    const SHARED: &str = "DP-1";
+    /// The X11 window Start names as the share picker's parent.
+    const X11_PARENT: u32 = 0x3a0_0007;
+    /// The window a test exports after Start, which ends the fake compositor's record.
+    const LAST_EXPORT: u32 = 1;
+
+    /// A desk of `outputs` for the first listing. Any later one, the share picker's own once its
+    /// turn came, fails, so no picker window opens.
+    struct FakeScreens {
+        outputs: Vec<crate::wayland::OutputInfo>,
+        listings: Mutex<u32>,
+        casts: Mutex<Vec<Target>>,
+    }
+
+    impl crate::Screens for FakeScreens {
+        fn list(&self, _: Option<&[String]>) -> Result<crate::Listed, String> {
+            let mut listings = self.listings.lock().unwrap();
+            *listings += 1;
+            match *listings {
+                1 => Ok((self.outputs.clone(), Vec::new())),
+                _ => Err("the share picker lists the desk again".into()),
+            }
+        }
+
+        fn cast(
+            &self,
+            target: Target,
+            _: crate::cast::CursorMode,
+            _: crate::cast::Capturer,
+            _: String,
+        ) -> Result<crate::cast::Cast, String> {
+            self.casts.lock().unwrap().push(target.clone());
+            Ok(crate::cast::Cast::idle(target, 7))
+        }
+    }
+
+    /// `method` of `iface` called by `client` on `portal`: its response code.
+    async fn code<B>(
+        client: &zbus::Connection,
+        portal: &zbus::Connection,
+        iface: &str,
+        method: &str,
+        body: &B,
+    ) -> u32
+    where
+        B: serde::Serialize + zbus::zvariant::DynamicType,
+    {
+        let reply = crate::tests::call_portal(client, portal, iface, method, body).await;
+        let (code, _): (u32, HashMap<String, OwnedVariant>) =
+            reply.unwrap().body().deserialize().unwrap();
+        code
+    }
+
+    /// Start through `iface`, ScreenCast or RemoteDesktop, with an X11 parent for a session whose
+    /// token restores [`SHARED`], on a desk of `outputs`: Start's code, the listings, the targets
+    /// cast and the windows exported to the compositor. None without a dbus-daemon.
+    fn restored_start(iface: &str, outputs: &[&str]) -> Option<(u32, u32, Vec<Target>, Vec<u32>)> {
+        use crate::inputlink::tests::fake_x11_exports_until;
+        let bus = crate::lockmode::tests::bus()?;
+        let screens = Arc::new(FakeScreens {
+            outputs: (outputs.iter())
+                .map(|name| crate::wayland::OutputInfo {
+                    name: name.to_string(),
+                    width: 1920,
+                    height: 1080,
+                    ..Default::default()
+                })
+                .collect(),
+            listings: Mutex::default(),
+            casts: Mutex::default(),
+        });
+        let (ours, theirs) = UnixStream::pair().unwrap();
+        let compositor = fake_x11_exports_until(theirs, LAST_EXPORT);
+        let link = link_on(ours);
+        let started = zbus::block_on(async {
+            let client = crate::lockmode::tests::connect(&bus).await;
+            let frontend = crate::Frontend::default();
+            frontend.set(client.unique_name().map(|n| n.to_string()));
+            let sessions = Sessions::default();
+            let portal = zbus::connection::Builder::address(bus.1.as_str())
+                .serve_at(
+                    crate::PATH,
+                    RemoteDesktop {
+                        sessions: sessions.clone(),
+                        link: Some(link.clone()),
+                        frontend: frontend.clone(),
+                        notices: Default::default(),
+                        ask: never_asked,
+                        screens: screens.clone(),
+                    },
+                )
+                .serve_at(
+                    crate::PATH,
+                    crate::ScreenCast {
+                        sessions,
+                        source_types: crate::SOURCE_MONITOR,
+                        frontend: frontend.clone(),
+                        link: Some(link.clone()),
+                        screens: screens.clone(),
+                    },
+                )
+                .build()
+                .await
+                .unwrap();
+            let _ = frontend.conn.set(portal.clone());
+            // The parent is exported only for a request handle under a caller on the bus.
+            let sender = client.unique_name().unwrap().trim_start_matches(':');
+            let handle = format!("{}{}/r1", crate::REQUEST_PREFIX, sender.replace('.', "_"));
+            let handle = ObjectPath::try_from(handle).unwrap();
+            let path = session_path(1);
+            let none: HashMap<&str, Variant<'_>> = HashMap::new();
+            let screen = Target::Output(SHARED.into());
+            let body = (&handle, &path, APP, &none);
+            let created = code(&client, &portal, iface, "CreateSession", &body);
+            assert_eq!(created.await, RESPONSE_OK);
+            let mut sources: HashMap<&str, Variant<'_>> = HashMap::new();
+            sources.insert("types", Variant::U32(crate::SOURCE_MONITOR));
+            if iface == "RemoteDesktop" {
+                let both = DEVICE_KEYBOARD | DEVICE_POINTER;
+                let mut devices: HashMap<&str, Variant<'_>> = HashMap::new();
+                devices.insert("types", Variant::U32(both));
+                devices.insert("persist_mode", Variant::U32(2));
+                devices.insert("restore_data", token(APP, &grant(both, Some(&screen))));
+                let body = (&handle, &path, APP, &devices);
+                let selected = code(&client, &portal, iface, "SelectDevices", &body);
+                assert_eq!(selected.await, RESPONSE_OK);
+            } else {
+                sources.insert("persist_mode", Variant::U32(2));
+                let grant = crate::lastpick::encode(&screen);
+                sources.insert("restore_data", token(APP, &grant));
+            }
+            let body = (&handle, &path, APP, &sources);
+            let selected = code(&client, &portal, "ScreenCast", "SelectSources", &body);
+            assert_eq!(selected.await, RESPONSE_OK);
+            let parent = format!("x11:{X11_PARENT:x}");
+            let body = (&handle, &path, APP, parent.as_str(), &none);
+            code(&client, &portal, iface, "Start", &body).await
+        });
+        let _last = link.export_x11(LAST_EXPORT, std::process::id());
+        let exported = compositor.join().unwrap();
+        let listings = *screens.listings.lock().unwrap();
+        let casts = screens.casts.lock().unwrap().clone();
+        Some((started, listings, casts, exported))
+    }
+
+    /// A restored share whose screen is still there casts it with no picker, so its X11 parent is
+    /// never exported; one whose screen is gone falls back to the picker, which exports it.
+    fn restored_start_skips_the_picker_only_while_its_screen_is_there(iface: &str) {
+        let Some(there) = restored_start(iface, &[SHARED, "DP-2"]) else {
+            eprintln!("no dbus-daemon; skipped");
+            return;
+        };
+        let screen = Target::Output(SHARED.into());
+        assert_eq!(
+            there,
+            (RESPONSE_OK, 1, vec![screen], vec![LAST_EXPORT]),
+            "{iface}: the restored screen is cast after one listing and no window is exported"
+        );
+        let gone = restored_start(iface, &["DP-2"]).unwrap();
+        assert_eq!(
+            gone,
+            (RESPONSE_OTHER, 2, Vec::new(), vec![X11_PARENT, LAST_EXPORT]),
+            "{iface}: the picker's parent is exported and the picker lists the desk again"
+        );
+    }
+
+    #[test]
+    fn a_restored_screencast_start_skips_the_picker_only_while_its_screen_is_there() {
+        restored_start_skips_the_picker_only_while_its_screen_is_there("ScreenCast");
+    }
+
+    #[test]
+    fn a_restored_remote_desktop_start_skips_the_picker_only_while_its_screen_is_there() {
+        restored_start_skips_the_picker_only_while_its_screen_is_there("RemoteDesktop");
     }
 
     #[test]

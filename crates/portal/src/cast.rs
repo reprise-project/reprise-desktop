@@ -170,6 +170,21 @@ impl Cast {
         })
     }
 
+    /// A cast of `target` at node `node_id` with no capture thread behind it.
+    #[cfg(test)]
+    pub(crate) fn idle(target: Target, node_id: u32) -> Cast {
+        Cast {
+            node_id,
+            target,
+            serial: u64::from(node_id),
+            width: 1920,
+            height: 1080,
+            stop: pipewire::channel::channel().0,
+            thread: None,
+            ended: None,
+        }
+    }
+
     /// A receiver whose `recv` returns once the capture thread has
     /// ended, whichever way: taken once, by whoever watches for the
     /// compositor stopping the session.
