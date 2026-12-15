@@ -44,6 +44,7 @@ use std::sync::mpsc::Receiver;
 
 use repriseapp::asks::{Answer, Asks};
 use repriseapp::filedlg::{Driven, Host};
+use repriseapp::formscroll;
 use repriseapp::keys::{form_clipboard, form_holds_back, form_input, sheet_input};
 use repriseapp::oneshot::{self, MsgBox};
 use repriseapp::{App, Child, Ctx, DropForm, Event, FileDrop, PointerInput, Reply, WinId};
@@ -1645,22 +1646,34 @@ impl NetApp {
     }
 
     fn eap_event(&mut self, ev: Event, ctx: &Ctx) -> Reply {
-        let out = {
-            let Some(d) = self.eap.as_mut() else {
-                return Reply::none();
-            };
-            match ev {
-                Event::CloseRequest => keydlg::eap::Outcome::Cancel,
-                Event::Pasted(text) => {
-                    let ev = d.form.paste(text);
-                    d.event(ev)
-                }
-                ev => match form_input(&mut d.form, &ev, ctx) {
-                    Some(ev) => d.event(ev),
-                    None => return Reply::none(),
-                },
-            }
+        let Some(d) = self.eap.as_mut() else {
+            return Reply::none();
         };
+        formscroll::follow(&mut d.fit, &mut d.form, ctx);
+        if let Some(r) = formscroll::bar_input(&mut d.fit, &mut d.form, &ev) {
+            return r;
+        }
+        let before = formscroll::focus(&d.form);
+        let out = match &ev {
+            Event::CloseRequest => keydlg::eap::Outcome::Cancel,
+            Event::Pasted(text) => {
+                let e = d.form.paste(text.clone());
+                d.event(e)
+            }
+            ev => match form_input(&mut d.form, ev, ctx) {
+                Some(e) => d.event(e),
+                None => keydlg::eap::Outcome::None,
+            },
+        };
+        let reply = match out {
+            keydlg::eap::Outcome::None => Reply::none(),
+            keydlg::eap::Outcome::Redraw => Reply::redraw(),
+            out => return self.eap_outcome(out, ctx),
+        };
+        formscroll::after_input(&mut d.fit, &mut d.form, &ev, before, reply)
+    }
+
+    fn eap_outcome(&mut self, out: keydlg::eap::Outcome, ctx: &Ctx) -> Reply {
         match out {
             keydlg::eap::Outcome::None => Reply::none(),
             keydlg::eap::Outcome::Redraw => Reply::redraw(),
@@ -2056,18 +2069,14 @@ impl App for NetApp {
             }
             EAP => {
                 c.fill_rect(c.bounds(), cs.button_face);
-                if let Some(d) = &self.eap {
-                    form::draw(
-                        c,
-                        &ctx.text,
-                        &Paint {
-                            s: 1,
-                            ..forms.paint()
-                        },
-                        &d.form,
-                        true,
-                        form_px,
-                    );
+                if let Some(d) = &mut self.eap {
+                    formscroll::follow(&mut d.fit, &mut d.form, ctx);
+                    let paint = Paint {
+                        s: 1,
+                        ..forms.paint()
+                    };
+                    form::draw(c, &ctx.text, &paint, &d.form, true, form_px);
+                    d.fit.draw(c, &paint, &d.form);
                 }
             }
             STATUS => {
@@ -2250,8 +2259,12 @@ impl repriseapp::Extended for NetApp {
                 }
             }
             EAP => {
-                if let Some(d) = &self.eap {
-                    oneshot::access_form(&d.form, tree, &ctx.text, form_px);
+                if let Some(d) = &mut self.eap {
+                    formscroll::follow(&mut d.fit, &mut d.form, ctx);
+                    let root = reprisekit::access::ROOT;
+                    if let Some(f) = d.fit.access(&d.form, tree, root, &ctx.text, form_px) {
+                        tree.set_focus(f);
+                    }
                 }
             }
             STATUS => {
@@ -2287,6 +2300,13 @@ impl repriseapp::Extended for NetApp {
             }
             w if self.notices.owns(w) => self.notices.access(tree, &ctx.text, &forms),
             _ => self.folder.access(tree, ctx),
+        }
+    }
+
+    fn reader(&mut self, win: WinId, act: repriseapp::Reader, ctx: &Ctx) -> bool {
+        match (win, self.eap.as_mut()) {
+            (EAP, Some(d)) => formscroll::reader(Some(&mut d.fit), &mut d.form, act, ctx),
+            _ => repriseapp::reader_forms(self, win, act, ctx),
         }
     }
 
@@ -4027,6 +4047,65 @@ mod tests {
                 .is_none()
         );
         assert!(size(&app).1 > size(&bare).1);
+    }
+
+    /// 1280x720 is a 1920x1080 screen at scale 1.5.
+    #[test]
+    fn the_login_dialog_held_short_keeps_connect_and_cancel_inside() {
+        use reprisekit::access::accesskit::Role;
+        use reprisekit::frame::{Chrome, FrameGeometry};
+        use reprisekit::interface::Interface;
+        for look in [Interface::Classic, Interface::Glass] {
+            let mut ctx = test_ctx(folder::CLIENT);
+            ctx.theme = reprisekit::interfaces::theme_for(look).with_text_size(150);
+            ctx.text_size = 150;
+            let m = &ctx.theme.metrics;
+            let room = FrameGeometry::client_size_for_total(
+                m,
+                1280,
+                720 - m.taskbar_height,
+                false,
+                Chrome::DIALOG,
+            );
+            let mut app = NetApp {
+                snapshot: radios(&["/dev/1"]),
+                ..NetApp::default()
+            };
+            app.event(repriseapp::MAIN, Event::Resized, &mut ctx);
+            app.folder_outcome(folder::Outcome::ViewWireless("/dev/1".into()), &ctx);
+            app.chooser_outcome(chooser::Outcome::Connect {
+                ap: "/ap/1".into(),
+                ssid: "Lab".into(),
+                security: nm::Security::Enterprise,
+                needs_key: true,
+            });
+            let asked = (app.children().into_iter())
+                .find(|c| c.id == EAP)
+                .expect("the login dialog")
+                .size;
+            assert!(
+                asked.1 > room.1,
+                "{look:?}: {asked:?} is taller than {room:?}"
+            );
+            ctx.size = (asked.0, room.1);
+            app.event(EAP, Event::Resized, &mut ctx);
+            let mut c = Canvas::new(ctx.size.0 as u32, ctx.size.1 as u32);
+            app.draw(EAP, &mut c, &ctx);
+            let mut tree = Tree::window("", ctx.size);
+            app.access(EAP, &mut tree, &ctx);
+            for name in ["Connect", "Cancel"] {
+                let bottom = (tree.nodes())
+                    .filter(|(_, n)| matches!(n.role(), Role::Button | Role::DefaultButton))
+                    .find(|(_, n)| n.label() == Some(name))
+                    .and_then(|(_, n)| n.bounds())
+                    .map(|b| b.y1 as i32);
+                assert!(
+                    bottom.is_some_and(|y| y <= room.1),
+                    "{look:?}: {name} ends at {bottom:?}, inside {}",
+                    room.1
+                );
+            }
+        }
     }
 
     /// A snapshot with Wi-Fi radios `paths`.

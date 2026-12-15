@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
 use reprisekit::controls::combo::ListItem;
 use reprisekit::controls::form::{self, CHECK, Control, Form, Item};
+use reprisekit::controls::formscroll::FormScroll;
 use reprisekit::raster::Rect;
 use reprisekit::textedit::TextEdit;
 use reprisekit::{kit_tr, tr};
@@ -78,6 +79,9 @@ pub struct EapDialog {
     /// The network is in no scan: its profile probes for it by name.
     pub hidden: bool,
     pub form: Form,
+    /// The rows scroll in a window held shorter than [`CLIENT`] at the text size, Connect and
+    /// Cancel staying in its bottom-right corner.
+    pub fit: FormScroll,
     /// The secrets the saved profile leaves to the agent.
     agent: AgentLogin,
     shared: bool,
@@ -157,6 +161,9 @@ impl EapDialog {
             ap: ap.into(),
             hidden: false,
             form: super::armed(items),
+            fit: FormScroll::new(&["connect", "cancel"], |_, _| CLIENT)
+                .head(&["intro"])
+                .inset(0, BTN_Y - (STATUS_Y + LINE_H)),
             agent: AgentLogin::default(),
             shared: false,
         };
