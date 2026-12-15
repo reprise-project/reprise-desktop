@@ -103,7 +103,10 @@ struct Named {
 }
 
 /// The Start panel's first-run rows: Reprise's own programs, then the terminal `terminal` (the
-/// config's command) starts, or the first terminal emulator when no shown entry runs it.
+/// config's command) starts, or the first terminal emulator when no shown entry runs it. An entry
+/// runs it when the command's non-option words, after a leading `env` and its settings, appear in
+/// order in the entry's `Exec=` (field codes dropped, programs compared by file name); failing
+/// that, when the entry's program is the command's.
 pub fn starters(apps: &[AppEntry], terminal: &str) -> Vec<usize> {
     let mut out: Vec<usize> = [
         "reprise-explorer.desktop",
@@ -113,20 +116,53 @@ pub fn starters(apps: &[AppEntry], terminal: &str) -> Vec<usize> {
     .iter()
     .filter_map(|id| apps.iter().position(|a| a.id == *id && a.shown))
     .collect();
-    let program = |exec: &str| {
-        let (p, _) = reprisefs::apps::exec_program_and_rest(exec);
-        p.rsplit('/').next().unwrap_or_default().to_owned()
-    };
-    let configured = program(terminal);
+    let mut configured = command_words(terminal);
+    configured.retain(|w| !w.starts_with('-'));
     let terminals =
         || (0..apps.len()).filter(|&i| apps[i].shown && apps[i].in_category("TerminalEmulator"));
+    let runs = |exec: &str| {
+        let mut words = command_words(exec).into_iter();
+        !configured.is_empty() && configured.iter().all(|c| words.any(|w| w == *c))
+    };
+    let same_program = |exec: &str| {
+        configured
+            .first()
+            .is_some_and(|p| command_words(exec).first() == Some(p))
+    };
     if let Some(t) = terminals()
-        .find(|&i| !configured.is_empty() && program(&apps[i].exec_line) == configured)
+        .find(|&i| runs(&apps[i].exec_line))
+        .or_else(|| terminals().find(|&i| same_program(&apps[i].exec_line)))
         .or_else(|| terminals().next())
     {
         out.push(t);
     }
     out
+}
+
+/// `exec`'s arguments past a leading `env` with its options and `NAME=VALUE` settings, the
+/// program by its file name.
+fn command_words(exec: &str) -> Vec<String> {
+    let name = |w: &str| w.rsplit('/').next().unwrap_or_default().to_owned();
+    let mut argv = reprisefs::apps::exec_argv(exec);
+    if argv.first().is_some_and(|w| name(w) == "env") {
+        let mut i = 1;
+        while let Some(w) = argv.get(i).map(String::as_str) {
+            match w {
+                "-u" | "-C" | "--unset" | "--chdir" => i += 2,
+                "--" => {
+                    i += 1;
+                    break;
+                }
+                _ if w.starts_with('-') || w.contains('=') => i += 1,
+                _ => break,
+            }
+        }
+        argv.drain(..i.min(argv.len()));
+    }
+    if let Some(program) = argv.first_mut() {
+        *program = name(program);
+    }
+    argv
 }
 
 #[cfg(test)]
@@ -274,13 +310,37 @@ mod tests {
             a.exec_line = exec.into();
             a
         };
+        let flatpak = |id: &str| {
+            format!("/usr/bin/flatpak run --branch=stable --arch=x86_64 --command=x {id} @@u %U @@")
+        };
         let apps = [
             terminal("Alacritty.desktop", "alacritty"),
             terminal("reprise-terminal.desktop", "reprise-terminal"),
             terminal("foot.desktop", "/usr/bin/foot --server=no"),
+            terminal(
+                "com.raggesilver.BlackBox.desktop",
+                &flatpak("com.raggesilver.BlackBox"),
+            ),
+            terminal(
+                "org.wezfurlong.wezterm.desktop",
+                &flatpak("org.wezfurlong.wezterm"),
+            ),
+            terminal("kitty.desktop", "kitty"),
         ];
         assert_eq!(starters(&apps, "reprise-terminal"), [1]);
-        assert_eq!(starters(&apps, "foot -e"), [2]);
-        assert_eq!(starters(&apps, "kitty"), [0]);
+        assert_eq!(starters(&apps, "foot"), [2]);
+        assert_eq!(starters(&apps, "flatpak run org.wezfurlong.wezterm"), [4]);
+        assert_eq!(starters(&apps, "foot -e"), [2], "its options aside");
+        assert_eq!(
+            starters(&apps, "env FOO=1 /usr/bin/kitty --single-instance"),
+            [5]
+        );
+        assert_eq!(starters(&apps, "env -u FOO -i kitty"), [5]);
+        assert_eq!(
+            starters(&apps, "foot --app-id x"),
+            [2],
+            "an option's value aside"
+        );
+        assert_eq!(starters(&apps, "xterm"), [0]);
     }
 }
