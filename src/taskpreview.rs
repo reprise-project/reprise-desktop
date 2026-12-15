@@ -1727,11 +1727,10 @@ mod tests {
     /// The index of `w`'s task button on the first bar and the screen point at its centre.
     fn centre(h: &crate::harness::Harness, w: WindowId) -> (usize, f64, f64) {
         let bar = &h.state.bars[0];
-        let origin = h.state.bar_drawn(&bar.output).shown;
         let i = (bar.slots.iter().position(|s| s.windows == [w])).expect("a task button");
         let r = bar.layout.tasks[i];
-        let x = f64::from(origin.x + r.x + r.width / 2);
-        (i, x, f64::from(origin.y + r.y + r.height / 2))
+        let (x, y) = on_bar(h, r.x + r.width / 2, r.y + r.height / 2);
+        (i, x, y)
     }
 
     fn on(s: &State, i: usize) -> bool {
@@ -1831,12 +1830,12 @@ mod tests {
     }
 
     #[test]
-    fn on_one_row_a_pointer_moving_to_the_next_button_takes_the_panel_at_once() {
+    fn on_one_row_a_group_panel_hands_over_at_once_to_the_button_beside_it() {
         let (mut h, _c, gi) = group_panel_on_rows(1);
         let r = h.state.bars[0].layout.tasks[gi - 1];
         let (x, y) = on_bar(&h, r.x + r.width / 2, r.y + r.height / 2);
         h.pointer_to(x, y);
-        assert!(on(&h.state, gi - 1), "the next button's panel");
+        assert!(on(&h.state, gi - 1), "the panel of the button beside it");
     }
 
     #[test]
