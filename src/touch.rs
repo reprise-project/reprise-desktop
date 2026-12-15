@@ -425,6 +425,14 @@ impl State {
         true
     }
 
+    /// Where finger `slot`, down on a client, last was.
+    pub(crate) fn client_finger_at(&self, slot: TouchSlot) -> Option<Point<f64, Logical>> {
+        match self.route(slot)? {
+            Route::Client { at } => Some(at),
+            _ => None,
+        }
+    }
+
     fn route(&self, slot: TouchSlot) -> Option<Route> {
         self.devices
             .touch

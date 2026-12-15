@@ -1943,8 +1943,17 @@ impl TestClient {
         self.text_drag(shell, self.side.touch_down_serial);
     }
 
+    /// As [`TestClient::start_touch_text_drag`], offering `mime` besides `text/plain`.
+    pub fn start_touch_drag_offering(&mut self, shell: usize, mime: &str) {
+        self.drag_offering(shell, self.side.touch_down_serial, &["text/plain", mime]);
+    }
+
     fn text_drag(&mut self, shell: usize, serial: u32) {
-        let source = self.data_source(&["text/plain"], b"x");
+        self.drag_offering(shell, serial, &["text/plain"]);
+    }
+
+    fn drag_offering(&mut self, shell: usize, serial: u32, mimes: &[&str]) {
+        let source = self.data_source(mimes, b"x");
         source.set_actions(wl_data_device_manager::DndAction::Copy);
         let origin = self.side.shells[shell].surface.clone();
         (self.data_device()).start_drag(Some(&source), &origin, None, serial);
@@ -2257,6 +2266,16 @@ pub enum KeyHeard {
     Mods(u32),
 }
 
+/// A `wl_touch` event: the touch id, and a motion's surface-local point.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum TouchHeard {
+    Down(i32, (f64, f64)),
+    Motion(i32, (f64, f64)),
+    Up(i32),
+    Frame,
+    Cancel,
+}
+
 /// What an input method heard, in order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ImHeard {
@@ -2352,6 +2371,8 @@ pub struct ClientSide {
     pub axes: Vec<(bool, f64)>,
     /// The serial of the last `wl_touch.down` heard.
     pub touch_down_serial: u32,
+    /// Every `wl_touch` event heard, in order.
+    pub touch_heard: Vec<TouchHeard>,
     /// Each activation token the compositor handed back, in order.
     pub tokens: Vec<String>,
     /// Each `reprise_sandboxed_v1` event heard: an app id for `app`, `None` for `done`.
@@ -2640,9 +2661,20 @@ impl wc::Dispatch<wl_touch::WlTouch, ()> for ClientSide {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        if let wl_touch::Event::Down { serial, .. } = ev {
-            st.touch_down_serial = serial;
-        }
+        let heard = match ev {
+            wl_touch::Event::Down {
+                serial, id, x, y, ..
+            } => {
+                st.touch_down_serial = serial;
+                TouchHeard::Down(id, (x, y))
+            }
+            wl_touch::Event::Motion { id, x, y, .. } => TouchHeard::Motion(id, (x, y)),
+            wl_touch::Event::Up { id, .. } => TouchHeard::Up(id),
+            wl_touch::Event::Frame => TouchHeard::Frame,
+            wl_touch::Event::Cancel => TouchHeard::Cancel,
+            _ => return,
+        };
+        st.touch_heard.push(heard);
     }
 }
 
