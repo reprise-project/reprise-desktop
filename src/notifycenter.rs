@@ -163,6 +163,15 @@ pub fn refresh(state: &mut State) {
                 live: e.can_invoke(DEFAULT_ACTION),
                 replied: e.replied,
                 body,
+                actions: (e.n.button_actions())
+                    .filter(|(k, _)| e.can_invoke(k))
+                    .map(|(k, l)| {
+                        (
+                            k.clone(),
+                            crate::notifyview::action_label(k, l).into_owned(),
+                        )
+                    })
+                    .collect(),
             }
         })
         .collect();
@@ -251,7 +260,7 @@ pub fn select_at(state: &mut State, x: f64, y: f64) {
     let Some(v) = state.notify.center.as_mut() else {
         return;
     };
-    let Hit::List(grouplist::Hit::Row(i)) = hit(v, x, y, &cm) else {
+    let (Hit::List(grouplist::Hit::Row(i)) | Hit::Action(i, _)) = hit(v, x, y, &cm) else {
         return;
     };
     if v.model.select(i) {
@@ -272,6 +281,31 @@ pub fn hover(state: &mut State, at: Option<(f64, f64)>) {
     }
 }
 
+/// Layout point inside notification `id`'s row, left of anything on it.
+#[cfg(test)]
+pub(crate) fn row_spot(state: &State, id: u32) -> Option<(f64, f64)> {
+    let cm = state.config.theme.controls();
+    let v = state.notify.center.as_ref()?;
+    let i = (0..v.model.list.rows.len()).find(|&i| v.model.note_at(i) == Some(id))?;
+    let r = v.model.row_rect(i, &cm)?;
+    Some((
+        f64::from(v.at.0 + r.x + 4),
+        f64::from(v.at.1 + r.y + r.height / 2),
+    ))
+}
+
+/// Layout point inside notification `id`'s action button `k` while its row shows it.
+#[cfg(test)]
+pub(crate) fn action_spot(state: &State, id: u32, k: usize) -> Option<(f64, f64)> {
+    let cm = state.config.theme.controls();
+    let v = state.notify.center.as_ref()?;
+    let (x0, y) = row_spot(state, id)?;
+    let i = (0..v.model.list.rows.len()).find(|&i| v.model.note_at(i) == Some(id))?;
+    let on = |x: f64| hit(v, x, y, &cm) == Hit::Action(i, k);
+    let x = (0..1000).map(|d| x0 + f64::from(d)).find(|&x| on(x))?;
+    Some((x + 2.0, y))
+}
+
 fn hit(v: &CenterView, x: f64, y: f64, cm: &ControlMetrics) -> Hit {
     let lx = (x - f64::from(v.at.0)).floor() as i32;
     let ly = (y - f64::from(v.at.1)).floor() as i32;
@@ -279,7 +313,8 @@ fn hit(v: &CenterView, x: f64, y: f64, cm: &ControlMetrics) -> Hit {
 }
 
 /// A press at layout point (`x`, `y`); a left press on a notification with a default action runs
-/// it and closes the history. True while the press holds a part that repeats.
+/// it and closes the history, as does a release on one of its action buttons. True while the
+/// press holds a part that repeats.
 pub fn press(state: &mut State, x: f64, y: f64, button: u32) -> bool {
     let cm = state.config.theme.controls();
     let Some(v) = state.notify.center.as_mut() else {
@@ -295,8 +330,12 @@ pub fn press(state: &mut State, x: f64, y: f64, button: u32) -> bool {
             crate::notifydnd::open_at(state, (x as i32, y as i32));
             return false;
         }
-        if let Some(id) = row.and_then(|i| v.model.note_at(i)) {
-            v.model.press(h);
+        let row = match h {
+            Hit::Action(i, _) => Some(i),
+            _ => row,
+        };
+        if let Some((i, id)) = row.and_then(|i| Some((i, v.model.note_at(i)?))) {
+            v.model.press(Hit::List(grouplist::Hit::Row(i)));
             redraw(state);
             open_row_menu(state, id, (x as i32, y as i32));
         } else if let Some((i, key)) = row.and_then(|i| Some((i, v.model.group_at(i)?.to_string())))
@@ -428,6 +467,10 @@ fn apply(state: &mut State, event: Event) {
         Event::Dismiss(id) => crate::notifyview::forget(state, id),
         Event::Invoke(id) => {
             crate::notifyview::invoke(state, id, DEFAULT_ACTION);
+            close(state);
+        }
+        Event::Action { id, key } => {
+            crate::notifyview::invoke(state, id, &key);
             close(state);
         }
         Event::Menu(id) => {
@@ -838,10 +881,11 @@ mod tests {
         );
         key(&mut h.state, KEY_Tab, 0);
         key(&mut h.state, KEY_Tab, 0);
+        key(&mut h.state, KEY_Tab, 0);
         key(&mut h.state, KEY_Return, 0);
         assert!(
             h.state.notify.log.get(1).is_none(),
-            "Tab, Tab, Enter: Clear All"
+            "Tab past the list and Accept, Enter: Clear All"
         );
         assert!(is_open(&h.state), "the history stays open");
     }
@@ -898,5 +942,80 @@ mod tests {
         let v = h.state.notify.center.as_ref().expect("the center is open");
         assert_eq!(v.target.lcd(), Some(Lcd::Bgr));
         assert_ne!(drawn(&h), rgb, "drawn again in BGR");
+    }
+
+    /// A Backup notification from `sender` with Open and Remind me later.
+    fn backup(id: u32, sender: &str) -> crate::tray::Notification {
+        let mut n = mail(id);
+        n.app = "Backup".into();
+        n.key = "org.example.Backup".into();
+        n.sender = sender.into();
+        n.actions = vec![
+            ("ok".into(), "Open".into()),
+            ("later".into(), "Remind me later".into()),
+        ];
+        n
+    }
+
+    #[test]
+    fn tab_reaches_a_notifications_buttons_enter_runs_one_and_its_senders_exit_takes_them() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let (_tx, _wake, heard) = crate::tray::headless(&mut h.state);
+        crate::notifyview::show(&mut h.state, backup(1, ":1.40"));
+        crate::notifyview::show(&mut h.state, backup(2, ":1.41"));
+        toggle_answering(&mut h.state);
+        let focus =
+            |h: &crate::harness::Harness| h.state.notify.center.as_ref().unwrap().model.focus();
+        key(&mut h.state, KEY_Tab, 0);
+        assert_eq!(focus(&h), notifyhistory::Stop::Action(0), "Open");
+        crate::notifyview::sender_gone(&mut h.state, ":1.41");
+        assert_eq!(
+            focus(&h),
+            notifyhistory::Stop::List,
+            "its sender left: no buttons, the list has the keyboard"
+        );
+        assert_eq!(action_spot(&h.state, 2, 0), None);
+        key(&mut h.state, KEY_Down, 0);
+        key(&mut h.state, KEY_Tab, 0);
+        key(&mut h.state, KEY_Tab, 0);
+        assert_eq!(
+            focus(&h),
+            notifyhistory::Stop::Action(1),
+            "the older one's Remind me later"
+        );
+        key(&mut h.state, KEY_Return, 0);
+        let said: Vec<String> = std::iter::from_fn(|| heard.try_recv().ok())
+            .filter_map(|cmd| match cmd {
+                crate::tray::TrayCommand::ActionInvoked { id: 1, key, .. } => Some(key),
+                crate::tray::TrayCommand::NotificationClosed { id: 1, reason } => {
+                    Some(format!("closed {reason}"))
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(said, ["later", "closed 2"]);
+        assert!(!is_open(&h.state), "the history closed after it");
+    }
+
+    #[test]
+    fn a_right_click_on_an_action_button_opens_the_rows_menu_and_runs_nothing() {
+        let mut h = crate::harness::Harness::new();
+        let out = h.output("TEST-1", 1024, 768);
+        crate::notifyview::show(&mut h.state, backup(1, ":1.40"));
+        toggle(&mut h.state, &out, Rect::new(1000, 740, 16, 28));
+        let (x, y) = row_spot(&h.state, 1).expect("the row");
+        hover(&mut h.state, Some((x, y)));
+        let (x, y) = action_spot(&h.state, 1, 1).expect("Remind me later shows on the pointed row");
+        press(&mut h.state, x, y, BTN_RIGHT);
+        let menu = h.state.menus.first().expect("the row's menu");
+        assert_eq!(
+            menu.items,
+            [MenuItem::entry("Open"), MenuItem::entry("Remind me later")]
+        );
+        assert!(
+            h.state.notify.log.get(1).is_some_and(|e| e.open),
+            "still open"
+        );
     }
 }

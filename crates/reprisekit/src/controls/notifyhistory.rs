@@ -23,12 +23,18 @@
 //!   tip, its message and body wrapped, at most [`WHOLE_LINES`] lines. The
 //!   keyboard's selection shows no tip, so the rows below stay in view; a
 //!   reader hears the whole text as the row's name.
+//! - **Action buttons**: the selected notification, and the one the pointer
+//!   rests on, show the buttons of the actions it can still run in place of
+//!   its time: at most [`ROW_BUTTONS`], each 88 px wide (narrower so the
+//!   text keeps 2/5 of the row), 4 px apart, ending where a group's Clear
+//!   ends. A click on the rest of the row still runs its default action.
 //! - **Clear All**: a 75x23 push button 8 px under the list, greyed with
 //!   nothing to clear.
 //! - **Keys**: Tab and Shift+Tab walk the check box, the list and Clear All
-//!   (skipped while greyed); the list holds the keyboard as the panel opens.
-//!   Space flips the check box, Enter or Space presses Clear All, and a
-//!   group's Clear is Delete on its header.
+//!   (skipped while greyed), the selected notification's action buttons
+//!   between the list and Clear All; the list holds the keyboard as the
+//!   panel opens. Space flips the check box, Enter or Space presses Clear
+//!   All or an action button, and a group's Clear is Delete on its header.
 
 use std::cell::Cell;
 use std::collections::BTreeSet;
@@ -70,6 +76,14 @@ const REPLIED_TIME_W: i32 = 110;
 const TIME_INSET: i32 = 4;
 /// The most lines a notification's tip takes.
 const WHOLE_LINES: usize = 6;
+/// The most action buttons a notification row shows; its menu lists them all.
+pub const ROW_BUTTONS: usize = 3;
+const ROW_BUTTON_W: i32 = 88;
+const ROW_BUTTON_GAP: i32 = 4;
+/// The room between a row's text and its first action button.
+const ROW_BUTTON_LEAD: i32 = 4;
+/// An action button's label keeps this far in from each side.
+const ROW_BUTTON_PAD: i32 = 4;
 fn dnd_text() -> String {
     tr!("notifyhistory-dnd-label")
 }
@@ -105,6 +119,8 @@ pub struct Entry {
     pub replied: bool,
     /// The body's first line, grey after the message.
     pub body: String,
+    /// The actions it can still run as buttons, (key, label): every one but the default action.
+    pub actions: Vec<(String, String)>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -154,6 +170,8 @@ pub enum Stop {
     Dnd,
     #[default]
     List,
+    /// The selected notification's action button `k`.
+    Action(usize),
     Clear,
 }
 
@@ -162,6 +180,7 @@ enum Held {
     Dnd,
     Clear,
     GroupClear(usize),
+    Action(usize, usize),
 }
 
 impl Held {
@@ -170,6 +189,7 @@ impl Held {
             Hit::Dnd => Some(Held::Dnd),
             Hit::Clear => Some(Held::Clear),
             Hit::GroupClear(i) => Some(Held::GroupClear(i)),
+            Hit::Action(i, k) => Some(Held::Action(i, k)),
             _ => None,
         }
     }
@@ -258,11 +278,35 @@ fn header_parts(row: Rect, u: TextUnits) -> (Rect, Rect) {
     (clear, arrow)
 }
 
+/// A notification row's `n` action buttons, for `row` at text units `u`, and the trail they keep
+/// clear of its text, 100% px.
+fn action_parts(row: Rect, n: usize, u: TextUnits) -> (Vec<Rect>, i32) {
+    if n == 0 {
+        return (Vec::new(), 0);
+    }
+    let n = n as i32;
+    let gaps = (n - 1) * ROW_BUTTON_GAP;
+    let room = u.within(row.width) * 3 / 5 - GROUP_CLEAR_INSET - ROW_BUTTON_LEAD - gaps;
+    let bw = (room / n).clamp(1, ROW_BUTTON_W);
+    let trail = ROW_BUTTON_LEAD + n * bw + gaps + GROUP_CLEAR_INSET;
+    let (w, gap) = (u.len(bw), u.len(ROW_BUTTON_GAP));
+    let right = row.right() - u.len(GROUP_CLEAR_INSET);
+    let buttons = (0..n)
+        .map(|k| {
+            let x = right - (n - k) * w - (n - 1 - k) * gap;
+            Rect::new(x, row.y + 1, w, row.height - 2)
+        })
+        .collect();
+    (buttons, trail)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hit {
     Dnd,
     List(grouplist::Hit),
     GroupClear(usize),
+    /// Row `.0`'s action button `.1`.
+    Action(usize, usize),
     Clear,
     Panel,
 }
@@ -301,6 +345,11 @@ pub enum Event {
     ClearGroup(String),
     Dismiss(u32),
     Invoke(u32),
+    /// Notification `id`'s action `key` from its button.
+    Action {
+        id: u32,
+        key: String,
+    },
     /// Open notification `id`'s actions menu under its row (the Menu key).
     Menu(u32),
     /// Open program `key`'s menu under its header (the Menu key).
@@ -360,6 +409,7 @@ impl History {
         if self.list.rows.is_empty() {
             self.focus = Stop::List;
         }
+        self.keep_focus();
     }
 
     fn rebuild(&mut self) {
@@ -447,8 +497,11 @@ impl History {
                 self.list.reveal(i, self.page);
             }
         }
-        // A rebuilt list may have moved a held group's Clear.
-        if matches!(self.pointer.held(), Some(Held::GroupClear(_))) {
+        // A rebuilt list may have moved a held group's Clear or action button.
+        if matches!(
+            self.pointer.held(),
+            Some(Held::GroupClear(_) | Held::Action(..))
+        ) {
             self.pointer.clear();
         }
     }
@@ -493,6 +546,67 @@ impl History {
 
     pub fn is_live(&self, i: usize) -> bool {
         matches!(self.meta.get(i), Some(Meta::Note { live: true, .. }))
+    }
+
+    /// Row `i`'s action buttons when it is a notification, at most [`ROW_BUTTONS`].
+    fn actions_of(&self, i: usize) -> &[(String, String)] {
+        let id = self.note_at(i);
+        let all = (self.entries.iter().find(|e| Some(e.id) == id)).map_or(&[][..], |e| &e.actions);
+        &all[..all.len().min(ROW_BUTTONS)]
+    }
+
+    /// Row `i`'s action buttons while they show: it is selected or the pointer rests on it.
+    fn shown_actions(&self, i: usize) -> &[(String, String)] {
+        match self.list.selected == Some(i) || self.pointed() == Some(i) {
+            true => self.actions_of(i),
+            false => &[],
+        }
+    }
+
+    /// The rows that may show their action buttons: the selected one and the pointed one.
+    fn button_rows(&self) -> impl Iterator<Item = usize> {
+        let pointed = self.pointed().filter(|&p| Some(p) != self.list.selected);
+        self.list.selected.into_iter().chain(pointed)
+    }
+
+    /// Row `i`'s action buttons in view, panel px.
+    fn buttons(&self, i: usize, cm: &ControlMetrics) -> Vec<Rect> {
+        let n = self.shown_actions(i).len();
+        (self.row_rect(i, cm)).map_or_else(Vec::new, |r| action_parts(r, n, cm.text).0)
+    }
+
+    /// The list as drawn: a row showing its action buttons keeps its text clear of them.
+    fn drawn_list(&self, cm: &ControlMetrics) -> std::borrow::Cow<'_, GroupList<u32>> {
+        let mut list = std::borrow::Cow::Borrowed(&self.list);
+        for i in self.button_rows() {
+            let n = self.shown_actions(i).len();
+            if let (Some(row), true) = (self.row_rect(i, cm), n > 0) {
+                let trail = action_parts(row, n, cm.text).1;
+                if let Some(t) = list.to_mut().trail.get_mut(i) {
+                    *t = trail;
+                }
+            }
+        }
+        list
+    }
+
+    fn run_action(&self, i: usize, k: usize) -> Event {
+        match (self.note_at(i), self.actions_of(i).get(k)) {
+            (Some(id), Some((key, _))) => Event::Action {
+                id,
+                key: key.clone(),
+            },
+            _ => Event::None,
+        }
+    }
+
+    /// An action button the selected row no longer has gives the keyboard back to the list.
+    fn keep_focus(&mut self) {
+        if let Stop::Action(k) = self.focus
+            && (self.list.selected).is_none_or(|i| k >= self.actions_of(i).len())
+        {
+            self.focus = Stop::List;
+        }
     }
 
     fn set_open(&mut self, app: &str, open: bool) -> Event {
@@ -551,10 +665,12 @@ impl History {
     }
 
     fn tab(&mut self, back: bool) -> Event {
-        let stops: &[Stop] = match self.list.rows.is_empty() {
-            true => &[Stop::Dnd, Stop::List],
-            false => &[Stop::Dnd, Stop::List, Stop::Clear],
-        };
+        let buttons = self.list.selected.map_or(0, |i| self.actions_of(i).len());
+        let mut stops = vec![Stop::Dnd, Stop::List];
+        stops.extend((0..buttons).map(Stop::Action));
+        if !self.list.rows.is_empty() {
+            stops.push(Stop::Clear);
+        }
         let at = stops.iter().position(|&s| s == self.focus()).unwrap_or(1);
         let n = stops.len();
         self.focus = stops[if back { (at + n - 1) % n } else { (at + 1) % n }];
@@ -574,7 +690,19 @@ impl History {
                 self.focus = Stop::List;
                 return Event::Clear;
             }
-            (_, Stop::Dnd | Stop::Clear) | (Key::Space, Stop::List) => return Event::None,
+            (Key::Space | Key::Enter, Stop::Action(k)) => {
+                return self
+                    .list
+                    .selected
+                    .map_or(Event::None, |i| self.run_action(i, k));
+            }
+            (Key::Menu, Stop::Action(_)) => {
+                let id = self.list.selected.and_then(|i| self.note_at(i));
+                return id.map_or(Event::None, Event::Menu);
+            }
+            (_, Stop::Dnd | Stop::Clear | Stop::Action(_)) | (Key::Space, Stop::List) => {
+                return Event::None;
+            }
             (_, Stop::List) => {}
         }
         let page = self.page as i64;
@@ -625,12 +753,17 @@ impl History {
             Hit::Dnd => self.focus = Stop::Dnd,
             Hit::Clear if !self.list.rows.is_empty() => self.focus = Stop::Clear,
             Hit::List(_) | Hit::GroupClear(_) => self.focus = Stop::List,
+            Hit::Action(_, k) => self.focus = Stop::Action(k),
             _ => {}
         }
         match hit {
             Hit::Dnd => self.hold(Held::Dnd),
             Hit::Clear if !self.list.rows.is_empty() => self.hold(Held::Clear),
             Hit::GroupClear(i) => self.hold(Held::GroupClear(i)),
+            Hit::Action(i, k) => {
+                self.list.select(i, self.page);
+                self.hold(Held::Action(i, k))
+            }
             Hit::List(grouplist::Hit::Row(i)) => match self.meta.get(i).cloned() {
                 Some(Meta::Header { key, open }) => self.set_open(&key, !open),
                 Some(Meta::Note { .. }) => {
@@ -712,6 +845,7 @@ impl History {
                 Some(Meta::Header { key, .. }) => Event::ClearGroup(key.clone()),
                 _ => Event::Redraw,
             },
+            Some(Held::Action(i, k)) => self.run_action(i, k),
             None => Event::Redraw,
         }
     }
@@ -725,6 +859,7 @@ impl History {
     pub fn select(&mut self, i: usize) -> bool {
         let was = self.list.selected;
         self.list.select(i, self.page);
+        self.keep_focus();
         self.list.selected != was
     }
 
@@ -737,7 +872,9 @@ impl History {
     /// row under it shows its tip. True when that changed.
     pub fn hover(&mut self, hit: Option<Hit>) -> bool {
         let row = match hit {
-            Some(Hit::List(grouplist::Hit::Row(i))) => self.note_at(i).map(|_| i),
+            Some(Hit::List(grouplist::Hit::Row(i)) | Hit::Action(i, _)) => {
+                self.note_at(i).map(|_| i)
+            }
             _ => None,
         };
         let row = row.map(|i| (i, self.list.top));
@@ -830,6 +967,11 @@ pub fn hit(h: &History, x: i32, y: i32, cm: &ControlMetrics) -> Hit {
     {
         return Hit::List(grouplist::Hit::Row(i));
     }
+    for i in h.button_rows() {
+        if let Some(k) = h.buttons(i, cm).iter().position(|r| r.contains(x, y)) {
+            return Hit::Action(i, k);
+        }
+    }
     let ll = h.list_layout(cm);
     match grouplist::hit(&h.list, &ll, x, y) {
         Some(grouplist::Hit::Row(i)) => {
@@ -895,7 +1037,8 @@ pub fn draw(theme: &Theme, text: &TextRenderer, h: &History) -> Canvas {
         Stop::List => Shown::Focused,
         _ => Shown::Away,
     };
-    grouplist::draw(&mut c, text, p, &h.list, &ll, &icons, shown, px);
+    let list = h.drawn_list(&cm);
+    grouplist::draw(&mut c, text, p, &list, &ll, &icons, shown, px);
     for (i, m) in h.meta.iter().enumerate() {
         let Some(row) = grouplist::row_rect(&h.list, &ll, i) else {
             continue;
@@ -923,6 +1066,26 @@ pub fn draw(theme: &Theme, text: &TextRenderer, h: &History) -> Canvas {
                     px,
                 );
             }
+            Meta::Note { .. } if !h.shown_actions(i).is_empty() => {
+                let buttons = h.buttons(i, &cm);
+                for (k, (r, (_, label))) in buttons.iter().zip(h.shown_actions(i)).enumerate() {
+                    let r = r.scaled(s);
+                    let room = r.width - 2 * ROW_BUTTON_PAD * s;
+                    let label = text.ellipsize(label, room, false, px);
+                    draw_button(
+                        &mut c,
+                        text,
+                        p,
+                        r,
+                        &label.text,
+                        false,
+                        h.pointer.of(Held::Action(i, k)),
+                        true,
+                        h.focus() == Stop::Action(k) && h.list.selected == Some(i),
+                        px,
+                    );
+                }
+            }
             Meta::Note { time, replied, .. } => {
                 let w = cm.text.len(time_w(*replied));
                 let r = Rect::new(row.right() - w, row.y, w - TIME_INSET, row.height);
@@ -938,7 +1101,8 @@ pub fn draw(theme: &Theme, text: &TextRenderer, h: &History) -> Canvas {
             }
         }
     }
-    h.tip.set(draw_whole(&mut c, theme, text, h, &ll, &icons));
+    h.tip
+        .set(draw_whole(&mut c, theme, text, h, &list, &ll, &icons));
     if h.list.rows.is_empty() {
         let first = Rect::new(ll.inner.x, ll.inner.y + 4, ll.inner.width, ll.row_h);
         draw_disabled_label(
@@ -976,14 +1140,15 @@ fn draw_whole(
     theme: &Theme,
     text: &TextRenderer,
     h: &History,
+    list: &GroupList<u32>,
     ll: &grouplist::Layout,
     icons: &[Option<&Canvas>],
 ) -> Option<Rect> {
     let (s, px) = (theme.scale.max(1), theme.fonts.size_px);
     let i = h.pointed()?;
     let e = (h.note_at(i)).and_then(|id| h.entries.iter().find(|e| e.id == id))?;
-    let label = grouplist::label_rect(&h.list, ll, icons, i)?;
-    if grouplist::shows_whole(&h.list, ll, icons, text, i, s, px) {
+    let label = grouplist::label_rect(list, ll, icons, i)?;
+    if grouplist::shows_whole(list, ll, icons, text, i, s, px) {
         return None;
     }
     let inner = ll.inner.scaled(s);
@@ -1021,9 +1186,9 @@ fn draw_whole(
     ))
 }
 
-/// The panel's `access` part: headers hold their Clear, notifications carry their time. Returns
-/// the focused node: the check box or Clear All when Tab put the keyboard there, else the
-/// selected row, else the list.
+/// The panel's `access` part: headers hold their Clear, notifications carry their time and their
+/// action buttons while those show. Returns the focused node: the check box, an action button or
+/// Clear All when Tab put the keyboard there, else the selected row, else the list.
 pub fn access(
     h: &History,
     cm: &ControlMetrics,
@@ -1049,6 +1214,7 @@ pub fn access(
     let ll = h.list_layout(cm);
     let name = tr!("notifyhistory-list");
     let mut focus = grouplist::access(&h.list, &ll, &name, tree, parent, "list");
+    let mut button = None;
     let list = crate::access::Tree::id_of(parent, "list");
     let rows = tree
         .get(list)
@@ -1089,6 +1255,13 @@ pub fn access(
                 }
             }
         }
+        let actions = h.buttons(i, cm).into_iter().zip(h.shown_actions(i));
+        for (k, (r, (_, label))) in actions.enumerate() {
+            let b = tree.push(id, ("action", k), access::button(r, label, true, false));
+            if h.focus() == Stop::Action(k) && h.list.selected == Some(i) {
+                button = Some(b);
+            }
+        }
         if let (Meta::Header { .. }, Some(row)) = (m, shown) {
             let clear = access::button(
                 header_parts(row, cm.text).0,
@@ -1114,12 +1287,13 @@ pub fn access(
         Stop::Dnd => dnd,
         Stop::Clear => clear,
         Stop::List => focus,
+        Stop::Action(_) => button.unwrap_or(focus),
     }
 }
 
 /// Four notifications from three programs, the older Mail one replied, Updates' with a body,
-/// Calendar's folded, the newest Mail one selected and Do not disturb on: what the gallery and
-/// preview test draw.
+/// Calendar's folded, the newest Mail one selected with its two action buttons and Do not disturb
+/// on: what the gallery and preview test draw.
 pub fn sample() -> History {
     let entry = |id, app: &str, message: &str, time: &str, live| Entry {
         id,
@@ -1131,11 +1305,18 @@ pub fn sample() -> History {
         live,
         replied: false,
         body: String::new(),
+        actions: Vec::new(),
     };
     let mut h = History::new();
     h.folded.insert("Calendar".into());
     h.set_entries(vec![
-        entry(4, "Mail", "3 new messages", "4:12 PM", true),
+        Entry {
+            actions: vec![
+                ("open".into(), "Open".into()),
+                ("archive".into(), "Archive".into()),
+            ],
+            ..entry(4, "Mail", "3 new messages", "4:12 PM", true)
+        },
         Entry {
             body: "Restart to finish installing 3 updates.".into(),
             ..entry(3, "Updates", "Updates are ready", "3:58 PM", true)
@@ -1200,6 +1381,7 @@ mod tests {
                 replied: false,
                 body: "reprise built in 3m 12s with a failing test\nSee the log for the test's output."
                     .into(),
+                actions: Vec::new(),
             },
         );
         h.set_entries(entries);
@@ -1361,6 +1543,7 @@ mod tests {
     #[test]
     fn tab_walks_the_check_box_the_list_and_clear_all_and_skips_a_greyed_clear_all() {
         let mut h = sample();
+        h.select(2);
         h.dnd = false;
         assert_eq!(
             h.focus(),
@@ -1598,6 +1781,7 @@ mod tests {
                     live: true,
                     replied: false,
                     body: String::new(),
+                    actions: Vec::new(),
                 })
                 .collect(),
         );
@@ -1669,6 +1853,7 @@ mod tests {
             live: true,
             replied: false,
             body: String::new(),
+            actions: Vec::new(),
         }]);
         assert_eq!(labels(&h), ["Other (1)", "Hi"]);
     }
@@ -1752,6 +1937,7 @@ mod tests {
             live: true,
             replied: false,
             body: String::new(),
+            actions: Vec::new(),
         };
         let mut h = History::new();
         h.set_entries(vec![
@@ -1805,6 +1991,7 @@ mod tests {
                 live: true,
                 replied: false,
                 body: String::new(),
+                actions: Vec::new(),
             },
         );
         h.set_entries(entries);
@@ -1824,6 +2011,7 @@ mod tests {
             live: true,
             replied: false,
             body: String::new(),
+            actions: Vec::new(),
         }
     }
 
@@ -1917,6 +2105,7 @@ mod tests {
                 live: true,
                 replied: false,
                 body: String::new(),
+                actions: Vec::new(),
             })
             .collect();
         h.set_entries(entries);
@@ -2025,13 +2214,16 @@ mod tests {
         assert!(
             (clear.x..clear.right()).any(|x| (clear.y..clear.bottom()).any(|y| c.get(x, y) == ink))
         );
-        // The selected notification (row 1) wears the highlight; its time
-        // stays grey on white to the right.
+        // The selected notification (row 1) wears the highlight and shows its buttons where its
+        // time was; the next one's time stays grey on white to the right.
         let r1 = row(1);
         assert_eq!(c.get(r1.x + 44, r1.y + 2), cs.hilight.argb());
-        let time = Rect::new(r1.right() - TIME_W, r1.y, TIME_W - TIME_INSET, ROW_H);
+        let read = h.buttons(1, &ControlMetrics::CLASSIC)[1];
+        assert_eq!(c.get(read.x + 5, read.y), cs.button_hilight.argb());
+        let r2 = row(2);
+        let time = Rect::new(r2.right() - TIME_W, r2.y, TIME_W - TIME_INSET, ROW_H);
         let grey = cs.gray_text.argb();
-        let xs: Vec<i32> = (time.x..r1.right())
+        let xs: Vec<i32> = (time.x..r2.right())
             .filter(|&x| (time.y..time.bottom()).any(|y| c.get(x, y) == grey))
             .collect();
         // The advance ends at the column's right edge; the last glyph's
@@ -2041,7 +2233,7 @@ mod tests {
             (time.right() - 3..time.right()).contains(&last),
             "right-aligned: {last}"
         );
-        assert_eq!(c.get(r1.right() - 2, r1.y + 2), cs.window.argb());
+        assert_eq!(c.get(r2.right() - 2, r2.y + 2), cs.window.argb());
     }
 
     #[test]
@@ -2243,5 +2435,160 @@ mod tests {
         assert!(h.select(0));
         assert_eq!((h.list.selected, labels(&h).len()), (Some(0), 6));
         assert!(!h.select(0), "already there");
+    }
+
+    /// The sample with a Snooze button on the replied Mail note, which is not selected.
+    fn snoozable() -> History {
+        let mut h = sample();
+        let mut entries = h.entries.clone();
+        entries[2].actions = vec![("snooze".into(), "Snooze".into())];
+        h.set_entries(entries);
+        h
+    }
+
+    #[test]
+    fn the_selected_and_the_pointed_notification_show_their_action_buttons_and_a_release_runs_one()
+    {
+        let cm = Theme::default().controls();
+        let mut h = snoozable();
+        assert_eq!(h.list.selected, Some(1));
+        assert_eq!(h.buttons(1, &cm).len(), 2, "the selected row's two");
+        assert!(
+            h.buttons(2, &cm).is_empty(),
+            "none on a row neither picked nor pointed"
+        );
+        let row = h.row_rect(2, &cm).unwrap();
+        assert!(h.hover(Some(hit(&h, row.x + 30, row.y + 4, &cm))));
+        let snooze = h.buttons(2, &cm);
+        assert_eq!(snooze.len(), 1, "the pointed row's one");
+        let b = snooze[0];
+        assert_eq!(b.right(), row.right() - GROUP_CLEAR_INSET);
+        assert_eq!((b.y, b.height), (row.y + 1, row.height - 2));
+        let on = hit(&h, b.x + 2, b.y + 2, &cm);
+        assert_eq!(on, Hit::Action(2, 0));
+        assert!(
+            !h.hover(Some(on)),
+            "the pointer on the button still rests on its row"
+        );
+        let ll = h.list_layout(&cm);
+        let label = grouplist::label_rect(&h.drawn_list(&cm), &ll, &[], 2).unwrap();
+        assert!(label.right() < b.x, "the message stops short of the button");
+
+        h.press(on);
+        assert_eq!(
+            h.list.selected,
+            Some(2),
+            "the press selects the button's row"
+        );
+        assert_eq!(h.focus(), Stop::Action(0));
+        assert_eq!(
+            h.release(on),
+            Event::Action {
+                id: 2,
+                key: "snooze".into()
+            }
+        );
+        h.press(on);
+        assert_eq!(
+            h.release(Hit::Panel),
+            Event::Redraw,
+            "a release off it runs nothing"
+        );
+    }
+
+    #[test]
+    fn a_row_shows_three_buttons_at_most_and_keeps_two_fifths_of_its_width_for_the_text() {
+        let row = Rect::new(10, 0, 300, 18);
+        let (b, trail) = action_parts(row, 3, TextUnits::ONE);
+        assert!(trail <= 300 * 3 / 5, "trail {trail}");
+        assert!(b[0].x >= row.right() - trail, "inside the trail");
+        assert_eq!(b[1].x - b[0].right(), ROW_BUTTON_GAP);
+        assert!(b.iter().all(|r| r.width == b[0].width), "equal widths");
+        let (b, _) = action_parts(Rect::new(0, 0, 760, 36), 2, TextUnits::new(22, 11));
+        assert_eq!(
+            b[0].width,
+            2 * ROW_BUTTON_W,
+            "a roomy row's buttons grow with the text"
+        );
+
+        let cm = Theme::default().controls();
+        let mut h = sample();
+        let mut entries = h.entries.clone();
+        entries[0].actions = (0..5)
+            .map(|k| (format!("k{k}"), format!("Do {k}")))
+            .collect();
+        h.set_entries(entries);
+        assert_eq!(h.buttons(1, &cm).len(), ROW_BUTTONS);
+    }
+
+    #[test]
+    fn tab_stops_on_the_selected_notifications_buttons_and_enter_runs_the_one_with_the_keyboard() {
+        let cm = Theme::default().controls();
+        let focused = |h: &History| {
+            let mut tree = crate::access::Tree::window("", (W, 400));
+            let focus = access(h, &cm, &mut tree, crate::access::ROOT);
+            tree.get(focus)
+                .map(|n| (n.role(), n.label().map(str::to_string)))
+        };
+        let mut h = sample();
+        let tab = |h: &mut History, back| {
+            h.key(Key::Tab { back });
+            h.focus()
+        };
+        assert_eq!(tab(&mut h, false), Stop::Action(0));
+        assert_eq!(tab(&mut h, false), Stop::Action(1));
+        assert_eq!(
+            focused(&h),
+            Some((
+                crate::access::accesskit::Role::Button,
+                Some("Archive".into())
+            ))
+        );
+        assert_eq!(tab(&mut h, false), Stop::Clear);
+        assert_eq!(tab(&mut h, true), Stop::Action(1));
+        assert_eq!(h.key(Key::Down), Event::None, "arrows stay off the list");
+        assert_eq!(
+            h.key(Key::Menu),
+            Event::Menu(4),
+            "the Menu key lists them all"
+        );
+        assert_eq!(
+            h.key(Key::Enter),
+            Event::Action {
+                id: 4,
+                key: "archive".into()
+            }
+        );
+        let mut entries = h.entries.clone();
+        entries[0].actions.clear();
+        h.set_entries(entries);
+        assert_eq!(
+            h.focus(),
+            Stop::List,
+            "buttons gone, the list takes the keyboard back"
+        );
+        assert_eq!(tab(&mut h, false), Stop::Clear);
+    }
+
+    #[test]
+    fn action_buttons_pin_in_every_look_at_scale_1_and_2() {
+        use crate::interface::Interface;
+        crate::pins::fonts();
+        let mut got = Vec::new();
+        for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            for scale in [1, 2] {
+                let theme = crate::interfaces::theme_for(look).scaled(scale);
+                let text = TextRenderer::load(&theme.fonts);
+                let mut h = snoozable();
+                h.hover(Some(Hit::List(grouplist::Hit::Row(2))));
+                h.key(Key::Tab { back: false });
+                let c = draw(&theme, &text, &h);
+                got.push((format!("{look:?}@{scale} focused"), crate::pins::fnv(&c)));
+                h.press(Hit::Action(2, 0));
+                let c = draw(&theme, &text, &h);
+                got.push((format!("{look:?}@{scale} pressed"), crate::pins::fnv(&c)));
+            }
+        }
+        crate::pins::check("notify_history_actions", &got);
     }
 }
