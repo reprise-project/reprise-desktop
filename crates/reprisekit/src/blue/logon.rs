@@ -756,7 +756,8 @@ fn draw_column(
         && let Some(name) = l.rect(Part::Name)
     {
         let label = Rect::new(name.x, name.y - k.line, name.width, k.line);
-        pen.line(c, label, &strings::user_name(), false, px, Align::Left);
+        let words = split_mnemonic(&strings::user_name()).0;
+        pen.line(c, label, &words, false, px, Align::Left);
         draw_field(c, m, theme, sc, Part::Name, name, pen);
     }
     if let Some(field) = l.rect(Part::Password) {
@@ -1027,10 +1028,10 @@ fn draw_password_row(
     let px = pen.px;
     let right = row_right(m, l, field);
     if m.screen == Screen::Typed {
-        let label = m
-            .prompt
-            .as_ref()
-            .map_or_else(strings::password, |q| q.text.clone());
+        let label = m.prompt.as_ref().map_or_else(
+            || split_mnemonic(&strings::password()).0,
+            |q| q.text.clone(),
+        );
         let r = Rect::new(field.x, field.y - k.line, right - field.x, k.line);
         pen.line(c, r, &label, false, px, Align::Left);
     }

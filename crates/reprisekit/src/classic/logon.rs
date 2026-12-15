@@ -11,7 +11,7 @@ use crate::logon::{Logon, LogonLayout, Notes, Part, media, message_lines, text a
 use crate::paint::Paint;
 use crate::pointer::Interaction;
 use crate::raster::{Canvas, EdgeStyle, Rect};
-use crate::text::{Align, TextRenderer};
+use crate::text::{Align, TextRenderer, split_mnemonic};
 use crate::textedit::{Caret, TextEdit, edit_first_visible};
 use crate::theme::Theme;
 
@@ -223,6 +223,33 @@ pub fn live(theme: &Theme, l: &LogonLayout) -> Vec<Rect> {
         .collect()
 }
 
+/// `label` cut to `width` on its words alone, with its access key's marker put back while the
+/// key survives the cut, and the renderer pinned to the cut's language.
+fn fitted_label<'r>(
+    text: &'r TextRenderer,
+    label: &str,
+    width: i32,
+    px: u32,
+) -> (&'r TextRenderer, String) {
+    let (words, key) = split_mnemonic(label);
+    let cut = text.ellipsize(&words, width, false, px);
+    let kept = match *cut.text == *words {
+        true => usize::MAX,
+        false => cut.text.chars().count().saturating_sub("...".len()),
+    };
+    let mut marked = String::with_capacity(label.len());
+    for (i, ch) in cut.text.chars().enumerate() {
+        if key == Some(i) && i < kept {
+            marked.push('&');
+        }
+        if ch == '&' {
+            marked.push('&');
+        }
+        marked.push(ch);
+    }
+    (text.pinned(cut.lang), marked)
+}
+
 /// `c` covers `l.output` at scale `s`; `theme` is the output's (`Theme::scaled(s)`) and `text`
 /// its renderer.
 pub fn draw(
@@ -245,14 +272,20 @@ pub fn draw(
     let label_w = theme.text.len(LABEL_W) * s;
     let label_at = |row: Rect| Rect::new((g.label_x - o.x) * s, row.y, label_w, row.height);
     let label = |c: &mut Canvas, row: Rect, name: &str| {
-        let name = text.ellipsize(name, label_w, false, px);
-        let (text, name) = (text.pinned(name.lang), p.label(&name.text));
+        let (text, name) = fitted_label(text, name, label_w, px);
         let r = label_at(row);
+        let name = p.label(&name);
         widgets::draw_label(c, text, r, &name, false, cs.button_text, Align::Left, px, s);
     };
     let caret = |part: Part| Caret::new(m.focus == part && !m.busy, true);
     let name = at(g.name);
-    label(c, name, &strings::user_name());
+    // The lock's user name is fixed, so its label carries no access key.
+    let user_name = if m.unlocking() {
+        split_mnemonic(&strings::user_name()).0.replace('&', "&&")
+    } else {
+        strings::user_name()
+    };
+    label(c, name, &user_name);
     field(c, text, &p, name, &m.name, caret(Part::Name), px);
     let password = at(g.password);
     match &m.prompt {

@@ -7,7 +7,7 @@ use crate::interface::Interface;
 use crate::media::{NowPlaying, Transport};
 use crate::pointer::Interaction;
 use crate::raster::{Canvas, Rect};
-use crate::text::TextRenderer;
+use crate::text::{TextRenderer, access_key, split_mnemonic};
 use crate::textedit::{EditKey, Limit, TextEdit};
 
 pub mod media;
@@ -259,9 +259,14 @@ pub struct Prompt {
 pub enum LogonKey<'a> {
     Edit(EditKey),
     Text(&'a str),
+    /// Alt with a letter (lowercase): moves to the field whose label carries it as its access
+    /// key, never types.
+    Access(char),
     Enter,
     Escape,
-    Tab { back: bool },
+    Tab {
+        back: bool,
+    },
     Up,
     Down,
 }
@@ -272,6 +277,7 @@ impl std::fmt::Debug for LogonKey<'_> {
             LogonKey::Edit(EditKey::Insert(_)) => f.write_str("Edit(Insert(<redacted>))"),
             LogonKey::Edit(k) => f.debug_tuple("Edit").field(k).finish(),
             LogonKey::Text(_) => f.write_str("Text(<redacted>)"),
+            LogonKey::Access(k) => f.debug_tuple("Access").field(k).finish(),
             LogonKey::Enter => f.write_str("Enter"),
             LogonKey::Escape => f.write_str("Escape"),
             LogonKey::Tab { back } => f.debug_struct("Tab").field("back", back).finish(),
@@ -648,6 +654,12 @@ impl Logon {
                 }
                 None
             }
+            LogonKey::Access(k) => {
+                if let Some(part) = self.labelled(k) {
+                    self.focus = part;
+                }
+                None
+            }
             LogonKey::Enter => match self.focus {
                 Part::Name => {
                     self.focus = Part::Password;
@@ -662,6 +674,24 @@ impl Logon {
             LogonKey::Up => self.step(false),
             LogonKey::Down => self.step(true),
         }
+    }
+
+    /// The field whose shown label underlines `key`: Classic's and Blue's typed screen label
+    /// User name and Password, unless a prompt stands in for Password's.
+    fn labelled(&self, key: char) -> Option<Part> {
+        if self.screen != Screen::Typed || self.interface == Interface::Glass {
+            return None;
+        }
+        let stops = self.stops();
+        let password = self
+            .prompt
+            .is_none()
+            .then(|| (Part::Password, text::password()));
+        [(Part::Name, text::user_name())]
+            .into_iter()
+            .chain(password)
+            .find(|(p, label)| stops.contains(p) && access_key(label) == Some(key))
+            .map(|(p, _)| p)
     }
 
     fn tab(&mut self, back: bool) -> Option<LogonAction> {
@@ -1087,13 +1117,13 @@ impl Logon {
     }
 
     /// What a part is called to a screen reader.
-    fn name_of(&self, part: Part) -> String {
+    pub fn name_of(&self, part: Part) -> String {
         match part {
-            Part::Name => text::user_name(),
+            Part::Name => split_mnemonic(&text::user_name()).0,
             Part::Password => self
                 .prompt
                 .as_ref()
-                .map_or_else(text::password, |p| p.text.clone()),
+                .map_or_else(|| split_mnemonic(&text::password()).0, |p| p.text.clone()),
             Part::Submit | Part::MessageOk => text::ok(),
             Part::Cancel => text::cancel(),
             Part::Tile(i) => self

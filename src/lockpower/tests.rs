@@ -138,6 +138,34 @@ fn a_letter_on_the_lock_menu_picks_no_row() {
 }
 
 #[test]
+fn a_menu_opened_from_the_keyboard_lights_its_first_row_and_takes_the_buttons_name() {
+    const KEY_TAB: u32 = 15;
+    const KEY_ENTER: u32 = 28;
+    let (mut h, _daemon) = locked(|| true);
+    while h.state.lock.console.as_ref().unwrap().view.model.focus != Part::Power {
+        h.key(KEY_TAB, true);
+        h.key(KEY_TAB, false);
+    }
+    h.key(KEY_ENTER, true);
+    h.key(KEY_ENTER, false);
+    menu_rows(&mut h);
+    assert_eq!(h.state.menus[0].hovered, Some(0), "the first row is lit");
+    let tree = h.state.menus_access().expect("the menu's tree");
+    let menu = (tree.nodes())
+        .find(|(_, n)| n.role() == reprisekit::access::accesskit::Role::Menu)
+        .map(|(_, n)| n.label().map(str::to_owned));
+    assert_eq!(menu, Some(Some(logon::text::shut_down())));
+}
+
+#[test]
+fn a_menu_opened_by_a_click_lights_no_row() {
+    let (mut h, _daemon) = locked(|| true);
+    press(&mut h, Part::Power);
+    menu_rows(&mut h);
+    assert_eq!(h.state.menus[0].hovered, None);
+}
+
+#[test]
 fn a_turn_off_picked_after_someone_else_logged_on_ends_nothing() {
     let (mut h, _daemon) = locked(|| true);
     press(&mut h, Part::Power);

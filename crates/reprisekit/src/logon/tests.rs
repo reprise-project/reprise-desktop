@@ -356,6 +356,36 @@ fn fail_and_its_ok_focus_the_screens_home_when_it_has_no_password_field() {
 }
 
 #[test]
+fn alt_u_and_alt_p_move_to_the_labelled_fields_and_type_nothing() {
+    for i in [Interface::Classic, Interface::Blue] {
+        let mut m = Logon::new(i, Vec::new(), true, None);
+        m.focus = Part::Password;
+        assert_eq!(m.key(LogonKey::Access('u')), None);
+        assert_eq!(m.focus, Part::Name, "{i:?}: Alt+U");
+        m.key(LogonKey::Access('p'));
+        assert_eq!(m.focus, Part::Password, "{i:?}: Alt+P");
+        m.key(LogonKey::Access('s'));
+        assert_eq!(m.focus, Part::Password, "{i:?}: Alt+S does nothing");
+        assert_eq!((m.name.text(), m.password.text()), ("", ""), "{i:?}");
+    }
+    let mut lock = Logon::locked(Interface::Classic, users(1).remove(0), true, true);
+    lock.focus = Part::Submit;
+    lock.key(LogonKey::Access('u'));
+    assert_eq!(lock.focus, Part::Submit, "the lock's user name is fixed");
+    lock.key(LogonKey::Access('p'));
+    assert_eq!(lock.focus, Part::Password);
+    assert_eq!(lock.password.text(), "");
+    let mut glass = Logon::new(Interface::Glass, Vec::new(), true, None);
+    glass.focus = Part::Password;
+    glass.key(LogonKey::Access('u'));
+    assert_eq!(
+        glass.focus,
+        Part::Password,
+        "Glass's fields carry cues, not labels"
+    );
+}
+
+#[test]
 fn a_logon_keys_debug_hides_the_typed_text() {
     let text = format!("{:?}", LogonKey::Text("hunter2"));
     let insert = format!("{:?}", LogonKey::Edit(EditKey::Insert("hunter2".into())));

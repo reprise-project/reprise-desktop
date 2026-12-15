@@ -287,6 +287,23 @@ fn busy_says_verifying_on_the_first_free_message_line() {
 }
 
 #[test]
+fn a_label_is_cut_on_its_words_without_the_access_key_marker() {
+    crate::pins::fonts();
+    let theme = Theme::default();
+    let text = TextRenderer::load(&theme.fonts);
+    let px = theme.fonts.size_px;
+    let width = text.measure("Password:", false, px);
+    assert!(text.cuts("&Password:", width, false, px));
+    assert_eq!(fitted_label(&text, "&Password:", width, px).1, "&Password:");
+    let cut = fitted_label(&text, "&Password:", width - 1, px).1;
+    assert!(
+        cut.starts_with("&P") && cut.ends_with("..."),
+        "a cut label keeps its key: {cut:?}"
+    );
+    assert_eq!(fitted_label(&text, "A&&&B", 1000, px).1, "A&&&B");
+}
+
+#[test]
 fn a_prompt_label_draws_its_ampersand() {
     let mut m = Logon::new(Interface::Classic, Vec::new(), false, Some("alice"));
     let asked = "Token & PIN:";
