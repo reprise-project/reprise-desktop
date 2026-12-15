@@ -577,7 +577,7 @@ pub(crate) fn icons_cell(cell: Rect, u: TextUnits) -> iconview::Cell {
     iconview::Cell {
         w: cell.width,
         h: cell.height,
-        icon: iconview::grid_icon_px(u),
+        ..iconview::Cell::folder(u)
     }
 }
 
@@ -1466,6 +1466,30 @@ mod tests {
                 "{pct}%: two lines fit the cell"
             );
         }
+    }
+
+    /// Cut labels side by side keep their boxes apart at every text size, Classic at 125% pinned.
+    /// A second line of narrow letters fills its room to within a letter.
+    #[test]
+    fn neighbouring_cut_icon_labels_stay_apart_at_every_text_size() {
+        crate::pins::fonts();
+        let mut sv = iconed(3, Mode::Icons);
+        for (i, e) in sv.entries.iter_mut().enumerate() {
+            e.name = format!("notes {}{i}.txt", "i".repeat(80));
+        }
+        let mut got = Vec::new();
+        for pct in [100, 125, 150, 200] {
+            let (c, lay, theme) = render_at(&sv, Rect::new(0, 0, 600, 300), pct);
+            let text = TextRenderer::load(&theme.fonts);
+            let px = theme.fonts.size_px;
+            let [a, b] =
+                [0, 1].map(|i| crate::controls::shellview::label_rect(&sv, &lay, i, &text, px));
+            assert!(b.x - a.right() >= 4, "{pct}%: {a:?} then {b:?}");
+            if pct == 125 {
+                got.push(("Classic 125%".to_string(), crate::pins::fnv(&c)));
+            }
+        }
+        crate::pins::check("controls/shellgrid_cut_icon_labels", &got);
     }
 
     /// A grown header is taller and draws its rule lower, clear of the grown title; the rule keeps its length.

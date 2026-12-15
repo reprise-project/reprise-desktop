@@ -783,7 +783,9 @@ fn access_shell(ex: &Explorer, tree: &mut Tree, ctx: &Ctx, sl: &ShellLayout) {
     let focus = popup.or(menus).unwrap_or(match ex.focus {
         crate::Focus::Address => address,
         crate::Focus::Search => search,
-        crate::Focus::Commands => commands,
+        crate::Focus::Commands => {
+            commandbar::focused_node(&ex.cmdbar, commands).unwrap_or(commands)
+        }
         crate::Focus::Tree => folders.unwrap_or(view),
         _ => view,
     });

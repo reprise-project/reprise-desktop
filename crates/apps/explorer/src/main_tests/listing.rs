@@ -28,6 +28,37 @@ fn a_refresh_keeps_the_selection_when_its_index_moves() {
     assert_eq!(ex.sv.selection.set.iter().copied().collect::<Vec<_>>(), [c]);
 }
 
+#[test]
+fn a_relist_that_drops_the_selection_selects_the_entry_that_took_its_place() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    for name in ["alpha.txt", "beta.txt", "delta.txt", "gamma.txt"] {
+        std::fs::write(dir.path().join(name), "x").expect("write");
+    }
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let at = |ex: &Explorer, name: &str| ex.items.iter().position(|it| it.name == name);
+    let chosen = |ex: &Explorer| {
+        let name = |i: usize| ex.items[i].name.clone();
+        let names: Vec<String> = ex.sv.selection.set.iter().map(|&i| name(i)).collect();
+        (names, ex.sv.selection.focus.map(name))
+    };
+
+    ex.sv.selection.set_only(at(&ex, "beta.txt"));
+    std::fs::remove_file(dir.path().join("beta.txt")).expect("rm");
+    ex.refresh(&mut ctx);
+    let delta = || (vec!["delta.txt".to_string()], Some("delta.txt".to_string()));
+    assert_eq!(chosen(&ex), delta());
+
+    ex.sv.selection.set_only(at(&ex, "gamma.txt"));
+    std::fs::remove_file(dir.path().join("gamma.txt")).expect("rm");
+    ex.refresh(&mut ctx);
+    assert_eq!(
+        chosen(&ex),
+        delta(),
+        "the last entry's place goes to the one before it"
+    );
+}
+
 /// Two non-UTF-8 names can show as the same text; a refresh still selects only the file that was selected.
 #[test]
 fn a_refresh_keeps_the_selection_apart_when_two_names_show_alike() {
@@ -752,6 +783,39 @@ fn hiding_hidden_folders_scrolls_the_folders_pane_back_to_rows_it_still_holds() 
         "the view ends at or before the last row"
     );
     assert!(pick < ex.tree.top, "the view stays past the pick");
+}
+
+#[test]
+fn turning_the_folders_pane_on_scrolls_the_tree_to_the_folder_shown() {
+    let dir = tempfile::Builder::new()
+        .prefix("tree")
+        .tempdir()
+        .expect("a temp dir");
+    for i in 0..60 {
+        std::fs::create_dir(dir.path().join(format!("d{i:02}"))).expect("mkdir");
+    }
+    let mut ctx = test_ctx();
+    let here = Place::Folder(dir.path().join("d59"));
+    let mut ex = test_explorer(here.clone(), &mut ctx);
+    ex.settings.folders = false;
+    ex.build_tree(&mut ctx);
+    ex.show(here.clone(), &mut ctx);
+    ex.tree.top = 0;
+    let row = |ex: &Explorer| {
+        let path = ex.tree_path_of(&here).expect("the folder's node");
+        (ex.tree.visible().iter())
+            .position(|r| r.path == path)
+            .expect("a visible row")
+    };
+
+    ex.run(Command::ToggleFolders, &mut ctx);
+
+    let frame = ex.layout(&ctx).tree.expect("the Folders pane");
+    let px = ctx.theme.fonts.size_px;
+    let tl = treeview::layout(&ex.tree, &ctx.text, px, frame, &ctx.theme.controls());
+    assert!(row(&ex) >= tl.rows, "the folder's row starts out of view");
+    let shown = ex.tree.top..ex.tree.top + tl.rows;
+    assert!(shown.contains(&row(&ex)), "row {} in {shown:?}", row(&ex));
 }
 
 #[test]

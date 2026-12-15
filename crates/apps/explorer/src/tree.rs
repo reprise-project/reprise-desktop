@@ -583,4 +583,11 @@ impl Explorer {
             &ctx.theme.controls(),
         ))
     }
+
+    /// Scrolls the Folders pane to the shown place's node, as a pane just turned on opens.
+    pub(crate) fn tree_into_view(&mut self, ctx: &Ctx) {
+        if let Some(tl) = self.tree_layout(ctx) {
+            self.tree.follow(&tl);
+        }
+    }
 }

@@ -40,7 +40,14 @@ pub struct Cell {
     pub w: i32,
     pub h: i32,
     pub icon: i32,
+    /// The least room a label line cut short leaves between its text and the next cell's; a
+    /// whole line may come within [`LABEL_GAP`].
+    pub cut_gap: i32,
 }
+
+const LABEL_GAP: i32 = 4;
+/// [`Cell::cut_gap`] in a folder view, at every text size.
+const FOLDER_CUT_GAP: i32 = 8;
 
 impl Cell {
     pub const fn square(n: i32) -> Cell {
@@ -48,6 +55,7 @@ impl Cell {
             w: n,
             h: n,
             icon: ICON_PX,
+            cut_gap: LABEL_GAP,
         }
     }
 
@@ -57,6 +65,7 @@ impl Cell {
             w: u.len(CELL),
             h: LABEL_TOP + u.len(CELL - LABEL_TOP),
             icon: ICON_PX,
+            cut_gap: LABEL_GAP,
         }
     }
 
@@ -67,6 +76,7 @@ impl Cell {
         Cell {
             h: Cell::grown(u).h + icon - ICON_PX,
             icon,
+            cut_gap: FOLDER_CUT_GAP,
             ..Cell::grown(u)
         }
     }
@@ -475,6 +485,17 @@ pub fn layout_around(
 /// A first word too wide for the line breaks inside it ([`word_break`]) and goes on on the
 /// second line.
 pub fn wrap_label(text: &TextRenderer, name: &str, max_w: i32, size_px: u32) -> Vec<String> {
+    wrap_label_within(text, name, max_w, max_w, size_px)
+}
+
+/// [`wrap_label`] with a line it cuts short ellipsized inside `cut_w` instead.
+fn wrap_label_within(
+    text: &TextRenderer,
+    name: &str,
+    max_w: i32,
+    cut_w: i32,
+    size_px: u32,
+) -> Vec<String> {
     if name.trim().is_empty() {
         return Vec::new();
     }
@@ -494,7 +515,14 @@ pub fn wrap_label(text: &TextRenderer, name: &str, max_w: i32, size_px: u32) -> 
         Some(at) => (words[0][..at].to_string(), Some(&shown[at..])),
         None => (first, rest),
     };
-    let fit = |s: &str| String::from(text.ellipsize(s, max_w, false, size_px));
+    let fit = |s: &str| {
+        let w = if text.cuts(s, max_w, false, size_px) {
+            cut_w
+        } else {
+            max_w
+        };
+        String::from(text.ellipsize(s, w, false, size_px))
+    };
     let mut lines = vec![fit(&first)];
     lines.extend(rest.map(fit));
     lines
@@ -1153,17 +1181,19 @@ pub fn label_layout(
     let text = text.lang_of(name);
     let size = cell.w * s;
     let step = px as i32 + u.len(2) * s;
-    let lines: Vec<LabelLine> = wrap_label(text, name, size - 4 * s, px)
-        .into_iter()
-        .map(|l| {
-            let width = text.measure(&l, false, px);
-            LabelLine {
-                x: (size + 2 * s - width) / 2,
-                width,
-                text: l,
-            }
-        })
-        .collect();
+    let room = |gap: i32| size - gap * s;
+    let lines: Vec<LabelLine> =
+        wrap_label_within(text, name, room(LABEL_GAP), room(cell.cut_gap), px)
+            .into_iter()
+            .map(|l| {
+                let width = text.measure(&l, false, px);
+                LabelLine {
+                    x: (size + 2 * s - width) / 2,
+                    width,
+                    text: l,
+                }
+            })
+            .collect();
     let x0 = lines.iter().map(|l| l.x).min().unwrap_or(size / 2);
     let x1 = lines
         .iter()
@@ -3048,7 +3078,7 @@ mod tests {
         let cell = Cell {
             w: 150,
             h: 17,
-            icon: ICON_PX,
+            ..Cell::square(0)
         };
         let area = Rect::new(0, 0, 450, 51); // 3 rows per column, 3 columns
         assert_eq!(rows_per_column(cell, area), 3);
@@ -3079,7 +3109,7 @@ mod tests {
             Cell {
                 w: 150,
                 h: 112,
-                icon: ICON_PX
+                ..Cell::square(0)
             }
         );
         assert_eq!(Cell::grown(TextUnits::default()), Cell::square(CELL));
@@ -3222,10 +3252,17 @@ mod tests {
     }
 
     /// A folder view's Icons cell grows its icon with the text, 64 px at 200%, the label and the
-    /// rename box moving down by the icon's growth; at 100% it is the desktop's cell.
+    /// rename box moving down by the icon's growth; at 100% it is the desktop's cell but for the
+    /// wider gap of a cut label.
     #[test]
     fn a_folder_cell_grows_its_icon_and_moves_its_label_under_it() {
-        assert_eq!(Cell::folder(TextUnits::ONE), Cell::square(CELL));
+        assert_eq!(
+            Cell::folder(TextUnits::ONE),
+            Cell {
+                cut_gap: FOLDER_CUT_GAP,
+                ..Cell::square(CELL)
+            }
+        );
         let u = TextUnits::new(22, 11);
         assert_eq!(grid_icon_px(u), 64);
         let (desk, folder) = (Cell::grown(u), Cell::folder(u));
@@ -3234,6 +3271,7 @@ mod tests {
             Cell {
                 h: desk.h + 32,
                 icon: 64,
+                cut_gap: FOLDER_CUT_GAP,
                 ..desk
             }
         );
