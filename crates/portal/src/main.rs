@@ -727,6 +727,7 @@ struct ScreenCast {
     source_types: u32,
     frontend: Frontend,
     link: Option<inputlink::Link>,
+    screens: Arc<dyn Screens>,
 }
 
 /// How long a Start from the installed recorder waits for the compositor's grant, which the
@@ -895,6 +896,7 @@ impl ScreenCast {
             parent,
             pick,
             inputlink::live(&self.link),
+            &self.screens,
         );
         let started = started.await;
         request.end().await;
@@ -942,6 +944,40 @@ pub(crate) enum Pick {
     Recorder,
 }
 
+/// Where Start lists what a share can pick from and casts it: [`LiveScreens`] in the portal.
+pub(crate) trait Screens: Send + Sync {
+    /// [`Listed`] for `desk`. Blocking.
+    fn list(&self, desk: Option<&[String]>) -> Result<Listed, String>;
+    /// [`Cast::start`]. Blocking.
+    fn cast(
+        &self,
+        target: Target,
+        cursor: cast::CursorMode,
+        capturer: cast::Capturer,
+        app: String,
+    ) -> Result<Cast, String>;
+}
+
+/// The compositor's outputs and windows, cast through PipeWire.
+pub(crate) struct LiveScreens;
+
+impl Screens for LiveScreens {
+    fn list(&self, desk: Option<&[String]>) -> Result<Listed, String> {
+        let wl = Wayland::connect()?;
+        Ok((on_desk(wl.outputs(), desk), wl.toplevels()))
+    }
+
+    fn cast(
+        &self,
+        target: Target,
+        cursor: cast::CursorMode,
+        capturer: cast::Capturer,
+        app: String,
+    ) -> Result<Cast, String> {
+        Cast::start(target, cursor, capturer, app)
+    }
+}
+
 /// Start's pick and casts. `parent` yields the share picker's parent and is awaited only when the
 /// picker comes up ([`picker_parent`]).
 #[allow(clippy::too_many_arguments)]
@@ -954,6 +990,7 @@ pub(crate) async fn pick_and_cast(
     parent: impl Future<Output = Option<String>>,
     pick: Pick,
     link: Option<&inputlink::Link>,
+    screens: &Arc<dyn Screens>,
 ) -> Result<Started, u32> {
     let (types, cursor_mode, persist_mode, restore) = {
         let sessions = sessions.lock().unwrap();
@@ -971,8 +1008,8 @@ pub(crate) async fn pick_and_cast(
     let session = Some((sessions, key));
     let desk = link.and_then(inputlink::Link::lock_mode_screens);
     let listed = {
-        let desk = desk.clone();
-        request.ask(None, move |_| list_on_desk(desk.as_deref()))
+        let (desk, screens) = (desk.clone(), screens.clone());
+        request.ask(None, move |_| screens.list(desk.as_deref()))
     };
     let listed = match listed.await {
         Some(Ok(l)) => l,
@@ -983,8 +1020,10 @@ pub(crate) async fn pick_and_cast(
         }
     };
     let parent = picker_parent((sessions, key), &pick, restore.as_ref(), &listed, parent).await?;
+    let picking = screens.clone();
     let chosen = request.ask(session, move |cancel| {
         choose(
+            &*picking,
             types,
             restore,
             &app,
@@ -1011,14 +1050,14 @@ pub(crate) async fn pick_and_cast(
         return Err(RESPONSE_OTHER);
     }
     let targets: Vec<_> = chosen.targets.iter().map(|(t, _)| t.clone()).collect();
-    let id = app_id.to_string();
+    let (id, screens) = (app_id.to_string(), screens.clone());
     let mut casts = match blocking::unblock(move || {
         let _turn = lock(&CAST_TURN);
         let app = crate::remotedesktop::display_name(&id);
         start_each(
             &targets,
             |t| {
-                Cast::start(
+                screens.cast(
                     t.clone(),
                     cursor_mode_for(cursor_mode, t),
                     capturer,
@@ -1250,13 +1289,7 @@ struct Chosen {
 }
 
 /// The outputs [`on_desk`] for `desk` and the toplevels a share can pick from.
-type Listed = (Vec<wayland::OutputInfo>, Vec<wayland::ToplevelInfo>);
-
-/// [`Listed`] as the compositor has them now. Blocking.
-fn list_on_desk(desk: Option<&[String]>) -> Result<Listed, String> {
-    let wl = Wayland::connect()?;
-    Ok((on_desk(wl.outputs(), desk), wl.toplevels()))
-}
+pub(crate) type Listed = (Vec<wayland::OutputInfo>, Vec<wayland::ToplevelInfo>);
 
 /// The share picker's parent: `resolve`, awaited only when [`needs_dialog`] holds for `listed`.
 /// Cancelled when the session at `key` closed meanwhile: its Close had no picker to cancel yet.
@@ -1281,6 +1314,7 @@ async fn picker_parent(
 /// and offers Remember when `offer_remember`. Blocking; runs off the bus thread.
 #[allow(clippy::too_many_arguments)]
 fn choose(
+    screens: &dyn Screens,
     types: u32,
     restore: Option<Target>,
     app_id: &str,
@@ -1299,7 +1333,7 @@ fn choose(
         };
         turn = Some(t);
         // Another picker may have been up meanwhile: list what is there now.
-        (outputs, toplevels) = list_on_desk(desk.as_deref())?;
+        (outputs, toplevels) = screens.list(desk.as_deref())?;
     }
     choose_from(pick, types, &outputs, &toplevels, restore, |entries| {
         let Some(turn) = turn else {
@@ -1633,6 +1667,7 @@ async fn serve(
                 source_types,
                 frontend: frontend(),
                 link: link.clone(),
+                screens: Arc::new(LiveScreens),
             },
         )
         .serve_at(
@@ -1652,6 +1687,7 @@ async fn serve(
                 frontend: frontend(),
                 notices,
                 ask: permit::ask_remote,
+                screens: Arc::new(LiveScreens),
             },
         )
         .serve_at(
