@@ -102,7 +102,9 @@ struct Named {
     row: (usize, (usize, usize)),
 }
 
-pub fn starters(apps: &[AppEntry]) -> Vec<usize> {
+/// The Start panel's first-run rows: Reprise's own programs, then the terminal `terminal` (the
+/// config's command) starts, or the first terminal emulator when no shown entry runs it.
+pub fn starters(apps: &[AppEntry], terminal: &str) -> Vec<usize> {
     let mut out: Vec<usize> = [
         "reprise-explorer.desktop",
         "reprise-notepad.desktop",
@@ -111,9 +113,16 @@ pub fn starters(apps: &[AppEntry]) -> Vec<usize> {
     .iter()
     .filter_map(|id| apps.iter().position(|a| a.id == *id && a.shown))
     .collect();
-    if let Some(t) = apps
-        .iter()
-        .position(|a| a.shown && a.in_category("TerminalEmulator"))
+    let program = |exec: &str| {
+        let (p, _) = reprisefs::apps::exec_program_and_rest(exec);
+        p.rsplit('/').next().unwrap_or_default().to_owned()
+    };
+    let configured = program(terminal);
+    let terminals =
+        || (0..apps.len()).filter(|&i| apps[i].shown && apps[i].in_category("TerminalEmulator"));
+    if let Some(t) = terminals()
+        .find(|&i| !configured.is_empty() && program(&apps[i].exec_line) == configured)
+        .or_else(|| terminals().next())
     {
         out.push(t);
     }
@@ -254,6 +263,24 @@ mod tests {
             app("reprise-settings.desktop"),
             app("reprise-explorer.desktop"),
         ];
-        assert_eq!(starters(&apps), [2, 1, 0]);
+        assert_eq!(starters(&apps, "reprise-terminal"), [2, 1, 0]);
+    }
+
+    #[test]
+    fn the_starter_terminal_is_the_one_the_config_names() {
+        let terminal = |id: &str, exec: &str| {
+            let mut a = app(id);
+            a.categories = vec!["TerminalEmulator".into()];
+            a.exec_line = exec.into();
+            a
+        };
+        let apps = [
+            terminal("Alacritty.desktop", "alacritty"),
+            terminal("reprise-terminal.desktop", "reprise-terminal"),
+            terminal("foot.desktop", "/usr/bin/foot --server=no"),
+        ];
+        assert_eq!(starters(&apps, "reprise-terminal"), [1]);
+        assert_eq!(starters(&apps, "foot -e"), [2]);
+        assert_eq!(starters(&apps, "kitty"), [0]);
     }
 }
