@@ -27,7 +27,11 @@ const CANCEL: &str = "cancel";
 const X: i32 = 12;
 const FIELD_X: i32 = 120;
 const FIELD_W: i32 = CLIENT.0 - X - FIELD_X;
+const CANCEL_X: i32 = CLIENT.0 - X - BUTTON_W;
+const CREATE_X: i32 = CANCEL_X - 6 - BUTTON_W;
 const FIELD_H: i32 = 21;
+/// The most [`lay`] narrows the form by; past it the view scrolls across too.
+const NARROW_MAX: i32 = 60;
 
 const LOGIN_MAX: usize = 32;
 
@@ -63,6 +67,24 @@ fn field(id: &'static str, y: i32, secret: bool) -> Item {
             enabled: true,
         },
     )
+}
+
+/// Lays the form out `room.0` wide, as far as [`NARROW_MAX`] under [`CLIENT`]: the intro, groups,
+/// fields and hint narrow and Create and Cancel move left by as much.
+fn lay(form: &mut Form, room: (i32, i32)) -> (i32, i32) {
+    let narrow = (CLIENT.0 - room.0).clamp(0, NARROW_MAX);
+    for it in &mut form.items {
+        let r = &mut it.rect;
+        match it.id {
+            "intro" | "kind_g" | "password_g" | HINT => r.width = CLIENT.0 - 2 * X - narrow,
+            FULL | LOGIN => r.width = FIELD_W - narrow,
+            PASSWORD | CONFIRM => r.width = FIELD_W - 12 - narrow,
+            CREATE => r.x = CREATE_X - narrow,
+            CANCEL => r.x = CANCEL_X - narrow,
+            _ => {}
+        }
+    }
+    (CLIENT.0 - narrow, CLIENT.1)
 }
 
 /// A user name made from a full name: its first word, lower case, kept
@@ -172,23 +194,16 @@ impl AddUser {
             Item::label(HINT, Rect::new(X, py + 98, CLIENT.0 - 2 * X, LINE_H), ""),
             Item::button(
                 CREATE,
-                Rect::new(CLIENT.0 - X - 2 * BUTTON_W - 6, by, BUTTON_W, BUTTON_H),
+                Rect::new(CREATE_X, by, BUTTON_W, BUTTON_H),
                 &tr!("add-account-create"),
                 false,
                 true,
             ),
-            Item::button_at(
-                CANCEL,
-                CLIENT.0 - X - BUTTON_W,
-                by,
-                BUTTON_W,
-                &kit_tr!("cancel"),
-                true,
-            ),
+            Item::button_at(CANCEL, CANCEL_X, by, BUTTON_W, &kit_tr!("cancel"), true),
         ];
         let mut d = AddUser {
             form: Form::new(items),
-            fit: FormScroll::new(&[CREATE, CANCEL], |_, _| CLIENT),
+            fit: FormScroll::new(&[CREATE, CANCEL], lay),
             taken,
             login_edited: false,
             busy: false,
@@ -388,6 +403,33 @@ mod tests {
                 r.bottom() <= 464 && r.y > bar.bottom(),
                 "{id} {r:?} under {bar:?}"
             );
+        }
+    }
+
+    #[test]
+    fn a_client_cut_short_narrows_the_fields_beside_the_bar_and_scrolls_only_down() {
+        use reprisekit::interface::Interface;
+        use reprisekit::look::Paint;
+        use reprisekit::text::TextRenderer;
+        for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            for size in [100, 125, 150] {
+                let theme = reprisekit::interfaces::theme_for(look).with_form_text(size);
+                let text = TextRenderer::load(&theme.fonts);
+                let mut d = AddUser::new(Vec::new());
+                d.form.drawn_with(&Paint {
+                    s: 1,
+                    ..theme.paint()
+                });
+                let (w, full) = theme.text.size(CLIENT);
+                d.fit
+                    .fit(&mut d.form, (w, full * 3 / 4), &text, theme.fonts.size_px);
+                let case = format!("{look:?} at {size}%");
+                assert!(
+                    d.fit.bar(&d.form).is_some(),
+                    "{case}: the fields scroll down"
+                );
+                assert_eq!(d.fit.hbar(&d.form), None, "{case}: and not across");
+            }
         }
     }
 

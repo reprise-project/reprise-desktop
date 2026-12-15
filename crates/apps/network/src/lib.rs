@@ -1649,7 +1649,7 @@ impl NetApp {
         let Some(d) = self.eap.as_mut() else {
             return Reply::none();
         };
-        formscroll::follow(&mut d.fit, &mut d.form, ctx);
+        follow_eap(d, ctx);
         if let Some(r) = formscroll::bar_input(&mut d.fit, &mut d.form, &ev) {
             return r;
         }
@@ -1670,7 +1670,9 @@ impl NetApp {
             keydlg::eap::Outcome::Redraw => Reply::redraw(),
             out => return self.eap_outcome(out, ctx),
         };
-        formscroll::after_input(&mut d.fit, &mut d.form, &ev, before, reply)
+        let mut reply = formscroll::after_input(&mut d.fit, &mut d.form, &ev, before, reply);
+        reply.redraw |= follow_eap(d, ctx);
+        reply
     }
 
     fn eap_outcome(&mut self, out: keydlg::eap::Outcome, ctx: &Ctx) -> Reply {
@@ -2070,7 +2072,7 @@ impl App for NetApp {
             EAP => {
                 c.fill_rect(c.bounds(), cs.button_face);
                 if let Some(d) = &mut self.eap {
-                    formscroll::follow(&mut d.fit, &mut d.form, ctx);
+                    follow_eap(d, ctx);
                     let paint = Paint {
                         s: 1,
                         ..forms.paint()
@@ -2260,7 +2262,7 @@ impl repriseapp::Extended for NetApp {
             }
             EAP => {
                 if let Some(d) = &mut self.eap {
-                    formscroll::follow(&mut d.fit, &mut d.form, ctx);
+                    follow_eap(d, ctx);
                     let root = reprisekit::access::ROOT;
                     if let Some(f) = d.fit.access(&d.form, tree, root, &ctx.text, form_px) {
                         tree.set_focus(f);
@@ -2341,7 +2343,26 @@ impl repriseapp::Extended for NetApp {
     }
 }
 
-/// A notice with one OK button.
+/// Lays the login out for its window ([`formscroll::follow`]), again once its notes changed, and
+/// scrolls a status it just set into view. True when it refit or scrolled.
+///
+/// A notes refit keeps the view where it was and the focused control in it: a fit alone would
+/// scroll back up to the intro.
+fn follow_eap(d: &mut keydlg::eap::EapDialog, ctx: &Ctx) -> bool {
+    let mut moved = formscroll::follow(&mut d.fit, &mut d.form, ctx);
+    if std::mem::take(&mut d.refit) && !moved {
+        let at = d.fit.offset();
+        formscroll::refit(&mut d.fit, &mut d.form, ctx);
+        d.fit.scroll_to(&mut d.form, at);
+        d.fit.reveal_focus(&mut d.form);
+        moved = true;
+    }
+    if std::mem::take(&mut d.said) {
+        moved |= d.show_status();
+    }
+    moved
+}
+
 /// The access point radio `device` dials for network `ssid`: `held` while it is in the scan, else
 /// the strongest one carrying `ssid`, `None` once none does.
 fn ap_for(s: &nm::Snapshot, device: &str, ssid: &nm::Ssid, held: &str) -> Option<String> {
@@ -2351,6 +2372,7 @@ fn ap_for(s: &nm::Snapshot, device: &str, ssid: &nm::Ssid, held: &str) -> Option
     Some(ap.path.clone())
 }
 
+/// A notice with one OK button.
 fn ok_box(title: &str, text: &str, icon: Option<Canvas>) -> MsgBox {
     MsgBox::new(
         title,
@@ -4049,46 +4071,58 @@ mod tests {
         assert!(size(&app).1 > size(&bare).1);
     }
 
-    /// 1280x720 is a 1920x1080 screen at scale 1.5.
+    /// The login dialog in `look` at `text`% text, with the client it asks for.
+    fn login_at(look: reprisekit::interface::Interface, text: u32) -> (NetApp, Ctx, (i32, i32)) {
+        let mut ctx = test_ctx(folder::CLIENT);
+        ctx.theme = reprisekit::interfaces::theme_for(look).with_text_size(text);
+        ctx.text_size = text;
+        let mut app = NetApp {
+            snapshot: radios(&["/dev/1"]),
+            ..NetApp::default()
+        };
+        app.event(repriseapp::MAIN, Event::Resized, &mut ctx);
+        app.folder_outcome(folder::Outcome::ViewWireless("/dev/1".into()), &ctx);
+        app.chooser_outcome(chooser::Outcome::Connect {
+            ap: "/ap/1".into(),
+            ssid: "Lab".into(),
+            security: nm::Security::Enterprise,
+            needs_key: true,
+        });
+        let asked = (app.children().into_iter())
+            .find(|c| c.id == EAP)
+            .expect("the login dialog")
+            .size;
+        (app, ctx, asked)
+    }
+
+    /// The login dialog in `look` at 150% text, held to the client a 1280x720 work area leaves
+    /// it (a 1920x1080 screen at scale 1.5), with that client.
+    fn short_login(look: reprisekit::interface::Interface) -> (NetApp, Ctx, (i32, i32)) {
+        use reprisekit::frame::{Chrome, FrameGeometry};
+        let (mut app, mut ctx, asked) = login_at(look, 150);
+        let m = &ctx.theme.metrics;
+        let room = FrameGeometry::client_size_for_total(
+            m,
+            1280,
+            720 - m.taskbar_height,
+            false,
+            Chrome::DIALOG,
+        );
+        assert!(
+            asked.1 > room.1,
+            "{look:?}: {asked:?} is taller than {room:?}"
+        );
+        ctx.size = (asked.0, room.1);
+        app.event(EAP, Event::Resized, &mut ctx);
+        (app, ctx, room)
+    }
+
     #[test]
     fn the_login_dialog_held_short_keeps_connect_and_cancel_inside() {
         use reprisekit::access::accesskit::Role;
-        use reprisekit::frame::{Chrome, FrameGeometry};
         use reprisekit::interface::Interface;
         for look in [Interface::Classic, Interface::Glass] {
-            let mut ctx = test_ctx(folder::CLIENT);
-            ctx.theme = reprisekit::interfaces::theme_for(look).with_text_size(150);
-            ctx.text_size = 150;
-            let m = &ctx.theme.metrics;
-            let room = FrameGeometry::client_size_for_total(
-                m,
-                1280,
-                720 - m.taskbar_height,
-                false,
-                Chrome::DIALOG,
-            );
-            let mut app = NetApp {
-                snapshot: radios(&["/dev/1"]),
-                ..NetApp::default()
-            };
-            app.event(repriseapp::MAIN, Event::Resized, &mut ctx);
-            app.folder_outcome(folder::Outcome::ViewWireless("/dev/1".into()), &ctx);
-            app.chooser_outcome(chooser::Outcome::Connect {
-                ap: "/ap/1".into(),
-                ssid: "Lab".into(),
-                security: nm::Security::Enterprise,
-                needs_key: true,
-            });
-            let asked = (app.children().into_iter())
-                .find(|c| c.id == EAP)
-                .expect("the login dialog")
-                .size;
-            assert!(
-                asked.1 > room.1,
-                "{look:?}: {asked:?} is taller than {room:?}"
-            );
-            ctx.size = (asked.0, room.1);
-            app.event(EAP, Event::Resized, &mut ctx);
+            let (mut app, ctx, room) = short_login(look);
             let mut c = Canvas::new(ctx.size.0 as u32, ctx.size.1 as u32);
             app.draw(EAP, &mut c, &ctx);
             let mut tree = Tree::window("", ctx.size);
@@ -4105,6 +4139,105 @@ mod tests {
                     room.1
                 );
             }
+        }
+    }
+
+    #[test]
+    fn the_login_dialog_held_short_narrows_beside_its_bar_and_scrolls_only_down() {
+        use reprisekit::interface::Interface;
+        for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            for text in [100, 125, 150] {
+                let (mut app, mut ctx, asked) = login_at(look, text);
+                ctx.size = (asked.0, asked.1 * 3 / 4);
+                app.event(EAP, Event::Resized, &mut ctx);
+                let mut c = Canvas::new(ctx.size.0 as u32, ctx.size.1 as u32);
+                app.draw(EAP, &mut c, &ctx);
+                let d = app.eap.as_ref().unwrap();
+                let case = format!("{look:?} at {text}%");
+                assert!(d.fit.bar(&d.form).is_some(), "{case}: the rows scroll down");
+                assert_eq!(d.fit.hbar(&d.form), None, "{case}: and not across");
+            }
+        }
+    }
+
+    #[test]
+    fn a_status_set_while_the_short_login_is_scrolled_up_scrolls_into_view() {
+        use reprisekit::interface::Interface;
+        for look in [Interface::Classic, Interface::Glass] {
+            let (mut app, mut ctx, _) = short_login(look);
+            app.eap.as_mut().unwrap().form.focus_id("password");
+            for round in ["first", "second"] {
+                to(&mut app, &mut ctx, EAP, Event::Focus(false));
+                to(&mut app, &mut ctx, EAP, Event::Focus(true));
+                typed_in(&mut app, &mut ctx, EAP, "x");
+                login_ready(&mut app);
+                let d = app.eap.as_mut().unwrap();
+                d.fit.wheel(&mut d.form, -100);
+                let case = format!("{look:?}, {round} Enter");
+                assert_eq!(d.fit.offset().1, 0, "{case}: scrolled to the top");
+                to(&mut app, &mut ctx, EAP, enter());
+                let mut c = Canvas::new(ctx.size.0 as u32, ctx.size.1 as u32);
+                app.draw(EAP, &mut c, &ctx);
+                let d = app.eap.as_ref().unwrap();
+                let status = d.form.item("status").unwrap();
+                assert_eq!(
+                    status.control,
+                    reprisekit::controls::form::Control::Lines(vec![tr!("eap-retype")]),
+                    "{case}: the status says why"
+                );
+                let r = d.form.units().rect(d.form.flowed(status));
+                let clip = d.fit.clip(&d.form);
+                assert_eq!(
+                    clip.intersect(&r),
+                    r,
+                    "{case}: the status {r:?} lies inside the view {clip:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_key_that_clears_the_status_leaves_the_short_login_where_it_was() {
+        use reprisekit::interface::Interface;
+        let status = |app: &NetApp| match &app
+            .eap
+            .as_ref()
+            .unwrap()
+            .form
+            .item("status")
+            .unwrap()
+            .control
+        {
+            reprisekit::controls::form::Control::Lines(l) => l.clone(),
+            _ => panic!("the status is lines"),
+        };
+        for look in [Interface::Classic, Interface::Glass] {
+            let (mut app, mut ctx, _) = short_login(look);
+            let d = app.eap.as_mut().unwrap();
+            d.form.set_combo("method", 2);
+            d.event(form::Event::Changed("method"));
+            d.form.focus_id("pkey_pw");
+            to(&mut app, &mut ctx, EAP, Event::Focus(true));
+            typed_in(&mut app, &mut ctx, EAP, "x");
+            login_ready(&mut app);
+            to(&mut app, &mut ctx, EAP, enter());
+            assert_eq!(status(&app), [tr!("eap-retype")], "{look:?}");
+            let at = app.eap.as_ref().unwrap().fit.offset();
+            assert!(at.1 > 0, "{look:?}: the status scrolled the view down");
+            typed_in(&mut app, &mut ctx, EAP, "y");
+            let mut c = Canvas::new(ctx.size.0 as u32, ctx.size.1 as u32);
+            app.draw(EAP, &mut c, &ctx);
+            assert!(status(&app).is_empty(), "{look:?}: a key clears it");
+            let d = app.eap.as_ref().unwrap();
+            assert_eq!(d.fit.offset(), at, "{look:?}: the view stays");
+            let r = d.form.item("pkey_pw").unwrap();
+            let r = d.form.units().rect(d.form.flowed(r));
+            let clip = d.fit.clip(&d.form);
+            assert_eq!(
+                clip.intersect(&r),
+                r,
+                "{look:?}: the key password {r:?} lies inside the view {clip:?}"
+            );
         }
     }
 

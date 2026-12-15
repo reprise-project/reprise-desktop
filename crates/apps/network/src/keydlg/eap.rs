@@ -31,6 +31,9 @@ const FIELD_W: i32 = CLIENT.0 - MARGIN - FIELD_X;
 const FIELD_H: i32 = 20;
 const BROWSE_W: i32 = BUTTON_W;
 const PATH_W: i32 = FIELD_W - BUTTON_GAP - BROWSE_W;
+const BROWSE_X: i32 = CLIENT.0 - MARGIN - BROWSE_W;
+/// The most [`lay`] narrows the form by; past it the view scrolls across too.
+const NARROW_MAX: i32 = 60;
 const LABEL_DY: i32 = 4;
 const PITCH: i32 = 28;
 
@@ -82,6 +85,12 @@ pub struct EapDialog {
     /// The rows scroll in a window held shorter than [`CLIENT`] at the text size, Connect and
     /// Cancel staying in its bottom-right corner.
     pub fit: FormScroll,
+    /// The intro, warning or status lines changed since the last fit, which wraps them: the host
+    /// fits the form again.
+    pub refit: bool,
+    /// The status line was just written, the same words again included: the host scrolls it into
+    /// view ([`EapDialog::show_status`]).
+    pub said: bool,
     /// The secrets the saved profile leaves to the agent.
     agent: AgentLogin,
     shared: bool,
@@ -161,9 +170,11 @@ impl EapDialog {
             ap: ap.into(),
             hidden: false,
             form: super::armed(items),
-            fit: FormScroll::new(&["connect", "cancel"], |_, _| CLIENT)
+            fit: FormScroll::new(&["connect", "cancel"], lay)
                 .head(&["intro"])
                 .inset(0, BTN_Y - (STATUS_Y + LINE_H)),
+            refit: false,
+            said: false,
             agent: AgentLogin::default(),
             shared: false,
         };
@@ -191,6 +202,7 @@ impl EapDialog {
 
     /// Takes the secrets the agent asks for now; a row that greys loses what was typed in it.
     pub fn set_asked(&mut self, agent: AgentLogin) {
+        let notes = self.notes();
         let greys = [
             ("password", agent.password && !self.agent.password),
             ("pkey_pw", agent.key_password && !self.agent.key_password),
@@ -203,6 +215,7 @@ impl EapDialog {
         }
         self.agent = agent;
         self.sync();
+        self.noted(notes);
     }
 
     /// Whether the agent asks for the chosen method's secret.
@@ -218,9 +231,41 @@ impl EapDialog {
     }
 
     pub fn event(&mut self, ev: form::Event) -> Outcome {
+        let notes = self.notes();
+        let out = self.take(ev);
+        self.noted(notes);
+        out
+    }
+
+    /// What the intro, warning and status lines say.
+    fn notes(&self) -> [Vec<String>; 3] {
+        ["intro", "warning", "status"].map(|id| match self.form.item(id).map(|it| &it.control) {
+            Some(Control::Lines(lines)) => lines.clone(),
+            _ => Vec::new(),
+        })
+    }
+
+    /// Marks what changed in the lines since they said `before` ([`EapDialog::notes`]).
+    fn noted(&mut self, before: [Vec<String>; 3]) {
+        let now = self.notes();
+        self.refit |= now != before;
+        self.said |= now[2] != before[2] && !now[2].is_empty();
+    }
+
+    /// Scrolls the status line into view while the form scrolls. True when the form moved.
+    pub fn show_status(&mut self) -> bool {
+        let Some(r) = self.form.item("status").map(|it| self.form.flowed(it)) else {
+            return false;
+        };
+        let r = self.form.units().rect(r);
+        self.fit.show(&mut self.form, r)
+    }
+
+    fn take(&mut self, ev: form::Event) -> Outcome {
         if super::too_early(&mut self.form, &ev, || tr!("eap-retype")) {
             self.wipe();
             self.sync();
+            self.said = true;
             return Outcome::Redraw;
         }
         match ev {
@@ -281,10 +326,12 @@ impl EapDialog {
 
     /// Put `path` in path field `id`, as Browse... does.
     pub fn set_path(&mut self, id: &str, path: &Path) {
+        let notes = self.notes();
         if let Some(Control::Edit { edit, .. }) = self.form.item_mut(id).map(|i| &mut i.control) {
             *edit = TextEdit::new(path.to_string_lossy(), false);
         }
         self.sync();
+        self.noted(notes);
     }
 
     /// The method's own inner methods in the Inner authentication list, keeping the pick when
@@ -479,21 +526,35 @@ fn intro_lines(ssid: &str, asked_key: Option<bool>) -> Vec<String> {
     reprisekit::text::wrap_chars(&text, TEXT_COLS)
 }
 
+/// Lays the form out `room.0` wide, as far as [`NARROW_MAX`] under [`CLIENT`]: the notes and
+/// fields narrow and the Browse..., Connect and Cancel buttons move left by as much.
+fn lay(form: &mut Form, room: (i32, i32)) -> (i32, i32) {
+    let narrow = (CLIENT.0 - room.0).clamp(0, NARROW_MAX);
+    for it in &mut form.items {
+        let r = &mut it.rect;
+        match it.id {
+            "intro" | "warning" | "status" => r.width = TEXT_W - narrow,
+            "ca" | "cert" | "pkey" => r.width = PATH_W - narrow,
+            "ca_browse" | "cert_browse" | "pkey_browse" => r.x = BROWSE_X - narrow,
+            "connect" => r.x = CONNECT_X - narrow,
+            "cancel" => r.x = CANCEL_X - narrow,
+            "method" | "anon" | "domain" | "inner" | "user" | "password" | "pkey_pw" => {
+                r.width = FIELD_W - narrow
+            }
+            _ => {}
+        }
+    }
+    (CLIENT.0 - narrow, CLIENT.1)
+}
+
 fn field_r(y: i32, w: i32) -> Rect {
     Rect::new(FIELD_X, y, w, FIELD_H)
 }
 
 /// The Browse... button `id` for the file field `field` names (a `browse-name` selector).
 fn browse(id: &'static str, field: &str, y: i32) -> Item {
-    Item::button_at(
-        id,
-        CLIENT.0 - MARGIN - BROWSE_W,
-        y - 2,
-        BROWSE_W,
-        &tr!("eap-browse"),
-        true,
-    )
-    .named(tr!("browse-name", field = field))
+    Item::button_at(id, BROWSE_X, y - 2, BROWSE_W, &tr!("eap-browse"), true)
+        .named(tr!("browse-name", field = field))
 }
 
 fn secret(id: &'static str, y: i32) -> Item {
@@ -925,6 +986,36 @@ mod tests {
         assert_eq!(r("cancel").right(), CLIENT.0 - MARGIN);
         assert!(r("cancel").bottom() <= CLIENT.1);
         assert!(r("connect").y > r("pkey_pw").bottom());
+    }
+
+    #[test]
+    fn the_form_narrows_to_its_room_down_to_its_least_width() {
+        let mut d = dialog();
+        for (room, width) in [
+            (CLIENT.0 + 40, CLIENT.0),
+            (CLIENT.0 - 17, CLIENT.0 - 17),
+            (CLIENT.0 - 200, CLIENT.0 - NARROW_MAX),
+        ] {
+            assert_eq!(lay(&mut d.form, (room, CLIENT.1)), (width, CLIENT.1));
+            for it in &d.form.items {
+                let r = it.rect;
+                let right = match it.control {
+                    Control::Check { .. } => r.x,
+                    _ => r.right(),
+                };
+                assert!(
+                    right <= width - MARGIN,
+                    "{} ends at {right} in {width}",
+                    it.id
+                );
+            }
+            for id in PATHS {
+                let r = |id: &str| d.form.item(id).unwrap().rect;
+                let b = r(&format!("{id}_browse"));
+                assert_eq!(r(id).right() + BUTTON_GAP, b.x, "{id} keeps its gap");
+                assert_eq!(b.right(), width - MARGIN);
+            }
+        }
     }
 
     #[test]

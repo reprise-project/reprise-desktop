@@ -235,6 +235,17 @@ impl FormScroll {
         self.scroll.offset()
     }
 
+    /// Scrolls the form `to` an [`FormScroll::offset`], held to its range: a host puts the view
+    /// back where it was after a fit for the same client. True when the form moved.
+    pub fn scroll_to(&mut self, form: &mut Form, (left, top): (i32, i32)) -> bool {
+        let f = self.frame(form);
+        let by = (
+            self.scroll.scroll_across(&f, left),
+            self.scroll.scroll_to(&f, top),
+        );
+        self.moved(form, by)
+    }
+
     /// The view's frame at 100%: the client between its inset and the buttons' row, over the
     /// form's controls but the kept ones as far as they draw, notes grown.
     fn frame(&self, form: &Form) -> Frame {
