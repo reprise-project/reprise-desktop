@@ -309,8 +309,13 @@ impl Viewer {
             (None, None) => (ROOT, None),
         };
         let px = ctx.theme.fonts.size_px;
-        let field = (self.page_field(ctx))
-            .map(|(f, _)| updown::access(&self.field, &f, &ctx.text, px, tree, parent, "page"));
+        let field = (self.page_field(ctx)).map(|(f, _)| {
+            let id = updown::access(&self.field, &f, &ctx.text, px, tree, parent, "page");
+            if let Some(n) = tree.get_mut(id) {
+                n.set_label(tr!("page-field"));
+            }
+            id
+        });
         (command, field)
     }
 

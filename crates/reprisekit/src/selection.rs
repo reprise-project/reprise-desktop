@@ -20,7 +20,7 @@ pub struct Selection {
     pub focus: Option<usize>,
     pub anchor: Option<usize>,
     /// The list put the focus where it is ([`Selection::enter`]) and no user action has moved
-    /// it since.
+    /// it or acted on its row since.
     pub placed: bool,
 }
 

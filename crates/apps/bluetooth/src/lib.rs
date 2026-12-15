@@ -81,7 +81,7 @@ struct BtApp {
     /// The file offer on screen, and the ones that came while it was.
     offer: Option<(bz::Offer, MsgBox)>,
     offer_queue: VecDeque<bz::Offer>,
-    /// Received files by their balloon's tag, for its Open and Show in folder.
+    /// Received files by their balloon's tag, for its Open and Show in Folder.
     received: HashMap<u32, PathBuf>,
     /// Run or Cancel before a received file opens in the program that runs it.
     run: Asks<Opening>,

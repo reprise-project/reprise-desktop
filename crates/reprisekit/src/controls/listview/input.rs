@@ -163,6 +163,7 @@ impl<R: Rows> ListView<R> {
             form::Key::Space if checks => {
                 let i = self.selection.focus?;
                 return Some(if self.toggle(i) {
+                    self.selection.placed = false;
                     Took::Toggled(i)
                 } else {
                     Took::Same
@@ -359,6 +360,20 @@ mod tests {
         );
         assert_eq!(lv.key(&form::Key::Down, &lay, false), Some(Took::Moved));
         assert_eq!(lv.selection.picked(), Some(1), "Down leaves the first row");
+        let mut lv = checked(3);
+        lv.selection.enter(lv.rows.len());
+        assert_eq!(lv.key(&form::Key::Down, &lay, false), Some(Took::Moved));
+        assert_eq!(lv.selection.picked(), Some(0), "Down picks the first row");
+        lv.key(&form::Key::Down, &lay, false);
+        assert_eq!(lv.selection.picked(), Some(1), "the next Down moves on");
+        let mut lv = checked(3);
+        lv.selection.focus = Some(1);
+        lv.key(&form::Key::Down, &lay, false);
+        assert_eq!(
+            lv.selection.picked(),
+            Some(2),
+            "Down moves on from a focus the list did not place"
+        );
         let mut lv = checked(3);
         lv.selection.enter(lv.rows.len());
         lv.key(&form::Key::Up, &lay, false);

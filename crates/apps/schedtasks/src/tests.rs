@@ -983,3 +983,29 @@ fn a_title_click_sorts_by_its_column_and_a_second_flips_keeping_the_pick() {
         "a fresh list keeps the order"
     );
 }
+
+#[test]
+fn the_list_holding_the_keyboard_rings_its_first_row_and_lets_go_of_it_for_a_button() {
+    let mut w = window();
+    let mut ctx = ctx();
+    repriseapp::fake_focus_cues(true);
+    w.updates
+        .send(Update::Tasks(Ok(vec![backup(), cleanup()])))
+        .unwrap();
+    w.app.event(MAIN, Event::Wake, &mut ctx);
+    repriseapp::fake_focus_cues(false);
+    let v = &w.app.list.view;
+    assert_eq!((v.selection.focus, v.selection.picked()), (Some(0), None));
+    assert!(v.focus_ring, "the first row carries the focus rectangle");
+    let mut tree = Tree::window("Scheduled Tasks", CLIENT);
+    repriseapp::Extended::access(&mut w.app, MAIN, &mut tree, &ctx);
+    let focused = tree.get(tree.focus()).map(|n| n.role());
+    assert_eq!(
+        focused,
+        Some(reprisekit::access::accesskit::Role::ListBoxOption),
+        "the reader is on the first row"
+    );
+    w.app.event(MAIN, key(keysym::TAB, None), &mut ctx);
+    assert!(w.app.form.focus().is_some(), "Tab reaches a button");
+    assert!(!w.app.list.view.focus_ring, "the list's rectangle goes");
+}
