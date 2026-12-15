@@ -222,10 +222,10 @@ fn buttons(bar: bool) -> Vec<Item> {
         ));
         x += w + 6;
     }
-    items.push(Item::label("path", Rect::new(MARGIN, PATH_Y, 2000, 13), ""));
+    items.push(Item::label("path", Rect::new(MARGIN, PATH_Y, 0, 13), ""));
     items.push(Item::label(
         "status",
-        Rect::new(MARGIN, STATUS_Y, 2000, 13),
+        Rect::new(MARGIN, STATUS_Y, 0, 13),
         "",
     ));
     items
@@ -416,6 +416,16 @@ impl DiskUsage {
         self.form.set_focus(None);
         self.cmdbar.blur();
         self.sync();
+    }
+
+    /// Stretches the path and status lines across the client area, inside the margins.
+    fn flow(&mut self, ctx: &Ctx) {
+        let w = (ctx.forms().text.within(ctx.size.0) - 2 * MARGIN).max(0);
+        for id in ["path", "status"] {
+            if let Some(it) = self.form.item_mut(id) {
+                it.rect.width = w;
+            }
+        }
     }
 
     fn bar_rect(&self, ctx: &Ctx) -> Rect {
@@ -789,12 +799,17 @@ impl DiskUsage {
     fn key(&mut self, k: &KeyInput, ctx: &Ctx) -> Option<Reply> {
         let r = self.list_rect(ctx);
         let alt = k.mods.alt;
+        let on_list = self.form.focus().is_none() && !self.form.parked();
         Some(match k.sym {
             keysym::BACKSPACE => self.button("back", ctx),
             keysym::LEFT if alt => self.button("back", ctx),
             keysym::UP if alt => self.button("up", ctx),
             keysym::F5 => self.button("refresh", ctx),
-            keysym::RETURN | keysym::KP_ENTER => self.open_picked(ctx),
+            keysym::TAB | keysym::ISO_LEFT_TAB if !k.mods.ctrl && !alt => {
+                (self.form).tab_beside_list(k.sym == keysym::ISO_LEFT_TAB || k.mods.shift);
+                Reply::redraw()
+            }
+            keysym::RETURN | keysym::KP_ENTER if on_list => self.open_picked(ctx),
             _ if k.is_delete() => match self.picked_path() {
                 Some(p) if self.picked().is_some_and(|l| l.kind != Kind::Mount) => {
                     self.ask_trash(p)
@@ -807,7 +822,7 @@ impl DiskUsage {
                 let y = lay.body.y + (row - self.list.view.top as i32 + 1) * lay.row_h();
                 self.open_menu(lay.body.x + 20, y, ctx, true)
             }
-            _ if alt => return None,
+            _ if alt || !on_list => return None,
             _ => match self.list.key(k, r, ctx) {
                 Some(true) => Reply::redraw(),
                 Some(false) => Reply::none(),
@@ -1087,8 +1102,10 @@ impl App for DiskUsage {
             w if self.clean_ask.owns(w) => self.clean_confirm_event(w, ev, ctx),
             CLEANUP => self.cleanup_event(ev, ctx),
             _ => {
+                self.flow(ctx);
                 let mut reply = self.main_event(ev, ctx);
-                let holds = self.form.focus().is_none() && !self.cmdbar.focused();
+                let holds =
+                    self.form.focus().is_none() && !self.form.parked() && !self.cmdbar.focused();
                 reply.redraw |= self.list.hold_keys(holds);
                 reply
             }
@@ -1117,7 +1134,10 @@ impl App for DiskUsage {
             }
             w if self.clean_ask.owns(w) => self.clean_ask.draw(c, &forms, &ctx.text),
             CLEANUP => self.draw_cleanup(c, ctx),
-            _ => self.draw_main(c, ctx),
+            _ => {
+                self.flow(ctx);
+                self.draw_main(c, ctx);
+            }
         }
     }
 }
@@ -1174,6 +1194,7 @@ impl repriseapp::Extended for DiskUsage {
             }
             _ => {
                 self.adopt(&forms);
+                self.flow(ctx);
                 let bar = (self.glass)
                     .then(|| {
                         let l = self.bar_layout(ctx);
@@ -1188,7 +1209,13 @@ impl repriseapp::Extended for DiskUsage {
                     .list
                     .view
                     .access(&lay, tree, ACCESS_ROOT, "usage", &tr!("list"));
-                tree.set_focus(bar.or(focus).unwrap_or(list));
+                // The list takes no key while the focus is parked: the reader stays on the window.
+                let rest = if self.form.parked() {
+                    ACCESS_ROOT
+                } else {
+                    list
+                };
+                tree.set_focus(bar.or(focus).unwrap_or(rest));
             }
         }
     }

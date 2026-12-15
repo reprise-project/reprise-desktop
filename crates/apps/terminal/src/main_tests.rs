@@ -2024,6 +2024,33 @@ fn find_and_options_open_over_the_window_that_asked() {
 }
 
 #[test]
+fn the_shortcut_again_brings_an_open_options_or_find_forward() {
+    const SETTINGS_KEY: (u32, bool, bool) = (0x2c, true, true);
+    let mut ctx = test_ctx();
+    let mut t = captioned(&["cat"]);
+    let first = t.event(MAIN, keys(SETTINGS_KEY), &mut ctx);
+    assert_eq!(first.raise, None, "a new sheet opens in front");
+    let again = t.event(MAIN, keys(SETTINGS_KEY), &mut ctx);
+    assert_eq!(again.raise, Some(OPTIONS));
+    let add = propsheet::Event::Page(2, form::Event::Pressed("add"));
+    t.options.as_mut().unwrap().event(add);
+    assert_eq!(
+        t.open_options().raise,
+        Some(PROFILE),
+        "the box open over it"
+    );
+
+    assert_eq!(t.event(MAIN, keys(FIND_KEY), &mut ctx).raise, None);
+    t.find.as_mut().unwrap().set_focus(None);
+    let again = t.event(MAIN, keys(FIND_KEY), &mut ctx);
+    assert_eq!(again.raise, Some(FIND));
+    assert!(
+        t.find.as_ref().unwrap().focus().is_some(),
+        "Find what takes the keyboard"
+    );
+}
+
+#[test]
 fn a_busy_window_asks_over_itself_before_closing() {
     let mut ctx = test_ctx();
     let mut t = captioned(&["cat"]);

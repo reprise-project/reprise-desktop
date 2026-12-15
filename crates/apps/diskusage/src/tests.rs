@@ -651,6 +651,7 @@ fn drawn() -> Vec<(reprisekit::interface::Interface, Canvas, Canvas)> {
             let size = cleanup::client(box_.parts.len(), banded);
             d.cleanup = Some(box_);
             d.adopt(&ctx.forms());
+            d.flow(&ctx);
             d.form.set_text("path", "/home/u/Videos");
             let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
             d.draw_main(&mut c, &ctx);
@@ -958,6 +959,7 @@ fn glass_states() -> Vec<(String, Canvas)> {
                 d.cmdbar.bar.focus = None;
                 d.cmdbar.bar.pressed = None;
                 set(&mut d);
+                d.flow(&ctx);
                 d.form.set_text("path", "/home/u/Videos");
                 let mut c = Canvas::with_scale(w as u32, CLIENT.1 as u32, s);
                 d.draw_main(&mut c, &ctx);
@@ -1053,4 +1055,64 @@ fn the_list_holding_the_keyboard_rings_its_first_row_and_lets_go_of_it_for_the_f
     d.event(MAIN, key(keysym::TAB), &mut ctx);
     assert!(d.form.focus().is_some(), "Tab reaches the form");
     assert!(!d.list.view.focus_ring, "the list's rectangle goes");
+}
+
+#[test]
+fn tab_rings_from_the_list_through_the_live_buttons_and_back() {
+    let t = tempfile::tempdir().unwrap();
+    files(t.path());
+    let mut d = counted(t.path());
+    let mut ctx = test_ctx(reprisekit::theme::Theme::default());
+    repriseapp::fake_focus_cues(true);
+    d.event(MAIN, Event::Wake, &mut ctx);
+    let on = |d: &DiskUsage| {
+        let ids = ["back", "up", "browse", "refresh", "explore", "cleanup"];
+        ids.into_iter()
+            .find(|id| d.form.focus().is_some() && d.form.focus() == d.form.index_of(id))
+    };
+    let walk: Vec<_> = (0..6)
+        .map(|_| {
+            d.event(MAIN, key(keysym::TAB), &mut ctx);
+            on(&d)
+        })
+        .collect();
+    let stops = [Some("up"), Some("browse"), Some("refresh")];
+    let rest = [Some("explore"), Some("cleanup"), None];
+    assert_eq!(walk, [stops, rest].concat(), "Back is grey");
+    assert!(d.list.view.focus_ring, "the list's rectangle is back");
+
+    d.event(MAIN, key(keysym::ISO_LEFT_TAB), &mut ctx);
+    assert_eq!(on(&d), Some("cleanup"), "Shift+Tab from the list");
+    d.event(MAIN, key(keysym::DOWN), &mut ctx);
+    assert_eq!(d.list.selected(), None, "a button keeps Down");
+    d.event(MAIN, key(keysym::TAB), &mut ctx);
+    assert_eq!(d.form.focus(), None, "past the last button");
+    d.event(MAIN, key(keysym::DOWN), &mut ctx);
+    repriseapp::fake_focus_cues(false);
+    assert_eq!(d.list.selected(), Some(0), "Down picks the ringed row");
+}
+
+#[test]
+fn the_path_and_status_lines_end_inside_the_window_at_every_text_size() {
+    use reprisekit::access::accesskit::Role;
+    let t = tempfile::tempdir().unwrap();
+    files(t.path());
+    for size in [100, 150] {
+        let mut d = counted(t.path());
+        let mut ctx = test_ctx(reprisekit::theme::Theme::default().with_text_size(size));
+        ctx.text_size = size;
+        d.event(MAIN, Event::Wake, &mut ctx);
+        let mut tree = Tree::window("Disk Usage", CLIENT);
+        repriseapp::Extended::access(&mut d, MAIN, &mut tree, &ctx);
+        let ends: Vec<i32> = (tree.nodes())
+            .filter(|(_, n)| n.role() == Role::Label)
+            .filter_map(|(_, n)| n.bounds())
+            .map(|b| b.x1 as i32)
+            .collect();
+        assert!(ends.len() >= 2, "{size}%: the path and the status line");
+        assert!(
+            ends.iter().all(|&x| x <= CLIENT.0),
+            "{size}%: the labels end at {ends:?}"
+        );
+    }
 }
