@@ -223,6 +223,7 @@ impl State {
                 });
             }
             WindowListRow::Close => {
+                self.leave_bar_keys_for(&live);
                 for w in live {
                     self.close(w);
                 }

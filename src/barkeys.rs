@@ -227,6 +227,24 @@ impl State {
         }
     }
 
+    /// Close picked from a task button's menu while the bar has the keyboard: the bar hands it to
+    /// a shown window of `closing` (the one it took it from when that is one), so a question asked
+    /// before closing gets the keys; with none shown, to what it took it from.
+    pub fn leave_bar_keys_for(&mut self, closing: &[WindowId]) {
+        let Some(k) = self.bar_shared.keys else {
+            return;
+        };
+        let shown = |w: WindowId| self.win(w).is_some_and(|x| x.mapped && !x.minimized);
+        let to = match k.back {
+            Back::Window(b) if closing.contains(&b) && shown(b) => Some(b),
+            _ => closing.iter().copied().find(|&w| shown(w)),
+        };
+        if let (Some(w), Some(k)) = (to, self.bar_shared.keys.as_mut()) {
+            k.back = Back::Window(w);
+        }
+        self.leave_bar_keys();
+    }
+
     pub fn end_bar_keys(&mut self) {
         if let Some(k) = self.bar_shared.keys.take() {
             self.redraw_taskbar(k.bar);
@@ -645,6 +663,79 @@ mod tests {
         let (mut h, _c) = three_windows(&["Super+Shift+t"]);
         assert_eq!(press(&mut h, true), Some(TaskbarHit::Start));
         assert_eq!(press(&mut h, true), Some(TaskbarHit::Task(0)));
+    }
+
+    #[test]
+    fn close_from_a_task_buttons_menu_hands_the_keyboard_to_the_closing_window() {
+        use crate::menuview::MenuKind;
+        use crate::winmenu::WindowMenuRow;
+        let mut h = crate::harness::Harness::with_config(crate::config::Config::default());
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let [a, _, top] =
+            ["test.a", "test.b", "test.c"].map(|app| h.map_toplevel(&mut c, app, 300, 200));
+        h.roundtrip(&mut c);
+        assert_eq!(h.state.focused, Some(top.id));
+        let tree = h.state.bars[0].tree;
+        let i = (h.state.bars[0].slots.iter())
+            .position(|s| s.windows.contains(&a.id))
+            .expect("its button");
+        h.state.focus_bar_item(tree, TaskbarHit::Task(i));
+        shift_f10(&mut h);
+        let close = match &h.state.menus[0].kind {
+            MenuKind::Window { window, rows } => {
+                assert_eq!(*window, a.id);
+                rows.iter().position(|r| *r == Some(WindowMenuRow::Close))
+            }
+            _ => None,
+        };
+        h.state
+            .menu_activate(0, close.expect("the window menu's Close"));
+        assert!(h.state.bar_shared.keys.is_none(), "the bar lets go");
+        assert_eq!(
+            h.state.focused,
+            Some(a.id),
+            "the closing window has the keys"
+        );
+    }
+
+    #[test]
+    fn close_group_from_a_window_list_hands_the_keyboard_to_a_closing_window() {
+        use crate::menuview::MenuKind;
+        use crate::taskbar::WindowListRow;
+        const KEY_ENTER: u32 = 28;
+        let mut config = crate::config::Config::default();
+        config.taskbar.pinned = false;
+        config.taskbar.buttons = crate::config::TaskbarButtons::Combine;
+        let mut h = crate::harness::Harness::with_config(config);
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let a = h.map_toplevel(&mut c, "test.app", 300, 200);
+        let b = h.map_toplevel(&mut c, "test.app", 300, 200);
+        let top = h.map_toplevel(&mut c, "test.other", 300, 200);
+        h.dispatch();
+        assert_eq!(h.state.focused, Some(top.id));
+        let tree = h.state.bars[0].tree;
+        let i = (h.state.bars[0].slots.iter())
+            .position(|s| s.windows.len() == 2)
+            .expect("one button holds both windows");
+        h.state.focus_bar_item(tree, TaskbarHit::Task(i));
+        h.key(KEY_ENTER, true);
+        h.key(KEY_ENTER, false);
+        let close = match &h.state.menus[0].kind {
+            MenuKind::WindowList { rows, .. } => {
+                rows.iter().position(|r| *r == Some(WindowListRow::Close))
+            }
+            _ => None,
+        };
+        h.state
+            .menu_activate(0, close.expect("the window list's Close Group"));
+        assert!(h.state.bar_shared.keys.is_none(), "the bar lets go");
+        assert!(
+            [a.id, b.id].map(Some).contains(&h.state.focused),
+            "a closing window has the keys, not {:?}",
+            h.state.focused
+        );
     }
 
     /// Shift+F10 on the item the bar's keyboard is on.
