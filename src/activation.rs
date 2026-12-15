@@ -886,6 +886,9 @@ impl State {
     pub fn spawn_command_activated(&mut self, cmd: &str) -> bool {
         let app = crate::spawn::command_app(cmd, &self.app_index);
         let launch = self.new_launch();
+        if let Some(app) = &app {
+            self.note_start(app, &launch);
+        }
         if let Some((app, entry)) = app.as_ref().and_then(|a| Some((a, self.bus_entry(a)?))) {
             let argv: Vec<std::ffi::OsString> = (reprisefs::apps::exec_argv(cmd).into_iter())
                 .map(Into::into)
@@ -902,6 +905,9 @@ impl State {
         let terminal = self.config.terminal.clone();
         let app = crate::spawn::command_app(&terminal, &self.app_index);
         let launch = self.new_launch();
+        if let Some(app) = &app {
+            self.note_start(app, &launch);
+        }
         let argv = reprisefs::apps::terminal_argv(&terminal);
         self.spawn_in_folder(&argv, app.as_ref(), Some(dir), &launch, |_, _| {});
     }
@@ -1055,6 +1061,7 @@ impl State {
         dir: Option<&std::path::Path>,
     ) {
         let launch = self.new_launch();
+        self.note_start(app, &launch);
         let argv: Vec<std::ffi::OsString> = argv.iter().map(|a| a.as_ref().to_owned()).collect();
         match self.bus_entry(app) {
             Some(entry) => {
@@ -1062,6 +1069,14 @@ impl State {
                 self.start_on_bus(entry, argv, app.clone(), dir, launch, OffBus::Exec)
             }
             None => self.exec_app(&argv, app, dir, &launch),
+        }
+    }
+
+    /// Records `launch`, a start of the desktop entry `app`, for its program's next window
+    /// ([`crate::mapfocus::app_start_on`]).
+    fn note_start(&self, app: &AppId, launch: &crate::spawn::Launch) {
+        if let Some(id) = self.desktop_id_of(app.as_str()) {
+            crate::mapfocus::app_start_on(&id, launch.output.clone());
         }
     }
 
@@ -1087,7 +1102,6 @@ impl State {
         launch: crate::spawn::Launch,
         off: OffBus,
     ) {
-        crate::mapfocus::bus_start_on(&entry.id, launch.output.clone());
         let handoff = reprisebus::instance::Handoff {
             token: launch.token.clone(),
             by_key: launch.by_key,
@@ -1147,6 +1161,9 @@ impl State {
             launch
         });
         let app = start.app.as_deref().and_then(AppId::new);
+        if let Some((app, launch)) = app.as_ref().filter(|_| start.entry).zip(launch.as_ref()) {
+            self.note_start(app, launch);
+        }
         let entry = (app.as_ref().filter(|_| start.entry)).and_then(|a| self.bus_entry(a));
         let app = app.or_else(|| {
             start

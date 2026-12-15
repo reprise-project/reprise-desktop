@@ -375,8 +375,13 @@ impl State {
             (self.session.restoring).mapped(&app, &shown, now);
         }
         let out = self.opening_output(w, want.as_ref());
-        let area = self.usable_area(out.as_ref());
         let owner = self.owner(w);
+        if let Some(id) =
+            (self.win(w).filter(|_| owner.is_none())).and_then(|x| self.desktop_id_of(&x.app_id()))
+        {
+            crate::mapfocus::app_start_mapped(&id);
+        }
+        let area = self.usable_area(out.as_ref());
         let resizable = self.win(w).is_some_and(Window::is_resizable);
         let position = want.as_ref().and_then(|x| x.position);
         let rescaled = want.as_ref().and_then(|x| x.rescaled);
