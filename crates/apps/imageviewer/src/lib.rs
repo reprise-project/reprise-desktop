@@ -16,6 +16,7 @@ mod orient;
 mod print;
 mod resize;
 mod save;
+mod slides;
 mod strip;
 mod toolbar;
 mod walk;
@@ -59,7 +60,7 @@ const DELETE: WinId = WinId::named("delete");
 
 const OPEN: WinId = WinId::named("open");
 
-/// How long each picture of a slideshow shows, counted from when it opened.
+/// How long each picture of a slideshow shows at Medium pace, counted from when it opened.
 const SLIDE: Duration = Duration::from_secs(3);
 
 /// What the box shows while no picture is decoded.
@@ -83,7 +84,9 @@ struct Viewer {
     view: ImageView,
     frame: usize,
     frame_due: Option<Instant>,
+    /// When a playing slideshow steps.
     slide_due: Option<Instant>,
+    slides: slides::Slides,
     /// A test's stopped clock; `None` reads the system's.
     clock: Option<Instant>,
     /// Launched with `--slideshow`: the slideshow starts once the main window is on an output, as
@@ -192,6 +195,7 @@ impl Viewer {
             frame: 0,
             frame_due: None,
             slide_due: None,
+            slides: slides::Slides::default(),
             clock: None,
             slideshow_at_start: false,
             rendered: None,
@@ -354,7 +358,7 @@ impl Viewer {
                     Err(e) => self.blank = Blank::Failed(e),
                 }
                 if self.slide_due.is_some() {
-                    self.slide_due = Some(self.now() + SLIDE);
+                    self.slide_due = Some(self.now() + self.slides.pace.every());
                 }
                 self.arm();
             }
@@ -395,14 +399,22 @@ impl Viewer {
     }
 
     /// The timer's deadline passed: the slideshow steps (holding on a picture turned on screen
-    /// only, or one still opening) and a moving picture shows its next frame.
+    /// only, or one still opening, and pausing at the end of a round without Loop) and a moving
+    /// picture shows its next frame.
     fn due(&mut self) {
         let now = self.now();
         if self.slide_due.is_some_and(|at| at <= now) {
-            self.slide_due = Some(now + SLIDE);
+            self.slide_due = Some(now + self.slides.pace.every());
             let opened = self.picture.is_some() || self.blank != Blank::Loading;
-            if opened && !self.asking() && !self.turn_unsaved() && self.folder.step(Step::Next) {
-                self.load_current();
+            if opened && !self.asking() && !self.turn_unsaved() {
+                if self
+                    .slides
+                    .advance(&mut self.folder, self.walk.as_ref(), false)
+                {
+                    self.load_current();
+                } else if !self.slides.looping {
+                    self.slide_due = None;
+                }
             }
         }
         if let (Some(at), Some(p)) = (self.frame_due, &self.picture)
@@ -434,12 +446,19 @@ impl Viewer {
         self.leave(save::Leave::Step(step))
     }
 
+    /// Next and Previous follow the slideshow's Shuffle and Loop while one runs.
     fn step(&mut self, step: Step) -> Reply {
-        if !self.folder.step(step) {
+        let moved = match (self.slides.on, step) {
+            (true, Step::Next | Step::Previous) => {
+                (self.slides).advance(&mut self.folder, self.walk.as_ref(), step == Step::Previous)
+            }
+            _ => self.folder.step(step),
+        };
+        if !moved {
             return Reply::none();
         }
         if self.slide_due.is_some() {
-            self.slide_due = Some(self.now() + SLIDE);
+            self.slide_due = Some(self.now() + self.slides.pace.every());
         }
         self.load_current();
         Reply::redraw()
@@ -449,6 +468,7 @@ impl Viewer {
         self.full = on;
         if !on {
             self.slide_due = None;
+            self.slides.on = false;
             self.arm();
         }
         self.bar.close();
@@ -460,7 +480,9 @@ impl Viewer {
 
     /// Start a slideshow, full screen, or end it.
     fn slideshow(&mut self, on: bool) -> Reply {
-        self.slide_due = on.then(|| self.now() + SLIDE);
+        self.slides.on = on;
+        self.slides.restart();
+        self.slide_due = on.then(|| self.now() + self.slides.pace.every());
         self.arm();
         if on {
             self.full_screen(true)
@@ -497,10 +519,16 @@ impl Viewer {
         Reply::none()
     }
 
-    /// Fetch the icons the dialogs show while an event has the cache.
-    fn prime(&mut self, ctx: &mut Ctx) {
+    /// The dialogs' theme and font from the window drawn or handled, so a dialog shows its own
+    /// keyboard cues and active state.
+    fn follow(&mut self, ctx: &Ctx) {
         self.forms = ctx.forms();
         self.dialog_text = ctx.text.clone();
+    }
+
+    /// Fetch the icons the dialogs show while an event has the cache.
+    fn prime(&mut self, ctx: &mut Ctx) {
+        self.follow(ctx);
         if self.trash_icon.is_none() {
             self.trash_icon = ctx.icons.get("user-trash-full", 32);
         }
@@ -649,7 +677,7 @@ impl App for Viewer {
     }
 
     fn draw(&mut self, win: WinId, c: &mut Canvas, ctx: &Ctx) {
-        self.dialog_text = ctx.text.clone();
+        self.follow(ctx);
         match win {
             w if self.printing.owns(w) => self.printing.draw(w, c, ctx),
             w if self.delete.owns(w) => self.delete.draw(c, &self.forms, &self.dialog_text),
@@ -781,6 +809,7 @@ impl Extended for Viewer {
     }
 
     fn access(&mut self, win: WinId, tree: &mut Tree, ctx: &Ctx) {
+        self.follow(ctx);
         let (dt, forms) = (&self.dialog_text, &self.forms);
         match win {
             w if self.printing.owns(w) => self.printing.access(w, tree, ctx),

@@ -38,6 +38,21 @@ menu-flip-vertical = Flip &Vertical
 menu-resize = Re&size...
 menu-about = &About Image Viewer
 
+## The menu a right-click opens during a slide show
+# One row, worded for what it does: plays a paused show, pauses a playing one.
+slides-play = &Play
+slides-pause = &Pause
+slides-next = &Next
+slides-back = &Back
+# Check rows: the pictures come in a random order; the show starts over after the last one.
+slides-shuffle = S&huffle
+slides-loop = &Loop
+# How long each picture shows: 6, 3 or 1.5 seconds.
+slides-slow = &Slow
+slides-medium = &Medium
+slides-fast = &Fast
+slides-exit = E&xit Slide Show
+
 ## The command bar
 command-file = File
 command-print = Print

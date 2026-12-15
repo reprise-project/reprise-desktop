@@ -56,6 +56,14 @@ impl Walk {
         self.entries.get(path)
     }
 
+    /// The address `path` stands for: the showing copy's, else `path` itself.
+    pub fn address<'a>(&'a self, path: &'a Path) -> &'a Path {
+        match &self.shown {
+            Some(s) if s.copy == path => &s.address,
+            _ => path,
+        }
+    }
+
     /// Puts the address back in `pictures` for a copy no longer current (`at` moved off it),
     /// letting go of its folder.
     pub fn leave(&mut self, pictures: &mut [PathBuf], at: usize) {

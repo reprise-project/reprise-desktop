@@ -86,11 +86,17 @@ impl Viewer {
             return r;
         }
         if k.sym == keysym::ESCAPE {
-            return match (self.slide_due.is_some(), self.full) {
+            return match (self.slides.on, self.full) {
                 (_, true) => self.full_screen(false),
                 (true, false) => self.slideshow(false),
                 _ => Reply::none(),
             };
+        }
+        if !k.mods.ctrl
+            && !k.mods.alt
+            && let Some(r) = self.slide_key(k.sym)
+        {
+            return r;
         }
         if k.is_delete() && k.mods.shift {
             return self.ask_delete(true);
@@ -287,7 +293,11 @@ impl Viewer {
     }
 
     fn open_context(&mut self, x: i32, y: i32, by_keyboard: bool, ctx: &Ctx) -> Reply {
-        self.context = Popup::open(self.context_rows(), x, y, ctx, by_keyboard);
+        let rows = match self.slides.on {
+            true => self.slide_rows(),
+            false => self.context_rows(),
+        };
+        self.context = Popup::open(rows, x, y, ctx, by_keyboard);
         Reply::redraw()
     }
 
