@@ -366,8 +366,8 @@ impl Change {
 ///
 /// snapd drops a request whose connection closes, so a password prompt still open after
 /// [`ASK_TIMEOUT`] keeps its connection: a thread waits for the answer, follows the refresh it
-/// starts and calls `ended` once that is over; this returns the unanswered note. Snaps whose
-/// request still waits so are left out of a later call, which asks for the rest.
+/// starts and calls `ended` once that is over; this returns the unanswered note. Snaps of a
+/// request still waiting this way are left out of a later call, which asks for the rest.
 pub fn install(
     snaps: &[Update],
     progress: crate::packagekit::Progress<'_>,
@@ -393,7 +393,7 @@ fn install_on(
     }
     let names: Vec<&str> = snaps.iter().map(|u| u.id.as_str()).collect();
     let body = serde_json::json!({ "action": "refresh", "snaps": names }).to_string();
-    progress(None, Some(tr!("snap-asking")));
+    progress(Some(0.0), Some(tr!("snap-asking")));
     let mut s = connect(socket, ask_timeout)
         .and_then(|mut s| ask(&mut s, "POST", "/v2/snaps", Some(body.as_bytes())).map(|()| s))
         .map_err(|e| Error::Failed(unreachable(e)))?;

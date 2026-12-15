@@ -321,18 +321,22 @@ fn core24() -> Vec<Update> {
 }
 
 #[test]
-fn a_refresh_answered_in_time_says_it_asks_snapd_then_follows_the_change() {
+fn a_refresh_answered_in_time_says_it_asks_snapd_from_the_stage_start_then_follows_the_change() {
     let snapd = FakeSnapd::start("in-time", Duration::ZERO);
     let mut lines = Vec::new();
     let done = install_on(
         &snapd.socket,
         Duration::from_secs(10),
         &core24(),
-        &mut |_, line| lines.extend(line),
+        &mut |fraction, line| lines.push((fraction, line)),
         || {},
     );
     assert_eq!(done, Ok(()));
-    assert_eq!(lines.first(), Some(&tr!("snap-asking")));
+    assert_eq!(
+        lines.first(),
+        Some(&(Some(0.0), Some(tr!("snap-asking")))),
+        "the bar stands at the snap stage's start while snapd asks"
+    );
     let served: Vec<String> = snapd.served.try_iter().collect();
     assert_eq!(
         served,

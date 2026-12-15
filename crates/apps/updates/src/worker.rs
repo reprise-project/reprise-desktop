@@ -25,9 +25,18 @@ const SETTLE: Duration = Duration::from_secs(3);
 const HEARD_LATE: Duration = Duration::from_secs(1);
 const METERED_WAIT: Duration = Duration::from_secs(2);
 
+/// Which check a [`Job::Check`] asks for, least first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Asked {
+    /// The scheduled check, which fetches nothing while the connection is metered.
+    Due,
+    /// Check Now: everything, metered or not.
+    Now,
+}
+
 #[derive(Debug)]
 pub enum Job {
-    Check(Fetch),
+    Check(Asked),
     /// Install the picked updates, unless Flatpak would bring along an operation that is none of
     /// them and not in the allowed list.
     Install(Vec<Update>, Vec<Op>),
@@ -122,24 +131,18 @@ pub fn start(waker: repriseapp::Waker, check_now: bool) -> (Receiver<Msg>, Jobs)
     (rx, jobs)
 }
 
-/// Installs first, then the checks, then the changes, which the checks have mostly read already.
-/// The scheduled check stays apart from a re-read asked beside it, as a metered connection skips
-/// the one and not the other; Check Now stands in for both.
+/// Installs first, then one check, then the changes, which the check has mostly read already.
+/// Check Now stands in for the scheduled check.
 fn fold(first: Job, rest: impl Iterator<Item = Job>) -> Vec<Job> {
     let mut installs = Vec::new();
-    let mut scheduled = false;
-    let mut asked: Option<Fetch> = None;
+    let mut asked: Option<Asked> = None;
     let mut changes = Vec::new();
     for job in std::iter::once(first).chain(rest) {
         match job {
             Job::Install(..) => installs.push(job),
-            Job::Check(Fetch::Due) => scheduled = true,
-            Job::Check(fetch) => asked = asked.max(Some(fetch)),
+            Job::Check(a) => asked = asked.max(Some(a)),
             Job::Changed(..) => changes.push(job),
         }
-    }
-    if scheduled && asked < Some(Fetch::All) {
-        installs.push(Job::Check(Fetch::Due));
     }
     installs.extend(asked.map(Job::Check));
     installs.extend(changes);
@@ -151,6 +154,18 @@ type Read = HashMap<Group, Instant>;
 
 fn seen(read: &Read, group: Group, at: Instant) -> bool {
     read.get(&group).is_some_and(|&r| r + HEARD_LATE > at)
+}
+
+/// Whether a change `group` heard at `at` needs a check: no check read the group since. A snap
+/// change also drops the kept refresh list.
+fn takes_change(read: &Read, group: Group, at: Instant, snaps: &mut Option<Vec<Update>>) -> bool {
+    if seen(read, group, at) {
+        return false;
+    }
+    if group == Group::Snap {
+        *snaps = None;
+    }
+    true
 }
 
 /// Time since boot, suspend included, so six hours asleep count toward the next check.
@@ -195,35 +210,32 @@ fn run_jobs(rx: Receiver<Job>, jobs: Jobs, poster: Poster, first: Duration) {
                 Err(RecvTimeoutError::Timeout) => continue,
                 Err(RecvTimeoutError::Disconnected) => return,
             },
-            None => Job::Check(Fetch::Due),
+            None => Job::Check(Asked::Due),
         };
-        // The most a check of this batch fetched.
-        let mut ran = None;
         for job in fold(job, rx.try_iter()) {
             match job {
-                Job::Check(fetch) => {
-                    let step = plan(fetch, checked, ran, metered);
-                    if let Some(skipped) = step.skipped {
-                        let wait = if skipped { LOOK_EVERY } else { CHECK_EVERY };
-                        next_check = boot_clock() + wait;
-                        poster.post(Msg::Skipped(skipped));
-                        if skipped && !skipping {
-                            log::info!("the connection is metered; skipping scheduled checks");
-                        }
-                        skipping = skipped;
+                Job::Check(asked) => {
+                    let step = plan(asked, checked, metered);
+                    let wait = if step.skipped {
+                        LOOK_EVERY
+                    } else {
+                        CHECK_EVERY
+                    };
+                    next_check = boot_clock() + wait;
+                    poster.post(Msg::Skipped(step.skipped));
+                    if step.skipped && !skipping {
+                        log::info!("the connection is metered; skipping scheduled checks");
                     }
+                    skipping = step.skipped;
                     let Some(fetch) = step.run else { continue };
-                    (checked, ran) = (true, Some(fetch));
+                    checked = true;
                     poster.post(Msg::Checking);
                     let found = zbus::block_on(check(conn.as_ref(), fetch, &mut read, &mut snaps));
                     poster.post(Msg::Checked(found));
                 }
                 Job::Changed(group, at) => {
-                    if seen(&read, group, at) {
+                    if !takes_change(&read, group, at, &mut snaps) {
                         continue;
-                    }
-                    if group == Group::Snap {
-                        snaps = None;
                     }
                     log::info!("{group:?} changed; checking");
                     checked = true;
@@ -271,28 +283,21 @@ fn run_jobs(rx: Receiver<Job>, jobs: Jobs, poster: Poster, first: Duration) {
 struct Step {
     /// The check to run, if any.
     run: Option<Fetch>,
-    /// For a scheduled check or Check Now, whether the scheduled one was skipped as metered: it
-    /// is then due again in [`LOOK_EVERY`], so it runs soon after the connection stops being
-    /// metered.
-    skipped: Option<bool>,
+    /// Whether the scheduled check was skipped as metered: it is then due again in
+    /// [`LOOK_EVERY`], so it runs soon after the connection stops being metered.
+    skipped: bool,
 }
 
-/// The step for a check job at `fetch`, `checked` once any check ran and `ran` the most a check of
-/// the same batch fetched, which leaves nothing for a lesser one to do. A skipped scheduled check
-/// reads what is on disk if nothing was read yet, else nothing: the sources' change signals keep
-/// the list current.
-fn plan(fetch: Fetch, checked: bool, ran: Option<Fetch>, metered: impl FnOnce() -> bool) -> Step {
-    let metered = matches!(fetch, Fetch::Due | Fetch::Read) && metered();
-    let (run, skipped) = match fetch {
-        Fetch::Due if metered => ((!checked).then_some(Fetch::Nothing), Some(true)),
-        Fetch::Due | Fetch::All => (Some(fetch), Some(false)),
-        Fetch::Read => (Some(reread(metered)), None),
-        Fetch::Nothing => (Some(fetch), None),
+/// The step for a check job `asked`, `checked` once any check ran. A skipped scheduled check reads
+/// what is on disk if nothing was read yet, else nothing: the sources' change signals keep the
+/// list current.
+fn plan(asked: Asked, checked: bool, metered: impl FnOnce() -> bool) -> Step {
+    let (run, skipped) = match asked {
+        Asked::Due if metered() => ((!checked).then_some(Fetch::Nothing), true),
+        Asked::Due => (Some(Fetch::Due), false),
+        Asked::Now => (Some(Fetch::All), false),
     };
-    Step {
-        run: run.filter(|&r| ran < Some(r)),
-        skipped,
-    }
+    Step { run, skipped }
 }
 
 /// What a re-read fetches: on a metered connection, nothing.
@@ -717,74 +722,55 @@ mod tests {
 
     #[test]
     fn a_scheduled_check_on_a_metered_connection_fetches_nothing() {
-        let step = |fetch, checked, metered| plan(fetch, checked, None, || metered);
-        let skip = |run| Step {
-            run,
-            skipped: Some(true),
-        };
-        assert_eq!(step(Fetch::Due, false, true), skip(Some(Fetch::Nothing)));
-        assert_eq!(step(Fetch::Due, true, true), skip(None));
-        assert_eq!(step(Fetch::Due, true, false).run, Some(Fetch::Due));
+        let step = |asked, checked, metered| plan(asked, checked, || metered);
+        let skip = |run| Step { run, skipped: true };
+        assert_eq!(step(Asked::Due, false, true), skip(Some(Fetch::Nothing)));
+        assert_eq!(step(Asked::Due, true, true), skip(None));
+        assert_eq!(step(Asked::Due, true, false).run, Some(Fetch::Due));
         for metered in [false, true] {
             let now = Step {
                 run: Some(Fetch::All),
-                skipped: Some(false),
+                skipped: false,
             };
-            assert_eq!(step(Fetch::All, true, metered), now, "Check Now runs");
+            assert_eq!(step(Asked::Now, true, metered), now, "Check Now runs");
         }
-        let reread = |metered| step(Fetch::Read, true, metered).run;
-        assert_eq!(reread(false), Some(Fetch::Read));
-        assert_eq!(
-            reread(true),
-            Some(Fetch::Nothing),
-            "a re-read reads the caches"
-        );
         let metered: Vec<u32> = (0..5).filter(|&v| is_metered(v)).collect();
         assert_eq!(metered, [1, 3], "yes and guess-yes");
-    }
-
-    /// The checks `fold` leaves for a batch of `jobs`, as the jobs thread runs them.
-    fn batch_runs(jobs: Vec<Job>, checked: bool, metered: bool) -> Vec<Fetch> {
-        let mut jobs = jobs.into_iter();
-        let first = jobs.next().unwrap();
-        let (mut checked, mut ran, mut out) = (checked, None, Vec::new());
-        for job in fold(first, jobs) {
-            let Job::Check(fetch) = job else { continue };
-            if let Some(run) = plan(fetch, checked, ran, || metered).run {
-                (checked, ran) = (true, Some(run));
-                out.push(run);
-            }
-        }
-        out
-    }
-
-    #[test]
-    fn a_re_read_waiting_beside_a_skipped_scheduled_check_still_runs() {
-        let batch = || vec![Job::Check(Fetch::Due), Job::Check(Fetch::Read)];
-        assert_eq!(batch_runs(batch(), true, true), [Fetch::Nothing]);
-        assert_eq!(
-            batch_runs(batch(), false, true),
-            [Fetch::Nothing],
-            "read once"
-        );
-        assert_eq!(
-            batch_runs(batch(), true, false),
-            [Fetch::Due],
-            "the refresh reads too"
-        );
     }
 
     #[test]
     fn waiting_checks_fold_into_one_after_the_installs() {
         let rest = vec![
-            Job::Check(Fetch::All),
+            Job::Check(Asked::Now),
             Job::Install(Vec::new(), Vec::new()),
-            Job::Check(Fetch::Due),
+            Job::Check(Asked::Due),
         ];
-        let jobs = fold(Job::Check(Fetch::Read), rest.into_iter());
+        let jobs = fold(Job::Check(Asked::Due), rest.into_iter());
         assert_eq!(jobs.len(), 2);
         assert!(matches!(jobs[0], Job::Install(..)));
-        assert!(matches!(jobs[1], Job::Check(Fetch::All)));
+        assert!(matches!(jobs[1], Job::Check(Asked::Now)));
+        let jobs = fold(Job::Check(Asked::Due), std::iter::empty());
+        assert!(matches!(jobs[..], [Job::Check(Asked::Due)]));
+    }
+
+    #[test]
+    fn an_installs_own_package_change_heard_before_the_check_after_it_is_skipped() {
+        let t0 = Instant::now();
+        let at = |s: u64| t0 + Duration::from_secs(s);
+        let mut read = Read::new();
+        let mut snaps = Some(Vec::new());
+        read.insert(Group::Packages, at(40));
+        assert!(
+            !takes_change(&read, Group::Packages, at(20), &mut snaps),
+            "heard during the install"
+        );
+        assert!(
+            takes_change(&read, Group::Packages, at(45), &mut snaps),
+            "heard after the check read the packages"
+        );
+        assert_eq!(snaps, Some(Vec::new()), "a package change keeps the snaps");
+        assert!(takes_change(&read, Group::Snap, at(20), &mut snaps));
+        assert_eq!(snaps, None, "a snap change drops them");
     }
 
     #[test]
