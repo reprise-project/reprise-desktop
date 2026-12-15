@@ -386,6 +386,26 @@ fn alt_u_and_alt_p_move_to_the_labelled_fields_and_type_nothing() {
 }
 
 #[test]
+fn alt_brings_out_the_underlines_for_the_screens_life() {
+    let mut m = Logon::new(Interface::Classic, Vec::new(), true, None);
+    assert!(!m.underlined);
+    let was = m.drawn();
+    assert_eq!(m.key(LogonKey::Alt), None);
+    assert!(m.underlined, "Alt alone");
+    assert_eq!(m.focus, Part::Name, "Alt moves nothing");
+    assert!(m.touched_since(&was).is_none(), "the labels redraw");
+    m.key(LogonKey::Text("x"));
+    assert!(m.underlined, "the underlines stay out");
+    let mut chord = Logon::new(Interface::Blue, Vec::new(), true, None);
+    chord.key(LogonKey::Access('s'));
+    assert!(chord.underlined, "Alt held with a key");
+    let mut busy = Logon::new(Interface::Classic, Vec::new(), true, None);
+    busy.set_busy(true);
+    busy.key(LogonKey::Alt);
+    assert!(busy.underlined, "while busy");
+}
+
+#[test]
 fn a_logon_keys_debug_hides_the_typed_text() {
     let text = format!("{:?}", LogonKey::Text("hunter2"));
     let insert = format!("{:?}", LogonKey::Edit(EditKey::Insert("hunter2".into())));
@@ -1301,4 +1321,21 @@ fn the_ease_of_access_mark_fills_its_right_half_with_soft_edges_at_2() {
             assert!(soft >= 8, "the ring is anti-aliased at 2 ({soft})");
         }
     }
+}
+
+#[test]
+fn a_label_is_cut_on_its_words_without_the_access_key_marker() {
+    crate::pins::fonts();
+    let theme = Theme::default();
+    let text = TextRenderer::load(&theme.fonts);
+    let px = theme.fonts.size_px;
+    let width = text.measure("Password:", false, px);
+    assert!(text.cuts("&Password:", width, false, px));
+    assert_eq!(fitted_label(&text, "&Password:", width, px).1, "&Password:");
+    let cut = fitted_label(&text, "&Password:", width - 1, px).1;
+    assert!(
+        cut.starts_with("&P") && cut.ends_with("..."),
+        "a cut label keeps its key: {cut:?}"
+    );
+    assert_eq!(fitted_label(&text, "A&&&B", 1000, px).1, "A&&&B");
 }

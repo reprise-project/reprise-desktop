@@ -2046,6 +2046,39 @@ mod tests {
     }
 
     #[test]
+    fn alt_on_the_lock_screen_underlines_the_labels_even_with_a_dead_key_pending() {
+        use smithay::input::keyboard::xkb::{self, compose};
+        const DEAD_CIRCUMFLEX: u32 = 41;
+        const KEY_LEFTALT: u32 = 56;
+        let config = crate::config::Config::parse("[keyboard]\nlayout = \"de\"\n").unwrap();
+        let mut h = crate::harness::Harness::with_config(config);
+        h.state.apply_keyboard();
+        h.output("TEST-1", 1024, 768);
+        h.state.lock.helpers.finger = |_| None;
+        let ctx = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
+        let table = compose::Table::new_from_buffer(
+            &ctx,
+            "<dead_circumflex> <e> : \"ê\"\n",
+            "C",
+            compose::FORMAT_TEXT_V1,
+            compose::COMPILE_NO_FLAGS,
+        )
+        .expect("the table compiles");
+        h.state.compose = Some(table);
+        lock(&mut h.state);
+        let underlined = |h: &crate::harness::Harness| {
+            h.state.lock.console.as_ref().unwrap().view.model.underlined
+        };
+        assert!(!underlined(&h));
+        for code in [DEAD_CIRCUMFLEX, KEY_LEFTALT] {
+            h.key(code, true);
+            h.key(code, false);
+        }
+        assert!(underlined(&h), "Alt brings out the underlines");
+        assert_eq!(h.state.lock.console.as_ref().unwrap().input(), "");
+    }
+
+    #[test]
     fn a_dead_key_never_composes_with_an_alt_chord() {
         use smithay::input::keyboard::xkb::{self, compose};
         const DEAD_CIRCUMFLEX: u32 = 41;

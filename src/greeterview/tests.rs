@@ -199,6 +199,15 @@ fn answered(text: &str) -> repriselogin::greeter::GreeterRequest {
     }
 }
 
+#[test]
+fn alt_on_the_login_screen_underlines_the_labels_and_types_nothing() {
+    let (mut h, _d) = login(repriselogin::Interface::Classic);
+    assert!(!model(&h).underlined);
+    tap(&mut h, &[LEFTALT]);
+    assert!(model(&h).underlined, "Alt brings out the underlines");
+    assert_eq!(model(&h).name.text(), "");
+}
+
 /// Classic with "anna" and "pw" typed and sent, the password prompt answered.
 fn logged_in() -> (Harness, Daemon) {
     let (mut h, mut d) = login(repriselogin::Interface::Classic);

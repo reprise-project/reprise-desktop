@@ -262,6 +262,8 @@ pub enum LogonKey<'a> {
     /// Alt with a letter (lowercase): moves to the field whose label carries it as its access
     /// key, never types.
     Access(char),
+    /// Alt alone.
+    Alt,
     Enter,
     Escape,
     Tab {
@@ -278,6 +280,7 @@ impl std::fmt::Debug for LogonKey<'_> {
             LogonKey::Edit(k) => f.debug_tuple("Edit").field(k).finish(),
             LogonKey::Text(_) => f.write_str("Text(<redacted>)"),
             LogonKey::Access(k) => f.debug_tuple("Access").field(k).finish(),
+            LogonKey::Alt => f.write_str("Alt"),
             LogonKey::Enter => f.write_str("Enter"),
             LogonKey::Escape => f.write_str("Escape"),
             LogonKey::Tab { back } => f.debug_struct("Tab").field("back", back).finish(),
@@ -322,6 +325,9 @@ pub struct Logon {
     pub over_picture: bool,
     /// The host offers the Ease of Access button; a lock never shows it.
     pub ease_of_access: bool,
+    /// The labels underline their access keys: Alt, alone or held with a key, brings the
+    /// underlines out for the screen's life.
+    pub underlined: bool,
     /// The busy ring's step, which the host advances while the screen is busy.
     pub spin: u32,
     /// The lock's player, which the now-playing strip shows; set through [`Logon::set_media`].
@@ -381,6 +387,7 @@ impl Logon {
             column: COLUMN,
             over_picture: false,
             ease_of_access: false,
+            underlined: false,
             spin: 0,
             media: None,
             moves: Moves::Off,
@@ -619,6 +626,9 @@ impl Logon {
     /// While busy only Tab, and Enter or Space on a focused Power or media button, do anything.
     /// Space presses a focused button; on the lock, other typing types into the password.
     pub fn key(&mut self, key: LogonKey) -> Option<LogonAction> {
+        if matches!(key, LogonKey::Alt | LogonKey::Access(_)) {
+            self.underlined = true;
+        }
         let space = matches!(key, LogonKey::Text(" ")) && self.focused_edit().is_none();
         if self.busy {
             return match key {
@@ -660,6 +670,7 @@ impl Logon {
                 }
                 None
             }
+            LogonKey::Alt => None,
             LogonKey::Enter => match self.focus {
                 Part::Name => {
                     self.focus = Part::Password;
@@ -1331,6 +1342,33 @@ pub fn message_lines(
         .iter()
         .map(|l| text.ellipsize(&l.text, width, false, px).into_owned())
         .collect()
+}
+
+/// `label` cut to `width` on its words alone, with its access key's marker put back while the
+/// key survives the cut, and the renderer pinned to the cut's language.
+pub fn fitted_label<'r>(
+    text: &'r TextRenderer,
+    label: &str,
+    width: i32,
+    px: u32,
+) -> (&'r TextRenderer, String) {
+    let (words, key) = split_mnemonic(label);
+    let cut = text.ellipsize(&words, width, false, px);
+    let kept = match *cut.text == *words {
+        true => usize::MAX,
+        false => cut.text.chars().count().saturating_sub("...".len()),
+    };
+    let mut marked = String::with_capacity(label.len());
+    for (i, ch) in cut.text.chars().enumerate() {
+        if key == Some(i) && i < kept {
+            marked.push('&');
+        }
+        if ch == '&' {
+            marked.push('&');
+        }
+        marked.push(ch);
+    }
+    (text.pinned(cut.lang), marked)
 }
 
 #[cfg(test)]

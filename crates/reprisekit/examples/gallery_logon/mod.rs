@@ -49,6 +49,8 @@ fn screens() -> Vec<(Logon, Tone, Option<&'static str>)> {
     filled.key(LogonKey::Text("hunter2"));
     let mut message = filled.clone();
     message.fail(text::incorrect());
+    let mut alt = filled.clone();
+    alt.key(LogonKey::Alt);
     let mut busy = filled.clone();
     busy.set_busy(true);
     let mut caps = filled.clone();
@@ -92,7 +94,7 @@ fn screens() -> Vec<(Logon, Tone, Option<&'static str>)> {
         m.lit = Some((Part::Media(Transport::Next), Interaction::Hot));
         m
     });
-    [empty, filled, message, busy, caps, badge]
+    [empty, filled, message, alt, busy, caps, badge]
         .into_iter()
         .chain(starts)
         .chain(admins)
@@ -112,8 +114,9 @@ fn screens() -> Vec<(Logon, Tone, Option<&'static str>)> {
 }
 
 /// Blue's tiles with one hot, a tile open empty, with a message, Caps Lock and the badge, and
-/// busy, the typed screen, then the open tile with its message and the badge focused in Olive
-/// Green and Silver, and the hot tile and the open tile with its message in Blue's dark twin.
+/// busy, the typed screen plain and with Alt's underlines, then the open tile with its message
+/// and the badge focused in Olive Green and Silver, and the hot tile and the open tile with its
+/// message in Blue's dark twin.
 fn blue_screens() -> Vec<(Logon, Tone)> {
     let rest = Logon::new(Interface::Blue, users(), true, Some("carol"));
     let mut hot = rest.clone();
@@ -129,10 +132,12 @@ fn blue_screens() -> Vec<(Logon, Tone)> {
     busy.key(LogonKey::Text("hunter2"));
     busy.set_busy(true);
     let typed = Logon::new(Interface::Blue, Vec::new(), false, None);
+    let mut typed_alt = typed.clone();
+    typed_alt.key(LogonKey::Alt);
     let mut focused = message.clone();
     focused.focus = Part::Layout;
     let dark = Tone::new(Variant::Blue, true);
-    [hot.clone(), open, message.clone(), busy, typed]
+    [hot.clone(), open, message.clone(), busy, typed, typed_alt]
         .map(|m| (m, Variant::Blue.into()))
         .into_iter()
         .chain([Variant::Olive, Variant::Silver].map(|v| (focused.clone(), v.into())))
