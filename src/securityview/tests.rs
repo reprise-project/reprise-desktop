@@ -229,3 +229,26 @@ fn an_interface_switch_draws_the_page_again_in_the_new_look() {
     let at = |n| order.iter().position(|&o| o == n);
     assert!(at(wall) < at(screen), "Glass's wallpaper under the page");
 }
+
+#[test]
+fn the_page_underlines_its_access_keys_when_opened_by_key_and_after_alt() {
+    let mut h = Harness::new();
+    h.output("TEST-1", 1024, 768);
+    h.pointer_to(100.0, 100.0);
+    chord(&mut h);
+    assert!(
+        model(&h).underlined,
+        "Ctrl+Alt+Delete opens it from the keyboard"
+    );
+    h.key(ESC, true);
+    h.key(ESC, false);
+    h.dispatch();
+    h.click(500.0, 300.0);
+    open(&mut h.state);
+    assert!(!model(&h).underlined, "opened after a click");
+    h.key(ALT, true);
+    h.key(ALT, false);
+    h.dispatch();
+    assert!(model(&h).underlined, "Alt brings them out");
+    assert!(h.state.security.is_open());
+}

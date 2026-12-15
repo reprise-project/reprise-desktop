@@ -149,10 +149,9 @@ pub fn draw(
             TileState::Disabled => greyed(sc),
             _ => sc.welcome_text,
         };
-        let words = split_mnemonic(&words).0;
-        draw_tile_button(c, (hue, mark, state), &words, row, &pen);
+        draw_tile_button(c, (hue, mark, state), &words, Some(m.underlined), row, &pen);
         if part == Part::Power && state == TileState::Focus {
-            draw_tile_focus(c, &words, row, &pen);
+            draw_tile_focus(c, &split_mnemonic(&words).0, row, &pen);
         }
     }
 }

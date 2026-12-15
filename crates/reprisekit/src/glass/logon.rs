@@ -1442,7 +1442,48 @@ fn label(c: &mut Canvas, text: &TextRenderer, r: Rect, words: &str, px: u32, ink
     let shown = text.ellipsize(words, r.width, false, px);
     let text = text.pinned(shown.lang);
     let w = text.measure(&shown.text, false, px);
-    inked(c, text, r, r.x + (r.width - w) / 2, &shown.text, px, ink, s);
+    inked(
+        c,
+        text,
+        r,
+        r.x + (r.width - w) / 2,
+        &shown.text,
+        false,
+        px,
+        ink,
+        s,
+    );
+}
+
+/// `label` centred on `r` in `ink`, cut short to fit on its words, its access key underlined
+/// while `keys`.
+#[expect(clippy::too_many_arguments)]
+fn keyed_label(
+    c: &mut Canvas,
+    text: &TextRenderer,
+    r: Rect,
+    label: &str,
+    keys: bool,
+    px: u32,
+    ink: Ink,
+    s: i32,
+) {
+    if !keys {
+        return self::label(c, text, r, &plain(label), px, ink, s);
+    }
+    let (text, marked) = crate::logon::fitted_label(text, label, r.width, px);
+    let w = text.measure(&plain(&marked), false, px);
+    inked(
+        c,
+        text,
+        r,
+        r.x + (r.width - w) / 2,
+        &marked,
+        true,
+        px,
+        ink,
+        s,
+    );
 }
 
 fn left_label(
@@ -1455,9 +1496,21 @@ fn left_label(
     s: i32,
 ) {
     let shown = text.ellipsize(words, r.width, false, px);
-    inked(c, text.pinned(shown.lang), r, r.x, &shown.text, px, ink, s);
+    inked(
+        c,
+        text.pinned(shown.lang),
+        r,
+        r.x,
+        &shown.text,
+        false,
+        px,
+        ink,
+        s,
+    );
 }
 
+/// `words` from x `pen` on `r`'s baseline in `ink`. With `marked` they carry an access key's
+/// marker, drawn as its underline.
 #[expect(clippy::too_many_arguments)]
 fn inked(
     c: &mut Canvas,
@@ -1465,6 +1518,7 @@ fn inked(
     r: Rect,
     pen: i32,
     words: &str,
+    marked: bool,
     px: u32,
     ink: Ink,
     s: i32,
@@ -1473,7 +1527,10 @@ fn inked(
         return;
     };
     let m = HALO * s;
-    let w = text.measure(words, false, px);
+    let w = match marked {
+        true => text.measure(&plain(words), false, px),
+        false => text.measure(words, false, px),
+    };
     let area = Rect::new(pen - m, r.y - m, w + 2 * m, r.height + 2 * m);
     if !c.reaches(area) {
         return;
@@ -1481,7 +1538,12 @@ fn inked(
     let local = Rect::new(0, 0, area.width, area.height);
     let cov = Canvas::new(area.width as u32, area.height as u32).ink_coverage(|cc, white| {
         let text = text.inked();
-        text.draw_run(cc, m, baseline - area.y, local, words, false, white, px);
+        if marked {
+            let line = Rect::new(m, m, area.width - m, r.height);
+            text.draw_marked(cc, line, words, false, white, Align::Left, px, s);
+        } else {
+            text.draw_run(cc, m, baseline - area.y, local, words, false, white, px);
+        }
     });
     halo_and_ink(c, area, &cov, ink, text.contrast(), s);
 }

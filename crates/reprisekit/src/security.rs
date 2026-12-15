@@ -86,6 +86,8 @@ pub enum Key {
     Escape,
     /// A letter typed alone, or with Alt: picks the item it is the access key of.
     Letter(char),
+    /// Alt pressed, alone or before a key: the labels underline their access keys.
+    Alt,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -105,6 +107,9 @@ pub struct Security {
     pub greyed: Vec<Item>,
     pub focus: Part,
     pub lit: Option<(Part, Interaction)>,
+    /// The labels underline their access keys: the host sets it for a page opened from the
+    /// keyboard, and Alt brings the underlines out for the page's life.
+    pub underlined: bool,
 }
 
 impl Security {
@@ -115,6 +120,7 @@ impl Security {
             greyed,
             focus: Part::Cancel,
             lit: None,
+            underlined: false,
         };
         m.focus = m.stops()[0];
         m
@@ -157,6 +163,11 @@ impl Security {
         let step = |by: isize| stops[(at as isize + by).rem_euclid(stops.len() as isize) as usize];
         let to = match key {
             Key::Escape => return Event::Close,
+            Key::Alt if self.underlined => return Event::None,
+            Key::Alt => {
+                self.underlined = true;
+                return Event::Redraw;
+            }
             Key::Enter => return self.activate(self.focus),
             Key::Up | Key::Tab { back: true } => step(-1),
             Key::Down | Key::Tab { back: false } => step(1),

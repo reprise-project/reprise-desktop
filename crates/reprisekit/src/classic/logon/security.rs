@@ -72,7 +72,11 @@ pub fn draw(
     draw_chrome(c, &ch, &text::title(), false, theme, text, o, s);
     let at = |r: Rect| Rect::new(r.x - o.x, r.y - o.y, r.width, r.height).scaled(s);
     let px = theme.fonts.size_px * s as u32 / theme.scale.max(1) as u32;
-    let p = Paint { s, ..theme.paint() };
+    let p = Paint {
+        s,
+        access_keys: theme.access_keys || m.underlined,
+        ..theme.paint()
+    };
     for &(part, r) in &l.parts {
         let focus = m.focus == part;
         widgets::draw_button(

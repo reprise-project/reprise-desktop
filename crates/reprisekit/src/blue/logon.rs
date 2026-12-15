@@ -785,7 +785,7 @@ fn draw_button(c: &mut Canvas, m: &Logon, part: Part, r: Rect, pen: &Pen) {
         _ => (Hue::Green, Mark::Arrows, switch_label()),
     };
     let state = state_of(m, part, !m.busy || part == Part::Power);
-    draw_tile_button(c, (hue, mark, state), &words, r, pen);
+    draw_tile_button(c, (hue, mark, state), &words, None, r, pen);
     if state == TileState::Focus {
         draw_tile_focus(c, &words, r, pen);
     }
@@ -803,11 +803,13 @@ fn draw_tile_focus(c: &mut Canvas, words: &str, r: Rect, pen: &Pen) {
     paint::draw_focus_ring(c, ring, s, pen.ink);
 }
 
-/// A tile of `hue` with `mark` in `state` at `r`'s left, `words` beside it.
+/// A tile of `hue` with `mark` in `state` at `r`'s left, `words` beside it. With `keys` the
+/// words carry an access key's marker, underlined while `keys` holds true.
 fn draw_tile_button(
     c: &mut Canvas,
     (hue, mark, state): (Hue, Mark, TileState),
     words: &str,
+    keys: Option<bool>,
     r: Rect,
     pen: &Pen,
 ) {
@@ -821,7 +823,10 @@ fn draw_tile_button(
         width: r.width - POWER - POWER_GAP,
         ..r
     };
-    pen.line(c, label, words, false, pen.px, Align::Left);
+    match keys {
+        Some(keys) => pen.label(c, label, words, keys),
+        None => pen.line(c, label, words, false, pen.px, Align::Left),
+    }
 }
 
 /// The logo and wordmark right-aligned against the middle rule, with "To begin" under them

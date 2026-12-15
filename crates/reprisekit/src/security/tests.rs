@@ -101,6 +101,17 @@ fn glass_names_the_power_halves_as_the_lock_does_and_each_opens_the_power_choice
 }
 
 #[test]
+fn alt_brings_out_the_underlines_for_the_pages_life() {
+    let mut m = page(&[]);
+    assert!(!m.underlined);
+    assert_eq!(m.key(Key::Alt), Event::Redraw);
+    assert!(m.underlined);
+    assert_eq!(m.key(Key::Alt), Event::None, "they are already out");
+    m.key(Key::Down);
+    assert!(m.underlined, "and they stay");
+}
+
+#[test]
 fn hover_redraws_only_on_a_change() {
     let mut m = page(&[]);
     let cancel = Some(Part::Cancel);
@@ -135,7 +146,8 @@ fn drawn(m: &Security, g: &Settings, s: i32) -> (Canvas, SecurityLayout) {
 }
 
 /// The page at rest, with Cancel under the pointer and Task Manager focused, with Switch User
-/// and Change a password greyed, and with the focus on Cancel and on the power button.
+/// and Change a password greyed, with the focus on Cancel and on the power button, and with the
+/// access keys underlined.
 fn states(i: Interface) -> Vec<(&'static str, Security)> {
     let rest = Security::new(i, Vec::new());
     let mut lit = rest.clone();
@@ -147,7 +159,12 @@ fn states(i: Interface) -> Vec<(&'static str, Security)> {
         ..rest.clone()
     };
     let (cancel, power) = (focused(Part::Cancel), focused(Part::Power));
+    let keys = Security {
+        underlined: true,
+        ..rest.clone()
+    };
     vec![
+        ("keys", keys),
         ("rest", rest),
         ("lit", lit),
         ("greyed", greyed),
