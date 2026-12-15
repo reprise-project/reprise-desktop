@@ -421,6 +421,12 @@ impl Explorer {
             if self.sv.note.as_ref().is_some_and(|n| n.labels.len() == 1) {
                 return self.note_pressed(0, ctx);
             }
+            if self.sv.selection.is_empty()
+                && let Some(i) = self.sv.selection.focus
+            {
+                self.sv.selection.click(i, Mods::default());
+                self.refresh_chrome(ctx);
+            }
             return self.open_selected(ctx);
         }
         // Ctrl+Space: the focused entry joins or leaves the selection without disturbing the
@@ -813,6 +819,37 @@ mod tests {
         let reply = ex.key_inner(key(keysym::RETURN, None, false, false, false), &mut ctx);
         assert!(ex.props.is_none(), "a bare Enter puts up no sheet");
         assert_eq!(reply.spawn.len(), 1, "a bare Enter opens the file");
+    }
+
+    #[test]
+    fn enter_with_nothing_selected_opens_the_focused_entry_in_every_view() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        std::fs::write(dir.path().join("a.txt"), "x").expect("write");
+        let mut ctx = test_ctx();
+        let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        ex.app_index = crate::tests::opener_index();
+        for mode in [
+            shellview::Mode::Icons,
+            shellview::Mode::Tiles,
+            shellview::Mode::List,
+            shellview::Mode::Details,
+            shellview::Mode::Thumbnails,
+        ] {
+            ex.sv.set_mode(mode);
+            ex.sv.selection.clear();
+            ex.sv.selection.enter(ex.sv.entries.len());
+            let reply = ex.key_inner(key(keysym::RETURN, None, false, false, false), &mut ctx);
+            assert_eq!(
+                reply.spawn.len(),
+                1,
+                "{mode:?}: Enter opens the focused file"
+            );
+            assert_eq!(
+                ex.sv.selection.single(),
+                Some(0),
+                "{mode:?}: the opened entry is selected"
+            );
+        }
     }
 
     #[test]
