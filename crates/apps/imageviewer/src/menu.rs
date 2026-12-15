@@ -19,8 +19,10 @@ pub(crate) const KEYS: &[(Accel, (usize, usize))] = &[
     (Accel::ctrl(0x63), (title::EDIT, row::COPY)),
     // Shift is free on Copy, as in a text box.
     (Accel::ctrl_shift(0x63), (title::EDIT, row::COPY)),
-    (Accel::ctrl(0x30), (title::VIEW, row::FIT)),
-    (Accel::ctrl(0x31), (title::VIEW, row::ACTUAL)),
+    (Accel::ctrl(0x2b), (title::VIEW, row::ZOOM_IN)),
+    (Accel::ctrl(0x2d), (title::VIEW, row::ZOOM_OUT)),
+    (Accel::ctrl(0x30), (title::VIEW, row::ACTUAL)),
+    (Accel::ctrl(0x31), (title::VIEW, row::FIT)),
     (Accel::ctrl(0x72), (title::IMAGE, row::ROTATE_CW)),
     (Accel::ctrl(0x6c), (title::IMAGE, row::ROTATE_CCW)),
 ];
@@ -101,8 +103,8 @@ pub(crate) fn menus() -> Vec<(String, Vec<MenuItem>)> {
                 mi(&tr!("menu-first"), Some("Home")),
                 mi(&tr!("menu-last"), Some("End")),
                 MenuItem::Separator,
-                mi(&tr!("menu-zoom-in"), Some("+")),
-                mi(&tr!("menu-zoom-out"), Some("-")),
+                accel::item(&tr!("menu-zoom-in"), KEYS, (title::VIEW, row::ZOOM_IN)),
+                accel::item(&tr!("menu-zoom-out"), KEYS, (title::VIEW, row::ZOOM_OUT)),
                 accel::item(&tr!("menu-fit"), KEYS, (title::VIEW, row::FIT)),
                 accel::item(&tr!("menu-actual-size"), KEYS, (title::VIEW, row::ACTUAL)),
                 MenuItem::Separator,

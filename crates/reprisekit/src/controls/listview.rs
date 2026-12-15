@@ -1251,8 +1251,13 @@ impl<R: Rows> ListView<R> {
     }
 
     /// Move the focus by `step` rows (Home/End with a big step) and let `mods` decide the selection; shows the focus ring.
+    /// With nothing selected, a plain Up or Down selects a focus the list placed.
     pub fn step(&mut self, step: i64, lay: &Layout, mods: Mods) -> bool {
-        let Some(to) = step_index(self.selection.focus, step, self.rows.len()) else {
+        let sel = &self.selection;
+        let plain = !mods.shift && !mods.ctrl;
+        let stay = plain && step.abs() == 1 && sel.placed && sel.set.is_empty();
+        let placed = sel.focus.filter(|&f| stay && f < self.rows.len());
+        let Some(to) = placed.or_else(|| step_index(sel.focus, step, self.rows.len())) else {
             return false;
         };
         let before = (self.selection.clone(), self.focus_ring);

@@ -1065,21 +1065,22 @@ impl App for SchedTasks {
     fn event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
         self.load_icons(ctx);
         self.adopt(&ctx.forms());
-        if matches!(ev, Event::Wake) {
-            return self.wake();
-        }
-        match win {
-            PROPS => self.props_event(ev, ctx),
-            OUTPUT => self.output_event(ev, ctx),
-            NEW_TASK => self.new_task_event(ev, ctx),
-            BROWSE => self.browse_event(ev, ctx),
-            w if self.asking.owns(w) => self.question_event(w, ev, ctx),
-            w if self.note.owns(w) => self.note.event(w, &ev, &ctx.text, &ctx.forms()),
+        let mut reply = match win {
+            _ if matches!(ev, Event::Wake) => self.wake(),
+            PROPS => return self.props_event(ev, ctx),
+            OUTPUT => return self.output_event(ev, ctx),
+            NEW_TASK => return self.new_task_event(ev, ctx),
+            BROWSE => return self.browse_event(ev, ctx),
+            w if self.asking.owns(w) => return self.question_event(w, ev, ctx),
+            w if self.note.owns(w) => return self.note.event(w, &ev, &ctx.text, &ctx.forms()),
             _ => {
                 self.flow(ctx);
                 self.main_event(ev, ctx)
             }
-        }
+        };
+        let holds = self.form.focus().is_none() && !self.form.parked() && !self.cmdbar.focused();
+        reply.redraw |= self.list.hold_keys(holds);
+        reply
     }
 
     fn draw(&mut self, win: WinId, c: &mut Canvas, ctx: &Ctx) {

@@ -113,7 +113,7 @@ fn pdf_body(name: &str, printer: &str, w: &pdfout::Written) -> String {
 fn button_label(b: pdfout::Button) -> String {
     match b {
         pdfout::Button::Open => tr!("balloon-open"),
-        pdfout::Button::OpenFolder => tr!("balloon-open-folder"),
+        pdfout::Button::OpenFolder => tr!("balloon-show-in-folder"),
     }
 }
 
@@ -1495,6 +1495,12 @@ mod tests {
             repriseapp::Waker::noop(),
         )
         .with_size(size)
+    }
+
+    #[test]
+    fn a_printed_pdfs_balloon_offers_open_and_show_in_folder() {
+        let labels = [pdfout::Button::Open, pdfout::Button::OpenFolder].map(button_label);
+        assert_eq!(labels, ["Open", "Show in Folder"]);
     }
 
     #[test]

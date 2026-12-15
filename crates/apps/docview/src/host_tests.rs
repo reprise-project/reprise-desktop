@@ -1559,6 +1559,19 @@ fn the_page_field_is_empty_with_no_document() {
 }
 
 #[test]
+fn a_reader_hears_the_page_field_by_name() {
+    let mut ctx = test_ctx();
+    let mut v = opened(fixture::pages(&[(612, 792); 3]));
+    settle(&mut v, &mut ctx, 1);
+    let mut tree = Tree::window("T", ctx.size);
+    v.access(MAIN, &mut tree, &ctx);
+    assert!(
+        tree.find(Role::SpinButton, "Page").is_some(),
+        "the page field is named Page"
+    );
+}
+
+#[test]
 fn the_toolbar_buttons_stay_put_when_a_document_opens() {
     let mut ctx = test_ctx();
     let mut v = unopened();

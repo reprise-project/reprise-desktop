@@ -250,6 +250,9 @@ fn a_header_click_sorts_and_a_second_flips() {
     assert_eq!(d.list.view.rows.bar(2, model::SIZE), None);
 }
 
+/// Held by a test while it points the process's config file at its own.
+static CONFIG: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// Move to Recycle Bin, with the confirmation off, lands in a throwaway home trash and takes
 /// the entry and its size out of the count.
 #[test]
@@ -260,6 +263,7 @@ fn move_to_recycle_bin_takes_the_entry_out_of_the_count() {
     files(&r);
     let config = t.path().join("config.toml");
     fs::write(&config, "[recycle_bin]\nconfirm = false\n").unwrap();
+    let _config = CONFIG.lock().unwrap_or_else(|e| e.into_inner());
     reprisefs::configfile::set_path(Some(config));
     reprisefs::trash::set_home_trash(Some(t.path().join("Trash")));
     reprisefs::trash::set_mount_table(Some("/dev/null".into()));
@@ -364,6 +368,7 @@ fn delete_with_ctrl_or_alt_held_asks_nothing() {
     files(&r);
     let config = t.path().join("config.toml");
     fs::write(&config, "[recycle_bin]\nconfirm = true\n").unwrap();
+    let _config = CONFIG.lock().unwrap_or_else(|e| e.into_inner());
     reprisefs::configfile::set_path(Some(config));
     let mut d = counted(&r);
     let mut ctx = test_ctx(reprisekit::theme::Theme::default());
@@ -1023,4 +1028,29 @@ fn cleanup_before_the_folder_opens_clean_up() {
         (false, None),
         "a relative folder is not taken"
     );
+}
+
+#[test]
+fn the_list_holding_the_keyboard_rings_its_first_row_and_lets_go_of_it_for_the_form() {
+    let t = tempfile::tempdir().unwrap();
+    files(t.path());
+    let mut d = counted(t.path());
+    let mut ctx = test_ctx(reprisekit::theme::Theme::default());
+    repriseapp::fake_focus_cues(true);
+    d.event(MAIN, Event::Wake, &mut ctx);
+    repriseapp::fake_focus_cues(false);
+    let v = &d.list.view;
+    assert_eq!((v.selection.focus, v.selection.picked()), (Some(0), None));
+    assert!(v.focus_ring, "the first row carries the focus rectangle");
+    let mut tree = Tree::window("Disk Usage", CLIENT);
+    repriseapp::Extended::access(&mut d, MAIN, &mut tree, &ctx);
+    let focused = tree.get(tree.focus()).map(|n| n.role());
+    assert_eq!(
+        focused,
+        Some(reprisekit::access::accesskit::Role::ListBoxOption),
+        "the reader is on the first row"
+    );
+    d.event(MAIN, key(keysym::TAB), &mut ctx);
+    assert!(d.form.focus().is_some(), "Tab reaches the form");
+    assert!(!d.list.view.focus_ring, "the list's rectangle goes");
 }

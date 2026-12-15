@@ -1086,7 +1086,12 @@ impl App for DiskUsage {
             PICK => self.pick_event(ev, ctx),
             w if self.clean_ask.owns(w) => self.clean_confirm_event(w, ev, ctx),
             CLEANUP => self.cleanup_event(ev, ctx),
-            _ => self.main_event(ev, ctx),
+            _ => {
+                let mut reply = self.main_event(ev, ctx);
+                let holds = self.form.focus().is_none() && !self.cmdbar.focused();
+                reply.redraw |= self.list.hold_keys(holds);
+                reply
+            }
         };
         self.list.view.rows.name_types(&mut ctx.icons);
         reply

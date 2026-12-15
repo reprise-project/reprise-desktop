@@ -114,22 +114,13 @@ impl TaskMgr {
         }
     }
 
-    /// While a page's list holds the keyboard it is on a row: the first, left unselected, when
-    /// none is focused. Its focus rectangle shows once the window shows focus cues. Whether either
-    /// changed.
+    /// While a page's list holds the keyboard it is on a row ([`repriseapp::detailslist::List::hold_keys`]).
+    /// Whether that changed it.
     pub(crate) fn land_list_keys(&mut self) -> bool {
         if self.keys != Stop::List || self.filter_focused() {
             return false;
         }
-        let cues = repriseapp::focus_cues();
-        on_list!(self, |l| {
-            let v = &mut l.view;
-            let before = (v.selection.focus, v.focus_ring);
-            v.selection.enter(v.rows.len());
-            v.focus_ring |= cues;
-            before != (v.selection.focus, v.focus_ring)
-        })
-        .unwrap_or(false)
+        on_list!(self, |l| l.hold_keys(true)).unwrap_or(false)
     }
 
     /// Hands the keyboard on from a stop that went away: a focused control that greyed moves to

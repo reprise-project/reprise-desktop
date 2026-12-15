@@ -135,7 +135,7 @@ offer-destination = Accepted files are saved in your Downloads folder.
 received-summary = File received
 received-body = { $name } from { $sender } is in Downloads.
 received-open = Open
-received-show-in-folder = Show in folder
+received-show-in-folder = Show in Folder
 not-received-summary = File not received
 not-received-body = { $name } from { $sender } was not received.
 

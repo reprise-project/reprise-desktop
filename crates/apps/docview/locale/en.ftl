@@ -46,6 +46,8 @@ command-menu-bar = &Menu Bar
 button-sidebar = Sidebar
 # Right of the page number field: how many pages there are, plain digits.
 page-count = of { $count }
+# The toolbar's page number field to a screen reader.
+page-field = Page
 
 ## The sidebar
 side-thumbnails = Thumbnails

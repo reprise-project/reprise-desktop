@@ -111,6 +111,13 @@ impl Form {
         self.set_focus(to);
     }
 
+    /// [`Form::focus_id`] as a key does: an edit arriving selects all of its text. Whether `id`
+    /// took the focus.
+    pub fn focus_id_by_key(&mut self, id: &str) -> bool {
+        let to = self.index_of(id).filter(|&i| self.items[i].focusable());
+        to.inspect(|&i| self.focus_by_key(i)).is_some()
+    }
+
     pub(super) fn open_combo(&self) -> Option<usize> {
         self.items.iter().position(|i| {
             matches!(&i.control, Control::Combo(c) if c.open.is_some())

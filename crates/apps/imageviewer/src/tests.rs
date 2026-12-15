@@ -157,12 +157,12 @@ fn zoom_keys_step_fit_and_show_actual_size() {
     assert_eq!(v.view.zoom, Zoom::Scale(0.2));
     press(&mut v, keysym::KP_SUBTRACT, &mut ctx);
     assert_eq!(v.view.zoom, Zoom::Scale(0.15));
-    ctrl(&mut v, u32::from(b'1'), &mut ctx);
+    ctrl(&mut v, u32::from(b'0'), &mut ctx);
     assert_eq!(v.view.zoom, Zoom::Scale(1.0));
     assert_eq!(v.status_texts(&ctx)[4], "100%");
     let lay = v.view_layout(&ctx);
     assert!(lay.hscroll.is_some() && lay.vscroll.is_some());
-    ctrl(&mut v, u32::from(b'0'), &mut ctx);
+    ctrl(&mut v, u32::from(b'1'), &mut ctx);
     assert_eq!(v.view.zoom, Zoom::Fit);
 }
 
@@ -174,7 +174,7 @@ fn at_scale_1_5_actual_size_shows_each_picture_pixel_on_one_device_pixel() {
     ctx.size = (640, 520);
     v.follow_scale(MAIN, 2, &mut ctx);
     v.follow_fraction(MAIN, Some(1.5));
-    ctrl(&mut v, u32::from(b'1'), &mut ctx);
+    ctrl(&mut v, u32::from(b'0'), &mut ctx);
     assert_eq!(v.status_texts(&ctx)[4], "100%");
     let mut c = Canvas::with_scale(640, 520, 2);
     ctx.at_scale(2, |ctx| v.draw(MAIN, &mut c, ctx));
@@ -708,7 +708,7 @@ fn the_main_window_is_pinned_per_interface_and_scale() {
             let mut ctx = test_ctx();
             ctx.theme = reprisekit::interfaces::theme_for(i);
             ctrl(&mut v, u32::from(b'r'), &mut ctx);
-            ctrl(&mut v, u32::from(b'1'), &mut ctx);
+            ctrl(&mut v, u32::from(b'0'), &mut ctx);
             let mut c = Canvas::with_scale(320, 240, s);
             v.follow_scale(MAIN, s, &mut ctx);
             ctx.at_scale(s, |ctx| v.draw(MAIN, &mut c, ctx));
@@ -844,7 +844,7 @@ fn a_rest_on_a_button_brings_up_its_name_and_key_and_a_key_takes_it_down() {
     rest.since -= Duration::from_secs(1);
     assert!(v.event(MAIN, Event::Tick, &mut ctx).redraw);
     assert!(v.tools.tip_up);
-    assert_eq!(v.tip_text(ZOOM_IN).as_deref(), Some("Zoom In (+)"));
+    assert_eq!(v.tip_text(ZOOM_IN).as_deref(), Some("Zoom In (Ctrl++)"));
     assert_eq!(v.tip_text(SLIDESHOW).as_deref(), Some("Slide Show (F5)"));
     let r = motion(&mut v, (at.0 + 1, at.1), &mut ctx);
     assert!(
@@ -2937,8 +2937,32 @@ fn zoom_and_digit_keys_run_with_shift_held_or_not() {
     );
     assert_eq!(
         input::accel(0x31, shifted),
-        Some((menu::title::VIEW, menu::row::ACTUAL)),
+        Some((menu::title::VIEW, menu::row::FIT)),
         "a shifted Ctrl+1"
+    );
+}
+
+#[test]
+fn ctrl_0_shows_the_actual_size_and_ctrl_1_fits_the_window() {
+    let ctrl = held(true, false, false);
+    assert_eq!(
+        input::accel(0x30, ctrl),
+        Some((menu::title::VIEW, menu::row::ACTUAL))
+    );
+    assert_eq!(
+        input::accel(0x31, ctrl),
+        Some((menu::title::VIEW, menu::row::FIT))
+    );
+    let plain = held(false, false, false);
+    assert_eq!(
+        input::accel(0x2b, plain),
+        Some((menu::title::VIEW, menu::row::ZOOM_IN)),
+        "+ alone still zooms in"
+    );
+    assert_eq!(
+        input::accel(0x2d, plain),
+        Some((menu::title::VIEW, menu::row::ZOOM_OUT)),
+        "- alone still zooms out"
     );
 }
 
@@ -2975,8 +2999,10 @@ const SHOWN: &[((usize, usize), &str)] = &[
     ((menu::title::FILE, menu::row::SAVE_AS), "Ctrl+S"),
     ((menu::title::FILE, menu::row::PRINT), "Ctrl+P"),
     ((menu::title::EDIT, menu::row::COPY), "Ctrl+C"),
-    ((menu::title::VIEW, menu::row::FIT), "Ctrl+0"),
-    ((menu::title::VIEW, menu::row::ACTUAL), "Ctrl+1"),
+    ((menu::title::VIEW, menu::row::ZOOM_IN), "Ctrl++"),
+    ((menu::title::VIEW, menu::row::ZOOM_OUT), "Ctrl+-"),
+    ((menu::title::VIEW, menu::row::ACTUAL), "Ctrl+0"),
+    ((menu::title::VIEW, menu::row::FIT), "Ctrl+1"),
     ((menu::title::IMAGE, menu::row::ROTATE_CW), "Ctrl+R"),
     ((menu::title::IMAGE, menu::row::ROTATE_CCW), "Ctrl+L"),
 ];

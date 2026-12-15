@@ -212,6 +212,11 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_received_files_balloon_offers_open_and_show_in_folder() {
+        assert_eq!(balloon_buttons(), ["Open", "Show in Folder"]);
+    }
+
+    #[test]
     fn safe_name_keeps_the_file_in_one_folder() {
         assert_eq!(safe_name("holiday.jpg"), "holiday.jpg");
         assert_eq!(safe_name("../../.bashrc"), "_.._.bashrc");

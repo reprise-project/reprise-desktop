@@ -132,6 +132,20 @@ impl<R: Rows + Default> List<R> {
         self.view.selection.single()
     }
 
+    /// Called after each event: holding the keyboard, the list sits on a row (the first, unselected,
+    /// if none) and rings it once cues show; else no ring. Returns whether either changed.
+    pub fn hold_keys(&mut self, holds: bool) -> bool {
+        let v = &mut self.view;
+        let before = (v.selection.focus, v.focus_ring);
+        if holds {
+            v.selection.enter(v.rows.len());
+            v.focus_ring |= crate::focus_cues();
+        } else {
+            v.focus_ring = false;
+        }
+        before != (v.selection.focus, v.focus_ring)
+    }
+
     pub fn select(&mut self, i: Option<usize>, r: Rect, ctx: &Ctx) {
         let lay = self.layout(r, ctx);
         self.view.select(i, &lay);

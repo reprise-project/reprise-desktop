@@ -3880,6 +3880,54 @@ fn the_filter_field_narrows_the_services_and_keys_go_back_to_the_list() {
     );
 }
 
+fn ctrl_key(sym: u32) -> Event {
+    Event::Key(KeyInput {
+        sym,
+        utf8: None,
+        mods: Mods {
+            ctrl: true,
+            ..Mods::default()
+        },
+        edit: None,
+    })
+}
+
+#[test]
+fn ctrl_f_and_ctrl_e_put_the_keyboard_in_the_services_filter_field_with_its_text_picked() {
+    let mut ctx = ctx();
+    let mut t = services_mgr(&mut ctx);
+    t.event(MAIN, alt('i'), &mut ctx);
+    t.event(MAIN, typed('s'), &mut ctx);
+    for c in ['f', 'e', 'F'] {
+        t.event(MAIN, key(keysym::ESCAPE), &mut ctx);
+        assert!(!t.filter_focused());
+        t.event(MAIN, ctrl_key(c as u32), &mut ctx);
+        assert!(t.filter_focused(), "Ctrl+{c} reaches the field");
+        t.event(MAIN, typed('y'), &mut ctx);
+        assert_eq!(t.svc.filter, "y", "Ctrl+{c} picks the field's text");
+    }
+}
+
+#[test]
+fn the_first_down_on_a_list_turned_to_by_ctrl_tab_picks_its_first_row() {
+    let mut ctx = ctx();
+    let mut t = services_mgr(&mut ctx);
+    open(&mut t, &mut ctx, Page::Processes);
+    repriseapp::fake_focus_cues(true);
+    while t.page() != Page::Services {
+        t.event(MAIN, ctrl_key(keysym::TAB), &mut ctx);
+    }
+    repriseapp::fake_focus_cues(false);
+    list_services(&mut t, &mut ctx, service_rows(), true);
+    let sel = |t: &TaskMgr| t.svc.list.view.selection.clone();
+    assert_eq!((sel(&t).focus, sel(&t).picked()), (Some(0), None));
+    assert!(t.svc.list.view.focus_ring);
+    t.event(MAIN, key(keysym::DOWN), &mut ctx);
+    assert_eq!(sel(&t).picked(), Some(0), "the first Down picks row 0");
+    t.event(MAIN, key(keysym::DOWN), &mut ctx);
+    assert_eq!(sel(&t).picked(), Some(1), "the next moves on");
+}
+
 #[test]
 fn the_services_list_lands_on_its_first_row_only_while_it_holds_the_keyboard() {
     let mut ctx = ctx();

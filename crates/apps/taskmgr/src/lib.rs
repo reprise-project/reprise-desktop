@@ -56,6 +56,7 @@ use reprisebus::services::Verb;
 use reprisebus::tray::{AppWindow, Hung, WindowAct};
 use reprisefs::apps::{AppEntry, AppId};
 use reprisekit::access::Tree;
+use reprisekit::controls::accel::Accel;
 use reprisekit::controls::form::{self, Form};
 use reprisekit::controls::hosted::Hosted;
 use reprisekit::controls::listview::{self, Branch, Column, Group, TreeRows, TreeStep};
@@ -78,6 +79,9 @@ use scopes::Scope;
 use selectcols::PickCol;
 use state::State;
 use svcpage::SvcCol;
+
+/// Ctrl+F and Ctrl+E: the keys that put the keyboard in the Services page's filter field.
+const FIND_KEYS: [Accel; 2] = [Accel::ctrl(0x66), Accel::ctrl(0x65)];
 
 /// `$body` on the open page's list as `$l`, whichever rows it holds; None on Performance.
 macro_rules! on_list {
@@ -2325,6 +2329,15 @@ impl TaskMgr {
         }
         if !k.mods.ctrl && matches!(k.sym, keysym::TAB | keysym::ISO_LEFT_TAB) {
             return self.tab(k.mods.shift || k.sym == keysym::ISO_LEFT_TAB, ctx);
+        }
+        if self.page() == Page::Services
+            && FIND_KEYS.iter().any(|a| a.matches(k.mods.into(), k.sym))
+        {
+            pages::follow_form(self, ctx);
+            if self.form.focus_id_by_key(pages::FILTER) {
+                self.focus(focus::Stop::Form);
+            }
+            return Reply::redraw();
         }
         if self.filter_focused() {
             return self.filter_key(k, ctx);
