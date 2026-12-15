@@ -83,13 +83,14 @@ pub fn start(waker: repriseapp::Waker, check_now: bool) -> (Receiver<Msg>, Jobs)
     } else {
         FIRST_CHECK
     };
+    let jobs = Jobs(jobs_tx);
+    let rerun = jobs.clone();
     if let Err(e) = std::thread::Builder::new()
         .name("reprise-updates-jobs".into())
-        .spawn(move || run_jobs(jobs_rx, poster, first))
+        .spawn(move || run_jobs(jobs_rx, rerun, poster, first))
     {
         log::warn!("could not start the updates thread: {e}");
     }
-    let jobs = Jobs(jobs_tx);
     let watcher = jobs.clone();
     if let Err(e) = std::thread::Builder::new()
         .name("reprise-updates-watch".into())
@@ -172,7 +173,8 @@ fn wait_for_check(next: Duration, now: Duration) -> Option<Duration> {
     (now < next).then(|| (next - now).min(LOOK_EVERY))
 }
 
-fn run_jobs(rx: Receiver<Job>, poster: Poster, first: Duration) {
+/// `jobs` queues back onto `rx`: a snap refresh that outlives its install asks for a check.
+fn run_jobs(rx: Receiver<Job>, jobs: Jobs, poster: Poster, first: Duration) {
     let conn = match zbus::block_on(Connection::system()) {
         Ok(c) => Some(c),
         Err(e) => {
@@ -220,6 +222,9 @@ fn run_jobs(rx: Receiver<Job>, poster: Poster, first: Duration) {
                     if seen(&read, group, at) {
                         continue;
                     }
+                    if group == Group::Snap {
+                        snaps = None;
+                    }
                     log::info!("{group:?} changed; checking");
                     checked = true;
                     poster.post(Msg::Checking);
@@ -239,7 +244,7 @@ fn run_jobs(rx: Receiver<Job>, poster: Poster, first: Duration) {
                         }
                         Ok(_) => {
                             forget_snaps(&updates, &mut snaps);
-                            zbus::block_on(install(conn.as_ref(), updates, &poster))
+                            zbus::block_on(install(conn.as_ref(), updates, &poster, &jobs))
                         }
                         Err(why) => {
                             log::warn!("planning the Flatpak updates: {why}");
@@ -345,6 +350,7 @@ async fn check(
     let refresh = fetch >= Fetch::Due;
     let mut found = Found::new();
     if let Some(c) = conn {
+        read.insert(Group::Packages, Instant::now());
         match packagekit::updates(c, refresh).await {
             Ok(u) => found.push((Group::Packages, Ok(u))),
             Err(packagekit::Error::Unavailable) => {
@@ -478,6 +484,7 @@ async fn install(
     conn: Option<&Connection>,
     updates: Vec<Update>,
     poster: &Poster,
+    jobs: &Jobs,
 ) -> Result<Restart, Failure> {
     let stages = stages(updates);
     let n = stages.len().max(1) as f64;
@@ -508,11 +515,15 @@ async fn install(
                 .map(|()| Restart::None)
                 .map_err(Failure::Text)
             }
-            (Stage::Snap(snaps), _) => match snap::install(&snaps, &mut report) {
-                Ok(()) => Ok(Restart::None),
-                Err(snap::Error::Dismissed) => Err(Failure::Dismissed),
-                Err(snap::Error::Failed(e)) => Err(Failure::Text(e)),
-            },
+            (Stage::Snap(snaps), _) => {
+                let jobs = jobs.clone();
+                let ended = move || jobs.send(Job::Changed(Group::Snap, Instant::now()));
+                match snap::install(&snaps, &mut report, ended) {
+                    Ok(()) => Ok(Restart::None),
+                    Err(snap::Error::Dismissed) => Err(Failure::Dismissed),
+                    Err(snap::Error::Failed(e)) => Err(Failure::Text(e)),
+                }
+            }
             (_, None) => Err(Failure::Text(tr!("install-no-bus"))),
             (Stage::Packages(ids), Some(c)) => {
                 match packagekit::install(c, ids, &mut report).await {
@@ -589,9 +600,10 @@ async fn watch_packagekit(conn: &Connection, jobs: &Jobs) {
             Some(reprisebus::Signal::OwnerChanged) => continue,
             Some(reprisebus::Signal::Message(_)) => {}
         }
+        let heard = Instant::now();
         async_io::Timer::after(SETTLE).await;
         while let Some(Some(_)) = signals.next().now_or_never() {}
-        jobs.send(Job::Check(Fetch::Read));
+        jobs.send(Job::Changed(Group::Packages, heard));
     }
 }
 

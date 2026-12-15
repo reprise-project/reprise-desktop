@@ -254,19 +254,153 @@ fn a_change_that_stops_moving_is_given_up() {
     );
 }
 
-#[test]
-fn a_refresh_request_left_on_its_password_prompt_says_so_rather_than_unreachable() {
-    use std::io::{Error, ErrorKind};
-    for kind in [ErrorKind::WouldBlock, ErrorKind::TimedOut] {
-        assert_eq!(
-            unanswered(Error::from(kind)),
-            tr!("snap-prompt-unanswered"),
-            "{kind:?}"
-        );
+/// A snapd on its own socket that answers the refresh request after `answer`, starting change
+/// 118 only if that reply reached the client, and reports each request line it served.
+struct FakeSnapd {
+    dir: PathBuf,
+    socket: PathBuf,
+    served: std::sync::mpsc::Receiver<String>,
+}
+
+impl FakeSnapd {
+    fn start(name: &str, answer: Duration) -> Self {
+        use std::io::{BufRead, BufReader};
+        let dir = std::env::temp_dir().join(format!("reprise-snapd-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let socket = dir.join("snapd.socket");
+        let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+        let (tx, served) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for conn in listener.incoming() {
+                let mut conn = conn.unwrap();
+                let mut lines = BufReader::new(conn.try_clone().unwrap());
+                let mut first = String::new();
+                lines.read_line(&mut first).unwrap();
+                let mut length = 0;
+                loop {
+                    let mut l = String::new();
+                    lines.read_line(&mut l).unwrap();
+                    if let Some(n) = l.strip_prefix("Content-Length: ") {
+                        length = n.trim().parse().unwrap();
+                    }
+                    if l == "\r\n" {
+                        break;
+                    }
+                }
+                lines.read_exact(&mut vec![0; length]).unwrap();
+                let first = first.trim_end().to_string();
+                let body = if first.starts_with("POST") {
+                    std::thread::sleep(answer);
+                    r#"{"type":"async","status-code":202,"status":"Accepted","result":null,"change":"118"}"#
+                } else {
+                    include_str!("change-done.json")
+                };
+                let reply = format!("HTTP/1.0 200 OK\r\n\r\n{body}");
+                if conn.write_all(reply.as_bytes()).is_ok() {
+                    let _ = tx.send(first);
+                }
+            }
+        });
+        Self {
+            dir,
+            socket,
+            served,
+        }
     }
-    let refused = Error::from(ErrorKind::ConnectionRefused);
+}
+
+impl Drop for FakeSnapd {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+fn core24() -> Vec<Update> {
+    parse_refreshes(REFRESHES.as_bytes(), &installed()).unwrap()
+}
+
+#[test]
+fn a_refresh_answered_in_time_says_it_asks_snapd_then_follows_the_change() {
+    let snapd = FakeSnapd::start("in-time", Duration::ZERO);
+    let mut lines = Vec::new();
+    let done = install_on(
+        &snapd.socket,
+        Duration::from_secs(10),
+        &core24(),
+        &mut |_, line| lines.extend(line),
+        || {},
+    );
+    assert_eq!(done, Ok(()));
+    assert_eq!(lines.first(), Some(&tr!("snap-asking")));
+    let served: Vec<String> = snapd.served.try_iter().collect();
     assert_eq!(
-        unanswered(Error::from(ErrorKind::ConnectionRefused)),
-        unreachable(refused)
+        served,
+        ["POST /v2/snaps HTTP/1.0", "GET /v2/changes/118 HTTP/1.0"]
+    );
+}
+
+#[test]
+fn a_prompt_answered_after_the_timeout_still_refreshes_and_ends_once_the_change_is_done() {
+    let snapd = FakeSnapd::start("late", Duration::from_millis(600));
+    let (ended_tx, ended) = std::sync::mpsc::channel();
+    let done = install_on(
+        &snapd.socket,
+        Duration::from_millis(150),
+        &core24(),
+        &mut |_, _| {},
+        move || ended_tx.send(()).unwrap(),
+    );
+    assert_eq!(done, Err(Error::Failed(tr!("snap-prompt-unanswered"))));
+    assert_eq!(
+        ended.recv_timeout(Duration::from_secs(10)),
+        Ok(()),
+        "the late answer is followed to its end"
+    );
+    let served: Vec<String> = snapd.served.try_iter().collect();
+    assert_eq!(
+        served,
+        ["POST /v2/snaps HTTP/1.0", "GET /v2/changes/118 HTTP/1.0"],
+        "the request stays open for the late answer"
+    );
+}
+
+#[test]
+fn a_second_install_while_the_prompt_is_still_open_sends_no_second_request() {
+    let snapd = FakeSnapd::start("again", Duration::from_millis(600));
+    let late = Duration::from_millis(150);
+    let (ended_tx, ended) = std::sync::mpsc::channel();
+    let first = install_on(&snapd.socket, late, &core24(), &mut |_, _| {}, move || {
+        ended_tx.send(()).unwrap()
+    });
+    assert_eq!(first, Err(Error::Failed(tr!("snap-prompt-unanswered"))));
+    let mut lines = Vec::new();
+    let again = install_on(
+        &snapd.socket,
+        late,
+        &core24(),
+        &mut |_, line| lines.extend(line),
+        || panic!("only the first request is followed"),
+    );
+    assert_eq!(again, Err(Error::Failed(tr!("snap-prompt-unanswered"))));
+    assert_eq!(lines, Vec::<String>::new(), "snapd is not asked again");
+    ended.recv_timeout(Duration::from_secs(10)).unwrap();
+    let served: Vec<String> = snapd.served.try_iter().collect();
+    assert_eq!(
+        served,
+        ["POST /v2/snaps HTTP/1.0", "GET /v2/changes/118 HTTP/1.0"]
+    );
+
+    let after = install_on(
+        &snapd.socket,
+        Duration::from_secs(10),
+        &core24(),
+        &mut |_, _| {},
+        || {},
+    );
+    assert_eq!(
+        after,
+        Ok(()),
+        "a refresh asked once the first is over is sent"
     );
 }
