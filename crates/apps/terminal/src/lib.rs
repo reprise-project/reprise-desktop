@@ -440,12 +440,23 @@ impl Terminal {
         }
     }
 
-    /// Open the Options sheet on the settings in force.
+    /// Open the Options sheet on the settings in force; an open one, or the box open over it,
+    /// is brought forward with the keyboard.
     fn open_options(&mut self) -> Reply {
-        let s = &self.settings;
-        (self.options).get_or_insert_with(|| Options::new(s, &default_face()));
         self.options_on = self.cur;
-        Reply::redraw_all()
+        let raise = match &self.options {
+            None => {
+                self.options = Some(Options::new(&self.settings, &default_face()));
+                None
+            }
+            Some(o) if o.font_box.is_some() => Some(FONT),
+            Some(o) if o.editing.is_some() => Some(PROFILE),
+            Some(_) => Some(OPTIONS),
+        };
+        Reply {
+            raise,
+            ..Reply::redraw_all()
+        }
     }
 
     /// Take `s` for every open tab and the window, and keep it in the settings file. Before the

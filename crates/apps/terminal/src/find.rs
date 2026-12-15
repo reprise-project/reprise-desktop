@@ -17,7 +17,7 @@ use reprisekit::look::Paint;
 use reprisekit::raster::Canvas;
 use reprisekit::tr;
 
-use crate::{Asking, Terminal};
+use crate::{Asking, FIND, Terminal};
 
 /// What the Find dialog holds.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -196,14 +196,19 @@ impl Terminal {
             self.enter(asker);
         }
         self.find_on = asker;
+        if let Some(f) = &mut self.find {
+            finddlg::focus_query(f);
+            return Reply {
+                raise: Some(FIND),
+                ..Reply::redraw_all()
+            };
+        }
         let q = self.last_find.clone();
-        self.find.get_or_insert_with(|| {
-            finddlg::find_form(&FindFields {
-                query: q.text,
-                match_case: q.match_case,
-                down: !q.up,
-            })
-        });
+        self.find = Some(finddlg::find_form(&FindFields {
+            query: q.text,
+            match_case: q.match_case,
+            down: !q.up,
+        }));
         Reply::redraw_all()
     }
 

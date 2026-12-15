@@ -198,6 +198,21 @@ impl Form {
         }
     }
 
+    /// Tab (`back` for Shift+Tab) in a window whose list holds the keyboard while the form has
+    /// no focus: from the list to the first stop (Shift+Tab the last), and past either end back
+    /// to the list. `false` when the keyboard ends on the list.
+    pub fn tab_beside_list(&mut self, back: bool) -> bool {
+        let moved = match self.focus {
+            Some(_) => self.tab_no_wrap(back),
+            None if self.parked() => self.tab_from_parked(back),
+            None => return self.focus_edge(back),
+        };
+        if !moved {
+            self.set_focus(None);
+        }
+        moved
+    }
+
     fn step_no_wrap(&mut self, start: usize, back: bool) -> bool {
         let next = if back {
             (0..start).rev().find(|&i| self.tab_stop(i))

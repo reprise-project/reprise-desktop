@@ -217,11 +217,7 @@ fn buttons(bar: bool) -> Vec<Item> {
         ));
         x += w + BUTTON_GAP;
     }
-    items.push(Item::label(
-        STATUS,
-        Rect::new(MARGIN, STATUS_Y, 2000, 13),
-        "",
-    ));
+    items.push(Item::label(STATUS, Rect::new(MARGIN, STATUS_Y, 0, 13), ""));
     items
 }
 
@@ -458,6 +454,7 @@ impl SchedTasks {
         self.drop = y - MARGIN;
         if let Some(it) = self.form.item_mut(STATUS) {
             it.rect.y = STATUS_Y + self.drop;
+            it.rect.width = (right - MARGIN).max(0);
         }
     }
 
@@ -650,6 +647,10 @@ impl SchedTasks {
             keysym::F5 => {
                 self.send(Cmd::Refresh);
                 Reply::none()
+            }
+            keysym::TAB | keysym::ISO_LEFT_TAB if !k.mods.ctrl && !k.mods.alt => {
+                (self.form).tab_beside_list(k.sym == keysym::ISO_LEFT_TAB || k.mods.shift);
+                Reply::redraw()
             }
             // A button greyed under its own press parks the bar's focus: the keys stay with the bar.
             keysym::RETURN | keysym::KP_ENTER

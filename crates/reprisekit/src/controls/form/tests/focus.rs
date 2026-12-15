@@ -436,6 +436,36 @@ fn tab_from_parked_steps_on_from_the_control_left_without_wrapping() {
 }
 
 #[test]
+fn tab_beside_a_list_rings_from_the_list_through_the_live_stops_and_back() {
+    let mut f = three_buttons();
+    f.set_focus(None);
+    f.set_enabled("reset", false);
+    let mut walk = |back: bool| {
+        f.tab_beside_list(back);
+        f.focus.map(|i| f.items[i].id)
+    };
+    let forward: Vec<_> = (0..3).map(|_| walk(false)).collect();
+    assert_eq!(forward, [Some("back"), Some("apply"), None]);
+    let backward: Vec<_> = (0..3).map(|_| walk(true)).collect();
+    assert_eq!(backward, [Some("apply"), Some("back"), None]);
+
+    let mut f = three_buttons();
+    f.focus_id("apply");
+    f.set_enabled("apply", false);
+    assert!(
+        !f.tab_beside_list(false),
+        "past the last from a parked focus"
+    );
+    assert!(!f.parked(), "the list holds the keyboard");
+
+    let mut f = Form::new(vec![Item::label("l", Rect::new(0, 0, 50, 13), "x")]);
+    assert!(
+        !f.tab_beside_list(false),
+        "a form without stops leaves it on the list"
+    );
+}
+
+#[test]
 fn greying_a_row_of_controls_parks_on_the_focused_one_without_passing_the_others() {
     let mut f = Form::new(vec![
         Item::new(

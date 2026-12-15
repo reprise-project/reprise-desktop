@@ -10,10 +10,10 @@
 //!   label the look's offset in from the box's left edge (18 px in
 //!   Classic, 16 in Blue). The box, its label's offset and the fold arrows
 //!   grow by the whole multiple the text grows by.
-//! - **List**: a [`grouplist`] 6 px under the check row, ten 18 px rows
+//! - **List**: a [`grouplist`] 6 px under the check row, ten 25 px rows
 //!   tall. Each program heads its group: its icon, its name and how many
 //!   it sent, an arrow that points down while the group is open and
-//!   right while it is folded, and a 44x16 Clear button at the row's
+//!   right while it is folded, and a 44x23 Clear button at the row's
 //!   right end. The group's notifications follow, newest first: the
 //!   message, its body's first line in grey after it, and the time each
 //!   came right-aligned in grey, after "Replied," once answered from its
@@ -25,7 +25,7 @@
 //!   reader hears the whole text as the row's name.
 //! - **Action buttons**: the selected notification, and the one the pointer
 //!   rests on, show the buttons of the actions it can still run in place of
-//!   its time: at most [`ROW_BUTTONS`], each 88 px wide (narrower so the
+//!   its time: at most [`ROW_BUTTONS`], each 88x23 (narrower so the
 //!   text keeps 2/5 of the row), 4 px apart, ending where a group's Clear
 //!   ends. They draw over a tip and take a click there. A click on the rest
 //!   of the row still runs its default action.
@@ -43,7 +43,7 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use crate::classic::widgets::{BUTTON_H, BUTTON_W, draw_arrow_h, draw_arrow_v, draw_label};
-use crate::controls::grouplist::{self, GroupList, ROW_H, Row, Shown};
+use crate::controls::grouplist::{self, GroupList, Row, Shown};
 use crate::controls::infotip;
 use crate::controls::metrics::ControlMetrics;
 use crate::controls::scrollbar::RowBar;
@@ -61,6 +61,9 @@ const PAD: i32 = 8;
 const CHECK_ROW: i32 = 17;
 const LIST_GAP: i32 = 6;
 pub const ROWS: i32 = 10;
+/// A list row: a push button's height and a pixel above and below it, so an action button holds
+/// its label and focus ring at every text size.
+const ROW_H: i32 = BUTTON_H + 2;
 /// A group's Clear button: 44 px wide at 100% text and 2 px shorter than its row, 2 px in from
 /// the row's right end and 1 px down; the fold arrow's 11 px cell 3 px left of it, both
 /// [`TextUnits::small`] times that.
@@ -290,12 +293,12 @@ fn action_parts(row: Rect, n: usize, u: TextUnits) -> (Vec<Rect>, i32) {
     let room = u.within(row.width) * 3 / 5 - GROUP_CLEAR_INSET - ROW_BUTTON_LEAD - gaps;
     let bw = (room / n).clamp(1, ROW_BUTTON_W);
     let trail = ROW_BUTTON_LEAD + n * bw + gaps + GROUP_CLEAR_INSET;
-    let (w, gap) = (u.len(bw), u.len(ROW_BUTTON_GAP));
+    let (w, h, gap) = (u.len(bw), u.len(BUTTON_H), u.len(ROW_BUTTON_GAP));
     let right = row.right() - u.len(GROUP_CLEAR_INSET);
     let buttons = (0..n)
         .map(|k| {
             let x = right - (n - k) * w - (n - 1 - k) * gap;
-            Rect::new(x, row.y + 1, w, row.height - 2)
+            Rect::new(x, row.y + (row.height - h) / 2, w, h)
         })
         .collect();
     (buttons, trail)
@@ -916,7 +919,7 @@ impl History {
     }
 
     fn list_layout(&self, cm: &ControlMetrics) -> grouplist::Layout {
-        grouplist::layout(&self.list, layout(self, cm).list, cm)
+        grouplist::layout_rows(&self.list, layout(self, cm).list, cm, ROW_H)
     }
 
     /// Row `i`'s rect while it is scrolled into view.
@@ -1783,8 +1786,8 @@ mod tests {
         let lay = layout(&History::new(), &ControlMetrics::CLASSIC);
         assert_eq!(lay.check, Rect::new(8, 10, 13, 13));
         assert_eq!(lay.label.x, 8 + 13 + 5);
-        // Two px of frame each side of ten 18 px rows.
-        assert_eq!(lay.list, Rect::new(8, 31, 364, 4 + 10 * 18));
+        // Two px of frame each side of ten 25 px rows.
+        assert_eq!(lay.list, Rect::new(8, 31, 364, 4 + 10 * 25));
         assert_eq!(
             lay.clear,
             Rect::new(380 - 8 - 75, lay.list.bottom() + 8, 75, 23)
@@ -2006,7 +2009,7 @@ mod tests {
         let ll = h.list_layout(&cm);
         let row = grouplist::row_rect(&h.list, &ll, 3).unwrap();
         let (clear, _) = header_parts(row, TextUnits::ONE);
-        assert_eq!(clear, Rect::new(row.right() - 46, row.y + 1, 44, 16));
+        assert_eq!(clear, Rect::new(row.right() - 46, row.y + 1, 44, 23));
         let at = hit(&h, clear.x + 5, clear.y + 5, &cm);
         assert_eq!(at, Hit::GroupClear(3));
         assert_eq!(h.press(at), Event::Redraw);
@@ -2239,9 +2242,9 @@ mod tests {
         let ll = h.list_layout(&ControlMetrics::CLASSIC);
         let row = |i| grouplist::row_rect(&h.list, &ll, i).unwrap();
         let ink = cs.button_text.argb();
-        // Mail's arrow points down: rows of 7, 5, 3, 1 from 7 px up top.
+        // Mail's arrow points down: rows of 7, 5, 3, 1, centred in the row.
         let (clear, arrow) = header_parts(row(0), TextUnits::ONE);
-        let (ax, ay) = (arrow.x + 2, arrow.y + 7);
+        let (ax, ay) = (arrow.x + 2, arrow.y + (ROW_H - 4) / 2);
         assert!(
             (0..7).all(|i| c.get(ax + i, ay) == ink),
             "the down arrow's top row"
@@ -2668,5 +2671,29 @@ mod tests {
             }
         }
         crate::pins::check("notify_history_actions", &got);
+    }
+
+    #[test]
+    fn an_action_button_is_a_push_buttons_height_and_holds_its_label_in_every_look_and_size() {
+        use crate::interface::Interface;
+        crate::pins::fonts();
+        for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            for size in [100, 150, 200] {
+                let theme = crate::interfaces::theme_for(look).with_text_size(size);
+                let (cm, px) = (theme.controls(), theme.fonts.size_px);
+                let text = TextRenderer::load(&theme.fonts);
+                let h = snoozable();
+                let b = h.buttons(1, &cm)[0];
+                assert_eq!(b.height, cm.text.len(BUTTON_H), "{look:?} {size}%");
+                let row = h.row_rect(1, &cm).unwrap();
+                assert!(b.y > row.y && b.bottom() < row.bottom(), "inside its row");
+                let bottom = text.line_bottom(b, false, px).expect("a line");
+                let top = bottom - text.line_box(Rect::new(0, 0, 1, 1), false, px).height;
+                assert!(
+                    top >= b.y + 2 && bottom <= b.bottom() - 2,
+                    "{look:?} {size}%: rows {top}..{bottom} in button {b:?}"
+                );
+            }
+        }
     }
 }

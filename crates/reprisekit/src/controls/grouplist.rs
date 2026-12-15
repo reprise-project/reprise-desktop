@@ -180,8 +180,13 @@ pub fn icon_px(u: TextUnits) -> i32 {
 }
 
 pub fn layout<T>(list: &GroupList<T>, frame: Rect, cm: &ControlMetrics) -> Layout {
+    layout_rows(list, frame, cm, ROW_H)
+}
+
+/// [`layout`] with rows `row` px tall at 100% text, for a host that draws more than text on them.
+pub fn layout_rows<T>(list: &GroupList<T>, frame: Rect, cm: &ControlMetrics, row: i32) -> Layout {
     let mut inner = frame.inset(2);
-    let row_h = cm.text.len(ROW_H);
+    let row_h = cm.text.len(row);
     let visible = (inner.height / row_h).max(1) as usize;
     let scrollbar = (list.rows.len() > visible).then(|| {
         let sb = Rect::new(inner.right() - cm.scroll, inner.y, cm.scroll, inner.height);

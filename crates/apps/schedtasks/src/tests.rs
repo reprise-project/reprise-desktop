@@ -435,6 +435,7 @@ fn glass_states() -> Vec<(String, Canvas)> {
                 let bar = &mut w.app.cmdbar.bar;
                 (bar.hot, bar.focus, bar.pressed) = (None, None, None);
                 set(&mut w.app);
+                w.app.flow(&ctx);
                 let mut c = Canvas::with_scale(width as u32, CLIENT.1 as u32, s);
                 w.app.draw_main(&mut c, &ctx);
                 out.push((format!("{name} {mode:?} {s}"), c));
@@ -831,6 +832,7 @@ fn drawn() -> Vec<(String, Canvas)> {
         let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
         let ctx = test_ctx(theme.clone(), CLIENT);
         w.app.adopt(&ctx.forms());
+        w.app.flow(&ctx);
         w.app.draw_main(&mut c, &ctx);
         out.push((format!("window {i:?}"), c));
         let mut c = Canvas::new(props::CLIENT.0 as u32, props::CLIENT.1 as u32);
@@ -1008,4 +1010,58 @@ fn the_list_holding_the_keyboard_rings_its_first_row_and_lets_go_of_it_for_a_but
     w.app.event(MAIN, key(keysym::TAB, None), &mut ctx);
     assert!(w.app.form.focus().is_some(), "Tab reaches a button");
     assert!(!w.app.list.view.focus_ring, "the list's rectangle goes");
+}
+
+#[test]
+fn tab_and_shift_tab_past_the_buttons_come_back_to_the_list() {
+    let mut w = window();
+    let mut ctx = ctx();
+    repriseapp::fake_focus_cues(true);
+    w.updates
+        .send(Update::Tasks(Ok(vec![backup(), cleanup()])))
+        .unwrap();
+    w.app.event(MAIN, Event::Wake, &mut ctx);
+    let new = w.app.form.index_of(NEW);
+    for sym in [keysym::TAB, keysym::ISO_LEFT_TAB] {
+        w.app.event(MAIN, key(sym, None), &mut ctx);
+        assert_eq!(
+            w.app.form.focus(),
+            new,
+            "New Task... is the only live button"
+        );
+        w.app.event(MAIN, key(sym, None), &mut ctx);
+        assert_eq!(
+            w.app.form.focus(),
+            None,
+            "past it the list holds the keyboard"
+        );
+        assert!(w.app.list.view.focus_ring, "the list's rectangle is back");
+    }
+    w.app.event(MAIN, key(keysym::DOWN, None), &mut ctx);
+    repriseapp::fake_focus_cues(false);
+    assert_eq!(w.app.list.selected(), Some(0), "Down picks the ringed row");
+}
+
+#[test]
+fn the_status_line_ends_inside_the_window_at_every_text_size() {
+    use reprisekit::access::accesskit::Role;
+    for size in [100, 150] {
+        let mut w = window();
+        let mut ctx = test_ctx(
+            reprisekit::theme::Theme::default().with_text_size(size),
+            CLIENT,
+        );
+        ctx.text_size = size;
+        w.updates.send(Update::Tasks(Ok(vec![backup()]))).unwrap();
+        w.app.event(MAIN, Event::Wake, &mut ctx);
+        let mut tree = Tree::window("Scheduled Tasks", CLIENT);
+        repriseapp::Extended::access(&mut w.app, MAIN, &mut tree, &ctx);
+        let right = (tree.nodes())
+            .filter(|(_, n)| n.role() == Role::Label)
+            .filter_map(|(_, n)| n.bounds())
+            .map(|b| b.x1 as i32)
+            .max()
+            .expect("the status line");
+        assert!(right <= CLIENT.0, "{size}%: the label ends at {right}");
+    }
 }
