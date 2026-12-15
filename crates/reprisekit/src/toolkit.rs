@@ -223,7 +223,8 @@ pub fn qt_colors(cs: &ColorScheme) -> String {
 
 pub fn qt_conf(colors: &str, icon_theme: &str, font: Option<&FontConfig>) -> String {
     let mut conf = format!(
-        "{QT_CONF_MARKER}\n[Appearance]\ncolor_scheme_path={colors}\ncustom_palette=true\nicon_theme={icon_theme}\nstyle=Fusion\n"
+        "{QT_CONF_MARKER}\n[Appearance]\ncolor_scheme_path={colors}\ncustom_palette=true\nicon_theme={icon_theme}\n\
+         standard_dialogs=xdgdesktopportal\nstyle=Fusion\n"
     );
     if let Some(f) = font {
         let family = f.family.first().map_or("Sans", String::as_str);
@@ -506,12 +507,12 @@ mod tests {
     }
 
     #[test]
-    fn qt_conf_names_the_palette_and_the_font_under_the_marker() {
+    fn qt_conf_names_the_palette_the_portal_dialogs_and_the_font_under_the_marker() {
         assert_eq!(
             qt_conf("/home/u/.config/qt6ct/colors/Reprise.conf", "Papirus", None),
             format!(
                 "{QT_CONF_MARKER}\n[Appearance]\ncolor_scheme_path=/home/u/.config/qt6ct/colors/Reprise.conf\n\
-                 custom_palette=true\nicon_theme=Papirus\nstyle=Fusion\n"
+                 custom_palette=true\nicon_theme=Papirus\nstandard_dialogs=xdgdesktopportal\nstyle=Fusion\n"
             )
         );
         let big = FontConfig {
