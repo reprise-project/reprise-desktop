@@ -84,6 +84,7 @@ fn list_cell(u: TextUnits) -> Cell {
         w: u.len(COL_W),
         h: u.len(ROW_H),
         icon: list_icon_px(u),
+        ..Cell::folder(u)
     }
 }
 

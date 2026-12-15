@@ -344,6 +344,33 @@ fn tab_walks_the_address_search_command_bar_and_navigation_pane_and_enter_opens_
     assert!(ex.popup.is_some(), "a click opens Organize");
 }
 
+/// A reader hears the command bar button the arrows light, not the bar.
+#[test]
+fn the_lit_command_bar_button_is_the_focused_node() {
+    use reprisekit::access::accesskit::Role;
+    let mut ctx = glass(false);
+    let (_dir, mut ex) = in_folder(&mut ctx);
+    ex.run(Command::SearchFocus, &mut ctx);
+    ex.key(key(keysym::TAB, None, false), &mut ctx);
+    assert_eq!(ex.focus, Focus::Commands);
+    let focused = |ex: &Explorer, ctx: &Ctx| {
+        let mut tree = reprisekit::access::Tree::window("", ctx.size);
+        window::access(ex, &mut tree, ctx);
+        let names: Vec<_> = (ex.cmdbar.left.iter())
+            .filter(|it| tree.find(Role::Button, &it.label) == Some(tree.focus()))
+            .map(|it| it.label.clone())
+            .collect();
+        names
+    };
+    assert_eq!(focused(&ex, &ctx), [ex.cmdbar.left[0].label.clone()]);
+    ex.key(key(keysym::RIGHT, None, false), &mut ctx);
+    assert_eq!(
+        ex.cmdbar.focus,
+        Some(reprisekit::controls::commandbar::Hit::Item(1))
+    );
+    assert_eq!(focused(&ex, &ctx), [ex.cmdbar.left[1].label.clone()]);
+}
+
 #[test]
 fn layout_menu_bar_keeps_it_shown_and_persists() {
     let mut ctx = glass(false);

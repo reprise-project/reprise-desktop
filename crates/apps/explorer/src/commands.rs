@@ -559,6 +559,7 @@ impl Explorer {
                 self.settings_dirty = true;
                 self.sync_bar();
                 self.refresh_chrome(ctx);
+                self.tree_into_view(ctx);
                 Reply::redraw()
             }
             Command::CloseBar => {
@@ -586,6 +587,9 @@ impl Explorer {
                 self.settings_dirty = true;
                 self.sync_bar();
                 self.refresh_chrome(ctx);
+                if part == LayoutPart::NavPane {
+                    self.tree_into_view(ctx);
+                }
                 Reply::redraw()
             }
             Command::ToggleHidden => self.toggle_hidden(ctx),

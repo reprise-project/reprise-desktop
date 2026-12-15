@@ -1966,6 +1966,10 @@ impl Explorer {
         list: impl FnOnce(&mut Self, &mut Ctx) -> Reply,
     ) -> Reply {
         let (chosen, focused) = (self.selection_paths(), self.kept_focus());
+        let gap = self.sv.selection.set.first().map(|&first| {
+            let listed: Vec<PathBuf> = self.items.iter().map(|it| it.path.clone()).collect();
+            (first, listed)
+        });
         // The folder watch fires refreshes unasked; they keep the scroll position.
         let (top, left) = (self.sv.top, self.sv.left);
         // A rename in progress survives the re-listing, by path: the folder watch
@@ -1983,8 +1987,34 @@ impl Explorer {
             self.sv.edit = Some((j, ed));
         }
         self.restore_scroll(top, left, ctx);
+        if let Some((first, listed)) = gap {
+            self.fill_gap(first, &listed, ctx);
+        }
         self.refresh_chrome(ctx);
         reply
+    }
+
+    /// After a re-listing that dropped every selected entry, selects and shows the entry that took
+    /// the first one's place. `listed` is the listing before and `first` that entry's index in it:
+    /// the next entry still listed takes it, else the last one before. An entry the Search field
+    /// only narrows out of view leaves the selection empty.
+    fn fill_gap(&mut self, first: usize, listed: &[PathBuf], ctx: &Ctx) {
+        let Some(lost) = listed.get(first) else {
+            return;
+        };
+        if !self.sv.selection.set.is_empty() || self.all_items().iter().any(|it| it.path == *lost) {
+            return;
+        }
+        let (before, after) = listed.split_at(first);
+        let Some(j) = (after.iter().find_map(|p| self.index_of(p)))
+            .or_else(|| before.iter().rev().find_map(|p| self.index_of(p)))
+        else {
+            return;
+        };
+        self.sv.selection.set_only(Some(j));
+        let lay = self.layout(ctx);
+        let sl = self.view_layout(lay.view, ctx);
+        shellview::follow(&mut self.sv, &sl);
     }
 
     /// Lists `place`. Its folder is read on a thread; one that takes longer than [`LIST_WAIT`]

@@ -14,15 +14,15 @@ menu-undo-row-undo-kind = { $kind ->
 menu-undo-row-undo = &Undo
 # The Redo row naming what it redoes; $kind as for menu-undo-row-undo-kind.
 menu-redo-row-redo-kind = { $kind ->
-    [move] Re&do Move
-    [rename] Re&do Rename
-    [delete] Re&do Delete
-    [copy] Re&do Copy
-    [extract] Re&do Extract
-    [new] Re&do New
-   *[restore] Re&do Restore
+    [move] Red&o Move
+    [rename] Red&o Rename
+    [delete] Red&o Delete
+    [copy] Red&o Copy
+    [extract] Red&o Extract
+    [new] Red&o New
+   *[restore] Red&o Restore
 }
-menu-redo-row-redo = Re&do
+menu-redo-row-redo = Red&o
 menu-modes-thumbnails = T&humbnails
 menu-modes-tiles = Tile&s
 menu-modes-icons = Ico&ns
@@ -53,7 +53,7 @@ menu-explorer-bar-folders = F&olders
 menu-explorer-bar-tip-of-the-day = Tip of the &Day
 menu-arrange-show-in-groups = Show in &Groups
 menu-arrange-auto-arrange = Auto &Arrange
-menu-arrange-align-to-grid = Align to Gri&d
+menu-arrange-align-to-grid = A&lign to Grid
 menu-go-to-back = &Back
 menu-go-to-forward = &Forward
 menu-go-to-up-one-level = &Up One Level
@@ -125,7 +125,7 @@ menu-background-extract-all = Extract A&ll...
 menu-background-view = &View
 menu-background-arrange-icons-by = Arrange &Icons By
 menu-background-refresh = R&efresh
-menu-background-customize-this-folder = C&ustomize This Folder...
+menu-background-customize-this-folder = Customize This &Folder...
 menu-background-paste = &Paste
 menu-background-paste-shortcut = Paste &Shortcut
 menu-background-new = Ne&w
@@ -584,14 +584,14 @@ commandbar-empty-recycle-bin = Empty the Recycle Bin
 commandbar-restore-all-items = Restore all items
 commandbar-restore-this-item = Restore this item
 commandbar-restore-the-selected-items = Restore the selected items
-organize-layout = &Layout
+organize-layout = La&yout
 organize-menu-bar = &Menu bar
 organize-details-pane = &Details pane
 organize-preview-pane = Pre&view pane
 organize-navigation-pane = &Navigation pane
 # What a screen reader calls the folder tree in the navigation pane.
 navigation-tree = Folders
-organize-folder-and-search-options = F&older and search options
+organize-folder-and-search-options = Folder and &search options
 organize-close = Clos&e
 
 ## The details pane along the window's foot

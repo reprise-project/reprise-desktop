@@ -1439,14 +1439,15 @@ fn properties_greys_while_the_selected_rows_have_no_sheet() {
     ));
 }
 
-/// Adds to `out` each access key rows of one level of `tree` share, under `path`.
+/// Adds to `out` each access key rows of one level of `tree` share, under `path`. A greyed row
+/// counts: a key it shares still moves the lit row onto it.
 fn shared_keys(tree: &reprisekit::controls::menu::MenuTree, path: &str, out: &mut Vec<String>) {
     let mut keys: std::collections::BTreeMap<char, Vec<&str>> = Default::default();
     for (i, item) in tree.items().iter().enumerate() {
         let MenuItem::Entry { label, .. } = item else {
             continue;
         };
-        if let Some(key) = item.access_key() {
+        if let Some(key) = item.clone().enabled(true).access_key() {
             let same = keys.entry(key).or_default();
             if !same.contains(&label.as_str()) {
                 same.push(label);
@@ -1462,13 +1463,14 @@ fn shared_keys(tree: &reprisekit::controls::menu::MenuTree, path: &str, out: &mu
 }
 
 #[test]
-fn no_two_rows_of_a_menu_share_an_access_key() {
+fn no_two_rows_of_a_menu_in_any_look_share_an_access_key() {
     let states = [
         MenuState::default(),
         MenuState {
             selection: 1,
             can_paste: true,
             can_undo: Some(reprisefs::undo::Label::Delete),
+            can_redo: Some(reprisefs::undo::Label::Delete),
             extract: Some("photos".into()),
             compress: Some("photos.zip".into()),
             local_paths: true,
@@ -1512,8 +1514,9 @@ fn no_two_rows_of_a_menu_share_an_access_key() {
     ];
     let apps = [("Notepad".to_string(), None)];
     let targets = [("Desktop".to_string(), true, None)];
+    let looks = [false, true].map(|shell| states.clone().map(|s| MenuState { shell, ..s }));
     let mut found = Vec::new();
-    for (n, s) in states.iter().enumerate() {
+    for (n, s) in looks.iter().flatten().enumerate() {
         for (title, menu) in bar_menus(s) {
             shared_keys(&menu.tree(), &format!("{n} {title}"), &mut found);
         }
@@ -1535,6 +1538,11 @@ fn no_two_rows_of_a_menu_share_an_access_key() {
             ItemKind::Launcher { takes_files: true },
         ];
         for kind in kinds {
+            // A launcher's type never prints, so its Paste has P alone.
+            let s = &MenuState {
+                print: s.print && !matches!(kind, ItemKind::Launcher { .. }),
+                ..s.clone()
+            };
             let m = item_menu(s, kind, &apps, &targets);
             shared_keys(&m.tree(), &format!("{n} {kind:?}"), &mut found);
         }
