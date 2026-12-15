@@ -405,6 +405,7 @@ impl Explorer {
             place,
             picked,
             can_connect: self.shares.gio,
+            can_extract: reprisefs::archive::has_bsdtar(),
             slide_show: self.pane_pictures().is_some_and(|p| p.any),
         }
     }
@@ -896,6 +897,8 @@ pub(crate) struct BarFacts {
     pub place: BarPlace,
     pub picked: Picked,
     pub can_connect: bool,
+    /// bsdtar is installed: Extract all files.
+    pub can_extract: bool,
     /// A pictures folder holding a picture ([`crate::pane::Pictures::any`]): Slide show.
     pub slide_show: bool,
 }
@@ -935,7 +938,11 @@ pub(crate) fn commands_for(f: &BarFacts) -> Vec<(commandbar::Item, BarAct)> {
             Command::ConnectToServer,
         )
     };
-    let extract = || plain(tr!("commandbar-extract-all"), Command::ExtractAll);
+    let extract = |rows: &mut Vec<Row>| {
+        if f.can_extract {
+            rows.push(plain(tr!("commandbar-extract-all"), Command::ExtractAll));
+        }
+    };
     match (f.place, f.picked) {
         (BarPlace::RecycleBin(0), Picked::Nothing) => {}
         (BarPlace::RecycleBin(_), Picked::Nothing) => {
@@ -952,7 +959,7 @@ pub(crate) fn commands_for(f: &BarFacts) -> Vec<(commandbar::Item, BarAct)> {
         (BarPlace::RecycleBin(_), _) => {
             rows.push(plain(tr!("commandbar-restore-this-item"), Command::Restore))
         }
-        (BarPlace::Archive, _) => rows.push(extract()),
+        (BarPlace::Archive, _) => extract(&mut rows),
         (BarPlace::Computer, picked) => {
             if let Picked::Drive { eject } = picked {
                 rows.push(plain(tr!("commandbar-properties"), Command::Properties));
@@ -996,11 +1003,11 @@ pub(crate) fn commands_for(f: &BarFacts) -> Vec<(commandbar::Item, BarAct)> {
                         rows.push(plain(tr!("commandbar-mount"), Command::MountImage));
                     }
                     if archive {
-                        rows.push(extract());
+                        extract(&mut rows);
                     }
                 }
                 Picked::Folder => rows.push(plain(tr!("commandbar-open"), Command::Open)),
-                Picked::Several { archives: true } => rows.push(extract()),
+                Picked::Several { archives: true } => extract(&mut rows),
                 Picked::Several { .. } | Picked::Nothing | Picked::Drive { .. } => {}
             }
             if f.slide_show {
