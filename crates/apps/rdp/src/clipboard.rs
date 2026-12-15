@@ -681,11 +681,7 @@ impl CliprdrBackendFactory for Factory {
     }
 }
 
-impl CliprdrServerFactory for Factory {
-    fn max_message_size(&self) -> Option<usize> {
-        Some(CHANNEL_MAX)
-    }
-}
+impl CliprdrServerFactory for Factory {}
 
 /// Passes the client's side of CLIPRDR to `wlclip`'s thread, which stops when this drops.
 #[derive(Debug)]
@@ -708,6 +704,10 @@ impl Backend {
 }
 
 impl CliprdrBackend for Backend {
+    fn max_message_size(&self) -> Option<usize> {
+        Some(CHANNEL_MAX)
+    }
+
     fn temporary_directory(&self) -> &str {
         ""
     }
@@ -762,13 +762,15 @@ mod tests {
 
     #[test]
     fn the_clipboard_channel_takes_a_picture_answer_over_the_limit_without_ending_the_connection() {
-        use ironrdp_server::CliprdrServerFactory as _;
         let factory = Factory::new(
             watch::channel(false).1,
             watch::channel(false).1,
             Cut::default(),
         );
-        let limit = factory.max_message_size().expect("a limit");
+        let limit = factory
+            .build_cliprdr_backend()
+            .max_message_size()
+            .expect("a limit");
         let eight_k_dib = 7680 * 4320 * 4 + 40;
         assert!(eight_k_dib > PICTURE_MAX && limit > eight_k_dib, "{limit}");
     }

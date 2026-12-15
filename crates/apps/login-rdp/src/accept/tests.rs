@@ -235,6 +235,7 @@ pub(crate) fn client_config(user: &str, password: &str) -> Config {
         performance_flags: Default::default(),
         license_cache: None,
         timezone_info: Default::default(),
+        dynamic_time_zone: None,
         compression_type: None,
         enable_server_pointer: false,
         pointer_software_rendering: false,
