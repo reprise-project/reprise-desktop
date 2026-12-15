@@ -25,9 +25,11 @@ use reprisekit::controls::notifysheet::{SheetGlass, SheetOpening, has_sheets};
 use reprisekit::controls::tooltip::{NotifyHit, ReplyField};
 use reprisekit::style::SheetShape;
 use reprisekit::taskbar::Edge;
+use reprisekit::tr;
 use reprisescene::{BufferId, TreeId};
 use smithay::output::Output;
 use smithay::reexports::calloop::RegistrationToken;
+use std::borrow::Cow;
 use std::collections::VecDeque;
 use std::ffi::OsString;
 use std::time::{Duration, Instant};
@@ -976,29 +978,26 @@ fn timeout_ms(n: &Notification) -> Option<i32> {
     })
 }
 
-fn button_labels(n: &Notification) -> Vec<&str> {
+fn button_labels(n: &Notification) -> Vec<Cow<'_, str>> {
     n.button_actions()
-        .map(|(k, l)| match (l.is_empty(), k.as_str()) {
-            (false, _) => l.as_str(),
-            (true, INLINE_REPLY) => "Reply",
-            (true, _) => k.as_str(),
-        })
+        .map(|(k, l)| action_label(k, l))
         .collect()
 }
 
-/// The menu rows for `actions`: each label, or its key when the sender gave none (`default` reads
-/// "Open", `inline-reply` "Reply").
+/// Action `key`'s label: the sender's `label`, else its key, `default` reading "Open" and
+/// `inline-reply` "Reply".
+pub fn action_label<'a>(key: &'a str, label: &'a str) -> Cow<'a, str> {
+    match (label.is_empty(), key) {
+        (false, _) => label.into(),
+        (true, DEFAULT_ACTION) => tr!("notify-action-open").into(),
+        (true, INLINE_REPLY) => tr!("notify-action-reply").into(),
+        (true, _) => key.into(),
+    }
+}
+
+/// The menu rows for `actions`, each named by [`action_label`].
 pub fn action_items(actions: &[(String, String)]) -> Vec<MenuItem> {
-    actions
-        .iter()
-        .map(|(k, l)| {
-            let label = match (l.is_empty(), k.as_str()) {
-                (false, _) => l.clone(),
-                (true, DEFAULT_ACTION) => "Open".to_string(),
-                (true, INLINE_REPLY) => "Reply".to_string(),
-                (true, _) => k.clone(),
-            };
-            MenuItem::entry(label)
-        })
+    (actions.iter())
+        .map(|(k, l)| MenuItem::entry(action_label(k, l).into_owned()))
         .collect()
 }

@@ -88,12 +88,14 @@ pub(super) fn lay_out(
     expanded: bool,
     when: &str,
 ) -> Drawn {
+    let named;
     let labels;
     let burst;
     let icons = item.button_icons();
     let (app, title, body, actions, reply) = match item {
         Item::Note(n) => {
-            labels = button_labels(n);
+            named = button_labels(n);
+            labels = named.iter().map(AsRef::as_ref).collect::<Vec<&str>>();
             let reply = n.reply.as_ref().filter(|_| replying).map(|r| NotifyReply {
                 placeholder: &r.placeholder,
                 send: &r.send,

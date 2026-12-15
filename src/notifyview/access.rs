@@ -60,11 +60,13 @@ pub fn access(state: &State) -> reprisekit::access::Tree {
     let mut focus = None;
     for (b, (drawn, r)) in v.stack.iter().zip(&laid) {
         let off = (r.x - rect.x, r.y - rect.y);
+        let named;
         let labels;
         let lines;
         let says = match &b.item {
             Item::Note(n) => {
-                labels = button_labels(n);
+                named = button_labels(n);
+                labels = named.iter().map(AsRef::as_ref).collect::<Vec<&str>>();
                 NotifySays {
                     app: &n.app,
                     title: &n.summary,

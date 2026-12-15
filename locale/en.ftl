@@ -612,6 +612,10 @@ notify-age-minutes = { $minutes } min ago
 notify-age-hours = { $hours } h ago
 # The button that sends an inline reply.
 notify-reply-send = Send
+# A notification's action the sending program gave no label: the one a click on it runs.
+notify-action-open = Open
+# A notification's inline reply action the sending program gave no label.
+notify-action-reply = Reply
 # { $count } balloons from the app { $app }.
 notify-burst-title = { $count } new from { $app }
 notify-program-no-balloons = Don't Show &Balloons

@@ -3207,3 +3207,43 @@ fn a_warm_job_paints_for_its_balloons_target() {
         "the second job's text draws per subpixel"
     );
 }
+
+#[test]
+fn a_timed_out_balloon_leaves_its_notification_open_and_a_button_on_its_row_runs_an_action() {
+    let mut h = crate::harness::Harness::new();
+    let out = h.output("TEST-1", 1024, 768);
+    let (_tx, _wake, heard) = crate::tray::headless(&mut h.state);
+    let mut n = note(1, "Backup");
+    n.sender = ":1.40".into();
+    n.actions = vec![
+        ("ok".into(), "Open".into()),
+        ("later".into(), "Remind me later".into()),
+    ];
+    show(&mut h.state, n);
+    assert!(balloon_up(&h.state));
+    h.state.notify.stack[0].clock =
+        Clock::start(Some(MIN_MS), Instant::now() - Duration::from_secs(10));
+    super::clock::due(&mut h.state);
+    assert!(!balloon_up(&h.state), "the balloon timed out");
+    assert_eq!(signals_to(&heard, 1), Vec::<String>::new(), "still open");
+
+    crate::notifycenter::toggle(&mut h.state, &out, Rect::new(1000, 740, 16, 28));
+    let row = crate::notifycenter::row_spot(&h.state, 1).expect("its row");
+    assert_eq!(
+        crate::notifycenter::action_spot(&h.state, 1, 0),
+        None,
+        "no buttons until the pointer rests on the row"
+    );
+    crate::notifycenter::hover(&mut h.state, Some(row));
+    let (x, y) = crate::notifycenter::action_spot(&h.state, 1, 1).expect("Remind me later");
+    crate::notifycenter::hover(&mut h.state, Some((x, y)));
+    crate::notifycenter::press(&mut h.state, x, y, crate::input::BTN_LEFT);
+    assert_eq!(
+        signals_to(&heard, 1),
+        Vec::<String>::new(),
+        "a press runs nothing yet"
+    );
+    crate::notifycenter::release(&mut h.state, x, y);
+    assert_eq!(signals_to(&heard, 1), ["later", "closed 2"]);
+    assert!(!crate::notifycenter::is_open(&h.state));
+}
