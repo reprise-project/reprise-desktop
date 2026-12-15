@@ -1513,6 +1513,7 @@ impl Explorer {
             extract_entries: self.extract_folder().is_some(),
             local_paths: self.selected_local().is_some(),
             compress: None,
+            no_bsdtar: false,
             disk_image: false,
             print: false,
             edit: false,

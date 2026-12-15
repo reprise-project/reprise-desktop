@@ -95,6 +95,8 @@ pub struct Facts {
     pub allow_launching: bool,
     /// The zip Compress to makes; `None` leaves the row out.
     pub compress: Option<String>,
+    /// `bsdtar` is not installed: Compress to and the Extract rows grey.
+    pub no_bsdtar: bool,
     /// Send To has destinations.
     pub send_to: bool,
     /// A drive (false) or network share (true) under the item: Eject or Disconnect.
@@ -126,6 +128,7 @@ impl Facts {
             zip_password: None,
             allow_launching: false,
             compress: None,
+            no_bsdtar: false,
             send_to: true,
             eject: None,
             paste: None,
@@ -202,15 +205,18 @@ pub fn rows(f: &Facts) -> Vec<(MenuItem, Option<Verb>)> {
         }
         if let Some(to) = &f.extract {
             let to = tr!("item-menu-extract-to", folder = escape_mnemonic(to));
-            m.push(row(
+            let on = !f.no_bsdtar;
+            m.push(live(
                 tr!("item-menu-extract-all"),
+                on,
                 Verb::Extract(ExtractAt::All),
             ));
-            m.push(row(
+            m.push(live(
                 tr!("item-menu-extract-here"),
+                on,
                 Verb::Extract(ExtractAt::Here),
             ));
-            m.push(row(to, Verb::Extract(ExtractAt::Folder)));
+            m.push(live(to, on, Verb::Extract(ExtractAt::Folder)));
         }
         match f.zip_password {
             Some(false) => m.push(row(
@@ -240,7 +246,7 @@ pub fn rows(f: &Facts) -> Vec<(MenuItem, Option<Verb>)> {
     m.push(sep());
     if let Some(zip) = &f.compress {
         let label = tr!("item-menu-compress-to", archive = escape_mnemonic(zip));
-        m.push(row(label, Verb::Compress));
+        m.push(live(label, !f.no_bsdtar, Verb::Compress));
     }
     let (item, verb) = live(
         tr!("item-menu-send-to"),
@@ -345,6 +351,29 @@ mod tests {
                 "Properties",
             ]
         );
+    }
+
+    #[test]
+    fn compress_to_and_the_extract_rows_grey_without_bsdtar() {
+        let live = |no_bsdtar| {
+            let f = Facts {
+                extract: Some("pack/".into()),
+                compress: Some("pack.zip".into()),
+                no_bsdtar,
+                ..Facts::new(Kind::File)
+            };
+            rows(&f)
+                .into_iter()
+                .filter_map(|(item, verb)| match (item, verb?) {
+                    (MenuItem::Entry { enabled, .. }, Verb::Extract(_) | Verb::Compress) => {
+                        Some(enabled)
+                    }
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(live(false), [true; 4], "bsdtar installed");
+        assert_eq!(live(true), [false; 4], "bsdtar missing");
     }
 
     #[test]

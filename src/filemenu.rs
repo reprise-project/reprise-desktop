@@ -77,6 +77,7 @@ impl State {
             .and_then(|n| self.with_mime(|db| db.mime_of_name(&n.to_string_lossy())));
         let m = IconMenu {
             paste: self.clip_pastable(),
+            no_bsdtar: !reprisefs::archive::has_bsdtar(),
             ..found_menu(path, facts, self.config.script_open, mime.as_deref())
         };
         file_menu(m)

@@ -683,6 +683,7 @@ impl Explorer {
         crate::menus::MenuState {
             extract: self.extract_label(),
             compress: self.compress_label(),
+            no_bsdtar: !reprisefs::archive::has_bsdtar(),
             disk_image: self.selected_disk_image().is_some(),
             print: self.offers_print(i),
             edit: self.offers_edit(i),

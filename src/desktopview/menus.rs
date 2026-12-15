@@ -273,6 +273,8 @@ pub struct IconMenu {
     pub paste: Pastable,
     /// The zip Compress to makes of the icons aimed at; `None` leaves the row out.
     pub compress: Option<String>,
+    /// `bsdtar` is not installed: Compress to and the Extract rows grey.
+    pub no_bsdtar: bool,
     /// A lone disk image: Mount is its default row and Open opens it in its program.
     pub disk_image: bool,
     /// A lone picture the desktop shows: Set as Desktop Background.
@@ -317,6 +319,7 @@ pub fn icon_menu(m: IconMenu) -> (Vec<MenuItem>, Vec<Option<DesktopCommand>>) {
         zip_password: m.zip_password,
         allow_launching: m.allow_launching,
         compress: m.compress,
+        no_bsdtar: m.no_bsdtar,
         paste,
         ..itemmenu::Facts::new(kind)
     };
@@ -517,6 +520,7 @@ impl State {
                     extract: self.extract_label(index),
                     paste: self.clip_pastable(),
                     compress: self.compress_label(index),
+                    no_bsdtar: !reprisefs::archive::has_bsdtar(),
                     disk_image: !is_dir
                         && matches!(entry.target, Target::Open(_))
                         && self.selection_around(index).len() <= 1

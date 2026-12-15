@@ -186,14 +186,16 @@ impl Drives {
             .then(|| self.stats.insert(dir.to_path_buf()))
     }
 
-    /// The Send To rows for `dirs` and the found drives, one whose stat is out greyed, and Mail
-    /// Recipient greyed for a selection holding a `folder`.
-    pub fn send_to_rows(&self, dirs: &Dirs, folder: bool) -> Vec<SendToRow> {
+    /// The Send To rows for `dirs` and the found drives, one whose stat is out greyed, Mail
+    /// Recipient greyed for a selection holding a `folder`, and Compressed (zipped) Folder greyed
+    /// without `bsdtar`.
+    pub fn send_to_rows(&self, dirs: &Dirs, folder: bool, bsdtar: bool) -> Vec<SendToRow> {
         let mut rows = self::rows(dirs.desktop.is_some(), dirs.documents.clone(), &self.found);
         for r in &mut rows {
             match &r.dest {
                 SendTo::Folder(d) => r.enabled &= !self.stats.contains(d),
                 SendTo::Mail => r.enabled &= !folder,
+                SendTo::Zip => r.enabled &= bsdtar,
                 _ => {}
             }
         }
@@ -416,10 +418,21 @@ mod tests {
     }
 
     #[test]
+    fn compressed_folder_greys_without_bsdtar() {
+        let drives = Drives::new(places::MountedDrives::new());
+        let zip = |bsdtar| {
+            let rows = drives.send_to_rows(&Dirs::default(), false, bsdtar);
+            rows.iter().find(|r| r.dest == SendTo::Zip).unwrap().enabled
+        };
+        assert!(zip(true), "bsdtar installed");
+        assert!(!zip(false), "bsdtar missing");
+    }
+
+    #[test]
     fn a_selection_holding_a_folder_greys_mail_recipient() {
         let drives = Drives::new(places::MountedDrives::new());
         let mail = |folder| {
-            let rows = drives.send_to_rows(&Dirs::default(), folder);
+            let rows = drives.send_to_rows(&Dirs::default(), folder, true);
             rows.iter()
                 .find(|r| r.dest == SendTo::Mail)
                 .unwrap()
@@ -490,7 +503,7 @@ mod tests {
         drives.land_stat(card.clone(), true);
         drives.land_stat(dead.clone(), true);
         let enabled = |d: &Drives, top: &PathBuf| {
-            let rows = d.send_to_rows(&Dirs::default(), false);
+            let rows = d.send_to_rows(&Dirs::default(), false, true);
             let dest = SendTo::Folder(top.clone());
             let row = rows.iter().find(|r| r.dest == dest);
             row.map(|r| r.enabled)
@@ -509,7 +522,7 @@ mod tests {
     #[test]
     fn send_to_rows_take_the_desktop_folder_as_the_desktop_read_found_it() {
         let drives = drives_listing(&[]);
-        let desktop = |dirs: &Dirs| drives.send_to_rows(dirs, false)[1].enabled;
+        let desktop = |dirs: &Dirs| drives.send_to_rows(dirs, false, true)[1].enabled;
         assert!(!desktop(&Dirs::default()), "before the first read");
         let dir = std::env::temp_dir();
         assert!(desktop(&Dirs::read(Some(dir.clone()), None)));

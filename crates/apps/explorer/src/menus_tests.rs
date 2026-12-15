@@ -793,6 +793,31 @@ fn compress_to_names_its_zip_above_send_to_on_files_and_folders() {
 }
 
 #[test]
+fn compress_to_and_extract_grey_without_bsdtar() {
+    let live = |no_bsdtar| {
+        let s = MenuState {
+            extract: Some("pack/".into()),
+            compress: Some("pack.zip".into()),
+            no_bsdtar,
+            ..MenuState::default()
+        };
+        let m = item_menu(&s, ItemKind::File, &[], &[]);
+        [
+            "Extract All...",
+            "Extract Here",
+            "Extract to pack/",
+            "Compress to 'pack.zip'",
+        ]
+        .map(|want| {
+            let i = (0..m.items().len()).find(|&i| label(m.items(), i) == want);
+            enabled(m.items(), i.expect(want))
+        })
+    };
+    assert_eq!(live(false), [true; 4], "bsdtar installed");
+    assert_eq!(live(true), [false; 4], "bsdtar missing");
+}
+
+#[test]
 fn a_zip_that_takes_writes_has_add_a_password_under_its_extract_rows() {
     use reprisefs::zipwrite::Rekey;
     let rows = |zip_password: Option<bool>| {

@@ -74,6 +74,8 @@ pub struct MenuState {
     pub local_paths: bool,
     /// The zip the item menu's Compress to row makes; `None` hides the row.
     pub compress: Option<String>,
+    /// `bsdtar` is not installed: the item menu's Compress to and Extract rows grey.
+    pub no_bsdtar: bool,
     /// The selection is one disk image: the item menu's default row mounts it.
     pub disk_image: bool,
     /// The item a menu is opened on is a local text, image or PDF file and CUPS is installed
@@ -162,6 +164,7 @@ impl Default for MenuState {
             extract_entries: false,
             local_paths: false,
             compress: None,
+            no_bsdtar: false,
             disk_image: false,
             print: false,
             edit: false,
@@ -990,6 +993,7 @@ fn item_facts(state: &MenuState, kind: ItemKind) -> itemmenu::Facts {
         zip_password: state.zip_password.filter(|_| kind == ItemKind::File),
         allow_launching: state.allow_launching,
         compress: state.compress.clone(),
+        no_bsdtar: state.no_bsdtar,
         send_to: true,
         eject: state.eject.then_some(state.share),
         paste,

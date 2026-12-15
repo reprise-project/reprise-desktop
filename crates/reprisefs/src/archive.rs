@@ -112,9 +112,7 @@ impl std::fmt::Debug for Key {
 /// Whether a file of `mime` opens as a compressed folder: an archive type bsdtar reads, with
 /// bsdtar installed and no default program the user chose for it.
 pub fn opens_as_folder(mime: &str, apps: &[crate::apps::AppEntry]) -> bool {
-    extract::is_archive(mime)
-        && crate::props::chosen_default(mime, apps).is_none()
-        && crate::search::which("bsdtar").is_some()
+    extract::is_archive(mime) && crate::props::chosen_default(mime, apps).is_none() && has_bsdtar()
 }
 
 /// [`opens_as_folder`] with the user's choices looked up in `defaults`, a read the caller holds.
@@ -123,9 +121,12 @@ pub fn opens_as_folder_in(
     apps: &[crate::apps::AppEntry],
     defaults: &crate::props::Defaults,
 ) -> bool {
-    extract::is_archive(mime)
-        && defaults.chosen_default(mime, apps).is_none()
-        && crate::search::which("bsdtar").is_some()
+    extract::is_archive(mime) && defaults.chosen_default(mime, apps).is_none() && has_bsdtar()
+}
+
+/// Whether `bsdtar` is on `PATH`: compressed folders, Compress to and Extract need it.
+pub fn has_bsdtar() -> bool {
+    crate::search::which("bsdtar").is_some()
 }
 
 /// Writes the first file named `entry` to stdout.
