@@ -1,7 +1,8 @@
-//! The folder tree shared by every `TreeView` over a `Place` chain (the Folders pane and the Move/Copy
-//! picker): building it, filling a node lazily, and walking it down to the place it should show. The
-//! caller hands over its own `TreeView` and place table plus an [`Inputs`] borrow; `window::draw` hands
-//! the Explorer's tree to `reprisekit::controls::treeview`, and `place` decides what a place is.
+//! The folder tree shared by every `TreeView` over a `Place` chain (the Folders pane and the
+//! Move/Copy picker): building it, filling a node lazily, and walking it down to the place it
+//! should show. The caller hands over its own `TreeView` and place table plus an [`Inputs`] borrow;
+//! `window::draw` hands the Explorer's tree to `reprisekit::controls::treeview`, and `place`
+//! decides what a place is.
 
 use crate::place::{self, Place, list};
 use repriseapp::listjob::Job;
@@ -449,9 +450,9 @@ fn heading_icon(n: &mut Node, places: &mut Places, icons: &mut IconCache) -> boo
 }
 
 /// Read a tree node's children. The Desktop holds the rows its view lists for the shell places
-/// ([`place::desktop_places`]), then its own subfolders; Computer holds the rows its view lists. A child that was there before
-/// keeps its node (open or not, with what it holds), and a selection below the node follows its child
-/// to the new row, or lands on the node when that child is gone.
+/// ([`place::desktop_places`]), then its own subfolders; Computer holds the rows its view lists. A
+/// child that was there before keeps its node (open or not, with what it holds), and a selection
+/// below the node follows its child to the new row, or lands on the node when that child is gone.
 pub fn fill(
     tree: &mut TreeView,
     places: &mut Places,
@@ -725,8 +726,8 @@ pub fn fill_with(
 }
 
 /// `places` is indexed by `Node::id` and [`tree_node`] hands out a fresh id per node, so repeated
-/// expanding and collapsing would grow it forever. Renumber the live nodes after every fill: the ids
-/// are the tree's own and nothing outside it holds one (the selection is a path, not an id).
+/// expanding and collapsing would grow it forever. Renumber the live nodes after every fill: the
+/// ids are the tree's own and nothing outside it holds one (the selection is a path, not an id).
 fn compact(tree: &mut TreeView, places: &mut Places) {
     fn walk(nodes: &mut [Node], old: &[Place], out: &mut Vec<Place>) {
         for n in nodes {
@@ -1041,8 +1042,8 @@ pub(crate) fn chain(tree: &TreeView, place: &Place, mounts: &[PathBuf]) -> Vec<P
     }
 }
 
-/// The path of the node standing for `place`, without expanding or filling anything: the
-/// [`chain`] matched against the nodes already held. `None` when the tree has not been walked that far.
+/// The path of the node standing for `place`, without expanding or filling anything: the [`chain`]
+/// matched against the nodes already held. `None` when the tree has not been walked that far.
 pub fn path_of(
     tree: &TreeView,
     places: &[Place],
@@ -1082,7 +1083,8 @@ fn start(tree: &TreeView, places: &[Place], chain: &[Place]) -> Option<(Vec<usiz
     })
 }
 
-/// The index under `path` (among the roots for an empty one) of the node standing for `want`; `None` if no node does.
+/// The index under `path` (among the roots for an empty one) of the node standing for `want`;
+/// `None` if no node does.
 fn child_index(tree: &TreeView, places: &[Place], path: &[usize], want: &Place) -> Option<usize> {
     let level = if path.is_empty() {
         &tree.roots
@@ -1690,7 +1692,8 @@ mod tests {
         }
     }
 
-    /// Re-reading an open folder keeps what was open below it and the selection on its node, when a new sibling sorts ahead of both.
+    /// Re-reading an open folder keeps what was open below it and the selection on its node, when a
+    /// new sibling sorts ahead of both.
     #[test]
     fn a_refill_keeps_open_subfolders_and_the_selection() {
         let home = tempfile::tempdir().expect("a temp home");
@@ -1807,8 +1810,9 @@ mod tests {
         );
     }
 
-    /// A folder shows a + box only when it holds a subfolder the tree would list: not an empty one, one
-    /// holding only files, or (while hidden files are hidden) one whose only subfolder is hidden.
+    /// A folder shows a + box only when it holds a subfolder the tree would list: not an empty one,
+    /// one holding only files, or (while hidden files are hidden) one whose only subfolder is
+    /// hidden.
     #[test]
     fn only_a_folder_with_a_subfolder_has_a_plus_box() {
         let home = tempfile::tempdir().expect("a temp home");
@@ -1933,7 +1937,8 @@ mod tests {
         let volumes = Snapshot::default();
         let mounts = [PathBuf::from("/")];
         let inp = Inputs {
-            // A temp dir's own name starts with a dot, so every ancestor down to it must show hidden entries.
+            // A temp dir's own name starts with a dot, so every ancestor down to it must show
+            // hidden entries.
             show_hidden: true,
             drives: std::slice::from_ref(&root_drive),
             volumes: &volumes,
