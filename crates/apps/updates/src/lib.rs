@@ -224,7 +224,7 @@ impl UpdatesApp {
             return;
         }
         if let Some(j) = &self.jobs {
-            j.send(worker::Job::Check(model::Fetch::All));
+            j.send(worker::Job::Check(worker::Asked::Now));
         }
     }
 

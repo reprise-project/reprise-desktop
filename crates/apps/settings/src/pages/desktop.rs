@@ -394,9 +394,8 @@ pub fn virtual_desktops(a: Area) -> Form {
 /// page follows the interface and on the bar's height at the text size, then one check box per
 /// optional part of the taskbar (Customize... beside the idle icons' row, which stays put on a
 /// wide page, and the per-monitor buttons indented under all displays) with the calendar events'
-/// note ([`show_events`]), auto-hide with its three
-/// triggers indented under it, the live window pictures and their rate, and the Start button's
-/// logo and glow.
+/// note ([`show_events`]), auto-hide with its three triggers indented under it, the live window
+/// pictures and their rate, and the Start button's logo and glow.
 pub fn taskbar(a: Area) -> Form {
     let under = a.under_min();
     let mut items = vec![
