@@ -520,7 +520,7 @@ const UNKNOWN_DATA_SHOWN: usize = 64;
 /// The journal line naming every capability set in `pdu`: its version, its first four bytes as
 /// flags, its length and, for a version IronRDP doesn't model, its bytes.
 fn offered(pdu: &CapabilitiesAdvertisePdu) -> String {
-    let sets: Vec<String> = (pdu.0.iter())
+    let sets: Vec<String> = (pdu.0.iter().chain(&pdu.1))
         .map(|set| {
             let flags = match set.data.first_chunk::<4>() {
                 Some(flags) => format!("{:#010x}", u32::from_le_bytes(*flags)),
@@ -643,6 +643,8 @@ fn decodes_h264(caps: &CapabilitySet) -> bool {
         | CapabilitySet::V10_6 { flags }
         | CapabilitySet::V10_6Err { flags } => !flags.contains(CapabilitiesV104Flags::AVC_DISABLED),
         CapabilitySet::V10_7 { flags } => !flags.contains(CapabilitiesV107Flags::AVC_DISABLED),
+        // IronRDP never prefers these and takes a confirmed one as no AVC.
+        CapabilitySet::V12_1 { .. } | CapabilitySet::V12_2 { .. } => false,
     }
 }
 
@@ -885,7 +887,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_offered_line_names_each_set_and_the_bytes_of_an_unknown_one() {
+    fn the_offered_line_names_each_set_extended_ones_last_and_the_bytes_of_an_unknown_one() {
         let mut pdu = CapabilitiesAdvertisePdu::from_typed(&[CapabilitySet::V10_7 {
             flags: CapabilitiesV107Flags::SMALL_CACHE,
         }]);
@@ -894,7 +896,7 @@ pub(crate) mod tests {
             CapabilityVersion(0x000B_0200),
             hevc.to_vec(),
         ));
-        pdu.0.push(RawCapabilitySet::new(
+        pdu.1.push(RawCapabilitySet::new(
             CapabilityVersion(0x0001_0000),
             vec![0x02, 0x00, 0x00, 0x10, 0xab],
         ));
@@ -909,7 +911,7 @@ pub(crate) mod tests {
 
     #[test]
     fn the_offered_line_cuts_unknown_data_at_64_bytes() {
-        let mut pdu = CapabilitiesAdvertisePdu(Vec::new());
+        let mut pdu = CapabilitiesAdvertisePdu(Vec::new(), Vec::new());
         pdu.0.push(RawCapabilitySet::new(
             CapabilityVersion(0x0001_0000),
             vec![0xee; 70],
