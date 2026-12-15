@@ -144,6 +144,8 @@ struct Notes {
     /// Quit came while writes were still out: the notes are hidden and the program ends once
     /// `home` wrote them.
     closing: bool,
+    /// The look a note draws in on a dark Blue or Glass, so its scroll bar is as pale as the note.
+    light_theme: fn() -> Option<Theme>,
 }
 
 /// What the notes folder answered past the loop's wait.
@@ -197,6 +199,7 @@ impl Notes {
             loading: false,
             kept_ids: Arc::default(),
             closing: false,
+            light_theme: repriseapp::light_theme,
         }
     }
 
@@ -577,10 +580,14 @@ impl Notes {
         let Some(n) = self.note(win) else {
             return;
         };
-        let cs = stickynote::scheme(&ctx.theme.colors, n.colour);
+        let light = (self.light_theme)();
+        let theme = light.as_ref().unwrap_or(&ctx.theme);
+        let look = theme.look.at_scale(c.scale());
+        let cs = stickynote::scheme(&theme.colors, n.colour);
         let paint = Paint {
             s: 1,
             cs: &cs,
+            look: &look,
             ..ctx.theme.paint()
         };
         stickynote::draw(c, &paint, Notes::client(ctx), n.colour, n.strip);

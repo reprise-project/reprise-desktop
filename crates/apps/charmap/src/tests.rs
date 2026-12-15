@@ -129,3 +129,39 @@ fn the_window_follows_the_text_size_and_asks_once() {
         "a window held at its old size is not asked again"
     );
 }
+
+#[test]
+fn a_window_held_shorter_than_asked_draws_its_bottom_row_inside() {
+    let mut ctx = test_ctx().with_text_size(150);
+    let asked = ctx.forms().text.size(charmap::CLIENT);
+    ctx.size = (asked.0, asked.1 - 60);
+    let mut w = window();
+    w.event(MAIN, Event::Resized, &mut ctx);
+    let mut c = Canvas::new(ctx.size.0 as u32, ctx.size.1 as u32);
+    w.draw(MAIN, &mut c, &ctx);
+    let copy = w.form.rect(charmap::COPY).unwrap();
+    assert!(copy.bottom() <= ctx.size.1, "{copy:?} in {:?}", ctx.size);
+    assert!(w.rows(&ctx) >= 4, "the grid keeps four rows");
+}
+
+#[test]
+fn a_window_held_shorter_than_asked_scrolls_the_pick_into_view() {
+    let mut ctx = test_ctx().with_text_size(150);
+    let asked = ctx.forms().text.size(charmap::CLIENT);
+    ctx.size = asked;
+    let mut w = window();
+    w.map = CharMap::new('!'..='\u{2ff}');
+    w.event(MAIN, Event::Resized, &mut ctx);
+    let full = w.rows(&ctx);
+    let row = full - 1;
+    w.map.selected = Some(row * charmap::COLS);
+    ctx.size = (asked.0, asked.1 - 60);
+    w.event(MAIN, Event::Resized, &mut ctx);
+    let rows = w.rows(&ctx);
+    assert!(rows < full, "{rows} rows of {full}");
+    assert!(
+        (w.map.top..w.map.top + rows).contains(&row),
+        "row {row} in view from row {} of {rows}",
+        w.map.top
+    );
+}

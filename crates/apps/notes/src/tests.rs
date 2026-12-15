@@ -464,8 +464,14 @@ use reprisekit::pins::fnv;
 
 /// A focused yellow note long enough for a scroll bar, New lit.
 fn long_note(i: Interface, scale: i32) -> Canvas {
-    let mut ctx = ctx_with(reprisekit::interfaces::theme_for(i));
+    long_note_in(reprisekit::interfaces::theme_for(i), scale, || None)
+}
+
+/// [`long_note`] drawn in `theme`, with `light` as its light twin.
+fn long_note_in(theme: Theme, scale: i32, light: fn() -> Option<Theme>) -> Canvas {
+    let mut ctx = ctx_with(theme);
     let mut n = Notes::new(None, false);
+    n.light_theme = light;
     let win = n.add(Saved {
         id: "1".into(),
         text: "Call the plumber\nabout the sink\n\n1\n2\n3\n4\n5\n6\n7\n8".into(),
@@ -494,6 +500,35 @@ fn a_note_pins_in_every_interface_at_scale_1_and_2() {
     }
     let file = reprisekit::crate_dir!().join("tests/pins/note.txt");
     reprisekit::pins::check_file(&file, &got);
+}
+
+#[test]
+fn a_note_in_a_dark_interface_draws_as_in_its_light_one() {
+    use reprisekit::blue::Variant;
+    use reprisekit::interfaces::theme_with;
+    fn blue(dark: bool) -> Theme {
+        theme_with(Interface::Blue, Variant::Blue, dark, &Default::default())
+    }
+    fn glass(dark: bool) -> Theme {
+        theme_with(Interface::Glass, Variant::Blue, dark, &Default::default())
+    }
+    for scale in [1, 2] {
+        for (name, mode, light) in [
+            (
+                "Blue",
+                blue as fn(bool) -> Theme,
+                (|| Some(blue(false))) as fn() -> _,
+            ),
+            ("Glass", glass, || Some(glass(false))),
+        ] {
+            let dark = long_note_in(mode(true), scale, light);
+            let pale = long_note_in(mode(false), scale, || None);
+            assert!(
+                dark.pixels == pale.pixels,
+                "{name} at {scale}: the note draws as in the light mode"
+            );
+        }
+    }
 }
 
 #[test]

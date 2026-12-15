@@ -4886,3 +4886,31 @@ fn super_g_types_nothing() {
     np.event(MAIN, Event::Key(g), &mut ctx);
     assert_eq!(np.edit.text(), "g");
 }
+
+#[test]
+fn find_next_from_the_find_window_scrolls_the_match_to_the_main_windows_bottom_row() {
+    let mut ctx = test_ctx();
+    let main = ctx.size;
+    let mut np = Notepad::new(None);
+    let text: String = (0..200).map(|n| format!("line {n}\n")).collect();
+    np.edit = MultiEdit::new(&text);
+    np.event(MAIN, Event::Resized, &mut ctx);
+    np.last_query = Some((
+        "line 150".into(),
+        multiedit::FindOpts {
+            match_case: false,
+            down: true,
+        },
+    ));
+    np.open_find();
+    ctx.size = (547, 158);
+    np.event(FIND, key(keysym::RETURN), &mut ctx);
+    ctx.size = main;
+    assert_eq!(np.edit.caret().line, 150);
+    let rows = np.edit_layout(&ctx).rows;
+    assert_eq!(
+        np.view.top + rows - 1,
+        150,
+        "the match is on the bottom row"
+    );
+}

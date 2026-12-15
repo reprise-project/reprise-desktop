@@ -349,37 +349,65 @@ impl Look {
     }
 }
 
-/// The host's look and whether the program's theme grows with the text, for [`dark_theme`],
-/// and that theme once built.
-type DarkLook = (Option<(Look, bool)>, Option<Theme>);
+/// The host's look and whether the program's theme grows with the text, for [`dark_theme`] and
+/// [`light_theme`], and those themes once built.
+type Twins = (Option<(Look, bool)>, Option<Theme>, Option<Theme>);
 
 thread_local! {
-    static DARK: RefCell<DarkLook> = const { RefCell::new((None, None)) };
+    static TWINS: RefCell<Twins> = const { RefCell::new((None, None, None)) };
 }
 
-/// Hand [`dark_theme`] the host's look: at the start and on each change.
+/// Hand [`dark_theme`] and [`light_theme`] the host's look: at the start and on each change.
 pub(crate) fn publish_look(look: &Look, text_sized: bool) {
-    DARK.set((Some((look.clone(), text_sized)), None));
+    TWINS.set((Some((look.clone(), text_sized)), None, None));
 }
 
 /// The host's look in its dark mode, at the program's text size: what a program draws a part
 /// with that sits on a dark ground of its own, such as a console's scrollbar. Classic has no
 /// dark mode and gives its own theme; `None` before the host has a look.
 pub fn dark_theme() -> Option<Theme> {
-    DARK.with_borrow_mut(|(look, built)| {
-        let (look, text_sized) = look.as_ref()?;
-        let theme = built.get_or_insert_with(|| {
-            let dark = Look {
-                mode: Some(reprisekit::glass::Mode::Dark.as_str().into()),
-                ..look.clone()
-            };
-            match text_sized {
-                true => dark.theme().with_text_size(dark.text_size),
-                false => dark.theme(),
-            }
-        });
-        Some(theme.clone())
+    TWINS.with_borrow_mut(|(look, built, _)| {
+        twin(look.as_ref()?, built, |look| Look {
+            mode: Some(reprisekit::glass::Mode::Dark.as_str().into()),
+            ..look.clone()
+        })
     })
+}
+
+/// The host's look in its light mode and own colours, at the program's text size, when the host
+/// is Blue or Glass in its dark mode: what a program draws a part with that sits on a pale ground
+/// of its own, such as a sticky note's scrollbar. `None` otherwise, Classic included, so its
+/// scheme (a High Contrast one too) stays the program's own.
+pub fn light_theme() -> Option<Theme> {
+    TWINS.with_borrow_mut(|(look, _, built)| {
+        let host = look.as_ref()?;
+        let interface =
+            reprisekit::interface::Interface::from_env_value(host.0.interface.as_deref());
+        let dark = host.0.mode.as_deref().is_some_and(mode_dark);
+        if interface == reprisekit::interface::Interface::Classic || !dark {
+            return None;
+        }
+        twin(host, built, |look| Look {
+            mode: Some(reprisekit::glass::Mode::Light.as_str().into()),
+            colors: None,
+            ..look.clone()
+        })
+    })
+}
+
+fn twin(
+    (look, text_sized): &(Look, bool),
+    built: &mut Option<Theme>,
+    in_mode: impl FnOnce(&Look) -> Look,
+) -> Option<Theme> {
+    let theme = built.get_or_insert_with(|| {
+        let look = in_mode(look);
+        match text_sized {
+            true => look.theme().with_text_size(look.text_size),
+            false => look.theme(),
+        }
+    });
+    Some(theme.clone())
 }
 
 /// The theme `run` starts in, which a dialog built before `run` sizes itself for.

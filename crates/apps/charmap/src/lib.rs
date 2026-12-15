@@ -75,6 +75,18 @@ impl CharMapWindow {
         charmap::follow(&mut self.form, &self.map);
     }
 
+    /// Fits the grid to the client the compositor gave, which may be shorter than asked; a grid
+    /// that lost rows scrolls the pick back into view.
+    fn fit(&mut self, ctx: &Ctx) {
+        let before = self.rows(ctx);
+        charmap::fit_height(&mut self.form, ctx.forms().text, ctx.size.1);
+        let rows = self.rows(ctx);
+        self.map.scroll(0, rows);
+        if rows < before {
+            self.map.follow(rows);
+        }
+    }
+
     fn grid(&self, ctx: &Ctx) -> Option<charmap::Layout> {
         charmap::grid_layout(&self.form, &ctx.forms().controls())
     }
@@ -278,6 +290,7 @@ impl App for CharMapWindow {
     }
 
     fn event(&mut self, _win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
+        self.fit(ctx);
         let mut reply = match &ev {
             Event::Key(k) => self.key(k, &ev, ctx),
             Event::Pointer(p) => self.pointer(p, &ev, ctx),
@@ -297,6 +310,7 @@ impl App for CharMapWindow {
     }
 
     fn draw(&mut self, _win: WinId, c: &mut Canvas, ctx: &Ctx) {
+        self.fit(ctx);
         let forms = ctx.forms();
         c.fill_rect(c.bounds(), forms.colors.button_face);
         let p = Paint {

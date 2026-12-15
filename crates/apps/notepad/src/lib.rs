@@ -144,6 +144,11 @@ struct Notepad {
     /// dialog, so the keyboard goes back there when the box closes. A box raised by another box's
     /// answer covers what that box covered.
     event_win: WinId,
+    /// The window `Ctx` is aimed at in the event or draw being handled.
+    aimed: WinId,
+    /// The main window's client size as of its last event or draw: a dialog's event lays the text
+    /// out in it, as its `Ctx` holds the dialog's size.
+    main_size: Option<(i32, i32)>,
     app_icon: Option<Canvas>,
     warn_icon: Option<Canvas>,
     pending: Pending,
@@ -270,6 +275,8 @@ impl Notepad {
             focused: false,
             find_focused: None,
             event_win: MAIN,
+            aimed: MAIN,
+            main_size: None,
             app_icon: None,
             warn_icon: None,
             pending: Pending::default(),
@@ -474,6 +481,7 @@ impl App for Notepad {
     }
 
     fn event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
+        self.aim(win, ctx);
         self.dialog_text = ctx.text.clone();
         self.prime(ctx);
         // The save into a zip writes the text as it was: no window edits or saves meanwhile.
@@ -587,6 +595,7 @@ impl App for Notepad {
     }
 
     fn draw(&mut self, win: WinId, c: &mut Canvas, ctx: &Ctx) {
+        self.aim(win, ctx);
         self.dialog_text = ctx.text.clone();
         self.follow(ctx);
         let cs = &ctx.theme.colors;
@@ -733,6 +742,7 @@ impl Extended for Notepad {
     }
 
     fn access(&mut self, win: WinId, tree: &mut Tree, ctx: &Ctx) {
+        self.aim(win, ctx);
         self.follow(ctx);
         let dt = &self.dialog_text;
         let (forms, fpx) = (&self.forms, self.forms.fonts.size_px);
