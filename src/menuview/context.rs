@@ -234,7 +234,10 @@ impl State {
             }
             WindowMenuRow::OpenHere => self.toggle_open_here(w),
             WindowMenuRow::MiniView => crate::miniview::toggle(self, w),
-            WindowMenuRow::Close => self.close(w),
+            WindowMenuRow::Close => {
+                self.leave_bar_keys_for(&[w]);
+                self.close(w);
+            }
             WindowMenuRow::AllDesktops => {
                 let on = !self.win(self.home(w)).is_some_and(|h| h.sticky);
                 self.set_all_desktops(w, on);
