@@ -75,7 +75,8 @@ pub fn open(state: &mut State) {
     let Some(output) = (state.output_at(p.x, p.y)).or_else(|| state.console_primary()) else {
         return;
     };
-    let model = Security::new(state.config.interface, greyed(state));
+    let mut model = Security::new(state.config.interface, greyed(state));
+    model.underlined = state.key_input.last_key_input;
     let mut covers = Vec::new();
     for o in crate::logonview::shown_outputs(state) {
         let b = state.layout_box(Some(&o));
@@ -229,6 +230,7 @@ pub fn key(state: &mut State, sym: u32, mods: u32) {
         keys::KEY_ISO_Left_Tab => Key::Tab { back: true },
         keys::KEY_Return | keys::KEY_KP_Enter | keys::KEY_space => Key::Enter,
         keys::KEY_Escape => Key::Escape,
+        keys::KEY_Alt_L | keys::KEY_Alt_R => Key::Alt,
         _ if mods & !(keys::MOD_ALT | keys::MOD_SHIFT) != 0 => return,
         _ => match char::from_u32(sym).filter(char::is_ascii_alphanumeric) {
             Some(c) => Key::Letter(c),

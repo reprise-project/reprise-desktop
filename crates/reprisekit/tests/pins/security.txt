@@ -1,3 +1,5 @@
+classic keys @1 c68e085560d6ffe7
+classic keys @2 bede2881a9715c3c
 classic rest @1 830444ab0743040b
 classic rest @2 ccc7957b301bb81c
 classic lit @1 968c068e8a9a14eb
@@ -8,6 +10,8 @@ classic cancel @1 d0651e81ba4e91ab
 classic cancel @2 c8c566a39f484a1c
 classic power @1 27bff19ef0f6859b
 classic power @2 77c4c8c64abd33fc
+blue keys @1 a9c805de69827902
+blue keys @2 82bc5ce21762dc46
 blue rest @1 b1ca432291b9dd82
 blue rest @2 8552d1adef580e02
 blue lit @1 9644d8c5bfb2a26b
@@ -18,6 +22,8 @@ blue cancel @1 19edc750e6d10e30
 blue cancel @2 1206f69ded300002
 blue power @1 04b334b5520f4c0b
 blue power @2 0eb4acc61d1542b6
+glass keys @1 2a189c2025c34c42
+glass keys @2 a0b1a8de74dd8756
 glass rest @1 c860b4bbc7724b39
 glass rest @2 17c7588277b16b8f
 glass lit @1 fa5ca4b9e490f278
@@ -28,6 +34,8 @@ glass cancel @1 43fd8b85c4ba523d
 glass cancel @2 451f02847f5d20d3
 glass power @1 c995aa083d597a62
 glass power @2 f19128eabadacb58
+onyx keys @1 2a189c2025c34c42
+onyx keys @2 a0b1a8de74dd8756
 onyx rest @1 c860b4bbc7724b39
 onyx rest @2 17c7588277b16b8f
 onyx lit @1 fa5ca4b9e490f278
@@ -38,6 +46,8 @@ onyx cancel @1 43fd8b85c4ba523d
 onyx cancel @2 451f02847f5d20d3
 onyx power @1 c995aa083d597a62
 onyx power @2 f19128eabadacb58
+glass hc-black keys @1 8ed1e9e54b23fdc2
+glass hc-black keys @2 4b89824ccc10c99f
 glass hc-black rest @1 95ef1bec8ec018c7
 glass hc-black rest @2 5e2d09b8ec53325f
 glass hc-black lit @1 29ce25c3322d33df
@@ -48,6 +58,8 @@ glass hc-black cancel @1 47cf3184b0003bb7
 glass hc-black cancel @2 9adf9305c903cd43
 glass hc-black power @1 1a474358b81cb22f
 glass hc-black power @2 5fd0b71ca690190b
+glass hc-white keys @1 35e181603c6a09ba
+glass hc-white keys @2 e0fdbe967268e44b
 glass hc-white rest @1 5dd21aa269ee2dbf
 glass hc-white rest @2 f9a1b35a42abb823
 glass hc-white lit @1 a81394a97223e9df
@@ -58,6 +70,8 @@ glass hc-white cancel @1 d1d53a41dfd6e7e7
 glass hc-white cancel @2 7d4083182342708b
 glass hc-white power @1 dbf770d7bb2ba937
 glass hc-white power @2 23592586b48e05fb
+blue dark keys @1 eaf20e9baa772499
+blue dark keys @2 a704489aced10f11
 blue dark rest @1 5d66555d9867f896
 blue dark rest @2 c7e4b4cb87d309ff
 blue dark lit @1 dc6412786463e981

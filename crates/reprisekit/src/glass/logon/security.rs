@@ -6,8 +6,8 @@
 
 use super::{
     BUTTON_H, BUTTON_MIN_W, BUTTON_PAD, BUTTON_R, EDGE, Face, INK, Ink, LIFT, MARK, MARK_PX,
-    MENU_W, POWER_H, POWER_W, SWITCH_GAP, contrast_power_button, glass_box, label, lit_cell, plain,
-    power_button, ui_px, wordmark,
+    MENU_W, POWER_H, POWER_W, SWITCH_GAP, contrast_power_button, glass_box, keyed_label, label,
+    lit_cell, plain, power_button, ui_px, wordmark,
 };
 use crate::pointer::Interaction;
 use crate::raster::{Canvas, Rect};
@@ -103,14 +103,15 @@ pub fn draw(
         let f = face(m, part);
         match (part, contrast) {
             (Part::Item(i), Some(cs)) => {
-                let words = plain(&i.label());
+                let ink = ink_of(cs, m.live(part), f);
+                let label = i.label();
                 contrast_item(
                     c,
                     text,
                     at(r),
-                    &words,
-                    item_px,
-                    ink_of(cs, m.live(part), f),
+                    (&label, m.underlined),
+                    (item_px, s),
+                    ink,
                     cs,
                 );
             }
@@ -120,7 +121,7 @@ pub fn draw(
                 }
                 let ink = if m.live(part) { INK } else { GREYED_INK };
                 let ink = Ink::haloed(ink);
-                label(c, text, at(r), &plain(&i.label()), item_px, ink, s);
+                keyed_label(c, text, at(r), &i.label(), m.underlined, item_px, ink, s);
             }
             (Part::Cancel, Some(_)) | (Part::PowerMenu, _) => {}
             (Part::Cancel, None) => {
@@ -156,13 +157,13 @@ fn ink_of(cs: &ColorScheme, live: bool, f: Face) -> Option<Color> {
 }
 
 /// An item row in a High Contrast scheme: `ink` on the desktop colour, or with `None` the
-/// highlight bar under the highlight's text.
+/// highlight bar under the highlight's text; the label's access key underlined while `keys`.
 fn contrast_item(
     c: &mut Canvas,
     text: &TextRenderer,
     r: Rect,
-    words: &str,
-    px: u32,
+    (label, keys): (&str, bool),
+    (px, s): (u32, i32),
     ink: Option<Color>,
     cs: &ColorScheme,
 ) {
@@ -170,7 +171,13 @@ fn contrast_item(
         c.fill_rect(r, cs.hilight);
         cs.hilight_text
     });
-    let shown = text.ellipsize(words, r.width, false, px);
+    if keys {
+        let (with, marked) = crate::logon::fitted_label(text, label, r.width, px);
+        with.draw_marked(c, r, &marked, false, ink, Align::Center, px, s);
+        return;
+    }
+    let words = plain(label);
+    let shown = text.ellipsize(&words, r.width, false, px);
     text.pinned(shown.lang)
         .draw(c, r, &shown.text, false, ink, Align::Center, px);
 }

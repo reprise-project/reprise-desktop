@@ -38,6 +38,7 @@ fn a_label_follows_the_text_contrast() {
             r,
             10,
             "Welcome",
+            false,
             15,
             Ink::haloed(ink),
             1,

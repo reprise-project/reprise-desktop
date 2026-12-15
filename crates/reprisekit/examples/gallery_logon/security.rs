@@ -1,6 +1,6 @@
 //! The security page in Classic, Blue, Glass, Onyx and Glass in High Contrast Black at 800x600, at
-//! rest and with Cancel lit, the power button focused and Switch User and Change a password
-//! greyed, written to
+//! rest and with Cancel lit, the power button focused, Switch User and Change a password greyed
+//! and the access keys underlined, written to
 //! `target/reprisekit-gallery-security@<scale>.png`.
 
 use crate::interfaces::{default_wallpaper, theme_with};
@@ -43,6 +43,7 @@ pub fn render(scale: i32) -> Canvas {
         let mut lit = Security::new(*i, vec![Item::SwitchUser, Item::Password]);
         lit.hover(Some(Part::Cancel));
         lit.focus = Part::Power;
+        lit.underlined = true;
         for (row, m) in [rest, lit].iter().enumerate() {
             let l = security_layout(m, &theme, &text, OUTPUT);
             let (w, h) = (
