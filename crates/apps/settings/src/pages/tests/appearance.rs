@@ -1939,33 +1939,77 @@ fn glass_picks_a_high_contrast_scheme_and_greys_the_glass_rows() {
     assert_eq!(appearancepage::glass(&brick).contrast, None);
 }
 
+/// The Appearance page's Tab stops from Interface down, short of the sheet's buttons.
+fn appearance_tab_order(s: &mut PropSheet) -> Vec<&'static str> {
+    let form = &mut s.pages[Page::Appearance.index()];
+    form.focus_id("interface");
+    let mut order = vec!["interface"];
+    while form.tab_no_wrap(false) {
+        order.push(form.items[form.focus().unwrap()].id);
+    }
+    order.retain(|id| {
+        ![
+            propsheet::OK,
+            propsheet::CANCEL,
+            propsheet::APPLY,
+            propsheet::RESTORE,
+        ]
+        .contains(id)
+    });
+    order
+}
+
 #[test]
-fn glass_tabs_down_the_page_to_the_high_contrast_palette_last_and_alt_p_reaches_it() {
-    let p = Page::Appearance;
+fn appearance_tabs_in_reading_order_in_every_interface() {
+    for interface in ["classic", "blue", "glass"] {
+        let mut s = with(&Settings {
+            interface: interface.into(),
+            mode: "hours".into(),
+            glass_transparency: true,
+            ..Settings::default()
+        });
+        let order = appearance_tab_order(&mut s);
+        let at: Vec<(i32, i32)> = (order.iter())
+            .map(|id| rect(&s, Page::Appearance, id))
+            .map(|r| (r.y, r.x))
+            .collect();
+        assert!(
+            at.is_sorted(),
+            "{interface}: Tab goes top to bottom, left to right in a row: {order:?} at {at:?}"
+        );
+    }
+}
+
+#[test]
+fn glass_tabs_row_by_row_to_the_high_contrast_palette_last_and_alt_p_reaches_it() {
     let mut s = with(&Settings {
         interface: "glass".into(),
         mode: "hours".into(),
         glass_transparency: true,
         ..Settings::default()
     });
-    let form = &mut s.pages[p.index()];
-    form.focus_id("interface");
-    let mut order = vec!["interface"];
-    while form.tab_no_wrap(false) {
-        order.push(form.items[form.focus().unwrap()].id);
-    }
-    order.retain(|id| ![propsheet::OK, propsheet::CANCEL, propsheet::APPLY].contains(id));
     assert_eq!(
-        order.last(),
-        Some(&appearancepage::CONTRAST),
-        "the palette is the page's last stop: {order:?}"
+        appearance_tab_order(&mut s),
+        [
+            "interface",
+            "mode",
+            appearancepage::GLASS_COLOR,
+            "glass_style",
+            "glass_intensity",
+            "glass_material",
+            "glass_frame",
+            "glass_blur",
+            "glass_transparency",
+            "glass_streaks",
+            "glass_fast_drag",
+            "dark_from",
+            "dark_to",
+            "glass_blur_frames",
+            "glass_opaque_max",
+            appearancepage::CONTRAST,
+        ]
     );
-    let style = order.iter().position(|id| *id == "glass_style").unwrap();
-    assert_eq!(
-        order[..style],
-        ["interface", appearancepage::GLASS_COLOR, "mode"],
-        "Style follows Mode"
-    );
+    let form = &mut s.pages[Page::Appearance.index()];
     form.focus_id("interface");
     form.key(form::Key::Access('p'));
     assert_eq!(
