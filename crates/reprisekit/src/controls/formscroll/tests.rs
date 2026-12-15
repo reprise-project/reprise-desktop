@@ -241,6 +241,20 @@ fn the_focused_control_scrolls_into_view() {
 }
 
 #[test]
+fn scroll_to_moves_the_controls_to_an_offset_held_to_the_range() {
+    let (mut f, mut fs) = fitted(&classic(), 100, (200, 141), as_built);
+    let (check, ok) = (rect(&f, "check"), rect(&f, "ok"));
+    assert!(fs.scroll_to(&mut f, (0, 20)));
+    assert_eq!((fs.offset(), rect(&f, "check").y), ((0, 20), check.y - 20));
+    assert!(!fs.scroll_to(&mut f, (0, 20)), "already there");
+    fs.scroll_to(&mut f, (50, 1000));
+    let range = fs.frame(&f).range();
+    assert_eq!(fs.offset(), (range.0.min(50), range.1));
+    assert_eq!(rect(&f, "check").y, check.y - range.1);
+    assert_eq!(rect(&f, "ok"), ok, "a kept button stays");
+}
+
+#[test]
 fn a_press_that_moved_the_focus_shows_it_once_released() {
     let (mut f, mut fs) = fitted(&classic(), 100, (200, 141), as_built);
     f.focus_id("check");
