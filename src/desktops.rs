@@ -211,7 +211,8 @@ impl State {
     }
 
     /// `switch_desktop`, which only the user's acts reach (a key, the pager, a swipe, a workspace
-    /// client): a turn ([`crate::activation::Turns`]) when the keyboard moves to another window.
+    /// client, an X11 pager): a turn ([`crate::activation::Turns`]) when the keyboard moves to
+    /// another window.
     pub fn switch_desktop_as(&mut self, n: usize, animate: bool) {
         let shown = self.hold_taskbars(|s| {
             let before = s.focused;

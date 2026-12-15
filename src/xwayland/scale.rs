@@ -287,7 +287,10 @@ mod tests {
         wrapper::ConnectionExt as _,
     };
 
-    use crate::harness::{Harness, x11::X11Client};
+    use crate::harness::{
+        Harness,
+        x11::{X11Client, x_answer, x_once},
+    };
 
     /// A harness with one 2048x1536 output at scale 2 (1024x768 in the layout) and
     /// `xwayland_native_scale` set to `on`.
@@ -298,39 +301,6 @@ mod tests {
         out.change_current_state(None, None, Some(Scale::Integer(2)), None);
         h.state.update_layout();
         h
-    }
-
-    /// `ask`'s answer from the X server once it is `want`, turning the loop between asks; the last
-    /// answer after [`crate::harness::CEILING`].
-    fn x_answer<T: PartialEq + Send>(
-        h: &mut Harness,
-        x: &X11Client,
-        want: &T,
-        ask: impl Fn(&RustConnection) -> T + Sync,
-    ) -> T {
-        let end = std::time::Instant::now() + crate::harness::CEILING;
-        loop {
-            let got = x_once(h, x, &ask);
-            if &got == want || std::time::Instant::now() >= end {
-                return got;
-            }
-            h.run_for(20);
-        }
-    }
-
-    /// `ask`'s answer from the X server, turning the loop while it waits.
-    fn x_once<T: Send>(
-        h: &mut Harness,
-        x: &X11Client,
-        ask: impl Fn(&RustConnection) -> T + Sync,
-    ) -> T {
-        std::thread::scope(|s| {
-            let asking = s.spawn(|| ask(x.conn()));
-            while !asking.is_finished() {
-                h.run_for(5);
-            }
-            asking.join().expect("the X reply")
-        })
     }
 
     /// The X window under Reprise window `w`.
