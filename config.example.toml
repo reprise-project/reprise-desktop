@@ -97,8 +97,9 @@ theme = "hicolor"            # freedesktop icon theme for menus, taskbar, captio
 #                            # (Reprise's file dialog and dark scheme; a running Qt
 #                            # program keeps the light or dark it started in);
 #                            # "reprise" is qt6ct or qt5ct with Fusion in the look's
-#                            # colours, which running programs follow, and the icon
-#                            # theme GTK gets (needs one of them; Reprise writes qt6ct.conf
+#                            # colours, which running programs follow, the icon
+#                            # theme GTK gets and Reprise's file dialog through the portal
+#                            # (needs one of them; Reprise writes qt6ct.conf
 #                            # and qt5ct.conf only when they are absent or its own)
 #                            # Above 100% text size the same programs get QT_FONT_DPI at the
 #                            # text size (Qt 6 under Wayland draws the whole program that
