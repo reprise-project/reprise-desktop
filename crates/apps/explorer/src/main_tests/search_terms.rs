@@ -116,3 +116,33 @@ fn the_terms_list_shows_in_the_empty_field_and_types_a_term_by_keyboard_alone() 
     key(&mut ex, keysym::TAB, &mut ctx);
     assert!(!ex.terms.list.is_open(), "the field let go of the keyboard");
 }
+
+#[test]
+fn one_escape_in_the_empty_field_leaves_it_with_the_list_showing() {
+    let mut ctx = test_ctx();
+    let (_dir, mut ex) = fixture(&mut ctx);
+    ex.event(crate::MAIN, Event::Focus(true), &mut ctx);
+    ex.run(Command::SearchFocus, &mut ctx);
+    ex.event(crate::MAIN, Event::Blink, &mut ctx);
+    assert!(ex.terms.list.is_open());
+    ex.event(crate::MAIN, Event::Key(key_in(keysym::ESCAPE)), &mut ctx);
+    assert_eq!(ex.focus, Focus::View, "the file list has the keyboard");
+    assert!(!ex.terms.list.is_open());
+}
+
+#[test]
+fn the_terms_list_widens_with_the_text_size() {
+    let mut ctx = test_ctx();
+    let (_dir, mut ex) = fixture(&mut ctx);
+    ex.event(crate::MAIN, Event::Focus(true), &mut ctx);
+    ex.run(Command::SearchFocus, &mut ctx);
+    ex.event(crate::MAIN, Event::Blink, &mut ctx);
+    let width = ex.terms.list.min_width;
+    assert!(width > 0);
+    ctx.theme.fonts.size_px *= 2;
+    ex.event(crate::MAIN, Event::Blink, &mut ctx);
+    assert!(
+        ex.terms.list.min_width > width,
+        "measured again at the new size"
+    );
+}

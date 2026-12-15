@@ -401,12 +401,20 @@ impl Explorer {
     }
 
     /// The terms list follows the Search field: it shows while the field takes the keyboard, as
-    /// wide as its rows need. Whether it changed.
+    /// wide as its rows need, measured again only when its rows or the fonts change. Whether it
+    /// changed.
     pub(crate) fn follow_terms(&mut self, ctx: &Ctx) -> bool {
         let focused = self.keyboard && self.focus == Focus::Search;
         let changed = self.terms.follow(focused, self.navrow.search.text());
-        let (row_h, px) = (ctx.theme.controls().combo_row, ctx.theme.fonts.size_px);
-        let need = droplist::rows_need(&self.terms.list, row_h, &ctx.text, px);
+        let (row_h, fonts) = (ctx.theme.controls().combo_row, &ctx.theme.fonts);
+        let rows = self.terms.list.rows();
+        if (self.terms_measured.as_ref())
+            .is_some_and(|(r, h, f)| r == rows && *h == row_h && f == fonts)
+        {
+            return changed;
+        }
+        self.terms_measured = Some((rows.to_vec(), row_h, fonts.clone()));
+        let need = droplist::rows_need(&self.terms.list, row_h, &ctx.text, fonts.size_px);
         changed | (std::mem::replace(&mut self.terms.list.min_width, need) != need)
     }
 
