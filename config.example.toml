@@ -822,7 +822,9 @@ suspend_after = 0            # run [power] standby
 
 # [windows]
 # remember = true            # an app's next window opens where its last one closed (size, place,
-#                            # screen, maximized); its further windows cascade from it. Each set
+#                            # screen, maximized); its further windows cascade from it. Started
+#                            # from another screen's Start menu, taskbar or desktop, it opens on
+#                            # that screen at the same place, kept inside its work area. Each set
 #                            # of connected screens keeps its own places, in
 #                            # $XDG_STATE_HOME/reprise/windows.toml; a place whose title bar is
 #                            # off every screen opens at the default place. The size kept is the

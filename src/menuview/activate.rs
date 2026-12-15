@@ -178,11 +178,7 @@ impl State {
         let mut wins: Vec<WindowId> = self
             .task_windows()
             .into_iter()
-            .filter(|&w| {
-                self.win(w).is_some_and(|x| {
-                    !x.hidden() && self.output_at(x.x as f64 + 1.0, x.y as f64 + 1.0) == out
-                })
-            })
+            .filter(|&w| self.win(w).is_some_and(|x| !x.hidden()) && self.fit_output(w) == out)
             .collect();
         wins.sort_by_key(|w| self.focus_order.iter().position(|f| f == w));
         let undo = match cmd {
@@ -833,6 +829,29 @@ mod tests {
         assert_eq!(row(&mut h), None, "another desktop");
         h.state.switch_desktop(0);
         assert_eq!(row(&mut h), Some(Undo::Cascade));
+    }
+
+    #[test]
+    fn a_cascade_takes_a_straddling_window_on_the_screen_it_mostly_lies_on() {
+        let mut h = Harness::new();
+        h.output("TEST-1", 1024, 768);
+        h.output("TEST-2", 800, 600);
+        let mut c = h.connect();
+        let t = h.map_toplevel(&mut c, "test.a", 300, 200);
+        h.roundtrip(&mut c);
+        h.state.move_to(t.id, 1024 - 60, 100);
+        h.roundtrip(&mut c);
+        h.pointer_to(500.0, 400.0);
+        command(&mut h, &mut c, TaskbarCommand::Cascade);
+        assert_eq!(at(&h, t), Some((964, 100)), "TEST-1's cascade leaves it");
+        assert!(h.state.arranged.is_none(), "TEST-1's cascade has no window");
+        h.pointer_to(1400.0, 300.0);
+        command(&mut h, &mut c, TaskbarCommand::Cascade);
+        let x = at(&h, t).map(|(x, _)| x);
+        assert!(
+            x.is_some_and(|x| x >= 1024),
+            "TEST-2's cascade takes it, at {x:?}"
+        );
     }
 
     #[test]

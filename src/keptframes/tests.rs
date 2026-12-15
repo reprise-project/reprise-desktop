@@ -464,13 +464,18 @@ fn twin_monitors_have_one_id_wherever_it_is_asked() {
 
 /// Keeps a frame for `APP` at (`x`, `y`) on the monitor on connector `output`.
 fn keep(h: &mut Harness, output: &str, x: i32, y: i32) {
+    keep_for(h, APP, output, x, y);
+}
+
+/// [`keep`] for `app`.
+fn keep_for(h: &mut Harness, app: &str, output: &str, x: i32, y: i32) {
     let set = h.state.output_set();
     let monitor = (h.state.monitors().into_iter())
         .find_map(|(o, id)| (o.name() == output).then_some(id))
         .unwrap_or_else(|| output.into());
     h.state.wm.kept.store(
         &set,
-        APP,
+        app,
         Remembered {
             output: monitor,
             x,
@@ -515,6 +520,84 @@ fn a_kept_place_with_its_title_bar_on_screen_moves_inside_the_work_area() {
     let r = frame_of(&h, t);
     let area = h.state.usable_area(h.state.scene.outputs().first());
     assert_eq!((r.x, r.y), (area.right() - 500, area.bottom() - 400));
+}
+
+/// `APP` started from a click on `output`'s screen as process `pid`, its first window mapped.
+fn launch_on(
+    h: &mut Harness,
+    output: &smithay::output::Output,
+    pid: i32,
+) -> (TestClient, Toplevel) {
+    let b = h.state.layout_box(Some(output));
+    h.pointer_to(f64::from(b.x + 300), f64::from(b.y + 300));
+    crate::spawn::record_as(pid);
+    let launch = h.state.new_launch();
+    assert_eq!(launch.output, Some(output.name()));
+    assert!(crate::spawn::spawn("true", &h.state.env, Some(&launch)));
+    let mut started = h.connect_as(pid);
+    let t = h.map_toplevel(&mut started, APP, 300, 200);
+    h.roundtrip(&mut started);
+    (started, t)
+}
+
+#[test]
+fn a_program_started_on_another_screen_opens_there_at_its_kept_place_and_size() {
+    const PID: i32 = i32::MAX - 4101;
+    let mut h = one_screen();
+    let one = h.state.scene.outputs()[0].clone();
+    let two = h.output("TEST-2", 1280, 1024);
+    let (a, b) = (
+        h.state.layout_box(Some(&one)),
+        h.state.layout_box(Some(&two)),
+    );
+    keep(&mut h, "TEST-2", 600, 500);
+    let (mut c, t) = launch_on(&mut h, &one, PID);
+    let r = frame_of(&h, t);
+    assert_eq!(
+        (r.x, r.y),
+        (a.x + 600, a.y + 500),
+        "TEST-2's place on TEST-1"
+    );
+    assert_eq!(asked(&h, t), (500, 400), "at the kept size");
+    close(&mut h, &mut c, t);
+    keep(&mut h, "TEST-2", 600, 500);
+    let (mut c, t) = launch_on(&mut h, &two, PID);
+    let r = frame_of(&h, t);
+    assert_eq!((r.x, r.y), (b.x + 600, b.y + 500), "kept on TEST-2");
+    close(&mut h, &mut c, t);
+    keep(&mut h, "TEST-1", 1700, 300);
+    let (_c, t) = launch_on(&mut h, &two, PID);
+    let r = frame_of(&h, t);
+    let area = h.state.usable_area(Some(&two));
+    assert_eq!(
+        (r.x, r.y),
+        (area.right() - 500, b.y + 300),
+        "moved inside TEST-2's work area"
+    );
+}
+
+#[test]
+fn a_start_handed_to_a_running_program_opens_its_window_on_the_starts_screen() {
+    const HANDED: &str = "org.example.Handed";
+    let mut h = one_screen();
+    let one = h.state.scene.outputs()[0].clone();
+    let two = h.output("TEST-2", 1280, 1024);
+    let entry = "[Desktop Entry]\nType=Application\nName=Handed\nExec=true\nDBusActivatable=true\n";
+    let id: reprisefs::apps::DesktopId = format!("{HANDED}.desktop").parse().unwrap();
+    let entry = reprisefs::apps::parse_desktop(entry, &id).expect("an entry");
+    h.state.app_index = vec![entry.clone()];
+    keep_for(&mut h, HANDED, "TEST-2", 600, 500);
+    h.pointer_to(300.0, 300.0);
+    crate::spawn::record();
+    h.state.launch_entry(&entry);
+    h.pointer_to(f64::from(h.state.layout_box(Some(&two)).x + 300), 300.0);
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, HANDED, 300, 200);
+    let a = h.state.layout_box(Some(&one));
+    assert_eq!(
+        (frame_of(&h, t).x, frame_of(&h, t).y),
+        (a.x + 600, a.y + 500)
+    );
 }
 
 #[test]

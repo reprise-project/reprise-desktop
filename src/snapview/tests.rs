@@ -2707,6 +2707,73 @@ fn snap_assist_offers_only_the_right_quarter_left_free_by_a_left_half() {
     );
 }
 
+#[test]
+fn a_caption_drag_under_snap_assist_closes_it_and_moves_the_window() {
+    let text = "[effects]\nreduce_motion = true\n";
+    let mut h = crate::harness::Harness::with_config(crate::config::Config::parse(text).unwrap());
+    h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let b = h.map_toplevel(&mut c, "test.b", 300, 200).id;
+    h.state.move_to(b, 100, 100);
+    let a = h.map_toplevel(&mut c, "test.a", 300, 200).id;
+    h.state.move_to(a, 400, 300);
+    for (end, snapped) in [((1022.0, 2.0), 512), ((1022.0, 400.0), 512)] {
+        caption_drag(&mut h, &mut c, a, &[(700.0, 300.0), end]);
+        let r = h.state.win(a).expect("window").frame_rect();
+        assert_eq!(r.width, snapped, "a snaps to the right at {end:?}");
+        assert!(h.state.snap_assist_open(), "snap assist offers b");
+        caption_drag(&mut h, &mut c, a, &[(600.0, 400.0), (500.0, 400.0)]);
+        assert!(!h.state.snap_assist_open(), "the press closes snap assist");
+        let w = h.state.win(a).expect("window");
+        assert!(w.snapped.is_none(), "the drag takes a out of its zone");
+        assert_ne!(w.frame_rect(), r, "and moves it");
+    }
+}
+
+#[test]
+fn a_press_in_a_window_under_snap_assist_closes_it_and_reaches_the_program() {
+    let text = "[effects]\nreduce_motion = true\n";
+    let mut h = crate::harness::Harness::with_config(crate::config::Config::parse(text).unwrap());
+    h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let b = h.map_toplevel(&mut c, "test.b", 300, 200).id;
+    h.state.move_to(b, 100, 100);
+    let t = h.map_toplevel(&mut c, "test.a", 300, 200);
+    let a = t.id;
+    h.state.move_to(a, 400, 300);
+    caption_drag(&mut h, &mut c, a, &[(700.0, 300.0), (1022.0, 400.0)]);
+    let r = h.state.win(a).expect("window").frame_rect();
+    assert!(h.state.snap_assist_open(), "snap assist offers b");
+    c.side.buttons.clear();
+    h.pointer_to(f64::from(r.x + r.width / 2), f64::from(r.y + r.height / 2));
+    h.button(crate::harness::LEFT, true);
+    h.roundtrip(&mut c);
+    assert!(!h.state.snap_assist_open(), "the press closes snap assist");
+    assert_eq!(
+        c.side.buttons,
+        [(crate::harness::LEFT, true)],
+        "a hears the press"
+    );
+    let seat = c.seat().clone();
+    c.side.shells[t.shell]
+        .toplevel
+        ._move(&seat, c.side.button_serial);
+    h.roundtrip(&mut c);
+    for (x, y) in [(600.0, 400.0), (500.0, 400.0)] {
+        h.pointer_to(x, y);
+        h.roundtrip(&mut c);
+        h.state.settle_moves();
+    }
+    h.button(crate::harness::LEFT, false);
+    h.roundtrip(&mut c);
+    let w = h.state.win(a).expect("window");
+    assert!(
+        w.snapped.is_none(),
+        "the program's own move takes a out of its zone"
+    );
+    assert_ne!(w.frame_rect(), r, "and moves it");
+}
+
 /// Over a half (`a`, its split moved right), with quarters made by a corner drop holding `b` and
 /// `c` until `c` floats again: snap assist offers no quarter the half fills, and Super+Right takes
 /// the floating `c` to the right half beside `a`'s split.
