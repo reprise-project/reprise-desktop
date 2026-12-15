@@ -16,6 +16,7 @@ fn facts(place: BarPlace, picked: Picked) -> BarFacts {
         place,
         picked,
         can_connect: true,
+        can_extract: true,
         slide_show: false,
     }
 }
@@ -129,6 +130,39 @@ fn a_file_selected_offers_open_with_its_drop() {
             "New folder"
         ]
     );
+}
+
+#[test]
+fn extract_all_files_is_dropped_without_bsdtar() {
+    let no_bsdtar = |place, picked| {
+        runs(&BarFacts {
+            can_extract: false,
+            ..facts(place, picked)
+        })
+    };
+    let archive = Picked::File {
+        image: false,
+        archive: true,
+        print: false,
+    };
+    for (place, picked) in [
+        (BarPlace::Folder, archive),
+        (BarPlace::Folder, Picked::Several { archives: true }),
+        (BarPlace::Archive, Picked::Nothing),
+    ] {
+        assert!(
+            runs(&facts(place, picked))
+                .iter()
+                .any(|(_, c)| *c == Command::ExtractAll),
+            "{place:?} {picked:?} with bsdtar: Extract all files"
+        );
+        assert!(
+            !no_bsdtar(place, picked)
+                .iter()
+                .any(|(_, c)| *c == Command::ExtractAll),
+            "{place:?} {picked:?} without bsdtar: no Extract all files"
+        );
+    }
 }
 
 #[test]
