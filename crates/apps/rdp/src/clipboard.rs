@@ -4,7 +4,7 @@
 use crate::wlclip;
 use image::codecs::bmp::BmpDecoder;
 use image::codecs::png::PngDecoder;
-use image::{DynamicImage, ImageDecoder, ImageFormat};
+use image::{DynamicImage, ImageDecoder, ImageFormat, RgbImage};
 use ironrdp_cliprdr::backend::{ClipboardMessage, CliprdrBackend, CliprdrBackendFactory};
 use ironrdp_cliprdr::pdu::{
     ClipboardFormat, ClipboardFormatId, ClipboardFormatName, ClipboardGeneralCapabilityFlags,
@@ -546,17 +546,68 @@ fn fits(w: u32, h: u32) -> Result<(), String> {
 }
 
 fn dib_to_png(dib: &[u8]) -> Result<Vec<u8>, String> {
-    let decoder =
-        BmpDecoder::new_without_file_header(Cursor::new(dib)).map_err(|e| e.to_string())?;
-    let (w, h) = decoder.dimensions();
-    fits(w, h)?;
-    let picture = DynamicImage::from_decoder(decoder).map_err(|e| e.to_string())?;
+    let picture = match deep_dib(dib)? {
+        Some(picture) => picture,
+        None => {
+            let decoder =
+                BmpDecoder::new_without_file_header(Cursor::new(dib)).map_err(|e| e.to_string())?;
+            let (w, h) = decoder.dimensions();
+            fits(w, h)?;
+            DynamicImage::from_decoder(decoder).map_err(|e| e.to_string())?
+        }
+    };
     let mut png = Vec::new();
     (picture.write_to(&mut Cursor::new(&mut png), ImageFormat::Png)).map_err(|e| e.to_string())?;
     Ok(png)
 }
 
+/// A 48 or 64 bpp DIB, which the BMP decoder refuses, as 8-bit RGB; `None` for any other depth.
+/// Each pixel is B, G, R (and a fourth channel, ignored like a 32 bpp DIB's) at 16 bits, kept as
+/// its high byte. The 16-bit channels are big-endian, as FreeRDP writes them: it copies a 16-bit
+/// PNG's samples into the DIB unswapped.
+fn deep_dib(dib: &[u8]) -> Result<Option<DynamicImage>, String> {
+    let bpp = match dib.get(14..16).map(|b| u16::from_le_bytes([b[0], b[1]])) {
+        Some(bpp @ (48 | 64)) => usize::from(bpp),
+        _ => return Ok(None),
+    };
+    let field = |at: usize| {
+        (dib.get(at..at + 4)
+            .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])))
+        .ok_or("the picture's header is cut short")
+    };
+    let header = field(0)? as usize;
+    let (width, height) = (field(4)? as i32, field(8)? as i32);
+    let compression = field(16)?;
+    let colours = field(32)? as usize;
+    if header < BITMAPINFOHEADER as usize || compression != BI_RGB {
+        return Err(format!(
+            "a {bpp} bpp picture with a {header}-byte header and compression {compression}"
+        ));
+    }
+    if width <= 0 || height == 0 {
+        return Err(format!("a {width}x{height} picture"));
+    }
+    let (w, h) = (width.unsigned_abs(), height.unsigned_abs());
+    fits(w, h)?;
+    let (step, cols, rows) = (bpp / 8, w as usize, h as usize);
+    let stride = (cols * step).next_multiple_of(4);
+    let body = (header.checked_add(colours.saturating_mul(4)))
+        .and_then(|start| dib.get(start..))
+        .filter(|body| body.len() / stride >= rows)
+        .ok_or("the picture's pixels are cut short")?;
+    let mut rgb = Vec::with_capacity(cols * rows * 3);
+    for y in 0..rows {
+        let row = if height < 0 { y } else { rows - 1 - y };
+        for p in body[row * stride..][..cols * step].chunks_exact(step) {
+            rgb.extend([p[4], p[2], p[0]]);
+        }
+    }
+    let picture = RgbImage::from_raw(w, h, rgb).expect("w * h * 3 bytes");
+    Ok(Some(DynamicImage::ImageRgb8(picture)))
+}
+
 const BITMAPINFOHEADER: u32 = 40;
+const BI_RGB: u32 = 0;
 /// 72 dpi.
 const PIXELS_PER_METRE: i32 = 2835;
 
@@ -575,7 +626,7 @@ fn png_to_dib(png: &[u8]) -> Result<Vec<u8>, String> {
     dib.extend((h as i32).to_le_bytes());
     dib.extend(1u16.to_le_bytes());
     dib.extend(32u16.to_le_bytes());
-    dib.extend(0u32.to_le_bytes());
+    dib.extend(BI_RGB.to_le_bytes());
     dib.extend(size.to_le_bytes());
     dib.extend(PIXELS_PER_METRE.to_le_bytes());
     dib.extend(PIXELS_PER_METRE.to_le_bytes());
@@ -964,19 +1015,93 @@ mod tests {
 
     #[test]
     fn a_dib_too_big_for_its_body_is_refused_before_decoding() {
-        let mut d = Vec::new();
-        d.extend(40u32.to_le_bytes());
-        d.extend(5000i32.to_le_bytes());
-        d.extend(5000i32.to_le_bytes());
-        d.extend(1u16.to_le_bytes());
-        d.extend(32u16.to_le_bytes());
-        d.extend([0u8; 24]);
-        d.extend([0u8; 16]);
-        let e = Kind::Dib.to_desktop(&d).unwrap_err();
-        assert_eq!(
-            e, "a 5000x5000 picture is over 64 MiB",
-            "the size check comes before the pixels are allocated"
-        );
+        for bpp in [32u16, 48, 64] {
+            let mut d = Vec::new();
+            d.extend(40u32.to_le_bytes());
+            d.extend(5000i32.to_le_bytes());
+            d.extend(5000i32.to_le_bytes());
+            d.extend(1u16.to_le_bytes());
+            d.extend(bpp.to_le_bytes());
+            d.extend([0u8; 24]);
+            d.extend([0u8; 16]);
+            let e = Kind::Dib.to_desktop(&d).unwrap_err();
+            assert_eq!(
+                e, "a 5000x5000 picture is over 64 MiB",
+                "{bpp} bpp: the size check comes before the pixels are allocated"
+            );
+        }
+    }
+
+    #[test]
+    fn a_dib_with_16_bits_per_channel_pastes_as_the_high_byte_of_each() {
+        let top: [[u16; 3]; 3] = [
+            [0xFF00, 0x00FF, 0x8000],
+            [0x1234, 0xABCD, 0x0001],
+            [0xFFFF, 0x0000, 0x7F80],
+        ];
+        let bottom: [[u16; 3]; 3] = [
+            [0x0000, 0xFFFF, 0xC0C0],
+            [0x4000, 0x8080, 0xFE01],
+            [0x0102, 0x0304, 0x0506],
+        ];
+        let expected: Vec<u8> = (top.iter().chain(&bottom))
+            .flat_map(|&[r, g, b]| [(r >> 8) as u8, (g >> 8) as u8, (b >> 8) as u8, 255])
+            .collect();
+        for bpp in [48u16, 64] {
+            for top_down in [false, true] {
+                let mut d = Vec::new();
+                d.extend(40u32.to_le_bytes());
+                d.extend(3i32.to_le_bytes());
+                d.extend((if top_down { -2i32 } else { 2 }).to_le_bytes());
+                d.extend(1u16.to_le_bytes());
+                d.extend(bpp.to_le_bytes());
+                d.extend([0u8; 24]);
+                let rows = if top_down {
+                    [top, bottom]
+                } else {
+                    [bottom, top]
+                };
+                for row in rows {
+                    let start = d.len();
+                    for [r, g, b] in row {
+                        for c in [b, g, r] {
+                            d.extend(c.to_be_bytes());
+                        }
+                        if bpp == 64 {
+                            d.extend(0x1234u16.to_be_bytes());
+                        }
+                    }
+                    d.resize(start + (3 * usize::from(bpp) / 8).next_multiple_of(4), 0);
+                }
+                let png = Kind::Dib.to_desktop(&d).unwrap();
+                assert_eq!(
+                    rgba_of_png(&png),
+                    expected,
+                    "{bpp} bpp, top-down {top_down}: each channel's high byte, top row first, \
+                     opaque"
+                );
+                d.pop();
+                assert_eq!(
+                    Kind::Dib.to_desktop(&d).unwrap_err(),
+                    "the picture's pixels are cut short",
+                    "{bpp} bpp, top-down {top_down}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_client_picture_offered_as_png_and_dib_is_asked_for_as_png() {
+        let (mut c, mut d, mut rx) = session();
+        let formats = [
+            ClipboardFormat::new(ClipboardFormatId::CF_DIB),
+            named(0xC0B1, "PNG"),
+        ];
+        c.client_copied(&formats, &mut d);
+        c.desktop_pastes("image/png", 1, &mut d);
+        assert_eq!(asked(&mut rx), [0xC0B1]);
+        c.client_sent(Some(b"png".to_vec()), &mut d);
+        assert_eq!(d.delivered, [(1, Kind::Png, Some(b"png".to_vec()))]);
     }
 
     #[test]
