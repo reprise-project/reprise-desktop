@@ -392,6 +392,37 @@ fn the_file_list_greys_its_selection_while_it_lacks_the_keyboard() {
     assert_eq!(lit(&d), 0, "grey again once File name takes the keyboard");
 }
 
+/// The file list greys its selection while the dialog's window lacks the keyboard, even with the
+/// list holding the dialog's keyboard, and fills it again once the window takes the keyboard back.
+#[test]
+fn the_file_list_greys_its_selection_while_its_window_lacks_the_keyboard() {
+    let t = text();
+    let cs = ColorScheme::default();
+    let lit = |d: &FileDlg| {
+        let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
+        d.draw(&mut c, &t, &classic_paint(&cs, 1), R, 11);
+        let r = d.layout(&t, 11, R, &d.drawn.0.get()).shell.frame;
+        (r.y..r.bottom())
+            .flat_map(|y| (r.x..r.right()).map(move |x| (x, y)))
+            .filter(|&(x, y)| c.get(x, y) == cs.hilight.argb())
+            .count()
+    };
+    let mut d = sample();
+    d.set_listing(folder(1, None, vec![file("a.txt")]));
+    assert!(d.select_named("a.txt"));
+    d.focus = Focus::Shell;
+    assert!(d.hold_list_keys());
+    assert!(lit(&d) > 0, "lit while the list holds the keyboard");
+    d.set_keyboard(false);
+    assert!(d.hold_list_keys());
+    assert_eq!(lit(&d), 0, "grey while another window has the keyboard");
+    assert!(!d.shell.focus_ring, "and no focus rectangle");
+    d.set_keyboard(true);
+    assert!(d.hold_list_keys());
+    assert!(lit(&d) > 0, "lit again once the window takes the keyboard");
+    assert!(d.shell.focus_ring);
+}
+
 #[test]
 fn a_listing_that_lands_while_the_list_holds_the_keyboard_rings_its_first_entry() {
     let mut d = multi(DlgMode::Folder, false);

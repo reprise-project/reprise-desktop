@@ -1532,6 +1532,10 @@ impl Host {
         let out = match ev {
             Event::CloseRequest => return Step::Closed,
             Event::Blink => dlg.blink(),
+            Event::Focus(has) => {
+                dlg.set_keyboard(*has);
+                return Step::None;
+            }
             Event::Resized => {
                 dlg.set_size(size);
                 return Step::Redraw;

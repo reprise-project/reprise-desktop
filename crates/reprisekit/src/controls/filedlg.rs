@@ -493,6 +493,8 @@ pub struct FileDlg {
     /// moved them, for [`FileDlg::listing_failed`].
     before_nav: Option<(FolderId, Vec<FolderId>, Vec<FolderId>)>,
     focus: Focus,
+    /// Whether the host's window has the keyboard ([`FileDlg::set_keyboard`]).
+    keyboard: bool,
     /// The toolbar button the keyboard last stood on.
     toolbar_at: usize,
     views_open: bool,
@@ -706,6 +708,7 @@ impl FileDlg {
             pending: None,
             before_nav: None,
             focus: Focus::FileName,
+            keyboard: true,
             toolbar_at: TOOLBAR_UP,
             views_open: false,
             show_hidden: false,
@@ -1346,15 +1349,22 @@ impl FileDlg {
             .collect()
     }
 
+    /// The host's window took (`true`) or lost the keyboard: [`FileDlg::hold_list_keys`] greys
+    /// the list's selection while it has not.
+    pub fn set_keyboard(&mut self, has: bool) {
+        self.keyboard = has;
+    }
+
     /// While the file list holds the dialog's keyboard it is on an entry (the first, left
-    /// unselected, when none is focused) and its focus rectangle shows there; elsewhere the
-    /// list shows none and greys its selection. A host calls it after each event, a listing on
-    /// its own; whether any of it changed.
+    /// unselected, when none is focused), and while the window also has the keyboard its focus
+    /// rectangle shows there; otherwise the list shows none and greys its selection. A host
+    /// calls it after each event, a listing on its own; whether any of it changed.
     pub fn hold_list_keys(&mut self) -> bool {
-        let held = self.focus == Focus::Shell;
+        let on_list = self.focus == Focus::Shell;
+        let held = on_list && self.keyboard;
         let sv = &mut self.shell;
         let before = (sv.selection.focus, sv.focus_ring, sv.inactive);
-        if held {
+        if on_list {
             sv.selection.enter(sv.entries.len());
         }
         sv.focus_ring = held;

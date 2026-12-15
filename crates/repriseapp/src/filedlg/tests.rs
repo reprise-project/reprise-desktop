@@ -3664,3 +3664,48 @@ fn tab_round_the_dialog_keeps_the_lists_focus_mark_in_step() {
         assert!(!dlg.hold_list_keys(), "the host brought the list in line");
     }
 }
+
+/// The window taking or losing the keyboard reaches the dialog at every Tab stop, the file
+/// list's included, so the list greys its selection while another window has the keyboard.
+#[test]
+fn the_windows_keyboard_reaches_the_dialog_at_every_tab_stop() {
+    use reprisekit::controls::filedlg::{Crumb, Folder};
+    let mut dlg = FileDlg::new(open_fields(), vec![]);
+    dlg.set_listing(Folder {
+        id: 1,
+        parent: None,
+        crumbs: vec![Crumb {
+            id: 1,
+            label: "Folder".into(),
+            depth: 0,
+            icon: None,
+        }],
+        entries: vec![Entry {
+            name: "a.txt".into(),
+            ..Default::default()
+        }],
+    });
+    let text = TextRenderer::load(&reprisekit::theme::FontConfig::default());
+    let mut host = Host::default();
+    let mut deliver = |dlg: &mut FileDlg, ev: &Event| {
+        host.event(
+            dlg,
+            ev,
+            &text,
+            &Theme::default(),
+            CLIENT,
+            &Metrics::default(),
+        );
+    };
+    for _ in 0..12 {
+        deliver(&mut dlg, &key(keysym::TAB, false, None));
+        for has in [false, true] {
+            deliver(&mut dlg, &Event::Focus(has));
+            dlg.set_keyboard(has);
+            assert!(
+                !dlg.hold_list_keys(),
+                "the host passed on Focus({has}) and brought the list in line"
+            );
+        }
+    }
+}
