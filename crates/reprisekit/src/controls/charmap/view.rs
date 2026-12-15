@@ -12,6 +12,7 @@ use crate::look::Paint;
 use crate::raster::{Canvas, Rect};
 use crate::text::TextRenderer;
 use crate::textedit::EditKey;
+use crate::theme::TextUnits;
 
 pub const FONT: &str = "font";
 pub const BLOCK: &str = "block";
@@ -35,6 +36,8 @@ const SEARCH_X: i32 = 322;
 const EDIT_H: i32 = 21;
 const GRID_Y: i32 = 70;
 const GRID_H: i32 = 268;
+/// The grid's least height when [`fit_height`] shortens it: four rows of cells at 100% and 150%.
+const GRID_MIN: i32 = 88;
 const PREVIEW_Y: i32 = GRID_Y + GRID_H + 8;
 const PREVIEW_W: i32 = 52;
 const COPY_Y: i32 = CLIENT.1 - MARGIN - BUTTON_H;
@@ -127,6 +130,27 @@ pub fn form(fonts: &[String], font: usize, map: &CharMap) -> Form {
     f.set_focus(None);
     follow(&mut f, map);
     f
+}
+
+/// Shortens the grid so the window's rows fit a client `height` px tall at text size `u`, and
+/// moves what sits under the grid up with its edge; a taller client gives the rows back. The grid
+/// keeps [`GRID_MIN`].
+pub fn fit_height(f: &mut Form, u: TextUnits, height: i32) {
+    let most = GRID_H - GRID_MIN;
+    let cut = (0..most)
+        .find(|&cut| u.len(CLIENT.1 - cut) <= height)
+        .unwrap_or(most);
+    let Some(now) = f.item(GRID).map(|it| GRID_H - it.rect.height) else {
+        return;
+    };
+    let by = cut - now;
+    for it in &mut f.items {
+        if it.id == GRID {
+            it.rect.height -= by;
+        } else if it.rect.y > GRID_Y {
+            it.rect.y -= by;
+        }
+    }
 }
 
 /// Brings the block list, the name and the code to `map`'s.

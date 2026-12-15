@@ -262,3 +262,22 @@ fn character_map_pins_at_scale_1_and_2() {
     }
     crate::pins::check("charmap", &got);
 }
+
+#[test]
+fn a_short_client_shortens_the_grid_and_keeps_the_bottom_row_inside() {
+    let u = crate::theme::TextUnits::new(18, 12);
+    let mut f = form(&["Sans".into()], 0, &sample());
+    let full: Vec<Rect> = f.items.iter().map(|it| it.rect).collect();
+    let tall = f.item(GRID).unwrap().rect.height;
+    let bottom = |f: &Form| f.items.iter().map(|it| u.rect(it.rect).bottom()).max();
+    fit_height(&mut f, u, u.len(CLIENT.1));
+    assert_eq!(f.items.iter().map(|it| it.rect).collect::<Vec<_>>(), full);
+    fit_height(&mut f, u, 600);
+    assert!(bottom(&f).is_some_and(|b| b <= 600), "{:?}", bottom(&f));
+    let grid = f.item(GRID).unwrap().rect;
+    assert!(grid.height < tall, "{grid:?}");
+    assert!(layout(grid, &ControlMetrics::CLASSIC).rows >= 4, "{grid:?}");
+    assert_eq!(f.item(FONT).unwrap().rect, full[1], "the rows above stay");
+    fit_height(&mut f, u, 900);
+    assert_eq!(f.items.iter().map(|it| it.rect).collect::<Vec<_>>(), full);
+}

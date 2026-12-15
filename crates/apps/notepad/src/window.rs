@@ -73,8 +73,21 @@ pub(crate) fn local_stamp(secs: i64) -> String {
 }
 
 impl Notepad {
+    /// Notes that `ctx` is aimed at `win`, and the main window's size when it is the main one.
+    pub(crate) fn aim(&mut self, win: WinId, ctx: &Ctx) {
+        self.aimed = win;
+        if win == MAIN {
+            self.main_size = Some(ctx.size);
+        }
+    }
+
+    /// The main window's client area, also while `ctx` is aimed at a dialog.
     fn client(&self, ctx: &Ctx) -> Rect {
-        Rect::new(0, 0, ctx.size.0, ctx.size.1)
+        let (w, h) = match self.main_size {
+            Some(size) if self.aimed != MAIN => size,
+            _ => ctx.size,
+        };
+        Rect::new(0, 0, w, h)
     }
 
     pub(crate) fn bar_layout(&self, ctx: &Ctx) -> menubar::Layout {

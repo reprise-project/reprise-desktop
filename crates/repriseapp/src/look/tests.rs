@@ -514,6 +514,45 @@ fn the_dark_theme_is_the_published_looks_dark_mode_until_the_look_changes() {
 }
 
 #[test]
+fn the_light_theme_is_the_published_looks_light_mode_in_its_own_colours() {
+    use reprisekit::blue::Variant;
+    use reprisekit::interfaces::blue_theme_in;
+    let dark_olive = Look {
+        interface: Some("blue".into()),
+        blue_variant: Some("olive".into()),
+        mode: Some("dark".into()),
+        colors: Some(blue_theme_in(Variant::Olive, true).colors.to_env()),
+        ..Look::default()
+    };
+    publish_look(&dark_olive, false);
+    let light = light_theme().expect("a published look");
+    assert_eq!(light.colors, blue_theme_in(Variant::Olive, false).colors);
+    assert_eq!(light.look, blue_theme_in(Variant::Olive, false).look);
+}
+
+#[test]
+fn there_is_no_light_theme_on_classic_or_a_light_mode() {
+    let contrast = reprisekit::schemes::scheme("High Contrast Black").unwrap();
+    let classic = Look {
+        mode: Some("dark".into()),
+        colors: Some(contrast.to_env()),
+        ..Look::default()
+    };
+    publish_look(&classic, false);
+    assert!(
+        light_theme().is_none(),
+        "Classic in a dark scheme keeps its own"
+    );
+    let light_blue = Look {
+        interface: Some("blue".into()),
+        mode: Some("light".into()),
+        ..Look::default()
+    };
+    publish_look(&light_blue, false);
+    assert!(light_theme().is_none(), "a light mode keeps its own");
+}
+
+#[test]
 fn the_reduce_motion_key_is_followed() {
     use reprisebus::appearance as a;
     let mut look = Look::default();

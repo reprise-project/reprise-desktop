@@ -74,10 +74,16 @@ pub fn open_on(state: &State) -> Option<Output> {
     state.launcher.as_ref()?.output.clone()
 }
 
-fn panel_origin(area: Rect, (width, height): (i32, i32)) -> (i32, i32) {
+/// The panel's top: a fifth of the way down the work area, so the field keeps its place while
+/// the list below it grows and shrinks.
+fn panel_top(area: Rect) -> i32 {
+    area.y + area.height / 5
+}
+
+/// The panel's top-left, centred across the work area under [`panel_top`].
+fn panel_origin(area: Rect, width: i32) -> (i32, i32) {
     let x = area.x + (area.width - width) / 2;
-    let y = area.y + (area.height - height) / 2;
-    (x.max(area.x), y.max(area.y))
+    (x.max(area.x), panel_top(area))
 }
 
 impl State {
@@ -103,7 +109,7 @@ impl State {
         let glass_tree = self.scene.tree_create(tree);
         let buffer = self.scene.buffer_create(tree);
         let mut model = Launcher::new();
-        model.fit((area.width, area.height));
+        model.fit((area.width, area.bottom() - panel_top(area)));
         self.panels.wheel = Default::default();
         self.launcher = Some(LauncherView {
             model,
@@ -584,7 +590,7 @@ impl State {
         let tree = v.tree;
         let was = self.scene.outputs_of(tree);
         let lay = launcher::layout(&v.model, &self.config.theme);
-        let at = panel_origin(v.area, (lay.width, lay.height));
+        let at = panel_origin(v.area, lay.width);
         let out = self.output_at(
             (at.0 + lay.width / 2) as f64,
             (at.1 + lay.height / 2) as f64,
@@ -777,14 +783,14 @@ mod tests {
     }
 
     #[test]
-    fn the_panel_centres_in_the_usable_area_and_keeps_its_corner_inside() {
-        let area = Rect::new(100, 0, 1820, 1040);
+    fn the_panel_centres_across_the_usable_area_a_fifth_of_the_way_down() {
+        let area = Rect::new(100, 40, 1820, 1040);
         assert_eq!(
-            panel_origin(area, (launcher::W, 48)),
-            (100 + (1820 - launcher::W) / 2, (1040 - 48) / 2)
+            panel_origin(area, launcher::W),
+            (100 + (1820 - launcher::W) / 2, 40 + 1040 / 5)
         );
         let small = Rect::new(10, 20, 300, 100);
-        assert_eq!(panel_origin(small, (420, 400)), (10, 20));
+        assert_eq!(panel_origin(small, 420), (10, 40));
     }
 
     fn typed(h: &mut crate::harness::Harness, text: &str) {
@@ -917,12 +923,9 @@ mod tests {
         std::fs::remove_dir_all(&root).unwrap();
     }
 
-    /// At 200% text in every look, on 720x450 and 960x540 screens at scale 1 and 2, the panel
-    /// opens inside the work area and the last program row scrolls into it.
-    #[test]
-    fn at_200_percent_the_panel_fits_a_short_screens_work_area() {
-        use smithay::output::Scale;
-        let apps: Vec<_> = (1..=8)
+    /// Programs "Notes 1" to "Notes 8".
+    fn notes_apps() -> Vec<reprisefs::apps::AppEntry> {
+        (1..=8)
             .map(|i| reprisefs::apps::AppEntry {
                 plain_name: None,
                 name: format!("Notes {i}"),
@@ -938,7 +941,44 @@ mod tests {
                 actions: Vec::new(),
                 dbus_activatable: false,
             })
-            .collect();
+            .collect()
+    }
+
+    #[test]
+    fn the_panel_keeps_its_place_as_the_list_grows_and_shrinks() {
+        for interface in ["glass", "classic", "blue"] {
+            let toml = format!("[appearance]\ninterface = \"{interface}\"\n");
+            let config = crate::config::Config::parse(&toml).unwrap();
+            let mut h = crate::harness::Harness::with_config(config);
+            h.output("TEST-1", 1280, 720);
+            h.state.update_layout();
+            h.state.app_index = notes_apps();
+            h.state.toggle_launcher();
+            let panel = |h: &crate::harness::Harness| {
+                let v = h.state.launcher.as_ref().unwrap();
+                let lay = launcher::layout(&v.model, &h.state.config.theme);
+                (v.at, lay.height)
+            };
+            let (opened, empty) = panel(&h);
+            typed(&mut h, "notes");
+            let (at, eight) = panel(&h);
+            assert_eq!(at, opened, "{interface}: with eight rows");
+            typed(&mut h, " 3");
+            let (at, one) = panel(&h);
+            assert_eq!(at, opened, "{interface}: with one row");
+            assert!(
+                empty < one && one < eight,
+                "{interface}: {empty} {one} {eight}"
+            );
+        }
+    }
+
+    /// At 200% text in every look, on 720x450 and 960x540 screens at scale 1 and 2, the panel
+    /// opens inside the work area and the last program row scrolls into it.
+    #[test]
+    fn at_200_percent_the_panel_fits_a_short_screens_work_area() {
+        use smithay::output::Scale;
+        let apps = notes_apps();
         for interface in ["glass", "classic", "blue"] {
             for (w, h_px) in [(720, 450), (960, 540)] {
                 for scale in [1, 2] {
