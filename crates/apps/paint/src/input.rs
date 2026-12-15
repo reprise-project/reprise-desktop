@@ -10,6 +10,7 @@ use reprisekit::controls::multiedit::MultiKey;
 use reprisekit::controls::palette;
 use reprisekit::controls::statusbar;
 use reprisekit::controls::toolbox::{self, Hit};
+use reprisekit::gridstep::Step;
 use reprisekit::pointer::Shape;
 use reprisekit::textedit::{EditKey, keysym};
 use reprisekit::trackbar;
@@ -22,6 +23,7 @@ const SHIFT_R: u32 = 0xffe2;
 
 impl Paint {
     pub(crate) fn main_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
+        self.focus_cue |= matches!(ev, Event::Key(_)) || repriseapp::focus_cues();
         match ev {
             Event::Key(k) => self.key(k, ctx),
             Event::KeyUp(k) => self.key_up(k, ctx),
@@ -140,6 +142,9 @@ impl Paint {
         if let Some(r) = self.accel(&k, ctx) {
             return r;
         }
+        if !ribbon && let Some(r) = self.box_key(&k) {
+            return r;
+        }
         match k.sym {
             keysym::ESCAPE if self.sizing.take().is_some() => {
                 self.hold_scroll(ctx);
@@ -155,6 +160,53 @@ impl Paint {
             }
             _ => Reply::none(),
         }
+    }
+
+    /// Tab between the tool box and the colour box, the arrows, Home and End over the one the
+    /// keyboard is in. Space or Enter picks the tool, or sets the primary colour; Shift+Space or
+    /// Ctrl+Enter sets the secondary. Enter on the current tool, or in the colour box while a
+    /// polygon or curve waits for points, is left to finish the shape.
+    fn box_key(&mut self, k: &KeyInput) -> Option<Reply> {
+        let m = k.mods;
+        if matches!(k.sym, keysym::TAB | keysym::ISO_LEFT_TAB) {
+            if m.ctrl || m.alt {
+                return None;
+            }
+            self.keys_in = match self.keys_in {
+                KeysIn::Tools => KeysIn::Colors,
+                KeysIn::Colors => KeysIn::Tools,
+            };
+            return Some(Reply::redraw());
+        }
+        let enter = matches!(k.sym, keysym::RETURN | keysym::KP_ENTER);
+        let space = k.sym == keysym::SPACE;
+        match (self.keys_in, Step::of_key(k.sym)) {
+            (KeysIn::Tools, Some(step)) => {
+                self.tool_focus = toolbox::step(doc::TOOLS.len(), self.tool_focus, step);
+            }
+            (KeysIn::Colors, Some(step)) => {
+                let n = self.wells.len();
+                self.well_focus = palette::step(n, view::PALETTE_ROWS, self.well_focus, step);
+            }
+            (KeysIn::Tools, None) => {
+                let tool = *doc::TOOLS.get(self.tool_focus)?;
+                if !(space || (enter && tool != self.tool)) {
+                    return None;
+                }
+                self.pick_tool(tool);
+            }
+            (KeysIn::Colors, None) => {
+                if !(space || enter) || (enter && !m.ctrl && self.doc.pending()) {
+                    return None;
+                }
+                let c = self.wells.get(self.well_focus)?.argb();
+                match if space { m.shift } else { m.ctrl } {
+                    true => self.doc.secondary = c,
+                    false => self.doc.primary = c,
+                }
+            }
+        }
+        Some(Reply::redraw())
     }
 
     fn text_key(&mut self, k: &KeyInput) -> Reply {
@@ -218,6 +270,7 @@ impl Paint {
             self.before_pick = self.tool;
         }
         self.tool = tool;
+        self.tool_focus = doc::TOOLS.iter().position(|&t| t == tool).unwrap_or(0);
         if tool != Tool::Text {
             self.fonts = None;
         } else if self.fonts.is_none() && !self.fonts_closed {
@@ -477,6 +530,8 @@ impl Paint {
                     let tb = self.toolbox(1, ctx);
                     match toolbox::hit(&toolbox::layout(&tb, l.tools), x, y) {
                         Some(Hit::Tool(i)) => {
+                            self.keys_in = KeysIn::Tools;
+                            self.tool_focus = i;
                             self.tool_pressed = Some(i);
                             self.pick_tool(doc::TOOLS[i]);
                         }
@@ -488,6 +543,8 @@ impl Paint {
                 if l.colors.contains(x, y) {
                     let pal = self.palette(ctx);
                     if let Some(i) = palette::hit(&palette::layout(&pal, l.colors), x, y) {
+                        self.keys_in = KeysIn::Colors;
+                        self.well_focus = i;
                         let c = self.wells[i].argb();
                         let secondary = button != BTN_LEFT;
                         if secondary {

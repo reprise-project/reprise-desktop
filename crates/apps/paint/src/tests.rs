@@ -213,6 +213,178 @@ fn swatches_set_the_first_color_on_the_left_and_the_second_on_the_right() {
     assert_eq!(p.doc.secondary, 0xFF00_00FF);
 }
 
+fn shift_key(sym: u32) -> Event {
+    Event::Key(KeyInput {
+        sym,
+        utf8: None,
+        mods: Mods {
+            shift: true,
+            ..Mods::default()
+        },
+        edit: None,
+    })
+}
+
+/// The name of the node the main window's access tree has the keyboard on.
+fn focused_name(p: &mut Paint, ctx: &Ctx) -> Option<String> {
+    let mut tree = reprisekit::access::Tree::new(reprisekit::access::node(
+        reprisekit::access::accesskit::Role::Window,
+        Rect::new(0, 0, ctx.size.0, ctx.size.1),
+    ));
+    p.access(MAIN, &mut tree, ctx);
+    let n = tree.get(tree.focus())?;
+    tree.name_of(n)
+}
+
+#[test]
+fn the_keyboard_picks_a_tool_and_both_colours_in_the_tool_and_colour_boxes() {
+    let mut ctx = test_ctx();
+    let mut p = Paint::new(None);
+    let swatch = |name: &str| {
+        art::PALETTE
+            .iter()
+            .find(|(_, n)| *n == name)
+            .unwrap()
+            .0
+            .argb()
+    };
+    assert_eq!(focused_name(&mut p, &ctx).as_deref(), Some("Pencil"));
+    p.event(MAIN, key(keysym::RIGHT, false), &mut ctx);
+    assert_eq!(p.tool, Tool::Pencil, "an arrow only moves the focus");
+    assert_eq!(focused_name(&mut p, &ctx).as_deref(), Some("Brush"));
+    p.event(MAIN, key(keysym::SPACE, false), &mut ctx);
+    assert_eq!(p.tool, Tool::Brush);
+    p.event(MAIN, key(keysym::DOWN, false), &mut ctx);
+    p.event(MAIN, key(keysym::DOWN, false), &mut ctx);
+    p.event(MAIN, key(keysym::RETURN, false), &mut ctx);
+    assert_eq!(p.tool, Tool::Curve, "two rows down from Brush");
+
+    p.event(MAIN, key(keysym::TAB, false), &mut ctx);
+    assert_eq!(focused_name(&mut p, &ctx).as_deref(), Some("Black"));
+    p.event(MAIN, key(keysym::DOWN, false), &mut ctx);
+    p.event(MAIN, key(keysym::RIGHT, false), &mut ctx);
+    p.event(MAIN, key(keysym::RIGHT, false), &mut ctx);
+    assert_eq!(focused_name(&mut p, &ctx).as_deref(), Some("Red"));
+    p.event(MAIN, key(keysym::SPACE, false), &mut ctx);
+    assert_eq!(p.doc.primary, swatch("Red"));
+    p.event(MAIN, key(keysym::RIGHT, false), &mut ctx);
+    p.event(MAIN, shift_key(keysym::SPACE), &mut ctx);
+    assert_eq!(p.doc.secondary, swatch("Yellow"));
+    p.event(MAIN, key(keysym::UP, false), &mut ctx);
+    p.event(MAIN, key(keysym::RETURN, true), &mut ctx);
+    assert_eq!(
+        p.doc.secondary,
+        swatch("Olive"),
+        "Ctrl+Enter sets the secondary"
+    );
+    p.event(MAIN, key(keysym::RETURN, false), &mut ctx);
+    assert_eq!(p.doc.primary, swatch("Olive"));
+    assert_eq!(p.tool, Tool::Curve, "the colour box leaves the tool alone");
+
+    p.event(MAIN, shift_key(keysym::ISO_LEFT_TAB), &mut ctx);
+    assert_eq!(focused_name(&mut p, &ctx).as_deref(), Some("Curve"));
+}
+
+#[test]
+fn enter_in_the_colour_box_closes_a_polygon_in_progress_and_leaves_the_colour() {
+    let mut ctx = test_ctx();
+    let mut p = Paint::new(None);
+    pick(&mut p, &mut ctx, Tool::Polygon);
+    drag(&mut p, &mut ctx, (1, 1), (8, 1), BTN_LEFT);
+    assert!(p.doc.pending());
+    p.event(MAIN, key(keysym::TAB, false), &mut ctx);
+    let primary = p.doc.primary;
+    p.event(MAIN, key(keysym::RETURN, false), &mut ctx);
+    assert!(!p.doc.pending(), "Enter closes the polygon");
+    assert_eq!(p.doc.primary, primary, "the primary colour stays");
+}
+
+#[test]
+fn a_click_on_a_swatch_or_a_tool_takes_the_keyboard_there() {
+    let mut ctx = test_ctx();
+    let mut p = Paint::new(None);
+    let l = p.lay(&ctx);
+    let lay = palette::layout(&p.palette(&ctx), l.colors);
+    let red = art::PALETTE.iter().position(|(_, n)| *n == "Red").unwrap();
+    let r = lay.swatches[red];
+    p.event(MAIN, press(r.x + 4, r.y + 4, BTN_LEFT), &mut ctx);
+    p.event(MAIN, release(r.x + 4, r.y + 4, BTN_LEFT), &mut ctx);
+    assert_eq!(focused_name(&mut p, &ctx).as_deref(), Some("Red"));
+    p.event(MAIN, key(keysym::RIGHT, false), &mut ctx);
+    assert_eq!(focused_name(&mut p, &ctx).as_deref(), Some("Yellow"));
+    pick(&mut p, &mut ctx, Tool::Brush);
+    assert_eq!(focused_name(&mut p, &ctx).as_deref(), Some("Brush"));
+}
+
+/// A key brings out the focus mark on the tool the keyboard is on; Tab carries it to the colour
+/// box.
+#[test]
+fn a_key_draws_the_focus_mark_in_the_box_the_keyboard_is_in() {
+    let mut ctx = test_ctx();
+    let mut p = Paint::new(None);
+    let draw = |p: &mut Paint, ctx: &Ctx| {
+        let mut c = Canvas::new(ctx.size.0 as u32, ctx.size.1 as u32);
+        p.draw(MAIN, &mut c, ctx);
+        c
+    };
+    let l = p.lay(&ctx);
+    let tools = toolbox::layout(&p.toolbox(1, &ctx), l.tools);
+    let wells = palette::layout(&p.palette(&ctx), l.colors);
+    let cells = |c: &Canvas, r: Rect| -> Vec<u32> {
+        (r.y..r.bottom())
+            .flat_map(|y| (r.x..r.right()).map(move |x| (x, y)))
+            .map(|(x, y)| c.get(x, y))
+            .collect()
+    };
+    let pencil = tools.tools[p.tool_focus];
+    let before = draw(&mut p, &ctx);
+    p.event(MAIN, key(keysym::SHIFT_L, false), &mut ctx);
+    let keyed = draw(&mut p, &ctx);
+    assert_ne!(
+        cells(&before, pencil),
+        cells(&keyed, pencil),
+        "the mark on Pencil"
+    );
+    p.event(MAIN, key(keysym::TAB, false), &mut ctx);
+    let tabbed = draw(&mut p, &ctx);
+    assert_eq!(
+        cells(&tabbed, pencil),
+        cells(&before, pencil),
+        "Pencil's mark goes"
+    );
+    let black = wells.swatches[0];
+    assert_ne!(
+        cells(&tabbed, black),
+        cells(&before, black),
+        "the mark on Black"
+    );
+}
+
+/// 100% shows one picture px on one device px at every scale, as Image Viewer's 100% does, and
+/// the status bar's zoom says how many device px a picture px takes.
+#[test]
+fn at_100_percent_a_picture_px_is_one_device_px_at_every_scale() {
+    for d in SCALES {
+        let mut ctx = test_ctx();
+        let mut p = Paint::new(None);
+        p.doc.img = Bitmap::new(480, 320, WHITE);
+        at_output(&mut p, d, &mut ctx);
+        for zoom in [1, 2, 4] {
+            p.zoom = zoom;
+            let l = p.lay(&ctx);
+            let r = l.map.device_rect(p.doc.img.bounds());
+            assert_eq!(
+                (r.width, r.height),
+                (480 * zoom, 320 * zoom),
+                "@{d} x{zoom}"
+            );
+            let (bar, _) = p.status(&l, &ctx).unwrap();
+            let shown = bar.panels.last().unwrap().text.clone();
+            assert_eq!(shown, format!("{}%", 100 * zoom), "@{d} x{zoom}");
+        }
+    }
+}
+
 #[test]
 fn a_drag_on_the_picture_draws_at_every_zoom() {
     for zoom in [1, 4] {
@@ -2083,8 +2255,8 @@ fn clear_pixels_show_over_a_checkerboard_pinned_at_scale_one_and_two() {
         let s2 = (s * s) as usize;
         assert_eq!(
             count(&c, 0xFFFF_0000) - count(&opaque, 0xFFFF_0000),
-            240 * s2,
-            "opaque pixels show as they are"
+            240,
+            "opaque pixels show as they are, one device px each"
         );
         assert!(
             count(&c, view::CHECK[1]) >= count(&opaque, view::CHECK[1]) + 8 * 8 * s2,
@@ -3417,6 +3589,9 @@ fn the_selection_outline_is_black_dots_on_a_white_line_over_a_dark_picture() {
         let mut ctx = test_ctx();
         let mut p = Paint::new(None);
         p.doc.img = Bitmap::new(120, 80, BLACK);
+        // A picture px is a logical px, as at scale 1.
+        at_output(&mut p, f64::from(s), &mut ctx);
+        p.zoom = s;
         pick(&mut p, &mut ctx, Tool::Select);
         drag(&mut p, &mut ctx, (10, 10), (60, 40), BTN_LEFT);
         let l = p.lay(&ctx);
@@ -3518,7 +3693,7 @@ fn the_pencil_lands_on_the_picture_px_under_the_pointer_at_every_scale_and_zoom(
                 let case = format!("@{d} x{zoom} scrolled {scroll:?}");
                 let mut ctx = test_ctx();
                 let mut p = Paint::new(None);
-                p.doc.img = Bitmap::new(1000, 800, WHITE);
+                p.doc.img = Bitmap::new(2000, 1600, WHITE);
                 p.grid = false;
                 at_output(&mut p, d, &mut ctx);
                 p.zoom = zoom;
@@ -3568,7 +3743,7 @@ fn the_pencil_lands_on_the_picture_px_under_the_pointer_at_every_scale_and_zoom(
                 };
                 let r = l.map.device_rect(Rect::new(bx + 3, by + 5, 1, 1));
                 let px = |x: i32, y: i32| shown.get(x - at.0, y - at.1) & 0xFF_FFFF;
-                assert_eq!(r.width, mapping::base(d) * zoom, "{case}");
+                assert_eq!(r.width, zoom, "{case}");
                 for (x, y) in [(r.x, r.y), (r.right() - 1, r.bottom() - 1)] {
                     assert_eq!(px(x, y), 0, "{case}: ({x},{y}) is the black px");
                 }
@@ -3616,7 +3791,7 @@ fn a_scale_change_keeps_the_picture_px_at_the_views_corner() {
             let mut p = Paint::new(None);
             p.doc.img = Bitmap::new(2000, 1500, WHITE);
             at_output(&mut p, from, &mut ctx);
-            (p.hscroll.top, p.vscroll.top) = (800, 600);
+            (p.hscroll.top, p.vscroll.top) = (300, 200);
             let corner = |p: &Paint, ctx: &Ctx| {
                 let l = p.lay(ctx);
                 l.map.picture_at((f64::from(l.view.x), f64::from(l.view.y)))
@@ -3654,6 +3829,38 @@ fn the_layer_key_holds_over_a_hover_and_moves_with_a_stroke_and_the_zoom() {
     assert_ne!(key(&p, &ctx), drawn, "a zoom draws the layer again");
 }
 
+/// The picture's odd device width at 100% falls between logical px.
+#[test]
+fn at_scale_2_the_sizing_handles_butt_a_picture_of_odd_device_width() {
+    let mut ctx = test_ctx();
+    let mut p = Paint::new(None);
+    p.doc.img = Bitmap::new(481, 29, WHITE);
+    at_output(&mut p, 2.0, &mut ctx);
+    let l = p.lay(&ctx);
+    let mut c = Canvas::with_scale(ctx.size.0 as u32, ctx.size.1 as u32, 2);
+    ctx.at_scale(2, |ctx| p.draw(MAIN, &mut c, ctx));
+    let hilight = ctx.theme.colors.hilight.argb();
+    let (w, _) = c.device_size();
+    let at = |x: i32, y: i32| c.pixels[(y * w as i32 + x) as usize];
+    let pic = l.map.device_rect(p.doc.img.bounds());
+    let (right, bottom) = (pic.right(), pic.bottom());
+    assert_eq!(at(right, bottom), hilight, "the corner handle's first px");
+    assert_eq!(at(right + 5, bottom + 5), hilight, "its last");
+    assert_ne!(at(right + 6, bottom + 6), hilight, "2 px a handle px");
+    let hit_at = |p: &mut Paint, dx: i32, dy: i32| {
+        let at = ((f64::from(dx) + 0.5) / 2.0, (f64::from(dy) + 0.5) / 2.0);
+        p.pointer_at(MAIN, at);
+        p.handle_at(&l, at.0 as i32, at.1 as i32)
+    };
+    let corner = Some(sizehandles::Handle::Corner);
+    assert_eq!(
+        hit_at(&mut p, right + 7, bottom + 7),
+        corner,
+        "the slop hits"
+    );
+    assert_eq!(hit_at(&mut p, right + 8, bottom + 8), None, "past the slop");
+}
+
 /// At a fractional scale the handles and a drag's outline draw in the layer, butting the
 /// picture's device edges, and none of them on the window; the handles still answer the pointer.
 #[test]
@@ -3680,7 +3887,7 @@ fn at_fractional_scales_the_sizing_handles_draw_in_the_layer_on_the_pictures_edg
         let dv = l.view.scaled_by(d);
         let mut layer = Canvas::new(dv.width as u32, dv.height as u32);
         p.draw_layer(MAIN, &mut layer, &ctx);
-        let k = mapping::base(d);
+        let k = mapping::chrome_scale(d);
         let pic = l.map.device_rect(p.doc.img.bounds());
         let at = |x: i32, y: i32| layer.get(x - dv.x, y - dv.y);
         let (right, bottom) = (pic.right(), pic.bottom());

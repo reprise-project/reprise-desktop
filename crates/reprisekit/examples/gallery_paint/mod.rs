@@ -130,13 +130,14 @@ fn colours() -> Palette {
         rows: 2,
         primary: Color::rgb(0, 0, 0x80),
         secondary: Color::rgb(0xFF, 0xFF, 0),
+        focus: Some(10),
         unit: 1,
     }
 }
 
-/// Per look (Classic, Blue, Glass light and dark): the tool box with Brush current and Line hot,
-/// the colour box beside it, and below that the work area holding a sheet with its sizing
-/// handles and the outline of a drag that grows it.
+/// Per look (Classic, Blue, Glass light and dark): the tool box with Brush current, Line hot and
+/// the focus on the fifth tool, the colour box beside it with the focus on Red, and below that
+/// the work area holding a sheet with its sizing handles and the outline of a drag that grows it.
 pub fn render(scale: i32) -> Canvas {
     let dark = reprisekit::glass::Settings {
         mode: reprisekit::glass::Mode::Dark,
@@ -153,6 +154,7 @@ pub fn render(scale: i32) -> Canvas {
         current: 1,
         hot: Some(3),
         pressed: None,
+        focus: Some(4),
         options: sizes(scale),
         option_cols: 1,
         option: Some(1),

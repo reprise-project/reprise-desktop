@@ -213,16 +213,7 @@ pub struct Well {
     pub i: usize,
 }
 
-/// A grid key: an arrow, or Home / End to the grid's first or last well.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Step {
-    Left,
-    Right,
-    Up,
-    Down,
-    First,
-    Last,
-}
+pub use crate::gridstep::Step;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Drag {
@@ -369,16 +360,8 @@ impl ColorDlg {
         let Some(grid) = self.grid else {
             return false;
         };
-        let n = COLS * grid.rows();
         let at = self.cursor[grid.index()];
-        let to = match step {
-            Step::Left => at.saturating_sub(1),
-            Step::Right => (at + 1).min(n - 1),
-            Step::Up => at.checked_sub(COLS).unwrap_or(at),
-            Step::Down => Some(at + COLS).filter(|&i| i < n).unwrap_or(at),
-            Step::First => 0,
-            Step::Last => n - 1,
-        };
+        let to = step.from(at, COLS * grid.rows(), COLS);
         self.pick(Well { grid, i: to });
         true
     }

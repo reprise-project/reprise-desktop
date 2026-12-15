@@ -57,7 +57,7 @@ const GRID_INK: u32 = 0xFF80_8080;
 /// logical px.
 pub(crate) const CHECK: [u32; 2] = [0xFFFF_FFFF, 0xFFCC_CCCC];
 const CHECK_CELL: i32 = 8;
-const PALETTE_ROWS: usize = 2;
+pub(crate) const PALETTE_ROWS: usize = 2;
 
 pub const WIDTHS: [i32; 5] = [1, 2, 3, 4, 5];
 pub const ERASERS: [i32; 4] = [4, 6, 8, 10];
@@ -338,19 +338,22 @@ impl Paint {
         None
     }
 
-    /// The sizing handles around the picture.
+    /// The sizing handles around the picture in logical px, for the access tree.
     pub(crate) fn handles(&self, l: &Lay) -> sizehandles::Layout {
         sizehandles::layout(self.on_window(l, self.doc.img.bounds()))
     }
 
-    /// The sizing handle under window point `(x, y)`: at a fractional scale, the one the layer
-    /// draws on the picture's device edges.
+    /// The sizing handles on the picture's device edges as `m` places it, and the device px a
+    /// handle px takes.
+    fn device_handles(&self, m: &Map) -> (sizehandles::Layout, i32) {
+        let k = mapping::chrome_scale(m.d);
+        let sheet = m.device_rect(self.doc.img.bounds());
+        (sizehandles::device_layout(sheet, k), k)
+    }
+
+    /// The sizing handle under window point `(x, y)`, where the window or the layer draws it.
     pub(crate) fn handle_at(&self, l: &Lay, x: i32, y: i32) -> Option<sizehandles::Handle> {
-        let Some(d) = self.fraction else {
-            return sizehandles::hit(&self.handles(l), x, y);
-        };
-        let k = mapping::base(d);
-        let lay = sizehandles::device_layout(l.map.device_rect(self.doc.img.bounds()), k);
+        let (lay, k) = self.device_handles(&l.map);
         let (dx, dy) = self.to_device(l, x, y);
         sizehandles::device_hit(&lay, k, dx, dy)
     }
@@ -400,6 +403,7 @@ impl Paint {
             current: TOOLS.iter().position(|&t| t == self.tool).unwrap_or(0),
             hot: self.tool_hot,
             pressed: self.tool_pressed,
+            focus: (self.keys_in == KeysIn::Tools).then_some(self.tool_focus),
             options,
             option_cols,
             option,
@@ -511,6 +515,7 @@ impl Paint {
             rows: PALETTE_ROWS,
             primary: art::color_of(self.doc.primary),
             secondary: art::color_of(self.doc.secondary),
+            focus: (self.keys_in == KeysIn::Colors).then_some(self.well_focus),
             unit: self.box_unit(ctx),
         }
     }
@@ -546,7 +551,7 @@ impl Paint {
             (None, true) => tr!("status-applying"),
             (None, false) => tool_hint(self.tool),
         };
-        let zoom = tr!("status-zoom", percent = 100 * self.zoom);
+        let zoom = tr!("status-zoom", percent = 100 * l.map.p);
         // The size pane shows only while there is a size, so the hint takes its width otherwise.
         let mut panels = vec![panel(hint, 0), panel(pos, FIELD_W)];
         panels.extend(size.map(|size| panel(size, FIELD_W)));
@@ -592,10 +597,13 @@ impl Paint {
         }
         c.with_clip(l.view, |c| self.draw_handles(c, &l, ctx));
         if l.ribbon.is_none() {
-            let tb = self.toolbox(s, ctx);
+            let cue = |focus: Option<usize>| focus.filter(|_| self.focus_cue);
+            let mut tb = self.toolbox(s, ctx);
+            tb.focus = cue(tb.focus);
             let tlay = toolbox::layout(&tb, l.tools);
             c.in_device_px(|d| toolbox::draw(d, &dev, &tb, &tlay));
-            let pal = self.palette(ctx);
+            let mut pal = self.palette(ctx);
+            pal.focus = cue(pal.focus);
             let play = palette::layout(&pal, l.colors);
             c.in_device_px(|d| palette::draw(d, &dev, &pal, &play));
         }
@@ -683,17 +691,14 @@ impl Paint {
             ..l.map
         };
         let ground = Look {
-            s: mapping::base(d),
+            s: mapping::chrome_scale(d),
             ..ctx.theme.paint()
         };
         draw_workspace(c, &ground, c.bounds());
         let view = Rect::new(0, 0, dv.width, dv.height);
         self.draw_picture(c, &m, view, ctx);
-        // The handles sit on the picture's device edges, where `handle_at` hits them.
-        let k = ground.s;
         let one = Look { s: 1, ..ground };
-        let sheet = m.device_rect(self.doc.img.bounds());
-        sizehandles::draw(c, &one, &sizehandles::device_layout(sheet, k));
+        sizehandles::draw(c, &one, &self.device_handles(&m).0);
         if let Some(drag) = self.sizing {
             let to = m.device_rect(Rect::new(0, 0, drag.size.0, drag.size.1));
             sizehandles::draw_device_outline(c, &ground, to);
@@ -715,7 +720,7 @@ impl Paint {
         let grid = self.grid && z >= GRID_FROM;
         let (p, (ox, oy)) = (m.p, m.origin);
         let dw = c.width as i32;
-        let k = mapping::base(m.d);
+        let k = mapping::chrome_scale(m.d);
         let cell = CHECK_CELL * k;
         let check = |dx: i32, dy: i32| {
             CHECK[((dx - ox).div_euclid(cell) + (dy - oy).div_euclid(cell)).rem_euclid(2) as usize]
@@ -767,16 +772,17 @@ impl Paint {
         if self.fraction.is_some() {
             return;
         }
-        let s = c.scale();
-        let paint = Look {
-            s,
+        let m = Map::new(f64::from(c.scale()), self.zoom, l.origin);
+        let (lay, k) = self.device_handles(&m);
+        let one = Look {
+            s: 1,
             ..ctx.theme.paint()
         };
-        let lay = self.handles(l);
-        c.in_device_px(|d| sizehandles::draw(d, &paint, &lay));
+        c.in_device_px(|d| sizehandles::draw(d, &one, &lay));
         if let Some(drag) = self.sizing {
-            let to = self.on_window(l, Rect::new(0, 0, drag.size.0, drag.size.1));
-            c.in_device_px(|d| sizehandles::draw_outline(d, &paint, to));
+            let to = m.device_rect(Rect::new(0, 0, drag.size.0, drag.size.1));
+            let ring = Look { s: k, ..one };
+            c.in_device_px(|d| sizehandles::draw_device_outline(d, &ring, to));
         }
     }
 
@@ -794,14 +800,18 @@ impl Paint {
         }
         let menus = self.bar.access(&self.bar_layout(ctx), tree, ROOT);
         let tb = self.toolbox(1, ctx);
-        let tools = toolbox::access(&tb, &toolbox::layout(&tb, l.tools), tree, ROOT);
+        let tool = toolbox::access(&tb, &toolbox::layout(&tb, l.tools), tree, ROOT);
         let pal = self.palette(ctx);
-        palette::access(&pal, &palette::layout(&pal, l.colors), tree, ROOT);
+        let well = palette::access(&pal, &palette::layout(&pal, l.colors), tree, ROOT);
         sizehandles::access(&self.handles(&l), tree, ROOT);
         if let Some((bar, r)) = self.status(&l, ctx) {
             statusbar::access(&bar, r, ctx.theme.text, tree, ROOT);
         }
-        tree.set_focus(menus.unwrap_or(tools));
+        let keys = match self.keys_in {
+            KeysIn::Tools => tool,
+            KeysIn::Colors => well,
+        };
+        tree.set_focus(menus.unwrap_or(keys));
     }
 }
 
