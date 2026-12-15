@@ -564,11 +564,20 @@ pub fn read_kids(
         ),
     }
     let held: HashMap<&Place, Held> = held.iter().copied().collect();
+    let table = std::cell::OnceCell::new();
+    let local_drive = |dir: &Path| {
+        let table = table.get_or_init(|| {
+            reprisefs::places::mount_devices(
+                &std::fs::read("/proc/self/mounts").unwrap_or_default(),
+            )
+        });
+        local_mount(dir, inp.drives, table)
+    };
     kids.into_iter()
         .map(|(label, p, drive)| {
             let opens = match (held.get(&p), p.path()) {
                 (Some(Held::Read), _) => None,
-                (Some(_), Some(dir)) if mounted(&dir, inp) && local_drive(&dir, inp) => {
+                (Some(_), Some(dir)) if mounted(&dir, inp) && local_drive(&dir) => {
                     Some(has_subfolder(&dir, inp))
                 }
                 (Some(Held::Bare), Some(dir)) if mounted(&dir, inp) => Some(false),
@@ -599,23 +608,21 @@ fn mounted(dir: &Path, inp: &Inputs) -> bool {
 }
 
 /// Whether `dir` is where a block device on a local file system is mounted, which a read never
-/// leaves waiting on a server.
-fn local_drive(dir: &Path, inp: &Inputs) -> bool {
-    local_mount(
-        dir,
-        inp.drives,
-        &std::fs::read("/proc/self/mounts").unwrap_or_default(),
-    )
-}
-
-/// [`local_drive`] with the mount table `mounts`. `drives` holds one mount per device, so a
-/// second mount of a drive (a btrfs subvolume) is matched by the device the table gives `dir`.
-fn local_mount(dir: &Path, drives: &[reprisefs::places::Drive], mounts: &[u8]) -> bool {
-    let device = (reprisefs::places::mount_devices(mounts).into_iter())
+/// leaves waiting on a server. `table` is [`reprisefs::places::mount_devices`] of the mount table:
+/// the device it gives `dir` last decides, so a second mount of a drive (a btrfs subvolume) is
+/// local and a server mounted over a drive's folder is not. `drives` decides alone for a folder
+/// the table does not hold.
+fn local_mount(
+    dir: &Path,
+    drives: &[reprisefs::places::Drive],
+    table: &[(PathBuf, String)],
+) -> bool {
+    let device = table
+        .iter()
         .rfind(|(m, _)| m == dir)
         .map(|(_, device)| device);
     (drives.iter()).any(|d| {
-        (d.mount == dir || device.as_ref() == Some(&d.device))
+        device.map_or(d.mount == dir, |device| *device == d.device)
             && d.device.starts_with("/dev/")
             && !server_device(&d.device)
             && !reprisefs::places::unlisted_fs(&d.fs)
@@ -1605,13 +1612,38 @@ mod tests {
         let drives = reprisefs::places::drives_from(mounts, &|_| false, &|_| None, &|_| {
             reprisefs::places::Space::default()
         });
-        let local = |dir: &str| local_mount(Path::new(dir), &drives, mounts);
+        let table = reprisefs::places::mount_devices(mounts);
+        let local = |dir: &str| local_mount(Path::new(dir), &drives, &table);
         assert!(local("/"), "the root is local");
         assert!(local("/home"), "a subvolume of the root's device is local");
         assert!(!local("/mnt/rbd"), "an rbd device waits on its cluster");
         assert!(!local("/mnt/nbd"), "an nbd device waits on its server");
         assert!(!local("/mnt/nfs"), "an NFS mount waits on its server");
         assert!(!local("/mnt/none"), "a folder with no mount is no drive");
+    }
+
+    #[test]
+    fn a_server_mounted_over_a_drives_folder_is_not_local() {
+        let listed = b"/dev/sdb1 /mnt/data ext4 rw 0 0\n";
+        let drives = reprisefs::places::drives_from(listed, &|_| false, &|_| None, &|_| {
+            reprisefs::places::Space::default()
+        });
+        let dir = Path::new("/mnt/data");
+        let over = b"/dev/sdb1 /mnt/data ext4 rw 0 0\nnas:/export /mnt/data nfs4 rw 0 0\n";
+        let table = reprisefs::places::mount_devices(over);
+        assert!(
+            !local_mount(dir, &drives, &table),
+            "the NFS mount on top decides"
+        );
+        let table = reprisefs::places::mount_devices(listed);
+        assert!(
+            local_mount(dir, &drives, &table),
+            "the drive alone is local"
+        );
+        assert!(
+            local_mount(dir, &drives, &[]),
+            "with no table the drive's own folder is local"
+        );
     }
 
     #[test]

@@ -533,8 +533,11 @@ fn run(
             move |_, fd, state| {
                 if let Some(sig) = spawn::read_signal(fd) {
                     log::info!("signal {sig}: shutting down");
-                    if !std::mem::replace(&mut quitting, true) {
-                        sessionend::quit(state);
+                    match std::mem::replace(&mut quitting, true) {
+                        false => sessionend::quit(state),
+                        // A repeat SIGINT stops without the rest of the fade.
+                        true if sig == libc::SIGINT as u32 => sessionfade::cut_out(state),
+                        true => {}
                     }
                 }
                 Ok(PostAction::Continue)

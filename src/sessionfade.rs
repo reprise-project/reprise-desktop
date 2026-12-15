@@ -320,6 +320,11 @@ impl<K: PartialEq + Clone, T> Fade<K, T> {
     pub fn cancel_out(&mut self) -> bool {
         self.out.take().is_some()
     }
+
+    /// The action of a fade out under way, handed back now; the fade goes on to black.
+    pub fn cut_out(&mut self) -> Option<T> {
+        self.out.as_mut()?.1.take()
+    }
 }
 
 pub type Then = Box<dyn FnOnce(&mut State)>;
@@ -494,6 +499,21 @@ pub fn out(state: &mut State, then: Then) {
     state.redraw_all();
 }
 
+/// Run the action of the fade out under way now, without waiting for its black.
+pub fn cut_out(state: &mut State) {
+    if let Some(then) = state.session_fade.fade.cut_out() {
+        log::debug!("session fade: out cut short");
+        then(state);
+    }
+}
+
+/// Drop the action of the fade out under way without running it; the fade goes on to black.
+pub fn drop_out_action(state: &mut State) {
+    if state.session_fade.fade.cut_out().is_some() {
+        log::debug!("session fade: out action dropped");
+    }
+}
+
 /// Bring the desktop back after a session end that did not happen.
 pub fn restore(state: &mut State) {
     if state.session_fade.fade.cancel_out() {
@@ -635,6 +655,19 @@ mod tests {
         assert_eq!(f.fade_out(400, "reboot", t0), None);
         assert_eq!(f.fade_out(400, "signal", t0 + ms(100)), Some("signal"));
         assert_eq!(f.ended(t0 + ms(450)), Some("reboot"));
+    }
+
+    #[test]
+    fn a_cut_fade_out_acts_at_once_and_still_goes_to_black() {
+        let t0 = Instant::now();
+        let mut f: Fade<u8, &str> = Fade::new(0);
+        assert_eq!(f.cut_out(), None, "no fade out, no action");
+        f.fade_out(400, "stop", t0);
+        assert_eq!(f.cut_out(), Some("stop"));
+        assert_eq!(f.cut_out(), None, "once");
+        assert_eq!(f.out_left(t0 + ms(100)), None, "no timer waits for it");
+        assert_eq!(f.ended(t0 + ms(500)), None);
+        assert_eq!(f.frame(&1, true, t0 + ms(400)).0, 1.0);
     }
 
     #[test]

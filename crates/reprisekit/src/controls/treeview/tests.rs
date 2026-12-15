@@ -1925,6 +1925,9 @@ fn an_inactive_pick_keeps_the_highlight_where_the_face_is_the_window() {
     tv.inactive = true;
     let r = Rect::new(0, 0, 200, 60);
     let lay = layout(&tv, &text, 11, r, &ControlMetrics::CLASSIC);
+    let band_end =
+        tv.label_x(0, lay.icon, lay.bare) + text.measure("Desktop", false, 11) + BAND_AFTER;
+    let probe = (lay.body.x + band_end - 1, lay.body.y + lay.row_h / 2);
     for (name, lit) in [
         ("High Contrast Black", true),
         ("High Contrast White", true),
@@ -1937,10 +1940,6 @@ fn an_inactive_pick_keeps_the_highlight_where_the_face_is_the_window() {
             true => cs.hilight,
             false => cs.button_face,
         };
-        assert_eq!(
-            c.get(lay.body.x + 76, lay.body.y + 8),
-            fill.argb(),
-            "{name}"
-        );
+        assert_eq!(c.get(probe.0, probe.1), fill.argb(), "{name}");
     }
 }

@@ -236,7 +236,11 @@ fn quick_navigation_past_nodes_that_do_not_answer_holds_one_read_of_each() {
         ex.run(Command::GoTo(places[i % 2].clone()), &mut ctx);
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
-    wake_until(&mut ex, &mut ctx, |ex| ex.reading.is_none());
+    // A visit to a folder whose listing already landed is a refresh, which reads the unheld parent
+    // of its unopened node again.
+    wake_until(&mut ex, &mut ctx, |ex| {
+        ex.reading.is_none() && ex.filling.iter().all(|f| places.contains(&f.place))
+    });
     // The listings left behind end on their own threads.
     let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
     while Arc::strong_count(&trees) > 4 && std::time::Instant::now() < end {

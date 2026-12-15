@@ -119,8 +119,7 @@ impl SearchTerms {
     /// A key while the box takes the keyboard: true when the list took it. Down opens a closed
     /// list that has rows to show and lights its first; Up and Down walk an open one; Enter takes
     /// the lit row; Escape closes the list, or goes on in an empty box with no row Up or Down
-    /// lit. Enter with nothing lit
-    /// and Tab close it and go on.
+    /// lit. Enter with nothing lit and Tab close it and go on.
     pub fn key(&mut self, edit: &mut TextEdit, key: &form::Key) -> bool {
         self.follow(true, edit.text());
         let open = self.list.is_open();
