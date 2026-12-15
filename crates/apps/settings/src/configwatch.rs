@@ -1,6 +1,7 @@
-//! `config.toml`, the compositor's state file and the slideshow folder under inotify, so the sheet
-//! rereads what the compositor (a key aid's shortcut, the slideshow's next picture) or an editor
-//! wrote while it was open, and relists the folder.
+//! `config.toml`, the compositor's state file and saved layouts, and the slideshow folder under
+//! inotify, so the sheet rereads what the compositor (a key aid's shortcut, the slideshow's next
+//! picture, a layout saved after a display change) or an editor wrote while it was open, and
+//! relists the folder.
 
 use std::ffi::{OsStr, OsString};
 use std::io;

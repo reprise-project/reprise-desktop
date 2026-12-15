@@ -675,6 +675,8 @@ struct SettingsApp {
     waker: Option<Waker>,
     /// Set by the `configwatch` thread when `config.toml` changed on disk.
     config_touched: Arc<AtomicBool>,
+    /// Set by a `configwatch` thread when the compositor saved its layouts (`DisplayHost::layouts`).
+    layouts_touched: Arc<AtomicBool>,
     scan: Option<Receiver<Vec<PathBuf>>>,
     /// The slideshow folder and its pictures, listed for the monitor.
     listed: Option<(PathBuf, Vec<PathBuf>)>,
@@ -1140,6 +1142,7 @@ impl SettingsApp {
             requests: None,
             waker: None,
             config_touched: Arc::default(),
+            layouts_touched: Arc::default(),
             scan: None,
             listed: None,
             listing: None,
@@ -1504,6 +1507,12 @@ impl App for SettingsApp {
         let w = waker.clone();
         let touched = self.config_touched.clone();
         configwatch::spawn("reprise-settings-config", &self.path, touched, move || {
+            w.wake()
+        });
+        let w = waker.clone();
+        let touched = self.layouts_touched.clone();
+        let layouts = &self.display.layouts;
+        configwatch::spawn("reprise-settings-layouts", layouts, touched, move || {
             w.wake()
         });
         if let Some(path) = &self.compositor_state {

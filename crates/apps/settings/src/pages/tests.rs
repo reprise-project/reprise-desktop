@@ -96,6 +96,7 @@ fn every_page_fits_its_text_under_every_interface() {
             let label = format!("Screen Capture, other rows {k}");
             forms.push((label, c.pages[Page::ScreenCapture.index()].clone()));
         }
+        forms.extend(display_notes());
         forms
     };
     let over = reprisekit::interfaces::form_overflows(|i, _, _| pages(i));
@@ -117,6 +118,23 @@ fn every_page_fits_its_text_under_every_interface() {
         over
     });
     assert!(over.is_empty(), "{}", over.join("\n"));
+}
+
+/// The Display page beside a second display, with its sensor note, then with its scale warning
+/// (200% leaves the 1920 x 1080 panel 960 x 540).
+fn display_notes() -> Vec<(String, Form)> {
+    use crate::displaypage::{self, Display, test_head};
+    let mut d = Display::with_heads(vec![test_head("eDP-1"), test_head("DP-1")]);
+    d.sensor = Some(false);
+    let sensor = displaypage::page(&d, Area::MIN);
+    d.pick_scale(4);
+    vec![
+        ("Display, sensor note".into(), sensor),
+        (
+            "Display, scale warning".into(),
+            displaypage::page(&d, Area::MIN),
+        ),
+    ]
 }
 
 /// The dialogs the pages open fit their text too, with long layout, variant and program names.

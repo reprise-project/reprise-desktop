@@ -395,6 +395,16 @@ pub fn session_primary(connected: &[Head], layouts: &str, config: &str) -> Optio
     }
 }
 
+/// Whether `layouts` were saved under other `[[outputs]]` than `config` has. The compositor
+/// keeps its primary through the reload and saves them again under the new ones.
+pub fn layouts_behind(layouts: &str, config: &str) -> bool {
+    let outputs = (repriseconf::config::Config::parse_lenient(config))
+        .map(|(c, _)| c.outputs)
+        .unwrap_or_default();
+    let saved = Layouts::parse(layouts);
+    !saved.list.is_empty() && saved.outputs_seen != outputs_fingerprint(&outputs)
+}
+
 /// Why [`set_output`] left the text as it was.
 #[derive(Debug, PartialEq)]
 pub enum Unsaved {

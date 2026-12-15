@@ -2197,10 +2197,11 @@ fn variable_refresh_rate_words_find_display() {
 /// without VRR.
 #[test]
 fn the_variable_refresh_rate_row_pins_its_pixels_in_every_look_at_both_scales() {
-    use crate::displaypage::{Display, VRR_ROWS, page, test_head};
-    let row = Rect::new(20, 330, 358, 25);
+    use crate::displaypage::{Display, VRR, VRR_ROWS, page, test_head};
     let pins = |d: &Display| {
         let f = page(d, Area::MIN);
+        let combo = f.item(VRR).expect("the VRR combo is on the page").rect;
+        let row = Rect::new(20, combo.y - 2, 358, 25);
         [row_pins_at(&f, row, 1), row_pins_at(&f, row, 2)]
     };
     let mut d = Display::with_heads(vec![test_head("DP-1")]);
