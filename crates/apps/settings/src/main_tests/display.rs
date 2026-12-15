@@ -433,20 +433,15 @@ fn a_refused_vrr_on_ok_says_so_and_keeps_the_sheet() {
     );
 }
 
-/// After Only 2 the display switcher saved HDMI-A-1 as the pair's primary while config.toml
-/// marks DP-1: the page ticks HDMI-A-1, and its Extend puts HDMI-A-1 on the left.
-#[test]
-fn the_page_takes_the_primary_from_the_saved_layout_over_config() {
+/// displays.toml holding one layout for `heads`, saved under `config`'s `[[outputs]]`: each
+/// head on as `on` has it, `primary` the one marked primary.
+fn saved_layout(
+    heads: &[repriseapp::heads::Head],
+    config: &str,
+    on: &[bool],
+    primary: usize,
+) -> String {
     use repriseconf::displays::{Layout, Layouts, Monitor, MonitorLayout, monitor_ids};
-    let mut app = app("primary-from-layout");
-    let mut ctx = test_ctx();
-    let config = "[[outputs]]\nname = \"DP-1\"\nprimary = true\n";
-    std::fs::write(&app.path, config).unwrap();
-    app.config_changed();
-    let mut off = displaypage::test_head("DP-1");
-    off.enabled = false;
-    off.current = None;
-    let heads = vec![off, displaypage::test_head("HDMI-A-1")];
     let monitors: Vec<Monitor> = (heads.iter())
         .map(|h| Monitor {
             connector: &h.name,
@@ -456,24 +451,42 @@ fn the_page_takes_the_primary_from_the_saved_layout_over_config() {
         })
         .collect();
     let ids = monitor_ids(&monitors);
-    let saved = |enabled, primary| MonitorLayout {
-        enabled,
-        mode: None,
-        position: (0, 0),
-        scale: 1.0,
-        transform: repriseconf::config::Transform::Normal,
-        primary,
-    };
     let (parsed, _) = repriseconf::config::Config::parse_lenient(config).unwrap();
     let seen = repriseconf::displays::outputs_fingerprint(&parsed.outputs);
+    let pair = (ids.into_iter().zip(heads).enumerate())
+        .map(|(i, (id, h))| {
+            let m = MonitorLayout {
+                enabled: on[i],
+                mode: None,
+                position: h.position,
+                scale: 1.0,
+                transform: repriseconf::config::Transform::Normal,
+                primary: i == primary,
+            };
+            (id, m)
+        })
+        .collect();
     let mut layouts = Layouts::parse("");
-    let pair = vec![
-        (ids[0].clone(), saved(false, false)),
-        (ids[1].clone(), saved(true, true)),
-    ];
     layouts.put(Layout::new(pair), &seen, &seen);
+    layouts.render()
+}
+
+/// After Only 2 the display switcher saved HDMI-A-1 as the pair's primary while config.toml
+/// marks DP-1: the page ticks HDMI-A-1, and its Extend puts HDMI-A-1 on the left.
+#[test]
+fn the_page_takes_the_primary_from_the_saved_layout_over_config() {
+    let mut app = app("primary-from-layout");
+    let mut ctx = test_ctx();
+    let config = "[[outputs]]\nname = \"DP-1\"\nprimary = true\n";
+    std::fs::write(&app.path, config).unwrap();
+    app.config_changed();
+    let mut off = displaypage::test_head("DP-1");
+    off.enabled = false;
+    off.current = None;
+    let heads = vec![off, displaypage::test_head("HDMI-A-1")];
     app.display.layouts = app.path.with_file_name("displays.toml");
-    std::fs::write(&app.display.layouts, layouts.render()).unwrap();
+    let text = saved_layout(&heads, config, &[false, true], 1);
+    std::fs::write(&app.display.layouts, text).unwrap();
     app.event(MAIN, Event::Heads(heads), &mut ctx);
     let d = &mut app.display.model;
     assert_eq!(d.heads()[d.primary_index().unwrap()].name, "HDMI-A-1");
@@ -488,6 +501,161 @@ fn the_page_takes_the_primary_from_the_saved_layout_over_config() {
             ("HDMI-A-1".to_string(), Some((0, 0)))
         ]
     );
+}
+
+/// HDMI-A-1 runs as the primary, which the pair's saved layout marks, and HDMI-A-1 moved under
+/// DP-1 is kept with Yes. That writes both places to config.toml, which leaves the layout behind
+/// until the compositor saves it again. Returns the heads as they were before the move.
+fn keep_an_arrangement(app: &mut SettingsApp, ctx: &mut Ctx) -> Vec<repriseapp::heads::Head> {
+    app.display.layouts = app.path.with_file_name("displays.toml");
+    let mut b = displaypage::test_head("HDMI-A-1");
+    b.position = (1920, 0);
+    let heads = vec![displaypage::test_head("DP-1"), b];
+    let text = saved_layout(&heads, "", &[true, true], 1);
+    std::fs::write(&app.display.layouts, text).unwrap();
+    app.event(MAIN, Event::Heads(heads.clone()), ctx);
+    app.display.model.pick_monitor(1);
+    app.display_changed();
+    assert_eq!(
+        primary_check(app),
+        (true, false),
+        "HDMI-A-1 runs as the primary"
+    );
+
+    let mut well = reprisekit::controls::arrange::Arrange::new(app.display.model.tiles(), 1);
+    well.tiles[1].pos = (0, 1080);
+    app.display.model.set_arrangement(&well);
+    app.start_display(displayhost::Press::Apply, &mut ctx.heads);
+    let asked = ctx.heads.take();
+    app.event(
+        MAIN,
+        Event::HeadsApplied {
+            serial: asked[0].0,
+            ok: true,
+        },
+        ctx,
+    );
+    app.display.flow.answer(true, &mut ctx.heads);
+    app.event(MAIN, Event::TrialEnded(TrialEnd::Kept), ctx);
+    app.config_changed();
+    assert_eq!(
+        primary_check(app),
+        (true, false),
+        "HDMI-A-1 stays ticked after Yes"
+    );
+    heads
+}
+
+/// While the layout is behind the page keeps HDMI-A-1 ticked and DP-1's box free, then it takes
+/// the primary the layout saved under the new places marks.
+#[test]
+fn a_kept_arrangement_keeps_the_running_primary_until_the_layout_is_saved_again() {
+    let mut app = app("kept-primary");
+    let mut ctx = test_ctx();
+    let heads = keep_an_arrangement(&mut app, &mut ctx);
+    app.display.model.pick_monitor(0);
+    app.display_changed();
+    assert_eq!(
+        primary_check(&app),
+        (false, true),
+        "DP-1 can be made primary"
+    );
+
+    let config = std::fs::read_to_string(&app.path).unwrap();
+    let mut moved = heads;
+    moved[1].position = (0, 1080);
+    let text = saved_layout(&moved, &config, &[true, true], 0);
+    std::fs::write(&app.display.layouts, text).unwrap();
+    app.layouts_touched
+        .store(true, std::sync::atomic::Ordering::Release);
+    app.wake();
+    assert_eq!(
+        primary_check(&app),
+        (true, false),
+        "DP-1 is ticked once the layout saved after Yes marks it"
+    );
+}
+
+/// A primary refused while the layout is behind puts the check back on HDMI-A-1, the one that
+/// runs.
+#[test]
+fn a_refused_primary_after_a_kept_arrangement_goes_back_to_the_running_one() {
+    let mut app = app("kept-primary-refused");
+    let mut ctx = test_ctx();
+    keep_an_arrangement(&mut app, &mut ctx);
+    app.display.model.pick_monitor(0);
+    app.display.model.make_primary();
+    app.start_display(displayhost::Press::Apply, &mut ctx.heads);
+    assert_eq!(app.display.sent_primary.as_deref(), Some("DP-1"));
+    let answer = app.display.primary_answer.take().unwrap();
+    answer.send(Err("refused".into())).unwrap();
+    assert_eq!(app.primary_done(), Some(false));
+    app.display_changed();
+    assert_eq!(
+        primary_check(&app),
+        (false, true),
+        "DP-1 can be made primary again"
+    );
+    let d = &mut app.display.model;
+    assert_eq!(d.heads()[d.primary_index().unwrap()].name, "HDMI-A-1");
+    assert_eq!(
+        d.changes().and_then(|c| c.primary),
+        None,
+        "no primary is left to apply"
+    );
+}
+
+/// A primary picked while the call for an earlier pick runs stays picked, and Apply still offers
+/// it, when that call is refused.
+#[test]
+fn a_primary_picked_while_a_refused_one_runs_stays_picked() {
+    let mut app = app("primary-picked-while-refused");
+    let mut ctx = test_ctx();
+    let mut b = displaypage::test_head("HDMI-A-1");
+    b.position = (1920, 0);
+    let mut c = displaypage::test_head("DP-3");
+    c.position = (3840, 0);
+    let heads = vec![displaypage::test_head("DP-1"), b, c];
+    app.event(MAIN, Event::Heads(heads), &mut ctx);
+    app.display.model.pick_monitor(1);
+    app.display.model.make_primary();
+    app.start_display(displayhost::Press::Apply, &mut ctx.heads);
+    assert_eq!(app.display.sent_primary.as_deref(), Some("HDMI-A-1"));
+    app.display.model.pick_monitor(2);
+    app.display.model.make_primary();
+    let answer = app.display.primary_answer.take().unwrap();
+    answer.send(Err("refused".into())).unwrap();
+    assert_eq!(app.primary_done(), Some(false));
+    let d = &mut app.display.model;
+    assert_eq!(d.heads()[d.primary_index().unwrap()].name, "DP-3");
+    assert_eq!(
+        d.changes().and_then(|c| c.primary).as_deref(),
+        Some("DP-3"),
+        "DP-3 is left to apply"
+    );
+}
+
+/// config.toml marks HDMI-A-1 primary and the saved layouts, read first, are from before its last
+/// edit: the page opens with HDMI-A-1 ticked, the primary the compositor takes from config.toml.
+#[test]
+fn the_page_opens_with_config_primary_while_the_layout_is_behind() {
+    let mut app = app("behind-on-open");
+    let mut ctx = test_ctx();
+    let heads = vec![
+        displaypage::test_head("DP-1"),
+        displaypage::test_head("HDMI-A-1"),
+    ];
+    app.display.layouts = app.path.with_file_name("displays.toml");
+    let text = saved_layout(&heads, "", &[true, true], 0);
+    std::fs::write(&app.display.layouts, text).unwrap();
+    app.reread_layouts();
+    let config = "[[outputs]]\nname = \"HDMI-A-1\"\nprimary = true\n";
+    std::fs::write(&app.path, config).unwrap();
+    app.config_changed();
+    app.event(MAIN, Event::Heads(heads), &mut ctx);
+    app.display.model.pick_monitor(1);
+    app.display_changed();
+    assert_eq!(primary_check(&app), (true, false), "HDMI-A-1 is ticked");
 }
 
 #[test]
@@ -517,4 +685,43 @@ fn extend_from_a_copy_runs_each_display_in_its_outputs_mode() {
             ("HDMI-A-1".to_string(), Some(75_000), Some((1920, 0)))
         ]
     );
+}
+
+/// At the default size in every look, with two displays listed, the scale warning and the
+/// sensor note keep inside the page with room for a second line under the text size note.
+#[test]
+fn the_display_notes_show_whole_at_the_default_size_in_every_look() {
+    for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        let mut app = app(&format!("display-notes-{}", i.as_str()));
+        let mut ctx = test_ctx();
+        ctx.theme = reprisekit::interfaces::theme_for(i);
+        ctx.text = TextRenderer::load(&ctx.theme.fonts).into();
+        app.follow_text(&ctx);
+        ctx.size = app.min_window();
+        app.event(MAIN, Event::Resized, &mut ctx);
+        let heads = vec![
+            displaypage::test_head("eDP-1"),
+            displaypage::test_head("DP-1"),
+        ];
+        app.event(MAIN, Event::Heads(heads), &mut ctx);
+        app.open_page(Page::Display, None);
+        app.display.model.sensor = Some(false);
+        app.display_changed();
+        let sensor = app.sheet.pages[Page::Display.index()].rect(displaypage::SENSOR_NOTE);
+        app.display.model.pick_scale(4);
+        app.display_changed();
+        let warning = app.sheet.pages[Page::Display.index()].rect(displaypage::SCALE_NOTE);
+        let page = app.sheet.layout(&ctx.text, ctx.theme.fonts.size_px).page;
+        for (id, r) in [("sensor", sensor), ("warning", warning)] {
+            let r = r.unwrap_or_else(|| panic!("{i:?}: the {id} note shows"));
+            assert!(
+                r.height >= 2 * reprisekit::classic::widgets::LINE_H,
+                "{i:?}: the {id} note has room for two lines: {r:?}"
+            );
+            assert!(
+                r.bottom() <= page.bottom() - 2,
+                "{i:?}: the {id} note at {r:?} ends inside the page {page:?}"
+            );
+        }
+    }
 }

@@ -5,6 +5,7 @@ use std::path::PathBuf;
 
 use repriseapp::heads::{AdaptiveSync, Head, HeadConfig, HeadMode, HeadSet, Transform};
 use repriseconf::config::VrrPolicy;
+use reprisekit::classic::widgets::LINE_H;
 use reprisekit::controls::arrange::{self, Arrange, Tile};
 use reprisekit::controls::combo::{COMBO_H, Combo};
 use reprisekit::controls::form::{Control, Form, Item};
@@ -102,6 +103,8 @@ pub struct Display {
     picks: Vec<Pick>,
     places: Vec<(i32, i32)>,
     primary_saved: Option<String>,
+    /// `primary_saved` before the pick being written, which a failed write puts back.
+    primary_before: Option<String>,
     primary: Option<String>,
     /// The "Multiple displays" row picked, while it differs from what the displays show.
     projection: Option<Projection>,
@@ -203,9 +206,23 @@ impl Display {
         self.primary_saved = name;
     }
 
+    /// Whether a primary was taken from the session.
+    pub fn holds_primary(&self) -> bool {
+        self.primary_saved.is_some()
+    }
+
     /// The picked primary was written.
     pub fn primary_saved(&mut self) {
-        self.primary_saved = self.primary.clone();
+        self.primary_before = std::mem::replace(&mut self.primary_saved, self.primary.clone());
+    }
+
+    /// The picked primary failed to write: the page goes back to the one saved before it, unless
+    /// another was picked since.
+    pub fn primary_unsaved(&mut self) {
+        let failed = std::mem::replace(&mut self.primary_saved, self.primary_before.take());
+        if self.primary == failed {
+            self.primary = self.primary_saved.clone();
+        }
     }
 
     /// The listing: the profiles `found`, and the saved ones whose file is `gone`.
@@ -863,11 +880,13 @@ const LW: i32 = 173;
 const RX: i32 = 203;
 /// The arrangement well across the top of the column: it takes the page's extra width and height.
 pub fn well(a: Area) -> Rect {
-    Rect::new(X, 44, a.w, 108 + a.dh)
+    Rect::new(X, 44, a.w, 98 + a.dh)
 }
 /// How far the mode controls sit below where they would without the well at [`Area::MIN`]: the
 /// well, then the Identify row.
-const DY: i32 = 110;
+const DY: i32 = 100;
+/// The lines a note under the text size link wraps to: one in Tahoma, two in a wider face.
+const NOTE_LINES: i32 = 2;
 
 /// A drop-list combo of `rows`, `selected` picked, greyed unless `enabled`.
 fn combo(
@@ -885,7 +904,7 @@ fn combo(
 
 /// The page for `d` in `a`, in the client's coordinates: the arrangement well, Identify and the
 /// primary check box, the shown output's name, its mode controls, then a note naming Text size and
-/// one line under it: a warning of a small desktop, else the missing sensor.
+/// a note under it: a warning of a small desktop, else the missing sensor.
 pub fn page(d: &Display, a: Area) -> Form {
     let (Some(head), Some(pick)) = (d.head(), d.pick()) else {
         return Form::new(vec![Item::label_at(
@@ -913,7 +932,7 @@ pub fn page(d: &Display, a: Area) -> Form {
         Item::check(
             PRIMARY,
             X,
-            163 + a.dh,
+            153 + a.dh,
             &tr!("displaypage-use-as-the-primary-display"),
         )
         .checked(primary)
@@ -921,7 +940,7 @@ pub fn page(d: &Display, a: Area) -> Form {
     );
     items.push(Item::button(
         IDENTIFY,
-        Rect::new(a.right() - 75, 158 + a.dh, 75, 23),
+        Rect::new(a.right() - 75, 148 + a.dh, 75, 23),
         &tr!("displaypage-identify"),
         true,
         false,
@@ -929,7 +948,7 @@ pub fn page(d: &Display, a: Area) -> Form {
     items.push(Item::label_at(
         HEAD,
         X,
-        190 + a.dh,
+        180 + a.dh,
         a.w,
         &escape_mnemonic(&head_label(d.number(&head.name) as usize, head)),
     ));
@@ -1073,7 +1092,7 @@ pub fn page(d: &Display, a: Area) -> Form {
         Rect::new(rx, row_y, combo_w, COMBO_H),
         Control::Combo(profiles),
     ));
-    let note_y = row_y + 34;
+    let note_y = row_y + 30;
     items.push(Item::link_at(
         TEXT_SIZE_NOTE,
         X,
@@ -1081,16 +1100,17 @@ pub fn page(d: &Display, a: Area) -> Form {
         a.w,
         &crate::pages::text_size_note(),
     ));
-    if let Some(warning) = scale_warning(pick) {
-        items.push(Item::label_at(SCALE_NOTE, X, note_y + 18, a.w, &warning));
-    } else if built_in && d.sensor == Some(false) {
-        items.push(Item::label_at(
-            SENSOR_NOTE,
-            X,
-            note_y + 18,
-            a.w,
-            &tr!("displaypage-rotating-needs-iio-sensor-proxy-and"),
-        ));
+    let note = scale_warning(pick).map(|w| (SCALE_NOTE, w)).or_else(|| {
+        (built_in && d.sensor == Some(false)).then(|| {
+            (
+                SENSOR_NOTE,
+                tr!("displaypage-rotating-needs-iio-sensor-proxy-and"),
+            )
+        })
+    });
+    if let Some((id, text)) = note {
+        let r = Rect::new(X, note_y + 15, a.w, NOTE_LINES * LINE_H);
+        items.push(Item::lines(id, r, &[&text]));
     }
     Form::new(items)
 }
@@ -1748,22 +1768,22 @@ mod tests {
     #[test]
     fn the_page_geometry() {
         let two = page(&pair(), Area::MIN);
-        assert_eq!(at(&two, ARRANGE), Rect::new(20, 44, 358, 108));
-        assert_eq!(at(&two, PRIMARY), Rect::new(20, 163, 13, 13));
-        assert_eq!(at(&two, IDENTIFY), Rect::new(303, 158, 75, 23));
-        assert_eq!(at(&two, HEAD), Rect::new(20, 190, 358, 13));
-        assert_eq!(at(&two, "res_group"), Rect::new(20, 210, 173, 64));
-        assert_eq!(at(&two, MODE), Rect::new(65, 223, 71, 26));
-        assert_eq!(at(&two, "mode_label"), Rect::new(20, 253, 172, 13));
-        assert_eq!(at(&two, REFRESH), Rect::new(203, 230, 175, 21));
-        assert_eq!(at(&two, ORIENTATION), Rect::new(20, 299, 173, 21));
-        assert_eq!(at(&two, SCALE), Rect::new(203, 299, 175, 21));
-        assert_eq!(at(&two, "vrr_label"), Rect::new(20, 336, 183, 13));
-        assert_eq!(at(&two, VRR), Rect::new(203, 332, 175, 21));
-        assert_eq!(at(&two, FORGET), Rect::new(243, 362, 135, 23));
-        assert_eq!(at(&two, PROJECTION), Rect::new(203, 396, 175, 21));
-        assert_eq!(at(&two, "profile_label"), Rect::new(20, 430, 183, 13));
-        assert_eq!(at(&two, PROFILE), Rect::new(203, 426, 175, 21));
+        assert_eq!(at(&two, ARRANGE), Rect::new(20, 44, 358, 98));
+        assert_eq!(at(&two, PRIMARY), Rect::new(20, 153, 13, 13));
+        assert_eq!(at(&two, IDENTIFY), Rect::new(303, 148, 75, 23));
+        assert_eq!(at(&two, HEAD), Rect::new(20, 180, 358, 13));
+        assert_eq!(at(&two, "res_group"), Rect::new(20, 200, 173, 64));
+        assert_eq!(at(&two, MODE), Rect::new(65, 213, 71, 26));
+        assert_eq!(at(&two, "mode_label"), Rect::new(20, 243, 172, 13));
+        assert_eq!(at(&two, REFRESH), Rect::new(203, 220, 175, 21));
+        assert_eq!(at(&two, ORIENTATION), Rect::new(20, 289, 173, 21));
+        assert_eq!(at(&two, SCALE), Rect::new(203, 289, 175, 21));
+        assert_eq!(at(&two, "vrr_label"), Rect::new(20, 326, 183, 13));
+        assert_eq!(at(&two, VRR), Rect::new(203, 322, 175, 21));
+        assert_eq!(at(&two, FORGET), Rect::new(243, 352, 135, 23));
+        assert_eq!(at(&two, PROJECTION), Rect::new(203, 386, 175, 21));
+        assert_eq!(at(&two, "profile_label"), Rect::new(20, 420, 183, 13));
+        assert_eq!(at(&two, PROFILE), Rect::new(203, 416, 175, 21));
         for it in &two.items {
             let r = it.placed(&ControlMetrics::CLASSIC);
             assert!(
@@ -1773,7 +1793,7 @@ mod tests {
             );
         }
         let one = page(&Display::with_heads(vec![test_head("DP-1")]), Area::MIN);
-        assert_eq!(at(&one, HEAD), Rect::new(20, 190, 358, 13));
+        assert_eq!(at(&one, HEAD), Rect::new(20, 180, 358, 13));
         assert_eq!(
             page(&Display::default(), Area::MIN).items.len(),
             1,
@@ -1790,12 +1810,12 @@ mod tests {
                 ..Area::MIN
             },
         );
-        assert_eq!(at(&wide, "res_group"), Rect::new(20, 210, 273, 64));
-        assert_eq!(at(&wide, MODE), Rect::new(65, 223, 171, 26));
-        assert_eq!(at(&wide, "more"), Rect::new(256, 221, 30, 13));
-        assert_eq!(at(&wide, ORIENTATION), Rect::new(20, 299, 273, 21));
-        assert_eq!(at(&wide, REFRESH), Rect::new(303, 230, 275, 21));
-        assert_eq!(at(&wide, "vrr_label"), Rect::new(20, 336, 283, 13));
+        assert_eq!(at(&wide, "res_group"), Rect::new(20, 200, 273, 64));
+        assert_eq!(at(&wide, MODE), Rect::new(65, 213, 171, 26));
+        assert_eq!(at(&wide, "more"), Rect::new(256, 211, 30, 13));
+        assert_eq!(at(&wide, ORIENTATION), Rect::new(20, 289, 273, 21));
+        assert_eq!(at(&wide, REFRESH), Rect::new(303, 220, 275, 21));
+        assert_eq!(at(&wide, "vrr_label"), Rect::new(20, 326, 283, 13));
     }
 
     #[test]
@@ -1898,7 +1918,7 @@ mod tests {
         let d = Display::with_heads(vec![test_head("DP-1")]);
         let f = page(&d, Area::MIN);
         let note = f.item(TEXT_SIZE_NOTE).unwrap();
-        assert_eq!(note.rect, Rect::new(20, 430, 358, 13));
+        assert_eq!(note.rect, Rect::new(20, 416, 358, 13));
         let Control::Link { label, enabled, .. } = &note.control else {
             panic!("a link: {:?}", note.control);
         };
@@ -1919,6 +1939,7 @@ mod tests {
     fn label(f: &Form, id: &str) -> Option<String> {
         f.item(id).map(|it| match &it.control {
             Control::Label { text, .. } => text.clone(),
+            Control::Lines(lines) => lines.concat(),
             other => panic!("{id} is a label: {other:?}"),
         })
     }
@@ -1956,7 +1977,7 @@ mod tests {
             label(&f, SCALE_NOTE).as_deref(),
             Some("At 200% the desktop is 960 x 540, too small for many windows.")
         );
-        assert_eq!(at(&f, SCALE_NOTE), Rect::new(20, 448, 358, 13));
+        assert_eq!(at(&f, SCALE_NOTE), Rect::new(20, 431, 358, 26));
         d.pick_resolution(0);
         assert!(
             label(&page(&d, Area::MIN), SCALE_NOTE).is_some(),
@@ -1970,7 +1991,7 @@ mod tests {
         d.sensor = Some(false);
         d.pick_scale(scale_row(4.0));
         let f = page(&d, Area::MIN);
-        assert_eq!(at(&f, SCALE_NOTE), Rect::new(20, 478, 358, 13));
+        assert_eq!(at(&f, SCALE_NOTE), Rect::new(20, 461, 358, 26));
         assert!(f.item(SENSOR_NOTE).is_none());
         d.pick_scale(0);
         assert!(page(&d, Area::MIN).item(SENSOR_NOTE).is_some());
@@ -2053,7 +2074,7 @@ mod tests {
     fn a_built_in_panel_offers_rotate_automatically_while_an_accelerometer_is_reported() {
         let mut d = Display::with_heads(vec![test_head("eDP-1"), test_head("DP-1")]);
         let f = page(&d, Area::MIN);
-        assert_eq!(at(&f, AUTO_ROTATE), Rect::new(20, 367, 13, 13));
+        assert_eq!(at(&f, AUTO_ROTATE), Rect::new(20, 357, 13, 13));
         assert!(!enabled(&f, AUTO_ROTATE), "greyed until the sensor is read");
         assert!(f.item(SENSOR_NOTE).is_none());
         d.sensor = Some(true);
@@ -2063,7 +2084,7 @@ mod tests {
         d.sensor = Some(false);
         let f = page(&d, Area::MIN);
         assert!(!enabled(&f, AUTO_ROTATE));
-        assert_eq!(at(&f, SENSOR_NOTE), Rect::new(20, 478, 358, 13));
+        assert_eq!(at(&f, SENSOR_NOTE), Rect::new(20, 461, 358, 26));
         let keys: Vec<char> = (f.items.iter())
             .filter_map(|it| match &it.control {
                 Control::Check { label, .. } => reprisekit::text::access_key(label),

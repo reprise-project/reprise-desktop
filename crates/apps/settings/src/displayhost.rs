@@ -101,6 +101,19 @@ impl SettingsApp {
         outputwrite::session_primary(heads, &self.display.layouts_text, &self.config_text)
     }
 
+    /// The page takes the session's primary for the connected heads, unless it holds one and the
+    /// saved layouts are behind config.toml ([`outputwrite::layouts_behind`]): it keeps that one
+    /// until the compositor saves them again, which the layouts watch rereads.
+    fn take_session_primary(&mut self) {
+        if self.display.model.holds_primary()
+            && outputwrite::layouts_behind(&self.display.layouts_text, &self.config_text)
+        {
+            return;
+        }
+        let primary = self.session_primary(&self.display.connected);
+        self.display.model.set_primary_saved(primary);
+    }
+
     /// Each of `heads`' home, from the saved layouts and config as last read.
     fn display_homes(&self, heads: &[Head]) -> Vec<(String, repriseconf::projection::Home)> {
         outputwrite::homes(heads, &self.display.layouts_text, &self.config_text)
@@ -128,9 +141,7 @@ impl SettingsApp {
 
     /// The saved layouts landed past their wait: the primary and homes follow them.
     pub(crate) fn layouts_landed(&mut self) {
-        let heads = &self.display.connected;
-        let primary = self.session_primary(heads);
-        self.display.model.set_primary_saved(primary);
+        self.take_session_primary();
         self.display.model.homes = self.display_homes(&self.display.connected);
         displaypage::refresh(&mut self.sheet, &self.display.model, &self.want);
     }
@@ -151,10 +162,9 @@ impl SettingsApp {
 
     pub(crate) fn heads_changed(&mut self, heads: Vec<Head>, req: &mut HeadRequests) -> Reply {
         self.reread_layouts();
-        let primary = self.session_primary(&heads);
-        self.display.model.set_primary_saved(primary);
-        self.display.model.homes = self.display_homes(&heads);
         self.display.connected = heads.clone();
+        self.take_session_primary();
+        self.display.model.homes = self.display_homes(&heads);
         self.display.model.set_heads(heads);
         displaypage::refresh(&mut self.sheet, &self.display.model, &self.want);
         self.fill_wallpapers();
@@ -389,7 +399,7 @@ impl SettingsApp {
     }
 
     /// The SetPrimary call ended: an error box for a failure, with the primary back to the one
-    /// the session runs, else the layouts read as saved.
+    /// held before the pick, else the layouts read as saved.
     /// Some(close) once done, close when OK waited for it.
     pub(crate) fn primary_done(&mut self) -> Option<bool> {
         let done = match take(self.display.primary_job.as_ref()?) {
@@ -406,8 +416,8 @@ impl SettingsApp {
                 quit
             }
             Err(why) => {
-                let running = self.session_primary(&self.display.connected);
-                self.display.model.set_primary_saved(running);
+                self.display.model.primary_unsaved();
+                self.take_session_primary();
                 displaypage::refresh(&mut self.sheet, &self.display.model, &self.want);
                 self.fail(&why);
                 false
