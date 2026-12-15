@@ -126,9 +126,15 @@ impl Explorer {
             }
         }
 
-        // Search field: Enter searches; Down goes to the results; Escape ends a search or empties
-        // the field and gives the keyboard back to the file list.
+        // Search field: the terms list takes its keys first; then Enter searches, Down goes to the
+        // results, and Escape ends a search or empties the field and gives the keyboard back to the
+        // file list.
         if self.focus == Focus::Search && !k.mods.alt {
+            if let Some(fk) = repriseapp::keys::dialog_key(&k)
+                && self.terms_key(&fk)
+            {
+                return Reply::redraw();
+            }
             if matches!(k.sym, keysym::RETURN | keysym::KP_ENTER) {
                 return self.run_search(ctx);
             }

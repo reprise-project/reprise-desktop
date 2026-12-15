@@ -410,6 +410,8 @@ pub struct Explorer {
     /// The folder's own view while search results show in theirs ([`Explorer::search_view`]).
     pub(crate) folder_mode: Option<shellview::Mode>,
     pub(crate) narrow: search::Narrow,
+    /// The Search field's terms list ([`Explorer::follow_terms`]).
+    pub(crate) terms: reprisekit::controls::searchterms::SearchTerms,
     /// The whole listing of the place shown while the Search field narrows it in memory
     /// ([`Explorer::renarrow`]); None otherwise, when `items` is the whole listing.
     pub(crate) whole: Option<Read>,
@@ -1082,6 +1084,7 @@ impl Explorer {
             opened_to_search: false,
             folder_mode: None,
             narrow: search::Narrow::default(),
+            terms: reprisekit::controls::searchterms::SearchTerms::new(search::term_keys()),
             whole: None,
             unread: None,
             looks: ReadIcons::default(),
@@ -3622,6 +3625,7 @@ impl Explorer {
             let (narrowed, typing) = self.follow_search_text(std::time::Instant::now(), ctx);
             reply = reply.and(narrowed);
             reply.tick |= typing;
+            reply.redraw |= self.follow_terms(ctx);
         }
         let mut reply = self.raise_waiting(reply, ctx);
         reply.tick_wins.extend(self.held_progress_moved());
@@ -4059,6 +4063,16 @@ impl repriseapp::Extended for Lazy {
         if ex.popup.is_some() {
             return Some(Box::new(&mut ex.popup));
         }
+        if ex.terms.list.is_open()
+            && let Some(field) = ex.search_rect(ctx)
+        {
+            return Some(Box::new(reprisekit::controls::droplist::Popped {
+                owner: &mut ex.terms,
+                field,
+                cm: ctx.theme.controls(),
+                px: ctx.theme.fonts.size_px,
+            }));
+        }
         if !ex.address.combo.completing() {
             ex.address.combo.open?;
         }
@@ -4066,7 +4080,7 @@ impl repriseapp::Extended for Lazy {
         let field = ex.address_layout(ctx)?.field;
         if ex.address.combo.completing() {
             return Some(Box::new(pathcomplete::Popped {
-                pc: ex.address.combo.complete.as_deref_mut()?,
+                owner: ex.address.combo.complete.as_deref_mut()?,
                 field,
                 cm,
                 px,

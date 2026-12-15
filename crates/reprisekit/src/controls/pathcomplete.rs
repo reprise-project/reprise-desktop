@@ -4,17 +4,18 @@
 //! ([`PathComplete::set_names`]) it starts, without case, in the list only: Enter runs the line as
 //! typed.
 
-use crate::access::{self, Tree, accesskit};
+use crate::access::{Tree, accesskit};
 use crate::completion::Inline;
-use crate::controls::combo::{self, ListItem};
+use crate::controls::droplist::{self, DropList, Drops};
 use crate::controls::form;
-use crate::controls::hosted::{Anchor, Hosted, Spot};
 use crate::look::Paint;
 use crate::metrics::ControlMetrics;
 use crate::raster::{Canvas, Rect};
 use crate::text::TextRenderer;
 use crate::textedit::{EditKey, TextEdit};
-use accesskit::{Node, NodeId, Role};
+use accesskit::NodeId;
+
+pub use droplist::Layout;
 
 /// The most matches the list holds.
 pub const MAX_ROWS: usize = 10;
@@ -82,16 +83,7 @@ pub struct PathComplete {
     /// Bumped by [`PathComplete::forget`]: a listing asked for before it is dropped.
     era: u32,
     /// The shown matches' labels, folders with their `/`.
-    rows: Vec<String>,
-    /// The highlighted row; none until Up, Down or the pointer lights one.
-    hot: Option<usize>,
-    /// The pointer lit [`PathComplete::hot`]: it goes out when the pointer leaves the rows, so
-    /// Enter goes to the typed text.
-    pointer: bool,
-    /// The first row in view as the wheel left it; Up and Down bring the highlight back in view.
-    first: usize,
-    /// Up or Down moved the highlight since the wheel last turned.
-    follow: bool,
+    pub list: DropList,
     inline: Inline,
     /// The edit's text as the model last left it: any other text was set from outside, and a
     /// tail or list over it is stale.
@@ -101,10 +93,6 @@ pub struct PathComplete {
     /// The list was closed: a listing that lands is kept but opens nothing until the next key,
     /// paste or take refreshes it.
     shut: bool,
-    /// The list's corner where a host showing it on a popup put it.
-    pub list_at: Option<(i32, i32)>,
-    /// A host shows the list on a popup: the owner's draw leaves it out.
-    pub hosted: bool,
     /// Program names a [`Scope::Shell`] line with no path completes to.
     names: Vec<String>,
     /// The rows are [`PathComplete::names`]: taking one replaces the whole line.
@@ -119,17 +107,11 @@ impl PathComplete {
             want: None,
             waiting: None,
             era: 0,
-            rows: Vec::new(),
-            hot: None,
-            pointer: false,
-            first: 0,
-            follow: true,
+            list: DropList::default(),
             inline: Inline::default(),
             seen: String::new(),
             typed: false,
             shut: false,
-            list_at: None,
-            hosted: false,
             names: Vec::new(),
             naming: false,
         }
@@ -141,16 +123,16 @@ impl PathComplete {
     }
 
     pub fn is_open(&self) -> bool {
-        !self.rows.is_empty()
+        self.list.is_open()
     }
 
     pub fn rows(&self) -> &[String] {
-        &self.rows
+        self.list.rows()
     }
 
     /// The highlighted row.
     pub fn hot(&self) -> Option<usize> {
-        self.hot
+        self.list.hot()
     }
 
     /// Whether `edit` shows a completed tail.
@@ -165,12 +147,7 @@ impl PathComplete {
     }
 
     fn clear(&mut self) {
-        self.rows.clear();
-        self.hot = None;
-        self.pointer = false;
-        self.first = 0;
-        self.follow = true;
-        self.list_at = None;
+        self.list.clear();
         self.naming = false;
     }
 
@@ -200,11 +177,20 @@ impl PathComplete {
     /// An editing key into `edit`; returns whether the text, the selection or the list changed.
     pub fn edit(&mut self, edit: &mut TextEdit, ek: EditKey) -> bool {
         self.sync(edit);
-        let before = (edit.text().to_string(), edit.selection(), self.rows.clone());
+        let before = (
+            edit.text().to_string(),
+            edit.selection(),
+            self.rows().to_vec(),
+        );
         self.typed = matches!(ek, EditKey::Insert(_));
         self.inline.key(edit, ek);
         self.refresh(edit);
-        before != (edit.text().to_string(), edit.selection(), self.rows.clone())
+        before
+            != (
+                edit.text().to_string(),
+                edit.selection(),
+                self.rows().to_vec(),
+            )
     }
 
     /// A paste into `edit`, completed as typing is.
@@ -236,9 +222,9 @@ impl PathComplete {
         if self.shut {
             return false;
         }
-        let before = (edit.text().to_string(), self.rows.clone());
+        let before = (edit.text().to_string(), self.rows().to_vec());
         self.refresh(edit);
-        before != (edit.text().to_string(), self.rows.clone())
+        before != (edit.text().to_string(), self.rows().to_vec())
     }
 
     /// A key while the field has the focus; true when the completion took it. Tab takes the
@@ -247,18 +233,12 @@ impl PathComplete {
     pub fn nav(&mut self, edit: &mut TextEdit, key: Key) -> bool {
         self.sync(edit);
         let open = self.is_open();
-        if open && matches!(key, Key::Up | Key::Down) {
-            self.follow = true;
-            self.pointer = false;
-        }
         match key {
-            Key::Down if open => {
-                let last = self.rows.len() - 1;
-                self.hot = Some(self.hot.map_or(0, |i| (i + 1).min(last)));
+            Key::Down | Key::Up if open => {
+                self.list.step(key == Key::Down);
             }
-            Key::Up if open => self.hot = self.hot.and_then(|i| i.checked_sub(1)),
-            Key::Enter | Key::Tab if self.hot.is_some() => {
-                let i = self.hot.unwrap_or(0);
+            Key::Enter | Key::Tab if self.hot().is_some() => {
+                let i = self.hot().unwrap_or(0);
                 self.take(edit, i);
             }
             Key::Tab if self.shows_tail() => {
@@ -298,21 +278,13 @@ impl PathComplete {
     /// The pointer over row `Some(i)` lights it; off the rows (`None`) a highlight the pointer
     /// put there goes out, one Up or Down put there stays. Returns whether the highlight moved.
     pub fn hover(&mut self, row: Option<usize>) -> bool {
-        match row {
-            Some(i) if i < self.rows.len() => {
-                self.pointer = true;
-                self.hot.replace(i) != Some(i)
-            }
-            Some(_) => false,
-            None if std::mem::take(&mut self.pointer) => self.hot.take().is_some(),
-            None => false,
-        }
+        self.list.hover(row)
     }
 
     /// Row `i` replaces the name being typed; a folder's contents come up next.
     pub fn take(&mut self, edit: &mut TextEdit, i: usize) {
         self.sync(edit);
-        let Some(label) = self.rows.get(i).cloned() else {
+        let Some(label) = self.rows().get(i).cloned() else {
             return;
         };
         self.inline.drop_tail(edit);
@@ -332,25 +304,13 @@ impl PathComplete {
     /// The first row in view when `rows` show: where the wheel left it, moved as little as
     /// keeping a highlight Up or Down moved in view needs.
     pub fn top(&self, rows: usize) -> usize {
-        let rows = rows.max(1);
-        let top = self.first.min(self.rows.len().saturating_sub(rows));
-        match self.hot.filter(|_| self.follow) {
-            Some(h) if h < top => h,
-            Some(h) if h >= top + rows => h + 1 - rows,
-            _ => top,
-        }
+        self.list.top(rows)
     }
 
     /// The wheel turned `lines` rows (down is positive) while `rows` show: true when the list
     /// scrolls (it has more matches than rows), so the host keeps the wheel from what lies under it.
     pub fn wheel(&mut self, rows: usize, lines: i32) -> bool {
-        if !self.is_open() || rows >= self.rows.len() {
-            return false;
-        }
-        let top = self.top(rows) as i64 + i64::from(lines);
-        self.first = top.clamp(0, (self.rows.len() - rows) as i64) as usize;
-        self.follow = false;
-        true
+        self.list.wheel(rows, lines)
     }
 
     fn sync(&mut self, edit: &mut TextEdit) {
@@ -363,12 +323,12 @@ impl PathComplete {
     /// Lists the matches of the name before the caret and completes it inline after a typed key.
     fn refresh(&mut self, edit: &mut TextEdit) {
         let typed = std::mem::take(&mut self.typed);
-        let at = self.list_at;
+        let at = self.list.list_at;
         self.shut = false;
         self.clear();
         self.fill(edit, typed);
         if self.is_open() {
-            self.list_at = at;
+            self.list.list_at = at;
         }
         edit.text().clone_into(&mut self.seen);
     }
@@ -444,7 +404,8 @@ impl PathComplete {
         if labels.iter().all(|l| l == stem) {
             return;
         }
-        self.rows = labels.into_iter().take(MAX_ROWS).collect();
+        self.list
+            .set_rows(labels.into_iter().take(MAX_ROWS).collect());
     }
 
     /// Lists the names that start with `query`, both [`crate::completion::folded`], unless
@@ -461,8 +422,9 @@ impl PathComplete {
         if labels.iter().all(|n| folded(n) == query) {
             return;
         }
-        self.rows = labels.into_iter().take(MAX_ROWS).cloned().collect();
-        self.naming = !self.rows.is_empty();
+        self.list
+            .set_rows(labels.into_iter().take(MAX_ROWS).cloned().collect());
+        self.naming = self.is_open();
     }
 }
 
@@ -563,83 +525,32 @@ fn common_prefix(labels: &[String]) -> &str {
     &first[..end]
 }
 
-/// The list's place: `rows` in view of `row_h`, inside a 1 px frame, with a scrollbar when more
-/// matches than rows.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Layout {
-    pub list: Rect,
-    pub rows: usize,
-    pub row_h: i32,
-    pub scrollbar: Option<Rect>,
-}
-
-/// The list under `field`, as wide as it. Given `room` (an owner drawing the list itself), it
-/// stays inside: over the field when more room is there, as many rows as fit.
+/// The list under `field` ([`droplist::layout`]).
 pub fn layout(pc: &PathComplete, field: Rect, room: Option<Rect>, cm: &ControlMetrics) -> Layout {
-    let row_h = cm.combo_row;
-    let n = pc.rows.len();
-    let fit = |h: i32| ((h - 2) / row_h).max(0) as usize;
-    let (y, rows) = match (pc.list_at, room) {
-        (Some((_, y)), _) => (y, n),
-        (None, None) => (field.bottom(), n),
-        (None, Some(room)) => {
-            let below = fit(room.bottom() - field.bottom());
-            let above = fit(field.y - room.y);
-            if below >= n || below >= above {
-                (field.bottom(), n.min(below))
-            } else {
-                let rows = n.min(above);
-                (field.y - rows as i32 * row_h - 2, rows)
-            }
-        }
-    };
-    let x = pc.list_at.map_or(field.x, |(x, _)| x);
-    let list = Rect::new(x, y, field.width, rows as i32 * row_h + 2);
-    let scrollbar = (rows < n).then(|| {
-        Rect::new(
-            list.right() - 1 - cm.scroll,
-            list.y + 1,
-            cm.scroll,
-            list.height - 2,
-        )
-    });
-    Layout {
-        list,
-        rows,
-        row_h,
-        scrollbar,
-    }
+    droplist::layout(&pc.list, field, room, cm)
 }
 
-/// The list's place under `field` ([`layout`]) while it shows.
+/// The list's place under `field` while it shows ([`droplist::open_layout`]).
 pub fn open_layout(
     pc: &PathComplete,
     field: Rect,
     room: Option<Rect>,
     cm: &ControlMetrics,
 ) -> Option<Layout> {
-    pc.is_open().then(|| layout(pc, field, room, cm))
+    droplist::open_layout(&pc.list, field, room, cm)
 }
 
-/// The open list at (`x`, `y`): `Some` on the list, holding its row ([`hit`]) or `None` on its
-/// frame and scrollbar; `None` off the list.
+/// The open list at (`x`, `y`) ([`droplist::list_hit`]).
 pub fn list_hit(pc: &PathComplete, lay: &Layout, x: i32, y: i32) -> Option<Option<usize>> {
-    (pc.is_open() && lay.list.contains(x, y)).then(|| hit(pc, lay, x, y))
+    droplist::list_hit(&pc.list, lay, x, y)
 }
 
-/// The row at (`x`, `y`), when it is on one; a point on the frame or scrollbar is on none.
+/// The row at (`x`, `y`) ([`droplist::hit`]).
 pub fn hit(pc: &PathComplete, lay: &Layout, x: i32, y: i32) -> Option<usize> {
-    if !pc.is_open()
-        || !lay.list.inset(1).contains(x, y)
-        || lay.scrollbar.is_some_and(|s| s.contains(x, y))
-    {
-        return None;
-    }
-    let row = pc.top(lay.rows) + ((y - lay.list.y - 1) / lay.row_h) as usize;
-    (row < pc.rows.len()).then_some(row)
+    droplist::hit(&pc.list, lay, x, y)
 }
 
-/// The list in the look's drop list frame, the highlighted row lit; nothing while closed.
+/// The list in the look's drop list frame ([`droplist::draw`]).
 pub fn draw(
     pc: &PathComplete,
     c: &mut Canvas,
@@ -648,27 +559,10 @@ pub fn draw(
     lay: &Layout,
     px: u32,
 ) {
-    if !pc.is_open() || lay.rows == 0 {
-        return;
-    }
-    let items: Vec<ListItem> = pc.rows.iter().map(ListItem::new).collect();
-    combo::draw_list_rows(
-        c,
-        text,
-        p,
-        &items,
-        pc.hot,
-        pc.top(lay.rows),
-        lay.rows,
-        lay.list,
-        lay.scrollbar,
-        None,
-        px,
-        lay.row_h,
-    );
+    droplist::draw(&pc.list, c, text, p, lay, px);
 }
 
-/// The list as its owner draws it ([`draw`]): left out while a host shows it on a popup.
+/// The list as its owner draws it ([`droplist::draw_owned`]).
 pub fn draw_owned(
     pc: &PathComplete,
     c: &mut Canvas,
@@ -677,98 +571,30 @@ pub fn draw_owned(
     lay: &Layout,
     px: u32,
 ) {
-    if !pc.hosted {
-        draw(pc, c, text, p, lay, px);
-    }
+    droplist::draw_owned(&pc.list, c, text, p, lay, px);
 }
 
-/// A list box of the matches under `parent` while open, the highlighted one selected.
+/// A list box of the matches under `parent` while open ([`droplist::access`]).
 pub fn access(pc: &PathComplete, lay: &Layout, tree: &mut Tree, parent: NodeId) {
-    if !pc.is_open() {
-        return;
+    droplist::access(&pc.list, lay, tree, parent);
+}
+
+impl Drops for PathComplete {
+    fn list(&self) -> &DropList {
+        &self.list
     }
-    let rows = lay.list.inset(1);
-    let mut l = access::node(Role::ListBox, rows);
-    l.set_size_of_set(pc.rows.len());
-    let list = tree.push(parent, "completions", l);
-    for (i, label) in pc.rows.iter().enumerate() {
-        let mut o = Node::new(Role::ListBoxOption);
-        o.set_label(label.as_str());
-        o.set_position_in_set(i);
-        let y = rows.y + (i as i32 - pc.top(lay.rows) as i32) * lay.row_h;
-        o.set_bounds(access::row_bounds(
-            rows,
-            Rect::new(rows.x, y, rows.width, lay.row_h),
-        ));
-        o.set_selected(pc.hot == Some(i));
-        tree.push(list, i, o);
+
+    fn list_mut(&mut self) -> &mut DropList {
+        &mut self.list
+    }
+
+    fn close(&mut self) {
+        PathComplete::close(self);
     }
 }
 
-/// The list for a host that shows it on a popup: `field` and `cm` as the owner lays the field
-/// out, `px` its text px.
-pub struct Popped<'a> {
-    pub pc: &'a mut PathComplete,
-    pub field: Rect,
-    pub cm: ControlMetrics,
-    pub px: u32,
-}
-
-/// Dismissing it closes the list.
-impl Hosted for Popped<'_> {
-    fn spots(&self) -> Vec<Spot> {
-        if !self.pc.is_open() {
-            return Vec::new();
-        }
-        vec![Spot {
-            rect: layout(self.pc, self.field, None, &self.cm).list,
-            anchor: Anchor::Below(self.field),
-        }]
-    }
-
-    fn place(&mut self, level: usize, origin: (i32, i32)) {
-        if level == 0 {
-            self.pc.list_at = Some(origin);
-        }
-    }
-
-    fn shadow(&self, theme: &crate::theme::Theme) -> i32 {
-        combo::list_shadow(theme)
-    }
-
-    fn draw_level(
-        &self,
-        level: usize,
-        c: &mut Canvas,
-        by: (i32, i32),
-        theme: &crate::theme::Theme,
-        text: &TextRenderer,
-    ) {
-        if level != 0 {
-            return;
-        }
-        let mut lay = layout(self.pc, self.field, None, &self.cm);
-        lay.list = Rect::new(
-            lay.list.x + by.0,
-            lay.list.y + by.1,
-            lay.list.width,
-            lay.list.height,
-        );
-        let p = Paint {
-            s: 1,
-            ..theme.paint()
-        };
-        draw(self.pc, c, text, &p, &lay, self.px);
-    }
-
-    fn host(&mut self) {
-        self.pc.hosted = true;
-    }
-
-    fn dismiss(&mut self) {
-        self.pc.close();
-    }
-}
+/// The list for a host that shows it on a popup ([`droplist::Popped`]).
+pub type Popped<'a> = droplist::Popped<'a, PathComplete>;
 
 #[cfg(test)]
 mod tests;

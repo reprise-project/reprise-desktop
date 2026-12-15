@@ -133,7 +133,7 @@ impl Hosted for Popped<'_> {
             return;
         }
         match self.open().filter(|_| level == 0) {
-            Some(Open::Complete) => self.dlg.complete.list_at = Some(origin),
+            Some(Open::Complete) => self.dlg.complete.list.list_at = Some(origin),
             Some(Open::Views) => self.dlg.views_at = Some(origin),
             Some(Open::LookIn) => self.dlg.lookin.list_at = Some(origin),
             Some(Open::FileType) => self.dlg.filetype.list_at = Some(origin),
@@ -250,7 +250,7 @@ impl Hosted for Popped<'_> {
 
     fn host(&mut self) {
         self.dlg.hosted = true;
-        self.dlg.complete.hosted = true;
+        self.dlg.complete.list.hosted = true;
         if let Some((f, _)) = &mut self.dlg.extra {
             f.host();
         }

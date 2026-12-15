@@ -496,8 +496,33 @@ search-again-computer = Search &Computer
 search-again-home = Search H&ome
 # The folder view's note when typing in the Search field leaves none of the folder's own items; Enter searches the subfolders too.
 search-no-match-here = Nothing in this folder matches; press Enter to search its subfolders too.
-# The folder view's note when Enter's search below the folder finds nothing; the search matches names, never what files hold.
-search-no-results = No items match your search. Search looks at names only.
+# The folder view's note when Enter's search below the folder finds nothing; the search matches names and the kind, size and date terms, never what files hold.
+search-no-results = No items match your search. Search looks at names, kinds, sizes and dates, never inside files.
+# The Search field's terms list: the keys a term starts with. Picking one types its English keyword (kind:, size:, modified:), which a search reads in every language.
+search-term-kind = Kind:
+search-term-size = Size:
+search-term-modified = Date modified:
+# The values the terms list offers after Kind:.
+search-kind-folder = Folder
+search-kind-document = Document
+search-kind-picture = Picture
+search-kind-music = Music
+search-kind-video = Video
+search-kind-program = Program
+search-kind-archive = Archive
+# The values the terms list offers after Size:, each with the sizes it holds.
+search-size-empty = Empty (0 bytes)
+search-size-tiny = Tiny (up to 16 KB)
+search-size-small = Small (16 KB to 1 MB)
+search-size-medium = Medium (1 MB to 128 MB)
+search-size-large = Large (128 MB to 1 GB)
+search-size-huge = Huge (over 1 GB)
+# The values the terms list offers after Date modified:.
+search-modified-today = Today
+search-modified-yesterday = Yesterday
+search-modified-week = This week
+search-modified-month = This month
+search-modified-year = This year
 folder-empty = This folder is empty.
 folder-unreadable = This folder can't be read.
 props-bin-glanced-cannot-show = Cannot show the properties of { $name }: { $e }

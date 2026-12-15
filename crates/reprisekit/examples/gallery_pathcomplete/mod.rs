@@ -1,12 +1,15 @@
 //! A path box completing `~/Do` in each interface, the second match lit, written to
 //! `target/reprisekit-gallery-path-complete@<scale>.png`, and Run's box completing it on its
-//! form, written to `target/reprisekit-gallery-run-box@<scale>.png`.
+//! form, written to `target/reprisekit-gallery-run-box@<scale>.png`, and a search box's terms
+//! list after `kind:`, written to `target/reprisekit-gallery-search-terms@<scale>.png`.
 
 use crate::interfaces;
 use reprisekit::controls::combo::Combo;
 use reprisekit::controls::dlgtemplate::{self, FIELD_IDS, Field, Fields, Template};
+use reprisekit::controls::droplist;
 use reprisekit::controls::form::{self, Key as FormKey};
 use reprisekit::controls::pathcomplete::{self, Entry, Key, PathComplete, Scope};
+use reprisekit::controls::searchterms::{SearchTerms, TermKey, TermValue};
 use reprisekit::interface::Interface;
 use reprisekit::look::widgets::{Interaction, draw_edit_field, draw_edit_text};
 use reprisekit::raster::{Canvas, Rect};
@@ -42,6 +45,48 @@ pub fn render(scale: i32) -> Canvas {
         pc.nav(&mut edit.clone(), Key::Down);
         let lay = pathcomplete::layout(&pc, field, None, &theme.controls());
         pathcomplete::draw(&pc, &mut cell, &text, &p, &lay, px);
+        c.blit_canvas(i as i32 * W * scale, 0, &cell);
+    }
+    c
+}
+
+/// A search box holding `kind:` with its values listed, the second lit, in each interface.
+pub fn render_terms(scale: i32) -> Canvas {
+    let text = TextRenderer::load(&FontConfig::default());
+    let looks = [Interface::Classic, Interface::Blue, Interface::Glass];
+    let mut c = Canvas::new((W * looks.len() as i32 * scale) as u32, (H * scale) as u32);
+    for (i, look) in looks.into_iter().enumerate() {
+        let theme = interfaces::theme_for(look).scaled(scale);
+        let mut cell = Canvas::new((W * scale) as u32, (H * scale) as u32);
+        cell.fill_rect(cell.bounds(), theme.colors.button_face);
+        let values = ["Folder", "Document", "Picture", "Music"].map(|v| TermValue {
+            label: v.into(),
+            text: v.to_lowercase(),
+        });
+        let mut terms = SearchTerms::new(vec![TermKey {
+            label: "Kind:".into(),
+            key: "kind:".into(),
+            values: values.into(),
+        }]);
+        let mut edit = TextEdit::new("kind:", false);
+        terms.follow(true, edit.text());
+        for _ in 0..2 {
+            terms.key(&mut edit, &FormKey::Down);
+        }
+        let p = theme.paint();
+        let px = theme.fonts.size_px;
+        let field = Rect::new(10, 10, 160, theme.text.len(21));
+        let inner = draw_edit_field(
+            &mut cell,
+            &p,
+            field.scaled(scale),
+            theme.colors.window,
+            true,
+            Interaction::Idle,
+        );
+        draw_edit_text(&mut cell, &text, &edit, inner, px, &p, Caret::Shown, 0);
+        let lay = droplist::layout(&terms.list, field, None, &theme.controls());
+        droplist::draw(&terms.list, &mut cell, &text, &p, &lay, px);
         c.blit_canvas(i as i32 * W * scale, 0, &cell);
     }
     c

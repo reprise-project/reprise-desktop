@@ -1204,7 +1204,7 @@ fn typed(c: char, ctrl: bool) -> repriseapp::KeyInput {
     }
 }
 
-/// A search below the folder that finds nothing says so, and that it looks at names only.
+/// A search below the folder that finds nothing says so, and what it looks at.
 #[test]
 fn a_search_that_finds_nothing_says_it_looks_at_names_only() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -1222,7 +1222,7 @@ fn a_search_that_finds_nothing_says_it_looks_at_names_only() {
     let note = ex.sv.note.as_ref().expect("the view's note");
     assert_eq!(
         note.text,
-        "No items match your search. Search looks at names only."
+        "No items match your search. Search looks at names, kinds, sizes and dates, never inside files."
     );
     assert!(note.labels.is_empty(), "the note has no buttons");
 }
