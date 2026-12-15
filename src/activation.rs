@@ -1087,6 +1087,7 @@ impl State {
         launch: crate::spawn::Launch,
         off: OffBus,
     ) {
+        crate::mapfocus::bus_start_on(&entry.id, launch.output.clone());
         let handoff = reprisebus::instance::Handoff {
             token: launch.token.clone(),
             by_key: launch.by_key,

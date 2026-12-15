@@ -14,6 +14,7 @@
 
 use crate::mutex::lock;
 use crate::window::WindowId;
+use reprisefs::apps::DesktopId;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -84,6 +85,29 @@ pub fn launch_output(lineage: &[i32], session: Option<i32>) -> Option<String> {
         .filter(|l| now.duration_since(l.at) < LAUNCH_GRACE)
         .find(|l| lineage.contains(&l.pid) || session == Some(l.pid))
         .and_then(|l| l.output.clone())
+}
+
+/// Starts of a desktop entry that may go to its running copy over D-Bus, which leaves no process
+/// of Reprise's to follow: each one's entry, screen connector and time.
+static BUS_STARTS: Mutex<Vec<(DesktopId, String, Instant)>> = Mutex::new(Vec::new());
+
+/// Records a start of `app` made on the screen with connector `output`, before it goes over D-Bus.
+pub fn bus_start_on(app: &DesktopId, output: Option<String>) {
+    let Some(output) = output else {
+        return;
+    };
+    let mut v = lock(&BUS_STARTS);
+    let now = Instant::now();
+    v.retain(|(a, _, at)| now.duration_since(*at) < LAUNCH_GRACE && a != app);
+    v.push((app.clone(), output, now));
+}
+
+/// The screen connector of the start of `app` still within `LAUNCH_GRACE` ([`bus_start_on`]).
+pub fn bus_start_output(app: &DesktopId) -> Option<String> {
+    let now = Instant::now();
+    (lock(&BUS_STARTS).iter())
+        .find(|(a, _, at)| a == app && now.duration_since(*at) < LAUNCH_GRACE)
+        .map(|(_, o, _)| o.clone())
 }
 
 pub fn take_recorded_launch(lineage: &[i32], session: Option<i32>, turns: u64) -> Option<Launch> {

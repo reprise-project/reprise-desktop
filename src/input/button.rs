@@ -97,6 +97,22 @@ impl State {
             self.switcher_press(button);
             return;
         }
+        // A press on a window closes snap assist and goes on to that window, so a drag on its
+        // title bar, ours or one the program draws, moves it.
+        if !locked
+            && state == ButtonState::Pressed
+            && self.snap_assist_open()
+            && matches!(
+                self.scene_hit(pos),
+                Hit::Frame { .. }
+                    | Hit::Surface {
+                        window: Some(_),
+                        ..
+                    }
+            )
+        {
+            self.close_overview();
+        }
         if !locked && state == ButtonState::Pressed && self.overview.view.is_some() {
             self.buttons_down += 1;
             self.press_at = (pos.x, pos.y);

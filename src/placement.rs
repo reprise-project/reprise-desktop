@@ -187,6 +187,13 @@ impl State {
                     ..m.want(first, self.config.accessibility.text_size)
                 },
             };
+            // Started from a screen, it opens on that one at its kept place, held inside the
+            // work area.
+            if base.output.is_some()
+                && let Some(o) = w.and_then(|w| self.launched_output(w))
+            {
+                base.output = Some(o.name());
+            }
         }
         let reopen = w
             .and_then(|w| self.win(w))
@@ -294,16 +301,26 @@ impl State {
         want
     }
 
-    /// The output window `w` opens on: its owner's, else that of the launch its process came
-    /// from ([`crate::mapfocus::launch_output`]), else [`State::placement_output`].
+    /// The output window `w` opens on: its owner's, else the one `want` names, else that of its
+    /// launch ([`State::launched_output`]), else [`State::input_output`].
     pub(crate) fn opening_output(&self, w: WindowId, want: Option<&Want>) -> Option<Output> {
-        let launched = || {
-            let (lineage, session) = crate::mapfocus::lineage(self.client_pid(w)?);
-            let name = crate::mapfocus::launch_output(&lineage, session)?;
-            self.live_output_named(&name)
-        };
         (self.owner(w).and_then(|p| self.fit_output(p)))
-            .or_else(|| self.placement_output_after(want, launched))
+            .or_else(|| self.placement_output_after(want, || self.launched_output(w)))
+    }
+
+    /// The live screen window `w` was started from: that of the launch its process came from
+    /// ([`crate::mapfocus::launch_output`]), else of a start of its program handed to the running
+    /// copy ([`crate::mapfocus::bus_start_output`]).
+    fn launched_output(&self, w: WindowId) -> Option<Output> {
+        let by_process = || {
+            let (lineage, session) = crate::mapfocus::lineage(self.client_pid(w)?);
+            crate::mapfocus::launch_output(&lineage, session)
+        };
+        let by_app = || {
+            let app = self.desktop_id_of(&self.win(w)?.app_id())?;
+            crate::mapfocus::bus_start_output(&app)
+        };
+        self.live_output_named(&by_process().or_else(by_app)?)
     }
 
     /// The output what the keyboard opens shows on: that of the taskbar with the keyboard, else
