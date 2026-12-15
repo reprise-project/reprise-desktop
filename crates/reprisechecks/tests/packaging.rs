@@ -538,10 +538,10 @@ fn deb_field(field: &str) -> Vec<String> {
 }
 
 #[test]
-fn the_deb_recommends_tahoma_and_accountsservice() {
+fn the_deb_recommends_tahoma_accountsservice_and_bsdtar() {
     let recommends = deb_field("Recommends");
     let suggests = deb_field("Suggests");
-    for name in ["fonts-wine", "accountsservice"] {
+    for name in ["fonts-wine", "accountsservice", "libarchive-tools"] {
         assert!(
             recommends.iter().any(|n| n == name),
             "the .deb recommends {name}: {recommends:?}"
