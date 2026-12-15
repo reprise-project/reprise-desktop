@@ -206,7 +206,7 @@ impl Panel {
     }
 }
 
-/// The pointer is over `hit` on bar `bar`. A task button starts the delay, or takes over a panel at once, except the one just pressed (`pressed`); anything else on the bar takes it down, but for the rows between the button and its panel and the bar's empty rows along the task buttons (`open_along`).
+/// The pointer is over `hit` on bar `bar`. Between a shown panel and its button (`bridged`) the panel stays, whatever button the pointer crosses there. Elsewhere a task button starts the delay, or takes over a panel at once, except the one just pressed (`pressed`); anything else on the bar takes it down, but for the bar's empty rows along the task buttons (`open_along`).
 pub fn hover(state: &mut State, bar: TreeId, hit: TaskbarHit) {
     arm(state, bar, hit, false);
 }
@@ -255,11 +255,11 @@ pub fn keys_gone(state: &mut State) {
 fn arm(state: &mut State, bar: TreeId, hit: TaskbarHit, keys: bool) {
     stop_peek(state);
     let target = match hit {
-        TaskbarHit::Task(i) if state.config.previews.taskbar => (bar, i),
-        _ if bridged(state, bar) => {
+        _ if !keys && bridged(state, bar) => {
             hover_panel(state, None);
             return;
         }
+        TaskbarHit::Task(i) if state.config.previews.taskbar => (bar, i),
         TaskbarHit::Nothing => match open_along(state, bar) {
             Some(AlongTasks::Button(i)) => (bar, i),
             Some(AlongTasks::Gap) => {
@@ -1754,6 +1754,89 @@ mod tests {
         h.dispatch();
         let v = &h.state.task_preview;
         !v.is_shown() && v.timer.is_none() && v.pending.is_none()
+    }
+
+    /// A bar of `rows` rows with 40 one-window buttons and then a group of two, the group's panel
+    /// shown by a rest on its button; returns the group's button.
+    fn group_panel_on_rows(
+        rows: i32,
+    ) -> (crate::harness::Harness, crate::harness::TestClient, usize) {
+        let text = format!("[taskbar]\nbuttons = \"combine\"\nrows = {rows}\n");
+        let mut h =
+            crate::harness::Harness::with_config(crate::config::Config::parse(&text).unwrap());
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        for k in 0..40 {
+            h.map_titled(&mut c, &format!("test.solo{k}"), "Solo", (300, 200));
+        }
+        for t in ["One", "Two"] {
+            h.map_titled(&mut c, "test.app", t, (300, 200));
+        }
+        h.dispatch();
+        let bar = &h.state.bars[0];
+        let gi = (bar.slots.iter().position(|s| s.windows.len() == 2)).expect("the group's button");
+        let g = bar.layout.tasks[gi];
+        let (x, y) = on_bar(&h, g.x + g.width / 2, g.y + g.height / 2);
+        h.pointer_to(x, y);
+        rest(&mut h, "the group's panel", |s| on(s, gi));
+        (h, c, gi)
+    }
+
+    /// The screen point at (`x`, `y`) in the first bar's layout.
+    fn on_bar(h: &crate::harness::Harness, x: i32, y: i32) -> (f64, f64) {
+        let o = h.state.bar_drawn(&h.state.bars[0].output).shown;
+        (f64::from(o.x + x), f64::from(o.y + y))
+    }
+
+    #[test]
+    fn a_pointer_crossing_a_button_between_a_group_and_its_panel_keeps_the_panel() {
+        let (mut h, _c, gi) = group_panel_on_rows(2);
+        let bar = &h.state.bars[0];
+        let tree = bar.tree;
+        let g = bar.layout.tasks[gi];
+        let (si, s) = (bar.layout.tasks.iter().enumerate())
+            .find(|(_, r)| r.y < g.y && r.x < g.right() && g.x < r.right())
+            .expect("a button in the row above the group's");
+        assert_eq!(bar.slots[si].windows.len(), 1, "a one-window button");
+        let x = (s.x.max(g.x) + s.right().min(g.right())) / 2;
+        let (x, y) = on_bar(&h, x, s.y + s.height / 2);
+        let hit = h.state.scene_hit(smithay::utils::Point::from((x, y)));
+        assert!(
+            matches!(hit, crate::input::Hit::Taskbar { hit: TaskbarHit::Task(k), .. } if k == si),
+            "the pointer crosses the one-window button"
+        );
+        h.pointer_to(x, y);
+        assert_eq!(
+            armed_for(&h.state),
+            Some((tree, gi)),
+            "the group's panel stays"
+        );
+        h.run_for(2 * SHOW_MS);
+        assert_eq!(
+            armed_for(&h.state),
+            Some((tree, gi)),
+            "a rest on the crossed button keeps it"
+        );
+        let w = cell_window(&h.state, 1).expect("the group's second window");
+        let (cx, cy) = cell_centre(&h.state, w).expect("its thumbnail");
+        h.pointer_to(cx, cy);
+        let hot = h.state.task_preview.shown.as_ref().and_then(|p| p.hot);
+        assert_eq!(hot, Some(1), "the thumbnail takes the pointer");
+        h.pointer_to(512.0, 300.0);
+        assert!(no_panel_coming(&mut h), "the panel goes off the bar");
+        h.pointer_to(x, y);
+        rest(&mut h, "the crossed button's own panel on a rest", |s| {
+            on(s, si)
+        });
+    }
+
+    #[test]
+    fn on_one_row_a_pointer_moving_to_the_next_button_takes_the_panel_at_once() {
+        let (mut h, _c, gi) = group_panel_on_rows(1);
+        let r = h.state.bars[0].layout.tasks[gi - 1];
+        let (x, y) = on_bar(&h, r.x + r.width / 2, r.y + r.height / 2);
+        h.pointer_to(x, y);
+        assert!(on(&h.state, gi - 1), "the next button's panel");
     }
 
     #[test]
