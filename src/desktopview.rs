@@ -588,12 +588,15 @@ impl State {
     /// Icons with no output on record stand on it; balloons and the media panel show there.
     pub(crate) fn first_output(&self) -> Option<Output> {
         if crate::console::remote_side(self) {
-            let remotes = crate::virtualout::remote_outputs(self);
-            return remotes
-                .into_iter()
-                .find(|o| self.layout_box(Some(o)).width > 0);
+            return self.remote_primary();
         }
         self.console_primary()
+    }
+
+    /// The remote side's primary output: its first with a non-empty layout box.
+    pub(crate) fn remote_primary(&self) -> Option<Output> {
+        (crate::virtualout::remote_outputs(self).into_iter())
+            .find(|o| self.layout_box(Some(o)).width > 0)
     }
 
     /// The computer's own primary output: the one the saved layout or else `[[outputs]] primary`

@@ -1065,8 +1065,8 @@ impl State {
     }
 
     /// What an output leaves ordinary windows: `layer::arrange`'s last record, else its box less
-    /// its taskbar, if it has one, and its panels' zones (all of it on the login screen). Empty is real: a
-    /// full-height zone is honoured.
+    /// its taskbar, if it has one, and its panels' zones (all of it on the login screen). Empty is
+    /// real: a full-height zone is honoured.
     pub fn usable_area(&self, output: Option<&Output>) -> Rect {
         self.usable_area_at(output, self.layout_box(output))
     }
