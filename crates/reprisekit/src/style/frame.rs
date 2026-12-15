@@ -127,12 +127,15 @@ pub(crate) fn draw_client_glass(
 }
 
 /// Where a title may run in `style`'s caption beside an icon `grow` px past its 100% edge: from
-/// its left edge to the first caption button.
+/// its left edge to the first caption button the frame has (its ? box included), or to the
+/// joined button group.
 pub(crate) fn title_span(style: &Style, geom: &FrameGeometry, s: i32, grow: i32) -> (i32, i32) {
-    (
-        geom.caption.x + style.caption_title.text_x * s + grow,
-        geom.buttons[0].x,
-    )
+    let end = match geom.group {
+        Some(_) => geom.buttons[0].x,
+        None if geom.chrome.help => geom.title_end().min(geom.help_box().x),
+        None => geom.title_end(),
+    };
+    (geom.caption.x + style.caption_title.text_x * s + grow, end)
 }
 
 /// How far a fixed caption baseline moves at the text size: as far as a line centred in the
@@ -551,6 +554,30 @@ mod tests {
         let mut c = Canvas::new(geom.total.0 as u32, geom.total.1 as u32);
         draw_frame(&mut c, theme.look.style().unwrap(), &theme, &text, geom, st);
         c
+    }
+
+    #[test]
+    fn a_blue_dialog_title_runs_to_its_close_box_or_its_help_box() {
+        let theme = theme_for(Interface::Blue);
+        let s = theme.look.style().unwrap();
+        let span = |chrome| {
+            let g = FrameGeometry::layout(&theme.metrics, 360, 100, false, chrome);
+            (title_span(s, &g, 1, 0).1, g)
+        };
+        let (end, g) = span(Chrome::DIALOG);
+        assert_eq!(
+            end,
+            g.button_rect(CaptionButton::Close).x,
+            "a dialog's title ends at Close"
+        );
+        let (end, g) = span(Chrome::HELP_DIALOG);
+        assert_eq!(
+            end,
+            g.help_box().x,
+            "a help dialog's title ends at its ? box"
+        );
+        let (end, g) = span(Chrome::WINDOW);
+        assert_eq!(end, g.buttons[0].x, "a window's title ends at Minimize");
     }
 
     #[test]

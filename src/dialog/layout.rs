@@ -97,6 +97,14 @@ pub(super) fn client_shift(theme: &Theme) -> (i32, i32) {
     )
 }
 
+/// A compositor dialog's frame, carrying its ? box when it has one so a styled title stops there.
+fn dialog_chrome(help: bool) -> Chrome {
+    Chrome {
+        help,
+        ..Chrome::DIALOG
+    }
+}
+
 /// Whether `w` draws as a framed dialog with push buttons in place of the Blue panel: under a
 /// look with glass, or under a High Contrast scheme, unless the panel is always Blue.
 fn framed_welcome(theme: &Theme, w: &Welcome) -> bool {
@@ -177,7 +185,7 @@ impl DialogLayout {
         self.buttons.iter_mut().for_each(mv);
         let f = DIALOG_FRAME;
         let (w, h) = (self.size.0 - 2 * f, self.size.1 - 2 * f - CAPTION_H);
-        let g = FrameGeometry::layout(&theme.metrics, w, h, false, Chrome::DIALOG);
+        let g = FrameGeometry::layout(&theme.metrics, w, h, false, dialog_chrome(help));
         self.with_frame(g, help)
     }
 
@@ -206,9 +214,9 @@ impl DialogLayout {
     /// A form dialog: the caption and its fixed size; the controls carry their own rects.
     fn compute_form(theme: &Theme, d: &Dialog, f: &FormDialog) -> DialogLayout {
         let (tw, th) = f.grown_size(theme.text);
-        let (w, h) =
-            FrameGeometry::client_size_for_total(&theme.metrics, tw, th, false, Chrome::DIALOG);
-        let g = FrameGeometry::layout(&theme.metrics, w, h, false, Chrome::DIALOG);
+        let chrome = dialog_chrome(d.help);
+        let (w, h) = FrameGeometry::client_size_for_total(&theme.metrics, tw, th, false, chrome);
+        let g = FrameGeometry::layout(&theme.metrics, w, h, false, chrome);
         // The dialog's icon (a message box's question mark, Power Options'
         // plug) sits where the form's "icon" picture is; a form without
         // one shows none. The session end's form draws its own warning sign there,

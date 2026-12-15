@@ -114,6 +114,17 @@ fn the_help_box_lights_hot_and_shows_the_press_until_the_release() {
 }
 
 #[test]
+fn a_blue_dialog_frame_carries_its_help_box_so_the_title_stops_there() {
+    let blue = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Blue);
+    for (d, help) in [(Dialog::run(&[]), true), (yes_no("x"), false)] {
+        let l = DialogLayout::compute(&blue, &d);
+        let f = l.frame.expect("a styled dialog has a frame");
+        assert_eq!(f.chrome.help, help, "{}", d.title);
+        assert_eq!(l.help, help.then_some(f.help_box()), "{}", d.title);
+    }
+}
+
+#[test]
 fn a_blue_dialog_caption_shows_its_caption_icon_as_given() {
     let blue = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Blue);
     let text = TextRenderer::load(&blue.fonts);
