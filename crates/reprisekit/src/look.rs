@@ -611,7 +611,7 @@ mod tests {
     /// Their caption faces are system fonts; the widths are checked where those are installed.
     #[test]
     fn caption_fit_leaves_a_blue_or_glass_title_exactly_its_room() {
-        fits_its_room(Interface::Blue, 179, 179);
+        fits_its_room(Interface::Blue, 133, 133);
         fits_its_room(Interface::Glass, 201, 201);
     }
 

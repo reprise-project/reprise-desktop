@@ -447,6 +447,17 @@ mod tests {
         assert_eq!(mask_prefix("24"), None);
     }
 
+    #[test]
+    fn the_tcp_ip_title_fits_the_box_in_every_interface() {
+        use reprisekit::{frame::Chrome, interface::Interface};
+        reprisekit::pins::fonts();
+        for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            let theme = reprisekit::interfaces::theme_for(i);
+            let fit = reprisekit::look::caption_fit(&theme, &IpProps::title(), Chrome::DIALOG);
+            assert!(fit <= W, "{i:?}: the title fits {W} px, needs {fit}");
+        }
+    }
+
     /// The sheet fits its text under every interface and text size.
     #[test]
     fn the_tcp_ip_sheet_fits_its_text() {
