@@ -1,7 +1,8 @@
 //! The Font dialog: a family, a style and a size, each typed into its field or picked from the
 //! list under it, and a sample in the pick. The host lists the families ([`crate::text::families`])
 //! and loads the sample's renderer for each pick; [`follow`] keeps the fields and lists agreeing.
-//! [`family_form`] is the same dialog with the family alone.
+//! [`family_form`] is the same dialog with the family alone, [`size_form`] with the family and
+//! the size.
 
 use crate::access::{self, Tree, accesskit};
 use crate::classic::widgets::{BUTTON_H, BUTTON_W};
@@ -117,7 +118,7 @@ fn list(id: &'static str, x: i32, w: i32, items: Vec<String>, at: Option<usize>)
 /// The dialog on `pick`, the families listed from `families` (sorted, as
 /// [`crate::text::families`] gives them). Font has the keyboard with its text selected.
 pub fn form(families: &[String], pick: &Pick) -> Form {
-    build(families, pick, false)
+    build(families, pick, Fields::All)
 }
 
 /// The dialog for a host that wants a family and nothing else: no style or size fields, the
@@ -128,18 +129,37 @@ pub fn family_form(families: &[String], family: &str) -> Form {
         style: Style::Regular,
         size: SIZES[0],
     };
-    build(families, &pick, true)
+    build(families, &pick, Fields::Family)
 }
 
-fn build(families: &[String], pick: &Pick, family_only: bool) -> Form {
+/// The dialog for a host that sets no style: the family list across the style's room, and
+/// [`pick`] reads the style as Regular.
+pub fn size_form(families: &[String], family: &str, size: u32) -> Form {
+    let pick = Pick {
+        family: family.to_string(),
+        style: Style::Regular,
+        size,
+    };
+    build(families, &pick, Fields::FamilySize)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Fields {
+    All,
+    FamilySize,
+    Family,
+}
+
+fn build(families: &[String], pick: &Pick, fields: Fields) -> Form {
     let family_at = families.iter().position(|f| *f == pick.family);
     let style_at = Style::ALL.iter().position(|s| *s == pick.style);
     let size_at = SIZES.iter().position(|s| *s == pick.size);
     let styles = Style::ALL.map(Style::label).to_vec();
     let sizes = SIZES.map(|s| s.to_string()).to_vec();
-    let family_w = match family_only {
-        true => SIZE_X + SIZE_W - MARGIN,
-        false => FAMILY_W,
+    let family_w = match fields {
+        Fields::All => FAMILY_W,
+        Fields::FamilySize => STYLE_X + STYLE_W - MARGIN,
+        Fields::Family => SIZE_X + SIZE_W - MARGIN,
     };
     let labelled = |id, x, w, text: &str| Item::label_at(id, x, LABEL_Y, w, text);
     let edit = |id, list, x, w, text: &str| {
@@ -151,11 +171,15 @@ fn build(families: &[String], pick: &Pick, family_only: bool) -> Form {
         list(FAMILY_LIST, MARGIN, family_w, families.to_vec(), family_at)
             .named(tr!("fontdlg-font-list")),
     ];
-    if !family_only {
+    if fields == Fields::All {
         items.extend([
             labelled("stylelabel", STYLE_X, STYLE_W, &tr!("fontdlg-style")),
             edit(STYLE, STYLE_LIST, STYLE_X, STYLE_W, &pick.style.label()),
             list(STYLE_LIST, STYLE_X, STYLE_W, styles, style_at).named(tr!("fontdlg-style-list")),
+        ]);
+    }
+    if fields != Fields::Family {
+        items.extend([
             labelled("sizelabel", SIZE_X, SIZE_W, &tr!("fontdlg-size")),
             edit(SIZE, SIZE_LIST, SIZE_X, SIZE_W, &pick.size.to_string()),
             list(SIZE_LIST, SIZE_X, SIZE_W, sizes, size_at).named(tr!("fontdlg-size-list")),
@@ -180,8 +204,10 @@ fn build(families: &[String], pick: &Pick, family_only: bool) -> Form {
     ]);
     let mut f = Form::new(items).set_in(DialogFont::ShellDlg);
     f.select_list(FAMILY_LIST, family_at);
-    if !family_only {
+    if fields == Fields::All {
         f.select_list(STYLE_LIST, style_at);
+    }
+    if fields != Fields::Family {
         f.select_list(SIZE_LIST, size_at);
     }
     f.focus_id(FAMILY);
@@ -464,6 +490,37 @@ mod tests {
     }
 
     #[test]
+    fn a_size_form_has_no_style_and_reads_its_pick_as_regular() {
+        let mut f = size_form(&families(), "Lucida Console", 12);
+        for id in [STYLE, STYLE_LIST] {
+            assert!(f.item(id).is_none(), "{id} is not there");
+        }
+        let lucida = Pick {
+            family: "Lucida Console".into(),
+            style: Style::Regular,
+            size: 12,
+        };
+        assert_eq!(pick(&f), Some(lucida));
+        f.show_edit_text(SIZE, "14");
+        follow(&mut f, &form::Event::Changed(SIZE));
+        assert_eq!(pick(&f).map(|p| p.size), Some(14));
+        let wide = f.item(FAMILY_LIST).unwrap().rect.width;
+        assert_eq!(
+            wide,
+            STYLE_X + STYLE_W - MARGIN,
+            "the list takes the style's room"
+        );
+    }
+
+    #[test]
+    fn the_size_form_fits_its_text_under_every_interface() {
+        let over = interfaces::form_overflows(|_, _, _| {
+            vec![("Font".into(), size_form(&families(), "Lucida Console", 10))]
+        });
+        assert!(over.is_empty(), "{}", over.join("\n"));
+    }
+
+    #[test]
     fn the_family_form_fits_its_text_under_every_interface() {
         let over = interfaces::form_overflows(|_, _, _| {
             vec![("Font".into(), family_form(&families(), "Tahoma"))]
@@ -604,6 +661,30 @@ mod tests {
             }
         }
         crate::pins::check("font_dialog_family", &got);
+    }
+
+    #[test]
+    fn size_form_pins_at_scale_1_and_2() {
+        crate::pins::fonts();
+        let mut got = Vec::new();
+        for (name, theme) in looks() {
+            for s in [1, 2] {
+                let theme = theme.scaled(s);
+                let text = TextRenderer::load(&theme.fonts);
+                let p = theme.paint();
+                let f = size_form(&families(), "Tahoma", 12);
+                let mut c = Canvas::new((CLIENT.0 * s) as u32, (CLIENT.1 * s) as u32);
+                c.fill_rect(c.bounds(), p.cs.button_face);
+                let sample = Sample {
+                    text: &text,
+                    bold: false,
+                    px: px(12) * s as u32,
+                };
+                draw(&mut c, &text, &p, &f, theme.fonts.size_px, &sample);
+                got.push((format!("{name} {s}"), fnv(&c)));
+            }
+        }
+        crate::pins::check("font_dialog_size", &got);
     }
 
     #[test]

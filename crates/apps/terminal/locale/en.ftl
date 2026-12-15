@@ -54,8 +54,10 @@ scrollback = S&crollback lines:
 tabs-position = &Tabs (new windows):
 tabs-below = Below the toolbar
 tabs-caption = In the title bar
-font-label = &Font family (empty picks a monospace face):
-size-label = Si&ze in pixels:
+font-label = Font:
+# The terminal's font beside the Font... button: its family and its size in points.
+font-current = { $family }, { NUMBER($size, useGrouping: "false") } pt
+font-button = &Font...
 scheme-label = Color &scheme:
 scheme-reprise = Reprise
 scheme-light = Light

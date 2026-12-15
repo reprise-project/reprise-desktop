@@ -12,10 +12,11 @@ use reprisekit::controls::toolbar::{self, Item, Part, ToolBar};
 use reprisekit::look::{self, Paint};
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::theme::Theme;
-use reprisekit::tr;
+use reprisekit::{kit_tr, tr};
 
 use crate::Terminal;
 use crate::newtab::{self, Choice};
+use crate::pointer::TipOn;
 use crate::{cwd, links, sshhosts};
 
 pub const NEW: &str = "new";
@@ -102,6 +103,18 @@ pub struct Layout {
     pub gap: Rect,
     /// The chrome's height: the toolbar and the strip.
     pub band: i32,
+}
+
+/// The key that does what toolbar button `id` does.
+fn button_key(id: &str) -> Option<&'static str> {
+    Some(match id {
+        NEW => "Ctrl+Shift+T",
+        COPY => "Ctrl+Shift+C",
+        PASTE => "Ctrl+Shift+V",
+        FIND => "Ctrl+Shift+F",
+        SETTINGS => "Ctrl+Shift+,",
+        _ => return None,
+    })
 }
 
 /// Copy, Paste and Find, then Settings (laid out at the right edge); with the tabs in the
@@ -286,13 +299,13 @@ impl Terminal {
                 if let Some((r, part)) = self.new_button_at(&lay, x, y, ctx)
                     && (button == BTN_RIGHT || (button == BTN_LEFT && part == Part::Drop))
                 {
-                    self.open_menu((r.x, r.bottom()), ctx);
+                    self.open_menu((r.x, r.bottom()), ctx, false);
                     return Reply::redraw();
                 }
                 match (button, hit) {
                     (BTN_MIDDLE, DocHit::Tab(i) | DocHit::Close(i)) => self.ask_close(i, ctx),
                     (BTN_RIGHT, DocHit::Add) | (BTN_LEFT, DocHit::Menu) => {
-                        self.open_menu((lay.strip.menu.x, lay.strip.menu.bottom()), ctx);
+                        self.open_menu((lay.strip.menu.x, lay.strip.menu.bottom()), ctx, false);
                         Reply::redraw()
                     }
                     (BTN_LEFT, _) => self.left_press(x, y, hit, &lay),
@@ -357,6 +370,46 @@ impl Terminal {
         }
     }
 
+    /// What a tip would name at `(x, y)` off the grid: a toolbar button, the strip's + or the
+    /// new-tab menu's arrow. None while a press is held.
+    pub(crate) fn tip_at(&self, x: i32, y: i32, ctx: &Ctx) -> Option<TipOn> {
+        if self.w.chrome.press.is_some() {
+            return None;
+        }
+        let lay = self.chrome_layout(ctx);
+        if let Some((_, Part::Drop)) = self.new_button_at(&lay, x, y, ctx) {
+            return Some(TipOn::Menu);
+        }
+        if let Some(i) = toolbar::hit(&self.w.chrome.bar, &lay.buttons, x, y) {
+            return Some(TipOn::Button(i));
+        }
+        match lay.strip.area.contains(x, y) {
+            true => match tabstrip::doc_hit(&lay.strip, x, y) {
+                DocHit::Add => Some(TipOn::Add),
+                DocHit::Menu => Some(TipOn::Menu),
+                _ => None,
+            },
+            false => None,
+        }
+    }
+
+    /// The tip of `on`: its name, and its key when it has one.
+    pub(crate) fn button_tip(&self, on: TipOn) -> Option<String> {
+        let (name, key) = match on {
+            TipOn::Link(_) => return None,
+            TipOn::Add => (kit_tr!("tabstrip-new-tab"), Some("Ctrl+Shift+T")),
+            TipOn::Menu => (kit_tr!("tabstrip-new-tab-menu"), Some("Ctrl+Shift+Space")),
+            TipOn::Button(i) => match self.w.chrome.bar.items.get(i)? {
+                Item::Button { id, label, .. } | Item::DropButton { id, label, .. } => {
+                    (label.clone()?, button_key(id))
+                }
+                _ => return None,
+            },
+        };
+        let key = key.map(reprisekit::keycap::shown_chord);
+        Some(repriseapp::menutools::tip_text(&name, key.as_deref()))
+    }
+
     /// The new-tab split button's rect and half under `(x, y)`, when that is where it is.
     fn new_button_at(&self, lay: &Layout, x: i32, y: i32, ctx: &Ctx) -> Option<(Rect, Part)> {
         let bar = &self.w.chrome.bar;
@@ -401,8 +454,22 @@ impl Terminal {
         Reply::redraw()
     }
 
-    /// Open the new-tab menu at `at`, the hosts read from `~/.ssh/config` afresh.
-    fn open_menu(&mut self, at: (i32, i32), ctx: &Ctx) {
+    /// Open the new-tab menu under its arrow with its first row lit.
+    pub(crate) fn open_menu_by_key(&mut self, ctx: &Ctx) -> Reply {
+        let lay = self.chrome_layout(ctx);
+        let items = &self.w.chrome.bar.items;
+        let drop = items
+            .iter()
+            .position(|i| matches!(i, Item::DropButton { id: NEW, .. }));
+        let under = drop.and_then(|i| lay.buttons.get(i)).copied();
+        let r = under.unwrap_or(lay.strip.menu);
+        self.open_menu((r.x, r.bottom()), ctx, true);
+        Reply::redraw()
+    }
+
+    /// Open the new-tab menu at `at`, the hosts read from `~/.ssh/config` afresh; `by_key` lights
+    /// its first row.
+    fn open_menu(&mut self, at: (i32, i32), ctx: &Ctx, by_key: bool) {
         let hosts = std::env::var_os("HOME")
             .map(|h| sshhosts::read(&std::path::Path::new(&h).join(".ssh")))
             .unwrap_or_default();
@@ -411,7 +478,7 @@ impl Terminal {
             .into_iter()
             .zip(choices.into_iter().map(|c| c.map(Pick::Tab)))
             .collect();
-        self.w.chrome.menu = Popup::open(rows, at.0, at.1, ctx, false);
+        self.w.chrome.menu = Popup::open(rows, at.0, at.1, ctx, by_key);
         self.w.full = true;
     }
 

@@ -44,7 +44,7 @@ use reprisekit::controls::hosted::Hosted;
 use reprisekit::controls::msgbox::Fields;
 use reprisekit::controls::scrollbar::RowBar;
 use reprisekit::controls::termgrid::{self, CursorShape, Metrics, Scrollback, Snapshot};
-use reprisekit::controls::{finddlg, form, propsheet, tabstrip, toolbar};
+use reprisekit::controls::{finddlg, fontdlg, form, propsheet, tabstrip, toolbar};
 use reprisekit::interfaces::interface_of;
 use reprisekit::look::Paint;
 use reprisekit::pointer::Lit;
@@ -69,8 +69,11 @@ pub const FONTS: [&str; 3] = ["Lucida Console", "Liberation Mono", "DejaVu Sans 
 const OPEN_CELLS: (i32, i32) = (80, 24);
 /// The text sizes zoom stays between, px.
 const ZOOM: (u32, u32) = (6, 72);
+/// The sizes the settings hold, in points: those inside [`ZOOM`].
+const SIZE_PT: (u32, u32) = (5, 54);
 const OPTIONS: WinId = WinId::named("options");
 const PROFILE: WinId = WinId::named("profile");
+const FONT: WinId = WinId::named("font");
 const FIND: WinId = WinId::named("find");
 
 /// What a box over a window is asking about or telling.
@@ -237,7 +240,7 @@ fn load_font(s: &Settings) -> TextRenderer {
         .collect();
     let cfg = |antialias| FontConfig {
         family: family.clone(),
-        size_px: s.size_px,
+        size_px: s.size_px(),
         antialias,
         italic: false,
         full_hinting: false,
@@ -255,7 +258,13 @@ fn load_font(s: &Settings) -> TextRenderer {
     TextRenderer::load(&cfg(true))
 }
 
-/// `s` with its text size inside the zoom range.
+/// The face an empty `font` setting draws in: the first of [`FONTS`] installed.
+fn default_face() -> String {
+    let families = reprisekit::text::families();
+    let installed = FONTS.into_iter().find(|f| families.iter().any(|i| i == f));
+    installed.unwrap_or(FONTS[0]).to_owned()
+}
+
 /// The question a multi-line paste asks, with its first lines as they would arrive.
 fn paste_question(text: &str) -> String {
     let clean = keys::pasteable(text)
@@ -277,9 +286,10 @@ fn paste_question(text: &str) -> String {
     tr!("paste-question", lines = shown.join("\n"))
 }
 
+/// `s` with its text size inside [`SIZE_PT`].
 fn in_range(s: Settings) -> Settings {
     Settings {
-        size_px: s.size_px.clamp(ZOOM.0, ZOOM.1),
+        size: s.size.clamp(SIZE_PT.0, SIZE_PT.1),
         ..s
     }
 }
@@ -358,7 +368,7 @@ impl Terminal {
     ) -> Terminal {
         let settings = in_range(settings);
         let font = load_font(&settings);
-        let px = settings.size_px;
+        let px = settings.size_px();
         let font_px = text_px(px, text_size);
         let metrics = termgrid::metrics(&font, font_px, 1);
         let kept = home.state(&state_path);
@@ -432,8 +442,8 @@ impl Terminal {
 
     /// Open the Options sheet on the settings in force.
     fn open_options(&mut self) -> Reply {
-        self.options
-            .get_or_insert_with(|| Options::new(&self.settings));
+        let s = &self.settings;
+        (self.options).get_or_insert_with(|| Options::new(s, &default_face()));
         self.options_on = self.cur;
         Reply::redraw_all()
     }
@@ -512,12 +522,11 @@ impl Terminal {
 
     fn take(&mut self, s: Settings) {
         let s = in_range(s);
-        let font =
-            (s.font.as_str(), s.size_px) != (self.settings.font.as_str(), self.settings.size_px);
+        let font = (s.font.as_str(), s.size) != (self.settings.font.as_str(), self.settings.size);
         self.settings = s;
         if font {
             self.font = load_font(&self.settings);
-            self.px = self.settings.size_px;
+            self.px = self.settings.size_px();
             self.metrics.0 = (0, 0);
         }
         for p in panes_mut(&mut self.w, &mut self.parked) {
@@ -980,7 +989,7 @@ impl Terminal {
     }
 
     fn key(&mut self, k: &KeyInput, ctx: &mut Ctx) -> Reply {
-        self.drop_link_tip();
+        self.drop_tip();
         if self.w.chrome.menu.is_some() {
             return self.menu_key(k, ctx);
         }
@@ -1026,9 +1035,11 @@ impl Terminal {
             Shortcut::Copy => self.copy(),
             Shortcut::Paste => self.paste(),
             Shortcut::Find => self.open_find(),
+            Shortcut::Settings => self.open_options(),
+            Shortcut::NewTabMenu => self.open_menu_by_key(ctx),
             Shortcut::ZoomIn => self.zoom(self.px + 1, ctx),
             Shortcut::ZoomOut => self.zoom(self.px.saturating_sub(1), ctx),
-            Shortcut::ZoomReset => self.zoom(self.settings.size_px, ctx),
+            Shortcut::ZoomReset => self.zoom(self.settings.size_px(), ctx),
             Shortcut::PageUp | Shortcut::PageDown => {
                 if let Some(t) = self.w.tabs.current() {
                     t.scroll(match s {
@@ -1150,7 +1161,7 @@ impl Terminal {
             termgrid::draw_bar(c, &paint, lay.bar, bar.0, bar.1);
             rects.push(lay.bar);
         }
-        if let Some(r) = self.draw_link_tip(c, ctx) {
+        if let Some(r) = self.draw_tip(c, ctx) {
             rects.push(r);
         }
         self.draw_menu(c, ctx);
@@ -1188,12 +1199,12 @@ impl Terminal {
 }
 
 impl Terminal {
-    /// Draw the hovered link's tip under the pointer, again each frame since the rows under it
-    /// may have drawn over it; its rect, logical px.
-    fn draw_link_tip(&self, c: &mut Canvas, ctx: &Ctx) -> Option<Rect> {
-        let (uri, at) = self.link_tip()?;
+    /// Draw the tip under the pointer, again each frame since the rows under it may have drawn
+    /// over it; its rect, logical px.
+    fn draw_tip(&self, c: &mut Canvas, ctx: &Ctx) -> Option<Rect> {
+        let (text, at) = self.tip()?;
         let s = c.scale();
-        let tip = reprisekit::controls::tooltip::draw_tip_at(&ctx.theme, &ctx.text, uri, s);
+        let tip = reprisekit::controls::tooltip::draw_tip_at(&ctx.theme, &ctx.text, &text, s);
         let size = (tip.width as i32 / s, tip.height as i32 / s);
         let client = Rect::new(0, 0, ctx.size.0, ctx.size.1);
         let (x, y) = reprisekit::controls::tooltip::place(at, size, client, true);
@@ -1259,6 +1270,9 @@ impl App for Terminal {
                     modal: true,
                 });
             }
+            if o.font_box.is_some() {
+                out.push(repriseapp::fontdlg::child(FONT, *u));
+            }
         }
         if self.find.is_some() {
             out.push(Child {
@@ -1312,7 +1326,7 @@ impl App for Terminal {
     }
 
     fn draw(&mut self, win: WinId, c: &mut Canvas, ctx: &Ctx) {
-        if win == OPTIONS || win == PROFILE {
+        if matches!(win, OPTIONS | PROFILE | FONT) {
             self.draw_options(win, c, ctx);
             return;
         }
@@ -1333,6 +1347,9 @@ impl App for Terminal {
 impl repriseapp::Extended for Terminal {
     fn fonts_landed(&mut self, _ctx: &mut Ctx) {
         self.reload_font();
+        if let Some(b) = self.options.as_mut().and_then(|o| o.font_box.as_mut()) {
+            b.sample.reload();
+        }
     }
 
     fn hidden(&self) -> bool {
@@ -1342,7 +1359,8 @@ impl repriseapp::Extended for Terminal {
     fn parent(&self, win: WinId) -> Option<WinId> {
         match win {
             FIND => Some(self.find_on),
-            OPTIONS | PROFILE => Some(self.options_on),
+            OPTIONS => Some(self.options_on),
+            PROFILE | FONT => Some(OPTIONS),
             _ if let Some(a) = self.asker(win).and_then(|root| self.asks(root)) => a.parent(win),
             _ if self.order.contains(&win) => None,
             _ => Some(MAIN),
@@ -1388,6 +1406,9 @@ impl repriseapp::Extended for Terminal {
         match win {
             OPTIONS => Some(Box::new(&mut self.options.as_mut()?.sheet)),
             PROFILE => Some(Box::new(&mut self.options.as_mut()?.editing.as_mut()?.form)),
+            FONT => Some(Box::new(
+                &mut self.options.as_mut()?.font_box.as_mut()?.form,
+            )),
             _ => Some(Box::new(&mut self.pane_mut(win)?.chrome.menu)),
         }
     }
@@ -1397,7 +1418,7 @@ impl repriseapp::Extended for Terminal {
     }
 
     fn access(&mut self, win: WinId, tree: &mut Tree, ctx: &Ctx) {
-        if win == OPTIONS || win == PROFILE {
+        if matches!(win, OPTIONS | PROFILE | FONT) {
             self.access_options(win, tree, ctx);
             return;
         }
@@ -1438,7 +1459,7 @@ impl Terminal {
         if let Some(root) = self.asker(win) {
             return self.confirm_event(root, win, ev);
         }
-        if win == OPTIONS || win == PROFILE {
+        if matches!(win, OPTIONS | PROFILE | FONT) {
             return self.options_event(win, ev, ctx);
         }
         if win == FIND {
@@ -1471,7 +1492,7 @@ impl Terminal {
                 self.chrome_changed()
             }
             Event::Blink if self.w.focused && self.settings.blink => Reply::redraw(),
-            Event::Tick => self.bar_tick().and(self.link_tick()),
+            Event::Tick => self.bar_tick().and(self.tip_tick()),
             Event::CloseRequest => self.close_window(ctx),
             Event::StartFailed { title, text } => self.start_failed(title, text, ctx),
             Event::Resized => {
@@ -1491,6 +1512,7 @@ impl Terminal {
         };
         let edit = match win {
             PROFILE => o.editing.as_ref().map(|p| &p.form),
+            FONT => o.font_box.as_ref().map(|b| &b.form),
             _ => Some(o.sheet.open()),
         };
         let clip = form_clipboard(edit.and_then(|f| f.focused_edit()), &ev);
@@ -1511,6 +1533,15 @@ impl Terminal {
                     }
                     None => Reply::none(),
                 },
+            }
+        } else if win == FONT {
+            let fev = match &ev {
+                Event::CloseRequest => Some(form::Event::Cancel),
+                _ => (o.font_box.as_mut()).and_then(|b| form_input(&mut b.form, &ev, ctx)),
+            };
+            match fev.is_some_and(|fev| o.font_event(fev)) {
+                true => Reply::redraw_all(),
+                false => Reply::none(),
             }
         } else if matches!(ev, Event::CloseRequest) {
             self.options = None;
@@ -1550,6 +1581,14 @@ impl Terminal {
             OPTIONS => {
                 oneshot::access_sheet(&o.sheet, tree, &ctx.text, px);
             }
+            FONT => {
+                if let Some(b) = &o.font_box {
+                    b.form.drawn_with(&ctx.forms().paint());
+                    if let Some(focus) = fontdlg::access(&b.form, tree, ROOT, &ctx.text, px) {
+                        tree.set_focus(focus);
+                    }
+                }
+            }
             _ => {
                 if let Some(p) = &o.editing {
                     oneshot::access_form(&p.form, tree, &ctx.text, px);
@@ -1571,6 +1610,17 @@ impl Terminal {
         c.fill_rect(c.bounds(), forms.colors.button_face);
         match win {
             OPTIONS => propsheet::draw(c, &ctx.text, &paint, &o.sheet, true, px),
+            FONT => {
+                if let Some(b) = &o.font_box {
+                    let size = fontdlg::size(&b.form).unwrap_or(self.settings.size);
+                    let sample = fontdlg::Sample {
+                        text: b.sample.text(),
+                        bold: false,
+                        px: text_px(fontdlg::px(size), ctx.text_size),
+                    };
+                    fontdlg::draw(c, &ctx.text, &paint, &b.form, px, &sample);
+                }
+            }
             _ => {
                 if let Some(p) = &o.editing {
                     form::draw(c, &ctx.text, &paint, &p.form, true, px);

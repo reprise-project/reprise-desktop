@@ -331,8 +331,18 @@ fn without_tahoma(families: &[String]) -> Arc<Database> {
 /// The family names of the fonts installed, sorted, each once; a family whose name starts with a
 /// dot is the system's own and left out.
 pub fn families() -> Vec<String> {
+    listed(|_| true)
+}
+
+/// [`families`] with a fixed-pitch face.
+pub fn monospace_families() -> Vec<String> {
+    listed(|f| f.monospaced)
+}
+
+fn listed(keep: impl Fn(&fontdb::FaceInfo) -> bool) -> Vec<String> {
     let mut out: Vec<String> = system_fonts(&[])
         .faces()
+        .filter(|f| keep(f))
         .filter_map(|f| f.families.first().map(|(name, _)| name.clone()))
         .filter(|n| !n.starts_with('.'))
         .collect();
@@ -474,6 +484,20 @@ mod tests {
         std::fs::copy(crate::pins::fonts().join("tahoma.ttf"), &path).expect("copy");
         assert!(reprisexdg::under_home(&path));
         path
+    }
+
+    #[test]
+    fn the_monospace_families_are_the_installed_fixed_pitch_ones() {
+        crate::pins::fonts();
+        let all = families();
+        let mono = monospace_families();
+        assert!(mono.iter().all(|f| all.contains(f)), "{mono:?}");
+        for proportional in ["Tahoma", "Noto Sans", "DejaVu Sans"] {
+            assert!(!mono.iter().any(|f| f == proportional), "{proportional}");
+        }
+        if all.iter().any(|f| f == "DejaVu Sans Mono") {
+            assert!(mono.iter().any(|f| f == "DejaVu Sans Mono"), "{mono:?}");
+        }
     }
 
     #[test]

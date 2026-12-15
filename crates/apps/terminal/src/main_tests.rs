@@ -563,6 +563,109 @@ fn a_second_close_request_keeps_the_first_question() {
 }
 
 #[test]
+fn ctrl_shift_comma_opens_options_and_ctrl_shift_space_the_new_tab_menu() {
+    let mut ctx = test_ctx();
+    let mut t = terminal(&["cat"]);
+    t.follow_scale(MAIN, 1, &mut ctx);
+    assert!(
+        t.event(MAIN, key(u32::from(b'<'), true, true), &mut ctx)
+            .redraw_all
+    );
+    assert_eq!(t.children().first().map(|c| c.id), Some(OPTIONS));
+    t.event(MAIN, key(u32::from(b' '), true, true), &mut ctx);
+    assert!(t.w.chrome.menu.is_some(), "the menu opens");
+    t.event(MAIN, key(keysym::RETURN, false, false), &mut ctx);
+    assert!(t.w.chrome.menu.is_none());
+    assert_eq!(
+        t.w.tabs.list.len(),
+        2,
+        "its first row is lit and Enter opens it"
+    );
+}
+
+#[test]
+fn a_toolbar_button_s_tip_names_its_key() {
+    let mut ctx = test_ctx();
+    let mut t = terminal(&["cat"]);
+    t.follow_scale(MAIN, 1, &mut ctx);
+    let rested = |t: &mut Terminal, ctx: &mut Ctx, (x, y)| {
+        let r = t.event(MAIN, Event::Pointer(PointerInput::Motion { x, y }), ctx);
+        assert!(r.tick, "the tip waits for a rest");
+        if let Some(tip) = &mut t.w.mouse.tip {
+            tip.rest.since -= std::time::Duration::from_millis(600);
+        }
+        t.event(MAIN, Event::Tick, ctx);
+        t.tip().map(|(text, _)| text)
+    };
+    let lay = t.chrome_layout(&ctx);
+    let settings = centre(*lay.buttons.last().unwrap());
+    assert_eq!(
+        rested(&mut t, &mut ctx, settings).as_deref(),
+        Some("Settings (Ctrl+Shift+,)")
+    );
+    let menu = centre(lay.strip.menu);
+    assert_eq!(
+        rested(&mut t, &mut ctx, menu).as_deref(),
+        Some("New Tab Menu (Ctrl+Shift+Space)")
+    );
+}
+
+#[test]
+fn escape_and_ok_on_the_profile_box_give_terminal_options_the_keyboard_back() {
+    let mut ctx = test_ctx();
+    let mut t = terminal(&["cat"]);
+    t.event(MAIN, key(u32::from(b'<'), true, true), &mut ctx);
+    let add = |t: &mut Terminal| {
+        let o = t.options.as_mut().unwrap();
+        o.event(propsheet::Event::Page(2, form::Event::Pressed("add")));
+        assert!(t.children().iter().any(|c| c.id == PROFILE));
+    };
+    let ids = |t: &Terminal| t.children().iter().map(|c| c.id).collect::<Vec<_>>();
+    add(&mut t);
+    assert_eq!(
+        t.parent(PROFILE),
+        Some(OPTIONS),
+        "the box is owned by Options, which takes the keyboard back as it closes"
+    );
+    t.event(PROFILE, key(keysym::ESCAPE, false, false), &mut ctx);
+    assert_eq!(ids(&t), [OPTIONS], "Escape closes the box");
+
+    add(&mut t);
+    let form = &mut t.options.as_mut().unwrap().editing.as_mut().unwrap().form;
+    form.show_edit_text("name", "Top");
+    form.show_edit_text("command", "htop");
+    t.event(PROFILE, key(keysym::RETURN, false, false), &mut ctx);
+    assert_eq!(ids(&t), [OPTIONS], "OK closes the box");
+    assert_eq!(t.options.as_ref().unwrap().settings().profiles.len(), 1);
+}
+
+#[test]
+fn the_font_box_opens_over_options_and_its_pick_sets_the_cells_in_points() {
+    let mut ctx = test_ctx();
+    let mut t = terminal(&["cat"]);
+    t.event(MAIN, key(u32::from(b'<'), true, true), &mut ctx);
+    let o = t.options.as_mut().unwrap();
+    o.event(propsheet::Event::Page(1, form::Event::Pressed("font")));
+    assert!(t.children().iter().any(|c| c.id == FONT));
+    assert_eq!(t.parent(FONT), Some(OPTIONS));
+    t.event(FONT, key(keysym::ESCAPE, false, false), &mut ctx);
+    assert!(
+        t.options.as_ref().unwrap().font_box.is_none(),
+        "Escape closes it"
+    );
+
+    let o = t.options.as_mut().unwrap();
+    o.event(propsheet::Event::Page(1, form::Event::Pressed("font")));
+    let families = ["Test Mono".to_string()];
+    o.font_box.as_mut().unwrap().form = fontdlg::size_form(&families, "Test Mono", 14);
+    t.event(FONT, key(keysym::RETURN, false, false), &mut ctx);
+    let s = t.options.as_ref().unwrap().settings();
+    assert_eq!((s.font.as_str(), s.size), ("Test Mono", 14));
+    t.apply(s);
+    assert_eq!(t.px, 19, "14 pt is 19 px");
+}
+
+#[test]
 fn the_settings_button_opens_options() {
     let mut ctx = test_ctx();
     let mut t = terminal(&["cat"]);
@@ -844,20 +947,17 @@ fn an_apply_before_the_start_read_lands_writes_only_its_fields_onto_the_file() {
     let mut t = Terminal::open(home, config.clone(), state, cmd, None);
     t.start(repriseapp::Waker::noop());
     t.apply(Settings {
-        size_px: 20,
+        size: 15,
         ..t.settings.clone()
     });
-    assert_eq!(t.settings.size_px, 20);
+    assert_eq!(t.settings.size, 15);
     assert_eq!(
         settings::load(&config),
         kept,
         "nothing is written before the read"
     );
     go.send(()).unwrap();
-    let want = Settings {
-        size_px: 20,
-        ..kept
-    };
+    let want = Settings { size: 15, ..kept };
     wake_until(&mut t, "the settings never landed", |t| t.settings == want);
     assert_eq!(settings::load(&config), want);
 }
@@ -1535,11 +1635,7 @@ fn a_broken_file_keeps_the_live_settings() {
     };
     let mut t = in_dir(dir.path(), live.clone());
     let mut ctx = themed_ctx(Theme::default());
-    std::fs::write(
-        dir.path().join("config.toml"),
-        "scrollback = 500\nsize_px = [",
-    )
-    .unwrap();
+    std::fs::write(dir.path().join("config.toml"), "scrollback = 500\nsize = [").unwrap();
     t.event(MAIN, Event::Focus(true), &mut ctx);
     assert_eq!(
         t.settings, live,
@@ -1554,7 +1650,7 @@ fn the_cells_grow_with_the_text_size_and_zoom_from_the_100_percent_size() {
     t.follow_scale(MAIN, 1, &mut ctx);
     t.draw(MAIN, &mut Canvas::new(640, 400), &ctx);
     let ((cols, rows), _) = t.w.fitted.unwrap();
-    let px = t.settings.size_px;
+    let px = t.settings.size_px();
     let cells = |t: &Terminal, px| {
         let m = termgrid::metrics(&t.font, px, 1);
         (m.cell_w, m.cell_h)
@@ -1576,7 +1672,7 @@ fn the_window_opens_at_80_by_24_cells_of_the_text_size() {
     let nowhere = Path::new(NOWHERE).join("state.toml");
     for pct in [100, 200] {
         let t = Terminal::with_state(Settings::default(), None, nowhere.clone(), pct);
-        let m = termgrid::metrics(&t.font, text_px(t.settings.size_px, pct), 1);
+        let m = termgrid::metrics(&t.font, text_px(t.settings.size_px(), pct), 1);
         let (w, h) = t.initial_size();
         assert!(w >= 80 * m.cell_w && h >= 24 * m.cell_h, "{pct}%: {w}x{h}");
     }
@@ -1588,16 +1684,19 @@ fn the_text_size_from_the_file_stays_in_the_zoom_range() {
     let mut t = in_dir(
         dir.path(),
         Settings {
-            size_px: 0,
+            size: 0,
             ..Settings::default()
         },
     );
-    assert_eq!((t.px, t.settings.size_px), (ZOOM.0, ZOOM.0));
+    let px = fontdlg::px;
+    assert_eq!((t.px, t.settings.size), (px(SIZE_PT.0), SIZE_PT.0));
     t.take(Settings {
-        size_px: 5000,
+        size: 5000,
         ..Settings::default()
     });
-    assert_eq!((t.px, t.settings.size_px), (ZOOM.1, ZOOM.1));
+    assert_eq!((t.px, t.settings.size), (px(SIZE_PT.1), SIZE_PT.1));
+    assert!(ZOOM.0 <= px(SIZE_PT.0) && px(SIZE_PT.1) <= ZOOM.1);
+    assert!(px(SIZE_PT.0 - 1) < ZOOM.0 && px(SIZE_PT.1 + 1) > ZOOM.1);
 }
 
 #[test]
@@ -1913,7 +2012,8 @@ fn find_and_options_open_over_the_window_that_asked() {
     assert!(t.enter(second));
     t.open_options();
     assert_eq!(t.parent(OPTIONS), Some(second));
-    assert_eq!(t.parent(PROFILE), Some(second));
+    assert_eq!(t.parent(PROFILE), Some(OPTIONS));
+    assert_eq!(t.parent(FONT), Some(OPTIONS));
     t.event(second, keys(CLOSE_TAB), &mut ctx);
     assert_eq!(
         t.parent(OPTIONS),
@@ -2421,28 +2521,28 @@ fn hovering_a_link_underlines_it_and_a_rest_shows_its_uri() {
     assert!(r.redraw && r.tick, "the link lights and its tip waits");
     t.draw(MAIN, &mut c, &ctx);
     assert_eq!(underlined(&t), linked);
-    assert_eq!(t.link_tip(), None, "not before the rest");
+    assert_eq!(t.tip(), None, "not before the rest");
     if let Some(tip) = &mut t.w.mouse.tip {
         tip.rest.since -= std::time::Duration::from_millis(600);
     }
     assert!(t.event(MAIN, Event::Tick, &mut ctx).redraw);
-    assert_eq!(t.link_tip(), Some(("https://example.org/a", (x, y))));
+    assert_eq!(t.tip(), Some(("https://example.org/a".into(), (x, y))));
     t.event(MAIN, key(keysym::LEFT, false, false), &mut ctx);
-    assert_eq!(t.link_tip(), None, "a key takes the tip down");
+    assert_eq!(t.tip(), None, "a key takes the tip down");
     pointer(&mut t, &mut ctx, PointerInput::Motion { x: x + 1, y });
     if let Some(tip) = &mut t.w.mouse.tip {
         tip.rest.since -= std::time::Duration::from_millis(600);
     }
     t.event(MAIN, Event::Tick, &mut ctx);
-    assert!(t.link_tip().is_some(), "a rest brings it back");
+    assert!(t.tip().is_some(), "a rest brings it back");
     t.event(MAIN, press(x, y, BTN_RIGHT), &mut ctx);
-    assert_eq!(t.link_tip(), None, "so does a press");
+    assert_eq!(t.tip(), None, "so does a press");
     t.event(MAIN, key(keysym::ESCAPE, false, false), &mut ctx);
 
     let (x, y) = cell_point(&mut t, &ctx, 1, 0, false);
     let r = pointer(&mut t, &mut ctx, PointerInput::Motion { x, y });
     assert!(r.redraw && !r.tick);
-    assert_eq!(t.link_tip(), None, "off the link the tip goes");
+    assert_eq!(t.tip(), None, "off the link the tip goes");
     t.draw(MAIN, &mut c, &ctx);
     assert_eq!(underlined(&t), [false; 12]);
 }
