@@ -957,6 +957,8 @@ pub fn quit(state: &mut State) {
         log::info!("session end: quitting gives up the power action under way");
         withdraw_prompts(state, true);
     }
+    // A Turn Off fading out would still run its command at the black or on a repeat SIGINT.
+    crate::sessionfade::drop_out_action(state);
     fade_out(
         state,
         true,
@@ -3586,6 +3588,40 @@ mod tests {
             Some(Goal::TurnOff),
         );
         assert!(h.state.session_fade.darkens(), "the screen stays black");
+    }
+
+    #[test]
+    fn quitting_during_a_turn_off_fade_runs_no_power_command_on_a_repeat_sigint() {
+        let off = |h: &mut crate::harness::Harness| {
+            go_on(
+                &mut h.state,
+                Goal::TurnOff,
+                Some("true".into()),
+                Aim::Clear,
+                Updates::Leave,
+                false,
+                Password::No,
+                false,
+            );
+            assert!(h.state.session_fade.fading_out());
+        };
+        let mut h = fading();
+        ATTEMPTED.with_borrow_mut(Vec::clear);
+        off(&mut h);
+        crate::sessionfade::cut_out(&mut h.state);
+        assert_eq!(
+            ATTEMPTED.with_borrow(Vec::len),
+            1,
+            "without a quit, a cut fade runs the turn off"
+        );
+
+        let mut h = fading();
+        ATTEMPTED.with_borrow_mut(Vec::clear);
+        off(&mut h);
+        quit(&mut h.state);
+        crate::sessionfade::cut_out(&mut h.state);
+        assert!(h.state.session_fade.darkens(), "the screen stays black");
+        assert_eq!(ATTEMPTED.with_borrow(Vec::len), 0, "no power command runs");
     }
 
     #[test]
