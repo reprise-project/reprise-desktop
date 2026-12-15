@@ -595,6 +595,8 @@ struct Drag {
     /// The button that holds the drag; a touch drag's is the left.
     button: u32,
     touch: Option<(TouchSlot, Point<f64, Logical>)>,
+    /// The finger's or pointer's latest point, set before the seat's pointer moves there.
+    at: Point<f64, Logical>,
     icon: Option<Icon>,
     focus: Option<WlSurface>,
     action: DndAction,
@@ -848,10 +850,12 @@ impl State {
             })
             .ok();
         log::debug!("drag started: {source:?}");
+        let at = touch.map_or_else(|| self.pointer_location(), |(_, at)| at);
         self.dnd.drag = Some(Drag {
             source,
             button,
             touch,
+            at,
             icon,
             focus: None,
             action: NONE,
@@ -877,9 +881,10 @@ impl State {
         self.carry_start();
     }
 
+    /// The point the taskbar's preview panel follows: the drag's while one runs, else the pointer.
     pub(crate) fn drag_point(&self) -> Point<f64, Logical> {
-        match self.dnd.drag.as_ref().and_then(|d| d.touch) {
-            Some((_, at)) => at,
+        match self.dnd.drag.as_ref() {
+            Some(d) => d.at,
             None => self.pointer_location(),
         }
     }
@@ -889,8 +894,9 @@ impl State {
     }
 
     /// Finger `slot` moved to `pos`: during a touch drag held by it, the
-    /// drag's focus follows it the way `drag_motion` follows the pointer.
-    /// Returns true then, and the finger's motion goes nowhere else.
+    /// drag's focus, the taskbar's hover and the rest follow it the way
+    /// `drag_motion` follows the pointer. Returns true then, and the
+    /// finger's motion goes nowhere else.
     pub fn drag_touch_motion(
         &mut self,
         slot: TouchSlot,
@@ -900,14 +906,19 @@ impl State {
         if self.drag_finger() != Some(slot) {
             return false;
         }
-        let focus = self.drag_focus(self.scene_hit(pos), pos);
+        if let Some(d) = self.dnd.drag.as_mut() {
+            d.touch = Some((slot, pos));
+            d.at = pos;
+        }
+        let hit = self.scene_hit(pos);
+        self.drag_hover(&hit);
+        let focus = self.drag_focus(hit, pos);
         let surface = focus.as_ref().map(|(s, _)| s.clone());
         if let Some(d) = self.dnd.drag.as_mut() {
             if d.focus != surface {
                 d.source.forget_target();
             }
             d.focus = surface;
-            d.touch = Some((slot, pos));
         }
         if let Some(touch) = self.seat.get_touch() {
             touch.motion(
@@ -938,8 +949,11 @@ impl State {
         if !self.drag_running() || self.drag_finger().is_some() {
             return;
         }
+        if let Some(d) = self.dnd.drag.as_mut() {
+            d.at = pos;
+        }
         let hit = self.scene_hit(pos);
-        let spot = self.drag_hover_bar(&hit);
+        self.drag_hover(&hit);
         let focus = self.drag_focus(hit, pos);
         // A new target is heard from afresh: what the old one accepted
         // goes before Reprise answers for its own.
@@ -971,13 +985,26 @@ impl State {
                 self.reprise_over(pos)
             }
         };
-        let now = self.now_ms();
         let Some(d) = self.dnd.drag.as_mut() else {
             return;
         };
         d.focus = surface;
         d.over = over;
         d.source.set_reprise_target(over.is_some());
+        self.place_drag_icon(pos);
+        self.place_drag_image(pos);
+        self.carry_to(pos);
+        self.update_drag_cursor();
+    }
+
+    /// The drag, pointer's or finger's, moved over `hit`: the bar answers
+    /// ([`State::drag_hover_bar`]) and a rest starts on a new spot, kept while the drag stays on it.
+    fn drag_hover(&mut self, hit: &Hit) {
+        let spot = self.drag_hover_bar(hit);
+        let now = self.now_ms();
+        let Some(d) = self.dnd.drag.as_mut() else {
+            return;
+        };
         d.rest = match (d.rest, spot) {
             (Some(r), Some(spot)) if r.spot == spot => Some(r),
             (_, Some(spot)) => Some(Rest {
@@ -987,16 +1014,19 @@ impl State {
             }),
             (_, None) => None,
         };
-        self.place_drag_icon(pos);
-        self.place_drag_image(pos);
-        self.carry_to(pos);
-        self.update_drag_cursor();
     }
 
-    /// The drag over `hit` lights the task button under it and opens a group's preview panel or
-    /// keeps it up, as a pointer's hover does; returns the spot it rests on.
+    /// The drag over `hit` lights the task button under it and opens a group's preview panel, or
+    /// keeps a shown one up or hands it over, as a pointer's hover does; returns the spot it rests
+    /// on. Between a shown panel and its button the drag is on its way to the panel: a button it
+    /// crosses there neither lights nor takes the panel.
     fn drag_hover_bar(&mut self, hit: &Hit) -> Option<Spot> {
         match *hit {
+            Hit::Taskbar { bar, .. } if crate::taskpreview::bridged(self, bar) => {
+                self.taskbar_hover(Some(bar), TaskbarHit::Nothing);
+                crate::taskpreview::hover(self, bar, TaskbarHit::Nothing);
+                None
+            }
             Hit::Taskbar { bar, hit } => {
                 let task = match hit {
                     TaskbarHit::Task(i) => Some(i),
@@ -1008,7 +1038,7 @@ impl State {
                 });
                 let lit = task.map_or(TaskbarHit::Nothing, TaskbarHit::Task);
                 self.taskbar_hover(Some(bar), lit);
-                if task.is_none() || group {
+                if task.is_none() || group || self.task_preview.is_shown() {
                     crate::taskpreview::hover(self, bar, hit);
                 } else {
                     crate::taskpreview::leave(self);
@@ -1918,12 +1948,27 @@ mod spring_tests {
         h.run_for(u64::from(SPRING_MS) + 150);
     }
 
-    /// `covered` mapped first and `source` over it, both at the same place, `source` dragging.
-    fn covered_pair(
-        config: &str,
-        covered: &str,
-        source: &str,
-    ) -> (Harness, TestClient, [Toplevel; 2]) {
+    /// A text drag held by finger 0 from `source`'s window, which has the keyboard.
+    fn touch_drag_from(h: &mut Harness, c: &mut TestClient, source: &Toplevel) {
+        h.add_touchscreen();
+        c.bind_touch();
+        h.roundtrip(c);
+        h.state.focus_window(source.id);
+        let w = h.state.win(source.id).expect("the window");
+        let (g, x, y) = (w.geom.client, w.x, w.y);
+        h.finger_down(
+            0,
+            f64::from(x + g.x + g.width / 2),
+            f64::from(y + g.y + g.height / 2),
+        );
+        h.roundtrip(c);
+        c.start_touch_text_drag(source.shell);
+        h.roundtrip(c);
+        assert!(h.state.drag_finger().is_some(), "the finger's drag started");
+    }
+
+    /// `covered` mapped first and `source` over it, both at the same place.
+    fn covered(config: &str, covered: &str, source: &str) -> (Harness, TestClient, [Toplevel; 2]) {
         let mut h = Harness::with_config(crate::config::Config::parse(config).unwrap());
         h.output("TEST-1", 1024, 768);
         let mut c = h.connect();
@@ -1932,8 +1977,167 @@ mod spring_tests {
         h.state.move_to(under.id, 100, 100);
         h.state.move_to(over.id, 100, 100);
         h.dispatch();
+        (h, c, [under, over])
+    }
+
+    /// As [`covered`], with `source` dragging.
+    fn covered_pair(
+        config: &str,
+        covered_app: &str,
+        source: &str,
+    ) -> (Harness, TestClient, [Toplevel; 2]) {
+        let (mut h, mut c, [under, over]) = covered(config, covered_app, source);
         drag_from(&mut h, &mut c, &over);
         (h, c, [under, over])
+    }
+
+    #[test]
+    fn a_touch_drag_resting_on_a_task_button_lights_it_and_brings_its_covered_window_forward() {
+        let (mut h, mut c, [under, over]) = covered("", "test.under", "test.over");
+        touch_drag_from(&mut h, &mut c, &over);
+        let (x, y) = button_centre(&h, under.id);
+        h.finger_to(0, x, y);
+        let hot = h.state.bars[0].task_hot;
+        assert_eq!(hot, Some(TaskKey::Window(under.id)), "the button shows hot");
+        rest(&mut h);
+        assert_eq!(h.state.focused, Some(under.id));
+        assert_eq!(h.state.focus_order.last(), Some(&under.id));
+        assert!(h.state.drag_running(), "the drag goes on");
+        h.finger_up(0);
+        h.roundtrip(&mut c);
+        h.dispatch();
+        assert!(!h.state.drag_running());
+        assert_eq!(h.state.bars[0].task_hot, None, "the button is plain again");
+    }
+
+    #[test]
+    fn a_touch_drag_resting_on_a_group_opens_its_panel_and_a_thumbnail_brings_its_window_forward() {
+        let config = "[taskbar]\nbuttons = \"combine\"\n";
+        let (mut h, mut c, [under, over]) = covered(config, "test.app", "test.app");
+        touch_drag_from(&mut h, &mut c, &over);
+        let (x, y) = button_centre(&h, under.id);
+        h.finger_to(0, x, y);
+        rest(&mut h);
+        h.settle_animations();
+        assert!(h.state.task_preview.is_shown(), "the group's panel opened");
+        assert_eq!(h.state.focused, Some(over.id));
+        let edge = f64::from(h.state.bar_drawn(&h.state.bars[0].output).shown.y);
+        let hit = h.state.scene_hit(Point::from((x, edge)));
+        assert!(
+            matches!(
+                hit,
+                Hit::Taskbar {
+                    hit: TaskbarHit::Nothing,
+                    ..
+                }
+            ),
+            "the bar's edge above the button is bare"
+        );
+        h.finger_to(0, x, edge);
+        assert!(
+            h.state.task_preview.is_shown(),
+            "the panel stays over the bar's edge"
+        );
+        let (cx, cy) = crate::taskpreview::cell_centre(&h.state, under.id).expect("its thumbnail");
+        h.finger_to(0, cx, cy);
+        rest(&mut h);
+        h.settle_animations();
+        assert_eq!(
+            h.state.focused,
+            Some(under.id),
+            "the thumbnail's window came forward"
+        );
+        assert!(!h.state.task_preview.is_shown(), "the panel went");
+        assert!(h.state.drag_running(), "the drag goes on");
+    }
+
+    #[test]
+    fn a_drag_onto_a_one_window_button_hands_a_shown_panel_over_to_it() {
+        let config = "[taskbar]\nbuttons = \"combine\"\n";
+        let mut h = Harness::with_config(crate::config::Config::parse(config).unwrap());
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let solo = h.map_titled(&mut c, "test.solo", "Solo", (300, 200));
+        let group = ["One", "Two"].map(|t| h.map_titled(&mut c, "test.app", t, (300, 200)));
+        h.dispatch();
+        drag_from(&mut h, &mut c, &group[1]);
+        let (x, y) = button_centre(&h, group[0].id);
+        h.pointer_to(x, y);
+        rest(&mut h);
+        h.settle_animations();
+        assert!(h.state.task_preview.is_shown(), "the group's panel opened");
+        let (x, y) = button_centre(&h, solo.id);
+        h.pointer_to(x, y);
+        h.settle_animations();
+        let bar = &h.state.bars[0];
+        let i = bar.slots.iter().position(|s| s.windows == [solo.id]);
+        assert_eq!(
+            crate::taskpreview::armed_for(&h.state),
+            Some((bar.tree, i.expect("its button"))),
+            "the panel moved to the one-window button"
+        );
+        assert!(h.state.task_preview.is_shown(), "a panel stays up");
+        rest(&mut h);
+        assert_eq!(h.state.focused, Some(solo.id), "its window came forward");
+        assert!(h.state.drag_running());
+    }
+
+    #[test]
+    fn a_drag_crossing_a_one_window_button_between_a_group_and_its_panel_keeps_the_panel() {
+        let config = "[taskbar]\nbuttons = \"combine\"\nrows = 2\n";
+        let mut h = Harness::with_config(crate::config::Config::parse(config).unwrap());
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        for k in 0..40 {
+            h.map_titled(&mut c, &format!("test.solo{k}"), "Solo", (300, 200));
+        }
+        let group = ["One", "Two"].map(|t| h.map_titled(&mut c, "test.app", t, (300, 200)));
+        h.dispatch();
+        drag_from(&mut h, &mut c, &group[1]);
+        let (x, y) = button_centre(&h, group[0].id);
+        h.pointer_to(x, y);
+        rest(&mut h);
+        h.settle_animations();
+        assert!(h.state.task_preview.is_shown(), "the group's panel opened");
+        let bar = &h.state.bars[0];
+        let (tree, origin) = (bar.tree, h.state.bar_drawn(&bar.output).shown);
+        let gi = (bar.slots.iter().position(|s| s.windows.len() == 2)).expect("the group's button");
+        let g = bar.layout.tasks[gi];
+        let (si, s) = (bar.layout.tasks.iter().enumerate())
+            .find(|(_, r)| r.y < g.y && r.x < g.right() && g.x < r.right())
+            .expect("a button in the row above the group's");
+        assert_eq!(bar.slots[si].windows.len(), 1, "a one-window button");
+        let x = f64::from(origin.x + (s.x.max(g.x) + s.right().min(g.right())) / 2);
+        let y = f64::from(origin.y + s.y + s.height / 2);
+        let hit = h.state.scene_hit(Point::from((x, y)));
+        assert!(
+            matches!(hit, Hit::Taskbar { hit: TaskbarHit::Task(k), .. } if k == si),
+            "the drag crosses the one-window button"
+        );
+        h.pointer_to(x, y);
+        h.settle_animations();
+        assert_eq!(
+            crate::taskpreview::armed_for(&h.state),
+            Some((tree, gi)),
+            "the group's panel stays"
+        );
+        assert_eq!(
+            h.state.bars[0].task_hot, None,
+            "the crossed button stays plain"
+        );
+        rest(&mut h);
+        assert_eq!(h.state.focused, Some(group[1].id), "nothing came forward");
+        let (cx, cy) =
+            crate::taskpreview::cell_centre(&h.state, group[0].id).expect("its thumbnail");
+        h.pointer_to(cx, cy);
+        rest(&mut h);
+        h.settle_animations();
+        assert_eq!(
+            h.state.focused,
+            Some(group[0].id),
+            "the thumbnail's window came forward"
+        );
+        assert!(h.state.drag_running(), "the drag goes on");
     }
 
     #[test]
