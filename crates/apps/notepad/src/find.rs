@@ -90,8 +90,9 @@ impl Notepad {
         self.edit.replace_all(query, with, o)
     }
 
-    /// Opens Replace in Find's place; an open Replace keeps what was typed in it, takes the
-    /// keyboard in Find what with it selected, and is returned for the host to bring forward.
+    /// Opens Replace in Find's place with the last Find what and Replace with; an open Replace
+    /// keeps what was typed in it, takes the keyboard in Find what with it selected, and is
+    /// returned for the host to bring forward.
     pub(crate) fn open_replace(&mut self) -> Option<WinId> {
         if let Some(f) = &mut self.replace {
             finddlg::focus_query(f);
@@ -106,7 +107,7 @@ impl Notepad {
         let match_case = self.last_query.as_ref().is_some_and(|(_, o)| o.match_case);
         self.replace = Some(finddlg::replace_form(&finddlg::ReplaceFields {
             query,
-            with: String::new(),
+            with: self.last_with.clone(),
             match_case,
         }));
         None
@@ -230,6 +231,7 @@ impl Notepad {
             form::Event::Default | form::Event::Pressed(finddlg::FIND_NEXT) => {
                 if let Some(f) = &self.replace {
                     self.last_query = Some(replace_query(f));
+                    self.last_with = Notepad::field(f, finddlg::WITH);
                 }
                 if self.find_next() {
                     self.scroll_to_caret(ctx);
@@ -243,6 +245,7 @@ impl Notepad {
                     let with = Notepad::field(f, finddlg::WITH);
                     let match_case = opts.match_case;
                     self.last_query = Some((query.clone(), opts));
+                    self.last_with = with.clone();
                     hit = self.replace_once(&query, &with, match_case);
                 }
                 if hit {
@@ -257,6 +260,7 @@ impl Notepad {
                     let with = Notepad::field(f, finddlg::WITH);
                     hit = self.replace_every(&query, &with, &opts) > 0;
                     self.last_query = Some((query, opts));
+                    self.last_with = with;
                 }
                 if hit {
                     self.scroll_to_caret(ctx);

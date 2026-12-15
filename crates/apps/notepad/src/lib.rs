@@ -86,6 +86,9 @@ const FONT: WinId = WinId::named("font");
 struct Notepad {
     edit: MultiEdit,
     view: View,
+    /// The text area's shape when the main window last showed it, and whether the caret's row
+    /// was in view then ([`Notepad::hold_caret`]).
+    caret_seen: Option<(window::Shape, bool)>,
     metrics: Metrics,
     mono: EditFont,
     /// What Notepad keeps between runs: the font, Word Wrap and the status bar.
@@ -129,6 +132,8 @@ struct Notepad {
     font: Option<Form>,
     font_sample: Option<repriseapp::fontdlg::Sample>,
     last_query: Option<(String, multiedit::FindOpts)>,
+    /// Replace with as Replace last acted on it, for the next Replace.
+    last_with: String,
     info_icon: Option<Canvas>,
     about: AboutBox,
     /// The window holds the keyboard, so it draws the caret.
@@ -234,6 +239,7 @@ impl Notepad {
             edit: MultiEdit::new(""),
             format: Format::default(),
             view: View::default(),
+            caret_seen: None,
             metrics: Metrics::default(),
             mono,
             settings,
@@ -258,6 +264,7 @@ impl Notepad {
             font: None,
             font_sample: None,
             last_query: None,
+            last_with: String::new(),
             info_icon: None,
             about: AboutBox::default(),
             focused: false,
@@ -571,6 +578,9 @@ impl App for Notepad {
             .into_iter()
             .flatten()
             .fold(reply, Reply::and);
+        if win == MAIN {
+            self.hold_caret(ctx);
+        }
         self.sync_menus();
         self.unsaved.store(self.dirty(), Ordering::Relaxed);
         reply
@@ -633,7 +643,12 @@ impl App for Notepad {
                     );
                 }
             }
-            _ => self.draw_main(c, ctx),
+            _ => {
+                if win == MAIN {
+                    self.hold_caret(ctx);
+                }
+                self.draw_main(c, ctx);
+            }
         }
     }
 }

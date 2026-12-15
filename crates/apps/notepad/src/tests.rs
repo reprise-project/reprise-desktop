@@ -134,6 +134,78 @@ fn showing_the_bar_shortens_the_edit() {
     assert_eq!(tall - short, 23);
 }
 
+fn key_with(sym: u32, ctrl: bool, alt: bool, utf8: Option<&str>) -> Event {
+    Event::Key(KeyInput {
+        sym,
+        utf8: utf8.map(Into::into),
+        mods: repriseapp::Mods {
+            ctrl,
+            alt,
+            ..Default::default()
+        },
+        edit: None,
+    })
+}
+
+fn caret_row_shown(np: &Notepad, ctx: &Ctx) -> bool {
+    let rows = np.edit_layout(ctx).rows;
+    (np.view.top..np.view.top + rows).contains(&np.edit.caret().line)
+}
+
+/// Notepad on 200 lines with the caret on the last, empty line at the bottom of the view.
+fn at_the_end(ctx: &mut Ctx) -> Notepad {
+    let mut np = Notepad::new(None);
+    np.edit = MultiEdit::new(&"line\n".repeat(200));
+    np.event(MAIN, key_with(keysym::END, true, false, None), ctx);
+    assert_eq!(np.edit.caret().line, 200);
+    assert!(caret_row_shown(&np, ctx), "Ctrl+End shows the caret's row");
+    np
+}
+
+#[test]
+fn a_shorter_text_area_keeps_the_caret_row_in_view() {
+    let mut ctx = test_ctx();
+    let mut np = at_the_end(&mut ctx);
+    np.event(MAIN, key_with(0x76, false, true, Some("v")), &mut ctx);
+    np.event(MAIN, key_with(0x73, false, false, Some("s")), &mut ctx);
+    assert!(np.status_bar, "View > Status Bar shows the bar");
+    assert!(caret_row_shown(&np, &ctx), "after the status bar shows");
+
+    let mut np = at_the_end(&mut ctx);
+    ctx.size.1 -= 60;
+    np.event(MAIN, Event::Resized, &mut ctx);
+    assert!(caret_row_shown(&np, &ctx), "after the window shrinks");
+
+    let mut ctx = test_ctx();
+    let mut np = at_the_end(&mut ctx);
+    ctx.text_size = 150;
+    let mut c = Canvas::new(ctx.size.0 as u32, ctx.size.1 as u32);
+    np.draw(MAIN, &mut c, &ctx);
+    assert!(caret_row_shown(&np, &ctx), "after the text grows");
+}
+
+#[test]
+fn a_shorter_text_area_leaves_a_caret_scrolled_out_of_view_there() {
+    let mut ctx = test_ctx();
+    let mut np = at_the_end(&mut ctx);
+    for _ in 0..30 {
+        let wheel = PointerInput::Scroll {
+            x: 100,
+            y: 100,
+            rows: -3,
+        };
+        np.event(MAIN, Event::Pointer(wheel), &mut ctx);
+    }
+    assert!(
+        !caret_row_shown(&np, &ctx),
+        "the wheel scrolled the caret away"
+    );
+    let top = np.view.top;
+    ctx.size.1 -= 60;
+    np.event(MAIN, Event::Resized, &mut ctx);
+    assert_eq!(np.view.top, top, "the view keeps its top row");
+}
+
 #[test]
 fn the_status_bars_grip_resizes_the_window() {
     let mut ctx = test_ctx();
@@ -2947,6 +3019,32 @@ fn find_and_replace_reopen_with_the_last_query_selected_so_typing_replaces_it() 
         );
         np.event(win, key(keysym::ESCAPE, false, None), &mut ctx);
     }
+}
+
+#[test]
+fn replace_reopens_with_the_last_replace_with() {
+    let mut ctx = test_ctx();
+    let mut np = Notepad::new(None);
+    np.edit = MultiEdit::new("omega omega");
+    np.sync_menus();
+    np.replace = Some(finddlg::replace_form(&finddlg::ReplaceFields {
+        query: "omega".into(),
+        with: "W".into(),
+        match_case: false,
+    }));
+    np.replace_outcome(form::Event::Pressed(finddlg::REPLACE_ALL), &ctx);
+    assert_eq!(np.edit.lines(), ["W W"]);
+    np.event(
+        REPLACE_WIN,
+        key_with(keysym::ESCAPE, false, false, None),
+        &mut ctx,
+    );
+    assert!(np.replace.is_none(), "Esc closes Replace");
+
+    np.event(MAIN, key_with(0x68, true, false, None), &mut ctx);
+    let f = np.replace.as_ref().expect("Ctrl+H opens Replace");
+    assert_eq!(Notepad::field(f, finddlg::QUERY), "omega");
+    assert_eq!(Notepad::field(f, finddlg::WITH), "W");
 }
 
 #[test]

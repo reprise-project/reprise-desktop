@@ -12,6 +12,9 @@ const LINE_END_PANEL_W: i32 = 56;
 const ENCODING_PANEL_W: i32 = 130;
 const ZOOM_PANEL_W: i32 = 76;
 
+/// What picks the rows the text area shows: how many fit, and the width they wrap at.
+pub(crate) type Shape = (usize, Option<i32>);
+
 /// The caret's field at 100% text: wide enough for line 99999999 at column 9999999.
 fn position_panel_w(ctx: &Ctx) -> i32 {
     let widest = tr!("status-position", line = "99999999", column = "9999999");
@@ -135,6 +138,27 @@ impl Notepad {
         let lay = self.edit_layout(ctx);
         self.view
             .follow(self.mono.get(), &self.metrics, &self.edit, &lay, 1);
+    }
+
+    /// After the text area's rows or wrap width change (the status bar, a resize, the text
+    /// size), scrolls the caret's row back into view if it was in view before. Main window
+    /// only: `ctx` must hold its size.
+    pub(crate) fn hold_caret(&mut self, ctx: &Ctx) {
+        let lay = self.edit_layout(ctx);
+        let shape = (lay.rows, lay.wrap);
+        let caret = self.edit.caret();
+        let row = (self.edit).row_of(self.mono.get(), &self.metrics, lay.wrap, caret);
+        if let Some((was, true)) = self.caret_seen
+            && was != shape
+        {
+            if row < self.view.top {
+                self.view.top = row;
+            } else if row >= self.view.top + lay.rows {
+                self.view.top = row + 1 - lay.rows;
+            }
+        }
+        let shown = (self.view.top..self.view.top + lay.rows).contains(&row);
+        self.caret_seen = Some((shape, shown));
     }
 
     pub(crate) fn edit_key(&mut self, key: MultiKey, ctx: &Ctx) {
