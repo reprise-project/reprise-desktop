@@ -21,13 +21,13 @@ use crate::{
 };
 
 impl State {
-    /// The pointer's x inside task button `i` of `bar`, logical px from the
-    /// button's left edge, as the last draw laid the row out; None if `i`
-    /// is stale.
+    /// The x of the drag's point, else the pointer's ([`State::drag_point`]), inside task button
+    /// `i` of `bar`, logical px from the button's left edge, as the last draw laid the row out;
+    /// None if `i` is stale.
     pub(super) fn task_pointer_x(&self, bar: &Bar, i: usize) -> Option<i32> {
         let r = bar.layout.tasks.get(i)?;
         let s = self.bar_drawn(&bar.output).shown;
-        Some(self.pointer_location().x as i32 - s.x - r.x)
+        Some(self.drag_point().x as i32 - s.x - r.x)
     }
 
     /// Arm the spot tick if `tree`'s spot lags the pointer or was drawn part-faded.
