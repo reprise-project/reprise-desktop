@@ -1935,10 +1935,18 @@ impl TestClient {
     /// Starts a drag of text, offered for a copy, from shell `shell`'s surface under the last
     /// button press.
     pub fn start_text_drag(&mut self, shell: usize) {
+        self.text_drag(shell, self.side.button_serial);
+    }
+
+    /// As [`TestClient::start_text_drag`], under the last finger down.
+    pub fn start_touch_text_drag(&mut self, shell: usize) {
+        self.text_drag(shell, self.side.touch_down_serial);
+    }
+
+    fn text_drag(&mut self, shell: usize, serial: u32) {
         let source = self.data_source(&["text/plain"], b"x");
         source.set_actions(wl_data_device_manager::DndAction::Copy);
         let origin = self.side.shells[shell].surface.clone();
-        let serial = self.side.button_serial;
         (self.data_device()).start_drag(Some(&source), &origin, None, serial);
     }
 

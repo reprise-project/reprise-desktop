@@ -337,15 +337,15 @@ fn open_along(state: &State, bar: TreeId) -> Option<AlongTasks> {
     let v = &state.task_preview;
     v.shown.as_ref().filter(|p| p.bar == bar && !v.keyed)?;
     let b = state.bar(bar)?;
-    let (at, o) = (state.pointer_location(), state.bar_drawn(&b.output).shown);
+    let (at, o) = (state.drag_point(), state.bar_drawn(&b.output).shown);
     b.layout
         .along_tasks(at.x.floor() as i32 - o.x, at.y.floor() as i32 - o.y)
 }
 
 /// Whether the pointer is on bar `bar` between the shown panel's button and the panel
 /// (`TaskPreviewLayout::bridges`), with the panel following the pointer.
-fn bridged(state: &State, bar: TreeId) -> bool {
-    let at = state.pointer_location();
+pub(crate) fn bridged(state: &State, bar: TreeId) -> bool {
+    let at = state.drag_point();
     let v = &state.task_preview;
     (v.shown.as_ref())
         .filter(|p| p.bar == bar && !v.keyed)
@@ -353,7 +353,7 @@ fn bridged(state: &State, bar: TreeId) -> bool {
 }
 
 pub fn hover_panel(state: &mut State, cell: Option<usize>) {
-    let at = state.pointer_location();
+    let at = state.drag_point();
     let Some(p) = state.task_preview.shown.as_mut() else {
         return;
     };
@@ -678,7 +678,7 @@ pub fn bars_redrawn(state: &mut State) {
             kept.or(Some(at.min(p.windows.len().saturating_sub(1))))
         })
     } else {
-        let at = state.pointer_location();
+        let at = state.drag_point();
         hit(state, at.x, at.y)
     };
     hover_panel(state, cell);
