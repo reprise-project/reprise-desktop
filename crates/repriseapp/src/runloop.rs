@@ -648,13 +648,21 @@ impl Dispatch2<crate::toolwin::reprise_tool_window_v1::RepriseToolWindowV1, Host
             return;
         };
         let frame = reprisekit::raster::Rect::new(x, y, width, height);
-        if !host.ctx.tool_frame_moved(id, frame) {
-            return;
-        }
-        // An owner may lay itself out around its tool window (Ctx::child_over).
-        for s in &mut host.slots {
-            s.dirty = true;
-        }
+        let dirty = host.slots.iter_mut().map(|s| &mut s.dirty);
+        tool_frame(&mut host.ctx, id, frame, dirty);
+    }
+}
+
+/// Note tool window `win`'s `frame`; when it moved, every window redraws, as an owner may lay
+/// itself out around its tool window ([`Ctx::child_over`]).
+pub(crate) fn tool_frame<'a>(
+    ctx: &mut Ctx,
+    win: WinId,
+    frame: reprisekit::raster::Rect,
+    dirty: impl IntoIterator<Item = &'a mut bool>,
+) {
+    if ctx.tool_frame_moved(win, frame) {
+        dirty.into_iter().for_each(|d| *d = true);
     }
 }
 

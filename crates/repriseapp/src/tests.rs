@@ -9,7 +9,7 @@ use crate::draw::{
     surface_damage,
 };
 use crate::reply::{TEST_BY_REPRISE, spawn_reported, spawn_then, start_through};
-use crate::runloop::turn;
+use crate::runloop::{tool_frame, turn};
 use crate::sizing::{
     Fit, MAX_SIDE, configured_size, draw_scale, held_size, opening_size, rebounded, regrown,
     sane_side,
@@ -722,6 +722,27 @@ fn a_tool_window_frame_counts_as_moved_only_when_it_changes() {
         "the moved frame replaces the first"
     );
     assert_eq!(ctx.tool_frames.len(), 2);
+}
+
+#[test]
+fn a_moved_tool_window_frame_redraws_every_window() {
+    let theme = Theme::default();
+    let mut ctx = Ctx::new(
+        theme.clone(),
+        Rc::new(TextRenderer::load(&theme.fonts)),
+        IconCache::new(IconTheme::load("test", &[])),
+        Waker::noop(),
+    );
+    let fonts = WinId::named("fonts");
+    let at = |x| Rect::new(x, 10, 200, 30);
+    let mut dirty = [false; 3];
+    tool_frame(&mut ctx, fonts, at(0), dirty.iter_mut());
+    assert_eq!(dirty, [true; 3], "the first frame");
+    dirty = [false; 3];
+    tool_frame(&mut ctx, fonts, at(0), dirty.iter_mut());
+    assert_eq!(dirty, [false; 3], "the same frame again");
+    tool_frame(&mut ctx, fonts, at(5), dirty.iter_mut());
+    assert_eq!(dirty, [true; 3], "a moved frame");
 }
 
 /// A fixed window held smaller than it asked draws its forms at the largest text that fits,
