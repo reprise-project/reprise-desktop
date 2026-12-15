@@ -3,8 +3,9 @@
 //! frames kept; `draw` scales by `s`.
 
 use crate::access::{self, Tree, accesskit};
+use crate::gridstep::Step;
 use crate::look::Paint;
-use crate::look::widgets::draw_field_frame;
+use crate::look::widgets::{draw_field_frame, draw_focus_ring};
 use crate::raster::{Canvas, Rect};
 use crate::theme::Color;
 use accesskit::{NodeId, Role};
@@ -17,6 +18,8 @@ const PRIMARY_AT: (i32, i32) = (4, 4);
 const SECONDARY_AT: (i32, i32) = (11, 12);
 const GAP: i32 = 4;
 pub const SWATCH: i32 = 16;
+/// The focus mark's inset from a swatch's edge, inside its sunken frame.
+const FOCUS_INSET: i32 = 3;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Palette {
@@ -24,6 +27,8 @@ pub struct Palette {
     pub rows: usize,
     pub primary: Color,
     pub secondary: Color,
+    /// The swatch the keyboard is on, drawn with a focus mark.
+    pub focus: Option<usize>,
     /// The whole multiple of its 100% size the strip is laid out at, the text's
     /// [`crate::theme::TextUnits::small`].
     pub unit: i32,
@@ -100,6 +105,11 @@ pub fn layout(pal: &Palette, r: Rect) -> Layout {
     }
 }
 
+/// Swatch `at` of `swatches` in `rows` rows moved by an arrow, Home or End.
+pub fn step(swatches: usize, rows: usize, at: usize, step: Step) -> usize {
+    step.from(at, swatches, swatches.div_ceil(rows.max(1)))
+}
+
 /// The swatch under (`x`, `y`).
 pub fn hit(lay: &Layout, x: i32, y: i32) -> Option<usize> {
     lay.swatches.iter().position(|r| r.contains(x, y))
@@ -117,12 +127,20 @@ pub fn draw(c: &mut Canvas, p: &Paint, pal: &Palette, lay: &Layout) {
     draw_swatch(c, p, lay.current, p.cs.button_face);
     draw_swatch(c, p, lay.secondary, pal.secondary);
     draw_swatch(c, p, lay.primary, pal.primary);
-    for ((color, _), &r) in pal.swatches.iter().zip(&lay.swatches) {
+    for (k, ((color, _), &r)) in pal.swatches.iter().zip(&lay.swatches).enumerate() {
         draw_swatch(c, p, r, *color);
+        if pal.focus == Some(k) {
+            let ink = [Color::rgb(0, 0, 0), Color::rgb(0xFF, 0xFF, 0xFF)]
+                .into_iter()
+                .max_by(|a, b| a.contrast(*color).total_cmp(&b.contrast(*color)))
+                .unwrap_or(p.cs.button_text);
+            draw_focus_ring(c, p, r.scaled(p.s).inset(FOCUS_INSET * p.s), ink);
+        }
     }
 }
 
-/// A group holding the current colours, read by name, and a button per swatch.
+/// A group holding the current colours, read by name, and a button per swatch. Returns the node
+/// the keyboard is on: the focused swatch's, else the group's.
 pub fn access(pal: &Palette, lay: &Layout, tree: &mut Tree, parent: NodeId) -> NodeId {
     let group = tree.push(
         parent,
@@ -139,10 +157,14 @@ pub fn access(pal: &Palette, lay: &Layout, tree: &mut Tree, parent: NodeId) -> N
         "current",
         access::titled(Role::ColorWell, lay.current, &label),
     );
+    let mut focus = group;
     for (k, ((_, name), &r)) in pal.swatches.iter().zip(&lay.swatches).enumerate() {
-        tree.push(group, ("swatch", k), access::button(r, name, true, false));
+        let id = tree.push(group, ("swatch", k), access::button(r, name, true, false));
+        if pal.focus == Some(k) {
+            focus = id;
+        }
     }
-    group
+    focus
 }
 
 #[cfg(test)]
@@ -177,6 +199,7 @@ mod tests {
             rows: 2,
             primary: BLACK,
             secondary: WHITE,
+            focus: None,
             unit: 1,
         }
     }
@@ -223,7 +246,21 @@ mod tests {
                     unit: 2,
                     ..sample()
                 };
-                for (state, pal) in [("rest", sample()), ("custom", swapped), ("unit 2", grown)] {
+                let on_black = Palette {
+                    focus: Some(0),
+                    ..sample()
+                };
+                let on_white = Palette {
+                    focus: Some(1),
+                    ..sample()
+                };
+                for (state, pal) in [
+                    ("rest", sample()),
+                    ("custom", swapped),
+                    ("unit 2", grown),
+                    ("focus on black", on_black),
+                    ("focus on white", on_white),
+                ] {
                     got.push((format!("{name} {s} {state}"), fnv(&drawn(&theme, &pal).0)));
                 }
             }
@@ -252,6 +289,45 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn the_focus_mark_reads_on_its_swatch_and_marks_no_other() {
+        for (name, theme) in themes() {
+            for s in [1, 2] {
+                let theme = theme.scaled(s);
+                let (plain, lay) = drawn(&theme, &sample());
+                for (k, ink) in [(0, WHITE), (1, BLACK), (5, BLACK)] {
+                    let (c, _) = drawn(
+                        &theme,
+                        &Palette {
+                            focus: Some(k),
+                            ..sample()
+                        },
+                    );
+                    let ring = lay.swatches[k].scaled(s).inset(FOCUS_INSET * s);
+                    assert_eq!(c.get(ring.x, ring.y), ink.argb(), "{name} {s}: swatch {k}");
+                    let mut got = c.clone();
+                    let r = lay.swatches[k].scaled(s);
+                    for y in r.y..r.bottom() {
+                        for x in r.x..r.right() {
+                            got.put_raw(x, y, plain.get(x, y));
+                        }
+                    }
+                    assert_eq!(got, plain, "{name} {s}: only swatch {k} changes");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn arrows_walk_the_rows_and_stop_at_the_ends() {
+        // Eight swatches in two rows of four.
+        assert_eq!(step(8, 2, 0, Step::Down), 4);
+        assert_eq!(step(8, 2, 3, Step::Right), 4);
+        assert_eq!(step(8, 2, 6, Step::Up), 2);
+        assert_eq!(step(8, 2, 7, Step::Right), 7);
+        assert_eq!(step(8, 2, 5, Step::First), 0);
     }
 
     #[test]
@@ -317,5 +393,20 @@ mod tests {
                 .is_some()
         );
         assert!(tree.find(Role::Button, "Lime").is_some());
+    }
+
+    #[test]
+    fn access_returns_the_focused_swatch_else_the_group() {
+        for (focus, want) in [(None, Role::Group), (Some(5), Role::Button)] {
+            let pal = Palette { focus, ..sample() };
+            let lay = layout(&pal, Rect::new(0, 0, 120, height(1)));
+            let mut tree = Tree::new(access::node(Role::Window, lay.bounds));
+            let at = access(&pal, &lay, &mut tree, access::ROOT);
+            let n = tree.get(at).unwrap();
+            assert_eq!(n.role(), want);
+            if focus.is_some() {
+                assert_eq!(n.label(), Some("Red"));
+            }
+        }
     }
 }

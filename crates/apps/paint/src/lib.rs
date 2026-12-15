@@ -95,6 +95,13 @@ enum Then {
     Scan,
 }
 
+/// The box the keyboard is in where the tool box and colour box show.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum KeysIn {
+    Tools,
+    Colors,
+}
+
 struct Paint {
     doc: Doc,
     tool: Tool,
@@ -120,7 +127,7 @@ struct Paint {
     waker: Option<Waker>,
     /// JPEG quality, from Save As.
     quality: u8,
-    /// The zoom: device px per picture px over [`mapping::base`]'s.
+    /// The zoom: device px per picture px.
     zoom: i32,
     /// Device px per logical px of the main window's canvas.
     scale: i32,
@@ -184,6 +191,12 @@ struct Paint {
     shift: bool,
     tool_hot: Option<usize>,
     tool_pressed: Option<usize>,
+    keys_in: KeysIn,
+    /// The tool and the swatch the keyboard is on in their boxes.
+    tool_focus: usize,
+    well_focus: usize,
+    /// The focus marks show: the window opened from the keyboard, or a key came since.
+    focus_cue: bool,
     /// The status bar's zoom slider thumb: hot under the pointer, pressed through its drag.
     zoom_thumb: Interaction,
     text: textbox::TextBox,
@@ -300,6 +313,13 @@ impl Paint {
             shift: false,
             tool_hot: None,
             tool_pressed: None,
+            keys_in: KeysIn::Tools,
+            tool_focus: doc::TOOLS
+                .iter()
+                .position(|&t| t == Tool::Pencil)
+                .unwrap_or(0),
+            well_focus: 0,
+            focus_cue: false,
             zoom_thumb: Interaction::Idle,
             text: textbox::TextBox::default(),
             fonts: None,

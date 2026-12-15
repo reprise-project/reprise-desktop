@@ -3,8 +3,9 @@
 //! box's whole-step `unit`, bevels and frames kept; `draw` scales by `s`.
 
 use crate::access::{self, Tree, accesskit};
+use crate::gridstep::Step;
 use crate::look::Paint;
-use crate::look::widgets::{draw_field_frame, toolbar as look};
+use crate::look::widgets::{draw_field_frame, draw_focus_ring, toolbar as look};
 use crate::raster::{Canvas, Rect};
 use crate::theme::Color;
 use accesskit::{NodeId, Role, Toggled};
@@ -17,6 +18,8 @@ const WELL_GAP: i32 = 4;
 pub const WELL_H: i32 = 66;
 /// The well's sunken frame, which the option cells sit inside.
 const WELL_EDGE: i32 = 2;
+/// The focus mark's inset from a tool button's edge.
+const FOCUS_INSET: i32 = 3;
 
 /// A tool button. `glyph` is a coverage mask drawn at the paint scale times the box's `unit`
 /// (16x16 logical); only its alpha is read.
@@ -39,6 +42,8 @@ pub struct ToolBox {
     pub current: usize,
     pub hot: Option<usize>,
     pub pressed: Option<usize>,
+    /// The tool the keyboard is on, drawn with a focus mark.
+    pub focus: Option<usize>,
     pub options: Vec<Choice>,
     pub option_cols: usize,
     pub option: Option<usize>,
@@ -121,6 +126,11 @@ pub fn layout(tb: &ToolBox, r: Rect) -> Layout {
     }
 }
 
+/// Tool `at` of `tools` moved by an arrow, Home or End over the box's rows.
+pub fn step(tools: usize, at: usize, step: Step) -> usize {
+    step.from(at, tools, COLS as usize)
+}
+
 pub fn hit(lay: &Layout, x: i32, y: i32) -> Option<Hit> {
     let find = |rects: &[Rect]| rects.iter().position(|r| r.contains(x, y));
     find(&lay.tools)
@@ -153,6 +163,9 @@ pub fn draw(c: &mut Canvas, p: &Paint, tb: &ToolBox, lay: &Layout) {
         look::draw_button(c, p, sr, None, state);
         let off = look::content_shift(p, state);
         draw_glyph(c, sr, tool.glyph.as_ref(), cs.button_text, off);
+        if tb.focus == Some(i) {
+            draw_focus_ring(c, p, sr.inset(FOCUS_INSET * s), cs.button_text);
+        }
     }
     let well = lay.well.scaled(s);
     c.fill_rect(well, cs.button_face);
@@ -170,13 +183,14 @@ pub fn draw(c: &mut Canvas, p: &Paint, tb: &ToolBox, lay: &Layout) {
 }
 
 /// A toolbar of toggle buttons named by their tools, the current one pressed, and a radio group
-/// of the options.
+/// of the options. Returns the node the keyboard is on: the focused tool's, else the toolbar's.
 pub fn access(tb: &ToolBox, lay: &Layout, tree: &mut Tree, parent: NodeId) -> NodeId {
     let bar = tree.push(
         parent,
         "toolbox",
         access::named(Role::Toolbar, lay.bounds, &tr!("toolbox-tools")),
     );
+    let mut focus = bar;
     for (i, (tool, &r)) in tb.tools.iter().zip(&lay.tools).enumerate() {
         let n = access::toggle(
             Role::Button,
@@ -185,7 +199,10 @@ pub fn access(tb: &ToolBox, lay: &Layout, tree: &mut Tree, parent: NodeId) -> No
             Toggled::from(tb.current == i),
             true,
         );
-        tree.push(bar, ("tool", i), n);
+        let id = tree.push(bar, ("tool", i), n);
+        if tb.focus == Some(i) {
+            focus = id;
+        }
     }
     let group = tree.push(bar, "options", access::node(Role::RadioGroup, lay.well));
     for (i, (choice, &r)) in tb.options.iter().zip(&lay.options).enumerate() {
@@ -198,7 +215,7 @@ pub fn access(tb: &ToolBox, lay: &Layout, tree: &mut Tree, parent: NodeId) -> No
         );
         tree.push(group, ("option", i), n);
     }
-    bar
+    focus
 }
 
 #[cfg(test)]
@@ -230,6 +247,7 @@ mod tests {
             current: 0,
             hot: None,
             pressed: None,
+            focus: None,
             options: (0..3)
                 .map(|i| Choice {
                     name: format!("Size {i}"),
@@ -323,6 +341,20 @@ mod tests {
                         },
                     ),
                     ("unit 2", sample_at(s, 2)),
+                    (
+                        "focus",
+                        ToolBox {
+                            focus: Some(3),
+                            ..rest.clone()
+                        },
+                    ),
+                    (
+                        "current focus",
+                        ToolBox {
+                            focus: Some(0),
+                            ..rest.clone()
+                        },
+                    ),
                 ];
                 for (state, tb) in states {
                     got.push((format!("{name} {s} {state}"), fnv(&drawn(&theme, &tb).0)));
@@ -344,6 +376,47 @@ mod tests {
                 "{name}: tools at rest look alike"
             );
         }
+    }
+
+    #[test]
+    fn the_focus_mark_is_drawn_on_the_focused_tool_alone() {
+        for (name, theme) in themes() {
+            for s in [1, 2] {
+                let theme = theme.scaled(s);
+                let rest = sample(s);
+                let (plain, lay) = drawn(&theme, &rest);
+                for i in [0, 3] {
+                    let (c, _) = drawn(
+                        &theme,
+                        &ToolBox {
+                            focus: Some(i),
+                            ..rest.clone()
+                        },
+                    );
+                    for (k, r) in lay.tools.iter().enumerate() {
+                        let r = r.scaled(s);
+                        let same = cell(&c, r) == cell(&plain, r);
+                        assert_eq!(same, k != i, "{name} {s}: focus on {i}, tool {k}");
+                    }
+                    let ring = lay.tools[i].scaled(s).inset(FOCUS_INSET * s);
+                    assert_eq!(
+                        c.get(ring.x, ring.y),
+                        theme.colors.button_text.argb(),
+                        "{name} {s}: the mark's first dot"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn arrows_walk_the_two_columns_and_stop_at_the_ends() {
+        assert_eq!(step(6, 0, Step::Right), 1);
+        assert_eq!(step(6, 1, Step::Down), 3);
+        assert_eq!(step(6, 4, Step::Down), 4);
+        assert_eq!(step(6, 5, Step::Up), 3);
+        assert_eq!(step(6, 5, Step::Right), 5);
+        assert_eq!(step(6, 2, Step::Last), 5);
     }
 
     #[test]
@@ -512,5 +585,20 @@ mod tests {
         assert_eq!(toggled(Role::Button, "Tool 1"), Some(Toggled::False));
         assert_eq!(toggled(Role::RadioButton, "Size 1"), Some(Toggled::True));
         assert_eq!(toggled(Role::RadioButton, "Size 0"), Some(Toggled::False));
+    }
+
+    #[test]
+    fn access_returns_the_focused_tool_else_the_toolbar() {
+        for (focus, want) in [(None, None), (Some(4), Some("Tool 4"))] {
+            let tb = ToolBox { focus, ..sample(1) };
+            let lay = layout(&tb, Rect::new(0, 0, width(1), height(&tb)));
+            let mut tree = Tree::new(access::node(Role::Window, lay.bounds));
+            let at = access(&tb, &lay, &mut tree, access::ROOT);
+            let n = tree.get(at).unwrap();
+            match want {
+                Some(name) => assert_eq!(n.label(), Some(name)),
+                None => assert_eq!(n.role(), Role::Toolbar),
+            }
+        }
     }
 }

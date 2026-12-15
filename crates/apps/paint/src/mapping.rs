@@ -1,13 +1,14 @@
 //! Where the picture sits on the window: picture px, device px and logical px.
 //!
-//! A picture px is a whole number of device px: the zoom times [`base`], the whole number
-//! nearest the device px per logical px (at least 1). The picture's top-left sits on a whole
-//! device px, so every picture px edge does, and the pointer's device px picks the picture px.
+//! A picture px is the zoom in device px, so 100% is one device px at every scale. The picture's
+//! top-left sits on a whole device px, so every picture px edge does, and the pointer's device px
+//! picks the picture px.
 
 use reprisekit::raster::Rect;
 
-/// Device px per picture px at 100%, at `d` device px per logical px.
-pub fn base(d: f64) -> i32 {
+/// The whole number of device px nearest a logical px at `d` (at least 1): the scale of the
+/// handles, rings and checkerboard drawn on the picture's device px.
+pub fn chrome_scale(d: f64) -> i32 {
     (d.round() as i32).max(1)
 }
 
@@ -27,7 +28,7 @@ impl Map {
         let at = |v: i32| (f64::from(v) * d).round() as i32;
         Map {
             d,
-            p: base(d) * zoom.max(1),
+            p: zoom.max(1),
             origin: (at(origin.0), at(origin.1)),
         }
     }
@@ -83,14 +84,11 @@ mod tests {
     const ZOOMS: [i32; 3] = [1, 2, 4];
 
     #[test]
-    fn a_picture_px_at_100_percent_is_the_nearest_whole_device_px() {
-        let at = |d| Map::new(d, 1, (0, 0)).p;
-        assert_eq!(SCALES.map(at), [1, 1, 2, 2, 2]);
-        assert_eq!(
-            Map::new(1.5, 4, (0, 0)).p,
-            8,
-            "zoom levels multiply the 100% px"
-        );
+    fn a_picture_px_is_the_zoom_in_device_px_at_every_scale() {
+        for zoom in ZOOMS {
+            let at = |d| Map::new(d, zoom, (0, 0)).p;
+            assert_eq!(SCALES.map(at), [zoom; 5], "zoom {zoom}");
+        }
     }
 
     /// Each picture px, from a pointer anywhere inside its device px, maps back to itself; its
@@ -127,21 +125,30 @@ mod tests {
     }
 
     #[test]
-    fn at_a_whole_scale_the_mapping_is_the_zoom_in_logical_px() {
-        for s in [1.0, 2.0, 3.0] {
-            for zoom in ZOOMS {
-                let m = Map::new(s, zoom, (10, 20));
-                for x in 0..40_i32 {
-                    let want = ((x - 10).div_euclid(zoom), (x - 20).div_euclid(zoom));
-                    assert_eq!(m.picture_at((f64::from(x), f64::from(x))), want);
-                }
-                let r = Rect::new(2, 3, 4, 5);
-                let z = zoom;
-                assert_eq!(
-                    m.logical_rect(r),
-                    Rect::new(10 + 2 * z, 20 + 3 * z, 4 * z, 5 * z)
-                );
+    fn at_scale_1_the_mapping_is_the_zoom_in_logical_px() {
+        for zoom in ZOOMS {
+            let m = Map::new(1.0, zoom, (10, 20));
+            for x in 0..40_i32 {
+                let want = ((x - 10).div_euclid(zoom), (x - 20).div_euclid(zoom));
+                assert_eq!(m.picture_at((f64::from(x), f64::from(x))), want);
             }
+            let r = Rect::new(2, 3, 4, 5);
+            let z = zoom;
+            assert_eq!(
+                m.logical_rect(r),
+                Rect::new(10 + 2 * z, 20 + 3 * z, 4 * z, 5 * z)
+            );
         }
+    }
+
+    #[test]
+    fn at_scale_2_a_picture_px_at_100_percent_is_half_a_logical_px() {
+        let m = Map::new(2.0, 1, (10, 20));
+        assert_eq!(m.picture_at((10.25, 20.25)), (0, 0));
+        assert_eq!(m.picture_at((10.75, 20.75)), (1, 1));
+        assert_eq!(
+            m.logical_rect(Rect::new(0, 0, 8, 6)),
+            Rect::new(10, 20, 4, 3)
+        );
     }
 }
