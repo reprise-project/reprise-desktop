@@ -59,6 +59,8 @@ pub struct LogonView {
     /// The screen is drawn but not shown, and takes no pointer.
     pub hidden: bool,
     wheel: reprisekit::pointer::WheelCarry,
+    /// The last press on the screen was a key, not a click.
+    keyed: bool,
     /// The change playing on the screen. Its frames draw into `shown`, so it ends by settling
     /// there or with a whole draw.
     pub play: Option<Play>,
@@ -101,6 +103,7 @@ impl LogonView {
             compose,
             hidden: false,
             wheel: Default::default(),
+            keyed: false,
             play: None,
             shown: None,
             ring: None,
@@ -164,6 +167,8 @@ pub enum Typed {
     /// Never `EditKey::Insert`: text comes as `Text`.
     Edit(EditKey),
     Text(KeyText),
+    /// Alt with a letter, lowercase.
+    Access(char),
     PowerKey,
 }
 
@@ -186,9 +191,10 @@ pub fn decode_with(
     code: Keycode,
 ) -> Option<Typed> {
     let (v, _) = (host.view)(state)?;
+    // A chord neither starts nor ends a sequence, so it never types a composed character.
     let fed = match v.compose.as_mut() {
-        Some(c) => c.feed(xkb.key_get_one_sym(code).raw()),
-        None => Fed::Plain,
+        Some(c) if !(mods.alt || mods.ctrl || mods.logo) => c.feed(xkb.key_get_one_sym(code).raw()),
+        _ => Fed::Plain,
     };
     match fed {
         Fed::Swallowed => return None,
@@ -214,7 +220,15 @@ pub fn decode_with(
         return None;
     }
     let t = KeyText::of_key(xkb, code)?;
-    (!t.as_str().chars().any(char::is_control)).then_some(Typed::Text(t))
+    if t.as_str().chars().any(char::is_control) {
+        return None;
+    }
+    // AltGr is xkb's level 3, not Alt, so its characters still type.
+    if mods.alt {
+        let key = t.as_str().chars().next()?.to_lowercase().next()?;
+        return Some(Typed::Access(key));
+    }
+    Some(Typed::Text(t))
 }
 
 /// A key on the login screen, pressed (`typed`, from [`decode`]) or released: Caps Lock is
@@ -230,6 +244,7 @@ pub fn key(state: &mut State, host: &Host, typed: Option<Typed>) {
         }
         return;
     };
+    v.keyed = true;
     let m = &mut v.model;
     let action = match &t {
         Typed::PowerKey if !m.offers_power() => None,
@@ -244,6 +259,7 @@ pub fn key(state: &mut State, host: &Host, typed: Option<Typed>) {
         Typed::Down => m.key(LogonKey::Down),
         Typed::Edit(k) => m.key(LogonKey::Edit(k.clone())),
         Typed::Text(text) => m.key(LogonKey::Text(text.as_str())),
+        Typed::Access(k) => m.key(LogonKey::Access(*k)),
     };
     act(state, host, action);
     update(state, host);
@@ -280,6 +296,7 @@ pub fn click(state: &mut State, host: &Host, pos: Point<f64, Logical>) {
     let Some(part) = v.part_at(pos) else {
         return;
     };
+    v.keyed = false;
     let action = v.model.click(part);
     act(state, host, action);
     update(state, host);
@@ -334,18 +351,24 @@ fn act(state: &mut State, host: &Host, action: Option<LogonAction>) {
     }
 }
 
-/// `items` over the screen's power arrow (or its power button), picked as `kind`.
+/// `items` over the screen's power arrow (or its power button), picked as `kind` and named as
+/// that button is. Opened from the keyboard, it starts on its first row.
 pub fn open_power_menu(state: &mut State, host: &Host, items: Vec<MenuItem>, kind: MenuKind) {
     let Some((v, _)) = (host.view)(state) else {
         return;
     };
+    let keyed = v.keyed;
     let Some(output) = (v.covers.iter())
         .find(|c| c.screen.is_some())
         .map(|c| c.output.clone())
     else {
         return;
     };
-    let anchor = (v.layout.as_ref()).and_then(|l| l.rect(Part::PowerMenu).or(l.rect(Part::Power)));
+    let button = [Part::PowerMenu, Part::Power]
+        .into_iter()
+        .find_map(|p| Some((p, v.layout.as_ref()?.rect(p)?)));
+    let name = v.model.name_of(button.map_or(Part::Power, |(p, _)| p));
+    let anchor = button.map(|(_, r)| r);
     let usable = state.layout_box(Some(&output));
     let anchor = anchor.unwrap_or(usable);
     let layout = MenuStyle::context_for(&state.config.theme, &items)
@@ -353,7 +376,15 @@ pub fn open_power_menu(state: &mut State, host: &Host, items: Vec<MenuItem>, kin
         .layout_in(&state.config.theme, &state.text, &items, usable);
     let x = (anchor.right() - layout.width).max(usable.x);
     let y = (anchor.y - layout.height).max(usable.y);
+    if !state.menus.is_empty() {
+        state.close_menu();
+    }
     state.push_menu(0, (x, y), layout, items, output, kind, MenuFrom::Elsewhere);
+    state.menus[0].name = Some(name);
+    if keyed {
+        state.enter_menu_keys();
+        state.light_first_row(0);
+    }
     state.redraw_menu(0);
 }
 

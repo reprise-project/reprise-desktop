@@ -2012,6 +2012,84 @@ mod tests {
     }
 
     #[test]
+    fn alt_letters_type_nothing_into_the_password_and_altgr_still_types() {
+        const KEY_Q: u32 = 16;
+        const KEY_U: u32 = 22;
+        const KEY_P: u32 = 25;
+        const KEY_S: u32 = 31;
+        const KEY_LEFTALT: u32 = 56;
+        const KEY_RIGHTALT: u32 = 100;
+        let config = crate::config::Config::parse("[keyboard]\nlayout = \"de\"\n").unwrap();
+        let mut h = crate::harness::Harness::with_config(config);
+        h.state.apply_keyboard();
+        h.output("TEST-1", 1024, 768);
+        h.state.lock.helpers.finger = |_| None;
+        lock(&mut h.state);
+        let chord = |h: &mut crate::harness::Harness, held: u32, code: u32| {
+            h.key(held, true);
+            h.key(code, true);
+            h.key(code, false);
+            h.key(held, false);
+        };
+        for code in [KEY_U, KEY_P, KEY_S] {
+            chord(&mut h, KEY_LEFTALT, code);
+        }
+        let l = h.state.lock.console.as_ref().unwrap();
+        assert_eq!(l.input(), "", "Alt+U, Alt+P and Alt+S");
+        assert_eq!(l.view.model.focus, logon::Part::Password);
+        chord(&mut h, KEY_RIGHTALT, KEY_Q);
+        assert_eq!(
+            h.state.lock.console.as_ref().unwrap().input(),
+            "@",
+            "AltGr+Q"
+        );
+    }
+
+    #[test]
+    fn a_dead_key_never_composes_with_an_alt_chord() {
+        use smithay::input::keyboard::xkb::{self, compose};
+        const DEAD_CIRCUMFLEX: u32 = 41;
+        const KEY_E: u32 = 18;
+        const KEY_LEFTALT: u32 = 56;
+        let config = crate::config::Config::parse("[keyboard]\nlayout = \"de\"\n").unwrap();
+        let mut h = crate::harness::Harness::with_config(config);
+        h.state.apply_keyboard();
+        h.output("TEST-1", 1024, 768);
+        h.state.lock.helpers.finger = |_| None;
+        let ctx = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
+        let table = compose::Table::new_from_buffer(
+            &ctx,
+            "<dead_circumflex> <e> : \"ê\"\n",
+            "C",
+            compose::FORMAT_TEXT_V1,
+            compose::COMPILE_NO_FLAGS,
+        )
+        .expect("the table compiles");
+        h.state.compose = Some(table);
+        lock(&mut h.state);
+        let tap = |h: &mut crate::harness::Harness, code: u32| {
+            h.key(code, true);
+            h.key(code, false);
+        };
+        let alt = |h: &mut crate::harness::Harness, code: u32| {
+            h.key(KEY_LEFTALT, true);
+            tap(h, code);
+            h.key(KEY_LEFTALT, false);
+        };
+        fn input(h: &crate::harness::Harness) -> &str {
+            h.state.lock.console.as_ref().unwrap().input()
+        }
+        tap(&mut h, DEAD_CIRCUMFLEX);
+        alt(&mut h, KEY_E);
+        assert_eq!(input(&h), "", "^ then Alt+E");
+        tap(&mut h, KEY_E);
+        assert_eq!(input(&h), "ê", "the dead key still waits for a plain E");
+        alt(&mut h, DEAD_CIRCUMFLEX);
+        tap(&mut h, KEY_E);
+        assert_eq!(input(&h), "êe", "Alt+^ starts no sequence");
+    }
+
+    #[test]
     fn escape_cancel_and_switch_user_never_unlock() {
         let (mut h, _theirs) = linked();
         let l = h.state.lock.console.as_mut().unwrap();

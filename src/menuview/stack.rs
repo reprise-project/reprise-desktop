@@ -286,6 +286,7 @@ impl State {
             output,
             kind,
             from,
+            name: None,
             parent_row: None,
             skin: Skin::Theme,
             opened,
@@ -699,7 +700,7 @@ impl State {
             .iter()
             .skip(1)
             .fold(rect_of(first), |u, m| u.union(&rect_of(m)));
-        let name = stack_name(first);
+        let name = first.name.clone().unwrap_or_else(|| stack_name(first));
         let mut tree = Tree::new(access::titled(Role::Window, all, &name));
         let (mut up, mut rows, mut focus) = (ROOT, Vec::new(), ROOT);
         for (k, m) in menus.iter().enumerate() {

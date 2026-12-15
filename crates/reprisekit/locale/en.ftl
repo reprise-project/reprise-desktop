@@ -288,8 +288,8 @@ powerbox-help = &Help
 
 ## The login screen
 logon-title = Log On to Reprise
-logon-user-name = User name:
-logon-password = Password:
+logon-user-name = &User name:
+logon-password = &Password:
 logon-shut-down = Shut Down...
 logon-turn-off = Turn off computer
 logon-begin = To begin, click your user name

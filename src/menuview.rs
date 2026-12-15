@@ -480,6 +480,8 @@ pub struct Menu {
     pub output: Output,
     pub kind: MenuKind,
     pub from: MenuFrom,
+    /// What a reader calls the menu in place of its kind's name.
+    pub name: Option<String>,
     pub parent_row: Option<usize>,
     pub(crate) skin: Skin,
     opened: Instant,
@@ -659,6 +661,7 @@ impl Menu {
             output,
             kind,
             from,
+            name: None,
             parent_row: None,
             skin: Skin::Theme,
             opened: Instant::now(),
