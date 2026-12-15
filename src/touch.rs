@@ -493,6 +493,8 @@ impl State {
                 if self.consent_refuses_down(pos) || !self.focus_for_press(&surface, window) {
                     Route::Ignored
                 } else if let Some(touch) = self.seat.get_touch() {
+                    // A touch drag's grab keeps a down from every client, so no frame is due.
+                    let heard = self.drag_finger().is_none();
                     touch.down(
                         self,
                         Some((surface, origin)),
@@ -503,7 +505,7 @@ impl State {
                             time,
                         },
                     );
-                    self.devices.touch.frame_due = true;
+                    self.devices.touch.frame_due |= heard;
                     Route::Client { at: pos }
                 } else {
                     Route::Ignored

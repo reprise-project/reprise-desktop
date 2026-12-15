@@ -2143,6 +2143,82 @@ mod spring_tests {
         assert!(!h.state.drag_running(), "the drag ended");
     }
 
+    /// The messages of the `tracing` warnings raised on this thread while `f` runs.
+    fn tracing_warnings(f: impl FnOnce()) -> Vec<String> {
+        use std::sync::{Arc, Mutex};
+        use tracing::field::{Field, Visit};
+        use tracing::span::{Attributes, Id, Record};
+        use tracing::subscriber::Interest;
+        use tracing::{Event, Level, Metadata, Subscriber};
+
+        struct Warnings(Arc<Mutex<Vec<String>>>);
+        struct Message(String);
+        impl Visit for Message {
+            fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
+                if field.name() == "message" {
+                    self.0 = format!("{value:?}");
+                }
+            }
+        }
+        impl Subscriber for Warnings {
+            fn register_callsite(&self, _: &'static Metadata<'static>) -> Interest {
+                Interest::sometimes()
+            }
+            fn enabled(&self, meta: &Metadata<'_>) -> bool {
+                meta.is_event() && *meta.level() == Level::WARN
+            }
+            fn new_span(&self, _: &Attributes<'_>) -> Id {
+                Id::from_u64(1)
+            }
+            fn record(&self, _: &Id, _: &Record<'_>) {}
+            fn record_follows_from(&self, _: &Id, _: &Id) {}
+            fn event(&self, event: &Event<'_>) {
+                let mut m = Message(String::new());
+                event.record(&mut m);
+                self.0.lock().unwrap().push(m.0);
+            }
+            fn enter(&self, _: &Id) {}
+            fn exit(&self, _: &Id) {}
+        }
+
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        tracing::subscriber::with_default(Warnings(seen.clone()), f);
+        std::mem::take(&mut *seen.lock().unwrap())
+    }
+
+    #[test]
+    fn a_finger_put_down_during_a_touch_drag_leaves_no_frame_due() {
+        use crate::harness::TouchHeard;
+        let (mut h, mut c, [_, over]) = covered("", "test.under", "test.over");
+        touch_drag_from(&mut h, &mut c, &over);
+        let w = h.state.win(over.id).expect("the window");
+        let g = w.geom.client;
+        let x = f64::from(w.x + g.x + g.width / 2) + 30.0;
+        let y = f64::from(w.y + g.y + g.height / 2);
+        c.side.touch_heard.clear();
+        let warnings = tracing_warnings(|| {
+            h.finger_down(1, x, y);
+            h.finger_to(1, x + 10.0, y);
+            h.finger_up(1);
+        });
+        h.roundtrip(&mut c);
+        assert!(
+            !warnings
+                .iter()
+                .any(|w| w.contains("frame called without prior events")),
+            "no touch frame is sent with nothing in it: {warnings:?}"
+        );
+        assert!(
+            !c.side.touch_heard.contains(&TouchHeard::Frame),
+            "the finger put down during the drag reaches no client: {:?}",
+            c.side.touch_heard
+        );
+        assert!(h.state.drag_running(), "the drag goes on");
+        h.finger_up(0);
+        h.roundtrip(&mut c);
+        assert!(!h.state.drag_running(), "the drag ended");
+    }
+
     #[test]
     fn a_touch_drag_resting_on_a_group_opens_its_panel_and_a_thumbnail_brings_its_window_forward() {
         let config = "[taskbar]\nbuttons = \"combine\"\n";
