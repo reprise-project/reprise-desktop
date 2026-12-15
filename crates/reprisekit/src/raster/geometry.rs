@@ -86,12 +86,11 @@ impl Rect {
         Rect::new(self.x * n, self.y * n, self.width * n, self.height * n)
     }
 
-    /// The device rect at `f` device px per logical px, each edge rounded on its own, as a
-    /// compositor places a subsurface at a fractional scale.
+    /// The device rect at `f` device px per logical px, origin and size each rounded, as the
+    /// compositor places and sizes a subsurface at a fractional scale.
     pub fn scaled_by(&self, f: f64) -> Rect {
         let at = |v: i32| (v as f64 * f).round() as i32;
-        let (x, y) = (at(self.x), at(self.y));
-        Rect::new(x, y, at(self.right()) - x, at(self.bottom()) - y)
+        Rect::new(at(self.x), at(self.y), at(self.width), at(self.height))
     }
 }
 

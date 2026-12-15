@@ -305,6 +305,35 @@ fn at_scale_1_5_100_percent_draws_each_picture_pixel_on_one_device_pixel() {
     );
 }
 
+/// A layer on a half device px is its logical size times the scale, rounded; a scrolled picture
+/// fills its last row and column.
+#[test]
+fn at_scale_1_5_a_scrolled_picture_fills_a_layer_on_a_half_device_px() {
+    let mut v = ImageView::new((1000, 800));
+    v.zoom = Zoom::Scale(1.0);
+    (v.left, v.top) = (300, 200);
+    let bar = cm().scroll;
+    let lay = layout_at(&v, Rect::new(1, 1, 201 + bar, 151 + bar), 2, 1.5, &cm());
+    assert_eq!(lay.view, Rect::new(1, 1, 201, 151));
+    let b = lay.device_view();
+    assert_eq!(b, Rect::new(2, 2, 302, 227));
+    let ground = Color::rgb(1, 2, 3).argb();
+    let pic = coded(1000, 800);
+    let src = Source {
+        picture: &pic,
+        rendered: None,
+    };
+    let mut c = Canvas::new(b.width as u32, b.height as u32);
+    draw_pixels(&mut c, &v, src, &lay, Color::rgb(1, 2, 3), (b.x, b.y));
+    let px = |x: i32, y: i32| c.pixels[(y * b.width + x) as usize];
+    for x in 0..b.width {
+        assert_ne!(px(x, b.height - 1), ground, "column {x} of the last row");
+    }
+    for y in 0..b.height {
+        assert_ne!(px(b.width - 1, y), ground, "row {y} of the last column");
+    }
+}
+
 #[test]
 fn at_scale_1_5_a_fitted_picture_reads_its_device_zoom() {
     let v = ImageView::new((1600, 1200));

@@ -55,6 +55,25 @@ fn a_zip_opens_as_a_read_only_folder_that_up_leaves() {
     );
 }
 
+#[test]
+fn enter_opens_the_focused_unselected_first_entry_of_a_zip() {
+    let (dir, zip) = pack();
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.keyboard = true;
+    ex.select_paths(std::slice::from_ref(&zip));
+    ex.event(crate::MAIN, Event::Key(key_in(keysym::RETURN)), &mut ctx);
+    assert_eq!(names(&ex), ["docs", "top.txt"]);
+    assert_eq!(
+        ex.sv.selection.focus,
+        Some(0),
+        "the first entry has the focus"
+    );
+    assert!(ex.sv.selection.is_empty(), "nothing is selected");
+    ex.event(crate::MAIN, Event::Key(key_in(keysym::RETURN)), &mut ctx);
+    assert_eq!(ex.place, Place::Archive(zip, "docs".into()));
+}
+
 /// Inside a compressed folder the Folders tree picks the compressed folder's node, and the
 /// folder's node inside it, with the folders it holds under it.
 #[test]
