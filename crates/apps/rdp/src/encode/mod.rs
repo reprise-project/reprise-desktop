@@ -75,6 +75,8 @@ pub enum Encoded {
         layout: avc444::AuxLayout,
         /// A refresh: the auxiliary view is an I picture.
         aux_refresh: bool,
+        /// Each view is on its own encoder, so a refresh codes the auxiliary view alone.
+        split: bool,
     },
     Nothing,
 }
@@ -89,12 +91,14 @@ impl From<video::Encoded> for Encoded {
                 regions,
                 layout,
                 aux_refresh,
+                split,
             } => Encoded::Avc444 {
                 main,
                 aux,
                 regions,
                 layout,
                 aux_refresh,
+                split,
             },
             video::Encoded::Nothing => Encoded::Nothing,
         }

@@ -1153,16 +1153,18 @@ fn unit(bytes: usize) -> Vec<u8> {
 }
 
 #[tokio::test]
-async fn a_change_arms_the_refresh_from_residue_bytes_or_a_large_main_view_with_an_aux_view() {
+async fn a_change_arms_the_refresh_from_residue_bytes_or_a_large_main_view_with_a_split_aux_view() {
     let mut c = coding_avc444().await;
     let (small, large) = (unit(RESIDUE_BYTES - 1), unit(RESIDUE_BYTES));
-    let views = |main: &Vec<u8>, aux: Option<&Vec<u8>>| Encoded::Avc444 {
+    let coded = |main: &Vec<u8>, aux: Option<&Vec<u8>>, split| Encoded::Avc444 {
         main: main.clone(),
         aux: aux.cloned(),
         regions: vec![Rect::full((4, 2))],
         layout: crate::encode::avc444::AuxLayout::V2,
         aux_refresh: false,
+        split,
     };
+    let views = |main, aux| coded(main, aux, true);
     let picture = |data: &Vec<u8>| Encoded::Avc420 {
         data: data.clone(),
         regions: vec![Rect::full((4, 2))],
@@ -1186,6 +1188,16 @@ async fn a_change_arms_the_refresh_from_residue_bytes_or_a_large_main_view_with_
             true,
             "AVC444 with a small aux view under a main view of CHANGE_BYTES",
         ),
+        (
+            coded(&change, Some(&small), false),
+            false,
+            "AVC444 on one encoder with a small aux view under a main view of CHANGE_BYTES",
+        ),
+        (
+            coded(&repaint, Some(&large), false),
+            true,
+            "AVC444 on one encoder with an aux view of RESIDUE_BYTES",
+        ),
         (picture(&large), true, "an AVC420 picture of RESIDUE_BYTES"),
     ];
     for (encoded, armed, what) in changes {
@@ -1205,6 +1217,7 @@ async fn a_refresh_of_the_aux_view_waits_aux_gap() {
         regions: vec![Rect::full((4, 2))],
         layout: crate::encode::avc444::AuxLayout::V2,
         aux_refresh: true,
+        split: true,
     };
     finish_acked(&mut c, true, aux);
     let from = c.live.refresh_from.expect("the refresh was sent");

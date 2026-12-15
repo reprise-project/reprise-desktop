@@ -611,7 +611,8 @@ const RESIDUE_BYTES: usize = 512;
 
 /// The bytes of an AVC444 P frame's main view from which its aux view can leave residue however
 /// few bytes that codes: a tab switch between near-grey lists codes 3-8 KB in the main view and
-/// under 300 in the aux view, a status bar's repaint under 400 in the main view.
+/// under 300 in the aux view, a status bar's repaint under 400 in the main view. Only views on
+/// their own encoders take it, where the refresh codes the aux view alone and not a keyframe.
 const CHANGE_BYTES: usize = 2048;
 
 /// The least time from a still refresh sent as a keyframe to the next.
@@ -1434,6 +1435,7 @@ impl Live {
                 regions,
                 layout,
                 aux_refresh,
+                split,
             }) => {
                 self.coding("AVC444");
                 let aux_bytes = aux.as_ref().map(Vec::len);
@@ -1441,8 +1443,8 @@ impl Live {
                     "AVC444 main {} B, aux {aux_bytes:?} B, aux refresh {aux_refresh}",
                     main.len()
                 );
-                let residue =
-                    aux_bytes.is_some_and(|b| b >= RESIDUE_BYTES || main.len() >= CHANGE_BYTES);
+                let change = split && main.len() >= CHANGE_BYTES;
+                let residue = aux_bytes.is_some_and(|b| b >= RESIDUE_BYTES || change);
                 let still = match aux_refresh {
                     true => Still::Refreshed(AUX_GAP),
                     false => still(residue),

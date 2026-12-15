@@ -58,6 +58,8 @@ pub enum Encoded {
         /// A refresh: the auxiliary view is an I picture, which clears what its P pictures left
         /// for a fraction of a keyframe's bytes, and now and then the main view too.
         aux_refresh: bool,
+        /// Each view is on its own encoder, so a refresh codes the auxiliary view alone.
+        split: bool,
     },
     Nothing,
 }

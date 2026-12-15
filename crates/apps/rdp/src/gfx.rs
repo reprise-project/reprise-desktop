@@ -781,6 +781,7 @@ pub(crate) mod tests {
                 pdus.push(ironrdp_core::decode(&gfx).unwrap());
             }
         }
+        assert!(partial.is_none(), "every message sent is whole");
         pdus
     }
 

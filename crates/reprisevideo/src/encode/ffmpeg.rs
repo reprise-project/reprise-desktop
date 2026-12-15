@@ -24,8 +24,18 @@ const NVENC_SESSIONS: usize = 8;
 /// change, such as a moved window's old edge, to the next pictures, outside their damage.
 const CARRIED: usize = 2;
 /// The bytes of the main view's P pictures since its last I picture from which a refresh of the
-/// aux view codes the main view as an I picture too, as those pictures leave residue there.
+/// aux view codes the main view as an I picture too, as those pictures leave residue there; for
+/// pictures up to [`RESIDUE_AREA`] ([`main_residue_bytes`]).
 const MAIN_RESIDUE_BYTES: usize = 64 * 1024;
+/// The picture area [`MAIN_RESIDUE_BYTES`] holds for; a larger picture scales it with its area.
+const RESIDUE_AREA: u64 = 1920 * 1080;
+
+/// [`MAIN_RESIDUE_BYTES`] for pictures coded at `target`.
+fn main_residue_bytes((width, height): (u32, u32)) -> usize {
+    let area = u64::from(width) * u64::from(height);
+    let scaled = MAIN_RESIDUE_BYTES as u64 * area.max(RESIDUE_AREA) / RESIDUE_AREA;
+    usize::try_from(scaled).unwrap_or(usize::MAX)
+}
 
 pub struct Ffmpeg {
     backend: Backend,
@@ -57,7 +67,7 @@ struct Open {
     aux: Option<AuxEncoder>,
     /// Pictures since the last IDR.
     since_idr: u32,
-    /// The bytes of the main view's P pictures since the last IDR ([`MAIN_RESIDUE_BYTES`]).
+    /// The bytes of the main view's P pictures since the last IDR ([`main_residue_bytes`]).
     p_bytes: usize,
     pts: i64,
     /// The damage of the last [`CARRIED`] P pictures, oldest first, which the next picture's
@@ -341,6 +351,7 @@ impl Ffmpeg {
                 let since = if key { 0 } else { n };
                 // LC 1 applies to the bounds of the regions, undamaged blocks between them too.
                 let flat = split.flat.covers(&[read]);
+                let merged = open.aux.is_some() && self.merge.is_some();
                 let (main, aux) = match (&mut open.aux, self.merge.as_mut()) {
                     (Some(a), Some(merge)) => {
                         #[cfg(test)]
@@ -380,6 +391,7 @@ impl Ffmpeg {
                         regions,
                         layout,
                         aux_refresh: false,
+                        split: merged,
                     },
                 )
             }
@@ -532,7 +544,7 @@ impl Encoder for Ffmpeg {
 
     /// With both views open on their own encoders, the auxiliary view as an I picture, which
     /// clears what its P pictures left, and the main view one too once its P pictures reach
-    /// [`MAIN_RESIDUE_BYTES`]; a keyframe otherwise.
+    /// [`main_residue_bytes`]; a keyframe otherwise.
     fn refresh(&mut self, frame: &Frame) -> Result<Encoded, EncodeError> {
         let avc444 = self.takes_avc444(frame);
         let coded = match self.refresh_aux(frame, avc444) {
@@ -572,7 +584,7 @@ impl Ffmpeg {
         };
         let codec = self.backend.encoder(Codec::H264);
         let layout = views.layout;
-        let idr = open.p_bytes >= MAIN_RESIDUE_BYTES;
+        let idr = open.p_bytes >= main_residue_bytes(target);
         let damage = scaled(&frame.damage, frame.size, target);
         let coded = || {
             let split = (views.split(frame, Rect::full(avc444::view_size(target))))
@@ -598,6 +610,7 @@ impl Ffmpeg {
                 regions: avc444::regions(target, 0, &[]),
                 layout,
                 aux_refresh: true,
+                split: true,
             })
         };
         Some(coded())
@@ -2183,6 +2196,15 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn main_residue_bytes_hold_up_to_1080p_and_scale_with_a_larger_area() {
+        for size in [(192, 144), (1280, 800), (1920, 1080), (1080, 1920)] {
+            assert_eq!(main_residue_bytes(size), 64 * 1024, "{size:?}");
+        }
+        assert_eq!(main_residue_bytes((3840, 2160)), 256 * 1024);
+        assert_eq!(main_residue_bytes((2560, 1440)), 116_508);
+    }
+
+    #[test]
     fn a_refresh_after_main_residue_bytes_of_p_pictures_codes_the_main_view_as_an_idr_too() {
         let size = (192, 144);
         let mut encoder = x264_avc444();
@@ -2195,16 +2217,21 @@ pub(crate) mod tests {
         let mut p_bytes = 0;
         for t in 0..200 {
             let (frame, _) = picture(size, busy(t));
-            let (main, _, _) = views(encoder.encode(&frame, t == 0).unwrap());
+            let coded = encoder.encode(&frame, t == 0).unwrap();
+            assert!(
+                matches!(coded, Encoded::Avc444 { split: true, .. }),
+                "views on their own encoders"
+            );
+            let (main, _, _) = views(coded);
             if t > 0 {
                 p_bytes += main.len();
             }
-            if p_bytes >= MAIN_RESIDUE_BYTES {
+            if p_bytes >= main_residue_bytes(size) {
                 break;
             }
         }
         assert!(
-            p_bytes >= MAIN_RESIDUE_BYTES,
+            p_bytes >= main_residue_bytes(size),
             "P pictures of {p_bytes} bytes"
         );
         let (frame, _) = picture(size, busy(0));
@@ -2753,12 +2780,20 @@ pub(crate) mod tests {
         for t in 0..3 {
             let (frame, planes) = picture((160, 96), |x, y| rgb(x, y, t));
             let Encoded::Avc444 {
-                main, aux, layout, ..
+                main,
+                aux,
+                layout,
+                split,
+                ..
             } = encoder.encode(&frame, t == 0).unwrap()
             else {
                 panic!("frame {t}: AVC444 views");
             };
-            assert_eq!((layout, tapped().len()), (AuxLayout::V1, 0), "frame {t}");
+            assert_eq!(
+                (layout, split, tapped().len()),
+                (AuxLayout::V1, false, 0),
+                "frame {t}"
+            );
             let main = nv12(&decoder.decode(&main));
             let aux = nv12(&decoder.decode(&aux.expect("a coloured picture needs the aux view")));
             let back = avc444::tests::crop(&avc444::combine(layout, &main, &aux), (160, 96));
